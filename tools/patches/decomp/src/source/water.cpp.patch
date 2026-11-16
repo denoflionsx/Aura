@@ -1,0 +1,43 @@
+diff --git a/src/source/water.cpp b/src/source/water.cpp
+index 07e43c0a..1d1527f9 100644
+--- a/src/source/water.cpp
++++ b/src/source/water.cpp
+@@ -6,6 +6,9 @@
+ #include "system/syslayer.h"
+ #include "system/sysview.h"
+ #include "system/system.h"
++#ifdef PC_PORT
++#include "portability.h"
++#endif
+ 
+ #pragma optimization_level 4
+ 
+@@ -54,8 +57,14 @@ void waterUVModifi(ccObj* obj)
+             s->v -= 1824.0f;
+             s->u /= 512.0f;
+             s->v /= 448.0f;
++#ifdef PC_PORT
++            // Off-screen vertices have negative coordinates; the PS2's conversion makes them 0.
++            s->stData[s->i].s = pc_fptoui(256.0f * s->u);
++            s->stData[s->i].t = pc_fptoui(256.0f * s->v);
++#else
+             s->stData[s->i].s = 256.0f * s->u;
+             s->stData[s->i].t = 256.0f * s->v;
++#endif
+             s->i++;
+             s->vertexNum--;
+         }
+@@ -121,8 +130,13 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
+         s->v -= 1824.0f;
+         s->u /= 512.0f;
+         s->v /= 448.0f;
++#ifdef PC_PORT
++        s->stData[s->i].s = pc_fptoui(256.0f * s->u);
++        s->stData[s->i].t = pc_fptoui(256.0f * s->v);
++#else
+         s->stData[s->i].s = 256.0f * s->u;
+         s->stData[s->i].t = 256.0f * s->v;
++#endif
+         s->i++;
+         s->vertexNum--;
+     }

@@ -4,6 +4,7 @@
 // of the quadwords XGKICK sent, in the order and at the times the GIF read them.
 //
 //   vu_bench capture.bin [--iters N] [--write ref.txt | --check ref.txt]
+#include <cmath>
 #include <algorithm>
 #include <map>
 #include "ps2/vu.h"
@@ -60,7 +61,24 @@ struct Kick {
     uint32_t qwc = 0, addr = 0, sent = 0;
     uint32_t left = 0; // quadwords left in the current tag
     bool eop = false, active = false;
+    // VU_FIND_STQ: the current tag's PACKED registers, to find ST values.
+    uint32_t flg = 0, nreg = 0, reg_i = 0;
+    uint64_t regs = 0;
 } g_kick;
+
+// VU_FIND_STQ=1: reports texture coordinates far outside the texture (|S/Q| or |T/Q| > 50)
+// that a run sends, with the run and its program.
+bool g_find_stq = std::getenv("VU_FIND_STQ") != nullptr;
+size_t g_run_index;
+uint32_t g_run_pc;
+int g_found;
+
+float as_float(uint32_t u)
+{
+    float f;
+    std::memcpy(&f, &u, 4);
+    return f;
+}
 
 } // namespace
 
@@ -89,11 +107,25 @@ bool gif_kick_step(uint32_t n)
             if (nreg == 0) {
                 nreg = 16;
             }
+            g_kick.flg = flg;
+            g_kick.nreg = nreg;
+            g_kick.regs = q[1];
+            g_kick.reg_i = 0;
             g_kick.eop = (q[0] >> 15) & 1;
             g_kick.left = flg == 0 ? nloop * nreg : flg == 1 ? (nloop * nreg + 1) / 2 : nloop;
         }
         else {
             g_kick.left--;
+            if (g_find_stq && g_kick.flg == 0) {
+                uint32_t reg = (g_kick.regs >> (4 * (g_kick.reg_i % g_kick.nreg))) & 15;
+                g_kick.reg_i++;
+                if (reg == 2) { // ST: S, T, Q
+                    float sv = as_float(uint32_t(q[0])), tv = as_float(uint32_t(q[0] >> 32)), qv = as_float(uint32_t(q[1]));
+                    if (qv != 0 && (std::fabs(sv / qv) > 50 || std::fabs(tv / qv) > 50) && g_found++ < 40) {
+                        std::printf("run %zu program 0x%04x: S %g T %g Q %g (S/Q %g, T/Q %g)\n", g_run_index, g_run_pc, sv, tv, qv, sv / qv, tv / qv);
+                    }
+                }
+            }
         }
         if (g_kick.left == 0 && g_kick.eop) {
             g_kick.active = false;
@@ -206,6 +238,8 @@ int main(int argc, char** argv)
         for (size_t i = 0; i < records.size(); i++) {
             std::memcpy(&vu, records[i].state.data(), sizeof(vu));
             g_hash = 0xcbf29ce484222325ull;
+            g_run_index = i;
+            g_run_pc = records[i].pc;
             uint64_t pairs0 = ps2::vu::g_pairs_run;
             auto t0 = std::chrono::steady_clock::now();
             ps2::vu::run(vu, records[i].pc);

@@ -1,9 +1,9 @@
 diff --git a/include/portability.h b/include/portability.h
 new file mode 100644
-index 00000000..624aee06
+index 00000000..96888629
 --- /dev/null
 +++ b/include/portability.h
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,120 @@
 +#ifndef PORTABILITY_H
 +#define PORTABILITY_H
 +
@@ -64,6 +64,21 @@ index 00000000..624aee06
 +
 +// EE and VU0 macro-mode idioms that the game writes as inline assembly.
 +#ifdef PC_PORT
++// Float to unsigned as the game's compiler does it on the PS2: through libgcc's fptoui, which
++// gives 0 for negative values (and NaN) and saturates at 2^32 and above, where a PC compiler's
++// conversion of a negative value wraps (it is undefined in C++). Use where the value can be
++// negative, e.g. screen-space texture coordinates off the screen's edge.
++static inline unsigned int pc_fptoui(float f)
++{
++    if (!(f > 0.0f)) {
++        return 0;
++    }
++    if (f >= 4294967296.0f) {
++        return 0xFFFFFFFFu;
++    }
++    return (unsigned int)f;
++}
++
 +// VU float-to-int conversion: scale, truncate toward zero, saturate. VU floats have no NaN.
 +static inline int pc_vu_ftoi(float f, float scale)
 +{
