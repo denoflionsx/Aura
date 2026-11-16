@@ -1,24 +1,26 @@
 diff --git a/src/source/mother.cpp b/src/source/mother.cpp
-index 125dffdc..41e8958a 100644
+index 125dffdc..0fd3e6a1 100644
 --- a/src/source/mother.cpp
 +++ b/src/source/mother.cpp
-@@ -512,6 +512,10 @@ restart:
+@@ -512,6 +512,11 @@ restart:
      }
  }
  
 +#ifdef PC_PORT
 +extern "C" void PC_OverlayLoaded(int num, const char* fn); // display mode follows the module
++void PC_RefreshLayerScreens(); // port/game/ws_boards.cpp: layers made before take the new mode
 +#endif
 +
  int ccLoadOverlay(int num, char* fn)
  {
      int i;
-@@ -519,6 +523,10 @@ int ccLoadOverlay(int num, char* fn)
+@@ -519,6 +524,11 @@ int ccLoadOverlay(int num, char* fn)
      int ret;
  
      i = 0; // FAKEMATCH
 +#ifdef PC_PORT
 +    PC_OverlayLoaded(num, fn);
++    PC_RefreshLayerScreens();
 +#endif
 +
      tsm = ccStartThread(ccThLoadOverlay, 0x11, 0xC00);

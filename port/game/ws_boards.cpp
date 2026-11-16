@@ -111,3 +111,15 @@ void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param)
     sceVu0MulMatrix(out, vinv, t);
     param->local_world = &out;
 }
+
+// mother.cpp (ccLoadOverlay), after the display mode follows the loaded module (widescreen is
+// off for the 4:3 title and desktop): a view works out its 2D screen transform and clip
+// rectangle when its frame is set (sysview.cpp: SetFrame, SetLayerScreen), so layers made
+// before the switch, such as the font layer from boot (where the town maps' icons are drawn),
+// would keep the old mode. Every view (sysview's list of them) is set again with its own frame.
+void PC_RefreshLayerScreens()
+{
+    for (ccView* v = ccView::root; v; v = v->next) {
+        v->SetFrame(v->x, v->y, v->w, v->h, v->cx, v->cy, v->ax, v->ay);
+    }
+}
