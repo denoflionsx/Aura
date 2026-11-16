@@ -1,5 +1,5 @@
 diff --git a/src/system/libcc3d.cpp b/src/system/libcc3d.cpp
-index 0cf850d1..4ee5cac1 100644
+index 0cf850d1..b17e325e 100644
 --- a/src/system/libcc3d.cpp
 +++ b/src/system/libcc3d.cpp
 @@ -4,6 +4,7 @@
@@ -136,3 +136,23 @@ index 0cf850d1..4ee5cac1 100644
      return res;
  }
  
+@@ -4036,6 +4106,9 @@ void ccModifier::Modify(ccDrawModelParam* param)
+ {
+ }
+ 
++#ifdef PC_PORT
++void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param); // port/game/ws_boards.cpp
++#endif
+ void ccObj::Draw(float tp)
+ {
+     unsigned int f;
+@@ -4062,6 +4135,9 @@ void ccObj::Draw(float tp)
+         param->transparency = tp;
+         param->tex1 = *(ulong*)&param->env->tex1;
+         param->prim = ((ulong)fogSW << 5) | 0xC | ((ulong)aa1SW << 7);
++#ifdef PC_PORT
++        PC_WidescreenBoard(this, param); // full-screen boards keep covering the screen
++#endif
+         if (f & 1) {
+             model->Draw(param);
+         }
