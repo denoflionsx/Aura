@@ -1,0 +1,34 @@
+diff --git a/include/libcdvd.h b/include/libcdvd.h
+index 3c3610e8..0f1ffa2f 100644
+--- a/include/libcdvd.h
++++ b/include/libcdvd.h
+@@ -10,7 +10,9 @@ typedef struct sceCdRMode {
+     /* 0x02 */ unsigned char datapattern;
+     /* 0x03 */ unsigned char pad;
+ } sceCdRMode; /* size 0x4 */
++#ifndef PC_PORT
+ typedef char check_size_sceCdRMode[sizeof(sceCdRMode) == 0x4 ? 1 : -1];
++#endif
+ 
+ typedef struct sceCdlFILE {
+     /* 0x00 */ unsigned int lsn;
+@@ -19,7 +21,9 @@ typedef struct sceCdlFILE {
+     /* 0x18 */ unsigned char date[8];
+     /* 0x20 */ unsigned int flag;
+ } sceCdlFILE; /* size 0x24 */
++#ifndef PC_PORT
+ typedef char check_size_sceCdlFILE[sizeof(sceCdlFILE) == 0x24 ? 1 : -1];
++#endif
+ 
+ typedef struct sceCdCLOCK {
+     /* 0x00 */ unsigned char stat;
+@@ -31,7 +35,9 @@ typedef struct sceCdCLOCK {
+     /* 0x06 */ unsigned char month;
+     /* 0x07 */ unsigned char year;
+ } sceCdCLOCK; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceCdCLOCK[sizeof(sceCdCLOCK) == 0x8 ? 1 : -1];
++#endif
+ 
+ #ifdef __cplusplus
+ extern "C" {

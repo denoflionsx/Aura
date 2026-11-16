@@ -1,0 +1,157 @@
+// SDL3 backend: window + streaming texture, keyboard and gamepad input, audio output.
+#include "host/host.h"
+
+#include "host/debug_overlay.h"
+#include "host/input.h"
+
+#include "ps2/audio.h"
+#include "ps2/ps2.h"
+
+#include <SDL3/SDL.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace host {
+
+namespace {
+
+SDL_Window* g_window;
+SDL_Renderer* g_renderer;
+SDL_Texture* g_texture;
+int g_tex_w;
+int g_tex_h;
+SDL_AudioStream* g_audio;
+
+// SDL asks for more output: mix it from the sound emulation.
+void SDLCALL audio_callback(void*, SDL_AudioStream* stream, int additional, int)
+{
+    static std::vector<float> buffer;
+    int frames = additional / static_cast<int>(2 * sizeof(float));
+    if (frames <= 0) {
+        return;
+    }
+    buffer.resize(static_cast<size_t>(frames) * 2);
+    ps2::audio::render(buffer.data(), frames);
+    SDL_PutAudioStreamData(stream, buffer.data(), frames * static_cast<int>(2 * sizeof(float)));
+}
+
+// IMOQ_AUDIO=0 runs silent.
+void open_audio()
+{
+    const char* env = std::getenv("IMOQ_AUDIO");
+    if (env && std::strcmp(env, "0") == 0) {
+        return;
+    }
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_Log("audio unavailable: %s", SDL_GetError());
+        return;
+    }
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+    SDL_AudioSpec spec { SDL_AUDIO_F32, 2, ps2::audio::kRate };
+    g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_callback, nullptr);
+    if (!g_audio) {
+        SDL_Log("SDL_OpenAudioDeviceStream failed: %s", SDL_GetError());
+        return;
+    }
+    ps2::audio::set_output_active(true);
+    SDL_ResumeAudioStreamDevice(g_audio);
+}
+
+} // namespace
+
+bool init(const Options& options)
+{
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        SDL_Log("SDL_Init failed: %s", SDL_GetError());
+        return false;
+    }
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
+    if (options.fullscreen) {
+        flags |= SDL_WINDOW_FULLSCREEN;
+    }
+    int width = ps2::widescreen() ? 796 : 640; // 16:9 or the PS2's 4:3 over 448 lines
+    if (!SDL_CreateWindowAndRenderer(options.title.c_str(), width * options.scale, 448 * options.scale, flags, &g_window, &g_renderer)) {
+        SDL_Log("SDL_CreateWindowAndRenderer failed: %s", SDL_GetError());
+        return false;
+    }
+    SDL_SetRenderVSync(g_renderer, 0); // the EE loop paces frames itself
+    overlay::init(g_window, g_renderer);
+    input::init();
+    open_audio();
+    return true;
+}
+
+void shutdown()
+{
+    if (g_audio) {
+        ps2::audio::set_output_active(false);
+        SDL_DestroyAudioStream(g_audio);
+        g_audio = nullptr;
+    }
+    input::shutdown();
+    overlay::shutdown();
+    if (g_texture) {
+        SDL_DestroyTexture(g_texture);
+    }
+    if (g_renderer) {
+        SDL_DestroyRenderer(g_renderer);
+    }
+    if (g_window) {
+        SDL_DestroyWindow(g_window);
+    }
+    SDL_Quit();
+}
+
+bool pump_events()
+{
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        overlay::event(e);
+        input::event(e);
+        if (e.type == SDL_EVENT_QUIT) {
+            return false;
+        }
+    }
+    input::update();
+    return true;
+}
+
+void present(const uint32_t* pixels, int width, int height)
+{
+    if (!g_texture || width != g_tex_w || height != g_tex_h) {
+        if (g_texture) {
+            SDL_DestroyTexture(g_texture);
+        }
+        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, width, height);
+        // Widescreen, or an image beyond 640x448 (paraLLEl-GS high-resolution scanout), is scaled
+        // by a non-integer factor: nearest sampling would double some columns and not others
+        // (uneven text), so it is filtered then.
+        bool filter = ps2::widescreen() || width > 640 || height > 448;
+        SDL_SetTextureScaleMode(g_texture, filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        g_tex_w = width;
+        g_tex_h = height;
+    }
+    // 16:9 with the widescreen option (the game renders a wider view), 4:3 otherwise and
+    // while a movie plays.
+    static int logical_w = 0;
+    int want_w = ps2::widescreen_now() ? 796 : 640;
+    if (want_w != logical_w) {
+        logical_w = want_w;
+        SDL_SetRenderLogicalPresentation(g_renderer, want_w, 448, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    }
+    SDL_UpdateTexture(g_texture, nullptr, pixels, width * 4);
+    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(g_renderer);
+    SDL_RenderTexture(g_renderer, g_texture, nullptr, nullptr);
+    overlay::frame();
+    SDL_RenderPresent(g_renderer);
+}
+
+const char* name()
+{
+    return "sdl3";
+}
+
+} // namespace host

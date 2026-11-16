@@ -1,0 +1,99 @@
+// What the host layer (port/host, port/main.cpp) needs from the PS2 replacement.
+#pragma once
+
+#include "ps2/cdvd.h"
+#include "ps2/gs.h"
+#include "ps2/kernel.h"
+#include "ps2/memory.h"
+
+#include <cstdint>
+
+namespace ps2 {
+
+// One display refresh: advances the GS field, wakes sceGsSyncV, raises VBLANK interrupts.
+void vblank();
+
+// Runs a source-chain DMA from guest address `tadr` on `channel` (1 = VIF1, 2 = GIF).
+// Returns the last tag's low word and the guest address just past its data (MADR).
+struct DmaChainEnd {
+    uint32_t tag_lo = 0;
+    uint32_t madr = 0;
+};
+DmaChainEnd dma_run_chain(int channel, uint32_t tadr, bool tte, bool tie);
+
+// Chains the game starts through the channel registers (its per-frame display list) run on
+// a DMA thread, overlapping the EE as the DMAC, VU1 and GS do on the PS2. Code that
+// touches the GS or VU1 directly from the EE first waits here for that work to finish
+// (a no-op on the DMA thread itself, e.g. inside a DMA interrupt handler).
+void dma_wait_idle(const char* why = "?");
+// The DMA thread's host handle (pthread_t), once it exists (profiling).
+bool dma_host_thread(unsigned long* out);
+// Logs how long the EE waited in dma_wait_idle, by caller (debugging).
+void dma_dump_waits();
+// Total time the EE has waited for the DMA thread (ms).
+double dma_wait_ms();
+
+// The IPU's input: up to `max` bytes the game's DMA channel 4 (to IPU) chain delivers, as the
+// DMAC would feed the IPU FIFO. Follows the tags (CNT, NEXT, REF, REFE, END) and keeps
+// CHCR/MADR/QWC/TADR as the hardware leaves them; STR clears when the chain ends. Returns
+// the bytes copied (0: the channel is stopped or has nothing more).
+size_t ipu_dma_pull(uint8_t* dst, size_t max);
+
+// Widescreen (--widescreen): the game renders a wider view and the host presents 16:9, except
+// while a movie plays (movie_active; libmpeg counts sceMpegCreate/sceMpegDelete).
+bool widescreen();
+void movie_playing(bool on);
+bool movie_active();
+// Whether to present 16:9 now: the option is on and neither a movie nor a 2D screen (title,
+// desktop) is showing.
+bool widescreen_now();
+
+// Local co-op (--coop, IMOQ_COOP): the host feeds pad port 2 from a second gamepad (or the
+// only gamepad, leaving the keyboard to port 1), and that pad drives a party member.
+bool coop();
+
+// Windows scheduling hints (port/ps2/host_tune.cpp): for the process at start-up, and for a
+// thread that paces the game (the DMA and GS parse threads). No-ops elsewhere.
+void host_tune_process();
+void host_tune_pacing_thread();
+
+// Fills the data the game links from its executable (VU0 init list, fonts) from the disc.
+// Needs cdvd_open() first.
+bool load_executable_assets();
+
+// Controller state pushed by the host each frame.
+// Buttons use the PS2 bit layout, active-high (1 = pressed); libpad inverts on read.
+enum PadButton : uint16_t {
+    PAD_SELECT = 1 << 0,
+    PAD_L3 = 1 << 1,
+    PAD_R3 = 1 << 2,
+    PAD_START = 1 << 3,
+    PAD_UP = 1 << 4,
+    PAD_RIGHT = 1 << 5,
+    PAD_DOWN = 1 << 6,
+    PAD_LEFT = 1 << 7,
+    PAD_L2 = 1 << 8,
+    PAD_R2 = 1 << 9,
+    PAD_L1 = 1 << 10,
+    PAD_R1 = 1 << 11,
+    PAD_TRIANGLE = 1 << 12,
+    PAD_CIRCLE = 1 << 13,
+    PAD_CROSS = 1 << 14,
+    PAD_SQUARE = 1 << 15,
+};
+
+struct PadState {
+    bool connected = false;
+    uint16_t buttons = 0;
+    // Analog sticks, 0x00..0xff with 0x80 centered: right X/Y, left X/Y.
+    uint8_t rx = 0x80, ry = 0x80, lx = 0x80, ly = 0x80;
+};
+
+void pad_set_state(int port, const PadState& state);
+
+// Debug save anywhere (F5): request_debug_save() from any thread; the next buffer swap
+// (on the game thread) writes the live save data to memory card slot 12.
+void request_debug_save();
+void debug_save_poll();
+
+} // namespace ps2

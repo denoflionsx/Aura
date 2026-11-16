@@ -1,0 +1,13 @@
+diff --git a/include/source/areab0.h b/include/source/areab0.h
+index 86dcb0f9..2ecdb87f 100644
+--- a/include/source/areab0.h
++++ b/include/source/areab0.h
+@@ -25,6 +25,8 @@ public:
+     void Draw();
+     void NextStage();
+ }; /* size 0x2b8 */
++#ifndef PC_PORT
+ typedef char check_size_EVENTAREAB0[sizeof(EVENTAREAB0) == 0x2b8 ? 1 : -1];
++#endif
+ 
+ #endif

@@ -1,0 +1,24 @@
+diff --git a/src/system/libhit.cpp b/src/system/libhit.cpp
+index 5c659b4b..d2f74887 100644
+--- a/src/system/libhit.cpp
++++ b/src/system/libhit.cpp
+@@ -24,7 +24,9 @@ public:
+     /* 0x40 */ sceVu0FVECTOR ep;
+     /* 0x50 */ sceVu0FVECTOR dv;
+ }; /* size 0x60 */
++#ifndef PC_PORT
+ typedef char check_size_HIT_LINE[sizeof(HIT_LINE) == 0x60 ? 1 : -1];
++#endif
+ 
+ class HIT_SPHERE {
+ public:
+@@ -39,7 +41,9 @@ public:
+     /* 0x20 */ float r2;
+     /* 0x30 */ sceVu0FVECTOR cp;
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_HIT_SPHERE[sizeof(HIT_SPHERE) == 0x40 ? 1 : -1];
++#endif
+ 
+ int ccCharHitEntryNum;
+ ccCharHit* ccCharHitTop;

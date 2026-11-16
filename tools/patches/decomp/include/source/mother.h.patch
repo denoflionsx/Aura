@@ -1,0 +1,14 @@
+diff --git a/include/source/mother.h b/include/source/mother.h
+index 2114e1d4..4492a4d1 100644
+--- a/include/source/mother.h
++++ b/include/source/mother.h
+@@ -113,7 +113,9 @@ public:
+         enableReset = f;
+     }
+ }; /* size 0x88 */
++#ifndef PC_PORT
+ typedef char check_size_ccGame[sizeof(ccGame) == 0x88 ? 1 : -1];
++#endif
+ 
+ // Accessed by full address, not gp-relative
+ extern int volumeNum __attribute__((section(".data")));

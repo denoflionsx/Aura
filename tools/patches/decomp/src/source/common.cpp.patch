@@ -1,0 +1,21 @@
+diff --git a/src/source/common.cpp b/src/source/common.cpp
+index 0a60e078..92ae3c39 100644
+--- a/src/source/common.cpp
++++ b/src/source/common.cpp
+@@ -2,6 +2,7 @@
+ #pragma stale_helper_args(a0, a1)
+ 
+ #include "include_asm.h"
++#include "portability.h"
+ #include "stdlib.h"
+ #include "math.h"
+ #include "source/calc.h"
+@@ -3117,7 +3118,7 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
+     sceVu0ScaleVector(pos, pos, v->base->width);
+     sceVu0AddVector(pos, pos, a);
+     effHitMark(pos);
+-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(rot));
++    SQ_ZERO(rot);
+     v->hitFlip = (bool)(v->hitFlip ? 0 : 1);
+     flip = v->hitFlip ? 0x1000 : -0x1000;
+     rot[1] = DEG2RAD(flip);

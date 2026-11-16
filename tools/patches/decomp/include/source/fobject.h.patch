@@ -1,0 +1,33 @@
+diff --git a/include/source/fobject.h b/include/source/fobject.h
+index da2c358c..b6aa2e39 100644
+--- a/include/source/fobject.h
++++ b/include/source/fobject.h
+@@ -29,7 +29,9 @@ public:
+     void SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname);
+     void Draw(float*);
+ }; /* size 0x50 */
++#ifndef PC_PORT
+ typedef char check_size_FOBJECT[sizeof(FOBJECT) == 0x50 ? 1 : -1];
++#endif
+ 
+ class FOBJECT2 {
+ public:
+@@ -57,7 +59,9 @@ public:
+     void Draw();
+     void HitEnable();
+ }; /* size 0x80 */
++#ifndef PC_PORT
+ typedef char check_size_FOBJECT2[sizeof(FOBJECT2) == 0x80 ? 1 : -1];
++#endif
+ 
+ class FCOVER {
+ public:
+@@ -73,6 +77,8 @@ public:
+     void SetPosition(int, int, int t, FIELD* f, ccStream* ccs, char* name, float z);
+     void Draw(float* p);
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_FCOVER[sizeof(FCOVER) == 0x40 ? 1 : -1];
++#endif
+ 
+ #endif

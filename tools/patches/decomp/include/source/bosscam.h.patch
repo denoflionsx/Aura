@@ -1,0 +1,13 @@
+diff --git a/include/source/bosscam.h b/include/source/bosscam.h
+index a2db529a..6ecafa1d 100644
+--- a/include/source/bosscam.h
++++ b/include/source/bosscam.h
+@@ -76,6 +76,8 @@ public:
+         ZrotControlFlg = f;
+     }
+ }; /* size 0x140 */
++#ifndef PC_PORT
+ typedef char check_size_ccBossCam[sizeof(ccBossCam) == 0x140 ? 1 : -1];
++#endif
+ 
+ #endif

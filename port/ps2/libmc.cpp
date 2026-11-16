@@ -1,0 +1,500 @@
+// libmc over a host directory. Port 0 holds an 8 MB card whose root is `memcard/` in the
+// working directory (or $IMOQ_MEMCARD); port 1 is empty. The PS2 library is asynchronous:
+// a call returns 0 once queued and sceMcSync reports its result. Here every call completes
+// at once and sceMcSync hands the result over a single time, then reports idle.
+#include "ps2/memory.h"
+#include "ps2/ps2_log.h"
+
+#include "libmc.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// Function numbers sceMcSync reports in *cmd.
+enum : int {
+    kFuncGetInfo = 0x01,
+    kFuncOpen = 0x02,
+    kFuncClose = 0x03,
+    kFuncRead = 0x05,
+    kFuncWrite = 0x06,
+    kFuncFlush = 0x0A,
+    kFuncMkdir = 0x0B,
+    kFuncChdir = 0x0C,
+    kFuncGetDir = 0x0D,
+    kFuncFormat = 0x10,
+};
+
+// Results.
+constexpr int kResChangedCard = -1; // first GetInfo after a card appears
+constexpr int kResNoEntry = -4;     // missing file or directory; also "directory exists" for Mkdir
+constexpr int kResDenied = -5;
+constexpr int kResTooManyFiles = -7;
+constexpr int kResNoCard = -10;
+
+constexpr int kSyncFinished = 1;
+constexpr int kSyncIdle = -1;
+
+constexpr int kCardClusters = 8000; // free space is reported in 1 KB clusters
+
+// Open flags (sceMcOpen mode).
+constexpr int kRead = 1;
+constexpr int kWrite = 2;
+constexpr int kCreate = 0x200;
+
+// sceMcTblGetDir.AttrFile.
+constexpr unsigned short kAttrFile = 0x8497;
+constexpr unsigned short kAttrDir = 0x8427;
+
+struct File {
+    std::FILE* f = nullptr;
+};
+
+std::mutex g_mutex;
+bool g_pending;
+int g_pending_cmd;
+int g_pending_result;
+bool g_seen_card;
+std::string g_cwd = "/";
+std::vector<File> g_files(16);
+
+void finish(int cmd, int result)
+{
+    g_pending = true;
+    g_pending_cmd = cmd;
+    g_pending_result = result;
+}
+
+fs::path card_root()
+{
+    const char* env = std::getenv("IMOQ_MEMCARD");
+    return fs::path(env && *env ? env : "memcard");
+}
+
+// Resolves a card path ("/DIR/file", or relative to the current directory) into its
+// normalized absolute form on the card, e.g. "/BASLUS-20267DOTHACK/dhdata01".
+std::string card_path(const char* name)
+{
+    std::string in = name ? name : "";
+    std::string full = (!in.empty() && in[0] == '/') ? in : g_cwd + "/" + in;
+    std::vector<std::string> parts;
+    size_t i = 0;
+    while (i <= full.size()) {
+        size_t j = full.find_first_of("/\\", i);
+        if (j == std::string::npos) {
+            j = full.size();
+        }
+        std::string part = full.substr(i, j - i);
+        if (part == "..") {
+            if (!parts.empty()) {
+                parts.pop_back();
+            }
+        }
+        else if (!part.empty() && part != ".") {
+            parts.push_back(part);
+        }
+        i = j + 1;
+    }
+    std::string out;
+    for (const std::string& p : parts) {
+        out += "/" + p;
+    }
+    return out.empty() ? "/" : out;
+}
+
+fs::path host_path(const std::string& card)
+{
+    return card_root() / fs::path(card.substr(1));
+}
+
+bool card_present(int port)
+{
+    if (port != 0) {
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(card_root(), ec);
+    return fs::is_directory(card_root(), ec);
+}
+
+int used_clusters()
+{
+    std::error_code ec;
+    int used = 0;
+    for (fs::recursive_directory_iterator it(card_root(), ec), end; !ec && it != end; it.increment(ec)) {
+        used += 1; // directory entry
+        if (it->is_regular_file(ec)) {
+            used += static_cast<int>((it->file_size(ec) + 1023) / 1024);
+        }
+    }
+    return used;
+}
+
+// libmc wildcards: '*' matches any run, '?' one character.
+bool wildcard(const char* pat, const char* s)
+{
+    if (*pat == '\0') {
+        return *s == '\0';
+    }
+    if (*pat == '*') {
+        return wildcard(pat + 1, s) || (*s && wildcard(pat, s + 1));
+    }
+    return *s && (*pat == '?' || *pat == *s) && wildcard(pat + 1, s + 1);
+}
+
+void set_date(sceMcStDateTime* d, std::time_t t)
+{
+    std::tm tm {};
+#ifdef _WIN32
+    gmtime_s(&tm, &t);
+#else
+    gmtime_r(&t, &tm);
+#endif
+    d->Resv2 = 0;
+    d->Sec = static_cast<unsigned char>(tm.tm_sec);
+    d->Min = static_cast<unsigned char>(tm.tm_min);
+    d->Hour = static_cast<unsigned char>(tm.tm_hour);
+    d->Day = static_cast<unsigned char>(tm.tm_mday);
+    d->Month = static_cast<unsigned char>(tm.tm_mon + 1);
+    d->Year = static_cast<unsigned short>(tm.tm_year + 1900);
+}
+
+void fill_entry(sceMcTblGetDir* e, const char* name, bool dir, uint64_t size)
+{
+    std::memset(e, 0, sizeof(*e));
+    set_date(&e->_Create, std::time(nullptr));
+    e->_Modify = e->_Create;
+    e->FileSizeByte = static_cast<unsigned int>(size);
+    e->AttrFile = dir ? kAttrDir : kAttrFile;
+    std::strncpy(reinterpret_cast<char*>(e->EntryName), name, sizeof(e->EntryName) - 1);
+}
+
+File* file_of(int fd)
+{
+    if (fd < 0 || static_cast<size_t>(fd) >= g_files.size() || !g_files[fd].f) {
+        return nullptr;
+    }
+    return &g_files[fd];
+}
+
+} // namespace
+
+// ---- Debug save anywhere (F5) ----
+
+extern "C" int g_swap_count; // libgraph.cpp
+extern "C" int imoq_save_snapshot(void* data, int capacity, void* info_out); // port/game/debug_save.cpp
+extern "C" int imoq_save_info_size();
+
+namespace ps2 {
+
+namespace {
+std::atomic<bool> g_debug_save_requested { false };
+// dhdata12, the last slot on the save screen (IMOQ_DEBUG_SAVE_SLOT=1..12 picks another)
+int debug_save_slot()
+{
+    const char* e = std::getenv("IMOQ_DEBUG_SAVE_SLOT");
+    int n = e ? std::atoi(e) : 12;
+    return n >= 1 && n <= 12 ? n : 12;
+}
+}
+
+void request_debug_save()
+{
+    g_debug_save_requested = true;
+}
+
+// Writes the live save data into slot 12 the way the save screen does: the data file and
+// that slot's entry in the system file (level, name, play time, checksum).
+void debug_save_poll()
+{
+    // IMOQ_DEBUG_SAVE_AT=N: the same at game frame N (automated runs).
+    static const long save_at = std::getenv("IMOQ_DEBUG_SAVE_AT") ? std::atol(std::getenv("IMOQ_DEBUG_SAVE_AT")) : -1;
+    if (save_at >= 0 && g_swap_count == save_at) {
+        g_debug_save_requested = true;
+    }
+    if (!g_debug_save_requested.exchange(false)) {
+        return;
+    }
+    HostAllocScope host_alloc;
+    std::vector<uint8_t> data(256 * 1024);
+    int info_size = imoq_save_info_size();
+    std::vector<uint8_t> info(static_cast<size_t>(info_size));
+    int size = imoq_save_snapshot(data.data(), static_cast<int>(data.size()), info.data());
+    if (size <= 0) {
+        ps2_log("[mc] debug save: no save data yet (load or start a game first)");
+        return;
+    }
+    const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) {
+        ps2_log("[mc] debug save: %s does not exist; save once from the game's save screen first", dir.string().c_str());
+        return;
+    }
+    const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
+    std::vector<uint8_t> sys(static_cast<size_t>(info_size) * 12, 0xff); // unused entries read as -1
+    if (std::FILE* f = std::fopen(sys_path.string().c_str(), "rb")) {
+        size_t n = std::fread(sys.data(), 1, sys.size(), f);
+        (void)n;
+        std::fclose(f);
+    }
+    std::memcpy(&sys[static_cast<size_t>(info_size) * (debug_save_slot() - 1)], info.data(), info.size());
+    char name[16];
+    std::snprintf(name, sizeof(name), "dhdata%02d", debug_save_slot());
+    bool ok = false;
+    if (std::FILE* f = std::fopen((dir / name).string().c_str(), "wb")) {
+        ok = std::fwrite(data.data(), 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
+        ok = std::fclose(f) == 0 && ok;
+    }
+    if (std::FILE* f = std::fopen(sys_path.string().c_str(), "wb")) {
+        ok = std::fwrite(sys.data(), 1, sys.size(), f) == sys.size() && ok;
+        ok = std::fclose(f) == 0 && ok;
+    }
+    ps2_log("[mc] debug save to slot %d %s (game frame %d)", debug_save_slot(), ok ? "written" : "FAILED", g_swap_count);
+}
+
+} // namespace ps2
+
+extern "C" {
+
+int sceMcInit(void)
+{
+    return 0;
+}
+
+int sceMcGetInfo(int port, int slot, int* type, int* free, int* format)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    if (!card_present(port)) {
+        *type = 0;
+        *free = 0;
+        *format = 0;
+        finish(kFuncGetInfo, kResNoCard);
+        return 0;
+    }
+    *type = 2; // PS2 memory card
+    *free = kCardClusters - used_clusters();
+    *format = 1;
+    finish(kFuncGetInfo, g_seen_card ? 0 : kResChangedCard);
+    g_seen_card = true;
+    return 0;
+}
+
+int sceMcOpen(int port, int slot, const char* name, int mode)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    if (!card_present(port)) {
+        finish(kFuncOpen, kResNoCard);
+        return 0;
+    }
+    fs::path p = host_path(card_path(name));
+    std::error_code ec;
+    bool exists = fs::is_regular_file(p, ec);
+    if (!exists && !(mode & kCreate)) {
+        finish(kFuncOpen, kResNoEntry);
+        return 0;
+    }
+    if (!exists && !fs::is_directory(p.parent_path(), ec)) {
+        finish(kFuncOpen, kResNoEntry);
+        return 0;
+    }
+    const char* fmode = (mode & kWrite) ? (exists ? "r+b" : "w+b") : "rb";
+    (void)kRead;
+    size_t fd = 0;
+    while (fd < g_files.size() && g_files[fd].f) {
+        fd++;
+    }
+    if (fd == g_files.size()) {
+        finish(kFuncOpen, kResTooManyFiles);
+        return 0;
+    }
+#ifdef _WIN32
+    std::FILE* f = _wfopen(p.c_str(), fs::path(fmode).c_str());
+#else
+    std::FILE* f = std::fopen(p.c_str(), fmode);
+#endif
+    if (!f) {
+        finish(kFuncOpen, kResDenied);
+        return 0;
+    }
+    g_files[fd].f = f;
+    finish(kFuncOpen, static_cast<int>(fd));
+    return 0;
+}
+
+int sceMcClose(int fd)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    File* file = file_of(fd);
+    if (!file) {
+        finish(kFuncClose, kResNoEntry);
+        return 0;
+    }
+    std::fclose(file->f);
+    file->f = nullptr;
+    finish(kFuncClose, 0);
+    return 0;
+}
+
+int sceMcRead(int fd, void* buff, int size)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    File* file = file_of(fd);
+    if (!file || size < 0) {
+        finish(kFuncRead, kResNoEntry);
+        return 0;
+    }
+    finish(kFuncRead, static_cast<int>(std::fread(buff, 1, static_cast<size_t>(size), file->f)));
+    return 0;
+}
+
+int sceMcWrite(int fd, const void* buff, int size)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    File* file = file_of(fd);
+    if (!file || size < 0) {
+        finish(kFuncWrite, kResNoEntry);
+        return 0;
+    }
+    finish(kFuncWrite, static_cast<int>(std::fwrite(buff, 1, static_cast<size_t>(size), file->f)));
+    return 0;
+}
+
+int sceMcFlush(int fd)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    File* file = file_of(fd);
+    if (!file) {
+        finish(kFuncFlush, kResNoEntry);
+        return 0;
+    }
+    std::fflush(file->f);
+    finish(kFuncFlush, 0);
+    return 0;
+}
+
+int sceMcMkdir(int port, int slot, const char* name)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    if (!card_present(port)) {
+        finish(kFuncMkdir, kResNoCard);
+        return 0;
+    }
+    fs::path p = host_path(card_path(name));
+    std::error_code ec;
+    if (fs::exists(p, ec)) {
+        finish(kFuncMkdir, kResNoEntry);
+        return 0;
+    }
+    finish(kFuncMkdir, fs::create_directory(p, ec) ? 0 : kResNoEntry);
+    return 0;
+}
+
+int sceMcChdir(int port, int slot, const char* newDir, char* oldDir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    if (!card_present(port)) {
+        finish(kFuncChdir, kResNoCard);
+        return 0;
+    }
+    if (oldDir) {
+        std::strcpy(oldDir, g_cwd.c_str());
+    }
+    std::string dir = card_path(newDir);
+    std::error_code ec;
+    if (!fs::is_directory(host_path(dir), ec)) {
+        finish(kFuncChdir, kResNoEntry);
+        return 0;
+    }
+    g_cwd = dir;
+    finish(kFuncChdir, 0);
+    return 0;
+}
+
+int sceMcGetDir(int port, int slot, const char* name, unsigned int mode, int maxent, sceMcTblGetDir* table)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    (void)mode; // 0 starts a listing; continuation (1) isn't used by the game
+    if (!card_present(port)) {
+        finish(kFuncGetDir, kResNoCard);
+        return 0;
+    }
+    std::string full = card_path(name);
+    size_t slash = full.find_last_of('/');
+    std::string dir = slash == 0 ? "/" : full.substr(0, slash);
+    std::string pattern = full.substr(slash + 1);
+    std::error_code ec;
+    fs::path host_dir = host_path(dir);
+    if (!fs::is_directory(host_dir, ec)) {
+        finish(kFuncGetDir, kResNoEntry);
+        return 0;
+    }
+    int n = 0;
+    // A subdirectory lists "." and ".." first, as on a real card.
+    if (dir != "/") {
+        for (const char* dot : { ".", ".." }) {
+            if (n < maxent && wildcard(pattern.c_str(), dot)) {
+                fill_entry(&table[n++], dot, true, 0);
+            }
+        }
+    }
+    for (fs::directory_iterator it(host_dir, ec), end; !ec && it != end && n < maxent; it.increment(ec)) {
+        std::string entry = it->path().filename().string();
+        if (!wildcard(pattern.c_str(), entry.c_str())) {
+            continue;
+        }
+        bool is_dir = it->is_directory(ec);
+        fill_entry(&table[n++], entry.c_str(), is_dir, is_dir ? 0 : it->file_size(ec));
+    }
+    finish(kFuncGetDir, n);
+    return 0;
+}
+
+int sceMcFormat(int port, int slot)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    // Cards are always formatted; formatting doesn't erase the host directory.
+    finish(kFuncFormat, card_present(port) ? 0 : kResNoCard);
+    return 0;
+}
+
+int sceMcSync(int mode, int* cmd, int* result)
+{
+    (void)mode;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_pending) {
+        return kSyncIdle;
+    }
+    g_pending = false;
+    if (cmd) {
+        *cmd = g_pending_cmd;
+    }
+    if (result) {
+        *result = g_pending_result;
+    }
+    return kSyncFinished;
+}
+
+} // extern "C"

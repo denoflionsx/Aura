@@ -1,0 +1,54 @@
+diff --git a/include/source/boss.h b/include/source/boss.h
+index 32697862..a7b77104 100644
+--- a/include/source/boss.h
++++ b/include/source/boss.h
+@@ -91,7 +91,9 @@ public:
+         m_rot = rot;
+     }
+ }; /* size 0x30 */
++#ifndef PC_PORT
+ typedef char check_size_ccBossBlur[sizeof(ccBossBlur) == 0x30 ? 1 : -1];
++#endif
+ 
+ class ccBossParam {
+ public:
+@@ -107,7 +109,9 @@ public:
+         PP = pp;
+     }
+ }; /* size 0x66 */
++#ifndef PC_PORT
+ typedef char check_size_ccBossParam[sizeof(ccBossParam) == 0x66 ? 1 : -1];
++#endif
+ 
+ class ENTRYAFTERIMAGE_T {
+ public:
+@@ -134,7 +138,9 @@ public:
+         scaleTime = 0.0f;
+     }
+ }; /* size 0x50 */
++#ifndef PC_PORT
+ typedef char check_size_ENTRYAFTERIMAGE_T[sizeof(ENTRYAFTERIMAGE_T) == 0x50 ? 1 : -1];
++#endif
+ 
+ class ccBossAfterImageEx : public ccCoord {
+ public:
+@@ -159,7 +165,9 @@ public:
+     void Release();
+     int Draw();
+ }; /* size 0x290 */
++#ifndef PC_PORT
+ typedef char check_size_ccBossAfterImageEx[sizeof(ccBossAfterImageEx) == 0x290 ? 1 : -1];
++#endif
+ 
+ class ccBossAfterImageManager {
+ public:
+@@ -212,7 +220,9 @@ public:
+     /* 0x58 */ int item[3];
+     /* 0x64 */ signed short Exdefense;
+ }; /* size 0x68 */
++#ifndef PC_PORT
+ typedef char check_size_ccBossParamData[sizeof(ccBossParamData) == 0x68 ? 1 : -1];
++#endif
+ 
+ ccBossParamData* ccGetBossParam(int id);
+ 

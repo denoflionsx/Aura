@@ -1,0 +1,44 @@
+diff --git a/include/source/uprollstr.h b/include/source/uprollstr.h
+index 7c7f90b9..f2e10a37 100644
+--- a/include/source/uprollstr.h
++++ b/include/source/uprollstr.h
+@@ -17,7 +17,9 @@ public:
+     /* 0x24 */ float sx;
+     /* 0x28 */ float sy;
+ }; /* size 0x2c */
++#ifndef PC_PORT
+ typedef char check_size_ccUprollStrLine[sizeof(ccUprollStrLine) == 0x2c ? 1 : -1];
++#endif
+ 
+ class ccUprollStr {
+ public:
+@@ -39,7 +41,9 @@ public:
+         this->y = y;
+     }
+ }; /* size 0x2cc */
++#ifndef PC_PORT
+ typedef char check_size_ccUprollStr[sizeof(ccUprollStr) == 0x2cc ? 1 : -1];
++#endif
+ 
+ // Circular doubly linked list node
+ class ccList2 {
+@@ -66,7 +70,9 @@ public:
+         r->next = this;
+     }
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_ccList2[sizeof(ccList2) == 0x8 ? 1 : -1];
++#endif
+ 
+ // Rolling strings over one character
+ class ccDamUprStr {
+@@ -84,7 +90,9 @@ public:
+     static void DrawAll();
+     static ccDamUprStr* AddStr(const char* str, int col, int ftype, ccChar* ch, float sx, float sy);
+ }; /* size 0x2d8 */
++#ifndef PC_PORT
+ typedef char check_size_ccDamUprStr[sizeof(ccDamUprStr) == 0x2d8 ? 1 : -1];
++#endif
+ 
+ int ccConditionIconNum(ccChar* cmnd);
+ 

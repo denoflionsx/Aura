@@ -1,0 +1,14 @@
+diff --git a/include/source/filelib.h b/include/source/filelib.h
+index 4d10f8ff..3cdbfe76 100644
+--- a/include/source/filelib.h
++++ b/include/source/filelib.h
+@@ -16,7 +16,9 @@ public:
+     /* 0x24 */ int size;
+     /* 0x28 */ int flag;
+ }; /* size 0x2c */
++#ifndef PC_PORT
+ typedef char check_size_FILEDATA[sizeof(FILEDATA) == 0x2C ? 1 : -1];
++#endif
+ 
+ void ccAddFileList(ccFileList* fl);
+ void ccAddFileListOne(ccFileList* fl);

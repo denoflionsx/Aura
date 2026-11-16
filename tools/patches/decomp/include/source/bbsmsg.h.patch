@@ -1,0 +1,24 @@
+diff --git a/include/source/bbsmsg.h b/include/source/bbsmsg.h
+index 02f6d4fa..cde7411e 100644
+--- a/include/source/bbsmsg.h
++++ b/include/source/bbsmsg.h
+@@ -11,7 +11,9 @@ public:
+     /* 0x0C */ int maxLines;
+     /* 0x10 */ char* message;
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_ccBBSMsgList[sizeof(ccBBSMsgList) == 0x14 ? 1 : -1];
++#endif
+ 
+ class ccBBSThreadList {
+ public:
+@@ -19,7 +21,9 @@ public:
+     /* 0x04 */ ccBBSMsgList* msgList;
+     /* 0x08 */ int msgNum;
+ }; /* size 0xc */
++#ifndef PC_PORT
+ typedef char check_size_ccBBSThreadList[sizeof(ccBBSThreadList) == 0xC ? 1 : -1];
++#endif
+ 
+ extern ccBBSThreadList bbsThreadTbl[];
+ extern ccBBSThreadList bbsThreadTblP[];

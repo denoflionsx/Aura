@@ -1,0 +1,13 @@
+diff --git a/include/source/skillparam.h b/include/source/skillparam.h
+index d3e57463..f11a3e68 100644
+--- a/include/source/skillparam.h
++++ b/include/source/skillparam.h
+@@ -22,6 +22,8 @@ public:
+     /* 0x34 */ char* str;
+ }; /* size 0x38 */
+ 
++#ifndef PC_PORT
+ typedef char check_size_ccSkillParam[sizeof(ccSkillParam) == 0x38 ? 1 : -1];
++#endif
+ 
+ #endif

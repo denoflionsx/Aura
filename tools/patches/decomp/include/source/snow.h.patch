@@ -1,0 +1,43 @@
+diff --git a/include/source/snow.h b/include/source/snow.h
+index 60ec13a4..83eaac0a 100644
+--- a/include/source/snow.h
++++ b/include/source/snow.h
+@@ -26,7 +26,9 @@ public:
+     void Move();
+     void Draw();
+ }; /* size 0x50 */
++#ifndef PC_PORT
+ typedef char check_size_SNOW[sizeof(SNOW) == 0x50 ? 1 : -1];
++#endif
+ 
+ class CLOUD {
+ public:
+@@ -45,7 +47,9 @@ public:
+     void Move();
+     void Draw();
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_CLOUD[sizeof(CLOUD) == 0x40 ? 1 : -1];
++#endif
+ 
+ class LENSFLARE {
+ public:
+@@ -55,7 +59,9 @@ public:
+     ~LENSFLARE();
+     void Draw(ccStream* flare, char* target, int flag);
+ }; /* size 0x18 */
++#ifndef PC_PORT
+ typedef char check_size_LENSFLARE[sizeof(LENSFLARE) == 0x18 ? 1 : -1];
++#endif
+ 
+ class LEAF {
+ public:
+@@ -76,6 +82,8 @@ public:
+     void Draw();
+     void Move();
+ }; /* size 0x50 */
++#ifndef PC_PORT
+ typedef char check_size_LEAF[sizeof(LEAF) == 0x50 ? 1 : -1];
++#endif
+ 
+ #endif

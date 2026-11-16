@@ -1,0 +1,172 @@
+diff --git a/src/source/mpeg.cpp b/src/source/mpeg.cpp
+index d9307e87..7bc85f2c 100644
+--- a/src/source/mpeg.cpp
++++ b/src/source/mpeg.cpp
+@@ -20,8 +20,28 @@
+ #include "system/sysview.h"
+ #include "system/system.h"
+ #include "system/thread.h"
++#ifdef PC_PORT
++#include "portability.h"
++#endif
+ 
+ // EE registers (eeregs.h)
++#ifdef PC_PORT
++#define D3_CHCR PC_HW_REG(unsigned int, 0x1000B000)
++#define D3_MADR PC_HW_REG(unsigned int, 0x1000B010)
++#define D3_QWC PC_HW_REG(unsigned int, 0x1000B020)
++#define D4_CHCR PC_HW_REG(unsigned int, 0x1000B400)
++#define D4_MADR PC_HW_REG(unsigned int, 0x1000B410)
++#define D4_QWC PC_HW_REG(unsigned int, 0x1000B420)
++#define D4_TADR PC_HW_REG(unsigned int, 0x1000B430)
++#define D_ENABLER PC_HW_REG(unsigned int, 0x1000F520)
++#define D_ENABLEW PC_HW_REG(unsigned int, 0x1000F590)
++#define IPU_CMD PC_HW_REG(unsigned int, 0x10002000)
++#define IPU_CTRL PC_HW_REG(unsigned int, 0x10002010)
++#define IPU_BP PC_HW_REG(unsigned int, 0x10002020)
++#define GS_CSR PC_HW_REG(ulong, 0x12001000)
++#define D_CTRL PC_HW_REG(unsigned int, 0x1000E000)
++#define D_STAT PC_HW_REG(unsigned int, 0x1000E010)
++#else
+ #define D3_CHCR ((volatile unsigned int*)0x1000B000)
+ #define D3_MADR ((volatile unsigned int*)0x1000B010)
+ #define D3_QWC ((volatile unsigned int*)0x1000B020)
+@@ -37,15 +57,25 @@
+ #define GS_CSR ((volatile ulong*)0x12001000)
+ #define D_CTRL ((volatile unsigned int*)0x1000E000)
+ #define D_STAT ((volatile unsigned int*)0x1000E010)
++#endif
+ 
+ #define DmaAddr(a) ((upointer)(a) & 0x0FFFFFFF)
++#ifdef PC_PORT
++// No data cache to bypass: the uncached segment is the memory itself.
++#define UncAddr(a) ((upointer)(a))
++#else
+ #define UncAddr(a) ((upointer)(a) | 0x20000000)
++#endif
+ 
+ #define READ_BUF_SIZE (0x800 * 160)
+ #define VIBUF_ELM_SIZE 0x800
+ #define AU_HDR_SIZE (sizeof(SpuStreamHeader) + sizeof(SpuStreamBody))
+ #define ZERO_BUFF_SIZE 0x800
++#ifdef PC_PORT
++#define ExitHandler()
++#else
+ #define ExitHandler() asm volatile("sync.l; ei")
++#endif
+ 
+ class ReadBuf {
+ public:
+@@ -54,7 +84,9 @@ public:
+     /* 0x50004 */ int count;
+     /* 0x50008 */ int size;
+ }; /* size 0x5000c */
++#ifndef PC_PORT
+ typedef char check_size_ReadBuf[sizeof(ReadBuf) == 0x5000c ? 1 : -1];
++#endif
+ 
+ class TimeStamp {
+ public:
+@@ -63,7 +95,9 @@ public:
+     /* 0x10 */ int pos;
+     /* 0x14 */ int len;
+ }; /* size 0x18 */
++#ifndef PC_PORT
+ typedef char check_size_TimeStamp[sizeof(TimeStamp) == 0x18 ? 1 : -1];
++#endif
+ 
+ class ViBuf {
+ public:
+@@ -83,7 +117,9 @@ public:
+     /* 0x58 */ int count_ts;
+     /* 0x5C */ int wt_ts;
+ }; /* size 0x60 */
++#ifndef PC_PORT
+ typedef char check_size_ViBuf[sizeof(ViBuf) == 0x60 ? 1 : -1];
++#endif
+ 
+ class VideoDec {
+ public:
+@@ -94,7 +130,9 @@ public:
+     /* 0xB0 */ int hid_endimage;
+     /* 0xB4 */ int hid_vblank;
+ }; /* size 0xb8 */
++#ifndef PC_PORT
+ typedef char check_size_VideoDec[sizeof(VideoDec) == 0xb8 ? 1 : -1];
++#endif
+ 
+ class SpuStreamHeader {
+ public:
+@@ -132,7 +170,9 @@ public:
+     /* 0x54 */ int totalBytesSent;
+     /* 0x58 */ spointer iopZero;
+ }; /* size 0x5c */
++#ifndef PC_PORT
+ typedef char check_size_AudioDec[sizeof(AudioDec) == 0x5c ? 1 : -1];
++#endif
+ 
+ class StrFile {
+ public:
+@@ -142,7 +182,9 @@ public:
+     /* 0x2C */ unsigned char* iopBuf;
+     /* 0x30 */ int fd;
+ }; /* size 0x34 */
++#ifndef PC_PORT
+ typedef char check_size_StrFile[sizeof(StrFile) == 0x34 ? 1 : -1];
++#endif
+ 
+ class VoData {
+ public:
+@@ -155,7 +197,9 @@ public:
+     /* 0x04 */ int dummy[15];
+     /* 0x40 */ unsigned int v[2][0x8080];
+ }; /* size 0x40440 */
++#ifndef PC_PORT
+ typedef char check_size_VoTag[sizeof(VoTag) == 0x40440 ? 1 : -1];
++#endif
+ 
+ class VoBuf {
+ public:
+@@ -165,7 +209,9 @@ public:
+     /* 0x0C */ volatile int count; // Shared with interrupt handlers
+     /* 0x10 */ int size;
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_VoBuf[sizeof(VoBuf) == 0x14 ? 1 : -1];
++#endif
+ 
+ int videoDecCreate(VideoDec* vd, unsigned char* mpegWork, int mpegWorkSize, u_long128* data, u_long128* tag, int tagSize, TimeStamp* pts, int n_pts);
+ int videoDecSetStream(VideoDec* vd, int strType, int ch, int (*cb)(sceMpeg*, sceMpegCbData*, void*), void* data);
+@@ -267,10 +313,20 @@ static inline void WaitVblankMode(ccSystem* s)
+     s->vblankMode = 1;
+ }
+ 
++#ifdef PC_PORT
++extern "C" int PC_MpegDecoderAvailable(void);
++#endif
++
+ int ccDecodeMpeg(char* name, unsigned int flag)
+ {
+     unsigned char argp[16];
+ 
++#ifdef PC_PORT
++    // Without the port's IPU/MPEG decoder the video buffer never drains: report the movie as played.
++    if (!PC_MpegDecoderAvailable()) {
++        return 0;
++    }
++#endif
+     ((unsigned char*)argp)[0] = 16;
+     sceDevctl("cdrom0:", 0x4382, (void*)argp, 1, 0, 0);
+     ccSys->zbuffSw = 0;
+@@ -1043,7 +1099,11 @@ int viBufAddDMA(ViBuf* f)
+ 
+     setD4_CHCR((0 << 28) | (0 << 8) | (1 << 2) | 1);
+     d4chcr = *D4_CHCR;
++#ifdef PC_PORT
++    index = getFIFOindex(f, (void*)(upointer)(unsigned int)*D4_MADR);
++#else
+     index = getFIFOindex(f, (void*)*D4_MADR);
++#endif
+     consume = (index + f->n - f->dmaStart) % f->n;
+     f->dmaStart = (f->dmaStart + consume) % f->n;
+     f->dmaN -= consume;

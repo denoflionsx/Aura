@@ -1,0 +1,14 @@
+diff --git a/src/source/boss01.cpp b/src/source/boss01.cpp
+index 8a8decc8..e7267ee7 100644
+--- a/src/source/boss01.cpp
++++ b/src/source/boss01.cpp
+@@ -49,7 +49,9 @@ public:
+     /* 0x2C */ int afterImgCnt;
+     /* 0x30 */ float speed;
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_RANDDRIVEINFO[sizeof(RANDDRIVEINFO) == 0x40 ? 1 : -1];
++#endif
+ 
+ 
+ class ccBoss01 : public ccBoss {

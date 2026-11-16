@@ -1,0 +1,14 @@
+diff --git a/src/source/loaddisp.cpp b/src/source/loaddisp.cpp
+index 4b27886d..6cb09bde 100644
+--- a/src/source/loaddisp.cpp
++++ b/src/source/loaddisp.cpp
+@@ -69,7 +69,9 @@ public:
+         backAnm->Draw();
+     }
+ }; /* size 0x1a0 */
++#ifndef PC_PORT
+ typedef char check_size_ccLoadDisp[sizeof(ccLoadDisp) == 0x1a0 ? 1 : -1];
++#endif
+ 
+ inline void SetKt(ccKanji* k, int kt)
+ {

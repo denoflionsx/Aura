@@ -1,0 +1,3 @@
+[submodule "IMOQ_Decomp"]
+	path = IMOQ_Decomp
+	url = https://github.com/denoflionsx/IMOQ_Decomp

@@ -1,0 +1,13 @@
+diff --git a/include/source/town05.h b/include/source/town05.h
+index a7d1e80f..3ef827db 100644
+--- a/include/source/town05.h
++++ b/include/source/town05.h
+@@ -27,6 +27,8 @@ public:
+     void DrawFloor();
+     void DrawMap();
+ }; /* size 0x26c */
++#ifndef PC_PORT
+ typedef char check_size_ROOTTOWN05[sizeof(ROOTTOWN05) == 0x26C ? 1 : -1];
++#endif
+ 
+ #endif

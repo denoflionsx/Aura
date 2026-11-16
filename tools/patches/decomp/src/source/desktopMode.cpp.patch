@@ -1,0 +1,29 @@
+diff --git a/src/source/desktopMode.cpp b/src/source/desktopMode.cpp
+index a1adc065..b8859c07 100644
+--- a/src/source/desktopMode.cpp
++++ b/src/source/desktopMode.cpp
+@@ -1,3 +1,4 @@
++#include "portability.h"
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\desktopMode.cpp"
+ #include "source/desktop.h"
+ #include "source/namemsg.h"
+@@ -45,8 +46,8 @@ Desktop_control::Desktop_control()
+     IconY = 0;
+     fl = 0;
+     TmpCou = 126;
+-    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(IconPos[0]));
+-    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(IconPos[1]));
++    VU_STORE_VF0(IconPos[0]);
++    VU_STORE_VF0(IconPos[1]);
+ }
+ 
+ Desktop_control::~Desktop_control()
+@@ -513,7 +514,7 @@ void Desktop_control::NewIconDraw()
+     int tc0;
+     int tc1;
+ 
+-    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(IconRot));
++    VU_STORE_VF0(IconRot);
+     sceVu0UnitMatrix(IconMat);
+     tp2 = 40;
+     Tmpcolor = 0;

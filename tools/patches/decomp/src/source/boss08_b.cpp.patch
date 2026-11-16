@@ -1,0 +1,14 @@
+diff --git a/src/source/boss08_b.cpp b/src/source/boss08_b.cpp
+index 0d59b26e..52ff9d9e 100644
+--- a/src/source/boss08_b.cpp
++++ b/src/source/boss08_b.cpp
+@@ -52,7 +52,9 @@ public:
+         anm->SetMatrix_PosRotZYXScale(pos, dirc, s);
+     }
+ }; /* size 0x29360 */
++#ifndef PC_PORT
+ typedef char check_size_ccBoss08Root[sizeof(ccBoss08Root) == 0x29360 ? 1 : -1];
++#endif
+ 
+ class ccBoss08_b : public ccBoss {
+ public:

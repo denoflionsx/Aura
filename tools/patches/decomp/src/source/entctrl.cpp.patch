@@ -1,0 +1,19 @@
+diff --git a/src/source/entctrl.cpp b/src/source/entctrl.cpp
+index b06ccf69..5c74f5e4 100644
+--- a/src/source/entctrl.cpp
++++ b/src/source/entctrl.cpp
+@@ -506,7 +506,14 @@ void ccRegisterGimmick(int lid)
+     ccRegisterGimmickTbl[ccRegisterGimmickNum++] = lid;
+ }
+ 
++#ifdef PC_PORT
++// Retail bug: ccRegisterNpc has no bounds check and the root town registers more than 16
++// NPC types, writing past the table (into rtpcChatCnt and buf in retail's layout). PC
++// ports make room for every NPC type (npcTbl) instead of overwriting their neighbours.
++int ccRegisterNpcTbl[175];
++#else
+ int ccRegisterNpcTbl[16];
++#endif
+ int ccRegisterNpcNum = -1;
+ 
+ void ccInitRegisterNpc()

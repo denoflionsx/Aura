@@ -1,0 +1,230 @@
+diff --git a/src/source/menu.cpp b/src/source/menu.cpp
+index b167c480..9be310c6 100644
+--- a/src/source/menu.cpp
++++ b/src/source/menu.cpp
+@@ -1,5 +1,6 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\menu.cpp"
+ #include "include_asm.h"
++#include "portability.h"
+ #include "source/evmng.h"
+ #include "source/skill.h"
+ 
+@@ -102,7 +103,9 @@ public:
+     void Draw();
+     int Select();
+ }; /* size 0xA0 */
++#ifndef PC_PORT
+ typedef char check_size_ccHackMenu[sizeof(ccHackMenu) == 0xa0 ? 1 : -1];
++#endif
+ 
+ extern ccEvMsgData* evMsgTblM1[];
+ extern ccEvMsgData* evMsgTblM1p[];
+@@ -223,6 +226,14 @@ int ccCheckItemUseful(int ca, int id);
+ int ccCheckSkillUseful(int id);
+ char* ccGetItemName(ccItemList* il);
+ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn);
++#ifdef PC_PORT
++// The port's local co-op (port/game/coop.cpp): player 2's own copy of the party member menu.
++int PC_CoopMenuActive();
++int PC_CoopMemberIndex();
++void PC_CoopSetMember(ccChar* cp);
++ccChar* PC_CoopItemUser(ccChar* kite);
++void PC_CoopOrder(ccChar* target, int skill);
++#endif
+ static void ccThEquipMenu(ccTscb* tscb);
+ static void ccThPartyAdd(ccTscb* tsm);
+ static void ccEquipChangeMenuSub(int spcNum, ccCondition* con, ccCharParamElement* real, short* sklist, int ca, int sid);
+@@ -4005,7 +4016,7 @@ void ccMenuCtrl::SetFountainCamera()
+ 
+     sceVu0CopyVector(s->pos, plw.pw->pos);
+     s->pos[2] += 100.0f;
+-    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(s->d));
++    VU_STORE_VF0(s->d);
+     s->d[0] = 240.0f;
+     dirc = atan2f(s->pos[1] - s->view[1], s->pos[0] - s->view[0]) - 0.20943952f;
+     if (dirc < -3.1415927f) {
+@@ -5146,6 +5157,13 @@ void ccMenuCtrl::ChatMenu()
+                 proccess = 20;
+             }
+ 
++#ifdef PC_PORT
++            // Player 2 only picks their party member: the member list page, on their current one.
++            if (PC_CoopMenuActive()) {
++                ml->page = ml->pageNum - 1;
++                ml->select = PC_CoopMemberIndex();
++            }
++#endif
+             if (firstTime) {
+                 for (i = 1; i < 3; i++) {
+                     chatEquipStatus[i - 1] = -1;
+@@ -5162,7 +5180,11 @@ void ccMenuCtrl::ChatMenu()
+         int y;
+ 
+         i = ml->page;
++#ifdef PC_PORT
++        Select(PC_CoopMenuActive() ? 1 : 2, 0, 1);
++#else
+         Select(2, 0, 1);
++#endif
+         if (i != ml->page) {
+             kanjiAlpha = -24;
+         }
+@@ -5227,6 +5249,11 @@ void ccMenuCtrl::ChatMenu()
+                     cmnd = (ccSpcChar*)ccPartyManager.memberChar[i];
+                     if (cmnd) {
+                         if (y == ml->select) {
++#ifdef PC_PORT
++                            if (PC_CoopMenuActive()) {
++                                PC_CoopSetMember(cmnd);
++                            }
++#endif
+                             chatMember = ml->select;
+                             menuList[71].select = 0;
+                             ChangeMenu(71);
+@@ -5246,7 +5273,11 @@ void ccMenuCtrl::ChatMenu()
+         int y;
+ 
+         i = ml->page;
++#ifdef PC_PORT
++        SelectScr(PC_CoopMenuActive() ? 1 : 3, 0, 0);
++#else
+         SelectScr(3, 0, 0);
++#endif
+         if (i != ml->page) {
+             kanjiAlpha = -24;
+         }
+@@ -5336,6 +5367,11 @@ void ccMenuCtrl::ChatMenu()
+                     cmnd = (ccSpcChar*)ccPartyManager.memberChar[i];
+                     if (cmnd) {
+                         if (y == ml->select) {
++#ifdef PC_PORT
++                            if (PC_CoopMenuActive()) {
++                                PC_CoopSetMember(cmnd);
++                            }
++#endif
+                             chatMember = ml->select;
+                             menuList[71].select = 0;
+                             ChangeMenu(71);
+@@ -5539,7 +5575,11 @@ void ccMenuCtrl::ChatMenuDisp()
+ void ccMenuCtrl::ChatMenu1()
+ {
+     ccMenuList* ml;
++#ifdef PC_PORT
++    char str[128]; // up to seven 16-column entries
++#else
+     char str[64];
++#endif
+     int i;
+     ccSpcChar* cmnd;
+ 
+@@ -5565,6 +5605,12 @@ void ccMenuCtrl::ChatMenu1()
+     switch (proccess) {
+     case 0:
+         if (!cmnd) {
++#ifdef PC_PORT
++            if (PC_CoopMenuActive()) {
++                CloseMenu();
++                break;
++            }
++#endif
+             BackMenu();
+             break;
+         }
+@@ -5609,6 +5655,17 @@ void ccMenuCtrl::ChatMenu1()
+             }
+         }
+ 
++#ifdef PC_PORT
++        // Player 2 also gets Kite's items, used by the party member.
++        if (PC_CoopMenuActive() && game->area != 0) {
++            ccKanjiStrcat(str, (char*)"Use Item", 16);
++            if (cmnd->condition.dead) {
++                reverseHead |= 1 << ml->y;
++            }
++
++            ml->y++;
++        }
++#endif
+         menuKanji->Extract(str);
+         if (ml->select >= ml->y) {
+             ml->select = ml->y - 1;
+@@ -5623,6 +5680,24 @@ void ccMenuCtrl::ChatMenu1()
+     case 1:
+         Select(0, 0, 1);
+         i = OkCancelPush();
++#ifdef PC_PORT
++        if (PC_CoopMenuActive() && ml->prev < 0 && i == saveData->assignPADcancel) {
++            CloseMenu();
++            return;
++        }
++
++        if (PC_CoopMenuActive() && game->area != 0 && i == saveData->assignPADok && ml->select == ml->y - 1) {
++            if (cmnd->condition.dead) {
++                menuStatus = 3;
++                waitCount = 0;
++                proccess = 10;
++                return;
++            }
++
++            ChangeMenu(5);
++            return;
++        }
++#endif
+         if (i == saveData->assignPADcancel) {
+             BackMenu();
+         }
+@@ -5916,6 +5991,13 @@ void ccMenuCtrl::ChatMenu1()
+         m.str[1] = ccKanjiStrSeparate(strc, 0);
+         m.str[2] = ccKanjiStrSeparate(strc, 1);
+         m.str[3] = ccKanjiStrSeparate(strc, 2);
++#ifdef PC_PORT
++        if (PC_CoopMenuActive() && game->area != 0 && ml->select == ml->y - 1) {
++            m.str[1] = (char*)"Use one of Kite's items.";
++            m.str[2] = 0;
++            m.str[3] = 0;
++        }
++#endif
+         ccMsg->DispMsg(&m, 0);
+         break;
+     case 10:
+@@ -6233,6 +6315,14 @@ void ccMenuCtrl::ChatMenu3()
+             BackMenu();
+         }
+         else if (i == saveData->assignPADok) {
++#ifdef PC_PORT
++            if (PC_CoopMenuActive()) {
++                PC_CoopOrder(clist[ml->select], chatAction == 5 ? chatSkill : -1);
++                ccChangeCmndTarget(0);
++                CloseMenu();
++                return;
++            }
++#endif
+             str[0] = 0;
+             if (cmnd) {
+                 ((ccSpcChar*)cmnd)->RequestChatCmd(chatAction, clist[ml->select], chatSkill);
+@@ -8091,7 +8181,13 @@ void ccMenuCtrl::TargetMenu()
+             il = &itlist[mlPrev->select];
+             saveData->DelItem(0, il->category, il->id, 1);
+             menuStatus = 3;
++#ifdef PC_PORT
++            ccChar* user = PC_CoopItemUser(plw.pw);
++
++            ccUseItemRequest(user, cmndTarget, (il->category << 16) | (unsigned short)il->id, 0);
++#else
+             ccUseItemRequest(plw.pw, cmndTarget, (il->category << 16) | (unsigned short)il->id, 0);
++#endif
+             panelStatus = 1;
+             {
+                 int i;
+@@ -8105,7 +8201,11 @@ void ccMenuCtrl::TargetMenu()
+ 
+                 Disp();
+                 ccBreathThread(1);
++#ifdef PC_PORT
++                while (ccSkillCheck(user) >= 2) {
++#else
+                 while (ccSkillCheck(plw.pw) >= 2) {
++#endif
+                     Disp();
+                     ccBreathThread(1);
+                 }

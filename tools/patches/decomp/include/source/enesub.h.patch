@@ -1,0 +1,74 @@
+diff --git a/include/source/enesub.h b/include/source/enesub.h
+index ff5c547a..06fc9699 100644
+--- a/include/source/enesub.h
++++ b/include/source/enesub.h
+@@ -23,7 +23,9 @@ public:
+         /* 0x00 */ float fv[4];
+     };
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_cczQW[sizeof(cczQW) == 0x10 ? 1 : -1];
++#endif
+ 
+ class ccPrimPacket {
+ public:
+@@ -48,7 +50,9 @@ public:
+     void makePacket(cczQW v1, cczQW c1, cczQW v2, cczQW c2, int k);
+     void sendPacket(int sw);
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_ccPrimPacket[sizeof(ccPrimPacket) == 0x14 ? 1 : -1];
++#endif
+ 
+ class ccPrimRadiate {
+ public:
+@@ -98,7 +102,9 @@ public:
+     }
+     /* 0x98: vtable pointer */
+ }; /* size 0xa0 */
++#ifndef PC_PORT
+ typedef char check_size_ccPrimRadiate[sizeof(ccPrimRadiate) == 0xa0 ? 1 : -1];
++#endif
+ 
+ ccPrimRadiate* entryBoxRadiate(ccChar* user);
+ void ccEnemyEffDust(float* lpos, int num, float scale, int life, int ptcl);
+@@ -119,7 +125,9 @@ public:
+     /* 0x14 */ char* effName;
+     /* 0x18 */ char* cltName;
+ }; /* size 0x1c */
++#ifndef PC_PORT
+ typedef char check_size_ccEnemyBrInfo[sizeof(ccEnemyBrInfo) == 0x1c ? 1 : -1];
++#endif
+ 
+ class ccEnemyBrParam {
+ public:
+@@ -131,7 +139,9 @@ public:
+     /* 0x20 */ sceVu0FVECTOR param1;
+     /* 0x30 */ sceVu0FVECTOR param2;
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_ccEnemyBrParam[sizeof(ccEnemyBrParam) == 0x40 ? 1 : -1];
++#endif
+ 
+ class ccEnemyBreath {
+ public:
+@@ -146,7 +156,9 @@ public:
+     void initBreath(ccEnemyBrInfo* bi);
+     void setBreath(ccEnemyBrParam* pa, ccEntryObj* en);
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_ccEnemyBreath[sizeof(ccEnemyBreath) == 0x10 ? 1 : -1];
++#endif
+ 
+ float ccPiLimit(float rot);
+ 
+@@ -161,7 +173,9 @@ public:
+     /* 0x14 */ unsigned int col0;
+     /* 0x18 */ unsigned int col1;
+ }; /* size 0x1c */
++#ifndef PC_PORT
+ typedef char check_size_ccPrimRadInfo[sizeof(ccPrimRadInfo) == 0x1c ? 1 : -1];
++#endif
+ 
+ class ccPrimVert {
+ public:

@@ -1,0 +1,13 @@
+diff --git a/include/source/audio.h b/include/source/audio.h
+index 2ab7d1e4..8f2b32c1 100644
+--- a/include/source/audio.h
++++ b/include/source/audio.h
+@@ -93,6 +93,8 @@ public:
+         return 0;
+     }
+ }; /* size 0xc0 */
++#ifndef PC_PORT
+ typedef char check_size_Audio_control[sizeof(Audio_control) == 0xc0 ? 1 : -1];
++#endif
+ 
+ #endif

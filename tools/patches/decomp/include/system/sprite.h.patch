@@ -1,0 +1,14 @@
+diff --git a/include/system/sprite.h b/include/system/sprite.h
+index a7e2ee45..5413138e 100644
+--- a/include/system/sprite.h
++++ b/include/system/sprite.h
+@@ -132,7 +132,9 @@ public:
+         layer = l;
+     }
+ }; /* size 0xd0 */
++#ifndef PC_PORT
+ typedef char check_size_ccSprite[sizeof(ccSprite) == 0xd0 ? 1 : -1];
++#endif
+ 
+ class ccMask : public ccSprite {
+ public:

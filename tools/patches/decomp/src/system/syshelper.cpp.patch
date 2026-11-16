@@ -1,0 +1,37 @@
+diff --git a/src/system/syshelper.cpp b/src/system/syshelper.cpp
+index 1d7e2929..1bf42982 100644
+--- a/src/system/syshelper.cpp
++++ b/src/system/syshelper.cpp
+@@ -6,6 +6,11 @@
+ float clipx = 320.0f;
+ float clipy = 240.0f;
+ 
++#ifdef PC_PORT
++// The port's widescreen option: horizontal screen scale (3/4 for 16:9, else 1).
++extern "C" float PC_WidescreenScale(void);
++#endif
++
+ #pragma auto_inline on
+ 
+ // Compares 30 of 32 bytes; ignores the last two
+@@ -235,7 +240,20 @@ void ccSetViewScreenClipMatrix(
+     float gsy;
+     float mt[4][4];
+ 
++#ifdef PC_PORT
++    // Widescreen: a narrower x scale shows more of the scene across the same pixels, and the
++    // clip volume widens by as much, so culling and clipping follow the wider view.
++    float wide = PC_WidescreenScale();
++    if (wide != 1.0f) {
++        ax *= wide;
++        gsx = nearz * (clipx / wide) / scrz;
++    }
++    else {
++        gsx = nearz * clipx / scrz;
++    }
++#else
+     gsx = nearz * clipx / scrz;
++#endif
+     gsy = nearz * clipy / scrz;
+ 
+     sceVu0UnitMatrix(m);

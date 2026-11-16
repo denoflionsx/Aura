@@ -1,0 +1,14 @@
+diff --git a/include/source/dfcomplete.h b/include/source/dfcomplete.h
+index 486af5a0..9692f3cb 100644
+--- a/include/source/dfcomplete.h
++++ b/include/source/dfcomplete.h
+@@ -29,7 +29,9 @@ public:
+     void Init();
+     void Delete();
+ }; /* size 0x2c */
++#ifndef PC_PORT
+ typedef char check_size_ccDfComp[sizeof(ccDfComp) == 0x2c ? 1 : -1];
++#endif
+ 
+ void ccThDfComp(ccTscb* tscb);
+ 

@@ -1,0 +1,43 @@
+diff --git a/src/source/enesub.cpp b/src/source/enesub.cpp
+index 42e3244e..3fd550a8 100644
+--- a/src/source/enesub.cpp
++++ b/src/source/enesub.cpp
+@@ -3,6 +3,7 @@
+ #include "libdma.h"
+ #include "libvu0.h"
+ #include "math.h"
++#include "portability.h"
+ #include "stdlib.h"
+ #include "source/calc.h"
+ #include "source/camera.h"
+@@ -22,7 +23,7 @@
+ #include "system/system.h"
+ #include "source/skill.h"
+ 
+-#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))
++#define ZERO_VECTOR(v) VU_STORE_VF0(v)
+ 
+ class ccDummyPosRotChunk;
+ 
+@@ -1313,18 +1314,18 @@ void ccSetMat2Rot(float (*mat)[4], float* rot)
+ 
+     s = (S*)ccSpadAlloc(sizeof(S));
+     sceVu0CopyMatrix(s->m, mat);
+-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(s->t));
++    SQ_ZERO(s->t);
+     s->t[1] = 1.0f;
+     s->t[2] = 1.0f;
+     sceVu0ApplyMatrix(s->t, s->m, s->t);
+     s->xd = atan2f(s->t[2], s->t[1]);
+     sceVu0RotMatrixX(s->m, s->m, -s->xd);
+-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(s->t));
++    SQ_ZERO(s->t);
+     s->t[0] = 1.0f;
+     sceVu0ApplyMatrix(s->t, s->m, s->t);
+     s->yd = -atan2f(s->t[2], s->t[0]);
+     sceVu0RotMatrixY(s->m, s->m, -s->yd);
+-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(s->t));
++    SQ_ZERO(s->t);
+     s->t[0] = 1.0f;
+     sceVu0ApplyMatrix(s->t, s->m, s->t);
+     s->zd = atan2f(s->t[1], s->t[0]);

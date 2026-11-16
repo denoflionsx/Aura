@@ -1,0 +1,428 @@
+// Debug overlay: see debug_overlay.h.
+#include "host/debug_overlay.h"
+
+#include "host/input.h"
+#include "ps2/gs.h"
+#include "ps2/ps2.h"
+#include "ps2/vu.h"
+#include "ps2/perf.h"
+
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlrenderer3.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <string>
+#include <thread>
+
+extern "C" long g_host_frame; // port/ps2/libgraph.cpp
+
+extern "C" int imoq_coop_status(const char** name, unsigned* seq); // port/game/coop.cpp
+extern "C" int imoq_party_info(int n, int* state); // port/game/debug_party.cpp
+extern "C" void imoq_party_request(int n, int on);
+
+namespace host::overlay {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+SDL_Renderer* g_renderer;
+bool g_ready;
+bool g_visible;          // performance window (F1)
+bool g_controls_visible; // controller window (F2)
+bool g_party_visible;    // party member window (F3)
+
+// The counters at one moment.
+struct Snapshot {
+    Clock::time_point t;
+    uint64_t game_frames, ee_dma_wait_ns, ee_vsync_wait_ns;
+    uint64_t dma_busy_ns, dma_chains, dma_raster_wait_ns;
+    uint64_t vu1_programs, vu1_pairs, vu1_ns, gif_ticks;
+    uint64_t prims, batches, dep_batches, tex_decodes, uploads, uploads_queued, raster_busy_ns, pixels;
+};
+
+Snapshot take()
+{
+    const ps2::perf::Counters& c = ps2::perf::counters();
+    auto r = [](const std::atomic<uint64_t>& a) { return a.load(std::memory_order_relaxed); };
+    return Snapshot { Clock::now(), r(c.game_frames), r(c.ee_dma_wait_ns), r(c.ee_vsync_wait_ns), r(c.dma_busy_ns), r(c.dma_chains),
+        r(c.dma_raster_wait_ns), r(c.vu1_programs), r(c.vu1_pairs), r(c.vu1_ns), r(c.gif_ticks), r(c.prims), r(c.batches), r(c.dep_batches), r(c.tex_decodes),
+        r(c.uploads), r(c.uploads_queued), r(c.raster_busy_ns), r(c.pixels) };
+}
+
+// Rates over the last second (from the oldest snapshot no older than that).
+struct Rates {
+    double secs = 0;
+    double host_fps = 0, game_fps = 0;
+    double frame_ms_avg = 0, frame_ms_max = 0;
+    // per game frame
+    double ee_dma_wait_ms = 0, ee_vsync_wait_ms = 0;
+    double dma_busy_ms = 0, dma_raster_wait_ms = 0, chains = 0;
+    double vu1_ms = 0, vu1_programs = 0, vu1_mpairs = 0, vu1_ns_per_pair = 0, gif_ms = 0;
+    double prims = 0, batches = 0, dep_pct = 0, decodes = 0, uploads = 0, queued_pct = 0, mpixels = 0;
+    // fractions of wall time
+    double dma_busy_pct = 0, raster_busy_pct = 0;
+    int raster_threads = 0;
+};
+
+constexpr int kHistory = 300;
+std::deque<Snapshot> g_window;    // about one second of snapshots
+std::deque<float> g_frame_ms;     // host frame times
+std::deque<float> g_game_fps;     // game frame rate, sampled every frame over the window
+std::deque<float> g_dma_busy;     // DMA thread busy fraction over the window
+Clock::time_point g_last_frame;
+Rates g_rates;
+
+void push(std::deque<float>& d, float v)
+{
+    d.push_back(v);
+    if (d.size() > kHistory) {
+        d.pop_front();
+    }
+}
+
+Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& frame_ms)
+{
+    Rates r;
+    r.secs = std::chrono::duration<double>(b.t - a.t).count();
+    if (r.secs <= 0) {
+        return r;
+    }
+    double games = static_cast<double>(b.game_frames - a.game_frames);
+    double per = games > 0 ? 1.0 / games : 0.0;
+    auto ms = [](uint64_t ns) { return static_cast<double>(ns) / 1e6; };
+    r.game_fps = games / r.secs;
+    r.ee_dma_wait_ms = ms(b.ee_dma_wait_ns - a.ee_dma_wait_ns) * per;
+    r.ee_vsync_wait_ms = ms(b.ee_vsync_wait_ns - a.ee_vsync_wait_ns) * per;
+    r.dma_busy_ms = ms(b.dma_busy_ns - a.dma_busy_ns) * per;
+    r.dma_raster_wait_ms = ms(b.dma_raster_wait_ns - a.dma_raster_wait_ns) * per;
+    r.chains = static_cast<double>(b.dma_chains - a.dma_chains) * per;
+    r.vu1_ms = ms(b.vu1_ns - a.vu1_ns) * per;
+    r.gif_ms = static_cast<double>(b.gif_ticks - a.gif_ticks) * ps2::perf::tsc_ns() / 1e6 * per;
+    r.vu1_programs = static_cast<double>(b.vu1_programs - a.vu1_programs) * per;
+    r.vu1_mpairs = static_cast<double>(b.vu1_pairs - a.vu1_pairs) * per / 1e6;
+    r.vu1_ns_per_pair = b.vu1_pairs > a.vu1_pairs ? static_cast<double>(b.vu1_ns - a.vu1_ns) / static_cast<double>(b.vu1_pairs - a.vu1_pairs) : 0;
+    r.prims = static_cast<double>(b.prims - a.prims) * per;
+    r.batches = static_cast<double>(b.batches - a.batches) * per;
+    r.dep_pct = b.batches > a.batches ? 100.0 * static_cast<double>(b.dep_batches - a.dep_batches) / static_cast<double>(b.batches - a.batches) : 0;
+    r.decodes = static_cast<double>(b.tex_decodes - a.tex_decodes) * per;
+    r.uploads = static_cast<double>(b.uploads - a.uploads) * per;
+    r.queued_pct = b.uploads > a.uploads ? 100.0 * static_cast<double>(b.uploads_queued - a.uploads_queued) / static_cast<double>(b.uploads - a.uploads) : 0;
+    r.mpixels = static_cast<double>(b.pixels - a.pixels) * per / 1e6;
+    r.dma_busy_pct = 100.0 * ms(b.dma_busy_ns - a.dma_busy_ns) / (r.secs * 1000.0);
+    r.raster_threads = ps2::perf::counters().raster_threads.load();
+    if (r.raster_threads > 0) {
+        r.raster_busy_pct = 100.0 * ms(b.raster_busy_ns - a.raster_busy_ns) / (r.secs * 1000.0 * r.raster_threads);
+    }
+    // Host frames: the newest second of frame times.
+    double total = 0;
+    int n = 0;
+    for (auto it = frame_ms.rbegin(); it != frame_ms.rend() && total < r.secs * 1000.0; ++it) {
+        total += *it;
+        r.frame_ms_max = std::max<double>(r.frame_ms_max, *it);
+        n++;
+    }
+    r.frame_ms_avg = n ? total / n : 0;
+    r.host_fps = total > 0 ? n * 1000.0 / total : 0;
+    return r;
+}
+
+std::string report(const Rates& r)
+{
+    char buf[2048];
+    std::snprintf(buf, sizeof(buf),
+        "IMOQ performance (last %.1f s, host frame %ld)\n"
+        "Display: %.1f fps, frame time avg %.1f ms, max %.1f ms\n"
+        "Game: %.1f fps; per game frame the game thread waited %.1f ms for the DMA thread and %.1f ms for vsync\n"
+        "DMA thread: busy %.0f%% (%.1f ms per game frame, %.1f chains), %.1f ms waiting for the rasterizer\n"
+        "VU1: %.1f ms per game frame, %.0f programs, %.2f M instruction pairs, %.1f ns/pair\n"
+        "GS packet parsing: %.1f ms per game frame (XGKICKs included in the VU1 time)\n"
+        "GS: %.0f primitives, %.1f batches (%.0f%% waiting on an earlier one), %.1f texture decodes, %.1f uploads (%.0f%% queued), %.2f Mpixels per game frame\n"
+        "Rasterizer: %d threads, %.0f%% busy\n"
+        "CPU: %u hardware threads\n",
+        r.secs, g_host_frame, r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, r.ee_dma_wait_ms, r.ee_vsync_wait_ms, r.dma_busy_pct, r.dma_busy_ms,
+        r.chains, r.dma_raster_wait_ms, r.vu1_ms, r.vu1_programs, r.vu1_mpairs, r.vu1_ns_per_pair, r.gif_ms, r.prims, r.batches, r.dep_pct, r.decodes, r.uploads,
+        r.queued_pct, r.mpixels, r.raster_threads, r.raster_busy_pct, std::thread::hardware_concurrency());
+    return buf;
+}
+
+void plot(const char* label, const std::deque<float>& d, float lo, float hi, const char* overlay)
+{
+    float v[kHistory];
+    int n = static_cast<int>(d.size());
+    for (int i = 0; i < n; i++) {
+        v[i] = d[static_cast<size_t>(i)];
+    }
+    ImGui::PlotLines(label, v, n, 0, overlay, lo, hi, ImVec2(0, 50));
+}
+
+// Co-op (--coop): which side controls the party member, as a small label at the bottom left.
+// Hidden in town and whenever the game stops asking (events, menus, loading).
+struct CoopLabel {
+    const char* text = nullptr;
+    ImVec4 color;
+};
+
+CoopLabel coop_label()
+{
+    static unsigned last_seq = 0;
+    static Clock::time_point last_change;
+    CoopLabel l;
+    if (!ps2::coop()) {
+        return l;
+    }
+    const char* name = nullptr;
+    unsigned seq = 0;
+    int status = imoq_coop_status(&name, &seq);
+    Clock::time_point now = Clock::now();
+    if (seq != last_seq) {
+        last_seq = seq;
+        last_change = now;
+    }
+    if (!status || now - last_change > std::chrono::milliseconds(500)) {
+        return l;
+    }
+    static char buf[96];
+    const char* who = name && *name ? name : "Party member";
+    switch (status) {
+    case 1:
+        std::snprintf(buf, sizeof(buf), "AI: %s  (no player 2 controller)", who);
+        l.color = ImVec4(1.0f, 0.55f, 0.4f, 1.0f);
+        break;
+    case 2:
+        std::snprintf(buf, sizeof(buf), "AI: %s  (returning to Kite)", who);
+        l.color = ImVec4(1.0f, 0.85f, 0.35f, 1.0f);
+        break;
+    case 3:
+        std::snprintf(buf, sizeof(buf), "AI: %s  (P2: press any button)", who);
+        l.color = ImVec4(0.75f, 0.75f, 0.75f, 1.0f);
+        break;
+    default:
+        std::snprintf(buf, sizeof(buf), "P2: %s", who);
+        l.color = ImVec4(0.45f, 1.0f, 0.55f, 1.0f);
+        break;
+    }
+    l.text = buf;
+    return l;
+}
+
+void draw_coop_label(const CoopLabel& l)
+{
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    float margin = vp->Size.y * 0.02f;
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + margin, vp->Pos.y + vp->Size.y - margin), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.45f);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs
+        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    if (ImGui::Begin("##coop", nullptr, flags)) {
+        ImGui::SetWindowFontScale(std::max(1.0f, vp->Size.y / 560.0f));
+        ImGui::TextColored(l.color, "%s", l.text);
+    }
+    ImGui::End();
+}
+
+// Party members (F3): unlock member addresses for testing (port/game/debug_party.cpp).
+void draw_party()
+{
+    // The members who join Kite's party in this volume (the others work too).
+    static const int kInfection = (1 << 8) | (1 << 11) | (1 << 15) | (1 << 16); // Piros, Natsume, BlackRose, Mistral
+    // charTbl (DEMO.PRG): the save's name pointers are not safe to read before a game loads.
+    static const char* const kNames[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone",
+        "Piros", "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
+    ImGui::SetNextWindowSize(ImVec2(420, 520), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(80, 60), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Party members (F3)", &g_party_visible)) {
+        ImGui::End();
+        return;
+    }
+    int state = 0;
+    if (!imoq_party_info(1, &state)) {
+        ImGui::TextWrapped("Load or start a game first.");
+        ImGui::End();
+        return;
+    }
+    ImGui::TextWrapped("Ticking a member gives Kite their member address. Invite them from the member "
+                       "address menu in a town, then gate out.");
+    if (ImGui::Button("Unlock this volume's members")) {
+        for (int n = 1; n < 18; n++) {
+            if (kInfection & (1 << n)) {
+                imoq_party_request(n, 1);
+            }
+        }
+    }
+    ImGui::Separator();
+    for (int n = 1; n < 18; n++) {
+        if (!imoq_party_info(n, &state)) {
+            continue;
+        }
+        bool on = (state & 1) != 0;
+        char label[64];
+        std::snprintf(label, sizeof(label), "%s##%d", kNames[n], n);
+        ImGui::BeginDisabled((state & 4) != 0);
+        if (ImGui::Checkbox(label, &on)) {
+            imoq_party_request(n, on ? 1 : 0);
+        }
+        ImGui::EndDisabled();
+        if (state & 4) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(in party)");
+        }
+        else if ((state & 1) && !(state & 2)) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(no mail reply)");
+        }
+    }
+    ImGui::End();
+}
+
+void draw(const Rates& r)
+{
+    ImGui::SetNextWindowPos(ImVec2(8, 8), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(430, 0), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    if (!ImGui::Begin("Performance (F1)", &g_visible)) {
+        ImGui::End();
+        return;
+    }
+    char text[64];
+    ImGui::Text("Game %.1f fps    Display %.1f fps", r.game_fps, r.host_fps);
+    std::snprintf(text, sizeof(text), "avg %.1f ms, max %.1f ms", r.frame_ms_avg, r.frame_ms_max);
+    plot("Frame ms", g_frame_ms, 0.0f, 50.0f, text);
+    std::snprintf(text, sizeof(text), "%.1f fps", r.game_fps);
+    plot("Game fps", g_game_fps, 0.0f, 65.0f, text);
+
+    if (ImGui::CollapsingHeader("Threads", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("Per game frame:");
+        ImGui::BulletText("Game thread waits %.1f ms for the DMA thread, %.1f ms for vsync", r.ee_dma_wait_ms, r.ee_vsync_wait_ms);
+        ImGui::BulletText("DMA thread busy %.1f ms (%.0f%% of the time)", r.dma_busy_ms, r.dma_busy_pct);
+        ImGui::BulletText("  of which waiting for the rasterizer %.1f ms", r.dma_raster_wait_ms);
+        ImGui::BulletText("Rasterizer: %d threads, %.0f%% busy", r.raster_threads, r.raster_busy_pct);
+        std::snprintf(text, sizeof(text), "DMA busy %.0f%%", r.dma_busy_pct);
+        plot("DMA %", g_dma_busy, 0.0f, 100.0f, text);
+    }
+    if (ImGui::CollapsingHeader("VU1 and GS", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("Per game frame:");
+        ImGui::BulletText("VU1 %.1f ms: %.0f programs, %.2f M pairs (%.1f ns/pair)", r.vu1_ms, r.vu1_programs, r.vu1_mpairs, r.vu1_ns_per_pair);
+        ImGui::BulletText("GS packet parsing %.1f ms", r.gif_ms);
+        ImGui::BulletText("%.0f primitives, %.2f Mpixels", r.prims, r.mpixels);
+        ImGui::BulletText("%.1f batches (%.0f%% wait on an earlier one)", r.batches, r.dep_pct);
+        ImGui::BulletText("%.1f texture decodes, %.1f uploads (%.0f%% queued)", r.decodes, r.uploads, r.queued_pct);
+    }
+    ImGui::Separator();
+    ImGui::Text("Host frame %ld   CPU threads %u", g_host_frame, std::thread::hardware_concurrency());
+    if (ImGui::Button("Copy report")) {
+        SDL_SetClipboardText(report(r).c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Controller...")) {
+        g_controls_visible = true;
+    }
+    ImGui::End();
+}
+
+} // namespace
+
+void init(SDL_Window* window, SDL_Renderer* renderer)
+{
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr; // no imgui.ini next to the game
+    ImGui::StyleColorsDark();
+    ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
+    ImGui_ImplSDLRenderer3_Init(renderer);
+    g_renderer = renderer;
+    g_ready = true;
+    g_visible = std::getenv("IMOQ_OVERLAY") != nullptr; // start with it shown
+    g_last_frame = Clock::now();
+}
+
+void shutdown()
+{
+    if (!g_ready) {
+        return;
+    }
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    g_ready = false;
+}
+
+void event(const SDL_Event& e)
+{
+    if (!g_ready) {
+        return;
+    }
+    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing()) {
+        if (e.key.scancode == SDL_SCANCODE_F1) {
+            g_visible = !g_visible;
+        }
+        if (e.key.scancode == SDL_SCANCODE_F2) {
+            g_controls_visible = !g_controls_visible;
+        }
+        if (e.key.scancode == SDL_SCANCODE_F3) {
+            g_party_visible = !g_party_visible;
+        }
+        if (e.key.scancode == SDL_SCANCODE_F5) { // debug save anywhere (slot 12)
+            ps2::request_debug_save();
+        }
+        if (e.key.scancode == SDL_SCANCODE_F9) { // GS capture for offline debugging
+            gs::request_capture();
+            ps2::vu::request_capture();
+        }
+    }
+    ImGui_ImplSDL3_ProcessEvent(&e);
+}
+
+void frame()
+{
+    if (!g_ready) {
+        return;
+    }
+    ps2::perf::g_count_pixels.store(g_visible, std::memory_order_relaxed);
+    // Sample every frame (cheap), so the numbers are current when the overlay opens.
+    Clock::time_point now = Clock::now();
+    push(g_frame_ms, std::chrono::duration<float, std::milli>(now - g_last_frame).count());
+    g_last_frame = now;
+    g_window.push_back(take());
+    while (g_window.size() > 2 && std::chrono::duration<double>(g_window.back().t - g_window[1].t).count() >= 1.0) {
+        g_window.pop_front();
+    }
+    g_rates = compute(g_window.front(), g_window.back(), g_frame_ms);
+    push(g_game_fps, static_cast<float>(g_rates.game_fps));
+    push(g_dma_busy, static_cast<float>(g_rates.dma_busy_pct));
+    CoopLabel coop = coop_label();
+    if (!g_visible && !g_controls_visible && !g_party_visible && !coop.text) {
+        return;
+    }
+    ImGui_ImplSDLRenderer3_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+    if (coop.text) {
+        draw_coop_label(coop);
+    }
+    if (g_visible) {
+        draw(g_rates);
+    }
+    if (g_controls_visible) {
+        input::draw_window(&g_controls_visible);
+    }
+    if (g_party_visible) {
+        draw_party();
+    }
+    ImGui::Render();
+    // The game picture uses a 640x448 logical presentation; draw the overlay in window pixels.
+    int lw = 0, lh = 0;
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    SDL_GetRenderLogicalPresentation(g_renderer, &lw, &lh, &mode);
+    SDL_SetRenderLogicalPresentation(g_renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);
+    SDL_SetRenderLogicalPresentation(g_renderer, lw, lh, mode);
+}
+
+} // namespace host::overlay

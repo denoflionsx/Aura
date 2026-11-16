@@ -1,0 +1,19 @@
+diff --git a/src/source/sdmng.cpp b/src/source/sdmng.cpp
+index 943d0a0a..e3b9bb80 100644
+--- a/src/source/sdmng.cpp
++++ b/src/source/sdmng.cpp
+@@ -1003,7 +1003,14 @@ static inline int OutputModeOf(ccSound* s)
+     return s->outputMode;
+ }
+ 
++#ifdef PC_PORT
++// Until mother.cpp allocates it, the PS2 reads and writes saveData's fields through the
++// null pointer, landing in low memory. PC ports give it zeroed scratch storage instead.
++static char pcBootSaveData[sizeof(ccSaveData)] __attribute__((aligned(16)));
++ccSaveData* saveData = (ccSaveData*)pcBootSaveData;
++#else
+ ccSaveData* saveData;
++#endif
+ static char ccsNameList[18][32];
+ static char spcNameList[17][24];
+ 

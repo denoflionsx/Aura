@@ -1,0 +1,24 @@
+diff --git a/include/source/entctrl.h b/include/source/entctrl.h
+index 4566cea4..35447f0a 100644
+--- a/include/source/entctrl.h
++++ b/include/source/entctrl.h
+@@ -79,7 +79,9 @@ public:
+     /* 0x20 */ ccChunkName clut;
+     /* 0x40 */ ccFileList fileList;
+ }; /* size 0x48 */
++#ifndef PC_PORT
+ typedef char check_size_ccEntry[sizeof(ccEntry) == 0x48 ? 1 : -1];
++#endif
+ 
+ class ccEntryCtrl {
+ public:
+@@ -138,7 +140,9 @@ public:
+     void routineNpc();
+     void deleteAllNpc();
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_ccEntryCtrl[sizeof(ccEntryCtrl) == 0x40 ? 1 : -1];
++#endif
+ 
+ extern ccEntryCtrl* g_entCtrl;
+ 

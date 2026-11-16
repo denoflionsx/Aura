@@ -1,0 +1,52 @@
+diff --git a/include/system/sysmem.h b/include/system/sysmem.h
+index 0dec4406..6c713808 100644
+--- a/include/system/sysmem.h
++++ b/include/system/sysmem.h
+@@ -4,10 +4,21 @@
+ 
+ #include "types.h"
+ 
++#ifdef PC_PORT
++// Heap links are 32-bit guest addresses (the heap lies in EE RAM), so the headers keep the
++// 16-byte PS2 layout that sysmem.cpp's size arithmetic assumes.
++#include "pc_guest_ptr.h"
++#endif
++
+ class ccHeap {
+ public:
++#ifdef PC_PORT
++    /* 0x00 */ PcGuestPtr<ccHeap> before;
++    /* 0x04 */ PcGuestPtr<ccHeap> next;
++#else
+     /* 0x00 */ ccHeap* before;
+     /* 0x04 */ ccHeap* next;
++#endif
+     /* 0x08 */ unsigned int size;
+ 
+     static void InitFirst();
+@@ -23,8 +34,13 @@ public:
+ 
+ class ccHeapFreeList2 {
+ public:
++#ifdef PC_PORT
++    /* 0x00 */ PcGuestPtr<ccHeapFreeList2> next;
++    /* 0x04 */ PcGuestPtr<ccHeapFreeList2> before;
++#else
+     /* 0x00 */ ccHeapFreeList2* next;
+     /* 0x04 */ ccHeapFreeList2* before;
++#endif
+ 
+     void Init()
+     {
+@@ -61,7 +77,11 @@ public:
+ class ccHeapFree {
+ public:
+     /* 0x00 */ ccHeapFreeList2 list;
++#ifdef PC_PORT
++    /* 0x08 */ PcGuestPtr<ccHeap> heap;
++#else
+     /* 0x08 */ ccHeap* heap;
++#endif
+     /* 0x0C */ unsigned int size;
+ 
+     static ccHeapFree* SearchFree(unsigned int l_size);

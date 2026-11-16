@@ -1,0 +1,121 @@
+diff --git a/include/msl_vector.h b/include/msl_vector.h
+index b996f157..ca500345 100644
+--- a/include/msl_vector.h
++++ b/include/msl_vector.h
+@@ -3,6 +3,109 @@
+ #ifndef MSL_VECTOR_H
+ #define MSL_VECTOR_H
+ 
++#ifdef PC_PORT
++// PC ports: MSL's vector stores every element as a 4-byte word, too small for 64-bit
++// pointers. This keeps its interface (raw-pointer begin, end and insert) with real elements.
++#include "stdlib.h"
++
++namespace std {
++
++template <class T> class vector {
++public:
++    vector()
++        : capacity_(0)
++        , size_(0)
++        , data_(0)
++    {
++    }
++    ~vector()
++    {
++        if (data_) {
++            ::operator delete(data_);
++        }
++    }
++    T* begin()
++    {
++        return data_;
++    }
++    T* end()
++    {
++        return data_ + size_;
++    }
++    unsigned int size() const
++    {
++        return size_;
++    }
++    T& operator[](unsigned int n)
++    {
++        return data_[n];
++    }
++    T& at(unsigned int n)
++    {
++        if (n >= size_) {
++            abort();
++        }
++        return data_[n];
++    }
++    void push_back(const T& x)
++    {
++        insert(end(), 1, x);
++    }
++    T* insert(T* position, const T& x)
++    {
++        unsigned int offset = position - data_;
++
++        insert(position, 1, x);
++        return data_ + offset;
++    }
++    void insert(T* position, unsigned int n, const T& x)
++    {
++        unsigned int pos = position - data_;
++        T value = x; // x may refer to an element that moves
++        unsigned int i;
++
++        if (n == 0) {
++            return;
++        }
++        if (size_ + n > capacity_) {
++            unsigned int newcap = capacity_ ? capacity_ : 1;
++            T* newdata;
++
++            while (newcap < size_ + n) {
++                newcap *= 2;
++            }
++            newdata = (T*)::operator new(newcap * sizeof(T));
++            for (i = 0; i < pos; i++) {
++                newdata[i] = data_[i];
++            }
++            for (i = pos; i < size_; i++) {
++                newdata[i + n] = data_[i];
++            }
++            if (data_) {
++                ::operator delete(data_);
++            }
++            data_ = newdata;
++            capacity_ = newcap;
++        }
++        else {
++            for (i = size_; i > pos; i--) {
++                data_[i - 1 + n] = data_[i - 1];
++            }
++        }
++        for (i = 0; i < n; i++) {
++            data_[pos + i] = value;
++        }
++        size_ += n;
++    }
++
++private:
++    unsigned int capacity_;
++    unsigned int size_;
++    T* data_;
++};
++
++}
++#else
+ #include "stdlib.h"
+ 
+ #include "stdio.h"
+@@ -106,5 +209,6 @@ public:
+     }
+ };
+ }
++#endif
+ 
+ #endif

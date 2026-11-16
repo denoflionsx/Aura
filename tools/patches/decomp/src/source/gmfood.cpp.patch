@@ -1,0 +1,31 @@
+diff --git a/src/source/gmfood.cpp b/src/source/gmfood.cpp
+index 9233fc9a..e7523830 100644
+--- a/src/source/gmfood.cpp
++++ b/src/source/gmfood.cpp
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\gmfood.cpp"
+ #include "libvu0.h"
+ #include "math.h"
++#include "portability.h"
+ #include "source/calc.h"
+ #include "source/effect.h"
+ #include "source/entctrl.h"
+@@ -30,7 +31,9 @@ public:
+     void actRolling();
+     unsigned char main();
+ }; /* size 0x240 */
++#ifndef PC_PORT
+ typedef char check_size_ccGimFood[sizeof(ccGimFood) == 0x240 ? 1 : -1];
++#endif
+ 
+ const char foodAnimTbl[16][1][30] = {
+     "ANM_xgfood00a", "ANM_xgfood01a", "ANM_xgfood02a", "ANM_xgfood03a", "ANM_xgfood04a", "ANM_xgfood05a", "ANM_xgfood06a", "ANM_xgfood07a",
+@@ -93,7 +96,7 @@ ccGimFood::ccGimFood(ccEntry* ent)
+     initDirc = dirc[2];
+     springCnt = springDec = springZoom = 0.0f;
+     rollCnt = rollStab = rollDump = 0;
+-    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(roll));
++    VU_STORE_VF0(roll);
+     perceive = 0;
+     InitBodyHit(this);
+     lccsc = ent->ccsc;

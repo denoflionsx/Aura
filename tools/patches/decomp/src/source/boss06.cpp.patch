@@ -1,0 +1,14 @@
+diff --git a/src/source/boss06.cpp b/src/source/boss06.cpp
+index 47013de2..1c843db0 100644
+--- a/src/source/boss06.cpp
++++ b/src/source/boss06.cpp
+@@ -82,7 +82,9 @@ public:
+     void OnThinkDataDrainAtk();
+     void OnThinkMagic();
+ }; /* size 0x293d0 */
++#ifndef PC_PORT
+ typedef char check_size_ccBoss06[sizeof(ccBoss06) == 0x293d0 ? 1 : -1];
++#endif
+ 
+ class ccDamUprStr;
+ 

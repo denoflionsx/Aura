@@ -1,0 +1,21 @@
+diff --git a/src/source/bosseff.cpp b/src/source/bosseff.cpp
+index 22adbb23..0b729d75 100644
+--- a/src/source/bosseff.cpp
++++ b/src/source/bosseff.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "include_asm.h"
+ #include "math.h"
++#include "portability.h"
+ #include "source/boss.h"
+ #include "source/bosscam.h"
+ #include "source/camera.h"
+@@ -46,7 +47,7 @@ static inline void BindEffectClut(ccEff* effect, ccStream* stream, const char* n
+ 
+ static inline void ZeroVector(float* v)
+ {
+-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v));
++    SQ_ZERO(v);
+ }
+ 
+ ccBossEffManager* _g_bossEffManager;

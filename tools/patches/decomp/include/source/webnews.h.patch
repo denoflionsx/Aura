@@ -1,0 +1,13 @@
+diff --git a/include/source/webnews.h b/include/source/webnews.h
+index 4dacb834..2bb5f714 100644
+--- a/include/source/webnews.h
++++ b/include/source/webnews.h
+@@ -96,6 +96,8 @@ public:
+         return 0;
+     }
+ }; /* size 0xb8 */
++#ifndef PC_PORT
+ typedef char check_size_Web_control[sizeof(Web_control) == 0xb8 ? 1 : -1];
++#endif
+ 
+ #endif

@@ -1,0 +1,37 @@
+diff --git a/src/source/gamectrl.cpp b/src/source/gamectrl.cpp
+index 10e2202d..a6ac816e 100644
+--- a/src/source/gamectrl.cpp
++++ b/src/source/gamectrl.cpp
+@@ -61,6 +61,11 @@ int cmndTargetPriNum;
+ int compulsionGameOver;
+ int menuClrWait;
+ 
++#ifdef PC_PORT
++// The port's local co-op (port/game/coop.cpp).
++int PC_CoopMenuRequest();
++int PC_CoopMemberIndex();
++#endif
+ static int ccCheckTargetRange(ccChar* cmnd);
+ static int Int2StrFF(char* str, int r, int k);
+ 
+@@ -348,6 +353,20 @@ void ccThGameCtrl(ccTscb* tsm)
+                 }
+ 
+                 if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {
++#ifdef PC_PORT
++                    // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
++                    int coopMenu = 0;
++
++                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 0) && (coopMenu = PC_CoopMenuRequest()) != 0) {
++                        // As Kite's chat menu (ChatMenu): drop his target, so its prompt does not cover the menu.
++                        cmndNum = 2;
++                        cmndTargetFix = 1;
++                        ccChangeCmndTarget(0);
++                        ccMenu->chatMember = PC_CoopMemberIndex();
++                        OpenMenu(ccMenu, coopMenu, 0);
++                    }
++                    else
++#endif
+                     if (ccMenu->forbid) {
+                         if (ccMenu->forbidChatExcept && (ccSys->pad[0].push & saveData->assignPADchat) && eventMng->CheckOperate(10, 0)) {
+                             cmndNum = 2;

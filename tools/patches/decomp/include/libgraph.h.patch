@@ -1,0 +1,329 @@
+diff --git a/include/libgraph.h b/include/libgraph.h
+index 2645208f..bc0c852f 100644
+--- a/include/libgraph.h
++++ b/include/libgraph.h
+@@ -46,7 +46,9 @@ public:
+     /* 0x00 bit 56 */ ulong CSA : 5;
+     /* 0x00 bit 61 */ ulong CLD : 3;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsTex0[sizeof(sceGsTex0) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsTex1 {
+ public:
+@@ -62,7 +64,9 @@ public:
+     /* 0x00 bit 32 */ ulong K : 12;
+     /* 0x00 bit 44 */ ulong pad44 : 20;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsTex1[sizeof(sceGsTex1) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsMiptbp1 {
+ public:
+@@ -113,7 +117,9 @@ public:
+     /* 0x00 bit 16 */ unsigned int p0 : 16;
+     /* 0x04 */ unsigned int p1;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_PMODE[sizeof(tGS_PMODE) == 0x8 ? 1 : -1];
++#endif
+ 
+ class tGS_SMODE2 {
+ public:
+@@ -123,7 +129,9 @@ public:
+     /* 0x00 bit 4 */ unsigned int p0 : 28;
+     /* 0x04 */ unsigned int p1;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_SMODE2[sizeof(tGS_SMODE2) == 0x8 ? 1 : -1];
++#endif
+ 
+ class tGS_DISPFB2 {
+ public:
+@@ -135,7 +143,9 @@ public:
+     /* 0x04 bit 11 */ unsigned int DBY : 11;
+     /* 0x04 bit 22 */ unsigned int p1 : 10;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_DISPFB2[sizeof(tGS_DISPFB2) == 0x8 ? 1 : -1];
++#endif
+ 
+ class tGS_DISPLAY2 {
+ public:
+@@ -148,7 +158,9 @@ public:
+     /* 0x04 bit 12 */ unsigned int DH : 11;
+     /* 0x04 bit 23 */ unsigned int p1 : 9;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_DISPLAY2[sizeof(tGS_DISPLAY2) == 0x8 ? 1 : -1];
++#endif
+ 
+ class tGS_BGCOLOR {
+ public:
+@@ -158,7 +170,9 @@ public:
+     /* 0x00 bit 24 */ unsigned int p0 : 8;
+     /* 0x04 */ unsigned int p1;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_BGCOLOR[sizeof(tGS_BGCOLOR) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsDispEnv {
+ public:
+@@ -168,7 +182,9 @@ public:
+     /* 0x18 */ tGS_DISPLAY2 display;
+     /* 0x20 */ tGS_BGCOLOR bgcolor;
+ }; /* size 0x28 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsDispEnv[sizeof(sceGsDispEnv) == 0x28 ? 1 : -1];
++#endif
+ 
+ class sceGifTag {
+ public:
+@@ -197,7 +213,9 @@ public:
+     /* 0x08 bit 56 */ ulong REGS14 : 4;
+     /* 0x08 bit 60 */ ulong REGS15 : 4;
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_sceGifTag[sizeof(sceGifTag) == 0x10 ? 1 : -1];
++#endif
+ 
+ class sceGsFrame {
+ public:
+@@ -209,7 +227,9 @@ public:
+     /* 0x00 bit 30 */ ulong pad30 : 2;
+     /* 0x00 bit 32 */ ulong FBMSK : 32;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsFrame[sizeof(sceGsFrame) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsZbuf {
+ public:
+@@ -220,7 +240,9 @@ public:
+     /* 0x00 bit 32 */ ulong ZMSK : 1;
+     /* 0x00 bit 33 */ ulong pad33 : 31;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsZbuf[sizeof(sceGsZbuf) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsXyoffset {
+ public:
+@@ -229,7 +251,9 @@ public:
+     /* 0x00 bit 32 */ ulong OFY : 16;
+     /* 0x00 bit 48 */ ulong pad48 : 16;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsXyoffset[sizeof(sceGsXyoffset) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsScissor {
+ public:
+@@ -242,28 +266,36 @@ public:
+     /* 0x00 bit 48 */ ulong SCAY1 : 11;
+     /* 0x00 bit 59 */ ulong pad59 : 5;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsScissor[sizeof(sceGsScissor) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsPrmodecont {
+ public:
+     /* 0x00 bit 0 */ ulong AC : 1;
+     /* 0x00 bit 1 */ ulong pad01 : 63;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsPrmodecont[sizeof(sceGsPrmodecont) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsColclamp {
+ public:
+     /* 0x00 bit 0 */ ulong CLAMP : 1;
+     /* 0x00 bit 1 */ ulong pad01 : 63;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsColclamp[sizeof(sceGsColclamp) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsDthe {
+ public:
+     /* 0x00 bit 0 */ ulong DTHE : 1;
+     /* 0x00 bit 1 */ ulong pad01 : 63;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsDthe[sizeof(sceGsDthe) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsTest {
+ public:
+@@ -277,7 +309,9 @@ public:
+     /* 0x00 bit 17 */ ulong ZTST : 2;
+     /* 0x00 bit 19 */ ulong pad19 : 45;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsTest[sizeof(sceGsTest) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsDrawEnv1 {
+ public:
+@@ -298,7 +332,9 @@ public:
+     /* 0x70 */ sceGsTest test1;
+     /* 0x78 */ slong test1addr;
+ }; /* size 0x80 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsDrawEnv1[sizeof(sceGsDrawEnv1) == 0x80 ? 1 : -1];
++#endif
+ 
+ class sceGsPrim {
+ public:
+@@ -313,7 +349,9 @@ public:
+     /* 0x00 bit 10 */ ulong FIX : 1;
+     /* 0x00 bit 11 */ ulong pad11 : 53;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsPrim[sizeof(sceGsPrim) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsRgbaq {
+ public:
+@@ -323,7 +361,9 @@ public:
+     /* 0x00 bit 24 */ unsigned int A : 8;
+     /* 0x04 */ float Q;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsRgbaq[sizeof(sceGsRgbaq) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsXyz {
+ public:
+@@ -331,7 +371,9 @@ public:
+     /* 0x00 bit 16 */ ulong Y : 16;
+     /* 0x00 bit 32 */ ulong Z : 32;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsXyz[sizeof(sceGsXyz) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsClear {
+ public:
+@@ -348,7 +390,9 @@ public:
+     /* 0x50 */ sceGsTest testb;
+     /* 0x58 */ slong testbaddr;
+ }; /* size 0x60 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsClear[sizeof(sceGsClear) == 0x60 ? 1 : -1];
++#endif
+ 
+ class sceGsDBuff {
+ public:
+@@ -360,7 +404,9 @@ public:
+     /* 0x150 */ sceGsDrawEnv1 draw1;
+     /* 0x1D0 */ sceGsClear clear1;
+ }; /* size 0x230 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsDBuff[sizeof(sceGsDBuff) == 0x230 ? 1 : -1];
++#endif
+ 
+ class tGS_DISPLAY1 {
+ public:
+@@ -373,7 +419,9 @@ public:
+     /* 0x04 bit 12 */ unsigned int DH : 11;
+     /* 0x04 bit 23 */ unsigned int p1 : 9;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_DISPLAY1[sizeof(tGS_DISPLAY1) == 0x8 ? 1 : -1];
++#endif
+ 
+ class tGS_DISPFB1 {
+ public:
+@@ -385,7 +433,9 @@ public:
+     /* 0x04 bit 11 */ unsigned int DBY : 11;
+     /* 0x04 bit 22 */ unsigned int p1 : 10;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_tGS_DISPFB1[sizeof(tGS_DISPFB1) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsAlpha {
+ public:
+@@ -397,7 +447,9 @@ public:
+     /* 0x00 bit 32 */ ulong FIX : 8;
+     /* 0x00 bit 40 */ ulong pad40 : 24;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsAlpha[sizeof(sceGsAlpha) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsBitbltbuf {
+ public:
+@@ -414,7 +466,9 @@ public:
+     /* 0x00 bit 56 */ ulong DPSM : 6;
+     /* 0x00 bit 62 */ ulong pad62 : 2;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsBitbltbuf[sizeof(sceGsBitbltbuf) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsTrxreg {
+ public:
+@@ -423,7 +477,9 @@ public:
+     /* 0x00 bit 32 */ ulong RRH : 12;
+     /* 0x00 bit 44 */ ulong pad44 : 20;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsTrxreg[sizeof(sceGsTrxreg) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsTrxpos {
+ public:
+@@ -437,14 +493,18 @@ public:
+     /* 0x00 bit 59 */ ulong DIR : 2;
+     /* 0x00 bit 61 */ ulong pad61 : 3;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsTrxpos[sizeof(sceGsTrxpos) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsTrxdir {
+ public:
+     /* 0x00 bit 0 */ ulong XDR : 2;
+     /* 0x00 bit 2 */ ulong pad02 : 62;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsTrxdir[sizeof(sceGsTrxdir) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsLoadImage {
+ public:
+@@ -459,14 +519,18 @@ public:
+     /* 0x48 */ slong trxdiraddr;
+     /* 0x50 */ sceGifTag giftag1;
+ }; /* size 0x60 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsLoadImage[sizeof(sceGsLoadImage) == 0x60 ? 1 : -1];
++#endif
+ 
+ class sceGsPabe {
+ public:
+     /* 0x00 bit 0 */ ulong PABE : 1;
+     /* 0x00 bit 1 */ ulong pad01 : 63;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsPabe[sizeof(sceGsPabe) == 0x8 ? 1 : -1];
++#endif
+ 
+ class sceGsUv {
+ public:
+@@ -491,7 +555,9 @@ public:
+     /* 0x00 bit 0 */ ulong FBA : 1;
+     /* 0x00 bit 1 */ ulong pad01 : 63;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_sceGsFba[sizeof(sceGsFba) == 0x8 ? 1 : -1];
++#endif
+ 
+ #ifdef __cplusplus
+ extern "C" {

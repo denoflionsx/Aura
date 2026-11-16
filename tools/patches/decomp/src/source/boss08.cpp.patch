@@ -1,0 +1,24 @@
+diff --git a/src/source/boss08.cpp b/src/source/boss08.cpp
+index 75979961..669f0e9a 100644
+--- a/src/source/boss08.cpp
++++ b/src/source/boss08.cpp
+@@ -73,7 +73,9 @@ public:
+     /* 0x20 */ sceVu0FVECTOR cp;
+     /* 0x30 */ float time;
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_ccJumpData[sizeof(ccJumpData) == 0x40 ? 1 : -1];
++#endif
+ 
+ class ccBoss08Seed : public ccBoss {
+ public:
+@@ -99,7 +101,9 @@ public:
+     void OnThinkFire();
+     void OnThinkDead();
+ }; /* size 0x293d0 */
++#ifndef PC_PORT
+ typedef char check_size_ccBoss08Seed[sizeof(ccBoss08Seed) == 0x293d0 ? 1 : -1];
++#endif
+ 
+ class ccBoss08 : public ccBoss {
+ public:

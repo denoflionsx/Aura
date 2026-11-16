@@ -1,0 +1,43 @@
+diff --git a/include/system/shadow.h b/include/system/shadow.h
+index 4a86114b..6c707f8c 100644
+--- a/include/system/shadow.h
++++ b/include/system/shadow.h
+@@ -32,7 +32,9 @@ public:
+     /* 0x08 */ sceDmaTag* tags;
+     /* 0x0C */ sceDmaTag* tage;
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_ccShadowPacketList[sizeof(ccShadowPacketList) == 0x10 ? 1 : -1];
++#endif
+ 
+ class ccShadowPacket {
+ public:
+@@ -79,7 +81,9 @@ public:
+     }
+     static ccShadowPacket* root;
+ }; /* size 0x160 */
++#ifndef PC_PORT
+ typedef char check_size_ccShadowPacket[sizeof(ccShadowPacket) == 0x160 ? 1 : -1];
++#endif
+ 
+ class gss_Gif00 {
+ public:
+@@ -357,7 +361,9 @@ public:
+     /* 0x200 */ float spos[4] __attribute__((aligned(16)));
+     /* 0x210 */ unsigned char nchk[494];
+ }; /* size 0x400 */
++#ifndef PC_PORT
+ typedef char check_size_Spad01[sizeof(Spad01) == 0x400 ? 1 : -1];
++#endif
+ 
+ class shdTransUp0 {
+ public:
+@@ -405,6 +411,8 @@ public:
+     /* 0x140 */ shdTransDma1 d1;
+     /* 0x150 */ shdTransDma4 d2;
+ }; /* size 0x160 */
++#ifndef PC_PORT
+ typedef char check_size_shdTransPacket[sizeof(shdTransPacket) == 0x160 ? 1 : -1];
++#endif
+ 
+ #endif

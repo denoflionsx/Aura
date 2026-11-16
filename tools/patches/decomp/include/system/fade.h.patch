@@ -1,0 +1,44 @@
+diff --git a/include/system/fade.h b/include/system/fade.h
+index 2aff4590..9a93cd52 100644
+--- a/include/system/fade.h
++++ b/include/system/fade.h
+@@ -17,7 +17,9 @@ public:
+         /* 0x00 */ sceGifTag gifTag;
+     };
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_ccDma[sizeof(ccDma) == 0x10 ? 1 : -1];
++#endif
+ 
+ class ccScFadeElement {
+ public:
+@@ -33,7 +35,9 @@ public:
+     /* 0x1C */ int col0;
+     /* 0x20 */ int col1;
+ }; /* size 0x24 */
++#ifndef PC_PORT
+ typedef char check_size_ccScFadeElement[sizeof(ccScFadeElement) == 0x24 ? 1 : -1];
++#endif
+ 
+ class ccScFadeTexDL {
+ public:
+@@ -50,7 +54,9 @@ public:
+     /* 0x60 */ sceGsFba fba1;
+     /* 0x68 */ slong fba1addr;
+ }; /* size 0x70 */
++#ifndef PC_PORT
+ typedef char check_size_ccScFadeTexDL[sizeof(ccScFadeTexDL) == 0x70 ? 1 : -1];
++#endif
+ 
+ class ccScFade {
+ public:
+@@ -78,7 +84,9 @@ public:
+         layer = l;
+     }
+ }; /* size 0x98 */
++#ifndef PC_PORT
+ typedef char check_size_ccScFade[sizeof(ccScFade) == 0x98 ? 1 : -1];
++#endif
+ 
+ extern ccScFade* scFadeSys;
+ extern ccScFade* scFadeDef;

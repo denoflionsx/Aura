@@ -1,0 +1,34 @@
+diff --git a/include/source/spcchar.h b/include/source/spcchar.h
+index b8e179f7..bf9abeb6 100644
+--- a/include/source/spcchar.h
++++ b/include/source/spcchar.h
+@@ -101,7 +101,9 @@ public:
+     int UseSkill(int sid, ccChar* tp);
+     /* 0x1F4: vtable pointer */
+ }; /* size 0x200 */
++#ifndef PC_PORT
+ typedef char check_size_ccSpcChar[sizeof(ccSpcChar) == 0x200 ? 1 : -1];
++#endif
+ 
+ class ccSPCRegistry {
+ public:
+@@ -116,7 +118,9 @@ public:
+     /* 0x24 */ ccStream* weapon;
+     /* 0x28 */ ccStream* weaponNew;
+ }; /* size 0x2c */
++#ifndef PC_PORT
+ typedef char check_size_ccSPCRegistry[sizeof(ccSPCRegistry) == 0x2c ? 1 : -1];
++#endif
+ 
+ class ccSPC {
+ public:
+@@ -151,7 +155,9 @@ public:
+         return registry[n].charPtr;
+     }
+ }; /* size 0xe0 */
++#ifndef PC_PORT
+ typedef char check_size_ccSPC[sizeof(ccSPC) == 0xe0 ? 1 : -1];
++#endif
+ 
+ extern ccSPC ccSpcManager;
+ 

@@ -1,0 +1,22 @@
+diff --git a/src/source/town04.cpp b/src/source/town04.cpp
+index f9938935..fcb49863 100644
+--- a/src/source/town04.cpp
++++ b/src/source/town04.cpp
+@@ -3,6 +3,7 @@
+ #include "include_asm.h"
+ #include "libvu0.h"
+ #include "math.h"
++#include "portability.h"
+ #include "source/camera.h"
+ #include "source/ccSaveData.h"
+ #include "source/dungeon.h"
+@@ -68,8 +69,7 @@ inline slong Ftoi12(float f)
+ {
+     slong fixed_point;
+ 
+-    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0"
+-                     : "=r"(fixed_point) : "r"(f));
++    VU_FTOI12(fixed_point, f);
+     return fixed_point;
+ }
+ 

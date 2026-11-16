@@ -1,0 +1,14 @@
+diff --git a/include/system/cdvd.h b/include/system/cdvd.h
+index 4cd7a0d3..846f2fdc 100644
+--- a/include/system/cdvd.h
++++ b/include/system/cdvd.h
+@@ -26,7 +26,9 @@ public:
+     void StStart(unsigned int lsn);
+     void StInit();
+ }; /* size 0x1c4 */
++#ifndef PC_PORT
+ typedef char check_size_ccCdvd[sizeof(ccCdvd) == 0x1c4 ? 1 : -1];
++#endif
+ 
+ extern ccCdvd* ccCd;
+ 

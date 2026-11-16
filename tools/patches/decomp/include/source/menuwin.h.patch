@@ -1,0 +1,24 @@
+diff --git a/include/source/menuwin.h b/include/source/menuwin.h
+index e529d75c..3cf67a5d 100644
+--- a/include/source/menuwin.h
++++ b/include/source/menuwin.h
+@@ -29,7 +29,9 @@ public:
+     void SetNoiz(int rn, int bs, int br);
+     void Draw();
+ }; /* size 0x20 */
++#ifndef PC_PORT
+ typedef char check_size_ccNoiz[sizeof(ccNoiz) == 0x20 ? 1 : -1];
++#endif
+ 
+ class ccMenuWindow : public ccSprite {
+ public:
+@@ -68,7 +70,9 @@ public:
+         sy = h;
+     }
+ }; /* size 0x1b0 */
++#ifndef PC_PORT
+ typedef char check_size_ccMenuWindow[sizeof(ccMenuWindow) == 0x1b0 ? 1 : -1];
++#endif
+ 
+ class ccRasterNoize {
+ public:

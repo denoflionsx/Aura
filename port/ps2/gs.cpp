@@ -1,0 +1,3748 @@
+// Graphics Synthesizer: registers, the GIF packet parser, a software rasterizer and the
+// display read-out. Drawing follows the GS pipeline in order: vertex queue per primitive
+// type, scissor, texture (UV or STQ, CLUT, TEXA, clamp modes, nearest or bilinear),
+// texture function, fog, alpha test, destination alpha test, depth test, blending,
+// color clamp, FBA, frame mask, write. Not modelled yet: mipmapping, dithering,
+// antialiasing, CLUT storage mode 2 and local->host transfers.
+#include "ps2/gs.h"
+
+#include "ps2/gs_internal.h"
+#include "ps2/gs_parallel.h"
+#include "ps2/gs_layout.h"
+#include "ps2/memory.h"
+#include "ps2/perf.h"
+#include "ps2/ps2.h"
+#include "ps2/ps2_log.h"
+#include "ps2/vu.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <array>
+#include <atomic>
+#include <x86intrin.h>
+#include <map>
+#include <memory>
+#include <condition_variable>
+#include <thread>
+#include <mutex>
+#include <tuple>
+
+#define GS_INLINE inline __attribute__((always_inline))
+
+namespace ps2::vu {
+extern uint32_t g_vu1_program; // vu.cpp
+}
+extern "C" int g_swap_count; // libgraph.cpp
+extern "C" long g_host_frame; // libgraph.cpp
+long g_replay_frame = -1; // displayed frames so far in a --gs-replay run
+
+namespace gs {
+
+using namespace detail;
+
+namespace {
+
+// General register addresses.
+enum Reg {
+    R_PRIM = 0x00,
+    R_RGBAQ = 0x01,
+    R_ST = 0x02,
+    R_UV = 0x03,
+    R_XYZF2 = 0x04,
+    R_XYZ2 = 0x05,
+    R_TEX0_1 = 0x06,
+    R_TEX0_2 = 0x07,
+    R_CLAMP_1 = 0x08,
+    R_CLAMP_2 = 0x09,
+    R_FOG = 0x0a,
+    R_XYZF3 = 0x0c,
+    R_XYZ3 = 0x0d,
+    R_AD = 0x0e,
+    R_NOP = 0x0f,
+    R_TEX1_1 = 0x14,
+    R_TEX1_2 = 0x15,
+    R_TEX2_1 = 0x16,
+    R_TEX2_2 = 0x17,
+    R_XYOFFSET_1 = 0x18,
+    R_XYOFFSET_2 = 0x19,
+    R_PRMODECONT = 0x1a,
+    R_PRMODE = 0x1b,
+    R_TEXCLUT = 0x1c,
+    R_SCANMSK = 0x22,
+    R_TEXA = 0x3b,
+    R_FOGCOL = 0x3d,
+    R_TEXFLUSH = 0x3f,
+    R_SCISSOR_1 = 0x40,
+    R_SCISSOR_2 = 0x41,
+    R_ALPHA_1 = 0x42,
+    R_ALPHA_2 = 0x43,
+    R_DIMX = 0x44,
+    R_DTHE = 0x45,
+    R_COLCLAMP = 0x46,
+    R_TEST_1 = 0x47,
+    R_TEST_2 = 0x48,
+    R_PABE = 0x49,
+    R_FBA_1 = 0x4a,
+    R_FBA_2 = 0x4b,
+    R_FRAME_1 = 0x4c,
+    R_FRAME_2 = 0x4d,
+    R_ZBUF_1 = 0x4e,
+    R_ZBUF_2 = 0x4f,
+    R_BITBLTBUF = 0x50,
+    R_TRXPOS = 0x51,
+    R_TRXREG = 0x52,
+    R_TRXDIR = 0x53,
+    R_HWREG = 0x54,
+    R_SIGNAL = 0x60,
+    R_FINISH = 0x61,
+    R_LABEL = 0x62,
+};
+
+enum Prim { POINT, LINE, LINESTRIP, TRIANGLE, TRISTRIP, TRIFAN, SPRITE, PRIM_RESERVED };
+
+struct Vertex {
+    int x, y; // window coordinates in 1/16 pixel (XYOFFSET applied)
+    uint32_t z;
+    uint8_t r, g, b, a;
+    float s, t, q;
+    int u, v; // 1/16 texel
+    uint8_t f;
+};
+
+extern int g_cur_path;
+uint64_t g_priv[0x80];
+uint64_t g_regs[0x100];
+std::recursive_timed_mutex g_mutex; // timed: the display read-out gives up at its deadline
+
+Vertex g_queue[3];
+int g_queue_len;
+float g_q = 1.0f; // the RGBAQ register's Q, used by vertices
+// PACKED mode: ST's third word is held here and only reaches RGBAQ.Q with the next packed
+// RGBAQ write (each GIF tag starts it at 1.0). Effects (mc_DrawEff) store just S and T and
+// rely on Q staying at the 1.0 their A+D RGBAQ set; their packet's Q word is stale.
+float g_packed_q = 1.0f;
+
+// GS capture (IMOQ_GS_CAPTURE, see capture_vsync()): the input stream as records.
+enum CaptureRecord : uint8_t { CAP_GIF = 1, CAP_PRIV = 2, CAP_PATH_END = 3, CAP_KICK = 4, CAP_VSYNC = 5, CAP_END = 9 };
+std::FILE* g_capture;
+bool g_replaying;
+void capture_vsync();
+bool capture_pending();
+void capture_record(uint8_t type, uint8_t path, const void* data, uint32_t bytes)
+{
+    if (type <= CAP_KICK && pgs::active()) {
+        uint64_t t0 = __rdtsc();
+        pgs::record(type, path, data, bytes); // the paraLLEl-GS backend takes the same stream
+        ps2::perf::add(ps2::perf::counters().pgs_ns, static_cast<uint64_t>((__rdtsc() - t0) * ps2::perf::tsc_ns()));
+    }
+    if (!g_capture || g_replaying) {
+        return;
+    }
+    std::fputc(type, g_capture);
+    std::fputc(path, g_capture);
+    std::fwrite(&bytes, 4, 1, g_capture);
+    if (bytes) {
+        std::fwrite(data, bytes, 1, g_capture);
+    }
+}
+
+// Activity counters for gs::dump_stats().
+uint64_t g_prims[8];
+uint64_t g_image_words;
+uint64_t g_packets;
+uint64_t g_pixels;
+// Per draw target and primitive setup: primitives, pixels, pixels written non-black.
+struct TargetStats {
+    uint64_t prims, pixels, lit;
+};
+std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, int, int>, TargetStats> g_targets;
+TargetStats* g_cur_target;
+
+// ---- Drawing state for one primitive ----
+
+struct Ctx {
+    // PRIM attributes
+    bool iip, tme, fge, abe, fst;
+    // FRAME / ZBUF
+    uint32_t fbp, fbw, fpsm, fbmsk;
+    uint32_t zbp, zpsm;
+    bool zmsk;
+    // Window
+    int ofx, ofy;
+    int scx0, scx1, scy0, scy1;
+    // TEST
+    bool ate, date, datm, zte;
+    uint32_t atst, aref, afail, ztst;
+    // ALPHA, PABE, FBA, COLCLAMP
+    uint32_t a_a, a_b, a_c, a_d, a_fix;
+    bool pabe, fba, colclamp;
+    uint32_t scanmsk; // 2: skip even lines, 3: skip odd lines
+    // Texture
+    uint64_t tex0, texa;
+    uint32_t tbp, tbw, tpsm, tw, th;
+    bool tcc;
+    uint32_t tfx;
+    uint32_t wms, wmt, minu, maxu, minv, maxv;
+    bool bilinear;
+    uint32_t fogcol;
+    const uint32_t* tex; // decoded A8B8G8R8 texels, (1 << tw) x (1 << th)
+    uint64_t tex_batch;  // batch whose operations decode `tex` (0: decoded already)
+    int tex_entry;       // texture cache entry `tex` belongs to (-1: none)
+};
+
+const uint32_t* texture_lookup(const Ctx& c);
+uint64_t g_lookup_batch; // set by texture_lookup: the batch decoding what it returned (0: none)
+int g_lookup_entry;      // and the cache entry it came from
+
+Ctx make_ctx()
+{
+    Ctx c {};
+    uint64_t prim = g_regs[R_PRIM];
+    uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? prim : g_regs[R_PRMODE];
+    c.iip = bits(attr, 3, 1);
+    c.tme = bits(attr, 4, 1);
+    c.fge = bits(attr, 5, 1);
+    c.abe = bits(attr, 6, 1);
+    c.fst = bits(attr, 8, 1);
+    int ctx = static_cast<int>(bits(attr, 9, 1));
+
+    uint64_t frame = g_regs[R_FRAME_1 + ctx];
+    c.fbp = static_cast<uint32_t>(bits(frame, 0, 9)) * 32;
+    c.fbw = static_cast<uint32_t>(bits(frame, 16, 6));
+    c.fpsm = static_cast<uint32_t>(bits(frame, 24, 6));
+    c.fbmsk = static_cast<uint32_t>(bits(frame, 32, 32));
+    uint64_t zbuf = g_regs[R_ZBUF_1 + ctx];
+    c.zbp = static_cast<uint32_t>(bits(zbuf, 0, 9)) * 32;
+    c.zpsm = static_cast<uint32_t>(bits(zbuf, 24, 4)) | 0x30;
+    c.zmsk = bits(zbuf, 32, 1);
+
+    uint64_t off = g_regs[R_XYOFFSET_1 + ctx];
+    c.ofx = static_cast<int>(bits(off, 0, 16));
+    c.ofy = static_cast<int>(bits(off, 32, 16));
+    uint64_t sc = g_regs[R_SCISSOR_1 + ctx];
+    c.scx0 = static_cast<int>(bits(sc, 0, 11));
+    c.scx1 = static_cast<int>(bits(sc, 16, 11));
+    c.scy0 = static_cast<int>(bits(sc, 32, 11));
+    c.scy1 = static_cast<int>(bits(sc, 48, 11));
+
+    uint64_t test = g_regs[R_TEST_1 + ctx];
+    c.ate = bits(test, 0, 1);
+    c.atst = static_cast<uint32_t>(bits(test, 1, 3));
+    c.aref = static_cast<uint32_t>(bits(test, 4, 8));
+    c.afail = static_cast<uint32_t>(bits(test, 12, 2));
+    c.date = bits(test, 14, 1);
+    c.datm = bits(test, 15, 1);
+    c.zte = bits(test, 16, 1);
+    c.ztst = static_cast<uint32_t>(bits(test, 17, 2));
+
+    uint64_t alpha = g_regs[R_ALPHA_1 + ctx];
+    c.a_a = static_cast<uint32_t>(bits(alpha, 0, 2));
+    c.a_b = static_cast<uint32_t>(bits(alpha, 2, 2));
+    c.a_c = static_cast<uint32_t>(bits(alpha, 4, 2));
+    c.a_d = static_cast<uint32_t>(bits(alpha, 6, 2));
+    c.a_fix = static_cast<uint32_t>(bits(alpha, 32, 8));
+    c.pabe = bits(g_regs[R_PABE], 0, 1);
+    c.fba = bits(g_regs[R_FBA_1 + ctx], 0, 1);
+    c.colclamp = bits(g_regs[R_COLCLAMP], 0, 1);
+    c.scanmsk = static_cast<uint32_t>(bits(g_regs[R_SCANMSK], 0, 2));
+
+    c.tex0 = g_regs[R_TEX0_1 + ctx];
+    c.texa = g_regs[R_TEXA];
+    c.tbp = static_cast<uint32_t>(bits(c.tex0, 0, 14));
+    c.tbw = static_cast<uint32_t>(bits(c.tex0, 14, 6));
+    c.tpsm = static_cast<uint32_t>(bits(c.tex0, 20, 6));
+    c.tw = std::min<uint32_t>(static_cast<uint32_t>(bits(c.tex0, 26, 4)), 10);
+    c.th = std::min<uint32_t>(static_cast<uint32_t>(bits(c.tex0, 30, 4)), 10);
+    c.tcc = bits(c.tex0, 34, 1);
+    c.tfx = static_cast<uint32_t>(bits(c.tex0, 35, 2));
+    uint64_t clamp = g_regs[R_CLAMP_1 + ctx];
+    c.wms = static_cast<uint32_t>(bits(clamp, 0, 2));
+    c.wmt = static_cast<uint32_t>(bits(clamp, 2, 2));
+    c.minu = static_cast<uint32_t>(bits(clamp, 4, 10));
+    c.maxu = static_cast<uint32_t>(bits(clamp, 14, 10));
+    c.minv = static_cast<uint32_t>(bits(clamp, 24, 10));
+    c.maxv = static_cast<uint32_t>(bits(clamp, 34, 10));
+    c.bilinear = bits(g_regs[R_TEX1_1 + ctx], 5, 1);
+    c.fogcol = static_cast<uint32_t>(bits(g_regs[R_FOGCOL], 0, 24));
+    c.tex = c.tme ? texture_lookup(c) : nullptr;
+    c.tex_batch = c.tex ? g_lookup_batch : 0;
+    c.tex_entry = c.tex ? g_lookup_entry : -1;
+    return c;
+}
+
+// ---- Parallel rasterization ----
+// A flush runs the queued primitives on several threads; each owns interleaved 8-row
+// bands of the screen, so every pixel still sees its primitives in order.
+thread_local int t_band = 0;
+thread_local int t_nbands = 1;
+
+GS_INLINE bool my_row(int y)
+{
+    return t_nbands == 1 || ((y >> 3) % t_nbands) == t_band;
+}
+
+// Whether any row in [y0, y1] belongs to this thread's bands (skips setup otherwise).
+GS_INLINE bool my_rows(int y0, int y1)
+{
+    if (t_nbands == 1 || ((y1 >> 3) - (y0 >> 3)) >= t_nbands - 1) {
+        return true;
+    }
+    for (int b = y0 >> 3; b <= (y1 >> 3); b++) {
+        if (b % t_nbands == t_band) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void flush_batch();
+void sync_pages(const PageSet& pages, bool writing);
+
+// Inline local-memory access for the formats render targets and direct textures use:
+// the element index of (x, y) (words for 32/24-bit, halfwords for 16-bit), then loads and
+// stores by index. Other formats take the generic path (read_pixel/write_pixel_raw).
+GS_INLINE bool fast_psm(uint32_t psm)
+{
+    switch (psm) {
+    case PSMCT32: case PSMCT24: case PSMZ32: case PSMZ24:
+    case PSMCT16: case PSMCT16S: case PSMZ16: case PSMZ16S:
+        return true;
+    default:
+        return false;
+    }
+}
+
+GS_INLINE bool psm16(uint32_t psm)
+{
+    return psm == PSMCT16 || psm == PSMCT16S || psm == PSMZ16 || psm == PSMZ16S;
+}
+
+GS_INLINE uint32_t pixel_index(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+{
+    switch (psm) {
+    case PSMCT32: case PSMCT24: return word32(kBlock32, bp, bw, x, y);
+    case PSMZ32: case PSMZ24: return word32(kBlock32Z, bp, bw, x, y);
+    case PSMCT16: return half16(kBlock16, bp, bw, x, y);
+    case PSMCT16S: return half16(kBlock16S, bp, bw, x, y);
+    case PSMZ16: return half16(kBlock16Z, bp, bw, x, y);
+    default: return half16(kBlock16SZ, bp, bw, x, y); // PSMZ16S
+    }
+}
+
+GS_INLINE uint32_t load_index(uint32_t psm, uint32_t i)
+{
+    switch (psm) {
+    case PSMCT32: case PSMZ32: return g_vram[i];
+    case PSMCT24: case PSMZ24: return g_vram[i] & 0xffffff;
+    default: return reinterpret_cast<const uint16_t*>(g_vram)[i];
+    }
+}
+
+GS_INLINE void store_index(uint32_t psm, uint32_t i, uint32_t v)
+{
+    switch (psm) {
+    case PSMCT32: case PSMZ32: g_vram[i] = v; break;
+    case PSMCT24: case PSMZ24: g_vram[i] = (g_vram[i] & 0xff000000u) | (v & 0xffffff); break;
+    default: reinterpret_cast<uint16_t*>(g_vram)[i] = static_cast<uint16_t>(v); break;
+    }
+}
+
+// Prefetches the frame and Z lines of the 8-pixel group starting at x (swizzled blocks
+// defeat the hardware prefetcher along a span).
+GS_INLINE void prefetch_group(uint32_t fpsm, uint32_t fbp, uint32_t zpsm, uint32_t zbp, bool z, uint32_t bw, uint32_t x, uint32_t y)
+{
+    if (x < 2048) {
+        if (fast_psm(fpsm)) {
+            uint32_t i = pixel_index(fpsm, fbp, bw, x, y);
+            __builtin_prefetch(psm16(fpsm) ? static_cast<const void*>(reinterpret_cast<const uint16_t*>(g_vram) + i) : &g_vram[i], 1);
+        }
+        if (z && fast_psm(zpsm)) {
+            uint32_t i = pixel_index(zpsm, zbp, bw, x, y);
+            __builtin_prefetch(psm16(zpsm) ? static_cast<const void*>(reinterpret_cast<const uint16_t*>(g_vram) + i) : &g_vram[i], 1);
+        }
+    }
+}
+
+GS_INLINE uint32_t read_raw(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+{
+    return fast_psm(psm) ? load_index(psm, pixel_index(psm, bp, bw, x, y)) : read_pixel(psm, bp, bw, x, y);
+}
+
+// ---- Texturing ----
+
+GS_INLINE int wrap_coord(int c, uint32_t mode, int size, uint32_t mn, uint32_t mx)
+{
+    switch (mode) {
+    case 0: // REPEAT
+        return c & (size - 1);
+    case 1: // CLAMP
+        return std::clamp(c, 0, size - 1);
+    case 2: // REGION_CLAMP
+        return std::clamp(c, static_cast<int>(mn), static_cast<int>(mx));
+    default: // REGION_REPEAT: MINU is a mask, MAXU a fixed value
+        return (c & static_cast<int>(mn)) | static_cast<int>(mx);
+    }
+}
+
+// Decoded-texture cache. An entry is valid while the local-memory pages it was decoded
+// from keep their write generations and, for CLUT formats, the CLUT keeps its contents.
+// Texel storage: resize() leaves new elements uninitialized (a decode writes every one).
+template <class T> struct NoInitAlloc : std::allocator<T> {
+    template <class U> struct rebind {
+        using other = NoInitAlloc<U>;
+    };
+    NoInitAlloc() = default;
+    template <class U> NoInitAlloc(const NoInitAlloc<U>&) {}
+    template <class U> void construct(U* p) { ::new (static_cast<void*>(p)) U; }
+    template <class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
+};
+using Texels = std::vector<uint32_t, NoInitAlloc<uint32_t>>;
+
+struct TexEntry {
+    bool valid = false;
+    uint64_t key = 0, clut = 0, texa = 0;
+    uint32_t first_page = 0;
+    std::vector<uint32_t> gens;
+    Texels rgba;
+    uint64_t last_use = 0;
+    uint64_t used_batch = 0;   // last batch whose primitives point into rgba
+    uint64_t decode_batch = 0; // queued decode filling rgba (0: decoded already)
+    uint64_t content = 0;      // hash of its pages when decoded from current memory (0: unknown)
+    // Decoded from this queued upload's data: still valid while that upload is the newest
+    // writer of the texture (the game re-sends identical textures, see submit_upload).
+    std::shared_ptr<std::vector<uint32_t>> upload_src;
+};
+TexEntry g_tex_cache[48];
+// Batches: the one being filled here, and submitted ones the rasterizer threads run in
+// order (see "Primitive batch" below).
+struct Batch;
+uint64_t current_batch_id();
+bool batch_done(uint64_t id);
+void retire_texels(Texels&& texels);
+uint64_t submit_op(const PageSet& writes, const PageSet& reads, std::function<void()> fn);
+// What memory in a rectangle will hold once queued work lands, when that is knowable now:
+// NONE_PENDING when no queued work writes its blocks (memory is current), UPLOAD when the
+// newest queued writer of its blocks is a deferred upload holding the whole rectangle in
+// the same format (`*out` points at it), UNKNOWN otherwise (queued drawing, partial cover).
+enum class Pending { NONE_PENDING, UPLOAD, UNKNOWN };
+
+struct QueuedUpload;
+Pending pending_contents(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, const QueuedUpload** out);
+
+// Value of pixel (x, y) of a rectangle held by a queued upload (pending_contents()).
+uint32_t upload_pixel(const QueuedUpload& u, uint32_t psm, uint32_t x, uint32_t y);
+
+bool pending_writes(const PageSet& pages);
+bool pending_access(const PageSet& pages);
+uint64_t g_tex_clock;
+uint64_t g_tex_decodes; // for dump_stats
+uint64_t g_tex_rechecks; // stale entries kept because their pages' contents matched
+// Why decodes happened (dump_stats / replay): contents changed, a texture or CLUT not in the
+// cache, and texels decoded.
+uint64_t g_miss_stale, g_miss_new, g_miss_new_clut, g_decoded_texels, g_dec_upload, g_dec_deferred, g_dec_now;
+
+bool is_clut_format(uint32_t psm)
+{
+    return psm == PSMT8 || psm == PSMT4 || psm == PSMT8H || psm == PSMT4HL || psm == PSMT4HH;
+}
+
+
+const std::vector<uint32_t>* queued_upload_words(const QueuedUpload& u);
+std::shared_ptr<std::vector<uint32_t>> queued_upload_shared(const QueuedUpload& u);
+void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_t h, uint32_t mask, const uint32_t* palette, uint32_t* out);
+
+// Hash of the 256-byte blocks a texture occupies (not the rest of their pages, which other
+// images may share and change).
+uint64_t hash_texture_blocks(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, uint32_t h)
+{
+    thread_local std::vector<uint32_t> blocks;
+    rect_block_list(psm, bp, bw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, blocks);
+    uint64_t a = 0x9e3779b97f4a7c15ull, b = 0;
+    for (uint32_t blk : blocks) {
+        const uint64_t* p = reinterpret_cast<const uint64_t*>(&g_vram[blk * 64]);
+        for (int k = 0; k < 32; k += 2) {
+            a = (a ^ p[k]) * 0x100000001b3ull;
+            b = (b ^ p[k + 1]) * 0xff51afd7ed558ccdull;
+        }
+        a += blk;
+    }
+    return (a ^ (b >> 29) ^ (b << 7)) | 1;
+}
+
+const uint32_t* texture_lookup(const Ctx& c)
+{
+    g_lookup_batch = 0;
+    g_lookup_entry = -1;
+    if (!is_clut_format(c.tpsm)) {
+        return nullptr; // direct colors: the rasterizer samples local memory (texel())
+    }
+    uint32_t w = 1u << c.tw;
+    uint32_t h = 1u << c.th;
+    uint64_t key = c.tbp | (static_cast<uint64_t>(c.tbw) << 14) | (static_cast<uint64_t>(c.tpsm) << 20) | (static_cast<uint64_t>(c.tw) << 26) | (static_cast<uint64_t>(c.th) << 30);
+    bool clut = is_clut_format(c.tpsm);
+    uint64_t clut_key = 0;
+    if (clut) {
+        clut_key = g_clut_hash ^ (bits(c.tex0, 51, 4) << 1) ^ (bits(c.tex0, 56, 5) << 8);
+        key |= bits(c.tex0, 51, 4) << 34 | bits(c.tex0, 56, 5) << 38;
+    }
+    bool uses_texa = !(c.tpsm == PSMCT32 || c.tpsm == PSMZ32) && !(clut && (bits(c.tex0, 51, 4) == PSMCT32 || bits(c.tex0, 51, 4) == PSMCT24));
+    uint64_t texa = uses_texa ? (c.texa & 0xff000080ffull) : 0;
+
+    // Pages the texture can touch: page geometry by pixel size, rows of the buffer width.
+    int bpp = transfer_bpp(c.tpsm);
+    bool high = c.tpsm == PSMT8H || c.tpsm == PSMT4HL || c.tpsm == PSMT4HH;
+    uint32_t pw = (bpp >= 16 || high) ? 64 : 128;
+    uint32_t ph = (bpp == 32 || bpp == 24 || high) ? 32 : bpp == 4 ? 128 : 64;
+    uint32_t stride = std::max<uint32_t>(1, c.tbw * 64 / pw);
+    uint32_t rows = (h + ph - 1) / ph;
+    uint32_t cols = std::min((w + pw - 1) / pw, stride);
+    uint32_t npages = std::min<uint32_t>(kPages, (rows - 1) * stride + cols + 1);
+    uint32_t first = (c.tbp / 32) % kPages;
+
+    g_tex_clock++;
+    TexEntry* victim = &g_tex_cache[0];
+    for (TexEntry& e : g_tex_cache) {
+        if (e.valid && e.key == key && e.clut == clut_key && e.texa == texa) {
+            bool fresh = true;
+            for (uint32_t i = 0; i < npages; i++) {
+                if (e.gens[i] != g_page_gen[(first + i) % kPages]) {
+                    fresh = false;
+                    break;
+                }
+            }
+            // The game re-uploads most textures with every draw, usually unchanged: when no
+            // queued work still writes the texture's blocks, compare their contents instead.
+            static const bool sync_decodes_ = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr;
+            static const bool no_recheck = std::getenv("IMOQ_TEX_NO_RECHECK") != nullptr;
+            if (!fresh && e.upload_src && !sync_decodes_ && !no_recheck) {
+                const QueuedUpload* src = nullptr;
+                if (pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &src) == Pending::UPLOAD && src && queued_upload_words(*src) == e.upload_src.get()) {
+                    for (uint32_t i = 0; i < npages; i++) {
+                        e.gens[i] = g_page_gen[(first + i) % kPages];
+                    }
+                    fresh = true;
+                    g_tex_rechecks++;
+                }
+            }
+            if (!fresh && e.content && !sync_decodes_ && !no_recheck) {
+                PageSet tex_pages;
+                for (uint32_t i = 0; i < npages; i++) {
+                    tex_pages.set((first + i) % kPages);
+                }
+                const QueuedUpload* unused = nullptr;
+                bool current = !pending_writes(tex_pages) ||
+                    pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &unused) == Pending::NONE_PENDING;
+                if (current && hash_texture_blocks(c.tpsm, c.tbp, c.tbw, w, h) == e.content) {
+                    for (uint32_t i = 0; i < npages; i++) {
+                        e.gens[i] = g_page_gen[(first + i) % kPages];
+                    }
+                    fresh = true;
+                    g_tex_rechecks++;
+                }
+            }
+            if (fresh) {
+                e.last_use = g_tex_clock;
+                e.used_batch = current_batch_id();
+                g_lookup_batch = (e.decode_batch && !batch_done(e.decode_batch)) ? e.decode_batch : 0;
+                g_lookup_entry = static_cast<int>(&e - g_tex_cache);
+                return e.rgba.data();
+            }
+            victim = &e;
+            g_miss_stale++;
+            break;
+        }
+        if (!e.valid || e.last_use < victim->last_use) {
+            victim = &e;
+        }
+    }
+    // Render to texture: queued primitives must land before the texels are read, so the
+    // decode is queued behind them (with the palette as it is now).
+    PageSet pages;
+    for (uint32_t i = 0; i < npages; i++) {
+        pages.set((first + i) % kPages);
+    }
+    // When the texels are still to be written by a queued upload (textures re-uploaded each
+    // frame into memory that is drawn over), decode from the upload's data instead.
+    const QueuedUpload* from_upload = nullptr;
+    bool deferred = false;
+    static const bool sync_decodes = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr; // reference runs: decode after a drain
+    if (sync_decodes) {
+        sync_pages(pages, false);
+    }
+    else if (pending_writes(pages)) {
+        Pending pc = pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &from_upload);
+        deferred = pc == Pending::UNKNOWN;
+        if (pc != Pending::UPLOAD) {
+            from_upload = nullptr;
+        }
+    }
+    if (!(victim->valid && victim->key == key && victim->clut == clut_key && victim->texa == texa)) {
+        bool same_texture = false;
+        for (const TexEntry& o : g_tex_cache) {
+            same_texture |= o.valid && o.key == key;
+        }
+        (same_texture ? g_miss_new_clut : g_miss_new)++;
+    }
+    g_decoded_texels += static_cast<uint64_t>(w) * h;
+    TexEntry& e = *victim;
+    if (e.used_batch && !batch_done(e.used_batch)) {
+        retire_texels(std::move(e.rgba)); // queued primitives still point into it
+        e.rgba.clear();
+    }
+    e.used_batch = current_batch_id();
+    e.valid = true;
+    e.key = key;
+    e.clut = clut_key;
+    e.texa = texa;
+    e.first_page = first;
+    e.last_use = g_tex_clock;
+    e.gens.resize(npages);
+    for (uint32_t i = 0; i < npages; i++) {
+        e.gens[i] = g_page_gen[(first + i) % kPages];
+    }
+    e.rgba.resize(static_cast<size_t>(w) * h);
+    if (from_upload) {
+        uint32_t palette[256];
+        texture_palette(c.tex0, c.texa, palette);
+        uint32_t* out = e.rgba.data();
+        uint32_t mask = (c.tpsm == PSMT8 || c.tpsm == PSMT8H) ? 0xff : 0xf;
+        decode_from_upload(*from_upload, c.tpsm, w, h, mask, palette, out);
+        e.decode_batch = 0;
+        e.content = 0;
+        e.upload_src = queued_upload_shared(*from_upload);
+        g_dec_upload++;
+    }
+    else if (deferred) {
+        g_dec_deferred++;
+        std::array<uint32_t, 256> palette;
+        texture_palette(c.tex0, c.texa, palette.data());
+        uint32_t* out = e.rgba.data();
+        uint64_t tex0 = c.tex0, texa = c.texa;
+        e.decode_batch = submit_op(PageSet {}, pages, [tex0, texa, w, h, palette, out] { decode_texture_with(tex0, texa, w, h, palette.data(), out); });
+        g_lookup_batch = e.decode_batch;
+        e.used_batch = current_batch_id(); // later than the decode
+        e.content = 0;
+        e.upload_src.reset();
+    }
+    else {
+        decode_texture(c.tex0, c.texa, w, h, e.rgba.data());
+        g_dec_now++;
+        e.decode_batch = 0;
+        // Decoded now only when no queued work writes the texture's blocks: they are current.
+        e.content = sync_decodes ? 0 : hash_texture_blocks(c.tpsm, c.tbp, c.tbw, w, h);
+        e.upload_src.reset();
+    }
+    g_tex_decodes++;
+    ps2::perf::add(ps2::perf::counters().tex_decodes, 1);
+    // IMOQ_DUMP_TEX=N writes the first N decoded 8-bit textures as tex_<tbp>_<cbp>.ppm.
+    static long dump_left = std::getenv("IMOQ_DUMP_TEX") ? std::atol(std::getenv("IMOQ_DUMP_TEX")) : 0;
+    if (dump_left > 0 && c.tpsm == PSMT8 && w >= 128) {
+        dump_left--;
+        if (deferred) {
+            flush_batch();
+        }
+        char name[64];
+        std::snprintf(name, sizeof(name), "tex_%04x_%04x.ppm", c.tbp, static_cast<unsigned>(bits(c.tex0, 37, 14)));
+        if (std::FILE* f = std::fopen(name, "wb")) {
+            std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+            for (uint32_t t : e.rgba) {
+                unsigned char px[3] = { static_cast<unsigned char>(t), static_cast<unsigned char>(t >> 8), static_cast<unsigned char>(t >> 16) };
+                std::fwrite(px, 1, 3, f);
+            }
+            std::fclose(f);
+        }
+    }
+    g_lookup_entry = static_cast<int>(&e - g_tex_cache);
+    return e.rgba.data();
+}
+
+// Texel coordinates after the wrap mode, kept inside the texture (region modes can
+// address past its size).
+GS_INLINE int wrap_u(const Ctx& c, int u)
+{
+    int w = 1 << c.tw;
+    return std::clamp(wrap_coord(u, c.wms, w, c.minu, c.maxu), 0, w - 1);
+}
+
+GS_INLINE int wrap_v(const Ctx& c, int v)
+{
+    int h = 1 << c.th;
+    return std::clamp(wrap_coord(v, c.wmt, h, c.minv, c.maxv), 0, h - 1);
+}
+
+// Pixel pipeline modes known at compile time. The triangle rasterizer is instantiated for
+// the common combinations (see draw_triangle_fixed), so their span loops carry no checks
+// for modes they don't use; Dyn reads every mode from the context (all other primitives).
+struct Dyn {
+    static bool tme(const Ctx& c) { return c.tme; }
+    static bool dec(const Ctx& c) { return c.tex != nullptr; }
+    static bool bil(const Ctx& c) { return c.bilinear; }
+    static bool abe(const Ctx& c) { return c.abe; }
+    static bool fge(const Ctx& c) { return c.fge; }
+    static bool iip(const Ctx& c) { return c.iip; }
+};
+// Tex: 0 untextured, 1 decoded (CLUT formats, c.tex), 2 direct colors from local memory.
+template <int Tex, bool Bil, bool Abe, bool Fge, bool Iip> struct Fixed {
+    static constexpr bool tme(const Ctx&) { return Tex != 0; }
+    static constexpr bool dec(const Ctx&) { return Tex == 1; }
+    static constexpr bool bil(const Ctx&) { return Bil; }
+    static constexpr bool abe(const Ctx&) { return Abe; }
+    static constexpr bool fge(const Ctx&) { return Fge; }
+    static constexpr bool iip(const Ctx&) { return Iip; }
+};
+
+// Texel at wrapped coordinates.
+template <class F = Dyn> GS_INLINE uint32_t texel_at(const Ctx& c, int u, int v)
+{
+    int w = 1 << c.tw;
+    if (F::dec(c)) {
+        return c.tex[static_cast<size_t>(v) * w + u];
+    }
+    uint32_t raw = read_raw(c.tpsm, c.tbp, c.tbw, static_cast<uint32_t>(u), static_cast<uint32_t>(v));
+    switch (c.tpsm) {
+    case PSMCT24:
+    case PSMZ24: {
+        uint32_t a = (bits(c.texa, 15, 1) && raw == 0) ? 0 : static_cast<uint32_t>(bits(c.texa, 0, 8));
+        return raw | (a << 24);
+    }
+    case PSMCT16:
+    case PSMCT16S:
+    case PSMZ16:
+    case PSMZ16S:
+        return expand16(raw, c.texa);
+    default:
+        return raw;
+    }
+}
+
+template <class F = Dyn> GS_INLINE uint32_t texel(const Ctx& c, int u, int v)
+{
+    return texel_at<F>(c, wrap_u(c, u), wrap_v(c, v));
+}
+
+GS_INLINE int ifloor(float f)
+{
+    int i = static_cast<int>(f);
+    return i - (static_cast<float>(i) > f);
+}
+
+// Per-channel a + (b - a) * f / 256, two channels at a time.
+GS_INLINE uint32_t lerp_rgba(uint32_t a, uint32_t b, uint32_t f) // f in 0..256
+{
+    uint32_t g = 256 - f;
+    uint32_t rb = (((a & 0x00ff00ffu) * g + (b & 0x00ff00ffu) * f) >> 8) & 0x00ff00ffu;
+    uint32_t ag = (((a >> 8) & 0x00ff00ffu) * g + ((b >> 8) & 0x00ff00ffu) * f) & 0xff00ff00u;
+    return rb | ag;
+}
+
+// Texel coordinates (in texels, pixel centers at +0.5) to a filtered color.
+template <class F = Dyn> GS_INLINE uint32_t sample(const Ctx& c, float u, float v)
+{
+    if (!F::bil(c)) {
+        return texel<F>(c, ifloor(u), ifloor(v));
+    }
+    u -= 0.5f;
+    v -= 0.5f;
+    int iu = ifloor(u);
+    int iv = ifloor(v);
+    uint32_t au = static_cast<uint32_t>((u - static_cast<float>(iu)) * 256.0f);
+    uint32_t av = static_cast<uint32_t>((v - static_cast<float>(iv)) * 256.0f);
+    int u0 = wrap_u(c, iu), u1 = wrap_u(c, iu + 1);
+    int v0 = wrap_v(c, iv), v1 = wrap_v(c, iv + 1);
+    uint32_t t00 = texel_at<F>(c, u0, v0);
+    uint32_t t10 = texel_at<F>(c, u1, v0);
+    uint32_t t01 = texel_at<F>(c, u0, v1);
+    uint32_t t11 = texel_at<F>(c, u1, v1);
+    return lerp_rgba(lerp_rgba(t00, t10, au), lerp_rgba(t01, t11, au), av);
+}
+
+GS_INLINE int clamp255(int v)
+{
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+// Texture function: combines the fragment color with the texel.
+GS_INLINE uint32_t tex_function(const Ctx& c, int r, int g, int b, int a, uint32_t t)
+{
+    int tr = t & 0xff;
+    int tg = (t >> 8) & 0xff;
+    int tb = (t >> 16) & 0xff;
+    int ta = t >> 24;
+    int or_, og, ob, oa;
+    switch (c.tfx) {
+    case 0: // MODULATE
+        or_ = clamp255((r * tr) >> 7);
+        og = clamp255((g * tg) >> 7);
+        ob = clamp255((b * tb) >> 7);
+        oa = c.tcc ? clamp255((a * ta) >> 7) : a;
+        break;
+    case 1: // DECAL
+        or_ = tr;
+        og = tg;
+        ob = tb;
+        oa = c.tcc ? ta : a;
+        break;
+    case 2: // HIGHLIGHT
+        or_ = clamp255(((r * tr) >> 7) + a);
+        og = clamp255(((g * tg) >> 7) + a);
+        ob = clamp255(((b * tb) >> 7) + a);
+        oa = c.tcc ? clamp255(ta + a) : a;
+        break;
+    default: // HIGHLIGHT2
+        or_ = clamp255(((r * tr) >> 7) + a);
+        og = clamp255(((g * tg) >> 7) + a);
+        ob = clamp255(((b * tb) >> 7) + a);
+        oa = c.tcc ? ta : a;
+        break;
+    }
+    return static_cast<uint32_t>(or_ | (og << 8) | (ob << 16) | (oa << 24));
+}
+
+// ---- Pixel pipeline ----
+
+
+// Frame buffer pixel at element index `i` (from pixel_index) as A8B8G8R8.
+GS_INLINE uint32_t read_frame_at(const Ctx& c, uint32_t i, int x, int y)
+{
+    uint32_t v = fast_psm(c.fpsm) ? load_index(c.fpsm, i) : read_pixel(c.fpsm, c.fbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+    if (psm16(c.fpsm)) {
+        uint32_t r = (v & 0x1f) << 3, g = ((v >> 5) & 0x1f) << 3, b = ((v >> 10) & 0x1f) << 3;
+        return r | (g << 8) | (b << 16) | ((v & 0x8000) ? 0x80000000u : 0);
+    }
+    if (c.fpsm == PSMCT24) {
+        return v | 0x80000000u; // no stored alpha; reads as 1.0
+    }
+    return v;
+}
+
+GS_INLINE void write_frame_at(const Ctx& c, uint32_t i, int x, int y, uint32_t rgba)
+{
+    uint32_t v = psm16(c.fpsm) ? pack16(rgba) : rgba;
+    if (fast_psm(c.fpsm)) {
+        store_index(c.fpsm, i, v);
+    }
+    else {
+        write_pixel_raw(c.fpsm, c.fbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y), v);
+    }
+}
+
+GS_INLINE uint32_t frame_index(const Ctx& c, int x, int y)
+{
+    return fast_psm(c.fpsm) ? pixel_index(c.fpsm, c.fbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y)) : 0;
+}
+
+GS_INLINE bool alpha_pass(const Ctx& c, int a)
+{
+    uint32_t ua = static_cast<uint32_t>(a);
+    switch (c.atst) {
+    case 0:
+        return false;
+    case 1:
+        return true;
+    case 2:
+        return ua < c.aref;
+    case 3:
+        return ua <= c.aref;
+    case 4:
+        return ua == c.aref;
+    case 5:
+        return ua >= c.aref;
+    case 6:
+        return ua > c.aref;
+    default:
+        return ua != c.aref;
+    }
+}
+
+// `zi_known`: the Z element index when the caller has already computed it (else ~0u).
+template <class F = Dyn> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, uint32_t z, uint32_t rgba, uint32_t zi_known = ~0u)
+{
+    if (c.scanmsk >= 2 && (static_cast<uint32_t>(y) & 1) == (c.scanmsk & 1)) {
+        return;
+    }
+    bool write_fb = true;
+    bool write_z = !c.zmsk;
+    bool rgb_only = false;
+    int a = static_cast<int>(rgba >> 24);
+    if (c.ate && !alpha_pass(c, a)) {
+        switch (c.afail) {
+        case 0: // KEEP
+            return;
+        case 1: // FB_ONLY
+            write_z = false;
+            break;
+        case 2: // ZB_ONLY
+            write_fb = false;
+            break;
+        default: // RGB_ONLY
+            write_z = false;
+            rgb_only = true;
+            break;
+        }
+    }
+
+    const uint32_t fi = frame_index(c, x, y);
+    uint32_t dst = 0;
+    bool have_dst = false;
+    if (c.date && (c.fpsm == PSMCT32 || psm16(c.fpsm))) {
+        dst = read_frame_at(c, fi, x, y);
+        have_dst = true;
+        if (((dst >> 31) != 0) != c.datm) {
+            return;
+        }
+    }
+
+    uint32_t zi = 0;
+    if (c.zte) {
+        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
+        uint32_t zz = std::min(z, zmax);
+        const bool zfast = fast_psm(c.zpsm); // all valid Z formats
+        zi = !zfast ? 0 : zi_known != ~0u ? zi_known : pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+        if (c.ztst != 1) {
+            if (c.ztst == 0) {
+                return;
+            }
+            uint32_t old = zfast ? load_index(c.zpsm, zi) : read_pixel(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+            if (c.ztst == 2 ? zz < old : zz <= old) {
+                return;
+            }
+        }
+        z = zz;
+    }
+    else {
+        write_z = false;
+    }
+
+    if (write_fb) {
+        int sr = rgba & 0xff, sg = (rgba >> 8) & 0xff, sb = (rgba >> 16) & 0xff;
+        int r = sr, g = sg, b = sb;
+        if (F::abe(c) && (!c.pabe || (a & 0x80))) {
+            if (!have_dst) {
+                dst = read_frame_at(c, fi, x, y);
+                have_dst = true;
+            }
+            int dr = dst & 0xff, dg = (dst >> 8) & 0xff, db = (dst >> 16) & 0xff;
+            int da = static_cast<int>(dst >> 24);
+            int ca[3] = { sr, dr, 0 };
+            int cg[3] = { sg, dg, 0 };
+            int cb[3] = { sb, db, 0 };
+            int alphas[3] = { a, da, static_cast<int>(c.a_fix) };
+            int f = alphas[std::min<uint32_t>(c.a_c, 2)];
+            int ia = std::min<uint32_t>(c.a_a, 2), ib = std::min<uint32_t>(c.a_b, 2), id = std::min<uint32_t>(c.a_d, 2);
+            r = (((ca[ia] - ca[ib]) * f) >> 7) + ca[id];
+            g = (((cg[ia] - cg[ib]) * f) >> 7) + cg[id];
+            b = (((cb[ia] - cb[ib]) * f) >> 7) + cb[id];
+        }
+        if (c.colclamp) {
+            r = clamp255(r);
+            g = clamp255(g);
+            b = clamp255(b);
+        }
+        else {
+            r &= 0xff;
+            g &= 0xff;
+            b &= 0xff;
+        }
+        int oa = a | (c.fba ? 0x80 : 0);
+        uint32_t out = static_cast<uint32_t>(r | (g << 8) | (b << 16)) | (static_cast<uint32_t>(oa & 0xff) << 24);
+        uint32_t mask = c.fbmsk;
+        if (rgb_only) {
+            mask |= 0xff000000u;
+        }
+        if (mask) {
+            if (!have_dst) {
+                dst = read_frame_at(c, fi, x, y);
+            }
+            out = (out & ~mask) | (dst & mask);
+        }
+        write_frame_at(c, fi, x, y, out);
+    }
+    if (write_z) {
+        if (fast_psm(c.zpsm)) {
+            store_index(c.zpsm, zi, z);
+        }
+        else {
+            write_pixel_raw(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y), z);
+        }
+    }
+}
+
+// Interpolated attributes at a pixel.
+struct Frag {
+    double z;
+    float r, g, b, a;
+    float s, t, q;
+    float u, v; // 1/16 texel
+    float f;
+};
+
+// Shaded-pixel counts by primitive category (replay statistics; see draw_prim).
+thread_local uint64_t* t_pixel_counter;
+std::atomic<uint64_t> g_cat_pixels[32];
+std::atomic<uint64_t> g_cat_prims[32];
+
+template <class F = Dyn> GS_INLINE void shade(const Ctx& c, int x, int y, const Frag& fr, const Vertex& flat)
+{
+    ++*t_pixel_counter;
+    // Early depth test: a fragment failing it writes nothing in any mode, so skip texturing.
+    // draw_pixel repeats the test (on a cached line) and does the writes.
+    uint32_t zi = ~0u;
+    if (c.zte && c.ztst >= 2 && fast_psm(c.zpsm)) {
+        double zd = fr.z < 0.0 ? 0.0 : fr.z > 4294967295.0 ? 4294967295.0 : fr.z;
+        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
+        uint32_t zz = std::min(static_cast<uint32_t>(zd), zmax);
+        zi = pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+        uint32_t old = load_index(c.zpsm, zi);
+        if (c.ztst == 2 ? zz < old : zz <= old) {
+            return;
+        }
+    }
+    int r, g, b, a;
+    if (F::iip(c)) {
+        r = clamp255(static_cast<int>(fr.r));
+        g = clamp255(static_cast<int>(fr.g));
+        b = clamp255(static_cast<int>(fr.b));
+        a = clamp255(static_cast<int>(fr.a));
+    }
+    else {
+        r = flat.r;
+        g = flat.g;
+        b = flat.b;
+        a = flat.a;
+    }
+    uint32_t rgba;
+    if (F::tme(c)) {
+        float tu;
+        float tv;
+        if (c.fst) {
+            tu = fr.u * (1.0f / 16.0f);
+            tv = fr.v * (1.0f / 16.0f);
+        }
+        else {
+            float q = fr.q != 0.0f ? fr.q : 1e-20f;
+            tu = fr.s / q * static_cast<float>(1 << c.tw);
+            tv = fr.t / q * static_cast<float>(1 << c.th);
+        }
+        rgba = tex_function(c, r, g, b, a, sample<F>(c, tu, tv));
+    }
+    else {
+        rgba = static_cast<uint32_t>(r | (g << 8) | (b << 16) | (a << 24));
+    }
+    if (F::fge(c)) {
+        int f = clamp255(static_cast<int>(fr.f));
+        uint32_t out = rgba & 0xff000000u;
+        for (int sh = 0; sh < 24; sh += 8) {
+            int cv = (rgba >> sh) & 0xff;
+            int fc = (c.fogcol >> sh) & 0xff;
+            out |= static_cast<uint32_t>((f * cv + (255 - f) * fc) >> 8) << sh;
+        }
+        rgba = out;
+    }
+    double z = fr.z < 0.0 ? 0.0 : fr.z > 4294967295.0 ? 4294967295.0 : fr.z;
+    draw_pixel<F>(c, x, y, static_cast<uint32_t>(z), rgba, zi);
+}
+
+Frag frag_of(const Vertex& v)
+{
+    return Frag { static_cast<double>(v.z), static_cast<float>(v.r), static_cast<float>(v.g), static_cast<float>(v.b), static_cast<float>(v.a), v.s, v.t, v.q,
+        static_cast<float>(v.u), static_cast<float>(v.v), static_cast<float>(v.f) };
+}
+
+Frag lerp_frag(const Frag& a, const Frag& b, float t)
+{
+    Frag o;
+    o.z = a.z + (b.z - a.z) * t;
+    o.r = a.r + (b.r - a.r) * t;
+    o.g = a.g + (b.g - a.g) * t;
+    o.b = a.b + (b.b - a.b) * t;
+    o.a = a.a + (b.a - a.a) * t;
+    o.s = a.s + (b.s - a.s) * t;
+    o.t = a.t + (b.t - a.t) * t;
+    o.q = a.q + (b.q - a.q) * t;
+    o.u = a.u + (b.u - a.u) * t;
+    o.v = a.v + (b.v - a.v) * t;
+    o.f = a.f + (b.f - a.f) * t;
+    return o;
+}
+
+bool in_scissor(const Ctx& c, int x, int y)
+{
+    return x >= c.scx0 && x <= c.scx1 && y >= c.scy0 && y <= c.scy1 && x < 2048 && y < 2048;
+}
+
+void draw_point(const Ctx& c, const Vertex& v)
+{
+    int x = (v.x + 8) >> 4;
+    int y = (v.y + 8) >> 4;
+    if (in_scissor(c, x, y) && my_row(y)) {
+        shade(c, x, y, frag_of(v), v);
+    }
+}
+
+void draw_line(const Ctx& c, const Vertex& v0, const Vertex& v1)
+{
+    float x0 = v0.x / 16.0f, y0 = v0.y / 16.0f, x1 = v1.x / 16.0f, y1 = v1.y / 16.0f;
+    int steps = static_cast<int>(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)));
+    Frag f0 = frag_of(v0), f1 = frag_of(v1);
+    for (int i = 0; i <= steps && i < 4096; i++) {
+        float t = steps ? static_cast<float>(i) / steps : 0.0f;
+        int x = static_cast<int>(std::floor(x0 + (x1 - x0) * t + 0.5f));
+        int y = static_cast<int>(std::floor(y0 + (y1 - y0) * t + 0.5f));
+        if (i == steps && steps) {
+            break; // the end point belongs to the next segment
+        }
+        if (in_scissor(c, x, y) && my_row(y)) {
+            shade(c, x, y, lerp_frag(f0, f1, t), v1);
+        }
+    }
+}
+
+inline int64_t floor_div(int64_t a, int64_t b) // b > 0
+{
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+
+template <class Mode> void draw_triangle(const Ctx& c, const Vertex& a, const Vertex& b0, const Vertex& c0)
+{
+    const Vertex* v0 = &a;
+    const Vertex* v1 = &b0;
+    const Vertex* v2 = &c0;
+    int64_t area = static_cast<int64_t>(v1->x - v0->x) * (v2->y - v0->y) - static_cast<int64_t>(v2->x - v0->x) * (v1->y - v0->y);
+    if (area == 0) {
+        return;
+    }
+    const Vertex& flat = c0; // flat shading takes the last vertex's color
+    if (area < 0) {
+        std::swap(v1, v2);
+        area = -area;
+    }
+    int miny = std::min({ v0->y, v1->y, v2->y });
+    int maxy = std::max({ v0->y, v1->y, v2->y });
+    int minx = std::min({ v0->x, v1->x, v2->x });
+    int maxx = std::max({ v0->x, v1->x, v2->x });
+    int px0 = std::max((minx + 15) >> 4, c.scx0);
+    int px1 = std::min(maxx >> 4, std::min(c.scx1, 2047));
+    int py0 = std::max((miny + 15) >> 4, c.scy0);
+    int py1 = std::min(maxy >> 4, std::min(c.scy1, 2047));
+    if (px0 > px1 || py0 > py1 || !my_rows(py0, py1)) {
+        return;
+    }
+
+    // Edge functions in 1/16 pixel: E = dx * (y - oy) - dy * (x - ox) + bias >= 0 inside.
+    // Pixels exactly on a right or bottom edge belong to the neighbouring triangle.
+    struct Edge {
+        int64_t dx, dy, ox, oy, bias;
+    };
+    auto make_edge = [](const Vertex& p, const Vertex& q) {
+        Edge e { q.x - p.x, q.y - p.y, p.x, p.y, 0 };
+        bool top_left = e.dy > 0 || (e.dy == 0 && e.dx < 0);
+        e.bias = top_left ? 0 : -1;
+        return e;
+    };
+    const Edge edges[3] = { make_edge(*v0, *v1), make_edge(*v1, *v2), make_edge(*v2, *v0) };
+
+    // Attribute planes: value at (px, py) = base + dx * px + dy * py (pixel units).
+    enum { R, G, B, A, S, T, Q, U, V, F, N };
+    float at0[N] = { float(v0->r), float(v0->g), float(v0->b), float(v0->a), v0->s, v0->t, v0->q, float(v0->u), float(v0->v), float(v0->f) };
+    float at1[N] = { float(v1->r), float(v1->g), float(v1->b), float(v1->a), v1->s, v1->t, v1->q, float(v1->u), float(v1->v), float(v1->f) };
+    float at2[N] = { float(v2->r), float(v2->g), float(v2->b), float(v2->a), v2->s, v2->t, v2->q, float(v2->u), float(v2->v), float(v2->f) };
+    double ex1 = v1->x - v0->x, ey1 = v1->y - v0->y, ex2 = v2->x - v0->x, ey2 = v2->y - v0->y;
+    double inv = 16.0 / static_cast<double>(area); // gradients per pixel (16 subpixels)
+    float gdx[N], gdy[N], base[N];
+    for (int i = 0; i < N; i++) {
+        double d1 = at1[i] - at0[i], d2 = at2[i] - at0[i];
+        double dx = (d1 * ey2 - d2 * ey1) * inv;
+        double dy = (d2 * ex1 - d1 * ex2) * inv;
+        gdx[i] = static_cast<float>(dx);
+        gdy[i] = static_cast<float>(dy);
+        base[i] = static_cast<float>(at0[i] - dx * v0->x / 16.0 - dy * v0->y / 16.0);
+    }
+    double zd1 = static_cast<double>(v1->z) - v0->z, zd2 = static_cast<double>(v2->z) - v0->z;
+    double zdx = (zd1 * ey2 - zd2 * ey1) * inv;
+    double zdy = (zd2 * ex1 - zd1 * ex2) * inv;
+    double zbase = v0->z - zdx * v0->x / 16.0 - zdy * v0->y / 16.0;
+
+    for (int py = py0; py <= py1; py++) {
+        if (!my_row(py)) {
+            continue;
+        }
+        int64_t y16 = static_cast<int64_t>(py) * 16;
+        int64_t lo = px0;
+        int64_t hi = px1;
+        for (const Edge& e : edges) {
+            // E(px) = k - 16 * dy * px
+            int64_t k = e.dx * (y16 - e.oy) + e.dy * e.ox + e.bias;
+            if (e.dy == 0) {
+                if (k < 0) {
+                    lo = 1;
+                    hi = 0;
+                }
+            }
+            else if (e.dy > 0) {
+                hi = std::min(hi, floor_div(k, 16 * e.dy));
+            }
+            else {
+                lo = std::max(lo, -floor_div(k, -16 * e.dy)); // ceil(-k / (-16 dy))
+            }
+        }
+        if (lo > hi) {
+            continue;
+        }
+        Frag fr;
+        float fx = static_cast<float>(lo);
+        float fy = static_cast<float>(py);
+        float cur[N];
+        for (int i = 0; i < N; i++) {
+            cur[i] = base[i] + gdx[i] * fx + gdy[i] * fy;
+        }
+        double z = zbase + zdx * lo + zdy * py;
+        const bool pf = hi - lo >= 8;
+        for (int64_t px = lo; px <= hi; px++) {
+            if (pf && (px & 7) == 0) {
+                prefetch_group(c.fpsm, c.fbp, c.zpsm, c.zbp, c.zte, c.fbw, static_cast<uint32_t>(px + 8), static_cast<uint32_t>(py));
+            }
+            fr.z = z;
+            fr.r = cur[R];
+            fr.g = cur[G];
+            fr.b = cur[B];
+            fr.a = cur[A];
+            fr.s = cur[S];
+            fr.t = cur[T];
+            fr.q = cur[Q];
+            fr.u = cur[U];
+            fr.v = cur[V];
+            fr.f = cur[F];
+            shade<Mode>(c, static_cast<int>(px), py, fr, flat);
+            for (int i = 0; i < N; i++) {
+                cur[i] += gdx[i];
+            }
+            z += zdx;
+        }
+    }
+}
+
+// The triangle rasterizer for this context's modes: a fixed instantiation when one exists.
+void draw_triangle_any(const Ctx& c, const Vertex& a, const Vertex& b, const Vertex& v2)
+{
+    using Fn = void (*)(const Ctx&, const Vertex&, const Vertex&, const Vertex&);
+#define GS_TRI(T, B, A, G, I) &draw_triangle<Fixed<T, B, A, G, I>>
+#define GS_TRI_I(T, B, A, G) GS_TRI(T, B, A, G, false), GS_TRI(T, B, A, G, true)
+#define GS_TRI_G(T, B, A) GS_TRI_I(T, B, A, false), GS_TRI_I(T, B, A, true)
+#define GS_TRI_A(T, B) GS_TRI_G(T, B, false), GS_TRI_G(T, B, true)
+#define GS_TRI_B(T) GS_TRI_A(T, false), GS_TRI_A(T, true)
+    static const Fn table[3 * 16] = { GS_TRI_A(0, false), GS_TRI_A(0, false), GS_TRI_B(1), GS_TRI_B(2) };
+#undef GS_TRI
+#undef GS_TRI_I
+#undef GS_TRI_G
+#undef GS_TRI_A
+#undef GS_TRI_B
+    int tex = !c.tme ? 0 : c.tex ? 1 : 2;
+    int index = tex * 16 + (tex && c.bilinear ? 8 : 0) + (c.abe ? 4 : 0) + (c.fge ? 2 : 0) + (c.iip ? 1 : 0);
+    table[index](c, a, b, v2);
+}
+
+void draw_sprite(const Ctx& c, const Vertex& a, const Vertex& b)
+{
+    // Covers [x0, x1) x [y0, y1); color, Z and fog come from the second vertex,
+    // texture coordinates are interpolated across the rectangle.
+    const Vertex& l = a.x <= b.x ? a : b;
+    const Vertex& r = a.x <= b.x ? b : a;
+    const Vertex& t = a.y <= b.y ? a : b;
+    const Vertex& bt = a.y <= b.y ? b : a;
+    int px0 = std::max((l.x + 15) >> 4, c.scx0);
+    int px1 = std::min(((r.x + 15) >> 4) - 1, std::min(c.scx1, 2047));
+    int py0 = std::max((t.y + 15) >> 4, c.scy0);
+    int py1 = std::min(((bt.y + 15) >> 4) - 1, std::min(c.scy1, 2047));
+    if (px0 > px1 || py0 > py1 || !my_rows(py0, py1)) {
+        return;
+    }
+    float spanx = static_cast<float>(r.x - l.x);
+    float spany = static_cast<float>(bt.y - t.y);
+    float du = spanx > 0 ? (r.u - l.u) * 16.0f / spanx : 0.0f;
+    float ds = spanx > 0 ? (r.s - l.s) * 16.0f / spanx : 0.0f;
+    float u0 = spanx > 0 ? l.u + (r.u - l.u) * (px0 * 16.0f - l.x) / spanx : l.u;
+    float s0 = spanx > 0 ? l.s + (r.s - l.s) * (px0 * 16.0f - l.x) / spanx : l.s;
+    Frag fr = frag_of(b);
+    for (int py = py0; py <= py1; py++) {
+        if (!my_row(py)) {
+            continue;
+        }
+        float ty = spany > 0 ? (py * 16.0f - t.y) / spany : 0.0f;
+        fr.v = t.v + (bt.v - t.v) * ty;
+        fr.t = t.t + (bt.t - t.t) * ty;
+        fr.u = u0;
+        fr.s = s0;
+        for (int px = px0; px <= px1; px++) {
+            shade(c, px, py, fr, b);
+            fr.u += du;
+            fr.s += ds;
+        }
+    }
+}
+
+// ---- Primitive batch ----
+
+struct QueuedPrim {
+    Ctx c;
+    int type;
+    Vertex v[3];
+};
+uint64_t g_flushes; // batches submitted, for dump_stats
+uint64_t g_barriers; // of which barrier batches
+struct ProgStats {
+    uint64_t prims, outside, area;
+};
+std::map<uint32_t, ProgStats> g_prog_stats; // per VU1 program that was running (dump_stats)
+
+// Category for statistics: sprite or triangle-ish, texture (none, decoded, direct),
+// bilinear, blending.
+int prim_category(const QueuedPrim& p)
+{
+    int k = p.type == SPRITE ? 16 : 0;
+    k |= !p.c.tme ? 0 : p.c.tex ? 4 : 8;
+    k |= p.c.bilinear && p.c.tme ? 2 : 0;
+    k |= p.c.abe ? 1 : 0;
+    return k;
+}
+
+void draw_prim(const QueuedPrim& p)
+{
+    thread_local uint64_t sink;
+    static const bool stats = std::getenv("IMOQ_GS_PIXEL_STATS") != nullptr;
+    const bool count = stats || ps2::perf::g_count_pixels.load(std::memory_order_relaxed);
+    uint64_t local = 0;
+    t_pixel_counter = count ? &local : &sink;
+    switch (p.type) {
+    case POINT:
+        draw_point(p.c, p.v[0]);
+        break;
+    case LINE:
+    case LINESTRIP:
+        draw_line(p.c, p.v[0], p.v[1]);
+        break;
+    case SPRITE:
+        draw_sprite(p.c, p.v[0], p.v[1]);
+        break;
+    default:
+        draw_triangle_any(p.c, p.v[0], p.v[1], p.v[2]);
+        break;
+    }
+    if (count && local) {
+        ps2::perf::add(ps2::perf::counters().pixels, local);
+    }
+    if (stats && local) {
+        int k = prim_category(p);
+        g_cat_pixels[k] += local;
+        g_cat_prims[k]++;
+    }
+}
+
+void run_bands(const QueuedPrim* prims, size_t count, int band, int nbands)
+{
+    static const bool no_raster = std::getenv("IMOQ_GS_NO_RASTER") != nullptr; // benchmarks: everything but drawing
+    if (no_raster) {
+        return;
+    }
+    t_band = band;
+    t_nbands = nbands;
+    for (size_t i = 0; i < count; i++) {
+        draw_prim(prims[i]);
+    }
+    t_band = 0;
+    t_nbands = 1;
+}
+
+// The layouts a batch draws with (buffer base, width, format) and the pages each covers.
+// Bands split work by rows of the target, so two batches writing the same memory through
+// different layouts (a downsample into a buffer at half the width, Z copied as color)
+// can't run on independent bands: the later one becomes a barrier.
+struct WriteLayout {
+    uint32_t key;
+    PageSet pages;
+};
+using WriteLayouts = std::vector<WriteLayout>;
+
+bool layouts_conflict(const WriteLayouts& a, const WriteLayouts& b)
+{
+    for (const WriteLayout& x : a) {
+        for (const WriteLayout& y : b) {
+            if (x.key != y.key && (x.pages & y.pages).any()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// A submitted batch: primitives plus the pages they draw into and sample, and decoded
+// textures replaced while it was queued (freed with the batch).
+struct Batch {
+    uint64_t id = 0;
+    std::vector<QueuedPrim> prims;
+    PageSet writes;
+    PageSet reads;
+    WriteLayouts layouts;
+    std::vector<Texels> retired;
+    // Set when this batch samples pages an earlier queued batch draws into (or draws into
+    // pages one samples): every band must then finish the earlier batches first.
+    // The newest earlier batch this one depends on (0: none): it samples pages that one
+    // draws into, draws into pages it samples or through another layout, or uses a
+    // texture that one decodes. No band starts this batch before that one has finished.
+    uint64_t dep = 0;
+    int bands_left = 0;
+    bool finished = false;
+    // Operations on local memory run before the primitives (queued uploads and texture
+    // decodes): the first band to start the batch runs them, the others wait for that.
+    std::vector<std::function<void()>> ops;
+    std::atomic<int> ops_state { 0 }; // 0 not started, 1 running, 2 done
+    PageSet prim_writes;              // pages the primitives (not the operations) draw into
+    PageSet prim_reads;               // pages the primitives sample directly (direct-color textures)
+};
+
+// Rasterizer threads: each owns interleaved 8-row bands and runs the submitted batches in
+// order, like the GS FIFO. Bands are disjoint, so a band may run ahead into later batches
+// without waiting for the others, except at a barrier batch (render-to-texture). The EE
+// thread only waits when it touches memory a queued batch uses or the queue is full.
+// IMOQ_GS_THREADS overrides the thread count.
+struct Pool {
+    int bands = 1;
+    std::mutex m;
+    std::condition_variable work_cv, done_cv, ops_cv;
+    std::deque<Batch*> queue; // submitted, not yet finished by every band
+    std::atomic<uint64_t> done_id { 0 }; // every batch up to this one is finished
+    std::atomic<int64_t> busy_ns[16] = {}; // time each band spent drawing (benchmarks)
+
+    void init()
+    {
+        int n = static_cast<int>(std::thread::hardware_concurrency());
+        n = std::clamp(n - 2, 1, 12); // leave room for the EE, DMA and host threads
+        if (const char* e = std::getenv("IMOQ_GS_THREADS")) {
+            n = std::clamp(std::atoi(e), 1, 16);
+        }
+        bands = n;
+        ps2::perf::counters().raster_threads = n;
+        for (int b = 0; b < n; b++) {
+            std::thread([this, b] { worker(b); }).detach();
+        }
+    }
+
+    // With m held: the batch after `last`, if this band may start it.
+    Batch* next_for(uint64_t last)
+    {
+        for (Batch* b : queue) {
+            if (b->id > last) {
+                if (b->dep && done_id.load() < b->dep) {
+                    return nullptr;
+                }
+                return b;
+            }
+        }
+        return nullptr;
+    }
+
+    void worker(int band)
+    {
+        uint64_t last = 0;
+        for (;;) {
+            Batch* batch;
+            {
+                std::unique_lock<std::mutex> lk(m);
+                work_cv.wait(lk, [&] { return (batch = next_for(last)) != nullptr; });
+            }
+            auto tb = std::chrono::steady_clock::now();
+            if (!batch->ops.empty()) {
+                int expected = 0;
+                if (batch->ops_state.compare_exchange_strong(expected, 1)) {
+                    for (auto& op : batch->ops) {
+                        op();
+                    }
+                    {
+                        std::lock_guard<std::mutex> lk(m);
+                        batch->ops_state.store(2);
+                    }
+                    ops_cv.notify_all();
+                }
+                else if (batch->ops_state.load() != 2) {
+                    // Block (not spin): spinning bands took CPU from the DMA and EE threads.
+                    std::unique_lock<std::mutex> lk(m);
+                    ops_cv.wait(lk, [&] { return batch->ops_state.load() == 2; });
+                }
+            }
+            run_bands(batch->prims.data(), batch->prims.size(), band, bands);
+            int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - tb).count();
+            busy_ns[band] += ns;
+            ps2::perf::add(ps2::perf::counters().raster_busy_ns, static_cast<uint64_t>(ns));
+            last = batch->id;
+            std::lock_guard<std::mutex> lk(m);
+            if (--batch->bands_left == 0) {
+                batch->finished = true;
+                bool progressed = false;
+                while (!queue.empty() && queue.front()->finished) {
+                    Batch* f = queue.front();
+                    queue.pop_front();
+                    done_id = f->id;
+                    delete f;
+                    progressed = true;
+                }
+                if (progressed) {
+                    done_cv.notify_all();
+                    work_cv.notify_all(); // a batch waiting on a dependency may be startable now
+                }
+            }
+        }
+    }
+
+    void submit(Batch* batch)
+    {
+        std::lock_guard<std::mutex> lk(m);
+        batch->bands_left = bands;
+        queue.push_back(batch);
+        work_cv.notify_all();
+    }
+
+    void wait_for(uint64_t id)
+    {
+        if (done_id >= id) {
+            return;
+        }
+        std::unique_lock<std::mutex> lk(m);
+        done_cv.wait(lk, [&] { return done_id >= id; });
+    }
+
+    bool wait_until(uint64_t id, std::chrono::steady_clock::time_point deadline)
+    {
+        if (done_id >= id) {
+            return true;
+        }
+        std::unique_lock<std::mutex> lk(m);
+        return done_cv.wait_until(lk, deadline, [&] { return done_id >= id; });
+    }
+};
+Pool* g_pool;
+Batch* g_filling;
+uint64_t g_next_batch_id = 1;
+// Submitted, possibly unfinished batches: id and pages, for conflict checks on this thread.
+struct PendingPages {
+    uint64_t id;
+    PageSet writes;
+    PageSet reads;
+    WriteLayouts layouts;
+    PageSet prim_writes; // drawing only (writes also has the operations')
+};
+std::deque<PendingPages> g_pending;
+constexpr size_t kMaxQueued = 256;
+std::atomic<int> g_vsyncs_since_submit { 0 };
+uint64_t g_display_job; // batch that draws the frame on display (0: none pending)
+double g_wait_ms;       // time callers spent waiting for the rasterizer, for dump_stats
+
+Pool& pool()
+{
+    if (!g_pool) {
+        g_pool = new Pool;
+        g_pool->init();
+    }
+    return *g_pool;
+}
+
+Batch& filling()
+{
+    if (!g_filling) {
+        g_filling = new Batch;
+        g_filling->id = g_next_batch_id++;
+    }
+    return *g_filling;
+}
+
+uint64_t current_batch_id()
+{
+    return filling().id;
+}
+
+bool batch_done(uint64_t id)
+{
+    return !g_pool || g_pool->done_id >= id || (g_filling && id > g_filling->id);
+}
+
+void retire_texels(Texels&& texels)
+{
+    filling().retired.push_back(std::move(texels)); // freed after every earlier batch is done
+}
+
+// Why the last wait happened, for the replay report: 0 queue full, 1 flush, 2 memory sync.
+int g_wait_why;
+double g_wait_by[5];
+int g_sync_tag; // 0 other, 1 CLUT load, 2 transfer
+
+void wait_batch(uint64_t id)
+{
+    if (!g_pool || g_pool->done_id >= id) {
+        return;
+    }
+    auto t0 = std::chrono::steady_clock::now();
+    g_pool->wait_for(id);
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    g_wait_ms += ms;
+    g_wait_by[g_wait_why] += ms;
+    ps2::perf::add(ps2::perf::counters().dma_raster_wait_ns, static_cast<uint64_t>(ms * 1e6));
+}
+
+void prune_pending()
+{
+    uint64_t done = g_pool ? g_pool->done_id.load() : 0;
+    while (!g_pending.empty() && g_pending.front().id <= done) {
+        g_pending.pop_front();
+    }
+}
+
+bool batch_empty()
+{
+    // A batch of only queued operations (uploads, decodes) still has to run.
+    return !g_filling || (g_filling->prims.empty() && g_filling->ops.empty());
+}
+
+// Hands the filling batch to the rasterizer threads without waiting for it.
+void submit_batch()
+{
+    g_vsyncs_since_submit = 0;
+    if (batch_empty()) {
+        return;
+    }
+    prune_pending();
+    if (g_pending.size() >= kMaxQueued) {
+        g_wait_why = 0;
+        wait_batch(g_pending.front().id);
+        prune_pending();
+    }
+    Batch* b = g_filling;
+    g_filling = nullptr;
+    for (const PendingPages& p : g_pending) {
+        if ((b->reads & p.writes).any() || (b->writes & p.reads).any() || layouts_conflict(b->layouts, p.layouts)) {
+            b->dep = std::max(b->dep, p.id);
+        }
+    }
+    if (b->dep) {
+        g_barriers++;
+        ps2::perf::add(ps2::perf::counters().dep_batches, 1);
+    }
+    ps2::perf::add(ps2::perf::counters().batches, 1);
+    g_pending.push_back({ b->id, b->writes, b->reads, b->layouts, b->prim_writes });
+    g_flushes++;
+    pool().submit(b);
+}
+
+// Queues an operation on local memory (see Batch::ops) after everything queued so far:
+// it runs before the primitives of the batch being filled, so a batch that already has
+// primitives is submitted first. Returns the id of the batch it belongs to.
+uint64_t submit_op(const PageSet& writes, const PageSet& reads, std::function<void()> fn)
+{
+    // A batch's operations run before its primitives. An operation that none of the
+    // filling batch's primitives depends on (they neither sample nor draw what it writes,
+    // nor draw what it reads; decoded textures are sampled from copies) gives the same
+    // result run ahead of them, so it joins the batch: the game uploads textures between
+    // draws, and splitting each time made thousands of tiny ordered batches.
+    static const bool split_ops = std::getenv("IMOQ_GS_SPLIT_OPS") != nullptr; // reference runs
+    if (g_filling && !g_filling->prims.empty() &&
+        (split_ops || (writes & (g_filling->prim_reads | g_filling->prim_writes)).any() || (reads & g_filling->prim_writes).any())) {
+        submit_batch();
+    }
+    Batch& b = filling();
+    // Everything earlier that draws into or samples what it writes, or draws into what it
+    // reads, must have landed.
+    prune_pending();
+    for (const PendingPages& p : g_pending) {
+        if ((writes & (p.writes | p.reads)).any() || (reads & p.writes).any()) {
+            b.dep = std::max(b.dep, p.id);
+        }
+    }
+    b.ops.push_back(std::move(fn));
+    b.writes |= writes;
+    b.reads |= reads;
+    return b.id;
+}
+
+// Whether queued (or filling) drawing writes any of `pages`.
+bool pending_writes(const PageSet& pages)
+{
+    if (g_filling && (pages & g_filling->writes).any()) {
+        return true;
+    }
+    prune_pending();
+    for (const PendingPages& p : g_pending) {
+        if ((pages & p.writes).any()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool pending_access(const PageSet& pages)
+{
+    if (g_filling && (pages & (g_filling->writes | g_filling->reads)).any()) {
+        return true;
+    }
+    prune_pending();
+    for (const PendingPages& p : g_pending) {
+        if ((pages & (p.writes | p.reads)).any()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint64_t last_submitted()
+{
+    prune_pending();
+    return g_pending.empty() ? 0 : g_pending.back().id;
+}
+
+// Everything queued so far is in local memory when this returns.
+void flush_batch()
+{
+    submit_batch();
+    g_wait_why = 1;
+    wait_batch(last_submitted());
+}
+
+// Local memory in `pages` is about to be read (or, with `writing`, written) outside the
+// rasterizer: wait for queued drawing into it, and before writing, for queued sampling of it.
+void sync_pages(const PageSet& pages, bool writing)
+{
+    if (g_filling && (pages & (writing ? (g_filling->writes | g_filling->reads) : g_filling->writes)).any()) {
+        flush_batch();
+        return;
+    }
+    prune_pending();
+    uint64_t need = 0;
+    for (const PendingPages& p : g_pending) {
+        if ((pages & (writing ? (p.writes | p.reads) : p.writes)).any()) {
+            need = p.id;
+        }
+    }
+    if (need) {
+        g_wait_why = 2 + g_sync_tag;
+        wait_batch(need);
+    }
+}
+
+bool nothing_queued()
+{
+    prune_pending();
+    return batch_empty() && g_pending.empty();
+}
+
+// Writes buffers given as "bp,bw,psm,w,h,path;..." (hex bp/psm) through read_pixel (debugging).
+void dump_buffers(const char* specs)
+{
+    // IMOQ_DUMP_BUF=bp,bw,psm,w,h,path (hex bp/psm) writes one buffer through read_pixel.
+    for (const char* spec = specs; spec && *spec; spec = std::strchr(spec, ';') ? std::strchr(spec, ';') + 1 : nullptr) {
+        unsigned bp, bw, psm, w, h;
+        char path[256];
+        if (std::sscanf(spec, "%x,%u,%x,%u,%u,%255[^;]", &bp, &bw, &psm, &w, &h, path) == 6) {
+            if (std::FILE* f = std::fopen(path, "wb")) {
+                std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+                for (uint32_t y = 0; y < h; y++) {
+                    for (uint32_t x = 0; x < w; x++) {
+                        uint32_t v = read_pixel(psm, bp, bw, x, y);
+                        if (transfer_bpp(psm) <= 8) {
+                            v = v * (transfer_bpp(psm) == 4 ? 0x111111u : 0x010101u);
+                        }
+                        unsigned char px[3] = { static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v >> 16) };
+                        std::fwrite(px, 1, 3, f);
+                    }
+                }
+                std::fclose(f);
+            }
+        }
+    }
+}
+
+uint32_t layout_key(uint32_t bp, uint32_t bw, uint32_t psm)
+{
+    return bp | (bw << 14) | (psm << 20);
+}
+
+// Records a primitive's write rectangle in the filling batch. Writing memory the batch
+// already writes through another layout starts a new batch (which becomes a barrier).
+void add_write(uint32_t key, uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
+{
+    PageSet pages;
+    rect_pages(psm, bp, bw, x0, y0, x1, y1, pages);
+    for (const WriteLayout& l : filling().layouts) {
+        if (l.key != key && (l.pages & pages).any()) {
+            submit_batch();
+            break;
+        }
+    }
+    Batch& b = filling();
+    b.writes |= pages;
+    b.prim_writes |= pages;
+    for (WriteLayout& l : b.layouts) {
+        if (l.key == key) {
+            l.pages |= pages;
+            return;
+        }
+    }
+    b.layouts.push_back({ key, pages });
+}
+
+void enqueue(const Ctx& c, int prim, const Vertex* v)
+{
+    // IMOQ_TRACE_FRAME_PRIMS=N logs every primitive drawn during the game's Nth buffer swap
+    // (one whole frame), skipping the scene's own geometry into the frame buffer.
+    // IMOQ_DUMP_AT_TEX=tbp,psm,frame (hex tbp/psm): once that host frame is reached, the first prim draws with that texture,
+    // flush and write the texture (as its own format) and the frame to tex_at.ppm / fb_at.ppm.
+    if (c.tme) {
+        static unsigned at_tbp = 0, at_psm = 0;
+        static long at_swap = -1;
+        static bool parsed = false, done = false;
+        if (!parsed) {
+            parsed = true;
+            if (const char* e = std::getenv("IMOQ_DUMP_AT_TEX")) {
+                std::sscanf(e, "%x,%x,%ld", &at_tbp, &at_psm, &at_swap);
+            }
+        }
+        if (!done && at_swap >= 0 && g_host_frame >= at_swap && c.tbp == at_tbp && c.tpsm == at_psm) {
+            done = true;
+            flush_batch();
+            auto dump = [](const char* name, uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, uint32_t h) {
+                if (std::FILE* f = std::fopen(name, "wb")) {
+                    std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+                    for (uint32_t y = 0; y < h; y++) {
+                        for (uint32_t x = 0; x < w; x++) {
+                            uint32_t v = read_pixel(psm, bp, bw, x, y);
+                            unsigned char px[3] = { static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v >> 16) };
+                            std::fwrite(px, 1, 3, f);
+                        }
+                    }
+                    std::fclose(f);
+                }
+            };
+            dump("tex_at.ppm", c.tpsm == PSMCT24 ? PSMCT32 : c.tpsm, c.tbp, c.tbw, 1u << c.tw, 1u << c.th);
+            dump("fb_at.ppm", PSMCT32, c.fbp, c.fbw, 512, 448);
+            dump_buffers(std::getenv("IMOQ_DUMP_AT_BUF")); // more buffers at the same moment
+            ps2_log("[gs] dumped texture %04x at swap %d (prim %d, fb %05x)", c.tbp, g_swap_count, prim, c.fbp);
+        }
+    }
+    static const long trace_swap = std::getenv("IMOQ_TRACE_FRAME_PRIMS") ? std::atol(std::getenv("IMOQ_TRACE_FRAME_PRIMS")) : -1;
+    // Negative values -N trace host frame N instead, logging each change of draw state.
+    static uint64_t last_key = ~0ull;
+    bool trace_this = false;
+    if (trace_swap >= 0) {
+        trace_this = g_swap_count == trace_swap && (prim == SPRITE || c.fbp >= 0x2000 || (c.tme && c.tbp < 0x2000 && !is_clut_format(c.tpsm)));
+    }
+    else if (g_host_frame == -trace_swap) {
+        uint64_t key = static_cast<uint64_t>(c.fbp) | static_cast<uint64_t>(c.fbw) << 14 | static_cast<uint64_t>(c.tme ? c.tbp : 0x3fff) << 20 |
+            static_cast<uint64_t>(c.tpsm) << 34 | static_cast<uint64_t>(prim) << 40 | static_cast<uint64_t>(c.abe) << 43 |
+            static_cast<uint64_t>(c.zte | c.ztst << 1 | c.zbp << 3) << 44 | static_cast<uint64_t>(c.zmsk) << 60;
+        trace_this = key != last_key || prim == SPRITE;
+        last_key = key;
+    }
+    // IMOQ_TRACE_PIXEL=frame,x,y (replay only): every primitive whose box covers that pixel
+    // while the replay draws displayed frame `frame`.
+    static int pix[3] = { -1, 0, 0 };
+    static bool pix_parsed = false;
+    if (!pix_parsed) {
+        pix_parsed = true;
+        if (const char* e = std::getenv("IMOQ_TRACE_PIXEL")) {
+            std::sscanf(e, "%d,%d,%d", &pix[0], &pix[1], &pix[2]);
+        }
+    }
+    if (pix[0] >= 0 && g_replay_frame + 1 == pix[0]) {
+        int n = prim == SPRITE || prim == LINE || prim == LINESTRIP ? 2 : prim >= TRIANGLE && prim <= TRIFAN ? 3 : 1;
+        int bx0 = 1 << 30, by0 = 1 << 30, bx1 = -(1 << 30), by1 = -(1 << 30);
+        for (int i = 0; i < n; i++) {
+            bx0 = std::min(bx0, v[i].x >> 4);
+            by0 = std::min(by0, v[i].y >> 4);
+            bx1 = std::max(bx1, (v[i].x + 15) >> 4);
+            by1 = std::max(by1, (v[i].y + 15) >> 4);
+        }
+        if (pix[1] >= bx0 && pix[1] <= bx1 && pix[2] >= by0 && pix[2] <= by1 && c.fbp < 0x2000) {
+            trace_this = true;
+        }
+    }
+    if (trace_this) {
+        int n = prim == SPRITE || prim == LINE || prim == LINESTRIP ? 2 : prim >= TRIANGLE && prim <= TRIFAN ? 3 : 1;
+        ps2_log("[prim] p%d fb %05x/%u/%02x msk %08x tex %s %04x/%u/%02x %ux%u bil %d abe %d alpha %llx test %llx | %d,%d uv %d,%d st %.3g,%.3g q %.3g | %d,%d uv %d,%d st %.3g,%.3g q %.3g%s z %04x/%02x m%d sc %d,%d-%d,%d",
+            prim, c.fbp, c.fbw, c.fpsm, c.fbmsk, c.tme ? "on" : "off", c.tbp, c.tbw, c.tpsm, 1u << c.tw, 1u << c.th, c.bilinear, c.abe,
+            static_cast<unsigned long long>(c.a_a | c.a_b << 2 | c.a_c << 4 | c.a_d << 6 | static_cast<uint64_t>(c.a_fix) << 32),
+            static_cast<unsigned long long>(c.ate | c.atst << 1 | c.aref << 4 | c.afail << 12 | c.zte << 16 | c.ztst << 17), v[0].x - 0 * c.ofx, v[0].y, v[0].u, v[0].v,
+            v[0].s, v[0].t, v[0].q, v[1].x, v[1].y, v[1].u, v[1].v, v[1].s, v[1].t, v[1].q, n == 3 ? " (tri)" : "", c.zbp, c.zpsm, c.zmsk, c.scx0, c.scy0, c.scx1, c.scy1);
+    }
+    // Mark the pages this primitive can write (frame and Z) for the texture cache.
+    int n = prim == SPRITE || prim == LINE || prim == LINESTRIP ? 2 : prim >= TRIANGLE && prim <= TRIFAN ? 3 : 1;
+    int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+    for (int i = 0; i < n; i++) {
+        x0 = std::min(x0, v[i].x >> 4);
+        y0 = std::min(y0, v[i].y >> 4);
+        x1 = std::max(x1, (v[i].x + 15) >> 4);
+        y1 = std::max(y1, (v[i].y + 15) >> 4);
+    }
+    x0 = std::max(x0, c.scx0);
+    y0 = std::max(y0, c.scy0);
+    x1 = std::min({ x1, c.scx1, 2047 });
+    y1 = std::min({ y1, c.scy1, 2047 });
+    static const bool prog_stats = std::getenv("IMOQ_GS_STATS") != nullptr; // per-program stats in dump_stats
+    if (prog_stats) {
+        auto& st = g_prog_stats[ps2::vu::g_vu1_program & 0x3fff];
+        st.prims++;
+        if (x0 > x1 || y0 > y1) {
+            st.outside++;
+        }
+        else {
+            st.area += static_cast<uint64_t>(x1 - x0 + 1) * static_cast<uint64_t>(y1 - y0 + 1);
+        }
+    }
+    if (x0 > x1 || y0 > y1) {
+        return; // nothing inside the scissor
+    }
+    {
+        // IMOQ_TRACE_BIG=N logs N primitives whose bounding box exceeds half the screen.
+        static long big_left = [] {
+            const char* e = std::getenv("IMOQ_TRACE_BIG");
+            return e ? std::atol(e) : 0L;
+        }();
+        uint64_t area = static_cast<uint64_t>(x1 - x0 + 1) * static_cast<uint64_t>(y1 - y0 + 1);
+        if (big_left > 0 && area > 115000 && prim >= TRIANGLE && prim <= TRIFAN && c.tme && c.tpsm == PSMT8) {
+            big_left--;
+            ps2_log("[gs] big prim (VU1 program %04x) %d tex0 %016llx v0 %d,%d z %u q %g st %g,%g  v1 %d,%d z %u q %g  v2 %d,%d z %u q %g", ps2::vu::g_vu1_program, prim, static_cast<unsigned long long>(c.tex0),
+                v[0].x >> 4, v[0].y >> 4, v[0].z, v[0].q, v[0].s, v[0].t, v[1].x >> 4, v[1].y >> 4, v[1].z, v[1].q, v[2].x >> 4, v[2].y >> 4, v[2].z, v[2].q);
+        }
+    }
+    if (g_cur_target) {
+        uint64_t area = static_cast<uint64_t>(x1 - x0 + 1) * static_cast<uint64_t>(y1 - y0 + 1);
+        g_cur_target->pixels += area; // bounding box, an upper bound
+        g_cur_target->lit = std::max<uint64_t>(g_cur_target->lit, area);
+    }
+    PageSet tex_pages; // direct-color texture: sampled from local memory at raster time
+    const bool direct_tex = c.tme && !c.tex;
+    if (direct_tex) {
+        // It must already be drawn when this batch runs (earlier batches finish first), and
+        // later writes must wait for it.
+        rect_pages(c.tpsm, c.tbp, c.tbw, 0, 0, (1 << c.tw) - 1, (1 << c.th) - 1, tex_pages);
+        if ((tex_pages & filling().prim_writes).any()) { // the batch's operations run before its primitives
+            submit_batch();
+        }
+        filling().reads |= tex_pages;
+        filling().prim_reads |= tex_pages;
+    }
+    {
+        // Drawing into pages an earlier primitive samples: start a new batch, since bands
+        // run concurrently and a band could overwrite texels another band still reads.
+        PageSet writes;
+        rect_pages(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, writes);
+        if ((writes & filling().reads).any()) {
+            submit_batch();
+        }
+    }
+    touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
+    add_write(layout_key(c.fbp, c.fbw, c.fpsm), c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
+    if (c.zte) {
+        // Z is read for the test even when masked.
+        if (!c.zmsk) {
+            touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
+        }
+        add_write(layout_key(c.zbp, c.fbw, c.zpsm), c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
+    }
+    ps2::perf::add(ps2::perf::counters().prims, 1);
+    if (c.tex_entry >= 0) {
+        // The batch may have been submitted since the lookup: the texels must outlive the
+        // batch this primitive actually goes into.
+        TexEntry& te = g_tex_cache[c.tex_entry];
+        if (te.rgba.data() == c.tex) {
+            te.used_batch = std::max(te.used_batch, filling().id);
+        }
+    }
+    if (c.tex_batch && c.tex_batch < filling().id) {
+        filling().dep = std::max(filling().dep, c.tex_batch); // its texture's decode; a decode in this batch runs first anyway
+    }
+    QueuedPrim p;
+    p.c = c;
+    p.type = prim;
+    for (int i = 0; i < n; i++) {
+        p.v[i] = v[i];
+    }
+    if (direct_tex) {
+        // The checks above may have started a new batch since the reads were noted: the
+        // batch the primitive lands in must know what it samples (its dependencies, and
+        // operations merged ahead of its primitives).
+        filling().reads |= tex_pages;
+        filling().prim_reads |= tex_pages;
+    }
+    filling().prims.push_back(p);
+    if (filling().prims.size() >= 4096) {
+        submit_batch();
+    }
+}
+
+// TEX0 is about to load a CLUT: queued primitives drawing into it must land first.
+void flush_if_clut_drawn(uint64_t tex0)
+{
+    if (nothing_queued()) {
+        return;
+    }
+    uint32_t cbp = static_cast<uint32_t>(bits(tex0, 37, 14));
+    PageSet pages;
+    if (bits(tex0, 55, 1)) {
+        uint64_t texclut = g_regs[R_TEXCLUT];
+        int cou = static_cast<int>(bits(texclut, 6, 6)) * 16;
+        int cov = static_cast<int>(bits(texclut, 12, 10));
+        rect_pages(PSMCT16, cbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cou, cov, cou + 255, cov, pages);
+    }
+    else {
+        rect_pages(PSMCT32, cbp, 1, 0, 0, 15, 15, pages);
+    }
+    sync_pages(pages, false);
+}
+
+// A transfer is about to write (or copy from) local memory.
+void flush_if_transfer_drawn(uint32_t dir)
+{
+    if (nothing_queued()) {
+        return;
+    }
+    uint64_t bitblt = g_regs[R_BITBLTBUF];
+    uint64_t pos = g_regs[R_TRXPOS];
+    uint64_t reg = g_regs[R_TRXREG];
+    int w = static_cast<int>(bits(reg, 0, 12));
+    int h = static_cast<int>(bits(reg, 32, 12));
+    PageSet pages;
+    int dx = static_cast<int>(bits(pos, 32, 11)), dy = static_cast<int>(bits(pos, 48, 11));
+    rect_pages(static_cast<uint32_t>(bits(bitblt, 56, 6)), static_cast<uint32_t>(bits(bitblt, 32, 14)), static_cast<uint32_t>(bits(bitblt, 48, 6)), dx, dy,
+        dx + w - 1, dy + h - 1, pages);
+    g_sync_tag = 2;
+    sync_pages(pages, true);
+    g_sync_tag = 0;
+    if (dir != 0) {
+        PageSet src;
+        int sx = static_cast<int>(bits(pos, 0, 11)), sy = static_cast<int>(bits(pos, 16, 11));
+        rect_pages(static_cast<uint32_t>(bits(bitblt, 24, 6)), static_cast<uint32_t>(bits(bitblt, 0, 14)), static_cast<uint32_t>(bits(bitblt, 16, 6)), sx, sy,
+            sx + w - 1, sy + h - 1, src);
+        sync_pages(src, false);
+    }
+}
+
+void vertex_kick(int x, int y, uint32_t z, uint8_t fog, bool draw)
+{
+    if (pgs::active()) {
+        return; // paraLLEl-GS draws
+    }
+    int prim = static_cast<int>(bits(g_regs[R_PRIM], 0, 3));
+    g_prims[prim & 7]++;
+    uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE];
+    int ctx = static_cast<int>(bits(attr, 9, 1));
+    uint64_t off = g_regs[R_XYOFFSET_1 + ctx];
+    uint64_t rgbaq = g_regs[R_RGBAQ];
+    uint64_t st = g_regs[R_ST];
+    uint64_t uv = g_regs[R_UV];
+    Vertex v;
+    v.x = x - static_cast<int>(bits(off, 0, 16));
+    v.y = y - static_cast<int>(bits(off, 32, 16));
+    v.z = z;
+    v.r = static_cast<uint8_t>(bits(rgbaq, 0, 8));
+    v.g = static_cast<uint8_t>(bits(rgbaq, 8, 8));
+    v.b = static_cast<uint8_t>(bits(rgbaq, 16, 8));
+    v.a = static_cast<uint8_t>(bits(rgbaq, 24, 8));
+    uint32_t sbits = static_cast<uint32_t>(st);
+    uint32_t tbits = static_cast<uint32_t>(st >> 32);
+    std::memcpy(&v.s, &sbits, 4);
+    std::memcpy(&v.t, &tbits, 4);
+    v.q = g_q;
+    v.u = static_cast<int>(bits(uv, 0, 14));
+    v.v = static_cast<int>(bits(uv, 16, 14));
+    v.f = fog;
+    g_queue[g_queue_len++] = v;
+
+    int needed = prim == SPRITE || prim == LINE || prim == LINESTRIP ? 2 : (prim >= TRIANGLE && prim <= TRIFAN) ? 3 : 1;
+    if (prim == PRIM_RESERVED) {
+        g_queue_len = 0;
+        return;
+    }
+    if (g_queue_len < needed) {
+        return;
+    }
+    if (draw) {
+        Ctx c = make_ctx();
+        g_cur_target = &g_targets[std::make_tuple(c.fbp, c.fbw, c.fpsm, c.fbmsk, prim, c.tme ? static_cast<int>(c.tpsm) : -1)];
+        g_cur_target->prims++;
+        // IMOQ_TRACE_GS=N logs the setup of the first N primitives with a new TEX0/ALPHA/TEST combination.
+        static long trace_left = [] {
+            const char* e = std::getenv("IMOQ_TRACE_GS");
+            return e ? std::atol(e) : 0L;
+        }();
+        // IMOQ_TRACE_GS_AFTER=N starts the trace after the game's Nth buffer swap.
+        static const long trace_after = std::getenv("IMOQ_TRACE_GS_AFTER") ? std::atol(std::getenv("IMOQ_TRACE_GS_AFTER")) : 0;
+        static const long trace_psm = std::getenv("IMOQ_TRACE_GS_PSM") ? std::strtol(std::getenv("IMOQ_TRACE_GS_PSM"), nullptr, 16) : -1;
+        if (trace_left > 0 && g_swap_count >= trace_after && (trace_psm < 0 || (c.tme && static_cast<long>(c.tpsm) == trace_psm))) {
+            static std::map<std::tuple<uint64_t, uint64_t, uint64_t, uint64_t>, bool> seen;
+            int ctx_i = static_cast<int>(bits(bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE], 9, 1));
+            auto key = std::make_tuple(c.tex0, g_regs[R_ALPHA_1 + ctx_i], g_regs[R_TEST_1 + ctx_i], g_regs[R_PRIM]);
+            if (!seen[key]) {
+                seen[key] = true;
+                trace_left--;
+                const Vertex& v = g_queue[g_queue_len - 1];
+                ps2_log("[gs] fog %u fogcol %06llx prim %llx tex0 %016llx alpha %llx test %llx texa %llx clamp %llx tex1 %llx frame %llx rgba %02x%02x%02x%02x uv %d,%d st %g,%g,%g clut0 %08x %08x",
+                    static_cast<unsigned>(v.f), static_cast<unsigned long long>(g_regs[R_FOGCOL]), static_cast<unsigned long long>(g_regs[R_PRIM]), static_cast<unsigned long long>(c.tex0), static_cast<unsigned long long>(g_regs[R_ALPHA_1 + ctx_i]),
+                    static_cast<unsigned long long>(g_regs[R_TEST_1 + ctx_i]), static_cast<unsigned long long>(c.texa),
+                    static_cast<unsigned long long>(g_regs[R_CLAMP_1 + ctx_i]), static_cast<unsigned long long>(g_regs[R_TEX1_1 + ctx_i]),
+                    static_cast<unsigned long long>(g_regs[R_FRAME_1 + ctx_i]), v.a, v.b, v.g, v.r, v.u, v.v, v.s, v.t, v.q,
+                    clut_lookup(c.tex0, 0, c.texa), clut_lookup(c.tex0, 1, c.texa));
+                ps2_log("[gs]     v0 %d,%d uv %d,%d  v1 %d,%d uv %d,%d  scissor %d-%d,%d-%d", g_queue[0].x, g_queue[0].y, g_queue[0].u, g_queue[0].v, g_queue[1].x,
+                    g_queue[1].y, g_queue[1].u, g_queue[1].v, c.scx0, c.scx1, c.scy0, c.scy1);
+                ps2_log("[gs]     VU1 program %04x, texture %ux%u psm %02x, first texels %08x %08x %08x %08x", ps2::vu::g_vu1_program, 1u << c.tw, 1u << c.th,
+                    c.tpsm, c.tex ? c.tex[0] : 0, c.tex ? c.tex[37] : 0, c.tex ? c.tex[1000 % ((1u << c.tw) * (1u << c.th))] : 0,
+                    c.tex ? c.tex[((1u << c.tw) * (1u << c.th)) / 2 + 17] : 0);
+            }
+        }
+        enqueue(c, prim, g_queue);
+    }
+    switch (prim) {
+    case TRISTRIP:
+        g_queue[0] = g_queue[1];
+        g_queue[1] = g_queue[2];
+        g_queue_len = 2;
+        break;
+    case TRIFAN:
+        g_queue[1] = g_queue[2];
+        g_queue_len = 2;
+        break;
+    case LINESTRIP:
+        g_queue[0] = g_queue[1];
+        g_queue_len = 1;
+        break;
+    default:
+        g_queue_len = 0;
+        break;
+    }
+}
+
+void log_bad_ad(const uint64_t* q);
+uint32_t g_kick_addr; // last XGKICK address (debugging)
+
+void write_packed(int reg, const uint64_t* q)
+{
+    uint64_t lo = q[0];
+    uint64_t hi = q[1];
+    switch (reg) {
+    case R_RGBAQ:
+        // Q comes from the preceding packed ST.
+        g_regs[R_RGBAQ] = bits(lo, 0, 8) | (bits(lo, 32, 8) << 8) | (bits(hi, 0, 8) << 16) | (bits(hi, 32, 8) << 24);
+        g_q = g_packed_q;
+        break;
+    case R_ST: {
+        g_regs[R_ST] = lo;
+        uint32_t qbits = static_cast<uint32_t>(hi);
+        std::memcpy(&g_packed_q, &qbits, 4);
+        break;
+    }
+    case R_UV:
+        g_regs[R_UV] = bits(lo, 0, 14) | (bits(lo, 32, 14) << 16);
+        break;
+    case R_XYZF2:
+    case R_XYZF3: {
+        bool adc = bits(hi, 47, 1);
+        vertex_kick(static_cast<int>(bits(lo, 0, 16)), static_cast<int>(bits(lo, 32, 16)), static_cast<uint32_t>(bits(hi, 4, 24)),
+            static_cast<uint8_t>(bits(hi, 36, 8)), !adc && reg == R_XYZF2);
+        break;
+    }
+    case R_XYZ2:
+    case R_XYZ3: {
+        bool adc = bits(hi, 47, 1);
+        vertex_kick(static_cast<int>(bits(lo, 0, 16)), static_cast<int>(bits(lo, 32, 16)), static_cast<uint32_t>(hi),
+            static_cast<uint8_t>(bits(g_regs[R_FOG], 56, 8)), !adc && reg == R_XYZ2);
+        break;
+    }
+    case R_FOG:
+        g_regs[R_FOG] = bits(hi, 36, 8) << 56;
+        break;
+    case R_AD:
+        if (bits(hi, 0, 8) == R_SCANMSK && lo > 3) {
+            log_bad_ad(q);
+        }
+        write_reg(static_cast<int>(bits(hi, 0, 8)), lo);
+        break;
+    case R_NOP:
+        break;
+    default:
+        // TEX0, CLAMP, ... carry their register value in the low 64 bits.
+        write_reg(reg, lo);
+        break;
+    }
+}
+
+// TEX2 replaces TEX0's format and CLUT fields only.
+uint64_t merge_tex2(uint64_t tex0, uint64_t tex2)
+{
+    const uint64_t mask = (0x3full << 20) | (~0ull << 37);
+    return (tex0 & ~mask) | (tex2 & mask);
+}
+
+} // namespace
+
+uint32_t* vram32()
+{
+    return g_vram;
+}
+
+uint32_t addr_psmct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+{
+    return word_ct32(bp, bw, x, y);
+}
+
+void reset()
+{
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    static bool pgs_tried = false;
+    if (!pgs_tried) {
+        pgs_tried = true;
+        pgs::init();
+    }
+    flush_batch();
+    std::memset(g_vram, 0, sizeof(g_vram));
+    std::memset(g_priv, 0, sizeof(g_priv));
+    std::memset(g_regs, 0, sizeof(g_regs));
+    g_queue_len = 0;
+}
+
+void parse_drain();
+
+// The displayed frame as it stood when the game swapped to it. Rasterizer bands run ahead
+// into the next frame's batches, so reading local memory at the next vblank could catch the
+// next frame half drawn (heavy effects draw where the displayed frame lies). An operation
+// queued at the swap copies memory after everything before it and before anything after.
+struct DisplaySnap {
+    std::vector<uint32_t> mem;
+    uint64_t priv[0x80] = {};
+    uint64_t batch = 0; // the batch whose operations make the copy
+};
+DisplaySnap g_snaps[2];
+int g_snap_latest = -1;
+std::mutex g_snap_m;
+
+void queue_display_snapshot()
+{
+    static const bool off = std::getenv("IMOQ_GS_NO_DISPLAY_SNAPSHOT") != nullptr;
+    if (off) {
+        return;
+    }
+    int slot = g_snap_latest == 0 ? 1 : 0;
+    auto priv = std::make_shared<std::array<uint64_t, 0x80>>();
+    std::memcpy(priv->data(), g_priv, sizeof(g_priv));
+    PageSet all;
+    all.set(); // after every write so far; later writes wait for it
+    g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv] {
+        std::lock_guard<std::mutex> lk(g_snap_m);
+        DisplaySnap& d = g_snaps[slot];
+        if (d.mem.size() != kVramBytes / 4) {
+            ps2::HostAllocScope host_alloc;
+            d.mem.resize(kVramBytes / 4);
+        }
+        std::memcpy(d.mem.data(), g_vram, kVramBytes);
+        std::memcpy(d.priv, priv->data(), sizeof(d.priv));
+    });
+    g_snap_latest = slot;
+}
+
+namespace {
+void write_priv_now(int reg, uint64_t value)
+{
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    if (g_capture || pgs::active()) {
+        uint64_t rec[2] = { static_cast<uint64_t>(reg), value };
+        capture_record(CAP_PRIV, 0, rec, sizeof(rec));
+    }
+    bool swap = (reg == DISPFB1 || reg == DISPFB2) && value != g_priv[reg];
+    if (swap) {
+        submit_batch(); // a finished frame: draw it while the game builds the next one
+        g_display_job = last_submitted();
+    }
+    if (reg >= 0 && reg < 0x80) {
+        __atomic_store_n(&g_priv[reg], value, __ATOMIC_RELAXED); // CSR is also set by vsync() without the lock
+    }
+    if (swap) {
+        queue_display_snapshot();
+    }
+}
+} // namespace
+
+uint64_t read_priv(int reg)
+{
+    parse_drain();
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    return reg >= 0 && reg < 0x80 ? __atomic_load_n(&g_priv[reg], __ATOMIC_RELAXED) : 0;
+}
+
+namespace {
+
+// A host -> local upload into memory that queued drawing still uses: its data is collected
+// here and written by a queued operation, in drawing order, instead of waiting for the
+// rasterizer to drain. IMOQ_GS_SYNC_UPLOADS=1 waits instead.
+struct DeferredUpload {
+    bool active = false;
+    uint64_t bitblt = 0, pos = 0, reg = 0;
+    size_t total = 0;
+    std::vector<uint32_t> words;
+} g_upload;
+
+// Deferred uploads still queued, with their data: a CLUT load reads its entries from
+// here when the newest queued writer of the CLUT's memory is one of these.
+struct QueuedUpload {
+    uint64_t id;
+    uint64_t bitblt, pos, reg;
+    std::shared_ptr<std::vector<uint32_t>> words;
+};
+std::deque<QueuedUpload> g_queued_uploads;
+uint64_t g_uploads_dropped; // identical re-uploads skipped (submit_upload)
+
+const std::vector<uint32_t>* queued_upload_words(const QueuedUpload& u)
+{
+    return u.words.get();
+}
+
+std::shared_ptr<std::vector<uint32_t>> queued_upload_shared(const QueuedUpload& u)
+{
+    return u.words;
+}
+
+void submit_upload()
+{
+    if (!g_upload.active) {
+        return;
+    }
+    g_upload.active = false;
+    if (pgs::active()) {
+        g_upload.words.clear(); // paraLLEl-GS keeps local memory; nothing reads this copy
+        return;
+    }
+    uint64_t bitblt = g_upload.bitblt, pos = g_upload.pos, reg = g_upload.reg;
+    auto words = std::make_shared<std::vector<uint32_t>>(std::move(g_upload.words));
+    g_upload.words = {};
+    int w = static_cast<int>(bits(reg, 0, 12)), h = static_cast<int>(bits(reg, 32, 12));
+    int dx = static_cast<int>(bits(pos, 32, 11)), dy = static_cast<int>(bits(pos, 48, 11));
+    // The game re-sends each texture before every draw. When the newest queued writer of
+    // this rectangle is an upload of the same image with the same data, this one changes
+    // nothing: drop it rather than split the batch around another queued operation.
+    {
+        const QueuedUpload* prev = nullptr;
+        uint32_t psm = static_cast<uint32_t>(bits(bitblt, 56, 6)), bp = static_cast<uint32_t>(bits(bitblt, 32, 14)), bw = static_cast<uint32_t>(bits(bitblt, 48, 6));
+        if (pending_contents(psm, bp, bw, static_cast<uint32_t>(dx), static_cast<uint32_t>(dy), static_cast<uint32_t>(dx + w - 1), static_cast<uint32_t>(dy + h - 1), &prev) == Pending::UPLOAD &&
+            prev && prev->bitblt == bitblt && prev->pos == pos && prev->reg == reg && *prev->words == *words) {
+            g_uploads_dropped++;
+            return;
+        }
+    }
+    PageSet pages;
+    rect_pages(static_cast<uint32_t>(bits(bitblt, 56, 6)), static_cast<uint32_t>(bits(bitblt, 32, 14)), static_cast<uint32_t>(bits(bitblt, 48, 6)), dx, dy,
+        dx + w - 1, dy + h - 1, pages);
+    uint64_t id = submit_op(pages, PageSet {}, [bitblt, pos, reg, words] { upload_apply(bitblt, pos, reg, words->data(), words->size()); });
+    g_queued_uploads.push_back({ id, bitblt, pos, reg, words });
+    while (g_queued_uploads.size() > 4096) {
+        g_queued_uploads.pop_front(); // shouldn't happen: pruned as batches finish
+    }
+}
+
+// Loads the CLUT for TEX0 `tex0`, reading its entries from a queued upload when one holds
+// them (the CLUT pages are often redrawn and re-uploaded every frame), else waiting for
+// queued drawing into them.
+void load_clut_ordered(uint64_t tex0)
+{
+    uint64_t texclut = g_regs[R_TEXCLUT];
+    if (nothing_queued()) {
+        clut_load(tex0, texclut);
+        return;
+    }
+    uint32_t cbp = static_cast<uint32_t>(bits(tex0, 37, 14));
+    uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
+    uint32_t cpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
+    bool csm2 = bits(tex0, 55, 1);
+    bool t8 = psm == PSMT8 || psm == PSMT8H;
+    // The entries' rectangle in their buffer, and the format and width they are read in.
+    uint32_t fmt, bw, x0, y0, x1, y1;
+    if (csm2) {
+        fmt = cpsm == PSMCT16S ? PSMCT16S : PSMCT16;
+        bw = static_cast<uint32_t>(bits(texclut, 0, 6));
+        x0 = static_cast<uint32_t>(bits(texclut, 6, 6)) * 16;
+        y0 = y1 = static_cast<uint32_t>(bits(texclut, 12, 10));
+        x1 = x0 + (t8 ? 255 : 15);
+    }
+    else {
+        fmt = (cpsm == PSMCT32 || cpsm == PSMCT24) ? PSMCT32 : cpsm == PSMCT16S ? PSMCT16S : PSMCT16;
+        bw = 1;
+        x0 = y0 = 0;
+        x1 = t8 ? 15 : 7;
+        y1 = t8 ? 15 : 1;
+    }
+    const QueuedUpload* up = nullptr;
+    switch (pending_contents(fmt, cbp, bw, x0, y0, x1, y1, &up)) {
+    case Pending::NONE_PENDING:
+        clut_load(tex0, texclut);
+        return;
+    case Pending::UPLOAD:
+        clut_load_with(tex0, texclut, [&](uint32_t, uint32_t, uint32_t, uint32_t x, uint32_t y) { return upload_pixel(*up, fmt, x, y); });
+        return;
+    case Pending::UNKNOWN:
+        break;
+    }
+    g_sync_tag = 1;
+    flush_if_clut_drawn(tex0);
+    g_sync_tag = 0;
+    clut_load(tex0, texclut);
+}
+
+Pending pending_contents(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, const QueuedUpload** out)
+{
+    PageSet pages;
+    rect_pages(psm, bp, bw, static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), pages);
+    prune_pending();
+    while (!g_queued_uploads.empty() && g_pool && g_queued_uploads.front().id <= g_pool->done_id.load()) {
+        g_queued_uploads.pop_front();
+    }
+    // 2 KB block sets, built only when a queued upload shares a page with the rectangle
+    // (constructing a std::bitset clears it, which per call cost more than everything else).
+    thread_local BlockSet blocks;
+    thread_local BlockSet ub;
+    bool have_blocks = false;
+    // Writers from the newest back: in each batch the primitives draw after its operations.
+    // Uploads that miss the blocks don't matter; the first writer touching them decides.
+    auto check_batch = [&](uint64_t id, const PageSet& writes, const PageSet& prim_writes) -> int { // 0 go on, 1 upload, 2 unknown
+        if (!(pages & writes).any()) {
+            return 0;
+        }
+        if ((pages & prim_writes).any()) {
+            return 2; // drawing
+        }
+        for (auto it = g_queued_uploads.rbegin(); it != g_queued_uploads.rend(); ++it) {
+            const QueuedUpload& u = *it;
+            if (u.id != id) {
+                continue;
+            }
+            uint32_t dbp = static_cast<uint32_t>(bits(u.bitblt, 32, 14));
+            uint32_t dbw = static_cast<uint32_t>(bits(u.bitblt, 48, 6));
+            uint32_t dpsm = static_cast<uint32_t>(bits(u.bitblt, 56, 6));
+            uint32_t dx = static_cast<uint32_t>(bits(u.pos, 32, 11)), dy = static_cast<uint32_t>(bits(u.pos, 48, 11));
+            uint32_t w = static_cast<uint32_t>(bits(u.reg, 0, 12)), h = static_cast<uint32_t>(bits(u.reg, 32, 12));
+            PageSet upages;
+            rect_pages(dpsm, dbp, dbw, static_cast<int>(dx), static_cast<int>(dy), static_cast<int>(dx + w - 1), static_cast<int>(dy + h - 1), upages);
+            if (!(upages & pages).any()) {
+                continue; // another image in other pages
+            }
+            if (!have_blocks) {
+                blocks.reset();
+                rect_blocks(psm, bp, bw, static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), blocks);
+                have_blocks = true;
+            }
+            ub.reset();
+            rect_blocks(dpsm, dbp, dbw, static_cast<int>(dx), static_cast<int>(dy), static_cast<int>(dx + w - 1), static_cast<int>(dy + h - 1), ub);
+            if (!(ub & blocks).any()) {
+                continue; // another image in the same page
+            }
+            bool covers = dbp == bp && dpsm == psm && dbw == bw && x0 >= dx && x1 < dx + w && y0 >= dy && y1 < dy + h &&
+                u.words->size() >= upload_words(u.bitblt, u.reg);
+            if (!covers) {
+                return 2;
+            }
+            *out = &u;
+            return 1;
+        }
+        return 0; // its writes there are other operations' (none write memory but uploads)
+    };
+    if (g_filling) {
+        int r = check_batch(g_filling->id, g_filling->writes, g_filling->prim_writes);
+        if (r) {
+            return r == 1 ? Pending::UPLOAD : Pending::UNKNOWN;
+        }
+    }
+    for (auto it = g_pending.rbegin(); it != g_pending.rend(); ++it) {
+        int r = check_batch(it->id, it->writes, it->prim_writes);
+        if (r) {
+            return r == 1 ? Pending::UPLOAD : Pending::UNKNOWN;
+        }
+    }
+    return Pending::NONE_PENDING;
+}
+
+uint32_t upload_pixel(const QueuedUpload& u, uint32_t psm, uint32_t x, uint32_t y)
+{
+    uint32_t dx = static_cast<uint32_t>(bits(u.pos, 32, 11)), dy = static_cast<uint32_t>(bits(u.pos, 48, 11));
+    uint32_t w = static_cast<uint32_t>(bits(u.reg, 0, 12));
+    size_t k = static_cast<size_t>(y - dy) * w + (x - dx);
+    const std::vector<uint32_t>& words = *u.words;
+    switch (transfer_bpp(psm)) {
+    case 32: return words[k];
+    case 16: return (words[k / 2] >> ((k & 1) * 16)) & 0xffff;
+    case 8: return (words[k / 4] >> ((k & 3) * 8)) & 0xff;
+    case 4: return (words[k / 8] >> ((k & 7) * 4)) & 0xf;
+    default: { // 24-bit: three bytes per pixel
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(words.data()) + k * 3;
+        return b[0] | (b[1] << 8) | (b[2] << 16);
+    }
+    }
+}
+
+// A CLUT texture's texels from the queued upload that covers it: rows of its data in
+// transfer order, 8 or 4 bits per index (as upload_pixel reads them).
+void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_t h, uint32_t mask, const uint32_t* palette, uint32_t* out)
+{
+    // The upload covers the texture (pending_contents checked it): rows of its data in
+    // transfer order, 8 or 4 bits per index (as upload_pixel reads them).
+    uint32_t udx = static_cast<uint32_t>(bits(u.pos, 32, 11)), udy = static_cast<uint32_t>(bits(u.pos, 48, 11));
+    uint32_t uw = static_cast<uint32_t>(bits(u.reg, 0, 12));
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(u.words->data());
+    int bpp = transfer_bpp(psm);
+    for (uint32_t y = 0; y < h; y++) {
+        size_t k = static_cast<size_t>(y - udy) * uw + (0 - udx);
+        if (bpp == 8) {
+            const uint8_t* row = bytes + k;
+            for (uint32_t x = 0; x < w; x++) {
+                *out++ = palette[row[x] & mask];
+            }
+        }
+        else if (bpp == 4) {
+            for (uint32_t x = 0; x < w; x++, k++) {
+                *out++ = palette[(bytes[k >> 1] >> ((k & 1) * 4)) & mask];
+            }
+        }
+        else {
+            for (uint32_t x = 0; x < w; x++) {
+                *out++ = palette[upload_pixel(u, psm, x, y) & mask];
+            }
+        }
+    }
+}
+
+// Starts a host -> local upload; true when it is deferred (data goes to upload_data()).
+bool begin_upload(uint64_t bitblt, uint64_t pos, uint64_t reg)
+{
+    static const bool sync = std::getenv("IMOQ_GS_SYNC_UPLOADS") != nullptr;
+    int w = static_cast<int>(bits(reg, 0, 12)), h = static_cast<int>(bits(reg, 32, 12));
+    if (sync || !w || !h) {
+        return false;
+    }
+    int dx = static_cast<int>(bits(pos, 32, 11)), dy = static_cast<int>(bits(pos, 48, 11));
+    PageSet pages;
+    rect_pages(static_cast<uint32_t>(bits(bitblt, 56, 6)), static_cast<uint32_t>(bits(bitblt, 32, 14)), static_cast<uint32_t>(bits(bitblt, 48, 6)), dx, dy,
+        dx + w - 1, dy + h - 1, pages);
+    if (!pending_access(pages)) {
+        return false; // nothing queued uses it: write it now
+    }
+    upload_touch(bitblt, pos, reg);
+    g_upload.active = true;
+    g_upload.bitblt = bitblt;
+    g_upload.pos = pos;
+    g_upload.reg = reg;
+    g_upload.total = upload_words(bitblt, reg);
+    g_upload.words.clear();
+    g_upload.words.reserve(g_upload.total);
+    return true;
+}
+
+void upload_data(const uint32_t* w, size_t n)
+{
+    if (g_upload.active) {
+        g_upload.words.insert(g_upload.words.end(), w, w + n);
+        if (g_upload.words.size() >= g_upload.total) {
+            submit_upload();
+        }
+        return;
+    }
+    transfer_data(w, n);
+}
+
+} // namespace
+
+void write_reg(int addr, uint64_t value)
+{
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    addr &= 0xff;
+    if (addr == R_SCANMSK && std::getenv("IMOQ_TRACE_SCANMSK") && value != g_regs[R_SCANMSK]) {
+        ps2_log("[gs] SCANMSK %llu at host frame %ld swap %d", static_cast<unsigned long long>(value), g_host_frame, g_swap_count);
+    }
+    switch (addr) {
+    case R_PRIM:
+        g_regs[R_PRIM] = value;
+        g_queue_len = 0;
+        return;
+    case R_RGBAQ: {
+        g_regs[R_RGBAQ] = value & 0xffffffffu;
+        uint32_t qbits = static_cast<uint32_t>(value >> 32);
+        std::memcpy(&g_q, &qbits, 4);
+        return;
+    }
+    case R_XYZF2:
+    case R_XYZF3:
+        vertex_kick(static_cast<int>(bits(value, 0, 16)), static_cast<int>(bits(value, 16, 16)), static_cast<uint32_t>(bits(value, 32, 24)),
+            static_cast<uint8_t>(bits(value, 56, 8)), addr == R_XYZF2);
+        return;
+    case R_XYZ2:
+    case R_XYZ3:
+        vertex_kick(static_cast<int>(bits(value, 0, 16)), static_cast<int>(bits(value, 16, 16)), static_cast<uint32_t>(bits(value, 32, 32)),
+            static_cast<uint8_t>(bits(g_regs[R_FOG], 56, 8)), addr == R_XYZ2);
+        return;
+    case R_TEX0_1:
+    case R_TEX0_2:
+        g_regs[addr] = value;
+        if (bits(value, 61, 3)) {
+            load_clut_ordered(value);
+        }
+        return;
+    case R_TEX2_1:
+    case R_TEX2_2: {
+        int tex0 = addr == R_TEX2_1 ? R_TEX0_1 : R_TEX0_2;
+        g_regs[tex0] = merge_tex2(g_regs[tex0], value);
+        g_regs[addr] = value;
+        load_clut_ordered(g_regs[tex0]);
+        return;
+    }
+    case R_TRXDIR:
+        g_regs[R_TRXDIR] = value;
+        {
+            static const long trace_swap = std::getenv("IMOQ_TRACE_FRAME_PRIMS") ? std::atol(std::getenv("IMOQ_TRACE_FRAME_PRIMS")) : -1;
+            if (g_swap_count == trace_swap) {
+                ps2_log("[prim] transfer dir %llu bitblt %016llx pos %016llx reg %016llx", static_cast<unsigned long long>(value & 3),
+                    static_cast<unsigned long long>(g_regs[R_BITBLTBUF]), static_cast<unsigned long long>(g_regs[R_TRXPOS]),
+                    static_cast<unsigned long long>(g_regs[R_TRXREG]));
+            }
+        }
+        submit_upload(); // an unfinished deferred upload ends here
+        if (bits(value, 0, 2) == 0) {
+            ps2::perf::add(ps2::perf::counters().uploads, 1);
+        }
+        if (bits(value, 0, 2) == 0 && begin_upload(g_regs[R_BITBLTBUF], g_regs[R_TRXPOS], g_regs[R_TRXREG])) {
+            ps2::perf::add(ps2::perf::counters().uploads_queued, 1);
+            transfer_start(0, 0, 0, 0); // no direct upload in progress
+            return;
+        }
+        flush_if_transfer_drawn(static_cast<uint32_t>(bits(value, 0, 2)));
+        transfer_start(g_regs[R_BITBLTBUF], g_regs[R_TRXPOS], g_regs[R_TRXREG], static_cast<uint32_t>(bits(value, 0, 2)));
+        return;
+    case R_HWREG: {
+        uint32_t w[2] = { static_cast<uint32_t>(value), static_cast<uint32_t>(value >> 32) };
+        g_image_words += 2;
+        upload_data(w, 2);
+        return;
+    }
+    case R_FOGCOL: {
+        static long fog_left = std::getenv("IMOQ_TRACE_FOGCOL") ? std::atol(std::getenv("IMOQ_TRACE_FOGCOL")) : 0;
+        if (fog_left > 0 && value != g_regs[R_FOGCOL]) {
+            fog_left--;
+            ps2_log("[gs] FOGCOL = %06llx via path %d (swap %d)", static_cast<unsigned long long>(value), g_cur_path, g_swap_count);
+        }
+        break;
+    }
+    case R_FRAME_1:
+    case R_FRAME_2: {
+        static long trace_left = [] {
+            const char* e = std::getenv("IMOQ_TRACE_FRAME");
+            return e ? std::atol(e) : 0L;
+        }();
+        if (trace_left > 0 && value != g_regs[addr]) {
+            trace_left--;
+            ps2_log("[gs] FRAME_%d = %llx via path %d (packets %llu)", addr - R_FRAME_1 + 1, static_cast<unsigned long long>(value), g_cur_path,
+                static_cast<unsigned long long>(g_packets));
+        }
+        break;
+    }
+    case R_SIGNAL:
+        __atomic_fetch_or(&g_priv[CSR], 1ull, __ATOMIC_RELAXED); // SIGNAL event
+        break;
+    case R_FINISH:
+        __atomic_fetch_or(&g_priv[CSR], 2ull, __ATOMIC_RELAXED); // FINISH event
+        break;
+    default:
+        break;
+    }
+    g_regs[addr] = value;
+}
+
+namespace {
+
+// One GIF path's parser state; packets may span calls (VIF DIRECT, DMA chains).
+struct GifPath {
+    uint64_t tag_hi = 0;
+    uint32_t nloop = 0; // loops left in the current tag
+    uint32_t nreg = 1;
+    uint32_t flg = 0;
+    uint32_t reg = 0; // register index within the loop
+    bool eop = false;
+};
+GifPath g_paths[4];
+int g_cur_path = 0;
+
+// Consumes up to `qwc` quadwords; with `stop_at_eop`, returns once a packet whose last
+// tag has EOP set is complete. Returns the quadwords consumed.
+size_t gif_run_impl(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop);
+
+size_t gif_run(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop)
+{
+    uint64_t t0 = __rdtsc();
+    size_t n = gif_run_impl(p, q, qwc, stop_at_eop);
+    ps2::perf::add(ps2::perf::counters().gif_ticks, __rdtsc() - t0);
+    return n;
+}
+
+size_t gif_run_impl(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop)
+{
+    g_cur_path = static_cast<int>(&p - g_paths);
+    if (g_capture || pgs::active()) {
+        capture_record(CAP_GIF, static_cast<uint8_t>(g_cur_path), q, static_cast<uint32_t>(qwc * 16));
+    }
+    size_t i = 0;
+    while (i < qwc) {
+        const uint64_t* d = q + i * 2;
+        if (p.nloop == 0) {
+            uint64_t lo = d[0];
+            p.tag_hi = d[1];
+            i++;
+            p.nloop = static_cast<uint32_t>(bits(lo, 0, 15));
+            p.eop = bits(lo, 15, 1);
+            p.flg = static_cast<uint32_t>(bits(lo, 58, 2));
+            p.nreg = static_cast<uint32_t>(bits(lo, 60, 4));
+            if (p.nreg == 0) {
+                p.nreg = 16;
+            }
+            p.reg = 0;
+            g_packed_q = 1.0f;
+            if (bits(lo, 46, 1) && p.flg == 0) {
+                write_reg(R_PRIM, bits(lo, 47, 11));
+            }
+            if (p.nloop == 0 && p.eop && stop_at_eop) {
+                return i;
+            }
+            continue;
+        }
+        switch (p.flg) {
+        case 0: // PACKED
+            write_packed(static_cast<int>(bits(p.tag_hi, p.reg * 4, 4)), d);
+            if (++p.reg == p.nreg) {
+                p.reg = 0;
+                p.nloop--;
+            }
+            break;
+        case 1: // REGLIST: two 64-bit values per quadword; an odd count leaves padding
+            for (int half = 0; half < 2 && p.nloop; half++) {
+                int reg = static_cast<int>(bits(p.tag_hi, p.reg * 4, 4));
+                if (reg != R_AD && reg != R_NOP) {
+                    write_reg(reg, d[half]);
+                }
+                if (++p.reg == p.nreg) {
+                    p.reg = 0;
+                    p.nloop--;
+                }
+            }
+            break;
+        default: // IMAGE (2) and the disabled mode (3) both stream to HWREG
+            g_image_words += 4;
+            upload_data(reinterpret_cast<const uint32_t*>(d), 4);
+            p.nloop--;
+            break;
+        }
+        i++;
+        if (p.nloop == 0 && p.eop && stop_at_eop) {
+            return i;
+        }
+    }
+    return i;
+}
+
+// A+D aimed at SCANMSK with a vertex-like value: a misparsed packet (debugging).
+void log_bad_ad(const uint64_t* q)
+{
+    const GifPath& p = g_paths[g_cur_path];
+    static bool dumped = false;
+    if (!dumped && std::getenv("IMOQ_DUMP_BAD_AD")) {
+        dumped = true;
+        if (std::FILE* f = std::fopen(std::getenv("IMOQ_DUMP_BAD_AD"), "wb")) {
+            std::fwrite(ps2::vu::vu1().data, 1, sizeof(ps2::vu::vu1().data), f);
+            std::fclose(f);
+        }
+        ps2_log("[gs] kick addr %04x, bad qword at %04x", g_kick_addr, static_cast<unsigned>((q - static_cast<const uint64_t*>(static_cast<const void*>(ps2::vu::vu1().data))) / 2));
+    }
+    ps2_log("[gs] bad A+D to SCANMSK: %016llx %016llx path %d tag_hi %016llx nloop %u nreg %u reg %u flg %u vu1 prog %04x frame %ld",
+        static_cast<unsigned long long>(q[0]), static_cast<unsigned long long>(q[1]), g_cur_path, static_cast<unsigned long long>(p.tag_hi), p.nloop,
+        p.nreg, p.reg, p.flg, ps2::vu::g_vu1_program & 0x3fff, g_host_frame);
+    for (int k = -8; k <= 2; k++) {
+        ps2_log("[gs]   q[%d] %016llx %016llx", k, static_cast<unsigned long long>(q[k * 2]), static_cast<unsigned long long>(q[k * 2 + 1]));
+    }
+}
+
+} // namespace
+
+namespace {
+void gif_path_now(int path, const void* data, size_t qwc)
+{
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    g_packets++;
+    gif_run(g_paths[path & 3], static_cast<const uint64_t*>(data), qwc, false);
+}
+
+void gif_path_end_now(int path)
+{
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    capture_record(CAP_PATH_END, static_cast<uint8_t>(path & 3), nullptr, 0);
+    GifPath& p = g_paths[path & 3];
+    if (p.nloop) {
+        static int warned;
+        if (warned < 5) {
+            warned++;
+            ps2_log("[gs] PATH%d transfer ended inside a packet (%u loops left, flg %u, nreg %u); dropping the rest", path, p.nloop, p.flg, p.nreg);
+        }
+    }
+    p = GifPath {};
+}
+} // namespace
+
+namespace {
+struct Kick {
+    const uint64_t* mem = nullptr;
+    uint32_t mem_qwc = 0;
+    uint32_t addr = 0;
+    uint32_t sent = 0;
+    bool active = false;
+} g_kick;
+} // namespace
+
+// The GS mutex is held from gif_kick_begin until the packet is complete (steps come every
+// couple of VU cycles; locking for each would cost more than the transfer).
+void gif_kick_begin_now(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
+{
+    if (!g_kick.active) {
+        g_mutex.lock();
+    }
+    g_packets++;
+    capture_record(CAP_KICK, 1, nullptr, 0);
+    g_paths[1] = GifPath {};
+    g_kick_addr = addr;
+    g_kick = Kick { static_cast<const uint64_t*>(vu_mem), mem_qwc, addr, 0, true };
+}
+
+bool gif_kick_step_now(uint32_t qwc)
+{
+    if (!g_kick.active) {
+        return true;
+    }
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    GifPath& p = g_paths[1];
+    // Quadword at a time so the packet can wrap around the end of VU memory. A packet
+    // longer than all of memory has no EOP in reach; stop there.
+    bool done = false;
+    for (uint32_t k = 0; k < qwc && g_kick.sent < g_kick.mem_qwc; k++) {
+        const uint64_t* q = g_kick.mem + ((g_kick.addr + g_kick.sent) % g_kick.mem_qwc) * 2;
+        g_kick.sent++;
+        if (gif_run(p, q, 1, true) && p.nloop == 0 && p.eop) {
+            done = true;
+            break;
+        }
+    }
+    if (done || g_kick.sent >= g_kick.mem_qwc) {
+        g_kick.active = false;
+        g_mutex.unlock();
+        return true;
+    }
+    return false;
+}
+
+// ---- Asynchronous parsing ----
+// GS packets are parsed on a thread of their own, so the DMA thread (VIF, VU1) runs on
+// while the previous packets turn into primitives. Producers copy what the GS would have
+// read at that moment (game memory may be reused once its DMA is done; VU memory changes
+// under a running XGKICK) and queue it in order; calls that look at GS state wait for the
+// queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
+namespace {
+
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC };
+struct ParseCmd {
+    Cmd type;
+    int arg = 0;      // path, or privileged register
+    uint64_t value = 0;
+    std::vector<uint64_t> data;
+};
+
+bool sync_parse()
+{
+    static const bool on = std::getenv("IMOQ_GS_SYNC_PARSE") != nullptr;
+    return on;
+}
+
+std::mutex g_parse_m;
+std::condition_variable g_parse_cv, g_parse_idle_cv, g_parse_space_cv;
+std::deque<ParseCmd> g_parse_queue;
+std::vector<std::vector<uint64_t>> g_parse_free; // recycled data buffers
+constexpr size_t kParseRecycleWords = 8192; // 64 KB
+constexpr size_t kParseRecycleMax = 2048;
+size_t g_parse_queued_qw = 0;
+bool g_parse_busy = false;
+bool g_parse_sleeping = false;   // the worker waits for commands
+int g_parse_space_waiters = 0;   // producers waiting for room
+int g_parse_idle_waiters = 0;    // parse_drain callers
+bool g_parse_started = false;
+constexpr size_t kParseMaxQw = 2u << 20; // 32 MiB queued at most
+
+void parse_run(ParseCmd& c)
+{
+    switch (c.type) {
+    case Cmd::PATH:
+        gif_path_now(c.arg, c.data.data(), c.data.size() / 2);
+        break;
+    case Cmd::PATH_END:
+        gif_path_end_now(c.arg);
+        break;
+    case Cmd::KICK_BEGIN: {
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        g_packets++;
+        capture_record(CAP_KICK, 1, nullptr, 0);
+        g_paths[1] = GifPath {};
+        g_kick_addr = static_cast<uint32_t>(c.value);
+        break;
+    }
+    case Cmd::KICK_DATA: {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        gif_run(g_paths[1], c.data.data(), c.data.size() / 2, true);
+        break;
+    }
+    case Cmd::PRIV:
+        write_priv_now(c.arg, c.value);
+        break;
+    case Cmd::CAPTURE_VSYNC: {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        if (pgs::active()) {
+            // Nothing draws or reads the display here to submit queued operations (CLUT
+            // loads, transfers); keep them from piling up.
+            submit_batch();
+        }
+        uint64_t v0 = __rdtsc();
+        pgs::vsync();
+        ps2::perf::add(ps2::perf::counters().pgs_ns, static_cast<uint64_t>((__rdtsc() - v0) * ps2::perf::tsc_ns()));
+        capture_vsync();
+        break;
+    }
+    }
+}
+
+void parse_worker()
+{
+    ps2::host_tune_pacing_thread();
+    ps2::HostAllocScope host_alloc;
+    std::unique_lock<std::mutex> lk(g_parse_m);
+    for (;;) {
+        while (g_parse_queue.empty()) {
+            g_parse_sleeping = true;
+            g_parse_cv.wait(lk);
+            g_parse_sleeping = false;
+        }
+        ParseCmd c = std::move(g_parse_queue.front());
+        g_parse_queue.pop_front();
+        g_parse_busy = true;
+        lk.unlock();
+        uint64_t busy0 = __rdtsc();
+        parse_run(c);
+        ps2::perf::add(ps2::perf::counters().parse_busy_ns, static_cast<uint64_t>((__rdtsc() - busy0) * ps2::perf::tsc_ns()));
+        lk.lock();
+        g_parse_queued_qw -= c.data.size() / 2;
+        // Small buffers are recycled (most commands are XGKICK packets of a few KB); a big one
+        // (an image upload) is freed, as is anything beyond a bounded pool: a recycled vector
+        // keeps its largest capacity, so an unbounded pool would grow with every scene.
+        if (c.data.capacity() && c.data.capacity() <= kParseRecycleWords && g_parse_free.size() < kParseRecycleMax) {
+            c.data.clear();
+            g_parse_free.push_back(std::move(c.data));
+        }
+        else {
+            std::vector<uint64_t>().swap(c.data);
+        }
+        g_parse_busy = false;
+        if (g_parse_space_waiters) {
+            g_parse_space_cv.notify_all();
+        }
+        if (g_parse_queue.empty() && g_parse_idle_waiters) {
+            g_parse_idle_cv.notify_all();
+        }
+    }
+}
+
+std::vector<uint64_t> parse_buffer(std::unique_lock<std::mutex>&)
+{
+    if (g_parse_free.empty()) {
+        return {};
+    }
+    std::vector<uint64_t> v = std::move(g_parse_free.back());
+    g_parse_free.pop_back();
+    return v;
+}
+
+// The DMA thread stages its commands and publishes them in batches (at the end of each DMA
+// chain, or when a batch grows large): taking the queue lock and waking the parse thread
+// for each XGKICK cost the DMA thread a sixth of its time.
+struct ParseStage {
+    bool on = false;
+    std::vector<ParseCmd> cmds;
+    std::vector<std::vector<uint64_t>> free; // buffers for staged data
+    size_t qw = 0;
+};
+thread_local ParseStage t_stage;
+constexpr size_t kStageMaxQw = 64 * 1024;
+constexpr size_t kStageMaxCmds = 1024;
+
+void parse_start_locked()
+{
+    if (!g_parse_started) {
+        g_parse_started = true;
+        std::thread(parse_worker).detach();
+    }
+}
+
+void parse_publish(ParseStage& st)
+{
+    if (st.cmds.empty()) {
+        return;
+    }
+    ps2::HostAllocScope host_alloc;
+    std::unique_lock<std::mutex> lk(g_parse_m);
+    parse_start_locked();
+    if (!(g_parse_queued_qw == 0 || g_parse_queued_qw + st.qw <= kParseMaxQw)) {
+        auto w0 = std::chrono::steady_clock::now();
+        g_parse_space_waiters++;
+        g_parse_space_cv.wait(lk, [&] { return g_parse_queued_qw == 0 || g_parse_queued_qw + st.qw <= kParseMaxQw; });
+        g_parse_space_waiters--;
+        ps2::perf::add(ps2::perf::counters().parse_full_ns,
+            static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - w0).count()));
+    }
+    for (ParseCmd& c : st.cmds) {
+        g_parse_queue.push_back(std::move(c));
+    }
+    g_parse_queued_qw += st.qw;
+    st.cmds.clear();
+    st.qw = 0;
+    // Take back recycled buffers for the next batch.
+    while (st.free.size() < kStageMaxCmds && !g_parse_free.empty()) {
+        st.free.push_back(std::move(g_parse_free.back()));
+        g_parse_free.pop_back();
+    }
+    if (g_parse_sleeping) {
+        g_parse_cv.notify_one();
+    }
+}
+
+void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t qwc)
+{
+    ParseStage& st = t_stage;
+    if (st.on) {
+        ps2::HostAllocScope host_alloc;
+        std::vector<uint64_t> buf;
+        if (!st.free.empty()) {
+            buf = std::move(st.free.back());
+            st.free.pop_back();
+        }
+        ParseCmd c { type, arg, value, std::move(buf) };
+        if (data && qwc) {
+            c.data.assign(data, data + qwc * 2);
+        }
+        st.cmds.push_back(std::move(c));
+        st.qw += qwc;
+        if (st.qw >= kStageMaxQw || st.cmds.size() >= kStageMaxCmds) {
+            parse_publish(st);
+        }
+        return;
+    }
+    ps2::HostAllocScope host_alloc;
+    std::unique_lock<std::mutex> lk(g_parse_m);
+    parse_start_locked();
+    if (!(g_parse_queued_qw == 0 || g_parse_queued_qw + qwc <= kParseMaxQw)) {
+        g_parse_space_waiters++;
+        g_parse_space_cv.wait(lk, [&] { return g_parse_queued_qw == 0 || g_parse_queued_qw + qwc <= kParseMaxQw; });
+        g_parse_space_waiters--;
+    }
+    ParseCmd c { type, arg, value, parse_buffer(lk) };
+    if (data && qwc) {
+        c.data.assign(data, data + qwc * 2);
+    }
+    g_parse_queued_qw += qwc;
+    g_parse_queue.push_back(std::move(c));
+    if (g_parse_sleeping) {
+        g_parse_cv.notify_one();
+    }
+}
+
+// The XGKICK in flight: the packet's quadwords as the GIF read them, and a tag scanner
+// that finds its end (the VU waits on that) without parsing.
+struct KickFront {
+    bool active = false;
+    const uint64_t* mem = nullptr;
+    uint32_t mem_qwc = 0, addr = 0, sent = 0;
+    uint32_t nloop = 0, nreg = 0, reg = 0, flg = 0;
+    bool eop = false;
+    std::vector<uint64_t> data;
+} g_kfront;
+
+void kick_flush()
+{
+    if (!g_kfront.data.empty()) {
+        parse_push(Cmd::KICK_DATA, 1, 0, g_kfront.data.data(), g_kfront.data.size() / 2);
+        g_kfront.data.clear();
+    }
+}
+
+} // namespace
+
+void parse_batching(bool on)
+{
+    if (!on) {
+        parse_publish(t_stage);
+    }
+    t_stage.on = on && !sync_parse();
+}
+
+void parse_flush()
+{
+    parse_publish(t_stage);
+}
+
+void parse_drain()
+{
+    if (sync_parse()) {
+        return;
+    }
+    parse_publish(t_stage); // this thread's staged commands come first
+    std::unique_lock<std::mutex> lk(g_parse_m);
+    g_parse_idle_waiters++;
+    g_parse_idle_cv.wait(lk, [] { return g_parse_queue.empty() && !g_parse_busy; });
+    g_parse_idle_waiters--;
+}
+
+void write_priv(int reg, uint64_t value)
+{
+    // CSR and IMR are read-modify-written by the game and set by vsync(): apply them now.
+    if (sync_parse() || reg == CSR || reg == IMR) {
+        parse_drain();
+        write_priv_now(reg, value);
+        return;
+    }
+    parse_push(Cmd::PRIV, reg, value, nullptr, 0);
+}
+
+void gif_transfer(const void* data, size_t qwc)
+{
+    gif_path(3, data, qwc);
+}
+
+void gif_path(int path, const void* data, size_t qwc)
+{
+    if (sync_parse()) {
+        gif_path_now(path, data, qwc);
+        return;
+    }
+    parse_push(Cmd::PATH, path, 0, static_cast<const uint64_t*>(data), qwc);
+}
+
+void gif_path_end(int path)
+{
+    if (sync_parse()) {
+        gif_path_end_now(path);
+        return;
+    }
+    parse_push(Cmd::PATH_END, path, 0, nullptr, 0);
+}
+
+void gif_kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
+{
+    if (sync_parse()) {
+        gif_kick_begin_now(vu_mem, mem_qwc, addr);
+        return;
+    }
+    if (g_kfront.active) { // a new kick over an unfinished one restarts PATH1, as before
+        kick_flush();
+    }
+    parse_push(Cmd::KICK_BEGIN, 1, addr, nullptr, 0);
+    g_kfront.active = true;
+    g_kfront.mem = static_cast<const uint64_t*>(vu_mem);
+    g_kfront.mem_qwc = mem_qwc;
+    g_kfront.addr = addr;
+    g_kfront.sent = 0;
+    g_kfront.nloop = g_kfront.nreg = g_kfront.reg = g_kfront.flg = 0;
+    g_kfront.eop = false;
+    g_kfront.data.clear();
+}
+
+bool gif_kick_step(uint32_t qwc)
+{
+    if (sync_parse()) {
+        return gif_kick_step_now(qwc);
+    }
+    KickFront& k = g_kfront;
+    if (!k.active) {
+        return true;
+    }
+    bool done = false;
+    for (uint32_t n = 0; n < qwc && k.sent < k.mem_qwc; n++) {
+        const uint64_t* q = k.mem + ((k.addr + k.sent) % k.mem_qwc) * 2;
+        k.sent++;
+        k.data.push_back(q[0]);
+        k.data.push_back(q[1]);
+        if (k.nloop == 0) { // a tag
+            k.nloop = static_cast<uint32_t>(bits(q[0], 0, 15));
+            k.eop = bits(q[0], 15, 1);
+            k.flg = static_cast<uint32_t>(bits(q[0], 58, 2));
+            k.nreg = static_cast<uint32_t>(bits(q[0], 60, 4));
+            if (k.nreg == 0) {
+                k.nreg = 16;
+            }
+            k.reg = 0;
+        }
+        else if (k.flg == 0) { // PACKED
+            if (++k.reg == k.nreg) {
+                k.reg = 0;
+                k.nloop--;
+            }
+        }
+        else if (k.flg == 1) { // REGLIST: two registers per quadword
+            for (int half = 0; half < 2 && k.nloop; half++) {
+                if (++k.reg == k.nreg) {
+                    k.reg = 0;
+                    k.nloop--;
+                }
+            }
+        }
+        else { // IMAGE
+            k.nloop--;
+        }
+        if (k.nloop == 0 && k.eop) {
+            done = true;
+            break;
+        }
+    }
+    if (done || k.sent >= k.mem_qwc) {
+        k.active = false;
+        kick_flush();
+        return true;
+    }
+    if (k.data.size() >= 2 * 4096) {
+        kick_flush();
+    }
+    return false;
+}
+
+void gif_kick_path1(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
+{
+    gif_kick_begin(vu_mem, mem_qwc, addr);
+    gif_kick_step(UINT32_MAX);
+}
+
+namespace {
+
+constexpr uint32_t kCaptureMagic = 0x31505347; // "GSP1"
+
+void write_state(std::FILE* f)
+{
+    std::fwrite(&kCaptureMagic, 4, 1, f);
+    save_memory_state(f);
+    std::fwrite(g_regs, sizeof(g_regs), 1, f);
+    std::fwrite(g_priv, sizeof(g_priv), 1, f);
+    std::fwrite(g_paths, sizeof(g_paths), 1, f);
+    std::fwrite(g_queue, sizeof(g_queue), 1, f);
+    std::fwrite(&g_queue_len, sizeof(g_queue_len), 1, f);
+    std::fwrite(&g_q, sizeof(g_q), 1, f);
+}
+
+bool read_state(std::FILE* f)
+{
+    uint32_t magic = 0;
+    bool ok = std::fread(&magic, 4, 1, f) == 1 && magic == kCaptureMagic && load_memory_state(f);
+    ok = ok && std::fread(g_regs, sizeof(g_regs), 1, f) == 1;
+    ok = ok && std::fread(g_priv, sizeof(g_priv), 1, f) == 1;
+    ok = ok && std::fread(g_paths, sizeof(g_paths), 1, f) == 1;
+    ok = ok && std::fread(g_queue, sizeof(g_queue), 1, f) == 1;
+    ok = ok && std::fread(&g_queue_len, sizeof(g_queue_len), 1, f) == 1;
+    ok = ok && std::fread(&g_q, sizeof(g_q), 1, f) == 1;
+    return ok;
+}
+
+// IMOQ_GS_CAPTURE=file: from the first vsync at game frame IMOQ_GS_CAPTURE_FROM, writes the
+// GS state and then everything sent to the GS for IMOQ_GS_CAPTURE_VSYNCS vsyncs (default 60);
+// `imoq --gs-replay file` renders it again on its own (rasterizer benchmarks and checks).
+// gs_request_capture() (the F9 key) starts another one into gs_capture_<frame>.bin.
+std::atomic<bool> g_capture_requested { false };
+
+// Whether a capture is waiting to start (vsyncs then go through the parse queue).
+bool capture_pending()
+{
+    return g_capture_requested.load() || std::getenv("IMOQ_GS_CAPTURE") != nullptr;
+}
+
+void capture_vsync()
+{
+    static int state = 0; // 0 waiting, 1 capturing, 2 done
+    static long left = 0;
+    std::string requested;
+    if (state != 1 && g_capture_requested.exchange(false)) {
+        requested = "gs_capture_" + std::to_string(g_swap_count) + ".bin";
+        state = 0;
+    }
+    if (state == 2) {
+        return;
+    }
+    if (state == 0) {
+        const char* path = requested.empty() ? std::getenv("IMOQ_GS_CAPTURE") : requested.c_str();
+        long from = requested.empty() && std::getenv("IMOQ_GS_CAPTURE_FROM") ? std::atol(std::getenv("IMOQ_GS_CAPTURE_FROM")) : 0;
+        if (!path) {
+            state = 2;
+            return;
+        }
+        if (g_swap_count < from) {
+            return;
+        }
+        flush_batch();
+        g_capture = std::fopen(path, "wb");
+        if (!g_capture) {
+            state = 2;
+            return;
+        }
+        left = std::getenv("IMOQ_GS_CAPTURE_VSYNCS") ? std::atol(std::getenv("IMOQ_GS_CAPTURE_VSYNCS")) : 60;
+        write_state(g_capture);
+        state = 1;
+        ps2_log("[gs] capture to %s started at game frame %d", path, g_swap_count);
+        return;
+    }
+    capture_record(CAP_VSYNC, 0, nullptr, 0);
+    if (--left <= 0) {
+        capture_record(CAP_END, 0, nullptr, 0);
+        std::fclose(g_capture);
+        g_capture = nullptr;
+        state = 2;
+        ps2_log("[gs] capture complete");
+    }
+}
+
+} // namespace
+
+void request_capture()
+{
+    g_capture_requested = true;
+}
+
+bool replay_capture(const char* path)
+{
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) {
+        ps2_log("[gs] cannot open %s", path);
+        return false;
+    }
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    g_replaying = true;
+    if (!read_state(f)) {
+        ps2_log("[gs] %s is not a GS capture", path);
+        std::fclose(f);
+        return false;
+    }
+    // Records into memory first, so the timing covers the GS alone.
+    std::vector<uint8_t> recs;
+    {
+        long start = std::ftell(f);
+        std::fseek(f, 0, SEEK_END);
+        long end = std::ftell(f);
+        std::fseek(f, start, SEEK_SET);
+        recs.resize(static_cast<size_t>(end - start));
+        if (std::fread(recs.data(), 1, recs.size(), f) != recs.size()) {
+            recs.clear();
+        }
+    }
+    std::fclose(f);
+    std::FILE* frames_out = std::getenv("IMOQ_REPLAY_FRAMES") ? std::fopen(std::getenv("IMOQ_REPLAY_FRAMES"), "w") : nullptr;
+    auto t0 = std::chrono::steady_clock::now();
+    double wait0 = g_wait_ms;
+    uint64_t batches0 = g_flushes, barriers0 = g_barriers;
+    size_t pos = 0;
+    int vsyncs = 0;
+    while (pos + 6 <= recs.size()) {
+        uint8_t type = recs[pos];
+        uint8_t p = recs[pos + 1];
+        uint32_t bytes;
+        std::memcpy(&bytes, &recs[pos + 2], 4);
+        const uint8_t* data = &recs[pos + 6];
+        pos += 6 + bytes;
+        if (type == CAP_END) {
+            break;
+        }
+        {
+            // IMOQ_REPLAY_STOP_REC=N: writes local memory before record N to replay_vram.bin and
+            // exits (bisecting a difference against tools/pgs_replay, which takes the same switch).
+            static long rec_index = 0;
+            static const long stop_rec = std::getenv("IMOQ_REPLAY_STOP_REC") ? std::atol(std::getenv("IMOQ_REPLAY_STOP_REC")) : -1;
+            if (rec_index++ == stop_rec) {
+                flush_batch();
+                if (std::FILE* vf = std::fopen("replay_vram.bin", "wb")) {
+                    std::fwrite(g_vram, kVramBytes, 1, vf);
+                    std::fclose(vf);
+                }
+                std::exit(0);
+            }
+        }
+        switch (type) {
+        case CAP_GIF: {
+            static std::vector<uint64_t> q; // aligned copy
+            q.resize(bytes / 8);
+            std::memcpy(q.data(), data, bytes);
+            gif_run(g_paths[p & 3], q.data(), bytes / 16, false);
+            break;
+        }
+        case CAP_PRIV: {
+            uint64_t rec[2];
+            std::memcpy(rec, data, sizeof(rec));
+            uint64_t old_fb = g_priv[DISPFB2];
+            write_priv_now(static_cast<int>(rec[0]), rec[1]);
+            // IMOQ_REPLAY_FRAMES=file: a hash of each frame as displayed (when the game
+            // flips to it), to catch differences that don't survive to the end.
+            if (frames_out && static_cast<int>(rec[0]) == DISPFB2 && rec[1] != old_fb) {
+                wait_batch(g_display_job);
+                uint32_t fbp = static_cast<uint32_t>(bits(rec[1], 0, 9)) * 32;
+                uint32_t fbw = static_cast<uint32_t>(bits(rec[1], 9, 6));
+                uint64_t fh = 0xcbf29ce484222325ull;
+                static const bool hash_all = std::getenv("IMOQ_REPLAY_HASH_ALL") != nullptr; // all of local memory
+                if (hash_all) {
+                    flush_batch();
+                    const uint64_t* m = reinterpret_cast<const uint64_t*>(g_vram);
+                    for (size_t i = 0; i < kVramBytes / 8; i++) {
+                        fh = (fh ^ m[i]) * 0x100000001b3ull;
+                    }
+                }
+                else {
+                    for (uint32_t y = 0; y < 448; y++) {
+                        for (uint32_t x = 0; x < 512; x++) {
+                            fh = (fh ^ read_pixel(PSMCT32, fbp, fbw, x, y)) * 0x100000001b3ull;
+                        }
+                    }
+                }
+                std::fprintf(frames_out, "%016llx\n", static_cast<unsigned long long>(fh));
+                // IMOQ_REPLAY_DUMP=N dumps the Nth displayed frame; with IMOQ_REPLAY_REF=file (a
+                // reference IMOQ_REPLAY_FRAMES list) the first frame that differs from it.
+                static long dump_index = std::getenv("IMOQ_REPLAY_DUMP") ? std::atol(std::getenv("IMOQ_REPLAY_DUMP")) : -1;
+                static std::FILE* ref = std::getenv("IMOQ_REPLAY_REF") ? std::fopen(std::getenv("IMOQ_REPLAY_REF"), "r") : nullptr;
+                static long index = 0;
+                g_replay_frame = index;
+                bool differs = false;
+                if (ref) {
+                    unsigned long long rh = 0;
+                    differs = std::fscanf(ref, "%llx", &rh) == 1 && rh != fh;
+                    if (differs) {
+                        std::fclose(ref);
+                        ref = nullptr;
+                        dump_index = index;
+                        std::printf("[gs] displayed frame %ld differs from the reference\n", index);
+                    }
+                }
+                static const bool dump_all = std::getenv("IMOQ_REPLAY_DUMP_ALL") != nullptr; // every displayed frame
+                const long this_index = index++;
+                if (this_index == dump_index || dump_all) {
+                    char name[64];
+                    std::snprintf(name, sizeof(name), "replay_frame_%ld.ppm", this_index);
+                    if (std::FILE* f = std::fopen(name, "wb")) {
+                        std::fprintf(f, "P6\n512 448\n255\n");
+                        for (uint32_t y = 0; y < 448; y++) {
+                            for (uint32_t x = 0; x < 512; x++) {
+                                uint32_t v = read_pixel(PSMCT32, fbp, fbw, x, y);
+                                unsigned char px[3] = { static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v >> 16) };
+                                std::fwrite(px, 1, 3, f);
+                            }
+                        }
+                        std::fclose(f);
+                    }
+                }
+            }
+            break;
+        }
+        case CAP_PATH_END:
+            gif_path_end_now(p);
+            break;
+        case CAP_KICK:
+            g_paths[1] = GifPath {};
+            break;
+        case CAP_VSYNC:
+            if (const char* e = std::getenv("IMOQ_REPLAY_VRAM_AT"); e && std::atoi(e) == vsyncs) {
+                flush_batch(); // IMOQ_REPLAY_VRAM_AT=N: local memory at vsync N (also in tools/pgs_replay)
+                if (std::FILE* vf = std::fopen("replay_vram.bin", "wb")) {
+                    std::fwrite(g_vram, kVramBytes, 1, vf);
+                    std::fclose(vf);
+                }
+            }
+            vsyncs++;
+            g_priv[CSR] ^= 1ull << 13;
+            break;
+        default:
+            break;
+        }
+    }
+    flush_batch();
+    if (frames_out) {
+        std::fclose(frames_out);
+    }
+    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint32_t w : g_vram) {
+        h = (h ^ w) * 0x100000001b3ull;
+    }
+    if (std::getenv("IMOQ_GS_PIXEL_STATS")) {
+        for (int k = 0; k < 32; k++) {
+            if (g_cat_pixels[k]) {
+                std::printf("[gs] pixels: %s %s%s%s: %llu pixels in %llu primitives\n", k & 16 ? "sprite" : "tri", (k & 12) == 0 ? "untextured" : (k & 4) ? "decoded" : "direct",
+                    k & 2 ? " bilinear" : "", k & 1 ? " blended" : "", static_cast<unsigned long long>(g_cat_pixels[k].load()), static_cast<unsigned long long>(g_cat_prims[k].load()));
+            }
+        }
+    }
+    std::printf("[gs] waits: queue full %.0f ms, flushes %.0f ms, memory syncs %.0f ms (CLUT loads %.0f ms, transfers %.0f ms)\n", g_wait_by[0], g_wait_by[1], g_wait_by[2] + g_wait_by[3] + g_wait_by[4], g_wait_by[3], g_wait_by[4]);
+    if (g_pool) {
+        std::printf("[gs] band busy ms:");
+        for (int b = 0; b < g_pool->bands; b++) {
+            std::printf(" %.0f", g_pool->busy_ns[b].load() / 1e6);
+        }
+        std::printf("\n");
+    }
+    std::printf("[gs] identical re-uploads dropped: %llu\n", (unsigned long long)g_uploads_dropped);
+    std::printf("[gs] texture decodes: %llu contents changed, %llu new textures, %llu other CLUT/TEXA; %.1f M texels; from uploads %llu, queued behind drawing %llu, from memory %llu\n",
+        (unsigned long long)g_miss_stale, (unsigned long long)g_miss_new, (unsigned long long)g_miss_new_clut, g_decoded_texels / 1e6,
+        (unsigned long long)g_dec_upload, (unsigned long long)g_dec_deferred, (unsigned long long)g_dec_now);
+    std::printf("[gs] replayed %d vsyncs in %.1f ms (%d raster threads), %.1f ms waiting for the rasterizer, %llu batches (%llu barriers), VRAM hash %016llx\n",
+        vsyncs, ms, g_pool ? g_pool->bands : 0, g_wait_ms - wait0, static_cast<unsigned long long>(g_flushes - batches0),
+        static_cast<unsigned long long>(g_barriers - barriers0), static_cast<unsigned long long>(h));
+    g_replaying = false;
+    return true;
+}
+
+int vsync()
+{
+    // Called by the host loop every field: it must not wait for the GS lock, which the
+    // parse thread can hold through a long command (a big upload), or vblanks would stall
+    // and the game with them. CSR is updated atomically instead.
+    g_vsyncs_since_submit++;
+    if (sync_parse() || g_replaying) {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        if (pgs::active()) {
+            submit_batch();
+        }
+        pgs::vsync();
+        capture_vsync();
+    }
+    else if (g_capture || capture_pending() || pgs::active()) {
+        parse_push(Cmd::CAPTURE_VSYNC, 0, 0, nullptr, 0); // in order with the packets
+    }
+    __atomic_fetch_xor(&g_priv[CSR], 1ull << 13, __ATOMIC_RELAXED); // FIELD
+    uint64_t csr = __atomic_or_fetch(&g_priv[CSR], 8ull, __ATOMIC_RELAXED); // VSINT
+    return static_cast<int>((csr >> 13) & 1);
+}
+
+void csr_clear(uint64_t bits)
+{
+    __atomic_fetch_and(&g_priv[CSR], ~bits, __ATOMIC_RELAXED);
+}
+
+namespace {
+
+struct Circuit {
+    bool on = false;
+    uint32_t fbp, fbw, psm, dbx, dby;
+    int dx, dy, magh, magv, w, h;
+};
+
+Circuit read_circuit(const uint64_t* priv, int n)
+{
+    Circuit c;
+    uint64_t dispfb = priv[n == 1 ? DISPFB1 : DISPFB2];
+    uint64_t display = priv[n == 1 ? DISPLAY1 : DISPLAY2];
+    c.on = bits(priv[PMODE], n - 1, 1) && display != 0;
+    c.fbp = static_cast<uint32_t>(bits(dispfb, 0, 9)) * 32;
+    c.fbw = static_cast<uint32_t>(bits(dispfb, 9, 6));
+    c.psm = static_cast<uint32_t>(bits(dispfb, 15, 5));
+    c.dbx = static_cast<uint32_t>(bits(dispfb, 32, 11));
+    c.dby = static_cast<uint32_t>(bits(dispfb, 43, 11));
+    c.dx = static_cast<int>(bits(display, 0, 12));
+    c.dy = static_cast<int>(bits(display, 12, 11));
+    c.magh = static_cast<int>(bits(display, 23, 4)) + 1;
+    c.magv = static_cast<int>(bits(display, 27, 2)) + 1;
+    c.w = (static_cast<int>(bits(display, 32, 12)) + 1) / c.magh;
+    c.h = (static_cast<int>(bits(display, 44, 11)) + 1) / c.magv;
+    return c;
+}
+
+uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)
+{
+    uint32_t bx = (c.dbx + static_cast<uint32_t>(x)) & 2047;
+    uint32_t by = (c.dby + static_cast<uint32_t>(y)) & 2047;
+    uint32_t v = read_pixel_in(mem, c.psm, c.fbp, c.fbw, bx, by);
+    if (is_16bit(c.psm)) {
+        return expand16(v, 0x80ull << 32 | 0x80);
+    }
+    if (c.psm == PSMCT24) {
+        return v | 0x80000000u;
+    }
+    return v;
+}
+
+} // namespace
+
+bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chrono::steady_clock::time_point deadline)
+{
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    if (pgs::active()) {
+        return pgs::latest(rgba, width, height);
+    }
+    // Snapshot memory and registers under the lock, convert outside it, so a drawing EE
+    // thread waits only for the copy.
+    static std::vector<uint32_t> snapshot(kVramBytes / 4);
+    uint64_t priv[0x80];
+    uint64_t want = 0;
+    Pool* pool = nullptr;
+    int snap = -1;
+    {
+        std::unique_lock<std::recursive_timed_mutex> lock(g_mutex, std::defer_lock);
+        if (deadline == std::chrono::steady_clock::time_point::max()) {
+            lock.lock();
+        }
+        else if (!lock.try_lock_until(deadline)) {
+            return false; // the parse thread holds it through a long command: show the last image
+        }
+        // A game that doesn't swap buffers still gets its drawing shown after a few fields.
+        bool stalled = g_vsyncs_since_submit >= 2;
+        if (stalled) {
+            submit_batch();
+            g_display_job = last_submitted();
+        }
+        want = g_display_job;
+        pool = g_pool;
+        snap = stalled ? -1 : g_snap_latest;
+        if (snap >= 0) {
+            want = g_snaps[snap].batch;
+        }
+    }
+    // The displayed frame was submitted at its buffer swap; wait for it to be drawn without
+    // holding the GS lock, so the game keeps running. Newer batches only touch the back buffer.
+    if (pool && want && !pool->wait_until(want, deadline)) {
+        return false;
+    }
+    if (snap >= 0) {
+        std::lock_guard<std::mutex> lk(g_snap_m);
+        const DisplaySnap& d = g_snaps[snap];
+        if (d.mem.size() == kVramBytes / 4) {
+            std::memcpy(snapshot.data(), d.mem.data(), kVramBytes);
+            std::memcpy(priv, d.priv, sizeof(priv));
+        }
+        else {
+            snap = -1; // not copied yet (no pool): read memory below
+        }
+    }
+    if (snap < 0) {
+        std::unique_lock<std::recursive_timed_mutex> lock(g_mutex, std::defer_lock);
+        if (deadline == std::chrono::steady_clock::time_point::max()) {
+            lock.lock();
+        }
+        else if (!lock.try_lock_until(deadline)) {
+            return false;
+        }
+        std::memcpy(snapshot.data(), g_vram, kVramBytes);
+        std::memcpy(priv, g_priv, sizeof(priv));
+    }
+    const uint32_t* mem = snapshot.data();
+    Circuit c1 = read_circuit(priv, 1);
+    Circuit c2 = read_circuit(priv, 2);
+    if (!c1.on && !c2.on) {
+        return false;
+    }
+    const Circuit& main = c2.on ? c2 : c1;
+    width = main.w;
+    height = main.h;
+    // Field mode on an interlaced display shows a half-height buffer per field.
+    if ((priv[SMODE2] & 3) == 3) {
+        height /= 2;
+    }
+    if (width <= 0 || height <= 0 || width > 2048 || height > 2048) {
+        return false;
+    }
+    uint64_t pmode = priv[PMODE];
+    bool mmod = bits(pmode, 5, 1);
+    bool slbg = bits(pmode, 7, 1);
+    int alp = static_cast<int>(bits(pmode, 8, 8));
+    uint32_t bg = static_cast<uint32_t>(priv[BGCOLOR] & 0xffffff);
+    // Circuit 1's position relative to the output, from the DISPLAY offsets.
+    int ox1 = c1.on && c2.on ? (c1.dx - c2.dx) / c1.magh : 0;
+    int oy1 = c1.on && c2.on ? (c1.dy - c2.dy) / c1.magv : 0;
+    rgba.resize(static_cast<size_t>(width) * height);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            uint32_t back = (c2.on && !slbg) ? circuit_pixel(mem, c2, x, y) : bg;
+            uint32_t out = back;
+            if (c1.on) {
+                int x1 = x - ox1;
+                int y1 = y - oy1;
+                if (x1 >= 0 && y1 >= 0 && x1 < c1.w && y1 < c1.h) {
+                    uint32_t front = circuit_pixel(mem, c1, x1, y1);
+                    int a = mmod ? alp : std::min(255, static_cast<int>(front >> 24) * 2);
+                    out = lerp_rgba(back, front, a + (a >> 7));
+                }
+            }
+            rgba[static_cast<size_t>(y) * width + x] = out | 0xff000000u; // A8B8G8R8
+        }
+    }
+    return true;
+}
+
+double raster_wait_ms()
+{
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    return g_wait_ms;
+}
+
+void dump_stats()
+{
+    parse_drain();
+    ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
+    std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+    flush_batch();
+    ps2_log("[gs] packets %llu, image words %llu, pixels %llu, vertices: point %llu line %llu strip %llu tri %llu tristrip %llu fan %llu sprite %llu",
+        static_cast<unsigned long long>(g_packets), static_cast<unsigned long long>(g_image_words), static_cast<unsigned long long>(g_pixels),
+        static_cast<unsigned long long>(g_prims[0]), static_cast<unsigned long long>(g_prims[1]), static_cast<unsigned long long>(g_prims[2]),
+        static_cast<unsigned long long>(g_prims[3]), static_cast<unsigned long long>(g_prims[4]), static_cast<unsigned long long>(g_prims[5]),
+        static_cast<unsigned long long>(g_prims[6]));
+    ps2_log("[gs] texture cache decodes %llu (%llu kept after a content check), batch flushes %llu, raster threads %d, %.0f ms waiting for the rasterizer",
+        static_cast<unsigned long long>(g_tex_decodes), static_cast<unsigned long long>(g_tex_rechecks), static_cast<unsigned long long>(g_flushes), g_pool ? g_pool->bands : 0, g_wait_ms);
+    ps2_log("[gs] PMODE %016llx SMODE2 %llx DISPFB1 %016llx DISPLAY1 %016llx DISPFB2 %016llx DISPLAY2 %016llx", static_cast<unsigned long long>(g_priv[PMODE]),
+        static_cast<unsigned long long>(g_priv[SMODE2]), static_cast<unsigned long long>(g_priv[DISPFB1]), static_cast<unsigned long long>(g_priv[DISPLAY1]),
+        static_cast<unsigned long long>(g_priv[DISPFB2]), static_cast<unsigned long long>(g_priv[DISPLAY2]));
+    for (const auto& [key, st] : g_targets) {
+        if (st.pixels < 1000) {
+            continue;
+        }
+        ps2_log("[gs]   target fbp %05x fbw %u psm %02x fbmsk %08x prim %d tex %d: %llu prims, %llu bbox pixels, largest bbox %llu",
+            std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key), std::get<4>(key), std::get<5>(key),
+            static_cast<unsigned long long>(st.prims), static_cast<unsigned long long>(st.pixels), static_cast<unsigned long long>(st.lit));
+    }
+    for (const auto& [prog, st] : g_prog_stats) {
+        ps2_log("[gs]   VU1 program %04x: %llu primitives, %llu outside the scissor, %llu bbox pixels", prog, static_cast<unsigned long long>(st.prims),
+            static_cast<unsigned long long>(st.outside), static_cast<unsigned long long>(st.area));
+    }
+    dump_buffers(std::getenv("IMOQ_DUMP_BUF"));
+    // IMOQ_DUMP_VRAM=path writes all of local memory as a 1024x1024 PSMCT32 image (PPM).
+    if (const char* path = std::getenv("IMOQ_DUMP_VRAM")) {
+        if (std::FILE* f = std::fopen(path, "wb")) {
+            std::fprintf(f, "P6\n1024 1024\n255\n");
+            for (uint32_t y = 0; y < 1024; y++) {
+                for (uint32_t x = 0; x < 1024; x++) {
+                    uint32_t v = g_vram[word_ct32(0, 16, x, y)];
+                    unsigned char px[3] = { static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v >> 16) };
+                    std::fwrite(px, 1, 3, f);
+                }
+            }
+            std::fclose(f);
+        }
+    }
+}
+
+} // namespace gs

@@ -1,0 +1,52 @@
+diff --git a/include/source/sobj.h b/include/source/sobj.h
+index 3ed1b4dd..5a821b95 100644
+--- a/include/source/sobj.h
++++ b/include/source/sobj.h
+@@ -17,7 +17,9 @@ public:
+     /* 0x0C */ char* posname;
+     /* 0x10 */ float clip;
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_STATIC_MODEL_INFO[sizeof(STATIC_MODEL_INFO) == 0x14 ? 1 : -1];
++#endif
+ 
+ class STATIC_OBJ_INFO {
+ public:
+@@ -28,7 +30,9 @@ public:
+     /* 0x10 */ char* posname;
+     /* 0x14 */ float clip;
+ }; /* size 0x18 */
++#ifndef PC_PORT
+ typedef char check_size_STATIC_OBJ_INFO[sizeof(STATIC_OBJ_INFO) == 0x18 ? 1 : -1];
++#endif
+ 
+ class STATICMODEL {
+ public:
+@@ -47,7 +51,9 @@ public:
+     void SetPos(float* p);
+     void GetPos(float* p);
+ }; /* size 0x220 */
++#ifndef PC_PORT
+ typedef char check_size_STATICMODEL[sizeof(STATICMODEL) == 0x220 ? 1 : -1];
++#endif
+ 
+ class STATICOBJECT {
+ public:
+@@ -64,13 +70,17 @@ public:
+     void Draw();
+     void SetPos(float* p);
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_STATICOBJECT[sizeof(STATICOBJECT) == 0x40 ? 1 : -1];
++#endif
+ 
+ class LIGHT_INFO {
+ public:
+     /* 0x00 */ int type;
+     /* 0x04 */ char* lightName;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_LIGHT_INFO[sizeof(LIGHT_INFO) == 0x8 ? 1 : -1];
++#endif
+ 
+ #endif

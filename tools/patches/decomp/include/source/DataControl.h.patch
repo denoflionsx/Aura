@@ -1,0 +1,23 @@
+diff --git a/include/source/DataControl.h b/include/source/DataControl.h
+index 7f8025f9..af467066 100644
+--- a/include/source/DataControl.h
++++ b/include/source/DataControl.h
+@@ -74,7 +74,9 @@ public:
+     void SetLoadPar(ccSaveDataInfo* infoState, int no);
+     unsigned char CurRepeat(unsigned int key);
+ }; /* size 0x8c */
++#ifndef PC_PORT
+ typedef char check_size_Data_Control[sizeof(Data_Control) == 0x8c ? 1 : -1];
++#endif
+ 
+ class DataLoad_Control : public Data_Control {
+ public:
+@@ -106,6 +108,8 @@ public:
+     void Init();
+     void Delete();
+ }; /* size 0x94 */
++#ifndef PC_PORT
+ typedef char check_size_BootMem_Control[sizeof(BootMem_Control) == 0x94 ? 1 : -1];
++#endif
+ 
+ #endif

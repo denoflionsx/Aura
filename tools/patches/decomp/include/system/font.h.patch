@@ -1,0 +1,14 @@
+diff --git a/include/system/font.h b/include/system/font.h
+index cf23b2b4..e96be185 100644
+--- a/include/system/font.h
++++ b/include/system/font.h
+@@ -32,7 +32,9 @@ public:
+         dy = y * sy;
+     }
+ }; /* size 0xd0 */
++#ifndef PC_PORT
+ typedef char check_size_ccFont[sizeof(ccFont) == 0xd0 ? 1 : -1];
++#endif
+ 
+ class ccKanji : public ccSprite {
+ public:

@@ -1,0 +1,53 @@
+diff --git a/include/source/bbs.h b/include/source/bbs.h
+index ead38ad9..3f1c06be 100644
+--- a/include/source/bbs.h
++++ b/include/source/bbs.h
+@@ -33,7 +33,9 @@ public:
+     void SetRange(int lmin, int lmax);
+     void SetPos(int lpos);
+ }; /* size 0x20 */
++#ifndef PC_PORT
+ typedef char check_size_ccScrollBar[sizeof(ccScrollBar) == 0x20 ? 1 : -1];
++#endif
+ 
+ class ccThreadPage {
+ public:
+@@ -54,7 +56,9 @@ public:
+         }
+     }
+ }; /* size 0x180 */
++#ifndef PC_PORT
+ typedef char check_size_ccThreadPage[sizeof(ccThreadPage) == 0x180 ? 1 : -1];
++#endif
+ 
+ class ccMsgPage {
+ public:
+@@ -145,7 +149,9 @@ public:
+         m_count = 0;
+     }
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_ccScrollMark[sizeof(ccScrollMark) == 0x10 ? 1 : -1];
++#endif
+ 
+ class ccThBBSCtrl {
+ public:
+@@ -209,7 +215,9 @@ public:
+         return m_logicalindex;
+     }
+ }; /* size 0x480 */
++#ifndef PC_PORT
+ typedef char check_size_ccBBSMsgObj[sizeof(ccBBSMsgObj) == 0x480 ? 1 : -1];
++#endif
+ 
+ class ccBBSThreadObj {
+ public:
+@@ -229,6 +237,8 @@ public:
+         return m_logicalindex;
+     }
+ }; /* size 0x210 */
++#ifndef PC_PORT
+ typedef char check_size_ccBBSThreadObj[sizeof(ccBBSThreadObj) == 0x210 ? 1 : -1];
++#endif
+ 
+ #endif

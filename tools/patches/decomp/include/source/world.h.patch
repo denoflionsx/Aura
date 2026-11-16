@@ -1,0 +1,63 @@
+diff --git a/include/source/world.h b/include/source/world.h
+index ed9f2fdc..8d88fbaf 100644
+--- a/include/source/world.h
++++ b/include/source/world.h
+@@ -34,7 +34,9 @@ public:
+     /* 0x38 */ int state;
+     /* 0x3C */ int flag;
+ }; /* size 0x40 */
++#ifndef PC_PORT
+ typedef char check_size_RAIN[sizeof(RAIN) == 0x40 ? 1 : -1];
++#endif
+ 
+ class THUNDER {
+ public:
+@@ -42,7 +44,9 @@ public:
+     /* 0x10 */ int cnt;
+     /* 0x14 */ int type;
+ }; /* size 0x18 */
++#ifndef PC_PORT
+ typedef char check_size_THUNDER[sizeof(THUNDER) == 0x18 ? 1 : -1];
++#endif
+ 
+ class SMOKE2D {
+ public:
+@@ -51,7 +55,9 @@ public:
+     /* 0x08 */ int speedX;
+     /* 0x0C */ int speedY;
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_SMOKE2D[sizeof(SMOKE2D) == 0x10 ? 1 : -1];
++#endif
+ 
+ class FOBJECT_INFO_TABLE {
+ public:
+@@ -63,14 +69,18 @@ public:
+     /* 0x14 */ int rotflag;
+     /* 0x18 */ int flat;
+ }; /* size 0x1C */
++#ifndef PC_PORT
+ typedef char check_size_FOBJECT_INFO_TABLE[sizeof(FOBJECT_INFO_TABLE) == 0x1C ? 1 : -1];
++#endif
+ 
+ class FOBJECT_TABLE {
+ public:
+     /* 0x00 */ FOBJECT_INFO_TABLE* p;
+     /* 0x04 */ int num;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_FOBJECT_TABLE[sizeof(FOBJECT_TABLE) == 0x8 ? 1 : -1];
++#endif
+ 
+ // Field: 80x80 height grid drawn as 40x40 mesh chips
+ class WORLD {
+@@ -180,7 +190,9 @@ public:
+     void DrawSteam(int flag);
+     void ShowMap();
+ }; /* size 0x61E0 */
++#ifndef PC_PORT
+ typedef char check_size_WORLD[sizeof(WORLD) == 0x61E0 ? 1 : -1];
++#endif
+ 
+ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight* light);
+ 

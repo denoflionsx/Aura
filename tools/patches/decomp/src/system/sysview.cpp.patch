@@ -1,0 +1,113 @@
+diff --git a/src/system/sysview.cpp b/src/system/sysview.cpp
+index 4d11d6c0..51d2138f 100644
+--- a/src/system/sysview.cpp
++++ b/src/system/sysview.cpp
+@@ -4,6 +4,9 @@
+ #include "system/libcc3d.h"
+ #include "system/sysview.h"
+ #include "system/system.h"
++#ifdef PC_PORT
++#include "portability.h"
++#endif
+ 
+ void ccView::GetWindowPos(int* pos)
+ {
+@@ -34,6 +37,13 @@ void ccView::GetScreenClip(int* pos)
+ 
+ inline void ccApplyMatrixFTOI0(int* ivec, float (*m)[4], float* fvec)
+ {
++#ifdef PC_PORT
++    int i;
++
++    for (i = 0; i < 4; i++) {
++        ivec[i] = pc_vu_ftoi(m[0][i] * fvec[0] + m[1][i] * fvec[1] + m[2][i] * fvec[2] + m[3][i] * fvec[3], 1.0f);
++    }
++#else
+     asm {
+         lqc2 vf8, 0(fvec)
+         lqc2 vf4, 0x0(m)
+@@ -47,6 +57,7 @@ inline void ccApplyMatrixFTOI0(int* ivec, float (*m)[4], float* fvec)
+         vftoi0.xyzw vf9, vf9
+         sqc2 vf9, 0(ivec)
+     }
++#endif
+ }
+ 
+ void ccView::ApplyLayerScreenMatrix(int* ivec, float* fvec)
+@@ -54,6 +65,10 @@ void ccView::ApplyLayerScreenMatrix(int* ivec, float* fvec)
+     ccApplyMatrixFTOI0(ivec, layer_screen, fvec);
+ }
+ 
++#ifdef PC_PORT
++extern "C" float PC_Widescreen2DScale(void); // the port's widescreen option for 2D (3/4, else 1)
++#endif
++
+ inline ulong ccScissor(ulong x0, ulong x1, ulong y0, ulong y1)
+ {
+     return x0 | (x1 << 16) | (y0 << 32) | (y1 << 48);
+@@ -72,6 +87,19 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
+     cx *= (float)ccSys->screenW / 512.0f;
+     y *= (float)ccSys->screenH / 384.0f;
+     h *= (float)ccSys->screenH / 384.0f;
++#ifdef PC_PORT
++    {
++        // Widescreen: all 2D is compressed around the screen's centre (SetLayerScreen), so a
++        // view narrower than the screen (a 2D panel such as a map) has its clip rectangle moved
++        // and narrowed the same way. Full-width views (the 3D scene) keep theirs.
++        float wide = PC_Widescreen2DScale();
++        if (wide != 1.0f && w < (float)ccSys->screenW - 1.0f) {
++            float mid = (float)ccSys->screenW / 2.0f;
++            x = mid + (x - mid) * wide;
++            w *= wide;
++        }
++    }
++#endif
+     cy *= (float)ccSys->screenH / 384.0f;
+     *(ulong*)&scissor = ccScissor((ulong)(0.5f + x), (ulong)(0.5f + x + w) - 1, (ulong)(0.5f + y), (ulong)(0.5f + y + h) - 1);
+     x += 2048.0f - ccSys->screenW / 2;
+@@ -101,10 +129,45 @@ inline void SetLayerScreen(ccView* v)
+     s[1][1][1] = (float)(ccSys->screenH << 4) * v->ay / 384.0f;
+     s[1][3][0] = (float)(((0x1000 - ccSys->screenW + v->scissor.SCAX0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcx * (unsigned int)ccSys->screenW / 512.0f;
+     s[1][3][1] = (float)(((0x1000 - ccSys->screenH + v->scissor.SCAY0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcy * (unsigned int)ccSys->screenH / 384.0f;
++#ifdef PC_PORT
++    {
++        // Widescreen: 2D layers keep their proportions, compressed around the screen's centre
++        // (the same for every view, so panels and what is drawn over them stay aligned).
++        float wide = PC_Widescreen2DScale();
++        if (wide != 1.0f) {
++            float centre = 16.0f * 2048.0f;
++            float sw = (float)(unsigned int)ccSys->screenW;
++            if ((float)(v->scissor.SCAX1 - v->scissor.SCAX0 + 1) < sw - 1.0f) {
++                // A panel's clip rectangle was already moved in (SetFrame): place its origin
++                // from where it was, so it is compressed only once, like everything else.
++                float mid = sw / 2.0f;
++                float x0 = mid + ((float)v->scissor.SCAX0 - mid) / wide;
++                s[1][3][0] = ((0x1000 - sw + x0 * 2.0f) * 16.0f + 1.0f) / 2.0f + 16.0f * v->fcx * sw / 512.0f;
++            }
++            s[1][0][0] *= wide;
++            s[1][3][0] = centre + (s[1][3][0] - centre) * wide;
++        }
++    }
++#endif
+     sceVu0MulMatrix(v->layer_screen, s[1], s[0]);
+     ccSys->spadAdrs = (upointer)s;
+ }
+ 
++#ifdef PC_PORT
++// Widescreen: undoes the 2D compression for an x position and width from layer_screen (1/16
++// pixel), for what must keep covering the full screen (fades, flashes).
++void PC_LayerFullWidth(ccView* v, int* x16, int* w16)
++{
++    float wide = PC_Widescreen2DScale();
++    if (wide == 1.0f) {
++        return;
++    }
++    float centre = 16.0f * 2048.0f; // the screen's centre, as in SetLayerScreen
++    *x16 = (int)(centre + ((float)*x16 - centre) / wide);
++    *w16 = (int)((float)*w16 / wide);
++}
++#endif
++
+ void ccView::SetAspect(float _ax, float _ay)
+ {
+     ax = _ax;

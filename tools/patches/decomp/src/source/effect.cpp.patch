@@ -1,0 +1,41 @@
+diff --git a/src/source/effect.cpp b/src/source/effect.cpp
+index 040d1906..ae7843f1 100644
+--- a/src/source/effect.cpp
++++ b/src/source/effect.cpp
+@@ -2,6 +2,7 @@
+ #include "cchalt.h"
+ #include "include_asm.h"
+ #include "libvu0.h"
++#include "portability.h"
+ #include "source/common.h"
+ #include "math.h"
+ #include "stdlib.h"
+@@ -51,7 +52,9 @@ public:
+     void InitEffect(int effectID);
+     void Main();
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_ccEffect2[sizeof(ccEffect2) == 0x14 ? 1 : -1];
++#endif
+ 
+ class ccEffectTbl {
+ public:
+@@ -128,7 +131,9 @@ public:
+         return ep;
+     }
+ }; /* size 0x2C0 */
++#ifndef PC_PORT
+ typedef char check_size_ccEffectCtrl[sizeof(ccEffectCtrl) == 0x2C0 ? 1 : -1];
++#endif
+ 
+ // Owned by gcmn effect2
+ 
+@@ -137,7 +142,7 @@ int strEffectStopFlag;
+ 
+ static inline void ZeroVector(float* v)
+ {
+-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v));
++    SQ_ZERO(v);
+ }
+ 
+ static inline void SetEffClut(void* eff, ccClutChunk* clut)

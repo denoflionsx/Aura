@@ -1,0 +1,13 @@
+diff --git a/include/source/opening.h b/include/source/opening.h
+index 4c3b881b..66292ffd 100644
+--- a/include/source/opening.h
++++ b/include/source/opening.h
+@@ -117,6 +117,8 @@ public:
+     void SetNextData(int mode);
+     void SetParodyGame();
+ }; /* size 0x250 */
++#ifndef PC_PORT
+ typedef char check_size_ccOpening_Control[sizeof(ccOpening_Control) == 0x250 ? 1 : -1];
++#endif
+ 
+ #endif

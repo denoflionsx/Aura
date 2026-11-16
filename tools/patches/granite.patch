@@ -1,0 +1,37 @@
+diff --git a/vulkan/command_buffer.cpp b/vulkan/command_buffer.cpp
+index 9f2534de..c7c09ade 100644
+--- a/vulkan/command_buffer.cpp
++++ b/vulkan/command_buffer.cpp
+@@ -1020,6 +1020,8 @@ void CommandBuffer::end_render_pass()
+ 	begin_compute();
+ }
+ 
++void (*sync_compute_compile_hook)(const DeferredPipelineCompile &compile);
++
+ static void log_compile_time(const char *tag, Hash hash,
+                              int64_t time_ns, VkResult result,
+                              CommandBuffer::CompileMode mode)
+@@ -1199,6 +1201,8 @@ Pipeline CommandBuffer::build_compute_pipeline(Device *device, const DeferredPip
+ 	VkResult vr = device->pipeline_binary_cache.create_pipeline(&info, compile.cache, &compute_pipeline);
+ 	auto end_ts = Util::get_current_time_nsecs();
+ 	log_compile_time("compute", compile.hash, end_ts - start_ts, vr, mode);
++	if (mode != CompileMode::AsyncThread && vr == VK_SUCCESS && sync_compute_compile_hook)
++		sync_compute_compile_hook(compile);
+ 
+ 	if (vr != VK_SUCCESS || compute_pipeline == VK_NULL_HANDLE)
+ 	{
+diff --git a/vulkan/command_buffer.hpp b/vulkan/command_buffer.hpp
+index 4c631f96..00e4029c 100644
+--- a/vulkan/command_buffer.hpp
++++ b/vulkan/command_buffer.hpp
+@@ -275,6 +275,10 @@ struct DeferredPipelineCompile
+ 	uint32_t subgroup_size_tag;
+ };
+ 
++// Called after a compute pipeline was compiled on the thread that needed it (not ahead of
++// time on a compilation thread), so the application can remember to prime it next time.
++extern void (*sync_compute_compile_hook)(const DeferredPipelineCompile &compile);
++
+ class CommandBuffer;
+ struct CommandBufferDeleter
+ {

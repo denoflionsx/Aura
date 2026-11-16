@@ -1,0 +1,12 @@
+diff --git a/src/system/libccs.cpp b/src/system/libccs.cpp
+index e073d529..3a79f51c 100644
+--- a/src/system/libccs.cpp
++++ b/src/system/libccs.cpp
+@@ -3,6 +3,7 @@
+ #include "cchalt.h"
+ #include "include_asm.h"
+ #include "libvu0.h"
++#include "portability.h"
+ #include "string.h"
+ #include "system/syshelper.h"
+ #include "system/anmctrl.h"

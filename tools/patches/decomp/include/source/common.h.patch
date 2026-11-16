@@ -1,0 +1,123 @@
+diff --git a/include/source/common.h b/include/source/common.h
+index 71c8c7d3..97610f93 100644
+--- a/include/source/common.h
++++ b/include/source/common.h
+@@ -27,7 +27,9 @@ public:
+     /* 0x1C */ float width;
+     /* 0x20 */ void* msg;
+ }; /* size 0x24 */
++#ifndef PC_PORT
+ typedef char check_size_ccCharBaseParam[sizeof(ccCharBaseParam) == 0x24 ? 1 : -1];
++#endif
+ 
+ class ccBattleAbility {
+ public:
+@@ -40,7 +42,9 @@ public:
+     /* 0x0C */ signed short mHit;
+     /* 0x0E */ signed short mEva;
+ }; /* size 0x10 */
++#ifndef PC_PORT
+ typedef char check_size_ccBattleAbility[sizeof(ccBattleAbility) == 0x10 ? 1 : -1];
++#endif
+ 
+ class ccAttribute {
+ public:
+@@ -51,14 +55,18 @@ public:
+     /* 0x08 */ signed short thunder;
+     /* 0x0A */ signed short dark;
+ }; /* size 0xc */
++#ifndef PC_PORT
+ typedef char check_size_ccAttribute[sizeof(ccAttribute) == 0xc ? 1 : -1];
++#endif
+ 
+ class ccTolerance {
+ public:
+     /* 0x00 */ signed short spirit;
+     /* 0x02 */ signed short body;
+ }; /* size 0x4 */
++#ifndef PC_PORT
+ typedef char check_size_ccTolerance[sizeof(ccTolerance) == 0x4 ? 1 : -1];
++#endif
+ 
+ class ccCharParamElement {
+ public:
+@@ -66,7 +74,9 @@ public:
+     /* 0x10 */ ccAttribute attribute;
+     /* 0x1C */ ccTolerance tolerance;
+ }; /* size 0x20 */
++#ifndef PC_PORT
+ typedef char check_size_ccCharParamElement[sizeof(ccCharParamElement) == 0x20 ? 1 : -1];
++#endif
+ 
+ class ccBattleEffect {
+ public:
+@@ -76,7 +86,9 @@ public:
+     /* 0x06 */ signed short dying;
+     /* 0x08 */ signed short invincible;
+ }; /* size 0xa */
++#ifndef PC_PORT
+ typedef char check_size_ccBattleEffect[sizeof(ccBattleEffect) == 0xa ? 1 : -1];
++#endif
+ 
+ class ccItemParam {
+ public:
+@@ -86,7 +98,9 @@ public:
+     /* 0x0C */ signed int price;
+     /* 0x10 */ char* str;
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_ccItemParam[sizeof(ccItemParam) == 0x14 ? 1 : -1];
++#endif
+ 
+ // ccsname: its own model file, if any
+ class ccEquipmentParam {
+@@ -102,7 +116,9 @@ public:
+     /* 0x40 */ signed int price;
+     /* 0x44 */ char* str;
+ }; /* size 0x48 */
++#ifndef PC_PORT
+ typedef char check_size_ccEquipmentParam[sizeof(ccEquipmentParam) == 0x48 ? 1 : -1];
++#endif
+ 
+ class ccEquipment {
+ public:
+@@ -113,7 +129,9 @@ public:
+     /* 0x08 */ signed short weapon;
+     /* 0x0A */ signed short shield;
+ }; /* size 0xc */
++#ifndef PC_PORT
+ typedef char check_size_ccEquipment[sizeof(ccEquipment) == 0xc ? 1 : -1];
++#endif
+ 
+ // Party character's starting parameters
+ class ccSpcParamData {
+@@ -127,7 +145,9 @@ public:
+     /* 0x58 */ signed short job;
+     /* 0x5A */ signed short friendship;
+ }; /* size 0x5c */
++#ifndef PC_PORT
+ typedef char check_size_ccSpcParamData[sizeof(ccSpcParamData) == 0x5c ? 1 : -1];
++#endif
+ 
+ class ccSpcParam {
+ public:
+@@ -144,7 +164,9 @@ public:
+     /* 0xD8 */ signed short job;
+     /* 0xDA */ signed short friendship;
+ }; /* size 0xdc */
++#ifndef PC_PORT
+ typedef char check_size_ccSpcParam[sizeof(ccSpcParam) == 0xdc ? 1 : -1];
++#endif
+ 
+ class ccCondition {
+ public:
+@@ -171,7 +193,9 @@ class ccGimmickParam {
+ public:
+     /* 0x00 */ ccCharBaseParam base;
+ }; /* size 0x24 */
++#ifndef PC_PORT
+ typedef char check_size_ccGimmickParam[sizeof(ccGimmickParam) == 0x24 ? 1 : -1];
++#endif
+ 
+ class ccChar {
+ public:

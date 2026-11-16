@@ -1,0 +1,24 @@
+diff --git a/src/system/sprite.cpp b/src/system/sprite.cpp
+index cab962a2..958b5dd5 100644
+--- a/src/system/sprite.cpp
++++ b/src/system/sprite.cpp
+@@ -39,7 +39,9 @@ public:
+     /* 0x80 */ sceGsAlpha alpha1;
+     /* 0x88 */ slong alpha1addr;
+ }; /* size 0x90 */
++#ifndef PC_PORT
+ typedef char check_size_ccSpriteTex[sizeof(ccSpriteTex) == 0x90 ? 1 : -1];
++#endif
+ 
+ static const ulong ccSpriteGIFtagTF[2] = { 0x60AB400000008000, 0x0000000000535316 };
+ static const ulong ccSpriteGIFtagTRF[2] = { 0xA0AA400000000001, 0x0000005353535316 };
+@@ -312,7 +314,9 @@ struct S {
+     sceVu0IVECTOR svi;
+     sceVu0FMATRIX m;
+ };
++#ifndef PC_PORT
+ typedef char check_size_S[sizeof(S) == 0x230 ? 1 : -1];
++#endif
+ 
+ void ccSprite::MakePacketStr(char* str, int t)
+ {

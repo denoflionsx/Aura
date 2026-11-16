@@ -1,0 +1,264 @@
+// libpad: a DualShock 2 in analog mode on each connected port, fed by the host.
+#include "ps2/ps2.h"
+
+#include "libpad.h"
+
+#include "ps2/memory.h"
+#include "ps2/ps2_log.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+extern "C" int g_swap_count; // libgraph.cpp: game frames (buffer swaps)
+
+namespace {
+
+std::mutex g_mutex;
+ps2::PadState g_pads[2];
+bool g_swapped; // imoq_pad_swap: the game's port 1 reads the host's port 2, and the reverse
+// Per game port: buttons held when the swap changed, reported released until they are let go.
+// The game finds presses by comparing each port with its last frame (syspad.cpp), so a button
+// still held across a swap would otherwise read as a new press on the other port.
+uint16_t g_held[2];
+
+constexpr int kPadStateStable = 6; // scePadStateStable
+constexpr int kPadReqComplete = 0; // scePadReqComplete
+
+// IMOQ_INPUT_RECORD=file (--record-input): writes pad 1 as the game reads it, one line
+// "swap buttons rx ry lx ly" (hex) whenever it changes, keyed by game frame.
+// IMOQ_INPUT_REPLAY=file (--replay-input): feeds pad 1 from such a file instead of the host,
+// each state from its game frame on; after the last line, the host's input again.
+struct Recorded {
+    long swap;
+    ps2::PadState pad;
+};
+
+std::FILE* record_file()
+{
+    static std::FILE* f = [] {
+        const char* path = std::getenv("IMOQ_INPUT_RECORD");
+        std::FILE* out = path && *path ? std::fopen(path, "w") : nullptr;
+        if (path && *path) {
+            ps2_log(out ? "[pad] recording pad 1 to %s" : "[pad] cannot write %s", path);
+        }
+        return out;
+    }();
+    return f;
+}
+
+const std::vector<Recorded>& replay()
+{
+    static std::vector<Recorded> r = [] {
+        ps2::HostAllocScope host_alloc;
+        std::vector<Recorded> v;
+        const char* path = std::getenv("IMOQ_INPUT_REPLAY");
+        if (!path || !*path) {
+            return v;
+        }
+        if (std::FILE* f = std::fopen(path, "r")) {
+            long swap;
+            unsigned b, rx, ry, lx, ly;
+            while (std::fscanf(f, "%ld %x %x %x %x %x", &swap, &b, &rx, &ry, &lx, &ly) == 6) {
+                ps2::PadState p;
+                p.connected = true;
+                p.buttons = static_cast<uint16_t>(b);
+                p.rx = static_cast<uint8_t>(rx);
+                p.ry = static_cast<uint8_t>(ry);
+                p.lx = static_cast<uint8_t>(lx);
+                p.ly = static_cast<uint8_t>(ly);
+                v.push_back({ swap, p });
+            }
+            std::fclose(f);
+        }
+        ps2_log("[pad] replaying %zu pad 1 changes from %s", v.size(), path);
+        return v;
+    }();
+    return r;
+}
+
+// Pad 1 as the game sees it this frame: the replay while it lasts, else the host's.
+ps2::PadState pad1(const ps2::PadState& host)
+{
+    const std::vector<Recorded>& r = replay();
+    if (!r.empty() && g_swap_count <= r.back().swap + 1) {
+        const Recorded* cur = nullptr;
+        for (const Recorded& e : r) {
+            if (e.swap > g_swap_count) {
+                break;
+            }
+            cur = &e;
+        }
+        if (cur) {
+            return cur->pad;
+        }
+        ps2::PadState idle;
+        idle.connected = true;
+        return idle;
+    }
+    if (std::FILE* f = record_file()) {
+        static ps2::PadState last;
+        static bool any = false;
+        if (!any || host.buttons != last.buttons || host.rx != last.rx || host.ry != last.ry || host.lx != last.lx || host.ly != last.ly) {
+            any = true;
+            last = host;
+            std::fprintf(f, "%d %x %x %x %x %x\n", g_swap_count, host.buttons, host.rx, host.ry, host.lx, host.ly);
+            std::fflush(f);
+        }
+    }
+    return host;
+}
+
+} // namespace
+
+namespace ps2 {
+
+void pad_set_state(int port, const PadState& state)
+{
+    if (port < 0 || port > 1) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_pads[port] = state;
+}
+
+} // namespace ps2
+
+// Local co-op (port/game/coop.cpp): while player 2 has the game's menu open, the menu (which
+// reads port 1) gets player 2's controller, and port 2 gets player 1's.
+extern "C" void imoq_pad_swap(int on)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_swapped == (on != 0)) {
+        return;
+    }
+    g_swapped = on != 0;
+    for (int port = 0; port < 2; port++) {
+        const ps2::PadState& pad = g_pads[g_swapped ? 1 - port : port];
+        g_held[port] = pad.connected ? pad.buttons : 0;
+    }
+}
+
+int scePadInit(int)
+{
+    return 1;
+}
+
+int scePadEnd(void)
+{
+    return 1;
+}
+
+int scePadPortOpen(int port, int slot, void*)
+{
+    return port >= 0 && port < 2 && slot == 0 ? 1 : 0;
+}
+
+int scePadPortClose(int, int)
+{
+    return 1;
+}
+
+// Fills the 32-byte DMA buffer the same way the pad driver does for an analog controller.
+int scePadRead(int port, int slot, unsigned char* rdata)
+{
+    std::memset(rdata, 0, 32);
+    if (port < 0 || port > 1 || slot != 0) {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const int src = g_swapped ? 1 - port : port;
+    const ps2::PadState pad = src == 0 ? pad1(g_pads[0]) : g_pads[src];
+    if (!pad.connected) {
+        return 0;
+    }
+    g_held[port] &= pad.buttons;
+    uint16_t buttons = static_cast<uint16_t>(~(pad.buttons & ~g_held[port])); // active-low on the wire
+    rdata[0] = 0;    // success
+    rdata[1] = 0x73; // DualShock, analog mode, 3 halfwords of payload
+    rdata[2] = static_cast<unsigned char>(buttons & 0xff);
+    rdata[3] = static_cast<unsigned char>(buttons >> 8);
+    rdata[4] = pad.rx;
+    rdata[5] = pad.ry;
+    rdata[6] = pad.lx;
+    rdata[7] = pad.ly;
+    return 32;
+}
+
+int scePadGetState(int port, int slot)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (port < 0 || port > 1 || slot != 0) {
+        return 0; // scePadStateDiscon
+    }
+    const int src = g_swapped ? 1 - port : port;
+    bool replaying = src == 0 && !replay().empty(); // a replayed pad is connected
+    if (!(g_pads[src].connected || replaying)) {
+        return 0; // scePadStateDiscon
+    }
+    return kPadStateStable;
+}
+
+int scePadGetReqState(int, int)
+{
+    return kPadReqComplete;
+}
+
+int scePadInfoMode(int port, int slot, int term, int offs)
+{
+    if (scePadGetState(port, slot) != kPadStateStable) {
+        return 0;
+    }
+    switch (term) {
+    case 1: // InfoModeCurID
+        return 7; // analog
+    case 2: // InfoModeCurExID
+        return 7;
+    case 3: // InfoModeCurExOffs
+        return 1;
+    case 4: // InfoModeIdTable
+        if (offs == -1) {
+            return 2;
+        }
+        return offs == 0 ? 4 : offs == 1 ? 7 : 0;
+    default:
+        return 0;
+    }
+}
+
+int scePadSetMainMode(int, int, int, int)
+{
+    return 1;
+}
+
+int scePadInfoAct(int, int, int, int)
+{
+    return 0; // no rumble motors yet
+}
+
+int scePadSetActAlign(int, int, const unsigned char*)
+{
+    return 1;
+}
+
+int scePadSetActDirect(int, int, const unsigned char*)
+{
+    return 1;
+}
+
+int scePadInfoPressMode(int, int)
+{
+    return 0;
+}
+
+int scePadEnterPressMode(int, int)
+{
+    return 0;
+}
+
+int scePadSetWarningLevel(int)
+{
+    return 0;
+}

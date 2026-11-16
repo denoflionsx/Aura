@@ -1,0 +1,14 @@
+# Game data: never commit copyrighted files
+*.iso
+iso/
+
+build/
+out/
+.venv/
+tools/toolchain/
+__pycache__/
+compile_commands.json
+memcard/
+third_party/parallel-gs/
+third_party/ffmpeg/
+third_party/ffmpeg-build/

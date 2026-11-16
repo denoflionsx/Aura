@@ -1,0 +1,33 @@
+diff --git a/include/system/sysblt.h b/include/system/sysblt.h
+index a995d43d..2bfaaf76 100644
+--- a/include/system/sysblt.h
++++ b/include/system/sysblt.h
+@@ -59,7 +59,9 @@ public:
+     void LoadData();
+     void SetDataAdrs(u_long128* dataAdrs);
+ }; /* size 0x28 */
++#ifndef PC_PORT
+ typedef char check_size_ccBltData[sizeof(ccBltData) == 0x28 ? 1 : -1];
++#endif
+ 
+ class ccBltGrp {
+ public:
+@@ -72,7 +74,9 @@ public:
+     void AddBltInfo(ccBltData* blt);
+     void AddLoadImageDL(ccLayer* layer);
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_ccBltGrp[sizeof(ccBltGrp) == 0x8 ? 1 : -1];
++#endif
+ 
+ class ccLoadImageDL {
+ public:
+@@ -90,6 +94,8 @@ public:
+     /* 0x70 */ sceDmaTag dmaTag1;
+     /* 0x80 */ sceDmaTag dmaTag2;
+ }; /* size 0x90 */
++#ifndef PC_PORT
+ typedef char check_size_ccLoadImageDL[sizeof(ccLoadImageDL) == 0x90 ? 1 : -1];
++#endif
+ 
+ #endif

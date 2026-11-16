@@ -1,0 +1,24 @@
+diff --git a/src/source/mother.cpp b/src/source/mother.cpp
+index d7e67867..ef23b36a 100644
+--- a/src/source/mother.cpp
++++ b/src/source/mother.cpp
+@@ -542,11 +542,19 @@ restart:
+     }
+ }
+ 
++#ifdef PC_PORT
++extern "C" void PC_OverlayLoaded(int num, const char* fn); // display mode follows the module
++#endif
++
+ int ccLoadOverlay(int num, char* fn)
+ {
+     ccTscb* tsm;
+     int ret;
+ 
++#ifdef PC_PORT
++    PC_OverlayLoaded(num, fn);
++#endif
++
+     tsm = ccStartThread(ccThLoadOverlay, 0x11, 0xC00);
+     tsm->param[0] = num;
+     tsm->param[1] = (spointer)fn;

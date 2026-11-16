@@ -1,0 +1,14 @@
+diff --git a/src/source/acces.cpp b/src/source/acces.cpp
+index b6defa50..38a15ddb 100644
+--- a/src/source/acces.cpp
++++ b/src/source/acces.cpp
+@@ -45,7 +45,9 @@ inline void Idle()
+     x = 0;
+ }
+ 
++#ifndef PC_PORT
+ typedef char check_size_Acces_control[sizeof(Acces_control) == 0xe0 ? 1 : -1];
++#endif
+ 
+ int Acces_control::MainAcces_control()
+ {

@@ -1,0 +1,52 @@
+// Guest memory: everything the game can hand to the (emulated) DMA controller.
+//
+// PS2 code stores pointers in 32-bit fields and masks DMA addresses to 28 bits
+// (DmaAddr), so DMA-visible memory must lie below 256 MiB: the executable's
+// data (linked at 0x400000) and an arena at a fixed low address holding EE RAM
+// and EE thread stacks. Game code also keeps pointers to its locals in 32-bit fields,
+// so the host stacks it runs on lie below 2 GiB (port/ps2/kernel.cpp). The process
+// itself is large-address aware: limiting it to 2 GiB relocates kernel32.dll, which
+// breaks tools that inject DLLs assuming its usual address (Discord's screen capture).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace ps2 {
+
+constexpr size_t kEeRamSize = 32u * 1024 * 1024;
+
+// Reserves the arena. Called once by the host before booting the EE.
+void memory_init();
+
+// The 32 MiB block that replaces EE main RAM (game heaps live here).
+uint8_t* ee_ram();
+
+// Bump allocation from the arena outside EE RAM (thread stacks, scratchpad).
+void* guest_alloc(size_t size, size_t align = 16);
+
+// The game masks DMA addresses to 28 bits, so DMA-visible memory must lie below this.
+constexpr uintptr_t kDmaLimit = 0x10000000;
+
+// True when `p` survives the game's 28-bit DMA address masking.
+inline bool is_dma_addressable(const void* p)
+{
+    return reinterpret_cast<uintptr_t>(p) < kDmaLimit;
+}
+
+// While one of these is alive on a thread, global operator new uses the host heap even on
+// an EE thread. The port's own code wraps its allocations in one: the game heap is the
+// game's (its allocator calls DIntr/EIntr, which can run interrupt handlers).
+class HostAllocScope {
+public:
+    HostAllocScope();
+    ~HostAllocScope();
+    HostAllocScope(const HostAllocScope&) = delete;
+    HostAllocScope& operator=(const HostAllocScope&) = delete;
+};
+bool host_alloc_forced();
+
+// Converts a DMA tag / register address (31 bits; bit 31 selects scratchpad) to a host pointer.
+void* dma_address_to_host(uint32_t addr);
+
+} // namespace ps2

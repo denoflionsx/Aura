@@ -1,0 +1,13 @@
+diff --git a/include/source/kyviaGomora.h b/include/source/kyviaGomora.h
+index dfa8016d..f6ed7f3c 100644
+--- a/include/source/kyviaGomora.h
++++ b/include/source/kyviaGomora.h
+@@ -117,6 +117,8 @@ public:
+     void SetDiscPos(float* POS);
+     void SetMasterPos(float (*POS)[4]);
+ }; /* size 0x295F0 */
++#ifndef PC_PORT
+ typedef char check_size_kyviaGomora[sizeof(kyviaGomora) == 0x295F0 ? 1 : -1];
++#endif
+ 
+ #endif

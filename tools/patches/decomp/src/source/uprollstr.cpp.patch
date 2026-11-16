@@ -1,0 +1,21 @@
+diff --git a/src/source/uprollstr.cpp b/src/source/uprollstr.cpp
+index eb7150d5..8b180787 100644
+--- a/src/source/uprollstr.cpp
++++ b/src/source/uprollstr.cpp
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\uprollstr.cpp"
+ #include "include_asm.h"
+ #include "libvu0.h"
++#include "portability.h"
+ #include "source/camera.h"
+ #include "source/common.h"
+ #include "source/enemy.h"
+@@ -258,7 +259,7 @@ void ccDamUprStr::CtrlAll()
+             }
+ 
+             f = 0;
+-            __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(vec2));
++            VU_STORE_VF0(vec2);
+             vec2[2] = 160.0f;
+             tpc = ccCalcTagPosChar(damupr->ch, ivec, vec2, 1);
+             if (tpc == 1) {

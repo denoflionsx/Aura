@@ -1,0 +1,53 @@
+diff --git a/src/system/sysmem.cpp b/src/system/sysmem.cpp
+index 034ea313..a5605dc6 100644
+--- a/src/system/sysmem.cpp
++++ b/src/system/sysmem.cpp
+@@ -2,8 +2,14 @@
+ #include "system/sysmem.h"
+ #include "cchalt.h"
+ 
++#ifdef PC_PORT
++#include "stdlib.h"
++#endif
++
+ extern "C" {
++#ifndef PC_PORT
+ void* malloc(unsigned int size);
++#endif
+ int DIntr(void);
+ int EIntr(void);
+ }
+@@ -75,7 +81,11 @@ ccHeapFree* ccHeapFree::SearchFree(unsigned int l_size)
+         lend = &freeTbl[256];
+         while (lnow < lend) {
+             if (lnow != lnow->next) {
++#ifdef PC_PORT
++                return (ccHeapFree*)(ccHeapFreeList2*)lnow->next;
++#else
+                 return (ccHeapFree*)lnow->next;
++#endif
+             }
+ 
+             lnow++;
+@@ -387,12 +397,21 @@ void ccFree(void* adrs)
+     _ccFree(adrs);
+ }
+ 
++#ifdef PC_PORT
++// PC ports route global new/delete between this heap (EE threads) and the host's.
++void* ccGameOperatorNew(usize size)
++#else
+ void* operator new(usize size)
++#endif
+ {
+     return _ccMalloc(0, size, 0, 0);
+ }
+ 
++#ifdef PC_PORT
++void ccGameOperatorDelete(void* adrs)
++#else
+ void operator delete(void* adrs)
++#endif
+ {
+     _ccFree(adrs);
+ }

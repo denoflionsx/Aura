@@ -1,0 +1,25 @@
+// Controller input for the SDL host: keyboard and gamepad bindings for every DualShock 2
+// control, saved to imoq_input.ini next to the executable, and the "Controller" window of
+// the debug overlay (F2) that edits them.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+namespace host::input {
+
+void init();
+void shutdown();
+
+// SDL events: gamepad hot-plug, and the key or button that completes a rebinding.
+void event(const SDL_Event& e);
+
+// Reads the bound keys and the chosen gamepad into port 1's pad state.
+void update();
+
+// The binding window (inside an ImGui frame). *open is cleared when it is closed.
+void draw_window(bool* open);
+
+// True while the window waits for a key or button: the game sees nothing pressed.
+bool capturing();
+
+} // namespace host::input

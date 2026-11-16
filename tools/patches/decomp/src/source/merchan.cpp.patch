@@ -1,0 +1,21 @@
+diff --git a/src/source/merchan.cpp b/src/source/merchan.cpp
+index b81aad40..e4e78302 100644
+--- a/src/source/merchan.cpp
++++ b/src/source/merchan.cpp
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\merchan.cpp"
+ #include "libvu0.h"
+ #include "math.h"
++#include "portability.h"
+ #include "source/calc.h"
+ #include "source/effect.h"
+ #include "source/entctrl.h"
+@@ -484,7 +485,7 @@ int ccMerchan::sysopeAct()
+             anm->frameSpd = 0x180;
+             ccSeOn(0xD9);
+             attr = 4;
+-            __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(offs));
++            VU_STORE_VF0(offs);
+             effSkillExecForceRing(this, attr, 1);
+             effSkillExecForceRing2(this, attr, 1);
+             effSkillTornadeRings(this, attr, 3);

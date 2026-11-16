@@ -1,0 +1,105 @@
+// Internals shared by the GS model's files: local memory in its native layouts
+// (gs_memory.cpp) and the drawing pipeline (gs.cpp).
+#pragma once
+
+#include <bitset>
+#include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+
+namespace gs::detail {
+
+constexpr uint32_t kVramBytes = 4u << 20;
+
+// Pixel storage modes (PSM fields).
+enum Psm : uint32_t {
+    PSMCT32 = 0x00,
+    PSMCT24 = 0x01,
+    PSMCT16 = 0x02,
+    PSMCT16S = 0x0a,
+    PSMT8 = 0x13,
+    PSMT4 = 0x14,
+    PSMT8H = 0x1b,
+    PSMT4HL = 0x24,
+    PSMT4HH = 0x2c,
+    PSMZ32 = 0x30,
+    PSMZ24 = 0x31,
+    PSMZ16 = 0x32,
+    PSMZ16S = 0x3a,
+};
+
+extern uint32_t g_vram[kVramBytes / 4];
+
+// Write generation per 8 KB page, bumped by every local-memory write (texture cache).
+constexpr uint32_t kPages = kVramBytes / 8192;
+extern uint32_t g_page_gen[kPages];
+// Hash of the CLUT buffer's contents, updated on each load.
+extern uint64_t g_clut_hash;
+
+inline uint64_t bits(uint64_t v, int lo, int n)
+{
+    return (v >> lo) & ((n == 64) ? ~0ull : ((1ull << n) - 1));
+}
+
+// Bits per pixel of a storage mode as transferred (24 for PSMCT24/Z24).
+int transfer_bpp(uint32_t psm);
+bool is_16bit(uint32_t psm);
+
+// Raw stored value of pixel (x, y) in a buffer at block `bp` (256-byte units) with width
+// `bw` (64-pixel units): 32/24/16 bits of color or depth, or a CLUT index.
+uint32_t read_pixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);
+// The same from a copy of local memory (the display read-out works on a snapshot).
+uint32_t read_pixel_in(const uint32_t* mem, uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);
+void write_pixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t value);
+// Without the page-generation bump: the rasterizer bumps whole rectangles when it queues a
+// primitive (touch_rect), so worker threads never update the counters.
+void write_pixel_raw(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t value);
+void touch_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
+using PageSet = std::bitset<kPages>;
+constexpr uint32_t kBlocks = kVramBytes / 256;
+using BlockSet = std::bitset<kBlocks>;
+// Adds the 256-byte blocks a rectangle of a buffer occupies (fine-grained overlap tests).
+void rect_blocks(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, BlockSet& out);
+// The same blocks in visiting order (a block may repeat when the rectangle wraps).
+void rect_block_list(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, std::vector<uint32_t>& out);
+// Adds the pages a rectangle of a buffer can occupy.
+void rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, PageSet& out);
+
+// PSMCT32 word index, for the display read-out and fast paths.
+uint32_t word_ct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);
+
+// Image transfers (BITBLTBUF/TRXPOS/TRXREG/TRXDIR).
+void transfer_start(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint32_t dir);
+void transfer_data(const uint32_t* words, size_t count);
+
+// CLUT buffer: loads per TEX0.CLD (or TEX2) and looks entries up as A8B8G8R8.
+void clut_load(uint64_t tex0, uint64_t texclut);
+// The same reading the entries through `read` (psm, bp, bw, x, y) instead of local memory.
+void clut_load_with(uint64_t tex0, uint64_t texclut, const std::function<uint32_t(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>& read);
+uint32_t clut_lookup(uint64_t tex0, uint32_t index, uint64_t texa);
+
+// Decodes a whole (w x h) texture to A8B8G8R8 (TEX0 format, CLUT buffer, TEXA).
+void decode_texture(uint64_t tex0, uint64_t texa, uint32_t w, uint32_t h, uint32_t* out);
+// The same in two steps: the palette from the CLUT buffer now, the texels later (the
+// rasterizer queues decodes of memory that queued drawing is still writing).
+void texture_palette(uint64_t tex0, uint64_t texa, uint32_t* palette); // 256 entries
+void decode_texture_with(uint64_t tex0, uint64_t texa, uint32_t w, uint32_t h, const uint32_t* palette, uint32_t* out);
+
+// Host -> local uploads applied later, in drawing order: bump the destination's page
+// generations now, count the 32-bit words the upload takes, write it when its turn comes.
+void upload_touch(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
+size_t upload_words(uint64_t bitbltbuf, uint64_t trxreg);
+void upload_apply(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint32_t* words, size_t count);
+
+// 16-bit color (5:5:5:1) to A8B8G8R8 using TEXA's alpha rules, and back.
+uint32_t expand16(uint32_t c, uint64_t texa);
+uint32_t pack16(uint32_t rgba);
+
+// Raw copies of local memory, the CLUT buffer and an in-progress host transfer
+// (GS capture/replay, port/ps2/gs.cpp).
+void save_memory_state(std::FILE* f);
+bool load_memory_state(std::FILE* f);
+
+} // namespace gs::detail

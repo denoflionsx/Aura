@@ -1,0 +1,284 @@
+cmake_minimum_required(VERSION 3.24)
+project(IMOQ_Recomp LANGUAGES C CXX)
+
+# ---- options ----
+
+option(IMOQ_BUILD_GAME "Compile the game sources from IMOQ_Decomp (needs the portability work in docs/porting-plan.md)" OFF)
+set(IMOQ_HOST "sdl" CACHE STRING "Platform backend: sdl or headless")
+set_property(CACHE IMOQ_HOST PROPERTY STRINGS sdl headless)
+option(IMOQ_FETCH_SDL "Download SDL3 if find_package(SDL3) fails" ON)
+
+set(IMOQ_DECOMP "${CMAKE_CURRENT_SOURCE_DIR}/IMOQ_Decomp" CACHE PATH "IMOQ_Decomp checkout")
+if(NOT EXISTS "${IMOQ_DECOMP}/include/eekernel.h")
+    message(FATAL_ERROR "IMOQ_Decomp not found at ${IMOQ_DECOMP}; run: git submodule update --init")
+endif()
+
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "IMOQ_Recomp needs clang (Linux) or llvm-mingw clang (Windows): "
+        "the decomp's headers use GNU extensions and unsigned __int128.")
+endif()
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "IMOQ_Recomp targets 64-bit hosts only")
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_EXTENSIONS ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Baseline: x86-64-v2 (SSE4.2, POPCNT), every x86-64 CPU since about 2009.
+add_compile_options(-march=x86-64-v2)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+# Pointers handed to the emulated DMA controller must fit in 31 bits (see port/ps2/memory.h).
+# Linux: a non-PIE executable keeps .data/.bss low; guest heaps and stacks come from MAP_32BIT.
+# Windows: no ASLR, so allocations (thread stacks included) are made bottom-up from low
+# addresses; EE threads check that their stacks are below 2 GiB.
+set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+set(IMOQ_LINK_FLAGS)
+if(WIN32)
+    # Fixed load address (no ASLR) so crash reports resolve directly against the exe.
+    list(APPEND IMOQ_LINK_FLAGS -static -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
+else()
+    # Not for position-independent targets (the GS backend's shared library).
+    add_compile_options($<$<NOT:$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>>:-fno-pie>)
+    list(APPEND IMOQ_LINK_FLAGS -no-pie)
+endif()
+
+# Header search order for code that includes the decomp's headers with quotes:
+# port/include shims first (host libc forwarding), then the decomp's own headers.
+# (SHELL: keeps CMake from de-duplicating the repeated -iquote flag.)
+set(IMOQ_QUOTE_INCLUDES
+    "SHELL:-iquote \"${CMAKE_CURRENT_SOURCE_DIR}/port/include\""
+    "SHELL:-iquote \"${IMOQ_DECOMP}/include\""
+    "SHELL:-iquote \"${IMOQ_DECOMP}/src\""
+    "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/ps2_renames.h\"")
+
+# ---- PS2 replacement layer ----
+
+file(GLOB IMOQ_PS2_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/*.cpp")
+add_library(ps2rt STATIC ${IMOQ_PS2_SOURCES})
+target_include_directories(ps2rt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-unused-parameter)
+# The GS/VU models run per pixel and per instruction; optimize them fully.
+target_compile_options(ps2rt PRIVATE -O3)
+find_package(Threads REQUIRED)
+target_link_libraries(ps2rt PUBLIC Threads::Threads)
+
+target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
+
+# Movie decoder library: FFmpeg's MPEG-2 decoder (LGPL) behind the C API of port/mpeg/mpg_api.h,
+# built as imoq_mpeg.dll / libimoq_mpeg.so next to the executable and loaded at run time by
+# port/ps2/libmpeg.cpp. Needs FFmpeg built by tools/build_ffmpeg.sh; without it movies are skipped.
+if(WIN32)
+    set(IMOQ_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-build/windows")
+else()
+    set(IMOQ_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-build/linux")
+endif()
+if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a")
+    add_library(imoq_mpeg SHARED "${CMAKE_CURRENT_SOURCE_DIR}/port/mpeg/mpeg_decoder.cpp")
+    target_include_directories(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/include")
+    target_link_libraries(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a" "${IMOQ_FFMPEG_DIR}/lib/libavutil.a")
+    set_target_properties(imoq_mpeg PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(WIN32)
+        set_target_properties(imoq_mpeg PROPERTIES PREFIX "")
+        target_link_libraries(imoq_mpeg PRIVATE bcrypt) # libavutil's random seed
+        target_link_options(imoq_mpeg PRIVATE -static)
+    else()
+        target_link_libraries(imoq_mpeg PRIVATE m Threads::Threads)
+        target_link_options(imoq_mpeg PRIVATE -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
+    endif()
+    target_compile_options(imoq_mpeg PRIVATE -O2)
+else()
+    message(STATUS "No FFmpeg build in ${IMOQ_FFMPEG_DIR} (tools/build_ffmpeg.sh): movies will be skipped")
+endif()
+
+# GS backend library: paraLLEl-GS (Vulkan compute; LGPLv3+) behind the C API of
+# port/gs_parallel/pgs_api.h, built as parallel_gs.dll / libparallel_gs.so next to the
+# executable and loaded at run time (port/ps2/gs_parallel.cpp), so it stays replaceable.
+# Needs third_party/parallel-gs (docs/building.md); without it the built-in renderer draws.
+set(IMOQ_PARALLEL_GS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/parallel-gs")
+if(EXISTS "${IMOQ_PARALLEL_GS_DIR}/gs/gs_interface.hpp")
+    option(IMOQ_PARALLEL_GS "Build the paraLLEl-GS backend library" ON)
+else()
+    set(IMOQ_PARALLEL_GS OFF)
+endif()
+if(IMOQ_PARALLEL_GS)
+    set(PARALLEL_GS_STANDALONE ON CACHE BOOL "" FORCE)
+    add_subdirectory("${IMOQ_PARALLEL_GS_DIR}" parallel-gs EXCLUDE_FROM_ALL)
+    # Everything it builds goes into a shared library: position-independent (Linux).
+    function(imoq_pic_targets dir)
+        get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(t IN LISTS targets)
+            get_target_property(type ${t} TYPE)
+            if(type MATCHES "STATIC_LIBRARY|OBJECT_LIBRARY")
+                set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+            endif()
+        endforeach()
+        get_property(subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+        foreach(d IN LISTS subdirs)
+            imoq_pic_targets("${d}")
+        endforeach()
+    endfunction()
+    imoq_pic_targets("${IMOQ_PARALLEL_GS_DIR}")
+    add_library(parallel_gs SHARED "${CMAKE_CURRENT_SOURCE_DIR}/port/gs_parallel/gs_parallel.cpp")
+    set_target_properties(parallel_gs PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "lib"
+        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(WIN32)
+        set_target_properties(parallel_gs PROPERTIES PREFIX "")
+        # Its own copy of libc++ and the unwinder, so the DLL needs nothing beside it.
+        target_link_options(parallel_gs PRIVATE -static)
+    else()
+        target_link_options(parallel_gs PRIVATE -Wl,--exclude-libs,ALL) # export only the C API
+    endif()
+    target_link_libraries(parallel_gs PRIVATE parallel-gs)
+    target_compile_options(parallel_gs PRIVATE -O2)
+endif()
+
+# ---- host backend ----
+
+# Offline VU1 interpreter benchmark and checker (tools/vu_bench/vu_bench.cpp).
+add_executable(vu_bench EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/tools/vu_bench/vu_bench.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/vu.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp")
+target_include_directories(vu_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_compile_options(vu_bench PRIVATE -O3)
+target_link_options(vu_bench PRIVATE ${IMOQ_LINK_FLAGS})
+
+# Offline check of the sound emulation (tools/audio_test/audio_test.cpp).
+add_executable(audio_test EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/tools/audio_test/audio_test.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/audio.cpp")
+target_include_directories(audio_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_compile_options(audio_test PRIVATE -O2)
+target_link_options(audio_test PRIVATE ${IMOQ_LINK_FLAGS})
+
+add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")
+target_link_libraries(imoq_host PUBLIC ps2rt)
+if(IMOQ_HOST STREQUAL "sdl")
+    find_package(SDL3 CONFIG QUIET)
+    if(NOT SDL3_FOUND)
+        if(NOT IMOQ_FETCH_SDL)
+            message(FATAL_ERROR "SDL3 not found; install it, set SDL3_DIR, or enable IMOQ_FETCH_SDL")
+        endif()
+        include(FetchContent)
+        set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+        set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SDL3
+            URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.10/SDL3-3.2.10.tar.gz
+            DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_MakeAvailable(SDL3)
+    endif()
+    target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
+
+    # Dear ImGui for the debug overlay (F1), drawn with SDL's renderer.
+    include(FetchContent)
+    FetchContent_Declare(imgui
+        URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.8.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP ON)
+    FetchContent_MakeAvailable(imgui)
+    add_library(imgui STATIC
+        "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+        "${imgui_SOURCE_DIR}/imgui_widgets.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
+    target_include_directories(imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
+    target_link_libraries(imgui PUBLIC SDL3::SDL3)
+    target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
+    target_link_libraries(imoq_host PRIVATE imgui)
+elseif(NOT IMOQ_HOST STREQUAL "headless")
+    message(FATAL_ERROR "IMOQ_HOST must be sdl or headless")
+endif()
+
+# ---- game ----
+
+add_executable(imoq "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp")
+target_link_libraries(imoq PRIVATE imoq_host ps2rt)
+if(WIN32)
+    target_link_libraries(imoq PRIVATE winmm) # timeBeginPeriod
+endif()
+target_link_options(imoq PRIVATE ${IMOQ_LINK_FLAGS})
+if(TARGET imoq_mpeg)
+    add_dependencies(imoq imoq_mpeg) # loaded at run time, built with the game
+endif()
+if(TARGET parallel_gs)
+    add_dependencies(imoq parallel_gs) # loaded at run time, built with the game
+endif()
+
+if(IMOQ_BUILD_GAME)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/units.py" --paths-only "${IMOQ_DECOMP}"
+        OUTPUT_VARIABLE IMOQ_UNITS
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    string(REPLACE "\n" ";" IMOQ_UNITS "${IMOQ_UNITS}")
+    set(IMOQ_GAME_SOURCES)
+    foreach(unit IN LISTS IMOQ_UNITS)
+        list(APPEND IMOQ_GAME_SOURCES "${IMOQ_DECOMP}/src/${unit}")
+        # As the decomp's configure.py: game C++ units see the engine headers of
+        # include/prefix.pch (retail's precompiled header), except libcc3d.
+        if(unit MATCHES "\\.cpp$" AND NOT unit STREQUAL "system/libcc3d.cpp")
+            set_property(SOURCE "${IMOQ_DECOMP}/src/${unit}" APPEND PROPERTY COMPILE_OPTIONS
+                -include "${IMOQ_DECOMP}/include/prefix.pch")
+        endif()
+    endforeach()
+    # Absolute symbols the decomp's linker defines from config/*.imports.txt (VU microprogram
+    # entry points: the code uses their addresses as VU micro memory offsets).
+    set(IMOQ_IMPORTS_SRC "${CMAKE_CURRENT_BINARY_DIR}/game_imports.cpp")
+    set(IMOQ_IMPORTS_TEXT "// Generated from IMOQ_Decomp/config/*.imports.txt by CMakeLists.txt.\n__asm__(\n")
+    foreach(imports "${IMOQ_DECOMP}/config/main.imports.txt" "${IMOQ_DECOMP}/config/gcmn/gcmn.imports.txt")
+        if(EXISTS "${imports}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${imports}")
+            file(STRINGS "${imports}" import_lines REGEX "^[A-Za-z_][A-Za-z0-9_]* = 0x[0-9A-Fa-f]+;")
+            foreach(line IN LISTS import_lines)
+                string(REGEX REPLACE "^([A-Za-z_][A-Za-z0-9_]*) = (0x[0-9A-Fa-f]+);.*" "\\1;\\2" pair "${line}")
+                list(GET pair 0 sym)
+                list(GET pair 1 value)
+                string(APPEND IMOQ_IMPORTS_TEXT "    \".globl ${sym}\\n.set ${sym}, ${value}\\n\"\n")
+            endforeach()
+        endif()
+    endforeach()
+    string(APPEND IMOQ_IMPORTS_TEXT ");\n")
+    file(CONFIGURE OUTPUT "${IMOQ_IMPORTS_SRC}" CONTENT "${IMOQ_IMPORTS_TEXT}" @ONLY)
+    list(APPEND IMOQ_GAME_SOURCES "${IMOQ_IMPORTS_SRC}")
+    # Port-side game code, compiled like the game's own units (port/game/).
+    file(GLOB IMOQ_GAME_GLUE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/game/*.cpp")
+    list(APPEND IMOQ_GAME_SOURCES ${IMOQ_GAME_GLUE})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${IMOQ_DECOMP}/config/main.yaml" "${IMOQ_DECOMP}/config/gcmn/gcmn.yaml"
+        "${IMOQ_DECOMP}/config/demo/demo.yaml" "${IMOQ_DECOMP}/config/desktop/desktop.yaml"
+        "${IMOQ_DECOMP}/config/toppage/toppage.yaml")
+
+    add_library(imoq_game OBJECT ${IMOQ_GAME_SOURCES})
+    target_compile_options(imoq_game PRIVATE
+        ${IMOQ_QUOTE_INCLUDES}
+        "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/pc_prelude.h\""
+        $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti>
+        # MWCC semantics the game relies on: member calls through null pointers
+        # (noteRoot->DelAll() with noteRoot == 0), wrapping signed arithmetic.
+        -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv
+        -w)
+    # The game's main() becomes the EE main thread's entry point.
+    set_source_files_properties("${IMOQ_DECOMP}/src/system/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=ps2_game_main")
+    # The linker defines its own _end (the end of the host image); the heap sizing in
+    # ccHeap::InitFirst (sysmem.cpp, built inside system.cpp) reads the PS2 link's _end, provided as ps2_end.
+    set_source_files_properties("${IMOQ_DECOMP}/src/system/system.cpp" PROPERTIES COMPILE_DEFINITIONS "_end=ps2_end")
+    target_sources(imoq PRIVATE $<TARGET_OBJECTS:imoq_game>)
+    target_compile_definitions(imoq PRIVATE IMOQ_BUILD_GAME)
+else()
+    target_sources(imoq PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/selftest.cpp")
+    target_compile_options(imoq PRIVATE ${IMOQ_QUOTE_INCLUDES})
+endif()
+
+# ---- tests ----
+
+enable_testing()
+if(NOT IMOQ_BUILD_GAME)
+    add_test(NAME selftest COMMAND imoq --frames 600)
+    set_tests_properties(selftest PROPERTIES ENVIRONMENT "IMOQ_SELFTEST_EXIT=30" TIMEOUT 30)
+endif()

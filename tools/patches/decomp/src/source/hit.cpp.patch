@@ -1,0 +1,20 @@
+diff --git a/src/source/hit.cpp b/src/source/hit.cpp
+index 160af94e..fa0d0c08 100644
+--- a/src/source/hit.cpp
++++ b/src/source/hit.cpp
+@@ -1,5 +1,6 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\hit.cpp"
+ #include "libvu0.h"
++#include "portability.h"
+ #include "source/hit.h"
+ #include "source/mother.h"
+ #include "source/player.h"
+@@ -60,7 +61,7 @@ float ccLandHitCheck(float* pos, unsigned int mask)
+                 }
+ 
+                 sceVu0CopyVector(hitResultNearest.cp, sp->mesh);
+-                __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(hitResultNearest.nv));
++                VU_STORE_VF0(hitResultNearest.nv);
+                 hitResultNearest.nv[2] = 1.0f;
+                 hitResultNearest.dist = 0.0f;
+                 hitResultNearest.model = 0;

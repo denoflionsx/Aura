@@ -1,0 +1,13 @@
+diff --git a/include/source/area06.h b/include/source/area06.h
+index ae8e5a36..c20ef261 100644
+--- a/include/source/area06.h
++++ b/include/source/area06.h
+@@ -27,6 +27,8 @@ public:
+     void DrawFloor();
+     void Draw();
+ }; /* size 0x270 */
++#ifndef PC_PORT
+ typedef char check_size_EVENTAREA06[sizeof(EVENTAREA06) == 0x270 ? 1 : -1];
++#endif
+ 
+ #endif

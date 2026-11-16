@@ -1,0 +1,191 @@
+diff --git a/src/system/libcc3d.cpp b/src/system/libcc3d.cpp
+index 251f93c3..e49697bb 100644
+--- a/src/system/libcc3d.cpp
++++ b/src/system/libcc3d.cpp
+@@ -7,6 +7,7 @@
+ #include "cchalt.h"
+ #include "libvu0.h"
+ #include "math.h"
++#include "portability.h"
+ #include "system/syshelper.h"
+ #include "system/anmctrl.h"
+ #include "system/libcc3d.h"
+@@ -801,6 +802,36 @@ void ccCoord::SetMatrix_PosRotZYX(float* pos, float* rot)
+ // Rebuilds stale matrices root-down; VI1 stacks parents, VI2 marks the topmost stale
+ void ccCoord::_SetLWMatrix()
+ {
++#ifdef PC_PORT
++    // The VU0 walk in C++: the chain fits VU0 data memory, so it is at most 254 frames deep.
++    ccCoord* chain[254];
++    ccCoord* c;
++    ccCoord* parent;
++    int n;
++    int top;
++    int i;
++
++    n = 0;
++    top = 0;
++    for (c = this; c && n < 254; c = c->parent) {
++        if (c->matCalcSW) {
++            top = n;
++        }
++        chain[n++] = c;
++    }
++    parent = chain[top]->parent;
++    for (i = top; i >= 0; i--) {
++        c = chain[i];
++        if (parent) {
++            sceVu0MulMatrix(c->lwMatrix, parent->lwMatrix, c->matrix);
++        }
++        else {
++            sceVu0CopyMatrix(c->lwMatrix, c->matrix);
++        }
++        c->matCalcSW = 0;
++        parent = c;
++    }
++#else
+     asm {
+         .set noreorder
+         viaddi vi1, vi0, 1
+@@ -874,6 +905,7 @@ void ccCoord::_SetLWMatrix()
+         nop
+         nop
+     }
++#endif
+ }
+ // World transparency through the parent chain; refreshes stale links
+ float ccCoord::_GetTransparency()
+@@ -2039,7 +2071,7 @@ inline float Itof0(int i)
+ {
+     float f;
+ 
+-    __asm__ volatile("qmtc2.ni %1, $vf1; vitof0.x $vf1, $vf1; qmfc2.ni %0, $vf1" : "=r"(f) : "r"(i));
++    VU_ITOF0(f, i);
+     return f;
+ }
+ 
+@@ -2047,7 +2079,7 @@ inline int Ftoi0(float f)
+ {
+     int i;
+ 
+-    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi0.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(i) : "r"(f));
++    VU_FTOI0(i, f);
+     return i;
+ }
+ 
+@@ -2164,17 +2196,70 @@ void ccMorpher::Modify(ccDrawModelParam* param)
+                 frate = tbl[i].rate;
+ 
+                 // 4.12 fixed-point rate in three halfwords
++#ifdef PC_PORT
++                {
++                    // Same bits as the VU sequence: the converted rate in the low word and the float's
++                    // sign extension (as mfc1 leaves it) in the high word, then replicated by halfword.
++                    union {
++                        float f;
++                        int i;
++                    } bits;
++                    u_long r;
++
++                    bits.f = frate;
++                    r = (unsigned int)pc_vu_ftoi(frate, 4096.0f) | ((u_long)(unsigned int)(bits.i >> 31) << 32);
++                    lrate = (((r << 16) | r) << 16) | r;
++                }
++#else
+                 __asm__ volatile(
+                     "qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll $t0, %0, 16; or $t0, $t0, %0; dsll $t0, $t0, 16; or %0, $t0, %0"
+                     : "=r"(lrate)
+                     : "r"(frate)
+                     : "t0"
+                 );
++#endif
+                 s->tbl[i].rate = lrate;
+             }
+         }
+     }
+ 
++#ifdef PC_PORT
++    {
++        // The MMI loop in C++. Per vertex, over all targets: accumulate the halfword difference
++        // (target - base) times the rate in 32-bit lanes, then shift down 12 bits and add the base
++        // with signed saturation. Each target's vertex pointer advances as in the loop.
++        int j;
++        int t;
++        int k;
++
++        for (j = 0; j < vnum; j++, v0++, v1++) {
++            signed short base[3] = { v0->x, v0->y, v0->z };
++            unsigned int acc[3] = { 0, 0, 0 };
++            signed short out[3];
++
++            for (t = 0; t < num; t++) {
++                ccModelDmaVertex* tv = s->tbl[t].vertex;
++                signed short target[3] = { tv->x, tv->y, tv->z };
++
++                for (k = 0; k < 3; k++) {
++                    signed short d = (signed short)(target[k] - base[k]);
++                    signed short rate = (signed short)(s->tbl[t].rate >> (16 * k));
++
++                    acc[k] += (unsigned int)(d * rate);
++                }
++                s->tbl[t].vertex = tv + 1;
++            }
++            for (k = 0; k < 3; k++) {
++                int sum = (signed short)((int)acc[k] >> 12) + base[k];
++
++                out[k] = (signed short)(sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum);
++            }
++            v1->x = out[0];
++            v1->y = out[1];
++            v1->z = out[2];
++        }
++    }
++#else
+     // Operands bind v0/v1; bare names would be registers
+     __asm__ volatile(
+         ".set noreorder; \
+@@ -2219,6 +2304,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
+         : "r"(vnum), "r"(num), "r"(s)
+         : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "memory"
+     );
++#endif
+     ccSys->spadAdrs = (upointer)s;
+ }
+ 
+@@ -3779,6 +3865,18 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
+ 
+     return &pk->nextTag;
+ }
++#ifdef PC_PORT
++// Provided by the PC port: runs the VU0 microprogram at func (micro address / 8) on these inputs.
++extern "C" int PC_VU0CheckBoundingBox(
++    float vec[][4],
++    float clipMin[4],
++    float clipMax[4],
++    float scissorMin[4],
++    float scissorMax[4],
++    float localScreen[][4],
++    int func
++);
++#endif
+ // func is the VU0 microprogram address; VI1 returns visibility
+ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4], int func)
+ {
+@@ -3792,6 +3890,9 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
+     scissorMin = &view->bboxClipMin;
+     clipMax = &view->clipMax;
+     clipMin = &view->clipMin;
++#ifdef PC_PORT
++    res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, *scissorMin, *scissorMax, localScreen, func);
++#else
+     asm {
+         .set noreorder
+     wait0:
+@@ -3832,6 +3933,7 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
+         vnop
+         cfc2.ni res, vi1
+     }
++#endif
+     return res;
+ }
+ // Steps past the tag's payload, if it has one

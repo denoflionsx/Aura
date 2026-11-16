@@ -1,0 +1,13 @@
+diff --git a/include/source/town01.h b/include/source/town01.h
+index d387439d..df0153c2 100644
+--- a/include/source/town01.h
++++ b/include/source/town01.h
+@@ -25,6 +25,8 @@ public:
+     void DrawObj2(float* camPos);
+     void DrawFloor(float* camPos);
+ };
++#ifndef PC_PORT
+ typedef char check_size_ROOTTOWN01[sizeof(ROOTTOWN01) == 0x220 ? 1 : -1];
++#endif
+ 
+ #endif

@@ -1,0 +1,369 @@
+diff --git a/gs/gs_interface.cpp b/gs/gs_interface.cpp
+index ea00016..86cd492 100644
+--- a/gs/gs_interface.cpp
++++ b/gs/gs_interface.cpp
+@@ -2697,8 +2697,11 @@ void GSInterface::drawing_kick_append()
+ 	{
+ 		prim_attr.state |= 1u << STATE_BIT_PARALLELOGRAM;
+ 		prim_attr.state |= 1u << STATE_BIT_SPRITE;
+-		prim_attr.state |= 1u << STATE_BIT_SNAP_RASTER;
+-		prim_attr.state |= 1u << STATE_BIT_SNAP_ATTRIBUTE;
++		if (!hacks.supersample_sprites)
++		{
++			prim_attr.state |= 1u << STATE_BIT_SNAP_RASTER;
++			prim_attr.state |= 1u << STATE_BIT_SNAP_ATTRIBUTE;
++		}
+ 		prim_attr.state &= ~(1u << STATE_BIT_MULTISAMPLE);
+ 	}
+ 	else if (is_line)
+@@ -4264,6 +4267,16 @@ const void *GSInterface::map_vram_read(size_t offset, size_t size)
+ 	return static_cast<const uint8_t *>(renderer.begin_host_vram_access()) + offset;
+ }
+ 
++void GSInterface::wait_pipeline_precompilation(bool hints_only)
++{
++	renderer.wait_compilation_tasks(hints_only);
++}
++
++size_t GSInterface::get_pipeline_hints(std::vector<uint32_t> &words) const
++{
++	return renderer.get_pipeline_hints(words);
++}
++
+ void GSInterface::flush()
+ {
+ 	flush_pending_transfer(true);
+diff --git a/gs/gs_interface.hpp b/gs/gs_interface.hpp
+index 9f05da8..b24cc6f 100644
+--- a/gs/gs_interface.hpp
++++ b/gs/gs_interface.hpp
+@@ -204,6 +204,10 @@ struct GSOptions
+ 	bool dynamic_super_sampling = false; // If super sampling rate can be toggled in-flight.
+ 	bool ordered_super_sampling = true; // Prefers ordered grid. Aids debugging.
+ 	bool super_sampled_textures = false;
++	// Pipeline hints (GSInterface::get_pipeline_hints of an earlier run): compiled first, as
++	// their own group (wait_pipeline_precompilation(true) waits for just them).
++	const uint32_t *pipeline_hints = nullptr;
++	size_t pipeline_hint_words = 0;
+ };
+ 
+ // Pragmatic hacks which may or may not be useful.
+@@ -234,6 +238,11 @@ struct Hacks
+ 	// Can squeeze out more performance on lower powered devices in some cases
+ 	// where games abuse the GS's fill rate for e.g. ridiculously expensive fogging effects.
+ 	bool allow_blend_demote = false;
++
++	// Sprites are normally rasterized single-sampled, with attributes on the native pixel grid,
++	// which keeps UI crisp. When 2D is drawn scaled down horizontally (a widescreen layout), that
++	// drops texel columns (letters lose strokes); super-sampling sprites keeps them.
++	bool supersample_sprites = false;
+ };
+ 
+ class SignalInterface
+@@ -283,6 +292,12 @@ public:
+ 	const void *map_vram_read(size_t offset, size_t size);
+ 
+ 	void flush();
++	// Blocks until the shader variants precompiled in the background at init() are built;
++	// with hints_only, just those from GSOptions::pipeline_hints.
++	void wait_pipeline_precompilation(bool hints_only = false);
++	// Compute pipelines that had to be compiled while rendering (stalls), as hint words for
++	// GSOptions::pipeline_hints of a later run. Returns the count recorded so far.
++	size_t get_pipeline_hints(std::vector<uint32_t> &words) const;
+ 
+ 	void clobber_register_state();
+ 
+diff --git a/gs/gs_renderer.cpp b/gs/gs_renderer.cpp
+index dbe032d..d26789c 100644
+--- a/gs/gs_renderer.cpp
++++ b/gs/gs_renderer.cpp
+@@ -429,12 +429,113 @@ void GSRenderer::init_vram(const GSOptions &options)
+ void GSRenderer::drain_compilation_tasks()
+ {
+ 	compilation_tasks_active = false;
++	for (auto &task : hint_compilation_tasks)
++		if (task.valid())
++			task.get();
++	hint_compilation_tasks.clear();
+ 	for (auto &task : compilation_tasks)
+ 		if (task.valid())
+ 			task.get();
+ 	compilation_tasks.clear();
+ }
+ 
++// The renderer whose stalled compiles are recorded as pipeline hints (one at a time).
++static GSRenderer *hint_recorder;
++
++void GSRenderer::wait_compilation_tasks(bool hints_only)
++{
++	for (auto &task : hint_compilation_tasks)
++		if (task.valid())
++			task.wait();
++	if (hints_only)
++		return;
++	for (auto &task : compilation_tasks)
++		if (task.valid())
++			task.wait();
++}
++
++uint32_t GSRenderer::program_id(const Vulkan::Program *program) const
++{
++	const Vulkan::Program *programs[] = {
++		shaders.binning, shaders.upload[0], shaders.upload[1], shaders.clut_write, shaders.vram_copy,
++		shaders.triangle_setup, shaders.single_sample_heuristic, shaders.ubershader[0][0], shaders.ubershader[0][1],
++		shaders.ubershader[1][0], shaders.ubershader[1][1], shaders.extwrite, shaders.qword_clear, shaders.sampler_feedback,
++	};
++	for (uint32_t i = 0; i < sizeof(programs) / sizeof(programs[0]); i++)
++		if (programs[i] && programs[i] == program)
++			return i + 1;
++	return 0;
++}
++
++Vulkan::Program *GSRenderer::program_from_id(uint32_t id) const
++{
++	Vulkan::Program *programs[] = {
++		shaders.binning, shaders.upload[0], shaders.upload[1], shaders.clut_write, shaders.vram_copy,
++		shaders.triangle_setup, shaders.single_sample_heuristic, shaders.ubershader[0][0], shaders.ubershader[0][1],
++		shaders.ubershader[1][0], shaders.ubershader[1][1], shaders.extwrite, shaders.qword_clear, shaders.sampler_feedback,
++	};
++	return id >= 1 && id <= sizeof(programs) / sizeof(programs[0]) ? programs[id - 1] : nullptr;
++}
++
++// Hint words: program id, spec constant mask, 8 spec constants, subgroup state, robustness.
++void GSRenderer::record_pipeline_hint(const Vulkan::DeferredPipelineCompile &compile)
++{
++	uint32_t id = program_id(compile.program);
++	if (!id)
++		return;
++	auto &st = compile.static_state.state;
++	auto &ps = compile.potential_static_state;
++	uint32_t hint[kPipelineHintWords] = {};
++	hint[0] = id;
++	hint[1] = ps.spec_constant_mask;
++	for (int i = 0; i < 8; i++)
++		hint[2 + i] = (ps.spec_constant_mask & (1u << i)) ? ps.spec_constants[i] : 0;
++	hint[10] = st.subgroup_control_size | (st.subgroup_full_group << 1) |
++	           (st.subgroup_minimum_size_log2 << 8) | (st.subgroup_maximum_size_log2 << 16);
++	hint[11] = st.robustness;
++	std::lock_guard<std::mutex> holder{pipeline_hint_lock};
++	for (size_t i = 0; i + kPipelineHintWords <= recorded_pipeline_hints.size(); i += kPipelineHintWords)
++		if (memcmp(&recorded_pipeline_hints[i], hint, sizeof(hint)) == 0)
++			return;
++	recorded_pipeline_hints.insert(recorded_pipeline_hints.end(), hint, hint + kPipelineHintWords);
++}
++
++size_t GSRenderer::get_pipeline_hints(std::vector<uint32_t> &words) const
++{
++	std::lock_guard<std::mutex> holder{pipeline_hint_lock};
++	words = recorded_pipeline_hints;
++	return words.size() / kPipelineHintWords;
++}
++
++// Rebuilds a hinted pipeline's state the way the renderer sets it, so the hash matches.
++bool GSRenderer::deferred_from_hint(const uint32_t *hint, Vulkan::DeferredPipelineCompile &deferred)
++{
++	auto *program = program_from_id(hint[0]);
++	if (!program)
++		return false;
++	auto cmd = device->request_command_buffer();
++	cmd->set_program(program);
++	cmd->set_specialization_constant_mask(hint[1] & 0xff);
++	for (uint32_t i = 0; i < 8; i++)
++		if (hint[1] & (1u << i))
++			cmd->set_specialization_constant(i, hint[2 + i]);
++	if (hint[10] & 1)
++	{
++		uint32_t lo = (hint[10] >> 8) & 0xff, hi = (hint[10] >> 16) & 0xff;
++		if (!device->supports_subgroup_size_log2((hint[10] >> 1) & 1, lo, hi))
++		{
++			device->submit_discard(cmd);
++			return false;
++		}
++		cmd->enable_subgroup_size_control(true);
++		cmd->set_subgroup_size_log2((hint[10] >> 1) & 1, lo, hi);
++	}
++	cmd->set_robustness(hint[11] != 0);
++	cmd->extract_pipeline_state(deferred);
++	device->submit_discard(cmd);
++	return true;
++}
++
+ void GSRenderer::drain_compilation_tasks_nonblock()
+ {
+ 	auto itr = std::remove_if(compilation_tasks.begin(), compilation_tasks.end(), [](std::future<void> &fut) {
+@@ -454,7 +555,7 @@ bool GSRenderer::can_potentially_super_sample() const
+ 	return buffers.gpu->get_create_info().size > vram_size * 2;
+ }
+ 
+-void GSRenderer::kick_compilation_tasks()
++void GSRenderer::kick_compilation_tasks(const GSOptions &options)
+ {
+ 	const char *env = getenv("PGS_SKIP_COMPILATION_TASKS");
+ 	if (env && strcmp(env, "1") == 0)
+@@ -464,8 +565,52 @@ void GSRenderer::kick_compilation_tasks()
+ 	}
+ 
+ 	// Pre-prime all potential shader variants early.
+-	std::vector<Vulkan::DeferredPipelineCompile> tasks;
++	// The plain ubershader variants (no AA1, scan mask or feedback) at the sampling rates in
++	// use are queued first, then the other programs, then the rare variants. Without
++	// dynamic super-sampling, only the configured rate (and 1x) is primed.
++	std::vector<Vulkan::DeferredPipelineCompile> tasks, ubershader_rare;
+ 	compilation_tasks_active = true;
++	size_t target_threads = std::max<size_t>(1, (std::thread::hardware_concurrency() + 1) / 2);
++
++	// Hinted pipelines (ones an earlier run had to compile while rendering) go first, as their
++	// own group, spread over the threads.
++	{
++		std::vector<std::vector<Vulkan::DeferredPipelineCompile>> per_thread(target_threads);
++		size_t n = 0;
++		for (size_t i = 0; i + kPipelineHintWords <= options.pipeline_hint_words; i += kPipelineHintWords)
++		{
++			Vulkan::DeferredPipelineCompile deferred = {};
++			if (deferred_from_hint(options.pipeline_hints + i, deferred))
++				per_thread[n++ % target_threads].push_back(deferred);
++		}
++		for (auto &list : per_thread)
++		{
++			if (list.empty())
++				continue;
++			hint_compilation_tasks.push_back(std::async(std::launch::async, [this, moved = std::move(list)]() {
++				Util::register_thread_index(0);
++				for (auto &task : moved)
++				{
++					if (!compilation_tasks_active)
++						break;
++					Vulkan::CommandBuffer::build_compute_pipeline(device, task, Vulkan::CommandBuffer::CompileMode::AsyncThread);
++				}
++			}));
++		}
++	}
++
++	auto rate_in_use = [&](uint32_t sample_x, uint32_t sample_y) -> bool {
++		if (options.dynamic_super_sampling || (sample_x == 0 && sample_y == 0))
++			return true;
++		switch (options.super_sampling)
++		{
++		case SuperSampling::X2: return sample_x == 0 && sample_y == 1;
++		case SuperSampling::X4: return options.ordered_super_sampling ? (sample_x == 1 && sample_y == 1) : (sample_x == 0 && sample_y == 2);
++		case SuperSampling::X8: return sample_x == 1 && sample_y == 2;
++		case SuperSampling::X16: return options.ordered_super_sampling ? (sample_x == 2 && sample_y == 2) : (sample_x == 1 && sample_y == 3);
++		default: return false;
++		}
++	};
+ 
+ 	{
+ 		auto cmd = device->request_command_buffer();
+@@ -548,6 +693,9 @@ void GSRenderer::kick_compilation_tasks()
+ 				{
+ 					for (auto &rates : sampling_rates)
+ 					{
++						if (!rate_in_use(rates.sample_x, rates.sample_y))
++							continue;
++						auto &queue = flags == 0 ? tasks : ubershader_rare;
+ 						for (auto &feedback : feedbacks)
+ 						{
+ 							if ((flags & VARIANT_FLAG_FEEDBACK_BIT) != 0)
+@@ -570,14 +718,14 @@ void GSRenderer::kick_compilation_tasks()
+ 									flags | (rates.sample_y ? VARIANT_FLAG_HAS_SUPER_SAMPLE_REFERENCE_BIT : 0);
+ 							cmd->set_specialization_constant(5, active_flags);
+ 							cmd->extract_pipeline_state(deferred);
+-							tasks.push_back(deferred);
++							queue.push_back(deferred);
+ 
+ 							if (rates.sample_y != 0)
+ 							{
+ 								active_flags |= VARIANT_FLAG_HAS_TEXTURE_ARRAY_BIT;
+ 								cmd->set_specialization_constant(5, active_flags);
+ 								cmd->extract_pipeline_state(deferred);
+-								tasks.push_back(deferred);
++								queue.push_back(deferred);
+ 							}
+ 
+ 							if (rates.sample_x == 0 && rates.sample_y == 0 && can_potentially_super_sample())
+@@ -585,7 +733,7 @@ void GSRenderer::kick_compilation_tasks()
+ 								cmd->set_specialization_constant(
+ 									5, flags | VARIANT_FLAG_HAS_SUPER_SAMPLE_REFERENCE_BIT);
+ 								cmd->extract_pipeline_state(deferred);
+-								tasks.push_back(deferred);
++								queue.push_back(deferred);
+ 							}
+ 						}
+ 					}
+@@ -724,16 +872,14 @@ void GSRenderer::kick_compilation_tasks()
+ 		device->submit_discard(cmd);
+ 	}
+ 
+-	size_t num_tasks = tasks.size();
+-	size_t target_threads = (std::thread::hardware_concurrency() + 1) / 2;
+-	size_t tasks_per_thread = num_tasks / target_threads;
++	tasks.insert(tasks.end(), ubershader_rare.begin(), ubershader_rare.end());
+ 
+ 	for (size_t thread_index = 0; thread_index < target_threads; thread_index++)
+ 	{
+-		std::vector<Vulkan::DeferredPipelineCompile> deferred(
+-			tasks.data() + thread_index * tasks_per_thread,
+-			tasks.data() + std::min<size_t>((thread_index + 1) * tasks_per_thread, tasks.size())
+-		);
++		// Round-robin, so every thread starts on the first (most needed) tasks.
++		std::vector<Vulkan::DeferredPipelineCompile> deferred;
++		for (size_t i = thread_index; i < tasks.size(); i += target_threads)
++			deferred.push_back(tasks[i]);
+ 
+ 		auto async_task = std::async(std::launch::async, [this, moved_tasks = std::move(deferred)]()
+ 		{
+@@ -844,7 +990,12 @@ bool GSRenderer::init(Vulkan::Device *device_, const GSOptions &options)
+ 	descriptor_timeline = device->request_semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
+ 	init_luts();
+ 
+-	kick_compilation_tasks();
++	kick_compilation_tasks(options);
++	hint_recorder = this;
++	Vulkan::sync_compute_compile_hook = [](const Vulkan::DeferredPipelineCompile &compile) {
++		if (hint_recorder)
++			hint_recorder->record_pipeline_hint(compile);
++	};
+ 
+ 	// Reserve 1/3 of our budget to slab-allocate image handles.
+ 	Vulkan::HeapBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
+@@ -1036,6 +1187,11 @@ GSRenderer::~GSRenderer()
+ 	// Need to get rid of any command buffer handles at the very least. Otherwise, we deadlock the device.
+ 	flush_submit(0);
+ 	drain_compilation_tasks();
++	if (hint_recorder == this)
++	{
++		hint_recorder = nullptr;
++		Vulkan::sync_compute_compile_hook = nullptr;
++	}
+ 
+ 	{
+ 		std::lock_guard<std::mutex> holder{timeline_lock};
+diff --git a/gs/gs_renderer.hpp b/gs/gs_renderer.hpp
+index d9acc50..4575499 100644
+--- a/gs/gs_renderer.hpp
++++ b/gs/gs_renderer.hpp
+@@ -542,8 +542,23 @@ private:
+ 	Vulkan::Program *weave_quad = nullptr;
+ 
+ 	void drain_compilation_tasks();
++public:
++	// Blocks until the background shader precompilation has finished (it keeps running).
++	void wait_compilation_tasks(bool hints_only);
++	size_t get_pipeline_hints(std::vector<uint32_t> &words) const;
++private:
++	// Pipeline hints: a compute pipeline as the program and the state that selects its
++	// variant, kPipelineHintWords words each (see pipeline_hint_from / prime_pipeline_hint).
++	enum { kPipelineHintWords = 12 };
++	uint32_t program_id(const Vulkan::Program *program) const;
++	Vulkan::Program *program_from_id(uint32_t id) const;
++	void record_pipeline_hint(const Vulkan::DeferredPipelineCompile &compile);
++	bool deferred_from_hint(const uint32_t *hint, Vulkan::DeferredPipelineCompile &deferred);
++	mutable std::mutex pipeline_hint_lock;
++	std::vector<uint32_t> recorded_pipeline_hints;
++	std::vector<std::future<void>> hint_compilation_tasks;
+ 	void drain_compilation_tasks_nonblock();
+-	void kick_compilation_tasks();
++	void kick_compilation_tasks(const GSOptions &options);
+ 	std::atomic_bool compilation_tasks_active;
+ 	std::vector<std::future<void>> compilation_tasks;
+ 

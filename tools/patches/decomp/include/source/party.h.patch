@@ -1,0 +1,14 @@
+diff --git a/include/source/party.h b/include/source/party.h
+index 648fabcb..3cc3d5da 100644
+--- a/include/source/party.h
++++ b/include/source/party.h
+@@ -28,7 +28,9 @@ public:
+     int CheckMemberID(int spcID);
+     int CheckAnnihilation();
+ }; /* size 0x1c */
++#ifndef PC_PORT
+ typedef char check_size_ccParty[sizeof(ccParty) == 0x1c ? 1 : -1];
++#endif
+ 
+ extern ccParty ccPartyManager;
+ 

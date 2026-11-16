@@ -1,0 +1,31 @@
+diff --git a/src/source/enemyG.cpp b/src/source/enemyG.cpp
+index 67e2d48a..4e5f5c94 100644
+--- a/src/source/enemyG.cpp
++++ b/src/source/enemyG.cpp
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\enemyG.cpp"
+ #include "math.h"
+ #include "include_asm.h"
++#include "portability.h"
+ #include "source/calc.h"
+ #include "source/enemy.h"
+ #include "source/enesub.h"
+@@ -45,7 +46,9 @@ public:
+     void exclusive();
+     void note(ccAnmNote* note);
+ }; /* size 0x380 */
++#ifndef PC_PORT
+ typedef char check_size_ccEnemyG[sizeof(ccEnemyG) == 0x380 ? 1 : -1];
++#endif
+ 
+ static const float sPi = 3.1415927f;
+ 
+@@ -181,7 +184,7 @@ ccEnemyG::ccEnemyG(ccEntry* ent)
+     goldParam[0] = goldParam[1] = goldParam[2] = goldParam[3] = 0;
+     goldDirc = goldRotate = goldSpeed = goldAccel = 0.0f;
+     goldEscCnt = 0;
+-    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(goldEscPos));
++    VU_STORE_VF0(goldEscPos);
+     switch (eneId) {
+     case 129:
+         eneType = 0;

@@ -1,0 +1,62 @@
+diff --git a/include/source/book.h b/include/source/book.h
+index 34e16220..2196f274 100644
+--- a/include/source/book.h
++++ b/include/source/book.h
+@@ -20,14 +20,18 @@ public:
+     /* 0x70 */ int partyTime;
+     /* 0x74 */ int present;
+ }; /* size 0x78 */
++#ifndef PC_PORT
+ typedef char check_size_CHARINFO[sizeof(CHARINFO) == 0x78 ? 1 : -1];
++#endif
+ 
+ class ENEMYINFO {
+ public:
+     /* 0x00 */ char name[32];
+     /* 0x20 */ int killCnt;
+ }; /* size 0x24 */
++#ifndef PC_PORT
+ typedef char check_size_ENEMYINFO[sizeof(ENEMYINFO) == 0x24 ? 1 : -1];
++#endif
+ 
+ class BOOKITEM {
+ public:
+@@ -35,14 +39,18 @@ public:
+     /* 0x04 */ int category;
+     /* 0x08 */ int item;
+ }; /* size 0xC */
++#ifndef PC_PORT
+ typedef char check_size_BOOKITEM[sizeof(BOOKITEM) == 0xC ? 1 : -1];
++#endif
+ 
+ class BOOKITEMDATA {
+ public:
+     /* 0x00 */ int category;
+     /* 0x04 */ int item;
+ }; /* size 0x8 */
++#ifndef PC_PORT
+ typedef char check_size_BOOKITEMDATA[sizeof(BOOKITEMDATA) == 0x8 ? 1 : -1];
++#endif
+ 
+ class SCROLL_INFO {
+ public:
+@@ -52,7 +60,9 @@ public:
+     /* 0x0C */ int allIndex;
+     /* 0x10 */ int pageTop;
+ }; /* size 0x14 */
++#ifndef PC_PORT
+ typedef char check_size_SCROLL_INFO[sizeof(SCROLL_INFO) == 0x14 ? 1 : -1];
++#endif
+ 
+ class BOOK {
+ public:
+@@ -136,7 +146,9 @@ public:
+     void Disp07();
+     void Disp08();
+ }; /* size 0x4D24 */
++#ifndef PC_PORT
+ typedef char check_size_BOOK[sizeof(BOOK) == 0x4D24 ? 1 : -1];
++#endif
+ 
+ extern BOOK* book;
+ 

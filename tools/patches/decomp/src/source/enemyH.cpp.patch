@@ -1,0 +1,14 @@
+diff --git a/src/source/enemyH.cpp b/src/source/enemyH.cpp
+index c21fa3a8..9b918e57 100644
+--- a/src/source/enemyH.cpp
++++ b/src/source/enemyH.cpp
+@@ -19,7 +19,9 @@ public:
+     void exclEHK();
+     void note(ccAnmNote* note);
+ }; /* size 0x350 */
++#ifndef PC_PORT
+ typedef char check_size_ccEnemyH[sizeof(ccEnemyH) == 0x350 ? 1 : -1];
++#endif
+ 
+ char ehx1AnmTbl[11][30] = {
+     "ANM_ehx1atc0", "", "", "", "", "", "ANM_ehx1nut0", "ANM_ehx1mov0", "ANM_ehx1dmg0", "ANM_ehx1dmg1", "ANM_ehx1dwn0",

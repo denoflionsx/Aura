@@ -1,0 +1,51 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}"
+        },
+        {
+            "name": "linux",
+            "displayName": "Linux x64 (clang, SDL3)",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++"
+            }
+        },
+        {
+            "name": "linux-headless",
+            "displayName": "Linux x64 (clang, no window)",
+            "inherits": "linux",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
+            "name": "windows",
+            "displayName": "Windows x64 (llvm-mingw; cross from Linux/WSL or native)",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/toolchains/llvm-mingw.cmake"
+        },
+        {
+            "name": "windows-headless",
+            "displayName": "Windows x64 (llvm-mingw, no window)",
+            "inherits": "windows",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        }
+    ],
+    "buildPresets": [
+        { "name": "linux", "configurePreset": "linux" },
+        { "name": "linux-headless", "configurePreset": "linux-headless" },
+        { "name": "windows", "configurePreset": "windows" },
+        { "name": "windows-headless", "configurePreset": "windows-headless" }
+    ],
+    "testPresets": [
+        { "name": "linux-headless", "configurePreset": "linux-headless", "output": { "outputOnFailure": true } }
+    ]
+}

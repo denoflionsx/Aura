@@ -1,0 +1,14 @@
+diff --git a/include/source/merchan.h b/include/source/merchan.h
+index c1d6c865..296db8cf 100644
+--- a/include/source/merchan.h
++++ b/include/source/merchan.h
+@@ -28,7 +28,9 @@ public:
+         anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(name, 0), 0);
+     }
+ }; /* size 0x210 */
++#ifndef PC_PORT
+ typedef char check_size_ccMerchan[sizeof(ccMerchan) == 0x210 ? 1 : -1];
++#endif
+ 
+ extern float breederCamPos[][4];
+ extern float breederCamView[][4];

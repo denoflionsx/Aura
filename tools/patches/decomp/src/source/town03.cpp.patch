@@ -1,0 +1,31 @@
+diff --git a/src/source/town03.cpp b/src/source/town03.cpp
+index 1433cd4d..88958053 100644
+--- a/src/source/town03.cpp
++++ b/src/source/town03.cpp
+@@ -3,6 +3,7 @@
+ #include "include_asm.h"
+ #include "libvu0.h"
+ #include "math.h"
++#include "portability.h"
+ #include "source/calc.h"
+ #include "source/camera.h"
+ #include "source/ccSaveData.h"
+@@ -51,7 +52,9 @@ public:
+     }
+     void Move();
+ }; /* size 0xD0 */
++#ifndef PC_PORT
+ typedef char check_size_AIRSHIP[sizeof(AIRSHIP) == 0xD0 ? 1 : -1];
++#endif
+ 
+ extern STATIC_MODEL_INFO RT_MODELTABLE03[34];
+ int waterUVModifi2(ccObj* obj, float* camPos, float clp);
+@@ -69,7 +72,7 @@ inline slong Ftoi12(float f)
+ {
+     slong fixed_point;
+ 
+-    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(fixed_point) : "r"(f));
++    VU_FTOI12(fixed_point, f);
+     return fixed_point;
+ }
+ 

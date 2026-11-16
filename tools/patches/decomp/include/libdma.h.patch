@@ -1,0 +1,31 @@
+diff --git a/include/libdma.h b/include/libdma.h
+index ae9a773c..6d6e3b1d 100644
+--- a/include/libdma.h
++++ b/include/libdma.h
+@@ -2,14 +2,26 @@
+ #ifndef LIBDMA_H
+ #define LIBDMA_H
+ 
++#ifdef PC_PORT
++#include "pc_guest_ptr.h"
++#endif
++
+ #include "types.h"
+ 
+ typedef struct _sceDmaTag {
+     /* 0x00 */ unsigned short qwc;
+     /* 0x02 */ unsigned char mark;
+     /* 0x03 */ unsigned char id;
++#ifdef PC_PORT
++    /* 0x04 */ PcGuestPtr<struct _sceDmaTag> next; // the DMA controller reads a 32-bit address here
++#else
+     /* 0x04 */ struct _sceDmaTag* next;
++#endif
++#ifdef PC_PORT
++    /* 0x08 */ unsigned int p[2]; // two hardware words; values fit in 32 bits on PC too
++#else
+     /* 0x08 */ upointer p[2];
++#endif
+ } __attribute__((aligned(16))) sceDmaTag; /* size 0x10 */
+ 
+ // Declared in eeregs.h in the SDK
