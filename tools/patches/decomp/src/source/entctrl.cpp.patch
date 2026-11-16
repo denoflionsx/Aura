@@ -1,5 +1,5 @@
 diff --git a/src/source/entctrl.cpp b/src/source/entctrl.cpp
-index b06ccf69..5c74f5e4 100644
+index b06ccf69..2934b4bf 100644
 --- a/src/source/entctrl.cpp
 +++ b/src/source/entctrl.cpp
 @@ -506,7 +506,14 @@ void ccRegisterGimmick(int lid)
@@ -17,3 +17,18 @@ index b06ccf69..5c74f5e4 100644
  int ccRegisterNpcNum = -1;
  
  void ccInitRegisterNpc()
+@@ -1831,7 +1838,14 @@ void ccThDrainEnemy(void* data)
+     dirc[1] = 0.0f;
+     dirc[2] = 3.1415927f;
+     dirc[3] = 1.0f;
++#ifdef PC_PORT
++    // The menu passes cmndTarget, a ccChar*. ccEnemy has a vtable and ccChar none, so on PC the
++    // ccChar part sits after the vtable pointer (MWCC put it at the start): convert through
++    // ccChar* to apply that offset, rather than reinterpreting the address.
++    ene = (ccEnemy*)(ccChar*)ThreadParam(data, 0);
++#else
+     ene = (ccEnemy*)ThreadParam(data, 0);
++#endif
+     id = ene->eneId;
+     did = ccGetDrainId(id);
+     ent1 = &enemyTbl[id].entry;
