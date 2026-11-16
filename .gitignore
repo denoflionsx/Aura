@@ -2,6 +2,7 @@
 *.iso
 iso/
 
+# Build output and local tools
 build/
 out/
 .venv/
