@@ -1,21 +1,12 @@
 diff --git a/src/source/pgrider.cpp b/src/source/pgrider.cpp
-index 2728519a..c8de36f4 100644
+index 32a1f98c..ed2b3a06 100644
 --- a/src/source/pgrider.cpp
 +++ b/src/source/pgrider.cpp
-@@ -3,6 +3,7 @@
- #include "include_asm.h"
+@@ -2,6 +2,7 @@
+ #pragma stale_helper_args(a0, a1)
  #include "libvu0.h"
  #include "math.h"
 +#include "portability.h"
  #include "stdlib.h"
  #include "source/calc.h"
  #include "source/camera.h"
-@@ -27,7 +28,7 @@
- #include "system/system.h"
- #include "system/thread.h"
- 
--#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))
-+#define ZERO_VECTOR(v) VU_STORE_VF0(v)
- #define PI 3.1415927f
- 
- class ccPucciguso : public ccChar {

@@ -1,8 +1,8 @@
 diff --git a/include/system/cdvd.h b/include/system/cdvd.h
-index 4cd7a0d3..846f2fdc 100644
+index dbcab8f8..5e2c2774 100644
 --- a/include/system/cdvd.h
 +++ b/include/system/cdvd.h
-@@ -26,7 +26,9 @@ public:
+@@ -27,7 +27,9 @@ public:
      void StStart(unsigned int lsn);
      void StInit();
  }; /* size 0x1c4 */

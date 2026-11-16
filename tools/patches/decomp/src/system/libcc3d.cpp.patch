@@ -1,8 +1,8 @@
 diff --git a/src/system/libcc3d.cpp b/src/system/libcc3d.cpp
-index 251f93c3..e49697bb 100644
+index 0cf850d1..4ee5cac1 100644
 --- a/src/system/libcc3d.cpp
 +++ b/src/system/libcc3d.cpp
-@@ -7,6 +7,7 @@
+@@ -4,6 +4,7 @@
  #include "cchalt.h"
  #include "libvu0.h"
  #include "math.h"
@@ -10,52 +10,7 @@ index 251f93c3..e49697bb 100644
  #include "system/syshelper.h"
  #include "system/anmctrl.h"
  #include "system/libcc3d.h"
-@@ -801,6 +802,36 @@ void ccCoord::SetMatrix_PosRotZYX(float* pos, float* rot)
- // Rebuilds stale matrices root-down; VI1 stacks parents, VI2 marks the topmost stale
- void ccCoord::_SetLWMatrix()
- {
-+#ifdef PC_PORT
-+    // The VU0 walk in C++: the chain fits VU0 data memory, so it is at most 254 frames deep.
-+    ccCoord* chain[254];
-+    ccCoord* c;
-+    ccCoord* parent;
-+    int n;
-+    int top;
-+    int i;
-+
-+    n = 0;
-+    top = 0;
-+    for (c = this; c && n < 254; c = c->parent) {
-+        if (c->matCalcSW) {
-+            top = n;
-+        }
-+        chain[n++] = c;
-+    }
-+    parent = chain[top]->parent;
-+    for (i = top; i >= 0; i--) {
-+        c = chain[i];
-+        if (parent) {
-+            sceVu0MulMatrix(c->lwMatrix, parent->lwMatrix, c->matrix);
-+        }
-+        else {
-+            sceVu0CopyMatrix(c->lwMatrix, c->matrix);
-+        }
-+        c->matCalcSW = 0;
-+        parent = c;
-+    }
-+#else
-     asm {
-         .set noreorder
-         viaddi vi1, vi0, 1
-@@ -874,6 +905,7 @@ void ccCoord::_SetLWMatrix()
-         nop
-         nop
-     }
-+#endif
- }
- // World transparency through the parent chain; refreshes stale links
- float ccCoord::_GetTransparency()
-@@ -2039,7 +2071,7 @@ inline float Itof0(int i)
+@@ -2091,7 +2092,7 @@ inline float Itof0(int i)
  {
      float f;
  
@@ -64,16 +19,7 @@ index 251f93c3..e49697bb 100644
      return f;
  }
  
-@@ -2047,7 +2079,7 @@ inline int Ftoi0(float f)
- {
-     int i;
- 
--    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi0.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(i) : "r"(f));
-+    VU_FTOI0(i, f);
-     return i;
- }
- 
-@@ -2164,17 +2196,70 @@ void ccMorpher::Modify(ccDrawModelParam* param)
+@@ -2208,17 +2209,70 @@ void ccMorpher::Modify(ccDrawModelParam* param)
                  frate = tbl[i].rate;
  
                  // 4.12 fixed-point rate in three halfwords
@@ -144,7 +90,7 @@ index 251f93c3..e49697bb 100644
      // Operands bind v0/v1; bare names would be registers
      __asm__ volatile(
          ".set noreorder; \
-@@ -2219,6 +2304,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
+@@ -2263,6 +2317,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
          : "r"(vnum), "r"(num), "r"(s)
          : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "memory"
      );
@@ -152,10 +98,11 @@ index 251f93c3..e49697bb 100644
      ccSys->spadAdrs = (upointer)s;
  }
  
-@@ -3779,6 +3865,18 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
+@@ -3797,7 +3852,18 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
  
      return &pk->nextTag;
  }
+-
 +#ifdef PC_PORT
 +// Provided by the PC port: runs the VU0 microprogram at func (micro address / 8) on these inputs.
 +extern "C" int PC_VU0CheckBoundingBox(
@@ -171,21 +118,21 @@ index 251f93c3..e49697bb 100644
  // func is the VU0 microprogram address; VI1 returns visibility
  int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4], int func)
  {
-@@ -3792,6 +3890,9 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
+@@ -3811,6 +3877,9 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
      scissorMin = &view->bboxClipMin;
      clipMax = &view->clipMax;
      clipMin = &view->clipMin;
 +#ifdef PC_PORT
 +    res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, *scissorMin, *scissorMax, localScreen, func);
 +#else
-     asm {
-         .set noreorder
-     wait0:
-@@ -3832,6 +3933,7 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
-         vnop
-         cfc2.ni res, vi1
-     }
+     __asm__ volatile(
+         ".set noreorder; \
+         wait0: nop; \
+@@ -3851,6 +3920,7 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
+         : "=r"(res)
+         : "r"(func), "r"(clipMin), "r"(clipMax), "r"(scissorMin), "r"(scissorMax), "r"(localScreen), "r"(vec)
+     );
 +#endif
      return res;
  }
- // Steps past the tag's payload, if it has one
+ 

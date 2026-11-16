@@ -1,10 +1,10 @@
 diff --git a/include/source/NameEntry.h b/include/source/NameEntry.h
-index 8aaa7855..d1c7eecc 100644
+index f750d50c..3ab83402 100644
 --- a/include/source/NameEntry.h
 +++ b/include/source/NameEntry.h
-@@ -155,7 +155,9 @@ public:
-     void SetKigou();
+@@ -156,7 +156,9 @@ public:
      void PlayKigou();
+     void SetReserveACT();
  }; /* size 0x268 */
 +#ifndef PC_PORT
  typedef char check_size_NameEntry_Control[sizeof(NameEntry_Control) == 0x268 ? 1 : -1];

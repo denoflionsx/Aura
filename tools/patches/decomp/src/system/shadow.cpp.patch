@@ -1,16 +1,8 @@
 diff --git a/src/system/shadow.cpp b/src/system/shadow.cpp
-index fae3523b..104d4ee5 100644
+index f41ad4d5..590adc0e 100644
 --- a/src/system/shadow.cpp
 +++ b/src/system/shadow.cpp
-@@ -8,6 +8,7 @@
- #include "system/libcc3d.h"
- #include "system/sysmem.h"
- #include "system/system.h"
-+#include "portability.h"
- 
- class BuffTransShdGif00_Sprite {
- public:
-@@ -106,7 +107,9 @@ public:
+@@ -106,7 +106,9 @@ public:
      /* 0x138 */ int nf1;
      /* 0x13C */ int nf2;
  }; /* size 0x140 */
@@ -20,16 +12,7 @@ index fae3523b..104d4ee5 100644
  
  class ccBoneData;
  class ccModelDmaColor;
-@@ -143,7 +146,7 @@ static inline void SetRefTag(sceDmaTag* t, void* data, unsigned int size)
- 
- static inline void SetUnitVector(float* v)
- {
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v));
-+    VU_STORE_VF0(v);
- }
- 
- ccShadowPacket* ccShadowPacket::root;
-@@ -220,7 +223,14 @@ static int SetShadowNormal2(Spad00* s)
+@@ -213,7 +215,14 @@ static int SetShadowNormal2(Spad00* s)
      }
  
      CopyIVector(s->inTbl[s->nNum], s->in);

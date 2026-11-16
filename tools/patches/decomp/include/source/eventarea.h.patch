@@ -1,8 +1,8 @@
 diff --git a/include/source/eventarea.h b/include/source/eventarea.h
-index d3de0b5c..13265e40 100644
+index e1bffa40..ad2908f1 100644
 --- a/include/source/eventarea.h
 +++ b/include/source/eventarea.h
-@@ -49,6 +49,8 @@ public:
+@@ -53,6 +53,8 @@ public:
      }
      /* 0x1C0: vtable pointer */
  }; /* size 0x1c4 */

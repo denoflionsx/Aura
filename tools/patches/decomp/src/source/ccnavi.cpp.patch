@@ -1,8 +1,8 @@
 diff --git a/src/source/ccnavi.cpp b/src/source/ccnavi.cpp
-index a1d74f9b..7599b25d 100644
+index b5e4ec1a..74ff8412 100644
 --- a/src/source/ccnavi.cpp
 +++ b/src/source/ccnavi.cpp
-@@ -22,7 +22,9 @@ public:
+@@ -23,7 +23,9 @@ public:
      /* 0x00 */ char num;
      /* 0x04 */ float dist;
  }; /* size 0x8 */
@@ -10,5 +10,5 @@ index a1d74f9b..7599b25d 100644
  typedef char check_size_list[sizeof(list) == 0x8 ? 1 : -1];
 +#endif
  
- extern signed short naviMarkTable[];
- extern ccLandmark* naviMapTownTable[];
+ unsigned char buf[65536];
+ signed short buf2[65536];

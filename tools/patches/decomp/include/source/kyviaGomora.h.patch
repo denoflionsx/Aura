@@ -1,8 +1,8 @@
 diff --git a/include/source/kyviaGomora.h b/include/source/kyviaGomora.h
-index dfa8016d..f6ed7f3c 100644
+index c61c31bc..54f658d6 100644
 --- a/include/source/kyviaGomora.h
 +++ b/include/source/kyviaGomora.h
-@@ -117,6 +117,8 @@ public:
+@@ -123,7 +123,9 @@ public:
      void SetDiscPos(float* POS);
      void SetMasterPos(float (*POS)[4]);
  }; /* size 0x295F0 */
@@ -10,4 +10,5 @@ index dfa8016d..f6ed7f3c 100644
  typedef char check_size_kyviaGomora[sizeof(kyviaGomora) == 0x295F0 ? 1 : -1];
 +#endif
  
- #endif
+ static signed short GomoList1_1[5] = { 3, 3, 3, 2, 0 };
+ static signed short GomoList1_2[5] = { 0, 1, 1, 1, 2 };

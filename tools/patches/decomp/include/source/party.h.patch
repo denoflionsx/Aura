@@ -1,8 +1,8 @@
 diff --git a/include/source/party.h b/include/source/party.h
-index 648fabcb..3cc3d5da 100644
+index 7050c8da..ba005170 100644
 --- a/include/source/party.h
 +++ b/include/source/party.h
-@@ -28,7 +28,9 @@ public:
+@@ -31,7 +31,9 @@ public:
      int CheckMemberID(int spcID);
      int CheckAnnihilation();
  }; /* size 0x1c */

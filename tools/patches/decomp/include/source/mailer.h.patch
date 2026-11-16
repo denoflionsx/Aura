@@ -1,8 +1,8 @@
 diff --git a/include/source/mailer.h b/include/source/mailer.h
-index 8289cd00..511bb36e 100644
+index d86d9b28..eefc5b40 100644
 --- a/include/source/mailer.h
 +++ b/include/source/mailer.h
-@@ -128,6 +128,8 @@ public:
+@@ -130,6 +130,8 @@ public:
          l->SetFrame(x, y, w, h, w / 2.0f, h / 2.0f, ax, ay);
      }
  }; /* size 0x18C */

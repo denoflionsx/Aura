@@ -1,8 +1,8 @@
 diff --git a/include/source/toppage.h b/include/source/toppage.h
-index 1425fddc..63a5900a 100644
+index 54adedbf..2f127667 100644
 --- a/include/source/toppage.h
 +++ b/include/source/toppage.h
-@@ -36,7 +36,9 @@ public:
+@@ -37,7 +37,9 @@ public:
      void _Exit();
      void _BBS();
  }; /* size 0x44 */

@@ -1,8 +1,8 @@
 diff --git a/include/source/pgbreed.h b/include/source/pgbreed.h
-index db46d46f..61ac351f 100644
+index a98f6b1d..d91fc1b3 100644
 --- a/include/source/pgbreed.h
 +++ b/include/source/pgbreed.h
-@@ -103,7 +103,9 @@ public:
+@@ -104,7 +104,9 @@ public:
      void moveCam();
      void testDisp();
  }; /* size 0x330 */

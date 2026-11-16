@@ -1,23 +1,8 @@
 diff --git a/src/system/sysmem.cpp b/src/system/sysmem.cpp
-index 034ea313..a5605dc6 100644
+index 9ce07dcb..8f6020d1 100644
 --- a/src/system/sysmem.cpp
 +++ b/src/system/sysmem.cpp
-@@ -2,8 +2,14 @@
- #include "system/sysmem.h"
- #include "cchalt.h"
- 
-+#ifdef PC_PORT
-+#include "stdlib.h"
-+#endif
-+
- extern "C" {
-+#ifndef PC_PORT
- void* malloc(unsigned int size);
-+#endif
- int DIntr(void);
- int EIntr(void);
- }
-@@ -75,7 +81,11 @@ ccHeapFree* ccHeapFree::SearchFree(unsigned int l_size)
+@@ -74,7 +74,11 @@ ccHeapFree* ccHeapFree::SearchFree(unsigned int l_size)
          lend = &freeTbl[256];
          while (lnow < lend) {
              if (lnow != lnow->next) {
@@ -29,7 +14,7 @@ index 034ea313..a5605dc6 100644
              }
  
              lnow++;
-@@ -387,12 +397,21 @@ void ccFree(void* adrs)
+@@ -386,12 +390,21 @@ void ccFree(void* adrs)
      _ccFree(adrs);
  }
  

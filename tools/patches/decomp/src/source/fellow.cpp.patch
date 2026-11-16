@@ -1,21 +1,12 @@
 diff --git a/src/source/fellow.cpp b/src/source/fellow.cpp
-index cff0f11d..9116007d 100644
+index 1f00e3f0..04d4adb2 100644
 --- a/src/source/fellow.cpp
 +++ b/src/source/fellow.cpp
-@@ -2,6 +2,7 @@
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\fellow.cpp"
  #pragma stale_helper_args(a0, a1)
- #include "include_asm.h"
  #include "math.h"
 +#include "portability.h"
  #include "stdlib.h"
  #include "system/libccs.h"
  #include "source/menu.h"
-@@ -56,7 +57,7 @@ inline void CopyVec(float* d, float* s)
-         }                                                                                \
-     }
- 
--#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))
-+#define ZERO_VECTOR(v) VU_STORE_VF0(v)
- 
- class ccEffect;
- int ccAISysMsgSendP(int name, short sender, unsigned short receiver, unsigned short priority, unsigned short delayTime, unsigned short time, int p,

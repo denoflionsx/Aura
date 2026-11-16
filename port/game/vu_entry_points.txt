@@ -1,0 +1,24 @@
+// VU0 and VU1 microprogram entry points: addresses in VU micro memory, under retail's names.
+// The decomp now defines them by assembling src/system/ccInitDL.dsm (ee-dvp-as), which PC
+// builds don't; the game code uses their addresses as VU micro memory offsets.
+mc0_CheckBoundingBoxShadow = 0x00000000;
+mc_SetMatrix = 0x00000000;
+mc0_CheckBoundingBox = 0x000000F8;
+mc_SetObjParam = 0x00000110;
+mc01_Start00 = 0x00000130;
+mc01_Start01 = 0x00000170;
+mc_DrawTriFast = 0x00000318;
+mc_DrawTriSFast = 0x000007F0;
+mc02_Start00 = 0x00000A08;
+mc02_Start01 = 0x00000A40;
+mc_DrawTriL = 0x00000AA0;
+mc_DrawTriLC = 0x00000C08;
+mc03_SetParam = 0x00002078;
+mc03b_DrawModel0 = 0x000020C8;
+mc03b_DrawModel1 = 0x00002198;
+mc03m_DrawModel0 = 0x000026F0;
+mc03m_DrawModel1 = 0x000027D0;
+mc_DrawEff = 0x00002CA8;
+mc_DrawShadow1 = 0x00002E90;
+mc_DrawShadow2 = 0x00002F78;
+mc_DrawShadow3 = 0x00003208;

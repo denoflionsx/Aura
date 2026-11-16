@@ -1,5 +1,5 @@
 diff --git a/src/source/gmidol.cpp b/src/source/gmidol.cpp
-index 3e9af9a5..7d2b85bf 100644
+index 11b7b7ac..6e3ec1ec 100644
 --- a/src/source/gmidol.cpp
 +++ b/src/source/gmidol.cpp
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index 3e9af9a5..7d2b85bf 100644
  #include "source/effect.h"
  #include "source/enesub.h"
  #include "source/entctrl.h"
-@@ -33,7 +34,9 @@ public:
+@@ -35,7 +36,9 @@ public:
          anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(name, 0), 0);
      }
  }; /* size 0x1f0 */
@@ -19,12 +19,3 @@ index 3e9af9a5..7d2b85bf 100644
  
  const char idolAnimTbl[7][3][30] = {
      { "ANM_xgsanut0", "ANM_xgsadwn0", "ANM_xgsanut1" }, { "ANM_xgsfnut0", "ANM_xgsfdwn0", "ANM_xgsfnut1" }, { "ANM_xgswnut0", "ANM_xgswdwn0", "ANM_xgswnut1" },
-@@ -125,7 +128,7 @@ inline void IdolDust(ccGimIdol* g, float scale, float radius)
- {
-     float p[4];
- 
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(p));
-+    VU_STORE_VF0(p);
-     p[1] = 800.0f;
-     p[2] = -530.0f;
-     ccEnemyEffDustRing(g, p, scale, radius, 8, 0x1E, 0x84);

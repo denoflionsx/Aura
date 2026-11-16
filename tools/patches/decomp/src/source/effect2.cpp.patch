@@ -1,17 +1,9 @@
 diff --git a/src/source/effect2.cpp b/src/source/effect2.cpp
-index 142a1411..fb0d0bf9 100644
+index 4a242643..d3a52220 100644
 --- a/src/source/effect2.cpp
 +++ b/src/source/effect2.cpp
-@@ -1,6 +1,7 @@
- #line 2 "D:\\usr\\RpgUS\\prog\\source\\effect2.cpp"
- #pragma inline_depth(4)
- 
-+#include "portability.h"
- #include "source/effect2.h"
- #include "source/particle.h"
- #include "source/sndlib.h"
-@@ -663,7 +664,7 @@ void ccFallElement::Main()
-     float speed[4];
+@@ -650,7 +650,7 @@ void ccFallElement::Main()
+     float velocity = m_velocity;
  
      switch (m_proccess) {
 -    case 0:
@@ -19,7 +11,7 @@ index 142a1411..fb0d0bf9 100644
          allEnd = 1;
          while (tblNum--) {
              drawElm = elements->elm;
-@@ -733,6 +734,7 @@ void ccFallElement::Main()
+@@ -721,6 +721,7 @@ void ccFallElement::Main()
              m_proccess++;
          }
          break;
@@ -27,30 +19,3 @@ index 142a1411..fb0d0bf9 100644
      case 1:
          if (m_count++ == 15) {
              m_delFlag = 1;
-@@ -1741,7 +1743,7 @@ ccEffectElement* ccDarkUpheavalMngrElement::_Entry(int s)
-     pp[1] += r * sinf(d);
-     sceVu0CopyVector(elm->m_pos, pp);
-     sceVu0CopyVector(elm->m_sp, pp);
--    __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(rr));
-+    SQ_ZERO(rr);
-     rr[2] = DEG2RAD(RAD2DEG(d) + 0x7FFF + 0x4001);
-     sceVu0CopyVector(elm->m_dirc, rr);
-     elm->m_scale[0] = elm->m_scale[1] = elm->m_scale[2] = 1.0 + fabs(ccRandF(1.5f));
-@@ -2350,7 +2352,7 @@ ccEffectElement* ccTreeUpheavalMngrElement::_EntryLevel4(int s)
-         ccTransPosP2W(pp, pp);
-         sceVu0CopyVector(eff->m_pos, pp);
-         sceVu0CopyVector(eff->m_sp, pp);
--        __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(rr));
-+        SQ_ZERO(rr);
-         rr[2] = DEG2RAD(RAD2DEG(d) + 0x7FFF + 0x4001);
-         sceVu0CopyVector(eff->m_dirc, rr);
-         if (ccEffectElementManager::GetInstance()->Entry(eff) == false) {
-@@ -2527,7 +2529,7 @@ ccEffectElement* ccSoilUpheavalMngrElement::_Entry(int s)
-         sceVu0CopyVector(eff->m_pos, pp);
-         sceVu0CopyVector(eff->m_sp, pp);
-         eff->m_scale[0] = eff->m_scale[1] = eff->m_scale[2] = sc;
--        __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(rr));
-+        SQ_ZERO(rr);
-         rr[2] = DEG2RAD(RAD2DEG(d) + 0x7FFF + 0x4001);
-         sceVu0CopyVector(eff->m_dirc, rr);
-         if (ccEffectElementManager::GetInstance()->Entry(eff) == false) {

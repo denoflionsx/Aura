@@ -1,8 +1,8 @@
 diff --git a/src/source/entctrl.cpp b/src/source/entctrl.cpp
-index b06ccf69..2934b4bf 100644
+index ec8fc14a..7098cf82 100644
 --- a/src/source/entctrl.cpp
 +++ b/src/source/entctrl.cpp
-@@ -506,7 +506,14 @@ void ccRegisterGimmick(int lid)
+@@ -504,7 +504,14 @@ void ccRegisterGimmick(int lid)
      ccRegisterGimmickTbl[ccRegisterGimmickNum++] = lid;
  }
  
@@ -17,7 +17,7 @@ index b06ccf69..2934b4bf 100644
  int ccRegisterNpcNum = -1;
  
  void ccInitRegisterNpc()
-@@ -1831,7 +1838,14 @@ void ccThDrainEnemy(void* data)
+@@ -1798,7 +1805,14 @@ void ccThDrainEnemy(void* data)
      dirc[1] = 0.0f;
      dirc[2] = 3.1415927f;
      dirc[3] = 1.0f;

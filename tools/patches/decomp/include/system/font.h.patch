@@ -1,8 +1,8 @@
 diff --git a/include/system/font.h b/include/system/font.h
-index cf23b2b4..e96be185 100644
+index 855c0134..1c7fd89e 100644
 --- a/include/system/font.h
 +++ b/include/system/font.h
-@@ -32,7 +32,9 @@ public:
+@@ -33,7 +33,9 @@ public:
          dy = y * sy;
      }
  }; /* size 0xd0 */

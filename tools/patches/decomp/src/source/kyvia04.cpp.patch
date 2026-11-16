@@ -1,8 +1,8 @@
 diff --git a/src/source/kyvia04.cpp b/src/source/kyvia04.cpp
-index 0013bf5f..aef8713d 100644
+index 58228b07..abe0edca 100644
 --- a/src/source/kyvia04.cpp
 +++ b/src/source/kyvia04.cpp
-@@ -192,7 +192,9 @@ public:
+@@ -186,7 +186,9 @@ public:
      void MagicBallAtk();
      int EntrySlave(int sn, int on);
  }; /* size 0x29890 */
@@ -11,4 +11,4 @@ index 0013bf5f..aef8713d 100644
 +#endif
  
  signed short Skill_KYVIA_VARIOUS[7] = { 0x9C, 0x9D, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2 };
- kyviaCore* ccBossKyvia04::CORE_THIS;
+ // Unused; retail's link dropped it

@@ -1,5 +1,5 @@
 diff --git a/include/source/dtmenu.h b/include/source/dtmenu.h
-index 4a287415..5d1d68ad 100644
+index 04306c34..3a18e7e8 100644
 --- a/include/source/dtmenu.h
 +++ b/include/source/dtmenu.h
 @@ -37,7 +37,9 @@ public:
@@ -12,9 +12,9 @@ index 4a287415..5d1d68ad 100644
  
  class ccDtMenu {
  public:
-@@ -98,7 +100,9 @@ public:
-     void VoiceMenuDisp();
-     void StrwinMenuDisp();
+@@ -102,7 +104,9 @@ public:
+         return openReqNum;
+     }
  }; /* size 0x234 */
 +#ifndef PC_PORT
  typedef char check_size_ccDtMenu[sizeof(ccDtMenu) == 0x234 ? 1 : -1];

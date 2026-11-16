@@ -1,8 +1,8 @@
 diff --git a/src/source/filelib.cpp b/src/source/filelib.cpp
-index bea365d2..b002fafe 100644
+index ee13e4b3..cf362b72 100644
 --- a/src/source/filelib.cpp
 +++ b/src/source/filelib.cpp
-@@ -21,7 +21,9 @@ public:
+@@ -22,7 +22,9 @@ public:
      /* 0x24 */ signed short deleteCnt;
      /* 0x26 */ signed short addFlag;
  }; /* size 0x28 */
@@ -10,5 +10,5 @@ index bea365d2..b002fafe 100644
  typedef char check_size_FILELIST[sizeof(FILELIST) == 0x28 ? 1 : -1];
 +#endif
  
- extern FILEDATA cmnCCSTbl[];
- extern FILEDATA gcmnCCSTbl[];
+ static int addFileCheck;
+ 

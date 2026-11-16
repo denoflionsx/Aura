@@ -1,5 +1,5 @@
 diff --git a/include/source/enemy.h b/include/source/enemy.h
-index 302f7a58..1dce9974 100644
+index ced57dd0..4eb26eba 100644
 --- a/include/source/enemy.h
 +++ b/include/source/enemy.h
 @@ -32,7 +32,9 @@ public:
@@ -32,7 +32,7 @@ index 302f7a58..1dce9974 100644
  
  class ccEnemy : public ccEntryObj {
  public:
-@@ -170,7 +176,9 @@ public:
+@@ -175,7 +181,9 @@ public:
      void noteEnemy();
      void clearConditionEnemy();
  }; /* size 0x340 */
@@ -42,7 +42,7 @@ index 302f7a58..1dce9974 100644
  
  class ccEnemyWpInfo {
  public:
-@@ -184,7 +192,9 @@ public:
+@@ -189,7 +197,9 @@ public:
      /* 0x18 */ unsigned short edgeNum;
      /* 0x20 */ sceVu0FVECTOR pos[4];
  }; /* size 0x60 */
@@ -52,7 +52,7 @@ index 302f7a58..1dce9974 100644
  
  class ccEnemyWeaponCtrl {
  public:
-@@ -196,7 +206,9 @@ public:
+@@ -201,7 +211,9 @@ public:
      void ctrl(ccEntryObj* lobj);
      void note(ccEntryObj* lobj, ccAnmNote* note);
  }; /* size 0x8 */
@@ -62,7 +62,7 @@ index 302f7a58..1dce9974 100644
  
  class ccEnemyDustInfo {
  public:
-@@ -210,7 +222,9 @@ public:
+@@ -215,7 +227,9 @@ public:
      /* 0x0C */ float radius;
      /* 0x10 */ sceVu0FVECTOR opos;
  }; /* size 0x20 */
@@ -72,7 +72,7 @@ index 302f7a58..1dce9974 100644
  
  class ccEnemyDustCtrl {
  public:
-@@ -221,7 +235,9 @@ public:
+@@ -226,7 +240,9 @@ public:
      ~ccEnemyDustCtrl();
      void ctrl(ccEntryObj* lobj, int note);
  }; /* size 0x8 */

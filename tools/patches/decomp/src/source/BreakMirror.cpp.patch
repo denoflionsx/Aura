@@ -1,5 +1,5 @@
 diff --git a/src/source/BreakMirror.cpp b/src/source/BreakMirror.cpp
-index 7510953f..e4478412 100644
+index c142c965..6aac62b2 100644
 --- a/src/source/BreakMirror.cpp
 +++ b/src/source/BreakMirror.cpp
 @@ -2,6 +2,7 @@
@@ -10,34 +10,3 @@ index 7510953f..e4478412 100644
  #include "stdlib.h"
  #include "source/BreakMirror.h"
  #include "source/boss02.h"
-@@ -102,8 +103,8 @@ void BreakMirror::SetData()
- 
-     SetPointFlg = 1;
-     for (i = 0; i < 60; i++) {
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(m_pos[i]));
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(m_rot[i]));
-+        VU_STORE_VF0(m_pos[i]);
-+        VU_STORE_VF0(m_rot[i]);
-     }
- 
-     for (i = 0; i < 60; i++) {
-@@ -149,8 +150,8 @@ void BreakMirror::Mbreak()
-     sceVu0FMATRIX Mat;
- 
-     sceVu0UnitMatrix(Mat);
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(pos));
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(tes));
-+    VU_STORE_VF0(pos);
-+    VU_STORE_VF0(tes);
-     unsigned char Flg[60] = { 0 };
-     unsigned char check;
-     int i;
-@@ -162,7 +163,7 @@ void BreakMirror::Mbreak()
-     }
- 
-     for (i = 0; i < 60; i++) {
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(m_pos[i]));
-+        VU_STORE_VF0(m_pos[i]);
-         VX[i] = VX[i] + AX * dt;
-         VZ[i] = VZ[i] + AZ * dt;
-         X[i] += VX[i] * dt;

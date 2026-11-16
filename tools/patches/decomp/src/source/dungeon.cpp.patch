@@ -1,5 +1,5 @@
 diff --git a/src/source/dungeon.cpp b/src/source/dungeon.cpp
-index a9237c8d..41768500 100644
+index b6a92cbb..8428809b 100644
 --- a/src/source/dungeon.cpp
 +++ b/src/source/dungeon.cpp
 @@ -1,6 +1,7 @@
@@ -10,7 +10,7 @@ index a9237c8d..41768500 100644
  #include "source/dungeon.h"
  #include "source/ccSaveData.h"
  #include "source/calc.h"
-@@ -48,7 +49,9 @@ public:
+@@ -50,7 +51,9 @@ public:
      int Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int);
      unsigned char CheckDirection(int level, MAP_INFO (*RealMap)[80][80]);
  }; /* size 0x60 */
@@ -20,21 +20,3 @@ index a9237c8d..41768500 100644
  
  class BLOCKOBJECT_INFO {
  public:
-@@ -271,7 +274,7 @@ static inline void StoreGimmickPosition(DUNGEON* d, float* pos, float* dirc, int
- 
- static inline void ZeroVector(float* v)
- {
--    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v));
-+    SQ_ZERO(v);
- }
- 
- // Rotation of m about Z
-@@ -416,7 +419,7 @@ inline slong Ftoi12(float f)
- {
-     slong fixed_point;
- 
--    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(fixed_point) : "r"(f));
-+    VU_FTOI12(fixed_point, f);
-     return fixed_point;
- }
- 

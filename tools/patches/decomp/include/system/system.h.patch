@@ -1,8 +1,8 @@
 diff --git a/include/system/system.h b/include/system/system.h
-index 3721690b..011733ed 100644
+index 0c714eba..4e80c30e 100644
 --- a/include/system/system.h
 +++ b/include/system/system.h
-@@ -28,7 +28,9 @@ public:
+@@ -30,7 +30,9 @@ public:
      virtual int MenuFunc();
      /* 0x14: vtable pointer */
  }; /* size 0x18 */
@@ -12,7 +12,7 @@ index 3721690b..011733ed 100644
  
  class ccSysMenu : public ccSysMenuItem {
  public:
-@@ -40,7 +42,9 @@ public:
+@@ -42,7 +44,9 @@ public:
      int MenuFunc();
      int ItemFunc(short x, short y);
  }; /* size 0x24 */
@@ -22,7 +22,7 @@ index 3721690b..011733ed 100644
  
  class ccSysSubMenu : public ccSysMenu {
  public:
-@@ -49,7 +53,9 @@ public:
+@@ -51,7 +55,9 @@ public:
      ccSysSubMenu();
      int MenuFunc();
  }; /* size 0x28 */
@@ -32,7 +32,7 @@ index 3721690b..011733ed 100644
  
  class ccSysMenuItemPush : public ccSysMenuItem {
  public:
-@@ -58,7 +64,9 @@ public:
+@@ -60,7 +66,9 @@ public:
      ccSysMenuItemPush();
      int MenuFunc();
  }; /* size 0x1c */
@@ -42,7 +42,7 @@ index 3721690b..011733ed 100644
  
  class ccSysMenuItemOnOff : public ccSysMenuItem {
  public:
-@@ -81,7 +89,9 @@ public:
+@@ -83,7 +91,9 @@ public:
      ccSysMenuItemSel();
      int MenuFunc();
  }; /* size 0x24 */
@@ -52,7 +52,7 @@ index 3721690b..011733ed 100644
  
  class ccPadActCtrl {
  public:
-@@ -90,7 +100,9 @@ public:
+@@ -92,7 +102,9 @@ public:
      /* 0x02 bit 1 */ unsigned char act0 : 1;
      /* 0x03 */ unsigned char act1;
  }; /* size 0x4 */
@@ -62,7 +62,7 @@ index 3721690b..011733ed 100644
  
  class ccPad {
  public:
-@@ -126,7 +138,9 @@ public:
+@@ -128,7 +140,9 @@ public:
      void SetActuater(int act0, int act1, int time);
      void Read();
  }; /* size 0x74 */
@@ -72,7 +72,7 @@ index 3721690b..011733ed 100644
  
  class ccFBTex {
  public:
-@@ -137,7 +151,9 @@ public:
+@@ -139,7 +153,9 @@ public:
      /* 0x10 */ signed short type;
      /* 0x12 */ signed short pad0;
  }; /* size 0x14 */
@@ -82,7 +82,7 @@ index 3721690b..011733ed 100644
  
  class ccFBSwapTbl {
  public:
-@@ -163,7 +179,9 @@ public:
+@@ -165,7 +181,9 @@ public:
      /* 0x00 */ signed short adrs;
      /* 0x02 */ signed short count;
  }; /* size 0x4 */
@@ -92,7 +92,7 @@ index 3721690b..011733ed 100644
  
  class ccFrameBuffer {
  public:
-@@ -178,14 +196,18 @@ public:
+@@ -180,14 +198,18 @@ public:
  
      ccFrameBuffer();
  }; /* size 0x84c */

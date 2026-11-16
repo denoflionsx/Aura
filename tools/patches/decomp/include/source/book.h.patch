@@ -1,5 +1,5 @@
 diff --git a/include/source/book.h b/include/source/book.h
-index 34e16220..2196f274 100644
+index 01368496..0aad576e 100644
 --- a/include/source/book.h
 +++ b/include/source/book.h
 @@ -20,14 +20,18 @@ public:
@@ -50,7 +50,7 @@ index 34e16220..2196f274 100644
  
  class BOOK {
  public:
-@@ -136,7 +146,9 @@ public:
+@@ -137,7 +147,9 @@ public:
      void Disp07();
      void Disp08();
  }; /* size 0x4D24 */

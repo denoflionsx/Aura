@@ -1,16 +1,16 @@
 diff --git a/src/source/effect.cpp b/src/source/effect.cpp
-index 040d1906..ae7843f1 100644
+index 9e935f0c..8250080e 100644
 --- a/src/source/effect.cpp
 +++ b/src/source/effect.cpp
-@@ -2,6 +2,7 @@
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\effect.cpp"
  #include "cchalt.h"
- #include "include_asm.h"
  #include "libvu0.h"
 +#include "portability.h"
  #include "source/common.h"
  #include "math.h"
  #include "stdlib.h"
-@@ -51,7 +52,9 @@ public:
+@@ -52,7 +53,9 @@ public:
      void InitEffect(int effectID);
      void Main();
  }; /* size 0x14 */
@@ -20,7 +20,7 @@ index 040d1906..ae7843f1 100644
  
  class ccEffectTbl {
  public:
-@@ -128,7 +131,9 @@ public:
+@@ -129,7 +132,9 @@ public:
          return ep;
      }
  }; /* size 0x2C0 */
@@ -28,14 +28,5 @@ index 040d1906..ae7843f1 100644
  typedef char check_size_ccEffectCtrl[sizeof(ccEffectCtrl) == 0x2C0 ? 1 : -1];
 +#endif
  
- // Owned by gcmn effect2
+ int strEffectStopFlag;
  
-@@ -137,7 +142,7 @@ int strEffectStopFlag;
- 
- static inline void ZeroVector(float* v)
- {
--    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v));
-+    SQ_ZERO(v);
- }
- 
- static inline void SetEffClut(void* eff, ccClutChunk* clut)

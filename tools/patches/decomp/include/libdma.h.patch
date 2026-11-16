@@ -1,11 +1,11 @@
 diff --git a/include/libdma.h b/include/libdma.h
-index ae9a773c..6d6e3b1d 100644
+index 15be8882..5eeb5e19 100644
 --- a/include/libdma.h
 +++ b/include/libdma.h
-@@ -2,14 +2,26 @@
- #ifndef LIBDMA_H
+@@ -3,14 +3,26 @@
  #define LIBDMA_H
  
+ #include "eeregs.h"
 +#ifdef PC_PORT
 +#include "pc_guest_ptr.h"
 +#endif
@@ -28,4 +28,4 @@ index ae9a773c..6d6e3b1d 100644
 +#endif
  } __attribute__((aligned(16))) sceDmaTag; /* size 0x10 */
  
- // Declared in eeregs.h in the SDK
+ typedef struct {

@@ -1,5 +1,5 @@
 diff --git a/include/msl_vector.h b/include/msl_vector.h
-index b996f157..ca500345 100644
+index da67ddbe..ce75e0d5 100644
 --- a/include/msl_vector.h
 +++ b/include/msl_vector.h
 @@ -3,6 +3,109 @@
@@ -9,7 +9,7 @@ index b996f157..ca500345 100644
 +#ifdef PC_PORT
 +// PC ports: MSL's vector stores every element as a 4-byte word, too small for 64-bit
 +// pointers. This keeps its interface (raw-pointer begin, end and insert) with real elements.
-+#include "stdlib.h"
++#include <stdlib.h> // the host's: "stdlib.h" would find the MSL copy beside this header
 +
 +namespace std {
 +
@@ -112,9 +112,9 @@ index b996f157..ca500345 100644
  #include "stdlib.h"
  
  #include "stdio.h"
-@@ -106,5 +209,6 @@ public:
+@@ -161,5 +264,6 @@ public:
      }
- };
+ }; /* size 0xc */
  }
 +#endif
  

@@ -1,8 +1,8 @@
 diff --git a/include/source/seWavTbl.h b/include/source/seWavTbl.h
-index 97343a41..89ad407e 100644
+index 3fd9eae0..07879df1 100644
 --- a/include/source/seWavTbl.h
 +++ b/include/source/seWavTbl.h
-@@ -8,6 +8,8 @@ public:
+@@ -8,7 +8,9 @@ public:
      /* 0x0 */ int ofs;
      /* 0x4 */ int siz;
  }; /* size 0x8 */
@@ -10,4 +10,5 @@ index 97343a41..89ad407e 100644
  typedef char check_size_VOICE_DATA[sizeof(VOICE_DATA) == 0x8 ? 1 : -1];
 +#endif
  
- #endif
+ extern VOICE_DATA voiceKiteTbl[];
+ extern VOICE_DATA voiceMiaTbl[];

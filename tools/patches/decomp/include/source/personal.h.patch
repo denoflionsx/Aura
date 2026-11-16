@@ -1,5 +1,5 @@
 diff --git a/include/source/personal.h b/include/source/personal.h
-index 1d3f0c9c..f975d410 100644
+index f984b762..05734e7a 100644
 --- a/include/source/personal.h
 +++ b/include/source/personal.h
 @@ -22,7 +22,9 @@ public:
@@ -32,8 +32,8 @@ index 1d3f0c9c..f975d410 100644
  
  class ccAI {
  public:
-@@ -274,7 +280,9 @@ public:
-         levelOld = level;
+@@ -300,7 +306,9 @@ public:
+         return bodyPtr;
      }
  }; /* size 0x260 */
 +#ifndef PC_PORT
@@ -42,7 +42,7 @@ index 1d3f0c9c..f975d410 100644
  
  class ccAISystem {
  public:
-@@ -416,7 +424,9 @@ public:
+@@ -451,7 +459,9 @@ public:
          }
      }
  }; /* size 0x334 */

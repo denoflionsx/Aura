@@ -1,28 +1,16 @@
 diff --git a/src/source/menu.cpp b/src/source/menu.cpp
-index b167c480..9be310c6 100644
+index 9875a626..3d404b18 100644
 --- a/src/source/menu.cpp
 +++ b/src/source/menu.cpp
-@@ -1,5 +1,6 @@
- #line 2 "D:\\usr\\RpgUS\\prog\\source\\menu.cpp"
- #include "include_asm.h"
-+#include "portability.h"
- #include "source/evmng.h"
- #include "source/skill.h"
- 
-@@ -102,7 +103,9 @@ public:
+@@ -110,8 +110,18 @@ public:
      void Draw();
      int Select();
  }; /* size 0xA0 */
 +#ifndef PC_PORT
  typedef char check_size_ccHackMenu[sizeof(ccHackMenu) == 0xa0 ? 1 : -1];
+-
 +#endif
- 
- extern ccEvMsgData* evMsgTblM1[];
- extern ccEvMsgData* evMsgTblM1p[];
-@@ -223,6 +226,14 @@ int ccCheckItemUseful(int ca, int id);
- int ccCheckSkillUseful(int id);
- char* ccGetItemName(ccItemList* il);
- void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn);
++
 +#ifdef PC_PORT
 +// The port's local co-op (port/game/coop.cpp): player 2's own copy of the party member menu.
 +int PC_CoopMenuActive();
@@ -34,16 +22,7 @@ index b167c480..9be310c6 100644
  static void ccThEquipMenu(ccTscb* tscb);
  static void ccThPartyAdd(ccTscb* tsm);
  static void ccEquipChangeMenuSub(int spcNum, ccCondition* con, ccCharParamElement* real, short* sklist, int ca, int sid);
-@@ -4005,7 +4016,7 @@ void ccMenuCtrl::SetFountainCamera()
- 
-     sceVu0CopyVector(s->pos, plw.pw->pos);
-     s->pos[2] += 100.0f;
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(s->d));
-+    VU_STORE_VF0(s->d);
-     s->d[0] = 240.0f;
-     dirc = atan2f(s->pos[1] - s->view[1], s->pos[0] - s->view[0]) - 0.20943952f;
-     if (dirc < -3.1415927f) {
-@@ -5146,6 +5157,13 @@ void ccMenuCtrl::ChatMenu()
+@@ -4904,6 +4914,13 @@ void ccMenuCtrl::ChatMenu()
                  proccess = 20;
              }
  
@@ -57,7 +36,7 @@ index b167c480..9be310c6 100644
              if (firstTime) {
                  for (i = 1; i < 3; i++) {
                      chatEquipStatus[i - 1] = -1;
-@@ -5162,7 +5180,11 @@ void ccMenuCtrl::ChatMenu()
+@@ -4920,7 +4937,11 @@ void ccMenuCtrl::ChatMenu()
          int y;
  
          i = ml->page;
@@ -69,7 +48,7 @@ index b167c480..9be310c6 100644
          if (i != ml->page) {
              kanjiAlpha = -24;
          }
-@@ -5227,6 +5249,11 @@ void ccMenuCtrl::ChatMenu()
+@@ -4985,6 +5006,11 @@ void ccMenuCtrl::ChatMenu()
                      cmnd = (ccSpcChar*)ccPartyManager.memberChar[i];
                      if (cmnd) {
                          if (y == ml->select) {
@@ -81,7 +60,7 @@ index b167c480..9be310c6 100644
                              chatMember = ml->select;
                              menuList[71].select = 0;
                              ChangeMenu(71);
-@@ -5246,7 +5273,11 @@ void ccMenuCtrl::ChatMenu()
+@@ -5004,7 +5030,11 @@ void ccMenuCtrl::ChatMenu()
          int y;
  
          i = ml->page;
@@ -93,7 +72,7 @@ index b167c480..9be310c6 100644
          if (i != ml->page) {
              kanjiAlpha = -24;
          }
-@@ -5336,6 +5367,11 @@ void ccMenuCtrl::ChatMenu()
+@@ -5094,6 +5124,11 @@ void ccMenuCtrl::ChatMenu()
                      cmnd = (ccSpcChar*)ccPartyManager.memberChar[i];
                      if (cmnd) {
                          if (y == ml->select) {
@@ -105,7 +84,7 @@ index b167c480..9be310c6 100644
                              chatMember = ml->select;
                              menuList[71].select = 0;
                              ChangeMenu(71);
-@@ -5539,7 +5575,11 @@ void ccMenuCtrl::ChatMenuDisp()
+@@ -5297,7 +5332,11 @@ void ccMenuCtrl::ChatMenuDisp()
  void ccMenuCtrl::ChatMenu1()
  {
      ccMenuList* ml;
@@ -117,7 +96,7 @@ index b167c480..9be310c6 100644
      int i;
      ccSpcChar* cmnd;
  
-@@ -5565,6 +5605,12 @@ void ccMenuCtrl::ChatMenu1()
+@@ -5323,6 +5362,12 @@ void ccMenuCtrl::ChatMenu1()
      switch (proccess) {
      case 0:
          if (!cmnd) {
@@ -130,7 +109,7 @@ index b167c480..9be310c6 100644
              BackMenu();
              break;
          }
-@@ -5609,6 +5655,17 @@ void ccMenuCtrl::ChatMenu1()
+@@ -5367,6 +5412,17 @@ void ccMenuCtrl::ChatMenu1()
              }
          }
  
@@ -148,7 +127,7 @@ index b167c480..9be310c6 100644
          menuKanji->Extract(str);
          if (ml->select >= ml->y) {
              ml->select = ml->y - 1;
-@@ -5623,6 +5680,24 @@ void ccMenuCtrl::ChatMenu1()
+@@ -5381,6 +5437,24 @@ void ccMenuCtrl::ChatMenu1()
      case 1:
          Select(0, 0, 1);
          i = OkCancelPush();
@@ -173,7 +152,7 @@ index b167c480..9be310c6 100644
          if (i == saveData->assignPADcancel) {
              BackMenu();
          }
-@@ -5916,6 +5991,13 @@ void ccMenuCtrl::ChatMenu1()
+@@ -5674,6 +5748,13 @@ void ccMenuCtrl::ChatMenu1()
          m.str[1] = ccKanjiStrSeparate(strc, 0);
          m.str[2] = ccKanjiStrSeparate(strc, 1);
          m.str[3] = ccKanjiStrSeparate(strc, 2);
@@ -187,7 +166,7 @@ index b167c480..9be310c6 100644
          ccMsg->DispMsg(&m, 0);
          break;
      case 10:
-@@ -6233,6 +6315,14 @@ void ccMenuCtrl::ChatMenu3()
+@@ -5993,6 +6074,14 @@ void ccMenuCtrl::ChatMenu3()
              BackMenu();
          }
          else if (i == saveData->assignPADok) {
@@ -202,7 +181,7 @@ index b167c480..9be310c6 100644
              str[0] = 0;
              if (cmnd) {
                  ((ccSpcChar*)cmnd)->RequestChatCmd(chatAction, clist[ml->select], chatSkill);
-@@ -8091,7 +8181,13 @@ void ccMenuCtrl::TargetMenu()
+@@ -7867,7 +7956,13 @@ void ccMenuCtrl::TargetMenu()
              il = &itlist[mlPrev->select];
              saveData->DelItem(0, il->category, il->id, 1);
              menuStatus = 3;
@@ -216,7 +195,7 @@ index b167c480..9be310c6 100644
              panelStatus = 1;
              {
                  int i;
-@@ -8105,7 +8201,11 @@ void ccMenuCtrl::TargetMenu()
+@@ -7881,7 +7976,11 @@ void ccMenuCtrl::TargetMenu()
  
                  Disp();
                  ccBreathThread(1);

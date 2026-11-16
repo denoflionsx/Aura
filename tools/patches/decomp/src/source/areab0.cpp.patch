@@ -1,22 +1,11 @@
 diff --git a/src/source/areab0.cpp b/src/source/areab0.cpp
-index ad0548ca..c31f7353 100644
+index 749a9704..830b8177 100644
 --- a/src/source/areab0.cpp
 +++ b/src/source/areab0.cpp
-@@ -1,6 +1,7 @@
+@@ -1,5 +1,6 @@
  #line 2 "D:\\usr\\RpgUS\\prog\\source\\areab0.cpp"
- #include "include_asm.h"
  #include "eetypes.h"
 +#include "portability.h"
  #include "source/eventarea.h"
  #include "source/calc.h"
  #include "source/fractal.h"
-@@ -335,8 +336,7 @@ inline slong Ftoi12(float f)
- {
-     slong i;
- 
--    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0"
--                     : "=r"(i) : "r"(f));
-+    VU_FTOI12(i, f);
-     return i;
- }
- 

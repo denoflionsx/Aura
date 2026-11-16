@@ -1,5 +1,5 @@
 diff --git a/include/source/particle.h b/include/source/particle.h
-index 1d8bfc5f..e0ef63fd 100644
+index abf5381c..b63ee028 100644
 --- a/include/source/particle.h
 +++ b/include/source/particle.h
 @@ -36,7 +36,9 @@ public:
@@ -22,8 +22,8 @@ index 1d8bfc5f..e0ef63fd 100644
  
  class ccParticleForceField {
  public:
-@@ -61,7 +65,9 @@ public:
-     }
+@@ -62,7 +66,9 @@ public:
+ 
      int Calc(void* p);
  }; /* size 0x30 */
 +#ifndef PC_PORT
@@ -32,7 +32,7 @@ index 1d8bfc5f..e0ef63fd 100644
  
  class ccParticleGenerator {
  public:
-@@ -119,7 +125,9 @@ public:
+@@ -121,7 +127,9 @@ public:
          syncPos = p;
      }
  }; /* size 0x100 */
@@ -42,7 +42,7 @@ index 1d8bfc5f..e0ef63fd 100644
  
  class ccParticle {
  public:
-@@ -162,7 +170,9 @@ public:
+@@ -164,7 +172,9 @@ public:
      void Main();
      void MainStr();
  }; /* size 0xb0 */

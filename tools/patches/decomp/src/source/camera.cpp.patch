@@ -1,5 +1,5 @@
 diff --git a/src/source/camera.cpp b/src/source/camera.cpp
-index 7cc9b82c..f1befab7 100644
+index f47fc006..f3ccd489 100644
 --- a/src/source/camera.cpp
 +++ b/src/source/camera.cpp
 @@ -1,6 +1,7 @@
@@ -10,7 +10,7 @@ index 7cc9b82c..f1befab7 100644
  #include "stdlib.h"
  #include "source/calc.h"
  #include "source/camera.h"
-@@ -26,7 +27,9 @@ public:
+@@ -27,7 +28,9 @@ public:
      /* 0x02 */ signed short time;
      /* 0x04 */ signed short dirc;
  }; /* size 0x8 */
@@ -20,12 +20,3 @@ index 7cc9b82c..f1befab7 100644
  
  static const float camResetDist = 970.0f;
  
-@@ -814,7 +817,7 @@ void cameraShockAbsorber()
- 
-     os = oscillator;
-     oscillator = os + (short)(0x10000 / vibrateCycle);
--    __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(vibrateOffset) : "memory");
-+    SQ_ZERO_MEMORY(vibrateOffset);
-     vibrateOffset[2] = vibrateForce * sinf(DEG2RAD(oscillator));
-     if ((os >= 0 && oscillator < 0) || (os < 0 && oscillator >= 0)) {
-         vibrateForce *= 0.2f;

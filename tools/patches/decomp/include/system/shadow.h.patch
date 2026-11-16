@@ -1,8 +1,8 @@
 diff --git a/include/system/shadow.h b/include/system/shadow.h
-index 4a86114b..6c707f8c 100644
+index 50dca1b0..69ad691c 100644
 --- a/include/system/shadow.h
 +++ b/include/system/shadow.h
-@@ -32,7 +32,9 @@ public:
+@@ -36,7 +36,9 @@ public:
      /* 0x08 */ sceDmaTag* tags;
      /* 0x0C */ sceDmaTag* tage;
  }; /* size 0x10 */
@@ -12,8 +12,8 @@ index 4a86114b..6c707f8c 100644
  
  class ccShadowPacket {
  public:
-@@ -79,7 +81,9 @@ public:
-     }
+@@ -87,7 +89,9 @@ public:
+ 
      static ccShadowPacket* root;
  }; /* size 0x160 */
 +#ifndef PC_PORT
@@ -22,7 +22,7 @@ index 4a86114b..6c707f8c 100644
  
  class gss_Gif00 {
  public:
-@@ -357,7 +361,9 @@ public:
+@@ -365,7 +369,9 @@ public:
      /* 0x200 */ float spos[4] __attribute__((aligned(16)));
      /* 0x210 */ unsigned char nchk[494];
  }; /* size 0x400 */
@@ -32,7 +32,7 @@ index 4a86114b..6c707f8c 100644
  
  class shdTransUp0 {
  public:
-@@ -405,6 +411,8 @@ public:
+@@ -413,7 +419,9 @@ public:
      /* 0x140 */ shdTransDma1 d1;
      /* 0x150 */ shdTransDma4 d2;
  }; /* size 0x160 */
@@ -40,4 +40,5 @@ index 4a86114b..6c707f8c 100644
  typedef char check_size_shdTransPacket[sizeof(shdTransPacket) == 0x160 ? 1 : -1];
 +#endif
  
- #endif
+ int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* readBuff, ccVertexMinMum& vmm);
+ 

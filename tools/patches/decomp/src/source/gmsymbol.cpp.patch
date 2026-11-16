@@ -1,5 +1,5 @@
 diff --git a/src/source/gmsymbol.cpp b/src/source/gmsymbol.cpp
-index 2fe6c8d8..c40ebfdc 100644
+index f59af0f3..be6e8319 100644
 --- a/src/source/gmsymbol.cpp
 +++ b/src/source/gmsymbol.cpp
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index 2fe6c8d8..c40ebfdc 100644
  #include "source/calc.h"
  #include "source/effect.h"
  #include "source/entctrl.h"
-@@ -36,7 +37,9 @@ public:
+@@ -37,7 +38,9 @@ public:
      void fade(int act, int var);
      void main(int sw);
  }; /* size 0x20 */
@@ -19,53 +19,3 @@ index 2fe6c8d8..c40ebfdc 100644
  
  class ccGimSymbol : public ccGimmick {
  public:
-@@ -342,13 +345,13 @@ void ccGimSymbol::setFire(int ftype, int fnum)
-                 fr->radCnt = 0.0f;
-                 fr->anmFlag = 0;
-                 fr->effAnmPat = 0;
--                __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(fr->eff->pos));
-+                VU_STORE_VF0(fr->eff->pos);
-                 fr->eff->color = 0;
-                 fr->status = ftype;
-                 sceVu0CopyVector(lpos, effPos);
-                 sceVu0UnitMatrix(lmat);
-                 sceVu0RotMatrixZ(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
--                __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(lvec));
-+                VU_STORE_VF0(lvec);
-                 lvec[0] += ccRandF(10.0f);
-                 sceVu0ApplyMatrix(lvec, lmat, lvec);
-                 sceVu0AddVector(lpos, lpos, lvec);
-@@ -380,14 +383,14 @@ void ccGimSymbol::invokeEff()
-     sceVu0RotMatrixX(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
-     sceVu0RotMatrixY(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
-     sceVu0RotMatrixZ(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(expSpd));
-+    VU_STORE_VF0(expSpd);
-     expSpd[0] = 10.0f;
-     sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-     sceVu0CopyVector(expPos, effPos);
-     expPos[0] += expSpd[0];
-     expPos[1] += expSpd[1];
-     expPos[2] += expSpd[2];
--    __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(expSpd));
-+    VU_STORE_VF0(expSpd);
-     expSpd[0] = 1.0f;
-     sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-     expSpd[2] += 2.0f;
-@@ -539,14 +542,14 @@ unsigned char ccGimSymbol::objMain()
-         sceVu0RotMatrixX(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
-         sceVu0RotMatrixY(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
-         sceVu0RotMatrixZ(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(expSpd));
-+        VU_STORE_VF0(expSpd);
-         expSpd[0] = 10.0f;
-         sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-         sceVu0CopyVector(expPos, effPos);
-         expPos[0] += expSpd[0];
-         expPos[1] += expSpd[1];
-         expPos[2] += expSpd[2];
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(expSpd));
-+        VU_STORE_VF0(expSpd);
-         expSpd[0] = 1.0f;
-         sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-         expSpd[2] += 2.5f;

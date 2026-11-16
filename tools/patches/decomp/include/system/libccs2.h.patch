@@ -1,5 +1,5 @@
 diff --git a/include/system/libccs2.h b/include/system/libccs2.h
-index 3f72872e..205add55 100644
+index 2e7655e0..3710d38a 100644
 --- a/include/system/libccs2.h
 +++ b/include/system/libccs2.h
 @@ -41,7 +41,9 @@ public:
@@ -22,8 +22,8 @@ index 3f72872e..205add55 100644
  
  class ccAnm : public ccCoord {
  public:
-@@ -117,7 +121,9 @@ public:
-         return anmChunk->frameMax;
+@@ -123,7 +127,9 @@ public:
+         return frameNow;
      }
  }; /* size 0x110 */
 +#ifndef PC_PORT
@@ -32,7 +32,7 @@ index 3f72872e..205add55 100644
  
  class HIT_POLYGON {
  public:
-@@ -138,7 +144,9 @@ public:
+@@ -144,7 +150,9 @@ public:
      /* 0x80 */ sceVu0FVECTOR dv3;
      /* 0x90 */ sceVu0FVECTOR dvs;
  }; /* size 0xa0 */

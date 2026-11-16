@@ -1,8 +1,8 @@
 diff --git a/include/source/menuwin.h b/include/source/menuwin.h
-index e529d75c..3cf67a5d 100644
+index 21a0f458..f585ef4f 100644
 --- a/include/source/menuwin.h
 +++ b/include/source/menuwin.h
-@@ -29,7 +29,9 @@ public:
+@@ -30,7 +30,9 @@ public:
      void SetNoiz(int rn, int bs, int br);
      void Draw();
  }; /* size 0x20 */
@@ -12,7 +12,7 @@ index e529d75c..3cf67a5d 100644
  
  class ccMenuWindow : public ccSprite {
  public:
-@@ -68,7 +70,9 @@ public:
+@@ -69,7 +71,9 @@ public:
          sy = h;
      }
  }; /* size 0x1b0 */

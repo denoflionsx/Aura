@@ -1,9 +1,9 @@
 diff --git a/include/source/mother.h b/include/source/mother.h
-index 2114e1d4..4492a4d1 100644
+index b155bdf2..15cc0608 100644
 --- a/include/source/mother.h
 +++ b/include/source/mother.h
-@@ -113,7 +113,9 @@ public:
-         enableReset = f;
+@@ -131,7 +131,9 @@ public:
+         return inBattleDist;
      }
  }; /* size 0x88 */
 +#ifndef PC_PORT

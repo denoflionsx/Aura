@@ -1,5 +1,5 @@
 diff --git a/include/source/message.h b/include/source/message.h
-index 6cc6e2b9..303bf19a 100644
+index f8fcda5d..89988ab5 100644
 --- a/include/source/message.h
 +++ b/include/source/message.h
 @@ -15,7 +15,9 @@ public:
@@ -22,9 +22,9 @@ index 6cc6e2b9..303bf19a 100644
  
  class ccEvMsgData {
  public:
-@@ -80,7 +84,9 @@ public:
-     /* 0x04 */ char* name;
-     /* 0x08 */ char* str;
+@@ -84,7 +88,9 @@ public:
+         return name;
+     }
  }; /* size 0xc */
 +#ifndef PC_PORT
  typedef char check_size_ccEvMsgData[sizeof(ccEvMsgData) == 0xc ? 1 : -1];
@@ -32,7 +32,7 @@ index 6cc6e2b9..303bf19a 100644
  
  class ccChar;
  class ccSprite;
-@@ -104,7 +110,9 @@ public:
+@@ -108,7 +114,9 @@ public:
      void CloseChat();
      void DrawWindow(int h, int v, int n, int col, int a);
  }; /* size 0x1a0 */

@@ -1,8 +1,8 @@
 diff --git a/src/system/fade.cpp b/src/system/fade.cpp
-index 7321c50d..7e20157b 100644
+index 76319960..7aa5b253 100644
 --- a/src/system/fade.cpp
 +++ b/src/system/fade.cpp
-@@ -143,6 +143,9 @@ void ccScFade::SendPacket()
+@@ -125,6 +125,9 @@ void ccScFade::SendPacket()
                          s->sv[2] = 0.0f;
                          s->sv[3] = 1.0f;
                          sceVu0FTOI0Vector(s->svi, s->sv);

@@ -1,48 +1,11 @@
 diff --git a/src/source/skill.cpp b/src/source/skill.cpp
-index 00ba09c8..e5cc6321 100644
+index 73b3625e..286467f9 100644
 --- a/src/source/skill.cpp
 +++ b/src/source/skill.cpp
-@@ -1,6 +1,7 @@
+@@ -1,5 +1,6 @@
  #line 2 "D:\\usr\\RpgUS\\prog\\source\\skill.cpp"
- #include "include_asm.h"
  #include "cchalt.h"
 +#include "portability.h"
  #include "source/skill.h"
  #include "source/skillparam.h"
  #include "source/common.h"
-@@ -445,7 +446,7 @@ ccSkill::ccSkill(int snum)
-     tType = 0;
-     cParam = 0;
-     ZERO_VECTOR(cPos);
--    __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(cDirc));
-+    SQ_ZERO(cDirc);
-     cHeight = 200.0f;
-     ZERO_VECTOR(tPos);
-     creator = 0;
-@@ -2675,7 +2676,7 @@ void ccSkill::ConvergenceSystem()
-                 if (tempCnt == 0 && target != 0 && ccCheckTarget(target)) {
-                     sceVu0CopyVector(tp, target->pos);
-                     tp[2] += 0.5f * target->base->height;
--                    __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(sp));
-+                    SQ_ZERO(sp);
-                     sp[0] = DEG2RAD(-0x4000);
-                     effRadiateSomething(tp, sp, 30.0f, param->type & 0xFC, maxFragmentTbl[level - 1]);
-                     switch (param->type & 0xFC) {
-@@ -2799,7 +2800,7 @@ void ccSkill::UpheavalSystem()
-         }
- 
-         gp = new ccParticleGenerator(&particleGeneratorTbl[s1], 0, 0, 0, 0);
--        __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(pp));
-+        SQ_ZERO(pp);
-         pp[2] = 40.0f;
-         sceVu0CopyVector(gp->offset, pp);
-         sceVu0CopyVector(gp->pos, tPos);
-@@ -2867,7 +2868,7 @@ void ccSkill::UpheavalSystem()
-             pp[0] += r * cosf(d);
-             pp[1] += r * sinf(d);
-             sceVu0CopyVector(eff->offset, pp);
--            __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(rr));
-+            SQ_ZERO(rr);
-             rr[2] = DEG2RAD(RAD2DEG(d) + 0x7FFF + 0x4001);
-             sceVu0CopyVector(eff->rot, rr);
-             ((ccClump*)eff->effPtr)->SetFogSw(1);

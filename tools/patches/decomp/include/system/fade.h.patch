@@ -1,5 +1,5 @@
 diff --git a/include/system/fade.h b/include/system/fade.h
-index 2aff4590..9a93cd52 100644
+index 5359c6a6..77c6acd2 100644
 --- a/include/system/fade.h
 +++ b/include/system/fade.h
 @@ -17,7 +17,9 @@ public:

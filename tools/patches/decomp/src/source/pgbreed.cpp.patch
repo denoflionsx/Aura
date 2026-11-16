@@ -1,21 +1,12 @@
 diff --git a/src/source/pgbreed.cpp b/src/source/pgbreed.cpp
-index a3ffd62f..aaf578a2 100644
+index c7ee9760..284cbb96 100644
 --- a/src/source/pgbreed.cpp
 +++ b/src/source/pgbreed.cpp
-@@ -2,6 +2,7 @@
- #include "include_asm.h"
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\pgbreed.cpp"
  #include "libvu0.h"
  #include "math.h"
 +#include "portability.h"
  #include "stdlib.h"
  #include "source/calc.h"
  #include "source/camera.h"
-@@ -24,7 +25,7 @@
- #include "system/font.h"
- #include "system/syshelper.h"
- 
--#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))
-+#define ZERO_VECTOR(v) VU_STORE_VF0(v)
- 
- static void ccDestPGuso(ccEntryObj* obj);
- static void dogAction(ccChar* p);

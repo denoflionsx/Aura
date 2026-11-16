@@ -1,8 +1,8 @@
 diff --git a/src/source/tobj.cpp b/src/source/tobj.cpp
-index a9ac85cf..354e1201 100644
+index 66d51884..d8c143fa 100644
 --- a/src/source/tobj.cpp
 +++ b/src/source/tobj.cpp
-@@ -4,6 +4,7 @@
+@@ -3,6 +3,7 @@
  #include "include_asm.h"
  #include "libvu0.h"
  #include "math.h"
@@ -10,13 +10,3 @@ index a9ac85cf..354e1201 100644
  #include "source/calc.h"
  #include "source/player.h"
  #include "source/sndlib.h"
-@@ -24,8 +25,7 @@ inline slong Ftoi12(float f)
- {
-     slong fixed_point;
- 
--    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0"
--                     : "=r"(fixed_point) : "r"(f));
-+    VU_FTOI12(fixed_point, f);
-     return fixed_point;
- }
- 

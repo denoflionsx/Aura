@@ -1,25 +1,16 @@
 diff --git a/src/source/gmetc.cpp b/src/source/gmetc.cpp
-index b27e1849..6cc46eac 100644
+index d19d2297..fb8b460f 100644
 --- a/src/source/gmetc.cpp
 +++ b/src/source/gmetc.cpp
-@@ -2,6 +2,7 @@
- #include "include_asm.h"
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\gmetc.cpp"
  #include "libvu0.h"
  #include "math.h"
 +#include "portability.h"
  #include "source/calc.h"
  #include "source/ccSaveData.h"
  #include "source/common.h"
-@@ -19,7 +20,7 @@
- #include "system/libccs2.h"
- #include "system/system.h"
- 
--#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))
-+#define ZERO_VECTOR(v) VU_STORE_VF0(v)
- 
- class ccGimRadiator : public ccPrimRadiate {
- public:
-@@ -76,7 +77,9 @@ public:
+@@ -75,7 +76,9 @@ public:
          springDec = springCnt / dec;
      }
  }; /* size 0x270 */
@@ -27,5 +18,5 @@ index b27e1849..6cc46eac 100644
  typedef char check_size_ccGimEtc[sizeof(ccGimEtc) == 0x270 ? 1 : -1];
 +#endif
  
- // Local until the shared headers exist
- void ccPiLimit(float* rot);
+ static void ccDestGimEtc(ccEntryObj* obj);
+ 

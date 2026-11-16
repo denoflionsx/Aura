@@ -1,5 +1,5 @@
 diff --git a/include/source/strtbl.h b/include/source/strtbl.h
-index 5b0f8c3f..654789c5 100644
+index 28561e6d..b3e12005 100644
 --- a/include/source/strtbl.h
 +++ b/include/source/strtbl.h
 @@ -11,7 +11,9 @@ public:

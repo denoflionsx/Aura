@@ -1,8 +1,8 @@
 diff --git a/include/source/bosscam.h b/include/source/bosscam.h
-index a2db529a..6ecafa1d 100644
+index a71e3072..26168d99 100644
 --- a/include/source/bosscam.h
 +++ b/include/source/bosscam.h
-@@ -76,6 +76,8 @@ public:
+@@ -78,6 +78,8 @@ public:
          ZrotControlFlg = f;
      }
  }; /* size 0x140 */

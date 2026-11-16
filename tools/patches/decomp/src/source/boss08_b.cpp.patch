@@ -1,8 +1,8 @@
 diff --git a/src/source/boss08_b.cpp b/src/source/boss08_b.cpp
-index 0d59b26e..52ff9d9e 100644
+index b6cdbaf4..b9fb9595 100644
 --- a/src/source/boss08_b.cpp
 +++ b/src/source/boss08_b.cpp
-@@ -52,7 +52,9 @@ public:
+@@ -51,7 +51,9 @@ public:
          anm->SetMatrix_PosRotZYXScale(pos, dirc, s);
      }
  }; /* size 0x29360 */

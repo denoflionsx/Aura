@@ -1,8 +1,8 @@
 diff --git a/include/source/sdmng.h b/include/source/sdmng.h
-index d1212f99..d37a89a5 100644
+index 8a0c96d9..e4be8e28 100644
 --- a/include/source/sdmng.h
 +++ b/include/source/sdmng.h
-@@ -17,7 +17,9 @@ public:
+@@ -19,7 +19,9 @@ public:
      /* 0x16 */ unsigned short sum;
      /* 0x18 */ int playtime;
  }; /* size 0x1c */
@@ -12,7 +12,7 @@ index d1212f99..d37a89a5 100644
  
  class ccSaveSys {
  public:
-@@ -73,7 +75,9 @@ public:
+@@ -81,7 +83,9 @@ public:
      void NextProccess(int sel);
      char* GetMessage(int pn);
  }; /* size 0x2b8 */

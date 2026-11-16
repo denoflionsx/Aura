@@ -1,9 +1,9 @@
 diff --git a/src/source/sdmng.cpp b/src/source/sdmng.cpp
-index 943d0a0a..e3b9bb80 100644
+index 5aa3d1a9..1e412caa 100644
 --- a/src/source/sdmng.cpp
 +++ b/src/source/sdmng.cpp
-@@ -1003,7 +1003,14 @@ static inline int OutputModeOf(ccSound* s)
-     return s->outputMode;
+@@ -971,7 +971,14 @@ ccSaveData::~ccSaveData()
+ {
  }
  
 +#ifdef PC_PORT

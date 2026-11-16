@@ -1,8 +1,8 @@
 diff --git a/src/source/gmcircle.cpp b/src/source/gmcircle.cpp
-index 5dda70dd..756b04b0 100644
+index 34b7efea..2648368c 100644
 --- a/src/source/gmcircle.cpp
 +++ b/src/source/gmcircle.cpp
-@@ -70,7 +70,9 @@ public:
+@@ -71,7 +71,9 @@ public:
      void fade();
      void main();
  }; /* size 0x70 */
@@ -12,7 +12,7 @@ index 5dda70dd..756b04b0 100644
  
  class ccMagicCircle : public ccGimmick {
  public:
-@@ -106,7 +108,9 @@ public:
+@@ -109,7 +111,9 @@ public:
      void createPart();
      virtual unsigned char main();
  }; /* size 0x39f0 */

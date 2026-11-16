@@ -1,20 +1,20 @@
 diff --git a/src/system/syshelper.cpp b/src/system/syshelper.cpp
-index 1d7e2929..1bf42982 100644
+index 2ba98d18..3158855d 100644
 --- a/src/system/syshelper.cpp
 +++ b/src/system/syshelper.cpp
-@@ -6,6 +6,11 @@
- float clipx = 320.0f;
- float clipy = 240.0f;
+@@ -8,6 +8,11 @@ float clipy = 240.0f;
+ // Unused; retail's link dropped it
+ float SinCosTbl[1025];
  
 +#ifdef PC_PORT
 +// The port's widescreen option: horizontal screen scale (3/4 for 16:9, else 1).
 +extern "C" float PC_WidescreenScale(void);
 +#endif
 +
- #pragma auto_inline on
- 
  // Compares 30 of 32 bytes; ignores the last two
-@@ -235,7 +240,20 @@ void ccSetViewScreenClipMatrix(
+ int ccCmpChunkName(const char* name1, const char* name2)
+ {
+@@ -236,7 +241,20 @@ void ccSetViewScreenClipMatrix(
      float gsy;
      float mt[4][4];
  

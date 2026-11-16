@@ -1,5 +1,5 @@
 diff --git a/include/source/ccSaveData.h b/include/source/ccSaveData.h
-index 4e8cdfca..a1b0c460 100644
+index 9c9b603e..15e6e2d6 100644
 --- a/include/source/ccSaveData.h
 +++ b/include/source/ccSaveData.h
 @@ -12,7 +12,9 @@ public:
@@ -22,8 +22,8 @@ index 4e8cdfca..a1b0c460 100644
  
  class ccSaveData {
  public:
-@@ -219,7 +223,9 @@ public:
-         return drainEvolution;
+@@ -336,7 +340,9 @@ public:
+         return pucciFoodCount[n];
      }
  }; /* size 0x8530 */
 +#ifndef PC_PORT

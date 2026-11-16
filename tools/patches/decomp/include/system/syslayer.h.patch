@@ -1,5 +1,5 @@
 diff --git a/include/system/syslayer.h b/include/system/syslayer.h
-index 6904a7b0..30c9f6a3 100644
+index b866c626..e61499dc 100644
 --- a/include/system/syslayer.h
 +++ b/include/system/syslayer.h
 @@ -21,7 +21,9 @@ public:
@@ -12,7 +12,7 @@ index 6904a7b0..30c9f6a3 100644
  
  class ccLayer {
  public:
-@@ -63,7 +65,9 @@ public:
+@@ -66,7 +68,9 @@ public:
      static ccLayer* root;
      static ccLayer* active;
  } __attribute__((aligned(16))); /* size 0x40 */
@@ -22,7 +22,7 @@ index 6904a7b0..30c9f6a3 100644
  
  extern ccLayer sysLayer;
  
-@@ -94,7 +98,9 @@ public:
+@@ -97,7 +101,9 @@ public:
      void SetShade(int _psm, int fx, int fy, int _tw, int _th, float zpos, unsigned int abgr);
      void MakePacket(ccLayer* layer);
  }; /* size 0x38 */
@@ -32,7 +32,7 @@ index 6904a7b0..30c9f6a3 100644
  
  class ccDLSortNode {
  public:
-@@ -132,7 +138,9 @@ class ccLayer_Packet {
+@@ -145,7 +151,9 @@ class ccLayer_Packet {
  public:
      /* 0x00 */ ccLayer_d0 d0;
  }; /* size 0x30 */

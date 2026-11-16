@@ -1,33 +1,9 @@
 diff --git a/src/system/system.cpp b/src/system/system.cpp
-index d6535881..636a56b0 100644
+index 9139e0bc..7fce262f 100644
 --- a/src/system/system.cpp
 +++ b/src/system/system.cpp
-@@ -37,6 +37,20 @@
- #include "system/sysframe.h"
+@@ -39,7 +39,11 @@
  #include "system/sysview.h"
- 
-+#ifdef PC_PORT
-+#define T0_COUNT PC_HW_REG(unsigned int, 0x10000000)
-+#define T0_MODE PC_HW_REG(unsigned int, 0x10000010)
-+#define D1_CHCR PC_HW_REG(unsigned int, 0x10009000)
-+#define D1_MADR PC_HW_REG(unsigned int, 0x10009010)
-+#define D1_QWC PC_HW_REG(unsigned int, 0x10009020)
-+#define D1_TADR PC_HW_REG(unsigned int, 0x10009030)
-+#define D_STAT PC_HW_REG(unsigned int, 0x1000E010)
-+#define D_ENABLER PC_HW_REG(unsigned int, 0x1000F520)
-+#define D_ENABLEW PC_HW_REG(unsigned int, 0x1000F590)
-+#define GS_DISPFB1 PC_HW_REG(ulong, 0x12000070)
-+#define GS_DISPLAY1 PC_HW_REG(ulong, 0x12000080)
-+#define GS_CSR PC_HW_REG(ulong, 0x12001000)
-+#else
- #define T0_COUNT ((volatile unsigned int*)0x10000000)
- #define T0_MODE ((volatile unsigned int*)0x10000010)
- #define D1_CHCR ((volatile unsigned int*)0x10009000)
-@@ -49,9 +63,14 @@
- #define GS_DISPFB1 ((volatile ulong*)0x12000070)
- #define GS_DISPLAY1 ((volatile ulong*)0x12000080)
- #define GS_CSR ((volatile ulong*)0x12001000)
-+#endif
  
  #define DmaAddr(a) ((upointer)(a) & 0x0FFFFFFF)
 +#ifdef PC_PORT
@@ -38,7 +14,7 @@ index d6535881..636a56b0 100644
  
  struct INTCList {
      int cause;
-@@ -212,7 +231,11 @@ static void DmacVIF1()
+@@ -199,7 +203,11 @@ static void DmacVIF1()
  
      *D1_QWC = 0;
      *D1_MADR = 0;

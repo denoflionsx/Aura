@@ -1,5 +1,5 @@
 diff --git a/src/system/sysdrawenv.cpp b/src/system/sysdrawenv.cpp
-index 40bf753c..84c57074 100644
+index c3976ba2..ba3f9984 100644
 --- a/src/system/sysdrawenv.cpp
 +++ b/src/system/sysdrawenv.cpp
 @@ -3,6 +3,7 @@
@@ -8,9 +8,9 @@ index 40bf753c..84c57074 100644
  #include "system/system.h"
 +#include "portability.h"
  
- // Header inlines keep -O2; definitions below use level 4
- #pragma optimization_level 4
-@@ -14,20 +15,26 @@ public:
+ // Scratchpad work areas
+ class S {
+@@ -11,20 +12,26 @@ public:
      /* 0x10 */ sceVu0FVECTOR c2;
      /* 0x20 */ sceVu0FVECTOR c3;
  }; /* size 0x30 */
@@ -37,7 +37,7 @@ index 40bf753c..84c57074 100644
  
  class SetLightMatrixWork {
  public:
-@@ -36,7 +43,9 @@ public:
+@@ -33,7 +40,9 @@ public:
      /* 0x34 */ float (*lightColorPtr)[4][4];
      /* 0x38 */ PriorityTbl ptbl[3];
  }; /* size 0x50 */
@@ -47,23 +47,3 @@ index 40bf753c..84c57074 100644
  
  ccDrawEnv::ccDrawEnv()
  {
-@@ -199,12 +208,19 @@ void ccDrawEnv::SetLightMatrix(float (*lightNormal)[4], float (*lightColor)[4],
-     s->lightNormalPtr = (float(*)[4][4])lightNormal;
-     s->lightColorPtr = (float(*)[4][4])lightColor;
-     sceVu0UnitMatrix(lightNormal);
-+#ifdef PC_PORT
-+    SQ_ZERO(lightColor[0]);
-+    SQ_ZERO(lightColor[1]);
-+    SQ_ZERO(lightColor[2]);
-+    SQ_ZERO(lightColor[3]);
-+#else
-     asm {
-         sq zero, 0x00(lightColor)
-         sq zero, 0x10(lightColor)
-         sq zero, 0x20(lightColor)
-         sq zero, 0x30(lightColor)
-     }
-+#endif
- 
-     sceVu0CopyVector(lightColor[3], this->lightColor[3]);
-     s->ptbl[0].value = 0x80;

@@ -1,8 +1,8 @@
 diff --git a/src/system/libhit.cpp b/src/system/libhit.cpp
-index 5c659b4b..d2f74887 100644
+index 3f574578..2c167536 100644
 --- a/src/system/libhit.cpp
 +++ b/src/system/libhit.cpp
-@@ -24,7 +24,9 @@ public:
+@@ -21,7 +21,9 @@ public:
      /* 0x40 */ sceVu0FVECTOR ep;
      /* 0x50 */ sceVu0FVECTOR dv;
  }; /* size 0x60 */
@@ -12,7 +12,7 @@ index 5c659b4b..d2f74887 100644
  
  class HIT_SPHERE {
  public:
-@@ -39,7 +41,9 @@ public:
+@@ -36,7 +38,9 @@ public:
      /* 0x20 */ float r2;
      /* 0x30 */ sceVu0FVECTOR cp;
  }; /* size 0x40 */

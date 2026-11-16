@@ -1,16 +1,8 @@
 diff --git a/src/source/strdemo.cpp b/src/source/strdemo.cpp
-index 43d388cb..da2306b5 100644
+index 5d7e4605..59f4309b 100644
 --- a/src/source/strdemo.cpp
 +++ b/src/source/strdemo.cpp
-@@ -3,6 +3,7 @@
- 
- #include "cchalt.h"
- #include "include_asm.h"
-+#include "portability.h"
- #include "system/thread.h"
- #include "system/libccs2.h"
- #include "system/libccs.h"
-@@ -177,7 +178,9 @@ public:
+@@ -185,7 +185,9 @@ public:
          flag = 1;
      }
  }; /* size 0x328 */
@@ -20,7 +12,7 @@ index 43d388cb..da2306b5 100644
  
  class ccBufferReverce_sc : public ccBufferReverce {
  public:
-@@ -203,7 +206,9 @@ public:
+@@ -213,7 +215,9 @@ public:
          }
      }
  }; /* size 0xC */
@@ -30,7 +22,7 @@ index 43d388cb..da2306b5 100644
  
  class ccBufferSampling_sc : public ccBufferSampling {
  public:
-@@ -294,7 +299,9 @@ public:
+@@ -309,7 +313,9 @@ public:
          fadeTime = t;
      }
  }; /* size 0x50 */
@@ -40,7 +32,7 @@ index 43d388cb..da2306b5 100644
  
  class ccScFade_sc : public ccScFade {
  public:
-@@ -342,7 +349,9 @@ public:
+@@ -360,7 +366,9 @@ public:
          fdpn = EntryFade(t ? t : 1, c0, c1, x, y, w, h);
      }
  }; /* size 0xA8 */
@@ -50,7 +42,7 @@ index 43d388cb..da2306b5 100644
  
  class ccBufferShade_sc {
  public:
-@@ -398,7 +407,9 @@ public:
+@@ -418,7 +426,9 @@ public:
          }
      }
  }; /* size 0xF8 */
@@ -60,7 +52,7 @@ index 43d388cb..da2306b5 100644
  
  static inline void SetSpriteTransp(ccSprite* s, float t)
  {
-@@ -601,7 +612,9 @@ public:
+@@ -642,7 +652,9 @@ public:
      virtual ~ccStrPart();
      virtual int Ctrl();
  }; /* size 0xC */
@@ -70,9 +62,9 @@ index 43d388cb..da2306b5 100644
  
  class ccPartCreate {
  public:
-@@ -619,7 +632,9 @@ public:
-     virtual ~ccPartCreate();
-     virtual int Ctrl();
+@@ -668,7 +680,9 @@ public:
+         return (birthCnt1 >> 12) + StrRand(birthCnt2 >> 12);
+     }
  }; /* size 0x30 */
 +#ifndef PC_PORT
  typedef char check_size_ccPartCreate[sizeof(ccPartCreate) == 0x30 ? 1 : -1];
@@ -80,7 +72,7 @@ index 43d388cb..da2306b5 100644
  
  class ccStrPartGrp {
  public:
-@@ -680,7 +695,9 @@ public:
+@@ -730,7 +744,9 @@ public:
      /* 0x4C */ int birthNum2;
      /* 0x50 */ unsigned int color;
  }; /* size 0x60 */
@@ -90,7 +82,7 @@ index 43d388cb..da2306b5 100644
  class ccPartCreateParam {
  public:
      /* 0x00 */ int birthNum1;
-@@ -702,7 +719,9 @@ public:
+@@ -752,7 +768,9 @@ public:
      /* 0x24 */ float zrot2;
      /* 0x28 */ ccPartCreateParam create;
  }; /* size 0x34 */
@@ -100,8 +92,8 @@ index 43d388cb..da2306b5 100644
  
  class ccPartParam0580 {
  public:
-@@ -725,7 +744,9 @@ public:
-     }
+@@ -776,7 +794,9 @@ public:
+ 
      virtual int Ctrl();
  }; /* size 0x120 */
 +#ifndef PC_PORT
@@ -110,8 +102,8 @@ index 43d388cb..da2306b5 100644
  
  class ccEffPart0580 : public ccStrPart {
  public:
-@@ -762,7 +783,9 @@ public:
-     }
+@@ -815,7 +835,9 @@ public:
+ 
      virtual int Ctrl();
  }; /* size 0xD0 */
 +#ifndef PC_PORT
@@ -120,8 +112,8 @@ index 43d388cb..da2306b5 100644
  
  class ccObjPartCreate0580 : public ccPartCreate {
  public:
-@@ -797,7 +820,9 @@ public:
-     }
+@@ -852,7 +874,9 @@ public:
+ 
      virtual int Ctrl();
  }; /* size 0x44 */
 +#ifndef PC_PORT
@@ -130,12 +122,3 @@ index 43d388cb..da2306b5 100644
  
  class demoFuncTbl {
  public:
-@@ -1825,7 +1850,7 @@ int ccObjPart0580::Ctrl()
- static const float rockScaleTbl[4] = { 0.2f, 0.4f, 1.0f, 1.0f };
- static inline void ZeroVector(float* v)
- {
--    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v));
-+    SQ_ZERO(v);
- }
- 
- int ccObjPartCreate0580::Ctrl()

@@ -1,14 +1,14 @@
 diff --git a/src/source/boss05.cpp b/src/source/boss05.cpp
-index 85747eab..75a23305 100644
+index a8a28148..d3b804fa 100644
 --- a/src/source/boss05.cpp
 +++ b/src/source/boss05.cpp
-@@ -138,7 +138,9 @@ public:
-     void Affect();
-     void OnExit();
+@@ -142,7 +142,9 @@ public:
+         return m_sendMsgFlag[m];
+     }
  }; /* size 0x294E0 */
 +#ifndef PC_PORT
  typedef char check_size_ccBoss05Brother[sizeof(ccBoss05Brother) == 0x294E0 ? 1 : -1];
 +#endif
  
- ccEffectElement* effResistantShield(ccChar* ch, int type, int t);
- int ccSkillCheckType(int id);
+ class ccDamUprStr;
+ 

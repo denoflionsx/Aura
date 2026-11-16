@@ -1,5 +1,5 @@
 diff --git a/src/source/gamectrl.cpp b/src/source/gamectrl.cpp
-index 10e2202d..a6ac816e 100644
+index d9141140..7b0902de 100644
 --- a/src/source/gamectrl.cpp
 +++ b/src/source/gamectrl.cpp
 @@ -61,6 +61,11 @@ int cmndTargetPriNum;
@@ -14,7 +14,7 @@ index 10e2202d..a6ac816e 100644
  static int ccCheckTargetRange(ccChar* cmnd);
  static int Int2StrFF(char* str, int r, int k);
  
-@@ -348,6 +353,20 @@ void ccThGameCtrl(ccTscb* tsm)
+@@ -313,6 +318,20 @@ void ccThGameCtrl(ccTscb* tsm)
                  }
  
                  if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {

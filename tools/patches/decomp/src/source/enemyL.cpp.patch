@@ -1,5 +1,5 @@
 diff --git a/src/source/enemyL.cpp b/src/source/enemyL.cpp
-index 79b8b051..bb1122e8 100644
+index 8a42c643..8da77388 100644
 --- a/src/source/enemyL.cpp
 +++ b/src/source/enemyL.cpp
 @@ -1,5 +1,6 @@
@@ -9,12 +9,3 @@ index 79b8b051..bb1122e8 100644
  #include "string.h"
  #include "source/calc.h"
  #include "source/enemy.h"
-@@ -1126,7 +1127,7 @@ void ccEnemyL::setLight()
-         sceVu0CopyVector(lvec, dirc);
-         sceVu0UnitMatrix(lmat);
-         sceVu0RotMatrix(lmat, lmat, lvec);
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(lvec));
-+        VU_STORE_VF0(lvec);
-         switch (i) {
-         case 0:
-             lvec[0] = 180.0f;

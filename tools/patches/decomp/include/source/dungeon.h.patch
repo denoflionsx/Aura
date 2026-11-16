@@ -1,5 +1,5 @@
 diff --git a/include/source/dungeon.h b/include/source/dungeon.h
-index 556b4192..2448b6b0 100644
+index 49738c45..fdb007aa 100644
 --- a/include/source/dungeon.h
 +++ b/include/source/dungeon.h
 @@ -34,7 +34,9 @@ public:
@@ -32,9 +32,9 @@ index 556b4192..2448b6b0 100644
  
  class ROOMDATA {
  public:
-@@ -75,7 +81,9 @@ public:
-     /* 0x44 */ int next3;
-     /* 0x48 */ int itemID;
+@@ -79,7 +85,9 @@ public:
+         return index;
+     }
  }; /* size 0x4c */
 +#ifndef PC_PORT
  typedef char check_size_ROOMDATA[sizeof(ROOMDATA) == 0x4c ? 1 : -1];
@@ -42,7 +42,7 @@ index 556b4192..2448b6b0 100644
  
  class GIMMICKDATA {
  public:
-@@ -88,7 +96,9 @@ public:
+@@ -92,7 +100,9 @@ public:
      /* 0x18 */ int flag;
      /* 0x1C */ int direc;
  }; /* size 0x20 */
@@ -52,7 +52,7 @@ index 556b4192..2448b6b0 100644
  
  class EDITDUNGEON {
  public:
-@@ -99,7 +109,9 @@ public:
+@@ -103,7 +113,9 @@ public:
      /* 0x10 */ GIMMICKDATA* gimname;
      /* 0x14 */ int gimnum;
  }; /* size 0x18 */
@@ -62,7 +62,7 @@ index 556b4192..2448b6b0 100644
  
  EDITDUNGEON* GetEditDungeonPtr(int evNumber);
  
-@@ -120,7 +132,9 @@ public:
+@@ -124,7 +136,9 @@ public:
  
      ~ROOMLIGHT();
  }; /* size 0x40 */
@@ -72,7 +72,7 @@ index 556b4192..2448b6b0 100644
  
  class DUNGEON {
  public:
-@@ -252,7 +266,9 @@ public:
+@@ -258,7 +272,9 @@ public:
      void SetMagicCircle();
      void EntryBreakObject();
  }; /* size 0xd3910 */
@@ -82,7 +82,7 @@ index 556b4192..2448b6b0 100644
  
  class GIMPOS {
  public:
-@@ -262,7 +278,9 @@ public:
+@@ -268,7 +284,9 @@ public:
      /* 0x21 */ char room;
      /* 0x22 */ char type;
  }; /* size 0x30 */
@@ -92,7 +92,7 @@ index 556b4192..2448b6b0 100644
  
  class ROOM_INFO {
  public:
-@@ -271,7 +289,9 @@ public:
+@@ -277,7 +295,9 @@ public:
      /* 0x08 */ unsigned char exit;
      /* 0x0C */ float r;
  }; /* size 0x10 */

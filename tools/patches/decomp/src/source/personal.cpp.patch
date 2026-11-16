@@ -1,15 +1,8 @@
 diff --git a/src/source/personal.cpp b/src/source/personal.cpp
-index 5daa2ac8..b9946e4a 100644
+index 1bde4ee7..e5421b9b 100644
 --- a/src/source/personal.cpp
 +++ b/src/source/personal.cpp
-@@ -1,5 +1,6 @@
- #line 2 "D:\\usr\\RpgUS\\prog\\source\\personal.cpp"
- #include "include_asm.h"
-+#include "portability.h"
- #include "source/evmng.h"
- #include "source/skill.h"
- 
-@@ -192,6 +193,9 @@ char* attributeStrTbl2[8] = {
+@@ -103,6 +103,9 @@ char* attributeStrTbl2[8] = {
      "Thunder",
  };
  
@@ -17,9 +10,9 @@ index 5daa2ac8..b9946e4a 100644
 +int PC_CoopControl(ccAI* ai); // the port's local co-op: player 2 drives a party member
 +#endif
  ccAISystem* ccAISys;
- float aiOpenDirc;
- int checkHealSkillOtherSPCFlag;
-@@ -525,6 +529,11 @@ int ccAI::Brains()
+ // Unused; retail's link dropped it
+ char aiMessageBuff[60];
+@@ -404,6 +407,11 @@ int ccAI::Brains()
      if (manualSW) {
          result = ManualControl();
      }
@@ -31,12 +24,3 @@ index 5daa2ac8..b9946e4a 100644
      else {
          switch (game->area) {
          case 0:
-@@ -5346,7 +5355,7 @@ int ccAI::CheckFrontObstacleF(float* goal)
-     ww = CFOFP * bp->bodyHit.radius;
-     sceVu0CopyVector(pp, bp->pos);
-     sceVu0SubVector(sp, goal, pp);
--    __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(rt) : "memory");
-+    SQ_ZERO_MEMORY(rt);
-     d = RAD2DEG(atan2f(sp[1], sp[0]));
-     d += 0x4000;
-     rt[2] = ::DEG2RAD(d);

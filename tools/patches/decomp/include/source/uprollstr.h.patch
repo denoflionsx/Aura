@@ -1,5 +1,5 @@
 diff --git a/include/source/uprollstr.h b/include/source/uprollstr.h
-index 7c7f90b9..f2e10a37 100644
+index c4c6c100..30163a1f 100644
 --- a/include/source/uprollstr.h
 +++ b/include/source/uprollstr.h
 @@ -17,7 +17,9 @@ public:
@@ -22,7 +22,7 @@ index 7c7f90b9..f2e10a37 100644
  
  // Circular doubly linked list node
  class ccList2 {
-@@ -66,7 +70,9 @@ public:
+@@ -67,7 +71,9 @@ public:
          r->next = this;
      }
  }; /* size 0x8 */
@@ -32,7 +32,7 @@ index 7c7f90b9..f2e10a37 100644
  
  // Rolling strings over one character
  class ccDamUprStr {
-@@ -84,7 +90,9 @@ public:
+@@ -85,7 +91,9 @@ public:
      static void DrawAll();
      static ccDamUprStr* AddStr(const char* str, int col, int ftype, ccChar* ch, float sx, float sy);
  }; /* size 0x2d8 */

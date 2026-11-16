@@ -1,9 +1,9 @@
 diff --git a/include/source/menu.h b/include/source/menu.h
-index c4e431a8..25786b04 100644
+index 9554375e..c8c165d1 100644
 --- a/include/source/menu.h
 +++ b/include/source/menu.h
-@@ -277,7 +277,9 @@ public:
-         firstTime = 1;
+@@ -288,7 +288,9 @@ public:
+         return menuFade;
      }
  }; /* size 0x240 */
 +#ifndef PC_PORT

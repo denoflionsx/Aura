@@ -1,5 +1,5 @@
 diff --git a/src/source/boss07.cpp b/src/source/boss07.cpp
-index c6eaa49b..9b8d6b7c 100644
+index 81063674..90afdb2c 100644
 --- a/src/source/boss07.cpp
 +++ b/src/source/boss07.cpp
 @@ -89,7 +89,9 @@ public:
@@ -10,5 +10,5 @@ index c6eaa49b..9b8d6b7c 100644
  typedef char check_size_ccBoss07[sizeof(ccBoss07) == 0x293b0 ? 1 : -1];
 +#endif
  
- ccEffect* effSkillStart(ccChar* ch, int id, int p0, int p1);
- class ccEffectElement;
+ ccBoss07* ccBoss07::cmn_thisPtr;
+ 

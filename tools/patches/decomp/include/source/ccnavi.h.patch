@@ -1,5 +1,5 @@
 diff --git a/include/source/ccnavi.h b/include/source/ccnavi.h
-index e1add783..8395342b 100644
+index 1e4b5183..d7637dba 100644
 --- a/include/source/ccnavi.h
 +++ b/include/source/ccnavi.h
 @@ -12,7 +12,9 @@ public:
@@ -50,9 +50,9 @@ index e1add783..8395342b 100644
  
  class ccNavi {
  public:
-@@ -93,7 +103,9 @@ public:
-     void CheckBeaconPos(float* p, int n);
-     void CheckBeaconPos2D(float* p, int n);
+@@ -98,7 +108,9 @@ public:
+         return name;
+     }
  }; /* size 0x70 */
 +#ifndef PC_PORT
  typedef char check_size_ccNavi[sizeof(ccNavi) == 0x70 ? 1 : -1];

@@ -1,5 +1,5 @@
 diff --git a/include/source/spcchar.h b/include/source/spcchar.h
-index b8e179f7..bf9abeb6 100644
+index 33d33826..1a316a04 100644
 --- a/include/source/spcchar.h
 +++ b/include/source/spcchar.h
 @@ -101,7 +101,9 @@ public:
@@ -12,9 +12,9 @@ index b8e179f7..bf9abeb6 100644
  
  class ccSPCRegistry {
  public:
-@@ -116,7 +118,9 @@ public:
-     /* 0x24 */ ccStream* weapon;
-     /* 0x28 */ ccStream* weaponNew;
+@@ -120,7 +122,9 @@ public:
+         return charPtr;
+     }
  }; /* size 0x2c */
 +#ifndef PC_PORT
  typedef char check_size_ccSPCRegistry[sizeof(ccSPCRegistry) == 0x2c ? 1 : -1];
@@ -22,8 +22,8 @@ index b8e179f7..bf9abeb6 100644
  
  class ccSPC {
  public:
-@@ -151,7 +155,9 @@ public:
-         return registry[n].charPtr;
+@@ -162,7 +166,9 @@ public:
+         return registry[n].id;
      }
  }; /* size 0xe0 */
 +#ifndef PC_PORT

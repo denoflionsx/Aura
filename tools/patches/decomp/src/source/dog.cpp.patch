@@ -1,5 +1,5 @@
 diff --git a/src/source/dog.cpp b/src/source/dog.cpp
-index be98896e..fd136268 100644
+index c22dfc77..88f1d0d3 100644
 --- a/src/source/dog.cpp
 +++ b/src/source/dog.cpp
 @@ -1,6 +1,7 @@
@@ -10,7 +10,7 @@ index be98896e..fd136268 100644
  #include "stdlib.h"
  #include "source/calc.h"
  #include "source/effect.h"
-@@ -49,7 +50,9 @@ public:
+@@ -50,7 +51,9 @@ public:
          anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(name, 0), 0);
      }
  }; /* size 0x240 */
@@ -20,12 +20,3 @@ index be98896e..fd136268 100644
  
  static char* inuAnmTbl[4] = { "ANM_cdg1nut0", "ANM_cdg1nut1", "ANM_cdg1run0", "ANM_cdg1wal0" };
  
-@@ -429,7 +432,7 @@ void ccDog::effect()
-         op = (ccObj*)clump->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
-         sceVu0CopyVector(p, pos);
-         p[3] = 1.0f;
--        __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(s));
-+        VU_STORE_VF0(s);
-         s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
-         sceVu0ApplyMatrix(s, m, s);
-         effSmoke(p, s, 3.0f, 10, c, 0x200, 0x20);
