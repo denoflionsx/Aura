@@ -1,5 +1,5 @@
 diff --git a/src/source/world.cpp b/src/source/world.cpp
-index e4a736df..295507b8 100644
+index e4a736df..b853da8e 100644
 --- a/src/source/world.cpp
 +++ b/src/source/world.cpp
 @@ -1,3 +1,4 @@
@@ -7,7 +7,20 @@ index e4a736df..295507b8 100644
  #line 2 "D:\\usr\\RpgUS\\prog\\source\\world.cpp"
  #pragma stale_helper_args(a0, a1)
  #include "source/calc.h"
-@@ -2346,9 +2347,7 @@ inline unsigned short Ftoi12UV(float f)
+@@ -2308,7 +2309,12 @@ found:
+         for (i = 0; i < 80; i++) {
+             h = field->GetHeight(i, j);
+             h *= 0.12402344f;
++#ifdef PC_PORT
++            // Below height 0 the PS2's conversion gives 0, so low ground stays mid-grey (pc_fptoui).
++            texp[k + ((255 - j) << 8)] = (char)(unsigned char)pc_fptoui(h) + 128;
++#else
+             texp[k + ((255 - j) << 8)] = (char)(unsigned char)h + 128;
++#endif
+             k--;
+         }
+     }
+@@ -2346,9 +2352,7 @@ inline unsigned short Ftoi12UV(float f)
  {
      slong fixed_point;
  
@@ -18,7 +31,7 @@ index e4a736df..295507b8 100644
      return fixed_point;
  }
  
-@@ -3166,6 +3165,13 @@ void WORLD::SetFood()
+@@ -3166,6 +3170,13 @@ void WORLD::SetFood()
                  while (1) {
                      k = ccRand();
                      k %= result.num;
@@ -32,7 +45,7 @@ index e4a736df..295507b8 100644
                      if (foodIndex[k] == 0) {
                          break;
                      }
-@@ -3211,6 +3217,13 @@ void WORLD::SetFood()
+@@ -3211,6 +3222,13 @@ void WORLD::SetFood()
                          while (1) {
                              k = ccRand();
                              k %= result.num;

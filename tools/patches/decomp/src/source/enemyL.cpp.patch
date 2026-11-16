@@ -1,5 +1,5 @@
 diff --git a/src/source/enemyL.cpp b/src/source/enemyL.cpp
-index 8a42c643..8da77388 100644
+index 8a42c643..d3b92044 100644
 --- a/src/source/enemyL.cpp
 +++ b/src/source/enemyL.cpp
 @@ -1,5 +1,6 @@
@@ -9,3 +9,16 @@ index 8a42c643..8da77388 100644
  #include "string.h"
  #include "source/calc.h"
  #include "source/enemy.h"
+@@ -1078,7 +1079,12 @@ void ccEnemyL::animTexture()
+             lf += 255.0f;
+         }
+ 
++#ifdef PC_PORT
++        // Still negative for large swings: the PS2's conversion makes it 0 (pc_fptoui).
++        stData[i].s = pc_fptoui(lf);
++#else
+         stData[i].s = lf;
++#endif
+     }
+ 
+     switch (actNum) {
