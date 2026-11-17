@@ -1,5 +1,5 @@
 diff --git a/src/source/gamectrl.cpp b/src/source/gamectrl.cpp
-index ffc5c3ff..8200e79e 100644
+index ffc5c3ff..409f66fa 100644
 --- a/src/source/gamectrl.cpp
 +++ b/src/source/gamectrl.cpp
 @@ -60,6 +60,11 @@ int cmndTargetPriNum;
@@ -14,7 +14,7 @@ index ffc5c3ff..8200e79e 100644
  static int ccCheckTargetRange(ccChar* cmnd);
  static int Int2StrFF(char* str, int r, int k);
  
-@@ -318,6 +323,20 @@ void ccThGameCtrl(ccTscb* tsm)
+@@ -318,6 +323,22 @@ void ccThGameCtrl(ccTscb* tsm)
                  }
  
                  if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {
@@ -22,7 +22,9 @@ index ffc5c3ff..8200e79e 100644
 +                    // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
 +                    int coopMenu = 0;
 +
-+                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 0) && (coopMenu = PC_CoopMenuRequest()) != 0) {
++                    // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
++                    // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
++                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (coopMenu = PC_CoopMenuRequest()) != 0) {
 +                        // As Kite's chat menu (ChatMenu): drop his target, so its prompt does not cover the menu.
 +                        cmndNum = 2;
 +                        cmndTargetFix = 1;
