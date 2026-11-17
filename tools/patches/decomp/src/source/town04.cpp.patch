@@ -1,5 +1,5 @@
 diff --git a/src/source/town04.cpp b/src/source/town04.cpp
-index 0fac03a3..18b71891 100644
+index 0fac03a3..92aa02eb 100644
 --- a/src/source/town04.cpp
 +++ b/src/source/town04.cpp
 @@ -1,6 +1,7 @@
@@ -10,3 +10,28 @@ index 0fac03a3..18b71891 100644
  #include "source/camera.h"
  #include "source/ccSaveData.h"
  #include "source/dungeon.h"
+@@ -21,6 +22,10 @@
+ 
+ #include "source/town04.h"
+ #include "source/vector.h"
++#ifdef PC_PORT
++void PC_HudBegin(int part); // port/game/hud_scale.cpp
++void PC_HudEnd();
++#endif
+ 
+ STATIC_MODEL_INFO RT_MODELTABLE04[16] = {
+     { 1, "MDL_sr4flo1", 2, "DMY_sr4flo1pos", 100000.0f },     { 1, "MDL_sr4flo2", 2, "DMY_sr4flo2pos", 100000.0f },
+@@ -562,7 +567,13 @@ void ROOTTOWN04::Draw()
+     DrawObj2();
+     DrawObj();
+     DrawFloor();
++#ifdef PC_PORT
++    PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
++#endif
+     DrawMap();
++#ifdef PC_PORT
++    PC_HudEnd();
++#endif
+     worldman->SetActiveLayer(3);
+     lensflare->Draw(ccs, "DMY_sr4lig1point", 0);
+     if (cloudFlag) {

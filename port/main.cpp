@@ -66,7 +66,8 @@ void usage(const char* exe)
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan) or builtin ($IMOQ_GS_BACKEND)\n"
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
-        "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
+        "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
+        "                 ($IMOQ_HUD_SCALE)\n"        "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
         "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n",
         exe);
@@ -135,6 +136,18 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s("IMOQ_COOP", "1");
 #else
             setenv("IMOQ_COOP", "1", 1);
+#endif
+        }
+        else if (a == "--hud-scale") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            // Read by port/game/hud_scale.cpp.
+#ifdef _WIN32
+            _putenv_s("IMOQ_HUD_SCALE", v);
+#else
+            setenv("IMOQ_HUD_SCALE", v, 1);
 #endif
         }
         else if (a == "--fullscreen") {

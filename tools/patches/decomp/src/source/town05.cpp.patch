@@ -1,0 +1,29 @@
+diff --git a/src/source/town05.cpp b/src/source/town05.cpp
+index 4e9d7a8c..227e5cdd 100644
+--- a/src/source/town05.cpp
++++ b/src/source/town05.cpp
+@@ -19,6 +19,10 @@
+ #include "system/system.h"
+ 
+ #include "source/town05.h"
++#ifdef PC_PORT
++void PC_HudBegin(int part); // port/game/hud_scale.cpp
++void PC_HudEnd();
++#endif
+ 
+ STATIC_MODEL_INFO RT_MODELTABLE05[7] = {
+     { 1, "MDL_sr5flo1", 1, "DMY_sr5flo1pos", 100000.0f }, { 2, "MDL_sr5obj1", 1, "DMY_sr5obj1pos", 100000.0f }, { 2, "MDL_sr5obj2", 1, "DMY_sr5obj2pos", 100000.0f },
+@@ -491,7 +495,13 @@ void ROOTTOWN05::Draw()
+     DrawObj2();
+     DrawObj();
+     DrawFloor();
++#ifdef PC_PORT
++    PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
++#endif
+     DrawMap();
++#ifdef PC_PORT
++    PC_HudEnd();
++#endif
+     for (i = 0; i < sizeof(RT_MODELTABLE05) / sizeof(STATIC_MODEL_INFO); i++) {
+         if (modelArray[i]->type == 0) {
+             modelArray[i]->Draw();

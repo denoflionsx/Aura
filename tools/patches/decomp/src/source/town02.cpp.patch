@@ -1,5 +1,5 @@
 diff --git a/src/source/town02.cpp b/src/source/town02.cpp
-index bf4a9c09..04eb76cc 100644
+index bf4a9c09..cc70069d 100644
 --- a/src/source/town02.cpp
 +++ b/src/source/town02.cpp
 @@ -1,6 +1,7 @@
@@ -10,3 +10,28 @@ index bf4a9c09..04eb76cc 100644
  #include "source/camera.h"
  #include "source/ccSaveData.h"
  #include "source/dungeon.h"
+@@ -22,6 +23,10 @@
+ 
+ #include "source/town02.h"
+ #include "source/vector.h"
++#ifdef PC_PORT
++void PC_HudBegin(int part); // port/game/hud_scale.cpp
++void PC_HudEnd();
++#endif
+ 
+ // Town map window origin on screen
+ static const float mapX = 340.0f;
+@@ -672,7 +677,13 @@ void ROOTTOWN02::Draw()
+     DrawObj2();
+     DrawObj();
+     DrawFloor();
++#ifdef PC_PORT
++    PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
++#endif
+     DrawMap();
++#ifdef PC_PORT
++    PC_HudEnd();
++#endif
+     for (i = 0; i < sizeof(RT_MODELTABLE02) / sizeof(STATIC_MODEL_INFO); i++) {
+         if (modelArray[i]->type == 0) {
+             modelArray[i]->Draw();
