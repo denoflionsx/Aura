@@ -271,6 +271,19 @@ void draw_warp()
         imoq_warp_to(area, floor, room);
     }
     ImGui::TextDisabled("From a town.");
+    ImGui::SeparatorText("Give Kite an item");
+    static int category = 0, item = 60, count = 1;
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("Category", &category);
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("Item", &item);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(category 0, item 60: Spiral Edge)");
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("Count", &count);
+    if (ImGui::Button("Give") && count > 0) {
+        imoq_give_item(category, item, count);
+    }
     if (n > 0 && here[0] != 0) {
         ImGui::SeparatorText("Story event points here");
         for (int i = 0; i < n; i++) {

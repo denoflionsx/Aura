@@ -119,6 +119,21 @@ int first_step(int area, int floor, int room)
 }
 } // namespace
 
+namespace {
+volatile int g_give; // the overlay's item, waiting for the game control thread
+int g_give_item[3];
+} // namespace
+
+// The overlay (F11): Kite is given count of item id in category (ccSaveData::AddItem), for a story
+// step that wants an item he hasn't come by.
+void game_give_item(int category, int id, int count) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_give_item)
+{
+    g_give_item[0] = category;
+    g_give_item[1] = id;
+    g_give_item[2] = count;
+    g_give = 1;
+}
+
 // The overlay (F11), through the game's hooks: warp to area, floor (-1: the field), room (-1: as
 // the stairs leave Kite).
 void game_warp_to(int area, int floor, int room) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_warp_to)
@@ -159,6 +174,11 @@ void PC_DebugWarpFrame()
 {
     if (g_step == 0) {
         parse();
+    }
+    if (g_give && saveData) {
+        g_give = 0;
+        saveData->AddItem(0, g_give_item[0], g_give_item[1], g_give_item[2]);
+        ps2_log("[warp] Kite is given %d of item %d (category %d)", g_give_item[2], g_give_item[1], g_give_item[0]);
     }
     if (g_asked && saveData && game && worldman) {
         g_asked = 0;

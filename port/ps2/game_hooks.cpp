@@ -83,6 +83,13 @@ void imoq_warp_to(int area, int floor, int room)
     }
 }
 
+void imoq_give_item(int category, int id, int count)
+{
+    if (HOOK(give_item)) {
+        g_game->give_item(category, id, count);
+    }
+}
+
 int imoq_warp_info(int* here, int* points, int max, int* busy)
 {
     if (HOOK(warp_info)) {

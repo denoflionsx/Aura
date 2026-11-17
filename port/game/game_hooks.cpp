@@ -13,6 +13,7 @@ int game_save_info_size();
 void game_heap_dump(); // heap_debug.cpp
 void game_warp_to(int area, int floor, int room); // debug_tools.cpp
 int game_warp_info(int* here, int* points, int max, int* busy);
+void game_give_item(int category, int id, int count);
 
 extern "C" void imoq_game_register(imoq_game_hooks* h)
 {
@@ -27,4 +28,5 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->heap_dump = game_heap_dump;
     h->warp_to = game_warp_to;
     h->warp_info = game_warp_info;
+    h->give_item = game_give_item;
 }
