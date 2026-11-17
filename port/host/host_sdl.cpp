@@ -146,6 +146,24 @@ void present(const uint32_t* pixels, int width, int height)
     SDL_RenderClear(g_renderer);
     SDL_RenderTexture(g_renderer, g_texture, nullptr, nullptr);
     overlay::frame();
+    // Debugging: IMOQ_SCREENSHOT=N saves presented frame N (the overlay included) as
+    // screenshot<N>.bmp, and IMOQ_SCREENSHOT_EVERY=K every K frames after it.
+    static long frame = 0, shot = [] {
+        const char* e = std::getenv("IMOQ_SCREENSHOT");
+        return e && *e ? std::atol(e) : -1L;
+    }();
+    static long every = [] {
+        const char* e = std::getenv("IMOQ_SCREENSHOT_EVERY");
+        return e && *e ? std::atol(e) : 0L;
+    }();
+    if (shot >= 0 && frame >= shot && (frame == shot || (every > 0 && (frame - shot) % every == 0))) {
+        if (SDL_Surface* s = SDL_RenderReadPixels(g_renderer, nullptr)) {
+            std::string path = "screenshot" + std::to_string(frame) + ".bmp";
+            SDL_SaveBMP(s, path.c_str());
+            SDL_DestroySurface(s);
+        }
+    }
+    frame++;
     SDL_RenderPresent(g_renderer);
 }
 
