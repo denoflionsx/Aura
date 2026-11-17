@@ -208,11 +208,12 @@ CoopLabel coop_label()
     return l;
 }
 
+// The top left corner (the party's panels are along the bottom).
 void draw_coop_label(const CoopLabel& l)
 {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     float margin = vp->Size.y * 0.02f;
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + margin, vp->Pos.y + vp->Size.y - margin), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + margin, vp->Pos.y + margin), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.45f);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs
         | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
