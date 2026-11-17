@@ -81,7 +81,7 @@ void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param)
         if (centred && width > 0.5f * sw && maxy - miny > 0.8f * sh && logged < 12) {
             logged++;
             ps2_log("[ws] not widened: %s x %.0f-%.0f y %.0f-%.0f depth %.0f-%.0f (flat %d wide %d tall %d)",
-                obj->index && obj->index->name ? obj->index->name : "?", minx, maxx, miny, maxy, mind, maxd, flat, board_wide, tall);
+                obj->index ? obj->index->name : "?", minx, maxx, miny, maxy, mind, maxd, flat, board_wide, tall);
         }
         return;
     }
@@ -95,7 +95,7 @@ void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param)
     if (!known) {
         seen[seen_count] = obj;
         seen_count = (seen_count + 1) % 16;
-        ps2_log("[ws] widening full-screen board %s (x %.0f-%.0f, y %.0f-%.0f)", obj->index && obj->index->name ? obj->index->name : "?", minx,
+        ps2_log("[ws] widening full-screen board %s (x %.0f-%.0f, y %.0f-%.0f)", obj->index ? obj->index->name : "?", minx,
             maxx, miny, maxy);
     }
     // local_world' = view^-1 * S * view * local_world, S scaling the view's x by 1/wide.

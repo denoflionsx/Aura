@@ -5,7 +5,7 @@
 
 #include <stdio.h>
 
-extern "C" void imoq_game_heap_dump()
+void game_heap_dump() // the game's hook (game_hooks.cpp registers it; the crash handler calls imoq_game_heap_dump)
 {
     ccHeap* top = ccHeap::heapTop;
     ccHeap* end = ccHeap::heapEnd;

@@ -5,6 +5,7 @@
 // SDK structs are handled as arrays of 64-bit register words at the offsets the
 // headers document, and the functions keep C linkage so the game links to them
 // whatever header it was compiled against.
+#include "ps2/game_hooks.h"
 #include "ps2/gs.h"
 #include "ps2/kernel.h"
 #include "ps2/memory.h"
@@ -299,8 +300,6 @@ void sceGsSetDefDBuff(void* dbuff, short psm, short w, short h, short ztest, sho
         db[DBuff::DRAW0 + DrawEnv1::FRAME] = (db[DBuff::DRAW0 + DrawEnv1::FRAME] & ~0x1ffull) | fbp;
     }
 }
-
-extern "C" void imoq_party_poll(); // port/game/debug_party.cpp
 
 int g_swap_count; // game frames, for the --frames report
 long g_host_frame; // host frames (main loop), for debug triggers

@@ -16,6 +16,7 @@ extern "C" __declspec(dllimport) int __stdcall SetProcessInformation(void* proce
 
 namespace ps2 {
 
+#ifdef _WIN32
 namespace {
 bool tune_on()
 {
@@ -26,6 +27,7 @@ bool tune_on()
     return on;
 }
 } // namespace
+#endif
 
 void host_tune_process()
 {

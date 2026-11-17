@@ -18,11 +18,6 @@ void imoq_set_game(const imoq_game_hooks* hooks)
     g_game = hooks;
 }
 
-const imoq_game_hooks* imoq_game(void)
-{
-    return g_game;
-}
-
 int imoq_ee_current_thread(void)
 {
     return ps2::kernel_current_thread();
@@ -45,70 +40,6 @@ void imoq_party_poll()
     if (HOOK(party_poll)) {
         g_game->party_poll();
     }
-}
-
-void imoq_appearance_poll()
-{
-    if (HOOK(appearance_poll)) {
-        g_game->appearance_poll();
-    }
-}
-
-void imoq_drain_poll()
-{
-    if (HOOK(drain_poll)) {
-        g_game->drain_poll();
-    }
-}
-
-void imoq_debug_items_poll()
-{
-    if (HOOK(debug_items_poll)) {
-        g_game->debug_items_poll();
-    }
-}
-
-void imoq_body_change(int id)
-{
-    if (HOOK(body_change)) {
-        g_game->body_change(id);
-    }
-}
-
-int imoq_body_change_pending()
-{
-    return HOOK(body_change_pending) ? g_game->body_change_pending() : -1;
-}
-
-void imoq_look_set(const int* look)
-{
-    if (HOOK(look_set)) {
-        g_game->look_set(look);
-    }
-}
-
-void imoq_look_get(int* look)
-{
-    if (HOOK(look_get)) {
-        g_game->look_get(look);
-        return;
-    }
-    for (int i = 0; i < 9; i++) { // no look: as it comes (each group's hue 0, saturation and value 100)
-        look[i] = i % 3 ? 100 : 0;
-    }
-    look[9] = 0;
-}
-
-void imoq_body_set(int id)
-{
-    if (HOOK(body_set)) {
-        g_game->body_set(id);
-    }
-}
-
-int imoq_body_active()
-{
-    return HOOK(body_active) ? g_game->body_active() : 0;
 }
 
 int imoq_coop_status(const char** name, unsigned* seq)
@@ -136,6 +67,13 @@ int imoq_save_snapshot(void* data, int capacity, void* info_out)
 int imoq_save_info_size()
 {
     return HOOK(save_info_size) ? g_game->save_info_size() : 0;
+}
+
+void imoq_game_heap_dump()
+{
+    if (HOOK(heap_dump)) {
+        g_game->heap_dump();
+    }
 }
 
 } // extern "C"

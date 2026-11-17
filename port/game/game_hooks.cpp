@@ -10,6 +10,7 @@ void game_party_request(int n, int on);
 int game_coop_status(const char** name, unsigned* seq); // coop.cpp
 int game_save_snapshot(void* data, int capacity, void* info_out); // debug_save.cpp
 int game_save_info_size();
+void game_heap_dump(); // heap_debug.cpp
 
 extern "C" void imoq_game_register(imoq_game_hooks* h)
 {
@@ -21,4 +22,5 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->coop_status = game_coop_status;
     h->save_snapshot = game_save_snapshot;
     h->save_info_size = game_save_info_size;
+    h->heap_dump = game_heap_dump;
 }

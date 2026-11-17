@@ -1,5 +1,5 @@
 /* What the runtime and host need from the game: its entry point and the hooks they call into it
-   (polls each frame, the overlay's body and look controls, the debug save). The game fills a table
+   (the party poll each frame, the overlay's party controls, the debug save, the crash report). The game fills a table
    of them in one call, imoq_game_register: the only name the runtime takes from the game (a game
    library would export just that), with no game at all (the self test) every hook is optional.
 
@@ -20,22 +20,15 @@ typedef struct imoq_game_hooks {
     int (*game_main)(void);             /* the EE program's main (port/main.cpp boots it) */
     /* port/ps2/libgraph.cpp, each buffer swap on the game thread */
     void (*party_poll)(void);
-    void (*appearance_poll)(void);
-    void (*drain_poll)(void);
-    void (*debug_items_poll)(void);
     /* port/host/debug_overlay.cpp */
-    void (*body_change)(int id);
-    int (*body_change_pending)(void);
-    void (*look_set)(const int* look);
-    void (*look_get)(int* look);
-    void (*body_set)(int id);
-    int (*body_active)(void);
     int (*coop_status)(const char** name, unsigned* seq);
     int (*party_info)(int n, int* state);
     void (*party_request)(int n, int on);
     /* port/ps2/libmc.cpp: the debug save */
     int (*save_snapshot)(void* data, int capacity, void* info_out);
     int (*save_info_size)(void);
+    /* port/crash.cpp: the game heap's report when the program crashes */
+    void (*heap_dump)(void);
 } imoq_game_hooks;
 
 /* The game's (port/game/game_hooks.cpp) or the self test's: fills in its hooks. */
@@ -51,6 +44,15 @@ int imoq_host_alloc_forced(void);
 
 /* port/main.cpp, at startup: the game's hooks, as registered; then the runtime uses them. */
 void imoq_set_game(const imoq_game_hooks* hooks);
+
+/* The runtime's names for the hooks (game_hooks.cpp), as its callers use them. */
+void imoq_party_poll(void);
+int imoq_coop_status(const char** name, unsigned* seq);
+int imoq_party_info(int n, int* state);
+void imoq_party_request(int n, int on);
+int imoq_save_snapshot(void* data, int capacity, void* info_out);
+int imoq_save_info_size(void);
+void imoq_game_heap_dump(void);
 const imoq_game_hooks* imoq_game(void);
 
 #ifdef __cplusplus

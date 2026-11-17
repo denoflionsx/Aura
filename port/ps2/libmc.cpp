@@ -3,6 +3,7 @@
 // a call returns 0 once queued and sceMcSync reports its result. Here every call completes
 // at once and sceMcSync hands the result over a single time, then reports idle.
 #include "ps2/memory.h"
+#include "ps2/game_hooks.h"
 #include "ps2/ps2_log.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
@@ -195,8 +196,6 @@ File* file_of(int fd)
 // ---- Debug save anywhere (F5) ----
 
 extern "C" int g_swap_count; // libgraph.cpp
-extern "C" int imoq_save_snapshot(void* data, int capacity, void* info_out); // port/game/debug_save.cpp
-extern "C" int imoq_save_info_size();
 
 namespace ps2 {
 

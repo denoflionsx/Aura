@@ -1,6 +1,8 @@
 // Fatal-signal reporting: prints the faulting address and a raw backtrace to stderr.
 // Resolve the addresses with `llvm-symbolizer --obj=imoq <addr>...` (or addr2line -f -C).
 // Installed by a high-priority constructor so it also covers static initialisation.
+#include "ps2/game_hooks.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -226,7 +228,6 @@ __attribute__((constructor(101))) static void install_crash_handler()
 #include <sys/syscall.h>
 #include <unistd.h>
 
-extern "C" void imoq_game_heap_dump() __attribute__((weak));
 
 static void print_backtrace()
 {
@@ -283,9 +284,7 @@ static void report(int sig, siginfo_t* info, void* context)
     }
 #endif
     print_backtrace();
-    if (imoq_game_heap_dump) {
-        imoq_game_heap_dump();
-    }
+    imoq_game_heap_dump(); // the game's (port/ps2/game_hooks.h), if it has one
     if (sig == SIGABRT) {
         // An external abort (e.g. `timeout -s ABRT` on a hang): dump every thread's stack.
         long self = syscall(SYS_gettid);

@@ -315,6 +315,11 @@ exits after `IMOQ_SELFTEST_EXIT=N` frames with its result as the exit code.
 | `tools/gen_sdk_stubs.py` | Regenerates `port/ps2/sdk_stubs.generated.cpp` after you implement SDK functions. |
 | `tools/fetch_toolchain.sh` | Installs llvm-mingw. |
 | `tools/symbolize_log.py` | Symbolizes crash/`ABRT` logs per thread. |
+| `tools/vu_profile.py` | Charges `vu_bench` CPU samples (`VU_BENCH_PROFILE`, `VU_JIT_MAP`) to VU instructions and pipeline stages. |
+| `tools/field_weather.py` | Lists the keyword combinations that make a field with rain, snow and so on (finding weather to test). |
+| `tools/ccs_extract.py` | Extracts paletted textures from the disc image's CCS files (`--list` lists a file's textures). |
+| `tools/make_icon.py` | Makes the Windows icon from Kite's party portrait on the disc (the build runs it when `IMOQ_ICON_ISO` is set). |
+| `tools/scenarios/` | `IMOQ_INPUT` scripts for headless regression runs (see its README). |
 | `tools/profile_report.py` | Summarizes `IMOQ_PROFILE`/`IMOQ_PROFILE_WALL` samples by function or stack. |
 | `tools/vu_bench/` | `vu_bench` target: replays VU1 program runs captured with `IMOQ_VU_CAPTURE=file` (`IMOQ_VU_CAPTURE_FROM=swap`, `IMOQ_VU_CAPTURE_COUNT=N`) through the interpreter alone; times it and checks results against a reference (`--write ref.txt`, then `--check ref.txt` after a change). |
 | `tools/audio_test/` | `audio_test` target: `audio_test SNDDATA.BIN out.wav seconds seq <ofs> <hdSize> <sq1> <sq2> <sq3> <bdSize>` (an `SQ_LOAD` entry) or `... se <program> [notes]` (the common effects bank) renders through the sound emulation. |

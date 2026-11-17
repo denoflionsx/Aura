@@ -2,6 +2,7 @@
 #include "host/debug_overlay.h"
 
 #include "host/input.h"
+#include "ps2/game_hooks.h"
 #include "ps2/gs.h"
 #include "ps2/ps2.h"
 #include "ps2/vu.h"
@@ -20,10 +21,6 @@
 #include <thread>
 
 extern "C" long g_host_frame; // port/ps2/libgraph.cpp
-
-extern "C" int imoq_coop_status(const char** name, unsigned* seq); // port/game/coop.cpp
-extern "C" int imoq_party_info(int n, int* state); // port/game/debug_party.cpp
-extern "C" void imoq_party_request(int n, int on);
 
 namespace host::overlay {
 

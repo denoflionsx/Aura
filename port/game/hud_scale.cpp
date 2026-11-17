@@ -19,7 +19,6 @@
 #include "string.h"
 #include "stdlib.h"
 
-extern "C" void ps2_log(const char* fmt, ...);
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp
 
 namespace {
@@ -85,10 +84,6 @@ void PC_HudBegin(int part)
     }
     float half = 2048.0f - sw / 2.0f;
     float from16 = (half + fx) * 16.0f, to16 = (half + tx) * 16.0f, ay16 = (2048.0f - sh / 2.0f + ay) * 16.0f;
-    static int logged[3];
-    if (part >= 1 && part <= 2 && !logged[part]++) {
-        ps2_log("[hud] scaling part %d by %.2f from %.0f to %.0f, %.0f", part, s, fx, tx, ay);
-    }
     for (ccView* v = ccView::root; v && g_n < kViews; v = v->next) {
         if (v == map) {
             continue; // scaled already
