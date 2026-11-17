@@ -176,7 +176,7 @@ void hand_back(ccAI* ai)
 
 // For the host's label: the status code (see report()), the party member's name, and a
 // counter that stops advancing when the hook stops running (events, menus, loading).
-extern "C" int imoq_coop_status(const char** name, unsigned* seq)
+int game_coop_status(const char** name, unsigned* seq) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_coop_status)
 {
     *name = (const char*)g_status_name;
     *seq = g_status_seq;

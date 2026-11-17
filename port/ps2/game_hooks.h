@@ -1,0 +1,60 @@
+/* What the runtime and host need from the game: its entry point and the hooks they call into it
+   (polls each frame, the overlay's body and look controls, the debug save). The game fills a table
+   of them in one call, imoq_game_register: the only name the runtime takes from the game (a game
+   library would export just that), with no game at all (the self test) every hook is optional.
+
+   The runtime's own imoq_* functions for these (game_hooks.cpp) call the registered hook, or do
+   what the game would do without one. */
+#ifndef IMOQ_GAME_HOOKS_H
+#define IMOQ_GAME_HOOKS_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IMOQ_GAME_HOOKS_VERSION 1
+
+typedef struct imoq_game_hooks {
+    unsigned int version;               /* IMOQ_GAME_HOOKS_VERSION, set by the runtime */
+    const char* name;                   /* for logs */
+    int (*game_main)(void);             /* the EE program's main (port/main.cpp boots it) */
+    /* port/ps2/libgraph.cpp, each buffer swap on the game thread */
+    void (*party_poll)(void);
+    void (*appearance_poll)(void);
+    void (*drain_poll)(void);
+    void (*debug_items_poll)(void);
+    /* port/host/debug_overlay.cpp */
+    void (*body_change)(int id);
+    int (*body_change_pending)(void);
+    void (*look_set)(const int* look);
+    void (*look_get)(int* look);
+    void (*body_set)(int id);
+    int (*body_active)(void);
+    int (*coop_status)(const char** name, unsigned* seq);
+    int (*party_info)(int n, int* state);
+    void (*party_request)(int n, int on);
+    /* port/ps2/libmc.cpp: the debug save */
+    int (*save_snapshot)(void* data, int capacity, void* info_out);
+    int (*save_info_size)(void);
+} imoq_game_hooks;
+
+/* The game's (port/game/game_hooks.cpp) or the self test's: fills in its hooks. */
+void imoq_game_register(imoq_game_hooks* hooks);
+
+/* What the game asks of the runtime in C (its allocator, port/game/allocator.cpp): the EE thread
+   running now (-1: not an EE thread), EE RAM, and whether host allocation is forced
+   (ps2::HostAllocScope). The rest goes through the PS2 SDK's own functions and the port's other C
+   bridges (port/net/presence.h, port/ps2/hotbar.h). */
+int imoq_ee_current_thread(void);
+unsigned char* imoq_ee_ram(void);
+int imoq_host_alloc_forced(void);
+
+/* port/main.cpp, at startup: the game's hooks, as registered; then the runtime uses them. */
+void imoq_set_game(const imoq_game_hooks* hooks);
+const imoq_game_hooks* imoq_game(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

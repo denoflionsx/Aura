@@ -3,6 +3,7 @@
 // semaphores, VU0 math, libgraph double buffering, and GIF DMA, then animates a
 // sprite so the window shows the whole path works. With a disc image it also
 // reads SYSTEM.CNF through libcdvd.
+#include "ps2/game_hooks.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
@@ -24,10 +25,6 @@ void sceGsSetDefDBuff(void* db, short psm, short w, short h, short ztest, short 
 int sceGsSwapDBuff(void* db, int id);
 int sceGsSyncV(int mode);
 
-// Game-side hooks the runtime calls (port/game/), absent without the game.
-void imoq_party_poll() { }
-int imoq_save_snapshot(void*, int, void*) { return -1; }
-int imoq_save_info_size() { return 0; }
 }
 
 namespace {
@@ -180,3 +177,12 @@ int ps2_game_main()
         }
     }
 }
+
+// The self test as the runtime's game (port/ps2/game_hooks.h): only its entry point; the game's
+// other hooks it does without.
+extern "C" void imoq_game_register(imoq_game_hooks* h)
+{
+    h->name = "self test";
+    h->game_main = ps2_game_main;
+}
+

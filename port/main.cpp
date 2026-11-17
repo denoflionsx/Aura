@@ -46,7 +46,7 @@ extern "C" double g_syncv_ms;
 
 // The game's main() (IMOQ_Decomp/src/system/main.cpp, renamed by the build),
 // or the built-in self test when the game isn't compiled in.
-int ps2_game_main();
+#include "ps2/game_hooks.h"
 
 namespace {
 
@@ -221,7 +221,13 @@ int main(int argc, char** argv)
     host::set_title(port::game_name(ps2::cdvd_boot_file())); // the game on the disc
 
     ps2::sound_rpc_init();
-    ps2::kernel_boot(ps2_game_main);
+    // The game (or the self test) gives its entry point and hooks in one call (game_hooks.h).
+    static imoq_game_hooks game = {};
+    game.version = IMOQ_GAME_HOOKS_VERSION;
+    imoq_game_register(&game);
+    imoq_set_game(&game);
+    ps2_log("[host] game: %s", game.name ? game.name : "?");
+    ps2::kernel_boot(game.game_main);
 
 #ifdef _WIN32
     // Windows sleeps in ~15.6 ms ticks by default, which would stretch 16.7 ms fields and

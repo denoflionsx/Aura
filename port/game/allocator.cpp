@@ -9,6 +9,10 @@
 //   - everything else (host threads, static initialisers, interrupt context, and port
 //     code inside a ps2::HostAllocScope) uses the host heap.
 // delete goes by address: anything inside EE RAM belongs to the game heap.
+//
+// It replaces the whole program's allocator. Were the game a library of its own, it would keep
+// this for its own code and the program would need a host-only one; what it asks of the runtime
+// is already C (port/ps2/game_hooks.h).
 
 #include <cstdlib>
 #include <new>
@@ -23,11 +27,9 @@ extern "C" void imoq_heap_track_free(void* p);
 void* ccGameOperatorNew(__SIZE_TYPE__ size);
 void ccGameOperatorDelete(void* adrs);
 
-namespace ps2 {
-int kernel_current_thread();
-unsigned char* ee_ram();
-bool host_alloc_forced();
-} // namespace ps2
+extern "C" int imoq_ee_current_thread(void); // port/ps2/game_hooks.h
+extern "C" unsigned char* imoq_ee_ram(void);
+extern "C" int imoq_host_alloc_forced(void);
 
 #if __cplusplus >= 201103L
 #define IMOQ_NEW_THROW
@@ -43,7 +45,7 @@ const __SIZE_TYPE__ kEeRamSize = 32u * 1024 * 1024; // ps2::kEeRamSize
 
 bool in_game_heap(void* p)
 {
-    unsigned char* base = ps2::ee_ram();
+    unsigned char* base = imoq_ee_ram();
     unsigned char* q = static_cast<unsigned char*>(p);
     return base && q >= base && q < base + kEeRamSize;
 }
@@ -54,7 +56,7 @@ bool in_game_heap(void* p)
 
 void* operator new(std::size_t size) IMOQ_NEW_THROW
 {
-    if (ps2::kernel_current_thread() >= 0 && !ps2::host_alloc_forced()) {
+    if (imoq_ee_current_thread() >= 0 && !imoq_host_alloc_forced()) {
         // As on the PS2: the game heap's own result, including its failure handling.
         return ccGameOperatorNew(size);
     }

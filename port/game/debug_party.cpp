@@ -26,7 +26,7 @@ int take(volatile int* p)
 
 // For the overlay: character n's state (bit 0: member address, bit 1: reachable by
 // mail, bit 2: in Kite's party). Returns 0 before a game is loaded or started.
-extern "C" int imoq_party_info(int n, int* state)
+int game_party_info(int n, int* state) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_party_info)
 {
     if (!saveData || n < 1 || n >= 18) {
         return 0;
@@ -38,7 +38,7 @@ extern "C" int imoq_party_info(int n, int* state)
 }
 
 // From any thread: unlock (on) or lock character n's member address.
-extern "C" void imoq_party_request(int n, int on)
+void game_party_request(int n, int on) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_party_request)
 {
     if (n < 1 || n >= 18) {
         return;
@@ -47,7 +47,7 @@ extern "C" void imoq_party_request(int n, int on)
 }
 
 // Game thread, each buffer swap (port/ps2/libgraph.cpp).
-extern "C" void imoq_party_poll()
+void game_party_poll() // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_party_poll)
 {
     int unlock = take(&g_unlock);
     int lock = take(&g_lock);

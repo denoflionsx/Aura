@@ -1,0 +1,24 @@
+// The game's side of port/ps2/game_hooks.h: its entry point and hooks, given to the runtime in one
+// call (the name a game library would export).
+#include "../ps2/game_hooks.h"
+
+int ps2_game_main(); // IMOQ_Decomp's system/main.cpp (main, renamed by CMakeLists.txt)
+
+void game_party_poll(); // debug_party.cpp
+int game_party_info(int n, int* state);
+void game_party_request(int n, int on);
+int game_coop_status(const char** name, unsigned* seq); // coop.cpp
+int game_save_snapshot(void* data, int capacity, void* info_out); // debug_save.cpp
+int game_save_info_size();
+
+extern "C" void imoq_game_register(imoq_game_hooks* h)
+{
+    h->name = ".hack//INFECTION";
+    h->game_main = ps2_game_main;
+    h->party_poll = game_party_poll;
+    h->party_info = game_party_info;
+    h->party_request = game_party_request;
+    h->coop_status = game_coop_status;
+    h->save_snapshot = game_save_snapshot;
+    h->save_info_size = game_save_info_size;
+}

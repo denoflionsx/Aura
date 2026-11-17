@@ -7,7 +7,7 @@
 
 #include <cstring>
 
-extern "C" int imoq_save_snapshot(void* data, int capacity, void* info_out)
+int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
     if (!saveData || capacity < static_cast<int>(sizeof(ccSaveData))) {
         return -1;
@@ -33,7 +33,7 @@ extern "C" int imoq_save_snapshot(void* data, int capacity, void* info_out)
     return static_cast<int>(sizeof(ccSaveData));
 }
 
-extern "C" int imoq_save_info_size()
+int game_save_info_size() // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_info_size)
 {
     return static_cast<int>(sizeof(ccSaveDataInfo));
 }
