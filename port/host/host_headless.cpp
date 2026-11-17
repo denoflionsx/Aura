@@ -136,6 +136,10 @@ void present(const uint32_t* pixels, int width, int height)
     g_frame++;
 }
 
+void set_title(const std::string&)
+{
+}
+
 const char* name()
 {
     return "headless";

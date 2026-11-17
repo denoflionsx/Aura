@@ -8,7 +8,7 @@
 namespace host {
 
 struct Options {
-    std::string title = "IMOQ";
+    std::string title = "IMOQ"; // until set_title (main.cpp: the game's name, once the disc is read)
     int scale = 2;
     bool fullscreen = false;
 };
@@ -22,6 +22,9 @@ bool pump_events();
 
 // Shows one frame of RGBA8 pixels (A8B8G8R8 in memory order R, G, B, A).
 void present(const uint32_t* pixels, int width, int height);
+
+// The window's title (main.cpp: the game's name, port/games.cpp, and online which copy it is).
+void set_title(const std::string& title);
 
 // Platform name for logs.
 const char* name();

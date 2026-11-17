@@ -1,6 +1,7 @@
 // Host entry point: sets up the platform, boots the EE main thread, then runs
 // the display loop (one vblank, one present per NTSC field).
 #include "host/host.h"
+#include "games.h"
 #include "profile.h"
 
 #ifdef _WIN32
@@ -217,6 +218,7 @@ int main(int argc, char** argv)
         return 1;
     }
 #endif
+    host::set_title(port::game_name(ps2::cdvd_boot_file())); // the game on the disc
 
     ps2::sound_rpc_init();
     ps2::kernel_boot(ps2_game_main);

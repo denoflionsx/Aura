@@ -63,6 +63,9 @@ void open_audio()
 
 bool init(const Options& options)
 {
+    // The window's icon: the executable's (CMakeLists.txt: IMOQ_ICON_ISO), on Windows.
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return false;
@@ -165,6 +168,13 @@ void present(const uint32_t* pixels, int width, int height)
     }
     frame++;
     SDL_RenderPresent(g_renderer);
+}
+
+void set_title(const std::string& title)
+{
+    if (g_window) {
+        SDL_SetWindowTitle(g_window, title.c_str());
+    }
 }
 
 const char* name()

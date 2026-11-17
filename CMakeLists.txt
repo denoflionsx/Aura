@@ -217,7 +217,7 @@ endif()
 # ---- game ----
 
 add_executable(imoq "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
 target_link_libraries(imoq PRIVATE imoq_host ps2rt)
 if(WIN32)
     target_link_libraries(imoq PRIVATE winmm) # timeBeginPeriod
@@ -228,6 +228,23 @@ if(TARGET imoq_mpeg)
 endif()
 if(TARGET parallel_gs)
     add_dependencies(imoq parallel_gs) # loaded at run time, built with the game
+endif()
+
+# The executable's icon (Windows): Kite's party portrait, made by tools/make_icon.py from your
+# own disc image (the art is the game's, so it isn't kept in the repository). Without
+# IMOQ_ICON_ISO the executable has no icon.
+set(IMOQ_ICON_ISO "" CACHE FILEPATH "Disc image to make the executable's icon from (tools/make_icon.py)")
+if(WIN32 AND IMOQ_ICON_ISO)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(icon "${CMAKE_CURRENT_BINARY_DIR}/imoq.ico")
+    add_custom_command(OUTPUT "${icon}"
+        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py" "${IMOQ_ICON_ISO}" "${icon}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/ccs_extract.py"
+        COMMENT "Making the executable's icon from ${IMOQ_ICON_ISO}")
+    # Icon 1 is also the window's (host_sdl.cpp: SDL_HINT_WINDOWS_INTRESOURCE_ICON).
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon}")
+    target_sources(imoq PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc")
 endif()
 
 if(IMOQ_BUILD_GAME)

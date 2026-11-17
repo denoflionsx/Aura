@@ -303,3 +303,32 @@ int sceCdStStop(void)
     g_streaming = false;
     return 1;
 }
+
+namespace ps2 {
+
+std::string cdvd_boot_file()
+{
+    uint32_t lsn = 0, size = 0;
+    if (!cdvd_find("\\SYSTEM.CNF;1", &lsn, &size)) {
+        return {};
+    }
+    char buf[2048 + 1] = {};
+    if (!cdvd_read_sectors(lsn, 1, buf)) {
+        return {};
+    }
+    // BOOT2 = cdrom0:\SLUS_202.67;1
+    const char* p = std::strstr(buf, "BOOT2");
+    const char* colon = p ? std::strchr(p, ':') : nullptr;
+    if (!colon) {
+        return {};
+    }
+    std::string name;
+    for (const char* c = colon + 1; *c && *c != ';' && *c != '\r' && *c != '\n'; c++) {
+        if (*c != '\\' && *c != ' ') {
+            name += *c;
+        }
+    }
+    return name;
+}
+
+} // namespace ps2
