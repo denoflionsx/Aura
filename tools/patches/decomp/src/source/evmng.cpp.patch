@@ -1,0 +1,25 @@
+diff --git a/src/source/evmng.cpp b/src/source/evmng.cpp
+index 6453e25d..48606738 100644
+--- a/src/source/evmng.cpp
++++ b/src/source/evmng.cpp
+@@ -540,6 +540,9 @@ static void ccThCameraExecute(ccTscb* tscb);
+ static void ccThEvHold(ccTscb* tscb);
+ 
+ static void eventSub(int grp);
++#ifdef PC_PORT
++void PC_StoryJump();
++#endif
+ static void ccRegisterRegularGimmick();
+ static void ccRegisterDifficultyEnemy();
+ static void ccRegisterRegularNpc();
+@@ -7484,6 +7487,10 @@ void ccThEvent(ccTscb* tscb)
+         eventMng->actEvent = -1;
+         int grp;
+ 
++#ifdef PC_PORT
++        PC_StoryJump(); // port/game/debug_tools.cpp: --story-to, once in a town
++#endif
++
+         if (volumeNum == 1) {
+             for (grp = 0; grp < 50; grp++) {
+                 eventSub(grp);

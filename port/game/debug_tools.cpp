@@ -1,0 +1,343 @@
+// Debugging tools (docs/building.md): --warp-to and the overlay's Warp window (F11), --story-to,
+// --debug-strong and --debug-auto-text, for reaching a story scene or a place from boot and getting
+// through it without playing there.
+//
+// Debug: straight to a field, a dungeon floor or a room, for testing a place without playing
+// there (--warp-to A[:F[:R]], IMOQ_WARP, or the overlay's Warp window, F11: game_warp_to). With
+// --quick-start (into a town) and --story-to (the story up to it), a run can reach a story scene
+// from boot.
+//
+// A is an event area's number (world_man.cpp: eventAreaInfo, 17 = Expansive Haunted Sea of Sand),
+// F a floor of its dungeon, R a room on that floor. Each step waits until Kite is free (no scene
+// change waiting, nothing playing), so the story's scenes on the way still play, then moves as the
+// game does: the Chaos Gate's warp with the area's three keywords (WORLD_MAN::SetGenerateCode),
+// its dungeon's entrance (as WORLD_MAN::Enter), the stairs to floor F (as DUNGEON::GotoNextRoom),
+// and room R, its own scene (Kite at the room's origin, put on its ground as he is every frame).
+// A scene change from here (the game control thread) ends the thread there and then: each step is
+// moved on before it.
+// On arriving in the dungeon it logs the floor's rooms and the story's event points (the rooms
+// events wait in), for choosing R.
+#include "portability.h"
+#include "source/mother.h"
+#include "source/ccSaveData.h"
+#include "source/world_man.h"
+#include "source/dungeon.h"
+#include "source/event.h"
+#include "source/party.h"
+#include "source/spcchar.h"
+#include "source/spc.h"
+#include "source/menu.h"
+#include "stdlib.h"
+#include "string.h"
+#include "stdio.h"
+#include "source/common.h"
+
+extern "C" void ps2_log(const char* fmt, ...);
+void ccEventFlagSet(int grp); // evmng.cpp
+
+namespace {
+
+int g_area = -1, g_floor = -1, g_room = -1;
+int g_step; // 0 not parsed, 1 to the field, 2 into the dungeon, 3 to the floor, 4 to the room, 5 done
+int g_wait; // frames Kite has been free where he is (a scene settles first)
+bool g_listed;
+
+void parse()
+{
+    g_step = 5;
+    const char* e = getenv("IMOQ_WARP");
+    if (!e || !*e) {
+        return;
+    }
+    int n = sscanf(e, "%d:%d:%d", &g_area, &g_floor, &g_room);
+    if (n < 1 || g_area <= 0) {
+        ps2_log("[warp] can't read --warp-to %s (area[:floor[:room]])", e);
+        return;
+    }
+    if (n < 2) {
+        g_floor = -1;
+    }
+    if (n < 3) {
+        g_room = -1;
+    }
+    ps2_log("[warp] to area %d, floor %d, room %d", g_area, g_floor, g_room);
+    g_step = 1;
+}
+
+bool free_to_move()
+{
+    static int waited;
+    if (!saveData || !game || !worldman || game->request[0] || !game->enableReset || game->inBattle || !eventMng || eventMng->puppetShow
+        || eventMng->GetEnablePhase() < 5) {
+        if (++waited % 600 == 0) { // what it waits for, now and then
+            ps2_log("[warp] waiting: area %d, scene change %d, free %d, battle %d, scene %d, phase %d", game ? game->area : -1,
+                game ? game->request[0] : -1, game ? game->enableReset : -1, game ? game->inBattle : -1, eventMng ? eventMng->puppetShow : -1,
+                eventMng ? eventMng->GetEnablePhase() : -9);
+        }
+        g_wait = 0;
+        return false;
+    }
+    waited = 0;
+    return ++g_wait > 30;
+}
+
+void list_rooms(DUNGEON* d)
+{
+    ps2_log("[warp] dungeon %d floor %d: %d room(s); Kite in room %d", game->GetDungeon(), d->level, d->floorRoomNum, game->GetBlock());
+    for (int i = 0; i < 16; i++) {
+        ccEvPoint* p = eventMng->GetEvPoint(i);
+        if (p->evnum >= 0) {
+            ps2_log("[warp]   story event point %d: floor %d room %d", p->evnum, p->floor, p->block);
+        }
+    }
+}
+
+} // namespace
+
+namespace {
+volatile int g_asked; // the overlay's warp, waiting for the game control thread
+int g_ask[3];
+
+// Where to start a warp to area, floor, room from where Kite is: 1 from a town, 2 from the area's
+// field, 3 or 4 from its dungeon; 5 there already or not from here.
+int first_step(int area, int floor, int room)
+{
+    bool in_area = game->area != 0 && game->GetField() == area;
+    if (game->area == 0) {
+        return 1;
+    }
+    if (!in_area) {
+        ps2_log("[warp] in another area: go back to a town first");
+        return 5;
+    }
+    if (game->area == 1) {
+        return floor >= 0 ? 2 : 5;
+    }
+    return floor >= 0 && floor != game->GetFloor() ? 3 : room >= 0 ? 4 : 5;
+}
+} // namespace
+
+// The overlay (F11), through the game's hooks: warp to area, floor (-1: the field), room (-1: as
+// the stairs leave Kite).
+void game_warp_to(int area, int floor, int room) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_warp_to)
+{
+    g_ask[0] = area;
+    g_ask[1] = floor;
+    g_ask[2] = room;
+    g_asked = 1;
+}
+
+// ... where Kite is (here: area 0 town, 1 field, 2 dungeon; the field or area's number; floor;
+// room) and the story's event points (floor, room pairs), how many; busy: a warp is under way.
+int game_warp_info(int* here, int* points, int max, int* busy)
+{
+    here[0] = here[1] = here[2] = here[3] = -1;
+    *busy = g_step > 0 && g_step < 5;
+    if (!saveData || !game || !worldman || !eventMng) {
+        return 0;
+    }
+    here[0] = game->area;
+    here[1] = game->area ? game->GetField() : game->town;
+    here[2] = game->area == 2 ? game->GetFloor() : -1;
+    here[3] = game->area == 2 ? game->GetBlock() : -1;
+    int n = 0;
+    for (int i = 0; i < 16 && n < max; i++) {
+        ccEvPoint* p = eventMng->GetEvPoint(i);
+        if (p->evnum >= 0 && p->floor >= 0 && p->floor < 10) {
+            points[n * 2] = p->floor;
+            points[n * 2 + 1] = p->block;
+            n++;
+        }
+    }
+    return n;
+}
+
+// Each frame of the game control thread (PC_GameCtrlFrame, below).
+void PC_DebugWarpFrame()
+{
+    if (g_step == 0) {
+        parse();
+    }
+    if (g_asked && saveData && game && worldman) {
+        g_asked = 0;
+        g_area = g_ask[0];
+        g_floor = g_ask[1];
+        g_room = g_ask[2];
+        g_listed = false;
+        g_step = first_step(g_area, g_floor, g_room);
+        ps2_log("[warp] to area %d, floor %d, room %d (from step %d)", g_area, g_floor, g_room, g_step);
+    }
+    if (g_step == 4 && game && worldman && game->area == 2 && game->GetBlock() == g_room && !game->request[0]) {
+        ps2_log("[warp] in room %d", g_room); // there: whatever happens in it (a fight, a scene)
+        g_step = 5;
+        return;
+    }
+    if (g_step >= 5 || !free_to_move()) {
+        return;
+    }
+    g_wait = 0;
+    if (g_step == 1) {
+        if (game->area != 0) {
+            if (game->area == 1 && game->GetField() == g_area) {
+                g_step = g_floor >= 0 ? 2 : 5; // already there
+            }
+            return; // the warp starts from a town
+        }
+        EVENTAREA_INFO* info = worldman->GetEventAreaInfo(g_area);
+        WORDPARAM* a = worldman->GetWordParamFromEvCode(g_area, 0);
+        WORDPARAM* b = worldman->GetWordParamFromEvCode(g_area, 1);
+        WORDPARAM* c = worldman->GetWordParamFromEvCode(g_area, 2);
+        if (!info || !a || !b || !c || info->code != g_area) {
+            ps2_log("[warp] no event area %d", g_area);
+            g_step = 5;
+            return;
+        }
+        if (info->server != game->GetServer()) {
+            ps2_log("[warp] area %d is on server %d; this town is on %d: going anyway", g_area, info->server, game->GetServer());
+        }
+        ps2_log("[warp] gating to %s %s %s", info->wordA, info->wordB, info->wordC);
+        ccSpcManager.DeleteNoPartyMember();
+        g_step = g_floor >= 0 ? 2 : 5; // first: the scene change ends this thread (no return)
+        worldman->SetGenerateCode(a->ID, b->ID, c->ID);
+        return;
+    }
+    if (g_step == 2) {
+        if (game->area != 1) {
+            return;
+        }
+        EVENTAREA_INFO* info = worldman->GetEventAreaInfo(game->GetField());
+        if (worldman->flag != 1 || (info && info->model == 1)) {
+            ps2_log("[warp] can't enter this field's dungeon (field %d)", game->GetField());
+            g_step = 5;
+            return;
+        }
+        ps2_log("[warp] into the dungeon");
+        worldman->eventAreaNumber = game->GetField();
+        worldman->position[0] = worldman->position[1] = worldman->position[2] = worldman->position[3] = 0.0f;
+        g_step = 3; // (first, as above)
+        game->ChangeArea(2, 0);
+        return;
+    }
+    DUNGEON* d = game->area == 2 ? worldman->dungeon[game->GetDungeon()] : 0;
+    if (!d || worldman->flag != 2) {
+        return;
+    }
+    if (g_step == 3) {
+        if (!g_listed || d->level == g_floor) {
+            g_listed = d->level == g_floor;
+            list_rooms(d);
+        }
+        if (d->level == g_floor || g_floor < 0 || g_floor >= 10) {
+            g_step = g_room >= 0 ? 4 : 5;
+            return;
+        }
+        // The stairs (GotoNextRoom): down arrives at the floor's way up, up at its way down.
+        bool down = g_floor > d->level;
+        ps2_log("[warp] %s to floor %d", down ? "down" : "up", g_floor);
+        worldman->specialRoom = -1;
+        d->mapHideFlag = 1;
+        SetMapStatus(3, ccMenu);
+        d->ClearRoom();
+        sceVu0CopyVector(worldman->position, d->startpos[down ? 0 : 1][g_floor]);
+        d->SetRoom(g_floor, down ? d->UpRoom[g_floor] : d->DownRoom[g_floor]);
+        d->roomEnterFlag = 1;
+        d->level = g_floor;
+        game->ChangeScene(2, -2, -2, -2, g_floor, down ? 0 : d->DownRoom[g_floor]);
+        return;
+    }
+    if (g_step == 4) {
+        if (g_room >= d->floorRoomNum || g_room >= 15) {
+            ps2_log("[warp] floor %d has no room %d (%d rooms)", d->level, g_room, d->floorRoomNum);
+            g_step = 5;
+            return;
+        }
+        ps2_log("[warp] to room %d", g_room);
+        worldman->specialRoom = -1;
+        d->ClearRoom();
+        sceVu0CopyVector(worldman->position, d->pos[d->level][g_room]);
+        d->SetRoom(d->level, g_room);
+        d->roomEnterFlag = 1;
+        game->ChangeScene(2, -2, -2, -2, d->level, g_room);
+    }
+}
+
+// message.cpp (ccMessage::Check, each frame a message box waits): --debug-auto-text
+// (IMOQ_AUTO_TEXT) confirms it every 20 frames, so a scripted run gets through the story's text
+// (a question takes its first answer).
+int PC_DebugAutoText()
+{
+    static int on = -1, frames;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_AUTO_TEXT");
+        on = e && *e && *e != '0';
+    }
+    return on && ++frames % 20 == 0;
+}
+
+// --story-to G (IMOQ_STORY_TO): once in a town, the main story before script group G is done,
+// flags only, as the game does for a later volume (evmng.cpp: ccStartEvent).
+// evmng.cpp (the event thread, each frame): --story-to G, once, in a town: the main story's groups
+// before G done, flags only (ccEventFlagSet: every event at level 1, which sets the group's end, bit
+// 63), and that end taken as the game takes it when the event thread starts (ccStartThEvent: bit
+// 62, what the next group waits for), so G can start at once.
+void PC_StoryJump()
+{
+    static int target = -2;
+    if (target == -2) {
+        const char* e = getenv("IMOQ_STORY_TO");
+        target = e && *e ? atoi(e) : -1;
+    }
+    if (target <= 0 || !saveData || !game || !worldman || game->area != 0) {
+        return;
+    }
+    int to = target < 50 ? target : 50;
+    target = -1;
+    const slong kEnd = (slong)1 << 63, kDone = (slong)1 << 62;
+    int n = 0;
+    for (int grp = 1; grp < to; grp++) {
+        if (!(saveData->eventFlag[grp] & (kEnd | kDone))) {
+            ccEventFlagSet(grp);
+            n++;
+        }
+        if (saveData->eventFlag[grp] & kEnd) {
+            saveData->eventFlag[grp] |= kDone;
+        }
+    }
+    ps2_log("[story] --story-to %d: %d script group(s) done (flags only)", to, n);
+}
+
+// --debug-strong (IMOQ_DEBUG_STRONG=1): Kite's hits on enemies take what the game's damage allows
+// at most (9999) and enemies' hits on him nothing, so a save the story was jumped forward on
+// (--story-to, flags only: no levels or gear from the way there) can get through the story's fights.
+// common.cpp (ccChar::CalcBattleDamage): a hit's damage as worked out, by on target.
+int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_DEBUG_STRONG");
+        on = e && *e && *e != '0';
+        if (on) {
+            ps2_log("[debug] --debug-strong: Kite's hits do the most there is, enemies' none");
+        }
+    }
+    if (!on || dmg < 0) {
+        return dmg;
+    }
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    if (!kite || !target || !by) {
+        return dmg;
+    }
+    if (by == kite && (target->base->type & 0x60)) {
+        return 9999;
+    }
+    if (target == kite && (by->base->type & 0x60)) {
+        return 0;
+    }
+    return dmg;
+}
+
+// gamectrl.cpp (ccThGameCtrl), each frame.
+void PC_GameCtrlFrame()
+{
+    PC_DebugWarpFrame();
+}

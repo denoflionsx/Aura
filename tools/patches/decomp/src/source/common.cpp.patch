@@ -1,0 +1,34 @@
+diff --git a/src/source/common.cpp b/src/source/common.cpp
+index a42a98a9..c3914226 100644
+--- a/src/source/common.cpp
++++ b/src/source/common.cpp
+@@ -1049,6 +1049,9 @@ void ccChar::LevelDown()
+     }
+ }
+ 
++#ifdef PC_PORT
++int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
++#endif
+ int ccChar::CalcBattleDamage(ccChar* t, int s, float mag, int h)
+ {
+     return CalcBattleDamage(t, ccGetSkillParam(s), mag, h);
+@@ -1413,6 +1416,9 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
+                 if (dmg > 9999) {
+                     dmg = 9999;
+                 }
++#ifdef PC_PORT
++                dmg = PC_DebugDamage(this, t, dmg);
++#endif
+             }
+             else {
+                 if (h < 0 && !(adef & ~0xFC)) {
+@@ -1794,6 +1800,9 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
+                 if (dmg > 9999) {
+                     dmg = 9999;
+                 }
++#ifdef PC_PORT
++                dmg = PC_DebugDamage(this, t, dmg);
++#endif
+             }
+             else {
+                 if (h < 0 && !(adef & ~0xFC)) {

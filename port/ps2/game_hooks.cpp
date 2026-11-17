@@ -76,4 +76,21 @@ void imoq_game_heap_dump()
     }
 }
 
+void imoq_warp_to(int area, int floor, int room)
+{
+    if (HOOK(warp_to)) {
+        g_game->warp_to(area, floor, room);
+    }
+}
+
+int imoq_warp_info(int* here, int* points, int max, int* busy)
+{
+    if (HOOK(warp_info)) {
+        return g_game->warp_info(here, points, max, busy);
+    }
+    here[0] = here[1] = here[2] = here[3] = -1;
+    *busy = 0;
+    return 0;
+}
+
 } // extern "C"

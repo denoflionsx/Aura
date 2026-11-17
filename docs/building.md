@@ -210,6 +210,16 @@ every thread's stack.
 `tools/symbolize_log.py run.log` resolves a crash or `ABRT` log grouped by thread; a
 game-build crash also prints the registers and a summary of the game heap.
 
+Reaching a place without playing there (`port/game/debug_tools.cpp`): `--story-to G` marks the
+main story before script group G done once in a town (flags only, as the game does when starting
+a later volume); `--warp-to A[:F[:R]]`, or the Warp window (F11), goes from a town to event area
+A's field (17: Expansive Haunted Sea of Sand), floor F of its dungeon and room R, through the
+game's own gate, entrance, stairs and room changes, and lists the story's event points (the rooms
+its events wait in). `--debug-strong` (Kite's hits do the most damage, enemies' none) and
+`--debug-auto-text` (message boxes confirm themselves) get a jumped save or a scripted run through
+fights and text. A file the game asks for but hasn't loaded is named in the log, with the scene's
+file list, before it halts.
+
 Graphics tracing: `IMOQ_DUMP_FRAME=N IMOQ_DUMP_EVERY=K` writes frames N, N+K, ...;
 `IMOQ_DUMP_VRAM=file.ppm` writes all of GS memory at the end of a `--frames` run, which
 also lists draw targets; `IMOQ_TRACE_GS=N` logs the first N distinct primitive setups,

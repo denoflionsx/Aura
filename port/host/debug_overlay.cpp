@@ -33,6 +33,7 @@ bool g_ready;
 bool g_visible;          // performance window (F1)
 bool g_controls_visible; // controller window (F2)
 bool g_party_visible;    // party member window (F3)
+bool g_warp_visible;     // debug warp window (F11)
 
 // The counters at one moment.
 struct Snapshot {
@@ -224,6 +225,65 @@ void draw_coop_label(const CoopLabel& l)
     ImGui::End();
 }
 
+// Warp (F11), debugging: straight to an event area's field, a floor of its dungeon or a room there
+// (port/game/debug_tools.cpp). The story's event points (the rooms
+// its events wait in) each have a button.
+void draw_warp()
+{
+    static int area = 17, floor = -1, room = -1;
+    ImGui::SetNextWindowSize(ImVec2(360, 0), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Warp (F11)", &g_warp_visible)) {
+        ImGui::End();
+        return;
+    }
+    int here[4], points[32], busy = 0;
+    int n = imoq_warp_info(here, points, 16, &busy);
+    static const char* const kWhere[3] = { "town", "field", "dungeon" };
+    if (here[0] < 0 || here[0] > 2) {
+        ImGui::TextWrapped("Load a game and enter The World first.");
+        ImGui::End();
+        return;
+    }
+    if (here[0] == 2) {
+        ImGui::Text("Now: area %d's dungeon, floor %d, room %d", here[1], here[2], here[3]);
+    }
+    else {
+        ImGui::Text("Now: %s %d", kWhere[here[0]], here[1]);
+    }
+    if (busy) {
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Warping (waits while a scene plays)...");
+    }
+    ImGui::Separator();
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("Area", &area);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(17: Sea of Sand)");
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("Floor", &floor);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(-1: the field)");
+    ImGui::SetNextItemWidth(120);
+    ImGui::InputInt("Room", &room);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(-1: where the stairs arrive)");
+    if (ImGui::Button("Warp") && area > 0) {
+        imoq_warp_to(area, floor, room);
+    }
+    ImGui::TextDisabled("From a town.");
+    if (n > 0 && here[0] != 0) {
+        ImGui::SeparatorText("Story event points here");
+        for (int i = 0; i < n; i++) {
+            char label[64];
+            snprintf(label, sizeof label, "Floor %d, room %d##ev%d", points[i * 2], points[i * 2 + 1], i);
+            if (ImGui::Button(label)) {
+                imoq_warp_to(here[1], points[i * 2], points[i * 2 + 1]);
+            }
+        }
+    }
+    ImGui::End();
+}
+
 // Party members (F3): unlock member addresses for testing (port/game/debug_party.cpp).
 void draw_party()
 {
@@ -366,6 +426,9 @@ void event(const SDL_Event& e)
         if (e.key.scancode == SDL_SCANCODE_F3) {
             g_party_visible = !g_party_visible;
         }
+        if (e.key.scancode == SDL_SCANCODE_F11) {
+            g_warp_visible = !g_warp_visible;
+        }
         if (e.key.scancode == SDL_SCANCODE_F5) { // debug save anywhere (slot 12)
             ps2::request_debug_save();
         }
@@ -395,7 +458,7 @@ void frame()
     push(g_game_fps, static_cast<float>(g_rates.game_fps));
     push(g_dma_busy, static_cast<float>(g_rates.dma_busy_pct));
     CoopLabel coop = coop_label();
-    if (!g_visible && !g_controls_visible && !g_party_visible && !coop.text) {
+    if (!g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
         return;
     }
     ImGui_ImplSDLRenderer3_NewFrame();
@@ -412,6 +475,9 @@ void frame()
     }
     if (g_party_visible) {
         draw_party();
+    }
+    if (g_warp_visible) {
+        draw_warp();
     }
     ImGui::Render();
     // The game picture uses a 640x448 logical presentation; draw the overlay in window pixels.

@@ -1,5 +1,5 @@
 diff --git a/src/source/entctrl.cpp b/src/source/entctrl.cpp
-index 732a6973..132722aa 100644
+index 732a6973..40f3e8f4 100644
 --- a/src/source/entctrl.cpp
 +++ b/src/source/entctrl.cpp
 @@ -510,7 +510,14 @@ void ccRegisterGimmick(int lid)
@@ -17,7 +17,39 @@ index 732a6973..132722aa 100644
  int ccRegisterNpcNum = -1;
  
  void ccInitRegisterNpc()
-@@ -1804,7 +1811,14 @@ void ccThDrainEnemy(void* data)
+@@ -593,7 +600,15 @@ void ccAddRequestFileListEntry()
+     for (i = 0; i < 0x12F; i++) {
+         ent = &enemyTbl[i].entry;
+         if (ent->exist) {
++#ifdef PC_PORT
++            // The boss's file name is written over the literal (ccGetNameBossCCS: strcpy), which
++            // retail's literals allow; a host compiler may take the literal as it was (writing to
++            // one is undefined) and ask for EUGX. Its own buffer instead.
++            char bossName[32] = "EUGX.CCS";
++            ccFileList bossFileList = { 13, bossName };
++#else
+             ccFileList bossFileList = { 13, "EUGX.CCS" };
++#endif
+ 
+             bid = ccCheckMiddleBoss(i);
+             if (bid >= 0) {
+@@ -789,7 +804,15 @@ void ccEntryCtrl::initEntryCCS()
+ 
+             ccGetNameCCS(ent->fileList.name, ccsName);
+             ent->ccsc = ccStream::GetCCSAdrs(ccsName);
++#ifdef PC_PORT
++            // The boss's file name is written over the literal (ccGetNameBossCCS: strcpy), which
++            // retail's literals allow; a host compiler may take the literal as it was (writing to
++            // one is undefined) and ask for EUGX. Its own buffer instead.
++            char bossName[32] = "EUGX.CCS";
++            ccFileList bossFileList = { 13, bossName };
++#else
+             ccFileList bossFileList = { 13, "EUGX.CCS" };
++#endif
+             ctype = enemyTbl[i].param.base.type;
+             if (ctype == 0x40) {
+                 ccChunkName ccsName;
+@@ -1804,7 +1827,14 @@ void ccThDrainEnemy(void* data)
      dirc[1] = 0.0f;
      dirc[2] = 3.1415927f;
      dirc[3] = 1.0f;

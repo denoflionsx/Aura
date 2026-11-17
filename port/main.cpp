@@ -68,7 +68,14 @@ void usage(const char* exe)
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
-        "                 ($IMOQ_HUD_SCALE)\n"        "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
+        "                 ($IMOQ_HUD_SCALE)\n"
+        "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
+        "  --warp-to A[:F[:R]]  debugging: from a town, to event area A (17: Expansive Haunted Sea of\n"
+        "                 Sand), floor F of its dungeon, room R there; or the Warp window, F11 ($IMOQ_WARP)\n"
+        "  --story-to G   debugging: once in a town, the main story before script group G is done\n"
+        "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
+        "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
+        "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
         "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n",
         exe);
@@ -129,6 +136,46 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s("IMOQ_WIDESCREEN", "1");
 #else
             setenv("IMOQ_WIDESCREEN", "1", 1);
+#endif
+        }
+        else if (a == "--warp-to") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            // Read by port/game/debug_tools.cpp.
+#ifdef _WIN32
+            _putenv_s("IMOQ_WARP", v);
+#else
+            setenv("IMOQ_WARP", v, 1);
+#endif
+        }
+        else if (a == "--story-to") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            // Read by port/game/debug_tools.cpp.
+#ifdef _WIN32
+            _putenv_s("IMOQ_STORY_TO", v);
+#else
+            setenv("IMOQ_STORY_TO", v, 1);
+#endif
+        }
+        else if (a == "--debug-strong") {
+            // Read by port/game/debug_tools.cpp.
+#ifdef _WIN32
+            _putenv_s("IMOQ_DEBUG_STRONG", "1");
+#else
+            setenv("IMOQ_DEBUG_STRONG", "1", 1);
+#endif
+        }
+        else if (a == "--debug-auto-text") {
+            // Read by port/game/debug_tools.cpp.
+#ifdef _WIN32
+            _putenv_s("IMOQ_AUTO_TEXT", "1");
+#else
+            setenv("IMOQ_AUTO_TEXT", "1", 1);
 #endif
         }
         else if (a == "--coop") {

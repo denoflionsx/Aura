@@ -1,5 +1,5 @@
 diff --git a/src/system/libccs.cpp b/src/system/libccs.cpp
-index d37de214..81c0aa57 100644
+index d37de214..4960a9a8 100644
 --- a/src/system/libccs.cpp
 +++ b/src/system/libccs.cpp
 @@ -2,6 +2,7 @@
@@ -10,3 +10,23 @@ index d37de214..81c0aa57 100644
  #include "string.h"
  #include "system/syshelper.h"
  #include "system/anmctrl.h"
+@@ -127,6 +128,9 @@ ccStream::ccStream(ccStreamReader* reader)
+     dataTop = 0;
+ }
+ 
++#ifdef PC_PORT
++void PC_CcsMissing(const char* name); // port/game/heap_debug.cpp: which file, in the log, before the halt
++#endif
+ ccStream* ccStream::GetCCSAdrs(const char* name)
+ {
+     ccStream* ccs;
+@@ -137,6 +141,9 @@ ccStream* ccStream::GetCCSAdrs(const char* name)
+         }
+     }
+ 
++#ifdef PC_PORT
++    PC_CcsMissing(name);
++#endif
+     ccHalt();
+     return 0;
+ }
