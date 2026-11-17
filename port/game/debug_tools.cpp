@@ -31,6 +31,8 @@
 #include "string.h"
 #include "stdio.h"
 #include "source/common.h"
+#include "source/enemy.h"
+#include "source/enetable.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
@@ -309,6 +311,8 @@ void PC_StoryJump()
 // --debug-strong (IMOQ_DEBUG_STRONG=1): Kite's hits on enemies take what the game's damage allows
 // at most (9999) and enemies' hits on him nothing, so a save the story was jumped forward on
 // (--story-to, flags only: no levels or gear from the way there) can get through the story's fights.
+// A boss type (the Data Bugs) has its protection broken by each hit and is never killed by one, so
+// it can be Data Drained.
 // common.cpp (ccChar::CalcBattleDamage): a hit's damage as worked out, by on target.
 int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
 {
@@ -327,7 +331,19 @@ int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
     if (!kite || !target || !by) {
         return dmg;
     }
-    if (by == kite && (target->base->type & 0x60)) {
+    if (by == kite && (target->base->type & 0x40)) {
+        // A boss type (the Data Bugs): its protection breaks with this hit (the game breaks it when
+        // the gauge is full and the hit doesn't kill: CalcBattleDamage, just after this), and it is
+        // never the last hit, so Data Drain gets its chance.
+        ccEnemyParam* ep = EnemyParamOf(target);
+        ccEnemyParamData* epd = ccGetEnemyParam(target->base->id);
+        if (ep && epd && epd->maxPP >= 0 && ep->PP >= 0 && !ep->PPcount) {
+            ep->PP = epd->maxPP;
+        }
+        int left = target->HP - 1;
+        return left <= 0 ? 0 : left < 9999 ? left : 9999;
+    }
+    if (by == kite && (target->base->type & 0x20)) {
         return 9999;
     }
     if (target == kite && (by->base->type & 0x60)) {
