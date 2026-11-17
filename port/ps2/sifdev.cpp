@@ -4,6 +4,7 @@
 #include "ps2/cdvd.h"
 #include "ps2/ps2_log.h"
 
+#include "eetypes.h" // the SDK headers expect its types first
 #include "sifdev.h"
 
 #include <cstdio>

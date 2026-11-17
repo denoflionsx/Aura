@@ -1,9 +1,9 @@
 diff --git a/src/source/bosseff.cpp b/src/source/bosseff.cpp
-index a5e75a29..7c589ba3 100644
+index f6a3a7b5..ca89ba57 100644
 --- a/src/source/bosseff.cpp
 +++ b/src/source/bosseff.cpp
-@@ -2,6 +2,7 @@
- #pragma stale_helper_args(a0, a1)
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\bosseff.cpp"
  
  #include "math.h"
 +#include "portability.h"

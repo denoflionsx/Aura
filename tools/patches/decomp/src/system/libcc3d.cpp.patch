@@ -1,5 +1,5 @@
 diff --git a/src/system/libcc3d.cpp b/src/system/libcc3d.cpp
-index 0cf850d1..b17e325e 100644
+index 6b82643a..32613d16 100644
 --- a/src/system/libcc3d.cpp
 +++ b/src/system/libcc3d.cpp
 @@ -4,6 +4,7 @@
@@ -10,7 +10,7 @@ index 0cf850d1..b17e325e 100644
  #include "system/syshelper.h"
  #include "system/anmctrl.h"
  #include "system/libcc3d.h"
-@@ -2091,7 +2092,7 @@ inline float Itof0(int i)
+@@ -2051,7 +2052,7 @@ inline float Itof0(int i)
  {
      float f;
  
@@ -19,7 +19,7 @@ index 0cf850d1..b17e325e 100644
      return f;
  }
  
-@@ -2208,17 +2209,70 @@ void ccMorpher::Modify(ccDrawModelParam* param)
+@@ -2168,17 +2169,70 @@ void ccMorpher::Modify(ccDrawModelParam* param)
                  frate = tbl[i].rate;
  
                  // 4.12 fixed-point rate in three halfwords
@@ -90,7 +90,7 @@ index 0cf850d1..b17e325e 100644
      // Operands bind v0/v1; bare names would be registers
      __asm__ volatile(
          ".set noreorder; \
-@@ -2263,6 +2317,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
+@@ -2223,6 +2277,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
          : "r"(vnum), "r"(num), "r"(s)
          : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "memory"
      );
@@ -98,7 +98,7 @@ index 0cf850d1..b17e325e 100644
      ccSys->spadAdrs = (upointer)s;
  }
  
-@@ -3797,7 +3852,18 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
+@@ -3735,7 +3790,18 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
  
      return &pk->nextTag;
  }
@@ -116,9 +116,9 @@ index 0cf850d1..b17e325e 100644
 +);
 +#endif
  // func is the VU0 microprogram address; VI1 returns visibility
- int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4], int func)
+ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localScreen, int func)
  {
-@@ -3811,6 +3877,9 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
+@@ -3749,6 +3815,9 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
      scissorMin = &view->bboxClipMin;
      clipMax = &view->clipMax;
      clipMin = &view->clipMin;
@@ -128,7 +128,7 @@ index 0cf850d1..b17e325e 100644
      __asm__ volatile(
          ".set noreorder; \
          wait0: nop; \
-@@ -3851,6 +3920,7 @@ int _ccCheckBoundingBoxEx(float vec[][4], ccView* view, float localScreen[][4],
+@@ -3789,6 +3858,7 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
          : "=r"(res)
          : "r"(func), "r"(clipMin), "r"(clipMax), "r"(scissorMin), "r"(scissorMax), "r"(localScreen), "r"(vec)
      );
@@ -136,7 +136,7 @@ index 0cf850d1..b17e325e 100644
      return res;
  }
  
-@@ -4036,6 +4106,9 @@ void ccModifier::Modify(ccDrawModelParam* param)
+@@ -3974,6 +4044,9 @@ void ccModifier::Modify(ccDrawModelParam* param)
  {
  }
  
@@ -146,7 +146,7 @@ index 0cf850d1..b17e325e 100644
  void ccObj::Draw(float tp)
  {
      unsigned int f;
-@@ -4062,6 +4135,9 @@ void ccObj::Draw(float tp)
+@@ -4000,6 +4073,9 @@ void ccObj::Draw(float tp)
          param->transparency = tp;
          param->tex1 = *(ulong*)&param->env->tex1;
          param->prim = ((ulong)fogSW << 5) | 0xC | ((ulong)aa1SW << 7);

@@ -1,8 +1,8 @@
 diff --git a/include/source/NameEntry.h b/include/source/NameEntry.h
-index f750d50c..3ab83402 100644
+index 8e95b3b7..124e64fe 100644
 --- a/include/source/NameEntry.h
 +++ b/include/source/NameEntry.h
-@@ -156,7 +156,9 @@ public:
+@@ -160,7 +160,9 @@ public:
      void PlayKigou();
      void SetReserveACT();
  }; /* size 0x268 */

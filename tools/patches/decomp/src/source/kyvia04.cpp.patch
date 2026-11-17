@@ -1,5 +1,5 @@
 diff --git a/src/source/kyvia04.cpp b/src/source/kyvia04.cpp
-index 58228b07..abe0edca 100644
+index d299de72..1798cfe7 100644
 --- a/src/source/kyvia04.cpp
 +++ b/src/source/kyvia04.cpp
 @@ -186,7 +186,9 @@ public:

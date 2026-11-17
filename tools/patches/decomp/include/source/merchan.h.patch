@@ -1,5 +1,5 @@
 diff --git a/include/source/merchan.h b/include/source/merchan.h
-index c1d6c865..296db8cf 100644
+index 1619246a..c1e433ce 100644
 --- a/include/source/merchan.h
 +++ b/include/source/merchan.h
 @@ -28,7 +28,9 @@ public:
@@ -10,5 +10,5 @@ index c1d6c865..296db8cf 100644
  typedef char check_size_ccMerchan[sizeof(ccMerchan) == 0x210 ? 1 : -1];
 +#endif
  
- extern float breederCamPos[][4];
- extern float breederCamView[][4];
+ extern sceVu0FVECTOR breederCamPos[];
+ extern sceVu0FVECTOR breederCamView[];

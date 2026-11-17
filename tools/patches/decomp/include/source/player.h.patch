@@ -1,5 +1,5 @@
 diff --git a/include/source/player.h b/include/source/player.h
-index be155649..96c5fd1d 100644
+index ce54d99e..e3d0ae2c 100644
 --- a/include/source/player.h
 +++ b/include/source/player.h
 @@ -67,7 +67,9 @@ public:
@@ -21,4 +21,4 @@ index be155649..96c5fd1d 100644
 +#endif
  
  extern PLWORK plw;
- extern int dneFlag;
+ extern sceVu0FVECTOR scp;

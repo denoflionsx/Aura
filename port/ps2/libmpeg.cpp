@@ -360,7 +360,7 @@ sceMpegCallback sceMpegAddCallback(sceMpeg* mp, sceMpegCbType type, sceMpegCallb
     return old;
 }
 
-sceMpegCallback sceMpegAddStrCallback(sceMpeg* mp, int strType, int ch, sceMpegCallback callback, void* anyData)
+sceMpegCallback sceMpegAddStrCallback(sceMpeg* mp, sceMpegStrType strType, int ch, sceMpegCallback callback, void* anyData)
 {
     MpegState* s = state_of(mp);
     if (!s || static_cast<unsigned int>(strType) >= 10) {

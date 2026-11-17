@@ -1,8 +1,8 @@
 diff --git a/include/system/sysview.h b/include/system/sysview.h
-index b7302909..64b59c98 100644
+index a93ad04d..e98a4ec4 100644
 --- a/include/system/sysview.h
 +++ b/include/system/sysview.h
-@@ -42,7 +42,9 @@ public:
+@@ -41,7 +41,9 @@ public:
      void SetMatrix_PosRotXYZ(float* pos, float* rot);
      void SetMatrix_PosTarget(float* pos, float* target);
  }; /* size 0x50 */
@@ -12,7 +12,7 @@ index b7302909..64b59c98 100644
  
  extern ccCam defaultCamera;
  
-@@ -101,7 +103,9 @@ public:
+@@ -100,7 +102,9 @@ public:
  
      static ccView* root;
  }; /* size 0x280 */
@@ -22,7 +22,7 @@ index b7302909..64b59c98 100644
  
  inline ccView::~ccView()
  {
-@@ -124,6 +128,9 @@ inline ccView::~ccView()
+@@ -123,6 +127,9 @@ inline ccView::~ccView()
      }
  }
  

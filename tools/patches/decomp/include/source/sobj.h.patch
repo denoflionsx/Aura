@@ -1,5 +1,5 @@
 diff --git a/include/source/sobj.h b/include/source/sobj.h
-index 3ed1b4dd..5a821b95 100644
+index 4b1b805f..14494217 100644
 --- a/include/source/sobj.h
 +++ b/include/source/sobj.h
 @@ -17,7 +17,9 @@ public:

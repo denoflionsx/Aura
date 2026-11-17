@@ -1,5 +1,5 @@
 diff --git a/src/source/gmsymbol.cpp b/src/source/gmsymbol.cpp
-index f59af0f3..be6e8319 100644
+index 85fa36de..6cb6df4b 100644
 --- a/src/source/gmsymbol.cpp
 +++ b/src/source/gmsymbol.cpp
 @@ -1,5 +1,6 @@

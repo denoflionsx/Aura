@@ -12,20 +12,21 @@
 
 #include <chrono>
 
-namespace ps2 {
+// Interrupt causes: the SDK's eekernel.h macros (the same values) where it is included.
+#ifndef INTC_GS
+#define INTC_GS 0
+#define INTC_SBUS 1
+#define INTC_VBLANK_S 2
+#define INTC_VBLANK_E 3
+#define INTC_VIF0 4
+#define INTC_VIF1 5
+#define INTC_VU0 6
+#define INTC_VU1 7
+#define INTC_IPU 8
+#define INTC_TIM0 9
+#endif
 
-enum IntcCause {
-    INTC_GS = 0,
-    INTC_SBUS = 1,
-    INTC_VBLANK_S = 2,
-    INTC_VBLANK_E = 3,
-    INTC_VIF0 = 4,
-    INTC_VIF1 = 5,
-    INTC_VU0 = 6,
-    INTC_VU1 = 7,
-    INTC_IPU = 8,
-    INTC_TIM0 = 9,
-};
+namespace ps2 {
 
 // Creates the EE main thread (priority 1) running `entry` and returns immediately.
 void kernel_boot(int (*entry)());

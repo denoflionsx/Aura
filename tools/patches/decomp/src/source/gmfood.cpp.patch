@@ -1,5 +1,5 @@
 diff --git a/src/source/gmfood.cpp b/src/source/gmfood.cpp
-index 80a82dd5..5a42c380 100644
+index 5fd6d23b..fc068ac1 100644
 --- a/src/source/gmfood.cpp
 +++ b/src/source/gmfood.cpp
 @@ -1,6 +1,7 @@
@@ -18,5 +18,5 @@ index 80a82dd5..5a42c380 100644
  typedef char check_size_ccGimFood[sizeof(ccGimFood) == 0x240 ? 1 : -1];
 +#endif
  
- const char foodAnimTbl[16][1][30] = {
+ const ccChunkName foodAnimTbl[16][1] = {
      "ANM_xgfood00a", "ANM_xgfood01a", "ANM_xgfood02a", "ANM_xgfood03a", "ANM_xgfood04a", "ANM_xgfood05a", "ANM_xgfood06a", "ANM_xgfood07a",

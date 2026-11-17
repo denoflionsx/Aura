@@ -19,8 +19,10 @@
 #include <vector>
 
 #ifdef _WIN32
-// windows.h would clash with the EE kernel names this file defines; declare only this.
-extern "C" __declspec(dllimport) __declspec(noreturn) void __stdcall ExitThread(unsigned long code);
+// windows.h would clash with the EE kernel names this file defines; declare only these. Win32's
+// ExitThread shares its name with the EE's (eekernel.h), so it is looked up at run time.
+extern "C" __declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
+extern "C" __declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
 extern "C" __declspec(dllimport) void* __stdcall VirtualAlloc(void* addr, size_t size, unsigned long type, unsigned long protect);
 extern "C" __declspec(dllimport) int __stdcall VirtualFree(void* addr, size_t size, unsigned long type);
 #else
@@ -30,12 +32,7 @@ extern "C" __declspec(dllimport) int __stdcall VirtualFree(void* addr, size_t si
 
 namespace {
 
-// ReferThreadStatus status bits.
-constexpr int THS_RUN = 0x01;
-constexpr int THS_READY = 0x02;
-constexpr int THS_WAIT = 0x04;
-constexpr int THS_SUSPEND = 0x08;
-constexpr int THS_DORMANT = 0x10;
+// ReferThreadStatus status bits: eekernel.h's THS_RUN, THS_READY, THS_WAIT, THS_SUSPEND, THS_DORMANT.
 
 constexpr int kMaxThreads = 256;
 constexpr int kMaxSemas = 256;
@@ -131,7 +128,11 @@ void start_host_thread(int id);
     t_self = -1;
     lk.unlock();
 #ifdef _WIN32
-    ExitThread(0);
+    typedef void(__stdcall * Win32ExitThread)(unsigned long code);
+    static Win32ExitThread exit_thread = (Win32ExitThread)GetProcAddress(GetModuleHandleA("kernel32.dll"), "ExitThread");
+    exit_thread(0);
+    for (;;) {
+    }
 #else
     pthread_exit(nullptr);
 #endif

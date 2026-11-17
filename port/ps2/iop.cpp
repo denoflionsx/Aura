@@ -5,6 +5,8 @@
 #include "ps2/iop.h"
 #include "ps2/ps2_log.h"
 
+#include "eetypes.h" // the SDK headers expect its types first
+#include "sif.h"
 #include "sifrpc.h"
 
 #include <cstring>

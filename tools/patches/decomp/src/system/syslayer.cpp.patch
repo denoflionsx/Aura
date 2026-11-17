@@ -1,5 +1,5 @@
 diff --git a/src/system/syslayer.cpp b/src/system/syslayer.cpp
-index 4bc6e5b3..ce62a363 100644
+index 2dced5bf..3440cd21 100644
 --- a/src/system/syslayer.cpp
 +++ b/src/system/syslayer.cpp
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index 4bc6e5b3..ce62a363 100644
  #line 2 "D:\\usr\\RpgUS\\prog\\system\\syslayer.cpp"
  #include "system/libcc3d.h"
  #include "system/sysdl.h"
-@@ -116,7 +117,9 @@ public:
+@@ -21,7 +22,9 @@ public:
      /* 0x000 */ ccDmaFuncTag df;
      /* 0x020 */ ccBufferSamplingPacket0 bs0;
  }; /* size 0x170 */
@@ -17,7 +17,7 @@ index 4bc6e5b3..ce62a363 100644
  
  class bsPacket1 {
  public:
-@@ -124,7 +127,9 @@ public:
+@@ -29,7 +32,9 @@ public:
      /* 0x020 */ ccBufferSamplingPacket1 bs1;
      /* 0x190 */ ccBufferSamplingPacket2 bs2;
  }; /* size 0x2D0 */
@@ -27,7 +27,7 @@ index 4bc6e5b3..ce62a363 100644
  
  class BuffTransGif0 {
  public:
-@@ -176,7 +181,9 @@ public:
+@@ -81,7 +86,9 @@ public:
      /* 0x000 */ ccDmaFuncTag df;
      /* 0x020 */ BuffTransDma0 d0;
  }; /* size 0x130 */
@@ -35,5 +35,5 @@ index 4bc6e5b3..ce62a363 100644
  typedef char check_size_BuffTransPacket[sizeof(BuffTransPacket) == 0x130 ? 1 : -1];
 +#endif
  
- unsigned char* ccDrawPacket::checkAdrs;
- int ccDrawPacket::checkSize;
+ inline void* GetLayerWork(ccLayer* layer, unsigned int size0, unsigned int size1)
+ {

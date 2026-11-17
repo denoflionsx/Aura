@@ -1,5 +1,5 @@
 diff --git a/src/source/desktopMode.cpp b/src/source/desktopMode.cpp
-index 4c1d3d43..4ce995f6 100644
+index fcde3bbe..55b39231 100644
 --- a/src/source/desktopMode.cpp
 +++ b/src/source/desktopMode.cpp
 @@ -1,3 +1,4 @@

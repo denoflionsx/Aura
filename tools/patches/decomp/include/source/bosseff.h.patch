@@ -1,8 +1,8 @@
 diff --git a/include/source/bosseff.h b/include/source/bosseff.h
-index 06b87646..dbd0294e 100644
+index 6c9bc454..0d2b57a6 100644
 --- a/include/source/bosseff.h
 +++ b/include/source/bosseff.h
-@@ -32,7 +32,9 @@ public:
+@@ -41,7 +41,9 @@ public:
  
      static ccBossCam* cmn_bossCam;
  }; /* size 0x10 */
@@ -12,7 +12,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffThunderbolt : public ccIBossEff {
  public:
-@@ -67,7 +69,9 @@ public:
+@@ -76,7 +78,9 @@ public:
      void UnitPoint();
      void SetBreakPoint();
  }; /* size 0x110 */
@@ -22,7 +22,7 @@ index 06b87646..dbd0294e 100644
  
  class ccEffSamonRing : public ccIBossEff {
  public:
-@@ -100,7 +104,9 @@ public:
+@@ -109,7 +113,9 @@ public:
      void BurstTransparency(float trans);
      void SetPosRot(float* pos, float* rot);
  }; /* size 0x80 */
@@ -32,7 +32,7 @@ index 06b87646..dbd0294e 100644
  
  class CinemaDataSet {
  public:
-@@ -144,7 +150,9 @@ public:
+@@ -153,7 +159,9 @@ public:
          return CineMode;
      }
  }; /* size 0x60 */
@@ -42,7 +42,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffFinalPhotonFlash : public ccIBossEff {
  public:
-@@ -162,7 +170,9 @@ public:
+@@ -171,7 +179,9 @@ public:
      virtual ~ccBossEffFinalPhotonFlash();
      virtual void Draw();
  }; /* size 0x50 */
@@ -52,7 +52,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffAutoSamonRing : public ccIBossEff {
  public:
-@@ -188,7 +198,9 @@ public:
+@@ -197,7 +207,9 @@ public:
      virtual ~ccBossEffAutoSamonRing();
      virtual void Draw();
  }; /* size 0x20 */
@@ -62,7 +62,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffWave : public ccIBossEff {
  public:
-@@ -200,7 +212,9 @@ public:
+@@ -209,7 +221,9 @@ public:
      virtual ~ccBossEffWave();
      virtual void Draw();
  }; /* size 0x40 */
@@ -72,7 +72,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffFlush : public ccIBossEff {
  public:
-@@ -214,7 +228,9 @@ public:
+@@ -223,7 +237,9 @@ public:
      virtual ~ccBossEffFlush();
      virtual void Draw();
  }; /* size 0x30 */
@@ -82,7 +82,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffLaserShot : public ccIBossEff {
  public:
-@@ -228,7 +244,9 @@ public:
+@@ -237,7 +253,9 @@ public:
      virtual ~ccBossEffLaserShot();
      virtual void Draw();
  }; /* size 0x60 */
@@ -92,7 +92,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffWaveShock : public ccIBossEff {
  public:
-@@ -241,7 +259,9 @@ public:
+@@ -250,7 +268,9 @@ public:
      virtual ~ccBossEffWaveShock();
      virtual void Draw();
  }; /* size 0x40 */
@@ -102,7 +102,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffLightBallShock : public ccIBossEff {
  public:
-@@ -255,7 +275,9 @@ public:
+@@ -264,7 +284,9 @@ public:
      virtual ~ccBossEffLightBallShock();
      virtual void Draw();
  }; /* size 0x40 */
@@ -112,7 +112,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffPhantom : public ccIBossEff {
  public:
-@@ -293,7 +315,9 @@ public:
+@@ -302,7 +324,9 @@ public:
      virtual ~ccBossEffPhantom();
      virtual void Draw();
  }; /* size 0x4F0 */
@@ -122,7 +122,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffEnergyGrow : public ccIBossEff {
  public:
-@@ -324,7 +348,9 @@ public:
+@@ -333,7 +357,9 @@ public:
      virtual void Draw();
      void _Entry(int n);
  }; /* size 0xF0 */
@@ -132,7 +132,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffEnergyGrow2 : public ccIBossEff {
  public:
-@@ -342,7 +368,9 @@ public:
+@@ -351,7 +377,9 @@ public:
      virtual ~ccBossEffEnergyGrow2();
      virtual void Draw();
  }; /* size 0x50 */
@@ -142,7 +142,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffThunder3 : public ccIBossEff {
  public:
-@@ -369,7 +397,9 @@ public:
+@@ -378,7 +406,9 @@ public:
      virtual ~ccBossEffThunder3();
      virtual void Draw();
  }; /* size 0x110 */
@@ -152,7 +152,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffIceBreak : public ccIBossEff {
  public:
-@@ -385,7 +415,9 @@ public:
+@@ -394,7 +424,9 @@ public:
      virtual ~ccBossEffIceBreak();
      virtual void Draw();
  }; /* size 0x40 */
@@ -162,7 +162,7 @@ index 06b87646..dbd0294e 100644
  
  class HeDataSet {
  public:
-@@ -432,7 +464,9 @@ public:
+@@ -441,7 +473,9 @@ public:
      void Spline(float* pos, float* p1, float* p2, float* p3, float* p4, float time);
      int HellStartScene();
  }; /* size 0x1B0 */
@@ -172,7 +172,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffMagicalBall : public ccIBossEff {
  public:
-@@ -481,7 +515,9 @@ public:
+@@ -490,7 +524,9 @@ public:
      virtual void Draw();
      void Spline(float* pos, float* p1, float* p2, float* p3, float* p4, float time);
  }; /* size 0xD0 */
@@ -182,7 +182,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffMeteoriteMissile : public ccIBossEff {
  public:
-@@ -525,7 +561,9 @@ public:
+@@ -534,7 +570,9 @@ public:
      virtual void Draw();
      void Spline(float* Pos, float* Vec1, float* Vec2, float* Vec3, float* Vec4, float t);
  }; /* size 0x280 */
@@ -192,7 +192,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffTeraLaser : public ccIBossEff {
  public:
-@@ -549,7 +587,9 @@ public:
+@@ -558,7 +596,9 @@ public:
      virtual ~ccBossEffTeraLaser();
      virtual void Draw();
  }; /* size 0xA0 */
@@ -202,7 +202,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffLaserRain : public ccIBossEff {
  public:
-@@ -589,7 +629,9 @@ public:
+@@ -598,7 +638,9 @@ public:
      void _Init(LASER_T* p);
      void _Entry(int num);
  }; /* size 0x6240 */
@@ -212,7 +212,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffLaserRain2 : public ccIBossEff {
  public:
-@@ -631,7 +673,9 @@ public:
+@@ -640,7 +682,9 @@ public:
      void _Init(LASER_T* p);
      void _Entry(int num);
  }; /* size 0x50 */
@@ -222,7 +222,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffThunder2 : public ccIBossEff {
  public:
-@@ -659,14 +703,18 @@ public:
+@@ -668,14 +712,18 @@ public:
      virtual ~ccBossEffThunder2();
      virtual void Draw();
  }; /* size 0x230 */
@@ -241,7 +241,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffNeedle : private ccIBossEff {
  public:
-@@ -686,7 +734,9 @@ public:
+@@ -695,7 +743,9 @@ public:
      virtual ~ccBossEffNeedle();
      virtual void Draw();
  }; /* size 0x60 */
@@ -251,7 +251,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffThunderStorm : public ccIBossEff {
  public:
-@@ -707,7 +757,9 @@ public:
+@@ -716,7 +766,9 @@ public:
      virtual ~ccBossEffThunderStorm();
      virtual void Draw();
  }; /* size 0x40 */
@@ -261,7 +261,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffLight : public ccIBossEff {
  public:
-@@ -735,7 +787,9 @@ public:
+@@ -744,7 +796,9 @@ public:
      virtual ~ccBossEffLight();
      virtual void Draw();
  }; /* size 0xC0 */
@@ -271,7 +271,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffBrightMagicSquare : public ccIBossEff {
  public:
-@@ -769,7 +823,9 @@ public:
+@@ -778,7 +832,9 @@ public:
      virtual ~ccBossEffBrightMagicSquare();
      virtual void Draw();
  }; /* size 0x60 */
@@ -281,7 +281,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffStarDustFlash : public ccIBossEff {
  public:
-@@ -819,7 +875,9 @@ public:
+@@ -828,7 +884,9 @@ public:
      void _CameraDown();
      void _Fall();
  }; /* size 0x190 */
@@ -291,7 +291,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffTransform : public ccIBossEff {
  public:
-@@ -843,7 +901,9 @@ public:
+@@ -852,7 +910,9 @@ public:
      virtual void Draw();
      void EntryLay(int n);
  }; /* size 0x140 */
@@ -301,7 +301,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffRefrectionLaser : public ccIBossEff {
  public:
-@@ -872,7 +932,9 @@ public:
+@@ -881,7 +941,9 @@ public:
      virtual void Draw();
      void OffEnabled();
  }; /* size 0x250 */
@@ -311,7 +311,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffIceMissile : public ccIBossEff {
  public:
-@@ -906,7 +968,9 @@ public:
+@@ -915,7 +977,9 @@ public:
      virtual void Draw();
      void Spline();
  }; /* size 0xF0 */
@@ -321,7 +321,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffBlazeMissile : public ccIBossEff {
  public:
-@@ -941,7 +1005,9 @@ public:
+@@ -950,7 +1014,9 @@ public:
      virtual void Draw();
      void Spline();
  }; /* size 0xF0 */
@@ -331,7 +331,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffLightningMissile : public ccIBossEff {
  public:
-@@ -976,7 +1042,9 @@ public:
+@@ -985,7 +1051,9 @@ public:
      virtual void Draw();
      void Spline();
  }; /* size 0xF0 */
@@ -341,7 +341,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffExplode : public ccIBossEff {
  public:
-@@ -990,7 +1058,9 @@ public:
+@@ -999,7 +1067,9 @@ public:
      virtual ~ccBossEffExplode();
      virtual void Draw();
  }; /* size 0x50 */
@@ -351,7 +351,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffDead : public ccIBossEff {
  public:
-@@ -1009,7 +1079,9 @@ public:
+@@ -1018,7 +1088,9 @@ public:
      virtual ~ccBossEffDead();
      virtual void Draw();
  }; /* size 0x60 */
@@ -361,7 +361,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffDrain : public ccIBossEff {
  public:
-@@ -1023,7 +1095,9 @@ public:
+@@ -1032,7 +1104,9 @@ public:
      ccBossEffDrain(float* pos);
      virtual void Draw();
  }; /* size 0x50 */
@@ -371,7 +371,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffEruption : public ccIBossEff {
  public:
-@@ -1032,7 +1106,9 @@ public:
+@@ -1041,7 +1115,9 @@ public:
      {
      }
  }; /* size 0x10 */
@@ -381,9 +381,9 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffMeteo2 : public ccIBossEff {
  public:
-@@ -1059,7 +1135,9 @@ public:
+@@ -1068,7 +1144,9 @@ public:
      void Move();
-     void Init(float* sp, float* ep, float v, int (*cbFunc)(float*), float accel);
+     void Init(float* sp, float* ep, float v, ccBossEffMeteoCB cbFunc, float accel);
  }; /* size 0xA0 */
 +#ifndef PC_PORT
  typedef char check_size_ccBossEffMeteo2[sizeof(ccBossEffMeteo2) == 0xA0 ? 1 : -1];
@@ -391,7 +391,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffMeteoSworm : public ccIBossEff {
  public:
-@@ -1086,8 +1164,12 @@ public:
+@@ -1095,8 +1173,12 @@ public:
      virtual ~ccBossEffMeteoSworm();
      virtual void Draw();
  }; /* size 0x70 */
@@ -404,7 +404,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffRockTower : private ccIBossEff {
  public:
-@@ -1113,8 +1195,12 @@ public:
+@@ -1122,8 +1204,12 @@ public:
      virtual ~ccBossEffRockTower();
      virtual void Draw();
  }; /* size 0x40 */
@@ -417,8 +417,8 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffSpikeRain : private ccIBossEff {
  public:
-@@ -1141,8 +1227,12 @@ public:
-     ccBossEffSpikeRain(ccChar* ch, ccChar* master, void (*funcCB)(ccChar*, float*, int));
+@@ -1150,8 +1236,12 @@ public:
+     ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpikeRainCB funcCB);
      virtual void Draw();
  }; /* size 0x1C50 */
 +#ifndef PC_PORT
@@ -430,7 +430,7 @@ index 06b87646..dbd0294e 100644
  
  class ccBossEffManager {
  public:
-@@ -1162,7 +1252,9 @@ public:
+@@ -1171,7 +1261,9 @@ public:
      unsigned char IsEnabledEffect(ccIBossEff* eff);
      unsigned char IsValidAdrs(ccIBossEff* eff);
  }; /* size 0x1038 */

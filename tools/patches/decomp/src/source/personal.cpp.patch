@@ -1,8 +1,8 @@
 diff --git a/src/source/personal.cpp b/src/source/personal.cpp
-index 1bde4ee7..e5421b9b 100644
+index 8ee55192..ffb7cb87 100644
 --- a/src/source/personal.cpp
 +++ b/src/source/personal.cpp
-@@ -103,6 +103,9 @@ char* attributeStrTbl2[8] = {
+@@ -102,6 +102,9 @@ char* attributeStrTbl2[8] = {
      "Thunder",
  };
  
@@ -12,7 +12,7 @@ index 1bde4ee7..e5421b9b 100644
  ccAISystem* ccAISys;
  // Unused; retail's link dropped it
  char aiMessageBuff[60];
-@@ -404,6 +407,11 @@ int ccAI::Brains()
+@@ -403,6 +406,11 @@ int ccAI::Brains()
      if (manualSW) {
          result = ManualControl();
      }

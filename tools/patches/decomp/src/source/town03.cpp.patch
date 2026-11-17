@@ -1,16 +1,16 @@
 diff --git a/src/source/town03.cpp b/src/source/town03.cpp
-index 3ae958b2..4a08886f 100644
+index b42f0d67..c57ad8a6 100644
 --- a/src/source/town03.cpp
 +++ b/src/source/town03.cpp
-@@ -2,6 +2,7 @@
- #pragma stale_helper_args(a0, a1)
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\town03.cpp"
  #include "libvu0.h"
  #include "math.h"
 +#include "portability.h"
  #include "source/calc.h"
  #include "source/camera.h"
  #include "source/ccSaveData.h"
-@@ -53,7 +54,9 @@ public:
+@@ -52,7 +53,9 @@ public:
  
      void Move();
  }; /* size 0xD0 */

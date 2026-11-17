@@ -1,0 +1,13 @@
+diff --git a/include/eetypes.h b/include/eetypes.h
+index 81f5649c..8257b574 100644
+--- a/include/eetypes.h
++++ b/include/eetypes.h
+@@ -24,7 +24,7 @@
+ 
+ #include "types.h"
+ 
+-#ifndef	_SYS_TYPES_H
++#if !defined(_SYS_TYPES_H) || defined(PC_PORT) || defined(PC_HOST_SYS_TYPES) // the port moves glibc's u_long aside
+ typedef unsigned char		u_char;
+ typedef unsigned short		u_short;
+ typedef unsigned int		u_int;

@@ -5,6 +5,7 @@
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
+#include "eetypes.h" // the SDK headers expect its types first
 #include "libmc.h"
 
 #include <cstdint>

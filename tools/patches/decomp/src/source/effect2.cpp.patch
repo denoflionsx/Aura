@@ -1,5 +1,5 @@
 diff --git a/src/source/effect2.cpp b/src/source/effect2.cpp
-index 4a242643..d3a52220 100644
+index 0afb4d0c..f9ce9eff 100644
 --- a/src/source/effect2.cpp
 +++ b/src/source/effect2.cpp
 @@ -650,7 +650,7 @@ void ccFallElement::Main()

@@ -1,8 +1,8 @@
 diff --git a/src/source/water.cpp b/src/source/water.cpp
-index 07e43c0a..1d1527f9 100644
+index 73762bbf..b7583137 100644
 --- a/src/source/water.cpp
 +++ b/src/source/water.cpp
-@@ -6,6 +6,9 @@
+@@ -5,6 +5,9 @@
  #include "system/syslayer.h"
  #include "system/sysview.h"
  #include "system/system.h"
@@ -12,7 +12,7 @@ index 07e43c0a..1d1527f9 100644
  
  #pragma optimization_level 4
  
-@@ -54,8 +57,14 @@ void waterUVModifi(ccObj* obj)
+@@ -59,8 +62,14 @@ void waterUVModifi(ccObj* obj)
              s->v -= 1824.0f;
              s->u /= 512.0f;
              s->v /= 448.0f;
@@ -27,7 +27,7 @@ index 07e43c0a..1d1527f9 100644
              s->i++;
              s->vertexNum--;
          }
-@@ -121,8 +130,13 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
+@@ -126,8 +135,13 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
          s->v -= 1824.0f;
          s->u /= 512.0f;
          s->v /= 448.0f;

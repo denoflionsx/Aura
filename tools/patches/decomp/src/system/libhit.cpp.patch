@@ -1,5 +1,5 @@
 diff --git a/src/system/libhit.cpp b/src/system/libhit.cpp
-index 3f574578..2c167536 100644
+index ffab66d9..275c9c98 100644
 --- a/src/system/libhit.cpp
 +++ b/src/system/libhit.cpp
 @@ -21,7 +21,9 @@ public:

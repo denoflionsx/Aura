@@ -1,5 +1,5 @@
 diff --git a/src/source/gmcircle.cpp b/src/source/gmcircle.cpp
-index 34b7efea..2648368c 100644
+index 76035ce5..e339e392 100644
 --- a/src/source/gmcircle.cpp
 +++ b/src/source/gmcircle.cpp
 @@ -71,7 +71,9 @@ public:

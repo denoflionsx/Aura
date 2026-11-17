@@ -1,5 +1,5 @@
 diff --git a/include/source/sndlib.h b/include/source/sndlib.h
-index ca4ca3e0..58dd63a6 100644
+index 01ddab87..e2f9af70 100644
 --- a/include/source/sndlib.h
 +++ b/include/source/sndlib.h
 @@ -133,7 +133,9 @@ public:

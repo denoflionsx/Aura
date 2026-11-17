@@ -1,5 +1,5 @@
 diff --git a/src/source/boss06.cpp b/src/source/boss06.cpp
-index eee30a0b..eb159af8 100644
+index 30c0470e..55b070e2 100644
 --- a/src/source/boss06.cpp
 +++ b/src/source/boss06.cpp
 @@ -81,7 +81,9 @@ public:

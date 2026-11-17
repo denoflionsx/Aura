@@ -1,5 +1,5 @@
 diff --git a/src/source/camera.cpp b/src/source/camera.cpp
-index f47fc006..f3ccd489 100644
+index f1729866..aa627073 100644
 --- a/src/source/camera.cpp
 +++ b/src/source/camera.cpp
 @@ -1,6 +1,7 @@

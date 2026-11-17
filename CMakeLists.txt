@@ -51,10 +51,31 @@ endif()
 # Header search order for code that includes the decomp's headers with quotes:
 # port/include shims first (host libc forwarding), then the decomp's own headers.
 # (SHELL: keeps CMake from de-duplicating the repeated -iquote flag.)
+#
+# Sony's SDK headers (vendored by the decomp) include each other with angle brackets
+# (<eekernel.h>). The decomp's include folder can't go on the angle path itself: its libc headers
+# (stdio.h, string.h, ...) would stand in for the host's everywhere. So each of its other headers
+# gets a forwarding header in the build tree (to port/include's shim of that name if there is
+# one), and only that folder is on the angle path.
+set(IMOQ_SDK_ANGLE "${CMAKE_BINARY_DIR}/sdk_angle")
+file(GLOB IMOQ_DECOMP_HEADERS RELATIVE "${IMOQ_DECOMP}/include" CONFIGURE_DEPENDS "${IMOQ_DECOMP}/include/*.h")
+set(IMOQ_HOST_LIBC_NAMES ctype.h locale.h math.h stdio.h stdlib.h string.h)
+file(MAKE_DIRECTORY "${IMOQ_SDK_ANGLE}")
+foreach(h ${IMOQ_DECOMP_HEADERS})
+    if(NOT h IN_LIST IMOQ_HOST_LIBC_NAMES)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/port/include/${h}")
+            set(target "${CMAKE_CURRENT_SOURCE_DIR}/port/include/${h}")
+        else()
+            set(target "${IMOQ_DECOMP}/include/${h}")
+        endif()
+        file(CONFIGURE OUTPUT "${IMOQ_SDK_ANGLE}/${h}" CONTENT "#include \"${target}\"\n")
+    endif()
+endforeach()
 set(IMOQ_QUOTE_INCLUDES
     "SHELL:-iquote \"${CMAKE_CURRENT_SOURCE_DIR}/port/include\""
     "SHELL:-iquote \"${IMOQ_DECOMP}/include\""
     "SHELL:-iquote \"${IMOQ_DECOMP}/src\""
+    "SHELL:-I \"${IMOQ_SDK_ANGLE}\""
     "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/ps2_renames.h\"")
 
 # ---- PS2 replacement layer ----
@@ -222,7 +243,7 @@ if(IMOQ_BUILD_GAME)
         list(APPEND IMOQ_GAME_SOURCES "${IMOQ_DECOMP}/src/${unit}")
         # As the decomp's configure.py: game C++ units see the engine headers of
         # include/prefix.pch (retail's precompiled header), except libcc3d.
-        if(unit MATCHES "\\.cpp$" AND NOT unit STREQUAL "system/libcc3d.cpp")
+        if(unit MATCHES "\\.[cC][pP][pP]$" AND NOT unit STREQUAL "system/libcc3d.cpp") # sndSYS.CPP too
             set_property(SOURCE "${IMOQ_DECOMP}/src/${unit}" APPEND PROPERTY COMPILE_OPTIONS
                 -include "${IMOQ_DECOMP}/include/prefix.pch")
         endif()

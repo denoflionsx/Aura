@@ -1,5 +1,5 @@
 diff --git a/src/source/merchan.cpp b/src/source/merchan.cpp
-index 0029076a..3c66fa71 100644
+index 4a04e440..484ac95f 100644
 --- a/src/source/merchan.cpp
 +++ b/src/source/merchan.cpp
 @@ -1,6 +1,7 @@

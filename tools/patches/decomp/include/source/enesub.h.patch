@@ -1,9 +1,9 @@
 diff --git a/include/source/enesub.h b/include/source/enesub.h
-index 6167ea92..c11eba3a 100644
+index 3628e42b..890833f6 100644
 --- a/include/source/enesub.h
 +++ b/include/source/enesub.h
 @@ -23,7 +23,9 @@ public:
-         /* 0x00 */ float fv[4];
+         /* 0x00 */ sceVu0FVECTOR fv;
      };
  }; /* size 0x10 */
 +#ifndef PC_PORT

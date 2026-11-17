@@ -1,13 +1,13 @@
 diff --git a/src/source/world.cpp b/src/source/world.cpp
-index e4a736df..3fa2abf4 100644
+index a0a20f27..67fce739 100644
 --- a/src/source/world.cpp
 +++ b/src/source/world.cpp
 @@ -1,3 +1,4 @@
 +#include "portability.h"
  #line 2 "D:\\usr\\RpgUS\\prog\\source\\world.cpp"
- #pragma stale_helper_args(a0, a1)
  #include "source/calc.h"
-@@ -28,6 +29,9 @@
+ #include "source/entctrl.h"
+@@ -27,6 +28,9 @@
  #include "system/system.h"
  #include "system/sysblt.h"
  #include "source/vector.h"
@@ -17,7 +17,7 @@ index e4a736df..3fa2abf4 100644
  
  class FIELDMAPICON {
  public:
-@@ -2308,7 +2312,12 @@ found:
+@@ -2313,7 +2317,12 @@ found:
          for (i = 0; i < 80; i++) {
              h = field->GetHeight(i, j);
              h *= 0.12402344f;
@@ -30,7 +30,7 @@ index e4a736df..3fa2abf4 100644
              k--;
          }
      }
-@@ -2346,9 +2355,7 @@ inline unsigned short Ftoi12UV(float f)
+@@ -2351,9 +2360,7 @@ inline unsigned short Ftoi12UV(float f)
  {
      slong fixed_point;
  
@@ -41,7 +41,7 @@ index e4a736df..3fa2abf4 100644
      return fixed_point;
  }
  
-@@ -2738,9 +2745,21 @@ void WORLD::DrawEffect()
+@@ -2743,9 +2750,21 @@ void WORLD::DrawEffect()
  
              eff2d->transp = smokeAlpha;
              for (i = 0; i < smokeNum; i++) {
@@ -63,7 +63,7 @@ index e4a736df..3fa2abf4 100644
                  eff2d->SetCenter(0.0f, 0.0f);
                  eff2d->SetAlpha(0x60);
                  eff2d->MakePacket(0, 1);
-@@ -3166,6 +3185,13 @@ void WORLD::SetFood()
+@@ -3171,6 +3190,13 @@ void WORLD::SetFood()
                  while (1) {
                      k = ccRand();
                      k %= result.num;
@@ -77,7 +77,7 @@ index e4a736df..3fa2abf4 100644
                      if (foodIndex[k] == 0) {
                          break;
                      }
-@@ -3211,6 +3237,13 @@ void WORLD::SetFood()
+@@ -3216,6 +3242,13 @@ void WORLD::SetFood()
                          while (1) {
                              k = ccRand();
                              k %= result.num;

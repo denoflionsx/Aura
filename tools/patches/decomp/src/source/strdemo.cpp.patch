@@ -1,8 +1,8 @@
 diff --git a/src/source/strdemo.cpp b/src/source/strdemo.cpp
-index 5d7e4605..59f4309b 100644
+index 60e6b547..0427a6f8 100644
 --- a/src/source/strdemo.cpp
 +++ b/src/source/strdemo.cpp
-@@ -185,7 +185,9 @@ public:
+@@ -186,7 +186,9 @@ public:
          flag = 1;
      }
  }; /* size 0x328 */
@@ -12,7 +12,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccBufferReverce_sc : public ccBufferReverce {
  public:
-@@ -213,7 +215,9 @@ public:
+@@ -214,7 +216,9 @@ public:
          }
      }
  }; /* size 0xC */
@@ -22,7 +22,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccBufferSampling_sc : public ccBufferSampling {
  public:
-@@ -309,7 +313,9 @@ public:
+@@ -310,7 +314,9 @@ public:
          fadeTime = t;
      }
  }; /* size 0x50 */
@@ -32,7 +32,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccScFade_sc : public ccScFade {
  public:
-@@ -360,7 +366,9 @@ public:
+@@ -361,7 +367,9 @@ public:
          fdpn = EntryFade(t ? t : 1, c0, c1, x, y, w, h);
      }
  }; /* size 0xA8 */
@@ -42,7 +42,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccBufferShade_sc {
  public:
-@@ -418,7 +426,9 @@ public:
+@@ -419,7 +427,9 @@ public:
          }
      }
  }; /* size 0xF8 */
@@ -52,7 +52,7 @@ index 5d7e4605..59f4309b 100644
  
  static inline void SetSpriteTransp(ccSprite* s, float t)
  {
-@@ -642,7 +652,9 @@ public:
+@@ -643,7 +653,9 @@ public:
      virtual ~ccStrPart();
      virtual int Ctrl();
  }; /* size 0xC */
@@ -62,7 +62,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccPartCreate {
  public:
-@@ -668,7 +680,9 @@ public:
+@@ -669,7 +681,9 @@ public:
          return (birthCnt1 >> 12) + StrRand(birthCnt2 >> 12);
      }
  }; /* size 0x30 */
@@ -72,7 +72,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccStrPartGrp {
  public:
-@@ -730,7 +744,9 @@ public:
+@@ -731,7 +745,9 @@ public:
      /* 0x4C */ int birthNum2;
      /* 0x50 */ unsigned int color;
  }; /* size 0x60 */
@@ -82,7 +82,7 @@ index 5d7e4605..59f4309b 100644
  class ccPartCreateParam {
  public:
      /* 0x00 */ int birthNum1;
-@@ -752,7 +768,9 @@ public:
+@@ -753,7 +769,9 @@ public:
      /* 0x24 */ float zrot2;
      /* 0x28 */ ccPartCreateParam create;
  }; /* size 0x34 */
@@ -92,7 +92,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccPartParam0580 {
  public:
-@@ -776,7 +794,9 @@ public:
+@@ -777,7 +795,9 @@ public:
  
      virtual int Ctrl();
  }; /* size 0x120 */
@@ -102,7 +102,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccEffPart0580 : public ccStrPart {
  public:
-@@ -815,7 +835,9 @@ public:
+@@ -816,7 +836,9 @@ public:
  
      virtual int Ctrl();
  }; /* size 0xD0 */
@@ -112,7 +112,7 @@ index 5d7e4605..59f4309b 100644
  
  class ccObjPartCreate0580 : public ccPartCreate {
  public:
-@@ -852,7 +874,9 @@ public:
+@@ -853,7 +875,9 @@ public:
  
      virtual int Ctrl();
  }; /* size 0x44 */

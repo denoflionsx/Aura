@@ -1,5 +1,5 @@
 diff --git a/src/source/gmidol.cpp b/src/source/gmidol.cpp
-index 11b7b7ac..6e3ec1ec 100644
+index be28fd13..2f194511 100644
 --- a/src/source/gmidol.cpp
 +++ b/src/source/gmidol.cpp
 @@ -1,5 +1,6 @@
@@ -17,5 +17,5 @@ index 11b7b7ac..6e3ec1ec 100644
  typedef char check_size_ccGimIdol[sizeof(ccGimIdol) == 0x1f0 ? 1 : -1];
 +#endif
  
- const char idolAnimTbl[7][3][30] = {
+ const ccChunkName idolAnimTbl[7][3] = {
      { "ANM_xgsanut0", "ANM_xgsadwn0", "ANM_xgsanut1" }, { "ANM_xgsfnut0", "ANM_xgsfdwn0", "ANM_xgsfnut1" }, { "ANM_xgswnut0", "ANM_xgswdwn0", "ANM_xgswnut1" },

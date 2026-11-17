@@ -1,8 +1,8 @@
 diff --git a/src/source/tobj.cpp b/src/source/tobj.cpp
-index 66d51884..d8c143fa 100644
+index c80987ce..3b3f881f 100644
 --- a/src/source/tobj.cpp
 +++ b/src/source/tobj.cpp
-@@ -3,6 +3,7 @@
+@@ -2,6 +2,7 @@
  #include "include_asm.h"
  #include "libvu0.h"
  #include "math.h"

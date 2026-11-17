@@ -1,5 +1,5 @@
 diff --git a/include/system/libhit.h b/include/system/libhit.h
-index 6391a527..69e95c10 100644
+index a67c03e2..c95465db 100644
 --- a/include/system/libhit.h
 +++ b/include/system/libhit.h
 @@ -15,7 +15,9 @@ public:
@@ -48,16 +48,6 @@ index 6391a527..69e95c10 100644
  }; /* size 0x20 */
 +#ifndef PC_PORT
  typedef char check_size_HIT_OBJECT[sizeof(HIT_OBJECT) == 0x20 ? 1 : -1];
-+#endif
- 
- class SP {
- public:
-@@ -104,7 +114,9 @@ public:
-     /* 0x30 */ sceVu0FVECTOR qv;
-     /* 0x40 */ sceVu0FVECTOR hp;
- }; /* size 0x50 */
-+#ifndef PC_PORT
- typedef char check_size_SP[sizeof(SP) == 0x50 ? 1 : -1];
 +#endif
  
  float collisionLP(float* ls, float* le, float* pv1, float* pv2, float* pv3, float* pn);

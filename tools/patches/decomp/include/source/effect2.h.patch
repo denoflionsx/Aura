@@ -1,5 +1,5 @@
 diff --git a/include/source/effect2.h b/include/source/effect2.h
-index deca78b9..4a42c2aa 100644
+index cb5a5071..b189ae28 100644
 --- a/include/source/effect2.h
 +++ b/include/source/effect2.h
 @@ -68,7 +68,9 @@ public:

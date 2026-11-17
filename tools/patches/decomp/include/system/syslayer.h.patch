@@ -1,5 +1,5 @@
 diff --git a/include/system/syslayer.h b/include/system/syslayer.h
-index b866c626..e61499dc 100644
+index 0b17a10e..fcf6c241 100644
 --- a/include/system/syslayer.h
 +++ b/include/system/syslayer.h
 @@ -21,7 +21,9 @@ public:
@@ -32,7 +32,7 @@ index b866c626..e61499dc 100644
  
  class ccDLSortNode {
  public:
-@@ -145,7 +151,9 @@ class ccLayer_Packet {
+@@ -237,7 +243,9 @@ class ccLayer_Packet {
  public:
      /* 0x00 */ ccLayer_d0 d0;
  }; /* size 0x30 */

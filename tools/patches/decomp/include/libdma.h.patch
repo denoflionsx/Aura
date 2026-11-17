@@ -1,31 +1,27 @@
 diff --git a/include/libdma.h b/include/libdma.h
-index 15be8882..5eeb5e19 100644
+index 5bd0cdba..040e3b21 100644
 --- a/include/libdma.h
 +++ b/include/libdma.h
-@@ -3,14 +3,26 @@
- #define LIBDMA_H
+@@ -26,6 +26,10 @@
+ #ifndef _LIB_DMA_H_
+ #define _LIB_DMA_H_
  
- #include "eeregs.h"
 +#ifdef PC_PORT
 +#include "pc_guest_ptr.h"
 +#endif
 +
- #include "types.h"
+ #include <eeregs.h>
+ #include <eetypes.h>
  
- typedef struct _sceDmaTag {
-     /* 0x00 */ unsigned short qwc;
-     /* 0x02 */ unsigned char mark;
-     /* 0x03 */ unsigned char id;
+@@ -52,7 +56,11 @@ typedef struct _sceDmaTag {
+ 	u_short			qwc;		// transfer count
+ 	u_char			mark;		// mark
+ 	u_char			id;		// tag
 +#ifdef PC_PORT
-+    /* 0x04 */ PcGuestPtr<struct _sceDmaTag> next; // the DMA controller reads a 32-bit address here
++	PcGuestPtr<struct _sceDmaTag> next;	// the DMA controller reads a 32-bit address here
 +#else
-     /* 0x04 */ struct _sceDmaTag* next;
+ 	struct _sceDmaTag	*next;		// next tag
 +#endif
-+#ifdef PC_PORT
-+    /* 0x08 */ unsigned int p[2]; // two hardware words; values fit in 32 bits on PC too
-+#else
-     /* 0x08 */ upointer p[2];
-+#endif
- } __attribute__((aligned(16))) sceDmaTag; /* size 0x10 */
+ 	u_int			p[2];		// padding
+ } sceDmaTag __attribute__ ((aligned(16)));
  
- typedef struct {

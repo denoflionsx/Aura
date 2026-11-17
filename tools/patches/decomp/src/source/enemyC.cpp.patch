@@ -1,5 +1,5 @@
 diff --git a/src/source/enemyC.cpp b/src/source/enemyC.cpp
-index 10e00d7a..fde5f001 100644
+index ac10c455..f3e4a257 100644
 --- a/src/source/enemyC.cpp
 +++ b/src/source/enemyC.cpp
 @@ -22,7 +22,9 @@ public:
@@ -10,5 +10,5 @@ index 10e00d7a..fde5f001 100644
  typedef char check_size_ccEnemyC[sizeof(ccEnemyC) == 0x350 ? 1 : -1];
 +#endif
  
- char ecx1AnmTbl[11][30] = {
+ ccChunkName ecx1AnmTbl[11] = {
      "ANM_ecx1atc0", "", "", "", "", "", "ANM_ecx1nut0", "ANM_ecx1mov0", "ANM_ecx1dmg0", "ANM_ecx1dmg0", "ANM_ecx1dwn0",

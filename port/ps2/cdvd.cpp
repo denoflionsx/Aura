@@ -6,6 +6,7 @@
 
 #include "ps2/ps2_log.h"
 
+#include "eetypes.h" // the SDK headers expect its types first
 #include "libcdvd.h"
 
 #include <algorithm>
@@ -259,7 +260,7 @@ int sceCdStatus(void)
     return 0x0a; // SCECdStatPause
 }
 
-int sceCdStInit(unsigned int, unsigned int, upointer)
+int sceCdStInit(u_int, u_int, u_int)
 {
     return 1;
 }

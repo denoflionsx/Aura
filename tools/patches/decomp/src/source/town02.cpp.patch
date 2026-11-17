@@ -1,9 +1,9 @@
 diff --git a/src/source/town02.cpp b/src/source/town02.cpp
-index 02662c89..5711416c 100644
+index bf4a9c09..04eb76cc 100644
 --- a/src/source/town02.cpp
 +++ b/src/source/town02.cpp
-@@ -2,6 +2,7 @@
- #pragma stale_helper_args(a0, a1)
+@@ -1,6 +1,7 @@
+ #line 2 "D:\\usr\\RpgUS\\prog\\source\\town02.cpp"
  #include "libvu0.h"
  #include "math.h"
 +#include "portability.h"

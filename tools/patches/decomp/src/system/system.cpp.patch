@@ -1,8 +1,8 @@
 diff --git a/src/system/system.cpp b/src/system/system.cpp
-index 9139e0bc..7fce262f 100644
+index 15967780..e83fdb9d 100644
 --- a/src/system/system.cpp
 +++ b/src/system/system.cpp
-@@ -39,7 +39,11 @@
+@@ -44,7 +44,11 @@ static double DroppedDouble(double a, double b)
  #include "system/sysview.h"
  
  #define DmaAddr(a) ((upointer)(a) & 0x0FFFFFFF)
@@ -14,7 +14,7 @@ index 9139e0bc..7fce262f 100644
  
  struct INTCList {
      int cause;
-@@ -199,7 +203,11 @@ static void DmacVIF1()
+@@ -191,7 +195,11 @@ static void DmacVIF1()
  
      *D1_QWC = 0;
      *D1_MADR = 0;

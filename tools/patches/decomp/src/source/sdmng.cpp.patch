@@ -1,8 +1,8 @@
 diff --git a/src/source/sdmng.cpp b/src/source/sdmng.cpp
-index 5aa3d1a9..1e412caa 100644
+index ad32f4cf..428b0b76 100644
 --- a/src/source/sdmng.cpp
 +++ b/src/source/sdmng.cpp
-@@ -971,7 +971,14 @@ ccSaveData::~ccSaveData()
+@@ -982,7 +982,14 @@ ccSaveData::~ccSaveData()
  {
  }
  

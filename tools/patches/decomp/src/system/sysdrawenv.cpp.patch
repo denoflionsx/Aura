@@ -1,5 +1,5 @@
 diff --git a/src/system/sysdrawenv.cpp b/src/system/sysdrawenv.cpp
-index c3976ba2..ba3f9984 100644
+index 9020b3aa..245a2650 100644
 --- a/src/system/sysdrawenv.cpp
 +++ b/src/system/sysdrawenv.cpp
 @@ -3,6 +3,7 @@
@@ -38,12 +38,12 @@ index c3976ba2..ba3f9984 100644
  class SetLightMatrixWork {
  public:
 @@ -33,7 +40,9 @@ public:
-     /* 0x34 */ float (*lightColorPtr)[4][4];
+     /* 0x34 */ sceVu0FMATRIX* lightColorPtr;
      /* 0x38 */ PriorityTbl ptbl[3];
  }; /* size 0x50 */
 +#ifndef PC_PORT
  typedef char check_size_SetLightMatrixWork[sizeof(SetLightMatrixWork) == 0x50 ? 1 : -1];
 +#endif
  
- ccDrawEnv::ccDrawEnv()
- {
+ sceVu0FVECTOR ccDefAmbientColor = { 0.35f, 0.35f, 0.35f, 0.0f };
+ sceVu0FVECTOR ccDefLightColor = { 0.65f, 0.65f, 0.65f, 0.0f };

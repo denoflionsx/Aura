@@ -20,4 +20,5 @@
 #include <sys/types.h>
 #undef u_long
 #undef ulong
+#define PC_HOST_SYS_TYPES 1 // the SDK's eetypes.h: define u_long and the rest even so
 #endif

@@ -1,5 +1,5 @@
 diff --git a/src/system/syshelper.cpp b/src/system/syshelper.cpp
-index 2ba98d18..3158855d 100644
+index c5c72dd4..ea7c2b91 100644
 --- a/src/system/syshelper.cpp
 +++ b/src/system/syshelper.cpp
 @@ -8,6 +8,11 @@ float clipy = 240.0f;
@@ -16,7 +16,7 @@ index 2ba98d18..3158855d 100644
  {
 @@ -236,7 +241,20 @@ void ccSetViewScreenClipMatrix(
      float gsy;
-     float mt[4][4];
+     sceVu0FMATRIX mt;
  
 +#ifdef PC_PORT
 +    // Widescreen: a narrower x scale shows more of the scene across the same pixels, and the

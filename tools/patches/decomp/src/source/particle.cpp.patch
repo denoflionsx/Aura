@@ -1,5 +1,5 @@
 diff --git a/src/source/particle.cpp b/src/source/particle.cpp
-index 891473a4..782716a1 100644
+index 8fcaa1bb..f34947e6 100644
 --- a/src/source/particle.cpp
 +++ b/src/source/particle.cpp
 @@ -1,5 +1,6 @@

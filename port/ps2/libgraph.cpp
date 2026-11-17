@@ -23,7 +23,6 @@
 
 namespace {
 
-typedef uint64_t u64;
 typedef unsigned __int128 u128;
 
 // SCE GS register addresses used by the default environments.
@@ -133,8 +132,8 @@ void sceGsResetGraph(short mode, short inter, short omode, short ffmode)
             // GS revision 0x1b: newer than version 1, so circuit 2 is used.
             gs::write_priv(gs::CSR, 0x1bull << 16);
             if (g_gparam.vsc_func) {
-                DisableIntc(ps2::INTC_VBLANK_S);
-                RemoveIntcHandler(ps2::INTC_VBLANK_S, g_gparam.vsc_id);
+                DisableIntc(INTC_VBLANK_S);
+                RemoveIntcHandler(INTC_VBLANK_S, g_gparam.vsc_id);
                 g_gparam.vsc_func = nullptr;
                 g_gparam.vsc_id = 0;
             }
@@ -178,15 +177,15 @@ int (*sceGsSyncVCallback(int (*func)(int)))(int)
 {
     int (*previous)(int) = g_gparam.vsc_func;
     if (previous) {
-        DisableIntc(ps2::INTC_VBLANK_S);
-        RemoveIntcHandler(ps2::INTC_VBLANK_S, g_gparam.vsc_id);
+        DisableIntc(INTC_VBLANK_S);
+        RemoveIntcHandler(INTC_VBLANK_S, g_gparam.vsc_id);
         g_gparam.vsc_id = 0;
         g_gparam.vsc_func = nullptr;
     }
     if (func) {
         g_gparam.vsc_func = func;
-        g_gparam.vsc_id = AddIntcHandler(ps2::INTC_VBLANK_S, func, -1);
-        EnableIntc(ps2::INTC_VBLANK_S);
+        g_gparam.vsc_id = AddIntcHandler(INTC_VBLANK_S, func, -1);
+        EnableIntc(INTC_VBLANK_S);
     }
     return previous;
 }

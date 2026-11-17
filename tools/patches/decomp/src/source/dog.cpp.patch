@@ -1,5 +1,5 @@
 diff --git a/src/source/dog.cpp b/src/source/dog.cpp
-index c22dfc77..88f1d0d3 100644
+index cc2d6b6e..884d88ba 100644
 --- a/src/source/dog.cpp
 +++ b/src/source/dog.cpp
 @@ -1,6 +1,7 @@

@@ -1,8 +1,8 @@
 diff --git a/include/source/boss.h b/include/source/boss.h
-index 241fd4f8..9d7cc8f0 100644
+index aeae0b78..31f5e7d2 100644
 --- a/include/source/boss.h
 +++ b/include/source/boss.h
-@@ -104,7 +104,9 @@ public:
+@@ -107,7 +107,9 @@ public:
          m_rot = rot;
      }
  }; /* size 0x30 */
@@ -12,7 +12,7 @@ index 241fd4f8..9d7cc8f0 100644
  
  class ccBossParam {
  public:
-@@ -120,7 +122,9 @@ public:
+@@ -123,7 +125,9 @@ public:
          PP = pp;
      }
  }; /* size 0x66 */
@@ -22,7 +22,7 @@ index 241fd4f8..9d7cc8f0 100644
  
  class ENTRYAFTERIMAGE_T {
  public:
-@@ -147,7 +151,9 @@ public:
+@@ -150,7 +154,9 @@ public:
          scaleTime = 0.0f;
      }
  }; /* size 0x50 */
@@ -30,9 +30,9 @@ index 241fd4f8..9d7cc8f0 100644
  typedef char check_size_ENTRYAFTERIMAGE_T[sizeof(ENTRYAFTERIMAGE_T) == 0x50 ? 1 : -1];
 +#endif
  
- class ccBossAfterImageEx : public ccCoord {
- public:
-@@ -173,7 +179,9 @@ public:
+ // The typedef name is ours
+ typedef void (*ccPreDrawCB)(ccAnm*);
+@@ -179,7 +185,9 @@ public:
      void Release();
      int Draw();
  }; /* size 0x290 */
@@ -42,7 +42,7 @@ index 241fd4f8..9d7cc8f0 100644
  
  class ccBossAfterImageManager {
  public:
-@@ -230,7 +238,9 @@ public:
+@@ -236,7 +244,9 @@ public:
      /* 0x58 */ int item[3];
      /* 0x64 */ signed short Exdefense;
  }; /* size 0x68 */

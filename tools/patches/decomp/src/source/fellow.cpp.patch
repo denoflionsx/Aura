@@ -1,10 +1,9 @@
 diff --git a/src/source/fellow.cpp b/src/source/fellow.cpp
-index 1f00e3f0..04d4adb2 100644
+index 1d468e75..42e52cc0 100644
 --- a/src/source/fellow.cpp
 +++ b/src/source/fellow.cpp
-@@ -1,6 +1,7 @@
+@@ -1,5 +1,6 @@
  #line 2 "D:\\usr\\RpgUS\\prog\\source\\fellow.cpp"
- #pragma stale_helper_args(a0, a1)
  #include "math.h"
 +#include "portability.h"
  #include "stdlib.h"

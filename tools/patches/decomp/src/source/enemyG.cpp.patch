@@ -1,5 +1,5 @@
 diff --git a/src/source/enemyG.cpp b/src/source/enemyG.cpp
-index 21f674d7..6a3ff33a 100644
+index 16355c21..78e80820 100644
 --- a/src/source/enemyG.cpp
 +++ b/src/source/enemyG.cpp
 @@ -45,7 +45,9 @@ public:

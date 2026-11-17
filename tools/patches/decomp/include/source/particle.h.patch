@@ -1,5 +1,5 @@
 diff --git a/include/source/particle.h b/include/source/particle.h
-index abf5381c..b63ee028 100644
+index e6def4a6..0704de3e 100644
 --- a/include/source/particle.h
 +++ b/include/source/particle.h
 @@ -36,7 +36,9 @@ public:

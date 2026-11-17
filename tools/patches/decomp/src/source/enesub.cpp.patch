@@ -1,8 +1,8 @@
 diff --git a/src/source/enesub.cpp b/src/source/enesub.cpp
-index e2186504..553d9f44 100644
+index 3c3952d3..6eef1e18 100644
 --- a/src/source/enesub.cpp
 +++ b/src/source/enesub.cpp
-@@ -3,6 +3,7 @@
+@@ -2,6 +2,7 @@
  #include "libdma.h"
  #include "libvu0.h"
  #include "math.h"

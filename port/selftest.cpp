@@ -23,6 +23,11 @@ void sceGsResetGraph(short mode, short inter, short omode, short ffmode);
 void sceGsSetDefDBuff(void* db, short psm, short w, short h, short ztest, short zpsm, short clear);
 int sceGsSwapDBuff(void* db, int id);
 int sceGsSyncV(int mode);
+
+// Game-side hooks the runtime calls (port/game/), absent without the game.
+void imoq_party_poll() { }
+int imoq_save_snapshot(void*, int, void*) { return -1; }
+int imoq_save_info_size() { return 0; }
 }
 
 namespace {
@@ -87,7 +92,7 @@ void test_threads()
     g_sema = CreateSema(&sp);
 
     ThreadParam tp = {};
-    tp.entry = worker;
+    tp.entry = (void*)worker; // the SDK's ThreadParam::entry is a void*
     tp.initPriority = 0; // higher than main's 1: runs as soon as it's ready
     tp.stackSize = 0x1000;
     tp.stack = ps2::guest_alloc(0x1000);

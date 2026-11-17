@@ -1,8 +1,8 @@
 diff --git a/src/system/shadow.cpp b/src/system/shadow.cpp
-index f41ad4d5..590adc0e 100644
+index fecad447..4a1aa8ad 100644
 --- a/src/system/shadow.cpp
 +++ b/src/system/shadow.cpp
-@@ -106,7 +106,9 @@ public:
+@@ -432,7 +432,9 @@ public:
      /* 0x138 */ int nf1;
      /* 0x13C */ int nf2;
  }; /* size 0x140 */
@@ -12,7 +12,7 @@ index f41ad4d5..590adc0e 100644
  
  class ccBoneData;
  class ccModelDmaColor;
-@@ -213,7 +215,14 @@ static int SetShadowNormal2(Spad00* s)
+@@ -537,7 +539,14 @@ static int SetShadowNormal2(Spad00* s)
      }
  
      CopyIVector(s->inTbl[s->nNum], s->in);

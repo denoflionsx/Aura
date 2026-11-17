@@ -1,5 +1,5 @@
 diff --git a/src/system/fade.cpp b/src/system/fade.cpp
-index 76319960..7aa5b253 100644
+index 43d75bff..9d8c5daf 100644
 --- a/src/system/fade.cpp
 +++ b/src/system/fade.cpp
 @@ -125,6 +125,9 @@ void ccScFade::SendPacket()

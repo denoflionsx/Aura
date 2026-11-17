@@ -1,6 +1,7 @@
 // libpad: a DualShock 2 in analog mode on each connected port, fed by the host.
 #include "ps2/ps2.h"
 
+#include "eetypes.h" // the SDK headers expect its types first
 #include "libpad.h"
 
 #include "ps2/memory.h"
@@ -151,7 +152,7 @@ int scePadEnd(void)
     return 1;
 }
 
-int scePadPortOpen(int port, int slot, void*)
+int scePadPortOpen(int port, int slot, u_long128*)
 {
     return port >= 0 && port < 2 && slot == 0 ? 1 : 0;
 }

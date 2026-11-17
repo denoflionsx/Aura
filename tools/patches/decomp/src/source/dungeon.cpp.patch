@@ -1,16 +1,15 @@
 diff --git a/src/source/dungeon.cpp b/src/source/dungeon.cpp
-index b6a92cbb..8428809b 100644
+index 057db12c..6b3f03cc 100644
 --- a/src/source/dungeon.cpp
 +++ b/src/source/dungeon.cpp
-@@ -1,6 +1,7 @@
+@@ -1,5 +1,6 @@
  #line 2 "D:\\usr\\RpgUS\\prog\\source\\dungeon.cpp"
- #pragma stale_helper_args(a0, a1)
  
 +#include "portability.h"
  #include "source/dungeon.h"
  #include "source/ccSaveData.h"
  #include "source/calc.h"
-@@ -50,7 +51,9 @@ public:
+@@ -49,7 +50,9 @@ public:
      int Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int);
      unsigned char CheckDirection(int level, MAP_INFO (*RealMap)[80][80]);
  }; /* size 0x60 */
