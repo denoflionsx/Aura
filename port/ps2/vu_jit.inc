@@ -19,6 +19,7 @@ struct JitBlock {
     uint32_t (*fn)(Vu*, Pipe*, JitScratch*) = nullptr; // returns the next pc, with kJitEnd set after the E bit
     uint32_t npairs = 0;
     std::vector<JitPair> pairs; // referenced by the generated code
+    std::vector<JitPair> deps;  // pairs after the block its code relies on (dead_mac_updates)
 };
 
 constexpr uint32_t kJitEnd = 0x80000000u;
@@ -348,12 +349,21 @@ void emit_fmac_writeback_slow(x86::Emitter& e, int32_t dst, int dest)
     e.and32_imm(RAX, static_cast<uint32_t>(dest | dest << 4 | dest << 8 | dest << 12));
 }
 
-// The upper op's result into xmm0 (sources read before the lower op runs).
-void emit_upper_compute(x86::Emitter& e, const Decoded& d)
+struct BlockState;
+
+// Whether reading these lanes of register r needs no clamp (BlockState::clamped).
+bool known_clamped(const BlockState& bs, int r, int lanes);
+
+// The upper op's result into xmm0 (sources read before the lower op runs). Only the dest
+// lanes of the result are used, so only those lanes of the operands matter.
+void emit_upper_compute(x86::Emitter& e, const Decoded& d, const BlockState& bs)
 {
     using namespace x86;
     const Upper& u = d.up;
     int fs = fs_of(d.upper), ft = ft_of(d.upper);
+    const int lanes = dest_of(d.upper);
+    const bool s_ok = known_clamped(bs, fs, lanes);
+    const bool t_ok = u.src == Src::VEC ? known_clamped(bs, ft, lanes) : u.src == Src::BC ? known_clamped(bs, ft, 8 >> u.bc) : false;
     if (u.op >= UOp::ITOF0 && u.op <= UOp::ITOF15) {
         // float(S as integers) * scale, from the raw bits
         e.movups_load(XMM0, RBX, VU_OFF(vf) + fs * 16);
@@ -367,7 +377,9 @@ void emit_upper_compute(x86::Emitter& e, const Decoded& d)
         // values from 2^31 up saturate to 0x7fffffff (cvttps2dq already gives 0x80000000
         // for the negative side).
         e.movups_load(XMM0, RBX, VU_OFF(vf) + fs * 16);
-        emit_clamp(e, XMM0, XMM2, XMM3, XMM4);
+        if (!s_ok) {
+            emit_clamp(e, XMM0, XMM2, XMM3, XMM4);
+        }
         e.movups_load(XMM1, R13, JC_OFF(ftoi) + (static_cast<int>(u.op) - static_cast<int>(UOp::FTOI0)) * 16);
         e.mulps(XMM0, XMM1);
         e.movaps(XMM2, XMM0);
@@ -383,7 +395,9 @@ void emit_upper_compute(x86::Emitter& e, const Decoded& d)
     }
     if (u.op == UOp::ABS) {
         e.movups_load(XMM0, RBX, VU_OFF(vf) + fs * 16);
-        emit_clamp(e, XMM0, XMM2, XMM3, XMM4);
+        if (!s_ok) {
+            emit_clamp(e, XMM0, XMM2, XMM3, XMM4);
+        }
         e.andps_mem(XMM0, R13, JC_OFF(abs));
         return;
     }
@@ -408,12 +422,20 @@ void emit_upper_compute(x86::Emitter& e, const Decoded& d)
     // S -> xmm0. MAX/MINI compare the bits, so they need denormals cleared too.
     e.movups_load(XMM0, RBX, VU_OFF(vf) + fs * 16);
     if (u.op == UOp::MAX || u.op == UOp::MINI) {
-        emit_clamp(e, XMM1, XMM2, XMM3, XMM4);
-        emit_clamp(e, XMM0, XMM2, XMM3, XMM4);
+        if (!t_ok) {
+            emit_clamp(e, XMM1, XMM2, XMM3, XMM4);
+        }
+        if (!s_ok) {
+            emit_clamp(e, XMM0, XMM2, XMM3, XMM4);
+        }
     }
     else {
-        emit_clamp_arith(e, XMM1, XMM2);
-        emit_clamp_arith(e, XMM0, XMM2);
+        if (!t_ok) {
+            emit_clamp_arith(e, XMM1, XMM2);
+        }
+        if (!s_ok) {
+            emit_clamp_arith(e, XMM0, XMM2);
+        }
     }
     switch (u.op) {
     case UOp::ADD: case UOp::ADDA: e.addps(XMM0, XMM1); break;
@@ -451,7 +473,9 @@ void emit_upper_compute(x86::Emitter& e, const Decoded& d)
         e.mulps(XMM0, XMM1);
         emit_clamp_arith(e, XMM0, XMM2);
         e.movups_load(XMM5, RBX, VU_OFF(acc));
-        emit_clamp_arith(e, XMM5, XMM2);
+        if (!known_clamped(bs, kAcc, lanes)) {
+            emit_clamp_arith(e, XMM5, XMM2);
+        }
         if (u.op == UOp::MADD || u.op == UOp::MADDA) {
             e.addps(XMM5, XMM0);
         }
@@ -513,10 +537,42 @@ void emit_fmac_writeback(x86::Emitter& e, int32_t dst, int dest)
 // ---- inline lower ops ----
 
 // The flag queue push of push_flags(pp, true, eax, false, 0). Uses rcx, rdx.
+//
+// With four updates queued the oldest has landed (each was pushed by a later pair, and every
+// pair takes a cycle: it is at least 4 cycles old), so it is landed here first, as
+// settle_flags would land it. Its MAC goes to vu.mac and into mac_landed_or, and the status
+// register follows only when something may read it (settle_flags, the settle stub:
+// Pipe::macs_landed). The queue stays at four, and nothing lands later in a loop with
+// branches on each value.
 void emit_push_mac(x86::Emitter& e)
 {
     using namespace x86;
     const int32_t fl = PP_OFF(flags);
+    e.cmp32_imm(R12, PP_OFF(nflags), 4);
+    {
+        uint8_t* few = e.jcc(CC_B);
+        e.load32(RDX, R12, PP_OFF(flags_head));
+        e.imul32_imm(RDX, RDX, static_cast<int32_t>(sizeof(FlagUpdate)));
+        e.add64(RDX, R12);
+        e.cmp8_imm(RDX, fl + static_cast<int32_t>(offsetof(FlagUpdate, has_mac)), 0);
+        uint8_t* no_mac = e.jcc(CC_E);
+        e.load32(RCX, RDX, fl + static_cast<int32_t>(offsetof(FlagUpdate, mac)));
+        e.store32(RBX, VU_OFF(mac), RCX);
+        e.or32_mem(R12, PP_OFF(mac_landed_or), RCX);
+        e.store8_imm(R12, PP_OFF(macs_landed), 1);
+        e.bind(no_mac);
+        e.cmp8_imm(RDX, fl + static_cast<int32_t>(offsetof(FlagUpdate, has_clip)), 0);
+        uint8_t* no_clip = e.jcc(CC_E);
+        e.load32(RCX, RDX, fl + static_cast<int32_t>(offsetof(FlagUpdate, clip)));
+        e.store32(RBX, VU_OFF(clip), RCX);
+        e.bind(no_clip);
+        e.load32(RCX, R12, PP_OFF(flags_head));
+        e.add32_imm(RCX, 1);
+        e.and32_imm(RCX, Pipe::kFlagQueue - 1);
+        e.store32(R12, PP_OFF(flags_head), RCX);
+        e.dec32_mem(R12, PP_OFF(nflags));
+        e.bind(few);
+    }
     e.cmp32_imm(R12, PP_OFF(nflags), Pipe::kFlagQueue);
     uint8_t* full = e.jcc(CC_E);
     e.load32(RDX, R12, PP_OFF(flags_head));
@@ -939,6 +995,11 @@ bool emit_lower(x86::Emitter& e, const JitPair& jp)
 struct BlockState {
     int pair = 0;
     int last_write[34];
+    // Per register, the lanes (x = bit 3, as dest fields) known to hold a clamped value: written
+    // by an inline FMAC writeback earlier in the block, which stores clamped results (no
+    // Inf/NaN, no denormals), and not written since by anything else. Clamping them again
+    // changes nothing, so operand clamps of such lanes are left out. VF0 is constant.
+    uint8_t clamped[34] = { 15 };
     // Per pair: its MAC flag update can never be read (dead_mac), so it is not queued; its
     // sticky status bits are folded in at the next queued update (mac_or_pending).
     std::vector<char> dead_mac;
@@ -950,6 +1011,11 @@ struct BlockState {
         }
     }
 };
+
+bool known_clamped(const BlockState& bs, int r, int lanes)
+{
+    return (bs.clamped[r] & lanes) == lanes;
+}
 
 // Registers a pair's lower op may write (for BlockState): exact for inline ops.
 void note_lower_writes(BlockState& bs, const Decoded& d)
@@ -995,6 +1061,33 @@ inline void jit_mark(x86::Emitter& e, uint32_t pc, int stage)
     if (jit_map_on()) {
         g_jit_map.push_back({ e.cur(), pc, stage });
     }
+}
+
+bool reads_mac_or_status(const Decoded& d);
+
+// Status gets the sticky Z/S/U/O bits of the dropped MAC updates (nothing reads status
+// meanwhile). Uses rcx, rdx.
+void emit_fold_mac_or(x86::Emitter& e, BlockState& bs)
+{
+    using namespace x86;
+    if (!bs.mac_or_pending) {
+        return;
+    }
+    const int32_t acc = static_cast<int32_t>(offsetof(JitScratch, mac_or));
+    e.load32(RCX, R14, acc);
+    e.mov_imm32(RDX, 0);
+    static const uint32_t masks[4] = { 0x000f, 0x00f0, 0x0f00, 0xf000 };
+    for (int k = 0; k < 4; k++) {
+        e.test32_imm(RCX, masks[k]);
+        uint8_t* z = e.jcc(CC_E);
+        e.or32_imm(RDX, 1u << (k + 6));
+        e.bind(z);
+    }
+    e.load32(RCX, RBX, VU_OFF(status));
+    e.alu32(0x09, RCX, RDX);
+    e.store32(RBX, VU_OFF(status), RCX);
+    e.store32_imm(R14, acc, 0);
+    bs.mac_or_pending = false;
 }
 
 // One pair, as exec_pair does it.
@@ -1045,7 +1138,7 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
     bool lower_inl = d.ibit || lower_is_nop(d) || lower_inline(d);
     bool lower_called = !lower_inl;
     if (up_inl) {
-        emit_upper_compute(e, d);
+        emit_upper_compute(e, d, bs);
         if (lower_called || lower_touches_xmm(d)) {
             lower_called = true;
             e.movups_store(R14, static_cast<int32_t>(offsetof(JitScratch, ur) + offsetof(UpperResult, r)), XMM0);
@@ -1062,14 +1155,25 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
     if (d.ibit) {
         e.store32_imm(RBX, VU_OFF(i_reg), d.lower);
     }
-    // Lower op (executes and writes back before the upper op writes back).
+    // Lower op (executes and writes back before the upper op writes back). One reading the
+    // flags sees the sticky bits of updates dropped before it (dead_mac_updates).
     jit_mark(e, jp.pc, 3);
+    if (reads_mac_or_status(d)) {
+        emit_fold_mac_or(e, bs);
+    }
     if (!d.ibit && !lower_is_nop(d)) {
         if (!lower_inl || !emit_lower(e, jp)) {
             e.mov(kArg0, RBX);
             e.mov(kArg1, R12);
             e.mov_imm64(kArg2, reinterpret_cast<uint64_t>(&jp));
             emit_call(e, reinterpret_cast<const void*>(&jit_lower));
+        }
+    }
+    // What the lower op wrote is no longer known clamped (it wrote back before the upper op).
+    note_lower_writes(bs, d);
+    for (int r = 0; r < 34; r++) {
+        if (bs.last_write[r] == bs.pair) {
+            bs.clamped[r] = 0;
         }
     }
     // Upper writeback.
@@ -1086,10 +1190,14 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
         if (raw) {
             if (idx != 0) {
                 emit_store_fields(e, RBX, dst, dest_of(d.upper)); // integer bits as they are
+                bs.clamped[idx] &= ~dest_of(d.upper);
             }
         }
         else if (idx != 0 || flags) {
             emit_fmac_writeback(e, dst, dest_of(d.upper));
+            if (idx != 0) {
+                bs.clamped[idx] |= dest_of(d.upper);
+            }
         }
         if (idx != 0) {
             e.lea(RCX, RBP, 4);
@@ -1103,23 +1211,7 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
                 bs.mac_or_pending = true;
             }
             else {
-                if (bs.mac_or_pending) {
-                    // Sticky Z/S/U/O of the dropped updates (nothing reads status meanwhile).
-                    e.load32(RCX, R14, acc);
-                    e.mov_imm32(RDX, 0);
-                    static const uint32_t masks[4] = { 0x000f, 0x00f0, 0x0f00, 0xf000 };
-                    for (int k = 0; k < 4; k++) {
-                        e.test32_imm(RCX, masks[k]);
-                        uint8_t* z = e.jcc(CC_E);
-                        e.or32_imm(RDX, 1u << (k + 6));
-                        e.bind(z);
-                    }
-                    e.load32(RCX, RBX, VU_OFF(status));
-                    e.alu32(0x09, RCX, RDX);
-                    e.store32(RBX, VU_OFF(status), RCX);
-                    e.store32_imm(R14, acc, 0);
-                    bs.mac_or_pending = false;
-                }
+                emit_fold_mac_or(e, bs);
                 emit_push_mac(e);
             }
         }
@@ -1130,8 +1222,7 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
         e.mov(kArg2, R14);
         emit_call(e, reinterpret_cast<const void*>(&jit_upper_wb));
     }
-    // Note what this pair wrote, for later interlock checks in the block.
-    note_lower_writes(bs, d);
+    // Note what this pair wrote, for later interlock checks in the block (the lower op's above).
     if (!up_nop) {
         if (up_inl) {
             int idx;
@@ -1143,6 +1234,11 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
             bs.last_write[fd_of(d.upper)] = bs.pair;
             bs.last_write[ft_of(d.upper)] = bs.pair;
             bs.last_write[kAcc] = bs.pair;
+            for (int r : { fd_of(d.upper), ft_of(d.upper), kAcc }) {
+                if (r != 0) {
+                    bs.clamped[r] = 0;
+                }
+            }
         }
     }
     bs.pair++;
@@ -1215,6 +1311,34 @@ uint8_t* emit_settle_stub(x86::Emitter& e)
     using namespace x86;
     uint8_t* start = e.cur();
     const int32_t fl = PP_OFF(flags);
+    // First the status of MACs landed without it (fold_landed_macs).
+    e.cmp8_imm(R12, PP_OFF(macs_landed), 0);
+    {
+        uint8_t* none = e.jcc(CC_E);
+        static const uint32_t masks[4] = { 0x000f, 0x00f0, 0x0f00, 0xf000 };
+        e.mov_imm32(RAX, 0);
+        e.load32(RCX, RBX, VU_OFF(mac));
+        for (int k = 0; k < 4; k++) {
+            e.test32_imm(RCX, masks[k]);
+            uint8_t* z = e.jcc(CC_E);
+            e.or32_imm(RAX, 1u << k);
+            e.bind(z);
+        }
+        e.load32(RCX, R12, PP_OFF(mac_landed_or));
+        for (int k = 0; k < 4; k++) {
+            e.test32_imm(RCX, masks[k]);
+            uint8_t* z = e.jcc(CC_E);
+            e.or32_imm(RAX, 1u << (k + 6));
+            e.bind(z);
+        }
+        e.load32(RCX, RBX, VU_OFF(status));
+        e.and32_imm(RCX, ~0xfu);
+        e.alu32(0x09, RCX, RAX);
+        e.store32(RBX, VU_OFF(status), RCX);
+        e.store32_imm(R12, PP_OFF(mac_landed_or), 0);
+        e.store8_imm(R12, PP_OFF(macs_landed), 0);
+        e.bind(none);
+    }
     e.load64(RAX, R12, PP_OFF(cyc));
     uint8_t* loop = e.cur();
     e.cmp32_imm(R12, PP_OFF(nflags), 0);
@@ -1262,16 +1386,26 @@ uint8_t* emit_settle_stub(x86::Emitter& e)
     return start;
 }
 
-// Which inline FMAC flag updates in the block no instruction can ever see. A MAC value lands
+// Flag instructions that see the MAC or status register: FSEQ FSSET FSAND FSOR FMEQ FMAND
+// FMOR (FSSET writes the sticky bits, so updates before it must have landed as they would).
+// The clip ones (FCEQ FCSET FCAND FCOR FCGET) don't.
+bool reads_mac_or_status(const Decoded& d)
+{
+    uint32_t op = d.lower >> 25;
+    return !d.ibit && !(d.lower & 0x80000000u) && ((op >= 0x14 && op <= 0x18) || op == 0x1a || op == 0x1b);
+}
+
+// Which inline FMAC flag updates in the block no instruction can ever see (their sticky status
+// bits are folded in before the next read or push, or at the block's end). A MAC value lands
 // 4 cycles after its op and stays visible until the next one lands. Op i's value is hidden
-// when no flag instruction (FS*, FM*, FC*) follows it in the block and a later flag-setting
-// op j lands before the block ends (at least 4 pairs after j: every pair takes a cycle), so
-// anything after the block sees j's value or a later one. Status keeps i's sticky bits.
-std::vector<char> dead_mac_updates(const JitBlock& blk)
+// when the next flag-setting op j lands (4 pairs after it: every pair takes a cycle) before
+// the next instruction reading MAC or status (reads_mac_or_status), or, with no such read
+// left in the block, before the block ends or in the blocks after it (tail_hidden: see
+// hides_earlier_macs). Status keeps i's sticky bits.
+std::vector<char> dead_mac_updates(const JitBlock& blk, bool tail_hidden)
 {
     int n = static_cast<int>(blk.pairs.size());
-    std::vector<char> sets(n, 0), dead(n, 0);
-    int last_read = -1;
+    std::vector<char> sets(n, 0), reads(n, 0), dead(n, 0);
     for (int i = 0; i < n; i++) {
         const Decoded& d = blk.pairs[i].dec;
         if (d.up.op != UOp::NOP && upper_inline(d.up)) {
@@ -1280,28 +1414,33 @@ std::vector<char> dead_mac_updates(const JitBlock& blk)
             upper_target(d, &idx, &flags);
             sets[i] = flags;
         }
-        uint32_t op = d.lower >> 25;
-        if (!d.ibit && !(d.lower & 0x80000000u) && op >= 0x10 && op <= 0x1c) {
-            last_read = i;
-        }
+        reads[i] = reads_mac_or_status(d);
     }
-    int later_landing = -1; // a flag-setting op after i with at least 4 pairs after it
+    // From the end: the next read after i (a read in pair i itself comes before i lands), and
+    // the first flag-setting op after i (the earliest later landing).
+    int next_read = -1, next_set = -1;
     for (int i = n - 1; i >= 0; i--) {
         if (sets[i]) {
-            dead[i] = later_landing > i && i >= last_read;
-            if (n - 1 - i >= 4 && later_landing < 0) {
-                later_landing = i;
+            if (next_set >= 0) {
+                bool lands = next_read >= 0 ? next_set + 4 <= next_read : next_set + 4 <= n - 1;
+                dead[i] = lands || (next_read < 0 && tail_hidden);
             }
-            else if (n - 1 - i >= 4) {
-                later_landing = std::min(later_landing, i);
+            else {
+                dead[i] = next_read < 0 && tail_hidden;
             }
+        }
+        if (reads[i]) {
+            next_read = i;
+        }
+        if (sets[i]) {
+            next_set = i;
         }
     }
     return dead;
 }
 
 // Generates the code for the pairs of blk.
-bool jit_emit(JitCache& c, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bool end_exit)
+bool jit_emit(JitCache& c, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bool end_exit, bool tail_hidden)
 {
     using namespace x86;
     if (!c.code) {
@@ -1339,10 +1478,11 @@ bool jit_emit(JitCache& c, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bo
     e.load64(RBP, R12, PP_OFF(cyc));
     e.store8_imm(R12, PP_OFF(jit_taken), 0);
     BlockState bs;
-    bs.dead_mac = dead_mac_updates(blk);
+    bs.dead_mac = dead_mac_updates(blk, tail_hidden);
     for (const JitPair& jp : blk.pairs) {
         emit_pair(e, jp, bs);
     }
+    emit_fold_mac_or(e, bs); // the last updates were dropped: their sticky bits before leaving
     e.store64(R12, PP_OFF(cyc), RBP);
     e.mov_imm64(RAX, reinterpret_cast<uint64_t>(&g_pairs_run));
     e.add64_mem_imm(RAX, 0, static_cast<int32_t>(blk.pairs.size()));
@@ -1368,6 +1508,102 @@ bool jit_emit(JitCache& c, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bo
 }
 
 // The block starting at pc, compiled on first use (nullptr: interpret this pair).
+// The blocks a block ending with this branch pair can go on to (none if any: JR, JALR).
+bool branch_successors(Vu& vu, const JitPair& br, uint32_t past_delay, std::vector<uint32_t>& next)
+{
+    uint32_t mask = vu.micro_size - 1;
+    uint32_t major = br.dec.lower >> 25;
+    if (major == 0x24 || major == 0x25) {
+        return false; // JR, JALR: anywhere
+    }
+    next.push_back((br.pc + 8 + static_cast<uint32_t>(imm11(br.dec.lower)) * 8) & mask);
+    if (major != 0x20 && major != 0x21) {
+        next.push_back(past_delay); // conditional: also on past the delay slot
+    }
+    return true;
+}
+
+// Whether the code from pc hides the MAC values of updates before it: a flag-setting op lands
+// (4 pairs after it: every pair takes a cycle) before any flag instruction reads MAC or status
+// (reads_mac_or_status). since: pairs since such an op before pc (-1: none yet). A block's end
+// goes on into each block after it (depth more), but not past the program's end or a JR. The
+// pairs looked at go into deps: the caller's code is only right while they are unchanged.
+bool hides_earlier_macs(Vu& vu, uint32_t pc, int since, int depth, std::vector<JitPair>& deps)
+{
+    uint32_t mask = vu.micro_size - 1;
+    int end_at = -1; // the block's last pair (after a branch or E bit, its delay slot)
+    JitPair br {};
+    bool have_br = false;
+    bool ends = false;
+    for (int k = 0; k < static_cast<int>(kJitMaxPairs); k++) {
+        uint32_t p = (pc + 8 * static_cast<uint32_t>(k)) & mask;
+        const Decoded& d = decoded(vu, p);
+        deps.push_back({ d, p });
+        if (reads_mac_or_status(d) && (since < 0 || since < 4)) {
+            return false;
+        }
+        if (since < 0 && d.up.op != UOp::NOP && upper_inline(d.up)) {
+            int idx;
+            bool flags;
+            upper_target(d, &idx, &flags);
+            if (flags) {
+                since = 0;
+            }
+        }
+        if (since >= 4) {
+            return true;
+        }
+        if (k == end_at) {
+            if (ends || !have_br || depth <= 0) {
+                return false; // the program ends here (its flags are what it leaves), or too far
+            }
+            std::vector<uint32_t> next;
+            if (!branch_successors(vu, br, (p + 8) & mask, next)) {
+                return false;
+            }
+            for (uint32_t n : next) {
+                if (!hides_earlier_macs(vu, n, since < 0 ? -1 : since + 1, depth - 1, deps)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (end_at < 0 && (lower_is_branch(d) || d.ebit)) {
+            end_at = k + 1;
+            ends = d.ebit;
+            br = deps.back(); // a copy: deps grows
+            have_br = lower_is_branch(d);
+        }
+        if (since >= 0) {
+            since++;
+        }
+    }
+    return false;
+}
+
+// Whether every way on from blk hides the MAC values of its last updates (hides_earlier_macs).
+bool tail_macs_hidden(Vu& vu, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bool end_exit)
+{
+    if (end_exit || blk.pairs.size() < 2) {
+        return false; // the program ends: its flags are what it leaves
+    }
+    std::vector<uint32_t> next;
+    if (branch_exit) {
+        if (!branch_successors(vu, blk.pairs[blk.pairs.size() - 2], exit_pc, next)) {
+            return false;
+        }
+    }
+    else {
+        next.push_back(exit_pc);
+    }
+    for (uint32_t pc : next) {
+        if (!hides_earlier_macs(vu, pc, -1, 3, blk.deps)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 JitBlock* jit_block(Vu& vu, uint32_t pc)
 {
     JitCache& c = g_jit[vu.index];
@@ -1379,12 +1615,14 @@ JitBlock* jit_block(Vu& vu, uint32_t pc)
     // unchanged or elsewhere. A block whose instruction words are all still there is kept.
     if (ent.block) {
         bool same = true;
-        for (const JitPair& jp : ent.block->pairs) {
-            uint32_t w[2];
-            std::memcpy(w, vu.micro + (jp.pc & (vu.micro_size - 1)), 8);
-            if (w[0] != jp.dec.lower || w[1] != jp.dec.upper) {
-                same = false;
-                break;
+        for (const std::vector<JitPair>* list : { &ent.block->pairs, &ent.block->deps }) {
+            for (const JitPair& jp : *list) {
+                uint32_t w[2];
+                std::memcpy(w, vu.micro + (jp.pc & (vu.micro_size - 1)), 8);
+                if (w[0] != jp.dec.lower || w[1] != jp.dec.upper) {
+                    same = false;
+                    break;
+                }
             }
         }
         if (same) {
@@ -1424,7 +1662,8 @@ JitBlock* jit_block(Vu& vu, uint32_t pc)
     if (blk->pairs.empty()) {
         return nullptr;
     }
-    if (!jit_emit(c, *blk, exit_pc, branch_exit, end_exit)) {
+    bool tail_hidden = tail_macs_hidden(vu, *blk, exit_pc, branch_exit, end_exit);
+    if (!jit_emit(c, *blk, exit_pc, branch_exit, end_exit, tail_hidden)) {
         jit_flush(c); // out of code space: start over
         return nullptr;
     }

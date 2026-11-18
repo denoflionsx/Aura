@@ -142,6 +142,12 @@ struct Pipe {
     uint64_t next_retire = UINT64_MAX; // earliest cycle a pending Q or P result lands
     int nflags = 0;    // pending flag updates, a FIFO from flags_head (ready times only grow)
     int flags_head = 0;
+    // MAC updates the recompiled code has landed without the status register (vu_jit.inc:
+    // emit_push_mac): vu.mac is the last of them and mac_landed_or the OR of them all.
+    // Status follows when anything may read it (fold_landed_macs), as each landing would
+    // have set it: Z/S/U/O from the last MAC, their sticky bits from every one.
+    bool macs_landed = false;
+    uint32_t mac_landed_or = 0;
     uint32_t clip_now = 0; // clip register as the CLIP instruction sees it (shift chain)
     // XGKICK: the GIF reads the packet while the program runs on, about one quadword
     // every two cycles. Programs rely on it (the clipper kicks a packet, then fills in
@@ -241,9 +247,21 @@ uint32_t status_from_mac(uint32_t mac)
     return s;
 }
 
+// Status from MAC updates landed without it (Pipe::macs_landed).
+inline void fold_landed_macs(Vu& vu, Pipe& pp)
+{
+    if (pp.macs_landed) {
+        uint32_t s = status_from_mac(vu.mac);
+        vu.status = (vu.status & ~0xfu) | s | (status_from_mac(pp.mac_landed_or) << 6);
+        pp.mac_landed_or = 0;
+        pp.macs_landed = false;
+    }
+}
+
 // Lands flag results due by the current cycle.
 void settle_flags(Vu& vu, Pipe& pp)
 {
+    fold_landed_macs(vu, pp);
     while (pp.nflags > 0) {
         const FlagUpdate& f = pp.flags[pp.flags_head];
         if (f.ready > pp.cyc) {
