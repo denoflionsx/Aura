@@ -1,0 +1,315 @@
+<title>The World Item Index</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a search bar over two panes, the item list and the selected item's record; one column on phones. */
+:root {
+  --bg: #eef1f4;
+  --panel: #ffffff;
+  --sunk: #e3e8ed;
+  --line: #c9d1d9;
+  --fg: #17202a;
+  --muted: #5a6875;
+  --accent: #b55d12;
+  --accent-soft: #f6e3cf;
+  --bar: #2f6f8f;
+  --bar-bg: #dbe4ea;
+  --good: #2e7d4f;
+  --bad: #b23a3a;
+  --earth: #8a6a2f; --water: #2d6fb3; --fire: #c4452d; --wind: #3f8f5a; --thunder: #b08a12; --dark: #6a4a9a;
+  --display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1318; --panel: #141c23; --sunk: #0f171d; --line: #26333d; --fg: #dde5ea; --muted: #8c9aa5;
+    --accent: #f0a04b; --accent-soft: #3a2a17; --bar: #5fa8c9; --bar-bg: #1f2b34; --good: #6cc48f; --bad: #e57373;
+    --earth: #c9a35a; --water: #6aa8e6; --fire: #ef7a5f; --wind: #74c48e; --thunder: #e3c04d; --dark: #a888d8;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1318; --panel: #141c23; --sunk: #0f171d; --line: #26333d; --fg: #dde5ea; --muted: #8c9aa5;
+  --accent: #f0a04b; --accent-soft: #3a2a17; --bar: #5fa8c9; --bar-bg: #1f2b34; --good: #6cc48f; --bad: #e57373;
+  --earth: #c9a35a; --water: #6aa8e6; --fire: #ef7a5f; --wind: #74c48e; --thunder: #e3c04d; --dark: #a888d8;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.5 var(--body); }
+.wrap { max-width: 1280px; margin: 0 auto; padding-block: 20px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 16px; }
+header { display: grid; gap: 12px; }
+.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h1 { font: 700 26px/1.1 var(--display); letter-spacing: 0.02em; margin: 0; text-wrap: balance; }
+h1 span { color: var(--accent); }
+.count { color: var(--muted); font: 500 13px var(--mono); }
+.controls { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 8px; }
+input, select { width: 100%; font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+input:focus-visible, select:focus-visible, button:focus-visible, .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab { font: 600 13px var(--display); letter-spacing: 0.06em; text-transform: uppercase; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; cursor: pointer; }
+.tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 16px; align-items: start; }
+.list { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-width: 0; }
+.list-head, .row { display: grid; grid-template-columns: minmax(0, 1fr) 128px 44px 70px; gap: 10px; align-items: center; padding: 8px 12px; }
+.list-head { font: 600 11px var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: var(--sunk); border-bottom: 1px solid var(--line); }
+.list-head button { all: unset; cursor: pointer; }
+.list-head button[aria-sort]::after { content: " ▾"; color: var(--accent); }
+.list-head button[aria-sort="ascending"]::after { content: " ▴"; }
+.rows { max-height: 70vh; overflow-y: auto; }
+.row { border-bottom: 1px solid var(--line); cursor: pointer; }
+.row:hover { background: var(--sunk); }
+.row[aria-selected="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.row .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .k, .row .lv, .row .gp { color: var(--muted); font-size: 12.5px; }
+.lv, .gp { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.empty { padding: 28px 16px; color: var(--muted); text-align: center; }
+.detail { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; display: grid; gap: 16px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); max-height: calc(100vh - 24px); overflow-y: auto; min-width: 0; }
+.d-kind { font: 600 11px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+.d-name { font: 700 24px/1.15 var(--display); margin: 2px 0 0; text-wrap: balance; }
+.d-meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font: 500 13px var(--mono); margin-top: 6px; }
+.d-desc { white-space: pre-line; background: var(--sunk); border-radius: 6px; padding: 10px 12px; font-size: 13.5px; }
+h3 { font: 600 11px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; }
+.stat { display: grid; grid-template-columns: 70px minmax(0, 1fr) 38px; gap: 8px; align-items: center; font-size: 12.5px; }
+.stat .v { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.track { height: 6px; background: var(--bar-bg); border-radius: 3px; overflow: hidden; }
+.track i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
+.elms { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.elm { text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 6px 2px; }
+.elm b { display: block; font: 600 10px var(--display); letter-spacing: 0.06em; text-transform: uppercase; }
+.elm span { font: 500 14px var(--mono); }
+.pairs { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { font-size: 12.5px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; background: var(--sunk); }
+.chip.skill { border-color: var(--accent); color: var(--fg); background: var(--accent-soft); }
+.src { display: grid; gap: 10px; }
+.src-group { border-left: 3px solid var(--bar); padding-left: 10px; display: grid; gap: 4px; }
+.src-group.shop { border-color: var(--good); }
+.src-group.drain { border-color: var(--dark); }
+.src-group.trade { border-color: var(--accent); }
+.src-group.none { border-color: var(--line); }
+.src-group h4 { margin: 0; font: 600 13px var(--display); letter-spacing: 0.03em; }
+.src-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.sv { font: 600 12px var(--mono); color: var(--accent); white-space: nowrap; }
+.src-line .w { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.more { all: unset; cursor: pointer; color: var(--accent); font-size: 12.5px; }
+.notes { color: var(--muted); font-size: 12.5px; max-width: 75ch; display: grid; gap: 4px; }
+.notes p { margin: 0; }
+@media (max-width: 860px) {
+  .panes { grid-template-columns: minmax(0, 1fr); }
+  .detail { position: static; max-height: none; }
+  .rows { max-height: 46vh; }
+  .controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .controls #q { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .list-head, .row { grid-template-columns: minmax(0, 1fr) 40px 62px; }
+  .list-head .hk, .row .k { display: none; }
+  .stats { grid-template-columns: minmax(0, 1fr); }
+  .elms { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>The World <span>Item Index</span></h1>
+      <div class="count" id="count"></div>
+    </div>
+    <div class="tabs" role="group" aria-label="Kind of item">
+      <button class="tab" data-group="" aria-pressed="true">All</button>
+      <button class="tab" data-group="Weapon" aria-pressed="false">Weapons</button>
+      <button class="tab" data-group="Armor" aria-pressed="false">Armor</button>
+      <button class="tab" data-group="Item" aria-pressed="false">Items</button>
+    </div>
+    <div class="controls">
+      <input id="q" type="search" placeholder="Search names, skills, descriptions, enemies, places" aria-label="Search">
+      <select id="kind" aria-label="Type"></select>
+      <select id="how" aria-label="Where it comes from"></select>
+      <select id="server" aria-label="Server"></select>
+    </div>
+  </header>
+
+  <div class="panes">
+    <section class="list" aria-label="Items">
+      <div class="list-head">
+        <button data-sort="name">Name</button>
+        <button data-sort="kind" class="hk">Type</button>
+        <button data-sort="level" class="lv">Lv</button>
+        <button data-sort="price" class="gp">GP</button>
+      </div>
+      <div class="rows" id="rows" role="listbox" aria-label="Items"></div>
+    </section>
+    <article class="detail" id="detail" aria-live="polite"></article>
+  </div>
+
+  <footer class="notes">
+    <p><b>Depth</b> is how far into the game's treasure tables a find sits, 1 to 5. It grows with the area's level and the dungeon floor: depth 1 is low-level areas and upper floors, depth 5 the highest-level areas and deepest floors. Treasure depends on the server and on the field's element.</p>
+    <p><b>Treasure chest (rare roll)</b> is the list a chest uses one time in eight, or when it was trapped. <b>Data Drain</b> gives an enemy's common item at low infection, the uncommon one from 50%, and the rare one from 96%.</p>
+    <p>Taken from the decompiled game's own tables. A key item with no listed source is given by a story event.</p>
+  </footer>
+</div>
+
+<script>
+const DATA = /*@DATA@*/null;
+const SERVERS = ["Δ Mac Anu", "Θ Dun Loireag", "Λ Carmina Gadelica", "Σ Fort Ouph", "Ω Lia Fail"];
+const STATS = ["Phys Atk", "Phys Def", "Phys Hit", "Phys Eva", "Mag Atk", "Mag Def", "Mag Hit", "Mag Eva"];
+const ELMS = [["Earth", "earth"], ["Water", "water"], ["Fire", "fire"], ["Wind", "wind"], ["Thunder", "thunder"], ["Darkness", "dark"]];
+const HOW_ORDER = ["Item shop", "Weapon shop", "Magic shop", "Treasure chest", "Treasure chest (rare roll)", "Trap chest", "Breakable object", "Goddess statue", "Data Drain", "Trade", "Time-trial prize", "Story or event", "Not found"];
+const HOW_CLASS = { "Item shop": "shop", "Weapon shop": "shop", "Magic shop": "shop", "Data Drain": "drain", "Trade": "trade", "Story or event": "none", "Not found": "none" };
+const HOW_FILTER = [["", "Any source"], ["shop", "Shops"], ["treasure", "Treasure and objects"], ["Goddess statue", "Goddess statues"], ["Data Drain", "Data Drain"], ["Trade", "Trades"], ["Time-trial prize", "Time-trial prizes"], ["none", "Event or not found"]];
+
+const $ = (s) => document.querySelector(s);
+const state = { group: "", kind: "", how: "", server: "", q: "", sort: "name", dir: 1, sel: null };
+try { const saved = JSON.parse(localStorage.getItem("item-index") || "{}"); Object.assign(state, { sort: saved.sort || "name", dir: saved.dir || 1 }); } catch (e) {}
+
+// Per kind, the highest of each stat: the bars compare like with like.
+const maxByKind = {};
+for (const it of DATA) {
+  if (!it.stats) continue;
+  const m = maxByKind[it.kind] || (maxByKind[it.kind] = {});
+  for (const s of STATS) m[s] = Math.max(m[s] || 1, it.stats[s] || 0);
+}
+for (const it of DATA) {
+  it.hay = [it.name, it.kind, it.desc, ...(it.skills || []), ...it.src.flat()].join(" ").toLowerCase();
+}
+
+function howMatches(it) {
+  if (!state.how) return true;
+  return it.src.some(([h]) => {
+    if (state.how === "shop") return h.endsWith("shop");
+    if (state.how === "treasure") return h.startsWith("Treasure") || h === "Trap chest" || h === "Breakable object";
+    if (state.how === "none") return h === "Story or event" || h === "Not found";
+    return h === state.how;
+  });
+}
+
+function filtered() {
+  const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = DATA.filter((it) =>
+    (!state.group || it.group === state.group) &&
+    (!state.kind || it.kind === state.kind) &&
+    howMatches(it) &&
+    (!state.server || it.src.some((s) => s[1] === state.server)) &&
+    words.every((w) => it.hay.includes(w)));
+  const key = state.sort, d = state.dir;
+  out.sort((a, b) => {
+    const va = a[key] ?? -1, vb = b[key] ?? -1;
+    return (typeof va === "string" ? va.localeCompare(vb) : va - vb) * d || a.name.localeCompare(b.name);
+  });
+  return out;
+}
+
+function fillKinds() {
+  const kinds = [...new Set(DATA.filter((it) => !state.group || it.group === state.group).map((it) => it.kind))];
+  if (!kinds.includes(state.kind)) state.kind = "";
+  $("#kind").innerHTML = `<option value="">Any type</option>` + kinds.map((k) => `<option${k === state.kind ? " selected" : ""}>${k}</option>`).join("");
+}
+$("#how").innerHTML = HOW_FILTER.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+$("#server").innerHTML = `<option value="">Any server</option>` + SERVERS.map((s) => `<option>${s}</option>`).join("");
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function renderList() {
+  const list = filtered();
+  $("#count").textContent = `${list.length} of ${DATA.length}`;
+  for (const b of document.querySelectorAll(".list-head button")) {
+    if (b.dataset.sort === state.sort) b.setAttribute("aria-sort", state.dir > 0 ? "ascending" : "descending"); else b.removeAttribute("aria-sort");
+  }
+  $("#rows").innerHTML = list.length ? list.map((it) => `
+    <div class="row" role="option" tabindex="0" data-id="${it.id}" aria-selected="${it.id === state.sel}">
+      <span class="nm">${esc(it.name)}</span><span class="k">${esc(it.kind)}</span>
+      <span class="lv">${it.level ?? ""}</span><span class="gp">${it.price ? it.price.toLocaleString() : "–"}</span>
+    </div>`).join("") : `<div class="empty">No items match. Clear the search or pick another filter.</div>`;
+  if (!list.some((it) => it.id === state.sel) && list.length) select(list[0].id, false);
+}
+
+function srcBlock(it) {
+  const groups = new Map();
+  for (const s of it.src) { if (!groups.has(s[0])) groups.set(s[0], []); groups.get(s[0]).push(s); }
+  const order = [...groups.keys()].sort((a, b) => HOW_ORDER.indexOf(a) - HOW_ORDER.indexOf(b));
+  return order.map((h) => {
+    const lines = groups.get(h);
+    const shown = lines.slice(0, 8);
+    const line = ([, where, what]) => {
+      const isServer = SERVERS.includes(where);
+      return `<div class="src-line">${isServer ? `<span class="sv">${esc(where)}</span><span class="w">${esc(what)}</span>` : `<span class="w" style="grid-column:1/-1">${esc(where || what)}${where && what ? " · " + esc(what) : ""}</span>`}</div>`;
+    };
+    const rest = lines.length - shown.length;
+    return `<div class="src-group ${HOW_CLASS[h] || ""}"><h4>${esc(h)}</h4>${shown.map(line).join("")}${rest > 0 ? `<button class="more" data-how="${esc(h)}">Show ${rest} more</button><div hidden data-rest="${esc(h)}">${lines.slice(8).map(line).join("")}</div>` : ""}</div>`;
+  }).join("");
+}
+
+function renderDetail() {
+  const it = DATA.find((x) => x.id === state.sel);
+  const el = $("#detail");
+  if (!it) { el.innerHTML = `<div class="empty">Pick an item to see its stats and where to find it.</div>`; return; }
+  const meta = [it.level != null ? `Lv ${it.level}` : "", it.weight ? `${it.weight} armor` : "", it.price ? `${it.price.toLocaleString()} GP` : "Not sold"].filter(Boolean);
+  let html = `<div><div class="d-kind">${esc(it.group === "Item" ? it.kind : it.group + " · " + it.kind)}</div><h2 class="d-name">${esc(it.name)}</h2><div class="d-meta">${meta.map((m) => `<span>${m}</span>`).join("")}</div></div>`;
+  if (it.desc) html += `<div class="d-desc">${esc(it.desc)}</div>`;
+  if (it.wear) html += `<div><h3>Worn by</h3><div class="pairs">${it.wear.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div></div>`;
+  if (it.stats && STATS.some((s) => it.stats[s])) {
+    const mx = maxByKind[it.kind];
+    html += `<div><h3>Stats</h3><div class="stats">${STATS.map((s) => `<div class="stat"><span>${s}</span><span class="track"><i style="width:${Math.round(100 * (it.stats[s] || 0) / mx[s])}%"></i></span><span class="v">${it.stats[s] || 0}</span></div>`).join("")}</div></div>`;
+  }
+  if (it.res && Object.values(it.res).some((v) => v)) {
+    html += `<div><h3>Element resistance</h3><div class="elms">${ELMS.map(([n, c]) => `<div class="elm"><b style="color:var(--${c})">${n}</b><span>${it.res[n]}</span></div>`).join("")}</div></div>`;
+  }
+  const extras = [];
+  if (it.tol && (it.tol.Spirit || it.tol.Body)) extras.push(`Spirit tolerance ${it.tol.Spirit}`, `Body tolerance ${it.tol.Body}`);
+  for (const [k, v] of Object.entries(it.effects || {})) extras.push(`${k} ${v}`);
+  if (extras.length) html += `<div><h3>Other effects</h3><div class="pairs">${extras.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div></div>`;
+  if (it.skills && it.skills.length) html += `<div><h3>${it.group === "Item" ? "Effect" : "Skills granted"}</h3><div class="pairs">${it.skills.map((s) => `<span class="chip skill">${esc(s)}</span>`).join("")}</div></div>`;
+  html += `<div><h3>Where to get it</h3><div class="src">${srcBlock(it)}</div></div>`;
+  el.innerHTML = html;
+}
+
+function select(id, scroll = true) {
+  state.sel = id;
+  for (const r of document.querySelectorAll(".row")) r.setAttribute("aria-selected", String(+r.dataset.id === id));
+  renderDetail();
+  if (location.hash !== `#i${id}`) history.replaceState(null, "", `#i${id}`);
+  if (scroll && window.matchMedia("(max-width: 860px)").matches) $("#detail").scrollIntoView({ block: "start" });
+}
+
+$("#rows").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) select(+r.dataset.id); });
+$("#rows").addEventListener("keydown", (e) => {
+  const r = e.target.closest(".row"); if (!r) return;
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(+r.dataset.id); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = e.key === "ArrowDown" ? r.nextElementSibling : r.previousElementSibling; if (n) { n.focus(); select(+n.dataset.id, false); } }
+});
+$("#detail").addEventListener("click", (e) => {
+  const b = e.target.closest(".more"); if (!b) return;
+  b.nextElementSibling.hidden = false; b.remove();
+});
+for (const t of document.querySelectorAll(".tab")) t.addEventListener("click", () => {
+  state.group = t.dataset.group;
+  for (const x of document.querySelectorAll(".tab")) x.setAttribute("aria-pressed", String(x === t));
+  fillKinds(); renderList();
+});
+for (const b of document.querySelectorAll(".list-head button")) b.addEventListener("click", () => {
+  state.dir = state.sort === b.dataset.sort ? -state.dir : (b.dataset.sort === "name" || b.dataset.sort === "kind" ? 1 : -1);
+  state.sort = b.dataset.sort;
+  try { localStorage.setItem("item-index", JSON.stringify({ sort: state.sort, dir: state.dir })); } catch (e) {}
+  renderList();
+});
+$("#q").addEventListener("input", (e) => { state.q = e.target.value; renderList(); });
+$("#kind").addEventListener("change", (e) => { state.kind = e.target.value; renderList(); });
+$("#how").addEventListener("change", (e) => { state.how = e.target.value; renderList(); });
+$("#server").addEventListener("change", (e) => { state.server = e.target.value; renderList(); });
+
+function fromHash() {
+  const m = /^#i(\d+)$/.exec(location.hash);
+  const id = m ? +m[1] : null;
+  return DATA.some((x) => x.id === id) ? id : null;
+}
+window.addEventListener("hashchange", () => { const id = fromHash(); if (id != null && id !== state.sel) { renderList(); select(id, false); } });
+
+state.sel = fromHash() ?? DATA.find((x) => x.name === "Phantom Blades")?.id ?? DATA[0].id;
+fillKinds();
+renderList();
+renderDetail();
+</script>

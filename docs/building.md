@@ -342,6 +342,7 @@ exits after `IMOQ_SELFTEST_EXIT=N` frames with its result as the exit code.
 | `tools/probe.py [--target windows]` | Compiles every game unit and groups the errors; the porting progress meter. |
 | `tools/gen_sdk_stubs.py` | Regenerates `port/ps2/sdk_stubs.generated.cpp` after you implement SDK functions. |
 | `tools/fetch_toolchain.sh` | Installs llvm-mingw. |
+| `tools/item_db.py [out.html]` | Builds the item lookup page (`build/item_lookup.html` by default) from the decomp's tables: every item, weapon and armor with its stats, skills and where it comes from (shops, treasure by server, element and depth, goddess statues, Data Drain, trades, time-trial prizes). Uses `tools/item_lookup.template.html`. |
 | `tools/symbolize_log.py` | Symbolizes crash/`ABRT` logs per thread. |
 | `tools/vu_profile.py` | Charges `vu_bench` CPU samples (`VU_BENCH_PROFILE`, `VU_JIT_MAP`) to VU instructions and pipeline stages. |
 | `tools/field_weather.py` | Lists the keyword combinations that make a field with rain, snow and so on (finding weather to test). |
