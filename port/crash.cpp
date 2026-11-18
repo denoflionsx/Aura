@@ -11,16 +11,20 @@
 // Integer division by zero doesn't trap on the PS2: the R5900's DIV leaves LO = -1 (or +1 for
 // a negative dividend) and HI = the dividend, and MWCC emits no check, so game code relies on
 // it (e.g. ccScrollBar::SetPos with a one-page list). x86 raises #DE instead. The handlers
-// below recognise a faulting `div`/`idiv` r/m32 or r/m64, store the R5900's results in
-// eax/edx and resume after the instruction. INT_MIN / -1 (also #DE) yields INT_MIN, 0.
+// below recognise a faulting `div`/`idiv` r/m16, r/m32 or r/m64, store the R5900's results in
+// ax/dx, eax/edx or rax/rdx and resume after the instruction. INT_MIN / -1 (also #DE) yields
+// INT_MIN, 0. The 16-bit form comes from short operands (ccSkill::FallSystem: count % fsDelay[]).
 // Returns the instruction length, or 0 if `p` isn't such an instruction.
 static int emulate_r5900_division(const uint8_t* p, uint64_t* rax, uint64_t* rdx)
 {
     const uint8_t* q = p;
+    bool narrow = false; // operand-size prefix: 16-bit (unless REX.W)
     for (int i = 0; i < 4; i++) {
         uint8_t b = *q;
         if (b == 0x66) {
-            return 0; // 16-bit form: not produced for game code
+            narrow = true;
+            q++;
+            continue;
         }
         if (b == 0x67 || b == 0xf2 || b == 0xf3 || b == 0x2e || b == 0x3e || b == 0x26 || b == 0x36 || b == 0x64 || b == 0x65) {
             q++;
@@ -65,6 +69,20 @@ static int emulate_r5900_division(const uint8_t* p, uint64_t* rax, uint64_t* rdx
             *rdx = static_cast<uint64_t>(d);
             *rax = (is_signed && d < 0) ? 1 : ~0ull;
         }
+    }
+    else if (narrow) { // dx:ax / r/m16: quotient in ax, remainder in dx; the upper bits stay
+        int16_t d = static_cast<int16_t>(*rax);
+        uint16_t lo, hi;
+        if (is_signed && d == INT16_MIN) {
+            lo = static_cast<uint16_t>(d);
+            hi = 0;
+        }
+        else {
+            hi = static_cast<uint16_t>(d);
+            lo = (is_signed && d < 0) ? 1 : 0xffff;
+        }
+        *rax = (*rax & ~0xffffull) | lo;
+        *rdx = (*rdx & ~0xffffull) | hi;
     }
     else {
         int32_t d = static_cast<int32_t>(*rax);
