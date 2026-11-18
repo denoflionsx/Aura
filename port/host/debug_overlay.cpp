@@ -497,9 +497,24 @@ void frame()
     push(g_game_fps, static_cast<float>(g_rates.game_fps));
     push(g_dma_busy, static_cast<float>(g_rates.dma_busy_pct));
     CoopLabel coop = coop_label();
+    static bool shown; // a window was drawn last frame
     if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
+        shown = false;
         return;
     }
+    if (!shown) {
+        // The first frame after a while with no window: ImGui saw every event meanwhile (they
+        // all go to it) but ran no frames, and handles a queue's button changes one a frame, so
+        // the clicks and mouse-look drags of a stretch of play would be replayed for seconds
+        // before a window that just opened (the tools menu) could be clicked. They are dropped,
+        // with any key or button it still thought held; this frame runs before the next click
+        // comes (one queued straight after the clear would be lost).
+        ImGuiIO& io = ImGui::GetIO();
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+    }
+    shown = true;
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
