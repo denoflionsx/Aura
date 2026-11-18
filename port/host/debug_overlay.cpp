@@ -522,13 +522,9 @@ void frame()
         draw_warp();
     }
     ImGui::Render();
-    // The game picture uses a 640x448 logical presentation; draw the overlay in window pixels.
-    int lw = 0, lh = 0;
-    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
-    SDL_GetRenderLogicalPresentation(g_renderer, &lw, &lh, &mode);
-    SDL_SetRenderLogicalPresentation(g_renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    // In window pixels: the renderer has no logical presentation (host_sdl.cpp letterboxes the
+    // game picture itself).
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);
-    SDL_SetRenderLogicalPresentation(g_renderer, lw, lh, mode);
 }
 
 } // namespace host::overlay

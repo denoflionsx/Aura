@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -145,17 +146,31 @@ void present(const uint32_t* pixels, int width, int height)
         g_tex_h = height;
     }
     // 16:9 with the widescreen option (the game renders a wider view), 4:3 otherwise and
-    // while a movie plays.
-    static int logical_w = 0;
+    // while a movie plays: letterboxed in the window, centred, as SDL's logical presentation
+    // would place it. Placed here rather than by that presentation, so the renderer stays in
+    // window pixels for the overlay: SDL_RenderPresent paints the letterbox's bars over
+    // whatever is drawn in them while a logical presentation is on, which cut off the overlay's
+    // windows near the edges once the window was wider than the picture (maximized).
     int want_w = ps2::widescreen_now() ? 796 : 640;
-    if (want_w != logical_w) {
-        logical_w = want_w;
-        SDL_SetRenderLogicalPresentation(g_renderer, want_w, 448, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    int out_w = 0, out_h = 0;
+    SDL_GetRenderOutputSize(g_renderer, &out_w, &out_h);
+    SDL_FRect dst = { 0.0f, 0.0f, (float)out_w, (float)out_h };
+    if (out_w > 0 && out_h > 0) {
+        if ((float)out_w / (float)out_h > (float)want_w / 448.0f) { // wider: bars at the sides
+            dst.h = (float)out_h;
+            dst.w = std::floor((float)want_w * (float)out_h / 448.0f);
+        }
+        else { // taller: bars above and below
+            dst.w = (float)out_w;
+            dst.h = std::floor(448.0f * (float)out_w / (float)want_w);
+        }
+        dst.x = ((float)out_w - dst.w) / 2.0f;
+        dst.y = ((float)out_h - dst.h) / 2.0f;
     }
     SDL_UpdateTexture(g_texture, nullptr, pixels, width * 4);
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_renderer);
-    SDL_RenderTexture(g_renderer, g_texture, nullptr, nullptr);
+    SDL_RenderTexture(g_renderer, g_texture, nullptr, &dst);
     overlay::frame();
     // Debugging: IMOQ_SCREENSHOT=N saves presented frame N (the overlay included) as
     // screenshot<N>.bmp, and IMOQ_SCREENSHOT_EVERY=K every K frames after it.
