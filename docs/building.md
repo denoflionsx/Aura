@@ -16,7 +16,11 @@ Linux) for building both, then running the Windows `.exe` directly.
 - SDL3 is downloaded and built statically by CMake unless `find_package(SDL3)`
   finds an install. A windowed Linux build also needs the X11/Wayland
   development packages SDL looks for (`libx11-dev libxext-dev libwayland-dev
-  libxkbcommon-dev`, ...); without them use the `linux-headless` preset.
+  libxkbcommon-dev`, ...); without them use the `linux-headless` preset. For sound, the audio
+  ones (`libpulse-dev` for PulseAudio, which WSL's sound goes through, `libpipewire-0.3-dev`,
+  `libasound2-dev`): without any, SDL builds only its silent drivers (configuring warns, and the
+  game's log says so). SDL keeps what it found, so install them before the first configure, or
+  use a fresh build directory.
 
 ```sh
 git submodule update --init
@@ -219,6 +223,16 @@ its events wait in). `--debug-strong` (Kite's hits do the most damage, enemies' 
 `--debug-auto-text` (message boxes confirm themselves) get a jumped save or a scripted run through
 fights and text. A file the game asks for but hasn't loaded is named in the log, with the scene's
 file list, before it halts.
+
+Sanitizers (Linux): configure with `-DIMOQ_SANITIZE=address,undefined` (for example
+`cmake --preset linux-headless -B build/linux-asan -DIMOQ_BUILD_GAME=ON -DIMOQ_SANITIZE=address,undefined`)
+and run through `tools/sanitizers/run.sh build/linux-asan/imoq ...`, which sets the options
+the game needs: no leak reports (the game keeps what it allocates), no array cookie checks (the
+game heap, in EE RAM, reuses memory without the sanitizer knowing), and the undefined-behaviour
+suppressions in `tools/sanitizers/ubsan.supp`, each a deliberate retail idiom checked safe on PC.
+The game heap itself isn't covered (only the host heap, globals and stacks). It runs several times
+slower than a normal build: a headless scripted run (`--quick-start --story-to --warp-to
+--debug-auto-text`, `--gs-backend builtin`) wants a long `--frames`.
 
 Graphics tracing: `IMOQ_DUMP_FRAME=N IMOQ_DUMP_EVERY=K` writes frames N, N+K, ...;
 `IMOQ_DUMP_VRAM=file.ppm` writes all of GS memory at the end of a `--frames` run, which

@@ -57,6 +57,14 @@ void open_audio()
     }
     ps2::audio::set_output_active(true);
     SDL_ResumeAudioStreamDevice(g_audio);
+    const char* driver = SDL_GetCurrentAudioDriver();
+    if (driver && (std::strcmp(driver, "dummy") == 0 || std::strcmp(driver, "disk") == 0)) {
+        // SDL built without a real backend (Linux: none of PulseAudio, PipeWire, ALSA found then)
+        SDL_Log("audio: SDL's %s driver plays nothing; the build's SDL has no sound backend (docs/building.md)", driver);
+    }
+    else {
+        SDL_Log("audio: %s", driver ? driver : "?");
+    }
 }
 
 } // namespace

@@ -48,6 +48,15 @@ else()
     list(APPEND IMOQ_LINK_FLAGS -no-pie)
 endif()
 
+# Testing (Linux): build everything with these sanitizers, e.g. address,undefined. Left out of
+# undefined: what the game does on purpose (unaligned access, as MWCC allows) and what needs RTTI
+# the game isn't built with (vptr, function).
+set(IMOQ_SANITIZE "" CACHE STRING "Linux: build with these sanitizers (address,undefined) for testing")
+if(IMOQ_SANITIZE AND NOT WIN32)
+    add_compile_options(-fsanitize=${IMOQ_SANITIZE} -fno-sanitize=alignment,vptr,function -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=${IMOQ_SANITIZE})
+endif()
+
 # Header search order for code that includes the decomp's headers with quotes:
 # port/include shims first (host libc forwarding), then the decomp's own headers.
 # (SHELL: keeps CMake from de-duplicating the repeated -iquote flag.)
@@ -193,6 +202,20 @@ if(IMOQ_HOST STREQUAL "sdl")
             URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.10/SDL3-3.2.10.tar.gz
             DOWNLOAD_EXTRACT_TIMESTAMP ON)
         FetchContent_MakeAvailable(SDL3)
+        # SDL builds the audio backends whose development files it finds (Linux: PulseAudio, which
+        # WSLg's sound uses, PipeWire, ALSA); with none it has only its dummy and disk drivers,
+        # and the game plays to nowhere.
+        if(NOT WIN32)
+            file(GLOB_RECURSE IMOQ_SDL_CONFIG "${sdl3_BINARY_DIR}/SDL_build_config.h")
+            if(IMOQ_SDL_CONFIG)
+                list(GET IMOQ_SDL_CONFIG 0 IMOQ_SDL_CONFIG)
+                file(STRINGS "${IMOQ_SDL_CONFIG}" IMOQ_SDL_AUDIO REGEX "define SDL_AUDIO_DRIVER_(PULSEAUDIO|PIPEWIRE|ALSA|JACK|SNDIO|OSS) ")
+                if(NOT IMOQ_SDL_AUDIO)
+                    message(WARNING "SDL was built without an audio backend: no sound. Install libpulse-dev, "
+                                    "libpipewire-0.3-dev or libasound2-dev and configure a fresh build directory.")
+                endif()
+            endif()
+        endif()
     endif()
     target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
 

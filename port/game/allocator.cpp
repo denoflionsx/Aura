@@ -89,3 +89,26 @@ void operator delete(void* p) IMOQ_DELETE_NOTHROW
         std::free(p);
     }
 }
+
+// The rest of the family, so every allocation and free comes here: the C++ runtime's own versions
+// of these forward to the two above, but a sanitizer's runtime (IMOQ_SANITIZE) defines all of them
+// itself, and its sized delete would free what came from the game heap or this malloc.
+void* operator new[](std::size_t size) IMOQ_NEW_THROW
+{
+    return operator new(size);
+}
+
+void operator delete[](void* p) IMOQ_DELETE_NOTHROW
+{
+    operator delete(p);
+}
+
+void operator delete(void* p, std::size_t) IMOQ_DELETE_NOTHROW
+{
+    operator delete(p);
+}
+
+void operator delete[](void* p, std::size_t) IMOQ_DELETE_NOTHROW
+{
+    operator delete(p);
+}

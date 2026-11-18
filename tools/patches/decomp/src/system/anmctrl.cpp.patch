@@ -1,0 +1,16 @@
+diff --git a/src/system/anmctrl.cpp b/src/system/anmctrl.cpp
+index 8db1f926..3e263555 100644
+--- a/src/system/anmctrl.cpp
++++ b/src/system/anmctrl.cpp
+@@ -552,7 +552,11 @@ static inline float AngleRad(float deg)
+ {
+     volatile signed short t;
+ 
++#ifdef PC_PORT
++    t = (signed short)(int)(182.04445f * deg); // 180 degrees is 32768: as the EE's store gives it (a float to short past its range is undefined)
++#else
+     t = 182.04445f * deg;
++#endif
+     return 9.58738e-05f * t;
+ }
+ 

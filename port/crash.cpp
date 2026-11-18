@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 // Integer division by zero doesn't trap on the PS2: the R5900's DIV leaves LO = -1 (or +1 for
 // a negative dividend) and HI = the dividend, and MWCC emits no check, so game code relies on
@@ -302,8 +303,37 @@ static void report(int sig, siginfo_t* info, void* context)
     _exit(128 + sig);
 }
 
+// Not started from a terminal (the launcher, a file manager): the log, crash reports included, would
+// go nowhere anyone sees; stderr goes to imoq.log next to the executable instead, as on Windows
+// (IMOQ_LOG_NAME: another name; IMOQ_NO_LOG_FILE: keep it as it is).
+static void log_to_file_without_terminal()
+{
+    if (isatty(STDERR_FILENO) || std::getenv("IMOQ_NO_LOG_FILE")) {
+        return;
+    }
+    char path[4096];
+    ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 64);
+    if (n <= 0) {
+        return;
+    }
+    path[n] = 0;
+    char* slash = std::strrchr(path, '/');
+    slash = slash ? slash + 1 : path;
+    const char* name = std::getenv("IMOQ_LOG_NAME");
+    if (name && *name && std::strlen(name) < 60 && !std::strchr(name, '/')) {
+        std::strcpy(slash, name);
+    }
+    else {
+        std::strcpy(slash, "imoq.log");
+    }
+    if (std::freopen(path, "w", stderr)) {
+        std::setvbuf(stderr, nullptr, _IONBF, 0);
+    }
+}
+
 __attribute__((constructor(101))) static void install_crash_handler()
 {
+    log_to_file_without_terminal();
     // Its own stack, so stack overflows are reported too.
     static char alt_stack[64 * 1024];
     stack_t ss = {};
