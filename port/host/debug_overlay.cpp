@@ -30,10 +30,12 @@ using Clock = std::chrono::steady_clock;
 
 SDL_Renderer* g_renderer;
 bool g_ready;
-bool g_visible;          // performance window (F1)
-bool g_controls_visible; // controller window (F2)
-bool g_party_visible;    // party member window (F3)
-bool g_warp_visible;     // debug warp window (F11)
+// The tools menu (`): a bar across the top that opens every window and runs the debug actions.
+bool g_menu_visible;
+bool g_visible;          // performance window (menu: Debug)
+bool g_controls_visible; // controller window (menu: Game)
+bool g_party_visible;    // party member window (menu: Debug)
+bool g_warp_visible;     // debug warp window (menu: Debug)
 
 // The counters at one moment.
 struct Snapshot {
@@ -225,7 +227,7 @@ void draw_coop_label(const CoopLabel& l)
     ImGui::End();
 }
 
-// Warp (F11), debugging: straight to an event area's field, a floor of its dungeon or a room there
+// Warp (menu: Debug), debugging: straight to an event area's field, a floor of its dungeon or a room there
 // (port/game/debug_tools.cpp). The story's event points (the rooms
 // its events wait in) each have a button.
 void draw_warp()
@@ -233,7 +235,7 @@ void draw_warp()
     static int area = 17, floor = -1, room = -1;
     ImGui::SetNextWindowSize(ImVec2(360, 0), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Warp (F11)", &g_warp_visible)) {
+    if (!ImGui::Begin("Warp", &g_warp_visible)) {
         ImGui::End();
         return;
     }
@@ -297,7 +299,7 @@ void draw_warp()
     ImGui::End();
 }
 
-// Party members (F3): unlock member addresses for testing (port/game/debug_party.cpp).
+// Party members (menu: Debug): unlock member addresses for testing (port/game/debug_party.cpp).
 void draw_party()
 {
     // The members who join Kite's party in this volume (the others work too).
@@ -307,7 +309,7 @@ void draw_party()
         "Piros", "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
     ImGui::SetNextWindowSize(ImVec2(420, 520), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(80, 60), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Party members (F3)", &g_party_visible)) {
+    if (!ImGui::Begin("Party members", &g_party_visible)) {
         ImGui::End();
         return;
     }
@@ -356,7 +358,7 @@ void draw(const Rates& r)
     ImGui::SetNextWindowPos(ImVec2(8, 8), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(430, 0), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.85f);
-    if (!ImGui::Begin("Performance (F1)", &g_visible)) {
+    if (!ImGui::Begin("Performance", &g_visible)) {
         ImGui::End();
         return;
     }
@@ -424,30 +426,44 @@ void shutdown()
     g_ready = false;
 }
 
+// The tools menu (`).
+void draw_menu()
+{
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
+    }
+    if (ImGui::BeginMenu("Game")) {
+        ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Debug")) {
+        ImGui::MenuItem("Performance", nullptr, &g_visible);
+        ImGui::MenuItem("Party members", nullptr, &g_party_visible);
+        ImGui::MenuItem("Warp", nullptr, &g_warp_visible);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Save anywhere (slot 12)")) {
+            ps2::request_debug_save();
+        }
+        if (ImGui::MenuItem("GS capture")) { // for offline debugging
+            gs::request_capture();
+            ps2::vu::request_capture();
+        }
+        ImGui::EndMenu();
+    }
+    const char* hint = "` closes this menu";
+    ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2);
+    ImGui::TextDisabled("%s", hint);
+    ImGui::EndMainMenuBar();
+}
+
 void event(const SDL_Event& e)
 {
     if (!g_ready) {
         return;
     }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing()) {
-        if (e.key.scancode == SDL_SCANCODE_F1) {
-            g_visible = !g_visible;
-        }
-        if (e.key.scancode == SDL_SCANCODE_F2) {
-            g_controls_visible = !g_controls_visible;
-        }
-        if (e.key.scancode == SDL_SCANCODE_F3) {
-            g_party_visible = !g_party_visible;
-        }
-        if (e.key.scancode == SDL_SCANCODE_F11) {
-            g_warp_visible = !g_warp_visible;
-        }
-        if (e.key.scancode == SDL_SCANCODE_F5) { // debug save anywhere (slot 12)
-            ps2::request_debug_save();
-        }
-        if (e.key.scancode == SDL_SCANCODE_F9) { // GS capture for offline debugging
-            gs::request_capture();
-            ps2::vu::request_capture();
+        if (e.key.scancode == SDL_SCANCODE_GRAVE && !ImGui::GetIO().WantTextInput) { // not while typing a `
+            g_menu_visible = !g_menu_visible;
         }
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
@@ -471,7 +487,7 @@ void frame()
     push(g_game_fps, static_cast<float>(g_rates.game_fps));
     push(g_dma_busy, static_cast<float>(g_rates.dma_busy_pct));
     CoopLabel coop = coop_label();
-    if (!g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
+    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
         return;
     }
     ImGui_ImplSDLRenderer3_NewFrame();
@@ -479,6 +495,9 @@ void frame()
     ImGui::NewFrame();
     if (coop.text) {
         draw_coop_label(coop);
+    }
+    if (g_menu_visible) {
+        draw_menu();
     }
     if (g_visible) {
         draw(g_rates);

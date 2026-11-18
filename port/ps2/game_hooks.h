@@ -29,7 +29,7 @@ typedef struct imoq_game_hooks {
     int (*save_info_size)(void);
     /* port/crash.cpp: the game heap's report when the program crashes */
     void (*heap_dump)(void);
-    /* port/host/debug_overlay.cpp: the debug warp (F11) */
+    /* port/host/debug_overlay.cpp: the debug warp (the ` menu) */
     void (*warp_to)(int area, int floor, int room);
     int (*warp_info)(int* here, int* points, int max, int* busy);
     void (*give_item)(int category, int id, int count);

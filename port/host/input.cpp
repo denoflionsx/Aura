@@ -184,7 +184,7 @@ void save()
     if (!f) {
         return;
     }
-    std::fprintf(f, "# IMOQ controller bindings (edit in game with F2)\n\n[options]\ndeadzone=%.2f\n\n[keyboard]\n", g_bind.deadzone);
+    std::fprintf(f, "# IMOQ controller bindings (edit in game: the ` menu, Game, Controller)\n\n[options]\ndeadzone=%.2f\n\n[keyboard]\n", g_bind.deadzone);
     for (int c = 0; c < C_COUNT; c++) {
         std::fprintf(f, "%s=%s\n", kControls[c].key, g_bind.key[c] ? SDL_GetScancodeName(g_bind.key[c]) : "none");
     }
@@ -485,7 +485,7 @@ void draw_window(bool* open)
 {
     ImGui::SetNextWindowSize(ImVec2(470, 640), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(60, 40), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Controller (F2)", open)) {
+    if (!ImGui::Begin("Controller", open)) {
         ImGui::End();
         return;
     }

@@ -71,7 +71,7 @@ void usage(const char* exe)
         "                 ($IMOQ_HUD_SCALE)\n"
         "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
         "  --warp-to A[:F[:R]]  debugging: from a town, to event area A (17: Expansive Haunted Sea of\n"
-        "                 Sand), floor F of its dungeon, room R there; or the Warp window, F11 ($IMOQ_WARP)\n"
+        "                 Sand), floor F of its dungeon, room R there; or the Warp window, ` menu ($IMOQ_WARP)\n"
         "  --story-to G   debugging: once in a town, the main story before script group G is done\n"
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"

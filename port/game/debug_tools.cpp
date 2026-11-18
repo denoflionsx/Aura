@@ -1,9 +1,9 @@
-// Debugging tools (docs/building.md): --warp-to and the overlay's Warp window (F11), --story-to,
+// Debugging tools (docs/building.md): --warp-to and the overlay's Warp window (the ` menu), --story-to,
 // --debug-strong and --debug-auto-text, for reaching a story scene or a place from boot and getting
 // through it without playing there.
 //
 // Debug: straight to a field, a dungeon floor or a room, for testing a place without playing
-// there (--warp-to A[:F[:R]], IMOQ_WARP, or the overlay's Warp window, F11: game_warp_to). With
+// there (--warp-to A[:F[:R]], IMOQ_WARP, or the overlay's Warp window, the ` menu: game_warp_to). With
 // --quick-start (into a town) and --story-to (the story up to it), a run can reach a story scene
 // from boot.
 //
@@ -124,7 +124,7 @@ volatile int g_give; // the overlay's item, waiting for the game control thread
 int g_give_item[3];
 } // namespace
 
-// The overlay (F11): Kite is given count of item id in category (ccSaveData::AddItem), for a story
+// The overlay (Warp window): Kite is given count of item id in category (ccSaveData::AddItem), for a story
 // step that wants an item he hasn't come by.
 void game_give_item(int category, int id, int count) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_give_item)
 {
@@ -134,7 +134,7 @@ void game_give_item(int category, int id, int count) // the game's hook (game_ho
     g_give = 1;
 }
 
-// The overlay (F11), through the game's hooks: warp to area, floor (-1: the field), room (-1: as
+// The overlay (Warp window), through the game's hooks: warp to area, floor (-1: the field), room (-1: as
 // the stairs leave Kite).
 void game_warp_to(int area, int floor, int room) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_warp_to)
 {

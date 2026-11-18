@@ -154,7 +154,7 @@ loop makes no progress for N seconds, then exits (hangs).
 
 The port's GS still parses every packet (registers, CSR, SIGNAL/FINISH, transfers) and feeds
 paraLLEl-GS the same stream a GS capture records; its scanout is read back one vsync later
-for presenting. GS captures (F9) and `--gs-replay` keep using the built-in renderer;
+for presenting. GS captures (menu: Debug) and `--gs-replay` keep using the built-in renderer;
 `tools/pgs_replay` replays a capture through paraLLEl-GS on its own (`pgs_frame_<n>.ppm` per
 vsync). On Windows, EE thread stacks come from address-space holes reserved below 2 GiB at
 boot (`kernel.cpp`), since the Vulkan driver takes much of the low address space.
@@ -163,7 +163,11 @@ The disc image defaults to `$IMOQ_ISO`, then `game.iso` in the working
 directory. Use your own USA copy (SLUS-20267). Nothing from the disc is
 committed or redistributed.
 
-Controls: F2 opens the controller window, where every DualShock 2 button and stick
+The tools menu: `` ` `` (the key left of 1) shows a menu bar across the top with every overlay
+window and the debug actions: Game (Controller) and Debug (Performance, Party members, Warp, save
+anywhere, GS capture).
+
+Controls: the controller window (menu: Game), where every DualShock 2 button and stick
 direction can be bound to a key and to a gamepad button, stick or trigger (click a
 binding, then press; right-click clears), the gamepad and stick deadzone chosen, and each
 control's live state seen. Bindings are saved to `imoq_input.ini` next to the executable.
@@ -172,18 +176,18 @@ Circle X, Square C, Triangle V, L1/R1 Q/E, L2/R2 1/3, L3/R3 F/H, Start Enter, Se
 Backspace. Gamepads default to the positional layout (south = Cross) with both sticks
 and the triggers as L2/R2.
 
-F3 opens the party member window (debugging): ticking a member gives Kite their member
+The party member window (menu: Debug): ticking a member gives Kite their member
 address and makes them reachable by mail, as the story's member address event does
 (`port/game/debug_party.cpp`); invite them from the member address menu in a town. Members from
 other volumes work too.
 
-F5 saves the game anywhere (debugging): the live save data goes to memory-card slot 12 with
+Save anywhere (menu: Debug): the live save data goes to memory-card slot 12 with
 the summary and checksum the save screen writes, and loads from the game's load screen like
 any save. Story events, party, items and flags come back; position and the current area
 don't (a load always starts at the desktop, as in the game). `IMOQ_DEBUG_SAVE_AT=N` does the
 same at game frame N and `IMOQ_DEBUG_SAVE_SLOT=1..12` picks another slot.
 
-F1 toggles the performance overlay (SDL builds; `IMOQ_OVERLAY=1` starts with it shown):
+The performance window (menu: Debug; SDL builds; `IMOQ_OVERLAY=1` starts with it shown):
 display and game frame rates with graphs, how long the game thread waits for the DMA
 thread and for vsync, the DMA thread's load, VU1 time and instruction rate, GS
 primitives, batches, decodes, uploads and pixels per game frame, and rasterizer load, all
@@ -216,7 +220,7 @@ game-build crash also prints the registers and a summary of the game heap.
 
 Reaching a place without playing there (`port/game/debug_tools.cpp`): `--story-to G` marks the
 main story before script group G done once in a town (flags only, as the game does when starting
-a later volume); `--warp-to A[:F[:R]]`, or the Warp window (F11), goes from a town to event area
+a later volume); `--warp-to A[:F[:R]]`, or the Warp window (menu: Debug), goes from a town to event area
 A's field (17: Expansive Haunted Sea of Sand), floor F of its dungeon and room R, through the
 game's own gate, entrance, stairs and room changes, and lists the story's event points (the rooms
 its events wait in). `--debug-strong` (Kite's hits do the most damage, enemies' none) and
@@ -261,7 +265,7 @@ Display lists started through the DMA registers run on a DMA thread alongside th
 on the PS2; `IMOQ_SYNC_DMA=1` runs them on the game thread instead. GS packets (XGKICK, VIF
 DIRECT, GIF DMA) are copied into a queue and parsed into primitives on a thread of their
 own, so VU1 keeps running meanwhile; `IMOQ_GS_SYNC_PARSE=1` parses on the producing thread.
-The F1 report's "GS packet parsing" line is that thread's time; F9 also captures 5000 VU1
+The Performance window's report's "GS packet parsing" line is that thread's time; a GS capture also takes 5000 VU1
 program runs to `vu_capture_<frame>.bin` for `vu_bench`, which lists time by program. VU1 microprograms run
 recompiled to x86-64 (`port/ps2/vu_jit.inc`, emitter in `x86_emit.h`): each straight run of
 instruction pairs up to a branch or the end becomes native code with the interpreter's
@@ -274,7 +278,7 @@ and hands over to the JIT at jump targets it wasn't generated for (`IMOQ_VU_AOT=
 off). `IMOQ_VU_JIT=0` uses the interpreter only; after changing either,
 check with `tools/vu_bench` (captured runs must still match the reference hashes).
 
-GS replay: F9 (SDL builds) captures the next 60 vsyncs to `gs_capture_<game frame>.bin` in
+GS replay: GS capture (menu: Debug; SDL builds) captures the next 60 vsyncs to `gs_capture_<game frame>.bin` in
 the working directory, for bugs that are hard to reach in a scripted run. `IMOQ_GS_CAPTURE=file` records the GS state at the first vsync from game frame
 `IMOQ_GS_CAPTURE_FROM`, then everything sent to the GS for `IMOQ_GS_CAPTURE_VSYNCS` vsyncs
 (default 60); `imoq --gs-replay file` renders it alone and prints the time, the waits and a
