@@ -426,6 +426,9 @@ void shutdown()
     g_ready = false;
 }
 
+extern "C" float imoq_hud_scale(void);       // port/ps2/display_opts.cpp
+extern "C" void imoq_set_hud_scale(float s);
+
 // The tools menu (`).
 void draw_menu()
 {
@@ -434,6 +437,13 @@ void draw_menu()
     }
     if (ImGui::BeginMenu("Game")) {
         ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
+        ImGui::Separator();
+        // The map and the party's panels, smaller (--hud-scale), applied at once.
+        float hud = imoq_hud_scale() * 100.0f;
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::SliderFloat("HUD size", &hud, 40.0f, 100.0f, "%.0f%%")) {
+            imoq_set_hud_scale(hud / 100.0f);
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Debug")) {

@@ -164,8 +164,9 @@ directory. Use your own USA copy (SLUS-20267). Nothing from the disc is
 committed or redistributed.
 
 The tools menu: `` ` `` (the key left of 1) shows a menu bar across the top with every overlay
-window and the debug actions: Game (Controller) and Debug (Performance, Party members, Warp, save
-anywhere, GS capture).
+window and the debug actions: Game (Controller, and the HUD size: the map and the party's panels
+from 40% to 100%, applied at once; `--hud-scale` sets it at start) and Debug (Performance, Party
+members, Warp, save anywhere, GS capture).
 
 Controls: the controller window (menu: Game), where every DualShock 2 button and stick
 direction can be bound to a key and to a gamepad button, stick or trigger (click a

@@ -10,6 +10,9 @@
 // map's corner, or the screen's bottom left. In widescreen, where the game's 2D is compressed into
 // the middle, both go to the screen's own corners. Sprites take their screen position from it
 // as they are made (sprite.cpp: MakePacket), so only what is drawn in between is scaled.
+//
+// The scale can change while the game runs (the overlay's ` menu: imoq_set_hud_scale): the new
+// one is taken up at the next HUD drawing, and the map's view is framed again with it.
 #include "portability.h"
 #include "system/system.h"
 #include "system/sysview.h"
@@ -20,23 +23,37 @@
 #include "stdlib.h"
 
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp
+extern "C" float imoq_hud_scale(void);        // ... the option, as the overlay may have changed it
 
 namespace {
 
+float g_scale = -1.0f; // the scale drawn with (views framed with it)
+
 float scale()
 {
-    static float s = -1.0f;
-    if (s < 0.0f) {
-        const char* e = getenv("IMOQ_HUD_SCALE");
-        s = e && *e ? (float)atof(e) : 1.0f;
-        s = s < 0.4f ? 0.4f : s > 1.0f ? 1.0f : s;
+    if (g_scale < 0.0f) {
+        g_scale = imoq_hud_scale();
     }
-    return s;
+    return g_scale;
 }
 
 ccView* map_view()
 {
     return worldman && worldman->mapLayer ? worldman->mapLayer->view : 0;
+}
+
+// A new scale from the overlay: drawn with from now on; the map's view framed again with it
+// (sysview.cpp: SetFrame scales its clip rectangle, from the frame it keeps unscaled).
+void take_new_scale()
+{
+    float want = imoq_hud_scale();
+    if (g_scale >= 0.0f && want == g_scale) {
+        return;
+    }
+    g_scale = want;
+    if (ccView* m = map_view()) {
+        m->SetFrame(m->x, m->y, m->w, m->h, m->cx, m->cy, m->ax, m->ay);
+    }
 }
 
 const int kViews = 64;
@@ -58,6 +75,7 @@ float PC_HudViewScale(ccView* v)
 void PC_HudBegin(int part)
 {
     g_n = 0;
+    take_new_scale();
     float s = scale();
     if (s == 1.0f || !ccView::root) {
         return;

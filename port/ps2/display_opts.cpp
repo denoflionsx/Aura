@@ -70,6 +70,34 @@ extern "C" float PC_Widescreen2DScale(void)
     return off ? 1.0f : PC_WidescreenScale();
 }
 
+// The HUD scale (--hud-scale, IMOQ_HUD_SCALE: 0.4 to 1), which port/game/hud_scale.cpp draws
+// with. The overlay's ` menu changes it while the game runs; the game takes it up as it next
+// draws the HUD.
+namespace {
+std::atomic<float> g_hud_scale { -1.0f };
+
+float clamp_hud(float s)
+{
+    return s < 0.4f ? 0.4f : s > 1.0f ? 1.0f : s;
+}
+} // namespace
+
+extern "C" float imoq_hud_scale(void)
+{
+    float s = g_hud_scale.load(std::memory_order_relaxed);
+    if (s < 0.0f) {
+        const char* e = std::getenv("IMOQ_HUD_SCALE");
+        s = clamp_hud(e && *e ? static_cast<float>(std::atof(e)) : 1.0f);
+        g_hud_scale.store(s, std::memory_order_relaxed);
+    }
+    return s;
+}
+
+extern "C" void imoq_set_hud_scale(float s)
+{
+    g_hud_scale.store(clamp_hud(s), std::memory_order_relaxed);
+}
+
 // IMOQ_Decomp's mother.cpp (ccLoadOverlay): the module in overlay slot 1 decides the layout.
 extern "C" void PC_OverlayLoaded(int num, const char* fn)
 {
