@@ -209,7 +209,17 @@ static void log_to_file_without_parent_console()
             slash = c + 1;
         }
     }
-    wcscpy(slash, L"imoq.log");
+    // IMOQ_LOG_NAME=file: another name, e.g. for a second copy of the game (online testing).
+    const char* name = std::getenv("IMOQ_LOG_NAME");
+    if (name && *name && std::strlen(name) < static_cast<size_t>(path + MAX_PATH - slash) && !std::strpbrk(name, "\\/:")) {
+        for (const char* c = name; *c; c++) {
+            *slash++ = static_cast<wchar_t>(static_cast<unsigned char>(*c));
+        }
+        *slash = 0;
+    }
+    else {
+        wcscpy(slash, L"imoq.log");
+    }
     if (_wfreopen(path, L"w", stderr)) {
         std::setvbuf(stderr, nullptr, _IONBF, 0);
     }

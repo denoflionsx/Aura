@@ -14,7 +14,7 @@
 
 extern "C" int g_swap_count;  // port/ps2/libgraph.cpp
 #ifdef __linux__
-extern "C" void imoq_heap_track_dump(); // port/game/allocator.cpp
+extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #endif
 extern "C" int g_syncv_calls; // port/ps2/libgraph.cpp
 extern "C" long g_host_frame;  // port/ps2/libgraph.cpp

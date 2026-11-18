@@ -1,5 +1,5 @@
 /* What the runtime and host need from the game: its entry point and the hooks they call into it
-   (the party poll each frame, the overlay's party controls, the debug save, the crash report). The game fills a table
+   (polls each frame, the overlay's body and look controls, the debug save). The game fills a table
    of them in one call, imoq_game_register: the only name the runtime takes from the game (a game
    library would export just that), with no game at all (the self test) every hook is optional.
 
@@ -20,7 +20,16 @@ typedef struct imoq_game_hooks {
     int (*game_main)(void);             /* the EE program's main (port/main.cpp boots it) */
     /* port/ps2/libgraph.cpp, each buffer swap on the game thread */
     void (*party_poll)(void);
+    void (*appearance_poll)(void);
+    void (*drain_poll)(void);
+    void (*debug_items_poll)(void);
     /* port/host/debug_overlay.cpp */
+    void (*body_change)(int id);
+    int (*body_change_pending)(void);
+    void (*look_set)(const int* look);
+    void (*look_get)(int* look);
+    void (*body_set)(int id);
+    int (*body_active)(void);
     int (*coop_status)(const char** name, unsigned* seq);
     int (*party_info)(int n, int* state);
     void (*party_request)(int n, int on);
@@ -51,6 +60,15 @@ void imoq_set_game(const imoq_game_hooks* hooks);
 
 /* The runtime's names for the hooks (game_hooks.cpp), as its callers use them. */
 void imoq_party_poll(void);
+void imoq_appearance_poll(void);
+void imoq_drain_poll(void);
+void imoq_debug_items_poll(void);
+void imoq_body_change(int id);
+int imoq_body_change_pending(void);
+void imoq_look_set(const int* look);
+void imoq_look_get(int* look);
+void imoq_body_set(int id);
+int imoq_body_active(void);
 int imoq_coop_status(const char** name, unsigned* seq);
 int imoq_party_info(int n, int* state);
 void imoq_party_request(int n, int on);
@@ -60,7 +78,6 @@ void imoq_game_heap_dump(void);
 void imoq_warp_to(int area, int floor, int room);
 int imoq_warp_info(int* here, int* points, int max, int* busy);
 void imoq_give_item(int category, int id, int count);
-const imoq_game_hooks* imoq_game(void);
 
 #ifdef __cplusplus
 }

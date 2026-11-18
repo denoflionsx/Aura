@@ -4,10 +4,10 @@
 
 int ps2_game_main(); // IMOQ_Decomp's system/main.cpp (main, renamed by CMakeLists.txt)
 
-void game_party_poll(); // debug_party.cpp
-int game_party_info(int n, int* state);
-void game_party_request(int n, int on);
+void game_party_poll();      // debug_party.cpp
 int game_coop_status(const char** name, unsigned* seq); // coop.cpp
+int game_party_info(int n, int* state); // debug_party.cpp
+void game_party_request(int n, int on);
 int game_save_snapshot(void* data, int capacity, void* info_out); // debug_save.cpp
 int game_save_info_size();
 void game_heap_dump(); // heap_debug.cpp
@@ -20,9 +20,9 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->name = ".hack//INFECTION";
     h->game_main = ps2_game_main;
     h->party_poll = game_party_poll;
+    h->coop_status = game_coop_status;
     h->party_info = game_party_info;
     h->party_request = game_party_request;
-    h->coop_status = game_coop_status;
     h->save_snapshot = game_save_snapshot;
     h->save_info_size = game_save_info_size;
     h->heap_dump = game_heap_dump;

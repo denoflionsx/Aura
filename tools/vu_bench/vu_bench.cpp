@@ -67,7 +67,7 @@ struct Kick {
 } g_kick;
 
 // VU_FIND_STQ=1: reports texture coordinates far outside the texture (|S/Q| or |T/Q| > 50)
-// that a run sends, with the run and its program.
+// that a run sends, with the run and its program; with VU_FIND_Q=q, those with that Q instead.
 bool g_find_stq = std::getenv("VU_FIND_STQ") != nullptr;
 size_t g_run_index;
 uint32_t g_run_pc;
@@ -121,7 +121,10 @@ bool gif_kick_step(uint32_t n)
                 g_kick.reg_i++;
                 if (reg == 2) { // ST: S, T, Q
                     float sv = as_float(uint32_t(q[0])), tv = as_float(uint32_t(q[0] >> 32)), qv = as_float(uint32_t(q[1]));
-                    if (qv != 0 && (std::fabs(sv / qv) > 50 || std::fabs(tv / qv) > 50) && g_found++ < 40) {
+                    static const char* want_q = std::getenv("VU_FIND_Q"); // or: runs sending this Q
+                    bool hit = want_q ? std::fabs(qv - (float)std::atof(want_q)) < 1e-6f
+                                      : (qv != 0 && (std::fabs(sv / qv) > 50 || std::fabs(tv / qv) > 50));
+                    if (hit && g_found++ < 40) {
                         std::printf("run %zu program 0x%04x: S %g T %g Q %g (S/Q %g, T/Q %g)\n", g_run_index, g_run_pc, sv, tv, qv, sv / qv, tv / qv);
                     }
                 }

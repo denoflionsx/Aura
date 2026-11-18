@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace host {
@@ -24,6 +25,18 @@ SDL_Texture* g_texture;
 int g_tex_w;
 int g_tex_h;
 SDL_AudioStream* g_audio;
+std::string g_title;       // as given (set_title)
+std::string g_title_shown;
+
+// The window title, when it changes.
+void update_title()
+{
+    std::string t = g_title;
+    if (t != g_title_shown) {
+        g_title_shown = t;
+        SDL_SetWindowTitle(g_window, t.c_str());
+    }
+}
 
 // SDL asks for more output: mix it from the sound emulation.
 void SDLCALL audio_callback(void*, SDL_AudioStream* stream, int additional, int)
@@ -84,6 +97,7 @@ bool init(const Options& options)
         flags |= SDL_WINDOW_FULLSCREEN;
     }
     int width = ps2::widescreen() ? 796 : 640; // 16:9 or the PS2's 4:3 over 448 lines
+    g_title = g_title_shown = options.title;
     if (!SDL_CreateWindowAndRenderer(options.title.c_str(), width * options.scale, 448 * options.scale, flags, &g_window, &g_renderer)) {
         SDL_Log("SDL_CreateWindowAndRenderer failed: %s", SDL_GetError());
         return false;
@@ -132,6 +146,7 @@ bool pump_events()
 
 void present(const uint32_t* pixels, int width, int height)
 {
+    update_title();
     if (!g_texture || width != g_tex_w || height != g_tex_h) {
         if (g_texture) {
             SDL_DestroyTexture(g_texture);
@@ -195,9 +210,7 @@ void present(const uint32_t* pixels, int width, int height)
 
 void set_title(const std::string& title)
 {
-    if (g_window) {
-        SDL_SetWindowTitle(g_window, title.c_str());
-    }
+    g_title = title; // shown by the next present (update_title)
 }
 
 const char* name()

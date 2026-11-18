@@ -5,8 +5,8 @@
 // SDK structs are handled as arrays of 64-bit register words at the offsets the
 // headers document, and the functions keep C linkage so the game links to them
 // whatever header it was compiled against.
-#include "ps2/game_hooks.h"
 #include "ps2/gs.h"
+#include "ps2/game_hooks.h"
 #include "ps2/kernel.h"
 #include "ps2/memory.h"
 #include "ps2/ps2.h"
@@ -301,6 +301,7 @@ void sceGsSetDefDBuff(void* dbuff, short psm, short w, short h, short ztest, sho
     }
 }
 
+
 int g_swap_count; // game frames, for the --frames report
 long g_host_frame; // host frames (main loop), for debug triggers
 
@@ -310,6 +311,9 @@ int sceGsSwapDBuff(void* dbuff, int id)
     ps2::perf::add(ps2::perf::counters().game_frames, 1);
     ps2::debug_save_poll();
     imoq_party_poll();
+    imoq_appearance_poll();
+    imoq_drain_poll();
+    imoq_debug_items_poll();
     // IMOQ_HASH_SWAPS=a,b,...: logs a hash of EE RAM at those game frames (determinism checks).
     static const char* hash_swaps = std::getenv("IMOQ_HASH_SWAPS");
     if (hash_swaps) {
