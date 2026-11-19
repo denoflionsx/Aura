@@ -1,5 +1,5 @@
 diff --git a/src/source/strdemo.cpp b/src/source/strdemo.cpp
-index 60e6b547..0427a6f8 100644
+index 60e6b547..a4358fdb 100644
 --- a/src/source/strdemo.cpp
 +++ b/src/source/strdemo.cpp
 @@ -186,7 +186,9 @@ public:
@@ -62,17 +62,51 @@ index 60e6b547..0427a6f8 100644
  
  class ccPartCreate {
  public:
-@@ -669,7 +681,9 @@ public:
+@@ -669,7 +681,23 @@ public:
          return (birthCnt1 >> 12) + StrRand(birthCnt2 >> 12);
      }
  }; /* size 0x30 */
 +#ifndef PC_PORT
  typedef char check_size_ccPartCreate[sizeof(ccPartCreate) == 0x30 ? 1 : -1];
 +#endif
++
++#ifdef PC_PORT
++// The creators' list links each one's list member (Link below: &pt->list), which a cast takes back
++// to the creator. On the PS2 that member is at offset 0 (MWCC puts the vtable at the end); on PC
++// the vtable comes first, so the creator starts before its member.
++static inline ccPartCreate* CreatorOf(ccPartList* pt)
++{
++    static ccPartCreate* const probe = (ccPartCreate*)0x1000;
++    return (ccPartCreate*)((char*)pt - ((char*)&probe->list - (char*)probe));
++}
++#define PART_CREATOR(pt) CreatorOf(pt)
++#else
++#define PART_CREATOR(pt) ((ccPartCreate*)(pt))
++#endif
  
  class ccStrPartGrp {
  public:
-@@ -731,7 +745,9 @@ public:
+@@ -683,7 +711,7 @@ public:
+ 
+         for (pt = createrRoot.next; pt != &createrRoot; pt = next) {
+             next = pt->next;
+-            delete (ccPartCreate*)pt;
++            delete PART_CREATOR(pt);
+         }
+ 
+         for (pt = root.next; pt != &root; pt = next) {
+@@ -699,8 +727,8 @@ public:
+ 
+         for (pt = createrRoot.next; pt != &createrRoot; pt = next) {
+             next = pt->next;
+-            if (((ccPartCreate*)pt)->Ctrl()) {
+-                delete (ccPartCreate*)pt;
++            if (PART_CREATOR(pt)->Ctrl()) {
++                delete PART_CREATOR(pt);
+             }
+         }
+ 
+@@ -731,7 +759,9 @@ public:
      /* 0x4C */ int birthNum2;
      /* 0x50 */ unsigned int color;
  }; /* size 0x60 */
@@ -82,7 +116,7 @@ index 60e6b547..0427a6f8 100644
  class ccPartCreateParam {
  public:
      /* 0x00 */ int birthNum1;
-@@ -753,7 +769,9 @@ public:
+@@ -753,7 +783,9 @@ public:
      /* 0x24 */ float zrot2;
      /* 0x28 */ ccPartCreateParam create;
  }; /* size 0x34 */
@@ -92,7 +126,7 @@ index 60e6b547..0427a6f8 100644
  
  class ccPartParam0580 {
  public:
-@@ -777,7 +795,9 @@ public:
+@@ -777,7 +809,9 @@ public:
  
      virtual int Ctrl();
  }; /* size 0x120 */
@@ -102,7 +136,7 @@ index 60e6b547..0427a6f8 100644
  
  class ccEffPart0580 : public ccStrPart {
  public:
-@@ -816,7 +836,9 @@ public:
+@@ -816,7 +850,9 @@ public:
  
      virtual int Ctrl();
  }; /* size 0xD0 */
@@ -112,7 +146,7 @@ index 60e6b547..0427a6f8 100644
  
  class ccObjPartCreate0580 : public ccPartCreate {
  public:
-@@ -853,7 +875,9 @@ public:
+@@ -853,7 +889,9 @@ public:
  
      virtual int Ctrl();
  }; /* size 0x44 */
