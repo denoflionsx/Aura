@@ -1,0 +1,70 @@
+# Modernization (the `modern` branch)
+
+The port runs the decompiled game on a PC by emulating what it expected of a PS2: 32 MB of EE
+RAM below 2 GiB with 32-bit guest pointers, EE threads and interrupts, DMA chains through VIF1,
+VU1 microcode and the GS rasterizer, the IOP and SPU2, memory-card saves, the vblank as the
+game's clock. This plan replaces that emulation with proper ports of the same behaviour: the game
+does what it did, but natively, and in the end its assets are converted to modern formats and
+drawn by a modern renderer instead of an emulated PS2 pipeline.
+
+Behaviour stays the game's: every step is checked against the current build (milestone 0) before
+the old path goes. Visuals stay faithful by default; a modern look is an option.
+
+The branch starts from `main`. After a handful of milestones (0 to 3) the gains are weighed
+before going on with the whole conversion.
+
+## Milestones
+
+0. **A verification harness.** Deterministic scripted runs over a set of scenarios (boot, the
+   title, a town, a field, a dungeon fight, a scripted event), each writing a per-frame digest of
+   the game's state and screenshots at chosen frames, and a comparison that reports the first
+   frame two builds differ. In CI, headless. Every later step is proven against it.
+   *Built:* `--deterministic` (`IMOQ_DETERMINISTIC=1`) makes a run go the same every time:
+   - a virtual clock (`port/ps2/clock.h`) that advances one field per vblank, for timer 0, the
+     kernel's timed waits, disc streaming and the audio position;
+   - the next field only once the game is ready for it (it waits for a vblank again, or every EE
+     thread waits), with the display read, the clock advanced and due timers readied at that
+     safe point, before the vblank;
+   - DMA and GS parsing on the caller, no movies, and pad 1 always plugged in.
+   `--trace F` (`port/game/verify.cpp`) writes the game's state each frame: the scene, Kite, the
+   party, the enemies, gimmicks and NPCs, the event flags, the menu, as the game sees them (not
+   raw memory, so a build laid out differently still compares). `tools/verify.py` runs five
+   scenarios (the title, a new game, a town, a dungeon by the warp, a story event with its Data
+   Bug) and compares two builds' traces and screenshots; `selfcheck` runs one build twice. The
+   scenarios need the user's disc and a memory card with a save in The World, so the harness runs
+   locally, not in CI. All five match run to run, also five at once.
+   Making runs deterministic found and fixed a race in every build: the vblank woke a thread
+   waiting for it before the interrupt handlers ran, so the game's frame counter raced the code
+   reading it; now the handlers run first, as on the PS2.
+1. **CPU and compiler quirks as plain C++.** R5900 division (the SIGFPE fix-up) as explicit
+   code at the sites; the code needing `-fwrapv` and null member calls fixed; an audit of casts
+   and member-linked lists that assume MWCC's layout (its vtable last: three crashes so far); the
+   VU0 macro layer (`sceVu0*`) native, without the asm-shaped `VU_OP`/`VU_LOAD` macros.
+2. **Native pointers and memory.** `PcGuestPtr` and pointer-in-`int` fields retired; the game
+   heap an ordinary allocator with the same behaviour, not a carve-out of emulated EE RAM; the
+   below-2-GiB rules dropped once nothing addresses memory through DMA (after milestone 5).
+3. **A native task system in place of the EE kernel.** The game's threads (`ccTscb`, `Breath`)
+   on a native cooperative scheduler; interrupt handlers as per-frame callbacks; no handler ever
+   runs on another host thread.
+4. **Time apart from the refresh rate.** A fixed simulation tick with interpolated rendering.
+5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
+   layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
+   subsystem at a time, each diffed against the old path.
+6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
+   movies decoded directly; native save files (PS2 saves imported); a file system over the disc
+   or extracted assets; input actions.
+7. **Assets converted.** A converter run on the user's disc (nothing distributed): models,
+   skeletons and animations to glTF, textures to PNG/KTX2 (palettes kept for recolouring), rooms
+   and fields to scenes, audio and movies to modern formats; the game's resource lookups served
+   from them; overrides for HD packs and mods.
+8. **Modern rendering**, with a classic mode that reproduces the original look.
+9. **The PS2 runtime removed** (`port/ps2`), the disc only an asset source.
+
+Order: 0, 1, 3, 2 (the heap), 5, 2 (the rest), 6, 4, 7, 8, 9.
+
+## Decisions
+
+- Decomp patches carry milestones 1 to 4; from milestone 5 the branch's source becomes its own
+  tree (generated from the decomp and the patches), with the decomp as a reference.
+- Online and server merge from `main`; whatever lands on `main` from here merges up after each
+  milestone, not in one batch.

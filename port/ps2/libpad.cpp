@@ -1,4 +1,5 @@
 // libpad: a DualShock 2 in analog mode on each connected port, fed by the host.
+#include "ps2/clock.h"
 #include "ps2/ps2.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
@@ -109,6 +110,11 @@ ps2::PadState pad1(const ps2::PadState& host)
             std::fflush(f);
         }
     }
+    if (ps2::deterministic() && !host.connected) { // a deterministic run has pad 1 plugged in (neutral): no "connect a controller" pause
+        ps2::PadState idle;
+        idle.connected = true;
+        return idle;
+    }
     return host;
 }
 
@@ -195,7 +201,7 @@ int scePadGetState(int port, int slot)
         return 0; // scePadStateDiscon
     }
     const int src = g_swapped ? 1 - port : port;
-    bool replaying = src == 0 && !replay().empty(); // a replayed pad is connected
+    bool replaying = src == 0 && (!replay().empty() || ps2::deterministic()); // a replayed pad (or a deterministic run's) is connected
     if (!(g_pads[src].connected || replaying)) {
         return 0; // scePadStateDiscon
     }

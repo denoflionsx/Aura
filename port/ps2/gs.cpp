@@ -4,6 +4,7 @@
 // texture function, fog, alpha test, destination alpha test, depth test, blending,
 // color clamp, FBA, frame mask, write. Not modelled yet: mipmapping, dithering,
 // antialiasing, CLUT storage mode 2 and local->host transfers.
+#include "ps2/clock.h"
 #include "ps2/gs.h"
 
 #include "ps2/gs_internal.h"
@@ -2869,7 +2870,7 @@ struct ParseCmd {
 
 bool sync_parse()
 {
-    static const bool on = std::getenv("IMOQ_GS_SYNC_PARSE") != nullptr;
+    static const bool on = std::getenv("IMOQ_GS_SYNC_PARSE") != nullptr || ps2::deterministic(); // (a deterministic run: what a vblank shows is fixed)
     return on;
 }
 

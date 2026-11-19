@@ -9,6 +9,7 @@
 // port/mpeg/mpg_api.h) and writes RGB32 macroblocks as the IPU's colour conversion would.
 // Without the library, PC_MpegDecoderAvailable is 0 and the game skips movies.
 #include "ps2/dynlib.h"
+#include "ps2/clock.h"
 #include "ps2/memory.h"
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
@@ -305,7 +306,9 @@ extern "C" {
 // mpeg.cpp's ccDecodeMpeg plays movies only when the decoder library is there.
 int PC_MpegDecoderAvailable(void)
 {
-    return mpg().ok ? 1 : 0;
+    // A deterministic run (clock.h) skips movies: they aren't the game's state, and their decoder
+    // thread runs flat out, never letting the EE go idle for the run's pacing.
+    return mpg().ok && !ps2::deterministic() ? 1 : 0;
 }
 
 int sceMpegInit(void)

@@ -36,6 +36,11 @@ void kernel_dump();
 
 // EE thread id of the calling host thread, or -1 for host and interrupt context.
 int kernel_current_thread();
+// Deterministic runs (clock.h): the EE idle (every thread waits); timers due on the virtual clock
+// woken (the host loop, after each field).
+bool kernel_idle();
+void kernel_wake_timers();   // before the field's vblank: due timers' threads made ready
+void kernel_dispatch_idle(); // after it: an idle EE runs the next ready thread
 
 // EE thread holding the EE (-1 when every thread waits). Unsynchronized; for profiling.
 int kernel_running_thread();

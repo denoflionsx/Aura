@@ -262,8 +262,10 @@ void imoq_heap_note_host_free(void* p)
 // Game thread, each buffer swap (the runtime's drain_poll hook: game_hooks.cpp, or debug_drain.cpp's
 // which calls this): the game-heap blocks host threads freed, then IMOQ_HEAP_CHECK.
 void game_heap_free_deferred(); // allocator.cpp
+void game_verify_frame(); // verify.cpp: IMOQ_TRACE
 void game_swap_poll()
 {
     game_heap_free_deferred();
     game_heap_check();
+    game_verify_frame();
 }

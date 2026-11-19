@@ -1,8 +1,32 @@
 diff --git a/src/source/mother.cpp b/src/source/mother.cpp
-index 00e6a12e..c5ba2c18 100644
+index 00e6a12e..5d605b6c 100644
 --- a/src/source/mother.cpp
 +++ b/src/source/mother.cpp
-@@ -512,6 +512,11 @@ restart:
+@@ -401,6 +401,9 @@ static inline int PadConnected(ccPad* p)
+     return p->status == 0 ? 0 : 1;
+ }
+ 
++#ifdef PC_PORT
++int PC_QuickStart(); // port/game/quickstart.cpp
++#endif
+ void ccThMother(void* data)
+ {
+     ccTscb* tsm;
+@@ -445,6 +448,13 @@ restart:
+     saveData->Init(1);
+     eventMng->Init();
+     ccStartEvent(1, 0);
++#ifdef PC_PORT
++    if (PC_QuickStart()) { // --quick-start: a save straight into The World
++        game->ChangeRequest(5, 8);
++        game->ChangeArea(0, saveData->lastTown);
++    }
++    else
++#endif
+     game->ChangeRequest(2, 7);
+     while (1) {
+         switch (PopRequest(game)) {
+@@ -512,6 +522,11 @@ restart:
      }
  }
  
@@ -14,7 +38,7 @@ index 00e6a12e..c5ba2c18 100644
  int ccLoadOverlay(int num, char* fn)
  {
      int i;
-@@ -519,6 +524,11 @@ int ccLoadOverlay(int num, char* fn)
+@@ -519,6 +534,11 @@ int ccLoadOverlay(int num, char* fn)
      int ret;
  
      i = 0; // UNUSED: for DWARF

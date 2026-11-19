@@ -10,6 +10,7 @@
 #include "ps2/gs.h"
 #include "ps2/kernel.h"
 #include "ps2/memory.h"
+#include "ps2/clock.h"
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/ps2_log.h"
@@ -38,12 +39,24 @@ std::recursive_mutex g_mutex;
 // ---- timer 0 ----
 
 constexpr double kHblankHz = 15734.26; // NTSC
-auto g_t0_base = std::chrono::steady_clock::now();
+// When timer 0 read 0, on the runtime's clock (clock.h: virtual in a deterministic run), set on first use.
+std::chrono::steady_clock::time_point g_t0_base;
+bool g_t0_started;
+
+std::chrono::steady_clock::time_point t0_now()
+{
+    auto now = ps2::clock_now();
+    if (!g_t0_started) {
+        g_t0_started = true;
+        g_t0_base = now;
+    }
+    return now;
+}
 uint32_t g_t0_mode;
 
 uint32_t t0_count()
 {
-    double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_t0_base).count();
+    double s = std::chrono::duration<double>(t0_now() - g_t0_base).count();
     return static_cast<uint32_t>(s * kHblankHz) & 0xFFFF;
 }
 
@@ -141,7 +154,7 @@ void dma_thread()
 
 bool async_dma()
 {
-    static const bool on = !std::getenv("IMOQ_SYNC_DMA");
+    static const bool on = !std::getenv("IMOQ_SYNC_DMA") && !ps2::deterministic(); // (a deterministic run: no host thread in the game's timing)
     return on;
 }
 
@@ -361,7 +374,7 @@ extern "C" void pc_hw_write(unsigned int addr, u64 value, int size)
         }
         switch (addr) {
         case 0x10000000:
-            g_t0_base = std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            g_t0_base = t0_now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                 std::chrono::duration<double>((v & 0xFFFF) / kHblankHz));
             return;
         case 0x10000010:

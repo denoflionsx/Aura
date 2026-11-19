@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <chrono>
 #include <mutex>
 
@@ -103,14 +104,20 @@ namespace ps2 {
 
 void vblank()
 {
+    // The interrupt handlers first, then a thread polling for the vblank (sceGsSyncV) sees it: as
+    // on the PS2, where the handlers preempt it. Waking it first raced the handlers' work (the
+    // game's frame counter, frameRateCnt) against the code that reads it.
     {
         std::lock_guard<std::mutex> lock(g_vblank_mutex);
         g_field = gs::vsync();
+    }
+    raise_intc(INTC_VBLANK_S);
+    raise_intc(INTC_VBLANK_E);
+    {
+        std::lock_guard<std::mutex> lock(g_vblank_mutex);
         g_vblank_count++;
     }
     g_vblank_cv.notify_all();
-    raise_intc(INTC_VBLANK_S);
-    raise_intc(INTC_VBLANK_E);
 }
 
 } // namespace ps2
@@ -161,13 +168,16 @@ int sceGsSyncPath(int, unsigned short)
 // thread runs) until the vblank, so this blocks the host thread without yielding.
 int g_syncv_calls;    // for the --frames report
 double g_syncv_ms;     // time spent waiting for vblank
+std::atomic<int> g_in_syncv; // the game waits in sceGsSyncV now (clock.h: a deterministic run's pacing)
 int sceGsSyncV(int)
 {
     auto t0 = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> lock(g_vblank_mutex);
     g_syncv_calls++;
     uint64_t start = g_vblank_count;
+    g_in_syncv = 1;
     g_vblank_cv.wait(lock, [&] { return g_vblank_count != start || ps2::kernel_exited(); });
+    g_in_syncv = 0;
     auto waited = std::chrono::steady_clock::now() - t0;
     g_syncv_ms += std::chrono::duration<double, std::milli>(waited).count();
     ps2::perf::add(ps2::perf::counters().ee_vsync_wait_ns, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(waited).count()));
@@ -408,3 +418,10 @@ int sceGsExecLoadImage(void* image, u128* src)
 }
 
 } // extern "C"
+
+namespace ps2 {
+bool game_waits_for_vblank()
+{
+    return g_in_syncv.load() != 0;
+}
+} // namespace ps2

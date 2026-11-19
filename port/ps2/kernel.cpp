@@ -1,6 +1,7 @@
 // EE kernel replacement: threads, semaphores, interrupt handlers, cache ops.
 // See kernel.h for the scheduling model.
 #include "ps2/kernel.h"
+#include "ps2/clock.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -169,7 +170,7 @@ void wake_due_timers()
     if (g_timed.empty()) {
         return;
     }
-    auto now = std::chrono::steady_clock::now();
+    auto now = ps2::clock_now();
     for (size_t i = 0; i < g_timed.size();) {
         TimedWait& w = g_timed[i];
         if (w.due > now) {
@@ -567,6 +568,8 @@ void raise(std::atomic<uint32_t>& pending, int cause)
 
 // ---- host interface ----
 
+static void reschedule(Lock& lk, bool from_interrupt); // (below: the kernel's own)
+
 namespace ps2 {
 
 static int (*g_main_entry)();
@@ -611,6 +614,28 @@ void kernel_dump()
         const char* wait = t.wait == Wait::Sleep ? "sleep" : t.wait == Wait::Sema ? "sema" : t.wait == Wait::Timer ? "timer" : "-";
         ps2_log("[kernel]   %3d prio %3d %-8s wait %-5s id %d entry %p", id, t.priority, kState[static_cast<int>(t.state)], wait, t.wait_id,
             reinterpret_cast<void*>(t.entry));
+    }
+}
+
+// Deterministic runs (clock.h): whether the EE is idle (every thread waits), and the timers due on
+// the virtual clock woken (the host loop, after each field).
+bool kernel_idle()
+{
+    Lock lk(g_mutex);
+    return g_running < 0;
+}
+
+void kernel_wake_timers()
+{
+    Lock lk(g_mutex);
+    wake_due_timers(); // ready, not running yet: the field's vblank comes first
+}
+
+void kernel_dispatch_idle()
+{
+    Lock lk(g_mutex);
+    if (g_running < 0) {
+        reschedule(lk, true);
     }
 }
 
@@ -856,16 +881,19 @@ void ps2::kernel_block_for(std::chrono::microseconds duration)
     }
     {
         ps2::HostAllocScope host_alloc;
-        g_timed.push_back({ std::chrono::steady_clock::now() + duration, id, gen });
-        // When every EE thread waits, nothing dispatches: this wakes it then.
-        std::thread([duration] {
-            std::this_thread::sleep_for(duration);
-            Lock tlk(g_mutex);
-            if (g_running < 0) {
-                wake_due_timers();
-                reschedule(tlk, true);
-            }
-        }).detach();
+        g_timed.push_back({ ps2::clock_now() + duration, id, gen });
+        // When every EE thread waits, nothing dispatches: this wakes it then. (In a deterministic
+        // run the host loop wakes due timers itself after each field: kernel_wake_timers.)
+        if (!ps2::deterministic()) {
+            std::thread([duration] {
+                std::this_thread::sleep_for(duration);
+                Lock tlk(g_mutex);
+                if (g_running < 0) {
+                    wake_due_timers();
+                    reschedule(tlk, true);
+                }
+            }).detach();
+        }
     }
     block_current(lk, Wait::Timer, 0);
 }

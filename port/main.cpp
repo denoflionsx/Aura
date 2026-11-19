@@ -10,6 +10,7 @@
 #include <timeapi.h>
 #endif
 #include "ps2/kernel.h"
+#include "ps2/clock.h"
 #include "ps2/vif.h"
 
 extern "C" int g_swap_count;  // port/ps2/libgraph.cpp
@@ -76,6 +77,11 @@ void usage(const char* exe)
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
         "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
+        "  --quick-start [N] debugging: skip the title and desktop, load memory card file N (1)\n"
+        "                    and log straight into The World ($IMOQ_QUICK_START)\n"
+        "  --deterministic  a run that goes the same every time: a virtual clock, fields when the\n"
+        "                   game is ready for them, no movies (docs/modernization.md; $IMOQ_DETERMINISTIC)\n"
+        "  --trace F      the game's state each frame, to F (tools/verify.py; $IMOQ_TRACE)\n"
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
         "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n",
         exe);
@@ -168,6 +174,27 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s("IMOQ_DEBUG_STRONG", "1");
 #else
             setenv("IMOQ_DEBUG_STRONG", "1", 1);
+#endif
+        }
+        else if (a == "--quick-start" || a == "--deterministic" || a == "--trace") {
+            // Read by port/game/quickstart.cpp (an optional file number may follow), the runtime's
+            // clock (ps2/clock.h) and port/game/verify.cpp.
+            std::string v = "1";
+            if (a == "--quick-start" && i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') {
+                v = argv[++i];
+            }
+            else if (a == "--trace") {
+                const char* t = value();
+                if (!t) {
+                    return false;
+                }
+                v = t;
+            }
+            const char* name = a == "--quick-start" ? "IMOQ_QUICK_START" : a == "--deterministic" ? "IMOQ_DETERMINISTIC" : "IMOQ_TRACE";
+#ifdef _WIN32
+            _putenv_s(name, v.c_str());
+#else
+            setenv(name, v.c_str(), 1);
 #endif
         }
         else if (a == "--debug-auto-text") {
@@ -541,16 +568,31 @@ int main(int argc, char** argv)
             }
         }
         g_host_frame = frame;
+        int syncv_before = *(volatile int*)&g_syncv_calls;
+        if (ps2::deterministic()) { // at the safe point (below): the display, the clock, then timers, then the vblank
+            int dw = 0, dh = 0;
+            if (gs::read_display(pixels, dw, dh, std::chrono::steady_clock::time_point::max())) { // nothing draws now
+                host::present(pixels.data(), dw, dh);
+            }
+            ps2::clock_advance_field();
+            ps2::kernel_wake_timers();
+        }
         ps2::vblank();
+        if (ps2::deterministic()) {
+            ps2::kernel_dispatch_idle();
+        }
         int w = 0;
         int h = 0;
         // The displayed frame waits for the rasterizer only until the next vblank is due: a
         // heavy frame is shown a field late instead of slowing the game's vblank clock.
         // (Frame dumps for automated checks always wait.)
-        static const bool exact_frames = std::getenv("IMOQ_DUMP_FRAME") != nullptr && !std::getenv("IMOQ_DUMP_LIVE");
+        static const bool exact_frames = (std::getenv("IMOQ_DUMP_FRAME") != nullptr && !std::getenv("IMOQ_DUMP_LIVE")) || ps2::deterministic();
         auto display_deadline = exact_frames ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
         static long late_presents = 0;
-        if (gs::read_display(pixels, w, h, display_deadline)) {
+        if (ps2::deterministic()) {
+            // (read at the safe point, before this field's vblank: above, ahead of it)
+        }
+        else if (gs::read_display(pixels, w, h, display_deadline)) {
             host::present(pixels.data(), w, h);
         }
         else if (std::chrono::steady_clock::now() >= display_deadline) {
@@ -624,6 +666,43 @@ int main(int argc, char** argv)
             ps2::vif::dump_stats();
             ps2::dma_dump_waits();
             break;
+        }
+        if (ps2::deterministic()) {
+            // IMOQ_DETERMINISTIC=1 (docs/modernization.md, milestone 0): the next field once the game
+            // has done this one's work (it waits for a vblank again, or every EE thread waits), on
+            // a virtual clock, so a run goes the same however fast the machine is.
+            auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            for (;;) {
+                bool waits = ps2::game_waits_for_vblank();
+                if ((waits && *(volatile int*)&g_syncv_calls != syncv_before) || (!waits && ps2::kernel_idle())) {
+                    break;
+                }
+                if (std::chrono::steady_clock::now() > give_up) {
+                    static int forced;
+                    if (forced++ < 10) {
+                        std::fprintf(stderr, "[host] deterministic: the game neither waited nor idled for 2 s at frame %ld: a field anyway\n", frame);
+                    }
+                    if (forced == 1 && std::getenv("IMOQ_DETERMINISTIC_DUMP")) { // what the game was doing
+                        ps2::kernel_dump();
+#ifndef _WIN32
+                        if (DIR* d = opendir("/proc/self/task")) {
+                            while (dirent* e = readdir(d)) {
+                                long tid = std::atol(e->d_name);
+                                if (tid > 0) {
+                                    syscall(SYS_tgkill, getpid(), tid, SIGUSR2);
+                                    usleep(50000);
+                                }
+                            }
+                            closedir(d);
+                        }
+#endif
+                    }
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
+            }
+            next = std::chrono::steady_clock::now();
+            continue;
         }
         next += frame_time;
         auto now = std::chrono::steady_clock::now();

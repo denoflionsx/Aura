@@ -1,6 +1,7 @@
 // See audio.h. Formats: Sony HD bank headers (chunks Vers/Head/Vagi/Smpl/Sset/Prog), BD
 // bodies of SPU PS-ADPCM blocks, and SQ sequences (MIDI with an implied-zero-delta flag in
 // the last data byte and NRPN 99 loop marks), as on IMOQ_Decomp's asset-research branch.
+#include "ps2/clock.h"
 #include "ps2/audio.h"
 #include "ps2/cdvd.h"
 #include "ps2/ps2_log.h"
@@ -827,7 +828,7 @@ void block_follow_clock()
     if (!b.playing || g_output || !b.frames) {
         return;
     }
-    auto now = std::chrono::steady_clock::now();
+    auto now = ps2::clock_now(); // (the runtime's clock: virtual in a deterministic run)
     double f = std::chrono::duration<double>(now - b.clock).count() * kRate + b.clock_frac;
     b.clock = now;
     auto whole = static_cast<uint64_t>(f);
@@ -1278,7 +1279,7 @@ void block_play(const uint8_t* ring, uint32_t size, uint32_t start)
     b.frames = size / 1024 * 256;
     b.pos = b.frames ? start / 1024 * 256 % b.frames : 0;
     b.playing = b.frames != 0;
-    b.clock = std::chrono::steady_clock::now();
+    b.clock = ps2::clock_now();
     b.clock_frac = 0;
 }
 

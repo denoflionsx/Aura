@@ -1,5 +1,6 @@
 // libcdvd over an ISO 9660 image. Reads complete synchronously, so sceCdSync
 // always reports idle and streaming reads come straight from the image.
+#include "ps2/clock.h"
 #include "ps2/memory.h"
 #include "ps2/cdvd.h"
 #include "ps2/kernel.h"
@@ -282,7 +283,7 @@ int sceCdStRead(unsigned int sectors, unsigned int* buf, unsigned int mode, unsi
         // and other EE threads run meanwhile: the movie player relies on its reader thread
         // blocking here so the thread that starts its decoder gets to run.
         static std::chrono::steady_clock::time_point ready;
-        auto now = std::chrono::steady_clock::now();
+        auto now = ps2::clock_now(); // (the runtime's clock: virtual in a deterministic run)
         ready = std::max(ready, now) + std::chrono::microseconds(sectors * 2048ull * 1000000 / (3 * 1024 * 1024));
         if (ready > now) {
             ps2::kernel_block_for(std::chrono::duration_cast<std::chrono::microseconds>(ready - now));
