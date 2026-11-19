@@ -1,5 +1,5 @@
 diff --git a/src/system/system.cpp b/src/system/system.cpp
-index 15967780..e83fdb9d 100644
+index 15967780..5cc7f32f 100644
 --- a/src/system/system.cpp
 +++ b/src/system/system.cpp
 @@ -44,7 +44,11 @@ static double DroppedDouble(double a, double b)
@@ -14,7 +14,25 @@ index 15967780..e83fdb9d 100644
  
  struct INTCList {
      int cause;
-@@ -191,7 +195,11 @@ static void DmacVIF1()
+@@ -134,6 +138,9 @@ inline void ccResetViewFrameAll()
+     }
+ }
+ 
++#ifdef PC_PORT
++void PC_HeapDmaCallback(void* tag, void* packet); // port/game/heap_debug.cpp
++#endif
+ static void DmacVIF1()
+ {
+     unsigned int dStat;
+@@ -186,12 +193,19 @@ static void DmacVIF1()
+     }
+ 
+     if (ft->dmaTag2.p[0]) {
++#ifdef PC_PORT
++        PC_HeapDmaCallback((void*)ft, (void*)ft->dmaTag2.p[1]); // IMOQ_HEAP_CHECK: in a live block?
++#endif
+         ((void (*)(void*))ft->dmaTag2.p[0])((void*)ft->dmaTag2.p[1]);
+     }
  
      *D1_QWC = 0;
      *D1_MADR = 0;

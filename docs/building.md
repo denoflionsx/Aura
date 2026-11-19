@@ -150,7 +150,12 @@ above normal priority (`port/ps2/host_tune.cpp`); `IMOQ_WIN_TUNE=0` turns that o
 it, the same VU1 work took about twice as long in-game on a Ryzen laptop.
 `IMOQ_VIF_SELFTEST=1` checks the fast VIF unpack path against the general one and exits.
 `IMOQ_WATCHDOG=N` (Linux) logs every thread's stack and the EE threads' states when the host
-loop makes no progress for N seconds, then exits (hangs).
+loop or the game (its buffer swaps) makes no progress for N seconds, then exits (hangs).
+`IMOQ_HEAP_CHECK=N` checks the game heap whole every N buffer swaps (each block linked both ways,
+each free gap's entry), refuses a free of what isn't a block, and notes a display list's function
+tag running in freed memory, a host thread freeing a game-heap block (that one is always deferred to
+the game's thread), each logged with the bytes or the stack. `IMOQ_TEST_GAMEOVER=N` gives the game's
+own game over N frames into a field (`boss:N`: into a story boss's fight).
 
 The port's GS still parses every packet (registers, CSR, SIGNAL/FINISH, transfers) and feeds
 paraLLEl-GS the same stream a GS capture records; its scanout is read back one vsync later

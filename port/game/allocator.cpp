@@ -30,6 +30,7 @@ void ccGameOperatorDelete(void* adrs);
 extern "C" int imoq_ee_current_thread(void); // port/ps2/game_hooks.h
 extern "C" unsigned char* imoq_ee_ram(void);
 extern "C" int imoq_host_alloc_forced(void);
+void imoq_heap_note_host_free(void* p); // heap_debug.cpp: IMOQ_HEAP_CHECK logs who
 
 #if __cplusplus >= 201103L
 #define IMOQ_NEW_THROW
@@ -51,8 +52,34 @@ bool in_game_heap(void* p)
 }
 
 
+// Game-heap blocks a host thread freed (something an EE thread allocated, handed over): the game
+// heap is only ever touched by EE threads, which run one at a time and keep its DIntr sections, so
+// a host thread's free there would race theirs (it corrupted the heap once: the DMA thread's job
+// queue). They wait in this list, linked through their own first bytes, until an EE thread frees
+// them (game_heap_free_deferred, each buffer swap).
+void* g_deferred; // the newest; its first pointer is the next
+
+void defer_game_free(void* p)
+{
+    imoq_heap_note_host_free(p);
+    void* head = __atomic_load_n(&g_deferred, __ATOMIC_ACQUIRE);
+    do {
+        *static_cast<void**>(p) = head;
+    } while (!__atomic_compare_exchange_n(&g_deferred, &head, p, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+}
+
 } // namespace
 
+// Game thread, each buffer swap (debug_drain.cpp's poll): the game-heap blocks host threads freed.
+void game_heap_free_deferred()
+{
+    void* p = __atomic_exchange_n(&g_deferred, (void*)0, __ATOMIC_ACQ_REL);
+    while (p) {
+        void* next = *static_cast<void**>(p);
+        ccGameOperatorDelete(p);
+        p = next;
+    }
+}
 
 void* operator new(std::size_t size) IMOQ_NEW_THROW
 {
@@ -78,6 +105,10 @@ void operator delete(void* p) IMOQ_DELETE_NOTHROW
         return;
     }
     if (in_game_heap(p)) {
+        if (imoq_ee_current_thread() < 0) {
+            defer_game_free(p); // a host thread: the game heap is the EE threads' (game_heap_free_deferred)
+            return;
+        }
         ccGameOperatorDelete(p);
     }
     else {

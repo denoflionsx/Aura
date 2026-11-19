@@ -116,6 +116,7 @@ void dma_thread()
             std::unique_lock<std::mutex> lk(g_dma_m);
             g_dma_cv.wait(lk, [] { return !g_dma_jobs.empty(); });
             job = g_dma_jobs.front();
+            ps2::HostAllocScope host; // (as pushed)
             g_dma_jobs.pop_front();
         }
         auto t0 = std::chrono::steady_clock::now();
@@ -152,6 +153,10 @@ void start_channel(int ch)
         if (mode == 1) {
             DmaJob job { ch, c.tadr, c.chcr };
             if (async_dma()) {
+                // The queue's memory is the host's: a chain starts on an EE thread, whose allocations
+                // go to the game heap, but the DMA thread frees the job, and a game-heap free there
+                // races the game's own (it corrupted the heap: the title's attract loop starts many).
+                ps2::HostAllocScope host;
                 std::lock_guard<std::mutex> lk(g_dma_m);
                 if (g_dma_thread == std::thread::id()) {
                     std::thread t(dma_thread);

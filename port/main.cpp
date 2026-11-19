@@ -287,21 +287,26 @@ int main(int argc, char** argv)
     auto next = std::chrono::steady_clock::now();
     std::vector<uint32_t> pixels;
     long frame = 0;
-    // IMOQ_WATCHDOG=N (Linux): when the host loop makes no progress for N seconds, logs every
-    // host thread's stack (through the crash handler's SIGUSR2) and the EE threads' states.
+    // IMOQ_WATCHDOG=N (Linux): when the host loop or the game (its buffer swaps) makes no progress
+    // for N seconds, logs every host thread's stack (through the crash handler's SIGUSR2) and the
+    // EE threads' states.
     static std::atomic<long> watched_frame { 0 };
     if (const char* wd = std::getenv("IMOQ_WATCHDOG")) {
         int secs = std::max(1, std::atoi(wd));
         std::thread([secs] {
-            long last = -1;
+            long last = -1, last_swaps = -1;
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(secs));
-                long now = watched_frame.load();
-                if (now != last) {
+                long now = watched_frame.load(), swaps = *(volatile int*)&g_swap_count;
+                if (now != last && swaps != last_swaps) {
                     last = now;
+                    last_swaps = swaps;
                     continue;
                 }
-                std::fprintf(stderr, "[host] watchdog: no progress for %d s at frame %ld\n", secs, now);
+                std::fprintf(stderr, "[host] watchdog: no progress for %d s at frame %ld (%s; game swaps %ld)\n", secs, now,
+                    now == last ? "the host loop" : "the game", swaps);
+                last = now;
+                last_swaps = swaps;
 #ifndef _WIN32
                 if (DIR* d = opendir("/proc/self/task")) {
                     while (dirent* e = readdir(d)) {

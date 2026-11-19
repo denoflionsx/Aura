@@ -11,6 +11,7 @@ void game_party_request(int n, int on);
 int game_save_snapshot(void* data, int capacity, void* info_out); // debug_save.cpp
 int game_save_info_size();
 void game_heap_dump(); // heap_debug.cpp
+void game_swap_poll(); // ... each buffer swap: deferred frees, IMOQ_HEAP_CHECK
 void game_warp_to(int area, int floor, int room); // debug_tools.cpp
 int game_warp_info(int* here, int* points, int max, int* busy);
 void game_give_item(int category, int id, int count);
@@ -26,6 +27,7 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->save_snapshot = game_save_snapshot;
     h->save_info_size = game_save_info_size;
     h->heap_dump = game_heap_dump;
+    h->drain_poll = game_swap_poll;
     h->warp_to = game_warp_to;
     h->warp_info = game_warp_info;
     h->give_item = game_give_item;

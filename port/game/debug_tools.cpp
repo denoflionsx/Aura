@@ -23,6 +23,7 @@
 #include "source/world_man.h"
 #include "source/dungeon.h"
 #include "source/event.h"
+#include "source/gamectrl.h"
 #include "source/party.h"
 #include "source/spcchar.h"
 #include "source/spc.h"
@@ -375,5 +376,18 @@ int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
+    // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
+    // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
+    static int gameover = -2, frames, in_boss;
+    if (gameover == -2) {
+        const char* e = getenv("IMOQ_TEST_GAMEOVER");
+        in_boss = e && strncmp(e, "boss:", 5) == 0;
+        gameover = e && *e ? atoi(in_boss ? e + 5 : e) : -1;
+    }
+    bool fighting = eventMng && eventMng->bossTscb && !eventMng->bossTscb->param[0];
+    if (gameover > 0 && game && (game->area == 1 || game->area == 2) && !game->request[0] && (!in_boss || fighting) && ++frames == gameover) {
+        ps2_log("[debug] IMOQ_TEST_GAMEOVER: a game over");
+        compulsionGameOver = 1;
+    }
     PC_DebugWarpFrame();
 }
