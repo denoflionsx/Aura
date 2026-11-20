@@ -26,6 +26,7 @@ struct Counters {
     std::atomic<uint64_t> parse_busy_ns { 0 };  // the GS parse thread running commands
     std::atomic<uint64_t> parse_full_ns { 0 };  // producers (DMA thread) waiting for queue space
     std::atomic<uint64_t> pgs_ns { 0 };         // inside paraLLEl-GS (records and vsyncs)
+    std::atomic<uint64_t> gpu_ns { 0 };         // handing primitives to the GPU renderer (gs_gpu.h), on the parse thread
     // GS
     std::atomic<uint64_t> prims { 0 };          // primitives queued for drawing
     std::atomic<uint64_t> batches { 0 };

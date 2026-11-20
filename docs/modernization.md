@@ -233,6 +233,20 @@ before going on with the whole conversion.
    frames as before (0.03-0.08% of values off by more than 16); a town on Windows runs at 28-29
    game fps (30 before): texture uploads land in the offscreens' pages each frame, and those
    pages come from memory, a wait for the CPU rasterizer, until step 2's second part.
+   *Step 2, second part (the CPU rasterizer off):* the default with `--gs-backend gpu`
+   (`IMOQ_GPU_RASTER_OFF=0` shadows as before). GS memory gets the GPU's drawing only when
+   something reads it: each page also has the generation memory holds (a depth target can own a
+   page's Z), and before a texture decode, a CLUT load, a direct-colour read or a transfer reads
+   memory, the blocks the GPU drew there are read back (downloaded, stored in GS memory's layout).
+   A 32-bit texture whose pages the GPU wrote is built on the GPU instead, from the targets that
+   drew them (Z converted, `shaders/color_from_depth.frag`). Pages a primitive replaces whole
+   (an opaque sprite or triangle covering them) aren't loaded first; a 32-bit upload into part of
+   a page the GPU drew makes it mixed (the upload's words in memory, the rest on the GPU), merged
+   only if something needs it; reads are checked per 256-byte block the GPU drew. A game that
+   stops swapping buffers (a loading screen) has the GPU's frame snapshotted every other field.
+   Town and the event match the CPU frames as with the shadow; a town on Windows runs at 30 game
+   fps with the GS parse thread about 70% busy, the displayed frame's read-back (about 2.7 ms a
+   swap, a wait for the GPU) the largest cost left.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

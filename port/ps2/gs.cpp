@@ -27,6 +27,8 @@
 #include <functional>
 #include <array>
 #include <atomic>
+#include <bitset>
+#include <unordered_map>
 #include <x86intrin.h>
 #include <map>
 #include <memory>
@@ -305,6 +307,9 @@ GS_INLINE bool my_rows(int y0, int y1)
 
 void flush_batch();
 void sync_pages(const PageSet& pages, bool writing);
+void gpu_sync(const PageSet& pages);
+BlockSet g_gpu_blocks; // 256-byte blocks the GPU drew that memory may lack (the CPU rasterizer off)
+void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
 
 // Inline local-memory access for the formats render targets and direct textures use:
 // the element index of (x, y) (words for 32/24-bit, halfwords for 16-bit), then loads and
@@ -427,6 +432,7 @@ uint64_t g_decode_ids;
 // order (see "Primitive batch" below).
 struct Batch;
 uint64_t current_batch_id();
+void submit_batch();
 bool batch_done(uint64_t id);
 void retire_texels(Texels&& texels);
 uint64_t submit_op(const PageSet& writes, const PageSet& reads, std::function<void()> fn);
@@ -508,6 +514,11 @@ const uint32_t* texture_lookup(const Ctx& c)
     uint32_t cols = std::min((w + pw - 1) / pw, stride);
     uint32_t npages = std::min<uint32_t>(kPages, (rows - 1) * stride + cols + 1);
     uint32_t first = (c.tbp / 32) % kPages;
+    if (gpu::active() && gpu::raster_off()) { // what the GPU drew there, read back first
+        PageSet pages; // (exactly the texture's: the cache's page range reaches one past it)
+        rect_pages(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, pages);
+        gpu_sync(pages);
+    }
 
     g_tex_clock++;
     TexEntry* victim = &g_tex_cache[0];
@@ -1543,6 +1554,7 @@ struct PendingPages {
 std::deque<PendingPages> g_pending;
 constexpr size_t kMaxQueued = 256;
 std::atomic<int> g_vsyncs_since_submit { 0 };
+std::atomic<int> g_vsyncs_since_swap { 0 }; // (the GPU drawing alone: a game that stopped swapping)
 uint64_t g_display_job; // batch that draws the frame on display (0: none pending)
 double g_wait_ms;       // time callers spent waiting for the rasterizer, for dump_stats
 
@@ -1588,6 +1600,9 @@ void wait_batch(uint64_t id)
 {
     if (!g_pool || g_pool->done_id >= id) {
         return;
+    }
+    if (id >= current_batch_id()) {
+        submit_batch(); // the batch still filling: it runs once submitted
     }
     auto t0 = std::chrono::steady_clock::now();
     g_pool->wait_for(id);
@@ -1923,6 +1938,17 @@ void enqueue(const Ctx& c, int prim, const Vertex* v)
                 v[0].x >> 4, v[0].y >> 4, v[0].z, v[0].q, v[0].s, v[0].t, v[1].x >> 4, v[1].y >> 4, v[1].z, v[1].q, v[2].x >> 4, v[2].y >> 4, v[2].z, v[2].q);
         }
     }
+    if (gpu::active() && gpu::raster_off()) {
+        // The GPU draws it alone: only the pages it writes are noted (the texture cache).
+        touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
+        rect_blocks(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+        if (c.zte && !c.zmsk) {
+            touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
+            rect_blocks(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+        }
+        ps2::perf::add(ps2::perf::counters().prims, 1);
+        return;
+    }
     if (g_cur_target) {
         uint64_t area = static_cast<uint64_t>(x1 - x0 + 1) * static_cast<uint64_t>(y1 - y0 + 1);
         g_cur_target->pixels += area; // bounding box, an upper bound
@@ -2207,7 +2233,106 @@ namespace {
 
 // The GPU renderer's view of GS memory (gs_gpu.h: a render target's start), once the queued
 // work has landed.
-uint64_t g_gpu_decode_waits, g_gpu_direct_reads, g_gpu_fills; // for dump_stats
+uint64_t g_gpu_decode_waits, g_gpu_direct_reads, g_gpu_fills, g_gpu_syncs; // for dump_stats
+
+// What the GPU drew, written into GS memory (gpu::set_store): a page read back.
+// Words uploads wrote into pages the GPU drew (gpu::page_patch), by page: kept when the page is
+// read back (they're newer than the GPU's drawing there).
+std::unordered_map<uint32_t, std::bitset<2048>> g_upload_words;
+PageSet g_patched; // the current transfer's patched pages (memory doesn't have them whole)
+
+void gpu_store(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, const uint32_t* px, bool keep_uploaded)
+{
+    const std::bitset<2048>* keep = nullptr;
+    auto it = g_upload_words.find(bp / 32 % kPages);
+    if (keep_uploaded && it != g_upload_words.end()) {
+        keep = &it->second;
+    }
+    bool b32 = psm == PSMCT32 || psm == PSMCT24 || psm == PSMZ32 || psm == PSMZ24;
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            if (keep && b32 && (*keep)[pixel_index(psm, bp, bw, static_cast<uint32_t>(x), static_cast<uint32_t>(y)) & 2047]) {
+                continue;
+            }
+            write_pixel(psm, bp, bw, static_cast<uint32_t>(x), static_cast<uint32_t>(y), px[static_cast<size_t>(y) * w + x]);
+        }
+    }
+    if (it != g_upload_words.end()) {
+        g_upload_words.erase(it);
+    }
+}
+
+// The CPU rasterizer off (gpu::raster_off): before something reads GS memory, the pages the GPU
+// drew there are read back (queued operations writing them land first).
+void gpu_sync(const PageSet& pages)
+{
+    if (!gpu::active() || !gpu::raster_off()) {
+        return;
+    }
+    std::vector<uint32_t> stale;
+    for (uint32_t pg = 0; pg < pages.size(); pg++) {
+        if (pages[pg] && gpu::memory_stale(pg)) {
+            stale.push_back(pg);
+        }
+    }
+    if (stale.empty()) {
+        return;
+    }
+    PageSet ps;
+    for (uint32_t pg : stale) {
+        ps.set(pg);
+    }
+    sync_pages(ps, true);
+    gpu::sync_memory(stale);
+    for (uint32_t pg : stale) {
+        for (uint32_t b = pg * 32; b < pg * 32 + 32; b++) {
+            g_gpu_blocks.reset(b);
+        }
+    }
+    g_gpu_syncs += stale.size();
+}
+
+void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
+{
+    if (!gpu::active() || !gpu::raster_off()) {
+        return;
+    }
+    PageSet pages;
+    {
+        // Only pages where the read meets blocks the GPU drew (a CLUT beside an offscreen
+        // buffer in the same page needn't wait for it).
+        thread_local std::vector<uint32_t> blocks;
+        rect_block_list(psm, bp, bw, x0, y0, x1, y1, blocks);
+        for (uint32_t b : blocks) {
+            if (g_gpu_blocks[b]) {
+                pages.set((b / 32) % kPages);
+            }
+        }
+    }
+    // A read wholly of words uploads wrote into a mixed page (a CLUT just uploaded there)
+    // needn't merge the page.
+    bool b32 = psm == PSMCT32 || psm == PSMCT24 || psm == PSMZ32 || psm == PSMZ24;
+    if (b32 && !g_upload_words.empty() && static_cast<long>(x1 - x0 + 1) * (y1 - y0 + 1) <= 4096) {
+        PageSet uploaded_only;
+        for (uint32_t pg = 0; pg < pages.size(); pg++) {
+            if (pages[pg] && g_upload_words.count(pg)) {
+                uploaded_only.set(pg);
+            }
+        }
+        for (int y = y0; y <= y1 && uploaded_only.any(); y++) {
+            for (int x = x0; x <= x1; x++) {
+                uint32_t i = pixel_index(psm, bp, bw, static_cast<uint32_t>(x & 2047), static_cast<uint32_t>(y & 2047));
+                uint32_t pg = (i >> 11) % kPages;
+                if (uploaded_only[pg] && !g_upload_words[pg][i & 2047]) {
+                    uploaded_only.reset(pg);
+                }
+            }
+        }
+        pages &= ~uploaded_only;
+    }
+    gpu_sync(pages);
+}
+
 void gpu_fill(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* out)
 {
     g_gpu_fills++;
@@ -2227,8 +2352,19 @@ void gpu_fill(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* ou
 // The GPU renderer (gs_gpu.h) gets each primitive queued: the state resolved, the texture as
 // its texels (the decode cache's, waited for; direct-color formats read from memory, once the
 // queued work has landed).
+uint64_t g_gpu_prim_ns; // gpu_prim's time (dump_stats)
 void gpu_prim(const Ctx& c, int prim, const Vertex* v)
 {
+    auto t0_ = std::chrono::steady_clock::now();
+    struct Done {
+        std::chrono::steady_clock::time_point t0;
+        ~Done()
+        {
+            uint64_t ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+            g_gpu_prim_ns += ns;
+            ps2::perf::add(ps2::perf::counters().gpu_ns, ns);
+        }
+    } done_ { t0_ };
     gpu::State s {};
     s.iip = c.iip;
     s.tme = c.tme;
@@ -2298,7 +2434,7 @@ void gpu_prim(const Ctx& c, int prim, const Vertex* v)
             s.texels = c.tex;
         }
         else if (gpu::samples_target(s)) {
-            // (the GPU samples its own render target)
+            s.from_target = true; // (the GPU reads it from its targets)
         }
         else {
             // Direct colors, read from memory once queued drawing lands: kept by the texture's
@@ -2340,6 +2476,7 @@ void gpu_prim(const Ctx& c, int prim, const Vertex* v)
             }
             if (!hit) {
                 g_gpu_direct_reads++;
+                gpu_sync_rect(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1);
                 flush_batch();
                 wait_batch(last_submitted());
                 direct.resize(static_cast<size_t>(w) * h);
@@ -2392,6 +2529,7 @@ void reset()
         pgs::init();
         if (gpu::init()) {
             gpu::set_fill(gpu_fill);
+            gpu::set_store(gpu_store);
         }
     }
     flush_batch();
@@ -2466,6 +2604,9 @@ void queue_display_snapshot()
         }
     });
     g_snap_latest = slot;
+    if (gpu::active() && gpu::raster_off()) {
+        submit_batch(); // (no primitives fill batches now: the read-out would wait for it forever)
+    }
 }
 
 namespace {
@@ -2486,6 +2627,7 @@ void write_priv_now(int reg, uint64_t value)
         __atomic_store_n(&g_priv[reg], value, __ATOMIC_RELAXED); // CSR is also set by vsync() without the lock
     }
     if (swap) {
+        g_vsyncs_since_swap = 0;
         queue_display_snapshot();
     }
 }
@@ -2576,6 +2718,18 @@ void submit_upload()
 void load_clut_ordered(uint64_t tex0)
 {
     uint64_t texclut = g_regs[R_TEXCLUT];
+    if (gpu::active() && gpu::raster_off() && bits(tex0, 61, 3) != 0) { // a CLUT load: the GPU's drawing there read back first
+        uint32_t ccbp = static_cast<uint32_t>(bits(tex0, 37, 14));
+        bool ct8 = bits(tex0, 20, 6) == PSMT8 || bits(tex0, 20, 6) == PSMT8H;
+        uint32_t ccpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
+        if (bits(tex0, 55, 1)) {
+            int cx = static_cast<int>(bits(texclut, 6, 6)) * 16, cy = static_cast<int>(bits(texclut, 12, 10));
+            gpu_sync_rect(ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cx, cy, cx + (ct8 ? 255 : 15), cy);
+        }
+        else {
+            gpu_sync_rect((ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, 1, 0, 0, ct8 ? 15 : 7, ct8 ? 15 : 1);
+        }
+    }
     if (nothing_queued()) {
         clut_load(tex0, texclut);
         return;
@@ -2740,10 +2894,18 @@ void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_
 }
 
 // Tells the GPU renderer which pages a transfer writes (its targets over them reload).
-void gpu_written(const PageSet& pages)
+void gpu_written(const PageSet& written)
 {
+    PageSet pages = written & ~g_patched; // (patched pages stay the GPU's, mixed)
     if (!gpu::active() || !pages.any()) {
         return;
+    }
+    for (uint32_t pg = 0; pg < pages.size(); pg++) {
+        if (pages[pg]) {
+            for (uint32_t b = pg * 32; b < pg * 32 + 32; b++) {
+                g_gpu_blocks.reset(b); // (memory has the page again)
+            }
+        }
     }
     uint32_t first = 0, last = 0;
     for (uint32_t i = 0; i < pages.size(); i++) {
@@ -2859,6 +3021,62 @@ void write_reg(int addr, uint64_t value)
             return;
         }
         flush_if_transfer_drawn(static_cast<uint32_t>(bits(value, 0, 2)));
+        g_patched.reset();
+        if (gpu::active() && gpu::raster_off()) {
+            // What the GPU drew where the transfer reads, or where it writes part of a page, read
+            // back first (a page it covers whole needn't be).
+            uint64_t bb = g_regs[R_BITBLTBUF], tp = g_regs[R_TRXPOS], tr = g_regs[R_TRXREG];
+            int w = static_cast<int>(bits(tr, 0, 12)), h = static_cast<int>(bits(tr, 32, 12));
+            uint32_t dir = static_cast<uint32_t>(bits(value, 0, 2));
+            if (w && h && dir != 0) {
+                int sx = static_cast<int>(bits(tp, 0, 11)), sy = static_cast<int>(bits(tp, 16, 11));
+                gpu_sync_rect(static_cast<uint32_t>(bits(bb, 24, 6)), static_cast<uint32_t>(bits(bb, 0, 14)), static_cast<uint32_t>(bits(bb, 16, 6)), sx, sy, sx + w - 1, sy + h - 1);
+            }
+            if (w && h && dir != 1) {
+                uint32_t dpsm = static_cast<uint32_t>(bits(bb, 56, 6)), dbp = static_cast<uint32_t>(bits(bb, 32, 14)), dbw = static_cast<uint32_t>(bits(bb, 48, 6));
+                int dx = static_cast<int>(bits(tp, 32, 11)), dy = static_cast<int>(bits(tp, 48, 11));
+                int bpp = transfer_bpp(dpsm);
+                bool high = dpsm == PSMT8H || dpsm == PSMT4HL || dpsm == PSMT4HH;
+                int pw = (bpp >= 16 || high) ? 64 : 128;
+                int ph = (bpp == 32 || bpp == 24 || high) ? 32 : bpp == 4 ? 128 : 64;
+                PageSet all, whole;
+                rect_pages(dpsm, dbp, dbw, dx, dy, dx + w - 1, dy + h - 1, all);
+                int ix0 = (dx + pw - 1) / pw * pw, iy0 = (dy + ph - 1) / ph * ph, ix1 = (dx + w) / pw * pw - 1, iy1 = (dy + h) / ph * ph - 1;
+                if (ix0 <= ix1 && iy0 <= iy1) {
+                    rect_pages(dpsm, dbp, dbw, ix0, iy0, ix1, iy1, whole);
+                }
+                // A 32-bit upload into part of a page a 32-bit target drew: the page goes mixed
+                // (its words noted) rather than read back now.
+                bool b32 = dpsm == PSMCT32 || dpsm == PSMCT24 || dpsm == PSMZ32 || dpsm == PSMZ24;
+                PageSet part = all & ~whole;
+                if (b32 && dir == 0) {
+                    for (uint32_t pg = 0; pg < part.size(); pg++) {
+                        if (part[pg] && gpu::memory_stale(pg)) {
+                            int r = gpu::page_patch(pg);
+                            if (r) {
+                                g_patched.set(pg);
+                                if (r == 1) {
+                                    g_upload_words.erase(pg);
+                                }
+                            }
+                        }
+                    }
+                    if (g_patched.any()) {
+                        for (int y = 0; y < h; y++) {
+                            for (int x = 0; x < w; x++) {
+                                uint32_t i = pixel_index(dpsm, dbp, dbw, static_cast<uint32_t>((dx + x) & 2047), static_cast<uint32_t>((dy + y) & 2047));
+                                uint32_t pg = (i >> 11) % kPages;
+                                if (g_patched[pg]) {
+                                    g_upload_words[pg].set(i & 2047);
+                                }
+                            }
+                        }
+                    }
+                    all &= ~g_patched;
+                }
+                gpu_sync(all & ~whole);
+            }
+        }
         if (gpu::active() && bits(value, 0, 2) != 1) { // an upload, or a local copy: what it writes
             uint64_t bb = g_regs[R_BITBLTBUF], tp = g_regs[R_TRXPOS], tr = g_regs[R_TRXREG];
             int w = static_cast<int>(bits(tr, 0, 12)), h = static_cast<int>(bits(tr, 32, 12));
@@ -3108,7 +3326,7 @@ bool gif_kick_step_now(uint32_t qwc)
 // queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
 namespace {
 
-enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC };
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT };
 struct ParseCmd {
     Cmd type;
     int arg = 0;      // path, or privileged register
@@ -3162,6 +3380,12 @@ void parse_run(ParseCmd& c)
     case Cmd::PRIV:
         write_priv_now(c.arg, c.value);
         break;
+    case Cmd::GPU_SNAPSHOT: {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        queue_display_snapshot();
+        break;
+    }
     case Cmd::CAPTURE_VSYNC: {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
@@ -3804,6 +4028,19 @@ void vsync()
     else if (g_capture || capture_pending() || pgs::active()) {
         parse_push(Cmd::CAPTURE_VSYNC, 0, 0, nullptr, 0); // in order with the packets
     }
+    // The GPU drawing alone, a game that doesn't swap buffers (a loading screen) gets its
+    // drawing shown through a snapshot each field: GS memory lacks it.
+    int since_swap = ++g_vsyncs_since_swap;
+    if (gpu::active() && gpu::raster_off() && since_swap >= 4 && since_swap % 2 == 0) {
+        if (sync_parse() || g_replaying) {
+            ps2::HostAllocScope host_alloc;
+            std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+            queue_display_snapshot();
+        }
+        else {
+            parse_push(Cmd::GPU_SNAPSHOT, 0, 0, nullptr, 0);
+        }
+    }
 }
 
 int field_flip()
@@ -3884,7 +4121,7 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
             return false; // the parse thread holds it through a long command: show the last image
         }
         // A game that doesn't swap buffers still gets its drawing shown after a few fields.
-        bool stalled = g_vsyncs_since_submit >= 2;
+        bool stalled = g_vsyncs_since_submit >= 2 && !(gpu::active() && gpu::raster_off()); // (raster off: vsync() snapshots instead)
         if (stalled) {
             submit_batch();
             g_display_job = last_submitted();
@@ -3977,8 +4214,9 @@ void dump_stats()
 {
     gpu::dump_stats();
     if (gpu::active()) {
-        ps2_log("[gpu] waits in gs.cpp: %llu for texture decodes, %llu direct-color texture reads, %llu target fills", static_cast<unsigned long long>(g_gpu_decode_waits),
-            static_cast<unsigned long long>(g_gpu_direct_reads), static_cast<unsigned long long>(g_gpu_fills));
+        ps2_log("[gpu] gs.cpp's gpu_prim: %.0f ms", g_gpu_prim_ns / 1e6);
+        ps2_log("[gpu] waits in gs.cpp: %llu for texture decodes, %llu direct-color texture reads, %llu target fills, %llu pages synced to memory", static_cast<unsigned long long>(g_gpu_decode_waits),
+            static_cast<unsigned long long>(g_gpu_direct_reads), static_cast<unsigned long long>(g_gpu_fills), static_cast<unsigned long long>(g_gpu_syncs));
     }
     parse_drain();
     ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's

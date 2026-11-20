@@ -1,8 +1,9 @@
 // The GPU renderer (docs/modernization.md, milestone 5 stage 2): SDL_GPU draws the primitives
-// gs.cpp queues, into a render target per frame buffer. Step 1, shadow: gs.cpp's rasterizer keeps
-// drawing too (GS memory stays exact for what reads it back), and at each buffer swap the
-// displayed buffer is read back from the GPU into the display snapshot, so the read-out and the
-// screenshots show the GPU's frame. IMOQ_GS_BACKEND=gpu (--gs-backend gpu).
+// gs.cpp parses, into a render target per frame buffer, and gs.cpp's CPU rasterizer is off (or,
+// IMOQ_GPU_RASTER_OFF=0, draws too: shadowing). GS memory's pages are tracked (who wrote them
+// last): what reads GS memory gets the GPU's drawing read back first, and at each buffer swap the
+// displayed buffer is read back into the display snapshot, so the read-out and the screenshots
+// are unchanged code. IMOQ_GS_BACKEND=gpu (--gs-backend gpu).
 //
 // All calls come from the thread that runs GS commands, in order.
 #pragma once
@@ -42,6 +43,7 @@ struct State {
     bool bilinear;
     uint32_t fogcol;
     const uint32_t* texels; // the texture as A8B8G8R8, (1 << tw) x (1 << th); read during the call
+    bool from_target;       // samples_target said yes: the GPU reads the texture from its targets
     uint64_t tex_key;       // names these texels (gs.cpp's decode), 0 when unnamed; texels may be
                             // null when has_texture(tex_key)
 };
@@ -62,6 +64,24 @@ bool active();
 using FillFn = void (*)(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* out);
 void set_fill(FillFn fn);
 
+// Writes `w` x `h` pixels of a buffer (raw values in its format) into GS memory: what the GPU
+// drew, read back for what reads GS memory (gs.cpp).
+// keep_uploaded: a page an upload wrote part of since (page_patch) keeps those words.
+using StoreFn = void (*)(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, const uint32_t* px, bool keep_uploaded);
+void set_store(StoreFn fn);
+
+// The CPU rasterizer doesn't draw (unless IMOQ_GPU_RASTER_OFF=0, shadowing): GS memory gets what
+// the GPU drew only when something reads it (memory_stale, sync_memory).
+bool raster_off();
+// Whether GS memory lacks what the GPU drew into this 8 KB page.
+bool memory_stale(uint32_t page);
+// Reads those pages back from the GPU into GS memory (a wait for the GPU).
+void sync_memory(const std::vector<uint32_t>& pages);
+// An upload is about to write part of a page a target drew (32-bit both), which memory lacks: the
+// page becomes mixed (the upload's words in memory, the rest on the GPU), merged only when
+// something needs it. 0: not possible (read it back first), 1: newly mixed, 2: mixed already.
+int page_patch(uint32_t page);
+
 // A primitive (gs.cpp's Prim: 0 point .. 6 sprite) with its vertices (1, 2 or 3).
 void prim(const State& s, int type, const Vtx* v);
 
@@ -75,5 +95,15 @@ bool read_frame(uint32_t bp, uint32_t bw, int w, int h, std::vector<uint32_t>& o
 
 // Counters for dump_stats.
 void dump_stats();
+
+// Totals since start, for the overlay (any thread). False when the renderer is off.
+struct Stats {
+    const char* driver;
+    bool raster_off;
+    uint64_t prims, flushes, tex_uploads;
+    uint64_t pages_from_memory, pages_copied, pages_read_back, conversions, snapshots;
+    uint64_t read_frame_ns; // the displayed frame read back at each swap
+};
+bool stats(Stats& out);
 
 } // namespace gs::gpu

@@ -4,6 +4,9 @@
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -25,6 +28,28 @@ bool active()
 }
 void set_fill(FillFn)
 {
+}
+void set_store(StoreFn)
+{
+}
+bool raster_off()
+{
+    return false;
+}
+bool stats(Stats&)
+{
+    return false;
+}
+bool memory_stale(uint32_t)
+{
+    return false;
+}
+void sync_memory(const std::vector<uint32_t>&)
+{
+}
+int page_patch(uint32_t)
+{
+    return 0;
 }
 void prim(const State&, int, const Vtx*)
 {
@@ -59,6 +84,7 @@ void dump_stats()
 #include <memory>
 #include <unordered_map>
 
+#include "color_from_depth_frag.h"
 #include "depth_from_color_frag.h"
 #include "fullscreen_vert.h"
 #include "gs_frag.h"
@@ -128,6 +154,7 @@ struct Draw {
     SDL_GPUTexture* copy_to = nullptr;
     int sx = 0, sy = 0, dx = 0, dy = 0, cw = 0, ch = 0;
     Target* depth_src = nullptr; // a conversion rather than a draw: depth from this colour target
+    Depth* color_src = nullptr;  // or a target's page from a depth target's: target's (dx, dy) from (sx, sy)
 };
 
 struct Upload {
@@ -157,6 +184,7 @@ FillFn g_fill;
 SDL_GPUShader* g_vs;
 SDL_GPUShader* g_fs;
 SDL_GPUGraphicsPipeline* g_depth_conv; // depth_from_color.frag
+SDL_GPUGraphicsPipeline* g_color_conv; // color_from_depth.frag
 SDL_GPUSampler* g_sampler;
 Texture g_dummy_tex;
 std::map<uint64_t, std::unique_ptr<Target>> g_targets; // by bp | bw << 32
@@ -165,6 +193,13 @@ std::map<uint64_t, std::unique_ptr<Target>> g_targets; // by bp | bw << 32
 constexpr uint32_t kGsPages = 512;
 uint32_t g_page_gen[kGsPages];
 Target* g_page_owner[kGsPages];
+Depth* g_page_depth[kGsPages];   // the depth target that wrote its Z last (the owner then null)
+uint32_t g_page_mem_gen[kGsPages]; // the generation GS memory holds (== g_page_gen: current)
+bool g_page_shared[kGsPages];      // copied from its writer since (another target, a conversion, memory)
+bool g_page_mixed[kGsPages];       // an upload wrote part of it over the owner's drawing (page_patch)
+bool g_raster_off;                 // IMOQ_GPU_RASTER_OFF: the CPU rasterizer doesn't draw
+StoreFn g_store;
+const char* g_driver = "";
 std::map<uint64_t, std::unique_ptr<Depth>> g_depths;   // by zbp | bw << 32
 std::unordered_map<uint64_t, std::unique_ptr<Texture>> g_textures; // by contents
 std::unordered_map<uint64_t, uint64_t> g_tex_names;                // State::tex_key -> contents hash
@@ -183,8 +218,21 @@ uint64_t g_frame;
 // Counters.
 int g_snap_tol = std::getenv("IMOQ_GPU_SNAPCHECK_TOL") ? std::atoi(std::getenv("IMOQ_GPU_SNAPCHECK_TOL")) : 8;
 std::map<std::string, std::array<uint64_t, 2>> g_snap_checks; // IMOQ_GPU_SNAPCHECK: snapshots checked, differing
-uint64_t g_page_copies; // pages a target took from another target over the same memory
-uint64_t g_prims, g_flushes, g_tex_uploads, g_target_loads, g_snapshots, g_depth_loads, g_depth_converts;
+// Time spent (IMOQ_GPU_TIMES=1, dump_stats): 0 prim, 1 ensure, 2 flush, 3 sync_pages, 4 samples_target, 5 read_frame.
+std::atomic<uint64_t> g_time_ns[6]; // (read by the overlay: atomics)
+struct Timed {
+    int which;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    explicit Timed(int w) : which(w) {}
+    ~Timed() { g_time_ns[which] += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()); }
+};
+// Counters (dump_stats, and the overlay through stats(): atomics).
+std::atomic<uint64_t> g_page_copies;       // pages a target took from another target over the same memory
+std::atomic<uint64_t> g_pages_overwritten; // pages a primitive replaced whole, not loaded
+std::atomic<uint64_t> g_pages_patched;     // pages an upload wrote part of, merged later if at all
+std::atomic<uint64_t> g_pages_synced;      // pages read back into GS memory
+std::atomic<uint64_t> g_page_converts;     // target pages converted from a depth target's Z
+std::atomic<uint64_t> g_prims, g_flushes, g_tex_uploads, g_target_loads, g_snapshots, g_depth_loads, g_depth_converts;
 uint64_t g_unsupported[8]; // DATE, SCANMSK, blend approximations, partial FBMSK, C = Ad, factor > 1, lines/points
 
 void say_once(int what, const char* msg)
@@ -482,11 +530,112 @@ bool page_current(const Target& t, uint32_t pg)
     return n < t.seen.size() && t.seen[n] == g_page_gen[pg];
 }
 
+void download_regions(SDL_GPUTexture* tex, const std::vector<SDL_Rect>& rects, std::vector<std::vector<uint32_t>>& out);
+double z_scale(uint32_t zpsm);
+
+// GS memory brought up to date for these pages: the ones a target or a depth target wrote last
+// are read back from the GPU (a wait for it) and stored in GS memory's layout.
+void sync_pages(const std::vector<uint32_t>& pages)
+{
+    Timed timed_(3);
+    struct Item {
+        uint32_t pg;
+        Target* t;
+        Depth* d;
+        SDL_Rect r;
+    };
+    std::vector<Item> items;
+    for (uint32_t pg : pages) {
+        pg %= kGsPages;
+        if (g_page_mem_gen[pg] == g_page_gen[pg]) {
+            continue;
+        }
+        Item it { pg, g_page_owner[pg], g_page_depth[pg], {} };
+        if (it.t && it.t->tex && (page_current(*it.t, pg) || g_page_mixed[pg])) {
+            uint32_t n = (pg + kGsPages - it.t->bp / 32 % kGsPages) % kGsPages, bw = std::max(it.t->bw, 1u), ph = page_rows(it.t->psm);
+            it.r = { static_cast<int>(n % bw * 64), static_cast<int>(n / bw * ph), 64, static_cast<int>(ph) };
+            it.d = nullptr;
+        }
+        else if (it.d && it.d->tex && !it.d->stale) {
+            uint32_t n = (pg + kGsPages - it.d->bp / 32 % kGsPages) % kGsPages, bw = std::max(it.d->bw, 1u), ph = page_rows(it.d->psm);
+            it.r = { static_cast<int>(n % bw * 64), static_cast<int>(n / bw * ph), 64, static_cast<int>(ph) };
+            it.t = nullptr;
+            if (it.r.y + it.r.h > kTargetHeight) {
+                g_page_mem_gen[pg] = g_page_gen[pg];
+                continue;
+            }
+        }
+        else {
+            g_page_mem_gen[pg] = g_page_gen[pg]; // nothing on the GPU has it: memory is what there is
+            continue;
+        }
+        items.push_back(it);
+    }
+    if (items.empty() || !g_store) {
+        return;
+    }
+    flush();
+    // Grouped by surface, one download each.
+    for (size_t i = 0; i < items.size();) {
+        size_t j = i;
+        std::vector<SDL_Rect> rects;
+        while (j < items.size() && items[j].t == items[i].t && items[j].d == items[i].d) {
+            rects.push_back(items[j].r);
+            j++;
+        }
+        std::vector<std::vector<uint32_t>> px;
+        download_regions(items[i].t ? items[i].t->tex : items[i].d->tex, rects, px);
+        for (size_t k = i; k < j; k++) {
+            const Item& it = items[k];
+            std::vector<uint32_t>& v = px[k - i];
+            uint32_t psm;
+            if (it.t) {
+                psm = it.t->psm;
+                if (psm == 2 || psm == 0xa || psm == 0x32 || psm == 0x3a) { // 16-bit: back to 5:5:5:1
+                    for (uint32_t& c : v) {
+                        c = ((c >> 3) & 0x1f) | (((c >> 11) & 0x1f) << 5) | (((c >> 19) & 0x1f) << 10) | ((c >> 31) << 15);
+                    }
+                }
+            }
+            else {
+                psm = it.d->psm;
+                double zs = z_scale(psm);
+                double zmax = psm == 0x30 ? 4294967295.0 : psm == 0x31 ? 16777215.0 : 65535.0;
+                for (uint32_t& c : v) {
+                    float f;
+                    std::memcpy(&f, &c, 4);
+                    c = static_cast<uint32_t>(std::clamp(std::round(static_cast<double>(f) / zs), 0.0, zmax));
+                }
+            }
+            g_store(psm, it.pg * 32, 1, it.r.w, it.r.h, v.data(), g_page_mixed[it.pg]); // the page alone, as a buffer one page wide
+            if (g_page_mixed[it.pg]) { // merged: memory has it all now, the target lacks the upload
+                g_page_mixed[it.pg] = false;
+                g_page_owner[it.pg] = nullptr;
+            }
+            g_page_mem_gen[it.pg] = g_page_gen[it.pg];
+            g_page_shared[it.pg] = true;
+            g_pages_synced++;
+        }
+        i = j;
+    }
+}
+
+// Whether a depth target holds page pg as the Z a colour target of format psm reads there.
+bool depth_page_usable(const Depth& d, uint32_t pg, uint32_t psm, uint32_t ph)
+{
+    if (!d.tex || d.stale || d.psm != psm || page_rows(d.psm) != ph) {
+        return false;
+    }
+    uint32_t nd = (pg + kGsPages - d.bp / 32 % kGsPages) % kGsPages, dbw = std::max(d.bw, 1u);
+    return nd / dbw * ph + ph <= static_cast<uint32_t>(kTargetHeight);
+}
+
 // Brings rows y0..y1 of a target up to date, page by page: a page another target drew last is
 // copied from it on the GPU (in drawing order), one a transfer or the CPU rasterizer wrote is
 // read from memory (after the CPU rasterizer's queued work: a wait).
 void ensure(Target* t, int y0, int y1)
 {
+    Timed timed_(1);
     if (!t->tex) {
         return;
     }
@@ -520,7 +669,29 @@ void ensure(Target* t, int y0, int y1)
                 cp.ch = static_cast<int>(ph);
                 g_draws.push_back(cp);
                 t->seen[n] = g_page_gen[pg];
+                t->version++; // (its snapshots are behind)
+                g_page_shared[pg] = true;
                 g_page_copies++;
+            }
+            else if (!o && g_page_depth[pg] && g_color_conv && depth_page_usable(*g_page_depth[pg], pg, t->psm, ph)) {
+                // Z a depth target wrote: converted into the target's page on the GPU.
+                Depth* dd = g_page_depth[pg];
+                uint32_t nd = (pg + kGsPages - dd->bp / 32 % kGsPages) % kGsPages, dbw = std::max(dd->bw, 1u);
+                emit_batch();
+                Draw cv {};
+                cv.color_src = dd;
+                cv.target = t;
+                cv.sx = static_cast<int>(nd % dbw * 64);
+                cv.sy = static_cast<int>(nd / dbw * ph);
+                cv.dx = static_cast<int>(c * 64);
+                cv.dy = static_cast<int>(r * ph);
+                cv.cw = 64;
+                cv.ch = static_cast<int>(ph);
+                g_draws.push_back(cv);
+                t->seen[n] = g_page_gen[pg];
+                t->version++;
+                g_page_shared[pg] = true;
+                g_page_converts++;
             }
             else {
                 from_memory.push_back(n);
@@ -529,6 +700,13 @@ void ensure(Target* t, int y0, int y1)
     }
     if (from_memory.empty() || !g_fill) {
         return;
+    }
+    if (g_raster_off) {
+        std::vector<uint32_t> pgs;
+        for (size_t n : from_memory) {
+            pgs.push_back(target_page(*t, n));
+        }
+        sync_pages(pgs); // (Z a depth target wrote, which memory lacks)
     }
     flush();
     std::vector<uint32_t> px(static_cast<size_t>(64) * ph);
@@ -541,7 +719,62 @@ void ensure(Target* t, int y0, int y1)
         t->seen[n] = g_page_gen[pg];
     }
     upload_pages(t->tex, 64, static_cast<int>(ph), ups);
+    t->version++;
     g_target_loads += ups.size();
+}
+
+// A primitive that writes every pixel it covers outright (no blending, alpha or depth test, or
+// write mask): the target's pages wholly inside it (a sprite's rectangle, a triangle's three
+// edges) are taken as current without loading them, since it replaces them.
+void overwritten(Target* t, const State& s, int type, const Vtx* v)
+{
+    bool opaque = !(s.abe) && !(s.ate && s.atst != 1) && !(s.zte && s.ztst != 1) && s.fbmsk == 0 && !s.date && s.scanmsk < 2;
+    if (!opaque || (type != 6 && type < 3)) {
+        return;
+    }
+    uint32_t ph = page_rows(t->psm), bw = std::max(t->bw, 1u);
+    // Pixel centres are integer positions (the GS samples there); a tile is covered when the
+    // primitive covers its four corner pixels and lies in the scissor.
+    auto inside = [&](int px, int py) {
+        if (px < s.scx0 || px > s.scx1 || py < s.scy0 || py > s.scy1) {
+            return false;
+        }
+        int x = px * 16, y = py * 16;
+        if (type == 6) {
+            int x0 = std::min(v[0].x, v[1].x), x1 = std::max(v[0].x, v[1].x), y0 = std::min(v[0].y, v[1].y), y1 = std::max(v[0].y, v[1].y);
+            return x >= x0 && x < x1 && y >= y0 && y < y1;
+        }
+        long long e[3];
+        for (int i = 0; i < 3; i++) {
+            const Vtx& a = v[i];
+            const Vtx& b = v[(i + 1) % 3];
+            e[i] = static_cast<long long>(b.x - a.x) * (y - a.y) - static_cast<long long>(b.y - a.y) * (x - a.x);
+        }
+        // (strictly inside: an edge pixel may go to the neighbouring triangle)
+        return (e[0] > 0 && e[1] > 0 && e[2] > 0) || (e[0] < 0 && e[1] < 0 && e[2] < 0);
+    };
+    int nv = type == 6 ? 2 : 3;
+    int by0 = v[0].y >> 4, by1 = v[0].y >> 4, bx0 = v[0].x >> 4, bx1 = v[0].x >> 4;
+    for (int i = 1; i < nv; i++) {
+        by0 = std::min(by0, v[i].y >> 4);
+        by1 = std::max(by1, v[i].y >> 4);
+        bx0 = std::min(bx0, v[i].x >> 4);
+        bx1 = std::max(bx1, v[i].x >> 4);
+    }
+    by0 = std::max(by0, 0);
+    bx0 = std::max(bx0, 0);
+    by1 = std::min(by1, t->h - 1);
+    bx1 = std::min(bx1, t->w - 1);
+    for (int r = by0 / static_cast<int>(ph); r <= by1 / static_cast<int>(ph); r++) {
+        for (int c = bx0 / 64; c <= bx1 / 64 && c < static_cast<int>(bw); c++) {
+            int x0 = c * 64, y0 = r * static_cast<int>(ph), x1 = x0 + 63, y1 = y0 + static_cast<int>(ph) - 1;
+            if (inside(x0, y0) && inside(x1, y0) && inside(x0, y1) && inside(x1, y1)) {
+                size_t n = static_cast<size_t>(r) * bw + static_cast<size_t>(c);
+                t->seen[n] = g_page_gen[target_page(*t, n)];
+                g_pages_overwritten++;
+            }
+        }
+    }
 }
 
 // A primitive drew rows y0..y1 of a target: those pages are now its own.
@@ -552,10 +785,18 @@ void target_wrote(Target* t, int y0, int y1)
         for (uint32_t c = 0; c < bw; c++) {
             size_t n = static_cast<size_t>(r) * bw + c;
             uint32_t pg = target_page(*t, n);
-            if (g_page_owner[pg] != t || t->seen[n] != g_page_gen[pg]) {
+            // A new generation unless it's this target's already and nothing took a copy since
+            // (whatever took one is behind now).
+            g_page_mixed[pg] = false; // (ensure merged it, or the primitive replaces it)
+            if (g_page_owner[pg] != t || t->seen[n] != g_page_gen[pg] || g_page_shared[pg]) {
+                g_page_shared[pg] = false;
                 g_page_gen[pg]++;
                 g_page_owner[pg] = t;
+                g_page_depth[pg] = nullptr;
                 t->seen[n] = g_page_gen[pg];
+                if (!g_raster_off) {
+                    g_page_mem_gen[pg] = g_page_gen[pg]; // (the CPU rasterizer draws it too)
+                }
             }
         }
     }
@@ -579,7 +820,7 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         d->bw = bw;
         d->psm = zpsm;
         d->w = static_cast<int>(std::max(bw, 1u) * 64);
-        d->tex = make_texture(d->w, kTargetHeight, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+        d->tex = make_texture(d->w, kTargetHeight, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     }
     if (d->stale && d->tex && g_depth_conv && d->loaded) {
         // Drawn as colour since (and no transfer over it): converted on the GPU, in order.
@@ -597,6 +838,14 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         }
     }
     if (d->stale && d->tex && g_fill) {
+        if (g_raster_off) {
+            std::vector<uint32_t> pgs;
+            uint32_t ph = page_rows(zpsm);
+            for (uint32_t n = 0; n < std::max(bw, 1u) * (kTargetHeight / ph); n++) {
+                pgs.push_back(zbp / 32 + n);
+            }
+            sync_pages(pgs); // (what the GPU drew there, which memory lacks)
+        }
         flush();
         d->loaded = true;
         d->psm = zpsm;
@@ -714,6 +963,60 @@ void batch_add(Target* t, Depth* d, Texture* tex, const SDL_Rect& sc, const Pass
     g_batch.count = count;
 }
 
+// Rectangles of a texture (a target's, a depth target's), 4 bytes a pixel, after everything
+// queued: one copy pass, then a wait for the GPU.
+void download_regions(SDL_GPUTexture* tex, const std::vector<SDL_Rect>& rects, std::vector<std::vector<uint32_t>>& out)
+{
+    flush();
+    uint32_t bytes = 0;
+    for (const SDL_Rect& r : rects) {
+        bytes += static_cast<uint32_t>(r.w * r.h * 4);
+    }
+    if (g_down_size < bytes) {
+        if (g_down) {
+            SDL_ReleaseGPUTransferBuffer(g_dev, g_down);
+        }
+        g_down_size = bytes;
+        SDL_GPUTransferBufferCreateInfo ti {};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        ti.size = g_down_size;
+        g_down = SDL_CreateGPUTransferBuffer(g_dev, &ti);
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
+    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
+    uint32_t off = 0;
+    for (const SDL_Rect& r : rects) {
+        SDL_GPUTextureRegion src {};
+        src.texture = tex;
+        src.x = static_cast<Uint32>(r.x);
+        src.y = static_cast<Uint32>(r.y);
+        src.w = static_cast<Uint32>(r.w);
+        src.h = static_cast<Uint32>(r.h);
+        src.d = 1;
+        SDL_GPUTextureTransferInfo dst {};
+        dst.transfer_buffer = g_down;
+        dst.offset = off;
+        dst.pixels_per_row = static_cast<Uint32>(r.w);
+        dst.rows_per_layer = static_cast<Uint32>(r.h);
+        SDL_DownloadFromGPUTexture(cp, &src, &dst);
+        off += static_cast<uint32_t>(r.w * r.h * 4);
+    }
+    SDL_EndGPUCopyPass(cp);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    SDL_WaitForGPUFences(g_dev, true, &fence, 1);
+    SDL_ReleaseGPUFence(g_dev, fence);
+    const uint8_t* p = static_cast<const uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, g_down, false));
+    out.resize(rects.size());
+    off = 0;
+    for (size_t i = 0; i < rects.size(); i++) {
+        size_t n = static_cast<size_t>(rects[i].w) * rects[i].h;
+        out[i].resize(n);
+        std::memcpy(out[i].data(), p + off, n * 4);
+        off += static_cast<uint32_t>(n * 4);
+    }
+    SDL_UnmapGPUTransferBuffer(g_dev, g_down);
+}
+
 // The target's top-left w x h as A8B8G8R8 (after everything queued: flushes and waits).
 void download(Target& t, int w, int h, std::vector<uint32_t>& out)
 {
@@ -781,47 +1084,49 @@ void depths_written(uint32_t first, uint32_t end, const Depth* except_depth)
 
 // Pages first..end-1 written outside the colour targets (a transfer; Z, which the CPU rasterizer
 // writes too): memory has them now.
-void memory_written(uint32_t first, uint32_t end, const Depth* except_depth)
+// Pages first..end-1 written by a transfer: memory has them now.
+void memory_written(uint32_t first, uint32_t end)
 {
     for (uint32_t p = first; p < end; p++) {
-        g_page_gen[p % kGsPages]++;
-        g_page_owner[p % kGsPages] = nullptr;
+        uint32_t pg = p % kGsPages;
+        g_page_gen[pg]++;
+        g_page_owner[pg] = nullptr;
+        g_page_depth[pg] = nullptr;
+        g_page_mixed[pg] = false;
+        g_page_mem_gen[pg] = g_page_gen[pg];
     }
-    depths_written(first, end, except_depth);
+    depths_written(first, end, nullptr);
 }
 
-bool rows_current(const Target& t, int y0, int y1)
+// Z written into pages first..end-1 by a depth target (memory has it only while the CPU
+// rasterizer draws too).
+void depth_wrote(Depth* d, uint32_t first, uint32_t end)
 {
-    uint32_t ph = page_rows(t.psm), bw = std::max(t.bw, 1u);
-    for (uint32_t r = static_cast<uint32_t>(std::max(y0, 0)) / ph; r <= static_cast<uint32_t>(std::min(y1, t.h - 1)) / ph; r++) {
-        for (uint32_t c = 0; c < bw; c++) {
-            size_t n = static_cast<size_t>(r) * bw + c;
-            if (t.seen[n] != g_page_gen[target_page(t, n)]) {
-                return false;
+    for (uint32_t p = first; p < end; p++) {
+        uint32_t pg = p % kGsPages;
+        if (g_page_depth[pg] != d || g_page_owner[pg] || g_page_shared[pg] || g_page_mem_gen[pg] == g_page_gen[pg]) {
+            g_page_shared[pg] = false;
+            g_page_mixed[pg] = false;
+            g_page_gen[pg]++;
+            g_page_owner[pg] = nullptr;
+            g_page_depth[pg] = d;
+            if (!g_raster_off) {
+                g_page_mem_gen[pg] = g_page_gen[pg];
             }
         }
     }
-    return true;
+    depths_written(first, end, d);
 }
 
-// A frame buffer read as a texture: a target the GPU drew (not since overwritten by a transfer)
-// at the texture's base and width, 32- or 24-bit both.
+// A texture the GPU reads from its targets (samples_target said so): the target at its base
+// and width.
 Target* sampled_target(const State& s)
 {
-    static const bool off = std::getenv("IMOQ_GPU_NO_SNAPSHOTS") != nullptr; // (comparisons)
-    bool tex32 = s.tpsm == 0 || s.tpsm == 1;
-    if (!tex32 || off) {
+    if (!s.from_target) {
         return nullptr;
     }
     auto it = g_targets.find(s.tbp | (static_cast<uint64_t>(s.tbw) << 32));
-    if (it == g_targets.end()) {
-        return nullptr;
-    }
-    Target* t = it->second.get();
-    bool fb32 = t->psm == 0 || t->psm == 1;
-    // Only the rows it drew are its own: rows past them may be another buffer's (frame buffers
-    // lie end to end) and are read from memory.
-    return fb32 && t->tex && (1 << s.th) <= t->rows && (1 << s.tw) <= t->w && rows_current(*t, 0, (1 << s.th) - 1) ? t : nullptr;
+    return it != g_targets.end() && it->second->tex ? it->second.get() : nullptr;
 }
 
 // The target's top-left w x h as a texture, as it stands now in drawing order: a copy queued
@@ -916,6 +1221,7 @@ Texture* snapshot(Target* t, int w, int h)
 
 void flush()
 {
+    Timed timed_(2);
     emit_batch();
     if (g_draws.empty() && g_uploads.empty()) {
         return;
@@ -972,6 +1278,26 @@ void flush()
 
     size_t i = 0;
     while (i < g_draws.size()) {
+        if (g_draws[i].color_src) {
+            const Draw& c = g_draws[i++];
+            SDL_GPUColorTargetInfo ct {};
+            ct.texture = c.target->tex;
+            ct.load_op = SDL_GPU_LOADOP_LOAD;
+            ct.store_op = SDL_GPU_STOREOP_STORE;
+            SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
+            SDL_GPUViewport vp { 0, 0, static_cast<float>(c.target->w), static_cast<float>(c.target->h), 0.0f, 1.0f };
+            SDL_SetGPUViewport(rp, &vp);
+            SDL_Rect sc { c.dx, c.dy, c.cw, c.ch };
+            SDL_SetGPUScissor(rp, &sc);
+            SDL_BindGPUGraphicsPipeline(rp, g_color_conv);
+            SDL_GPUTextureSamplerBinding sb { c.color_src->tex, g_sampler };
+            SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
+            int32_t p[4] = { c.sx - c.dx, c.sy - c.dy, c.color_src->psm == 0x30 ? 32 : c.color_src->psm == 0x31 ? 24 : 16, 0 };
+            SDL_PushGPUFragmentUniformData(cmd, 0, p, sizeof p);
+            SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+            SDL_EndGPURenderPass(rp);
+            continue;
+        }
         if (g_draws[i].depth_src) {
             const Draw& c = g_draws[i++];
             SDL_GPUDepthStencilTargetInfo dt {};
@@ -1035,7 +1361,7 @@ void flush()
         float size[4] = { static_cast<float>(t->w), static_cast<float>(t->h), 0, 0 };
         SDL_PushGPUVertexUniformData(cmd, 0, size, sizeof size);
         uint32_t bound = ~0u;
-        for (; i < g_draws.size() && !g_draws[i].copy_src && !g_draws[i].depth_src && g_draws[i].target == t && g_draws[i].depth == d; i++) {
+        for (; i < g_draws.size() && !g_draws[i].copy_src && !g_draws[i].depth_src && !g_draws[i].color_src && g_draws[i].target == t && g_draws[i].depth == d; i++) {
             const Draw& dr = g_draws[i];
             if (dr.pipe != bound) {
                 SDL_GPUGraphicsPipeline* gp = pipeline(dr.pipe);
@@ -1136,6 +1462,26 @@ bool init()
         if (!g_depth_conv) {
             ps2_log("[gpu] the depth conversion pipeline: %s (depth loads from memory instead)", SDL_GetError());
         }
+        ci.code = kColor_from_depth_frag;
+        ci.code_size = sizeof kColor_from_depth_frag;
+        SDL_GPUShader* fs2 = SDL_CreateGPUShader(g_dev, &ci);
+        if (vs && fs2) {
+            SDL_GPUColorTargetDescription ctd {};
+            ctd.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            SDL_GPUGraphicsPipelineCreateInfo pi {};
+            pi.vertex_shader = vs;
+            pi.fragment_shader = fs2;
+            pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pi.target_info.color_target_descriptions = &ctd;
+            pi.target_info.num_color_targets = 1;
+            g_color_conv = SDL_CreateGPUGraphicsPipeline(g_dev, &pi);
+        }
+        if (fs2) {
+            SDL_ReleaseGPUShader(g_dev, fs2);
+        }
         if (vs) {
             SDL_ReleaseGPUShader(g_dev, vs);
         }
@@ -1153,7 +1499,11 @@ bool init()
     g_dummy_tex.tex = make_texture(1, 1, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
     uint32_t white = 0xffffffffu;
     upload_now(g_dummy_tex.tex, &white, 1, 1);
-    ps2_log("[gpu] SDL_GPU renderer on %s (shadowing the CPU rasterizer)", SDL_GetGPUDeviceDriver(g_dev));
+    // The CPU rasterizer is off unless IMOQ_GPU_RASTER_OFF=0 (shadowing: it draws too, GS memory
+    // stays exact, comparisons).
+    g_raster_off = !(std::getenv("IMOQ_GPU_RASTER_OFF") && std::strcmp(std::getenv("IMOQ_GPU_RASTER_OFF"), "0") == 0);
+    g_driver = SDL_GetGPUDeviceDriver(g_dev);
+    ps2_log("[gpu] SDL_GPU renderer on %s (%s)", g_driver, g_raster_off ? "the CPU rasterizer off" : "shadowing the CPU rasterizer");
     g_active = true;
     return true;
 }
@@ -1172,17 +1522,43 @@ bool has_texture(uint64_t key)
     return it != g_tex_names.end() && g_textures.count(it->second);
 }
 
+// A 32-bit texture (colour or Z) read from the GPU's targets rather than GS memory: one a
+// target drew whole (a frame buffer read as a texture), or any whose pages the GPU wrote and
+// memory lacks (the CPU rasterizer off). The target at its base and width is brought up to date
+// for its rows (pages copied from the targets that drew them, Z converted from depth targets).
 bool samples_target(const State& s)
 {
-    if (!s.tme) {
+    Timed timed_(4);
+    static const bool off = std::getenv("IMOQ_GPU_NO_SNAPSHOTS") != nullptr; // (comparisons)
+    bool tex32 = s.tpsm == 0 || s.tpsm == 1 || s.tpsm == 0x30 || s.tpsm == 0x31;
+    if (!s.tme || !tex32 || off) {
         return false;
     }
     ps2::HostAllocScope host_alloc;
+    int w = 1 << s.tw, h = 1 << s.th;
     auto it = g_targets.find(s.tbp | (static_cast<uint64_t>(s.tbw) << 32));
-    if (it != g_targets.end() && it->second->rows >= (1 << s.th)) {
-        ensure(it->second.get(), 0, (1 << s.th) - 1); // (then sampled_target agrees)
+    Target* t = it != g_targets.end() ? it->second.get() : nullptr;
+    bool from_gpu = t && t->tex && h <= t->rows && w <= t->w && same_pages(t->psm, s.tpsm);
+    if (!from_gpu) {
+        uint32_t bw = std::max(s.tbw, 1u);
+        for (uint32_t r = 0; r < static_cast<uint32_t>(h + 31) / 32 && !from_gpu; r++) {
+            for (uint32_t c = 0; c < std::min(bw, static_cast<uint32_t>(w + 63) / 64) && !from_gpu; c++) {
+                uint32_t pg = (s.tbp / 32 + r * bw + c) % kGsPages;
+                from_gpu = g_page_mem_gen[pg] != g_page_gen[pg];
+            }
+        }
     }
-    return sampled_target(s) != nullptr;
+    if (!from_gpu) {
+        return false;
+    }
+    if (!t) {
+        t = target(s.tbp, s.tbw, s.tpsm == 1 ? 0 : s.tpsm);
+    }
+    if (!t->tex || w > t->w || !same_pages(t->psm, s.tpsm)) {
+        return false;
+    }
+    ensure(t, 0, h - 1);
+    return true;
 }
 
 void set_fill(FillFn fn)
@@ -1190,8 +1566,66 @@ void set_fill(FillFn fn)
     g_fill = fn;
 }
 
+void set_store(StoreFn fn)
+{
+    g_store = fn;
+}
+
+bool raster_off()
+{
+    return g_raster_off;
+}
+
+bool stats(Stats& out)
+{
+    if (!g_active) {
+        return false;
+    }
+    out.driver = g_driver;
+    out.raster_off = g_raster_off;
+    out.prims = g_prims;
+    out.flushes = g_flushes;
+    out.tex_uploads = g_tex_uploads;
+    out.pages_from_memory = g_target_loads + g_depth_loads;
+    out.pages_copied = g_page_copies;
+    out.pages_read_back = g_pages_synced;
+    out.conversions = g_page_converts + g_depth_converts;
+    out.snapshots = g_snapshots;
+    out.read_frame_ns = g_time_ns[5];
+    return true;
+}
+
+bool memory_stale(uint32_t page)
+{
+    page %= kGsPages;
+    return g_page_mem_gen[page] != g_page_gen[page];
+}
+
+void sync_memory(const std::vector<uint32_t>& pages)
+{
+    ps2::HostAllocScope host_alloc;
+    sync_pages(pages);
+}
+
+int page_patch(uint32_t page)
+{
+    page %= kGsPages;
+    Target* t = g_page_owner[page];
+    auto is32 = [](uint32_t p) { return p == 0 || p == 1 || p == 0x30 || p == 0x31; };
+    if (!t || !t->tex || !is32(t->psm) || (!g_page_mixed[page] && !page_current(*t, page))) {
+        return 0;
+    }
+    int r = g_page_mixed[page] ? 2 : 1;
+    g_page_mixed[page] = true;
+    g_page_gen[page]++; // (the target lacks the upload: not current; memory lacks the rest)
+    depths_written(page, page + 1, nullptr);
+    g_pages_patched++;
+    return r;
+}
+
 void prim(const State& s, int type, const Vtx* v)
 {
+    Timed timed_(0);
     ps2::HostAllocScope host_alloc;
     g_prims++;
     if (s.date) {
@@ -1219,6 +1653,7 @@ void prim(const State& s, int type, const Vtx* v)
         }
         int y0 = std::max({ by0, s.scy0, 0 }), y1 = std::min({ by1 + 1, s.scy1, t->h - 1 });
         if (y0 <= y1) {
+            overwritten(t, s, type, v); // pages it replaces whole needn't be brought up to date
             ensure(t, y0, y1); // (what it draws over, and blends with)
             t->rows = std::max(t->rows, y1 + 1);
             target_wrote(t, y0, y1);
@@ -1243,7 +1678,7 @@ void prim(const State& s, int type, const Vtx* v)
             d->rows = std::max(d->rows, y1 + 1);
             if (!s.zmsk) { // its Z writes: targets over that memory reload
                 uint32_t ph = page_rows(s.zpsm), bw = std::max(s.fbw, 1u);
-                memory_written(s.zbp / 32 + static_cast<uint32_t>(y0) / ph * bw, s.zbp / 32 + (static_cast<uint32_t>(y1) / ph + 1) * bw, d);
+                depth_wrote(d, s.zbp / 32 + static_cast<uint32_t>(y0) / ph * bw, s.zbp / 32 + (static_cast<uint32_t>(y1) / ph + 1) * bw);
             }
         }
     }
@@ -1313,7 +1748,7 @@ void prim(const State& s, int type, const Vtx* v)
     u.tex[3] = (s.tme ? 1 : 0) | (s.tcc ? 2 : 0) | (s.fst ? 4 : 0) | (s.fge ? 8 : 0) | (s.bilinear ? 16 : 0) | (s.iip && type != 6 ? 32 : 0);
     if (src) {
         tex = snap_tex;
-        if (s.tpsm == 1) { // 24-bit: the alpha from TEXA
+        if (s.tpsm == 1 || s.tpsm == 0x31) { // 24-bit: the alpha from TEXA
             u.outp[3] = 1 | static_cast<int32_t>((s.texa & 0xff) << 8) | static_cast<int32_t>(((s.texa >> 15) & 1) << 16);
         }
     }
@@ -1435,11 +1870,12 @@ void prim(const State& s, int type, const Vtx* v)
 
 void vram_written(uint32_t first_page, uint32_t last_page)
 {
-    memory_written(first_page, last_page + 1, nullptr);
+    memory_written(first_page, last_page + 1);
 }
 
 bool read_frame(uint32_t bp, uint32_t bw, int w, int h, std::vector<uint32_t>& out)
 {
+    Timed timed_(5);
     ps2::HostAllocScope host_alloc;
     auto it = g_targets.find(bp | (static_cast<uint64_t>(bw) << 32));
     if (it == g_targets.end() || !it->second->tex || it->second->rows == 0) {
@@ -1470,15 +1906,19 @@ bool read_frame(uint32_t bp, uint32_t bw, int w, int h, std::vector<uint32_t>& o
 
 void dump_stats()
 {
+    if (g_active) {
+        ps2_log("[gpu] time (ms): prim %.0f (ensure %.0f, flush %.0f, read back %.0f), samples_target %.0f, read_frame %.0f, over %llu frames", g_time_ns[0] / 1e6, g_time_ns[1] / 1e6,
+            g_time_ns[2] / 1e6, g_time_ns[3] / 1e6, g_time_ns[4] / 1e6, g_time_ns[5] / 1e6, static_cast<unsigned long long>(g_frame));
+    }
     for (auto& [k, c] : g_snap_checks) {
         ps2_log("[gpu] snapshots of %s: %llu checked, %llu differ", k.c_str(), static_cast<unsigned long long>(c[0]), static_cast<unsigned long long>(c[1]));
     }
     if (!g_active) {
         return;
     }
-    ps2_log("[gpu] %llu primitives, %llu flushes, %llu texture uploads (%zu kept), %llu target pages from memory, %llu from other targets, %llu depth loads, %llu depth conversions, %llu target snapshots, %zu pipelines",
+    ps2_log("[gpu] %llu primitives, %llu flushes, %llu texture uploads (%zu kept), %llu target pages from memory, %llu from other targets, %llu overwritten, %llu patched, %llu pages read back into memory, %llu converted from Z, %llu depth loads, %llu depth conversions, %llu target snapshots, %zu pipelines",
         static_cast<unsigned long long>(g_prims), static_cast<unsigned long long>(g_flushes), static_cast<unsigned long long>(g_tex_uploads), g_textures.size(),
-        static_cast<unsigned long long>(g_target_loads), static_cast<unsigned long long>(g_page_copies), static_cast<unsigned long long>(g_depth_loads), static_cast<unsigned long long>(g_depth_converts), static_cast<unsigned long long>(g_snapshots), g_pipes.size());
+        static_cast<unsigned long long>(g_target_loads), static_cast<unsigned long long>(g_page_copies), static_cast<unsigned long long>(g_pages_overwritten), static_cast<unsigned long long>(g_pages_patched), static_cast<unsigned long long>(g_pages_synced), static_cast<unsigned long long>(g_page_converts), static_cast<unsigned long long>(g_depth_loads), static_cast<unsigned long long>(g_depth_converts), static_cast<unsigned long long>(g_snapshots), g_pipes.size());
 }
 
 } // namespace gs::gpu

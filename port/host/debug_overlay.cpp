@@ -4,6 +4,7 @@
 #include "host/input.h"
 #include "ps2/game_hooks.h"
 #include "ps2/gs.h"
+#include "ps2/gs_gpu.h"
 #include "ps2/ps2.h"
 #include "ps2/vu.h"
 #include "ps2/perf.h"
@@ -44,15 +45,20 @@ struct Snapshot {
     uint64_t dma_busy_ns, dma_chains, dma_raster_wait_ns;
     uint64_t vu1_programs, vu1_pairs, vu1_ns, gif_ticks;
     uint64_t prims, batches, dep_batches, tex_decodes, uploads, uploads_queued, raster_busy_ns, pixels;
+    uint64_t parse_busy_ns, gpu_ns;
+    bool gpu;
+    gs::gpu::Stats g;
 };
 
 Snapshot take()
 {
     const ps2::perf::Counters& c = ps2::perf::counters();
     auto r = [](const std::atomic<uint64_t>& a) { return a.load(std::memory_order_relaxed); };
-    return Snapshot { Clock::now(), r(c.game_frames), r(c.ee_dma_wait_ns), r(c.ee_vsync_wait_ns), r(c.dma_busy_ns), r(c.dma_chains),
+    Snapshot s { Clock::now(), r(c.game_frames), r(c.ee_dma_wait_ns), r(c.ee_vsync_wait_ns), r(c.dma_busy_ns), r(c.dma_chains),
         r(c.dma_raster_wait_ns), r(c.vu1_programs), r(c.vu1_pairs), r(c.vu1_ns), r(c.gif_ticks), r(c.prims), r(c.batches), r(c.dep_batches), r(c.tex_decodes),
-        r(c.uploads), r(c.uploads_queued), r(c.raster_busy_ns), r(c.pixels) };
+        r(c.uploads), r(c.uploads_queued), r(c.raster_busy_ns), r(c.pixels), r(c.parse_busy_ns), r(c.gpu_ns), false, {} };
+    s.gpu = gs::gpu::stats(s.g);
+    return s;
 }
 
 // Rates over the last second (from the oldest snapshot no older than that).
@@ -65,16 +71,21 @@ struct Rates {
     double dma_busy_ms = 0, dma_raster_wait_ms = 0, chains = 0;
     double vu1_ms = 0, vu1_programs = 0, vu1_mpairs = 0, vu1_ns_per_pair = 0, gif_ms = 0;
     double prims = 0, batches = 0, dep_pct = 0, decodes = 0, uploads = 0, queued_pct = 0, mpixels = 0;
+    double parse_busy_ms = 0, gpu_ms = 0, read_frame_ms = 0;
+    double gpu_prims = 0, flushes = 0, tex_uploads = 0, pages_mem = 0, pages_copied = 0, pages_read_back = 0, conversions = 0, snapshots = 0;
     // fractions of wall time
-    double dma_busy_pct = 0, raster_busy_pct = 0;
+    double dma_busy_pct = 0, raster_busy_pct = 0, parse_busy_pct = 0;
     int raster_threads = 0;
+    // The renderer: the GPU's (gs_gpu.h), and whether the CPU rasterizer draws too.
+    bool gpu = false, cpu_raster = true;
+    const char* driver = "";
 };
 
 constexpr int kHistory = 300;
 std::deque<Snapshot> g_window;    // about one second of snapshots
 std::deque<float> g_frame_ms;     // host frame times
 std::deque<float> g_game_fps;     // game frame rate, sampled every frame over the window
-std::deque<float> g_dma_busy;     // DMA thread busy fraction over the window
+std::deque<float> g_parse_busy;   // GS parse thread busy fraction over the window
 Clock::time_point g_last_frame;
 Rates g_rates;
 
@@ -114,6 +125,24 @@ Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& fra
     r.uploads = static_cast<double>(b.uploads - a.uploads) * per;
     r.queued_pct = b.uploads > a.uploads ? 100.0 * static_cast<double>(b.uploads_queued - a.uploads_queued) / static_cast<double>(b.uploads - a.uploads) : 0;
     r.mpixels = static_cast<double>(b.pixels - a.pixels) * per / 1e6;
+    r.parse_busy_ms = ms(b.parse_busy_ns - a.parse_busy_ns) * per;
+    r.parse_busy_pct = 100.0 * ms(b.parse_busy_ns - a.parse_busy_ns) / (r.secs * 1000.0);
+    r.gpu = b.gpu && a.gpu;
+    r.cpu_raster = !r.gpu || !b.g.raster_off;
+    if (r.gpu) {
+        auto d = [&](uint64_t x, uint64_t y) { return static_cast<double>(y - x) * per; };
+        r.driver = b.g.driver;
+        r.gpu_ms = ms(b.gpu_ns - a.gpu_ns) * per;
+        r.read_frame_ms = ms(b.g.read_frame_ns - a.g.read_frame_ns) * per;
+        r.gpu_prims = d(a.g.prims, b.g.prims);
+        r.flushes = d(a.g.flushes, b.g.flushes);
+        r.tex_uploads = d(a.g.tex_uploads, b.g.tex_uploads);
+        r.pages_mem = d(a.g.pages_from_memory, b.g.pages_from_memory);
+        r.pages_copied = d(a.g.pages_copied, b.g.pages_copied);
+        r.pages_read_back = d(a.g.pages_read_back, b.g.pages_read_back);
+        r.conversions = d(a.g.conversions, b.g.conversions);
+        r.snapshots = d(a.g.snapshots, b.g.snapshots);
+    }
     r.dma_busy_pct = 100.0 * ms(b.dma_busy_ns - a.dma_busy_ns) / (r.secs * 1000.0);
     r.raster_threads = ps2::perf::counters().raster_threads.load();
     if (r.raster_threads > 0) {
@@ -134,20 +163,34 @@ Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& fra
 
 std::string report(const Rates& r)
 {
-    char buf[2048];
-    std::snprintf(buf, sizeof(buf),
+    char buf[3072];
+    int n = std::snprintf(buf, sizeof(buf),
         "IMOQ performance (last %.1f s, host frame %ld)\n"
         "Display: %.1f fps, frame time avg %.1f ms, max %.1f ms\n"
         "Game: %.1f fps; per game frame the game thread waited %.1f ms for the DMA thread and %.1f ms for vsync\n"
-        "DMA thread: busy %.0f%% (%.1f ms per game frame, %.1f chains), %.1f ms waiting for the rasterizer\n"
-        "VU1: %.1f ms per game frame, %.0f programs, %.2f M instruction pairs, %.1f ns/pair\n"
-        "GS packet parsing: %.1f ms per game frame (XGKICKs included in the VU1 time)\n"
-        "GS: %.0f primitives, %.1f batches (%.0f%% waiting on an earlier one), %.1f texture decodes, %.1f uploads (%.0f%% queued), %.2f Mpixels per game frame\n"
-        "Rasterizer: %d threads, %.0f%% busy\n"
-        "CPU: %u hardware threads\n",
+        "DMA thread: busy %.0f%% (%.1f ms per game frame, %.1f chains)\n"
+        "GS parse thread: busy %.0f%% (%.1f ms per game frame)\n",
         r.secs, g_host_frame, r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, r.ee_dma_wait_ms, r.ee_vsync_wait_ms, r.dma_busy_pct, r.dma_busy_ms,
-        r.chains, r.dma_raster_wait_ms, r.vu1_ms, r.vu1_programs, r.vu1_mpairs, r.vu1_ns_per_pair, r.gif_ms, r.prims, r.batches, r.dep_pct, r.decodes, r.uploads,
-        r.queued_pct, r.mpixels, r.raster_threads, r.raster_busy_pct, std::thread::hardware_concurrency());
+        r.chains, r.parse_busy_pct, r.parse_busy_ms);
+    if (r.gpu) {
+        n += std::snprintf(buf + n, sizeof(buf) - n,
+            "GPU renderer: SDL_GPU on %s%s; per game frame on the parse thread %.1f ms for primitives and %.1f ms reading back the display; %.0f primitives,"
+            " %.1f submissions, %.1f textures uploaded, %.1f frame buffers copied, %.1f pages converted from Z; GS memory pages: %.1f loaded, %.1f copied between"
+            " targets, %.1f read back\n",
+            r.driver, r.cpu_raster ? ", the CPU rasterizer drawing too" : "", r.gpu_ms, r.read_frame_ms, r.gpu_prims, r.flushes, r.tex_uploads, r.snapshots,
+            r.conversions, r.pages_mem, r.pages_copied, r.pages_read_back);
+    }
+    if (r.cpu_raster) {
+        n += std::snprintf(buf + n, sizeof(buf) - n,
+            "CPU rasterizer: %d threads, %.0f%% busy, the DMA thread waiting %.1f ms for it; %.0f primitives, %.1f batches (%.0f%% waiting on an earlier one),"
+            " %.2f Mpixels per game frame\n",
+            r.raster_threads, r.raster_busy_pct, r.dma_raster_wait_ms, r.prims, r.batches, r.dep_pct, r.mpixels);
+    }
+    n += std::snprintf(buf + n, sizeof(buf) - n, "GS: %.1f image transfers, %.1f CLUT texture decodes per game frame\n", r.uploads, r.decodes);
+    if (r.vu1_programs > 0) {
+        n += std::snprintf(buf + n, sizeof(buf) - n, "VU1 microcode: %.1f ms per game frame, %.0f programs, %.2f M instruction pairs\n", r.vu1_ms, r.vu1_programs, r.vu1_mpairs);
+    }
+    std::snprintf(buf + n, sizeof(buf) - n, "CPU: %u hardware threads\n", std::thread::hardware_concurrency());
     return buf;
 }
 
@@ -356,9 +399,8 @@ void draw_party()
 void draw(const Rates& r)
 {
     ImGui::SetNextWindowPos(ImVec2(8, 8), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(430, 0), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.85f);
-    if (!ImGui::Begin("Performance", &g_visible)) {
+    if (!ImGui::Begin("Performance", &g_visible, ImGuiWindowFlags_AlwaysAutoResize)) { // (fits what's open)
         ImGui::End();
         return;
     }
@@ -371,20 +413,30 @@ void draw(const Rates& r)
 
     if (ImGui::CollapsingHeader("Threads", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Text("Per game frame:");
-        ImGui::BulletText("Game thread waits %.1f ms for the DMA thread, %.1f ms for vsync", r.ee_dma_wait_ms, r.ee_vsync_wait_ms);
-        ImGui::BulletText("DMA thread busy %.1f ms (%.0f%% of the time)", r.dma_busy_ms, r.dma_busy_pct);
-        ImGui::BulletText("  of which waiting for the rasterizer %.1f ms", r.dma_raster_wait_ms);
-        ImGui::BulletText("Rasterizer: %d threads, %.0f%% busy", r.raster_threads, r.raster_busy_pct);
-        std::snprintf(text, sizeof(text), "DMA busy %.0f%%", r.dma_busy_pct);
-        plot("DMA %", g_dma_busy, 0.0f, 100.0f, text);
+        ImGui::BulletText("Game: waits %.1f ms for DMA, %.1f ms for vsync", r.ee_dma_wait_ms, r.ee_vsync_wait_ms);
+        ImGui::BulletText("DMA: busy %.1f ms (%.0f%%)", r.dma_busy_ms, r.dma_busy_pct);
+        ImGui::BulletText("GS parse: busy %.1f ms (%.0f%%)", r.parse_busy_ms, r.parse_busy_pct);
+        std::snprintf(text, sizeof(text), "GS parse busy %.0f%%", r.parse_busy_pct);
+        plot("Parse %", g_parse_busy, 0.0f, 100.0f, text);
     }
-    if (ImGui::CollapsingHeader("VU1 and GS", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (r.gpu && ImGui::CollapsingHeader("GPU renderer", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("SDL_GPU on %s%s", r.driver, r.cpu_raster ? " (the CPU rasterizer drawing too)" : "");
         ImGui::Text("Per game frame:");
-        ImGui::BulletText("VU1 %.1f ms: %.0f programs, %.2f M pairs (%.1f ns/pair)", r.vu1_ms, r.vu1_programs, r.vu1_mpairs, r.vu1_ns_per_pair);
-        ImGui::BulletText("GS packet parsing %.1f ms", r.gif_ms);
+        ImGui::BulletText("%.0f primitives, %.1f submissions", r.gpu_prims, r.flushes);
+        ImGui::BulletText("Parse thread: %.1f ms primitives, %.1f ms display read-back", r.gpu_ms, r.read_frame_ms);
+        ImGui::BulletText("%.1f textures uploaded, %.1f buffers copied", r.tex_uploads, r.snapshots);
+        ImGui::BulletText("Pages: %.1f loaded, %.1f copied, %.1f Z converted", r.pages_mem, r.pages_copied, r.conversions);
+        ImGui::BulletText("Pages read back into GS memory: %.1f", r.pages_read_back);
+    }
+    if (r.cpu_raster && ImGui::CollapsingHeader("CPU rasterizer", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("Per game frame:");
+        ImGui::BulletText("%d threads, %.0f%% busy; DMA waits %.1f ms for it", r.raster_threads, r.raster_busy_pct, r.dma_raster_wait_ms);
         ImGui::BulletText("%.0f primitives, %.2f Mpixels", r.prims, r.mpixels);
         ImGui::BulletText("%.1f batches (%.0f%% wait on an earlier one)", r.batches, r.dep_pct);
-        ImGui::BulletText("%.1f texture decodes, %.1f uploads (%.0f%% queued)", r.decodes, r.uploads, r.queued_pct);
+    }
+    ImGui::Text("GS per game frame: %.1f image transfers, %.1f CLUT decodes", r.uploads, r.decodes);
+    if (r.vu1_programs > 0) { // (IMOQ_NATIVE_RENDER=0: the microcode runs)
+        ImGui::Text("VU1 microcode per game frame: %.1f ms, %.0f programs", r.vu1_ms, r.vu1_programs);
     }
     ImGui::Separator();
     ImGui::Text("Host frame %ld   CPU threads %u", g_host_frame, std::thread::hardware_concurrency());
@@ -484,7 +536,7 @@ void frame()
     if (!g_ready) {
         return;
     }
-    ps2::perf::g_count_pixels.store(g_visible, std::memory_order_relaxed);
+    ps2::perf::g_count_pixels.store(g_visible && g_rates.cpu_raster, std::memory_order_relaxed); // (per-pixel counting: the CPU rasterizer's)
     // Sample every frame (cheap), so the numbers are current when the overlay opens.
     Clock::time_point now = Clock::now();
     push(g_frame_ms, std::chrono::duration<float, std::milli>(now - g_last_frame).count());
@@ -495,7 +547,7 @@ void frame()
     }
     g_rates = compute(g_window.front(), g_window.back(), g_frame_ms);
     push(g_game_fps, static_cast<float>(g_rates.game_fps));
-    push(g_dma_busy, static_cast<float>(g_rates.dma_busy_pct));
+    push(g_parse_busy, static_cast<float>(g_rates.parse_busy_pct));
     CoopLabel coop = coop_label();
     static bool shown; // a window was drawn last frame
     if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
