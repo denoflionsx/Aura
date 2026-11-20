@@ -61,13 +61,14 @@ struct Args {
 void usage(const char* exe)
 {
     std::fprintf(stderr,
-        "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N]\n"
+        "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--gpu-scale N]\n"
         "  --iso PATH     disc image (default: $IMOQ_ISO, then game.iso)\n"
         "  --frames N     exit after N frames\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan), builtin, or gpu (the SDL_GPU\n"
         "                 renderer in progress, docs/modernization.md) ($IMOQ_GS_BACKEND)\n"
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
+        "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4 ($IMOQ_GPU_SCALE)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
         "                 ($IMOQ_HUD_SCALE)\n"
@@ -124,13 +125,17 @@ bool parse(int argc, char** argv, Args& args)
             }
             args.gs_replay = v;
         }
-        else if (a == "--gs-backend" || a == "--ss" || a == "--record-input" || a == "--replay-input") {
+        else if (a == "--gs-backend" || a == "--ss" || a == "--gpu-scale" || a == "--record-input" || a == "--replay-input") {
             const char* v = value();
             if (!v) {
                 return false;
             }
             // Read where they apply (gs::pgs::init, libpad.cpp).
-            const char* name = a == "--ss" ? "IMOQ_PGS_SS" : a == "--gs-backend" ? "IMOQ_GS_BACKEND" : a == "--record-input" ? "IMOQ_INPUT_RECORD" : "IMOQ_INPUT_REPLAY";
+            const char* name = a == "--ss"      ? "IMOQ_PGS_SS"
+                : a == "--gpu-scale"            ? "IMOQ_GPU_SCALE"
+                : a == "--gs-backend"           ? "IMOQ_GS_BACKEND"
+                : a == "--record-input"         ? "IMOQ_INPUT_RECORD"
+                                                : "IMOQ_INPUT_REPLAY";
 #ifdef _WIN32
             _putenv_s(name, v);
 #else

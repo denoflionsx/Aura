@@ -96,6 +96,24 @@ bool read_frame(uint32_t bp, uint32_t bw, int w, int h, std::vector<uint32_t>& o
 // Counters for dump_stats.
 void dump_stats();
 
+// The displayed frame without waiting (the CPU rasterizer off): at a buffer swap the parse
+// thread queues downloads of the displayed buffers' rectangles (queue_display: false when a
+// buffer isn't a target the GPU drew); the host takes the newest finished one (latest_display,
+// any thread), with the registers queue_display was given.
+struct DisplayRegion {
+    uint32_t bp, bw, psm;
+    int x, y, w, h; // in the buffer's pixels
+};
+bool queue_display(const DisplayRegion* regions, int n, const uint64_t* priv);
+struct DisplayFrame {
+    std::vector<DisplayRegion> regions;
+    std::vector<std::vector<uint32_t>> px; // per region, (w x h) times the scale squared, A8B8G8R8
+    int scale = 1;                         // the GPU's resolution over the GS's
+    uint64_t priv[0x80];
+    uint64_t seq = 0;
+};
+bool latest_display(DisplayFrame& out);
+
 // Totals since start, for the overlay (any thread). False when the renderer is off.
 struct Stats {
     const char* driver;

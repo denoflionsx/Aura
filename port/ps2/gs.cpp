@@ -2553,11 +2553,19 @@ DisplaySnap g_snaps[2];
 int g_snap_latest = -1;
 std::mutex g_snap_m;
 
+namespace {
+bool gpu_display_async(); // (read_display)
+bool queue_gpu_display();
+} // namespace
+
 void queue_display_snapshot()
 {
     static const bool off = std::getenv("IMOQ_GS_NO_DISPLAY_SNAPSHOT") != nullptr;
     if (off) {
         return;
+    }
+    if (gpu_display_async() && queue_gpu_display()) {
+        return; // (the GPU downloads the displayed buffers; read_display takes them)
     }
     int slot = g_snap_latest == 0 ? 1 : 0;
     auto priv = std::make_shared<std::array<uint64_t, 0x80>>();
@@ -4083,6 +4091,58 @@ Circuit read_circuit(const uint64_t* priv, int n)
     return c;
 }
 
+// The GPU renderer drawing alone, not a deterministic run: the displayed frame comes from the
+// GPU's asynchronous downloads (gpu::queue_display), not GS memory.
+bool gpu_display_async()
+{
+    return gpu::active() && gpu::raster_off() && !ps2::deterministic() && !g_replaying;
+}
+
+// The rectangles of the displayed buffers the read-out needs: one per enabled circuit, or one
+// for both when they show the same buffer (offset by a line or so: the anti-flicker blend).
+// at[k]: circuit k's region, or -1; its pixel (0, 0) is that region's (ox[k], oy[k]).
+int display_regions(const uint64_t* priv, gpu::DisplayRegion* out, int* at, int* ox, int* oy)
+{
+    int n = 0;
+    at[1] = at[2] = -1;
+    for (int k = 1; k <= 2; k++) {
+        Circuit c = read_circuit(priv, k);
+        if (!c.on) {
+            continue;
+        }
+        if (c.psm != PSMCT32 && c.psm != PSMCT24) {
+            return -1; // (16-bit frame buffers: through memory)
+        }
+        int x0 = static_cast<int>(c.dbx), y0 = static_cast<int>(c.dby);
+        int w = std::min(c.w, static_cast<int>(c.fbw) * 64 - x0);
+        if (n == 1 && out[0].bp == c.fbp && out[0].bw == c.fbw && out[0].psm == c.psm) {
+            gpu::DisplayRegion& r = out[0];
+            int nx0 = std::min(r.x, x0), ny0 = std::min(r.y, y0);
+            int nx1 = std::max(r.x + r.w, x0 + w), ny1 = std::max(r.y + r.h, y0 + c.h);
+            ox[1] += r.x - nx0;
+            oy[1] += r.y - ny0;
+            r = { r.bp, r.bw, r.psm, nx0, ny0, nx1 - nx0, ny1 - ny0 };
+            at[k] = 0;
+            ox[k] = x0 - nx0;
+            oy[k] = y0 - ny0;
+            continue;
+        }
+        out[n] = { c.fbp, c.fbw, c.psm, x0, y0, w, c.h };
+        at[k] = n;
+        ox[k] = oy[k] = 0;
+        n++;
+    }
+    return n;
+}
+
+bool queue_gpu_display()
+{
+    gpu::DisplayRegion regions[2];
+    int at[3], ox[3] = {}, oy[3] = {};
+    int n = display_regions(g_priv, regions, at, ox, oy);
+    return n > 0 && gpu::queue_display(regions, n, g_priv);
+}
+
 uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)
 {
     uint32_t bx = (c.dbx + static_cast<uint32_t>(x)) & 2047;
@@ -4097,6 +4157,94 @@ uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)
     return v;
 }
 
+// The circuits read out of the GPU's newest finished download, as read_display does from memory.
+bool read_gpu_display(std::vector<uint32_t>& rgba, int& width, int& height)
+{
+    static gpu::DisplayFrame f;
+    static uint64_t composed_seq = 0; // (the host shows a frame several times: blended once)
+    static std::vector<uint32_t> composed;
+    static int composed_w = 0, composed_h = 0;
+    if (!gpu::latest_display(f)) {
+        return false;
+    }
+    if (f.seq == composed_seq) {
+        rgba = composed;
+        width = composed_w;
+        height = composed_h;
+        return true;
+    }
+    const uint64_t* priv = f.priv;
+    Circuit c1 = read_circuit(priv, 1);
+    Circuit c2 = read_circuit(priv, 2);
+    // Each enabled circuit's region (display_regions, as queue_gpu_display chose them).
+    gpu::DisplayRegion regs[2];
+    int at[3], ox[3] = {}, oy[3] = {};
+    int nr = display_regions(priv, regs, at, ox, oy);
+    const gpu::DisplayRegion* r[3] = {};
+    const std::vector<uint32_t>* px[3] = {};
+    for (int k = 1; k <= 2; k++) {
+        if (nr > 0 && at[k] >= 0 && static_cast<size_t>(at[k]) < f.regions.size()) {
+            r[k] = &f.regions[static_cast<size_t>(at[k])];
+            px[k] = &f.px[static_cast<size_t>(at[k])];
+        }
+    }
+    c1.on = c1.on && r[1];
+    c2.on = c2.on && r[2];
+    if (!c1.on && !c2.on) {
+        return false;
+    }
+    // At the GPU's scale: every size and offset times sc (the image the host shows is larger).
+    const int sc = std::max(f.scale, 1);
+    auto pixel = [&](int k, const Circuit& c, int x, int y) -> uint32_t {
+        int rw = r[k]->w * sc;
+        x += ox[k] * sc;
+        y += oy[k] * sc;
+        if (x < 0 || y < 0 || x >= rw || y >= r[k]->h * sc) {
+            return 0;
+        }
+        uint32_t v = (*px[k])[static_cast<size_t>(y) * rw + x];
+        return c.psm == PSMCT24 ? v | 0x80000000u : v;
+    };
+    const Circuit& main = c2.on ? c2 : c1;
+    width = main.w * sc;
+    height = main.h * sc;
+    if ((priv[SMODE2] & 3) == 3) {
+        height /= 2;
+    }
+    if (width <= 0 || height <= 0 || width > 2048 || height > 2048) {
+        return false;
+    }
+    uint64_t pmode = priv[PMODE];
+    bool mmod = bits(pmode, 5, 1);
+    bool slbg = bits(pmode, 7, 1);
+    int alp = static_cast<int>(bits(pmode, 8, 8));
+    uint32_t bg = static_cast<uint32_t>(priv[BGCOLOR] & 0xffffff);
+    int ox1 = c1.on && c2.on ? (c1.dx - c2.dx) / c1.magh * sc : 0;
+    int oy1 = c1.on && c2.on ? (c1.dy - c2.dy) / c1.magv * sc : 0;
+    rgba.resize(static_cast<size_t>(width) * height);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            uint32_t back = (c2.on && !slbg) ? pixel(2, c2, x, y) : bg;
+            uint32_t out = back;
+            if (c1.on) {
+                int x1 = x - ox1;
+                int y1 = y - oy1;
+                if (x1 >= 0 && y1 >= 0 && x1 < c1.w * sc && y1 < c1.h * sc) {
+                    uint32_t front = pixel(1, c1, x1, y1);
+                    int a = mmod ? alp : std::min(255, static_cast<int>(front >> 24) * 2);
+                    out = lerp_rgba(back, front, a + (a >> 7));
+                }
+            }
+            rgba[static_cast<size_t>(y) * width + x] = out | 0xff000000u;
+        }
+    }
+    composed = rgba;
+    composed_w = width;
+    composed_h = height;
+    composed_seq = f.seq;
+    return true;
+}
+
 } // namespace
 
 bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chrono::steady_clock::time_point deadline)
@@ -4104,6 +4252,9 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
     ps2::HostAllocScope host_alloc; // GS state lives on the host heap, never the game's
     if (pgs::active()) {
         return pgs::latest(rgba, width, height);
+    }
+    if (gpu_display_async()) {
+        return read_gpu_display(rgba, width, height);
     }
     // Snapshot memory and registers under the lock, convert outside it, so a drawing EE
     // thread waits only for the copy.

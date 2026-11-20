@@ -247,6 +247,16 @@ before going on with the whole conversion.
    Town and the event match the CPU frames as with the shadow; a town on Windows runs at 30 game
    fps with the GS parse thread about 70% busy, the displayed frame's read-back (about 2.7 ms a
    swap, a wait for the GPU) the largest cost left.
+   *Step 3 (built):* the displayed frame no longer waits for the GPU: at a buffer swap the
+   parse thread queues downloads of the displayed buffers' rectangles (one when both circuits
+   show the same buffer, as this game's anti-flicker blend does) into three slots with fences, and
+   the host's read-out blends the circuits from the newest finished one (deterministic runs keep
+   the exact read-out from GS memory). `--gpu-scale N` (`IMOQ_GPU_SCALE`, 1 to 4) renders at N
+   times the PS2's resolution: targets, depth targets, snapshots and downloads are N times larger,
+   while every rectangle the renderer keeps stays in GS pixels; pages loaded from memory are
+   enlarged, pages read back keep each pixel's top-left sample, and a render target read as a
+   texture is sampled at its scale (`gs.frag`, wrap modes in GS texels). The host shows the
+   larger image as it does paraLLEl-GS's. A town on Windows: 30 game fps at 1x and 2x, 27 at 4x.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

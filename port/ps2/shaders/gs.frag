@@ -19,7 +19,7 @@ layout(set = 3, binding = 0) uniform Draw {
     ivec4 outp;   // what alpha goes out: 0 the stored alpha (a | FBA), 1 the blend factor As/128,
                   // 2 the blend factor FIX/128; FIX; FBA; texel alpha: bit 0 from TEXA (a 24-bit
                   // texture read from a render target), TA0 << 8, AEM << 16
-    vec4 fogcol;  // 0..255
+    vec4 fogcol;  // 0..255; w: the texture's scale (a render target sampled at the GPU's scale: 1..4)
 } u;
 
 int wrap_coord(int c, int mode, int size, int mn, int mx)
@@ -36,11 +36,27 @@ int wrap_coord(int c, int mode, int size, int mn, int mx)
     return (c & mn) | mx;
 }
 
+// A coordinate in texels of a texture at s times the GS's resolution: wrapped as the GS would wrap
+// the texel it lies in (native units), keeping its place inside it unless clamped.
+int wrap_scaled(int c, int mode, int size, int mn, int mx, int s)
+{
+    if (s == 1) {
+        return clamp(wrap_coord(c, mode, size, mn, mx), 0, size - 1);
+    }
+    int ci = c >= 0 ? c / s : (c - s + 1) / s;
+    int f = c - ci * s;
+    int cw = clamp(wrap_coord(ci, mode, size, mn, mx), 0, size - 1);
+    if (cw != ci && (mode == 1 || mode == 2)) {
+        f = ci < cw ? 0 : s - 1; // clamped: the edge texel's edge
+    }
+    return cw * s + f;
+}
+
 ivec4 texel(int x, int y)
 {
-    int w = u.tex.x, h = u.tex.y;
-    x = clamp(wrap_coord(x, u.wrap.x, w, u.wrap.z & 0xffff, u.wrap.z >> 16), 0, w - 1);
-    y = clamp(wrap_coord(y, u.wrap.y, h, u.wrap.w & 0xffff, u.wrap.w >> 16), 0, h - 1);
+    int s = max(int(u.fogcol.w), 1);
+    x = wrap_scaled(x, u.wrap.x, u.tex.x, u.wrap.z & 0xffff, u.wrap.z >> 16, s);
+    y = wrap_scaled(y, u.wrap.y, u.tex.y, u.wrap.w & 0xffff, u.wrap.w >> 16, s);
     ivec4 t = ivec4(round(texelFetch(u_tex, ivec2(x, y), 0) * 255.0));
     if ((u.outp.w & 1) != 0) {
         t.a = ((u.outp.w >> 16) != 0 && t.r == 0 && t.g == 0 && t.b == 0) ? 0 : ((u.outp.w >> 8) & 0xff);
@@ -55,6 +71,9 @@ ivec4 lerp8(ivec4 a, ivec4 b, int f) // a + (b - a) * f / 256, as gs.cpp's lerp_
 
 ivec4 sample_tex(float tu, float tv)
 {
+    float s = max(u.fogcol.w, 1.0); // (texels at the texture's scale)
+    tu *= s;
+    tv *= s;
     if ((u.tex.w & 16) == 0) {
         // (a coordinate interpolated to just under a whole texel, as a GPU may, still floors to it)
         return texel(int(floor(tu + 1.0 / 512.0)), int(floor(tv + 1.0 / 512.0)));
