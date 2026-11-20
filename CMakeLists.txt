@@ -198,9 +198,18 @@ target_include_directories(audio_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port"
 target_compile_options(audio_test PRIVATE -O2)
 target_link_options(audio_test PRIVATE ${IMOQ_LINK_FLAGS})
 
-add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")
-target_link_libraries(imoq_host PUBLIC ps2rt)
-if(IMOQ_HOST STREQUAL "sdl")
+
+# ---- SDL3 (the window and input; the GPU renderer's device) ----
+
+# The GPU renderer (docs/modernization.md, milestone 5 stage 2): SDL_GPU, with its shaders compiled
+# to SPIR-V by glslangValidator (Debian/Ubuntu: glslang-tools) as part of the build.
+find_program(IMOQ_GLSLANG glslangValidator)
+option(IMOQ_GPU "Build the SDL_GPU renderer (needs glslangValidator)" ON)
+if(IMOQ_GPU AND NOT IMOQ_GLSLANG)
+    message(STATUS "glslangValidator not found: the GPU renderer is left out")
+    set(IMOQ_GPU OFF)
+endif()
+if(IMOQ_HOST STREQUAL "sdl" OR IMOQ_GPU)
     find_package(SDL3 CONFIG QUIET)
     if(NOT SDL3_FOUND)
         if(NOT IMOQ_FETCH_SDL)
@@ -229,6 +238,33 @@ if(IMOQ_HOST STREQUAL "sdl")
             endif()
         endif()
     endif()
+endif()
+if(IMOQ_GPU)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(IMOQ_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
+    file(MAKE_DIRECTORY "${IMOQ_SHADER_OUT}")
+    set(IMOQ_SHADER_HEADERS)
+    foreach(stage vert frag)
+        set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/shaders/gs.${stage}")
+        set(spv "${IMOQ_SHADER_OUT}/gs_${stage}.spv")
+        set(hdr "${IMOQ_SHADER_OUT}/gs_${stage}.h")
+        add_custom_command(OUTPUT "${hdr}"
+            COMMAND "${IMOQ_GLSLANG}" -V --target-env vulkan1.0 "${src}" -o "${spv}"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kGs_${stage}"
+            DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
+            COMMENT "Compiling shader gs.${stage}")
+        list(APPEND IMOQ_SHADER_HEADERS "${hdr}")
+    endforeach()
+    add_custom_target(imoq_shaders DEPENDS ${IMOQ_SHADER_HEADERS})
+    add_dependencies(ps2rt imoq_shaders)
+    target_include_directories(ps2rt PRIVATE "${IMOQ_SHADER_OUT}")
+    target_compile_definitions(ps2rt PRIVATE IMOQ_GPU=1)
+    target_link_libraries(ps2rt PUBLIC SDL3::SDL3)
+endif()
+
+add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")
+target_link_libraries(imoq_host PUBLIC ps2rt)
+if(IMOQ_HOST STREQUAL "sdl")
     target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
 
     # Dear ImGui for the debug overlay (F1), drawn with SDL's renderer.

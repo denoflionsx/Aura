@@ -44,8 +44,8 @@ bool init()
     if (want && !*want) {
         want = nullptr;
     }
-    if (want && std::strcmp(want, "builtin") == 0) {
-        return false;
+    if (want && (std::strcmp(want, "builtin") == 0 || std::strcmp(want, "gpu") == 0)) {
+        return false; // (gpu: gs_gpu.cpp, over the built-in renderer)
     }
     if (want && std::strcmp(want, "parallel") != 0) {
         ps2_log("[pgs] unknown IMOQ_GS_BACKEND '%s' (builtin or parallel); trying parallel", want);

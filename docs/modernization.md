@@ -183,6 +183,38 @@ before going on with the whole conversion.
      textures by what they are rather than where in GS memory they went. The executor sends the
      same packets. Still GS-level: the texture uploads, the layers' framebuffer effects (buffer
      sampling, buffer transfers), the movie frames.
+   *Stage 2 plan* (SDL_GPU, shaders in GLSL compiled to SPIR-V with the build, `glslangValidator`;
+   SDL's offscreen video driver gives a device headless, so the harness can run it):
+   1. A GPU renderer in shadow: `gs.cpp` hands each primitive it queues (window coordinates,
+      the GS state, the texture its cache decoded) to `port/ps2/gs_gpu.cpp`, which draws it into
+      a render target per frame buffer; the CPU rasterizer keeps drawing, so GS memory stays
+      exact for what reads it back (the layers' buffer sampling). At each buffer swap the
+      displayed buffer is read back into the display snapshot, so the read-out (both circuits,
+      field mode) and the screenshots are unchanged code. Compared with the CPU frames by a
+      tolerance and side by side.
+   2. Frame buffers sampled as textures from their render targets; then the CPU rasterizer off:
+      the GS rasterizer retired (the parser stays, as the state machine for what isn't a record).
+   3. Render targets at a multiple of the PS2's resolution.
+   4. Records drawn directly: textures from their chunks (decoded once, kept by identity), the
+      3D in full precision rather than through the GS's fixed-point coordinates.
+   *Built (step 1, in progress):* `--gs-backend gpu` (`IMOQ_GS_BACKEND=gpu`; built when CMake finds
+   `glslangValidator`, `IMOQ_GPU`). `port/ps2/gs_gpu.cpp` takes each primitive `gs.cpp` queues:
+   render targets per frame buffer (loaded from GS memory when new or overwritten by a
+   transfer), depth targets per Z buffer, textures kept by their contents' hash; consecutive
+   primitives with the same state batched; the alpha test's fail modes and the blend's colour
+   and stored alpha as passes (SDL_GPU has no dual-source blending); the GS blend's modes as
+   pipeline blends, those needing a factor of 1 + C and a destination-alpha factor (/255 for
+   /128) approximated and logged. Shaders: `port/ps2/shaders/gs.vert`, `gs.frag` (the
+   rasterizer's sampling, wrap modes, texture functions, fog and alpha test in 8-bit steps).
+   The title and a town: the same image, 94-95% of channel values equal, nearly all the rest
+   off by one or two (rounding). Not yet: destination alpha test, SCANMSK, partial frame
+   masks, 16-bit frame buffers on display, framebuffer textures on the GPU.
+   Textures reach the GPU by name: a CLUT texture by `gs.cpp`'s decode (its cache entry's
+   decode id), so a primitive neither hashes nor waits for texels already uploaded; a
+   direct-color texture is read from memory (after queued drawing lands) only when its pages'
+   generations changed since the last read. A town on Windows: 30 game fps, as the CPU
+   rasterizer alone. Found on the way: `sceGsResetGraph` cleared GS memory, which the GS doesn't;
+   the game resets after uploading the font's CLUT at boot, and the data-load screen's text went.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
