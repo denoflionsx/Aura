@@ -569,18 +569,14 @@ int main(int argc, char** argv)
         }
         g_host_frame = frame;
         int syncv_before = *(volatile int*)&g_syncv_calls;
-        if (ps2::deterministic()) { // at the safe point (below): the display, the clock, then timers, then the vblank
+        if (ps2::deterministic()) { // at the safe point (below): the display, the clock, then timers and the vblank
             int dw = 0, dh = 0;
             if (gs::read_display(pixels, dw, dh, std::chrono::steady_clock::time_point::max())) { // nothing draws now
                 host::present(pixels.data(), dw, dh);
             }
             ps2::clock_advance_field();
-            ps2::kernel_wake_timers();
         }
-        ps2::vblank();
-        if (ps2::deterministic()) {
-            ps2::kernel_dispatch_idle();
-        }
+        ps2::vblank(ps2::deterministic()); // (deterministic: timers due on the advanced clock readied ahead of the handlers)
         int w = 0;
         int h = 0;
         // The displayed frame waits for the rasterizer only until the next vblank is due: a

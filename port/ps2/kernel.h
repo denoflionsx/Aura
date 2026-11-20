@@ -1,13 +1,15 @@
 // Host-side interface to the EE kernel replacement (port/ps2/kernel.cpp).
 //
-// EE threads run on host threads, but only one at a time: the scheduler
-// passes a single "running" token by PS2 rules (lowest priority number wins,
-// FIFO within a priority, switches only at kernel calls). Game code therefore
-// sees the same single-core ordering it had on the EE.
+// The game's threads are fibers on one host thread, the game's: the scheduler runs the one
+// holding the EE by PS2 rules (lowest priority number wins, FIFO within a priority, switches only
+// at kernel calls), so game code sees the single-core ordering it had on the EE.
 //
-// Interrupts are delivered on the host thread that raises them (the host main
-// loop for VBLANK, the DMA code for DMAC). Like real interrupts they run
-// concurrently with the current EE thread; DIntr()/EIntr() hold them off.
+// Interrupt handlers run on the game's host thread too, never beside game code. An interrupt
+// raised there (a DMA the game started and ran on the spot) is delivered at once; one raised by
+// another host thread (the DMA thread, the host loop's vblank) is posted and delivered at the
+// game's next delivery point: a kernel call that enables interrupts (EIntr, EnableIntc), a wait
+// for the vblank or for DMA (kernel_wait_until, kernel_poll), or the scheduler when every game
+// thread waits. DIntr()/EIntr() hold them off.
 #pragma once
 
 #include <chrono>
@@ -36,17 +38,28 @@ void kernel_dump();
 
 // EE thread id of the calling host thread, or -1 for host and interrupt context.
 int kernel_current_thread();
-// Deterministic runs (clock.h): the EE idle (every thread waits); timers due on the virtual clock
-// woken (the host loop, after each field).
+// Deterministic runs (clock.h): the EE idle (every game thread waits, every post taken in).
 bool kernel_idle();
-void kernel_wake_timers();   // before the field's vblank: due timers' threads made ready
-void kernel_dispatch_idle(); // after it: an idle EE runs the next ready thread
+
+// The host loop's vblank, posted. The game's thread takes each one at a delivery point: the hook
+// (libgraph: the GS field flipped, the vblank count a thread waiting in sceGsSyncV sees), then
+// the VBLANK_S and VBLANK_E handlers. The hook runs even while interrupts are held off (only the
+// handlers wait), as the GS's registers change whatever the EE does. wake_timers (a deterministic
+// run's field): threads whose timed waits are due on the advanced clock are made ready first.
+void kernel_post_vblank(bool wake_timers);
+void kernel_set_vblank_hook(void (*hook)());
+
+// On the game's host thread: waits until done(arg), delivering posted interrupts meanwhile (the
+// thread holding the EE keeps it, as in the SDK's busy waits). Elsewhere: polls done.
+void kernel_wait_until(bool (*done)(void*), void* arg);
+// On the game's host thread: delivers posted interrupts (a busy wait's step: sceGsSyncPath).
+void kernel_poll();
 
 // EE thread holding the EE (-1 when every thread waits). Unsynchronized; for profiling.
 int kernel_running_thread();
 
 #ifndef _WIN32
-// Host thread running EE thread `id` (Linux), for the profiler.
+// The host thread running EE thread `id` (Linux: the game's, for every id), for the profiler.
 bool kernel_host_thread(int id, unsigned long* out);
 #endif
 

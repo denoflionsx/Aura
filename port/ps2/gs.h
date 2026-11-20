@@ -66,8 +66,12 @@ void parse_flush();
 // Clears CSR event bits (the game writes 1s to acknowledge them).
 void csr_clear(uint64_t bits);
 
-// Toggles CSR.FIELD and returns the new field; called once per vblank (without the GS lock).
-int vsync();
+// The host loop's vblank: the display's side (a capture's frame mark, paraLLEl-GS's frame); without
+// the GS lock.
+void vsync();
+// The game's side of a vblank: CSR.FIELD toggled and VSINT set, returning the new field; on the
+// game's thread as it takes the vblank, just before the handlers (kernel_set_vblank_hook).
+int field_flip();
 
 // PSMCT32 word address of pixel (x, y) in a buffer at `bp` (256-byte units), width `bw` (64-pixel units).
 uint32_t addr_psmct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);

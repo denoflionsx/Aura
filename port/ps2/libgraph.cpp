@@ -90,11 +90,9 @@ u64 gs_xyz(u64 x, u64 y, u64 z)
     return x | (y << 16) | (z << 32);
 }
 
-// VBLANK bookkeeping shared by the host loop and sceGsSyncV.
-std::mutex g_vblank_mutex;
-std::condition_variable g_vblank_cv;
-uint64_t g_vblank_count;
-int g_field;
+// VBLANK bookkeeping shared by the host loop and sceGsSyncV (written in the vblank's post).
+std::atomic<uint64_t> g_vblank_count;
+std::atomic<int> g_field;
 
 } // namespace
 
@@ -102,22 +100,22 @@ int g_field;
 
 namespace ps2 {
 
-void vblank()
+void vblank(bool wake_timers)
 {
-    // The interrupt handlers first, then a thread polling for the vblank (sceGsSyncV) sees it: as
-    // on the PS2, where the handlers preempt it. Waking it first raced the handlers' work (the
-    // game's frame counter, frameRateCnt) against the code that reads it.
-    {
-        std::lock_guard<std::mutex> lock(g_vblank_mutex);
-        g_field = gs::vsync();
-    }
-    raise_intc(INTC_VBLANK_S);
-    raise_intc(INTC_VBLANK_E);
-    {
-        std::lock_guard<std::mutex> lock(g_vblank_mutex);
-        g_vblank_count++;
-    }
-    g_vblank_cv.notify_all();
+    // The interrupt handlers first, then a thread waiting for the vblank (sceGsSyncV) sees it: as
+    // on the PS2, where the handlers preempt it. (Seeing it first raced the handlers' work, the
+    // game's frame counter frameRateCnt, against the code that reads it.) The waiting thread is
+    // on the game's host thread, which delivers the posted handlers before it looks again.
+    static bool hooked = [] {
+        kernel_set_vblank_hook([] {
+            g_field = gs::field_flip();
+            g_vblank_count++; // seen by sceGsSyncV once the handlers have run
+        });
+        return true;
+    }();
+    (void)hooked;
+    gs::vsync();
+    kernel_post_vblank(wake_timers);
 }
 
 } // namespace ps2
@@ -161,27 +159,27 @@ void sceGsResetPath(void)
 int sceGsSyncPath(int, unsigned short)
 {
     ps2::dma_wait_idle("SyncPath");
+    ps2::kernel_poll(); // a finished chain's handler, which may start the next (the game's wait loops on it)
     return 0; // the started display lists have finished
 }
 
 // The SDK's VSync() polls the interrupt status: the calling thread keeps the EE (no other
-// thread runs) until the vblank, so this blocks the host thread without yielding.
+// thread runs) until the vblank, delivering interrupts meanwhile.
 int g_syncv_calls;    // for the --frames report
 double g_syncv_ms;     // time spent waiting for vblank
 std::atomic<int> g_in_syncv; // the game waits in sceGsSyncV now (clock.h: a deterministic run's pacing)
 int sceGsSyncV(int)
 {
     auto t0 = std::chrono::steady_clock::now();
-    std::unique_lock<std::mutex> lock(g_vblank_mutex);
     g_syncv_calls++;
     uint64_t start = g_vblank_count;
     g_in_syncv = 1;
-    g_vblank_cv.wait(lock, [&] { return g_vblank_count != start || ps2::kernel_exited(); });
+    ps2::kernel_wait_until([](void* p) { return g_vblank_count != *static_cast<uint64_t*>(p) || ps2::kernel_exited(); }, &start);
     g_in_syncv = 0;
     auto waited = std::chrono::steady_clock::now() - t0;
     g_syncv_ms += std::chrono::duration<double, std::milli>(waited).count();
     ps2::perf::add(ps2::perf::counters().ee_vsync_wait_ns, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(waited).count()));
-    return g_gparam.inter_mode == 1 ? g_field : 1;
+    return g_gparam.inter_mode == 1 ? g_field.load() : 1;
 }
 
 int (*sceGsSyncVCallback(int (*func)(int)))(int)

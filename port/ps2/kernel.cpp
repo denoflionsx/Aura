@@ -2,6 +2,7 @@
 // See kernel.h for the scheduling model.
 #include "ps2/kernel.h"
 #include "ps2/clock.h"
+#include "ps2/fiber.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -12,23 +13,15 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
-#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-// windows.h would clash with the EE kernel names this file defines; declare only these. Win32's
-// ExitThread shares its name with the EE's (eekernel.h), so it is looked up at run time.
-extern "C" __declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
-extern "C" __declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
-extern "C" __declspec(dllimport) void* __stdcall VirtualAlloc(void* addr, size_t size, unsigned long type, unsigned long protect);
-extern "C" __declspec(dllimport) int __stdcall VirtualFree(void* addr, size_t size, unsigned long type);
-#else
+#ifndef _WIN32
 #include <pthread.h>
-#include <sys/mman.h>
 #endif
 
 namespace {
@@ -37,10 +30,6 @@ namespace {
 
 constexpr int kMaxThreads = 256;
 constexpr int kMaxSemas = 256;
-#ifndef _WIN32
-// Game stack sizes (often 2-4 KiB) are far too small for host code.
-constexpr size_t kHostStackSize = 1024 * 1024;
-#endif
 
 enum class State { Free, Dormant, Ready, Running, Waiting };
 enum class Wait { None, Sleep, Sema, Timer };
@@ -56,9 +45,9 @@ struct Thread {
     void (*entry)(void*) = nullptr;
     void* arg = nullptr;
     ThreadParam param {};
-    // Bumped by TerminateThread/StartThread so an abandoned host thread never runs again.
+    // Bumped by TerminateThread/StartThread, so a timed wait of an earlier run is dropped.
     unsigned generation = 0;
-    std::condition_variable cv;
+    ps2::Fiber* fiber = nullptr;
 };
 
 struct Sema {
@@ -71,15 +60,17 @@ struct Sema {
     std::deque<int> waiters;
 };
 
+// The scheduler's state belongs to the game's host thread; the mutex is for the host threads
+// that look at it (kernel_dump, kernel_idle).
 std::mutex g_mutex;
 Thread g_threads[kMaxThreads];
 Sema g_semas[kMaxSemas];
 std::deque<int> g_ready;
-int g_running = -1;
+std::atomic<int> g_running { -1 };
 std::atomic<bool> g_exited { false };
 std::atomic<int> g_exit_code { 0 };
 
-thread_local int t_self = -1; // EE thread id of this host thread; -1 = host/interrupt context
+thread_local int t_self = -1; // the running game thread on the game's host thread; -1 = the scheduler, interrupt context, other host threads
 
 // IMOQ_TRACE_KERNEL=1 logs thread creation, starts, status queries and wakeups.
 bool trace_kernel()
@@ -97,6 +88,40 @@ struct Lock : std::unique_lock<std::mutex> {
     }
     ps2::HostAllocScope host_alloc;
 };
+
+// ---- the game's host thread ----
+
+std::atomic<bool> g_game_thread_started { false };
+std::thread::id g_game_thread_id;
+#ifndef _WIN32
+pthread_t g_game_pthread;
+#endif
+ps2::Fiber* g_sched_fiber;              // the scheduler's own (the host thread's)
+std::vector<ps2::Fiber*> g_dead_fibers; // deleted by the scheduler, once switched away from
+long g_switches;
+
+bool on_game_thread()
+{
+    return g_game_thread_started && std::this_thread::get_id() == g_game_thread_id;
+}
+
+// ---- posts: what other host threads hand the game's thread ----
+
+// Interrupts raised by other host threads (the DMA thread's chain ends, the host loop's vblank)
+// are counted here and delivered on the game's thread at its next delivery point: a kernel call
+// that enables interrupts, a wait for the vblank or for DMA, or the scheduler when every game
+// thread waits. A count, not a bit: each raise runs the handlers once, as each did when handlers
+// ran on the raising thread.
+std::mutex g_post_mutex;
+std::condition_variable g_post_cv;
+int g_post_intc[16];
+int g_post_dmac[16];
+int g_post_vblanks;                    // vblanks posted, not yet taken (kernel_post_vblank)
+void (*g_vblank_hook)();               // each one's effect on the GS, before its handlers
+bool g_post_wake_timers;               // a deterministic run's field: timers due on the advanced clock
+std::atomic<uint64_t> g_post_seq { 0 }; // bumped by every post
+std::atomic<uint64_t> g_post_seen { 0 }; // what the idle scheduler has taken in (kernel_idle)
+uint64_t g_post_taken;                    // the posts delivered so far (poll_posts)
 
 // ---- scheduler ----
 
@@ -120,42 +145,8 @@ void remove_ready(int id)
     g_ready.erase(std::remove(g_ready.begin(), g_ready.end(), id), g_ready.end());
 }
 
-void start_host_thread(int id);
-
-// Ends the calling host thread after its EE thread was terminated: it is parked inside
-// the kernel, so nothing of the game is in flight on its stack.
-[[noreturn]] void exit_host_thread(Lock& lk)
-{
-    t_self = -1;
-    lk.unlock();
-#ifdef _WIN32
-    typedef void(__stdcall * Win32ExitThread)(unsigned long code);
-    static Win32ExitThread exit_thread = (Win32ExitThread)GetProcAddress(GetModuleHandleA("kernel32.dll"), "ExitThread");
-    exit_thread(0);
-    for (;;) {
-    }
-#else
-    pthread_exit(nullptr);
-#endif
-}
-
-// Switch statistics (kernel_dump): how long a woken host thread takes to resume.
-std::chrono::steady_clock::time_point g_handoff_time;
-double g_handoff_total_us, g_handoff_max_us;
-long g_handoffs;
-
-void note_resume()
-{
-    double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - g_handoff_time).count();
-    g_handoff_total_us += us;
-    g_handoff_max_us = us > g_handoff_max_us ? us : g_handoff_max_us;
-    g_handoffs++;
-}
-
-// Hands the token to the best ready thread. If the caller is an EE thread
-// that is still runnable it blocks until it gets the token back.
-// Threads in kernel_block_for: woken when due, by the next dispatch (a busy EE keeps the
-// kernel lock too contended for a timer thread to get it soon) or by the timer thread.
+// Threads in kernel_block_for: woken when due, by the next dispatch, or by the scheduler when
+// every thread waits.
 struct TimedWait {
     std::chrono::steady_clock::time_point due;
     int id;
@@ -186,7 +177,8 @@ void wake_due_timers()
     }
 }
 
-void dispatch(Lock& lk)
+// The best ready thread holds the EE now (-1: none).
+void choose_next()
 {
     wake_due_timers();
     int next = pick_next();
@@ -197,21 +189,28 @@ void dispatch(Lock& lk)
         remove_ready(next);
         g_threads[next].state = State::Running;
         g_running = next;
-        if (next != t_self) {
-            g_handoff_time = std::chrono::steady_clock::now();
-        }
-        g_threads[next].cv.notify_all();
     }
-    if (t_self >= 0) {
-        Thread& me = g_threads[t_self];
-        unsigned gen = me.generation;
-        if (g_running != t_self) {
-            me.cv.wait(lk, [&] { return (g_running == t_self && me.generation == gen) || me.generation != gen; });
-            if (me.generation != gen) {
-                exit_host_thread(lk); // TerminateThread
-            }
-            note_resume();
-        }
+}
+
+// The calling game thread gives up the host thread to the scheduler, which runs whichever holds
+// the EE; it returns when this one does again. Each game thread keeps its own host-allocation
+// scope depth.
+void switch_to_scheduler(Lock& lk)
+{
+    int depth = ps2::host_alloc_exchange(0);
+    lk.unlock();
+    ps2::fiber_switch(g_sched_fiber);
+    lk.lock();
+    ps2::host_alloc_exchange(depth);
+}
+
+// Hands the EE to the best ready thread. A game thread that no longer holds it switches away
+// until it does again; in interrupt context and the scheduler it only chooses.
+void dispatch(Lock& lk)
+{
+    choose_next();
+    if (t_self >= 0 && g_running != t_self) {
+        switch_to_scheduler(lk);
     }
 }
 
@@ -219,7 +218,7 @@ void dispatch(Lock& lk)
 void preempt_if_needed(Lock& lk)
 {
     if (t_self < 0) {
-        // Interrupt/host context: only start something if the EE is idle.
+        // Interrupt context, the scheduler: only start something if the EE is idle.
         if (g_running < 0) {
             dispatch(lk);
         }
@@ -244,6 +243,10 @@ void make_ready(int id)
 
 void block_current(Lock& lk, Wait why, int wait_id)
 {
+    if (t_self < 0) {
+        ps2_log("[kernel] a wait outside a game thread (host thread or interrupt context)");
+        std::abort();
+    }
     Thread& me = g_threads[t_self];
     me.state = State::Waiting;
     me.wait = why;
@@ -261,144 +264,27 @@ bool valid_sema(int id)
     return id > 0 && id < kMaxSemas && g_semas[id].used;
 }
 
-#ifdef _WIN32
-void check_stack_is_low(const char* what)
+void fiber_main(void* p)
 {
-    volatile char probe = 0;
-    if (reinterpret_cast<uintptr_t>(&probe) >= 0x80000000u) {
-        ps2_log("[kernel] %s stack at %p is above 2 GiB; game pointers into it would be truncated", what, const_cast<const char*>(&probe));
-        std::abort();
-    }
-}
-#endif
-
-void thread_body(int id, unsigned gen)
-{
-    t_self = id;
+    int id = static_cast<int>(reinterpret_cast<intptr_t>(p));
     Thread& t = g_threads[id];
-    {
-        Lock lk(g_mutex);
-        t.cv.wait(lk, [&] { return (g_running == id && t.generation == gen) || t.generation != gen; });
-        if (t.generation != gen) {
-            exit_host_thread(lk);
-        }
-    }
     t.entry(t.arg);
     Lock lk(g_mutex);
-    if (t.generation != gen) {
-        return;
-    }
     t.state = State::Dormant;
-    t_self = -1; // don't wait for the token again
-    dispatch(lk);
+    g_dead_fibers.push_back(t.fiber);
+    t.fiber = nullptr;
+    choose_next();
+    switch_to_scheduler(lk); // never resumed
+    std::abort();
 }
 
-#ifndef _WIN32
-struct HostThreadStart {
-    int id;
-    unsigned gen;
-};
-
-pthread_t g_host_threads[kMaxThreads];
-
-// Host stacks live below 2 GiB (pointers into them can end up in 32-bit fields). A stack is
-// reused once the thread that ran on it has been joined.
-struct LiveStack {
-    pthread_t thread;
-    void* stack;
-};
-std::vector<LiveStack> g_live_stacks;
-std::vector<void*> g_free_stacks;
-
-void* take_stack()
+void start_fiber(int id)
 {
-    for (size_t i = 0; i < g_live_stacks.size();) {
-        if (pthread_tryjoin_np(g_live_stacks[i].thread, nullptr) == 0) {
-            g_free_stacks.push_back(g_live_stacks[i].stack);
-            g_live_stacks[i] = g_live_stacks.back();
-            g_live_stacks.pop_back();
-        }
-        else {
-            i++;
-        }
+    Thread& t = g_threads[id];
+    if (t.fiber) {
+        g_dead_fibers.push_back(t.fiber);
     }
-    if (!g_free_stacks.empty()) {
-        void* st = g_free_stacks.back();
-        g_free_stacks.pop_back();
-        return st;
-    }
-    void* st = mmap(nullptr, kHostStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT | MAP_NORESERVE, -1, 0);
-    if (st == MAP_FAILED) {
-        ps2_log("[kernel] could not map a host stack below 2 GiB");
-        std::abort();
-    }
-    return st;
-}
-
-void* host_thread_trampoline(void* p)
-{
-    HostThreadStart start = *static_cast<HostThreadStart*>(p);
-    g_host_threads[start.id] = pthread_self();
-    delete static_cast<HostThreadStart*>(p);
-    thread_body(start.id, start.gen);
-    return nullptr;
-}
-#endif
-
-#ifdef _WIN32
-// Game code keeps pointers to its locals in 32-bit fields, so EE thread stacks must lie below
-// 2 GiB. The executable doesn't use ASLR, so Windows places thread stacks bottom-up, at the
-// lowest free range. Other users of low address space (a Vulkan driver reserves a lot) could
-// leave none, so holes are kept reserved below 2 GiB, from boot on: one is released just
-// before each EE thread starts, and its stack lands there (or lower). The holes are topped up
-// from low space that exited threads give back.
-constexpr size_t kStackHole = 1024 * 1024; // the executable's stack reservation
-constexpr size_t kStackHoles = 64;
-std::vector<void*> g_stack_holes;
-
-void reserve_stack_holes()
-{
-    while (g_stack_holes.size() < kStackHoles) {
-        void* p = VirtualAlloc(nullptr, kStackHole, 0x2000 /* MEM_RESERVE */, 0x01 /* PAGE_NOACCESS */);
-        if (!p) {
-            break;
-        }
-        if (reinterpret_cast<uintptr_t>(p) + kStackHole > 0x80000000u) {
-            VirtualFree(p, 0, 0x8000 /* MEM_RELEASE */);
-            break;
-        }
-        g_stack_holes.push_back(p);
-    }
-}
-#endif
-
-void start_host_thread(int id)
-{
-    ps2::HostAllocScope host_alloc;
-    unsigned gen = g_threads[id].generation;
-#ifdef _WIN32
-    if (!g_stack_holes.empty()) {
-        VirtualFree(g_stack_holes.back(), 0, 0x8000 /* MEM_RELEASE */);
-        g_stack_holes.pop_back();
-    }
-    std::thread([id, gen] {
-        check_stack_is_low("EE thread");
-        thread_body(id, gen);
-    }).detach();
-    reserve_stack_holes();
-#else
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    void* stack = take_stack();
-    pthread_attr_setstack(&attr, stack, kHostStackSize);
-    pthread_t handle;
-    if (pthread_create(&handle, &attr, host_thread_trampoline, new HostThreadStart { id, gen }) != 0) {
-        ps2_log("[ps2] pthread_create failed for EE thread %d", id);
-        std::abort();
-    }
-    pthread_attr_destroy(&attr);
-    g_live_stacks.push_back({ handle, stack });
-#endif
+    t.fiber = ps2::fiber_create(0, fiber_main, reinterpret_cast<void*>(static_cast<intptr_t>(id)));
 }
 
 // ---- interrupts ----
@@ -409,13 +295,11 @@ struct Handler {
 };
 
 // Interrupt enable is per EE thread, as the EE saves it with each thread's context: an
-// interrupt is deliverable when the running EE thread has not disabled interrupts. Handlers
-// run under g_handler_mutex, which DIntr also takes, so a handler never overlaps the start
-// of a disabled section. Handlers run on the thread that raises the interrupt.
-std::recursive_mutex g_handler_mutex;
+// interrupt is deliverable when the running EE thread has not disabled interrupts. Handlers run
+// on the game's host thread only, so a handler never overlaps game code.
 std::atomic<bool> g_intr_off[kMaxThreads];
-thread_local bool t_intr_disabled = false; // DIntr from host context (no EE thread)
-thread_local bool t_in_handler = false;
+bool g_sched_intr_off = false; // DIntr in the scheduler's context (no game thread)
+bool g_in_handler = false;
 // Fixed-size tables: the interrupt path must not allocate (on an EE thread that would go to
 // the game heap, whose DIntr/EIntr re-enter this code).
 constexpr int kMaxHandlers = 8;
@@ -473,12 +357,6 @@ int remove_handler(HandlerTable* table, int cause, int id)
     return 0;
 }
 
-// Interrupts raised while interrupts are disabled (inside DIntr, or by a handler that
-// restarts DMA) stay pending, as on the EE, and are delivered when the current handlers
-// finish or at EIntr.
-std::atomic<uint32_t> g_pending_intc { 0 };
-std::atomic<uint32_t> g_pending_dmac { 0 };
-
 // Returns false when the cause is disabled: the interrupt then stays pending until enabled,
 // as a latched status bit does on the EE.
 bool run_handlers(HandlerTable* table, bool* enabled, int cause)
@@ -504,64 +382,149 @@ bool run_handlers(HandlerTable* table, bool* enabled, int cause)
     return true;
 }
 
-// Runs pending interrupts; the caller holds g_handler_mutex with t_in_handler set.
-void drain_pending()
+// Runs pending interrupts in interrupt context (no game thread: t_self -1, the host heap), as
+// they ran on the raising host thread before.
+void drain_pending(int vblanks)
 {
-    uint32_t held_intc = 0;
-    uint32_t held_dmac = 0;
+    int self = t_self;
+    t_self = -1;
+    int depth = ps2::host_alloc_exchange(0);
     for (;;) {
-        uint32_t intc = g_pending_intc.exchange(0);
-        uint32_t dmac = g_pending_dmac.exchange(0);
-        if (!intc && !dmac) {
+        int intc[16];
+        int dmac[16];
+        bool any = false;
+        {
+            std::lock_guard<std::mutex> pl(g_post_mutex);
+            for (int i = 0; i < 16; i++) {
+                intc[i] = g_post_intc[i];
+                dmac[i] = g_post_dmac[i];
+                g_post_intc[i] = g_post_dmac[i] = 0;
+                any = any || intc[i] || dmac[i];
+            }
+        }
+        if (!any && !vblanks) {
             break;
         }
+        bool held_intc[16] = {};
+        bool held_dmac[16] = {};
+        bool held = false;
         for (int i = 0; i < 16; i++) {
-            if ((intc & (1u << i)) && !run_handlers(g_intc_handlers, g_intc_enabled, i)) {
-                held_intc |= 1u << i;
+            for (int n = 0; n < intc[i]; n++) {
+                if (!run_handlers(g_intc_handlers, g_intc_enabled, i)) {
+                    held = held_intc[i] = true;
+                    break;
+                }
             }
-            if ((dmac & (1u << i)) && !run_handlers(g_dmac_handlers, g_dmac_enabled, i)) {
-                held_dmac |= 1u << i;
+            for (int n = 0; n < dmac[i]; n++) {
+                if (!run_handlers(g_dmac_handlers, g_dmac_enabled, i)) {
+                    held = held_dmac[i] = true;
+                    break;
+                }
             }
         }
+        for (; vblanks > 0; vblanks--) {
+            if (g_vblank_hook) {
+                g_vblank_hook();
+            }
+            for (int cause : { INTC_VBLANK_S, INTC_VBLANK_E }) {
+                if (!held_intc[cause] && !run_handlers(g_intc_handlers, g_intc_enabled, cause)) {
+                    held = held_intc[cause] = true;
+                }
+            }
+        }
+        if (held) {
+            std::lock_guard<std::mutex> pl(g_post_mutex);
+            for (int i = 0; i < 16; i++) {
+                g_post_intc[i] |= held_intc[i] ? 1 : 0;
+                g_post_dmac[i] |= held_dmac[i] ? 1 : 0;
+            }
+            break; // until the cause is enabled
+        }
     }
-    g_pending_intc.fetch_or(held_intc);
-    g_pending_dmac.fetch_or(held_dmac);
+    ps2::host_alloc_exchange(depth);
+    t_self = self;
 }
 
-// Delivers anything pending once a cause is enabled (unless interrupts are disabled here;
-// EIntr delivers then).
 bool deliverable()
 {
-    if (t_in_handler) {
+    if (g_in_handler || !on_game_thread()) {
         return false; // nested: the running drain loop picks it up
     }
     int running = g_running;
     if (running > 0 && running < kMaxThreads && g_intr_off[running]) {
         return false;
     }
-    if (t_self < 0 && t_intr_disabled) {
+    if (t_self < 0 && g_sched_intr_off) {
         return false;
     }
     return true;
 }
 
-void deliver_now()
+// On the game's host thread: a deterministic field's timers readied (ready, not running: the
+// field's vblank handlers come first), then pending interrupts delivered, unless held off.
+uint64_t deliver_now()
 {
-    if (t_in_handler) {
-        return;
+    uint64_t seq = g_post_seq;
+    if (!on_game_thread() || g_in_handler) {
+        return seq;
     }
-    std::lock_guard<std::recursive_mutex> lock(g_handler_mutex);
+    bool wake;
+    int vblanks;
+    {
+        std::lock_guard<std::mutex> pl(g_post_mutex);
+        seq = g_post_seq;
+        wake = g_post_wake_timers;
+        g_post_wake_timers = false;
+        vblanks = g_post_vblanks;
+        g_post_vblanks = 0;
+    }
+    if (wake) {
+        Lock lk(g_mutex);
+        wake_due_timers();
+    }
     if (deliverable()) {
-        t_in_handler = true;
-        drain_pending();
-        t_in_handler = false;
+        g_post_taken = seq;
+        g_in_handler = true;
+        drain_pending(vblanks);
+        g_in_handler = false;
+    }
+    else if (vblanks) {
+        // Held off: the GS still sees each vblank now; its handlers wait.
+        for (int i = 0; i < vblanks; i++) {
+            if (g_vblank_hook) {
+                g_vblank_hook();
+            }
+        }
+        std::lock_guard<std::mutex> pl(g_post_mutex);
+        g_post_intc[INTC_VBLANK_S] += vblanks;
+        g_post_intc[INTC_VBLANK_E] += vblanks;
+    }
+    return seq;
+}
+
+// Each kernel call is a delivery point, as an interrupt would arrive on the EE whatever the thread
+// does: a thread that only yields (RotateThreadReadyQueue, the movie decoder's loop) gets its
+// vblank handler, which suspends it so lower threads run.
+void poll_posts()
+{
+    if (g_post_seq != g_post_taken) {
+        deliver_now();
     }
 }
 
-void raise(std::atomic<uint32_t>& pending, int cause)
+void raise(int* counts, int cause)
 {
-    pending.fetch_or(1u << cause);
-    deliver_now();
+    {
+        std::lock_guard<std::mutex> pl(g_post_mutex);
+        counts[cause]++;
+        g_post_seq++;
+    }
+    if (on_game_thread()) {
+        deliver_now();
+    }
+    else {
+        g_post_cv.notify_all();
+    }
 }
 
 } // namespace
@@ -581,31 +544,89 @@ static void main_thread_entry(void*)
     g_exited = true;
 }
 
+// The game's host thread: the scheduler runs the game thread holding the EE until it gives the
+// EE up, and between them delivers what other host threads posted; when every game thread
+// waits, it waits for a post or the next timed wait.
+static void game_thread_main()
+{
+    g_sched_fiber = fiber_init_thread();
+    {
+        Lock lk(g_mutex);
+        start_fiber(1);
+    }
+    for (;;) {
+        {
+            Lock lk(g_mutex);
+            for (Fiber* f : g_dead_fibers) {
+                fiber_delete(f);
+            }
+            g_dead_fibers.clear();
+        }
+        uint64_t seq = deliver_now();
+        Lock lk(g_mutex);
+        if (g_running < 0) {
+            choose_next();
+        }
+        int id = g_running;
+        if (id >= 0) {
+            t_self = id;
+            int depth = host_alloc_exchange(0);
+            lk.unlock();
+            fiber_switch(g_threads[id].fiber);
+            lk.lock();
+            host_alloc_exchange(depth);
+            t_self = -1;
+            g_switches++;
+            continue;
+        }
+        bool timed = !g_timed.empty() && !deterministic();
+        auto due = timed ? g_timed.front().due : std::chrono::steady_clock::time_point();
+        for (const TimedWait& w : g_timed) {
+            due = std::min(due, w.due);
+        }
+        lk.unlock();
+        std::unique_lock<std::mutex> pl(g_post_mutex);
+        g_post_seen = seq;
+        if (g_post_seq != seq) {
+            continue;
+        }
+        if (timed) {
+            g_post_cv.wait_for(pl, due - clock_now(), [&] { return g_post_seq != seq; });
+        }
+        else {
+            g_post_cv.wait(pl, [&] { return g_post_seq != seq; });
+        }
+    }
+}
+
 void kernel_boot(int (*entry)())
 {
     g_main_entry = entry;
-#ifdef _WIN32
     {
-        ps2::HostAllocScope host_alloc;
-        reserve_stack_holes();
+        Lock lk(g_mutex);
+        Thread& t = g_threads[1];
+        t.state = State::Dormant;
+        t.priority = t.init_priority = 1;
+        t.entry = main_thread_entry;
+        make_ready(1);
     }
+    HostAllocScope host_alloc;
+    std::thread game([] {
+        g_game_thread_id = std::this_thread::get_id();
+#ifndef _WIN32
+        g_game_pthread = pthread_self();
 #endif
-    Lock lk(g_mutex);
-    Thread& t = g_threads[1];
-    t.state = State::Dormant;
-    t.priority = t.init_priority = 1;
-    t.entry = main_thread_entry;
-    start_host_thread(1);
-    make_ready(1);
-    dispatch(lk);
+        g_game_thread_started = true;
+        game_thread_main();
+    });
+    game.detach();
 }
 
 void kernel_dump()
 {
     static const char* kState[] = { "free", "dormant", "ready", "running", "waiting" };
     Lock lk(g_mutex);
-    ps2_log("[kernel] EE threads (running: %d); %ld switches, wake latency avg %.1f us, max %.0f us", g_running, g_handoffs,
-        g_handoffs ? g_handoff_total_us / g_handoffs : 0.0, g_handoff_max_us);
+    ps2_log("[kernel] EE threads (running: %d); %ld switches", g_running.load(), g_switches);
     for (int id = 1; id < kMaxThreads; id++) {
         const Thread& t = g_threads[id];
         if (t.state == State::Free) {
@@ -617,27 +638,61 @@ void kernel_dump()
     }
 }
 
-// Deterministic runs (clock.h): whether the EE is idle (every thread waits), and the timers due on
-// the virtual clock woken (the host loop, after each field).
+// Deterministic runs (clock.h): the EE idle, every game thread waiting, with every post taken in.
 bool kernel_idle()
 {
-    Lock lk(g_mutex);
-    return g_running < 0;
+    return g_running < 0 && g_post_seen == g_post_seq;
 }
 
-void kernel_wake_timers()
+void kernel_post_vblank(bool wake_timers)
 {
-    Lock lk(g_mutex);
-    wake_due_timers(); // ready, not running yet: the field's vblank comes first
+    {
+        std::lock_guard<std::mutex> pl(g_post_mutex);
+        g_post_wake_timers = g_post_wake_timers || wake_timers;
+        g_post_vblanks++;
+        g_post_seq++;
+    }
+    g_post_cv.notify_all();
 }
 
-void kernel_dispatch_idle()
+void kernel_set_vblank_hook(void (*hook)())
 {
-    Lock lk(g_mutex);
-    if (g_running < 0) {
-        reschedule(lk, true);
+    g_vblank_hook = hook;
+}
+
+void kernel_wait_until(bool (*done)(void*), void* arg)
+{
+    if (!on_game_thread() || g_in_handler) {
+        while (!done(arg)) {
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        return;
+    }
+    for (;;) {
+        uint64_t seq = deliver_now();
+        if (done(arg)) {
+            return;
+        }
+        std::unique_lock<std::mutex> pl(g_post_mutex);
+        g_post_cv.wait_for(pl, std::chrono::milliseconds(100), [&] { return g_post_seq != seq; });
     }
 }
+
+void kernel_poll()
+{
+    deliver_now();
+}
+
+} // namespace ps2
+
+// The game's waits for an interrupt with no SDK call in them (decomp patches: mpeg.cpp's
+// videoDecMain), ported as delivery points.
+extern "C" void PC_InterruptPoll(void)
+{
+    ps2::kernel_poll();
+}
+
+namespace ps2 {
 
 int kernel_current_thread()
 {
@@ -647,17 +702,17 @@ int kernel_current_thread()
 #ifndef _WIN32
 bool kernel_host_thread(int id, unsigned long* out)
 {
-    if (id <= 0 || id >= kMaxThreads || !g_host_threads[id]) {
+    if (id <= 0 || id >= kMaxThreads || !g_game_thread_started) {
         return false;
     }
-    *out = g_host_threads[id];
+    *out = g_game_pthread; // every game thread runs on it
     return true;
 }
 #endif
 
 int kernel_running_thread()
 {
-    return g_running; // racy read; for sampling only
+    return g_running; // for sampling
 }
 
 bool kernel_exited()
@@ -673,14 +728,14 @@ int kernel_exit_code()
 void raise_intc(int cause)
 {
     if (cause >= 0 && cause < 16) {
-        raise(g_pending_intc, cause);
+        raise(g_post_intc, cause);
     }
 }
 
 void raise_dmac(int channel)
 {
     if (channel >= 0 && channel < 16) {
-        raise(g_pending_dmac, channel);
+        raise(g_post_dmac, channel);
     }
 }
 
@@ -722,6 +777,7 @@ int DeleteThread(int tid)
 
 int StartThread(int tid, void* arg)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (!valid_thread(tid) || g_threads[tid].state != State::Dormant) {
         return -1;
@@ -734,7 +790,7 @@ int StartThread(int tid, void* arg)
     t.arg = arg;
     t.priority = t.init_priority;
     t.wakeup_count = 0;
-    start_host_thread(tid);
+    start_fiber(tid);
     make_ready(tid);
     preempt_if_needed(lk);
     return tid;
@@ -751,11 +807,14 @@ int TerminateThread(int tid)
     for (Sema& s : g_semas) {
         s.waiters.erase(std::remove(s.waiters.begin(), s.waiters.end(), tid), s.waiters.end());
     }
-    // Its host thread is parked in the kernel; the new generation makes it exit.
+    // Its fiber is parked in the kernel (nothing of the game in flight on it): dropped.
     t.generation++;
     t.state = State::Dormant;
     t.wait = Wait::None;
-    t.cv.notify_all();
+    if (t.fiber) {
+        g_dead_fibers.push_back(t.fiber);
+        t.fiber = nullptr;
+    }
     return tid;
 }
 
@@ -766,6 +825,7 @@ int GetThreadId(void)
 
 int ReferThreadStatus(int tid, struct ThreadParam* info)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (tid == 0) {
         tid = t_self;
@@ -812,6 +872,7 @@ int ReferThreadStatus(int tid, struct ThreadParam* info)
 
 int SleepThread(void)
 {
+    poll_posts();
     Lock lk(g_mutex);
     Thread& me = g_threads[t_self];
     if (trace_kernel()) {
@@ -830,7 +891,7 @@ int SleepThread(void)
 // never switches; it only starts a thread when the EE is idle.
 static void reschedule(Lock& lk, bool from_interrupt)
 {
-    if (from_interrupt || t_in_handler) {
+    if (from_interrupt || g_in_handler) {
         if (g_running < 0) {
             int saved = t_self;
             t_self = -1;
@@ -864,6 +925,7 @@ static int wakeup(int tid, bool from_interrupt)
 
 int WakeupThread(int tid)
 {
+    poll_posts();
     return wakeup(tid, false);
 }
 
@@ -875,26 +937,12 @@ void ps2::kernel_block_for(std::chrono::microseconds duration)
     }
     Lock lk(g_mutex);
     int id = t_self;
-    unsigned gen = g_threads[id].generation;
     if (trace_kernel()) {
         ps2_log("[kernel] t%d blocks for %lld us", id, static_cast<long long>(duration.count()));
     }
-    {
-        ps2::HostAllocScope host_alloc;
-        g_timed.push_back({ ps2::clock_now() + duration, id, gen });
-        // When every EE thread waits, nothing dispatches: this wakes it then. (In a deterministic
-        // run the host loop wakes due timers itself after each field: kernel_wake_timers.)
-        if (!ps2::deterministic()) {
-            std::thread([duration] {
-                std::this_thread::sleep_for(duration);
-                Lock tlk(g_mutex);
-                if (g_running < 0) {
-                    wake_due_timers();
-                    reschedule(tlk, true);
-                }
-            }).detach();
-        }
-    }
+    // Woken by a dispatch once due, or by the scheduler when every thread waits (in a
+    // deterministic run, by the host loop's next field: the virtual clock).
+    g_timed.push_back({ ps2::clock_now() + duration, id, g_threads[id].generation });
     block_current(lk, Wait::Timer, 0);
 }
 
@@ -905,6 +953,7 @@ extern "C" int iWakeupThread(int tid)
 
 int SuspendThread(int tid)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (!valid_thread(tid)) {
         return -1;
@@ -930,6 +979,7 @@ int iSuspendThread(int tid)
 
 int ResumeThread(int tid)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (!valid_thread(tid)) {
         return -1;
@@ -941,6 +991,7 @@ int ResumeThread(int tid)
 
 int RotateThreadReadyQueue(int prio)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (t_self >= 0 && g_threads[t_self].priority == prio) {
         g_threads[t_self].state = State::Ready;
@@ -1016,6 +1067,7 @@ static int signal_sema(int sema, bool from_interrupt)
 
 int SignalSema(int sema)
 {
+    poll_posts();
     return signal_sema(sema, false);
 }
 
@@ -1026,6 +1078,7 @@ extern "C" int iSignalSema(int sema)
 
 int WaitSema(int sema)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (!valid_sema(sema)) {
         return -1;
@@ -1042,6 +1095,7 @@ int WaitSema(int sema)
 
 extern "C" int PollSema(int sema)
 {
+    poll_posts();
     Lock lk(g_mutex);
     if (!valid_sema(sema) || g_semas[sema].count <= 0) {
         return -1;
@@ -1052,24 +1106,23 @@ extern "C" int PollSema(int sema)
 
 int DIntr(void)
 {
-    if (t_in_handler) {
+    if (g_in_handler || !on_game_thread()) {
         return 0; // handlers already run with interrupts disabled
     }
-    std::lock_guard<std::recursive_mutex> lock(g_handler_mutex);
     bool was_off;
     if (t_self > 0) {
         was_off = g_intr_off[t_self].exchange(true);
     }
     else {
-        was_off = t_intr_disabled;
-        t_intr_disabled = true;
+        was_off = g_sched_intr_off;
+        g_sched_intr_off = true;
     }
     return was_off ? 0 : 1;
 }
 
 int EIntr(void)
 {
-    if (t_in_handler) {
+    if (g_in_handler || !on_game_thread()) {
         return 0;
     }
     bool was_off;
@@ -1077,10 +1130,10 @@ int EIntr(void)
         was_off = g_intr_off[t_self].exchange(false);
     }
     else {
-        was_off = t_intr_disabled;
-        t_intr_disabled = false;
+        was_off = g_sched_intr_off;
+        g_sched_intr_off = false;
     }
-    deliver_now(); // interrupts that arrived while disabled
+    deliver_now(); // interrupts that arrived while disabled, and any posted meanwhile
     return was_off ? 0 : 1;
 }
 

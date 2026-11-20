@@ -92,6 +92,31 @@ before going on with the whole conversion.
 3. **A native task system in place of the EE kernel.** The game's threads (`ccTscb`, `Breath`)
    on a native cooperative scheduler; interrupt handlers as per-frame callbacks; no handler ever
    runs on another host thread.
+   *Built:*
+   - **One host thread for the game.** The game's threads were host threads passing a token; now
+     they are fibers (`port/ps2/fiber.h`: ucontext on Linux, the system's fibers on Windows, their
+     stacks still below 2 GiB) switched by a scheduler on the game's host thread. The EE kernel's
+     calls stay the interface (the game calls `CreateThread`, `WakeupThread`, `WaitSema`), with
+     the same scheduling rules; a switch is a fiber switch, not a host thread handoff (50-70 us on
+     average each, some 80,000 per scenario).
+   - **Interrupt handlers on the game's thread only.** Another host thread (the DMA thread's chain
+     ends, the host loop's vblank) posts its interrupt; the game's thread delivers it at its next
+     delivery point: any kernel call, EIntr and EnableIntc, the waits for the vblank and for DMA,
+     or the scheduler when every thread waits. A handler never runs beside game code now. Each
+     posted interrupt runs its handlers once, as each did on the raising thread.
+   - **The vblank in the game's timeline.** The GS's field bit and VSINT flip as the game takes
+     each vblank, just before its handlers (`gs::field_flip`), not when the host's refresh came:
+     the movie player's handler alternates on the field it reads. The flip happens even while
+     interrupts are held off, as a polled register would show it.
+   - **A wait for an interrupt with no SDK call in it** (`while (voBuf->count) {}`, the movie
+     player waiting for its last pictures' DMA interrupts) only worked because handlers ran on
+     another thread; it is a delivery point now (`PC_InterruptPoll`). The game's other loops on
+     state its handlers write (`dma1trans`, `frameRateCnt`, the movie's buffers) call the SDK
+     already. The display list's callbacks (patching the next segment) run in the VIF1 handler as
+     before; the chain waits for it, as it did.
+   - **Result:** all five scenarios the same as milestone 2, every frame and screenshot, about 2%
+     faster in a deterministic run; in normal mode the movies, the title, a town, the dungeon, the
+     event and a new game make the same progress as milestone 2. Windows runs the same way.
 4. **Time apart from the refresh rate.** A fixed simulation tick with interpolated rendering.
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one

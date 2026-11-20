@@ -135,6 +135,13 @@ bool host_alloc_forced()
     return t_host_alloc_depth > 0;
 }
 
+int host_alloc_exchange(int depth)
+{
+    int was = t_host_alloc_depth;
+    t_host_alloc_depth = depth;
+    return was;
+}
+
 void* dma_address_to_host(uint32_t addr)
 {
     if (addr & 0x80000000u) {

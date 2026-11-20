@@ -46,6 +46,7 @@ public:
     HostAllocScope& operator=(const HostAllocScope&) = delete;
 };
 bool host_alloc_forced();
+int host_alloc_exchange(int depth); // the scope depth swapped (kernel.cpp: each game thread keeps its own)
 
 // Converts a DMA tag / register address (31 bits; bit 31 selects scratchpad) to a host pointer.
 void* dma_address_to_host(uint32_t addr);

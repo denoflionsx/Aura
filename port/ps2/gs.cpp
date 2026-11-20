@@ -3518,7 +3518,7 @@ bool replay_capture(const char* path)
     return true;
 }
 
-int vsync()
+void vsync()
 {
     // Called by the host loop every field: it must not wait for the GS lock, which the
     // parse thread can hold through a long command (a big upload), or vblanks would stall
@@ -3536,6 +3536,10 @@ int vsync()
     else if (g_capture || capture_pending() || pgs::active()) {
         parse_push(Cmd::CAPTURE_VSYNC, 0, 0, nullptr, 0); // in order with the packets
     }
+}
+
+int field_flip()
+{
     __atomic_fetch_xor(&g_priv[CSR], 1ull << 13, __ATOMIC_RELAXED); // FIELD
     uint64_t csr = __atomic_or_fetch(&g_priv[CSR], 8ull, __ATOMIC_RELAXED); // VSINT
     return static_cast<int>((csr >> 13) & 1);

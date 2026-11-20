@@ -10,8 +10,9 @@
 
 namespace ps2 {
 
-// One display refresh: advances the GS field, wakes sceGsSyncV, raises VBLANK interrupts.
-void vblank();
+// One display refresh: advances the GS field, posts the VBLANK interrupts and wakes sceGsSyncV
+// (after the handlers). wake_timers: a deterministic run's field (kernel_post_vblank).
+void vblank(bool wake_timers = false);
 
 // Runs a source-chain DMA from guest address `tadr` on `channel` (1 = VIF1, 2 = GIF).
 // Returns the last tag's low word and the guest address just past its data (MADR).
