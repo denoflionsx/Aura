@@ -40,6 +40,30 @@ before going on with the whole conversion.
    code at the sites; the code needing `-fwrapv` and null member calls fixed; an audit of casts
    and member-linked lists that assume MWCC's layout (its vtable last: three crashes so far); the
    VU0 macro layer (`sceVu0*`) native, without the asm-shaped `VU_OP`/`VU_LOAD` macros.
+   *Built:*
+   - **Division by zero:** `IMOQ_DIV_LOG=1` lists every site the R5900 fix-up (the SIGFPE handler)
+     serves; across the five scenarios there is one, the camera shake (`0x10000 / vibrateCycle`
+     with no shake set up), now explicit code (`PS2_DIV` in `portability.h`: the R5900's quotient
+     for a zero divisor). The handler stays, logging, for paths the scenarios don't reach.
+   - **Undefined behaviour:** `IMOQ_CENSUS=ON` builds the game with the undefined sanitizer, its
+     vptr check (the game with RTTI) and no `-fwrapv`; run over the scenarios (in normal mode: a
+     census build stalls the deterministic pacing) it found 13 sites, each ported to defined C++
+     doing what the game did: member calls through null (`noteRoot->DelAll()`), the layer list's
+     head taken for a layer (`ccLayer::Add`, `Del`), left shifts of negative values, a chunk
+     name's slot and `protectArea` cleared past their arrays (as their bytes, as before), the
+     closed menu's -1 index, `memcpy` with null pointers and size 0. No signed overflow and no
+     layout miscast showed. The game builds without `-fwrapv` and
+     `-fno-delete-null-pointer-checks` now.
+   - **The layout audit:** the classes whose base sits after the vtable on PC (ccChar's, ccCoord's,
+     ccAnimateObject's, ccPartList's derived classes), the casts to them from untyped storage
+     (thread parameters, `param[]` slots, `void*`), and the classes linking a member into a list:
+     every case is safe or was fixed (the three crashes so far).
+   - **VU0:** the macro layer was C++ already (`libvu0.cpp`; the asm-shaped macros are only in the
+     decomp's copy of Sony's library). The two VU0 microprograms the game runs (the bounding-box
+     checks, normal and shadow) are C++ now, step for step with the VU's float rules, keeping VF21
+     between calls as the shadow program's retail quirk needs; `IMOQ_VU0_CHECK=1` runs the
+     interpreter beside them (no difference in the scenarios).
+   - **Result:** all five scenarios the same as milestone 0, every frame and screenshot.
 2. **Native pointers and memory.** `PcGuestPtr` and pointer-in-`int` fields retired; the game
    heap an ordinary allocator with the same behaviour, not a carve-out of emulated EE RAM; the
    below-2-GiB rules dropped once nothing addresses memory through DMA (after milestone 5).

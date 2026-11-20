@@ -1,9 +1,9 @@
 diff --git a/include/portability.h b/include/portability.h
 new file mode 100644
-index 00000000..96888629
+index 00000000..27b80da7
 --- /dev/null
 +++ b/include/portability.h
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,132 @@
 +#ifndef PORTABILITY_H
 +#define PORTABILITY_H
 +
@@ -60,6 +60,18 @@ index 00000000..96888629
 +#define ARRAY_COPY(dst, src) __builtin_memcpy(&(dst), &(src), sizeof(dst))
 +#else
 +#define ARRAY_COPY(dst, src) dst = src
++#endif
++
++// Signed integer division as the R5900 does it, for a division the game makes by zero: no trap,
++// the quotient -1 (1 for a negative dividend). PS2_DIV(a, b) is a / b.
++#ifdef PC_PORT
++static inline int pc_r5900_div(int a, int b)
++{
++    return b == 0 ? (a < 0 ? 1 : -1) : (a == (int)0x80000000 && b == -1) ? a : a / b;
++}
++#define PS2_DIV(a, b) pc_r5900_div((a), (b))
++#else
++#define PS2_DIV(a, b) ((a) / (b))
 +#endif
 +
 +// EE and VU0 macro-mode idioms that the game writes as inline assembly.

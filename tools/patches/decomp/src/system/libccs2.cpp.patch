@@ -1,0 +1,101 @@
+diff --git a/src/system/libccs2.cpp b/src/system/libccs2.cpp
+index 1a0e3ee6..8139040c 100644
+--- a/src/system/libccs2.cpp
++++ b/src/system/libccs2.cpp
+@@ -250,6 +250,19 @@ void ccStream::DecodeIndexSection()
+         l_chunkIndex[i].path = l_cpathIndex[n].name;
+ 
+         // Zero-fills the whole 32-byte slot, past the 30-byte name
++#ifdef PC_PORT
++        char* slot = (char*)l_chunkIndex[i].name; // (the slot's bytes: the name and the padding after it)
++
++        for (j = 0; j < 32; j++) {
++            if (!slot[j]) {
++                break;
++            }
++        }
++
++        for (; j < 32; j++) {
++            slot[j] = 0;
++        }
++#else
+         for (j = 0; j < 32; j++) {
+             if (!l_chunkIndex[i].name[j]) {
+                 break;
+@@ -259,6 +272,7 @@ void ccStream::DecodeIndexSection()
+         for (; j < 32; j++) {
+             l_chunkIndex[i].name[j] = 0;
+         }
++#endif
+     }
+ 
+     l_chunkIndex[0].name[0] = 0;
+@@ -1016,6 +1030,18 @@ void ccStream::Decode_Model()
+     }
+ 
+     if (mtype & 6) {
++#ifdef PC_PORT
++        // Doubled (a left shift of a negative value is undefined in C++; the EE shifts its bits)
++        c = -((vmm.maxx - vmm.minx) >> 1);
++        vmm.minx = vmm.minx * 2 + c;
++        vmm.maxx = vmm.maxx * 2 + c;
++        c = -((vmm.maxy - vmm.miny) >> 1);
++        vmm.miny = vmm.miny * 2 + c;
++        vmm.maxy = vmm.maxy * 2 + c;
++        c = -((vmm.maxz - vmm.minz) >> 1);
++        vmm.minz = vmm.minz * 2 + c;
++        vmm.maxz = vmm.maxz * 2 + c;
++#else
+         c = -((vmm.maxx - vmm.minx) >> 1);
+         vmm.minx = (vmm.minx << 1) + c;
+         vmm.maxx = (vmm.maxx << 1) + c;
+@@ -1025,6 +1051,7 @@ void ccStream::Decode_Model()
+         c = -((vmm.maxz - vmm.minz) >> 1);
+         vmm.minz = (vmm.minz << 1) + c;
+         vmm.maxz = (vmm.maxz << 1) + c;
++#endif
+     }
+ 
+     ccBbox_SetBox(&chunk->bbox, &vmm, chunk->vertexScale);
+@@ -2001,7 +2028,13 @@ void ccStream::DecodeFrameSection()
+     unsigned int decf;
+     int add;
+ 
++#ifdef PC_PORT
++    if (noteRoot) { // (DelAll on none does nothing; a member call through null is undefined in C++)
++        noteRoot->DelAll();
++    }
++#else
+     noteRoot->DelAll();
++#endif
+     noteRoot = 0;
+     switch (ctrl & 0x20) {
+     default: {
+@@ -3643,7 +3676,13 @@ int ccAnm::_AnimateForward(unsigned int addframe)
+     int flg;
+     ccAnmCtrlWork* now;
+ 
++#ifdef PC_PORT
++    if (noteRoot) { // (DelAll on none does nothing; a member call through null is undefined in C++)
++        noteRoot->DelAll();
++    }
++#else
+     noteRoot->DelAll();
++#endif
+     noteRoot = 0;
+     fnow = frameNow;
+     fdec = addframe + ((fnow << 8) + frameCnt);
+@@ -3700,7 +3739,13 @@ int ccAnm::_AnimateFrame(unsigned int frame)
+ 
+     f = (frameNow << 8) + frameCnt;
+     if (frame == f) {
++#ifdef PC_PORT
++        if (noteRoot) { // (as above)
++            noteRoot->DelAll();
++        }
++#else
+         noteRoot->DelAll();
++#endif
+         noteRoot = 0;
+         return 0;
+     }

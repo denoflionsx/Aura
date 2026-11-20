@@ -1,5 +1,5 @@
 diff --git a/src/source/sdmng.cpp b/src/source/sdmng.cpp
-index ad32f4cf..428b0b76 100644
+index ad32f4cf..9bfe541d 100644
 --- a/src/source/sdmng.cpp
 +++ b/src/source/sdmng.cpp
 @@ -982,7 +982,14 @@ ccSaveData::~ccSaveData()
@@ -17,3 +17,21 @@ index ad32f4cf..428b0b76 100644
  static char ccsNameList[18][32];
  static char spcNameList[17][24];
  
+@@ -1133,9 +1140,17 @@ void ccSaveData::Init(int flag)
+     }
+ 
+     // Retail clears 32 entries; only five declared
++#ifdef PC_PORT
++    // The same 128 bytes, the save fields after the five included (which are set next anyway), as
++    // the save's bytes rather than past the array's end.
++    for (i = 0; i < 32 * (int)sizeof(int); i++) {
++        ((char*)protectArea)[i] = 0;
++    }
++#else
+     for (i = 0; i < 32; i++) {
+         protectArea[i] = 0;
+     }
++#endif
+ 
+     erosion = 0;
+     crisis = 0;

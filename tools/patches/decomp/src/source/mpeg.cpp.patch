@@ -1,5 +1,5 @@
 diff --git a/src/source/mpeg.cpp b/src/source/mpeg.cpp
-index 5d107168..c6319040 100644
+index 5d107168..2de24725 100644
 --- a/src/source/mpeg.cpp
 +++ b/src/source/mpeg.cpp
 @@ -20,15 +20,27 @@
@@ -110,7 +110,28 @@ index 5d107168..c6319040 100644
  
  int videoDecCreate(VideoDec* vd, unsigned char* mpegWork, int mpegWorkSize, u_long128* data, u_long128* tag, int tagSize, TimeStamp* pts, int n_pts);
  int videoDecSetStream(VideoDec* vd, int strType, int ch, int (*cb)(sceMpeg*, sceMpegCbData*, void*), void* data);
-@@ -255,10 +283,20 @@ static inline void WaitVblankMode(ccSystem* s)
+@@ -207,6 +235,20 @@ static int isAudioOK();
+ static void WakeThread(ccTscb*);
+ static void initAll(char* bsfilename);
+ static void termAll();
++#ifdef PC_PORT
++// A copy of n bytes, none when n is 0 (memcpy's pointers must be valid even then; the ring's
++// unused halves are null).
++static inline void pc_copy_some(void* d, const void* s, int n)
++{
++    if (n) {
++        memcpy(d, s, n);
++    }
++}
++#define COPY_SOME(d, s, n) pc_copy_some((d), (s), (n))
++#else
++#define COPY_SOME(d, s, n) memcpy((d), (s), (n))
++#endif
++
+ static int copy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, unsigned char* ps0, int s0, unsigned char* ps1, int s1);
+ int decBs0(VideoDec* vd);
+ int mpegError(sceMpeg*, sceMpegCbDataError*, void*);
+@@ -255,10 +297,20 @@ static inline void WaitVblankMode(ccSystem* s)
      s->vblankMode = 1;
  }
  
@@ -131,7 +152,7 @@ index 5d107168..c6319040 100644
      ((unsigned char*)argp)[0] = 16;
      sceDevctl("cdrom0:", 0x4382, (void*)argp, 1, 0, 0);
      ccSys->zbuffSw = 0;
-@@ -417,7 +455,11 @@ static void initAll(char* bsfilename)
+@@ -417,7 +469,11 @@ static void initAll(char* bsfilename)
      wakeTesb = ccStartThread(WakeThread, 3, 0x800);
      wakeTesb->name = "MPEG WAKE";
      defMainStack = (char*)ccMalloc(0x4000);
@@ -143,7 +164,7 @@ index 5d107168..c6319040 100644
      th_param.stack = defMainStack;
      th_param.stackSize = 0x4000;
      th_param.initPriority = 20;
-@@ -425,7 +467,11 @@ static void initAll(char* bsfilename)
+@@ -425,7 +481,11 @@ static void initAll(char* bsfilename)
      th_param.option = 0;
      defMainTh = CreateThread(&th_param);
      videoDecStack = (char*)ccMalloc(0x4000);
@@ -155,7 +176,34 @@ index 5d107168..c6319040 100644
      th_param.stack = videoDecStack;
      th_param.stackSize = 0x4000;
      th_param.initPriority = 20;
-@@ -1022,7 +1068,11 @@ int viBufAddDMA(ViBuf* f)
+@@ -732,18 +792,18 @@ static int copy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, uns
+     }
+ 
+     if (s0 >= d0) {
+-        memcpy(pd0, ps0, d0);
+-        memcpy(pd1, ps0 + d0, s0 - d0);
+-        memcpy(pd1 + s0 - d0, ps1, s1);
++        COPY_SOME(pd0, ps0, d0);
++        COPY_SOME(pd1, ps0 + d0, s0 - d0);
++        COPY_SOME(pd1 + s0 - d0, ps1, s1);
+     }
+     else if (s1 >= d0 - s0) {
+-        memcpy(pd0, ps0, s0);
+-        memcpy(pd0 + s0, ps1, d0 - s0);
+-        memcpy(pd1, ps1 + d0 - s0, s1 - (d0 - s0));
++        COPY_SOME(pd0, ps0, s0);
++        COPY_SOME(pd0 + s0, ps1, d0 - s0);
++        COPY_SOME(pd1, ps1 + d0 - s0, s1 - (d0 - s0));
+     }
+     else {
+-        memcpy(pd0, ps0, s0);
+-        memcpy(pd0 + s0, ps1, s1);
++        COPY_SOME(pd0, ps0, s0);
++        COPY_SOME(pd0 + s0, ps1, s1);
+     }
+ 
+     return s0 + s1;
+@@ -1022,7 +1082,11 @@ int viBufAddDMA(ViBuf* f)
  
      setD4_CHCR((0 << 28) | (0 << 8) | (1 << 2) | 1);
      d4chcr = *D4_CHCR;
@@ -167,3 +215,30 @@ index 5d107168..c6319040 100644
      consume = (index + f->n - f->dmaStart) % f->n;
      f->dmaStart = (f->dmaStart + consume) % f->n;
      f->dmaN -= consume;
+@@ -1508,18 +1572,18 @@ static int cpy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, unsi
+     }
+ 
+     if (s0 >= d0) {
+-        memcpy(pd0, ps0, d0);
+-        memcpy(pd1, ps0 + d0, s0 - d0);
+-        memcpy(pd1 + s0 - d0, ps1, s1);
++        COPY_SOME(pd0, ps0, d0);
++        COPY_SOME(pd1, ps0 + d0, s0 - d0);
++        COPY_SOME(pd1 + s0 - d0, ps1, s1);
+     }
+     else if (s1 >= d0 - s0) {
+-        memcpy(pd0, ps0, s0);
+-        memcpy(pd0 + s0, ps1, d0 - s0);
+-        memcpy(pd1, ps1 + d0 - s0, s1 - (d0 - s0));
++        COPY_SOME(pd0, ps0, s0);
++        COPY_SOME(pd0 + s0, ps1, d0 - s0);
++        COPY_SOME(pd1, ps1 + d0 - s0, s1 - (d0 - s0));
+     }
+     else {
+-        memcpy(pd0, ps0, s0);
+-        memcpy(pd0 + s0, ps1, s1);
++        COPY_SOME(pd0, ps0, s0);
++        COPY_SOME(pd0 + s0, ps1, s1);
+     }
+ 
+     return s0 + s1;

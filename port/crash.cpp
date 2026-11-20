@@ -102,9 +102,26 @@ static int emulate_r5900_division(const uint8_t* p, uint64_t* rax, uint64_t* rdx
 extern "C" int g_swap_count;
 extern "C" long g_host_frame;
 
+// IMOQ_DIV_LOG=1: every distinct site, once (a census of the divisions still left to port:
+// docs/modernization.md, milestone 1); else the first five.
 static void note_division_fixup(const void* at)
 {
     static int logged;
+    static const void* seen[256];
+    static int nseen;
+    static int all = std::getenv("IMOQ_DIV_LOG") != nullptr;
+    if (all) {
+        for (int i = 0; i < nseen; i++) {
+            if (seen[i] == at) {
+                return;
+            }
+        }
+        if (nseen < 256) {
+            seen[nseen++] = at;
+        }
+        std::fprintf(stderr, "[crash] integer division by zero at %p: R5900 result substituted\n", at);
+        return;
+    }
     if (logged < 5) {
         logged++;
         std::fprintf(stderr, "[crash] integer division by zero at %p: R5900 result substituted\n", at);

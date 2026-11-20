@@ -52,6 +52,19 @@ endif()
 # undefined: what the game does on purpose (unaligned access, as MWCC allows) and what needs RTTI
 # the game isn't built with (vptr, function).
 set(IMOQ_SANITIZE "" CACHE STRING "Linux: build with these sanitizers (address,undefined) for testing")
+# A census of the game's undefined behaviour (docs/modernization.md, milestone 1): the undefined
+# sanitizer with its vptr check (the game with RTTI, so a call through a pointer to an object of
+# another class is caught: the PC layout's vtable-first offset), and without -fwrapv, so signed
+# overflows are seen. Reports go on (UBSAN_OPTIONS=halt_on_error=0 by default).
+option(IMOQ_CENSUS "Linux: a census build of the game's undefined behaviour (UBSan with vptr, no -fwrapv)" OFF)
+option(IMOQ_CENSUS_WRAP "Build the game with -fwrapv (wrapping signed arithmetic), as before milestone 1" OFF)
+option(IMOQ_CENSUS_VPTR "With IMOQ_CENSUS: the vptr check (needs RTTI in the game)" ON)
+if(IMOQ_CENSUS AND NOT WIN32)
+    # The game's code only (imoq_game, below): the census is of the game, and the runtime's threads
+    # instrumented stalled the deterministic pacing.
+    set(IMOQ_CENSUS_FLAGS -fsanitize=undefined -fno-sanitize=alignment,function -fno-omit-frame-pointer $<$<NOT:$<BOOL:${IMOQ_CENSUS_VPTR}>>:-fno-sanitize=vptr>)
+    add_link_options(-fsanitize=undefined)
+endif()
 if(IMOQ_SANITIZE AND NOT WIN32)
     add_compile_options(-fsanitize=${IMOQ_SANITIZE} -fno-sanitize=alignment,vptr,function -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${IMOQ_SANITIZE})
@@ -331,10 +344,12 @@ if(IMOQ_BUILD_GAME)
     target_compile_options(imoq_game PRIVATE
         ${IMOQ_QUOTE_INCLUDES}
         "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/pc_prelude.h\""
-        $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti>
-        # MWCC semantics the game relies on: member calls through null pointers
-        # (noteRoot->DelAll() with noteRoot == 0), wrapping signed arithmetic.
-        -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv
+        $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions $<IF:$<AND:$<BOOL:${IMOQ_CENSUS}>,$<BOOL:${IMOQ_CENSUS_VPTR}>>,-frtti,-fno-rtti>>
+        # Standard C++ semantics: the member calls through null pointers and the shifts the game
+        # made are ported (docs/modernization.md, milestone 1), so neither -fwrapv nor
+        # -fno-delete-null-pointer-checks; IMOQ_CENSUS (above) finds any that remain.
+        -fno-strict-aliasing $<$<BOOL:${IMOQ_CENSUS_WRAP}>:-fwrapv>
+        ${IMOQ_CENSUS_FLAGS}
         -w)
     # The game's main() becomes the EE main thread's entry point.
     set_source_files_properties("${IMOQ_DECOMP}/src/system/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=ps2_game_main")
