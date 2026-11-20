@@ -244,15 +244,20 @@ if(IMOQ_GPU)
     set(IMOQ_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
     file(MAKE_DIRECTORY "${IMOQ_SHADER_OUT}")
     set(IMOQ_SHADER_HEADERS)
-    foreach(stage vert frag)
-        set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/shaders/gs.${stage}")
-        set(spv "${IMOQ_SHADER_OUT}/gs_${stage}.spv")
-        set(hdr "${IMOQ_SHADER_OUT}/gs_${stage}.h")
+    # port/ps2/shaders/<name>.<stage> -> generated/shaders/<name>_<stage>.h, array k<Name>_<stage>
+    foreach(shader gs.vert gs.frag fullscreen.vert depth_from_color.frag)
+        string(REPLACE "." "_" base "${shader}")
+        string(SUBSTRING "${base}" 0 1 first)
+        string(TOUPPER "${first}" first)
+        string(SUBSTRING "${base}" 1 -1 rest)
+        set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/shaders/${shader}")
+        set(spv "${IMOQ_SHADER_OUT}/${base}.spv")
+        set(hdr "${IMOQ_SHADER_OUT}/${base}.h")
         add_custom_command(OUTPUT "${hdr}"
             COMMAND "${IMOQ_GLSLANG}" -V --target-env vulkan1.0 "${src}" -o "${spv}"
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kGs_${stage}"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "k${first}${rest}"
             DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
-            COMMENT "Compiling shader gs.${stage}")
+            COMMENT "Compiling shader ${shader}")
         list(APPEND IMOQ_SHADER_HEADERS "${hdr}")
     endforeach()
     add_custom_target(imoq_shaders DEPENDS ${IMOQ_SHADER_HEADERS})

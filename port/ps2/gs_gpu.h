@@ -34,6 +34,8 @@ struct State {
     uint32_t a_a, a_b, a_c, a_d, a_fix;
     bool pabe, fba, colclamp;
     uint32_t scanmsk;
+    uint32_t tbp, tbw, tpsm; // the texture's place in GS memory (TEX0)
+    uint64_t texa;
     uint32_t tw, th; // log2
     bool tcc;
     uint32_t tfx, wms, wmt, minu, maxu, minv, maxv;
@@ -46,6 +48,10 @@ struct State {
 
 // Whether the texels named `key` are on the GPU already (State::tex_key).
 bool has_texture(uint64_t key);
+
+// Whether a primitive with this state samples a render target the GPU drew (a frame buffer
+// read as a texture at its own base and width): then gs.cpp needn't read its texels.
+bool samples_target(const State& s);
 
 // IMOQ_GS_BACKEND=gpu: creates the device. Returns whether the renderer is active.
 bool init();

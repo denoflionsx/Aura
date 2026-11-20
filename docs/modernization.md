@@ -215,6 +215,24 @@ before going on with the whole conversion.
    generations changed since the last read. A town on Windows: 30 game fps, as the CPU
    rasterizer alone. Found on the way: `sceGsResetGraph` cleared GS memory, which the GS doesn't;
    the game resets after uploading the font's CLUT at boot, and the data-load screen's text went.
+   *Step 2, first part (frame buffers as textures):* GS memory's pages each have a generation and
+   an owner (the target that drew them last, or memory: a transfer, Z the CPU rasterizer also
+   writes). A target holds a generation per page and is brought up to date only for the rows a
+   primitive draws or a texture reads: a page another 32-bit target drew is copied from it on the
+   GPU (a page's layout is the same whatever the buffer's width: the 0x3800 offscreens are drawn
+   128, 256 and 512 wide), one memory has is read from it, page by page. A frame buffer read as a
+   texture at its own base and width (32- or 24-bit, within the rows it drew) is a copy of its
+   target queued in drawing order (one per size and version), so `gs.cpp` doesn't read it from
+   memory. Z buffers are depth targets loaded from memory too, and when the game draws a Z buffer
+   as colour (the scene's depth downscaled for the shadow volumes) the depth target is converted
+   from that colour target on the GPU (`shaders/depth_from_color.frag`); a draw binds depth only
+   when its test or its Z write needs it. The shadow volumes count in the red channel and the
+   24-bit read keys on exact black (TEXA's AEM), so their depth test must match the GS's.
+   `IMOQ_GPU_SNAPCHECK=1` compares each copy with GS memory (`_TOL`, `_SIZE`, `_ROWS`);
+   `IMOQ_GPU_NO_SNAPSHOTS=1` reads frame buffers from memory. Town and the event match the CPU
+   frames as before (0.03-0.08% of values off by more than 16); a town on Windows runs at 28-29
+   game fps (30 before): texture uploads land in the offscreens' pages each frame, and those
+   pages come from memory, a wait for the CPU rasterizer, until step 2's second part.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

@@ -2273,6 +2273,10 @@ void gpu_prim(const Ctx& c, int prim, const Vertex* v)
     s.maxu = c.maxu;
     s.minv = c.minv;
     s.maxv = c.maxv;
+    s.tbp = c.tbp;
+    s.texa = c.texa;
+    s.tbw = c.tbw;
+    s.tpsm = c.tpsm;
     s.bilinear = c.bilinear;
     s.fogcol = c.fogcol;
     thread_local std::vector<uint32_t> direct;
@@ -2292,6 +2296,9 @@ void gpu_prim(const Ctx& c, int prim, const Vertex* v)
                 wait_batch(c.tex_batch);
             }
             s.texels = c.tex;
+        }
+        else if (gpu::samples_target(s)) {
+            // (the GPU samples its own render target)
         }
         else {
             // Direct colors, read from memory once queued drawing lands: kept by the texture's
@@ -2523,6 +2530,8 @@ std::shared_ptr<std::vector<uint32_t>> queued_upload_shared(const QueuedUpload& 
     return u.words;
 }
 
+void gpu_written(const PageSet& pages);
+
 void submit_upload()
 {
     if (!g_upload.active) {
@@ -2553,16 +2562,7 @@ void submit_upload()
     PageSet pages;
     rect_pages(static_cast<uint32_t>(bits(bitblt, 56, 6)), static_cast<uint32_t>(bits(bitblt, 32, 14)), static_cast<uint32_t>(bits(bitblt, 48, 6)), dx, dy,
         dx + w - 1, dy + h - 1, pages);
-    if (gpu::active() && pages.any()) {
-        uint32_t first = 0, last = 0;
-        for (uint32_t i = 0; i < pages.size(); i++) {
-            if (pages[i]) {
-                first = first ? first : i + 1;
-                last = i;
-            }
-        }
-        gpu::vram_written(first - 1, last);
-    }
+    gpu_written(pages);
     uint64_t id = submit_op(pages, PageSet {}, [bitblt, pos, reg, words] { upload_apply(bitblt, pos, reg, words->data(), words->size()); });
     g_queued_uploads.push_back({ id, bitblt, pos, reg, words });
     while (g_queued_uploads.size() > 4096) {
@@ -2739,6 +2739,22 @@ void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_
     }
 }
 
+// Tells the GPU renderer which pages a transfer writes (its targets over them reload).
+void gpu_written(const PageSet& pages)
+{
+    if (!gpu::active() || !pages.any()) {
+        return;
+    }
+    uint32_t first = 0, last = 0;
+    for (uint32_t i = 0; i < pages.size(); i++) {
+        if (pages[i]) {
+            first = first ? first : i + 1;
+            last = i;
+        }
+    }
+    gpu::vram_written(first - 1, last);
+}
+
 // Starts a host -> local upload; true when it is deferred (data goes to upload_data()).
 bool begin_upload(uint64_t bitblt, uint64_t pos, uint64_t reg)
 {
@@ -2843,6 +2859,17 @@ void write_reg(int addr, uint64_t value)
             return;
         }
         flush_if_transfer_drawn(static_cast<uint32_t>(bits(value, 0, 2)));
+        if (gpu::active() && bits(value, 0, 2) != 1) { // an upload, or a local copy: what it writes
+            uint64_t bb = g_regs[R_BITBLTBUF], tp = g_regs[R_TRXPOS], tr = g_regs[R_TRXREG];
+            int w = static_cast<int>(bits(tr, 0, 12)), h = static_cast<int>(bits(tr, 32, 12));
+            int dx = static_cast<int>(bits(tp, 32, 11)), dy = static_cast<int>(bits(tp, 48, 11));
+            if (w && h) {
+                PageSet pages;
+                rect_pages(static_cast<uint32_t>(bits(bb, 56, 6)), static_cast<uint32_t>(bits(bb, 32, 14)), static_cast<uint32_t>(bits(bb, 48, 6)), dx, dy, dx + w - 1,
+                    dy + h - 1, pages);
+                gpu_written(pages);
+            }
+        }
         transfer_start(g_regs[R_BITBLTBUF], g_regs[R_TRXPOS], g_regs[R_TRXREG], static_cast<uint32_t>(bits(value, 0, 2)));
         return;
     case R_HWREG: {

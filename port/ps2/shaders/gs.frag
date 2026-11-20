@@ -17,7 +17,8 @@ layout(set = 3, binding = 0) uniform Draw {
     ivec4 wrap;   // WMS, WMT, MINU | MAXU << 16, MINV | MAXV << 16
     ivec4 test;   // ATE, ATST, AREF, which pixels: 0 all, 1 passing, 2 failing
     ivec4 outp;   // what alpha goes out: 0 the stored alpha (a | FBA), 1 the blend factor As/128,
-                  // 2 the blend factor FIX/128; FIX; FBA
+                  // 2 the blend factor FIX/128; FIX; FBA; texel alpha: bit 0 from TEXA (a 24-bit
+                  // texture read from a render target), TA0 << 8, AEM << 16
     vec4 fogcol;  // 0..255
 } u;
 
@@ -40,7 +41,11 @@ ivec4 texel(int x, int y)
     int w = u.tex.x, h = u.tex.y;
     x = clamp(wrap_coord(x, u.wrap.x, w, u.wrap.z & 0xffff, u.wrap.z >> 16), 0, w - 1);
     y = clamp(wrap_coord(y, u.wrap.y, h, u.wrap.w & 0xffff, u.wrap.w >> 16), 0, h - 1);
-    return ivec4(round(texelFetch(u_tex, ivec2(x, y), 0) * 255.0));
+    ivec4 t = ivec4(round(texelFetch(u_tex, ivec2(x, y), 0) * 255.0));
+    if ((u.outp.w & 1) != 0) {
+        t.a = ((u.outp.w >> 16) != 0 && t.r == 0 && t.g == 0 && t.b == 0) ? 0 : ((u.outp.w >> 8) & 0xff);
+    }
+    return t;
 }
 
 ivec4 lerp8(ivec4 a, ivec4 b, int f) // a + (b - a) * f / 256, as gs.cpp's lerp_rgba
