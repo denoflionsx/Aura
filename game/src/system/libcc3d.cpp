@@ -3898,9 +3898,9 @@ static inline void LoadUseMaterials(ccModel* model, ccLayer* layer, _sceDmaTag* 
     }
 }
 
-// The render-command layer (port/include/pc_render.h): an unlit mesh (mc_DrawTriFast or
-// mc_DrawTriSFast, its vertex data the mesh's own) as one native packet in place of the material
-// and model packets; 0 when it isn't one, or the packet memory ran out (*full).
+// The render-command layer (port/include/pc_render.h): an unlit or lit mesh (its vertex data the
+// mesh's own) as one native packet in place of the material and model packets; 0 when it isn't
+// one, or the packet memory ran out (*full).
 struct PcMeshPacket {
     sceDmaTag tag;
     void* call[2];
@@ -3916,14 +3916,14 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
 
     *full = 0;
     mm = param->mmat;
-    if (!PC_NativeRender() || (param->type & 7) || !param->normalData) {
+    if (!PC_NativeRender() || (param->type & 6) || !param->normalData) {
         return 0;
     }
     if (param->dmaTagData && (param->dmaTagData != mm->dmaTagData || param->vertexData != mm->vertexData || param->normalData != mm->normalData
             || param->colorData != mm->colorData || param->stData != mm->stData)) {
         return 0; // a modifier's own chain
     }
-    if ((!(param->type & 0x200) && !param->colorData) || (!(param->type & 0x400) && !param->stData)) {
+    if ((!(param->type & 0x201) && !param->colorData) || (!(param->type & 0x400) && !param->stData)) {
         return 0;
     }
     mat = (ccModel_MaterialPacket*)ccSetMaterialPacket(param); // its GS registers and PRIM, unlinked

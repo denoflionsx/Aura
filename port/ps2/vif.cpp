@@ -491,7 +491,9 @@ void vif1_after_native(const Vif1After& a)
     u.cl = a.cl;
     u.wl = a.wl;
     u.mode = a.mode;
-    u.mask = a.mask;
+    if (a.set_mask) {
+        u.mask = a.mask;
+    }
     std::memcpy(u.row, a.row, sizeof u.row);
 }
 

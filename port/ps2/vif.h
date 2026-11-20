@@ -28,6 +28,7 @@ void vif1_program_call(int itops);
 void vif1_base_offset(uint32_t base, uint32_t ofst); // BASE, then OFFSET (which resets the double buffer)
 struct Vif1After {
     uint32_t cl, wl, mode, mask;
+    bool set_mask;
     uint32_t row[4];
 };
 void vif1_after_native(const Vif1After& a);

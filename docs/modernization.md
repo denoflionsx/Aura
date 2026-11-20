@@ -151,6 +151,10 @@ before going on with the whole conversion.
      the packets that re-prime the GS's strip afterwards; with the VU1 memory the microcode
      uses as scratch and save space. No unlit static mesh runs microcode now. Records whose
      family isn't native yet run the microcode on the inputs the record writes.
+   - Lit static meshes (`mc_DrawTriL`, `mc_DrawTriLC`): the normal through the light directions,
+     the light colors plus the ambient times 128, the guard-band window dropping triangles that
+     leave it. No static model runs microcode now; on VU1 remain `mc_SetMatrix` (the matrix
+     packet, kept), the skinned models (`mc03`), the effects and the shadows.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

@@ -100,15 +100,18 @@ const int kTriOffs[2] = { 0x276, 0xEC }; // the batches' ITOP (libcc3d's triOffs
 constexpr uint32_t kSetObjParam = 0x110;
 constexpr uint32_t kMc01Start00 = 0x130;
 constexpr uint32_t kMc01Start01 = 0x170;
+constexpr uint32_t kMc02Start00 = 0xa08;
+constexpr uint32_t kMc02Start01 = 0xa40;
 
 struct MeshInputs {
     const PcStaticMesh& m;
-    bool has_st, default_color;
+    bool has_st, default_color, lit;
     uint32_t row[4];
     explicit MeshInputs(const PcStaticMesh& mesh)
         : m(mesh)
         , has_st(!(mesh.type & 0x400))
         , default_color((mesh.type & 0x200) != 0)
+        , lit((mesh.type & 1) != 0)
         , row { (mesh.uv >> 4) & 0xff, (mesh.uv >> 20) & 0xff, fbits(1.0f / 16.0f), fbits(1.0f) }
     {
     }
@@ -133,8 +136,9 @@ void send_material(const MeshInputs& in)
 }
 
 // A batch's unpacks (ccModelDmaTag_Set*), at VIF1's TOPS: the GIF tag header; positions V3-16;
-// the normal's strip flag into the position's w (STMASK); colors V4-8 unsigned; ST V2-16
-// unsigned in offset mode adding ROW (V2 repeats X/Y into Z/W).
+// unlit, the normal's strip flag into the position's w (STMASK) and colors V4-8 unsigned; lit, the
+// normals V4-8 signed in their place; ST V2-16 unsigned in offset mode adding ROW (V2 repeats X/Y
+// into Z/W).
 void write_batch(const MeshInputs& in, uint32_t first, uint32_t n, uint32_t tops)
 {
     const PcStaticMesh& m = in.m;
@@ -149,10 +153,17 @@ void write_batch(const MeshInputs& in, uint32_t first, uint32_t n, uint32_t tops
         for (int c = 0; c < 3; c++) {
             pq[c] = static_cast<uint32_t>(static_cast<int32_t>(m.vertex[v * 3 + c]));
         }
-        pq[3] = static_cast<uint32_t>(static_cast<int32_t>(m.normal[v * 4 + 3]));
         uint32_t* cq = vu_qw(tops + 10 + j * 4);
-        for (int c = 0; c < 4; c++) {
-            cq[c] = in.default_color ? 128u : m.color[v * 4 + c];
+        if (in.lit) {
+            for (int c = 0; c < 4; c++) {
+                cq[c] = static_cast<uint32_t>(static_cast<int32_t>(m.normal[v * 4 + c]));
+            }
+        }
+        else {
+            pq[3] = static_cast<uint32_t>(static_cast<int32_t>(m.normal[v * 4 + 3]));
+            for (int c = 0; c < 4; c++) {
+                cq[c] = in.default_color ? 128u : m.color[v * 4 + c];
+            }
         }
         if (in.has_st) {
             uint32_t* sq = vu_qw(tops + 11 + j * 4);
@@ -171,6 +182,7 @@ void vif_after(const MeshInputs& in)
     after.cl = 4;
     after.wl = 4; // the chain's closing STCYCL
     after.mode = in.has_st ? 1 : 0;
+    after.set_mask = !in.lit; // (lit chains set no mask)
     after.mask = 0x3F3F3F3F;
     std::memcpy(after.row, in.row, sizeof in.row);
     ps2::vif::vif1_after_native(after);
@@ -619,6 +631,125 @@ void draw_clip_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_
     }
 }
 
+// mc02_Start + mc_DrawTriL (wholly inside) or mc_DrawTriLC (clipped) on one batch: the normal
+// through the light directions (VF05-VF07, normalized by mc_SetMatrix) and clamped at 0; the color
+// the light colors (VF09-VF11) times it plus the ambient (VF12, its w t) times 128, clamped at
+// 128; the rest as mc_DrawTriFast. Clipped: the guard-band window sets ADC on triangles that leave
+// it (no clipper: they are dropped).
+void draw_lit_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_t tops, ClipWindow& win)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    const PcStaticMesh& m = in.m;
+    const float(*M)[4] = m.localScreen;
+    // Entry: VF12.w = t (ADDx.w VF12, VF16, VF00x), I = 128.
+    vu.vf[12].f[3] = add(fval(m.objParam[3]), 0.0f);
+    vu.i_reg = 128.0f;
+    Vec4 L[3], C[4], vf13, vf14, vf15;
+    for (int r = 0; r < 3; r++) {
+        std::memcpy(L[r], vu.vf[5 + r].f, 16);
+    }
+    for (int r = 0; r < 4; r++) {
+        std::memcpy(C[r], vu.vf[9 + r].f, 16);
+    }
+    std::memcpy(vf13, vu.vf[13].f, 16);
+    std::memcpy(vf14, vu.vf[14].f, 16);
+    std::memcpy(vf15, vu.vf[15].f, 16);
+    if (first_batch) {
+        win.vi07 = win.vi08 = 0; // (mc02_Start00 leaves VI10)
+    }
+    // mc02_sk00: VF08 the header; the GIF tag (VF18; the first batch's with PRIM) at TOP + 0xc9.
+    std::memcpy(vu.vf[8].f, vu_qw(tops), 16);
+    uint32_t vf18[4];
+    std::memcpy(vf18, vu_qw(tops), 16);
+    if (first_batch) {
+        vf18[1] = m.objParam[5];
+    }
+    const uint32_t out = tops + 0xc9;
+    std::memcpy(vu_qw(out), vf18, 16);
+    const float fog_acc = mul(1.0f, vf15[2]);
+    for (uint32_t j = 0; j < n; j++) {
+        const uint32_t* pq = vu_qw(tops + 9 + j * 4);
+        const uint32_t* nq = vu_qw(tops + 10 + j * 4);
+        const uint32_t* sq = vu_qw(tops + 11 + j * 4);
+        float nv[3], pos[4];
+        for (int c = 0; c < 3; c++) {
+            nv[c] = itof(static_cast<int32_t>(nq[c]), 1.0f);
+        }
+        float x = itof(static_cast<int32_t>(pq[0]), 1.0f / 4096.0f);
+        float y = itof(static_cast<int32_t>(pq[1]), 1.0f / 4096.0f);
+        float z = itof(static_cast<int32_t>(pq[2]), 1.0f / 4096.0f);
+        float ln[3];
+        for (int c = 0; c < 3; c++) {
+            float acc = mul(L[0][c], nv[0]);
+            acc = madd(acc, L[1][c], nv[1]);
+            ln[c] = madd(acc, L[2][c], nv[2]);
+        }
+        for (int c = 0; c < 4; c++) {
+            float acc = mul(M[0][c], x);
+            acc = madd(acc, M[1][c], y);
+            acc = madd(acc, M[2][c], z);
+            pos[c] = madd(acc, M[3][c], 1.0f);
+        }
+        for (int c = 0; c < 3; c++) {
+            ln[c] = vu_max(ln[c], 0.0f);
+        }
+        float fog = madd(fog_acc, pos[3], vf15[3]);
+        float q = div(1.0f, pos[3]);
+        float col[4];
+        for (int c = 0; c < 4; c++) {
+            float acc = mul(C[0][c], ln[0]);
+            acc = madd(acc, C[1][c], ln[1]);
+            acc = madd(acc, C[2][c], ln[2]);
+            col[c] = madd(acc, vu.vf[12].f[c], 128.0f);
+        }
+        fog = vu_max(fog, vf15[0]);
+        float sp[4] = { mul(pos[0], q), mul(pos[1], q), mul(pos[2], q), pos[3] };
+        for (int c = 0; c < 3; c++) {
+            col[c] = vu_min(col[c], 128.0f);
+        }
+        fog = vu_min(fog, vf15[1]);
+        float stv[3] = { itof(static_cast<int32_t>(sq[0]), 1.0f / 4096.0f), itof(static_cast<int32_t>(sq[1]), 1.0f / 4096.0f), fval(sq[2]) };
+        uint32_t* o_fog = vu_qw(out + 1 + j * 4);
+        uint32_t* o_st = vu_qw(out + 2 + j * 4);
+        uint32_t* o_col = vu_qw(out + 3 + j * 4);
+        uint32_t* o_xyz = vu_qw(out + 4 + j * 4);
+        uint16_t flag = static_cast<uint16_t>(nq[3]);
+        if (m.clip) {
+            uint16_t vi01 = 0;
+            static const int kField[3] = { 0, 1, 3 };
+            static const uint16_t kBit[3] = { 0x80, 0x40, 0x10 };
+            for (int f = 0; f < 3; f++) {
+                int c = kField[f];
+                if (sub_sign(vf13[c], sp[c]) && sub_sign(sp[c], vf14[c])) {
+                    vi01 |= kBit[f];
+                }
+            }
+            uint16_t vi09 = static_cast<uint16_t>(win.vi08 & vi01);
+            win.vi08 = static_cast<uint16_t>(win.vi07 & vi01);
+            win.vi07 = vi01;
+            o_xyz[3] = static_cast<uint16_t>(flag - 0x7f31 - vi09);
+            o_fog[3] = static_cast<uint32_t>(ftoi(fog, 16.0f)); // (SQ.w)
+        }
+        else {
+            o_xyz[3] = static_cast<uint16_t>(flag + 0x7fff);
+            o_fog[0] = vf18[0]; // (SQ.xyzw VF18: the tag's words with the fog)
+            o_fog[1] = vf18[1];
+            o_fog[2] = vf18[2];
+            o_fog[3] = static_cast<uint32_t>(ftoi(fog, 16.0f));
+        }
+        for (int c = 0; c < 3; c++) {
+            o_st[c] = fbits(mul(stv[c], q));
+        }
+        for (int c = 0; c < 3; c++) {
+            o_xyz[c] = static_cast<uint32_t>(ftoi(sp[c], 16.0f));
+        }
+        for (int c = 0; c < 4; c++) {
+            o_col[c] = static_cast<uint32_t>(ftoi(col[c], 1.0f));
+        }
+    }
+    gs::gif_kick_path1(vu.data, vu.data_qwc, out & (vu.data_qwc - 1));
+}
+
 bool native_supported(const PcStaticMesh& m)
 {
     static const bool clip = !std::getenv("IMOQ_NATIVE_NO_CLIP"); // (the clipped path by the microcode)
@@ -634,6 +765,11 @@ void draw_mesh(const MeshInputs& in, bool native)
     if (!native) {
         ps2::vu::run(ps2::vu::vu1(), kSetObjParam);
     }
+    else {
+        // mc_SetObjParam's loads: VF16, VF17.y.
+        std::memcpy(ps2::vu::vu1().vf[16].f, in.m.objParam, 16);
+        std::memcpy(&ps2::vu::vu1().vf[17].f[1], &in.m.objParam[5], 4);
+    }
     ps2::vif::vif1_base_offset(0xEC, 0x18A); // the chain's first tag: the batches alternate 0xEC / 0x276
     ClipWindow win;
     int batch = 0;
@@ -642,14 +778,17 @@ void draw_mesh(const MeshInputs& in, bool native)
         const uint32_t tops = ps2::vif::vif1_tops();
         write_batch(in, first, n, tops);
         ps2::vif::vif1_program_call(kTriOffs[batch & 1]);
-        if (native && in.m.clip) {
+        if (native && in.lit) {
+            draw_lit_batch(in, batch == 0, n, tops, win);
+        }
+        else if (native && in.m.clip) {
             draw_clip_batch(in, batch == 0, n, tops, static_cast<uint32_t>(kTriOffs[batch & 1]), win);
         }
         else if (native) {
             draw_fast_batch(in, batch == 0, n, tops);
         }
         else {
-            ps2::vu::run(ps2::vu::vu1(), batch == 0 ? kMc01Start00 : kMc01Start01);
+            ps2::vu::run(ps2::vu::vu1(), in.lit ? (batch == 0 ? kMc02Start00 : kMc02Start01) : (batch == 0 ? kMc01Start00 : kMc01Start01));
         }
     }
     vif_after(in);
