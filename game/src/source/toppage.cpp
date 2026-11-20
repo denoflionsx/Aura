@@ -1,0 +1,309 @@
+#include "source/bbs.h"
+#include "source/ccSaveData.h"
+#include "source/event.h"
+#include "source/filelib.h"
+#include "source/mother.h"
+#include "source/sndlib.h"
+#include "source/toppage.h"
+#include "source/bbsmsg.h"
+#include "system/fade.h"
+#include "system/libccs.h"
+#include "system/libccs2.h"
+#include "system/syslayer.h"
+#include "system/sysview.h"
+#include "system/system.h"
+#include "system/thread.h"
+
+static ccFileList toppageFileList[2] = {
+    { 4, "XDTTOPEN0.CCS" },
+    { -1, 0 },
+};
+
+void ccAddRequestFileListToppage()
+{
+    ccAddFileList(toppageFileList);
+}
+
+void ccThToppageDelete(void* data)
+{
+    delete (ccThToppageCtrl*)data;
+}
+
+void ccThToppage(void* data)
+{
+    ccTscb* tsm;
+    ccThToppageCtrl* tc;
+
+    tsm = (ccTscb*)data;
+    tsm->name = "TOPPAGE";
+    ccLayer::active = &sysLayer;
+    tc = new ccThToppageCtrl;
+    tsm->func = ccThToppageDelete;
+    tsm->tmng = tc;
+    ccSys->SetClearColor(0);
+    do {
+        tsm->Breath(1);
+        tc->Main();
+    } while (!tc->m_exit);
+    for (;;) {
+        tsm->Breath(1);
+    }
+}
+
+ccThToppageCtrl::ccThToppageCtrl()
+{
+    m_anmEnter = new ccAnm;
+    m_anmNeutral = new ccAnm;
+    m_anmLogin = new ccAnm;
+    m_anmBBS = new ccAnm;
+    m_anmQuit = new ccAnm;
+    m_anmCamera = new ccAnm;
+    m_anmCommand = 0;
+    m_anmBBSNew = new ccAnm;
+    m_anmNew = new ccAnm;
+    m_bc = new ccThBBSCtrl;
+    m_bc->Init(this);
+    m_exit = 0;
+    Init();
+    _ChangeMode(0);
+    _SetCommand(0);
+}
+
+ccThToppageCtrl::~ccThToppageCtrl()
+{
+    delete m_anmEnter;
+    delete m_anmNeutral;
+    delete m_anmLogin;
+    delete m_anmBBS;
+    delete m_anmQuit;
+    delete m_anmCamera;
+    delete m_anmBBSNew;
+    delete m_anmNew;
+    delete m_bc;
+}
+
+// After the constructor so it is not inlined there
+inline void ccThToppageCtrl::Init()
+{
+    ccStream* ccsc;
+
+    ccsc = ccStream::GetCCSAdrs("xdttopen0");
+    m_anmEnter->SetAnm(ccsc, "ANM_xdttopst", 0);
+    m_anmNeutral->SetAnm(ccsc, "ANM_xdttop1a", 0);
+    m_anmLogin->SetAnm(ccsc, "ANM_xdtlog1a", 0);
+    m_anmBBS->SetAnm(ccsc, "ANM_xdtbbs1a", 0);
+    m_anmBBSNew->SetAnm(ccsc, "ANM_xdtbbs2a", 0);
+    m_anmNew->SetAnm(ccsc, "ANM_xdtnew1a", 0);
+    m_anmQuit->SetAnm(ccsc, "ANM_xdtqui1a", 0);
+    m_anmCamera->SetAnm(ccsc, "ANM_xdtcame0", 0);
+    m_anmCamera->AnimateForward();
+}
+
+void ccThToppageCtrl::_ChangeMode(int mode)
+{
+    m_mode = mode;
+    m_actProccess = 0;
+    m_actCount = 0;
+    char* nameTbl[4] = { "ANM_xdttop1a", "ANM_xdttop2a", "ANM_xdttop3a", "ANM_xdttop4a" };
+    ccStream* ccsc = ccStream::GetCCSAdrs("xdttopen0");
+    m_anmNeutral->SetAnm(ccStream::GetCCSAdrs("xdttopen0"), nameTbl[volumeNum - 1], 0);
+    int cmnd = 0;
+    if (mode == 1) {
+        if (m_bc->CheckNewMessage()) {
+            m_bBBSNew = 1;
+        }
+        else {
+            m_bBBSNew = 0;
+        }
+    }
+    else if (mode == 2) {
+        if (m_cmd != 1) {
+            ccSoundFadeOut();
+        }
+
+        scFadeDef->EntryFlash2(30, 1, 0x80000000, 0.0f, 0.0f, 512.0f, 384.0f);
+    }
+}
+
+inline int ccThToppageCtrl::_GetCommand()
+{
+    return m_cmd;
+}
+
+// After the constructor so it is not inlined there
+inline void ccThToppageCtrl::_SetCommand(int cmd)
+{
+    m_cmd = cmd;
+    switch (cmd) {
+    case 0:
+        m_anmCommand = m_anmLogin;
+        break;
+    case 1:
+        if (m_bBBSNew) {
+            m_anmCommand = m_anmBBSNew;
+        }
+        else {
+            m_anmCommand = m_anmBBS;
+        }
+        break;
+    case 2:
+        m_anmCommand = m_anmQuit;
+        break;
+    }
+}
+
+void ccThToppageCtrl::Main()
+{
+    ccAnm* anm;
+
+    anm = m_anmCamera;
+    SetActiveView(*anm->cam);
+    switch (m_mode) {
+    case 0:
+        _Enter();
+        break;
+    case 1:
+        _Normal();
+        break;
+    case 2:
+        _Exit();
+        break;
+    case 3:
+        _BBS();
+        break;
+    }
+}
+
+void ccThToppageCtrl::_Enter()
+{
+    int anmEnd;
+    unsigned int cnt;
+
+    anmEnd = m_anmEnter->AnimateForward();
+    m_anmEnter->Draw();
+    cnt = m_anmEnter->frameNow;
+    if (cnt == 1) {
+        ccSeOn(9);
+    }
+    else if (cnt == 60) {
+        ccSeOn(10);
+    }
+    else if (anmEnd || (ccSys->pad[0].push & saveData->assignPADcancel)) {
+        scFadeDef->EntryFlash(30, 0x80E0FFFF);
+        _ChangeMode(1);
+    }
+}
+
+void ccThToppageCtrl::_Normal()
+{
+    int tsel;
+    ccAnm* anm;
+
+    anm = m_anmNeutral;
+    anm->AnimateForward();
+    anm->Draw();
+    tsel = _GetCommand();
+    if (ccIsKeyRepeat(0x1000, 6)) {
+        ccSeOn(6);
+        tsel--;
+    }
+
+    if (ccIsKeyRepeat(0x4000, 6)) {
+        ccSeOn(6);
+        tsel++;
+    }
+
+    if (tsel < 0) {
+        tsel = 2;
+    }
+    else if (tsel > 2) {
+        tsel = 0;
+    }
+
+    _SetCommand(tsel);
+    if ((ccSys->pad[0].push & saveData->assignPADok) && eventMng->CheckOperate(tsel + 6, 0) && eventMng->CheckOperate(tsel + 25, 0)) {
+        if (tsel == 0) {
+            ccSeOn(13);
+        }
+        else {
+            ccSeOn(4);
+        }
+
+        _ChangeMode(2);
+        if (tsel == 0 || tsel == 2) {
+            game->enableReset = 0;
+        }
+    }
+
+    m_anmCommand->AnimateForward();
+    m_anmCommand->Draw();
+    if (m_bBBSNew) {
+        m_anmNew->AnimateForward();
+        m_anmNew->Draw();
+    }
+}
+
+void ccThToppageCtrl::_Exit()
+{
+    m_anmNeutral->AnimateForward();
+    m_anmNeutral->Draw();
+    m_anmCommand->AnimateForward();
+    m_anmCommand->Draw();
+    if (m_bBBSNew) {
+        m_anmNew->AnimateForward();
+        m_anmNew->Draw();
+    }
+
+    if (m_actCount++ >= 30) {
+        switch (m_cmd) {
+        case 0:
+            game->ChangeRequest(5, 8);
+            game->ChangeArea(0, saveData->lastTown);
+            break;
+        case 2:
+            game->ChangeRequest(3, 7);
+            break;
+        case 1:
+            _ChangeMode(3);
+            m_bc->Init(this);
+            break;
+        }
+    }
+}
+
+void ccThToppageCtrl::_BBS()
+{
+    if (m_bc && m_bc->m_initialized) {
+        m_bc->DrawBBS();
+        if (m_bc->m_exit) {
+            Init();
+            _ChangeMode(1);
+
+            scFadeDef->EntryFlash(30, 0x80E0FFFF);
+        }
+    }
+}
+
+static int g_TP_pushFlag;
+static int g_TP_pushCntr;
+
+unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
+{
+    if (ccSys->pad[0].push & key) {
+        g_TP_pushFlag = 1;
+        return 1;
+    }
+    else if (ccSys->pad[0].unpush & key) {
+        g_TP_pushFlag = 0;
+        return 0;
+    }
+    else if (ccSys->pad[0].repeat & key) {
+        g_TP_pushCntr++;
+        if (g_TP_pushCntr == interval) {
+            g_TP_pushCntr = 0;
+            return 1;
+        }
+    }
+
+    return 0;
+}

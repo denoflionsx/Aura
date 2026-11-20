@@ -1,0 +1,95 @@
+#ifndef THREAD_H
+#define THREAD_H
+
+#include "eekernel.h"
+#include "system/sysmem.h"
+
+class ccTscb {
+public:
+    /* 0x00 */ void (*entry)(void*);
+    /* 0x04 */ signed short tid;
+    /* 0x06 */ signed short priority;
+    /* 0x08 */ volatile signed short sleep; // Shared between threads
+    /* 0x0A */ char sr;
+    /* 0x0B */ char del;
+    /* 0x0C */ int size;
+    /* 0x10 */ int mask;
+    /* 0x14 */ spointer param[8]; // Owner-defined
+    /* 0x34 */ ccTscb* link;
+    /* 0x38 */ char* name;
+    /* 0x3C */ void* tmng;
+    /* 0x40 */ void (*func)(void*);
+    /* 0x44 */ void* tmngI;
+    /* 0x48 */ void (*funcI)(void*);
+    /* 0x4C */ char* stack;
+    /* 0x50 */ signed short t0count;
+    /* 0x52 */ unsigned char stackOverFlag;
+
+    ccTscb(int s);
+
+    ~ccTscb()
+    {
+        TerminateThread(tid);
+        DeleteThread(tid);
+        ccFree(stack);
+    }
+
+    void GoThread(void (*func)(void*), int pri);
+
+    void SetLink(ccTscb* l)
+    {
+        link = l;
+    }
+
+    ccTscb* GetLink()
+    {
+        return link;
+    }
+
+    void SetParam(int index, spointer value)
+    {
+        param[index] = value;
+    }
+
+    void Breath(int cnt);
+
+    void Sleep()
+    {
+        mask |= 0x20;
+        SleepThread();
+        mask &= ~0x20;
+    }
+
+    int GetParamValue(int index)
+    {
+        return param[index];
+    }
+}; /* size 0x54 */
+
+extern char* noname;
+extern ccTscb* tscbCtrl;
+extern int mainTid;
+
+ccTscb* ccStartThread(void (*func)(void*), int pri, int size);
+
+inline ccTscb* ccStartThread(void (*func)(ccTscb*), int pri, int size)
+{
+    return ccStartThread((void (*)(void*))func, pri, size);
+}
+
+void ccDeleteThread(ccTscb* tscb);
+void ccDeleteAllThread();
+void ccSleepThread(ccTscb* tscb);
+void ccSleepAllThread();
+void ccSleepNoSleepThread(int mask, int compel);
+void ccWakeThread(ccTscb* tscb);
+void ccWakeAllThread();
+void ccBreathThread(int cnt);
+ccTscb* ccCheckThreadMoving(int tid);
+ccTscb* ccCheckThreadMovingName(char* n);
+void ccInitThread();
+
+void ccThControl(void*);
+void ccThEndProcess(void*);
+
+#endif

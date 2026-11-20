@@ -22,16 +22,11 @@ Linux) for building both, then running the Windows `.exe` directly.
   game's log says so). SDL keeps what it found, so install them before the first configure, or
   use a fresh build directory.
 
-```sh
-git submodule update --init
-tools/decomp_patches.sh apply
-```
-
-The port's changes to the decomp (`PC_PORT` guards, portability macros, hooks such as
-widescreen and co-op) are kept as one patch per decomp file in `tools/patches/decomp/`,
-against the decomp commit in `tools/patches/decomp/BASE`. `tools/decomp_patches.sh apply`
-applies them to a clean checkout; after changing decomp files, `tools/decomp_patches.sh
-save` rewrites the folder from the decomp's working tree.
+On this branch (`modern`) the game's source is its own tree, `game/` (`src/source`,
+`src/system`, `include`): generated once from IMOQ_Decomp (10745d3d) with the port's patches
+applied, and edited directly since (docs/modernization.md, milestone 5). The decomp, the
+submodule, stays as the reference (`git submodule update --init` to read it); the build
+doesn't use it. Its fixes from `main` are ported to `game/` by hand.
 
 ## Presets
 
@@ -57,19 +52,17 @@ clang targets MSVC and needs Visual Studio's libraries, so it is not used.
 
 | CMake option | Default | Meaning |
 | --- | --- | --- |
-| `IMOQ_BUILD_GAME` | `OFF` | Compile the game from `IMOQ_Decomp/src` instead of the self test (needs the disc image at run time). |
+| `IMOQ_BUILD_GAME` | `OFF` | Compile the game from `game/` instead of the self test (needs the disc image at run time). |
 | `IMOQ_HOST` | `sdl` | `sdl` or `headless` |
 | `IMOQ_FETCH_SDL` | `ON` | Download SDL3 when no installed copy is found |
 | `IMOQ_PARALLEL_GS` | `ON` when `third_party/parallel-gs` exists | Build the paraLLEl-GS backend library (see Running) |
 
-The game build follows the decomp's own setup: units come from its Splat layouts, game
-C++ units are compiled with `-include include/prefix.pch` (retail's precompiled header;
-not `system/libcc3d.cpp`, as in its `configure.py`), and the absolute symbols of
-`config/*.imports.txt` (VU microprogram entry points) are generated into
-`build/<preset>/game_imports.cpp`. The decomp's `PC_PORT` changes are local: after
-updating it, wrap any size check that fails on 64-bit hosts (`typedef char
-check_size_...`) in `#ifndef PC_PORT`, replace new PS2 inline assembly with the
-`portability.h` macros, and check that all five retail checksums still pass with `ninja`.
+The game build follows the decomp's own setup: the units in `game/units.txt` (from the decomp's
+Splat layouts, `tools/units.py`), game C++ units compiled with `-include include/prefix.pch`
+(retail's precompiled header; not `system/libcc3d.cpp`, as in its `configure.py`), and the VU
+microprogram entry points of `port/game/vu_entry_points.txt` generated into
+`build/<preset>/game_imports.cpp`. `PC_PORT` is defined; its guards from the patches remain
+until their code is rewritten.
 
 ## Running
 

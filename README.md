@@ -39,8 +39,6 @@ controls and the debugging tools.
 ## Building
 
 ```sh
-git submodule update --init
-tools/decomp_patches.sh apply
 cmake --preset linux -B build/linux-game -DIMOQ_BUILD_GAME=ON   # or the windows preset
 cmake --build build/linux-game
 build/linux-game/imoq --iso game.iso

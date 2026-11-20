@@ -1,0 +1,85 @@
+// Original header name unknown
+#ifndef SPCCHAT_H
+#define SPCCHAT_H
+
+// Chat lines per character
+extern char* chatCmdStandbyAcceptMessages[];
+extern char* chatCmdAcceptMessages[][3];
+extern char* chatCmdUseAllAttackSkillAcceptMessages[][3];
+extern char* chatCmdUsePhysicalSkillAcceptMessages[];
+extern char* chatCmdUseMagicSkillAcceptMessages[];
+extern char* chatCmdNotUseSkillAcceptMessages[];
+extern char* chatCmdBuffAcceptMessages[];
+extern char* chatCmdDebuffAcceptMessages[];
+extern char* chatCmdHealStartMessages[];
+extern char* chatCmdCureStartMessages[];
+extern char* chatCmdResurrectStartMessages[];
+extern char* shortOfSpMessages[];
+extern char* chatCmdNothingDenyMessages[];
+extern char* chatCmdNoBattleModeDenyMessages[];
+extern char* chatCmdGhostDenyMessages[];
+extern char* conditionRedMessages[];
+extern char* thxHealMessages[];
+extern char* thxResurrectMessages[];
+extern char* thxBuffMessages[];
+extern char* chatCmdUseOcarinaMessages[];
+extern char* chatCmdNoOcarinaDenyMessages[];
+extern char* chatCmdDisableOcarinaDenyMessages[];
+extern char* enteredFieldMessages[][3];
+extern char* victoryMessages[][3];
+extern char* neutralMessages[][3];
+extern char* healPlzMessages[];
+extern char* treatmentPlzMessages[];
+extern char* resurrectPlzMessages[];
+extern char* bullMessages[][3];
+extern char* dashForEnemyMessages[][3];
+extern char* timidMessages[][3];
+extern char* smallDamagedMessages[][3];
+extern char* damagedMessages[][3];
+extern char* fatalDamagedMessages[][3];
+extern char* attackSmallHitMessages[][3];
+extern char* attackHitMessages[][3];
+extern char* attackFatalHitMessages[][3];
+extern char* reencounterMessages[][3];
+extern char* gotoWeaponShopMessages[];
+extern char* gotoGoodsShopMessages[];
+extern char* gotoFairyShopMessages[];
+extern char* gotoMagicShopMessages[];
+extern char* gotoEtcMessages[];
+extern char* byebyeMessages[];
+extern char* arriveDeltaMessages[];
+extern char* arriveLambdaMessages[];
+extern char* arriveSigmaMessages[];
+extern char* arriveOmegaMessages[];
+extern char* arriveThetaMessages[];
+extern char* gotoRecordShopMessages[];
+extern char* changeEquipOkMessages[];
+extern char* changeEquipNotSkillMessages[];
+extern char* changeEquipNotEtcMessages[];
+extern char* attributeFollowMessages[];
+extern char* attributeGuardMessages[];
+extern char* attributeCriticalMessages[];
+extern char* chatCmdHealPlzAcceptMessages[];
+extern char* chatCmdSkillAcceptMessages[];
+extern char* chatCmdAssignAcceptMessages[];
+extern char* poisonCurseMessages[];
+extern char* paralysisSleepMessages[];
+extern char* charmConfusionMessages[];
+extern char* waitPlzMessages[];
+extern char* ghostConditionMessages[];
+extern char* levelDownMessages[];
+extern char* levelUpMessages[];
+extern char* presentOtherFellowMessages[];
+extern char* deadOtherFellowMessages[];
+extern char* openTrapBoxMessages[];
+extern char* quitPuccigusoMessages[];
+extern char* gratsLevelUpMessages[];
+extern char* conditionModifyEnemyMessages[];
+extern char* openTreasureBoxMessages[];
+extern char* aLotOfEnemyMessages[];
+extern char* betterWeaponMessages[];
+extern char* worseWeaponMessages[];
+extern char* fellowIsHighLevelMessages[];
+extern char* walkingTalkMessages[][3];
+
+#endif

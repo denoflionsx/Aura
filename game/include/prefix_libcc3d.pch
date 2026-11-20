@@ -1,0 +1,3 @@
+// libcc3d's precompiled header: the engine headers, libcc3d's view
+#define LIBCC3D_IMPL
+#include "prefix.pch"

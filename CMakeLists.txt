@@ -3,15 +3,14 @@ project(IMOQ_Recomp LANGUAGES C CXX)
 
 # ---- options ----
 
-option(IMOQ_BUILD_GAME "Compile the game sources from IMOQ_Decomp (needs the portability work in docs/porting-plan.md)" OFF)
+option(IMOQ_BUILD_GAME "Compile the game sources (game/)" OFF)
 set(IMOQ_HOST "sdl" CACHE STRING "Platform backend: sdl or headless")
 set_property(CACHE IMOQ_HOST PROPERTY STRINGS sdl headless)
 option(IMOQ_FETCH_SDL "Download SDL3 if find_package(SDL3) fails" ON)
 
-set(IMOQ_DECOMP "${CMAKE_CURRENT_SOURCE_DIR}/IMOQ_Decomp" CACHE PATH "IMOQ_Decomp checkout")
-if(NOT EXISTS "${IMOQ_DECOMP}/include/eekernel.h")
-    message(FATAL_ERROR "IMOQ_Decomp not found at ${IMOQ_DECOMP}; run: git submodule update --init")
-endif()
+# The game's source: the branch's own tree (docs/modernization.md, milestone 5), first generated
+# from IMOQ_Decomp and its PC patches; the decomp (the submodule) stays as the reference.
+set(IMOQ_GAME "${CMAKE_CURRENT_SOURCE_DIR}/game")
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "IMOQ_Recomp needs clang (Linux) or llvm-mingw clang (Windows): "
@@ -70,33 +69,33 @@ if(IMOQ_SANITIZE AND NOT WIN32)
     add_link_options(-fsanitize=${IMOQ_SANITIZE})
 endif()
 
-# Header search order for code that includes the decomp's headers with quotes:
-# port/include shims first (host libc forwarding), then the decomp's own headers.
+# Header search order for code that includes the game's headers with quotes:
+# port/include shims first (host libc forwarding), then the game's own headers (game/include).
 # (SHELL: keeps CMake from de-duplicating the repeated -iquote flag.)
 #
-# Sony's SDK headers (vendored by the decomp) include each other with angle brackets
-# (<eekernel.h>). The decomp's include folder can't go on the angle path itself: its libc headers
+# Sony's SDK headers (in game/include, from the decomp) include each other with angle brackets
+# (<eekernel.h>). That include folder can't go on the angle path itself: its libc headers
 # (stdio.h, string.h, ...) would stand in for the host's everywhere. So each of its other headers
 # gets a forwarding header in the build tree (to port/include's shim of that name if there is
 # one), and only that folder is on the angle path.
 set(IMOQ_SDK_ANGLE "${CMAKE_BINARY_DIR}/sdk_angle")
-file(GLOB IMOQ_DECOMP_HEADERS RELATIVE "${IMOQ_DECOMP}/include" CONFIGURE_DEPENDS "${IMOQ_DECOMP}/include/*.h")
+file(GLOB IMOQ_GAME_HEADERS RELATIVE "${IMOQ_GAME}/include" CONFIGURE_DEPENDS "${IMOQ_GAME}/include/*.h")
 set(IMOQ_HOST_LIBC_NAMES ctype.h locale.h math.h stdio.h stdlib.h string.h)
 file(MAKE_DIRECTORY "${IMOQ_SDK_ANGLE}")
-foreach(h ${IMOQ_DECOMP_HEADERS})
+foreach(h ${IMOQ_GAME_HEADERS})
     if(NOT h IN_LIST IMOQ_HOST_LIBC_NAMES)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/port/include/${h}")
             set(target "${CMAKE_CURRENT_SOURCE_DIR}/port/include/${h}")
         else()
-            set(target "${IMOQ_DECOMP}/include/${h}")
+            set(target "${IMOQ_GAME}/include/${h}")
         endif()
         file(CONFIGURE OUTPUT "${IMOQ_SDK_ANGLE}/${h}" CONTENT "#include \"${target}\"\n")
     endif()
 endforeach()
 set(IMOQ_QUOTE_INCLUDES
     "SHELL:-iquote \"${CMAKE_CURRENT_SOURCE_DIR}/port/include\""
-    "SHELL:-iquote \"${IMOQ_DECOMP}/include\""
-    "SHELL:-iquote \"${IMOQ_DECOMP}/src\""
+    "SHELL:-iquote \"${IMOQ_GAME}/include\""
+    "SHELL:-iquote \"${IMOQ_GAME}/src\""
     "SHELL:-I \"${IMOQ_SDK_ANGLE}\""
     "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/ps2_renames.h\"")
 
@@ -285,30 +284,26 @@ endif()
 
 if(IMOQ_BUILD_GAME)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    execute_process(
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/units.py" --paths-only "${IMOQ_DECOMP}"
-        OUTPUT_VARIABLE IMOQ_UNITS
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        COMMAND_ERROR_IS_FATAL ANY)
-    string(REPLACE "\n" ";" IMOQ_UNITS "${IMOQ_UNITS}")
+    # The units compiled (others are included by them: sysmem.cpp by system.cpp).
+    file(STRINGS "${IMOQ_GAME}/units.txt" IMOQ_UNITS)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_GAME}/units.txt")
     set(IMOQ_GAME_SOURCES)
     foreach(unit IN LISTS IMOQ_UNITS)
-        list(APPEND IMOQ_GAME_SOURCES "${IMOQ_DECOMP}/src/${unit}")
+        list(APPEND IMOQ_GAME_SOURCES "${IMOQ_GAME}/src/${unit}")
         # As the decomp's configure.py: game C++ units see the engine headers of
         # include/prefix.pch (retail's precompiled header), except libcc3d.
         if(unit MATCHES "\\.[cC][pP][pP]$" AND NOT unit STREQUAL "system/libcc3d.cpp") # sndSYS.CPP too
-            set_property(SOURCE "${IMOQ_DECOMP}/src/${unit}" APPEND PROPERTY COMPILE_OPTIONS
-                -include "${IMOQ_DECOMP}/include/prefix.pch")
+            set_property(SOURCE "${IMOQ_GAME}/src/${unit}" APPEND PROPERTY COMPILE_OPTIONS
+                -include "${IMOQ_GAME}/include/prefix.pch")
         endif()
     endforeach()
     # Absolute symbols: the VU microprogram entry points (the code uses their addresses as VU
     # micro memory offsets), which the decomp defines by assembling ccInitDL.dsm, kept in
-    # port/game/vu_entry_points.txt; plus any config/*.imports.txt older decomps still list.
+    # port/game/vu_entry_points.txt.
     set(IMOQ_IMPORTS_SRC "${CMAKE_CURRENT_BINARY_DIR}/game_imports.cpp")
-    set(IMOQ_IMPORTS_TEXT "// Generated by CMakeLists.txt from port/game/vu_entry_points.txt and IMOQ_Decomp/config/*.imports.txt.\n__asm__(\n")
+    set(IMOQ_IMPORTS_TEXT "// Generated by CMakeLists.txt from port/game/vu_entry_points.txt.\n__asm__(\n")
     set(IMOQ_IMPORTS_COUNT 0)
-    foreach(imports "${CMAKE_CURRENT_SOURCE_DIR}/port/game/vu_entry_points.txt" "${IMOQ_DECOMP}/config/main.imports.txt"
-            "${IMOQ_DECOMP}/config/gcmn/gcmn.imports.txt")
+    foreach(imports "${CMAKE_CURRENT_SOURCE_DIR}/port/game/vu_entry_points.txt")
         if(EXISTS "${imports}")
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${imports}")
             file(STRINGS "${imports}" import_lines REGEX "^[A-Za-z_][A-Za-z0-9_]* = 0x[0-9A-Fa-f]+;")
@@ -334,11 +329,7 @@ if(IMOQ_BUILD_GAME)
     file(GLOB IMOQ_GAME_GLUE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/game/*.cpp")
     list(APPEND IMOQ_GAME_SOURCES ${IMOQ_GAME_GLUE})
     # ... against the same prefix, so they see the engine headers as the game units do.
-    set_property(SOURCE ${IMOQ_GAME_GLUE} APPEND PROPERTY COMPILE_OPTIONS -include "${IMOQ_DECOMP}/include/prefix.pch")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${IMOQ_DECOMP}/config/main.yaml" "${IMOQ_DECOMP}/config/gcmn/gcmn.yaml"
-        "${IMOQ_DECOMP}/config/demo/demo.yaml" "${IMOQ_DECOMP}/config/desktop/desktop.yaml"
-        "${IMOQ_DECOMP}/config/toppage/toppage.yaml")
+    set_property(SOURCE ${IMOQ_GAME_GLUE} APPEND PROPERTY COMPILE_OPTIONS -include "${IMOQ_GAME}/include/prefix.pch")
 
     add_library(imoq_game OBJECT ${IMOQ_GAME_SOURCES})
     target_compile_options(imoq_game PRIVATE
@@ -352,10 +343,10 @@ if(IMOQ_BUILD_GAME)
         ${IMOQ_CENSUS_FLAGS}
         -w)
     # The game's main() becomes the EE main thread's entry point.
-    set_source_files_properties("${IMOQ_DECOMP}/src/system/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=ps2_game_main")
+    set_source_files_properties("${IMOQ_GAME}/src/system/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=ps2_game_main")
     # The linker defines its own _end (the end of the host image); the heap sizing in
     # ccHeap::InitFirst (sysmem.cpp, built inside system.cpp) reads the PS2 link's _end, provided as ps2_end.
-    set_source_files_properties("${IMOQ_DECOMP}/src/system/system.cpp" PROPERTIES COMPILE_DEFINITIONS "_end=ps2_end")
+    set_source_files_properties("${IMOQ_GAME}/src/system/system.cpp" PROPERTIES COMPILE_DEFINITIONS "_end=ps2_end")
     target_sources(imoq PRIVATE $<TARGET_OBJECTS:imoq_game>)
     target_compile_definitions(imoq PRIVATE IMOQ_BUILD_GAME)
 else()
