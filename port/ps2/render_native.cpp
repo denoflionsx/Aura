@@ -2768,6 +2768,16 @@ struct RegisterPrograms {
 
 } // namespace
 
+// A sprite batch (pc_render.h): its state and its quads, as its two VIF DIRECTs sent them.
+extern "C" void PC_RenderSpriteBatch(void* p)
+{
+    const PcSpriteBatch& b = *static_cast<const PcSpriteBatch*>(p);
+    gs::gif_path(2, b.state, b.stateQwc);
+    if (b.quads) {
+        gs::gif_path(2, b.quads, b.quadsQwc);
+    }
+}
+
 extern "C" int PC_NativeRender(void)
 {
     static const int on = [] {

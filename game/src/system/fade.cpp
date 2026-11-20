@@ -6,6 +6,9 @@
 #include "system/system.h"
 #include "system/font.h"
 #include "system/sysdl.h"
+#ifdef PC_PORT
+#include "pc_render.h"
+#endif
 
 static const ulong ccFadeGIFtag[2] = { 0x80A2400000000001, 0x51515151 };
 ccScFade* scFadeSys;
@@ -186,6 +189,38 @@ void ccScFade::SendPacket()
             p->ul32[3] = (pn * 9) | 0x50000000;
             p[(pn - 1) * 9 + 1].ul64[0] |= 0x8000;
             p->ul64[0] = (((pn * 9 + 1) * sizeof(ccDma) + 15) >> 4) - 1 + 0x20000000;
+#ifdef PC_PORT
+            // The render-command layer: the state and the quads as one record (pc_render.h).
+            if (PC_NativeRender()) {
+                struct PcFadePacket {
+                    sceDmaTag tag;
+                    void* call[2];
+                    PcSpriteBatch batch;
+                }* rec = (PcFadePacket*)l->packetCtrl.GetWork(sizeof(PcFadePacket));
+                if (rec) {
+                    SetTag((ccScFadeTexDL*)pp);
+                    *(u_long128*)&rec->tag = 0;
+                    rec->tag.id = 0x20;
+                    rec->tag.qwc = 1;
+                    rec->tag.p[1] = 0x0F000000;
+                    rec->call[0] = (void*)PC_RenderSpriteBatch;
+                    rec->call[1] = &rec->batch;
+                    rec->batch.state = &pp[1];
+                    rec->batch.stateQwc = 6;
+                    rec->batch.quads = &p[1];
+                    rec->batch.quadsQwc = pn * 9;
+                    rec->batch.texChunk = 0;
+                    rec->batch.clutChunk = 0;
+                    rec->batch.bltGrp = 0;
+                    rec->batch.ctrl = 0;
+                    rec->batch.type = -1; // a screen fade: untextured quads, a tag each
+                    rec->batch.nreg = 2;
+                    rec->batch.count = pn;
+                    AddPacketFront(&l->packetCtrl, &rec->tag, &rec->tag);
+                    return;
+                }
+            }
+#endif
             AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
             SetTag((ccScFadeTexDL*)pp);
             pp->ul64[0] = 0x20000006;

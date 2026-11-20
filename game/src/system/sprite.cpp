@@ -8,6 +8,9 @@
 #include "system/syshelper.h"
 #include "system/syslayer.h"
 #include "system/sysview.h"
+#ifdef PC_PORT
+#include "pc_render.h"
+#endif
 #include "system/system.h"
 #include "system/font.h"
 #include "system/sysdl.h"
@@ -198,10 +201,53 @@ static inline void SendTexTag(ccLayer* l, ccDma* t)
     AddPacketFront(&l->packetCtrl, &t->dmaTag, &t->dmaTag);
 }
 
+#ifdef PC_PORT
+// The render-command layer (port/include/pc_render.h): the state and quads packets as one record
+// in their place, with the texture's identity; 0 if its memory ran out (the packets go as before).
+struct PcSpritePacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcSpriteBatch batch;
+};
+
+static PcSpritePacket* PcSpriteRecord(ccSprite* s, ccLayer* l, ccDma* quads, unsigned int quadsQwc)
+{
+    PcSpritePacket* pk;
+
+    pk = (PcSpritePacket*)l->packetCtrl.GetWork(sizeof(PcSpritePacket));
+    if (!pk) {
+        return 0;
+    }
+    *(u_long128*)&pk->tag = 0;
+    pk->tag.id = 0x20;
+    pk->tag.qwc = 1;
+    pk->tag.p[1] = 0x0F000000; // native call: the next quadword
+    pk->call[0] = (void*)PC_RenderSpriteBatch;
+    pk->call[1] = &pk->batch;
+    pk->batch.state = &s->packet[1];
+    pk->batch.stateQwc = 8;
+    pk->batch.quads = quads;
+    pk->batch.quadsQwc = quadsQwc;
+    pk->batch.texChunk = s->texChunk;
+    pk->batch.clutChunk = s->clutChunk;
+    pk->batch.bltGrp = s->bltGrp;
+    pk->batch.ctrl = s->ctrl;
+    pk->batch.type = s->type;
+    pk->batch.nreg = s->nreg;
+    pk->batch.count = s->packetNum;
+    return pk;
+}
+#endif
+
 void ccSprite::SendPacket()
 {
     ccLayer* l;
     ccDma* p;
+#ifdef PC_PORT
+    ccDma* quads = 0;
+    unsigned int quadsQwc = 0;
+    int native = PC_NativeRender();
+#endif
 
     if (!flipFlag) {
         l = LayerOf(this);
@@ -216,6 +262,11 @@ void ccSprite::SendPacket()
                 p->ul32[3] = pn | 0x50000000;
                 ((ccDma*)((char*)p + (pn << 4) + 16 - ((nreg + 1) << 4)))->ul64[0] |= 0x8000;
                 p->ul64[0] = (unsigned int)(((unsigned int)(((pn + 1) << 4) + 15) >> 4) + 0x1FFFFFFF);
+#ifdef PC_PORT
+                quads = &p[1];
+                quadsQwc = pn;
+                if (!native)
+#endif
                 AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
             }
             else {
@@ -228,13 +279,31 @@ void ccSprite::SendPacket()
                 p[1].ul64[1] = tag[1];
                 p[1].ul32[0] |= packetNum;
                 p->ul64[0] = (unsigned int)(((unsigned int)(((pn + 2) << 4) + 15) >> 4) + 0x1FFFFFFF);
+#ifdef PC_PORT
+                quads = &p[1];
+                quadsQwc = pn + 1;
+                if (!native)
+#endif
                 AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
             }
         }
 
         if (packet) {
             SetTag((ccSpriteTex*)packet);
+#ifdef PC_PORT
+            PcSpritePacket* rec = native ? PcSpriteRecord(this, l, quads, quadsQwc) : 0;
+            if (rec) {
+                AddPacketFront(&l->packetCtrl, &rec->tag, &rec->tag);
+            }
+            else {
+                if (native && quads) {
+                    AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag); // (as before)
+                }
+                SendTexTag(l, packet);
+            }
+#else
             SendTexTag(l, packet);
+#endif
             Trans();
         }
 

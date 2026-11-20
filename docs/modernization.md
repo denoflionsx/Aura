@@ -177,6 +177,12 @@ before going on with the whole conversion.
      before its front-face values are stored, so the GS gets the back face's: kept.
    - With these, no VU1 microcode runs in any scenario (VIF1's statistics count native and
      microcode runs); the bone-flag skinned models (`mc04`, unseen) would still run it.
+   - The 2D: every sprite batch (`ccSprite::SendPacket`: the menus, the HUD, the masks, the fonts)
+     and the screen fades are records too, carrying their GS state, their quads and the
+     texture's identity (its chunk and palette, or its image group), so stage 2 can keep
+     textures by what they are rather than where in GS memory they went. The executor sends the
+     same packets. Still GS-level: the texture uploads, the layers' framebuffer effects (buffer
+     sampling, buffer transfers), the movie frames.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
