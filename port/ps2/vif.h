@@ -18,7 +18,14 @@ void reset();
 // call's double-buffer swap (with the ITOP it set; -1 keeps it); and the cycle, mode, mask and row
 // they set.
 uint32_t vif1_tops();
+// VIF1's whole state, saved and restored (checking).
+struct Vif1Saved {
+    alignas(16) unsigned char bytes[160];
+};
+void vif1_save(Vif1Saved& s);
+void vif1_restore(const Vif1Saved& s);
 void vif1_program_call(int itops);
+void vif1_base_offset(uint32_t base, uint32_t ofst); // BASE, then OFFSET (which resets the double buffer)
 struct Vif1After {
     uint32_t cl, wl, mode, mask;
     uint32_t row[4];

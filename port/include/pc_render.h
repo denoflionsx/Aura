@@ -10,9 +10,9 @@
 extern "C" {
 #endif
 
-// A static model's mesh (ccModel::Draw, an mmat): what the material packet and the model packet
-// sent (GS registers, VU1 object parameters, the vertex batches) for the microcode's
-// mc01_Start + mc_DrawTriFast (unlit, wholly inside the view).
+// A static model's unlit mesh (ccModel::Draw, an mmat): what the material packet and the model
+// packet sent (GS registers, VU1 object parameters, the vertex batches) for the microcode's
+// mc01_Start with mc_DrawTriFast (wholly inside the view) or mc_DrawTriSFast (clipped).
 typedef struct PcStaticMesh {
     float localScreen[4][4]; // the matrix packet's (mc_SetMatrix: VF01-VF04)
     float fog[4];            // fogMin, fogMax, fogB, fogA (VF15)
@@ -21,6 +21,7 @@ typedef struct PcStaticMesh {
     unsigned int uv;         // the material's UV offset, u | v << 16 (VIF1's ROW: ST unpack in offset mode)
     unsigned int vertexNum;
     unsigned int type;       // the model's type bits (0x200: default colors, 0x400: no ST)
+    unsigned int clip;       // crosses the view's edges (the bounding box check's 2): mc_DrawTriSFast
     unsigned long long gsRegs[8][2]; // the material's A+D writes (data, register)
     unsigned int objParam[8];        // the material packet's VU1 qw 8-9 (mc_SetObjParam's VF16, VF17)
     const short* vertex;             // ccModelDmaVertex: x, y, z

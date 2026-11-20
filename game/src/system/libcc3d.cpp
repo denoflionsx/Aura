@@ -3898,9 +3898,9 @@ static inline void LoadUseMaterials(ccModel* model, ccLayer* layer, _sceDmaTag* 
     }
 }
 
-// The render-command layer (port/include/pc_render.h): a mesh mc_DrawTriFast would draw (unlit,
-// wholly inside the view, its vertex data the mesh's own) as one native packet in place of the
-// material and model packets; 0 when it isn't one, or the packet memory ran out (*full).
+// The render-command layer (port/include/pc_render.h): an unlit mesh (mc_DrawTriFast or
+// mc_DrawTriSFast, its vertex data the mesh's own) as one native packet in place of the material
+// and model packets; 0 when it isn't one, or the packet memory ran out (*full).
 struct PcMeshPacket {
     sceDmaTag tag;
     void* call[2];
@@ -3916,7 +3916,7 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
 
     *full = 0;
     mm = param->mmat;
-    if (!PC_NativeRender() || bf != 1 || (param->type & 7) || !param->normalData) {
+    if (!PC_NativeRender() || (param->type & 7) || !param->normalData) {
         return 0;
     }
     if (param->dmaTagData && (param->dmaTagData != mm->dmaTagData || param->vertexData != mm->vertexData || param->normalData != mm->normalData
@@ -3949,6 +3949,7 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
     pk->mesh.uv = GetMaterialUV(mm->material);
     pk->mesh.vertexNum = param->vertexNum;
     pk->mesh.type = param->type;
+    pk->mesh.clip = bf != 1;
     for (i = 0; i < 8; i++) {
         pk->mesh.gsRegs[i][0] = mat->gtagData[i][0];
         pk->mesh.gsRegs[i][1] = mat->gtagData[i][1];

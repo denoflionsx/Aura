@@ -3136,8 +3136,21 @@ void gif_transfer(const void* data, size_t qwc)
     gif_path(3, data, qwc);
 }
 
+namespace {
+thread_local GifSink* t_sink;
+}
+
+void set_gif_sink(GifSink* sink)
+{
+    t_sink = sink;
+}
+
 void gif_path(int path, const void* data, size_t qwc)
 {
+    if (t_sink && (path == 1 || path == 2)) {
+        t_sink->path(path, data, qwc);
+        return;
+    }
     if (sync_parse()) {
         gif_path_now(path, data, qwc);
         return;
@@ -3156,6 +3169,10 @@ void gif_path_end(int path)
 
 void gif_kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
 {
+    if (t_sink) {
+        t_sink->kick_begin(vu_mem, mem_qwc, addr);
+        return;
+    }
     if (sync_parse()) {
         gif_kick_begin_now(vu_mem, mem_qwc, addr);
         return;
@@ -3176,6 +3193,9 @@ void gif_kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
 
 bool gif_kick_step(uint32_t qwc)
 {
+    if (t_sink) {
+        return t_sink->kick_step(qwc);
+    }
     if (sync_parse()) {
         return gif_kick_step_now(qwc);
     }

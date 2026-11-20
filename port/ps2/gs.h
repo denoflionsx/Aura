@@ -47,6 +47,14 @@ void request_capture();
 // Total time callers have spent waiting for the rasterizer threads (ms).
 double raster_wait_ms();
 void gif_kick_path1(const void* vu_mem, uint32_t mem_qwc, uint32_t addr);
+// Checking (port/ps2/render_native.cpp, IMOQ_NATIVE_CHECK): while a sink is set, PATH1 kicks
+// and PATH2 data go to it instead of the GS. Only for code on the thread that sets it.
+struct GifSink {
+    virtual void kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr) = 0;
+    virtual bool kick_step(uint32_t qwc) = 0;
+    virtual void path(int path, const void* data, size_t qwc) = 0;
+};
+void set_gif_sink(GifSink* sink);
 // The same in steps, as the GIF reads it while VU1 runs on: begin, then send up to `qwc`
 // more quadwords per step. gif_kick_step returns true once the packet is complete.
 void gif_kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr);

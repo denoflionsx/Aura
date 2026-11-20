@@ -145,6 +145,16 @@ before going on with the whole conversion.
      their strip flags from what an earlier mesh's unpack left in VU1 memory.
      `IMOQ_NATIVE_RENDER=0` builds the packets as before. The five scenarios: the same, every
      frame and screenshot.
+   - Clipped static meshes too (`mc_DrawTriSFast` and its clipper, `mc_ScissorTriPolyXYZ` and
+     `mc_ScissorTriPoly`): the guard-band test on the VU's flags, the three-vertex window kept
+     between batches, the near-plane flag, clip-space clipping against six planes into fans, and
+     the packets that re-prime the GS's strip afterwards; with the VU1 memory the microcode
+     uses as scratch and save space. No unlit static mesh runs microcode now. Records whose
+     family isn't native yet run the microcode on the inputs the record writes.
+   - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
+     and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
+     scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
+     difference.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.

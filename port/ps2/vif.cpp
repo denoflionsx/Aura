@@ -418,6 +418,42 @@ void begin(Unit& u, uint32_t code)
 
 } // namespace
 
+// The registers only (not a command in progress, which a native call never interrupts).
+struct UnitRegs {
+    uint32_t cl, wl, mode, mask, row[4], col[4], base, ofst, tops, itops;
+    bool dbf;
+    uint32_t mark;
+};
+static_assert(sizeof(UnitRegs) <= sizeof(Vif1Saved::bytes));
+
+void vif1_save(Vif1Saved& s)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    const Unit& u = g_unit[1];
+    UnitRegs r { u.cl, u.wl, u.mode, u.mask, { u.row[0], u.row[1], u.row[2], u.row[3] }, { u.col[0], u.col[1], u.col[2], u.col[3] }, u.base, u.ofst, u.tops, u.itops, u.dbf, u.mark };
+    std::memcpy(s.bytes, &r, sizeof r);
+}
+
+void vif1_restore(const Vif1Saved& s)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    Unit& u = g_unit[1];
+    UnitRegs r;
+    std::memcpy(&r, s.bytes, sizeof r);
+    u.cl = r.cl;
+    u.wl = r.wl;
+    u.mode = r.mode;
+    u.mask = r.mask;
+    std::memcpy(u.row, r.row, sizeof u.row);
+    std::memcpy(u.col, r.col, sizeof u.col);
+    u.base = r.base;
+    u.ofst = r.ofst;
+    u.tops = r.tops;
+    u.itops = r.itops;
+    u.dbf = r.dbf;
+    u.mark = r.mark;
+}
+
 uint32_t vif1_tops()
 {
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
@@ -436,6 +472,16 @@ void vif1_program_call(int itops)
     vu.itop = u.itops;
     u.dbf = !u.dbf;
     u.tops = u.base + (u.dbf ? u.ofst : 0);
+}
+
+void vif1_base_offset(uint32_t base, uint32_t ofst)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    Unit& u = g_unit[1];
+    u.base = base & 0x3ff;
+    u.ofst = ofst & 0x3ff;
+    u.dbf = false;
+    u.tops = u.base;
 }
 
 void vif1_after_native(const Vif1After& a)
