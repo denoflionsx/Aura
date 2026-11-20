@@ -277,7 +277,12 @@ void PC_DebugWarpFrame()
         ps2_log("[warp] to room %d", g_room);
         worldman->specialRoom = -1;
         d->ClearRoom();
-        sceVu0CopyVector(worldman->position, d->pos[d->level][g_room]);
+        // The room's origin: the dungeon sets only its x and y (the rest is whatever its heap block
+        // held), and the ground is found from there, as the game's own room changes do.
+        worldman->position[0] = d->pos[d->level][g_room][0];
+        worldman->position[1] = d->pos[d->level][g_room][1];
+        worldman->position[2] = 0.0f;
+        worldman->position[3] = 0.0f;
         d->SetRoom(d->level, g_room);
         d->roomEnterFlag = 1;
         game->ChangeScene(2, -2, -2, -2, d->level, g_room);
