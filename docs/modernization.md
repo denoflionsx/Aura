@@ -167,11 +167,21 @@ before going on with the whole conversion.
    - `mc_SetMatrix` (the static models' matrix packet) and the effects (`mc_DrawEff`: a sprite's
      four corners transformed and tested against the screen, the sprite dropped if one is off
      it) as native programs too.
+   - The shadows (`mc_DrawShadow1-3`, `mc_DrawShadowClip`, `mc_ScissorShadowPolyXY`): the
+     volume's normals marked by facing (Shadow1, continued by MSCNT once they're in), its polygons
+     and silhouette quads extruded, culled and drawn two-sided, those leaving the clip box split
+     at its near plane and scissored to the screen. The culling and the clip test read the VU's
+     flags, and the clip test reads the sticky sign after `FSSET 0`, which results still in flight
+     land on (the edge vectors, the next vertex): the native code models when each lands, as the
+     interpreter has it, and the D/I status of a zero divisor. The scissor's A+D packet is kicked
+     before its front-face values are stored, so the GS gets the back face's: kept.
+   - With these, no VU1 microcode runs in any scenario (VIF1's statistics count native and
+     microcode runs); the bone-flag skinned models (`mc04`, unseen) would still run it.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
-     difference. Native programs are checked per call the same way, and every register too: 2.5
-     million program runs (skinned, matrices, effects) without a difference.
+     difference. Native programs are checked per call the same way, and every register too (MAC and
+     status for the shadows): 3.8 million program runs over the scenarios without a difference.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.

@@ -1811,13 +1811,818 @@ bool prog_draw_eff(uint32_t)
     return finish(true);
 }
 
+// ---- Shadows: mc_DrawShadow1/2/3, mc_DrawShadowClip, mc_ScissorShadowPolyXY ----
+//
+// A shadow model (ccShadowModel, shadow.cpp) is a prebuilt volume: Shadow1 takes the parameters
+// (qw 388-404: clip box, local-screen, colors, the light and shadow vectors) and, continued
+// (MSCNT) once the volume's normals are in, marks each normal facing away from the light;
+// Shadow2 draws its polygons and Shadow3 its side quads (each extruded along the shadow vector
+// where its normal faces away), culling back faces, queueing for mc_DrawShadowClip those that
+// leave the clip box. The culling and the queueing read the VU's flags: the MAC (FMAND) four
+// cycles after the op, the sticky sign (FSAND) after FSSET 0, which results still in flight land
+// on, as the interpreter has them.
+
+constexpr uint32_t kShadow1 = 0x2e90;
+constexpr uint32_t kShadow1Cont = 0x2f20;
+constexpr uint32_t kShadow2 = 0x2f78;
+constexpr uint32_t kShadow3 = 0x3208;
+
+// The flags of the ops a program runs: the last MAC, and the sticky bits accumulated.
+struct Flags {
+    uint32_t mac = 0, sticky = 0;
+    bool any = false, cleared = false; // cleared: an FSSET 0 ran (the sticky bits from before go)
+    uint32_t op(uint32_t m)
+    {
+        mac = m;
+        sticky |= status_bits(m);
+        any = true;
+        return m;
+    }
+    static uint32_t status_bits(uint32_t m) // Z, S, U, O from a MAC
+    {
+        return ((m & 0xf) ? 1u : 0u) | ((m & 0xf0) ? 2u : 0u) | ((m & 0xf00) ? 4u : 0u) | ((m & 0xf000) ? 8u : 0u);
+    }
+    uint32_t q_last = 0, q_sticky = 0; // DIV's I and D (a zero divisor), as Q lands
+    bool any_q = false;
+    float q(float num, float den)
+    {
+        float n = vf(num), d = vf(den);
+        uint32_t st = d == 0 ? (n == 0 ? 0x10u : 0x20u) : 0u;
+        q_last = st;
+        q_sticky |= st;
+        any_q = true;
+        return div(num, den);
+    }
+    void fsset(uint32_t landed_after) // FSSET 0, then the results landing after it
+    {
+        cleared = true;
+        sticky = landed_after;
+        q_sticky = 0;
+    }
+    void leave(ps2::vu::Vu& vu) const
+    {
+        uint32_t st = vu.status & 0xfffu;
+        if (any) {
+            vu.mac = mac;
+            st = (st & ~0x3cfu) | status_bits(mac) | (cleared ? 0 : (st & 0x3c0u)) | (sticky << 6);
+        }
+        if (any_q || cleared) {
+            st = (st & ~0xc30u) | (any_q ? q_last : (st & 0x30u)) | (cleared ? 0 : (st & 0xc00u)) | (q_sticky << 6);
+        }
+        vu.status = st;
+    }
+};
+
+// An FMAC op's MAC flags for the fields written (dest: x = 8): sign from the raw result, zero.
+uint32_t mac_of(const float raw[4], int dest)
+{
+    uint32_t m = 0;
+    for (int c = 0; c < 4; c++) {
+        if (!(dest & (8 >> c))) {
+            continue;
+        }
+        uint32_t u = fbits(raw[c]);
+        uint32_t e = u & 0x7f800000u;
+        if (u & 0x80000000u) {
+            m |= 0x80u >> c;
+        }
+        if ((fbits(vf(raw[c])) & 0x7fffffffu) == 0) {
+            m |= 0x8u >> c;
+        }
+        if (e == 0 && (u & 0x7fffffu)) {
+            m |= 0x800u >> c; // underflow
+        }
+        if (e == 0x7f800000u) {
+            m |= 0x8000u >> c; // overflow
+        }
+    }
+    return m;
+}
+
+// Writes an FMAC result into VF d (VF0 discarded) or ACC (d < 0); returns its MAC.
+uint32_t put(int d, int dest, const float raw[4])
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    float* dst = d < 0 ? vu.acc.f : (d == 0 ? nullptr : VF(d));
+    for (int c = 0; c < 4; c++) {
+        if ((dest & (8 >> c)) && dst) {
+            dst[c] = vf(raw[c]);
+        }
+    }
+    return mac_of(raw, dest);
+}
+
+// The VU ops as the shadow programs use them; t < 0 a broadcast field of -t-1 of VF tr.
+struct V4 {
+    float f[4];
+};
+V4 reg(int r)
+{
+    V4 v;
+    std::memcpy(v.f, VF(r), 16);
+    return v;
+}
+V4 bcast(float x)
+{
+    return V4 { { x, x, x, x } };
+}
+V4 accv()
+{
+    V4 v;
+    std::memcpy(v.f, ps2::vu::vu1().acc.f, 16);
+    return v;
+}
+uint32_t op_add(int d, int dest, V4 a, V4 b)
+{
+    float r[4];
+    for (int c = 0; c < 4; c++) {
+        r[c] = vf(a.f[c]) + vf(b.f[c]);
+    }
+    return put(d, dest, r);
+}
+uint32_t op_sub(int d, int dest, V4 a, V4 b)
+{
+    float r[4];
+    for (int c = 0; c < 4; c++) {
+        r[c] = vf(a.f[c]) - vf(b.f[c]);
+    }
+    return put(d, dest, r);
+}
+uint32_t op_mul(int d, int dest, V4 a, V4 b)
+{
+    float r[4];
+    for (int c = 0; c < 4; c++) {
+        r[c] = vf(a.f[c]) * vf(b.f[c]);
+    }
+    return put(d, dest, r);
+}
+uint32_t op_madd(int d, int dest, V4 a, V4 b) // ACC + a*b
+{
+    V4 acc = accv();
+    float r[4];
+    for (int c = 0; c < 4; c++) {
+        r[c] = vf(acc.f[c]) + vf(vf(a.f[c]) * vf(b.f[c]));
+    }
+    return put(d, dest, r);
+}
+uint32_t op_msub(int d, int dest, V4 a, V4 b) // ACC - a*b
+{
+    V4 acc = accv();
+    float r[4];
+    for (int c = 0; c < 4; c++) {
+        r[c] = vf(acc.f[c]) - vf(vf(a.f[c]) * vf(b.f[c]));
+    }
+    return put(d, dest, r);
+}
+void op_itof12(int d, int dest, int s)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    uint32_t src[4];
+    std::memcpy(src, vu.vf[s].u, 16);
+    for (int c = 0; c < 4; c++) {
+        if (dest & (8 >> c)) {
+            VF(d)[c] = itof(static_cast<int32_t>(src[c]), 1.0f / 4096.0f);
+        }
+    }
+}
+void op_ftoi4(int d, int dest, int s)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    float src[4];
+    std::memcpy(src, VF(s), 16);
+    for (int c = 0; c < 4; c++) {
+        if (dest & (8 >> c)) {
+            vu.vf[d].u[c] = static_cast<uint32_t>(ftoi(src[c], 16.0f));
+        }
+    }
+}
+void ld(int r, uint32_t a, int dest = 0xf)
+{
+    const uint32_t* m = vu_qw(a);
+    for (int c = 0; c < 4; c++) {
+        if (dest & (8 >> c)) {
+            ps2::vu::vu1().vf[r].u[c] = m[c];
+        }
+    }
+}
+void st(int r, uint32_t a, int dest = 0xf)
+{
+    uint32_t* m = vu_qw(a);
+    for (int c = 0; c < 4; c++) {
+        if (dest & (8 >> c)) {
+            m[c] = ps2::vu::vu1().vf[r].u[c];
+        }
+    }
+}
+uint16_t ilw(uint32_t a, int c)
+{
+    return static_cast<uint16_t>(vu_qw(a)[c]);
+}
+void isw(uint32_t a, int c, uint16_t v)
+{
+    vu_qw(a)[c] = v;
+}
+float fx(int r, int c)
+{
+    return VF(r)[c];
+}
+V4 vec1(float x, float y, float z, float w)
+{
+    return V4 { { x, y, z, w } };
+}
+constexpr int X = 8, Y = 4, Z = 2, W = 1, XYZ = 14, XYZW = 15, XY = 12, XYW = 13;
+
+// VF(d) = VF01-VF04 times VF(s) (MULAx, MADDAy, MADDAz, MADDw); the flags of each.
+void xform(int d, int s, Flags& fl)
+{
+    V4 v = reg(s);
+    fl.op(op_mul(-1, XYZW, reg(1), bcast(v.f[0])));
+    fl.op(op_madd(-1, XYZW, reg(2), bcast(v.f[1])));
+    fl.op(op_madd(-1, XYZW, reg(3), bcast(v.f[2])));
+    fl.op(op_madd(d, XYZW, reg(4), bcast(v.f[3])));
+}
+
+bool prog_shadow1(uint32_t)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    ld(9, 399);
+    ld(10, 400);
+    ld(11, 401);
+    ld(12, 402);
+    ld(5, 403);
+    ld(6, 404);
+    ld(1, 393);
+    ld(2, 394);
+    ld(3, 395);
+    ld(4, 396);
+    ld(16, 397);
+    ld(17, 398);
+    vu.vi[2] = ilw(398, 0);
+    st(16, 515);
+    st(16, 516);
+    st(17, 519);
+    ld(7, 391);
+    ld(8, 392);
+    vu.tpc = kShadow1Cont;
+    return true;
+}
+
+// Continued: each normal's facing (the light vector VF05 dot it, its sign) into its w, three
+// normals behind the loads (the loop's pipeline: the first three go below the list, from
+// whatever the flags and VF18 held).
+bool prog_shadow1_cont(uint32_t)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    Flags fl;
+    uint16_t vi03 = 0x212, vi04 = 0x80;
+    uint16_t vi02 = static_cast<uint16_t>(vu.vi[2] + 3);
+    uint32_t visible = vu.mac; // the MAC an FMAND sees: the loop's ADDy.x VF19 one pass back
+    uint16_t vi01 = 0;
+    do {
+        fl.op(op_mul(17, XYZ, reg(5), reg(16)));
+        vi02 = static_cast<uint16_t>(vi02 - 1);
+        vi01 = static_cast<uint16_t>(visible & vi04);
+        ld(16, vi03++);
+        uint32_t m19 = fl.op(op_add(19, X, reg(18), bcast(fx(18, 1))));
+        fl.op(op_add(18, X, reg(17), bcast(fx(17, 2))));
+        fl.op(op_add(18, Y, bcast(0.0f), bcast(fx(17, 1))));
+        isw(static_cast<uint16_t>(vi03 - 4), 3, vi01);
+        visible = m19;
+    } while (vi02 != 0);
+    vu.vi[1] = vi01;
+    vu.vi[2] = vi02;
+    vu.vi[3] = vi03;
+    vu.vi[4] = vi04;
+    fl.leave(vu);
+    return true;
+}
+
+void draw_shadow_clip(uint16_t vi11, uint16_t vi12, Flags& fl);
+
+// Shadow2: up to 24 polygons (three positions and their normal's address each) from TOP; per
+// polygon, extruded where its normal faces away, transformed; drawn unless back-facing (the cross
+// product's sign), with ADC set and queued for the clipper where it leaves the clip box.
+bool prog_shadow2(uint32_t)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    Flags fl;
+    uint16_t vi02 = static_cast<uint16_t>(vu.top);
+    uint16_t vi03 = ilw(vi02, 0);
+    uint16_t vi01 = 0x7fff;
+    const uint16_t vi10 = static_cast<uint16_t>(vi02 + 0x49);
+    ld(31, vi02++);
+    uint16_t vi04 = ilw(vi02, 3);
+    vi03 &= vi01;
+    uint16_t vi06 = static_cast<uint16_t>(vi10 + 1);
+    const uint16_t vi07 = 0x80;
+    const uint16_t vi08 = static_cast<uint16_t>(vi01 + 1);
+    uint16_t vi12 = 0x18d;
+    vi04 = ilw(vi04, 3);
+    ld(16, vi02++, XYZ);
+    ld(17, vi02++);
+    ld(18, vi02++);
+    st(31, vi10);
+    op_itof12(16, XYZ, 16);
+    op_itof12(17, XYZ, 17);
+    bool facing = vi04 != 0;
+    op_itof12(18, XYZ, 18);
+    VF(16)[3] = 1.0f; // MOVE.w VF16, VF00
+    if (!facing) {
+        fl.op(op_add(16, XYZ, reg(16), reg(6)));
+        fl.op(op_add(17, XYZ, reg(17), reg(6)));
+        fl.op(op_add(18, XYZ, reg(18), reg(6)));
+    }
+    xform(20, 16, fl);
+    fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(17, 0))));
+    fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(17, 1))));
+    fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(17, 2))));
+    fl.op(op_madd(21, XYZW, reg(4), bcast(fx(17, 3))));
+    vu.q = fl.q(1.0f, fx(20, 3));
+    fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(18, 0))));
+    VF(24)[3] = fx(20, 3);
+    fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(18, 1))));
+    vi04 = ilw(vi02, 3);
+    fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(18, 2))));
+    ld(16, vi02++, XYZ);
+    fl.op(op_madd(22, XYZW, reg(4), bcast(fx(18, 3))));
+    ld(17, vi02++);
+    uint16_t vi09 = 0, vi13 = 0;
+    do { // mcds2_lp10
+        fl.op(op_mul(24, XYZ, reg(20), bcast(vu.q)));
+        vu.q = fl.q(1.0f, fx(21, 3));
+        ld(18, vi02++);
+        vi04 = ilw(vi04, 3);
+        op_itof12(16, XYZ, 16);
+        VF(25)[3] = fx(21, 3);
+        op_itof12(17, XYZ, 17);
+        VF(16)[3] = 1.0f;
+        op_itof12(18, XYZ, 18);
+        VF(26)[3] = fx(22, 3);
+        op_ftoi4(28, XYZW, 24);
+        facing = vi04 != 0;
+        fl.op(op_mul(25, XYZ, reg(21), bcast(vu.q)));
+        vu.q = fl.q(1.0f, fx(22, 3));
+        if (!facing) {
+            fl.op(op_add(16, XYZ, reg(16), reg(6)));
+            fl.op(op_add(17, XYZ, reg(17), reg(6)));
+            fl.op(op_add(18, XYZ, reg(18), reg(6)));
+        }
+        // mcds2_sk01
+        op_ftoi4(29, XYZW, 25);
+        st(20, vi12);
+        fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(16, 0))));
+        st(21, vi12 + 1);
+        fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(16, 1))));
+        st(22, vi12 + 2);
+        fl.op(op_mul(26, XYZ, reg(22), bcast(vu.q)));
+        st(9, vi06++);
+        fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(16, 2))));
+        st(11, vi06++);
+        uint32_t s1 = fl.op(op_madd(20, XYZW, reg(4), bcast(fx(16, 3))));
+        st(28, vi06++);
+        uint32_t s2 = fl.op(op_sub(14, XY, reg(25), reg(24)));
+        st(29, vi06++);
+        uint32_t s3 = fl.op(op_sub(15, XY, reg(26), reg(24)));
+        vi03 = static_cast<uint16_t>(vi03 - 1);
+        op_ftoi4(30, XYZW, 26);
+        // FSSET 0: the sticky bits cleared; MADDw VF20 and the two SUBs land after it.
+        uint32_t sticky = Flags::status_bits(s1) | Flags::status_bits(s2) | Flags::status_bits(s3);
+        fl.fsset(sticky);
+        auto suba = [&](V4 a, V4 b) { sticky |= Flags::status_bits(fl.op(op_sub(-1, XYW, a, b))); };
+        suba(reg(24), reg(7));
+        vu.q = fl.q(1.0f, fx(20, 3));
+        suba(reg(8), reg(24));
+        VF(24)[3] = fx(20, 3);
+        suba(reg(25), reg(7));
+        vi04 = ilw(vi02, 3);
+        suba(reg(8), reg(25));
+        ld(16, vi02++, XYZ);
+        suba(reg(26), reg(7));
+        suba(reg(8), reg(26));
+        fl.op(op_mul(-1, X, reg(14), bcast(fx(15, 1))));
+        st(30, vi06++);
+        uint32_t cross = fl.op(op_msub(15, X, reg(15), bcast(fx(14, 1))));
+        isw(static_cast<uint16_t>(vi06 - 3), 3, 0);
+        fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(17, 0))));
+        isw(static_cast<uint16_t>(vi06 - 2), 3, 0);
+        fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(17, 1))));
+        vi01 = static_cast<uint16_t>((sticky << 6) & 0x80);
+        fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(17, 2))));
+        vi13 = static_cast<uint16_t>(vi01 + 0x7f80);
+        fl.op(op_madd(21, XYZW, reg(4), bcast(fx(17, 3))));
+        vi09 = static_cast<uint16_t>(cross & vi07);
+        fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(18, 0))));
+        fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(18, 1))));
+        isw(static_cast<uint16_t>(vi06 - 1), 3, vi13);
+        if (vi09 == 0) {
+            st(10, static_cast<uint16_t>(vi06 - 5));
+            st(12, static_cast<uint16_t>(vi06 - 4));
+        }
+        // mcds2_sk12
+        fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(18, 2))));
+        fl.op(op_madd(22, XYZW, reg(4), bcast(fx(18, 3))));
+        ld(17, vi02++);
+        if (vi01 != 0) {
+            vi12 = static_cast<uint16_t>(vi12 + 3);
+        }
+    } while (vi03 != 0);
+    gs::gif_kick_path1(vu.data, vu.data_qwc, vi10 & (vu.data_qwc - 1));
+    vu.vi[1] = vi01;
+    vu.vi[2] = vi02;
+    vu.vi[3] = vi03;
+    vu.vi[4] = vi04;
+    vu.vi[6] = vi06;
+    vu.vi[7] = vi07;
+    vu.vi[8] = vi08;
+    vu.vi[9] = vi09;
+    vu.vi[10] = vi10;
+    vu.vi[12] = vi12;
+    vu.vi[13] = 0x18d;
+    vu.vi[11] = 3;
+    if (vi12 != 0x18d) {
+        draw_shadow_clip(3, vi12, fl);
+    }
+    else {
+        vu.vi[13] = 0x18d;
+    }
+    fl.leave(vu);
+    return true;
+}
+
+// Shadow3: up to 24 side quads (an edge's two positions and its two normals' addresses each);
+// drawn where the edge is a silhouette (one normal facing away, one not): the edge and its copy
+// along the shadow vector, wound by which side faces away, culled and queued as in Shadow2.
+bool prog_shadow3(uint32_t)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    Flags fl;
+    uint16_t vi02 = static_cast<uint16_t>(vu.top);
+    uint16_t vi03 = ilw(vi02, 0);
+    uint16_t vi01 = 0x7fff;
+    const uint16_t vi10 = static_cast<uint16_t>(vi02 + 0x49);
+    ld(31, vi02++);
+    uint16_t vi11 = vi03;
+    vi03 &= vi01;
+    vi11 = static_cast<uint16_t>(vi11 - vi03);
+    uint16_t vi06 = static_cast<uint16_t>(vi10 + 1);
+    const uint16_t vi07 = 0x80;
+    const uint16_t vi08 = static_cast<uint16_t>(vi01 + 1);
+    st(31, vi10);
+    isw(vi10, 0, vi11);
+    uint16_t vi12 = 0x18d;
+    fl.op(op_add(16, W, bcast(1.0f), bcast(0.0f)));
+    uint16_t vi04 = ilw(vi02, 3);
+    fl.op(op_add(17, W, bcast(1.0f), bcast(0.0f)));
+    uint16_t vi05 = ilw(vi02 + 1, 3);
+    uint16_t vi09 = vu.vi[9], vi14 = 0, vi15 = 0;
+    do { // mcds3_lp00
+        fl.op(op_add(18, W, bcast(1.0f), bcast(0.0f)));
+        ld(16, vi02++, XYZ);
+        fl.op(op_add(19, W, bcast(1.0f), bcast(0.0f)));
+        ld(17, vi02++, XYZ);
+        fl.op(op_add(16, W, bcast(1.0f), bcast(0.0f)));
+        vi14 = ilw(vi04, 3);
+        fl.op(op_add(17, W, bcast(1.0f), bcast(0.0f)));
+        vi15 = ilw(vi05, 3);
+        op_itof12(16, XYZ, 16);
+        vi03 = static_cast<uint16_t>(vi03 - 1);
+        op_itof12(17, XYZ, 17);
+        vi04 = ilw(vi02, 3);
+        bool silhouette = vi14 != vi15;
+        vi05 = ilw(vi02 + 1, 3);
+        if (!silhouette) {
+            continue; // mcds3_sk02
+        }
+        // mcds3_sk00: the copies along the shadow vector; swapped when the first normal faces.
+        fl.op(op_add(18, XYZ, reg(16), reg(6)));
+        bool keep = vi14 != 0;
+        fl.op(op_add(19, XYZ, reg(17), reg(6)));
+        std::memcpy(VF(14), VF(16), 12);
+        if (!keep) {
+            fl.op(op_add(15, XYZ, reg(17), reg(6)));
+            std::memcpy(VF(16), VF(17), 12);
+            std::memcpy(VF(19), VF(18), 12);
+            std::memcpy(VF(17), VF(14), 12);
+            std::memcpy(VF(18), VF(15), 12);
+        }
+        // mcds3_sk01
+        xform(20, 16, fl);
+        fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(17, 0))));
+        fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(17, 1))));
+        fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(17, 2))));
+        fl.op(op_madd(21, XYZW, reg(4), bcast(fx(17, 3))));
+        vu.q = fl.q(1.0f, fx(20, 3));
+        fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(18, 0))));
+        st(20, vi12);
+        fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(18, 1))));
+        fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(18, 2))));
+        fl.op(op_madd(22, XYZW, reg(4), bcast(fx(18, 3))));
+        fl.op(op_mul(-1, XYZW, reg(1), bcast(fx(19, 0))));
+        fl.op(op_madd(-1, XYZW, reg(2), bcast(fx(19, 1))));
+        fl.op(op_mul(20, XYZ, reg(20), bcast(vu.q)));
+        vu.q = fl.q(1.0f, fx(21, 3));
+        fl.op(op_madd(-1, XYZW, reg(3), bcast(fx(19, 2))));
+        fl.op(op_madd(23, XYZW, reg(4), bcast(fx(19, 3))));
+        st(21, vi12 + 1);
+        st(22, vi12 + 3);
+        op_ftoi4(28, XYZW, 20);
+        st(23, vi12 + 2);
+        fl.op(op_mul(21, XYZ, reg(21), bcast(vu.q)));
+        vu.q = fl.q(1.0f, fx(22, 3));
+        fl.op(op_sub(14, XY, reg(21), reg(20)));
+        op_ftoi4(29, XYZW, 21);
+        fl.op(op_mul(22, XYZ, reg(22), bcast(vu.q)));
+        vu.q = fl.q(1.0f, fx(23, 3));
+        fl.op(op_sub(15, XY, reg(22), reg(20)));
+        op_ftoi4(30, XYZW, 22);
+        fl.op(op_mul(23, XYZ, reg(23), bcast(vu.q)));
+        vi11 = static_cast<uint16_t>(vi11 + 1);
+        uint32_t c1 = fl.op(op_mul(-1, X, reg(14), bcast(fx(15, 1))));
+        uint32_t cross = fl.op(op_msub(15, X, reg(15), bcast(fx(14, 1))));
+        isw(vi10, 0, vi11);
+        op_ftoi4(31, XYZW, 23);
+        // FSSET 0 (a cycle late: FTOI4 waits for VF23): the cross product's two ops land after it.
+        uint32_t sticky = Flags::status_bits(c1) | Flags::status_bits(cross);
+        fl.fsset(sticky);
+        auto suba = [&](V4 a, V4 b) { sticky |= Flags::status_bits(fl.op(op_sub(-1, XYW, a, b))); };
+        suba(reg(20), reg(7));
+        suba(reg(8), reg(20));
+        suba(reg(21), reg(7));
+        vi09 = static_cast<uint16_t>(cross & vi07);
+        suba(reg(8), reg(21));
+        st(9, vi06++);
+        suba(reg(22), reg(7));
+        st(11, vi06++);
+        suba(reg(8), reg(22));
+        st(28, vi06++);
+        suba(reg(23), reg(7));
+        st(29, vi06++);
+        suba(reg(8), reg(23));
+        st(30, vi06++);
+        st(31, vi06++);
+        isw(static_cast<uint16_t>(vi06 - 4), 3, vi08);
+        isw(static_cast<uint16_t>(vi06 - 3), 3, vi08);
+        vi01 = static_cast<uint16_t>((sticky << 6) & 0x80);
+        bool clip = vi01 != 0;
+        vi01 = static_cast<uint16_t>(vi01 + 0x7f80);
+        if (clip) {
+            vi12 = static_cast<uint16_t>(vi12 + 4);
+        }
+        // mcds3_sk03
+        isw(static_cast<uint16_t>(vi06 - 2), 3, vi01);
+        isw(static_cast<uint16_t>(vi06 - 1), 3, vi01);
+        if (vi09 == 0) {
+            st(10, static_cast<uint16_t>(vi06 - 6));
+            st(12, static_cast<uint16_t>(vi06 - 5));
+        }
+    } while (vi03 != 0);
+    gs::gif_kick_path1(vu.data, vu.data_qwc, vi10 & (vu.data_qwc - 1));
+    vu.vi[1] = vi01;
+    vu.vi[2] = vi02;
+    vu.vi[3] = vi03;
+    vu.vi[4] = vi04;
+    vu.vi[5] = vi05;
+    vu.vi[6] = vi06;
+    vu.vi[7] = vi07;
+    vu.vi[8] = vi08;
+    vu.vi[9] = vi09;
+    vu.vi[10] = vi10;
+    vu.vi[12] = vi12;
+    vu.vi[13] = 0x18d;
+    vu.vi[14] = vi14;
+    vu.vi[15] = vi15;
+    vu.vi[11] = 4;
+    if (vi12 != 0x18d) {
+        draw_shadow_clip(4, vi12, fl);
+    }
+    fl.leave(vu);
+    return true;
+}
+
+// mc_ScissorShadowPoly: the polygon of n vertices at src clipped against the plane VF29 on one
+// axis (mask 0x80 x, 0x40 y), into dst; returns the count.
+uint16_t scissor_plane(uint16_t src, uint16_t dst, uint16_t n, uint16_t mask, bool clip_y, Flags& fl)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    const int axis = clip_y ? 1 : 0;
+    vu.vi[14] = clip_y ? 0x74a : 0x74d; // mcssp_clipY / mcssp_clipX
+    ld(16, src);
+    const uint16_t start = dst;
+    const uint16_t end = static_cast<uint16_t>(n + src);
+    st(16, end);
+    ld(16, src);
+    ld(17, src + 1);
+    uint16_t vi02 = src, vi03 = dst, vi06 = 0, vi07 = 0;
+    do {
+        vi02 = static_cast<uint16_t>(vi02 + 1);
+        fl.op(op_mul(-1, XYZ, reg(29), bcast(fx(16, 3))));
+        uint32_t m0 = fl.op(op_msub(18, XYZ, reg(16), bcast(fx(29, 3))));
+        fl.op(op_mul(-1, XYZ, reg(29), bcast(fx(17, 3))));
+        uint32_t m1 = fl.op(op_msub(19, XYZ, reg(17), bcast(fx(29, 3))));
+        vi06 = static_cast<uint16_t>(m0 & mask);
+        vi07 = static_cast<uint16_t>(m1 & mask);
+        bool cross = false;
+        if (vi06 == 0) { // inside
+            st(16, vi03++);
+            fl.op(op_add(30, XYZ, reg(18), bcast(0.0f)));
+            cross = vi06 != vi07;
+            fl.op(op_sub(19, XYZW, reg(17), reg(16)));
+            if (cross) {
+                fl.op(op_add(18, XYZW, reg(16), bcast(0.0f)));
+            }
+        }
+        else { // mcssp_Out
+            fl.op(op_add(30, XYZ, reg(19), bcast(0.0f)));
+            cross = vi06 != vi07;
+            fl.op(op_sub(19, XYZW, reg(16), reg(17)));
+            if (cross) {
+                fl.op(op_add(18, XYZW, reg(17), bcast(0.0f)));
+            }
+        }
+        if (cross) { // mcssp_clipX/Y, mcssp_sk01
+            fl.op(op_mul(-1, W, reg(29), bcast(fx(19, axis))));
+            fl.op(op_msub(30, W, reg(19), bcast(fx(29, axis))));
+            vu.q = fl.q(fx(30, axis), fx(30, 3));
+            fl.op(op_add(-1, XYZW, reg(18), bcast(0.0f)));
+            fl.op(op_madd(19, XYZW, reg(19), bcast(vu.q)));
+            st(19, vi03++);
+        }
+        // mcssp_sk00
+        fl.op(op_add(16, XYZW, reg(17), bcast(0.0f)));
+        ld(17, vi02 + 1);
+    } while (vi02 != end);
+    vu.vi[2] = vi02;
+    vu.vi[3] = vi03;
+    vu.vi[5] = start;
+    vu.vi[6] = vi06;
+    vu.vi[7] = vi07;
+    return static_cast<uint16_t>(vi03 - start);
+}
+
+// mc_ScissorShadowPolyXY: a polygon at src (n vertices, past the near plane already) drawn
+// clipped to the screen's XY box: its A+D settings by facing first (as the GIF reads them while
+// the program stores: always the back face's), then the clipped polygon from 0x204.
+void scissor_xy(uint16_t src, uint16_t n, uint16_t ret, Flags& fl)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    vu.vi[13] = ret;
+    ld(16, src);
+    ld(17, src + 1);
+    ld(18, src + 2);
+    vu.q = fl.q(1.0f, fx(16, 3));
+    fl.op(op_mul(16, XYZ, reg(16), bcast(vu.q)));
+    vu.q = fl.q(1.0f, fx(17, 3));
+    fl.op(op_mul(17, XYZ, reg(17), bcast(vu.q)));
+    vu.q = fl.q(1.0f, fx(18, 3));
+    fl.op(op_mul(18, XYZ, reg(18), bcast(vu.q)));
+    fl.op(op_sub(17, XYZW, reg(17), reg(16)));
+    fl.op(op_sub(18, XYZW, reg(18), reg(16)));
+    fl.op(op_mul(-1, X, reg(17), bcast(fx(18, 1))));
+    uint32_t cross = fl.op(op_msub(18, X, reg(18), bcast(fx(17, 1))));
+    st(9, 517);
+    st(11, 518);
+    gs::gif_kick_path1(vu.data, vu.data_qwc, 0x203);
+    vu.vi[1] = static_cast<uint16_t>(cross & 0x80);
+    if (vu.vi[1] == 0) {
+        st(10, 517);
+        st(12, 518);
+    }
+    uint16_t count = n;
+    struct Pass {
+        int plane; // 20 or 21
+        uint16_t src, dst, mask, ret;
+        bool y;
+    } passes[4] = {
+        { 20, src, 0x208, 0x80, 0x6fe, false },
+        { 21, 0x208, 0x1f9, 0x80, 0x706, false },
+        { 20, 0x1f9, 0x208, 0x40, 0x70e, true },
+        { 21, 0x208, 0x1f9, 0x40, 0x716, true },
+    };
+    for (const Pass& ps : passes) {
+        fl.op(op_add(29, XYZW, reg(ps.plane), bcast(0.0f)));
+        vu.vi[1] = ps.mask;
+        vu.vi[15] = ps.ret;
+        count = scissor_plane(ps.src, ps.dst, count, ps.mask, ps.y, fl);
+        vu.vi[4] = count;
+        if (count == 0) {
+            return; // mcssp_sk10
+        }
+    }
+    // Out: the vertices divided by w, ADC on the first two, from 0x208 behind the A+D at 0x204.
+    uint16_t vi02 = 0x1f9, vi03 = 0x208;
+    ld(16, vi02++);
+    const uint16_t vi05 = static_cast<uint16_t>(count + vi02);
+    uint16_t vi04 = static_cast<uint16_t>(count + 0x8000);
+    vu.q = fl.q(1.0f, fx(16, 3));
+    std::memcpy(VF(17), VF(16), 16);
+    isw(vi03 - 1, 0, vi04);
+    isw(vi03 - 4, 0, 2);
+    uint16_t vi01 = static_cast<uint16_t>(0 - 0x7fff);
+    do {
+        fl.op(op_mul(18, XYZ, reg(17), bcast(vu.q)));
+        ld(16, vi02++);
+        isw(vi03, 3, vi01);
+        op_ftoi4(18, XYZ, 18);
+        vu.q = fl.q(1.0f, fx(16, 3));
+        std::memcpy(VF(17), VF(16), 16);
+        vi01 = static_cast<uint16_t>(vi01 - 1);
+        st(18, vi03++, XYZ);
+    } while (vi05 != vi02);
+    gs::gif_kick_path1(vu.data, vu.data_qwc, 0x204);
+    vu.vi[1] = vi01;
+    vu.vi[2] = vi02;
+    vu.vi[3] = 0x204;
+    vu.vi[4] = vi04;
+    vu.vi[5] = vi05;
+}
+
+// mc_DrawShadowClip: each queued polygon (vi11 vertices) split at the clip box's near plane
+// (clipZ's w): the part in front (0x1ed) and the part behind flattened onto the plane (0x1f3),
+// each scissored and drawn.
+void draw_shadow_clip(uint16_t vi11, uint16_t vi12, Flags& fl)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    ld(20, 388);
+    ld(21, 389);
+    ld(15, 390);
+    uint16_t vi10 = 0x18d;
+    do { // mcdsc_lp11
+        uint16_t vi03 = 0x1f9;
+        uint16_t vi04 = static_cast<uint16_t>(vi11 + vi10);
+        do {
+            ld(16, vi10++);
+            st(16, vi03++);
+        } while (vi04 != vi10);
+        ld(16, 505);
+        st(16, vi03++);
+        uint16_t vi02 = 0x1f9;
+        vi03 = 0x1ed;
+        vi04 = 0x1f3;
+        const uint16_t vi05 = static_cast<uint16_t>(vi11 + vi02);
+        uint16_t vi06 = 0, vi07 = 0;
+        do { // mcdsc_lp10
+            ld(16, vi02++);
+            ld(17, vi02);
+            uint32_t m0 = fl.op(op_sub(-1, W, reg(16), reg(15)));
+            uint32_t m1 = fl.op(op_sub(-1, W, reg(17), reg(15)));
+            vi06 = static_cast<uint16_t>(m0 & 0x10);
+            vi07 = static_cast<uint16_t>(m1 & 0x10);
+            bool cross = vi06 != vi07;
+            if (vi06 == 0) {
+                fl.op(op_add(18, XYZW, reg(16), bcast(0.0f)));
+                fl.op(op_add(19, XYZW, reg(17), bcast(0.0f)));
+                st(16, vi03++);
+            }
+            else { // mcdsc_sk1_Out
+                fl.op(op_add(18, XYZW, reg(17), bcast(0.0f)));
+                st(16, vi04, XY);
+                fl.op(op_add(19, XYZW, reg(16), bcast(0.0f)));
+                st(15, vi04++, Z | W);
+            }
+            if (cross) { // mcdsc_div
+                fl.op(op_sub(19, XYZW, reg(19), reg(18)));
+                fl.op(op_sub(29, W, reg(15), reg(18)));
+                vu.q = fl.q(fx(29, 3), fx(19, 3));
+                fl.op(op_add(-1, XYZW, reg(18), bcast(0.0f)));
+                fl.op(op_madd(18, XYZW, reg(19), bcast(vu.q)));
+                st(18, vi03++);
+                st(18, vi04++);
+            }
+        } while (vi05 != vi02);
+        uint16_t vi09 = static_cast<uint16_t>(vi04 - 0x1f3);
+        vi04 = static_cast<uint16_t>(vi03 - 0x1ed);
+        vu.vi[1] = 0x10;
+        vu.vi[3] = vi03;
+        vu.vi[4] = vi04;
+        vu.vi[5] = vi05;
+        vu.vi[6] = vi06;
+        vu.vi[7] = vi07;
+        vu.vi[9] = vi09;
+        vu.vi[10] = vi10;
+        vu.vi[2] = 0x1ed; // (IBEQ's delay slot)
+        if (vi04 != 0) {
+            scissor_xy(0x1ed, vi04, 0x6d8, fl);
+        }
+        vu.vi[2] = 0x1f3;
+        if (vi09 != 0) {
+            vu.vi[4] = vi09;
+            scissor_xy(0x1f3, vi09, 0x6dd, fl);
+        }
+        vu.vi[9] = vi09;
+        vu.vi[10] = vi10;
+    } while (vi10 != vi12);
+    vu.vi[11] = vi11;
+    vu.vi[12] = vi12;
+}
+
 // IMOQ_NATIVE_CHECK: a native program checked against the microcode from the same state (its
 // packets, VU1 memory, the registers later programs read), then run for real.
 struct ProgramCheck {
     uint32_t pc;
     ps2::vif::NativeProgram fn;
+    bool flags; // compare MAC and status too
 };
-ProgramCheck g_checked[8];
+ProgramCheck g_checked[16];
 int g_nchecked;
 
 std::string compare_regs(const ps2::vu::Vu& a, const ps2::vu::Vu& b)
@@ -1897,6 +2702,18 @@ bool checked_program(uint32_t pc)
             runs, qws, first_qw, before.top, r[0], r[1], r[2], r[3], n[0], n[1], n[2], n[3], b[0], b[1], b[2], b[3]);
     }
     std::string regs = compare_regs(reference, native);
+    for (int i = 0; i < g_nchecked; i++) {
+        if (g_checked[i].pc == pc && g_checked[i].flags) {
+            if ((reference.mac & 0xffff) != (native.mac & 0xffff)) {
+                regs += " MAC";
+            }
+            if ((reference.status & 0xfcf) != (native.status & 0xfcf)) {
+                char b[64];
+                std::snprintf(b, sizeof b, " STATUS(%03x vs %03x, was %03x)", reference.status & 0xfff, native.status & 0xfff, before.status & 0xfff);
+                regs += b;
+            }
+        }
+    }
     if (!regs.empty()) {
         static int logged;
         if (logged++ < 20) {
@@ -1917,10 +2734,10 @@ bool checked_program(uint32_t pc)
     return fn(pc); // for real
 }
 
-void register_program(uint32_t pc, ps2::vif::NativeProgram fn)
+void register_program(uint32_t pc, ps2::vif::NativeProgram fn, bool flags = false)
 {
     if (checking()) {
-        g_checked[g_nchecked++] = ProgramCheck { pc, fn };
+        g_checked[g_nchecked++] = ProgramCheck { pc, fn, flags };
         ps2::vif::set_native_program(pc, checked_program);
     }
     else {
@@ -1937,6 +2754,10 @@ struct RegisterPrograms {
         }
         register_program(kSetMatrix, prog_set_matrix);
         register_program(kDrawEff, prog_draw_eff);
+        register_program(kShadow1, prog_shadow1);
+        register_program(kShadow1Cont, prog_shadow1_cont, true);
+        register_program(kShadow2, prog_shadow2, true);
+        register_program(kShadow3, prog_shadow3, true);
         register_program(kMc03SetParam, prog_set_param);
         register_program(kMc03mDraw0, prog_mc03m);
         register_program(kMc03mDraw1, prog_mc03m);

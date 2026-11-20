@@ -249,6 +249,7 @@ void exec_unpack(Unit& u)
 
 uint64_t g_mscal_count[2][2048]; // per microprogram start (in 8-byte units), for dump_stats
 NativeProgram g_native[2048];     // VU1 programs run natively, by start (8-byte units)
+uint64_t g_native_runs[2048];     // ... how many of each program's runs were native
 
 void mscal(Unit& u, uint32_t pc, bool cont)
 {
@@ -259,11 +260,11 @@ void mscal(Unit& u, uint32_t pc, bool cont)
         vu.itop = u.itops;
         u.dbf = !u.dbf;
         u.tops = u.base + (u.dbf ? u.ofst : 0);
-        if (!cont) {
-            NativeProgram fn = g_native[(pc / 8) & 2047];
-            if (fn && fn(pc)) {
-                return;
-            }
+        uint32_t start = cont ? vu.tpc : pc;
+        NativeProgram fn = g_native[(start / 8) & 2047];
+        if (fn && fn(start)) {
+            g_native_runs[(start / 8) & 2047]++;
+            return;
         }
     }
     vu::run(vu, cont ? vu.tpc : pc);
@@ -618,7 +619,9 @@ void dump_stats()
     for (int unit = 0; unit < 2; unit++) {
         for (int i = 0; i < 2048; i++) {
             if (g_mscal_count[unit][i]) {
-                ps2_log("[vif] VU%d program 0x%04x: %llu runs", unit, i * 8, static_cast<unsigned long long>(g_mscal_count[unit][i]));
+                uint64_t native = unit == 1 ? g_native_runs[i] : 0;
+                ps2_log("[vif] VU%d program 0x%04x: %llu runs (%llu native, %llu by the microcode)", unit, i * 8, static_cast<unsigned long long>(g_mscal_count[unit][i]),
+                    static_cast<unsigned long long>(native), static_cast<unsigned long long>(g_mscal_count[unit][i] - std::min(native, g_mscal_count[unit][i])));
             }
         }
     }
