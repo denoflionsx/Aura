@@ -67,6 +67,28 @@ before going on with the whole conversion.
 2. **Native pointers and memory.** `PcGuestPtr` and pointer-in-`int` fields retired; the game
    heap an ordinary allocator with the same behaviour, not a carve-out of emulated EE RAM; the
    below-2-GiB rules dropped once nothing addresses memory through DMA (after milestone 5).
+   *Built so far* (the part that doesn't wait for milestone 5):
+   - **The scratchpad** is an ordinary 16 KB block of the guest arena (`ps2::scratchpad()`,
+     `PC_Scratchpad()` for the game's `spadAdrs`), not a mapping fixed at the PS2's `0x70000000`.
+   - **The heap's headers** hold native pointers (`PcGuestPtr` is gone from `sysmem.h`): a block's
+     header is 0x20 bytes, named once in `sysmem.cpp` (`PC_HEAP_HEADER`) where the code had 0x10.
+   - **New blocks are cleared.** The game's heap never cleared, so code reading memory it never
+     wrote saw whatever the layout left there; the new headers moved blocks, and the dungeon
+     scenario changed. Found with `IMOQ_HEAP_FILL=B` (each new block filled with byte B; a run that
+     differs from the cleared one reads memory it never wrote):
+     - The warp (`--warp-to`) took a room's height from `DUNGEON::pos`, which the game sets only x
+       and y of: every build so far reached the dungeon scenario's room with Kite at a NaN height
+       and the room not drawn. The warp now puts z at 0, as the game's own room changes do.
+     - A town NPC with a route faces `nextPos` before it's set (`ccRtownPC`'s constructor): retail
+       behaviour, now a heading from zeros whatever the layout.
+     The trace now prints the gimmicks' and NPCs' hash it computed (only their counts showed), so
+     it sees the town NPCs.
+   - **Result:** all five scenarios the same as milestone 1 apart from the fixed warp (the
+     dungeon room drawn now). Under a 0xFF fill, the first difference is in the town NPCs, every
+     scenario.
+   *Waits for milestone 5:* the DMA tags' 32-bit `next` (`libdma.h`, the last `PcGuestPtr`), the
+   28-bit DMA address masks, and the heap and every buffer the game DMAs from being in the
+   guest arena below 2 GiB; the heap becomes a host allocation once nothing reaches it by DMA.
 3. **A native task system in place of the EE kernel.** The game's threads (`ccTscb`, `Breath`)
    on a native cooperative scheduler; interrupt handlers as per-frame callbacks; no handler ever
    runs on another host thread.

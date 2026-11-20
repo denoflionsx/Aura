@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #ifndef _WIN32
 #include <execinfo.h>
 #endif
@@ -188,6 +189,23 @@ int PC_HeapChecking()
         on = e && *e && atoi(e) > 0 ? 1 : 0;
     }
     return on;
+}
+
+// sysmem.cpp (_ccMalloc): each new block is cleared, so code reading memory it never wrote (the
+// game's heap didn't clear: a town NPC's first heading, from a nextPos not set yet) sees zeros
+// whatever the heap's layout, as it did on a fresh PS2. IMOQ_HEAP_FILL=B fills with byte B
+// instead, for finding such reads (a run that differs from the cleared one has one).
+void PC_HeapFill(void* adrs, unsigned int size)
+{
+    static int fill = -1;
+    if (fill < 0) {
+        const char* e = getenv("IMOQ_HEAP_FILL");
+        fill = e && *e ? (int)(strtol(e, 0, 0) & 0xff) : 0;
+        if (fill) {
+            ps2_log("[heap] new blocks filled with 0x%02x", fill);
+        }
+    }
+    memset(adrs, fill, size);
 }
 
 void PC_HeapBadFree(void* adrs)

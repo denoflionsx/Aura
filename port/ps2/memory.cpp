@@ -17,11 +17,11 @@ namespace ps2 {
 namespace {
 
 constexpr size_t kArenaSize = 64u * 1024 * 1024; // EE RAM + stacks + scratchpad
+// The EE scratchpad: 16 KB of fast memory the game uses as a stack for temporaries
+// (ccSpadAlloc). Retail sets its cursor to the PS2's address (0x70000000); the game asks for this
+// buffer instead (PC_Scratchpad: docs/modernization.md, milestone 2). 16 KB-aligned, so an offset
+// in it (DMA's scratchpad addresses: bit 31 and the offset) is its low 14 bits.
 constexpr size_t kScratchpadSize = 16 * 1024;
-// The game uses the EE scratchpad by its absolute address (ccSys->spadAdrs = 0x70000000),
-// so the port maps real memory there.
-constexpr uintptr_t kScratchpadAddress = 0x70000000;
-constexpr size_t kScratchpadMapping = 64 * 1024; // Windows allocation granularity
 
 uint8_t* g_arena;
 size_t g_arena_used;
@@ -71,20 +71,6 @@ uint8_t* reserve_low(size_t size)
     return nullptr;
 }
 
-uint8_t* map_scratchpad()
-{
-    void* want = reinterpret_cast<void*>(kScratchpadAddress);
-#ifdef _WIN32
-    void* p = VirtualAlloc(want, kScratchpadMapping, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-#else
-    void* p = mmap(want, kScratchpadMapping, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (p == MAP_FAILED) {
-        p = nullptr;
-    }
-#endif
-    return p == want ? static_cast<uint8_t*>(p) : nullptr;
-}
-
 } // namespace
 
 void memory_init()
@@ -98,12 +84,9 @@ void memory_init()
         ps2_log("[ps2] could not reserve guest memory below 256 MiB (got %p)", static_cast<void*>(g_arena));
         std::abort();
     }
-    g_arena_used = kEeRamSize;
-    g_scratchpad = map_scratchpad();
-    if (!g_scratchpad) {
-        ps2_log("[ps2] could not map the scratchpad at 0x%X", static_cast<unsigned>(kScratchpadAddress));
-        std::abort();
-    }
+    g_arena_used = (kEeRamSize + kScratchpadSize - 1) & ~(kScratchpadSize - 1);
+    g_scratchpad = g_arena + g_arena_used; // (just after EE RAM)
+    g_arena_used += kScratchpadSize;
 }
 
 // Reserve before anything else allocates: with large-address awareness off (Windows) the
@@ -116,6 +99,11 @@ __attribute__((constructor(102))) static void reserve_early()
 uint8_t* ee_ram()
 {
     return g_arena;
+}
+
+uint8_t* scratchpad()
+{
+    return g_scratchpad;
 }
 
 void* guest_alloc(size_t size, size_t align)
@@ -157,3 +145,10 @@ void* dma_address_to_host(uint32_t addr)
 }
 
 } // namespace ps2
+
+// The game's scratchpad (system.cpp, mpeg.cpp: where retail used the PS2's address).
+extern "C" void* PC_Scratchpad(void)
+{
+    ps2::memory_init();
+    return ps2::scratchpad();
+}

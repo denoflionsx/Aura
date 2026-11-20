@@ -21,6 +21,7 @@ void memory_init();
 
 // The 32 MiB block that replaces EE main RAM (game heaps live here).
 uint8_t* ee_ram();
+uint8_t* scratchpad(); // the EE scratchpad (16 KB, 16 KB-aligned)
 
 // Bump allocation from the arena outside EE RAM (thread stacks, scratchpad).
 void* guest_alloc(size_t size, size_t align = 16);

@@ -122,7 +122,7 @@ void game_verify_frame()
             Hash other;
             list_hash(g_entCtrl->gimHead, g_entCtrl->gimNum, &other, &ng);
             list_hash(g_entCtrl->npcHead, g_entCtrl->npcNum, &other, &nn);
-            n += snprintf(line + n, sizeof line - n, " | e%d %08llx g%d n%d", ne, en.h & 0xFFFFFFFFULL, ng, nn);
+            n += snprintf(line + n, sizeof line - n, " | e%d %08llx g%d n%d %08llx", ne, en.h & 0xFFFFFFFFULL, ng, nn, other.h & 0xFFFFFFFFULL);
         }
         if (saveData) {
             Hash ev;

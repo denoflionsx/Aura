@@ -159,7 +159,9 @@ file N straight into The World.
 `IMOQ_HEAP_CHECK=N` checks the game heap whole every N buffer swaps (each block linked both ways,
 each free gap's entry), refuses a free of what isn't a block, and notes a display list's function
 tag running in freed memory, a host thread freeing a game-heap block (that one is always deferred to
-the game's thread), each logged with the bytes or the stack. `IMOQ_TEST_GAMEOVER=N` gives the game's
+the game's thread), each logged with the bytes or the stack. New game-heap blocks are cleared;
+`IMOQ_HEAP_FILL=B` fills them with byte B instead, so a run that differs from a cleared one reads
+memory the game never wrote. `IMOQ_TEST_GAMEOVER=N` gives the game's
 own game over N frames into a field (`boss:N`: into a story boss's fight).
 
 The port's GS still parses every packet (registers, CSR, SIGNAL/FINISH, transfers) and feeds

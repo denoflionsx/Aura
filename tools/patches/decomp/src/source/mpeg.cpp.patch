@@ -1,5 +1,5 @@
 diff --git a/src/source/mpeg.cpp b/src/source/mpeg.cpp
-index 5d107168..2de24725 100644
+index 5d107168..62bba990 100644
 --- a/src/source/mpeg.cpp
 +++ b/src/source/mpeg.cpp
 @@ -20,15 +20,27 @@
@@ -131,12 +131,13 @@ index 5d107168..2de24725 100644
  static int copy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, unsigned char* ps0, int s0, unsigned char* ps1, int s1);
  int decBs0(VideoDec* vd);
  int mpegError(sceMpeg*, sceMpegCbDataError*, void*);
-@@ -255,10 +297,20 @@ static inline void WaitVblankMode(ccSystem* s)
+@@ -255,10 +297,21 @@ static inline void WaitVblankMode(ccSystem* s)
      s->vblankMode = 1;
  }
  
 +#ifdef PC_PORT
 +extern "C" int PC_MpegDecoderAvailable(void);
++extern "C" void* PC_Scratchpad(void); // the port's scratchpad
 +#endif
 +
  int ccDecodeMpeg(char* name, unsigned int flag)
@@ -152,7 +153,19 @@ index 5d107168..2de24725 100644
      ((unsigned char*)argp)[0] = 16;
      sceDevctl("cdrom0:", 0x4382, (void*)argp, 1, 0, 0);
      ccSys->zbuffSw = 0;
-@@ -417,7 +469,11 @@ static void initAll(char* bsfilename)
+@@ -282,7 +335,11 @@ int ccDecodeMpeg(char* name, unsigned int flag)
+     ccBreathThread(1);
+     if (ccSys->spadSw != 1) {
+         ccFree((void*)ccSys->spadWork);
++#ifdef PC_PORT
++        ccSys->spadAdrs = ccSys->spadWork = (upointer)PC_Scratchpad(); // (the scratchpad again: retail's address is the PS2's)
++#else
+         ccSys->spadAdrs = ccSys->spadWork = 0x70000000;
++#endif
+         ccSys->spadSw = 1;
+     }
+ 
+@@ -417,7 +474,11 @@ static void initAll(char* bsfilename)
      wakeTesb = ccStartThread(WakeThread, 3, 0x800);
      wakeTesb->name = "MPEG WAKE";
      defMainStack = (char*)ccMalloc(0x4000);
@@ -164,7 +177,7 @@ index 5d107168..2de24725 100644
      th_param.stack = defMainStack;
      th_param.stackSize = 0x4000;
      th_param.initPriority = 20;
-@@ -425,7 +481,11 @@ static void initAll(char* bsfilename)
+@@ -425,7 +486,11 @@ static void initAll(char* bsfilename)
      th_param.option = 0;
      defMainTh = CreateThread(&th_param);
      videoDecStack = (char*)ccMalloc(0x4000);
@@ -176,7 +189,7 @@ index 5d107168..2de24725 100644
      th_param.stack = videoDecStack;
      th_param.stackSize = 0x4000;
      th_param.initPriority = 20;
-@@ -732,18 +792,18 @@ static int copy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, uns
+@@ -732,18 +797,18 @@ static int copy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, uns
      }
  
      if (s0 >= d0) {
@@ -203,7 +216,7 @@ index 5d107168..2de24725 100644
      }
  
      return s0 + s1;
-@@ -1022,7 +1082,11 @@ int viBufAddDMA(ViBuf* f)
+@@ -1022,7 +1087,11 @@ int viBufAddDMA(ViBuf* f)
  
      setD4_CHCR((0 << 28) | (0 << 8) | (1 << 2) | 1);
      d4chcr = *D4_CHCR;
@@ -215,7 +228,7 @@ index 5d107168..2de24725 100644
      consume = (index + f->n - f->dmaStart) % f->n;
      f->dmaStart = (f->dmaStart + consume) % f->n;
      f->dmaN -= consume;
-@@ -1508,18 +1572,18 @@ static int cpy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, unsi
+@@ -1508,18 +1577,18 @@ static int cpy2area(unsigned char* pd0, int d0, unsigned char* pd1, int d1, unsi
      }
  
      if (s0 >= d0) {

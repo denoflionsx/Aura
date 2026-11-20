@@ -1,8 +1,43 @@
 diff --git a/src/system/sysmem.cpp b/src/system/sysmem.cpp
-index 9ce07dcb..7cb5ed44 100644
+index 9ce07dcb..32a61757 100644
 --- a/src/system/sysmem.cpp
 +++ b/src/system/sysmem.cpp
-@@ -74,7 +74,11 @@ ccHeapFree* ccHeapFree::SearchFree(unsigned int l_size)
+@@ -18,6 +18,14 @@ unsigned int ccHeap::useSize;
+ static ccTscb* hmtsm;
+ static int hmflag;
+ ccHeapFreeList2 ccHeapFree::freeTbl[257];
++#ifdef PC_PORT
++// A block's header: 0x10 on the PS2, 0x20 with native pointers. The smallest free fragment
++// (0x20) still holds a ccHeapFree.
++#define PC_HEAP_HEADER ((unsigned int)sizeof(ccHeap))
++int PC_HeapChecking();                          // port/game/heap_debug.cpp: IMOQ_HEAP_CHECK
++void PC_HeapBadFree(void* adrs);                // ... a free of what isn't a block
++void PC_HeapFill(void* adrs, unsigned int size); // ... IMOQ_HEAP_FILL: a new block's bytes
++#endif
+ 
+ void ccHeap::InitFirst()
+ {
+@@ -52,11 +60,19 @@ void ccHeap::InitFirst()
+ 
+     ht->before = 0;
+     ht->next = he;
++#ifdef PC_PORT
++    ht->size = PC_HEAP_HEADER;
++#else
+     ht->size = 0x10;
++#endif
+ 
+     he->before = ht;
+     he->next = 0;
++#ifdef PC_PORT
++    he->size = PC_HEAP_HEADER;
++#else
+     he->size = 0x10;
++#endif
+ 
+     free = reinterpret_cast<ccHeapFree*>(ht + 1);
+     free->heap = ht;
+@@ -74,7 +90,11 @@ ccHeapFree* ccHeapFree::SearchFree(unsigned int l_size)
          lend = &freeTbl[256];
          while (lnow < lend) {
              if (lnow != lnow->next) {
@@ -14,18 +49,41 @@ index 9ce07dcb..7cb5ed44 100644
              }
  
              lnow++;
-@@ -247,6 +251,10 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int
-     return now + 1;
- }
+@@ -144,7 +164,11 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int
+     unsigned int al;
+ 
+     dif = DIntr();
++#ifdef PC_PORT
++    size = (align + PC_HEAP_HEADER + 0xF + size) & ~0xF;
++#else
+     size = (align + 0x1F + size) & ~0xF;
++#endif
+     if (!(flag & 2)) {
+         if ((free = ccHeapFree::SearchFree(size)) == 0) {
+             if (dif) {
+@@ -194,7 +218,11 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int
+     }
+ 
+     if (align) {
++#ifdef PC_PORT
++        al = ((upointer)now + PC_HEAP_HEADER) & (align - 1);
++#else
+         al = ((upointer)now + 0x10) & (align - 1);
++#endif
+         if (al) {
+             now = (ccHeap*)((char*)now + align - al);
+             size -= align - al;
+@@ -240,6 +268,9 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int
+         }
+     }
  
 +#ifdef PC_PORT
-+int PC_HeapChecking();         // port/game/heap_debug.cpp: IMOQ_HEAP_CHECK
-+void PC_HeapBadFree(void* adrs); // ... a free of what isn't a block
++    PC_HeapFill(now + 1, size - PC_HEAP_HEADER);
 +#endif
- static void _ccFree(void* adrs)
- {
-     int dif;
-@@ -262,6 +270,16 @@ static void _ccFree(void* adrs)
+     if (dif) {
+         EIntr();
+     }
+@@ -262,6 +293,16 @@ static void _ccFree(void* adrs)
      now = (ccHeap*)adrs - 1;
      before = now->before;
      next = now->next;
@@ -42,7 +100,19 @@ index 9ce07dcb..7cb5ed44 100644
      before->next = next;
      next->before = before;
      ccHeap::useSize -= now->size;
-@@ -386,12 +404,21 @@ void ccFree(void* adrs)
+@@ -323,7 +364,11 @@ int ccMemReduce(void* adrs, unsigned int newsize)
+     unsigned int size;
+ 
+     now = (ccHeap*)adrs - 1;
++#ifdef PC_PORT
++    newsize = (newsize + PC_HEAP_HEADER + 0xF) & ~0xF;
++#else
+     newsize = (newsize + 0x1F) & ~0xF;
++#endif
+     if (newsize == now->size) {
+         return 0;
+     }
+@@ -386,12 +431,21 @@ void ccFree(void* adrs)
      _ccFree(adrs);
  }
  

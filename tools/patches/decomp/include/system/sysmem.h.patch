@@ -1,52 +1,31 @@
 diff --git a/include/system/sysmem.h b/include/system/sysmem.h
-index 0dec4406..6c713808 100644
+index 0dec4406..584e572e 100644
 --- a/include/system/sysmem.h
 +++ b/include/system/sysmem.h
-@@ -4,10 +4,21 @@
- 
- #include "types.h"
- 
-+#ifdef PC_PORT
-+// Heap links are 32-bit guest addresses (the heap lies in EE RAM), so the headers keep the
-+// 16-byte PS2 layout that sysmem.cpp's size arithmetic assumes.
-+#include "pc_guest_ptr.h"
-+#endif
-+
- class ccHeap {
- public:
-+#ifdef PC_PORT
-+    /* 0x00 */ PcGuestPtr<ccHeap> before;
-+    /* 0x04 */ PcGuestPtr<ccHeap> next;
-+#else
-     /* 0x00 */ ccHeap* before;
-     /* 0x04 */ ccHeap* next;
-+#endif
-     /* 0x08 */ unsigned int size;
- 
-     static void InitFirst();
-@@ -23,8 +34,13 @@ public:
+@@ -19,7 +19,7 @@ public:
+     static upointer useEndB;
+     static unsigned int useMax;
+     static unsigned int useSize;
+-} __attribute__((aligned(16))); /* sizeof = 0x10 */
++} __attribute__((aligned(16))); /* sizeof = 0x10 (PC: 0x20) */
  
  class ccHeapFreeList2 {
  public:
-+#ifdef PC_PORT
-+    /* 0x00 */ PcGuestPtr<ccHeapFreeList2> next;
-+    /* 0x04 */ PcGuestPtr<ccHeapFreeList2> before;
-+#else
-     /* 0x00 */ ccHeapFreeList2* next;
-     /* 0x04 */ ccHeapFreeList2* before;
-+#endif
+@@ -55,7 +55,7 @@ public:
+         entry->before->next = this;
+         entry->before = this;
+     }
+-}; /* sizeof = 0x08 */
++}; /* sizeof = 0x08 (PC: 0x10) */
  
-     void Init()
-     {
-@@ -61,7 +77,11 @@ public:
+ // freeTbl: 16-byte buckets below 4 KB, one sorted list above
  class ccHeapFree {
- public:
-     /* 0x00 */ ccHeapFreeList2 list;
-+#ifdef PC_PORT
-+    /* 0x08 */ PcGuestPtr<ccHeap> heap;
-+#else
-     /* 0x08 */ ccHeap* heap;
-+#endif
-     /* 0x0C */ unsigned int size;
+@@ -75,7 +75,7 @@ public:
+             freeTbl[i].Init();
+         }
+     }
+-}; /* sizeof = 0x10 */
++}; /* sizeof = 0x10 (PC: 0x20) */
  
-     static ccHeapFree* SearchFree(unsigned int l_size);
+ void* ccMalloc(unsigned int size);
+ void* ccMallocB(unsigned int size);

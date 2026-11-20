@@ -1,6 +1,6 @@
 diff --git a/include/pc_guest_ptr.h b/include/pc_guest_ptr.h
 new file mode 100644
-index 00000000..f98e2878
+index 00000000..29c8d315
 --- /dev/null
 +++ b/include/pc_guest_ptr.h
 @@ -0,0 +1,27 @@
@@ -8,8 +8,8 @@ index 00000000..f98e2878
 +#define PC_GUEST_PTR_H
 +
 +// PC ports only (included under PC_PORT). A pointer stored as a 32-bit guest address, for
-+// structures whose PS2 layout must hold on a 64-bit host: DMA tags read by the DMA
-+// controller, and headers whose size the code hard-codes. Guest memory lies below 4 GiB.
++// structures whose PS2 layout must hold on a 64-bit host: DMA tags, which the DMA controller
++// reads. Guest memory lies below 4 GiB.
 +template <class T> class PcGuestPtr {
 +public:
 +    PcGuestPtr& operator=(T* p)
