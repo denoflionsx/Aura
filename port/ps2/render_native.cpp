@@ -9,6 +9,8 @@
 #include "ps2/vif.h"
 #include "ps2/vu.h"
 
+#include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstdio>
@@ -957,6 +959,791 @@ void check_mesh(const MeshInputs& in)
     // The real drawing: as the switch says, from the state before.
     ps2::vu::vu1() = reference; // (VU1 left as the microcode left it)
 }
+
+// ---- Skinned models: native VU1 programs (an MSCAL calls them; VIF1 places their inputs) ----
+//
+// ccModel::DrawBoneType's packet: the parameters at qw 0-19 (local-screen, world-clip, the light
+// directions and colors, clipMin/clipMax, {0, boneFlag, objNum, t}) and the bone matrices from qw
+// 20, for mc03_SetParam; per mesh its prebuilt stream (ccStream::Decode_Mmat*): blocks of a GIF
+// tag (its w the bone matrix's address), and per vertex a position (floats; w 1.0 from ROW), a
+// normal (V4-8, its w the strip flag) and ST (V2-16 plus ROW's UV offset; z and w ROW's 1.0),
+// each ending in mc03m_DrawModel0/1 (one matrix) or mc03b_DrawModel0/1 (blended).
+
+constexpr uint32_t kMc03SetParam = 0x2078;
+constexpr uint32_t kMc03bDraw0 = 0x20c8;
+constexpr uint32_t kMc03bDraw1 = 0x2198;
+constexpr uint32_t kMc03mDraw0 = 0x26f0;
+constexpr uint32_t kMc03mDraw1 = 0x27d0;
+
+float ersqrt(float v) // the EFU's ERSQRT (P, as MFP copies it)
+{
+    float d = std::sqrt(std::fabs(vf(v)));
+    return d != 0 ? 1.0f / d : FLT_MAX;
+}
+
+float* VF(int r)
+{
+    return ps2::vu::vu1().vf[r].f;
+}
+
+// MulMatrix: VF28-VF31 the matrix at qw a, VF01-VF04 the one at qw b, each VF01-VF04 replaced by
+// (VF28..VF31) times it.
+void mul_matrix(uint32_t a, uint32_t b)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    for (int k = 0; k < 4; k++) {
+        std::memcpy(VF(28 + k), vu_qw(a + k), 16);
+        std::memcpy(VF(1 + k), vu_qw(b + k), 16);
+    }
+    for (int k = 1; k <= 4; k++) {
+        float r[4], acc = 0;
+        for (int c = 0; c < 4; c++) {
+            acc = mul(VF(28)[c], VF(k)[0]);
+            acc = madd(acc, VF(29)[c], VF(k)[1]);
+            acc = madd(acc, VF(30)[c], VF(k)[2]);
+            vu.acc.f[c] = acc;
+            r[c] = madd(acc, VF(31)[c], VF(k)[3]);
+        }
+        std::memcpy(VF(k), r, 16);
+    }
+}
+
+// mc03_SetParam: the light colors times 2, the ambient and t times 128, clipMin/clipMax and the
+// fog row into VF13-VF15.
+bool prog_set_param(uint32_t)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    std::memcpy(&VF(16)[1], &vu_qw(19)[1], 12);
+    std::memcpy(VF(12), vu_qw(15), 16);
+    std::memcpy(VF(9), vu_qw(12), 16);
+    std::memcpy(VF(10), vu_qw(13), 16);
+    std::memcpy(VF(11), vu_qw(14), 16);
+    std::memcpy(VF(15), vu_qw(18), 16);
+    std::memcpy(VF(14), vu_qw(17), 16);
+    std::memcpy(VF(13), vu_qw(16), 16);
+    VF(16)[3] = mul(VF(16)[3], 128.0f);
+    for (int c = 0; c < 4; c++) {
+        VF(12)[c] = mul(VF(12)[c], 128.0f);
+        VF(9)[c] = mul(VF(9)[c], 2.0f);
+        VF(10)[c] = mul(VF(10)[c], 2.0f);
+        VF(11)[c] = mul(VF(11)[c], 2.0f);
+    }
+    vu.i_reg = 2.0f;
+    return true;
+}
+
+bool bone_flag() // MTIR VI01, VF16y: the mc04 programs' case (not ported: the microcode runs)
+{
+    uint32_t u;
+    std::memcpy(&u, &VF(16)[1], 4);
+    if ((u & 0xffff) != 0) {
+        static bool said;
+        if (!said) {
+            said = true;
+            ps2_log("[native] a skinned model with its bone flag set: the mc04 microcode runs");
+        }
+        return true;
+    }
+    return false;
+}
+
+// mc03m_DrawModel0/1, one matrix: Draw0 sets up the mesh (the light directions times the bone,
+// each component normalized across the three; local-screen times the bone; alpha t * 128 times the
+// material's transparency); then per vertex the position transformed and divided by w, the normal
+// through the light directions clamped at 0, the color the light colors times it plus the ambient
+// clamped at 255, ST times Q, and the guard-band window setting ADC. The output replaces each
+// vertex's input (ST, RGBA, XYZ); the block is sent from TOP.
+bool prog_mc03m(uint32_t pc)
+{
+    if (bone_flag()) {
+        return false;
+    }
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    const uint32_t top = vu.top;
+    uint16_t vi02;
+    if (pc == kMc03mDraw0) {
+        uint16_t mat = static_cast<uint16_t>(vu_qw(top)[3]);
+        VF(5)[3] = VF(6)[3] = VF(7)[3] = 0.0f;
+        VF(8)[0] = VF(8)[1] = VF(8)[2] = 0.0f;
+        VF(8)[3] = 1.0f;
+        mul_matrix(8, mat);
+        std::memcpy(&VF(21)[0], &vu_qw(19)[0], 4);
+        vu.vi[7] = vu.vi[8] = 0xd0;
+        for (int c = 0; c < 3; c++) {
+            VF(5)[c] = add(VF(1)[c], 0.0f);
+            VF(6)[c] = add(VF(2)[c], 0.0f);
+            VF(7)[c] = add(VF(3)[c], 0.0f);
+        }
+        for (int c = 0; c < 3; c++) {
+            float acc = mul(VF(5)[c], VF(5)[c]);
+            acc = madd(acc, VF(6)[c], VF(6)[c]);
+            vu.acc.f[c] = acc;
+            VF(31)[c] = madd(acc, VF(7)[c], VF(7)[c]);
+        }
+        for (int c = 0; c < 3; c++) {
+            vu.p = ersqrt(VF(31)[c]);
+            VF(31)[c] = vu.p;
+        }
+        for (int c = 0; c < 3; c++) {
+            VF(5)[c] = mul(VF(5)[c], VF(31)[c]);
+            VF(6)[c] = mul(VF(6)[c], VF(31)[c]);
+            VF(7)[c] = mul(VF(7)[c], VF(31)[c]);
+        }
+        mul_matrix(0, mat);
+        VF(21)[3] = mul(VF(16)[3], VF(21)[0]);
+    }
+    vi02 = static_cast<uint16_t>(vu_qw(top)[0]);
+    const uint32_t n = vi02 & 0x7fff;
+    vu.i_reg = 255.0f;
+    uint16_t vi07 = vu.vi[7], vi08 = vu.vi[8], vi09 = vu.vi[9], vi01 = 0, vi06 = 0, flag = 0;
+    float last_acc[4] = {};
+    for (uint32_t k = 0; k < n; k++) {
+        const uint32_t slot = top + 1 + k * 3;
+        float p[4], st[4];
+        std::memcpy(p, vu_qw(slot), 16);
+        std::memcpy(st, vu_qw(slot + 2), 16);
+        const uint32_t* nq = vu_qw(slot + 1);
+        flag = static_cast<uint16_t>(nq[3]);
+        // (the pipeline's leftovers: the vertex as loaded)
+        std::memcpy(VF(20), p, 16);
+        std::memcpy(VF(27), nq, 12);
+        float nv[3];
+        for (int c = 0; c < 3; c++) {
+            nv[c] = itof(static_cast<int32_t>(nq[c]), 1.0f);
+        }
+        float* n28 = VF(28);
+        for (int c = 0; c < 3; c++) {
+            float acc = mul(VF(5)[c], nv[0]);
+            acc = madd(acc, VF(6)[c], nv[1]);
+            n28[c] = madd(acc, VF(7)[c], nv[2]);
+        }
+        for (int c = 0; c < 4; c++) {
+            n28[c] = vu_max(n28[c], 0.0f);
+        }
+        float pos[4];
+        for (int c = 0; c < 4; c++) {
+            float acc = mul(VF(1)[c], p[0]);
+            acc = madd(acc, VF(2)[c], p[1]);
+            acc = madd(acc, VF(3)[c], p[2]);
+            last_acc[c] = acc;
+            pos[c] = madd(acc, VF(4)[c], p[3]);
+        }
+        float q = div(1.0f, pos[3]);
+        vu.q = q;
+        for (int c = 0; c < 3; c++) {
+            float acc = mul(VF(9)[c], n28[0]);
+            acc = madd(acc, VF(10)[c], n28[1]);
+            acc = madd(acc, VF(11)[c], n28[2]);
+            last_acc[c] = acc;
+            VF(21)[c] = madd(acc, VF(12)[c], 1.0f);
+        }
+        float sp[4] = { mul(pos[0], q), mul(pos[1], q), mul(pos[2], q), pos[3] };
+        st[0] = itof(static_cast<int32_t>(fbits(st[0])), 1.0f / 4096.0f);
+        st[1] = itof(static_cast<int32_t>(fbits(st[1])), 1.0f / 4096.0f);
+        float* v29 = VF(29);
+        for (int c = 0; c < 3; c++) {
+            v29[c] = mul(st[c], q);
+        }
+        float col[4];
+        for (int c = 0; c < 4; c++) {
+            col[c] = vu_min(VF(21)[c], 255.0f);
+        }
+        vi01 = 0;
+        static const int kField[3] = { 0, 1, 3 };
+        static const uint16_t kBit[3] = { 0x80, 0x40, 0x10 };
+        for (int f = 0; f < 3; f++) {
+            int c = kField[f];
+            if (sub_sign(VF(13)[c], sp[c]) && sub_sign(sp[c], VF(14)[c])) {
+                vi01 |= kBit[f];
+            }
+        }
+        // (leftovers: the last vertex's values in their registers)
+        std::memcpy(VF(24), pos, 16);
+        std::memcpy(VF(22), st, 16);
+        std::memcpy(VF(23), col, 16);
+        for (int c = 0; c < 4; c++) {
+            if (c != 2) {
+                VF(31)[c] = sub(sp[c], VF(14)[c]);
+            }
+            vu.vf[26].u[c] = static_cast<uint32_t>(ftoi(sp[c], 16.0f));
+            vu.vf[30].u[c] = static_cast<uint32_t>(ftoi(col[c], 1.0f));
+        }
+        vi09 = static_cast<uint16_t>(vi08 & vi01);
+        vi08 = static_cast<uint16_t>(vi07 & vi01);
+        vi07 = vi01;
+        uint32_t* o_st = vu_qw(slot);
+        uint32_t* o_col = vu_qw(slot + 1);
+        uint32_t* o_xyz = vu_qw(slot + 2);
+        std::memcpy(o_st, v29, 16);
+        for (int c = 0; c < 4; c++) {
+            o_col[c] = static_cast<uint32_t>(ftoi(col[c], 1.0f));
+        }
+        for (int c = 0; c < 3; c++) {
+            o_xyz[c] = static_cast<uint32_t>(ftoi(sp[c], 16.0f));
+        }
+        vi06 = static_cast<uint16_t>(static_cast<uint16_t>(flag - 0x7f31) - vi09);
+        o_xyz[3] = vi06;
+    }
+    // The pipeline's leftovers: VF28 the last normal unconverted again (the tail's ITOF0), VF25
+    // the position before the divide (the tail's MOVE); the integer registers as the loop ends.
+    for (int c = 0; c < 3; c++) {
+        VF(28)[c] = itof(static_cast<int32_t>(vu.vf[27].u[c]), 1.0f);
+    }
+    std::memcpy(VF(25), VF(24), 16);
+    std::memcpy(vu.acc.f, last_acc, 16);
+    vu.vi[1] = vi01;
+    vu.vi[2] = static_cast<uint16_t>(top + 1 + (n - 1) * 3);
+    vu.vi[3] = static_cast<uint16_t>(top);
+    vu.vi[5] = static_cast<uint16_t>(top + 1 + (n + 1) * 3);
+    vu.vi[6] = vi06;
+    vu.vi[7] = vi07;
+    vu.vi[8] = vi08;
+    vu.vi[9] = vi09;
+    vu.vi[12] = flag;
+    vu.vi[13] = 0xd0;
+    if (pc == kMc03mDraw0) {
+        vu.vi[15] = static_cast<uint16_t>((kMc03mDraw0 + 26 * 8) / 8); // the second BAL's return
+    }
+    gs::gif_kick_path1(vu.data, vu.data_qwc, top & (vu.data_qwc - 1));
+    return true;
+}
+
+// mc03b_DrawModel0/1, blended. Draw0: VF01-VF04 local-screen, VF05-VF07 the light directions
+// normalized per component, the window inside. Pass 1, per vertex: each of its influences (weight,
+// bone matrix address, count in the first; offset; normal) transformed by its bone and weighted,
+// summed into the position (written to the vertex's third quadword) and the normal (the second,
+// normalized times 64 one vertex behind, through P). Pass 2 as mc03m, ST from the table after the
+// influences. Retail's single-vertex block (sk01) doesn't convert its ST, clamps its color at I
+// (64 then) and stores the color unconverted; its window registers stay.
+bool prog_mc03b(uint32_t pc)
+{
+    if (bone_flag()) {
+        return false;
+    }
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    auto mem = [&](uint32_t a) { return vu_qw(a); };
+    auto ldq = [&](int r, uint32_t a, int dest) { // LQ with a field mask (x = 8)
+        const uint32_t* m = mem(a);
+        for (int c = 0; c < 4; c++) {
+            if (dest & (8 >> c)) {
+                vu.vf[r].u[c] = m[c];
+            }
+        }
+    };
+    auto stq = [&](int r, uint32_t a) { std::memcpy(mem(a), vu.vf[r].u, 16); };
+    auto ilw = [&](uint32_t a, int c) { return static_cast<uint16_t>(mem(a)[c]); };
+    float* acc = vu.acc.f;
+    if (pc == kMc03bDraw0) {
+        VF(5)[3] = VF(6)[3] = VF(7)[3] = 0.0f;
+        for (int c = 0; c < 4; c++) {
+            VF(8)[c] = 0.0f;
+        }
+        for (int k = 0; k < 4; k++) {
+            ldq(1 + k, k, 0xf);
+        }
+        ldq(5, 8, 0xf);
+        ldq(6, 9, 0xf);
+        ldq(7, 10, 0xf);
+        vu.vi[7] = vu.vi[8] = 0xd0;
+        for (int c = 0; c < 3; c++) {
+            acc[c] = mul(VF(5)[c], VF(5)[c]);
+            acc[c] = madd(acc[c], VF(6)[c], VF(6)[c]);
+            VF(17)[c] = madd(acc[c], VF(7)[c], VF(7)[c]);
+        }
+        for (int c = 0; c < 3; c++) {
+            vu.p = ersqrt(VF(17)[c]);
+            VF(17)[c] = vu.p;
+        }
+        for (int c = 0; c < 3; c++) {
+            VF(5)[c] = mul(VF(5)[c], VF(17)[c]);
+            VF(6)[c] = mul(VF(6)[c], VF(17)[c]);
+            VF(7)[c] = mul(VF(7)[c], VF(17)[c]);
+        }
+    }
+    // ---- pass 1 ----
+    const uint32_t top = vu.top;
+    uint16_t vi10 = static_cast<uint16_t>(ilw(top, 3) + top);
+    uint16_t vi03 = static_cast<uint16_t>(ilw(top, 0) & 0x7fff);
+    uint16_t vi04 = static_cast<uint16_t>(top + 1);
+    uint16_t vi11 = static_cast<uint16_t>(top + 1);
+    ldq(24, vi11 + 2, 0x1);
+    uint16_t vi05 = ilw(vi11, 2);
+    uint16_t vi01 = ilw(vi11, 1);
+    ldq(21, vi11, 0x8);
+    ldq(23, vi11 + 2, 0xe);
+    ldq(20, vi11 + 1, 0xf);
+    while (true) {
+        VF(22)[0] = VF(22)[1] = VF(22)[2] = add(0.0f, 0.0f);
+        VF(22)[3] = add(1.0f, 0.0f);
+        ldq(28, vi01, 0xf);
+        for (int c = 0; c < 3; c++) {
+            VF(24)[c] = add(0.0f, 0.0f);
+        }
+        ldq(29, vi01 + 1, 0xf);
+        for (int c = 0; c < 3; c++) {
+            VF(25)[c] = itof(static_cast<int32_t>(vu.vf[23].u[c]), 1.0f);
+        }
+        ldq(30, vi01 + 2, 0xf);
+        VF(21)[0] = itof(static_cast<int32_t>(vu.vf[21].u[0]), 1.0f / 4096.0f);
+        ldq(31, vi01 + 3, 0xf);
+        do { // each influence
+            float a[4];
+            for (int c = 0; c < 4; c++) {
+                a[c] = mul(VF(28)[c], VF(20)[0]);
+                a[c] = madd(a[c], VF(29)[c], VF(20)[1]);
+                a[c] = madd(a[c], VF(30)[c], VF(20)[2]);
+            }
+            vi11 = static_cast<uint16_t>(vi11 + 3);
+            vi05 = static_cast<uint16_t>(vi05 - 1);
+            vi01 = ilw(vi11, 1);
+            for (int c = 0; c < 4; c++) {
+                VF(26)[c] = madd(a[c], VF(31)[c], 1.0f);
+            }
+            VF(27)[0] = VF(21)[0];
+            for (int c = 0; c < 3; c++) {
+                a[c] = mul(VF(28)[c], VF(25)[0]);
+                a[c] = madd(a[c], VF(29)[c], VF(25)[1]);
+                VF(19)[c] = madd(a[c], VF(30)[c], VF(25)[2]);
+            }
+            std::memcpy(acc, a, 16); // (xyz the normal's, w still the position's)
+            ldq(21, vi11, 0x8);
+            ldq(23, vi11 + 2, 0xe);
+            ldq(20, vi11 + 1, 0xf);
+            for (int c = 0; c < 3; c++) {
+                VF(26)[c] = mul(VF(26)[c], VF(27)[0]);
+            }
+            ldq(28, vi01, 0xf);
+            for (int c = 0; c < 3; c++) {
+                acc[c] = add(VF(24)[c], 0.0f);
+            }
+            ldq(29, vi01 + 1, 0xf);
+            for (int c = 0; c < 3; c++) {
+                VF(25)[c] = itof(static_cast<int32_t>(vu.vf[23].u[c]), 1.0f);
+            }
+            ldq(30, vi01 + 2, 0xf);
+            VF(21)[0] = itof(static_cast<int32_t>(vu.vf[21].u[0]), 1.0f / 4096.0f);
+            ldq(31, vi01 + 3, 0xf);
+            for (int c = 0; c < 3; c++) {
+                VF(22)[c] = add(VF(22)[c], VF(26)[c]);
+            }
+            for (int c = 0; c < 3; c++) {
+                VF(24)[c] = madd(acc[c], VF(19)[c], VF(27)[0]);
+            }
+            vu.i_reg = 64.0f;
+        } while (vi05 != 0);
+        // The previous vertex's normal finished (P), this one's length started.
+        VF(30)[0] = vu.p;
+        vi01 = ilw(vi11, 1);
+        VF(29)[0] = add(0.0f, 1.0f);
+        ldq(21, vi11, 0x8);
+        for (int c = 0; c < 3; c++) {
+            VF(28)[c] = mul(VF(24)[c], VF(24)[c]);
+        }
+        ldq(23, vi11 + 2, 0xe);
+        for (int c = 0; c < 3; c++) {
+            VF(17)[c] = mul(VF(18)[c], VF(30)[0]);
+        }
+        ldq(20, vi11 + 1, 0xf);
+        vu.vf[17].u[3] = vu.vf[18].u[3];
+        std::memcpy(VF(18), VF(24), 16);
+        acc[0] = add(VF(28)[0], VF(28)[1]);
+        ldq(24, vi11 + 2, 0x1);
+        VF(28)[0] = madd(acc[0], VF(29)[0], VF(28)[2]);
+        vi05 = ilw(vi11, 2);
+        for (int c = 0; c < 3; c++) {
+            VF(17)[c] = mul(VF(17)[c], vu.i_reg);
+        }
+        stq(22, vi04 + 2);
+        vi03 = static_cast<uint16_t>(vi03 - 1);
+        vi04 = static_cast<uint16_t>(vi04 + 3);
+        vu.p = ersqrt(VF(28)[0]);
+        stq(17, static_cast<uint16_t>(vi04 - 5));
+        if (vi03 == 0) {
+            break;
+        }
+    }
+    VF(30)[0] = vu.p;
+    for (int c = 0; c < 3; c++) {
+        VF(18)[c] = mul(VF(18)[c], VF(30)[0]);
+    }
+    for (int c = 0; c < 3; c++) {
+        VF(18)[c] = mul(VF(18)[c], vu.i_reg);
+    }
+    stq(18, static_cast<uint16_t>(vi04 - 2));
+    // ---- pass 2 ----
+    const uint16_t vi02 = static_cast<uint16_t>(top);
+    uint16_t vi07 = vu.vi[7], vi08 = vu.vi[8], vi09 = vu.vi[9], vi06 = vu.vi[6], vi13 = vu.vi[13];
+    ldq(24, vi02 + 2, 0xe);
+    ldq(20, vi02 + 3, 0xf);
+    uint16_t vi12 = ilw(vi02, 0);
+    for (int k = 0; k < 4; k++) {
+        ldq(1 + k, k, 0xf);
+    }
+    auto light_dir = [&]() { // VF24.xyz = the light directions times VF24
+        float nv[3] = { VF(24)[0], VF(24)[1], VF(24)[2] };
+        for (int c = 0; c < 3; c++) {
+            acc[c] = mul(VF(5)[c], nv[0]);
+            acc[c] = madd(acc[c], VF(6)[c], nv[1]);
+            VF(24)[c] = madd(acc[c], VF(7)[c], nv[2]);
+        }
+    };
+    auto pos_acc = [&]() { // ACC = VF01-VF03 times VF20 (MULAx, MADDAy, MADDAz)
+        for (int c = 0; c < 4; c++) {
+            acc[c] = mul(VF(1)[c], VF(20)[0]);
+            acc[c] = madd(acc[c], VF(2)[c], VF(20)[1]);
+            acc[c] = madd(acc[c], VF(3)[c], VF(20)[2]);
+        }
+    };
+    auto color = [&]() { // VF26.xyz = the light colors times VF25 plus the ambient
+        for (int c = 0; c < 3; c++) {
+            acc[c] = mul(VF(9)[c], VF(25)[0]);
+            acc[c] = madd(acc[c], VF(10)[c], VF(25)[1]);
+            acc[c] = madd(acc[c], VF(11)[c], VF(25)[2]);
+            VF(26)[c] = madd(acc[c], VF(12)[c], 1.0f);
+        }
+    };
+    auto guard = [&]() -> uint16_t { // SUB.xyw VF31 = VF13 - VF22, then VF22 - VF14; FMAND x2
+        uint16_t f = 0;
+        static const int kField[3] = { 0, 1, 3 };
+        static const uint16_t kBit[3] = { 0x80, 0x40, 0x10 };
+        for (int i = 0; i < 3; i++) {
+            int c = kField[i];
+            if (sub_sign(VF(13)[c], VF(22)[c]) && sub_sign(VF(22)[c], VF(14)[c])) {
+                f |= kBit[i];
+            }
+            VF(31)[c] = sub(VF(22)[c], VF(14)[c]);
+        }
+        return static_cast<uint16_t>(f & vi13);
+    };
+    auto ftoi4 = [&](int d, int s4) {
+        for (int c = 0; c < 4; c++) {
+            vu.vf[d].u[c] = static_cast<uint32_t>(ftoi(VF(s4)[c], 16.0f));
+        }
+    };
+    auto ftoi0 = [&](int d) {
+        for (int c = 0; c < 4; c++) {
+            vu.vf[d].u[c] = static_cast<uint32_t>(ftoi(VF(d)[c], 1.0f));
+        }
+    };
+    auto itof12_28 = [&]() {
+        VF(28)[0] = itof(static_cast<int32_t>(vu.vf[28].u[0]), 1.0f / 4096.0f);
+        VF(28)[1] = itof(static_cast<int32_t>(vu.vf[28].u[1]), 1.0f / 4096.0f);
+    };
+    light_dir();
+    pos_acc();
+    vi12 = static_cast<uint16_t>(((vi12 & 0x7fff) + vi10 - 1));
+    for (int c = 0; c < 4; c++) {
+        VF(25)[c] = vu_max(VF(24)[c], 0.0f);
+    }
+    uint16_t vi11b = static_cast<uint16_t>(vi02 + 1);
+    ldq(26, 19, 0x8);
+    if (vi12 == vi10) { // one vertex: sk01
+        for (int c = 0; c < 4; c++) {
+            VF(21)[c] = madd(acc[c], VF(4)[c], VF(20)[3]);
+        }
+        ldq(28, vi10, 0xf);
+        vi10 = static_cast<uint16_t>(vi10 + 1);
+        uint16_t vi05b = ilw(vi11b + 1, 3);
+        vi11b = static_cast<uint16_t>(vi11b + 3);
+        vi13 = 0xd0;
+        vu.q = div(1.0f, VF(21)[3]);
+        VF(26)[3] = mul(VF(16)[3], VF(26)[0]);
+        std::memcpy(VF(22), VF(21), 16);
+        color();
+        for (int c = 0; c < 3; c++) {
+            VF(22)[c] = mul(VF(22)[c], vu.q);
+        }
+        vi06 = static_cast<uint16_t>(vi05b - 0x7f31);
+        for (int c = 0; c < 3; c++) {
+            VF(29)[c] = mul(fval(vu.vf[28].u[c]), vu.q); // (unconverted ST)
+        }
+        for (int c = 0; c < 4; c++) {
+            VF(27)[c] = vu_min(VF(26)[c], vu.i_reg);
+        }
+        ftoi4(23, 22);
+        uint16_t f = guard();
+        vi11b = static_cast<uint16_t>(vi11b + 3);
+        stq(29, static_cast<uint16_t>(vi11b - 6));
+        stq(27, static_cast<uint16_t>(vi11b - 5)); // (the color before its conversion)
+        ftoi0(27);
+        stq(23, static_cast<uint16_t>(vi11b - 4));
+        vi01 = f;
+        vi09 = static_cast<uint16_t>(vi08 & vi01);
+        vi01 = static_cast<uint16_t>(vi06 - vi09);
+        mem(static_cast<uint16_t>(vi11b - 4))[3] = vi01;
+        vi05 = vi05b;
+    }
+    else {
+        for (int c = 0; c < 4; c++) {
+            VF(21)[c] = madd(acc[c], VF(4)[c], VF(20)[3]);
+        }
+        ldq(28, vi10, 0xf);
+        vi10 = static_cast<uint16_t>(vi10 + 1);
+        uint16_t vi05b = ilw(vi11b + 1, 3);
+        vi11b = static_cast<uint16_t>(vi11b + 3);
+        VF(26)[3] = mul(VF(16)[3], VF(26)[0]);
+        vi13 = 0xd0;
+        itof12_28();
+        vu.q = div(1.0f, VF(21)[3]);
+        ldq(24, vi11b + 1, 0xe);
+        color();
+        ldq(20, vi11b + 2, 0xf);
+        std::memcpy(VF(22), VF(21), 16);
+        light_dir();
+        pos_acc();
+        vi06 = static_cast<uint16_t>(vi05b - 0x7f31);
+        vu.i_reg = 255.0f;
+        for (int c = 0; c < 4; c++) {
+            VF(25)[c] = vu_max(VF(24)[c], 0.0f);
+        }
+        for (int c = 0; c < 3; c++) {
+            VF(22)[c] = mul(VF(22)[c], vu.q);
+            VF(29)[c] = mul(VF(28)[c], vu.q);
+        }
+        bool more = vi12 != vi10;
+        for (int c = 0; c < 4; c++) {
+            VF(27)[c] = vu_min(VF(26)[c], 255.0f);
+        }
+        while (more) { // mc03b_loop
+            for (int c = 0; c < 4; c++) {
+                VF(21)[c] = madd(acc[c], VF(4)[c], VF(20)[3]);
+            }
+            ldq(28, vi10, 0xf);
+            vi10 = static_cast<uint16_t>(vi10 + 1);
+            ftoi4(23, 22);
+            vi05b = ilw(vi11b + 1, 3);
+            uint16_t f = guard();
+            vi11b = static_cast<uint16_t>(vi11b + 3);
+            itof12_28();
+            vu.q = div(1.0f, VF(21)[3]);
+            ftoi0(27);
+            ldq(24, vi11b + 1, 0xe);
+            vi01 = f;
+            color();
+            ldq(20, vi11b + 2, 0xf);
+            std::memcpy(VF(22), VF(21), 16);
+            vi09 = static_cast<uint16_t>(vi08 & vi01);
+            vi08 = static_cast<uint16_t>(vi07 & vi01);
+            vi07 = vi01;
+            light_dir();
+            vi01 = static_cast<uint16_t>(vi06 - vi09);
+            vi06 = static_cast<uint16_t>(vi05b - 0x7f31);
+            pos_acc();
+            stq(23, static_cast<uint16_t>(vi11b - 4));
+            for (int c = 0; c < 4; c++) {
+                VF(25)[c] = vu_max(VF(24)[c], 0.0f);
+            }
+            stq(27, static_cast<uint16_t>(vi11b - 5));
+            for (int c = 0; c < 3; c++) {
+                VF(22)[c] = mul(VF(22)[c], vu.q);
+            }
+            stq(29, static_cast<uint16_t>(vi11b - 6));
+            for (int c = 0; c < 3; c++) {
+                VF(29)[c] = mul(VF(28)[c], vu.q);
+            }
+            more = vi12 != vi10;
+            for (int c = 0; c < 4; c++) {
+                VF(27)[c] = vu_min(VF(26)[c], 255.0f);
+            }
+            mem(static_cast<uint16_t>(vi11b - 4))[3] = vi01;
+        }
+        // sk02: the last vertex, and the one before it out.
+        for (int c = 0; c < 4; c++) {
+            VF(21)[c] = madd(acc[c], VF(4)[c], VF(20)[3]);
+        }
+        ldq(28, vi10, 0xf);
+        vi10 = static_cast<uint16_t>(vi10 + 1);
+        ftoi4(23, 22);
+        vi05b = ilw(vi11b + 1, 3);
+        uint16_t f = guard();
+        vi11b = static_cast<uint16_t>(vi11b + 3);
+        itof12_28();
+        vu.q = div(1.0f, VF(21)[3]);
+        ftoi0(27);
+        vi01 = f;
+        color();
+        std::memcpy(VF(22), VF(21), 16);
+        vi09 = static_cast<uint16_t>(vi08 & vi01);
+        vi08 = static_cast<uint16_t>(vi07 & vi01);
+        vi07 = vi01;
+        for (int c = 0; c < 3; c++) {
+            VF(22)[c] = mul(VF(22)[c], vu.q);
+        }
+        vi01 = static_cast<uint16_t>(vi06 - vi09);
+        vi06 = static_cast<uint16_t>(vi05b - 0x7f31);
+        stq(29, static_cast<uint16_t>(vi11b - 6));
+        for (int c = 0; c < 3; c++) {
+            VF(29)[c] = mul(VF(28)[c], vu.q);
+        }
+        stq(27, static_cast<uint16_t>(vi11b - 5));
+        for (int c = 0; c < 4; c++) {
+            VF(27)[c] = vu_min(VF(26)[c], 255.0f);
+        }
+        stq(23, static_cast<uint16_t>(vi11b - 4));
+        ftoi4(23, 22);
+        mem(static_cast<uint16_t>(vi11b - 4))[3] = vi01;
+        f = guard();
+        vi11b = static_cast<uint16_t>(vi11b + 3);
+        ftoi0(27);
+        stq(29, static_cast<uint16_t>(vi11b - 6));
+        stq(23, static_cast<uint16_t>(vi11b - 4));
+        vi01 = f;
+        vi09 = static_cast<uint16_t>(vi08 & vi01);
+        vi08 = static_cast<uint16_t>(vi07 & vi01);
+        vi07 = vi01;
+        vi01 = static_cast<uint16_t>(vi06 - vi09);
+        stq(27, static_cast<uint16_t>(vi11b - 5));
+        mem(static_cast<uint16_t>(vi11b - 4))[3] = vi01;
+        vi05 = vi05b;
+    }
+    vu.vi[1] = vi01;
+    vu.vi[2] = vi02;
+    vu.vi[3] = vi03;
+    vu.vi[4] = vi04;
+    vu.vi[5] = vi05;
+    vu.vi[6] = vi06;
+    vu.vi[7] = vi07;
+    vu.vi[8] = vi08;
+    vu.vi[9] = vi09;
+    vu.vi[10] = vi10;
+    vu.vi[11] = vi11b;
+    vu.vi[12] = vi12;
+    vu.vi[13] = vi13;
+    gs::gif_kick_path1(vu.data, vu.data_qwc, vi02 & (vu.data_qwc - 1));
+    return true;
+}
+
+// IMOQ_NATIVE_CHECK: a native program checked against the microcode from the same state (its
+// packets, VU1 memory, the registers later programs read), then run for real.
+struct ProgramCheck {
+    uint32_t pc;
+    ps2::vif::NativeProgram fn;
+};
+ProgramCheck g_checked[8];
+int g_nchecked;
+
+std::string compare_regs(const ps2::vu::Vu& a, const ps2::vu::Vu& b)
+{
+    std::string out;
+    char buf[64];
+    for (int r = 1; r < 32; r++) {
+        if (std::memcmp(a.vf[r].u, b.vf[r].u, 16) != 0) {
+            std::snprintf(buf, sizeof buf, " VF%02d", r);
+            out += buf;
+        }
+    }
+    for (int r = 1; r < 16; r++) {
+        if (a.vi[r] != b.vi[r]) {
+            std::snprintf(buf, sizeof buf, " VI%02d", r);
+            out += buf;
+        }
+    }
+    if (std::memcmp(a.acc.u, b.acc.u, 16) != 0) {
+        out += " ACC";
+    }
+    if (fbits(a.q) != fbits(b.q)) {
+        out += " Q";
+    }
+    if (fbits(a.i_reg) != fbits(b.i_reg)) {
+        out += " I";
+    }
+    if (fbits(a.p) != fbits(b.p)) {
+        out += " P";
+    }
+    return out;
+}
+
+bool checked_program(uint32_t pc)
+{
+    ps2::vif::NativeProgram fn = nullptr;
+    for (int i = 0; i < g_nchecked; i++) {
+        if (g_checked[i].pc == pc) {
+            fn = g_checked[i].fn;
+        }
+    }
+    static ps2::vu::Vu before, reference, native;
+    static long runs, bad_packets, bad_memory;
+    static long reg_diffs[64];
+    before = ps2::vu::vu1();
+    Collector ref, nat;
+    gs::set_gif_sink(&ref);
+    ps2::vu::run(ps2::vu::vu1(), pc);
+    gs::set_gif_sink(nullptr);
+    reference = ps2::vu::vu1();
+    ps2::vu::vu1() = before;
+    gs::set_gif_sink(&nat);
+    bool ok = fn(pc);
+    gs::set_gif_sink(nullptr);
+    native = ps2::vu::vu1();
+    ps2::vu::vu1() = before;
+    if (!ok) {
+        return false; // the microcode runs
+    }
+    runs++;
+    std::string diff = compare_kicks(ref.kicks, nat.kicks);
+    if (!diff.empty() && bad_packets++ < 20) {
+        ps2_log("[native] program %#x run %ld: packets differ: %s", pc, runs, diff.c_str());
+    }
+    int qws = 0, first_qw = -1;
+    for (uint32_t a = 0; a < reference.data_qwc; a++) {
+        if (std::memcmp(reference.data + a * 16, native.data + a * 16, 16) != 0) {
+            first_qw = first_qw < 0 ? static_cast<int>(a) : first_qw;
+            qws++;
+        }
+    }
+    if (qws && bad_memory++ < 20) {
+        const uint32_t* r = reinterpret_cast<const uint32_t*>(reference.data + first_qw * 16);
+        const uint32_t* n = reinterpret_cast<const uint32_t*>(native.data + first_qw * 16);
+        const uint32_t* b = reinterpret_cast<const uint32_t*>(before.data + first_qw * 16);
+        ps2_log("[native] program %#x run %ld: VU1 memory differs in %d quadwords from %#x (TOP %#x): %08x %08x %08x %08x vs %08x %08x %08x %08x (was %08x %08x %08x %08x)", pc,
+            runs, qws, first_qw, before.top, r[0], r[1], r[2], r[3], n[0], n[1], n[2], n[3], b[0], b[1], b[2], b[3]);
+    }
+    std::string regs = compare_regs(reference, native);
+    if (!regs.empty()) {
+        static int logged;
+        if (logged++ < 20) {
+            ps2_log("[native] program %#x run %ld: registers differ:%s", pc, runs, regs.c_str());
+            for (int r = 1; r < 32; r++) {
+                if (std::memcmp(reference.vf[r].u, native.vf[r].u, 16) != 0) {
+                    const uint32_t* x = reference.vf[r].u;
+                    const uint32_t* y = native.vf[r].u;
+                    ps2_log("[native]   VF%02d %08x %08x %08x %08x vs %08x %08x %08x %08x", r, x[0], x[1], x[2], x[3], y[0], y[1], y[2], y[3]);
+                }
+            }
+        }
+    }
+    if (runs % 20000 == 0) {
+        ps2_log("[native] checked %ld program runs: %ld packet differences, %ld memory differences", runs, bad_packets, bad_memory);
+    }
+    (void)reg_diffs;
+    return fn(pc); // for real
+}
+
+void register_program(uint32_t pc, ps2::vif::NativeProgram fn)
+{
+    if (checking()) {
+        g_checked[g_nchecked++] = ProgramCheck { pc, fn };
+        ps2::vif::set_native_program(pc, checked_program);
+    }
+    else {
+        ps2::vif::set_native_program(pc, fn);
+    }
+}
+
+struct RegisterPrograms {
+    RegisterPrograms()
+    {
+        const char* e = std::getenv("IMOQ_NATIVE_RENDER");
+        if (e && *e == '0') {
+            return;
+        }
+        register_program(kMc03SetParam, prog_set_param);
+        register_program(kMc03mDraw0, prog_mc03m);
+        register_program(kMc03mDraw1, prog_mc03m);
+        register_program(kMc03bDraw0, prog_mc03b);
+        register_program(kMc03bDraw1, prog_mc03b);
+    }
+} g_register_programs;
 
 } // namespace
 

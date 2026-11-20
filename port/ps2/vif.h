@@ -18,6 +18,10 @@ void reset();
 // call's double-buffer swap (with the ITOP it set; -1 keeps it); and the cycle, mode, mask and row
 // they set.
 uint32_t vif1_tops();
+// Native VU1 programs (port/ps2/render_native.cpp): an MSCAL to `pc` calls fn instead of running
+// the microcode; fn returns false to have the microcode run after all (a case it doesn't port).
+using NativeProgram = bool (*)(uint32_t pc);
+void set_native_program(uint32_t pc, NativeProgram fn);
 // VIF1's whole state, saved and restored (checking).
 struct Vif1Saved {
     alignas(16) unsigned char bytes[160];

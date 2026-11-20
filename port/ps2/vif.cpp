@@ -248,6 +248,7 @@ void exec_unpack(Unit& u)
 }
 
 uint64_t g_mscal_count[2][2048]; // per microprogram start (in 8-byte units), for dump_stats
+NativeProgram g_native[2048];     // VU1 programs run natively, by start (8-byte units)
 
 void mscal(Unit& u, uint32_t pc, bool cont)
 {
@@ -258,6 +259,12 @@ void mscal(Unit& u, uint32_t pc, bool cont)
         vu.itop = u.itops;
         u.dbf = !u.dbf;
         u.tops = u.base + (u.dbf ? u.ofst : 0);
+        if (!cont) {
+            NativeProgram fn = g_native[(pc / 8) & 2047];
+            if (fn && fn(pc)) {
+                return;
+            }
+        }
     }
     vu::run(vu, cont ? vu.tpc : pc);
 }
@@ -452,6 +459,11 @@ void vif1_restore(const Vif1Saved& s)
     u.itops = r.itops;
     u.dbf = r.dbf;
     u.mark = r.mark;
+}
+
+void set_native_program(uint32_t pc, NativeProgram fn)
+{
+    g_native[(pc / 8) & 2047] = fn;
 }
 
 uint32_t vif1_tops()

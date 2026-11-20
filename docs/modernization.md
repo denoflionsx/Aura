@@ -155,10 +155,20 @@ before going on with the whole conversion.
      the light colors plus the ambient times 128, the guard-band window dropping triangles that
      leave it. No static model runs microcode now; on VU1 remain `mc_SetMatrix` (the matrix
      packet, kept), the skinned models (`mc03`), the effects and the shadows.
+   - Skinned models, as native VU1 programs: an MSCAL to `mc03_SetParam`, `mc03m_DrawModel0/1`
+     (one bone matrix) or `mc03b_DrawModel0/1` (blended) calls C++ instead (VIF1 still places
+     their prebuilt streams' inputs). The blended pass sums each vertex's influences and
+     renormalizes its normal one vertex behind, as the microcode does, down to retail's quirks:
+     the first vertex's lagging normal stored below TOP, a bone matrix prefetched from wherever
+     the stale data points after the last influence, and the single-vertex block that leaves its
+     ST unconverted and clamps its color at 64. Each native program leaves every register as the
+     microcode does. The bone-flag variants (`mc04`) don't occur in the scenarios and still run
+     the microcode.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
-     difference.
+     difference. Native programs are checked per call the same way, and every register too: 1.4
+     million skinned program runs without a difference.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.
