@@ -333,6 +333,14 @@ void execute(Unit& u)
             gs::gif_path(2, u.data, u.data_words / 4);
         }
         break;
+    case 0x0f: { // PC only: a native call (the render-command layer, port/include/pc_render.h)
+        void (*fn)(void*);
+        void* arg;
+        std::memcpy(&fn, u.data, sizeof fn);
+        std::memcpy(&arg, u.data + 2, sizeof arg);
+        fn(arg);
+        break;
+    }
     default:
         PS2_UNIMPLEMENTED("VIF command outside the documented set");
         break;
@@ -390,6 +398,10 @@ void begin(Unit& u, uint32_t code)
             u.need = static_cast<size_t>(imm ? imm : 65536) * 4;
             u.skip = static_cast<int>((4 - next_pos) & 3); // 128-bit aligned
             break;
+        case 0x0f: // a function and its argument, one quadword
+            u.need = 4;
+            u.skip = static_cast<int>((4 - next_pos) & 3);
+            break;
         default:
             break;
         }
@@ -405,6 +417,37 @@ void begin(Unit& u, uint32_t code)
 }
 
 } // namespace
+
+uint32_t vif1_tops()
+{
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    return g_unit[1].tops;
+}
+
+void vif1_program_call(int itops)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    Unit& u = g_unit[1];
+    if (itops >= 0) {
+        u.itops = static_cast<uint32_t>(itops) & 0x3ff;
+    }
+    vu::Vu& vu = vu::vu1();
+    vu.top = u.tops;
+    vu.itop = u.itops;
+    u.dbf = !u.dbf;
+    u.tops = u.base + (u.dbf ? u.ofst : 0);
+}
+
+void vif1_after_native(const Vif1After& a)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_mutex);
+    Unit& u = g_unit[1];
+    u.cl = a.cl;
+    u.wl = a.wl;
+    u.mode = a.mode;
+    u.mask = a.mask;
+    std::memcpy(u.row, a.row, sizeof u.row);
+}
 
 void feed(int unit, const uint32_t* words, size_t count, uint32_t start_pos)
 {

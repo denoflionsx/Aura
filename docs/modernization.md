@@ -121,6 +121,30 @@ before going on with the whole conversion.
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
    subsystem at a time, each diffed against the old path.
+   *Plan:* the game's 3D runs on VU1 microcode (`game/src/system/ccInitDL.dsm`): static models
+   (`mc01`/`mc02`, most of the runs), skinned models (`mc03`), effects (`mc_DrawEff`) and
+   shadows (`mc_DrawShadow1-3`), set up by `mc_SetMatrix`/`mc_SetObjParam`/`mc03_SetParam`;
+   sprites, fonts and screen effects are GIF packets straight to the GS.
+   - Stage 1: a render-command layer. The game's draw code (`libcc3d`, `libccs2`, `shadow`, the
+     sprites and fonts) emits commands (a mesh with its matrices, material and lighting; a
+     sprite) instead of VIF packets; a first executor does in C++ what the microcode did and
+     feeds the GS emulation, so the harness proves each draw family the same, frame for frame,
+     as its VIF/VU1 path goes.
+   - Stage 2: an SDL_GPU executor of the same commands, with textures by identity (their
+     chunks, not GS memory), the framebuffer effects as render targets; then the GS emulation
+     and its VRAM model go, and with the DMA the below-2-GiB rules (milestone 2's rest).
+   *Built:*
+   - `game/`, the branch's own source tree (the harness: the same as milestone 3).
+   - The render-command layer's carrier: a record in the layer's display list, run through a
+     PC-only VIF1 command (0x0F, a native call), so it keeps its place in the lists and the depth
+     sort (`port/include/pc_render.h`).
+   - The first family: static unlit meshes wholly inside the view (`mc_DrawTriFast`, about 85%
+     of the static meshes in a town) from `ccModel::Draw` as records, drawn by
+     `port/ps2/render_native.cpp` on the VU's float rules. It leaves VU1's memory, VIF1's
+     registers and its double buffer as the packets did: retail meshes without normals take
+     their strip flags from what an earlier mesh's unpack left in VU1 memory.
+     `IMOQ_NATIVE_RENDER=0` builds the packets as before. The five scenarios: the same, every
+     frame and screenshot.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.
@@ -135,7 +159,10 @@ Order: 0, 1, 3, 2 (the heap), 5, 2 (the rest), 6, 4, 7, 8, 9.
 
 ## Decisions
 
-- Decomp patches carry milestones 1 to 4; from milestone 5 the branch's source becomes its own
-  tree (generated from the decomp and the patches), with the decomp as a reference.
+- Decomp patches carried milestones 1 to 3. At milestone 5 the branch's source became its own
+  tree, `game/`, generated from the decomp (10745d3d) and the patches; the decomp stays as the
+  reference, and `main`'s later fixes to it are ported to `game/` by hand.
+- The modern renderer (milestone 5, stage 2) is on SDL_GPU (SDL3, already a dependency), with
+  SPIR-V shaders built with the program: Vulkan first, D3D12 and Metal through SDL later.
 - Online and server merge from `main`; whatever lands on `main` from here merges up after each
   milestone, not in one batch.

@@ -19,6 +19,7 @@
 #include "system/thread.h"
 #include "source/vector.h"
 #include "system/sysdl.h"
+#include "pc_render.h"
 
 extern const ulong alphaBlendTbl[];
 
@@ -3897,6 +3898,69 @@ static inline void LoadUseMaterials(ccModel* model, ccLayer* layer, _sceDmaTag* 
     }
 }
 
+// The render-command layer (port/include/pc_render.h): a mesh mc_DrawTriFast would draw (unlit,
+// wholly inside the view, its vertex data the mesh's own) as one native packet in place of the
+// material and model packets; 0 when it isn't one, or the packet memory ran out (*full).
+struct PcMeshPacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcStaticMesh mesh;
+};
+
+static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPacket* mx, int bf, int* full)
+{
+    ccMmat* mm;
+    ccModel_MaterialPacket* mat;
+    PcMeshPacket* pk;
+    int i;
+
+    *full = 0;
+    mm = param->mmat;
+    if (!PC_NativeRender() || bf != 1 || (param->type & 7) || !param->normalData) {
+        return 0;
+    }
+    if (param->dmaTagData && (param->dmaTagData != mm->dmaTagData || param->vertexData != mm->vertexData || param->normalData != mm->normalData
+            || param->colorData != mm->colorData || param->stData != mm->stData)) {
+        return 0; // a modifier's own chain
+    }
+    if ((!(param->type & 0x200) && !param->colorData) || (!(param->type & 0x400) && !param->stData)) {
+        return 0;
+    }
+    mat = (ccModel_MaterialPacket*)ccSetMaterialPacket(param); // its GS registers and PRIM, unlinked
+    pk = (PcMeshPacket*)param->layer->packetCtrl.GetWork(sizeof(PcMeshPacket));
+    if (!mat || !pk) {
+        *full = 1;
+        return 0;
+    }
+    *(u_long128*)&pk->tag = 0;
+    pk->tag.id = 0x20;
+    pk->tag.qwc = 1;
+    pk->tag.p[0] = 0;
+    pk->tag.p[1] = 0x0F000000; // native call: the next quadword
+    pk->call[0] = (void*)PC_RenderStaticMesh;
+    pk->call[1] = &pk->mesh;
+    sceVu0CopyMatrix(pk->mesh.localScreen, mx->d0.localScreen);
+    pk->mesh.fog[0] = mx->d0.fogMin;
+    pk->mesh.fog[1] = mx->d0.fogMax;
+    pk->mesh.fog[2] = mx->d0.fogB;
+    pk->mesh.fog[3] = mx->d0.fogA;
+    pk->mesh.t = param->t;
+    pk->mesh.primTag = mat->vtag0[8];
+    pk->mesh.uv = GetMaterialUV(mm->material);
+    pk->mesh.vertexNum = param->vertexNum;
+    pk->mesh.type = param->type;
+    for (i = 0; i < 8; i++) {
+        pk->mesh.gsRegs[i][0] = mat->gtagData[i][0];
+        pk->mesh.gsRegs[i][1] = mat->gtagData[i][1];
+        pk->mesh.objParam[i] = mat->vtag0[3 + i];
+    }
+    pk->mesh.vertex = (const short*)param->vertexData;
+    pk->mesh.normal = (const signed char*)param->normalData;
+    pk->mesh.color = (const unsigned char*)param->colorData;
+    pk->mesh.st = (const unsigned short*)param->stData;
+    return &pk->tag;
+}
+
 static inline int CheckBBox(ccBbox* bbox, ccDrawModelParam* param)
 {
     return _ccCheckBoundingBoxEx((sceVu0FVECTOR*)bbox, param->view, param->local_screen, (spointer)mc0_CheckBoundingBox >> 3);
@@ -3913,6 +3977,7 @@ void ccModel::Draw(ccDrawModelParam* param)
     unsigned int i;
     unsigned int l_mmatNum;
     ccMmat* l_mmat;
+    int full;
 
     if (mmatNum && !(param->transparency < 0.0078125f)) {
         param->vertexScale = vertexScale;
@@ -3990,6 +4055,14 @@ void ccModel::Draw(ccDrawModelParam* param)
                     }
                 }
 
+                if ((mdlpk = PcNativeMeshPacket(param, smdl, bf, &full)) != 0) {
+                    AddPacketAfter(mdlpk, mdlpk, &smdl->d0.nextTag);
+                    continue;
+                }
+                if (full) {
+                    return;
+                }
+
                 mdlpk = ccSetModelPacket(param);
                 if (!mdlpk) {
                     return;
@@ -4010,6 +4083,14 @@ void ccModel::Draw(ccDrawModelParam* param)
                     if (!nmdl) {
                         return;
                     }
+                }
+
+                if ((mdlpk = PcNativeMeshPacket(param, nmdl, bf, &full)) != 0) {
+                    AddPacketAfter(mdlpk, mdlpk, &nmdl->d0.nextTag);
+                    continue;
+                }
+                if (full) {
+                    return;
                 }
 
                 mdlpk = ccSetModelPacket(param);

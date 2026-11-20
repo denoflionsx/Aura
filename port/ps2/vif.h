@@ -13,6 +13,18 @@ void feed(int unit, const uint32_t* words, size_t count, uint32_t start_pos);
 
 void reset();
 
+// For a native-call packet standing in for VIF1 packets (port/ps2/render_native.cpp), so VIF1 and
+// VU1 are left as those packets left them: where a TOPS-relative unpack would land now; a program
+// call's double-buffer swap (with the ITOP it set; -1 keeps it); and the cycle, mode, mask and row
+// they set.
+uint32_t vif1_tops();
+void vif1_program_call(int itops);
+struct Vif1After {
+    uint32_t cl, wl, mode, mask;
+    uint32_t row[4];
+};
+void vif1_after_native(const Vif1After& a);
+
 // Logs how often each microprogram ran (debugging).
 void dump_stats();
 // Checks the fast UNPACK path against the general one (IMOQ_VIF_SELFTEST=1 at start-up).
