@@ -150,8 +150,13 @@ before going on with the whole conversion.
    chains the game sends (`PC_RenderFrame` in `ccSystem::Ctrl`). Cost with the camera turning
    (a town on Windows): the meshes drawn twice (about 70 us each, about 8 ms a frame on the DMA
    thread), the GS thread 413 -> 693 ms a second.
-   Next: skinned models' bone matrices the same way, higher refresh rates (several frames
-   between two), a cheaper replay.
+   A strip whose key occurs once in both frames pairs for certain (a character's parts, whose
+   limbs bend as they animate): any bend, up to 128 pixels; repeated keys keep the limits. The
+   replay reuses each strip's context and GPU state as the frame resolved them (resolving them
+   again, texture lookups and syncs, was 6.3 of the replay's 7.1 ms of strips a frame on Aqua
+   Field): with --interp there, the GS thread 590 ms a second (400 without), 30 fps.
+   Next: skinned models' bone matrices at the record level, higher refresh rates (several
+   frames between two).
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
    subsystem at a time, each diffed against the old path.

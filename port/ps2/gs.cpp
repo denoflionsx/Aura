@@ -2629,6 +2629,12 @@ int g_direct_len;
 // Interpolated frames (milestone 4): a strip as drawn (recorded), or replayed with its positions
 // between the frame before's and this one's (the vertices to draw instead, or v).
 const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type);
+bool interp_replaying();
+// A strip's context and GPU state as the frame resolved them (kept while recording), reused when
+// it's replayed: resolving them (texture lookups, syncs) was most of a replayed strip's cost.
+bool interp_state(Ctx& c, gpu::State& s);
+void interp_keep_state(const Ctx& c, const gpu::State& s);
+uint64_t g_replay_state_ticks; // (IMOQ_INTERP_PROFILE: replayed strips' state resolution)
 
 void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
 {
@@ -2642,9 +2648,17 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
     GpuTimed timed_;
     int type = static_cast<int>(bits(g_regs[R_PRIM], 0, 3));
     bool tri = type == TRIANGLE || type == TRISTRIP || type == TRIFAN;
-    Ctx c = make_ctx();
+    uint64_t st0 = __rdtsc();
+    Ctx c;
     gpu::State s;
-    gpu_state(c, s);
+    if (!interp_state(c, s)) { // (a replayed strip: the state it had when the frame drew it)
+        c = make_ctx();
+        gpu_state(c, s);
+        interp_keep_state(c, s);
+    }
+    if (interp_replaying()) {
+        g_replay_state_ticks += __rdtsc() - st0;
+    }
     uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE];
     uint64_t off = g_regs[R_XYOFFSET_1 + static_cast<int>(bits(attr, 9, 1))];
     float ofx = static_cast<float>(bits(off, 0, 16)), ofy = static_cast<float>(bits(off, 32, 16));
@@ -4060,8 +4074,44 @@ struct Interp {
     uint64_t still = 0, late = 0;
     uint64_t prof[16] = {}, prof_n[16] = {}; // (IMOQ_INTERP_PROFILE: replay time by command)
     std::unordered_set<uint32_t> alt_tags; // records this frame has strips between for (Cmd::ALT)
+    std::vector<Ctx> ctxs;          // cur's strips' contexts and states (interp_keep_state)
+    std::vector<gpu::State> states;
     bool alt_drawing = false;
 } g_ip;
+
+bool interp_replaying()
+{
+    return g_ip.replaying;
+}
+
+bool interp_state(Ctx& c, gpu::State& s)
+{
+    if (!g_ip.replaying || g_ip.alt_drawing || g_ip.next == 0) {
+        return false;
+    }
+    size_t i = g_ip.next - 1; // (interp_strip counted this strip)
+    if (i >= g_ip.states.size()) {
+        return false;
+    }
+    const gpu::State& k = g_ip.states[i];
+    if (k.tme && !k.from_target && (!k.tex_key || !gpu::has_texture(k.tex_key))) {
+        return false; // (its texture isn't on the GPU any more: resolved again)
+    }
+    c = g_ip.ctxs[i];
+    s = k;
+    s.texels = nullptr;
+    return true;
+}
+
+void interp_keep_state(const Ctx& c, const gpu::State& s)
+{
+    if (g_ip.recording && !g_ip.replaying && g_ip.ctxs.size() < g_ip.cur.key.size()) {
+        g_ip.ctxs.resize(g_ip.cur.key.size() - 1);
+        g_ip.states.resize(g_ip.cur.key.size() - 1);
+        g_ip.ctxs.push_back(c);
+        g_ip.states.push_back(s);
+    }
+}
 
 bool interp_on()
 {
@@ -4177,9 +4227,17 @@ void interp_finish()
         }
         static const float max_move = 48.0f * 16.0f; // (1/16 pixel: 48 pixels in a frame at most)
         static const float max_bend = 6.0f * 16.0f;  // (a vertex's move apart from the strip's)
+        // A key found once in each frame pairs for certain (a character's parts: limbs bend as they
+        // animate): any bend, up to 128 pixels; repeated keys keep the limits.
+        std::unordered_map<uint64_t, uint32_t> cur_count;
+        for (size_t i = 0; i < g_ip.cur.key.size(); i++) {
+            cur_count[g_ip.cur.key[i] ^ (static_cast<uint64_t>(g_ip.cur.n[i]) << 48)]++;
+        }
+        static const float unique_move = 128.0f * 16.0f;
         g_ip.match.assign(g_ip.cur.key.size(), -1);
         for (size_t i = 0; i < g_ip.cur.key.size(); i++) {
-            auto it = avail.find(g_ip.cur.key[i] ^ (static_cast<uint64_t>(g_ip.cur.n[i]) << 48));
+            uint64_t k = g_ip.cur.key[i] ^ (static_cast<uint64_t>(g_ip.cur.n[i]) << 48);
+            auto it = avail.find(k);
             if (it == avail.end()) {
                 continue;
             }
@@ -4187,8 +4245,9 @@ void interp_finish()
             uint32_t n = g_ip.cur.n[i];
             float cx, cy;
             centre(a, n, cx, cy);
+            bool unique = it->second.size() == 1 && cur_count[k] == 1;
             Cand* best = nullptr;
-            float best_d = max_move * max_move;
+            float best_d = unique ? unique_move * unique_move : max_move * max_move;
             for (Cand& c : it->second) {
                 float dx = c.cx - cx, dy = c.cy - cy, d = dx * dx + dy * dy;
                 if (!c.used && d <= best_d) {
@@ -4202,7 +4261,7 @@ void interp_finish()
             const DirectVertex* b = g_ip.prev.v.data() + g_ip.prev.off[static_cast<size_t>(best->i)];
             float mx = cx - best->cx, my = cy - best->cy;
             bool whole = true;
-            for (uint32_t j = 0; j < n && whole; j++) {
+            for (uint32_t j = 0; j < n && whole && !unique; j++) {
                 whole = std::fabs((a[j].x - b[j].x) - mx) <= max_bend && std::fabs((a[j].y - b[j].y) - my) <= max_bend;
             }
             if (whole) {
@@ -4268,7 +4327,8 @@ void interp_finish()
                     }
                     g_ip.prof[k] = g_ip.prof_n[k] = 0;
                 }
-                ps2_log("[interp] replay per frame:%s", line.c_str());
+                ps2_log("[interp] replay per frame:%s; strips' state %.1f ms", line.c_str(), g_replay_state_ticks * ps2::perf::tsc_ns() / 1e6 / 60);
+                g_replay_state_ticks = 0;
             }
             queue_gpu_display(false, true); // (goes first; the frame, held, after it)
         }
@@ -4282,6 +4342,8 @@ void interp_finish()
     }
     std::swap(g_ip.prev, g_ip.cur);
     g_ip.cur.clear();
+    g_ip.ctxs.clear();
+    g_ip.states.clear();
     g_ip.alt_tags.clear();
     interp_recycle();
     gpu::publish_display();
