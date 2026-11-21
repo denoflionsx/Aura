@@ -96,11 +96,24 @@ static_assert(sizeof(HMeshVertex) == 32, "two quadwords");
 struct HMeshHead {
     float prev[4][4], cur[4][4];
     float fog[4]; // min, max, B, A (fogB + w * fogA, clamped)
-    int64_t prim; // PRIM (the type made triangles when drawn)
+    int64_t prim; // PRIM (the type made triangles when drawn); < 0: PRIM as the GS has it
     uint64_t n;
+    int64_t skinned; // 1: SMeshVertex, not HMeshVertex (draw_smesh); the matrices unused
+    int64_t pad;
 };
 static_assert(sizeof(HMeshHead) % 16 == 0, "quadwords");
 void draw_hmesh(uint32_t tag, const HMeshHead& head, const HMeshVertex* v);
+// A skinned model's strip the same way (draw_smesh): each vertex's position in clip space as the
+// frame before drew it and as this one does (its bones moved it between), blended at the fraction,
+// then clipped and divided as a static mesh's; FOG as the GS has it (the model's, one value).
+struct SMeshVertex {
+    float prev[4], cur[4];
+    float s, t, qb;
+    uint8_t r, g, b, a, adc, pad[3];
+    float pad2[3];
+};
+static_assert(sizeof(SMeshVertex) == 64, "four quadwords");
+void draw_smesh(uint32_t tag, const HMeshHead& head, const SMeshVertex* v);
 
 bool identity_uploads();
 void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const std::vector<uint32_t>> data);

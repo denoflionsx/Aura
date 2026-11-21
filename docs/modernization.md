@@ -168,8 +168,24 @@ before going on with the whole conversion.
    the display's refresh between fields (`host::present_until`, the display's rate read each
    second, `IMOQ_DISPLAY_HZ` to force one) and shows the newest frame that's due. A replayed strip
    marks what it writes once, by its box (6.3 -> 0.2 ms of state, 4.9 -> 3.7 ms of strips).
+   *Skinned models at the record level:* a character's blocks (`mc03m`, one bone; `mc03b`,
+   blended) keep each vertex's position in clip space as the program computes it (local-screen
+   times the bone, or times the blended position: what it divides by w). A model, from its
+   `mc03_SetParam`, pairs with the frame before's that has the same bone count and the same first
+   block (its vertex count and texture coordinates), the origin nearest on the screen within 128
+   pixels, then block k with block k; a paired block that moved goes to the GS as `draw_smesh`,
+   both frames' positions per vertex, its own strips tagged, and the replay blends the positions
+   in clip space, clips at the near plane and divides, as a static mesh's matrices. Colours are
+   the frame's own, FOG the model's as the GS has it. In a town walking and turning, 99.6% of the
+   blocks pair and the frames between show Kite whole (so did screen-space blending on this walk:
+   what changes is a model cut by the near plane, and models whose strips repeat, now paired by
+   model rather than by screen distance); the GS thread's time the same within noise. Found on the way: a block's
+   tag carries no PRIM, so the replay took the type from the PRIM register as it stood, not always
+   a strip, and cut some blocks into triangle lists (shards); a skinned block is drawn as a strip.
+   `IMOQ_SKIN_INTERP=0` blends them in screen space again, `IMOQ_SKIN_CHECK=1` compares the kept
+   positions with the program's output.
    Next: a replay at the GPU level (the frame's draw lists kept, positions blended in the vertex
-   shader) for 180 Hz's five; skinned models' bone matrices.
+   shader) for 180 Hz's five.
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
    subsystem at a time, each diffed against the old path.
@@ -386,24 +402,25 @@ before going on with the whole conversion.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.
-   *Where it stands:* audio is already a native synthesizer (`port/ps2/audio.cpp`: the HD/BD
-   banks' PS-ADPCM, the SQ sequencer, streams and cutscene PCM) behind thin RPC handlers
+   *Where it stands (done, 2026-11-21):* every part is in, below; what's left of the IOP (audio's
+   addressing) goes with milestone 9. Audio is already a native synthesizer (`port/ps2/audio.cpp`:
+   the HD/BD banks' PS-ADPCM, the SQ sequencer, streams and cutscene PCM) behind thin RPC handlers
    (`sound_rpc.cpp`); what remains of the IOP is addressing (banks by IOP/SPU address, SIF calls),
-   left for milestone 9. Saves are already a folder of files (one per save).
-   *Saves:* a save file keeps the PS2's layout (0x8530 bytes, the characters' name pointers 4
-   bytes each), so the port's saves and a PS2's are the same files. Native pointers had made the
-   game's ccSaveData wider (34,312 bytes): saves written that way were read back skewed elsewhere,
-   and a PCSX2 save loaded into them crashed the game (a garbage party member). The game now packs
-   and unpacks it on the way to and from the card (`PC_SaveDataPack`/`Unpack` in sdmng.cpp, also
-   the quick start and the debug save), its checksum the PS2's over the file's bytes (a PCSX2
-   card's agrees). Saves already written wide are converted the first time the game looks at the
-   card, their checksums with them, the originals kept in `memcard-backup/<time>-wide/`.
-   `--import-saves FILE` copies the game's folder in from a PCSX2 memory card (`.ps2`, its file
-   system read: the superblock, the indirect FAT, 512-byte pages with or without ECC), a `.psu`
-   or a folder, moving the saves already there to `memcard-backup/<time>/`; `--export-saves
-   FILE.psu` writes them out for PCSX2's memory card manager or a PS2 (`memcard_files.cpp`).
-   Tested on the user's PCSX2 cards: twelve saves imported, slot 1 loaded, a debug save written
-   and loaded again; a blank card is reported as one.
+   left for milestone 9.
+   *Saves:* a save file keeps the PS2's layout (0x8530 bytes, the characters' name pointers 4 bytes
+   each), so the port's saves and a PS2's are the same files. Native pointers had made the game's
+   ccSaveData wider (34,312 bytes): saves written that way were read back skewed elsewhere, and a
+   PCSX2 save loaded into them crashed the game (a garbage party member). The game now packs and
+   unpacks it on the way to and from the card (`PC_SaveDataPack`/`Unpack` in sdmng.cpp, also the
+   quick start and the debug save), its checksum the PS2's over the file's bytes (a PCSX2 card's
+   agrees). Saves already written wide are converted the first time the game looks at the card,
+   their checksums with them, the originals kept in `memcard-backup/<time>-wide/`. `--import-saves
+   FILE` copies the game's folder in from a PCSX2 memory card (`.ps2`, its file system read: the
+   superblock, the indirect FAT, 512-byte pages with or without ECC), a `.psu` or a folder, moving
+   the saves already there to `memcard-backup/<time>/`; `--export-saves FILE.psu` writes them out
+   for PCSX2's memory card manager or a PS2 (`memcard_files.cpp`). Tested on the user's PCSX2
+   cards: twelve saves imported, slot 1 loaded, a debug save written and loaded again; a blank card
+   is reported as one.
    *Movies (`port/ps2/movie.cpp`):* the port plays them itself, in place of the game's PS2
    player (its IPU decoding through DMA channel 4, its vblank handler's GS image transfers, its
    sound sent to the IOP): `ccDecodeMpeg` starts the port's player and waits, stopping it when

@@ -1218,6 +1218,8 @@ void mul_matrix(uint32_t a, uint32_t b)
     }
 }
 
+void skin_set_param(); // (interpolated frames for skinned models, below)
+
 // mc03_SetParam: the light colors times 2, the ambient and t times 128, clipMin/clipMax and the
 // fog row into VF13-VF15.
 bool prog_set_param(uint32_t)
@@ -1239,7 +1241,234 @@ bool prog_set_param(uint32_t)
         VF(11)[c] = mul(VF(11)[c], 2.0f);
     }
     vu.i_reg = 2.0f;
+    skin_set_param();
     return true;
+}
+
+// ---- Interpolated frames for skinned models (milestone 4) ----
+//
+// A skinned model's packet starts with mc03_SetParam (its local-screen matrix, its bone count);
+// each block after it is a strip. Per block the vertices' positions in clip space are kept (local-
+// screen times the bone, or times the blended position, times the vertex: what the program divides
+// by w); a model pairs with the frame before's that has the same bone count and the same first
+// block (vertex count, texture coordinates), its origin nearest on the screen, and then block k with
+// block k. A paired block that moved is handed to the GS with both frames' positions
+// (gs::draw_smesh), its own strips tagged: the frames between blend the positions in clip space and
+// clip at the near plane, as a static mesh's matrices are blended. Colours are this frame's.
+struct SkinBlock {
+    uint32_t n;
+    uint64_t key;
+    std::vector<float> clip; // 4 per vertex
+};
+struct SkinRec {
+    uint32_t obj;
+    float cx, cy;
+    bool centred;
+    bool used = false;
+    std::vector<SkinBlock> blocks;
+};
+std::vector<SkinRec> g_skin_prev, g_skin_cur;
+uint32_t g_skin_frame = 0;
+int g_skin_partner = -1;   // the current model's partner in g_skin_prev (-1: none, or not looked for)
+bool g_skin_looked = false;
+
+struct SkinCapture {
+    bool on = false;
+    uint32_t n = 0;
+    uint64_t key = 0;
+    int64_t prim = -1;
+    std::vector<float> clip;
+    std::vector<float> st; // s, t, qb per vertex
+};
+SkinCapture g_skc;
+const char* g_skc_prog = "";
+
+uint32_t render_frame_count(); // (PC_RenderFrame's count, below)
+
+bool skin_interp()
+{
+    static const bool off = [] {
+        const char* e = std::getenv("IMOQ_SKIN_INTERP");
+        return e && *e == '0';
+    }(); // (IMOQ_SKIN_INTERP=0: skinned models blend in screen space, as before)
+    return !off && gs::interp_records() && gs::direct_draws();
+}
+
+void skin_set_param()
+{
+    if (!skin_interp()) {
+        g_skin_cur.clear();
+        return;
+    }
+    uint32_t f = render_frame_count();
+    if (f != g_skin_frame) {
+        g_skin_frame = f;
+        g_skin_prev.swap(g_skin_cur);
+        g_skin_cur.clear();
+    }
+    SkinRec r;
+    std::memcpy(&r.obj, &vu_qw(19)[2], 4);
+    float m3[4];
+    std::memcpy(m3, vu_qw(3), 16);
+    r.centred = m3[3] > 1e-6f;
+    r.cx = r.centred ? m3[0] / m3[3] : 0.0f;
+    r.cy = r.centred ? m3[1] / m3[3] : 0.0f;
+    g_skin_cur.push_back(std::move(r));
+    g_skin_partner = -1;
+    g_skin_looked = false;
+}
+
+// Before a block's program draws: its vertices' clip-space positions (the matrix VF01-VF04 as the
+// program has it, `pos(k)` the vertex's position) and texture coordinates.
+template <typename Pos, typename St>
+void skin_begin(uint32_t top, uint32_t n, const float (*matrix)[4], Pos pos, St st)
+{
+    g_skc.on = false;
+    if (g_skin_cur.empty() || n < 3 || !skin_interp()) {
+        return;
+    }
+    g_skc.on = true;
+    g_skc.n = n;
+    const uint32_t* tag = vu_qw(top);
+    g_skc.prim = (tag[1] >> 14) & 1 ? static_cast<int64_t>((tag[1] >> 15) & 0x7ff) : -1;
+    g_skc.clip.resize(n * 4);
+    g_skc.st.resize(n * 3);
+    uint64_t key = 1469598103934665603ull ^ n;
+    float m[4][4];
+    std::memcpy(m, matrix, sizeof m);
+    for (uint32_t k = 0; k < n; k++) {
+        float p[3];
+        pos(k, p);
+        for (int c = 0; c < 4; c++) {
+            g_skc.clip[k * 4 + c] = m[0][c] * p[0] + m[1][c] * p[1] + m[2][c] * p[2] + m[3][c];
+        }
+        float* o = &g_skc.st[k * 3];
+        uint32_t raw[2];
+        st(k, o, raw);
+        key = (key ^ raw[0]) * 1099511628211ull;
+        key = (key ^ raw[1]) * 1099511628211ull;
+    }
+    g_skc.key = key;
+}
+
+// The block's strip sent (tagged), then, with a partner block that moved, its frames between.
+void skin_kick(uint32_t addr, uint32_t top)
+{
+    static uint32_t tag = 0x80000000u; // (apart from the static meshes' tags)
+    if (!g_skc.on) {
+        kick(addr);
+        return;
+    }
+    g_skc.on = false;
+    uint32_t my_tag = ++tag;
+    gs::set_strip_tag(my_tag);
+    kick(addr);
+    gs::set_strip_tag(0);
+    static const bool check = std::getenv("IMOQ_SKIN_CHECK") != nullptr;
+    if (check) {
+        // Debugging: the captured positions against what the program wrote (window coordinates x16).
+        int bad = 0;
+        float worst = 0;
+        for (uint32_t k = 0; k < g_skc.n; k++) {
+            const float* c = &g_skc.clip[k * 4];
+            const int32_t* xyz = reinterpret_cast<const int32_t*>(vu_qw(top + 1 + k * 3 + 2));
+            if (c[3] <= 1e-6f) {
+                continue;
+            }
+            float dx = c[0] / c[3] * 16.0f - static_cast<float>(xyz[0]);
+            float dy = c[1] / c[3] * 16.0f - static_cast<float>(xyz[1]);
+            float d = std::sqrt(dx * dx + dy * dy) / 16.0f;
+            worst = std::max(worst, d);
+            bad += d > 1.0f;
+        }
+        static int logged;
+        if (bad && logged < 40) {
+            logged++;
+            ps2_log("[native] skin check: block of %u vertices (prog %s), %d off by over a pixel, worst %.1f px", g_skc.n, g_skc_prog, bad, worst);
+        }
+    }
+    SkinRec& cur = g_skin_cur.back();
+    const size_t bi = cur.blocks.size();
+    if (bi == 0 && !g_skin_looked) {
+        g_skin_looked = true;
+        float best_d = 128.0f * 128.0f;
+        for (size_t i = 0; i < g_skin_prev.size(); i++) {
+            const SkinRec& r = g_skin_prev[i];
+            if (r.used || r.obj != cur.obj || r.blocks.empty() || r.blocks[0].n != g_skc.n || r.blocks[0].key != g_skc.key
+                || !r.centred || !cur.centred) {
+                continue;
+            }
+            float d = (r.cx - cur.cx) * (r.cx - cur.cx) + (r.cy - cur.cy) * (r.cy - cur.cy);
+            if (d <= best_d) {
+                best_d = d;
+                g_skin_partner = static_cast<int>(i);
+            }
+        }
+        if (g_skin_partner >= 0) {
+            g_skin_prev[g_skin_partner].used = true;
+        }
+    }
+    cur.blocks.push_back({ g_skc.n, g_skc.key, g_skc.clip });
+    static uint64_t why[4]; // sent, no partner, no matching block, still
+    static const bool why_log = std::getenv("IMOQ_HMESH_WHY") != nullptr;
+    auto note = [&](int k) {
+        why[k]++;
+        if (why_log && (why[0] + why[1] + why[2] + why[3]) % 20000 == 0) {
+            ps2_log("[native] skinned blocks for frames between: %llu sent, %llu no partner, %llu no matching block, %llu still",
+                (unsigned long long)why[0], (unsigned long long)why[1], (unsigned long long)why[2], (unsigned long long)why[3]);
+        }
+    };
+    if (g_skin_partner < 0) {
+        note(1);
+        return;
+    }
+    const SkinRec& prev = g_skin_prev[g_skin_partner];
+    if (bi >= prev.blocks.size() || prev.blocks[bi].n != g_skc.n || prev.blocks[bi].key != g_skc.key) {
+        note(2);
+        return;
+    }
+    const std::vector<float>& pc = prev.blocks[bi].clip;
+    if (std::memcmp(pc.data(), g_skc.clip.data(), pc.size() * 4) == 0) {
+        note(3);
+        return; // (still: between, it's drawn as it is)
+    }
+    note(0);
+    if (why_log) {
+        float worst = 0;
+        for (uint32_t k = 0; k < g_skc.n; k++) {
+            const float* a = &pc[k * 4];
+            const float* b = &g_skc.clip[k * 4];
+            if (a[3] > 1e-3f && b[3] > 1e-3f) {
+                float dx = a[0] / a[3] - b[0] / b[3], dy = a[1] / a[3] - b[1] / b[3];
+                worst = std::max(worst, dx * dx + dy * dy);
+            }
+        }
+        if (worst > 48.0f * 48.0f) {
+            ps2_log("[native] skinned block jumps %.0f px: frame %u, model %zu (bones %u) block %zu of %zu, %u vertices, partner model %d of %zu",
+                std::sqrt(worst), g_skin_frame, g_skin_cur.size() - 1, cur.obj, bi, prev.blocks.size(), g_skc.n, g_skin_partner, g_skin_prev.size());
+        }
+    }
+    static std::vector<gs::SMeshVertex> sv;
+    sv.resize(g_skc.n);
+    for (uint32_t k = 0; k < g_skc.n; k++) {
+        gs::SMeshVertex& o = sv[k];
+        std::memcpy(o.prev, &pc[k * 4], 16);
+        std::memcpy(o.cur, &g_skc.clip[k * 4], 16);
+        o.s = g_skc.st[k * 3];
+        o.t = g_skc.st[k * 3 + 1];
+        o.qb = g_skc.st[k * 3 + 2];
+        const uint32_t* col = vu_qw(top + 1 + k * 3 + 1); // (the program's output: ST, RGBA, XYZ)
+        const uint32_t* xyz = vu_qw(top + 1 + k * 3 + 2);
+        o.r = static_cast<uint8_t>(std::min<uint32_t>(col[0], 255));
+        o.g = static_cast<uint8_t>(std::min<uint32_t>(col[1], 255));
+        o.b = static_cast<uint8_t>(std::min<uint32_t>(col[2], 255));
+        o.a = static_cast<uint8_t>(std::min<uint32_t>(col[3], 255));
+        o.adc = static_cast<uint8_t>((xyz[3] >> 15) & 1);
+    }
+    gs::HMeshHead head {};
+    head.prim = g_skc.prim;
+    head.n = g_skc.n;
+    gs::draw_smesh(my_tag, head, sv.data());
 }
 
 bool bone_flag() // MTIR VI01, VF16y: the mc04 programs' case (not ported: the microcode runs)
@@ -1304,6 +1533,21 @@ bool prog_mc03m(uint32_t pc)
     }
     vi02 = static_cast<uint16_t>(vu_qw(top)[0]);
     const uint32_t n = vi02 & 0x7fff;
+    float ls_bone[4][4]; // (VF01-VF04: local-screen times the bone, as Draw0 left them)
+    for (int r = 0; r < 4; r++) {
+        std::memcpy(ls_bone[r], VF(1 + r), 16);
+    }
+    g_skc_prog = pc == kMc03mDraw0 ? "mc03m0" : "mc03m1";
+    skin_begin(top, n, ls_bone,
+        [&](uint32_t k, float* p) { std::memcpy(p, vu_qw(top + 1 + k * 3), 12); },
+        [&](uint32_t k, float* o, uint32_t* raw) {
+            const uint32_t* q = vu_qw(top + 1 + k * 3 + 2);
+            raw[0] = q[0];
+            raw[1] = q[1];
+            o[0] = itof(static_cast<int32_t>(q[0]), 1.0f / 4096.0f);
+            o[1] = itof(static_cast<int32_t>(q[1]), 1.0f / 4096.0f);
+            o[2] = fval(q[2]);
+        });
     vu.i_reg = 255.0f;
     uint16_t vi07 = vu.vi[7], vi08 = vu.vi[8], vi09 = vu.vi[9], vi01 = 0, vi06 = 0, flag = 0;
     float last_acc[4] = {};
@@ -1415,7 +1659,7 @@ bool prog_mc03m(uint32_t pc)
     if (pc == kMc03mDraw0) {
         vu.vi[15] = static_cast<uint16_t>((kMc03mDraw0 + 26 * 8) / 8); // the second BAL's return
     }
-    kick(top & (vu.data_qwc - 1));
+    skin_kick(top & (vu.data_qwc - 1), top);
     return true;
 }
 
@@ -1588,6 +1832,25 @@ bool prog_mc03b(uint32_t pc)
     }
     stq(18, static_cast<uint16_t>(vi04 - 2));
     // ---- pass 2 ----
+    {
+        // (pass 1 left each vertex's blended position in its third quadword; its ST is in the table)
+        const uint32_t st_at = static_cast<uint16_t>(ilw(top, 3) + top);
+        float ls[4][4]; // (pass 2 projects with local-screen, qw 0-3)
+        for (int r = 0; r < 4; r++) {
+            std::memcpy(ls[r], vu_qw(r), 16);
+        }
+        g_skc_prog = pc == kMc03bDraw0 ? "mc03b0" : "mc03b1";
+        skin_begin(top, ilw(top, 0) & 0x7fff, ls,
+            [&](uint32_t k, float* p) { std::memcpy(p, vu_qw(top + 1 + k * 3 + 2), 12); },
+            [&](uint32_t k, float* o, uint32_t* raw) {
+                const uint32_t* q = vu_qw(st_at + k);
+                raw[0] = q[0];
+                raw[1] = q[1];
+                o[0] = itof(static_cast<int32_t>(q[0]), 1.0f / 4096.0f);
+                o[1] = itof(static_cast<int32_t>(q[1]), 1.0f / 4096.0f);
+                o[2] = fval(q[2]);
+            });
+    }
     const uint16_t vi02 = static_cast<uint16_t>(top);
     uint16_t vi07 = vu.vi[7], vi08 = vu.vi[8], vi09 = vu.vi[9], vi06 = vu.vi[6], vi13 = vu.vi[13];
     ldq(24, vi02 + 2, 0xe);
@@ -1829,7 +2092,7 @@ bool prog_mc03b(uint32_t pc)
     vu.vi[11] = vi11b;
     vu.vi[12] = vi12;
     vu.vi[13] = vi13;
-    kick(vi02 & (vu.data_qwc - 1));
+    skin_kick(vi02 & (vu.data_qwc - 1), vi02);
     return true;
 }
 
@@ -3101,6 +3364,12 @@ struct RecSeen {
 };
 std::vector<RecSeen> g_rec_prev, g_rec_cur;
 std::atomic<uint32_t> g_render_frame { 0 };
+namespace {
+uint32_t render_frame_count()
+{
+    return g_render_frame.load(std::memory_order_acquire);
+}
+} // namespace
 uint32_t g_rec_frame = 0;
 
 void interp_frame_check()

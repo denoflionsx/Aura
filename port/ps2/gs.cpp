@@ -4418,9 +4418,15 @@ void hmesh_draw(const ParseCmd& c, float t)
     HMeshHead h;
     std::memcpy(&h, c.data.data(), sizeof h);
     const HMeshVertex* v = reinterpret_cast<const HMeshVertex*>(c.data.data() + hq * 2);
-    if (c.data.size() < (hq + h.n * 2) * 2) {
+    const SMeshVertex* sv = reinterpret_cast<const SMeshVertex*>(c.data.data() + hq * 2);
+    const size_t vq = h.skinned ? 4 : 2; // (quadwords a vertex)
+    if (c.data.size() < (hq + h.n * vq) * 2) {
         return;
     }
+    if (h.prim < 0) {
+        h.prim = static_cast<int64_t>(g_regs[R_PRIM] & 0x7ff); // (the model's material set it)
+    }
+    auto strip_break = [&](uint64_t i) { return h.skinned ? sv[i].adc : v[i].adc; };
     float M[4][4];
     for (int r = 0; r < 4; r++) {
         for (int k = 0; k < 4; k++) {
@@ -4433,6 +4439,15 @@ void hmesh_draw(const ParseCmd& c, float t)
     thread_local std::vector<CV> cv;
     cv.resize(h.n);
     for (uint64_t i = 0; i < h.n; i++) {
+        if (h.skinned) {
+            const SMeshVertex& p = sv[i];
+            float pos[4];
+            for (int k = 0; k < 4; k++) {
+                pos[k] = p.prev[k] + (p.cur[k] - p.prev[k]) * t;
+            }
+            cv[i] = { pos[0], pos[1], pos[2], pos[3], p.s, p.t, p.qb, static_cast<float>(p.r), static_cast<float>(p.g), static_cast<float>(p.b), static_cast<float>(p.a) };
+            continue;
+        }
         const HMeshVertex& p = v[i];
         float pos[4];
         for (int k = 0; k < 4; k++) {
@@ -4466,9 +4481,14 @@ void hmesh_draw(const ParseCmd& c, float t)
         d.g = static_cast<uint8_t>(std::clamp(a.g, 0.0f, 255.0f));
         d.b = static_cast<uint8_t>(std::clamp(a.b, 0.0f, 255.0f));
         d.a = static_cast<uint8_t>(std::clamp(a.a, 0.0f, 255.0f));
-        float fog = std::clamp(h.fog[2] + a.W * h.fog[3], h.fog[0], h.fog[1]);
-        d.f = static_cast<uint8_t>(std::clamp(fog, 0.0f, 255.0f));
-        d.given = 7;
+        if (h.skinned) {
+            d.given = 6; // (FOG as it stands)
+        }
+        else {
+            float fog = std::clamp(h.fog[2] + a.W * h.fog[3], h.fog[0], h.fog[1]);
+            d.f = static_cast<uint8_t>(std::clamp(fog, 0.0f, 255.0f));
+            d.given = 7;
+        }
         out.push_back(d);
     };
     auto tri = [&](const CV& a, const CV& b, const CV& d) {
@@ -4503,10 +4523,10 @@ void hmesh_draw(const ParseCmd& c, float t)
             emit(poly[k + 1]);
         }
     };
-    int type = static_cast<int>(h.prim & 7);
+    int type = h.skinned ? TRISTRIP : static_cast<int>(h.prim & 7); // (a skinned block is a strip, whatever PRIM holds now)
     if (type == TRISTRIP) {
         for (uint64_t i = 2; i < h.n; i++) {
-            if (!v[i].adc) {
+            if (!strip_break(i)) {
                 tri(cv[i - 2], cv[i - 1], cv[i]);
             }
         }
@@ -5044,6 +5064,27 @@ void draw_hmesh(uint32_t tag, const HMeshHead& head, const HMeshVertex* v)
     packed.resize((hq + head.n * 2) * 2);
     std::memcpy(packed.data(), &head, sizeof head);
     std::memcpy(packed.data() + hq * 2, v, head.n * sizeof(HMeshVertex));
+    parse_push(Cmd::HMESH, static_cast<int>(tag), 0, packed.data(), packed.size() / 2);
+}
+
+void draw_smesh(uint32_t tag, const HMeshHead& head, const SMeshVertex* v)
+{
+    if (sync_parse() || !head.n) {
+        return;
+    }
+    if (head.prim >= 0) {
+        int type = static_cast<int>(head.prim & 7);
+        if (type != TRISTRIP && type != TRIANGLE) {
+            return;
+        }
+    }
+    thread_local std::vector<uint64_t> packed;
+    const size_t hq = sizeof(HMeshHead) / 16;
+    packed.resize((hq + head.n * 4) * 2);
+    HMeshHead h = head;
+    h.skinned = 1;
+    std::memcpy(packed.data(), &h, sizeof h);
+    std::memcpy(packed.data() + hq * 2, v, head.n * sizeof(SMeshVertex));
     parse_push(Cmd::HMESH, static_cast<int>(tag), 0, packed.data(), packed.size() / 2);
 }
 
