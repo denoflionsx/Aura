@@ -15,7 +15,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <map>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace {
@@ -32,6 +35,98 @@ std::mutex g_mutex;
 uint32_t g_stream_lsn;
 bool g_streaming;
 
+// The asset overlay (docs/modernization.md, milestone 6; --assets DIR, IMOQ_ASSETS): files in a
+// folder read in place of the disc's, by path ("DATA/town/<name>" an entry of DATA.BIN's town
+// section, "STREAM/STR1.BIN" a whole file). Each file used gets sectors past the disc's end; reads
+// there come from it.
+std::string g_overlay;                      // its root ("" none)
+std::map<std::string, std::string> g_files; // lower-case path from the root ("data/town/x.ccs") -> the file
+struct Virt {
+    uint32_t lsn, sectors, size;
+    std::string path;
+    std::FILE* f = nullptr; // (opened at its first read, kept)
+};
+std::vector<Virt> g_virt;                   // by lsn
+std::map<std::string, size_t> g_virt_by;    // lower-case path -> g_virt index
+uint32_t g_virt_next = 0;                   // the next free sector (0: not placed yet)
+
+std::string lower_path(std::string p)
+{
+    for (char& c : p) {
+        c = c == '\\' ? '/' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    size_t v = p.find(';');
+    if (v != std::string::npos) {
+        p.resize(v); // (an ISO version, ";1")
+    }
+    size_t b = p.find_first_not_of('/');
+    return b == std::string::npos ? std::string() : p.substr(b);
+}
+
+// The overlay file at `rel` given sectors (first use) and where they are; false if there's none.
+bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
+{
+    if (g_overlay.empty()) {
+        return false;
+    }
+    std::string key = lower_path(rel);
+    auto f = g_files.find(key);
+    if (f == g_files.end()) {
+        return false;
+    }
+    auto v = g_virt_by.find(key);
+    if (v == g_virt_by.end()) {
+        std::error_code ec;
+        uint64_t bytes = std::filesystem::file_size(f->second, ec);
+        if (ec || bytes > 0xFFFFFFFFull) {
+            return false;
+        }
+        if (!g_virt_next) {
+            g_virt_next = (std::max<uint32_t>(g_sector_count, 1) + 0xFFFF) & ~0xFFFFu; // (a round number past the disc)
+        }
+        Virt nv { g_virt_next, static_cast<uint32_t>((bytes + kSectorSize - 1) / kSectorSize), static_cast<uint32_t>(bytes), f->second };
+        g_virt_next += std::max<uint32_t>(nv.sectors, 1) + 16;
+        g_virt.push_back(nv);
+        v = g_virt_by.emplace(key, g_virt.size() - 1).first;
+        ps2_log("[cdvd] overlay: %s for %s", f->second.c_str(), key.c_str());
+    }
+    *lsn = g_virt[v->second].lsn;
+    *size = g_virt[v->second].size;
+    return true;
+}
+
+// Sectors past the disc from the overlay's files (zeros where none is).
+bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
+{
+    uint8_t* out = static_cast<uint8_t*>(dst);
+    std::memset(out, 0, static_cast<size_t>(count) * kSectorSize);
+    for (const Virt& v : g_virt) {
+        if (lsn + count <= v.lsn || lsn >= v.lsn + v.sectors) {
+            continue;
+        }
+        uint32_t first = std::max(lsn, v.lsn);
+        uint32_t last = std::min(lsn + count, v.lsn + v.sectors);
+        uint64_t from = static_cast<uint64_t>(first - v.lsn) * kSectorSize;
+        uint64_t bytes = std::min<uint64_t>(static_cast<uint64_t>(last - first) * kSectorSize, v.size - from);
+        Virt& w = const_cast<Virt&>(v);
+        if (!w.f) {
+            w.f = std::fopen(w.path.c_str(), "rb");
+        }
+        if (w.f) {
+#ifdef _WIN32
+            _fseeki64(w.f, static_cast<long long>(from), SEEK_SET);
+#else
+            fseeko(w.f, static_cast<off_t>(from), SEEK_SET);
+#endif
+            size_t got = std::fread(out + static_cast<size_t>(first - lsn) * kSectorSize, 1, static_cast<size_t>(bytes), w.f);
+            if (got != bytes) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 uint32_t le32(const uint8_t* p)
 {
     return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24);
@@ -39,6 +134,9 @@ uint32_t le32(const uint8_t* p)
 
 bool read_locked(uint32_t lsn, uint32_t count, void* dst)
 {
+    if (g_virt_next && lsn >= g_sector_count) {
+        return read_virtual(lsn, count, dst);
+    }
     if (!g_iso || lsn + count > g_sector_count) {
         return false;
     }
@@ -157,6 +255,9 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
 {
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (overlay_locked(path, lsn, size)) {
+        return true; // (a whole file the overlay replaces or adds)
+    }
     if (!g_iso) {
         return false;
     }
@@ -307,6 +408,34 @@ int sceCdStStop(void)
 
 namespace ps2 {
 
+bool cdvd_overlay_open(const std::string& dir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) {
+        ps2_log("[cdvd] no overlay folder %s", dir.c_str());
+        return false;
+    }
+    g_overlay = dir;
+    g_files.clear();
+    for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_regular_file(ec)) {
+            std::string rel = std::filesystem::relative(it->path(), dir, ec).generic_string();
+            g_files[lower_path(rel)] = it->path().string();
+        }
+    }
+    ps2_log("[cdvd] overlay %s: %zu files", dir.c_str(), g_files.size());
+    return true;
+}
+
+bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return overlay_locked(rel, lsn, size);
+}
+
 std::string cdvd_boot_file()
 {
     uint32_t lsn = 0, size = 0;
@@ -333,3 +462,87 @@ std::string cdvd_boot_file()
 }
 
 } // namespace ps2
+
+// ---- the asset overlay, for game code (pc_files.h) ----
+
+namespace {
+
+// "cdrom0:\\DATA\\town.bin" + "x.ccs" -> "DATA/town/x.ccs"
+std::string entry_path(const char* category_path, const char* name)
+{
+    std::string c = category_path ? category_path : "";
+    size_t colon = c.find(':');
+    if (colon != std::string::npos) {
+        c = c.substr(colon + 1);
+    }
+    for (char& ch : c) {
+        ch = ch == '\\' ? '/' : ch;
+    }
+    while (!c.empty() && c.front() == '/') {
+        c.erase(c.begin());
+    }
+    size_t dot = c.rfind('.');
+    if (dot != std::string::npos && c.find('/', dot) == std::string::npos) {
+        c.resize(dot);
+    }
+    return c + "/" + (name ? name : "");
+}
+
+} // namespace
+
+#include "pc_files.h"
+
+extern "C" int PC_DataOverride(const char* category_path, const char* name, unsigned int* lsn, unsigned int* size, int* flag)
+{
+    ps2::HostAllocScope host_alloc; // (called on a game thread: the path's string not in the game's heap,
+                                    // which moved where the game's own blocks went and its timing with them)
+    uint32_t l = 0, sz = 0;
+    if (!ps2::cdvd_overlay(entry_path(category_path, name).c_str(), &l, &sz) || !sz) {
+        return 0;
+    }
+    // gzip (1f 8b): DATA.BIN's flag is the decompressed size, gzip's trailer has it
+    uint8_t first[2048], last[2048];
+    int f = 0;
+    if (ps2::cdvd_read_sectors(l, 1, first) && first[0] == 0x1f && first[1] == 0x8b && sz >= 18) {
+        uint32_t end = sz - 4;
+        if (ps2::cdvd_read_sectors(l + end / 2048, 1, last)) {
+            uint32_t o = end % 2048;
+            uint8_t b[4];
+            for (int k = 0; k < 4; k++) {
+                uint32_t at = o + static_cast<uint32_t>(k);
+                if (at < 2048) {
+                    b[k] = last[at];
+                }
+                else {
+                    uint8_t next[2048];
+                    ps2::cdvd_read_sectors(l + end / 2048 + 1, 1, next);
+                    b[k] = next[at - 2048];
+                }
+            }
+            f = static_cast<int>(b[0] | (b[1] << 8) | (b[2] << 16) | (static_cast<uint32_t>(b[3]) << 24));
+        }
+    }
+    *lsn = l;
+    *size = sz;
+    *flag = f;
+    return 1;
+}
+
+extern "C" int PC_ExtractEntry(const char* dir, const char* category_path, const char* name, unsigned int lsn, unsigned int size)
+{
+    ps2::HostAllocScope host_alloc;
+    std::filesystem::path out = std::filesystem::path(dir) / entry_path(category_path, name);
+    std::error_code ec;
+    std::filesystem::create_directories(out.parent_path(), ec);
+    std::vector<uint8_t> data(static_cast<size_t>((size + 2047) / 2048) * 2048);
+    if (!data.empty() && !ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(data.size() / 2048), data.data())) {
+        return 0;
+    }
+    std::FILE* f = std::fopen(out.string().c_str(), "wb");
+    if (!f) {
+        return 0;
+    }
+    bool ok = std::fwrite(data.data(), 1, size, f) == size;
+    std::fclose(f);
+    return ok ? 1 : 0;
+}

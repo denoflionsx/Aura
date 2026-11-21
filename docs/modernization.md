@@ -386,6 +386,24 @@ before going on with the whole conversion.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.
+   *Where it stands:* audio is already a native synthesizer (`port/ps2/audio.cpp`: the HD/BD
+   banks' PS-ADPCM, the SQ sequencer, streams and cutscene PCM) behind thin RPC handlers
+   (`sound_rpc.cpp`); what remains of the IOP is addressing (banks by IOP/SPU address, SIF calls),
+   left for milestone 9. Saves are already a folder of files (one per save); movies decode through
+   FFmpeg into GS uploads.
+   *The asset overlay (`--assets DIR`, `IMOQ_ASSETS`):* files in a folder read in place of the
+   disc's. Nearly everything the game loads is an entry of DATA.BIN, named in the game's tables by
+   section (cmn, town, field, pc, npc, enemy, ...) and name, so the overlay mirrors that:
+   `DIR/DATA/<section>/<name>` replaces an entry (gzipped or plain: gzip's magic decides, its
+   trailer gives the size the tables record), `DIR/STREAM/STR1.BIN` a whole file. An overlay file
+   gets sectors past the disc's end and is read as the disc is (`cdvd_overlay`, the loader's hook
+   in `filelib.cpp`, `PC_DataOverride`), so the game's streaming and decompression are unchanged.
+   `--extract-data DIR` writes every entry as the disc has it (1,023 entries, 132 MB). The five
+   scenarios with every entry from the overlay: the same as from the disc, every frame and
+   screenshot (decompressed entries load too, but being larger they take longer to read, and a
+   scripted run's timing moves with them). Found on the way: the hook's path string was allocated
+   in the game's heap (a runtime call on a game thread needs `HostAllocScope`), which moved the
+   game's own blocks and a dungeon gimmick's spawn by a frame.
 7. **Assets converted.** A converter run on the user's disc (nothing distributed): models,
    skeletons and animations to glTF, textures to PNG/KTX2 (palettes kept for recolouring), rooms
    and fields to scenes, audio and movies to modern formats; the game's resource lookups served

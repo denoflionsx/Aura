@@ -4,6 +4,10 @@
 #include "string.h"
 #include "source/datatbl.h"
 #include "source/filelib.h"
+#ifdef PC_PORT
+#include "pc_files.h"
+static FILEDATA g_overlayFD; // (an overlay entry's size and flag in its table entry's place)
+#endif
 #include "source/loaddisp.h"
 #include "system/cdvd.h"
 #include "system/font.h"
@@ -654,6 +658,23 @@ static void ccFileListLoad(void* data)
             else {
                 fdata = searchFname(&sceneFileList[i]);
                 ofsSect = ccCd->fpData.lsn + (cateCDOfsTbl[sceneFileList[i].category] >> 11) + (fdata->ofs + 0x7FF) / 0x800;
+#ifdef PC_PORT
+                {
+                    // The asset overlay (pc_files.h): the entry from a folder, its size and flag
+                    // as the file has them.
+                    unsigned int lsn;
+                    unsigned int size;
+                    int flag;
+                    if (PC_DataOverride(categoryPathTbl[sceneFileList[i].category], sceneFileList[i].name, &lsn, &size, &flag)) {
+                        g_overlayFD = *fdata;
+                        g_overlayFD.ofs = 0;
+                        g_overlayFD.size = (int)size;
+                        g_overlayFD.flag = flag;
+                        fdata = &g_overlayFD;
+                        ofsSect = lsn;
+                    }
+                }
+#endif
                 ccCd->StInit();
             }
 
@@ -845,3 +866,26 @@ static int loadCheck()
 
     return 0;
 }
+
+#ifdef PC_PORT
+// --extract-data DIR (pc_files.h): every DATA.BIN entry written out as the disc has it, by section.
+extern "C" int PC_ExtractData(const char* dir)
+{
+    sceCdlFILE fp;
+    int c;
+    int n;
+    FILEDATA* fd;
+
+    n = 0;
+    if (!sceCdSearchFile(&fp, "\\DATA\\DATA.BIN;1")) {
+        return 0;
+    }
+    for (c = 0; c < 19; c++) {
+        for (fd = categoryFDTbl[c]; fd->fn[0] && strcmp(fd->fn, "NULL"); fd++) { // (a table ends at an empty name)
+            unsigned int lsn = fp.lsn + (unsigned int)(cateCDOfsTbl[c] >> 11) + (unsigned int)((fd->ofs + 0x7FF) / 0x800);
+            n += PC_ExtractEntry(dir, categoryPathTbl[c], fd->fn, lsn, (unsigned int)fd->size);
+        }
+    }
+    return n;
+}
+#endif

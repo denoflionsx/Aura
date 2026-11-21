@@ -15,6 +15,13 @@ bool cdvd_read_sectors(uint32_t lsn, uint32_t count, void* dst);
 // Looks up "\\DIR\\FILE.EXT;1" style paths (case-insensitive, version optional).
 bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size);
 
+// The asset overlay (milestone 6): a folder whose files are read in place of the disc's, by path
+// from the disc's root ("STREAM/STR1.BIN"), or an archive entry's ("DATA/town/<name>": DATA.BIN's
+// sections as folders, PC_DataOverride). cdvd_find finds them first; cdvd_overlay gives an
+// overlay file's sectors (past the disc's end, read from the file), false if there's none.
+bool cdvd_overlay_open(const std::string& dir);
+bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size);
+
 // The disc's boot executable, from SYSTEM.CNF's BOOT2 line ("SLUS_202.67"); empty if none.
 std::string cdvd_boot_file();
 

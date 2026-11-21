@@ -51,10 +51,16 @@ extern "C" double g_syncv_ms;
 
 namespace {
 
+#ifdef IMOQ_BUILD_GAME
+extern "C" int PC_ExtractData(const char* dir); // game/src/source/filelib.cpp
+#endif
+
 struct Args {
     std::string iso;
     long frames = -1; // stop after N frames (automated runs)
     std::string gs_replay; // render a GS capture and exit
+    std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
+    std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
     host::Options host;
 };
 
@@ -69,6 +75,9 @@ void usage(const char* exe)
         "                 renderer in progress, docs/modernization.md) ($IMOQ_GS_BACKEND)\n"
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
         "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4 ($IMOQ_GPU_SCALE)\n"
+        "  --assets DIR   files read in place of the disc's: DIR/DATA/<section>/<name> an entry of\n"
+        "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
+        "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
@@ -143,6 +152,13 @@ bool parse(int argc, char** argv, Args& args)
 #else
             setenv(name, v, 1);
 #endif
+        }
+        else if (a == "--assets" || a == "--extract-data") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            (a == "--assets" ? args.assets : args.extract_data) = v;
         }
         else if (a == "--interp") {
             // Read by the GS (gs.cpp's interpolated frames: the GPU renderer, presenting).
@@ -295,7 +311,22 @@ int main(int argc, char** argv)
     if (std::getenv("IMOQ_VIF_SELFTEST")) {
         return ps2::vif::unpack_selftest() ? 1 : 0;
     }
-    if (!ps2::cdvd_open(args.iso)) {
+    if (args.assets.empty() && std::getenv("IMOQ_ASSETS")) {
+        args.assets = std::getenv("IMOQ_ASSETS");
+    }
+    bool disc = ps2::cdvd_open(args.iso);
+    if (disc && !args.assets.empty()) {
+        ps2::cdvd_overlay_open(args.assets);
+    }
+#ifdef IMOQ_BUILD_GAME
+    if (disc && !args.extract_data.empty()) {
+        int n = PC_ExtractData(args.extract_data.c_str());
+        ps2_log("[host] wrote %d DATA.BIN entries to %s", n, args.extract_data.c_str());
+        host::shutdown();
+        return n > 0 ? 0 : 1;
+    }
+#endif
+    if (!disc) {
 #ifdef IMOQ_BUILD_GAME
         ps2_log("[host] the game needs your disc image: pass --iso or set IMOQ_ISO");
         host::shutdown();
