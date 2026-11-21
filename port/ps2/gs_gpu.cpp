@@ -43,7 +43,11 @@ bool stats(Stats&)
 {
     return false;
 }
-bool queue_display(const DisplayCompose&, const uint64_t*, bool)
+bool queue_display(const DisplayCompose&, const uint64_t*, bool, bool)
+{
+    return false;
+}
+bool display_behind()
 {
     return false;
 }
@@ -1713,6 +1717,7 @@ struct DisplaySlot {
     uint64_t seq = 0;
     bool held = false;                    // the host is presenting it (g_display_m)
     bool shown = false;                   // presented at least once (g_display_m)
+    bool interp = false;                  // an interpolated frame (milestone 4)
 };
 DisplaySlot g_slots[6];
 uint64_t g_display_seq;
@@ -1727,9 +1732,18 @@ bool slot_busy(int i)
     return g_slots[i].held || g_held_slot == i || std::find(g_present.begin(), g_present.end(), i) != g_present.end();
 }
 
-// Into the present queue: frames not yet shown give way to it, unless it follows them.
-void present_push(int i, bool after)
+// Into the present queue. A frame drawn by the game: frames not yet shown give way to it (the newest
+// wins), unless it follows them (after: the frame an interpolated one leads to). An interpolated
+// frame never displaces a drawn one: when one still waits to be shown, it is dropped (false).
+bool present_push(int i, bool after, bool interp)
 {
+    if (interp) {
+        for (int k : g_present) {
+            if (!g_slots[k].shown && !g_slots[k].interp) {
+                return false;
+            }
+        }
+    }
     if (!after) {
         while (g_present.size() > 1 && !g_slots[g_present.back()].shown) {
             g_present.pop_back();
@@ -1739,10 +1753,12 @@ void present_push(int i, bool after)
         }
     }
     g_slots[i].shown = false;
+    g_slots[i].interp = interp;
     g_present.push_back(i);
     while (g_present.size() > 4) {
         g_present.pop_front();
     }
+    return true;
 }
 DisplayFrame g_display_latest; // the newest finished download (g_display_m)
 std::atomic<bool> g_presenting;
@@ -1788,7 +1804,7 @@ void collect_display(bool wait_all)
 
 } // namespace
 
-bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold)
+bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, bool interp)
 {
     ps2::HostAllocScope host_alloc;
     Timed timed_(5);
@@ -1916,7 +1932,7 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold)
                 g_held_slot = static_cast<int>(slot - g_slots);
             }
             else {
-                present_push(static_cast<int>(slot - g_slots), false);
+                present_push(static_cast<int>(slot - g_slots), false, interp);
             }
         }
     }
@@ -1973,7 +1989,7 @@ void publish_display()
 {
     std::lock_guard<std::mutex> lk(g_display_m);
     if (g_held_slot >= 0) {
-        present_push(g_held_slot, true);
+        present_push(g_held_slot, true, false);
         g_held_slot = -1;
     }
 }
@@ -1981,6 +1997,17 @@ void publish_display()
 bool presenting()
 {
     return g_presenting.load(std::memory_order_relaxed);
+}
+
+bool display_behind()
+{
+    std::lock_guard<std::mutex> lk(g_display_m);
+    for (int k : g_present) {
+        if (!g_slots[k].shown && !g_slots[k].interp) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void release_display(const DisplayImage& img)

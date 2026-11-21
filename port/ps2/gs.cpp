@@ -2810,7 +2810,7 @@ std::mutex g_snap_m;
 
 namespace {
 bool gpu_display_async(); // (read_display)
-bool queue_gpu_display(bool hold = false);
+bool queue_gpu_display(bool hold = false, bool interp = false);
 } // namespace
 
 namespace {
@@ -3983,6 +3983,8 @@ struct Interp {
     std::vector<DirectVertex> tmp;
     uint64_t frames = 0, strips = 0, matched = 0;
     int fields = 0; // the fields the pending frame took
+    uint64_t still = 0, late = 0;
+    uint64_t prof[16] = {}, prof_n[16] = {}; // (IMOQ_INTERP_PROFILE: replay time by command)
 } g_ip;
 
 bool interp_on()
@@ -4040,6 +4042,7 @@ const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
 
 void parse_run(ParseCmd& c);
 void parse_run_now(ParseCmd& c);
+void interp_recycle();
 
 std::atomic<bool> g_ip_pending { false }; // a swap's frame held, its interpolated frame to come (vsync() asks)
 
@@ -4069,44 +4072,129 @@ void interp_finish()
     }
     g_ip_pending = false;
     if (g_ip.recording && g_ip.have_start && g_ip.fields >= 2 && !g_ip.cmds.empty() && !g_ip.prev.key.empty()) {
-        // Partners: each strip with the next unused one of the frame before with its key.
-        std::unordered_map<uint64_t, std::vector<int32_t>> avail;
-        for (size_t i = g_ip.prev.key.size(); i-- > 0;) {
-            avail[g_ip.prev.key[i]].push_back(static_cast<int32_t>(i));
+        // Partners: among the frame before's strips with its key and vertex count, the nearest
+        // (by the centre of its vertices), and only one that moved as a whole and not too far: a
+        // field repeats its meshes (the same texture, the same coordinates) in an order that
+        // changes as the camera moves, and a strip paired with another copy flew across the screen.
+        auto centre = [](const DirectVertex* v, uint32_t n, float& cx, float& cy) {
+            double sx = 0, sy = 0;
+            for (uint32_t j = 0; j < n; j++) {
+                sx += v[j].x;
+                sy += v[j].y;
+            }
+            cx = static_cast<float>(sx / n);
+            cy = static_cast<float>(sy / n);
+        };
+        struct Cand {
+            int32_t i;
+            float cx, cy;
+            bool used;
+        };
+        std::unordered_map<uint64_t, std::vector<Cand>> avail;
+        for (size_t i = 0; i < g_ip.prev.key.size(); i++) {
+            Cand c { static_cast<int32_t>(i), 0, 0, false };
+            centre(g_ip.prev.v.data() + g_ip.prev.off[i], g_ip.prev.n[i], c.cx, c.cy);
+            avail[g_ip.prev.key[i] ^ (static_cast<uint64_t>(g_ip.prev.n[i]) << 48)].push_back(c);
         }
+        static const float max_move = 48.0f * 16.0f; // (1/16 pixel: 48 pixels in a frame at most)
+        static const float max_bend = 6.0f * 16.0f;  // (a vertex's move apart from the strip's)
         g_ip.match.assign(g_ip.cur.key.size(), -1);
         for (size_t i = 0; i < g_ip.cur.key.size(); i++) {
-            auto it = avail.find(g_ip.cur.key[i]);
-            if (it != avail.end() && !it->second.empty()) {
-                int32_t m = it->second.back();
-                it->second.pop_back();
-                if (g_ip.prev.n[static_cast<size_t>(m)] == g_ip.cur.n[i]) {
-                    g_ip.match[i] = m;
-                    g_ip.matched++;
+            auto it = avail.find(g_ip.cur.key[i] ^ (static_cast<uint64_t>(g_ip.cur.n[i]) << 48));
+            if (it == avail.end()) {
+                continue;
+            }
+            const DirectVertex* a = g_ip.cur.v.data() + g_ip.cur.off[i];
+            uint32_t n = g_ip.cur.n[i];
+            float cx, cy;
+            centre(a, n, cx, cy);
+            Cand* best = nullptr;
+            float best_d = max_move * max_move;
+            for (Cand& c : it->second) {
+                float dx = c.cx - cx, dy = c.cy - cy, d = dx * dx + dy * dy;
+                if (!c.used && d <= best_d) {
+                    best = &c;
+                    best_d = d;
                 }
+            }
+            if (!best) {
+                continue;
+            }
+            const DirectVertex* b = g_ip.prev.v.data() + g_ip.prev.off[static_cast<size_t>(best->i)];
+            float mx = cx - best->cx, my = cy - best->cy;
+            bool whole = true;
+            for (uint32_t j = 0; j < n && whole; j++) {
+                whole = std::fabs((a[j].x - b[j].x) - mx) <= max_bend && std::fabs((a[j].y - b[j].y) - my) <= max_bend;
+            }
+            if (whole) {
+                best->used = true;
+                g_ip.match[i] = best->i;
+                g_ip.matched++;
             }
         }
         g_ip.strips += g_ip.cur.key.size();
+        // Nothing matched moved: the image between is this frame's (strips not matched, and the 2D,
+        // are drawn as they are either way), so it isn't drawn.
+        bool moved = false;
+        for (size_t i = 0; i < g_ip.match.size() && !moved; i++) {
+            if (g_ip.match[i] < 0) {
+                continue;
+            }
+            const DirectVertex* a = g_ip.cur.v.data() + g_ip.cur.off[i];
+            const DirectVertex* b = g_ip.prev.v.data() + g_ip.prev.off[static_cast<size_t>(g_ip.match[i])];
+            for (uint32_t j = 0; j < g_ip.cur.n[i] && !moved; j++) {
+                moved = a[j].x != b[j].x || a[j].y != b[j].y || a[j].z != b[j].z;
+            }
+        }
+        if (!moved) {
+            g_ip.still++;
+        }
+        else if (gpu::display_behind()) {
+            moved = false; // (the frame before still waits to be shown: one between would come late)
+            g_ip.late++;
+        }
         FrameRegs end;
         end.save();
         g_ip.start.load();
-        g_ip.replaying = true;
-        g_ip.next = 0;
-        for (ParseCmd& c : g_ip.cmds) {
-            parse_run(c);
+        if (moved) {
+            g_ip.replaying = true;
+            g_ip.next = 0;
+            static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
+            for (ParseCmd& c : g_ip.cmds) {
+                uint64_t t0 = prof ? __rdtsc() : 0;
+                parse_run(c);
+                if (prof) {
+                    g_ip.prof[static_cast<int>(c.type) & 15] += __rdtsc() - t0;
+                    g_ip.prof_n[static_cast<int>(c.type) & 15]++;
+                }
+            }
+            g_ip.replaying = false;
+            if (prof && g_ip.frames % 60 == 59) {
+                static const char* names[] = { "path", "path end", "kick begin", "kick data", "priv", "capture", "snapshot", "direct", "upload", "finish" };
+                std::string line;
+                for (int k = 0; k < 10; k++) {
+                    if (g_ip.prof_n[k]) {
+                        char b[96];
+                        std::snprintf(b, sizeof b, " %s %.1f ms (%llu)", names[k], g_ip.prof[k] * ps2::perf::tsc_ns() / 1e6 / 60, static_cast<unsigned long long>(g_ip.prof_n[k] / 60));
+                        line += b;
+                    }
+                    g_ip.prof[k] = g_ip.prof_n[k] = 0;
+                }
+                ps2_log("[interp] replay per frame:%s", line.c_str());
+            }
+            queue_gpu_display(false, true); // (goes first; the frame, held, after it)
         }
-        g_ip.replaying = false;
-        queue_gpu_display(false); // (goes first; the frame, held, after it)
         end.load();
         if (++g_ip.frames % 60 == 0) {
-            ps2_log("[interp] %llu frames interpolated; strips matched %.1f%%", static_cast<unsigned long long>(g_ip.frames),
-                100.0 * static_cast<double>(g_ip.matched) / static_cast<double>(std::max<uint64_t>(1, g_ip.strips)));
-            g_ip.matched = g_ip.strips = 0;
+            ps2_log("[interp] %llu frames; strips matched %.1f%%; of the last 60, %llu still and %llu late (not drawn)", static_cast<unsigned long long>(g_ip.frames),
+                100.0 * static_cast<double>(g_ip.matched) / static_cast<double>(std::max<uint64_t>(1, g_ip.strips)), static_cast<unsigned long long>(g_ip.still),
+                static_cast<unsigned long long>(g_ip.late));
+            g_ip.matched = g_ip.strips = g_ip.still = g_ip.late = 0;
         }
     }
     std::swap(g_ip.prev, g_ip.cur);
     g_ip.cur.clear();
-    g_ip.cmds.clear();
+    interp_recycle();
     gpu::publish_display();
     g_ip.start.save();
     g_ip.have_start = true;
@@ -4127,13 +4215,27 @@ void parse_run(ParseCmd& c)
         case Cmd::KICK_DATA:
         case Cmd::DIRECT:
         case Cmd::VUPLOAD:
-            g_ip.cmds.push_back(ParseCmd { c.type, c.arg, c.value, c.data, c.blob });
-            break;
+            parse_run_now(c);
+            g_ip.cmds.push_back(std::move(c)); // (kept: the worker recycles nothing of it)
+            return;
         default:
             break;
         }
     }
     parse_run_now(c);
+}
+
+// A kept frame's commands done with: their buffers back to the parse queue's pool.
+void interp_recycle()
+{
+    std::lock_guard<std::mutex> lk(g_parse_m);
+    for (ParseCmd& c : g_ip.cmds) {
+        if (c.data.capacity() && c.data.capacity() <= kParseRecycleWords && g_parse_free.size() < kParseRecycleMax) {
+            c.data.clear();
+            g_parse_free.push_back(std::move(c.data));
+        }
+    }
+    g_ip.cmds.clear();
 }
 
 void parse_run_now(ParseCmd& c)
@@ -4215,10 +4317,11 @@ void parse_worker()
         g_parse_busy = true;
         lk.unlock();
         uint64_t busy0 = __rdtsc();
+        size_t qw = c.data.size() / 2; // (before: an interpolated frame's record takes the data)
         parse_run(c);
         ps2::perf::add(ps2::perf::counters().parse_busy_ns, static_cast<uint64_t>((__rdtsc() - busy0) * ps2::perf::tsc_ns()));
         lk.lock();
-        g_parse_queued_qw -= c.data.size() / 2;
+        g_parse_queued_qw -= qw;
         // Small buffers are recycled (most commands are XGKICK packets of a few KB); a big one
         // (an image upload) is freed, as is anything beyond a bounded pool: a recycled vector
         // keeps its largest capacity, so an unbounded pool would grow with every scene.
@@ -4969,7 +5072,7 @@ int display_regions(const uint64_t* priv, gpu::DisplayRegion* out, int* at, int*
 }
 
 // What the read-out shows (read_display's merge of the circuits), for the GPU to compose.
-bool queue_gpu_display(bool hold)
+bool queue_gpu_display(bool hold, bool interp)
 {
     gpu::DisplayRegion regions[2];
     int at[3], ox[3] = {}, oy[3] = {};
@@ -5005,7 +5108,7 @@ bool queue_gpu_display(bool hold)
     dc.slbg = bits(pmode, 7, 1);
     dc.alp = static_cast<int>(bits(pmode, 8, 8));
     dc.bg = static_cast<uint32_t>(g_priv[BGCOLOR] & 0xffffff);
-    return gpu::queue_display(dc, g_priv, hold);
+    return gpu::queue_display(dc, g_priv, hold, interp);
 }
 
 uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)

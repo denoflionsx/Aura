@@ -128,7 +128,10 @@ struct DisplayCompose {
     uint32_t bg;              // 0xBBGGRR
 };
 // hold: composed but not presented until publish_display (an interpolated frame goes first).
-bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold = false);
+// interp: an interpolated frame (it never displaces a frame the game drew that waits to be shown).
+bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold = false, bool interp = false);
+// A frame the game drew is still waiting to be shown (an interpolated one now would be late).
+bool display_behind();
 void publish_display();
 bool presenting();
 struct DisplayFrame {
