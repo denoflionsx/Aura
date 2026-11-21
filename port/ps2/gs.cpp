@@ -1609,6 +1609,7 @@ std::deque<PendingPages> g_pending;
 constexpr size_t kMaxQueued = 256;
 std::atomic<int> g_vsyncs_since_submit { 0 };
 std::atomic<int> g_vsyncs_since_swap { 0 }; // (the GPU drawing alone: a game that stopped swapping)
+int g_frame_vsyncs; // the fields the frame just swapped took (milestone 4: interpolated frames)
 uint64_t g_display_job; // batch that draws the frame on display (0: none pending)
 double g_wait_ms;       // time callers spent waiting for the rasterizer, for dump_stats
 
@@ -2619,6 +2620,10 @@ int g_direct_len;
 
 // A strip's vertices drawn as the GS would draw them from XYZ2/XYZ3 writes, with the context
 // resolved once (the registers don't change within the strip).
+// Interpolated frames (milestone 4): a strip as drawn (recorded), or replayed with its positions
+// between the frame before's and this one's (the vertices to draw instead, or v).
+const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type);
+
 void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
 {
     if (prim >= 0) {
@@ -2627,6 +2632,7 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
     if (!n) {
         return;
     }
+    v = interp_strip(v, n, static_cast<int>(bits(g_regs[R_PRIM], 0, 3)));
     GpuTimed timed_;
     int type = static_cast<int>(bits(g_regs[R_PRIM], 0, 3));
     bool tri = type == TRIANGLE || type == TRISTRIP || type == TRIFAN;
@@ -2804,7 +2810,11 @@ std::mutex g_snap_m;
 
 namespace {
 bool gpu_display_async(); // (read_display)
-bool queue_gpu_display();
+bool queue_gpu_display(bool hold = false);
+} // namespace
+
+namespace {
+bool interp_swap(); // (milestone 4: true when the frame's publishing waits for its interpolated frame)
 } // namespace
 
 void queue_display_snapshot()
@@ -2813,10 +2823,14 @@ void queue_display_snapshot()
     if (off) {
         return;
     }
-    if (gpu_display_async() && queue_gpu_display()) {
-        // (the GPU composes the displayed frame.) The batch's operations (the frame's deferred
-        // uploads into memory) land now: nothing else submits it while the CPU rasterizer is off,
-        // so they piled up for the whole run.
+    if (gpu_display_async() && queue_gpu_display(true)) {
+        // (the GPU composes the displayed frame, held back while an interpolated frame between the
+        // one before and it is drawn and composed to go first.) The batch's operations (the
+        // frame's deferred uploads into memory) land now: nothing else submits it while the CPU
+        // rasterizer is off, so they piled up for the whole run.
+        if (!interp_swap()) {
+            gpu::publish_display();
+        }
         submit_batch();
         return;
     }
@@ -2899,6 +2913,7 @@ void write_priv_now(int reg, uint64_t value)
         __atomic_store_n(&g_priv[reg], value, __ATOMIC_RELAXED); // CSR is also set by vsync() without the lock
     }
     if (swap) {
+        g_frame_vsyncs = g_vsyncs_since_swap;
         g_vsyncs_since_swap = 0;
         queue_display_snapshot();
     }
@@ -3870,7 +3885,7 @@ bool gif_kick_step_now(uint32_t qwc)
 // queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
 namespace {
 
-enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD };
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD, INTERP_FINISH };
 struct ParseCmd {
     Cmd type;
     int arg = 0;      // path, or privileged register
@@ -3899,7 +3914,229 @@ int g_parse_idle_waiters = 0;    // parse_drain callers
 bool g_parse_started = false;
 constexpr size_t kParseMaxQw = 2u << 20; // 32 MiB queued at most
 
+// ---- Interpolated frames (docs/modernization.md, milestone 4) ----
+// The game draws a frame every other field (30 fps in the field and battles). With --interp
+// (IMOQ_INTERP=1) and the GPU renderer presenting, each such frame's GS commands (everything
+// between two buffer swaps) are kept, and at the swap, after the frame is composed for display,
+// they run again from the GS state the frame started from with every strip drawn directly placed
+// halfway between where it was the frame before and where it is now (strips matched by a key: the
+// primitive, its vertex count, its texture and texture coordinates). That image is shown at the
+// field in between, the frame itself at the next: motion at 60 fps, a field later.
+struct FrameRegs {
+    uint64_t regs[0x100];
+    GifPath paths[4];
+    Vertex queue[3];
+    int queue_len;
+    float q, packed_q;
+    int cur_path;
+    DirectVertex dqueue[2];
+    int dlen;
+    std::vector<uint8_t> unit;
+    void save()
+    {
+        std::memcpy(regs, g_regs, sizeof regs);
+        std::memcpy(paths, g_paths, sizeof paths);
+        std::memcpy(queue, g_queue, sizeof queue);
+        queue_len = g_queue_len;
+        q = g_q;
+        packed_q = g_packed_q;
+        cur_path = g_cur_path;
+        std::memcpy(dqueue, g_direct_queue, sizeof dqueue);
+        dlen = g_direct_len;
+        save_unit_state(unit);
+    }
+    void load() const
+    {
+        std::memcpy(g_regs, regs, sizeof regs);
+        std::memcpy(g_paths, paths, sizeof paths);
+        std::memcpy(g_queue, queue, sizeof queue);
+        g_queue_len = queue_len;
+        g_q = q;
+        g_packed_q = packed_q;
+        g_cur_path = cur_path;
+        std::memcpy(g_direct_queue, dqueue, sizeof dqueue);
+        g_direct_len = dlen;
+        load_unit_state(unit);
+    }
+};
+
+struct Interp {
+    bool recording = false; // keeping this frame's commands and strips
+    bool replaying = false;
+    bool have_start = false;
+    FrameRegs start; // the GS state at the frame's start (the swap before)
+    std::vector<ParseCmd> cmds;
+    struct Strips {
+        std::vector<uint64_t> key;
+        std::vector<uint32_t> off, n;
+        std::vector<DirectVertex> v;
+        void clear()
+        {
+            key.clear();
+            off.clear();
+            n.clear();
+            v.clear();
+        }
+    } cur, prev;
+    std::vector<int32_t> match; // cur's strip i: prev's partner, or -1
+    size_t next = 0;            // replaying: cur's strip being drawn
+    std::vector<DirectVertex> tmp;
+    uint64_t frames = 0, strips = 0, matched = 0;
+    int fields = 0; // the fields the pending frame took
+} g_ip;
+
+bool interp_on()
+{
+    static const bool on = [] {
+        const char* e = std::getenv("IMOQ_INTERP");
+        return e && *e && *e != '0';
+    }();
+    return on;
+}
+
+uint64_t strip_key(int type, const DirectVertex* v, size_t n)
+{
+    auto q = [](float a, float b) { return static_cast<int64_t>(std::lround(b != 0.0f ? a / b * 4096.0f : a * 4096.0f)); };
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto mix = [&](uint64_t x) { h = (h ^ x) * 0x100000001b3ull; };
+    mix(static_cast<uint64_t>(type));
+    mix(n);
+    uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE];
+    mix(g_regs[R_TEX0_1 + static_cast<int>(bits(attr, 9, 1))] & 0x3fffffffffull); // (the strip's context's)
+    for (size_t i : { size_t(0), n / 2, n - 1 }) {
+        mix(static_cast<uint64_t>(q(v[i].s, v[i].q)));
+        mix(static_cast<uint64_t>(q(v[i].t, v[i].q)));
+    }
+    return h;
+}
+
+const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
+{
+    if (g_ip.replaying) {
+        size_t i = g_ip.next++;
+        int32_t m = i < g_ip.match.size() ? g_ip.match[i] : -1;
+        if (m < 0) {
+            return v;
+        }
+        const DirectVertex* p = g_ip.prev.v.data() + g_ip.prev.off[static_cast<size_t>(m)];
+        g_ip.tmp.assign(v, v + n);
+        static const float shift = std::getenv("IMOQ_INTERP_SHIFT") ? 1024.0f : 0.0f; // (debugging: the replayed strips 64 pixels to the right)
+        for (size_t j = 0; j < n; j++) {
+            DirectVertex& d = g_ip.tmp[j];
+            d.x = 0.5f * (p[j].x + d.x) + shift;
+            d.y = 0.5f * (p[j].y + d.y);
+            d.z = 0.5f * (p[j].z + d.z);
+        }
+        return g_ip.tmp.data();
+    }
+    if (g_ip.recording) {
+        g_ip.cur.key.push_back(strip_key(type, v, n));
+        g_ip.cur.off.push_back(static_cast<uint32_t>(g_ip.cur.v.size()));
+        g_ip.cur.n.push_back(static_cast<uint32_t>(n));
+        g_ip.cur.v.insert(g_ip.cur.v.end(), v, v + n);
+    }
+    return v;
+}
+
+void parse_run(ParseCmd& c);
+void parse_run_now(ParseCmd& c);
+
+std::atomic<bool> g_ip_pending { false }; // a swap's frame held, its interpolated frame to come (vsync() asks)
+
+// At a buffer swap (the frame composed, held): the interpolation made pending, until the next frame's
+// first command or the next field (interp_finish). The game writes both read circuits' DISPFB at a
+// swap, each a swap here: the frame composed again at the second, the one it shows.
+bool interp_swap()
+{
+    static const bool headless = std::getenv("IMOQ_INTERP_HEADLESS") != nullptr; // (measuring: the replays without a window)
+    if (!interp_on() || !(gpu::presenting() || headless)) {
+        g_ip.recording = false;
+        return false;
+    }
+    if (!g_ip_pending) {
+        g_ip.fields = g_frame_vsyncs;
+    }
+    g_ip_pending = true;
+    return true;
+}
+
+// The pending interpolated frame drawn and composed to go before the held frame, when the frame
+// took two fields or more and the one before was kept; then the frame published.
+void interp_finish()
+{
+    if (!g_ip_pending) {
+        return;
+    }
+    g_ip_pending = false;
+    if (g_ip.recording && g_ip.have_start && g_ip.fields >= 2 && !g_ip.cmds.empty() && !g_ip.prev.key.empty()) {
+        // Partners: each strip with the next unused one of the frame before with its key.
+        std::unordered_map<uint64_t, std::vector<int32_t>> avail;
+        for (size_t i = g_ip.prev.key.size(); i-- > 0;) {
+            avail[g_ip.prev.key[i]].push_back(static_cast<int32_t>(i));
+        }
+        g_ip.match.assign(g_ip.cur.key.size(), -1);
+        for (size_t i = 0; i < g_ip.cur.key.size(); i++) {
+            auto it = avail.find(g_ip.cur.key[i]);
+            if (it != avail.end() && !it->second.empty()) {
+                int32_t m = it->second.back();
+                it->second.pop_back();
+                if (g_ip.prev.n[static_cast<size_t>(m)] == g_ip.cur.n[i]) {
+                    g_ip.match[i] = m;
+                    g_ip.matched++;
+                }
+            }
+        }
+        g_ip.strips += g_ip.cur.key.size();
+        FrameRegs end;
+        end.save();
+        g_ip.start.load();
+        g_ip.replaying = true;
+        g_ip.next = 0;
+        for (ParseCmd& c : g_ip.cmds) {
+            parse_run(c);
+        }
+        g_ip.replaying = false;
+        queue_gpu_display(false); // (goes first; the frame, held, after it)
+        end.load();
+        if (++g_ip.frames % 60 == 0) {
+            ps2_log("[interp] %llu frames interpolated; strips matched %.1f%%", static_cast<unsigned long long>(g_ip.frames),
+                100.0 * static_cast<double>(g_ip.matched) / static_cast<double>(std::max<uint64_t>(1, g_ip.strips)));
+            g_ip.matched = g_ip.strips = 0;
+        }
+    }
+    std::swap(g_ip.prev, g_ip.cur);
+    g_ip.cur.clear();
+    g_ip.cmds.clear();
+    gpu::publish_display();
+    g_ip.start.save();
+    g_ip.have_start = true;
+    g_ip.recording = true;
+}
+
 void parse_run(ParseCmd& c)
+{
+    if (g_ip_pending && c.type != Cmd::PRIV) {
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        interp_finish(); // (the next frame starts)
+    }
+    if (g_ip.recording && !g_ip.replaying) {
+        switch (c.type) {
+        case Cmd::PATH:
+        case Cmd::PATH_END:
+        case Cmd::KICK_BEGIN:
+        case Cmd::KICK_DATA:
+        case Cmd::DIRECT:
+        case Cmd::VUPLOAD:
+            g_ip.cmds.push_back(ParseCmd { c.type, c.arg, c.value, c.data, c.blob });
+            break;
+        default:
+            break;
+        }
+    }
+    parse_run_now(c);
+}
+
+void parse_run_now(ParseCmd& c)
 {
     switch (c.type) {
     case Cmd::PATH:
@@ -3943,6 +4180,8 @@ void parse_run(ParseCmd& c)
         queue_display_snapshot();
         break;
     }
+    case Cmd::INTERP_FINISH:
+        break; // (parse_run finished the pending frame)
     case Cmd::CAPTURE_VSYNC: {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
@@ -4073,7 +4312,7 @@ void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t 
             buf = std::move(st.free.back());
             st.free.pop_back();
         }
-        ParseCmd c { type, arg, value, std::move(buf) };
+        ParseCmd c { type, arg, value, std::move(buf), {} };
         if (data && qwc) {
             c.data.assign(data, data + qwc * 2);
         }
@@ -4093,7 +4332,7 @@ void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t 
         g_parse_space_cv.wait(lk, [&] { return g_parse_queued_qw == 0 || g_parse_queued_qw + qwc <= kParseMaxQw; });
         g_parse_space_waiters--;
     }
-    ParseCmd c { type, arg, value, parse_buffer(lk) };
+    ParseCmd c { type, arg, value, parse_buffer(lk), {} };
     if (data && qwc) {
         c.data.assign(data, data + qwc * 2);
     }
@@ -4629,6 +4868,9 @@ void vsync()
     }
     // The GPU drawing alone, a game that doesn't swap buffers (a loading screen) gets its
     // drawing shown through a snapshot each field: GS memory lacks it.
+    if (g_ip_pending && !sync_parse() && !g_replaying) {
+        parse_push(Cmd::INTERP_FINISH, 0, 0, nullptr, 0); // (a frame held for its interpolated one: not past this field)
+    }
     int since_swap = ++g_vsyncs_since_swap;
     if (gpu::active() && gpu::raster_off() && since_swap >= 4 && since_swap % 2 == 0) {
         if (sync_parse() || g_replaying) {
@@ -4727,7 +4969,7 @@ int display_regions(const uint64_t* priv, gpu::DisplayRegion* out, int* at, int*
 }
 
 // What the read-out shows (read_display's merge of the circuits), for the GPU to compose.
-bool queue_gpu_display()
+bool queue_gpu_display(bool hold)
 {
     gpu::DisplayRegion regions[2];
     int at[3], ox[3] = {}, oy[3] = {};
@@ -4763,7 +5005,7 @@ bool queue_gpu_display()
     dc.slbg = bits(pmode, 7, 1);
     dc.alp = static_cast<int>(bits(pmode, 8, 8));
     dc.bg = static_cast<uint32_t>(g_priv[BGCOLOR] & 0xffffff);
-    return gpu::queue_display(dc, g_priv);
+    return gpu::queue_display(dc, g_priv, hold);
 }
 
 uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)

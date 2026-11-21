@@ -118,6 +118,27 @@ before going on with the whole conversion.
      faster in a deterministic run; in normal mode the movies, the title, a town, the dungeon, the
      event and a new game make the same progress as milestone 2. Windows runs the same way.
 4. **Time apart from the refresh rate.** A fixed simulation tick with interpolated rendering.
+   *Plan:* the game already runs on a fixed tick: `ccSystem::Ctrl` ends each frame by waiting
+   `frameRate` fields (2 in the field and battles, 1 in menus) and swapping. Only about 35 places
+   scale by the frame rate; the field's logic steps a fixed amount each frame, so the tick can't
+   simply go to 60 Hz. Rendering is interpolated instead, at the level every 3D draw now passes
+   through: `gs::draw_strip` (static, clipped, lit and skinned meshes, effects, shadows). Strips
+   are matched between consecutive frames by a key (the primitive, its vertex count, its
+   context's texture, its texture coordinates divided by Q, which stay a mesh's as it moves):
+   97-100% match in the event and a town (the rest are strips whose texture coordinates change,
+   animated water, drawn where they are).
+   *Built (`--interp`, `IMOQ_INTERP=1`; the GPU renderer presenting):* the GS thread keeps each
+   frame's commands (everything between two buffer swaps) and its strips; at the swap the frame
+   is composed and held, and when the next frame's first command comes (or the next field) the
+   commands run again from the GS state the frame started from (registers, the GIF paths, the
+   vertex queues, the CLUT and a transfer in progress), every matched strip halfway between where
+   it was and where it is. That image is composed and presented first, the held frame at the next
+   field (the host presents from a queue: each frame at least once, in order): 60 fps motion for
+   the 30 fps game, a field later. A frame drawn in one field (menus) isn't interpolated. The 2D
+   (sprites, the HUD) and anything not a strip are drawn as they are. The cost: the frame's GS work
+   twice (a town on Windows: the GS thread 336 -> 653 ms a second, still 30 game fps).
+   Next: a cheaper replay (only what the display needs), higher refresh rates (several frames
+   between two), and interpolation where the matching misses (2D effects in 3D).
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
    subsystem at a time, each diffed against the old path.

@@ -69,6 +69,8 @@ void usage(const char* exe)
         "                 renderer in progress, docs/modernization.md) ($IMOQ_GS_BACKEND)\n"
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
         "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4 ($IMOQ_GPU_SCALE)\n"
+        "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
+        "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
         "                 ($IMOQ_HUD_SCALE)\n"
@@ -140,6 +142,14 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s(name, v);
 #else
             setenv(name, v, 1);
+#endif
+        }
+        else if (a == "--interp") {
+            // Read by the GS (gs.cpp's interpolated frames: the GPU renderer, presenting).
+#ifdef _WIN32
+            _putenv_s("IMOQ_INTERP", "1");
+#else
+            setenv("IMOQ_INTERP", "1", 1);
 #endif
         }
         else if (a == "--widescreen") {

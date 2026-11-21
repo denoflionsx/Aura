@@ -762,6 +762,36 @@ void save_memory_state(std::FILE* f)
     std::fwrite(&g_trx, sizeof(g_trx), 1, f);
 }
 
+void save_unit_state(std::vector<uint8_t>& out)
+{
+    out.resize(sizeof(g_clut) + sizeof(g_clut_hash) + sizeof(g_trx) + 2 * sizeof(uint32_t));
+    uint8_t* p = out.data();
+    std::memcpy(p, g_clut, sizeof(g_clut));
+    p += sizeof(g_clut);
+    std::memcpy(p, &g_clut_hash, sizeof(g_clut_hash));
+    p += sizeof(g_clut_hash);
+    std::memcpy(p, &g_trx, sizeof(g_trx));
+    p += sizeof(g_trx);
+    std::memcpy(p, &g_cbp0, sizeof(uint32_t));
+    std::memcpy(p + 4, &g_cbp1, sizeof(uint32_t));
+}
+
+void load_unit_state(const std::vector<uint8_t>& in)
+{
+    if (in.size() != sizeof(g_clut) + sizeof(g_clut_hash) + sizeof(g_trx) + 2 * sizeof(uint32_t)) {
+        return;
+    }
+    const uint8_t* p = in.data();
+    std::memcpy(g_clut, p, sizeof(g_clut));
+    p += sizeof(g_clut);
+    std::memcpy(&g_clut_hash, p, sizeof(g_clut_hash));
+    p += sizeof(g_clut_hash);
+    std::memcpy(&g_trx, p, sizeof(g_trx));
+    p += sizeof(g_trx);
+    std::memcpy(&g_cbp0, p, sizeof(uint32_t));
+    std::memcpy(&g_cbp1, p + 4, sizeof(uint32_t));
+}
+
 bool load_memory_state(std::FILE* f)
 {
     bool ok = std::fread(g_vram, sizeof(g_vram), 1, f) == 1;

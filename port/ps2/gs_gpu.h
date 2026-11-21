@@ -127,7 +127,10 @@ struct DisplayCompose {
     int alp;
     uint32_t bg;              // 0xBBGGRR
 };
-bool queue_display(const DisplayCompose& c, const uint64_t* priv);
+// hold: composed but not presented until publish_display (an interpolated frame goes first).
+bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold = false);
+void publish_display();
+bool presenting();
 struct DisplayFrame {
     std::vector<uint32_t> px; // w x h, A8B8G8R8, alpha 255
     int w = 0, h = 0;         // at the GPU's scale

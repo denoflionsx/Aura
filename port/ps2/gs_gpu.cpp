@@ -5,6 +5,8 @@
 #include "ps2/ps2_log.h"
 
 #include <atomic>
+#include <algorithm>
+#include <deque>
 #include <mutex>
 #include <chrono>
 #include <cmath>
@@ -41,7 +43,14 @@ bool stats(Stats&)
 {
     return false;
 }
-bool queue_display(const DisplayCompose&, const uint64_t*)
+bool queue_display(const DisplayCompose&, const uint64_t*, bool)
+{
+    return false;
+}
+void publish_display()
+{
+}
+bool presenting()
 {
     return false;
 }
@@ -1703,11 +1712,38 @@ struct DisplaySlot {
     uint64_t priv[0x80] = {};
     uint64_t seq = 0;
     bool held = false;                    // the host is presenting it (g_display_m)
+    bool shown = false;                   // presented at least once (g_display_m)
 };
-DisplaySlot g_slots[3];
+DisplaySlot g_slots[6];
 uint64_t g_display_seq;
-std::mutex g_display_m;        // the slots' held flags, g_composed, g_display_latest
-int g_composed = -1;           // the newest composed slot the host may present (g_display_m)
+std::mutex g_display_m;        // the slots' flags, g_present, g_held_slot, g_display_latest
+// What the host presents, in order (g_display_m): the front one until a later one comes, each at
+// least once (an interpolated frame, then the frame it leads to: milestone 4).
+std::deque<int> g_present;
+int g_held_slot = -1;          // composed, published later (publish_display)
+
+bool slot_busy(int i)
+{
+    return g_slots[i].held || g_held_slot == i || std::find(g_present.begin(), g_present.end(), i) != g_present.end();
+}
+
+// Into the present queue: frames not yet shown give way to it, unless it follows them.
+void present_push(int i, bool after)
+{
+    if (!after) {
+        while (g_present.size() > 1 && !g_slots[g_present.back()].shown) {
+            g_present.pop_back();
+        }
+        if (g_present.size() == 1 && !g_slots[g_present.front()].shown) {
+            g_present.pop_back();
+        }
+    }
+    g_slots[i].shown = false;
+    g_present.push_back(i);
+    while (g_present.size() > 4) {
+        g_present.pop_front();
+    }
+}
 DisplayFrame g_display_latest; // the newest finished download (g_display_m)
 std::atomic<bool> g_presenting;
 
@@ -1752,7 +1788,7 @@ void collect_display(bool wait_all)
 
 } // namespace
 
-bool queue_display(const DisplayCompose& c, const uint64_t* priv)
+bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold)
 {
     ps2::HostAllocScope host_alloc;
     Timed timed_(5);
@@ -1790,12 +1826,9 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv)
         }
         std::lock_guard<std::mutex> lk(g_display_m);
         for (DisplaySlot& s : g_slots) {
-            if (!s.held && !s.fence && (!slot || s.seq < slot->seq)) {
+            if (!slot_busy(static_cast<int>(&s - g_slots)) && !s.fence && (!slot || s.seq < slot->seq)) {
                 slot = &s;
             }
-        }
-        if (slot && g_composed == static_cast<int>(slot - g_slots)) {
-            g_composed = -1; // (being drawn over: not presentable meanwhile)
         }
     }
     if (!slot) {
@@ -1879,7 +1912,12 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv)
         std::memcpy(slot->priv, priv, sizeof(slot->priv));
         slot->seq = ++g_display_seq;
         if (!download) {
-            g_composed = static_cast<int>(slot - g_slots);
+            if (hold) {
+                g_held_slot = static_cast<int>(slot - g_slots);
+            }
+            else {
+                present_push(static_cast<int>(slot - g_slots), false);
+            }
         }
     }
     frame_done();
@@ -1917,13 +1955,32 @@ std::recursive_mutex& record_lock()
 bool acquire_display(DisplayImage& out)
 {
     std::lock_guard<std::mutex> lk(g_display_m);
-    if (g_composed < 0) {
+    while (g_present.size() > 1 && g_slots[g_present.front()].shown) {
+        g_present.pop_front();
+    }
+    if (g_present.empty()) {
         return false;
     }
-    DisplaySlot& s = g_slots[g_composed];
+    int i = g_present.front();
+    DisplaySlot& s = g_slots[i];
     s.held = true;
-    out = { s.tex, s.w, s.h, s.seq, g_composed };
+    s.shown = true;
+    out = { s.tex, s.w, s.h, s.seq, i };
     return true;
+}
+
+void publish_display()
+{
+    std::lock_guard<std::mutex> lk(g_display_m);
+    if (g_held_slot >= 0) {
+        present_push(g_held_slot, true);
+        g_held_slot = -1;
+    }
+}
+
+bool presenting()
+{
+    return g_presenting.load(std::memory_order_relaxed);
 }
 
 void release_display(const DisplayImage& img)

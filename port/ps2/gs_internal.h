@@ -71,6 +71,10 @@ void rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, 
 uint32_t word_ct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);
 // Where pixel (x, y) of a buffer lies in local memory, in 4-bit units: its first nibble and how
 // many it spans (32-bit 8, 24-bit 6, 16-bit 4, 8-bit 2, 4-bit 1; the high formats their bits).
+// The memory unit's registers (the CLUT buffer, a transfer in progress), saved and restored around
+// a replayed frame (milestone 4's interpolated frames).
+void save_unit_state(std::vector<uint8_t>& out);
+void load_unit_state(const std::vector<uint8_t>& in);
 uint32_t pixel_nibbles(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, int& count);
 
 // Image transfers (BITBLTBUF/TRXPOS/TRXREG/TRXDIR).
