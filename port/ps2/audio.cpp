@@ -807,6 +807,9 @@ struct Stream {
 Stream g_stream;
 Ring g_pcm { kRate * 4 };
 bool g_pcm_playing = false;
+Ring g_movie { kRate * 4 };      // the movie player's sound (movie.cpp)
+bool g_movie_playing = false;
+uint64_t g_movie_played = 0;     // its frames mixed: the movie's clock
 
 // SPU2 block transfer playing a loop from IOP memory (the movie player's PCM): 1024-byte
 // blocks of 256 left then 256 right samples. Without an output device the position follows
@@ -991,6 +994,17 @@ void mix_block(float* out, int frames)
             }
             out[f * 2] += l / 32768.0f;
             out[f * 2 + 1] += r / 32768.0f;
+        }
+    }
+    if (g_movie_playing) {
+        for (int f = 0; f < frames; f++) {
+            int16_t l, r;
+            if (!g_movie.pop(&l, &r)) {
+                break;
+            }
+            out[f * 2] += l / 32768.0f;
+            out[f * 2 + 1] += r / 32768.0f;
+            g_movie_played++;
         }
     }
     for (int f = 0; f < frames; f++) {
@@ -1256,6 +1270,48 @@ void pcm_reset()
     std::lock_guard<std::mutex> lock(g_mutex);
     g_pcm.clear();
     g_pcm_playing = false;
+}
+
+void movie_start()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_movie.clear();
+    g_movie_played = 0;
+    g_movie_playing = true;
+}
+
+void movie_stop()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_movie.clear();
+    g_movie_playing = false;
+}
+
+size_t movie_push(const int16_t* lr, size_t frames)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    size_t n = std::min(frames, g_movie.space());
+    for (size_t i = 0; i < n; i++) {
+        g_movie.push(lr[i * 2], lr[i * 2 + 1]);
+    }
+    return n;
+}
+
+size_t movie_queued()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_movie.count;
+}
+
+uint64_t movie_played()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_movie_played;
+}
+
+bool output_active()
+{
+    return g_output;
 }
 
 void pcm_start()

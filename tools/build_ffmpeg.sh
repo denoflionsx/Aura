@@ -1,6 +1,9 @@
 #!/bin/bash
-# Builds the minimal FFmpeg the movie decoder library needs (port/mpeg/): libavcodec with only
-# the MPEG-2 video decoder and parser, and libavutil, as static LGPL libraries.
+# Builds the FFmpeg the movie library needs (port/mpeg/), as static LGPL libraries: libavcodec
+# with the decoders the disc's movies and their replacements use (MPEG-2 and PCM from the disc;
+# H.264, HEVC, VP9, Opus, Vorbis, AAC, FLAC for movies in the asset overlay), libavformat to read
+# those containers (Matroska/WebM, MP4/MOV, MPEG-PS) and write Matroska (--extract-movies: the
+# disc's movies remuxed losslessly), libswresample for audio at the mixer's rate, libavutil.
 #
 #   tools/build_ffmpeg.sh linux|windows
 #
@@ -17,9 +20,14 @@ work=$root/third_party/ffmpeg-build/work-$target
 common=(
     --prefix="$out" --enable-static --disable-shared --enable-pic
     --disable-programs --disable-doc --disable-autodetect --disable-network --disable-everything
-    --disable-avdevice --disable-avformat --disable-swscale --disable-swresample --disable-avfilter
-    --enable-decoder=mpeg2video --enable-parser=mpegvideo
-    --disable-x86asm # no nasm needed; 640x448 MPEG-2 decodes fast enough in C
+    --disable-avdevice --disable-swscale --disable-avfilter
+    --enable-avformat --enable-swresample --enable-protocol=file
+    --enable-decoder=mpeg2video,h264,hevc,vp9,opus,vorbis,aac,flac,pcm_s16le,pcm_s16be,pcm_f32le
+    --enable-parser=mpegvideo,h264,hevc,vp9,opus,vorbis,aac,flac
+    --enable-demuxer=matroska,mov,mpegps,mpegvideo,wav
+    --enable-muxer=matroska
+    --enable-bsf=vp9_superframe_split
+    --disable-x86asm # no nasm needed (HD replacements decode slower in C, with threads)
     --disable-debug --extra-cflags=-march=x86-64-v2
 )
 case $target in

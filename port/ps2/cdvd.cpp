@@ -436,6 +436,11 @@ bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size)
     return overlay_locked(rel, lsn, size);
 }
 
+std::string cdvd_overlay_dir()
+{
+    return g_overlay;
+}
+
 std::string cdvd_boot_file()
 {
     uint32_t lsn = 0, size = 0;

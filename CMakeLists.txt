@@ -123,7 +123,14 @@ endif()
 if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a")
     add_library(imoq_mpeg SHARED "${CMAKE_CURRENT_SOURCE_DIR}/port/mpeg/mpeg_decoder.cpp")
     target_include_directories(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/include")
-    target_link_libraries(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a" "${IMOQ_FFMPEG_DIR}/lib/libavutil.a")
+    if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavformat.a")
+        # The movie player's build (tools/build_ffmpeg.sh now): containers, more decoders, resampling.
+        target_compile_definitions(imoq_mpeg PRIVATE IMOQ_MPEG_PLAYER=1)
+        target_link_libraries(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/lib/libavformat.a" "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a"
+            "${IMOQ_FFMPEG_DIR}/lib/libswresample.a" "${IMOQ_FFMPEG_DIR}/lib/libavutil.a")
+    else()
+        target_link_libraries(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a" "${IMOQ_FFMPEG_DIR}/lib/libavutil.a")
+    endif()
     set_target_properties(imoq_mpeg PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(WIN32)

@@ -21,6 +21,8 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size);
 // overlay file's sectors (past the disc's end, read from the file), false if there's none.
 bool cdvd_overlay_open(const std::string& dir);
 bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size);
+// The overlay's folder ("" without one).
+std::string cdvd_overlay_dir();
 
 // The disc's boot executable, from SYSTEM.CNF's BOOT2 line ("SLUS_202.67"); empty if none.
 std::string cdvd_boot_file();

@@ -7,6 +7,7 @@
 
 #include "ps2/audio.h"
 #include "ps2/gs_gpu.h"
+#include "ps2/movie.h"
 #include "ps2/ps2.h"
 
 #include <SDL3/SDL.h>
@@ -215,6 +216,9 @@ namespace {
 SDL_FRect picture_rect(int out_w, int out_h)
 {
     int want_w = ps2::widescreen_now() ? 796 : 640;
+    if (double a = ps2::movie::aspect(); a > 0.0) {
+        want_w = static_cast<int>(448.0 * a + 0.5); // (a movie from the overlay: its own shape)
+    }
     SDL_FRect dst = { 0.0f, 0.0f, (float)out_w, (float)out_h };
     if (out_w > 0 && out_h > 0) {
         if ((float)out_w / (float)out_h > (float)want_w / 448.0f) { // wider: bars at the sides
@@ -468,7 +472,7 @@ void update_display_rate()
 void present_until(std::chrono::steady_clock::time_point deadline)
 {
     float hz = gs::gpu::display_rate();
-    if (!g_gpu || !gs::interp_records() || hz < 62.0f) {
+    if (!g_gpu || !gs::interp_records() || hz < 62.0f || ps2::movie_active()) {
         std::this_thread::sleep_until(deadline);
         return;
     }

@@ -23,6 +23,7 @@ extern "C" double g_syncv_ms;
 #include "ps2/iop.h"
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
+#include "ps2/movie.h"
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
@@ -62,6 +63,7 @@ struct Args {
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
     std::string import_saves, export_saves; // move the saves in or out and exit
+    std::string extract_movies; // write the disc's movies there and exit (--extract-movies)
     host::Options host;
 };
 
@@ -79,6 +81,8 @@ void usage(const char* exe)
         "  --assets DIR   files read in place of the disc's: DIR/DATA/<section>/<name> an entry of\n"
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
+        "  --extract-movies DIR write the disc's movies to DIR/PSS/<NAME>.mkv, as they are, and exit\n"
+        "                      (with --assets DIR they play from there; replace them with any MKV/WebM/MP4)\n"
         "  --import-saves FILE copy the game's saves from a PCSX2 memory card (.ps2), a .psu or a\n"
         "                      folder into memcard/ (the saves there are kept in memcard-backup/) and exit\n"
         "  --export-saves FILE write the game's saves as a .psu (PCSX2's memory card manager imports it) and exit\n"
@@ -156,6 +160,13 @@ bool parse(int argc, char** argv, Args& args)
 #else
             setenv(name, v, 1);
 #endif
+        }
+        else if (a == "--extract-movies") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.extract_movies = v;
         }
         else if (a == "--import-saves" || a == "--export-saves") {
             const char* v = value();
@@ -316,6 +327,9 @@ int main(int argc, char** argv)
     }
     if (!args.import_saves.empty() || !args.export_saves.empty()) {
         return !args.import_saves.empty() ? ps2::import_saves(args.import_saves) : ps2::export_saves(args.export_saves);
+    }
+    if (!args.extract_movies.empty()) { // (before the host: no window for it)
+        return ps2::cdvd_open(args.iso) ? ps2::movie::extract(args.extract_movies) : 1;
     }
     if (!host::init(args.host)) {
         return 1;
@@ -646,8 +660,12 @@ int main(int argc, char** argv)
         static const bool exact_frames = (std::getenv("IMOQ_DUMP_FRAME") != nullptr && !std::getenv("IMOQ_DUMP_LIVE")) || ps2::deterministic();
         auto display_deadline = exact_frames ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
         static long late_presents = 0;
+        static std::vector<uint32_t> movie_pixels;
         if (ps2::deterministic()) {
             // (read at the safe point, before this field's vblank: above, ahead of it)
+        }
+        else if (ps2::movie::frame(&movie_pixels, &w, &h)) {
+            host::present(movie_pixels.data(), w, h); // (the port's movie player: its picture in place of the game's)
         }
         else if (host::present_display()) {
             // (the GPU renderer's frame, from its texture: no pixels read)

@@ -23,6 +23,14 @@
 #include "portability.h"
 #endif
 
+#ifdef PC_PORT
+extern "C" int PC_MovieStart(const char* name, int with_audio); // port/ps2/movie.cpp
+extern "C" int PC_MovieDone(void);
+extern "C" int PC_MovieFrames(void);
+extern "C" void PC_MovieStop(void);
+extern "C" void PC_MovieEnd(void);
+#endif
+
 #define DmaAddr(a) ((upointer)(a) & 0x0FFFFFFF)
 #ifdef PC_PORT
 // No data cache to bypass: the uncached segment is the memory itself.
@@ -307,6 +315,22 @@ int ccDecodeMpeg(char* name, unsigned int flag)
     unsigned char argp[16];
 
 #ifdef PC_PORT
+    // The port's player (port/ps2/movie.cpp: the overlay's replacement or the disc's PSS, decoded
+    // and presented on the host): this thread waits for it, and stops it when the player skips,
+    // as the reader thread below does for the PS2's player.
+    if (PC_MovieStart(name, flag & 1)) {
+        retFlag = 0;
+        while (!PC_MovieDone()) {
+            if (ccSys->pad[0].push && PC_MovieFrames() > 10
+                && (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800))) {
+                PC_MovieStop();
+                retFlag = -1;
+            }
+            ccBreathThread(1);
+        }
+        PC_MovieEnd();
+        return retFlag;
+    }
     // Without the port's IPU/MPEG decoder the video buffer never drains: report the movie as played.
     if (!PC_MpegDecoderAvailable()) {
         return 0;

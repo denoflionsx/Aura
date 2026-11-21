@@ -79,4 +79,13 @@ uint32_t block_stop();
 // Core input volume (the movie player fades it), 0..1.
 void set_input_volume(float left, float right);
 
+// The port's movie player (movie.cpp): 48 kHz stereo pushed as decoded (as much as fits: the
+// count taken), its frames mixed so far its clock, whether a device pulls the mix at all.
+void movie_start();
+void movie_stop();
+size_t movie_push(const int16_t* lr, size_t frames);
+size_t movie_queued();
+uint64_t movie_played();
+bool output_active();
+
 } // namespace ps2::audio

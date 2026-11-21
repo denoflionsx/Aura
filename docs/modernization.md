@@ -389,8 +389,7 @@ before going on with the whole conversion.
    *Where it stands:* audio is already a native synthesizer (`port/ps2/audio.cpp`: the HD/BD
    banks' PS-ADPCM, the SQ sequencer, streams and cutscene PCM) behind thin RPC handlers
    (`sound_rpc.cpp`); what remains of the IOP is addressing (banks by IOP/SPU address, SIF calls),
-   left for milestone 9. Saves are already a folder of files (one per save); movies decode through
-   FFmpeg into GS uploads.
+   left for milestone 9. Saves are already a folder of files (one per save).
    *Saves:* a save file keeps the PS2's layout (0x8530 bytes, the characters' name pointers 4
    bytes each), so the port's saves and a PS2's are the same files. Native pointers had made the
    game's ccSaveData wider (34,312 bytes): saves written that way were read back skewed elsewhere,
@@ -405,6 +404,25 @@ before going on with the whole conversion.
    FILE.psu` writes them out for PCSX2's memory card manager or a PS2 (`memcard_files.cpp`).
    Tested on the user's PCSX2 cards: twelve saves imported, slot 1 loaded, a debug save written
    and loaded again; a blank card is reported as one.
+   *Movies (`port/ps2/movie.cpp`):* the port plays them itself, in place of the game's PS2
+   player (its IPU decoding through DMA channel 4, its vblank handler's GS image transfers, its
+   sound sent to the IOP): `ccDecodeMpeg` starts the port's player and waits, stopping it when
+   the player skips (OK, Cancel or Start after ten frames, as the game's reader thread did). A
+   host thread decodes with the movie library (`imoq_mpeg`, FFmpeg, LGPL), hands its pictures to
+   the main loop, which presents them in place of the game's (at the movie's own shape for a
+   replacement), and its sound to the mixer, timed by the sound played (the wall clock without
+   a sound device). What it plays: the overlay's `PSS/<NAME>.mkv`, `.webm`, `.mp4` or `.mov`
+   (any codec the library has: MPEG-2, H.264, HEVC, VP9; Opus, AAC, FLAC, Vorbis, PCM; 8- or
+   10-bit 4:2:0), else the disc's PSS, demuxed here (MPEG-PS: the MPEG-2 video, and the PS2's
+   PCM in private stream 1, an SShd header then 512 bytes of each channel in turn).
+   `--extract-movies DIR` writes the disc's four as `DIR/PSS/<NAME>.mkv`, the video and sound as
+   they are (85 MB in about a second), for `--assets DIR` or a modder's re-encode; this is
+   milestone 7's movie conversion, done early. The library's movie functions are found by name
+   (`mpg_open`), its API version staying 1, so the other branches' builds, which load the same
+   DLL and check for exactly 1, keep working with it (and an older DLL leaves the game's own
+   player playing the disc's). Deterministic runs still skip movies. `tools/build_ffmpeg.sh`
+   builds FFmpeg with libavformat (Matroska, MP4, MPEG-PS, raw MPEG video in; Matroska out), the
+   decoders above and libswresample.
    *The asset overlay (`--assets DIR`, `IMOQ_ASSETS`):* files in a folder read in place of the
    disc's. Nearly everything the game loads is an entry of DATA.BIN, named in the game's tables by
    section (cmn, town, field, pc, npc, enemy, ...) and name, so the overlay mirrors that:
