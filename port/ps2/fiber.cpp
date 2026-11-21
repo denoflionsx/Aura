@@ -79,7 +79,7 @@ void __stdcall trampoline(void* p)
     std::abort();
 }
 #else
-// Stacks below 2 GiB (MAP_32BIT), reused once their fiber is deleted.
+// Stacks below 2 GiB (MAP_32BIT, or by address where there's none), reused once their fiber is deleted.
 std::vector<void*> g_free_stacks;
 constexpr size_t kStackSize = 1024 * 1024; // game stack sizes (often 2-4 KiB) are far too small for host code
 
@@ -90,7 +90,26 @@ void* take_stack()
         g_free_stacks.pop_back();
         return st;
     }
+#if defined(MAP_32BIT)
     void* st = mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT | MAP_NORESERVE, -1, 0);
+#else
+    // (no MAP_32BIT, arm64: a free place below 2 GiB asked for by address, from 1 GiB up past the
+    // guest arena; kernels without MAP_FIXED_NOREPLACE take it as a hint, checked)
+    void* st = MAP_FAILED;
+    static uintptr_t next = 0x40000000;
+    for (; next + kStackSize <= 0x80000000u && st == MAP_FAILED; next += kStackSize) {
+        void* p = mmap(reinterpret_cast<void*>(next), kStackSize, PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+        if (p == MAP_FAILED) {
+            continue;
+        }
+        if (reinterpret_cast<uintptr_t>(p) != next) {
+            munmap(p, kStackSize);
+            continue;
+        }
+        st = p;
+    }
+#endif
     if (st == MAP_FAILED) {
         ps2_log("[kernel] could not map a game thread's stack below 2 GiB");
         std::abort();

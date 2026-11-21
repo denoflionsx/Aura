@@ -25,6 +25,20 @@
             }
         },
         {
+            "name": "linux-arm64",
+            "displayName": "Linux arm64 (clang cross, Debian 12 sysroot: tools/fetch_arm64_sysroot.sh)",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux.cmake"
+        },
+        {
+            "name": "linux-arm64-headless",
+            "displayName": "Linux arm64 (clang cross, no window)",
+            "inherits": "linux-arm64",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
             "name": "windows",
             "displayName": "Windows x64 (llvm-mingw; cross from Linux/WSL or native)",
             "inherits": "base",
@@ -42,6 +56,8 @@
     "buildPresets": [
         { "name": "linux", "configurePreset": "linux" },
         { "name": "linux-headless", "configurePreset": "linux-headless" },
+        { "name": "linux-arm64", "configurePreset": "linux-arm64" },
+        { "name": "linux-arm64-headless", "configurePreset": "linux-arm64-headless" },
         { "name": "windows", "configurePreset": "windows" },
         { "name": "windows-headless", "configurePreset": "windows-headless" }
     ],

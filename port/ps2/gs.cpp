@@ -30,7 +30,6 @@
 #include <bitset>
 #include <unordered_map>
 #include <unordered_set>
-#include <x86intrin.h>
 #include <map>
 #include <memory>
 #include <condition_variable>
@@ -142,9 +141,9 @@ bool capture_pending();
 void capture_record(uint8_t type, uint8_t path, const void* data, uint32_t bytes)
 {
     if (type <= CAP_KICK && pgs::active()) {
-        uint64_t t0 = __rdtsc();
+        uint64_t t0 = ps2::perf::cpu_ticks();
         pgs::record(type, path, data, bytes); // the paraLLEl-GS backend takes the same stream
-        ps2::perf::add(ps2::perf::counters().pgs_ns, static_cast<uint64_t>((__rdtsc() - t0) * ps2::perf::tsc_ns()));
+        ps2::perf::add(ps2::perf::counters().pgs_ns, static_cast<uint64_t>((ps2::perf::cpu_ticks() - t0) * ps2::perf::tsc_ns()));
     }
     if (!g_capture || g_replaying) {
         return;
@@ -2648,7 +2647,7 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
     GpuTimed timed_;
     int type = static_cast<int>(bits(g_regs[R_PRIM], 0, 3));
     bool tri = type == TRIANGLE || type == TRISTRIP || type == TRIFAN;
-    uint64_t st0 = __rdtsc();
+    uint64_t st0 = ps2::perf::cpu_ticks();
     Ctx c;
     gpu::State s;
     if (!interp_state(c, s)) { // (a replayed strip: the state it had when the frame drew it)
@@ -2657,7 +2656,7 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
         interp_keep_state(c, s);
     }
     if (interp_replaying()) {
-        g_replay_state_ticks += __rdtsc() - st0;
+        g_replay_state_ticks += ps2::perf::cpu_ticks() - st0;
     }
     uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE];
     uint64_t off = g_regs[R_XYOFFSET_1 + static_cast<int>(bits(attr, 9, 1))];
@@ -3808,9 +3807,9 @@ size_t gif_run_impl(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop)
 
 size_t gif_run(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop)
 {
-    uint64_t t0 = __rdtsc();
+    uint64_t t0 = ps2::perf::cpu_ticks();
     size_t n = gif_run_impl(p, q, qwc, stop_at_eop);
-    ps2::perf::add(ps2::perf::counters().gif_ticks, __rdtsc() - t0);
+    ps2::perf::add(ps2::perf::counters().gif_ticks, ps2::perf::cpu_ticks() - t0);
     return n;
 }
 
@@ -3867,9 +3866,9 @@ size_t gif_run_impl(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop)
         default: { // IMAGE (2) and the disabled mode (3) both stream to HWREG: the loops at hand at once
             size_t n = std::min<size_t>(p.nloop, qwc - i);
             g_image_words += 4 * n;
-            uint64_t t0 = __rdtsc();
+            uint64_t t0 = ps2::perf::cpu_ticks();
             upload_data(reinterpret_cast<const uint32_t*>(d), 4 * n);
-            g_upload_ticks += __rdtsc() - t0;
+            g_upload_ticks += ps2::perf::cpu_ticks() - t0;
             p.nloop -= static_cast<uint32_t>(n);
             i += n;
             if (p.nloop == 0 && p.eop && stop_at_eop) {
@@ -4349,10 +4348,10 @@ void interp_finish()
                         }
                         continue;
                     }
-                    uint64_t t0 = prof ? __rdtsc() : 0;
+                    uint64_t t0 = prof ? ps2::perf::cpu_ticks() : 0;
                     parse_run(c);
                     if (prof) {
-                        g_ip.prof[static_cast<int>(c.type) & 15] += __rdtsc() - t0;
+                        g_ip.prof[static_cast<int>(c.type) & 15] += ps2::perf::cpu_ticks() - t0;
                         g_ip.prof_n[static_cast<int>(c.type) & 15]++;
                     }
                 }
@@ -4652,9 +4651,9 @@ void parse_run_now(ParseCmd& c)
             // loads, transfers); keep them from piling up.
             submit_batch();
         }
-        uint64_t v0 = __rdtsc();
+        uint64_t v0 = ps2::perf::cpu_ticks();
         pgs::vsync();
-        ps2::perf::add(ps2::perf::counters().pgs_ns, static_cast<uint64_t>((__rdtsc() - v0) * ps2::perf::tsc_ns()));
+        ps2::perf::add(ps2::perf::counters().pgs_ns, static_cast<uint64_t>((ps2::perf::cpu_ticks() - v0) * ps2::perf::tsc_ns()));
         capture_vsync();
         break;
     }
@@ -4676,10 +4675,10 @@ void parse_worker()
         g_parse_queue.pop_front();
         g_parse_busy = true;
         lk.unlock();
-        uint64_t busy0 = __rdtsc();
+        uint64_t busy0 = ps2::perf::cpu_ticks();
         size_t qw = c.data.size() / 2; // (before: an interpolated frame's record takes the data)
         parse_run(c);
-        ps2::perf::add(ps2::perf::counters().parse_busy_ns, static_cast<uint64_t>((__rdtsc() - busy0) * ps2::perf::tsc_ns()));
+        ps2::perf::add(ps2::perf::counters().parse_busy_ns, static_cast<uint64_t>((ps2::perf::cpu_ticks() - busy0) * ps2::perf::tsc_ns()));
         lk.lock();
         g_parse_queued_qw -= qw;
         // Small buffers are recycled (most commands are XGKICK packets of a few KB); a big one
