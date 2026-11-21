@@ -41,13 +41,36 @@ bool stats(Stats&)
 {
     return false;
 }
-bool queue_display(const DisplayRegion*, int, const uint64_t*)
+bool queue_display(const DisplayCompose&, const uint64_t*)
 {
     return false;
 }
 bool latest_display(DisplayFrame&)
 {
     return false;
+}
+bool wait_display(DisplayFrame&)
+{
+    return false;
+}
+SDL_GPUDevice* device()
+{
+    return nullptr;
+}
+void set_presenting(bool)
+{
+}
+std::recursive_mutex& record_lock()
+{
+    static std::recursive_mutex m;
+    return m;
+}
+bool acquire_display(DisplayImage&)
+{
+    return false;
+}
+void release_display(const DisplayImage&)
+{
 }
 bool memory_stale(uint32_t)
 {
@@ -61,6 +84,9 @@ int page_patch(uint32_t)
     return 0;
 }
 void prim(const State&, int, const Vtx*)
+{
+}
+void triangles(const State&, const Vtx*, size_t)
 {
 }
 bool has_texture(uint64_t)
@@ -94,6 +120,7 @@ void dump_stats()
 #include <unordered_map>
 
 #include "color_from_depth_frag.h"
+#include "display_frag.h"
 #include "depth_from_color_frag.h"
 #include "fullscreen_vert.h"
 #include "gs_frag.h"
@@ -107,6 +134,12 @@ constexpr int kTargetHeight = 1024; // render targets' rows (the GS addresses up
 // Render targets and depth targets at g_scale times the GS's resolution (--gpu-scale,
 // IMOQ_GPU_SCALE): every rectangle the renderer keeps is in GS pixels, scaled where it meets the GPU.
 int g_scale = 1;
+
+// A coordinate in 1/16 pixel to its pixel (floor, as >> 4 on the GS's fixed point).
+int px16(float v)
+{
+    return static_cast<int>(std::floor(v / 16.0f));
+}
 
 // A rectangle of GS pixels enlarged to the scale (nearest).
 std::vector<uint32_t> upscaled(const uint32_t* px, int w, int h)
@@ -221,12 +254,17 @@ struct Batch {
 };
 
 SDL_GPUDevice* g_dev;
+// Recording and submitting command buffers, on the GS thread and the host's (record_lock): SDL_GPU
+// cleans up finished command buffers from whichever thread waits (the overlay's SDL_WaitForGPUIdle),
+// which crashed lavapipe while the other thread recorded.
+std::recursive_mutex g_record_m;
 bool g_active;
 FillFn g_fill;
 SDL_GPUShader* g_vs;
 SDL_GPUShader* g_fs;
 SDL_GPUGraphicsPipeline* g_depth_conv; // depth_from_color.frag
 SDL_GPUGraphicsPipeline* g_color_conv; // color_from_depth.frag
+SDL_GPUGraphicsPipeline* g_display_pipe; // display.frag
 SDL_GPUSampler* g_sampler;
 Texture g_dummy_tex;
 std::map<uint64_t, std::unique_ptr<Target>> g_targets; // by bp | bw << 32
@@ -274,6 +312,8 @@ std::atomic<uint64_t> g_pages_overwritten; // pages a primitive replaced whole, 
 std::atomic<uint64_t> g_pages_patched;     // pages an upload wrote part of, merged later if at all
 std::atomic<uint64_t> g_pages_synced;      // pages read back into GS memory
 std::atomic<uint64_t> g_page_converts;     // target pages converted from a depth target's Z
+// GPU work (debugging: IMOQ_GPU_WORK): render passes, draw calls, pixels copied, converted, rasterized (at 1x), bytes moved
+std::atomic<uint64_t> g_passes, g_draw_calls, g_copy_px, g_conv_px, g_fill_px, g_up_bytes, g_down_bytes;
 std::atomic<uint64_t> g_prims, g_flushes, g_tex_uploads, g_target_loads, g_snapshots, g_depth_loads, g_depth_converts;
 uint64_t g_unsupported[8]; // DATE, SCANMSK, blend approximations, partial FBMSK, C = Ad, factor > 1, lines/points
 
@@ -473,6 +513,7 @@ void upload_now(SDL_GPUTexture* tex, const uint32_t* px, int w, int h)
     void* p = SDL_MapGPUTransferBuffer(g_dev, g_up, true);
     std::memcpy(p, px, bytes);
     SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+    std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTextureTransferInfo src {};
@@ -487,6 +528,7 @@ void upload_now(SDL_GPUTexture* tex, const uint32_t* px, int w, int h)
     SDL_UploadToGPUTexture(cp, &src, &dst, false);
     SDL_EndGPUCopyPass(cp);
     SDL_SubmitGPUCommandBuffer(cmd);
+    g_up_bytes += bytes;
 }
 
 struct PageUpload {
@@ -504,6 +546,8 @@ void upload_pages(SDL_GPUTexture* tex, int w, int h, const std::vector<PageUploa
         std::memcpy(p + i * each, ups[i].px.data(), each);
     }
     SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+    g_up_bytes += each * ups.size();
+    std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     for (size_t i = 0; i < ups.size(); i++) {
@@ -792,22 +836,22 @@ void overwritten(Target* t, const State& s, int type, const Vtx* v)
             int x0 = std::min(v[0].x, v[1].x), x1 = std::max(v[0].x, v[1].x), y0 = std::min(v[0].y, v[1].y), y1 = std::max(v[0].y, v[1].y);
             return x >= x0 && x < x1 && y >= y0 && y < y1;
         }
-        long long e[3];
+        double e[3];
         for (int i = 0; i < 3; i++) {
             const Vtx& a = v[i];
             const Vtx& b = v[(i + 1) % 3];
-            e[i] = static_cast<long long>(b.x - a.x) * (y - a.y) - static_cast<long long>(b.y - a.y) * (x - a.x);
+            e[i] = static_cast<double>(b.x - a.x) * (y - a.y) - static_cast<double>(b.y - a.y) * (x - a.x);
         }
         // (strictly inside: an edge pixel may go to the neighbouring triangle)
         return (e[0] > 0 && e[1] > 0 && e[2] > 0) || (e[0] < 0 && e[1] < 0 && e[2] < 0);
     };
     int nv = type == 6 ? 2 : 3;
-    int by0 = v[0].y >> 4, by1 = v[0].y >> 4, bx0 = v[0].x >> 4, bx1 = v[0].x >> 4;
+    int by0 = px16(v[0].y), by1 = by0, bx0 = px16(v[0].x), bx1 = bx0;
     for (int i = 1; i < nv; i++) {
-        by0 = std::min(by0, v[i].y >> 4);
-        by1 = std::max(by1, v[i].y >> 4);
-        bx0 = std::min(bx0, v[i].x >> 4);
-        bx1 = std::max(bx1, v[i].x >> 4);
+        by0 = std::min(by0, px16(v[i].y));
+        by1 = std::max(by1, px16(v[i].y));
+        bx0 = std::min(bx0, px16(v[i].x));
+        bx1 = std::max(bx1, px16(v[i].x));
     }
     by0 = std::max(by0, 0);
     bx0 = std::max(bx0, 0);
@@ -948,8 +992,8 @@ GpuVertex vertex(const State& s, const Vtx& v, const Vtx& color_from, float zsca
     GpuVertex o {};
     o.pos[0] = static_cast<float>(v.x) / 16.0f * static_cast<float>(g_scale);
     o.pos[1] = static_cast<float>(v.y) / 16.0f * static_cast<float>(g_scale);
-    uint32_t zmax = s.zpsm == 0x30 ? 0xffffffffu : s.zpsm == 0x31 ? 0xffffffu : 0xffffu;
-    o.pos[2] = static_cast<float>(static_cast<double>(std::min(v.z, zmax)) * zscale);
+    double zmax = s.zpsm == 0x30 ? 4294967295.0 : s.zpsm == 0x31 ? 16777215.0 : 65535.0;
+    o.pos[2] = static_cast<float>(std::clamp(v.z, 0.0, zmax) * zscale);
     o.pos[3] = static_cast<float>(v.f);
     o.col[0] = color_from.r;
     o.col[1] = color_from.g;
@@ -1033,6 +1077,8 @@ void download_regions(SDL_GPUTexture* tex, const std::vector<SDL_Rect>& rects, s
         ti.size = g_down_size;
         g_down = SDL_CreateGPUTransferBuffer(g_dev, &ti);
     }
+    g_down_bytes += bytes;
+    std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     uint32_t off = 0;
@@ -1054,6 +1100,7 @@ void download_regions(SDL_GPUTexture* tex, const std::vector<SDL_Rect>& rects, s
     }
     SDL_EndGPUCopyPass(cp);
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    rec.unlock();
     SDL_WaitForGPUFences(g_dev, true, &fence, 1);
     SDL_ReleaseGPUFence(g_dev, fence);
     const uint8_t* p = static_cast<const uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, g_down, false));
@@ -1277,7 +1324,9 @@ void flush()
         off += static_cast<uint32_t>(up.data.size() * 4);
     }
     SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+    g_up_bytes += vbytes + tbytes;
 
+    std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     if (vbytes) {
@@ -1322,6 +1371,8 @@ void flush()
             SDL_PushGPUFragmentUniformData(cmd, 0, p, sizeof p);
             SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
             SDL_EndGPURenderPass(rp);
+            g_passes++;
+            g_conv_px += static_cast<uint64_t>(c.cw) * c.ch;
             continue;
         }
         if (g_draws[i].depth_src) {
@@ -1345,6 +1396,8 @@ void flush()
             SDL_PushGPUFragmentUniformData(cmd, 0, p, sizeof p);
             SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
             SDL_EndGPURenderPass(rp);
+            g_passes++;
+            g_conv_px += static_cast<uint64_t>(sc.w) * sc.h;
             continue;
         }
         if (g_draws[i].copy_src) {
@@ -1360,6 +1413,7 @@ void flush()
                 to.x = static_cast<Uint32>(c.dx);
                 to.y = static_cast<Uint32>(c.dy);
                 SDL_CopyGPUTextureToTexture(cpy, &from, &to, static_cast<Uint32>(c.cw), static_cast<Uint32>(c.ch), 1, false);
+                g_copy_px += static_cast<uint64_t>(c.cw) * c.ch;
             }
             SDL_EndGPUCopyPass(cpy);
             continue;
@@ -1403,8 +1457,26 @@ void flush()
             SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
             SDL_PushGPUFragmentUniformData(cmd, 0, &dr.u, sizeof dr.u);
             SDL_DrawGPUPrimitives(rp, dr.count, 1, dr.first, 0);
+            g_draw_calls++;
+            static const bool work = std::getenv("IMOQ_GPU_WORK") != nullptr;
+            if (work) {
+                // triangles' area, clipped to the scissor roughly (by their bounds), at 1x
+                double area = 0;
+                for (uint32_t k = dr.first; k + 2 < dr.first + dr.count; k += 3) {
+                    const float* a = g_verts[k].pos;
+                    const float* b = g_verts[k + 1].pos;
+                    const float* c = g_verts[k + 2].pos;
+                    double full = std::abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) * 0.5;
+                    double bx0 = std::max<double>(std::min({ a[0], b[0], c[0] }), dr.scissor.x), bx1 = std::min<double>(std::max({ a[0], b[0], c[0] }), dr.scissor.x + dr.scissor.w);
+                    double by0 = std::max<double>(std::min({ a[1], b[1], c[1] }), dr.scissor.y), by1 = std::min<double>(std::max({ a[1], b[1], c[1] }), dr.scissor.y + dr.scissor.h);
+                    double box = std::max(0.0, bx1 - bx0) * std::max(0.0, by1 - by0);
+                    area += std::min(full, box);
+                }
+                g_fill_px += static_cast<uint64_t>(area / (g_scale * g_scale));
+            }
         }
         SDL_EndGPURenderPass(rp);
+        g_passes++;
     }
     SDL_SubmitGPUCommandBuffer(cmd);
     g_draws.clear();
@@ -1414,11 +1486,16 @@ void flush()
 
 } // namespace
 
-bool init()
+SDL_GPUDevice* device()
 {
+    static bool tried = false;
+    if (g_dev || tried) {
+        return g_dev;
+    }
+    tried = true;
     const char* e = std::getenv("IMOQ_GS_BACKEND");
     if (!e || std::strcmp(e, "gpu") != 0) {
-        return false;
+        return nullptr;
     }
     ps2::HostAllocScope host_alloc;
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
@@ -1428,12 +1505,24 @@ bool init()
         }
         if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
             ps2_log("[gpu] SDL video: %s", SDL_GetError());
-            return false;
+            return nullptr;
         }
     }
     g_dev = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, std::getenv("IMOQ_GPU_DEBUG") != nullptr, nullptr);
     if (!g_dev) {
         ps2_log("[gpu] no GPU device: %s", SDL_GetError());
+    }
+    return g_dev;
+}
+
+bool init()
+{
+    const char* e = std::getenv("IMOQ_GS_BACKEND");
+    if (!e || std::strcmp(e, "gpu") != 0) {
+        return false;
+    }
+    ps2::HostAllocScope host_alloc;
+    if (!device()) {
         return false;
     }
     SDL_GPUShaderCreateInfo si {};
@@ -1504,6 +1593,31 @@ bool init()
             pi.target_info.color_target_descriptions = &ctd;
             pi.target_info.num_color_targets = 1;
             g_color_conv = SDL_CreateGPUGraphicsPipeline(g_dev, &pi);
+        }
+        // The displayed frame's composition (compose_display): two circuits' samplers.
+        ci.code = kDisplay_frag;
+        ci.code_size = sizeof kDisplay_frag;
+        ci.num_samplers = 2;
+        SDL_GPUShader* fs3 = SDL_CreateGPUShader(g_dev, &ci);
+        if (vs && fs3) {
+            SDL_GPUColorTargetDescription ctd {};
+            ctd.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            SDL_GPUGraphicsPipelineCreateInfo pi {};
+            pi.vertex_shader = vs;
+            pi.fragment_shader = fs3;
+            pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pi.target_info.color_target_descriptions = &ctd;
+            pi.target_info.num_color_targets = 1;
+            g_display_pipe = SDL_CreateGPUGraphicsPipeline(g_dev, &pi);
+        }
+        if (!g_display_pipe) {
+            ps2_log("[gpu] the display pipeline: %s (the display through GS memory)", SDL_GetError());
+        }
+        if (fs3) {
+            SDL_ReleaseGPUShader(g_dev, fs3);
         }
         if (fs2) {
             SDL_ReleaseGPUShader(g_dev, fs2);
@@ -1578,22 +1692,26 @@ void frame_done()
     }
 }
 
-// ---- the asynchronous display ----
+// ---- the displayed frame ----
 
 struct DisplaySlot {
-    SDL_GPUTransferBuffer* buf = nullptr;
+    SDL_GPUTexture* tex = nullptr;        // the composed frame (tw x th; w x h of it used)
+    int tw = 0, th = 0, w = 0, h = 0;
+    SDL_GPUTransferBuffer* buf = nullptr; // its download, when the host doesn't present it
     uint32_t size = 0;
     SDL_GPUFence* fence = nullptr;
-    std::vector<DisplayRegion> regions;
     uint64_t priv[0x80] = {};
     uint64_t seq = 0;
+    bool held = false;                    // the host is presenting it (g_display_m)
 };
 DisplaySlot g_slots[3];
 uint64_t g_display_seq;
-std::mutex g_display_m;
+std::mutex g_display_m;        // the slots' held flags, g_composed, g_display_latest
+int g_composed = -1;           // the newest composed slot the host may present (g_display_m)
 DisplayFrame g_display_latest; // the newest finished download (g_display_m)
+std::atomic<bool> g_presenting;
 
-// Finished downloads into g_display_latest (parse thread: all SDL_GPU calls stay on it).
+// Finished downloads into g_display_latest (parse thread).
 void collect_display(bool wait_all)
 {
     DisplaySlot* newest = nullptr;
@@ -1602,6 +1720,7 @@ void collect_display(bool wait_all)
             continue;
         }
         if (wait_all) {
+            std::lock_guard<std::recursive_mutex> rec(g_record_m); // (a wait cleans up command buffers)
             SDL_WaitForGPUFences(g_dev, true, &s.fence, 1);
         }
         if (!SDL_QueryGPUFence(g_dev, s.fence)) {
@@ -1621,60 +1740,82 @@ void collect_display(bool wait_all)
         return;
     }
     const uint8_t* p = static_cast<const uint8_t*>(SDL_MapGPUTransferBuffer(g_dev, newest->buf, false));
-    g_display_latest.regions = newest->regions;
-    g_display_latest.px.resize(newest->regions.size());
-    size_t off = 0;
-    g_display_latest.scale = g_scale;
-    for (size_t i = 0; i < newest->regions.size(); i++) {
-        size_t n = static_cast<size_t>(newest->regions[i].w) * newest->regions[i].h * g_scale * g_scale;
-        g_display_latest.px[i].resize(n);
-        std::memcpy(g_display_latest.px[i].data(), p + off, n * 4);
-        off += n * 4;
-    }
+    size_t n = static_cast<size_t>(newest->w) * newest->h;
+    g_display_latest.px.resize(n);
+    std::memcpy(g_display_latest.px.data(), p, n * 4);
     SDL_UnmapGPUTransferBuffer(g_dev, newest->buf);
+    g_display_latest.w = newest->w;
+    g_display_latest.h = newest->h;
     std::memcpy(g_display_latest.priv, newest->priv, sizeof(newest->priv));
     g_display_latest.seq = newest->seq;
 }
 
 } // namespace
 
-bool queue_display(const DisplayRegion* regions, int n, const uint64_t* priv)
+bool queue_display(const DisplayCompose& c, const uint64_t* priv)
 {
     ps2::HostAllocScope host_alloc;
     Timed timed_(5);
-    std::vector<Target*> ts;
-    for (int i = 0; i < n; i++) {
-        const DisplayRegion& r = regions[i];
+    if (!g_display_pipe) {
+        return false;
+    }
+    const int sc = g_scale;
+    Target* ts[2] = {};
+    for (int k = 0; k < 2; k++) {
+        if (!c.on[k]) {
+            continue;
+        }
+        const DisplayRegion& r = c.region[k];
         auto it = g_targets.find(r.bp | (static_cast<uint64_t>(r.bw) << 32));
         if (it == g_targets.end() || !it->second->tex || it->second->rows == 0 || r.x + r.w > it->second->w || r.y + r.h > it->second->h || r.w <= 0 || r.h <= 0) {
             return false;
         }
         ensure(it->second.get(), r.y, r.y + r.h - 1);
-        ts.push_back(it->second.get());
+        ts[k] = it->second.get();
+    }
+    int w = c.w * sc, h = c.h * sc;
+    if (c.half) {
+        h /= 2;
+    }
+    if ((!ts[0] && !ts[1]) || w <= 0 || h <= 0 || w > 2048 * sc || h > 2048 * sc) {
+        return false;
     }
     collect_display(false);
-    // A slot whose download is done (the oldest otherwise, waited for).
+    // A slot the host doesn't hold and no download is pending on, the oldest (one with a pending
+    // download waited for otherwise).
     DisplaySlot* slot = nullptr;
-    for (DisplaySlot& s : g_slots) {
-        if (!s.fence && (!slot || s.seq < slot->seq)) {
-            slot = &s;
+    for (int pass = 0; pass < 2 && !slot; pass++) {
+        if (pass == 1) {
+            collect_display(true);
         }
-    }
-    if (!slot) {
-        collect_display(true);
-        slot = &g_slots[0];
+        std::lock_guard<std::mutex> lk(g_display_m);
         for (DisplaySlot& s : g_slots) {
-            if (s.seq < slot->seq) {
+            if (!s.held && !s.fence && (!slot || s.seq < slot->seq)) {
                 slot = &s;
             }
         }
+        if (slot && g_composed == static_cast<int>(slot - g_slots)) {
+            g_composed = -1; // (being drawn over: not presentable meanwhile)
+        }
+    }
+    if (!slot) {
+        return false;
     }
     flush();
-    uint32_t bytes = 0;
-    for (int i = 0; i < n; i++) {
-        bytes += static_cast<uint32_t>(regions[i].w * regions[i].h * 4 * g_scale * g_scale);
+    if (!slot->tex || slot->tw != w || slot->th != h) {
+        if (slot->tex) {
+            SDL_ReleaseGPUTexture(g_dev, slot->tex);
+        }
+        slot->tex = make_texture(w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+        slot->tw = w;
+        slot->th = h;
+        if (!slot->tex) {
+            return false;
+        }
     }
-    if (slot->size < bytes) {
+    bool download = !g_presenting.load(std::memory_order_relaxed);
+    uint32_t bytes = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 4;
+    if (download && slot->size < bytes) {
         if (slot->buf) {
             SDL_ReleaseGPUTransferBuffer(g_dev, slot->buf);
         }
@@ -1684,31 +1825,63 @@ bool queue_display(const DisplayRegion* regions, int n, const uint64_t* priv)
         slot->buf = SDL_CreateGPUTransferBuffer(g_dev, &ti);
         slot->size = bytes;
     }
+    std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
-    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
-    uint32_t off = 0;
-    for (int i = 0; i < n; i++) {
-        const DisplayRegion& r = regions[i];
+    {
+        SDL_GPUColorTargetInfo ct {};
+        ct.texture = slot->tex;
+        ct.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        ct.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
+        SDL_GPUViewport vp { 0, 0, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f };
+        SDL_SetGPUViewport(rp, &vp);
+        SDL_BindGPUGraphicsPipeline(rp, g_display_pipe);
+        SDL_GPUTextureSamplerBinding sb[2] = { { ts[0] ? ts[0]->tex : g_dummy_tex.tex, g_sampler }, { ts[1] ? ts[1]->tex : g_dummy_tex.tex, g_sampler } };
+        SDL_BindGPUFragmentSamplers(rp, 0, sb, 2);
+        const DisplayRegion& r1 = c.region[0];
+        const DisplayRegion& r2 = c.region[1];
+        int flags = (ts[0] ? 1 : 0) | (ts[1] ? 2 : 0) | (c.slbg ? 4 : 0) | (c.mmod ? 8 : 0) | (ts[0] && r1.psm == 1 ? 16 : 0) | (ts[1] && r2.psm == 1 ? 32 : 0);
+        int32_t u[20] = {
+            flags, c.alp, static_cast<int32_t>(c.bg & 0xffffff), 0,
+            r1.x * sc, r1.y * sc, c.ox[0] * sc, c.oy[0] * sc,
+            r1.w * sc, r1.h * sc, c.c1_dx * sc, c.c1_dy * sc,
+            r2.x * sc, r2.y * sc, c.ox[1] * sc, c.oy[1] * sc,
+            r2.w * sc, r2.h * sc, c.c1_w * sc, c.c1_h * sc,
+        };
+        SDL_PushGPUFragmentUniformData(cmd, 0, u, sizeof u);
+        SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+        SDL_EndGPURenderPass(rp);
+        g_passes++;
+    }
+    if (download) {
+        SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
         SDL_GPUTextureRegion src {};
-        src.texture = ts[static_cast<size_t>(i)]->tex;
-        src.x = static_cast<Uint32>(r.x * g_scale);
-        src.y = static_cast<Uint32>(r.y * g_scale);
-        src.w = static_cast<Uint32>(r.w * g_scale);
-        src.h = static_cast<Uint32>(r.h * g_scale);
+        src.texture = slot->tex;
+        src.w = static_cast<Uint32>(w);
+        src.h = static_cast<Uint32>(h);
         src.d = 1;
         SDL_GPUTextureTransferInfo dst {};
         dst.transfer_buffer = slot->buf;
-        dst.offset = off;
-        dst.pixels_per_row = static_cast<Uint32>(r.w * g_scale);
-        dst.rows_per_layer = static_cast<Uint32>(r.h * g_scale);
+        dst.pixels_per_row = static_cast<Uint32>(w);
+        dst.rows_per_layer = static_cast<Uint32>(h);
         SDL_DownloadFromGPUTexture(cp, &src, &dst);
-        off += static_cast<uint32_t>(r.w * r.h * 4 * g_scale * g_scale);
+        SDL_EndGPUCopyPass(cp);
+        g_down_bytes += bytes;
+        slot->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     }
-    SDL_EndGPUCopyPass(cp);
-    slot->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    slot->regions.assign(regions, regions + n);
-    std::memcpy(slot->priv, priv, sizeof(slot->priv));
-    slot->seq = ++g_display_seq;
+    else {
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_display_m);
+        slot->w = w;
+        slot->h = h;
+        std::memcpy(slot->priv, priv, sizeof(slot->priv));
+        slot->seq = ++g_display_seq;
+        if (!download) {
+            g_composed = static_cast<int>(slot - g_slots);
+        }
+    }
     frame_done();
     return true;
 }
@@ -1723,6 +1896,43 @@ bool latest_display(DisplayFrame& out)
         out = g_display_latest;
     }
     return true;
+}
+
+bool wait_display(DisplayFrame& out)
+{
+    collect_display(true);
+    return latest_display(out);
+}
+
+void set_presenting(bool on)
+{
+    g_presenting = on;
+}
+
+std::recursive_mutex& record_lock()
+{
+    return g_record_m;
+}
+
+bool acquire_display(DisplayImage& out)
+{
+    std::lock_guard<std::mutex> lk(g_display_m);
+    if (g_composed < 0) {
+        return false;
+    }
+    DisplaySlot& s = g_slots[g_composed];
+    s.held = true;
+    out = { s.tex, s.w, s.h, s.seq, g_composed };
+    return true;
+}
+
+void release_display(const DisplayImage& img)
+{
+    if (img.slot < 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> lk(g_display_m);
+    g_slots[img.slot].held = false;
 }
 
 bool samples_target(const State& s)
@@ -1822,11 +2032,17 @@ int page_patch(uint32_t page)
     return r;
 }
 
-void prim(const State& s, int type, const Vtx* v)
+// count primitives of one type with the same state (triangles: count x 3 vertices; any other
+// type one): the target's pages, the depth target, the texture and the passes worked out once,
+// the vertices batched together.
+void prims(const State& s, int type, const Vtx* v, size_t count)
 {
     Timed timed_(0);
     ps2::HostAllocScope host_alloc;
-    g_prims++;
+    if (type < 3) {
+        count = 1;
+    }
+    g_prims += count;
     if (s.date) {
         say_once(0, "destination alpha test (DATE)");
     }
@@ -1844,15 +2060,17 @@ void prim(const State& s, int type, const Vtx* v)
     {
         // The rows this primitive can write (its bounds in the scissor): brought up to date, then
         // its own (other targets take those pages from it; depth targets over them reload).
-        int nv = type == 6 || type == 1 || type == 2 ? 2 : type == 0 ? 1 : 3;
-        int by0 = v[0].y >> 4, by1 = v[0].y >> 4;
-        for (int i = 1; i < nv; i++) {
-            by0 = std::min(by0, v[i].y >> 4);
-            by1 = std::max(by1, v[i].y >> 4);
+        size_t nv = (type == 6 || type == 1 || type == 2 ? 2 : type == 0 ? 1 : 3) * count;
+        int by0 = px16(v[0].y), by1 = by0;
+        for (size_t i = 1; i < nv; i++) {
+            by0 = std::min(by0, px16(v[i].y));
+            by1 = std::max(by1, px16(v[i].y));
         }
         int y0 = std::max({ by0, s.scy0, 0 }), y1 = std::min({ by1 + 1, s.scy1, t->h - 1 });
         if (y0 <= y1) {
-            overwritten(t, s, type, v); // pages it replaces whole needn't be brought up to date
+            for (size_t k = 0; k < count; k++) {
+                overwritten(t, s, type, v + k * 3); // pages it replaces whole needn't be brought up to date
+            }
             ensure(t, y0, y1); // (what it draws over, and blends with)
             t->rows = std::max(t->rows, y1 + 1);
             target_wrote(t, y0, y1);
@@ -1866,11 +2084,11 @@ void prim(const State& s, int type, const Vtx* v)
     bool needs_depth = s.zte && (s.ztst != 1 || !s.zmsk);
     Depth* d = needs_depth ? depth(s.zbp, s.fbw, s.zpsm) : nullptr;
     if (d) {
-        int nv = type == 6 || type == 1 || type == 2 ? 2 : type == 0 ? 1 : 3;
-        int by0 = v[0].y >> 4, by1 = v[0].y >> 4;
-        for (int i = 1; i < nv; i++) {
-            by0 = std::min(by0, v[i].y >> 4);
-            by1 = std::max(by1, v[i].y >> 4);
+        size_t nv = (type == 6 || type == 1 || type == 2 ? 2 : type == 0 ? 1 : 3) * count;
+        int by0 = px16(v[0].y), by1 = by0;
+        for (size_t i = 1; i < nv; i++) {
+            by0 = std::min(by0, px16(v[i].y));
+            by1 = std::max(by1, px16(v[i].y));
         }
         int y0 = std::max({ by0, s.scy0, 0 }), y1 = std::min({ by1 + 1, s.scy1, kTargetHeight - 1 });
         if (y0 <= y1) {
@@ -1907,8 +2125,11 @@ void prim(const State& s, int type, const Vtx* v)
         }
     }
     else if (type >= 3) {
-        for (int i = 0; i < 3; i++) {
-            g_verts.push_back(vertex(s, v[i], s.iip ? v[i] : v[2], static_cast<float>(zscale)));
+        for (size_t k = 0; k < count; k++) {
+            const Vtx* tv = v + k * 3;
+            for (int i = 0; i < 3; i++) {
+                g_verts.push_back(vertex(s, tv[i], s.iip ? tv[i] : tv[2], static_cast<float>(zscale)));
+            }
         }
     }
     else {
@@ -1937,7 +2158,7 @@ void prim(const State& s, int type, const Vtx* v)
             g_verts.push_back(vertex(s, q[i], b, static_cast<float>(zscale)));
         }
     }
-    uint32_t count = static_cast<uint32_t>(g_verts.size()) - first;
+    uint32_t nverts = static_cast<uint32_t>(g_verts.size()) - first;
 
     Texture* tex = nullptr;
     DrawUniforms u {};
@@ -2065,7 +2286,19 @@ void prim(const State& s, int type, const Vtx* v)
             }
         }
     }
-    batch_add(t, d, tex, sc, out, nout, first, count);
+    batch_add(t, d, tex, sc, out, nout, first, nverts);
+}
+
+void prim(const State& s, int type, const Vtx* v)
+{
+    prims(s, type, v, 1);
+}
+
+void triangles(const State& s, const Vtx* v, size_t n)
+{
+    if (n) {
+        prims(s, 3, v, n);
+    }
 }
 
 void vram_written(uint32_t first_page, uint32_t last_page)
@@ -2104,6 +2337,10 @@ void dump_stats()
     ps2_log("[gpu] %llu primitives, %llu flushes, %llu texture uploads (%zu kept), %llu target pages from memory, %llu from other targets, %llu overwritten, %llu patched, %llu pages read back into memory, %llu converted from Z, %llu depth loads, %llu depth conversions, %llu target snapshots, %zu pipelines",
         static_cast<unsigned long long>(g_prims), static_cast<unsigned long long>(g_flushes), static_cast<unsigned long long>(g_tex_uploads), g_textures.size(),
         static_cast<unsigned long long>(g_target_loads), static_cast<unsigned long long>(g_page_copies), static_cast<unsigned long long>(g_pages_overwritten), static_cast<unsigned long long>(g_pages_patched), static_cast<unsigned long long>(g_pages_synced), static_cast<unsigned long long>(g_page_converts), static_cast<unsigned long long>(g_depth_loads), static_cast<unsigned long long>(g_depth_converts), static_cast<unsigned long long>(g_snapshots), g_pipes.size());
+    double f = g_frame ? static_cast<double>(g_frame) : 1.0;
+    ps2_log("[gpu] work per frame: %.0f render passes, %.0f draw calls, %.0f kpx copied, %.0f kpx converted, %.0f kpx rasterized at 1x%s, %.2f MB uploaded, %.2f MB downloaded (%dx)",
+        g_passes / f, g_draw_calls / f, g_copy_px / f / 1000, g_conv_px / f / 1000, g_fill_px / f / 1000, std::getenv("IMOQ_GPU_WORK") ? "" : " (IMOQ_GPU_WORK unset)",
+        g_up_bytes / f / 1e6, g_down_bytes / f / 1e6, g_scale);
 }
 
 } // namespace gs::gpu

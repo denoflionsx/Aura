@@ -140,6 +140,11 @@ void set_title(const std::string&)
 {
 }
 
+bool present_display()
+{
+    return false; // (frames are read as pixels: the dumps)
+}
+
 const char* name()
 {
     return "headless";

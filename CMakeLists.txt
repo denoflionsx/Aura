@@ -245,7 +245,7 @@ if(IMOQ_GPU)
     file(MAKE_DIRECTORY "${IMOQ_SHADER_OUT}")
     set(IMOQ_SHADER_HEADERS)
     # port/ps2/shaders/<name>.<stage> -> generated/shaders/<name>_<stage>.h, array k<Name>_<stage>
-    foreach(shader gs.vert gs.frag fullscreen.vert depth_from_color.frag color_from_depth.frag)
+    foreach(shader gs.vert gs.frag fullscreen.vert depth_from_color.frag color_from_depth.frag display.frag)
         string(REPLACE "." "_" base "${shader}")
         string(SUBSTRING "${base}" 0 1 first)
         string(TOUPPER "${first}" first)
@@ -272,7 +272,7 @@ target_link_libraries(imoq_host PUBLIC ps2rt)
 if(IMOQ_HOST STREQUAL "sdl")
     target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
 
-    # Dear ImGui for the debug overlay (F1), drawn with SDL's renderer.
+    # Dear ImGui for the debug overlay (F1), drawn with SDL's renderer or SDL_GPU.
     include(FetchContent)
     FetchContent_Declare(imgui
         URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.8.tar.gz
@@ -281,7 +281,7 @@ if(IMOQ_HOST STREQUAL "sdl")
     add_library(imgui STATIC
         "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp"
         "${imgui_SOURCE_DIR}/imgui_widgets.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
-        "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp")
     target_include_directories(imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
     target_link_libraries(imgui PUBLIC SDL3::SDL3)
     target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")

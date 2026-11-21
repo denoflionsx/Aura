@@ -47,6 +47,22 @@ void request_capture();
 // Total time callers have spent waiting for the rasterizer threads (ms).
 double raster_wait_ms();
 void gif_kick_path1(const void* vu_mem, uint32_t mem_qwc, uint32_t addr);
+
+// Render records drawn directly (docs/modernization.md, milestone 5 stage 2 step 4): a native
+// executor's strip handed over in full precision rather than as a GIF packet of fixed-point
+// vertices, when the GPU renderer draws alone (IMOQ_DIRECT_DRAW=0: the packets, to compare).
+// x, y: window coordinates in 1/16 pixel before XYOFFSET (what XYZ2 would hold), z in the Z
+// buffer's units; adc: XYZ3 (no drawing kick); given: which of FOG (1), RGBAQ (2) and ST (4)
+// the packet set (the rest as the GS registers stand). In order with the GS packets around it.
+struct DirectVertex {
+    float x, y, z;
+    float s, t, q;
+    uint8_t r, g, b, a, f, adc, given, pad;
+};
+static_assert(sizeof(DirectVertex) == 32, "two quadwords");
+bool direct_draws();
+// prim < 0: PRIM as it is (the strip goes on); else written first, as a GIF tag's PRE does.
+void draw_strip(int64_t prim, const DirectVertex* v, size_t n);
 // Checking (port/ps2/render_native.cpp, IMOQ_NATIVE_CHECK): while a sink is set, PATH1 kicks
 // and PATH2 data go to it instead of the GS. Only for code on the thread that sets it.
 struct GifSink {

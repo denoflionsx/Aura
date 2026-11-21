@@ -2353,19 +2353,22 @@ void gpu_fill(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* ou
 // its texels (the decode cache's, waited for; direct-color formats read from memory, once the
 // queued work has landed).
 uint64_t g_gpu_prim_ns; // gpu_prim's time (dump_stats)
-void gpu_prim(const Ctx& c, int prim, const Vertex* v)
+// Time in the GPU renderer's hand-over (dump_stats, the overlay).
+struct GpuTimed {
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~GpuTimed()
+    {
+        uint64_t ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        g_gpu_prim_ns += ns;
+        ps2::perf::add(ps2::perf::counters().gpu_ns, ns);
+    }
+};
+
+// The GPU renderer's state for primitives drawn with this context: the registers resolved, the
+// texture named (decoded, from a target, or read from memory).
+void gpu_state(const Ctx& c, gpu::State& s)
 {
-    auto t0_ = std::chrono::steady_clock::now();
-    struct Done {
-        std::chrono::steady_clock::time_point t0;
-        ~Done()
-        {
-            uint64_t ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
-            g_gpu_prim_ns += ns;
-            ps2::perf::add(ps2::perf::counters().gpu_ns, ns);
-        }
-    } done_ { t0_ };
-    gpu::State s {};
+    s = gpu::State {};
     s.iip = c.iip;
     s.tme = c.tme;
     s.fge = c.fge;
@@ -2503,10 +2506,154 @@ void gpu_prim(const Ctx& c, int prim, const Vertex* v)
             }
         }
     }
+}
+
+gpu::Vtx gpu_vertex(const Vertex& v)
+{
+    return gpu::Vtx { static_cast<float>(v.x), static_cast<float>(v.y), static_cast<double>(v.z), v.r, v.g, v.b, v.a, v.s, v.t, v.q, v.u, v.v, v.f };
+}
+
+// The direct strip's vertex queue (draw_strip_now), as the GS's own (g_queue) for packets.
+DirectVertex g_direct_queue[2];
+int g_direct_len;
+
+// A strip's vertices drawn as the GS would draw them from XYZ2/XYZ3 writes, with the context
+// resolved once (the registers don't change within the strip).
+void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
+{
+    if (prim >= 0) {
+        write_reg(R_PRIM, static_cast<uint64_t>(prim));
+    }
+    if (!n) {
+        return;
+    }
+    GpuTimed timed_;
+    int type = static_cast<int>(bits(g_regs[R_PRIM], 0, 3));
+    bool tri = type == TRIANGLE || type == TRISTRIP || type == TRIFAN;
+    Ctx c = make_ctx();
+    gpu::State s;
+    gpu_state(c, s);
+    uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE];
+    uint64_t off = g_regs[R_XYOFFSET_1 + static_cast<int>(bits(attr, 9, 1))];
+    float ofx = static_cast<float>(bits(off, 0, 16)), ofy = static_cast<float>(bits(off, 32, 16));
+    thread_local std::vector<gpu::Vtx> tris; // (drawn together at the end)
+    tris.clear();
+    auto gv = [&](const DirectVertex& d) {
+        return gpu::Vtx { d.x - ofx, d.y - ofy, d.z < 0 ? 4294967296.0 + d.z : static_cast<double>(d.z), d.r, d.g, d.b, d.a, d.s, d.t, d.q, 0, 0, d.f };
+    };
+    // Registers a packet leaves unset carry over (FOG, RGBAQ, ST as the GS has them).
+    DirectVertex held {};
+    held.f = static_cast<uint8_t>(g_regs[R_FOG] >> 56);
+    held.r = static_cast<uint8_t>(g_regs[R_RGBAQ]);
+    held.g = static_cast<uint8_t>(g_regs[R_RGBAQ] >> 8);
+    held.b = static_cast<uint8_t>(g_regs[R_RGBAQ] >> 16);
+    held.a = static_cast<uint8_t>(g_regs[R_RGBAQ] >> 24);
+    {
+        uint32_t sb = static_cast<uint32_t>(g_regs[R_ST]), tb = static_cast<uint32_t>(g_regs[R_ST] >> 32);
+        std::memcpy(&held.s, &sb, 4);
+        std::memcpy(&held.t, &tb, 4);
+        held.q = g_q;
+    }
+    thread_local std::vector<DirectVertex> filled;
+    filled.assign(v, v + n);
+    for (DirectVertex& d : filled) {
+        if (d.given & 1) {
+            held.f = d.f;
+        }
+        else {
+            d.f = held.f;
+        }
+        if (d.given & 2) {
+            held.r = d.r, held.g = d.g, held.b = d.b, held.a = d.a, held.q = d.q;
+        }
+        else {
+            d.r = held.r, d.g = held.g, d.b = held.b, d.a = held.a, d.q = held.q;
+        }
+        if (d.given & 4) {
+            held.s = d.s, held.t = d.t;
+        }
+        else {
+            d.s = held.s, d.t = held.t;
+        }
+    }
+    v = filled.data();
+    for (size_t i = 0; i < n; i++) {
+        const DirectVertex& d = v[i];
+        if (!tri) {
+            // Sprites, lines, points: through the GS's own vertex kick (the registers as the
+            // packet would have set them).
+            g_regs[R_RGBAQ] = d.r | (d.g << 8) | (d.b << 16) | (static_cast<uint64_t>(d.a) << 24);
+            uint32_t sb, tb;
+            std::memcpy(&sb, &d.s, 4);
+            std::memcpy(&tb, &d.t, 4);
+            g_regs[R_ST] = sb | (static_cast<uint64_t>(tb) << 32);
+            g_q = d.q;
+            double z = d.z < 0 ? 4294967296.0 + d.z : static_cast<double>(d.z);
+            vertex_kick(static_cast<int>(d.x) & 0xffff, static_cast<int>(d.y) & 0xffff, static_cast<uint32_t>(std::min(z, 4294967295.0)), d.f, !d.adc);
+            continue;
+        }
+        if (g_direct_len < 2) {
+            g_direct_queue[g_direct_len++] = d;
+            continue;
+        }
+        if (!d.adc) {
+            gpu::Vtx t[3] = { gv(g_direct_queue[0]), gv(g_direct_queue[1]), gv(d) };
+            // The pages it can write (the texture cache, the read-back blocks), in GS pixels.
+            int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+            for (const gpu::Vtx& w : t) {
+                x0 = std::min(x0, static_cast<int>(std::floor(w.x / 16.0f)));
+                y0 = std::min(y0, static_cast<int>(std::floor(w.y / 16.0f)));
+                x1 = std::max(x1, static_cast<int>(std::ceil(w.x / 16.0f)));
+                y1 = std::max(y1, static_cast<int>(std::ceil(w.y / 16.0f)));
+            }
+            x0 = std::max(x0, c.scx0);
+            y0 = std::max(y0, c.scy0);
+            x1 = std::min({ x1, c.scx1, 2047 });
+            y1 = std::min({ y1, c.scy1, 2047 });
+            if (x0 <= x1 && y0 <= y1) {
+                touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
+                rect_blocks(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+                if (c.zte && !c.zmsk) {
+                    touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
+                    rect_blocks(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+                }
+                ps2::perf::add(ps2::perf::counters().prims, 1);
+                g_prims[type]++;
+                tris.insert(tris.end(), t, t + 3);
+            }
+        }
+        if (type == TRIFAN) {
+            g_direct_queue[1] = d;
+        }
+        else if (type == TRISTRIP) {
+            g_direct_queue[0] = g_direct_queue[1];
+            g_direct_queue[1] = d;
+        }
+        else {
+            g_direct_len = 0;
+        }
+    }
+    gpu::triangles(s, tris.data(), tris.size() / 3);
+    // The vertex registers as the last vertex left them (a packet after may lean on them).
+    const DirectVertex& last = v[n - 1];
+    g_regs[R_RGBAQ] = last.r | (last.g << 8) | (last.b << 16) | (static_cast<uint64_t>(last.a) << 24);
+    uint32_t sb, tb;
+    std::memcpy(&sb, &last.s, 4);
+    std::memcpy(&tb, &last.t, 4);
+    g_regs[R_ST] = sb | (static_cast<uint64_t>(tb) << 32);
+    g_q = last.q;
+    g_regs[R_FOG] = static_cast<uint64_t>(last.f) << 56;
+}
+
+void gpu_prim(const Ctx& c, int prim, const Vertex* v)
+{
+    GpuTimed timed_;
+    gpu::State s;
+    gpu_state(c, s);
     gpu::Vtx gv[3];
     int n = prim == SPRITE || prim == LINE || prim == LINESTRIP ? 2 : prim == POINT ? 1 : 3;
     for (int i = 0; i < n; i++) {
-        gv[i] = gpu::Vtx { v[i].x, v[i].y, v[i].z, v[i].r, v[i].g, v[i].b, v[i].a, v[i].s, v[i].t, v[i].q, v[i].u, v[i].v, v[i].f };
+        gv[i] = gpu_vertex(v[i]);
     }
     gpu::prim(s, prim, gv);
 }
@@ -2546,6 +2693,8 @@ void parse_drain();
 // queued at the swap copies memory after everything before it and before anything after.
 struct DisplaySnap {
     std::vector<uint32_t> mem;
+    std::vector<uint32_t> check; // IMOQ_GPU_DISPLAY_CHECK: the frame the GPU composed (check_w x check_h)
+    int check_w = 0, check_h = 0;
     uint64_t priv[0x80] = {};
     uint64_t batch = 0; // the batch whose operations make the copy
 };
@@ -2589,9 +2738,16 @@ void queue_display_snapshot()
             gpu_frame->clear();
         }
     }
+    // Debugging: IMOQ_GPU_DISPLAY_CHECK=1 (a deterministic run) composes the frame on the GPU too,
+    // as the asynchronous display does, and read_display compares it with its read-out.
+    static const bool check = std::getenv("IMOQ_GPU_DISPLAY_CHECK") != nullptr;
+    auto composed = std::make_shared<gpu::DisplayFrame>();
+    if (check && gpu::active() && gpu::raster_off() && !gpu_frame->empty() && queue_gpu_display()) {
+        gpu::wait_display(*composed);
+    }
     PageSet all;
     all.set(); // after every write so far; later writes wait for it
-    g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv, gpu_frame, gbp, gbw, gpsm, gw] {
+    g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv, gpu_frame, gbp, gbw, gpsm, gw, composed] {
         std::lock_guard<std::mutex> lk(g_snap_m);
         DisplaySnap& d = g_snaps[slot];
         if (d.mem.size() != kVramBytes / 4) {
@@ -2600,6 +2756,9 @@ void queue_display_snapshot()
         }
         std::memcpy(d.mem.data(), g_vram, kVramBytes);
         std::memcpy(d.priv, priv->data(), sizeof(d.priv));
+        d.check = composed->px;
+        d.check_w = composed->w;
+        d.check_h = composed->h;
         if (!gpu_frame->empty()) {
             int h = static_cast<int>(gpu_frame->size()) / gw;
             for (int y = 0; y < h; y++) {
@@ -2977,6 +3136,7 @@ void write_reg(int addr, uint64_t value)
     case R_PRIM:
         g_regs[R_PRIM] = value;
         g_queue_len = 0;
+        g_direct_len = 0;
         return;
     case R_RGBAQ: {
         g_regs[R_RGBAQ] = value & 0xffffffffu;
@@ -3334,7 +3494,7 @@ bool gif_kick_step_now(uint32_t qwc)
 // queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
 namespace {
 
-enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT };
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT };
 struct ParseCmd {
     Cmd type;
     int arg = 0;      // path, or privileged register
@@ -3388,6 +3548,12 @@ void parse_run(ParseCmd& c)
     case Cmd::PRIV:
         write_priv_now(c.arg, c.value);
         break;
+    case Cmd::DIRECT: {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        draw_strip_now(static_cast<int64_t>(c.value), reinterpret_cast<const DirectVertex*>(c.data.data()), c.data.size() / 4);
+        break;
+    }
     case Cmd::GPU_SNAPSHOT: {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
@@ -3730,6 +3896,23 @@ bool gif_kick_step(uint32_t qwc)
         kick_flush();
     }
     return false;
+}
+
+bool direct_draws()
+{
+    static const bool off = std::getenv("IMOQ_DIRECT_DRAW") && std::strcmp(std::getenv("IMOQ_DIRECT_DRAW"), "0") == 0;
+    return !off && gpu::active() && gpu::raster_off() && !g_capture && !capture_pending();
+}
+
+void draw_strip(int64_t prim, const DirectVertex* v, size_t n)
+{
+    if (sync_parse()) {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        draw_strip_now(prim, v, n);
+        return;
+    }
+    parse_push(Cmd::DIRECT, 0, static_cast<uint64_t>(prim), reinterpret_cast<const uint64_t*>(v), n * 2);
 }
 
 void gif_kick_path1(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
@@ -4135,12 +4318,44 @@ int display_regions(const uint64_t* priv, gpu::DisplayRegion* out, int* at, int*
     return n;
 }
 
+// What the read-out shows (read_display's merge of the circuits), for the GPU to compose.
 bool queue_gpu_display()
 {
     gpu::DisplayRegion regions[2];
     int at[3], ox[3] = {}, oy[3] = {};
     int n = display_regions(g_priv, regions, at, ox, oy);
-    return n > 0 && gpu::queue_display(regions, n, g_priv);
+    if (n <= 0) {
+        return false;
+    }
+    Circuit c1 = read_circuit(g_priv, 1);
+    Circuit c2 = read_circuit(g_priv, 2);
+    gpu::DisplayCompose dc {};
+    const Circuit* cs[2] = { &c1, &c2 };
+    for (int k = 0; k < 2; k++) {
+        dc.on[k] = cs[k]->on && at[k + 1] >= 0;
+        if (dc.on[k]) {
+            dc.region[k] = regions[at[k + 1]];
+            dc.ox[k] = ox[k + 1];
+            dc.oy[k] = oy[k + 1];
+        }
+    }
+    if (!dc.on[0] && !dc.on[1]) {
+        return false;
+    }
+    const Circuit& main = dc.on[1] ? c2 : c1;
+    dc.w = main.w;
+    dc.h = main.h;
+    dc.half = (g_priv[SMODE2] & 3) == 3;
+    dc.c1_dx = dc.on[0] && dc.on[1] ? (c1.dx - c2.dx) / c1.magh : 0;
+    dc.c1_dy = dc.on[0] && dc.on[1] ? (c1.dy - c2.dy) / c1.magv : 0;
+    dc.c1_w = c1.w;
+    dc.c1_h = c1.h;
+    uint64_t pmode = g_priv[PMODE];
+    dc.mmod = bits(pmode, 5, 1);
+    dc.slbg = bits(pmode, 7, 1);
+    dc.alp = static_cast<int>(bits(pmode, 8, 8));
+    dc.bg = static_cast<uint32_t>(g_priv[BGCOLOR] & 0xffffff);
+    return gpu::queue_display(dc, g_priv);
 }
 
 uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)
@@ -4157,91 +4372,16 @@ uint32_t circuit_pixel(const uint32_t* mem, const Circuit& c, int x, int y)
     return v;
 }
 
-// The circuits read out of the GPU's newest finished download, as read_display does from memory.
+// The GPU's newest finished download of the frame it composed (queue_gpu_display).
 bool read_gpu_display(std::vector<uint32_t>& rgba, int& width, int& height)
 {
     static gpu::DisplayFrame f;
-    static uint64_t composed_seq = 0; // (the host shows a frame several times: blended once)
-    static std::vector<uint32_t> composed;
-    static int composed_w = 0, composed_h = 0;
-    if (!gpu::latest_display(f)) {
+    if (!gpu::latest_display(f) || f.w <= 0 || f.h <= 0) {
         return false;
     }
-    if (f.seq == composed_seq) {
-        rgba = composed;
-        width = composed_w;
-        height = composed_h;
-        return true;
-    }
-    const uint64_t* priv = f.priv;
-    Circuit c1 = read_circuit(priv, 1);
-    Circuit c2 = read_circuit(priv, 2);
-    // Each enabled circuit's region (display_regions, as queue_gpu_display chose them).
-    gpu::DisplayRegion regs[2];
-    int at[3], ox[3] = {}, oy[3] = {};
-    int nr = display_regions(priv, regs, at, ox, oy);
-    const gpu::DisplayRegion* r[3] = {};
-    const std::vector<uint32_t>* px[3] = {};
-    for (int k = 1; k <= 2; k++) {
-        if (nr > 0 && at[k] >= 0 && static_cast<size_t>(at[k]) < f.regions.size()) {
-            r[k] = &f.regions[static_cast<size_t>(at[k])];
-            px[k] = &f.px[static_cast<size_t>(at[k])];
-        }
-    }
-    c1.on = c1.on && r[1];
-    c2.on = c2.on && r[2];
-    if (!c1.on && !c2.on) {
-        return false;
-    }
-    // At the GPU's scale: every size and offset times sc (the image the host shows is larger).
-    const int sc = std::max(f.scale, 1);
-    auto pixel = [&](int k, const Circuit& c, int x, int y) -> uint32_t {
-        int rw = r[k]->w * sc;
-        x += ox[k] * sc;
-        y += oy[k] * sc;
-        if (x < 0 || y < 0 || x >= rw || y >= r[k]->h * sc) {
-            return 0;
-        }
-        uint32_t v = (*px[k])[static_cast<size_t>(y) * rw + x];
-        return c.psm == PSMCT24 ? v | 0x80000000u : v;
-    };
-    const Circuit& main = c2.on ? c2 : c1;
-    width = main.w * sc;
-    height = main.h * sc;
-    if ((priv[SMODE2] & 3) == 3) {
-        height /= 2;
-    }
-    if (width <= 0 || height <= 0 || width > 2048 || height > 2048) {
-        return false;
-    }
-    uint64_t pmode = priv[PMODE];
-    bool mmod = bits(pmode, 5, 1);
-    bool slbg = bits(pmode, 7, 1);
-    int alp = static_cast<int>(bits(pmode, 8, 8));
-    uint32_t bg = static_cast<uint32_t>(priv[BGCOLOR] & 0xffffff);
-    int ox1 = c1.on && c2.on ? (c1.dx - c2.dx) / c1.magh * sc : 0;
-    int oy1 = c1.on && c2.on ? (c1.dy - c2.dy) / c1.magv * sc : 0;
-    rgba.resize(static_cast<size_t>(width) * height);
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            uint32_t back = (c2.on && !slbg) ? pixel(2, c2, x, y) : bg;
-            uint32_t out = back;
-            if (c1.on) {
-                int x1 = x - ox1;
-                int y1 = y - oy1;
-                if (x1 >= 0 && y1 >= 0 && x1 < c1.w * sc && y1 < c1.h * sc) {
-                    uint32_t front = pixel(1, c1, x1, y1);
-                    int a = mmod ? alp : std::min(255, static_cast<int>(front >> 24) * 2);
-                    out = lerp_rgba(back, front, a + (a >> 7));
-                }
-            }
-            rgba[static_cast<size_t>(y) * width + x] = out | 0xff000000u;
-        }
-    }
-    composed = rgba;
-    composed_w = width;
-    composed_h = height;
-    composed_seq = f.seq;
+    rgba = f.px;
+    width = f.w;
+    height = f.h;
     return true;
 }
 
@@ -4259,6 +4399,9 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
     // Snapshot memory and registers under the lock, convert outside it, so a drawing EE
     // thread waits only for the copy.
     static std::vector<uint32_t> snapshot(kVramBytes / 4);
+    static std::vector<uint32_t> check;
+    int check_w = 0, check_h = 0;
+    check.clear();
     uint64_t priv[0x80];
     uint64_t want = 0;
     Pool* pool = nullptr;
@@ -4295,6 +4438,9 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
         if (d.mem.size() == kVramBytes / 4) {
             std::memcpy(snapshot.data(), d.mem.data(), kVramBytes);
             std::memcpy(priv, d.priv, sizeof(priv));
+            check = d.check;
+            check_w = d.check_w;
+            check_h = d.check_h;
         }
         else {
             snap = -1; // not copied yet (no pool): read memory below
@@ -4312,6 +4458,42 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
         std::memcpy(priv, g_priv, sizeof(priv));
     }
     const uint32_t* mem = snapshot.data();
+    struct CheckDone {
+        // IMOQ_GPU_DISPLAY_CHECK: the GPU's composed frame against this read-out, once it's built.
+        std::vector<uint32_t>& c;
+        int cw, ch;
+        std::vector<uint32_t>& out;
+        int& w;
+        int& h;
+        bool built = false;
+        ~CheckDone()
+        {
+            if (!built || c.empty()) {
+                return;
+            }
+            static uint64_t frames, bad_size, values, near, far;
+            frames++;
+            if (cw != w || ch != h) {
+                if (bad_size++ < 5) {
+                    ps2_log("[gpu] display check: composed %dx%d, read-out %dx%d", cw, ch, w, h);
+                }
+            }
+            else {
+                for (size_t i = 0; i < out.size(); i++) {
+                    for (int k = 0; k < 24; k += 8) {
+                        int d = std::abs(static_cast<int>((out[i] >> k) & 0xff) - static_cast<int>((c[i] >> k) & 0xff));
+                        values++;
+                        near += d <= 2;
+                        far += d > 16;
+                    }
+                }
+            }
+            if (frames % 500 == 0) {
+                ps2_log("[gpu] display check: %llu frames, %llu of another size; values within 2: %.3f%%, off by more than 16: %.3f%%", static_cast<unsigned long long>(frames),
+                    static_cast<unsigned long long>(bad_size), values ? 100.0 * near / values : 0.0, values ? 100.0 * far / values : 0.0);
+            }
+        }
+    } check_done { check, check_w, check_h, rgba, width, height };
     Circuit c1 = read_circuit(priv, 1);
     Circuit c2 = read_circuit(priv, 2);
     if (!c1.on && !c2.on) {
@@ -4352,6 +4534,7 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
             rgba[static_cast<size_t>(y) * width + x] = out | 0xff000000u; // A8B8G8R8
         }
     }
+    check_done.built = true;
     return true;
 }
 

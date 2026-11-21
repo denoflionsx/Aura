@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlgpu3.h>
 #include <imgui_impl_sdlrenderer3.h>
 
 #include <algorithm>
@@ -29,8 +30,10 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-SDL_Renderer* g_renderer;
+SDL_Renderer* g_renderer; // drawn with SDL's renderer, or
+SDL_GPUDevice* g_gpu;     // with SDL_GPU (render_gpu)
 bool g_ready;
+bool g_drawn; // this frame has windows (render_gpu draws them)
 // The tools menu (`): a bar across the top that opens every window and runs the debug actions.
 bool g_menu_visible;
 bool g_visible;          // performance window (menu: Debug)
@@ -467,12 +470,52 @@ void init(SDL_Window* window, SDL_Renderer* renderer)
     g_last_frame = Clock::now();
 }
 
+void init_gpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat format)
+{
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    ImGui::StyleColorsDark();
+    ImGui_ImplSDL3_InitForSDLGPU(window);
+    ImGui_ImplSDLGPU3_InitInfo info {};
+    info.Device = device;
+    info.ColorTargetFormat = format;
+    info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
+    ImGui_ImplSDLGPU3_Init(&info);
+    g_gpu = device;
+    g_ready = true;
+    g_visible = std::getenv("IMOQ_OVERLAY") != nullptr;
+    g_last_frame = Clock::now();
+}
+
+void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target)
+{
+    ImDrawData* draw = ImGui::GetDrawData();
+    if (!g_ready || !g_gpu || !g_drawn || !draw || draw->CmdListsCount == 0) {
+        return;
+    }
+    Imgui_ImplSDLGPU3_PrepareDrawData(draw, cmd);
+    SDL_GPUColorTargetInfo ct {};
+    ct.texture = target;
+    ct.load_op = SDL_GPU_LOADOP_LOAD;
+    ct.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
+    ImGui_ImplSDLGPU3_RenderDrawData(draw, cmd, rp);
+    SDL_EndGPURenderPass(rp);
+}
+
 void shutdown()
 {
     if (!g_ready) {
         return;
     }
-    ImGui_ImplSDLRenderer3_Shutdown();
+    if (g_gpu) {
+        ImGui_ImplSDLGPU3_Shutdown();
+    }
+    else {
+        ImGui_ImplSDLRenderer3_Shutdown();
+    }
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
     g_ready = false;
@@ -552,6 +595,7 @@ void frame()
     static bool shown; // a window was drawn last frame
     if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
         shown = false;
+        g_drawn = false;
         return;
     }
     if (!shown) {
@@ -567,7 +611,12 @@ void frame()
         io.ClearInputMouse();
     }
     shown = true;
-    ImGui_ImplSDLRenderer3_NewFrame();
+    if (g_gpu) {
+        ImGui_ImplSDLGPU3_NewFrame();
+    }
+    else {
+        ImGui_ImplSDLRenderer3_NewFrame();
+    }
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     if (coop.text) {
@@ -589,9 +638,12 @@ void frame()
         draw_warp();
     }
     ImGui::Render();
+    g_drawn = true;
     // In window pixels: the renderer has no logical presentation (host_sdl.cpp letterboxes the
-    // game picture itself).
-    ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);
+    // game picture itself). With SDL_GPU the host draws it (render_gpu).
+    if (g_renderer) {
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);
+    }
 }
 
 } // namespace host::overlay

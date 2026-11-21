@@ -594,6 +594,9 @@ int main(int argc, char** argv)
         if (ps2::deterministic()) {
             // (read at the safe point, before this field's vblank: above, ahead of it)
         }
+        else if (host::present_display()) {
+            // (the GPU renderer's frame, from its texture: no pixels read)
+        }
         else if (gs::read_display(pixels, w, h, display_deadline)) {
             host::present(pixels.data(), w, h);
         }

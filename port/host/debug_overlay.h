@@ -8,13 +8,17 @@
 namespace host::overlay {
 
 void init(SDL_Window* window, SDL_Renderer* renderer);
+// Drawn with SDL_GPU instead (the window presented through the GPU renderer's device): frame()
+// builds the windows, render_gpu draws them into `target` (the swapchain texture, in `format`).
+void init_gpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat format);
+void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target);
 void shutdown();
 
 // Feeds an SDL event to the overlay (F1 toggles it).
 void event(const SDL_Event& e);
 
 // Samples the counters and, when the overlay is shown, draws it. Call once per presented
-// frame, after the game picture is drawn and before SDL_RenderPresent.
+// frame, after the game picture is drawn and before SDL_RenderPresent (or render_gpu).
 void frame();
 
 } // namespace host::overlay

@@ -1,22 +1,29 @@
 // The GPU renderer (docs/modernization.md, milestone 5 stage 2): SDL_GPU draws the primitives
 // gs.cpp parses, into a render target per frame buffer, and gs.cpp's CPU rasterizer is off (or,
 // IMOQ_GPU_RASTER_OFF=0, draws too: shadowing). GS memory's pages are tracked (who wrote them
-// last): what reads GS memory gets the GPU's drawing read back first, and at each buffer swap the
-// displayed buffer is read back into the display snapshot, so the read-out and the screenshots
-// are unchanged code. IMOQ_GS_BACKEND=gpu (--gs-backend gpu).
+// last): what reads GS memory gets the GPU's drawing read back first. At each buffer swap the
+// displayed frame is composed on the GPU (queue_display), and the SDL host presents it from its
+// texture through the same device (headless: downloaded). IMOQ_GS_BACKEND=gpu (--gs-backend gpu).
 //
-// All calls come from the thread that runs GS commands, in order.
+// All calls come from the thread that runs GS commands, in order (but for the presenting ones,
+// device, acquire_display and release_display: the host's thread).
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <vector>
+
+struct SDL_GPUDevice;
+struct SDL_GPUTexture;
 
 namespace gs::gpu {
 
-// A vertex as gs.cpp keeps it: window coordinates in 1/16 pixel, Z, color, STQ, UV in 1/16 texel.
+// A vertex: window coordinates in 1/16 pixel (from the GS's fixed point, or full precision from
+// a render record drawn directly), Z (in the Z buffer's units, unclamped), color, STQ, UV in
+// 1/16 texel.
 struct Vtx {
-    int x, y;
-    uint32_t z;
+    float x, y;
+    double z;
     uint8_t r, g, b, a;
     float s, t, q;
     int u, v;
@@ -84,6 +91,8 @@ int page_patch(uint32_t page);
 
 // A primitive (gs.cpp's Prim: 0 point .. 6 sprite) with its vertices (1, 2 or 3).
 void prim(const State& s, int type, const Vtx* v);
+// n triangles (3 vertices each) with the same state, at once (a render record drawn directly).
+void triangles(const State& s, const Vtx* v, size_t n);
 
 // GS memory written outside drawing (an image transfer), its 8 KB pages first..last: render
 // targets over them start again from memory.
@@ -97,22 +106,55 @@ bool read_frame(uint32_t bp, uint32_t bw, int w, int h, std::vector<uint32_t>& o
 void dump_stats();
 
 // The displayed frame without waiting (the CPU rasterizer off): at a buffer swap the parse
-// thread queues downloads of the displayed buffers' rectangles (queue_display: false when a
-// buffer isn't a target the GPU drew); the host takes the newest finished one (latest_display,
-// any thread), with the registers queue_display was given.
+// thread composes what the read circuits show (gs.cpp's read-out: circuit 1 blended over circuit
+// 2 or the background) from the targets the displayed buffers are, into a display texture
+// (queue_display: false when a buffer isn't a target the GPU drew). The host either presents
+// that texture itself (set_presenting, acquire_display) or takes the newest finished download of
+// it (latest_display, any thread), with the registers queue_display was given.
 struct DisplayRegion {
     uint32_t bp, bw, psm;
     int x, y, w, h; // in the buffer's pixels
 };
-bool queue_display(const DisplayRegion* regions, int n, const uint64_t* priv);
+struct DisplayCompose {
+    bool on[2];               // circuit 1, circuit 2
+    DisplayRegion region[2];  // the rectangle each reads (the same one for both when they share it)
+    int ox[2], oy[2];         // the circuit's pixel (0, 0) within its region
+    int c1_dx, c1_dy;         // circuit 1's place on circuit 2 (in GS pixels)
+    int c1_w, c1_h;           // circuit 1's displayed size
+    int w, h;                 // the image, in GS pixels
+    bool half;                // field mode reading frames (SMODE2 FFMD): half the rows
+    bool slbg, mmod;
+    int alp;
+    uint32_t bg;              // 0xBBGGRR
+};
+bool queue_display(const DisplayCompose& c, const uint64_t* priv);
 struct DisplayFrame {
-    std::vector<DisplayRegion> regions;
-    std::vector<std::vector<uint32_t>> px; // per region, (w x h) times the scale squared, A8B8G8R8
-    int scale = 1;                         // the GPU's resolution over the GS's
+    std::vector<uint32_t> px; // w x h, A8B8G8R8, alpha 255
+    int w = 0, h = 0;         // at the GPU's scale
     uint64_t priv[0x80];
     uint64_t seq = 0;
 };
 bool latest_display(DisplayFrame& out);
+// Debugging (IMOQ_GPU_DISPLAY_CHECK): the frame queue_display just composed, waited for.
+bool wait_display(DisplayFrame& out);
+
+// Presenting from the GPU (host_sdl.cpp). device(): the renderer's device, created on the first
+// call when the GPU renderer is chosen (IMOQ_GS_BACKEND=gpu, an IMOQ_GPU build), else null; the
+// host claims its window with it. set_presenting(true): the host shows display textures, so
+// nothing is downloaded. acquire_display: the newest composed frame, which the parse thread
+// leaves alone until release_display (after the host submitted the commands that read it).
+SDL_GPUDevice* device();
+void set_presenting(bool on);
+// Held by the host while it records and submits its own command buffers.
+std::recursive_mutex& record_lock();
+struct DisplayImage {
+    SDL_GPUTexture* tex = nullptr;
+    int w = 0, h = 0;
+    uint64_t seq = 0;
+    int slot = -1;
+};
+bool acquire_display(DisplayImage& out);
+void release_display(const DisplayImage& img);
 
 // Totals since start, for the overlay (any thread). False when the renderer is off.
 struct Stats {

@@ -1,10 +1,12 @@
-// SDL3 backend: window + streaming texture, keyboard and gamepad input, audio output.
+// SDL3 backend: window + streaming texture (or, with the GPU renderer, the window presented
+// through its SDL_GPU device), keyboard and gamepad input, audio output.
 #include "host/host.h"
 
 #include "host/debug_overlay.h"
 #include "host/input.h"
 
 #include "ps2/audio.h"
+#include "ps2/gs_gpu.h"
 #include "ps2/ps2.h"
 
 #include <SDL3/SDL.h>
@@ -24,6 +26,15 @@ SDL_Renderer* g_renderer;
 SDL_Texture* g_texture;
 int g_tex_w;
 int g_tex_h;
+// With the GPU renderer (--gs-backend gpu) the window is presented through its device instead
+// of SDL's renderer: its displayed frame is drawn straight from the texture it composed
+// (present_display), and frames given as pixels go through an upload texture.
+SDL_GPUDevice* g_gpu;
+SDL_GPUTexture* g_up_tex;
+SDL_GPUTransferBuffer* g_up_buf;
+int g_up_w, g_up_h;
+SDL_GPUTexture* g_shot_tex; // a frame being saved (IMOQ_SCREENSHOT): drawn here, then shown
+int g_shot_w, g_shot_h;
 SDL_AudioStream* g_audio;
 std::string g_title;       // as given (set_title)
 std::string g_title_shown;
@@ -98,12 +109,41 @@ bool init(const Options& options)
     }
     int width = ps2::widescreen() ? 796 : 640; // 16:9 or the PS2's 4:3 over 448 lines
     g_title = g_title_shown = options.title;
-    if (!SDL_CreateWindowAndRenderer(options.title.c_str(), width * options.scale, 448 * options.scale, flags, &g_window, &g_renderer)) {
+    if (SDL_GPUDevice* dev = gs::gpu::device()) {
+        g_window = SDL_CreateWindow(options.title.c_str(), width * options.scale, 448 * options.scale, flags);
+        if (!g_window) {
+            SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
+            return false;
+        }
+        if (SDL_ClaimWindowForGPUDevice(dev, g_window)) {
+            // The EE loop paces frames itself: no waiting for the display's refresh (mailbox:
+            // the newest frame at each refresh, without tearing, where the driver has it).
+            SDL_GPUPresentMode mode = SDL_WindowSupportsGPUPresentMode(dev, g_window, SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPU_PRESENTMODE_MAILBOX
+                : SDL_WindowSupportsGPUPresentMode(dev, g_window, SDL_GPU_PRESENTMODE_IMMEDIATE)                 ? SDL_GPU_PRESENTMODE_IMMEDIATE
+                                                                                                                  : SDL_GPU_PRESENTMODE_VSYNC;
+            SDL_SetGPUSwapchainParameters(dev, g_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+            g_gpu = dev;
+            gs::gpu::set_presenting(true);
+            overlay::init_gpu(g_window, dev, SDL_GetGPUSwapchainTextureFormat(dev, g_window));
+            SDL_Log("presenting through SDL_GPU (%s)", mode == SDL_GPU_PRESENTMODE_MAILBOX ? "mailbox" : mode == SDL_GPU_PRESENTMODE_IMMEDIATE ? "immediate" : "vsync");
+        }
+        else {
+            SDL_Log("SDL_ClaimWindowForGPUDevice failed: %s (SDL's renderer instead)", SDL_GetError());
+            g_renderer = SDL_CreateRenderer(g_window, nullptr);
+            if (!g_renderer) {
+                SDL_Log("SDL_CreateRenderer failed: %s", SDL_GetError());
+                return false;
+            }
+        }
+    }
+    else if (!SDL_CreateWindowAndRenderer(options.title.c_str(), width * options.scale, 448 * options.scale, flags, &g_window, &g_renderer)) {
         SDL_Log("SDL_CreateWindowAndRenderer failed: %s", SDL_GetError());
         return false;
     }
-    SDL_SetRenderVSync(g_renderer, 0); // the EE loop paces frames itself
-    overlay::init(g_window, g_renderer);
+    if (g_renderer) {
+        SDL_SetRenderVSync(g_renderer, 0); // the EE loop paces frames itself
+        overlay::init(g_window, g_renderer);
+    }
     input::init();
     open_audio();
     return true;
@@ -117,7 +157,25 @@ void shutdown()
         g_audio = nullptr;
     }
     input::shutdown();
+    if (g_gpu) {
+        SDL_WaitForGPUIdle(g_gpu);
+    }
     overlay::shutdown();
+    if (g_gpu) {
+        // (the device stays: the GPU renderer's, still drawing on the GS thread)
+        gs::gpu::set_presenting(false);
+        if (g_up_tex) {
+            SDL_ReleaseGPUTexture(g_gpu, g_up_tex);
+        }
+        if (g_shot_tex) {
+            SDL_ReleaseGPUTexture(g_gpu, g_shot_tex);
+        }
+        if (g_up_buf) {
+            SDL_ReleaseGPUTransferBuffer(g_gpu, g_up_buf);
+        }
+        SDL_ReleaseWindowFromGPUDevice(g_gpu, g_window);
+        g_gpu = nullptr;
+    }
     if (g_texture) {
         SDL_DestroyTexture(g_texture);
     }
@@ -144,31 +202,18 @@ bool pump_events()
     return true;
 }
 
-void present(const uint32_t* pixels, int width, int height)
+namespace {
+
+// Where the picture goes in a window of out_w x out_h pixels: 16:9 with the widescreen option
+// (the game renders a wider view), 4:3 otherwise and while a movie plays; letterboxed, centred,
+// as SDL's logical presentation would place it. Placed by hand rather than by that presentation,
+// so the renderer stays in window pixels for the overlay: SDL_RenderPresent paints the
+// letterbox's bars over whatever is drawn in them while a logical presentation is on, which cut
+// off the overlay's windows near the edges once the window was wider than the picture
+// (maximized).
+SDL_FRect picture_rect(int out_w, int out_h)
 {
-    update_title();
-    if (!g_texture || width != g_tex_w || height != g_tex_h) {
-        if (g_texture) {
-            SDL_DestroyTexture(g_texture);
-        }
-        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, width, height);
-        // Widescreen, or an image beyond 640x448 (paraLLEl-GS high-resolution scanout), is scaled
-        // by a non-integer factor: nearest sampling would double some columns and not others
-        // (uneven text), so it is filtered then.
-        bool filter = ps2::widescreen() || width > 640 || height > 448;
-        SDL_SetTextureScaleMode(g_texture, filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
-        g_tex_w = width;
-        g_tex_h = height;
-    }
-    // 16:9 with the widescreen option (the game renders a wider view), 4:3 otherwise and
-    // while a movie plays: letterboxed in the window, centred, as SDL's logical presentation
-    // would place it. Placed here rather than by that presentation, so the renderer stays in
-    // window pixels for the overlay: SDL_RenderPresent paints the letterbox's bars over
-    // whatever is drawn in them while a logical presentation is on, which cut off the overlay's
-    // windows near the edges once the window was wider than the picture (maximized).
     int want_w = ps2::widescreen_now() ? 796 : 640;
-    int out_w = 0, out_h = 0;
-    SDL_GetRenderOutputSize(g_renderer, &out_w, &out_h);
     SDL_FRect dst = { 0.0f, 0.0f, (float)out_w, (float)out_h };
     if (out_w > 0 && out_h > 0) {
         if ((float)out_w / (float)out_h > (float)want_w / 448.0f) { // wider: bars at the sides
@@ -182,14 +227,22 @@ void present(const uint32_t* pixels, int width, int height)
         dst.x = ((float)out_w - dst.w) / 2.0f;
         dst.y = ((float)out_h - dst.h) / 2.0f;
     }
-    SDL_UpdateTexture(g_texture, nullptr, pixels, width * 4);
-    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
-    SDL_RenderClear(g_renderer);
-    SDL_RenderTexture(g_renderer, g_texture, nullptr, &dst);
-    overlay::frame();
-    // Debugging: IMOQ_SCREENSHOT=N saves presented frame N (the overlay included) as
-    // screenshot<N>.bmp, and IMOQ_SCREENSHOT_EVERY=K every K frames after it.
-    static long frame = 0, shot = [] {
+    return dst;
+}
+
+// Widescreen, or an image beyond 640x448 (paraLLEl-GS high-resolution scanout, the GPU renderer
+// at a scale), is scaled by a non-integer factor: nearest sampling would double some columns and
+// not others (uneven text), so it is filtered then.
+bool filtered(int width, int height)
+{
+    return ps2::widescreen() || width > 640 || height > 448;
+}
+
+// Debugging: IMOQ_SCREENSHOT=N saves presented frame N (the overlay included) as
+// screenshot<N>.bmp, and IMOQ_SCREENSHOT_EVERY=K every K frames after it.
+bool screenshot_due(long frame)
+{
+    static long shot = [] {
         const char* e = std::getenv("IMOQ_SCREENSHOT");
         return e && *e ? std::atol(e) : -1L;
     }();
@@ -197,15 +250,211 @@ void present(const uint32_t* pixels, int width, int height)
         const char* e = std::getenv("IMOQ_SCREENSHOT_EVERY");
         return e && *e ? std::atol(e) : 0L;
     }();
-    if (shot >= 0 && frame >= shot && (frame == shot || (every > 0 && (frame - shot) % every == 0))) {
+    return shot >= 0 && frame >= shot && (frame == shot || (every > 0 && (frame - shot) % every == 0));
+}
+
+long g_frame; // frames presented
+
+// The GPU path: `tex` (w x h of it) letterboxed into the swapchain, the overlay over it. `cmd`
+// may hold work already (an upload into `tex`); it is submitted here.
+void present_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int w, int h)
+{
+    overlay::frame();
+    SDL_GPUTexture* swap = nullptr;
+    Uint32 sw = 0, sh = 0;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, g_window, &swap, &sw, &sh) || !swap) {
+        SDL_SubmitGPUCommandBuffer(cmd); // (minimized: nothing to draw into)
+        g_frame++;
+        return;
+    }
+    bool shot = screenshot_due(g_frame);
+    SDL_GPUTexture* target = swap;
+    SDL_GPUTextureFormat fmt = SDL_GetGPUSwapchainTextureFormat(g_gpu, g_window);
+    if (shot) {
+        if (!g_shot_tex || g_shot_w != (int)sw || g_shot_h != (int)sh) {
+            if (g_shot_tex) {
+                SDL_ReleaseGPUTexture(g_gpu, g_shot_tex);
+            }
+            SDL_GPUTextureCreateInfo ti {};
+            ti.type = SDL_GPU_TEXTURETYPE_2D;
+            ti.format = fmt;
+            ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            ti.width = sw;
+            ti.height = sh;
+            ti.layer_count_or_depth = 1;
+            ti.num_levels = 1;
+            g_shot_tex = SDL_CreateGPUTexture(g_gpu, &ti);
+            g_shot_w = (int)sw;
+            g_shot_h = (int)sh;
+        }
+        if (g_shot_tex) {
+            target = g_shot_tex;
+        }
+        else {
+            shot = false;
+        }
+    }
+    SDL_FRect dst = picture_rect((int)sw, (int)sh);
+    SDL_GPUBlitInfo bi {};
+    bi.source.texture = tex;
+    bi.source.w = (Uint32)w;
+    bi.source.h = (Uint32)h;
+    bi.destination.texture = target;
+    bi.destination.x = (Uint32)dst.x;
+    bi.destination.y = (Uint32)dst.y;
+    bi.destination.w = (Uint32)dst.w;
+    bi.destination.h = (Uint32)dst.h;
+    bi.load_op = SDL_GPU_LOADOP_CLEAR; // (the bars black)
+    bi.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
+    bi.filter = filtered(w, h) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(cmd, &bi);
+    overlay::render_gpu(cmd, target);
+    if (!shot) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        g_frame++;
+        return;
+    }
+    // The saved frame: downloaded, and shown as well.
+    uint32_t bytes = sw * sh * 4;
+    SDL_GPUTransferBufferCreateInfo tbi {};
+    tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    tbi.size = bytes;
+    SDL_GPUTransferBuffer* down = SDL_CreateGPUTransferBuffer(g_gpu, &tbi);
+    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src {};
+    src.texture = g_shot_tex;
+    src.w = sw;
+    src.h = sh;
+    src.d = 1;
+    SDL_GPUTextureTransferInfo dl {};
+    dl.transfer_buffer = down;
+    SDL_DownloadFromGPUTexture(cp, &src, &dl);
+    SDL_EndGPUCopyPass(cp);
+    SDL_GPUBlitInfo show {};
+    show.source.texture = g_shot_tex;
+    show.source.w = sw;
+    show.source.h = sh;
+    show.destination.texture = swap;
+    show.destination.w = sw;
+    show.destination.h = sh;
+    show.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    show.filter = SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(cmd, &show);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    SDL_WaitForGPUFences(g_gpu, true, &fence, 1);
+    SDL_ReleaseGPUFence(g_gpu, fence);
+    if (void* p = SDL_MapGPUTransferBuffer(g_gpu, down, false)) {
+        SDL_PixelFormat pf = fmt == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ? SDL_PIXELFORMAT_BGRA32 : SDL_PIXELFORMAT_RGBA32;
+        if (SDL_Surface* s = SDL_CreateSurfaceFrom((int)sw, (int)sh, pf, p, (int)sw * 4)) {
+            std::string path = "screenshot" + std::to_string(g_frame) + ".bmp";
+            SDL_SaveBMP(s, path.c_str());
+            SDL_DestroySurface(s);
+        }
+        SDL_UnmapGPUTransferBuffer(g_gpu, down);
+    }
+    SDL_ReleaseGPUTransferBuffer(g_gpu, down);
+    g_frame++;
+}
+
+} // namespace
+
+void present(const uint32_t* pixels, int width, int height)
+{
+    update_title();
+    if (g_gpu) {
+        // Pixels (a deterministic run, a frame the GPU renderer didn't compose): uploaded.
+        if (!g_up_tex || width != g_up_w || height != g_up_h) {
+            if (g_up_tex) {
+                SDL_ReleaseGPUTexture(g_gpu, g_up_tex);
+            }
+            if (g_up_buf) {
+                SDL_ReleaseGPUTransferBuffer(g_gpu, g_up_buf);
+            }
+            SDL_GPUTextureCreateInfo ti {};
+            ti.type = SDL_GPU_TEXTURETYPE_2D;
+            ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            ti.width = (Uint32)width;
+            ti.height = (Uint32)height;
+            ti.layer_count_or_depth = 1;
+            ti.num_levels = 1;
+            g_up_tex = SDL_CreateGPUTexture(g_gpu, &ti);
+            SDL_GPUTransferBufferCreateInfo bi {};
+            bi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            bi.size = (Uint32)(width * height * 4);
+            g_up_buf = SDL_CreateGPUTransferBuffer(g_gpu, &bi);
+            g_up_w = width;
+            g_up_h = height;
+        }
+        if (!g_up_tex || !g_up_buf) {
+            return;
+        }
+        void* p = SDL_MapGPUTransferBuffer(g_gpu, g_up_buf, true);
+        if (!p) {
+            return;
+        }
+        std::memcpy(p, pixels, (size_t)width * height * 4);
+        SDL_UnmapGPUTransferBuffer(g_gpu, g_up_buf);
+        std::lock_guard<std::recursive_mutex> rec(gs::gpu::record_lock());
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_gpu);
+        SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureTransferInfo src {};
+        src.transfer_buffer = g_up_buf;
+        SDL_GPUTextureRegion dst {};
+        dst.texture = g_up_tex;
+        dst.w = (Uint32)width;
+        dst.h = (Uint32)height;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(cp, &src, &dst, true);
+        SDL_EndGPUCopyPass(cp);
+        present_gpu(cmd, g_up_tex, width, height);
+        return;
+    }
+    if (!g_texture || width != g_tex_w || height != g_tex_h) {
+        if (g_texture) {
+            SDL_DestroyTexture(g_texture);
+        }
+        g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, width, height);
+        SDL_SetTextureScaleMode(g_texture, filtered(width, height) ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        g_tex_w = width;
+        g_tex_h = height;
+    }
+    int out_w = 0, out_h = 0;
+    SDL_GetRenderOutputSize(g_renderer, &out_w, &out_h);
+    SDL_FRect dst = picture_rect(out_w, out_h);
+    SDL_UpdateTexture(g_texture, nullptr, pixels, width * 4);
+    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
+    SDL_RenderClear(g_renderer);
+    SDL_RenderTexture(g_renderer, g_texture, nullptr, &dst);
+    overlay::frame();
+    if (screenshot_due(g_frame)) {
         if (SDL_Surface* s = SDL_RenderReadPixels(g_renderer, nullptr)) {
-            std::string path = "screenshot" + std::to_string(frame) + ".bmp";
+            std::string path = "screenshot" + std::to_string(g_frame) + ".bmp";
             SDL_SaveBMP(s, path.c_str());
             SDL_DestroySurface(s);
         }
     }
-    frame++;
+    g_frame++;
     SDL_RenderPresent(g_renderer);
+}
+
+bool present_display()
+{
+    if (!g_gpu) {
+        return false;
+    }
+    gs::gpu::DisplayImage img;
+    if (!gs::gpu::acquire_display(img)) {
+        return false;
+    }
+    update_title();
+    {
+        std::lock_guard<std::recursive_mutex> rec(gs::gpu::record_lock());
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_gpu);
+        present_gpu(cmd, img.tex, img.w, img.h);
+    }
+    gs::gpu::release_display(img); // (submitted: the GS thread's next drawing into it comes after)
+    return true;
 }
 
 void set_title(const std::string& title)

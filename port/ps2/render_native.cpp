@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace {
@@ -125,6 +126,138 @@ uint32_t* vu_qw(uint32_t a)
     return reinterpret_cast<uint32_t*>(vu.data + (a & (vu.data_qwc - 1)) * 16);
 }
 
+// ---- Render records drawn directly (gs::draw_strip) ----
+// A program's GIF packet, built in VU1 memory as the microcode builds it, read back into strips
+// for the GPU renderer rather than kicked: PACKED tags of FOG, ST, RGBAQ and XYZ2/3 (PRIM from a
+// tag's PRE or an A+D write between strips); anything else is kicked as it is. Positions come in
+// full precision where the program noted them (side_xyz), else from the packet's fixed point.
+float g_side[1024][3];
+uint32_t g_side_stamp[1024];
+uint32_t g_side_now = 1;
+
+// The full-precision position (in 1/16 pixel, Z units) of the XYZ quadword at q (in VU1 memory).
+void side_xyz(const uint32_t* q, float x, float y, float z)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    size_t i = static_cast<size_t>(reinterpret_cast<const uint8_t*>(q) - vu.data) / 16 & 1023;
+    g_side[i][0] = x;
+    g_side[i][1] = y;
+    g_side[i][2] = z;
+    g_side_stamp[i] = g_side_now;
+}
+
+// XGKICK at addr: drawn directly when the GPU renderer draws alone, else the packet.
+void kick(uint32_t addr)
+{
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    struct Seg {
+        int64_t prim;
+        size_t first;
+    };
+    thread_local std::vector<gs::DirectVertex> verts;
+    thread_local std::vector<Seg> segs;
+    bool ok = gs::direct_draws();
+    if (ok) {
+        verts.clear();
+        segs.clear();
+        segs.push_back({ -1, 0 });
+        const uint32_t mask = vu.data_qwc - 1;
+        uint32_t a = addr & mask;
+        gs::DirectVertex cur {};
+        float st_q = 1.0f;
+        for (int tags = 0; ok && tags < 64; tags++) {
+            const uint32_t* t = vu_qw(a);
+            uint32_t nloop = t[0] & 0x7fff;
+            bool eop = (t[0] >> 15) & 1;
+            uint32_t flg = (t[1] >> 26) & 3, nreg = (t[1] >> 28) & 0xf;
+            uint64_t regs = t[2] | static_cast<uint64_t>(t[3]) << 32;
+            if (nreg == 0) {
+                nreg = 16;
+            }
+            if (flg != 0) {
+                ok = false;
+                break;
+            }
+            if ((t[1] >> 14) & 1) { // PRE: PRIM
+                segs.push_back({ static_cast<int64_t>((t[1] >> 15) & 0x7ff), verts.size() });
+            }
+            a = (a + 1) & mask;
+            for (uint32_t l = 0; ok && l < nloop; l++) {
+                for (uint32_t r = 0; r < nreg; r++, a = (a + 1) & mask) {
+                    const uint32_t* q = vu_qw(a);
+                    switch ((regs >> (4 * r)) & 0xf) {
+                    case 0x1: // RGBAQ (Q from the packed ST before it)
+                        cur.r = static_cast<uint8_t>(q[0]);
+                        cur.g = static_cast<uint8_t>(q[1]);
+                        cur.b = static_cast<uint8_t>(q[2]);
+                        cur.a = static_cast<uint8_t>(q[3]);
+                        cur.q = st_q;
+                        cur.given |= 2;
+                        break;
+                    case 0x2: // ST
+                        cur.s = fval(q[0]);
+                        cur.t = fval(q[1]);
+                        st_q = fval(q[2]);
+                        cur.given |= 4;
+                        break;
+                    case 0xA: // FOG
+                        cur.f = static_cast<uint8_t>(q[3] >> 4);
+                        cur.given |= 1;
+                        break;
+                    case 0x5: // XYZ2 (ADC: XYZ3)
+                    case 0xD: { // XYZ3
+                        size_t i = a & 1023;
+                        if (g_side_stamp[i] == g_side_now) {
+                            cur.x = g_side[i][0];
+                            cur.y = g_side[i][1];
+                            cur.z = g_side[i][2];
+                        }
+                        else {
+                            cur.x = static_cast<float>(q[0] & 0xffff);
+                            cur.y = static_cast<float>(q[1] & 0xffff);
+                            cur.z = static_cast<float>(q[2]);
+                        }
+                        cur.adc = ((regs >> (4 * r)) & 0xf) == 0xD || ((q[3] >> 15) & 1);
+                        verts.push_back(cur);
+                        break;
+                    }
+                    case 0xE: // A+D: PRIM only
+                        if ((q[2] & 0xff) == 0x00) {
+                            segs.push_back({ static_cast<int64_t>(q[0] & 0x7ff), verts.size() });
+                        }
+                        else {
+                            ok = false;
+                        }
+                        break;
+                    case 0xF: // NOP
+                        break;
+                    default:
+                        ok = false;
+                        break;
+                    }
+                    if (!ok) {
+                        break;
+                    }
+                }
+            }
+            if (eop) {
+                break;
+            }
+        }
+    }
+    g_side_now++;
+    if (!ok) {
+        gs::gif_kick_path1(vu.data, vu.data_qwc, addr & (vu.data_qwc - 1));
+        return;
+    }
+    for (size_t k = 0; k < segs.size(); k++) {
+        size_t end = k + 1 < segs.size() ? segs[k + 1].first : verts.size();
+        if (segs[k].prim >= 0 || end > segs[k].first) {
+            gs::draw_strip(segs[k].prim, verts.data() + segs[k].first, end - segs[k].first);
+        }
+    }
+}
+
 // The material packet: its GS registers (DIRECT) and VU1 qw 8-9.
 void send_material(const MeshInputs& in)
 {
@@ -207,6 +340,10 @@ void draw_fast_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_
     tag[2] = kRegs;
     tag[3] = 0;
     const float fog_acc = mul(1.0f, fog_b); // ACC.w = VF00.w * fogB
+    // Drawn directly (gs::direct_draws): the same vertices, positions before FTOI4.
+    const bool direct = gs::direct_draws();
+    thread_local std::vector<gs::DirectVertex> dv;
+    dv.resize(direct ? n : 0);
     for (uint32_t j = 0; j < n; j++) {
         const uint32_t* pq = vu_qw(tops + 9 + j * 4);
         const uint32_t* cq = vu_qw(tops + 10 + j * 4);
@@ -244,9 +381,30 @@ void draw_fast_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_
         o_xyz[1] = static_cast<uint32_t>(ftoi(mul(pos[1], q), 16.0f));
         o_xyz[2] = static_cast<uint32_t>(ftoi(mul(pos[2], q), 16.0f));
         o_xyz[3] = ((pq[3] & 0xffff) + 0x7fff) & 0xffff;
+        if (direct) {
+            gs::DirectVertex& d = dv[j];
+            d.x = mul(pos[0], q) * 16.0f;
+            d.y = mul(pos[1], q) * 16.0f;
+            d.z = mul(pos[2], q) * 16.0f;
+            d.s = fval(o_st[0]);
+            d.t = fval(o_st[1]);
+            d.q = fval(o_st[2]);
+            d.r = static_cast<uint8_t>(o_col[0]);
+            d.g = static_cast<uint8_t>(o_col[1]);
+            d.b = static_cast<uint8_t>(o_col[2]);
+            d.a = static_cast<uint8_t>(o_col[3]);
+            d.f = static_cast<uint8_t>(o_fog[3] >> 4);
+            d.adc = static_cast<uint8_t>((o_xyz[3] >> 15) & 1);
+            d.given = 7;
+        }
+    }
+    if (direct) {
+        int64_t prim = (tag[1] >> 14) & 1 ? static_cast<int64_t>((tag[1] >> 15) & 0x7ff) : -1; // (PRE: the first batch)
+        gs::draw_strip(prim, dv.data(), n);
+        return;
     }
     ps2::vu::Vu& vu = ps2::vu::vu1();
-    gs::gif_kick_path1(vu.data, vu.data_qwc, out & (vu.data_qwc - 1));
+    kick(out & (vu.data_qwc - 1));
 }
 
 // ---- mc_DrawTriSFast and its clipper (mc_ScissorTriPolyXYZ, mc_ScissorTriPoly) ----
@@ -455,7 +613,7 @@ void clip_batch(const MeshInputs& in, uint32_t tops, uint32_t batch_end, uint32_
         }
         g_fans++;
         // The fan: an empty packet first (129), then from 0xc3.
-        gs::gif_kick_path1(vu.data, vu.data_qwc, 129);
+        kick(129);
         uint32_t* tag = vu_qw(0xc3);
         std::memcpy(&tag[2], &vf08[2], 8);
         std::memcpy(&tag[1], &vf16[1], 4);
@@ -483,6 +641,7 @@ void clip_batch(const MeshInputs& in, uint32_t tops, uint32_t batch_end, uint32_
             for (int c = 0; c < 3; c++) {
                 o_xyz[c] = static_cast<uint32_t>(ftoi(p[c], 16.0f));
             }
+            side_xyz(o_xyz, p[0] * 16.0f, p[1] * 16.0f, p[2] * 16.0f);
             for (int c = 0; c < 4; c++) {
                 o_col[c] = static_cast<uint32_t>(ftoi(col[c], 1.0f));
             }
@@ -494,10 +653,10 @@ void clip_batch(const MeshInputs& in, uint32_t tops, uint32_t batch_end, uint32_
         tag[0] = (n + 0x8000) & 0xffff;
         vu_qw(0xc7)[3] = 0x81;
         vu_qw(0xcb)[3] = 0x81;
-        gs::gif_kick_path1(vu.data, vu.data_qwc, 0xc3);
+        kick(0xc3);
     }
     // Done: the empty packet, then the last two strip vertices again, ADC set, with PRIM.
-    gs::gif_kick_path1(vu.data, vu.data_qwc, 129);
+    kick(129);
     uint32_t at = (vi04 - 9) & 0xffff;
     uint32_t* t2 = vu_qw(at);
     std::memcpy(&t2[2], &vf08[2], 8);
@@ -505,7 +664,7 @@ void clip_batch(const MeshInputs& in, uint32_t tops, uint32_t batch_end, uint32_
     t2[0] = 0x8002;
     vu_qw(at + 4)[3] = 0x8002;
     vu_qw(at + 8)[3] = 0x8002;
-    gs::gif_kick_path1(vu.data, vu.data_qwc, at & (vu.data_qwc - 1));
+    kick(at & (vu.data_qwc - 1));
 }
 
 // mc01_Start + mc_DrawTriSFast on one batch: each vertex transformed, stored back (clip space)
@@ -604,6 +763,7 @@ void draw_clip_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_
         for (int c = 0; c < 3; c++) {
             o_xyz[c] = static_cast<uint32_t>(ftoi(sp[c], 16.0f));
         }
+        side_xyz(o_xyz, sp[0] * 16.0f, sp[1] * 16.0f, sp[2] * 16.0f);
         win.vi10 = static_cast<uint16_t>(win.vi10 - 1);
         if (vi01 == 0xd0) {
             win.vi10 = 2;
@@ -627,7 +787,7 @@ void draw_clip_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_
             std::memcpy(vu_qw(itop + 1 + k * 4 + q), vu_qw(vi02 - 8 + k * 4 + q), 16);
         }
     }
-    gs::gif_kick_path1(vu.data, vu.data_qwc, vi05 & (vu.data_qwc - 1));
+    kick(vi05 & (vu.data_qwc - 1));
     if (vi06) {
         clip_batch(in, tops, vi02, vi04, win, vi09);
     }
@@ -745,11 +905,12 @@ void draw_lit_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_t
         for (int c = 0; c < 3; c++) {
             o_xyz[c] = static_cast<uint32_t>(ftoi(sp[c], 16.0f));
         }
+        side_xyz(o_xyz, sp[0] * 16.0f, sp[1] * 16.0f, sp[2] * 16.0f);
         for (int c = 0; c < 4; c++) {
             o_col[c] = static_cast<uint32_t>(ftoi(col[c], 1.0f));
         }
     }
-    gs::gif_kick_path1(vu.data, vu.data_qwc, out & (vu.data_qwc - 1));
+    kick(out & (vu.data_qwc - 1));
 }
 
 bool native_supported(const PcStaticMesh& m)
@@ -1181,6 +1342,7 @@ bool prog_mc03m(uint32_t pc)
         for (int c = 0; c < 3; c++) {
             o_xyz[c] = static_cast<uint32_t>(ftoi(sp[c], 16.0f));
         }
+        side_xyz(o_xyz, sp[0] * 16.0f, sp[1] * 16.0f, sp[2] * 16.0f);
         vi06 = static_cast<uint16_t>(static_cast<uint16_t>(flag - 0x7f31) - vi09);
         o_xyz[3] = vi06;
     }
@@ -1204,7 +1366,7 @@ bool prog_mc03m(uint32_t pc)
     if (pc == kMc03mDraw0) {
         vu.vi[15] = static_cast<uint16_t>((kMc03mDraw0 + 26 * 8) / 8); // the second BAL's return
     }
-    gs::gif_kick_path1(vu.data, vu.data_qwc, top & (vu.data_qwc - 1));
+    kick(top & (vu.data_qwc - 1));
     return true;
 }
 
@@ -1609,7 +1771,7 @@ bool prog_mc03b(uint32_t pc)
     vu.vi[11] = vi11b;
     vu.vi[12] = vi12;
     vu.vi[13] = vi13;
-    gs::gif_kick_path1(vu.data, vu.data_qwc, vi02 & (vu.data_qwc - 1));
+    kick(vi02 & (vu.data_qwc - 1));
     return true;
 }
 
@@ -1739,7 +1901,7 @@ bool prog_draw_eff(uint32_t)
         vu.vi[6] = vi06;
         vu.vi[13] = vi13;
         if (kicked) {
-            gs::gif_kick_path1(vu.data, vu.data_qwc, vi02);
+            kick(vi02);
         }
         return true;
     };
@@ -2226,7 +2388,7 @@ bool prog_shadow2(uint32_t)
             vi12 = static_cast<uint16_t>(vi12 + 3);
         }
     } while (vi03 != 0);
-    gs::gif_kick_path1(vu.data, vu.data_qwc, vi10 & (vu.data_qwc - 1));
+    kick(vi10 & (vu.data_qwc - 1));
     vu.vi[1] = vi01;
     vu.vi[2] = vi02;
     vu.vi[3] = vi03;
@@ -2376,7 +2538,7 @@ bool prog_shadow3(uint32_t)
             st(12, static_cast<uint16_t>(vi06 - 5));
         }
     } while (vi03 != 0);
-    gs::gif_kick_path1(vu.data, vu.data_qwc, vi10 & (vu.data_qwc - 1));
+    kick(vi10 & (vu.data_qwc - 1));
     vu.vi[1] = vi01;
     vu.vi[2] = vi02;
     vu.vi[3] = vi03;
@@ -2481,7 +2643,7 @@ void scissor_xy(uint16_t src, uint16_t n, uint16_t ret, Flags& fl)
     uint32_t cross = fl.op(op_msub(18, X, reg(18), bcast(fx(17, 1))));
     st(9, 517);
     st(11, 518);
-    gs::gif_kick_path1(vu.data, vu.data_qwc, 0x203);
+    kick(0x203);
     vu.vi[1] = static_cast<uint16_t>(cross & 0x80);
     if (vu.vi[1] == 0) {
         st(10, 517);
@@ -2528,7 +2690,7 @@ void scissor_xy(uint16_t src, uint16_t n, uint16_t ret, Flags& fl)
         vi01 = static_cast<uint16_t>(vi01 - 1);
         st(18, vi03++, XYZ);
     } while (vi05 != vi02);
-    gs::gif_kick_path1(vu.data, vu.data_qwc, 0x204);
+    kick(0x204);
     vu.vi[1] = vi01;
     vu.vi[2] = vi02;
     vu.vi[3] = 0x204;

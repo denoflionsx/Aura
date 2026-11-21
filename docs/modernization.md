@@ -257,6 +257,32 @@ before going on with the whole conversion.
    enlarged, pages read back keep each pixel's top-left sample, and a render target read as a
    texture is sampled at its scale (`gs.frag`, wrap modes in GS texels). The host shows the
    larger image as it does paraLLEl-GS's. A town on Windows: 30 game fps at 1x and 2x, 27 at 4x.
+   *Step 4, first part (records drawn directly):* when the GPU renderer draws alone the native
+   executors don't kick their GIF packets: the packet a program built in VU1 memory (still written,
+   as the game reads VU1 memory back) is read back on the DMA thread into strips
+   (`render_native.cpp`'s `kick`: PACKED FOG, ST, RGBAQ, XYZ2/3, PRIM by PRE or A+D; anything
+   else kicked as it is), with each vertex's position in full precision where the program noted it
+   (`side_xyz`, before FTOI4), and handed to the parse thread as one command (`gs::draw_strip`):
+   PRIM applied, registers a packet leaves unset carried over, the context resolved once, the
+   strip's triangles drawn together (`gpu::triangles`); sprites, lines and points go through the
+   GS's own vertex kick. `IMOQ_DIRECT_DRAW=0` kicks the packets. Frames match the CPU's but for
+   edges (sub-pixel positions); a town on Windows: the GS parse thread 42% busy (83% kicking).
+   *The display straight from the GPU:* at a buffer swap the frame the read circuits show is
+   composed on the GPU (`shaders/display.frag`: circuit 1 blended over circuit 2 or the
+   background, as the read-out does) into one of three display textures, and the SDL host presents
+   that texture through the renderer's own device: the window claimed for it (mailbox, else
+   immediate), the frame blitted letterboxed into the swapchain, the overlay drawn with Dear
+   ImGui's SDL_GPU backend. Nothing is downloaded and nothing uploaded again (at 4x the round trip
+   was 22 MB a frame each way). The headless host and frame dumps download the composed texture
+   instead; `IMOQ_GPU_DISPLAY_CHECK=1` composes on the GPU in a deterministic run too and compares
+   with the read-out from GS memory (the event and a town: every frame within 2). Frames given as
+   pixels (deterministic runs, 16-bit frame buffers) are uploaded and presented the same way. The
+   host's and the GS thread's command buffers are recorded under one lock: SDL_GPU cleans up
+   finished command buffers from whichever thread waits, which crashed lavapipe while the other
+   thread recorded. `IMOQ_GPU_WORK=1` adds rasterized pixels to the per-frame GPU work the stats
+   print (render passes, draw calls, pixels copied and converted, bytes moved). On the test laptop
+   (RTX 5060 Laptop) a town at 1x keeps the GPU near idle clocks (about 500 MHz, 6.5 W against 3.4 W
+   idle); at 4x what remains is the target copies and Z conversions, which grow with the scale.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

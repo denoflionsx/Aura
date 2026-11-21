@@ -23,6 +23,11 @@ bool pump_events();
 // Shows one frame of RGBA8 pixels (A8B8G8R8 in memory order R, G, B, A).
 void present(const uint32_t* pixels, int width, int height);
 
+// Shows the GPU renderer's newest displayed frame straight from its texture (the window
+// presented through its device, port/ps2/gs_gpu.h). False when the host doesn't present that
+// way or no frame is composed yet: the caller reads pixels (gs::read_display) instead.
+bool present_display();
+
 // The window's title (main.cpp: the game's name, port/games.cpp, and online which copy it is).
 void set_title(const std::string& title);
 
