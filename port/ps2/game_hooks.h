@@ -36,6 +36,9 @@ typedef struct imoq_game_hooks {
     /* port/ps2/libmc.cpp: the debug save */
     int (*save_snapshot)(void* data, int capacity, void* info_out);
     int (*save_info_size)(void);
+    /* ... a save in this build's in-memory layout (what modern builds wrote before saves kept the
+       PS2's) rewritten in the file's layout: out's size, or 0 if in isn't one */
+    int (*save_migrate)(const void* in, int in_size, void* out, int out_capacity);
     /* port/crash.cpp: the game heap's report when the program crashes */
     void (*heap_dump)(void);
     /* port/host/debug_overlay.cpp: the debug warp (the ` menu) */
@@ -74,6 +77,7 @@ int imoq_party_info(int n, int* state);
 void imoq_party_request(int n, int on);
 int imoq_save_snapshot(void* data, int capacity, void* info_out);
 int imoq_save_info_size(void);
+int imoq_save_migrate(const void* in, int in_size, void* out, int out_capacity);
 void imoq_game_heap_dump(void);
 void imoq_warp_to(int area, int floor, int room);
 int imoq_warp_info(int* here, int* points, int max, int* busy);

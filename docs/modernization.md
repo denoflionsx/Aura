@@ -391,6 +391,20 @@ before going on with the whole conversion.
    (`sound_rpc.cpp`); what remains of the IOP is addressing (banks by IOP/SPU address, SIF calls),
    left for milestone 9. Saves are already a folder of files (one per save); movies decode through
    FFmpeg into GS uploads.
+   *Saves:* a save file keeps the PS2's layout (0x8530 bytes, the characters' name pointers 4
+   bytes each), so the port's saves and a PS2's are the same files. Native pointers had made the
+   game's ccSaveData wider (34,312 bytes): saves written that way were read back skewed elsewhere,
+   and a PCSX2 save loaded into them crashed the game (a garbage party member). The game now packs
+   and unpacks it on the way to and from the card (`PC_SaveDataPack`/`Unpack` in sdmng.cpp, also
+   the quick start and the debug save), its checksum the PS2's over the file's bytes (a PCSX2
+   card's agrees). Saves already written wide are converted the first time the game looks at the
+   card, their checksums with them, the originals kept in `memcard-backup/<time>-wide/`.
+   `--import-saves FILE` copies the game's folder in from a PCSX2 memory card (`.ps2`, its file
+   system read: the superblock, the indirect FAT, 512-byte pages with or without ECC), a `.psu`
+   or a folder, moving the saves already there to `memcard-backup/<time>/`; `--export-saves
+   FILE.psu` writes them out for PCSX2's memory card manager or a PS2 (`memcard_files.cpp`).
+   Tested on the user's PCSX2 cards: twelve saves imported, slot 1 loaded, a debug save written
+   and loaded again; a blank card is reported as one.
    *The asset overlay (`--assets DIR`, `IMOQ_ASSETS`):* files in a folder read in place of the
    disc's. Nearly everything the game loads is an entry of DATA.BIN, named in the game's tables by
    section (cmn, town, field, pc, npc, enemy, ...) and name, so the overlay mirrors that:
@@ -405,22 +419,33 @@ before going on with the whole conversion.
    in the game's heap (a runtime call on a game thread needs `HostAllocScope`), which moved the
    game's own blocks and a dungeon gimmick's spawn by a frame.
    *Input actions (`port/host/input.cpp`):* every DualShock 2 control the game reads is an action
-   bound to up to four inputs of any kind: keys, mouse buttons, the wheel (held a few fields, as the
-   game reads the pad once a frame), gamepad buttons and axes. The mouse can turn the camera: its
-   motion turns and tilts the camera directly (the online branch's hook in camera.cpp,
+   bound to up to four inputs of any kind: keys, mouse buttons, the wheel (held a few fields, as
+   the game reads the pad once a frame), gamepad buttons and axes. The mouse can turn the camera:
+   its motion turns and tilts the camera directly (the online branch's hook in camera.cpp,
    port/game/mouse_camera.cpp: the following camera takes only the stick's turn, so a stick
    deflection couldn't tilt it; sensitivity, invert Y) while the right button is held, the wheel
-   moving it nearer or farther (a wheel direction bound to a control presses that instead), the pointer captured for the hold and put back after (or always, the
-   pointer captured until the overlay opens; Ctrl+M turns it on or off). `imoq_input.ini` lists each control's inputs on one line
-   (`cross=key:Space,mouse:left,pad:button:a`); the old layout (a key under [keyboard], a gamepad
-   input under [gamepad]) is read the same way and rewritten. The Controller window shows each
-   control's inputs as buttons: click to rebind, right-click to remove, + to add from any device.
-   The actions keep the PS2 controls' names: the game tests raw button masks, whose meaning
+   moving it nearer or farther (a wheel direction bound to a control presses that instead), the
+   pointer captured for the hold and put back after (or always, the pointer captured until the
+   overlay opens; Ctrl+M turns it on or off). `imoq_input.ini` lists each control's inputs on one
+   line (`cross=key:Space,mouse:left,pad:button:a`); the old layout (a key under [keyboard], a
+   gamepad input under [gamepad]) is read the same way and rewritten. The Controller window shows
+   each control's inputs as buttons: click to rebind, right-click to remove, + to add from any
+   device. The actions keep the PS2 controls' names: the game tests raw button masks, whose meaning
    depends on the screen.
 7. **Assets converted.** A converter run on the user's disc (nothing distributed): models,
    skeletons and animations to glTF, textures to PNG/KTX2 (palettes kept for recolouring), rooms
    and fields to scenes, audio and movies to modern formats; the game's resource lookups served
    from them; overrides for HD packs and mods.
+   *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
+   the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
+   and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip
+   thread passing four 32 KB blocks through a ring buffer, each turn of theirs a game tick, the
+   streaming reads yielding with `ccBreathThread`). With assets served from files, a load reads
+   and decompresses as fast as the machine allows, ahead of the game asking where it can (the next
+   area's files known from its tables). To keep: the movie player relies on its reader blocking so
+   its decoder thread starts (the reason for the drive model's wait), scripted runs must stay
+   deterministic (their loads keyed to game frames, not wall time), and fades and screens the game
+   holds for a minimum time are its design, not the disc's.
 8. **Modern rendering**, with a classic mode that reproduces the original look.
 9. **The PS2 runtime removed** (`port/ps2`), the disc only an asset source.
 

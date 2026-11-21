@@ -9,15 +9,11 @@
 
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
-    if (!saveData || capacity < static_cast<int>(sizeof(ccSaveData))) {
+    if (!saveData || capacity < PC_SAVE_FILE_SIZE) {
         return -1;
     }
-    std::memcpy(data, saveData, sizeof(ccSaveData));
-    unsigned short sum = 0;
-    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(saveData);
-    for (int i = 0; i < static_cast<int>(sizeof(ccSaveData)); i++) {
-        sum += bytes[i];
-    }
+    PC_SaveDataPack(saveData, static_cast<unsigned char*>(data)); // the file's layout, the PS2's (sdmng.cpp)
+    unsigned short sum = PC_SaveDataSum(static_cast<const unsigned char*>(data));
     ccSaveDataInfo info;
     std::memset(&info, 0, sizeof(info));
     info.status = 1;
@@ -30,10 +26,24 @@ int game_save_snapshot(void* data, int capacity, void* info_out) // the game's h
     info.parodyFlag = saveData->parodyFlag;
     info.sum = sum;
     std::memcpy(info_out, &info, sizeof(info));
-    return static_cast<int>(sizeof(ccSaveData));
+    return PC_SAVE_FILE_SIZE;
 }
 
 int game_save_info_size() // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_info_size)
 {
     return static_cast<int>(sizeof(ccSaveDataInfo));
+}
+
+// A save file in this build's ccSaveData layout (modern builds wrote those before saves kept the
+// PS2's: wider, the characters' name pointers native) in the file's layout. libmc.cpp converts any
+// on the card the first time the game looks at it, and puts the checksum right.
+int game_save_migrate(const void* in, int in_size, void* out, int out_capacity) // the game's hook
+{
+    if (in_size != static_cast<int>(sizeof(ccSaveData)) || in_size == PC_SAVE_FILE_SIZE || out_capacity < PC_SAVE_FILE_SIZE) {
+        return 0;
+    }
+    static char native[sizeof(ccSaveData)] __attribute__((aligned(16)));
+    std::memcpy(native, in, sizeof(ccSaveData));
+    PC_SaveDataPack(reinterpret_cast<ccSaveData*>(native), static_cast<unsigned char*>(out));
+    return PC_SAVE_FILE_SIZE;
 }

@@ -7,6 +7,7 @@
 #include "ps2/memory.h"
 
 #include <cstdint>
+#include <string>
 
 namespace ps2 {
 
@@ -99,6 +100,11 @@ void mouse_add(float yaw, float pitch, float zoom);
 // Debug save anywhere (F5): request_debug_save() from any thread; the next buffer swap
 // (on the game thread) writes the live save data to memory card slot 12.
 void request_debug_save();
+
+// The game's saves from a PCSX2 memory card (.ps2), a .psu export or a folder into the card
+// folder (what's there moved aside first), and out as a .psu (memcard_files.cpp). 0 on success.
+int import_saves(const std::string& from);
+int export_saves(const std::string& to);
 void debug_save_poll();
 
 } // namespace ps2

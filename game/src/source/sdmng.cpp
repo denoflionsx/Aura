@@ -335,6 +335,9 @@ void ccSaveSys::MainProccess()
     ccSaveDataInfo* info;
     ccSaveData* sd;
     int vol;
+#ifdef PC_PORT
+    unsigned char* pcFile; // the save file's bytes (PC_SaveDataPack)
+#endif
 
     if (proccess == 0) {
         return;
@@ -580,7 +583,13 @@ void ccSaveSys::MainProccess()
                 }
 
                 sd = (ccSaveData*)ccMalloc(sizeof(ccSaveData));
+#ifdef PC_PORT
+                pcFile = (unsigned char*)ccMalloc(PC_SAVE_FILE_SIZE);
+                ret = ccMc->DataRead(port, 0, fileNum, pcFile, PC_SAVE_FILE_SIZE, volumeNum);
+                PC_SaveDataUnpack(sd, pcFile);
+#else
                 ret = ccMc->DataRead(port, 0, fileNum, sd, sizeof(ccSaveData), volumeNum);
+#endif
                 if (ret == 5) {
                     result = 0x2018;
                 }
@@ -594,8 +603,13 @@ void ccSaveSys::MainProccess()
                     im = 0; // UNUSED: for DWARF
                     info = saveSys->GetInfo(fileNum);
                     sum0 = 0;
+#ifdef PC_PORT
+                    sdc = pcFile;
+                    for (i = 0; i < PC_SAVE_FILE_SIZE; i++) {
+#else
                     sdc = (unsigned char*)sd;
                     for (i = 0; i < (int)sizeof(ccSaveData); i++) {
+#endif
                         sum0 += sdc[i];
                     }
 
@@ -610,6 +624,9 @@ void ccSaveSys::MainProccess()
                 }
 
                 ccFree(sd);
+#ifdef PC_PORT
+                ccFree(pcFile);
+#endif
                 if (game) {
                     game->gameCntStop = 0;
                 }
@@ -633,7 +650,13 @@ void ccSaveSys::MainProccess()
                     vol = 1;
                 }
 
+#ifdef PC_PORT
+                pcFile = (unsigned char*)ccMalloc(PC_SAVE_FILE_SIZE);
+                ret = ccMc->DataRead(port, 0, fileNum, pcFile, PC_SAVE_FILE_SIZE, vol);
+                PC_SaveDataUnpack(sd, pcFile);
+#else
                 ret = ccMc->DataRead(port, 0, fileNum, sd, sizeof(ccSaveData), vol);
+#endif
                 if (ret == 5) {
                     result = 0x2018;
                 }
@@ -647,8 +670,13 @@ void ccSaveSys::MainProccess()
                     im = 0; // UNUSED: for DWARF
                     info = saveSys->GetInfoPrev(fileNum);
                     sum0 = 0;
+#ifdef PC_PORT
+                    sdc = pcFile;
+                    for (i = 0; i < PC_SAVE_FILE_SIZE; i++) {
+#else
                     sdc = (unsigned char*)sd;
                     for (i = 0; i < (int)sizeof(ccSaveData); i++) {
+#endif
                         sum0 += sdc[i];
                     }
 
@@ -663,6 +691,9 @@ void ccSaveSys::MainProccess()
                 }
 
                 ccFree(sd);
+#ifdef PC_PORT
+                ccFree(pcFile);
+#endif
                 if (game) {
                     game->gameCntStop = 0;
                 }
@@ -717,10 +748,17 @@ void ccSaveSys::MainProccess()
                 }
 
                 sum0 = 0;
+#ifdef PC_PORT
+                pcFile = (unsigned char*)ccMalloc(PC_SAVE_FILE_SIZE);
+                PC_SaveDataPack(saveData, pcFile);
+                sum0 = PC_SaveDataSum(pcFile);
+                (void)sdc;
+#else
                 sdc = (unsigned char*)saveData;
                 for (i = 0; i < (int)sizeof(ccSaveData); i++) {
                     sum0 += sdc[i];
                 }
+#endif
 
                 info = saveSys->GetInfo(fileNum);
                 info->status = 1;
@@ -734,12 +772,19 @@ void ccSaveSys::MainProccess()
                 if (ccMc->SaveSys(port, 0, info, sizeof(infoTemp)) == 6) {
                     result = 0x201D;
                 }
+#ifdef PC_PORT
+                else if (ccMc->DataWrite(port, 0, fileNum, pcFile, PC_SAVE_FILE_SIZE) == 6) {
+#else
                 else if (ccMc->DataWrite(port, 0, fileNum, saveData, sizeof(ccSaveData)) == 6) {
+#endif
                     result = 0x201D;
                 }
                 else {
                     result = 0x101C;
                 }
+#ifdef PC_PORT
+                ccFree(pcFile);
+#endif
 
                 if (game) {
                     game->gameCntStop = 0;
@@ -989,6 +1034,64 @@ ccSaveData* saveData = (ccSaveData*)pcBootSaveData;
 #else
 ccSaveData* saveData;
 #endif
+
+#ifdef PC_PORT
+// The save file's layout (the PS2's): everything before spcParam and after it is the same bytes
+// as the struct; each ccSpcParam's base starts with two pointers and ends with one (4 bytes each
+// in the file), and the rest of it matches.
+namespace {
+const int kFileSpcParam = 0x7488;           // spcParam[18], 0xDC each in the file
+const int kFileSpcSize = 0xDC;
+const int kFileBaseSize = 0x24;             // ccCharBaseParam in the file
+const int kFileTail = kFileSpcParam + 18 * kFileSpcSize; // playTime onwards
+const int kBaseScalars = 0x24 - 0x08 - 4;   // type .. width, between the pointers
+typedef char check_head[__builtin_offsetof(ccSaveData, spcParam) == kFileSpcParam ? 1 : -1];
+typedef char check_tail[sizeof(ccSaveData) - __builtin_offsetof(ccSaveData, playTime) == PC_SAVE_FILE_SIZE - kFileTail ? 1 : -1];
+typedef char check_scalars[__builtin_offsetof(ccCharBaseParam, msg) - __builtin_offsetof(ccCharBaseParam, type) == kBaseScalars ? 1 : -1];
+typedef char check_rest[sizeof(ccSpcParam) - __builtin_offsetof(ccSpcParam, maxHP) == kFileSpcSize - kFileBaseSize ? 1 : -1];
+}
+
+void PC_SaveDataPack(const ccSaveData* sd, unsigned char* file)
+{
+    const unsigned char* src = (const unsigned char*)sd;
+    memcpy(file, src, kFileSpcParam);
+    for (int i = 0; i < 18; i++) {
+        const ccSpcParam* p = &sd->spcParam[i];
+        unsigned char* d = file + kFileSpcParam + i * kFileSpcSize;
+        memset(d, 0, 8); // name, ccsname: the game sets them again on load (LoadGame)
+        memcpy(d + 8, &p->base.type, kBaseScalars);
+        memset(d + 0x20, 0, 4); // msg
+        memcpy(d + kFileBaseSize, &p->maxHP, kFileSpcSize - kFileBaseSize);
+    }
+    memcpy(file + kFileTail, &sd->playTime, PC_SAVE_FILE_SIZE - kFileTail);
+}
+
+void PC_SaveDataUnpack(ccSaveData* sd, const unsigned char* file)
+{
+    unsigned char* dst = (unsigned char*)sd;
+    memcpy(dst, file, kFileSpcParam);
+    for (int i = 0; i < 18; i++) {
+        ccSpcParam* p = &sd->spcParam[i];
+        const unsigned char* s = file + kFileSpcParam + i * kFileSpcSize;
+        p->base.name = 0; // (the PS2's addresses: LoadGame points them at the port's names)
+        p->base.ccsname = 0;
+        p->base.msg = 0;
+        memcpy(&p->base.type, s + 8, kBaseScalars);
+        memcpy(&p->maxHP, s + kFileBaseSize, kFileSpcSize - kFileBaseSize);
+    }
+    memcpy(&sd->playTime, file + kFileTail, PC_SAVE_FILE_SIZE - kFileTail);
+}
+
+unsigned short PC_SaveDataSum(const unsigned char* file)
+{
+    unsigned short sum = 0;
+    for (int i = 0; i < PC_SAVE_FILE_SIZE; i++) {
+        sum += file[i];
+    }
+    return sum;
+}
+#endif
+
 static char ccsNameList[18][32];
 static char spcNameList[17][24];
 

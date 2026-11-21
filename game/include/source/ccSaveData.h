@@ -344,6 +344,16 @@ typedef char check_size_ccSaveData[sizeof(ccSaveData) == 0x8530 ? 1 : -1];
 #endif
 
 extern ccSaveData* saveData;
+#ifdef PC_PORT
+// A save file keeps the PS2's layout (0x8530 bytes, 32-bit pointers), so the port's saves and the
+// PS2's (PCSX2's cards, real cards) are the same files: the game's ccSaveData is wider here (its
+// characters' name pointers are native), so it goes through these on the way to and from the card.
+// The checksum in the save's system entry is the PS2's, over the file's bytes.
+#define PC_SAVE_FILE_SIZE 0x8530
+void PC_SaveDataPack(const ccSaveData* sd, unsigned char* file);
+void PC_SaveDataUnpack(ccSaveData* sd, const unsigned char* file);
+unsigned short PC_SaveDataSum(const unsigned char* file);
+#endif
 
 extern ccItemList tpcTradeList[][3][4];
 

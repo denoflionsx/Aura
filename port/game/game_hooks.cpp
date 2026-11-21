@@ -10,6 +10,7 @@ int game_party_info(int n, int* state); // debug_party.cpp
 void game_party_request(int n, int on);
 int game_save_snapshot(void* data, int capacity, void* info_out); // debug_save.cpp
 int game_save_info_size();
+int game_save_migrate(const void* in, int in_size, void* out, int out_capacity);
 void game_heap_dump(); // heap_debug.cpp
 void game_swap_poll(); // ... each buffer swap: deferred frees, IMOQ_HEAP_CHECK
 void game_warp_to(int area, int floor, int room); // debug_tools.cpp
@@ -26,6 +27,7 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->party_request = game_party_request;
     h->save_snapshot = game_save_snapshot;
     h->save_info_size = game_save_info_size;
+    h->save_migrate = game_save_migrate;
     h->heap_dump = game_heap_dump;
     h->drain_poll = game_swap_poll;
     h->warp_to = game_warp_to;

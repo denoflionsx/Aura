@@ -35,15 +35,15 @@ int PC_QuickStart()
         return 0;
     }
     saveData->NewGame(1); // as the title does before any load (mother.cpp: ccSetupDemo): the cast's name buffers
-    ccSaveData* sd = (ccSaveData*)ccMalloc(sizeof(ccSaveData));
-    int ret = ccMc->DataRead(0, 0, file - 1, sd, sizeof(ccSaveData), volumeNum);
+    unsigned char* bytes = (unsigned char*)ccMalloc(PC_SAVE_FILE_SIZE); // (the PS2's layout: sdmng.cpp)
+    int ret = ccMc->DataRead(0, 0, file - 1, bytes, PC_SAVE_FILE_SIZE, volumeNum);
     if (ret == 5) {
         ps2_log("[quick] memory card file %d did not load: showing the title", file);
-        ccFree(sd);
+        ccFree(bytes);
         return 0;
     }
-    *saveData = *sd;
-    ccFree(sd);
+    PC_SaveDataUnpack(saveData, bytes);
+    ccFree(bytes);
     saveData->LoadGame(); // as the title's Continue does (demo.cpp): names and settings from the save
 
     ps2_log("[quick] loaded memory card file %d; logging into The World (town %d)", file, saveData->lastTown);

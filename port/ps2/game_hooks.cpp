@@ -133,6 +133,11 @@ int imoq_save_info_size()
     return HOOK(save_info_size) ? g_game->save_info_size() : 0;
 }
 
+int imoq_save_migrate(const void* in, int in_size, void* out, int out_capacity)
+{
+    return HOOK(save_migrate) ? g_game->save_migrate(in, in_size, out, out_capacity) : 0;
+}
+
 void imoq_game_heap_dump()
 {
     if (HOOK(heap_dump)) {

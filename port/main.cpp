@@ -61,6 +61,7 @@ struct Args {
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
+    std::string import_saves, export_saves; // move the saves in or out and exit
     host::Options host;
 };
 
@@ -78,6 +79,9 @@ void usage(const char* exe)
         "  --assets DIR   files read in place of the disc's: DIR/DATA/<section>/<name> an entry of\n"
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
+        "  --import-saves FILE copy the game's saves from a PCSX2 memory card (.ps2), a .psu or a\n"
+        "                      folder into memcard/ (the saves there are kept in memcard-backup/) and exit\n"
+        "  --export-saves FILE write the game's saves as a .psu (PCSX2's memory card manager imports it) and exit\n"
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
@@ -152,6 +156,13 @@ bool parse(int argc, char** argv, Args& args)
 #else
             setenv(name, v, 1);
 #endif
+        }
+        else if (a == "--import-saves" || a == "--export-saves") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            (a == "--import-saves" ? args.import_saves : args.export_saves) = v;
         }
         else if (a == "--assets" || a == "--extract-data") {
             const char* v = value();
@@ -302,6 +313,9 @@ int main(int argc, char** argv)
         }
         std::fflush(nullptr);
         std::_Exit(ok ? 0 : 1);
+    }
+    if (!args.import_saves.empty() || !args.export_saves.empty()) {
+        return !args.import_saves.empty() ? ps2::import_saves(args.import_saves) : ps2::export_saves(args.export_saves);
     }
     if (!host::init(args.host)) {
         return 1;

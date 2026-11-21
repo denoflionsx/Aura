@@ -121,6 +121,8 @@ fs::path host_path(const std::string& card)
     return card_root() / fs::path(card.substr(1));
 }
 
+void migrate_wide_saves();
+
 bool card_present(int port)
 {
     if (port != 0) {
@@ -128,6 +130,11 @@ bool card_present(int port)
     }
     std::error_code ec;
     fs::create_directories(card_root(), ec);
+    static bool migrated = false; // (before the game's first look at the card, whatever it is)
+    if (!migrated) {
+        migrated = true;
+        migrate_wide_saves();
+    }
     return fs::is_directory(card_root(), ec);
 }
 
@@ -189,6 +196,110 @@ File* file_of(int fd)
         return nullptr;
     }
     return &g_files[fd];
+}
+
+} // namespace
+
+namespace ps2 {
+fs::path memcard_root()
+{
+    return card_root();
+}
+} // namespace ps2
+
+namespace {
+
+// Saves modern builds wrote in their own in-memory layout (before saves kept the PS2's: see
+// game/src/source/sdmng.cpp, PC_SaveDataPack), rewritten in the file's layout, with their checksum
+// in the system file made over the new bytes. Once, the first time the game asks about the card;
+// the files as they were go to memcard-backup/<time>-wide/.
+void migrate_wide_saves()
+{
+    constexpr size_t kFileSize = 0x8530;
+    constexpr size_t kSumAt = 0x16; // ccSaveDataInfo.sum (status, level, clearFlag, parodyFlag, name[18])
+    const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
+    const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
+    ps2::HostAllocScope host_alloc;
+    const int info_size = imoq_save_info_size();
+    std::error_code ec;
+    if (info_size <= 0 || !fs::is_regular_file(sys_path, ec)) {
+        return;
+    }
+    auto read_file = [](const fs::path& p, std::vector<uint8_t>* out) {
+        out->clear();
+        std::FILE* f = std::fopen(p.string().c_str(), "rb");
+        if (!f) {
+            return false;
+        }
+        uint8_t buf[4096];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
+            out->insert(out->end(), buf, buf + n);
+        }
+        std::fclose(f);
+        return true;
+    };
+    auto write_file = [](const fs::path& p, const std::vector<uint8_t>& data) {
+        std::FILE* f = std::fopen(p.string().c_str(), "wb");
+        if (!f) {
+            return false;
+        }
+        bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+        return std::fclose(f) == 0 && ok;
+    };
+    std::vector<uint8_t> sys;
+    if (!read_file(sys_path, &sys)) {
+        return;
+    }
+    fs::path backup;
+    int migrated = 0;
+    for (int n = 1; n <= 12; n++) {
+        char name[16];
+        std::snprintf(name, sizeof(name), "dhdata%02d", n);
+        const fs::path path = dir / name;
+        if (fs::file_size(path, ec) == kFileSize || ec) {
+            continue;
+        }
+        std::vector<uint8_t> wide, file(kFileSize);
+        if (!read_file(path, &wide) || imoq_save_migrate(wide.data(), static_cast<int>(wide.size()), file.data(), static_cast<int>(file.size())) != static_cast<int>(kFileSize)) {
+            continue;
+        }
+        if (backup.empty()) {
+            std::time_t t = std::time(nullptr);
+            char stamp[32];
+            std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S-wide", std::localtime(&t));
+            backup = fs::absolute(card_root(), ec).parent_path() / "memcard-backup" / stamp;
+            fs::create_directories(backup, ec);
+            fs::copy_file(sys_path, backup / sys_path.filename(), fs::copy_options::overwrite_existing, ec);
+        }
+        fs::copy_file(path, backup / name, fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            ps2_log("[mc] %s: can't back it up before converting it (%s): left as it is", name, ec.message().c_str());
+            continue;
+        }
+        // The system entry's checksum: kept right only where it was right (a damaged save stays one).
+        size_t at = static_cast<size_t>(info_size) * (n - 1) + kSumAt;
+        if (at + 2 <= sys.size()) {
+            uint16_t old_sum = 0, new_sum = 0;
+            for (uint8_t b : wide) {
+                old_sum = static_cast<uint16_t>(old_sum + b);
+            }
+            for (uint8_t b : file) {
+                new_sum = static_cast<uint16_t>(new_sum + b);
+            }
+            if ((sys[at] | sys[at + 1] << 8) == old_sum) {
+                sys[at] = static_cast<uint8_t>(new_sum);
+                sys[at + 1] = static_cast<uint8_t>(new_sum >> 8);
+            }
+        }
+        if (write_file(path, file)) {
+            migrated++;
+        }
+    }
+    if (migrated) {
+        write_file(sys_path, sys);
+        ps2_log("[mc] converted %d save%s to the PS2's layout (as they were: %s)", migrated, migrated == 1 ? "" : "s", backup.string().c_str());
+    }
 }
 
 } // namespace
