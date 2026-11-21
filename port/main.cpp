@@ -724,7 +724,7 @@ int main(int argc, char** argv)
         if (next < now) {
             next = now; // fell behind; don't try to catch up
         }
-        std::this_thread::sleep_until(next);
+        host::present_until(next); // (a faster display presented again meanwhile: --interp)
     }
     sched_quit = true;
     if (sched_thread.joinable()) {

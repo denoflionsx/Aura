@@ -54,6 +54,16 @@ bool display_behind()
 void publish_display()
 {
 }
+void set_show_time(int64_t)
+{
+}
+void set_display_rate(float)
+{
+}
+float display_rate()
+{
+    return 60.0f;
+}
 bool presenting()
 {
     return false;
@@ -1718,8 +1728,9 @@ struct DisplaySlot {
     bool held = false;                    // the host is presenting it (g_display_m)
     bool shown = false;                   // presented at least once (g_display_m)
     bool interp = false;                  // an interpolated frame (milestone 4)
+    int64_t show_at = 0;                  // when it's due (steady clock, ns; 0: at once)
 };
-DisplaySlot g_slots[6];
+DisplaySlot g_slots[12];
 uint64_t g_display_seq;
 std::mutex g_display_m;        // the slots' flags, g_present, g_held_slot, g_display_latest
 // What the host presents, in order (g_display_m): the front one until a later one comes, each at
@@ -1732,10 +1743,13 @@ bool slot_busy(int i)
     return g_slots[i].held || g_held_slot == i || std::find(g_present.begin(), g_present.end(), i) != g_present.end();
 }
 
-// Into the present queue. A frame drawn by the game: frames not yet shown give way to it (the newest
-// wins), unless it follows them (after: the frame an interpolated one leads to). An interpolated
-// frame never displaces a drawn one: when one still waits to be shown, it is dropped (false).
-bool present_push(int i, bool after, bool interp)
+int64_t g_show_at = 0;            // the show time the next frames composed get (set_show_time)
+std::atomic<float> g_display_hz { 60.0f };
+
+// Into the present queue, due at show_at (0: at once). A frame due at once that the game drew:
+// frames not yet shown give way to it (the newest wins), unless it follows them (after). An
+// interpolated frame never displaces a drawn one: when one still waits to be shown, it's dropped.
+bool present_push(int i, bool after, bool interp, int64_t show_at)
 {
     if (interp) {
         for (int k : g_present) {
@@ -1744,7 +1758,7 @@ bool present_push(int i, bool after, bool interp)
             }
         }
     }
-    if (!after) {
+    if (!after && !show_at) {
         while (g_present.size() > 1 && !g_slots[g_present.back()].shown) {
             g_present.pop_back();
         }
@@ -1754,8 +1768,9 @@ bool present_push(int i, bool after, bool interp)
     }
     g_slots[i].shown = false;
     g_slots[i].interp = interp;
+    g_slots[i].show_at = show_at;
     g_present.push_back(i);
-    while (g_present.size() > 4) {
+    while (g_present.size() > 10) {
         g_present.pop_front();
     }
     return true;
@@ -1932,7 +1947,7 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, boo
                 g_held_slot = static_cast<int>(slot - g_slots);
             }
             else {
-                present_push(static_cast<int>(slot - g_slots), false, interp);
+                present_push(static_cast<int>(slot - g_slots), false, interp, g_show_at);
             }
         }
     }
@@ -1971,7 +1986,9 @@ std::recursive_mutex& record_lock()
 bool acquire_display(DisplayImage& out)
 {
     std::lock_guard<std::mutex> lk(g_display_m);
-    while (g_present.size() > 1 && g_slots[g_present.front()].shown) {
+    // The newest frame that's due: those before it are past (shown or not).
+    int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    while (g_present.size() > 1 && g_slots[g_present[1]].show_at <= now) {
         g_present.pop_front();
     }
     if (g_present.empty()) {
@@ -1979,17 +1996,36 @@ bool acquire_display(DisplayImage& out)
     }
     int i = g_present.front();
     DisplaySlot& s = g_slots[i];
+    if (s.show_at > now && !s.shown) {
+        return false; // (not due yet: what's on screen stays)
+    }
     s.held = true;
     s.shown = true;
     out = { s.tex, s.w, s.h, s.seq, i };
     return true;
 }
 
+void set_show_time(int64_t ns)
+{
+    g_show_at = ns;
+}
+
+void set_display_rate(float hz)
+{
+    g_display_hz = hz;
+}
+
+float display_rate()
+{
+    static const float forced = std::getenv("IMOQ_DISPLAY_HZ") ? static_cast<float>(std::atof(std::getenv("IMOQ_DISPLAY_HZ"))) : 0.0f; // (testing)
+    return forced > 1.0f ? forced : g_display_hz.load();
+}
+
 void publish_display()
 {
     std::lock_guard<std::mutex> lk(g_display_m);
     if (g_held_slot >= 0) {
-        present_push(g_held_slot, true, false);
+        present_push(g_held_slot, true, false, g_show_at);
         g_held_slot = -1;
     }
 }

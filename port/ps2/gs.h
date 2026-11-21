@@ -82,6 +82,25 @@ struct AltStrip {
 };
 void draw_alt(uint32_t tag, const std::vector<AltStrip>& strips, const std::vector<DirectVertex>& verts);
 bool interp_records();
+// A static mesh as interpolated frames draw it at any fraction (draw_hmesh, milestone 4): its
+// vertices in model space with what the executor gave each (colour, ST over Q and Q's base, the
+// strip break), the frame before's local-to-screen matrix and this frame's, its fog. The replay
+// blends the matrices, transforms, clips at the near plane and draws triangles, in place of the
+// record's strips (they carry its tag).
+struct HMeshVertex {
+    float x, y, z;
+    float s, t, qb;
+    uint8_t r, g, b, a, adc, pad[3];
+};
+static_assert(sizeof(HMeshVertex) == 32, "two quadwords");
+struct HMeshHead {
+    float prev[4][4], cur[4][4];
+    float fog[4]; // min, max, B, A (fogB + w * fogA, clamped)
+    int64_t prim; // PRIM (the type made triangles when drawn)
+    uint64_t n;
+};
+static_assert(sizeof(HMeshHead) % 16 == 0, "quadwords");
+void draw_hmesh(uint32_t tag, const HMeshHead& head, const HMeshVertex* v);
 
 bool identity_uploads();
 void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const std::vector<uint32_t>> data);

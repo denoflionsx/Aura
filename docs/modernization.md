@@ -155,8 +155,21 @@ before going on with the whole conversion.
    replay reuses each strip's context and GPU state as the frame resolved them (resolving them
    again, texture lookups and syncs, was 6.3 of the replay's 7.1 ms of strips a frame on Aqua
    Field): with --interp there, the GS thread 590 ms a second (400 without), 30 fps.
-   Next: skinned models' bone matrices at the record level, higher refresh rates (several
-   frames between two).
+   *Any fraction, any display:* a static mesh with a partner is now handed to the GS as it is
+   (`gs::draw_hmesh`: its vertices in model space with what the executor gave each, colour, ST
+   over Q and Q's base, the strip break; a lit mesh's colours as the executor sent them, one
+   vertex out per vertex in; both matrices and the fog), and the replay draws it at its fraction:
+   the matrices blended, each vertex transformed, the triangles clipped at the near plane in clip
+   space and divided (the GPU's scissor does the screen's edges). No second executor run, no VU
+   state saved. Strips blend by the fraction too. After a swap the GS draws as many frames between
+   as the display shows in the frame's time (60 Hz: one, 75 Hz: two, 180 Hz: five), no more than
+   half its frame's time allows (a replay about 6 ms in a town turning: two), each composed with
+   the time it's due (`gpu::set_show_time`), the frame itself last; the host presents again at
+   the display's refresh between fields (`host::present_until`, the display's rate read each
+   second, `IMOQ_DISPLAY_HZ` to force one) and shows the newest frame that's due. A replayed strip
+   marks what it writes once, by its box (6.3 -> 0.2 ms of state, 4.9 -> 3.7 ms of strips).
+   Next: a replay at the GPU level (the frame's draw lists kept, positions blended in the vertex
+   shader) for 180 Hz's five; skinned models' bone matrices.
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
    subsystem at a time, each diffed against the old path.

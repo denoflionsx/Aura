@@ -2,6 +2,7 @@
 // host_sdl.cpp (default) and host_headless.cpp (CI and automated tests).
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -27,6 +28,10 @@ void present(const uint32_t* pixels, int width, int height);
 // presented through its device, port/ps2/gs_gpu.h). False when the host doesn't present that
 // way or no frame is composed yet: the caller reads pixels (gs::read_display) instead.
 bool present_display();
+
+// Waits until `deadline` (the next field), presenting again at the display's refresh meanwhile when
+// interpolated frames are drawn for a display faster than 60 Hz (milestone 4); else just waits.
+void present_until(std::chrono::steady_clock::time_point deadline);
 
 // The window's title (main.cpp: the game's name, port/games.cpp, and online which copy it is).
 void set_title(const std::string& title);

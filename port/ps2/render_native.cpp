@@ -159,9 +159,16 @@ void side_xyz(const uint32_t* q, float x, float y, float z)
 thread_local std::vector<gs::AltStrip>* t_cap = nullptr;
 thread_local std::vector<gs::DirectVertex>* t_cap_v = nullptr;
 thread_local bool t_cap_failed = false;
+// Observing: strips sent are copied here too (a lit mesh's colours, for interpolated frames).
+thread_local std::vector<gs::AltStrip>* t_obs = nullptr;
+thread_local std::vector<gs::DirectVertex>* t_obs_v = nullptr;
 
 void emit_strip(int64_t prim, const gs::DirectVertex* v, size_t n)
 {
+    if (t_obs) {
+        t_obs->push_back({ prim, static_cast<uint32_t>(t_obs_v->size()), static_cast<uint32_t>(n) });
+        t_obs_v->insert(t_obs_v->end(), v, v + n);
+    }
     if (t_cap) {
         t_cap->push_back({ prim, static_cast<uint32_t>(t_cap_v->size()), static_cast<uint32_t>(n) });
         t_cap_v->insert(t_cap_v->end(), v, v + n);
@@ -3141,20 +3148,41 @@ extern "C" void PC_RenderStaticMesh(void* p)
         ps2::vu::vu1() = before;
         ps2::vif::vif1_restore(vif_before);
     }
-    // Interpolated frames (milestone 4): the record's strips tagged, then drawn again at the matrix
-    // halfway from its partner in the frame before (the same mesh, the nearest), captured for the
-    // GS's replay (gs::draw_alt): clipped on the geometry between, so it fits with its neighbours.
+    // Interpolated frames (milestone 4): the record's strips tagged, and, when it has a partner in
+    // the frame before (the same mesh data, the origin nearest on the screen) and moved, the mesh
+    // handed to the GS to draw at any fraction between the two matrices (gs::draw_hmesh). A lit
+    // mesh's colours are the executor's (one vertex out per vertex in: its guard band only drops).
     static uint32_t tag = 0;
     bool interp = native && gs::interp_records();
+    static std::vector<gs::AltStrip> seen_strips;
+    static std::vector<gs::DirectVertex> seen_verts;
     if (interp) {
         interp_frame_check();
         gs::set_strip_tag(++tag);
+        seen_strips.clear();
+        seen_verts.clear();
+        if (in.lit) {
+            t_obs = &seen_strips;
+            t_obs_v = &seen_verts;
+        }
     }
     draw_mesh(in, native);
+    t_obs = nullptr;
+    t_obs_v = nullptr;
     if (!interp) {
         return;
     }
     gs::set_strip_tag(0);
+    static uint64_t why[6];
+    static const bool why_log = std::getenv("IMOQ_HMESH_WHY") != nullptr;
+    auto note = [&](int k) {
+        why[k]++;
+        uint64_t total = why[0] + why[1] + why[2] + why[3] + why[4] + why[5];
+        if (why_log && total % 20000 == 0) {
+            ps2_log("[native] meshes for frames between: %llu sent, %llu no partner, %llu still, %llu lit without its vertices, %llu behind the eye, %llu other",
+                (unsigned long long)why[0], (unsigned long long)why[1], (unsigned long long)why[2], (unsigned long long)why[3], (unsigned long long)why[4], (unsigned long long)why[5]);
+        }
+    };
     const PcStaticMesh& m = in.m;
     RecSeen seen { m.vertex, m.vertexNum, {}, false, m.clip };
     std::memcpy(seen.mat, m.localScreen, sizeof seen.mat);
@@ -3163,6 +3191,7 @@ extern "C" void PC_RenderStaticMesh(void* p)
     float best_d = 64.0f * 64.0f; // (pixels: farther, not the same instance)
     float cx, cy;
     if (!rec_centre(seen.mat, cx, cy)) {
+        note(4);
         return;
     }
     for (RecSeen& r : g_rec_prev) {
@@ -3177,59 +3206,61 @@ extern "C" void PC_RenderStaticMesh(void* p)
         }
     }
     if (!best) {
+        note(1);
         return;
     }
     const_cast<RecSeen*>(best)->used = true;
     if (std::memcmp(best->mat, m.localScreen, sizeof best->mat) == 0) {
+        note(2);
         return; // (it didn't move: between, it's drawn as it is)
     }
-    PcStaticMesh mid = m;
-    for (int r = 0; r < 4; r++) {
-        for (int c = 0; c < 4; c++) {
-            mid.localScreen[r][c] = 0.5f * (best->mat[r][c] + m.localScreen[r][c]);
+    if (in.lit && seen_verts.size() != m.vertexNum) {
+        note(3);
+        return; // (not one vertex out per vertex in: no colours to keep)
+    }
+    static std::vector<gs::HMeshVertex> hv;
+    hv.resize(m.vertexNum);
+    for (uint32_t v = 0; v < m.vertexNum; v++) {
+        gs::HMeshVertex& o = hv[v];
+        o.x = itof(static_cast<int32_t>(m.vertex[v * 3 + 0]), 1.0f / 4096.0f);
+        o.y = itof(static_cast<int32_t>(m.vertex[v * 3 + 1]), 1.0f / 4096.0f);
+        o.z = itof(static_cast<int32_t>(m.vertex[v * 3 + 2]), 1.0f / 4096.0f);
+        if (in.has_st) {
+            o.s = itof(static_cast<int32_t>(static_cast<uint32_t>(m.st[v * 2 + 0]) + in.row[0]), 1.0f / 4096.0f);
+            o.t = itof(static_cast<int32_t>(static_cast<uint32_t>(m.st[v * 2 + 1]) + in.row[1]), 1.0f / 4096.0f);
+            o.qb = fval(static_cast<uint32_t>(m.st[v * 2 + 0]) + in.row[2]);
+        }
+        else {
+            o.s = o.t = 0.0f;
+            o.qb = 1.0f;
+        }
+        if (in.lit) {
+            const gs::DirectVertex& d = seen_verts[v];
+            o.r = d.r;
+            o.g = d.g;
+            o.b = d.b;
+            o.a = d.a;
+            o.adc = d.adc;
+        }
+        else {
+            uint8_t c[4];
+            for (int k = 0; k < 4; k++) {
+                c[k] = in.default_color ? 128 : m.color[v * 4 + k];
+            }
+            o.r = c[0];
+            o.g = c[1];
+            o.b = c[2];
+            o.a = static_cast<uint8_t>(ftoi(mul(static_cast<float>(c[3]), m.t), 1.0f));
+            uint32_t flag = static_cast<uint32_t>(static_cast<int32_t>(m.normal[v * 4 + 3]));
+            o.adc = static_cast<uint8_t>(((((flag & 0xffff) + 0x7fff) & 0xffff) >> 15) & 1);
         }
     }
-    mid.clip = m.clip | best->clip; // (across the view's edges in either frame: in between too, maybe)
-    const MeshInputs min(mid);
-    static std::vector<gs::AltStrip> strips;
-    static std::vector<gs::DirectVertex> verts;
-    strips.clear();
-    verts.clear();
-    // VU1's registers and data memory, and VIF1's state, as they were: the run leaves nothing.
-    static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
-    static double t_save, t_run, t_restore;
-    static uint64_t runs;
-    auto now = [] { return std::chrono::steady_clock::now(); };
-    auto t0 = now();
-    static ps2::vu::Vu saved;
-    ps2::vu::Vu& vu = ps2::vu::vu1();
-    std::memcpy(&saved, &vu, offsetof(ps2::vu::Vu, micro));
-    std::memcpy(saved.data, vu.data, sizeof vu.data);
-    ps2::vif::Vif1Saved vif_saved;
-    ps2::vif::vif1_save(vif_saved);
-    auto t1 = now();
-    t_cap = &strips;
-    t_cap_v = &verts;
-    t_cap_failed = false;
-    draw_mesh(min, true);
-    t_cap = nullptr;
-    t_cap_v = nullptr;
-    auto t2 = now();
-    std::memcpy(&vu, &saved, offsetof(ps2::vu::Vu, micro));
-    std::memcpy(vu.data, saved.data, sizeof vu.data);
-    ps2::vif::vif1_restore(vif_saved);
-    if (prof) {
-        auto t3 = now();
-        t_save += std::chrono::duration<double, std::milli>(t1 - t0).count();
-        t_run += std::chrono::duration<double, std::milli>(t2 - t1).count();
-        t_restore += std::chrono::duration<double, std::milli>(t3 - t2).count();
-        if (++runs % 2000 == 0) {
-            ps2_log("[native] meshes drawn between frames: %llu; per mesh: save %.1f us, draw %.1f us, restore %.1f us", static_cast<unsigned long long>(runs), t_save * 1000 / 2000,
-                t_run * 1000 / 2000, t_restore * 1000 / 2000);
-            t_save = t_run = t_restore = 0;
-        }
-    }
-    if (!t_cap_failed) {
-        gs::draw_alt(tag, strips, verts);
-    }
+    gs::HMeshHead head {};
+    std::memcpy(head.prev, best->mat, sizeof head.prev);
+    std::memcpy(head.cur, m.localScreen, sizeof head.cur);
+    std::memcpy(head.fog, m.fog, sizeof head.fog);
+    head.prim = static_cast<int64_t>((m.primTag >> 15) & 0x7ff);
+    head.n = m.vertexNum;
+    note(0);
+    gs::draw_hmesh(tag, head, hv.data());
 }

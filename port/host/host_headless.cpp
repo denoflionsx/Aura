@@ -145,6 +145,11 @@ bool present_display()
     return false; // (frames are read as pixels: the dumps)
 }
 
+void present_until(std::chrono::steady_clock::time_point deadline)
+{
+    std::this_thread::sleep_until(deadline);
+}
+
 const char* name()
 {
     return "headless";

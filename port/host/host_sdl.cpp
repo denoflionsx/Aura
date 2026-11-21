@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace host {
@@ -438,11 +439,59 @@ void present(const uint32_t* pixels, int width, int height)
     SDL_RenderPresent(g_renderer);
 }
 
+std::chrono::steady_clock::time_point g_last_present;
+
+void pump_events_light()
+{
+    SDL_PumpEvents(); // (the window stays responsive between fields; input is read once a field)
+}
+
+// The display the window is on: its refresh rate, for the GS's frames between (checked each second:
+// the window can move to another display).
+void update_display_rate()
+{
+    static std::chrono::steady_clock::time_point checked;
+    auto now = std::chrono::steady_clock::now();
+    if (now - checked < std::chrono::seconds(1)) {
+        return;
+    }
+    checked = now;
+    float hz = 60.0f;
+    if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window))) {
+        if (m->refresh_rate > 1.0f) {
+            hz = m->refresh_rate;
+        }
+    }
+    gs::gpu::set_display_rate(hz);
+}
+
+void present_until(std::chrono::steady_clock::time_point deadline)
+{
+    float hz = gs::gpu::display_rate();
+    if (!g_gpu || !gs::interp_records() || hz < 62.0f) {
+        std::this_thread::sleep_until(deadline);
+        return;
+    }
+    const auto period = std::chrono::nanoseconds(static_cast<int64_t>(1e9 / hz));
+    for (;;) {
+        auto at = g_last_present + period;
+        if (at + std::chrono::microseconds(500) >= deadline) {
+            break;
+        }
+        std::this_thread::sleep_until(at);
+        pump_events_light();
+        present_display();
+    }
+    std::this_thread::sleep_until(deadline);
+}
+
 bool present_display()
 {
     if (!g_gpu) {
         return false;
     }
+    update_display_rate();
+    g_last_present = std::chrono::steady_clock::now();
     gs::gpu::DisplayImage img;
     if (!gs::gpu::acquire_display(img)) {
         return false;

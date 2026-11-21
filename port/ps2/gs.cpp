@@ -2664,6 +2664,8 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
     float ofx = static_cast<float>(bits(off, 0, 16)), ofy = static_cast<float>(bits(off, 32, 16));
     thread_local std::vector<gpu::Vtx> tris; // (drawn together at the end)
     tris.clear();
+    const bool replay = interp_replaying();
+    int bx0 = 1 << 30, by0 = 1 << 30, bx1 = -(1 << 30), by1 = -(1 << 30);
     auto gv = [&](const DirectVertex& d) {
         return gpu::Vtx { d.x - ofx, d.y - ofy, d.z < 0 ? 4294967296.0 + d.z : static_cast<double>(d.z), d.r, d.g, d.b, d.a, d.s, d.t, d.q, 0, 0, d.f };
     };
@@ -2737,15 +2739,24 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
             x1 = std::min({ x1, c.scx1, 2047 });
             y1 = std::min({ y1, c.scy1, 2047 });
             if (x0 <= x1 && y0 <= y1) {
-                touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
-                uint32_t serial = g_serial_next++;
-                rect_blocks_mark(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
-                if (c.zte && !c.zmsk) {
-                    touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
-                    rect_blocks_mark(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
+                if (replay) {
+                    // (a replayed frame: what it writes marked once for the strip, below)
+                    bx0 = std::min(bx0, x0);
+                    by0 = std::min(by0, y0);
+                    bx1 = std::max(bx1, x1);
+                    by1 = std::max(by1, y1);
                 }
-                ps2::perf::add(ps2::perf::counters().prims, 1);
-                g_prims[type]++;
+                else {
+                    touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
+                    uint32_t serial = g_serial_next++;
+                    rect_blocks_mark(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
+                    if (c.zte && !c.zmsk) {
+                        touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
+                        rect_blocks_mark(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
+                    }
+                    ps2::perf::add(ps2::perf::counters().prims, 1);
+                    g_prims[type]++;
+                }
                 tris.insert(tris.end(), t, t + 3);
             }
         }
@@ -2758,6 +2769,15 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
         }
         else {
             g_direct_len = 0;
+        }
+    }
+    if (replay && bx0 <= bx1 && by0 <= by1) {
+        touch_rect(c.fpsm, c.fbp, c.fbw, bx0, by0, bx1, by1);
+        uint32_t serial = g_serial_next++;
+        rect_blocks_mark(c.fpsm, c.fbp, c.fbw, bx0, by0, bx1, by1, g_gpu_blocks, g_block_serial, serial);
+        if (c.zte && !c.zmsk) {
+            touch_rect(c.zpsm, c.zbp, c.fbw, bx0, by0, bx1, by1);
+            rect_blocks_mark(c.zpsm, c.zbp, c.fbw, bx0, by0, bx1, by1, g_gpu_blocks, g_block_serial, serial);
         }
     }
     gpu::triangles(s, tris.data(), tris.size() / 3);
@@ -3973,7 +3993,7 @@ bool gif_kick_step_now(uint32_t qwc)
 // queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
 namespace {
 
-enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD, INTERP_FINISH, ALT };
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD, INTERP_FINISH, ALT, HMESH };
 struct ParseCmd {
     Cmd type;
     int arg = 0;      // path, or privileged register
@@ -4077,6 +4097,10 @@ struct Interp {
     std::vector<Ctx> ctxs;          // cur's strips' contexts and states (interp_keep_state)
     std::vector<gpu::State> states;
     bool alt_drawing = false;
+    float t = 0.5f; // the replay's fraction between the frame before and this one
+    double replay_ms = 0; // a replay's cost, averaged (how many frames between there's room for)
+    int between = 0;      // frames between drawn for the frame pending (0: published at once)
+    int64_t base_ns = 0, slot_ns = 0;
 } g_ip;
 
 bool interp_replaying()
@@ -4154,9 +4178,9 @@ const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
         static const float shift = std::getenv("IMOQ_INTERP_SHIFT") ? 1024.0f : 0.0f; // (debugging: the replayed strips 64 pixels to the right)
         for (size_t j = 0; j < n; j++) {
             DirectVertex& d = g_ip.tmp[j];
-            d.x = 0.5f * (p[j].x + d.x) + shift;
-            d.y = 0.5f * (p[j].y + d.y);
-            d.z = 0.5f * (p[j].z + d.z);
+            d.x = p[j].x + (d.x - p[j].x) * g_ip.t + shift;
+            d.y = p[j].y + (d.y - p[j].y) * g_ip.t;
+            d.z = p[j].z + (d.z - p[j].z) * g_ip.t;
         }
         return g_ip.tmp.data();
     }
@@ -4171,6 +4195,7 @@ const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
 
 void parse_run(ParseCmd& c);
 void parse_run_now(ParseCmd& c);
+void hmesh_draw(const ParseCmd& c, float t);
 void interp_recycle();
 
 std::atomic<bool> g_ip_pending { false }; // a swap's frame held, its interpolated frame to come (vsync() asks)
@@ -4295,42 +4320,69 @@ void interp_finish()
         end.save();
         g_ip.start.load();
         if (moved) {
-            g_ip.replaying = true;
-            g_ip.next = 0;
-            static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
-            for (ParseCmd& c : g_ip.cmds) {
-                if (c.type == Cmd::DIRECT && c.arg && g_ip.alt_tags.count(static_cast<uint32_t>(c.arg))) {
-                    if (c.data.size() >= 4) {
-                        g_ip.next++; // (its record's strips at the matrix between come instead: Cmd::ALT)
-                    }
-                    if (c.value != ~0ull && static_cast<int64_t>(c.value) >= 0) {
-                        write_reg(R_PRIM, c.value); // (a strip's PRIM still applies)
-                    }
-                    continue;
-                }
-                uint64_t t0 = prof ? __rdtsc() : 0;
-                parse_run(c);
-                if (prof) {
-                    g_ip.prof[static_cast<int>(c.type) & 15] += __rdtsc() - t0;
-                    g_ip.prof_n[static_cast<int>(c.type) & 15]++;
-                }
+            // How many frames between: as many as the display shows in the frame's time (60 Hz:
+            // one; 180 Hz: five), no more than the replays' cost leaves room for (they take at
+            // most about half the GS thread's frame). Each is due a slot apart, the frame last.
+            double frame_ns = g_ip.fields * 1e9 * 1001.0 / 60000.0;
+            int k = std::clamp(static_cast<int>(std::ceil(gpu::display_rate() * frame_ns / 1e9 - 0.25)) - 1, 1, 7);
+            if (g_ip.replay_ms > 0.05) {
+                k = std::min(k, std::max(1, static_cast<int>(0.45 * frame_ns / 1e6 / g_ip.replay_ms)));
             }
-            g_ip.replaying = false;
-            if (prof && g_ip.frames % 60 == 59) {
-                static const char* names[] = { "path", "path end", "kick begin", "kick data", "priv", "capture", "snapshot", "direct", "upload", "finish", "between" };
-                std::string line;
-                for (int k = 0; k < 11; k++) {
-                    if (g_ip.prof_n[k]) {
-                        char b[96];
-                        std::snprintf(b, sizeof b, " %s %.1f ms (%llu)", names[k], g_ip.prof[k] * ps2::perf::tsc_ns() / 1e6 / 60, static_cast<unsigned long long>(g_ip.prof_n[k] / 60));
-                        line += b;
+            int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            g_ip.slot_ns = static_cast<int64_t>(frame_ns / (k + 1));
+            g_ip.base_ns = now;
+            g_ip.between = k;
+            for (int f = 1; f <= k; f++) {
+                auto t_begin = std::chrono::steady_clock::now();
+                g_ip.start.load();
+                g_ip.t = static_cast<float>(f) / static_cast<float>(k + 1);
+                g_ip.replaying = true;
+                g_ip.next = 0;
+                static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
+                for (ParseCmd& c : g_ip.cmds) {
+                    if (c.type == Cmd::DIRECT && c.arg && g_ip.alt_tags.count(static_cast<uint32_t>(c.arg))) {
+                        if (c.data.size() >= 4) {
+                            g_ip.next++; // (its record's strips at the matrix between come instead: Cmd::ALT)
+                        }
+                        if (c.value != ~0ull && static_cast<int64_t>(c.value) >= 0) {
+                            write_reg(R_PRIM, c.value); // (a strip's PRIM still applies)
+                        }
+                        continue;
                     }
-                    g_ip.prof[k] = g_ip.prof_n[k] = 0;
+                    uint64_t t0 = prof ? __rdtsc() : 0;
+                    parse_run(c);
+                    if (prof) {
+                        g_ip.prof[static_cast<int>(c.type) & 15] += __rdtsc() - t0;
+                        g_ip.prof_n[static_cast<int>(c.type) & 15]++;
+                    }
                 }
-                ps2_log("[interp] replay per frame:%s; strips' state %.1f ms", line.c_str(), g_replay_state_ticks * ps2::perf::tsc_ns() / 1e6 / 60);
-                g_replay_state_ticks = 0;
+                g_ip.replaying = false;
+                if (prof && g_ip.frames % 60 == 59) {
+                    static const char* names[] = { "path", "path end", "kick begin", "kick data", "priv", "capture", "snapshot", "direct", "upload", "finish", "between", "meshes" };
+                    std::string line;
+                    for (int k = 0; k < 11; k++) {
+                        if (g_ip.prof_n[k]) {
+                            char b[96];
+                            std::snprintf(b, sizeof b, " %s %.1f ms (%llu)", names[k], g_ip.prof[k] * ps2::perf::tsc_ns() / 1e6 / 60, static_cast<unsigned long long>(g_ip.prof_n[k] / 60));
+                            line += b;
+                        }
+                        g_ip.prof[k] = g_ip.prof_n[k] = 0;
+                    }
+                    size_t nh = 0, ntag = 0;
+                for (const ParseCmd& c : g_ip.cmds) {
+                    nh += c.type == Cmd::HMESH;
+                    ntag += c.type == Cmd::DIRECT && c.arg != 0;
+                }
+                ps2_log("[interp] replay per frame:%s; strips' state %.1f ms; a whole replay %.1f ms, %d between; recorded %zu meshes, %zu tagged strips, %zu tags", line.c_str(),
+                    g_replay_state_ticks * ps2::perf::tsc_ns() / 1e6 / 60, g_ip.replay_ms, g_ip.between, nh, ntag, g_ip.alt_tags.size());
+                    g_replay_state_ticks = 0;
+                }
+
+                gpu::set_show_time(now + g_ip.slot_ns * (f - 1));
+                queue_gpu_display(false, true); // (goes first; the frame, held, after them)
+                double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_begin).count();
+                g_ip.replay_ms = g_ip.replay_ms > 0 ? g_ip.replay_ms * 0.9 + ms * 0.1 : ms;
             }
-            queue_gpu_display(false, true); // (goes first; the frame, held, after it)
         }
         end.load();
         if (++g_ip.frames % 60 == 0) {
@@ -4346,10 +4398,131 @@ void interp_finish()
     g_ip.states.clear();
     g_ip.alt_tags.clear();
     interp_recycle();
+    gpu::set_show_time(g_ip.between ? g_ip.base_ns + g_ip.slot_ns * g_ip.between : 0);
     gpu::publish_display();
+    gpu::set_show_time(0);
+    g_ip.between = 0;
     g_ip.start.save();
     g_ip.have_start = true;
     g_ip.recording = true;
+}
+
+// A static mesh at fraction t between the frame before and this one (Cmd::HMESH): the matrices
+// blended, each vertex transformed, the strip's triangles clipped at the near plane (in clip
+// space, so ST, Q and colour stay perspective-correct), divided, and drawn as triangles.
+void hmesh_draw(const ParseCmd& c, float t)
+{
+    const size_t hq = sizeof(HMeshHead) / 16;
+    if (c.data.size() < hq * 2) {
+        return;
+    }
+    HMeshHead h;
+    std::memcpy(&h, c.data.data(), sizeof h);
+    const HMeshVertex* v = reinterpret_cast<const HMeshVertex*>(c.data.data() + hq * 2);
+    if (c.data.size() < (hq + h.n * 2) * 2) {
+        return;
+    }
+    float M[4][4];
+    for (int r = 0; r < 4; r++) {
+        for (int k = 0; k < 4; k++) {
+            M[r][k] = h.prev[r][k] + (h.cur[r][k] - h.prev[r][k]) * t;
+        }
+    }
+    struct CV {
+        float X, Y, Z, W, s, t, qb, r, g, b, a;
+    };
+    thread_local std::vector<CV> cv;
+    cv.resize(h.n);
+    for (uint64_t i = 0; i < h.n; i++) {
+        const HMeshVertex& p = v[i];
+        float pos[4];
+        for (int k = 0; k < 4; k++) {
+            pos[k] = M[0][k] * p.x + M[1][k] * p.y + M[2][k] * p.z + M[3][k];
+        }
+        cv[i] = { pos[0], pos[1], pos[2], pos[3], p.s, p.t, p.qb, static_cast<float>(p.r), static_cast<float>(p.g), static_cast<float>(p.b), static_cast<float>(p.a) };
+    }
+    const float near_w = 1e-3f;
+    auto lerp_cv = [](const CV& a, const CV& b, float f) {
+        CV o;
+        const float* pa = &a.X;
+        const float* pb = &b.X;
+        float* po = &o.X;
+        for (int k = 0; k < 11; k++) {
+            po[k] = pa[k] + (pb[k] - pa[k]) * f;
+        }
+        return o;
+    };
+    thread_local std::vector<DirectVertex> out;
+    out.clear();
+    auto emit = [&](const CV& a) {
+        DirectVertex d {};
+        float q = 1.0f / a.W;
+        d.x = a.X * q * 16.0f;
+        d.y = a.Y * q * 16.0f;
+        d.z = a.Z * q * 16.0f;
+        d.s = a.s * q;
+        d.t = a.t * q;
+        d.q = a.qb * q;
+        d.r = static_cast<uint8_t>(std::clamp(a.r, 0.0f, 255.0f));
+        d.g = static_cast<uint8_t>(std::clamp(a.g, 0.0f, 255.0f));
+        d.b = static_cast<uint8_t>(std::clamp(a.b, 0.0f, 255.0f));
+        d.a = static_cast<uint8_t>(std::clamp(a.a, 0.0f, 255.0f));
+        float fog = std::clamp(h.fog[2] + a.W * h.fog[3], h.fog[0], h.fog[1]);
+        d.f = static_cast<uint8_t>(std::clamp(fog, 0.0f, 255.0f));
+        d.given = 7;
+        out.push_back(d);
+    };
+    auto tri = [&](const CV& a, const CV& b, const CV& d) {
+        const CV* in[3] = { &a, &b, &d };
+        int inside = (a.W > near_w) + (b.W > near_w) + (d.W > near_w);
+        if (inside == 3) {
+            emit(a);
+            emit(b);
+            emit(d);
+            return;
+        }
+        if (inside == 0) {
+            return;
+        }
+        // Sutherland-Hodgman against W = near_w: a triangle or a quad (two triangles).
+        CV poly[4];
+        int np = 0;
+        for (int k = 0; k < 3; k++) {
+            const CV& p0 = *in[k];
+            const CV& p1 = *in[(k + 1) % 3];
+            bool i0 = p0.W > near_w, i1 = p1.W > near_w;
+            if (i0) {
+                poly[np++] = p0;
+            }
+            if (i0 != i1) {
+                poly[np++] = lerp_cv(p0, p1, (near_w - p0.W) / (p1.W - p0.W));
+            }
+        }
+        for (int k = 1; k + 1 < np; k++) {
+            emit(poly[0]);
+            emit(poly[k]);
+            emit(poly[k + 1]);
+        }
+    };
+    int type = static_cast<int>(h.prim & 7);
+    if (type == TRISTRIP) {
+        for (uint64_t i = 2; i < h.n; i++) {
+            if (!v[i].adc) {
+                tri(cv[i - 2], cv[i - 1], cv[i]);
+            }
+        }
+    }
+    else {
+        for (uint64_t i = 2; i < h.n; i += 3) {
+            tri(cv[i - 2], cv[i - 1], cv[i]);
+        }
+    }
+    if (out.empty()) {
+        return;
+    }
+    g_ip.alt_drawing = true;
+    draw_strip_now((h.prim & ~7ll) | TRIANGLE, out.data(), out.size());
+    g_ip.alt_drawing = false;
 }
 
 void parse_run(ParseCmd& c)
@@ -4367,7 +4540,8 @@ void parse_run(ParseCmd& c)
         case Cmd::DIRECT:
         case Cmd::VUPLOAD:
         case Cmd::ALT:
-            if (c.type == Cmd::ALT) {
+        case Cmd::HMESH:
+            if (c.type == Cmd::ALT || c.type == Cmd::HMESH) {
                 g_ip.alt_tags.insert(static_cast<uint32_t>(c.arg));
             }
             parse_run_now(c);
@@ -4439,6 +4613,15 @@ void parse_run_now(ParseCmd& c)
     }
     case Cmd::INTERP_FINISH:
         break; // (parse_run finished the pending frame)
+    case Cmd::HMESH: {
+        if (!g_ip.replaying) {
+            break; // (drawn by the replay only)
+        }
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        hmesh_draw(c, g_ip.t);
+        break;
+    }
     case Cmd::ALT: {
         if (!g_ip.replaying) {
             break; // (drawn by the replay only)
@@ -4841,6 +5024,28 @@ void draw_alt(uint32_t tag, const std::vector<AltStrip>& strips, const std::vect
         packed.insert(packed.end(), q, q + a.n * 4);
     }
     parse_push(Cmd::ALT, static_cast<int>(tag), 0, packed.data(), packed.size() / 2);
+}
+
+void draw_hmesh(uint32_t tag, const HMeshHead& head, const HMeshVertex* v)
+{
+    if (sync_parse() || !head.n) {
+        return;
+    }
+    int type = static_cast<int>(head.prim & 7);
+    static int logged;
+    if (std::getenv("IMOQ_HMESH_WHY") && logged < 10) {
+        logged++;
+        ps2_log("[gs] mesh for frames between: PRIM %llx (type %d), %llu vertices", static_cast<unsigned long long>(head.prim), type, static_cast<unsigned long long>(head.n));
+    }
+    if (type != TRISTRIP && type != TRIANGLE) {
+        return; // (a fan: its strips are drawn as they are)
+    }
+    thread_local std::vector<uint64_t> packed;
+    const size_t hq = sizeof(HMeshHead) / 16;
+    packed.resize((hq + head.n * 2) * 2);
+    std::memcpy(packed.data(), &head, sizeof head);
+    std::memcpy(packed.data() + hq * 2, v, head.n * sizeof(HMeshVertex));
+    parse_push(Cmd::HMESH, static_cast<int>(tag), 0, packed.data(), packed.size() / 2);
 }
 
 bool interp_records()

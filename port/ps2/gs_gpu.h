@@ -133,6 +133,12 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold = fa
 // A frame the game drew is still waiting to be shown (an interpolated one now would be late).
 bool display_behind();
 void publish_display();
+// The show time of the frames composed next (steady clock, ns; 0: due at once): an interpolated
+// group spreads its frames over the game frame's time (milestone 4). The display's refresh rate
+// (the host's; how many frames between two are worth drawing).
+void set_show_time(int64_t ns);
+void set_display_rate(float hz);
+float display_rate();
 bool presenting();
 struct DisplayFrame {
     std::vector<uint32_t> px; // w x h, A8B8G8R8, alpha 255
