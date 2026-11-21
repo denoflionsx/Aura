@@ -5,6 +5,9 @@
 #include "system/syslayer.h"
 #include "system/system.h"
 #include "system/sysdl.h"
+#ifdef PC_PORT
+#include "pc_render.h"
+#endif
 
 inline void AddPacketAfter(sceDmaTag* tag, sceDmaTag* head, sceDmaTag* tail)
 {
@@ -44,9 +47,46 @@ void ccBltData::MakePacketLoadDataSub(ccLayer* layer, int num, _sceDmaTag* tag)
     }
 }
 
+#ifdef PC_PORT
+// The render-command layer (port/include/pc_render.h): the upload as a record in the packets'
+// place (a native call), naming the data rather than sending it; 0 if memory ran out.
+struct PcTexUploadPacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcTexUpload upload;
+};
+#endif
+
 void ccBltData::MakePacketLoadDataSub(ccLayer* layer, sceDmaTag* tag)
 {
     ccLoadImageDL* dl;
+
+#ifdef PC_PORT
+    if (PC_NativeRender()) {
+        PcTexUploadPacket* pk = (PcTexUploadPacket*)layer->packetCtrl.GetWork(sizeof(PcTexUploadPacket));
+        if (pk) {
+            *(u_long128*)&pk->tag = 0;
+            pk->tag.id = 0x20;
+            pk->tag.qwc = 1;
+            pk->tag.p[1] = 0x0F000000; // native call: the next quadword
+            pk->call[0] = (void*)PC_RenderTexUpload;
+            pk->call[1] = &pk->upload;
+            pk->upload.data = dataAdrs;
+            pk->upload.qwc = dataSize;
+            pk->upload.pad = 0;
+            pk->upload.bitbltbuf = *(ulong*)&bitbltbuf & 0xFFFFFFFF00000000UL;
+            pk->upload.trxreg = *(ulong*)&trxreg;
+            pk->upload.blt = this;
+            if (tag) {
+                AddPacketAfter(tag, &pk->tag, &pk->tag);
+            }
+            else {
+                AddPacketFront(&layer->packetCtrl, &pk->tag, &pk->tag);
+            }
+            return;
+        }
+    }
+#endif
 
     dl = (ccLoadImageDL*)layer->packetCtrl.GetWork(sizeof(ccLoadImageDL));
     if (dl) {

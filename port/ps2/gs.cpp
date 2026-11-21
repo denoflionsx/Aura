@@ -311,6 +311,11 @@ void sync_pages(const PageSet& pages, bool writing);
 void gpu_sync(const PageSet& pages);
 BlockSet g_gpu_blocks; // 256-byte blocks the GPU drew that memory may lack (the CPU rasterizer off)
 void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
+// Uploads by identity (upload_identity) not yet in memory: written before something reads them.
+void vmaterialize_blocks(const std::vector<uint32_t>& blocks);
+void vmaterialize_pages(const PageSet& pages);
+void vmaterialize_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
+void vmaterialize_all();
 
 // Inline local-memory access for the formats render targets and direct textures use:
 // the element index of (x, y) (words for 32/24-bit, halfwords for 16-bit), then loads and
@@ -467,6 +472,30 @@ bool is_clut_format(uint32_t psm)
 const std::vector<uint32_t>* queued_upload_words(const QueuedUpload& u);
 std::shared_ptr<std::vector<uint32_t>> queued_upload_shared(const QueuedUpload& u);
 void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_t h, uint32_t mask, const uint32_t* palette, uint32_t* out);
+// The upload by identity a texture lies in, whole (its data decodes it), or null.
+const QueuedUpload* vcover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, uint32_t h);
+// Debugging (IMOQ_VUP_CHECK=1): a texture from an upload by identity against the same texture
+// decoded from memory, the upload written in.
+void vup_check(const Ctx& c, uint32_t w, uint32_t h, const uint32_t* got, const char* how)
+{
+    vmaterialize_rect(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
+    std::vector<uint32_t> ref(static_cast<size_t>(w) * h);
+    decode_texture(c.tex0, c.texa, w, h, ref.data());
+    size_t bad = 0;
+    for (size_t i = 0; i < ref.size(); i++) {
+        bad += ref[i] != got[i];
+    }
+    static int logged;
+    static uint64_t checks, fails;
+    checks++;
+    fails += bad != 0;
+    if (bad && logged < 30) {
+        logged++;
+        ps2_log("[gs] identity texture %s: tbp %05x tbw %u psm %02x %ux%u cbp %05x: %zu of %zu texels differ (%llu of %llu checks)", how, c.tbp, c.tbw, c.tpsm, w, h,
+            static_cast<unsigned>(bits(c.tex0, 37, 14)), bad, ref.size(), static_cast<unsigned long long>(fails), static_cast<unsigned long long>(checks));
+    }
+}
+uint64_t g_vup_decodes, g_vup_hits; // textures decoded from uploads by identity, found decoded already
 
 // Hash of the 256-byte blocks a texture occupies (not the rest of their pages, which other
 // images may share and change).
@@ -515,7 +544,10 @@ const uint32_t* texture_lookup(const Ctx& c)
     uint32_t cols = std::min((w + pw - 1) / pw, stride);
     uint32_t npages = std::min<uint32_t>(kPages, (rows - 1) * stride + cols + 1);
     uint32_t first = (c.tbp / 32) % kPages;
-    if (gpu::active() && gpu::raster_off()) { // what the GPU drew there, read back first
+    // An upload by identity holding the whole texture: decoded from its data (once per content:
+    // an entry decoded from the same data is current whatever its pages' generations say).
+    const QueuedUpload* vc = vcover(c.tpsm, c.tbp, c.tbw, w, h);
+    if (!vc && gpu::active() && gpu::raster_off()) { // what the GPU drew there, read back first
         PageSet pages; // (exactly the texture's: the cache's page range reaches one past it)
         rect_pages(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, pages);
         gpu_sync(pages);
@@ -532,11 +564,18 @@ const uint32_t* texture_lookup(const Ctx& c)
                     break;
                 }
             }
+            if (!fresh && vc && e.upload_src.get() == queued_upload_words(*vc)) {
+                for (uint32_t i = 0; i < npages; i++) {
+                    e.gens[i] = g_page_gen[(first + i) % kPages];
+                }
+                fresh = true;
+                g_vup_hits++;
+            }
             // The game re-uploads most textures with every draw, usually unchanged: when no
             // queued work still writes the texture's blocks, compare their contents instead.
             static const bool sync_decodes_ = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr;
             static const bool no_recheck = std::getenv("IMOQ_TEX_NO_RECHECK") != nullptr;
-            if (!fresh && e.upload_src && !sync_decodes_ && !no_recheck) {
+            if (!fresh && !vc && e.upload_src && !sync_decodes_ && !no_recheck) {
                 const QueuedUpload* src = nullptr;
                 if (pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &src) == Pending::UPLOAD && src && queued_upload_words(*src) == e.upload_src.get()) {
                     for (uint32_t i = 0; i < npages; i++) {
@@ -546,7 +585,7 @@ const uint32_t* texture_lookup(const Ctx& c)
                     g_tex_rechecks++;
                 }
             }
-            if (!fresh && e.content && !sync_decodes_ && !no_recheck) {
+            if (!fresh && !vc && e.content && !sync_decodes_ && !no_recheck) {
                 PageSet tex_pages;
                 for (uint32_t i = 0; i < npages; i++) {
                     tex_pages.set((first + i) % kPages);
@@ -561,6 +600,9 @@ const uint32_t* texture_lookup(const Ctx& c)
                     fresh = true;
                     g_tex_rechecks++;
                 }
+            }
+            if (fresh && vc && std::getenv("IMOQ_VUP_CHECK")) {
+                vup_check(c, w, h, e.rgba.data(), "found");
             }
             if (fresh) {
                 e.last_use = g_tex_clock;
@@ -588,7 +630,10 @@ const uint32_t* texture_lookup(const Ctx& c)
     const QueuedUpload* from_upload = nullptr;
     bool deferred = false;
     static const bool sync_decodes = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr; // reference runs: decode after a drain
-    if (sync_decodes) {
+    if (vc) {
+        from_upload = vc; // (nothing queued writes it: upload_identity_now checked)
+    }
+    else if (sync_decodes) {
         sync_pages(pages, false);
     }
     else if (pending_writes(pages)) {
@@ -633,7 +678,10 @@ const uint32_t* texture_lookup(const Ctx& c)
         e.decode_batch = 0;
         e.content = 0;
         e.upload_src = queued_upload_shared(*from_upload);
-        g_dec_upload++;
+        (vc ? g_vup_decodes : g_dec_upload)++;
+        if (vc && std::getenv("IMOQ_VUP_CHECK")) {
+            vup_check(c, w, h, out, "decoded");
+        }
     }
     else if (deferred) {
         g_dec_deferred++;
@@ -2267,6 +2315,7 @@ void gpu_store(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, const uint3
 // drew there are read back (queued operations writing them land first).
 void gpu_sync(const PageSet& pages)
 {
+    vmaterialize_pages(pages); // (first: the GPU's drawing read back goes over them)
     if (!gpu::active() || !gpu::raster_off()) {
         return;
     }
@@ -2295,6 +2344,7 @@ void gpu_sync(const PageSet& pages)
 
 void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
 {
+    vmaterialize_rect(psm, bp, bw, x0, y0, x1, y1);
     if (!gpu::active() || !gpu::raster_off()) {
         return;
     }
@@ -2336,6 +2386,7 @@ void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x
 
 void gpu_fill(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* out)
 {
+    vmaterialize_rect(psm == PSMCT24 ? PSMCT32 : psm, bp, bw, 0, 0, w - 1, h - 1);
     g_gpu_fills++;
     flush_batch();
     wait_batch(last_submitted());
@@ -2750,6 +2801,7 @@ void queue_display_snapshot()
     if (check && gpu::active() && gpu::raster_off() && !gpu_frame->empty() && queue_gpu_display()) {
         gpu::wait_display(*composed);
     }
+    vmaterialize_all(); // (the copy is of all of memory)
     PageSet all;
     all.set(); // after every write so far; later writes wait for it
     g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv, gpu_frame, gbp, gbw, gpsm, gw, composed] {
@@ -2833,6 +2885,234 @@ struct QueuedUpload {
 };
 std::deque<QueuedUpload> g_queued_uploads;
 uint64_t g_uploads_dropped; // identical re-uploads skipped (submit_upload)
+
+// Uploads by identity (gs::upload_identity, the CPU rasterizer off): a host -> local transfer
+// whose data the caller keeps (one shared copy per content). Memory isn't written: the upload
+// owns its 256-byte blocks until something reads them there (the sync hooks before every read:
+// gpu_sync, gpu_sync_rect, gpu_fill, transfers, the display read-out), when it is written in
+// (vmaterialize_*). A texture it covers decodes from its data (texture_lookup), and the same data
+// sent again to the same place changes nothing at all, so the pages keep their generations and
+// what was decoded from them stays valid.
+struct UploadKey {
+    uint64_t bitblt, pos, reg;
+    bool operator==(const UploadKey& o) const { return bitblt == o.bitblt && pos == o.pos && reg == o.reg; }
+};
+struct UploadKeyHash {
+    size_t operator()(const UploadKey& k) const { return static_cast<size_t>((k.bitblt * 0x9e3779b97f4a7c15ull) ^ (k.pos * 0xc2b2ae3d27d4eb4full) ^ k.reg); }
+};
+struct VUpload {
+    QueuedUpload up;               // (id 0) the transfer and its data
+    std::vector<uint32_t> blocks;  // its blocks
+    PageSet pages;
+    bool pending = false;          // memory lacks it
+    std::vector<std::pair<uint32_t, uint32_t>> gens; // its pages' generations as it left them
+};
+std::unordered_map<UploadKey, std::unique_ptr<VUpload>, UploadKeyHash> g_vups;
+constexpr uint32_t kBlocks = kVramBytes / 256;
+VUpload* g_vowner[kBlocks]; // the pending upload by identity a block holds, or null
+PageSet g_vpages;           // pages a pending one may hold blocks of
+uint32_t g_vpending;        // how many are pending
+uint64_t g_vup_sent, g_vup_same, g_vup_written, g_vup_packets; // dump_stats
+
+void vmaterialize(VUpload& v)
+{
+    if (pending_access(v.pages)) {
+        sync_pages(v.pages, true); // (queued work reading them, a display copy, lands first)
+    }
+    upload_apply(v.up.bitblt, v.up.pos, v.up.reg, v.up.words->data(), v.up.words->size()); // (no generation bump: upload_identity_now did)
+    for (uint32_t b : v.blocks) {
+        if (g_vowner[b] == &v) {
+            g_vowner[b] = nullptr;
+        }
+    }
+    v.pending = false;
+    g_vpending--;
+    // (v.gens stay as the upload left them: a draw over its pages since, which writing it in
+    // doesn't undo, keeps the next same upload from counting as held)
+    if (!g_vpending) {
+        g_vpages.reset();
+    }
+    g_vup_written++;
+}
+
+void vmaterialize_blocks(const std::vector<uint32_t>& blocks)
+{
+    if (!g_vpending) {
+        return;
+    }
+    for (uint32_t b : blocks) {
+        if (VUpload* o = g_vowner[b % kBlocks]) {
+            vmaterialize(*o);
+        }
+    }
+}
+
+void vmaterialize_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
+{
+    if (!g_vpending) {
+        return;
+    }
+    thread_local std::vector<uint32_t> blocks;
+    rect_block_list(psm, bp, bw, x0, y0, x1, y1, blocks);
+    vmaterialize_blocks(blocks);
+}
+
+void vmaterialize_pages(const PageSet& pages)
+{
+    if (!g_vpending || !(pages & g_vpages).any()) {
+        return;
+    }
+    for (uint32_t pg = 0; pg < kPages; pg++) {
+        if (pages.test(pg) && g_vpages.test(pg)) {
+            for (uint32_t b = pg * 32; b < pg * 32 + 32; b++) {
+                if (VUpload* o = g_vowner[b]) {
+                    vmaterialize(*o);
+                }
+            }
+        }
+    }
+}
+
+void vmaterialize_all()
+{
+    if (!g_vpending) {
+        return;
+    }
+    for (auto& [k, v] : g_vups) {
+        if (v->pending) {
+            vmaterialize(*v);
+        }
+    }
+}
+
+const QueuedUpload* vcover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, uint32_t h)
+{
+    // A pending upload owns all its blocks (one overlapping it in part has it written in whole),
+    // so the owner of the texture's first block and the rectangles say it.
+    if (!g_vpending) {
+        return nullptr;
+    }
+    VUpload* o = g_vowner[bp % kBlocks];
+    if (!o || bits(o->up.bitblt, 56, 6) != psm || bits(o->up.bitblt, 32, 14) != bp || bits(o->up.bitblt, 48, 6) != bw || bits(o->up.reg, 0, 12) < w ||
+        bits(o->up.reg, 32, 12) < h || o->up.pos != 0) {
+        return nullptr;
+    }
+    return &o->up;
+}
+
+void upload_data(const uint32_t* w, size_t n);
+void submit_upload();
+void gpu_written(const PageSet& pages);
+
+void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<const std::vector<uint32_t>>& data)
+{
+    g_vup_sent++;
+    int w = static_cast<int>(bits(reg, 0, 12)), h = static_cast<int>(bits(reg, 32, 12));
+    uint32_t psm = static_cast<uint32_t>(bits(bitblt, 56, 6)), bp = static_cast<uint32_t>(bits(bitblt, 32, 14)), bw = static_cast<uint32_t>(bits(bitblt, 48, 6));
+    PageSet pages;
+    if (w && h) {
+        rect_pages(psm, bp, bw, 0, 0, w - 1, h - 1, pages);
+    }
+    // As the packets: when the GPU drew in pages it covers in part (the direct path reads those
+    // back and patches them), or nothing can be kept from it, the transfer's registers and data go through
+    // the GS as they would have. (Queued work over its pages needn't stop it: memory isn't
+    // written until read, and vmaterialize lets queued work there land first.)
+    bool packets = !w || !h || pgs::active() || g_capture;
+    if (!packets) {
+        // (pages it covers whole replace what the GPU drew there: those needn't be read back)
+        int bpp = transfer_bpp(psm);
+        bool high = psm == PSMT8H || psm == PSMT4HL || psm == PSMT4HH;
+        int pw = (bpp >= 16 || high) ? 64 : 128;
+        int ph = (bpp == 32 || bpp == 24 || high) ? 32 : bpp == 4 ? 128 : 64;
+        PageSet whole;
+        int ix1 = w / pw * pw - 1, iy1 = h / ph * ph - 1;
+        if (ix1 >= 0 && iy1 >= 0) {
+            rect_pages(psm, bp, bw, 0, 0, ix1, iy1, whole);
+        }
+        for (uint32_t pg = 0; !packets && pg < kPages; pg++) {
+            packets = pages.test(pg) && !whole.test(pg) && gpu::memory_stale(pg);
+        }
+    }
+    if (packets) {
+        g_vup_packets++;
+        write_reg(R_BITBLTBUF, bitblt);
+        write_reg(R_TRXPOS, 0);
+        write_reg(R_TRXREG, reg);
+        write_reg(R_TRXDIR, 0);
+        g_image_words += data->size();
+        upload_data(data->data(), data->size());
+        return;
+    }
+    submit_upload(); // (a deferred upload unfinished ends, as at a TRXDIR)
+    transfer_start(0, 0, 0, 0);
+    g_regs[R_BITBLTBUF] = bitblt;
+    g_regs[R_TRXPOS] = 0;
+    g_regs[R_TRXREG] = reg;
+    g_regs[R_TRXDIR] = 0;
+    UploadKey key { bitblt, 0, reg };
+    std::unique_ptr<VUpload>& slot = g_vups[key];
+    if (!slot) {
+        slot = std::make_unique<VUpload>();
+    }
+    VUpload& v = *slot;
+    if (v.up.words.get() == data.get() && !v.gens.empty()) {
+        // The same data, and nothing wrote its pages since (a GPU draw there, the offscreen
+        // buffers over this memory, bumps them: the upload must replace that drawing again).
+        bool same = true;
+        for (const auto& [pg, gen] : v.gens) {
+            same = same && g_page_gen[pg] == gen;
+        }
+        if (same) {
+            g_vup_same++; // (memory holds it, or will)
+            return;
+        }
+    }
+    thread_local std::vector<uint32_t> blocks;
+    rect_block_list(psm, bp, bw, 0, 0, w - 1, h - 1, blocks);
+    for (uint32_t b : blocks) {
+        VUpload* o = g_vowner[b % kBlocks];
+        if (o && o != &v) {
+            vmaterialize(*o); // (another upload's blocks it covers in part)
+        }
+    }
+    if (v.pending) {
+        for (uint32_t b : v.blocks) {
+            if (g_vowner[b] == &v) {
+                g_vowner[b] = nullptr;
+            }
+        }
+    }
+    else {
+        g_vpending++;
+    }
+    v.up = QueuedUpload { 0, bitblt, 0, reg, std::const_pointer_cast<std::vector<uint32_t>>(data) };
+    v.blocks = blocks;
+    v.pages = pages;
+    v.pending = true;
+    v.gens.clear();
+    for (uint32_t b : blocks) {
+        g_vowner[b % kBlocks] = &v;
+    }
+    g_vpages |= pages;
+    upload_touch(bitblt, 0, reg); // (its pages' contents changed)
+    gpu_written(pages);
+    for (uint32_t pg = 0; pg < kPages; pg++) {
+        if (pages.test(pg)) {
+            v.gens.push_back({ pg, g_page_gen[pg] }); // (as it left them: written in or not, the same)
+        }
+    }
+    if (g_vups.size() > 16384) {
+        // (rectangles no longer used: written in and forgotten)
+        for (auto it = g_vups.begin(); it != g_vups.end();) {
+            if (!it->second->pending) {
+                it = g_vups.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
+    }
+}
 
 const std::vector<uint32_t>* queued_upload_words(const QueuedUpload& u)
 {
@@ -3190,6 +3470,20 @@ void write_reg(int addr, uint64_t value)
             }
         }
         submit_upload(); // an unfinished deferred upload ends here
+        {
+            // Uploads by identity where the transfer reads or writes: in memory first.
+            uint64_t bb = g_regs[R_BITBLTBUF], tp = g_regs[R_TRXPOS], tr = g_regs[R_TRXREG];
+            int w = static_cast<int>(bits(tr, 0, 12)), h = static_cast<int>(bits(tr, 32, 12));
+            uint32_t dir = static_cast<uint32_t>(bits(value, 0, 2));
+            if (w && h && dir != 0) {
+                int sx = static_cast<int>(bits(tp, 0, 11)), sy = static_cast<int>(bits(tp, 16, 11));
+                vmaterialize_rect(static_cast<uint32_t>(bits(bb, 24, 6)), static_cast<uint32_t>(bits(bb, 0, 14)), static_cast<uint32_t>(bits(bb, 16, 6)), sx, sy, sx + w - 1, sy + h - 1);
+            }
+            if (w && h && dir != 1) {
+                int dx = static_cast<int>(bits(tp, 32, 11)), dy = static_cast<int>(bits(tp, 48, 11));
+                vmaterialize_rect(static_cast<uint32_t>(bits(bb, 56, 6)), static_cast<uint32_t>(bits(bb, 32, 14)), static_cast<uint32_t>(bits(bb, 48, 6)), dx, dy, dx + w - 1, dy + h - 1);
+            }
+        }
         if (bits(value, 0, 2) == 0) {
             ps2::perf::add(ps2::perf::counters().uploads, 1);
         }
@@ -3512,12 +3806,13 @@ bool gif_kick_step_now(uint32_t qwc)
 // queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
 namespace {
 
-enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT };
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD };
 struct ParseCmd {
     Cmd type;
     int arg = 0;      // path, or privileged register
     uint64_t value = 0;
     std::vector<uint64_t> data;
+    std::shared_ptr<const std::vector<uint32_t>> blob; // (VUPLOAD: the upload's data)
 };
 
 bool sync_parse()
@@ -3570,6 +3865,12 @@ void parse_run(ParseCmd& c)
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
         draw_strip_now(static_cast<int64_t>(c.value), reinterpret_cast<const DirectVertex*>(c.data.data()), c.data.size() / 4);
+        break;
+    }
+    case Cmd::VUPLOAD: {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        upload_identity_now(c.value, c.data[0], c.blob);
         break;
     }
     case Cmd::GPU_SNAPSHOT: {
@@ -3698,7 +3999,7 @@ void parse_publish(ParseStage& st)
     }
 }
 
-void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t qwc)
+void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t qwc, std::shared_ptr<const std::vector<uint32_t>> blob = {})
 {
     ParseStage& st = t_stage;
     if (st.on) {
@@ -3712,6 +4013,7 @@ void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t 
         if (data && qwc) {
             c.data.assign(data, data + qwc * 2);
         }
+        c.blob = std::move(blob);
         st.cmds.push_back(std::move(c));
         st.qw += qwc;
         if (st.qw >= kStageMaxQw || st.cmds.size() >= kStageMaxCmds) {
@@ -3731,6 +4033,7 @@ void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t 
     if (data && qwc) {
         c.data.assign(data, data + qwc * 2);
     }
+    c.blob = std::move(blob);
     g_parse_queued_qw += qwc;
     g_parse_queue.push_back(std::move(c));
     if (g_parse_sleeping) {
@@ -3933,6 +4236,27 @@ void draw_strip(int64_t prim, const DirectVertex* v, size_t n)
     parse_push(Cmd::DIRECT, 0, static_cast<uint64_t>(prim), reinterpret_cast<const uint64_t*>(v), n * 2);
 }
 
+bool identity_uploads()
+{
+    static const bool off = [] {
+        const char* e = std::getenv("IMOQ_TEX_IDENTITY");
+        return e && *e == '0';
+    }();
+    return !off && gpu::active() && gpu::raster_off() && !pgs::active() && !t_sink && !g_capture && !capture_pending();
+}
+
+void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const std::vector<uint32_t>> data)
+{
+    if (sync_parse()) {
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        upload_identity_now(bitbltbuf, trxreg, data);
+        return;
+    }
+    uint64_t reg[2] = { trxreg, 0 };
+    parse_push(Cmd::VUPLOAD, 0, bitbltbuf, reg, 1, std::move(data));
+}
+
 void gif_kick_path1(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
 {
     gif_kick_begin(vu_mem, mem_qwc, addr);
@@ -3946,6 +4270,7 @@ constexpr uint32_t kCaptureMagic = 0x31505347; // "GSP1"
 void write_state(std::FILE* f)
 {
     std::fwrite(&kCaptureMagic, 4, 1, f);
+    vmaterialize_all();
     save_memory_state(f);
     std::fwrite(g_regs, sizeof(g_regs), 1, f);
     std::fwrite(g_priv, sizeof(g_priv), 1, f);
@@ -4189,6 +4514,7 @@ bool replay_capture(const char* path)
     }
     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     uint64_t h = 0xcbf29ce484222325ull;
+    vmaterialize_all();
     for (uint32_t w : g_vram) {
         h = (h ^ w) * 0x100000001b3ull;
     }
@@ -4472,6 +4798,7 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
         else if (!lock.try_lock_until(deadline)) {
             return false;
         }
+        vmaterialize_all();
         std::memcpy(snapshot.data(), g_vram, kVramBytes);
         std::memcpy(priv, g_priv, sizeof(priv));
     }
@@ -4580,6 +4907,9 @@ void dump_stats()
         static_cast<unsigned long long>(g_prims[3]), static_cast<unsigned long long>(g_prims[4]), static_cast<unsigned long long>(g_prims[5]),
         static_cast<unsigned long long>(g_prims[6]));
     ps2_log("[gs] image data: %.0f ms (%llu identical re-uploads dropped)", g_upload_ticks * ps2::perf::tsc_ns() / 1e6, static_cast<unsigned long long>(g_uploads_dropped));
+    ps2_log("[gs] uploads by identity: %llu sent, %llu already held, %llu written into memory when read, %llu as packets; textures from them: %llu decoded, %llu found decoded",
+        static_cast<unsigned long long>(g_vup_sent), static_cast<unsigned long long>(g_vup_same), static_cast<unsigned long long>(g_vup_written),
+        static_cast<unsigned long long>(g_vup_packets), static_cast<unsigned long long>(g_vup_decodes), static_cast<unsigned long long>(g_vup_hits));
     ps2_log("[gs] texture cache decodes %llu (%llu kept after a content check), batch flushes %llu, raster threads %d, %.0f ms waiting for the rasterizer",
         static_cast<unsigned long long>(g_tex_decodes), static_cast<unsigned long long>(g_tex_rechecks), static_cast<unsigned long long>(g_flushes), g_pool ? g_pool->bands : 0, g_wait_ms);
     ps2_log("[gs] PMODE %016llx SMODE2 %llx DISPFB1 %016llx DISPLAY1 %016llx DISPFB2 %016llx DISPLAY2 %016llx", static_cast<unsigned long long>(g_priv[PMODE]),
@@ -4597,6 +4927,7 @@ void dump_stats()
         ps2_log("[gs]   VU1 program %04x: %llu primitives, %llu outside the scissor, %llu bbox pixels", prog, static_cast<unsigned long long>(st.prims),
             static_cast<unsigned long long>(st.outside), static_cast<unsigned long long>(st.area));
     }
+    vmaterialize_all();
     dump_buffers(std::getenv("IMOQ_DUMP_BUF"));
     // IMOQ_DUMP_VRAM=path writes all of local memory as a 1024x1024 PSMCT32 image (PPM).
     if (const char* path = std::getenv("IMOQ_DUMP_VRAM")) {

@@ -51,6 +51,23 @@ typedef struct PcSpriteBatch {
 
 void PC_RenderSpriteBatch(void* batch);
 
+// A texture or CLUT upload (ccBltData::MakePacketLoadDataSub: every chunk's image data, each
+// mip level and palette): the transfer's registers and the image's data, which stays the chunk's
+// (ccBltData::dataAdrs). Without the GPU renderer the executor sends the packets the game did (a
+// DIRECT of BITBLTBUF, TRXPOS, TRXREG, TRXDIR and the IMAGE tag, then the data); with it the
+// upload goes by identity (gs::upload_identity): one copy of each distinct content, and GS memory
+// written only when something reads it there.
+typedef struct PcTexUpload {
+    const void* data;            // the image's quadwords
+    unsigned int qwc;
+    unsigned int pad;
+    unsigned long long bitbltbuf; // destination fields only (the source half 0, as the packet had)
+    unsigned long long trxreg;
+    const void* blt;             // the ccBltData (which source the data is: its copy is kept by it)
+} PcTexUpload;
+
+void PC_RenderTexUpload(void* upload);
+
 // IMOQ_NATIVE_RENDER=0: the game builds the VIF/VU1 packets as before (comparisons).
 int PC_NativeRender(void);
 

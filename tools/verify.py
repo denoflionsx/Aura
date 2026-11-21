@@ -51,7 +51,7 @@ def run_one(name, exe, iso, memcard, out, extra_env):
     })
     env.update(env_add)
     env.update(extra_env)
-    cmd = [os.path.abspath(exe), "--iso", os.path.abspath(iso), "--gs-backend", "builtin", "--deterministic", "--trace",
+    cmd = [os.path.abspath(exe), "--iso", os.path.abspath(iso), "--gs-backend", extra_env.get("BACKEND", "builtin"), "--deterministic", "--trace",
            os.path.join(d, "trace.txt"), "--frames", str(frames)] + args
     with open(os.path.join(d, "run.log"), "w") as log:
         code = subprocess.call(cmd, cwd=d, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -61,6 +61,7 @@ def run_one(name, exe, iso, memcard, out, extra_env):
 def run(args):
     names = args.scenarios or list(SCENARIOS)
     extra = dict(e.split("=", 1) for e in (args.env or []))
+    extra["BACKEND"] = args.backend
     os.makedirs(args.out, exist_ok=True)
     ok = True
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -173,6 +174,7 @@ def main():
         s.add_argument("--out", required=True)
         s.add_argument("--jobs", type=int, default=2)
         s.add_argument("--env", action="append", help="NAME=value for every run")
+        s.add_argument("--backend", default="builtin", help="the GS backend (--gs-backend): builtin (the reference), gpu, parallel")
         s.add_argument("scenarios", nargs="*", help=f"some of: {', '.join(SCENARIOS)} (default all)")
     c = sub.add_parser("compare")
     c.add_argument("a")

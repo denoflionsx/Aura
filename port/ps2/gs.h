@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace gs {
@@ -63,6 +64,15 @@ static_assert(sizeof(DirectVertex) == 32, "two quadwords");
 bool direct_draws();
 // prim < 0: PRIM as it is (the strip goes on); else written first, as a GIF tag's PRE does.
 void draw_strip(int64_t prim, const DirectVertex* v, size_t n);
+
+// Uploads by identity (docs/modernization.md, milestone 5 stage 2 step 4; pc_render.h's
+// PcTexUpload): a host -> local transfer of `data` (BITBLTBUF's destination, TRXPOS 0, TRXREG),
+// in order with the GS packets around it. GS memory isn't written until something reads it
+// there; a texture the upload covers is decoded from its data, once per distinct `data` (the
+// caller keeps one shared copy per content, so the pointer names the content). False from
+// identity_uploads(): send the packets (no GPU renderer drawing alone, a capture, a check).
+bool identity_uploads();
+void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const std::vector<uint32_t>> data);
 // Checking (port/ps2/render_native.cpp, IMOQ_NATIVE_CHECK): while a sink is set, PATH1 kicks
 // and PATH2 data go to it instead of the GS. Only for code on the thread that sets it.
 struct GifSink {

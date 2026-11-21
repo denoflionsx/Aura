@@ -283,6 +283,31 @@ before going on with the whole conversion.
    print (render passes, draw calls, pixels copied and converted, bytes moved). On the test laptop
    (RTX 5060 Laptop) a town at 1x keeps the GPU near idle clocks (about 500 MHz, 6.5 W against 3.4 W
    idle); at 4x what remains is the target copies and Z conversions, which grow with the scale.
+   *Step 4, textures by identity:* every texture and palette upload (`ccBltData::
+   MakePacketLoadDataSub`: each chunk's image data, mip level and CLUT, re-sent every frame, about
+   2.4 MB a frame in a town) is a record naming its data (`PcTexUpload`) in place of the DIRECT of
+   its registers and the REF to the data. Without the GPU renderer drawing alone the executor sends
+   the same packets. With it the upload goes by identity (`gs::upload_identity`): the DMA thread
+   keeps one copy of each source's data, compared each time (a palette animation rewrites its data
+   in place), so the copy's pointer names the content; the GS thread doesn't write GS memory but
+   lets the upload own its 256-byte blocks until something reads them there. Every reader already
+   goes through a hook (`gpu_sync`, `gpu_sync_rect`, `gpu_fill`, transfers, the display read-out,
+   captures), which writes pending uploads in first, after queued work over their pages. The same
+   data sent again to the same place changes nothing, so pages keep their generations and decoded
+   textures stay valid; a texture an upload covers is decoded from its data, and an entry decoded
+   from the same data is current whatever its pages say, so textures the game streams through the
+   same memory (the 0x3800 area, also its offscreen buffers) are decoded once. Uploads into pages
+   the GPU drew in part (the palettes beside the offscreens) go as packets, for the direct path's
+   read-back and patching. An upload counts as held only while its pages keep the generations it
+   left them at, pending or written in: the offscreen buffers drawn over a pending texture must be
+   replaced by its next upload (missing that showed the offscreen's pixels on a dungeon wall).
+   A town on Windows: the GS thread about 15% less busy than the same build with
+   `IMOQ_TEX_IDENTITY=0` (346 against 409 ms a second; image data 5.3 s -> 0.4 s a minute), the
+   DMA thread the same (the executor about 14 ms a second). Generations are per page, so drawing
+   anywhere in a page makes its uploads count as new (per-block tracking would keep more).
+   `IMOQ_VUP_CHECK=1` compares each texture from an upload by identity with its decode from
+   memory. `tools/verify.py run --backend gpu` runs the harness on the GPU renderer; identity on
+   and off give the same state and screenshots in all five scenarios.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
