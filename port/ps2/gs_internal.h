@@ -69,6 +69,9 @@ void rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, 
 
 // PSMCT32 word index, for the display read-out and fast paths.
 uint32_t word_ct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);
+// Where pixel (x, y) of a buffer lies in local memory, in 4-bit units: its first nibble and how
+// many it spans (32-bit 8, 24-bit 6, 16-bit 4, 8-bit 2, 4-bit 1; the high formats their bits).
+uint32_t pixel_nibbles(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, int& count);
 
 // Image transfers (BITBLTBUF/TRXPOS/TRXREG/TRXDIR).
 void transfer_start(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint32_t dir);

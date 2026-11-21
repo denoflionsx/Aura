@@ -138,6 +138,7 @@ uint32_t* vu_qw(uint32_t a)
 float g_side[1024][3];
 uint32_t g_side_stamp[1024];
 uint32_t g_side_now = 1;
+uint64_t g_side_used, g_side_missed; // vertices drawn directly with positions in full precision, without
 
 // The full-precision position (in 1/16 pixel, Z units) of the XYZ quadword at q (in VU1 memory).
 void side_xyz(const uint32_t* q, float x, float y, float z)
@@ -211,12 +212,17 @@ void kick(uint32_t addr)
                     case 0x5: // XYZ2 (ADC: XYZ3)
                     case 0xD: { // XYZ3
                         size_t i = a & 1023;
-                        if (g_side_stamp[i] == g_side_now) {
+                        // (noted for this packet, and what the packet holds is its conversion:
+                        // nothing wrote another position there since)
+                        if (g_side_stamp[i] == g_side_now && static_cast<uint32_t>(ftoi(g_side[i][0], 1.0f)) == q[0] &&
+                            static_cast<uint32_t>(ftoi(g_side[i][1], 1.0f)) == q[1] && static_cast<uint32_t>(ftoi(g_side[i][2], 1.0f)) == q[2]) {
+                            g_side_used++;
                             cur.x = g_side[i][0];
                             cur.y = g_side[i][1];
                             cur.z = g_side[i][2];
                         }
                         else {
+                            g_side_missed++;
                             cur.x = static_cast<float>(q[0] & 0xffff);
                             cur.y = static_cast<float>(q[1] & 0xffff);
                             cur.z = static_cast<float>(q[2]);
@@ -250,6 +256,13 @@ void kick(uint32_t addr)
         }
     }
     g_side_now++;
+    static const bool side_stats = std::getenv("IMOQ_SIDE_STATS") != nullptr;
+    static uint64_t next_report = 1000000;
+    if (side_stats && g_side_used + g_side_missed >= next_report) {
+        next_report += 1000000;
+        ps2_log("[native] kicked vertices drawn directly: %llu in full precision, %llu from the packet's fixed point", static_cast<unsigned long long>(g_side_used),
+            static_cast<unsigned long long>(g_side_missed));
+    }
     if (!ok) {
         gs::gif_kick_path1(vu.data, vu.data_qwc, addr & (vu.data_qwc - 1));
         return;
@@ -1396,7 +1409,13 @@ bool prog_mc03b(uint32_t pc)
             }
         }
     };
-    auto stq = [&](int r, uint32_t a) { std::memcpy(mem(a), vu.vf[r].u, 16); };
+    float pos23[3] = {}; // VF23's position before its FTOI4 (for the GPU renderer: side_xyz)
+    auto stq = [&](int r, uint32_t a) {
+        std::memcpy(mem(a), vu.vf[r].u, 16);
+        if (r == 23) {
+            side_xyz(mem(a), pos23[0] * 16.0f, pos23[1] * 16.0f, pos23[2] * 16.0f);
+        }
+    };
     auto ilw = [&](uint32_t a, int c) { return static_cast<uint16_t>(mem(a)[c]); };
     float* acc = vu.acc.f;
     if (pc == kMc03bDraw0) {
@@ -1582,6 +1601,9 @@ bool prog_mc03b(uint32_t pc)
         return static_cast<uint16_t>(f & vi13);
     };
     auto ftoi4 = [&](int d, int s4) {
+        if (d == 23) {
+            std::memcpy(pos23, VF(s4), sizeof pos23);
+        }
         for (int c = 0; c < 4; c++) {
             vu.vf[d].u[c] = static_cast<uint32_t>(ftoi(VF(s4)[c], 16.0f));
         }
@@ -1850,10 +1872,16 @@ bool prog_draw_eff(uint32_t)
         VF(9)[0] = itof(static_cast<int32_t>(vu.vf[9].u[0]), 1.0f / 4096.0f);
         VF(9)[1] = itof(static_cast<int32_t>(vu.vf[9].u[1]), 1.0f / 4096.0f);
     };
+    float pos14[3] = {}; // VF14's position before its FTOI4 (for the GPU renderer: side_xyz)
     auto ftoi4_14 = [&]() {
+        std::memcpy(pos14, VF(13), sizeof pos14);
         for (int c = 0; c < 3; c++) {
             vu.vf[14].u[c] = static_cast<uint32_t>(ftoi(VF(13)[c], 16.0f));
         }
+    };
+    auto store_xyz = [&](uint16_t a) {
+        std::memcpy(vu_qw(a), vu.vf[14].u, 12);
+        side_xyz(vu_qw(a), pos14[0] * 16.0f, pos14[1] * 16.0f, pos14[2] * 16.0f);
     };
     auto on_screen = [&]() -> uint16_t { // SUB.xy VF00, VF00, VF13; SUB.xy VF00, VF13, VF19; FMAND x2
         uint16_t f = 0;
@@ -1937,7 +1965,7 @@ bool prog_draw_eff(uint32_t)
         }
         bool more = vi06 != vi03;
         itof12_09();
-        std::memcpy(vu_qw(vi04++), vu.vf[14].u, 12);
+        store_xyz(vi04++);
         if (!more) {
             break;
         }
@@ -1959,7 +1987,7 @@ bool prog_draw_eff(uint32_t)
             return finish(false);
         }
         itof12_09();
-        std::memcpy(vu_qw(vi04++), vu.vf[14].u, 12);
+        store_xyz(vi04++);
     }
     {
         uint16_t f = on_screen();
@@ -1971,7 +1999,7 @@ bool prog_draw_eff(uint32_t)
         if (abort) {
             return finish(false);
         }
-        std::memcpy(vu_qw(vi04++), vu.vf[14].u, 12);
+        store_xyz(vi04++);
         vu_qw(18)[3] = vu.vf[22].u[3];
     }
     return finish(true);
@@ -2151,6 +2179,9 @@ void op_itof12(int d, int dest, int s)
         }
     }
 }
+// The position a register's FTOI4 converted (the shadows' XYZ, for the GPU renderer: st passes it
+// on with side_xyz while the register still holds exactly its conversion).
+float g_ftoi4_pos[32][3];
 void op_ftoi4(int d, int dest, int s)
 {
     ps2::vu::Vu& vu = ps2::vu::vu1();
@@ -2160,6 +2191,9 @@ void op_ftoi4(int d, int dest, int s)
         if (dest & (8 >> c)) {
             vu.vf[d].u[c] = static_cast<uint32_t>(ftoi(src[c], 16.0f));
         }
+    }
+    if ((dest & 0xe) == 0xe) {
+        std::memcpy(g_ftoi4_pos[d], src, sizeof g_ftoi4_pos[d]);
     }
 }
 void ld(int r, uint32_t a, int dest = 0xf)
@@ -2178,6 +2212,11 @@ void st(int r, uint32_t a, int dest = 0xf)
         if (dest & (8 >> c)) {
             m[c] = ps2::vu::vu1().vf[r].u[c];
         }
+    }
+    const float* p = g_ftoi4_pos[r];
+    if ((dest & 0xe) == 0xe && static_cast<uint32_t>(ftoi(p[0], 16.0f)) == m[0] && static_cast<uint32_t>(ftoi(p[1], 16.0f)) == m[1] &&
+        static_cast<uint32_t>(ftoi(p[2], 16.0f)) == m[2]) {
+        side_xyz(m, p[0] * 16.0f, p[1] * 16.0f, p[2] * 16.0f);
     }
 }
 uint16_t ilw(uint32_t a, int c)

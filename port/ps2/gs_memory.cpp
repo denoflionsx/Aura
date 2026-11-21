@@ -113,6 +113,26 @@ uint32_t word_ct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
     return word32(kBlock32, bp, bw, x, y);
 }
 
+uint32_t pixel_nibbles(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, int& count)
+{
+    switch (psm) {
+    case PSMCT32: count = 8; return word32(kBlock32, bp, bw, x, y) * 8;
+    case PSMCT24: count = 6; return word32(kBlock32, bp, bw, x, y) * 8;
+    case PSMZ32: count = 8; return word32(kBlock32Z, bp, bw, x, y) * 8;
+    case PSMZ24: count = 6; return word32(kBlock32Z, bp, bw, x, y) * 8;
+    case PSMCT16: count = 4; return half16(kBlock16, bp, bw, x, y) * 4;
+    case PSMCT16S: count = 4; return half16(kBlock16S, bp, bw, x, y) * 4;
+    case PSMZ16: count = 4; return half16(kBlock16Z, bp, bw, x, y) * 4;
+    case PSMZ16S: count = 4; return half16(kBlock16SZ, bp, bw, x, y) * 4;
+    case PSMT8: count = 2; return byte8(bp, bw, x, y) * 2;
+    case PSMT4: count = 1; return nibble4(bp, bw, x, y);
+    case PSMT8H: count = 2; return word32(kBlock32, bp, bw, x, y) * 8 + 6;
+    case PSMT4HL: count = 1; return word32(kBlock32, bp, bw, x, y) * 8 + 6;
+    case PSMT4HH: count = 1; return word32(kBlock32, bp, bw, x, y) * 8 + 7;
+    default: count = 8; return word32(kBlock32, bp, bw, x, y) * 8;
+    }
+}
+
 uint32_t read_pixel_in(const uint32_t* mem, uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
 {
     const uint16_t* mem16 = reinterpret_cast<const uint16_t*>(mem);

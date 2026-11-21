@@ -308,6 +308,17 @@ before going on with the whole conversion.
    `IMOQ_VUP_CHECK=1` compares each texture from an upload by identity with its decode from
    memory. `tools/verify.py run --backend gpu` runs the harness on the GPU renderer; identity on
    and off give the same state and screenshots in all five scenarios.
+   *Step 4, the 3D in full precision:* the skinned program mc03b, the effects (DrawEff) and the
+   shadows note each position before FTOI4 too (`side_xyz`), and `kick` uses a noted position only
+   while the packet holds exactly its conversion (nothing wrote another there since): in the event
+   99.7% of the vertices kicked directly come in full precision. *Uploads into the GPU's pages:*
+   the game draws its offscreen effects into the memory it uploads small 8-bit textures into every
+   frame (0x3800 on); an upload into part of a page a 32-bit target drew read the page back first
+   (a wait for the GPU) unless it was 32-bit. Any format now makes the page mixed, what it wrote
+   noted per nibble (a 4-bit texel is half a byte) and kept when the page is merged; a texture
+   decode syncs only where it meets blocks the GPU drew, and not at all when it reads only what
+   uploads wrote. The event: 22,419 pages read back -> 2,142. `IMOQ_SYNC_WHY=1` logs what asks
+   for read-backs, every 5 s.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

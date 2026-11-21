@@ -309,6 +309,9 @@ GS_INLINE bool my_rows(int y0, int y1)
 void flush_batch();
 void sync_pages(const PageSet& pages, bool writing);
 void gpu_sync(const PageSet& pages);
+// Debugging (IMOQ_SYNC_WHY): what asked for the pages read back, counted by gpu_sync.
+const char* g_sync_why = "other";
+std::map<std::string, uint64_t> g_sync_whys;
 BlockSet g_gpu_blocks; // 256-byte blocks the GPU drew that memory may lack (the CPU rasterizer off)
 void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
 // Uploads by identity (upload_identity) not yet in memory: written before something reads them.
@@ -547,10 +550,12 @@ const uint32_t* texture_lookup(const Ctx& c)
     // An upload by identity holding the whole texture: decoded from its data (once per content:
     // an entry decoded from the same data is current whatever its pages' generations say).
     const QueuedUpload* vc = vcover(c.tpsm, c.tbp, c.tbw, w, h);
-    if (!vc && gpu::active() && gpu::raster_off()) { // what the GPU drew there, read back first
-        PageSet pages; // (exactly the texture's: the cache's page range reaches one past it)
-        rect_pages(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, pages);
-        gpu_sync(pages);
+    if (!vc && gpu::active() && gpu::raster_off()) { // what the GPU drew where it lies, read back first
+        static char why[64];
+        std::snprintf(why, sizeof why, "CLUT texture psm %02x tbp %05x %ux%u", c.tpsm, c.tbp, w, h);
+        g_sync_why = why;
+        gpu_sync_rect(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
+        g_sync_why = "other";
     }
 
     g_tex_clock++;
@@ -2285,29 +2290,47 @@ namespace {
 uint64_t g_gpu_decode_waits, g_gpu_direct_reads, g_gpu_fills, g_gpu_syncs; // for dump_stats
 
 // What the GPU drew, written into GS memory (gpu::set_store): a page read back.
-// Words uploads wrote into pages the GPU drew (gpu::page_patch), by page: kept when the page is
-// read back (they're newer than the GPU's drawing there).
-std::unordered_map<uint32_t, std::bitset<2048>> g_upload_words;
+// What uploads wrote into pages the GPU drew (gpu::page_patch), by page, in nibbles (any format:
+// a 4-bit texel is half a byte): kept when the page is read back (newer than the GPU's drawing).
+std::unordered_map<uint32_t, std::bitset<16384>> g_upload_nibbles;
 PageSet g_patched; // the current transfer's patched pages (memory doesn't have them whole)
+
+// The nibbles of word w (in its page) an upload wrote, as a mask of its bits.
+uint32_t uploaded_mask(const std::bitset<16384>& n, uint32_t w)
+{
+    uint32_t m = 0;
+    for (int k = 0; k < 8; k++) {
+        if (n[(w & 2047) * 8 + k]) {
+            m |= 0xfu << (k * 4);
+        }
+    }
+    return m;
+}
 
 void gpu_store(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, const uint32_t* px, bool keep_uploaded)
 {
-    const std::bitset<2048>* keep = nullptr;
-    auto it = g_upload_words.find(bp / 32 % kPages);
-    if (keep_uploaded && it != g_upload_words.end()) {
+    const std::bitset<16384>* keep = nullptr;
+    auto it = g_upload_nibbles.find(bp / 32 % kPages);
+    if (keep_uploaded && it != g_upload_nibbles.end()) {
         keep = &it->second;
     }
     bool b32 = psm == PSMCT32 || psm == PSMCT24 || psm == PSMZ32 || psm == PSMZ24;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
-            if (keep && b32 && (*keep)[pixel_index(psm, bp, bw, static_cast<uint32_t>(x), static_cast<uint32_t>(y)) & 2047]) {
-                continue;
+            uint32_t v = px[static_cast<size_t>(y) * w + x];
+            if (keep && b32) {
+                uint32_t i = pixel_index(psm, bp, bw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+                uint32_t m = uploaded_mask(*keep, i);
+                if (m == ~0u) {
+                    continue;
+                }
+                v = (g_vram[i] & m) | (v & ~m); // (the upload's nibbles kept)
             }
-            write_pixel(psm, bp, bw, static_cast<uint32_t>(x), static_cast<uint32_t>(y), px[static_cast<size_t>(y) * w + x]);
+            write_pixel(psm, bp, bw, static_cast<uint32_t>(x), static_cast<uint32_t>(y), v);
         }
     }
-    if (it != g_upload_words.end()) {
-        g_upload_words.erase(it);
+    if (it != g_upload_nibbles.end()) {
+        g_upload_nibbles.erase(it);
     }
 }
 
@@ -2334,6 +2357,20 @@ void gpu_sync(const PageSet& pages)
     }
     sync_pages(ps, true);
     gpu::sync_memory(stale);
+    static const bool why = std::getenv("IMOQ_SYNC_WHY") != nullptr;
+    if (why) {
+        // (every 5 s in the log: a played session never reaches dump_stats)
+        g_sync_whys[g_sync_why] += stale.size();
+        static auto last = std::chrono::steady_clock::now();
+        auto now = std::chrono::steady_clock::now();
+        if (now - last >= std::chrono::seconds(5)) {
+            last = now;
+            for (const auto& [k, n] : g_sync_whys) {
+                ps2_log("[gpu] pages read back in the last 5 s or so for %s: %llu (swap %d)", k.c_str(), static_cast<unsigned long long>(n), g_swap_count);
+            }
+            g_sync_whys.clear();
+        }
+    }
     for (uint32_t pg : stale) {
         for (uint32_t b = pg * 32; b < pg * 32 + 32; b++) {
             g_gpu_blocks.reset(b);
@@ -2360,22 +2397,29 @@ void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x
             }
         }
     }
-    // A read wholly of words uploads wrote into a mixed page (a CLUT just uploaded there)
-    // needn't merge the page.
-    bool b32 = psm == PSMCT32 || psm == PSMCT24 || psm == PSMZ32 || psm == PSMZ24;
-    if (b32 && !g_upload_words.empty() && static_cast<long>(x1 - x0 + 1) * (y1 - y0 + 1) <= 4096) {
+    // A read wholly of what uploads wrote into a mixed page (a CLUT or texture just uploaded
+    // there) needn't merge the page.
+    if (!g_upload_nibbles.empty() && static_cast<long>(x1 - x0 + 1) * (y1 - y0 + 1) <= 65536) {
         PageSet uploaded_only;
         for (uint32_t pg = 0; pg < pages.size(); pg++) {
-            if (pages[pg] && g_upload_words.count(pg)) {
+            if (pages[pg] && g_upload_nibbles.count(pg)) {
                 uploaded_only.set(pg);
             }
         }
         for (int y = y0; y <= y1 && uploaded_only.any(); y++) {
             for (int x = x0; x <= x1; x++) {
-                uint32_t i = pixel_index(psm, bp, bw, static_cast<uint32_t>(x & 2047), static_cast<uint32_t>(y & 2047));
-                uint32_t pg = (i >> 11) % kPages;
-                if (uploaded_only[pg] && !g_upload_words[pg][i & 2047]) {
-                    uploaded_only.reset(pg);
+                int cnt = 0;
+                uint32_t n = pixel_nibbles(psm, bp, bw, static_cast<uint32_t>(x & 2047), static_cast<uint32_t>(y & 2047), cnt);
+                uint32_t pg = (n >> 14) % kPages;
+                if (!uploaded_only[pg]) {
+                    continue;
+                }
+                const std::bitset<16384>& bs = g_upload_nibbles[pg];
+                for (int k = 0; k < cnt; k++) {
+                    if (!bs[(n + static_cast<uint32_t>(k)) & 16383]) {
+                        uploaded_only.reset(pg);
+                        break;
+                    }
                 }
             }
         }
@@ -2531,7 +2575,11 @@ void gpu_state(const Ctx& c, gpu::State& s)
             }
             if (!hit) {
                 g_gpu_direct_reads++;
+                static char why[64];
+                std::snprintf(why, sizeof why, "direct texture psm %02x tbp %05x %dx%d", c.tpsm, c.tbp, w, h);
+                g_sync_why = why;
                 gpu_sync_rect(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1);
+                g_sync_why = "other";
                 flush_batch();
                 wait_batch(last_submitted());
                 direct.resize(static_cast<size_t>(w) * h);
@@ -3176,10 +3224,14 @@ void load_clut_ordered(uint64_t tex0)
         uint32_t ccpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
         if (bits(tex0, 55, 1)) {
             int cx = static_cast<int>(bits(texclut, 6, 6)) * 16, cy = static_cast<int>(bits(texclut, 12, 10));
+            g_sync_why = "CLUT load";
             gpu_sync_rect(ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cx, cy, cx + (ct8 ? 255 : 15), cy);
+            g_sync_why = "other";
         }
         else {
+            g_sync_why = "CLUT load";
             gpu_sync_rect((ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, 1, 0, 0, ct8 ? 15 : 7, ct8 ? 15 : 1);
+            g_sync_why = "other";
         }
     }
     if (nothing_queued()) {
@@ -3502,7 +3554,11 @@ void write_reg(int addr, uint64_t value)
             uint32_t dir = static_cast<uint32_t>(bits(value, 0, 2));
             if (w && h && dir != 0) {
                 int sx = static_cast<int>(bits(tp, 0, 11)), sy = static_cast<int>(bits(tp, 16, 11));
+                static char why[80];
+                std::snprintf(why, sizeof why, "transfer dir %u from %05x psm %02x %dx%d", dir, static_cast<unsigned>(bits(bb, 0, 14)), static_cast<unsigned>(bits(bb, 24, 6)), w, h);
+                g_sync_why = why;
                 gpu_sync_rect(static_cast<uint32_t>(bits(bb, 24, 6)), static_cast<uint32_t>(bits(bb, 0, 14)), static_cast<uint32_t>(bits(bb, 16, 6)), sx, sy, sx + w - 1, sy + h - 1);
+                g_sync_why = "other";
             }
             if (w && h && dir != 1) {
                 uint32_t dpsm = static_cast<uint32_t>(bits(bb, 56, 6)), dbp = static_cast<uint32_t>(bits(bb, 32, 14)), dbw = static_cast<uint32_t>(bits(bb, 48, 6));
@@ -3517,18 +3573,18 @@ void write_reg(int addr, uint64_t value)
                 if (ix0 <= ix1 && iy0 <= iy1) {
                     rect_pages(dpsm, dbp, dbw, ix0, iy0, ix1, iy1, whole);
                 }
-                // A 32-bit upload into part of a page a 32-bit target drew: the page goes mixed
-                // (its words noted) rather than read back now.
-                bool b32 = dpsm == PSMCT32 || dpsm == PSMCT24 || dpsm == PSMZ32 || dpsm == PSMZ24;
+                // An upload into part of a page a 32-bit target drew: the page goes mixed (what it
+                // writes noted, by nibble) rather than read back now (the offscreen buffers share
+                // their pages with textures uploaded every frame).
                 PageSet part = all & ~whole;
-                if (b32 && dir == 0) {
+                if (dir == 0) {
                     for (uint32_t pg = 0; pg < part.size(); pg++) {
                         if (part[pg] && gpu::memory_stale(pg)) {
                             int r = gpu::page_patch(pg);
                             if (r) {
                                 g_patched.set(pg);
                                 if (r == 1) {
-                                    g_upload_words.erase(pg);
+                                    g_upload_nibbles.erase(pg);
                                 }
                             }
                         }
@@ -3536,17 +3592,25 @@ void write_reg(int addr, uint64_t value)
                     if (g_patched.any()) {
                         for (int y = 0; y < h; y++) {
                             for (int x = 0; x < w; x++) {
-                                uint32_t i = pixel_index(dpsm, dbp, dbw, static_cast<uint32_t>((dx + x) & 2047), static_cast<uint32_t>((dy + y) & 2047));
-                                uint32_t pg = (i >> 11) % kPages;
+                                int cnt = 0;
+                                uint32_t n = pixel_nibbles(dpsm, dbp, dbw, static_cast<uint32_t>((dx + x) & 2047), static_cast<uint32_t>((dy + y) & 2047), cnt);
+                                uint32_t pg = (n >> 14) % kPages;
                                 if (g_patched[pg]) {
-                                    g_upload_words[pg].set(i & 2047);
+                                    std::bitset<16384>& bs = g_upload_nibbles[pg];
+                                    for (int k = 0; k < cnt; k++) {
+                                        bs.set((n + static_cast<uint32_t>(k)) & 16383);
+                                    }
                                 }
                             }
                         }
                     }
                     all &= ~g_patched;
                 }
+                static char why2[96];
+                std::snprintf(why2, sizeof why2, "transfer into part of a page: to %05x bw %u psm %02x %dx%d at %d,%d", dbp, dbw, dpsm, w, h, dx, dy);
+                g_sync_why = why2;
                 gpu_sync(all & ~whole);
+                g_sync_why = "other";
             }
         }
         if (gpu::active() && bits(value, 0, 2) != 1) { // an upload, or a local copy: what it writes
@@ -4907,6 +4971,9 @@ void dump_stats()
         static_cast<unsigned long long>(g_prims[3]), static_cast<unsigned long long>(g_prims[4]), static_cast<unsigned long long>(g_prims[5]),
         static_cast<unsigned long long>(g_prims[6]));
     ps2_log("[gs] image data: %.0f ms (%llu identical re-uploads dropped)", g_upload_ticks * ps2::perf::tsc_ns() / 1e6, static_cast<unsigned long long>(g_uploads_dropped));
+    for (const auto& [k, n] : g_sync_whys) {
+        ps2_log("[gpu] pages read back for %s: %llu", k.c_str(), static_cast<unsigned long long>(n));
+    }
     ps2_log("[gs] uploads by identity: %llu sent, %llu already held, %llu written into memory when read, %llu as packets; textures from them: %llu decoded, %llu found decoded",
         static_cast<unsigned long long>(g_vup_sent), static_cast<unsigned long long>(g_vup_same), static_cast<unsigned long long>(g_vup_written),
         static_cast<unsigned long long>(g_vup_packets), static_cast<unsigned long long>(g_vup_decodes), static_cast<unsigned long long>(g_vup_hits));
