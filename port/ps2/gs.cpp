@@ -29,6 +29,7 @@
 #include <atomic>
 #include <bitset>
 #include <unordered_map>
+#include <unordered_set>
 #include <x86intrin.h>
 #include <map>
 #include <memory>
@@ -313,6 +314,10 @@ void gpu_sync(const PageSet& pages);
 const char* g_sync_why = "other";
 std::map<std::string, uint64_t> g_sync_whys;
 BlockSet g_gpu_blocks; // 256-byte blocks the GPU drew that memory may lack (the CPU rasterizer off)
+// The CPU rasterizer off: each 256-byte block's last write (a GPU draw, a transfer), by serial: an
+// upload of the same data to blocks still holding it is a repeat (upload_identity_now).
+uint32_t g_block_serial[kVramBytes / 256];
+uint32_t g_serial_next = 1;
 void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
 // Uploads by identity (upload_identity) not yet in memory: written before something reads them.
 void vmaterialize_blocks(const std::vector<uint32_t>& blocks);
@@ -1996,10 +2001,11 @@ void enqueue(const Ctx& c, int prim, const Vertex* v)
     if (gpu::active() && gpu::raster_off()) {
         // The GPU draws it alone: only the pages it writes are noted (the texture cache).
         touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
-        rect_blocks(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+        uint32_t serial = g_serial_next++;
+        rect_blocks_mark(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
         if (c.zte && !c.zmsk) {
             touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
-            rect_blocks(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+            rect_blocks_mark(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
         }
         ps2::perf::add(ps2::perf::counters().prims, 1);
         return;
@@ -2718,10 +2724,11 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
             y1 = std::min({ y1, c.scy1, 2047 });
             if (x0 <= x1 && y0 <= y1) {
                 touch_rect(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1);
-                rect_blocks(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+                uint32_t serial = g_serial_next++;
+                rect_blocks_mark(c.fpsm, c.fbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
                 if (c.zte && !c.zmsk) {
                     touch_rect(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1);
-                    rect_blocks(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks);
+                    rect_blocks_mark(c.zpsm, c.zbp, c.fbw, x0, y0, x1, y1, g_gpu_blocks, g_block_serial, serial);
                 }
                 ps2::perf::add(ps2::perf::counters().prims, 1);
                 g_prims[type]++;
@@ -2969,6 +2976,7 @@ struct VUpload {
     PageSet pages;
     bool pending = false;          // memory lacks it
     std::vector<std::pair<uint32_t, uint32_t>> gens; // its pages' generations as it left them
+    uint32_t serial = 0; // sent as packets: the write serial its blocks got (0: none)
 };
 std::unordered_map<UploadKey, std::unique_ptr<VUpload>, UploadKeyHash> g_vups;
 constexpr uint32_t kBlocks = kVramBytes / 256;
@@ -3096,14 +3104,63 @@ void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<co
             packets = pages.test(pg) && !whole.test(pg) && gpu::memory_stale(pg);
         }
     }
+    UploadKey pkey { bitblt, 0, reg };
+    if (packets && w && h && !pgs::active() && !g_capture) {
+        // A repeat (a palette sent before every draw into a page the GPU draws in elsewhere): the
+        // same data to blocks no write touched since it landed. Nothing to do.
+        auto it = g_vups.find(pkey);
+        if (it != g_vups.end() && it->second->serial && it->second->up.words.get() == data.get()) {
+            thread_local std::vector<uint32_t> blocks;
+            rect_block_list(psm, bp, bw, 0, 0, w - 1, h - 1, blocks);
+            bool same = !blocks.empty();
+            for (uint32_t b : blocks) {
+                same = same && g_block_serial[b % kBlocks] == it->second->serial;
+            }
+            if (same) {
+                g_vup_same++;
+                return;
+            }
+        }
+    }
     if (packets) {
         g_vup_packets++;
+        static const bool why = std::getenv("IMOQ_VUP_WHY") != nullptr;
+        if (why) {
+            static std::map<std::string, uint64_t> kinds;
+            char k[96];
+            std::snprintf(k, sizeof k, "bp %05x bw %u psm %02x %dx%d", bp, bw, psm, w, h);
+            kinds[k]++;
+            static uint64_t n;
+            if (++n % 100000 == 0) {
+                std::vector<std::pair<uint64_t, std::string>> v;
+                for (auto& [kk, c] : kinds) {
+                    v.push_back({ c, kk });
+                }
+                std::sort(v.rbegin(), v.rend());
+                for (size_t i = 0; i < v.size() && i < 12; i++) {
+                    ps2_log("[gs] uploads as packets: %s x%llu", v[i].second.c_str(), static_cast<unsigned long long>(v[i].first));
+                }
+                ps2_log("[gs] uploads as packets: %zu kinds", v.size());
+            }
+        }
         write_reg(R_BITBLTBUF, bitblt);
         write_reg(R_TRXPOS, 0);
         write_reg(R_TRXREG, reg);
         write_reg(R_TRXDIR, 0);
         g_image_words += data->size();
         upload_data(data->data(), data->size());
+        if (w && h) {
+            // Noted for repeats: its data and the serial its blocks got (at its TRXDIR).
+            std::unique_ptr<VUpload>& slot = g_vups[pkey];
+            if (!slot) {
+                slot = std::make_unique<VUpload>();
+            }
+            if (!slot->pending) {
+                slot->up = QueuedUpload { 0, bitblt, 0, reg, std::const_pointer_cast<std::vector<uint32_t>>(data) };
+                slot->gens.clear();
+                slot->serial = g_block_serial[bp % kBlocks];
+            }
+        }
         return;
     }
     submit_upload(); // (a deferred upload unfinished ends, as at a TRXDIR)
@@ -3149,12 +3206,15 @@ void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<co
         g_vpending++;
     }
     v.up = QueuedUpload { 0, bitblt, 0, reg, std::const_pointer_cast<std::vector<uint32_t>>(data) };
+    v.serial = 0;
     v.blocks = blocks;
     v.pages = pages;
     v.pending = true;
     v.gens.clear();
+    uint32_t serial = g_serial_next++; // (its blocks written, as far as repeats are concerned)
     for (uint32_t b : blocks) {
         g_vowner[b % kBlocks] = &v;
+        g_block_serial[b % kBlocks] = serial;
     }
     g_vpages |= pages;
     upload_touch(bitblt, 0, reg); // (its pages' contents changed)
@@ -3538,6 +3598,20 @@ void write_reg(int addr, uint64_t value)
         }
         submit_upload(); // an unfinished deferred upload ends here
         {
+            // What the transfer writes: its blocks' write serial (repeats are told by it).
+            uint64_t bb = g_regs[R_BITBLTBUF], tp = g_regs[R_TRXPOS], tr = g_regs[R_TRXREG];
+            int w = static_cast<int>(bits(tr, 0, 12)), h = static_cast<int>(bits(tr, 32, 12));
+            if (w && h && bits(value, 0, 2) != 1) {
+                thread_local std::vector<uint32_t> blocks;
+                int dx = static_cast<int>(bits(tp, 32, 11)), dy = static_cast<int>(bits(tp, 48, 11));
+                rect_block_list(static_cast<uint32_t>(bits(bb, 56, 6)), static_cast<uint32_t>(bits(bb, 32, 14)), static_cast<uint32_t>(bits(bb, 48, 6)), dx, dy, dx + w - 1, dy + h - 1, blocks);
+                uint32_t serial = g_serial_next++;
+                for (uint32_t b : blocks) {
+                    g_block_serial[b % (kVramBytes / 256)] = serial;
+                }
+            }
+        }
+        {
             // Uploads by identity where the transfer reads or writes: in memory first.
             uint64_t bb = g_regs[R_BITBLTBUF], tp = g_regs[R_TRXPOS], tr = g_regs[R_TRXREG];
             int w = static_cast<int>(bits(tr, 0, 12)), h = static_cast<int>(bits(tr, 32, 12));
@@ -3885,7 +3959,7 @@ bool gif_kick_step_now(uint32_t qwc)
 // queue to drain. IMOQ_GS_SYNC_PARSE=1 parses on the caller instead.
 namespace {
 
-enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD, INTERP_FINISH };
+enum class Cmd : uint8_t { PATH, PATH_END, KICK_BEGIN, KICK_DATA, PRIV, CAPTURE_VSYNC, GPU_SNAPSHOT, DIRECT, VUPLOAD, INTERP_FINISH, ALT };
 struct ParseCmd {
     Cmd type;
     int arg = 0;      // path, or privileged register
@@ -3985,6 +4059,8 @@ struct Interp {
     int fields = 0; // the fields the pending frame took
     uint64_t still = 0, late = 0;
     uint64_t prof[16] = {}, prof_n[16] = {}; // (IMOQ_INTERP_PROFILE: replay time by command)
+    std::unordered_set<uint32_t> alt_tags; // records this frame has strips between for (Cmd::ALT)
+    bool alt_drawing = false;
 } g_ip;
 
 bool interp_on()
@@ -4014,6 +4090,9 @@ uint64_t strip_key(int type, const DirectVertex* v, size_t n)
 
 const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
 {
+    if (g_ip.alt_drawing) {
+        return v; // (a record's strips drawn at the matrix between: placed already)
+    }
     if (g_ip.replaying) {
         size_t i = g_ip.next++;
         int32_t m = i < g_ip.match.size() ? g_ip.match[i] : -1;
@@ -4161,6 +4240,15 @@ void interp_finish()
             g_ip.next = 0;
             static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
             for (ParseCmd& c : g_ip.cmds) {
+                if (c.type == Cmd::DIRECT && c.arg && g_ip.alt_tags.count(static_cast<uint32_t>(c.arg))) {
+                    if (c.data.size() >= 4) {
+                        g_ip.next++; // (its record's strips at the matrix between come instead: Cmd::ALT)
+                    }
+                    if (c.value != ~0ull && static_cast<int64_t>(c.value) >= 0) {
+                        write_reg(R_PRIM, c.value); // (a strip's PRIM still applies)
+                    }
+                    continue;
+                }
                 uint64_t t0 = prof ? __rdtsc() : 0;
                 parse_run(c);
                 if (prof) {
@@ -4170,9 +4258,9 @@ void interp_finish()
             }
             g_ip.replaying = false;
             if (prof && g_ip.frames % 60 == 59) {
-                static const char* names[] = { "path", "path end", "kick begin", "kick data", "priv", "capture", "snapshot", "direct", "upload", "finish" };
+                static const char* names[] = { "path", "path end", "kick begin", "kick data", "priv", "capture", "snapshot", "direct", "upload", "finish", "between" };
                 std::string line;
-                for (int k = 0; k < 10; k++) {
+                for (int k = 0; k < 11; k++) {
                     if (g_ip.prof_n[k]) {
                         char b[96];
                         std::snprintf(b, sizeof b, " %s %.1f ms (%llu)", names[k], g_ip.prof[k] * ps2::perf::tsc_ns() / 1e6 / 60, static_cast<unsigned long long>(g_ip.prof_n[k] / 60));
@@ -4194,6 +4282,7 @@ void interp_finish()
     }
     std::swap(g_ip.prev, g_ip.cur);
     g_ip.cur.clear();
+    g_ip.alt_tags.clear();
     interp_recycle();
     gpu::publish_display();
     g_ip.start.save();
@@ -4215,6 +4304,10 @@ void parse_run(ParseCmd& c)
         case Cmd::KICK_DATA:
         case Cmd::DIRECT:
         case Cmd::VUPLOAD:
+        case Cmd::ALT:
+            if (c.type == Cmd::ALT) {
+                g_ip.alt_tags.insert(static_cast<uint32_t>(c.arg));
+            }
             parse_run_now(c);
             g_ip.cmds.push_back(std::move(c)); // (kept: the worker recycles nothing of it)
             return;
@@ -4284,6 +4377,28 @@ void parse_run_now(ParseCmd& c)
     }
     case Cmd::INTERP_FINISH:
         break; // (parse_run finished the pending frame)
+    case Cmd::ALT: {
+        if (!g_ip.replaying) {
+            break; // (drawn by the replay only)
+        }
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
+        g_ip.alt_drawing = true;
+        const uint64_t* q = c.data.data();
+        const uint64_t* end = q + c.data.size();
+        while (q + 2 <= end) {
+            int64_t prim = static_cast<int64_t>(q[0]);
+            size_t n = static_cast<size_t>(q[1]);
+            q += 2;
+            if (q + n * 4 > end) {
+                break;
+            }
+            draw_strip_now(prim, reinterpret_cast<const DirectVertex*>(q), n);
+            q += n * 4;
+        }
+        g_ip.alt_drawing = false;
+        break;
+    }
     case Cmd::CAPTURE_VSYNC: {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
@@ -4404,6 +4519,8 @@ void parse_publish(ParseStage& st)
         g_parse_cv.notify_one();
     }
 }
+
+thread_local uint32_t t_strip_tag; // (the DMA thread's: the static mesh record drawing, milestone 4)
 
 void parse_push(Cmd type, int arg, uint64_t value, const uint64_t* data, size_t qwc, std::shared_ptr<const std::vector<uint32_t>> blob = {})
 {
@@ -4639,7 +4756,35 @@ void draw_strip(int64_t prim, const DirectVertex* v, size_t n)
         draw_strip_now(prim, v, n);
         return;
     }
-    parse_push(Cmd::DIRECT, 0, static_cast<uint64_t>(prim), reinterpret_cast<const uint64_t*>(v), n * 2);
+    parse_push(Cmd::DIRECT, static_cast<int>(t_strip_tag), static_cast<uint64_t>(prim), reinterpret_cast<const uint64_t*>(v), n * 2);
+}
+
+void set_strip_tag(uint32_t tag)
+{
+    t_strip_tag = tag;
+}
+
+void draw_alt(uint32_t tag, const std::vector<AltStrip>& strips, const std::vector<DirectVertex>& verts)
+{
+    if (sync_parse() || strips.empty()) {
+        return; // (interpolated frames: the asynchronous GS only)
+    }
+    // Per strip a header quadword (PRIM, the vertex count) and its vertices (two each).
+    thread_local std::vector<uint64_t> packed;
+    packed.clear();
+    for (const AltStrip& a : strips) {
+        packed.push_back(static_cast<uint64_t>(a.prim));
+        packed.push_back(a.n);
+        const uint64_t* q = reinterpret_cast<const uint64_t*>(verts.data() + a.first);
+        packed.insert(packed.end(), q, q + a.n * 4);
+    }
+    parse_push(Cmd::ALT, static_cast<int>(tag), 0, packed.data(), packed.size() / 2);
+}
+
+bool interp_records()
+{
+    static const bool headless = std::getenv("IMOQ_INTERP_HEADLESS") != nullptr;
+    return interp_on() && (gpu::presenting() || headless) && !sync_parse();
 }
 
 bool identity_uploads()

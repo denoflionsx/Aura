@@ -71,6 +71,18 @@ void draw_strip(int64_t prim, const DirectVertex* v, size_t n);
 // there; a texture the upload covers is decoded from its data, once per distinct `data` (the
 // caller keeps one shared copy per content, so the pointer names the content). False from
 // identity_uploads(): send the packets (no GPU renderer drawing alone, a capture, a check).
+// Interpolated frames at the record level (milestone 4, port/ps2/render_native.cpp): the strips a
+// static mesh record draws carry its tag (set_strip_tag on the DMA thread, 0: none), and the strips
+// it would draw halfway between the frame before's matrix and its own follow them (draw_alt); the
+// GS's replay of the frame draws those in place of the tagged ones. interp_records(): wanted.
+void set_strip_tag(uint32_t tag);
+struct AltStrip {
+    int64_t prim;
+    uint32_t first, n; // in the vertices
+};
+void draw_alt(uint32_t tag, const std::vector<AltStrip>& strips, const std::vector<DirectVertex>& verts);
+bool interp_records();
+
 bool identity_uploads();
 void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const std::vector<uint32_t>> data);
 // Checking (port/ps2/render_native.cpp, IMOQ_NATIVE_CHECK): while a sink is set, PATH1 kicks

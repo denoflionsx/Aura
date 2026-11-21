@@ -39,6 +39,9 @@ static double DroppedDouble(double a, double b)
 #include "system/syslayer.h"
 #include "system/syspcm.h"
 #include "system/system.h"
+#ifdef PC_PORT
+#include "pc_render.h"
+#endif
 #include "system/sysframe.h"
 #include "system/sysview.h"
 
@@ -337,6 +340,9 @@ void ccSystem::Ctrl()
         fontSend(&stillLayer);
         ccLayer::AddAll(rootTagDMA1);
         if (changeScreen < 0) {
+#ifdef PC_PORT
+            PC_RenderFrame(); // (the records the lists hold are the next frame's: interpolated frames)
+#endif
             SendDMA();
             iEnableDmac(1);
         }

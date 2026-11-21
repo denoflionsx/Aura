@@ -33,6 +33,10 @@ typedef struct PcStaticMesh {
 
 void PC_RenderStaticMesh(void* mesh); // the executor (a native-call packet's function)
 
+// The game sends a frame's lists (ccSystem::Ctrl, before SendDMA): the records that follow are the
+// next frame's (milestone 4: interpolated frames pair each with the frame before's).
+void PC_RenderFrame(void);
+
 // A sprite batch (ccSprite::SendPacket: the sprites, the menus, the fonts): its GS state (the
 // texture, test, depth and blend registers as A+D) and its quads (a GIF packet in the sprite's
 // format, ccSprite::SetPrim's tag), with the texture's identity (its chunk and palette, or the

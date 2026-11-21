@@ -63,6 +63,8 @@ using BlockSet = std::bitset<kBlocks>;
 // Adds the 256-byte blocks a rectangle of a buffer occupies (fine-grained overlap tests).
 void rect_blocks(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, BlockSet& out);
 // The same blocks in visiting order (a block may repeat when the rectangle wraps).
+// rect_blocks, each block's write serial set to `value` too (serial: one per 256-byte block).
+void rect_blocks_mark(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, BlockSet& out, uint32_t* serial, uint32_t value);
 void rect_block_list(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, std::vector<uint32_t>& out);
 // Adds the pages a rectangle of a buffer can occupy.
 void rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, PageSet& out);

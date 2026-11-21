@@ -137,8 +137,21 @@ before going on with the whole conversion.
    the 30 fps game, a field later. A frame drawn in one field (menus) isn't interpolated. The 2D
    (sprites, the HUD) and anything not a strip are drawn as they are. The cost: the frame's GS work
    twice (a town on Windows: the GS thread 336 -> 653 ms a second, still 30 game fps).
-   Next: a cheaper replay (only what the display needs), higher refresh rates (several frames
-   between two), and interpolation where the matching misses (2D effects in 3D).
+   Screen-space blending seamed where clipped geometry can't be matched (the camera turning:
+   the floor near the camera clipped differently each frame, its neighbours moved halfway).
+   *At the record level:* the static meshes (the world) are interpolated before they're drawn: as
+   the DMA thread runs a static mesh record it finds its partner among the frame before's (the
+   same mesh data, the origin nearest on the screen, within 64 pixels), and runs the mesh again
+   at the matrix halfway between (clipped if either frame's was), VU1's registers and data memory
+   and VIF1's state saved and restored around it, its strips captured (`emit_strip`) and handed to
+   the GS as `Cmd::ALT` after the record's own strips, which carry its tag; the replay draws those
+   in place of the tagged ones. Clipping happens on the geometry between, so the world fits
+   together. Skinned models, effects and shadows still blend in screen space. Frames are the
+   chains the game sends (`PC_RenderFrame` in `ccSystem::Ctrl`). Cost with the camera turning
+   (a town on Windows): the meshes drawn twice (about 70 us each, about 8 ms a frame on the DMA
+   thread), the GS thread 413 -> 693 ms a second.
+   Next: skinned models' bone matrices the same way, higher refresh rates (several frames
+   between two), a cheaper replay.
 5. **Rendering at the game's level.** A render-command layer under `ccModel`, `ccObj`, `ccEff`,
    layers, sprites and fonts, on a modern GPU backend; the GS/VIF/VU1 emulation retired one
    subsystem at a time, each diffed against the old path.
@@ -340,6 +353,13 @@ before going on with the whole conversion.
    decode syncs only where it meets blocks the GPU drew, and not at all when it reads only what
    uploads wrote. The event: 22,419 pages read back -> 2,142. `IMOQ_SYNC_WHY=1` logs what asks
    for read-backs, every 5 s.
+   *Repeated palettes:* Bursting Passed Over Aqua Field sends about a thousand uploads a frame,
+   mostly 16x16 32-bit palettes re-sent before each draw into the pages the offscreen buffers are
+   drawn in, which went as packets (the GPU drew in those pages). Each 256-byte block now has a
+   write serial (set by the GPU's draws as they're queued, by transfers at TRXDIR, by uploads by
+   identity): an upload of the same data whose blocks still hold the serial it left them is a
+   repeat, and nothing is done. There 77% of uploads are repeats: the GS thread 580 -> 400 ms a
+   second (`IMOQ_VUP_WHY=1` lists what still goes as packets).
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a

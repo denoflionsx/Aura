@@ -10,7 +10,10 @@
 #include "ps2/vif.h"
 #include "ps2/vu.h"
 
+#include <atomic>
 #include <cfloat>
+#include <chrono>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -151,6 +154,22 @@ void side_xyz(const uint32_t* q, float x, float y, float z)
     g_side_stamp[i] = g_side_now;
 }
 
+// Milestone 4's interpolated frames: a static mesh drawn again at the matrix between two frames,
+// its strips captured here instead of sent (and nothing else sent: no material packet, no kick).
+thread_local std::vector<gs::AltStrip>* t_cap = nullptr;
+thread_local std::vector<gs::DirectVertex>* t_cap_v = nullptr;
+thread_local bool t_cap_failed = false;
+
+void emit_strip(int64_t prim, const gs::DirectVertex* v, size_t n)
+{
+    if (t_cap) {
+        t_cap->push_back({ prim, static_cast<uint32_t>(t_cap_v->size()), static_cast<uint32_t>(n) });
+        t_cap_v->insert(t_cap_v->end(), v, v + n);
+        return;
+    }
+    gs::draw_strip(prim, v, n);
+}
+
 // XGKICK at addr: drawn directly when the GPU renderer draws alone, else the packet.
 void kick(uint32_t addr)
 {
@@ -264,13 +283,17 @@ void kick(uint32_t addr)
             static_cast<unsigned long long>(g_side_missed));
     }
     if (!ok) {
+        if (t_cap) {
+            t_cap_failed = true; // (a packet the GS has to parse: no strips between for this record)
+            return;
+        }
         gs::gif_kick_path1(vu.data, vu.data_qwc, addr & (vu.data_qwc - 1));
         return;
     }
     for (size_t k = 0; k < segs.size(); k++) {
         size_t end = k + 1 < segs.size() ? segs[k + 1].first : verts.size();
         if (segs[k].prim >= 0 || end > segs[k].first) {
-            gs::draw_strip(segs[k].prim, verts.data() + segs[k].first, end - segs[k].first);
+            emit_strip(segs[k].prim, verts.data() + segs[k].first, end - segs[k].first);
         }
     }
 }
@@ -282,7 +305,9 @@ void send_material(const MeshInputs& in)
     gif[0][0] = 8 | 0x8000 | (1ull << 60);
     gif[0][1] = 0xE;
     std::memcpy(&gif[1][0], in.m.gsRegs, sizeof in.m.gsRegs);
-    gs::gif_path(2, gif, 9);
+    if (!t_cap) {
+        gs::gif_path(2, gif, 9);
+    }
     std::memcpy(vu_qw(8), in.m.objParam, 16);
     std::memcpy(vu_qw(9), in.m.objParam + 4, 16);
 }
@@ -417,7 +442,7 @@ void draw_fast_batch(const MeshInputs& in, bool first_batch, uint32_t n, uint32_
     }
     if (direct) {
         int64_t prim = (tag[1] >> 14) & 1 ? static_cast<int64_t>((tag[1] >> 15) & 0x7ff) : -1; // (PRE: the first batch)
-        gs::draw_strip(prim, dv.data(), n);
+        emit_strip(prim, dv.data(), n);
         return;
     }
     ps2::vu::Vu& vu = ps2::vu::vu1();
@@ -3058,6 +3083,50 @@ extern "C" int PC_NativeRender(void)
 
 // A static mesh (pc_render.h): mc_SetObjParam, then per batch of 48 vertices the unpacks and
 // mc01_Start00/01 with mc_DrawTriFast (wholly inside) or mc_DrawTriSFast (clipped).
+// The static mesh records of the frame drawn before and of this one (the DMA thread's), for
+// interpolated frames; a frame is a chain the game sent (PC_RenderFrame).
+struct RecSeen {
+    const void* vertex;
+    unsigned int n;
+    float mat[4][4];
+    bool used = false;
+    unsigned int clip = 0;
+};
+std::vector<RecSeen> g_rec_prev, g_rec_cur;
+std::atomic<uint32_t> g_render_frame { 0 };
+uint32_t g_rec_frame = 0;
+
+void interp_frame_check()
+{
+    uint32_t f = g_render_frame.load(std::memory_order_acquire);
+    if (f != g_rec_frame) {
+        g_rec_frame = f;
+        g_rec_prev.swap(g_rec_cur);
+        g_rec_cur.clear();
+        for (RecSeen& r : g_rec_prev) {
+            r.used = false;
+        }
+    }
+}
+
+// Where a mesh's origin lands on the screen under its local-to-screen matrix (VF04 over its w: in
+// pixels, window coordinates); false behind the eye.
+bool rec_centre(const float (&m)[4][4], float& x, float& y)
+{
+    float w = m[3][3];
+    if (!(w > 1e-6f)) {
+        return false;
+    }
+    x = m[3][0] / w;
+    y = m[3][1] / w;
+    return true;
+}
+
+extern "C" void PC_RenderFrame(void)
+{
+    g_render_frame.fetch_add(1, std::memory_order_release);
+}
+
 extern "C" void PC_RenderStaticMesh(void* p)
 {
     const MeshInputs in(*static_cast<const PcStaticMesh*>(p));
@@ -3072,5 +3141,95 @@ extern "C" void PC_RenderStaticMesh(void* p)
         ps2::vu::vu1() = before;
         ps2::vif::vif1_restore(vif_before);
     }
+    // Interpolated frames (milestone 4): the record's strips tagged, then drawn again at the matrix
+    // halfway from its partner in the frame before (the same mesh, the nearest), captured for the
+    // GS's replay (gs::draw_alt): clipped on the geometry between, so it fits with its neighbours.
+    static uint32_t tag = 0;
+    bool interp = native && gs::interp_records();
+    if (interp) {
+        interp_frame_check();
+        gs::set_strip_tag(++tag);
+    }
     draw_mesh(in, native);
+    if (!interp) {
+        return;
+    }
+    gs::set_strip_tag(0);
+    const PcStaticMesh& m = in.m;
+    RecSeen seen { m.vertex, m.vertexNum, {}, false, m.clip };
+    std::memcpy(seen.mat, m.localScreen, sizeof seen.mat);
+    g_rec_cur.push_back(seen);
+    const RecSeen* best = nullptr;
+    float best_d = 64.0f * 64.0f; // (pixels: farther, not the same instance)
+    float cx, cy;
+    if (!rec_centre(seen.mat, cx, cy)) {
+        return;
+    }
+    for (RecSeen& r : g_rec_prev) {
+        float px, py;
+        if (r.vertex != m.vertex || r.n != m.vertexNum || r.used || !rec_centre(r.mat, px, py)) {
+            continue;
+        }
+        float d = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+        if (d <= best_d) {
+            best_d = d;
+            best = &r;
+        }
+    }
+    if (!best) {
+        return;
+    }
+    const_cast<RecSeen*>(best)->used = true;
+    if (std::memcmp(best->mat, m.localScreen, sizeof best->mat) == 0) {
+        return; // (it didn't move: between, it's drawn as it is)
+    }
+    PcStaticMesh mid = m;
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 4; c++) {
+            mid.localScreen[r][c] = 0.5f * (best->mat[r][c] + m.localScreen[r][c]);
+        }
+    }
+    mid.clip = m.clip | best->clip; // (across the view's edges in either frame: in between too, maybe)
+    const MeshInputs min(mid);
+    static std::vector<gs::AltStrip> strips;
+    static std::vector<gs::DirectVertex> verts;
+    strips.clear();
+    verts.clear();
+    // VU1's registers and data memory, and VIF1's state, as they were: the run leaves nothing.
+    static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
+    static double t_save, t_run, t_restore;
+    static uint64_t runs;
+    auto now = [] { return std::chrono::steady_clock::now(); };
+    auto t0 = now();
+    static ps2::vu::Vu saved;
+    ps2::vu::Vu& vu = ps2::vu::vu1();
+    std::memcpy(&saved, &vu, offsetof(ps2::vu::Vu, micro));
+    std::memcpy(saved.data, vu.data, sizeof vu.data);
+    ps2::vif::Vif1Saved vif_saved;
+    ps2::vif::vif1_save(vif_saved);
+    auto t1 = now();
+    t_cap = &strips;
+    t_cap_v = &verts;
+    t_cap_failed = false;
+    draw_mesh(min, true);
+    t_cap = nullptr;
+    t_cap_v = nullptr;
+    auto t2 = now();
+    std::memcpy(&vu, &saved, offsetof(ps2::vu::Vu, micro));
+    std::memcpy(vu.data, saved.data, sizeof vu.data);
+    ps2::vif::vif1_restore(vif_saved);
+    if (prof) {
+        auto t3 = now();
+        t_save += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        t_run += std::chrono::duration<double, std::milli>(t2 - t1).count();
+        t_restore += std::chrono::duration<double, std::milli>(t3 - t2).count();
+        if (++runs % 2000 == 0) {
+            ps2_log("[native] meshes drawn between frames: %llu; per mesh: save %.1f us, draw %.1f us, restore %.1f us", static_cast<unsigned long long>(runs), t_save * 1000 / 2000,
+                t_run * 1000 / 2000, t_restore * 1000 / 2000);
+            t_save = t_run = t_restore = 0;
+        }
+    }
+    if (!t_cap_failed) {
+        gs::draw_alt(tag, strips, verts);
+    }
 }

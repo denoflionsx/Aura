@@ -748,6 +748,14 @@ void rect_blocks(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1,
     for_rect_blocks(psm, bp, bw, x0, y0, x1, y1, [&](uint32_t b) { out.set(b); });
 }
 
+void rect_blocks_mark(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, BlockSet& out, uint32_t* serial, uint32_t value)
+{
+    for_rect_blocks(psm, bp, bw, x0, y0, x1, y1, [&](uint32_t b) {
+        out.set(b);
+        serial[b] = value;
+    });
+}
+
 void rect_block_list(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, std::vector<uint32_t>& out)
 {
     out.clear();
