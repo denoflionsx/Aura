@@ -14,6 +14,9 @@ void init_gpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat fo
 void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target);
 void shutdown();
 
+// A window or the menu is open: the mouse pointer is the overlay's (not the game camera's).
+bool wants_pointer();
+
 // Feeds an SDL event to the overlay (F1 toggles it).
 void event(const SDL_Event& e);
 

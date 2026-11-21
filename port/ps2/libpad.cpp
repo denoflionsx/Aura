@@ -269,3 +269,31 @@ int scePadSetWarningLevel(int)
 {
     return 0;
 }
+
+namespace {
+std::mutex g_mouse_mutex;
+float g_mouse[3]; // yaw, pitch, zoom not yet taken
+} // namespace
+
+namespace ps2 {
+
+void mouse_add(float yaw, float pitch, float zoom)
+{
+    std::lock_guard<std::mutex> lock(g_mouse_mutex);
+    g_mouse[0] += yaw;
+    g_mouse[1] += pitch;
+    g_mouse[2] += zoom;
+}
+
+} // namespace ps2
+
+// game/src/source/camera.cpp (through port/game/mouse_camera.cpp): the mouse's camera turn, tilt
+// and zoom since the last call.
+extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom)
+{
+    std::lock_guard<std::mutex> lock(g_mouse_mutex);
+    *yaw = g_mouse[0];
+    *pitch = g_mouse[1];
+    *zoom = g_mouse[2];
+    g_mouse[0] = g_mouse[1] = g_mouse[2] = 0.0f;
+}

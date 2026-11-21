@@ -1,6 +1,8 @@
-// Controller input for the SDL host: keyboard and gamepad bindings for every DualShock 2
-// control, saved to imoq_input.ini next to the executable, and the "Controller" window of
-// the debug overlay's controller window (the ` menu) that edits them.
+// Controller input for the SDL host (docs/modernization.md, milestone 6: input actions): every
+// DualShock 2 control the game reads is an action bound to up to four inputs (keys, mouse buttons
+// and wheel, gamepad buttons and axes), the mouse can turn the camera (the right stick), all saved
+// to imoq_input.ini next to the executable and edited in the overlay's "Controller" window (the
+// ` menu).
 #pragma once
 
 #include <SDL3/SDL.h>

@@ -1,0 +1,54 @@
+// Mouse look (docs: the right mouse button held turns the camera, the wheel zooms).
+//
+// The window code (host/input.cpp) adds up the mouse's movement in the game's angle units while
+// the right button is held, and the wheel's notches as camera distance (ps2::mouse_add). The camera (camera.cpp) takes it each frame where it
+// takes the right stick, so the mouse turns it directly, without the stick's dead zone and ramp
+// (the following camera takes only the stick's turn, the mouse's tilt as well):
+//   mode 0, the free camera (cameraPosCalc): turn, tilt and zoom;
+//   mode 1, the following camera: turn, tilt and zoom. It sets its tilt each frame (0x5E8,
+//   camera.cpp), so the mouse's goes on top of that and is kept here;
+//   mode 2, first person (cameraSetEyeLevel): look around.
+// Moving the mouse right looks right and down looks down (input.cpp: mouse_invert_y flips it).
+#include "portability.h"
+
+namespace {
+// The following camera's tilt from the mouse, over its own (0x5E8). camera.cpp then keeps the sum
+// within its bounds (0x1FFF up, and down to a floor that rises as the camera comes in).
+const int kFollowTilt = 0x5E8;
+int g_follow_tilt;
+}
+
+extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom); // port/ps2/libpad.cpp
+
+void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode)
+{
+    float y, p, z;
+    imoq_mouse_take(&y, &p, &z);
+    if (mode == 2) {
+        // The view's own direction: right looks right, down looks down.
+        *yaw = (short)(*yaw - (int)y);
+        *pitch = (short)(*pitch - (int)p);
+        return;
+    }
+    // The camera goes round Kite: turning it the other way about him looks right.
+    *yaw = (short)(*yaw + (int)y);
+    if (dist) {
+        float d = *dist + z;
+        *dist = d < 280.0f ? 280.0f : d > 1950.0f ? 1950.0f : d;
+    }
+    if (mode == 0) {
+        *pitch = (short)(*pitch + (int)p);
+        return;
+    }
+    // Kept between movements (the camera set its own again), within camera.cpp's bounds so moving
+    // back starts at once: 0x1FFF up, and its floor, which rises as the camera comes in.
+    int floor = dist ? (int)(896.0f - 896.0f * ((1950.0f - *dist) / (1950.0f - 280.0f))) : 0;
+    g_follow_tilt += (int)p;
+    if (kFollowTilt + g_follow_tilt > 0x1FFF) {
+        g_follow_tilt = 0x1FFF - kFollowTilt;
+    }
+    if (kFollowTilt + g_follow_tilt < floor) {
+        g_follow_tilt = floor - kFollowTilt;
+    }
+    *pitch = (short)(*pitch + g_follow_tilt);
+}

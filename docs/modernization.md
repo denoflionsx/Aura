@@ -404,6 +404,19 @@ before going on with the whole conversion.
    scripted run's timing moves with them). Found on the way: the hook's path string was allocated
    in the game's heap (a runtime call on a game thread needs `HostAllocScope`), which moved the
    game's own blocks and a dungeon gimmick's spawn by a frame.
+   *Input actions (`port/host/input.cpp`):* every DualShock 2 control the game reads is an action
+   bound to up to four inputs of any kind: keys, mouse buttons, the wheel (held a few fields, as the
+   game reads the pad once a frame), gamepad buttons and axes. The mouse can turn the camera: its
+   motion turns and tilts the camera directly (the online branch's hook in camera.cpp,
+   port/game/mouse_camera.cpp: the following camera takes only the stick's turn, so a stick
+   deflection couldn't tilt it; sensitivity, invert Y) while the right button is held, the wheel
+   moving it nearer or farther (a wheel direction bound to a control presses that instead), the pointer captured for the hold and put back after (or always, the
+   pointer captured until the overlay opens; Ctrl+M turns it on or off). `imoq_input.ini` lists each control's inputs on one line
+   (`cross=key:Space,mouse:left,pad:button:a`); the old layout (a key under [keyboard], a gamepad
+   input under [gamepad]) is read the same way and rewritten. The Controller window shows each
+   control's inputs as buttons: click to rebind, right-click to remove, + to add from any device.
+   The actions keep the PS2 controls' names: the game tests raw button masks, whose meaning
+   depends on the screen.
 7. **Assets converted.** A converter run on the user's disc (nothing distributed): models,
    skeletons and animations to glTF, textures to PNG/KTX2 (palettes kept for recolouring), rooms
    and fields to scenes, audio and movies to modern formats; the game's resource lookups served

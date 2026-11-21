@@ -92,6 +92,10 @@ struct PadState {
 
 void pad_set_state(int port, const PadState& state);
 
+// Mouse look: camera turn and tilt (the game's angle units, 65536 a turn) and distance, added up
+// until the camera (game/src/source/camera.cpp, through port/game/mouse_camera.cpp) takes them.
+void mouse_add(float yaw, float pitch, float zoom);
+
 // Debug save anywhere (F5): request_debug_save() from any thread; the next buffer swap
 // (on the game thread) writes the live save data to memory card slot 12.
 void request_debug_save();

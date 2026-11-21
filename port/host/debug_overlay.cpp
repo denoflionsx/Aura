@@ -505,6 +505,11 @@ void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target)
     SDL_EndGPURenderPass(rp);
 }
 
+bool wants_pointer()
+{
+    return g_ready && (g_menu_visible || g_visible || g_controls_visible || g_party_visible || g_warp_visible);
+}
+
 void shutdown()
 {
     if (!g_ready) {

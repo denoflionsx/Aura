@@ -18,6 +18,9 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include "source/spc.h"
+#ifdef PC_PORT
+void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode); // port/game/mouse_camera.cpp
+#endif
 
 class camShockForce {
 public:
@@ -524,6 +527,9 @@ void cameraPosCalc(float* target, CAMERA* cam)
 
             cam->deg[1] -= pow;
         }
+#ifdef PC_PORT
+        PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType ? 1 : 0); // mouse look, as the right stick
+#endif
 
         if (cam->deg[1] < 0x7FFF && cam->deg[1] > 0x1FFF) {
             cam->deg[1] = 0x1FFF;
@@ -622,6 +628,9 @@ void cameraSetEyeLevel(float* pos, float* rot)
             deg[0] += pow;
             rateUD = 1.0f;
             deg[1] = deg[1] + (int)(rateUD * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR);
+#ifdef PC_PORT
+            PC_MouseCamera(&deg[0], &deg[1], 0, 2); // mouse look, first person
+#endif
             if (deg[1] < 0x7FFF && deg[1] > 0x1F00) {
                 deg[1] = 0x1F00;
             }
