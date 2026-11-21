@@ -159,6 +159,7 @@ void capture_record(uint8_t type, uint8_t path, const void* data, uint32_t bytes
 // Activity counters for gs::dump_stats().
 uint64_t g_prims[8];
 uint64_t g_image_words;
+uint64_t g_upload_ticks; // in upload_data from image packets (rdtsc)
 uint64_t g_packets;
 uint64_t g_pixels;
 // Per draw target and primitive setup: primitives, pixels, pixels written non-black.
@@ -2714,7 +2715,11 @@ void queue_display_snapshot()
         return;
     }
     if (gpu_display_async() && queue_gpu_display()) {
-        return; // (the GPU downloads the displayed buffers; read_display takes them)
+        // (the GPU composes the displayed frame.) The batch's operations (the frame's deferred
+        // uploads into memory) land now: nothing else submits it while the CPU rasterizer is off,
+        // so they piled up for the whole run.
+        submit_batch();
+        return;
     }
     int slot = g_snap_latest == 0 ? 1 : 0;
     auto priv = std::make_shared<std::array<uint64_t, 0x80>>();
@@ -3113,11 +3118,16 @@ bool begin_upload(uint64_t bitblt, uint64_t pos, uint64_t reg)
 void upload_data(const uint32_t* w, size_t n)
 {
     if (g_upload.active) {
-        g_upload.words.insert(g_upload.words.end(), w, w + n);
+        size_t take = g_upload.words.size() < g_upload.total ? std::min(n, g_upload.total - g_upload.words.size()) : n;
+        g_upload.words.insert(g_upload.words.end(), w, w + take);
         if (g_upload.words.size() >= g_upload.total) {
             submit_upload();
         }
-        return;
+        if (take == n) {
+            return;
+        }
+        w += take; // (words past the transfer's end: as HWREG writes after it)
+        n -= take;
     }
     transfer_data(w, n);
 }
@@ -3373,11 +3383,19 @@ size_t gif_run_impl(GifPath& p, const uint64_t* q, size_t qwc, bool stop_at_eop)
                 }
             }
             break;
-        default: // IMAGE (2) and the disabled mode (3) both stream to HWREG
-            g_image_words += 4;
-            upload_data(reinterpret_cast<const uint32_t*>(d), 4);
-            p.nloop--;
-            break;
+        default: { // IMAGE (2) and the disabled mode (3) both stream to HWREG: the loops at hand at once
+            size_t n = std::min<size_t>(p.nloop, qwc - i);
+            g_image_words += 4 * n;
+            uint64_t t0 = __rdtsc();
+            upload_data(reinterpret_cast<const uint32_t*>(d), 4 * n);
+            g_upload_ticks += __rdtsc() - t0;
+            p.nloop -= static_cast<uint32_t>(n);
+            i += n;
+            if (p.nloop == 0 && p.eop && stop_at_eop) {
+                return i;
+            }
+            continue;
+        }
         }
         i++;
         if (p.nloop == 0 && p.eop && stop_at_eop) {
@@ -4561,6 +4579,7 @@ void dump_stats()
         static_cast<unsigned long long>(g_prims[0]), static_cast<unsigned long long>(g_prims[1]), static_cast<unsigned long long>(g_prims[2]),
         static_cast<unsigned long long>(g_prims[3]), static_cast<unsigned long long>(g_prims[4]), static_cast<unsigned long long>(g_prims[5]),
         static_cast<unsigned long long>(g_prims[6]));
+    ps2_log("[gs] image data: %.0f ms (%llu identical re-uploads dropped)", g_upload_ticks * ps2::perf::tsc_ns() / 1e6, static_cast<unsigned long long>(g_uploads_dropped));
     ps2_log("[gs] texture cache decodes %llu (%llu kept after a content check), batch flushes %llu, raster threads %d, %.0f ms waiting for the rasterizer",
         static_cast<unsigned long long>(g_tex_decodes), static_cast<unsigned long long>(g_tex_rechecks), static_cast<unsigned long long>(g_flushes), g_pool ? g_pool->bands : 0, g_wait_ms);
     ps2_log("[gs] PMODE %016llx SMODE2 %llx DISPFB1 %016llx DISPLAY1 %016llx DISPFB2 %016llx DISPLAY2 %016llx", static_cast<unsigned long long>(g_priv[PMODE]),
