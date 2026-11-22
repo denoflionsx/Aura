@@ -1,3 +1,8 @@
 #include "source/bbsmsg.h"
 
 #include "source/bbsmsg_text.inc"
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/bbsmsg_registry.inc" // (the asset overlay's text patching)
+#endif

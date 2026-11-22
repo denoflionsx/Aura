@@ -324,3 +324,8 @@ ccEnemyList ccEnemyListInfo[5][7] = {
     { { enemyList30, 130 }, { enemyList31, 130 }, { enemyList32, 130 }, { enemyList33, 130 }, { enemyList34, 130 }, { enemyList35, 130 }, { enemyList36, 130 } },
     { { enemyList40, 130 }, { enemyList41, 130 }, { enemyList42, 130 }, { enemyList43, 130 }, { enemyList44, 130 }, { enemyList45, 130 }, { enemyList46, 130 } },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/enelist_registry.inc" // (the asset overlay's text patching)
+#endif

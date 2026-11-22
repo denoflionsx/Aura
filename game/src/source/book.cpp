@@ -4168,3 +4168,8 @@ void ccThBook(void* data)
         tsm->Breath(1);
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/book_registry.inc" // (the asset overlay's text patching)
+#endif

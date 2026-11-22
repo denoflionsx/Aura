@@ -510,8 +510,19 @@ before going on with the whole conversion.
    sheets as PNGs and the English spacing; 7 the same), the files passed through and the image's
    own layout (`iso/header.bin`, `tail.bin`, `layout.json`). `--unpack` is the Python tool's
    `unpack`, every file of it.
-   Next: packing and serving what changed (text and tables patch the game's data at startup;
-   STREAM and the sound banks relocate their tables), then glTF.
+   *Stage 5 (edited text and tables, at start-up):* with `--assets`, every `TEXT/<unit>.json`
+   changed since the tree was unpacked is written into the game's tables before it runs: messages,
+   mail (the offered replies copied again, as the static initialiser copies them), board posts and
+   threads, menu strings, parameter records (names, descriptions, stats, item codes) and the
+   item, shop and trade lists, the Shift-JIS encoded back (text.encode). Each game source file
+   holding TEXT tables registers them by name at start-up (`game/include/source/<file>_registry.inc`,
+   written by `tools/gen_text_registry.py`: 1,822 tables in 31 files, the static ones too); the
+   patcher lays each record out for this build (natural alignment, its pointer size; the schemas'
+   PS2-only gaps dropped) and writes it only where that layout times the rows gives the table's
+   real size, so a table whose rows were added or removed, or whose layout isn't known, is left as
+   compiled and named in the log. Symbol pointers (entry functions, animations) stay as compiled.
+   Every table rewritten unchanged: 1,729 tables (the rest are pointer tables).
+   Next: STREAM and the sound banks (relocating their tables), then glTF.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

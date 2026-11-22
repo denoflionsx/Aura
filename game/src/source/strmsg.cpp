@@ -275,3 +275,8 @@ ccEvMsgData* evStrMsgTblp[134] = {
     0,
     0,
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/strmsg_registry.inc" // (the asset overlay's text patching)
+#endif

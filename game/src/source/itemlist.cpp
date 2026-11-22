@@ -863,3 +863,8 @@ static int idolSubItemList4[130] = {
 };
 
 int* idolSubItemList[5] = { idolSubItemList0, idolSubItemList1, idolSubItemList2, idolSubItemList3, idolSubItemList4 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/itemlist_registry.inc" // (the asset overlay's text patching)
+#endif

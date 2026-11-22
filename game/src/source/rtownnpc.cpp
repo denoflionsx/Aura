@@ -1359,3 +1359,8 @@ static void DroppedDebugDisp()
     font->SetColor(7);
     font->SetType(0);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/rtownnpc_registry.inc" // (the asset overlay's text patching)
+#endif

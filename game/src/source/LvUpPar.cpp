@@ -21,3 +21,8 @@ ccLevelUpTbl LevelUpParamTbl[18] = {
     { 15, 5, { 1, 4, 10, 11, 8, 3, 12, 8 }, { 0, 0, 0, 0, 3, 0 }, { 10, 2 } },
     { 1, 1, { 10, 10, 10, 10, 10, 10, 10, 10 }, { 10, 10, 10, 10, 10, 10 }, { 10, 10 } },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/LvUpPar_registry.inc" // (the asset overlay's text patching)
+#endif

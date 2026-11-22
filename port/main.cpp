@@ -376,6 +376,9 @@ int main(int argc, char** argv)
     bool disc = ps2::cdvd_open(args.iso);
     if (disc && !args.assets.empty()) {
         ps2::cdvd_overlay_open(args.assets);
+#ifdef IMOQ_HAVE_ASSETS
+        assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
+#endif
     }
 #ifdef IMOQ_BUILD_GAME
     if (disc && !args.unpack.empty()) {

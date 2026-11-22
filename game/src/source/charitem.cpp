@@ -74,3 +74,8 @@ ccItemList spcDefaultItemList[18][10] = {
     { { 0, 10, 5 }, { 3, 10, 5 }, { 4, 10, 5 }, { 5, 10, 5 }, { 1, 13, 5 }, { -1, -1, 0 }, { -1, -1, 0 }, { -1, -1, 0 }, { -1, -1, 0 }, { -1, -1, 0 } },
     { { 0, 10, 5 }, { 3, 10, 5 }, { 4, 10, 5 }, { 5, 10, 5 }, { 1, 13, 5 }, { -1, -1, 0 }, { -1, -1, 0 }, { -1, -1, 0 }, { -1, -1, 0 }, { -1, -1, 0 } },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/charitem_registry.inc" // (the asset overlay's text patching)
+#endif

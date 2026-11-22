@@ -64,3 +64,8 @@ ccSkillParam BossSkillTbl[61] = {
     { "\203R\203\213\203x\203j\203N\224g\215U\214\202\202R", 0, 700, 1000, { 0, 0, 0, 0, 0, 0 }, 0, 0.0f, 900.0f, 0, 0, 1, 0, 100, "" },
     { "\203V\201[\203J\201[\203{\203f\203B\203v\203\214\203X", 0, 200, 1000, { 0, 0, 0, 0, 0, 0 }, 0, 0.0f, 0.0f, 0, 0, 1, 0, 100, "" },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/BossSkilltbl_registry.inc" // (the asset overlay's text patching)
+#endif

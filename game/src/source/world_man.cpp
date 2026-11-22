@@ -3813,3 +3813,8 @@ void fieldSel()
 void dungeonSel()
 {
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/world_man_registry.inc" // (the asset overlay's text patching)
+#endif

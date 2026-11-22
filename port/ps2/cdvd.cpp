@@ -711,3 +711,11 @@ extern "C" int PC_ExtractEntry(const char* dir, const char* category_path, const
     std::fclose(f);
     return ok ? 1 : 0;
 }
+
+#ifndef IMOQ_HAVE_ASSETS
+// Without the asset tools (no miniz): the game's text tables register with nothing.
+#include "pc_text.h"
+extern "C" void PC_TextRegister(const char*, const PcTextTable*, int)
+{
+}
+#endif

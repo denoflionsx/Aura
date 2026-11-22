@@ -1320,3 +1320,8 @@ static int SukaItemBoxList4[130] = {
 int* SukaItemBoxList[5] = {
     SukaItemBoxList0, SukaItemBoxList1, SukaItemBoxList2, SukaItemBoxList3, SukaItemBoxList4,
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/trapitemlist_registry.inc" // (the asset overlay's text patching)
+#endif
