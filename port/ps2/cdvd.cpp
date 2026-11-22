@@ -58,8 +58,9 @@ bool g_streaming;
 // used gets sectors past the disc's end; reads there come from it.
 struct Virt {
     uint32_t lsn, sectors, size;
-    std::string path;
-    std::FILE* f = nullptr; // (opened at its first read, kept)
+    std::string path;       // (for the log: a file's UTF-8 path, an archive's "archive:entry")
+    std::filesystem::path file = {}; // (a folder layer's file: opened at its first read through open_file, kept)
+    std::FILE* f = nullptr;
     std::shared_ptr<std::vector<uint8_t>> mem = nullptr; // (or its bytes: a member packed from an unpacked tree)
     uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
     std::shared_ptr<ps2::ZipReader> zip = nullptr; // (or an archive's entry: stored ones read in place, deflated ones
@@ -74,7 +75,7 @@ struct Virt {
 struct Layer {
     std::shared_ptr<ps2::ZipReader> zip;
     std::filesystem::path root;
-    std::map<std::string, std::string> files;          // lower-case path from the root -> the file
+    std::map<std::string, std::filesystem::path> files; // lower-case path from the root -> the file
     std::map<std::string, std::filesystem::path> tree; // "data/town/town01.ccs" -> its folder or .bin
     bool baseline = false;                             // (the asset overlay: edited when newer than tree_time)
     std::filesystem::file_time_type tree_time;
@@ -100,13 +101,16 @@ std::string lower_path(std::string p)
     return b == std::string::npos ? std::string() : p.substr(b);
 }
 
+// The largest file the virtual disc gives sectors to (its sector count fits 32 bits).
+constexpr uint64_t kMaxVirtBytes = 0xFFFFF800ull;
+
 uint32_t place_locked(uint32_t bytes)
 {
     if (!g_virt_next) {
         g_virt_next = (std::max<uint32_t>(g_sector_count, 1) + 0xFFFF) & ~0xFFFFu; // (a round number past the disc)
     }
     uint32_t lsn = g_virt_next;
-    g_virt_next += std::max<uint32_t>((bytes + kSectorSize - 1) / kSectorSize, 1) + 16;
+    g_virt_next += std::max<uint32_t>(static_cast<uint32_t>((static_cast<uint64_t>(bytes) + kSectorSize - 1) / kSectorSize), 1) + 16;
     return lsn;
 }
 
@@ -133,7 +137,8 @@ bool member_edited(const Layer& layer, const std::filesystem::path& src)
 }
 
 // An edited member's bytes (a folder packed, Blender's edits imported first; or its .bin); null
-// when it doesn't pack. No lock held: packing takes a while.
+// when it doesn't pack. Takes a while: cdvd_overlay_prepare calls it without the lock, the lazy path
+// (a member an upper layer couldn't pack, found as the game reads) with it.
 std::shared_ptr<std::vector<uint8_t>> member_bytes(const std::string& key, const std::filesystem::path& src)
 {
     namespace fs = std::filesystem;
@@ -162,7 +167,7 @@ std::shared_ptr<std::vector<uint8_t>> member_bytes(const std::string& key, const
 void place_member_locked(const std::string& key, const std::filesystem::path& src, std::shared_ptr<std::vector<uint8_t>> bytes)
 {
     Virt nv { place_locked(static_cast<uint32_t>(bytes->size())), static_cast<uint32_t>((bytes->size() + kSectorSize - 1) / kSectorSize),
-        static_cast<uint32_t>(bytes->size()), src.string() };
+        static_cast<uint32_t>(bytes->size()), src.u8string() };
     nv.mem = std::move(bytes);
     g_virt.push_back(nv);
     g_virt_by[key] = g_virt.size() - 1;
@@ -183,7 +188,7 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
     for (auto l = g_layers.rbegin(); l != g_layers.rend(); ++l) {
         if (l->zip) {
             const ps2::ZipReader::Entry* e = l->zip->find(key);
-            if (!e || e->size > 0xFFFFFFFFull) {
+            if (!e || e->size > kMaxVirtBytes) {
                 continue;
             }
             uint32_t bytes = static_cast<uint32_t>(e->size);
@@ -200,13 +205,15 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
         if (f != l->files.end()) {
             std::error_code ec;
             uint64_t bytes = std::filesystem::file_size(f->second, ec);
-            if (ec || bytes > 0xFFFFFFFFull) {
-                return false;
+            if (ec || bytes > kMaxVirtBytes) {
+                ps2_log("[cdvd] %s can't be read (%s): the layers below give %s", f->second.u8string().c_str(), ec ? ec.message().c_str() : "too large", key.c_str());
+                continue; // (a file gone since start-up, say: the layers below have the path)
             }
-            Virt nv { place_locked(static_cast<uint32_t>(bytes)), static_cast<uint32_t>((bytes + kSectorSize - 1) / kSectorSize), static_cast<uint32_t>(bytes), f->second };
+            Virt nv { place_locked(static_cast<uint32_t>(bytes)), static_cast<uint32_t>((bytes + kSectorSize - 1) / kSectorSize), static_cast<uint32_t>(bytes), f->second.u8string() };
+            nv.file = f->second;
             g_virt.push_back(nv);
             g_virt_by[key] = g_virt.size() - 1;
-            ps2_log("[cdvd] overlay: %s for %s", f->second.c_str(), key.c_str());
+            ps2_log("[cdvd] overlay: %s for %s", f->second.u8string().c_str(), key.c_str());
             *lsn = nv.lsn;
             *size = nv.size;
             return true;
@@ -304,18 +311,20 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
             continue;
         }
         if (!w.f) {
-            w.f = std::fopen(w.path.c_str(), "rb");
+            w.f = ps2::open_file(w.file.empty() ? std::filesystem::u8path(w.path) : w.file, "rb");
         }
-        if (w.f) {
+        if (!w.f) {
+            ps2_log("[cdvd] %s doesn't open: its read fails", w.path.c_str()); // (rather than zeros the game takes for data)
+            return false;
+        }
 #ifdef _WIN32
-            _fseeki64(w.f, static_cast<long long>(from), SEEK_SET);
+        bool sought = _fseeki64(w.f, static_cast<long long>(from), SEEK_SET) == 0;
 #else
-            fseeko(w.f, static_cast<off_t>(from), SEEK_SET);
+        bool sought = fseeko(w.f, static_cast<off_t>(from), SEEK_SET) == 0;
 #endif
-            size_t got = std::fread(out + static_cast<size_t>(first - lsn) * kSectorSize, 1, static_cast<size_t>(bytes), w.f);
-            if (got != bytes) {
-                return false;
-            }
+        size_t got = sought ? std::fread(out + static_cast<size_t>(first - lsn) * kSectorSize, 1, static_cast<size_t>(bytes), w.f) : 0;
+        if (got != bytes) {
+            return false;
         }
     }
     return true;
@@ -767,7 +776,7 @@ bool add_folder(const std::filesystem::path& dir, bool baseline)
         }
         if (it->is_regular_file(ec)) {
             std::string rel = std::filesystem::relative(it->path(), dir, ec).generic_string();
-            layer.files[lower_path(rel)] = it->path().string();
+            layer.files[lower_path(rel)] = it->path();
         }
     }
     // An unpacked tree (port/assets/, the decomp's asset tools): its members by the paths the game asks for.

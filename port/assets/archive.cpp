@@ -147,7 +147,7 @@ int PC_AssetsUnpackAll(const char* dir)
                 }
                 else {
                     fs::create_directories(out.parent_path());
-                    std::ofstream f(out.string() + ".bin", std::ios::binary);
+                    std::ofstream f(fs::path(out) += ".bin", std::ios::binary);
                     f.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
                 }
                 m.ok = true;
@@ -225,7 +225,7 @@ int pack_data_bin(const fs::path& src, const fs::path& out)
                     payload = ccs_pack(dir);
                 }
                 else {
-                    std::ifstream f(dir.string() + ".bin", std::ios::binary);
+                    std::ifstream f(fs::path(dir) += ".bin", std::ios::binary);
                     payload.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                 }
                 fs::path to = out / "DATA" / j.category / j.name;
@@ -354,7 +354,7 @@ int write_base(const fs::path& tree, const fs::path& out)
                         data = ccs_pack(dir);
                     }
                     else {
-                        std::ifstream f(dir.string() + ".bin", std::ios::binary);
+                        std::ifstream f(fs::path(dir) += ".bin", std::ios::binary);
                         data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                     }
                     if (data != payload) { // (the tools' round trip is exact: a difference is theirs)

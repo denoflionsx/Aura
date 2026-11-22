@@ -120,7 +120,7 @@ void unpack_payload(const std::vector<uint8_t>& payload, const fs::path& out)
     }
     else {
         fs::create_directories(out.parent_path());
-        std::ofstream f(out.string() + ".bin", std::ios::binary);
+        std::ofstream f(fs::path(out) += ".bin", std::ios::binary);
         f.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
     }
 }
@@ -336,7 +336,7 @@ bool edited_since(const fs::path& p, fs::file_time_type baseline)
         }
         return false;
     }
-    fs::path bin = p.string() + ".bin";
+    fs::path bin = fs::path(p) += ".bin";
     return fs::exists(bin, ec) && fs::last_write_time(bin, ec) > baseline;
 }
 
@@ -393,7 +393,7 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
             fs::path src = edited->second;
             ps2::status_progress("Packing an edited cutscene", 0, 0, source);
             // Cached gzipped (the header's fields are the manifest's: part of the key).
-            fs::path keyed = fs::is_directory(src, ec) ? src : fs::path(src.string() + ".bin");
+            fs::path keyed = fs::is_directory(src, ec) ? src : fs::path(src) += ".bin";
             std::string identity = "stream:" + source + ":" + e.at("gzip").dump();
             std::vector<uint8_t> member;
             size_t payload_size = 0;
@@ -409,7 +409,7 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
                         payload = ccs_pack(src);
                     }
                     else {
-                        std::ifstream f(src.string() + ".bin", std::ios::binary);
+                        std::ifstream f(fs::path(src) += ".bin", std::ios::binary);
                         payload.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                     }
                 }
