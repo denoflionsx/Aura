@@ -16,3 +16,4 @@ third_party/ffmpeg-build/
 third_party/sysroot-arm64/
 third_party/sysroot-arm64-debs/
 third_party/sse2neon/
+third_party/miniz/

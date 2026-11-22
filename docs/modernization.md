@@ -471,6 +471,30 @@ before going on with the whole conversion.
    skeletons and animations to glTF, textures to PNG/KTX2 (palettes kept for recolouring), rooms
    and fields to scenes, audio and movies to modern formats; the game's resource lookups served
    from them; overrides for HD packs and mods.
+   *The converter: the decomp's asset tools in C++ (`port/assets/`).* The decomp's asset-research
+   branch has the game's data as editable files (its `tools/assets`, documented in its
+   `docs/assets.md`): `DATA.BIN` as one CCS folder per file (`ccs.json`, `textures/*.png` with
+   each mip level, `palettes/`, models, animations and collisions as JSON, cutscene
+   `frames.json` and `audio.wav`), packed back byte for byte. The port's converter is that
+   toolkit ported, file for file, checked against it on the user's disc.
+   *Stage 1 (DATA.BIN and CCS):* `--unpack DIR` writes the Python tool's tree (the JSON
+   formatting and float repr as Python prints them, `f32`'s shortest float32 forms, the chunk
+   walk that measures textures and models by their contents, since their chunk sizes don't
+   hold, the setup, frame, model, collision and animation records): all 36,319 files the same as
+   the Python tool's (JSON, WAV and binaries byte for byte; PNGs the same pixels and palettes,
+   compressed by miniz rather than zlib), in 6 s against Python's 14. `--pack SRC OUT` packs a tree
+   (the port's or the Python tool's) into the asset overlay's layout (`OUT/DATA/<category>/<name>`,
+   for `--assets OUT`): every one of the 1,023 members byte for byte the disc's decompressed
+   member. Members are written uncompressed (the overlay reads either): the disc's own
+   compression is GNU gzip 1.2.4's, which the port doesn't carry. An edited texture (a town's
+   palettes recoloured in its PNGs) shows in the game.
+   *Stage 2 (the overlay reads the tree):* `--assets DIR` takes an unpacked tree as it is
+   (`DIR/DATA/DATA.BIN/...`, the port's or the Python tool's): a member edited since the tree was
+   written (a file in its folder newer than `DATA.BIN.json`, which unpacking writes last) is packed
+   in memory the first time the game asks for it and served from there (town01, 3.2 MB: 180 ms);
+   the rest are read from the disc as they are, so a whole tree costs nothing until something in
+   it changes. Edit a PNG, start the game, and the texture is the edited one.
+   Next: STREAM, the sound banks, voice, text and fonts, and glTF.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

@@ -888,4 +888,26 @@ extern "C" int PC_ExtractData(const char* dir)
     }
     return n;
 }
+
+// --unpack DIR: every DATA.BIN entry as the decomp's asset tools unpack it (port/assets/archive.cpp).
+extern "C" void PC_AssetsEntry(const char* category_path, const char* name, unsigned int lsn, unsigned int size);
+extern "C" int PC_AssetsUnpackAll(const char* dir);
+extern "C" int PC_AssetsUnpack(const char* dir)
+{
+    sceCdlFILE fp;
+    int c;
+    FILEDATA* fd;
+
+    if (!sceCdSearchFile(&fp, "\\DATA\\DATA.BIN;1")) {
+        return 0;
+    }
+    for (c = 0; c < 19; c++) {
+        for (fd = categoryFDTbl[c]; fd->fn[0] && strcmp(fd->fn, "NULL"); fd++) {
+            unsigned int lsn = fp.lsn + (unsigned int)(cateCDOfsTbl[c] >> 11) + (unsigned int)((fd->ofs + 0x7FF) / 0x800);
+            PC_AssetsEntry(categoryPathTbl[c], fd->fn, lsn, (unsigned int)fd->size);
+        }
+    }
+    return PC_AssetsUnpackAll(dir);
+}
+
 #endif

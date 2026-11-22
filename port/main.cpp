@@ -24,6 +24,9 @@ extern "C" double g_syncv_ms;
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/movie.h"
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/ccs.h"
+#endif
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
@@ -54,6 +57,7 @@ namespace {
 
 #ifdef IMOQ_BUILD_GAME
 extern "C" int PC_ExtractData(const char* dir); // game/src/source/filelib.cpp
+extern "C" int PC_AssetsUnpack(const char* dir);
 #endif
 
 struct Args {
@@ -62,6 +66,8 @@ struct Args {
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
+    std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
+    std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
     std::string import_saves, export_saves; // move the saves in or out and exit
     std::string extract_movies; // write the disc's movies there and exit (--extract-movies)
     host::Options host;
@@ -81,6 +87,8 @@ void usage(const char* exe)
         "  --assets DIR   files read in place of the disc's: DIR/DATA/<section>/<name> an entry of\n"
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
+        "  --unpack DIR        the game data as editable files (the decomp's tools/assets layout: DIR/DATA/DATA.BIN/...) and exit\n"
+        "  --pack SRC OUT      an unpacked tree packed for the asset overlay (OUT/DATA/<category>/<name>; use --assets OUT) and exit\n"
         "  --extract-movies DIR write the disc's movies to DIR/PSS/<NAME>.mkv, as they are, and exit\n"
         "                      (with --assets DIR they play from there; replace them with any MKV/WebM/MP4)\n"
         "  --import-saves FILE copy the game's saves from a PCSX2 memory card (.ps2), a .psu or a\n"
@@ -160,6 +168,22 @@ bool parse(int argc, char** argv, Args& args)
 #else
             setenv(name, v, 1);
 #endif
+        }
+        else if (a == "--pack") {
+            const char* v = value();
+            const char* w = v ? value() : nullptr;
+            if (!v || !w) {
+                return false;
+            }
+            args.pack_src = v;
+            args.pack_out = w;
+        }
+        else if (a == "--unpack") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.unpack = v;
         }
         else if (a == "--extract-movies") {
             const char* v = value();
@@ -328,6 +352,13 @@ int main(int argc, char** argv)
     if (!args.import_saves.empty() || !args.export_saves.empty()) {
         return !args.import_saves.empty() ? ps2::import_saves(args.import_saves) : ps2::export_saves(args.export_saves);
     }
+#ifdef IMOQ_HAVE_ASSETS
+    if (!args.pack_src.empty()) { // (no disc, no window)
+        int n = assets::pack_data_bin(args.pack_src, args.pack_out);
+        ps2_log("[host] packed %d DATA.BIN entries into %s", n, args.pack_out.c_str());
+        return n > 0 ? 0 : 1;
+    }
+#endif
     if (!args.extract_movies.empty()) { // (before the host: no window for it)
         return ps2::cdvd_open(args.iso) ? ps2::movie::extract(args.extract_movies) : 1;
     }
@@ -347,6 +378,12 @@ int main(int argc, char** argv)
         ps2::cdvd_overlay_open(args.assets);
     }
 #ifdef IMOQ_BUILD_GAME
+    if (disc && !args.unpack.empty()) {
+        int n = PC_AssetsUnpack(args.unpack.c_str());
+        ps2_log("[host] unpacked %d DATA.BIN entries into %s", n, args.unpack.c_str());
+        host::shutdown();
+        return n > 0 ? 0 : 1;
+    }
     if (disc && !args.extract_data.empty()) {
         int n = PC_ExtractData(args.extract_data.c_str());
         ps2_log("[host] wrote %d DATA.BIN entries to %s", n, args.extract_data.c_str());

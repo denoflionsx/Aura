@@ -110,7 +110,7 @@ ps2::PadState pad1(const ps2::PadState& host)
             std::fflush(f);
         }
     }
-    if (ps2::deterministic() && !host.connected) { // a deterministic run has pad 1 plugged in (neutral): no "connect a controller" pause
+    if (!host.connected) { // pad 1 is always plugged in (a PC has its keyboard; headless runs a neutral pad): no "connect a controller" pause
         ps2::PadState idle;
         idle.connected = true;
         return idle;
@@ -201,8 +201,7 @@ int scePadGetState(int port, int slot)
         return 0; // scePadStateDiscon
     }
     const int src = g_swapped ? 1 - port : port;
-    bool replaying = src == 0 && (!replay().empty() || ps2::deterministic()); // a replayed pad (or a deterministic run's) is connected
-    if (!(g_pads[src].connected || replaying)) {
+    if (src != 0 && !g_pads[src].connected) { // (pad 1 is always connected: pad1())
         return 0; // scePadStateDiscon
     }
     return kPadStateStable;

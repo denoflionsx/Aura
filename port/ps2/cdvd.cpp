@@ -1,5 +1,8 @@
 // libcdvd over an ISO 9660 image. Reads complete synchronously, so sceCdSync
 // always reports idle and streaming reads come straight from the image.
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/ccs.h"
+#endif
 #include "ps2/clock.h"
 #include "ps2/memory.h"
 #include "ps2/cdvd.h"
@@ -15,6 +18,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <fstream>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -45,7 +50,15 @@ struct Virt {
     uint32_t lsn, sectors, size;
     std::string path;
     std::FILE* f = nullptr; // (opened at its first read, kept)
+    std::shared_ptr<std::vector<uint8_t>> mem; // (or its bytes: a member packed from an unpacked tree)
 };
+// An unpacked tree in the overlay (the decomp's asset tools' layout, port/assets/): DATA.BIN's
+// members as folders, DATA/DATA.BIN/<category>/<name>/ (or <name>.bin). A member edited since the
+// tree was written (a file in its folder newer than DATA/DATA.BIN.json, which unpacking writes
+// last) is packed when the game first asks for it and served from memory; the rest come from the
+// disc as they are.
+std::map<std::string, std::filesystem::path> g_tree; // "data/town/town01.ccs" -> its folder or .bin
+std::filesystem::file_time_type g_tree_time;
 std::vector<Virt> g_virt;                   // by lsn
 std::map<std::string, size_t> g_virt_by;    // lower-case path -> g_virt index
 uint32_t g_virt_next = 0;                   // the next free sector (0: not placed yet)
@@ -63,6 +76,77 @@ std::string lower_path(std::string p)
     return b == std::string::npos ? std::string() : p.substr(b);
 }
 
+uint32_t place_locked(uint32_t bytes)
+{
+    if (!g_virt_next) {
+        g_virt_next = (std::max<uint32_t>(g_sector_count, 1) + 0xFFFF) & ~0xFFFFu; // (a round number past the disc)
+    }
+    uint32_t lsn = g_virt_next;
+    g_virt_next += std::max<uint32_t>((bytes + kSectorSize - 1) / kSectorSize, 1) + 16;
+    return lsn;
+}
+
+// An unpacked tree's member (g_tree) that was edited: packed (once) and given sectors.
+bool tree_locked(const std::string& key, uint32_t* lsn, uint32_t* size)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    auto t = g_tree.find(key);
+    if (t == g_tree.end()) {
+        return false;
+    }
+    auto v = g_virt_by.find(key);
+    if (v == g_virt_by.end()) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path& src = t->second;
+        bool edited = false;
+        if (fs::is_directory(src, ec)) {
+            for (auto it = fs::recursive_directory_iterator(src, ec); !ec && it != fs::recursive_directory_iterator() && !edited; it.increment(ec)) {
+                edited = it->is_regular_file(ec) && it->last_write_time(ec) > g_tree_time;
+            }
+        }
+        else {
+            edited = fs::last_write_time(src, ec) > g_tree_time;
+        }
+        if (!edited) {
+            return false; // (as unpacked: the disc's member)
+        }
+        auto bytes = std::make_shared<std::vector<uint8_t>>();
+        try {
+            if (fs::is_directory(src, ec)) {
+                auto t0 = std::chrono::steady_clock::now();
+                *bytes = assets::ccs_pack(src);
+                ps2_log("[cdvd] overlay: %s packed (%zu bytes, %.0f ms) for %s", src.string().c_str(), bytes->size(),
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), key.c_str());
+            }
+            else {
+                std::ifstream in(src, std::ios::binary);
+                bytes->assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                ps2_log("[cdvd] overlay: %s for %s", src.string().c_str(), key.c_str());
+            }
+        }
+        catch (const std::exception& e) {
+            ps2_log("[cdvd] overlay: %s doesn't pack (%s): the disc's is used", src.string().c_str(), e.what());
+            g_tree.erase(t);
+            return false;
+        }
+        Virt nv { place_locked(static_cast<uint32_t>(bytes->size())), static_cast<uint32_t>((bytes->size() + kSectorSize - 1) / kSectorSize),
+            static_cast<uint32_t>(bytes->size()), src.string() };
+        nv.mem = bytes;
+        g_virt.push_back(nv);
+        v = g_virt_by.emplace(key, g_virt.size() - 1).first;
+    }
+    *lsn = g_virt[v->second].lsn;
+    *size = g_virt[v->second].size;
+    return true;
+#else
+    (void)key;
+    (void)lsn;
+    (void)size;
+    return false;
+#endif
+}
+
 // The overlay file at `rel` given sectors (first use) and where they are; false if there's none.
 bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
 {
@@ -72,7 +156,7 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
     std::string key = lower_path(rel);
     auto f = g_files.find(key);
     if (f == g_files.end()) {
-        return false;
+        return tree_locked(key, lsn, size);
     }
     auto v = g_virt_by.find(key);
     if (v == g_virt_by.end()) {
@@ -109,6 +193,10 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
         uint64_t from = static_cast<uint64_t>(first - v.lsn) * kSectorSize;
         uint64_t bytes = std::min<uint64_t>(static_cast<uint64_t>(last - first) * kSectorSize, v.size - from);
         Virt& w = const_cast<Virt&>(v);
+        if (w.mem) {
+            std::memcpy(out + static_cast<size_t>(first - lsn) * kSectorSize, w.mem->data() + from, static_cast<size_t>(bytes));
+            continue;
+        }
         if (!w.f) {
             w.f = std::fopen(w.path.c_str(), "rb");
         }
@@ -425,7 +513,35 @@ bool cdvd_overlay_open(const std::string& dir)
             g_files[lower_path(rel)] = it->path().string();
         }
     }
-    ps2_log("[cdvd] overlay %s: %zu files", dir.c_str(), g_files.size());
+    // An unpacked tree (port/assets/, the decomp's asset tools): its members by the paths the game asks for.
+    g_tree.clear();
+    std::filesystem::path tree = std::filesystem::path(dir) / "DATA" / "DATA.BIN";
+    if (std::filesystem::is_directory(tree, ec)) {
+        g_tree_time = std::filesystem::last_write_time(std::filesystem::path(dir) / "DATA" / "DATA.BIN.json", ec);
+        for (const auto& cat : std::filesystem::directory_iterator(tree, ec)) {
+            if (!cat.is_directory(ec)) {
+                continue;
+            }
+            for (const auto& m : std::filesystem::directory_iterator(cat.path(), ec)) {
+                std::string name = m.path().filename().string();
+                if (!m.is_directory(ec)) {
+                    if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".bin") != 0) {
+                        continue;
+                    }
+                    name.resize(name.size() - 4);
+                }
+                else if (!std::filesystem::exists(m.path() / "ccs.json", ec)) {
+                    continue;
+                }
+                g_tree[lower_path("data/" + cat.path().filename().string() + "/" + name)] = m.path();
+            }
+        }
+        // (files of the tree itself aren't overlay files)
+        for (auto it = g_files.begin(); it != g_files.end();) {
+            it = it->first.rfind("data/data.bin/", 0) == 0 || it->first == "data/data.bin.json" ? g_files.erase(it) : std::next(it);
+        }
+    }
+    ps2_log("[cdvd] overlay %s: %zu files, %zu members of an unpacked tree", dir.c_str(), g_files.size(), g_tree.size());
     return true;
 }
 

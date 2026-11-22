@@ -117,6 +117,19 @@ set(IMOQ_QUOTE_INCLUDES
 
 # ---- PS2 replacement layer ----
 
+# miniz (MIT; deflate, inflate; tools/fetch_deps.sh puts it in third_party/miniz): the asset
+# converter's PNGs and gzip (docs/modernization.md, milestone 7). Without it the textures'
+# extraction and overlay are left out.
+set(IMOQ_MINIZ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
+if(EXISTS "${IMOQ_MINIZ_DIR}/miniz.c")
+    add_library(imoq_miniz STATIC "${IMOQ_MINIZ_DIR}/miniz.c")
+    target_include_directories(imoq_miniz SYSTEM PUBLIC "${IMOQ_MINIZ_DIR}")
+    target_compile_options(imoq_miniz PRIVATE -O2 -w)
+    target_compile_definitions(imoq_miniz PUBLIC MINIZ_NO_ARCHIVE_APIS MINIZ_NO_STDIO MINIZ_NO_TIME IMOQ_HAVE_MINIZ=1)
+else()
+    message(STATUS "No third_party/miniz (tools/fetch_deps.sh): texture extraction and overrides are left out")
+endif()
+
 file(GLOB IMOQ_PS2_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/*.cpp")
 if(IMOQ_ARM64)
     list(FILTER IMOQ_PS2_SOURCES EXCLUDE REGEX "x86_emit\\.cpp$") # (the VU recompiler's x86-64 emitter)
@@ -128,6 +141,13 @@ target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-u
 target_compile_options(ps2rt PRIVATE -O3)
 find_package(Threads REQUIRED)
 target_link_libraries(ps2rt PUBLIC Threads::Threads)
+if(TARGET imoq_miniz)
+    target_link_libraries(ps2rt PUBLIC imoq_miniz)
+    # The asset tree (milestone 7): the decomp's tools/assets ported (port/assets/).
+    file(GLOB IMOQ_ASSETS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/assets/*.cpp")
+    target_sources(ps2rt PRIVATE ${IMOQ_ASSETS_SOURCES})
+    target_compile_definitions(ps2rt PUBLIC IMOQ_HAVE_ASSETS=1)
+endif()
 
 target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
 
