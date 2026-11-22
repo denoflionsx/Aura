@@ -359,8 +359,8 @@ int patch_streams(const fs::path& dir)
     for (const auto& [file, entries] : manifest.at("files").members()) {
         for (const Json& e : entries.items()) {
             const std::string& source = e.at("source").str();
-            if (looked.insert(source).second && edited_since(root / fs::u8path(source), baseline)) {
-                sources[source] = root / fs::u8path(source);
+            if (looked.insert(source).second && edited_since(root / safe_relative(source), baseline)) {
+                sources[source] = root / safe_relative(source);
             }
         }
     }

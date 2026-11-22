@@ -104,6 +104,7 @@ bool ZipReader::open(const std::filesystem::path& path)
         uint64_t data = st.m_local_header_ofs + 30 + static_cast<uint64_t>(local[26] | local[27] << 8) + static_cast<uint64_t>(local[28] | local[29] << 8);
         Entry e;
         e.name = st.m_filename;
+        std::replace(e.name.begin(), e.name.end(), '\\', '/'); // (zips written on Windows can separate with '\\')
         e.data = data;
         e.compressed = st.m_comp_size;
         e.size = st.m_uncomp_size;

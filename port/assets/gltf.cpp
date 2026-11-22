@@ -862,16 +862,16 @@ struct Folder {
                 bool seen = false;
                 for (auto& [p, m] : models) {
                     if (p == data->str()) {
-                        m = parse(read_text(dir / fs::u8path(data->str())));
+                        m = parse(read_text(dir / safe_relative(data->str())));
                         seen = true;
                     }
                 }
                 if (!seen) {
-                    models.push_back({ data->str(), parse(read_text(dir / fs::u8path(data->str()))) });
+                    models.push_back({ data->str(), parse(read_text(dir / safe_relative(data->str()))) });
                 }
             }
             else if (kind == "Anime" && data) {
-                animations.push_back(dir / fs::u8path(data->str()));
+                animations.push_back(dir / safe_relative(data->str()));
             }
         }
     }
@@ -1421,7 +1421,7 @@ struct Writer {
     {
         auto it = alpha_cache.find(image);
         if (it == alpha_cache.end()) {
-            it = alpha_cache.emplace(image, png_alpha_values(folder.directory / fs::u8path(image))).first;
+            it = alpha_cache.emplace(image, png_alpha_values(folder.directory / safe_relative(image))).first;
         }
         return it->second;
     }
@@ -1487,7 +1487,7 @@ struct Writer {
         }
         if (image) {
             if (!image_index.count(*image)) {
-                std::string data = read_text(folder.directory / fs::u8path(*image));
+                std::string data = read_text(folder.directory / safe_relative(*image));
                 while (blob.size() % 4) {
                     blob.push_back(0);
                 }
@@ -2483,7 +2483,7 @@ void import_rigid(Folder& folder, const std::string& path, const Mesh& mesh, std
         }
         model = with_parts(original, parts);
         rebuilt = true;
-        write_json(folder.directory / fs::u8path(path), model, rewritten, path);
+        write_json(folder.directory / safe_relative(path), model, rewritten, path);
     }
     for (size_t t = 0; t < mesh.target_names.size(); t++) {
         const std::string& target_name = mesh.target_names[t];
@@ -2577,7 +2577,7 @@ void import_rigid(Folder& folder, const std::string& path, const Mesh& mesh, std
                 continue;
             }
         }
-        write_json(folder.directory / fs::u8path(*target_path), with_parts(target, parts), rewritten, *target_path);
+        write_json(folder.directory / safe_relative(*target_path), with_parts(target, parts), rewritten, *target_path);
     }
 }
 
@@ -2665,7 +2665,7 @@ void import_shadow(Folder& folder, const std::string& path, const Mesh& mesh, st
     part.set("indices", is);
     Json parts = Json::array();
     parts.push(part);
-    write_json(folder.directory / fs::u8path(path), with_parts(original, parts), rewritten, path);
+    write_json(folder.directory / safe_relative(path), with_parts(original, parts), rewritten, path);
 }
 
 struct SVert {
@@ -3066,7 +3066,7 @@ void import_skinned(Folder& folder, const std::string& path, const Mesh& mesh, c
         np.set("uvs", uvs);
         parts.push(np);
     }
-    write_json(folder.directory / fs::u8path(path), with_parts(original, parts), rewritten, path);
+    write_json(folder.directory / safe_relative(path), with_parts(original, parts), rewritten, path);
 }
 
 // ---- Animation tracks ----
@@ -3854,7 +3854,7 @@ std::vector<std::string> gltf_import(const fs::path& directory)
                     doc.buffers.push_back(base64_decode(uri.substr(uri.find(',') + 1)));
                 }
                 else {
-                    std::string data = read_text(gltf_path.parent_path() / fs::u8path(uri));
+                    std::string data = read_text(gltf_path.parent_path() / safe_relative(uri));
                     doc.buffers.push_back(Bytes(data.begin(), data.end()));
                 }
             }

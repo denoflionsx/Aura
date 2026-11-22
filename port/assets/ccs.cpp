@@ -177,9 +177,9 @@ std::string read_text(const fs::path& p)
     Bytes b = read_file(p);
     return std::string(b.begin(), b.end());
 }
-fs::path upath(const std::string& utf8) // (a UTF-8 relative path)
+fs::path upath(const std::string& utf8) // (a UTF-8 relative path, checked: safe_relative)
 {
-    return fs::u8path(utf8);
+    return assets::safe_relative(utf8);
 }
 
 // ---- Chunk names (chunks.py) ----
@@ -2171,6 +2171,35 @@ std::set<int> png_alpha_values(const fs::path& path)
         }
     }
     return out;
+}
+
+fs::path safe_relative(const std::string& utf8)
+{
+    // Separators either way round ('\\' too: zips written on Windows); no part may be empty
+    // (except a trailing one), "." or "..", nor hold ':' (a drive, or an NTFS stream); not absolute.
+    std::string s = utf8;
+    std::replace(s.begin(), s.end(), '\\', '/');
+    if (s.empty() || s[0] == '/') {
+        throw std::runtime_error("unsafe path '" + utf8 + "': absolute");
+    }
+    size_t start = 0;
+    while (start <= s.size()) {
+        size_t end = s.find('/', start);
+        std::string part = s.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        bool last = end == std::string::npos;
+        if ((part.empty() && !last) || part == "." || part == ".." || part.find(':') != std::string::npos) {
+            throw std::runtime_error("unsafe path '" + utf8 + "': it could leave its folder");
+        }
+        if (last) {
+            break;
+        }
+        start = end + 1;
+    }
+    fs::path p = fs::u8path(s);
+    if (p.is_absolute() || p.has_root_name() || p.has_root_directory()) {
+        throw std::runtime_error("unsafe path '" + utf8 + "': absolute");
+    }
+    return p;
 }
 
 void write_png_indexed(const fs::path& path, int w, int h, const Bytes& indices, const std::vector<std::array<uint8_t, 4>>& palette)

@@ -407,6 +407,18 @@ int import_saves(const std::string& from)
         ps2_log("[mc] import: %s: %s", from.c_str(), err.c_str());
         return 1;
     }
+    // The file names come from the import file: plain names only (no separators, no "..", no drive),
+    // checked before the saves there are moved aside.
+    for (const auto& [name, data] : files) {
+        bool plain = !name.empty() && name != "." && name != ".." && name.find_first_of("/\\:") == std::string::npos;
+        for (unsigned char c : name) {
+            plain &= c >= 0x20 && c < 0x7F;
+        }
+        if (!plain) {
+            ps2_log("[mc] import: the file name '%s' in it isn't a plain file name: nothing imported", name.c_str());
+            return 1;
+        }
+    }
     fs::path root = memcard_root();
     fs::path dest = root / kGameDir;
     if (fs::exists(dest, ec)) {

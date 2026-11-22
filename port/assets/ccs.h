@@ -16,6 +16,12 @@
 
 namespace assets {
 
+// A relative path taken from an asset file or a mod (a manifest's "data" or "image", a zip
+// entry's name, a glTF buffer's uri) as a path, '\\' read as '/'; throws std::runtime_error when it
+// could leave its folder (absolute, a drive or root, a "." or ".." part, a ':'). Mods are files
+// from anyone: every such path goes through this before it's read or written.
+std::filesystem::path safe_relative(const std::string& utf8);
+
 // A decompressed CCS file into `dir` (created).
 void ccs_unpack(const std::vector<uint8_t>& data, const std::filesystem::path& dir);
 

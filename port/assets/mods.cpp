@@ -104,13 +104,18 @@ fs::path unzipped(const fs::path& archive, const fs::path& cache, const ps2::Zip
     }
     fs::remove_all(dir, ec);
     ps2::ZipReader& zip = const_cast<ps2::ZipReader&>(zip_in);
+    for (const auto& e : zip.entries()) { // (every name checked before anything is written)
+        if (e.name.size() > prefix.size()) {
+            safe_relative(e.name.substr(prefix.size()));
+        }
+    }
     size_t i = 0;
     for (const auto& e : zip.entries()) {
         ps2::status_progress("Unpacking " + archive.filename().u8string(), ++i, zip.entries().size(), e.name);
         if (e.name.size() <= prefix.size() || e.name.back() == '/') {
             continue;
         }
-        fs::path to = dir / fs::u8path(e.name.substr(prefix.size()));
+        fs::path to = dir / safe_relative(e.name.substr(prefix.size())); // (throws for a name that could leave the folder: the mod is left out)
         std::vector<uint8_t> bytes;
         if (!zip.extract(e, &bytes)) {
             throw std::runtime_error(e.name + " doesn't extract");

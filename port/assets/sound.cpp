@@ -1232,7 +1232,7 @@ Bytes pack_bank(const fs::path& directory, size_t* header_size, std::vector<size
     Entries vagi;
     for (const Json& entry : manifest.at("samples").items()) {
         const std::string& file = entry.at("file").str();
-        Wav w = read_wav_chunks(directory / fs::u8path(file));
+        Wav w = read_wav_chunks(directory / safe_relative(file));
         if (w.rate == 0 || w.rate > 0xFFFF) {
             throw std::runtime_error(bank + "/" + file + ": the bank stores sample rates up to 65535 Hz, not " + std::to_string(w.rate));
         }
@@ -1292,7 +1292,7 @@ Bytes pack_bank(const fs::path& directory, size_t* header_size, std::vector<size
         const std::string& file = entry.at("file").str();
         int resolution = 0;
         std::vector<Event> events;
-        read_midi(read_bytes(directory / fs::u8path(file)), bank + "/" + file, &resolution, &events);
+        read_midi(read_bytes(directory / safe_relative(file)), bank + "/" + file, &resolution, &events);
         std::set<int> explicit_zero;
         if (fingerprint(resolution, events) == entry.at("events").str()) {
             for (const Json& z : entry.at("explicitZero").items()) {
@@ -1341,7 +1341,7 @@ int pack_sound(const fs::path& src, const fs::path& out)
             try {
                 size_t h, b;
                 std::vector<size_t> q;
-                packed[i] = pack_bank(root / fs::u8path(names[i]), &h, &q, &b);
+                packed[i] = pack_bank(root / safe_relative(names[i]), &h, &q, &b);
             }
             catch (const std::exception& e) {
                 ps2_log("[assets] SNDDATA/%s: %s", names[i].c_str(), e.what());
