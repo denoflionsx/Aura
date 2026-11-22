@@ -12,7 +12,10 @@
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/status.h"
+#include "ps2/zip.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +40,7 @@ struct Member {
 
 std::mutex g_mutex;
 std::vector<Member> g_members;
+std::vector<Member> g_unpacked; // (the last unpack's members, for write_base)
 
 std::string category_of(const char* path) // "cdrom0:\\DATA\\town.bin" -> "town"
 {
@@ -107,6 +111,7 @@ int PC_AssetsUnpackAll(const char* dir)
         ps2::HostAllocScope host_alloc_thread;
         for (size_t i; (i = next++) < g_members.size();) {
             Member& m = g_members[i];
+            ps2::status_progress("Unpacking DATA.BIN", i + 1, g_members.size(), m.category + "/" + m.name);
             std::vector<uint8_t> raw(static_cast<size_t>((m.size + 2047) / 2048) * 2048);
             if (raw.empty() || !ps2::cdvd_read_sectors(m.lsn, static_cast<uint32_t>(raw.size() / 2048), raw.data())) {
                 ps2_log("[assets] %s/%s: can't read it", m.category.c_str(), m.name.c_str());
@@ -167,6 +172,7 @@ int PC_AssetsUnpackAll(const char* dir)
     assets::Json manifest = assets::Json::object();
     manifest.set("categories", categories);
     std::ofstream(fs::path(dir) / "DATA" / "DATA.BIN.json", std::ios::binary) << assets::dumps(manifest);
+    g_unpacked = std::move(g_members);
     g_members.clear();
     return done;
 }
@@ -200,6 +206,7 @@ int pack_data_bin(const fs::path& src, const fs::path& out)
     auto work = [&] {
         for (size_t i; (i = next++) < jobs.size();) {
             const Job& j = jobs[i];
+            ps2::status_progress("Packing DATA.BIN", i + 1, jobs.size(), j.category + "/" + j.name);
             fs::path dir = src / "DATA" / "DATA.BIN" / j.category / j.name;
             try {
                 std::vector<uint8_t> payload;
@@ -230,6 +237,212 @@ int pack_data_bin(const fs::path& src, const fs::path& out)
         t.join();
     }
     return done;
+}
+
+// ---- The base archive (packaging): the disc as the game reads it, built from an unpacked tree ----
+
+namespace {
+
+struct DiscFile {
+    std::string path; // "DATA/SNDDATA.BIN"
+    uint32_t lsn, size;
+};
+
+void walk_disc(const std::string& dir, std::vector<DiscFile>* out)
+{
+    for (const ps2::CdvdEntry& e : ps2::cdvd_list(dir.empty() ? "\\" : ("\\" + dir).c_str())) {
+        std::string path = dir.empty() ? e.name : dir + "/" + e.name;
+        if (e.dir) {
+            std::string sub = path;
+            std::replace(sub.begin(), sub.end(), '/', '\\');
+            walk_disc(sub, out);
+        }
+        else {
+            std::string p = path;
+            std::replace(p.begin(), p.end(), '\\', '/');
+            out->push_back({ p, e.lsn, e.size });
+        }
+    }
+}
+
+std::vector<uint8_t> read_disc(uint32_t lsn, uint32_t size)
+{
+    std::vector<uint8_t> b(static_cast<size_t>((size + 2047) / 2048) * 2048);
+    if (!b.empty() && !ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(b.size() / 2048), b.data())) {
+        throw std::runtime_error("the disc doesn't read");
+    }
+    b.resize(size);
+    return b;
+}
+
+bool incompressible(const std::string& path)
+{
+    auto starts = [&](const char* p) { return path.rfind(p, 0) == 0; };
+    return starts("STREAM/") || starts("VOICE") || starts("PSS/") || path == "DATA/SNDDATA.BIN";
+}
+
+} // namespace
+
+int write_base(const fs::path& tree, const fs::path& out)
+{
+    ps2::HostAllocScope host_alloc;
+    ps2::status_set("Listing the disc");
+    std::vector<DiscFile> disc;
+    walk_disc("", &disc);
+    struct Job {
+        std::string name;
+        enum { MEMBER, SOUND, DISC } kind;
+        size_t index; // the member, or the disc file
+        std::vector<uint8_t> raw;  // deflated, or stored bytes
+        uint64_t size = 0;
+        uint32_t crc = 0;
+        bool deflated = false;
+    };
+    std::vector<Job> jobs;
+    for (size_t i = 0; i < disc.size(); i++) {
+        if (disc[i].path == "DATA/DATA.BIN") {
+            for (size_t m = 0; m < g_unpacked.size(); m++) {
+                jobs.push_back({ "DATA/" + g_unpacked[m].category + "/" + g_unpacked[m].name, Job::MEMBER, m, {} });
+            }
+            jobs.push_back({ "DATA/DATA.BIN", Job::DISC, SIZE_MAX, {} }); // (its members are the entries above; the file only has to be found)
+            continue;
+        }
+        jobs.push_back({ disc[i].path, disc[i].path == "DATA/SNDDATA.BIN" ? Job::SOUND : Job::DISC, i, {} });
+    }
+    std::atomic<size_t> next { 0 }, done { 0 };
+    std::atomic<int> differ { 0 }, failed { 0 };
+    fs::path repacked = tree / ".repacked";
+    auto work = [&] {
+        ps2::HostAllocScope host_alloc_thread;
+        for (size_t k; (k = next++) < jobs.size();) {
+            Job& j = jobs[k];
+            ps2::status_progress("Repacking", done.load() + 1, jobs.size(), j.name);
+            try {
+                std::vector<uint8_t> data;
+                if (j.kind == Job::MEMBER) {
+                    const Member& m = g_unpacked[j.index];
+                    std::vector<uint8_t> payload, member = read_disc(m.lsn, m.size);
+                    Json header;
+                    std::string why;
+                    if (!gunzip(member, &payload, &header, &why)) {
+                        throw std::runtime_error(why);
+                    }
+                    fs::path dir = tree / "DATA" / "DATA.BIN" / m.category / m.name;
+                    if (fs::is_directory(dir)) {
+                        data = ccs_pack(dir);
+                    }
+                    else {
+                        std::ifstream f(dir.string() + ".bin", std::ios::binary);
+                        data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    }
+                    if (data != payload) { // (the tools' round trip is exact: a difference is theirs)
+                        ps2_log("[assets] base: %s doesn't repack as the disc has it; the disc's is used", j.name.c_str());
+                        differ++;
+                    }
+                    // Kept gzipped as the disc has it (GNU gzip 1.2.4's bytes, which the tools don't
+                    // reproduce): the game reads and inflates it as it did the disc's. A member served
+                    // decompressed loads as many more sectors, each paced as the drive was.
+                    data = std::move(member);
+                    j.size = data.size();
+                    j.raw = std::move(data);
+                    done++;
+                    continue;
+                }
+                else if (j.kind == Job::SOUND) {
+                    std::vector<uint8_t> original = read_disc(disc[j.index].lsn, disc[j.index].size);
+                    if (pack_sound(tree, repacked) > 0) {
+                        std::ifstream f(repacked / "DATA" / "SNDDATA.BIN", std::ios::binary);
+                        data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    }
+                    if (data != original) {
+                        ps2_log("[assets] base: SNDDATA.BIN doesn't repack as the disc has it; the disc's is used");
+                        differ++;
+                        data = std::move(original);
+                    }
+                }
+                else if (j.index != SIZE_MAX) {
+                    if (incompressible(j.name)) {
+                        done++;
+                        continue; // (stored as the disc has it: read as it's written, one at a time)
+                    }
+                    data = read_disc(disc[j.index].lsn, disc[j.index].size);
+                }
+                j.size = data.size();
+                if (!incompressible(j.name) && !data.empty()) {
+                    uint32_t crc = 0;
+                    std::vector<uint8_t> z = ps2::zip_deflate(data, 6, &crc);
+                    if (!z.empty() && z.size() < data.size()) {
+                        j.raw = std::move(z);
+                        j.crc = crc;
+                        j.deflated = true;
+                    }
+                }
+                if (!j.deflated) {
+                    j.raw = std::move(data);
+                }
+            }
+            catch (const std::exception& e) {
+                ps2_log("[assets] base: %s: %s", j.name.c_str(), e.what());
+                failed++;
+            }
+            done++;
+        }
+    };
+    {
+        std::vector<std::thread> threads;
+        for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++) {
+            threads.emplace_back(work);
+        }
+        for (std::thread& t : threads) {
+            t.join();
+        }
+    }
+    if (failed) {
+        return 0;
+    }
+    fs::path tmp = out;
+    tmp += ".tmp";
+    ps2::ZipWriter zip;
+    if (!zip.open(tmp)) {
+        ps2_log("[assets] base: %s can't be written", tmp.u8string().c_str());
+        return 0;
+    }
+    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.name < b.name; });
+    Json info = Json::object();
+    info.set("format", 1);
+    info.set("disc", ps2::cdvd_boot_file());
+    info.set("files", static_cast<long long>(jobs.size()));
+    info.set("differ", differ.load());
+    std::string info_text = dumps(info);
+    bool ok = zip.add_stored("imoq-base.json", info_text.data(), info_text.size());
+    for (size_t k = 0; k < jobs.size() && ok; k++) {
+        ps2::status_progress("Writing the archive", k + 1, jobs.size(), jobs[k].name);
+        if (jobs[k].kind == Job::DISC && jobs[k].index != SIZE_MAX && incompressible(jobs[k].name)) {
+            jobs[k].raw = read_disc(disc[jobs[k].index].lsn, disc[jobs[k].index].size);
+        }
+        ok = jobs[k].deflated ? zip.add_deflated(jobs[k].name, jobs[k].raw, jobs[k].size, jobs[k].crc) : zip.add_stored(jobs[k].name, jobs[k].raw.data(), jobs[k].raw.size());
+        std::vector<uint8_t>().swap(jobs[k].raw);
+    }
+    ok = zip.finish() && ok;
+    // Read back before it replaces anything: every file there. (Closed before the rename: Windows
+    // won't rename an open file.)
+    if (ok) {
+        ps2::ZipReader check;
+        ok = check.open(tmp) && check.entries().size() == jobs.size() + 1;
+    }
+    std::error_code ec;
+    if (!ok) {
+        ps2_log("[assets] base: writing %s failed", tmp.u8string().c_str());
+        fs::remove(tmp, ec);
+        return 0;
+    }
+    fs::rename(tmp, out, ec);
+    if (ec) {
+        ps2_log("[assets] base: %s can't be renamed (%s)", out.u8string().c_str(), ec.message().c_str());
+        return 0;
+    }
+    ps2_log("[assets] base: %s written (%zu files; %d repacked differently, the disc's used)", out.u8string().c_str(), jobs.size(), differ.load());
+    return static_cast<int>(jobs.size());
 }
 
 } // namespace assets

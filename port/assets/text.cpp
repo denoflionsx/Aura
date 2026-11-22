@@ -10,6 +10,7 @@
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/status.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1520,6 +1521,7 @@ int unpack_fonts(const Elf& elf, const fs::path& out)
 // text.unpack: TEXT/<unit>.json for every unit. The count written.
 int unpack_text(const fs::path& out)
 {
+    ps2::status_set("Unpacking text, tables and fonts");
     ps2::HostAllocScope host_alloc;
     auto read_disc = [](const std::string& path, Bytes* b) {
         uint32_t lsn = 0, size = 0;

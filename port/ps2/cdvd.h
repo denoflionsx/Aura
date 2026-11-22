@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,6 +36,16 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size);
 // overlay file's sectors (past the disc's end, read from the file), false if there's none.
 bool cdvd_overlay_open(const std::string& dir);
 bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size);
+// A zip archive's files read as the disc's by path, over what's mounted before it (the base archive
+// first, then mods' archives). With one mounted the disc image isn't needed.
+bool cdvd_mount_archive(const std::filesystem::path& path);
+// The disc image or an archive is mounted.
+bool cdvd_mounted();
+// The disc image closed (after the base archive was built from it).
+void cdvd_close_iso();
+// The unpacked tree's edited members packed now (in parallel; Blender edits imported), so the game
+// doesn't wait on them as it reads. The count packed.
+int cdvd_overlay_prepare();
 // The overlay's folder ("" without one).
 std::string cdvd_overlay_dir();
 

@@ -545,7 +545,61 @@ before going on with the whole conversion.
    place). Checked: the common effects bank and the title music edited load from the appended
    sectors, the bytes stored in sound memory the Python tool's; every scenario unchanged without
    edits. A bank grown past what sound memory holds isn't caught.
-   Next: glTF.
+   *Stage 8 (Blender, glTF):* `gltf.py` in C++ (`port/assets/gltf.cpp`). `--blender PATH`
+   exports a CCS folder (or every one under PATH) to `<folder>/blender/<file>.gltf`, `.bin` and
+   `.basis.json`: a node per object at its rest pose, rigid, shadow and skinned meshes with
+   materials and embedded textures, shape keys, and an animation per `animations/*.json`. All
+   1,023 DATA.BIN folders export the Python tool's 3,069 files byte for byte, in 6.5 seconds. The
+   Python code's arithmetic is followed exactly: ints and floats kept apart (`-y` of an int 0 is 0,
+   of a float -0.0), and `sum()` as Python 3.12+ computes it (Neumaier's compensated summation,
+   which differs from a running total in the last digit). On Windows a few values differ in their
+   last digit from Linux, from the C library's `cos`/`sin` (Python on Windows differs likewise);
+   imports compare within tolerances, so it doesn't matter there. Importing (`gltf.import_`) runs
+   when a folder with a `blender/` folder is packed (`--pack`, the asset overlay at start-up or on
+   first use, STREAM members) and from `--blender-import PATH`: models whose triangles changed are
+   rebuilt (positions snapped to the 16-bit grid, triangles restripped; skinned vertices
+   re-weighted to two bones), shape keys, shadows, and object animation tracks whose motion moved
+   beyond the tolerances (resampled, step and cubic tracks included). Checked: exports imported
+   unedited rewrite nothing; seeded random edits over every folder (moved and deleted geometry,
+   Blender's two colour sets, reweighted skins, shape keys, moved mesh nodes, edited, resampled,
+   step and cubic tracks) make both tools rewrite the same 3,372 files, all 24,653 JSON files
+   identical afterwards; player models scaled in their glTFs draw larger in the town.
+   *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
+   movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
+   thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a
+   status box: the job, what it's working on with a count (`ps2::status_set`/`status_progress`),
+   and the time so far (`busy()` in `main.cpp`, `host::set_busy`, the overlay's box). Closing the
+   window lets the job finish, so no file is left half written, then exits. With `--assets`, edited
+   DATA.BIN members (Blender edits imported) are packed at start-up, in parallel, instead of
+   when the game first reads them, which had stalled the game mid-play with no message
+   (`cdvd_overlay_prepare`).
+   *The packed-member cache:* `<assets>/.cache/` keeps every member a launch packed (DATA.BIN
+   members, STREAM members gzipped, sound banks) under a key of its identity and its folder's file
+   names, sizes and times (as the Python tool's `stream.cache_key`; `port/assets/cache.cpp`), so a
+   launch repacks, and reimports from Blender, only what changed. The key is taken after a Blender
+   import, which rewrites the folder's JSON, so the next launch reuses it. Entries no launch used
+   are removed at the end of start-up. A tree with every folder exported for Blender (all 1,023
+   members count as edited) starts in 8.4 s with an empty cache and 1.9 s after; editing one
+   glTF repacks just that member.
+   *Packaging, part 1 (the base archive; the disc image read once):* the first launch builds
+   `base.zip` beside the executable (`--base PATH`) from the disc image behind the status screen:
+   DATA.BIN and the sound banks are unpacked into a temporary tree and repacked, each checked
+   against the disc (all 1,023 members and SNDDATA.BIN repack exactly; a member that didn't would
+   be logged), then every file of the disc goes into the zip by its path, DATA.BIN's members as
+   `DATA/<category>/<name>`, and the tree is deleted (`assets::write_base`, `ps2::ZipWriter`;
+   about a minute). Members stay gzipped as the disc has them (GNU gzip's bytes, which the tools
+   don't reproduce, so not rebuilt from the tree): served decompressed they'd load as about three
+   times the sectors, each paced as the drive was, which is slower and changes every scenario's
+   timing. Small files are deflated; STREAM, VOICE, the movies and SNDDATA.BIN are stored, so they
+   read in place. Later launches mount the archive (`cdvd_mount_archive`: entries get virtual
+   sectors on first use, stored ones read in place, deflated ones decompressed and kept within 256
+   MB) and never open the disc image; edited STREAM members and sound banks extend the archive's
+   files as they did the disc's. `--from-iso` runs from the disc as before (`tools/verify.py` uses
+   it unless given `--base`). Checked: every scenario run from the archive, with no disc image,
+   matches the disc's runs exactly; two builds give the same archive byte for byte. The tools
+   (`--unpack`, `--extract-data`) still read the disc.
+   Next: mods over the base (folders and archives, a load order), then GPU-level replay for 180 Hz,
+   or the disc timing's removal.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

@@ -1,0 +1,158 @@
+// The asset overlay's cache of packed members (<assets>/.cache/): a member's packed bytes kept under
+// a key of its folder's files (names, sizes, times; the decomp's stream.cache_key does the same), so
+// a launch repacks (and reimports from Blender) only what changed since the last. Files no launch
+// used are swept at the end of start-up.
+#include "assets/ccs.h"
+#include "assets/elf.h"
+
+#include "ps2/memory.h"
+#include "ps2/ps2_log.h"
+
+#include <algorithm>
+#include <fstream>
+#include <mutex>
+#include <set>
+
+namespace fs = std::filesystem;
+
+namespace assets {
+
+namespace {
+
+constexpr const char* VERSION = "1"; // (bump when packing changes what it writes)
+std::mutex g_mutex;
+fs::path g_root;
+std::set<std::string> g_used;
+int g_hits, g_misses;
+
+void mark_used(const std::string& name)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_used.insert(name);
+}
+
+} // namespace
+
+void cache_open(const fs::path& assets_dir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_root = assets_dir / ".cache";
+    g_used.clear();
+    g_hits = g_misses = 0;
+}
+
+std::string cache_key(const std::string& identity, const fs::path& path)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    std::vector<std::string> lines;
+    auto add = [&](const fs::path& p, const std::string& rel) {
+        uint64_t size = fs::file_size(p, ec);
+        long long time = static_cast<long long>(fs::last_write_time(p, ec).time_since_epoch().count());
+        lines.push_back(rel + '\0' + std::to_string(size) + '\0' + std::to_string(time) + '\n');
+    };
+    if (fs::is_directory(path, ec)) {
+        for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (it->is_regular_file(ec)) {
+                add(it->path(), fs::relative(it->path(), path, ec).generic_u8string());
+            }
+        }
+    }
+    else {
+        add(path, path.filename().u8string());
+    }
+    std::sort(lines.begin(), lines.end());
+    std::string all = std::string(VERSION) + '\0' + identity + '\n';
+    for (const std::string& l : lines) {
+        all += l;
+    }
+    return sha1_hex(reinterpret_cast<const uint8_t*>(all.data()), all.size());
+}
+
+std::optional<std::vector<uint8_t>> cache_get(const std::string& name)
+{
+    ps2::HostAllocScope host_alloc;
+    fs::path root;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        root = g_root;
+    }
+    if (root.empty()) {
+        return std::nullopt;
+    }
+    std::ifstream f(root / name, std::ios::binary);
+    if (!f) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_misses++;
+        return std::nullopt;
+    }
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    mark_used(name);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_hits++;
+    return bytes;
+}
+
+void cache_put(const std::string& name, const std::vector<uint8_t>& bytes)
+{
+    ps2::HostAllocScope host_alloc;
+    fs::path root;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        root = g_root;
+    }
+    if (root.empty()) {
+        return;
+    }
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    // Written aside, then renamed: a launch closed mid-write leaves no torn entry.
+    fs::path tmp = root / (name + ".tmp");
+    {
+        std::ofstream f(tmp, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!f) {
+            fs::remove(tmp, ec);
+            return;
+        }
+    }
+    fs::rename(tmp, root / name, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return;
+    }
+    mark_used(name);
+}
+
+std::vector<uint8_t> ccs_pack_cached(const fs::path& dir, const std::string& identity)
+{
+    std::string name = "ccs-" + cache_key(identity, dir) + ".bin";
+    if (auto hit = cache_get(name)) {
+        return *hit;
+    }
+    std::vector<uint8_t> bytes = ccs_pack(dir); // (Blender's edits imported first: the folder may change)
+    cache_put("ccs-" + cache_key(identity, dir) + ".bin", bytes);
+    return bytes;
+}
+
+int cache_sweep()
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_root.empty()) {
+        return 0;
+    }
+    std::error_code ec;
+    int removed = 0;
+    for (auto it = fs::directory_iterator(g_root, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        if (it->is_regular_file(ec) && !g_used.count(it->path().filename().u8string())) {
+            fs::remove(it->path(), ec);
+            removed++;
+        }
+    }
+    ps2_log("[assets] cache: %d packed members reused, %d packed again, %d stale entries removed", g_hits, g_misses, removed);
+    return removed;
+}
+
+} // namespace assets

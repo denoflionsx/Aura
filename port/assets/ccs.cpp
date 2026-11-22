@@ -2,6 +2,8 @@
 // so a tree written here is the Python tool's.
 #include "assets/ccs.h"
 
+#include "ps2/ps2_log.h"
+
 #include "assets/json.h"
 
 #include <algorithm>
@@ -2148,6 +2150,29 @@ std::string posix(const fs::path& rel)
 
 } // namespace
 
+Bytes animation_bytes(const Json& animation)
+{
+    return animation_encode(animation);
+}
+
+std::set<int> png_alpha_values(const fs::path& path)
+{
+    PngImage img = png_read(path);
+    std::set<int> out;
+    if (img.indexed) {
+        std::set<uint8_t> used(img.pixels.begin(), img.pixels.end());
+        for (uint8_t i : used) {
+            out.insert(img.palette.at(i)[3]);
+        }
+    }
+    else {
+        for (size_t i = 3; i < img.pixels.size(); i += 4) {
+            out.insert(img.pixels[i]);
+        }
+    }
+    return out;
+}
+
 void write_png_indexed(const fs::path& path, int w, int h, const Bytes& indices, const std::vector<std::array<uint8_t, 4>>& palette)
 {
     png_write_indexed(path, w, h, indices, palette);
@@ -2469,6 +2494,11 @@ void ccs_unpack(const Bytes& data, const fs::path& directory)
 
 Bytes ccs_pack(const fs::path& directory)
 {
+    if (fs::is_directory(directory / "blender")) { // (archive.pack_member: Blender's edits first)
+        for (const std::string& path : gltf_import(directory)) {
+            ps2_log("[assets] %s: rebuilt from Blender", (directory / fs::u8path(path)).u8string().c_str());
+        }
+    }
     Json manifest = parse(read_text(directory / "ccs.json"));
     Bytes other = fs::exists(directory / "other.bin") ? read_file(directory / "other.bin") : Bytes();
     std::map<int64_t, std::vector<std::array<uint8_t, 4>>> clut_colours;

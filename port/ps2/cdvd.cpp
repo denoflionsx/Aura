@@ -6,6 +6,8 @@
 #include "ps2/clock.h"
 #include "ps2/memory.h"
 #include "ps2/cdvd.h"
+#include "ps2/status.h"
+#include "ps2/zip.h"
 #include "ps2/kernel.h"
 
 #include "ps2/ps2_log.h"
@@ -22,6 +24,8 @@
 #include <fstream>
 #include <filesystem>
 #include <map>
+#include <atomic>
+#include <thread>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -52,7 +56,15 @@ struct Virt {
     std::FILE* f = nullptr; // (opened at its first read, kept)
     std::shared_ptr<std::vector<uint8_t>> mem = nullptr; // (or its bytes: a member packed from an unpacked tree)
     uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
+    std::shared_ptr<ps2::ZipReader> zip = nullptr; // (or an archive's entry: stored ones read in place, deflated ones
+    const ps2::ZipReader::Entry* entry = nullptr; //  decompressed into `mem` at first use, dropped when memory is short)
+    uint64_t used = 0;
 };
+// The mounted archives (the base built from the disc on first launch, then mods' archives): files
+// by path, the last mounted first. With them the disc image isn't opened at all.
+std::vector<std::shared_ptr<ps2::ZipReader>> g_archives;
+uint64_t g_zip_mem = 0, g_use_clock = 0;
+constexpr uint64_t kZipMemBudget = 256ull << 20; // (decompressed archive entries kept in memory)
 // An unpacked tree in the overlay (the decomp's asset tools' layout, port/assets/): DATA.BIN's
 // members as folders, DATA/DATA.BIN/<category>/<name>/ (or <name>.bin). A member edited since the
 // tree was written (a file in its folder newer than DATA/DATA.BIN.json, which unpacking writes
@@ -87,7 +99,63 @@ uint32_t place_locked(uint32_t bytes)
     return lsn;
 }
 
-// An unpacked tree's member (g_tree) that was edited: packed (once) and given sectors.
+#ifdef IMOQ_HAVE_ASSETS
+// Whether an unpacked tree's member was edited since the tree was written (a file in its folder,
+// or its .bin, newer than DATA/DATA.BIN.json).
+bool member_edited(const std::filesystem::path& src)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (fs::is_directory(src, ec)) {
+        for (auto it = fs::recursive_directory_iterator(src, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (it->is_regular_file(ec) && it->last_write_time(ec) > g_tree_time) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return fs::last_write_time(src, ec) > g_tree_time;
+}
+
+// An edited member's bytes (a folder packed, Blender's edits imported first; or its .bin); null
+// when it doesn't pack. No lock held: packing takes a while.
+std::shared_ptr<std::vector<uint8_t>> member_bytes(const std::string& key, const std::filesystem::path& src)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    auto bytes = std::make_shared<std::vector<uint8_t>>();
+    try {
+        if (fs::is_directory(src, ec)) {
+            auto t0 = std::chrono::steady_clock::now();
+            *bytes = assets::ccs_pack_cached(src, "data:" + key); // (unchanged since a launch packed it: from <assets>/.cache)
+            ps2_log("[cdvd] overlay: %s packed (%zu bytes, %.0f ms) for %s", src.string().c_str(), bytes->size(),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), key.c_str());
+        }
+        else {
+            std::ifstream in(src, std::ios::binary);
+            bytes->assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            ps2_log("[cdvd] overlay: %s for %s", src.string().c_str(), key.c_str());
+        }
+    }
+    catch (const std::exception& e) {
+        ps2_log("[cdvd] overlay: %s doesn't pack (%s): the disc's is used", src.string().c_str(), e.what());
+        return nullptr;
+    }
+    return bytes;
+}
+
+void place_member_locked(const std::string& key, const std::filesystem::path& src, std::shared_ptr<std::vector<uint8_t>> bytes)
+{
+    Virt nv { place_locked(static_cast<uint32_t>(bytes->size())), static_cast<uint32_t>((bytes->size() + kSectorSize - 1) / kSectorSize),
+        static_cast<uint32_t>(bytes->size()), src.string() };
+    nv.mem = std::move(bytes);
+    g_virt.push_back(nv);
+    g_virt_by[key] = g_virt.size() - 1;
+}
+#endif
+
+// An unpacked tree's member (g_tree) that was edited: packed (once: cdvd_overlay_prepare packs
+// them all at start-up) and given sectors.
 bool tree_locked(const std::string& key, uint32_t* lsn, uint32_t* size)
 {
 #ifdef IMOQ_HAVE_ASSETS
@@ -97,45 +165,17 @@ bool tree_locked(const std::string& key, uint32_t* lsn, uint32_t* size)
     }
     auto v = g_virt_by.find(key);
     if (v == g_virt_by.end()) {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        const fs::path& src = t->second;
-        bool edited = false;
-        if (fs::is_directory(src, ec)) {
-            for (auto it = fs::recursive_directory_iterator(src, ec); !ec && it != fs::recursive_directory_iterator() && !edited; it.increment(ec)) {
-                edited = it->is_regular_file(ec) && it->last_write_time(ec) > g_tree_time;
-            }
-        }
-        else {
-            edited = fs::last_write_time(src, ec) > g_tree_time;
-        }
-        if (!edited) {
+        const std::filesystem::path src = t->second;
+        if (!member_edited(src)) {
             return false; // (as unpacked: the disc's member)
         }
-        auto bytes = std::make_shared<std::vector<uint8_t>>();
-        try {
-            if (fs::is_directory(src, ec)) {
-                auto t0 = std::chrono::steady_clock::now();
-                *bytes = assets::ccs_pack(src);
-                ps2_log("[cdvd] overlay: %s packed (%zu bytes, %.0f ms) for %s", src.string().c_str(), bytes->size(),
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), key.c_str());
-            }
-            else {
-                std::ifstream in(src, std::ios::binary);
-                bytes->assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                ps2_log("[cdvd] overlay: %s for %s", src.string().c_str(), key.c_str());
-            }
-        }
-        catch (const std::exception& e) {
-            ps2_log("[cdvd] overlay: %s doesn't pack (%s): the disc's is used", src.string().c_str(), e.what());
+        auto bytes = member_bytes(key, src);
+        if (!bytes) {
             g_tree.erase(t);
             return false;
         }
-        Virt nv { place_locked(static_cast<uint32_t>(bytes->size())), static_cast<uint32_t>((bytes->size() + kSectorSize - 1) / kSectorSize),
-            static_cast<uint32_t>(bytes->size()), src.string() };
-        nv.mem = bytes;
-        g_virt.push_back(nv);
-        v = g_virt_by.emplace(key, g_virt.size() - 1).first;
+        place_member_locked(key, src, bytes);
+        v = g_virt_by.find(key);
     }
     *lsn = g_virt[v->second].lsn;
     *size = g_virt[v->second].size;
@@ -149,54 +189,72 @@ bool tree_locked(const std::string& key, uint32_t* lsn, uint32_t* size)
 }
 
 // The overlay file at `rel` given sectors (first use) and where they are; false if there's none.
-bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
+// A mounted archive's entry at `key`, given sectors at its first use.
+bool archive_locked(const std::string& key, uint32_t* lsn, uint32_t* size)
 {
-    if (g_overlay.empty()) {
-        return false;
-    }
-    std::string key = lower_path(rel);
-    auto f = g_files.find(key);
-    if (f == g_files.end()) {
-        auto placed = g_virt_by.find(key);
-        if (placed != g_virt_by.end() && g_virt[placed->second].disc_sectors) {
-            *lsn = g_virt[placed->second].lsn; // (an extended disc file)
-            *size = g_virt[placed->second].size;
-            return true;
-        }
-        return tree_locked(key, lsn, size);
-    }
     auto v = g_virt_by.find(key);
-    if (v == g_virt_by.end()) {
-        std::error_code ec;
-        uint64_t bytes = std::filesystem::file_size(f->second, ec);
-        if (ec || bytes > 0xFFFFFFFFull) {
-            return false;
-        }
-        if (!g_virt_next) {
-            g_virt_next = (std::max<uint32_t>(g_sector_count, 1) + 0xFFFF) & ~0xFFFFu; // (a round number past the disc)
-        }
-        Virt nv { g_virt_next, static_cast<uint32_t>((bytes + kSectorSize - 1) / kSectorSize), static_cast<uint32_t>(bytes), f->second };
-        g_virt_next += std::max<uint32_t>(nv.sectors, 1) + 16;
-        g_virt.push_back(nv);
-        v = g_virt_by.emplace(key, g_virt.size() - 1).first;
-        ps2_log("[cdvd] overlay: %s for %s", f->second.c_str(), key.c_str());
+    if (v != g_virt_by.end() && g_virt[v->second].zip) {
+        *lsn = g_virt[v->second].lsn;
+        *size = g_virt[v->second].size;
+        return true;
     }
-    *lsn = g_virt[v->second].lsn;
-    *size = g_virt[v->second].size;
-    return true;
+    for (auto a = g_archives.rbegin(); a != g_archives.rend(); ++a) {
+        const ps2::ZipReader::Entry* e = (*a)->find(key);
+        if (!e || e->size > 0xFFFFFFFFull) {
+            continue;
+        }
+        uint32_t bytes = static_cast<uint32_t>(e->size);
+        Virt nv { place_locked(bytes), (bytes + kSectorSize - 1) / kSectorSize, bytes, (*a)->path().u8string() + ":" + e->name };
+        nv.zip = *a;
+        nv.entry = e;
+        g_virt.push_back(nv);
+        g_virt_by[key] = g_virt.size() - 1;
+        *lsn = nv.lsn;
+        *size = nv.size;
+        return true;
+    }
+    return false;
 }
 
-bool read_iso_sector(uint32_t lsn, uint8_t* to)
+// The file at `rel` from the overlay folder, an extended file, an edited member of the unpacked
+// tree, or a mounted archive (sectors given at first use); false if none has it (the disc's then).
+bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
 {
-#ifdef _WIN32
-    if (_fseeki64(g_iso, static_cast<long long>(lsn) * kSectorSize, SEEK_SET) != 0) {
-#else
-    if (fseeko(g_iso, static_cast<off_t>(lsn) * kSectorSize, SEEK_SET) != 0) {
-#endif
-        return false;
+    std::string key = lower_path(rel);
+    if (!g_overlay.empty()) {
+        auto f = g_files.find(key);
+        if (f != g_files.end()) {
+            auto v = g_virt_by.find(key);
+            if (v == g_virt_by.end()) {
+                std::error_code ec;
+                uint64_t bytes = std::filesystem::file_size(f->second, ec);
+                if (ec || bytes > 0xFFFFFFFFull) {
+                    return false;
+                }
+                Virt nv { place_locked(static_cast<uint32_t>(bytes)), static_cast<uint32_t>((bytes + kSectorSize - 1) / kSectorSize), static_cast<uint32_t>(bytes),
+                    f->second };
+                g_virt.push_back(nv);
+                v = g_virt_by.emplace(key, g_virt.size() - 1).first;
+                ps2_log("[cdvd] overlay: %s for %s", f->second.c_str(), key.c_str());
+            }
+            *lsn = g_virt[v->second].lsn;
+            *size = g_virt[v->second].size;
+            return true;
+        }
     }
-    return std::fread(to, 1, kSectorSize, g_iso) == kSectorSize;
+    auto placed = g_virt_by.find(key);
+    if (placed != g_virt_by.end() && g_virt[placed->second].disc_sectors) {
+        *lsn = g_virt[placed->second].lsn; // (an extended disc file)
+        *size = g_virt[placed->second].size;
+        return true;
+    }
+    if (!g_overlay.empty() && tree_locked(key, lsn, size)) {
+        return true;
+    }
+    return archive_locked(key, lsn, size);
 }
+
+bool read_locked(uint32_t lsn, uint32_t count, void* dst);
 
 // Sectors past the disc from the overlay's files (zeros where none is).
 bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
@@ -212,13 +270,43 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
         uint64_t from = static_cast<uint64_t>(first - v.lsn) * kSectorSize;
         uint64_t bytes = std::min<uint64_t>(static_cast<uint64_t>(last - first) * kSectorSize, v.size - from);
         Virt& w = const_cast<Virt&>(v);
+        if (w.zip && !w.entry->deflated) {
+            if (!w.zip->read(*w.entry, from, static_cast<size_t>(bytes), out + static_cast<size_t>(first - lsn) * kSectorSize)) {
+                return false;
+            }
+            continue;
+        }
+        if (w.zip && !w.mem) {
+            // Decompressed whole, kept while memory allows (the least recently read dropped first).
+            auto bytes_mem = std::make_shared<std::vector<uint8_t>>();
+            if (!w.zip->extract(*w.entry, bytes_mem.get())) {
+                ps2_log("[cdvd] %s doesn't decompress", w.path.c_str());
+                return false;
+            }
+            g_zip_mem += bytes_mem->size();
+            w.mem = bytes_mem;
+            while (g_zip_mem > kZipMemBudget) {
+                Virt* oldest = nullptr;
+                for (Virt& o : g_virt) {
+                    if (o.zip && o.mem && &o != &w && (!oldest || o.used < oldest->used)) {
+                        oldest = &o;
+                    }
+                }
+                if (!oldest) {
+                    break;
+                }
+                g_zip_mem -= oldest->mem->size();
+                oldest->mem.reset();
+            }
+        }
+        w.used = ++g_use_clock;
         if (w.disc_sectors) {
             // The disc's own sectors, then the appended bytes.
             for (uint32_t s = first; s < last; s++) {
                 uint32_t rel = s - v.lsn;
                 uint8_t* to = out + static_cast<size_t>(s - lsn) * kSectorSize;
                 if (rel < w.disc_sectors) {
-                    if (!g_iso || !read_iso_sector(w.disc_lsn + rel, to)) {
+                    if (!read_locked(w.disc_lsn + rel, 1, to)) { // (the disc's, or an archive's, sectors)
                         return false;
                     }
                 }
@@ -369,6 +457,35 @@ bool cdvd_open(const std::string& iso_path)
     g_root_size = le32(root + 10);
     ps2_log("[cdvd] opened %s (%u sectors)", iso_path.c_str(), g_sector_count);
     return true;
+}
+
+bool cdvd_mount_archive(const std::filesystem::path& path)
+{
+    ps2::HostAllocScope host_alloc;
+    auto zip = std::make_shared<ps2::ZipReader>();
+    if (!zip->open(path)) {
+        ps2_log("[cdvd] %s isn't a readable zip archive", path.u8string().c_str());
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ps2_log("[cdvd] mounted %s (%zu files)", path.u8string().c_str(), zip->entries().size());
+    g_archives.push_back(zip);
+    return true;
+}
+
+bool cdvd_mounted()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_iso || !g_archives.empty();
+}
+
+void cdvd_close_iso()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_iso) {
+        std::fclose(g_iso);
+        g_iso = nullptr;
+    }
 }
 
 bool cdvd_read_sectors(uint32_t lsn, uint32_t count, void* dst)
@@ -605,6 +722,10 @@ bool cdvd_overlay_open(const std::string& dir)
     g_overlay = dir;
     g_files.clear();
     for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_directory(ec) && it->path().filename() == ".cache") {
+            it.disable_recursion_pending(); // (the packed-member cache: not game files)
+            continue;
+        }
         if (it->is_regular_file(ec)) {
             std::string rel = std::filesystem::relative(it->path(), dir, ec).generic_string();
             g_files[lower_path(rel)] = it->path().string();
@@ -640,6 +761,85 @@ bool cdvd_overlay_open(const std::string& dir)
     }
     ps2_log("[cdvd] overlay %s: %zu files, %zu members of an unpacked tree", dir.c_str(), g_files.size(), g_tree.size());
     return true;
+}
+
+int cdvd_overlay_prepare()
+{
+#ifdef IMOQ_HAVE_ASSETS
+    ps2::HostAllocScope host_alloc;
+    std::vector<std::pair<std::string, std::filesystem::path>> members;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (const auto& [key, src] : g_tree) {
+            if (!g_virt_by.count(key)) {
+                members.push_back({ key, src });
+            }
+        }
+    }
+    if (members.empty()) {
+        return 0;
+    }
+    // Which were edited (a look at every file of the tree), then those packed, in parallel.
+    std::atomic<size_t> next { 0 }, looked { 0 };
+    std::vector<char> edited(members.size(), 0);
+    unsigned n = std::max(1u, std::thread::hardware_concurrency());
+    auto run = [&](auto&& work) {
+        std::vector<std::thread> threads;
+        for (unsigned t = 0; t < n; t++) {
+            threads.emplace_back([&] {
+                ps2::HostAllocScope host_alloc_thread;
+                work();
+            });
+        }
+        for (std::thread& t : threads) {
+            t.join();
+        }
+    };
+    run([&] {
+        for (size_t i; (i = next++) < members.size();) {
+            edited[i] = member_edited(members[i].second);
+            size_t d = ++looked;
+            if (d % 32 == 0 || d == members.size()) {
+                ps2::status_progress("Looking for edited game files", d, members.size());
+            }
+        }
+    });
+    std::vector<size_t> todo;
+    for (size_t i = 0; i < members.size(); i++) {
+        if (edited[i]) {
+            todo.push_back(i);
+        }
+    }
+    std::vector<std::shared_ptr<std::vector<uint8_t>>> packed(members.size());
+    next = 0;
+    std::atomic<size_t> done { 0 };
+    run([&] {
+        for (size_t k; (k = next++) < todo.size();) {
+            size_t i = todo[k];
+            std::filesystem::path src = members[i].second;
+            ps2::status_progress(std::filesystem::is_directory(src / "blender") ? "Importing Blender edits and packing" : "Packing edited files",
+                done.load() + 1, todo.size(), src.parent_path().filename().u8string() + "/" + src.filename().u8string());
+            packed[i] = member_bytes(members[i].first, src);
+            done++;
+        }
+    });
+    int count = 0;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (size_t i : todo) {
+        if (!packed[i]) {
+            g_tree.erase(members[i].first);
+            continue;
+        }
+        if (!g_virt_by.count(members[i].first)) {
+            place_member_locked(members[i].first, members[i].second, packed[i]);
+            count++;
+        }
+    }
+    ps2_log("[cdvd] overlay: %d edited members packed at start-up", count);
+    return count;
+#else
+    return 0;
+#endif
 }
 
 bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size)

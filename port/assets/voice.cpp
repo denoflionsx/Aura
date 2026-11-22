@@ -9,6 +9,7 @@
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/status.h"
 
 #include <algorithm>
 #include <cstring>
@@ -220,6 +221,7 @@ std::string hex(const Bytes& b, size_t from, size_t to)
 // voice.unpack: the voice banks into DIR/VOICE/ and DIR/VOICE_E/. The count of banks written.
 int unpack_voice(const fs::path& out)
 {
+    ps2::status_set("Unpacking voice banks");
     ps2::HostAllocScope host_alloc;
     Bytes exe;
     Elf elf;

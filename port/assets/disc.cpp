@@ -8,6 +8,7 @@
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/status.h"
 
 #include <algorithm>
 #include <cstring>
@@ -62,6 +63,7 @@ bool copy_disc_file(const std::string& rel, const fs::path& to)
 // The pass-through files and the image layout into DIR. The count of files written.
 int unpack_disc_rest(const fs::path& out)
 {
+    ps2::status_set("Copying the rest of the disc");
     ps2::HostAllocScope host_alloc;
     int done = 0;
     // PASSTHROUGH: copied as they are.

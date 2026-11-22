@@ -9,6 +9,7 @@
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/status.h"
 
 #include <algorithm>
 #include <atomic>
@@ -870,6 +871,7 @@ int unpack_sound(const fs::path& out)
     auto work = [&] {
         ps2::HostAllocScope host_alloc_thread;
         for (size_t i; (i = next++) < banks.size();) {
+            ps2::status_progress("Unpacking sound banks", i + 1, banks.size(), names[i]);
             try {
                 unpack_bank(banks[i], root / names[i]);
                 done++;
@@ -1332,6 +1334,7 @@ int pack_sound(const fs::path& src, const fs::path& out)
     auto work = [&] {
         ps2::HostAllocScope host_alloc_thread;
         for (size_t i; (i = next++) < names.size();) {
+            ps2::status_progress("Packing sound banks", i + 1, names.size(), names[i]);
             try {
                 size_t h, b;
                 std::vector<size_t> q;
@@ -1394,10 +1397,28 @@ int patch_sound(const fs::path& dir)
         if (!edited) {
             continue;
         }
+        ps2::status_progress("Packing an edited sound bank", 0, 0, name);
         Moved m;
         Bytes bank;
         try {
-            bank = pack_bank(folder, &m.header, &m.sequences, &m.body);
+            std::string identity = "sound:" + name;
+            if (auto hit = cache_get("sound-" + cache_key(identity, folder) + ".bin")) {
+                bank = std::move(*hit);
+                std::vector<Bank> parts = split(bank); // (the sizes, from the cached bank itself)
+                if (parts.size() != 1) {
+                    throw std::runtime_error("a cached bank doesn't read");
+                }
+                m.header = parts[0].header.size();
+                m.body = parts[0].body.size();
+                m.sequences.clear();
+                for (const Bytes& q : parts[0].sequences) {
+                    m.sequences.push_back(q.size());
+                }
+            }
+            else {
+                bank = pack_bank(folder, &m.header, &m.sequences, &m.body);
+                cache_put("sound-" + cache_key(identity, folder) + ".bin", bank);
+            }
         }
         catch (const std::exception& e) {
             ps2_log("[assets] SNDDATA/%s doesn't pack (%s): the disc's is used", name.c_str(), e.what());

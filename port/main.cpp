@@ -24,6 +24,9 @@ extern "C" double g_syncv_ms;
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/movie.h"
+#include "ps2/status.h"
+#include "ps2/dynlib.h"
+#include "ps2/cdvd.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
@@ -33,6 +36,7 @@ extern "C" double g_syncv_ms;
 #include <chrono>
 #include <utility>
 #include <atomic>
+#include <filesystem>
 #include <cstdio>
 #include <cstdlib>
 #include <atomic>
@@ -62,12 +66,16 @@ extern "C" int PC_AssetsUnpack(const char* dir);
 
 struct Args {
     std::string iso;
+    std::string base;      // the game data archive (--base; default base.zip beside the executable)
+    bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
     long frames = -1; // stop after N frames (automated runs)
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
     std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
+    std::string blender; // CCS folders exported to glTF for Blender (--blender PATH)
+    bool blender_import = false; // or what Blender saved over them imported (--blender-import PATH)
     std::string import_saves, export_saves; // move the saves in or out and exit
     std::string extract_movies; // write the disc's movies there and exit (--extract-movies)
     host::Options host;
@@ -77,7 +85,9 @@ void usage(const char* exe)
 {
     std::fprintf(stderr,
         "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--gpu-scale N]\n"
-        "  --iso PATH     disc image (default: $IMOQ_ISO, then game.iso)\n"
+        "  --iso PATH     disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base archive\n"
+        "  --base PATH    the game data archive (default: base.zip beside the executable; built from the disc when missing)\n"
+        "  --from-iso     run from the disc image itself, without the archive\n"
         "  --frames N     exit after N frames\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan), builtin, or gpu (the SDL_GPU\n"
@@ -89,6 +99,9 @@ void usage(const char* exe)
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
         "  --unpack DIR        the game data as editable files (the decomp's tools/assets layout: DIR/DATA/DATA.BIN/...) and exit\n"
         "  --pack SRC OUT      an unpacked tree packed for the asset overlay (OUT/DATA/<category>/<name>; use --assets OUT) and exit\n"
+        "  --blender PATH      a CCS folder of an unpacked tree (or every one under PATH) exported to <folder>/blender/ as glTF and exit;\n"
+        "                      packing (and --assets) imports what Blender saved over it\n"
+        "  --blender-import PATH  what Blender saved in PATH's blender/ folders imported into its JSON (as packing does) and exit\n"
         "  --extract-movies DIR write the disc's movies to DIR/PSS/<NAME>.mkv, as they are, and exit\n"
         "                      (with --assets DIR they play from there; replace them with any MKV/WebM/MP4)\n"
         "  --import-saves FILE copy the game's saves from a PCSX2 memory card (.ps2), a .psu or a\n"
@@ -124,7 +137,17 @@ bool parse(int argc, char** argv, Args& args)
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
-        if (a == "--iso") {
+        if (a == "--from-iso") {
+            args.from_iso = true;
+        }
+        else if (a == "--base") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.base = v;
+        }
+        else if (a == "--iso") {
             const char* v = value();
             if (!v) {
                 return false;
@@ -177,6 +200,14 @@ bool parse(int argc, char** argv, Args& args)
             }
             args.pack_src = v;
             args.pack_out = w;
+        }
+        else if (a == "--blender" || a == "--blender-import") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.blender = v;
+            args.blender_import = a == "--blender-import";
         }
         else if (a == "--unpack") {
             const char* v = value();
@@ -316,6 +347,40 @@ bool parse(int argc, char** argv, Args& args)
     return true;
 }
 
+// A long job (unpacking, packing, importing) on a worker thread while this thread keeps the window
+// responding and shows a status box: the title and what the job says it's doing (ps2::status_set).
+// Closing the window meanwhile lets the job finish (its files stay whole) and then exits.
+template <class F> int busy(const std::string& title, F work)
+{
+    std::atomic<bool> done { false };
+    int result = 0;
+    ps2::status_set("");
+    std::thread worker([&] {
+        ps2::HostAllocScope host_alloc;
+        result = work();
+        done = true;
+    });
+    host::set_busy(title);
+    bool closing = false;
+    while (!done) {
+        if (!host::pump_events() && !closing) {
+            closing = true;
+            host::set_busy(title + " (closing when this finishes)");
+        }
+        host::present_status();
+        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    }
+    worker.join();
+    host::set_busy("");
+    ps2::status_set("");
+    if (closing) {
+        host::shutdown();
+        std::fflush(nullptr);
+        std::_Exit(0);
+    }
+    return result;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -352,62 +417,180 @@ int main(int argc, char** argv)
     if (!args.import_saves.empty() || !args.export_saves.empty()) {
         return !args.import_saves.empty() ? ps2::import_saves(args.import_saves) : ps2::export_saves(args.export_saves);
     }
-#ifdef IMOQ_HAVE_ASSETS
-    if (!args.pack_src.empty()) { // (no disc, no window)
-        int n = assets::pack_data_bin(args.pack_src, args.pack_out);
-        ps2_log("[host] packed %d DATA.BIN entries into %s", n, args.pack_out.c_str());
-        if (int banks = assets::pack_sound(args.pack_src, args.pack_out)) {
-            ps2_log("[host] packed %d sound banks into %s/DATA/SNDDATA.BIN", banks, args.pack_out.c_str());
-        }
-        return n > 0 ? 0 : 1;
-    }
-#endif
-    if (!args.extract_movies.empty()) { // (before the host: no window for it)
-        return ps2::cdvd_open(args.iso) ? ps2::movie::extract(args.extract_movies) : 1;
-    }
     if (!host::init(args.host)) {
         return 1;
     }
     ps2_log("[host] backend: %s", host::name());
-    ps2::memory_init();
+    ps2::memory_init(); // (before any events are pumped: they reach the pads)
+#ifdef IMOQ_HAVE_ASSETS
+    if (!args.pack_src.empty()) { // (no disc)
+        int n = busy("Packing the game data", [&] {
+            int n = assets::pack_data_bin(args.pack_src, args.pack_out);
+            ps2_log("[host] packed %d DATA.BIN entries into %s", n, args.pack_out.c_str());
+            ps2::status_set("Packing the sound banks");
+            if (int banks = assets::pack_sound(args.pack_src, args.pack_out)) {
+                ps2_log("[host] packed %d sound banks into %s/DATA/SNDDATA.BIN", banks, args.pack_out.c_str());
+            }
+            return n;
+        });
+        host::shutdown();
+        return n > 0 ? 0 : 1;
+    }
+    if (!args.blender.empty()) { // (no disc)
+        int failed_count = busy(args.blender_import ? "Importing Blender edits" : "Exporting for Blender", [&] {
+            ps2::status_set("Finding the CCS folders in " + args.blender);
+            std::filesystem::path root = std::filesystem::u8path(args.blender);
+            std::vector<std::filesystem::path> folders;
+            if (std::filesystem::exists(root / "ccs.json")) {
+                folders.push_back(root);
+            }
+            else {
+                std::error_code ec;
+                for (auto it = std::filesystem::recursive_directory_iterator(root, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                    if (it->path().filename() == "ccs.json" && (!args.blender_import || std::filesystem::is_directory(it->path().parent_path() / "blender"))) {
+                        folders.push_back(it->path().parent_path());
+                    }
+                }
+                std::sort(folders.begin(), folders.end());
+            }
+            std::atomic<size_t> next { 0 };
+            std::atomic<int> meshes { 0 }, failed { 0 };
+            auto work = [&] {
+                ps2::HostAllocScope host_alloc;
+                for (size_t i; (i = next++) < folders.size();) {
+                    ps2::status_progress(args.blender_import ? "Importing" : "Exporting", i + 1, folders.size(), folders[i].parent_path().filename().u8string() + "/" + folders[i].filename().u8string());
+                    try {
+                        if (args.blender_import) {
+                            for (const std::string& path : assets::gltf_import(folders[i])) {
+                                ps2_log("[assets] %s: rebuilt from Blender", (folders[i] / std::filesystem::u8path(path)).u8string().c_str());
+                                meshes++;
+                            }
+                        }
+                        else {
+                            meshes += assets::gltf_export(folders[i]);
+                        }
+                    }
+                    catch (const std::exception& e) {
+                        ps2_log("[assets] %s: %s", folders[i].u8string().c_str(), e.what());
+                        failed++;
+                    }
+                }
+            };
+            std::vector<std::thread> threads;
+            for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++) {
+                threads.emplace_back(work);
+            }
+            for (std::thread& t : threads) {
+                t.join();
+            }
+            if (args.blender_import) {
+                ps2_log("[host] %zu CCS folders imported from Blender (%d files rewritten, %d failed)", folders.size(), meshes.load(), failed.load());
+            }
+            else {
+                ps2_log("[host] %zu CCS folders exported for Blender (%d meshes, %d failed)", folders.size(), meshes.load(), failed.load());
+            }
+            return failed.load();
+        });
+        host::shutdown();
+        return failed_count ? 1 : 0;
+    }
+#endif
+    if (!args.extract_movies.empty()) {
+        int r = busy("Extracting the movies", [&] { return ps2::cdvd_open(args.iso) ? ps2::movie::extract(args.extract_movies) : 1; });
+        host::shutdown();
+        return r;
+    }
     if (std::getenv("IMOQ_VIF_SELFTEST")) {
         return ps2::vif::unpack_selftest() ? 1 : 0;
     }
     if (args.assets.empty() && std::getenv("IMOQ_ASSETS")) {
         args.assets = std::getenv("IMOQ_ASSETS");
     }
-    bool disc = ps2::cdvd_open(args.iso);
-    if (disc && !args.assets.empty()) {
-        ps2::cdvd_overlay_open(args.assets);
-#ifdef IMOQ_HAVE_ASSETS
-        assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
-        assets::patch_streams(args.assets); // (edited cutscene members: appended, their table entries moved)
-        assets::patch_sound(args.assets); // (edited sound banks: likewise)
+    bool disc = false;
+    std::string setup_error; // (why there's no game data, shown to the player)
+    if (args.from_iso || !args.unpack.empty() || !args.extract_data.empty()) {
+        disc = ps2::cdvd_open(args.iso); // (the tools read the disc itself)
+    }
+    else {
+        // The game data comes from the base archive; the disc image is read once, to build it.
+        std::filesystem::path base = args.base.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "base.zip" : std::filesystem::u8path(args.base);
+        if (!std::filesystem::exists(base)) {
+#if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
+            if (ps2::cdvd_open(args.iso)) {
+                busy("Setting up the game data (first launch)", [&] {
+                    std::filesystem::path tree = base.parent_path() / "base-build.tmp";
+                    std::error_code ec;
+                    std::filesystem::remove_all(tree, ec);
+                    ps2::status_set("Unpacking DATA.BIN");
+                    int n = PC_AssetsUnpack(tree.u8string().c_str());
+                    int b = assets::unpack_sound(tree);
+                    int files = n > 0 && b > 0 ? assets::write_base(tree, base) : 0;
+                    ps2::status_set("Removing the unpacked files");
+                    std::filesystem::remove_all(tree, ec);
+                    return files;
+                });
+                ps2::cdvd_close_iso();
+                if (!std::filesystem::exists(base)) {
+                    setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why.";
+                }
+            }
+            else {
+                setup_error = "The first launch builds the game data from your disc image, and none was found at " + args.iso
+                    + ".\n\nPass --iso PATH or set IMOQ_ISO to your disc image.";
+            }
 #endif
+        }
+        disc = std::filesystem::exists(base) && ps2::cdvd_mount_archive(base);
+        if (!disc && setup_error.empty()) {
+            setup_error = base.u8string() + " couldn't be read. Delete it to have it built again from the disc image.";
+        }
+    }
+    if (disc && !args.assets.empty()) {
+        busy("Loading your edited game files", [&] {
+            ps2::status_set("Reading " + args.assets);
+#ifdef IMOQ_HAVE_ASSETS
+            assets::cache_open(args.assets); // (members packed by an earlier launch, unchanged since, are reused)
+#endif
+            ps2::cdvd_overlay_open(args.assets);
+#ifdef IMOQ_HAVE_ASSETS
+            ps2::cdvd_overlay_prepare(); // (edited DATA.BIN members packed now, not as the game reads them)
+            ps2::status_set("Applying edited text and tables");
+            assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
+            ps2::status_set("Looking for edited cutscenes");
+            assets::patch_streams(args.assets); // (edited cutscene members: appended, their table entries moved)
+            ps2::status_set("Looking for edited sound banks");
+            assets::patch_sound(args.assets); // (edited sound banks: likewise)
+            assets::cache_sweep();
+#endif
+            return 0;
+        });
     }
 #ifdef IMOQ_BUILD_GAME
     if (disc && !args.unpack.empty()) {
-        int n = PC_AssetsUnpack(args.unpack.c_str());
-        ps2_log("[host] unpacked %d DATA.BIN entries into %s", n, args.unpack.c_str());
+        int n = busy("Unpacking the game data", [&] {
+            int n = PC_AssetsUnpack(args.unpack.c_str());
+            ps2_log("[host] unpacked %d DATA.BIN entries into %s", n, args.unpack.c_str());
 #ifdef IMOQ_HAVE_ASSETS
-        int b = assets::unpack_sound(args.unpack);
-        ps2_log("[host] unpacked %d sound banks", b);
-        int v = assets::unpack_voice(args.unpack);
-        ps2_log("[host] unpacked %d voice banks", v);
-        int t = assets::unpack_text(args.unpack);
-        ps2_log("[host] unpacked %d text units", t);
-        int r = assets::unpack_disc_rest(args.unpack);
-        ps2_log("[host] wrote %d pass-through files and the image layout", r);
-        if (!std::getenv("IMOQ_UNPACK_NO_STREAM")) {
-            int s = assets::unpack_stream(args.unpack);
-            ps2_log("[host] unpacked %d STREAM members", s);
-        }
+            int b = assets::unpack_sound(args.unpack);
+            ps2_log("[host] unpacked %d sound banks", b);
+            int v = assets::unpack_voice(args.unpack);
+            ps2_log("[host] unpacked %d voice banks", v);
+            int t = assets::unpack_text(args.unpack);
+            ps2_log("[host] unpacked %d text units", t);
+            int r = assets::unpack_disc_rest(args.unpack);
+            ps2_log("[host] wrote %d pass-through files and the image layout", r);
+            if (!std::getenv("IMOQ_UNPACK_NO_STREAM")) {
+                int s = assets::unpack_stream(args.unpack);
+                ps2_log("[host] unpacked %d STREAM members", s);
+            }
 #endif
+            return n;
+        });
         host::shutdown();
         return n > 0 ? 0 : 1;
     }
     if (disc && !args.extract_data.empty()) {
-        int n = PC_ExtractData(args.extract_data.c_str());
+        int n = busy("Extracting DATA.BIN", [&] { return PC_ExtractData(args.extract_data.c_str()); });
         ps2_log("[host] wrote %d DATA.BIN entries to %s", n, args.extract_data.c_str());
         host::shutdown();
         return n > 0 ? 0 : 1;
@@ -415,7 +598,11 @@ int main(int argc, char** argv)
 #endif
     if (!disc) {
 #ifdef IMOQ_BUILD_GAME
-        ps2_log("[host] the game needs your disc image: pass --iso or set IMOQ_ISO");
+        if (setup_error.empty()) {
+            setup_error = "The disc image wasn't found at " + args.iso + ". Pass --iso PATH or set IMOQ_ISO.";
+        }
+        ps2_log("[host] %s", setup_error.c_str());
+        host::show_error("IMOQ", setup_error);
         host::shutdown();
         return 1;
 #endif

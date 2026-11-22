@@ -36,6 +36,16 @@ void present_until(std::chrono::steady_clock::time_point deadline);
 // The window's title (main.cpp: the game's name, port/games.cpp, and online which copy it is).
 void set_title(const std::string& title);
 
+// A long job is running (title non-empty): the window shows a status box with the title and what
+// the job is doing now (ps2::status_get), until set_busy(""). Drawn by the next present.
+void set_busy(const std::string& title);
+// Shows the status box over a black screen, without counting as a frame (screenshot and dump
+// numbering stays the game's). Headless: nothing.
+void present_status();
+// An error the player has to see before the game closes: a message box over the window (headless:
+// the log only).
+void show_error(const std::string& title, const std::string& message);
+
 // Platform name for logs.
 const char* name();
 

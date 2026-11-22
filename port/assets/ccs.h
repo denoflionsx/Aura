@@ -8,6 +8,8 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,40 @@ int pack_sound(const std::filesystem::path& src, const std::filesystem::path& ou
 // The asset overlay's edited sound banks (sound.cpp): each packed and appended to an extended copy
 // of SNDDATA.BIN, snddtbl's entries pointed at it. The count of banks.
 int patch_sound(const std::filesystem::path& dir);
+
+class Json;
+
+// animation.encode: an animations/*.json as its chunk payload (ccs.cpp).
+std::vector<uint8_t> animation_bytes(const Json& animation);
+
+// The alpha values a PNG's pixels use (png.read: through its palette when indexed).
+std::set<int> png_alpha_values(const std::filesystem::path& path);
+
+// gltf.export: DIR/blender/<file>.gltf, .bin and .basis.json for a CCS folder (gltf.cpp). The count
+// of meshes.
+int gltf_export(const std::filesystem::path& dir);
+
+// gltf.import_: the models/*.json and animations/*.json whose geometry or motion in DIR/blender/
+// differs, rewritten. Their paths, relative to DIR.
+std::vector<std::string> gltf_import(const std::filesystem::path& dir);
+
+// The asset overlay's cache of packed members, <assets>/.cache (cache.cpp): opened per launch; an
+// entry's key is its identity and its folder's (or file's) names, sizes and times; entries no
+// launch used are removed by cache_sweep (at the end of start-up).
+void cache_open(const std::filesystem::path& assets_dir);
+std::string cache_key(const std::string& identity, const std::filesystem::path& path);
+std::optional<std::vector<uint8_t>> cache_get(const std::string& name);
+void cache_put(const std::string& name, const std::vector<uint8_t>& bytes);
+int cache_sweep();
+// ccs_pack through the cache (Blender's edits imported only when something changed).
+std::vector<uint8_t> ccs_pack_cached(const std::filesystem::path& dir, const std::string& identity);
+
+// The base archive (packaging): every file of the disc as the game reads it, DATA.BIN's members
+// as DATA/<category>/<name> (gzipped as the disc has them, once their unpacked folders repack to
+// the same bytes), packed from the unpacked tree at `tree` (DATA.BIN, with
+// PC_AssetsUnpack, and the sound banks unpacked there just before) and checked against the disc,
+// the rest as the disc has them. Written to `out` (through a temporary file). The count of files.
+int write_base(const std::filesystem::path& tree, const std::filesystem::path& out);
 
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);

@@ -8,6 +8,7 @@
 #include "ps2/ps2.h"
 #include "ps2/vu.h"
 #include "ps2/perf.h"
+#include "ps2/status.h"
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -40,6 +41,8 @@ bool g_visible;          // performance window (menu: Debug)
 bool g_controls_visible; // controller window (menu: Game)
 bool g_party_visible;    // party member window (menu: Debug)
 bool g_warp_visible;     // debug warp window (menu: Debug)
+std::string g_busy;      // a long job's title (set_busy): its status box is shown
+Clock::time_point g_busy_since;
 
 // The counters at one moment.
 struct Snapshot {
@@ -579,6 +582,33 @@ void event(const SDL_Event& e)
     ImGui_ImplSDL3_ProcessEvent(&e);
 }
 
+void set_busy(const std::string& title)
+{
+    if (title != g_busy && !title.empty() && g_busy.empty()) {
+        g_busy_since = Clock::now();
+    }
+    g_busy = title;
+}
+
+void draw_busy()
+{
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(vp->WorkSize.x * 0.6f, 0), ImVec2(vp->WorkSize.x * 0.9f, vp->WorkSize.y));
+    ImGui::Begin("##busy", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoNav);
+    ImGui::SetWindowFontScale(std::max(1.0f, vp->WorkSize.y / 600.0f)); // (readable at any window size)
+    double elapsed = std::chrono::duration<double>(Clock::now() - g_busy_since).count();
+    int secs = static_cast<int>(elapsed);
+    static const char* const SPIN[] = { "|", "/", "-", "\\" };
+    ImGui::Text("%s  %s", g_busy.c_str(), SPIN[static_cast<int>(elapsed * 4) % 4]);
+    ImGui::Separator();
+    std::string status = ps2::status_get();
+    ImGui::TextWrapped("%s", status.empty() ? "Starting..." : status.c_str());
+    ImGui::TextDisabled("%d:%02d", secs / 60, secs % 60);
+    ImGui::End();
+}
+
 void frame()
 {
     if (!g_ready) {
@@ -598,7 +628,7 @@ void frame()
     push(g_parse_busy, static_cast<float>(g_rates.parse_busy_pct));
     CoopLabel coop = coop_label();
     static bool shown; // a window was drawn last frame
-    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text) {
+    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text && g_busy.empty()) {
         shown = false;
         g_drawn = false;
         return;
@@ -626,6 +656,9 @@ void frame()
     ImGui::NewFrame();
     if (coop.text) {
         draw_coop_label(coop);
+    }
+    if (!g_busy.empty()) {
+        draw_busy();
     }
     if (g_menu_visible) {
         draw_menu();

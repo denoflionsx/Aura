@@ -515,6 +515,24 @@ void set_title(const std::string& title)
     g_title = title; // shown by the next present (update_title)
 }
 
+void set_busy(const std::string& title)
+{
+    overlay::set_busy(title);
+}
+
+void show_error(const std::string& title, const std::string& message)
+{
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), g_window);
+}
+
+void present_status()
+{
+    static const std::vector<uint32_t> black(640 * 448, 0xFF000000u);
+    long frame = g_frame;
+    present(black.data(), 640, 448);
+    g_frame = frame;
+}
+
 const char* name()
 {
     return "sdl3";

@@ -11,6 +11,7 @@
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/status.h"
 
 #include <algorithm>
 #include <atomic>
@@ -248,6 +249,7 @@ int unpack_stream(const fs::path& out)
                 std::vector<uint8_t> payload;
                 for (size_t j; (j = next++) < jobs.size();) {
                     const StreamMember& m = list[jobs[j].index];
+                    ps2::status_progress("Unpacking cutscenes", j + 1, jobs.size(), jobs[j].to.filename().u8string());
                     size_t used;
                     try {
                         if (!inflate_at(data, m.start, &payload, &used)) {
@@ -369,27 +371,42 @@ int patch_streams(const fs::path& dir)
                 continue;
             }
             fs::path src = root / fs::u8path(source);
-            std::vector<uint8_t> payload;
-            try {
-                if (fs::is_directory(src, ec)) {
-                    payload = ccs_pack(src);
-                }
-                else {
-                    std::ifstream f(src.string() + ".bin", std::ios::binary);
-                    payload.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-                }
+            ps2::status_progress("Packing an edited cutscene", 0, 0, source);
+            // Cached gzipped (the header's fields are the manifest's: part of the key).
+            fs::path keyed = fs::is_directory(src, ec) ? src : fs::path(src.string() + ".bin");
+            std::string identity = "stream:" + source + ":" + e.at("gzip").dump();
+            std::vector<uint8_t> member;
+            size_t payload_size = 0;
+            if (auto hit = cache_get("stream-" + cache_key(identity, keyed) + ".gz"); hit && hit->size() >= 4) {
+                member = std::move(*hit);
+                const uint8_t* t = &member[member.size() - 4];
+                payload_size = static_cast<size_t>(t[0] | t[1] << 8 | t[2] << 16 | static_cast<uint32_t>(t[3]) << 24); // (ISIZE)
             }
-            catch (const std::exception& ex) {
-                ps2_log("[assets] STREAM/%s doesn't pack (%s): the disc's is used", source.c_str(), ex.what());
-                continue;
+            else {
+                std::vector<uint8_t> payload;
+                try {
+                    if (fs::is_directory(src, ec)) {
+                        payload = ccs_pack(src);
+                    }
+                    else {
+                        std::ifstream f(src.string() + ".bin", std::ios::binary);
+                        payload.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    }
+                }
+                catch (const std::exception& ex) {
+                    ps2_log("[assets] STREAM/%s doesn't pack (%s): the disc's is used", source.c_str(), ex.what());
+                    continue;
+                }
+                member = gzip_member(payload, e.at("gzip"));
+                payload_size = payload.size();
+                cache_put("stream-" + cache_key(identity, keyed) + ".gz", member);
             }
-            std::vector<uint8_t> member = gzip_member(payload, e.at("gzip"));
             int64_t offset = static_cast<int64_t>(end + tail->size());
-            moved[{ file, e.at("offset").as_int() }] = { offset, static_cast<int64_t>(member.size()), static_cast<int64_t>(payload.size()) };
+            moved[{ file, e.at("offset").as_int() }] = { offset, static_cast<int64_t>(member.size()), static_cast<int64_t>(payload_size) };
             tail->insert(tail->end(), member.begin(), member.end());
             tail->resize((tail->size() + SECTOR - 1) / SECTOR * SECTOR, 0xFF);
             count++;
-            ps2_log("[assets] STREAM/%s: packed (%zu bytes) for %s", source.c_str(), payload.size(), file.c_str());
+            ps2_log("[assets] STREAM/%s: packed (%zu bytes) for %s", source.c_str(), payload_size, file.c_str());
         }
         if (!tail->empty()) {
             ps2::cdvd_overlay_extend("STREAM/" + file, lsn, size, tail);

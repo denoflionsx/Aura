@@ -1,0 +1,66 @@
+// Zip archives for the game's packaged data (docs/modernization.md, milestone 7 packaging): the
+// base archive built from the disc on first launch, and mods' archives over it. Read with random
+// access: a stored entry is read in place, a deflated one decompressed whole (by the caller, once).
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace ps2 {
+
+class ZipReader {
+public:
+    struct Entry {
+        std::string name; // as stored (UTF-8, '/' separated)
+        uint64_t data = 0, compressed = 0, size = 0; // the data's offset in the archive, its sizes
+        uint32_t index = 0;
+        bool deflated = false;
+    };
+    ~ZipReader();
+    bool open(const std::filesystem::path& path);
+    const std::vector<Entry>& entries() const { return m_entries; }
+    // An entry by path, any case ("data/town/x.ccs"); null when none.
+    const Entry* find(const std::string& lower_path) const;
+    // Bytes of a stored entry, in place.
+    bool read(const Entry& e, uint64_t from, size_t n, void* dst);
+    // A whole entry, decompressed.
+    bool extract(const Entry& e, std::vector<uint8_t>* out);
+    const std::filesystem::path& path() const { return m_path; }
+
+private:
+    std::filesystem::path m_path;
+    std::FILE* m_file = nullptr;
+    uint64_t m_file_size = 0;
+    void* m_zip = nullptr; // mz_zip_archive
+    std::vector<Entry> m_entries;
+    std::map<std::string, size_t> m_by_path;
+    std::mutex m_mutex;
+};
+
+class ZipWriter {
+public:
+    ~ZipWriter();
+    bool open(const std::filesystem::path& path);
+    // Raw deflate data (raw_deflate) of `size` bytes with CRC-32 `crc`, or stored bytes.
+    bool add_deflated(const std::string& name, const std::vector<uint8_t>& raw_deflate, uint64_t size, uint32_t crc);
+    bool add_stored(const std::string& name, const void* data, size_t size);
+    bool finish();
+
+private:
+    std::FILE* m_file = nullptr;
+    void* m_zip = nullptr;
+    bool m_open = false;
+};
+
+// Deflates bytes (raw deflate, for ZipWriter::add_deflated) and gives their CRC-32.
+std::vector<uint8_t> zip_deflate(const std::vector<uint8_t>& data, int level, uint32_t* crc);
+
+// fopen with a UTF-8 path on every platform.
+std::FILE* open_file(const std::filesystem::path& path, const char* mode);
+
+} // namespace ps2

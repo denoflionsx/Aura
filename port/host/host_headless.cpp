@@ -136,6 +136,18 @@ void present(const uint32_t* pixels, int width, int height)
     g_frame++;
 }
 
+void set_busy(const std::string&)
+{
+}
+
+void present_status()
+{
+}
+
+void show_error(const std::string&, const std::string&)
+{
+}
+
 void set_title(const std::string&)
 {
 }

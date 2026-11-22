@@ -5,6 +5,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <string>
+
 namespace host::overlay {
 
 void init(SDL_Window* window, SDL_Renderer* renderer);
@@ -19,6 +21,10 @@ bool wants_pointer();
 
 // Feeds an SDL event to the overlay (F1 toggles it).
 void event(const SDL_Event& e);
+
+// A long job's status box (host::set_busy): the title, what it's doing (ps2::status_get) and the
+// time so far; an empty title hides it.
+void set_busy(const std::string& title);
 
 // Samples the counters and, when the overlay is shown, draws it. Call once per presented
 // frame, after the game picture is drawn and before SDL_RenderPresent (or render_gpu).
