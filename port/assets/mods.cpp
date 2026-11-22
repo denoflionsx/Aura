@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <mutex>
 #include <set>
 
 namespace fs = std::filesystem;
@@ -97,12 +98,19 @@ bool editable_archive(const ps2::ZipReader& zip, std::string* prefix)
 fs::path unzipped(const fs::path& archive, const fs::path& cache, const ps2::ZipReader& zip_in, const std::string& prefix)
 {
     std::string key = cache_key("unzip:" + archive.u8string(), archive).substr(0, 16);
-    fs::path dir = cache / ("mod-" + archive.stem().u8string() + "-" + key);
+    std::string name = "mod-" + archive.stem().u8string() + "-" + key;
+    fs::path dir = cache / fs::u8path(name);
+    cache_mark_used(name);
     std::error_code ec;
     if (fs::exists(dir / ".complete", ec)) {
         return dir;
     }
+    // Unpacked aside and renamed into place whole: a launch closed (or a disk filled) partway leaves
+    // nothing that looks complete.
+    fs::path final_dir = dir;
+    dir = cache / fs::u8path(name + ".tmp");
     fs::remove_all(dir, ec);
+    fs::remove_all(final_dir, ec);
     ps2::ZipReader& zip = const_cast<ps2::ZipReader&>(zip_in);
     for (const auto& e : zip.entries()) { // (every name checked before anything is written)
         if (e.name.size() > prefix.size()) {
@@ -121,17 +129,71 @@ fs::path unzipped(const fs::path& archive, const fs::path& cache, const ps2::Zip
             throw std::runtime_error(e.name + " doesn't extract");
         }
         fs::create_directories(to.parent_path(), ec);
-        std::ofstream(to, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        std::ofstream f(to, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        f.close();
+        if (!f) {
+            fs::remove_all(dir, ec);
+            throw std::runtime_error(to.u8string() + " can't be written (disk full, or the path too long?)");
+        }
     }
-    std::ofstream(dir / ".complete") << archive.u8string() << '\n';
-    return dir;
+    {
+        std::ofstream done(dir / ".complete");
+        done << archive.u8string() << '\n';
+        done.close();
+        if (!done) {
+            fs::remove_all(dir, ec);
+            throw std::runtime_error("the unpacked copy can't be finished");
+        }
+    }
+    fs::rename(dir, final_dir, ec);
+    if (ec) {
+        fs::remove_all(dir, ec);
+        throw std::runtime_error("the unpacked copy can't be put in place (" + ec.message() + ")");
+    }
+    return final_dir;
 }
 
 // The mods in load order.
 // Every mod in the folder, in load order, with whether it's on (load_order.txt: listed ones in its
 // order, "-name" off; unlisted ones after, by name, on). Writes the file listing them when missing.
+std::mutex g_order_mutex; // (start-up and the Mods window both read, and may write, load_order.txt)
+
+// A load_order.txt line for a mod: "-" before one that's off, "+" before an on one whose name
+// starts with '-', '#' or '+' (so it reads back as itself).
+std::string order_line(const std::string& name, bool on)
+{
+    if (!on) {
+        return "-" + name;
+    }
+    return !name.empty() && (name[0] == '-' || name[0] == '#' || name[0] == '+') ? "+" + name : name;
+}
+
+bool write_order(const fs::path& list, const std::vector<std::pair<std::string, bool>>& mods)
+{
+    fs::path tmp = list;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp);
+        out << "# The mods, one per line (a folder or a .zip in this folder); later lines are loaded over earlier ones.\n"
+               "# Start a line with - to leave that mod out (and with + for a mod whose name starts with -, # or +).\n"
+               "# Mods not listed load after these, by name.\n";
+        for (const auto& [name, on] : mods) {
+            out << order_line(name, on) << '\n';
+        }
+        out.close();
+        if (!out) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    fs::rename(tmp, list, ec);
+    return !ec;
+}
+
 std::vector<std::pair<fs::path, bool>> ordered_mods(const fs::path& mods)
 {
+    std::lock_guard<std::mutex> lock(g_order_mutex);
     std::error_code ec;
     std::map<std::string, fs::path> found; // lower-case name -> path
     for (const auto& e : fs::directory_iterator(mods, ec)) {
@@ -148,12 +210,11 @@ std::vector<std::pair<fs::path, bool>> ordered_mods(const fs::path& mods)
     fs::path list = mods / "load_order.txt";
     std::ifstream in(list);
     if (!in && !found.empty()) {
-        std::ofstream out(list);
-        out << "# The mods, one per line (a folder or a .zip in this folder); later lines are loaded over earlier ones.\n"
-               "# Start a line with - to leave that mod out. Mods not listed load after these, by name.\n";
+        std::vector<std::pair<std::string, bool>> all;
         for (const auto& [k, p] : found) {
-            out << p.filename().u8string() << '\n';
+            all.push_back({ p.filename().u8string(), true });
         }
+        write_order(list, all);
     }
     for (std::string line; std::getline(in, line);) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
@@ -165,7 +226,8 @@ std::vector<std::pair<fs::path, bool>> ordered_mods(const fs::path& mods)
         }
         line = line.substr(start);
         bool off = line[0] == '-';
-        std::string name = lower(off ? line.substr(1) : line);
+        bool plus = line[0] == '+';
+        std::string name = lower(off || plus ? line.substr(1) : line);
         auto it = found.find(name);
         if (it == found.end()) {
             if (!off) {
@@ -206,7 +268,19 @@ Json read_json_file(const fs::path& p)
 
 // streams.json or SNDDATA.json for mods' edits: the asset overlay's when it has one, else made from
 // the mounted game data (once per base) into the cache.
-std::optional<Json> manifest(const char* which, const fs::path& assets_dir, const fs::path& cache, const std::string& base_id)
+// What the indexes are made from as the layers give them (a mod may replace one): taken before any
+// patching extends those files.
+std::string manifest_sources(const std::string& base_id)
+{
+    std::string id = base_id;
+    for (const char* f : { "\\STREAM\\STR1.BIN;1", "\\STREAM\\STR1E.BIN;1", "\\STREAM\\STRCMN.BIN;1", "\\STREAM\\STRCMNE.BIN;1", "\\DATA\\SNDDATA.BIN;1" }) {
+        id += "|" + ps2::cdvd_source(f);
+    }
+    id += "|" + ps2::cdvd_source(("\\" + ps2::cdvd_boot_file() + ";1").c_str());
+    return id;
+}
+
+std::optional<Json> manifest(const char* which, const fs::path& assets_dir, const fs::path& cache, const std::string& sources)
 {
     bool streams = std::string(which) == "streams";
     fs::path rel = streams ? fs::path("STREAM") / "streams.json" : fs::path("DATA") / "SNDDATA" / "SNDDATA.json";
@@ -214,7 +288,10 @@ std::optional<Json> manifest(const char* which, const fs::path& assets_dir, cons
     if (!assets_dir.empty() && fs::exists(assets_dir / rel, ec)) {
         return read_json_file(assets_dir / rel);
     }
-    fs::path dir = cache / ("manifests-" + sha1_hex(reinterpret_cast<const uint8_t*>(base_id.data()), base_id.size()).substr(0, 16));
+    const std::string& id = sources;
+    std::string name = "manifests-" + sha1_hex(reinterpret_cast<const uint8_t*>(id.data()), id.size()).substr(0, 16);
+    cache_mark_used(name);
+    fs::path dir = cache / name;
     if (!fs::exists(dir / rel, ec)) {
         ps2::status_set(streams ? "Indexing the cutscenes (once)" : "Indexing the sound banks (once)");
         if (streams) {
@@ -235,7 +312,13 @@ std::optional<Json> manifest(const char* which, const fs::path& assets_dir, cons
 namespace {
 Edits g_edits;
 fs::path g_mods;
-std::vector<std::string> g_loaded; // (the mods this session mounted, in order)
+std::vector<std::string> g_loaded; // (the mods this session mounted, in order; g_loaded_mutex)
+std::mutex g_loaded_mutex;         // (the overlay's Mods window reads it while start-up mounts them)
+void loaded_add(const std::string& name)
+{
+    std::lock_guard<std::mutex> lock(g_loaded_mutex);
+    g_loaded.push_back(name);
+}
 } // namespace
 
 int mods_mount(const fs::path& mods)
@@ -244,7 +327,10 @@ int mods_mount(const fs::path& mods)
     std::error_code ec;
     g_edits = {};
     g_mods = mods;
-    g_loaded.clear();
+    {
+        std::lock_guard<std::mutex> lock(g_loaded_mutex);
+        g_loaded.clear();
+    }
     if (!fs::is_directory(mods, ec)) {
         return 0;
     }
@@ -265,7 +351,7 @@ int mods_mount(const fs::path& mods)
                 zip.reset();
                 if (ps2::cdvd_mount_archive(mod)) {
                     ps2_log("[mods] %s (packed files)", mod.filename().u8string().c_str());
-                    g_loaded.push_back(mod.filename().u8string());
+                    loaded_add(mod.filename().u8string());
                     count++;
                 }
                 continue;
@@ -281,7 +367,7 @@ int mods_mount(const fs::path& mods)
         if (ps2::cdvd_add_mod_folder(folder)) {
             folder_edits(folder, &edits);
             ps2_log("[mods] %s", mod.filename().u8string().c_str());
-            g_loaded.push_back(mod.filename().u8string());
+            loaded_add(mod.filename().u8string());
             count++;
         }
     }
@@ -294,12 +380,13 @@ int mods_patch(const fs::path& assets_dir, const std::string& base_id)
     const Edits& edits = g_edits;
     fs::path cache = g_mods / ".cache";
     int count = static_cast<int>(edits.text.size() + edits.streams.size() + edits.banks.size());
+    const std::string sources = edits.streams.empty() && edits.banks.empty() ? std::string() : manifest_sources(base_id);
     if (!edits.text.empty()) {
         ps2::status_set("Applying the mods' text and tables");
         patch_text_with(edits.text);
     }
     if (!edits.streams.empty()) {
-        if (auto m = manifest("streams", assets_dir, cache, base_id)) {
+        if (auto m = manifest("streams", assets_dir, cache, sources)) {
             patch_streams_with(*m, edits.streams);
         }
         else {
@@ -307,7 +394,7 @@ int mods_patch(const fs::path& assets_dir, const std::string& base_id)
         }
     }
     if (!edits.banks.empty()) {
-        if (auto m = manifest("sound", assets_dir, cache, base_id)) {
+        if (auto m = manifest("sound", assets_dir, cache, sources)) {
             patch_sound_with(*m, edits.banks);
         }
         else {
@@ -588,6 +675,7 @@ std::vector<ModEntry> mods_list()
 
 std::vector<std::string> mods_loaded()
 {
+    std::lock_guard<std::mutex> lock(g_loaded_mutex);
     return g_loaded;
 }
 
@@ -597,21 +685,12 @@ bool mods_save(const std::vector<ModEntry>& mods)
     if (g_folder.empty()) {
         return false;
     }
-    fs::path list = g_folder / "load_order.txt", tmp = g_folder / "load_order.txt.tmp";
-    {
-        std::ofstream out(tmp);
-        out << "# The mods, one per line (a folder or a .zip in this folder); later lines are loaded over earlier ones.\n"
-               "# Start a line with - to leave that mod out. Mods not listed load after these, by name.\n";
-        for (const ModEntry& m : mods) {
-            out << (m.enabled ? "" : "-") << m.name << '\n';
-        }
-        if (!out) {
-            return false;
-        }
+    std::vector<std::pair<std::string, bool>> all;
+    for (const ModEntry& m : mods) {
+        all.push_back({ m.name, m.enabled });
     }
-    std::error_code ec;
-    fs::rename(tmp, list, ec);
-    return !ec;
+    std::lock_guard<std::mutex> lock(g_order_mutex);
+    return write_order(g_folder / "load_order.txt", all);
 }
 
 } // namespace assets

@@ -125,6 +125,11 @@ void cache_put(const std::string& name, const std::vector<uint8_t>& bytes)
     mark_used(name);
 }
 
+void cache_mark_used(const std::string& name)
+{
+    mark_used(name);
+}
+
 std::vector<uint8_t> ccs_pack_cached(const fs::path& dir, const std::string& identity)
 {
     std::string name = "ccs-" + cache_key(identity, dir) + ".bin";
@@ -145,11 +150,16 @@ int cache_sweep()
     }
     std::error_code ec;
     int removed = 0;
+    std::vector<fs::path> stale;
     for (auto it = fs::directory_iterator(g_root, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-        if (it->is_regular_file(ec) && !g_used.count(it->path().filename().u8string())) {
-            fs::remove(it->path(), ec);
-            removed++;
+        if (!g_used.count(it->path().filename().u8string())) {
+            stale.push_back(it->path()); // (packed members; unpacked mod archives and indexes no launch used)
         }
+    }
+    for (const fs::path& p : stale) {
+        std::error_code rec;
+        fs::remove_all(p, rec);
+        removed += rec ? 0 : 1;
     }
     ps2_log("[assets] cache: %d packed members reused, %d packed again, %d stale entries removed", g_hits, g_misses, removed);
     return removed;

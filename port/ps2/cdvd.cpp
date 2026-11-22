@@ -464,6 +464,18 @@ bool cdvd_mount_archive(const std::filesystem::path& path)
     return true;
 }
 
+std::string cdvd_source(const char* path)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    uint32_t lsn = 0, size = 0;
+    if (overlay_locked(path, &lsn, &size)) {
+        auto v = g_virt_by.find(lower_path(path));
+        return (v != g_virt_by.end() ? g_virt[v->second].path : std::string("?")) + ":" + std::to_string(size);
+    }
+    return g_iso ? "disc" : "";
+}
+
 bool cdvd_iso_open()
 {
     std::lock_guard<std::mutex> lock(g_mutex);

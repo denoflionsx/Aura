@@ -88,6 +88,8 @@ std::string cache_key(const std::string& identity, const std::filesystem::path& 
 std::optional<std::vector<uint8_t>> cache_get(const std::string& name);
 void cache_put(const std::string& name, const std::vector<uint8_t>& bytes);
 int cache_sweep();
+// A file or folder in the cache this launch used (mods.cpp: unpacked archives, indexes): kept by the sweep.
+void cache_mark_used(const std::string& name);
 // ccs_pack through the cache (Blender's edits imported only when something changed).
 std::vector<uint8_t> ccs_pack_cached(const std::filesystem::path& dir, const std::string& identity);
 
