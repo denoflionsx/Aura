@@ -136,6 +136,10 @@ void publish_display();
 // IMOQ_INTERP_DUMP's writing on or off (port/main.cpp turns it on at IMOQ_INTERP_DUMP_AFTER's game
 // frame, a buffer swap count, for tools/interp_studio.py; on from the start without it).
 void set_interp_dump(bool on);
+// Around --interp's replays of a frame (gs.cpp interp_finish): what they draw into the targets is
+// put back as it was after (each target copied aside the first time the replay touches it).
+void replay_begin();
+void replay_end();
 // The show time of the frames composed next (steady clock, ns; 0: due at once): an interpolated
 // group spreads its frames over the game frame's time (milestone 4). The display's refresh rate
 // (the host's; how many frames between two are worth drawing).

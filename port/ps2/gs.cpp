@@ -31,6 +31,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <map>
+#include <set>
 #include <memory>
 #include <condition_variable>
 #include <thread>
@@ -4288,10 +4289,7 @@ bool interp_hidden(const char* what)
 }
 bool g_ip_no_alts; // (IMOQ_INTERP_COMPARE's second drawing: no record meshes)
 bool g_ip_twice_pass; // (IMOQ_INTERP_COMPARE=twice: the second drawing, the same)
-// The frame buffers hold a frame between (the replays draw into the game's own targets) and the
-// game hasn't drawn since: a stalled display's snapshot (vsync) would show that instead of the
-// frame the game drew, so none is taken then.
-bool g_target_replayed;
+
 
 void interp_finish()
 {
@@ -4489,6 +4487,11 @@ void interp_finish()
             // IMOQ_INTERP_COMPARE (debugging, with IMOQ_INTERP_DUMP): each frame between drawn a
             // second time with the records' meshes left out (their strips blended in screen space
             // instead), dumped right after it, to see what the records draw differently.
+            // What the replays draw is put back after (gpu::replay_begin/end: the targets; here GS
+            // memory, which a read-back of the GPU's pages during a replay can write).
+            gpu::replay_begin();
+            static std::vector<uint32_t> vram_saved;
+            vram_saved.assign(g_vram, g_vram + kVramBytes / 4);
             static const bool compare = std::getenv("IMOQ_INTERP_COMPARE") != nullptr;
             static const bool twice = compare && std::string(std::getenv("IMOQ_INTERP_COMPARE")) == "twice"; // (the same drawing again: does it depend on what's left in the targets?)
             for (int f = 1; f <= k * (compare ? 2 : 1); f++) {
@@ -4555,7 +4558,17 @@ void interp_finish()
                 }
             }
             g_ip_no_alts = false;
-            g_target_replayed = true;
+            gpu::replay_end();
+            // GS memory back, and its pages that differed marked written (what was decoded from
+            // them during the replays isn't current).
+            for (uint32_t pg = 0; pg < kPages; pg++) {
+                uint32_t* now = g_vram + pg * (8192 / 4);
+                const uint32_t* was = vram_saved.data() + pg * (8192 / 4);
+                if (std::memcmp(now, was, 8192) != 0) {
+                    std::memcpy(now, was, 8192);
+                    g_page_gen[pg]++;
+                }
+            }
         }
         end.load();
         if (++g_ip.frames % 60 == 0) {
@@ -4597,6 +4610,7 @@ void hmesh_draw(const ParseCmd& c, float t)
     if (c.data.size() < (hq + h.n * vq) * 2) {
         return;
     }
+    const bool continues = h.prim < 0; // (no PRIM in its packet: the strip goes on from the block before)
     if (h.prim < 0) {
         h.prim = static_cast<int64_t>(g_regs[R_PRIM] & 0x7ff); // (the model's material set it)
     }
@@ -4711,6 +4725,59 @@ void hmesh_draw(const ParseCmd& c, float t)
             emit(poly[k + 1]);
         }
     };
+    // IMOQ_SMESH_AT=x,y (debugging): each skinned block drawn over that pixel (of the frame, at 1x)
+    // in a frame between, logged with what's in it, the first time each tag is seen there.
+    static const char* at_env = std::getenv("IMOQ_SMESH_AT");
+    if (at_env && h.skinned) {
+        static int ax = -1, ay = -1;
+        if (ax < 0) {
+            std::sscanf(at_env, "%d,%d", &ax, &ay);
+        }
+        uint64_t off = g_regs[R_XYOFFSET_1];
+        float ox = static_cast<float>(bits(off, 0, 16)) / 16.0f, oy = static_cast<float>(bits(off, 32, 16)) / 16.0f;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        int adc = 0;
+        for (uint64_t i = 0; i < h.n; i++) {
+            if (cv[i].W > 1e-6f) {
+                float x = cv[i].X / cv[i].W - ox, y = cv[i].Y / cv[i].W - oy;
+                x0 = std::min(x0, x);
+                x1 = std::max(x1, x);
+                y0 = std::min(y0, y);
+                y1 = std::max(y1, y);
+            }
+            adc += strip_break(i) ? 1 : 0;
+        }
+        static std::set<uint32_t> told;
+        if (ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1 && told.insert(static_cast<uint32_t>(c.arg)).second && told.size() < 40) {
+            ps2_log("[interp] skinned block over %d,%d: tag %x, %llu vertices (%d no-draw), box %.0f,%.0f-%.0f,%.0f, prim %llx, t %.2f", ax, ay, static_cast<unsigned>(c.arg),
+                static_cast<unsigned long long>(h.n), adc, x0, y0, x1, y1, static_cast<unsigned long long>(h.prim), t);
+        }
+    }
+    // A skinned block is a strip that goes on from the block before (its packet sets no PRIM, and
+    // the GS keeps its last two vertices): its first triangles join onto that block's last
+    // vertices. Drawn as triangles of its own, those were missing (holes, the body behind showing
+    // through), so it's drawn as the strip it is, the GS's queue carrying on, whichever way the
+    // block before was drawn. (With a vertex behind the eye a strip can't be clipped: then as
+    // triangles, clipped, those joins left out.)
+    if (h.skinned && continues) {
+        bool in_front = true;
+        for (uint64_t i = 0; i < h.n && in_front; i++) {
+            in_front = cv[i].W > near_w;
+        }
+        if (in_front) {
+            if (interp_hidden("skin")) {
+                return;
+            }
+            for (uint64_t i = 0; i < h.n; i++) {
+                emit(cv[i]);
+                out.back().adc = strip_break(i);
+            }
+            g_ip.alt_drawing = true;
+            draw_strip_now(-1, out.data(), out.size()); // (PRIM as it stands: no reset)
+            g_ip.alt_drawing = false;
+            return;
+        }
+    }
     int type = h.skinned ? TRISTRIP : static_cast<int>(h.prim & 7); // (a skinned block is a strip, whatever PRIM holds now)
     if (type == TRISTRIP) {
         for (uint64_t i = 2; i < h.n; i++) {
@@ -4738,9 +4805,6 @@ void parse_run(ParseCmd& c)
     if (g_ip_pending && c.type != Cmd::PRIV) {
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
         interp_finish(); // (the next frame starts)
-    }
-    if (!g_ip.replaying && (c.type == Cmd::DIRECT || c.type == Cmd::KICK_DATA || c.type == Cmd::PATH)) {
-        g_target_replayed = false; // (the game draws again)
     }
     if (g_ip.recording && !g_ip.replaying) {
         switch (c.type) {
@@ -4820,9 +4884,6 @@ void parse_run_now(ParseCmd& c)
         break;
     }
     case Cmd::GPU_SNAPSHOT: {
-        if (g_target_replayed) {
-            break; // (the targets hold a frame between: what's shown stays the frame drawn)
-        }
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
         queue_display_snapshot();

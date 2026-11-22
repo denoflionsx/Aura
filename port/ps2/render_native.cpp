@@ -1350,6 +1350,13 @@ void skin_begin(uint32_t top, uint32_t n, const float (*matrix)[4], Pos pos, St 
     g_skc.n = n;
     const uint32_t* tag = vu_qw(top);
     g_skc.prim = (tag[1] >> 14) & 1 ? static_cast<int64_t>((tag[1] >> 15) & 0x7ff) : -1;
+    if (std::getenv("IMOQ_SKIN_CHECK")) {
+        static uint64_t with_pre, without;
+        (g_skc.prim >= 0 ? with_pre : without)++;
+        if ((with_pre + without) % 5000 == 0) {
+            ps2_log("[native] skinned blocks: %llu set PRIM (PRE), %llu continue the strip before", (unsigned long long)with_pre, (unsigned long long)without);
+        }
+    }
     g_skc.clip.resize(n * 4);
     g_skc.st.resize(n * 3);
     uint64_t key = 1469598103934665603ull ^ n;

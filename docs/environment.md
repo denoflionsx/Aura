@@ -106,7 +106,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_GPU_SNAPCHECK_TOL` | `port/ps2/gs_gpu.cpp` |  |
 | `IMOQ_GPU_WORK` | `port/ps2/gs_gpu.cpp` | (see modernization.md) |
 | `IMOQ_HMESH_WHY` | `port/ps2/gs.cpp`, `port/ps2/render_native.cpp` |  |
-| `IMOQ_INTERP_COMPARE` | `port/ps2/gs.cpp` | instead), dumped right after it, to see what the records draw differently. |
+| `IMOQ_INTERP_COMPARE` | `port/ps2/gs.cpp` | (the same drawing again: does it depend on what's left in the targets?) |
 | `IMOQ_INTERP_DUMP` | `port/ps2/gs_gpu.cpp` |  |
 | `IMOQ_INTERP_DUMP_AFTER` | `port/main.cpp`, `port/ps2/gs_gpu.cpp` | the newest download, and a drawn frame always follows its interpolated one at once. |
 | `IMOQ_INTERP_DUMP_FROM` | `port/ps2/gs_gpu.cpp` | (the first seq written) |
@@ -154,6 +154,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_REPLAY_DUMP_ALL` | `port/ps2/gs.cpp` | every displayed frame (see building.md) |
 | `IMOQ_REPLAY_FRAMES` | `port/ps2/gs.cpp` | (see building.md) |
 | `IMOQ_REPLAY_HASH_ALL` | `port/ps2/gs.cpp` | all of local memory (see building.md) |
+| `IMOQ_REPLAY_LOG` | `port/ps2/gs_gpu.cpp` | (debugging: what each replay put back) |
 | `IMOQ_REPLAY_REF` | `port/ps2/gs.cpp` | (see building.md) |
 | `IMOQ_REPLAY_STOP_REC` | `port/ps2/gs.cpp` | (see building.md) |
 | `IMOQ_REPLAY_VRAM_AT` | `port/ps2/gs.cpp` | (see building.md) |
@@ -210,6 +211,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_FAST` | `port/main.cpp` |  |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
 | `IMOQ_LOOK_DUMP` | `port/game/appearance.cpp` | IMOQ_LOOK_DUMP=1: its texture and palette as slot 9 (tools/look_dump.py). (see building.md) |
+| `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | in a frame between, logged with what's in it, the first time each tag is seen there. |
 | `IMOQ_SMESH_STILL` | `port/ps2/gs.cpp` | (experiment: the frame's own pose, no motion) |
 | `IMOQ_SMESH_TINT` | `port/ps2/gs.cpp` | (plain strips: paired yellow, unpaired blue) |
 | `IMOQ_STORY_MAP` | `port/game/debug_tools.cpp` |  |

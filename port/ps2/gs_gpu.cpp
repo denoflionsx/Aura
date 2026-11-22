@@ -57,6 +57,12 @@ void publish_display()
 void set_interp_dump(bool)
 {
 }
+void replay_begin()
+{
+}
+void replay_end()
+{
+}
 void set_show_time(int64_t)
 {
 }
@@ -256,6 +262,7 @@ struct Draw {
     uint32_t first, count;
     Target* copy_src = nullptr;  // a copy rather than a draw: copy_src's (sx, sy) into copy_to's (dx, dy)
     SDL_GPUTexture* copy_to = nullptr;
+    SDL_GPUTexture* copy_from = nullptr; // (or from this texture: a replay's backups, either way)
     int sx = 0, sy = 0, dx = 0, dy = 0, cw = 0, ch = 0;
     Target* depth_src = nullptr; // a conversion rather than a draw: depth from this colour target
     Depth* color_src = nullptr;  // or a target's page from a depth target's: target's (dx, dy) from (sx, sy)
@@ -623,6 +630,96 @@ void upload_pages(SDL_GPUTexture* tex, int w, int h, const std::vector<PageUploa
 void flush();
 void emit_batch();
 
+// Frames between (--interp) replay a frame's commands into the game's own targets: what they
+// draw mustn't stay there (the game's next frames, and anything composed from the targets, would
+// see a frame between). From replay_begin to replay_end, each target or depth target is copied
+// aside the first time the replay touches it (a copy queued before its drawing), and put back
+// after (queued after the frame between is composed), its bookkeeping with it; the page tables
+// are saved and restored whole.
+struct TargetSave {
+    SDL_GPUTexture* backup = nullptr;
+    uint32_t psm = 0;
+    int rows = 0;
+    std::vector<uint32_t> seen;
+};
+struct DepthSave {
+    SDL_GPUTexture* backup = nullptr;
+    int rows = 0;
+    bool stale = false, loaded = false;
+};
+bool g_replay;
+std::unordered_map<Target*, TargetSave> g_target_saves;
+std::unordered_map<Depth*, DepthSave> g_depth_saves;
+std::unordered_map<const void*, SDL_GPUTexture*> g_backup_tex; // (kept for the next replay; released with their surface)
+struct PageTables {
+    uint32_t gen[kGsPages], mem_gen[kGsPages];
+    Target* owner[kGsPages];
+    Depth* depth[kGsPages];
+    bool shared[kGsPages], mixed[kGsPages];
+};
+PageTables g_pages_saved;
+
+SDL_GPUTexture* backup_for(const void* surface, int w, int h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage)
+{
+    SDL_GPUTexture*& b = g_backup_tex[surface];
+    if (!b) {
+        b = make_texture(w, h, fmt, usage);
+    }
+    return b;
+}
+
+void release_backup(const void* surface)
+{
+    auto it = g_backup_tex.find(surface);
+    if (it != g_backup_tex.end()) {
+        if (it->second) {
+            SDL_ReleaseGPUTexture(g_dev, it->second);
+        }
+        g_backup_tex.erase(it);
+    }
+}
+
+void queue_copy(SDL_GPUTexture* from, SDL_GPUTexture* to, int w, int h)
+{
+    emit_batch(); // (in order with the drawing queued so far)
+    Draw c {};
+    c.copy_from = from;
+    c.copy_to = to;
+    c.cw = w;
+    c.ch = h;
+    g_draws.push_back(c);
+}
+
+void replay_touch(Target* t)
+{
+    if (!g_replay || !t || !t->tex || g_target_saves.count(t)) {
+        return;
+    }
+    TargetSave& sv = g_target_saves[t];
+    sv.backup = backup_for(t, t->w * g_scale, t->h * g_scale, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    sv.psm = t->psm;
+    sv.rows = t->rows;
+    sv.seen = t->seen;
+    if (sv.backup) {
+        queue_copy(t->tex, sv.backup, t->w * g_scale, t->h * g_scale);
+    }
+}
+
+void replay_touch(Depth* d)
+{
+    if (!g_replay || !d || !d->tex || g_depth_saves.count(d)) {
+        return;
+    }
+    DepthSave& sv = g_depth_saves[d];
+    sv.backup = backup_for(d, d->w * g_scale, kTargetHeight * g_scale, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    sv.rows = d->rows;
+    sv.stale = d->stale;
+    sv.loaded = d->loaded;
+    if (sv.backup) {
+        queue_copy(d->tex, sv.backup, d->w * g_scale, kTargetHeight * g_scale);
+    }
+}
+
 bool same_pages(uint32_t a, uint32_t b);
 void sync_pages(const std::vector<uint32_t>& pages);
 
@@ -630,6 +727,7 @@ Target* target(uint32_t bp, uint32_t bw, uint32_t psm)
 {
     uint64_t key = bp | (static_cast<uint64_t>(bw) << 32);
     std::unique_ptr<Target>& t = g_targets[key];
+    replay_touch(t.get()); // (before anything of it changes)
     if (t && !same_pages(t->psm, psm)) {
         // The same buffer drawn in another format (its pages lay pixels out differently): what it
         // holds goes to memory, and it starts again from there in the new one.
@@ -659,6 +757,7 @@ Target* target(uint32_t bp, uint32_t bw, uint32_t psm)
             SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     }
     t->last_frame = g_frame;
+    replay_touch(t.get());
     if (t->seen.empty()) {
         uint32_t ph = (psm == 2 || psm == 0xa || psm == 0x32 || psm == 0x3a) ? 64 : 32;
         t->seen.assign(static_cast<size_t>(std::max(bw, 1u)) * (kTargetHeight / ph), ~0u); // nothing current yet
@@ -805,6 +904,7 @@ void ensure(Target* t, int y0, int y1)
     if (!t->tex) {
         return;
     }
+    replay_touch(t); // (its pages brought up to date: a write)
     uint32_t ph = page_rows(t->psm), bw = std::max(t->bw, 1u);
     y0 = std::max(y0, 0);
     y1 = std::min(y1, t->h - 1);
@@ -989,6 +1089,7 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         d->tex = make_texture(d->w * g_scale, kTargetHeight * g_scale, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     }
     d->last_frame = g_frame;
+    replay_touch(d.get());
     if (d->stale && d->tex && g_depth_conv && d->loaded) {
         // Drawn as colour since (and no transfer over it): converted on the GPU, in order.
         auto it = g_targets.find(key);
@@ -1503,12 +1604,12 @@ void flush()
             g_conv_px += static_cast<uint64_t>(sc.w) * sc.h;
             continue;
         }
-        if (g_draws[i].copy_src) {
+        if (g_draws[i].copy_src || g_draws[i].copy_from) {
             SDL_GPUCopyPass* cpy = SDL_BeginGPUCopyPass(cmd);
-            for (; i < g_draws.size() && g_draws[i].copy_src; i++) {
+            for (; i < g_draws.size() && (g_draws[i].copy_src || g_draws[i].copy_from); i++) {
                 const Draw& c = g_draws[i];
                 SDL_GPUTextureLocation from {};
-                from.texture = c.copy_src->tex;
+                from.texture = c.copy_src ? c.copy_src->tex : c.copy_from;
                 from.x = static_cast<Uint32>(c.sx);
                 from.y = static_cast<Uint32>(c.sy);
                 SDL_GPUTextureLocation to {};
@@ -1544,7 +1645,7 @@ void flush()
         float size[4] = { static_cast<float>(t->w * g_scale), static_cast<float>(t->h * g_scale), 0, 0 };
         SDL_PushGPUVertexUniformData(cmd, 0, size, sizeof size);
         uint32_t bound = ~0u;
-        for (; i < g_draws.size() && !g_draws[i].copy_src && !g_draws[i].depth_src && !g_draws[i].color_src && g_draws[i].target == t && g_draws[i].depth == d; i++) {
+        for (; i < g_draws.size() && !g_draws[i].copy_src && !g_draws[i].copy_from && !g_draws[i].depth_src && !g_draws[i].color_src && g_draws[i].target == t && g_draws[i].depth == d; i++) {
             const Draw& dr = g_draws[i];
             if (dr.pipe != bound) {
                 SDL_GPUGraphicsPipeline* gp = pipeline(dr.pipe);
@@ -1832,6 +1933,7 @@ void evict_idle()
         if (it->second->tex) {
             SDL_ReleaseGPUTexture(g_dev, it->second->tex);
         }
+        release_backup(it->second.get());
         it = g_targets.erase(it);
     }
     for (auto it = g_depths.begin(); it != g_depths.end();) {
@@ -1842,6 +1944,7 @@ void evict_idle()
         if (it->second->tex) {
             SDL_ReleaseGPUTexture(g_dev, it->second->tex);
         }
+        release_backup(it->second.get());
         it = g_depths.erase(it);
     }
 }
@@ -1951,6 +2054,9 @@ void dump_slot(DisplaySlot& s)
     }
     char path[1024];
     std::snprintf(path, sizeof(path), "%s/%06llu-%c.ppm", dir, static_cast<unsigned long long>(s.seq), s.interp ? 'i' : 'd');
+    if (std::getenv("IMOQ_REPLAY_LOG")) {
+        ps2_log("[gpu] dumped %06llu-%c", static_cast<unsigned long long>(s.seq), s.interp ? 'i' : 'd');
+    }
     if (std::FILE* f = std::fopen(path, "wb")) {
         std::fprintf(f, "P6\n%d %d\n255\n", s.w, s.h);
         std::vector<uint8_t> row(static_cast<size_t>(s.w) * 3);
@@ -2028,6 +2134,13 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, boo
         }
         const DisplayRegion& r = c.region[k];
         auto it = g_targets.find(r.bp | (static_cast<uint64_t>(r.bw) << 32));
+        static const bool log = std::getenv("IMOQ_REPLAY_LOG") != nullptr;
+        if (log) {
+            static int n;
+            if (n++ % 20 == 0) {
+                ps2_log("[gpu] display reads %05x/%u%s", r.bp, r.bw, it == g_targets.end() ? " (no target)" : "");
+            }
+        }
         if (it == g_targets.end() || !it->second->tex || it->second->rows == 0 || r.x + r.w > it->second->w || r.y + r.h > it->second->h || r.w <= 0 || r.h <= 0) {
             return false;
         }
@@ -2155,6 +2268,67 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, boo
 void set_interp_dump(bool on)
 {
     g_interp_dump_on = on;
+}
+
+void replay_begin()
+{
+    if (!g_active) {
+        return;
+    }
+    emit_batch();
+    std::memcpy(g_pages_saved.gen, g_page_gen, sizeof g_page_gen);
+    std::memcpy(g_pages_saved.mem_gen, g_page_mem_gen, sizeof g_page_mem_gen);
+    std::memcpy(g_pages_saved.owner, g_page_owner, sizeof g_page_owner);
+    std::memcpy(g_pages_saved.depth, g_page_depth, sizeof g_page_depth);
+    std::memcpy(g_pages_saved.shared, g_page_shared, sizeof g_page_shared);
+    std::memcpy(g_pages_saved.mixed, g_page_mixed, sizeof g_page_mixed);
+    g_target_saves.clear();
+    g_depth_saves.clear();
+    g_replay = true;
+}
+
+void replay_end()
+{
+    if (!g_replay) {
+        return;
+    }
+    g_replay = false;
+    emit_batch();
+    static const bool log = std::getenv("IMOQ_REPLAY_LOG") != nullptr; // (debugging: what each replay put back)
+    if (log) {
+        std::string line;
+        for (auto& [t, sv] : g_target_saves) {
+            char b[64];
+            std::snprintf(b, sizeof b, " %05x/%u%s", t->bp, t->bw, sv.backup ? "" : "(no backup)");
+            line += b;
+        }
+        ps2_log("[gpu] replay put back %zu targets:%s; %zu depth targets", g_target_saves.size(), line.c_str(), g_depth_saves.size());
+    }
+    for (auto& [t, sv] : g_target_saves) {
+        if (sv.backup) {
+            queue_copy(sv.backup, t->tex, t->w * g_scale, t->h * g_scale);
+        }
+        t->psm = sv.psm;
+        t->rows = sv.rows;
+        t->seen = std::move(sv.seen);
+        t->version++; // (past every version the replay made: no snapshot taken during it is current)
+    }
+    for (auto& [d, sv] : g_depth_saves) {
+        if (sv.backup) {
+            queue_copy(sv.backup, d->tex, d->w * g_scale, kTargetHeight * g_scale);
+        }
+        d->rows = sv.rows;
+        d->stale = sv.stale;
+        d->loaded = sv.loaded;
+    }
+    std::memcpy(g_page_gen, g_pages_saved.gen, sizeof g_page_gen);
+    std::memcpy(g_page_mem_gen, g_pages_saved.mem_gen, sizeof g_page_mem_gen);
+    std::memcpy(g_page_owner, g_pages_saved.owner, sizeof g_page_owner);
+    std::memcpy(g_page_depth, g_pages_saved.depth, sizeof g_page_depth);
+    std::memcpy(g_page_shared, g_pages_saved.shared, sizeof g_page_shared);
+    std::memcpy(g_page_mixed, g_pages_saved.mixed, sizeof g_page_mixed);
+    g_target_saves.clear();
+    g_depth_saves.clear();
 }
 
 bool latest_display(DisplayFrame& out)
