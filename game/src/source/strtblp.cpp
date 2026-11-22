@@ -138,3 +138,8 @@ STREAMDATA* streamTblE[134] = {
     str3450Tbl,
     strdummyTblE,
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/strtblp_registry.inc" // (the asset overlay's text patching)
+#endif

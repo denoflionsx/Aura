@@ -169,3 +169,8 @@ ccGateHackOut str7000Out[28] = {
     { 108, 26 },
     { -1, -1 },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/strtbl_registry.inc" // (the asset overlay's text patching)
+#endif

@@ -233,12 +233,6 @@ Json strings_json(const std::vector<Str>& lines)
 
 using JsonPtr = std::shared_ptr<Json>;
 
-// Builds a Json from shared pieces once their padding is known.
-Json realize(const Json& j)
-{
-    return j;
-}
-
 // ---- Units ----
 
 struct MessageUnit {
@@ -712,14 +706,12 @@ Json unpack_mail(const Elf& elf, const ElfMemory& memory, const std::string& rep
         body_strings(memory, literals, row, u32(raw, 12), u32(raw, 16), s32(raw, 24), u32(raw, 28), "from");
         row->set("fromNO", static_cast<long long>(s32(raw, 20)));
         Json rp = Json::array();
-        int k = 0;
         for (int32_t offset : { 0x20, 0x34 }) {
             auto c = copies.find(static_cast<int32_t>(i) + offset);
             rp.push(c != copies.end() ? Json(static_cast<long long>(c->second)) : Json());
             if (c == copies.end() && !std::all_of(raw.begin() + offset, raw.begin() + offset + 20, [](uint8_t b) { return b == 0; })) {
                 throw std::runtime_error(mails_name + ": a reply not copied from " + replies_name);
             }
-            k++;
         }
         row->set("replies", rp);
         mails.push_back(row);
@@ -1570,13 +1562,6 @@ int unpack_text(const fs::path& out)
                             return unpack_params(elf, memory_for(overlay), u);
                         } });
     };
-    auto tables_of = [](const std::vector<std::string>& names, const std::vector<F>& fields) {
-        std::vector<ParamTable> t;
-        for (const std::string& n : names) {
-            t.push_back({ n, fields });
-        }
-        return t;
-    };
     jobs.push_back({ "book", [&] { return unpack_mixed(elf, memory_for("GCMN.PRG"), book_decls()); } });
     jobs.push_back({ "world_man", [&] { return unpack_mixed(elf, memory_for(nullptr), world_decls()); } });
     jobs.push_back({ "strmsg", [&] { return unpack_messages(elf, memory_for(nullptr), { "strMsg0090", "evStrMsgTbl", 0, "" }); } });
@@ -1978,17 +1963,6 @@ char* body_bytes(const Json& row)
     return keep(bytes);
 }
 
-void write_body_record(uint8_t* p, const std::vector<F>& head, const Json& row, const char* sender)
-{
-    // head: the fields before title/sender/count/body (written from row), then those four.
-    Json rec = row;
-    rec.set("count", static_cast<long long>(row.at("lines").is_null() ? 0 : row.at("lines").size()));
-    std::vector<F> f = head;
-    f.push_back(fs_("title", "s"));
-    f.push_back(fs_(sender, "s"));
-    write_record(p, f, rec);
-}
-
 void patch_mail(Patcher& pt, const Json& tables, const std::string& replies_name, const std::string& mails_name)
 {
     std::vector<F> reply = { fs_("mailFlg", "i"), fs_("title", "s"), fs_("from", "s"), fs_("count", "i"), fs_("body", "p") };
@@ -2363,6 +2337,22 @@ int patch_text(const fs::path& dir)
     return total;
 }
 
+} // namespace assets
+
+namespace assets {
+void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes)
+{
+    auto u = registry().units.find(unit);
+    if (u == registry().units.end()) {
+        return nullptr;
+    }
+    auto t = u->second.find(name);
+    if (t == u->second.end()) {
+        return nullptr;
+    }
+    *bytes = t->second.bytes;
+    return t->second.address;
+}
 } // namespace assets
 
 extern "C" void PC_TextRegister(const char* unit, const PcTextTable* tables, int count)

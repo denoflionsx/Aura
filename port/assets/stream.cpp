@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cstring>
 #include <fstream>
+#include <array>
 #include <map>
 #include <set>
 #include <thread>
@@ -280,6 +281,199 @@ int unpack_stream(const fs::path& out)
     fs::create_directories(root);
     std::ofstream(root / "streams.json", std::ios::binary) << dumps(manifest);
     return done;
+}
+
+} // namespace assets
+
+// ---- The asset overlay's edited STREAM members ----
+
+namespace assets {
+
+namespace {
+
+// archive.gzip, with miniz's deflate (a valid member the game's ungzip reads; not retail's bytes).
+std::vector<uint8_t> gzip_member(const std::vector<uint8_t>& payload, const Json& header)
+{
+    size_t len = 0;
+    void* z = tdefl_compress_mem_to_heap(payload.data(), payload.size(), &len, TDEFL_DEFAULT_MAX_PROBES);
+    if (!z) {
+        throw std::runtime_error("deflate failed");
+    }
+    std::vector<uint8_t> out = { 0x1F, 0x8B, 0x08, 0x08 };
+    uint32_t mtime = static_cast<uint32_t>(header.at("mtime").as_int());
+    for (int i = 0; i < 4; i++) {
+        out.push_back(static_cast<uint8_t>(mtime >> (8 * i)));
+    }
+    out.push_back(static_cast<uint8_t>(header.at("xfl").as_int()));
+    out.push_back(static_cast<uint8_t>(header.at("os").as_int()));
+    std::string name = utf8_to_latin1(header.at("name").str());
+    out.insert(out.end(), name.begin(), name.end());
+    out.push_back(0);
+    out.insert(out.end(), static_cast<uint8_t*>(z), static_cast<uint8_t*>(z) + len);
+    mz_free(z);
+    uint32_t crc = static_cast<uint32_t>(mz_crc32(MZ_CRC32_INIT, payload.data(), payload.size()));
+    uint32_t isize = static_cast<uint32_t>(payload.size());
+    for (uint32_t v : { crc, isize }) {
+        for (int i = 0; i < 4; i++) {
+            out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        }
+    }
+    return out;
+}
+
+bool edited_since(const fs::path& p, fs::file_time_type baseline)
+{
+    std::error_code ec;
+    if (fs::is_directory(p, ec)) {
+        for (auto it = fs::recursive_directory_iterator(p, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            if (it->is_regular_file(ec) && it->last_write_time(ec) > baseline) {
+                return true;
+            }
+        }
+        return false;
+    }
+    fs::path bin = p.string() + ".bin";
+    return fs::exists(bin, ec) && fs::last_write_time(bin, ec) > baseline;
+}
+
+} // namespace
+
+int patch_streams(const fs::path& dir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    fs::path root = dir / "STREAM", manifest_path = root / "streams.json";
+    if (!fs::exists(manifest_path, ec)) {
+        return 0;
+    }
+    fs::file_time_type baseline = fs::last_write_time(manifest_path, ec);
+    std::ifstream mf(manifest_path, std::ios::binary);
+    Json manifest = parse(std::string((std::istreambuf_iterator<char>(mf)), std::istreambuf_iterator<char>()));
+    // Each STREAM file's edited members: packed, gzipped and appended; (file, retail offset) -> (offset, size, length).
+    std::map<std::pair<std::string, int64_t>, std::array<int64_t, 3>> moved;
+    int count = 0;
+    std::map<std::string, bool> source_edited;
+    for (const auto& [file, entries] : manifest.at("files").members()) {
+        uint32_t lsn = 0, size = 0;
+        if (!ps2::cdvd_find((std::string("\\STREAM\\") + file + ";1").c_str(), &lsn, &size)) {
+            continue;
+        }
+        auto tail = std::make_shared<std::vector<uint8_t>>();
+        size_t end = (size + SECTOR - 1) / SECTOR * SECTOR;
+        for (const Json& e : entries.items()) {
+            const std::string& source = e.at("source").str();
+            if (!source_edited.count(source)) {
+                source_edited[source] = edited_since(root / fs::u8path(source), baseline);
+            }
+            if (!source_edited[source]) {
+                continue;
+            }
+            fs::path src = root / fs::u8path(source);
+            std::vector<uint8_t> payload;
+            try {
+                if (fs::is_directory(src, ec)) {
+                    payload = ccs_pack(src);
+                }
+                else {
+                    std::ifstream f(src.string() + ".bin", std::ios::binary);
+                    payload.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                }
+            }
+            catch (const std::exception& ex) {
+                ps2_log("[assets] STREAM/%s doesn't pack (%s): the disc's is used", source.c_str(), ex.what());
+                continue;
+            }
+            std::vector<uint8_t> member = gzip_member(payload, e.at("gzip"));
+            int64_t offset = static_cast<int64_t>(end + tail->size());
+            moved[{ file, e.at("offset").as_int() }] = { offset, static_cast<int64_t>(member.size()), static_cast<int64_t>(payload.size()) };
+            tail->insert(tail->end(), member.begin(), member.end());
+            tail->resize((tail->size() + SECTOR - 1) / SECTOR * SECTOR, 0xFF);
+            count++;
+            ps2_log("[assets] STREAM/%s: packed (%zu bytes) for %s", source.c_str(), payload.size(), file.c_str());
+        }
+        if (!tail->empty()) {
+            ps2::cdvd_overlay_extend("STREAM/" + file, lsn, size, tail);
+        }
+    }
+    if (moved.empty()) {
+        return 0;
+    }
+    // stream.relocate's table_file: the file and base each table's offsets are from; then each entry
+    // naming a moved member pointed at its new place.
+    std::map<std::string, std::set<std::string>> languages;
+    for (const auto& [name, list] : manifest.at("languages").members()) {
+        for (const Json& l : list.items()) {
+            languages[name].insert(l.str());
+        }
+    }
+    size_t ptr = sizeof(void*);
+    size_t ofs_at = ptr, size_at = ptr + 4, gzip_at = ptr + 12;
+    size_t element = (ptr + 16 + ptr - 1) / ptr * ptr;
+    int patched = 0;
+    for (const auto& [unit, tables] : manifest.at("tables").members()) {
+        for (const Json& table : tables.items()) {
+            const std::string& name = table.at("name").str();
+            const Json& entries = table.at("entries");
+            std::string file;
+            int64_t base = 0;
+            size_t first = 1;
+            if (name.rfind("str7000Tbl", 0) == 0 && name != "str7000Tbl" && name != "str7000TblE") {
+                bool english = name.back() == 'E';
+                for (const Json& t : tables.items()) {
+                    if (t.at("name").str() == (english ? "str7000TblE" : "str7000Tbl")) {
+                        base = t.at("entries")[0][1].as_int();
+                    }
+                }
+                file = english ? "STRCMNE.BIN" : "STRCMN.BIN";
+                first = 0;
+            }
+            else {
+                int64_t kind = entries[0][3].as_int();
+                if (kind != 0 && kind != 1) {
+                    continue;
+                }
+                file = kind == 0 ? "STRCMN.BIN" : "STR1.BIN";
+                const std::set<std::string>& lang = languages[name];
+                if (lang == std::set<std::string> { "E" }) {
+                    file = kind == 0 ? "STRCMNE.BIN" : "STR1E.BIN";
+                }
+                else if (lang != std::set<std::string> { "" }) {
+                    continue;
+                }
+                base = entries[0][1].as_int();
+            }
+            unsigned long bytes = 0;
+            uint8_t* mem = static_cast<uint8_t*>(registered_table(unit, name, &bytes));
+            if (!mem || bytes != element * entries.size()) {
+                bool touches = false;
+                for (size_t i = first; i < entries.size() && !entries[i][0].is_null(); i++) {
+                    touches |= moved.count({ file, base + entries[i][1].as_int() }) != 0;
+                }
+                if (touches) {
+                    ps2_log("[assets] STREAM: %s isn't a table this build knows: its edited members aren't used", name.c_str());
+                }
+                continue;
+            }
+            for (size_t i = first; i < entries.size(); i++) {
+                if (entries[i][0].is_null()) {
+                    break;
+                }
+                auto m = moved.find({ file, base + entries[i][1].as_int() });
+                if (m == moved.end()) {
+                    continue;
+                }
+                uint8_t* e = mem + i * element;
+                int32_t ofs = static_cast<int32_t>(m->second[0] - base), size = static_cast<int32_t>(m->second[1]);
+                uint32_t gzip = static_cast<uint32_t>(m->second[2]);
+                std::memcpy(e + ofs_at, &ofs, 4);
+                std::memcpy(e + size_at, &size, 4);
+                std::memcpy(e + gzip_at, &gzip, 4);
+                patched++;
+            }
+        }
+    }
+    ps2_log("[assets] STREAM: %d edited members, %d table entries pointed at them", count, patched);
+    return count;
 }
 
 } // namespace assets

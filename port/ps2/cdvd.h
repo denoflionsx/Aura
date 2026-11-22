@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,9 @@ struct CdvdEntry {
     bool dir;
 };
 std::vector<CdvdEntry> cdvd_list(const char* dir);
+// The overlay's extended copy of disc file `rel` ("STREAM/STR1.BIN"): its own sectors (disc_lsn,
+// disc_size bytes), then `tail` from the next whole sector. cdvd_find finds it in place of the disc's.
+bool cdvd_overlay_extend(const std::string& rel, uint32_t disc_lsn, uint32_t disc_size, std::shared_ptr<std::vector<uint8_t>> tail);
 // The disc image's sectors.
 uint32_t cdvd_sector_count();
 // Looks up "\\DIR\\FILE.EXT;1" style paths (case-insensitive, version optional).

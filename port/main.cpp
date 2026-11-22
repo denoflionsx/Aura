@@ -378,6 +378,7 @@ int main(int argc, char** argv)
         ps2::cdvd_overlay_open(args.assets);
 #ifdef IMOQ_HAVE_ASSETS
         assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
+        assets::patch_streams(args.assets); // (edited cutscene members: appended, their table entries moved)
 #endif
     }
 #ifdef IMOQ_BUILD_GAME

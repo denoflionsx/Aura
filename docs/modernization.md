@@ -498,9 +498,9 @@ before going on with the whole conversion.
    9,663 files the same as the Python tool's, `streams.json`'s tables read from the disc's
    executable by symbol, `elf.cpp`) and the sound banks (`DATA/SNDDATA/`: a WAV per sample with the
    chunk that rebuilds its SPU ADPCM, a MIDI file per SQ sequence, `bank.json`, snddtbl's tables;
-   1,243 files the same). Their packing and serving come with the runtime's side: an edited
-   cutscene member moves those after it, so the port relocates the game's stream tables in memory
-   (as the Python tool regenerates them); sound banks likewise move snddtbl's entries.
+   1,243 files the same). Their serving comes with the runtime's side: an edited cutscene member
+   is appended to its file and the game's stream table entries pointed at it (stage 6); sound
+   banks likewise move snddtbl's entries.
    *Stage 4 (the rest of the disc):* the voice banks (`VOICE/`, `VOICE_E/`: a WAV per line, split at
    the lines GCMN's tables locate; 7,119 files the same), the executable's text and tables
    (`TEXT/<unit>.json`: messages, mail, board posts, menu strings, parameter records and the item,
@@ -522,7 +522,17 @@ before going on with the whole conversion.
    real size, so a table whose rows were added or removed, or whose layout isn't known, is left as
    compiled and named in the log. Symbol pointers (entry functions, animations) stay as compiled.
    Every table rewritten unchanged: 1,729 tables (the rest are pointer tables).
-   Next: STREAM and the sound banks (relocating their tables), then glTF.
+   *Stage 6 (edited cutscene members):* with `--assets`, a STREAM member whose folder (or `.bin`)
+   changed since `STREAM/streams.json` was written is packed (`ccs_pack`), gzipped (miniz's
+   deflate: a valid member, not retail's bytes) and appended past the end of its STREAM file, read
+   as an extended copy of it (`cdvd_overlay_extend`: the disc's own sectors, then the appended
+   ones); a member shared by STR1.BIN and STR1E.BIN goes into both. Nothing else moves, so only the
+   stream table entries naming it change: their offset, size and decompressed size, found by the
+   Python tool's `table_file` rules (which file and base each table's offsets are from) and written
+   through the same registry (the stream tables in `strtbl`/`strtblp` added: 1,997 tables in 33
+   files). Checked: an unedited STREAM tree runs every scenario the same; the opening cutscene's
+   member with its palettes inverted plays inverted.
+   Next: the sound banks (relocating snddtbl's entries), then glTF.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

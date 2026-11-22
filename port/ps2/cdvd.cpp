@@ -51,6 +51,7 @@ struct Virt {
     std::string path;
     std::FILE* f = nullptr; // (opened at its first read, kept)
     std::shared_ptr<std::vector<uint8_t>> mem; // (or its bytes: a member packed from an unpacked tree)
+    uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
 };
 // An unpacked tree in the overlay (the decomp's asset tools' layout, port/assets/): DATA.BIN's
 // members as folders, DATA/DATA.BIN/<category>/<name>/ (or <name>.bin). A member edited since the
@@ -156,6 +157,12 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
     std::string key = lower_path(rel);
     auto f = g_files.find(key);
     if (f == g_files.end()) {
+        auto placed = g_virt_by.find(key);
+        if (placed != g_virt_by.end() && g_virt[placed->second].disc_sectors) {
+            *lsn = g_virt[placed->second].lsn; // (an extended disc file)
+            *size = g_virt[placed->second].size;
+            return true;
+        }
         return tree_locked(key, lsn, size);
     }
     auto v = g_virt_by.find(key);
@@ -179,6 +186,18 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
     return true;
 }
 
+bool read_iso_sector(uint32_t lsn, uint8_t* to)
+{
+#ifdef _WIN32
+    if (_fseeki64(g_iso, static_cast<long long>(lsn) * kSectorSize, SEEK_SET) != 0) {
+#else
+    if (fseeko(g_iso, static_cast<off_t>(lsn) * kSectorSize, SEEK_SET) != 0) {
+#endif
+        return false;
+    }
+    return std::fread(to, 1, kSectorSize, g_iso) == kSectorSize;
+}
+
 // Sectors past the disc from the overlay's files (zeros where none is).
 bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
 {
@@ -193,6 +212,25 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
         uint64_t from = static_cast<uint64_t>(first - v.lsn) * kSectorSize;
         uint64_t bytes = std::min<uint64_t>(static_cast<uint64_t>(last - first) * kSectorSize, v.size - from);
         Virt& w = const_cast<Virt&>(v);
+        if (w.disc_sectors) {
+            // The disc's own sectors, then the appended bytes.
+            for (uint32_t s = first; s < last; s++) {
+                uint32_t rel = s - v.lsn;
+                uint8_t* to = out + static_cast<size_t>(s - lsn) * kSectorSize;
+                if (rel < w.disc_sectors) {
+                    if (!g_iso || !read_iso_sector(w.disc_lsn + rel, to)) {
+                        return false;
+                    }
+                }
+                else if (w.mem) {
+                    size_t at = static_cast<size_t>(rel - w.disc_sectors) * kSectorSize;
+                    if (at < w.mem->size()) {
+                        std::memcpy(to, w.mem->data() + at, std::min<size_t>(kSectorSize, w.mem->size() - at));
+                    }
+                }
+            }
+            continue;
+        }
         if (w.mem) {
             std::memcpy(out + static_cast<size_t>(first - lsn) * kSectorSize, w.mem->data() + from, static_cast<size_t>(bytes));
             continue;
@@ -382,6 +420,21 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
         p = end;
     }
     return false;
+}
+
+bool cdvd_overlay_extend(const std::string& rel, uint32_t disc_lsn, uint32_t disc_size, std::shared_ptr<std::vector<uint8_t>> tail)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    uint32_t disc_sectors = (disc_size + kSectorSize - 1) / kSectorSize;
+    uint32_t bytes = disc_sectors * kSectorSize + static_cast<uint32_t>(tail->size());
+    Virt nv { place_locked(bytes), (bytes + kSectorSize - 1) / kSectorSize, bytes, rel };
+    nv.mem = std::move(tail);
+    nv.disc_lsn = disc_lsn;
+    nv.disc_sectors = disc_sectors;
+    g_virt.push_back(nv);
+    g_virt_by[lower_path(rel)] = g_virt.size() - 1;
+    return true;
 }
 
 uint32_t cdvd_sector_count()

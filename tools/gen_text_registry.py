@@ -6,7 +6,7 @@ the game source file under game/src that defines each of its tables, writes
 game/include/source/<file>_registry.inc listing them (name, address, size), and includes it at the end of
 that file, so tables declared static are reached too. Run again after the game sources change:
 
-    tools/gen_text_registry.py TREE/TEXT
+    tools/gen_text_registry.py TREE/TEXT   (TREE/STREAM/streams.json too, when there)
 """
 import json
 import re
@@ -37,10 +37,14 @@ def defined_in(name):
 
 per_file = {}
 missing = []
-for unit_path in sorted(text.glob('*.json')):
-    unit = unit_path.stem
-    tables = json.loads(unit_path.read_text())
-    for name in tables:
+units = [(p.stem, list(json.loads(p.read_text()))) for p in sorted(text.glob('*.json'))]
+# The cutscene stream tables (STREAM/streams.json beside TEXT/): units strtbl and strtblp.
+streams = text.parent / 'STREAM' / 'streams.json'
+if streams.exists():
+    for unit, tables in json.loads(streams.read_text())['tables'].items():
+        units.append((unit, [t['name'] for t in tables]))
+for unit, names in units:
+    for name in names:
         source = defined_in(name)
         if source is None:
             missing.append(f'{unit}/{name}')

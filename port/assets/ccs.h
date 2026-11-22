@@ -38,6 +38,16 @@ int unpack_text(const std::filesystem::path& out);
 // The disc's pass-through files and its image layout (iso/) into DIR (disc.cpp). The count written.
 int unpack_disc_rest(const std::filesystem::path& out);
 
+// The asset overlay's edited TEXT/<unit>.json written into the game's tables (text.cpp). The count.
+int patch_text(const std::filesystem::path& dir);
+
+// A table the game registered (game/include/source/*_registry.inc): its memory and size, or null.
+void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
+
+// The asset overlay's edited STREAM members (stream.cpp): each packed, gzipped and appended to an
+// extended copy of its STREAM file, the game's stream tables pointed at it. The count of members.
+int patch_streams(const std::filesystem::path& dir);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 
