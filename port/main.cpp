@@ -642,6 +642,9 @@ int main(int argc, char** argv)
 #ifdef IMOQ_HAVE_ASSETS
     // Mods (in their load order) over the game data, then the asset overlay (--assets) over them.
     std::filesystem::path mods_dir = args.mods.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "mods" : std::filesystem::u8path(args.mods);
+    if (!args.no_mods) {
+        assets::mods_set_folder(mods_dir); // (the overlay's Mods window lists it)
+    }
     bool have_mods = false;
     if (!args.no_mods && args.unpack.empty() && args.extract_data.empty()) {
         std::error_code ec;

@@ -9,6 +9,9 @@
 #include "ps2/vu.h"
 #include "ps2/perf.h"
 #include "ps2/status.h"
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/ccs.h"
+#endif
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -20,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
 #include <string>
 #include <thread>
 
@@ -41,6 +45,7 @@ bool g_visible;          // performance window (menu: Debug)
 bool g_controls_visible; // controller window (menu: Game)
 bool g_party_visible;    // party member window (menu: Debug)
 bool g_warp_visible;     // debug warp window (menu: Debug)
+bool g_mods_visible;     // the mod list (menu: Game)
 std::string g_busy;      // a long job's title (set_busy): its status box is shown
 Clock::time_point g_busy_since;
 
@@ -533,6 +538,142 @@ extern "C" float imoq_hud_scale(void);       // port/ps2/display_opts.cpp
 extern "C" void imoq_set_hud_scale(float s);
 
 // The tools menu (`).
+#ifdef IMOQ_HAVE_ASSETS
+// The mod list: each mod in the mods folder, on or off and in load order (later over earlier),
+// saved to load_order.txt; mods load at start-up, so a change applies at the next launch.
+void draw_mods()
+{
+    static std::vector<assets::ModEntry> rows, saved;
+    static std::string note;
+    ImGui::SetNextWindowSize(ImVec2(620, 360), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Mods", &g_mods_visible)) {
+        ImGui::End();
+        return;
+    }
+    if (ImGui::IsWindowAppearing()) { // (read again each time it opens: the folder may have changed)
+        rows = saved = assets::mods_list();
+        note.clear();
+    }
+    std::filesystem::path folder = assets::mods_folder();
+    ImGui::TextDisabled("%s", folder.empty() ? "(mods are off: --no-mods)" : folder.u8string().c_str());
+    ImGui::TextWrapped("Later mods load over earlier ones. Changes apply the next time the game starts.");
+    if (rows.empty()) {
+        ImGui::Spacing();
+        ImGui::TextWrapped("No mods yet: put mod folders or .zip files in the folder above.");
+    }
+    else if (ImGui::BeginTable("mods", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY,
+                 ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f))) {
+        ImGui::TableSetupColumn("On");
+        ImGui::TableSetupColumn("Order");
+        ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Kind");
+        ImGui::TableSetupColumn("Changes");
+        ImGui::TableHeadersRow();
+        int move_from = -1, move_to = -1;
+        const std::vector<std::string> loaded = assets::mods_loaded(); // (live: start-up may still be loading them)
+        for (int i = 0; i < static_cast<int>(rows.size()); i++) {
+            assets::ModEntry& m = rows[static_cast<size_t>(i)];
+            ImGui::PushID(i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::Checkbox("##on", &m.enabled);
+            ImGui::TableNextColumn();
+            ImGui::BeginDisabled(i == 0);
+            if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
+                move_from = i;
+                move_to = i - 1;
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(i + 1 == static_cast<int>(rows.size()));
+            if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
+                move_from = i;
+                move_to = i + 1;
+            }
+            ImGui::EndDisabled();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(m.name.c_str());
+            if (std::find(loaded.begin(), loaded.end(), m.name) != loaded.end()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(loaded)");
+            }
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(m.kind.c_str());
+            ImGui::TableNextColumn();
+            std::string changes;
+            auto add = [&](int n, const char* one, const char* many) {
+                if (n) {
+                    changes += (changes.empty() ? "" : ", ") + std::to_string(n) + " " + (n == 1 ? one : many);
+                }
+            };
+            add(m.members, "model file", "model files");
+            add(m.text, "text unit", "text units");
+            add(m.streams, "cutscene file", "cutscene files");
+            add(m.banks, "sound bank", "sound banks");
+            add(m.files, "other file", "other files");
+            ImGui::TextUnformatted(changes.empty() ? "-" : changes.c_str());
+            ImGui::PopID();
+        }
+        if (move_from >= 0) {
+            std::swap(rows[static_cast<size_t>(move_from)], rows[static_cast<size_t>(move_to)]);
+        }
+        ImGui::EndTable();
+    }
+    auto names = [](const std::vector<assets::ModEntry>& v) {
+        std::vector<std::string> out;
+        for (const auto& m : v) {
+            out.push_back((m.enabled ? "+" : "-") + m.name);
+        }
+        return out;
+    };
+    bool changed = names(rows) != names(saved);
+    // What the saved list loads, against what this session loaded.
+    std::vector<std::string> wanted;
+    for (const auto& m : saved) {
+        if (m.enabled) {
+            wanted.push_back(m.name);
+        }
+    }
+    bool restart = wanted != assets::mods_loaded();
+    ImGui::BeginDisabled(!changed);
+    if (ImGui::Button("Save")) {
+        bool ok = assets::mods_save(rows);
+        note = ok ? "Saved: it applies the next time the game starts." : "load_order.txt couldn't be written.";
+        if (ok) {
+            saved = rows;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Revert")) {
+        rows = saved;
+        note.clear();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh")) {
+        rows = saved = assets::mods_list();
+        note.clear();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open folder") && !folder.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        std::string url = folder.generic_u8string();
+        url = ((url.size() > 1 && url[1] == ':') ? "file:///" : "file://") + url;
+        SDL_OpenURL(url.c_str());
+    }
+    if (!note.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", note.c_str());
+    }
+    else if (restart && !changed) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("Restart the game to load this list.");
+    }
+    ImGui::End();
+}
+#endif
+
 void draw_menu()
 {
     if (!ImGui::BeginMainMenuBar()) {
@@ -540,6 +681,9 @@ void draw_menu()
     }
     if (ImGui::BeginMenu("Game")) {
         ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
+#ifdef IMOQ_HAVE_ASSETS
+        ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
+#endif
         ImGui::Separator();
         // The map and the party's panels, smaller (--hud-scale), applied at once.
         float hud = imoq_hud_scale() * 100.0f;
@@ -614,6 +758,15 @@ void frame()
     if (!g_ready) {
         return;
     }
+    static const bool opened = [] { // IMOQ_OVERLAY=mods (or controls): that window open from the start (screenshots, tests)
+        if (const char* e = std::getenv("IMOQ_OVERLAY")) {
+            std::string w = e;
+            g_mods_visible = w.find("mods") != std::string::npos;
+            g_controls_visible = w.find("controls") != std::string::npos;
+        }
+        return true;
+    }();
+    (void)opened;
     ps2::perf::g_count_pixels.store(g_visible && g_rates.cpu_raster, std::memory_order_relaxed); // (per-pixel counting: the CPU rasterizer's)
     // Sample every frame (cheap), so the numbers are current when the overlay opens.
     Clock::time_point now = Clock::now();
@@ -628,7 +781,7 @@ void frame()
     push(g_parse_busy, static_cast<float>(g_rates.parse_busy_pct));
     CoopLabel coop = coop_label();
     static bool shown; // a window was drawn last frame
-    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !coop.text && g_busy.empty()) {
+    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !g_mods_visible && !coop.text && g_busy.empty()) {
         shown = false;
         g_drawn = false;
         return;
@@ -675,6 +828,11 @@ void frame()
     if (g_warp_visible) {
         draw_warp();
     }
+#ifdef IMOQ_HAVE_ASSETS
+    if (g_mods_visible) {
+        draw_mods();
+    }
+#endif
     ImGui::Render();
     g_drawn = true;
     // In window pixels: the renderer has no logical presentation (host_sdl.cpp letterboxes the

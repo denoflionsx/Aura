@@ -632,6 +632,14 @@ before going on with the whole conversion.
    A character's file holds far more than its mesh (Kite's: 36 bones, 47 models, 22 animations,
    1,463 records linking each animation file's objects to the skeleton), so a swap starts from the
    donor's CCS file; its glTF is for editing it afterwards.
+   *The mod list:* the overlay's Game menu (` opens it) has a Mods window: every mod in the mods
+   folder in load order, a checkbox to turn each on or off, arrows to reorder, its kind (folder,
+   zip of packed files, zip in a folder's layout), what it changes (model files, text units,
+   cutscene files, sound banks, other files, counted from its paths) and whether this session
+   loaded it. Save writes load_order.txt (a line per mod, `-` before one that's off); mods load at
+   start-up, so a change applies at the next launch, and the window says when the saved list isn't
+   the one loaded. Open folder shows the mods folder. `IMOQ_OVERLAY=mods` opens the window from the
+   start (`mods_list`, `mods_save` in mods.cpp).
    *Tools from the base archive:* `--unpack` reads `base.zip` when there is one (`--from-iso` for
    the disc image): DATA.BIN's members by name (`DATA/<category>/<name>`, as the archive holds
    them), directories listed from the archive (`cdvd_list` without a disc image). The tree is the

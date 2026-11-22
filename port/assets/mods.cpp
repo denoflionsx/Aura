@@ -123,7 +123,9 @@ fs::path unzipped(const fs::path& archive, const fs::path& cache, const ps2::Zip
 }
 
 // The mods in load order.
-std::vector<fs::path> load_order(const fs::path& mods)
+// Every mod in the folder, in load order, with whether it's on (load_order.txt: listed ones in its
+// order, "-name" off; unlisted ones after, by name, on). Writes the file listing them when missing.
+std::vector<std::pair<fs::path, bool>> ordered_mods(const fs::path& mods)
 {
     std::error_code ec;
     std::map<std::string, fs::path> found; // lower-case name -> path
@@ -136,11 +138,11 @@ std::vector<fs::path> load_order(const fs::path& mods)
             found[lower(name)] = e.path();
         }
     }
-    std::vector<fs::path> order;
+    std::vector<std::pair<fs::path, bool>> order;
     std::set<std::string> placed;
     fs::path list = mods / "load_order.txt";
     std::ifstream in(list);
-    if (!in) {
+    if (!in && !found.empty()) {
         std::ofstream out(list);
         out << "# The mods, one per line (a folder or a .zip in this folder); later lines are loaded over earlier ones.\n"
                "# Start a line with - to leave that mod out. Mods not listed load after these, by name.\n";
@@ -167,16 +169,28 @@ std::vector<fs::path> load_order(const fs::path& mods)
             placed.insert(name);
             continue;
         }
-        if (placed.insert(name).second && !off) {
-            order.push_back(it->second);
+        if (placed.insert(name).second) {
+            order.push_back({ it->second, !off });
         }
     }
     for (const auto& [k, p] : found) {
         if (!placed.count(k)) {
-            order.push_back(p);
+            order.push_back({ p, true });
         }
     }
     return order;
+}
+
+// The mods to load, in order.
+std::vector<fs::path> load_order(const fs::path& mods)
+{
+    std::vector<fs::path> out;
+    for (const auto& [p, on] : ordered_mods(mods)) {
+        if (on) {
+            out.push_back(p);
+        }
+    }
+    return out;
 }
 
 Json read_json_file(const fs::path& p)
@@ -216,6 +230,7 @@ std::optional<Json> manifest(const char* which, const fs::path& assets_dir, cons
 namespace {
 Edits g_edits;
 fs::path g_mods;
+std::vector<std::string> g_loaded; // (the mods this session mounted, in order)
 } // namespace
 
 int mods_mount(const fs::path& mods)
@@ -224,6 +239,7 @@ int mods_mount(const fs::path& mods)
     std::error_code ec;
     g_edits = {};
     g_mods = mods;
+    g_loaded.clear();
     if (!fs::is_directory(mods, ec)) {
         return 0;
     }
@@ -244,6 +260,7 @@ int mods_mount(const fs::path& mods)
                 zip.reset();
                 if (ps2::cdvd_mount_archive(mod)) {
                     ps2_log("[mods] %s (packed files)", mod.filename().u8string().c_str());
+                    g_loaded.push_back(mod.filename().u8string());
                     count++;
                 }
                 continue;
@@ -259,6 +276,7 @@ int mods_mount(const fs::path& mods)
         if (ps2::cdvd_add_mod_folder(folder)) {
             folder_edits(folder, &edits);
             ps2_log("[mods] %s", mod.filename().u8string().c_str());
+            g_loaded.push_back(mod.filename().u8string());
             count++;
         }
     }
@@ -461,6 +479,134 @@ std::vector<fs::path> unpack_from_game_data(const std::string& what, const fs::p
         }
     }
     return folders;
+}
+
+// ---- The mod list (the overlay's Mods window) ----
+
+namespace {
+fs::path g_folder; // (the mods folder, set at start-up whether mods load or not)
+
+// What a mod changes, by its paths (relative, '/' separated, any case).
+void count_paths(const std::vector<std::string>& paths, ModEntry* m)
+{
+    std::set<std::string> members, streams, banks;
+    for (std::string p : paths) {
+        std::string l = lower(p);
+        auto part = [&](size_t n) { // the first n components
+            size_t at = 0;
+            for (size_t k = 0; k < n && at != std::string::npos; k++) {
+                at = l.find('/', at + (k ? 1 : 0));
+            }
+            return at == std::string::npos ? l : l.substr(0, at);
+        };
+        if (l.rfind("data/data.bin/", 0) == 0) {
+            members.insert(part(4));
+        }
+        else if (l.rfind("text/", 0) == 0 && l.size() > 5 && l.find('/', 5) == std::string::npos) {
+            m->text++;
+        }
+        else if (l.rfind("stream/", 0) == 0 && std::count(l.begin(), l.end(), '/') >= 3) {
+            streams.insert(part(3));
+        }
+        else if (l.rfind("data/snddata/", 0) == 0 && std::count(l.begin(), l.end(), '/') >= 3) {
+            banks.insert(part(3));
+        }
+        else if (l.rfind("data/", 0) == 0 && std::count(l.begin(), l.end(), '/') == 2 && l != "data/data.bin.json") {
+            members.insert(l); // (a packed member: DATA/<category>/<name>)
+        }
+        else if (!l.empty() && l.back() != '/' && l != "load_order.txt" && l.rfind(".complete", 0) != 0) {
+            m->files++;
+        }
+    }
+    m->members = static_cast<int>(members.size());
+    m->streams = static_cast<int>(streams.size());
+    m->banks = static_cast<int>(banks.size());
+}
+} // namespace
+
+void mods_set_folder(const fs::path& dir)
+{
+    g_folder = dir;
+}
+
+fs::path mods_folder()
+{
+    return g_folder;
+}
+
+std::vector<ModEntry> mods_list()
+{
+    ps2::HostAllocScope host_alloc;
+    std::vector<ModEntry> out;
+    std::error_code ec;
+    if (g_folder.empty() || !fs::is_directory(g_folder, ec)) {
+        return out;
+    }
+    for (const auto& [path, on] : ordered_mods(g_folder)) {
+        ModEntry m;
+        m.name = path.filename().u8string();
+        m.enabled = on;
+        m.loaded = std::find(g_loaded.begin(), g_loaded.end(), m.name) != g_loaded.end();
+        std::vector<std::string> paths;
+        if (fs::is_directory(path, ec)) {
+            for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                if (it->is_directory(ec) && it->path().filename() == "blender") {
+                    it.disable_recursion_pending();
+                    continue;
+                }
+                if (it->is_regular_file(ec)) {
+                    paths.push_back(fs::relative(it->path(), path, ec).generic_u8string());
+                }
+            }
+            m.kind = "folder";
+        }
+        else {
+            m.zip = true;
+            ps2::ZipReader zip;
+            if (zip.open(path)) {
+                std::string prefix;
+                bool editable = editable_archive(zip, &prefix);
+                m.kind = editable ? "zip (folder layout)" : "zip (packed files)";
+                for (const auto& e : zip.entries()) {
+                    paths.push_back(e.name.size() > prefix.size() ? e.name.substr(prefix.size()) : e.name);
+                }
+            }
+            else {
+                m.kind = "zip (doesn't read)";
+            }
+        }
+        count_paths(paths, &m);
+        out.push_back(m);
+    }
+    return out;
+}
+
+std::vector<std::string> mods_loaded()
+{
+    return g_loaded;
+}
+
+bool mods_save(const std::vector<ModEntry>& mods)
+{
+    ps2::HostAllocScope host_alloc;
+    if (g_folder.empty()) {
+        return false;
+    }
+    fs::path list = g_folder / "load_order.txt", tmp = g_folder / "load_order.txt.tmp";
+    {
+        std::ofstream out(tmp);
+        out << "# The mods, one per line (a folder or a .zip in this folder); later lines are loaded over earlier ones.\n"
+               "# Start a line with - to leave that mod out. Mods not listed load after these, by name.\n";
+        for (const ModEntry& m : mods) {
+            out << (m.enabled ? "" : "-") << m.name << '\n';
+        }
+        if (!out) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    fs::rename(tmp, list, ec);
+    return !ec;
 }
 
 } // namespace assets

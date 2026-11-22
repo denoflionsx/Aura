@@ -122,6 +122,20 @@ std::vector<uint8_t> gunzip_bytes(const std::vector<uint8_t>& member);
 // already is left as it is. The folders (mods.cpp).
 std::vector<std::filesystem::path> unpack_from_game_data(const std::string& what, const std::filesystem::path& out);
 
+// The mod list (mods.cpp), for the overlay's Mods window: every mod in the mods folder in load
+// order, on or off, what it changes and whether this session loaded it; saved back to
+// load_order.txt (applied at the next launch).
+struct ModEntry {
+    std::string name, kind; // ("folder", "zip (packed files)", "zip (folder layout)")
+    bool zip = false, enabled = true, loaded = false;
+    int members = 0, text = 0, streams = 0, banks = 0, files = 0;
+};
+void mods_set_folder(const std::filesystem::path& dir);
+std::filesystem::path mods_folder();
+std::vector<ModEntry> mods_list();
+std::vector<std::string> mods_loaded();
+bool mods_save(const std::vector<ModEntry>& mods);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 
