@@ -37,6 +37,7 @@ extern "C" double g_syncv_ms;
 #include <utility>
 #include <atomic>
 #include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 #include <atomic>
@@ -70,6 +71,8 @@ struct Args {
     bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
     std::string mods;      // the mods folder (--mods; default mods/ beside the executable)
     bool no_mods = false;  // (--no-mods)
+    std::vector<std::string> swap; // DONOR TARGET MOD: a character swap made as a mod folder (--swap)
+    std::vector<std::string> unpack_ccs; // FILE DIR: one CCS file (raw or gzipped) unpacked (--unpack-ccs)
     long frames = -1; // stop after N frames (automated runs)
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
@@ -92,6 +95,8 @@ void usage(const char* exe)
         "  --from-iso     run from the disc image itself, without the archive\n"
         "  --mods DIR     the mods folder (default: mods/ beside the executable; its load_order.txt orders them)\n"
         "  --no-mods      leave the mods out\n"
+        "  --unpack-ccs FILE DIR  one CCS file (as stored, or gzipped) unpacked into the folder DIR, and exit\n"
+        "  --swap DONOR TARGET MOD  the unpacked CCS folder DONOR as TARGET (e.g. spc/CTU1BODY.CCS, Kite) in the mod folder MOD, its names renamed, and exit\n"
         "  --frames N     exit after N frames\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan), builtin, or gpu (the SDL_GPU\n"
@@ -143,6 +148,24 @@ bool parse(int argc, char** argv, Args& args)
         auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
         if (a == "--from-iso") {
             args.from_iso = true;
+        }
+        else if (a == "--unpack-ccs") {
+            for (int k = 0; k < 2; k++) {
+                const char* v = value();
+                if (!v) {
+                    return false;
+                }
+                args.unpack_ccs.push_back(v);
+            }
+        }
+        else if (a == "--swap") {
+            for (int k = 0; k < 3; k++) {
+                const char* v = value();
+                if (!v) {
+                    return false;
+                }
+                args.swap.push_back(v);
+            }
         }
         else if (a == "--no-mods") {
             args.no_mods = true;
@@ -449,6 +472,29 @@ int main(int argc, char** argv)
         });
         host::shutdown();
         return n > 0 ? 0 : 1;
+    }
+    if (!args.unpack_ccs.empty()) { // (no disc)
+        int ok = 1;
+        try {
+            std::ifstream f(std::filesystem::u8path(args.unpack_ccs[0]), std::ios::binary);
+            std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            if (data.size() > 18 && data[0] == 0x1F && data[1] == 0x8B) {
+                data = assets::gunzip_bytes(data);
+            }
+            assets::ccs_unpack(data, std::filesystem::u8path(args.unpack_ccs[1]));
+            ps2_log("[host] unpacked %s into %s", args.unpack_ccs[0].c_str(), args.unpack_ccs[1].c_str());
+            ok = 0;
+        }
+        catch (const std::exception& e) {
+            ps2_log("[host] %s: %s", args.unpack_ccs[0].c_str(), e.what());
+        }
+        host::shutdown();
+        return ok;
+    }
+    if (!args.swap.empty()) { // (no disc)
+        int files = assets::make_swap_mod(std::filesystem::u8path(args.swap[0]), args.swap[1], std::filesystem::u8path(args.swap[2]));
+        host::shutdown();
+        return files > 0 ? 0 : 1;
     }
     if (!args.blender.empty()) { // (no disc)
         int failed_count = busy(args.blender_import ? "Importing Blender edits" : "Exporting for Blender", [&] {

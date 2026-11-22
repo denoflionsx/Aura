@@ -294,4 +294,98 @@ int mods_patch(const fs::path& assets_dir, const std::string& base_id)
     return count;
 }
 
+// ---- Character swaps ----
+
+namespace {
+
+// A character file's name prefix: its animations' ("ANM_ctu2atc0" -> "ctu2"), else its folder's
+// ("CTU1BODY.CCS" -> "ctu1").
+std::string character_prefix(const fs::path& folder)
+{
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(folder / "animations", ec)) {
+        std::string n = e.path().stem().u8string();
+        if (n.rfind("ANM_", 0) == 0 && n.size() > 8 && n.compare(n.size() - 4, 4, "atc0") == 0) {
+            return n.substr(4, n.size() - 8);
+        }
+    }
+    std::string n = lower(folder.filename().u8string());
+    size_t body = n.find("body");
+    return body != std::string::npos && body > 0 ? n.substr(0, body) : "";
+}
+
+std::string replace_all(std::string s, const std::string& from, const std::string& to)
+{
+    for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size()) {
+        s.replace(at, from.size(), to);
+    }
+    return s;
+}
+
+} // namespace
+
+int make_swap_mod(const fs::path& donor, const std::string& target, const fs::path& mod)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    if (!fs::exists(donor / "ccs.json", ec)) {
+        ps2_log("[mods] %s isn't an unpacked CCS folder (no ccs.json)", donor.u8string().c_str());
+        return 0;
+    }
+    // "spc/CTU1BODY.CCS" (or DATA/DATA.BIN/spc/...): where the donor goes.
+    std::string rel = target;
+    std::replace(rel.begin(), rel.end(), '\\', '/');
+    for (const char* lead : { "DATA/DATA.BIN/", "DATA/" }) {
+        if (rel.rfind(lead, 0) == 0) {
+            rel = rel.substr(std::string(lead).size());
+        }
+    }
+    fs::path to = mod / "DATA" / "DATA.BIN" / fs::u8path(rel);
+    std::string from_prefix = character_prefix(donor), to_prefix = character_prefix(fs::u8path(rel));
+    if (from_prefix.empty() || to_prefix.empty()) {
+        ps2_log("[mods] the swap's name prefixes aren't known (donor '%s', target '%s')", from_prefix.c_str(), to_prefix.c_str());
+        return 0;
+    }
+    fs::remove_all(to, ec);
+    int files = 0;
+    for (auto it = fs::recursive_directory_iterator(donor, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->is_directory(ec) && it->path().filename() == "blender") {
+            it.disable_recursion_pending(); // (a Blender export is the donor's; export the swapped folder again)
+            continue;
+        }
+        if (!it->is_regular_file(ec)) {
+            continue;
+        }
+        fs::path relp = fs::relative(it->path(), donor, ec);
+        fs::path out = to / fs::u8path(replace_all(relp.generic_u8string(), from_prefix, to_prefix));
+        fs::create_directories(out.parent_path(), ec);
+        if (it->path().extension() == ".json") {
+            std::ifstream f(it->path(), std::ios::binary);
+            std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            std::ofstream(out, std::ios::binary) << replace_all(text, from_prefix, to_prefix);
+        }
+        else {
+            fs::copy_file(it->path(), out, fs::copy_options::overwrite_existing, ec);
+        }
+        files++;
+    }
+    // The file's own name (its Header's) is the target's: the game finds a loaded file by it.
+    try {
+        std::string target_name = lower(fs::u8path(rel).stem().u8string());
+        Json manifest = read_json_file(to / "ccs.json");
+        for (Json& chunk : manifest.find("chunks")->items()) {
+            if (const Json* t = chunk.find("type"); t && t->is_string() && t->str() == "Header") {
+                chunk.set("name", target_name);
+            }
+        }
+        std::ofstream(to / "ccs.json", std::ios::binary) << dumps(manifest);
+    }
+    catch (const std::exception& e) {
+        ps2_log("[mods] %s: %s", (to / "ccs.json").u8string().c_str(), e.what());
+        return 0;
+    }
+    ps2_log("[mods] %s as %s (names %s -> %s): %d files in %s", donor.u8string().c_str(), rel.c_str(), from_prefix.c_str(), to_prefix.c_str(), files, to.u8string().c_str());
+    return files;
+}
+
 } // namespace assets

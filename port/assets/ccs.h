@@ -108,6 +108,14 @@ int patch_sound_with(const Json& manifest, const std::map<std::string, std::file
 int mods_mount(const std::filesystem::path& mods);
 int mods_patch(const std::filesystem::path& assets_dir, const std::string& base_id);
 
+// A character swap as a mod folder (mods.cpp): the unpacked CCS folder `donor` copied to
+// MOD/DATA/DATA.BIN/<target> ("spc/CTU1BODY.CCS"), its names' prefix (its animations', "ctu2")
+// renamed to the target's ("ctu1"), so the game finds them as the target's. The count of files.
+int make_swap_mod(const std::filesystem::path& donor, const std::string& target, const std::filesystem::path& mod);
+
+// A gzip member (with a stored file name, as DATA.BIN's) decompressed (archive.cpp); throws.
+std::vector<uint8_t> gunzip_bytes(const std::vector<uint8_t>& member);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 

@@ -617,8 +617,22 @@ before going on with the whole conversion.
    lines swaps the town banner's name; a mod folder scaling Kite's glTF and a packed zip of the
    original, whichever is later shows; an editable zip of an inverted cutscene member plays
    inverted; a sound bank folder repacks and repoints.
-   Next: building a CCS from a glTF (a whole character in another's place), then GPU-level replay
-   for 180 Hz, or the disc timing's removal.
+   *Character swaps:* a character is found by its file's names, so another character's unpacked
+   CCS folder works in a character's place once its name prefix is the target's. `--swap DONOR
+   TARGET MOD` copies DONOR to MOD/DATA/DATA.BIN/TARGET (`spc/CTU1BODY.CCS` is Kite), renaming the
+   prefix its animations carry (`ANM_ctu2atc0`: `ctu2`) to the target's (`ctu1`, from the file's
+   name) in every file name and JSON file (`make_swap_mod`). Checked: Kite's teammate's file
+   (`CTU2BODY`) swapped in plays as the player in the town, walking and standing as Kite would.
+   The file's own name (its Header's) becomes the target's too: the game finds a loaded file by it,
+   and a mismatch crashes as the player loads. `--unpack-ccs FILE DIR` unpacks a single CCS file
+   (as stored or gzipped) for a donor. A character from .hack//frägment (same engine and CCS
+   version; `ch6ib_pp`, 53 bones and 22 animations matching Kite's) unpacks and packs back byte for
+   byte and plays as Kite in the town. frägment's characters come in sizes a to i (the root's
+   height 50.6 to 103.2 units against Kite's 86), so the size nearest Kite's is f or g.
+   A character's file holds far more than its mesh (Kite's: 36 bones, 47 models, 22 animations,
+   1,463 records linking each animation file's objects to the skeleton), so a swap starts from the
+   donor's CCS file; its glTF is for editing it afterwards.
+   Next: GPU-level replay for 180 Hz, or the disc timing's removal.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

@@ -283,6 +283,17 @@ bool incompressible(const std::string& path)
 
 } // namespace
 
+std::vector<uint8_t> gunzip_bytes(const std::vector<uint8_t>& member)
+{
+    std::vector<uint8_t> payload;
+    Json header;
+    std::string why;
+    if (!gunzip(member, &payload, &header, &why)) {
+        throw std::runtime_error(why);
+    }
+    return payload;
+}
+
 int write_base(const fs::path& tree, const fs::path& out)
 {
     ps2::HostAllocScope host_alloc;
