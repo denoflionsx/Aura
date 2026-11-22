@@ -9,7 +9,8 @@
 
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
-    if (!saveData || capacity < PC_SAVE_FILE_SIZE) {
+    // (saveData is never null on PC: a zeroed save until a game loads; no character, no game)
+    if (!saveData || capacity < PC_SAVE_FILE_SIZE || !saveData->spcParam[0].base.name || saveData->spcParam[0].base.level <= 0) {
         return -1;
     }
     PC_SaveDataPack(saveData, static_cast<unsigned char*>(data)); // the file's layout, the PS2's (sdmng.cpp)

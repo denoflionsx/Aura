@@ -241,13 +241,32 @@ void migrate_wide_saves()
         std::fclose(f);
         return true;
     };
+    // Written beside and renamed over: a failure leaves the file as it was.
     auto write_file = [](const fs::path& p, const std::vector<uint8_t>& data) {
-        std::FILE* f = std::fopen(p.string().c_str(), "wb");
+        fs::path tmp = p;
+        tmp += ".tmp";
+        std::FILE* f = std::fopen(tmp.string().c_str(), "wb");
         if (!f) {
             return false;
         }
         bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
-        return std::fclose(f) == 0 && ok;
+        ok = std::fclose(f) == 0 && ok;
+        std::error_code rec;
+        if (ok) {
+            fs::rename(tmp, p, rec);
+        }
+        if (!ok || rec) {
+            fs::remove(tmp, rec);
+            return false;
+        }
+        return true;
+    };
+    auto sum16 = [](const uint8_t* p, size_t n) {
+        uint16_t s = 0;
+        for (size_t i = 0; i < n; i++) {
+            s = static_cast<uint16_t>(s + p[i]);
+        }
+        return s;
     };
     std::vector<uint8_t> sys;
     if (!read_file(sys_path, &sys)) {
@@ -255,6 +274,7 @@ void migrate_wide_saves()
     }
     fs::path backup;
     int migrated = 0;
+    std::vector<std::string> converted;
     for (int n = 1; n <= 12; n++) {
         char name[16];
         std::snprintf(name, sizeof(name), "dhdata%02d", n);
@@ -263,7 +283,23 @@ void migrate_wide_saves()
             continue;
         }
         std::vector<uint8_t> wide, file(kFileSize);
-        if (!read_file(path, &wide) || imoq_save_migrate(wide.data(), static_cast<int>(wide.size()), file.data(), static_cast<int>(file.size())) != static_cast<int>(kFileSize)) {
+        if (!read_file(path, &wide)) {
+            continue;
+        }
+        size_t at_sum = static_cast<size_t>(info_size) * (n - 1) + kSumAt;
+        int stored = at_sum + 2 <= sys.size() ? (sys[at_sum] | sys[at_sum + 1] << 8) : -1;
+        // A save the game wrote over a wide file (opening one to write keeps its size): its first
+        // 0x8530 bytes are the PS2's layout, the checksum theirs. Cut to them, not converted again.
+        if (wide.size() > kFileSize && stored == sum16(wide.data(), kFileSize)) {
+            std::vector<uint8_t> head(wide.begin(), wide.begin() + static_cast<long>(kFileSize));
+            if (write_file(path, head)) {
+                ps2_log("[mc] %s: a save in the PS2's layout with an older file's tail: cut to its size", name);
+            }
+            continue;
+        }
+        // Converted only where the checksum says it's the save it claims to be: a damaged one is left as it is.
+        if (stored != sum16(wide.data(), wide.size())
+            || imoq_save_migrate(wide.data(), static_cast<int>(wide.size()), file.data(), static_cast<int>(file.size())) != static_cast<int>(kFileSize)) {
             continue;
         }
         if (backup.empty()) {
@@ -279,27 +315,25 @@ void migrate_wide_saves()
             ps2_log("[mc] %s: can't back it up before converting it (%s): left as it is", name, ec.message().c_str());
             continue;
         }
-        // The system entry's checksum: kept right only where it was right (a damaged save stays one).
-        size_t at = static_cast<size_t>(info_size) * (n - 1) + kSumAt;
-        if (at + 2 <= sys.size()) {
-            uint16_t old_sum = 0, new_sum = 0;
-            for (uint8_t b : wide) {
-                old_sum = static_cast<uint16_t>(old_sum + b);
-            }
-            for (uint8_t b : file) {
-                new_sum = static_cast<uint16_t>(new_sum + b);
-            }
-            if ((sys[at] | sys[at + 1] << 8) == old_sum) {
-                sys[at] = static_cast<uint8_t>(new_sum);
-                sys[at + 1] = static_cast<uint8_t>(new_sum >> 8);
-            }
-        }
+        // The data file first, then (below) the system entry's checksum to match it.
         if (write_file(path, file)) {
+            uint16_t new_sum = sum16(file.data(), file.size());
+            sys[at_sum] = static_cast<uint8_t>(new_sum);
+            sys[at_sum + 1] = static_cast<uint8_t>(new_sum >> 8);
             migrated++;
+            converted.push_back(name);
         }
     }
     if (migrated) {
-        write_file(sys_path, sys);
+        if (!write_file(sys_path, sys)) {
+            // Without the system file's new checksums the converted saves read as damaged: put them back.
+            for (const std::string& c : converted) {
+                std::error_code rec;
+                fs::copy_file(backup / c, dir / c, fs::copy_options::overwrite_existing, rec);
+            }
+            ps2_log("[mc] the system file can't be written: the saves are left wide (as they were)");
+            return;
+        }
         ps2_log("[mc] converted %d save%s to the PS2's layout (as they were: %s)", migrated, migrated == 1 ? "" : "s", backup.string().c_str());
     }
 }
@@ -337,9 +371,20 @@ void debug_save_poll()
     if (save_at >= 0 && g_swap_count == save_at) {
         g_debug_save_requested = true;
     }
-    if (!g_debug_save_requested.exchange(false)) {
+    if (!g_debug_save_requested.load()) {
         return;
     }
+    {
+        // Not while the game's own save screen has a file of the card open (they'd both write the
+        // system file): it waits for that to close.
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (const File& file : g_files) {
+            if (file.f) {
+                return;
+            }
+        }
+    }
+    g_debug_save_requested = false;
     HostAllocScope host_alloc;
     std::vector<uint8_t> data(256 * 1024);
     int info_size = imoq_save_info_size();
