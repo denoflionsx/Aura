@@ -41,6 +41,7 @@ enum : int {
 
 // Results.
 constexpr int kResChangedCard = -1; // first GetInfo after a card appears
+constexpr int kResFullDevice = -3;  // a write that didn't all go to the file (disk full, locked, ...)
 constexpr int kResNoEntry = -4;     // missing file or directory; also "directory exists" for Mkdir
 constexpr int kResDenied = -5;
 constexpr int kResTooManyFiles = -7;
@@ -62,6 +63,7 @@ constexpr unsigned short kAttrDir = 0x8427;
 
 struct File {
     std::FILE* f = nullptr;
+    bool failed = false; // a write since it opened didn't all reach the file (reported by Flush and Close)
 };
 
 std::mutex g_mutex;
@@ -444,6 +446,7 @@ int sceMcOpen(int port, int slot, const char* name, int mode)
         return 0;
     }
     g_files[fd].f = f;
+    g_files[fd].failed = false;
     finish(kFuncOpen, static_cast<int>(fd));
     return 0;
 }
@@ -456,9 +459,14 @@ int sceMcClose(int fd)
         finish(kFuncClose, kResNoEntry);
         return 0;
     }
-    std::fclose(file->f);
+    // fclose writes what's still buffered: its failure, or an earlier short write, is the save's.
+    bool ok = std::fclose(file->f) == 0 && !file->failed;
     file->f = nullptr;
-    finish(kFuncClose, 0);
+    file->failed = false;
+    if (!ok) {
+        ps2_log("[mc] a save file didn't write completely (disk full or the file locked?)");
+    }
+    finish(kFuncClose, ok ? 0 : kResFullDevice);
     return 0;
 }
 
@@ -482,7 +490,9 @@ int sceMcWrite(int fd, const void* buff, int size)
         finish(kFuncWrite, kResNoEntry);
         return 0;
     }
-    finish(kFuncWrite, static_cast<int>(std::fwrite(buff, 1, static_cast<size_t>(size), file->f)));
+    size_t wrote = std::fwrite(buff, 1, static_cast<size_t>(size), file->f);
+    file->failed |= wrote != static_cast<size_t>(size);
+    finish(kFuncWrite, file->failed ? kResFullDevice : static_cast<int>(wrote));
     return 0;
 }
 
@@ -494,8 +504,10 @@ int sceMcFlush(int fd)
         finish(kFuncFlush, kResNoEntry);
         return 0;
     }
-    std::fflush(file->f);
-    finish(kFuncFlush, 0);
+    // The game writes then flushes before it syncs, so the flush's result is the one it reads: a
+    // short write since the file opened, or a failed flush, has to show here.
+    file->failed |= std::fflush(file->f) != 0;
+    finish(kFuncFlush, file->failed ? kResFullDevice : 0);
     return 0;
 }
 
