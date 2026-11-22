@@ -404,7 +404,19 @@ template <class F> int busy(const std::string& title, F work)
     ps2::status_set("");
     std::thread worker([&] {
         ps2::HostAllocScope host_alloc;
-        result = work();
+        // A job's error (a folder that can't be written, a file that can't be read) is logged and the
+        // job counts as failed: the caller says so (an exception leaving the thread would end the game).
+        try {
+            result = work();
+        }
+        catch (const std::exception& e) {
+            ps2_log("[host] %s failed: %s", title.c_str(), e.what());
+            result = -1;
+        }
+        catch (...) {
+            ps2_log("[host] %s failed", title.c_str());
+            result = -1;
+        }
         done = true;
     });
     host::set_busy(title);
@@ -624,7 +636,7 @@ int main(int argc, char** argv)
                 });
                 ps2::cdvd_close_iso();
                 if (!std::filesystem::exists(base)) {
-                    setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why.";
+                    setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
                 }
             }
             else {

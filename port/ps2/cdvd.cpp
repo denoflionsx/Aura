@@ -895,7 +895,8 @@ int cdvd_overlay_prepare()
         for (size_t k; (k = next++) < todo.size();) {
             size_t i = todo[k];
             const std::filesystem::path& src = members[i].src;
-            ps2::status_progress(std::filesystem::is_directory(src / "blender") ? "Importing Blender edits and packing" : "Packing edited files",
+            std::error_code ec;
+            ps2::status_progress(std::filesystem::is_directory(src / "blender", ec) ? "Importing Blender edits and packing" : "Packing edited files",
                 done.load() + 1, todo.size(), src.parent_path().filename().u8string() + "/" + src.filename().u8string());
             packed[i] = member_bytes(members[i].key, src);
             done++;

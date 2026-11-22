@@ -863,7 +863,12 @@ int unpack_sound(const fs::path& out, bool write_payloads)
     std::vector<Bank> banks = split(data);
     std::vector<std::string> names = bank_names(elf, banks);
     fs::path root = out / "DATA" / "SNDDATA";
-    fs::create_directories(root);
+    std::error_code dir_ec;
+    fs::create_directories(root, dir_ec);
+    if (dir_ec) {
+        ps2_log("[assets] SNDDATA: %s can't be made (%s)", root.u8string().c_str(), dir_ec.message().c_str());
+        return 0;
+    }
     for (const std::string& n : names) {
         if (write_payloads) {
             fs::create_directories(root / n);
