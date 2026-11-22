@@ -381,6 +381,16 @@ int main(int argc, char** argv)
     if (disc && !args.unpack.empty()) {
         int n = PC_AssetsUnpack(args.unpack.c_str());
         ps2_log("[host] unpacked %d DATA.BIN entries into %s", n, args.unpack.c_str());
+#ifdef IMOQ_HAVE_ASSETS
+        int b = assets::unpack_sound(args.unpack);
+        ps2_log("[host] unpacked %d sound banks", b);
+        int v = assets::unpack_voice(args.unpack);
+        ps2_log("[host] unpacked %d voice banks", v);
+        if (!std::getenv("IMOQ_UNPACK_NO_STREAM")) {
+            int s = assets::unpack_stream(args.unpack);
+            ps2_log("[host] unpacked %d STREAM members", s);
+        }
+#endif
         host::shutdown();
         return n > 0 ? 0 : 1;
     }

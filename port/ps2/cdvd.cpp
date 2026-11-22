@@ -384,6 +384,45 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
     return false;
 }
 
+std::vector<CdvdEntry> cdvd_list(const char* dir)
+{
+    std::vector<CdvdEntry> out;
+    uint32_t dir_lsn = 0, dir_size = 0;
+    if (!dir || !*dir || !std::strcmp(dir, "\\") || !std::strcmp(dir, "/")) {
+        dir_lsn = g_root_lsn;
+        dir_size = g_root_size;
+    }
+    else if (!cdvd_find(dir, &dir_lsn, &dir_size)) {
+        return out;
+    }
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    uint32_t sectors = (dir_size + kSectorSize - 1) / kSectorSize;
+    std::vector<uint8_t> buf(static_cast<size_t>(sectors) * kSectorSize);
+    if (!read_locked(dir_lsn, sectors, buf.data())) {
+        return out;
+    }
+    for (uint32_t s = 0; s < sectors; s++) {
+        for (uint32_t off = s * kSectorSize, end = off + kSectorSize; off < end;) {
+            uint8_t len = buf[off];
+            if (len == 0) {
+                break;
+            }
+            const uint8_t* rec = &buf[off];
+            std::string name(reinterpret_cast<const char*>(rec + 33), rec[32]);
+            if (name.size() != 1 || (name[0] != 0 && name[0] != 1)) {
+                size_t v = name.find(';');
+                if (v != std::string::npos) {
+                    name.resize(v);
+                }
+                out.push_back({ name, le32(rec + 2), le32(rec + 10), (rec[25] & 2) != 0 });
+            }
+            off += len;
+        }
+    }
+    return out;
+}
+
 } // namespace ps2
 
 // ---- libcdvd ----

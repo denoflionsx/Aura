@@ -494,7 +494,14 @@ before going on with the whole conversion.
    in memory the first time the game asks for it and served from there (town01, 3.2 MB: 180 ms);
    the rest are read from the disc as they are, so a whole tree costs nothing until something in
    it changes. Edit a PNG, start the game, and the texture is the edited one.
-   Next: STREAM, the sound banks, voice, text and fonts, and glTF.
+   *Stage 3 (more of the disc, unpacked):* `--unpack` also writes STREAM (the cutscene archives:
+   9,663 files the same as the Python tool's, `streams.json`'s tables read from the disc's
+   executable by symbol, `elf.cpp`) and the sound banks (`DATA/SNDDATA/`: a WAV per sample with the
+   chunk that rebuilds its SPU ADPCM, a MIDI file per SQ sequence, `bank.json`, snddtbl's tables;
+   1,243 files the same). Their packing and serving come with the runtime's side: an edited
+   cutscene member moves those after it, so the port relocates the game's stream tables in memory
+   (as the Python tool regenerates them); sound banks likewise move snddtbl's entries.
+   Next: voice, text and fonts, then glTF; then packing and serving STREAM and the sound banks.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

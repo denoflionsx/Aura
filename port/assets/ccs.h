@@ -22,4 +22,13 @@ std::vector<uint8_t> ccs_pack(const std::filesystem::path& dir);
 // OUT/DATA/<category>/<name>. The count written.
 int pack_data_bin(const std::filesystem::path& src, const std::filesystem::path& out);
 
+// STREAM's cutscene archives into DIR/STREAM/ (stream.cpp), from the disc. The count unpacked.
+int unpack_stream(const std::filesystem::path& out);
+
+// SNDDATA.BIN's sound banks into DIR/DATA/SNDDATA/ (sound.cpp), from the disc. The count unpacked.
+int unpack_sound(const std::filesystem::path& out);
+
+// The voice banks into DIR/VOICE/ and DIR/VOICE_E/ (voice.cpp), from the disc. The count of banks.
+int unpack_voice(const std::filesystem::path& out);
+
 } // namespace assets

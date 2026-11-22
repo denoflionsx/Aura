@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ps2 {
 
@@ -12,6 +13,13 @@ bool cdvd_open(const std::string& iso_path);
 // Reads 2048-byte sectors. Returns false past the end of the image.
 bool cdvd_read_sectors(uint32_t lsn, uint32_t count, void* dst);
 
+// A directory's entries (its names without the ISO version), the root for "\\".
+struct CdvdEntry {
+    std::string name;
+    uint32_t lsn, size;
+    bool dir;
+};
+std::vector<CdvdEntry> cdvd_list(const char* dir);
 // Looks up "\\DIR\\FILE.EXT;1" style paths (case-insensitive, version optional).
 bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size);
 
