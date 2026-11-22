@@ -686,6 +686,32 @@ static void ccFileListLoad(void* data)
             }
 
             gzip = fdata->flag ? 1 : 0;
+#ifdef PC_PORT
+            // Loading at the hardware's speed: the whole entry read (inflated) at once and decoded
+            // from memory, in place of the File Read and Ungzip threads passing it on through the
+            // ring buffers a block a game tick (a game tick per file at the least). The game's way
+            // when memory is short, for the directly opened files (category 19), and with
+            // IMOQ_DISC_SPEED=1.
+            if (sceneFileList[i].category != 19 && PC_FastLoad()) {
+                unsigned int need = gzip ? (unsigned int)fdata->flag : (unsigned int)fdata->size;
+                char* mem = (char*)ccMemalign(0x40, need + 0x40);
+                if (mem && PC_ReadEntry(ofsSect, (unsigned int)fdata->size, gzip, mem, need)) {
+                    ccStreamReader* rm = new ccStreamReader;
+                    rm->OpenData(mem);
+                    ccsLoad[i] = new ccStream(rm);
+                    ccsLoad[i]->DecodeSetup();
+                    delete rm;
+                    ccFree(mem);
+                    setup++;
+                    sceneFileList[i].addFlag = tsm->param[1] ? 1 : 0;
+                    sceCdStStop();
+                    continue;
+                }
+                if (mem) {
+                    ccFree(mem);
+                }
+            }
+#endif
             if (gzip) {
                 tsm0->SetParam(2, (spointer)rb1);
                 tsm1->SetParam(2, (spointer)ungzip);

@@ -8,7 +8,12 @@
 #include "ps2/cdvd.h"
 #include "ps2/status.h"
 #include "ps2/zip.h"
+
+#ifdef IMOQ_HAVE_MINIZ
+#include <miniz.h>
+#endif
 #include "ps2/kernel.h"
+#include "ps2/movie.h"
 
 #include "ps2/ps2_log.h"
 
@@ -664,14 +669,25 @@ int sceCdStRead(unsigned int sectors, unsigned int* buf, unsigned int mode, unsi
         *err = 0;
     }
     if (mode == 1 && g_streaming) {
-        // A blocking read waits for the drive to deliver the sectors (about 3 MB/s here),
-        // and other EE threads run meanwhile: the movie player relies on its reader thread
-        // blocking here so the thread that starts its decoder gets to run.
-        static std::chrono::steady_clock::time_point ready;
-        auto now = ps2::clock_now(); // (the runtime's clock: virtual in a deterministic run)
-        ready = std::max(ready, now) + std::chrono::microseconds(sectors * 2048ull * 1000000 / (3 * 1024 * 1024));
-        if (ready > now) {
-            ps2::kernel_block_for(std::chrono::duration_cast<std::chrono::microseconds>(ready - now));
+        // A blocking read lets the other EE threads run, but no longer waits as the drive would:
+        // the data comes as fast as the machine reads it. The drive's pace (about 3 MB/s, on the
+        // runtime's clock) stays for the game's own movie player, which relies on its reader
+        // blocking so the thread that starts its decoder gets to run (it plays the movies only
+        // without the movie library), and with IMOQ_DISC_SPEED=1.
+        static const bool drive_speed = [] {
+            const char* e = std::getenv("IMOQ_DISC_SPEED");
+            return e && *e == '1';
+        }();
+        if (drive_speed || (!ps2::deterministic() && !ps2::movie::native_player())) { // (a deterministic run plays no movies)
+            static std::chrono::steady_clock::time_point ready;
+            auto now = ps2::clock_now(); // (virtual in a deterministic run)
+            ready = std::max(ready, now) + std::chrono::microseconds(sectors * 2048ull * 1000000 / (3 * 1024 * 1024));
+            if (ready > now) {
+                ps2::kernel_block_for(std::chrono::duration_cast<std::chrono::microseconds>(ready - now));
+            }
+        }
+        else {
+            ps2::kernel_yield();
         }
     }
     if (!g_streaming || !ps2::cdvd_read_sectors(g_stream_lsn, sectors, buf)) {
@@ -945,6 +961,62 @@ std::string entry_path(const char* category_path, const char* name)
 } // namespace
 
 #include "pc_files.h"
+
+extern "C" int PC_FastLoad(void)
+{
+    static const int fast = [] {
+        const char* e = std::getenv("IMOQ_DISC_SPEED");
+        return e && *e == '1' ? 0 : 1;
+    }();
+    return fast;
+}
+
+extern "C" int PC_ReadEntry(unsigned int lsn, unsigned int size, int gzip, void* out, unsigned int out_size)
+{
+    ps2::HostAllocScope host_alloc; // (called on a game thread)
+    std::vector<uint8_t> raw(static_cast<size_t>((size + 2047) / 2048) * 2048);
+    if (!size || !ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(raw.size() / 2048), raw.data())) {
+        return 0;
+    }
+    if (!gzip) {
+        if (out_size < size) {
+            return 0;
+        }
+        std::memcpy(out, raw.data(), size);
+        return 1;
+    }
+#ifdef IMOQ_HAVE_MINIZ
+    // The member's header: magic, method, flags, then (by the flags) extra, name, comment, CRC.
+    if (size < 18 || raw[0] != 0x1F || raw[1] != 0x8B || raw[2] != 8) {
+        return 0;
+    }
+    uint8_t flags = raw[3];
+    size_t p = 10;
+    if (flags & 4) {
+        p += 2 + static_cast<size_t>(raw[p] | raw[p + 1] << 8);
+    }
+    for (uint8_t bit : { uint8_t(8), uint8_t(16) }) {
+        if (flags & bit) {
+            while (p < size && raw[p]) {
+                p++;
+            }
+            p++;
+        }
+    }
+    if (flags & 2) {
+        p += 2;
+    }
+    if (p >= size) {
+        return 0;
+    }
+    size_t got = tinfl_decompress_mem_to_mem(out, out_size, raw.data() + p, size - p, 0);
+    return got != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED && got == out_size ? 1 : 0;
+#else
+    (void)out;
+    (void)out_size;
+    return 0;
+#endif
+}
 
 extern "C" int PC_DataOverride(const char* category_path, const char* name, unsigned int* lsn, unsigned int* size, int* flag)
 {

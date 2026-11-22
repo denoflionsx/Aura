@@ -70,6 +70,9 @@ int kernel_exit_code();
 // Blocks the calling EE thread for `duration`, letting other EE threads run (a device the
 // SDK call waits on: the disc drive delivering streamed sectors). From host context: sleeps.
 void kernel_block_for(std::chrono::microseconds duration);
+// Lets the other ready EE threads of the calling one's priority run first, then returns (no
+// wait: RotateThreadReadyQueue on its own priority). From host context: nothing.
+void kernel_yield();
 
 // Calls the INTC / DMAC handlers registered for `cause` / `channel`.
 void raise_intc(int cause);

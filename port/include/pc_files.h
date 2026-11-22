@@ -12,6 +12,15 @@ extern "C" {
 // tables have it (gzip's decompressed size, 0 when the file is plain). 0 if there's none.
 int PC_DataOverride(const char* category_path, const char* name, unsigned int* lsn, unsigned int* size, int* flag);
 
+// Loading at the hardware's speed (docs/modernization.md, milestone 7): whether scene files are
+// read whole and decoded from memory (1), or passed on through the game's loader threads a block a
+// game tick as the disc's were (0: IMOQ_DISC_SPEED=1).
+int PC_FastLoad(void);
+
+// A DATA.BIN entry's `size` bytes from sector `lsn`, inflated when `gzip` (a gzip member with its
+// header), into `out` (`out_size` bytes: the decompressed size). 0 on failure.
+int PC_ReadEntry(unsigned int lsn, unsigned int size, int gzip, void* out, unsigned int out_size);
+
 // Debugging (--extract-data DIR): one DATA.BIN entry written to DIR/DATA/<section>/<name> as the
 // disc has it (gzipped where it is), from its sectors and size; 0 on failure.
 int PC_ExtractEntry(const char* dir, const char* category_path, const char* name, unsigned int lsn, unsigned int size);

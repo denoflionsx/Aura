@@ -558,6 +558,11 @@ std::string replacement(const std::string& name)
 
 namespace ps2::movie {
 
+bool native_player()
+{
+    return lib().ok;
+}
+
 bool frame(std::vector<uint32_t>* pixels, int* w, int* h)
 {
     if (!g_on) {

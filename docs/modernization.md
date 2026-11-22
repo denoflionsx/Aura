@@ -633,16 +633,24 @@ before going on with the whole conversion.
    1,463 records linking each animation file's objects to the skeleton), so a swap starts from the
    donor's CCS file; its glTF is for editing it afterwards.
    Next: GPU-level replay for 180 Hz, or the disc timing's removal.
-   *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
-   the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
-   and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip
-   thread passing four 32 KB blocks through a ring buffer, each turn of theirs a game tick, the
-   streaming reads yielding with `ccBreathThread`). With assets served from files, a load reads
-   and decompresses as fast as the machine allows, ahead of the game asking where it can (the next
-   area's files known from its tables). To keep: the movie player relies on its reader blocking so
-   its decoder thread starts (the reason for the drive model's wait), scripted runs must stay
-   deterministic (their loads keyed to game frames, not wall time), and fades and screens the game
-   holds for a minimum time are its design, not the disc's.
+   *Loading at the hardware's speed (done):* the PS2's disc timing is gone. Two things held loads
+   back. The drive model: `sceCdStRead` waited as a 3 MB/s drive would; it now only lets the
+   other EE threads run (`kernel_yield`), keeping the drive's pace for the game's own movie player
+   (which relies on its reader blocking, and plays movies only without the movie library) and with
+   `IMOQ_DISC_SPEED=1`. That alone changed nothing measurable: the game's loader was the limit.
+   Its File Read and Ungzip threads pass each file on through ring buffers of four 32 KB blocks,
+   every wait for a block a game tick, and the idle threads see new work, and the loader sees them
+   finish, a tick later: a tick or two per file however small. Scene files are now read whole,
+   inflated and decoded from memory in the loader itself (`filelib.cpp` under `PC_PORT`,
+   `PC_ReadEntry`), the game's way kept for directly opened files, when memory is short, and with
+   `IMOQ_DISC_SPEED=1`. Measured in game frames (the scenarios, deterministic): start-up 14, 96
+   and 8 frames before, now none; the town 157, now none; dungeon areas 84, 67 and 5, now none
+   (each load finishes within the frame it starts). Fades and screens the game holds for a time are
+   its own and unchanged. Scripted runs stay deterministic. With `IMOQ_DISC_SPEED=1` every
+   scenario matches the old timing exactly; the new timing changes them all (the game reaches each
+   scene sooner), so the harness's baselines are made again from it. The regression trace walks
+   an object list only through live heap blocks now: a list rebuilt just after a load can hold a
+   freed entry for a frame (the game doesn't walk it then).
 8. **Modern rendering**, with a classic mode that reproduces the original look.
 9. **The PS2 runtime removed** (`port/ps2`), the disc only an asset source.
 

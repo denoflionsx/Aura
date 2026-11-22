@@ -929,6 +929,18 @@ int WakeupThread(int tid)
     return wakeup(tid, false);
 }
 
+void ps2::kernel_yield()
+{
+    poll_posts();
+    Lock lk(g_mutex);
+    if (t_self < 0) {
+        return;
+    }
+    g_threads[t_self].state = State::Ready;
+    g_ready.push_back(t_self);
+    dispatch(lk);
+}
+
 void ps2::kernel_block_for(std::chrono::microseconds duration)
 {
     if (t_self < 0) {

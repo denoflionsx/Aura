@@ -7,6 +7,10 @@
 
 namespace ps2::movie {
 
+// Movies are played by the port's player (the movie library loads); else the game's own plays them,
+// streaming the disc as the drive did.
+bool native_player();
+
 // While a movie plays: its picture now (RGBA, w x h), which the host presents in place of the
 // game's; false otherwise.
 bool frame(std::vector<uint32_t>* pixels, int* w, int* h);

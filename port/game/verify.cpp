@@ -70,11 +70,20 @@ bool in_heap(const void* p) // (a list being rebuilt can hold a stale link)
     return ccHeap::heapTop && p >= (const void*)ccHeap::heapTop && p < (const void*)ccHeap::heapEnd;
 }
 
+// A live heap block starts at p: its header just before it is linked both ways in the heap's list
+// (freeing unlinks it). A list rebuilt after a scene's load (loads finish within a frame now) can
+// still hold a freed entry for a frame; the game doesn't walk it then, the trace mustn't either.
+bool live_block(const void* p)
+{
+    const ccHeap* h = reinterpret_cast<const ccHeap*>(static_cast<const char*>(p) - sizeof(ccHeap));
+    return in_heap(h) && in_heap(h->next) && in_heap(h->before) && h->next->before == h && h->before->next == h;
+}
+
 void list_hash(ccEntryObj* head, int num, Hash* hash, int* count)
 {
     int n = 0;
     ccEntryObj* o = head;
-    for (int i = 0; o && in_heap(o) && i < num && i < 4096; i++, o = o->next) {
+    for (int i = 0; o && in_heap(o) && live_block(o) && i < num && i < 4096; i++, o = o->next) {
         ccChar* c = (ccChar*)o;
         ccCharBaseParam* bp = c->GetBaseParam();
         hash->add(bp ? bp->id : -1);
