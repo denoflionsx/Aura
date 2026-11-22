@@ -2148,6 +2148,11 @@ std::string posix(const fs::path& rel)
 
 } // namespace
 
+void write_png_indexed(const fs::path& path, int w, int h, const Bytes& indices, const std::vector<std::array<uint8_t, 4>>& palette)
+{
+    png_write_indexed(path, w, h, indices, palette);
+}
+
 void ccs_unpack(const Bytes& data, const fs::path& directory)
 {
     fs::create_directories(directory);

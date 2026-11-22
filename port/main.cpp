@@ -386,6 +386,10 @@ int main(int argc, char** argv)
         ps2_log("[host] unpacked %d sound banks", b);
         int v = assets::unpack_voice(args.unpack);
         ps2_log("[host] unpacked %d voice banks", v);
+        int t = assets::unpack_text(args.unpack);
+        ps2_log("[host] unpacked %d text units", t);
+        int r = assets::unpack_disc_rest(args.unpack);
+        ps2_log("[host] wrote %d pass-through files and the image layout", r);
         if (!std::getenv("IMOQ_UNPACK_NO_STREAM")) {
             int s = assets::unpack_stream(args.unpack);
             ps2_log("[host] unpacked %d STREAM members", s);

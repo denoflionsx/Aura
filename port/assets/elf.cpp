@@ -123,6 +123,23 @@ std::string Elf::string(uint32_t address, uint32_t size) const
     return std::string(b.begin(), b.begin() + static_cast<long>(z));
 }
 
+std::vector<uint8_t> ElfMemory::read(uint32_t address, uint32_t size) const
+{
+    constexpr uint32_t base = 0x400800;
+    if (image.empty() || address < base || address >= base + image.size()) {
+        return elf.read(address, size);
+    }
+    size_t from = address - base;
+    return std::vector<uint8_t>(image.begin() + static_cast<long>(from), image.begin() + static_cast<long>(std::min(image.size(), from + size)));
+}
+
+std::string ElfMemory::string(uint32_t address) const
+{
+    std::vector<uint8_t> b = read(address, 512);
+    size_t z = std::find(b.begin(), b.end(), 0) - b.begin();
+    return std::string(b.begin(), b.begin() + static_cast<long>(z));
+}
+
 std::string sha1_hex(const uint8_t* data, size_t size)
 {
     uint32_t h[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };

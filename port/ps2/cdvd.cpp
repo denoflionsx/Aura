@@ -384,6 +384,11 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
     return false;
 }
 
+uint32_t cdvd_sector_count()
+{
+    return g_sector_count;
+}
+
 std::vector<CdvdEntry> cdvd_list(const char* dir)
 {
     std::vector<CdvdEntry> out;

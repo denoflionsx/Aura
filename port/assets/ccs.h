@@ -5,6 +5,7 @@
 // frames.json, audio.wav, other.bin) and packing an unedited folder back byte for byte.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -30,5 +31,14 @@ int unpack_sound(const std::filesystem::path& out);
 
 // The voice banks into DIR/VOICE/ and DIR/VOICE_E/ (voice.cpp), from the disc. The count of banks.
 int unpack_voice(const std::filesystem::path& out);
+
+// The executable's text and parameter tables into DIR/TEXT/ (text.cpp), from the disc. The count.
+int unpack_text(const std::filesystem::path& out);
+
+// The disc's pass-through files and its image layout (iso/) into DIR (disc.cpp). The count written.
+int unpack_disc_rest(const std::filesystem::path& out);
+
+// png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
+void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 
 } // namespace assets

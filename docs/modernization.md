@@ -501,7 +501,17 @@ before going on with the whole conversion.
    1,243 files the same). Their packing and serving come with the runtime's side: an edited
    cutscene member moves those after it, so the port relocates the game's stream tables in memory
    (as the Python tool regenerates them); sound banks likewise move snddtbl's entries.
-   Next: voice, text and fonts, then glTF; then packing and serving STREAM and the sound banks.
+   *Stage 4 (the rest of the disc):* the voice banks (`VOICE/`, `VOICE_E/`: a WAV per line, split at
+   the lines GCMN's tables locate; 7,119 files the same), the executable's text and tables
+   (`TEXT/<unit>.json`: messages, mail, board posts, menu strings, parameter records and the item,
+   enemy, shop and trade lists, read by symbol from the executable and its overlays; the Shift-JIS
+   decoded through a table generated from Python's cp932 codec, `tools/gen_cp932.py`; each
+   string's padding placed as the tool places it; 31 files the same), the fonts (`FONT/`: the 4-bit
+   sheets as PNGs and the English spacing; 7 the same), the files passed through and the image's
+   own layout (`iso/header.bin`, `tail.bin`, `layout.json`). `--unpack` is the Python tool's
+   `unpack`, every file of it.
+   Next: packing and serving what changed (text and tables patch the game's data at startup;
+   STREAM and the sound banks relocate their tables), then glTF.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

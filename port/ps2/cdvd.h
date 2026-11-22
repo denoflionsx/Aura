@@ -20,6 +20,8 @@ struct CdvdEntry {
     bool dir;
 };
 std::vector<CdvdEntry> cdvd_list(const char* dir);
+// The disc image's sectors.
+uint32_t cdvd_sector_count();
 // Looks up "\\DIR\\FILE.EXT;1" style paths (case-insensitive, version optional).
 bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size);
 

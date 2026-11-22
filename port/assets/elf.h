@@ -38,6 +38,15 @@ private:
     std::map<std::string, size_t> m_by_name;
 };
 
+// Memory (executable.Memory): the executable, or an overlay image (DATA/*.PRG, loaded at 0x400800)
+// where its addresses fall.
+struct ElfMemory {
+    const Elf& elf;
+    std::vector<uint8_t> image;
+    std::vector<uint8_t> read(uint32_t address, uint32_t size) const;
+    std::string string(uint32_t address) const; // the bytes up to the NUL within 512
+};
+
 // SHA-1 of bytes, as hex (the tools compare payloads by it).
 std::string sha1_hex(const uint8_t* data, size_t size);
 
