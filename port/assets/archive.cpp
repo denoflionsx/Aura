@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -350,15 +351,24 @@ int write_base(const fs::path& tree, const fs::path& out)
                         throw std::runtime_error(why);
                     }
                     fs::path dir = tree / "DATA" / "DATA.BIN" / m.category / m.name;
-                    if (fs::is_directory(dir)) {
-                        data = ccs_pack(dir);
+                    // (only a check of the tools: the disc's bytes are what's kept, so a repack that
+                    // fails is a difference, not a failed base)
+                    std::string repack_error;
+                    try {
+                        if (fs::is_directory(dir)) {
+                            data = ccs_pack(dir);
+                        }
+                        else {
+                            std::ifstream f(fs::path(dir) += ".bin", std::ios::binary);
+                            data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                        }
                     }
-                    else {
-                        std::ifstream f(fs::path(dir) += ".bin", std::ios::binary);
-                        data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    catch (const std::exception& e) {
+                        repack_error = e.what();
                     }
-                    if (data != payload) { // (the tools' round trip is exact: a difference is theirs)
-                        ps2_log("[assets] base: %s doesn't repack as the disc has it; the disc's is used", j.name.c_str());
+                    if (!repack_error.empty() || data != payload) { // (the tools' round trip is exact: a difference is theirs)
+                        ps2_log("[assets] base: %s doesn't repack as the disc has it%s%s; the disc's is used", j.name.c_str(),
+                            repack_error.empty() ? "" : ": ", repack_error.c_str());
                         differ++;
                     }
                     // Kept gzipped as the disc has it (GNU gzip 1.2.4's bytes, which the tools don't
@@ -372,9 +382,15 @@ int write_base(const fs::path& tree, const fs::path& out)
                 }
                 else if (j.kind == Job::SOUND) {
                     std::vector<uint8_t> original = read_disc(disc[j.index].lsn, disc[j.index].size);
-                    if (pack_sound(tree, repacked) > 0) {
-                        std::ifstream f(repacked / "DATA" / "SNDDATA.BIN", std::ios::binary);
-                        data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    try {
+                        if (pack_sound(tree, repacked) > 0) {
+                            std::ifstream f(repacked / "DATA" / "SNDDATA.BIN", std::ios::binary);
+                            data.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                        }
+                    }
+                    catch (const std::exception& e) {
+                        ps2_log("[assets] base: SNDDATA.BIN: %s", e.what());
+                        data.clear();
                     }
                     if (data != original) {
                         ps2_log("[assets] base: SNDDATA.BIN doesn't repack as the disc has it; the disc's is used");
@@ -458,9 +474,18 @@ int write_base(const fs::path& tree, const fs::path& out)
         fs::remove(tmp, ec);
         return 0;
     }
-    fs::rename(tmp, out, ec);
+    // (retried a while: on Windows a virus scanner or indexer can hold a new file open briefly)
+    for (int attempt = 0; attempt < 20; attempt++) {
+        fs::rename(tmp, out, ec);
+        if (!ec) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
     if (ec) {
         ps2_log("[assets] base: %s can't be renamed (%s)", out.u8string().c_str(), ec.message().c_str());
+        std::error_code rec;
+        fs::remove(tmp, rec);
         return 0;
     }
     ps2_log("[assets] base: %s written (%zu files; %d repacked differently, the disc's used)", out.u8string().c_str(), jobs.size(), differ.load());
