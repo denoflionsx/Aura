@@ -6,7 +6,7 @@ the game source file under game/src that defines each of its tables, writes
 game/include/source/<file>_registry.inc listing them (name, address, size), and includes it at the end of
 that file, so tables declared static are reached too. Run again after the game sources change:
 
-    tools/gen_text_registry.py TREE/TEXT   (TREE/STREAM/streams.json too, when there)
+    tools/gen_text_registry.py TREE/TEXT   (TREE/STREAM/streams.json and TREE/DATA/SNDDATA/SNDDATA.json too)
 """
 import json
 import re
@@ -25,7 +25,7 @@ for p, c in contents.items():
 
 def defined_in(name):
     """The source file defining table `name` (directly or through a generated include)."""
-    pattern = re.compile(r'^(?:static\s+)?[A-Za-z_][A-Za-z0-9_]*\**\s*\**\s*' + re.escape(name) + r'\s*(\[|=)', re.M)
+    pattern = re.compile(r'^(?:static\s+)?(?:(?:unsigned|signed|const)\s+)*[A-Za-z_][A-Za-z0-9_]*\**\s*\**\s*' + re.escape(name) + r'\s*(\[|=)', re.M)
     for p, c in contents.items():
         if pattern.search(c):
             return p
@@ -43,6 +43,10 @@ streams = text.parent / 'STREAM' / 'streams.json'
 if streams.exists():
     for unit, tables in json.loads(streams.read_text())['tables'].items():
         units.append((unit, [t['name'] for t in tables]))
+# The sound bank tables (DATA/SNDDATA/SNDDATA.json): unit snddtbl, its bank and SQ_LOAD tables.
+sound = text.parent / 'DATA' / 'SNDDATA' / 'SNDDATA.json'
+if sound.exists():
+    units.append(('snddtbl', [d['name'] for d in json.loads(sound.read_text())['snddtbl'] if 'bank' in d or 'loads' in d]))
 for unit, names in units:
     for name in names:
         source = defined_in(name)

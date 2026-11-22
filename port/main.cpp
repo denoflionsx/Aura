@@ -356,6 +356,9 @@ int main(int argc, char** argv)
     if (!args.pack_src.empty()) { // (no disc, no window)
         int n = assets::pack_data_bin(args.pack_src, args.pack_out);
         ps2_log("[host] packed %d DATA.BIN entries into %s", n, args.pack_out.c_str());
+        if (int banks = assets::pack_sound(args.pack_src, args.pack_out)) {
+            ps2_log("[host] packed %d sound banks into %s/DATA/SNDDATA.BIN", banks, args.pack_out.c_str());
+        }
         return n > 0 ? 0 : 1;
     }
 #endif
@@ -379,6 +382,7 @@ int main(int argc, char** argv)
 #ifdef IMOQ_HAVE_ASSETS
         assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
         assets::patch_streams(args.assets); // (edited cutscene members: appended, their table entries moved)
+        assets::patch_sound(args.assets); // (edited sound banks: likewise)
 #endif
     }
 #ifdef IMOQ_BUILD_GAME

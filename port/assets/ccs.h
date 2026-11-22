@@ -48,6 +48,13 @@ void* registered_table(const std::string& unit, const std::string& name, unsigne
 // extended copy of its STREAM file, the game's stream tables pointed at it. The count of members.
 int patch_streams(const std::filesystem::path& dir);
 
+// SRC's sound banks rebuilt into OUT/DATA/SNDDATA.BIN (sound.cpp). The count of banks.
+int pack_sound(const std::filesystem::path& src, const std::filesystem::path& out);
+
+// The asset overlay's edited sound banks (sound.cpp): each packed and appended to an extended copy
+// of SNDDATA.BIN, snddtbl's entries pointed at it. The count of banks.
+int patch_sound(const std::filesystem::path& dir);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 

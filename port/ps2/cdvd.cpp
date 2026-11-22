@@ -50,7 +50,7 @@ struct Virt {
     uint32_t lsn, sectors, size;
     std::string path;
     std::FILE* f = nullptr; // (opened at its first read, kept)
-    std::shared_ptr<std::vector<uint8_t>> mem; // (or its bytes: a member packed from an unpacked tree)
+    std::shared_ptr<std::vector<uint8_t>> mem = nullptr; // (or its bytes: a member packed from an unpacked tree)
     uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
 };
 // An unpacked tree in the overlay (the decomp's asset tools' layout, port/assets/): DATA.BIN's

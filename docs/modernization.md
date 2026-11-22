@@ -532,7 +532,20 @@ before going on with the whole conversion.
    through the same registry (the stream tables in `strtbl`/`strtblp` added: 1,997 tables in 33
    files). Checked: an unedited STREAM tree runs every scenario the same; the opening cutscene's
    member with its palettes inverted plays inverted.
-   Next: the sound banks (relocating snddtbl's entries), then glTF.
+   *Stage 7 (edited sound banks):* the Python tool's packing in C++ (`sound.cpp`: a sample's retail
+   ADPCM blocks rebuilt from its WAV and the `vagh` chunk, an edited one encoded again as
+   adpcm.encode does; MIDI files, format 0 or 1, written back as SQ sequences, their explicit zero
+   deltas kept while the events are unchanged). `--pack SRC OUT` also writes
+   `OUT/DATA/SNDDATA.BIN`: the unedited tree gives the disc's file byte for byte, and banks with
+   halved samples, a stripped `vagh`, a transposed sequence and a two-track MIDI file give the
+   Python tool's bytes. At start-up a bank whose folder changed since `SNDDATA.json` was written
+   is packed and appended past SNDDATA.BIN's end (an extended copy, as STREAM's), and snddtbl's
+   entries loading it (`commseTbl`, the SQ_LOAD tables, registered as unit `snddtbl`: 2,014 tables
+   in 34 files now) get its offset, header, sequence and sample sizes (sound.write_tables, in
+   place). Checked: the common effects bank and the title music edited load from the appended
+   sectors, the bytes stored in sound memory the Python tool's; every scenario unchanged without
+   edits. A bank grown past what sound memory holds isn't caught.
+   Next: glTF.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

@@ -16,6 +16,8 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <set>
+#include <tuple>
 #include <stdexcept>
 #include <thread>
 
@@ -894,6 +896,582 @@ int unpack_sound(const fs::path& out)
     manifest.set("snddtbl", read_tables(elf, banks, names));
     std::ofstream(root / "SNDDATA.json", std::ios::binary) << dumps(manifest);
     return done;
+}
+
+// ---- Packing (sound.pack_bank, adpcm.rebuild/encode, midi.read_midi/write_sq) ----
+
+namespace {
+
+Bytes unhex(const std::string& h)
+{
+    Bytes out;
+    for (size_t i = 0; i + 1 < h.size(); i += 2) {
+        out.push_back(static_cast<uint8_t>(std::stoi(h.substr(i, 2), nullptr, 16)));
+    }
+    return out;
+}
+
+Bytes read_bytes(const fs::path& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) {
+        throw std::runtime_error(path.string() + ": doesn't read");
+    }
+    return Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+struct Wav {
+    uint32_t rate = 0;
+    std::vector<int16_t> samples;
+    std::map<std::string, Bytes> chunks;
+};
+
+// wav.read_chunks: a mono 16-bit WAV and its RIFF chunks (the first of each id).
+Wav read_wav_chunks(const fs::path& path)
+{
+    Bytes d = read_bytes(path);
+    if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) != 0 || std::memcmp(&d[8], "WAVE", 4) != 0) {
+        throw std::runtime_error(path.string() + ": not a WAV file");
+    }
+    Wav w;
+    for (size_t p = 12; p + 8 <= d.size();) {
+        std::string name(reinterpret_cast<const char*>(&d[p]), 4);
+        uint32_t size = u32(d, p + 4);
+        w.chunks.emplace(name, slice(d, p + 8, std::min(d.size(), p + 8 + size)));
+        p += 8 + size + (size & 1);
+    }
+    if (!w.chunks.count("fmt ") || !w.chunks.count("data")) {
+        throw std::runtime_error(path.string() + ": not a WAV file");
+    }
+    const Bytes& fmt = w.chunks["fmt "];
+    if (u16(fmt, 0) != 1 || u16(fmt, 2) != 1 || u16(fmt, 14) != 16) {
+        throw std::runtime_error(path.string() + ": expected mono 16-bit PCM");
+    }
+    w.rate = u32(fmt, 4);
+    const Bytes& data = w.chunks["data"];
+    for (size_t i = 0; i + 2 <= data.size(); i += 2) {
+        w.samples.push_back(static_cast<int16_t>(u16(data, i)));
+    }
+    return w;
+}
+
+// adpcm.rebuild: the blocks from the samples and each block's filter and shift, `kept` used as
+// they are; none when the samples can't have come from them (an edited WAV).
+std::optional<Bytes> adpcm_rebuild(const std::vector<int16_t>& samples, const Bytes& shifts, std::optional<size_t> loop, const std::map<uint32_t, Bytes>& kept)
+{
+    if (samples.size() != shifts.size() * SAMPLES) {
+        return std::nullopt;
+    }
+    std::vector<int> marks = adpcm_flags(shifts.size(), loop);
+    Bytes out;
+    int h1 = 0, h2 = 0;
+    for (size_t index = 0; index < marks.size(); index++) {
+        std::optional<Bytes> block = block_from(&samples[index * SAMPLES], shifts[index], static_cast<uint8_t>(marks[index]), h1, h2);
+        h1 = samples[index * SAMPLES + SAMPLES - 1];
+        h2 = samples[index * SAMPLES + SAMPLES - 2];
+        auto k = kept.find(static_cast<uint32_t>(index));
+        if (k != kept.end()) {
+            block = k->second;
+        }
+        if (!block) {
+            return std::nullopt;
+        }
+        out.insert(out.end(), block->begin(), block->end());
+    }
+    return out;
+}
+
+// Python's round() of d / step (step a power of two): to nearest, ties to even.
+int round_div(int d, int step)
+{
+    int q = d >= 0 ? d / step : -((-d + step - 1) / step); // (floor)
+    int r = d - q * step;
+    if (2 * r > step || (2 * r == step && (q & 1))) {
+        q++;
+    }
+    return q;
+}
+
+// adpcm.encode_block: the filter and shift with the least error for 28 samples.
+void encode_block(const int* target, int h1, int h2, uint8_t* header, int nibbles[SAMPLES], int* o1, int* o2)
+{
+    bool have = false;
+    int64_t best_error = 0;
+    for (int index = 0; index < 5; index++) {
+        int k0 = FILTERS[index][0], k1 = FILTERS[index][1];
+        int p1 = h1, p2 = h2, peak = 0;
+        for (int i = 0; i < SAMPLES; i++) {
+            peak = std::max(peak, std::abs(target[i] - ((p1 * k0 + p2 * k1 + 32) >> 6)));
+            p2 = p1;
+            p1 = target[i];
+        }
+        int shift = 12;
+        while (shift > 0 && peak > 7 << (12 - shift)) {
+            shift--;
+        }
+        // {shift, max(shift - 1, 0)} in Python's set order (small ints by value mod 8).
+        int a = shift, b = std::max(shift - 1, 0);
+        std::vector<int> order = { a };
+        if (b != a) {
+            order = (a & 7) < (b & 7) ? std::vector<int> { a, b } : std::vector<int> { b, a };
+        }
+        for (int sh : order) {
+            int step = 1 << (12 - sh), q1 = h1, q2 = h2;
+            int64_t error = 0;
+            int nb[SAMPLES];
+            for (int i = 0; i < SAMPLES; i++) {
+                int x = target[i];
+                int prediction = (q1 * k0 + q2 * k1 + 32) >> 6;
+                int nibble = std::clamp(round_div(x - prediction, step), -8, 7);
+                int value = std::clamp(nibble * step + prediction, -32768, 32767);
+                error += static_cast<int64_t>(x - value) * (x - value);
+                nb[i] = nibble & 15;
+                q2 = q1;
+                q1 = value;
+            }
+            if (!have || error < best_error) {
+                have = true;
+                best_error = error;
+                *header = static_cast<uint8_t>(index << 4 | sh);
+                std::memcpy(nibbles, nb, sizeof(nb));
+                *o1 = q1;
+                *o2 = q2;
+            }
+        }
+    }
+}
+
+// adpcm.encode: new blocks for edited samples, padded with silence to whole blocks.
+Bytes adpcm_encode(const std::vector<int16_t>& in, std::optional<size_t> loop)
+{
+    std::vector<int> samples(in.begin(), in.end());
+    samples.resize((samples.size() + SAMPLES - 1) / SAMPLES * SAMPLES, 0);
+    size_t count = samples.size() / SAMPLES;
+    Bytes out;
+    if (!count) {
+        return out;
+    }
+    if (loop && *loop >= count) {
+        throw std::runtime_error("the loop starts past the end");
+    }
+    std::vector<int> marks = adpcm_flags(count, loop);
+    int h1 = 0, h2 = 0;
+    for (size_t index = 0; index < count; index++) {
+        uint8_t header;
+        int nibbles[SAMPLES];
+        encode_block(&samples[index * SAMPLES], h1, h2, &header, nibbles, &h1, &h2);
+        out.push_back(header);
+        out.push_back(static_cast<uint8_t>(marks[index]));
+        for (int i = 0; i < SAMPLES; i += 2) {
+            out.push_back(static_cast<uint8_t>(nibbles[i] | nibbles[i + 1] << 4));
+        }
+    }
+    return out;
+}
+
+// midi.read_midi: a format 0 or 1 standard MIDI file merged into one track in the SQ form.
+void read_midi(const Bytes& d, const std::string& where, int* resolution, std::vector<Event>* events)
+{
+    auto be16 = [&](size_t p) { return static_cast<uint32_t>(d.at(p) << 8 | d.at(p + 1)); };
+    auto be32 = [&](size_t p) { return be16(p) << 16 | be16(p + 2); };
+    if (d.size() < 14 || std::memcmp(d.data(), "MThd", 4) != 0) {
+        throw std::runtime_error(where + ": not a MIDI file");
+    }
+    uint32_t form = be16(8), tracks = be16(10), division = be16(12);
+    if (form > 1 || (division & 0x8000)) {
+        throw std::runtime_error(where + ": only format 0 and 1 files with ticks per quarter note are supported");
+    }
+    struct Timed {
+        uint64_t time;
+        uint32_t track, index;
+        int kind;
+        Bytes payload;
+    };
+    std::vector<Timed> timed;
+    uint64_t end = 0;
+    size_t position = 8 + be32(4);
+    for (uint32_t track = 0; track < tracks; track++) {
+        if (position + 8 > d.size() || std::memcmp(&d[position], "MTrk", 4) != 0) {
+            throw std::runtime_error(where + ": track " + std::to_string(track) + " is not an MTrk chunk");
+        }
+        size_t p = position + 8, stop = position + 8 + be32(position + 4);
+        uint64_t time = 0;
+        int status = -1;
+        while (p < stop) {
+            time += read_vlq(d, p);
+            uint8_t byte = d.at(p);
+            if (byte == 0xFF) {
+                uint8_t kind = d.at(p + 1);
+                size_t q = p + 2;
+                uint32_t length = read_vlq(d, q);
+                if (kind == 0x2F) {
+                    end = std::max(end, time);
+                }
+                else if (kind == 0x51 || kind == 0x2F) {
+                    Bytes payload = { kind };
+                    Bytes rest = slice(d, q, q + length);
+                    payload.insert(payload.end(), rest.begin(), rest.end());
+                    timed.push_back({ time, track, static_cast<uint32_t>(timed.size()), 0xFF, payload });
+                }
+                p = q + length;
+                continue;
+            }
+            if (byte == 0xF0 || byte == 0xF7) {
+                size_t q = p + 1;
+                uint32_t length = read_vlq(d, q);
+                p = q + length;
+                continue;
+            }
+            if (byte & 0x80) {
+                status = byte;
+                p++;
+            }
+            if (status < 0) {
+                throw std::runtime_error(where + ": running status with no status byte");
+            }
+            size_t count = (status >> 4) == 0xC || (status >> 4) == 0xD ? 1 : 2;
+            Bytes raw = slice(d, p, std::min(d.size(), p + count));
+            p += count;
+            if ((status >> 4) == 0x8 && raw.size() > 1) {
+                raw.resize(1);
+            }
+            timed.push_back({ time, track, static_cast<uint32_t>(timed.size()), status, raw });
+        }
+        position = stop;
+    }
+    std::sort(timed.begin(), timed.end(), [](const Timed& a, const Timed& b) { return std::tie(a.time, a.track, a.index) < std::tie(b.time, b.track, b.index); });
+    uint64_t previous = 0;
+    for (const Timed& t : timed) {
+        events->push_back({ static_cast<uint32_t>(t.time - previous), t.kind, t.payload });
+        previous = t.time;
+    }
+    events->push_back({ static_cast<uint32_t>(std::max(end, previous) - previous), 0xFF, Bytes { 0x2F } });
+    *resolution = static_cast<int>(division);
+}
+
+Bytes sq_chunk(const char* tag, const Bytes& body)
+{
+    Bytes o = { static_cast<uint8_t>(tag[3]), static_cast<uint8_t>(tag[2]), static_cast<uint8_t>(tag[1]), static_cast<uint8_t>(tag[0]),
+        static_cast<uint8_t>(tag[7]), static_cast<uint8_t>(tag[6]), static_cast<uint8_t>(tag[5]), static_cast<uint8_t>(tag[4]) };
+    p32(o, static_cast<uint32_t>(12 + body.size()));
+    o.insert(o.end(), body.begin(), body.end());
+    return o;
+}
+
+// midi.write_sq: `explicit_zero` lists the events whose zero delta is written out, not implied.
+Bytes write_sq(int resolution, const std::vector<Event>& events, const std::set<int>& explicit_zero)
+{
+    Bytes stream;
+    int status = -1;
+    bool implied = false;
+    for (size_t index = 0; index < events.size(); index++) {
+        const Event& e = events[index];
+        if (!implied) {
+            Bytes v = vlq(e.delta);
+            stream.insert(stream.end(), v.begin(), v.end());
+        }
+        if (e.status == 0xFF) {
+            stream.push_back(0xFF);
+            stream.push_back(e.data.at(0));
+            stream.push_back(static_cast<uint8_t>(e.data.size() - 1));
+            stream.insert(stream.end(), e.data.begin() + 1, e.data.end());
+            status = -1;
+            implied = false;
+            continue;
+        }
+        bool running = e.status == status;
+        if (!running) {
+            stream.push_back(static_cast<uint8_t>(e.status));
+            status = e.status;
+        }
+        const Event* following = index + 1 < events.size() ? &events[index + 1] : nullptr;
+        implied = following && following->delta == 0 && !explicit_zero.count(static_cast<int>(index + 1)) && !(running && e.data.size() == 1);
+        if (e.data.empty()) {
+            throw std::runtime_error("an event without data");
+        }
+        stream.insert(stream.end(), e.data.begin(), e.data.end() - 1);
+        stream.push_back(static_cast<uint8_t>(e.data.back() | (implied ? 0x80 : 0)));
+    }
+    Bytes body;
+    p32(body, 0);
+    p32(body, 0x14);
+    p32(body, 6);
+    p16(body, static_cast<unsigned>(resolution));
+    body.insert(body.end(), stream.begin(), stream.end());
+    while ((12 + body.size()) % 16) {
+        body.push_back(0xFF);
+    }
+    Bytes midi = sq_chunk("SCEIMidi", body);
+    Bytes vers;
+    p16(vers, 0);
+    p16(vers, 1);
+    Bytes sequ;
+    for (int32_t v : { static_cast<int32_t>(16 + 32 + midi.size()), -1, 0x30, -1, -1 }) {
+        p32(sequ, static_cast<uint32_t>(v));
+    }
+    Bytes out = sq_chunk("SCEIVers", vers);
+    Bytes s2 = sq_chunk("SCEISequ", sequ);
+    out.insert(out.end(), s2.begin(), s2.end());
+    out.insert(out.end(), midi.begin(), midi.end());
+    return out;
+}
+
+// sound.pack_bank: a bank folder as SNDDATA.BIN holds it (header, sequences, the body from the next
+// sector, filled to a whole sector with 0xFF); `body_size` its body's.
+Bytes pack_bank(const fs::path& directory, size_t* header_size, std::vector<size_t>* sequence_sizes, size_t* body_size)
+{
+    std::ifstream mf(directory / "bank.json", std::ios::binary);
+    Json manifest = parse(std::string((std::istreambuf_iterator<char>(mf)), std::istreambuf_iterator<char>()));
+    std::string bank = directory.filename().string();
+    Bytes body;
+    Entries vagi;
+    for (const Json& entry : manifest.at("samples").items()) {
+        const std::string& file = entry.at("file").str();
+        Wav w = read_wav_chunks(directory / fs::u8path(file));
+        if (w.rate == 0 || w.rate > 0xFFFF) {
+            throw std::runtime_error(bank + "/" + file + ": the bank stores sample rates up to 65535 Hz, not " + std::to_string(w.rate));
+        }
+        std::optional<size_t> loop;
+        if (auto s = w.chunks.find("smpl"); s != w.chunks.end() && u32(s->second, 28)) {
+            loop = u32(s->second, 44) / SAMPLES;
+        }
+        std::optional<Bytes> blocks;
+        if (auto v = w.chunks.find("vagh"); v != w.chunks.end()) {
+            const Bytes& vagh = v->second;
+            uint32_t count = u32(vagh, 0);
+            Bytes shifts = slice(vagh, 4, 4 + count);
+            size_t position = 4 + count;
+            std::map<uint32_t, Bytes> kept;
+            uint32_t n = u32(vagh, position);
+            for (uint32_t i = 0; i < n; i++) {
+                kept[u32(vagh, position + 4)] = slice(vagh, position + 8, position + 24);
+                position += 20;
+            }
+            blocks = adpcm_rebuild(w.samples, shifts, loop, kept);
+            if (blocks && adpcm_decode(*blocks) != w.samples) {
+                blocks.reset();
+            }
+        }
+        if (!blocks) {
+            blocks = adpcm_encode(w.samples, loop);
+        }
+        if (!loop) {
+            blocks->insert(blocks->end(), END_BLOCK, END_BLOCK + 16);
+        }
+        Bytes v;
+        p32(v, static_cast<uint32_t>(body.size()));
+        p16(v, w.rate);
+        v.push_back(loop ? 1 : 0);
+        v.push_back(0xFF);
+        vagi.push_back(v);
+        body.insert(body.end(), blocks->begin(), blocks->end());
+    }
+    if (vagi.empty()) {
+        throw std::runtime_error(bank + ": no samples");
+    }
+    Bytes pad = unhex(manifest.at("vagiPad").str());
+    vagi.back()->insert(vagi.back()->end(), pad.begin(), pad.end());
+    std::map<std::string, Entries> chunks;
+    chunks["Vagi"] = vagi;
+    for (size_t i = 1; i < 4; i++) {
+        Entries e;
+        for (const Json& h : manifest.at(INDEXED[i]).items()) {
+            e.push_back(h.is_null() ? std::nullopt : std::optional<Bytes>(unhex(h.str())));
+        }
+        chunks[INDEXED[i]] = e;
+    }
+    Bytes header = build_header(chunks, static_cast<uint32_t>(body.size()));
+    *header_size = header.size();
+    sequence_sizes->clear();
+    for (const Json& entry : manifest.at("sequences").items()) {
+        const std::string& file = entry.at("file").str();
+        int resolution = 0;
+        std::vector<Event> events;
+        read_midi(read_bytes(directory / fs::u8path(file)), bank + "/" + file, &resolution, &events);
+        std::set<int> explicit_zero;
+        if (fingerprint(resolution, events) == entry.at("events").str()) {
+            for (const Json& z : entry.at("explicitZero").items()) {
+                explicit_zero.insert(static_cast<int>(z.as_int()));
+            }
+        }
+        Bytes sq = write_sq(resolution, events, explicit_zero);
+        sequence_sizes->push_back(sq.size());
+        header.insert(header.end(), sq.begin(), sq.end());
+    }
+    header.resize(round_up(header.size()), 0xFF);
+    header.insert(header.end(), body.begin(), body.end());
+    header.resize(round_up(header.size()), 0xFF);
+    *body_size = body.size();
+    return header;
+}
+
+Json read_json(const fs::path& path)
+{
+    std::ifstream f(path, std::ios::binary);
+    return parse(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+}
+
+} // namespace
+
+// sound.pack: SRC's banks rebuilt into OUT/DATA/SNDDATA.BIN. The count of banks.
+int pack_sound(const fs::path& src, const fs::path& out)
+{
+    ps2::HostAllocScope host_alloc;
+    fs::path root = src / "DATA" / "SNDDATA";
+    if (!fs::exists(root / "SNDDATA.json")) {
+        return 0;
+    }
+    Json manifest = read_json(root / "SNDDATA.json");
+    std::vector<std::string> names;
+    for (const Json& n : manifest.at("banks").items()) {
+        names.push_back(n.str());
+    }
+    std::vector<Bytes> packed(names.size());
+    std::atomic<size_t> next { 0 };
+    std::atomic<bool> failed { false };
+    auto work = [&] {
+        ps2::HostAllocScope host_alloc_thread;
+        for (size_t i; (i = next++) < names.size();) {
+            try {
+                size_t h, b;
+                std::vector<size_t> q;
+                packed[i] = pack_bank(root / fs::u8path(names[i]), &h, &q, &b);
+            }
+            catch (const std::exception& e) {
+                ps2_log("[assets] SNDDATA/%s: %s", names[i].c_str(), e.what());
+                failed = true;
+            }
+        }
+    };
+    std::vector<std::thread> threads;
+    for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++) {
+        threads.emplace_back(work);
+    }
+    for (std::thread& t : threads) {
+        t.join();
+    }
+    if (failed) {
+        return 0;
+    }
+    fs::create_directories(out / "DATA");
+    std::ofstream f(out / "DATA" / "SNDDATA.BIN", std::ios::binary);
+    for (const Bytes& b : packed) {
+        f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+    }
+    return static_cast<int>(names.size());
+}
+
+// The asset overlay's edited sound banks: each packed and appended past SNDDATA.BIN's end, read as
+// an extended copy of it, and snddtbl's entries that load it pointed there. The count of banks.
+int patch_sound(const fs::path& dir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    fs::path root = dir / "DATA" / "SNDDATA", manifest_path = root / "SNDDATA.json";
+    if (!fs::exists(manifest_path, ec)) {
+        return 0;
+    }
+    fs::file_time_type baseline = fs::last_write_time(manifest_path, ec);
+    Json manifest = read_json(manifest_path);
+    uint32_t lsn = 0, size = 0;
+    if (!ps2::cdvd_find("\\DATA\\SNDDATA.BIN;1", &lsn, &size)) {
+        return 0;
+    }
+    struct Moved {
+        size_t offset, header, body;
+        std::vector<size_t> sequences;
+    };
+    std::map<std::string, Moved> moved;
+    auto tail = std::make_shared<Bytes>();
+    size_t end = round_up(size);
+    for (const Json& n : manifest.at("banks").items()) {
+        const std::string& name = n.str();
+        fs::path folder = root / fs::u8path(name);
+        bool edited = false;
+        for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            edited |= it->is_regular_file(ec) && it->last_write_time(ec) > baseline;
+        }
+        if (!edited) {
+            continue;
+        }
+        Moved m;
+        Bytes bank;
+        try {
+            bank = pack_bank(folder, &m.header, &m.sequences, &m.body);
+        }
+        catch (const std::exception& e) {
+            ps2_log("[assets] SNDDATA/%s doesn't pack (%s): the disc's is used", name.c_str(), e.what());
+            continue;
+        }
+        m.offset = end + tail->size();
+        tail->insert(tail->end(), bank.begin(), bank.end());
+        ps2_log("[assets] SNDDATA/%s: packed (%zu bytes of samples, %zu sequences)", name.c_str(), m.body, m.sequences.size());
+        moved[name] = m;
+    }
+    if (moved.empty()) {
+        return 0;
+    }
+    ps2::cdvd_overlay_extend("DATA/SNDDATA.BIN", lsn, size, tail);
+    // sound.write_tables, in place: each entry loading a moved bank gets its offset and sizes.
+    int patched = 0;
+    for (const Json& decl : manifest.at("snddtbl").items()) {
+        const std::string& name = decl.at("name").str();
+        unsigned long bytes = 0;
+        if (decl.has("bank")) {
+            auto m = moved.find(decl.at("bank").str());
+            if (m == moved.end()) {
+                continue;
+            }
+            uint32_t* t = static_cast<uint32_t*>(registered_table("snddtbl", name, &bytes));
+            if (!t || bytes != 12) {
+                ps2_log("[assets] SNDDATA: %s isn't a table this build knows", name.c_str());
+                continue;
+            }
+            t[0] = static_cast<uint32_t>(m->second.offset);
+            t[1] = static_cast<uint32_t>(m->second.header);
+            t[2] = static_cast<uint32_t>(m->second.body);
+            patched++;
+            continue;
+        }
+        if (!decl.has("loads")) {
+            continue;
+        }
+        const Json& loads = decl.at("loads");
+        int32_t* t = static_cast<int32_t*>(registered_table("snddtbl", name, &bytes));
+        if (!t || bytes != 24 * loads.size()) {
+            bool touches = false;
+            for (const Json& e : loads.items()) {
+                touches |= e.is_object() && moved.count(e.at("bank").str());
+            }
+            if (touches) {
+                ps2_log("[assets] SNDDATA: %s isn't a table this build knows: its edited banks aren't used", name.c_str());
+            }
+            continue;
+        }
+        for (size_t i = 0; i < loads.size(); i++) {
+            const Json& e = loads[i];
+            if (!e.is_object()) {
+                continue;
+            }
+            auto m = moved.find(e.at("bank").str());
+            if (m == moved.end()) {
+                continue;
+            }
+            int32_t* r = t + i * 6;
+            r[0] = static_cast<int32_t>(m->second.offset);
+            r[1] = static_cast<int32_t>(m->second.header);
+            const Json& slots = e.at("slots");
+            for (size_t k = 0; k < 3; k++) {
+                const Json& slot = slots[k];
+                size_t q = slot.is_null() ? 0 : static_cast<size_t>(slot.as_int());
+                r[2 + k] = slot.is_null() || q >= m->second.sequences.size() ? 0 : static_cast<int32_t>(m->second.sequences[q]);
+            }
+            r[5] = static_cast<int32_t>(m->second.body + (e.has("bdExtra") ? e.at("bdExtra").as_int() : 0));
+            patched++;
+        }
+    }
+    ps2_log("[assets] SNDDATA: %zu edited banks, %d table entries pointed at them", moved.size(), patched);
+    return static_cast<int>(moved.size());
 }
 
 } // namespace assets
