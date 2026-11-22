@@ -694,7 +694,10 @@ static void ccFileListLoad(void* data)
             // IMOQ_DISC_SPEED=1.
             if (sceneFileList[i].category != 19 && PC_FastLoad()) {
                 unsigned int need = gzip ? (unsigned int)fdata->flag : (unsigned int)fdata->size;
-                char* mem = (char*)ccMemalign(0x40, need + 0x40);
+                // From the heap's top (flag 2: clear of the chunks the decode allocates from the
+                // bottom, so its freeing leaves no hole under them), null when there's no room
+                // (flag 1: ccMemalign would halt) and the threads load it as they always did.
+                char* mem = (char*)ccMemalignTryTop(0x40, need + 0x40);
                 if (mem && PC_ReadEntry(ofsSect, (unsigned int)fdata->size, gzip, mem, need)) {
                     ccStreamReader* rm = new ccStreamReader;
                     rm->OpenData(mem);

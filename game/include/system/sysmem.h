@@ -77,6 +77,9 @@ public:
 }; /* sizeof = 0x10 (PC: 0x20) */
 
 void* ccMalloc(unsigned int size);
+#ifdef PC_PORT
+void* ccMemalignTryTop(unsigned int align, unsigned int size);
+#endif
 void* ccMallocB(unsigned int size);
 void* ccMemalign(unsigned int align, unsigned int size);
 void* ccMemalignB(unsigned int align, unsigned int size);

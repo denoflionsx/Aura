@@ -425,6 +425,14 @@ void* ccMemalignB(unsigned int align, unsigned int size)
     return _ccMalloc(align, size, 0, 2);
 }
 
+#ifdef PC_PORT
+// From the heap's top, null when there's no room (the fast scene load's buffer, filelib.cpp).
+void* ccMemalignTryTop(unsigned int align, unsigned int size)
+{
+    return _ccMalloc(align, size, 0, 3);
+}
+#endif
+
 void ccFree(void* adrs)
 {
     _ccFree(adrs);
