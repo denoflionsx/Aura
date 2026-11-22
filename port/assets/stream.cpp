@@ -194,7 +194,7 @@ void read_tables(const Elf& elf, Json* tables_out, Json* languages_out)
 } // namespace
 
 // stream.unpack: STREAM's files into DIR/STREAM/. The count of members unpacked.
-int unpack_stream(const fs::path& out)
+int unpack_stream(const fs::path& out, bool write_payloads)
 {
     ps2::HostAllocScope host_alloc;
     std::vector<uint8_t> exe;
@@ -232,7 +232,9 @@ int unpack_stream(const fs::path& out)
                     source = shared->second.second;
                 }
                 else {
-                    jobs.push_back({ i, root / fs::u8path(source) });
+                    if (write_payloads) {
+                        jobs.push_back({ i, root / fs::u8path(source) });
+                    }
                     payloads[std::string(name) + "/" + member] = { m.digest, source };
                 }
                 Json e = Json::object();
@@ -351,10 +353,30 @@ int patch_streams(const fs::path& dir)
     fs::file_time_type baseline = fs::last_write_time(manifest_path, ec);
     std::ifstream mf(manifest_path, std::ios::binary);
     Json manifest = parse(std::string((std::istreambuf_iterator<char>(mf)), std::istreambuf_iterator<char>()));
+    // The members edited since the tree was unpacked.
+    std::map<std::string, fs::path> sources;
+    std::set<std::string> looked;
+    for (const auto& [file, entries] : manifest.at("files").members()) {
+        for (const Json& e : entries.items()) {
+            const std::string& source = e.at("source").str();
+            if (looked.insert(source).second && edited_since(root / fs::u8path(source), baseline)) {
+                sources[source] = root / fs::u8path(source);
+            }
+        }
+    }
+    return patch_streams_with(manifest, sources);
+}
+
+int patch_streams_with(const Json& manifest, const std::map<std::string, fs::path>& sources)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    if (sources.empty()) {
+        return 0;
+    }
     // Each STREAM file's edited members: packed, gzipped and appended; (file, retail offset) -> (offset, size, length).
     std::map<std::pair<std::string, int64_t>, std::array<int64_t, 3>> moved;
     int count = 0;
-    std::map<std::string, bool> source_edited;
     for (const auto& [file, entries] : manifest.at("files").members()) {
         uint32_t lsn = 0, size = 0;
         if (!ps2::cdvd_find((std::string("\\STREAM\\") + file + ";1").c_str(), &lsn, &size)) {
@@ -364,13 +386,11 @@ int patch_streams(const fs::path& dir)
         size_t end = (size + SECTOR - 1) / SECTOR * SECTOR;
         for (const Json& e : entries.items()) {
             const std::string& source = e.at("source").str();
-            if (!source_edited.count(source)) {
-                source_edited[source] = edited_since(root / fs::u8path(source), baseline);
-            }
-            if (!source_edited[source]) {
+            auto edited = sources.find(source);
+            if (edited == sources.end()) {
                 continue;
             }
-            fs::path src = root / fs::u8path(source);
+            fs::path src = edited->second;
             ps2::status_progress("Packing an edited cutscene", 0, 0, source);
             // Cached gzipped (the header's fields are the manifest's: part of the key).
             fs::path keyed = fs::is_directory(src, ec) ? src : fs::path(src.string() + ".bin");

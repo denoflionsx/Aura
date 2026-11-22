@@ -838,7 +838,7 @@ Json read_tables(const Elf& elf, const std::vector<Bank>& banks, const std::vect
 } // namespace
 
 // sound.unpack: SNDDATA.BIN into DIR/DATA/SNDDATA/. The count of banks unpacked.
-int unpack_sound(const fs::path& out)
+int unpack_sound(const fs::path& out, bool write_payloads)
 {
     ps2::HostAllocScope host_alloc;
     auto read_disc = [](const std::string& path, Bytes* b) {
@@ -863,14 +863,17 @@ int unpack_sound(const fs::path& out)
     std::vector<Bank> banks = split(data);
     std::vector<std::string> names = bank_names(elf, banks);
     fs::path root = out / "DATA" / "SNDDATA";
+    fs::create_directories(root);
     for (const std::string& n : names) {
-        fs::create_directories(root / n);
+        if (write_payloads) {
+            fs::create_directories(root / n);
+        }
     }
     std::atomic<size_t> next { 0 };
     std::atomic<int> done { 0 };
     auto work = [&] {
         ps2::HostAllocScope host_alloc_thread;
-        for (size_t i; (i = next++) < banks.size();) {
+        for (size_t i; write_payloads && (i = next++) < banks.size();) {
             ps2::status_progress("Unpacking sound banks", i + 1, banks.size(), names[i]);
             try {
                 unpack_bank(banks[i], root / names[i]);
@@ -1376,6 +1379,27 @@ int patch_sound(const fs::path& dir)
     }
     fs::file_time_type baseline = fs::last_write_time(manifest_path, ec);
     Json manifest = read_json(manifest_path);
+    // The banks edited since the tree was unpacked.
+    std::map<std::string, fs::path> banks;
+    for (const Json& n : manifest.at("banks").items()) {
+        fs::path folder = root / fs::u8path(n.str());
+        bool edited = false;
+        for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            edited |= it->is_regular_file(ec) && it->last_write_time(ec) > baseline;
+        }
+        if (edited) {
+            banks[n.str()] = folder;
+        }
+    }
+    return patch_sound_with(manifest, banks);
+}
+
+int patch_sound_with(const Json& manifest, const std::map<std::string, fs::path>& banks)
+{
+    ps2::HostAllocScope host_alloc;
+    if (banks.empty()) {
+        return 0;
+    }
     uint32_t lsn = 0, size = 0;
     if (!ps2::cdvd_find("\\DATA\\SNDDATA.BIN;1", &lsn, &size)) {
         return 0;
@@ -1389,14 +1413,11 @@ int patch_sound(const fs::path& dir)
     size_t end = round_up(size);
     for (const Json& n : manifest.at("banks").items()) {
         const std::string& name = n.str();
-        fs::path folder = root / fs::u8path(name);
-        bool edited = false;
-        for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            edited |= it->is_regular_file(ec) && it->last_write_time(ec) > baseline;
-        }
-        if (!edited) {
+        auto edited = banks.find(name);
+        if (edited == banks.end()) {
             continue;
         }
+        fs::path folder = edited->second;
         ps2::status_progress("Packing an edited sound bank", 0, 0, name);
         Moved m;
         Bytes bank;

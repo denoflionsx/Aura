@@ -598,8 +598,27 @@ before going on with the whole conversion.
    it unless given `--base`). Checked: every scenario run from the archive, with no disc image,
    matches the disc's runs exactly; two builds give the same archive byte for byte. The tools
    (`--unpack`, `--extract-data`) still read the disc.
-   Next: mods over the base (folders and archives, a load order), then GPU-level replay for 180 Hz,
-   or the disc timing's removal.
+   *Packaging, part 2 (mods):* `mods/` beside the executable (`--mods DIR`, `--no-mods`) holds mod
+   folders and `.zip` archives, read over the base in the order `mods/load_order.txt` gives (a line
+   per mod, later over earlier; `-name` leaves one out; unlisted mods come after, by name; the file
+   is written listing them when missing). A mod folder has an unpacked tree's layout and only what
+   it changes, every file an edit: files by disc path, `DATA/DATA.BIN/<category>/<name>/` members
+   (packed through the cache, Blender's edits imported), `TEXT/<unit>.json`,
+   `STREAM/<file>/<member>/` and `DATA/SNDDATA/<bank>/`. An archive of packed files
+   (`DATA/<category>/<name>`, whole disc files) is mounted as it is; one holding a folder's layout
+   (or a single folder) is unpacked once into `mods/.cache` and read as a folder. The virtual disc
+   is a stack of layers (`cdvd.cpp`: the base archive, the mods, then `--assets`), the topmost
+   having a path giving it. Cutscene and sound edits need streams.json and SNDDATA.json: the asset
+   overlay's when present, else made once per base from the mounted data (`unpack_stream` and
+   `unpack_sound` with only their indexes). Modern-format movie replacements (`PSS/<name>.mp4` and
+   the like) are found in any folder layer. `IMOQ_DATA_TRACE=1` logs every DATA.BIN file the game
+   loads, for finding what to mod: Kite in the field is `spc/CTU1BODY.CCS` (`pc/CTH_K.CCS` is
+   another character). Checked: two mods editing one TEXT unit, the later wins and swapping their
+   lines swaps the town banner's name; a mod folder scaling Kite's glTF and a packed zip of the
+   original, whichever is later shows; an editable zip of an inverted cutscene member plays
+   inverted; a sound bank folder repacks and repoints.
+   Next: building a CCS from a glTF (a whole character in another's place), then GPU-level replay
+   for 180 Hz, or the disc timing's removal.
    *Loading at the hardware's speed:* the PS2's disc timing goes. Today a streamed read waits as
    the drive would (`sceCdStRead` in `port/ps2/cdvd.cpp`: about 3 MB/s, on the runtime's clock),
    and the game's loader paces itself on top (`filelib.cpp`: a File Read thread and an Ungzip

@@ -530,28 +530,25 @@ void play_file(void* movie, const MpgInfo& info, bool with_audio)
     }
 }
 
-// An overlay replacement for the movie, if there is one: PSS/<name> with a modern extension.
+// A replacement for the movie in a folder layer, if there is one: PSS/<name> with a modern extension.
 std::string replacement(const std::string& name)
 {
-    std::string dir = ps2::cdvd_overlay_dir();
-    if (dir.empty()) {
-        return {};
-    }
     std::string stem = name.substr(0, name.find('.'));
-    std::error_code ec;
-    for (const fs::directory_entry& e : fs::directory_iterator(fs::path(dir) / "PSS", ec)) {
-        std::string file = e.path().filename().string();
-        std::string fstem = e.path().stem().string();
-        std::string ext = e.path().extension().string();
-        for (char& c : ext) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        if (ext != ".mkv" && ext != ".webm" && ext != ".mp4" && ext != ".mov") {
-            continue;
-        }
-        if (fstem.size() == stem.size() && std::equal(fstem.begin(), fstem.end(), stem.begin(),
-                [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); })) {
-            return e.path().string();
+    for (const fs::path& dir : ps2::cdvd_overlay_dirs()) { // (mods and the asset overlay, the topmost first)
+        std::error_code ec;
+        for (const fs::directory_entry& e : fs::directory_iterator(dir / "PSS", ec)) {
+            std::string fstem = e.path().stem().string();
+            std::string ext = e.path().extension().string();
+            for (char& c : ext) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            if (ext != ".mkv" && ext != ".webm" && ext != ".mp4" && ext != ".mov") {
+                continue;
+            }
+            if (fstem.size() == stem.size() && std::equal(fstem.begin(), fstem.end(), stem.begin(),
+                    [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); })) {
+                return e.path().string();
+            }
         }
     }
     return {};

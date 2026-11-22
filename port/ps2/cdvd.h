@@ -47,7 +47,11 @@ void cdvd_close_iso();
 // doesn't wait on them as it reads. The count packed.
 int cdvd_overlay_prepare();
 // The overlay's folder ("" without one).
-std::string cdvd_overlay_dir();
+// The folder layers (mods, the asset overlay), the topmost first.
+std::vector<std::filesystem::path> cdvd_overlay_dirs();
+// A mod folder over what's mounted so far: its files by path and every unpacked-tree member in it
+// replace the layers below's.
+bool cdvd_add_mod_folder(const std::filesystem::path& dir);
 
 // The disc's boot executable, from SYSTEM.CNF's BOOT2 line ("SLUS_202.67"); empty if none.
 std::string cdvd_boot_file();

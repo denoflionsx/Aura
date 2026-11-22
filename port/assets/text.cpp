@@ -2262,16 +2262,23 @@ int patch_text(const fs::path& dir)
             baseline = std::max(baseline, fs::last_write_time(p, ec));
         }
     }
+    std::map<std::string, fs::path> units;
+    for (const fs::directory_entry& e : fs::directory_iterator(text, ec)) {
+        if (e.path().extension() == ".json" && e.last_write_time(ec) > baseline) {
+            units[e.path().stem().string()] = e.path();
+        }
+    }
+    return patch_text_with(units);
+}
+
+int patch_text_with(const std::map<std::string, fs::path>& units)
+{
     int total = 0;
     std::map<std::string, std::vector<ParamTable>> params;
     for (const ParamDef& d : param_defs()) {
         params[d.unit] = d.tables;
     }
-    for (const fs::directory_entry& e : fs::directory_iterator(text, ec)) {
-        if (e.path().extension() != ".json" || e.last_write_time(ec) <= baseline) {
-            continue;
-        }
-        std::string unit = e.path().stem().string();
+    for (const auto& [unit, file] : units) {
         auto reg = registry().units.find(unit);
         if (reg == registry().units.end()) {
             ps2_log("[assets] TEXT/%s.json: no such unit in the game", unit.c_str());
@@ -2281,7 +2288,7 @@ int patch_text(const fs::path& dir)
         pt.tables = &reg->second;
         pt.unit = unit;
         try {
-            std::ifstream f(e.path(), std::ios::binary);
+            std::ifstream f(file, std::ios::binary);
             Json tables = parse(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
             if (unit == "strmsg" || unit == "evmsg" || unit == "msgtbl") {
                 patch_messages(pt, tables);

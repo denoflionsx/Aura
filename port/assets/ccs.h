@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -26,10 +27,10 @@ std::vector<uint8_t> ccs_pack(const std::filesystem::path& dir);
 int pack_data_bin(const std::filesystem::path& src, const std::filesystem::path& out);
 
 // STREAM's cutscene archives into DIR/STREAM/ (stream.cpp), from the disc. The count unpacked.
-int unpack_stream(const std::filesystem::path& out);
+int unpack_stream(const std::filesystem::path& out, bool write_payloads = true); // (false: streams.json only)
 
 // SNDDATA.BIN's sound banks into DIR/DATA/SNDDATA/ (sound.cpp), from the disc. The count unpacked.
-int unpack_sound(const std::filesystem::path& out);
+int unpack_sound(const std::filesystem::path& out, bool write_payloads = true); // (false: SNDDATA.json only)
 
 // The voice banks into DIR/VOICE/ and DIR/VOICE_E/ (voice.cpp), from the disc. The count of banks.
 int unpack_voice(const std::filesystem::path& out);
@@ -90,6 +91,22 @@ std::vector<uint8_t> ccs_pack_cached(const std::filesystem::path& dir, const std
 // PC_AssetsUnpack, and the sound banks unpacked there just before) and checked against the disc,
 // the rest as the disc has them. Written to `out` (through a temporary file). The count of files.
 int write_base(const std::filesystem::path& tree, const std::filesystem::path& out);
+
+// The patchers with their edits given (mods: every file of a mod is an edit; the asset overlay's
+// patch_text/patch_streams/patch_sound find theirs by date): TEXT units by name -> their JSON file,
+// STREAM sources ("STR1.BIN/str0001e.tmp", as streams.json names them) and sound banks by name ->
+// their folder (or a STREAM member's path without .bin). The manifests are streams.json's and
+// SNDDATA.json's.
+int patch_text_with(const std::map<std::string, std::filesystem::path>& units);
+int patch_streams_with(const Json& manifest, const std::map<std::string, std::filesystem::path>& sources);
+int patch_sound_with(const Json& manifest, const std::map<std::string, std::filesystem::path>& banks);
+
+// Mods (mods.cpp): the folders and archives in `mods` mounted over what's mounted, in their load
+// order (mods/load_order.txt); the count. Then, once the asset overlay is over them and the edited
+// members are packed, the tables and banks they change patched (`base_id` names the game data, for
+// the indexes made from it); the count of edits.
+int mods_mount(const std::filesystem::path& mods);
+int mods_patch(const std::filesystem::path& assets_dir, const std::string& base_id);
 
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);

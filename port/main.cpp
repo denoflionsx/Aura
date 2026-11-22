@@ -68,6 +68,8 @@ struct Args {
     std::string iso;
     std::string base;      // the game data archive (--base; default base.zip beside the executable)
     bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
+    std::string mods;      // the mods folder (--mods; default mods/ beside the executable)
+    bool no_mods = false;  // (--no-mods)
     long frames = -1; // stop after N frames (automated runs)
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
@@ -88,6 +90,8 @@ void usage(const char* exe)
         "  --iso PATH     disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base archive\n"
         "  --base PATH    the game data archive (default: base.zip beside the executable; built from the disc when missing)\n"
         "  --from-iso     run from the disc image itself, without the archive\n"
+        "  --mods DIR     the mods folder (default: mods/ beside the executable; its load_order.txt orders them)\n"
+        "  --no-mods      leave the mods out\n"
         "  --frames N     exit after N frames\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan), builtin, or gpu (the SDL_GPU\n"
@@ -139,6 +143,16 @@ bool parse(int argc, char** argv, Args& args)
         auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
         if (a == "--from-iso") {
             args.from_iso = true;
+        }
+        else if (a == "--no-mods") {
+            args.no_mods = true;
+        }
+        else if (a == "--mods") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.mods = v;
         }
         else if (a == "--base") {
             const char* v = value();
@@ -508,8 +522,15 @@ int main(int argc, char** argv)
     }
     bool disc = false;
     std::string setup_error; // (why there's no game data, shown to the player)
+    std::string data_id;     // (names the game data mounted: the base archive's or disc image's path, size and time)
+    auto identify = [&](const std::filesystem::path& p) {
+        std::error_code ec;
+        data_id = p.u8string() + ":" + std::to_string(std::filesystem::file_size(p, ec)) + ":"
+            + std::to_string(static_cast<long long>(std::filesystem::last_write_time(p, ec).time_since_epoch().count()));
+    };
     if (args.from_iso || !args.unpack.empty() || !args.extract_data.empty()) {
         disc = ps2::cdvd_open(args.iso); // (the tools read the disc itself)
+        identify(std::filesystem::u8path(args.iso));
     }
     else {
         // The game data comes from the base archive; the disc image is read once, to build it.
@@ -541,30 +562,47 @@ int main(int argc, char** argv)
 #endif
         }
         disc = std::filesystem::exists(base) && ps2::cdvd_mount_archive(base);
+        identify(base);
         if (!disc && setup_error.empty()) {
             setup_error = base.u8string() + " couldn't be read. Delete it to have it built again from the disc image.";
         }
     }
-    if (disc && !args.assets.empty()) {
-        busy("Loading your edited game files", [&] {
-            ps2::status_set("Reading " + args.assets);
 #ifdef IMOQ_HAVE_ASSETS
-            assets::cache_open(args.assets); // (members packed by an earlier launch, unchanged since, are reused)
-#endif
-            ps2::cdvd_overlay_open(args.assets);
-#ifdef IMOQ_HAVE_ASSETS
+    // Mods (in their load order) over the game data, then the asset overlay (--assets) over them.
+    std::filesystem::path mods_dir = args.mods.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "mods" : std::filesystem::u8path(args.mods);
+    bool have_mods = false;
+    if (!args.no_mods && args.unpack.empty() && args.extract_data.empty()) {
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec)) {
+            std::string name = e.path().filename().u8string();
+            have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
+        }
+    }
+    if (disc && (have_mods || !args.assets.empty())) {
+        busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
+            assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
+            int mods = have_mods ? assets::mods_mount(mods_dir) : 0;
+            if (!args.assets.empty()) {
+                ps2::status_set("Reading " + args.assets);
+                ps2::cdvd_overlay_open(args.assets);
+            }
             ps2::cdvd_overlay_prepare(); // (edited DATA.BIN members packed now, not as the game reads them)
-            ps2::status_set("Applying edited text and tables");
-            assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
-            ps2::status_set("Looking for edited cutscenes");
-            assets::patch_streams(args.assets); // (edited cutscene members: appended, their table entries moved)
-            ps2::status_set("Looking for edited sound banks");
-            assets::patch_sound(args.assets); // (edited sound banks: likewise)
+            if (mods) {
+                assets::mods_patch(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets), data_id);
+            }
+            if (!args.assets.empty()) {
+                ps2::status_set("Applying edited text and tables");
+                assets::patch_text(args.assets); // (edited text and tables, before the game reads them)
+                ps2::status_set("Looking for edited cutscenes");
+                assets::patch_streams(args.assets); // (edited cutscene members: appended, their table entries moved)
+                ps2::status_set("Looking for edited sound banks");
+                assets::patch_sound(args.assets); // (edited sound banks: likewise)
+            }
             assets::cache_sweep();
-#endif
             return 0;
         });
     }
+#endif
 #ifdef IMOQ_BUILD_GAME
     if (disc && !args.unpack.empty()) {
         int n = busy("Unpacking the game data", [&] {
