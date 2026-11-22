@@ -2022,6 +2022,9 @@ void patch_mail(Patcher& pt, const Json& tables, const std::string& replies_name
                     std::memset(slot, 0, rl.size);
                 }
                 else {
+                    if (index.as_int() < 0 || static_cast<size_t>(index.as_int()) >= replies.size()) {
+                        throw std::runtime_error(mails_name + ": reply " + std::to_string(index.as_int()) + " isn't one of the " + std::to_string(replies.size()) + " replies");
+                    }
                     std::memcpy(slot, rbase + static_cast<size_t>(index.as_int()) * rl.size, rl.size);
                 }
             }
@@ -2052,6 +2055,9 @@ void patch_board(Patcher& pt, const Json& tables, const std::string& posts_name,
         for (size_t i = 0; i < threads.size(); i++) {
             write_record(tbase + i * tl.size, thread, threads[i]);
             const Json& first = threads[i].at("msgList");
+            if (!first.is_null() && (first.as_int() < 0 || static_cast<size_t>(first.as_int()) >= posts.size())) {
+                throw std::runtime_error(threads_name + ": post " + std::to_string(first.as_int()) + " isn't one of the " + std::to_string(posts.size()) + " posts");
+            }
             uint8_t* target = first.is_null() ? nullptr : pbase + static_cast<size_t>(first.as_int()) * pl.size;
             std::memcpy(tbase + i * tl.size + sizeof(void*), &target, sizeof target);
         }

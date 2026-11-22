@@ -137,6 +137,11 @@ bool ZipReader::read(const Entry& e, uint64_t from, size_t n, void* dst)
 
 bool ZipReader::extract(const Entry& e, std::vector<uint8_t>* out)
 {
+    // A size deflate can't reach from its compressed bytes (at most about 1032:1), or more than a
+    // game file could be, is a damaged or hostile archive: not allocated.
+    if (e.size > (1ull << 31) || (e.deflated && e.size > e.compressed * 1040 + 4096)) {
+        return false;
+    }
 #ifdef IMOQ_HAVE_MINIZ
     HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(m_mutex);

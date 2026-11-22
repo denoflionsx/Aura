@@ -49,8 +49,9 @@ public:
     // Arrays
     size_t size() const { return m_kind == OBJECT ? m_members.size() : m_items.size(); }
     Json& push(Json v) { m_items.push_back(std::move(v)); return m_items.back(); }
-    const Json& operator[](size_t i) const { return m_items[i]; }
-    Json& operator[](size_t i) { return m_items[i]; }
+    // (checked: an index past the end, or into an object, throws std::out_of_range; files are edited by hand)
+    const Json& operator[](size_t i) const { return m_items.at(i); }
+    Json& operator[](size_t i) { return m_items.at(i); }
     const std::vector<Json>& items() const { return m_items; }
     std::vector<Json>& items() { return m_items; }
 

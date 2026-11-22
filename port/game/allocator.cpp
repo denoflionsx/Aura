@@ -14,6 +14,7 @@
 // this for its own code and the program would need a host-only one; what it asks of the runtime
 // is already C (port/ps2/game_hooks.h).
 
+#include <cstdio>
 #include <cstdlib>
 #include <new>
 
@@ -89,6 +90,9 @@ void* operator new(std::size_t size) IMOQ_NEW_THROW
     }
     void* p = std::malloc(size ? size : 1);
     if (!p) {
+        // (built with the game's flags, without exceptions: the readers of files from mods cap the
+        // sizes those files declare instead, zip.cpp, png_read, gltf.cpp read_accessor)
+        std::fprintf(stderr, "[host] out of memory allocating %zu bytes\n", size);
         std::abort();
     }
 #ifdef __linux__

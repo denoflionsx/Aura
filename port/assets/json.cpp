@@ -235,6 +235,7 @@ std::string emit(const Json& item, int level, int inline_level)
 struct Parser {
     const std::string& t;
     size_t p = 0;
+    int depth = 0; // (nesting: a limit, so a hostile file can't overflow the stack)
 
     [[noreturn]] void fail(const char* what)
     {
@@ -312,6 +313,14 @@ struct Parser {
     }
     Json value()
     {
+        struct Depth {
+            int& d;
+            explicit Depth(int& v) : d(v) { ++d; }
+            ~Depth() { --d; }
+        } nest(depth);
+        if (depth > 256) {
+            fail("nested too deeply");
+        }
         ws();
         if (p >= t.size()) {
             fail("unexpected end");

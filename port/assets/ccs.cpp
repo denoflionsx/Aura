@@ -1679,16 +1679,28 @@ PngImage png_read(const fs::path& path)
     size_t position = 8;
     Bytes idat, plte, alpha;
     int width = 0, height = 0, depth = 0, colour = 0, interlace = 0;
-    while (position < data.size()) {
+    bool header = false;
+    while (position + 12 <= data.size()) {
         uint32_t length = rbe32(data, position);
+        if (length > data.size() - position - 12) {
+            throw ValueError(path.string() + ": a chunk runs past the file's end");
+        }
         std::string tag(reinterpret_cast<const char*>(&data[position + 4]), 4);
         Bytes payload = slice(data, position + 8, position + 8 + length);
         if (tag == "IHDR") {
-            width = static_cast<int>(rbe32(payload, 0));
-            height = static_cast<int>(rbe32(payload, 4));
+            if (payload.size() < 13) {
+                throw ValueError(path.string() + ": a short IHDR");
+            }
+            uint32_t w = rbe32(payload, 0), h = rbe32(payload, 4);
+            if (w == 0 || h == 0 || w > 16384 || h > 16384) {
+                throw ValueError(path.string() + ": " + std::to_string(w) + "x" + std::to_string(h) + " isn't a size a texture can be");
+            }
+            width = static_cast<int>(w);
+            height = static_cast<int>(h);
             depth = payload[8];
             colour = payload[9];
             interlace = payload[12];
+            header = true;
         }
         else if (tag == "PLTE") {
             plte = payload;
@@ -1701,8 +1713,17 @@ PngImage png_read(const fs::path& path)
         }
         position += 12 + length;
     }
+    if (!header) {
+        throw ValueError(path.string() + ": no IHDR");
+    }
     if (interlace) {
         throw ValueError(path.string() + ": interlaced PNGs are not supported");
+    }
+    // The bit depths each colour type allows (the PNG specification's table).
+    static const std::map<int, std::set<int>> depths = { { 0, { 1, 2, 4, 8, 16 } }, { 2, { 8, 16 } }, { 3, { 1, 2, 4, 8 } }, { 4, { 8, 16 } }, { 6, { 8, 16 } } };
+    auto allowed = depths.find(colour);
+    if (allowed == depths.end() || !allowed->second.count(depth)) {
+        throw ValueError(path.string() + ": colour type " + std::to_string(colour) + " with " + std::to_string(depth) + "-bit samples isn't a PNG");
     }
     static const std::map<int, int> ch = { { 0, 1 }, { 2, 3 }, { 3, 1 }, { 4, 2 }, { 6, 4 } };
     int channels = ch.at(colour);
@@ -1711,7 +1732,7 @@ PngImage png_read(const fs::path& path)
     size_t step = std::max(1, bits / 8);
     Bytes raw((stride + 1) * static_cast<size_t>(height));
     mz_ulong rawlen = static_cast<mz_ulong>(raw.size());
-    if (mz_uncompress(raw.data(), &rawlen, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK) {
+    if (mz_uncompress(raw.data(), &rawlen, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK || rawlen != raw.size()) {
         throw ValueError(path.string() + ": bad image data");
     }
     std::vector<Bytes> rows;

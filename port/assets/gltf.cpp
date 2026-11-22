@@ -1818,7 +1818,7 @@ std::vector<Num> unpack_row(const Bytes& data, size_t at, int component, size_t 
 {
     static const std::map<int, size_t> SIZES = { { 5120, 1 }, { 5121, 1 }, { 5122, 2 }, { 5123, 2 }, { 5125, 4 }, { 5126, 4 } };
     size_t size = SIZES.at(component);
-    if (at + size * width > data.size()) {
+    if (at > data.size() || size * width > data.size() - at) {
         throw std::runtime_error("glTF: an accessor reads past its buffer");
     }
     std::vector<Num> out;
@@ -1855,7 +1855,11 @@ size_t type_width(const std::string& type)
 Rows read_view(const Doc& doc, const Json& ref, int component, size_t width, size_t count)
 {
     const Json& view = doc.gltf.at("bufferViews")[static_cast<size_t>(ref.at("bufferView").as_int())];
-    size_t base = static_cast<size_t>(jint(view, "byteOffset", 0) + jint(ref, "byteOffset", 0));
+    long long offset = jint(view, "byteOffset", 0) + jint(ref, "byteOffset", 0);
+    if (offset < 0 || count > (1u << 24)) {
+        throw std::runtime_error("glTF: a sparse accessor's offset or count isn't one");
+    }
+    size_t base = static_cast<size_t>(offset);
     size_t size = component_size(component) * width;
     const Bytes& data = doc.buffers.at(static_cast<size_t>(view.at("buffer").as_int()));
     Rows out;
@@ -1870,6 +1874,9 @@ Rows read_accessor(const Doc& doc, long long index)
     const Json& entry = doc.gltf.at("accessors")[static_cast<size_t>(index)];
     int component = static_cast<int>(entry.at("componentType").as_int());
     size_t width = type_width(entry.at("type").str());
+    if (entry.at("count").as_int() < 0 || entry.at("count").as_int() > (1 << 24)) {
+        throw std::runtime_error("glTF: an accessor's count isn't one (" + std::to_string(entry.at("count").as_int()) + ")");
+    }
     size_t count = static_cast<size_t>(entry.at("count").as_int());
     Rows values;
     if (!entry.has("bufferView")) {
@@ -1880,7 +1887,11 @@ Rows read_accessor(const Doc& doc, long long index)
         size_t size = component_size(component) * width;
         size_t stride = static_cast<size_t>(jint(view, "byteStride", static_cast<long long>(size)));
         const Bytes& data = doc.buffers.at(static_cast<size_t>(view.at("buffer").as_int()));
-        size_t base = static_cast<size_t>(jint(view, "byteOffset", 0) + jint(entry, "byteOffset", 0));
+        long long offset = jint(view, "byteOffset", 0) + jint(entry, "byteOffset", 0);
+        if (offset < 0 || jint(view, "byteStride", 0) < 0) {
+            throw std::runtime_error("glTF: a negative offset or stride");
+        }
+        size_t base = static_cast<size_t>(offset);
         for (size_t i = 0; i < count; i++) {
             values.push_back(unpack_row(data, base + i * stride, component, width));
         }
@@ -2171,6 +2182,15 @@ struct Mesh {
                 p.colours = read_accessor(doc, primitive.at("attributes").at(colour_names.back().second).as_int());
             }
             size_t count = p.attrs.at("POSITION").size();
+            // Every attribute (and every shape key's) has a value per vertex: they're read by its index.
+            for (const auto& [k, rows] : p.attrs) {
+                if (rows.size() != count) {
+                    throw std::runtime_error(name + ": " + k + " has " + std::to_string(rows.size()) + " values for " + std::to_string(count) + " vertices");
+                }
+            }
+            if (p.colours && p.colours->size() != count) {
+                throw std::runtime_error(name + ": its colours don't match its vertices");
+            }
             std::vector<size_t> index_list;
             if (const Json* ind = primitive.find("indices")) {
                 for (const auto& row : read_accessor(doc, ind->as_int())) {
@@ -2187,6 +2207,11 @@ struct Mesh {
                     std::map<std::string, Rows> target;
                     for (const auto& [k, v] : t.members()) {
                         target[k] = read_accessor(doc, v.as_int());
+                    }
+                    for (const auto& [k, rows] : target) {
+                        if (rows.size() != count) {
+                            throw std::runtime_error(name + ": a shape key's " + k + " doesn't match its vertices");
+                        }
                     }
                     p.targets.push_back(target);
                 }
@@ -3674,7 +3699,11 @@ void import_animations(Folder& folder, const Doc& doc, std::vector<std::string>&
         if (edits.empty()) {
             continue;
         }
-        for (Json& chunk : anim.find("chunks")->items()) {
+        Json* anim_chunks = anim.find("chunks");
+        if (!anim_chunks) {
+            throw std::runtime_error(anim_path.u8string() + ": no chunks");
+        }
+        for (Json& chunk : anim_chunks->items()) {
             const Json* t = chunk.find("type");
             if (!t || !t->is_string() || t->str() != "Controller") {
                 continue;
@@ -3688,6 +3717,9 @@ void import_animations(Folder& folder, const Doc& doc, std::vector<std::string>&
             for (const auto& [path, channel] : e->second.second) {
                 std::string track_name = path == "translation" ? "position" : path;
                 Json* tracks_json = chunk.find("tracks");
+                if (!tracks_json) {
+                    throw std::runtime_error(anim_path.u8string() + ": a controller without tracks");
+                }
                 auto [n, track] = rebuilt_track(folder, obj, path, channel, tracks_json->find(track_name));
                 if (track.is_object()) {
                     long long last = track.at("keys")[track.at("keys").size() - 1][0].as_int();
