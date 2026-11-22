@@ -26,6 +26,7 @@ extern "C" double g_syncv_ms;
 #include "ps2/movie.h"
 #include "ps2/status.h"
 #include "ps2/dynlib.h"
+#include "ps2/gs_gpu.h"
 #include "ps2/cdvd.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
@@ -1116,6 +1117,18 @@ int main(int argc, char** argv)
         }
 #endif
         ++frame;
+        {
+            static const long dump_after = std::getenv("IMOQ_INTERP_DUMP_AFTER") ? std::atol(std::getenv("IMOQ_INTERP_DUMP_AFTER")) : -1;
+            static bool dumping = false;
+            static const long exit_at = std::getenv("IMOQ_EXIT_AT_SWAP") ? std::atol(std::getenv("IMOQ_EXIT_AT_SWAP")) : -1; // (tools: end at a game frame)
+            if (exit_at >= 0 && g_swap_count >= exit_at && (args.frames < 0 || args.frames > frame + 1)) {
+                args.frames = frame + 1;
+            }
+            if (!dumping && dump_after >= 0 && g_swap_count >= dump_after) { // (a game frame: buffer swaps)
+                dumping = true;
+                gs::gpu::set_interp_dump(true); // (tools/interp_studio.py: the settled stretch only)
+            }
+        }
         watched_frame = frame;
         if (args.frames >= 0 && frame >= args.frames) {
             double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();

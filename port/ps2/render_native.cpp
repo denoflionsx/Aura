@@ -24,6 +24,7 @@
 #include <unordered_map>
 #include <string>
 #include <set>
+#include <map>
 #include <vector>
 
 namespace {
@@ -178,6 +179,22 @@ void emit_strip(int64_t prim, const gs::DirectVertex* v, size_t n)
 }
 
 // XGKICK at addr: drawn directly when the GPU renderer draws alone, else the packet.
+// IMOQ_KICK_WHY (debugging): why a packet couldn't be drawn directly (so it went to the GS as a
+// packet, which --interp's frames between replay as they were): a register (low byte) or a GIF tag
+// mode (FLG << 8: REGLIST, IMAGE), each logged the first few times.
+void why_fail(int what)
+{
+    static const bool on = std::getenv("IMOQ_KICK_WHY") != nullptr;
+    static std::map<int, uint64_t> seen;
+    if (!on) {
+        return;
+    }
+    uint64_t n = ++seen[what];
+    if (n <= 3 || n % 1000 == 0) {
+        ps2_log("[native] a packet not drawn directly: %s %d (%llu times)", what >= 0x100 ? "GIF tag mode" : "register", what >= 0x100 ? what >> 8 : what, (unsigned long long)n);
+    }
+}
+
 void kick(uint32_t addr)
 {
     ps2::vu::Vu& vu = ps2::vu::vu1();
@@ -207,6 +224,7 @@ void kick(uint32_t addr)
             }
             if (flg != 0) {
                 ok = false;
+                why_fail(static_cast<int>(flg) << 8);
                 break;
             }
             if ((t[1] >> 14) & 1) { // PRE: PRIM
@@ -269,6 +287,7 @@ void kick(uint32_t addr)
                         break;
                     default:
                         ok = false;
+                        why_fail(static_cast<int>((regs >> (4 * r)) & 0xf));
                         break;
                     }
                     if (!ok) {
@@ -1351,6 +1370,46 @@ void skin_begin(uint32_t top, uint32_t n, const float (*matrix)[4], Pos pos, St 
     g_skc.key = key;
 }
 
+// Where a block's packet keeps each vertex's colour and position: its GIF tag's registers (the
+// skinning programs differ: ST, RGBAQ, XYZ in three, or with FOG in four), as kick() reads them.
+struct SkinLayout {
+    uint32_t step = 3, col = 1, xyz = 2;
+    bool xyz3 = false; // the position goes to XYZ3: no drawing kick (ADC) from it, whatever its bit
+};
+SkinLayout skin_layout(uint32_t top)
+{
+    SkinLayout l;
+    const uint32_t* t = vu_qw(top);
+    uint32_t nreg = (t[1] >> 28) & 0xf;
+    uint64_t regs = t[2] | static_cast<uint64_t>(t[3]) << 32;
+    static const bool log_layouts = std::getenv("IMOQ_SKIN_CHECK") != nullptr;
+    if (log_layouts) {
+        static std::map<uint64_t, int> seen;
+        uint64_t key = (regs & ((nreg ? 1ull << (4 * nreg) : 0ull) - 1)) | static_cast<uint64_t>(nreg) << 60;
+        if (seen[key]++ == 0) {
+            ps2_log("[native] skinned packet layout: %u registers %llx (prog %s)", nreg ? nreg : 16, (unsigned long long)(regs & ((nreg ? 1ull << (4 * nreg) : 0ull) - 1)), g_skc_prog);
+        }
+    }
+    l.step = nreg ? nreg : 16;
+    bool col = false, xyz = false;
+    for (uint32_t r = 0; r < l.step; r++) {
+        uint32_t reg = (regs >> (4 * r)) & 0xf;
+        if (reg == 0x1 && !col) {
+            l.col = r;
+            col = true;
+        }
+        else if ((reg == 0x5 || reg == 0xD) && !xyz) {
+            l.xyz = r;
+            l.xyz3 = reg == 0xD;
+            xyz = true;
+        }
+    }
+    if (!col || !xyz) {
+        return SkinLayout {}; // (not a layout seen: the three-register one)
+    }
+    return l;
+}
+
 // The block's strip sent (tagged), then, with a partner block that moved, its frames between.
 void skin_kick(uint32_t addr, uint32_t top)
 {
@@ -1369,9 +1428,12 @@ void skin_kick(uint32_t addr, uint32_t top)
         // Debugging: the captured positions against what the program wrote (window coordinates x16).
         int bad = 0;
         float worst = 0;
+        double z_worst = 0, z_at[2] = {};
+        float st_worst = 0, st_at[4] = {};
         for (uint32_t k = 0; k < g_skc.n; k++) {
             const float* c = &g_skc.clip[k * 4];
-            const int32_t* xyz = reinterpret_cast<const int32_t*>(vu_qw(top + 1 + k * 3 + 2));
+            const SkinLayout lay = skin_layout(top);
+            const int32_t* xyz = reinterpret_cast<const int32_t*>(vu_qw(top + 1 + k * lay.step + lay.xyz));
             if (c[3] <= 1e-6f) {
                 continue;
             }
@@ -1380,11 +1442,46 @@ void skin_kick(uint32_t addr, uint32_t top)
             float d = std::sqrt(dx * dx + dy * dy) / 16.0f;
             worst = std::max(worst, d);
             bad += d > 1.0f;
+            // Z too (what the frames between draw with: Z/W x16, as X and Y), relative.
+            // ST: what the frames between draw with (the capture's s, t over W) against the packet's.
+            {
+                const uint32_t* tq = reinterpret_cast<const uint32_t*>(vu_qw(top + 1 + k * lay.step + 0)); // (ST first, in every layout seen)
+                float ps = fval(tq[0]), pt = fval(tq[1]), pq = fval(tq[2]);
+                const float* stc = &g_skc.st[k * 3];
+                float qc = 1.0f / c[3];
+                float cs = stc[0] * qc, ct = stc[1] * qc, cq = stc[2] * qc;
+                // compared as the texel coordinates (S/Q, T/Q)
+                if (pq != 0.0f && cq != 0.0f) {
+                    float ds = std::fabs(ps / pq - cs / cq), dt = std::fabs(pt / pq - ct / cq);
+                    if (ds + dt > st_worst) {
+                        st_worst = ds + dt;
+                        st_at[0] = ps / pq;
+                        st_at[1] = pt / pq;
+                        st_at[2] = cs / cq;
+                        st_at[3] = ct / cq;
+                    }
+                }
+            }
+            double zw = static_cast<double>(static_cast<uint32_t>(xyz[2]));
+            double zc = static_cast<double>(c[2] / c[3] * 16.0f);
+            double rel = std::fabs(zc - zw); // (absolute: surfaces close together need it exact)
+            if (rel > z_worst) {
+                z_worst = rel;
+                z_at[0] = zc;
+                z_at[1] = zw;
+            }
         }
         static int logged;
-        if (bad && logged < 40) {
+        static int st_logged;
+        if (st_worst > 0.01f && st_logged < 20) {
+            st_logged++;
+            ps2_log("[native] skin check: block of %u vertices (prog %s), texture coordinates off by %.3f (the packet's %.4f,%.4f, the capture's %.4f,%.4f)", g_skc.n, g_skc_prog,
+                st_worst, st_at[0], st_at[1], st_at[2], st_at[3]);
+        }
+        if ((bad || z_worst > 64.0) && logged < 40) {
             logged++;
-            ps2_log("[native] skin check: block of %u vertices (prog %s), %d off by over a pixel, worst %.1f px", g_skc.n, g_skc_prog, bad, worst);
+            ps2_log("[native] skin check: block of %u vertices (prog %s), %d off by over a pixel, worst %.1f px; Z worst off by %.0f (%.0f against the program's %.0f)", g_skc.n,
+                g_skc_prog, bad, worst, z_worst, z_at[0], z_at[1]);
         }
     }
     SkinRec& cur = g_skin_cur.back();
@@ -1450,6 +1547,7 @@ void skin_kick(uint32_t addr, uint32_t top)
     }
     static std::vector<gs::SMeshVertex> sv;
     sv.resize(g_skc.n);
+    const SkinLayout lay = skin_layout(top);
     for (uint32_t k = 0; k < g_skc.n; k++) {
         gs::SMeshVertex& o = sv[k];
         std::memcpy(o.prev, &pc[k * 4], 16);
@@ -1457,13 +1555,15 @@ void skin_kick(uint32_t addr, uint32_t top)
         o.s = g_skc.st[k * 3];
         o.t = g_skc.st[k * 3 + 1];
         o.qb = g_skc.st[k * 3 + 2];
-        const uint32_t* col = vu_qw(top + 1 + k * 3 + 1); // (the program's output: ST, RGBA, XYZ)
-        const uint32_t* xyz = vu_qw(top + 1 + k * 3 + 2);
-        o.r = static_cast<uint8_t>(std::min<uint32_t>(col[0], 255));
-        o.g = static_cast<uint8_t>(std::min<uint32_t>(col[1], 255));
-        o.b = static_cast<uint8_t>(std::min<uint32_t>(col[2], 255));
-        o.a = static_cast<uint8_t>(std::min<uint32_t>(col[3], 255));
-        o.adc = static_cast<uint8_t>((xyz[3] >> 15) & 1);
+        const uint32_t* col = vu_qw(top + 1 + k * lay.step + lay.col); // (the program's output, as its tag lays it out)
+        const uint32_t* xyz = vu_qw(top + 1 + k * lay.step + lay.xyz);
+        // (the low byte of each, as the GS takes packed RGBAQ and kick() reads it: a value past 255,
+        // which the lighting can leave, isn't clamped)
+        o.r = static_cast<uint8_t>(col[0]);
+        o.g = static_cast<uint8_t>(col[1]);
+        o.b = static_cast<uint8_t>(col[2]);
+        o.a = static_cast<uint8_t>(col[3]);
+        o.adc = static_cast<uint8_t>(lay.xyz3 || ((xyz[3] >> 15) & 1)); // (culled faces: kicked without drawing)
     }
     gs::HMeshHead head {};
     head.prim = g_skc.prim;

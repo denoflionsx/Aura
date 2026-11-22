@@ -133,6 +133,9 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold = fa
 // A frame the game drew is still waiting to be shown (an interpolated one now would be late).
 bool display_behind();
 void publish_display();
+// IMOQ_INTERP_DUMP's writing on or off (port/main.cpp turns it on at IMOQ_INTERP_DUMP_AFTER's game
+// frame, a buffer swap count, for tools/interp_studio.py; on from the start without it).
+void set_interp_dump(bool on);
 // The show time of the frames composed next (steady clock, ns; 0: due at once): an interpolated
 // group spreads its frames over the game frame's time (milestone 4). The display's refresh rate
 // (the host's; how many frames between two are worth drawing).

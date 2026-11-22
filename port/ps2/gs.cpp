@@ -2627,7 +2627,8 @@ int g_direct_len;
 // resolved once (the registers don't change within the strip).
 // Interpolated frames (milestone 4): a strip as drawn (recorded), or replayed with its positions
 // between the frame before's and this one's (the vertices to draw instead, or v).
-const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type);
+const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type); // (null: hidden, IMOQ_INTERP_HIDE)
+bool interp_hidden(const char* what);
 bool interp_replaying();
 // A strip's context and GPU state as the frame resolved them (kept while recording), reused when
 // it's replayed: resolving them (texture lookups, syncs) was most of a replayed strip's cost.
@@ -2644,6 +2645,9 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
         return;
     }
     v = interp_strip(v, n, static_cast<int>(bits(g_regs[R_PRIM], 0, 3)));
+    if (!v) {
+        return;
+    }
     GpuTimed timed_;
     int type = static_cast<int>(bits(g_regs[R_PRIM], 0, 3));
     bool tri = type == TRIANGLE || type == TRISTRIP || type == TRIFAN;
@@ -4093,11 +4097,13 @@ struct Interp {
     std::vector<ParseCmd> cmds;
     struct Strips {
         std::vector<uint64_t> key;
+        std::vector<uint64_t> tex0; // (IMOQ_INTERP_WHY: the key's TEX0)
         std::vector<uint32_t> off, n;
         std::vector<DirectVertex> v;
         void clear()
         {
             key.clear();
+            tex0.clear();
             off.clear();
             n.clear();
             v.clear();
@@ -4187,7 +4193,19 @@ const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
     if (g_ip.replaying) {
         size_t i = g_ip.next++;
         int32_t m = i < g_ip.match.size() ? g_ip.match[i] : -1;
+        static const bool tint = std::getenv("IMOQ_SMESH_TINT") != nullptr; // (plain strips: paired yellow, unpaired blue)
+        if (interp_hidden(m < 0 ? "unpaired" : "paired")) {
+            return nullptr;
+        }
         if (m < 0) {
+            if (tint) {
+                g_ip.tmp.assign(v, v + n);
+                for (DirectVertex& d : g_ip.tmp) {
+                    d.r = d.g = 0;
+                    d.b = 255;
+                }
+                return g_ip.tmp.data();
+            }
             return v;
         }
         const DirectVertex* p = g_ip.prev.v.data() + g_ip.prev.off[static_cast<size_t>(m)];
@@ -4198,11 +4216,19 @@ const DirectVertex* interp_strip(const DirectVertex* v, size_t n, int type)
             d.x = p[j].x + (d.x - p[j].x) * g_ip.t + shift;
             d.y = p[j].y + (d.y - p[j].y) * g_ip.t;
             d.z = p[j].z + (d.z - p[j].z) * g_ip.t;
+            if (tint) {
+                d.r = d.g = 255;
+                d.b = 0;
+            }
         }
         return g_ip.tmp.data();
     }
     if (g_ip.recording) {
         g_ip.cur.key.push_back(strip_key(type, v, n));
+        {
+            uint64_t attr = bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE];
+            g_ip.cur.tex0.push_back(g_regs[R_TEX0_1 + static_cast<int>(bits(attr, 9, 1))]);
+        }
         g_ip.cur.off.push_back(static_cast<uint32_t>(g_ip.cur.v.size()));
         g_ip.cur.n.push_back(static_cast<uint32_t>(n));
         g_ip.cur.v.insert(g_ip.cur.v.end(), v, v + n);
@@ -4252,6 +4278,21 @@ void interp_abandon()
 
 // The pending interpolated frame drawn and composed to go before the held frame, when the frame
 // took two fields or more and the one before was kept; then the frame published.
+int g_why_cls[5]; // (IMOQ_INTERP_WHY)
+// IMOQ_INTERP_HIDE=skin,static,paired,unpaired (debugging): those left out of the frames between,
+// to see what each draws (a tint can't show it where the texture is dark).
+bool interp_hidden(const char* what)
+{
+    static const std::string hide = std::getenv("IMOQ_INTERP_HIDE") ? std::getenv("IMOQ_INTERP_HIDE") : "";
+    return !hide.empty() && hide.find(what) != std::string::npos;
+}
+bool g_ip_no_alts; // (IMOQ_INTERP_COMPARE's second drawing: no record meshes)
+bool g_ip_twice_pass; // (IMOQ_INTERP_COMPARE=twice: the second drawing, the same)
+// The frame buffers hold a frame between (the replays draw into the game's own targets) and the
+// game hasn't drawn since: a stalled display's snapshot (vsync) would show that instead of the
+// frame the game drew, so none is taken then.
+bool g_target_replayed;
+
 void interp_finish()
 {
     if (!g_ip_pending) {
@@ -4293,10 +4334,80 @@ void interp_finish()
         }
         static const float unique_move = 128.0f * 16.0f;
         g_ip.match.assign(g_ip.cur.key.size(), -1);
+        static const bool why = std::getenv("IMOQ_INTERP_WHY") != nullptr; // (debugging: why strips go unpaired)
+        int why_new = 0, why_far = 0, why_bend = 0;
         for (size_t i = 0; i < g_ip.cur.key.size(); i++) {
             uint64_t k = g_ip.cur.key[i] ^ (static_cast<uint64_t>(g_ip.cur.n[i]) << 48);
             auto it = avail.find(k);
             if (it == avail.end()) {
+                if (why) {
+                    // Classified against the frame before's nearest strip of its size.
+                    int* cls = g_why_cls;
+                    float cx2, cy2;
+                    centre(g_ip.cur.v.data() + g_ip.cur.off[i], g_ip.cur.n[i], cx2, cy2);
+                    size_t nj = SIZE_MAX;
+                    float nd2 = 1e30f;
+                    for (size_t j = 0; j < g_ip.prev.key.size(); j++) {
+                        if (g_ip.prev.n[j] == g_ip.cur.n[i]) {
+                            float px, py;
+                            centre(g_ip.prev.v.data() + g_ip.prev.off[j], g_ip.prev.n[j], px, py);
+                            float d = (px - cx2) * (px - cx2) + (py - cy2) * (py - cy2);
+                            if (d < nd2) {
+                                nd2 = d;
+                                nj = j;
+                            }
+                        }
+                    }
+                    if (nj == SIZE_MAX || nj >= g_ip.prev.tex0.size()) {
+                        cls[0]++;
+                    }
+                    else {
+                        const DirectVertex* a2 = g_ip.cur.v.data() + g_ip.cur.off[i];
+                        const DirectVertex* b2 = g_ip.prev.v.data() + g_ip.prev.off[nj];
+                        bool tdiff = (g_ip.cur.tex0[i] & 0x3fffffffffull) != (g_ip.prev.tex0[nj] & 0x3fffffffffull);
+                        bool sdiff = false;
+                        for (uint32_t q2 : { 0u, g_ip.cur.n[i] / 2, g_ip.cur.n[i] - 1 }) {
+                            auto qq = [](float x, float y) { return std::lround(y != 0.0f ? x / y * 4096.0f : x * 4096.0f); };
+                            sdiff |= qq(a2[q2].s, a2[q2].q) != qq(b2[q2].s, b2[q2].q) || qq(a2[q2].t, a2[q2].q) != qq(b2[q2].t, b2[q2].q);
+                        }
+                        cls[tdiff && sdiff ? 3 : tdiff ? 1 : sdiff ? 2 : 4]++;
+                        static int shown_s;
+                        if (sdiff && !tdiff && shown_s < 8) {
+                            shown_s++;
+                            for (uint32_t q2 : { 0u, g_ip.cur.n[i] / 2, g_ip.cur.n[i] - 1 }) {
+                                ps2_log("[interp]   st differs: n %u v%u now %.6f,%.6f q %.6f  before %.6f,%.6f q %.6f (%.0f px)", g_ip.cur.n[i], q2, a2[q2].s, a2[q2].t, a2[q2].q,
+                                    b2[q2].s, b2[q2].t, b2[q2].q, std::sqrt(nd2) / 16);
+                            }
+                        }
+                    }
+                }
+                if (why && g_ip.frames % 60 == 0 && why_new < 6) {
+                    float cx, cy;
+                    centre(g_ip.cur.v.data() + g_ip.cur.off[i], g_ip.cur.n[i], cx, cy);
+                    // The frame before's strip of the same size nearest it: what of the key differs.
+                    size_t near = SIZE_MAX;
+                    float nd = 1e30f;
+                    for (size_t j = 0; j < g_ip.prev.key.size(); j++) {
+                        if (g_ip.prev.n[j] != g_ip.cur.n[i]) {
+                            continue;
+                        }
+                        float px, py;
+                        centre(g_ip.prev.v.data() + g_ip.prev.off[j], g_ip.prev.n[j], px, py);
+                        float d = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+                        if (d < nd) {
+                            nd = d;
+                            near = j;
+                        }
+                    }
+                    const DirectVertex* a = g_ip.cur.v.data() + g_ip.cur.off[i];
+                    ps2_log("[interp] unpaired, key not in the frame before: n %u at %.0f,%.0f TEX0 %016llx st0 %.4f,%.4f q %.4f", g_ip.cur.n[i], cx / 16, cy / 16,
+                        static_cast<unsigned long long>(g_ip.cur.tex0[i]), a[0].s, a[0].t, a[0].q);
+                    if (near != SIZE_MAX && near < g_ip.prev.tex0.size()) {
+                        const DirectVertex* b = g_ip.prev.v.data() + g_ip.prev.off[near];
+                        ps2_log("[interp]   nearest before (%.0f px away): TEX0 %016llx st0 %.4f,%.4f q %.4f", std::sqrt(nd) / 16, static_cast<unsigned long long>(g_ip.prev.tex0[near]), b[0].s, b[0].t, b[0].q);
+                    }
+                }
+                why_new++;
                 continue;
             }
             const DirectVertex* a = g_ip.cur.v.data() + g_ip.cur.off[i];
@@ -4314,6 +4425,7 @@ void interp_finish()
                 }
             }
             if (!best) {
+                why_far++;
                 continue;
             }
             const DirectVertex* b = g_ip.prev.v.data() + g_ip.prev.off[static_cast<size_t>(best->i)];
@@ -4327,6 +4439,15 @@ void interp_finish()
                 g_ip.match[i] = best->i;
                 g_ip.matched++;
             }
+            else {
+                why_bend++;
+            }
+        }
+        if (why && g_ip.frames % 60 == 30) {
+            ps2_log("[interp] new-key strips so far: %d none of their size, %d TEX0 differs, %d ST differs, %d both, %d other", g_why_cls[0], g_why_cls[1], g_why_cls[2], g_why_cls[3], g_why_cls[4]);
+        }
+        if (why && g_ip.frames % 60 == 0) {
+            ps2_log("[interp] unpaired this frame: %d new keys, %d too far, %d bent (of %zu strips)", why_new, why_far, why_bend, g_ip.cur.key.size());
         }
         g_ip.strips += g_ip.cur.key.size();
         // Nothing matched moved: the image between is this frame's (strips not matched, and the 2D,
@@ -4365,7 +4486,20 @@ void interp_finish()
             g_ip.slot_ns = static_cast<int64_t>(frame_ns / (k + 1));
             g_ip.base_ns = now;
             g_ip.between = k;
-            for (int f = 1; f <= k; f++) {
+            // IMOQ_INTERP_COMPARE (debugging, with IMOQ_INTERP_DUMP): each frame between drawn a
+            // second time with the records' meshes left out (their strips blended in screen space
+            // instead), dumped right after it, to see what the records draw differently.
+            static const bool compare = std::getenv("IMOQ_INTERP_COMPARE") != nullptr;
+            static const bool twice = compare && std::string(std::getenv("IMOQ_INTERP_COMPARE")) == "twice"; // (the same drawing again: does it depend on what's left in the targets?)
+            for (int f = 1; f <= k * (compare ? 2 : 1); f++) {
+                g_ip_no_alts = compare && !twice && f > k;
+                if (twice && f > k) {
+                    f -= k;
+                    g_ip_twice_pass = true;
+                }
+                if (g_ip_no_alts) {
+                    f -= k; // (the same fraction again)
+                }
                 auto t_begin = std::chrono::steady_clock::now();
                 g_ip.start.load();
                 g_ip.t = static_cast<float>(f) / static_cast<float>(k + 1);
@@ -4373,7 +4507,7 @@ void interp_finish()
                 g_ip.next = 0;
                 static const bool prof = std::getenv("IMOQ_INTERP_PROFILE") != nullptr;
                 for (ParseCmd& c : g_ip.cmds) {
-                    if (c.type == Cmd::DIRECT && c.arg && g_ip.alt_tags.count(static_cast<uint32_t>(c.arg))) {
+                    if (!g_ip_no_alts && c.type == Cmd::DIRECT && c.arg && g_ip.alt_tags.count(static_cast<uint32_t>(c.arg))) {
                         if (c.data.size() >= 4) {
                             g_ip.next++; // (its record's strips at the matrix between come instead: Cmd::ALT)
                         }
@@ -4415,7 +4549,13 @@ void interp_finish()
                 queue_gpu_display(false, true); // (goes first; the frame, held, after them)
                 double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_begin).count();
                 g_ip.replay_ms = g_ip.replay_ms > 0 ? g_ip.replay_ms * 0.9 + ms * 0.1 : ms;
+                if (g_ip_no_alts || g_ip_twice_pass) {
+                    f += k;
+                    g_ip_twice_pass = false;
+                }
             }
+            g_ip_no_alts = false;
+            g_target_replayed = true;
         }
         end.load();
         if (++g_ip.frames % 60 == 0) {
@@ -4474,7 +4614,11 @@ void hmesh_draw(const ParseCmd& c, float t)
     cv.resize(h.n);
     for (uint64_t i = 0; i < h.n; i++) {
         if (h.skinned) {
-            const SMeshVertex& p = sv[i];
+            SMeshVertex p = sv[i];
+            static const bool still = std::getenv("IMOQ_SMESH_STILL") != nullptr; // (experiment: the frame's own pose, no motion)
+            if (still) {
+                std::memcpy(p.prev, p.cur, sizeof p.prev);
+            }
             float pos[4];
             for (int k = 0; k < 4; k++) {
                 pos[k] = p.prev[k] + (p.cur[k] - p.prev[k]) * t;
@@ -4517,11 +4661,21 @@ void hmesh_draw(const ParseCmd& c, float t)
         d.a = static_cast<uint8_t>(std::clamp(a.a, 0.0f, 255.0f));
         if (h.skinned) {
             d.given = 6; // (FOG as it stands)
+            static const bool tint = std::getenv("IMOQ_SMESH_TINT") != nullptr; // (debugging: what the skinned records draw, red)
+            if (tint) {
+                d.r = 255;
+                d.g = d.b = 0;
+            }
         }
         else {
             float fog = std::clamp(h.fog[2] + a.W * h.fog[3], h.fog[0], h.fog[1]);
             d.f = static_cast<uint8_t>(std::clamp(fog, 0.0f, 255.0f));
             d.given = 7;
+            static const bool tint = std::getenv("IMOQ_SMESH_TINT") != nullptr; // (and the static records', green)
+            if (tint) {
+                d.g = 255;
+                d.r = d.b = 0;
+            }
         }
         out.push_back(d);
     };
@@ -4570,7 +4724,7 @@ void hmesh_draw(const ParseCmd& c, float t)
             tri(cv[i - 2], cv[i - 1], cv[i]);
         }
     }
-    if (out.empty()) {
+    if (out.empty() || interp_hidden(h.skinned ? "skin" : "static")) {
         return;
     }
     g_ip.alt_drawing = true;
@@ -4584,6 +4738,9 @@ void parse_run(ParseCmd& c)
     if (g_ip_pending && c.type != Cmd::PRIV) {
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
         interp_finish(); // (the next frame starts)
+    }
+    if (!g_ip.replaying && (c.type == Cmd::DIRECT || c.type == Cmd::KICK_DATA || c.type == Cmd::PATH)) {
+        g_target_replayed = false; // (the game draws again)
     }
     if (g_ip.recording && !g_ip.replaying) {
         switch (c.type) {
@@ -4663,6 +4820,9 @@ void parse_run_now(ParseCmd& c)
         break;
     }
     case Cmd::GPU_SNAPSHOT: {
+        if (g_target_replayed) {
+            break; // (the targets hold a frame between: what's shown stays the frame drawn)
+        }
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
         queue_display_snapshot();
@@ -4671,7 +4831,7 @@ void parse_run_now(ParseCmd& c)
     case Cmd::INTERP_FINISH:
         break; // (parse_run finished the pending frame)
     case Cmd::HMESH: {
-        if (!g_ip.replaying) {
+        if (!g_ip.replaying || g_ip_no_alts) {
             break; // (drawn by the replay only)
         }
         ps2::HostAllocScope host_alloc;
@@ -4680,7 +4840,7 @@ void parse_run_now(ParseCmd& c)
         break;
     }
     case Cmd::ALT: {
-        if (!g_ip.replaying) {
+        if (!g_ip.replaying || g_ip_no_alts) {
             break; // (drawn by the replay only)
         }
         ps2::HostAllocScope host_alloc;
@@ -5129,7 +5289,8 @@ void draw_smesh(uint32_t tag, const HMeshHead& head, const SMeshVertex* v)
 bool interp_records()
 {
     static const bool headless = std::getenv("IMOQ_INTERP_HEADLESS") != nullptr;
-    return interp_on() && (gpu::presenting() || headless) && !sync_parse();
+    static const bool off = std::getenv("IMOQ_INTERP_RECORDS") && *std::getenv("IMOQ_INTERP_RECORDS") == '0'; // (debugging: screen-space strips only)
+    return !off && interp_on() && (gpu::presenting() || headless) && !sync_parse();
 }
 
 bool identity_uploads()

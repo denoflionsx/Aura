@@ -54,6 +54,9 @@ bool display_behind()
 void publish_display()
 {
 }
+void set_interp_dump(bool)
+{
+}
 void set_show_time(int64_t)
 {
 }
@@ -1927,6 +1930,44 @@ bool present_push(int i, bool after, bool interp, int64_t show_at)
 DisplayFrame g_display_latest; // the newest finished download (g_display_m)
 std::atomic<bool> g_presenting;
 
+// IMOQ_INTERP_DUMP=DIR (debugging --interp without a window): every finished download written as
+// DIR/<seq>-<i|d>.ppm, i an interpolated frame, d one the game drew. Headless, the host reads only
+// the newest download, and a drawn frame always follows its interpolated one at once.
+std::atomic<bool> g_interp_dump_on { std::getenv("IMOQ_INTERP_DUMP_AFTER") == nullptr };
+
+void dump_slot(DisplaySlot& s)
+{
+    if (!g_interp_dump_on.load(std::memory_order_relaxed)) {
+        return;
+    }
+    static const char* dir = std::getenv("IMOQ_INTERP_DUMP");
+    static const uint64_t from = std::getenv("IMOQ_INTERP_DUMP_FROM") ? std::strtoull(std::getenv("IMOQ_INTERP_DUMP_FROM"), nullptr, 10) : 0; // (the first seq written)
+    if (!dir || !*dir || !s.buf || s.w <= 0 || s.h <= 0 || s.seq < from) {
+        return;
+    }
+    const uint8_t* p = static_cast<const uint8_t*>(map_transfer(s.buf, false));
+    if (!p) {
+        return;
+    }
+    char path[1024];
+    std::snprintf(path, sizeof(path), "%s/%06llu-%c.ppm", dir, static_cast<unsigned long long>(s.seq), s.interp ? 'i' : 'd');
+    if (std::FILE* f = std::fopen(path, "wb")) {
+        std::fprintf(f, "P6\n%d %d\n255\n", s.w, s.h);
+        std::vector<uint8_t> row(static_cast<size_t>(s.w) * 3);
+        for (int y = 0; y < s.h; y++) {
+            for (int x = 0; x < s.w; x++) {
+                const uint8_t* q = p + (static_cast<size_t>(y) * s.w + x) * 4;
+                row[x * 3 + 0] = q[0];
+                row[x * 3 + 1] = q[1];
+                row[x * 3 + 2] = q[2];
+            }
+            std::fwrite(row.data(), 1, row.size(), f);
+        }
+        std::fclose(f);
+    }
+    SDL_UnmapGPUTransferBuffer(g_dev, s.buf);
+}
+
 // Finished downloads into g_display_latest (parse thread).
 void collect_display(bool wait_all)
 {
@@ -1944,6 +1985,7 @@ void collect_display(bool wait_all)
         }
         SDL_ReleaseGPUFence(g_dev, s.fence);
         s.fence = nullptr;
+        dump_slot(s);
         if (!newest || s.seq > newest->seq) {
             newest = &s;
         }
@@ -2096,6 +2138,7 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, boo
         slot->h = h;
         std::memcpy(slot->priv, priv, sizeof(slot->priv));
         slot->seq = ++g_display_seq;
+        slot->interp = interp; // (present_push sets it too; a download keeps it for IMOQ_INTERP_DUMP)
         if (!download) {
             if (hold) {
                 g_held_slot = static_cast<int>(slot - g_slots);
@@ -2107,6 +2150,11 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, boo
     }
     frame_done();
     return true;
+}
+
+void set_interp_dump(bool on)
+{
+    g_interp_dump_on = on;
 }
 
 bool latest_display(DisplayFrame& out)

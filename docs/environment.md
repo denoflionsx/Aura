@@ -11,8 +11,10 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_ASSETS` | `port/main.cpp` | `--assets` (see modernization.md) |
 | `IMOQ_AUTO_TEXT` | `port/game/debug_tools.cpp` | `--debug-auto-text` |
 | `IMOQ_COOP` | `port/game/coop.cpp`, `port/ps2/display_opts.cpp` | `--coop` (see building.md) |
+| `IMOQ_DEBUG_ITEMS` | `port/game/debug_items.cpp` | `--debug-items` |
 | `IMOQ_DEBUG_STRONG` | `port/game/debug_tools.cpp` | `--debug-strong` |
 | `IMOQ_DETERMINISTIC` | `port/ps2/clock.cpp` | `--deterministic` (see building.md, modernization.md) |
+| `IMOQ_DRAIN_ANY` | `port/game/debug_drain.cpp` | `--drain-anything` (see building.md) |
 | `IMOQ_GPU_SCALE` | `port/ps2/gs_gpu.cpp` | `--gpu-scale` (see modernization.md) |
 | `IMOQ_GS_BACKEND` | `port/ps2/gs_gpu.cpp`, `port/ps2/gs_parallel.cpp` | `--gs-backend` (see building.md, modernization.md) |
 | `IMOQ_HUD_SCALE` | `port/ps2/display_opts.cpp` | `--hud-scale` |
@@ -20,8 +22,9 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_INPUT_REPLAY` | `port/ps2/libpad.cpp` | `--replay-input` (see building.md) |
 | `IMOQ_INTERP` | `port/ps2/gs.cpp` | `--interp` (see modernization.md) |
 | `IMOQ_ISO` | `port/main.cpp` | `--iso` (see building.md) |
+| `IMOQ_LOOT_NATIVE` | `port/game/net_enemies.cpp`, `port/host/debug_overlay.cpp` | `--loot-native` |
 | `IMOQ_PGS_SS` | `port/ps2/gs_parallel.cpp` | `--ss` (see building.md) |
-| `IMOQ_QUICK_START` | `port/game/quickstart.cpp` | `--quick-start` |
+| `IMOQ_QUICK_START` | `port/game/quickstart.cpp` | `--quick-start` (see building.md) |
 | `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` |
 | `IMOQ_TRACE` | `port/game/verify.cpp` | `--trace` |
 | `IMOQ_WARP` | `port/game/debug_tools.cpp` | `--warp-to` |
@@ -38,7 +41,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_DEBUG_SAVE_AT` | `port/ps2/libmc.cpp` | IMOQ_DEBUG_SAVE_AT=N: the same at game frame N (automated runs). (see building.md) |
 | `IMOQ_DEBUG_SAVE_SLOT` | `port/ps2/libmc.cpp` | (see building.md) |
 | `IMOQ_DISC_SPEED` | `port/ps2/cdvd.cpp` | (see modernization.md) |
-| `IMOQ_LOG_NAME` | `port/crash.cpp` | IMOQ_LOG_NAME=file: another name, e.g. for a second copy of the game (online testing). |
+| `IMOQ_LOG_NAME` | `port/crash.cpp` | IMOQ_LOG_NAME=file: another name, e.g. for a second copy of the game (online testing). (see building.md) |
 | `IMOQ_MEMCARD` | `port/ps2/libmc.cpp` | (see building.md, porting-plan.md) |
 | `IMOQ_NO_LOG_FILE` | `port/crash.cpp` |  |
 | `IMOQ_UNPACK_NO_STREAM` | `port/main.cpp` |  |
@@ -103,8 +106,15 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_GPU_SNAPCHECK_TOL` | `port/ps2/gs_gpu.cpp` |  |
 | `IMOQ_GPU_WORK` | `port/ps2/gs_gpu.cpp` | (see modernization.md) |
 | `IMOQ_HMESH_WHY` | `port/ps2/gs.cpp`, `port/ps2/render_native.cpp` |  |
+| `IMOQ_INTERP_COMPARE` | `port/ps2/gs.cpp` | instead), dumped right after it, to see what the records draw differently. |
+| `IMOQ_INTERP_DUMP` | `port/ps2/gs_gpu.cpp` |  |
+| `IMOQ_INTERP_DUMP_AFTER` | `port/main.cpp`, `port/ps2/gs_gpu.cpp` | the newest download, and a drawn frame always follows its interpolated one at once. |
+| `IMOQ_INTERP_DUMP_FROM` | `port/ps2/gs_gpu.cpp` | (the first seq written) |
 | `IMOQ_INTERP_HEADLESS` | `port/ps2/gs.cpp` | (measuring: the replays without a window) |
+| `IMOQ_INTERP_HIDE` | `port/ps2/gs.cpp` |  |
+| `IMOQ_INTERP_RECORDS` | `port/ps2/gs.cpp` | (debugging: screen-space strips only) |
 | `IMOQ_INTERP_SHIFT` | `port/ps2/gs.cpp` | (debugging: the replayed strips 64 pixels to the right) |
+| `IMOQ_INTERP_WHY` | `port/ps2/gs.cpp` | (debugging: why strips go unpaired) |
 
 ## paraLLEl-GS
 
@@ -191,8 +201,20 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 
 | Variable | Read in | Notes |
 | --- | --- | --- |
+| `IMOQ_AUTO_PARTY` | `port/net/online.cpp` | (see building.md) |
+| `IMOQ_CCS_NAMES` | `port/game/body.cpp` | IMOQ_CCS_NAMES=a,b: also each chunk name whose path contains one of those strings. |
+| `IMOQ_CCS_REFS` | `port/game/body.cpp` |  |
+| `IMOQ_CONFIG_PATH` | `port/host/debug_overlay.cpp` |  |
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |
+| `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
+| `IMOQ_FAST` | `port/main.cpp` |  |
+| `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
+| `IMOQ_LOOK_DUMP` | `port/game/appearance.cpp` | IMOQ_LOOK_DUMP=1: its texture and palette as slot 9 (tools/look_dump.py). (see building.md) |
+| `IMOQ_SMESH_STILL` | `port/ps2/gs.cpp` | (experiment: the frame's own pose, no motion) |
+| `IMOQ_SMESH_TINT` | `port/ps2/gs.cpp` | (plain strips: paired yellow, unpaired blue) |
+| `IMOQ_STORY_MAP` | `port/game/debug_tools.cpp` |  |
 | `IMOQ_TRACE_DMA` | `port/ps2/dma.cpp` | (see building.md) |
 | `IMOQ_TRACE_KERNEL` | `port/ps2/kernel.cpp` | (see building.md) |
 | `IMOQ_TRACE_MPEG` | `port/ps2/libmpeg.cpp` | (see building.md) |
 | `IMOQ_TRACE_SND` | `port/ps2/sound_rpc.cpp` | (see building.md) |
+| `IMOQ_WARP_SPECIAL` | `port/game/debug_tools.cpp` |  |
