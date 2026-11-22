@@ -632,7 +632,17 @@ before going on with the whole conversion.
    A character's file holds far more than its mesh (Kite's: 36 bones, 47 models, 22 animations,
    1,463 records linking each animation file's objects to the skeleton), so a swap starts from the
    donor's CCS file; its glTF is for editing it afterwards.
-   Next: GPU-level replay for 180 Hz, or the disc timing's removal.
+   *Tools from the base archive:* `--unpack` reads `base.zip` when there is one (`--from-iso` for
+   the disc image): DATA.BIN's members by name (`DATA/<category>/<name>`, as the archive holds
+   them), directories listed from the archive (`cdvd_list` without a disc image). The tree is the
+   disc's file for file, `iso/` aside (the disc image's own layout, for building a disc, needs the
+   disc image): 54,402 files the same. `--blender` takes a file of the game data
+   (`spc/CTU1BODY.CCS`), a category (`spc`) or `all` as well as a folder: each is unpacked from the
+   archive into `--blender-out DIR` (default `blender-export/` beside the executable, a mod
+   folder's layout) and exported there; a folder that's there already is left as it is, its
+   Blender files too (`unpack_from_game_data`). Checked: Kite's file exported that way is the
+   Python tool's export byte for byte.
+   Next: GPU-level replay for 180 Hz.
    *Loading at the hardware's speed (done):* the PS2's disc timing is gone. Two things held loads
    back. The drive model: `sceCdStRead` waited as a 3 MB/s drive would; it now only lets the
    other EE threads run (`kernel_yield`), keeping the drive's pace for the game's own movie player

@@ -39,6 +39,9 @@ bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size);
 // A zip archive's files read as the disc's by path, over what's mounted before it (the base archive
 // first, then mods' archives). With one mounted the disc image isn't needed.
 bool cdvd_mount_archive(const std::filesystem::path& path);
+// A disc image is open (the unpacked tree's iso/ layout needs one; cdvd_list lists the mounted
+// archives without one).
+bool cdvd_iso_open();
 // The disc image or an archive is mounted.
 bool cdvd_mounted();
 // The disc image closed (after the base archive was built from it).

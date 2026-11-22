@@ -96,6 +96,17 @@ void PC_AssetsEntry(const char* category_path, const char* name, unsigned int ls
     if (category.empty()) {
         return;
     }
+    // Without the disc image, from the base archive by name (DATA/<category>/<name>, gzipped as
+    // the disc has it): DATA.BIN there holds no members.
+    if (!ps2::cdvd_iso_open()) {
+        uint32_t l = 0, sz = 0;
+        if (!ps2::cdvd_overlay(("DATA/" + category + "/" + name).c_str(), &l, &sz)) {
+            ps2_log("[assets] %s/%s isn't in the game data", category.c_str(), name);
+            return;
+        }
+        lsn = l;
+        size = sz;
+    }
     std::lock_guard<std::mutex> lock(g_mutex);
     g_members.push_back({ category, name, lsn, size, {}, false });
 }

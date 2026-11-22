@@ -455,6 +455,12 @@ bool cdvd_mount_archive(const std::filesystem::path& path)
     return true;
 }
 
+bool cdvd_iso_open()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_iso != nullptr;
+}
+
 bool cdvd_mounted()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -549,6 +555,38 @@ uint32_t cdvd_sector_count()
 std::vector<CdvdEntry> cdvd_list(const char* dir)
 {
     std::vector<CdvdEntry> out;
+    if (!g_iso) {
+        // No disc image: the mounted archives' paths under `dir` (its files given sectors, as found).
+        ps2::HostAllocScope host_alloc;
+        std::lock_guard<std::mutex> lock(g_mutex);
+        std::string prefix = lower_path(dir ? dir : "");
+        if (!prefix.empty()) {
+            prefix += '/';
+        }
+        std::set<std::string> seen;
+        for (auto l = g_layers.rbegin(); l != g_layers.rend(); ++l) {
+            if (!l->zip) {
+                continue;
+            }
+            for (const auto& e : l->zip->entries()) {
+                std::string low = lower_path(e.name);
+                if (low.size() <= prefix.size() || low.compare(0, prefix.size(), prefix) != 0) {
+                    continue;
+                }
+                size_t slash = low.find('/', prefix.size());
+                std::string name = e.name.substr(prefix.size(), slash == std::string::npos ? std::string::npos : slash - prefix.size());
+                if (!seen.insert(lower_path(name)).second) {
+                    continue;
+                }
+                CdvdEntry entry { name, 0, 0, slash != std::string::npos };
+                if (!entry.dir) {
+                    overlay_locked(e.name, &entry.lsn, &entry.size);
+                }
+                out.push_back(entry);
+            }
+        }
+        return out;
+    }
     uint32_t dir_lsn = 0, dir_size = 0;
     if (!dir || !*dir || !std::strcmp(dir, "\\") || !std::strcmp(dir, "/")) {
         dir_lsn = g_root_lsn;

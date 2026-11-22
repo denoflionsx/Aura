@@ -116,6 +116,12 @@ int make_swap_mod(const std::filesystem::path& donor, const std::string& target,
 // A gzip member (with a stored file name, as DATA.BIN's) decompressed (archive.cpp); throws.
 std::vector<uint8_t> gunzip_bytes(const std::vector<uint8_t>& member);
 
+// DATA.BIN's CCS files from the mounted game data (the base archive) unpacked into
+// OUT/DATA/DATA.BIN/<category>/<name>/ (an unpacked tree's, a mod folder's, layout), for a Blender
+// export: `what` one file ("spc/CTU1BODY.CCS"), a category ("spc") or "all". A folder that's there
+// already is left as it is. The folders (mods.cpp).
+std::vector<std::filesystem::path> unpack_from_game_data(const std::string& what, const std::filesystem::path& out);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 

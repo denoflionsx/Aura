@@ -81,6 +81,7 @@ struct Args {
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
     std::string blender; // CCS folders exported to glTF for Blender (--blender PATH)
     bool blender_import = false; // or what Blender saved over them imported (--blender-import PATH)
+    std::string blender_out; // where --blender unpacks files from the game data (--blender-out DIR)
     std::string import_saves, export_saves; // move the saves in or out and exit
     std::string extract_movies; // write the disc's movies there and exit (--extract-movies)
     host::Options host;
@@ -109,6 +110,8 @@ void usage(const char* exe)
         "  --unpack DIR        the game data as editable files (the decomp's tools/assets layout: DIR/DATA/DATA.BIN/...) and exit\n"
         "  --pack SRC OUT      an unpacked tree packed for the asset overlay (OUT/DATA/<category>/<name>; use --assets OUT) and exit\n"
         "  --blender PATH      a CCS folder of an unpacked tree (or every one under PATH) exported to <folder>/blender/ as glTF and exit;\n"
+        "                      or a file of the game data (spc/CTU1BODY.CCS), a category (spc) or all, unpacked from the base archive\n"
+        "                      into --blender-out DIR (default blender-export/ beside the executable, a mod folder's layout) first\n"
         "                      packing (and --assets) imports what Blender saved over it\n"
         "  --blender-import PATH  what Blender saved in PATH's blender/ folders imported into its JSON (as packing does) and exit\n"
         "  --extract-movies DIR write the disc's movies to DIR/PSS/<NAME>.mkv, as they are, and exit\n"
@@ -237,6 +240,13 @@ bool parse(int argc, char** argv, Args& args)
             }
             args.pack_src = v;
             args.pack_out = w;
+        }
+        else if (a == "--blender-out") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.blender_out = v;
         }
         else if (a == "--blender" || a == "--blender-import") {
             const char* v = value();
@@ -501,7 +511,21 @@ int main(int argc, char** argv)
             ps2::status_set("Finding the CCS folders in " + args.blender);
             std::filesystem::path root = std::filesystem::u8path(args.blender);
             std::vector<std::filesystem::path> folders;
-            if (std::filesystem::exists(root / "ccs.json")) {
+            if (!args.blender_import && !std::filesystem::is_directory(root)) {
+                // A file (or category) of the game data: unpacked from the base archive first.
+                std::filesystem::path base = args.base.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "base.zip" : std::filesystem::u8path(args.base);
+                if (!ps2::cdvd_mount_archive(base)) {
+                    ps2_log("[host] %s isn't a folder, and the game data (%s) isn't there to find it in", args.blender.c_str(), base.u8string().c_str());
+                    return 1;
+                }
+                std::filesystem::path out = args.blender_out.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "blender-export" : std::filesystem::u8path(args.blender_out);
+                folders = assets::unpack_from_game_data(args.blender, out);
+                if (folders.empty()) {
+                    ps2_log("[host] nothing to export for %s", args.blender.c_str());
+                    return 1;
+                }
+            }
+            else if (std::filesystem::exists(root / "ccs.json")) {
                 folders.push_back(root);
             }
             else {
@@ -574,13 +598,15 @@ int main(int argc, char** argv)
         data_id = p.u8string() + ":" + std::to_string(std::filesystem::file_size(p, ec)) + ":"
             + std::to_string(static_cast<long long>(std::filesystem::last_write_time(p, ec).time_since_epoch().count()));
     };
-    if (args.from_iso || !args.unpack.empty() || !args.extract_data.empty()) {
+    std::filesystem::path base_path = args.base.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "base.zip" : std::filesystem::u8path(args.base);
+    bool tool_from_base = !args.unpack.empty() && !args.from_iso && std::filesystem::exists(base_path); // (--unpack reads the archive when there is one)
+    if (args.from_iso || ((!args.unpack.empty() || !args.extract_data.empty()) && !tool_from_base)) {
         disc = ps2::cdvd_open(args.iso); // (the tools read the disc itself)
         identify(std::filesystem::u8path(args.iso));
     }
     else {
         // The game data comes from the base archive; the disc image is read once, to build it.
-        std::filesystem::path base = args.base.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "base.zip" : std::filesystem::u8path(args.base);
+        std::filesystem::path base = base_path;
         if (!std::filesystem::exists(base)) {
 #if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
             if (ps2::cdvd_open(args.iso)) {
@@ -662,7 +688,7 @@ int main(int argc, char** argv)
             int t = assets::unpack_text(args.unpack);
             ps2_log("[host] unpacked %d text units", t);
             int r = assets::unpack_disc_rest(args.unpack);
-            ps2_log("[host] wrote %d pass-through files and the image layout", r);
+            ps2_log(ps2::cdvd_iso_open() ? "[host] wrote %d pass-through files and the image layout" : "[host] wrote %d pass-through files", r);
             if (!std::getenv("IMOQ_UNPACK_NO_STREAM")) {
                 int s = assets::unpack_stream(args.unpack);
                 ps2_log("[host] unpacked %d STREAM members", s);

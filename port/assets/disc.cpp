@@ -77,6 +77,10 @@ int unpack_disc_rest(const fs::path& out)
             }
         }
     }
+    if (!ps2::cdvd_iso_open()) {
+        ps2_log("[assets] unpacked from the game data archive: iso/ (the disc image's own layout, for building a disc) needs the disc image");
+        return done;
+    }
     // iso.unpack: the directory records' walk, from the primary volume descriptor's root.
     std::vector<uint8_t> pvd = sectors(16, 1);
     uint32_t root_extent = le32(&pvd[156 + 2]), root_size = le32(&pvd[156 + 10]);

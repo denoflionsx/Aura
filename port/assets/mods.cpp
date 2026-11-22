@@ -388,4 +388,79 @@ int make_swap_mod(const fs::path& donor, const std::string& target, const fs::pa
     return files;
 }
 
+// ---- Blender exports from the game data ----
+
+std::vector<fs::path> unpack_from_game_data(const std::string& what, const fs::path& out)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    // "spc/CTU1BODY.CCS" (or DATA/..., DATA/DATA.BIN/...): one file; "spc": a category; "all": all.
+    std::string rel = what;
+    std::replace(rel.begin(), rel.end(), '\\', '/');
+    for (const char* lead : { "DATA/DATA.BIN/", "DATA/" }) {
+        if (lower(rel).rfind(lower(lead), 0) == 0) {
+            rel = rel.substr(std::string(lead).size());
+        }
+    }
+    while (!rel.empty() && rel.back() == '/') {
+        rel.pop_back();
+    }
+    std::vector<std::pair<std::string, std::string>> members; // (category, name)
+    auto category = [&](const std::string& cat) {
+        for (const ps2::CdvdEntry& e : ps2::cdvd_list(("\\DATA\\" + cat).c_str())) {
+            if (!e.dir) {
+                members.push_back({ cat, e.name });
+            }
+        }
+    };
+    if (lower(rel) == "all" || rel.empty()) {
+        for (const ps2::CdvdEntry& c : ps2::cdvd_list("\\DATA")) {
+            if (c.dir) {
+                category(c.name);
+            }
+        }
+    }
+    else if (rel.find('/') == std::string::npos) {
+        category(rel);
+    }
+    else {
+        members.push_back({ rel.substr(0, rel.find('/')), rel.substr(rel.find('/') + 1) });
+    }
+    std::vector<fs::path> folders;
+    size_t i = 0;
+    for (const auto& [cat, name] : members) {
+        ps2::status_progress("Unpacking", ++i, members.size(), cat + "/" + name);
+        fs::path dir = out / "DATA" / "DATA.BIN" / fs::u8path(cat) / fs::u8path(name);
+        if (fs::exists(dir / "ccs.json", ec)) {
+            ps2_log("[assets] %s is there already: left as it is, its Blender files too (export that folder by its path to replace them)", dir.u8string().c_str());
+            continue;
+        }
+        uint32_t lsn = 0, size = 0;
+        if (!ps2::cdvd_find(("\\DATA\\" + cat + "\\" + name + ";1").c_str(), &lsn, &size) || !size) {
+            ps2_log("[assets] DATA/%s/%s isn't in the game data", cat.c_str(), name.c_str());
+            continue;
+        }
+        std::vector<uint8_t> data(static_cast<size_t>((size + 2047) / 2048) * 2048);
+        if (!ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(data.size() / 2048), data.data())) {
+            continue;
+        }
+        data.resize(size);
+        try {
+            if (data.size() > 18 && data[0] == 0x1F && data[1] == 0x8B) {
+                data = gunzip_bytes(data);
+            }
+            static const uint8_t magic[4] = { 0x01, 0x00, 0xCC, 0xCC };
+            if (data.size() < 4 || !std::equal(magic, magic + 4, data.begin())) {
+                continue; // (not a CCS file: nothing for Blender)
+            }
+            ccs_unpack(data, dir);
+            folders.push_back(dir);
+        }
+        catch (const std::exception& e) {
+            ps2_log("[assets] DATA/%s/%s: %s", cat.c_str(), name.c_str(), e.what());
+        }
+    }
+    return folders;
+}
+
 } // namespace assets
