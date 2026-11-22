@@ -90,6 +90,13 @@ void cache_put(const std::string& name, const std::vector<uint8_t>& bytes);
 int cache_sweep();
 // A file or folder in the cache this launch used (mods.cpp: unpacked archives, indexes): kept by the sweep.
 void cache_mark_used(const std::string& name);
+
+// An unpacked tree's snapshot (<tree>/.unpacked: every file's size and time as written), made at
+// the end of --unpack.
+bool tree_snapshot_write(const std::filesystem::path& tree);
+// Whether a file of the tree, or any in a folder of it, was edited since it was unpacked: its size
+// or time differs from the snapshot, or it's new. Without a snapshot: newer than unpacked_at.
+bool tree_edited(const std::filesystem::path& tree, const std::filesystem::path& path, std::filesystem::file_time_type unpacked_at);
 // ccs_pack through the cache (Blender's edits imported only when something changed).
 std::vector<uint8_t> ccs_pack_cached(const std::filesystem::path& dir, const std::string& identity);
 

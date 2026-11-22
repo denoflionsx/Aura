@@ -2270,7 +2270,7 @@ int patch_text(const fs::path& dir)
     }
     std::map<std::string, fs::path> units;
     for (const fs::directory_entry& e : fs::directory_iterator(text, ec)) {
-        if (e.path().extension() == ".json" && e.last_write_time(ec) > baseline) {
+        if (e.path().extension() == ".json" && tree_edited(dir, e.path(), baseline)) {
             units[e.path().stem().string()] = e.path();
         }
     }
@@ -2293,6 +2293,13 @@ int patch_text_with(const std::map<std::string, fs::path>& units)
         Patcher pt;
         pt.tables = &reg->second;
         pt.unit = unit;
+        // The unit's tables as they were: put back whole if its file turns out malformed partway,
+        // so a unit is patched entirely or not at all (no half-applied text).
+        std::vector<std::pair<PcTextTable, std::vector<uint8_t>>> before;
+        for (const auto& [name, t] : reg->second) {
+            const uint8_t* p = static_cast<const uint8_t*>(t.address);
+            before.push_back({ t, std::vector<uint8_t>(p, p + t.bytes) });
+        }
         try {
             std::ifstream f(file, std::ios::binary);
             Json tables = parse(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
@@ -2344,7 +2351,11 @@ int patch_text_with(const std::map<std::string, fs::path>& units)
             }
         }
         catch (const std::exception& ex) {
-            ps2_log("[assets] TEXT/%s.json: %s (patched so far kept)", unit.c_str(), ex.what());
+            for (const auto& [t, bytes] : before) {
+                std::memcpy(t.address, bytes.data(), bytes.size());
+            }
+            ps2_log("[assets] TEXT/%s.json: %s (the unit left as it was)", unit.c_str(), ex.what());
+            pt.patched = 0;
         }
         ps2_log("[assets] TEXT/%s.json: %d tables patched%s", unit.c_str(), pt.patched, pt.skipped ? " (some skipped: above)" : "");
         total += pt.patched;

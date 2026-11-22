@@ -99,6 +99,8 @@ void usage(const char* exe)
         "  --unpack-ccs FILE DIR  one CCS file (as stored, or gzipped) unpacked into the folder DIR, and exit\n"
         "  --swap DONOR TARGET MOD  the unpacked CCS folder DONOR as TARGET (e.g. spc/CTU1BODY.CCS, Kite) in the mod folder MOD, its names renamed, and exit\n"
         "  --frames N     exit after N frames\n"
+        "  --scale N      the window at N times 640x448 (796x448 with --widescreen; default 2)\n"
+        "  --fullscreen   start full screen\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan), builtin, or gpu (the SDL_GPU\n"
         "                 renderer in progress, docs/modernization.md) ($IMOQ_GS_BACKEND)\n"
@@ -113,6 +115,7 @@ void usage(const char* exe)
         "                      or a file of the game data (spc/CTU1BODY.CCS), a category (spc) or all, unpacked from the base archive\n"
         "                      into --blender-out DIR (default blender-export/ beside the executable, a mod folder's layout) first\n"
         "                      packing (and --assets) imports what Blender saved over it\n"
+        "  --blender-out DIR   where --blender unpacks game data first (default blender-export/ beside the executable)\n"
         "  --blender-import PATH  what Blender saved in PATH's blender/ folders imported into its JSON (as packing does) and exit\n"
         "  --extract-movies DIR write the disc's movies to DIR/PSS/<NAME>.mkv, as they are, and exit\n"
         "                      (with --assets DIR they play from there; replace them with any MKV/WebM/MP4)\n"
@@ -218,6 +221,10 @@ bool parse(int argc, char** argv, Args& args)
         else if (a == "--gs-backend" || a == "--ss" || a == "--gpu-scale" || a == "--record-input" || a == "--replay-input") {
             const char* v = value();
             if (!v) {
+                return false;
+            }
+            if (a == "--ss" && std::string(v) != "1" && std::string(v) != "2" && std::string(v) != "4" && std::string(v) != "8" && std::string(v) != "16") {
+                std::fprintf(stderr, "--ss takes 1, 2, 4, 8 or 16, not %s\n", v);
                 return false;
             }
             // Read where they apply (gs::pgs::init, libpad.cpp).
@@ -707,6 +714,10 @@ int main(int argc, char** argv)
             if (!std::getenv("IMOQ_UNPACK_NO_STREAM")) {
                 int s = assets::unpack_stream(args.unpack);
                 ps2_log("[host] unpacked %d STREAM members", s);
+            }
+            // (what each file was, so the overlay tells edits by any change, not only a newer time)
+            if (!assets::tree_snapshot_write(std::filesystem::u8path(args.unpack))) {
+                ps2_log("[host] the tree's snapshot (.unpacked) couldn't be written: edits are told by their times");
             }
 #endif
             return n;

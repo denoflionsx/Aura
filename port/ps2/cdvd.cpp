@@ -123,17 +123,7 @@ bool member_edited(const Layer& layer, const std::filesystem::path& src)
     if (!layer.baseline) {
         return true; // (a mod's member: there to replace the base's)
     }
-    const fs::file_time_type g_tree_time = layer.tree_time;
-    std::error_code ec;
-    if (fs::is_directory(src, ec)) {
-        for (auto it = fs::recursive_directory_iterator(src, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec) && it->last_write_time(ec) > g_tree_time) {
-                return true;
-            }
-        }
-        return false;
-    }
-    return fs::last_write_time(src, ec) > g_tree_time;
+    return assets::tree_edited(layer.root, src, layer.tree_time);
 }
 
 // An edited member's bytes (a folder packed, Blender's edits imported first; or its .bin); null

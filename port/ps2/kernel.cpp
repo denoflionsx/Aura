@@ -790,6 +790,7 @@ int StartThread(int tid, void* arg)
     t.arg = arg;
     t.priority = t.init_priority;
     t.wakeup_count = 0;
+    t.suspended = false; // (a start is a fresh thread: a suspension from its last run doesn't carry over)
     start_fiber(tid);
     make_ready(tid);
     preempt_if_needed(lk);
@@ -811,6 +812,8 @@ int TerminateThread(int tid)
     t.generation++;
     t.state = State::Dormant;
     t.wait = Wait::None;
+    t.suspended = false; // (dormant, as the kernel leaves a terminated thread: not suspended too)
+    t.wakeup_count = 0;
     if (t.fiber) {
         g_dead_fibers.push_back(t.fiber);
         t.fiber = nullptr;

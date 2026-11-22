@@ -1388,11 +1388,7 @@ int patch_sound(const fs::path& dir)
     std::map<std::string, fs::path> banks;
     for (const Json& n : manifest.at("banks").items()) {
         fs::path folder = root / fs::u8path(n.str());
-        bool edited = false;
-        for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-            edited |= it->is_regular_file(ec) && it->last_write_time(ec) > baseline;
-        }
-        if (edited) {
+        if (tree_edited(dir, folder, baseline)) {
             banks[n.str()] = folder;
         }
     }

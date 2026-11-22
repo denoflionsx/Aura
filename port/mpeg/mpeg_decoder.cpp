@@ -58,7 +58,7 @@ void send_waiting(Decoder& d)
 {
     while (!d.waiting.empty()) {
         std::vector<uint8_t>& p = d.waiting.front();
-        if (send_now(d, p.data(), static_cast<int>(p.size())) == AVERROR(EAGAIN)) {
+        if (send_now(d, p.data(), static_cast<int>(p.size() - AV_INPUT_BUFFER_PADDING_SIZE)) == AVERROR(EAGAIN)) {
             return;
         }
         d.waiting.pop_front();
@@ -80,7 +80,10 @@ void decode_packet(Decoder& d, const uint8_t* data, int size)
     if (d.waiting.empty() && !d.flush_waiting && send_now(d, data, size) != AVERROR(EAGAIN)) {
         return; // sent, or an invalid picture the decoder skips
     }
-    d.waiting.emplace_back(data, data + size);
+    // Kept with the zeroed padding FFmpeg's decoders may read past a packet's end (the parser's
+    // own buffer has it; a copy needs it too).
+    std::vector<uint8_t>& kept = d.waiting.emplace_back(data, data + size);
+    kept.resize(static_cast<size_t>(size) + AV_INPUT_BUFFER_PADDING_SIZE, 0);
 }
 
 } // namespace

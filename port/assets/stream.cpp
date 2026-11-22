@@ -325,19 +325,14 @@ std::vector<uint8_t> gzip_member(const std::vector<uint8_t>& payload, const Json
     return out;
 }
 
-bool edited_since(const fs::path& p, fs::file_time_type baseline)
+bool edited_since(const fs::path& tree, const fs::path& p, fs::file_time_type baseline)
 {
     std::error_code ec;
     if (fs::is_directory(p, ec)) {
-        for (auto it = fs::recursive_directory_iterator(p, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec) && it->last_write_time(ec) > baseline) {
-                return true;
-            }
-        }
-        return false;
+        return tree_edited(tree, p, baseline);
     }
     fs::path bin = fs::path(p) += ".bin";
-    return fs::exists(bin, ec) && fs::last_write_time(bin, ec) > baseline;
+    return fs::exists(bin, ec) && tree_edited(tree, bin, baseline);
 }
 
 } // namespace
@@ -359,7 +354,7 @@ int patch_streams(const fs::path& dir)
     for (const auto& [file, entries] : manifest.at("files").members()) {
         for (const Json& e : entries.items()) {
             const std::string& source = e.at("source").str();
-            if (looked.insert(source).second && edited_since(root / safe_relative(source), baseline)) {
+            if (looked.insert(source).second && edited_since(dir, root / safe_relative(source), baseline)) {
                 sources[source] = root / safe_relative(source);
             }
         }
