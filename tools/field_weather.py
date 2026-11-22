@@ -2,7 +2,7 @@
 """Which keyword combinations make a field with rain (or snow, etc.).
 
 Re-implements WORLD_MAN::SimGenerateCode / CheckWeather / GetWeather and fieldrand from
-IMOQ_Decomp/src/source/world_man.cpp, reading its keyword (WORDPARAM) and event-area tables
+game/src/source/world_man.cpp (the game's own tree on this branch), reading its keyword (WORDPARAM) and event-area tables
 straight from that source.
 
     tools/field_weather.py [--weather rain|storm|snow|any] [--csv out.csv]
@@ -13,10 +13,11 @@ weathers 4/5 (bgnum 0-3 / 4-5). Event areas (story areas) override the field typ
 for their exact keywords on their server (as numbered in the event-area table).
 """
 import argparse
+import os
 import re
 import sys
 
-SRC = "IMOQ_Decomp/src/source/world_man.cpp"
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game", "src", "source", "world_man.cpp")
 
 
 def parse_table(src, name):

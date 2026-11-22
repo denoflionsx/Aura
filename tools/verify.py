@@ -34,7 +34,7 @@ SCENARIOS = {
 }
 
 
-def run_one(name, exe, iso, memcard, out, extra_env):
+def run_one(name, exe, iso, memcard, out, extra_env, opts):
     args, env_add, frames, every = SCENARIOS[name]
     d = os.path.join(out, name)
     if os.path.isdir(d):
@@ -51,9 +51,9 @@ def run_one(name, exe, iso, memcard, out, extra_env):
     })
     env.update(env_add)
     env.update(extra_env)
-    source = ["--base", os.path.abspath(extra_env["BASE"])] if extra_env.get("BASE") else ["--iso", os.path.abspath(iso), "--from-iso"]
-    source += ["--mods", os.path.abspath(extra_env["MODS"])] if extra_env.get("MODS") else ["--no-mods"]
-    cmd = [os.path.abspath(exe)] + source + ["--gs-backend", extra_env.get("BACKEND", "builtin"), "--deterministic", "--trace",
+    source = ["--base", os.path.abspath(opts["base"])] if opts.get("base") else ["--iso", os.path.abspath(iso), "--from-iso"]
+    source += ["--mods", os.path.abspath(opts["mods"])] if opts.get("mods") else ["--no-mods"]
+    cmd = [os.path.abspath(exe)] + source + ["--gs-backend", opts["backend"], "--deterministic", "--trace",
            os.path.join(d, "trace.txt"), "--frames", str(frames)] + args
     with open(os.path.join(d, "run.log"), "w") as log:
         code = subprocess.call(cmd, cwd=d, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -62,16 +62,17 @@ def run_one(name, exe, iso, memcard, out, extra_env):
 
 def run(args):
     names = args.scenarios or list(SCENARIOS)
+    unknown = [n for n in names if n not in SCENARIOS]
+    if unknown:
+        print(f"unknown scenario(s): {', '.join(unknown)} (some of: {', '.join(SCENARIOS)})", file=sys.stderr)
+        return 2
     extra = dict(e.split("=", 1) for e in (args.env or []))
-    extra["BACKEND"] = args.backend
-    if getattr(args, "base", None):
-        extra["BASE"] = args.base
-    if getattr(args, "mods", None):
-        extra["MODS"] = args.mods
+    # (the harness's own options, kept out of the game's environment)
+    opts = {"backend": args.backend, "base": getattr(args, "base", None), "mods": getattr(args, "mods", None)}
     os.makedirs(args.out, exist_ok=True)
     ok = True
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        for name, code in pool.map(lambda n: run_one(n, args.exe, args.iso, args.memcard, args.out, extra), names):
+        for name, code in pool.map(lambda n: run_one(n, args.exe, args.iso, args.memcard, args.out, extra, opts), names):
             print(f"{name}: exit {code}")
             ok = ok and code == 0
     return 0 if ok else 1
@@ -103,8 +104,8 @@ def compare_images(a, b):
 
 
 def compare_traces(a, b):
-    """Lines in common (the last of each left out: a run's end can cut it short), and the first
-    pair that differs, or None."""
+    """Lines in common (the last of each left out: a run's end can cut it short), the first
+    pair that differs or None, and each trace's length."""
     with open(a) as f:
         la = f.read().splitlines()[:-1]
     with open(b) as f:
@@ -112,8 +113,8 @@ def compare_traces(a, b):
     n = min(len(la), len(lb))
     for i in range(n):
         if la[i] != lb[i]:
-            return n, (la[i], lb[i])
-    return n, None
+            return n, (la[i], lb[i]), (len(la), len(lb))
+    return n, None, (len(la), len(lb))
 
 
 def describe(line_a, line_b):
@@ -129,15 +130,28 @@ def describe(line_a, line_b):
 def compare(args):
     names = sorted(n for n in os.listdir(args.a) if os.path.isdir(os.path.join(args.a, n)))
     same = True
+    for name in sorted(n for n in os.listdir(args.b) if os.path.isdir(os.path.join(args.b, n)) and n not in names):
+        print(f"{name}: missing in {args.a}")
+        same = False
     for name in names:
         da, db = os.path.join(args.a, name), os.path.join(args.b, name)
         if not os.path.isdir(db):
             print(f"{name}: missing in {args.b}")
             same = False
             continue
-        n, first = compare_traces(os.path.join(da, "trace.txt"), os.path.join(db, "trace.txt"))
+        ta, tb = os.path.join(da, "trace.txt"), os.path.join(db, "trace.txt")
+        missing = [t for t in (ta, tb) if not os.path.exists(t)]
+        if missing:
+            print(f"{name}: no trace in {', '.join(os.path.dirname(t) for t in missing)} (the run failed? see its run.log)")
+            same = False
+            continue
+        n, first, (len_a, len_b) = compare_traces(ta, tb)
         frames = sorted(f for f in os.listdir(da) if f.endswith(".ppm"))
-        image_diffs = []
+        image_diffs = [f"{f} only in {args.b}" for f in sorted(set(f for f in os.listdir(db) if f.endswith(".ppm")) - set(frames))]
+        # (a run that stopped early matches the other's start: a trace a few frames shorter is a
+        # run's end cut short, more is one that ended before its frames)
+        if first is None and abs(len_a - len_b) > 2:
+            image_diffs.insert(0, f"one trace stops early: {len_a} frames against {len_b}")
         for f in frames:
             if not os.path.exists(os.path.join(db, f)):
                 image_diffs.append(f"{f} missing")
@@ -163,10 +177,10 @@ def selfcheck(args):
     base = args.out
     a = argparse.Namespace(**vars(args))
     a.out = os.path.join(base, "a")
-    run(a)
+    code = run(a)
     a.out = os.path.join(base, "b")
-    run(a)
-    return compare(argparse.Namespace(a=os.path.join(base, "a"), b=os.path.join(base, "b")))
+    code = run(a) or code
+    return compare(argparse.Namespace(a=os.path.join(base, "a"), b=os.path.join(base, "b"))) or code
 
 
 def main():
@@ -175,7 +189,7 @@ def main():
     for name in ("run", "selfcheck"):
         s = sub.add_parser(name)
         s.add_argument("--exe", required=True)
-        s.add_argument("--iso", required=True)
+        s.add_argument("--iso", help="the disc image (or --base)")
         s.add_argument("--memcard", required=True, help="a memory card folder (file 1: a save in The World)")
         s.add_argument("--out", required=True)
         s.add_argument("--jobs", type=int, default=2)
@@ -188,6 +202,12 @@ def main():
     c.add_argument("a")
     c.add_argument("b")
     args = p.parse_args()
+    if args.cmd != "compare":
+        if not args.iso and not args.base:
+            p.error("--iso or --base is needed")
+        bad = [e for e in (args.env or []) if "=" not in e or e.startswith("=")]
+        if bad:
+            p.error(f"--env takes NAME=value: {', '.join(bad)}")
     if args.cmd == "run":
         return run(args)
     if args.cmd == "compare":

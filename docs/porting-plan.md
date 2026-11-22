@@ -137,6 +137,9 @@ round-trips the disc's formats. Useful for the port:
 
 ## Integrating upstream
 
+(The main branch's way, which builds IMOQ_Decomp. On `modern` the game is its own tree, `game/`,
+and upstream's fixes are ported to it by hand: docs/building.md, docs/modernization.md.)
+
 1. Back up local decomp work (`git stash push -u`), fast-forward IMOQ_Decomp, and
    check that the matching build passes on its own.
 2. `python3 tools/decomp_migrate.py all`: size-check guards, asm-idiom macros, and

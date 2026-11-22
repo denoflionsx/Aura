@@ -17,3 +17,13 @@ third_party/sysroot-arm64/
 third_party/sysroot-arm64-debs/
 third_party/sse2neon/
 third_party/miniz/
+
+# Local files beside the tree: packaged builds, test art, editor and tool state
+dist/
+launcher/target/
+ch6ab_*
+*:Zone.Identifier
+imgui.ini
+tools/look_marks.json
+base.zip
+mods/

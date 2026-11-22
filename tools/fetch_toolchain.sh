@@ -15,7 +15,14 @@ fi
 
 mkdir -p "${DEST}"
 echo "Downloading ${URL}"
-curl -fL -o "${DEST}/${NAME}.tar.xz" "${URL}"
+# (to .part first: an interrupted download isn't taken for the archive; set LLVM_MINGW_SHA256 to
+# check it against a known hash, which the release doesn't publish)
+curl -fL -o "${DEST}/${NAME}.tar.xz.part" "${URL}"
+if [ -n "${LLVM_MINGW_SHA256:-}" ]; then
+    echo "${LLVM_MINGW_SHA256}  ${DEST}/${NAME}.tar.xz.part" | sha256sum -c -
+fi
+sha256sum "${DEST}/${NAME}.tar.xz.part"
+mv "${DEST}/${NAME}.tar.xz.part" "${DEST}/${NAME}.tar.xz"
 tar -xf "${DEST}/${NAME}.tar.xz" -C "${DEST}"
 rm "${DEST}/${NAME}.tar.xz"
 ln -sfn "${NAME}" "${DEST}/llvm-mingw"

@@ -16,6 +16,11 @@ src=$root/third_party/ffmpeg
 out=$root/third_party/ffmpeg-build/$target
 work=$root/third_party/ffmpeg-build/work-$target
 [ -f "$src/configure" ] || { echo "no FFmpeg source in $src" >&2; exit 1; }
+# FFmpeg's configure can't build from or into a path with whitespace (nor take a sysroot or
+# toolchain path with it in its flags): stop with that, not partway through.
+case $root in
+*[[:space:]]*) echo "FFmpeg can't be built under a path with spaces ($root): move or link the tree elsewhere" >&2; exit 1 ;;
+esac
 
 common=(
     --prefix="$out" --enable-static --disable-shared --enable-pic

@@ -13,6 +13,8 @@ Linux) for building both, then running the Windows `.exe` directly.
   ```
 - clang (Linux build and `tools/gen_sdk_stubs.py`).
 - For Windows: llvm-mingw. `tools/fetch_toolchain.sh` installs it into `tools/toolchain/`.
+- For the game build: miniz (zip archives, deflate, PNG). `tools/fetch_deps.sh` puts it in
+  `third_party/miniz/`; configuring the game without it stops with that hint.
 - SDL3 is downloaded and built statically by CMake unless `find_package(SDL3)`
   finds an install. A windowed Linux build also needs the X11/Wayland
   development packages SDL looks for (`libx11-dev libxext-dev libwayland-dev
@@ -29,6 +31,14 @@ submodule, stays as the reference (`git submodule update --init` to read it); th
 doesn't use it. Its fixes from `main` are ported to `game/` by hand.
 
 ## Presets
+
+The presets build the port's self test. The game is the same preset with `-DIMOQ_BUILD_GAME=ON`
+in its own build directory:
+
+```sh
+cmake --preset windows -B build/windows-game -DIMOQ_BUILD_GAME=ON
+cmake --build build/windows-game
+```
 
 | Preset | Output |
 | --- | --- |
@@ -70,9 +80,10 @@ clang targets MSVC and needs Visual Studio's libraries, so it is not used.
 
 | CMake option | Default | Meaning |
 | --- | --- | --- |
-| `IMOQ_BUILD_GAME` | `OFF` | Compile the game from `game/` instead of the self test (needs the disc image at run time). |
+| `IMOQ_BUILD_GAME` | `OFF` | Compile the game from `game/` instead of the self test (needs miniz; the disc image on first launch, see Running). |
 | `IMOQ_HOST` | `sdl` | `sdl` or `headless` |
 | `IMOQ_FETCH_SDL` | `ON` | Download SDL3 when no installed copy is found |
+| `IMOQ_GPU` | `ON` when glslangValidator is found | Build the SDL_GPU renderer (`--gs-backend gpu`); brings SDL3 into headless builds too |
 | `IMOQ_PARALLEL_GS` | `ON` when `third_party/parallel-gs` exists | Build the paraLLEl-GS backend library (see Running) |
 
 The game build follows the decomp's own setup: the units in `game/units.txt` (from the decomp's
@@ -83,6 +94,8 @@ microprogram entry points of `port/game/vu_entry_points.txt` generated into
 until their code is rewritten.
 
 ## Running
+
+(`imoq --help` lists every flag; docs/environment.md every environment variable.)
 
 ```
 imoq [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--widescreen] [--coop]
@@ -184,7 +197,9 @@ boot (`kernel.cpp`), since the Vulkan driver takes much of the low address space
 
 The disc image defaults to `$IMOQ_ISO`, then `game.iso` in the working
 directory. Use your own USA copy (SLUS-20267). Nothing from the disc is
-committed or redistributed.
+committed or redistributed. It's read once: the first launch unpacks it into `base.zip` beside
+the exe (the folder must be writable), and the game runs from that afterwards, with mods from
+`mods/` over it (`--base`, `--mods`, `--no-mods`; `--from-iso` runs from the disc as before).
 
 The tools menu: `` ` `` (the key left of 1) shows a menu bar across the top with every overlay
 window and the debug actions: Game (Controller, and the HUD size: the map and the party's panels

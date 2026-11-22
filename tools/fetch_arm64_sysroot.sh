@@ -47,19 +47,30 @@ for line in open(index, encoding="utf-8", errors="replace"):
     if line.startswith("Package: "):
         pkg = line[9:].strip()
     elif line.startswith("Filename: ") and pkg in wanted and pkg not in found:
-        found[pkg] = line[10:].strip()
+        found[pkg] = [line[10:].strip(), None]
+    elif line.startswith("SHA256: ") and pkg in found and found[pkg][1] is None:
+        found[pkg][1] = line[8:].strip()
 missing = sorted(wanted - found.keys())
 if missing:
     sys.stderr.write("not in the index: " + " ".join(missing) + "\n")
     sys.exit(1)
 for p in sorted(found):
-    print(found[p])
+    print(found[p][0], found[p][1])
 EOF
 rm -rf "$out"
 mkdir -p "$out"
-while read -r f; do
+# Each package checked against the index's SHA256 (a partial or damaged one left by an earlier
+# run is fetched again; downloads land as .part and are renamed once whole).
+while read -r f sum; do
     deb=$(basename "$f")
-    [ -f "$deb" ] || curl -fsSL "$mirror/$f" -o "$deb"
+    if [ -f "$deb" ] && ! echo "$sum  $deb" | sha256sum -c --quiet - 2>/dev/null; then
+        rm -f "$deb"
+    fi
+    if [ ! -f "$deb" ]; then
+        curl -fsSL "$mirror/$f" -o "$deb.part"
+        echo "$sum  $deb.part" | sha256sum -c --quiet -
+        mv "$deb.part" "$deb"
+    fi
     dpkg-deb -x "$deb" "$out"
 done < files.txt
 
@@ -86,5 +97,7 @@ echo "sysroot in $out"
 
 # sse2neon (a single header, pinned).
 mkdir -p "$root/third_party/sse2neon"
-curl -fsSL https://raw.githubusercontent.com/DLTcollab/sse2neon/v1.8.0/sse2neon.h -o "$root/third_party/sse2neon/sse2neon.h"
+curl -fsSL https://raw.githubusercontent.com/DLTcollab/sse2neon/v1.8.0/sse2neon.h -o "$root/third_party/sse2neon/sse2neon.h.part"
+echo "07723c9f9457dd4316f1fde3dd4eb6f31dd67d9955f6c21f4e609ac1698be48a  $root/third_party/sse2neon/sse2neon.h.part" | sha256sum -c --quiet -
+mv "$root/third_party/sse2neon/sse2neon.h.part" "$root/third_party/sse2neon/sse2neon.h"
 echo "sse2neon in $root/third_party/sse2neon"

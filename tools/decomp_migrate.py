@@ -16,6 +16,9 @@ Each step is idempotent and keeps the PS2 build's tokens unchanged:
 
 Hand-written PC_PORT blocks are not covered; replay those from the previous
 state (see docs/porting-plan.md, "Integrating upstream").
+
+For the main branch, whose build compiles IMOQ_Decomp. On modern the game is its own tree (game/)
+and the decomp only a reference: upstream fixes are ported to game/ by hand (docs/building.md).
 """
 
 import argparse

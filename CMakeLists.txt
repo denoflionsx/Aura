@@ -118,16 +118,19 @@ set(IMOQ_QUOTE_INCLUDES
 # ---- PS2 replacement layer ----
 
 # miniz (MIT; deflate, inflate; tools/fetch_deps.sh puts it in third_party/miniz): the asset
-# converter's PNGs and gzip (docs/modernization.md, milestone 7). Without it the textures'
-# extraction and overlay are left out.
+# converter's PNGs and gzip, and the base and mods' zip archives (docs/modernization.md, milestone
+# 7). The game build requires it; the self test builds without it.
 set(IMOQ_MINIZ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
 if(EXISTS "${IMOQ_MINIZ_DIR}/miniz.c")
     add_library(imoq_miniz STATIC "${IMOQ_MINIZ_DIR}/miniz.c")
     target_include_directories(imoq_miniz SYSTEM PUBLIC "${IMOQ_MINIZ_DIR}")
     target_compile_options(imoq_miniz PRIVATE -O2 -w)
     target_compile_definitions(imoq_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME IMOQ_HAVE_MINIZ=1)
+elseif(IMOQ_BUILD_GAME)
+    # (the game runs from base.zip, which it builds and reads with miniz, and its asset tools need it)
+    message(FATAL_ERROR "The game build needs miniz in third_party/miniz: run tools/fetch_deps.sh")
 else()
-    message(STATUS "No third_party/miniz (tools/fetch_deps.sh): texture extraction and overrides are left out")
+    message(STATUS "No third_party/miniz (tools/fetch_deps.sh): the asset tools are left out")
 endif()
 
 file(GLOB IMOQ_PS2_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/*.cpp")
@@ -234,8 +237,10 @@ endif()
 
 # Offline VU1 interpreter benchmark and checker (tools/vu_bench/vu_bench.cpp).
 add_executable(vu_bench EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/tools/vu_bench/vu_bench.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/vu.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp")
+if(NOT IMOQ_ARM64)
+    target_sources(vu_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp") # (x86-64 only, as in ps2rt)
+endif()
 target_include_directories(vu_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(vu_bench PRIVATE -O3)
 target_link_options(vu_bench PRIVATE ${IMOQ_LINK_FLAGS})
@@ -252,7 +257,9 @@ target_link_options(audio_test PRIVATE ${IMOQ_LINK_FLAGS})
 # The GPU renderer (docs/modernization.md, milestone 5 stage 2): SDL_GPU, with its shaders compiled
 # to SPIR-V by glslangValidator (Debian/Ubuntu: glslang-tools) as part of the build.
 find_program(IMOQ_GLSLANG glslangValidator)
-option(IMOQ_GPU "Build the SDL_GPU renderer (needs glslangValidator)" ON)
+# (headless builds too, for offscreen runs of the GPU renderer: that brings SDL3 into them;
+# -DIMOQ_GPU=OFF builds one without SDL at all)
+option(IMOQ_GPU "Build the SDL_GPU renderer (needs glslangValidator; pulls in SDL3 even headless)" ON)
 if(IMOQ_GPU AND NOT IMOQ_GLSLANG)
     message(STATUS "glslangValidator not found: the GPU renderer is left out")
     set(IMOQ_GPU OFF)
