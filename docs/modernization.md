@@ -302,7 +302,7 @@ before going on with the whole conversion.
    game fps (30 before): texture uploads land in the offscreens' pages each frame, and those
    pages come from memory, a wait for the CPU rasterizer, until step 2's second part.
    *Step 2, second part (the CPU rasterizer off):* the default with `--gs-backend gpu`
-   (`IMOQ_GPU_RASTER_OFF=0` shadows as before). GS memory gets the GPU's drawing only when
+   (`IMOQ_GPU_SHADOW=1` shadows as before; `IMOQ_GPU_RASTER_OFF=0` too). GS memory gets the GPU's drawing only when
    something reads it: each page also has the generation memory holds (a depth target can own a
    page's Z), and before a texture decode, a CLUT load, a direct-colour read or a transfer reads
    memory, the blocks the GPU drew there are read back (downloaded, stored in GS memory's layout).

@@ -65,8 +65,7 @@ bool neg(float r) // its sign flag
     return (fbits(r) & 0x80000000u) != 0;
 }
 
-float g_vf21[4]; // VF21 between calls (the last corner transformed)
-bool g_vf21_known;
+float g_vf21[4]; // VF21 during a call (the last corner transformed): loaded from the VU and stored back
 
 int bbox_native(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4], float localScreen[][4], bool shadow)
 {
@@ -120,7 +119,6 @@ int bbox_native(float vec[][4], float clipMin[4], float clipMax[4], float scisso
         vi10 |= vi11 | (vi12 << 4);
         std::memcpy(g_vf21, p, sizeof p);
     }
-    g_vf21_known = true;
     return vi10 != 0xdd0 ? 0 : vi09 == 0xd0 ? 1 : 2;
 }
 
@@ -144,13 +142,14 @@ extern "C" int PC_VU0CheckBoundingBox(float vec[][4], float clipMin[4], float cl
         const char* e = std::getenv("IMOQ_VU0_CHECK");
         check = e && *e && *e != '0' ? 1 : 0;
     }
-    if (!g_vf21_known) { // (as the VU holds it: zero at boot)
-        std::memcpy(g_vf21, vu.vf[21].f, sizeof g_vf21);
-    }
     if (func == normal_func || func == shadow_func) {
+        // VF21 as the VU holds it, and back after: the interpreted program (another func, the
+        // check) and any other microcode see what this left there.
         float vf21_before[4];
-        std::memcpy(vf21_before, g_vf21, sizeof vf21_before);
+        std::memcpy(vf21_before, vu.vf[21].f, sizeof vf21_before);
+        std::memcpy(g_vf21, vf21_before, sizeof g_vf21);
         int native = bbox_native(vec, clipMin, clipMax, scissorMin, scissorMax, localScreen, func == shadow_func);
+        std::memcpy(vu.vf[21].f, g_vf21, sizeof g_vf21);
         if (!check) {
             return native;
         }

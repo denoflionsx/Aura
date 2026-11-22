@@ -1,6 +1,6 @@
 // The GPU renderer (docs/modernization.md, milestone 5 stage 2): SDL_GPU draws the primitives
 // gs.cpp parses, into a render target per frame buffer, and gs.cpp's CPU rasterizer is off (or,
-// IMOQ_GPU_RASTER_OFF=0, draws too: shadowing). GS memory's pages are tracked (who wrote them
+// IMOQ_GPU_SHADOW=1, draws too: shadowing). GS memory's pages are tracked (who wrote them
 // last): what reads GS memory gets the GPU's drawing read back first. At each buffer swap the
 // displayed frame is composed on the GPU (queue_display), and the SDL host presents it from its
 // texture through the same device (headless: downloaded). IMOQ_GS_BACKEND=gpu (--gs-backend gpu).
@@ -77,7 +77,7 @@ void set_fill(FillFn fn);
 using StoreFn = void (*)(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, const uint32_t* px, bool keep_uploaded);
 void set_store(StoreFn fn);
 
-// The CPU rasterizer doesn't draw (unless IMOQ_GPU_RASTER_OFF=0, shadowing): GS memory gets what
+// The CPU rasterizer doesn't draw (unless IMOQ_GPU_SHADOW=1, shadowing): GS memory gets what
 // the GPU drew only when something reads it (memory_stale, sync_memory).
 bool raster_off();
 // Whether GS memory lacks what the GPU drew into this 8 KB page.

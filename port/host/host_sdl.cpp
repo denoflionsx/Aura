@@ -159,7 +159,11 @@ void shutdown()
         g_audio = nullptr;
     }
     input::shutdown();
+    // The wait, the overlay's release and ours under the GPU renderer's recording lock: the GS
+    // thread may still be recording, and a wait cleans up command buffers (gs_gpu.cpp g_record_m).
+    std::unique_lock<std::recursive_mutex> rec(gs::gpu::record_lock(), std::defer_lock);
     if (g_gpu) {
+        rec.lock();
         SDL_WaitForGPUIdle(g_gpu);
     }
     overlay::shutdown();
@@ -177,6 +181,9 @@ void shutdown()
         }
         SDL_ReleaseWindowFromGPUDevice(g_gpu, g_window);
         g_gpu = nullptr;
+    }
+    if (rec.owns_lock()) {
+        rec.unlock();
     }
     if (g_texture) {
         SDL_DestroyTexture(g_texture);

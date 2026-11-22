@@ -2727,11 +2727,14 @@ void draw_strip_now(int64_t prim, const DirectVertex* v, size_t n)
             gpu::Vtx t[3] = { gv(g_direct_queue[0]), gv(g_direct_queue[1]), gv(d) };
             // The pages it can write (the texture cache, the read-back blocks), in GS pixels.
             int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+            // (clamped before the cast: an interpolated vertex can be inf or NaN, which an int can't hold)
+            auto lo = [](float v) { return v == v ? static_cast<int>(std::floor(std::clamp(v / 16.0f, -1e9f, 1e9f))) : 1 << 30; };
+            auto hi = [](float v) { return v == v ? static_cast<int>(std::ceil(std::clamp(v / 16.0f, -1e9f, 1e9f))) : -(1 << 30); };
             for (const gpu::Vtx& w : t) {
-                x0 = std::min(x0, static_cast<int>(std::floor(w.x / 16.0f)));
-                y0 = std::min(y0, static_cast<int>(std::floor(w.y / 16.0f)));
-                x1 = std::max(x1, static_cast<int>(std::ceil(w.x / 16.0f)));
-                y1 = std::max(y1, static_cast<int>(std::ceil(w.y / 16.0f)));
+                x0 = std::min(x0, lo(w.x));
+                y0 = std::min(y0, lo(w.y));
+                x1 = std::max(x1, hi(w.x));
+                y1 = std::max(y1, hi(w.y));
             }
             x0 = std::max(x0, c.scx0);
             y0 = std::max(y0, c.scy0);
@@ -2855,6 +2858,7 @@ bool queue_gpu_display(bool hold = false, bool interp = false);
 
 namespace {
 bool interp_swap(); // (milestone 4: true when the frame's publishing waits for its interpolated frame)
+void interp_abandon();
 } // namespace
 
 void queue_display_snapshot()
@@ -2873,6 +2877,9 @@ void queue_display_snapshot()
         }
         submit_batch();
         return;
+    }
+    if (gpu_display_async()) {
+        interp_abandon(); // (not composed: no swap ends the frame's recording, which would only grow)
     }
     int slot = g_snap_latest == 0 ? 1 : 0;
     auto priv = std::make_shared<std::array<uint64_t, 0x80>>();
@@ -3484,6 +3491,17 @@ void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_
     uint32_t uw = static_cast<uint32_t>(bits(u.reg, 0, 12));
     const uint8_t* bytes = reinterpret_cast<const uint8_t*>(u.words->data());
     int bpp = transfer_bpp(psm);
+    // (checked again here: a transfer whose data stopped short of its rectangle mustn't be read past)
+    size_t bits_needed = (static_cast<size_t>(h ? h - 1 : 0) * uw + (w ? w - 1 : 0) + 1) * static_cast<size_t>(bpp);
+    if (udx || udy || w > uw || bits_needed > u.words->size() * 32) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            ps2_log("[gs] a texture's upload doesn't cover it (%ux%u from %u wide at %u,%u, %zu words): decoded as zeros", w, h, uw, udx, udy, u.words->size());
+        }
+        std::fill(out, out + static_cast<size_t>(w) * h, 0u);
+        return;
+    }
     for (uint32_t y = 0; y < h; y++) {
         size_t k = static_cast<size_t>(y - udy) * uw + (0 - udx);
         if (bpp == 8) {
@@ -4216,6 +4234,22 @@ bool interp_swap()
     return true;
 }
 
+// The frame being recorded dropped (its display wasn't composed, or it's grown past any frame's
+// size): no interpolated frame from it; recording starts again at the next swap.
+void interp_abandon()
+{
+    if (!g_ip.recording) {
+        return;
+    }
+    g_ip.recording = false;
+    g_ip.have_start = false;
+    g_ip.cur.clear();
+    g_ip.ctxs.clear();
+    g_ip.states.clear();
+    g_ip.alt_tags.clear();
+    interp_recycle();
+}
+
 // The pending interpolated frame drawn and composed to go before the held frame, when the frame
 // took two fields or more and the one before was kept; then the frame published.
 void interp_finish()
@@ -4541,6 +4575,7 @@ void hmesh_draw(const ParseCmd& c, float t)
     }
     g_ip.alt_drawing = true;
     draw_strip_now((h.prim & ~7ll) | TRIANGLE, out.data(), out.size());
+    g_regs[R_PRIM] = static_cast<uint64_t>(h.prim); // (as the frame's own strip left it, not triangles)
     g_ip.alt_drawing = false;
 }
 
@@ -4565,6 +4600,9 @@ void parse_run(ParseCmd& c)
             }
             parse_run_now(c);
             g_ip.cmds.push_back(std::move(c)); // (kept: the worker recycles nothing of it)
+            if (g_ip.cmds.size() > (1u << 20)) {
+                interp_abandon(); // (no frame has a million commands: its swap never came)
+            }
             return;
         default:
             break;
