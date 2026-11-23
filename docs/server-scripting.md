@@ -1,5 +1,7 @@
 # Server scripting
 
+For running a server and the scripting API as an admin uses it, see [server-admins.md](server-admins.md).
+
 Custom content for dedicated servers (docs/server.md): the people running a server write scripts
 that add NPCs, dialogue, quests, shops and encounters players meet in The World. Scripts run on the
 server only; players' games never receive code, only descriptions of what to show, which they draw
