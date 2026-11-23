@@ -172,7 +172,7 @@ def package(platform, args, version, commit, built):
         stage = Path(temp) / name
         stage.mkdir()
         shutil.copy2(server, stage / ("imoq_server" + suffix))
-        for path in [*binaries, ROOT / "imoq.ini.example"]:
+        for path in [*binaries, ROOT / "imoq.ini.example", ROOT / "docs/server-admins.md"]:
             shutil.copy2(path, stage)
         (stage / "version.txt").write_text(commit + "\n", encoding="utf-8")
         (stage / "built.txt").write_text(f"{built}\n", encoding="utf-8")
