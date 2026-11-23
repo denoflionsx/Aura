@@ -482,6 +482,13 @@ before going on with the whole conversion.
       Z24) converts as well as one drawn in the Z format (the same bytes in the same layout). The
       event: 96 pages read back (128), from a Z buffer set at the front buffer's base with another
       width, whose rows don't line up; the same state and screenshots.
+   5f. *Depth loads convert page by page (built):* a depth buffer's load converts each page a
+      colour target of a compatible layout holds, from wherever that page lies in the target
+      (`depth_from_color.frag` takes the source's offset), so a Z buffer set at another buffer's
+      base with another width no longer reads its pages back; only the rest come from memory. A
+      chapter 1 run's report (the user's, 2026-11-23) found no kind of read the scenarios lack, and
+      no VU1 program on the microcode. The event: no page read back at all (96); the same state
+      and screenshots as the reference's, and the harness's three the same.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.

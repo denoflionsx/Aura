@@ -1139,20 +1139,23 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         }
     }
     if (d->stale && d->tex && g_fill) {
-        // Its first load: what memory holds, then (below) the rows a colour target in its format drew
-        // at its base converted over them on the GPU, so those needn't be read back first.
-        auto it = g_targets.find(key);
-        Target* conv = it != g_targets.end() ? it->second.get() : nullptr;
-        if (!(conv && g_depth_conv && depth_from(conv->psm, zpsm) && conv->tex && conv->rows > 0)) {
-            conv = nullptr;
+        // A load: what memory holds, then (below) each page a colour target in a layout of its own
+        // drew last converted over it on the GPU from where it lies in that target, so those pages
+        // needn't be read back first.
+        uint32_t ph = page_rows(zpsm), dbw = std::max(bw, 1u);
+        std::vector<std::pair<uint32_t, Target*>> conv; // (page of the depth target, the colour target)
+        std::vector<uint32_t> pgs;
+        for (uint32_t n = 0; n < dbw * (kTargetHeight / ph); n++) {
+            uint32_t pg = (zbp / 32 + n) % kGsPages;
+            Target* o = g_page_owner[pg];
+            if (g_depth_conv && o && o->tex && depth_from(o->psm, zpsm) && page_current(*o, pg)) {
+                conv.push_back({ n, o });
+            }
+            else {
+                pgs.push_back(pg);
+            }
         }
         if (g_raster_off) {
-            std::vector<uint32_t> pgs;
-            uint32_t ph = page_rows(zpsm);
-            uint32_t skip = conv ? static_cast<uint32_t>(conv->rows) / ph * std::max(bw, 1u) : 0; // (pages wholly in the converted rows)
-            for (uint32_t n = skip; n < std::max(bw, 1u) * (kTargetHeight / ph); n++) {
-                pgs.push_back(zbp / 32 + n);
-            }
             sync_pages(pgs, "a depth target loading what the GPU drew"); // (what the GPU drew there, which memory lacks)
         }
         flush();
@@ -1171,12 +1174,19 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         upload_now(d->tex, px.data(), d->w * g_scale, kTargetHeight * g_scale);
         d->stale = false;
         g_depth_loads++;
-        if (conv) {
-            ensure(conv, 0, conv->rows - 1);
+        for (const auto& [n, o] : conv) {
+            uint32_t pg = (zbp / 32 + n) % kGsPages;
+            uint32_t no = (pg + kGsPages - o->bp / 32 % kGsPages) % kGsPages, obw = std::max(o->bw, 1u);
             emit_batch();
             Draw c {};
-            c.depth_src = conv;
+            c.depth_src = o;
             c.depth = d.get();
+            c.sx = static_cast<int>(no % obw * 64) * g_scale;
+            c.sy = static_cast<int>(no / obw * ph) * g_scale;
+            c.dx = static_cast<int>(n % dbw * 64) * g_scale;
+            c.dy = static_cast<int>(n / dbw * ph) * g_scale;
+            c.cw = 64 * g_scale;
+            c.ch = static_cast<int>(ph) * g_scale;
             g_draws.push_back(c);
             g_depth_converts++;
         }
@@ -1694,12 +1704,15 @@ void flush()
             int rows = std::min(c.depth_src->rows, kTargetHeight);
             SDL_GPUViewport vp { 0, 0, static_cast<float>(c.depth->w * g_scale), static_cast<float>(kTargetHeight * g_scale), 0.0f, 1.0f };
             SDL_SetGPUViewport(rp, &vp);
-            SDL_Rect sc { 0, 0, std::min(c.depth->w, c.depth_src->w) * g_scale, rows * g_scale }; // the rows the colour target keeps
+            // The rows the colour target keeps, at the same place; or (cw set) one page, from where
+            // it lies in the colour target (another width: its pages elsewhere).
+            SDL_Rect sc = c.cw ? SDL_Rect { c.dx, c.dy, c.cw, c.ch } : SDL_Rect { 0, 0, std::min(c.depth->w, c.depth_src->w) * g_scale, rows * g_scale };
             SDL_SetGPUScissor(rp, &sc);
             SDL_BindGPUGraphicsPipeline(rp, g_depth_conv);
             SDL_GPUTextureSamplerBinding sb { c.depth_src->tex, g_sampler };
             SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
-            float p[4] = { static_cast<float>(z_scale(c.depth->psm)), c.depth->psm == 0x31 ? 1.0f : 0.0f, 0, 0 };
+            float p[4] = { static_cast<float>(z_scale(c.depth->psm)), c.depth->psm == 0x31 ? 1.0f : 0.0f, c.cw ? static_cast<float>(c.sx - c.dx) : 0.0f,
+                c.cw ? static_cast<float>(c.sy - c.dy) : 0.0f };
             SDL_PushGPUFragmentUniformData(cmd, 0, p, sizeof p);
             SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
             SDL_EndGPURenderPass(rp);
