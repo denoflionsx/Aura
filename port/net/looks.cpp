@@ -1,5 +1,6 @@
 // See looks.h.
 #include "net/looks.h"
+#include "net/online.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -19,6 +20,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -32,7 +34,9 @@ using Bytes = std::vector<uint8_t>;
 
 enum : uint8_t { kOffer = 1, kRequest = 2, kData = 3 };
 constexpr size_t kChunk = 1000;          // a DATA message's bytes (net::kMaxMessage holds 1024)
-constexpr size_t kMaxItems = 8;          // in an offer
+constexpr uint8_t kNpcLook = 4;          // a server's script NPC's body look (key: its number; blob: the body, then a body look's)
+constexpr size_t kNpcLooks = 24;         // a server's NPC looks, at most
+constexpr size_t kMaxItems = 3 + kNpcLooks; // in an offer (2 + 27 * 26 bytes: within a message)
 constexpr size_t kWindow = 32;           // chunks asked for and not yet come, per transfer
 constexpr int kReaskMs = 1000;           // a chunk asked for this long ago is asked for again (chunks go unreliably)
 constexpr size_t kServePerTick = 48;     // chunks we send each pump tick (50 ms), at most
@@ -66,7 +70,7 @@ using Kind = uint8_t;
 
 bool kind_ok(uint8_t k)
 {
-    return k >= 1 && k <= 3;
+    return k >= 1 && k <= 4;
 }
 
 struct OfferItem {
@@ -91,6 +95,7 @@ struct Fetch {
 struct Peer {
     bool has_offer = false;
     std::vector<OfferItem> offer;
+    std::set<uint8_t> npc_want; // a server: its NPC looks this game's avatars wear (npc_look_name)
     int body = -1;
     std::map<int, Fetch> fetch; // by kind * 32 + key
 };
@@ -204,6 +209,19 @@ bool g_offer_ready = false, g_offer_dirty = false;
 std::vector<OfferItem> g_own;
 std::map<Sha, Bytes> g_own_blobs;
 std::vector<std::string> g_own_what, g_notes;
+// A server's: its script NPCs' looks (set_npc_look), offered beside ours.
+std::vector<OfferItem> g_npc_own;
+std::map<Sha, Bytes> g_npc_blobs;
+
+const Bytes* own_blob(const Sha& sha)
+{
+    auto b = g_own_blobs.find(sha);
+    if (b != g_own_blobs.end()) {
+        return &b->second;
+    }
+    auto n = g_npc_blobs.find(sha);
+    return n != g_npc_blobs.end() ? &n->second : nullptr;
+}
 
 // One worker: our offer worked out, fetched looks built (each takes a moment: never on the pump).
 std::mutex g_jobs_m;
@@ -261,9 +279,11 @@ uint32_t get32(const Bytes& d, size_t at)
 
 Bytes offer_message()
 {
-    Bytes m = { kOffer, static_cast<uint8_t>(g_send ? g_own.size() : 0) };
+    std::vector<OfferItem> all = g_own;
+    all.insert(all.end(), g_npc_own.begin(), g_npc_own.end());
+    Bytes m = { kOffer, static_cast<uint8_t>(g_send ? all.size() : 0) };
     if (g_send) {
-        for (const OfferItem& it : g_own) {
+        for (const OfferItem& it : all) {
             m.push_back(it.kind);
             m.push_back(it.key);
             put32(m, it.size);
@@ -275,7 +295,7 @@ Bytes offer_message()
 
 const char* kind_word(uint8_t k)
 {
-    return k == 1 ? "body" : k == 2 ? "Japanese voice" : "English voice";
+    return k == 1 ? "body" : k == 2 ? "Japanese voice" : k == 3 ? "English voice" : "NPC";
 }
 
 size_t peer_bytes(const Peer& p)
@@ -353,11 +373,24 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         }
         int serial = ++g_serial;
         Kind kind = static_cast<Kind>(item.kind);
+        int key = item.key;
+        Bytes body_blob;
+        const Bytes* use_blob = blob.get();
+        if (ok && item.kind == kNpcLook) { // (an NPC's: a body look on the body its first byte names)
+            ok = blob->size() > 1 && (*blob)[0] < assets::looks::kBodies;
+            why = ok ? "" : "not a body's look";
+            if (ok) {
+                kind = assets::looks::kBody;
+                key = (*blob)[0];
+                body_blob.assign(blob->begin() + 1, blob->end());
+                use_blob = &body_blob;
+            }
+        }
         if (ok) {
-            built = assets::looks::build(kind, item.key, serial, *blob, &why);
+            built = assets::looks::build(kind, key, serial, *use_blob, &why);
             ok = !built.empty();
-            what = assets::looks::describe(kind, *blob);
-            own_colours = assets::looks::keeps_colours(kind, *blob);
+            what = assets::looks::describe(kind, *use_blob);
+            own_colours = assets::looks::keeps_colours(kind, *use_blob);
         }
         std::lock_guard<std::mutex> lock(g_m);
         if (epoch != g_epoch) {
@@ -393,9 +426,9 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         // Kept while a player uses it and a while after (g_built): a scene may hold (and later load
         // again) the file by its name.
         Built b;
-        b.path = assets::looks::session_path(serial, kind, item.key);
+        b.path = assets::looks::session_path(serial, kind, key);
         b.bytes = built.size();
-        b.use = kind == assets::looks::kBody ? assets::looks::body_stream_name(serial, item.key) : assets::looks::voice_disc_path(serial, kind, item.key);
+        b.use = kind == assets::looks::kBody ? assets::looks::body_stream_name(serial, key) : assets::looks::voice_disc_path(serial, kind, key);
         b.what = what;
         b.own_colours = own_colours;
         g_held += built.size();
@@ -460,7 +493,7 @@ void on_joined(net::Session* s, uint8_t peer)
 {
     std::lock_guard<std::mutex> lock(g_m);
     g_peers[peer];
-    if (g_offer_ready) {
+    if (g_offer_ready || !g_npc_own.empty()) { // (a server's NPC looks, with or without a look of its own)
         Bytes m = offer_message();
         s->send(peer, kChannel, m.data(), m.size(), true);
     }
@@ -509,7 +542,8 @@ void on_message(net::Session* s, const net::Event& e)
             it.size = get32(d, at + 2);
             std::memcpy(it.sha.data(), &d[at + 6], 20);
 #ifdef IMOQ_HAVE_ASSETS
-            if (!kind_ok(it.kind) || it.key >= 18 || it.size == 0 || it.size > kMaxBlob[it.kind]) {
+            if (!kind_ok(it.kind) || it.size == 0
+                || (it.kind == kNpcLook ? it.key >= kNpcLooks || it.size > kMaxBlob[1] + 1 : it.key >= 18 || it.size > kMaxBlob[it.kind])) {
                 continue; // (not something this game takes)
             }
 #endif
@@ -527,8 +561,8 @@ void on_message(net::Session* s, const net::Event& e)
         std::memcpy(r.sha.data(), &d[1], 20);
         r.first = get32(d, 21);
         r.count = d[25] | d[26] << 8;
-        auto blob = g_own_blobs.find(r.sha);
-        if (blob == g_own_blobs.end() || r.count == 0 || r.count > kWindow) {
+        const Bytes* blob = own_blob(r.sha);
+        if (!blob || r.count == 0 || r.count > kWindow) {
             return;
         }
         size_t waiting = 0;
@@ -538,7 +572,7 @@ void on_message(net::Session* s, const net::Event& e)
         if (waiting + r.count > kServePerPeer) {
             return; // (asking faster than a receiver's window: they ask again for what's missing)
         }
-        size_t chunks = (blob->second.size() + kChunk - 1) / kChunk;
+        size_t chunks = (blob->size() + kChunk - 1) / kChunk;
         if (r.first >= chunks || r.count > chunks - r.first) {
             return;
         }
@@ -584,17 +618,17 @@ void tick(net::Session* s)
     // Serve what was asked for, a few chunks a tick.
     for (size_t sent = 0; sent < kServePerTick && !g_serve.empty();) {
         Serve& r = g_serve.front();
-        auto blob = g_own_blobs.find(r.sha);
-        if (blob == g_own_blobs.end() || !r.count) {
+        const Bytes* blob = own_blob(r.sha);
+        if (!blob || !r.count) {
             g_serve.pop_front();
             continue;
         }
         size_t from = static_cast<size_t>(r.first) * kChunk;
-        size_t len = std::min(kChunk, blob->second.size() - from);
+        size_t len = std::min(kChunk, blob->size() - from);
         Bytes m = { kData };
         m.insert(m.end(), r.sha.begin(), r.sha.begin() + 8);
         put32(m, r.first);
-        m.insert(m.end(), blob->second.begin() + static_cast<long>(from), blob->second.begin() + static_cast<long>(from + len));
+        m.insert(m.end(), blob->begin() + static_cast<long>(from), blob->begin() + static_cast<long>(from + len));
         // (unreliably: a lost chunk is asked for again, and the game's ordered messages never
         // wait behind a transfer)
         s->send(r.peer, kChannel, m.data(), m.size(), false);
@@ -615,15 +649,26 @@ void tick(net::Session* s)
     // Fetch what each player's game should look and sound like here now.
     int64_t t = now_ms();
     for (auto& [peer, p] : g_peers) {
+        // What this game wants of theirs: their body's look and its voice (a player), the looks
+        // our avatars of their script NPCs wear (a server).
+        std::vector<std::pair<int, const OfferItem*>> wants;
         for (uint8_t kind : { uint8_t(1), uint8_t(g_english == 1 ? 3 : 2) }) {
             if (kind != 1 && (p.body <= 0 || g_english < 0)) {
                 continue; // (Kite's own body has no party voice; nor is there one before a save says which)
             }
-            const OfferItem* it = wanted(p, kind);
-            int slot = kind * 32 + (p.body >= 0 ? p.body : 0);
-            if (!it) {
-                continue;
+            if (const OfferItem* it = wanted(p, kind)) {
+                wants.emplace_back(kind * 32 + (p.body >= 0 ? p.body : 0), it);
             }
+        }
+        for (uint8_t key : p.npc_want) {
+            for (const OfferItem& it : p.offer) {
+                if (it.kind == kNpcLook && it.key == key) {
+                    wants.emplace_back(kNpcLook * 32 + key, &it);
+                }
+            }
+        }
+        for (const auto& [slot, it] : wants) {
+            uint8_t kind = it->kind;
             auto f = p.fetch.find(slot);
             if (f != p.fetch.end() && f->second.item.sha != it->sha) {
                 if (f->second.state == Fetch::Fetching) {
@@ -675,8 +720,10 @@ void tick(net::Session* s)
         }
         // Transfers of looks no longer wanted (another body now) stop; finished ones stay.
         for (auto f = p.fetch.begin(); f != p.fetch.end();) {
-            const OfferItem* it = wanted(p, static_cast<uint8_t>(f->first / 32));
-            bool current = it && it->sha == f->second.item.sha;
+            bool current = false;
+            for (const auto& [slot, it] : wants) {
+                current = current || (slot == f->first && it->sha == f->second.item.sha);
+            }
             f = f->second.state == Fetch::Fetching && !current ? p.fetch.erase(f) : std::next(f);
         }
     }
@@ -745,6 +792,51 @@ std::string voice_file(int peer, int bank)
     return f != p->second.fetch.end() && f->second.state == Fetch::Ready ? f->second.use : "";
 }
 
+std::string npc_look_name(int peer, int key)
+{
+    std::lock_guard<std::mutex> lock(g_m);
+    auto p = g_peers.find(static_cast<uint8_t>(peer));
+    if (!g_receive || p == g_peers.end() || key < 0 || key >= static_cast<int>(kNpcLooks)) {
+        return "";
+    }
+    p->second.npc_want.insert(static_cast<uint8_t>(key)); // (fetched by tick, if they offer it)
+    auto f = p->second.fetch.find(kNpcLook * 32 + key);
+    return f != p->second.fetch.end() && f->second.state == Fetch::Ready ? f->second.use : "";
+}
+
+bool set_npc_look(int key, int body, const std::vector<uint8_t>& blob)
+{
+    std::lock_guard<std::mutex> lock(g_m);
+    if (key < 0 || key >= static_cast<int>(kNpcLooks) || body < 0 || body >= 18) {
+        return false;
+    }
+    Bytes b;
+    b.push_back(static_cast<uint8_t>(body));
+    b.insert(b.end(), blob.begin(), blob.end());
+    OfferItem o;
+    o.kind = kNpcLook;
+    o.key = static_cast<uint8_t>(key);
+    o.size = static_cast<uint32_t>(b.size());
+    o.sha = sha_of(b);
+    for (auto it = g_npc_own.begin(); it != g_npc_own.end();) {
+        it = it->key == o.key ? g_npc_own.erase(it) : std::next(it);
+    }
+    g_npc_own.push_back(o);
+    g_npc_blobs[o.sha] = std::move(b);
+    g_offer_dirty = true;
+    return true;
+}
+
+void clear_npc_looks()
+{
+    std::lock_guard<std::mutex> lock(g_m);
+    if (!g_npc_own.empty()) {
+        g_npc_own.clear();
+        g_npc_blobs.clear();
+        g_offer_dirty = true;
+    }
+}
+
 View view()
 {
     std::lock_guard<std::mutex> lock(g_m);
@@ -795,7 +887,15 @@ View view()
 extern "C" int imoq_look_body(int peer, int body, char* out, int size)
 {
     ps2::HostAllocScope host;
-    std::string n = online::looks::body_name(peer, body);
+    std::string n;
+    if (peer >= online::kNpcPeerBase) { // a server's script NPC: the look its server gave it, if any
+        int server = (peer - online::kNpcPeerBase) >> 16, id = (peer - online::kNpcPeerBase) & 0xffff;
+        int look = online::npc_look(server, id);
+        n = look > 0 ? online::looks::npc_look_name(server, look - 1) : std::string();
+    }
+    else {
+        n = online::looks::body_name(peer, body);
+    }
     if (n.empty() || size <= 0 || static_cast<int>(n.size()) >= size) {
         return 0;
     }

@@ -169,8 +169,10 @@ struct ScriptNpc {
     float speed = 0;   // units a second
     float dir = 0;     // facing while standing (radians, ccChar::dirc[2])
     int act = 0;       // standing: 0 idle, 1 walk, 2 run
+    int look = 0;      // the server's NPC look it wears (net/looks.h set_npc_look: number + 1), 0 none
 };
 void npc_put(const ScriptNpc& n);
+int npc_look(int server, int id); // a player: what a server's NPC wears (as ScriptNpc::look)
 void npc_remove(uint16_t id);
 void npc_clear();
 size_t npc_out_count(); // (tests)

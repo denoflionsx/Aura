@@ -1154,10 +1154,11 @@ bool body_offer_file(int body, const Bytes& mod, bool own_colours, const std::st
     return false;
 }
 
-bool body_offer(int body, Item* item, std::string* note)
+// A body file (body's, as a mod has it) as a body look, if it's one that can be shared.
+bool body_item(int body, Bytes mod, Item* item, std::string* note)
 {
-    Bytes mod, base;
-    if (!ps2::cdvd_read_file(body_path(body), &mod) || !read_base_body(body, &base)) {
+    Bytes base;
+    if (!read_base_body(body, &base)) {
         return false;
     }
     try {
@@ -1171,6 +1172,15 @@ bool body_offer(int body, Item* item, std::string* note)
         return false;
     }
     return body_offer_file(body, mod, false, std::string(kBodyNames[body], 4), item, note);
+}
+
+bool body_offer(int body, Item* item, std::string* note)
+{
+    Bytes mod;
+    if (!ps2::cdvd_read_file(body_path(body), &mod)) {
+        return false;
+    }
+    return body_item(body, std::move(mod), item, note);
 }
 
 // A mod's new body (id 18 and up, port/assets/mod_bodies.cpp) offered as a look of the body it
@@ -1358,6 +1368,28 @@ std::vector<Item> offer(int body, std::vector<std::string>* notes)
         notes->push_back(std::string("the looks couldn't be read: ") + e.what());
     }
     return out;
+}
+
+bool body_look(int body, const std::vector<uint8_t>& file, Item* item, std::string* why)
+{
+    ps2::HostAllocScope host_alloc;
+    if (body < 0 || body >= kBodies) {
+        *why = "no such body";
+        return false;
+    }
+    try {
+        why->clear();
+        if (body_item(body, file, item, why)) {
+            return true;
+        }
+        if (why->empty()) {
+            *why = "it's the game's own body, unchanged";
+        }
+    }
+    catch (const std::exception& e) {
+        *why = e.what();
+    }
+    return false;
 }
 
 std::vector<uint8_t> build(Kind kind, int key, int peer, const std::vector<uint8_t>& blob, std::string* why)

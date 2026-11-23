@@ -177,7 +177,7 @@ struct NpcMsg {
     uint8_t body;  // port/game/body.cpp kBodies
     int8_t town;
     uint8_t act;   // standing still: 0 idle, 1 walk, 2 run
-    uint8_t pad;
+    uint8_t look;  // its server's NPC look it wears (net/looks.cpp: number + 1), 0 its body's own
     char name[24];
     float pos[3];    // where it was when sent
     float target[3]; // where it heads (pos: standing)
@@ -2658,6 +2658,7 @@ void npc_put(const ScriptNpc& n)
     m.body = (uint8_t)n.body;
     m.town = (int8_t)n.town;
     m.act = (uint8_t)n.act;
+    m.look = (uint8_t)n.look;
     std::snprintf(m.name, sizeof m.name, "%s", n.name.c_str());
     for (int k = 0; k < 3; k++) {
         m.pos[k] = n.pos[k];
@@ -2669,6 +2670,17 @@ void npc_put(const ScriptNpc& n)
     if (g_session) {
         g_session->send(net::kBroadcast, kPresenceChannel, &m, sizeof m, true);
     }
+}
+
+int npc_look(int server, int id)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (const auto& [key, in] : g_npcs_in) {
+        if (in.from == server && in.m.id == id) {
+            return in.m.look;
+        }
+    }
+    return 0;
 }
 
 void npc_remove(uint16_t id)

@@ -12,6 +12,10 @@
 #include "net/online.h"
 
 #include "assets/json.h"
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/looks.h"
+#endif
+#include "net/looks.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
@@ -145,6 +149,7 @@ struct State {
     int next_timer = 1;
     std::map<std::string, int> data; // character name -> their player.data table, in the registry
     Clock::time_point saved;
+    std::map<std::string, std::pair<int, int>> looks; // NPC looks offered (milestone 6): name -> (number + 1, body)
     int place[5] = { -9, -9, -9, -9, -9 }; // an instance: the place it was last told it runs (on("place"))
     int spawned = 0;                        // ... and the enemies its scripts made there
 };
@@ -468,6 +473,51 @@ int l_npc_remove(lua_State* L)
     return 0;
 }
 
+// A look of the server's own for its NPCs (milestone 6): <content>/looks/<name>.ccs, a body file as
+// a mod would have it (models, textures and palettes edited on body's), offered to players' games
+// as shared looks are, which rebuild it on their own data. Its number + 1 (ScriptNpc::look).
+constexpr size_t kMaxLookFile = 4u << 20;
+int npc_look(lua_State* L, State& s, const std::string& name, int body)
+{
+    auto it = s.looks.find(name);
+    if (it != s.looks.end()) {
+        if (it->second.second != body) {
+            luaL_error(L, "spawn_npc: the look %s is on another body", name.c_str());
+        }
+        return it->second.first;
+    }
+    if (name.empty() || name.size() > 40 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) {
+        luaL_error(L, "spawn_npc: a look's name is letters, digits, - and _ (looks/NAME.ccs)");
+    }
+    if (s.looks.size() >= 24) {
+        luaL_error(L, "spawn_npc: at most 24 looks");
+    }
+#ifdef IMOQ_HAVE_ASSETS
+    fs::path f = s.dir / "looks" / (name + ".ccs");
+    std::error_code ec;
+    if (!fs::is_regular_file(f, ec) || fs::file_size(f, ec) > kMaxLookFile) {
+        luaL_error(L, "spawn_npc: no look %s (looks/%s.ccs, at most 4 MB)", name.c_str(), name.c_str());
+    }
+    std::ifstream in(f, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
+    assets::looks::Item item;
+    std::string why;
+    if (!assets::looks::body_look(body, bytes, &item, &why)) {
+        luaL_error(L, "spawn_npc: the look %s can't be worn: %s", name.c_str(), why.c_str());
+    }
+    int key = static_cast<int>(s.looks.size());
+    if (!online::looks::set_npc_look(key, body, item.blob)) {
+        luaL_error(L, "spawn_npc: the look %s couldn't be offered", name.c_str());
+    }
+    s.looks[name] = { key + 1, body };
+    say("NPC look " + name + ": " + item.what + " (" + std::to_string((item.blob.size() + 1023) / 1024) + " KB)");
+    return key + 1;
+#else
+    luaL_error(L, "spawn_npc: this build can't read looks");
+    return 0;
+#endif
+}
+
 // spawn_npc{ body = 0-17 or "cbu4body", name = "...", town = 0-4, pos = {x, y, z}, facing =
 // degrees, anim = "idle" }: a character in a town, drawn by every player's game there.
 int l_spawn_npc(lua_State* L)
@@ -525,6 +575,11 @@ int l_spawn_npc(lua_State* L)
     lua_pop(L, 1);
     lua_getfield(L, 1, "anim");
     c.n.act = lua_isstring(L, -1) ? anim_of(L, lua_tostring(L, -1)) : 0;
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "look");
+    if (!lua_isnil(L, -1)) {
+        c.n.look = npc_look(L, s, luaL_checkstring(L, -1), c.n.body);
+    }
     lua_pop(L, 1);
     while (s.npcs.count(s.next_npc) || s.next_npc == 0) {
         s.next_npc++;
@@ -1305,6 +1360,9 @@ void close_state(State* s)
     if (!s->npcs.empty()) {
         online::npc_clear(); // (its NPCs go with it: a reload makes its own)
     }
+    if (!s->looks.empty()) {
+        online::looks::clear_npc_looks(); // (and their looks: a reload offers them again)
+    }
     save_data(*s);
     if (g_state == s) {
         g_state = nullptr;
@@ -1660,6 +1718,8 @@ int selftest()
         gone:remove()
         log("removed", pcall(gone.position, gone))
         log("locked", pcall(setmetatable, npc, {}))
+        log("bad look", pcall(spawn_npc, { body = 1, pos = {0, 0, 0}, look = "../x" }))
+        log("no look", pcall(spawn_npc, { body = 1, pos = {0, 0, 0}, look = "nothere" }))
     )");
     write("16_talk.lua", R"(
         asker = spawn_npc{ body = 2, name = "Asker", town = 0, pos = {0, 0, 0} }
@@ -1722,6 +1782,7 @@ int selftest()
         "spawn_npc refuses a body, name, town or position it can't use");
     check(logged("removed\tfalse\t") && logged("that NPC was removed"), "a removed NPC's handle says so");
     check(logged("locked\tfalse"), "an NPC's methods can't be swapped out");
+    check(logged("a look's name is letters") && logged("no look nothere"), "spawn_npc takes only a look in looks/, by a plain name");
     check(online::npc_out_count() == 3, "the NPCs are what players' games are sent (" + std::to_string(online::npc_out_count()) + ")");
     std::vector<std::string> orders;
     auto item_test = [&](const char* name) {

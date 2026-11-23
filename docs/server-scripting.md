@@ -280,3 +280,17 @@ key file. The sketch:
    client mirroring a script's enemy, since the only test save is in event 14 on area 17, where
    the player's game was sent none of the instance's enemies (its own included).
 6. **Assets of a server's own** through the shared looks pipeline.
+   *Built.* `spawn_npc{ ..., look = "name" }` dresses the NPC in `<content>/looks/name.ccs`: a body
+   file as a mod would have it, on the NPC's body (models, textures and palettes edited, the
+   shared looks' rules: `assets::looks::body_look`), at most 24 looks of 4 MB a server, a name of
+   letters, digits, `-` and `_`. The server offers each as a shared look of a new kind (`kNpcLook`
+   on channel 2: the body, then the body look's recipe); `kNpc` carries which look an NPC wears.
+   A player's game fetches a look when one of its avatars needs it, rebuilds it on its own base
+   data as a player's body look is, and makes the NPC again with it; until then, and with
+   `--looks receive` off, the NPC wears its body's own. Nothing is a script or code: a look is
+   replaced vertex positions, colours and pixels on the game's own file. A reload takes the looks
+   back with the NPCs. Also fixed: a script NPC's avatar asked the shared looks for its look by
+   its NPC peer number cut to 8 bits, so it could have worn a player's look. Tested: a server's
+   two Old Wisemen, one with a recoloured texture, a joining player's game fetching that look (30
+   KB), building it and showing that NPC with it; a look on the wrong body and a missing one
+   refused (`--scripts-selftest`, 54 checks; `--looks-selftest`, 420).

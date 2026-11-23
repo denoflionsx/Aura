@@ -40,6 +40,14 @@ std::string body_name(int peer, int body);
 std::string voice_file(int peer, int bank);
 bool own_colours(const std::string& stream); // a body look's stream (body_name): a mod's new body, not recoloured
 
+// A server's script NPCs' looks (docs/server-scripting.md, milestone 6). A server: offers a body
+// look (assets::looks::body_look's blob, on body) as its NPC look `key` (0-23), or takes them all
+// back (a reload). A player: the stream name of server `peer`'s NPC look `key`, fetched and built
+// as players' looks are, or "" until then.
+bool set_npc_look(int key, int body, const std::vector<uint8_t>& blob);
+void clear_npc_looks();
+std::string npc_look_name(int peer, int key);
+
 // For the overlay.
 struct PeerView {
     int peer;

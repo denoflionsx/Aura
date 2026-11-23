@@ -45,6 +45,11 @@ struct Item {
 // shared. Reads the mounted game data: call once the mods are mounted (any thread).
 std::vector<Item> offer(int body, std::vector<std::string>* notes);
 
+// A body file as a mod would have it (body's: a model, texture or palette edit on one of the
+// game's bodies) as a body look, the item a server's script NPC wears (docs/server-scripting.md,
+// milestone 6); false and why when it can't be one.
+bool body_look(int body, const std::vector<uint8_t>& file, Item* item, std::string* why);
+
 // The file a blob makes from this game's own base data for player `peer` (a body: its stream
 // named body_stream_name), or empty with *why when the blob is refused.
 std::vector<uint8_t> build(Kind kind, int key, int peer, const std::vector<uint8_t>& blob, std::string* why);
