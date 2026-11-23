@@ -3045,6 +3045,7 @@ struct DisplaySnap {
     std::vector<uint32_t> mem;
     std::vector<uint32_t> check; // IMOQ_GPU_DISPLAY_CHECK: the frame the GPU composed (check_w x check_h)
     int check_w = 0, check_h = 0;
+    bool shown = false; // check is the frame to show (the GPU composed it), not a check
     uint64_t priv[0x80] = {};
     uint64_t batch = 0; // the batch whose operations make the copy
 };
@@ -3107,25 +3108,35 @@ void queue_display_snapshot()
     // Debugging: IMOQ_GPU_DISPLAY_CHECK=1 (a deterministic run) composes the frame on the GPU too,
     // as the asynchronous display does, and read_display compares it with its read-out.
     static const bool check = std::getenv("IMOQ_GPU_DISPLAY_CHECK") != nullptr;
+    // A deterministic run shows the frame the GPU composed too, as play does (stage 3): the
+    // read-out from memory only for what it can't compose (16-bit buffers), or with
+    // IMOQ_GPU_DISPLAY_FROM_MEMORY=1 (the screenshots as before 2026-11-23).
+    static const bool from_memory = std::getenv("IMOQ_GPU_DISPLAY_FROM_MEMORY") != nullptr;
+    bool compose = (check || !from_memory) && gpu::active() && gpu::raster_off();
     auto composed = std::make_shared<gpu::DisplayFrame>();
-    if (check && gpu::active() && gpu::raster_off() && !gpu_frame->empty() && queue_gpu_display()) {
+    if (compose && !gpu_frame->empty() && queue_gpu_display()) {
         gpu::wait_display(*composed);
     }
+    bool shown = !check && !composed->px.empty(); // (the composed frame is what's shown: no copy of memory needed)
     vmaterialize_all(); // (the copy is of all of memory)
     PageSet all;
     all.set(); // after every write so far; later writes wait for it
-    g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv, gpu_frame, gbp, gbw, gpsm, gw, composed] {
+    g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv, gpu_frame, gbp, gbw, gpsm, gw, composed, shown] {
         std::lock_guard<std::mutex> lk(g_snap_m);
         DisplaySnap& d = g_snaps[slot];
+        std::memcpy(d.priv, priv->data(), sizeof(d.priv));
+        d.check = composed->px;
+        d.check_w = composed->w;
+        d.check_h = composed->h;
+        d.shown = shown;
+        if (shown) {
+            return;
+        }
         if (d.mem.size() != kVramBytes / 4) {
             ps2::HostAllocScope host_alloc;
             d.mem.resize(kVramBytes / 4);
         }
         std::memcpy(d.mem.data(), g_vram, kVramBytes);
-        std::memcpy(d.priv, priv->data(), sizeof(d.priv));
-        d.check = composed->px;
-        d.check_w = composed->w;
-        d.check_h = composed->h;
         if (!gpu_frame->empty()) {
             int h = static_cast<int>(gpu_frame->size()) / gw;
             for (int y = 0; y < h; y++) {
@@ -6181,6 +6192,17 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
     if (snap >= 0) {
         std::lock_guard<std::mutex> lk(g_snap_m);
         const DisplaySnap& d = g_snaps[snap];
+        if (d.shown && !d.check.empty()) {
+            static bool said;
+            if (!said) {
+                said = true;
+                ps2_log("[gpu] the frames shown are the GPU's composition (a deterministic run)");
+            }
+            rgba = d.check;
+            width = d.check_w;
+            height = d.check_h;
+            return true;
+        }
         if (d.mem.size() == kVramBytes / 4) {
             std::memcpy(snapshot.data(), d.mem.data(), kVramBytes);
             std::memcpy(priv, d.priv, sizeof(priv));

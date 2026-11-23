@@ -470,6 +470,12 @@ before going on with the whole conversion.
       (`IMOQ_GPU_MIXED_RELOAD=1`: as before). The event: 128 pages read back (2,508), 1,766 target
       loads from memory, each a wait for the GPU (4,146); its state and every screenshot the same
       as the reference's on a real GPU (Windows), and the harness's three the same.
+   5d. *A deterministic run shows the GPU's composition (built):* the harness's frames are composed
+      on the GPU as play's are, not read out of a copy of memory with the GPU's frame pasted in
+      (the 4 MB copy per buffer swap goes); memory's read-out stays for what the GPU can't compose
+      (16-bit frame buffers), and with `IMOQ_GPU_DISPLAY_FROM_MEMORY=1`. The screenshots needed no
+      new baseline: the title, town and dungeon (lavapipe) and the event (a real GPU, Windows)
+      give the same bytes as before.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.
