@@ -37,6 +37,14 @@ constexpr uint32_t kPages = kVramBytes / 8192;
 extern uint32_t g_page_gen[kPages];
 // Hash of the CLUT buffer's contents, updated on each load.
 extern uint64_t g_clut_hash;
+// The CLUT buffer and its load state, saved and put back (IMOQ_CLUT_CHECK loads both ways).
+struct ClutState {
+    uint16_t clut[512];
+    uint32_t cbp0, cbp1;
+    uint64_t hash;
+};
+void clut_state_get(ClutState& s);
+void clut_state_set(const ClutState& s);
 
 inline uint64_t bits(uint64_t v, int lo, int n)
 {

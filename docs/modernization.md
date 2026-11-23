@@ -447,6 +447,20 @@ before going on with the whole conversion.
       decoded from memory are one upload in its own layout (1.4 million: written in already, or
       sent as packets) or span several (35,000); targets and depth loaded from memory number in
       the hundreds to low thousands. None of the 8H/4HL/4HH, 16-bit or reinterpreted reads occur.
+   5b. *Palettes and textures from the uploads that hold them (built):* each block's last upload
+      keeps its data too, so a CLUT load or a CLUT texture whose rectangle one upload still holds
+      whole, in its own layout, reads that upload's data rather than memory, whether the upload
+      is pending, written in already or was sent as packets. `IMOQ_CLUT_CHECK=1` loads each such
+      palette from memory too and compares; `IMOQ_VUP_CHECK=1` does the same for textures. The
+      event: 1.1 million palettes and 2.8 million texture lookups from uploads, no difference; no
+      palette and no single-upload texture read from memory. `IMOQ_FALLBACK_LOG=1` details the
+      first few reads of each kind that remain: textures that span uploads are real aliasing (a
+      128x128 and a 256x256 4-bit texture uploaded to the same base in turn, so the larger reads
+      part of the smaller), and the target loads are offscreen buffers drawn where textures were
+      uploaded. So the end state keeps a store of memory written by uploads only, never by drawing
+      (decoding such mixes from it is simplest and exact); what goes is everything that brings the
+      GPU's drawing back into memory: read-backs, mixed pages, patching, and the targets loaded
+      from memory the GPU drew.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.

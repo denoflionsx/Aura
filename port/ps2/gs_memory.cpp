@@ -80,6 +80,22 @@ uint32_t g_cbp0 = ~0u, g_cbp1 = ~0u;
 
 } // namespace
 
+void clut_state_get(ClutState& s)
+{
+    std::memcpy(s.clut, g_clut, sizeof g_clut);
+    s.cbp0 = g_cbp0;
+    s.cbp1 = g_cbp1;
+    s.hash = g_clut_hash;
+}
+
+void clut_state_set(const ClutState& s)
+{
+    std::memcpy(g_clut, s.clut, sizeof g_clut);
+    g_cbp0 = s.cbp0;
+    g_cbp1 = s.cbp1;
+    g_clut_hash = s.hash;
+}
+
 int transfer_bpp(uint32_t psm)
 {
     switch (psm) {

@@ -201,9 +201,11 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 
 | Variable | Read in | Notes |
 | --- | --- | --- |
+| `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's (see modernization.md) |
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |
 | `IMOQ_EE_RAM_MB` | `port/ps2/memory.cpp` | EE RAM in MiB (default 128, 32 to 192): the game heap's room (see building.md, modernization.md) |
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
+| `IMOQ_FALLBACK_LOG` | `port/ps2/gs.cpp` | IMOQ_FALLBACK_LOG=1: the first few of each kind of memory read, with the uploads they find (see modernization.md) |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |
 | `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | in a frame between, logged with what's in it, the first time each tag is seen there. |

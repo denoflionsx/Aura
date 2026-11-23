@@ -327,10 +327,11 @@ uint32_t g_serial_next = 1;
 struct Held {
     uint64_t bitblt = 0, pos = 0, reg = 0;
     uint32_t serial = 0;
+    std::shared_ptr<std::vector<uint32_t>> words; // its data, when known (uploads by identity, and those sent as packets)
 };
 Held g_held[kVramBytes / 256];
 std::map<std::string, uint64_t> g_fallbacks; // what the GPU path read from memory, by kind
-void note_held(const std::vector<uint32_t>& blocks, uint64_t bitblt, uint64_t pos, uint64_t reg)
+void note_held(const std::vector<uint32_t>& blocks, uint64_t bitblt, uint64_t pos, uint64_t reg, const std::shared_ptr<std::vector<uint32_t>>& words = nullptr)
 {
     for (uint32_t b : blocks) {
         Held& h = g_held[b % (kVramBytes / 256)];
@@ -338,6 +339,7 @@ void note_held(const std::vector<uint32_t>& blocks, uint64_t bitblt, uint64_t po
         h.pos = pos;
         h.reg = reg;
         h.serial = g_block_serial[b % (kVramBytes / 256)];
+        h.words = words;
     }
 }
 void note_fallback(const char* what, uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
@@ -485,8 +487,14 @@ uint64_t submit_op(const PageSet& writes, const PageSet& reads, std::function<vo
 // the same format (`*out` points at it), UNKNOWN otherwise (queued drawing, partial cover).
 enum class Pending { NONE_PENDING, UPLOAD, UNKNOWN };
 
-struct QueuedUpload;
+struct QueuedUpload {
+    uint64_t id;
+    uint64_t bitblt, pos, reg;
+    std::shared_ptr<std::vector<uint32_t>> words;
+};
 Pending pending_contents(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, const QueuedUpload** out);
+const QueuedUpload* held_cover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, QueuedUpload& out);
+uint64_t g_tex_from_held; // dump_stats
 
 // Value of pixel (x, y) of a rectangle held by a queued upload (pending_contents()).
 uint32_t upload_pixel(const QueuedUpload& u, uint32_t psm, uint32_t x, uint32_t y);
@@ -516,6 +524,11 @@ const QueuedUpload* vcover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, u
 void vup_check(const Ctx& c, uint32_t w, uint32_t h, const uint32_t* got, const char* how)
 {
     vmaterialize_rect(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
+    {
+        PageSet pages; // (queued uploads there land first: a texture found in one already sent as packets)
+        rect_pages(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, pages);
+        sync_pages(pages, false);
+    }
     std::vector<uint32_t> ref(static_cast<size_t>(w) * h);
     decode_texture(c.tex0, c.texa, w, h, ref.data());
     size_t bad = 0;
@@ -584,6 +597,12 @@ const uint32_t* texture_lookup(const Ctx& c)
     // An upload by identity holding the whole texture: decoded from its data (once per content:
     // an entry decoded from the same data is current whatever its pages' generations say).
     const QueuedUpload* vc = vcover(c.tpsm, c.tbp, c.tbw, w, h);
+    thread_local QueuedUpload held_tex;
+    if (!vc && gpu::active() && gpu::raster_off()) {
+        // (stage 3: an upload written in already, or sent as packets, whose blocks still hold it)
+        vc = held_cover(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, held_tex);
+        g_tex_from_held += vc != nullptr;
+    }
     if (!vc && gpu::active() && gpu::raster_off()) { // what the GPU drew where it lies, read back first
         static char why[64];
         std::snprintf(why, sizeof why, "CLUT texture psm %02x tbp %05x %ux%u", c.tpsm, c.tbp, w, h);
@@ -2575,7 +2594,25 @@ void note_fallback(const char* what, uint32_t psm, uint32_t bp, uint32_t bw, int
             kind = "inside one upload, another format or width";
         }
     }
-    g_fallbacks[std::string(what) + ": " + kind]++;
+    uint64_t& count = g_fallbacks[std::string(what) + ": " + kind];
+    count++;
+    static const bool detail = std::getenv("IMOQ_FALLBACK_LOG") != nullptr; // IMOQ_FALLBACK_LOG=1: the first few of each kind of memory read, with the uploads they find
+    if (detail && count <= 6) {
+        std::string ups;
+        uint32_t last = 0;
+        for (uint32_t b : blocks) {
+            const Held& h = g_held[b % kBlocks];
+            if (h.serial && h.serial == g_block_serial[b % kBlocks] && h.serial != last && ups.size() < 400) {
+                last = h.serial;
+                char u[96];
+                std::snprintf(u, sizeof u, " [psm %02x bp %05x bw %u %ux%u at %u,%u]", static_cast<unsigned>(bits(h.bitblt, 56, 6)), static_cast<unsigned>(bits(h.bitblt, 32, 14)),
+                    static_cast<unsigned>(bits(h.bitblt, 48, 6)), static_cast<unsigned>(bits(h.reg, 0, 12)), static_cast<unsigned>(bits(h.reg, 32, 12)),
+                    static_cast<unsigned>(bits(h.pos, 32, 11)), static_cast<unsigned>(bits(h.pos, 48, 11)));
+                ups += u;
+            }
+        }
+        ps2_log("[gs] read from memory (%s: %s): psm %02x bp %05x bw %u %d,%d-%d,%d; uploads:%s", what, kind, psm, bp, bw, x0, y0, x1, y1, ups.c_str());
+    }
 }
 
 void gpu_fill(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* out)
@@ -3152,11 +3189,6 @@ struct DeferredUpload {
 
 // Deferred uploads still queued, with their data: a CLUT load reads its entries from
 // here when the newest queued writer of the CLUT's memory is one of these.
-struct QueuedUpload {
-    uint64_t id;
-    uint64_t bitblt, pos, reg;
-    std::shared_ptr<std::vector<uint32_t>> words;
-};
 std::deque<QueuedUpload> g_queued_uploads;
 uint64_t g_uploads_dropped; // identical re-uploads skipped (submit_upload)
 
@@ -3354,6 +3386,9 @@ void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<co
         g_image_words += data->size();
         upload_data(data->data(), data->size());
         if (w && h) {
+            thread_local std::vector<uint32_t> held;
+            rect_block_list(psm, bp, bw, 0, 0, w - 1, h - 1, held);
+            note_held(held, bitblt, 0, reg, std::const_pointer_cast<std::vector<uint32_t>>(data)); // (its TRXDIR gave the blocks their serial)
             // Noted for repeats: its data and the serial its blocks got (at its TRXDIR).
             std::unique_ptr<VUpload>& slot = g_vups[pkey];
             if (!slot) {
@@ -3420,7 +3455,7 @@ void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<co
         g_vowner[b % kBlocks] = &v;
         g_block_serial[b % kBlocks] = serial;
     }
-    note_held(blocks, bitblt, 0, reg);
+    note_held(blocks, bitblt, 0, reg, std::const_pointer_cast<std::vector<uint32_t>>(data));
     g_vpages |= pages;
     upload_touch(bitblt, 0, reg); // (its pages' contents changed)
     gpu_written(pages);
@@ -3495,9 +3530,86 @@ void submit_upload()
 // Loads the CLUT for TEX0 `tex0`, reading its entries from a queued upload when one holds
 // them (the CLUT pages are often redrawn and re-uploaded every frame), else waiting for
 // queued drawing into them.
+// Stage 3 (step 5c): a rectangle all of whose blocks still hold one upload's data, in the
+// rectangle's own layout (the same format, base and width, at the upload's corner and within it):
+// that upload, to read the rectangle from without memory; else null.
+uint64_t g_clut_from_upload, g_clut_check_diffs; // dump_stats
+const QueuedUpload* held_cover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, QueuedUpload& out)
+{
+    thread_local std::vector<uint32_t> blocks;
+    rect_block_list(psm, bp, bw, static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), blocks);
+    if (blocks.empty()) {
+        return nullptr;
+    }
+    const Held& f = g_held[blocks[0] % kBlocks];
+    if (!f.serial || !f.words || f.pos != 0 || bits(f.bitblt, 56, 6) != psm || bits(f.bitblt, 32, 14) != bp || bits(f.bitblt, 48, 6) != bw
+        || bits(f.reg, 0, 12) <= x1 || bits(f.reg, 32, 12) <= y1) {
+        return nullptr;
+    }
+    for (uint32_t b : blocks) {
+        const Held& h = g_held[b % kBlocks];
+        if (g_block_serial[b % kBlocks] != f.serial || h.serial != f.serial || h.words != f.words) {
+            return nullptr;
+        }
+    }
+    out = QueuedUpload { 0, f.bitblt, 0, f.reg, f.words };
+    return &out;
+}
+
 void load_clut_ordered(uint64_t tex0)
 {
     uint64_t texclut = g_regs[R_TEXCLUT];
+    if (gpu::active() && gpu::raster_off() && bits(tex0, 61, 3) != 0) {
+        // The palette from the upload that holds it, when one does whole in its own layout.
+        uint32_t ppsm = static_cast<uint32_t>(bits(tex0, 20, 6));
+        if (ppsm == PSMT8 || ppsm == PSMT8H || ppsm == PSMT4 || ppsm == PSMT4HL || ppsm == PSMT4HH) {
+            uint32_t ccbp = static_cast<uint32_t>(bits(tex0, 37, 14)), ccpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
+            bool ct8 = ppsm == PSMT8 || ppsm == PSMT8H;
+            uint32_t fmt, cbw, x0, y0, x1, y1;
+            if (bits(tex0, 55, 1)) {
+                fmt = ccpsm == PSMCT16S ? PSMCT16S : PSMCT16;
+                cbw = static_cast<uint32_t>(bits(texclut, 0, 6));
+                x0 = static_cast<uint32_t>(bits(texclut, 6, 6)) * 16;
+                y0 = y1 = static_cast<uint32_t>(bits(texclut, 12, 10));
+                x1 = x0 + (ct8 ? 255 : 15);
+            }
+            else {
+                fmt = (ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16;
+                cbw = 1;
+                x0 = y0 = 0;
+                x1 = ct8 ? 15 : 7;
+                y1 = ct8 ? 15 : 1;
+            }
+            QueuedUpload held;
+            if (const QueuedUpload* up = held_cover(fmt, ccbp, cbw, x0, y0, x1, y1, held)) {
+                static const bool check = std::getenv("IMOQ_CLUT_CHECK") != nullptr; // IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's
+                ClutState before, mine;
+                if (check) {
+                    clut_state_get(before);
+                }
+                clut_load_with(tex0, texclut, [&](uint32_t, uint32_t, uint32_t, uint32_t x, uint32_t y) { return upload_pixel(*up, fmt, x, y); });
+                g_clut_from_upload++;
+                if (check) {
+                    clut_state_get(mine);
+                    clut_state_set(before);
+                    gpu_sync_rect(fmt, ccbp, cbw, static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1));
+                    flush_if_clut_drawn(tex0);
+                    clut_load(tex0, texclut);
+                    ClutState theirs;
+                    clut_state_get(theirs);
+                    if (std::memcmp(theirs.clut, mine.clut, sizeof mine.clut) != 0) {
+                        static int logged;
+                        if (logged++ < 20) {
+                            ps2_log("[gs] IMOQ_CLUT_CHECK: cbp %05x cpsm %02x csm %u differs from memory's", ccbp, ccpsm, static_cast<unsigned>(bits(tex0, 55, 1)));
+                        }
+                        g_clut_check_diffs++;
+                    }
+                    clut_state_set(mine);
+                }
+                return;
+            }
+        }
+    }
     if (gpu::active() && gpu::raster_off() && bits(tex0, 61, 3) != 0) { // a CLUT load: the GPU's drawing there read back first
         uint32_t ccbp = static_cast<uint32_t>(bits(tex0, 37, 14));
         bool ct8 = bits(tex0, 20, 6) == PSMT8 || bits(tex0, 20, 6) == PSMT8H;
@@ -6182,6 +6294,10 @@ double raster_wait_ms()
 void dump_stats()
 {
     ps2::census::report();
+    if (g_clut_from_upload) {
+        ps2_log("[gs] palettes loaded from their uploads: %llu (IMOQ_CLUT_CHECK differences: %llu); textures found in an upload already written in: %llu",
+            static_cast<unsigned long long>(g_clut_from_upload), static_cast<unsigned long long>(g_clut_check_diffs), static_cast<unsigned long long>(g_tex_from_held));
+    }
     if (!g_fallbacks.empty()) {
         // Stage 3's census: what the GPU path still reads from GS memory, and what it finds there.
         std::vector<std::pair<uint64_t, std::string>> v;
