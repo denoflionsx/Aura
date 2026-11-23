@@ -13,6 +13,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_COOP` | `port/game/coop.cpp`, `port/ps2/display_opts.cpp` | `--coop` (see building.md) |
 | `IMOQ_DEBUG_STRONG` | `port/game/debug_tools.cpp` | `--debug-strong` |
 | `IMOQ_DETERMINISTIC` | `port/ps2/clock.cpp` | `--deterministic` (see building.md, modernization.md) |
+| `IMOQ_FALLBACK_LOG` | `port/ps2/gs.cpp` | `--gpu-report` (see modernization.md) |
 | `IMOQ_GPU_SCALE` | `port/ps2/gs_gpu.cpp` | `--gpu-scale` (see modernization.md) |
 | `IMOQ_GS_BACKEND` | `port/ps2/gs_gpu.cpp`, `port/ps2/gs_parallel.cpp` | `--gs-backend` (see building.md, modernization.md) |
 | `IMOQ_HUD_SCALE` | `port/ps2/display_opts.cpp` | `--hud-scale` |
@@ -207,7 +208,6 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |
 | `IMOQ_EE_RAM_MB` | `port/ps2/memory.cpp` | EE RAM in MiB (default 128, 32 to 192): the game heap's room (see building.md, modernization.md) |
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
-| `IMOQ_FALLBACK_LOG` | `port/ps2/gs.cpp` | IMOQ_FALLBACK_LOG=1: the first few of each kind of memory read, with the uploads they find (see modernization.md) |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |
 | `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | in a frame between, logged with what's in it, the first time each tag is seen there. |

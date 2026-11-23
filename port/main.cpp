@@ -125,6 +125,8 @@ void usage(const char* exe)
         "  --import-saves FILE copy the game's saves from a PCSX2 memory card (.ps2), a .psu or a\n"
         "                      folder into memcard/ (the saves there are kept in memcard-backup/) and exit\n"
         "  --export-saves FILE write the game's saves as a .psu (PCSX2's memory card manager imports it) and exit\n"
+        "  --gpu-report   with --gs-backend gpu: logs the first few of each kind of read the renderer still\n"
+        "                 makes from emulated GS memory, for testers' reports ($IMOQ_FALLBACK_LOG)\n"
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
@@ -298,6 +300,14 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
             (a == "--assets" ? args.assets : args.extract_data) = v;
+        }
+        else if (a == "--gpu-report") {
+            // Read by gs.cpp (note_fallback): the renderer's reads of emulated GS memory, logged.
+#ifdef _WIN32
+            _putenv_s("IMOQ_FALLBACK_LOG", "1");
+#else
+            setenv("IMOQ_FALLBACK_LOG", "1", 1);
+#endif
         }
         else if (a == "--interp") {
             // Read by the GS (gs.cpp's interpolated frames: the GPU renderer, presenting).
