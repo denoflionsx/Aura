@@ -630,18 +630,7 @@ void event(const SDL_Event& e)
         if (g_capture >= 0 && g_capture_armed) {
             captured(mouse(e.button.button));
         }
-        else if (e.button.button == SDL_BUTTON_RIGHT && g_bind.mouse_camera && g_bind.mouse_hold
-            && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
-            g_look_held = true; // (held: the mouse turns the camera)
-            g_look_x = e.button.x;
-            g_look_y = e.button.y;
-        }
-        return;
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (e.button.button == SDL_BUTTON_RIGHT) {
-            g_look_held = false;
-        }
-        return;
+        return; // (the right button's hold for the mouse camera: update(), from its state)
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         g_look_held = false;
         return;
@@ -701,7 +690,30 @@ void update()
         g_capture_armed = true; // (the click that started it is over)
     }
     // The mouse camera: the pointer captured while the game has the window, freed for the overlay.
+    // Held mode goes by the right button's state each frame, not its events: around the switch out
+    // of relative mode a press or release can go missing or come twice (it took two clicks to turn
+    // again after a hold).
     {
+        static bool right_was;
+        bool right = (mouse_buttons & SDL_BUTTON_RMASK) != 0;
+        if (g_bind.mouse_camera && g_bind.mouse_hold) {
+            if (right && !right_was) {
+                if (!capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
+                    g_look_held = true;
+                    SDL_GetMouseState(&g_look_x, &g_look_y);
+                }
+                else {
+                    ps2_log("[input] mouse camera: the right button went to %s", capturing() ? "the control being bound" : "the overlay (it has the pointer)");
+                }
+            }
+            if (!right) {
+                g_look_held = false;
+            }
+        }
+        else {
+            g_look_held = false;
+        }
+        right_was = right;
         SDL_Window* w = SDL_GetKeyboardFocus();
         bool engaged = g_bind.mouse_hold ? g_look_held : !overlay::wants_pointer();
         bool want = w && g_bind.mouse_camera && engaged && !capturing();
