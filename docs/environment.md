@@ -95,6 +95,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | --- | --- | --- |
 | `IMOQ_GPU_DEBUG` | `port/ps2/gs_gpu.cpp` |  |
 | `IMOQ_GPU_DISPLAY_CHECK` | `port/ps2/gs.cpp` | as the asynchronous display does, and read_display compares it with its read-out. (see modernization.md) |
+| `IMOQ_GPU_MIXED_RELOAD` | `port/ps2/gs_gpu.cpp` | IMOQ_GPU_MIXED_RELOAD=1: a target reloads its pages an upload wrote part of (merged in memory) (see modernization.md) |
 | `IMOQ_GPU_NO_SNAPSHOTS` | `port/ps2/gs_gpu.cpp` | (comparisons) (see modernization.md) |
 | `IMOQ_GPU_RASTER_OFF` | `port/ps2/gs_gpu.cpp` | (see modernization.md) |
 | `IMOQ_GPU_SHADOW` | `port/ps2/gs_gpu.cpp` | (see modernization.md) |
