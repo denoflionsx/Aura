@@ -256,7 +256,8 @@ before going on with the whole conversion.
      texture's identity (its chunk and palette, or its image group), so stage 2 can keep
      textures by what they are rather than where in GS memory they went. The executor sends the
      same packets. Still GS-level: the texture uploads, the layers' framebuffer effects (buffer
-     sampling, buffer transfers), the movie frames.
+     sampling, buffer transfers). (The movie frames were too, until milestone 6's player: it
+     hands its pictures to the host, which presents them without the GS.)
    *Stage 2 plan* (SDL_GPU, shaders in GLSL compiled to SPIR-V with the build, `glslangValidator`;
    SDL's offscreen video driver gives a device headless, so the harness can run it):
    1. A GPU renderer in shadow: `gs.cpp` hands each primitive it queues (window coordinates,
@@ -400,6 +401,16 @@ before going on with the whole conversion.
    identity): an upload of the same data whose blocks still hold the serial it left them is a
    repeat, and nothing is done. There 77% of uploads are repeats: the GS thread 580 -> 400 ms a
    second (`IMOQ_VUP_WHY=1` lists what still goes as packets).
+   *Where it stands (2026-11-23):* with the GPU renderer nothing is rasterized on the CPU and, in
+   the event, nothing drawn is read back for a texture: 0 pages synced for decodes, 2,508 pages
+   read back over 11,000 frames (the shadows' and the layers' effects), 1.1 million of 5.2 million
+   uploads still as packets (palettes beside the offscreen buffers, about 0.3 s of the run's image
+   handling). What remains of the GS on that path is its front end: the register state machine
+   the native programs' and the sprites' packets drive, and the model of GS memory that resolves
+   the game's aliasing (offscreen buffers drawn in the texture area, palettes beside them, a Z
+   buffer drawn as colour). Retiring those means a renderer fed by records alone (state as well
+   as geometry), with textures and render targets named rather than addressed; and without the
+   CPU rasterizer and paraLLEl-GS the harness loses its reference and the faithful backends go.
    - `IMOQ_NATIVE_CHECK=1` runs each native mesh through the microcode too, from the same state,
      and compares what the GS reads of each packet and all of VU1 memory afterwards: over the
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
