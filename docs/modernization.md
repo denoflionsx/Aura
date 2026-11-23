@@ -476,6 +476,12 @@ before going on with the whole conversion.
       (16-bit frame buffers), and with `IMOQ_GPU_DISPLAY_FROM_MEMORY=1`. The screenshots needed no
       new baseline: the title, town and dungeon (lavapipe) and the event (a real GPU, Windows)
       give the same bytes as before.
+   5e. *A depth buffer's first load converts what was drawn (built):* it loads from memory and
+      converts the rows a colour target drew at its base and width on the GPU over them, as later
+      loads did, instead of reading those pages back first; a colour target in CT32 (or CT24 for
+      Z24) converts as well as one drawn in the Z format (the same bytes in the same layout). The
+      event: 96 pages read back (128), from a Z buffer set at the front buffer's base with another
+      width, whose rows don't line up; the same state and screenshots.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.

@@ -1095,6 +1095,20 @@ double z_scale(uint32_t zpsm)
 // A Z buffer's depth target. Like a frame buffer's, it starts from GS memory (what the CPU
 // rasterizer and transfers left there; the game also draws Z buffers as colour, e.g. a scene's
 // depth downscaled for shadow volumes) and reloads when something else writes its memory.
+// Whether a Z buffer in zpsm can be converted from a colour target drawn in psm over the same
+// memory (shaders/depth_from_color.frag: the bytes as they lie): drawn in the Z format itself, or
+// in CT32 (the same layout and all four bytes), or for Z24 in CT24 (the three it keeps).
+bool depth_from(uint32_t psm, uint32_t zpsm)
+{
+    if (zpsm == 0x30) {
+        return psm == 0x30 || psm == 0x00;
+    }
+    if (zpsm == 0x31) {
+        return psm == 0x31 || psm == 0x00 || psm == 0x01;
+    }
+    return false;
+}
+
 Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
 {
     uint64_t key = zbp | (static_cast<uint64_t>(bw) << 32);
@@ -1113,7 +1127,7 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         // Drawn as colour since (and no transfer over it): converted on the GPU, in order.
         auto it = g_targets.find(key);
         Target* t = it != g_targets.end() ? it->second.get() : nullptr;
-        if (t && t->psm == zpsm && (zpsm == 0x30 || zpsm == 0x31) && t->rows >= d->rows && t->tex) {
+        if (t && depth_from(t->psm, zpsm) && t->rows >= d->rows && t->tex) {
             ensure(t, 0, std::max(t->rows, 1) - 1);
             emit_batch();
             Draw c {};
@@ -1125,10 +1139,18 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         }
     }
     if (d->stale && d->tex && g_fill) {
+        // Its first load: what memory holds, then (below) the rows a colour target in its format drew
+        // at its base converted over them on the GPU, so those needn't be read back first.
+        auto it = g_targets.find(key);
+        Target* conv = it != g_targets.end() ? it->second.get() : nullptr;
+        if (!(conv && g_depth_conv && depth_from(conv->psm, zpsm) && conv->tex && conv->rows > 0)) {
+            conv = nullptr;
+        }
         if (g_raster_off) {
             std::vector<uint32_t> pgs;
             uint32_t ph = page_rows(zpsm);
-            for (uint32_t n = 0; n < std::max(bw, 1u) * (kTargetHeight / ph); n++) {
+            uint32_t skip = conv ? static_cast<uint32_t>(conv->rows) / ph * std::max(bw, 1u) : 0; // (pages wholly in the converted rows)
+            for (uint32_t n = skip; n < std::max(bw, 1u) * (kTargetHeight / ph); n++) {
                 pgs.push_back(zbp / 32 + n);
             }
             sync_pages(pgs, "a depth target loading what the GPU drew"); // (what the GPU drew there, which memory lacks)
@@ -1149,6 +1171,15 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
         upload_now(d->tex, px.data(), d->w * g_scale, kTargetHeight * g_scale);
         d->stale = false;
         g_depth_loads++;
+        if (conv) {
+            ensure(conv, 0, conv->rows - 1);
+            emit_batch();
+            Draw c {};
+            c.depth_src = conv;
+            c.depth = d.get();
+            g_draws.push_back(c);
+            g_depth_converts++;
+        }
     }
     return d.get();
 }
