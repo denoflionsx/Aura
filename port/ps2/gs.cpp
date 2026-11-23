@@ -4,6 +4,7 @@
 // texture function, fog, alpha test, destination alpha test, depth test, blending,
 // color clamp, FBA, frame mask, write. Not modelled yet: mipmapping, dithering,
 // antialiasing, CLUT storage mode 2 and local->host transfers.
+#include "ps2/packet_census.h"
 #include "ps2/clock.h"
 #include "ps2/gs.h"
 
@@ -5228,6 +5229,7 @@ void set_gif_sink(GifSink* sink)
 
 void gif_path(int path, const void* data, size_t qwc)
 {
+    ps2::census::packet(path, data, qwc);
     if (t_sink && (path == 1 || path == 2)) {
         t_sink->path(path, data, qwc);
         return;
@@ -5241,6 +5243,7 @@ void gif_path(int path, const void* data, size_t qwc)
 
 void gif_path_end(int path)
 {
+    ps2::census::path_end(path);
     if (sync_parse()) {
         gif_path_end_now(path);
         return;
@@ -5341,6 +5344,7 @@ bool direct_draws()
 
 void draw_strip(int64_t prim, const DirectVertex* v, size_t n)
 {
+    ps2::census::strip(n);
     if (sync_parse()) {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
@@ -5433,6 +5437,7 @@ bool identity_uploads()
 
 void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const std::vector<uint32_t>> data)
 {
+    ps2::census::upload();
     if (sync_parse()) {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
@@ -6080,6 +6085,7 @@ double raster_wait_ms()
 
 void dump_stats()
 {
+    ps2::census::report();
     gpu::dump_stats();
     if (gpu::active()) {
         ps2_log("[gpu] gs.cpp's gpu_prim: %.0f ms", g_gpu_prim_ns / 1e6);

@@ -2,6 +2,7 @@
 // and data. A command's data may continue in the next DMA transfer (with TTE, the codes
 // often sit in a tag and their data in the block it references), so each unit keeps the
 // command in progress between calls.
+#include "ps2/packet_census.h"
 #include "ps2/vif.h"
 
 #include "ps2/gs.h"
@@ -262,6 +263,7 @@ void mscal(Unit& u, uint32_t pc, bool cont)
         u.tops = u.base + (u.dbf ? u.ofst : 0);
         uint32_t start = cont ? vu.tpc : pc;
         NativeProgram fn = g_native[(start / 8) & 2047];
+        census::Scope scope(census::PROGRAM);
         if (fn && fn(start)) {
             g_native_runs[(start / 8) & 2047]++;
             return;
@@ -346,6 +348,7 @@ void execute(Unit& u)
         void* arg;
         std::memcpy(&fn, u.data, sizeof fn);
         std::memcpy(&arg, u.data + 2, sizeof arg);
+        census::Scope scope(census::RECORD);
         fn(arg);
         break;
     }

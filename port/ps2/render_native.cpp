@@ -21,6 +21,7 @@
 #include <cstring>
 #include <algorithm>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <string>
 #include <set>
@@ -3385,44 +3386,32 @@ extern "C" void PC_RenderSpriteBatch(void* p)
     }
 }
 
-// A texture or CLUT upload (pc_render.h). By identity: one copy of each source's data, kept while
-// its content stays the same (compared each time: a palette animation rewrites its data in place),
-// so the copy's pointer names the content for the GS's texture cache.
-extern "C" void PC_RenderTexUpload(void* p)
+// An upload by identity: one copy of each source's data, kept while its content stays the same
+// (compared each time: a palette animation rewrites its data in place), so the copy's pointer
+// names the content for the GS's texture cache. `key` names the source (a ccBltData, or the data
+// itself for sceGsExecLoadImage). The DMA thread's records and the game thread's immediate loads
+// both come here.
+void gs_upload_by_identity(const void* key, const void* data, unsigned int qwc, uint64_t bitbltbuf, uint64_t trxreg)
 {
-    const PcTexUpload& u = *static_cast<const PcTexUpload*>(p);
-    if (!gs::identity_uploads()) {
-        alignas(16) uint64_t head[12] = {
-            4ull | 1ull << 15 | 1ull << 60, 0xE, // GIF tag: 4 A+D, EOP
-            u.bitbltbuf, 0x50,                     // BITBLTBUF
-            0, 0x51,                               // TRXPOS
-            u.trxreg, 0x52,                        // TRXREG
-            0, 0x53,                               // TRXDIR: host -> local
-            static_cast<uint64_t>(u.qwc) | 1ull << 15 | 2ull << 58, 0, // GIF tag: IMAGE, EOP
-        };
-        gs::gif_path(2, head, 6);
-        if (u.qwc) {
-            gs::gif_path(2, u.data, u.qwc);
-        }
-        return;
-    }
     struct Copy {
         std::shared_ptr<const std::vector<uint32_t>> data;
         uint64_t last = 0;
     };
-    static std::unordered_map<const void*, Copy> copies; // (the DMA thread's)
+    static std::mutex mutex;
+    static std::unordered_map<const void*, Copy> copies;
     static uint64_t clock = 0;
     static uint64_t bytes = 0;
+    std::lock_guard<std::mutex> lock(mutex);
     clock++;
-    size_t words = static_cast<size_t>(u.qwc) * 4;
-    Copy& c = copies[u.blt];
-    if (!c.data || c.data->size() != words || std::memcmp(c.data->data(), u.data, words * 4) != 0) {
+    size_t words = static_cast<size_t>(qwc) * 4;
+    Copy& c = copies[key];
+    if (!c.data || c.data->size() != words || std::memcmp(c.data->data(), data, words * 4) != 0) {
         ps2::HostAllocScope host_alloc;
         if (c.data) {
             bytes -= c.data->size() * 4;
         }
         auto v = std::make_shared<std::vector<uint32_t>>(words);
-        std::memcpy(v->data(), u.data, words * 4);
+        std::memcpy(v->data(), data, words * 4);
         c.data = std::move(v);
         bytes += words * 4;
         if (bytes > (64u << 20)) {
@@ -3446,7 +3435,29 @@ extern "C" void PC_RenderTexUpload(void* p)
         }
     }
     c.last = clock;
-    gs::upload_identity(u.bitbltbuf, u.trxreg, c.data);
+    gs::upload_identity(bitbltbuf, trxreg, c.data);
+}
+
+// A texture or CLUT upload (pc_render.h): by identity, or the packets the game sent.
+extern "C" void PC_RenderTexUpload(void* p)
+{
+    const PcTexUpload& u = *static_cast<const PcTexUpload*>(p);
+    if (!gs::identity_uploads()) {
+        alignas(16) uint64_t head[12] = {
+            4ull | 1ull << 15 | 1ull << 60, 0xE, // GIF tag: 4 A+D, EOP
+            u.bitbltbuf, 0x50,                     // BITBLTBUF
+            0, 0x51,                               // TRXPOS
+            u.trxreg, 0x52,                        // TRXREG
+            0, 0x53,                               // TRXDIR: host -> local
+            static_cast<uint64_t>(u.qwc) | 1ull << 15 | 2ull << 58, 0, // GIF tag: IMAGE, EOP
+        };
+        gs::gif_path(2, head, 6);
+        if (u.qwc) {
+            gs::gif_path(2, u.data, u.qwc);
+        }
+        return;
+    }
+    gs_upload_by_identity(u.blt, u.data, u.qwc, u.bitbltbuf, u.trxreg);
 }
 
 extern "C" int PC_NativeRender(void)

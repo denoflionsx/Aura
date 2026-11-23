@@ -416,6 +416,34 @@ before going on with the whole conversion.
      scenarios, 1.8 million meshes (180,000 clipped, 240,000 clipper runs, 1,860 fans) without a
      difference. Native programs are checked per call the same way, and every register too (MAC and
      status for the shadows): 3.8 million program runs over the scenarios without a difference.
+   *Stage 3 plan (a renderer fed by records alone; 2026-11-23):* the GPU renderer without the GS
+   in front of it. The GS's register meanings stay (they are the game's vocabulary: blend modes,
+   tests, TEX0), held as plain state the records set; what goes is the packet parser and the model
+   of GS memory. The reference for the harness is the branch `modern-gs-reference` (the last
+   commit with the CPU rasterizer, paraLLEl-GS and the VU1 interpreter): its state traces are the
+   renderer's whatever draws, and its GPU renderer's frames are the screenshots' reference.
+   1. A census of what isn't a record (`IMOQ_PACKET_CENSUS=1`, `port/ps2/packet_census.cpp`):
+      every GIF packet by source (a record's executor, a native VU1 program, the game's own lists)
+      and kind (its tags, the registers its A+D writes, its primitive), per buffer swap at exit.
+      The event's, per swap: 430 strips from mesh records and 140 from native programs; 910
+      uploads by identity; from the game itself, the uploads of image groups and immediate loads,
+      the fog colour and scissor set around objects (38 and 27), the layers' environments
+      (FRAME, ZBUF, XYOFFSET, SCISSOR, the frame's clear), their effects on context 2 (sprites
+      sampling a frame buffer), and a few direct strips.
+   2. Every write into GS memory a record: texture uploads (the chunks' already; the image
+      groups and `sceGsExecLoadImage`), then the local copies.
+   3. The game's state packets as records: the draw environments and the clear, the fog colour
+      and scissor, the layers' effects (buffer sampling, reversal, raster noise), the direct
+      strips.
+   4. The native programs' inputs as records: skinned models (mc03), effects (DrawEff) and
+      shadows built from the game's data rather than from VIF unpacks into VU1 memory.
+   5. The renderer: the frame as records in display-list order; textures named by the upload
+      that holds them, frame and Z buffers by base, width and format as render targets; the
+      game's aliasing (offscreen buffers in the texture area, palettes beside them, Z drawn as
+      colour) resolved by a map of which upload or target holds each 256-byte block, without
+      contents.
+   6. The default; then the CPU rasterizer, paraLLEl-GS, the VU1 interpreter and the GS memory
+      model removed.
 6. **Native services.** Audio (the game's ADPCM and sequences) without the IOP/SPU2 model;
    movies decoded directly; native save files (PS2 saves imported); a file system over the disc
    or extracted assets; input actions.

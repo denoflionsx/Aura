@@ -5,6 +5,7 @@
 // SDK structs are handled as arrays of 64-bit register words at the offsets the
 // headers document, and the functions keep C linkage so the game links to them
 // whatever header it was compiled against.
+#include "ps2/packet_census.h"
 #include "ps2/gs.h"
 #include "ps2/game_hooks.h"
 #include "ps2/kernel.h"
@@ -317,6 +318,7 @@ int sceGsSwapDBuff(void* dbuff, int id)
 {
     g_swap_count++;
     ps2::perf::add(ps2::perf::counters().game_frames, 1);
+    ps2::census::frame();
     ps2::debug_save_poll();
     imoq_party_poll();
     imoq_appearance_poll();
@@ -404,10 +406,20 @@ int sceGsSetDefLoadImage(void* image, short dbp, short dbw, short dpsm, short x,
     return 6;
 }
 
+} // extern "C"
+void gs_upload_by_identity(const void* key, const void* data, unsigned int qwc, uint64_t bitbltbuf, uint64_t trxreg); // render_native.cpp
+extern "C" {
+
 int sceGsExecLoadImage(void* image, u128* src)
 {
     ps2::dma_wait_idle("ExecLoadImage");
     const u64* lp = static_cast<const u64*>(image);
+    // With the GPU renderer drawing alone, an upload to the rectangle's corner goes by identity, as
+    // the texture records do (the game loads fonts and images this way).
+    if (gs::identity_uploads() && lp[LoadImage::TRXPOS] == 0 && (lp[LoadImage::GIFTAG1] & 0x7fff) != 0) {
+        gs_upload_by_identity(src, src, static_cast<unsigned int>(lp[LoadImage::GIFTAG1] & 0x7fff), lp[LoadImage::BITBLTBUF], lp[LoadImage::TRXREG]);
+        return 0;
+    }
     // The setup packet and the IMAGE tag (6 quadwords), then the pixel data.
     gs::gif_transfer(lp, 6);
     gs::gif_transfer(src, lp[LoadImage::GIFTAG1] & 0x7fff);
