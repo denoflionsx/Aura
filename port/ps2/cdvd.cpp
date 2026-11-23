@@ -634,6 +634,65 @@ std::vector<CdvdEntry> cdvd_list(const char* dir)
     return out;
 }
 
+// ---- Texture packs (port/ps2/tex_replace.cpp, tex_dump.cpp) ----
+
+namespace {
+size_t g_base_layers = SIZE_MAX; // the layers below the mods (cdvd_mark_base), SIZE_MAX: not marked
+
+bool read_whole_locked(uint32_t lsn, uint32_t size, std::vector<uint8_t>* out)
+{
+    out->assign(static_cast<size_t>((static_cast<uint64_t>(size) + kSectorSize - 1) / kSectorSize) * kSectorSize, 0);
+    if (!out->empty() && !read_locked(lsn, static_cast<uint32_t>(out->size() / kSectorSize), out->data())) {
+        return false;
+    }
+    out->resize(size);
+    return true;
+}
+} // namespace
+
+void cdvd_mark_base()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_base_layers = g_layers.size();
+}
+
+bool cdvd_read_file(const std::string& rel, std::vector<uint8_t>* out)
+{
+    ps2::HostAllocScope host_alloc;
+    uint32_t lsn = 0, size = 0;
+    if (!cdvd_find(("\\" + rel).c_str(), &lsn, &size)) { // (the layers, then the disc: as the game finds it)
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return read_whole_locked(lsn, size, out);
+}
+
+std::vector<std::string> cdvd_mod_paths(const std::string& prefix)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::string want = lower_path(prefix);
+    std::set<std::string> out;
+    for (size_t i = std::min(g_base_layers, g_layers.size()); i < g_layers.size(); i++) {
+        const Layer& l = g_layers[i];
+        if (l.zip) {
+            for (const auto& e : l.zip->entries()) {
+                std::string k = lower_path(e.name);
+                if (k.rfind(want, 0) == 0 && !k.empty() && k.back() != '/') {
+                    out.insert(k);
+                }
+            }
+            continue;
+        }
+        for (const auto& [k, f] : l.files) {
+            if (k.rfind(want, 0) == 0) {
+                out.insert(k);
+            }
+        }
+    }
+    return std::vector<std::string>(out.begin(), out.end());
+}
+
 } // namespace ps2
 
 // ---- libcdvd ----

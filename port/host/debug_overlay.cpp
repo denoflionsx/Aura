@@ -610,6 +610,7 @@ void draw_mods()
             add(m.text, "text unit", "text units");
             add(m.streams, "cutscene file", "cutscene files");
             add(m.banks, "sound bank", "sound banks");
+            add(m.textures, "replacement texture", "replacement textures");
             add(m.files, "other file", "other files");
             ImGui::TextUnformatted(changes.empty() ? "-" : changes.c_str());
             ImGui::PopID();

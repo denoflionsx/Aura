@@ -154,6 +154,14 @@ endif()
 
 target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
 
+# Texture packs from a dump and an upscaler (tools/make_texture_pack.sh).
+if(TARGET imoq_miniz)
+    add_executable(imoq_texpack "${CMAKE_CURRENT_SOURCE_DIR}/tools/texpack/texpack.cpp")
+    target_link_libraries(imoq_texpack PRIVATE imoq_miniz Threads::Threads)
+    target_compile_options(imoq_texpack PRIVATE -Wall -Wextra)
+    target_link_options(imoq_texpack PRIVATE ${IMOQ_LINK_FLAGS})
+endif()
+
 # Movie decoder library: FFmpeg's MPEG-2 decoder (LGPL) behind the C API of port/mpeg/mpg_api.h,
 # built as imoq_mpeg.dll / libimoq_mpeg.so next to the executable and loaded at run time by
 # port/ps2/libmpeg.cpp. Needs FFmpeg built by tools/build_ffmpeg.sh; without it movies are skipped.

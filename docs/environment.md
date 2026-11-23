@@ -26,6 +26,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_PGS_SS` | `port/ps2/gs_parallel.cpp` | `--ss` (see building.md) |
 | `IMOQ_QUICK_START` | `port/game/quickstart.cpp` | `--quick-start` (see building.md) |
 | `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` |
+| `IMOQ_TEX_DUMP` | `port/ps2/tex_dump.cpp` | `--dump-textures` (see modernization.md) |
 | `IMOQ_TRACE` | `port/game/verify.cpp` | `--trace` |
 | `IMOQ_WARP` | `port/game/debug_tools.cpp` | `--warp-to` |
 | `IMOQ_WIDESCREEN` | `port/gs_parallel/gs_parallel.cpp`, `port/ps2/display_opts.cpp` | `--widescreen` (see building.md) |
@@ -161,6 +162,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_SYNC_WHY` | `port/ps2/gs.cpp` | (see modernization.md) |
 | `IMOQ_TEX_IDENTITY` | `port/ps2/gs.cpp` | (see modernization.md) |
 | `IMOQ_TEX_NO_RECHECK` | `port/ps2/gs.cpp` |  |
+| `IMOQ_TEX_REPLACE` | `port/ps2/tex_replace.cpp` | (see modernization.md) |
 | `IMOQ_TRACE_BIG` | `port/ps2/gs.cpp` | (see building.md) |
 | `IMOQ_TRACE_CLUT` | `port/ps2/gs_memory.cpp` | (see building.md) |
 | `IMOQ_TRACE_FOGCOL` | `port/ps2/gs.cpp` | (see building.md) |
@@ -211,6 +213,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_FAST` | `port/main.cpp` |  |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
 | `IMOQ_LOOK_DUMP` | `port/game/appearance.cpp` | IMOQ_LOOK_DUMP=1: its texture and palette as slot 9 (tools/look_dump.py). (see building.md) |
+| `IMOQ_SCENE_REPORT_AT` | `port/main.cpp` |  |
 | `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | in a frame between, logged with what's in it, the first time each tag is seen there. |
 | `IMOQ_SMESH_STILL` | `port/ps2/gs.cpp` | (experiment: the frame's own pose, no motion) |
 | `IMOQ_SMESH_TINT` | `port/ps2/gs.cpp` | (plain strips: paired yellow, unpaired blue) |

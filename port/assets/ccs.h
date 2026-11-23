@@ -143,7 +143,7 @@ std::vector<std::filesystem::path> unpack_from_game_data(const std::string& what
 struct ModEntry {
     std::string name, kind; // ("folder", "zip (packed files)", "zip (folder layout)")
     bool zip = false, enabled = true, loaded = false;
-    int members = 0, text = 0, streams = 0, banks = 0, files = 0;
+    int members = 0, text = 0, streams = 0, banks = 0, files = 0, textures = 0;
 };
 void mods_set_folder(const std::filesystem::path& dir);
 std::filesystem::path mods_folder();
@@ -153,5 +153,25 @@ bool mods_save(const std::vector<ModEntry>& mods);
 
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
+
+// A CCS file's chunks as the asset tools walk them (offset, kind, end; throws when one runs past
+// the end or bytes follow the last).
+struct CcsChunk {
+    size_t offset;
+    uint16_t kind;
+    size_t end;
+};
+std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data);
+
+// A CCS file's paletted textures (8- and 4-bit), for --dump-all-textures: the first level's indices
+// in memory order (as the game's texture cache decodes them: tex_dump.h keys them so), the palette
+// by index (A8B8G8R8, the GS's alpha 0-128), the texture's name in the file.
+struct CcsTexture {
+    std::string name;
+    int w = 0, h = 0, bits = 8;
+    std::vector<uint8_t> indices;
+    std::vector<uint32_t> palette;
+};
+std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data);
 
 } // namespace assets

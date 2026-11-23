@@ -2735,4 +2735,90 @@ Bytes ccs_pack(const fs::path& directory)
     return out;
 }
 
+// ---- A file's chunks (texture packs) ----
+
+std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data)
+{
+    std::vector<CcsChunk> out;
+    try {
+        for (const ChunkAt& c : walk(data)) {
+            if (c.end > data.size() || c.end < c.offset + 8) {
+                throw std::runtime_error("a chunk runs past the file's end");
+            }
+            out.push_back({ c.offset, c.kind, c.end });
+        }
+    }
+    catch (const StructError&) {
+        throw std::runtime_error("a chunk runs past the file's end");
+    }
+    catch (const ValueError& e) {
+        throw std::runtime_error(e.what());
+    }
+    size_t end = out.empty() ? 0 : out.back().end;
+    if (end != data.size()) {
+        throw std::runtime_error("bytes after the last chunk");
+    }
+    return out;
+}
+
+// ---- Every texture of a file (--dump-all-textures) ----
+
+std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data)
+{
+    std::vector<CcsTexture> out;
+    std::vector<CcsChunk> chunks = ccs_chunks(data);
+    std::vector<std::string> names;
+    std::map<uint32_t, size_t> palettes; // clut index -> chunk offset
+    for (const CcsChunk& c : chunks) {
+        if (c.kind == 0x0002) {
+            uint32_t files = u32(data, c.offset + 8), objects = u32(data, c.offset + 12);
+            size_t base = c.offset + 16 + static_cast<size_t>(files) * 32;
+            for (uint32_t i = 0; i < objects && base + (i + 1) * 32u <= c.end; i++) {
+                Bytes slot = slice(data, base + i * 32u, base + i * 32u + 32);
+                size_t z = std::find(slot.begin(), slot.end(), 0) - slot.begin();
+                names.push_back(latin1(slice(slot, 0, z)));
+            }
+        }
+        else if (c.kind == 0x0400) {
+            palettes[u32(data, c.offset + 8)] = c.offset;
+        }
+    }
+    for (const CcsChunk& c : chunks) {
+        if (c.kind != 0x0300) {
+            continue;
+        }
+        Bytes p = slice(data, c.offset + 8, c.end);
+        uint8_t psm = u8(p, 13), wlog = u8(p, 16), hlog = u8(p, 17);
+        uint32_t texture = u32(p, 0), clut = u32(p, 4), words = u32(p, 24);
+        if ((psm != 0x13 && psm != 0x14) || wlog > 10 || hlog > 10 || !palettes.count(clut)) {
+            continue;
+        }
+        CcsTexture t;
+        t.w = 1 << wlog;
+        t.h = 1 << hlog;
+        t.bits = psm == 0x13 ? 8 : 4;
+        size_t n = static_cast<size_t>(t.w) * t.h;
+        if (static_cast<size_t>(words) * 4 != (n * t.bits + 7) / 8 || 28 + static_cast<size_t>(words) * 4 > p.size()) {
+            continue;
+        }
+        // The indices in memory order (the order they're uploaded in: the game's texture cache
+        // decodes them so), not the asset tools' PNGs' (those are turned upright).
+        t.indices.resize(n);
+        for (size_t i = 0; i < n; i++) {
+            t.indices[i] = t.bits == 8 ? p[28 + i] : static_cast<uint8_t>((p[28 + (i >> 1)] >> (4 * (i & 1))) & 0xF);
+        }
+        // The palette by index, as stored (the game draws most textures with it; recolours and
+        // palette animations change it, not the key).
+        size_t at = palettes[clut];
+        uint32_t count = u32(data, at + 24);
+        t.palette.assign(256, 0);
+        for (uint32_t i = 0; i < count && i < 256 && at + 28 + (i + 1) * 4u <= data.size(); i++) {
+            t.palette[i] = u32(data, at + 28 + i * 4u);
+        }
+        t.name = texture < names.size() ? names[texture] : "#" + std::to_string(texture);
+        out.push_back(std::move(t));
+    }
+    return out;
+}
+
 } // namespace assets

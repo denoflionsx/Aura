@@ -13,7 +13,8 @@ layout(location = 0) out vec4 o_col;
 layout(set = 2, binding = 0) uniform sampler2D u_tex;
 
 layout(set = 3, binding = 0) uniform Draw {
-    ivec4 tex;    // width, height, TFX, flags: 1 TME, 2 TCC, 4 FST, 8 FGE, 16 bilinear, 32 IIP
+    ivec4 tex;    // width, height, TFX, flags: 1 TME, 2 TCC, 4 FST, 8 FGE, 16 bilinear, 32 IIP;
+                  // bits 8-11: mipmap levels (a texture pack's replacement: each half the one before)
     ivec4 wrap;   // WMS, WMT, MINU | MAXU << 16, MINV | MAXV << 16
     ivec4 test;   // ATE, ATST, AREF, which pixels: 0 all, 1 passing, 2 failing
     ivec4 outp;   // what alpha goes out: 0 the stored alpha (a | FBA), 1 the blend factor As/128,
@@ -52,12 +53,12 @@ int wrap_scaled(int c, int mode, int size, int mn, int mx, int s)
     return cw * s + f;
 }
 
-ivec4 texel(int x, int y)
+// The texel at (x, y) of mipmap level `level`, whose scale is s (texels per the game's texel).
+ivec4 texel(int x, int y, int s, int level)
 {
-    int s = max(int(u.fogcol.w), 1);
     x = wrap_scaled(x, u.wrap.x, u.tex.x, u.wrap.z & 0xffff, u.wrap.z >> 16, s);
     y = wrap_scaled(y, u.wrap.y, u.tex.y, u.wrap.w & 0xffff, u.wrap.w >> 16, s);
-    ivec4 t = ivec4(round(texelFetch(u_tex, ivec2(x, y), 0) * 255.0));
+    ivec4 t = ivec4(round(texelFetch(u_tex, ivec2(x, y), level) * 255.0));
     if ((u.outp.w & 1) != 0) {
         t.a = ((u.outp.w >> 16) != 0 && t.r == 0 && t.g == 0 && t.b == 0) ? 0 : ((u.outp.w >> 8) & 0xff);
     }
@@ -69,20 +70,21 @@ ivec4 lerp8(ivec4 a, ivec4 b, int f) // a + (b - a) * f / 256, as gs.cpp's lerp_
     return (a * (256 - f) + b * f) >> 8;
 }
 
-ivec4 sample_tex(float tu, float tv)
+// tu, tv: in the game's texels. level: the mipmap level (0 the texture's own).
+ivec4 sample_tex(float tu, float tv, int level)
 {
-    float s = max(u.fogcol.w, 1.0); // (texels at the texture's scale)
-    tu *= s;
-    tv *= s;
+    int s = max(int(u.fogcol.w), 1) >> level; // (texels at the level's scale)
+    tu *= float(s);
+    tv *= float(s);
     if ((u.tex.w & 16) == 0) {
         // (a coordinate interpolated to just under a whole texel, as a GPU may, still floors to it)
-        return texel(int(floor(tu + 1.0 / 512.0)), int(floor(tv + 1.0 / 512.0)));
+        return texel(int(floor(tu + 1.0 / 512.0)), int(floor(tv + 1.0 / 512.0)), s, level);
     }
     tu -= 0.5;
     tv -= 0.5;
     int iu = int(floor(tu)), iv = int(floor(tv));
     int au = int((tu - float(iu)) * 256.0), av = int((tv - float(iv)) * 256.0);
-    ivec4 t00 = texel(iu, iv), t10 = texel(iu + 1, iv), t01 = texel(iu, iv + 1), t11 = texel(iu + 1, iv + 1);
+    ivec4 t00 = texel(iu, iv, s, level), t10 = texel(iu + 1, iv, s, level), t01 = texel(iu, iv + 1, s, level), t11 = texel(iu + 1, iv + 1, s, level);
     return lerp8(lerp8(t00, t10, au), lerp8(t01, t11, au), av);
 }
 
@@ -117,7 +119,16 @@ void main()
             tu = v_tex.x / q * float(u.tex.x);
             tv = v_tex.y / q * float(u.tex.y);
         }
-        ivec4 t = sample_tex(tu, tv);
+        // A replacement's mipmap: the level whose texels a pixel spans about one of (the derivatives
+        // are taken here, in the draw-uniform branch).
+        int levels = (u.tex.w >> 8) & 15, level = 0;
+        if (levels > 1) {
+            vec2 st = vec2(tu, tv) * max(u.fogcol.w, 1.0);
+            vec2 dx = dFdx(st), dy = dFdy(st);
+            float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12));
+            level = clamp(int(floor(lod + 0.5)), 0, levels - 1);
+        }
+        ivec4 t = sample_tex(tu, tv, level);
         bool tcc = (u.tex.w & 2) != 0;
         int tfx = u.tex.z;
         ivec4 o;

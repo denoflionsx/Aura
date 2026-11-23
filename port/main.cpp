@@ -10,6 +10,7 @@
 #include <timeapi.h>
 #endif
 #include "ps2/kernel.h"
+#include "ps2/tex_dump.h"
 #include "ps2/clock.h"
 #include "ps2/vif.h"
 
@@ -77,6 +78,7 @@ struct Args {
     long frames = -1; // stop after N frames (automated runs)
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
+    std::string dump_all_textures; // every texture in the game data written there, then exit (--dump-all-textures)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
     std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
@@ -126,6 +128,11 @@ void usage(const char* exe)
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
+        "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
+        "                 --dump-textures writes them, and exit\n"
+        "  --dump-textures [DIR]  every paletted texture the game draws with, written once as an\n"
+        "                 indexed PNG named by its key, to DIR (default texture-dump beside the game;\n"
+        "                 the builtin and GPU renderers; $IMOQ_TEX_DUMP)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
         "                 ($IMOQ_HUD_SCALE)\n"
         "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
@@ -300,6 +307,24 @@ bool parse(int argc, char** argv, Args& args)
             setenv("IMOQ_INTERP", "1", 1);
 #endif
         }
+        else if (a == "--dump-all-textures") {
+            args.dump_all_textures = (std::filesystem::u8path(ps2::exe_dir()) / "texture-dump").u8string();
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                args.dump_all_textures = argv[++i];
+            }
+        }
+        else if (a == "--dump-textures") {
+            // Read by port/ps2/tex_dump.cpp; an optional folder may follow.
+            std::string dir = (std::filesystem::u8path(ps2::exe_dir()) / "texture-dump").u8string();
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                dir = argv[++i];
+            }
+#ifdef _WIN32
+            _putenv_s("IMOQ_TEX_DUMP", dir.c_str());
+#else
+            setenv("IMOQ_TEX_DUMP", dir.c_str(), 1);
+#endif
+        }
         else if (a == "--widescreen") {
             // Read by the game's projection (PC_WidescreenScale) and the host.
 #ifdef _WIN32
@@ -447,6 +472,69 @@ template <class F> int busy(const std::string& title, F work)
     }
     return result;
 }
+
+#ifdef IMOQ_HAVE_ASSETS
+// --dump-all-textures DIR: every paletted texture in DATA.BIN's CCS files as mounted (the base, the
+// mods), written as --dump-textures writes them (port/ps2/tex_dump.cpp: by key, which is the one
+// the game works out as it draws them), with each one's file and name in index.tsv. The count of
+// textures written (new ones: those there already are kept).
+int dump_all_textures(const std::filesystem::path& dir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::vector<std::pair<std::string, std::string>> members; // (category, name)
+    for (const ps2::CdvdEntry& c : ps2::cdvd_list("\\DATA")) {
+        if (c.dir) {
+            for (const ps2::CdvdEntry& e : ps2::cdvd_list(("\\DATA\\" + c.name).c_str())) {
+                if (!e.dir) {
+                    members.push_back({ c.name, e.name });
+                }
+            }
+        }
+    }
+    size_t i = 0, seen = 0, files = 0;
+    int written = 0;
+    std::set<uint64_t> keys;
+    for (const auto& [cat, name] : members) {
+        ps2::status_progress("Reading", ++i, members.size(), cat + "/" + name);
+        uint32_t lsn = 0, size = 0;
+        if (!ps2::cdvd_find(("\\DATA\\" + cat + "\\" + name + ";1").c_str(), &lsn, &size) || !size) {
+            continue;
+        }
+        std::vector<uint8_t> data(static_cast<size_t>((size + 2047) / 2048) * 2048);
+        if (!ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(data.size() / 2048), data.data())) {
+            continue;
+        }
+        data.resize(size);
+        try {
+            if (data.size() > 18 && data[0] == 0x1F && data[1] == 0x8B) {
+                data = assets::gunzip_bytes(data);
+            }
+            static const uint8_t magic[4] = { 0x01, 0x00, 0xCC, 0xCC };
+            if (data.size() < 4 || !std::equal(magic, magic + 4, data.begin())) {
+                continue;
+            }
+            files++;
+            for (const assets::CcsTexture& t : assets::ccs_textures(data)) {
+                seen++;
+                uint64_t k = gs::texdump::key(static_cast<uint32_t>(t.bits), static_cast<uint32_t>(t.w), static_cast<uint32_t>(t.h), t.indices.data());
+                if (keys.insert(k).second && gs::texdump::write_now(dir, k, static_cast<uint32_t>(t.w), static_cast<uint32_t>(t.h), static_cast<uint32_t>(t.bits),
+                                                 t.indices.data(), t.palette.data(), cat + "/" + name + " " + t.name)) {
+                    written++;
+                }
+            }
+        }
+        catch (const std::exception& e) {
+            ps2_log("[texdump] DATA/%s/%s: %s", cat.c_str(), name.c_str(), e.what());
+        }
+    }
+    ps2_log("[texdump] %zu textures in %zu files (%zu different): %d written to %s", seen, files, keys.size(), written,
+        std::filesystem::absolute(dir, ec).u8string().c_str());
+    return static_cast<int>(keys.size());
+}
+#endif
+
 
 } // namespace
 
@@ -673,6 +761,7 @@ int main(int argc, char** argv)
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
         }
     }
+    ps2::cdvd_mark_base(); // (what's mounted so far is the base: texture packs are the layers above it)
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
@@ -696,6 +785,13 @@ int main(int argc, char** argv)
             assets::cache_sweep();
             return 0;
         });
+    }
+#endif
+#ifdef IMOQ_HAVE_ASSETS
+    if (!args.dump_all_textures.empty()) {
+        int n = disc ? busy("Dumping every texture", [&] { return dump_all_textures(std::filesystem::u8path(args.dump_all_textures)); }) : 0;
+        host::shutdown();
+        return n > 0 ? 0 : 1;
     }
 #endif
 #ifdef IMOQ_BUILD_GAME

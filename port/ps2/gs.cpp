@@ -10,6 +10,8 @@
 #include "ps2/gs_internal.h"
 #include "ps2/gs_parallel.h"
 #include "ps2/gs_gpu.h"
+#include "ps2/tex_dump.h"
+#include "ps2/tex_replace.h"
 #include "ps2/gs_layout.h"
 #include "ps2/memory.h"
 #include "ps2/perf.h"
@@ -439,6 +441,12 @@ struct TexEntry {
     // writer of the texture (the game re-sends identical textures, see submit_upload).
     std::shared_ptr<std::vector<uint32_t>> upload_src;
     uint64_t decode_id = 0; // which decode rgba holds (unique per decode: the GPU renderer's texture key)
+    // A texture pack's replacement (tex_replace.h), for the GPU renderer: its colours under this
+    // entry's palette, their scale and id; rep_wait: its key's PNG was still being decoded.
+    std::shared_ptr<const std::vector<uint32_t>> hires;
+    int hires_scale = 1;
+    uint64_t hires_id = 0, rep_key = 0;
+    bool rep_wait = false;
 };
 TexEntry g_tex_cache[48];
 uint64_t g_decode_ids;
@@ -611,6 +619,9 @@ const uint32_t* texture_lookup(const Ctx& c)
                     g_tex_rechecks++;
                 }
             }
+            if (fresh && e.rep_wait && texrep::ready(e.rep_key)) {
+                fresh = false; // (its replacement is decoded now: decoded again to take it)
+            }
             if (fresh && vc && std::getenv("IMOQ_VUP_CHECK")) {
                 vup_check(c, w, h, e.rgba.data(), "found");
             }
@@ -715,6 +726,57 @@ const uint32_t* texture_lookup(const Ctx& c)
     }
     g_tex_decodes++;
     ps2::perf::add(ps2::perf::counters().tex_decodes, 1);
+    // --dump-textures (tex_dump.cpp) and texture packs (tex_replace.cpp): the texture's indices (an
+    // identity palette's decode), its key and the palette it's drawn with; not what the GPU drew
+    // (an offscreen effect read as a texture), nor what queued drawing is still writing.
+    e.hires.reset();
+    e.hires_scale = 1;
+    e.hires_id = 0;
+    e.rep_key = 0;
+    e.rep_wait = false;
+    static const bool replacing = gpu::active() && texrep::active();
+    if ((texdump::enabled() || replacing) && !deferred) {
+        BlockSet blocks;
+        rect_blocks(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, blocks);
+        if (!(blocks & g_gpu_blocks).any()) {
+            static const auto identity = [] {
+                std::array<uint32_t, 256> a {};
+                for (uint32_t i = 0; i < 256; i++) {
+                    a[i] = i;
+                }
+                return a;
+            }();
+            thread_local std::vector<uint32_t> raw;
+            raw.resize(static_cast<size_t>(w) * h);
+            if (from_upload) {
+                decode_from_upload(*from_upload, c.tpsm, w, h, (c.tpsm == PSMT8 || c.tpsm == PSMT8H) ? 0xff : 0xf, identity.data(), raw.data());
+            }
+            else {
+                decode_texture_with(c.tex0, c.texa, w, h, identity.data(), raw.data());
+            }
+            uint32_t palette[256];
+            texture_palette(c.tex0, c.texa, palette);
+            if (texdump::enabled()) {
+                texdump::note(c.tpsm, c.tbp, static_cast<uint32_t>(bits(c.tex0, 37, 14)), w, h, raw.data(), palette);
+            }
+            if (replacing) {
+                uint32_t depth = c.tpsm == PSMT8 || c.tpsm == PSMT8H ? 8 : 4;
+                thread_local std::vector<uint8_t> idx;
+                idx.resize(raw.size());
+                for (size_t i = 0; i < raw.size(); i++) {
+                    idx[i] = static_cast<uint8_t>(raw[i] & (depth == 8 ? 0xFF : 0x0F));
+                }
+                e.rep_key = texdump::key(depth, w, h, idx.data());
+                int scale = 1;
+                uint64_t id = 0;
+                e.hires = texrep::lookup(e.rep_key, w, h, depth, idx.data(), palette, &scale, &id, &e.rep_wait);
+                if (e.hires) {
+                    e.hires_scale = scale;
+                    e.hires_id = id;
+                }
+            }
+        }
+    }
     // IMOQ_DUMP_TEX=N writes the first N decoded 8-bit textures as tex_<tbp>_<cbp>.ppm.
     static long dump_left = std::getenv("IMOQ_DUMP_TEX") ? std::atol(std::getenv("IMOQ_DUMP_TEX")) : 0;
     if (dump_left > 0 && c.tpsm == PSMT8 && w >= 128) {
@@ -2538,6 +2600,12 @@ void gpu_state(const Ctx& c, gpu::State& s)
                 wait_batch(c.tex_batch);
             }
             s.texels = c.tex;
+            if (c.tex_entry >= 0 && g_tex_cache[c.tex_entry].hires) { // (a texture pack's, drawn at its scale)
+                const TexEntry& te = g_tex_cache[c.tex_entry];
+                s.hires = te.hires;
+                s.hires_scale = te.hires_scale;
+                s.hires_id = te.hires_id;
+            }
         }
         else if (gpu::samples_target(s)) {
             s.from_target = true; // (the GPU reads it from its targets)

@@ -72,7 +72,7 @@ void folder_edits(const fs::path& dir, Edits* edits)
 // Whether an archive holds a folder's layout (editable files) rather than packed ones.
 bool editable_archive(const ps2::ZipReader& zip, std::string* prefix)
 {
-    static const std::set<std::string> TOP = { "data", "stream", "text", "pss", "voice", "voice_e", "modules", "slus_202.67", "system.cnf" };
+    static const std::set<std::string> TOP = { "data", "stream", "text", "pss", "voice", "voice_e", "modules", "slus_202.67", "system.cnf", "textures" };
     // One folder holding everything (a mod folder zipped as itself): its contents are the mod.
     std::string first;
     bool common = true;
@@ -599,6 +599,9 @@ void count_paths(const std::vector<std::string>& paths, ModEntry* m)
         }
         else if (l.rfind("stream/", 0) == 0 && std::count(l.begin(), l.end(), '/') >= 3) {
             streams.insert(part(3));
+        }
+        else if (l.rfind("textures/", 0) == 0 && l.size() > 13 && l.compare(l.size() - 4, 4, ".png") == 0) {
+            m->textures++; // (a texture pack's replacement, port/ps2/tex_replace.cpp)
         }
         else if (l.rfind("data/snddata/", 0) == 0 && std::count(l.begin(), l.end(), '/') >= 3) {
             banks.insert(part(3));

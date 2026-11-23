@@ -222,6 +222,8 @@ struct Texture {
     SDL_GPUTexture* tex = nullptr;
     int w = 0, h = 0;
     uint64_t last_frame = 0;
+    int scale = 1;  // a texture pack's replacement: texels per the game's texel (sampled at this scale)
+    int levels = 1; // ... and its mipmaps: each half the one before, down to the game's size
 };
 
 struct Target {
@@ -271,6 +273,7 @@ struct Draw {
 struct Upload {
     Texture* tex;
     std::vector<uint32_t> data;
+    int level = 0, w = 0, h = 0; // a mipmap level's (0: the texture's own size)
 };
 
 // Consecutive primitives with the same state make one batch, each of whose passes (the alpha
@@ -508,7 +511,7 @@ uint32_t blend_mode(uint32_t a, uint32_t b, uint32_t d)
 
 // ---- resources ----
 
-SDL_GPUTexture* make_texture(int w, int h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage)
+SDL_GPUTexture* make_texture(int w, int h, SDL_GPUTextureFormat fmt, SDL_GPUTextureUsageFlags usage, int levels = 1)
 {
     SDL_GPUTextureCreateInfo ti {};
     ti.type = SDL_GPU_TEXTURETYPE_2D;
@@ -517,7 +520,7 @@ SDL_GPUTexture* make_texture(int w, int h, SDL_GPUTextureFormat fmt, SDL_GPUText
     ti.width = static_cast<Uint32>(w);
     ti.height = static_cast<Uint32>(h);
     ti.layer_count_or_depth = 1;
-    ti.num_levels = 1;
+    ti.num_levels = static_cast<Uint32>(std::max(levels, 1));
     ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
     SDL_GPUTexture* t = SDL_CreateGPUTexture(g_dev, &ti);
     if (!t) {
@@ -1161,6 +1164,57 @@ Texture* texture(const uint32_t* texels, int w, int h, uint64_t* hash_out)
     return t.get();
 }
 
+// A texture pack's replacement (State::hires): kept by its id (its key and palette), not hashed.
+Texture* replacement_texture(const State& s, uint64_t* hash_out)
+{
+    int sc = std::max(s.hires_scale, 1), w = (1 << s.tw) * sc, h = (1 << s.th) * sc;
+    uint64_t key = s.hires_id ^ 0x5eed5eed00000000ull;
+    *hash_out = key;
+    std::unique_ptr<Texture>& t = g_textures[key];
+    if (!t) {
+        t = std::make_unique<Texture>();
+        t->w = w;
+        t->h = h;
+        t->scale = sc;
+        // Mipmaps (the shader picks one by the texels a pixel spans): halved while the scale halves
+        // evenly, down to the game's own size (whose texture never had any: the GS's aren't modelled).
+        int levels = 1;
+        for (int k = sc; k % 2 == 0; k /= 2) {
+            levels++;
+        }
+        t->levels = levels;
+        t->tex = make_texture(w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, levels);
+        std::vector<uint32_t> level(s.hires->begin(), s.hires->end());
+        int lw = w, lh = h;
+        for (int l = 0; l < levels; l++) {
+            if (l) {
+                // A 2x2 box: each channel (the GS's alpha 0-128 too) averaged, rounded.
+                int nw = lw / 2, nh = lh / 2;
+                std::vector<uint32_t> next(static_cast<size_t>(nw) * nh);
+                for (int y = 0; y < nh; y++) {
+                    for (int x = 0; x < nw; x++) {
+                        const uint32_t* a = &level[static_cast<size_t>(y * 2) * lw + x * 2];
+                        const uint32_t* b = a + lw;
+                        uint32_t o = 0;
+                        for (int c = 0; c < 32; c += 8) {
+                            uint32_t sum = ((a[0] >> c) & 0xff) + ((a[1] >> c) & 0xff) + ((b[0] >> c) & 0xff) + ((b[1] >> c) & 0xff);
+                            o |= ((sum + 2) / 4) << c;
+                        }
+                        next[static_cast<size_t>(y) * nw + x] = o;
+                    }
+                }
+                level.swap(next);
+                lw = nw;
+                lh = nh;
+            }
+            g_uploads.push_back({ t.get(), level, l, lw, lh });
+        }
+        g_tex_uploads++;
+    }
+    t->last_frame = g_frame;
+    return t.get();
+}
+
 // ---- drawing ----
 
 GpuVertex vertex(const State& s, const Vtx& v, const Vtx& color_from, float zscale)
@@ -1540,15 +1594,17 @@ void flush()
     }
     off = vbytes;
     for (const Upload& up : g_uploads) {
+        int uw = up.w ? up.w : up.tex->w, uh = up.h ? up.h : up.tex->h;
         SDL_GPUTextureTransferInfo src {};
         src.transfer_buffer = g_up;
         src.offset = off;
-        src.pixels_per_row = static_cast<Uint32>(up.tex->w);
-        src.rows_per_layer = static_cast<Uint32>(up.tex->h);
+        src.pixels_per_row = static_cast<Uint32>(uw);
+        src.rows_per_layer = static_cast<Uint32>(uh);
         SDL_GPUTextureRegion dst {};
         dst.texture = up.tex->tex;
-        dst.w = static_cast<Uint32>(up.tex->w);
-        dst.h = static_cast<Uint32>(up.tex->h);
+        dst.mip_level = static_cast<Uint32>(up.level);
+        dst.w = static_cast<Uint32>(uw);
+        dst.h = static_cast<Uint32>(uh);
         dst.d = 1;
         SDL_UploadToGPUTexture(cp, &src, &dst, false);
         off += static_cast<uint32_t>(up.data.size() * 4);
@@ -2676,13 +2732,18 @@ void prims(const State& s, int type, const Vtx* v, size_t count)
     }
     else if (s.tme && s.texels) {
         uint64_t hash = 0;
-        tex = texture(s.texels, 1 << s.tw, 1 << s.th, &hash);
+        bool hires = s.hires && s.hires->size() == static_cast<size_t>(1 << s.tw) * (1 << s.th) * s.hires_scale * s.hires_scale;
+        tex = hires ? replacement_texture(s, &hash) : texture(s.texels, 1 << s.tw, 1 << s.th, &hash);
         if (s.tex_key) {
             g_tex_names[s.tex_key] = hash;
         }
     }
     else if (s.tme) {
         u.tex[3] &= ~1;
+    }
+    if (tex && !src && tex->scale > 1) {
+        u.fogcol[3] = static_cast<float>(tex->scale); // (a texture pack's: sampled at its scale)
+        u.tex[3] |= std::min(tex->levels, 15) << 8;  // (and its mipmaps)
     }
     u.wrap[0] = static_cast<int32_t>(s.wms);
     u.wrap[1] = static_cast<int32_t>(s.wmt);

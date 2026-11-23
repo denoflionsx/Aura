@@ -10,6 +10,8 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <vector>
 #include <mutex>
 #include <vector>
 
@@ -53,6 +55,11 @@ struct State {
     bool from_target;       // samples_target said yes: the GPU reads the texture from its targets
     uint64_t tex_key;       // names these texels (gs.cpp's decode), 0 when unnamed; texels may be
                             // null when has_texture(tex_key)
+    // A texture pack's replacement for the texels (tex_replace.h): (1 << tw) * hires_scale square
+    // texels, named hires_id; drawn in their place at that scale.
+    std::shared_ptr<const std::vector<uint32_t>> hires;
+    int hires_scale = 1;
+    uint64_t hires_id = 0;
 };
 
 // Whether the texels named `key` are on the GPU already (State::tex_key).
