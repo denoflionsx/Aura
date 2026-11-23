@@ -269,6 +269,16 @@ void mscal(Unit& u, uint32_t pc, bool cont)
             return;
         }
     }
+    if (u.index == 1) {
+        // A VU1 program still run by the microcode (none in the harness's scenarios: the bone-flag
+        // skinned models, mc04, would be): said once each, as it happens, so play finds them.
+        static bool said[2048];
+        uint32_t at = ((cont ? vu.tpc : pc) / 8) & 2047;
+        if (!said[at]) {
+            said[at] = true;
+            ps2_log("[vif] VU1 program 0x%04x runs on the microcode (no native version)", at * 8);
+        }
+    }
     vu::run(vu, cont ? vu.tpc : pc);
 }
 
