@@ -695,7 +695,20 @@ void update()
     // again after a hold).
     {
         static bool right_was;
+#ifdef _WIN32
+        // Windows: the button as the system has it. Leaving relative mode can leave SDL's own state
+        // with the right button down after it was let go, so the next press looked like no change
+        // and only the click after it turned the camera.
+        bool right = (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
+        if (right != ((mouse_buttons & SDL_BUTTON_RMASK) != 0)) {
+            static int said;
+            if (said++ < 5) {
+                ps2_log("[input] mouse camera: the right button is %s, though SDL has it %s", right ? "down" : "up", right ? "up" : "down");
+            }
+        }
+#else
         bool right = (mouse_buttons & SDL_BUTTON_RMASK) != 0;
+#endif
         if (g_bind.mouse_camera && g_bind.mouse_hold) {
             if (right && !right_was) {
                 if (!capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
