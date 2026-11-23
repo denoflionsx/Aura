@@ -461,6 +461,15 @@ before going on with the whole conversion.
       (decoding such mixes from it is simplest and exact); what goes is everything that brings the
       GPU's drawing back into memory: read-backs, mixed pages, patching, and the targets loaded
       from memory the GPU drew.
+   5c. *A target's own mixed pages kept (built):* the GPU's read-backs into memory are counted by
+      cause at exit (`[gpu] pages read back into memory for ...`). In the event 2,380 of 2,508
+      were one: a palette uploaded into an offscreen buffer's page beside what it drew, which on
+      its next draw the buffer read back, merged in memory and loaded again, to keep its copy
+      whole. Palettes are read from their uploads now (5b), so the buffer keeps drawing on what it
+      holds; the page stays mixed, so a later read-back still merges the upload's words
+      (`IMOQ_GPU_MIXED_RELOAD=1`: as before). The event: 128 pages read back (2,508), 1,766 target
+      loads from memory, each a wait for the GPU (4,146); its state and every screenshot the same
+      as the reference's on a real GPU (Windows), and the harness's three the same.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.

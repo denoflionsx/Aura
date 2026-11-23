@@ -350,6 +350,7 @@ std::atomic<uint64_t> g_page_copies;       // pages a target took from another t
 std::atomic<uint64_t> g_pages_overwritten; // pages a primitive replaced whole, not loaded
 std::atomic<uint64_t> g_pages_patched;     // pages an upload wrote part of, merged later if at all
 std::atomic<uint64_t> g_pages_synced;      // pages read back into GS memory
+uint64_t g_mixed_kept; // a target's own mixed pages kept as they are (ensure)
 std::atomic<uint64_t> g_page_converts;     // target pages converted from a depth target's Z
 // GPU work (debugging: IMOQ_GPU_WORK): render passes, draw calls, pixels copied, converted, rasterized (at 1x), bytes moved
 std::atomic<uint64_t> g_passes, g_draw_calls, g_copy_px, g_conv_px, g_fill_px, g_up_bytes, g_down_bytes;
@@ -724,7 +725,7 @@ void replay_touch(Depth* d)
 }
 
 bool same_pages(uint32_t a, uint32_t b);
-void sync_pages(const std::vector<uint32_t>& pages);
+void sync_pages(const std::vector<uint32_t>& pages, const char* why);
 
 Target* target(uint32_t bp, uint32_t bw, uint32_t psm)
 {
@@ -740,7 +741,7 @@ Target* target(uint32_t bp, uint32_t bw, uint32_t psm)
                 owned.push_back(pg);
             }
         }
-        sync_pages(owned);
+        sync_pages(owned, "a target drawn in another format");
         for (uint32_t pg : owned) {
             g_page_owner[pg] = nullptr;
             g_page_mixed[pg] = false;
@@ -797,7 +798,8 @@ double z_scale(uint32_t zpsm);
 
 // GS memory brought up to date for these pages: the ones a target or a depth target wrote last
 // are read back from the GPU (a wait for it) and stored in GS memory's layout.
-void sync_pages(const std::vector<uint32_t>& pages)
+std::map<std::string, uint64_t> g_sync_reasons; // pages read back into memory, by why (dump_stats)
+void sync_pages(const std::vector<uint32_t>& pages, const char* why)
 {
     Timed timed_(3);
     struct Item {
@@ -813,6 +815,7 @@ void sync_pages(const std::vector<uint32_t>& pages)
             continue;
         }
         Item it { pg, g_page_owner[pg], g_page_depth[pg], {} };
+        g_sync_reasons[std::string(why) + (it.t && it.t->tex && (page_current(*it.t, pg) || g_page_mixed[pg]) ? ", from a target" : it.d && it.d->tex && !it.d->stale ? ", from a depth target" : ", nothing to read")]++;
         if (it.t && it.t->tex && (page_current(*it.t, pg) || g_page_mixed[pg])) {
             uint32_t n = (pg + kGsPages - it.t->bp / 32 % kGsPages) % kGsPages, bw = std::max(it.t->bw, 1u), ph = page_rows(it.t->psm);
             it.r = { static_cast<int>(n % bw * 64), static_cast<int>(n / bw * ph), 64, static_cast<int>(ph) };
@@ -923,6 +926,19 @@ void ensure(Target* t, int y0, int y1)
                 continue;
             }
             Target* o = g_page_owner[pg];
+            static const bool reload_mixed = [] {
+                const char* e = std::getenv("IMOQ_GPU_MIXED_RELOAD"); // IMOQ_GPU_MIXED_RELOAD=1: a target reloads its pages an upload wrote part of (merged in memory)
+                return e && *e == '1';
+            }();
+            if (o == t && g_page_mixed[pg] && !reload_mixed) {
+                // An upload wrote part of the target's own page (a palette beside an offscreen
+                // buffer): the target keeps drawing on what it holds. The upload's words stay in
+                // memory and its data (what reads them uses: gs.cpp's held_cover), and the page
+                // stays mixed, so a read-back still merges them.
+                t->seen[n] = g_page_gen[pg];
+                g_mixed_kept++;
+                continue;
+            }
             if (o && o != t && o->tex && same_pages(o->psm, t->psm) && page_current(*o, pg)) {
                 uint32_t no = (pg + kGsPages - o->bp / 32 % kGsPages) % kGsPages;
                 uint32_t obw = std::max(o->bw, 1u);
@@ -975,7 +991,7 @@ void ensure(Target* t, int y0, int y1)
         for (size_t n : from_memory) {
             pgs.push_back(target_page(*t, n));
         }
-        sync_pages(pgs); // (Z a depth target wrote, which memory lacks)
+        sync_pages(pgs, "a target loading pages from memory"); // (Z a depth target wrote, which memory lacks)
     }
     flush();
     std::vector<uint32_t> px(static_cast<size_t>(64) * ph);
@@ -1115,7 +1131,7 @@ Depth* depth(uint32_t zbp, uint32_t bw, uint32_t zpsm)
             for (uint32_t n = 0; n < std::max(bw, 1u) * (kTargetHeight / ph); n++) {
                 pgs.push_back(zbp / 32 + n);
             }
-            sync_pages(pgs); // (what the GPU drew there, which memory lacks)
+            sync_pages(pgs, "a depth target loading what the GPU drew"); // (what the GPU drew there, which memory lacks)
         }
         flush();
         d->loaded = true;
@@ -1966,7 +1982,7 @@ void evict_idle()
     if (!owned.empty() && !g_store) {
         return; // (nowhere to keep what they hold)
     }
-    sync_pages(owned);
+    sync_pages(owned, "idle targets evicted");
     for (uint32_t pg : owned) {
         if (idle.count(g_page_owner[pg])) {
             g_page_owner[pg] = nullptr;
@@ -2565,7 +2581,7 @@ bool memory_stale(uint32_t page)
 void sync_memory(const std::vector<uint32_t>& pages)
 {
     ps2::HostAllocScope host_alloc;
-    sync_pages(pages);
+    sync_pages(pages, "a read from memory (gs.cpp)");
 }
 
 int page_patch(uint32_t page)
@@ -2891,6 +2907,10 @@ void dump_stats()
     }
     if (!g_active) {
         return;
+    }
+    ps2_log("[gpu] targets' own pages an upload wrote part of, kept: %llu", static_cast<unsigned long long>(g_mixed_kept));
+    for (const auto& [k, n] : g_sync_reasons) {
+        ps2_log("[gpu] pages read back into memory for %s: %llu", k.c_str(), static_cast<unsigned long long>(n));
     }
     ps2_log("[gpu] %llu primitives, %llu flushes, %llu texture uploads (%zu kept), %llu target pages from memory, %llu from other targets, %llu overwritten, %llu patched, %llu pages read back into memory, %llu converted from Z, %llu depth loads, %llu depth conversions, %llu target snapshots, %zu pipelines",
         static_cast<unsigned long long>(g_prims), static_cast<unsigned long long>(g_flushes), static_cast<unsigned long long>(g_tex_uploads), g_textures.size(),
