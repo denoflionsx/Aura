@@ -166,6 +166,11 @@ def package(platform, args, version, commit, built):
         symbols.mkdir(parents=True, exist_ok=True)
         shutil.copy2(build / "imoq.debug", symbols)
 
+    if windows and (server_build / "imoq.debug").is_file():
+        symbols = (args.symbols or out) / (name + "-symbols") / "server"
+        symbols.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(server_build / "imoq.debug", symbols)
+
     for binary in [*binaries, server]:
         check_binary(binary, platform)
     with tempfile.TemporaryDirectory(dir=out) as temp:
