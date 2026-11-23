@@ -1703,10 +1703,15 @@ void PC_NetEnemyShield(ccEnemy* e, int kind)
     }
 }
 
+extern "C" int PC_ServerPeerOf(void* c); // server_world.cpp
+
 // enemy.cpp (ccEnemy::actions, as its death ends): the leader's enemy e has died and given out its
 // experience; each member here gets theirs from its own game, as for its own kill.
 void PC_NetEnemyKilled(ccEnemy* e)
 {
+    if (imoq_server_role() == 2) { // an instance's scripts hear of it (on("kill"): the last to hit it, if a player)
+        imoq_script_kill(e->eneId, PC_ServerPeerOf(e->affectPerson), e->pos);
+    }
     if (!imoq_online_active() || !shared() || !imoq_field_owning() || !in_field()) {
         return;
     }

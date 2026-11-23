@@ -260,4 +260,23 @@ key file. The sketch:
    on "Browse", its visits counted in `player.data` across server restarts.
    Then a detour: **server-side saves** (above), on the same storage.
 5. **Instances**: field and room events, `spawn_enemy`, `on_kill`.
+   *Built.* Every server's scripts get `on("join", fn(player))` (a player's first look, with their
+   character's name), `on("leave", fn(player))` (their `player.data` saved then) and
+   `on("enter", fn(player, place))` when a player's game says it's somewhere new (an instance hears
+   only of arrivals at its own place). A place is `{ kind = "town" | "field" | "dungeon", area,
+   town (towns), zone (fields and dungeons: the keywords' seed, an event field's -number), floor,
+   block (dungeons), server }`. An instance's `server.place()` is the place the hub gave it (nil
+   elsewhere), and `on("place", fn(place))` runs when it gets one. `server.enemy_kinds()` lists the
+   enemy kinds its place has loaded (`enemyTbl` indexes; empty until its scene is up: ask in
+   `enter`), the only ones `spawn_enemy{ kind = N, pos = {x, y, z} }` can make (set on the ground
+   there, 64 a place, an error for others; only an instance's, at its place); the instance
+   simulates them like its field's own and players' games mirror them the same way.
+   `on("kill", fn(kind, player or nil, pos))` runs when an enemy dies on the instance (the player
+   is the last to hit it, if a player's proxy). `player:position()` gives x, y, z where their game
+   last said. A dedicated server no longer runs the hotbar (it crashed on an enemy being made).
+   Tested: `--scripts-selftest` (53 checks); a hub with instances and a player warping to area 17,
+   the instance's script hearing its place and the player's arrival and making two Razine beside
+   them, which went for the player's proxy. Not yet seen live: a kill through `on("kill")` and the
+   client mirroring a script's enemy, since the only test save is in event 14 on area 17, where
+   the player's game was sent none of the instance's enemies (its own included).
 6. **Assets of a server's own** through the shared looks pipeline.

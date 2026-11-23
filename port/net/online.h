@@ -188,6 +188,17 @@ struct Dialog {
 };
 void dialog_send(int peer, uint16_t ask, uint16_t npc, const std::string& name, const std::string& text, const std::vector<std::string>& choices);
 bool take_talk(int* peer, uint16_t* npc);
+// A dedicated server's scripts' session events: a player joined (kind 0: their first look, with
+// their character's name), left (1), or arrived somewhere (2: place = area (0 town, 1 field, 2
+// dungeon), town (in towns, else -1), zone, floor, block; server, the game's).
+struct ScriptEvent {
+    int kind = 0;
+    int peer = -1;
+    std::string name;
+    int place[5] = { -1, -1, -1, -1, -1 };
+    int server = 0;
+};
+bool take_script_event(ScriptEvent* out);
 bool take_dialog_answer(int* peer, uint16_t* ask, int* choice);
 bool player_place(int peer, std::string* name, int* area, int* town, float* pos);
 void npc_talk(int avatar_peer);

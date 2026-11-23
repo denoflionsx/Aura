@@ -75,6 +75,9 @@ int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n);
 int imoq_character_state(void);
 void imoq_online_leave(void); /* the session left (its pump stopped), as at exit */
 void imoq_sleep_ms(int ms);
+/* An instance's scripts (net/scripts.cpp): an enemy of a kind died at pos, last hit by a player
+   (peer, -1 none); told at the scripts' next frame. */
+void imoq_script_kill(int kind, int peer, const float* pos);
 /* The server's copy of our character (its bytes into out, at most size): how many, 0 none. */
 int imoq_character_take(unsigned char* out, int size);
 int imoq_character_send(int first, const unsigned char* file, int size);

@@ -158,8 +158,11 @@ struct Remote {
     std::deque<Sample> samples; // oldest first
     uint32_t newest_ms = 0;
     std::chrono::steady_clock::time_point newest_arrival;
+    bool scripted = false;      // a dedicated server: its scripts were told they joined
+    int place[5] = { -1, -1, -1, -1, -1 }; // ... and the place they were last told of (area, town, zone, floor, block)
 };
 std::map<uint8_t, Remote> g_remotes;
+std::deque<online::ScriptEvent> g_script_events; // a dedicated server: players' joins, leaves and arrivals, for its scripts
 int g_server_peer = -1;                            // guest: the session's first dedicated server (its hub, usually), -1 none
 bool is_server_locked(int peer);
 
@@ -1898,6 +1901,14 @@ void on_message(const net::Event& e)
             r.name = r.info.name;
         }
         r.has_info = true;
+        if (g_config.dedicated && !r.scripted && !g_servers.count(e.peer) && r.info.name[0] && g_script_events.size() < 256) {
+            r.scripted = true; // (a player, with their character's name: the scripts' "join")
+            online::ScriptEvent ev;
+            ev.kind = 0;
+            ev.peer = e.peer;
+            ev.name = r.name;
+            g_script_events.push_back(ev);
+        }
         looks::set_body(e.peer, r.info.body);
     }
     else if (e.data[0] == kState && e.data.size() == sizeof(StateMsg)) {
@@ -1926,6 +1937,17 @@ void on_message(const net::Event& e)
         }
         r.newest_ms = m.time_ms;
         r.newest_arrival = std::chrono::steady_clock::now();
+        int place[5] = { s.state.area, s.state.area == 0 ? s.state.town : -1, s.state.zone, s.state.floor, s.state.block };
+        if (r.scripted && s.state.area >= 0 && std::memcmp(place, r.place, sizeof place) != 0 && g_script_events.size() < 256) {
+            std::memcpy(r.place, place, sizeof place); // (somewhere new: the scripts' "enter")
+            online::ScriptEvent ev;
+            ev.kind = 2;
+            ev.peer = e.peer;
+            ev.name = r.name;
+            std::memcpy(ev.place, place, sizeof place);
+            ev.server = s.state.server;
+            g_script_events.push_back(ev);
+        }
     }
 }
 
@@ -2339,6 +2361,13 @@ void pump()
                     if (g_invite_from == e.peer) {
                         g_invite_from = -1;
                     }
+                    if (g_config.dedicated && g_remotes.count(e.peer) && g_remotes[e.peer].scripted && g_script_events.size() < 256) {
+                        online::ScriptEvent ev;
+                        ev.kind = 1;
+                        ev.peer = e.peer;
+                        ev.name = g_remotes[e.peer].name;
+                        g_script_events.push_back(ev);
+                    }
                     g_remotes.erase(e.peer);
                     g_servers.erase(e.peer);
                     for (auto it = g_npcs_in.begin(); it != g_npcs_in.end();) {
@@ -2680,6 +2709,17 @@ void dialog_send(int peer, uint16_t ask, uint16_t npc, const std::string& name, 
         m.insert(m.end(), c.begin(), c.end());
     }
     g_session->send((uint8_t)peer, kPresenceChannel, m.data(), m.size(), true);
+}
+
+bool take_script_event(ScriptEvent* out)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_script_events.empty()) {
+        return false;
+    }
+    *out = g_script_events.front();
+    g_script_events.pop_front();
+    return true;
 }
 
 bool take_talk(int* peer, uint16_t* npc)

@@ -36,6 +36,9 @@ int selftest();
 // Where players' data (player.data) is kept: <dir>/players/<name>.json. Before start().
 void set_data_dir(const std::filesystem::path& dir);
 
+// An instance's enemy died (port/game/net_enemies.cpp): on("kill") at the next frame().
+void queue_kill(int kind, int peer, const float* pos);
+
 // Tests: where log lines go instead of the log (null: the log).
 void set_log_sink(std::function<void(const std::string&)> sink);
 

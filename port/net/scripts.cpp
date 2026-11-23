@@ -42,6 +42,8 @@ extern "C" {
 namespace fs = std::filesystem;
 
 extern "C" int PC_NetItemValid(int category, int id); // port/game/net_valid.cpp
+extern "C" int PC_ServerEnemyKinds(int* kinds, int max); // port/game/server_world.cpp
+extern "C" int PC_ServerSpawnEnemy(int kind, const float* pos);
 
 namespace scripts {
 
@@ -115,6 +117,17 @@ std::function<void(int, uint16_t, const std::string&, const std::vector<std::str
 std::function<void(const std::string&)> g_order_sink;
 fs::path g_data_dir; // players' data (milestone 4), set_data_dir
 
+// An instance's enemies that died (milestone 5), for the next frame's on("kill").
+struct Kill {
+    int kind, peer;
+    float pos[3];
+};
+std::vector<Kill> g_kills;
+// Tests: the instance's place and its loaded kinds, and where its spawns go, instead of the game's.
+bool g_test_place = false;
+int g_test_place_v[5];
+std::function<int(int, const float*)> g_spawn_sink;
+
 struct State {
     std::map<uint16_t, Npc> npcs;
     uint16_t next_npc = 1;
@@ -132,6 +145,8 @@ struct State {
     int next_timer = 1;
     std::map<std::string, int> data; // character name -> their player.data table, in the registry
     Clock::time_point saved;
+    int place[5] = { -9, -9, -9, -9, -9 }; // an instance: the place it was last told it runs (on("place"))
+    int spawned = 0;                        // ... and the enemies its scripts made there
 };
 State* g_state = nullptr;
 
@@ -1033,12 +1048,29 @@ void save_data(State& s)
     s.saved = Clock::now();
 }
 
+// player:position(): x, y, z where their game last said they were (nil before it has).
+int l_player_position(lua_State* L)
+{
+    int peer = player_peer(L, 1);
+    std::string name;
+    int area, town;
+    float pos[3];
+    if (!online::player_place(peer, &name, &area, &town, pos)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    for (float v : pos) {
+        lua_pushnumber(L, v);
+    }
+    return 3;
+}
+
 void open_items(lua_State* L)
 {
     luaL_getmetatable(L, "imoq.player");
     lua_newtable(L);
     static const luaL_Reg methods[] = { { "give_item", l_give_item }, { "take_item", l_take_item }, { "item_count", l_item_count },
-        { "has_item", l_has_item }, { nullptr, nullptr } };
+        { "has_item", l_has_item }, { "position", l_player_position }, { nullptr, nullptr } };
     luaL_setfuncs(L, methods, 0);
     lua_setfield(L, -2, "__index");
     lua_pop(L, 1);
@@ -1062,6 +1094,10 @@ void open_npcs(lua_State* L)
     lua_pop(L, 1);
     lua_register(L, "spawn_npc", l_spawn_npc);
 }
+
+int l_place(lua_State* L); // (milestone 5, below)
+int l_enemy_kinds(lua_State* L);
+int l_spawn_enemy(lua_State* L);
 
 void open_sandbox(State& s)
 {
@@ -1092,10 +1128,141 @@ void open_sandbox(State& s)
     lua_setfield(L, -2, "role");
     lua_pushcfunction(L, l_time);
     lua_setfield(L, -2, "time");
+    lua_pushcfunction(L, l_place);
+    lua_setfield(L, -2, "place");
+    lua_pushcfunction(L, l_enemy_kinds);
+    lua_setfield(L, -2, "enemy_kinds");
     lua_setglobal(L, "server");
+    lua_register(L, "spawn_enemy", l_spawn_enemy);
     open_npcs(L);
     open_dialog(L);
     open_items(L);
+}
+
+// A place as scripts see it: { area = 0 town / 1 field / 2 dungeon, kind = "town" / "field" /
+// "dungeon", town = (in towns), zone =, floor =, block =, server = }.
+void push_place(lua_State* L, const int* place, int server)
+{
+    lua_createtable(L, 0, 7);
+    static const char* kinds[] = { "town", "field", "dungeon" };
+    lua_pushinteger(L, place[0]);
+    lua_setfield(L, -2, "area");
+    lua_pushstring(L, place[0] >= 0 && place[0] <= 2 ? kinds[place[0]] : "?");
+    lua_setfield(L, -2, "kind");
+    if (place[0] == 0) {
+        lua_pushinteger(L, place[1]);
+        lua_setfield(L, -2, "town");
+    }
+    else {
+        lua_pushinteger(L, place[2]);
+        lua_setfield(L, -2, "zone");
+        if (place[0] == 2) {
+            lua_pushinteger(L, place[3]);
+            lua_setfield(L, -2, "floor");
+            lua_pushinteger(L, place[4]);
+            lua_setfield(L, -2, "block");
+        }
+    }
+    lua_pushinteger(L, server);
+    lua_setfield(L, -2, "server");
+}
+
+// Every handler of `event` with arguments (push: pushes them, its count returned), in order.
+void emit_with(State& s, const char* event, const std::function<int(lua_State*)>& push)
+{
+    std::vector<int> refs;
+    for (const auto& [ev, ref] : s.handlers) {
+        if (ev == event) {
+            refs.push_back(ref);
+        }
+    }
+    for (int ref : refs) {
+        lua_rawgeti(s.L, LUA_REGISTRYINDEX, ref);
+        int n = push(s.L);
+        call(s, n, 0, std::string("on(\"") + event + "\")");
+    }
+}
+
+// An instance's place (online::assigned) as { area, kind, zone, floor, block, server }; false
+// for a hub, a server on its own, or an instance with no place yet.
+bool instance_place(int* place, int* server)
+{
+    if (g_test_place) {
+        std::memcpy(place, g_test_place_v, sizeof g_test_place_v);
+        *server = 0;
+        return true;
+    }
+    int area, zone, floor, block, story;
+    if (online::server_role() != 2 || !online::assigned(&area, &zone, &floor, &block, server, &story)) {
+        return false;
+    }
+    int p[5] = { area, -1, zone, area == 2 ? floor : -1, area == 2 ? block : -1 };
+    std::memcpy(place, p, sizeof p);
+    return true;
+}
+
+// server.place(): the instance's field or room (a place table), nil elsewhere.
+int l_place(lua_State* L)
+{
+    int place[5], server;
+    if (!instance_place(place, &server)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    push_place(L, place, server);
+    return 1;
+}
+
+// server.enemy_kinds(): the enemy kinds the instance's place has loaded (enemyTbl indexes), the
+// only ones spawn_enemy can make; {} elsewhere.
+int l_enemy_kinds(lua_State* L)
+{
+    int kinds[0x130];
+    int n = g_test_place ? 2 : PC_ServerEnemyKinds(kinds, 0x130);
+    if (g_test_place) {
+        kinds[0] = 5;
+        kinds[1] = 9;
+    }
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        lua_pushinteger(L, kinds[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+constexpr int kMaxSpawned = 64; // a place's script enemies, at most
+
+// spawn_enemy{ kind = N, pos = {x, y, z} }: an enemy of a loaded kind in the instance's field or
+// room (set on the ground there), simulated by the instance and seen by its players. True if made.
+int l_spawn_enemy(lua_State* L)
+{
+    State& s = state_of(L);
+    if (s.role != "instance" && !g_test_place) {
+        return luaL_error(L, "spawn_enemy: enemies are an instance's (it runs a field)");
+    }
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "kind");
+    int isnum = 0;
+    int kind = static_cast<int>(lua_tointegerx(L, -1, &isnum));
+    lua_pop(L, 1);
+    if (!isnum) {
+        return luaL_error(L, "spawn_enemy: kind is an enemy kind's number (server.enemy_kinds())");
+    }
+    lua_getfield(L, 1, "pos");
+    float pos[3];
+    read_pos(L, lua_gettop(L), pos);
+    lua_pop(L, 1);
+    if (s.spawned >= kMaxSpawned) {
+        return luaL_error(L, "spawn_enemy: at most %d a place", kMaxSpawned);
+    }
+    int r = g_spawn_sink ? g_spawn_sink(kind, pos) : PC_ServerSpawnEnemy(kind, pos);
+    if (r < 0) {
+        return luaL_error(L, "spawn_enemy: kind %d isn't loaded in this place (server.enemy_kinds())", kind);
+    }
+    s.spawned += r > 0;
+    lua_pushboolean(L, r > 0);
+    return 1;
 }
 
 // Every handler of `event`, in order (each its own call: one's error doesn't stop the rest).
@@ -1206,6 +1373,19 @@ void set_data_dir(const fs::path& dir)
     g_data_dir = dir;
 }
 
+void queue_kill(int kind, int peer, const float* pos)
+{
+#ifdef IMOQ_HAVE_LUA
+    if (g_state && g_kills.size() < 256) {
+        g_kills.push_back({ kind, peer, { pos[0], pos[1], pos[2] } });
+    }
+#else
+    (void)kind;
+    (void)peer;
+    (void)pos;
+#endif
+}
+
 void start(const fs::path& dir, const std::string& role)
 {
 #ifdef IMOQ_HAVE_LUA
@@ -1292,6 +1472,64 @@ void frame()
             say("= " + out);
             lua_settop(s->L, top);
         }
+    }
+    // An instance's place: on("place", fn(place)) when it's given one (milestone 5).
+    int place[5], place_server;
+    bool placed = instance_place(place, &place_server);
+    if (placed && std::memcmp(place, s->place, sizeof place) != 0) {
+        std::memcpy(s->place, place, sizeof place);
+        s->spawned = 0;
+        emit_with(*s, "place", [&](lua_State* L) {
+            push_place(L, place, place_server);
+            return 1;
+        });
+    }
+    // Players joining, leaving and arriving somewhere (milestone 5; an instance hears only of
+    // arrivals at its own place).
+    online::ScriptEvent ev;
+    while (online::take_script_event(&ev)) {
+        static const char* names[] = { "join", "leave", "enter" };
+        if (ev.kind < 0 || ev.kind > 2) {
+            continue;
+        }
+        if (ev.kind == 2 && s->role == "instance"
+            && (!placed || ev.place[0] != place[0] || ev.place[2] != place[2] || ev.place[3] != place[3] || ev.place[4] != place[4])) {
+            continue;
+        }
+        emit_with(*s, names[ev.kind], [&](lua_State* L) {
+            push_player(L, ev.peer, ev.name);
+            if (ev.kind == 2) {
+                push_place(L, ev.place, ev.server);
+                return 2;
+            }
+            return 1;
+        });
+        if (ev.kind == 1) {
+            save_data(*s); // (what the scripts keep of them, written as they go)
+        }
+    }
+    // Enemies that died in an instance's place: on("kill", fn(kind, player or nil, pos)).
+    std::vector<Kill> kills;
+    kills.swap(g_kills);
+    for (const Kill& k : kills) {
+        emit_with(*s, "kill", [&](lua_State* L) {
+            lua_pushinteger(L, k.kind);
+            std::string name;
+            int area, town;
+            float at[3];
+            if (k.peer >= 0 && online::player_place(k.peer, &name, &area, &town, at)) {
+                push_player(L, k.peer, name);
+            }
+            else {
+                lua_pushnil(L);
+            }
+            lua_createtable(L, 3, 0);
+            for (int i = 0; i < 3; i++) {
+                lua_pushnumber(L, k.pos[i]);
+                lua_rawseti(L, -2, i + 1);
+            }
+            return 3;
+        });
     }
     // Talks to the NPCs and answers to their questions (milestone 3).
     int peer;
@@ -1450,6 +1688,17 @@ int selftest()
             log("visits", p.name, p.data.visits)
         end
     )");
+    write("18_instance.lua", R"(
+        on("place", function(pl) log("place", pl.kind, pl.zone) end)
+        on("kill", function(kind, p, pos) log("kill", kind, p and p.name or "nobody", pos[1]) end)
+        function spawn_test()
+            log("kinds", #server.enemy_kinds())
+            log("spawn", spawn_enemy{ kind = 5, pos = {1, 2, 3} })
+            log("spawn bad", pcall(spawn_enemy, { kind = 77, pos = {1, 2, 3} }))
+            log("where", server.place().kind)
+        end
+        log("no place", server.place())
+    )");
     write("30_broken.lua", "this is not lua");
     write("40_memory.lua", R"(
         every(0.05, function()
@@ -1467,7 +1716,7 @@ int selftest()
     check(logged("role\ttest"), "server.role() says the role");
     check(logged("load one") && logged("boom in load two") && logged("load three"), "every load handler runs, one's error logged and the rest still run");
     check(logged("30_broken.lua doesn't load"), "a script that doesn't parse is logged and left out");
-    check(logged("6 of 7 scripts loaded"), "the rest load");
+    check(logged("7 of 8 scripts loaded"), "the rest load");
     check(logged("npc\t1\tOld Wiseman\t100.0\t200.0\t0.0"), "spawn_npc gives a handle with its id, name and position");
     check(logged("bad body\tfalse") && logged("bad name\tfalse") && logged("bad town\tfalse") && logged("bad pos\tfalse"),
         "spawn_npc refuses a body, name, town or position it can't use");
@@ -1526,6 +1775,34 @@ int selftest()
         }
         g_dialog_sink = nullptr;
     }
+    {
+        check(logged("no place\tnil"), "server.place() is nil away from an instance");
+        std::vector<std::pair<int, float>> spawns;
+        g_test_place = true;
+        int pl[5] = { 1, -1, 123, -1, -1 };
+        std::memcpy(g_test_place_v, pl, sizeof pl);
+        g_spawn_sink = [&](int kind, const float* pos) {
+            spawns.emplace_back(kind, pos[2]);
+            return kind == 5 ? 1 : -1;
+        };
+        frame();
+        check(logged("place\tfield\t123"), "on(\"place\") hears the instance's place");
+        lua_getglobal(g_state->L, "spawn_test");
+        call(*g_state, 0, 0, "spawn_test");
+        check(logged("kinds\t2"), "server.enemy_kinds() lists the loaded kinds");
+        check(logged("spawn\ttrue") && spawns.size() == 2 && spawns[0].first == 5 && spawns[0].second == 3.0f, "spawn_enemy makes one at its position");
+        check(logged("spawn bad\tfalse") && logged("isn't loaded in this place"), "spawn_enemy refuses a kind that isn't loaded");
+        check(logged("where\tfield"), "server.place() says where the instance is");
+        float at[3] = { 4, 5, 6 };
+        queue_kill(9, -1, at);
+        frame();
+        check(logged("kill\t9\tnobody\t4.0"), "on(\"kill\") hears an enemy's death, its kind and where");
+        g_test_place = false;
+        g_spawn_sink = nullptr;
+        request_eval("select(2, pcall(spawn_enemy, { kind = 5, pos = {0, 0, 0} }))");
+        frame();
+        check(logged("enemies are an instance's"), "spawn_enemy is only an instance's");
+    }
     for (int i = 0; i < 12; i++) {
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
         frame();
@@ -1572,7 +1849,7 @@ int selftest()
     item_test("Odd/Name ..");
     check(logged("visits\tOdd/Name ..\t1"), "each character has their own data");
     check(logged("after reload\tnil"), "a reload starts from a new state (globals gone) and loads new scripts");
-    check(logged("7 of 8 scripts loaded"), "the reload loads them all again");
+    check(logged("8 of 9 scripts loaded"), "the reload loads them all again");
     check(online::npc_out_count() == 3, "a reload removes the scripts' NPCs before they make them again");
     stop();
     check(online::npc_out_count() == 0, "stopping removes them");
@@ -1597,4 +1874,16 @@ int selftest()
 extern "C" void imoq_scripts_frame()
 {
     scripts::frame();
+}
+
+extern "C" void imoq_script_kill(int kind, int peer, const float* pos)
+{
+#ifdef IMOQ_HAVE_LUA
+    ps2::HostAllocScope host;
+    scripts::queue_kill(kind, peer, pos);
+#else
+    (void)kind;
+    (void)peer;
+    (void)pos;
+#endif
 }

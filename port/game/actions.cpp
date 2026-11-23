@@ -396,10 +396,15 @@ void PC_ActionsSay(const char* text)
     say(text);
 }
 
+extern "C" int PC_ServerMode(void); // port/ps2/display_opts.cpp
+
 // body.cpp (PC_GameCtrlFrame), each frame of the game control thread (it sleeps while a menu is
 // open, so skills and items work this way only in the field's own play).
 void PC_ActionsFrame()
 {
+    if (PC_ServerMode()) {
+        return; // (a dedicated server's Kite has no player to offer skills to)
+    }
     if (g_watch > 0 && kite()) {
         static int last_id = -2, last_status = -2;
         ccSpcChar* k = (ccSpcChar*)kite();

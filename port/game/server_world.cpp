@@ -1029,6 +1029,70 @@ void PC_ServerWorldFrame()
     imoq_serve_place(run ? 1 : 0, h.area, h.zone, h.floor, h.block, h.story, peers, n);
 }
 
+// ---- Server scripting (docs/server-scripting.md, milestone 5): an instance's scripts ----
+
+// The player whose proxy c is (-1: none).
+extern "C" int PC_ServerPeerOf(void* c)
+{
+    Proxy* p = proxy_of((ccChar*)c);
+    return p ? p->peer : -1;
+}
+
+// Whether the instance is at the place it runs (its field or room loaded).
+static bool scripts_here()
+{
+    if (!game || !worldman || !g_entCtrl || imoq_server_role() != 2 || (game->area != 1 && game->area != 2) || game->request[0]) {
+        return false;
+    }
+    Place a, h = here();
+    return imoq_assigned(&a.area, &a.zone, &a.floor, &a.block, &a.server, &a.story) && same(a, h);
+}
+
+// Enemy kinds this place has loaded (an enemyTbl index each: only those can be made, here and in
+// the players' games), into kinds; their count.
+extern "C" int PC_ServerEnemyKinds(int* kinds, int max)
+{
+    int n = 0;
+    if (!scripts_here()) {
+        return 0;
+    }
+    for (int i = 0; i < 0x12F && n < max; i++) {
+        if (enemyTbl[i].entry.func && enemyTbl[i].entry.ccsc) {
+            kinds[n++] = i;
+        }
+    }
+    return n;
+}
+
+// A script's enemy: one of a loaded kind at pos (set on the ground), as IMOQ_SERVER_TEST_SPAWN
+// makes them; players' games mirror it like the field's own. 1 made, 0 not here, -1 not loaded.
+extern "C" int PC_ServerSpawnEnemy(int kind, const float* pos)
+{
+    if (!scripts_here()) {
+        return 0;
+    }
+    if (kind < 0 || kind >= 0x12F || !enemyTbl[kind].entry.func || !enemyTbl[kind].entry.ccsc) {
+        return -1;
+    }
+    ccEntryParam ep;
+    ep.type = 0;
+    ep.id = kind;
+    ep.area = g_entCtrl->area;
+    ep.areaNum = g_entCtrl->areaNum;
+    ep.floor = g_entCtrl->floor;
+    ep.block = g_entCtrl->block;
+    ep.entRoot = 2;
+    ep.land = 1;
+    ep.pos[0] = pos[0];
+    ep.pos[1] = pos[1];
+    ep.pos[2] = pos[2];
+    ep.pos[3] = 1.0f;
+    ep.param[0] = ep.param[1] = ep.param[2] = -1;
+    ccEntryObj* e = g_entCtrl->entryEnemy(&ep);
+    ps2_log("[server] a script made %s", e && e->base && e->base->name ? e->base->name : "nothing");
+    return e ? 1 : 0;
+}
+
 // net_presence.cpp (mother.cpp: a scene starts loading): an instance arriving at its assigned place
 // says so now, before the scene's events (milestone 6c): those of its load go to the players there,
 // whose own loads wait for them.
