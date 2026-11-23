@@ -438,6 +438,15 @@ before going on with the whole conversion.
       the game builds no local copies and never reads GS memory back (no `StoreImage`); the only
       image transfers left are the boot's clears of GS memory, sent before the GPU renderer
       starts, which a renderer starting from zeroed memory needn't have.
+   5a. *A census of memory reads (built):* each 256-byte block keeps its last upload (transfer and
+      write serial), and every read the GPU path still makes from GS memory is counted at exit by
+      what it finds there (`[gs] read from memory`): one upload in its own layout, inside one
+      upload, several uploads, the GPU's drawing, nothing written. The title, a town and the
+      event: no direct-colour texture is read from memory (they all come from targets); every
+      CLUT load reads one upload in its own layout (1.1 million in the event); CLUT textures
+      decoded from memory are one upload in its own layout (1.4 million: written in already, or
+      sent as packets) or span several (35,000); targets and depth loaded from memory number in
+      the hundreds to low thousands. None of the 8H/4HL/4HH, 16-bit or reinterpreted reads occur.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.

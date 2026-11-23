@@ -321,6 +321,26 @@ BlockSet g_gpu_blocks; // 256-byte blocks the GPU drew that memory may lack (the
 // upload of the same data to blocks still holding it is a repeat (upload_identity_now).
 uint32_t g_block_serial[kVramBytes / 256];
 uint32_t g_serial_next = 1;
+// Stage 3's census of memory reads (docs/modernization.md, milestone 5): each block's last upload
+// (its transfer and the serial it left), so a read from memory can say what it finds there: one
+// upload (in its own layout or not), several, the GPU's drawing, or nothing ever written.
+struct Held {
+    uint64_t bitblt = 0, pos = 0, reg = 0;
+    uint32_t serial = 0;
+};
+Held g_held[kVramBytes / 256];
+std::map<std::string, uint64_t> g_fallbacks; // what the GPU path read from memory, by kind
+void note_held(const std::vector<uint32_t>& blocks, uint64_t bitblt, uint64_t pos, uint64_t reg)
+{
+    for (uint32_t b : blocks) {
+        Held& h = g_held[b % (kVramBytes / 256)];
+        h.bitblt = bitblt;
+        h.pos = pos;
+        h.reg = reg;
+        h.serial = g_block_serial[b % (kVramBytes / 256)];
+    }
+}
+void note_fallback(const char* what, uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
 void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
 // Uploads by identity (upload_identity) not yet in memory: written before something reads them.
 void vmaterialize_blocks(const std::vector<uint32_t>& blocks);
@@ -567,6 +587,7 @@ const uint32_t* texture_lookup(const Ctx& c)
     if (!vc && gpu::active() && gpu::raster_off()) { // what the GPU drew where it lies, read back first
         static char why[64];
         std::snprintf(why, sizeof why, "CLUT texture psm %02x tbp %05x %ux%u", c.tpsm, c.tbp, w, h);
+        note_fallback("CLUT texture", c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
         g_sync_why = why;
         gpu_sync_rect(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
         g_sync_why = "other";
@@ -2427,10 +2448,10 @@ void gpu_sync(const PageSet& pages)
     }
     sync_pages(ps, true);
     gpu::sync_memory(stale);
+    g_sync_whys[g_sync_why] += stale.size(); // (dump_stats)
     static const bool why = std::getenv("IMOQ_SYNC_WHY") != nullptr;
     if (why) {
         // (every 5 s in the log: a played session never reaches dump_stats)
-        g_sync_whys[g_sync_why] += stale.size();
         static auto last = std::chrono::steady_clock::now();
         auto now = std::chrono::steady_clock::now();
         if (now - last >= std::chrono::seconds(5)) {
@@ -2498,8 +2519,72 @@ void gpu_sync_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x
     gpu_sync(pages);
 }
 
+// What a read from memory finds there (the census, note_held).
+void note_fallback(const char* what, uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
+{
+    if (!gpu::active() || !gpu::raster_off()) {
+        return;
+    }
+    thread_local std::vector<uint32_t> blocks;
+    rect_block_list(psm, bp, bw, x0, y0, x1, y1, blocks);
+    int uploads = 0, drawn = 0, zero = 0;
+    const Held* first = nullptr;
+    bool several = false;
+    for (uint32_t b : blocks) {
+        uint32_t s = g_block_serial[b % kBlocks];
+        const Held& h = g_held[b % kBlocks];
+        if (!s) {
+            zero++;
+        }
+        else if (h.serial == s) {
+            uploads++;
+            if (!first) {
+                first = &h;
+            }
+            else if (h.serial != first->serial) {
+                several = true;
+            }
+        }
+        else {
+            drawn++;
+        }
+    }
+    const char* kind;
+    if (drawn) {
+        kind = uploads || zero ? "drawn by the GPU in part" : "drawn by the GPU";
+    }
+    else if (zero) {
+        kind = uploads ? "uploaded in part, the rest never written" : "never written";
+    }
+    else if (several) {
+        kind = "several uploads";
+    }
+    else if (!first) {
+        kind = "nothing";
+    }
+    else {
+        uint32_t upsm = static_cast<uint32_t>(bits(first->bitblt, 56, 6)), ubp = static_cast<uint32_t>(bits(first->bitblt, 32, 14));
+        uint32_t ubw = static_cast<uint32_t>(bits(first->bitblt, 48, 6));
+        if (upsm == psm && ubp == bp && ubw == bw && first->pos == 0) {
+            kind = "one upload, its own layout";
+        }
+        else if (upsm == psm && ubw == bw) {
+            kind = "inside one upload, its layout";
+        }
+        else {
+            kind = "inside one upload, another format or width";
+        }
+    }
+    g_fallbacks[std::string(what) + ": " + kind]++;
+}
+
 void gpu_fill(uint32_t psm, uint32_t bp, uint32_t bw, int w, int h, uint32_t* out)
 {
+    {
+        char what[40];
+        std::snprintf(what, sizeof what, "%s load psm %02x", (psm & 0x30) == 0x30 ? "depth" : "target", psm);
+        note_fallback(what, psm == PSMCT24 ? PSMCT32 : psm, bp, bw, 0, 0, w - 1, h - 1);
+    }
     vmaterialize_rect(psm == PSMCT24 ? PSMCT32 : psm, bp, bw, 0, 0, w - 1, h - 1);
     g_gpu_fills++;
     flush_batch();
@@ -2612,6 +2697,11 @@ void gpu_state(const Ctx& c, gpu::State& s)
             s.from_target = true; // (the GPU reads it from its targets)
         }
         else {
+            {
+                char what[40];
+                std::snprintf(what, sizeof what, "direct texture psm %02x", c.tpsm);
+                note_fallback(what, c.tpsm, c.tbp, c.tbw, 0, 0, (1 << c.tw) - 1, (1 << c.th) - 1);
+            }
             // Direct colors, read from memory once queued drawing lands: kept by the texture's
             // registers and its pages' generations (bumped as writes are queued), so it is read
             // again only after something wrote those pages.
@@ -3330,6 +3420,7 @@ void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<co
         g_vowner[b % kBlocks] = &v;
         g_block_serial[b % kBlocks] = serial;
     }
+    note_held(blocks, bitblt, 0, reg);
     g_vpages |= pages;
     upload_touch(bitblt, 0, reg); // (its pages' contents changed)
     gpu_written(pages);
@@ -3413,11 +3504,13 @@ void load_clut_ordered(uint64_t tex0)
         uint32_t ccpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
         if (bits(tex0, 55, 1)) {
             int cx = static_cast<int>(bits(texclut, 6, 6)) * 16, cy = static_cast<int>(bits(texclut, 12, 10));
+            note_fallback("CLUT load (CSM2)", ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cx, cy, cx + (ct8 ? 255 : 15), cy);
             g_sync_why = "CLUT load";
             gpu_sync_rect(ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cx, cy, cx + (ct8 ? 255 : 15), cy);
             g_sync_why = "other";
         }
         else {
+            note_fallback("CLUT load", (ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, 1, 0, 0, ct8 ? 15 : 7, ct8 ? 15 : 1);
             g_sync_why = "CLUT load";
             gpu_sync_rect((ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, 1, 0, 0, ct8 ? 15 : 7, ct8 ? 15 : 1);
             g_sync_why = "other";
@@ -3733,6 +3826,9 @@ void write_reg(int addr, uint64_t value)
                 uint32_t serial = g_serial_next++;
                 for (uint32_t b : blocks) {
                     g_block_serial[b % (kVramBytes / 256)] = serial;
+                }
+                if (bits(value, 0, 2) == 0) {
+                    note_held(blocks, bb, tp, tr);
                 }
             }
         }
@@ -6086,6 +6182,25 @@ double raster_wait_ms()
 void dump_stats()
 {
     ps2::census::report();
+    if (!g_fallbacks.empty()) {
+        // Stage 3's census: what the GPU path still reads from GS memory, and what it finds there.
+        std::vector<std::pair<uint64_t, std::string>> v;
+        for (const auto& [k, n] : g_fallbacks) {
+            v.push_back({ n, k });
+        }
+        std::sort(v.rbegin(), v.rend());
+        for (const auto& [n, k] : v) {
+            ps2_log("[gs] read from memory: %9llu  %s", static_cast<unsigned long long>(n), k.c_str());
+        }
+        std::vector<std::pair<uint64_t, std::string>> w;
+        for (const auto& [k, n] : g_sync_whys) {
+            w.push_back({ n, k });
+        }
+        std::sort(w.rbegin(), w.rend());
+        for (size_t i = 0; i < w.size() && i < 24; i++) {
+            ps2_log("[gs] pages read back for %s: %llu", w[i].second.c_str(), static_cast<unsigned long long>(w[i].first));
+        }
+    }
     gpu::dump_stats();
     if (gpu::active()) {
         ps2_log("[gpu] gs.cpp's gpu_prim: %.0f ms", g_gpu_prim_ns / 1e6);
