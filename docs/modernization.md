@@ -430,13 +430,17 @@ before going on with the whole conversion.
       the fog colour and scissor set around objects (38 and 27), the layers' environments
       (FRAME, ZBUF, XYOFFSET, SCISSOR, the frame's clear), their effects on context 2 (sprites
       sampling a frame buffer), and a few direct strips.
-   2. Every write into GS memory a record: texture uploads (the chunks' already; the image
-      groups and `sceGsExecLoadImage`), then the local copies.
-   3. The game's state packets as records: the draw environments and the clear, the fog colour
-      and scissor, the layers' effects (buffer sampling, reversal, raster noise), the direct
-      strips.
-   4. The native programs' inputs as records: skinned models (mc03), effects (DrawEff) and
-      shadows built from the game's data rather than from VIF unpacks into VU1 memory.
+   2. Every write into GS memory a record (built): texture uploads by identity, the chunks', the
+      image groups' (`ccBltGrp::AddLoadImageDL`) and `sceGsExecLoadImage`'s.
+   3. The game's own packets: register writes, read as they are (A+D, PACKED and REGLIST: a
+      small reader, not the GS's parser), so only what writes or reads GS memory itself needed
+      replacing. The census over the title, a town, a dungeon and the event finds none per frame:
+      the game builds no local copies and never reads GS memory back (no `StoreImage`); the only
+      image transfers left are the boot's clears of GS memory, sent before the GPU renderer
+      starts, which a renderer starting from zeroed memory needn't have.
+   4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
+      records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
+      rather than from VIF unpacks into VU1 memory.
    5. The renderer: the frame as records in display-list order; textures named by the upload
       that holds them, frame and Z buffers by base, width and format as render targets; the
       game's aliasing (offscreen buffers in the texture area, palettes beside them, Z drawn as
