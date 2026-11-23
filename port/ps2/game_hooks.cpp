@@ -28,6 +28,11 @@ unsigned char* imoq_ee_ram(void)
     return ps2::ee_ram();
 }
 
+unsigned int imoq_ee_ram_size(void)
+{
+    return static_cast<unsigned int>(ps2::ee_ram_size());
+}
+
 int imoq_host_alloc_forced(void)
 {
     return ps2::host_alloc_forced() ? 1 : 0;

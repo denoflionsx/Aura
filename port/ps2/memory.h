@@ -14,13 +14,18 @@
 
 namespace ps2 {
 
-constexpr size_t kEeRamSize = 32u * 1024 * 1024;
+// The PS2's 32 MiB of main RAM. The port's EE RAM is larger (ee_ram_size): the game heap fills
+// it whatever its size (ccHeap::InitFirst, sysmem.cpp), so a scene the PS2 couldn't fit, mods' larger
+// models and textures, and a server's many players' characters have room.
+constexpr size_t kRetailEeRamSize = 32u * 1024 * 1024;
 
 // Reserves the arena. Called once by the host before booting the EE.
 void memory_init();
 
-// The 32 MiB block that replaces EE main RAM (game heaps live here).
+// The block that replaces EE main RAM (game heaps live here), and its size: IMOQ_EE_RAM_MB
+// megabytes (default 128; 32 to 192), less when the address range below 256 MiB can't hold that.
 uint8_t* ee_ram();
+size_t ee_ram_size();
 uint8_t* scratchpad(); // the EE scratchpad (16 KB, 16 KB-aligned)
 
 // Bump allocation from the arena outside EE RAM (thread stacks, scratchpad).

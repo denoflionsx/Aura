@@ -16,7 +16,8 @@ namespace ps2 {
 
 namespace {
 
-constexpr size_t kArenaSize = 64u * 1024 * 1024; // EE RAM + stacks + scratchpad
+constexpr size_t kMiB = 1024 * 1024;
+constexpr size_t kArenaExtra = 32 * kMiB; // past EE RAM: the scratchpad, thread stacks, guest_alloc
 // The EE scratchpad: 16 KB of fast memory the game uses as a stack for temporaries
 // (ccSpadAlloc). Retail sets its cursor to the PS2's address (0x70000000); the game asks for this
 // buffer instead (PC_Scratchpad: docs/modernization.md, milestone 2). 16 KB-aligned, so an offset
@@ -24,29 +25,19 @@ constexpr size_t kArenaSize = 64u * 1024 * 1024; // EE RAM + stacks + scratchpad
 constexpr size_t kScratchpadSize = 16 * 1024;
 
 uint8_t* g_arena;
+size_t g_arena_size;
+size_t g_ee_size;
 size_t g_arena_used;
 uint8_t* g_scratchpad;
 std::mutex g_mutex;
 
 // The game masks DMA addresses to 28 bits (DmaAddr's & 0x0FFFFFFF), so guest memory must
-// end below 256 MiB. Try a few fixed low addresses above the executable.
+// end below 256 MiB. The first free range above the executable (on Windows its image takes up to
+// about 100 MiB with debug information), in 1 MiB steps.
 uint8_t* reserve_low(size_t size)
 {
-    // Prefer 160 MiB, then scan the rest of the low range in 16 MiB steps.
-    const uintptr_t step = 0x01000000;
-    uintptr_t candidates[16];
-    int n = 0;
-    candidates[n++] = 0x0A000000;
-    for (uintptr_t a = 0x01000000; a + size <= kDmaLimit && n < 16; a += step) {
-        if (a != 0x0A000000) {
-            candidates[n++] = a;
-        }
-    }
-    for (int i = 0; i < n; i++) {
-        uintptr_t hint = candidates[i];
-        if (hint + size > kDmaLimit) {
-            continue;
-        }
+    const uintptr_t step = 0x00100000;
+    for (uintptr_t hint = 0x01000000; hint + size <= kDmaLimit; hint += step) {
 #ifdef _WIN32
         void* p = VirtualAlloc(reinterpret_cast<void*>(hint), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         if (p) {
@@ -62,13 +53,17 @@ uint8_t* reserve_low(size_t size)
         }
 #endif
     }
-#ifdef _WIN32
-    MEMORY_BASIC_INFORMATION mbi;
-    VirtualQuery(reinterpret_cast<void*>(0x0A000000), &mbi, sizeof(mbi));
-    ps2_log("[ps2] VirtualAlloc failed (error %lu); 0x0A000000 is in a region at %p, size 0x%zx, state 0x%lx",
-        static_cast<unsigned long>(GetLastError()), mbi.BaseAddress, static_cast<size_t>(mbi.RegionSize), static_cast<unsigned long>(mbi.State));
-#endif
     return nullptr;
+}
+
+// The EE RAM asked for (IMOQ_EE_RAM_MB), in MiB.
+size_t ee_ram_wanted()
+{
+    size_t mb = 128;
+    if (const char* e = std::getenv("IMOQ_EE_RAM_MB")) { // EE RAM in MiB (default 128, 32 to 192): the game heap's room
+        mb = static_cast<size_t>(std::strtoul(e, nullptr, 10));
+    }
+    return mb < 32 ? 32 : mb > 192 ? 192 : mb;
 }
 
 } // namespace
@@ -79,12 +74,25 @@ void memory_init()
     if (g_arena) {
         return;
     }
-    g_arena = reserve_low(kArenaSize);
-    if (!g_arena || !is_dma_addressable(g_arena + kArenaSize - 1)) {
+    // The size asked for, then less until the range below 256 MiB has room (the executable and,
+    // on Windows, early DLLs and heaps take parts of it).
+    size_t want = ee_ram_wanted();
+    for (size_t mb = want; !g_arena && mb >= 32; mb -= 16) {
+        g_ee_size = mb * kMiB;
+        g_arena_size = g_ee_size + kArenaExtra;
+        g_arena = reserve_low(g_arena_size);
+    }
+    if (!g_arena || !is_dma_addressable(g_arena + g_arena_size - 1)) {
         ps2_log("[ps2] could not reserve guest memory below 256 MiB (got %p)", static_cast<void*>(g_arena));
         std::abort();
     }
-    g_arena_used = (kEeRamSize + kScratchpadSize - 1) & ~(kScratchpadSize - 1);
+    if (g_ee_size != want * kMiB) {
+        ps2_log("[ps2] EE RAM: %zu MiB at %p (%zu asked for: no room below 256 MiB)", g_ee_size / kMiB, static_cast<void*>(g_arena), want);
+    }
+    else {
+        ps2_log("[ps2] EE RAM: %zu MiB at %p", g_ee_size / kMiB, static_cast<void*>(g_arena));
+    }
+    g_arena_used = (g_ee_size + kScratchpadSize - 1) & ~(kScratchpadSize - 1);
     g_scratchpad = g_arena + g_arena_used; // (just after EE RAM)
     g_arena_used += kScratchpadSize;
 }
@@ -101,6 +109,11 @@ uint8_t* ee_ram()
     return g_arena;
 }
 
+size_t ee_ram_size()
+{
+    return g_ee_size;
+}
+
 uint8_t* scratchpad()
 {
     return g_scratchpad;
@@ -110,7 +123,7 @@ void* guest_alloc(size_t size, size_t align)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     size_t start = (g_arena_used + align - 1) & ~(align - 1);
-    if (start + size > kArenaSize) {
+    if (start + size > g_arena_size) {
         ps2_log("[ps2] guest arena exhausted (%zu bytes requested)", size);
         std::abort();
     }

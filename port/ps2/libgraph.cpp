@@ -329,7 +329,7 @@ int sceGsSwapDBuff(void* dbuff, int id)
             if (std::atoi(p) == g_swap_count) {
                 const uint64_t* m = reinterpret_cast<const uint64_t*>(ps2::ee_ram());
                 uint64_t h = 0xcbf29ce484222325ull;
-                for (size_t i = 0; i < ps2::kEeRamSize / 8; i++) {
+                for (size_t i = 0; i < ps2::ee_ram_size() / 8; i++) {
                     h = (h ^ m[i]) * 0x100000001b3ull;
                 }
                 ps2_log("[hash] game frame %d: EE RAM %016llx", g_swap_count, static_cast<unsigned long long>(h));

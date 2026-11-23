@@ -365,6 +365,16 @@ target_link_options(imoq PRIVATE ${IMOQ_LINK_FLAGS})
 if(TARGET imoq_mpeg)
     add_dependencies(imoq imoq_mpeg) # loaded at run time, built with the game
 endif()
+# Windows: the debug information to imoq.debug beside the executable, linked by name. Windows maps
+# an image's debug sections with it (about 70 MB from 0x400000 up), taking the addresses below
+# 256 MiB that EE RAM needs (port/ps2/memory.h). The image's addresses are unchanged, and the
+# symbolizers find imoq.debug through the link (tools/symbolize_log.py --exe .../imoq.exe).
+if(WIN32 AND CMAKE_OBJCOPY)
+    add_custom_command(TARGET imoq POST_BUILD
+        COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:imoq>" "$<TARGET_FILE_DIR:imoq>/imoq.debug"
+        COMMAND "${CMAKE_OBJCOPY}" --strip-debug "--add-gnu-debuglink=$<TARGET_FILE_DIR:imoq>/imoq.debug" "$<TARGET_FILE:imoq>"
+        VERBATIM)
+endif()
 if(TARGET parallel_gs)
     add_dependencies(imoq parallel_gs) # loaded at run time, built with the game
 endif()

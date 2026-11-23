@@ -86,6 +86,12 @@ before going on with the whole conversion.
    - **Result:** all five scenarios the same as milestone 1 apart from the fixed warp (the
      dungeon room drawn now). Under a 0xFF fill, the first difference is in the town NPCs, every
      scenario.
+   - **EE RAM past 32 MiB.** The heap is still a carve-out, but of a larger block: 128 MiB by
+     default (`IMOQ_EE_RAM_MB`, 32 to 192, less when the addresses below 256 MiB can't hold it),
+     `ccHeap::InitFirst` sizing the heap from it as it did from the PS2's 32. The arena is found
+     in 1 MiB steps above the executable, and the Windows build moves its debug information to
+     `imoq.debug` (mapped with the image it took about 70 MiB of that range). All five scenarios
+     the same at 32 and 128 MiB.
    *Waits for milestone 5:* the DMA tags' 32-bit `next` (`libdma.h`, the last `PcGuestPtr`), the
    28-bit DMA address masks, and the heap and every buffer the game DMAs from being in the
    guest arena below 2 GiB; the heap becomes a host allocation once nothing reaches it by DMA.

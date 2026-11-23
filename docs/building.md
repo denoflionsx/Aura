@@ -255,7 +255,14 @@ counters; `IMOQ_TRACE_KERNEL=1` logs thread creation, starts, sleeps and wakeups
 every thread's stack.
 
 `tools/symbolize_log.py run.log` resolves a crash or `ABRT` log grouped by thread; a
-game-build crash also prints the registers and a summary of the game heap.
+game-build crash also prints the registers and a summary of the game heap. On Windows the
+build puts the debug information in `imoq.debug` beside `imoq.exe` (Windows would otherwise map it
+with the image, in the low addresses EE RAM needs); keep the two together and the symbolizers find
+it through the exe.
+
+EE RAM, the game heap's room, is 128 MiB by default rather than the PS2's 32 (`IMOQ_EE_RAM_MB`,
+32 to 192); the log's first lines say what it got (`[ps2] EE RAM: ...`), less when the addresses
+below 256 MiB are taken.
 
 Reaching a place without playing there (`port/game/debug_tools.cpp`): `--story-to G` marks the
 main story before script group G done once in a town (flags only, as the game does when starting

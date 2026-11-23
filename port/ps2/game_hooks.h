@@ -56,6 +56,7 @@ void imoq_game_register(imoq_game_hooks* hooks);
    bridges (port/net/presence.h, port/ps2/hotbar.h). */
 int imoq_ee_current_thread(void);
 unsigned char* imoq_ee_ram(void);
+unsigned int imoq_ee_ram_size(void); /* its size in bytes (ps2::ee_ram_size) */
 int imoq_host_alloc_forced(void);
 
 /* port/main.cpp, at startup: the game's hooks, as registered; then the runtime uses them. */

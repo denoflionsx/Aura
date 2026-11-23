@@ -30,6 +30,7 @@ void ccGameOperatorDelete(void* adrs);
 
 extern "C" int imoq_ee_current_thread(void); // port/ps2/game_hooks.h
 extern "C" unsigned char* imoq_ee_ram(void);
+extern "C" unsigned int imoq_ee_ram_size(void);
 extern "C" int imoq_host_alloc_forced(void);
 void imoq_heap_note_host_free(void* p); // heap_debug.cpp: IMOQ_HEAP_CHECK logs who
 
@@ -43,13 +44,11 @@ void imoq_heap_note_host_free(void* p); // heap_debug.cpp: IMOQ_HEAP_CHECK logs 
 
 namespace {
 
-const __SIZE_TYPE__ kEeRamSize = 32u * 1024 * 1024; // ps2::kEeRamSize
-
 bool in_game_heap(void* p)
 {
     unsigned char* base = imoq_ee_ram();
     unsigned char* q = static_cast<unsigned char*>(p);
-    return base && q >= base && q < base + kEeRamSize;
+    return base && q >= base && q < base + imoq_ee_ram_size();
 }
 
 

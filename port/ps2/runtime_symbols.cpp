@@ -2,7 +2,7 @@
 //
 // `_stack_size` and `_end` (named ps2_end here: the host linker owns _end) are absolute symbols, as in the PS2 link: only their
 // addresses matter. ccHeap::InitFirst() checks _stack_size == 0x8000 and sizes
-// the game heap as 0x1ffe000 - _end - _stack_size ("the rest of 32 MiB"); the
+// the game heap as 0x1ffe000 - _end - _stack_size ("the rest of 32 MiB"; on PC, of EE RAM's size); the
 // heap itself is a malloc() that port/include/stdlib.h routes to ps2_malloc.
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -95,7 +95,7 @@ Block* g_heap;
 void heap_init()
 {
     g_heap = reinterpret_cast<Block*>(ps2::ee_ram());
-    g_heap->size = ps2::kEeRamSize - sizeof(Block);
+    g_heap->size = ps2::ee_ram_size() - sizeof(Block);
     g_heap->next = nullptr;
     g_heap->prev = nullptr;
 }
