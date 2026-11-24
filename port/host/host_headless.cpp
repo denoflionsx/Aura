@@ -162,6 +162,11 @@ void present_until(std::chrono::steady_clock::time_point deadline)
     std::this_thread::sleep_until(deadline);
 }
 
+bool picture_point(float, float, float*, float*)
+{
+    return false;
+}
+
 const char* name()
 {
     return "headless";

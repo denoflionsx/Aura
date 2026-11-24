@@ -22,6 +22,7 @@ extern "C" int g_syncv_calls; // port/ps2/libgraph.cpp
 extern "C" long g_host_frame;  // port/ps2/libgraph.cpp
 extern "C" double g_syncv_ms;
 #include "ps2/iop.h"
+#include "ps2/pointer.h"
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/movie.h"
@@ -955,6 +956,8 @@ int main(int argc, char** argv)
         long frame;
         uint16_t buttons;
         uint8_t sticks = 0; // bits: rs up/down/left/right, ls up/down/left/right
+        int pointer = 0; // 1: the mouse moves to (px, py) over the picture, 2: clicks there
+        float px = 0.0f, py = 0.0f;
     };
     std::vector<ScriptPress> script;
     if (const char* in = std::getenv("IMOQ_INPUT")) {
@@ -988,6 +991,14 @@ int main(int argc, char** argv)
                 for (int k = 0; k < 8; k++) {
                     if (name == kSticks[k]) {
                         sp.sticks |= static_cast<uint8_t>(1 << k);
+                    }
+                }
+                // The mouse over the game's screens: mouse=x/y moves it there, click=x/y clicks
+                // there (fractions of the picture, port/include/pc_input.h).
+                for (int k = 0; k < 2; k++) {
+                    const char* pre = k ? "click=" : "mouse=";
+                    if (name.rfind(pre, 0) == 0 && std::sscanf(name.c_str() + 6, "%f/%f", &sp.px, &sp.py) == 2) {
+                        sp.pointer = k + 1;
                     }
                 }
                 if (plus == std::string::npos) {
@@ -1024,6 +1035,12 @@ int main(int argc, char** argv)
                     axis(pad.rx, 2, 3);
                     axis(pad.ly, 4, 5);
                     axis(pad.lx, 6, 7);
+                }
+                if (sp.pointer && clock == sp.frame) {
+                    ps2::pointer::move(sp.px, sp.py);
+                    if (sp.pointer == 2) {
+                        ps2::pointer::click(sp.px, sp.py);
+                    }
                 }
                 if (log_presses && !by_swaps && frame == sp.frame) {
                     std::fprintf(stderr, "[input] press at host frame %ld = swap %d\n", frame, g_swap_count);

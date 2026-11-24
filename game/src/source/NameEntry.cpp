@@ -21,8 +21,7 @@ static double DroppedDouble(double a, double b)
 }
 
 #ifdef PC_PORT
-extern "C" void imoq_text_want(void); // port/ps2/text_input.cpp
-extern "C" int imoq_text_take(void);
+#include "pc_input.h"
 // A character the name entry's grids have (EigoBlock: letters, digits, these symbols).
 static int PC_NameChar(int c)
 {

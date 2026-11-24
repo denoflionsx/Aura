@@ -3976,6 +3976,57 @@ static inline int CheckBBox(ccBbox* bbox, ccDrawModelParam* param)
     return _ccCheckBoundingBoxEx((sceVu0FVECTOR*)bbox, param->view, param->local_screen, (spointer)mc0_CheckBoundingBox >> 3);
 }
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// Where on screen something is drawn, for the mouse (PC_HitBoxBegin/End, pc_input.h): while a box
+// is open, each model drawn adds its bounding box's corners, projected, as fractions of the view's
+// scissor area (0..1 across, 0..1 down).
+static int pc_hit_open;
+static float pc_hit_box[4];
+
+extern "C" void PC_HitBoxBegin(void)
+{
+    pc_hit_open = 1;
+    pc_hit_box[0] = pc_hit_box[1] = 1e30f;
+    pc_hit_box[2] = pc_hit_box[3] = -1e30f;
+}
+
+extern "C" int PC_HitBoxEnd(float* box)
+{
+    pc_hit_open = 0;
+    if (!(pc_hit_box[0] < pc_hit_box[2])) {
+        return 0;
+    }
+    box[0] = pc_hit_box[0];
+    box[1] = pc_hit_box[1];
+    box[2] = pc_hit_box[2];
+    box[3] = pc_hit_box[3];
+    return 1;
+}
+
+static void PC_HitNote(ccBbox* bbox, ccDrawModelParam* param)
+{
+    const float* a = ((sceVu0FVECTOR*)bbox)[0];
+    const float* b = ((sceVu0FVECTOR*)bbox)[1];
+    ccView* v = param->view;
+    for (int i = 0; i < 8; i++) {
+        sceVu0FVECTOR c = { (i & 1) ? b[0] : a[0], (i & 2) ? b[1] : a[1], (i & 4) ? b[2] : a[2], 1.0f };
+        sceVu0FVECTOR o;
+        sceVu0ApplyMatrix(o, param->local_screen, c);
+        if (!(o[3] > 0.0f)) {
+            continue;
+        }
+        float x = (o[0] / o[3] - v->bboxClipMin[0]) / (v->bboxClipMax[0] - v->bboxClipMin[0]);
+        float y = (o[1] / o[3] - v->bboxClipMin[1]) / (v->bboxClipMax[1] - v->bboxClipMin[1]);
+        pc_hit_box[0] = x < pc_hit_box[0] ? x : pc_hit_box[0];
+        pc_hit_box[1] = y < pc_hit_box[1] ? y : pc_hit_box[1];
+        pc_hit_box[2] = x > pc_hit_box[2] ? x : pc_hit_box[2];
+        pc_hit_box[3] = y > pc_hit_box[3] ? y : pc_hit_box[3];
+    }
+}
+#endif
+
 void ccModel::Draw(ccDrawModelParam* param)
 {
     int bf;
@@ -4001,6 +4052,11 @@ void ccModel::Draw(ccDrawModelParam* param)
             if (!bf) {
                 return;
             }
+#ifdef PC_PORT
+            if (pc_hit_open) {
+                PC_HitNote(bbox, param);
+            }
+#endif
 
             sceVu0ApplyMatrix(param->center, param->local_screen, bbox->center);
             param->center[0] /= param->center[3];

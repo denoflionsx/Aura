@@ -46,6 +46,10 @@ void present_status();
 // the log only).
 void show_error(const std::string& title, const std::string& message);
 
+// Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it
+// (0..1 across and down); false off the picture or without a window.
+bool picture_point(float wx, float wy, float* x, float* y);
+
 // Platform name for logs.
 const char* name();
 

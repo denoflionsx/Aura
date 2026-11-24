@@ -2,8 +2,10 @@
 #include "host/input.h"
 
 #include "host/debug_overlay.h"
+#include "host/host.h"
 
 #include "ps2/ps2.h"
+#include "ps2/pointer.h"
 #include "ps2/text_input.h"
 #include "ps2/ps2_log.h"
 
@@ -542,6 +544,18 @@ bool wheel_bound(int dir)
     return false;
 }
 
+bool mouse_bound(int button)
+{
+    for (int c = 0; c < C_COUNT; c++) {
+        for (const Source& s : g_bind.src[c]) {
+            if (s.kind == Source::MOUSE && s.index == button) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 void init()
@@ -649,6 +663,13 @@ void event(const SDL_Event& e)
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (g_capture >= 0 && g_capture_armed) {
             captured(mouse(e.button.button));
+            return;
+        }
+        if (e.button.button == SDL_BUTTON_LEFT && !g_relative && mouse_for_game() && !mouse_bound(SDL_BUTTON_LEFT)) { // (bound to a control: that control)
+            float x, y;
+            if (host::picture_point(e.button.x, e.button.y, &x, &y)) {
+                ps2::pointer::click(x, y); // (the game's own screens: what's under it, pc_input.h)
+            }
         }
         return; // (the right button's hold for the mouse camera: update(), from its state)
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -675,6 +696,12 @@ void event(const SDL_Event& e)
         return;
     }
     case SDL_EVENT_MOUSE_MOTION:
+        if (!g_relative && mouse_for_game()) {
+            float x, y;
+            if (host::picture_point(e.motion.x, e.motion.y, &x, &y)) {
+                ps2::pointer::move(x, y);
+            }
+        }
         if (g_bind.mouse_camera && g_relative) {
             // Straight to the camera's angles (port/game/mouse_camera.cpp), not through the stick.
             float k = kLookPerPixel * g_bind.mouse_sens;

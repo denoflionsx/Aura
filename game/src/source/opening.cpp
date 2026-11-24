@@ -51,6 +51,50 @@ static inline unsigned char CurRepeat(ccOpening_Control* p, unsigned int key)
     return 0;
 }
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The title menu's items with the mouse: each item's place on screen (its text and icon, measured as
+// they're drawn, AllDraw), the item under the mouse taken as the cursor, a click on one as choosing it
+// (PlayNeutral).
+static float pc_item_box[5][4];
+static int pc_item_shown[5];
+
+static void PC_ItemDraw(ccAnm* a, int n)
+{
+    float b[4];
+    PC_HitBoxBegin();
+    a->Draw();
+    if (!PC_HitBoxEnd(b)) {
+        return;
+    }
+    float* box = pc_item_box[n];
+    if (!pc_item_shown[n]) {
+        box[0] = b[0], box[1] = b[1], box[2] = b[2], box[3] = b[3];
+        pc_item_shown[n] = 1;
+        return;
+    }
+    box[0] = b[0] < box[0] ? b[0] : box[0];
+    box[1] = b[1] < box[1] ? b[1] : box[1];
+    box[2] = b[2] > box[2] ? b[2] : box[2];
+    box[3] = b[3] > box[3] ? b[3] : box[3];
+}
+
+// The item at (x, y), or -1.
+static int PC_ItemAt(float x, float y, int count)
+{
+    for (int n = 0; n < count && n < 5; n++) {
+        if (pc_item_shown[n] && PC_InBox(pc_item_box[n], x, y)) {
+            return n;
+        }
+    }
+    return -1;
+}
+#define PC_ITEM_DRAW(a, n) PC_ItemDraw(&(a), n)
+#else
+#define PC_ITEM_DRAW(a, n) (a).Draw()
+#endif
+
 inline ccCoord* GetObjCoord(ccAnm* a, char* name)
 {
     return (ccCoord*)a->GetSubstAdrsF(name, 0);
@@ -516,53 +560,58 @@ void ccOpening_Control::AllDraw()
     m_A_BACK[0].Draw();
     m_A_BACK[1].Draw();
     m_A_BACK[2].Draw();
-    m_A_APP[0].Draw();
-    m_A_APP[1].Draw();
-    m_A_APP[2].Draw();
-    m_A_ICO[0].Draw();
-    m_A_ICO[1].Draw();
-    m_A_ICO[2].Draw();
+#ifdef PC_PORT
+    for (int n = 0; n < 5; n++) {
+        pc_item_shown[n] = 0;
+    }
+#endif
+    PC_ITEM_DRAW(m_A_APP[0], 0);
+    PC_ITEM_DRAW(m_A_APP[1], 1);
+    PC_ITEM_DRAW(m_A_APP[2], 2);
+    PC_ITEM_DRAW(m_A_ICO[0], 0);
+    PC_ITEM_DRAW(m_A_ICO[1], 1);
+    PC_ITEM_DRAW(m_A_ICO[2], 2);
     switch (m_NowVol) {
     case 1:
         if (m_ParoFLG) {
-            m_A_ICO[3].Draw();
+            PC_ITEM_DRAW(m_A_ICO[3], 3);
         }
 
         if (m_ParoFLG) {
-            m_A_APP[3].Draw();
+            PC_ITEM_DRAW(m_A_APP[3], 3);
         }
         break;
     case 2:
-        m_A_ICO[3].Draw();
-        m_A_APP[3].Draw();
+        PC_ITEM_DRAW(m_A_ICO[3], 3);
+        PC_ITEM_DRAW(m_A_APP[3], 3);
         if (m_ParoFLG) {
-            m_A_ICO[4].Draw();
+            PC_ITEM_DRAW(m_A_ICO[4], 4);
         }
 
         if (m_ParoFLG) {
-            m_A_APP[4].Draw();
+            PC_ITEM_DRAW(m_A_APP[4], 4);
         }
         break;
     case 3:
-        m_A_ICO[3].Draw();
-        m_A_APP[3].Draw();
+        PC_ITEM_DRAW(m_A_ICO[3], 3);
+        PC_ITEM_DRAW(m_A_APP[3], 3);
         if (m_ParoFLG) {
-            m_A_ICO[4].Draw();
+            PC_ITEM_DRAW(m_A_ICO[4], 4);
         }
 
         if (m_ParoFLG) {
-            m_A_APP[4].Draw();
+            PC_ITEM_DRAW(m_A_APP[4], 4);
         }
         break;
     case 4:
-        m_A_ICO[3].Draw();
-        m_A_APP[3].Draw();
+        PC_ITEM_DRAW(m_A_ICO[3], 3);
+        PC_ITEM_DRAW(m_A_APP[3], 3);
         if (m_ParoFLG) {
-            m_A_ICO[4].Draw();
+            PC_ITEM_DRAW(m_A_ICO[4], 4);
         }
 
         if (m_ParoFLG) {
-            m_A_APP[4].Draw();
+            PC_ITEM_DRAW(m_A_APP[4], 4);
         }
         break;
     }
@@ -975,6 +1024,30 @@ void ccOpening_Control::PlayNeutral()
     switch (m_NutAct) {
     case 0:
         MoveCurNut();
+#ifdef PC_PORT
+        {
+            float x, y;
+            int n = PC_PointerMoved(&x, &y) ? PC_ItemAt(x, y, m_Max_CurNO) : -1;
+            int click = PC_PointerClicked(&x, &y) ? PC_ItemAt(x, y, m_Max_CurNO) : -1;
+            if (click >= 0) {
+                n = click;
+            }
+            if (n >= 0 && n != m_Nut_CurNo) {
+                while (m_Nut_CurNo != n) { // (SwitchCur changes an item's neighbours: a step at a time)
+                    m_Nut_CurNo += n > m_Nut_CurNo ? 1 : -1;
+                    SwitchCur(m_Nut_CurNo);
+                }
+                m_DemoCount = 0;
+                ccSeOn(2);
+            }
+            if (click >= 0) {
+                m_DemoCount = 0;
+                m_NutAct++;
+                ccSeOn(4);
+                break;
+            }
+        }
+#endif
         if (ccSys->pad[0].push & saveData->assignPADok) {
             m_NutAct++;
             ccSeOn(4);

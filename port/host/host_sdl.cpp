@@ -610,6 +610,21 @@ void present_status()
     g_frame = frame;
 }
 
+bool picture_point(float wx, float wy, float* x, float* y)
+{
+    int w = 0, h = 0, pw = 0, ph = 0;
+    if (!g_window || !SDL_GetWindowSize(g_window, &w, &h) || !SDL_GetWindowSizeInPixels(g_window, &pw, &ph) || w <= 0 || h <= 0) {
+        return false;
+    }
+    SDL_FRect dst = picture_rect(pw, ph);
+    if (dst.w <= 0.0f || dst.h <= 0.0f) {
+        return false;
+    }
+    *x = (wx * (float)pw / (float)w - dst.x) / dst.w;
+    *y = (wy * (float)ph / (float)h - dst.y) / dst.h;
+    return *x >= 0.0f && *x <= 1.0f && *y >= 0.0f && *y <= 1.0f;
+}
+
 const char* name()
 {
     return "sdl3";
