@@ -18,6 +18,36 @@ static inline void SetScale(ccSprite* s, float w, float h)
     s->sy = h;
 }
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The menus' lists with the mouse (menu.cpp's Select): where the selection cursor (the active one,
+// drawn with its wings) was last drawn, so the rows above and below it (20 apart) can be found.
+void PC_SpriteToScreen(ccSprite* s, float x, float y, float* fx, float* fy); // sprite.cpp
+static ccMenuWindow* pc_cursor_win;
+static float pc_cursor_rect[4]; // in its layer: left, top, right, bottom
+static int pc_cursor_sn;
+static int pc_cursor_when; // the frame, plus 1
+
+// The row (offset from the cursor's, kmin..kmax) under (x, y), or -10000. The cursor must have
+// been drawn in the last two frames for selection `sn` (its low byte).
+int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax)
+{
+    if (!pc_cursor_win || !pc_cursor_when || g_swap_count + 1 - pc_cursor_when > 2 || (pc_cursor_sn & 0xFF) != (sn & 0xFF)) {
+        return -10000;
+    }
+    for (int k = kmin; k <= kmax; k++) {
+        float b[4];
+        PC_SpriteToScreen(pc_cursor_win, pc_cursor_rect[0], pc_cursor_rect[1] + k * 20.0f, &b[0], &b[1]);
+        PC_SpriteToScreen(pc_cursor_win, pc_cursor_rect[2], pc_cursor_rect[3] + k * 20.0f, &b[2], &b[3]);
+        if (PC_InBox(b, x, y)) {
+            return k;
+        }
+    }
+    return -10000;
+}
+#endif
+
 ccMenuWindow::ccMenuWindow()
 {
     CopyTex(menuWin);
@@ -48,6 +78,18 @@ void ccMenuWindow::InitCursol(int f)
 void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int df)
 {
     int i;
+
+#ifdef PC_PORT
+    if ((df & 1) && a > 0) {
+        pc_cursor_win = this;
+        pc_cursor_rect[0] = 6.0f + x;
+        pc_cursor_rect[1] = y - 2.0f;
+        pc_cursor_rect[2] = 6.0f + x + 32.0f + (w - 1) * 14;
+        pc_cursor_rect[3] = y + 18.0f;
+        pc_cursor_sn = sn;
+        pc_cursor_when = g_swap_count + 1;
+    }
+#endif
 
     if (cursolSelNum == -2) {
         int i;

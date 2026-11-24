@@ -52,6 +52,10 @@
 #include "source/fetbl.h"
 #include "source/menumsg.h"
 #include "source/msgtbl.h"
+
+#ifdef PC_PORT
+#include "pc_input.h"
+#endif
 #ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
@@ -3461,6 +3465,42 @@ int ccMenuCtrl::CheckMenuType()
 
 // lim: bit 1 clamps row, bit 0 page; af restarts the help fade
 // Returns bit 0 = row moved, bit 1 = page moved
+#ifdef PC_PORT
+int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax); // menuwin.cpp
+
+// A list with the mouse (Select, SelectScr): the row under the pointer (found from where the
+// cursor was drawn) becomes the selection, a click on one is OK, the right button is Cancel.
+// first..last: the selections shown.
+static void PC_MenuPointer(ccMenuList* ml, int first, int last)
+{
+    float x, y;
+    int sel = ml->select;
+    int n = -1;
+    if (PC_PointerMoved(&x, &y)) {
+        int k = PC_CursorRowAt(x, y, sel, first - sel, last - sel);
+        if (k != -10000) {
+            n = sel + k;
+        }
+    }
+    int click = 0;
+    if (PC_PointerClicked(&x, &y)) {
+        int k = PC_CursorRowAt(x, y, sel, first - sel, last - sel);
+        if (k != -10000) {
+            n = sel + k;
+            click = 1;
+        }
+    }
+    if (n >= 0 && n != ml->select) {
+        ml->select = n;
+        ccSeOn(17);
+    }
+    if (click) {
+        PC_PadPress(saveData->assignPADok);
+    }
+    PC_BackToCancel(saveData->assignPADcancel);
+}
+#endif
+
 int ccMenuCtrl::Select(int pn, int lim, int af)
 {
     ccMenuList* ml;
@@ -3470,6 +3510,11 @@ int ccMenuCtrl::Select(int pn, int lim, int af)
 
     ml = &menuList[menu];
     ret = 0;
+#ifdef PC_PORT
+    if (ml->y > 0) {
+        PC_MenuPointer(ml, 0, ml->y - 1);
+    }
+#endif
     msn = ml->select;
     mpn = ml->page;
     if (ml->y > 0) {
@@ -3582,6 +3627,15 @@ int ccMenuCtrl::SelectScr(int pn, int lim, int ofs)
 
     ml = &menuList[menu];
     ret = 0;
+#ifdef PC_PORT
+    {
+        int last = ml->dy + ml->y - 1;
+        if (last > ml->my - 1) {
+            last = ml->my - 1;
+        }
+        PC_MenuPointer(ml, ml->dy, last);
+    }
+#endif
     msn = ml->select;
     mpn = ml->page;
     if (ccSys->pad[0].repeat & 0x1000) {
