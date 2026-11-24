@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -287,8 +288,8 @@ void draw_coop_label(const CoopLabel& l)
 void draw_warp()
 {
     static int area = 17, floor = -1, room = -1;
-    ImGui::SetNextWindowSize(ImVec2(360, 0), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(px(360), px(0)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(px(100), px(100)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Warp", &g_warp_visible)) {
         ImGui::End();
         return;
@@ -311,15 +312,15 @@ void draw_warp()
         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Warping (waits while a scene plays)...");
     }
     ImGui::Separator();
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Area", &area);
     ImGui::SameLine();
     ImGui::TextDisabled("(17: Sea of Sand)");
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Floor", &floor);
     ImGui::SameLine();
     ImGui::TextDisabled("(-1: the field)");
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Room", &room);
     ImGui::SameLine();
     ImGui::TextDisabled("(-1: where the stairs arrive)");
@@ -329,13 +330,13 @@ void draw_warp()
     ImGui::TextDisabled("From a town.");
     ImGui::SeparatorText("Give Kite an item");
     static int category = 0, item = 60, count = 1;
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Category", &category);
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Item", &item);
     ImGui::SameLine();
     ImGui::TextDisabled("(category 0, item 60: Spiral Edge)");
-    ImGui::SetNextItemWidth(120);
+    ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Count", &count);
     if (ImGui::Button("Give") && count > 0) {
         imoq_give_item(category, item, count);
@@ -361,8 +362,8 @@ void draw_party()
     // charTbl (DEMO.PRG): the save's name pointers are not safe to read before a game loads.
     static const char* const kNames[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone",
         "Piros", "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
-    ImGui::SetNextWindowSize(ImVec2(420, 520), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(80, 60), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(px(420), px(520)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(px(80), px(60)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Party members", &g_party_visible)) {
         ImGui::End();
         return;
@@ -409,7 +410,7 @@ void draw_party()
 
 void draw(const Rates& r)
 {
-    ImGui::SetNextWindowPos(ImVec2(8, 8), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(px(8), px(8)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.85f);
     if (!ImGui::Begin("Performance", &g_visible, ImGuiWindowFlags_AlwaysAutoResize)) { // (fits what's open)
         ImGui::End();
@@ -463,6 +464,54 @@ void draw(const Rates& r)
 
 } // namespace
 
+SDL_Window* g_sdl_window; // (ui_scale: its size)
+float g_ui_scale;         // the scale the font and style were made at (0: not yet)
+
+float ui_scale_wanted()
+{
+    static const float forced = [] {
+        const char* e = std::getenv("IMOQ_UI_SCALE"); // IMOQ_UI_SCALE=S: the overlay's windows at S times (default: the window's height over 720)
+        return e && *e ? static_cast<float>(std::atof(e)) : 0.0f;
+    }();
+    if (forced > 0.0f) {
+        return std::clamp(forced, 0.5f, 4.0f);
+    }
+    int w = 0, h = 0;
+    if (!g_sdl_window || !SDL_GetWindowSizeInPixels(g_sdl_window, &w, &h) || h <= 0) {
+        return 1.0f;
+    }
+    return std::clamp(std::round(h / 720.0f * 4.0f) / 4.0f, 1.0f, 4.0f);
+}
+
+// The font made again at the scale's size (the default font scaled by drawing would blur) and the
+// style's sizes scaled, when the scale changes (the window resized, made fullscreen).
+void apply_ui_scale()
+{
+    float s = ui_scale_wanted();
+    if (s == g_ui_scale) {
+        return;
+    }
+    g_ui_scale = s;
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    ImFontConfig cfg;
+    cfg.SizePixels = std::round(13.0f * s);
+    io.Fonts->AddFontDefault(&cfg);
+    ImGuiStyle& style = ImGui::GetStyle();
+    style = ImGuiStyle();
+    ImGui::StyleColorsDark(&style);
+    style.ScaleAllSizes(s);
+    if (g_gpu) {
+        std::lock_guard<std::recursive_mutex> rec(gs::gpu::record_lock()); // (an upload on the renderer's device)
+        ImGui_ImplSDLGPU3_DestroyFontsTexture();
+        ImGui_ImplSDLGPU3_CreateFontsTexture();
+    }
+    else {
+        ImGui_ImplSDLRenderer3_DestroyFontsTexture();
+        ImGui_ImplSDLRenderer3_CreateFontsTexture();
+    }
+}
+
 void init(SDL_Window* window, SDL_Renderer* renderer)
 {
     IMGUI_CHECKVERSION();
@@ -470,6 +519,7 @@ void init(SDL_Window* window, SDL_Renderer* renderer)
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr; // no imgui.ini next to the game
     ImGui::StyleColorsDark();
+    g_sdl_window = window;
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
     g_renderer = renderer;
@@ -485,6 +535,7 @@ void init_gpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat fo
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     ImGui::StyleColorsDark();
+    g_sdl_window = window;
     ImGui_ImplSDL3_InitForSDLGPU(window);
     ImGui_ImplSDLGPU3_InitInfo info {};
     info.Device = device;
@@ -511,6 +562,11 @@ void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target)
     SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
     ImGui_ImplSDLGPU3_RenderDrawData(draw, cmd, rp);
     SDL_EndGPURenderPass(rp);
+}
+
+float ui_scale()
+{
+    return g_ui_scale > 0.0f ? g_ui_scale : 1.0f;
 }
 
 bool wants_pointer()
@@ -545,7 +601,7 @@ void draw_mods()
 {
     static std::vector<assets::ModEntry> rows, saved;
     static std::string note;
-    ImGui::SetNextWindowSize(ImVec2(620, 360), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(px(620), px(360)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Mods", &g_mods_visible)) {
         ImGui::End();
         return;
@@ -688,7 +744,7 @@ void draw_menu()
         ImGui::Separator();
         // The map and the party's panels, smaller (--hud-scale), applied at once.
         float hud = imoq_hud_scale() * 100.0f;
-        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SetNextItemWidth(px(160.0f));
         if (ImGui::SliderFloat("HUD size", &hud, 40.0f, 100.0f, "%.0f%%")) {
             imoq_set_hud_scale(hud / 100.0f);
         }
@@ -800,6 +856,7 @@ void frame()
         io.ClearInputMouse();
     }
     shown = true;
+    apply_ui_scale();
     if (g_gpu) {
         ImGui_ImplSDLGPU3_NewFrame();
     }

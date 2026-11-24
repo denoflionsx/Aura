@@ -819,8 +819,8 @@ void update()
 
 void draw_window(bool* open)
 {
-    ImGui::SetNextWindowSize(ImVec2(620, 680), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImVec2(60, 40), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(overlay::px(620), overlay::px(680)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(overlay::px(60), overlay::px(40)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Controller", open)) {
         ImGui::End();
         return;

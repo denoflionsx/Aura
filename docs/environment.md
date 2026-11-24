@@ -27,6 +27,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` |
 | `IMOQ_TEX_DUMP` | `port/ps2/tex_dump.cpp` | `--dump-textures` (see modernization.md) |
 | `IMOQ_TRACE` | `port/game/verify.cpp` | `--trace` |
+| `IMOQ_UI_SCALE` | `port/host/debug_overlay.cpp` | `--ui-scale` |
 | `IMOQ_WARP` | `port/game/debug_tools.cpp` | `--warp-to` |
 | `IMOQ_WIDESCREEN` | `port/gs_parallel/gs_parallel.cpp`, `port/ps2/display_opts.cpp` | `--widescreen` (see building.md) |
 
