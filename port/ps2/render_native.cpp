@@ -3503,19 +3503,6 @@ void interp_frame_check()
     }
 }
 
-// Where a mesh's origin lands on the screen under its local-to-screen matrix (VF04 over its w: in
-// pixels, window coordinates); false behind the eye.
-bool rec_centre(const float (&m)[4][4], float& x, float& y)
-{
-    float w = m[3][3];
-    if (!(w > 1e-6f)) {
-        return false;
-    }
-    x = m[3][0] / w;
-    y = m[3][1] / w;
-    return true;
-}
-
 extern "C" void PC_RenderFrame(void)
 {
     g_render_frame.fetch_add(1, std::memory_order_release);
@@ -3574,20 +3561,45 @@ extern "C" void PC_RenderStaticMesh(void* p)
     RecSeen seen { m.vertex, m.vertexNum, {}, false, m.clip };
     std::memcpy(seen.mat, m.localScreen, sizeof seen.mat);
     g_rec_cur.push_back(seen);
+    // Its partner: the frame before's record of the same vertices whose first vertex lay nearest
+    // where this one's does, in clip space (before the divide: a mesh reaching behind the eye, a
+    // near floor or wall whose origin is behind it, is paired too, and the replay clips it at the
+    // near plane). By the origin on screen within 64 pixels before, the near floor and walls
+    // walked past found none, were drawn as their strips, unblended or blended in screen space,
+    // and gaps opened where they met meshes the matrices placed.
     const RecSeen* best = nullptr;
-    float best_d = 64.0f * 64.0f; // (pixels: farther, not the same instance)
-    float cx, cy;
-    if (!rec_centre(seen.mat, cx, cy)) {
-        note(4);
-        return;
-    }
+    float best_d = 0.0f;
+    float vx = m.vertexNum ? m.vertex[0] : 0.0f, vy = m.vertexNum ? m.vertex[1] : 0.0f, vz = m.vertexNum ? m.vertex[2] : 0.0f;
+    auto clip_of = [&](const float (&mt)[4][4], float* c) {
+        for (int j = 0; j < 4; j++) {
+            c[j] = vx * mt[0][j] + vy * mt[1][j] + vz * mt[2][j] + mt[3][j];
+        }
+    };
+    float cc[4];
+    clip_of(seen.mat, cc);
     for (RecSeen& r : g_rec_prev) {
-        float px, py;
-        if (r.vertex != m.vertex || r.n != m.vertexNum || r.used || !rec_centre(r.mat, px, py)) {
+        if (r.vertex != m.vertex || r.n != m.vertexNum || r.used) {
             continue;
         }
-        float d = (px - cx) * (px - cx) + (py - cy) * (py - cy);
-        if (d <= best_d) {
+        float pc[4];
+        clip_of(r.mat, pc);
+        float d;
+        if (pc[3] > 1e-6f && cc[3] > 1e-6f) {
+            // In front of the eye both times: on screen (the matrices give GS pixels), the same
+            // instance within 256 pixels a frame (another copy of the model is farther).
+            float dx = pc[0] / pc[3] - cc[0] / cc[3], dy = pc[1] / pc[3] - cc[1] / cc[3];
+            d = dx * dx + dy * dy;
+            if (d > 256.0f * 256.0f) {
+                continue;
+            }
+        }
+        else {
+            // Behind it in one (a near floor's first vertex): the nearest in clip space, after any
+            // match on screen.
+            float dx = pc[0] - cc[0], dy = pc[1] - cc[1], dw = pc[3] - cc[3];
+            d = 1e12f + dx * dx + dy * dy + dw * dw;
+        }
+        if (!best || d < best_d) {
             best_d = d;
             best = &r;
         }
