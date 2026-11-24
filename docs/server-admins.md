@@ -34,6 +34,9 @@ What it needs beside it:
   the launcher's Data page) builds it, and the image isn't needed after that.
 - **A memory card with a save in file 1**, in `memcard/` (or the folder `IMOQ_MEMCARD` names). The
   server logs into The World with it as a hidden Kite. Any save that reaches a town works.
+  Without one the server stops at once, saying so (`can't start: memory card file 1 holds no
+  save`): a hub's instances start from its memory card, so none of them could run a place, and
+  every player entering one would wait out its timeouts.
 
 A server on its own (one process runs the town and the fields):
 

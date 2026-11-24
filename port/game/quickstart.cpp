@@ -16,9 +16,21 @@
 #include "pc_desktop.h"
 #include "system/sysmem.h"
 #include "stdlib.h"
+#include "stdio.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 extern int volumeNum; // mother.cpp: which volume's save folder
+
+// A dedicated server that can't log into The World stops, saying why, rather than running on at the
+// title: a hub's instances start from its memory card, so none could run a place, and every player
+// entering one waited out its timeouts (a minute a loading screen, a tester's server).
+static void server_cannot_start(const char* why)
+{
+    ps2_log("[server] can't start: %s", why);
+    fprintf(stderr, "\nIMOQ server: can't start: %s\n\n", why);
+    fflush(0);
+    _Exit(2); // (not exit: static destructors would wait on the threads still running)
+}
 void PC_SaveLoaded();  // port/game/body.cpp: Kite's body follows the loaded save
 
 
@@ -35,8 +47,12 @@ int PC_QuickStart()
         return 0;
     }
     int file = atoi(e) >= 1 && atoi(e) <= 12 ? atoi(e) : 1;
-    if (!ccMc || !saveData || !saveSys) {
+    bool server = getenv("IMOQ_SERVER") != 0;
+    if (!saveData || !saveSys || !ccMc) {
         ps2_log("[quick] no memory card: showing the title");
+        if (server) {
+            server_cannot_start("a server needs a memory card with a save (IMOQ_MEMCARD; docs/server-admins.md)");
+        }
         return 0;
     }
     saveData->NewGame(1); // as the title does before any load (mother.cpp: ccSetupDemo): the cast's name buffers
@@ -52,6 +68,11 @@ int PC_QuickStart()
     }
     if (ret != 0x1017) {
         ps2_log("[quick] memory card file %d did not load: showing the title", file);
+        if (server) {
+            char why[160];
+            snprintf(why, sizeof why, "memory card file %d holds no save: a server logs in with one (any save that reaches a town; docs/server-admins.md)", file);
+            server_cannot_start(why);
+        }
         return 0;
     }
     saveData->LoadGame(); // as the title's Continue does (demo.cpp): names and settings from the save
@@ -63,8 +84,11 @@ int PC_QuickStart()
 
 // Into The World, as the quick start goes (mother.cpp, or the desktop after The World's sign-in):
 // the save's last town.
+void PC_QuickWorldEnter(); // port/game/net_saves.cpp: a server's character in place of the card's
+
 void PC_QuickEnterWorld()
 {
+    PC_QuickWorldEnter();
     game->ChangeRequest(5, 8);
     game->ChangeArea(0, saveData->lastTown);
 }
