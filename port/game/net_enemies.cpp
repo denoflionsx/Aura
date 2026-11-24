@@ -101,7 +101,11 @@ inline void wrap_delta(float* dx, float* dy)
 // Where Kite is: the zone (keywords' seed), floor and room, as net_presence.cpp sends them.
 void here(int* zone, int* floor, int* block)
 {
-    *zone = (int)(worldman->A * 1000000 + worldman->B * 1000 + worldman->C);
+    // As the presence numbers places (net_presence.cpp: where): an event area by its number,
+    // negative, else the field's keywords. Players' states carry that number, and keywords here
+    // meant a story area never matched them: its owner (a dedicated server's instance, a party's
+    // leader) saw no one in its place, sent no enemies, and they attacked unseen.
+    *zone = game->GetField() != 0 ? -game->GetField() : (int)(worldman->A * 1000000 + worldman->B * 1000 + worldman->C);
     *floor = game->area == 2 ? game->floor : -1;
     *block = game->area == 2 ? game->block : -1;
 }
