@@ -3479,8 +3479,10 @@ struct RecSeen {
     float mat[4][4];
     bool used = false;
     unsigned int clip = 0;
+    unsigned int ord = 0; // the how-manyth draw of these vertices in its frame
 };
 std::vector<RecSeen> g_rec_prev, g_rec_cur;
+std::unordered_map<const void*, unsigned int> g_rec_count; // this frame's draws so far, by vertices
 std::atomic<uint32_t> g_render_frame { 0 };
 namespace {
 uint32_t render_frame_count()
@@ -3497,6 +3499,7 @@ void interp_frame_check()
         g_rec_frame = f;
         g_rec_prev.swap(g_rec_cur);
         g_rec_cur.clear();
+        g_rec_count.clear();
         for (RecSeen& r : g_rec_prev) {
             r.used = false;
         }
@@ -3560,48 +3563,57 @@ extern "C" void PC_RenderStaticMesh(void* p)
     const PcStaticMesh& m = in.m;
     RecSeen seen { m.vertex, m.vertexNum, {}, false, m.clip };
     std::memcpy(seen.mat, m.localScreen, sizeof seen.mat);
+    seen.ord = g_rec_count[m.vertex]++;
     g_rec_cur.push_back(seen);
-    // Its partner: the frame before's record of the same vertices whose first vertex lay nearest
-    // where this one's does, in clip space (before the divide: a mesh reaching behind the eye, a
-    // near floor or wall whose origin is behind it, is paired too, and the replay clips it at the
-    // near plane). By the origin on screen within 64 pixels before, the near floor and walls
-    // walked past found none, were drawn as their strips, unblended or blended in screen space,
-    // and gaps opened where they met meshes the matrices placed.
+    // Its partner in the frame before. The game draws the same models in the same order each
+    // frame, so first the draw of the same vertices that came as many draws in (copies of one
+    // model, a town's banners or walls, kept apart: matched by where they lay, the nearest copy
+    // could be another, and the frame between drew it halfway between the two: ghosts, or a wall
+    // passing through the view). It must lie within 256 pixels on screen of where this one does.
+    // Else, when the draws don't line up (a copy came into view or left), the nearest copy within
+    // 64 pixels.
     const RecSeen* best = nullptr;
-    float best_d = 0.0f;
-    float vx = m.vertexNum ? m.vertex[0] : 0.0f, vy = m.vertexNum ? m.vertex[1] : 0.0f, vz = m.vertexNum ? m.vertex[2] : 0.0f;
-    auto clip_of = [&](const float (&mt)[4][4], float* c) {
-        for (int j = 0; j < 4; j++) {
-            c[j] = vx * mt[0][j] + vy * mt[1][j] + vz * mt[2][j] + mt[3][j];
-        }
-    };
-    float cc[4];
-    clip_of(seen.mat, cc);
-    for (RecSeen& r : g_rec_prev) {
-        if (r.vertex != m.vertex || r.n != m.vertexNum || r.used) {
-            continue;
-        }
-        float pc[4];
-        clip_of(r.mat, pc);
-        float d;
-        if (pc[3] > 1e-6f && cc[3] > 1e-6f) {
-            // In front of the eye both times: on screen (the matrices give GS pixels), the same
-            // instance within 256 pixels a frame (another copy of the model is farther).
-            float dx = pc[0] / pc[3] - cc[0] / cc[3], dy = pc[1] / pc[3] - cc[1] / cc[3];
-            d = dx * dx + dy * dy;
-            if (d > 256.0f * 256.0f) {
+    // How far a partner's matrix puts the mesh from where this one does: the most any vertex in
+    // front of the eye under both moved on screen, in pixels; negative when none is. A mesh beside
+    // a turning camera moves far (its points swing across the view, and the matrices blended put
+    // them halfway, in the middle of it: a wall passing through the frame between), as does
+    // another copy of the model; a floor walked over doesn't.
+    auto apart = [&](const float (&a)[4][4], const float (&b)[4][4]) {
+        float most = -1.0f;
+        for (uint32_t v = 0; v < m.vertexNum; v++) {
+            float x = m.vertex[v * 3] / 4096.0f, y = m.vertex[v * 3 + 1] / 4096.0f, z = m.vertex[v * 3 + 2] / 4096.0f;
+            float wa = x * a[0][3] + y * a[1][3] + z * a[2][3] + a[3][3];
+            float wb = x * b[0][3] + y * b[1][3] + z * b[2][3] + b[3][3];
+            if (!(wa > 1e-6f) || !(wb > 1e-6f)) {
                 continue;
             }
+            float ax = (x * a[0][0] + y * a[1][0] + z * a[2][0] + a[3][0]) / wa, ay = (x * a[0][1] + y * a[1][1] + z * a[2][1] + a[3][1]) / wa;
+            float bx = (x * b[0][0] + y * b[1][0] + z * b[2][0] + b[3][0]) / wb, by = (x * b[0][1] + y * b[1][1] + z * b[2][1] + b[3][1]) / wb;
+            most = std::max(most, std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)));
         }
-        else {
-            // Behind it in one (a near floor's first vertex): the nearest in clip space, after any
-            // match on screen.
-            float dx = pc[0] - cc[0], dy = pc[1] - cc[1], dw = pc[3] - cc[3];
-            d = 1e12f + dx * dx + dy * dy + dw * dw;
+        return most;
+    };
+    for (RecSeen& r : g_rec_prev) {
+        if (r.vertex != m.vertex || r.n != m.vertexNum || r.used || r.ord != seen.ord) {
+            continue;
         }
-        if (!best || d < best_d) {
-            best_d = d;
+        float d = apart(seen.mat, r.mat);
+        if (d >= 0.0f && d <= 256.0f) {
             best = &r;
+        }
+        break;
+    }
+    if (!best) {
+        float best_d = 64.0f;
+        for (RecSeen& r : g_rec_prev) {
+            if (r.vertex != m.vertex || r.n != m.vertexNum || r.used) {
+                continue;
+            }
+            float d = apart(seen.mat, r.mat);
+            if (d >= 0.0f && d <= best_d) {
+                best_d = d;
+                best = &r;
+            }
         }
     }
     if (!best) {
