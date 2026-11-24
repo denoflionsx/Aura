@@ -51,6 +51,36 @@
             "cacheVariables": {
                 "IMOQ_HOST": "headless"
             }
+        },
+        {
+            "name": "windows-clang",
+            "displayName": "Windows x64 (native Clang / MSVC ABI, SDL3)",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/toolchains/windows-clang.cmake"
+        },
+        {
+            "name": "windows-clang-headless",
+            "displayName": "Windows x64 (native Clang / MSVC ABI, no window)",
+            "inherits": "windows-clang",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
+            "name": "windows-clang-vs",
+            "displayName": "Windows x64 (Visual Studio Clang / MSVC ABI, SDL3)",
+            "inherits": "windows-clang",
+            "cacheVariables": {
+                "IMOQ_CLANG_VARIANT": "vs"
+            }
+        },
+        {
+            "name": "windows-clang-vs-headless",
+            "displayName": "Windows x64 (Visual Studio Clang / MSVC ABI, no window)",
+            "inherits": "windows-clang-vs",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
         }
     ],
     "buildPresets": [
@@ -59,9 +89,15 @@
         { "name": "linux-arm64", "configurePreset": "linux-arm64" },
         { "name": "linux-arm64-headless", "configurePreset": "linux-arm64-headless" },
         { "name": "windows", "configurePreset": "windows" },
-        { "name": "windows-headless", "configurePreset": "windows-headless" }
+        { "name": "windows-headless", "configurePreset": "windows-headless" },
+        { "name": "windows-clang", "configurePreset": "windows-clang" },
+        { "name": "windows-clang-headless", "configurePreset": "windows-clang-headless" },
+        { "name": "windows-clang-vs", "configurePreset": "windows-clang-vs" },
+        { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless" }
     ],
     "testPresets": [
-        { "name": "linux-headless", "configurePreset": "linux-headless", "output": { "outputOnFailure": true } }
+        { "name": "linux-headless", "configurePreset": "linux-headless", "output": { "outputOnFailure": true } },
+        { "name": "windows-clang-headless", "configurePreset": "windows-clang-headless", "output": { "outputOnFailure": true } },
+        { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless", "output": { "outputOnFailure": true } }
     ]
 }

@@ -13,7 +13,12 @@
 #include <mutex>
 
 __asm__(".globl ps2_end\n.set ps2_end, 0x100000\n"
-        ".globl _stack_size\n.set _stack_size, 0x8000\n");
+        ".globl _stack_size\n.set _stack_size, 0x8000\n"
+#ifdef _MSC_VER
+        ".globl \"?ps2_end@@3PAPEAXA\"\n.set \"?ps2_end@@3PAPEAXA\", 0x100000\n"
+        ".globl \"?_stack_size@@3PAPEAXA\"\n.set \"?_stack_size@@3PAPEAXA\", 0x8000\n"
+#endif
+);
 
 // VU micro-memory addresses of microprogram entry points, which the game passes as
 // `address >> 3` (the PS2 link defines them in its linker command file).

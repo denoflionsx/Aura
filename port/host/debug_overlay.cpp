@@ -1,22 +1,38 @@
-// Debug overlay: see debug_overlay.h.
+// Debug overlay, Graphics & Display settings, DPI-aware ImGui scaling, and Drag-and-Drop HUD Editor.
 #include "host/debug_overlay.h"
 
 #include "host/input.h"
+#include "host/settings.h"
 #include "ps2/game_hooks.h"
 #include "ps2/gs.h"
 #include "ps2/gs_gpu.h"
-#include "ps2/ps2.h"
-#include "ps2/vu.h"
 #include "ps2/perf.h"
+#include "ps2/ps2.h"
 #include "ps2/status.h"
+#include "ps2/vu.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#endif
+#ifdef IMOQ_VULKAN
+#include "vk/vk_renderer.h"
 #endif
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlgpu3.h>
 #include <imgui_impl_sdlrenderer3.h>
+#ifdef IMOQ_VULKAN
+#ifndef IMGUI_IMPL_VULKAN_USE_VOLK
+#define IMGUI_IMPL_VULKAN_USE_VOLK
+#endif
+#include <imgui_impl_vulkan.h>
+#endif
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <psapi.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -28,6 +44,9 @@
 #include <string>
 #include <thread>
 
+extern "C" float PC_Widescreen2DScale(void);
+#include <vector>
+
 extern "C" long g_host_frame; // port/ps2/libgraph.cpp
 
 namespace host::overlay {
@@ -36,21 +55,104 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-SDL_Renderer* g_renderer; // drawn with SDL's renderer, or
-SDL_GPUDevice* g_gpu;     // with SDL_GPU (render_gpu)
-bool g_ready;
-bool g_drawn; // this frame has windows (render_gpu draws them)
-// The tools menu (`): a bar across the top that opens every window and runs the debug actions.
-bool g_menu_visible;
-bool g_visible;          // performance window (menu: Debug)
-bool g_controls_visible; // controller window (menu: Game)
-bool g_party_visible;    // party member window (menu: Debug)
-bool g_warp_visible;     // debug warp window (menu: Debug)
-bool g_mods_visible;     // the mod list (menu: Game)
-std::string g_busy;      // a long job's title (set_busy): its status box is shown
+SDL_Window* g_window = nullptr;
+SDL_Renderer* g_renderer = nullptr;
+SDL_GPUDevice* g_gpu = nullptr;
+#ifdef IMOQ_VULKAN
+vk::Renderer* g_vk = nullptr;
+#endif
+
+bool g_ready = false;
+bool g_drawn = false;
+bool g_menu_visible = false;
+bool g_visible = false;          // Performance window
+bool g_graphics_visible = false; // Graphics & Display window
+bool g_controls_visible = false;
+bool g_party_visible = false;
+bool g_warp_visible = false;
+bool g_mods_visible = false;
+std::string g_busy;
 Clock::time_point g_busy_since;
 
-// The counters at one moment.
+// DPI & UI scale tracking
+ImGuiStyle g_base_style;
+float g_applied_scale = 0.0f;
+float g_applied_density = 0.0f;
+bool g_dpi_dirty = true;
+
+double process_ram_mib()
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc {};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        return static_cast<double>(pmc.WorkingSetSize) / (1024.0 * 1024.0);
+    }
+#elif defined(__linux__)
+    if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
+        long pages = 0, rss = 0;
+        if (std::fscanf(f, "%ld %ld", &pages, &rss) == 2) {
+            std::fclose(f);
+            return static_cast<double>(rss) * 4096.0 / (1024.0 * 1024.0);
+        }
+        std::fclose(f);
+    }
+#endif
+    return 0.0;
+}
+
+void apply_dpi_and_scale()
+{
+    if (!g_ready || !g_window) return;
+    float display_scale = SDL_GetWindowDisplayScale(g_window);
+    if (display_scale < 0.5f || display_scale > 8.0f) display_scale = 1.0f;
+    float pixel_density = SDL_GetWindowPixelDensity(g_window);
+    if (pixel_density < 0.5f || pixel_density > 8.0f) pixel_density = 1.0f;
+
+    // On macOS Retina / Wayland, DisplaySize is already in logical points (scaled by pixel_density
+    // via DisplayFramebufferScale), whereas on Windows pixel_density == 1.0 and display_scale is DPI.
+    float os_ui_scale = display_scale / pixel_density;
+    RenderSettings s = settings::get();
+    float total_scale = std::clamp(os_ui_scale * s.imgui_scale, 0.5f, 4.0f);
+
+    if (!g_dpi_dirty && std::fabs(total_scale - g_applied_scale) < 0.01f
+        && std::fabs(pixel_density - g_applied_density) < 0.01f) {
+        return;
+    }
+
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::GetStyle() = g_base_style;
+    ImGui::GetStyle().ScaleAllSizes(total_scale);
+
+    // Rebuild crisp default font at exact scaled pixel size
+    io.Fonts->Clear();
+    ImFontConfig cfg;
+    cfg.SizePixels = std::round(13.0f * total_scale * pixel_density);
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 2;
+    io.Fonts->AddFontDefault(&cfg);
+#if IMGUI_VERSION_NUM >= 19200
+    ImGui::GetStyle().FontScaleMain = 1.0f / pixel_density;
+#else
+    io.FontGlobalScale = 1.0f / pixel_density;
+    io.Fonts->Build();
+
+#ifdef IMOQ_VULKAN
+    if (g_vk && g_vk->valid()) {
+        vkDeviceWaitIdle(g_vk->context().device());
+        ImGui_ImplVulkan_CreateFontsTexture();
+    }
+#endif
+    if (g_renderer) {
+        ImGui_ImplSDLRenderer3_DestroyFontsTexture();
+        ImGui_ImplSDLRenderer3_CreateFontsTexture();
+    }
+#endif
+
+    g_applied_scale = total_scale;
+    g_applied_density = pixel_density;
+    g_dpi_dirty = false;
+}
+
 struct Snapshot {
     Clock::time_point t;
     uint64_t game_frames, ee_dma_wait_ns, ee_vsync_wait_ns;
@@ -73,49 +175,41 @@ Snapshot take()
     return s;
 }
 
-// Rates over the last second (from the oldest snapshot no older than that).
 struct Rates {
     double secs = 0;
     double host_fps = 0, game_fps = 0;
     double frame_ms_avg = 0, frame_ms_max = 0;
-    // per game frame
     double ee_dma_wait_ms = 0, ee_vsync_wait_ms = 0;
     double dma_busy_ms = 0, dma_raster_wait_ms = 0, chains = 0;
     double vu1_ms = 0, vu1_programs = 0, vu1_mpairs = 0, vu1_ns_per_pair = 0, gif_ms = 0;
     double prims = 0, batches = 0, dep_pct = 0, decodes = 0, uploads = 0, queued_pct = 0, mpixels = 0;
     double parse_busy_ms = 0, gpu_ms = 0, read_frame_ms = 0;
     double gpu_prims = 0, flushes = 0, tex_uploads = 0, pages_mem = 0, pages_copied = 0, pages_read_back = 0, conversions = 0, snapshots = 0;
-    // fractions of wall time
     double dma_busy_pct = 0, raster_busy_pct = 0, parse_busy_pct = 0;
     int raster_threads = 0;
-    // The renderer: the GPU's (gs_gpu.h), and whether the CPU rasterizer draws too.
     bool gpu = false, cpu_raster = true;
     const char* driver = "";
 };
 
 constexpr int kHistory = 300;
-std::deque<Snapshot> g_window;    // about one second of snapshots
-std::deque<float> g_frame_ms;     // host frame times
-std::deque<float> g_game_fps;     // game frame rate, sampled every frame over the window
-std::deque<float> g_parse_busy;   // GS parse thread busy fraction over the window
+std::deque<Snapshot> g_window_hist;
+std::deque<float> g_frame_ms;
+std::deque<float> g_game_fps;
+std::deque<float> g_parse_busy;
 Clock::time_point g_last_frame;
 Rates g_rates;
 
 void push(std::deque<float>& d, float v)
 {
     d.push_back(v);
-    if (d.size() > kHistory) {
-        d.pop_front();
-    }
+    if (d.size() > kHistory) d.pop_front();
 }
 
 Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& frame_ms)
 {
     Rates r;
     r.secs = std::chrono::duration<double>(b.t - a.t).count();
-    if (r.secs <= 0) {
-        return r;
-    }
+    if (r.secs <= 0) return r;
     double games = static_cast<double>(b.game_frames - a.game_frames);
     double per = games > 0 ? 1.0 / games : 0.0;
     auto ms = [](uint64_t ns) { return static_cast<double>(ns) / 1e6; };
@@ -129,38 +223,25 @@ Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& fra
     r.gif_ms = static_cast<double>(b.gif_ticks - a.gif_ticks) * ps2::perf::tsc_ns() / 1e6 * per;
     r.vu1_programs = static_cast<double>(b.vu1_programs - a.vu1_programs) * per;
     r.vu1_mpairs = static_cast<double>(b.vu1_pairs - a.vu1_pairs) * per / 1e6;
-    r.vu1_ns_per_pair = b.vu1_pairs > a.vu1_pairs ? static_cast<double>(b.vu1_ns - a.vu1_ns) / static_cast<double>(b.vu1_pairs - a.vu1_pairs) : 0;
     r.prims = static_cast<double>(b.prims - a.prims) * per;
     r.batches = static_cast<double>(b.batches - a.batches) * per;
     r.dep_pct = b.batches > a.batches ? 100.0 * static_cast<double>(b.dep_batches - a.dep_batches) / static_cast<double>(b.batches - a.batches) : 0;
     r.decodes = static_cast<double>(b.tex_decodes - a.tex_decodes) * per;
     r.uploads = static_cast<double>(b.uploads - a.uploads) * per;
-    r.queued_pct = b.uploads > a.uploads ? 100.0 * static_cast<double>(b.uploads_queued - a.uploads_queued) / static_cast<double>(b.uploads - a.uploads) : 0;
     r.mpixels = static_cast<double>(b.pixels - a.pixels) * per / 1e6;
     r.parse_busy_ms = ms(b.parse_busy_ns - a.parse_busy_ns) * per;
     r.parse_busy_pct = 100.0 * ms(b.parse_busy_ns - a.parse_busy_ns) / (r.secs * 1000.0);
     r.gpu = b.gpu && a.gpu;
+#ifdef IMOQ_VULKAN
+    r.cpu_raster = !g_vk && (!r.gpu || !b.g.raster_off);
+#else
     r.cpu_raster = !r.gpu || !b.g.raster_off;
-    if (r.gpu) {
-        auto d = [&](uint64_t x, uint64_t y) { return static_cast<double>(y - x) * per; };
-        r.driver = b.g.driver;
-        r.gpu_ms = ms(b.gpu_ns - a.gpu_ns) * per;
-        r.read_frame_ms = ms(b.g.read_frame_ns - a.g.read_frame_ns) * per;
-        r.gpu_prims = d(a.g.prims, b.g.prims);
-        r.flushes = d(a.g.flushes, b.g.flushes);
-        r.tex_uploads = d(a.g.tex_uploads, b.g.tex_uploads);
-        r.pages_mem = d(a.g.pages_from_memory, b.g.pages_from_memory);
-        r.pages_copied = d(a.g.pages_copied, b.g.pages_copied);
-        r.pages_read_back = d(a.g.pages_read_back, b.g.pages_read_back);
-        r.conversions = d(a.g.conversions, b.g.conversions);
-        r.snapshots = d(a.g.snapshots, b.g.snapshots);
-    }
+#endif
     r.dma_busy_pct = 100.0 * ms(b.dma_busy_ns - a.dma_busy_ns) / (r.secs * 1000.0);
     r.raster_threads = ps2::perf::counters().raster_threads.load();
     if (r.raster_threads > 0) {
         r.raster_busy_pct = 100.0 * ms(b.raster_busy_ns - a.raster_busy_ns) / (r.secs * 1000.0 * r.raster_threads);
     }
-    // Host frames: the newest second of frame times.
     double total = 0;
     int n = 0;
     for (auto it = frame_ms.rbegin(); it != frame_ms.rend() && total < r.secs * 1000.0; ++it) {
@@ -175,34 +256,28 @@ Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& fra
 
 std::string report(const Rates& r)
 {
-    char buf[3072];
+    char buf[2048];
     int n = std::snprintf(buf, sizeof(buf),
         "IMOQ performance (last %.1f s, host frame %ld)\n"
         "Display: %.1f fps, frame time avg %.1f ms, max %.1f ms\n"
-        "Game: %.1f fps; per game frame the game thread waited %.1f ms for the DMA thread and %.1f ms for vsync\n"
-        "DMA thread: busy %.0f%% (%.1f ms per game frame, %.1f chains)\n"
-        "GS parse thread: busy %.0f%% (%.1f ms per game frame)\n",
-        r.secs, g_host_frame, r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, r.ee_dma_wait_ms, r.ee_vsync_wait_ms, r.dma_busy_pct, r.dma_busy_ms,
-        r.chains, r.parse_busy_pct, r.parse_busy_ms);
-    if (r.gpu) {
+        "Game: %.1f fps; Process RAM: %.1f MiB\n",
+        r.secs, g_host_frame, r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, process_ram_mib());
+#ifdef IMOQ_VULKAN
+    if (g_vk && g_vk->valid()) {
+        vk::RendererStats st = g_vk->stats();
         n += std::snprintf(buf + n, sizeof(buf) - n,
-            "GPU renderer: SDL_GPU on %s%s; per game frame on the parse thread %.1f ms for primitives and %.1f ms reading back the display; %.0f primitives,"
-            " %.1f submissions, %.1f textures uploaded, %.1f frame buffers copied, %.1f pages converted from Z; GS memory pages: %.1f loaded, %.1f copied between"
-            " targets, %.1f read back\n",
-            r.driver, r.cpu_raster ? ", the CPU rasterizer drawing too" : "", r.gpu_ms, r.read_frame_ms, r.gpu_prims, r.flushes, r.tex_uploads, r.snapshots,
-            r.conversions, r.pages_mem, r.pages_copied, r.pages_read_back);
+            "Vulkan GPU: %s | Render %ux%u (%dx MSAA) -> Swapchain %ux%u\n"
+            "Draws: %u (static %u, skinned %u, shadows %u, UI %u) | Cache: %zu static, %zu skinned, %zu tex\n"
+            "VRAM: %.1f MiB used / %.1f MiB budget (VMA alloc %.1f MiB)\n",
+            st.gpu_name.c_str(), st.render_w, st.render_h, st.msaa_samples, st.swap_w, st.swap_h,
+            st.draw_calls, st.static_draws, st.skinned_draws, st.shadow_draws, st.ui_draws,
+            st.cached_static_meshes, st.cached_skinned_meshes, st.cached_textures,
+            st.mem.device_used_bytes / (1024.0 * 1024.0),
+            st.mem.device_budget_bytes / (1024.0 * 1024.0),
+            st.mem.vma_allocated_bytes / (1024.0 * 1024.0));
     }
-    if (r.cpu_raster) {
-        n += std::snprintf(buf + n, sizeof(buf) - n,
-            "CPU rasterizer: %d threads, %.0f%% busy, the DMA thread waiting %.1f ms for it; %.0f primitives, %.1f batches (%.0f%% waiting on an earlier one),"
-            " %.2f Mpixels per game frame\n",
-            r.raster_threads, r.raster_busy_pct, r.dma_raster_wait_ms, r.prims, r.batches, r.dep_pct, r.mpixels);
-    }
-    n += std::snprintf(buf + n, sizeof(buf) - n, "GS: %.1f image transfers, %.1f CLUT texture decodes per game frame\n", r.uploads, r.decodes);
-    if (r.vu1_programs > 0) {
-        n += std::snprintf(buf + n, sizeof(buf) - n, "VU1 microcode: %.1f ms per game frame, %.0f programs, %.2f M instruction pairs\n", r.vu1_ms, r.vu1_programs, r.vu1_mpairs);
-    }
-    std::snprintf(buf + n, sizeof(buf) - n, "CPU: %u hardware threads\n", std::thread::hardware_concurrency());
+#endif
+    (void)n;
     return buf;
 }
 
@@ -210,14 +285,10 @@ void plot(const char* label, const std::deque<float>& d, float lo, float hi, con
 {
     float v[kHistory];
     int n = static_cast<int>(d.size());
-    for (int i = 0; i < n; i++) {
-        v[i] = d[static_cast<size_t>(i)];
-    }
+    for (int i = 0; i < n; i++) v[i] = d[static_cast<size_t>(i)];
     ImGui::PlotLines(label, v, n, 0, overlay, lo, hi, ImVec2(0, 50));
 }
 
-// Co-op (--coop): which side controls the party member, as a small label at the bottom left.
-// Hidden in town and whenever the game stops asking (events, menus, loading).
 struct CoopLabel {
     const char* text = nullptr;
     ImVec4 color;
@@ -228,9 +299,7 @@ CoopLabel coop_label()
     static unsigned last_seq = 0;
     static Clock::time_point last_change;
     CoopLabel l;
-    if (!ps2::coop()) {
-        return l;
-    }
+    if (!ps2::coop()) return l;
     const char* name = nullptr;
     unsigned seq = 0;
     int status = imoq_coop_status(&name, &seq);
@@ -239,34 +308,19 @@ CoopLabel coop_label()
         last_seq = seq;
         last_change = now;
     }
-    if (!status || now - last_change > std::chrono::milliseconds(500)) {
-        return l;
-    }
+    if (!status || now - last_change > std::chrono::milliseconds(500)) return l;
     static char buf[96];
     const char* who = name && *name ? name : "Party member";
     switch (status) {
-    case 1:
-        std::snprintf(buf, sizeof(buf), "AI: %s  (no player 2 controller)", who);
-        l.color = ImVec4(1.0f, 0.55f, 0.4f, 1.0f);
-        break;
-    case 2:
-        std::snprintf(buf, sizeof(buf), "AI: %s  (returning to Kite)", who);
-        l.color = ImVec4(1.0f, 0.85f, 0.35f, 1.0f);
-        break;
-    case 3:
-        std::snprintf(buf, sizeof(buf), "AI: %s  (P2: press any button)", who);
-        l.color = ImVec4(0.75f, 0.75f, 0.75f, 1.0f);
-        break;
-    default:
-        std::snprintf(buf, sizeof(buf), "P2: %s", who);
-        l.color = ImVec4(0.45f, 1.0f, 0.55f, 1.0f);
-        break;
+    case 1: std::snprintf(buf, sizeof(buf), "AI: %s  (no player 2 controller)", who); l.color = ImVec4(1.0f, 0.55f, 0.4f, 1.0f); break;
+    case 2: std::snprintf(buf, sizeof(buf), "AI: %s  (returning to Kite)", who); l.color = ImVec4(1.0f, 0.85f, 0.35f, 1.0f); break;
+    case 3: std::snprintf(buf, sizeof(buf), "AI: %s  (P2: press any button)", who); l.color = ImVec4(0.75f, 0.75f, 0.75f, 1.0f); break;
+    default: std::snprintf(buf, sizeof(buf), "P2: %s", who); l.color = ImVec4(0.45f, 1.0f, 0.55f, 1.0f); break;
     }
     l.text = buf;
     return l;
 }
 
-// The top left corner (the party's panels are along the bottom).
 void draw_coop_label(const CoopLabel& l)
 {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -276,15 +330,390 @@ void draw_coop_label(const CoopLabel& l)
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs
         | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
     if (ImGui::Begin("##coop", nullptr, flags)) {
-        ImGui::SetWindowFontScale(std::max(1.0f, vp->Size.y / 560.0f));
         ImGui::TextColored(l.color, "%s", l.text);
     }
     ImGui::End();
 }
 
-// Warp (menu: Debug), debugging: straight to an event area's field, a floor of its dungeon or a room there
-// (port/game/debug_tools.cpp). The story's event points (the rooms
-// its events wait in) each have a button.
+// Drag & Drop HUD Layout Editor: lets user move and resize Minimap & Party Panels live on screen.
+void draw_hud_layout_editor()
+{
+    RenderSettings s = settings::get();
+    if (!s.hud_edit_mode) return;
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    float vw = std::max(1.0f, vp->Size.x);
+    float vh = std::max(1.0f, vp->Size.y);
+
+    // Match the exact presented game viewport rect (accounting for 4:3/16:9/fixed-aspect pillarboxes).
+    float win_aspect = vw / vh;
+    float content_aspect = win_aspect;
+    if (ps2::fixed_aspect_now() || s.aspect_mode == AspectMode::Ratio4x3) {
+        content_aspect = 4.0f / 3.0f;
+    }
+    else if (s.aspect_mode == AspectMode::Ratio16x9) {
+        content_aspect = 16.0f / 9.0f;
+    }
+    float cw = vw, ch = vh, cx = vp->Pos.x, cy = vp->Pos.y;
+    if (win_aspect > content_aspect + 0.001f) {
+        cw = vh * content_aspect;
+        cx = vp->Pos.x + (vw - cw) * 0.5f;
+    }
+    else if (win_aspect < content_aspect - 0.001f) {
+        ch = vw / content_aspect;
+        cy = vp->Pos.y + (vh - ch) * 0.5f;
+    }
+
+    bool changed = false;
+
+    // Top instruction & precision scale bar
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vw * 0.5f, vp->Pos.y + 36.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.90f);
+    if (ImGui::Begin("##hud_edit_bar", nullptr,
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextUnformatted("HUD Layout Edit Mode — Drag box to move, drag highlighted corner or scroll to resize.");
+        ImGui::SetNextItemWidth(110.0f);
+        if (ImGui::SliderFloat("Minimap##hud_ms", &s.hud_minimap_scale, 0.4f, 1.5f, "%.2fx")) changed = true;
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        if (ImGui::SliderFloat("Party##hud_ps", &s.hud_party_scale, 0.4f, 1.5f, "%.2fx")) changed = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) {
+            settings::reset_hud_layout(s);
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Done")) {
+            s.hud_edit_mode = false;
+            changed = true;
+            settings::set(s);
+            settings::save();
+        }
+    }
+    ImGui::End();
+
+    // Live metrics from the game (exact map frame & active party count) + current widescreen 2D scale
+    settings::HudMetrics hm = settings::get_hud_metrics();
+    float wide = PC_Widescreen2DScale();
+    bool anchor = s.hud_anchor_edges;
+
+    // 0=none, 1=move, 2=resize-BR, 3=resize-BL, 4=resize-TR
+    static int s_drag_widget = 0;
+    static int s_drag_mode = 0;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        s_drag_widget = 0;
+        s_drag_mode = 0;
+    }
+
+    auto widget_box = [&](int id, const char* label,
+                          float unscaled_w_norm, float unscaled_h_norm,
+                          float anchor_norm_x, float anchor_norm_y,
+                          bool anchor_right, bool anchor_bottom,
+                          float& dx, float& dy, float& wscale) {
+        auto compute_rect = [&](float ws, float& out_bx, float& out_by, float& out_cw, float& out_ch,
+                                float& out_x0, float& out_y0) {
+            float eff = std::clamp(s.hud_scale * ws, 0.4f, 1.5f);
+            out_cw = std::min(1.0f, unscaled_w_norm * eff);
+            out_ch = std::min(1.0f, unscaled_h_norm * eff);
+            out_bx = anchor_right ? (anchor_norm_x - out_cw) : anchor_norm_x;
+            out_by = anchor_bottom ? (anchor_norm_y - out_ch) : anchor_norm_y;
+            float max_x0 = std::max(0.0f, 1.0f - out_cw);
+            float max_y0 = std::max(0.0f, 1.0f - out_ch);
+            out_x0 = std::clamp(out_bx + dx, 0.0f, max_x0);
+            out_y0 = std::clamp(out_by + dy, 0.0f, max_y0);
+        };
+
+        float base_x0 = 0.0f, base_y0 = 0.0f, cur_w = 0.0f, cur_h = 0.0f, x0 = 0.0f, y0 = 0.0f;
+        compute_rect(wscale, base_x0, base_y0, cur_w, cur_h, x0, y0);
+
+        float x = cx + x0 * cw;
+        float y = cy + y0 * ch;
+        float w = cur_w * cw;
+        float h = cur_h * ch;
+
+        ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.24f);
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.25f, 0.90f, 1.0f, 0.98f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(16.0f, 16.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+        ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
+            | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings
+            | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+
+        char win_id[64];
+        std::snprintf(win_id, sizeof(win_id), "##hud_proxy_%d", id);
+        if (ImGui::Begin(win_id, nullptr, flags)) {
+            float eff_scale = std::clamp(s.hud_scale * wscale, 0.4f, 1.5f);
+            ImGui::Text("%s (%.0f%%)", label, eff_scale * 100.0f);
+
+            ImVec2 mpos = ImGui::GetIO().MousePos;
+            const float hit = std::clamp(std::min(w, h) * 0.25f, 16.0f, 28.0f);
+            bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+            bool near_br = (mpos.x >= x + w - hit && mpos.x <= x + w + 4.0f)
+                        && (mpos.y >= y + h - hit && mpos.y <= y + h + 4.0f);
+            bool near_bl = !anchor_bottom
+                        && (mpos.x >= x - 4.0f && mpos.x <= x + hit)
+                        && (mpos.y >= y + h - hit && mpos.y <= y + h + 4.0f);
+            bool near_tr = anchor_bottom
+                        && (mpos.x >= x + w - hit && mpos.x <= x + w + 4.0f)
+                        && (mpos.y >= y - 4.0f && mpos.y <= y + hit);
+
+            // Draw prominent corner resize grips (BR + inward outer corner: BL for Minimap, TR for Party)
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float grip = std::clamp(std::min(w, h) * 0.18f, 12.0f, 20.0f);
+            ImU32 col_br = (near_br || (s_drag_widget == id && s_drag_mode == 2))
+                ? IM_COL32(255, 230, 80, 240) : IM_COL32(80, 225, 255, 210);
+            dl->AddTriangleFilled(ImVec2(x + w, y + h - grip), ImVec2(x + w, y + h), ImVec2(x + w - grip, y + h), col_br);
+            if (!anchor_bottom) {
+                ImU32 col_bl = (near_bl || (s_drag_widget == id && s_drag_mode == 3))
+                    ? IM_COL32(255, 230, 80, 240) : IM_COL32(80, 225, 255, 210);
+                dl->AddTriangleFilled(ImVec2(x, y + h - grip), ImVec2(x, y + h), ImVec2(x + grip, y + h), col_bl);
+            }
+            else {
+                ImU32 col_tr = (near_tr || (s_drag_widget == id && s_drag_mode == 4))
+                    ? IM_COL32(255, 230, 80, 240) : IM_COL32(80, 225, 255, 210);
+                dl->AddTriangleFilled(ImVec2(x + w - grip, y), ImVec2(x + w, y), ImVec2(x + w, y + grip), col_tr);
+            }
+
+            if (hovered || s_drag_widget == id) {
+                int cursor_mode = (s_drag_widget == id) ? s_drag_mode : (near_br ? 2 : (near_bl ? 3 : (near_tr ? 4 : 1)));
+                if (cursor_mode == 2) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+                else if (cursor_mode == 3 || cursor_mode == 4) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
+                else ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            }
+
+            // Latch move vs corner-resize on initial left click
+            if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                s_drag_widget = id;
+                s_drag_mode = near_br ? 2 : (near_bl ? 3 : (near_tr ? 4 : 1));
+            }
+
+            if (s_drag_widget == id && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+                ImVec2 delta = ImGui::GetIO().MouseDelta;
+                if (s_drag_mode >= 2) {
+                    float signed_dx = (s_drag_mode == 3) ? -delta.x : delta.x;
+                    float signed_dy = (s_drag_mode == 4) ? -delta.y : delta.y;
+                    float denom = std::max(80.0f, (unscaled_w_norm * cw + unscaled_h_norm * ch) * s.hud_scale);
+                    float next_scale = std::clamp(wscale + (signed_dx + signed_dy) / denom, 0.4f, 1.5f);
+                    if (std::fabs(next_scale - wscale) > 1e-5f) {
+                        wscale = next_scale;
+                        float nb_x = 0, nb_y = 0, nc_w = 0, nc_h = 0, nx0 = 0, ny0 = 0;
+                        compute_rect(wscale, nb_x, nb_y, nc_w, nc_h, nx0, ny0);
+                        dx = std::clamp(nx0 - nb_x, -1.0f, 1.0f);
+                        dy = std::clamp(ny0 - nb_y, -1.0f, 1.0f);
+                        changed = true;
+                    }
+                }
+                else if (s_drag_mode == 1) {
+                    // Clamp dx/dy directly to exact [0..1] screen edges (never exceed right, always reach left)
+                    float max_x0 = std::max(0.0f, 1.0f - cur_w);
+                    float max_y0 = std::max(0.0f, 1.0f - cur_h);
+                    float nx0 = std::clamp(x0 + delta.x / cw, 0.0f, max_x0);
+                    float ny0 = std::clamp(y0 + delta.y / ch, 0.0f, max_y0);
+                    dx = std::clamp(nx0 - base_x0, -1.0f, 1.0f);
+                    dy = std::clamp(ny0 - base_y0, -1.0f, 1.0f);
+                    changed = true;
+                }
+            }
+            if (hovered && std::fabs(ImGui::GetIO().MouseWheel) > 0.01f) {
+                wscale = std::clamp(wscale + ImGui::GetIO().MouseWheel * 0.05f, 0.4f, 1.5f);
+                float nb_x = 0, nb_y = 0, nc_w = 0, nc_h = 0, nx0 = 0, ny0 = 0;
+                compute_rect(wscale, nb_x, nb_y, nc_w, nc_h, nx0, ny0);
+                dx = std::clamp(nx0 - nb_x, -1.0f, 1.0f);
+                dy = std::clamp(ny0 - nb_y, -1.0f, 1.0f);
+                changed = true;
+            }
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor();
+    };
+
+    // Exact Minimap box (matches sysview.cpp SetFrame + SetLayerScreen bit-for-bit)
+    float map_unscaled_w = (hm.map_w / 512.0f) * wide;
+    float map_unscaled_h = (hm.map_h / 384.0f);
+    float map_orig_right = (hm.map_x + hm.map_w) / 512.0f;
+    float map_anchor_x = (anchor && wide != 1.0f) ? map_orig_right : (0.5f + (map_orig_right - 0.5f) * wide);
+    float map_anchor_y = hm.map_y / 384.0f;
+    widget_box(1, "Minimap", map_unscaled_w, map_unscaled_h, map_anchor_x, map_anchor_y, true, false,
+        s.hud_minimap_dx, s.hud_minimap_dy, s.hud_minimap_scale);
+
+    // Exact Party Panels box (matches menu.cpp FacePanelDisp + hud_scale.cpp PC_HudBegin(2) bit-for-bit)
+    float party_unscaled_w = std::min(1.0f, static_cast<float>(hm.party_count) * 170.0f / 512.0f) * wide;
+    float party_unscaled_h = 96.0f / 448.0f;
+    float party_anchor_x = (anchor && wide != 1.0f) ? 0.0f : (0.5f - 0.5f * wide);
+    float party_anchor_y = 1.0f;
+    widget_box(2, "Party", party_unscaled_w, party_unscaled_h, party_anchor_x, party_anchor_y, false, true,
+        s.hud_party_dx, s.hud_party_dy, s.hud_party_scale);
+
+    if (changed) {
+        settings::set(s);
+    }
+}
+
+void draw_graphics_window()
+{
+    ImGui::SetNextWindowSize(ImVec2(480, 0), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Graphics & Display", &g_graphics_visible)) {
+        ImGui::End();
+        return;
+    }
+
+    RenderSettings s = settings::get();
+    bool changed = false;
+
+    // Presets
+    ImGui::SeparatorText("Presets");
+    if (ImGui::Button("Modern PC (Recommended)")) {
+        float keep_ui = s.imgui_scale;
+        s = settings::make_modern_preset();
+        s.imgui_scale = keep_ui;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Classic PS2")) {
+        float keep_ui = s.imgui_scale;
+        s = settings::make_classic_preset();
+        s.imgui_scale = keep_ui;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save Settings")) {
+        settings::set(s);
+        settings::save();
+    }
+
+    // Display & Resolution
+    ImGui::SeparatorText("Resolution & Aspect Ratio");
+    {
+        int rm = static_cast<int>(s.resolution_mode);
+        const char* modes[] = { "Match Window (Recommended)", "Window Scale (%)", "PS2 Multiple (512x448 x N)" };
+        if (ImGui::Combo("Resolution Mode", &rm, modes, 3)) {
+            s.resolution_mode = static_cast<ResolutionMode>(rm);
+            changed = true;
+        }
+        if (s.resolution_mode == ResolutionMode::ScalePercent) {
+            if (ImGui::SliderInt("Render Scale", &s.resolution_percent, 50, 200, "%d%%")) changed = true;
+        }
+        else if (s.resolution_mode == ResolutionMode::Ps2Multiple) {
+            if (ImGui::SliderInt("PS2 Multiplier", &s.ps2_scale, 1, 8, "%dx")) changed = true;
+        }
+    }
+    {
+        int am = static_cast<int>(s.aspect_mode);
+        const char* amodes[] = { "Free Aspect / Widescreen (Recommended)", "16:9 Widescreen", "4:3 Classic PS2" };
+        if (ImGui::Combo("Aspect Ratio", &am, amodes, 3)) {
+            s.aspect_mode = static_cast<AspectMode>(am);
+            changed = true;
+        }
+    }
+    {
+        int fb = static_cast<int>(s.fixed_aspect_backdrop);
+        const char* bmodes[] = { "Ambient Mode (YouTube Glow)", "Classic Black Bars" };
+        if (ImGui::Combo("Fixed-Aspect Backdrop", &fb, bmodes, 2)) {
+            s.fixed_aspect_backdrop = static_cast<FixedAspectBackdrop>(fb);
+            changed = true;
+        }
+        if (s.fixed_aspect_backdrop == FixedAspectBackdrop::AmbientMode) {
+            if (ImGui::SliderFloat("Ambient Brightness", &s.ambient_brightness, 0.1f, 1.0f, "%.2f")) changed = true;
+            if (ImGui::SliderFloat("Ambient Blur", &s.ambient_blur, 0.25f, 2.0f, "%.2f")) changed = true;
+        }
+    }
+    {
+        int uf = static_cast<int>(s.upscale_filter);
+        const char* umodes[] = { "Sharp Bilinear (Recommended)", "Bilinear", "Nearest (Classic)" };
+        if (ImGui::Combo("Upscale Filter", &uf, umodes, 3)) {
+            s.upscale_filter = static_cast<UpscaleFilter>(uf);
+            changed = true;
+        }
+    }
+
+    // Visual Quality & Classic Options
+    ImGui::SeparatorText("Quality & Classic Visuals");
+    {
+        int tf = static_cast<int>(s.texture_filter);
+        const char* tmodes[] = { "16x Anisotropic (Modern)", "Trilinear", "Bilinear", "Classic PS2 (Per-Material)" };
+        if (ImGui::Combo("Texture Filtering", &tf, tmodes, 4)) {
+            s.texture_filter = static_cast<TextureFilterMode>(tf);
+            changed = true;
+        }
+    }
+    {
+        int ms_idx = (s.msaa_samples >= 4) ? 2 : (s.msaa_samples >= 2) ? 1 : 0;
+        const char* mmodes[] = { "Off (Classic)", "2x MSAA", "4x MSAA (Recommended)" };
+        if (ImGui::Combo("Anti-Aliasing (MSAA)", &ms_idx, mmodes, 3)) {
+            s.msaa_samples = (ms_idx == 2) ? 4 : (ms_idx == 1) ? 2 : 1;
+            changed = true;
+        }
+    }
+    {
+        int dm = static_cast<int>(s.dof_mode);
+        const char* dmodes[] = { "Modern (Half-Res CoC Bokeh)", "Classic PS2 Approximation", "Off" };
+        if (ImGui::Combo("Depth of Field", &dm, dmodes, 3)) {
+            s.dof_mode = static_cast<DofMode>(dm);
+            changed = true;
+        }
+    }
+    {
+        int sm = static_cast<int>(s.shadow_mode);
+        const char* smodes[] = { "Full-Res Soft (Modern)", "Full-Res Sharp", "Classic Low-Res", "Off" };
+        if (ImGui::Combo("Shadows", &sm, smodes, 4)) {
+            s.shadow_mode = static_cast<ShadowMode>(sm);
+            changed = true;
+        }
+    }
+    if (ImGui::Checkbox("Classic PS2 Anti-Flicker (1-scanline blend)", &s.ps2_anti_flicker)) changed = true;
+
+    // Pacing & Interpolation
+    ImGui::SeparatorText("Framerate & Interpolation");
+    if (ImGui::Checkbox("Smooth High-FPS Interpolation (Crack-Free)", &s.interpolation)) changed = true;
+    if (ImGui::Checkbox("VSync (Caps GPU Usage to Refresh Rate)", &s.vsync)) changed = true;
+    {
+        static const int caps[] = { 0, 30, 60, 120, 144, 240 };
+        static const char* cap_names[] = { "Display Refresh / Uncapped", "30 FPS (Classic)", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
+        int idx = 0;
+        for (int i = 0; i < 6; i++) if (s.fps_cap == caps[i]) idx = i;
+        if (ImGui::Combo("FPS Cap", &idx, cap_names, 6)) {
+            s.fps_cap = caps[idx];
+            changed = true;
+        }
+    }
+
+    // HUD Layout (Drag & Drop)
+    ImGui::SeparatorText("HUD Layout (Minimap & Party Panels)");
+    if (ImGui::SliderFloat("Global HUD Scale", &s.hud_scale, 0.4f, 1.5f, "%.2fx")) changed = true;
+    if (ImGui::Checkbox("Anchor HUD to Widescreen Edges", &s.hud_anchor_edges)) changed = true;
+    if (ImGui::Button(s.hud_edit_mode ? "Finish HUD Edit Mode" : "Edit HUD Layout (Drag & Drop)")) {
+        s.hud_edit_mode = !s.hud_edit_mode;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset HUD Layout")) {
+        settings::reset_hud_layout(s);
+        changed = true;
+    }
+
+    // ImGui DPI Scaling
+    ImGui::SeparatorText("Overlay / ImGui");
+    float os_dpi = g_window ? SDL_GetWindowDisplayScale(g_window) : 1.0f;
+    ImGui::TextDisabled("OS Display DPI Scale: %.0f%%", os_dpi * 100.0f);
+    if (ImGui::SliderFloat("ImGui UI Scale", &s.imgui_scale, 0.5f, 3.0f, "%.2fx")) {
+        g_dpi_dirty = true;
+        changed = true;
+    }
+
+    if (changed) {
+        settings::set(s);
+        if (!s.hud_edit_mode) {
+            settings::save();
+        }
+    }
+
+    ImGui::End();
+}
+
 void draw_warp()
 {
     static int area = 17, floor = -1, room = -1;
@@ -302,15 +731,9 @@ void draw_warp()
         ImGui::End();
         return;
     }
-    if (here[0] == 2) {
-        ImGui::Text("Now: area %d's dungeon, floor %d, room %d", here[1], here[2], here[3]);
-    }
-    else {
-        ImGui::Text("Now: %s %d", kWhere[here[0]], here[1]);
-    }
-    if (busy) {
-        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Warping (waits while a scene plays)...");
-    }
+    if (here[0] == 2) ImGui::Text("Now: area %d's dungeon, floor %d, room %d", here[1], here[2], here[3]);
+    else ImGui::Text("Now: %s %d", kWhere[here[0]], here[1]);
+    if (busy) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Warping...");
     ImGui::Separator();
     ImGui::SetNextItemWidth(px(120));
     ImGui::InputInt("Area", &area);
@@ -345,21 +768,16 @@ void draw_warp()
         ImGui::SeparatorText("Story event points here");
         for (int i = 0; i < n; i++) {
             char label[64];
-            snprintf(label, sizeof label, "Floor %d, room %d##ev%d", points[i * 2], points[i * 2 + 1], i);
-            if (ImGui::Button(label)) {
-                imoq_warp_to(here[1], points[i * 2], points[i * 2 + 1]);
-            }
+            std::snprintf(label, sizeof label, "Floor %d, room %d##ev%d", points[i * 2], points[i * 2 + 1], i);
+            if (ImGui::Button(label)) imoq_warp_to(here[1], points[i * 2], points[i * 2 + 1]);
         }
     }
     ImGui::End();
 }
 
-// Party members (menu: Debug): unlock member addresses for testing (port/game/debug_party.cpp).
 void draw_party()
 {
-    // The members who join Kite's party in this volume (the others work too).
-    static const int kInfection = (1 << 8) | (1 << 11) | (1 << 15) | (1 << 16); // Piros, Natsume, BlackRose, Mistral
-    // charTbl (DEMO.PRG): the save's name pointers are not safe to read before a game loads.
+    static const int kInfection = (1 << 8) | (1 << 11) | (1 << 15) | (1 << 16);
     static const char* const kNames[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone",
         "Piros", "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
     ImGui::SetNextWindowSize(ImVec2(px(420), px(520)), ImGuiCond_FirstUseEver);
@@ -374,86 +792,72 @@ void draw_party()
         ImGui::End();
         return;
     }
-    ImGui::TextWrapped("Ticking a member gives Kite their member address. Invite them from the member "
-                       "address menu in a town, then gate out.");
     if (ImGui::Button("Unlock this volume's members")) {
-        for (int n = 1; n < 18; n++) {
-            if (kInfection & (1 << n)) {
-                imoq_party_request(n, 1);
-            }
-        }
+        for (int n = 1; n < 18; n++) if (kInfection & (1 << n)) imoq_party_request(n, 1);
     }
     ImGui::Separator();
     for (int n = 1; n < 18; n++) {
-        if (!imoq_party_info(n, &state)) {
-            continue;
-        }
+        if (!imoq_party_info(n, &state)) continue;
         bool on = (state & 1) != 0;
         char label[64];
         std::snprintf(label, sizeof(label), "%s##%d", kNames[n], n);
         ImGui::BeginDisabled((state & 4) != 0);
-        if (ImGui::Checkbox(label, &on)) {
-            imoq_party_request(n, on ? 1 : 0);
-        }
+        if (ImGui::Checkbox(label, &on)) imoq_party_request(n, on ? 1 : 0);
         ImGui::EndDisabled();
-        if (state & 4) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(in party)");
-        }
-        else if ((state & 1) && !(state & 2)) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(no mail reply)");
-        }
     }
     ImGui::End();
 }
 
-void draw(const Rates& r)
+void draw_perf(const Rates& r)
 {
-    ImGui::SetNextWindowPos(ImVec2(px(8), px(8)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(px(8), px(36)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.85f);
-    if (!ImGui::Begin("Performance", &g_visible, ImGuiWindowFlags_AlwaysAutoResize)) { // (fits what's open)
+    if (!ImGui::Begin("Performance", &g_visible, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::End();
         return;
     }
     char text[64];
     ImGui::Text("Game %.1f fps    Display %.1f fps", r.game_fps, r.host_fps);
+    ImGui::Text("Process RAM: %.1f MiB", process_ram_mib());
     std::snprintf(text, sizeof(text), "avg %.1f ms, max %.1f ms", r.frame_ms_avg, r.frame_ms_max);
     plot("Frame ms", g_frame_ms, 0.0f, 50.0f, text);
     std::snprintf(text, sizeof(text), "%.1f fps", r.game_fps);
     plot("Game fps", g_game_fps, 0.0f, 65.0f, text);
 
-    if (ImGui::CollapsingHeader("Threads", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Text("Per game frame:");
-        ImGui::BulletText("Game: waits %.1f ms for DMA, %.1f ms for vsync", r.ee_dma_wait_ms, r.ee_vsync_wait_ms);
+#ifdef IMOQ_VULKAN
+    if (g_vk && g_vk->valid() && ImGui::CollapsingHeader("Native Vulkan Renderer", ImGuiTreeNodeFlags_DefaultOpen)) {
+        vk::RendererStats st = g_vk->stats();
+        ImGui::Text("GPU: %s", st.gpu_name.c_str());
+        ImGui::BulletText("Resolution: %ux%u (%dx MSAA) -> Swapchain %ux%u", st.render_w, st.render_h, st.msaa_samples, st.swap_w, st.swap_h);
+        ImGui::BulletText("Draws: %u (static %u, skinned %u, shadows %u, UI %u)",
+            st.draw_calls, st.static_draws, st.skinned_draws, st.shadow_draws, st.ui_draws);
+        ImGui::BulletText("GPU Cache: %zu static, %zu skinned, %zu textures (%.1f MiB)",
+            st.cached_static_meshes, st.cached_skinned_meshes, st.cached_textures,
+            st.tex_vram_bytes / (1024.0 * 1024.0));
+        ImGui::BulletText("VRAM Usage: %.1f MiB / %.1f MiB budget (VMA %.1f MiB, %u allocs)",
+            st.mem.device_used_bytes / (1024.0 * 1024.0),
+            st.mem.device_budget_bytes / (1024.0 * 1024.0),
+            st.mem.vma_allocated_bytes / (1024.0 * 1024.0),
+            st.mem.vma_allocation_count);
+    }
+#endif
+
+    if (ImGui::CollapsingHeader("Threads")) {
+        ImGui::BulletText("Game: waits %.1f ms DMA, %.1f ms vsync", r.ee_dma_wait_ms, r.ee_vsync_wait_ms);
         ImGui::BulletText("DMA: busy %.1f ms (%.0f%%)", r.dma_busy_ms, r.dma_busy_pct);
-        ImGui::BulletText("GS parse: busy %.1f ms (%.0f%%)", r.parse_busy_ms, r.parse_busy_pct);
-        std::snprintf(text, sizeof(text), "GS parse busy %.0f%%", r.parse_busy_pct);
-        plot("Parse %", g_parse_busy, 0.0f, 100.0f, text);
+        if (r.cpu_raster) {
+            ImGui::BulletText("CPU Rasterizer: %d threads, %.0f%% busy", r.raster_threads, r.raster_busy_pct);
+        }
     }
-    if (r.gpu && ImGui::CollapsingHeader("GPU renderer", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Text("SDL_GPU on %s%s", r.driver, r.cpu_raster ? " (the CPU rasterizer drawing too)" : "");
-        ImGui::Text("Per game frame:");
-        ImGui::BulletText("%.0f primitives, %.1f submissions", r.gpu_prims, r.flushes);
-        ImGui::BulletText("Parse thread: %.1f ms primitives, %.1f ms display read-back", r.gpu_ms, r.read_frame_ms);
-        ImGui::BulletText("%.1f textures uploaded, %.1f buffers copied", r.tex_uploads, r.snapshots);
-        ImGui::BulletText("Pages: %.1f loaded, %.1f copied, %.1f Z converted", r.pages_mem, r.pages_copied, r.conversions);
-        ImGui::BulletText("Pages read back into GS memory: %.1f", r.pages_read_back);
-    }
-    if (r.cpu_raster && ImGui::CollapsingHeader("CPU rasterizer", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Text("Per game frame:");
-        ImGui::BulletText("%d threads, %.0f%% busy; DMA waits %.1f ms for it", r.raster_threads, r.raster_busy_pct, r.dma_raster_wait_ms);
-        ImGui::BulletText("%.0f primitives, %.2f Mpixels", r.prims, r.mpixels);
-        ImGui::BulletText("%.1f batches (%.0f%% wait on an earlier one)", r.batches, r.dep_pct);
-    }
-    ImGui::Text("GS per game frame: %.1f image transfers, %.1f CLUT decodes", r.uploads, r.decodes);
-    if (r.vu1_programs > 0) { // (IMOQ_NATIVE_RENDER=0: the microcode runs)
-        ImGui::Text("VU1 microcode per game frame: %.1f ms, %.0f programs", r.vu1_ms, r.vu1_programs);
-    }
+
     ImGui::Separator();
     ImGui::Text("Host frame %ld   CPU threads %u", g_host_frame, std::thread::hardware_concurrency());
     if (ImGui::Button("Copy report")) {
         SDL_SetClipboardText(report(r).c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Graphics...")) {
+        g_graphics_visible = true;
     }
     ImGui::SameLine();
     if (ImGui::Button("Controller...")) {
@@ -462,145 +866,7 @@ void draw(const Rates& r)
     ImGui::End();
 }
 
-} // namespace
-
-SDL_Window* g_sdl_window; // (ui_scale: its size)
-float g_ui_scale;         // the scale the font and style were made at (0: not yet)
-
-float ui_scale_wanted()
-{
-    static const float forced = [] {
-        const char* e = std::getenv("IMOQ_UI_SCALE"); // IMOQ_UI_SCALE=S: the overlay's windows at S times (default: the window's height over 720)
-        return e && *e ? static_cast<float>(std::atof(e)) : 0.0f;
-    }();
-    if (forced > 0.0f) {
-        return std::clamp(forced, 0.5f, 4.0f);
-    }
-    int w = 0, h = 0;
-    if (!g_sdl_window || !SDL_GetWindowSizeInPixels(g_sdl_window, &w, &h) || h <= 0) {
-        return 1.0f;
-    }
-    // The larger of the window's height over 720 and the screen's own scale (Windows' display
-    // scaling, a high-DPI screen's), so a small window on such a screen is readable too.
-    float dpi = SDL_GetWindowDisplayScale(g_sdl_window);
-    float s = std::max(h / 720.0f, dpi > 0.0f ? dpi : 1.0f);
-    return std::clamp(std::round(s * 4.0f) / 4.0f, 1.0f, 4.0f);
-}
-
-// The font made again at the scale's size (the default font scaled by drawing would blur) and the
-// style's sizes scaled, when the scale changes (the window resized, made fullscreen).
-void apply_ui_scale()
-{
-    float s = ui_scale_wanted();
-    if (s == g_ui_scale) {
-        return;
-    }
-    g_ui_scale = s;
-    ImGuiIO& io = ImGui::GetIO();
-    io.Fonts->Clear();
-    ImFontConfig cfg;
-    cfg.SizePixels = std::round(13.0f * s);
-    io.Fonts->AddFontDefault(&cfg);
-    ImGuiStyle& style = ImGui::GetStyle();
-    style = ImGuiStyle();
-    ImGui::StyleColorsDark(&style);
-    style.ScaleAllSizes(s);
-    if (g_gpu) {
-        std::lock_guard<std::recursive_mutex> rec(gs::gpu::record_lock()); // (an upload on the renderer's device)
-        ImGui_ImplSDLGPU3_DestroyFontsTexture();
-        ImGui_ImplSDLGPU3_CreateFontsTexture();
-    }
-    else {
-        ImGui_ImplSDLRenderer3_DestroyFontsTexture();
-        ImGui_ImplSDLRenderer3_CreateFontsTexture();
-    }
-}
-
-void init(SDL_Window* window, SDL_Renderer* renderer)
-{
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr; // no imgui.ini next to the game
-    ImGui::StyleColorsDark();
-    g_sdl_window = window;
-    ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
-    ImGui_ImplSDLRenderer3_Init(renderer);
-    g_renderer = renderer;
-    g_ready = true;
-    g_visible = std::getenv("IMOQ_OVERLAY") != nullptr; // start with it shown
-    g_last_frame = Clock::now();
-}
-
-void init_gpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat format)
-{
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    ImGui::StyleColorsDark();
-    g_sdl_window = window;
-    ImGui_ImplSDL3_InitForSDLGPU(window);
-    ImGui_ImplSDLGPU3_InitInfo info {};
-    info.Device = device;
-    info.ColorTargetFormat = format;
-    info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
-    ImGui_ImplSDLGPU3_Init(&info);
-    g_gpu = device;
-    g_ready = true;
-    g_visible = std::getenv("IMOQ_OVERLAY") != nullptr;
-    g_last_frame = Clock::now();
-}
-
-void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target)
-{
-    ImDrawData* draw = ImGui::GetDrawData();
-    if (!g_ready || !g_gpu || !g_drawn || !draw || draw->CmdListsCount == 0) {
-        return;
-    }
-    Imgui_ImplSDLGPU3_PrepareDrawData(draw, cmd);
-    SDL_GPUColorTargetInfo ct {};
-    ct.texture = target;
-    ct.load_op = SDL_GPU_LOADOP_LOAD;
-    ct.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
-    ImGui_ImplSDLGPU3_RenderDrawData(draw, cmd, rp);
-    SDL_EndGPURenderPass(rp);
-}
-
-float ui_scale()
-{
-    return g_ui_scale > 0.0f ? g_ui_scale : 1.0f;
-}
-
-bool wants_pointer()
-{
-    return g_ready && (g_menu_visible || g_visible || g_controls_visible || g_party_visible || g_warp_visible);
-}
-
-void shutdown()
-{
-    if (!g_ready) {
-        return;
-    }
-    if (g_gpu) {
-        ImGui_ImplSDLGPU3_Shutdown();
-    }
-    else {
-        ImGui_ImplSDLRenderer3_Shutdown();
-    }
-    ImGui_ImplSDL3_Shutdown();
-    ImGui::DestroyContext();
-    g_ready = false;
-}
-
-extern "C" float imoq_hud_scale(void);       // port/ps2/display_opts.cpp
-extern "C" void imoq_set_hud_scale(float s);
-
-// The tools menu (`).
 #ifdef IMOQ_HAVE_ASSETS
-// The mod list: each mod in the mods folder, on or off and in load order (later over earlier),
-// saved to load_order.txt; mods load at start-up, so a change applies at the next launch.
 void draw_mods()
 {
     static std::vector<assets::ModEntry> rows, saved;
@@ -610,147 +876,66 @@ void draw_mods()
         ImGui::End();
         return;
     }
-    if (ImGui::IsWindowAppearing()) { // (read again each time it opens: the folder may have changed)
+    if (ImGui::IsWindowAppearing()) {
         rows = saved = assets::mods_list();
         note.clear();
     }
     std::filesystem::path folder = assets::mods_folder();
     ImGui::TextDisabled("%s", folder.empty() ? "(mods are off: --no-mods)" : folder.u8string().c_str());
-    ImGui::TextWrapped("Later mods load over earlier ones. Changes apply the next time the game starts.");
     if (rows.empty()) {
-        ImGui::Spacing();
         ImGui::TextWrapped("No mods yet: put mod folders or .zip files in the folder above.");
     }
-    else if (ImGui::BeginTable("mods", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY,
+    else if (ImGui::BeginTable("mods", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
                  ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f))) {
         ImGui::TableSetupColumn("On");
         ImGui::TableSetupColumn("Order");
         ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Kind");
-        ImGui::TableSetupColumn("Changes");
         ImGui::TableHeadersRow();
-        int move_from = -1, move_to = -1;
-        const std::vector<std::string> loaded = assets::mods_loaded(); // (live: start-up may still be loading them)
+        int mf = -1, mt = -1;
         for (int i = 0; i < static_cast<int>(rows.size()); i++) {
-            assets::ModEntry& m = rows[static_cast<size_t>(i)];
+            auto& m = rows[static_cast<size_t>(i)];
             ImGui::PushID(i);
             ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::Checkbox("##on", &m.enabled);
+            ImGui::TableNextColumn(); ImGui::Checkbox("##on", &m.enabled);
             ImGui::TableNextColumn();
             ImGui::BeginDisabled(i == 0);
-            if (ImGui::ArrowButton("##up", ImGuiDir_Up)) {
-                move_from = i;
-                move_to = i - 1;
-            }
+            if (ImGui::ArrowButton("##up", ImGuiDir_Up)) { mf = i; mt = i - 1; }
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(i + 1 == static_cast<int>(rows.size()));
-            if (ImGui::ArrowButton("##down", ImGuiDir_Down)) {
-                move_from = i;
-                move_to = i + 1;
-            }
+            if (ImGui::ArrowButton("##dn", ImGuiDir_Down)) { mf = i; mt = i + 1; }
             ImGui::EndDisabled();
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(m.name.c_str());
-            if (std::find(loaded.begin(), loaded.end(), m.name) != loaded.end()) {
-                ImGui::SameLine();
-                ImGui::TextDisabled("(loaded)");
-            }
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(m.kind.c_str());
-            ImGui::TableNextColumn();
-            std::string changes;
-            auto add = [&](int n, const char* one, const char* many) {
-                if (n) {
-                    changes += (changes.empty() ? "" : ", ") + std::to_string(n) + " " + (n == 1 ? one : many);
-                }
-            };
-            add(m.members, "model file", "model files");
-            add(m.text, "text unit", "text units");
-            add(m.streams, "cutscene file", "cutscene files");
-            add(m.banks, "sound bank", "sound banks");
-            add(m.textures, "replacement texture", "replacement textures");
-            add(m.files, "other file", "other files");
-            ImGui::TextUnformatted(changes.empty() ? "-" : changes.c_str());
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(m.name.c_str());
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(m.kind.c_str());
             ImGui::PopID();
         }
-        if (move_from >= 0) {
-            std::swap(rows[static_cast<size_t>(move_from)], rows[static_cast<size_t>(move_to)]);
-        }
+        if (mf >= 0) std::swap(rows[static_cast<size_t>(mf)], rows[static_cast<size_t>(mt)]);
         ImGui::EndTable();
     }
-    auto names = [](const std::vector<assets::ModEntry>& v) {
-        std::vector<std::string> out;
-        for (const auto& m : v) {
-            out.push_back((m.enabled ? "+" : "-") + m.name);
-        }
-        return out;
-    };
-    bool changed = names(rows) != names(saved);
-    // What the saved list loads, against what this session loaded.
-    std::vector<std::string> wanted;
-    for (const auto& m : saved) {
-        if (m.enabled) {
-            wanted.push_back(m.name);
-        }
-    }
-    bool restart = wanted != assets::mods_loaded();
-    ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save")) {
-        bool ok = assets::mods_save(rows);
-        note = ok ? "Saved: it applies the next time the game starts." : "load_order.txt couldn't be written.";
-        if (ok) {
-            saved = rows;
-        }
+        if (assets::mods_save(rows)) { saved = rows; note = "Saved (applies on restart)."; }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Revert")) {
-        rows = saved;
-        note.clear();
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Refresh")) {
-        rows = saved = assets::mods_list();
-        note.clear();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Open folder") && !folder.empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(folder, ec);
-        std::string url = folder.generic_u8string();
-        url = ((url.size() > 1 && url[1] == ':') ? "file:///" : "file://") + url;
-        SDL_OpenURL(url.c_str());
-    }
-    if (!note.empty()) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s", note.c_str());
-    }
-    else if (restart && !changed) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("Restart the game to load this list.");
-    }
+    if (ImGui::Button("Refresh")) { rows = saved = assets::mods_list(); note.clear(); }
+    if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
     ImGui::End();
 }
 #endif
 
 void draw_menu()
 {
-    if (!ImGui::BeginMainMenuBar()) {
-        return;
-    }
+    if (!ImGui::BeginMainMenuBar()) return;
     if (ImGui::BeginMenu("Game")) {
+        ImGui::MenuItem("Graphics & Display", "F2", &g_graphics_visible);
         ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
 #ifdef IMOQ_HAVE_ASSETS
         ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
 #endif
         ImGui::Separator();
-        // The map and the party's panels, smaller (--hud-scale), applied at once.
-        float hud = imoq_hud_scale() * 100.0f;
-        ImGui::SetNextItemWidth(px(160.0f));
-        if (ImGui::SliderFloat("HUD size", &hud, 40.0f, 100.0f, "%.0f%%")) {
-            imoq_set_hud_scale(hud / 100.0f);
+        RenderSettings s = settings::get();
+        if (ImGui::MenuItem("Edit HUD Layout (Drag & Drop)", nullptr, &s.hud_edit_mode)) {
+            settings::set(s);
         }
         ImGui::EndMenu();
     }
@@ -759,29 +944,201 @@ void draw_menu()
         ImGui::MenuItem("Party members", nullptr, &g_party_visible);
         ImGui::MenuItem("Warp", nullptr, &g_warp_visible);
         ImGui::Separator();
-        if (ImGui::MenuItem("Save anywhere (slot 12)")) {
-            ps2::request_debug_save();
-        }
-        if (ImGui::MenuItem("GS capture")) { // for offline debugging
-            gs::request_capture();
-            ps2::vu::request_capture();
-        }
+        if (ImGui::MenuItem("Save anywhere (slot 12)")) ps2::request_debug_save();
+        if (ImGui::MenuItem("GS capture")) { gs::request_capture(); ps2::vu::request_capture(); }
         ImGui::EndMenu();
     }
-    const char* hint = "` closes this menu";
+    const char* hint = "` menu  |  F2 graphics";
     ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2);
     ImGui::TextDisabled("%s", hint);
     ImGui::EndMainMenuBar();
 }
 
-void event(const SDL_Event& e)
+void draw_busy()
 {
-    if (!g_ready) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(vp->WorkSize.x * 0.55f, 0), ImVec2(vp->WorkSize.x * 0.85f, vp->WorkSize.y));
+    ImGui::Begin("##busy", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    double elapsed = std::chrono::duration<double>(Clock::now() - g_busy_since).count();
+    int secs = static_cast<int>(elapsed);
+    static const char* const SPIN[] = { "|", "/", "-", "\\" };
+    ImGui::Text("%s  %s", g_busy.c_str(), SPIN[static_cast<int>(elapsed * 4) % 4]);
+    ImGui::Separator();
+    std::string status = ps2::status_get();
+    ImGui::TextWrapped("%s", status.empty() ? "Starting..." : status.c_str());
+    ImGui::TextDisabled("%d:%02d", secs / 60, secs % 60);
+    ImGui::End();
+}
+
+void init_common(SDL_Window* window)
+{
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    ImGui::StyleColorsDark();
+    g_base_style = ImGui::GetStyle();
+    g_window = window;
+    g_dpi_dirty = true;
+    g_ready = true;
+    g_visible = std::getenv("IMOQ_OVERLAY") != nullptr;
+    g_last_frame = Clock::now();
+}
+
+} // namespace
+
+void init(SDL_Window* window, SDL_Renderer* renderer)
+{
+    init_common(window);
+    ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
+    ImGui_ImplSDLRenderer3_Init(renderer);
+    g_renderer = renderer;
+    apply_dpi_and_scale();
+}
+
+void init_gpu(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat format)
+{
+    init_common(window);
+    ImGui_ImplSDL3_InitForSDLGPU(window);
+    ImGui_ImplSDLGPU3_InitInfo info {};
+    info.Device = device;
+    info.ColorTargetFormat = format;
+    info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
+    ImGui_ImplSDLGPU3_Init(&info);
+    g_gpu = device;
+    apply_dpi_and_scale();
+}
+
+#ifdef IMOQ_VULKAN
+void init_vulkan(SDL_Window* window, vk::Renderer* renderer)
+{
+    init_common(window);
+    ImGui_ImplSDL3_InitForVulkan(window);
+
+#if IMGUI_VERSION_NUM >= 19200
+    ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_2, [](const char* fn, void* user) -> PFN_vkVoidFunction {
+        auto* ctx = static_cast<vk::Context*>(user);
+        return vkGetInstanceProcAddr(ctx->instance(), fn);
+    }, &renderer->context());
+#else
+    ImGui_ImplVulkan_LoadFunctions([](const char* fn, void* user) -> PFN_vkVoidFunction {
+        auto* ctx = static_cast<vk::Context*>(user);
+        return vkGetInstanceProcAddr(ctx->instance(), fn);
+    }, &renderer->context());
+#endif
+
+    ImGui_ImplVulkan_InitInfo info {};
+#if IMGUI_VERSION_NUM >= 19200
+    info.ApiVersion = VK_API_VERSION_1_2;
+#endif
+    info.Instance = renderer->context().instance();
+    info.PhysicalDevice = renderer->context().physical_device();
+    info.Device = renderer->context().device();
+    info.QueueFamily = renderer->context().graphics_family();
+    info.Queue = renderer->context().graphics_queue();
+    info.PipelineCache = renderer->context().pipeline_cache();
+#if IMGUI_VERSION_NUM >= 19200
+    info.DescriptorPoolSize = 128;
+    info.PipelineInfoMain.RenderPass = renderer->swapchain().render_pass();
+    info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+#else
+    info.DescriptorPool = renderer->imgui_pool();
+    info.RenderPass = renderer->swapchain().render_pass();
+    info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+#endif
+    info.MinImageCount = 2;
+    info.ImageCount = std::max(2u, renderer->swapchain().image_count());
+    ImGui_ImplVulkan_Init(&info);
+
+    g_vk = renderer;
+    apply_dpi_and_scale();
+}
+
+void render_vulkan(VkCommandBuffer cmd)
+{
+    ImDrawData* draw = ImGui::GetDrawData();
+    if (!g_ready || !g_vk || !g_drawn || !draw || draw->CmdListsCount == 0) {
         return;
     }
+    ImGui_ImplVulkan_RenderDrawData(draw, cmd);
+}
+#endif
+
+void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target)
+{
+    ImDrawData* draw = ImGui::GetDrawData();
+    if (!g_ready || !g_gpu || !g_drawn || !draw || draw->CmdListsCount == 0) {
+        return;
+    }
+#if IMGUI_VERSION_NUM >= 19200
+    ImGui_ImplSDLGPU3_PrepareDrawData(draw, cmd);
+#else
+    Imgui_ImplSDLGPU3_PrepareDrawData(draw, cmd);
+#endif
+    SDL_GPUColorTargetInfo ct {};
+    ct.texture = target;
+    ct.load_op = SDL_GPU_LOADOP_LOAD;
+    ct.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
+    ImGui_ImplSDLGPU3_RenderDrawData(draw, cmd, rp);
+    SDL_EndGPURenderPass(rp);
+}
+
+void on_dpi_changed()
+{
+    g_dpi_dirty = true;
+}
+
+float ui_scale()
+{
+    return g_applied_scale > 0.0f ? g_applied_scale : 1.0f;
+}
+
+bool wants_pointer()
+{
+    if (!g_ready) return false;
+    return g_menu_visible || g_visible || g_graphics_visible || g_controls_visible
+        || g_party_visible || g_warp_visible || g_mods_visible || settings::get().hud_edit_mode;
+}
+
+void shutdown()
+{
+    if (!g_ready) return;
+#ifdef IMOQ_VULKAN
+    if (g_vk) {
+        vkDeviceWaitIdle(g_vk->context().device());
+        ImGui_ImplVulkan_Shutdown();
+        g_vk = nullptr;
+    }
+    else
+#endif
+    if (g_gpu) {
+        ImGui_ImplSDLGPU3_Shutdown();
+        g_gpu = nullptr;
+    }
+    else if (g_renderer) {
+        ImGui_ImplSDLRenderer3_Shutdown();
+        g_renderer = nullptr;
+    }
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    g_window = nullptr;
+    g_ready = false;
+}
+
+void event(const SDL_Event& e)
+{
+    if (!g_ready) return;
+    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
+        g_dpi_dirty = true;
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing()) {
-        if (e.key.scancode == SDL_SCANCODE_GRAVE && !ImGui::GetIO().WantTextInput) { // not while typing a `
+        if (e.key.scancode == SDL_SCANCODE_GRAVE && !ImGui::GetIO().WantTextInput) {
             g_menu_visible = !g_menu_visible;
+        }
+        else if (e.key.scancode == SDL_SCANCODE_F2 && !ImGui::GetIO().WantTextInput) {
+            g_graphics_visible = !g_graphics_visible;
         }
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
@@ -795,72 +1152,47 @@ void set_busy(const std::string& title)
     g_busy = title;
 }
 
-void draw_busy()
-{
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(vp->WorkSize.x * 0.6f, 0), ImVec2(vp->WorkSize.x * 0.9f, vp->WorkSize.y));
-    ImGui::Begin("##busy", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
-        | ImGuiWindowFlags_NoNav);
-    ImGui::SetWindowFontScale(std::max(1.0f, vp->WorkSize.y / 600.0f)); // (readable at any window size)
-    double elapsed = std::chrono::duration<double>(Clock::now() - g_busy_since).count();
-    int secs = static_cast<int>(elapsed);
-    static const char* const SPIN[] = { "|", "/", "-", "\\" };
-    ImGui::Text("%s  %s", g_busy.c_str(), SPIN[static_cast<int>(elapsed * 4) % 4]);
-    ImGui::Separator();
-    std::string status = ps2::status_get();
-    ImGui::TextWrapped("%s", status.empty() ? "Starting..." : status.c_str());
-    ImGui::TextDisabled("%d:%02d", secs / 60, secs % 60);
-    ImGui::End();
-}
-
 void frame()
 {
-    if (!g_ready) {
-        return;
-    }
-    static const bool opened = [] { // IMOQ_OVERLAY=mods (or controls): that window open from the start (screenshots, tests)
-        if (const char* e = std::getenv("IMOQ_OVERLAY")) {
-            std::string w = e;
-            g_mods_visible = w.find("mods") != std::string::npos;
-            g_controls_visible = w.find("controls") != std::string::npos;
-        }
-        return true;
-    }();
-    (void)opened;
-    ps2::perf::g_count_pixels.store(g_visible && g_rates.cpu_raster, std::memory_order_relaxed); // (per-pixel counting: the CPU rasterizer's)
-    // Sample every frame (cheap), so the numbers are current when the overlay opens.
+    if (!g_ready) return;
+
+    ps2::perf::g_count_pixels.store(g_visible && g_rates.cpu_raster, std::memory_order_relaxed);
     Clock::time_point now = Clock::now();
     push(g_frame_ms, std::chrono::duration<float, std::milli>(now - g_last_frame).count());
     g_last_frame = now;
-    g_window.push_back(take());
-    while (g_window.size() > 2 && std::chrono::duration<double>(g_window.back().t - g_window[1].t).count() >= 1.0) {
-        g_window.pop_front();
+    g_window_hist.push_back(take());
+    while (g_window_hist.size() > 2 && std::chrono::duration<double>(g_window_hist.back().t - g_window_hist[1].t).count() >= 1.0) {
+        g_window_hist.pop_front();
     }
-    g_rates = compute(g_window.front(), g_window.back(), g_frame_ms);
+    g_rates = compute(g_window_hist.front(), g_window_hist.back(), g_frame_ms);
     push(g_game_fps, static_cast<float>(g_rates.game_fps));
     push(g_parse_busy, static_cast<float>(g_rates.parse_busy_pct));
+
     CoopLabel coop = coop_label();
-    static bool shown; // a window was drawn last frame
-    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !g_mods_visible && !coop.text && g_busy.empty()) {
+    bool hud_edit = settings::get().hud_edit_mode;
+    static bool shown = false;
+    if (!g_menu_visible && !g_visible && !g_graphics_visible && !g_controls_visible
+        && !g_party_visible && !g_warp_visible && !g_mods_visible && !hud_edit && !coop.text && g_busy.empty()) {
         shown = false;
         g_drawn = false;
         return;
     }
+
+    apply_dpi_and_scale();
+
     if (!shown) {
-        // The first frame after a while with no window: ImGui saw every event meanwhile (they
-        // all go to it) but ran no frames, and handles a queue's button changes one a frame, so
-        // the clicks and mouse-look drags of a stretch of play would be replayed for seconds
-        // before a window that just opened (the tools menu) could be clicked. They are dropped,
-        // with any key or button it still thought held; this frame runs before the next click
-        // comes (one queued straight after the clear would be lost).
         ImGuiIO& io = ImGui::GetIO();
         io.ClearEventsQueue();
         io.ClearInputKeys();
         io.ClearInputMouse();
     }
     shown = true;
-    apply_ui_scale();
+#ifdef IMOQ_VULKAN
+    if (g_vk) {
+        ImGui_ImplVulkan_NewFrame();
+    }
+    else
+#endif
     if (g_gpu) {
         ImGui_ImplSDLGPU3_NewFrame();
     }
@@ -869,36 +1201,23 @@ void frame()
     }
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    if (coop.text) {
-        draw_coop_label(coop);
-    }
-    if (!g_busy.empty()) {
-        draw_busy();
-    }
-    if (g_menu_visible) {
-        draw_menu();
-    }
-    if (g_visible) {
-        draw(g_rates);
-    }
-    if (g_controls_visible) {
-        input::draw_window(&g_controls_visible);
-    }
-    if (g_party_visible) {
-        draw_party();
-    }
-    if (g_warp_visible) {
-        draw_warp();
-    }
+
+    if (coop.text) draw_coop_label(coop);
+    if (!g_busy.empty()) draw_busy();
+    if (g_menu_visible) draw_menu();
+    if (g_graphics_visible) draw_graphics_window();
+    if (g_visible) draw_perf(g_rates);
+    if (g_controls_visible) input::draw_window(&g_controls_visible);
+    if (g_party_visible) draw_party();
+    if (g_warp_visible) draw_warp();
 #ifdef IMOQ_HAVE_ASSETS
-    if (g_mods_visible) {
-        draw_mods();
-    }
+    if (g_mods_visible) draw_mods();
 #endif
+    if (hud_edit) draw_hud_layout_editor();
+
     ImGui::Render();
     g_drawn = true;
-    // In window pixels: the renderer has no logical presentation (host_sdl.cpp letterboxes the
-    // game picture itself). With SDL_GPU the host draws it (render_gpu).
+
     if (g_renderer) {
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);
     }

@@ -6,6 +6,7 @@
 #include "ps2/game_hooks.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "pc_vk_render.h"
 
 #include "eekernel.h"
 #include "libcdvd.h"
@@ -169,7 +170,13 @@ int ps2_game_main()
     for (int frame = 0;; frame++) {
         int field = sceGsSyncV(0) ^ 1;
         sceGsSwapDBuff(dbuff, field);
+        if (PC_VkActive()) {
+            PC_VkBeginFrame(640, 224, 0xFF102040u);
+        }
         sceDmaSend(gif, build_frame_packet(pkt, frame));
+        if (PC_VkActive()) {
+            PC_VkEndFrame();
+        }
         if (const char* exit_after = std::getenv("IMOQ_SELFTEST_EXIT")) {
             if (frame >= std::atoi(exit_after)) {
                 return g_failures ? 1 : 0;

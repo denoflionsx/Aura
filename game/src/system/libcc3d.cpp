@@ -1587,7 +1587,11 @@ void ccMmat::Init(ccMmatChunk* chunk)
     colorData = chunk->colorData;
     stData = chunk->stData;
     boneNum = 0;
+#ifdef PC_PORT
+    offsetNum = chunk->offsetNum;
+#else
     offsetNum = 0;
+#endif
     offsetTbl = 0;
     bone2Id = 0;
     csBoneData = chunk->csBoneData;
@@ -1606,7 +1610,11 @@ void ccMmat::Copy(const ccMmat& orig)
     colorData = orig.colorData;
     stData = orig.stData;
     boneNum = 0;
+#ifdef PC_PORT
+    offsetNum = orig.offsetNum;
+#else
     offsetNum = 0;
+#endif
     offsetTbl = 0;
     bone2Id = 0;
     csBoneData = orig.csBoneData;
@@ -1670,6 +1678,10 @@ inline ccModelDmaST* ccModelDmaST_Duplicate(ccModelDmaST* src, unsigned int num)
 
     return dst;
 }
+
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+#endif
 
 void ccMmat::Duplicate(unsigned int dup, unsigned short type)
 {
@@ -1762,12 +1774,74 @@ void ccMmat::Duplicate(unsigned int dup, unsigned short type)
             ccModelDmaData_SetDmaTag(this, type);
             dupFlag |= 0x100;
         }
+#ifdef PC_PORT
+        if (f) {
+            PC_VkInvalidateMesh(this);
+        }
+#endif
     }
 }
 
+#ifdef PC_PORT
+extern "C" unsigned int g_pc_vk_water_tbp;
+extern "C" unsigned int g_pc_vk_water_frame;
+extern "C" const void* g_pc_vk_water_tex_chunk;
+void* g_pc_vk_cur_obj = 0;
+
+static const void* s_pc_vk_dyn_mmats[64];
+static int s_pc_vk_dyn_mmat_count = 0;
+
+extern "C" void PC_VkMarkDynamicMmat(const void* mmat)
+{
+    int i;
+    if (!mmat) {
+        return;
+    }
+    for (i = 0; i < s_pc_vk_dyn_mmat_count; i++) {
+        if (s_pc_vk_dyn_mmats[i] == mmat) {
+            return;
+        }
+    }
+    if (s_pc_vk_dyn_mmat_count < 64) {
+        s_pc_vk_dyn_mmats[s_pc_vk_dyn_mmat_count++] = mmat;
+    }
+}
+
+static void PC_VkUnmarkDynamicMmat(const void* mmat)
+{
+    int i;
+    for (i = 0; i < s_pc_vk_dyn_mmat_count; i++) {
+        if (s_pc_vk_dyn_mmats[i] == mmat) {
+            s_pc_vk_dyn_mmats[i] = s_pc_vk_dyn_mmats[--s_pc_vk_dyn_mmat_count];
+            return;
+        }
+    }
+}
+
+static int PC_VkIsDynamicMmat(const void* mmat)
+{
+    int i;
+    for (i = 0; i < s_pc_vk_dyn_mmat_count; i++) {
+        if (s_pc_vk_dyn_mmats[i] == mmat) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
 // dupFlag marks the buffers this copy owns
 inline ccMmat::~ccMmat()
 {
+#ifdef PC_PORT
+    PC_VkUnmarkDynamicMmat(this);
+    PC_VkInvalidateMesh(this);
+    if (csBoneData) {
+        PC_VkInvalidateMesh(csBoneData);
+    }
+    if (vertexData) {
+        PC_VkInvalidateMesh(vertexData);
+    }
+#endif
     if ((dupFlag & 0xF) && csBoneData) {
         ccFree(csBoneData);
     }
@@ -3816,7 +3890,20 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
     clipMax = &view->clipMax;
     clipMin = &view->clipMin;
 #ifdef PC_PORT
-    res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, *scissorMin, *scissorMax, localScreen, func);
+    if (PC_VkPadFrustumCull() && view) {
+        float pMin[4] = { (*scissorMin)[0], (*scissorMin)[1], (*scissorMin)[2], (*scissorMin)[3] };
+        float pMax[4] = { (*scissorMax)[0], (*scissorMax)[1], (*scissorMax)[2], (*scissorMax)[3] };
+        float pw = (pMax[0] - pMin[0]) * 0.20f;
+        float ph = (pMax[1] - pMin[1]) * 0.20f;
+        pMin[0] -= pw;
+        pMax[0] += pw;
+        pMin[1] -= ph;
+        pMax[1] += ph;
+        res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, pMin, pMax, localScreen, func);
+    }
+    else {
+        res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, *scissorMin, *scissorMax, localScreen, func);
+    }
 #else
     __asm__ volatile(
         ".set noreorder; \
@@ -3907,8 +3994,95 @@ struct PcMeshPacket {
     PcStaticMesh mesh;
 };
 
+struct PcVkStaticMeshPacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcVkStaticMesh mesh;
+};
+
+static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacket* mx, int* full)
+{
+    ccMmat* mm = param->mmat;
+    ccModel_MaterialPacket* mat;
+    PcVkStaticMeshPacket* pk;
+    ccTexChunk* texChunk;
+    ccClutChunk* clutChunk;
+
+    *full = 0;
+    if (!PC_VkActive() || (param->type & 6) || !param->vertexData || !param->normalData) {
+        return 0;
+    }
+    mat = (ccModel_MaterialPacket*)ccSetMaterialPacket(param);
+    pk = (PcVkStaticMeshPacket*)param->layer->packetCtrl.GetWork(sizeof(PcVkStaticMeshPacket));
+    if (!mat || !pk) {
+        *full = 1;
+        return 0;
+    }
+    *(u_long128*)&pk->tag = 0;
+    pk->tag.id = 0x20;
+    pk->tag.qwc = 1;
+    pk->tag.p[0] = 0;
+    pk->tag.p[1] = 0x0F000000;
+    pk->call[0] = (void*)PC_VkExecStaticMesh;
+    pk->call[1] = &pk->mesh;
+
+    pk->mesh.instanceId = (unsigned long long)(upointer)(g_pc_vk_cur_obj ? g_pc_vk_cur_obj : (void*)param->model);
+    pk->mesh.cameraId = (unsigned long long)(upointer)param->view;
+    pk->mesh.meshKey = (unsigned long long)(upointer)mm;
+    texChunk = (param->type & 0x400) ? 0 : param->material->tex.GetTexChunk();
+    clutChunk = texChunk ? param->material->tex.clutChunk : 0;
+    pk->mesh.texKey = (unsigned long long)(upointer)texChunk;
+    pk->mesh.clutKey = (unsigned long long)(upointer)clutChunk;
+    sceVu0CopyMatrix(pk->mesh.localWorld, *param->local_world);
+    sceVu0CopyMatrix(pk->mesh.worldView, param->view->world_view);
+    sceVu0CopyMatrix(pk->mesh.viewScreen, param->view->view_screen);
+    if (param->type & 1) {
+        sceVu0CopyMatrix(pk->mesh.lightNormal, mx->d0.localLight);
+        sceVu0CopyMatrix(pk->mesh.lightColor, mx->d0.lightColor);
+    }
+    else {
+        sceVu0UnitMatrix(pk->mesh.lightNormal);
+        sceVu0UnitMatrix(pk->mesh.lightColor);
+    }
+    pk->mesh.fog[0] = mx->d0.fogMin;
+    pk->mesh.fog[1] = mx->d0.fogMax;
+    pk->mesh.fog[2] = mx->d0.fogB;
+    pk->mesh.fog[3] = mx->d0.fogA;
+    pk->mesh.fogColor = (unsigned int)mx->d0.gtagData[0][0];
+    pk->mesh.vertexScale = param->vertexScale;
+    pk->mesh.transparency = param->t;
+    {
+        unsigned int uv = GetMaterialUV(mm->material);
+        pk->mesh.uvOffset[0] = (float)((uv >> 4) & 0xFF) / 256.0f;
+        pk->mesh.uvOffset[1] = (float)((uv >> 20) & 0xFF) / 256.0f;
+    }
+    pk->mesh.vertexNum = param->vertexNum;
+    pk->mesh.modelType = param->type;
+    pk->mesh.prim = (mat->vtag0[8] >> 15) & 0x7FF;
+    pk->mesh.dynamicVerts = (param->modifier != 0 || param->vertexData != mm->vertexData || param->colorData != mm->colorData || param->stData != mm->stData || PC_VkIsDynamicMmat(mm)) ? 1 : 0;
+    pk->mesh.tex0 = (mat->gtagData[2][1] == 6) ? mat->gtagData[2][0] : 0;
+    pk->mesh.tex1 = (mat->gtagData[4][1] == 0x14) ? mat->gtagData[4][0] : 0;
+    pk->mesh.clamp = (mat->gtagData[1][1] == 8) ? mat->gtagData[1][0] : 0;
+    pk->mesh.alpha = mat->gtagData[5][0];
+    pk->mesh.test = mat->gtagData[6][0];
+    pk->mesh.zbuf = mat->gtagData[7][0];
+    pk->mesh.isWaterRefract = (texChunk != 0 && texChunk == g_pc_vk_water_tex_chunk && (ccSys->count - g_pc_vk_water_frame) <= 1u) ? 1 : 0;
+    pk->mesh.scissor[0] = param->view->scissor.SCAX0;
+    pk->mesh.scissor[1] = param->view->scissor.SCAY0;
+    pk->mesh.scissor[2] = param->view->scissor.SCAX1 + 1;
+    pk->mesh.scissor[3] = param->view->scissor.SCAY1 + 1;
+    pk->mesh.vertex = (const short*)param->vertexData;
+    pk->mesh.normal = (const signed char*)param->normalData;
+    pk->mesh.color = (const unsigned char*)param->colorData;
+    pk->mesh.st = (const unsigned short*)param->stData;
+    return &pk->tag;
+}
+
 static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPacket* mx, int bf, int* full)
 {
+    if (PC_VkActive()) {
+        return PcVkStaticPacket(param, mx, full);
+    }
     ccMmat* mm;
     ccModel_MaterialPacket* mat;
     PcMeshPacket* pk;
@@ -4234,6 +4408,7 @@ void ccObj::Draw(float tp)
         param->tex1 = *(ulong*)&param->env->tex1;
         param->prim = ((ulong)fogSW << 5) | 0xC | ((ulong)aa1SW << 7);
 #ifdef PC_PORT
+        g_pc_vk_cur_obj = this;
         PC_WidescreenBoard(this, param); // full-screen boards keep covering the screen
 #endif
         if (f & 1) {
@@ -4243,6 +4418,9 @@ void ccObj::Draw(float tp)
         if (f & 2) {
             shadow->Draw(param);
         }
+#ifdef PC_PORT
+        g_pc_vk_cur_obj = 0;
+#endif
 
         ccSys->spadAdrs = (upointer)param;
     }
@@ -4334,6 +4512,132 @@ void sceVu0InversMatrix2(sceVu0FMATRIX m0, sceVu0FMATRIX m2)
 // One VU1 packet: bone matrices, GS state, REFs to csBoneData
 void ccModel::DrawBoneType(ccDrawModelParam* param)
 {
+#ifdef PC_PORT
+    if (PC_VkActive()) {
+        struct PcVkSkinnedPacket {
+            sceDmaTag head;
+            sceDmaTag tag;
+            void* call[2];
+            PcVkSkinnedMesh mesh;
+        };
+        sceVu0FMATRIX invLW;
+        sceVu0FMATRIX localLight;
+        int i, b;
+        int nBones = objNum > 64 ? 64 : (int)objNum;
+        float fogVal;
+        unsigned int fogCol;
+        ulong test1;
+
+        sceVu0MulMatrix(localLight, param->lightNormal, *param->local_world);
+        localLight[0][3] = localLight[1][3] = localLight[2][3] = 0.0f;
+        localLight[3][0] = localLight[3][1] = localLight[3][2] = 0.0f;
+        sceVu0InversMatrix2(invLW, *param->local_world);
+
+        if (param->env->blendRate == 0.0f) {
+            fogCol = param->env->fogColor;
+        }
+        else {
+            ccSetFogBlendColor(fogVal, fogCol, param->local_screen[3][3], (int)param->prim & 0x20);
+            param->prim |= 0x20;
+        }
+
+        for (i = 0; i < (int)mmatNum; i++) {
+            ccMaterial* matNow = mmat[i].material;
+            float tp = matNow->transparency * param->transparency;
+            if (tp < 0.0078125f || !mmat[i].csBoneData || !mmat[i].csBoneSize) {
+                continue;
+            }
+            PcVkSkinnedPacket* pk = (PcVkSkinnedPacket*)param->layer->packetCtrl.GetWork(sizeof(PcVkSkinnedPacket));
+            if (!pk) {
+                return;
+            }
+            *(u_long128*)&pk->head = 0;
+            pk->head.id = 0x20;
+            pk->head.qwc = 0;
+            pk->head.next = &pk->tag;
+            *(u_long128*)&pk->tag = 0;
+            pk->tag.id = 0x20;
+            pk->tag.qwc = 1;
+            pk->tag.p[0] = 0;
+            pk->tag.p[1] = 0x0F000000;
+            pk->call[0] = (void*)PC_VkExecSkinnedMesh;
+            pk->call[1] = &pk->mesh;
+
+            pk->mesh.instanceId = (unsigned long long)(upointer)(g_pc_vk_cur_obj ? g_pc_vk_cur_obj : (void*)this);
+            pk->mesh.cameraId = (unsigned long long)(upointer)param->view;
+            pk->mesh.meshKey = (unsigned long long)(upointer)mmat[i].csBoneData;
+            ccTexChunk* tc = matNow->tex.GetTexChunk();
+            ccClutChunk* cc = tc ? matNow->tex.clutChunk : 0;
+            pk->mesh.texKey = (unsigned long long)(upointer)tc;
+            pk->mesh.clutKey = (unsigned long long)(upointer)cc;
+            sceVu0CopyMatrix(pk->mesh.localWorld, *param->local_world);
+            sceVu0CopyMatrix(pk->mesh.worldView, param->view->world_view);
+            sceVu0CopyMatrix(pk->mesh.viewScreen, param->view->view_screen);
+            sceVu0CopyMatrix(pk->mesh.lightNormal, localLight);
+            sceVu0CopyMatrix(pk->mesh.lightColor, param->lightColor);
+            if (param->env->blendRate == 0.0f) {
+                pk->mesh.fog[0] = param->env->fMin;
+                pk->mesh.fog[1] = param->env->fMax;
+                pk->mesh.fog[2] = param->env->fogB;
+                pk->mesh.fog[3] = param->env->fogA;
+            }
+            else {
+                pk->mesh.fog[0] = pk->mesh.fog[1] = fogVal;
+                pk->mesh.fog[2] = pk->mesh.fog[3] = 0.0f;
+            }
+            pk->mesh.fogColor = fogCol;
+            pk->mesh.transparency = tp;
+            pk->mesh.uvOffset[0] = (float)(matNow->u & 0xFFF) / 4096.0f;
+            pk->mesh.uvOffset[1] = (float)(matNow->v & 0xFFF) / 4096.0f;
+            pk->mesh.vertexNum = mmat[i].vertexNum;
+            pk->mesh.offsetNum = mmat[i].offsetNum;
+            pk->mesh.boneFlag = boneFlag;
+            pk->mesh.boneCount = (unsigned int)nBones;
+            pk->mesh.prim = (unsigned int)(param->prim | (tc ? 0x50 : 0x40));
+            if (tc) {
+                pk->mesh.tex0 = cc ? (*(ulong*)&tc->tex0 | *(ulong*)&cc->tex0) : *(ulong*)&tc->tex0;
+                pk->mesh.tex1 = *(ulong*)&tc->tex1 | param->tex1;
+                pk->mesh.clamp = *(ulong*)&tc->clamp;
+            }
+            else {
+                pk->mesh.tex0 = pk->mesh.tex1 = pk->mesh.clamp = 0;
+            }
+            pk->mesh.alpha = param->alpha;
+            if ((param->flag & 0x20) == 0) {
+                test1 = param->test | ((slong)(tc ? (int)(tc->aref * tp) : 0) << 4);
+            }
+            else {
+                test1 = param->test;
+            }
+            if (test1 & 0x10000) {
+                pk->mesh.test = test1;
+                pk->mesh.zbuf = ccSys->zbuf_1;
+            }
+            else {
+                pk->mesh.test = (test1 & ~(slong)0x70000) | 0x30000;
+                pk->mesh.zbuf = ccSys->zbuf_1 | ((slong)1 << 32);
+            }
+            pk->mesh.scissor[0] = param->view->scissor.SCAX0;
+            pk->mesh.scissor[1] = param->view->scissor.SCAY0;
+            pk->mesh.scissor[2] = param->view->scissor.SCAX1 + 1;
+            pk->mesh.scissor[3] = param->view->scissor.SCAY1 + 1;
+            pk->mesh.csBoneData = mmat[i].csBoneData;
+            pk->mesh.csBoneSize = mmat[i].csBoneSize;
+            for (b = 0; b < nBones; b++) {
+                objTbl[b]->UpdateLWMatrix();
+                sceVu0MulMatrix(pk->mesh.boneMatrices[b], invLW, objTbl[b]->lwMatrix);
+            }
+            LoadMaterial(matNow, param->layer, &pk->head);
+            if (tp < 0.9921875f || (param->flag & 0x20) || (tc && (tc->flag & 8))) {
+                param->layer->sort.Add(param->center[2], &pk->head, &pk->tag);
+            }
+            else {
+                AddPacketFront(param->layer, &pk->head, &pk->tag);
+            }
+        }
+        return;
+    }
+#endif
     class S {
     public:
         /* 0x00 */ sceVu0FMATRIX m0;

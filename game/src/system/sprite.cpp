@@ -776,6 +776,31 @@ void ccSprite::MakePacketStr(char* str, int t)
                     continue;
                 }
 
+#ifdef PC_PORT
+                {
+                    float shOff = (i == 0 && (ctrl & 0x10)) ? 1.0f : 0.0f;
+                    sceVu0FVECTOR p0;
+                    sceVu0FVECTOR p1;
+                    int i0[4];
+                    int i1[4];
+                    p0[0] = dx + cx + shOff;
+                    p0[1] = dy + cy + shOff;
+                    p0[2] = 0.0f;
+                    p0[3] = 1.0f;
+                    p1[0] = dx + cx + sx + shOff;
+                    p1[1] = dy + cy + sy + shOff;
+                    p1[2] = 0.0f;
+                    p1[3] = 1.0f;
+                    l->view->ApplyLayerScreenMatrix(i0, p0);
+                    l->view->ApplyLayerScreenMatrix(i1, p1);
+                    s->v01.ul128 = 0;
+                    s->v01.ul32[0] = i0[0];
+                    s->v01.ul32[1] = i0[1];
+                    s->v02.ul128 = 0;
+                    s->v02.ul32[0] = i1[0];
+                    s->v02.ul32[1] = i1[1];
+                }
+#else
                 s->v01.ul128 = 0;
                 s->v01.ul32[0] = s->dvi[0];
                 s->v01.ul32[1] = s->dvi[1];
@@ -783,6 +808,7 @@ void ccSprite::MakePacketStr(char* str, int t)
                 s->v02.ul128 = s->v01.ul128;
                 s->v02.ul32[0] += s->svi[0];
                 s->v02.ul32[1] += s->svi[1];
+#endif
                 if (ctrl & 1) {
                     s->t01.ul128 = 0;
                     s->t01.ul32[0] = s->u * (s->cdi % s->wi) + s->wu;

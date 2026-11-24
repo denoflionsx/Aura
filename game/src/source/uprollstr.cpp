@@ -6,6 +6,9 @@
 #include "source/gamectrl.h"
 #include "source/party.h"
 #include "source/uprollstr.h"
+#ifdef PC_PORT
+extern "C" float PC_Widescreen2DScale(void);
+#endif
 #include "system/font.h"
 #include "system/syslayer.h"
 #include "system/sysview.h"
@@ -271,13 +274,30 @@ void ccDamUprStr::CtrlAll()
                     ivec[1] += 0xE00;
                     ivec[1] /= 16;
                 }
-
+#ifdef PC_PORT
+                {
+                    float wide = PC_Widescreen2DScale();
+                    int minX = 26, maxX = 486;
+                    if (wide != 1.0f && wide > 0.01f) {
+                        ivec[0] = (int)(256.0f + ((float)ivec[0] - 256.0f) / wide);
+                        minX = (int)(256.0f + (26.0f - 256.0f) / wide);
+                        maxX = (int)(256.0f + (486.0f - 256.0f) / wide);
+                    }
+                    if (ivec[0] < minX) {
+                        ivec[0] = minX;
+                    }
+                    else if (ivec[0] > maxX) {
+                        ivec[0] = maxX;
+                    }
+                }
+#else
                 if (ivec[0] < 26) {
                     ivec[0] = 26;
                 }
                 else if (ivec[0] > 486) {
                     ivec[0] = 486;
                 }
+#endif
 
                 if (ivec[1] < 90) {
                     ivec[1] = 90;

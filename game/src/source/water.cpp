@@ -6,6 +6,7 @@
 #include "system/system.h"
 #ifdef PC_PORT
 #include "portability.h"
+#include "pc_vk_render.h"
 #endif
 
 #pragma optimization_level 4
@@ -72,6 +73,9 @@ void waterUVModifi(ccObj* obj)
             s->i++;
             s->vertexNum--;
         }
+#ifdef PC_PORT
+        PC_VkMarkDynamicMmat(s->mat);
+#endif
 
         ccSys->spadAdrs = (upointer)s;
     }
@@ -144,6 +148,9 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
         s->i++;
         s->vertexNum--;
     }
+#ifdef PC_PORT
+    PC_VkMarkDynamicMmat(s->mat);
+#endif
 
     ccSys->spadAdrs = (upointer)s;
     return 1;

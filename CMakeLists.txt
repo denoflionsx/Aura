@@ -13,11 +13,19 @@ option(IMOQ_FETCH_SDL "Download SDL3 if find_package(SDL3) fails" ON)
 set(IMOQ_GAME "${CMAKE_CURRENT_SOURCE_DIR}/game")
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    message(FATAL_ERROR "IMOQ_Recomp needs clang (Linux) or llvm-mingw clang (Windows): "
+    message(FATAL_ERROR "IMOQ_Recomp needs clang (Linux), native Windows clang (MSVC ABI), or llvm-mingw clang (Windows): "
         "the decomp's headers use GNU extensions and unsigned __int128.")
 endif()
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "IMOQ_Recomp targets 64-bit hosts only")
+endif()
+
+# Native Windows Clang targeting the MSVC ABI (clang/clang++ from LLVM or Visual Studio), as
+# opposed to llvm-mingw (WIN32 AND MINGW).
+set(IMOQ_MSVC_CLANG OFF)
+if(WIN32 AND NOT MINGW)
+    set(IMOQ_MSVC_CLANG ON)
+    add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -55,8 +63,13 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 set(IMOQ_LINK_FLAGS)
 if(WIN32)
-    # Fixed load address (no ASLR) so crash reports resolve directly against the exe.
-    list(APPEND IMOQ_LINK_FLAGS -static -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
+    # Fixed load address (no ASLR) so crash reports resolve directly against the exe and
+    # EE RAM can be reserved below 256 MiB.
+    if(IMOQ_MSVC_CLANG)
+        list(APPEND IMOQ_LINK_FLAGS -Wl,/BASE:0x400000 -Wl,/DYNAMICBASE:NO -Wl,/HIGHENTROPYVA:NO)
+    else()
+        list(APPEND IMOQ_LINK_FLAGS -static -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
+    endif()
 else()
     # Not for position-independent targets (the GS backend's shared library).
     add_compile_options($<$<NOT:$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>>:-fno-pie>)
@@ -117,26 +130,42 @@ set(IMOQ_QUOTE_INCLUDES
 
 # ---- PS2 replacement layer ----
 
-# miniz (MIT; deflate, inflate; tools/fetch_deps.sh puts it in third_party/miniz): the asset
+# miniz (MIT; deflate, inflate; git submodule in third_party/miniz): the asset
 # converter's PNGs and gzip, and the base and mods' zip archives (docs/modernization.md, milestone
 # 7). The game build requires it; the self test builds without it.
 set(IMOQ_MINIZ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
 if(EXISTS "${IMOQ_MINIZ_DIR}/miniz.c")
-    add_library(imoq_miniz STATIC "${IMOQ_MINIZ_DIR}/miniz.c")
-    target_include_directories(imoq_miniz SYSTEM PUBLIC "${IMOQ_MINIZ_DIR}")
+    set(IMOQ_MINIZ_SOURCES "${IMOQ_MINIZ_DIR}/miniz.c")
+    set(IMOQ_MINIZ_INC_DIRS "${IMOQ_MINIZ_DIR}")
+    if(EXISTS "${IMOQ_MINIZ_DIR}/miniz_tdef.c")
+        list(APPEND IMOQ_MINIZ_SOURCES
+            "${IMOQ_MINIZ_DIR}/miniz_tdef.c"
+            "${IMOQ_MINIZ_DIR}/miniz_tinfl.c"
+            "${IMOQ_MINIZ_DIR}/miniz_zip.c")
+        set(IMOQ_MINIZ_GEN "${CMAKE_CURRENT_BINARY_DIR}/generated/miniz")
+        file(MAKE_DIRECTORY "${IMOQ_MINIZ_GEN}")
+        file(CONFIGURE OUTPUT "${IMOQ_MINIZ_GEN}/miniz_export.h" CONTENT "#pragma once\n#define MINIZ_EXPORT\n")
+        list(APPEND IMOQ_MINIZ_INC_DIRS "${IMOQ_MINIZ_GEN}")
+    endif()
+    add_library(imoq_miniz STATIC ${IMOQ_MINIZ_SOURCES})
+    target_include_directories(imoq_miniz SYSTEM PUBLIC ${IMOQ_MINIZ_INC_DIRS})
     target_compile_options(imoq_miniz PRIVATE -O2 -w)
     target_compile_definitions(imoq_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME IMOQ_HAVE_MINIZ=1)
 elseif(IMOQ_BUILD_GAME)
     # (the game runs from base.zip, which it builds and reads with miniz, and its asset tools need it)
-    message(FATAL_ERROR "The game build needs miniz in third_party/miniz: run tools/fetch_deps.sh")
+    message(FATAL_ERROR "The game build needs miniz in third_party/miniz: run `git submodule update --init third_party/miniz`")
 else()
-    message(STATUS "No third_party/miniz (tools/fetch_deps.sh): the asset tools are left out")
+    message(STATUS "No third_party/miniz (git submodule update --init): the asset tools are left out")
 endif()
 
 file(GLOB IMOQ_PS2_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/*.cpp")
 if(IMOQ_ARM64)
     list(FILTER IMOQ_PS2_SOURCES EXCLUDE REGEX "x86_emit\\.cpp$") # (the VU recompiler's x86-64 emitter)
 endif()
+list(APPEND IMOQ_PS2_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/render/scene_capture.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/render/interp.cpp")
 add_library(ps2rt STATIC ${IMOQ_PS2_SOURCES})
 target_include_directories(ps2rt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-unused-parameter)
@@ -188,7 +217,9 @@ if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a")
     if(WIN32)
         set_target_properties(imoq_mpeg PROPERTIES PREFIX "")
         target_link_libraries(imoq_mpeg PRIVATE bcrypt) # libavutil's random seed
-        target_link_options(imoq_mpeg PRIVATE -static)
+        if(NOT IMOQ_MSVC_CLANG)
+            target_link_options(imoq_mpeg PRIVATE -static)
+        endif()
     else()
         target_link_libraries(imoq_mpeg PRIVATE m Threads::Threads)
         target_link_options(imoq_mpeg PRIVATE -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
@@ -232,8 +263,10 @@ if(IMOQ_PARALLEL_GS)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
     if(WIN32)
         set_target_properties(parallel_gs PROPERTIES PREFIX "")
-        # Its own copy of libc++ and the unwinder, so the DLL needs nothing beside it.
-        target_link_options(parallel_gs PRIVATE -static)
+        if(NOT IMOQ_MSVC_CLANG)
+            # Its own copy of libc++ and the unwinder, so the DLL needs nothing beside it.
+            target_link_options(parallel_gs PRIVATE -static)
+        endif()
     else()
         target_link_options(parallel_gs PRIVATE -Wl,--exclude-libs,ALL) # export only the C API
     endif()
@@ -260,44 +293,71 @@ target_compile_options(audio_test PRIVATE -O2)
 target_link_options(audio_test PRIVATE ${IMOQ_LINK_FLAGS})
 
 
-# ---- SDL3 (the window and input; the GPU renderer's device) ----
+# ---- SDL3 + Native Vulkan Renderer (Volk + VMA + Slang) ----
 
-# The GPU renderer (docs/modernization.md, milestone 5 stage 2): SDL_GPU, with its shaders compiled
-# to SPIR-V by glslangValidator (Debian/Ubuntu: glslang-tools) as part of the build.
+# Legacy SDL_GPU prototype (deprecated by Native Vulkan; kept off by default).
 find_program(IMOQ_GLSLANG glslangValidator)
-# (headless builds too, for offscreen runs of the GPU renderer: that brings SDL3 into them;
-# -DIMOQ_GPU=OFF builds one without SDL at all)
-option(IMOQ_GPU "Build the SDL_GPU renderer (needs glslangValidator; pulls in SDL3 even headless)" ON)
+option(IMOQ_GPU "Build the legacy SDL_GPU renderer (deprecated by IMOQ_VULKAN)" OFF)
 if(IMOQ_GPU AND NOT IMOQ_GLSLANG)
-    message(STATUS "glslangValidator not found: the GPU renderer is left out")
+    message(STATUS "glslangValidator not found: the legacy SDL_GPU renderer is left out")
     set(IMOQ_GPU OFF)
 endif()
+
+# Native PC Vulkan renderer with Slang shaders (default ON for SDL host).
+set(IMOQ_VULKAN_SDK_BIN_HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+if(WIN32)
+    file(GLOB _imoq_vksdk_bins LIST_DIRECTORIES true "C:/VulkanSDK/*/Bin")
+    list(REVERSE _imoq_vksdk_bins)
+    list(APPEND IMOQ_VULKAN_SDK_BIN_HINTS ${_imoq_vksdk_bins})
+endif()
+find_program(IMOQ_SLANGC slangc HINTS ${IMOQ_VULKAN_SDK_BIN_HINTS})
+option(IMOQ_VULKAN "Build the Native PC Vulkan renderer (needs slangc + Vulkan/Volk/VMA headers)" ON)
+if(NOT IMOQ_HOST STREQUAL "sdl")
+    set(IMOQ_VULKAN OFF)
+endif()
+if(IMOQ_VULKAN AND NOT IMOQ_SLANGC)
+    message(STATUS "slangc not found: Native Vulkan renderer is left out")
+    set(IMOQ_VULKAN OFF)
+endif()
 if(IMOQ_HOST STREQUAL "sdl" OR IMOQ_GPU)
-    find_package(SDL3 CONFIG QUIET)
-    if(NOT SDL3_FOUND)
-        if(NOT IMOQ_FETCH_SDL)
-            message(FATAL_ERROR "SDL3 not found; install it, set SDL3_DIR, or enable IMOQ_FETCH_SDL")
-        endif()
-        include(FetchContent)
+    set(IMOQ_SDL_SUBMODULE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL")
+    if(EXISTS "${IMOQ_SDL_SUBMODULE}/CMakeLists.txt")
         set(SDL_SHARED OFF CACHE BOOL "" FORCE)
         set(SDL_STATIC ON CACHE BOOL "" FORCE)
         set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-        FetchContent_Declare(SDL3
-            URL https://github.com/libsdl-org/SDL/releases/download/release-3.2.10/SDL3-3.2.10.tar.gz
-            DOWNLOAD_EXTRACT_TIMESTAMP ON)
-        FetchContent_MakeAvailable(SDL3)
-        # SDL builds the audio backends whose development files it finds (Linux: PulseAudio, which
-        # WSLg's sound uses, PipeWire, ALSA); with none it has only its dummy and disk drivers,
-        # and the game plays to nowhere.
-        if(NOT WIN32)
-            file(GLOB_RECURSE IMOQ_SDL_CONFIG "${sdl3_BINARY_DIR}/SDL_build_config.h")
-            if(IMOQ_SDL_CONFIG)
-                list(GET IMOQ_SDL_CONFIG 0 IMOQ_SDL_CONFIG)
-                file(STRINGS "${IMOQ_SDL_CONFIG}" IMOQ_SDL_AUDIO REGEX "define SDL_AUDIO_DRIVER_(PULSEAUDIO|PIPEWIRE|ALSA|JACK|SNDIO|OSS) ")
-                if(NOT IMOQ_SDL_AUDIO)
-                    message(WARNING "SDL was built without an audio backend: no sound. Install libpulse-dev, "
-                                    "libpipewire-0.3-dev or libasound2-dev and configure a fresh build directory.")
-                endif()
+        set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+        set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+        add_subdirectory("${IMOQ_SDL_SUBMODULE}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" EXCLUDE_FROM_ALL)
+        set(sdl3_BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL")
+        set(IMOQ_SDL_BUILT_STATIC ON)
+    else()
+        find_package(SDL3 CONFIG QUIET)
+        if(NOT SDL3_FOUND)
+            if(NOT IMOQ_FETCH_SDL)
+                message(FATAL_ERROR "SDL3 not found; run `git submodule update --init third_party/SDL`, install SDL3, set SDL3_DIR, or enable IMOQ_FETCH_SDL")
+            endif()
+            include(FetchContent)
+            set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+            set(SDL_STATIC ON CACHE BOOL "" FORCE)
+            set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+            FetchContent_Declare(SDL3
+                URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
+                DOWNLOAD_EXTRACT_TIMESTAMP ON)
+            FetchContent_MakeAvailable(SDL3)
+            set(IMOQ_SDL_BUILT_STATIC ON)
+        endif()
+    endif()
+    # SDL builds the audio backends whose development files it finds (Linux: PulseAudio, which
+    # WSLg's sound uses, PipeWire, ALSA); with none it has only its dummy and disk drivers,
+    # and the game plays to nowhere.
+    if(IMOQ_SDL_BUILT_STATIC AND NOT WIN32)
+        file(GLOB_RECURSE IMOQ_SDL_CONFIG "${sdl3_BINARY_DIR}/SDL_build_config.h")
+        if(IMOQ_SDL_CONFIG)
+            list(GET IMOQ_SDL_CONFIG 0 IMOQ_SDL_CONFIG)
+            file(STRINGS "${IMOQ_SDL_CONFIG}" IMOQ_SDL_AUDIO REGEX "define SDL_AUDIO_DRIVER_(PULSEAUDIO|PIPEWIRE|ALSA|JACK|SNDIO|OSS) ")
+            if(NOT IMOQ_SDL_AUDIO)
+                message(WARNING "SDL was built without an audio backend: no sound. Install libpulse-dev, "
+                                "libpipewire-0.3-dev or libasound2-dev and configure a fresh build directory.")
             endif()
         endif()
     endif()
@@ -335,20 +395,130 @@ target_link_libraries(imoq_host PUBLIC ps2rt)
 if(IMOQ_HOST STREQUAL "sdl")
     target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
 
-    # Dear ImGui for the debug overlay (F1), drawn with SDL's renderer or SDL_GPU.
-    include(FetchContent)
-    FetchContent_Declare(imgui
-        URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.8.tar.gz
-        DOWNLOAD_EXTRACT_TIMESTAMP ON)
-    FetchContent_MakeAvailable(imgui)
-    add_library(imgui STATIC
+    # Locate Vulkan / Volk / VMA headers (prefer git submodules in third_party/, then $VULKAN_SDK, then FetchContent).
+    if(IMOQ_VULKAN)
+        set(IMOQ_VK_INC_DIRS)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include/vulkan/vulkan.h"
+            AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk/volk.h"
+            AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h")
+            list(APPEND IMOQ_VK_INC_DIRS
+                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include"
+                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk"
+                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include")
+            message(STATUS "Native Vulkan headers: third_party submodules (slangc: ${IMOQ_SLANGC})")
+        elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include/vulkan/vulkan.h")
+            list(APPEND IMOQ_VK_INC_DIRS
+                "$ENV{VULKAN_SDK}/Include"
+                "$ENV{VULKAN_SDK}/Include/Volk"
+                "$ENV{VULKAN_SDK}/Include/vma")
+            message(STATUS "Native Vulkan headers: $ENV{VULKAN_SDK}/Include (slangc: ${IMOQ_SLANGC})")
+        elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/include/vulkan/vulkan.h")
+            list(APPEND IMOQ_VK_INC_DIRS
+                "$ENV{VULKAN_SDK}/include"
+                "$ENV{VULKAN_SDK}/include/Volk"
+                "$ENV{VULKAN_SDK}/include/vma")
+        else()
+            include(FetchContent)
+            FetchContent_Declare(vulkan_headers URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+            FetchContent_Declare(volk URL https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+            FetchContent_Declare(vma URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+            FetchContent_MakeAvailable(vulkan_headers volk vma)
+            list(APPEND IMOQ_VK_INC_DIRS "${vulkan_headers_SOURCE_DIR}/include" "${volk_SOURCE_DIR}" "${vma_SOURCE_DIR}/include")
+        endif()
+
+        # Compile all Slang shaders -> SPIR-V 1.4 -> embedded C++ headers
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(IMOQ_VK_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders")
+        file(MAKE_DIRECTORY "${IMOQ_VK_SHADER_OUT}")
+        set(IMOQ_VK_SHADER_HEADERS)
+        set(IMOQ_SLANG_SPECS
+            "present:vs_main:vertex"
+            "present:fs_main:fragment"
+            "ambient:vs_main:vertex"
+            "ambient:fs_downsample:fragment"
+            "ambient:fs_blur:fragment"
+            "ambient:fs_temporal:fragment"
+            "mesh:vs_static:vertex"
+            "mesh:vs_skinned:vertex"
+            "mesh:fs_main:fragment"
+            "ui:vs_main:vertex"
+            "ui:fs_main:fragment"
+            "shadow:vs_volume:vertex"
+            "shadow:fs_volume:fragment"
+            "shadow:vs_composite:vertex"
+            "shadow:fs_composite:fragment"
+            "dof:vs_main:vertex"
+            "dof:fs_coc_down:fragment"
+            "dof:fs_bokeh:fragment"
+            "dof:fs_composite:fragment"
+            "post_fx:vs_main:vertex"
+            "post_fx:fs_reflex:fragment"
+            "post_fx:fs_noise:fragment"
+            "post_fx:fs_invert:fragment")
+        foreach(spec IN LISTS IMOQ_SLANG_SPECS)
+            string(REPLACE ":" ";" parts "${spec}")
+            list(GET parts 0 sfile)
+            list(GET parts 1 sentry)
+            list(GET parts 2 sstage)
+            set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
+            set(spv "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.spv")
+            set(hdr "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.h")
+            add_custom_command(OUTPUT "${hdr}"
+                COMMAND "${IMOQ_SLANGC}" "${src}" -target spirv -profile spirv_1_4 -matrix-layout-column-major -emit-spirv-directly -entry "${sentry}" -stage "${sstage}" -o "${spv}"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kVk_${sfile}_${sentry}"
+                DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
+                COMMENT "Compiling Slang shader ${sfile}.slang (${sentry})")
+            list(APPEND IMOQ_VK_SHADER_HEADERS "${hdr}")
+        endforeach()
+        add_custom_target(imoq_vk_shaders DEPENDS ${IMOQ_VK_SHADER_HEADERS})
+
+        add_library(imoq_vk STATIC
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_context.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_swapchain.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_staging.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_assets.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_renderer.cpp")
+        add_dependencies(imoq_vk imoq_vk_shaders)
+        set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp" PROPERTIES COMPILE_OPTIONS "-w")
+        target_include_directories(imoq_vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port" "${IMOQ_VK_SHADER_OUT}")
+        target_include_directories(imoq_vk SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
+        target_compile_definitions(imoq_vk PUBLIC IMOQ_VULKAN=1 VK_NO_PROTOTYPES)
+        target_link_libraries(imoq_vk PUBLIC ps2rt SDL3::SDL3)
+        target_compile_options(imoq_vk PRIVATE -O2)
+    endif()
+
+    # Dear ImGui for the debug overlay & Graphics/HUD UI (Vulkan + SDL3 renderer backends).
+    set(IMOQ_IMGUI_SUBMODULE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+    if(EXISTS "${IMOQ_IMGUI_SUBMODULE}/imgui.cpp")
+        set(imgui_SOURCE_DIR "${IMOQ_IMGUI_SUBMODULE}")
+    else()
+        include(FetchContent)
+        FetchContent_Declare(imgui
+            URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0.tar.gz
+            DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_MakeAvailable(imgui)
+    endif()
+    set(IMOQ_IMGUI_SOURCES
         "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp"
         "${imgui_SOURCE_DIR}/imgui_widgets.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
         "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp")
+    if(IMOQ_VULKAN)
+        list(APPEND IMOQ_IMGUI_SOURCES "${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp")
+    endif()
+    add_library(imgui STATIC ${IMOQ_IMGUI_SOURCES})
     target_include_directories(imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
     target_link_libraries(imgui PUBLIC SDL3::SDL3)
+    if(IMOQ_VULKAN)
+        target_include_directories(imgui SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
+        target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES)
+        target_link_libraries(imoq_host PUBLIC imoq_vk)
+    endif()
     target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
     target_link_libraries(imoq_host PRIVATE imgui)
+    if(WIN32)
+        target_link_libraries(imoq_host PRIVATE psapi)
+    endif()
 elseif(NOT IMOQ_HOST STREQUAL "headless")
     message(FATAL_ERROR "IMOQ_HOST must be sdl or headless")
 endif()
@@ -369,7 +539,7 @@ endif()
 # an image's debug sections with it (about 70 MB from 0x400000 up), taking the addresses below
 # 256 MiB that EE RAM needs (port/ps2/memory.h). The image's addresses are unchanged, and the
 # symbolizers find imoq.debug through the link (tools/symbolize_log.py --exe .../imoq.exe).
-if(WIN32 AND CMAKE_OBJCOPY)
+if(WIN32 AND NOT IMOQ_MSVC_CLANG AND CMAKE_OBJCOPY)
     add_custom_command(TARGET imoq POST_BUILD
         COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:imoq>" "$<TARGET_FILE_DIR:imoq>/imoq.debug"
         COMMAND "${CMAKE_OBJCOPY}" --strip-debug "--add-gnu-debuglink=$<TARGET_FILE_DIR:imoq>/imoq.debug" "$<TARGET_FILE:imoq>"
@@ -428,6 +598,10 @@ if(IMOQ_BUILD_GAME)
                 string(FIND "${IMOQ_IMPORTS_TEXT}" ".globl ${sym}\\n" seen)
                 if(seen EQUAL -1)
                     string(APPEND IMOQ_IMPORTS_TEXT "    \".globl ${sym}\\n.set ${sym}, ${value}\\n\"\n")
+                    if(IMOQ_MSVC_CLANG)
+                        # Game C++ units declare VU entry points as `extern unsigned int <sym>[];`.
+                        string(APPEND IMOQ_IMPORTS_TEXT "    \".globl \\\"?${sym}@@3PAIA\\\"\\n.set \\\"?${sym}@@3PAIA\\\", ${value}\\n\"\n")
+                    endif()
                     math(EXPR IMOQ_IMPORTS_COUNT "${IMOQ_IMPORTS_COUNT} + 1")
                 endif()
             endforeach()
@@ -439,6 +613,40 @@ if(IMOQ_BUILD_GAME)
     endif()
     file(CONFIGURE OUTPUT "${IMOQ_IMPORTS_SRC}" CONTENT "${IMOQ_IMPORTS_TEXT}" @ONLY)
     list(APPEND IMOQ_GAME_SOURCES "${IMOQ_IMPORTS_SRC}")
+    if(IMOQ_MSVC_CLANG)
+        # MSVC C++ ABI mangles return types and global variable types (unlike MWCC/Itanium ABI).
+        # Map the handful of cross-TU type-mismatched game declarations to their definitions via
+        # linker /ALTERNATENAME without altering retail layouts or decomp headers.
+        set(_imoq_msvc_aliases
+            "?RAD2DEG@@YAHM@Z=?RAD2DEG@@YAFM@Z"
+            "?checkHitResultAttlibute@@YAHXZ=?checkHitResultAttlibute@@YAIXZ"
+            "?g_leafDeadGen@@3PAVccParticleGeneratorParam@@A=?g_leafDeadGen@@3VccParticleGeneratorParam@@A"
+            "?chatActionStr@@3PEADEA=?chatActionStr@@3PAPEADA"
+            "?hdSynPortVol@@3PAIA=?hdSynPortVol@@3PAGA")
+        foreach(_msg weaponMsg fairyMsg itemMsg magicMsg recordMsg breedMsg)
+            list(APPEND _imoq_msvc_aliases "?${_msg}@@3PAVccEvMsgData@@A=?${_msg}@@3PAPEAVccEvMsgData@@A")
+        endforeach()
+        foreach(_idx RANGE 0 35)
+            list(APPEND _imoq_msvc_aliases "?pcMsg${_idx}@@3PAVccEvMsgData@@A=?pcMsg${_idx}@@3PAPEAVccEvMsgData@@A")
+        endforeach()
+        foreach(_idx RANGE 0 7)
+            list(APPEND _imoq_msvc_aliases "?tpcMsg${_idx}@@3PAVccEvMsgData@@A=?tpcMsg${_idx}@@3PAPEAVccEvMsgData@@A")
+        endforeach()
+        set(IMOQ_MSVC_ALIASES_RSP "${CMAKE_CURRENT_BINARY_DIR}/msvc_abi_aliases.rsp")
+        set(_rsp_content "")
+        foreach(_pair IN LISTS _imoq_msvc_aliases)
+            string(APPEND _rsp_content "/ALTERNATENAME:${_pair}\n")
+        endforeach()
+        # Use file(WRITE) (not file(CONFIGURE ... @ONLY)) because MSVC mangled names contain '@...@'.
+        set(_prev_rsp "")
+        if(EXISTS "${IMOQ_MSVC_ALIASES_RSP}")
+            file(READ "${IMOQ_MSVC_ALIASES_RSP}" _prev_rsp)
+        endif()
+        if(NOT _prev_rsp STREQUAL _rsp_content)
+            file(WRITE "${IMOQ_MSVC_ALIASES_RSP}" "${_rsp_content}")
+        endif()
+        target_link_options(imoq PRIVATE "-Wl,@${IMOQ_MSVC_ALIASES_RSP}")
+    endif()
     # Port-side game code, compiled like the game's own units (port/game/).
     file(GLOB IMOQ_GAME_GLUE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/game/*.cpp")
     list(APPEND IMOQ_GAME_SOURCES ${IMOQ_GAME_GLUE})
@@ -446,10 +654,16 @@ if(IMOQ_BUILD_GAME)
     set_property(SOURCE ${IMOQ_GAME_GLUE} APPEND PROPERTY COMPILE_OPTIONS -include "${IMOQ_GAME}/include/prefix.pch")
 
     add_library(imoq_game OBJECT ${IMOQ_GAME_SOURCES})
+    if(IMOQ_MSVC_CLANG)
+        # MSVC's UCRT and STL headers use C++11/14 constructs (e.g. noexcept) unconditionally.
+        set(IMOQ_GAME_CXX_STD -std=gnu++14 -Wno-c++11-narrowing -Wno-writable-strings)
+    else()
+        set(IMOQ_GAME_CXX_STD -std=gnu++98)
+    endif()
     target_compile_options(imoq_game PRIVATE
         ${IMOQ_QUOTE_INCLUDES}
         "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/pc_prelude.h\""
-        $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions $<IF:$<AND:$<BOOL:${IMOQ_CENSUS}>,$<BOOL:${IMOQ_CENSUS_VPTR}>>,-frtti,-fno-rtti>>
+        $<$<COMPILE_LANGUAGE:CXX>:${IMOQ_GAME_CXX_STD} -fno-exceptions $<IF:$<AND:$<BOOL:${IMOQ_CENSUS}>,$<BOOL:${IMOQ_CENSUS_VPTR}>>,-frtti,-fno-rtti>>
         # Standard C++ semantics: the member calls through null pointers and the shifts the game
         # made are ported (docs/modernization.md, milestone 1), so neither -fwrapv nor
         # -fno-delete-null-pointer-checks; IMOQ_CENSUS (above) finds any that remain.

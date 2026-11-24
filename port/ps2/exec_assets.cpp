@@ -17,25 +17,45 @@ __asm__(".bss\n"
         ".balign 16\n"
         ".globl ccInitDL_dsmS\n"
         "ccInitDL_dsmS:\n"
+#ifdef _MSC_VER
+        ".globl \"?ccInitDL_dsmS@@3IA\"\n"
+        "\"?ccInitDL_dsmS@@3IA\":\n"
+#endif
         ".space 0x3B10\n"
         ".globl ccInitDL_dsmE\n"
         ".globl mcVu0_Top\n"
         "ccInitDL_dsmE:\n"
         "mcVu0_Top:\n" // the VIF0 packet starts where the display list ends
+#ifdef _MSC_VER
+        ".globl \"?ccInitDL_dsmE@@3IA\"\n"
+        ".globl \"?mcVu0_Top@@3IA\"\n"
+        "\"?ccInitDL_dsmE@@3IA\":\n"
+        "\"?mcVu0_Top@@3IA\":\n"
+#endif
         ".space 0x2F0\n"
         ".balign 16\n"
         ".globl ef12x20\n"
         "ef12x20:\n"
+#ifdef _MSC_VER
+        ".globl \"?ef12x20@@3PADA\"\n"
+        "\"?ef12x20@@3PADA\":\n"
+#endif
         ".space 0x3480\n"
         ".globl ef8x16\n"
         "ef8x16:\n"
+#ifdef _MSC_VER
+        ".globl \"?ef8x16@@3PADA\"\n"
+        "\"?ef8x16@@3PADA\":\n"
+#endif
         ".space 0x1C00\n"
         ".text\n");
 
+extern "C" {
 extern unsigned char ccInitDL_dsmS[];
 extern unsigned char ccInitDL_dsmE[];
 extern unsigned char ef12x20[];
 extern unsigned char ef8x16[];
+}
 
 namespace {
 

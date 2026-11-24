@@ -73,7 +73,8 @@ void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param)
     float width = maxx - minx;
     bool flat = absf(maxd - mind) < 0.1f * absf(0.5f * (maxd + mind));
     bool centred = absf(0.5f * (minx + maxx) - 0.5f * sw) < 0.04f * sw;
-    bool board_wide = width > 0.70f * sw && width < 0.92f * sw; // a 4:3 board in the wider view
+    // Dynamic aspect-ratio check: a 4:3 board covers `wide * sw` horizontally at any aspect (16:9, 21:9, 32:9).
+    bool board_wide = width > (0.88f * wide) * sw && width < (1.18f * wide) * sw;
     bool tall = miny <= 0.02f * sh && maxy >= 0.98f * sh;
     if (!(flat && centred && board_wide && tall)) {
         // Near misses (centred and covering most of the screen), to tune the rule.

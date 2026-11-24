@@ -67,8 +67,8 @@ void ccView::ApplyLayerScreenMatrix(int* ivec, float* fvec)
 }
 
 #ifdef PC_PORT
-extern "C" float PC_Widescreen2DScale(void); // the port's widescreen option for 2D (3/4, else 1)
-float PC_HudViewScale(ccView* v);              // port/game/hud_scale.cpp: a HUD panel view's scale (1: none)
+extern "C" float PC_Widescreen2DScale(void); // the port's widescreen option for 2D
+int PC_HudViewLayout(ccView* v, float* out_dx, float* out_dy, float* out_scale, int* out_anchor); // port/game/hud_scale.cpp
 #endif
 
 inline ulong ccScissor(ulong x0, ulong x1, ulong y0, ulong y1)
@@ -91,24 +91,29 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
     h *= (float)ccSys->screenH / 384.0f;
 #ifdef PC_PORT
     {
-        // Widescreen: all 2D is compressed around the screen's centre (SetLayerScreen), so a
-        // view narrower than the screen (a 2D panel such as a map) has its clip rectangle moved
-        // and narrowed the same way. Full-width views (the 3D scene) keep theirs.
+        float sw = (float)ccSys->screenW;
+        float sh = (float)ccSys->screenH;
         float wide = PC_Widescreen2DScale();
-        if (wide != 1.0f && w < (float)ccSys->screenW - 1.0f) {
-            float mid = (float)ccSys->screenW / 2.0f;
+        // Exempt sysLayer.view (3D scene, e.g. Game Over StretchTV_X) from 2D panel scissor compression.
+        if (wide != 1.0f && w < sw - 1.0f && this != sysLayer.view) {
+            float mid = sw / 2.0f;
             x = mid + (x - mid) * wide;
             w *= wide;
         }
-        // The HUD scale option: a HUD panel (the map) is smaller, its top right corner where
-        // it would be without widescreen's compression (the screen's top right, in 16:9).
-        float hud = PC_HudViewScale(this);
-        if (hud != 1.0f) {
-            float mid = (float)ccSys->screenW / 2.0f;
-            float right = mid + (x + w - mid) / wide;
-            w *= hud;
-            h *= hud;
-            x = right - w;
+        float hud_dx = 0.0f, hud_dy = 0.0f, hud_s = 1.0f;
+        int hud_anchor = 0;
+        if (PC_HudViewLayout(this, &hud_dx, &hud_dy, &hud_s, &hud_anchor)) {
+            float right = (hud_anchor && wide != 1.0f)
+                ? (sw / 2.0f + (x + w - sw / 2.0f) / wide)
+                : (x + w);
+            w *= hud_s;
+            h *= hud_s;
+            x = right - w + hud_dx * sw;
+            y += hud_dy * sh;
+            if (x < 0.0f) x = 0.0f;
+            if (y < 0.0f) y = 0.0f;
+            if (x + w > sw) x = sw - w;
+            if (y + h > sh) y = sh - h;
         }
     }
 #endif
@@ -143,44 +148,31 @@ inline void SetLayerScreen(ccView* v)
     s[1][3][1] = (float)(((0x1000 - ccSys->screenH + v->scissor.SCAY0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcy * (unsigned int)ccSys->screenH / 384.0f;
 #ifdef PC_PORT
     {
-        // The HUD scale option: a HUD panel's clip rectangle was made smaller and moved to its
-        // corner (SetFrame). Its drawing is placed as without the option (from the clip
-        // rectangle it had, compressed by widescreen), then scaled into the new one below.
-        float hud = PC_HudViewScale(v);
-        float left = (float)v->scissor.SCAX0;
-        float corner = (float)(v->scissor.SCAX1 + 1); // the top right corner: now, and as it was
-        float corner_was = corner;
-        if (hud != 1.0f) {
-            float mid = (float)(unsigned int)ccSys->screenW / 2.0f;
-            corner_was = mid + (corner - mid) * PC_Widescreen2DScale();
-            left = corner_was - (corner - (float)v->scissor.SCAX0) / hud;
-            s[1][3][0] = ((0x1000 - (float)(unsigned int)ccSys->screenW + left * 2.0f) * 16.0f + 1.0f) / 2.0f + 16.0f * v->fcx * (unsigned int)ccSys->screenW / 512.0f;
-        }
-        // Widescreen: 2D layers keep their proportions, compressed around the screen's centre
-        // (the same for every view, so panels and what is drawn over them stay aligned).
+        float hud_dx = 0.0f, hud_dy = 0.0f, hud = 1.0f;
+        int hud_anchor = 0;
+        int is_hud = PC_HudViewLayout(v, &hud_dx, &hud_dy, &hud, &hud_anchor);
         float wide = PC_Widescreen2DScale();
-        if (wide != 1.0f) {
+        float sw = (float)(unsigned int)ccSys->screenW;
+        float sh = (float)(unsigned int)ccSys->screenH;
+        if (is_hud) {
+            // Map local (0..w, 0..h) directly onto the final clamped scissor rect [SCAX0..SCAX1+1, SCAY0..SCAY1+1].
+            s[1][0][0] *= wide * hud;
+            s[1][1][1] *= hud;
+            s[1][3][0] = ((4096.0f - sw + (float)v->scissor.SCAX0 * 2.0f) * 16.0f + 1.0f) / 2.0f
+                + 16.0f * v->fcx * sw * wide * hud / 512.0f;
+            s[1][3][1] = ((4096.0f - sh + (float)v->scissor.SCAY0 * 2.0f) * 16.0f + 1.0f) / 2.0f
+                + 16.0f * v->fcy * sh * hud / 384.0f;
+        }
+        else if (wide != 1.0f) {
+            float left = (float)v->scissor.SCAX0;
             float centre = 16.0f * 2048.0f;
-            float sw = (float)(unsigned int)ccSys->screenW;
-            if ((float)(v->scissor.SCAX1 - v->scissor.SCAX0 + 1) < sw - 1.0f) {
-                // A panel's clip rectangle was already moved in (SetFrame): place its origin
-                // from where it was, so it is compressed only once, like everything else.
+            if ((float)(v->scissor.SCAX1 - v->scissor.SCAX0 + 1) < sw - 1.0f && v != sysLayer.view) {
                 float mid = sw / 2.0f;
                 float x0 = mid + (left - mid) / wide;
                 s[1][3][0] = ((0x1000 - sw + x0 * 2.0f) * 16.0f + 1.0f) / 2.0f + 16.0f * v->fcx * sw / 512.0f;
             }
             s[1][0][0] *= wide;
             s[1][3][0] = centre + (s[1][3][0] - centre) * wide;
-        }
-        // ... and shrinks toward the corner it had, which moves to where it is now.
-        if (hud != 1.0f) {
-            float half = 2048.0f - (float)(unsigned int)ccSys->screenW / 2.0f;
-            float from16 = (half + corner_was) * 16.0f, to16 = (half + corner) * 16.0f;
-            float y16 = (2048.0f - (float)(unsigned int)ccSys->screenH / 2.0f + (float)v->scissor.SCAY0) * 16.0f;
-            s[1][0][0] *= hud;
-            s[1][1][1] *= hud;
-            s[1][3][0] = to16 + (s[1][3][0] - from16) * hud;
-            s[1][3][1] = y16 + (s[1][3][1] - y16) * hud;
         }
     }
 #endif

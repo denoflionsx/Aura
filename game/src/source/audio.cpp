@@ -538,12 +538,21 @@ void Audio_control::StartStream()
     }
 }
 
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+void PC_RefreshLayerScreens();
+#endif
+
 void Audio_control::SimplePlayStream(int num)
 {
     unsigned int bgcol;
     ccTscb* tsmStrm;
     ccStream* ccs;
 
+#ifdef PC_PORT
+    PC_SetStream3DOverride(1);
+    PC_RefreshLayerScreens();
+#endif
     bgcol = ccSys->bgColor;
     ccSys->SetClearColor(0);
     tsmStrm = ccStartThread((void (*)(void*))ccThExecuteStream, 0x21, 0x1000);
@@ -566,6 +575,10 @@ void Audio_control::SimplePlayStream(int num)
 
     ccDeleteThread(tsmStrm);
     ccSys->SetClearColor(bgcol & 0xFFFFFF);
+#ifdef PC_PORT
+    PC_SetStream3DOverride(0);
+    PC_RefreshLayerScreens();
+#endif
 }
 
 void Audio_control::Wavelist()

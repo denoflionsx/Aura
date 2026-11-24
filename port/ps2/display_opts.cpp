@@ -1,29 +1,32 @@
-// Display options the game and the host share: the widescreen option (--widescreen,
-// IMOQ_WIDESCREEN=1) and whether a movie is playing (movies stay 4:3).
-//
-// The title page and the Altimit desktop are 2D screens laid out for 4:3, partly drawn
-// without the 2D layer transform the widescreen layout adjusts, so while their overlay
-// module (TOPPAGE.PRG, DESKTOP.PRG) is loaded the game is shown 4:3 with side bars.
+// Display options shared between the game engine and host:
+// - Free-aspect widescreen is ON by default (reads host/settings.h + live window aspect).
+// - Fixed 4:3 screens (DEMO.PRG, TOPPAGE.PRG, DESKTOP.PRG, movies, Book of Ryu, Staff Roll) automatically
+//   report fixed_aspect_now() = true so the Vulkan presenter frames them with Ambient Mode (or black bars).
+// - Audio_control::SimplePlayStream (3D cutscenes inside DESKTOP.PRG) overrides fixed-aspect OFF.
+#include "host/settings.h"
 #include "ps2/ps2.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
 namespace {
 std::atomic<int> g_movies { 0 };
-std::atomic<bool> g_2d_screens { true }; // the game boots into the title page
-}
+std::atomic<bool> g_2d_screens { true };       // game boots into DEMO.PRG (title/boot screens)
+std::atomic<bool> g_book_fixed { false };      // Book of Ryu (book.cpp)
+std::atomic<bool> g_staff_fixed { false };     // Staff Roll (stfroll.cpp)
+std::atomic<bool> g_stream_3d { false };       // Audio_control::SimplePlayStream override
+std::atomic<float> g_window_aspect { 16.0f / 9.0f };
+std::atomic<uint64_t> g_aspect_gen { 1 };
+} // namespace
 
 namespace ps2 {
 
 bool widescreen()
 {
-    static const bool on = [] {
-        const char* e = std::getenv("IMOQ_WIDESCREEN");
-        return e && *e && *e != '0';
-    }();
-    return on;
+    return host::settings::get().aspect_mode != host::AspectMode::Ratio4x3;
 }
 
 bool coop()
@@ -38,30 +41,75 @@ bool coop()
 void movie_playing(bool on)
 {
     g_movies += on ? 1 : -1;
+    g_aspect_gen.fetch_add(1, std::memory_order_release);
 }
 
 bool movie_active()
 {
-    return g_movies.load() > 0;
+    return g_movies.load(std::memory_order_relaxed) > 0;
+}
+
+bool fixed_aspect_now()
+{
+    if (movie_active()) {
+        return true;
+    }
+    if (g_stream_3d.load(std::memory_order_relaxed)) {
+        return false; // Real-time 3D cutscene inside DESKTOP.PRG -> expand to free aspect!
+    }
+    return g_2d_screens.load(std::memory_order_relaxed)
+        || g_book_fixed.load(std::memory_order_relaxed)
+        || g_staff_fixed.load(std::memory_order_relaxed);
 }
 
 bool widescreen_now()
 {
-    return widescreen() && !g_2d_screens.load() && !movie_active();
+    return widescreen() && !fixed_aspect_now();
+}
+
+void set_window_aspect(float aspect)
+{
+    float clamped = std::clamp(aspect, 0.5f, 4.5f);
+    float prev = g_window_aspect.load(std::memory_order_relaxed);
+    if (std::fabs(clamped - prev) > 0.002f) {
+        g_window_aspect.store(clamped, std::memory_order_relaxed);
+        g_aspect_gen.fetch_add(1, std::memory_order_release);
+    }
+}
+
+float active_aspect()
+{
+    if (fixed_aspect_now()) {
+        return 4.0f / 3.0f;
+    }
+    host::AspectMode mode = host::settings::get().aspect_mode;
+    if (mode == host::AspectMode::Ratio4x3) {
+        return 4.0f / 3.0f;
+    }
+    if (mode == host::AspectMode::Ratio16x9) {
+        return 16.0f / 9.0f;
+    }
+    // FreeAspect: match live window aspect ratio (minimum 4:3 so narrow windows never crop horizontally)
+    float wa = g_window_aspect.load(std::memory_order_relaxed);
+    return std::clamp(wa, 4.0f / 3.0f, 4.0f);
 }
 
 } // namespace ps2
 
-// IMOQ_Decomp's syshelper.cpp (ccSetViewScreenClipMatrix): the horizontal screen scale that
-// widens the 3D view for 16:9.
-extern "C" float PC_WidescreenScale(void)
+extern "C" {
+
+// Horizontal projection & 2D scale relative to PS2's 4:3 frame: (4/3) / active_aspect.
+// 1.0 at 4:3, 0.75 at 16:9, ~0.57 at 21:9, ~0.375 at 32:9.
+float PC_WidescreenScale(void)
 {
-    return ps2::widescreen() && !g_2d_screens.load() ? 0.75f : 1.0f;
+    if (!ps2::widescreen_now()) {
+        return 1.0f;
+    }
+    float a = ps2::active_aspect();
+    return std::clamp((4.0f / 3.0f) / std::max(a, 0.5f), 0.25f, 1.0f);
 }
 
-// IMOQ_Decomp's sysview.cpp (SetLayerScreen, SetFrame, PC_LayerFullWidth): the same for 2D
-// layers; IMOQ_WS_2D=0 leaves 2D uncompressed (stretched), for comparison.
-extern "C" float PC_Widescreen2DScale(void)
+float PC_Widescreen2DScale(void)
 {
     static const bool off = [] {
         const char* e = std::getenv("IMOQ_WS_2D");
@@ -70,38 +118,59 @@ extern "C" float PC_Widescreen2DScale(void)
     return off ? 1.0f : PC_WidescreenScale();
 }
 
-// The HUD scale (--hud-scale, IMOQ_HUD_SCALE: 0.4 to 1), which port/game/hud_scale.cpp draws
-// with. The overlay's ` menu changes it while the game runs; the game takes it up as it next
-// draws the HUD.
-namespace {
-std::atomic<float> g_hud_scale { -1.0f };
-
-float clamp_hud(float s)
+uint64_t PC_DisplayAspectGen(void)
 {
-    return s < 0.4f ? 0.4f : s > 1.0f ? 1.0f : s;
-}
-} // namespace
-
-extern "C" float imoq_hud_scale(void)
-{
-    float s = g_hud_scale.load(std::memory_order_relaxed);
-    if (s < 0.0f) {
-        const char* e = std::getenv("IMOQ_HUD_SCALE");
-        s = clamp_hud(e && *e ? static_cast<float>(std::atof(e)) : 1.0f);
-        g_hud_scale.store(s, std::memory_order_relaxed);
-    }
-    return s;
+    return g_aspect_gen.load(std::memory_order_acquire) + host::settings::generation();
 }
 
-extern "C" void imoq_set_hud_scale(float s)
+float imoq_hud_scale(void)
 {
-    g_hud_scale.store(clamp_hud(s), std::memory_order_relaxed);
+    return host::settings::get().hud_scale;
 }
 
-// IMOQ_Decomp's mother.cpp (ccLoadOverlay): the module in overlay slot 1 decides the layout.
-extern "C" void PC_OverlayLoaded(int num, const char* fn)
+void imoq_set_hud_scale(float s)
+{
+    host::RenderSettings cur = host::settings::get();
+    cur.hud_scale = s;
+    host::settings::set(cur);
+}
+
+void PC_OverlayLoaded(int num, const char* fn)
 {
     if (num == 1 && fn) {
-        g_2d_screens = std::strstr(fn, "TOPPAGE") || std::strstr(fn, "DESKTOP");
+        bool is_2d = (std::strstr(fn, "DEMO") != nullptr)
+            || (std::strstr(fn, "TOPPAGE") != nullptr)
+            || (std::strstr(fn, "DESKTOP") != nullptr);
+        g_2d_screens.store(is_2d, std::memory_order_relaxed);
+        g_book_fixed.store(false, std::memory_order_relaxed);
+        g_staff_fixed.store(false, std::memory_order_relaxed);
+        g_stream_3d.store(false, std::memory_order_relaxed);
+        g_aspect_gen.fetch_add(1, std::memory_order_release);
     }
 }
+
+void PC_SetBookFixedAspect(int on)
+{
+    bool v = on != 0;
+    if (g_book_fixed.exchange(v, std::memory_order_relaxed) != v) {
+        g_aspect_gen.fetch_add(1, std::memory_order_release);
+    }
+}
+
+void PC_SetStaffRollFixedAspect(int on)
+{
+    bool v = on != 0;
+    if (g_staff_fixed.exchange(v, std::memory_order_relaxed) != v) {
+        g_aspect_gen.fetch_add(1, std::memory_order_release);
+    }
+}
+
+void PC_SetStream3DOverride(int on)
+{
+    bool v = on != 0;
+    if (g_stream_3d.exchange(v, std::memory_order_relaxed) != v) {
+        g_aspect_gen.fetch_add(1, std::memory_order_release);
+    }
+}
+
+} // extern "C"

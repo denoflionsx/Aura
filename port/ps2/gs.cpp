@@ -19,6 +19,7 @@
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 #include "ps2/vu.h"
+#include "render/scene_capture.h"
 
 #include <algorithm>
 #include <chrono>
@@ -5645,6 +5646,10 @@ void set_gif_sink(GifSink* sink)
 
 void gif_path(int path, const void* data, size_t qwc)
 {
+    if (render::vk_active() && !t_sink) {
+        render::capture_gif_packet(data, qwc);
+        return;
+    }
     ps2::census::packet(path, data, qwc);
     if (t_sink && (path == 1 || path == 2)) {
         t_sink->path(path, data, qwc);
@@ -5659,6 +5664,10 @@ void gif_path(int path, const void* data, size_t qwc)
 
 void gif_path_end(int path)
 {
+    if (render::vk_active()) {
+        render::capture_gif_path_end();
+        return;
+    }
     ps2::census::path_end(path);
     if (sync_parse()) {
         gif_path_end_now(path);
@@ -5671,6 +5680,17 @@ void gif_kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
 {
     if (t_sink) {
         t_sink->kick_begin(vu_mem, mem_qwc, addr);
+        return;
+    }
+    if (render::vk_active()) {
+        g_kfront.active = true;
+        g_kfront.mem = static_cast<const uint64_t*>(vu_mem);
+        g_kfront.mem_qwc = mem_qwc;
+        g_kfront.addr = addr;
+        g_kfront.sent = 0;
+        g_kfront.nloop = g_kfront.nreg = g_kfront.reg = g_kfront.flg = 0;
+        g_kfront.eop = false;
+        g_kfront.data.clear();
         return;
     }
     if (sync_parse()) {
@@ -5696,7 +5716,7 @@ bool gif_kick_step(uint32_t qwc)
     if (t_sink) {
         return t_sink->kick_step(qwc);
     }
-    if (sync_parse()) {
+    if (!render::vk_active() && sync_parse()) {
         return gif_kick_step_now(qwc);
     }
     KickFront& k = g_kfront;
@@ -5743,11 +5763,25 @@ bool gif_kick_step(uint32_t qwc)
     }
     if (done || k.sent >= k.mem_qwc) {
         k.active = false;
-        kick_flush();
+        if (render::vk_active()) {
+            if (!k.data.empty()) {
+                render::capture_gif_packet(k.data.data(), k.data.size() / 2);
+                k.data.clear();
+            }
+        }
+        else {
+            kick_flush();
+        }
         return true;
     }
     if (k.data.size() >= 2 * 4096) {
-        kick_flush();
+        if (render::vk_active()) {
+            render::capture_gif_packet(k.data.data(), k.data.size() / 2);
+            k.data.clear();
+        }
+        else {
+            kick_flush();
+        }
     }
     return false;
 }

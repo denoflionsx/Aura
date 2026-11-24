@@ -698,6 +698,9 @@ WORLD_MAN::WORLD_MAN()
     fieldtype = 0;
     shadow = 0;
     shadow2 = 0;
+#ifdef PC_PORT
+    mapLayer = 0;
+#endif
     dof = new ccBufferSampling;
     dof->SetShade(0, 896, 0, 8, 7, 3000.0f, 0x48808080);
     dof2 = new ccBufferSampling;

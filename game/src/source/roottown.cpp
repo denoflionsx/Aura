@@ -29,6 +29,9 @@ ROOTTOWN::~ROOTTOWN()
     }
 
     delete worldman->mapLayer;
+#ifdef PC_PORT
+    worldman->mapLayer = 0;
+#endif
     delete map[0];
     delete map[1];
     delete map[2];

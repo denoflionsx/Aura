@@ -28,6 +28,7 @@
 #include "system/sysblt.h"
 #include "source/vector.h"
 #ifdef PC_PORT
+#include "pc_vk_render.h"
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
 #endif
 
@@ -1580,6 +1581,9 @@ void WORLD::Quit()
     delete tobj;
     delete bird;
     delete worldman->mapLayer;
+#ifdef PC_PORT
+    worldman->mapLayer = 0;
+#endif
     delete lgtAnm;
     if ((worldman->GetTime() == 2 || isHacked == 3) && worldman->GetFieldType() != 9) {
         for (i = 0; i < 5; i++) {
@@ -1653,6 +1657,9 @@ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight
             normalData++;
             vertexData++;
         }
+#ifdef PC_PORT
+        PC_VkInvalidateMesh(mmat);
+#endif
     }
 }
 

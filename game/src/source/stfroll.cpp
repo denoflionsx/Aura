@@ -13,6 +13,10 @@
 #include "system/sysview.h"
 #include "system/system.h"
 #include "system/thread.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+void PC_RefreshLayerScreens();
+#endif
 
 class ccThStaffRollCtrl;
 
@@ -319,6 +323,10 @@ void ccThStaffRoll(void* data)
         ((ccTscb*)data)->Breath(1);
         sr->Main();
     } while (sr->m_exit == 0);
+#ifdef PC_PORT
+    PC_SetStaffRollFixedAspect(0);
+    PC_RefreshLayerScreens();
+#endif
     ccBgmStop();
     ((ccTscb*)data)->param[0] = 1;
     for (;;) {
@@ -333,6 +341,10 @@ static inline char* CcsName()
 
 ccThStaffRollCtrl::ccThStaffRollCtrl()
 {
+#ifdef PC_PORT
+    PC_SetStaffRollFixedAspect(1);
+    PC_RefreshLayerScreens();
+#endif
     int i;
     ccThStaffRollLine* lineTbl;
     int x;
@@ -388,6 +400,10 @@ ccThStaffRollCtrl::ccThStaffRollCtrl()
 
 ccThStaffRollCtrl::~ccThStaffRollCtrl()
 {
+#ifdef PC_PORT
+    PC_SetStaffRollFixedAspect(0);
+    PC_RefreshLayerScreens();
+#endif
     delete m_bs;
     delete m_maskBG;
     delete m_layer;

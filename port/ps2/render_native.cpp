@@ -5,6 +5,7 @@
 #include "pc_render.h"
 
 #include "ps2/gs.h"
+#include "render/scene_capture.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/vif.h"
@@ -3380,6 +3381,15 @@ struct RegisterPrograms {
 extern "C" void PC_RenderSpriteBatch(void* p)
 {
     const PcSpriteBatch& b = *static_cast<const PcSpriteBatch*>(p);
+    if (render::vk_active()) {
+        uint64_t tk = reinterpret_cast<uintptr_t>(b.texChunk ? b.texChunk : b.bltGrp);
+        uint64_t ck = reinterpret_cast<uintptr_t>(b.clutChunk);
+        render::capture_gif_packet(b.state, b.stateQwc, tk, ck);
+        if (b.quads) {
+            render::capture_gif_packet(b.quads, b.quadsQwc, tk, ck);
+        }
+        return;
+    }
     gs::gif_path(2, b.state, b.stateQwc);
     if (b.quads) {
         gs::gif_path(2, b.quads, b.quadsQwc);
@@ -3442,6 +3452,21 @@ void gs_upload_by_identity(const void* key, const void* data, unsigned int qwc, 
 extern "C" void PC_RenderTexUpload(void* p)
 {
     const PcTexUpload& u = *static_cast<const PcTexUpload*>(p);
+    if (render::vk_active()) {
+        alignas(16) uint64_t head[12] = {
+            4ull | 1ull << 15 | 1ull << 60, 0xE,
+            u.bitbltbuf, 0x50,
+            0, 0x51,
+            u.trxreg, 0x52,
+            0, 0x53,
+            static_cast<uint64_t>(u.qwc) | 1ull << 15 | 2ull << 58, 0,
+        };
+        render::capture_gif_packet(head, 6);
+        if (u.qwc && u.data) {
+            render::capture_gif_packet(u.data, u.qwc);
+        }
+        return;
+    }
     if (!gs::identity_uploads()) {
         alignas(16) uint64_t head[12] = {
             4ull | 1ull << 15 | 1ull << 60, 0xE, // GIF tag: 4 A+D, EOP

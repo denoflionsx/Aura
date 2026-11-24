@@ -1351,6 +1351,9 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
     return ret;
 }
 
+#ifdef PC_PORT
+extern "C" float PC_Widescreen2DScale(void);
+#endif
 // Tag screen position; returns 0 behind the camera
 int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 {
@@ -1363,6 +1366,16 @@ int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
     if ((unsigned int)hv[2] < 0xFFFFFFF && hv[2] > 0) {
         hv[0] = hv[0] - 28672.0f;
         hv[0] /= 16;
+#ifdef PC_PORT
+        {
+            // World-to-screen already has widescreen X compression; undo 2D layer compression so
+            // 3D-projected reticles, HP bars, and speech bubbles stay aligned across any aspect!
+            float wide = PC_Widescreen2DScale();
+            if (wide != 1.0f && wide > 0.01f) {
+                hv[0] = (int)(256.0f + ((float)hv[0] - 256.0f) / wide);
+            }
+        }
+#endif
         hv[1] -= 0x8000;
         hv[1] += 0xE00;
         hv[1] /= 16;
