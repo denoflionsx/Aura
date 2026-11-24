@@ -17,6 +17,13 @@
 #include "system/thread.h"
 #include "source/webnews.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The news list with the mouse: the item under the pointer is the cursor, a click opens it (MoveCur).
+static PcHitItems<16> pc_news_rows;
+#endif
+
 inline void SetViewFrame(ccLayer* l, float x, float y, float w, float h, float ay)
 {
     l->view->SetFrame(x, y, w, h, w / 2.0f, h / 2.0f, 1.0f, ay);
@@ -284,6 +291,19 @@ void Web_control::MoveCur()
     int SW;
 
     SW = 0;
+#ifdef PC_PORT
+    if (dtMenu->CheckMenuType() == -1) {
+        int row = -1;
+        int r = PC_ListPointer(pc_news_rows, &row);
+        if (r && row + MinMax < htmlnumber && row + MinMax != listNO) {
+            listNO = row + MinMax;
+            ccSeOn(6);
+        }
+        if (r == 2) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+#endif
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         pushflg = 0;
         pushcnt = 0;
@@ -396,6 +416,9 @@ void Web_control::WriteList()
     for (theIterator = htmllist.begin() + MinMax; theIterator != htmllist.end(); theIterator++) {
         Temphtml = *theIterator;
         kh = 16.5f * n;
+#ifdef PC_PORT
+        pc_news_rows.Begin();
+#endif
         if (listNO == n + MinMax) {
             strcat(colortitle, Temphtml->title);
             kanji[n].OffCtrl(0x10);
@@ -407,6 +430,9 @@ void Web_control::WriteList()
             kanji[n].SetPos(44.0f, kh + 5.0f);
             kanji[n].Disp(Temphtml->title, -1, 1.0f, 1.0f);
         }
+#ifdef PC_PORT
+        pc_news_rows.End(n);
+#endif
 
         if (Temphtml->flg == 0) {
             mask->SetTexPos(0, 55, 1);

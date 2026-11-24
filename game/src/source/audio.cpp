@@ -19,6 +19,23 @@
 
 #include "source/audio.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The audio player with the mouse: its two modes, then the list (music or movies) by row: the one
+// under the pointer is the cursor, a click chooses it.
+static PcHitItems<2> pc_audio_modes;
+static PcHitItems<16> pc_audio_rows;
+#define PC_ROW(items, n, stmt) \
+    do { \
+        (items).Begin(); \
+        stmt; \
+        (items).End(n); \
+    } while (0)
+#else
+#define PC_ROW(items, n, stmt) stmt
+#endif
+
 static void BgmRead(void* data);
 
 // FAKEMATCH
@@ -382,6 +399,19 @@ int Audio_control::SelectMode()
 
     Mode = 0;
     strcpy(colortitle, "#G");
+#ifdef PC_PORT
+    {
+        int row = -1;
+        int r = PC_ListPointer(pc_audio_modes, &row);
+        if (r && row + 1 != AccsMode) {
+            AccsMode = row + 1;
+            ccSeOn(6);
+        }
+        if (r == 2) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+#endif
     if (KeyRepeat(0x1000)) {
         AccsMode--;
         ccSeOn(6);
@@ -426,9 +456,9 @@ int Audio_control::SelectMode()
     case 1:
         strcat(colortitle, STR_SND_MODE);
         Infokanji[0].SetPos(34.0f, 60.0f);
-        Infokanji[0].Disp(colortitle);
+        PC_ROW(pc_audio_modes, 0, Infokanji[0].Disp(colortitle));
         Infokanji[1].SetPos(34.0f, 95.0f);
-        Infokanji[1].Disp(STR_STR_MODE);
+        PC_ROW(pc_audio_modes, 1, Infokanji[1].Disp(STR_STR_MODE));
         TimeAlphaCurDraw(21, 65, 0);
         Infokanji[2].SetPos(165.0f, 140.0f);
         Infokanji[2].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 5));
@@ -438,9 +468,9 @@ int Audio_control::SelectMode()
     case 2:
         strcat(colortitle, STR_STR_MODE);
         Infokanji[0].SetPos(34.0f, 60.0f);
-        Infokanji[0].Disp(STR_SND_MODE);
+        PC_ROW(pc_audio_modes, 0, Infokanji[0].Disp(STR_SND_MODE));
         Infokanji[1].SetPos(34.0f, 95.0f);
-        Infokanji[1].Disp(colortitle);
+        PC_ROW(pc_audio_modes, 1, Infokanji[1].Disp(colortitle));
         TimeAlphaCurDraw(21, 100, 0);
         if (saveData->clearFlag >= volumeNum) {
             Infokanji[2].SetPos(165.0f, 140.0f);
@@ -705,7 +735,7 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
             if (listNO == n + MinMax) {
                 strcat(colortitle, strList->name);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
-                Strkanji[n].Disp(colortitle);
+                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(colortitle));
                 csr = n * 17 + 10;
                 TempStr = strList;
                 Infokanji[2].SetPos(165.0f, 140.0f);
@@ -716,14 +746,14 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
             else {
                 Strkanji[n].SetColor(7);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
-                Strkanji[n].Disp(strList->name);
+                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(strList->name));
             }
         }
         else {
             if (listNO == n + MinMax) {
                 strcat(colortitle, strList->name);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
-                Strkanji[n].Disp(colortitle);
+                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(colortitle));
                 csr = n * 17 + 10;
                 TempStr = strList;
                 Infokanji[2].SetPos(165.0f, 140.0f);
@@ -734,7 +764,7 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
             else {
                 Strkanji[n].SetColor(0);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
-                Strkanji[n].Disp(strList->name);
+                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(strList->name));
                 Strkanji[n].SetColor(7);
             }
         }
@@ -764,7 +794,7 @@ void Audio_control::WriteList()
         if (listNO == n + MinMax) {
             strcat(colortitle, TempWave->title);
             kanji[n].SetPos(32.0f, n * 17 + 5);
-            kanji[n].Disp(colortitle);
+            PC_ROW(pc_audio_rows, n, kanji[n].Disp(colortitle));
             csr = n * 17 + 10;
             Infokanji[2].SetPos(165.0f, 140.0f);
             Infokanji[2].Disp(TempWave->comment);
@@ -773,7 +803,7 @@ void Audio_control::WriteList()
         }
         else {
             kanji[n].SetPos(32.0f, n * 17 + 5);
-            kanji[n].Disp(TempWave->title);
+            PC_ROW(pc_audio_rows, n, kanji[n].Disp(TempWave->title));
         }
 
         n++;
@@ -797,6 +827,19 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
     }
 
     if (!loadFlag) {
+#ifdef PC_PORT
+        if (dtMenu->CheckMenuType() == -1) {
+            int row = -1;
+            int r = PC_ListPointer(pc_audio_rows, &row);
+            if (r && row + MinMax < Number && row + MinMax != listNO) {
+                listNO = row + MinMax;
+                ccSeOn(6);
+            }
+            if (r == 2) {
+                PC_PadPress(saveData->assignPADok);
+            }
+        }
+#endif
         if (KeyRepeat(0x1000)) {
             listNO--;
             SW = 2;

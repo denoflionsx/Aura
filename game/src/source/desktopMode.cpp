@@ -25,6 +25,25 @@
 #include "system/fade.h"
 #include "source/vector.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The desktop with the mouse: its six icons (measured as drawn, DrawBack). Pointing at one moves
+// the selection to it a step at a time, as the pad does (each step waits for the page's slide); a
+// click on one goes there and opens it (the OK button, once it's there).
+static PcHitItems<6> pc_icons;
+static int pc_icon_target = -1; // where the selection is going
+static int pc_icon_open;        // and opening it there
+#define PC_ICON_DRAW(n, call) \
+    do { \
+        pc_icons.Begin(); \
+        call; \
+        pc_icons.End(n); \
+    } while (0)
+#else
+#define PC_ICON_DRAW(n, call) call
+#endif
+
 Desktop_control::Desktop_control()
 {
     Mailer = new MailList_control;
@@ -106,9 +125,43 @@ void Desktop_control::PlayOpening()
 
 void Desktop_control::SelectMode()
 {
+#ifdef PC_PORT
+    int pc_step = 0; // -1: a step left, 1: right (the pointer's, as the pad's)
+    {
+        float x, y;
+        int n = PC_PointerMoved(&x, &y) ? pc_icons.At(x, y) : -1;
+        if (n >= 0) {
+            pc_icon_target = n;
+            pc_icon_open = 0;
+        }
+        if (PC_PointerClicked(&x, &y) && (n = pc_icons.At(x, y)) >= 0) {
+            pc_icon_target = n;
+            pc_icon_open = 1;
+        }
+        if (App != -1) {
+            pc_icon_target = -1;
+        }
+        else if (pc_icon_target >= 0 && check == 1 && dsel >= 0 && dsel <= 5) {
+            if (pc_icon_target != dsel) {
+                pc_step = pc_icon_target < dsel ? -1 : 1;
+            }
+            else {
+                if (pc_icon_open) {
+                    PC_PadPress(saveData->assignPADok);
+                }
+                pc_icon_target = -1;
+                pc_icon_open = 0;
+            }
+        }
+    }
+#endif
     if (check == 1) {
         if (App == -1) {
+#ifdef PC_PORT
+            if (pc_step < 0 || (!pc_step && (ccSys->pad[0].push & 0x3000))) {
+#else
             if (ccSys->pad[0].push & 0x3000) {
+#endif
                 ccSeOn(2);
                 DrawFlg = 0;
                 LRflg = 0;
@@ -119,7 +172,11 @@ void Desktop_control::SelectMode()
                     dsel = 7;
                 }
             }
+#ifdef PC_PORT
+            else if (pc_step > 0 || (ccSys->pad[0].push & 0xC000)) {
+#else
             else if (ccSys->pad[0].push & 0xC000) {
+#endif
                 ccSeOn(2);
                 DrawFlg = 0;
                 LRflg = 1;
@@ -189,6 +246,9 @@ void Desktop_control::ChooseMode()
         Mailer->SetBack(ccsc, kanjilayer, mask);
         ccSeOn(4);
         for (;;) {
+#ifdef PC_PORT
+            PC_BackToCancel(saveData->assignPADcancel); // (the right button: the app's Cancel)
+#endif
             exitFlg = Mailer->MainMailer();
             if (exitFlg == -1) {
                 ccSeOn(7);
@@ -209,6 +269,9 @@ void Desktop_control::ChooseMode()
         weber->SetData(ccsc, kanjilayer);
         ccSeOn(4);
         for (;;) {
+#ifdef PC_PORT
+            PC_BackToCancel(saveData->assignPADcancel); // (the right button: the app's Cancel)
+#endif
             exitFlg = weber->MainWebNews();
             if (exitFlg == -1) {
                 ccSeOn(7);
@@ -237,6 +300,9 @@ void Desktop_control::ChooseMode()
         }
 
         for (;;) {
+#ifdef PC_PORT
+            PC_BackToCancel(saveData->assignPADcancel); // (the right button: the app's Cancel)
+#endif
             exitFlg = acces->MainAcces_control();
             if (exitFlg == -1) {
                 ccSeOn(7);
@@ -257,6 +323,9 @@ void Desktop_control::ChooseMode()
         audio->ControlDataSet(kanjilayer);
         ccSeOn(4);
         for (;;) {
+#ifdef PC_PORT
+            PC_BackToCancel(saveData->assignPADcancel); // (the right button: the app's Cancel)
+#endif
             exitFlg = audio->MainAudio_control();
             if (exitFlg == -1) {
                 ccSeOn(7);
@@ -279,6 +348,9 @@ void Desktop_control::ChooseMode()
         saveSys->StartReq(3);
         save->SetData(ccsc, kanjilayer);
         for (;;) {
+#ifdef PC_PORT
+            PC_BackToCancel(saveData->assignPADcancel); // (the right button: the app's Cancel)
+#endif
             exitFlg = save->MainSaveData_control();
             if (exitFlg == -1) {
                 ccSeOn(7);
@@ -611,26 +683,26 @@ void Desktop_control::DrawBack()
         switch (dsel) {
         case 7:
             if (n == 5) {
-                Icon[11].Draw();
+                PC_ICON_DRAW(n, Icon[11].Draw());
             }
             else {
-                Icon[n].Draw();
+                PC_ICON_DRAW(n, Icon[n].Draw());
             }
             break;
         case 6:
             if (n == 0) {
-                Icon[6].Draw();
+                PC_ICON_DRAW(n, Icon[6].Draw());
             }
             else {
-                Icon[n].Draw();
+                PC_ICON_DRAW(n, Icon[n].Draw());
             }
             break;
         default:
             if (n == dsel) {
-                (Icon + dsel)[6].Draw();
+                PC_ICON_DRAW(n, (Icon + dsel)[6].Draw());
             }
             else {
-                Icon[n].Draw();
+                PC_ICON_DRAW(n, Icon[n].Draw());
             }
             break;
         }

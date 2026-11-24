@@ -82,4 +82,38 @@ struct PcHitItems {
     }
 };
 
+// A list's rows with the mouse (rows: those drawn, by their place on screen, 0 the top one shown):
+// the row under the pointer as it moves, or the one clicked. Returns 0 (nothing), 1 (the pointer
+// is over *row) or 2 (*row was clicked; the caller presses OK, or does what OK does).
+template <int N>
+int PC_ListPointer(const PcHitItems<N>& rows, int* row)
+{
+    float x, y;
+    int r = 0;
+    if (PC_PointerMoved(&x, &y)) {
+        int n = rows.At(x, y);
+        if (n >= 0) {
+            *row = n;
+            r = 1;
+        }
+    }
+    if (PC_PointerClicked(&x, &y)) {
+        int n = rows.At(x, y);
+        if (n >= 0) {
+            *row = n;
+            r = 2;
+        }
+    }
+    return r;
+}
+
+// The right button as the Cancel button (`cancel`: saveData->assignPADcancel), for a screen that
+// leaves on Cancel.
+static inline void PC_BackToCancel(unsigned int cancel)
+{
+    if (PC_PointerBack()) {
+        PC_PadPress(cancel);
+    }
+}
+
 #endif

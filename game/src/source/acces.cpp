@@ -17,6 +17,21 @@
 #include "system/thread.h"
 #include "source/acces.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The wallpaper list with the mouse: the one under the pointer is the cursor, a click takes it.
+static PcHitItems<16> pc_wall_rows;
+#define PC_ROW(items, n, stmt) \
+    do { \
+        (items).Begin(); \
+        stmt; \
+        (items).End(n); \
+    } while (0)
+#else
+#define PC_ROW(items, n, stmt) stmt
+#endif
+
 // FAKEMATCH
 static double DroppedDouble(double a, double b)
 {
@@ -494,7 +509,7 @@ void Acces_control::WriteList()
         if (listNO == n + MinMax) {
             strcat(colortitle, TempWall->title);
             kanji[n].SetPos(32.0f, n * 17 + 3);
-            kanji[n].Disp(colortitle, -1, 1.0f, 1.0f);
+            PC_ROW(pc_wall_rows, n, kanji[n].Disp(colortitle, -1, 1.0f, 1.0f));
             csr = n * 17 + 7;
             kanji[WallNumber].SetPos(18.0f, 165.0f);
             kanji[WallNumber].Disp(TempWall->comment, -1, 1.0f, 1.0f);
@@ -503,7 +518,7 @@ void Acces_control::WriteList()
         }
         else {
             kanji[n].SetPos(32.0f, n * 17 + 3);
-            kanji[n].Disp(TempWall->title, -1, 1.0f, 1.0f);
+            PC_ROW(pc_wall_rows, n, kanji[n].Disp(TempWall->title, -1, 1.0f, 1.0f));
         }
 
         n++;
@@ -521,6 +536,19 @@ void Acces_control::ListMove()
     int Listremit;
 
     SW = 0;
+#ifdef PC_PORT
+    if (dtMenu->CheckMenuType() == -1) {
+        int row = -1;
+        int r = PC_ListPointer(pc_wall_rows, &row);
+        if (r && row + MinMax < WallNumber && row + MinMax != listNO) {
+            listNO = row + MinMax;
+            ccSeOn(6);
+        }
+        if (r == 2) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+#endif
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         pushflg = 0;
         pushcnt = 0;

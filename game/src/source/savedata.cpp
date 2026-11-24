@@ -15,6 +15,86 @@
 
 #include "source/namemsg.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The desktop's DATA with the mouse. Its slots and data numbers are part of the panel's picture, so
+// their rows are worked out from where the cursor goes for each (SlotSelect, DrawCur), through the
+// cursor's layer. The pointer is read once a frame (MainSaveData_control): the row under it is
+// the cursor, a click on one chooses it, Yes/No likewise, and a click anywhere on a message
+// waiting for a button goes on.
+void PC_SpriteToScreen(ccSprite* s, float x, float y, float* fx, float* fy); // sprite.cpp
+static int pc_moved, pc_clicked;
+static float pc_mx, pc_my, pc_cx, pc_cy;
+static PcHitItems<2> pc_answers; // (by dialog: 0 No, 1 Yes)
+
+static int PC_LayerBoxHas(ccSprite* s, float x0, float y0, float x1, float y1, float x, float y)
+{
+    float b[4];
+    PC_SpriteToScreen(s, x0, y0, &b[0], &b[1]);
+    PC_SpriteToScreen(s, x1, y1, &b[2], &b[3]);
+    return PC_InBox(b, x, y);
+}
+
+// The pointer's row in the list (by `at`): moved over it, or clicked on it (*click). -1: none.
+static int PC_RowUnder(SaveData_control* sd, int (*at)(SaveData_control*, float, float), int* click)
+{
+    int n = -1;
+    *click = 0;
+    if (pc_moved) {
+        n = at(sd, pc_mx, pc_my);
+    }
+    if (pc_clicked) {
+        int c = at(sd, pc_cx, pc_cy);
+        if (c >= 0) {
+            n = c;
+            *click = 1;
+            pc_clicked = 0;
+        }
+    }
+    return n;
+}
+
+static int PC_SlotAt(SaveData_control* sd, float x, float y)
+{
+    for (int k = 0; k < 2; k++) {
+        float cy = sd->laysize.y + k * 36 + 14.0f; // (SlotSelect's cursor)
+        if (PC_LayerBoxHas(sd->mask, sd->laysize.x - 4.0f, cy - 16.0f, sd->laysize.x + 56.0f, cy + 8.0f, x, y)) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+static int PC_DataAt(SaveData_control* sd, float x, float y)
+{
+    for (int k = 1; k <= 12; k++) {
+        float cy = sd->laysize.y + sd->MoveY * k + sd->MoveY + 3.0f; // (DrawCur's)
+        if (PC_LayerBoxHas(sd->mask, sd->laysize.x - 4.0f, cy - 3.0f, sd->laysize.x + 56.0f, cy + sd->MoveY - 3.0f, x, y)) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+// A message waiting for a button: a click anywhere is OK.
+static void PC_MessageClick()
+{
+    if (pc_clicked) {
+        pc_clicked = 0;
+        PC_PadPress(saveData->assignPADok);
+    }
+}
+#define PC_ROW(items, n, stmt) \
+    do { \
+        (items).Begin(); \
+        stmt; \
+        (items).End(n); \
+    } while (0)
+#else
+#define PC_ROW(items, n, stmt) stmt
+#endif
+
 // FAKEMATCH
 static double DroppedDouble(double a, double b)
 {
@@ -23,6 +103,10 @@ static double DroppedDouble(double a, double b)
 
 int SaveData_control::MainSaveData_control()
 {
+#ifdef PC_PORT
+    pc_moved = PC_PointerMoved(&pc_mx, &pc_my);
+    pc_clicked = PC_PointerClicked(&pc_cx, &pc_cy);
+#endif
     switch (SaveMode) {
     case 0:
         SaveMode = 1;
@@ -317,6 +401,20 @@ void SaveData_control::DiaWindow()
     strcpy(ColStr, "#G");
     diakanji[0].SetAlpha(alpha);
     diakanji[1].SetAlpha(alpha);
+#ifdef PC_PORT
+    {
+        int n = pc_moved ? pc_answers.At(pc_mx, pc_my) : -1;
+        if (pc_clicked && pc_answers.At(pc_cx, pc_cy) >= 0) {
+            n = pc_answers.At(pc_cx, pc_cy);
+            pc_clicked = 0;
+            PC_PadPress(saveData->assignPADok);
+        }
+        if (n >= 0 && n != dialog) {
+            dialog = n;
+            ccSeOn(6);
+        }
+    }
+#endif
     if (KeyRepeat(0x1000)) {
         ccSeOn(6);
         dialog++;
@@ -337,17 +435,17 @@ void SaveData_control::DiaWindow()
     if (!dialog) {
         strcat(ColStr, STR_NO);
         diakanji[1].SetPos(YNpos.x + 50.0f, YNpos.y + 16.0f);
-        diakanji[1].Disp(STR_YES, -1, 1.0f, 1.0f);
+        PC_ROW(pc_answers, 1, diakanji[1].Disp(STR_YES, -1, 1.0f, 1.0f));
         diakanji[0].SetPos(YNpos.x + 50.0f, YNpos.y + 32.0f);
-        diakanji[0].Disp(ColStr, -1, 1.0f, 1.0f);
+        PC_ROW(pc_answers, 0, diakanji[0].Disp(ColStr, -1, 1.0f, 1.0f));
         TimeAlphaCurDraw(YNpos.x + 35.0f, YNpos.y + 32.0f + 2.0f, 1);
     }
     else {
         strcat(ColStr, STR_YES);
         diakanji[1].SetPos(YNpos.x + 50.0f, YNpos.y + 16.0f);
-        diakanji[1].Disp(ColStr, -1, 1.0f, 1.0f);
+        PC_ROW(pc_answers, 1, diakanji[1].Disp(ColStr, -1, 1.0f, 1.0f));
         diakanji[0].SetPos(YNpos.x + 50.0f, YNpos.y + 32.0f);
-        diakanji[0].Disp(STR_NO, -1, 1.0f, 1.0f);
+        PC_ROW(pc_answers, 0, diakanji[0].Disp(STR_NO, -1, 1.0f, 1.0f));
         TimeAlphaCurDraw(YNpos.x + 35.0f, YNpos.y + 16.0f + 2.0f, 1);
     }
 
@@ -478,6 +576,19 @@ void SaveData_control::SlotSelect()
         TimeAlphaCurDraw(laysize.x - 2.0f, laysize.y + Slot * 36 + 14.0f, 0);
     }
 
+#ifdef PC_PORT
+    if (SaveMode == 1) {
+        int click;
+        int n = PC_RowUnder(this, PC_SlotAt, &click);
+        if (n >= 0 && n != Slot) {
+            Slot = n;
+            ccSeOn(6);
+        }
+        if (click) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+#endif
     if (KeyRepeat(0x1000)) {
         Slot--;
         ccSeOn(6);
@@ -554,6 +665,9 @@ void SaveData_control::SlotStateData()
             tempPN = 0;
         }
 
+#ifdef PC_PORT
+        PC_MessageClick();
+#endif
         if (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel)) {
             ccSeOn(4);
             saveSys->NextProccess(0);
@@ -610,6 +724,9 @@ void SaveData_control::Slot_control()
     }
 
     if (pn & 0x3000) {
+#ifdef PC_PORT
+        PC_MessageClick();
+#endif
         if (ccSys->pad[0].push & saveData->assignPADok) {
             alpha = 0;
             ccSeOn(4);
@@ -780,6 +897,9 @@ void SaveData_control::SaveData()
             tempPN = 0;
         }
 
+#ifdef PC_PORT
+        PC_MessageClick();
+#endif
         if (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel)) {
             alpha = 0;
             tempPN = 1;
@@ -836,6 +956,20 @@ void SaveData_control::ListMove()
         pushflg = 0;
         pushcnt = 0;
     }
+#ifdef PC_PORT
+    {
+        int click;
+        int n = PC_RowUnder(this, PC_DataAt, &click);
+        if (n >= 1 && n != listNO) {
+            listNO = n;
+            ccSeOn(6);
+            ParFlg = 0;
+        }
+        if (click) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+#endif
 
     if (KeyRepeat(0x1000)) {
         listNO--;

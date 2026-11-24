@@ -203,6 +203,20 @@ static inline ccLayer* LayerOf(ccSprite* s)
     return l;
 }
 
+#ifdef PC_PORT
+// Where a point of a sprite's 2D layer lands on screen, in fractions of it (pc_input.h's), for
+// screens whose items are part of a picture (the mouse's rows).
+void PC_SpriteToScreen(ccSprite* s, float x, float y, float* fx, float* fy)
+{
+    ccLayer* l = LayerOf(s);
+    float v[4] = { x, y, 0.0f, 1.0f };
+    int o[4];
+    l->view->ApplyLayerScreenMatrix(o, v);
+    *fx = ((float)o[0] / 16.0f - (2048.0f - (float)ccSys->screenW / 2.0f)) / (float)ccSys->screenW;
+    *fy = ((float)o[1] / 16.0f - (2048.0f - (float)ccSys->screenH / 2.0f)) / (float)ccSys->screenH;
+}
+#endif
+
 static inline ccDma* PacketTop(ccSprite* s, ccLayer* l)
 {
     if (!s->packet) {

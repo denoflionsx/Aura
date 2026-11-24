@@ -18,6 +18,13 @@
 
 #include "source/namemsg.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The mail list with the mouse: the mail under the pointer is the cursor, a click opens it (MoveLine).
+static PcHitItems<16> pc_mail_rows;
+#endif
+
 static inline float GetTransparency(ccCoord* c)
 {
     if (c->flag & 1) {
@@ -649,6 +656,9 @@ void MailList_control::WriteTitle(int breakRemit)
     if (maillist.size()) {
         for (theIterator = maillist.begin() + breakRemit; theIterator != maillist.end(); theIterator++) {
             mail = *theIterator;
+#ifdef PC_PORT
+            pc_mail_rows.Begin();
+#endif
             if (mailNO == counter + breakRemit) {
                 strcat(colortitle, mail->title);
                 kanji[n].SetPos(139.0f, counter * 17 + 48);
@@ -664,6 +674,9 @@ void MailList_control::WriteTitle(int breakRemit)
                 (kanji + n)[1].SetPos(20.0f, counter * 17 + 48);
                 (kanji + n)[1].Disp(mail->from);
             }
+#ifdef PC_PORT
+            pc_mail_rows.End(counter);
+#endif
 
             if (mail->mailFlg == 0) {
                 mask->SetTexPos(0, 13, 1);
@@ -1438,6 +1451,20 @@ void MailList_control::MoveLine()
 
     ChangePhotFlg = 0;
     SW = 0;
+#ifdef PC_PORT
+    if (dtMenu->CheckMenuType() == -1) {
+        int row = -1;
+        int r = PC_ListPointer(pc_mail_rows, &row);
+        if (r && row + MinMax < mailnumber && row + MinMax != mailNO) {
+            mailNO = row + MinMax;
+            ChangePhotFlg = 1;
+            ccSeOn(6);
+        }
+        if (r == 2) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+#endif
     if (reflg == 0 && !(ccSys->pad[0].direct & saveData->assignPADok)) {
         reflg = 1;
     }
