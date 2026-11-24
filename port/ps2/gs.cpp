@@ -1785,8 +1785,11 @@ void prune_pending()
 
 bool batch_empty()
 {
-    // A batch of only queued operations (uploads, decodes) still has to run.
-    return !g_filling || (g_filling->prims.empty() && g_filling->ops.empty());
+    // A batch of only queued operations (uploads, decodes) still has to run, and one holding retired
+    // texels (freed once it's done): with the CPU rasterizer off a quiet scene has neither primitives
+    // nor operations, and a batch that was never submitted kept every texture decoded since (the
+    // online client's memory grew by about 170 MB a minute idle in a field).
+    return !g_filling || (g_filling->prims.empty() && g_filling->ops.empty() && g_filling->retired.empty());
 }
 
 // Hands the filling batch to the rasterizer threads without waiting for it.
@@ -3065,6 +3068,19 @@ void interp_abandon();
 
 void queue_display_snapshot()
 {
+    {
+        // (the [mem] line's GS side, every 1800 swaps: batches the rasterizer pool has done, and the
+        // texels retired into the batch being filled, freed once it's done)
+        static uint64_t swaps;
+        if (++swaps % 1800 == 0 && g_filling) {
+            size_t bytes = 0;
+            for (const Texels& t : g_filling->retired) {
+                bytes += t.capacity() * 4;
+            }
+            ps2_log("[mem] gs: batch filling %llu, done %llu; %zu retired texel buffers (%zu MB) in it", static_cast<unsigned long long>(g_filling->id),
+                static_cast<unsigned long long>(g_pool ? g_pool->done_id.load() : 0), g_filling->retired.size(), bytes >> 20);
+        }
+    }
     static const bool off = std::getenv("IMOQ_GS_NO_DISPLAY_SNAPSHOT") != nullptr;
     if (off) {
         return;
