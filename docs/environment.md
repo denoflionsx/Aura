@@ -75,6 +75,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_SELFTEST_EXIT` | `port/selftest.cpp` | (see building.md) |
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | (a deterministic run: no host thread in the game's timing) (see building.md) |
 | `IMOQ_TEST_GAMEOVER` | `port/game/debug_tools.cpp` | (see building.md) |
+| `IMOQ_TEST_TYPE` | `port/ps2/text_input.cpp` | IMOQ_TEST_TYPE=text: typed into the first name entry ('<': Backspace), testing |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` | (see building.md) |
 | `IMOQ_WATCHDOG` | `port/main.cpp` | (see building.md) |
 | `IMOQ_WIN_TUNE` | `port/ps2/host_tune.cpp` | (see building.md) |
