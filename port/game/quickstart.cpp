@@ -10,6 +10,7 @@
 #include "portability.h"
 #include "source/ccSaveData.h"
 #include "source/sdmng.h"
+#include "source/savext.h"
 #include "source/constants.h"
 #include "source/mcard.h"
 #include "source/mother.h"
@@ -17,6 +18,7 @@
 #include "system/sysmem.h"
 #include "stdlib.h"
 #include "stdio.h"
+#include "string.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 extern int volumeNum; // mother.cpp: which volume's save folder
@@ -24,6 +26,13 @@ extern int volumeNum; // mother.cpp: which volume's save folder
 // A dedicated server that can't log into The World stops, saying why, rather than running on at the
 // title: a hub's instances start from its memory card, so none could run a place, and every player
 // entering one waited out its timeouts (a minute a loading screen, a tester's server).
+// The save a dedicated server logs in with when its memory card has none (the harness's test save,
+// named "Server"): a server needs no save of its own to run.
+static const unsigned char kServerSave[] = {
+#include "server_save.inc"
+};
+typedef char check_server_save_size[sizeof(kServerSave) == PC_SAVE_FILE_SIZE ? 1 : -1];
+
 static void server_cannot_start(const char* why)
 {
     ps2_log("[server] can't start: %s", why);
@@ -48,10 +57,10 @@ int PC_QuickStart()
     }
     int file = atoi(e) >= 1 && atoi(e) <= 12 ? atoi(e) : 1;
     bool server = getenv("IMOQ_SERVER") != 0;
-    if (!saveData || !saveSys || !ccMc) {
+    if (!saveData || !saveSys || (!ccMc && !server)) {
         ps2_log("[quick] no memory card: showing the title");
         if (server) {
-            server_cannot_start("a server needs a memory card with a save (IMOQ_MEMCARD; docs/server-admins.md)");
+            server_cannot_start("the game's save data isn't set up");
         }
         return 0;
     }
@@ -61,10 +70,23 @@ int PC_QuickStart()
     saveSys->port = 0;
     saveSys->fileNum = file - 1;
     int ret = 0x2018;
-    for (int vol = imoq::kUnifiedSaveVolume; vol >= 1 && ret != 0x1017; vol--) {
+    for (int vol = imoq::kUnifiedSaveVolume; ccMc && vol >= 1 && ret != 0x1017; vol--) {
         if (saveSys->ReadInfo(vol) && (vol == imoq::kUnifiedSaveVolume ? saveSys->GetInfo(file - 1) : saveSys->GetInfoPrev(file - 1))->status) {
             ret = saveSys->ReadSlot(vol);
         }
+    }
+    if (ret != 0x1017 && server) {
+        // A server with no save of its own logs in with the built-in one: an Infection save, taken
+        // as the load screen takes an earlier volume's (sdmng.cpp: ReadSlot)
+        ccSaveData* sd = static_cast<ccSaveData*>(ccMalloc(sizeof(ccSaveData)));
+        PC_SaveDataUnpack(sd, kServerSave);
+        saveData->Init(1);
+        *saveData = *sd;
+        ccFree(sd);
+        saveExt.Clear();
+        ccSyncExtensionFromSave();
+        ps2_log("[server] memory card file %d holds no save: logging in with the built-in one", file);
+        ret = 0x1017;
     }
     if (ret != 0x1017) {
         ps2_log("[quick] memory card file %d did not load: showing the title", file);

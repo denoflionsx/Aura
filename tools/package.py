@@ -50,8 +50,8 @@ characters and the scripting API.
 1. Put your own disc image of the game in this folder as game.iso. No game files come with this
    package. The first start builds base.zip (about 2.6 GB) from it, then the image isn't needed:
        {server} --iso game.iso --server --name "My Server"
-2. The server logs into The World with the save in memory card file 1: put a memcard/ folder from
-   the game (any save that reaches a town) beside it.
+2. The server logs into The World with a save: its own built-in one, or the one in memory card
+   file 1 if you put a memcard/ folder from the game beside it.
 3. Open UDP port 47267 (the server) on your router or firewall; list it on a lobby with
    --lobby ADDR. Players join it as they would a host.
 

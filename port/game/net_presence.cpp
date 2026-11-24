@@ -527,6 +527,32 @@ void PC_NetSceneStart()
     imoq_heading(st.area, st.zone, st.floor, st.block, st.server, st.event);
 }
 
+// The waits for a dedicated server's instance on the way into a place (the story's holds for its
+// phases, evmng.cpp: PC_StoryHold; this scene's hold, PC_NetSceneHold) share one budget per place:
+// 15 s of the place not served, then nothing waits for it. Each had its own before, so a server
+// whose instances never came (one with no save: they sat at the title) cost a minute a loading
+// screen. True once it's spent.
+bool PC_NetServerWaitOver()
+{
+    static int ka = -99, kz, kf, kb;
+    static unsigned start;
+    imoq_avatar_state st;
+    where(&st);
+    unsigned now = imoq_clock_ms();
+    if (st.area != ka || st.zone != kz || st.floor != kf || st.block != kb) {
+        ka = st.area;
+        kz = st.zone;
+        kf = st.floor;
+        kb = st.block;
+        start = now;
+    }
+    if (imoq_place_served()) {
+        start = now; // (served: what waits now waits for the instance's own pace)
+        return false;
+    }
+    return now - start >= 15000;
+}
+
 void PC_NetSceneHold()
 {
     if (!game || !worldman || PC_ServerMode() || !imoq_online_active() || (game->area != 1 && game->area != 2)) {
@@ -540,7 +566,7 @@ void PC_NetSceneHold()
     where(&st);
     imoq_heading(st.area, st.zone, st.floor, st.block, st.server, st.event);
     unsigned start = imoq_clock_ms(); // (the network's time, not the game's: an instance on its way)
-    for (int f = 0; imoq_clock_ms() - start < 15000; f++) {
+    for (int f = 0; !PC_NetServerWaitOver(); f++) {
         if (imoq_place_served()) {
             if (f > 0) {
                 ps2_log("[online] an instance runs this place: in after %.1f s", (imoq_clock_ms() - start) / 1000.0f);
@@ -553,7 +579,7 @@ void PC_NetSceneHold()
         game->fade->SendPacket();
         ccBreathThread(1);
     }
-    ps2_log("[online] no instance came for this place in 15 s: in without");
+    ps2_log("[online] no instance came for this place (waited %.1f s here): in without", (imoq_clock_ms() - start) / 1000.0f);
 }
 
 // net_members.cpp: where Kite is (area, town, zone, floor, block), for the party's NPCs he leads.

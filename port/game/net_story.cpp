@@ -404,6 +404,8 @@ void PC_StoryTaken(int played)
 // scene's load where it is (it goes on from phases 0, 2 and 4: the event thread's switch) until the
 // leader's has gone past it here, so the leader's events at a phase play here at that phase. Not
 // for ever: the leader may be slow to arrive or gone on (seconds of nothing from it).
+bool PC_NetServerWaitOver(); // net_presence.cpp: the waits for a place's instance spent
+
 int PC_StoryHold()
 {
     int phase = eventMng->GetEnablePhase();
@@ -416,6 +418,15 @@ int PC_StoryHold()
     bool instance = instance_source() != -1; // an instance's story: it runs every room the party is in
     if ((same && g_lead.phase > phase) || (!same && game->area == 2 && !instance)) {
         g_held = 0; // past it; or a dungeon's room the leader isn't in (members walk its rooms freely)
+        return 0;
+    }
+    // An instance that hasn't come for this place in the time all the waits for it share
+    // (net_presence.cpp): not waited for again here.
+    if (instance && !same && PC_NetServerWaitOver()) {
+        if (g_held) {
+            ps2_log("[story] no instance came for this place: going on");
+        }
+        g_held = 0;
         return 0;
     }
     // The leader here and behind (its scenes take time), or not here yet (an instance: on its way):
