@@ -40,6 +40,29 @@ See licenses/ for Aura and third-party notices. Game data is not included.
 """
 
 
+SERVER_README = """IMOQ server ({version}, {platform})
+==================================
+
+The dedicated server for IMOQ online (.hack//INFECTION's PC port) and its lobby server, without
+the game's window or launcher. server-admins.md has everything: options, folders, server-kept
+characters and the scripting API.
+
+1. Put your own disc image of the game in this folder as game.iso. No game files come with this
+   package. The first start builds base.zip (about 2.6 GB) from it, then the image isn't needed:
+       {server} --iso game.iso --server --name "My Server"
+2. The server logs into The World with the save in memory card file 1: put a memcard/ folder from
+   the game (any save that reaches a town) beside it.
+3. Open UDP port 47267 (the server) on your router or firewall; list it on a lobby with
+   --lobby ADDR. Players join it as they would a host.
+
+A hub that runs a process per field or dungeon room players are in (recommended):
+    {server} --server --instances 4 --instances-min 1 --name "My Server" --server-saves
+A lobby server, which lists sessions and introduces players to them:
+    {lobby} [--port N]          (UDP 47268)
+Scripts (Lua) go in server-content/; what the server writes goes in server-data/: back it up.
+"""
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
@@ -191,6 +214,19 @@ def package(platform, args, version, commit, built):
         dest = out / archive.name
         archive.replace(dest)
         shutil.copytree(stage / "licenses", out / "licenses", dirs_exist_ok=True)
+        server_name = f"Aura-server-{version}-{platform}"
+        server_stage = Path(temp) / server_name
+        (server_stage / "server-content").mkdir(parents=True)
+        (server_stage / "server-content/README.txt").write_text("Your server scripts (*.lua) go here. See server-admins.md.\n", encoding="utf-8")
+        for item in ["imoq_server" + suffix, "imoq_lobby" + suffix, "server-admins.md", "imoq.ini.example", "version.txt", "built.txt"]:
+            shutil.copy2(stage / item, server_stage)
+        shutil.copytree(stage / "licenses", server_stage / "licenses")
+        readme = SERVER_README.format(version=version, platform=platform, server="imoq_server" + suffix, lobby="imoq_lobby" + suffix)
+        (server_stage / "README.txt").write_text(readme, encoding="utf-8", newline="\r\n" if windows else "\n")
+        archive = Path(shutil.make_archive(str(server_stage), "zip" if windows else "gztar", temp, server_name))
+        server_dest = out / archive.name
+        archive.replace(server_dest)
+        print(f"{server_dest} ({server_dest.stat().st_size // 1024} KiB)")
     manifest(out, platform, dest, commit, built)
     manifest(out, platform, dest, commit, built, "update.json")
     print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
