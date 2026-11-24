@@ -148,6 +148,10 @@ void load()
         else if (*e && s.aspect_mode == AspectMode::Ratio4x3) s.aspect_mode = AspectMode::FreeAspect;
     }
     if (const char* e = std::getenv("IMOQ_INTERP")) s.interpolation = (*e && *e != '0');
+    if (const char* e = std::getenv("IMOQ_ANTI_FLICKER")) s.ps2_anti_flicker = (*e && *e != '0');
+    if (const char* e = std::getenv("IMOQ_AMBIENT"))
+        s.fixed_aspect_backdrop = (*e && *e != '0') ? FixedAspectBackdrop::AmbientMode : FixedAspectBackdrop::BlackBars;
+    if (const char* e = std::getenv("IMOQ_UI_SCALE"); e && *e) s.imgui_scale = static_cast<float>(std::atof(e));
     if (const char* e = std::getenv("IMOQ_HUD_SCALE"); e && *e) s.hud_scale = static_cast<float>(std::atof(e));
     if (const char* e = std::getenv("IMOQ_GPU_SCALE"); e && std::atoi(e) > 0) {
         s.resolution_mode = ResolutionMode::Ps2Multiple;

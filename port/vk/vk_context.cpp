@@ -4,8 +4,10 @@
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
 
+#ifdef IMOQ_VK_SDL
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
+#endif
 
 #include <algorithm>
 #include <cstdlib>
@@ -41,16 +43,25 @@ Context::~Context() { shutdown(); }
 bool Context::init(SDL_Window* window)
 {
     if (device_) return true;
-    auto proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
-    if (!proc) { ps2_log("[vk] SDL_Vulkan_GetVkGetInstanceProcAddr failed: %s", SDL_GetError()); return false; }
-    volkInitializeCustom(proc);
+#ifdef IMOQ_VK_SDL
+    if (window) {
+        auto proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
+        if (!proc) { ps2_log("[vk] SDL_Vulkan_GetVkGetInstanceProcAddr failed: %s", SDL_GetError()); return false; }
+        volkInitializeCustom(proc);
+    } else
+#endif
+    {
+        if (volkInitialize() != VK_SUCCESS) { ps2_log("[vk] volkInitialize failed (Vulkan loader unavailable)"); return false; }
+    }
 
     if (!create_instance(window)) { shutdown(); return false; }
+#ifdef IMOQ_VK_SDL
     if (window && !SDL_Vulkan_CreateSurface(window, instance_, nullptr, &surface_)) {
         ps2_log("[vk] SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
         shutdown();
         return false;
     }
+#endif
     if (!pick_physical_device() || !create_device() || !create_allocator()) { shutdown(); return false; }
 
     VkCommandPoolCreateInfo pci { VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
@@ -83,7 +94,9 @@ void Context::shutdown()
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE; graphics_queue_ = VK_NULL_HANDLE;
     }
+#ifdef IMOQ_VK_SDL
     if (surface_ && instance_) { SDL_Vulkan_DestroySurface(instance_, surface_, nullptr); surface_ = VK_NULL_HANDLE; }
+#endif
     if (debug_messenger_ && instance_ && vkDestroyDebugUtilsMessengerEXT) {
         vkDestroyDebugUtilsMessengerEXT(instance_, debug_messenger_, nullptr);
         debug_messenger_ = VK_NULL_HANDLE;
@@ -105,12 +118,16 @@ bool Context::create_instance(SDL_Window* window)
     vkEnumerateInstanceLayerProperties(&lc, avail_layers.data());
 
     std::vector<const char*> exts, layers;
+#ifdef IMOQ_VK_SDL
     if (window) {
         Uint32 n = 0;
         const char* const* sdl_exts = SDL_Vulkan_GetInstanceExtensions(&n);
         if (!sdl_exts) { ps2_log("[vk] SDL_Vulkan_GetInstanceExtensions failed: %s", SDL_GetError()); return false; }
         exts.assign(sdl_exts, sdl_exts + n);
     }
+#else
+    (void)window;
+#endif
 
     const char* dbg = std::getenv("IMOQ_VK_DEBUG");
     bool has_dbg_ext = has_name(avail_exts, VK_EXT_DEBUG_UTILS_EXTENSION_NAME, [](const auto& e) { return e.extensionName; });

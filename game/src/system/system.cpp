@@ -361,7 +361,7 @@ void ccSystem::Ctrl()
 #ifdef PC_PORT
             PC_RenderFrame(); // (the records the lists hold are the next frame's: interpolated frames)
             if (PC_VkActive()) {
-                PC_VkSetFrameBuffers((unsigned int)fbuffAdrs[0], (unsigned int)fbuffAdrs[1]);
+                PC_VkSetFrameBuffers((unsigned int)fbuffAdrs[0], (unsigned int)fbuffAdrs[1], page);
                 PC_VkBeginFrame(screenW, screenH, bgColor);
             }
 #endif

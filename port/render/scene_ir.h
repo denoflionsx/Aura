@@ -53,7 +53,7 @@ struct MaterialState {
     uint32_t prim = 0;
     float transparency = 1.0f;
     float uv_offset[2] = {};
-    bool is_water_refract = false;
+    uint8_t fb_sample = 0; // 0=normal tex, 1=current scene copy (water/fb), 2=previous frame
     std::shared_ptr<const DecodedTexture> decoded_tex;
 };
 
@@ -108,7 +108,7 @@ struct DynamicPrimCmd {
 };
 
 struct PostFxCmd {
-    int kind = 0, blend_type = 0;
+    int kind = 0, blend_type = 0, page = 0;
     uint32_t color = 0;
     float z_pos = 3000.0f;
     float cx = 0, cy = 0, sx = 1, sy = 1, ox = 0, oy = 0, roll = 0;

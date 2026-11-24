@@ -64,7 +64,7 @@ typedef enum PcVkPostFxKind {
 } PcVkPostFxKind;
 
 typedef struct PcVkPostFx {
-    int kind, blendType;
+    int kind, blendType, page;
     unsigned int color;
     float zPos, cx, cy, sx, sy, ox, oy, roll, projA, projB;
     unsigned int scissor[4];
@@ -75,7 +75,7 @@ void PC_VkExecSkinnedMesh(void* cmd);
 void PC_VkExecShadowVolume(void* cmd);
 void PC_VkExecPostFx(void* cmd);
 
-void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1);
+void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1, int curPage);
 void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba);
 void PC_VkEndFrame(void);
 

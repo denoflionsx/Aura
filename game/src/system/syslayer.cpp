@@ -236,13 +236,29 @@ void ccRasterNoize::MakePacket()
 {
 #ifdef PC_PORT
     if (PC_VkActive()) {
+        int vy0 = layer->view->scissor.SCAY0;
+        int vy1 = layer->view->scissor.SCAY1 + 1;
+        int by0 = vy0 + y;
+        int by1 = by0 + h;
+        if (by0 < vy0) by0 = vy0;
+        if (by1 > vy1) by1 = vy1;
+        if (by1 <= by0) return;
+
+        int maxAmp = 0;
+        for (int i = 0; i < h && i < 32; i++) {
+            int a = ampli[i] < 0 ? -ampli[i] : ampli[i];
+            if (a > maxAmp) maxAmp = a;
+        }
+
         PcVkPostFx fx = {};
         fx.kind = PC_VK_POSTFX_NOISE;
-        fx.color = color ? color : 0x80808080u;
+        fx.color = 0x80808080u;
+        fx.ox = (float)maxAmp / (16.0f * 512.0f);
+        fx.oy = (float)(y * 17 + h);
         fx.scissor[0] = layer->view->scissor.SCAX0;
-        fx.scissor[1] = layer->view->scissor.SCAY0;
+        fx.scissor[1] = (unsigned int)by0;
         fx.scissor[2] = layer->view->scissor.SCAX1 + 1;
-        fx.scissor[3] = layer->view->scissor.SCAY1 + 1;
+        fx.scissor[3] = (unsigned int)by1;
         PC_EmitVkPostFx(layer, fx);
         return;
     }
@@ -554,6 +570,7 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
     if (PC_VkActive()) {
         PcVkPostFx fx = {};
         fx.blendType = blend;
+        fx.page = page;
         fx.color = color;
         fx.zPos = z;
         fx.cx = cx;

@@ -303,7 +303,7 @@ if(IMOQ_GPU AND NOT IMOQ_GLSLANG)
     set(IMOQ_GPU OFF)
 endif()
 
-# Native PC Vulkan renderer with Slang shaders (default ON for SDL host).
+# Native PC Vulkan renderer with Slang shaders (built for both sdl and headless hosts when slangc is available).
 set(IMOQ_VULKAN_SDK_BIN_HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
 if(WIN32)
     file(GLOB _imoq_vksdk_bins LIST_DIRECTORIES true "C:/VulkanSDK/*/Bin")
@@ -312,15 +312,16 @@ if(WIN32)
 endif()
 find_program(IMOQ_SLANGC slangc HINTS ${IMOQ_VULKAN_SDK_BIN_HINTS})
 option(IMOQ_VULKAN "Build the Native PC Vulkan renderer (needs slangc + Vulkan/Volk/VMA headers)" ON)
-if(NOT IMOQ_HOST STREQUAL "sdl")
-    set(IMOQ_VULKAN OFF)
-endif()
 if(IMOQ_VULKAN AND NOT IMOQ_SLANGC)
     message(STATUS "slangc not found: Native Vulkan renderer is left out")
     set(IMOQ_VULKAN OFF)
 endif()
 if(IMOQ_HOST STREQUAL "sdl" OR IMOQ_GPU)
     set(IMOQ_SDL_SUBMODULE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL")
+    if(NOT WIN32)
+        set(SDL_X11_XSCRNSAVER OFF CACHE BOOL "" FORCE)
+        set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
+    endif()
     if(EXISTS "${IMOQ_SDL_SUBMODULE}/CMakeLists.txt")
         set(SDL_SHARED OFF CACHE BOOL "" FORCE)
         set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -392,101 +393,107 @@ endif()
 
 add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")
 target_link_libraries(imoq_host PUBLIC ps2rt)
+
+# Locate Vulkan / Volk / VMA headers and build Native Vulkan renderer (for both sdl and headless hosts).
+if(IMOQ_VULKAN)
+    set(IMOQ_VK_INC_DIRS)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include/vulkan/vulkan.h"
+        AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk/volk.h"
+        AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h")
+        list(APPEND IMOQ_VK_INC_DIRS
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include")
+        message(STATUS "Native Vulkan headers: third_party submodules (slangc: ${IMOQ_SLANGC})")
+    elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include/vulkan/vulkan.h")
+        list(APPEND IMOQ_VK_INC_DIRS
+            "$ENV{VULKAN_SDK}/Include"
+            "$ENV{VULKAN_SDK}/Include/Volk"
+            "$ENV{VULKAN_SDK}/Include/vma")
+        message(STATUS "Native Vulkan headers: $ENV{VULKAN_SDK}/Include (slangc: ${IMOQ_SLANGC})")
+    elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/include/vulkan/vulkan.h")
+        list(APPEND IMOQ_VK_INC_DIRS
+            "$ENV{VULKAN_SDK}/include"
+            "$ENV{VULKAN_SDK}/include/Volk"
+            "$ENV{VULKAN_SDK}/include/vma")
+    else()
+        include(FetchContent)
+        FetchContent_Declare(vulkan_headers URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_Declare(volk URL https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_Declare(vma URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_MakeAvailable(vulkan_headers volk vma)
+        list(APPEND IMOQ_VK_INC_DIRS "${vulkan_headers_SOURCE_DIR}/include" "${volk_SOURCE_DIR}" "${vma_SOURCE_DIR}/include")
+    endif()
+
+    # Compile all Slang shaders -> SPIR-V 1.4 -> embedded C++ headers
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(IMOQ_VK_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders")
+    file(MAKE_DIRECTORY "${IMOQ_VK_SHADER_OUT}")
+    set(IMOQ_VK_SHADER_HEADERS)
+    set(IMOQ_SLANG_SPECS
+        "present:vs_main:vertex"
+        "present:fs_main:fragment"
+        "ambient:vs_main:vertex"
+        "ambient:fs_downsample:fragment"
+        "ambient:fs_blur:fragment"
+        "ambient:fs_temporal:fragment"
+        "mesh:vs_static:vertex"
+        "mesh:vs_skinned:vertex"
+        "mesh:fs_main:fragment"
+        "ui:vs_main:vertex"
+        "ui:fs_main:fragment"
+        "shadow:vs_volume:vertex"
+        "shadow:fs_volume:fragment"
+        "shadow:vs_composite:vertex"
+        "shadow:fs_composite:fragment"
+        "dof:vs_main:vertex"
+        "dof:fs_coc_down:fragment"
+        "dof:fs_bokeh:fragment"
+        "dof:fs_composite:fragment"
+        "post_fx:vs_main:vertex"
+        "post_fx:fs_reflex:fragment"
+        "post_fx:fs_noise:fragment"
+        "post_fx:fs_invert:fragment")
+    foreach(spec IN LISTS IMOQ_SLANG_SPECS)
+        string(REPLACE ":" ";" parts "${spec}")
+        list(GET parts 0 sfile)
+        list(GET parts 1 sentry)
+        list(GET parts 2 sstage)
+        set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
+        set(spv "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.spv")
+        set(hdr "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.h")
+        add_custom_command(OUTPUT "${hdr}"
+            COMMAND "${IMOQ_SLANGC}" "${src}" -target spirv -profile spirv_1_4 -matrix-layout-column-major -emit-spirv-directly -entry "${sentry}" -stage "${sstage}" -o "${spv}"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kVk_${sfile}_${sentry}"
+            DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
+            COMMENT "Compiling Slang shader ${sfile}.slang (${sentry})")
+        list(APPEND IMOQ_VK_SHADER_HEADERS "${hdr}")
+    endforeach()
+    add_custom_target(imoq_vk_shaders DEPENDS ${IMOQ_VK_SHADER_HEADERS})
+
+    add_library(imoq_vk STATIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_context.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_swapchain.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_staging.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_assets.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_renderer.cpp")
+    add_dependencies(imoq_vk imoq_vk_shaders)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp" PROPERTIES COMPILE_OPTIONS "-w")
+    target_include_directories(imoq_vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port" "${IMOQ_VK_SHADER_OUT}")
+    target_include_directories(imoq_vk SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
+    target_compile_definitions(imoq_vk PUBLIC IMOQ_VULKAN=1 VK_NO_PROTOTYPES)
+    target_link_libraries(imoq_vk PUBLIC ps2rt)
+    if(IMOQ_HOST STREQUAL "sdl")
+        target_compile_definitions(imoq_vk PUBLIC IMOQ_VK_SDL=1)
+        target_link_libraries(imoq_vk PUBLIC SDL3::SDL3)
+    endif()
+    target_compile_options(imoq_vk PRIVATE -O2)
+    target_link_libraries(imoq_host PUBLIC imoq_vk)
+endif()
+
 if(IMOQ_HOST STREQUAL "sdl")
     target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
-
-    # Locate Vulkan / Volk / VMA headers (prefer git submodules in third_party/, then $VULKAN_SDK, then FetchContent).
-    if(IMOQ_VULKAN)
-        set(IMOQ_VK_INC_DIRS)
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include/vulkan/vulkan.h"
-            AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk/volk.h"
-            AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h")
-            list(APPEND IMOQ_VK_INC_DIRS
-                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include"
-                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk"
-                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include")
-            message(STATUS "Native Vulkan headers: third_party submodules (slangc: ${IMOQ_SLANGC})")
-        elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include/vulkan/vulkan.h")
-            list(APPEND IMOQ_VK_INC_DIRS
-                "$ENV{VULKAN_SDK}/Include"
-                "$ENV{VULKAN_SDK}/Include/Volk"
-                "$ENV{VULKAN_SDK}/Include/vma")
-            message(STATUS "Native Vulkan headers: $ENV{VULKAN_SDK}/Include (slangc: ${IMOQ_SLANGC})")
-        elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/include/vulkan/vulkan.h")
-            list(APPEND IMOQ_VK_INC_DIRS
-                "$ENV{VULKAN_SDK}/include"
-                "$ENV{VULKAN_SDK}/include/Volk"
-                "$ENV{VULKAN_SDK}/include/vma")
-        else()
-            include(FetchContent)
-            FetchContent_Declare(vulkan_headers URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
-            FetchContent_Declare(volk URL https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
-            FetchContent_Declare(vma URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
-            FetchContent_MakeAvailable(vulkan_headers volk vma)
-            list(APPEND IMOQ_VK_INC_DIRS "${vulkan_headers_SOURCE_DIR}/include" "${volk_SOURCE_DIR}" "${vma_SOURCE_DIR}/include")
-        endif()
-
-        # Compile all Slang shaders -> SPIR-V 1.4 -> embedded C++ headers
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
-        set(IMOQ_VK_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders")
-        file(MAKE_DIRECTORY "${IMOQ_VK_SHADER_OUT}")
-        set(IMOQ_VK_SHADER_HEADERS)
-        set(IMOQ_SLANG_SPECS
-            "present:vs_main:vertex"
-            "present:fs_main:fragment"
-            "ambient:vs_main:vertex"
-            "ambient:fs_downsample:fragment"
-            "ambient:fs_blur:fragment"
-            "ambient:fs_temporal:fragment"
-            "mesh:vs_static:vertex"
-            "mesh:vs_skinned:vertex"
-            "mesh:fs_main:fragment"
-            "ui:vs_main:vertex"
-            "ui:fs_main:fragment"
-            "shadow:vs_volume:vertex"
-            "shadow:fs_volume:fragment"
-            "shadow:vs_composite:vertex"
-            "shadow:fs_composite:fragment"
-            "dof:vs_main:vertex"
-            "dof:fs_coc_down:fragment"
-            "dof:fs_bokeh:fragment"
-            "dof:fs_composite:fragment"
-            "post_fx:vs_main:vertex"
-            "post_fx:fs_reflex:fragment"
-            "post_fx:fs_noise:fragment"
-            "post_fx:fs_invert:fragment")
-        foreach(spec IN LISTS IMOQ_SLANG_SPECS)
-            string(REPLACE ":" ";" parts "${spec}")
-            list(GET parts 0 sfile)
-            list(GET parts 1 sentry)
-            list(GET parts 2 sstage)
-            set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
-            set(spv "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.spv")
-            set(hdr "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.h")
-            add_custom_command(OUTPUT "${hdr}"
-                COMMAND "${IMOQ_SLANGC}" "${src}" -target spirv -profile spirv_1_4 -matrix-layout-column-major -emit-spirv-directly -entry "${sentry}" -stage "${sstage}" -o "${spv}"
-                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kVk_${sfile}_${sentry}"
-                DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
-                COMMENT "Compiling Slang shader ${sfile}.slang (${sentry})")
-            list(APPEND IMOQ_VK_SHADER_HEADERS "${hdr}")
-        endforeach()
-        add_custom_target(imoq_vk_shaders DEPENDS ${IMOQ_VK_SHADER_HEADERS})
-
-        add_library(imoq_vk STATIC
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_context.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_swapchain.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_staging.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_assets.cpp"
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_renderer.cpp")
-        add_dependencies(imoq_vk imoq_vk_shaders)
-        set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp" PROPERTIES COMPILE_OPTIONS "-w")
-        target_include_directories(imoq_vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port" "${IMOQ_VK_SHADER_OUT}")
-        target_include_directories(imoq_vk SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
-        target_compile_definitions(imoq_vk PUBLIC IMOQ_VULKAN=1 VK_NO_PROTOTYPES)
-        target_link_libraries(imoq_vk PUBLIC ps2rt SDL3::SDL3)
-        target_compile_options(imoq_vk PRIVATE -O2)
-    endif()
 
     # Dear ImGui for the debug overlay & Graphics/HUD UI (Vulkan + SDL3 renderer backends).
     set(IMOQ_IMGUI_SUBMODULE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
@@ -512,7 +519,6 @@ if(IMOQ_HOST STREQUAL "sdl")
     if(IMOQ_VULKAN)
         target_include_directories(imgui SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES)
-        target_link_libraries(imoq_host PUBLIC imoq_vk)
     endif()
     target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
     target_link_libraries(imoq_host PRIVATE imgui)

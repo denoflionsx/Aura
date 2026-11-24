@@ -31,7 +31,17 @@ std::unique_ptr<RenderFrame> g_build_frame;
 bool g_in_frame = false;
 
 uint32_t g_screen_fbp0 = 0, g_screen_fbp1 = 0;
+int g_cur_fb_page = 0;
 bool g_screen_fbps_known = false;
+
+uint8_t detect_fb_sample(uint64_t tex0)
+{
+    if (!g_screen_fbps_known) return 0;
+    uint32_t tbp = static_cast<uint32_t>(tex0 & 0x3FFFu);
+    if (tbp != g_screen_fbp0 && tbp != g_screen_fbp1) return 0;
+    uint32_t cur_fbp = g_cur_fb_page ? g_screen_fbp1 : g_screen_fbp0;
+    return (tbp == cur_fbp) ? 2u : 3u;
+}
 
 std::mutex g_inv_mutex;
 std::vector<uint64_t> g_inv_meshes;
@@ -279,23 +289,25 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
     float ndc_z = std::clamp(static_cast<float>(static_cast<double>(zval) / z_denom), 0.0f, 1.0f);
 
     uint64_t tex0 = g_gs.tex0[ctx];
+    bool tme = ((attr >> 4) & 1u) != 0;
+    uint8_t fb_samp = tme ? detect_fb_sample(tex0) : 0u;
     bool fst = ((attr >> 8) & 1u) != 0;
     float tw = static_cast<float>(1u << std::min<uint32_t>(static_cast<uint32_t>((tex0 >> 26) & 0xFu), 10u));
     float th = static_cast<float>(1u << std::min<uint32_t>(static_cast<uint32_t>((tex0 >> 30) & 0xFu), 10u));
     float u = fst ? (static_cast<float>(g_gs.u16) / (16.0f * tw)) : (g_gs.q != 0.0f ? g_gs.s / g_gs.q : g_gs.s);
     float v = fst ? (static_cast<float>(g_gs.v16) / (16.0f * th)) : (g_gs.q != 0.0f ? g_gs.t / g_gs.q : g_gs.t);
+    if (fb_samp && fst) { u *= tw / sw; v *= th / sh; }
 
     PendingVtx pv { ndc_x, ndc_y, ndc_z, u, v, g_gs.rgba };
     int ptype = static_cast<int>(g_gs.prim & 7u);
     bool iip = ((attr >> 3) & 1u) != 0;
-    bool tme = ((attr >> 4) & 1u) != 0;
     uint32_t eff_prim = static_cast<uint32_t>((g_gs.prim & 7u) | (attr & ~7u));
 
     auto append_cmd = [&](bool is_lines) -> DynamicPrimCmd& {
-        std::shared_ptr<const DecodedTexture> dec = tme ? resolve_decoded_texture(tex0, g_gs.texa, g_gs.texclut, false) : nullptr;
+        std::shared_ptr<const DecodedTexture> dec = (tme && !fb_samp) ? resolve_decoded_texture(tex0, g_gs.texa, g_gs.texclut, false) : nullptr;
         if (!f.commands.empty() && f.commands.back().kind == CommandKind::DynamicPrim) {
             auto& prev = f.dynamic_prims[f.commands.back().index];
-            if (prev.is_lines == is_lines && prev.mat.decoded_tex == dec && prev.mat.tex0 == tex0
+            if (prev.is_lines == is_lines && prev.mat.fb_sample == fb_samp && prev.mat.decoded_tex == dec && prev.mat.tex0 == tex0
                 && prev.mat.tex1 == g_gs.tex1[ctx] && prev.mat.clamp == g_gs.clamp[ctx]
                 && prev.mat.alpha == g_gs.alpha[ctx] && prev.mat.test == g_gs.test[ctx]
                 && prev.mat.zbuf == g_gs.zbuf[ctx] && prev.mat.prim == eff_prim
@@ -310,7 +322,7 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
         bool z_test = ((g_gs.test[ctx] >> 16) & 1u) != 0 && (((g_gs.test[ctx] >> 17) & 3u) != 1u);
         d.is_2d = fst || !z_test;
         d.mat = { tex0, g_gs.tex1[ctx], g_gs.clamp[ctx], g_gs.alpha[ctx], g_gs.test[ctx], g_gs.zbuf[ctx],
-                  eff_prim, 1.0f, { 0, 0 }, false, std::move(dec) };
+                  eff_prim, 1.0f, { 0, 0 }, fb_samp, std::move(dec) };
         d.scissor = g_gs.scissor[ctx];
         uint32_t idx = static_cast<uint32_t>(f.dynamic_prims.size());
         f.dynamic_prims.push_back(std::move(d));
@@ -390,8 +402,8 @@ MaterialState fill_mesh_mat(const T& in, bool is_water_refract)
     m.alpha = in.alpha; m.test = in.test; m.zbuf = in.zbuf;
     m.prim = in.prim; m.transparency = in.transparency;
     m.uv_offset[0] = in.uvOffset[0]; m.uv_offset[1] = in.uvOffset[1];
-    m.is_water_refract = is_water_refract;
-    if ((in.prim & 0x10u) && !is_water_refract && in.tex0 != 0) {
+    m.fb_sample = is_water_refract ? 1u : ((in.prim & 0x10u) ? detect_fb_sample(in.tex0) : 0u);
+    if ((in.prim & 0x10u) && m.fb_sample == 0 && in.tex0 != 0) {
         m.decoded_tex = resolve_decoded_texture(in.tex0, g_gs.texa, g_gs.texclut, true);
     }
     return m;
@@ -597,10 +609,11 @@ extern "C" {
 int PC_VkActive(void) { return render::vk_active() ? 1 : 0; }
 int PC_VkPadFrustumCull(void) { return (render::vk_active() && host::settings::get().interpolation) ? 1 : 0; }
 
-void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1)
+void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1, int curPage)
 {
     render::g_screen_fbp0 = fbp0;
     render::g_screen_fbp1 = fbp1;
+    render::g_cur_fb_page = curPage & 1;
     render::g_screen_fbps_known = true;
 }
 
@@ -737,7 +750,7 @@ void PC_VkExecPostFx(void* raw)
     auto& f = *render::g_build_frame;
 
     render::PostFxCmd cmd {
-        in.kind, in.blendType, in.color, in.zPos,
+        in.kind, in.blendType, in.page, in.color, in.zPos,
         in.cx, in.cy, in.sx, in.sy, in.ox, in.oy, in.roll, in.projA, in.projB,
         render::to_scissor(in.scissor)
     };

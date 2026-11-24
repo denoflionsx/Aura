@@ -57,7 +57,7 @@ FILE* trace_file()
         if (path && *path) {
             f = fopen(path, "w");
             if (f) {
-                setvbuf(f, 0, _IOLBF, 0); // (the process ends without unwinding: every line out at once)
+                setvbuf(f, 0, _IONBF, 0); // (the process ends without unwinding: every line out at once)
             }
             ps2_log(f ? "[verify] tracing the game's state to %s" : "[verify] cannot write %s", path);
         }

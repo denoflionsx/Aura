@@ -20,6 +20,7 @@
 #include <chrono>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -98,12 +99,36 @@ void open_audio()
 bool want_vulkan_backend()
 {
 #ifdef IMOQ_VULKAN
-    if (ps2::deterministic()) return false;
     const char* env = std::getenv("IMOQ_GS_BACKEND");
-    return !env || !*env || std::strcmp(env, "vulkan") == 0;
+    return !env || !*env || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "gpu") == 0;
 #else
     return false;
 #endif
+}
+
+bool dump_frame_due(long frame)
+{
+    const char* want = std::getenv("IMOQ_DUMP_FRAME");
+    if (!want || !*want) return false;
+    long first = std::atol(want);
+    const char* every_env = std::getenv("IMOQ_DUMP_EVERY");
+    long every = (every_env && *every_env) ? std::atol(every_env) : 0L;
+    return frame == first || (every > 0 && frame > first && (frame - first) % every == 0);
+}
+
+void write_ppm(long frame, const uint32_t* pixels, int width, int height)
+{
+    std::string path = "frame" + std::to_string(frame) + ".ppm";
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return;
+    std::fprintf(f, "P6\n%d %d\n255\n", width, height);
+    for (int i = 0; i < width * height; i++) {
+        uint32_t p = pixels[i];
+        unsigned char rgb[3] = { static_cast<unsigned char>(p), static_cast<unsigned char>(p >> 8), static_cast<unsigned char>(p >> 16) };
+        std::fwrite(rgb, 1, 3, f);
+    }
+    std::fclose(f);
+    std::fprintf(stderr, "[host] wrote %s\n", path.c_str());
 }
 
 SDL_FRect picture_rect(int out_w, int out_h)
@@ -305,7 +330,7 @@ bool render_vk_frame(const RenderSettings& s, std::chrono::steady_clock::time_po
     if (pw <= 0 || ph <= 0) return true;
 
     render::FramePair pair = render::acquire_frame_pair();
-    if (!pair.curr) return false;
+    if (!pair.curr) return true;
 
     float alpha = 1.0f;
     if (s.interpolation && pair.prev && pair.curr_time > pair.prev_time) {
@@ -350,6 +375,45 @@ bool present_display()
 
     if (!render_vk_frame(s, now)) return false;
     advance_present_schedule(now, std::chrono::steady_clock::now(), period);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool present_deterministic()
+{
+#ifdef IMOQ_VULKAN
+    if (!g_vk || !g_vk->valid()) return false;
+    update_title();
+    render::FramePair pair = render::acquire_frame_pair();
+    if (!pair.curr) {
+        if (dump_frame_due(g_frame)) {
+            static const std::vector<uint32_t> black(640 * 448, 0xFF000000u);
+            write_ppm(g_frame, black.data(), 640, 448);
+        }
+        g_frame++;
+        return true;
+    }
+
+    int pw = 0, ph = 0; SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
+    long frame_idx = g_frame;
+    if (pw > 0 && ph > 0) {
+        overlay::frame();
+        long shot_id = 0;
+        if (screenshot_due(shot_id)) g_vk->request_screenshot("screenshot" + std::to_string(shot_id) + ".bmp");
+        if (g_vk->render_scene(static_cast<uint32_t>(pw), static_cast<uint32_t>(ph), pair, 1.0f,
+                ps2::fixed_aspect_now(), 4.0f / 3.0f, [](VkCommandBuffer c) { overlay::render_vulkan(c); })) {
+            if (dump_frame_due(frame_idx)) {
+                std::vector<uint32_t> rgba;
+                int rw = 0, rh = 0;
+                if (g_vk->read_scene_rgba(rgba, rw, rh)) write_ppm(frame_idx, rgba.data(), rw, rh);
+            }
+            g_frame++;
+        }
+    } else {
+        g_frame++;
+    }
     return true;
 #else
     return false;

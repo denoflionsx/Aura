@@ -50,13 +50,12 @@ float hash12(float2 p)
 [shader("fragment")]
 float4 fs_noise(VSOut input) : SV_Target0
 {
-    // Subtle scanline wave + grain matching ccRasterNoize
+    // Scanline horizontal displacement matching ccRasterNoize (neutral 0x80 = 1.0x)
     float lineY = floor(input.uv.y * 224.0);
-    float n = hash12(float2(lineY, pc.params0.x));
-    float shift = (n - 0.5) * pc.params0.y;
+    float n = hash12(float2(lineY, pc.params0.x + pc.params0.z));
+    float shift = (n - 0.5) * 2.0 * pc.params0.y;
     float3 col = uSceneColor.Sample(saturate(input.uv + float2(shift, 0.0))).rgb;
-    float grain = (hash12(input.pos.xy + pc.params0.x) - 0.5) * pc.params0.z;
-    return float4(saturate(col * pc.color.rgb + grain), saturate(pc.color.a));
+    return float4(saturate(col * pc.color.rgb * 2.0), saturate(pc.color.a));
 }
 
 [shader("fragment")]

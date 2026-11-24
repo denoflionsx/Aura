@@ -106,7 +106,7 @@ void usage(const char* exe)
         "  --scale N      the window at N times 640x448 (796x448 with --widescreen; default 2)\n"
         "  --fullscreen   start full screen\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
-        "  --gs-backend NAME  vulkan (default: native PC Vulkan renderer), parallel (opt-in paraLLEl-GS), or builtin ($IMOQ_GS_BACKEND)\n"
+        "  --gs-backend NAME  vulkan (default, alias gpu: native PC Vulkan renderer), parallel (opt-in paraLLEl-GS), or builtin ($IMOQ_GS_BACKEND)\n"
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
         "  --ui-scale S   the overlay's windows (the ` menu) at S times their size (default: the window's\n"
         "                 height over 720) ($IMOQ_UI_SCALE)\n"
@@ -1181,9 +1181,11 @@ int main(int argc, char** argv)
         g_host_frame = frame;
         int syncv_before = *(volatile int*)&g_syncv_calls;
         if (ps2::deterministic()) { // at the safe point (below): the display, the clock, then timers and the vblank
-            int dw = 0, dh = 0;
-            if (gs::read_display(pixels, dw, dh, std::chrono::steady_clock::time_point::max())) { // nothing draws now
-                host::present(pixels.data(), dw, dh);
+            if (!host::present_deterministic()) {
+                int dw = 0, dh = 0;
+                if (gs::read_display(pixels, dw, dh, std::chrono::steady_clock::time_point::max())) { // nothing draws now
+                    host::present(pixels.data(), dw, dh);
+                }
             }
             ps2::clock_advance_field();
         }

@@ -51,6 +51,14 @@ public:
         bool fixed_aspect, float fixed_aspect_ratio,
         const std::function<void(VkCommandBuffer)>& draw_imgui);
 
+    // Offscreen deterministic render (works with headless init(nullptr, 0, 0) or windowed).
+    // When out_rgba != nullptr, reads back rendered RGBA8 pixels into *out_rgba.
+    bool render_scene_offscreen(const render::FramePair& pair,
+        std::vector<uint32_t>* out_rgba, int& out_w, int& out_h);
+
+    // Read back the most recently rendered scene_color_1x_ image as RGBA8.
+    bool read_scene_rgba(std::vector<uint32_t>& out_rgba, int& out_w, int& out_h);
+
     bool present_rgba(const uint32_t* pixels, int width, int height,
         uint32_t window_w, uint32_t window_h,
         float content_aspect, bool force_fixed_aspect,
@@ -110,18 +118,22 @@ private:
         VkPipelineStageFlags src_s, VkPipelineStageFlags dst_s, VkAccessFlags src_a, VkAccessFlags dst_a);
     void transition_color(VkCommandBuffer cmd, VkImage img, VkImageLayout old_l, VkImageLayout new_l);
     void copy_scene_color(VkCommandBuffer cmd);
+    void save_prev_scene_color(VkCommandBuffer cmd);
 
     VkDescriptorSet alloc_frame_set(uint32_t fi, VkDescriptorSetLayout layout);
     void bind_textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout pl, VkDescriptorSetLayout layout,
         uint32_t set_idx, const VkDescriptorImageInfo* infos, uint32_t count);
     void draw_fullscreen(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb, uint32_t w, uint32_t h,
-        VkPipeline pipe, VkPipelineLayout pl, const void* pc, uint32_t pc_sz);
+        VkPipeline pipe, VkPipelineLayout pl, const void* pc, uint32_t pc_sz, const VkRect2D* scissor = nullptr);
+
+    void record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const render::FramePair& pair,
+        float interp_alpha, const host::RenderSettings& s);
 
     void compute_render_resolution(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect,
         const host::RenderSettings& s, uint32_t& out_w, uint32_t& out_h) const;
     void run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView src_view, const host::RenderSettings& s);
     void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s);
-    void run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx);
+    void run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, int ps2_w, int ps2_h);
     void run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
         VkImageView src_view, uint32_t src_w, uint32_t src_h,
         bool fixed_aspect, float target_aspect, const host::RenderSettings& s,
@@ -136,8 +148,11 @@ private:
     Swapchain swapchain_;
     StagingRing staging_;
     AssetCache assets_;
-    bool initialized_ = false;
+    bool initialized_ = false, headless_ = false;
     uint64_t frame_counter_ = 0;
+    VkCommandPool off_cmd_pool_ = VK_NULL_HANDLE;
+    VkCommandBuffer off_cmd_ = VK_NULL_HANDLE;
+    VkFence off_fence_ = VK_NULL_HANDLE;
 
     VkDescriptorPool frame_pools_[kMaxFramesInFlight] {};
     VkDescriptorPool imgui_pool_ = VK_NULL_HANDLE;
@@ -155,7 +170,9 @@ private:
 
     uint32_t scene_w_ = 0, scene_h_ = 0;
     VkSampleCountFlagBits scene_samples_ = VK_SAMPLE_COUNT_1_BIT;
-    RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, scene_depth_, scene_depth_1x_;
+    RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, prev_scene_color_, scene_depth_, scene_depth_1x_;
+    bool prev_scene_valid_ = false;
+    uint64_t last_saved_frame_id_ = 0;
     VkImageView scene_depth_only_view_ = VK_NULL_HANDLE;
     VkFramebuffer fb_scene_ = VK_NULL_HANDLE, fb_scene_1x_ = VK_NULL_HANDLE;
 
@@ -172,7 +189,8 @@ private:
     std::unordered_map<uint32_t, VkPipeline> mesh_pipelines_, ui_pipelines_;
     VkPipeline pipe_shadow_vol_ = VK_NULL_HANDLE, pipe_shadow_comp_ = VK_NULL_HANDLE, pipe_msaa_restore_ = VK_NULL_HANDLE;
     VkPipeline pipe_dof_coc_ = VK_NULL_HANDLE, pipe_dof_bokeh_ = VK_NULL_HANDLE, pipe_dof_comp_ = VK_NULL_HANDLE;
-    VkPipeline pipe_post_reflex_ = VK_NULL_HANDLE, pipe_post_noise_ = VK_NULL_HANDLE, pipe_post_invert_ = VK_NULL_HANDLE;
+    VkPipeline pipe_post_reflex_[3] {}; // 0=alpha, 1=add, 2=sub
+    VkPipeline pipe_post_noise_ = VK_NULL_HANDLE, pipe_post_invert_ = VK_NULL_HANDLE;
     VkPipeline pipe_amb_down_ = VK_NULL_HANDLE, pipe_amb_blur_ = VK_NULL_HANDLE, pipe_amb_temp_ = VK_NULL_HANDLE;
     VkPipeline pipe_present_ = VK_NULL_HANDLE;
 
