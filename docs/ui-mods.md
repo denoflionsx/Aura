@@ -106,7 +106,13 @@ end)
 
 ## Milestones
 
-1. **Lua host on the client.**
+1. **Lua host on the client.** *Built* (`port/host/ui_mods.cpp`):
+   - `IMOQ_UI_MOD=dir[;dir]` loads mod folders besides the mods folder's, for trying a mod;
+   - `IMOQ_UI_BUDGET` sets a frame call's instructions (2 million);
+   - `IMOQ_UI_MEMORY` sets a mod's MB (32);
+   - `--ui-mods-selftest` runs 18 checks; their result is in `imoq.log`.
+   
+   The plan for it:
    - Lua 5.4 (`third_party/lua`, as on the server) with the server's sandbox: budget, memory cap,
      errors.
    - `ui/*.lua` loaded from the mods that are on, one state each.

@@ -23,6 +23,9 @@ extern "C" long g_host_frame;  // port/ps2/libgraph.cpp
 extern "C" double g_syncv_ms;
 #include "ps2/iop.h"
 #include "ps2/pointer.h"
+#ifdef IMOQ_UI_MODS
+#include "host/ui_mods.h"
+#endif
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/movie.h"
@@ -564,6 +567,13 @@ int dump_all_textures(const std::filesystem::path& dir)
 
 int main(int argc, char** argv)
 {
+#ifdef IMOQ_UI_MODS
+    for (int i = 1; i < argc; i++) {
+        if (std::strcmp(argv[i], "--ui-mods-selftest") == 0) { // (UI mods' sandbox and drawing calls, docs/ui-mods.md)
+            return host::ui_mods::selftest();
+        }
+    }
+#endif
 #ifdef _WIN32
     {
         // Interrupt handlers and startup code of the game run on this thread too; their

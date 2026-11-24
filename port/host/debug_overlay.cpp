@@ -2,6 +2,9 @@
 #include "host/debug_overlay.h"
 
 #include "host/input.h"
+#ifdef IMOQ_UI_MODS
+#include "host/ui_mods.h"
+#endif
 #include "ps2/game_hooks.h"
 #include "ps2/gs.h"
 #include "ps2/gs_gpu.h"
@@ -731,6 +734,29 @@ void draw_mods()
         ImGui::SameLine();
         ImGui::TextDisabled("Restart the game to load this list.");
     }
+#ifdef IMOQ_UI_MODS
+    // UI mods (docs/ui-mods.md): the mods' ui/ scripts, as loaded now.
+    std::vector<ui_mods::Status> ui = ui_mods::status();
+    ImGui::Separator();
+    ImGui::Text("UI scripts");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Load again")) {
+        ui_mods::request_reload();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(Ctrl+F5)");
+    if (ui.empty()) {
+        ImGui::TextDisabled("No mod that's on has a ui/ folder of .lua files.");
+    }
+    for (const ui_mods::Status& st : ui) {
+        ImGui::Text("%s: %d file%s, %s", st.mod.c_str(), st.files, st.files == 1 ? "" : "s", st.running ? "running" : "stopped by an error");
+        if (!st.error.empty()) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "%s", st.error.c_str());
+            ImGui::PopTextWrapPos();
+        }
+    }
+#endif
     ImGui::End();
 }
 #endif
@@ -783,6 +809,11 @@ void event(const SDL_Event& e)
         if (e.key.scancode == SDL_SCANCODE_GRAVE && !ImGui::GetIO().WantTextInput) { // not while typing a `
             g_menu_visible = !g_menu_visible;
         }
+#ifdef IMOQ_UI_MODS
+        if (e.key.scancode == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
+            ui_mods::request_reload(); // (Ctrl+F5: the UI mods' scripts loaded again)
+        }
+#endif
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
 }
@@ -842,7 +873,12 @@ void frame()
     push(g_parse_busy, static_cast<float>(g_rates.parse_busy_pct));
     CoopLabel coop = coop_label();
     static bool shown; // a window was drawn last frame
-    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !g_mods_visible && !coop.text && g_busy.empty()) {
+#ifdef IMOQ_UI_MODS
+    bool ui_mods_on = ui_mods::active(); // (UI mods draw every frame, the overlay's windows closed or not)
+#else
+    bool ui_mods_on = false;
+#endif
+    if (!g_menu_visible && !g_visible && !g_controls_visible && !g_party_visible && !g_warp_visible && !g_mods_visible && !coop.text && g_busy.empty() && !ui_mods_on) {
         shown = false;
         g_drawn = false;
         return;
@@ -869,6 +905,11 @@ void frame()
     }
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+#ifdef IMOQ_UI_MODS
+    if (ui_mods_on) {
+        ui_mods::frame(); // (first: the mods' parts are under the overlay's windows)
+    }
+#endif
     if (coop.text) {
         draw_coop_label(coop);
     }

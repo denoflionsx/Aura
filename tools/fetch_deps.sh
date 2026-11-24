@@ -3,12 +3,33 @@
 #   miniz/  miniz 3.0.2 (MIT; deflate and inflate): the asset converter's PNGs and gzip
 #           (--extract-textures, and textures read from the asset overlay; docs/modernization.md,
 #           milestone 7). Without it those are left out.
+#   lua/    Lua 5.4.7 (MIT): UI mods (docs/ui-mods.md) and dedicated servers' scripts
+#           (docs/server-scripting.md). Without it neither runs.
 #
-#   tools/fetch_deps.sh
+#   tools/fetch_deps.sh [miniz|lua]   (default: both)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+want="${1:-all}"
+
+if [ "$want" = all ] || [ "$want" = lua ]; then
+    curl -fsSL https://www.lua.org/ftp/lua-5.4.7.tar.gz -o "$work/lua.tar.gz"
+    # (lua.org's published SHA-256 for 5.4.7: a changed or damaged download stops here)
+    got=$(sha256sum "$work/lua.tar.gz" | cut -d' ' -f1)
+    if [ "$got" != 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30 ]; then
+        echo "lua-5.4.7.tar.gz's SHA-256 is $got, not lua.org's: not used" >&2
+        exit 1
+    fi
+    tar -xzf "$work/lua.tar.gz" -C "$work"
+    rm -rf "$root/third_party/lua"
+    mkdir -p "$root/third_party/lua"
+    cp -r "$work/lua-5.4.7/src" "$root/third_party/lua/"
+    sed -n '/^Copyright/,/SOFTWARE\./p' "$work/lua-5.4.7/doc/readme.html" > "$root/third_party/lua/LICENSE" || true
+    echo "Lua in $root/third_party/lua"
+fi
+[ "$want" = all ] || [ "$want" = miniz ] || exit 0
 
 curl -fsSL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip -o "$work/miniz.zip"
 mkdir -p "$work/miniz"
