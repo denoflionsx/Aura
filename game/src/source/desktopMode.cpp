@@ -130,7 +130,7 @@ void Desktop_control::SelectMode()
     {
         float x, y;
         int n = PC_PointerMoved(&x, &y) ? pc_icons.At(x, y) : -1;
-        if (n >= 0) {
+        if (n >= 0 && n != pc_icon_target) { // (pointing elsewhere: not opening the one clicked)
             pc_icon_target = n;
             pc_icon_open = 0;
         }

@@ -5,6 +5,10 @@
 #include "source/rect.h"
 #include "system/system.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+#endif
+
 class HtmlData;
 class ccLayer;
 class ccKanji;
@@ -74,6 +78,11 @@ public:
 
     unsigned char KeyRepeat(unsigned int key)
     {
+#ifdef PC_PORT
+        if ((key == 0x1000 && PC_WheelStep(-1)) || (key == 0x4000 && PC_WheelStep(1))) {
+            return 1; // (the mouse wheel: a step, pc_input.h)
+        }
+#endif
         if (ccSys->pad[0].push & key) {
             pushflg = 1;
             return 1;

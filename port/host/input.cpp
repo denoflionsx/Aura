@@ -693,6 +693,9 @@ void event(const SDL_Event& e)
         if (!mouse_for_game()) {
             return;
         }
+        if (!wheel_bound(dir)) {
+            ps2::pointer::wheel(-dir); // (the game's own screens scroll with it: up is SDL's positive)
+        }
         if (g_bind.mouse_camera && g_bind.wheel_zoom && !wheel_bound(dir)) {
             float notches = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
             ps2::mouse_add(0.0f, 0.0f, -notches * kZoomPerNotch); // up: nearer

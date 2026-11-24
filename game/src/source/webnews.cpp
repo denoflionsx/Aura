@@ -395,6 +395,20 @@ void Web_control::WebMove()
         }
     }
 
+#ifdef PC_PORT
+    while (PC_WheelStep(-1)) { // (the mouse wheel: three steps a notch)
+        Hi -= 3 * MovePoint;
+    }
+    while (PC_WheelStep(1)) {
+        Hi += 3 * MovePoint;
+    }
+    if (Hi >= Html->hight - websize.hi) {
+        Hi = Html->hight - websize.hi;
+    }
+    if (Hi < 0) {
+        Hi = 0;
+    }
+#endif
     if (Html->hight <= websize.hi) {
         Hi = 0;
     }

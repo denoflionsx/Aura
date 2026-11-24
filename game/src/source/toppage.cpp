@@ -14,6 +14,29 @@
 #include "system/system.h"
 #include "system/thread.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+extern "C" float PC_WidescreenScale(void); // port/ps2/display_opts.cpp: the 3D's horizontal scale (3/4 in 16:9)
+
+// The World's top page with the mouse: its three commands (Log in, Board, Quit) are one picture, so
+// their places are fixed (measured in 4:3; widescreen draws the scene narrower about the centre).
+// The one under the pointer is the command, a click chooses it.
+static int PC_TopCommandAt(float x, float y)
+{
+    float w = PC_WidescreenScale();
+    float b[4] = { 0.5f + (0.80f - 0.5f) * w, 0.0f, 0.5f + (0.99f - 0.5f) * w, 0.0f };
+    for (int k = 0; k < 3; k++) {
+        b[1] = 0.585f + k * 0.0714f;
+        b[3] = b[1] + 0.0714f;
+        if (PC_InBox(b, x, y)) {
+            return k;
+        }
+    }
+    return -1;
+}
+#endif
+
 static ccFileList toppageFileList[2] = {
     { 4, "XDTTOPEN0.CCS" },
     { -1, 0 },
@@ -203,6 +226,20 @@ void ccThToppageCtrl::_Normal()
     anm->AnimateForward();
     anm->Draw();
     tsel = _GetCommand();
+#ifdef PC_PORT
+    {
+        float x, y;
+        int n = PC_PointerMoved(&x, &y) ? PC_TopCommandAt(x, y) : -1;
+        if (PC_PointerClicked(&x, &y) && PC_TopCommandAt(x, y) >= 0) {
+            n = PC_TopCommandAt(x, y);
+            PC_PadPress(saveData->assignPADok);
+        }
+        if (n >= 0 && n != tsel) {
+            tsel = n;
+            ccSeOn(6);
+        }
+    }
+#endif
     if (ccIsKeyRepeat(0x1000, 6)) {
         ccSeOn(6);
         tsel--;
@@ -289,6 +326,11 @@ static int g_TP_pushCntr;
 
 unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
 {
+#ifdef PC_PORT
+    if ((key == 0x1000 && PC_WheelStep(-1)) || (key == 0x4000 && PC_WheelStep(1))) {
+        return 1; // (the mouse wheel: a step, pc_input.h)
+    }
+#endif
     if (ccSys->pad[0].push & key) {
         g_TP_pushFlag = 1;
         return 1;

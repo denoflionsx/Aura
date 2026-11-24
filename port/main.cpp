@@ -956,7 +956,7 @@ int main(int argc, char** argv)
         long frame;
         uint16_t buttons;
         uint8_t sticks = 0; // bits: rs up/down/left/right, ls up/down/left/right
-        int pointer = 0; // 1: the mouse moves to (px, py) over the picture, 2: clicks there, 3: right-clicks
+        int pointer = 0; // 1: the mouse moves to (px, py) over the picture, 2: clicks there, 3: right-clicks, 4/5: wheel up/down
         float px = 0.0f, py = 0.0f;
     };
     std::vector<ScriptPress> script;
@@ -995,8 +995,11 @@ int main(int argc, char** argv)
                 }
                 // The mouse over the game's screens: mouse=x/y moves it there, click=x/y clicks
                 // there (fractions of the picture, port/include/pc_input.h).
-                if (name == "back") { // (and back: the right button)
+                if (name == "back") { // (and back: the right button; wheelup, wheeldown: a notch)
                     sp.pointer = 3;
+                }
+                if (name == "wheelup" || name == "wheeldown") {
+                    sp.pointer = name == "wheelup" ? 4 : 5;
                 }
                 for (int k = 0; k < 2; k++) {
                     const char* pre = k ? "click=" : "mouse=";
@@ -1041,6 +1044,9 @@ int main(int argc, char** argv)
                 }
                 if (sp.pointer == 3 && clock == sp.frame) {
                     ps2::pointer::back();
+                }
+                else if (sp.pointer >= 4 && clock == sp.frame) {
+                    ps2::pointer::wheel(sp.pointer == 4 ? -1 : 1);
                 }
                 else if (sp.pointer && clock == sp.frame) {
                     ps2::pointer::move(sp.px, sp.py);

@@ -321,6 +321,11 @@ void MailList_control::TimeAlphaCurDraw(int x, int y, int Modeflg, ccMask* MaskD
 
 unsigned char MailList_control::CurRepeat(unsigned int key)
 {
+#ifdef PC_PORT
+    if (dtMenu->CheckMenuType() == -1 && ((key == 0x1000 && PC_WheelStep(-1)) || (key == 0x4000 && PC_WheelStep(1)))) {
+        return 1; // (the mouse wheel: a step, pc_input.h)
+    }
+#endif
     if ((ccSys->pad[0].push & key) && dtMenu->CheckMenuType() == -1) {
         pushflg = 1;
         return 1;

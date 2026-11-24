@@ -3467,6 +3467,7 @@ int ccMenuCtrl::CheckMenuType()
 // Returns bit 0 = row moved, bit 1 = page moved
 #ifdef PC_PORT
 int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax); // menuwin.cpp
+#define PC_WHEEL(dir) PC_WheelStep(dir) // (the mouse wheel steps through a list, pc_input.h)
 
 // A list with the mouse (Select, SelectScr): the row under the pointer (found from where the
 // cursor was drawn) becomes the selection, a click on one is OK, the right button is Cancel.
@@ -3499,6 +3500,8 @@ static void PC_MenuPointer(ccMenuList* ml, int first, int last)
     }
     PC_BackToCancel(saveData->assignPADcancel);
 }
+#else
+#define PC_WHEEL(dir) 0
 #endif
 
 int ccMenuCtrl::Select(int pn, int lim, int af)
@@ -3518,7 +3521,7 @@ int ccMenuCtrl::Select(int pn, int lim, int af)
     msn = ml->select;
     mpn = ml->page;
     if (ml->y > 0) {
-        if (ccSys->pad[0].repeat & 0x1000) {
+        if ((ccSys->pad[0].repeat & 0x1000) || PC_WHEEL(-1)) {
             ml->select--;
             if (ml->select < 0) {
                 if (lim & 2) {
@@ -3535,7 +3538,7 @@ int ccMenuCtrl::Select(int pn, int lim, int af)
                 ccSeOn(17);
             }
         }
-        else if (ccSys->pad[0].repeat & 0x4000) {
+        else if ((ccSys->pad[0].repeat & 0x4000) || PC_WHEEL(1)) {
             ml->select++;
             if (ml->select >= ml->y) {
                 if (lim & 2) {
@@ -3638,12 +3641,12 @@ int ccMenuCtrl::SelectScr(int pn, int lim, int ofs)
 #endif
     msn = ml->select;
     mpn = ml->page;
-    if (ccSys->pad[0].repeat & 0x1000) {
+    if ((ccSys->pad[0].repeat & 0x1000) || PC_WHEEL(-1)) {
         ret = 1;
         ml->select--;
         ccSeOn(17);
     }
-    else if (ccSys->pad[0].repeat & 0x4000) {
+    else if ((ccSys->pad[0].repeat & 0x4000) || PC_WHEEL(1)) {
         ret = 1;
         ml->select++;
         ccSeOn(17);

@@ -8,15 +8,19 @@
 extern "C" void imoq_text_want(void);
 extern "C" int imoq_text_take(void);
 
-// The mouse over the picture, in fractions of it (0..1 across, 0..1 down).
-// PC_PointerMoved: 1 (and where) when the mouse moved over the picture since the last call; a screen
-// moves its cursor to what's under it then, and leaves the cursor to the pad otherwise.
-// PC_PointerClicked: 1 (and where) when the left button was clicked over the picture since the last
-// call.
+// The mouse over the picture, in fractions of it (0..1 across, 0..1 down). Read once a frame by a
+// screen; reading doesn't take the event (every thread reading in that frame sees it).
+// PC_PointerMoved: 1 (and where) when the mouse moved over the picture just now (this frame or the
+// last); a screen moves its cursor to what's under it then, and leaves the cursor to the pad
+// otherwise.
+// PC_PointerClicked: 1 (and where) in the frame after the left button was clicked over the picture.
 extern "C" int PC_PointerMoved(float* x, float* y);
 extern "C" int PC_PointerClicked(float* x, float* y);
-// PC_PointerBack: 1 when the right button was clicked since the last call (a screen's Cancel).
+// PC_PointerBack: 1 in the frame after the right button was clicked (a screen's Cancel).
 extern "C" int PC_PointerBack(void);
+// PC_WheelStep: 1 (taking it) when a notch of the wheel in `dir` (-1 up, 1 down) is waiting: a
+// screen's up/down repeat takes it as a step, so lists and text scroll with the wheel.
+extern "C" int PC_WheelStep(int dir);
 
 // Presses pad 1's buttons (`bits` as the game's ccPad has them: saveData->assignPADok...) for the
 // next two frames: a click's OK, the right button's Cancel.
