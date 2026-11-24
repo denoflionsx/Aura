@@ -97,6 +97,10 @@ std::recursive_mutex& record_lock()
     static std::recursive_mutex m;
     return m;
 }
+bool draw_ambient(SDL_GPUCommandBuffer*, SDL_GPUTexture*, SDL_GPUTexture*, int, int, int, float)
+{
+    return false;
+}
 bool acquire_display(DisplayImage&)
 {
     return false;
@@ -154,6 +158,7 @@ void dump_stats()
 
 #include "color_from_depth_frag.h"
 #include "display_frag.h"
+#include "ambient_frag.h"
 #include "depth_from_color_frag.h"
 #include "fullscreen_vert.h"
 #include "gs_frag.h"
@@ -2563,6 +2568,91 @@ void set_presenting(bool on)
 std::recursive_mutex& record_lock()
 {
     return g_record_m;
+}
+
+bool draw_ambient(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src, SDL_GPUTexture* target, int fmt_int, int w, int h, float bright)
+{
+    SDL_GPUTextureFormat fmt = static_cast<SDL_GPUTextureFormat>(fmt_int);
+    static SDL_GPUGraphicsPipeline* pipe;
+    static SDL_GPUTextureFormat pipe_fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    static SDL_GPUSampler* linear;
+    if (!g_dev || !src || !target || w <= 0 || h <= 0) {
+        return false;
+    }
+    if (!pipe || pipe_fmt != fmt) {
+        if (pipe) {
+            SDL_ReleaseGPUGraphicsPipeline(g_dev, pipe);
+            pipe = nullptr;
+        }
+        SDL_GPUShaderCreateInfo ci {};
+        ci.entrypoint = "main";
+        ci.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        ci.code = kFullscreen_vert;
+        ci.code_size = sizeof kFullscreen_vert;
+        ci.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+        SDL_GPUShader* vs = SDL_CreateGPUShader(g_dev, &ci);
+        ci.code = kAmbient_frag;
+        ci.code_size = sizeof kAmbient_frag;
+        ci.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        ci.num_samplers = 1;
+        ci.num_uniform_buffers = 1;
+        SDL_GPUShader* fs = SDL_CreateGPUShader(g_dev, &ci);
+        if (vs && fs) {
+            SDL_GPUColorTargetDescription ctd {};
+            ctd.format = fmt;
+            SDL_GPUGraphicsPipelineCreateInfo pi {};
+            pi.vertex_shader = vs;
+            pi.fragment_shader = fs;
+            pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            pi.target_info.color_target_descriptions = &ctd;
+            pi.target_info.num_color_targets = 1;
+            pipe = SDL_CreateGPUGraphicsPipeline(g_dev, &pi);
+            pipe_fmt = fmt;
+        }
+        if (vs) {
+            SDL_ReleaseGPUShader(g_dev, vs);
+        }
+        if (fs) {
+            SDL_ReleaseGPUShader(g_dev, fs);
+        }
+        if (!pipe) {
+            static bool said;
+            if (!said) {
+                said = true;
+                ps2_log("[gpu] the ambient background's pipeline: %s (black bars instead)", SDL_GetError());
+            }
+            return false;
+        }
+    }
+    if (!linear) {
+        SDL_GPUSamplerCreateInfo si {};
+        si.min_filter = SDL_GPU_FILTER_LINEAR;
+        si.mag_filter = SDL_GPU_FILTER_LINEAR;
+        si.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        si.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        linear = SDL_CreateGPUSampler(g_dev, &si);
+        if (!linear) {
+            return false;
+        }
+    }
+    SDL_GPUColorTargetInfo ct {};
+    ct.texture = target;
+    ct.load_op = SDL_GPU_LOADOP_CLEAR;
+    ct.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
+    ct.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
+    SDL_BindGPUGraphicsPipeline(rp, pipe);
+    SDL_GPUTextureSamplerBinding sb { src, linear };
+    SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
+    float p[4] = { static_cast<float>(w), static_cast<float>(h), bright, 0.0f };
+    SDL_PushGPUFragmentUniformData(cmd, 0, p, sizeof p);
+    SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(rp);
+    return true;
 }
 
 bool acquire_display(DisplayImage& out)

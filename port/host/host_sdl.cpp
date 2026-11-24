@@ -337,6 +337,46 @@ void present_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int w, int h)
         }
     }
     SDL_FRect dst = picture_rect((int)sw, (int)sh);
+    // "Ambient mode": where the picture doesn't fill the window (a 4:3 screen, a movie, a window of
+    // another shape), the frame shrunk to a few pixels (two filtered steps, a blur) and stretched
+    // dimly over the window behind it, rather than black bars (IMOQ_AMBIENT=0: black).
+    bool ambient = false;
+    static const bool ambient_on = [] {
+        const char* e = std::getenv("IMOQ_AMBIENT"); // IMOQ_AMBIENT=0: black bars where the picture doesn't fill the window, not its dimmed blur
+        return !(e && *e == '0');
+    }();
+    if (ambient_on && (dst.w < static_cast<float>(sw) - 2.0f || dst.h < static_cast<float>(sh) - 2.0f)) {
+        static SDL_GPUTexture* step[2];
+        static const int size[2][2] = { { 128, 72 }, { 16, 9 } };
+        for (int k = 0; k < 2; k++) {
+            if (!step[k]) {
+                SDL_GPUTextureCreateInfo ti {};
+                ti.type = SDL_GPU_TEXTURETYPE_2D;
+                ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+                ti.width = size[k][0];
+                ti.height = size[k][1];
+                ti.layer_count_or_depth = 1;
+                ti.num_levels = 1;
+                step[k] = SDL_CreateGPUTexture(g_gpu, &ti);
+            }
+        }
+        if (step[0] && step[1]) {
+            for (int k = 0; k < 2; k++) {
+                SDL_GPUBlitInfo sb {};
+                sb.source.texture = k == 0 ? tex : step[0];
+                sb.source.w = k == 0 ? (Uint32)w : (Uint32)size[0][0];
+                sb.source.h = k == 0 ? (Uint32)h : (Uint32)size[0][1];
+                sb.destination.texture = step[k];
+                sb.destination.w = (Uint32)size[k][0];
+                sb.destination.h = (Uint32)size[k][1];
+                sb.load_op = SDL_GPU_LOADOP_DONT_CARE;
+                sb.filter = SDL_GPU_FILTER_LINEAR;
+                SDL_BlitGPUTexture(cmd, &sb);
+            }
+            ambient = gs::gpu::draw_ambient(cmd, step[1], target, static_cast<int>(fmt), (int)sw, (int)sh, 0.45f);
+        }
+    }
     SDL_GPUBlitInfo bi {};
     bi.source.texture = tex;
     bi.source.w = (Uint32)w;
@@ -346,7 +386,7 @@ void present_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int w, int h)
     bi.destination.y = (Uint32)dst.y;
     bi.destination.w = (Uint32)dst.w;
     bi.destination.h = (Uint32)dst.h;
-    bi.load_op = SDL_GPU_LOADOP_CLEAR; // (the bars black)
+    bi.load_op = ambient ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR; // (the bars black, or the ambient background)
     bi.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
     bi.filter = filtered(w, h) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
     SDL_BlitGPUTexture(cmd, &bi);

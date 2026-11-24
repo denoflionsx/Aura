@@ -308,7 +308,7 @@ if(IMOQ_GPU)
     file(MAKE_DIRECTORY "${IMOQ_SHADER_OUT}")
     set(IMOQ_SHADER_HEADERS)
     # port/ps2/shaders/<name>.<stage> -> generated/shaders/<name>_<stage>.h, array k<Name>_<stage>
-    foreach(shader gs.vert gs.frag fullscreen.vert depth_from_color.frag color_from_depth.frag display.frag)
+    foreach(shader gs.vert gs.frag fullscreen.vert depth_from_color.frag color_from_depth.frag display.frag ambient.frag)
         string(REPLACE "." "_" base "${shader}")
         string(SUBSTRING "${base}" 0 1 first)
         string(TOUPPER "${first}" first)

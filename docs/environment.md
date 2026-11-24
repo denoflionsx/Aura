@@ -206,6 +206,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 
 | Variable | Read in | Notes |
 | --- | --- | --- |
+| `IMOQ_AMBIENT` | `port/host/host_sdl.cpp` | IMOQ_AMBIENT=0: black bars where the picture doesn't fill the window, not its dimmed blur |
 | `IMOQ_CAMERA_CHECK` | `port/ps2/gs.cpp` | IMOQ_CAMERA_CHECK=1: the camera's matrices rebuilt at both ends against the frames' own, logged |
 | `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's (see modernization.md) |
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |

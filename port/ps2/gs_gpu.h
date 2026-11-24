@@ -17,6 +17,7 @@
 
 struct SDL_GPUDevice;
 struct SDL_GPUTexture;
+struct SDL_GPUCommandBuffer;
 
 namespace gs::gpu {
 
@@ -173,6 +174,10 @@ SDL_GPUDevice* device();
 void set_presenting(bool on);
 // Held by the host while it records and submits its own command buffers.
 std::recursive_mutex& record_lock();
+// The host's "ambient mode" (port/host/host_sdl.cpp): `src` (a tiny copy of the frame) stretched
+// over the whole `target` (w x h, in `fmt`: the swapchain's), filtered and dimmed by `bright`, as
+// a render pass of `cmd` that clears it. False when it can't (no pipeline): the bars stay black.
+bool draw_ambient(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* src, SDL_GPUTexture* target, int fmt, int w, int h, float bright); // (fmt: an SDL_GPUTextureFormat)
 struct DisplayImage {
     SDL_GPUTexture* tex = nullptr;
     int w = 0, h = 0;
