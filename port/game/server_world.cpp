@@ -103,6 +103,7 @@ struct Proxy {
     float regen;         // what unexplained gains it may still take (judge)
     Note last;           // their conditions as they last reported them (judge_cond)
     unsigned long long cond_sent; // which conditions last sent to them, and when (frames)
+    bool cond_known;     // their conditions as they came taken (judge_cond): none sent them before
     int cond_sent_at;
 };
 Proxy g_proxy[kProxies];
@@ -233,6 +234,16 @@ int judge(Proxy& p, int amount, int kind, int most)
 // The conditions the server takes from a player's report n (see the top), put on their proxy.
 void judge_cond(Proxy& p, const Note& n, int claims)
 {
+    if (!p.cond_known) {
+        // Their conditions as they come (from another of the hub's instances, or the town), their own
+        // word this once, as their HP is: the buffs and ailments they had keep (a speed charm used
+        // before a loading zone lasted only until the new place's server said otherwise).
+        PC_CondPut(p.c, &n, "as they came");
+        p.last = n;
+        p.cond_known = true;
+        ps2_log("[server] %s's conditions as they came: %016llx", p.name, PC_CondSig(&n));
+        return;
+    }
     Note now, j;
     PC_CondRead(p.c, &now);
     j = now;
@@ -567,6 +578,7 @@ void make(int i, const imoq_remote& r)
     memset(&p.last, 0, sizeof p.last);
     p.cond_sent = ~0ull;
     p.cond_sent_at = 0;
+    p.cond_known = false;
     c->HP = (short)p.hp;
     c->SP = c->maxSP;
     ps2_log("[server] %s is here: a proxy (level %d, class %d, HP %d)", p.name, p.param.base.level, p.param.job, c->maxHP);
@@ -634,7 +646,7 @@ void proxies()
         Note note; // their conditions as the server keeps them
         PC_CondRead(c, &note);
         unsigned long long sig = PC_CondSig(&note);
-        if (PC_CondSize() == (int)sizeof note && (sig != p.cond_sent || g_frame - p.cond_sent_at >= 30)) {
+        if (PC_CondSize() == (int)sizeof note && p.cond_known && (sig != p.cond_sent || g_frame - p.cond_sent_at >= 30)) { // (none before theirs came: judge_cond)
             imoq_cond_send(p.peer, &note, sizeof note);
             p.cond_sent = sig;
             p.cond_sent_at = g_frame;
