@@ -480,7 +480,11 @@ float ui_scale_wanted()
     if (!g_sdl_window || !SDL_GetWindowSizeInPixels(g_sdl_window, &w, &h) || h <= 0) {
         return 1.0f;
     }
-    return std::clamp(std::round(h / 720.0f * 4.0f) / 4.0f, 1.0f, 4.0f);
+    // The larger of the window's height over 720 and the screen's own scale (Windows' display
+    // scaling, a high-DPI screen's), so a small window on such a screen is readable too.
+    float dpi = SDL_GetWindowDisplayScale(g_sdl_window);
+    float s = std::max(h / 720.0f, dpi > 0.0f ? dpi : 1.0f);
+    return std::clamp(std::round(s * 4.0f) / 4.0f, 1.0f, 4.0f);
 }
 
 // The font made again at the scale's size (the default font scaled by drawing would blur) and the

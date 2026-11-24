@@ -19,8 +19,8 @@ void shutdown();
 // A window or the menu is open: the mouse pointer is the overlay's (not the game camera's).
 bool wants_pointer();
 
-// The windows' scale: the window's height in pixels over 720 (1080p 1.5, 1440p 2), in quarters, 1
-// at least; IMOQ_UI_SCALE (--ui-scale) instead. Fonts and the style follow it; sizes code gives in
+// The windows' scale: the window's height in pixels over 720 (1080p 1.5, 1440p 2) or the screen's
+// own scale (display scaling, high DPI), the larger, in quarters, 1 at least; IMOQ_UI_SCALE (--ui-scale) instead. Fonts and the style follow it; sizes code gives in
 // pixels go through px().
 float ui_scale();
 inline float px(float v)
