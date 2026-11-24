@@ -6099,6 +6099,18 @@ bool queue_gpu_display(bool hold, bool interp)
     if (!dc.on[0] && !dc.on[1]) {
         return false;
     }
+    // The game's anti-flicker filter: both circuits show the same buffer a line apart, blended, which
+    // on a TV evens out interlaced flicker and on a monitor blurs every frame vertically. Shown as
+    // circuit 2 alone unless asked for (--anti-flicker, IMOQ_ANTI_FLICKER=1); deterministic runs keep
+    // it (the harness's reference frames have it).
+    static const bool keep_blend = [] {
+        const char* e = std::getenv("IMOQ_ANTI_FLICKER"); // IMOQ_ANTI_FLICKER=1: the game's anti-flicker blend of the two circuits kept (sharper without)
+        return e && *e == '1';
+    }();
+    if (dc.on[0] && dc.on[1] && at[1] == at[2] && !keep_blend && !ps2::deterministic() && c1.dx == c2.dx && std::abs(static_cast<int>(c1.dy) - static_cast<int>(c2.dy)) <= 2 * c1.magv
+        && std::abs(dc.oy[0] - dc.oy[1]) <= 1 && dc.ox[0] == dc.ox[1]) {
+        dc.on[0] = false;
+    }
     const Circuit& main = dc.on[1] ? c2 : c1;
     dc.w = main.w;
     dc.h = main.h;

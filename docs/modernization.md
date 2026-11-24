@@ -489,6 +489,16 @@ before going on with the whole conversion.
       chapter 1 run's report (the user's, 2026-11-23) found no kind of read the scenarios lack, and
       no VU1 program on the microcode. The event: no page read back at all (96); the same state
       and screenshots as the reference's, and the harness's three the same.
+   *Sharpness and memory (2026-11-23, from players' reports):* the GPU renderer looked fuzzy beside
+   the older default (paraLLEl-GS, 4x super-sampling: a 1024x896 picture) for two reasons: it
+   defaulted to 1x (512x448 stretched to the window), and it shows the game's anti-flicker filter
+   (both display circuits on one buffer a line apart, blended: a vertical blur). The default is 2x
+   now, and that blend is shown as circuit 2 alone unless `--anti-flicker` asks for it
+   (deterministic runs keep it, and the harness pins `--gpu-scale 1`). The process grew by
+   gigabytes in play while the renderer's resources stayed flat (testers' logs with the `[mem]`
+   line): presented frames weren't waited for, so a GPU behind the game let them pile up, each
+   holding a copy of an upload buffer that only grew; now at most three frames are in flight, the
+   shared upload buffer stays small and larger uploads get buffers of their own.
    4. (For milestone 9, after the renderer: not needed by it.) The native programs' inputs as
       records: skinned models (mc03), effects (DrawEff) and shadows built from the game's data
       rather than from VIF unpacks into VU1 memory.

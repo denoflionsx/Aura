@@ -53,7 +53,8 @@ def run_one(name, exe, iso, memcard, out, extra_env, opts):
     env.update(extra_env)
     source = ["--base", os.path.abspath(opts["base"])] if opts.get("base") else ["--iso", os.path.abspath(iso), "--from-iso"]
     source += ["--mods", os.path.abspath(opts["mods"])] if opts.get("mods") else ["--no-mods"]
-    cmd = [os.path.abspath(exe)] + source + ["--gs-backend", opts["backend"], "--deterministic", "--trace",
+    # (--gpu-scale 1: the GPU renderer at the PS2's resolution, as the reference frames are)
+    cmd = [os.path.abspath(exe)] + source + ["--gs-backend", opts["backend"], "--gpu-scale", "1", "--deterministic", "--trace",
            os.path.join(d, "trace.txt"), "--frames", str(frames)] + args
     with open(os.path.join(d, "run.log"), "w") as log:
         code = subprocess.call(cmd, cwd=d, env=env, stdout=log, stderr=subprocess.STDOUT)

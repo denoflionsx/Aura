@@ -8,6 +8,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 
 | Variable | Read in | Notes |
 | --- | --- | --- |
+| `IMOQ_ANTI_FLICKER` | `port/ps2/gs.cpp` | `--anti-flicker` |
 | `IMOQ_ASSETS` | `port/main.cpp` | `--assets` (see modernization.md) |
 | `IMOQ_AUTO_TEXT` | `port/game/debug_tools.cpp` | `--debug-auto-text` |
 | `IMOQ_COOP` | `port/game/coop.cpp`, `port/ps2/display_opts.cpp` | `--coop` (see building.md) |

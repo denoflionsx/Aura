@@ -108,7 +108,7 @@ void usage(const char* exe)
         "  --gs-backend NAME  parallel (default: paraLLEl-GS on Vulkan), builtin, or gpu (the SDL_GPU\n"
         "                 renderer in progress, docs/modernization.md) ($IMOQ_GS_BACKEND)\n"
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
-        "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4 ($IMOQ_GPU_SCALE)\n"
+        "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4 (default 2; $IMOQ_GPU_SCALE)\n"
         "  --assets DIR   files read in place of the disc's: DIR/DATA/<section>/<name> an entry of\n"
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
@@ -125,6 +125,8 @@ void usage(const char* exe)
         "  --import-saves FILE copy the game's saves from a PCSX2 memory card (.ps2), a .psu or a\n"
         "                      folder into memcard/ (the saves there are kept in memcard-backup/) and exit\n"
         "  --export-saves FILE write the game's saves as a .psu (PCSX2's memory card manager imports it) and exit\n"
+        "  --anti-flicker with --gs-backend gpu: keep the game's anti-flicker filter (its two display circuits\n"
+        "                 blended a line apart: softer, as on a TV) ($IMOQ_ANTI_FLICKER)\n"
         "  --gpu-report   with --gs-backend gpu: logs the first few of each kind of read the renderer still\n"
         "                 makes from emulated GS memory, for testers' reports ($IMOQ_FALLBACK_LOG)\n"
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
@@ -300,6 +302,14 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
             (a == "--assets" ? args.assets : args.extract_data) = v;
+        }
+        else if (a == "--anti-flicker") {
+            // Read by gs.cpp (queue_gpu_display): the game's blend of its two display circuits kept.
+#ifdef _WIN32
+            _putenv_s("IMOQ_ANTI_FLICKER", "1");
+#else
+            setenv("IMOQ_ANTI_FLICKER", "1", 1);
+#endif
         }
         else if (a == "--gpu-report") {
             // Read by gs.cpp (note_fallback): the renderer's reads of emulated GS memory, logged.
