@@ -4006,7 +4006,6 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
     ccModel_MaterialPacket* mat;
     PcVkStaticMeshPacket* pk;
     ccTexChunk* texChunk;
-    ccClutChunk* clutChunk;
 
     *full = 0;
     if (!PC_VkActive() || (param->type & 6) || !param->vertexData || !param->normalData) {
@@ -4030,9 +4029,6 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
     pk->mesh.cameraId = (unsigned long long)(upointer)param->view;
     pk->mesh.meshKey = (unsigned long long)(upointer)mm;
     texChunk = (param->type & 0x400) ? 0 : param->material->tex.GetTexChunk();
-    clutChunk = texChunk ? param->material->tex.clutChunk : 0;
-    pk->mesh.texKey = (unsigned long long)(upointer)texChunk;
-    pk->mesh.clutKey = (unsigned long long)(upointer)clutChunk;
     sceVu0CopyMatrix(pk->mesh.localWorld, *param->local_world);
     sceVu0CopyMatrix(pk->mesh.worldView, param->view->world_view);
     sceVu0CopyMatrix(pk->mesh.viewScreen, param->view->view_screen);
@@ -4568,8 +4564,6 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
             pk->mesh.meshKey = (unsigned long long)(upointer)mmat[i].csBoneData;
             ccTexChunk* tc = matNow->tex.GetTexChunk();
             ccClutChunk* cc = tc ? matNow->tex.clutChunk : 0;
-            pk->mesh.texKey = (unsigned long long)(upointer)tc;
-            pk->mesh.clutKey = (unsigned long long)(upointer)cc;
             sceVu0CopyMatrix(pk->mesh.localWorld, *param->local_world);
             sceVu0CopyMatrix(pk->mesh.worldView, param->view->world_view);
             sceVu0CopyMatrix(pk->mesh.viewScreen, param->view->view_screen);
