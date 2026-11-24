@@ -45,7 +45,8 @@ std::string g_title, g_title_shown;
 long g_frame = 0;
 bool g_in_status = false;
 float g_display_hz = 60.0f;
-std::chrono::steady_clock::time_point g_last_present;
+std::chrono::steady_clock::time_point g_next_present;
+std::chrono::nanoseconds g_present_dur { std::chrono::milliseconds(1) };
 
 void update_title()
 {
@@ -281,14 +282,25 @@ void present(const uint32_t* pixels, int width, int height)
     SDL_RenderPresent(g_renderer);
 }
 
-bool present_display()
-{
 #ifdef IMOQ_VULKAN
-    if (!g_vk || !g_vk->valid()) return false;
-    update_display_rate();
-    update_title();
-    g_last_present = std::chrono::steady_clock::now();
+namespace {
 
+float target_present_hz(const RenderSettings& s)
+{
+    if (!s.interpolation) return (s.fps_cap > 0 && s.fps_cap < 60) ? static_cast<float>(s.fps_cap) : 60.0f;
+    if (s.fps_cap > 0) return s.vsync ? std::min(g_display_hz, static_cast<float>(s.fps_cap)) : static_cast<float>(s.fps_cap);
+    return g_display_hz;
+}
+
+void advance_present_schedule(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::time_point after, std::chrono::nanoseconds period)
+{
+    if (g_next_present == std::chrono::steady_clock::time_point{} || now - g_next_present > period) g_next_present = now + period;
+    else g_next_present += period;
+    if (g_next_present < after) g_next_present = after + period;
+}
+
+bool render_vk_frame(const RenderSettings& s, std::chrono::steady_clock::time_point now)
+{
     int pw = 0, ph = 0; SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
     if (pw <= 0 || ph <= 0) return true;
 
@@ -296,10 +308,9 @@ bool present_display()
     if (!pair.curr) return false;
 
     float alpha = 1.0f;
-    RenderSettings s = settings::get();
     if (s.interpolation && pair.prev && pair.curr_time > pair.prev_time) {
         double tick = std::clamp(std::chrono::duration<double>(pair.curr_time - pair.prev_time).count(), 1.0 / 65.0, 1.0 / 15.0);
-        alpha = static_cast<float>(std::clamp(std::chrono::duration<double>(g_last_present - pair.curr_time).count() / tick, 0.0, 1.0));
+        alpha = static_cast<float>(std::clamp(std::chrono::duration<double>(now - pair.curr_time).count() / tick, 0.0, 1.0));
     }
 
     overlay::frame();
@@ -309,6 +320,36 @@ bool present_display()
             ps2::fixed_aspect_now(), 4.0f / 3.0f, [](VkCommandBuffer c) { overlay::render_vulkan(c); })) {
         g_frame++;
     }
+    auto dur = std::min<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - now, std::chrono::milliseconds(16));
+    g_present_dur = (dur > g_present_dur) ? dur : (g_present_dur * 7 + dur) / 8;
+    return true;
+}
+
+} // namespace
+#endif
+
+bool present_display()
+{
+#ifdef IMOQ_VULKAN
+    if (!g_vk || !g_vk->valid()) return false;
+    update_display_rate();
+    update_title();
+
+    RenderSettings s = settings::get();
+    float hz = target_present_hz(s);
+    auto now = std::chrono::steady_clock::now();
+    if (hz >= 59.5f && hz <= 60.5f) {
+        g_next_present = {};
+        return render_vk_frame(s, now);
+    }
+
+    auto period = std::chrono::nanoseconds(static_cast<int64_t>(1e9 / hz));
+    if (g_next_present > now + period) g_next_present = now + period;
+    auto early_tol = (hz < 59.5f) ? std::chrono::milliseconds(2) : std::chrono::milliseconds(0);
+    if (g_next_present != std::chrono::steady_clock::time_point{} && now + early_tol < g_next_present) return true;
+
+    if (!render_vk_frame(s, now)) return false;
+    advance_present_schedule(now, std::chrono::steady_clock::now(), period);
     return true;
 #else
     return false;
@@ -318,14 +359,24 @@ bool present_display()
 void present_until(std::chrono::steady_clock::time_point deadline)
 {
 #ifdef IMOQ_VULKAN
-    RenderSettings s = settings::get();
-    float hz = (s.fps_cap > 0) ? std::min(g_display_hz, static_cast<float>(s.fps_cap)) : g_display_hz;
-    if (g_vk && g_vk->valid() && !ps2::movie_active() && s.interpolation && hz >= 62.0f) {
-        auto period = std::chrono::nanoseconds(static_cast<int64_t>(1e9 / hz));
-        for (auto at = g_last_present + period; at + std::chrono::microseconds(600) < deadline; at = g_last_present + period) {
-            std::this_thread::sleep_until(at);
-            SDL_PumpEvents();
-            present_display();
+    if (g_vk && g_vk->valid() && !ps2::movie_active()) {
+        RenderSettings s = settings::get();
+        float hz = target_present_hz(s);
+        if (hz > 60.5f && g_next_present != std::chrono::steady_clock::time_point{}) {
+            auto period = std::chrono::nanoseconds(static_cast<int64_t>(1e9 / hz));
+            bool is_fifo = g_vk->swapchain().present_mode() == VK_PRESENT_MODE_FIFO_KHR
+                || g_vk->swapchain().present_mode() == VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+            std::chrono::nanoseconds min_margin = is_fifo ? std::chrono::milliseconds(3) : std::chrono::milliseconds(2);
+            for (;;) {
+                auto margin = std::max(min_margin, g_present_dur + std::chrono::milliseconds(1));
+                if (g_next_present + margin >= deadline) break;
+                std::this_thread::sleep_until(g_next_present);
+                SDL_PumpEvents();
+                auto now = std::chrono::steady_clock::now();
+                if (now + margin >= deadline) break;
+                if (!render_vk_frame(s, now)) break;
+                advance_present_schedule(now, std::chrono::steady_clock::now(), period);
+            }
         }
     }
 #endif

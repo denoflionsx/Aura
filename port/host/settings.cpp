@@ -36,7 +36,7 @@ void sanitize(RenderSettings& s)
     s.ambient_blur = std::clamp(s.ambient_blur, 0.25f, 2.0f);
     ce(s.upscale_filter, 2);
     ce(s.texture_filter, 3);
-    if (s.msaa_samples != 1 && s.msaa_samples != 2 && s.msaa_samples != 4) s.msaa_samples = 4;
+    if (s.msaa_samples != 1 && s.msaa_samples != 2 && s.msaa_samples != 4) s.msaa_samples = 1;
     ce(s.dof_mode, 2);
     ce(s.shadow_mode, 3);
     s.fps_cap = std::clamp(s.fps_cap, 0, 480);

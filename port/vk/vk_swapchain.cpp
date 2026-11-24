@@ -82,10 +82,12 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
     vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &mc, modes.data());
     auto has_mode = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
     vsync_ = vsync;
+    // Prefer MAILBOX for VSync: tear-free without blocking the 60 Hz EE vblank loop.
     present_mode_ = vsync
-        ? (has_mode(VK_PRESENT_MODE_FIFO_RELAXED_KHR) ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR)
-        : (has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR
-           : has_mode(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR);
+        ? (has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR
+           : has_mode(VK_PRESENT_MODE_FIFO_RELAXED_KHR) ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR)
+        : (has_mode(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR
+           : has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR);
 
     uint32_t img_count = std::max(caps.minImageCount + 1, 3u);
     if (caps.maxImageCount > 0) img_count = std::min(img_count, caps.maxImageCount);

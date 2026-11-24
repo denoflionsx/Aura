@@ -24,7 +24,7 @@ struct RenderSettings {
     UpscaleFilter upscale_filter = UpscaleFilter::SharpBilinear;
 
     TextureFilterMode texture_filter = TextureFilterMode::Modern16xAF;
-    int msaa_samples = 4;
+    int msaa_samples = 1;
     DofMode dof_mode = DofMode::Modern;
     ShadowMode shadow_mode = ShadowMode::FullResSoft;
     bool ps2_anti_flicker = false;

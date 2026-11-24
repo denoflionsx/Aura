@@ -393,7 +393,7 @@ void draw_graphics_window()
     enum_combo("Texture Filtering", s.texture_filter, tf_names, 4);
     {
         int ms = (s.msaa_samples >= 4) ? 2 : (s.msaa_samples >= 2) ? 1 : 0;
-        const char* ms_names[] = { "Off (Classic)", "2x MSAA", "4x MSAA (Recommended)" };
+        const char* ms_names[] = { "Off", "2x MSAA", "4x MSAA" };
         if (ImGui::Combo("Anti-Aliasing (MSAA)", &ms, ms_names, 3)) { s.msaa_samples = (ms == 2) ? 4 : (ms == 1) ? 2 : 1; changed = true; }
     }
     const char* dm_names[] = { "Modern (Half-Res CoC Bokeh)", "Classic PS2 Approximation", "Off" };
