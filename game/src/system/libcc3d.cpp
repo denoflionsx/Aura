@@ -3940,6 +3940,15 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
     pk->call[0] = (void*)PC_RenderStaticMesh;
     pk->call[1] = &pk->mesh;
     sceVu0CopyMatrix(pk->mesh.localScreen, mx->d0.localScreen);
+    { // (what localScreen is made of, ccSetMatrixPacket: for interpolated frames, pc_render.h)
+        sceVu0FMATRIX scale;
+        sceVu0UnitMatrix(scale);
+        scale[0][0] = scale[1][1] = scale[2][2] = param->vertexScale;
+        sceVu0MulMatrix(pk->mesh.localWorld, *param->local_world, scale);
+        sceVu0CopyMatrix(pk->mesh.worldView, param->layer->view->world_view);
+        sceVu0CopyMatrix(pk->mesh.viewScreen, param->layer->view->view_screen);
+        pk->mesh.camera = 1;
+    }
     pk->mesh.fog[0] = mx->d0.fogMin;
     pk->mesh.fog[1] = mx->d0.fogMax;
     pk->mesh.fog[2] = mx->d0.fogB;

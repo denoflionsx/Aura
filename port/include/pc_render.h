@@ -29,6 +29,13 @@ typedef struct PcStaticMesh {
     const signed char* normal;       // ccModelDmaNormal: x, y, z (lit), and s, the strip flag (ADC)
     const unsigned char* color;      // ccModelDmaColor (unlit, unless type 0x200)
     const unsigned short* st;        // ccModelDmaST (unless type 0x400)
+    // What localScreen is made of (localScreen = viewScreen x worldView x localWorld), for
+    // interpolated frames to move the camera rather than blend each mesh's matrix (milestone 4):
+    float localWorld[4][4]; // the mesh's placement (its local_world times its vertex scale)
+    float worldView[4][4];  // the view's camera (ccView::world_view)
+    float viewScreen[4][4]; // and projection (ccView::view_screen)
+    unsigned int camera;    // 1: the three are set
+    unsigned int pad2[3];
 } PcStaticMesh;
 
 void PC_RenderStaticMesh(void* mesh); // the executor (a native-call packet's function)

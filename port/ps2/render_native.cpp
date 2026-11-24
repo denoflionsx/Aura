@@ -3480,6 +3480,8 @@ struct RecSeen {
     bool used = false;
     unsigned int clip = 0;
     unsigned int ord = 0; // the how-manyth draw of these vertices in its frame
+    bool camera = false;  // what mat is made of (PcStaticMesh::camera):
+    float lw[4][4], wv[4][4], vs[4][4];
 };
 std::vector<RecSeen> g_rec_prev, g_rec_cur;
 std::unordered_map<const void*, unsigned int> g_rec_count; // this frame's draws so far, by vertices
@@ -3564,6 +3566,12 @@ extern "C" void PC_RenderStaticMesh(void* p)
     RecSeen seen { m.vertex, m.vertexNum, {}, false, m.clip };
     std::memcpy(seen.mat, m.localScreen, sizeof seen.mat);
     seen.ord = g_rec_count[m.vertex]++;
+    seen.camera = m.camera != 0;
+    if (seen.camera) {
+        std::memcpy(seen.lw, m.localWorld, sizeof seen.lw);
+        std::memcpy(seen.wv, m.worldView, sizeof seen.wv);
+        std::memcpy(seen.vs, m.viewScreen, sizeof seen.vs);
+    }
     g_rec_cur.push_back(seen);
     // Its partner in the frame before. The game draws the same models in the same order each
     // frame, so first the draw of the same vertices that came as many draws in (copies of one
@@ -3593,7 +3601,23 @@ extern "C" void PC_RenderStaticMesh(void* p)
         }
         return most;
     };
+    // A mesh that stayed where it was in the world (a town's walls and floors, near or far): the
+    // draw of the same vertices with the same placement, exactly. The frames between then move the
+    // camera (gs.cpp: hmesh_draw), so a near wall turns with it instead of swinging across the view.
+    if (seen.camera) {
+        for (RecSeen& r : g_rec_prev) {
+            if (r.vertex == m.vertex && r.n == m.vertexNum && !r.used && r.camera && std::memcmp(r.lw, seen.lw, sizeof r.lw) == 0) {
+                best = &r;
+                if (r.ord == seen.ord) {
+                    break; // (the same draw, of copies placed alike)
+                }
+            }
+        }
+    }
     for (RecSeen& r : g_rec_prev) {
+        if (best) {
+            break;
+        }
         if (r.vertex != m.vertex || r.n != m.vertexNum || r.used || r.ord != seen.ord) {
             continue;
         }
@@ -3669,6 +3693,15 @@ extern "C" void PC_RenderStaticMesh(void* p)
     gs::HMeshHead head {};
     std::memcpy(head.prev, best->mat, sizeof head.prev);
     std::memcpy(head.cur, m.localScreen, sizeof head.cur);
+    if (best->camera && seen.camera) {
+        head.camera = 1;
+        std::memcpy(head.lw[0], best->lw, sizeof head.lw[0]);
+        std::memcpy(head.lw[1], seen.lw, sizeof head.lw[1]);
+        std::memcpy(head.wv[0], best->wv, sizeof head.wv[0]);
+        std::memcpy(head.wv[1], seen.wv, sizeof head.wv[1]);
+        std::memcpy(head.vs[0], best->vs, sizeof head.vs[0]);
+        std::memcpy(head.vs[1], seen.vs, sizeof head.vs[1]);
+    }
     std::memcpy(head.fog, m.fog, sizeof head.fog);
     head.prim = static_cast<int64_t>((m.primTag >> 15) & 0x7ff);
     head.n = m.vertexNum;

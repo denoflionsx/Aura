@@ -4419,7 +4419,9 @@ struct Interp {
     std::vector<DirectVertex> tmp;
     uint64_t frames = 0, strips = 0, matched = 0;
     int fields = 0; // the fields the pending frame took
-    uint64_t still = 0, late = 0;
+    uint64_t still = 0, late = 0, cuts = 0;
+    bool cut = false, cut_checked = false; // this frame's camera jumped (camera_cut): no frame between
+    double cam_move = 0;                    // how far the camera moves a frame, on average
     uint64_t prof[16] = {}, prof_n[16] = {}; // (IMOQ_INTERP_PROFILE: replay time by command)
     std::unordered_set<uint32_t> alt_tags; // records this frame has strips between for (Cmd::ALT)
     std::vector<Ctx> ctxs;          // cur's strips' contexts and states (interp_keep_state)
@@ -4574,6 +4576,7 @@ void interp_abandon()
     }
     g_ip.recording = false;
     g_ip.have_start = false;
+    g_ip.cut = g_ip.cut_checked = false;
     g_ip.cur.clear();
     g_ip.ctxs.clear();
     g_ip.states.clear();
@@ -4765,7 +4768,11 @@ void interp_finish()
                 moved = a[j].x != b[j].x || a[j].y != b[j].y || a[j].z != b[j].z;
             }
         }
-        if (!moved) {
+        if (moved && g_ip.cut) {
+            moved = false; // (the camera jumped: anything between would pass through what it jumped round)
+            g_ip.cuts++;
+        }
+        else if (!moved) {
             g_ip.still++;
         }
         else if (gpu::display_behind()) {
@@ -4876,10 +4883,10 @@ void interp_finish()
         }
         end.load();
         if (++g_ip.frames % 60 == 0) {
-            ps2_log("[interp] %llu frames; strips matched %.1f%%; of the last 60, %llu still and %llu late (not drawn)", static_cast<unsigned long long>(g_ip.frames),
+            ps2_log("[interp] %llu frames; strips matched %.1f%%; of the last 60, %llu still, %llu late and %llu camera cuts (not drawn)", static_cast<unsigned long long>(g_ip.frames),
                 100.0 * static_cast<double>(g_ip.matched) / static_cast<double>(std::max<uint64_t>(1, g_ip.strips)), static_cast<unsigned long long>(g_ip.still),
-                static_cast<unsigned long long>(g_ip.late));
-            g_ip.matched = g_ip.strips = g_ip.still = g_ip.late = 0;
+                static_cast<unsigned long long>(g_ip.late), static_cast<unsigned long long>(g_ip.cuts));
+            g_ip.matched = g_ip.strips = g_ip.still = g_ip.late = g_ip.cuts = 0;
         }
     }
     std::swap(g_ip.prev, g_ip.cur);
@@ -4887,6 +4894,7 @@ void interp_finish()
     g_ip.ctxs.clear();
     g_ip.states.clear();
     g_ip.alt_tags.clear();
+    g_ip.cut = g_ip.cut_checked = false;
     interp_recycle();
     gpu::set_show_time(g_ip.between ? g_ip.base_ns + g_ip.slot_ns * g_ip.between : 0);
     gpu::publish_display();
@@ -4900,6 +4908,155 @@ void interp_finish()
 // A static mesh at fraction t between the frame before and this one (Cmd::HMESH): the matrices
 // blended, each vertex transformed, the strip's triangles clipped at the near plane (in clip
 // space, so ST, Q and colour stay perspective-correct), divided, and drawn as triangles.
+// A frame's first static mesh with its camera (Cmd::HMESH, recorded): whether the camera jumped
+// from the frame before (the game's camera snapping round a wall, a cut): turned more than 45
+// degrees, or moved more than 100 and four times what it moves a frame on average. Any frame
+// between would show a camera passing through what it jumped round (a pillar filling the view),
+// so none is drawn for it.
+void camera_cut(const ParseCmd& c)
+{
+    const size_t hq = sizeof(HMeshHead) / 16;
+    if (c.data.size() < hq * 2) {
+        return;
+    }
+    HMeshHead h;
+    std::memcpy(&h, c.data.data(), sizeof h);
+    if (h.skinned || !h.camera) {
+        return;
+    }
+    g_ip.cut_checked = true;
+    double c0[3] = {}, c1[3] = {}, cosang = 0;
+    for (int k = 0; k < 3; k++) {
+        for (int j = 0; j < 3; j++) {
+            c0[k] -= h.wv[0][k][j] * h.wv[0][3][j];
+            c1[k] -= h.wv[1][k][j] * h.wv[1][3][j];
+        }
+    }
+    // (the angle between the view directions: the third rows, R[2][*] = wv[*][2])
+    for (int j = 0; j < 3; j++) {
+        cosang += static_cast<double>(h.wv[0][j][2]) * h.wv[1][j][2];
+    }
+    double move = std::sqrt((c1[0] - c0[0]) * (c1[0] - c0[0]) + (c1[1] - c0[1]) * (c1[1] - c0[1]) + (c1[2] - c0[2]) * (c1[2] - c0[2]));
+    bool turned = cosang < 0.7071;
+    bool jumped = move > 100.0 && move > 4.0 * std::max(g_ip.cam_move, 1.0);
+    g_ip.cut = turned || jumped;
+    if (!g_ip.cut) {
+        g_ip.cam_move = g_ip.cam_move * 0.9 + move * 0.1;
+    }
+}
+
+// A static mesh's matrix at fraction t between two frames, from what it's made of (HMeshHead:
+// localScreen = viewScreen x worldView x localWorld, matrices of column vectors: m[i] the i-th
+// column). Blending each mesh's whole matrix moves its points along straight lines in clip space,
+// which for a camera that turns is right only far from it: near meshes swung across the view, or
+// (left unblended) opened gaps against their blended neighbours. The camera is moved instead: its
+// rotation by quaternion, its place in the world along a line; the projection and the placement
+// blended. False when the camera matrices aren't rotations (left to the blend).
+bool camera_between(const HMeshHead& h, float t, float (&out)[4][4])
+{
+    auto mul = [](const float (&a)[4][4], const float (&b)[4][4], float (&o)[4][4]) { // o = a x b
+        float r[4][4];
+        for (int i = 0; i < 4; i++) {
+            for (int k = 0; k < 4; k++) {
+                r[i][k] = a[0][k] * b[i][0] + a[1][k] * b[i][1] + a[2][k] * b[i][2] + a[3][k] * b[i][3];
+            }
+        }
+        std::memcpy(o, r, sizeof r);
+    };
+    struct Q {
+        double w, x, y, z;
+    };
+    // R[row][col] = wv[col][row] (column vectors); a rotation's quaternion, its camera position
+    // C = -R^T T (T = wv[3]).
+    auto quat_of = [](const float (&m)[4][4], Q& q) {
+        double r00 = m[0][0], r11 = m[1][1], r22 = m[2][2];
+        double r01 = m[1][0], r10 = m[0][1], r02 = m[2][0], r20 = m[0][2], r12 = m[2][1], r21 = m[1][2];
+        double tr = r00 + r11 + r22;
+        if (tr > 0) {
+            double s = std::sqrt(tr + 1.0) * 2;
+            q = { 0.25 * s, (r21 - r12) / s, (r02 - r20) / s, (r10 - r01) / s };
+        }
+        else if (r00 > r11 && r00 > r22) {
+            double s = std::sqrt(1.0 + r00 - r11 - r22) * 2;
+            q = { (r21 - r12) / s, 0.25 * s, (r01 + r10) / s, (r02 + r20) / s };
+        }
+        else if (r11 > r22) {
+            double s = std::sqrt(1.0 + r11 - r00 - r22) * 2;
+            q = { (r02 - r20) / s, (r01 + r10) / s, 0.25 * s, (r12 + r21) / s };
+        }
+        else {
+            double s = std::sqrt(1.0 + r22 - r00 - r11) * 2;
+            q = { (r10 - r01) / s, (r02 + r20) / s, (r12 + r21) / s, 0.25 * s };
+        }
+        double n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+        if (!(n > 1e-9)) {
+            return false;
+        }
+        q = { q.w / n, q.x / n, q.y / n, q.z / n };
+        return true;
+    };
+    auto rotation = [](const float (&m)[4][4]) { // orthonormal, no mirror, within a little
+        double det = m[0][0] * (m[1][1] * m[2][2] - m[2][1] * m[1][2]) - m[1][0] * (m[0][1] * m[2][2] - m[2][1] * m[0][2]) + m[2][0] * (m[0][1] * m[1][2] - m[1][1] * m[0][2]);
+        return std::fabs(det - 1.0) < 0.02 && std::fabs(m[0][3]) < 1e-4 && std::fabs(m[1][3]) < 1e-4 && std::fabs(m[2][3]) < 1e-4;
+    };
+    if (!rotation(h.wv[0]) || !rotation(h.wv[1])) {
+        return false;
+    }
+    Q q0, q1;
+    if (!quat_of(h.wv[0], q0) || !quat_of(h.wv[1], q1)) {
+        return false;
+    }
+    double dot = q0.w * q1.w + q0.x * q1.x + q0.y * q1.y + q0.z * q1.z;
+    if (dot < 0) {
+        q1 = { -q1.w, -q1.x, -q1.y, -q1.z };
+        dot = -dot;
+    }
+    double a = 1.0 - t, b = t;
+    if (dot < 0.9995) {
+        double th = std::acos(std::min(dot, 1.0)), sn = std::sin(th);
+        a = std::sin((1.0 - t) * th) / sn;
+        b = std::sin(t * th) / sn;
+    }
+    Q q = { a * q0.w + b * q1.w, a * q0.x + b * q1.x, a * q0.y + b * q1.y, a * q0.z + b * q1.z };
+    double qn = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+    q = { q.w / qn, q.x / qn, q.y / qn, q.z / qn };
+    // The rotation (math rows): R = from q; stored back as columns.
+    double R[3][3] = {
+        { 1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y - q.z * q.w), 2 * (q.x * q.z + q.y * q.w) },
+        { 2 * (q.x * q.y + q.z * q.w), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z - q.x * q.w) },
+        { 2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y) },
+    };
+    double C[3];
+    for (int k = 0; k < 3; k++) {
+        double c0 = 0, c1 = 0;
+        for (int j = 0; j < 3; j++) {
+            c0 -= h.wv[0][k][j] * h.wv[0][3][j]; // (R^T)[k][j] = R[j][k] = wv[k][j]
+            c1 -= h.wv[1][k][j] * h.wv[1][3][j];
+        }
+        C[k] = c0 + (c1 - c0) * t;
+    }
+    float wv[4][4] = {};
+    for (int col = 0; col < 3; col++) {
+        for (int row = 0; row < 3; row++) {
+            wv[col][row] = static_cast<float>(R[row][col]);
+        }
+    }
+    for (int row = 0; row < 3; row++) {
+        wv[3][row] = static_cast<float>(-(R[row][0] * C[0] + R[row][1] * C[1] + R[row][2] * C[2]));
+    }
+    wv[3][3] = 1.0f;
+    float vs[4][4], lw[4][4], tmp[4][4];
+    for (int i = 0; i < 4; i++) {
+        for (int k = 0; k < 4; k++) {
+            vs[i][k] = h.vs[0][i][k] + (h.vs[1][i][k] - h.vs[0][i][k]) * t;
+            lw[i][k] = h.lw[0][i][k] + (h.lw[1][i][k] - h.lw[0][i][k]) * t;
+        }
+    }
+    mul(vs, wv, tmp);
+    mul(tmp, lw, out);
+    return true;
+}
+
 void hmesh_draw(const ParseCmd& c, float t)
 {
     const size_t hq = sizeof(HMeshHead) / 16;
@@ -4920,9 +5077,30 @@ void hmesh_draw(const ParseCmd& c, float t)
     }
     auto strip_break = [&](uint64_t i) { return h.skinned ? sv[i].adc : v[i].adc; };
     float M[4][4];
-    for (int r = 0; r < 4; r++) {
-        for (int k = 0; k < 4; k++) {
-            M[r][k] = h.prev[r][k] + (h.cur[r][k] - h.prev[r][k]) * t;
+    static const bool check = std::getenv("IMOQ_CAMERA_CHECK") != nullptr; // IMOQ_CAMERA_CHECK=1: the camera's matrices rebuilt at both ends against the frames' own, logged
+    if (check && h.camera) {
+        static int logged;
+        float e0[4][4], e1[4][4];
+        if (logged < 12 && camera_between(h, 0.0f, e0) && camera_between(h, 1.0f, e1)) {
+            double worst = 0, scale = 1e-6;
+            for (int i = 0; i < 4; i++) {
+                for (int k = 0; k < 4; k++) {
+                    worst = std::max({ worst, (double)std::fabs(e0[i][k] - h.prev[i][k]), (double)std::fabs(e1[i][k] - h.cur[i][k]) });
+                    scale = std::max(scale, (double)std::fabs(h.cur[i][k]));
+                }
+            }
+            logged++;
+            ps2_log("[interp] camera check: largest difference %.6g of entries up to %.6g", worst, scale);
+        }
+    }
+    if (h.camera && camera_between(h, t, M)) {
+        // (the camera moved between the two frames, the mesh's placement blended)
+    }
+    else {
+        for (int r = 0; r < 4; r++) {
+            for (int k = 0; k < 4; k++) {
+                M[r][k] = h.prev[r][k] + (h.cur[r][k] - h.prev[r][k]) * t;
+            }
         }
     }
     struct CV {
@@ -5122,6 +5300,9 @@ void parse_run(ParseCmd& c)
         case Cmd::HMESH:
             if (c.type == Cmd::ALT || c.type == Cmd::HMESH) {
                 g_ip.alt_tags.insert(static_cast<uint32_t>(c.arg));
+            }
+            if (c.type == Cmd::HMESH && !g_ip.cut_checked) {
+                camera_cut(c);
             }
             parse_run_now(c);
             g_ip.cmds.push_back(std::move(c)); // (kept: the worker recycles nothing of it)

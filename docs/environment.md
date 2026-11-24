@@ -206,6 +206,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 
 | Variable | Read in | Notes |
 | --- | --- | --- |
+| `IMOQ_CAMERA_CHECK` | `port/ps2/gs.cpp` | IMOQ_CAMERA_CHECK=1: the camera's matrices rebuilt at both ends against the frames' own, logged |
 | `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's (see modernization.md) |
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |
 | `IMOQ_EE_RAM_MB` | `port/ps2/memory.cpp` | EE RAM in MiB (default 128, 32 to 192): the game heap's room (see building.md, modernization.md) |

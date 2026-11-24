@@ -99,7 +99,9 @@ struct HMeshHead {
     int64_t prim; // PRIM (the type made triangles when drawn); < 0: PRIM as the GS has it
     uint64_t n;
     int64_t skinned; // 1: SMeshVertex, not HMeshVertex (draw_smesh); the matrices unused
-    int64_t pad;
+    int64_t camera;  // 1: what prev and cur are made of follows, and the frames between move the camera
+    // prev/cur = viewScreen x worldView x localWorld (column vectors), the frame before's and this one's
+    float lw[2][4][4], wv[2][4][4], vs[2][4][4];
 };
 static_assert(sizeof(HMeshHead) % 16 == 0, "quadwords");
 void draw_hmesh(uint32_t tag, const HMeshHead& head, const HMeshVertex* v);
