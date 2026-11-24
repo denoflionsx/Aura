@@ -2,12 +2,14 @@
 
 #include "ps2/ps2_log.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #else
 #include <sys/mman.h>
 #endif
@@ -112,6 +114,27 @@ uint8_t* ee_ram()
 size_t ee_ram_size()
 {
     return g_ee_size;
+}
+
+uint64_t process_memory()
+{
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS_EX pmc {};
+    pmc.cb = sizeof pmc;
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
+        return pmc.PrivateUsage;
+    }
+    return 0;
+#else
+    unsigned long pages = 0, resident = 0;
+    if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
+        if (std::fscanf(f, "%lu %lu", &pages, &resident) != 2) {
+            resident = 0;
+        }
+        std::fclose(f);
+    }
+    return static_cast<uint64_t>(resident) * 4096;
+#endif
 }
 
 uint8_t* scratchpad()

@@ -28,6 +28,9 @@ uint8_t* ee_ram();
 size_t ee_ram_size();
 uint8_t* scratchpad(); // the EE scratchpad (16 KB, 16 KB-aligned)
 
+// The process's own memory now, in bytes (Windows: private bytes; Linux: resident), for logs.
+uint64_t process_memory();
+
 // Bump allocation from the arena outside EE RAM (thread stacks, scratchpad).
 void* guest_alloc(size_t size, size_t align = 16);
 

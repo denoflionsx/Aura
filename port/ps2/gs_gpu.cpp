@@ -2078,6 +2078,30 @@ void frame_done()
             ++tit;
         }
     }
+    if (g_frame % 1800 == 0) {
+        // What the renderer holds, and the process's memory, in the log now and then: a session that
+        // grows shows which part does (GPU memory a driver keeps in RAM counts in the process's).
+        uint64_t tb = 0, sb = 0, db = 0, xb = 0;
+        size_t snaps = 0;
+        uint64_t s2 = static_cast<uint64_t>(g_scale) * g_scale * 4;
+        for (auto& kv : g_targets) {
+            tb += static_cast<uint64_t>(kv.second->w) * kv.second->h * s2;
+            for (auto& sn : kv.second->snaps) {
+                snaps++;
+                sb += static_cast<uint64_t>(sn.second.tex.w) * sn.second.tex.h * s2;
+            }
+        }
+        for (auto& kv : g_depths) {
+            db += static_cast<uint64_t>(kv.second->w) * kTargetHeight * s2;
+        }
+        for (auto& kv : g_textures) {
+            xb += static_cast<uint64_t>(kv.second->w) * kv.second->h * 4 * (kv.second->levels > 1 ? 4 : 3) / 3;
+        }
+        ps2_log("[mem] frame %llu: process %llu MB; targets %zu (%llu MB), their copies %zu (%llu MB), depth %zu (%llu MB), textures %zu (%llu MB), replay copies %zu",
+            static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(ps2::process_memory() >> 20), g_targets.size(),
+            static_cast<unsigned long long>(tb >> 20), snaps, static_cast<unsigned long long>(sb >> 20), g_depths.size(), static_cast<unsigned long long>(db >> 20),
+            g_textures.size(), static_cast<unsigned long long>(xb >> 20), g_backup_tex.size());
+    }
     if (g_frame % 120 == 0) {
         evict_idle();
         for (auto nit = g_tex_names.begin(); nit != g_tex_names.end();) {
