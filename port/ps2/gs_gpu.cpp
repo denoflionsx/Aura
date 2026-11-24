@@ -332,6 +332,7 @@ uint32_t g_vbuf_size;
 SDL_GPUTransferBuffer* g_up;
 uint32_t g_up_size;
 uint64_t g_big_uploads; // uploads too large for the shared buffer, each with its own
+uint64_t g_frame_waits; // times the renderer waited for the GPU to catch up (queue_display)
 SDL_GPUTransferBuffer* g_down;
 uint32_t g_down_size;
 uint64_t g_frame;
@@ -2139,10 +2140,10 @@ void frame_done()
         for (auto& kv : g_textures) {
             xb += static_cast<uint64_t>(kv.second->w) * kv.second->h * 4 * (kv.second->levels > 1 ? 4 : 3) / 3;
         }
-        ps2_log("[mem] frame %llu: process %llu MB; targets %zu (%llu MB), their copies %zu (%llu MB), depth %zu (%llu MB), textures %zu (%llu MB), replay copies %zu; uploads too large for the shared buffer so far %llu",
+        ps2_log("[mem] frame %llu: process %llu MB; targets %zu (%llu MB), their copies %zu (%llu MB), depth %zu (%llu MB), textures %zu (%llu MB), replay copies %zu; uploads too large for the shared buffer so far %llu; waits for the GPU %llu",
             static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(ps2::process_memory() >> 20), g_targets.size(),
             static_cast<unsigned long long>(tb >> 20), snaps, static_cast<unsigned long long>(sb >> 20), g_depths.size(), static_cast<unsigned long long>(db >> 20),
-            g_textures.size(), static_cast<unsigned long long>(xb >> 20), g_backup_tex.size(), static_cast<unsigned long long>(g_big_uploads));
+            g_textures.size(), static_cast<unsigned long long>(xb >> 20), g_backup_tex.size(), static_cast<unsigned long long>(g_big_uploads), static_cast<unsigned long long>(g_frame_waits));
     }
     if (g_frame % 120 == 0) {
         evict_idle();
@@ -2301,12 +2302,33 @@ void collect_display(bool wait_all)
 
 } // namespace
 
+constexpr size_t kFramesAhead = 3;
+std::deque<SDL_GPUFence*> g_frame_fences; // presented frames' composition, oldest first
+
 bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, bool interp)
 {
     ps2::HostAllocScope host_alloc;
     Timed timed_(5);
     if (!g_display_pipe) {
         return false;
+    }
+    {
+        // At most kFramesAhead displayed frames' work ahead of the GPU. A presented frame isn't
+        // downloaded, so nothing else waits for it: a GPU slower than the game (a high scale on a
+        // modest one) had frames pile up without end, each holding what it uses (its uploads' buffers,
+        // the textures released meanwhile), and the process grew by gigabytes on a quiet screen.
+        std::unique_lock<std::recursive_mutex> lk(g_record_m); // (fence waits too: SDL cleans up from the waiting thread)
+        while (!g_frame_fences.empty() && SDL_QueryGPUFence(g_dev, g_frame_fences.front())) {
+            SDL_ReleaseGPUFence(g_dev, g_frame_fences.front());
+            g_frame_fences.pop_front();
+        }
+        while (g_frame_fences.size() >= kFramesAhead) {
+            SDL_GPUFence* f = g_frame_fences.front();
+            SDL_WaitForGPUFences(g_dev, true, &f, 1);
+            SDL_ReleaseGPUFence(g_dev, f);
+            g_frame_fences.pop_front();
+            g_frame_waits++;
+        }
     }
     const int sc = g_scale;
     Target* ts[2] = {};
@@ -2424,8 +2446,8 @@ bool queue_display(const DisplayCompose& c, const uint64_t* priv, bool hold, boo
         g_down_bytes += bytes;
         slot->fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     }
-    else {
-        SDL_SubmitGPUCommandBuffer(cmd);
+    else if (SDL_GPUFence* f = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd)) {
+        g_frame_fences.push_back(f); // (its frame's work done when this is: one queue, in order)
     }
     {
         std::lock_guard<std::mutex> lk(g_display_m);
