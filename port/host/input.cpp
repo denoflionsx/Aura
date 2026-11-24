@@ -4,6 +4,7 @@
 #include "host/debug_overlay.h"
 
 #include "ps2/ps2.h"
+#include "ps2/text_input.h"
 #include "ps2/ps2_log.h"
 
 #include <imgui.h>
@@ -96,6 +97,7 @@ bool g_dirty = false;
 // The mouse, between updates: motion (the camera) and wheel steps, the latter held a few updates
 // so the game, which reads the pad once a frame, sees them.
 int g_wheel_hold[2]; // up, down: updates left pressed
+bool g_text_mode = false; // the game's name entry takes typed text (update)
 bool g_relative = false;   // the pointer is captured for the mouse camera
 bool g_look_held = false;  // the right button is held down for the mouse camera
 float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put it back
@@ -464,6 +466,11 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
 {
     switch (s.kind) {
     case Source::KEY:
+        // (typing into the game's name entry: the keys are letters, not the pad, all but Return,
+        // which stays Start: it moves to OK and confirms)
+        if (g_text_mode && s.index != SDL_SCANCODE_RETURN) {
+            return 0.0f;
+        }
         return desk && keys && keys[s.index] ? 1.0f : 0.0f;
     case Source::MOUSE:
         if (s.index == SDL_BUTTON_RIGHT && g_bind.mouse_camera && g_bind.mouse_hold) {
@@ -610,7 +617,20 @@ void event(const SDL_Event& e)
             }
         }
         return;
+    case SDL_EVENT_TEXT_INPUT:
+        if (g_text_mode && e.text.text) {
+            for (const char* c = e.text.text; *c; c++) {
+                if (*c > 0x20 && *c < 0x7f) {
+                    ps2::text::push(*c); // (the game takes what its own grids have)
+                }
+            }
+        }
+        return;
     case SDL_EVENT_KEY_DOWN:
+        if (g_text_mode && e.key.scancode == SDL_SCANCODE_BACKSPACE) {
+            ps2::text::push(8);
+            return;
+        }
         if (g_capture < 0 && !e.key.repeat && e.key.scancode == SDL_SCANCODE_M && (e.key.mod & SDL_KMOD_CTRL)) {
             g_bind.mouse_camera = !g_bind.mouse_camera; // Ctrl+M: the mouse camera on or off, anywhere
             save();
@@ -684,6 +704,24 @@ bool capturing()
 
 void update()
 {
+    // The game's name entry asks for typed text while it's open (port/ps2/text_input.h).
+    {
+        bool want = ps2::text::wanted();
+        if (want != g_text_mode) {
+            SDL_Window* w = SDL_GetKeyboardFocus();
+            if (w) {
+                if (want) {
+                    ps2::text::clear();
+                    SDL_StartTextInput(w);
+                }
+                else {
+                    SDL_StopTextInput(w);
+                }
+            }
+            g_text_mode = want;
+            ps2_log("[input] typing into the game's name entry: %s", want ? "on (the keyboard types; Return confirms)" : "off");
+        }
+    }
     const bool* keys = SDL_GetKeyboardState(nullptr);
     SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(nullptr, nullptr);
     if (g_capture >= 0 && !(mouse_buttons & SDL_BUTTON_LMASK)) {

@@ -20,6 +20,16 @@ static double DroppedDouble(double a, double b)
     return a + b;
 }
 
+#ifdef PC_PORT
+extern "C" void imoq_text_want(void); // port/ps2/text_input.cpp
+extern "C" int imoq_text_take(void);
+// A character the name entry's grids have (EigoBlock: letters, digits, these symbols).
+static int PC_NameChar(int c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c && strchr(".,&<>()+-*/:;$|=?!{}'\"~^", c));
+}
+#endif
+
 int NameEntry_Control::Main()
 {
     if (saveData->newGameFlag) {
@@ -539,6 +549,34 @@ void NameEntry_Control::SelName()
 {
     char* mname;
     char* cbuf;
+
+#ifdef PC_PORT
+    // Typing (port/ps2/text_input.h): in the letter modes, with no dialog up, the keyboard's
+    // characters go into the name as the grid's would (those the grids have), Backspace takes the
+    // last one off; Return stays Start (to OK).
+    if (m_NowMode != 4 && m_MainAct != 11 && m_CurAct != 4 && !m_dialog) {
+        imoq_text_want();
+        for (int c; (c = imoq_text_take()) != 0;) {
+            char* name = m_NameAct == 0 ? (char*)m_MyName : m_NameAct == 1 ? (char*)m_SurName : (char*)m_GameName;
+            if (c == 8) {
+                if (m_NameNum > 0) {
+                    name[m_NameNum - 1] = '_';
+                    m_NameNum--;
+                }
+                continue;
+            }
+            if (!PC_NameChar(c) || m_NameNum >= m_StrMaxNum) {
+                continue;
+            }
+            name[m_NameNum] = (char)c;
+            m_NameNum++;
+            if (m_NameNum == m_StrMaxNum) {
+                m_CurPos.Y = m_Max.Y; // (full: the cursor to OK, as the grid's last letter does)
+                m_CurAct = 3;
+            }
+        }
+    }
+#endif
 
     if (m_SW == 1 && m_CurAct == 0) {
         if (m_NowMode != 4) {

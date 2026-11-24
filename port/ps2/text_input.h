@@ -1,0 +1,13 @@
+// Typed text for the game's own text fields (the name entry: game/src/source/NameEntry.cpp):
+// the game asks for it each frame it wants it (imoq_text_want, C: game code calls it), the host
+// switches SDL's text input on while it's asked for and queues what's typed (push), and the game
+// takes it a character at a time (imoq_text_take: printable ASCII, 8 for Backspace).
+#pragma once
+
+namespace ps2::text {
+
+bool wanted();     // asked for in the last quarter second
+void push(int c);  // the host: a typed character
+void clear();
+
+} // namespace ps2::text

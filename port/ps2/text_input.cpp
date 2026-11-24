@@ -1,0 +1,71 @@
+#include "ps2/text_input.h"
+
+#include "ps2/ps2_log.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <chrono>
+#include <deque>
+#include <mutex>
+
+namespace ps2::text {
+
+namespace {
+std::atomic<long long> g_asked { -1000000 }; // when it was last asked for (ms)
+std::mutex g_mutex;
+std::deque<int> g_queue;
+
+long long now_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
+bool wanted()
+{
+    return now_ms() - g_asked.load(std::memory_order_relaxed) < 250;
+}
+
+void push(int c)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_queue.size() < 64) {
+        g_queue.push_back(c);
+    }
+}
+
+void clear()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_queue.clear();
+}
+
+} // namespace ps2::text
+
+extern "C" void imoq_text_want(void)
+{
+    ps2::text::g_asked.store(ps2::text::now_ms(), std::memory_order_relaxed);
+    // Testing without a keyboard: IMOQ_TEST_TYPE=text is typed the first time the game asks (a
+    // '<' in it is Backspace).
+    static bool typed;
+    if (!typed) {
+        typed = true;
+        ps2_log("[text] the game's name entry takes typed text");
+        if (const char* t = std::getenv("IMOQ_TEST_TYPE")) { // IMOQ_TEST_TYPE=text: typed into the first name entry ('<': Backspace), testing
+            for (; *t; t++) {
+                ps2::text::push(*t == '<' ? 8 : *t);
+            }
+        }
+    }
+}
+
+extern "C" int imoq_text_take(void)
+{
+    std::lock_guard<std::mutex> lock(ps2::text::g_mutex);
+    if (ps2::text::g_queue.empty()) {
+        return 0;
+    }
+    int c = ps2::text::g_queue.front();
+    ps2::text::g_queue.pop_front();
+    return c;
+}
