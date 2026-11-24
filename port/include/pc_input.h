@@ -15,15 +15,71 @@ extern "C" int imoq_text_take(void);
 // call.
 extern "C" int PC_PointerMoved(float* x, float* y);
 extern "C" int PC_PointerClicked(float* x, float* y);
+// PC_PointerBack: 1 when the right button was clicked since the last call (a screen's Cancel).
+extern "C" int PC_PointerBack(void);
 
-// Where something is drawn: the models drawn between Begin and End, their bounding boxes projected,
+// Presses pad 1's buttons (`bits` as the game's ccPad has them: saveData->assignPADok...) for the
+// next two frames: a click's OK, the right button's Cancel.
+extern "C" void PC_PadPress(unsigned int bits);
+
+// Where something is drawn: the models and sprites (text too) drawn between Begin and End, their bounding boxes projected,
 // in the same fractions (box: left, top, right, bottom). End returns 0 when nothing was drawn.
 extern "C" void PC_HitBoxBegin(void);
 extern "C" int PC_HitBoxEnd(float* box);
+extern "C" void PC_HitNoteScreen(float x0, float y0, float x1, float y1); // (sprite.cpp: a sprite drawn)
 
 static inline int PC_InBox(const float* box, float x, float y)
 {
     return x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
 }
+
+// A screen's items with the mouse: Begin before drawing item n, End(n) after (an item drawn in
+// several parts in one frame takes them all); At gives the item at a point among those drawn in the
+// last two frames, or -1.
+extern "C" int g_swap_count; // (port/ps2/libgraph.cpp: the game's frames)
+
+template <int N>
+struct PcHitItems {
+    float box[N][4];
+    int when[N]; // the frame it was drawn in, plus 1 (0: never)
+
+    void Begin() { PC_HitBoxBegin(); }
+    void End(int n)
+    {
+        float b[4];
+        if (!PC_HitBoxEnd(b) || n < 0 || n >= N) {
+            return;
+        }
+        float* a = box[n];
+        if (when[n] != g_swap_count + 1) {
+            a[0] = b[0], a[1] = b[1], a[2] = b[2], a[3] = b[3];
+            when[n] = g_swap_count + 1;
+            return;
+        }
+        a[0] = b[0] < a[0] ? b[0] : a[0];
+        a[1] = b[1] < a[1] ? b[1] : a[1];
+        a[2] = b[2] > a[2] ? b[2] : a[2];
+        a[3] = b[3] > a[3] ? b[3] : a[3];
+    }
+    int Shown(int n) const { return n >= 0 && n < N && when[n] && g_swap_count + 1 - when[n] <= 2; }
+    int Any() const
+    {
+        for (int n = 0; n < N; n++) {
+            if (Shown(n)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    int At(float x, float y) const
+    {
+        for (int n = 0; n < N; n++) {
+            if (Shown(n) && PC_InBox(box[n], x, y)) {
+                return n;
+            }
+        }
+        return -1;
+    }
+};
 
 #endif

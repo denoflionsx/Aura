@@ -17,6 +17,39 @@
 #include "system/system.h"
 #include "system/thread.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The settings menu with the mouse: its rows (each page's lines, measured as drawn) take the cursor
+// from the mouse, a click on one is OK for it (Select), the right button is Cancel; on the sound
+// page a click on a bar sets that volume there, and a click on an output choice takes it.
+static PcHitItems<16> pc_dt_rows;
+static PcHitItems<3> pc_dt_bars;
+static PcHitItems<2> pc_dt_outputs; // (the sound page's two output choices)
+#define PC_DT_ROW(k, call) \
+    do { \
+        pc_dt_rows.Begin(); \
+        call; \
+        pc_dt_rows.End(k); \
+    } while (0)
+#define PC_DT_BAR(k, call) \
+    do { \
+        pc_dt_bars.Begin(); \
+        call; \
+        pc_dt_bars.End(k); \
+    } while (0)
+#define PC_DT_OUT(k, call) \
+    do { \
+        pc_dt_outputs.Begin(); \
+        call; \
+        pc_dt_outputs.End(k); \
+    } while (0)
+#else
+#define PC_DT_OUT(k, call) call
+#define PC_DT_ROW(k, call) call
+#define PC_DT_BAR(k, call) call
+#endif
+
 ccDtMenu* dtMenu;
 
 void ccThControllerMenu(ccTscb* tscb);
@@ -284,7 +317,7 @@ void ccDtMenu::Disp()
                     menuKanji->SetPos(x, y + i * 20);
                 }
 
-                menuKanji->MakePacket(i, 1);
+                PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
             }
         }
     }
@@ -377,6 +410,53 @@ void ccDtMenu::Select(int a, int flag)
 {
     ccMenuList* ml = &menuListDt[menu];
 
+#ifdef PC_PORT
+    if (ml->y > 0) {
+        float x, y;
+        int n = PC_PointerMoved(&x, &y) ? pc_dt_rows.At(x, y) : -1;
+        int ok = 0;
+        if (PC_PointerClicked(&x, &y)) {
+            int c = pc_dt_rows.At(x, y);
+            if (menu == 5) { // the sound page (SoundMenu's temp: three volumes 0-32, the output 0-1)
+                int bar = pc_dt_bars.At(x, y), out = pc_dt_outputs.At(x, y);
+                if (bar >= 0) {
+                    float f = (x - pc_dt_bars.box[bar][0]) / (pc_dt_bars.box[bar][2] - pc_dt_bars.box[bar][0]);
+                    int v = (int)(f * 32.0f + 0.5f);
+                    c = bar;
+                    temp[bar] = v < 0 ? 0 : v > 32 ? 32 : v;
+                }
+                else if (out >= 0) {
+                    c = 3;
+                    temp[3] = out;
+                }
+                if (bar >= 0 || out >= 0) {
+                    ccSeOn(0x11);
+                    saveData->mainVol = temp[0] * 256 / 32;
+                    saveData->bgmVol = temp[1] * 256 / 32;
+                    saveData->seVol = temp[2] * 256 / 32;
+                    saveData->output = temp[3];
+                    saveData->SetSoundEnv();
+                }
+            }
+            else if (c >= 0) {
+                ok = 1;
+            }
+            if (c >= 0) {
+                n = c;
+            }
+        }
+        if (n >= 0 && n < ml->y && n != ml->select) {
+            ml->select = n;
+            ccSeOn(0x11);
+        }
+        if (ok) {
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+    if (PC_PointerBack()) {
+        PC_PadPress(saveData->assignPADcancel);
+    }
+#endif
     if (ml->y > 0) {
         if (ccSys->pad[0].repeat & 0x1000) {
             ml->select--;
@@ -822,7 +902,7 @@ void ccDtMenu::ControllerMenuDisp()
 
         menuKanji->SetAlpha(alpha);
         menuKanji->SetPos(14.0f + x, y + i * 20);
-        menuKanji->MakePacket(i, 1);
+        PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
     }
 
     x = 88.0f;
@@ -1235,7 +1315,7 @@ void ccDtMenu::VibrationMenuDisp()
 
         menuKanji->SetAlpha(alpha);
         menuKanji->SetPos(214.0f, i * 20 + 264);
-        menuKanji->MakePacket(i, 1);
+        PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
     }
 }
 
@@ -1494,7 +1574,7 @@ void ccDtMenu::SoundMenuDisp()
     menuKanji->SetClm(16, 0, 0, 1);
     y += 20.0f;
     menuWindow->SetPos(12.0f + x, 16.0f + y);
-    menuWindow->DispSlideBar(8, temp[0], 32);
+    PC_DT_BAR(0, menuWindow->DispSlideBar(8, temp[0], 32));
     menuKanji->SetPos(x, y);
     menuKanji->SetColor(7);
     if (ml->select == 0) {
@@ -1507,10 +1587,10 @@ void ccDtMenu::SoundMenuDisp()
     }
 
     menuKanji->SetAlpha(alpha);
-    menuKanji->MakePacket(0, 1);
+    PC_DT_ROW(0, menuKanji->MakePacket(0, 1));
     y += 50.0f;
     menuWindow->SetPos(12.0f + x, 16.0f + y);
-    menuWindow->DispSlideBar(8, temp[1], 32);
+    PC_DT_BAR(1, menuWindow->DispSlideBar(8, temp[1], 32));
     menuKanji->SetPos(x, y);
     menuKanji->SetColor(7);
     if (ml->select == 1) {
@@ -1523,10 +1603,10 @@ void ccDtMenu::SoundMenuDisp()
     }
 
     menuKanji->SetAlpha(alpha);
-    menuKanji->MakePacket(1, 1);
+    PC_DT_ROW(1, menuKanji->MakePacket(1, 1));
     y += 50.0f;
     menuWindow->SetPos(12.0f + x, 16.0f + y);
-    menuWindow->DispSlideBar(8, temp[2], 32);
+    PC_DT_BAR(2, menuWindow->DispSlideBar(8, temp[2], 32));
     menuKanji->SetPos(x, y);
     menuKanji->SetColor(7);
     if (ml->select == 2) {
@@ -1539,7 +1619,7 @@ void ccDtMenu::SoundMenuDisp()
     }
 
     menuKanji->SetAlpha(alpha);
-    menuKanji->MakePacket(2, 1);
+    PC_DT_ROW(2, menuKanji->MakePacket(2, 1));
     y += 48.0f;
     menuKanji->SetPos(x, y);
     menuKanji->SetColor(7);
@@ -1548,7 +1628,7 @@ void ccDtMenu::SoundMenuDisp()
     }
 
     menuKanji->SetAlpha(alpha);
-    menuKanji->MakePacket(3, 1);
+    PC_DT_ROW(3, menuKanji->MakePacket(3, 1));
     if (saveData->output == 0) {
         menuKanji->SetColor(22);
         if (ml->select == 3 && game->GetStatus() != 1) {
@@ -1561,7 +1641,7 @@ void ccDtMenu::SoundMenuDisp()
 
     menuKanji->SetAlpha(alpha);
     menuKanji->SetPos(12.0f + x, 16.0f + y);
-    menuKanji->MakePacket(4, 1);
+    PC_DT_ROW(3, PC_DT_OUT(0, menuKanji->MakePacket(4, 1)));
     if (saveData->output == 1) {
         menuKanji->SetColor(22);
         if (ml->select == 3 && game->status != 1) {
@@ -1574,7 +1654,7 @@ void ccDtMenu::SoundMenuDisp()
 
     menuKanji->SetAlpha(alpha);
     menuKanji->SetPos(72.0f + (12.0f + x), 16.0f + y);
-    menuKanji->MakePacket(5, 1);
+    PC_DT_ROW(3, PC_DT_OUT(1, menuKanji->MakePacket(5, 1)));
 }
 
 // Two confirmations, then back to the title
@@ -2442,7 +2522,7 @@ void ccDtMenu::VoiceMenuDisp()
 
         menuKanji->SetAlpha(alpha);
         menuKanji->SetPos(214.0f, i * 20 + 264);
-        menuKanji->MakePacket(i, 1);
+        PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
     }
 }
 
@@ -2565,6 +2645,6 @@ void ccDtMenu::StrwinMenuDisp()
 
         menuKanji->SetAlpha(alpha);
         menuKanji->SetPos(214.0f, i * 20 + 264);
-        menuKanji->MakePacket(i, 1);
+        PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
     }
 }

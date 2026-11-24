@@ -10,6 +10,30 @@
 #include "system/sysview.h"
 #ifdef PC_PORT
 #include "pc_render.h"
+#include "pc_input.h"
+
+#ifdef PC_PORT
+// Where sprites land, for the mouse (pc_input.h): their corners, in 1/16 GS pixels.
+extern int pc_hit_open; // libcc3d.cpp
+#define PC_HIT_SPRITE(x0, y0, x1, y1) \
+    do { \
+        if (pc_hit_open) { \
+            PC_HitNoteScreen((x0) / 16.0f, (y0) / 16.0f, (x1) / 16.0f, (y1) / 16.0f); \
+        } \
+    } while (0)
+#define PC_HIT_SPRITE4(a, b, c, d) \
+    do { \
+        if (pc_hit_open) { \
+            PC_HitNoteScreen((a)[0] / 16.0f, (a)[1] / 16.0f, (a)[0] / 16.0f, (a)[1] / 16.0f); \
+            PC_HitNoteScreen((b)[0] / 16.0f, (b)[1] / 16.0f, (b)[0] / 16.0f, (b)[1] / 16.0f); \
+            PC_HitNoteScreen((c)[0] / 16.0f, (c)[1] / 16.0f, (c)[0] / 16.0f, (c)[1] / 16.0f); \
+            PC_HitNoteScreen((d)[0] / 16.0f, (d)[1] / 16.0f, (d)[0] / 16.0f, (d)[1] / 16.0f); \
+        } \
+    } while (0)
+#else
+#define PC_HIT_SPRITE(x0, y0, x1, y1)
+#define PC_HIT_SPRITE4(a, b, c, d)
+#endif
 #endif
 #include "system/system.h"
 #include "system/font.h"
@@ -656,6 +680,7 @@ void ccSprite::MakePacketStr(char* str, int t)
                     s->v04.ul128 = 0;
                     s->v04.ul32[0] = s->dvi[0];
                     s->v04.ul32[1] = s->dvi[1];
+                    PC_HIT_SPRITE4(s->v01.ul32, s->v02.ul32, s->v03.ul32, s->v04.ul32);
                     if (s->rlim >= 4) {
                         continue;
                     }
@@ -668,6 +693,7 @@ void ccSprite::MakePacketStr(char* str, int t)
                     s->v01.ul128 = 0;
                     s->v01.ul32[0] = s->dvi[0];
                     s->v01.ul32[1] = s->dvi[1];
+                    PC_HIT_SPRITE(s->dvi[0], s->dvi[1], s->dvi[0] + s->svi[0], s->dvi[1] + s->svi[1]);
                     s->v02.ul128 = s->v01.ul128;
                     s->v02.ul32[1] += s->svi[1];
                     s->v03.ul128 = s->v01.ul128;
@@ -739,6 +765,7 @@ void ccSprite::MakePacketStr(char* str, int t)
                 s->v01.ul128 = 0;
                 s->v01.ul32[0] = s->dvi[0];
                 s->v01.ul32[1] = s->dvi[1];
+                PC_HIT_SPRITE(s->dvi[0], s->dvi[1], s->dvi[0] + s->svi[0], s->dvi[1] + s->svi[1]);
                 s->v02.ul128 = s->v01.ul128;
                 s->v02.ul32[0] += s->svi[0];
                 s->v02.ul32[1] += s->svi[1];

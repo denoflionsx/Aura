@@ -168,6 +168,23 @@ int scePadPortClose(int, int)
     return 1;
 }
 
+extern "C" int g_swap_count; // port/ps2/libgraph.cpp: the game's frames
+
+namespace {
+uint16_t g_press;    // buttons the game's screens press for the mouse (PC_PadPress), wire order
+int g_press_at = -10; // the frame they were pressed in
+} // namespace
+
+// A screen's mouse click or right-click as the pad's button (port/include/pc_input.h): `bits` in the
+// game's order (ccPad: the wire's two bytes swapped), held through the next two frames, so every
+// thread reading the pad sees it pressed, as a real press.
+extern "C" void PC_PadPress(unsigned int bits)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_press = static_cast<uint16_t>(((bits & 0xff) << 8) | ((bits >> 8) & 0xff));
+    g_press_at = g_swap_count;
+}
+
 // Fills the 32-byte DMA buffer the same way the pad driver does for an analog controller.
 int scePadRead(int port, int slot, unsigned char* rdata)
 {
@@ -182,7 +199,11 @@ int scePadRead(int port, int slot, unsigned char* rdata)
         return 0;
     }
     g_held[port] &= pad.buttons;
-    uint16_t buttons = static_cast<uint16_t>(~(pad.buttons & ~g_held[port])); // active-low on the wire
+    uint16_t pressed = static_cast<uint16_t>(pad.buttons & ~g_held[port]);
+    if (port == 0 && g_swap_count > g_press_at && g_swap_count <= g_press_at + 2) {
+        pressed |= g_press;
+    }
+    uint16_t buttons = static_cast<uint16_t>(~pressed); // active-low on the wire
     rdata[0] = 0;    // success
     rdata[1] = 0x73; // DualShock, analog mode, 3 halfwords of payload
     rdata[2] = static_cast<unsigned char>(buttons & 0xff);

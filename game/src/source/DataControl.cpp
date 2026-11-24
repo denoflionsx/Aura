@@ -13,6 +13,22 @@
 
 #include "source/namemsg.h"
 
+#ifdef PC_PORT
+#include "pc_input.h"
+
+// The save screens with the mouse: the item under it is the cursor (the slot, the data, Yes or
+// No), a click on one chooses it (the OK button, PC_PadPress), a click anywhere on a message
+// waiting for a button goes on, and the right button is Cancel.
+static PcHitItems<2> pc_slots;
+static PcHitItems<12> pc_datas;
+static PcHitItems<2> pc_answers; // (by m_dialog: 0 No, 1 Yes)
+#define PC_HIT_BEGIN(items) (items).Begin()
+#define PC_HIT_END(items, n) (items).End(n)
+#else
+#define PC_HIT_BEGIN(items)
+#define PC_HIT_END(items, n)
+#endif
+
 static inline void SetPosII(ccSprite* s, int x, int y)
 {
     s->dx = x;
@@ -22,6 +38,52 @@ static inline void SetPosII(ccSprite* s, int x, int y)
 void Data_Control::Main()
 {
     m_SW = 0;
+#ifdef PC_PORT
+    {
+        float x, y, cx, cy;
+        int moved = PC_PointerMoved(&x, &y);
+        int clicked = PC_PointerClicked(&cx, &cy);
+        int ok = 0;
+        if (m_Mask & 2) { // a question or a message (last frame's)
+            if (pc_answers.Any()) {
+                int n = moved ? pc_answers.At(x, y) : -1;
+                if (clicked && (ok = pc_answers.At(cx, cy) >= 0)) {
+                    n = pc_answers.At(cx, cy);
+                }
+                if (n >= 0 && n != m_dialog) {
+                    m_dialog = n;
+                    ccSeOn(6);
+                }
+            }
+            else {
+                ok = clicked;
+            }
+        }
+        else if (!(m_Mask & 0x10) && (m_SlotProc == 0 || m_SlotProc == 2)) {
+            int n = -1;
+            if (moved) {
+                n = m_SlotProc == 0 ? pc_slots.At(x, y) : pc_datas.At(x, y);
+            }
+            if (clicked) {
+                int c = m_SlotProc == 0 ? pc_slots.At(cx, cy) : pc_datas.At(cx, cy);
+                if (c >= 0) {
+                    n = c;
+                    ok = 1;
+                }
+            }
+            if (n >= m_Min && n <= m_Max && n != m_CurNo) {
+                m_CurNo = n;
+                ccSeOn(6);
+            }
+        }
+        if (ok) {
+            PC_PadPress(saveData->assignPADok);
+        }
+        else if (PC_PointerBack()) {
+            PC_PadPress(saveData->assignPADcancel);
+        }
+    }
+#endif
     if (!(m_Mask & 2)) {
         if (!(m_Mask & 0x10)) {
             if (CurRepeat(0x1000)) {
@@ -116,10 +178,12 @@ int Data_Control::Slot_Select()
     strcat(colortitle[1], STR_SLOT2);
     for (n = 0; n < 2; n++) {
         StrPos = Slot_Y + n * (m_hi * 3);
+        PC_HIT_BEGIN(pc_slots);
         m_MEMORYCARD[n].SetDrawPos(Slot_X - 7, StrPos - m_hi);
         m_MEMORYCARD[n].Disp(colortitleMEMORY[n], -1, 1.0f, 1.0f);
         m_KanjiSlot[n].SetDrawPos(Slot_X, StrPos);
         m_KanjiSlot[n].Disp(colortitle[n], -1, 1.0f, 1.0f);
+        PC_HIT_END(pc_slots, n);
     }
 
     m_CurXY.X = Slot_X - 12;
@@ -527,18 +591,26 @@ void Data_Control::YesNoDialogue(int dialog, bool FLG)
     if (!dialog) {
         strcat(ColStr, STR_NO);
         m_KanjiDia[1].SetDrawPos(Info_X, Info_Y + Y * m_hi);
+        PC_HIT_BEGIN(pc_answers);
         m_KanjiDia[1].Disp(STR_YES, -1, 1.0f, 1.0f);
+        PC_HIT_END(pc_answers, 1);
         m_KanjiDia[0].SetDrawPos(Info_X, Info_Y + Y2 * m_hi);
+        PC_HIT_BEGIN(pc_answers);
         m_KanjiDia[0].Disp(ColStr, -1, 1.0f, 1.0f);
+        PC_HIT_END(pc_answers, 0);
         m_CurXY.X = Info_X - 12;
         m_CurXY.Y = Info_Y + Y2 * m_hi + 3;
     }
     else {
         strcat(ColStr, STR_YES);
         m_KanjiDia[1].SetDrawPos(Info_X, Info_Y + Y * m_hi);
+        PC_HIT_BEGIN(pc_answers);
         m_KanjiDia[1].Disp(ColStr, -1, 1.0f, 1.0f);
+        PC_HIT_END(pc_answers, 1);
         m_KanjiDia[0].SetDrawPos(Info_X, Info_Y + Y2 * m_hi);
+        PC_HIT_BEGIN(pc_answers);
         m_KanjiDia[0].Disp(STR_NO, -1, 1.0f, 1.0f);
+        PC_HIT_END(pc_answers, 0);
         m_CurXY.X = Info_X - 12;
         m_CurXY.Y = Info_Y + Y * m_hi + 3;
     }
@@ -566,7 +638,9 @@ void Data_Control::WriteDataList()
             }
 
             m_KanjiData[n].SetDrawPos(Data_X, Data_Y + m_hi * n);
+            PC_HIT_BEGIN(pc_datas);
             m_KanjiData[n].Disp(StrDataList[n], -1, 1.0f, 1.0f);
+            PC_HIT_END(pc_datas, n);
         }
 
         m_CurXY.X = Data_X - 14;

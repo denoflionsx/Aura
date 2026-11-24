@@ -671,6 +671,12 @@ void event(const SDL_Event& e)
                 ps2::pointer::click(x, y); // (the game's own screens: what's under it, pc_input.h)
             }
         }
+        if (e.button.button == SDL_BUTTON_RIGHT && !g_relative && mouse_for_game() && !mouse_bound(SDL_BUTTON_RIGHT)) {
+            float x, y;
+            if (host::picture_point(e.button.x, e.button.y, &x, &y)) {
+                ps2::pointer::back(); // (the game's own screens: Cancel)
+            }
+        }
         return; // (the right button's hold for the mouse camera: update(), from its state)
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         g_look_held = false;

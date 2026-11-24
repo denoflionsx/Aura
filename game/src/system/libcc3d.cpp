@@ -3982,7 +3982,7 @@ static inline int CheckBBox(ccBbox* bbox, ccDrawModelParam* param)
 // Where on screen something is drawn, for the mouse (PC_HitBoxBegin/End, pc_input.h): while a box
 // is open, each model drawn adds its bounding box's corners, projected, as fractions of the view's
 // scissor area (0..1 across, 0..1 down).
-static int pc_hit_open;
+int pc_hit_open; // (sprite.cpp too)
 static float pc_hit_box[4];
 
 extern "C" void PC_HitBoxBegin(void)
@@ -4003,6 +4003,20 @@ extern "C" int PC_HitBoxEnd(float* box)
     box[2] = pc_hit_box[2];
     box[3] = pc_hit_box[3];
     return 1;
+}
+
+// A rectangle in GS pixels (sprite.cpp): as fractions of the screen (centred on 2048, as SetFrame
+// places a full-screen view).
+extern "C" void PC_HitNoteScreen(float x0, float y0, float x1, float y1)
+{
+    float left = 2048.0f - (float)ccSys->screenW / 2.0f, top = 2048.0f - (float)ccSys->screenH / 2.0f;
+    float w = (float)ccSys->screenW, h = (float)ccSys->screenH;
+    x0 = (x0 - left) / w, x1 = (x1 - left) / w;
+    y0 = (y0 - top) / h, y1 = (y1 - top) / h;
+    pc_hit_box[0] = x0 < pc_hit_box[0] ? x0 : pc_hit_box[0];
+    pc_hit_box[1] = y0 < pc_hit_box[1] ? y0 : pc_hit_box[1];
+    pc_hit_box[2] = x1 > pc_hit_box[2] ? x1 : pc_hit_box[2];
+    pc_hit_box[3] = y1 > pc_hit_box[3] ? y1 : pc_hit_box[3];
 }
 
 static void PC_HitNote(ccBbox* bbox, ccDrawModelParam* param)
