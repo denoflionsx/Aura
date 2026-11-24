@@ -331,6 +331,7 @@ SDL_GPUBuffer* g_vbuf;
 uint32_t g_vbuf_size;
 SDL_GPUTransferBuffer* g_up;
 uint32_t g_up_size;
+uint64_t g_big_uploads; // uploads too large for the shared buffer, each with its own
 SDL_GPUTransferBuffer* g_down;
 uint32_t g_down_size;
 uint64_t g_frame;
@@ -530,6 +531,15 @@ SDL_GPUTexture* make_texture(int w, int h, SDL_GPUTextureFormat fmt, SDL_GPUText
     return t;
 }
 
+// Uploads go through a transfer buffer mapped with cycling: while the GPU still reads one, SDL
+// gives the map another copy behind the same handle and keeps every copy until the buffer goes.
+// So the shared one stays small (kUpKeep) and is let go now and then (frame_done), and a larger
+// upload (a depth target's load, pages at a high scale) gets one of its own, let go once it's
+// submitted (done_with_upload: SDL frees it when the GPU is through). Before, one buffer grew to the
+// largest upload ever made and kept a copy of that size for every upload in flight at once: a
+// loading zone's burst of them at 3x or 4x held gigabytes.
+constexpr uint32_t kUpKeep = 8u << 20;
+
 void ensure_upload(uint32_t bytes)
 {
     if (g_up_size >= bytes) {
@@ -538,13 +548,34 @@ void ensure_upload(uint32_t bytes)
     if (g_up) {
         SDL_ReleaseGPUTransferBuffer(g_dev, g_up);
     }
-    g_up_size = std::max(bytes, g_up_size * 2);
+    g_up_size = std::min(std::max(bytes, g_up_size * 2), std::max(bytes, kUpKeep));
     SDL_GPUTransferBufferCreateInfo ti {};
     ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     ti.size = g_up_size;
     g_up = SDL_CreateGPUTransferBuffer(g_dev, &ti);
     if (!g_up) {
         g_up_size = 0; // (tried again next time; map_transfer reports it)
+    }
+}
+
+// A transfer buffer for `bytes`: the shared one, or one of the upload's own.
+SDL_GPUTransferBuffer* upload_buffer(uint32_t bytes)
+{
+    if (bytes <= kUpKeep) {
+        ensure_upload(bytes);
+        return g_up;
+    }
+    SDL_GPUTransferBufferCreateInfo ti {};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = bytes;
+    g_big_uploads++;
+    return SDL_CreateGPUTransferBuffer(g_dev, &ti);
+}
+
+void done_with_upload(SDL_GPUTransferBuffer* buf)
+{
+    if (buf && buf != g_up) {
+        SDL_ReleaseGPUTransferBuffer(g_dev, buf);
     }
 }
 
@@ -565,18 +596,19 @@ void* map_transfer(SDL_GPUTransferBuffer* buf, bool cycle)
 void upload_now(SDL_GPUTexture* tex, const uint32_t* px, int w, int h)
 {
     uint32_t bytes = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 4;
-    ensure_upload(bytes);
-    void* p = map_transfer(g_up, true);
+    SDL_GPUTransferBuffer* up = upload_buffer(bytes);
+    void* p = map_transfer(up, true);
     if (!p) {
+        done_with_upload(up);
         return;
     }
     std::memcpy(p, px, bytes);
-    SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+    SDL_UnmapGPUTransferBuffer(g_dev, up);
     std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTextureTransferInfo src {};
-    src.transfer_buffer = g_up;
+    src.transfer_buffer = up;
     src.pixels_per_row = static_cast<Uint32>(w);
     src.rows_per_layer = static_cast<Uint32>(h);
     SDL_GPUTextureRegion dst {};
@@ -587,6 +619,7 @@ void upload_now(SDL_GPUTexture* tex, const uint32_t* px, int w, int h)
     SDL_UploadToGPUTexture(cp, &src, &dst, false);
     SDL_EndGPUCopyPass(cp);
     SDL_SubmitGPUCommandBuffer(cmd);
+    done_with_upload(up);
     g_up_bytes += bytes;
 }
 
@@ -599,22 +632,23 @@ struct PageUpload {
 void upload_pages(SDL_GPUTexture* tex, int w, int h, const std::vector<PageUpload>& ups)
 {
     uint32_t each = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 4;
-    ensure_upload(each * static_cast<uint32_t>(ups.size()));
-    uint8_t* p = static_cast<uint8_t*>(map_transfer(g_up, true));
+    SDL_GPUTransferBuffer* up = upload_buffer(each * static_cast<uint32_t>(ups.size()));
+    uint8_t* p = static_cast<uint8_t*>(map_transfer(up, true));
     if (!p) {
+        done_with_upload(up);
         return;
     }
     for (size_t i = 0; i < ups.size(); i++) {
         std::memcpy(p + i * each, ups[i].px.data(), each);
     }
-    SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+    SDL_UnmapGPUTransferBuffer(g_dev, up);
     g_up_bytes += each * ups.size();
     std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     for (size_t i = 0; i < ups.size(); i++) {
         SDL_GPUTextureTransferInfo src {};
-        src.transfer_buffer = g_up;
+        src.transfer_buffer = up;
         src.offset = static_cast<Uint32>(i * each);
         src.pixels_per_row = static_cast<Uint32>(w);
         src.rows_per_layer = static_cast<Uint32>(h);
@@ -629,6 +663,7 @@ void upload_pages(SDL_GPUTexture* tex, int w, int h, const std::vector<PageUploa
     }
     SDL_EndGPUCopyPass(cp);
     SDL_SubmitGPUCommandBuffer(cmd);
+    done_with_upload(up);
 }
 
 void flush();
@@ -1618,11 +1653,11 @@ void flush()
         bi.size = g_vbuf_size;
         g_vbuf = SDL_CreateGPUBuffer(g_dev, &bi);
     }
-    ensure_upload(vbytes + tbytes + 16);
-    uint8_t* p = static_cast<uint8_t*>(map_transfer(g_up, true));
+    SDL_GPUTransferBuffer* tbuf = upload_buffer(vbytes + tbytes + 16);
+    uint8_t* p = static_cast<uint8_t*>(map_transfer(tbuf, true));
     if (!p || !g_vbuf) {
         if (p) {
-            SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+            SDL_UnmapGPUTransferBuffer(g_dev, tbuf);
         }
         if (!g_vbuf) {
             g_vbuf_size = 0;
@@ -1630,6 +1665,7 @@ void flush()
         g_draws.clear();
         g_verts.clear();
         g_uploads.clear();
+        done_with_upload(tbuf);
         return;
     }
     std::memcpy(p, g_verts.data(), vbytes);
@@ -1638,14 +1674,14 @@ void flush()
         std::memcpy(p + off, up.data.data(), up.data.size() * 4);
         off += static_cast<uint32_t>(up.data.size() * 4);
     }
-    SDL_UnmapGPUTransferBuffer(g_dev, g_up);
+    SDL_UnmapGPUTransferBuffer(g_dev, tbuf);
     g_up_bytes += vbytes + tbytes;
 
     std::unique_lock<std::recursive_mutex> rec(g_record_m);
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_dev);
     SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
     if (vbytes) {
-        SDL_GPUTransferBufferLocation src { g_up, 0 };
+        SDL_GPUTransferBufferLocation src { tbuf, 0 };
         SDL_GPUBufferRegion dst { g_vbuf, 0, vbytes };
         SDL_UploadToGPUBuffer(cp, &src, &dst, true);
     }
@@ -1653,7 +1689,7 @@ void flush()
     for (const Upload& up : g_uploads) {
         int uw = up.w ? up.w : up.tex->w, uh = up.h ? up.h : up.tex->h;
         SDL_GPUTextureTransferInfo src {};
-        src.transfer_buffer = g_up;
+        src.transfer_buffer = tbuf;
         src.offset = off;
         src.pixels_per_row = static_cast<Uint32>(uw);
         src.rows_per_layer = static_cast<Uint32>(uh);
@@ -1799,6 +1835,7 @@ void flush()
         g_passes++;
     }
     SDL_SubmitGPUCommandBuffer(cmd);
+    done_with_upload(tbuf);
     g_draws.clear();
     g_verts.clear();
     g_uploads.clear();
@@ -2078,6 +2115,11 @@ void frame_done()
             ++tit;
         }
     }
+    if (g_frame % 1800 == 0 && g_up) {
+        SDL_ReleaseGPUTransferBuffer(g_dev, g_up); // (and every copy SDL cycled behind it: ensure_upload)
+        g_up = nullptr;
+        g_up_size = 0;
+    }
     if (g_frame % 1800 == 0) {
         // What the renderer holds, and the process's memory, in the log now and then: a session that
         // grows shows which part does (GPU memory a driver keeps in RAM counts in the process's).
@@ -2097,10 +2139,10 @@ void frame_done()
         for (auto& kv : g_textures) {
             xb += static_cast<uint64_t>(kv.second->w) * kv.second->h * 4 * (kv.second->levels > 1 ? 4 : 3) / 3;
         }
-        ps2_log("[mem] frame %llu: process %llu MB; targets %zu (%llu MB), their copies %zu (%llu MB), depth %zu (%llu MB), textures %zu (%llu MB), replay copies %zu",
+        ps2_log("[mem] frame %llu: process %llu MB; targets %zu (%llu MB), their copies %zu (%llu MB), depth %zu (%llu MB), textures %zu (%llu MB), replay copies %zu; uploads too large for the shared buffer so far %llu",
             static_cast<unsigned long long>(g_frame), static_cast<unsigned long long>(ps2::process_memory() >> 20), g_targets.size(),
             static_cast<unsigned long long>(tb >> 20), snaps, static_cast<unsigned long long>(sb >> 20), g_depths.size(), static_cast<unsigned long long>(db >> 20),
-            g_textures.size(), static_cast<unsigned long long>(xb >> 20), g_backup_tex.size());
+            g_textures.size(), static_cast<unsigned long long>(xb >> 20), g_backup_tex.size(), static_cast<unsigned long long>(g_big_uploads));
     }
     if (g_frame % 120 == 0) {
         evict_idle();
