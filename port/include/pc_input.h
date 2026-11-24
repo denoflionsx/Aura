@@ -21,6 +21,9 @@ extern "C" int PC_PointerBack(void);
 // PC_WheelStep: 1 (taking it) when a notch of the wheel in `dir` (-1 up, 1 down) is waiting: a
 // screen's up/down repeat takes it as a step, so lists and text scroll with the wheel.
 extern "C" int PC_WheelStep(int dir);
+// PC_PointerDrag: 1 while the left button is held (pressed over the picture), with how far the mouse
+// has moved since the last call (fractions of the picture), taken.
+extern "C" int PC_PointerDrag(float* dx, float* dy);
 
 // Presses pad 1's buttons (`bits` as the game's ccPad has them: saveData->assignPADok...) for the
 // next two frames: a click's OK, the right button's Cancel.

@@ -1001,6 +1001,9 @@ int main(int argc, char** argv)
                 if (name == "wheelup" || name == "wheeldown") {
                     sp.pointer = name == "wheelup" ? 4 : 5;
                 }
+                if (name == "release") { // (the left button up: ends a drag that click= began)
+                    sp.pointer = 6;
+                }
                 for (int k = 0; k < 2; k++) {
                     const char* pre = k ? "click=" : "mouse=";
                     if (name.rfind(pre, 0) == 0 && std::sscanf(name.c_str() + 6, "%f/%f", &sp.px, &sp.py) == 2) {
@@ -1044,6 +1047,9 @@ int main(int argc, char** argv)
                 }
                 if (sp.pointer == 3 && clock == sp.frame) {
                     ps2::pointer::back();
+                }
+                else if (sp.pointer == 6 && clock == sp.frame) {
+                    ps2::pointer::release();
                 }
                 else if (sp.pointer >= 4 && clock == sp.frame) {
                     ps2::pointer::wheel(sp.pointer == 4 ? -1 : 1);

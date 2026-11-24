@@ -660,6 +660,11 @@ void event(const SDL_Event& e)
             }
         }
         return;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (e.button.button == SDL_BUTTON_LEFT) {
+            ps2::pointer::release(); // (a drag over a game screen ends)
+        }
+        return;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (g_capture >= 0 && g_capture_armed) {
             captured(mouse(e.button.button));

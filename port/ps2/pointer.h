@@ -9,5 +9,6 @@ void move(float x, float y);  // the mouse moved to (x, y) over the picture
 void click(float x, float y); // the left button went down at (x, y)
 void back();                  // the right button went down (a screen's Cancel)
 void wheel(int notches);      // the wheel turned: negative up (away from the player), positive down
+void release();               // the left button came up (a drag ends)
 
 } // namespace ps2::pointer
