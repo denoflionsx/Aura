@@ -9,8 +9,11 @@
 #include "ps2/gs_gpu.h"
 #include "ps2/movie.h"
 #include "ps2/ps2.h"
+#include "ps2/ps2_log.h"
 
 #include <SDL3/SDL.h>
+
+#include <algorithm>
 
 #include <cmath>
 #include <cstdlib>
@@ -148,6 +151,33 @@ bool init(const Options& options)
     }
     input::init();
     open_audio();
+    // --gpu-scale auto (the default with a window): the GPU renderer at the multiple of the PS2's
+    // 448 lines nearest the window's height in pixels (the desktop's, fullscreen), 1 to 4: 1080p 2,
+    // 1440p 3, 2160p 4. Read once, when the renderer starts with the game (a window resized later
+    // keeps it).
+    {
+        const char* e = std::getenv("IMOQ_GPU_SCALE");
+        if (!e || !*e || std::strcmp(e, "auto") == 0) {
+            int h = 0;
+            if (options.fullscreen) {
+                if (const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(g_window))) {
+                    h = static_cast<int>(dm->h * (dm->pixel_density > 0.0f ? dm->pixel_density : 1.0f));
+                }
+            }
+            else {
+                int w = 0;
+                SDL_GetWindowSizeInPixels(g_window, &w, &h);
+            }
+            int scale = std::clamp(static_cast<int>(std::lround(h / 448.0)), 1, 4);
+            std::string v = std::to_string(scale);
+#ifdef _WIN32
+            _putenv_s("IMOQ_GPU_SCALE", v.c_str());
+#else
+            setenv("IMOQ_GPU_SCALE", v.c_str(), 1);
+#endif
+            ps2_log("[host] the GPU renderer's scale: %dx (the %s %d pixels high)", scale, options.fullscreen ? "screen" : "window", h);
+        }
+    }
     return true;
 }
 

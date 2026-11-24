@@ -110,7 +110,7 @@ void usage(const char* exe)
         "  --ss N         paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16 ($IMOQ_PGS_SS)\n"
         "  --ui-scale S   the overlay's windows (the ` menu) at S times their size (default: the window's\n"
         "                 height over 720) ($IMOQ_UI_SCALE)\n"
-        "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4 (default 2; $IMOQ_GPU_SCALE)\n"
+        "  --gpu-scale N  the GPU renderer (--gs-backend gpu) at N times the PS2's resolution, 1 to 4, or auto: from the window's height (the default; $IMOQ_GPU_SCALE)\n"
         "  --assets DIR   files read in place of the disc's: DIR/DATA/<section>/<name> an entry of\n"
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"

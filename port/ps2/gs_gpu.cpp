@@ -2001,7 +2001,7 @@ bool init()
         const char* e = std::getenv("IMOQ_GPU_SCALE"); // (--gpu-scale)
         // 2x by default: the picture paraLLEl-GS's default (4x super-sampling) gave; 1x, the PS2's own
         // resolution stretched to the window, looked fuzzy beside it.
-        g_scale = std::clamp(e && *e ? std::atoi(e) : 2, 1, 4);
+        g_scale = std::clamp(e && *e && std::strcmp(e, "auto") != 0 ? std::atoi(e) : 2, 1, 4); // (auto: the host makes it a number from the window; headless, 2)
     }
     // The CPU rasterizer is off unless IMOQ_GPU_SHADOW=1 (shadowing: it draws too, GS memory stays
     // exact, for comparisons; IMOQ_GPU_RASTER_OFF=0, the older name, does the same).

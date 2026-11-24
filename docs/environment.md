@@ -15,7 +15,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_DEBUG_STRONG` | `port/game/debug_tools.cpp` | `--debug-strong` |
 | `IMOQ_DETERMINISTIC` | `port/ps2/clock.cpp` | `--deterministic` (see building.md, modernization.md) |
 | `IMOQ_FALLBACK_LOG` | `port/ps2/gs.cpp` | `--gpu-report` (see modernization.md) |
-| `IMOQ_GPU_SCALE` | `port/ps2/gs_gpu.cpp` | `--gpu-scale` (see modernization.md) |
+| `IMOQ_GPU_SCALE` | `port/host/host_sdl.cpp`, `port/ps2/gs_gpu.cpp` | `--gpu-scale` (see modernization.md) |
 | `IMOQ_GS_BACKEND` | `port/ps2/gs_gpu.cpp`, `port/ps2/gs_parallel.cpp` | `--gs-backend` (see building.md, modernization.md) |
 | `IMOQ_HUD_SCALE` | `port/ps2/display_opts.cpp` | `--hud-scale` |
 | `IMOQ_INPUT_RECORD` | `port/ps2/libpad.cpp` | `--record-input` (see building.md) |
