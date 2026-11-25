@@ -348,6 +348,15 @@ folder into the mods folder and turn it on in the Mods window, or point `IMOQ_UI
 Files: `draw.lua` (bars, text with a shadow, condition tags, colours), `frames.lua` (the windows),
 `settings.lua` (`settings.default` and the settings window).
 
+## The showpiece: obsidian
+
+`examples/ui-mods/obsidian` is a whole HUD in the spirit of WoW's interface replacements, and a tour
+of the API: unit frames, a minimap from the game's picture, the action bar with drag and drop, a
+data bar, bags, a character window in place of the Personal menu, a merchant's window, a Chaos Gate
+panel, floating combat text, nameplates, a damage meter, toasts, a chat window and a full settings
+window. Its icons and interface textures are drawn by its own `tools/make_icons.py` (pure Python)
+into one atlas. Its README maps each part to the calls it uses.
+
 ## Actions: the `input` reference (milestone 7)
 
 A mod can press the pad's buttons the way the player would (through `PC_PadPress`, as the game's

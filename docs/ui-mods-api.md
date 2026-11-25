@@ -2,12 +2,15 @@
 
 UI mods are Lua scripts in a mod that draw your own interface over the game with Dear ImGui:
 unit frames, bars, lists, an action bar. They can hide the game's own HUD parts and replace them.
-They read the game but never change it. The only thing they can do to the game is press a pad
-button, and only when the player clicks one of the mod's widgets.
+They read the game, and act on it only for the player: when the player clicks one of the mod's
+widgets (or drops something on one), a mod may press a pad button, target a character, use the
+hotbar, or do what the game's open menu does on confirm (`menu.act`). Never on its own.
 
 This page is the reference for writing one. The design and its history are in
-[ui-mods.md](ui-mods.md). A complete example is
-[examples/ui-mods/unit-frames](../examples/ui-mods/unit-frames).
+[ui-mods.md](ui-mods.md). Examples:
+[examples/ui-mods/unit-frames](../examples/ui-mods/unit-frames) (small: unit frames and an action
+bar) and [examples/ui-mods/obsidian](../examples/ui-mods/obsidian) (a whole HUD that uses nearly
+every call here, with generated icons and its own fonts).
 
 **Contents:**
 1. [A first mod](#a-first-mod)
@@ -455,7 +458,7 @@ snapshots while some UI mod draws.
 | `game.map_to_picture(x, y)` → `u, v` | Where a point of the world (`character.pos`'s x and y) is on the minimap's picture, as the game places things on its map (the map moves with Kite). nil without a map. |
 | `game.gate` | While the Chaos Gate is open: `{ server (0-4), server_name ("Delta" ... "Omega"), words = { {column 1's}, {2's}, {3's} } (the words Kite knows), recent = { {w1, w2, w3}, ... } (the warp history, newest first), events = { {w1, w2, w3}, ... } (the story's keywords) }`. |
 | `game.skill_info(id)` | What the game says of a skill: `{ id, name, description = { lines }, sp_cost, kind, target ("party" or "enemy"), level }`, or nil. |
-| `game.item_info(category, id)` | What the game says of an item: `{ category, id, name, description = { lines }, price, sell_price, skill }`; equipment also `equip_slot`, `level` (the class level the equipment menu needs), `job` and `job_name` (weapons), `skills` (the skills it gives), `stats` and `effects` (its bonuses, those not 0). nil when there's no such item. |
+| `game.item_info(category, id)` | What the game says of an item: `{ category, id, name, description = { lines }, price, sell_price, skill }`; equipment also `equip_slot`, `level` (the class level the equipment menu needs), `job` and `job_name` (weapons), `skills` (the ids of the skills it gives: `game.skill_info` names them), `stats` and `effects` (its bonuses, those not 0). nil when there's no such item. |
 | `game.hotbar` | Online branch: the port's hotbar (keys 1-0). `active` (it works now: a field, no menu) and `slots[1..10]`, each `{ empty = true }` or `{ kind = "skill" or "item", id, category (items), name, sp_cost (skills), count (items), usable, binding }`. `usable` is the hotbar's own check (enough SP, a target in reach, Kite free: false while a skill still runs). `binding` is the slot's key, "1" to "0". No icons yet. |
 
 **A character** (in `party`, `player`, `target`, `enemies`):

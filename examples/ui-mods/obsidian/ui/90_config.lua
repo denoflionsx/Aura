@@ -1,0 +1,171 @@
+-- Obsidian's settings (the Mods window's Settings button: on "settings"), its menu in the
+-- overlay's menu bar (on "menu_bar": menu_item, begin_menu), and what it says when it loads.
+-- API: checkbox, slider, slider_int, drag, combo, color_edit, collapsing_header, tree_node,
+-- radio_button, tables, ui.fonts, ui.image (the logo), ui.clear_layout, ui.set_layout_mode,
+-- hud.parts/hidden, input.actions/button, menu.list.
+
+local PARTS = {
+  { "player", "Kite's frame" }, { "target", "The target's frame" }, { "party", "The party's frames" },
+  { "enemies", "The enemies list" }, { "minimap", "The minimap" }, { "hotbar", "The action bar" },
+  { "databar", "The data bar" }, { "combat_text", "Floating combat text" }, { "nameplates", "Nameplates" },
+  { "meter", "The damage meter" }, { "toasts", "Messages" }, { "zone_text", "Place names" },
+  { "chat", "The chat (online)" }, { "replace_personal", "Character window (Personal menu)" },
+  { "merchant", "The merchant's window in shops" }, { "gate", "The Chaos Gate panel" },
+}
+
+-- The windows whose places the player may have moved, by title (for "put it back").
+local WINDOWS = {
+  "Obsidian: player", "Obsidian: target", "Obsidian: party", "Obsidian: enemies", "Obsidian: map",
+  "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat",
+}
+
+local function check(key, label)
+  local c, v = ui.checkbox(label, settings[key])
+  if c then settings[key] = v end
+end
+
+-- (Kept in O as well as given to on(), so another file could draw them elsewhere too.)
+function O.settings_ui()
+  local s = ui.scale()
+  O.s = s
+  O.push_theme()
+  O.font(14)
+  -- The banner: the logo (an ImGui image item) and the name in the theme's font.
+  ui.image("icons/ui_logo.png", 40 * s, 40 * s)
+  ui.same_line()
+  ui.begin_group()
+  ui.push_font(settings.font, 22 * s)
+  ui.text_colored(settings.accent, "Obsidian")
+  ui.pop_font()
+  ui.text_disabled("A whole HUD, and a tour of the UI mod API")
+  ui.end_group()
+  ui.separator()
+
+  if ui.collapsing_header("Look", true) then
+    local _
+    _, settings.scale = ui.slider("Size", settings.scale, 0.6, 2.0, "%.2f")
+    local fonts = ui.fonts()
+    local idx = 1
+    for i, f in ipairs(fonts) do if f == settings.font then idx = i end end
+    local c, v = ui.combo("Font", idx, fonts)
+    if c then settings.font = fonts[v] end
+    c, v = ui.color_edit("Accent", settings.accent, true)
+    if c then settings.accent = v end
+    ui.same_line()
+    if ui.small_button("Gold") then settings.accent = 0xffc8a050 end
+    ui.same_line()
+    if ui.small_button("Data") then settings.accent = 0xff38d8e8 end
+    _, settings.health_style = ui.combo("Health bars", settings.health_style, { "Dark (the class's colour where health is lost)", "The class's colour", "Green to red" })
+    ui.text("Numbers on bars:")
+    for i, label in ipairs({ "63 / 80", "79%", "63" }) do
+      ui.same_line()
+      if ui.radio_button(label, settings.numbers == i) then settings.numbers = i end
+    end
+  end
+
+  if ui.collapsing_header("Parts") then
+    if ui.begin_table("parts", 2, { sizing_fixed = true }) then
+      for i, p in ipairs(PARTS) do
+        if i % 2 == 1 then ui.table_next_row() end
+        ui.table_next_column()
+        check(p[1], p[2])
+      end
+      ui.end_table()
+    end
+  end
+
+  if ui.collapsing_header("Minimap") then
+    local _
+    _, settings.map_zoom = ui.drag("Zoom", settings.map_zoom, 0.02, 1, 4, "%.2fx")
+    _, settings.map_size = ui.slider_int("Size", settings.map_size, 120, 360, "%d px")
+  end
+
+  if ui.collapsing_header("Combat") then
+    local _
+    _, settings.text_size = ui.slider_int("Number size", settings.text_size, 10, 40)
+    _, settings.text_crits = ui.slider("Critical hits' size", settings.text_crits, 1, 3, "%.1fx")
+    _, settings.meter_mode = ui.combo("Meter shows", settings.meter_mode, { "Damage done", "Healing", "Damage taken" })
+    _, settings.meter_rows = ui.slider_int("Meter rows", settings.meter_rows, 1, 10)
+    _, settings.toast_seconds = ui.slider("Messages stay", settings.toast_seconds, 1, 10, "%.0f s")
+  end
+
+  if ui.collapsing_header("Windows") then
+    if ui.button(ui.layout_mode() and "Done moving" or "Move windows") then ui.set_layout_mode(not ui.layout_mode()) end
+    ui.text_disabled("Put a window back where Obsidian places it:")
+    for _, w in ipairs(WINDOWS) do
+      local short = w:gsub("^Obsidian: ", "")
+      if ui.small_button(short) then ui.clear_layout(w) end
+      ui.same_line()
+    end
+    ui.new_line()
+  end
+
+  if ui.collapsing_header("What the game shows") then
+    -- The game's HUD parts and whether a mod hides them; the game's actions and their keys.
+    if ui.tree_node("HUD parts") then
+      for _, part in ipairs(hud.parts()) do
+        ui.text_colored(hud.hidden(part) and O.C.dim or O.C.text, part .. (hud.hidden(part) and "  (hidden)" or ""))
+      end
+      ui.tree_pop()
+    end
+    if ui.tree_node("Keys") then
+      if ui.begin_table("keys", 2, { row_bg = true, sizing_fixed = true }) then
+        for _, a in ipairs(input.actions()) do
+          ui.table_next_row()
+          ui.table_next_column()
+          ui.text(a)
+          ui.table_next_column()
+          ui.text_colored(settings.accent, input.button(a) or "-")
+        end
+        ui.end_table()
+      end
+      ui.tree_pop()
+    end
+    if ui.tree_node("Menus") then
+      local m = menu.current()
+      ui.text("Open now: " .. (m and (m.id .. " / " .. m.page) or "none"))
+      ui.text_wrapped(table.concat(menu.list(), ", "))
+      ui.tree_pop()
+    end
+  end
+  ui.pop_font()
+  O.pop_theme()
+  O.s = 1
+end
+
+on("settings", O.settings_ui)
+
+function O.menu_bar_ui()
+  local function toggle(label, t, key)
+    local c, v = ui.menu_item(label, nil, t[key])
+    if c then t[key] = v end
+  end
+  toggle("Character", O.open, "character")
+  toggle("Bags", O.open, "bags")
+  toggle("Combat log", O.open, "log")
+  ui.separator()
+  if ui.begin_menu("Show") then
+    for _, p in ipairs(PARTS) do toggle(p[2], settings, p[1]) end
+    ui.end_menu()
+  end
+  if ui.begin_menu("Size") then
+    for _, v in ipairs({ 0.8, 1.0, 1.2, 1.5 }) do
+      if ui.menu_item(string.format("%.0f%%", v * 100), nil, math.abs(settings.scale - v) < 0.01) then settings.scale = v end
+    end
+    ui.end_menu()
+  end
+  if ui.menu_item("Move windows", "Ctrl+F6", ui.layout_mode()) then ui.set_layout_mode(not ui.layout_mode()) end
+end
+
+on("menu_bar", O.menu_bar_ui)
+
+on("load", function()
+  -- A font the player chose may have gone (a mod update): fall back to the first.
+  local fonts = ui.fonts()
+  local ok = false
+  for _, f in ipairs(fonts) do if f == settings.font then ok = true end end
+  if not ok then settings.font = fonts[1] end
+  local n = 0
+  for _ in pairs(Atlas) do n = n + 1 end
+  log(string.format("Obsidian: %d fonts, %d icons, %d game menus known%s", #fonts, n, #menu.list(), O.online and ", online" or ""))
+end)
