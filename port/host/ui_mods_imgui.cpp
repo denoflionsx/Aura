@@ -49,6 +49,8 @@ const char* scope_name(Scope s)
     case Scope::Id: return "an id (push_id)";
     case Scope::ItemWidth: return "an item width (push_item_width)";
     case Scope::TextWrap: return "a text wrap (push_text_wrap)";
+    case Scope::Menu: return "a menu (begin_menu)";
+    case Scope::MenuBar: return "a menu bar (begin_menu_bar)";
     }
     return "?";
 }
@@ -67,6 +69,8 @@ void close_one(Scope s)
     case Scope::Id: ImGui::PopID(); break;
     case Scope::ItemWidth: ImGui::PopItemWidth(); break;
     case Scope::TextWrap: ImGui::PopTextWrapPos(); break;
+    case Scope::Menu: ImGui::EndMenu(); break;
+    case Scope::MenuBar: ImGui::EndMenuBar(); break;
     }
 }
 
@@ -102,11 +106,22 @@ void need_window(lua_State* L)
 {
     const Mod& m = mod_of(L);
     for (Scope s : m.scopes) {
-        if (s == Scope::Window || s == Scope::Tooltip) {
+        if (s == Scope::Window || s == Scope::Tooltip || s == Scope::Menu) { // (a menu's contents are a window of ImGui's)
             return;
         }
     }
     luaL_error(L, "draw inside ui.begin_window ... ui.end_window");
+}
+
+void need_menu(lua_State* L)
+{
+    const Mod& m = mod_of(L);
+    for (Scope s : m.scopes) {
+        if (s == Scope::Menu || s == Scope::MenuBar) {
+            return;
+        }
+    }
+    luaL_error(L, "only inside a menu: on(\"menu_bar\"), ui.begin_menu or ui.begin_menu_bar");
 }
 
 void need_table(lua_State* L)
@@ -317,6 +332,7 @@ int l_begin_window(lua_State* L)
         { "no_inputs", ImGuiWindowFlags_NoInputs },
         { "no_collapse", ImGuiWindowFlags_NoCollapse },
         { "no_saved", ImGuiWindowFlags_NoSavedSettings },
+        { "menu_bar", ImGuiWindowFlags_MenuBar },
     };
     for (const auto& [key, flag] : kFlags) {
         if (opt_flag(L, 2, key)) {
@@ -348,6 +364,88 @@ int l_layout_mode(lua_State* L)
 {
     lua_pushboolean(L, layout_mode());
     return 1;
+}
+
+// ui.set_layout_mode(on): layout mode on or off, as Ctrl+F6, only on the player's click (as
+// input.press: a widget or menu item of this mod's clicked in this call). True when it acted.
+int l_set_layout_mode(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    bool on = lua_toboolean(L, 1);
+    if (!m.gesture) {
+        return ret_bool(L, false);
+    }
+    m.gesture = false;
+    if (on != layout_mode()) {
+        layout_toggle();
+    }
+    return ret_bool(L, true);
+}
+
+// ui.clear_layout(title): forgets where the player put this mod's window `title` (its place and
+// size), so the mod places it again. Not in layout mode (the player is placing windows then).
+int l_clear_layout(lua_State* L)
+{
+    const char* title = luaL_checkstring(L, 1);
+    if (!layout_mode()) {
+        layout_forget(mod_of(L), title);
+    }
+    return 0;
+}
+
+// ---- menus ----
+
+// ui.begin_menu(label [, enabled]): true when it's open; then ui.end_menu().
+int l_begin_menu(lua_State* L)
+{
+    need_menu(L);
+    bool enabled = lua_isnoneornil(L, 2) ? true : lua_toboolean(L, 2) != 0;
+    bool open = ImGui::BeginMenu(label_arg(L, 1), enabled);
+    if (open) {
+        scope_open(mod_of(L), Scope::Menu);
+    }
+    return ret_bool(L, open);
+}
+
+int l_end_menu(lua_State* L)
+{
+    scope_close(L, Scope::Menu, "end_menu");
+    return 0;
+}
+
+// ui.menu_item(label [, shortcut, selected, enabled]): clicked, selected (flipped when clicked).
+// The shortcut is text only. A click counts as the player's (input.press).
+int l_menu_item(lua_State* L)
+{
+    need_menu(L);
+    const char* shortcut = lua_isnoneornil(L, 2) ? nullptr : luaL_checkstring(L, 2);
+    bool selected = lua_toboolean(L, 3) != 0;
+    bool enabled = lua_isnoneornil(L, 4) ? true : lua_toboolean(L, 4) != 0;
+    bool clicked = ImGui::MenuItem(label_arg(L, 1), shortcut, &selected, enabled);
+    if (clicked) {
+        input_clicked(L);
+    }
+    lua_pushboolean(L, clicked);
+    lua_pushboolean(L, selected);
+    return 2;
+}
+
+// ui.begin_menu_bar(): a window's menu bar (begin_window's menu_bar option); true when shown,
+// then ui.end_menu_bar().
+int l_begin_menu_bar(lua_State* L)
+{
+    need_window(L);
+    bool open = ImGui::BeginMenuBar();
+    if (open) {
+        scope_open(mod_of(L), Scope::MenuBar);
+    }
+    return ret_bool(L, open);
+}
+
+int l_end_menu_bar(lua_State* L)
+{
+    scope_close(L, Scope::MenuBar, "end_menu_bar");
+    return 0;
 }
 
 int l_set_next_window_pos(lua_State* L)
@@ -1289,6 +1387,13 @@ void open_imgui(lua_State* L)
         { "begin_window", l_begin_window },
         { "end_window", l_end_window },
         { "layout_mode", l_layout_mode },
+        { "set_layout_mode", l_set_layout_mode },
+        { "clear_layout", l_clear_layout },
+        { "begin_menu", l_begin_menu },
+        { "end_menu", l_end_menu },
+        { "menu_item", l_menu_item },
+        { "begin_menu_bar", l_begin_menu_bar },
+        { "end_menu_bar", l_end_menu_bar },
         { "set_next_window_pos", l_set_next_window_pos },
         { "set_next_window_size", l_set_next_window_size },
         { "set_next_window_bg_alpha", l_set_next_window_bg_alpha },

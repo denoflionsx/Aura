@@ -128,6 +128,7 @@ mods/my-hud/
 | `"area"` | `fn(place)` | When a scene starts and whenever the place changes (town, field, dungeon floor or room). `place` is a table like `game.place`. |
 | `"battle"` | `fn(started)` | When a battle starts (`true`) and ends (`false`). |
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
+| `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
 Any other name is an error.
 
@@ -164,6 +165,8 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 | `end_child()` | | |
 | `begin_group()`, `end_group()` | | Lays several items out as one. |
 | `layout_mode()` | `bool` | The player is moving windows ([Layouts](#layouts-where-the-player-puts-windows)). |
+| `set_layout_mode(on)` | `bool` | Turns layout mode on or off, as Ctrl+F6. Only on the player's click, as [`input.press`](#input-pressing-buttons): true when it acted. |
+| `clear_layout(title)` | | Forgets where the player put this mod's window `title`, so the mod places it again. Does nothing in layout mode. |
 
 `begin_window` options (a table of booleans):
 
@@ -175,6 +178,7 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 | `no_move`, `no_resize`, `no_collapse`, `no_scrollbar` | As named. |
 | `no_inputs` | Clicks pass through to the game. Use it for HUD parts the player only looks at. |
 | `no_saved` | ImGui doesn't remember the window's place and size between runs (the mod sets them). |
+| `menu_bar` | The window has a menu bar ([Menus](#menus)). |
 
 ### Text
 
@@ -269,6 +273,35 @@ Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rou
 | `time()` | Seconds since the overlay started. |
 | `delta_time()` | Seconds since the last frame. |
 | `rgba(r, g, b [, a])` | A colour number from 0–255 values. |
+
+### Menus
+
+The overlay's menu bar (the `` ` `` key) has a **UI mods** menu: "Load again", "Move windows", then
+a menu for each mod that has `on("menu_bar", fn)`. The runtime opens and ends that menu; `fn`
+draws its items each frame while it's open. A mod's own windows can have a menu bar too (the
+`menu_bar` window option).
+
+| Function | Returns | Notes |
+|---|---|---|
+| `begin_menu(label [, enabled])` | `bool` | A submenu. Call `end_menu()` only when it returned true. |
+| `end_menu()` | | |
+| `menu_item(label [, shortcut, selected, enabled])` | `clicked, selected` | `shortcut` is text only. `selected` shows a check mark; when clicked, the second value is it flipped. A click counts as the player's for [`input.press`](#input-pressing-buttons). |
+| `begin_menu_bar()` | `bool` | In a window with the `menu_bar` option. Call `end_menu_bar()` only when it returned true. |
+| `end_menu_bar()` | | |
+
+Menu calls work only inside the `menu_bar` handler, a `begin_menu`, or a window's
+`begin_menu_bar`; elsewhere they're an error. An error in a `menu_bar` handler stops only that
+handler (until a reload), shown greyed in the menu.
+
+```lua
+on("menu_bar", function()
+  local c, v = ui.menu_item("Show the target frame", nil, settings.show_target)
+  if c then settings.show_target = v end
+  if ui.menu_item("Move windows", "Ctrl+F6", ui.layout_mode()) then
+    ui.set_layout_mode(not ui.layout_mode())
+  end
+end)
+```
 
 ## Draw lists
 
@@ -443,7 +476,9 @@ The player can move and resize every UI mod window, even click-through ones:
 - **Auto-sized windows:** an `auto_resize` window keeps sizing itself; only its place is the
   player's.
 - **Resetting:** "Reset layout" (per mod, in the Mods window) or "Reset all" (layout mode's panel)
-  gives the mod its own placement back.
+  gives the mod its own placement back. A mod can forget one window's place itself with
+  `ui.clear_layout(title)`, from a setting the player just changed (an "exact position" option,
+  say); it does nothing in layout mode.
 - **Empty frames:** use `ui.layout_mode()` to draw something in a frame that's empty now (no target
   yet), so the player can still find it and move it:
 

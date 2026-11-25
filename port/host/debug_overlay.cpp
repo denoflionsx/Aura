@@ -634,6 +634,9 @@ void draw_menu()
         if (ImGui::MenuItem("GS capture")) { gs::request_capture(); ps2::vu::request_capture(); }
         ImGui::EndMenu();
     }
+#ifdef IMOQ_UI_MODS
+    ui_mods::draw_menu();
+#endif
     const char* hint = "` menu  |  F2 graphics";
     ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2);
     ImGui::TextDisabled("%s", hint);

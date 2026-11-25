@@ -144,14 +144,16 @@ void hook(lua_State* L, lua_Debug*)
 
 // A protected call with a budget: nargs below the function on the stack, no results. On an error
 // the message is recorded with `what` and false returned.
-bool call(Mod& m, int nargs, long long budget, const std::string& what, bool in_window = false)
+// base: what the runtime opened around the call (the settings window, a mod's menu on the menu
+// bar), which the runtime ends: not the mod's to close.
+bool call(Mod& m, int nargs, long long budget, const std::string& what, const Scope* base = nullptr)
 {
     m.left = budget;
     m.scopes.clear();
     m.base = 0;
     m.gesture = false; // (a click lets only the call it happened in act)
-    if (in_window) {
-        m.scopes.push_back(Scope::Window); // (a window the runtime opened, its settings window: the runtime ends it)
+    if (base) {
+        m.scopes.push_back(*base);
         m.base = 1;
     }
     lua_sethook(m.L, hook, LUA_MASKCOUNT, 1000);
@@ -224,8 +226,8 @@ int l_on(lua_State* L)
     const char* ev = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
-        && std::strcmp(ev, "settings") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, settings)", ev);
+        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -592,6 +594,67 @@ void toggle_layout()
     layout_toggle();
 }
 
+// A mod's on("menu_bar") handlers, inside the menu the runtime opened for it (an error stops them
+// until a reload).
+void menu_handlers(Mod& m)
+{
+    for (const auto& [ev, ref] : std::vector<std::pair<std::string, int>>(m.handlers)) {
+        if (ev == "menu_bar" && !m.menu_stopped) {
+            lua_rawgeti(m.L, LUA_REGISTRYINDEX, ref);
+            static const Scope kMenu = Scope::Menu;
+            if (!call(m, 0, frame_budget(), "on(\"menu_bar\")", &kMenu)) {
+                m.menu_stopped = true;
+            }
+        }
+    }
+}
+
+// The overlay's menu bar (its ` menu): a "UI mods" menu with the runtime's own items, then a menu
+// for each mod with on("menu_bar"), whose handlers draw its items (the runtime opens and ends it).
+void draw_menu()
+{
+    if (!ImGui::BeginMenu("UI mods")) {
+        return;
+    }
+    if (ImGui::MenuItem("Load again", "Ctrl+F5")) {
+        request_reload();
+    }
+    if (ImGui::MenuItem("Move windows", "Ctrl+F6", layout_mode())) {
+        layout_toggle();
+    }
+    bool first = true;
+    for (auto& m : g_mods) {
+        bool has = false;
+        for (const auto& h : m->handlers) {
+            has |= h.first == "menu_bar";
+        }
+        if (!has) {
+            continue;
+        }
+        if (first) {
+            ImGui::Separator();
+            first = false;
+        }
+        if (m->menu_stopped) {
+            ImGui::BeginDisabled();
+            ImGui::MenuItem((m->name + " (stopped by an error)").c_str());
+            ImGui::EndDisabled();
+            continue;
+        }
+        ImGui::PushID(m->name.c_str());
+        if (ImGui::BeginMenu(m->name.c_str())) {
+            menu_handlers(*m);
+            ImGui::EndMenu();
+        }
+        ImGui::PopID();
+    }
+    if (first) {
+        ImGui::Separator();
+        ImGui::TextDisabled("No UI mod adds a menu here.");
+    }
+    ImGui::EndMenu();
+}
+
 bool in_layout()
 {
     return layout_mode();
@@ -669,7 +732,8 @@ void frame()
             for (const auto& [ev, ref] : std::vector<std::pair<std::string, int>>(m->handlers)) {
                 if (ev == "settings") {
                     lua_rawgeti(m->L, LUA_REGISTRYINDEX, ref);
-                    call(*m, 0, frame_budget(), "on(\"settings\")", true);
+                    static const Scope kWindow = Scope::Window;
+                    call(*m, 0, frame_budget(), "on(\"settings\")", &kWindow);
                 }
             }
         }
@@ -1148,6 +1212,62 @@ end)
         input_test_presses(nullptr);
         g_test_state = nullptr;
         io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
+        sources = saved_sources;
+    }
+
+    // Issue #2, sections 10 and 14: clear_layout, menus.
+    {
+        Source menus { "menus", { { "ui/m.lua", "on('menu_bar', function()\n"
+                                                "  local c, sel = ui.menu_item('Show HUD', nil, true)\n"
+                                                "  log('menu item', c, sel, ui.set_layout_mode(true))\n"
+                                                "  if ui.begin_menu('Theme') then ui.end_menu() end\n"
+                                                "  ui.separator()\n"
+                                                "end)\n"
+                                                "on('frame', function()\n"
+                                                "  if ui.begin_window('W', { menu_bar = true, no_saved = true }) then\n"
+                                                "    if ui.begin_menu_bar() then ui.menu_item('File') ui.end_menu_bar() end\n"
+                                                "    log('outside', pcall(ui.menu_item, 'x'))\n"
+                                                "  end\n"
+                                                "  ui.end_window()\n"
+                                                "  log('end_menu alone', pcall(ui.end_menu))\n"
+                                                "  if ui.begin_window('W2', { menu_bar = true, no_saved = true }) then ui.begin_menu_bar() end\n" // (both left open: closed after the call)
+                                                "end)\n" } } };
+        Source broken { "broken", { { "ui/b.lua", "on('menu_bar', function() error('boom') end)\non('frame', function() end)\n" } } };
+        sources = { menus, broken };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("menus: outside\tfalse") && logged("only inside a menu"), "a menu item outside a menu is an error");
+        check(logged("menus: end_menu alone\tfalse"), "end_menu without begin_menu is an error");
+        check(!logged("menus: on(\"frame\")"), "a window and its menu bar left open are closed after the call");
+        Mod* mm = mod_named("menus");
+        Mod* mb = mod_named("broken");
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        ImGui::Begin("menu test");
+        if (mm) {
+            menu_handlers(*mm);
+        }
+        if (mb) {
+            menu_handlers(*mb);
+            menu_handlers(*mb);
+        }
+        ImGui::End();
+        ImGui::Render();
+        check(logged("menus: menu item\tfalse\ttrue\tfalse"), "on(\"menu_bar\") runs in the runtime's menu; set_layout_mode needs a click");
+        check(mb && mb->menu_stopped && logged("broken: on(\"menu_bar\"): ") && !layout_mode(), "an error stops only that mod's menu handler");
+        if (mm) {
+            mm->layout["W"] = Layout { 0.5f, 0.5f, 100, 100 };
+            lua_getglobal(mm->L, "ui");
+            lua_getfield(mm->L, -1, "clear_layout");
+            lua_pushstring(mm->L, "W");
+            lua_pcall(mm->L, 1, 0, 0);
+            lua_pop(mm->L, 1);
+        }
+        check(mm && !mm->layout.count("W"), "ui.clear_layout forgets the player's place for that window");
         sources = {};
         request_reload();
         run_frames(1);

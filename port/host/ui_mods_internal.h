@@ -22,7 +22,7 @@ namespace host::ui_mods {
 // What a call opened and has to close: ImGui requires each Begin to have its End and each Push its
 // Pop, in order. A mod's call leaves this stack as it found it: what it left open is closed after
 // it (unwind), in reverse.
-enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap };
+enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar };
 
 // One of a mod's images (ui/**/*.png): its pixels, and the overlay's texture once made.
 struct Image {
@@ -55,6 +55,7 @@ struct Mod {
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
     bool settings_open = false;                         // its settings window is open
+    bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
 };
 
@@ -70,6 +71,8 @@ void unwind(Mod& m);
 void need_window(lua_State* L);
 // Inside a table: an error otherwise.
 void need_table(lua_State* L);
+// Inside a menu (begin_menu, the runtime's menu for on("menu_bar")) or a window's menu bar.
+void need_menu(lua_State* L);
 
 // The ImGui binding: the global `ui` table.
 void open_imgui(lua_State* L);
@@ -104,6 +107,7 @@ bool layout_first_frame();
 void layout_before(Mod& m, const std::string& title, bool sized); // sized: the size is the player's too (not an auto-resized window)
 void layout_after(Mod& m, const std::string& title);
 void layout_reset(Mod& m);
+void layout_forget(Mod& m, const std::string& title); // ui.clear_layout
 bool draw_layout_panel(); // true: "Reset all" was clicked
 
 } // namespace host::ui_mods

@@ -321,6 +321,11 @@ void layout_reset(Mod& m)
     m.layout.clear();
 }
 
+void layout_forget(Mod& m, const std::string& title)
+{
+    m.layout.erase(title);
+}
+
 // Layout mode's own panel: what it is, Done and Reset.
 bool draw_layout_panel()
 {

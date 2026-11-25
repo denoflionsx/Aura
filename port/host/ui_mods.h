@@ -33,6 +33,9 @@ std::vector<Status> status();
 // they're put kept) on or off, and whether it's on; a mod's layout forgotten.
 void open_settings(const std::string& mod);
 void toggle_layout();
+// The overlay's menu bar: the "UI mods" menu (each mod's on("menu_bar") items). Inside its
+// BeginMainMenuBar.
+void draw_menu();
 bool in_layout();
 void reset_layout(const std::string& mod);
 

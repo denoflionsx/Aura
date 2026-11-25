@@ -67,3 +67,22 @@ on("settings", function()
   local _, n = ui.combo("Numbers", settings.numbers, NUMBERS)
   settings.numbers = n
 end)
+
+-- The overlay's menu bar (` key): UI mods, unit-frames.
+on("menu_bar", function()
+  local function toggle(label, key)
+    local c, v = ui.menu_item(label, nil, settings[key])
+    if c then settings[key] = v end
+  end
+  toggle("Kite's frame", "show_player")
+  toggle("The target's frame", "show_target")
+  toggle("The party list", "show_party")
+  toggle("The enemy list", "show_enemies")
+  toggle("The action bar", "show_actions")
+  toggle("Hide the game's own panels", "hide_game_panels")
+  ui.separator()
+  if ui.menu_item("Move windows", "Ctrl+F6", ui.layout_mode()) then
+    ui.set_layout_mode(not ui.layout_mode())
+  end
+end)
+
