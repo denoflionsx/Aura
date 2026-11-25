@@ -694,3 +694,17 @@ if(NOT IMOQ_BUILD_GAME)
     add_test(NAME selftest COMMAND imoq --frames 600)
     set_tests_properties(selftest PROPERTIES ENVIRONMENT "IMOQ_SELFTEST_EXIT=30" TIMEOUT 30)
 endif()
+
+# Branch features: some files choose their parts with __has_include (a header only some branches
+# have, such as ps2/hotbar.h or net/online.h). A header that isn't there leaves no dependency in the
+# build, so in a build folder shared by branches (build/v-*) a branch switch would keep the other
+# branch's choice (the online calls missing, say). Those files are built again whenever HEAD moves.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+    file(GLOB imoq_branch_candidates "${CMAKE_CURRENT_SOURCE_DIR}/port/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/game/*.cpp")
+    foreach(f ${imoq_branch_candidates})
+        file(READ "${f}" imoq_text)
+        if(imoq_text MATCHES "__has_include|ui_mods_internal\\.h")
+            set_source_files_properties("${f}" PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+        endif()
+    endforeach()
+endif()
