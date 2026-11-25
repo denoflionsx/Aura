@@ -14,6 +14,8 @@
 
 #include "../ps2/ui_state.h"
 
+int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
+
 namespace {
 
 void copy_name(char* dst, const char* src)
@@ -32,6 +34,7 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
         return;
     }
     o->present = 1;
+    o->face = -1;
     copy_name(o->name, c->base->name);
     o->id = c->base->id;
     o->type = c->base->type;
@@ -92,6 +95,7 @@ void game_ui_state(imoq_ui_state* s)
             s->party[i].id = id;
             s->party[i].job = saveData->spcParam[id].job;
         }
+        s->party[i].face = PC_MenuFaceRow(i); // (players in a party too, online: their body's face)
     }
     if (kite) {
         copy_name(s->party[0].name, PlName()); // (the player's own name, not the cast's)

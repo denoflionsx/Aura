@@ -406,6 +406,7 @@ snapshots while some UI mod draws.
 | `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
 | `speed_value` | The speed condition's amount. |
 | `targeted`, `dead` | Booleans. |
+| `portrait` | Party members (and the target when it's one of them): the game's face panel picture, `{ file, texture, u0, v0, u1, v1 }`, ready for `ui.game_image(p.file, p.texture, w, h, nil, p.u0, p.v0, p.u1, p.v1)` or a draw list's `:game_image`. It follows what the panel shows (another body's face, online players' faces). nil for enemies and NPCs. |
 
 **Conditions:** `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`,
 `regen_hp`, `regen_sp`, `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`.

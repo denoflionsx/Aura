@@ -32,6 +32,13 @@ function Draw.k()
   return ui.scale() * (settings.scale or 1)
 end
 
+-- A character's face (character.portrait: the game's face panel picture), size x size.
+function Draw.portrait(dl, p, x, y, size)
+  dl:rect_filled(x, y, x + size, y + size, Draw.BAR_BG, 3 * Draw.k())
+  dl:game_image(p.file, p.texture, x, y, x + size, y + size, nil, p.u0, p.v0, p.u1, p.v1)
+  dl:rect(x, y, x + size, y + size, Draw.BORDER, 3 * Draw.k(), 1)
+end
+
 -- HP's colours by how much is left.
 function Draw.hp_colors(hp, max)
   local f = (max and max > 0) and hp / max or 0

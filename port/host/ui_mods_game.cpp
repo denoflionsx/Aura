@@ -7,6 +7,8 @@
 #include "host/host.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 namespace host::ui_mods {
 
@@ -49,6 +51,25 @@ void push_vec(lua_State* L, const float* v)
     set_num(L, "z", v[2]);
 }
 
+// character.portrait: the face panel's picture for a party member (menu.cpp: menuFaceCcsList; the
+// panel draws its 96x96 corner of the 128x128 texture), or nothing.
+void push_portrait(lua_State* L, int face)
+{
+    if (face < 0 || face > 18) {
+        return;
+    }
+    char tex[16];
+    std::snprintf(tex, sizeof tex, "TEX_xwin_f%02d", face);
+    lua_createtable(L, 0, 6);
+    set_str(L, "file", "menu/XWIN_F00.CCS");
+    set_str(L, "texture", tex);
+    set_num(L, "u0", 0.0);
+    set_num(L, "v0", 0.0);
+    set_num(L, "u1", 0.75);
+    set_num(L, "v1", 0.75);
+    lua_setfield(L, -2, "portrait");
+}
+
 // A character: { name, id, type, level, job, job_name, hp, hp_max, sp, sp_max, gold, pos, facing,
 // distance, conditions = { poison = time left, ... only those on }, speed_value, targeted }.
 void push_char(lua_State* L, const imoq_ui_char& c)
@@ -83,6 +104,7 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     set_num(L, "speed_value", c.speed_value);
     set_bool(L, "targeted", c.targeted != 0);
     set_bool(L, "dead", c.cond[0] != 0);
+    push_portrait(L, c.face);
 }
 
 } // namespace
@@ -143,7 +165,13 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         }
         lua_setfield(L, -2, "party");
         if (s->target.present) {
-            push_char(L, s->target);
+            imoq_ui_char t = s->target;
+            for (int i = 0; i < IMOQ_UI_PARTY && t.face < 0; i++) { // (a party member targeted: their face)
+                if (s->party[i].present && s->party[i].id == t.id && s->party[i].type == t.type && !strcmp(s->party[i].name, t.name)) {
+                    t.face = s->party[i].face;
+                }
+            }
+            push_char(L, t);
             lua_setfield(L, -2, "target");
         }
         lua_createtable(L, s->enemy_count, 0);

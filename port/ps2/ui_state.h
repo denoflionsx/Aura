@@ -30,6 +30,7 @@ typedef struct imoq_ui_char {
     short cond[IMOQ_UI_CONDITIONS];
     float speed_value;
     int targeted; /* Kite's target */
+    int face;     /* the party: the face panel's portrait, TEX_xwin_f<face> in menu/XWIN_F00.CCS; else -1 */
 } imoq_ui_char;
 
 typedef struct imoq_ui_item {

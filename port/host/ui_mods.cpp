@@ -992,6 +992,7 @@ end)
             c.sp = 10;
             c.sp_max = 13;
             c.level = 7;
+            c.face = -1; // (as the game fills them: ui_state.cpp)
         };
         chr(st.party[0], "den", 50, 63);
         st.party[0].job = 0;
@@ -1000,6 +1001,8 @@ end)
         st.party[0].dir[1] = 1;
         chr(st.party[2], "Mistral", 40, 80); // (slot 1 empty: the table skips it)
         st.party[2].job = 5;
+        st.party[2].face = 16;
+        st.party[2].id = 16;
         st.party[2].cond[13] = 120; // poison
         chr(st.target, "Goblin", 30, 90);
         st.target.targeted = 1;
@@ -1027,6 +1030,8 @@ on('frame', function()
     log('target', game.target.name, game.target.hp, game.target.distance, game.target.targeted)
     log('enemies', #game.enemies, game.enemies[2].name, 'items', #game.items, game.items[1].name, game.items[1].count)
     log('place', game.place.kind, game.place.field, game.battle.active, game.frames, game.valid, game.screen.w > 0, game.screen.scale)
+    local pt = game.party[2].portrait
+    log('portrait', pt.file, pt.texture, pt.u1, pt.v1, game.target.portrait, game.enemies[1].portrait)
     game.player.hp = 0 -- (its own copy: changes nothing)
   end
 end)
@@ -1039,6 +1044,7 @@ end)
         check(logged("reader: player\tden\t50\t63\t10\t7\tTwin Blade\t1500\t1.57"), "game.player: name, HP, SP, level, class, gold, facing");
         check(logged("reader: party\t2\tMistral\tWavemaster\t120"), "game.party: the members there, their classes and conditions");
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
+        check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
         check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
         check(logged("reader: place\tfield\t17\tfalse\t1234\ttrue\ttrue\t1.0"), "game.place, game.battle, frames and the screen");
         check(logged("other sees\t50"), "a mod changing its copy of the game changes nothing for another");

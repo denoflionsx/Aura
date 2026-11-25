@@ -24133,6 +24133,16 @@ static char** ccCheckMenuFaceNameParty(int num)
     return &menuFaceCcsList[id * 2];
 }
 
+#ifdef PC_PORT
+// port/game/ui_state.cpp (UI mods' portraits): the face row party slot num's panel shows (its
+// texture TEX_xwin_f<row>), or -1.
+int PC_MenuFaceRow(int num)
+{
+    char** s = ccCheckMenuFaceNameParty(num);
+    return s ? (int)((s - menuFaceCcsList) / 2) : -1;
+}
+#endif
+
 // Colour of a stat against its base
 int ccGetParamColor(int n0, int n1)
 {

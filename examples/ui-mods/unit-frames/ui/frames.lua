@@ -25,6 +25,13 @@ local function unit_frame(c, w, opts)
   local s = Draw.k()
   local dl = ui.draw_list("window")
   local x, y = ui.cursor_screen_pos()
+  local top, full_w, face = y, w, 0
+  if settings.show_portraits and c.portrait then -- (the game's face panel picture: party members)
+    face = 46 * s
+    Draw.portrait(dl, c.portrait, x, y, face)
+    x = x + face + 6 * s
+    w = w - face - 6 * s
+  end
   local name_h = 16 * s
   local hp_h = (opts.big and 22 or 16) * s
   local sp_h = 8 * s
@@ -48,7 +55,7 @@ local function unit_frame(c, w, opts)
   if settings.show_conditions then
     y = y + Draw.conditions(dl, x, y + 2 * s, w, c) + 2 * s
   end
-  ui.dummy(w, y - select(2, ui.cursor_screen_pos()))
+  ui.dummy(full_w, math.max(y, top + face) - top)
 end
 
 -- A party member, compactly: the class strip, name, HP and SP side by side.
@@ -60,11 +67,15 @@ local function member_row(c, w)
   dl:rect_filled(x, y, x + w, y + h, Draw.PANEL, 3 * s)
   dl:rect_filled(x, y, x + 4 * s, y + h, Draw.job_color(c.job) or Draw.DIM, 3 * s)
   local tx = x + 9 * s
+  if settings.show_portraits and c.portrait then
+    Draw.portrait(dl, c.portrait, tx, y + 2 * s, h - 4 * s)
+    tx = tx + h
+  end
   Draw.text(dl, tx, y + 2 * s, c.dead and Draw.DIM or Draw.TEXT, c.name, 14)
   if c.level and c.level > 0 then
     Draw.text_right(dl, x + w - 5 * s, y + 2 * s, Draw.DIM, "Lv " .. c.level, 12)
   end
-  local bw = w - 14 * s
+  local bw = x + w - tx - 5 * s
   Draw.bar(dl, tx, y + 17 * s, bw * 0.62, 9 * s, c.hp, c.hp_max, Draw.hp_colors(c.hp, c.hp_max), nil)
   Draw.bar(dl, tx + bw * 0.62 + 4 * s, y + 17 * s, bw * 0.38 - 4 * s, 9 * s, c.sp, c.sp_max, Draw.SP, nil)
   local used = h + 3 * s
