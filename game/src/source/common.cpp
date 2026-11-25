@@ -1051,6 +1051,9 @@ void ccChar::LevelDown()
 #ifdef PC_PORT
 int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
 #endif
+#ifdef PC_PORT
+void PC_UiCritical(ccChar* t); // port/game/ui_state.cpp
+#endif
 int ccChar::CalcBattleDamage(ccChar* t, int s, float mag, int h)
 {
     return CalcBattleDamage(t, ccGetSkillParam(s), mag, h);
@@ -1536,6 +1539,9 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 if (con->critical && rand() % 100 <= con->critical) {
                     dmg += dmg;
                     ccParticleCritical(t);
+#ifdef PC_PORT
+                    PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
+#endif
                 }
 
                 if (con->dying && !(charType & 0x80) && en->entParam.entRoot && rand() % 100 <= con->dying) {

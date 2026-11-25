@@ -1611,9 +1611,15 @@ ccDamUprStr* ccEntryFlyFontNewMiss(float*, ccChar* ch)
     return ccDamUprStr::AddStr(ffstrMISS, 0, 3, ch, 1.0f, 1.0f);
 }
 
+#ifdef PC_PORT
+void PC_UiDamage(int col, int num, ccChar* ch); // port/game/ui_state.cpp: UI mods' on("damage")
+#endif
 ccDamUprStr* ccEntryFlyFontNew(int col, int num, float*, ccChar* ch, float sx, float sy)
 {
     char str[16];
+#ifdef PC_PORT
+    PC_UiDamage(col, num, ch);
+#endif
 
     if (num == -1) {
         return ccDamUprStr::AddStr(ffstrMISS, 0, 3, ch, 1.0f, 1.0f);

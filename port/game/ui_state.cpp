@@ -29,6 +29,61 @@ void copy_name(char* dst, const char* src)
     dst[i] = 0;
 }
 
+// Each condition's length as applied (for conditions_total): its time left when it came on or
+// was put on again (rose), kept per character while the snapshot runs. A few dozen characters.
+struct CondTrack {
+    unsigned key;
+    short last[IMOQ_UI_CONDITIONS], total[IMOQ_UI_CONDITIONS];
+    unsigned seen; // the snapshot it was last filled in
+};
+CondTrack g_cond_track[48];
+unsigned g_cond_pass;
+
+void cond_totals(ccChar* c, imoq_ui_char* o)
+{
+    unsigned key = imoq_ui_key(c);
+    CondTrack* t = 0;
+    CondTrack* oldest = &g_cond_track[0];
+    for (int i = 0; i < 48 && !t; i++) {
+        if (g_cond_track[i].key == key) {
+            t = &g_cond_track[i];
+        }
+        else if (g_cond_track[i].seen < oldest->seen) {
+            oldest = &g_cond_track[i];
+        }
+    }
+    if (!t) {
+        t = oldest;
+        memset(t, 0, sizeof *t);
+        t->key = key;
+    }
+    t->seen = g_cond_pass;
+    for (int k = 0; k < IMOQ_UI_CONDITIONS; k++) {
+        short now = o->cond[k];
+        if (now <= 0) {
+            t->total[k] = 0;
+        }
+        else if (now > t->last[k] || !t->total[k]) {
+            t->total[k] = now; // (on, or on again: its length is what it has now)
+        }
+        t->last[k] = now;
+        o->cond_total[k] = t->total[k];
+    }
+}
+
+// An id as the snapshot gives one (fill_char; the party's are their cast member's).
+short char_id(ccChar* c)
+{
+    for (int i = 0; i < 3; i++) {
+        if (c == ccPartyManager.memberChar[i] && ccPartyManager.memberID[i] >= 0 && ccPartyManager.memberID[i] < 18) {
+            return (short)ccPartyManager.memberID[i];
+        }
+    }
+    return c && c->base ? (short)c->base->id : 0;
+}
+
+ccChar* g_crit; // the target of the last critical hit (its number is next)
+
 void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
 {
     if (!c || !c->base) {
@@ -44,7 +99,10 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
         o->acting_id = (short)c->skillID;
         o->acting_state = (c->skillStatus & 2) ? 2 : 1;
         o->acting_item = (c->skillStatus & 8) ? 1 : 0;
-        copy_name(o->acting_name, skillTbl[c->skillID].name);
+        char nm[40];
+        copy_name(nm, skillTbl[c->skillID].name);
+        memcpy(o->acting_name, nm, sizeof o->acting_name - 1);
+        o->acting_name[sizeof o->acting_name - 1] = 0;
     }
     copy_name(o->name, c->base->name);
     o->id = c->base->id;
@@ -68,13 +126,52 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
         o->cond[k] = cond[k];
     }
     o->speed_value = c->condition.speedValue;
+    cond_totals(c, o);
     o->targeted = c == cmndTarget;
 }
 
 } // namespace
 
+// common.cpp (CalcBattleDamage): a critical hit on t; gamectrl.cpp (ccEntryFlyFontNew): a number
+// shown over ch, while its hit is handled (affectType, affectPerson and the skill still its).
+void PC_UiCritical(ccChar* t)
+{
+    g_crit = t;
+}
+
+void PC_UiDamage(int col, int num, ccChar* ch)
+{
+    if (!ch) {
+        return;
+    }
+    imoq_ui_damage d;
+    memset(&d, 0, sizeof d);
+    d.target_key = imoq_ui_key(ch);
+    d.target_id = char_id(ch);
+    d.amount = num;
+    d.color = (short)col;
+    ccChar* by = ch->GetAffectPerson();
+    if (by && by != ch && by->base) { // (poison and the like name the victim: no source)
+        d.source_key = imoq_ui_key(by);
+        d.source_id = char_id(by);
+    }
+    int sid = ch->GetAffectParam(1);
+    d.skill = (short)(sid > 1 && sid < 304 ? sid : 0);
+    if (d.skill) {
+        char nm[40];
+        copy_name(nm, skillTbl[d.skill].name);
+        memcpy(d.skill_name, nm, sizeof d.skill_name - 1);
+    }
+    if (col == 2 && ch == g_crit) {
+        d.crit = 1;
+        g_crit = 0;
+    }
+    imoq_ui_damage_push(&d);
+}
+
 void game_ui_state(imoq_ui_state* s)
 {
+    g_cond_pass++;
     if (!game || !saveData) {
         return;
     }

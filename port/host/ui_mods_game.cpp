@@ -106,6 +106,13 @@ void push_char(lua_State* L, const imoq_ui_char& c)
         }
     }
     lua_setfield(L, -2, "conditions");
+    lua_createtable(L, 0, 4); // conditions_total: each one's length as it was applied
+    for (int k = 0; k < IMOQ_UI_CONDITIONS; k++) {
+        if (c.cond[k] != 0 && c.cond_total[k] > 0) {
+            set_int(L, kConditions[k], c.cond_total[k]);
+        }
+    }
+    lua_setfield(L, -2, "conditions_total");
     set_num(L, "speed_value", c.speed_value);
     set_bool(L, "targeted", c.targeted != 0);
     set_bool(L, "dead", c.cond[0] != 0);

@@ -38,6 +38,8 @@ typedef struct imoq_ui_char {
        (1 requested, 2 acting: ccChar::skillStatus), whether it's an item's, and its name. */
     short acting_id, acting_state, acting_item;
     char acting_name[32];
+    short cond_total[IMOQ_UI_CONDITIONS]; /* each condition's length as it was applied (its time
+                                             left then; port/game/ui_state.cpp keeps it); 0 not on */
 } imoq_ui_char;
 
 typedef struct imoq_ui_item {
@@ -46,6 +48,20 @@ typedef struct imoq_ui_item {
 } imoq_ui_item;
 
 #define IMOQ_UI_PAD_ACTIONS 11
+
+/* A damage, heal or SP number the game showed (gamectrl.cpp: ccEntryFlyFontNew), for on("damage"). */
+typedef struct imoq_ui_damage {
+    unsigned target_key, source_key; /* source 0: not known (poison: the game names the victim) */
+    short target_id, source_id;      /* as imoq_ui_char.id */
+    int amount;                      /* what the number shows (-1: MISS) */
+    short color;                     /* the number's: 2 HP damage, 20 heal, 5 SP gain, 3 SP loss */
+    short skill;                     /* the skill (skillTbl index; 0 or 1: a normal attack, none) */
+    short crit;                      /* a critical hit (common.cpp: CalcBattleDamage) */
+    char skill_name[32];
+} imoq_ui_damage;
+
+/* The game's thread: one shown (kept only while UI mods draw; at most a few hundred waiting). */
+void imoq_ui_damage_push(const imoq_ui_damage* d);
 
 /* A character's key (imoq_ui_char.key) from its address: game code finds it again by the same. */
 static inline unsigned imoq_ui_key(const void* c)

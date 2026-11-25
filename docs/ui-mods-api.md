@@ -127,6 +127,7 @@ mods/my-hud/
 | `"frame"` | `fn()` | Every presented frame. This is where a mod draws. It runs before a game is loaded too: check `game.valid`. |
 | `"area"` | `fn(place)` | When a scene starts and whenever the place changes (town, field, dungeon floor or room). `place` is a table like `game.place`. |
 | `"battle"` | `fn(started)` | When a battle starts (`true`) and ends (`false`). |
+| `"damage"` | `fn(ev)` | Each damage, heal or SP number the game shows, in order, before the frame's handlers ([below](#damage-events)). |
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
@@ -407,6 +408,7 @@ snapshots while some UI mod draws.
 | `facing` | Radians on the ground plane. |
 | `distance` | From Kite, in the game's units. |
 | `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
+| `conditions_total` | Each condition's length as it was applied (its time left when it came on, or was put on again), for a bar's full width. |
 | `speed_value` | The speed condition's amount. |
 | `targeted`, `dead` | Booleans. |
 | `acting` | The skill it's using now, `{ id, name, state, item }`, or nil. `state` is `"requested"`, then `"acting"` as Kite's or a party member's action starts (enemies may stay `"requested"` throughout); `item` is true for an item's effect. There's no progress or total: the game times skills by their animations. The normal attack isn't counted. |
@@ -421,6 +423,24 @@ measured.
 
 Names are the game's text in ASCII. Other bytes show as `?` (some enemies' names are corrupted on
 purpose in the game).
+
+### Damage events
+
+`on("damage", fn(ev))` runs once for each number the game shows over a character (even with the
+`"damage_numbers"` HUD part hidden), in the order they happened, before the frame's handlers:
+
+| Field | |
+|---|---|
+| `source`, `source_id` | The attacker's `key` and `id`, or nil when the game doesn't know it (poison and other conditions name the victim). |
+| `target`, `target_id` | Who the number is over. |
+| `amount` | What the number shows (0 for a miss). |
+| `miss` | The number was MISS. |
+| `heal`, `sp` | A heal (HP or SP), an SP number. |
+| `skill`, `skill_id` | The skill's name and id, or nil for a normal attack. |
+| `crit` | A critical hit. |
+
+In an online session it covers the numbers your own game shows. There's no `ev.mods` (who
+buffed the hit) yet: the game doesn't record who applied a buff.
 
 ## `hud`: the game's own HUD
 

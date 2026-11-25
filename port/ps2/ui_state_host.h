@@ -15,6 +15,9 @@ void ui_state_want();
 // The newest snapshot; false when there's none yet.
 bool ui_state_get(imoq_ui_state* out);
 
+// The damage numbers shown since the last take (imoq_ui_damage_push), oldest first: how many.
+int ui_state_damage_take(imoq_ui_damage* out, int max);
+
 // The HUD parts UI mods hide (port/include/pc_hud.h: a bit each); the game asks imoq_hud_hidden.
 void hud_set_hidden(unsigned mask);
 

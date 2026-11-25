@@ -2,10 +2,12 @@
 #include "ps2/ui_state_host.h"
 
 #include "ps2/game_hooks.h"
+#include "ps2/memory.h"
 
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <deque>
 #include <mutex>
 
 extern "C" int g_swap_count; // libgraph.cpp: the game's frames
@@ -54,7 +56,19 @@ void ui_state_poll()
 
 namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
+std::deque<imoq_ui_damage> g_damage; // (g_mutex)
 } // namespace
+
+int ui_state_damage_take(imoq_ui_damage* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int n = 0;
+    while (n < max && !g_damage.empty()) {
+        out[n++] = g_damage.front();
+        g_damage.pop_front();
+    }
+    return n;
+}
 
 void hud_set_hidden(unsigned mask)
 {
@@ -76,4 +90,16 @@ bool ui_state_get(imoq_ui_state* out)
 extern "C" int imoq_hud_hidden(int part)
 {
     return part >= 0 && part < 32 && (ps2::g_hud_hidden.load(std::memory_order_relaxed) >> part & 1u) ? 1 : 0;
+}
+
+extern "C" void imoq_ui_damage_push(const imoq_ui_damage* d)
+{
+    if (!d || ps2::now_ms() - ps2::g_wanted.load(std::memory_order_relaxed) > 1000) {
+        return; // (no UI mod drawing)
+    }
+    ps2::HostAllocScope host; // (the game's thread: the queue's memory is the host's)
+    std::lock_guard<std::mutex> lock(ps2::g_mutex);
+    if (ps2::g_damage.size() < 512) {
+        ps2::g_damage.push_back(*d);
+    }
 }

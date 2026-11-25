@@ -98,6 +98,8 @@ Clock::time_point g_notice_at;
 // Tests: sources instead of the mods folder, the game's snapshot, and where log lines go.
 std::vector<Source>* g_test_sources = nullptr;
 const imoq_ui_state* g_test_state = nullptr;
+const imoq_ui_damage* g_test_damage = nullptr; // (tests: these instead of the game's, once)
+int g_test_damage_n = 0;
 std::vector<std::string>* g_test_log = nullptr;
 
 
@@ -184,6 +186,39 @@ std::string args_text(lua_State* L)
     return out;
 }
 
+// on("damage")'s event: { source, target (keys), source_id, target_id, amount, heal, sp, miss,
+// skill, skill_id, crit }.
+int push_damage(lua_State* L, const void* p)
+{
+    const imoq_ui_damage& d = *static_cast<const imoq_ui_damage*>(p);
+    lua_createtable(L, 0, 11);
+    auto num = [&](const char* k, lua_Integer v) {
+        lua_pushinteger(L, v);
+        lua_setfield(L, -2, k);
+    };
+    auto flag = [&](const char* k, bool v) {
+        lua_pushboolean(L, v);
+        lua_setfield(L, -2, k);
+    };
+    if (d.source_key) {
+        num("source", d.source_key);
+        num("source_id", d.source_id);
+    }
+    num("target", d.target_key);
+    num("target_id", d.target_id);
+    num("amount", d.amount < 0 ? 0 : d.amount);
+    flag("miss", d.amount < 0);
+    flag("heal", d.color == 20 || d.color == 5);
+    flag("sp", d.color == 5 || d.color == 3);
+    flag("crit", d.crit != 0);
+    if (d.skill > 1) {
+        num("skill_id", d.skill);
+        lua_pushstring(L, d.skill_name);
+        lua_setfield(L, -2, "skill");
+    }
+    return 1;
+}
+
 // ---- the functions mods call ----
 
 // log(...), print(...): a line in the game's log.
@@ -226,8 +261,8 @@ int l_on(lua_State* L)
     const char* ev = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
-        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, settings, menu_bar)", ev);
+        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -703,8 +738,16 @@ void frame()
     bool area_changed = have && st.valid && (!had || !prev.valid || st.area != prev.area || st.server != prev.server || st.town != prev.town || st.field != prev.field
                                                 || st.dungeon != prev.dungeon || st.floor != prev.floor || st.block != prev.block);
     publish_hud(); // (what the mods hide as loaded; again after, as their handlers may change it)
+    // The damage numbers shown since the last frame (on("damage")), in order, before the frame.
+    static imoq_ui_damage damage[512];
+    int damages = g_test_damage ? g_test_damage_n : ps2::ui_state_damage_take(damage, 512);
+    const imoq_ui_damage* dmg = g_test_damage ? g_test_damage : damage;
+    g_test_damage = nullptr;
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
+        for (int i = 0; i < damages; i++) {
+            emit(*m, "damage", push_damage, &dmg[i]);
+        }
         if (battle_changed) {
             emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
         }
@@ -1004,6 +1047,7 @@ end)
         st.party[2].face = 16;
         st.party[2].id = 16;
         st.party[2].cond[13] = 120; // poison
+        st.party[2].cond_total[13] = 300;
         chr(st.target, "Goblin", 30, 90);
         st.target.targeted = 1;
         st.target.distance = 250.0f;
@@ -1037,6 +1081,7 @@ on('frame', function()
     log('place', game.place.kind, game.place.field, game.battle.active, game.frames, game.valid, game.screen.w > 0, game.screen.scale)
     local pt = game.party[2].portrait
     log('keys', game.enemies[1].key, game.enemies[2].key)
+    log('totals', game.party[2].conditions_total.poison, game.player.conditions_total.poison)
     local a = game.enemies[1].acting
     log('acting', a.id, a.name, a.state, a.item, game.enemies[2].acting, game.player.acting)
     log('portrait', pt.file, pt.texture, pt.u1, pt.v1, game.target.portrait, game.enemies[1].portrait)
@@ -1053,6 +1098,7 @@ end)
         check(logged("reader: party\t2\tMistral\tWavemaster\t120"), "game.party: the members there, their classes and conditions");
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
         check(logged("reader: keys\t77\t78"), "character.key tells characters apart");
+        check(logged("reader: totals\t300\tnil"), "conditions_total: each condition's length as it was applied");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
         check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
@@ -1066,6 +1112,35 @@ end)
         run_frames(1);
         check(logged("reader: battle\ttrue") && logged("reader: battle\tfalse"), "on(\"battle\") when a battle starts and ends");
         check(logged("reader: area\tfield\t18"), "on(\"area\") when the place changes");
+        // Issue #2, section 9: on("damage").
+        static imoq_ui_damage dm[3] = {};
+        dm[0].target_key = 77;
+        dm[0].target_id = 5;
+        dm[0].source_key = 1234;
+        dm[0].source_id = 0;
+        dm[0].amount = 48;
+        dm[0].color = 2;
+        dm[0].skill = 0x20;
+        dm[0].crit = 1;
+        std::snprintf(dm[0].skill_name, sizeof dm[0].skill_name, "Repth");
+        dm[1].target_key = 1234;
+        dm[1].amount = 6;
+        dm[1].color = 2;
+        dm[2].target_key = 1234;
+        dm[2].source_key = 1234;
+        dm[2].amount = 30;
+        dm[2].color = 20;
+        Source dmg { "dmg", { { "ui/d.lua", "on('damage', function(e) log('hit', e.source, e.target, e.target_id, e.amount, e.heal, e.sp, e.crit, e.skill, e.skill_id, e.miss) end)\non('frame', function() end)\n" } } };
+        sources = { dmg };
+        request_reload();
+        run_frames(1);
+        log.clear();
+        g_test_damage = dm;
+        g_test_damage_n = 3;
+        run_frames(1);
+        check(logged("dmg: hit\t1234\t77\t5\t48\tfalse\tfalse\ttrue\tRepth\t32\tfalse") && logged("dmg: hit\tnil\t1234\t0\t6\tfalse\tfalse\tfalse\tnil\tnil\tfalse")
+                && logged("dmg: hit\t1234\t1234\t0\t30\ttrue\tfalse\tfalse\tnil\tnil\tfalse"),
+            "on(\"damage\"): each number shown, its source (none for poison), target, amount, kind, skill and crit");
 #if __has_include("ps2/hotbar.h")
         // Issue #2, section 2: game.hotbar (the online branch's).
         imoq_hotbar_entry he[1] = {};
