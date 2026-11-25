@@ -13,6 +13,7 @@
 #include "math.h"
 
 #include "../ps2/ui_state.h"
+#include "source/skilltbl.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 
@@ -36,6 +37,15 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
     o->present = 1;
     o->face = -1;
     o->key = imoq_ui_key(c);
+    // The skill it's acting out (skill.cpp: _ccSkillRequest sets skillID and skillStatus 1, or 9 for
+    // an item; player.cpp turns 1 into 2 as the action starts; the skill's end clears both).
+    o->acting_id = 0;
+    if (c->skillID > 1 && c->skillID < 304 && (c->skillStatus & 3)) {
+        o->acting_id = (short)c->skillID;
+        o->acting_state = (c->skillStatus & 2) ? 2 : 1;
+        o->acting_item = (c->skillStatus & 8) ? 1 : 0;
+        copy_name(o->acting_name, skillTbl[c->skillID].name);
+    }
     copy_name(o->name, c->base->name);
     o->id = c->base->id;
     o->type = c->base->type;

@@ -409,6 +409,7 @@ snapshots while some UI mod draws.
 | `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
 | `speed_value` | The speed condition's amount. |
 | `targeted`, `dead` | Booleans. |
+| `acting` | The skill it's using now, `{ id, name, state, item }`, or nil. `state` is `"requested"`, then `"acting"` as Kite's or a party member's action starts (enemies may stay `"requested"` throughout); `item` is true for an item's effect. There's no progress or total: the game times skills by their animations. The normal attack isn't counted. |
 | `portrait` | Party members (and the target when it's one of them): the game's face panel picture, `{ file, texture, u0, v0, u1, v1 }`, ready for `ui.game_image(p.file, p.texture, w, h, nil, p.u0, p.v0, p.u1, p.v1)` or a draw list's `:game_image`. It follows what the panel shows (another body's face, online players' faces). nil for enemies and NPCs. |
 
 **Conditions:** `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`,

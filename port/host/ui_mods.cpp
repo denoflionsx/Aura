@@ -1012,6 +1012,9 @@ end)
         chr(st.enemies[1], "Bat", 12, 12);
         st.enemies[0].key = 77;
         st.enemies[1].key = 78;
+        st.enemies[0].acting_id = 0x20;
+        st.enemies[0].acting_state = 2;
+        std::snprintf(st.enemies[0].acting_name, sizeof st.enemies[0].acting_name, "Repth");
         st.item_count = 1;
         st.items[0].category = 3;
         st.items[0].id = 1;
@@ -1034,6 +1037,8 @@ on('frame', function()
     log('place', game.place.kind, game.place.field, game.battle.active, game.frames, game.valid, game.screen.w > 0, game.screen.scale)
     local pt = game.party[2].portrait
     log('keys', game.enemies[1].key, game.enemies[2].key)
+    local a = game.enemies[1].acting
+    log('acting', a.id, a.name, a.state, a.item, game.enemies[2].acting, game.player.acting)
     log('portrait', pt.file, pt.texture, pt.u1, pt.v1, game.target.portrait, game.enemies[1].portrait)
     game.player.hp = 0 -- (its own copy: changes nothing)
   end
@@ -1048,6 +1053,7 @@ end)
         check(logged("reader: party\t2\tMistral\tWavemaster\t120"), "game.party: the members there, their classes and conditions");
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
         check(logged("reader: keys\t77\t78"), "character.key tells characters apart");
+        check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
         check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
         check(logged("reader: place\tfield\t17\tfalse\t1234\ttrue\ttrue\t1.0"), "game.place, game.battle, frames and the screen");

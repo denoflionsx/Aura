@@ -110,6 +110,16 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     set_bool(L, "targeted", c.targeted != 0);
     set_bool(L, "dead", c.cond[0] != 0);
     push_portrait(L, c.face);
+    if (c.acting_id > 0) { // character.acting: the skill it's using
+        lua_createtable(L, 0, 4);
+        set_int(L, "id", c.acting_id);
+        set_str(L, "name", c.acting_name);
+        set_str(L, "state", c.acting_state == 2 ? "acting" : "requested");
+        if (c.acting_item) {
+            set_bool(L, "item", true);
+        }
+        lua_setfield(L, -2, "acting");
+    }
 }
 
 #ifdef IMOQ_UI_HOTBAR
