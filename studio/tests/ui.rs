@@ -255,3 +255,25 @@ fn sounds() {
     h.run();
     shot(&mut h, "sound");
 }
+
+#[test]
+fn models() {
+    let Some(base) = base() else { return };
+    let m = scratch("mod-models");
+    let text = Text::load(&base, &m).unwrap();
+    let names = imoq_studio::pictures::names_from_tables(&text);
+    let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
+    if !has_cjk() {
+        b = b.allow_missing_glyphs();
+    }
+    let (bb, mm) = (base.clone(), m.clone());
+    let mut h = b.build_eframe(move |cc| {
+        imoq_studio::fonts::install(&cc.egui_ctx);
+        let mut s = Studio::with_paths(text, None, Some((bb.clone(), mm.clone())));
+        s.mode = imoq_studio::app::Mode::Models;
+        s.models.select(&bb, &names, "DATA/DATA.BIN/spc/CTU1BODY.CCS");
+        s
+    });
+    h.run();
+    shot(&mut h, "models");
+}

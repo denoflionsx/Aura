@@ -12,6 +12,7 @@ use std::process::{Child, Command};
 pub struct Settings {
     pub game_dir: Option<PathBuf>,
     pub mod_name: Option<String>,
+    pub blender: Option<PathBuf>,
 }
 
 fn settings_path() -> PathBuf {
@@ -30,6 +31,7 @@ impl Settings {
         Settings {
             game_dir: v.get("game").and_then(Value::as_str).map(PathBuf::from),
             mod_name: v.get("mod").and_then(Value::as_str).map(str::to_owned),
+            blender: v.get("blender").and_then(Value::as_str).map(PathBuf::from),
         }
     }
 
@@ -40,6 +42,9 @@ impl Settings {
         }
         if let Some(n) = &self.mod_name {
             m.push(("mod".to_owned(), Value::Str(n.clone())));
+        }
+        if let Some(b) = &self.blender {
+            m.push(("blender".to_owned(), Value::Str(b.to_string_lossy().into_owned())));
         }
         let _ = std::fs::write(settings_path(), json::dumps(&Value::Obj(m), None));
     }

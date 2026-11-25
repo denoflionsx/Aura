@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod editor;
 pub mod fonts;
 pub mod json;
+pub mod models_ui;
 pub mod pictures;
 pub mod pictures_ui;
 pub mod project;

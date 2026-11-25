@@ -16,12 +16,14 @@ pub enum Mode {
     Tables,
     Pictures,
     Sound,
+    Models,
 }
 
 pub struct Studio {
     pub mode: Mode,
     pub pictures: crate::pictures_ui::PicturesView,
     pub sound: crate::sound_ui::SoundView,
+    pub models: crate::models_ui::ModelsView,
     /// Model files' names from the tables (an enemy's, a weapon's ...).
     names: HashMap<String, String>,
     /// The base tree and the mod, given directly (tests), else from the settings.
@@ -52,6 +54,7 @@ impl Studio {
             mode: Mode::Tables,
             pictures: Default::default(),
             sound: Default::default(),
+            models: Default::default(),
             names: HashMap::new(),
             paths: None,
             settings,
@@ -315,7 +318,7 @@ impl Studio {
     fn nav(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("nav").default_size(280.0).show(ui, |ui| {
             ui.horizontal(|ui| {
-                for (m, label) in [(Mode::Tables, "Tables and text"), (Mode::Pictures, "Pictures"), (Mode::Sound, "Sound")] {
+                for (m, label) in [(Mode::Tables, "Tables and text"), (Mode::Pictures, "Pictures"), (Mode::Sound, "Sound"), (Mode::Models, "Models")] {
                     if ui.selectable_label(self.mode == m, RichText::new(label).strong()).clicked() {
                         self.mode = m;
                     }
@@ -331,6 +334,12 @@ impl Studio {
             if self.mode == Mode::Sound {
                 if let Some(base) = self.base_path() {
                     self.sound.nav(ui, &base);
+                }
+                return;
+            }
+            if self.mode == Mode::Models {
+                if let Some(base) = self.base_path() {
+                    self.models.nav(ui, &base, &self.names);
                 }
                 return;
             }
@@ -394,6 +403,25 @@ impl Studio {
     }
 
     fn central(&mut self, ui: &mut egui::Ui) {
+        if self.mode == Mode::Models {
+            let (Some(base), Some(m)) = (self.base_path(), self.mod_path()) else { return };
+            let exe = self.game_dir().and_then(|g| project::game_exe(&g));
+            if self.models.blender.is_none() {
+                self.models.blender = self.settings.blender.clone();
+            }
+            egui::CentralPanel::default().show(ui, |ui| self.models.central(ui, &base, &m, exe.as_deref()));
+            if self.models.blender != self.settings.blender && self.models.blender.is_some() {
+                self.settings.blender = self.models.blender.clone();
+                self.settings.save();
+            }
+            if let Some(s) = self.models.status.take() {
+                self.status = s;
+            }
+            if let Some(e) = self.models.error.take() {
+                self.error = Some(e);
+            }
+            return;
+        }
         if self.mode == Mode::Sound {
             let (Some(base), Some(m)) = (self.base_path(), self.mod_path()) else { return };
             egui::CentralPanel::default().show(ui, |ui| self.sound.central(ui, &base, &m));
