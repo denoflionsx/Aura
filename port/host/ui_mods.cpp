@@ -1,0 +1,1171 @@
+// See ui_mods.h. Milestone 1 of docs/ui-mods.md: the Lua host on the client, its sandbox, and the
+// first drawing calls.
+//
+// The sandbox is the server's (docs/server-scripting.md, port/net/scripts.cpp on modern-server):
+// only Lua's base (less dofile, loadfile, collectgarbage, require and binary chunks: `load` takes
+// text only), string (less dump), table, math, utf8 and coroutine libraries are opened; io, os,
+// debug and package aren't, so a script reaches nothing outside its state but the functions
+// below. Every call into a mod (a file's body, an event's handler) has an instruction budget,
+// checked every 1000 instructions, and each mod's state has a memory cap (its allocator refuses
+// past it: an out-of-memory error that ends that call). An error ends only that call, logged with
+// its place; an error in a "frame" handler stops that mod's frame handlers until the mods are
+// loaded again (Ctrl+F5, the Mods window), so one broken frame doesn't log sixty times a second.
+//
+// Drawing: windows a mod's call left open are closed after it (ImGui requires every Begin to
+// have its End), so an error halfway through a window can't upset the overlay's frame. Window
+// names are the mod's own: a title's ImGui ID has the mod's name after "##".
+#include "host/ui_mods.h"
+#include "host/ui_mods_internal.h"
+#include "host/debug_overlay.h"
+
+#include "ps2/ps2_log.h"
+#include "ps2/ui_state_host.h"
+#include "include/pc_hud.h"
+#include "ps2/zip.h"
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/ccs.h"
+#endif
+
+#include <imgui.h>
+
+#include <miniz.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <sstream>
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+#include "lualib.h"
+}
+
+namespace fs = std::filesystem;
+
+namespace host::ui_mods {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+long long env_ll(const char* name, long long def)
+{
+    const char* e = std::getenv(name);
+    long long v = e ? std::atoll(e) : 0;
+    return v > 0 ? v : def;
+}
+
+// A call's instructions: a frame's handlers share the frame with the game's picture, so far fewer
+// than the server's 20 million; a file's body (its setup) gets more.
+long long frame_budget()
+{
+    static const long long b = env_ll("IMOQ_UI_BUDGET", 2000000); // (instructions a mod's frame call may take)
+    return b;
+}
+long long load_budget()
+{
+    return frame_budget() * 10;
+}
+size_t memory_cap()
+{
+    static const size_t m = static_cast<size_t>(env_ll("IMOQ_UI_MEMORY", 32)) << 20; // (MB a UI mod may hold)
+    return m;
+}
+
+// A mod's scripts as read: its name, its ui/*.lua files in name order, and its ui/**/*.png images.
+struct Source {
+    std::string mod;
+    std::vector<std::pair<std::string, std::string>> files;  // (path as shown, text)
+    std::vector<std::pair<std::string, std::string>> images; // (path below ui/, bytes)
+};
+
+std::vector<std::unique_ptr<Mod>> g_mods;
+std::atomic<bool> g_reload { false };
+bool g_loaded = false;
+std::string g_loaded_folder; // the mods folder they were read from (a change: read again)
+// The latest error, shown in the corner for a while.
+std::string g_notice;
+Clock::time_point g_notice_at;
+// Tests: sources instead of the mods folder, the game's snapshot, and where log lines go.
+std::vector<Source>* g_test_sources = nullptr;
+const imoq_ui_state* g_test_state = nullptr;
+std::vector<std::string>* g_test_log = nullptr;
+
+
+} // namespace
+void say(const Mod& m, const std::string& line);
+namespace {
+
+void failed(Mod& m, const std::string& what)
+{
+    m.error = what;
+    say(m, what);
+    g_notice = m.name + ": " + what;
+    g_notice_at = Clock::now();
+}
+
+
+void* alloc(void* ud, void* ptr, size_t osize, size_t nsize)
+{
+    Mod* m = static_cast<Mod*>(ud);
+    size_t old = ptr ? osize : 0;
+    if (nsize == 0) {
+        std::free(ptr);
+        m->bytes -= old;
+        return nullptr;
+    }
+    if (nsize > old && m->bytes - old + nsize > memory_cap()) {
+        return nullptr; // (Lua raises "not enough memory" in the call that asked)
+    }
+    void* p = std::realloc(ptr, nsize);
+    if (p) {
+        m->bytes = m->bytes - old + nsize;
+    }
+    return p;
+}
+
+void hook(lua_State* L, lua_Debug*)
+{
+    Mod& m = mod_of(L);
+    m.left -= 1000;
+    if (m.left <= 0) {
+        luaL_error(L, "took too long (its call ran out of instructions)");
+    }
+}
+
+// A protected call with a budget: nargs below the function on the stack, no results. On an error
+// the message is recorded with `what` and false returned.
+bool call(Mod& m, int nargs, long long budget, const std::string& what, bool in_window = false)
+{
+    m.left = budget;
+    m.scopes.clear();
+    m.base = 0;
+    m.gesture = false; // (a click lets only the call it happened in act)
+    if (in_window) {
+        m.scopes.push_back(Scope::Window); // (a window the runtime opened, its settings window: the runtime ends it)
+        m.base = 1;
+    }
+    lua_sethook(m.L, hook, LUA_MASKCOUNT, 1000);
+    int r = lua_pcall(m.L, nargs, 0, 0);
+    lua_sethook(m.L, nullptr, 0, 0);
+    unwind(m); // (what the call left open: see the top)
+    m.scopes.clear();
+    m.base = 0;
+    if (r != LUA_OK) {
+        const char* e = lua_tostring(m.L, -1);
+        failed(m, what + ": " + (e ? e : "an error"));
+        lua_pop(m.L, 1);
+        return false;
+    }
+    return true;
+}
+
+std::string args_text(lua_State* L)
+{
+    std::string out;
+    int n = lua_gettop(L);
+    for (int i = 1; i <= n; i++) {
+        size_t len = 0;
+        const char* t = luaL_tolstring(L, i, &len);
+        out += (i > 1 ? "\t" : "") + std::string(t, len);
+        lua_pop(L, 1);
+    }
+    return out;
+}
+
+// ---- the functions mods call ----
+
+// log(...), print(...): a line in the game's log.
+int l_log(lua_State* L)
+{
+    say(mod_of(L), args_text(L));
+    return 0;
+}
+
+// load(text [, name [, mode [, env]]]): Lua's, text chunks only.
+int l_load(lua_State* L)
+{
+    size_t len = 0;
+    const char* text = luaL_checklstring(L, 1, &len);
+    const char* name = luaL_optstring(L, 2, "=(load)");
+    if (len > 0 && text[0] == LUA_SIGNATURE[0]) {
+        lua_pushnil(L);
+        lua_pushstring(L, "binary chunks aren't allowed");
+        return 2;
+    }
+    int env = !lua_isnone(L, 4) ? 4 : 0;
+    if (luaL_loadbufferx(L, text, len, name, "t") != LUA_OK) {
+        lua_pushnil(L);
+        lua_insert(L, -2);
+        return 2;
+    }
+    if (env) {
+        lua_pushvalue(L, env);
+        if (!lua_setupvalue(L, -2, 1)) {
+            lua_pop(L, 1);
+        }
+    }
+    return 1;
+}
+
+// on(event, fn): fn runs at each of the event ("frame": each presented frame, where a mod draws;
+// "load": its scripts were loaded).
+int l_on(lua_State* L)
+{
+    const char* ev = luaL_checkstring(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
+        && std::strcmp(ev, "settings") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, settings)", ev);
+    }
+    lua_pushvalue(L, 2);
+    mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
+    return 0;
+}
+
+int l_hud_hide(lua_State* L); // (the HUD parts, below)
+int l_hud_show(lua_State* L);
+int l_hud_hidden(lua_State* L);
+int l_hud_parts(lua_State* L);
+
+void open_api(lua_State* L)
+{
+    static const luaL_Reg libs[] = { { LUA_GNAME, luaopen_base }, { LUA_TABLIBNAME, luaopen_table }, { LUA_STRLIBNAME, luaopen_string },
+        { LUA_MATHLIBNAME, luaopen_math }, { LUA_UTF8LIBNAME, luaopen_utf8 }, { LUA_COLIBNAME, luaopen_coroutine } };
+    for (const luaL_Reg& lib : libs) {
+        luaL_requiref(L, lib.name, lib.func, 1);
+        lua_pop(L, 1);
+    }
+    for (const char* name : { "dofile", "loadfile", "collectgarbage", "require" }) {
+        lua_pushnil(L);
+        lua_setglobal(L, name);
+    }
+    lua_getglobal(L, "string");
+    lua_pushnil(L);
+    lua_setfield(L, -2, "dump");
+    lua_pop(L, 1);
+    lua_register(L, "load", l_load);
+    lua_register(L, "print", l_log);
+    lua_register(L, "log", l_log);
+    lua_register(L, "on", l_on);
+    open_imgui(L);
+    open_input(L);
+    static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
+    luaL_newlib(L, hud);
+    lua_setglobal(L, "hud");
+}
+
+// ---- the game's HUD parts (milestone 4) ----
+
+// pc_hud.h's parts, by the names mods use.
+const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers" };
+
+int hud_part(lua_State* L, int i)
+{
+    const char* name = luaL_checkstring(L, i);
+    for (int k = 0; k < PC_HUD_PARTS; k++) {
+        if (std::strcmp(name, kHudParts[k]) == 0) {
+            return k;
+        }
+    }
+    luaL_error(L, "no HUD part \"%s\" (party_panels, conditions, target, minimap, damage_numbers)", name);
+    return 0;
+}
+
+// hud.hide(part), hud.show(part): the game's own part not drawn while this mod draws (an error
+// that stops the mod's frame handlers gives it back).
+int l_hud_hide(lua_State* L)
+{
+    mod_of(L).hud_hidden |= 1u << hud_part(L, 1);
+    return 0;
+}
+
+int l_hud_show(lua_State* L)
+{
+    mod_of(L).hud_hidden &= ~(1u << hud_part(L, 1));
+    return 0;
+}
+
+// hud.hidden(part): whether any mod hides it.
+int l_hud_hidden(lua_State* L)
+{
+    lua_pushboolean(L, imoq_hud_hidden(hud_part(L, 1)) != 0);
+    return 1;
+}
+
+int l_hud_parts(lua_State* L)
+{
+    lua_createtable(L, PC_HUD_PARTS, 0);
+    for (int k = 0; k < PC_HUD_PARTS; k++) {
+        lua_pushstring(L, kHudParts[k]);
+        lua_rawseti(L, -2, k + 1);
+    }
+    return 1;
+}
+
+bool draws(const Mod& m)
+{
+    if (m.frame_stopped) {
+        return false;
+    }
+    for (const auto& h : m.handlers) {
+        if (h.first == "frame") {
+            return true;
+        }
+    }
+    return false;
+}
+
+// What every mod that still draws hides, for the game.
+void publish_hud()
+{
+    unsigned mask = 0;
+    for (const auto& m : g_mods) {
+        if (draws(*m)) {
+            mask |= m->hud_hidden;
+        }
+    }
+    ps2::hud_set_hidden(mask);
+}
+
+std::string hides_text(unsigned mask)
+{
+    std::string out;
+    for (int k = 0; k < PC_HUD_PARTS; k++) {
+        if (mask >> k & 1u) {
+            out += (out.empty() ? "" : ", ") + std::string(kHudParts[k]);
+        }
+    }
+    return out;
+}
+
+// ---- loading ----
+
+bool lua_file(const std::string& rel, std::string* name)
+{
+    // ui/<name>.lua, or <folder>/ui/<name>.lua in a zip made of the mod's folder
+    std::string p = rel;
+    std::replace(p.begin(), p.end(), '\\', '/');
+    size_t at = p.rfind("ui/");
+    if (at == std::string::npos || (at != 0 && p[at - 1] != '/') || p.size() < 4 || p.compare(p.size() - 4, 4, ".lua") != 0) {
+        return false;
+    }
+    if (p.find('/', at + 3) != std::string::npos || std::count(p.begin(), p.begin() + static_cast<long>(at), '/') > 1) {
+        return false; // (only ui/'s own files, and ui/ at the top or one folder down)
+    }
+    *name = p;
+    return true;
+}
+
+bool is_png(const std::string& rel)
+{
+    if (rel.size() < 5) {
+        return false;
+    }
+    std::string ext = rel.substr(rel.size() - 4);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".png";
+}
+
+// An archive member's path below its ui/ folder (ui/ at the top or one folder down), or "".
+std::string below_ui(const std::string& name)
+{
+    std::string p = name;
+    std::replace(p.begin(), p.end(), '\\', '/');
+    size_t at = p.find("ui/");
+    if (at == std::string::npos || (at != 0 && p[at - 1] != '/') || std::count(p.begin(), p.begin() + static_cast<long>(at), '/') > 1) {
+        return "";
+    }
+    return p.substr(at + 3);
+}
+
+// The mods that are on, with their scripts.
+std::vector<Source> read_sources()
+{
+    std::vector<Source> out;
+    std::vector<fs::path> dirs; // (a mod's folder or zip)
+#ifdef IMOQ_HAVE_ASSETS
+    fs::path folder = assets::mods_folder();
+    if (!folder.empty()) {
+        for (const assets::ModEntry& e : assets::mods_list()) {
+            if (e.enabled) {
+                dirs.push_back(folder / fs::u8path(e.name));
+            }
+        }
+    }
+#endif
+    if (const char* e = std::getenv("IMOQ_UI_MOD")) { // IMOQ_UI_MOD=dir[;dir...]: mod folders of UI scripts loaded besides the mods folder's (testing a mod)
+        std::stringstream ss(e);
+        std::string d;
+        while (std::getline(ss, d, ';')) {
+            if (!d.empty()) {
+                dirs.push_back(fs::u8path(d));
+            }
+        }
+    }
+    std::error_code ec;
+    for (const fs::path& d : dirs) {
+        Source s;
+        s.mod = d.filename().u8string();
+        if (fs::is_directory(d, ec)) {
+            for (auto it = fs::recursive_directory_iterator(d / "ui", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) {
+                    continue;
+                }
+                std::string rel = fs::relative(it->path(), d / "ui", ec).generic_u8string();
+                std::string name;
+                bool lua = lua_file("ui/" + rel, &name), png = is_png(rel);
+                if (lua || png) {
+                    std::ifstream in(it->path(), std::ios::binary);
+                    std::stringstream text;
+                    text << in.rdbuf();
+                    (lua ? s.files : s.images).emplace_back(lua ? name : rel, text.str());
+                }
+            }
+        }
+        else {
+            ps2::ZipReader zip;
+            if (zip.open(d)) {
+                for (const auto& e : zip.entries()) {
+                    std::string name;
+                    std::string below = below_ui(e.name);
+                    bool lua = lua_file(e.name, &name), png = !below.empty() && is_png(below);
+                    if ((lua || png) && e.size < (64u << 20)) {
+                        std::string text(static_cast<size_t>(e.size), '\0');
+                        if (zip.read(e, 0, text.size(), text.data())) {
+                            if (lua) {
+                                s.files.emplace_back(name.substr(name.rfind("ui/")), text);
+                            }
+                            else {
+                                s.images.emplace_back(below, text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::sort(s.files.begin(), s.files.end());
+        if (!s.files.empty()) { // (a mod's images matter only with its scripts)
+            out.push_back(std::move(s));
+        }
+    }
+    return out;
+}
+
+void unload()
+{
+    for (auto& m : g_mods) {
+        unwind(*m);
+        settings_save(*m);
+        free_images(*m);
+        lua_close(m->L);
+    }
+    g_mods.clear();
+}
+
+// Every handler of `event`, each with the arguments push pushes (its count returned).
+void emit(Mod& m, const char* event, int (*push)(lua_State*, const void*) = nullptr, const void* arg = nullptr)
+{
+    std::vector<int> refs;
+    for (const auto& [ev, ref] : m.handlers) {
+        if (ev == event) {
+            refs.push_back(ref);
+        }
+    }
+    for (int ref : refs) {
+        lua_rawgeti(m.L, LUA_REGISTRYINDEX, ref);
+        int nargs = push ? push(m.L, arg) : 0;
+        if (!call(m, nargs, std::strcmp(event, "frame") == 0 ? frame_budget() : load_budget(), std::string("on(\"") + event + "\")")) {
+            if (std::strcmp(event, "frame") == 0) {
+                m.frame_stopped = true;
+                say(m, "its frame handlers are stopped until the UI mods are loaded again (Ctrl+F5)");
+                return;
+            }
+        }
+    }
+}
+
+void load_all()
+{
+    unload();
+    std::vector<Source> sources = g_test_sources ? *g_test_sources : read_sources();
+    for (Source& src : sources) {
+        auto m = std::make_unique<Mod>();
+        m->name = src.mod;
+        m->files = static_cast<int>(src.files.size());
+        m->L = lua_newstate(alloc, m.get());
+        if (!m->L) {
+            continue;
+        }
+        *static_cast<Mod**>(lua_getextraspace(m->L)) = m.get();
+        open_api(m->L);
+        settings_open_api(*m); // (the settings table, from its file)
+        for (const auto& [name, bytes] : src.images) {
+            Image img;
+            std::string why;
+            if (decode_png(bytes, &img.w, &img.h, &img.rgba, &why)) {
+                m->images[name] = std::move(img);
+            }
+            else {
+                failed(*m, "ui/" + name + ": " + why);
+            }
+        }
+        for (const auto& [name, text] : src.files) {
+            std::string chunk = "@" + src.mod + "/" + name;
+            if (luaL_loadbufferx(m->L, text.data(), text.size(), chunk.c_str(), "t") != LUA_OK) {
+                const char* e = lua_tostring(m->L, -1);
+                failed(*m, e ? e : "doesn't load");
+                lua_pop(m->L, 1);
+                continue;
+            }
+            call(*m, 0, load_budget(), name);
+        }
+        emit(*m, "load");
+        if (!g_test_log) {
+            ps2_log("[ui] %s: %d script(s) loaded%s", m->name.c_str(), m->files, m->error.empty() ? "" : " (with an error)");
+        }
+        g_mods.push_back(std::move(m));
+    }
+    g_loaded = true;
+}
+
+// The latest error, in a small window in the bottom left corner for 12 seconds.
+void draw_notice()
+{
+    if (g_notice.empty() || Clock::now() - g_notice_at > std::chrono::seconds(12)) {
+        return;
+    }
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + 8, vp->WorkPos.y + vp->WorkSize.y - 8), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(vp->WorkSize.x * 0.6f, vp->WorkSize.y * 0.3f));
+    ImGui::Begin("##ui-mods-notice", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings
+        | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs);
+    ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "UI mod error");
+    ImGui::PushTextWrapPos(vp->WorkSize.x * 0.58f);
+    ImGui::TextUnformatted(g_notice.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::TextDisabled("Ctrl+F5 loads the UI mods again");
+    ImGui::End();
+}
+
+} // namespace
+
+Mod& mod_of(lua_State* L)
+{
+    return **static_cast<Mod**>(lua_getextraspace(L));
+}
+
+void say(const Mod& m, const std::string& line)
+{
+    if (g_test_log) {
+        g_test_log->push_back(m.name + ": " + line);
+        return;
+    }
+    ps2_log("[ui:%s] %s", m.name.c_str(), line.c_str());
+}
+
+void request_reload()
+{
+    g_reload = true;
+}
+
+void open_settings(const std::string& mod)
+{
+    for (auto& m : g_mods) {
+        if (m->name == mod) {
+            m->settings_open = true;
+        }
+    }
+}
+
+void toggle_layout()
+{
+    layout_toggle();
+}
+
+bool in_layout()
+{
+    return layout_mode();
+}
+
+void reset_layout(const std::string& mod)
+{
+    for (auto& m : g_mods) {
+        if (m->name == mod) {
+            layout_reset(*m);
+        }
+    }
+}
+
+bool active()
+{
+    if (!g_loaded) {
+        return true; // (the first frame: read them)
+    }
+    for (const auto& m : g_mods) {
+        if (draws(*m)) {
+            return true;
+        }
+    }
+    ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own)
+    return !g_notice.empty() && Clock::now() - g_notice_at < std::chrono::seconds(12);
+}
+
+void frame()
+{
+    std::string folder;
+#ifdef IMOQ_HAVE_ASSETS
+    folder = assets::mods_folder().u8string();
+#endif
+    // The game's snapshot (milestone 3): the newest the game filled; the game fills them while asked.
+    ps2::ui_state_want();
+    static imoq_ui_state st, prev;
+    static bool had = false;
+    bool have = g_test_state ? (st = *g_test_state, true) : ps2::ui_state_get(&st);
+    input_set_state(have ? &st : nullptr); // (before a load: its scripts may ask for the player's buttons)
+    if (!g_loaded || g_reload.exchange(false) || folder != g_loaded_folder) {
+        g_loaded_folder = folder;
+        load_all();
+    }
+    bool battle_changed = have && had && st.valid && prev.valid && (st.in_battle != 0) != (prev.in_battle != 0);
+    bool area_changed = have && st.valid && (!had || !prev.valid || st.area != prev.area || st.server != prev.server || st.town != prev.town || st.field != prev.field
+                                                || st.dungeon != prev.dungeon || st.floor != prev.floor || st.block != prev.block);
+    publish_hud(); // (what the mods hide as loaded; again after, as their handlers may change it)
+    for (auto& m : g_mods) {
+        set_game_table(m->L, have ? &st : nullptr);
+        if (battle_changed) {
+            emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
+        }
+        if (area_changed) {
+            emit(*m, "area", [](lua_State* L, const void* a) { push_place(L, *static_cast<const imoq_ui_state*>(a)); return 1; }, &st);
+        }
+        if (!m->frame_stopped) {
+            emit(*m, "frame");
+        }
+    }
+    if (have) {
+        prev = st;
+        had = true;
+    }
+    publish_hud();
+    // Settings windows (the Mods window's Settings button): the runtime's window, the mod's contents.
+    for (auto& m : g_mods) {
+        if (!m->settings_open) {
+            continue;
+        }
+        std::string title = m->name + " settings##ui-settings:" + m->name;
+        ImGui::SetNextWindowSize(ImVec2(overlay::px(360), overlay::px(260)), ImGuiCond_FirstUseEver);
+        bool open = true;
+        if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoFocusOnAppearing)) {
+            for (const auto& [ev, ref] : std::vector<std::pair<std::string, int>>(m->handlers)) {
+                if (ev == "settings") {
+                    lua_rawgeti(m->L, LUA_REGISTRYINDEX, ref);
+                    call(*m, 0, frame_budget(), "on(\"settings\")", true);
+                }
+            }
+        }
+        ImGui::End();
+        m->settings_open = open;
+    }
+    layout_frame();
+    if (draw_layout_panel()) {
+        for (auto& m : g_mods) {
+            layout_reset(*m);
+        }
+    }
+    static int frames_since_save = 0;
+    if (++frames_since_save >= 120) { // (about two seconds: what changed is written)
+        frames_since_save = 0;
+        for (auto& m : g_mods) {
+            settings_save(*m);
+        }
+    }
+    draw_notice();
+}
+
+std::vector<Status> status()
+{
+    std::vector<Status> out;
+    for (const auto& m : g_mods) {
+        Status s;
+        s.mod = m->name;
+        s.files = m->files;
+        s.running = !m->frame_stopped;
+        s.error = m->error;
+        s.hides = draws(*m) ? hides_text(m->hud_hidden) : "";
+        for (const auto& h : m->handlers) {
+            s.has_settings |= h.first == "settings";
+        }
+        out.push_back(s);
+    }
+    return out;
+}
+
+// ---- self-test ----
+
+int selftest()
+{
+    int failures = 0;
+    auto check = [&](bool ok, const char* what) {
+        std::fprintf(stderr, "[ui-selftest] %s: %s\n", ok ? "ok" : "FAILED", what);
+        failures += ok ? 0 : 1;
+    };
+    std::vector<std::string> log;
+    std::vector<Source> sources;
+    g_test_log = &log;
+    g_test_sources = &sources;
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(1280, 720);
+    unsigned char* px;
+    int w, h;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    auto run_frames = [&](int n) {
+        for (int i = 0; i < n; i++) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            frame();
+            ImGui::Render();
+        }
+    };
+    auto logged = [&](const char* text) {
+        for (const std::string& l : log) {
+            if (l.find(text) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto mod_named = [&](const char* name) -> Mod* {
+        for (auto& m : g_mods) {
+            if (m->name == name) {
+                return m.get();
+            }
+        }
+        return nullptr;
+    };
+
+    sources = {
+        { "hud", { { "ui/a.lua", "frames = 0\n"
+                                 "on('load', function() log('loaded') end)\n"
+                                 "on('frame', function()\n"
+                                 "  frames = frames + 1\n"
+                                 "  ui.set_next_window_pos(10, 10, 'first')\n"
+                                 "  if ui.begin_window('Kite', { no_title = true, auto_resize = true }) then\n"
+                                 "    ui.text('HP', 63, '/', 63) ui.same_line() ui.separator()\n"
+                                 "    if ui.button('Reset') then frames = 0 end\n"
+                                 "  end\n"
+                                 "  ui.end_window()\n"
+                                 "  if frames == 3 then log('three frames') end\n"
+                                 "end)\n" },
+                       { "ui/b.lua", "log('b sees frames', frames)\n" } } },
+        { "sandbox", { { "ui/s.lua", "log('io', io, 'os', os, 'require', require, 'dump', string.dump, 'debug', debug)\n"
+                                     "local f, e = load(string.char(27) .. 'Lua')\n"
+                                     "log('binary', f, e)\n"
+                                     "log('hud global', frames)\n" } } },
+        { "loop", { { "ui/l.lua", "on('frame', function() while true do end end)\n" } } },
+        { "hog", { { "ui/h.lua", "local t = {} for i = 1, 1e9 do t[i] = string.rep('x', 1000) .. i end\n" } } },
+        { "unended", { { "ui/u.lua", "n = 0\non('frame', function() n = n + 1 ui.begin_window('Open') ui.text('x') error('halfway') end)\n" } } },
+        { "extra", { { "ui/e.lua", "on('frame', function() ui.end_window() end)\n" } } },
+        { "outside", { { "ui/o.lua", "on('frame', function() ui.text('no window') end)\n" } } },
+        { "badevent", { { "ui/v.lua", "on('nonsense', function() end)\n" } } },
+        { "syntax", { { "ui/x.lua", "this is not lua\n" } } },
+    };
+    run_frames(5);
+    std::vector<Source> saved_sources = sources;
+    check(g_mods.size() == sources.size(), "every mod with scripts is loaded");
+    check(logged("hud: loaded"), "on(\"load\") runs");
+    check(logged("hud: three frames"), "on(\"frame\") runs each frame");
+    check(logged("hud: b sees frames\t0"), "a mod's files share its state, in name order");
+    check(logged("sandbox: io\tnil\tos\tnil\trequire\tnil\tdump\tnil\tdebug\tnil"), "io, os, require, string.dump and debug aren't there");
+    check(logged("sandbox: binary\tnil\tbinary chunks aren't allowed"), "load refuses binary chunks");
+    check(logged("sandbox: hud global\tnil"), "mods don't see each other's globals");
+    check(logged("loop: on(\"frame\"): ") && logged("took too long"), "a loop without end is stopped by the budget");
+    check(mod_named("loop") && mod_named("loop")->frame_stopped, "... and that mod's frame handlers stop");
+    check(logged("hog: ui/h.lua: not enough memory"), "the memory cap stops a mod that takes too much");
+    check(mod_named("unended") && mod_named("unended")->frame_stopped && logged("halfway"), "an error inside a window is caught (and the window closed)");
+    check(logged("extra: on(\"frame\"): ") && logged("end_window, but nothing is open"), "end_window without begin_window is an error");
+    check(logged("outside: on(\"frame\"): ") && logged("draw inside ui.begin_window"), "drawing outside a window is an error");
+    check(logged("badevent: ui/v.lua: ") && logged("no event \"nonsense\""), "an unknown event is an error");
+    check(logged("syntax: "), "a script that doesn't parse is reported");
+    Mod* hud = mod_named("hud");
+    check(hud && !hud->frame_stopped && hud->error.empty(), "the other mods' errors don't touch a good one");
+    ImDrawData* dd = ImGui::GetDrawData();
+    check(dd && dd->CmdListsCount > 0, "the frame drew (ImGui's Begin and End stayed matched)");
+
+    // Milestone 2: the ImGui binding.
+    {
+        // A 2x2 RGBA PNG made here: red, green / blue, half-transparent white.
+        auto chunk = [](std::string& out, const char* type, const std::string& data) {
+            unsigned char len[4] = { static_cast<unsigned char>(data.size() >> 24), static_cast<unsigned char>(data.size() >> 16), static_cast<unsigned char>(data.size() >> 8),
+                static_cast<unsigned char>(data.size()) };
+            out.append(reinterpret_cast<char*>(len), 4);
+            std::string td = std::string(type) + data;
+            out += td;
+            mz_ulong crc = mz_crc32(MZ_CRC32_INIT, reinterpret_cast<const unsigned char*>(td.data()), td.size());
+            unsigned char c[4] = { static_cast<unsigned char>(crc >> 24), static_cast<unsigned char>(crc >> 16), static_cast<unsigned char>(crc >> 8), static_cast<unsigned char>(crc) };
+            out.append(reinterpret_cast<char*>(c), 4);
+        };
+        std::string png = "\x89PNG\r\n\x1a\n";
+        chunk(png, "IHDR", std::string("\0\0\0\x02\0\0\0\x02\x08\x06\0\0\0", 13));
+        std::string raw = std::string("\0\xff\0\0\xff\0\xff\0\xff", 9) + std::string("\0\0\0\xff\xff\xff\xff\xff\x80", 9);
+        std::vector<unsigned char> z(256);
+        mz_ulong zlen = static_cast<mz_ulong>(z.size());
+        mz_compress(z.data(), &zlen, reinterpret_cast<const unsigned char*>(raw.data()), static_cast<mz_ulong>(raw.size()));
+        chunk(png, "IDAT", std::string(reinterpret_cast<char*>(z.data()), zlen));
+        chunk(png, "IEND", "");
+        int pw = 0, ph = 0;
+        std::vector<uint32_t> px;
+        std::string why;
+        check(decode_png(png, &pw, &ph, &px, &why) && pw == 2 && ph == 2 && px[0] == 0xff0000ffu && px[3] == 0x80ffffffu, "a PNG decodes to its pixels");
+        check(!decode_png("not a png", &pw, &ph, &px, &why) && why == "not a PNG", "something that isn't a PNG is refused");
+
+        log.clear();
+        Source widgets { "widgets", { { "ui/w.lua", R"(
+on('frame', function()
+  ui.set_next_window_pos(100, 100, 'first', 0, 0)
+  ui.set_next_window_size(300, 400, 'once')
+  ui.set_next_window_bg_alpha(0.5)
+  if ui.begin_window('All', { no_saved = true }) then
+    ui.text_colored(0xff40c060, 'green') ui.text_disabled('dim') ui.text_wrapped('wrapped') ui.bullet_text('bullet')
+    local _, on = ui.checkbox('Check', true)
+    local _, v = ui.slider('Slide', 0.5, 0, 1)
+    local _, i = ui.slider_int('Int', 3, 0, 9)
+    local _, d = ui.drag('Drag', 2, 0.1, 0, 10)
+    local _, t = ui.input_text('Name', 'Kite', 16)
+    local _, c = ui.color_edit('Colour', 0x80ff0000)
+    local _, k = ui.combo('Pick', 2, { 'a', 'b', 'c' })
+    ui.radio_button('Radio', true) ui.selectable('Sel', false)
+    ui.progress(0.7, 200, 12, '70%', 0xffc08030, 0xff202020) ui.tooltip('tip')
+    if ui.collapsing_header('Head', true) then ui.text('in') end
+    if ui.tree_node('Tree') then ui.text('leaf') ui.tree_pop() end
+    if ui.begin_table('T', 2, { borders = true }) then
+      ui.table_setup_column('A') ui.table_setup_column('B', 60) ui.table_headers_row()
+      ui.table_next_row() ui.table_next_column() ui.text('1') ui.table_next_column() ui.text('2')
+      ui.end_table()
+    end
+    ui.begin_child('C', 0, 40, true) ui.text('child') ui.end_child()
+    ui.begin_group() ui.small_button('S') ui.end_group()
+    ui.push_style_color('button', 0xff0000ff) ui.push_style_color('WindowBg', { 0, 0, 0, 0.5 })
+    ui.push_style_var('frame_rounding', 4) ui.push_style_var('item_spacing', 4, 2)
+    ui.push_id(7) ui.push_item_width(80) ui.button('B') ui.pop_item_width() ui.pop_id()
+    ui.pop_style_var(2) ui.pop_style_color(2)
+    ui.push_text_wrap(100) ui.text('w') ui.pop_text_wrap()
+    ui.same_line(0, 4) ui.new_line() ui.spacing() ui.dummy(4, 4) ui.indent(8) ui.unindent(8)
+    ui.set_next_item_width(50) ui.invisible_button('inv', 10, 10)
+    local wx, wy = ui.window_pos() local sw, sh = ui.window_size() local cx, cy = ui.cursor_pos()
+    local sx, sy = ui.cursor_screen_pos() local ax, ay = ui.content_region_avail()
+    ui.set_cursor_pos(cx, cy) ui.set_window_font_scale(1.0)
+    ui.image('icons/two.png', 16, 16) local iw, ih = ui.image_size('icons/two.png')
+    local dl = ui.draw_list('window')
+    dl:rect(wx, wy, wx + 10, wy + 10, 0xffffffff, 2, 1) dl:rect_filled(wx, wy, wx + 5, wy + 5, 0x80ff0000, 2)
+    dl:rect_gradient(wx, wy, wx + 8, wy + 8, 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff)
+    dl:line(wx, wy, wx + 20, wy + 20, 0xffffff00, 2) dl:circle(wx + 30, wy + 30, 8, 0xffffffff, 1) dl:circle_filled(wx + 30, wy + 30, 4, 0xff00ffff)
+    dl:triangle_filled(wx, wy, wx + 10, wy, wx + 5, wy + 8, 0xffff00ff)
+    dl:poly({ wx, wy, wx + 10, wy, wx + 10, wy + 10 }, 0xffffffff, true, 1) dl:poly_filled({ wx, wy, wx + 10, wy, wx + 10, wy + 10 }, 0xff808080)
+    dl:text(wx, wy, 0xffffffff, 'drawn') dl:text(wx, wy, 0xffffffff, 'big', 24) dl:image('icons/two.png', wx, wy, wx + 16, wy + 16)
+    ui.draw_list('foreground'):rect(0, 0, 4, 4, 0xffffffff) ui.draw_list('background'):circle(4, 4, 2, 0xffffffff)
+    log('all', on, v, i, d, t, string.format('%08x', c), k, iw, ih, string.format('%08x', ui.rgba(255, 0, 0)), ui.scale(), ui.font_size() > 0, ui.time() >= 0)
+    local w, h = ui.display_size() local mx, my = ui.mouse_pos()
+    log('display', w, h, ui.is_item_hovered(), ui.is_item_clicked(), ui.is_window_hovered(), ui.delta_time() > 0)
+  end
+  ui.end_window()
+  log('done')
+end)
+)" } }, { { "icons/two.png", png } } };
+        Source unclosed { "unclosed", { { "ui/u.lua", R"(
+on('frame', function()
+  ui.begin_window('Left open')
+  ui.push_style_color('text', 0xffff0000) ui.push_id('x') ui.begin_group()
+  if ui.begin_table('T', 1) then ui.table_next_row() end
+  if ui.tree_node('Open') then ui.text('x') end
+  ui.begin_child('kid', 50, 50)
+end)
+)" } } };
+        Source mismatched { "mismatched", { { "ui/m.lua", "on('frame', function() ui.begin_window('W') ui.push_id(1) ui.pop_style_color() end)\n" } } };
+        Source badname { "badname", { { "ui/b.lua", "on('frame', function() ui.push_style_color('nonsense', 0) end)\n" } } };
+        Source badimage { "badimage", { { "ui/i.lua", "on('frame', function() ui.begin_window('W') ui.image('missing.png') ui.end_window() end)\n" } },
+            { { "broken.png", "not a png" } } };
+        sources = { widgets, unclosed, mismatched, badname, badimage };
+        request_reload();
+        run_frames(3);
+        check(logged("widgets: all\ttrue\t0.5\t3\t2.0\tKite\t80ff0000\t2\t2\t2\tffff0000\t1.0\ttrue\ttrue"), "every widget, layout, style and draw call runs, values coming back");
+        check(logged("widgets: display\t1280.0\t720.0"), "display_size, mouse and item state are read");
+        check(logged("widgets: done") && mod_named("widgets") && mod_named("widgets")->error.empty(), "... without an error");
+        check(mod_named("unclosed") && mod_named("unclosed")->error.empty() && !mod_named("unclosed")->frame_stopped, "a window, style colour, id, group, table, tree node and child left open are closed after the call");
+        check(logged("mismatched: on(\"frame\"): ") && logged("pop_style_color, but the newest thing open is an id (push_id)"), "a pop that doesn't match the newest push is an error naming it");
+        check(logged("badname: on(\"frame\"): ") && logged("no style colour \"nonsense\""), "an unknown style colour is an error");
+        check(logged("badimage: ui/broken.png: not a PNG") && logged("no image \"missing.png\""), "a broken PNG is reported at load, a missing image when drawn");
+        ImDrawData* dd2 = ImGui::GetDrawData();
+        check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
+        sources = saved_sources;
+    }
+
+    // Milestone 3: the game's snapshot.
+    {
+        imoq_ui_state st {};
+        st.valid = 1;
+        st.area = 1;
+        st.server = 0;
+        st.field = 17;
+        st.area_level = 5;
+        st.frames = 1234;
+        auto chr = [](imoq_ui_char& c, const char* name, int hp, int hpmax) {
+            c.present = 1;
+            std::snprintf(c.name, sizeof c.name, "%s", name);
+            c.hp = hp;
+            c.hp_max = hpmax;
+            c.sp = 10;
+            c.sp_max = 13;
+            c.level = 7;
+        };
+        chr(st.party[0], "den", 50, 63);
+        st.party[0].job = 0;
+        st.party[0].gold = 1500;
+        st.party[0].dir[0] = 0;
+        st.party[0].dir[1] = 1;
+        chr(st.party[2], "Mistral", 40, 80); // (slot 1 empty: the table skips it)
+        st.party[2].job = 5;
+        st.party[2].cond[13] = 120; // poison
+        chr(st.target, "Goblin", 30, 90);
+        st.target.targeted = 1;
+        st.target.distance = 250.0f;
+        st.enemy_count = 2;
+        chr(st.enemies[0], "Goblin", 30, 90);
+        chr(st.enemies[1], "Bat", 12, 12);
+        st.item_count = 1;
+        st.items[0].category = 3;
+        st.items[0].id = 1;
+        st.items[0].count = 5;
+        std::snprintf(st.items[0].name, sizeof st.items[0].name, "Health Drink");
+        g_test_state = &st;
+        log.clear();
+        Source reader { "reader", { { "ui/r.lua", R"(
+on('area', function(p) log('area', p.kind, p.field, p.level) end)
+on('battle', function(on) log('battle', on) end)
+local n = 0
+on('frame', function()
+  n = n + 1
+  if n == 2 then
+    local p = game.player
+    log('player', p.name, p.hp, p.hp_max, p.sp, p.level, p.job_name, p.gold, string.format('%.2f', p.facing))
+    log('party', #game.party, game.party[2].name, game.party[2].job_name, game.party[2].conditions.poison)
+    log('target', game.target.name, game.target.hp, game.target.distance, game.target.targeted)
+    log('enemies', #game.enemies, game.enemies[2].name, 'items', #game.items, game.items[1].name, game.items[1].count)
+    log('place', game.place.kind, game.place.field, game.battle.active, game.frames, game.valid, game.screen.w > 0, game.screen.scale)
+    game.player.hp = 0 -- (its own copy: changes nothing)
+  end
+end)
+)" } } };
+        Source other { "other", { { "ui/o.lua", "local n = 0 on('frame', function() n = n + 1 if n == 3 then log('other sees', game.player.hp) end end)\n" } } };
+        sources = { reader, other };
+        request_reload();
+        run_frames(3);
+        check(logged("reader: area\tfield\t17\t5"), "on(\"area\") tells where the game is when it starts");
+        check(logged("reader: player\tden\t50\t63\t10\t7\tTwin Blade\t1500\t1.57"), "game.player: name, HP, SP, level, class, gold, facing");
+        check(logged("reader: party\t2\tMistral\tWavemaster\t120"), "game.party: the members there, their classes and conditions");
+        check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
+        check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
+        check(logged("reader: place\tfield\t17\tfalse\t1234\ttrue\ttrue\t1.0"), "game.place, game.battle, frames and the screen");
+        check(logged("other sees\t50"), "a mod changing its copy of the game changes nothing for another");
+        log.clear();
+        st.in_battle = 1;
+        run_frames(1);
+        st.in_battle = 0;
+        st.field = 18;
+        run_frames(1);
+        check(logged("reader: battle\ttrue") && logged("reader: battle\tfalse"), "on(\"battle\") when a battle starts and ends");
+        check(logged("reader: area\tfield\t18"), "on(\"area\") when the place changes");
+        g_test_state = nullptr;
+        sources = saved_sources;
+    }
+
+    // Milestone 4: hiding the game's HUD parts.
+    {
+        Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
+        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5])\non('frame', function() end)\n" } } };
+        Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
+        Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
+        Source badpart { "badpart", { { "ui/b.lua", "hud.hide('everything')\n" } } };
+        sources = { hider, shower, quitter, nodraw, badpart };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE), "hud.hide: the game's parts are hidden while the mods draw");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 5\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
+        check(logged("hider: sees minimap hidden"), "hud.hidden tells");
+        check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
+        run_frames(2);
+        check(!imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_MINIMAP), "a mod stopped by an error gives its parts back, the others' stay");
+        std::vector<Status> st = status();
+        bool listed = false;
+        for (const Status& x : st) {
+            listed |= x.mod == "hider" && x.hides == "party_panels, minimap";
+        }
+        check(listed, "the Mods window lists what each mod hides");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        check(!imoq_hud_hidden(PC_HUD_PARTY_PANELS) && !imoq_hud_hidden(PC_HUD_MINIMAP), "with no mod drawing, the game's HUD is whole again");
+        sources = saved_sources;
+    }
+
+    // Milestone 5: settings and layouts.
+    {
+        std::error_code ec;
+        fs::path dir = fs::temp_directory_path(ec) / ("imoq-ui-selftest-" + std::to_string(static_cast<long long>(Clock::now().time_since_epoch().count())));
+        fs::create_directories(dir, ec);
+        settings_test_dir(dir.u8string());
+        Source prefs { "prefs", { { "ui/p.lua", "settings.default{ scale = 1.5, show = { hp = true }, list = { 'a', 'b' } }\n"
+                                                "log('settings', settings.scale, settings.show.hp, settings.list[2], settings.name, settings.fn)\n"
+                                                "on('frame', function()\n"
+                                                "  if not settings.name then settings.name = 'Kite' settings.fn = print settings.scale = 2 end\n"
+                                                "  ui.set_next_window_pos(10, 20)\n"
+                                                "  if ui.begin_window('Frame') then log('pos', ui.window_pos()) ui.text('x') end ui.end_window()\n"
+                                                "end)\n"
+                                                "on('settings', function() ui.text('Scale') log('settings window', ui.window_pos() ~= nil) end)\n" } } };
+        Source closer { "closer", { { "ui/c.lua", "on('frame', function() end)\non('settings', function() ui.end_window() end)\n" } } };
+        sources = { prefs, closer };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("prefs: settings\t1.5\ttrue\tb\tnil\tnil"), "settings.default fills in what's missing");
+        log.clear();
+        request_reload(); // (its settings saved at the unload, loaded again)
+        run_frames(1);
+        std::stringstream text;
+        {
+            std::ifstream in(dir / "prefs.json", std::ios::binary); // (closed again: Windows won't replace an open file)
+            text << in.rdbuf();
+        }
+        check(text.str().find("\"Kite\"") != std::string::npos && text.str().find("fn") == std::string::npos && text.str().find("default") == std::string::npos,
+            "settings are written to ui-settings/<mod>.json, without functions");
+        check(logged("prefs: settings\t2\ttrue\tb\tKite\tnil"), "the settings a mod changed are there after a reload");
+        bool listed = false;
+        for (const Status& x : status()) {
+            listed |= x.mod == "prefs" && x.has_settings;
+        }
+        check(listed, "the Mods window knows which mods have settings");
+        log.clear();
+        open_settings("prefs");
+        open_settings("closer");
+        run_frames(1);
+        check(logged("prefs: settings window\ttrue"), "on(\"settings\") draws in the settings window the runtime opens");
+        check(logged("closer: on(\"settings\"): ") && logged("the settings window is the runtime's"), "a mod can't end the settings window");
+        // Layout mode: the player's place for a window is kept, and wins afterwards.
+        Mod* pm = mod_named("prefs");
+        layout_toggle();
+        run_frames(3);
+        bool kept = pm && pm->layout.count("Frame") && std::fabs(pm->layout["Frame"].x * 1280 - 10) < 1 && std::fabs(pm->layout["Frame"].y * 720 - 20) < 1;
+        check(kept, "layout mode keeps where each mod window is");
+        layout_toggle();
+        if (pm) {
+            pm->layout["Frame"].x = 0.5f; // (as if dragged there)
+        }
+        log.clear();
+        run_frames(2);
+        check(logged("prefs: pos\t640"), "outside layout mode the player's place wins over the mod's");
+        log.clear();
+        request_reload();
+        run_frames(1);
+        pm = mod_named("prefs");
+        check(pm && pm->layout.count("Frame") && std::fabs(pm->layout["Frame"].x - 0.5f) < 0.001f, "layouts are saved with the settings");
+        if (pm) {
+            layout_reset(*pm);
+        }
+        log.clear();
+        run_frames(1);
+        check(logged("prefs: pos\t10.0\t20.0"), "a reset layout gives the mod its own placement back");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        settings_test_dir("");
+        fs::remove_all(dir, ec);
+        sources = saved_sources;
+    }
+
+    // Milestone 7: actions, only for the player's clicks.
+    {
+        static imoq_ui_state ist;
+        std::memset(&ist, 0, sizeof ist);
+        ist.valid = 1;
+        ist.pad_assign[0] = 0x40;  // action: cross
+        ist.pad_assign[4] = 0x100; // map: select
+        g_test_state = &ist;
+        std::vector<unsigned> presses;
+        input_test_presses(&presses);
+        Source actor { "actor", { { "ui/a.lua", "local n = 0\n"
+                                                "log('map is', input.button('map'), #input.buttons(), #input.actions())\n"
+                                                "log('unknown', pcall(input.press, 'jump'))\n"
+                                                "on('frame', function()\n"
+                                                "  n = n + 1\n"
+                                                "  if n == 1 then log('unasked', input.press('cross'), input.allowed()) end\n"
+                                                "  ui.set_next_window_pos(100, 100, 'always')\n"
+                                                "  if ui.begin_window('Bar', { no_title = true, no_saved = true }) then\n"
+                                                "    if ui.invisible_button('map', 80, 40) then\n"
+                                                "      log('clicked', input.allowed(), input.press('map'), input.press('cross'))\n"
+                                                "    end\n"
+                                                "  end\n"
+                                                "  ui.end_window()\n"
+                                                "end)\n" } } };
+        Source other { "other", { { "ui/o.lua", "on('frame', function() if input.press('l1', 'r1') then log('other pressed') end end)\n" } } };
+        sources = { actor, other };
+        log.clear();
+        request_reload();
+        auto click = [&](float x, float y) {
+            io.AddMousePosEvent(x, y);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, true);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, false);
+            run_frames(1);
+        };
+        run_frames(2);
+        check(logged("actor: map is\tselect\t16\t11"), "input.button gives the player's button for a game action");
+        check(logged("actor: unknown\tfalse") && logged("no button or action \"jump\""), "an unknown button is an error");
+        check(logged("actor: unasked\tfalse\tfalse") && presses.empty(), "without the player's click a mod can't press");
+        click(120, 120);
+        check(presses.size() == 1 && presses[0] == 0x100 && logged("actor: clicked\ttrue\ttrue\tfalse"), "a click on a mod's widget lets it press once (the player's button)");
+        check(!logged("other pressed"), "another mod's click lets nothing of this one's act");
+        presses.clear();
+        log.clear();
+        layout_toggle();
+        run_frames(2);
+        click(120, 120);
+        layout_toggle();
+        check(presses.empty(), "nothing is pressed in layout mode");
+        input_test_presses(nullptr);
+        g_test_state = nullptr;
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
+        sources = saved_sources;
+    }
+
+    log.clear();
+    request_reload();
+    run_frames(1);
+    check(logged("hud: loaded") && logged("loop: on(\"frame\")"), "a reload loads every mod again and runs stopped ones");
+
+    unload();
+    g_loaded = false;
+    g_test_log = nullptr;
+    g_test_sources = nullptr;
+    ImGui::DestroyContext(ctx);
+    std::fprintf(stderr, "[ui-selftest] %s\n", failures ? "some checks failed" : "every check passed");
+    return failures ? 1 : 0;
+}
+
+} // namespace host::ui_mods

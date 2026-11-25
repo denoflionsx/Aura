@@ -16,6 +16,7 @@ void game_swap_poll(); // ... each buffer swap: deferred frees, IMOQ_HEAP_CHECK
 void game_warp_to(int area, int floor, int room); // debug_tools.cpp
 int game_warp_info(int* here, int* points, int max, int* busy);
 void game_give_item(int category, int id, int count);
+void game_ui_state(struct imoq_ui_state* out); // ui_state.cpp
 
 extern "C" void imoq_game_register(imoq_game_hooks* h)
 {
@@ -33,4 +34,5 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->warp_to = game_warp_to;
     h->warp_info = game_warp_info;
     h->give_item = game_give_item;
+    h->ui_state = game_ui_state;
 }

@@ -1,5 +1,6 @@
 // HUD layout, widescreen edge-anchoring (even at 100% scale), and live drag-and-drop
 // repositioning/resizing for Minimap & Party Panels.
+#include "pc_hud.h"
 #include "portability.h"
 #include "system/system.h"
 #include "system/sysview.h"
@@ -72,8 +73,17 @@ int PC_HudViewLayout(ccView* v, float* out_dx, float* out_dy, float* out_scale, 
 }
 
 // Around HUD drawing in the full-screen layers: part 1 = icons over the minimap, part 2 = party panels.
+int pc_hud_dropping; // sprite.cpp: sprites made now aren't drawn (a part a UI mod hides)
+
+// syslayer.cpp: a layer not to draw this frame (the map's, while a UI mod hides it).
+int PC_LayerHidden(ccLayer* layer)
+{
+    return imoq_hud_hidden(PC_HUD_MINIMAP) && worldman && layer == worldman->mapLayer;
+}
+
 void PC_HudBegin(int part)
 {
+    pc_hud_dropping = part == 1 && imoq_hud_hidden(PC_HUD_MINIMAP); // (the icons over the map)
     g_n = 0;
     sync_map_view();
     if (!ccView::root) {
@@ -161,6 +171,7 @@ void PC_HudBegin(int part)
 
 void PC_HudEnd()
 {
+    pc_hud_dropping = 0;
     for (int i = 0; i < g_n; i++) {
         ccView* v = g_view[i];
         v->layer_screen[0][0] = g_saved[i][0];

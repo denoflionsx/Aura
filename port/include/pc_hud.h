@@ -1,0 +1,18 @@
+// The game's HUD parts UI mods can hide (docs/ui-mods.md, milestone 4: hud.hide): the game asks
+// before it draws each (port/ps2/ui_state.cpp keeps which, as the host's mods asked). C++98: game
+// code includes it.
+#ifndef PC_HUD_H
+#define PC_HUD_H
+
+enum {
+    PC_HUD_PARTY_PANELS = 0, // the party's face, HP and SP panels (menu.cpp, ccMenuCtrl::Disp)
+    PC_HUD_CONDITIONS = 1,   // their condition icons
+    PC_HUD_TARGET = 2,       // the target's name and HP panel
+    PC_HUD_MINIMAP = 3,      // the map in the top right corner (worldman->mapLayer) and the icons over it
+    PC_HUD_DAMAGE = 4,       // damage numbers and their words (MISS ...) over characters
+    PC_HUD_PARTS = 5
+};
+
+extern "C" int imoq_hud_hidden(int part);
+
+#endif

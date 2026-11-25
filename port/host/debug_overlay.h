@@ -27,6 +27,12 @@ bool wants_pointer();
 float ui_scale();
 inline float px(float v) { return v * ui_scale(); }
 
+// Textures for drawing in the overlay (UI mods' images): w x h pixels of R, G, B, A bytes. The id
+// is ImGui's texture id; 0 when there's no overlay to make one in. Free them together (the GPU
+// is waited for first).
+unsigned long long make_texture(const unsigned int* rgba, int w, int h);
+void free_textures(const unsigned long long* ids, int n);
+
 void event(const SDL_Event& e);
 void set_busy(const std::string& title);
 void frame();

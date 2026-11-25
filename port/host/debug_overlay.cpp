@@ -3,6 +3,9 @@
 
 #include "host/input.h"
 #include "host/settings.h"
+#ifdef IMOQ_UI_MODS
+#include "host/ui_mods.h"
+#endif
 #include "ps2/game_hooks.h"
 #include "ps2/gs.h"
 #include "ps2/perf.h"
@@ -37,7 +40,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
+#include <map>
 #include <filesystem>
 #include <string>
 #include <thread>
@@ -557,6 +562,51 @@ void draw_mods()
     if (ImGui::Button("Save") && assets::mods_save(rows)) { saved = rows; note = "Saved (applies on restart)."; }
     ImGui::SameLine(); if (ImGui::Button("Refresh")) { rows = saved = assets::mods_list(); note.clear(); }
     if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
+#ifdef IMOQ_UI_MODS
+    // UI mods (docs/ui-mods.md): the mods' ui/ scripts, as loaded now.
+    std::vector<ui_mods::Status> ui = ui_mods::status();
+    ImGui::Separator();
+    ImGui::Text("UI scripts");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Load again")) {
+        ui_mods::request_reload();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(Ctrl+F5)");
+    ImGui::SameLine();
+    if (ImGui::SmallButton(ui_mods::in_layout() ? "Done moving" : "Move windows")) {
+        ui_mods::toggle_layout();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(Ctrl+F6)");
+    if (ui.empty()) {
+        ImGui::TextDisabled("No mod that's on has a ui/ folder of .lua files.");
+    }
+    for (const ui_mods::Status& st : ui) {
+        ImGui::Text("%s: %d file%s, %s", st.mod.c_str(), st.files, st.files == 1 ? "" : "s", st.running ? "running" : "stopped by an error");
+        if (!st.hides.empty()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(hides the game's %s)", st.hides.c_str());
+        }
+        ImGui::PushID(st.mod.c_str());
+        if (st.has_settings) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Settings")) {
+                ui_mods::open_settings(st.mod);
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset layout")) {
+            ui_mods::reset_layout(st.mod);
+        }
+        ImGui::PopID();
+        if (!st.error.empty()) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "%s", st.error.c_str());
+            ImGui::PopTextWrapPos();
+        }
+    }
+#endif
     ImGui::End();
 }
 #endif
@@ -674,6 +724,147 @@ void render_vulkan(VkCommandBuffer cmd)
 }
 #endif
 
+#ifdef IMOQ_VULKAN
+namespace {
+// A texture made for drawing in the overlay with Vulkan: by its ImGui id (the descriptor set).
+struct VkTexture {
+    VkImage image = VK_NULL_HANDLE;
+    VmaAllocation alloc = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+};
+std::map<unsigned long long, VkTexture> g_vk_textures;
+
+unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
+{
+    vk::Context& ctx = g_vk->context();
+    VkImageCreateInfo ii { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.extent = { static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1 };
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo ai {};
+    ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    VkTexture t;
+    if (vmaCreateImage(ctx.allocator(), &ii, &ai, &t.image, &t.alloc, nullptr) != VK_SUCCESS) {
+        return 0;
+    }
+    // The pixels through a staging buffer, in one immediate submission.
+    VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * static_cast<VkDeviceSize>(h) * 4;
+    VkBufferCreateInfo bi { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+    bi.size = bytes;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo sai {};
+    sai.usage = VMA_MEMORY_USAGE_AUTO;
+    sai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation staging_alloc = VK_NULL_HANDLE;
+    VmaAllocationInfo staging_info {};
+    if (vmaCreateBuffer(ctx.allocator(), &bi, &sai, &staging, &staging_alloc, &staging_info) != VK_SUCCESS || !staging_info.pMappedData) {
+        vmaDestroyImage(ctx.allocator(), t.image, t.alloc);
+        return 0;
+    }
+    std::memcpy(staging_info.pMappedData, rgba, static_cast<size_t>(bytes));
+    vmaFlushAllocation(ctx.allocator(), staging_alloc, 0, VK_WHOLE_SIZE);
+    bool ok = ctx.submit_immediate([&](VkCommandBuffer cmd) {
+        VkImageMemoryBarrier b { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = t.image;
+        b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+        VkBufferImageCopy region {};
+        region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+        region.imageExtent = ii.extent;
+        vkCmdCopyBufferToImage(cmd, staging, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    });
+    vmaDestroyBuffer(ctx.allocator(), staging, staging_alloc);
+    VkImageViewCreateInfo vi { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+    vi.image = t.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = ii.format;
+    vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    if (!ok || vkCreateImageView(ctx.device(), &vi, nullptr, &t.view) != VK_SUCCESS) {
+        vmaDestroyImage(ctx.allocator(), t.image, t.alloc);
+        return 0;
+    }
+    // (the backend's pool holds 128 sets: the font's and these)
+    VkDescriptorSet set = ImGui_ImplVulkan_AddTexture(t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (set == VK_NULL_HANDLE) {
+        vkDestroyImageView(ctx.device(), t.view, nullptr);
+        vmaDestroyImage(ctx.allocator(), t.image, t.alloc);
+        return 0;
+    }
+    unsigned long long id = reinterpret_cast<uintptr_t>(set);
+    g_vk_textures[id] = t;
+    return id;
+}
+} // namespace
+#endif
+
+unsigned long long make_texture(const unsigned int* rgba, int w, int h)
+{
+    if (!g_ready || w <= 0 || h <= 0) {
+        return 0;
+    }
+#ifdef IMOQ_VULKAN
+    if (g_vk && g_vk->valid()) {
+        return make_vk_texture(rgba, w, h);
+    }
+#endif
+    if (g_renderer) {
+        SDL_Texture* t = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h); // (R, G, B, A bytes)
+        if (!t) {
+            return 0;
+        }
+        SDL_UpdateTexture(t, nullptr, rgba, w * 4);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+        return reinterpret_cast<uintptr_t>(t);
+    }
+    return 0;
+}
+
+void free_textures(const unsigned long long* ids, int n)
+{
+    if (!g_ready || n <= 0) {
+        return;
+    }
+#ifdef IMOQ_VULKAN
+    if (g_vk && g_vk->valid()) {
+        vk::Context& ctx = g_vk->context();
+        vkDeviceWaitIdle(ctx.device()); // (none may be in a frame still drawing)
+        for (int i = 0; i < n; i++) {
+            auto it = g_vk_textures.find(ids[i]);
+            if (it == g_vk_textures.end()) {
+                continue;
+            }
+            ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(ids[i])));
+            vkDestroyImageView(ctx.device(), it->second.view, nullptr);
+            vmaDestroyImage(ctx.allocator(), it->second.image, it->second.alloc);
+            g_vk_textures.erase(it);
+        }
+        return;
+    }
+#endif
+    for (int i = 0; i < n; i++) {
+        if (ids[i] && g_renderer) {
+            SDL_DestroyTexture(reinterpret_cast<SDL_Texture*>(static_cast<uintptr_t>(ids[i])));
+        }
+    }
+}
+
 void on_dpi_changed() { g_dpi_dirty = true; }
 float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 
@@ -703,6 +894,14 @@ void event(const SDL_Event& e)
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing() && !ImGui::GetIO().WantTextInput) {
         if (e.key.scancode == SDL_SCANCODE_GRAVE) g_menu_visible = !g_menu_visible;
         else if (e.key.scancode == SDL_SCANCODE_F2) g_graphics_visible = !g_graphics_visible;
+#ifdef IMOQ_UI_MODS
+        if (e.key.scancode == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
+            ui_mods::request_reload(); // (Ctrl+F5: the UI mods' scripts loaded again)
+        }
+        if (e.key.scancode == SDL_SCANCODE_F6 && (e.key.mod & SDL_KMOD_CTRL)) {
+            ui_mods::toggle_layout(); // (Ctrl+F6: move the UI mods' windows)
+        }
+#endif
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
 }
@@ -729,7 +928,12 @@ void frame()
     CoopLabel coop = coop_label();
     bool hud_edit = settings::get().hud_edit_mode;
     static bool shown = false;
-    if (!wants_pointer() && !coop.text && g_busy.empty()) { shown = g_drawn = false; return; }
+#ifdef IMOQ_UI_MODS
+    bool ui_mods_on = ui_mods::active(); // (UI mods draw every frame, the overlay's windows closed or not)
+#else
+    bool ui_mods_on = false;
+#endif
+    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) { auto& io = ImGui::GetIO(); io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
@@ -741,6 +945,11 @@ void frame()
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+#ifdef IMOQ_UI_MODS
+    if (ui_mods_on) {
+        ui_mods::frame(); // (first: the mods' parts are under the overlay's windows)
+    }
+#endif
 
     if (coop.text) draw_coop_label(coop);
     if (!g_busy.empty()) draw_busy();

@@ -1,3 +1,6 @@
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 #include "math.h"
 #include "string.h"
 #include "source/camera.h"
@@ -1510,6 +1513,11 @@ void ccCtrlFlyFont(int t)
 
         s->hv[0] += ff->xofs;
         s->hv[1] += -(40 - ff->cnt) * 3 / 2;
+#ifdef PC_PORT
+        if (imoq_hud_hidden(PC_HUD_DAMAGE)) {
+            continue; // (a UI mod hides damage numbers: still counted down, not drawn)
+        }
+#endif
         if (s->hv[0] > -64 && s->hv[0] < 576) {
             font->SetType(2);
             ScaleOf(font, ff->sx, ff->sy);

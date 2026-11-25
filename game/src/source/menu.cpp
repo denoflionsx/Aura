@@ -1,4 +1,7 @@
 #include "source/evmng.h"
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 #include "source/itemlist.h"
 #include "source/shoplist.h"
 #include "source/skill.h"
@@ -1702,7 +1705,11 @@ void ccMenuCtrl::Disp()
         subTarget[i] = 0;
     }
 
+#ifdef PC_PORT
+    if (targetAlpha && !imoq_hud_hidden(PC_HUD_TARGET)) { // (a UI mod's target panel instead: docs/ui-mods.md)
+#else
     if (targetAlpha) {
+#endif
         menuWindow->SetColor(7);
         menuWindow->SetAlpha(targetAlpha);
         menuWindow->SetPos(35.0f, 96.0f);
@@ -2028,8 +2035,14 @@ void ccMenuCtrl::Disp()
                     flash = panelFlashTbl[flash];
                 }
 
-                FacePanelDisp(i * 170, bure + 352, panelAlpha, i, CharacterIDOf(cmnd), cmnd->GetHP(), cmnd->GetMaxHP(), cmnd->GetSP(), cmnd->GetMaxSP(), fcol, flash);
-                ConditionIconDisp(cmnd, i * 170 + 12, bure + 320, panelAlpha);
+#ifdef PC_PORT
+                if (!imoq_hud_hidden(PC_HUD_PARTY_PANELS)) // (a UI mod draws its own: docs/ui-mods.md)
+#endif
+                    FacePanelDisp(i * 170, bure + 352, panelAlpha, i, CharacterIDOf(cmnd), cmnd->GetHP(), cmnd->GetMaxHP(), cmnd->GetSP(), cmnd->GetMaxSP(), fcol, flash);
+#ifdef PC_PORT
+                if (!imoq_hud_hidden(PC_HUD_CONDITIONS))
+#endif
+                    ConditionIconDisp(cmnd, i * 170 + 12, bure + 320, panelAlpha);
             }
         }
 #ifdef PC_PORT
@@ -2260,7 +2273,10 @@ void ccMenuCtrl::Disp()
     if (!still) {
         ccDamUprStr::CtrlAll();
         if (!compulsionGameOver) {
-            ccDamUprStr::DrawAll();
+#ifdef PC_PORT
+            if (!imoq_hud_hidden(PC_HUD_DAMAGE))
+#endif
+                ccDamUprStr::DrawAll();
         }
     }
 

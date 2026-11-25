@@ -240,6 +240,15 @@ bool picture_point(float, float, float*, float*)
     return false;
 }
 
+void test_mouse(float, float, bool)
+{
+}
+
+bool picture_window_rect(float*, float*, float*, float*)
+{
+    return false;
+}
+
 const char* name()
 {
 #ifdef IMOQ_VULKAN

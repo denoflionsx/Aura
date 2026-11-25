@@ -53,6 +53,12 @@ void show_error(const std::string& title, const std::string& message);
 // Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it
 // (0..1 across and down); false off the picture or without a window.
 bool picture_point(float wx, float wy, float* x, float* y);
+// The game's picture in window coordinates (where ImGui draws); false without a window.
+bool picture_window_rect(float* x, float* y, float* w, float* h);
+
+// Automated runs (IMOQ_INPUT's uiclick=): the window's left button down (or up) at a point of the
+// picture (fractions), as SDL events, so the overlay's ImGui sees a click. Headless: nothing.
+void test_mouse(float x, float y, bool down);
 
 // Platform name for logs.
 const char* name();
