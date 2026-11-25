@@ -692,6 +692,9 @@ int l_drag(lua_State* L)
 }
 
 // ui.input_text(label, text [, max length]): changed, text.
+// ui.input_text(label, text [, max, { enter, focus, hint }]): changed, text, entered. enter: Enter
+// ends the edit and `entered` is true (which counts as the player's action, as a click: chat.say);
+// focus: the keyboard goes to it this frame; hint: grey text while it's empty.
 int l_input_text(lua_State* L)
 {
     need_window(L);
@@ -700,10 +703,30 @@ int l_input_text(lua_State* L)
     size_t cap = static_cast<size_t>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 256), 1, 4096));
     std::vector<char> buf(cap + 1, '\0');
     std::memcpy(buf.data(), t, std::min(len, cap));
-    bool changed = ImGui::InputText(label_arg(L, 1), buf.data(), buf.size());
+    bool enter = opt_flag(L, 4, "enter");
+    if (opt_flag(L, 4, "focus")) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    std::string hint;
+    if (lua_istable(L, 4)) {
+        lua_getfield(L, 4, "hint");
+        if (lua_isstring(L, -1)) {
+            hint = lua_tostring(L, -1);
+        }
+        lua_pop(L, 1);
+    }
+    ImGuiInputTextFlags f = enter ? ImGuiInputTextFlags_EnterReturnsTrue : 0;
+    bool r = hint.empty() ? ImGui::InputText(label_arg(L, 1), buf.data(), buf.size(), f)
+                          : ImGui::InputTextWithHint(label_arg(L, 1), hint.c_str(), buf.data(), buf.size(), f);
+    bool entered = enter && r;
+    bool changed = enter ? std::strncmp(buf.data(), t, len) != 0 || std::strlen(buf.data()) != len : r;
+    if (entered) {
+        input_clicked(L); // (Enter in a mod's box: the player's own action)
+    }
     lua_pushboolean(L, changed);
     lua_pushstring(L, buf.data());
-    return 2;
+    lua_pushboolean(L, entered);
+    return 3;
 }
 
 // ui.color_edit(label, color [, no_alpha]): changed, color (0xAARRGGBB).

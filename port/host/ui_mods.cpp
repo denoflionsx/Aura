@@ -261,8 +261,8 @@ int l_on(lua_State* L)
     const char* ev = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
-        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, settings, menu_bar)", ev);
+        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -297,6 +297,7 @@ void open_api(lua_State* L)
     open_imgui(L);
     open_input(L);
     open_menu(L);
+    open_chat(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
     lua_setglobal(L, "hud");
@@ -793,10 +794,14 @@ void frame()
     int damages = g_test_damage ? g_test_damage_n : ps2::ui_state_damage_take(damage, 512);
     const imoq_ui_damage* dmg = g_test_damage ? g_test_damage : damage;
     g_test_damage = nullptr;
+    std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
         for (int i = 0; i < damages; i++) {
             emit(*m, "damage", push_damage, &dmg[i]);
+        }
+        for (const ChatEvent& c : chat_lines) {
+            emit(*m, "chat", [](lua_State* L, const void* p) { push_chat_line(L, *static_cast<const ChatEvent*>(p)); return 1; }, &c);
         }
         if (battle_changed) {
             emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
@@ -1516,6 +1521,41 @@ end)
         request_reload();
         run_frames(1);
         check(!menu_takes_pad(), "no mod drawing: the game's menus are its own");
+        sources = saved_sources;
+    }
+
+    // Issue #2, section 16: input_text's options (enter, focus, hint) and chat (the online branch's).
+    {
+        Source typer { "typer", { { "ui/t.lua", "local text, n = '', 0\n"
+                                                "on('frame', function()\n"
+                                                "  n = n + 1\n"
+                                                "  ui.set_next_window_pos(100, 100, 'always')\n"
+                                                "  if ui.begin_window('T', { no_saved = true, auto_resize = true }) then\n"
+                                                "    local c, t, e = ui.input_text('##say', text, 70, { enter = true, focus = n < 3, hint = 'Say something' })\n"
+                                                "    text = t\n"
+                                                "    if e then log('entered', t, chat and chat.say(t) or 'nochat') end\n"
+                                                "  end\n"
+                                                "  ui.end_window()\n"
+                                                "  if n == 1 then log('chat', chat ~= nil, chat and chat.active()) end\n"
+                                                "end)\n" } } };
+        sources = { typer };
+        log.clear();
+        request_reload();
+        run_frames(2);
+        io.AddInputCharactersUTF8("hi");
+        run_frames(1);
+        io.AddKeyEvent(ImGuiKey_Enter, true);
+        run_frames(1);
+        io.AddKeyEvent(ImGuiKey_Enter, false);
+        run_frames(1);
+#if __has_include("net/online.h")
+        check(logged("typer: entered\thi\tfalse") && logged("typer: chat\ttrue\tfalse"), "input_text: Enter returns entered; chat.say needs a session");
+#else
+        check(logged("typer: entered\thi\tnochat") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered (chat is the online branch's)");
+#endif
+        sources = {};
+        request_reload();
+        run_frames(1);
         sources = saved_sources;
     }
 

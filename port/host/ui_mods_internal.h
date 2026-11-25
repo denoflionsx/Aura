@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -89,6 +90,16 @@ void menu_set_state(const imoq_ui_state* s);
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
 void menu_close_request();
+// Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
+// on("chat") events, each frame.
+void open_chat(lua_State* L);
+struct ChatEvent {
+    unsigned seq = 0;
+    std::string name, text;
+    bool self = false;
+};
+std::vector<ChatEvent> chat_new_lines(); // since the last call (none off the online branch)
+void push_chat_line(lua_State* L, const ChatEvent& e);
 void input_set_state(const imoq_ui_state* s);
 void input_clicked(lua_State* L);
 void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)
