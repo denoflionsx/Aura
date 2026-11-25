@@ -1189,7 +1189,7 @@ end)
                                                 "  n = n + 1\n"
                                                 "  if n == 1 then log('unasked', input.press('cross'), input.allowed()) end\n"
                                                 "  ui.set_next_window_pos(100, 100, 'always')\n"
-                                                "  if ui.begin_window('Bar', { no_title = true, no_saved = true }) then\n"
+                                                "  if ui.begin_window('Bar', { no_title = true, no_saved = true, auto_resize = true }) then\n"
                                                 "    if ui.invisible_button('map', 80, 40) then\n"
                                                 "      log('clicked', input.allowed(), input.press('map'), input.press('cross'))\n"
                                                 "    end\n"
