@@ -714,7 +714,9 @@ before going on with the whole conversion.
    is written listing them when missing). A mod folder has an unpacked tree's layout and only what
    it changes, every file an edit: files by disc path, `DATA/DATA.BIN/<category>/<name>/` members
    (packed through the cache, Blender's edits imported), `TEXT/<unit>.json`,
-   `STREAM/<file>/<member>/` and `DATA/SNDDATA/<bank>/`. An archive of packed files
+   `STREAM/<file>/<member>/`, `DATA/SNDDATA/<bank>/`, and the English font sheets with their
+   spacing (`FONT/ef12x20.png`, `ef8x16.png`, `spacing.json`: written over the executable's own
+   after it's read, `assets::patch_fonts`; the Japanese sheets aren't the port's to replace). An archive of packed files
    (`DATA/<category>/<name>`, whole disc files) is mounted as it is; one holding a folder's layout
    (or a single folder) is unpacked once into `mods/.cache` and read as a folder. The virtual disc
    is a stack of layers (`cdvd.cpp`: the base archive, the mods, then `--assets`), the topmost

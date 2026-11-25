@@ -28,7 +28,7 @@ namespace assets {
 namespace {
 
 struct Edits {
-    std::map<std::string, fs::path> text, streams, banks;
+    std::map<std::string, fs::path> text, streams, banks, fonts;
 };
 
 std::string lower(std::string s)
@@ -60,6 +60,11 @@ void folder_edits(const fs::path& dir, Edits* edits)
             else if (!m.is_directory(ec) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".bin") {
                 edits->streams[file.path().filename().u8string() + "/" + name.substr(0, name.size() - 4)] = m.path().parent_path() / fs::u8path(name.substr(0, name.size() - 4));
             }
+        }
+    }
+    for (const char* f : { "ef12x20.png", "ef8x16.png", "spacing.json" }) {
+        if (fs::is_regular_file(dir / "FONT" / f, ec)) {
+            edits->fonts[f] = dir / "FONT" / f;
         }
     }
     for (const auto& b : fs::directory_iterator(dir / "DATA" / "SNDDATA", ec)) {
@@ -372,6 +377,81 @@ int mods_mount(const fs::path& mods)
         }
     }
     return count;
+}
+
+} // namespace assets
+
+extern char ef12x20[]; // (port/ps2/exec_assets.cpp: filled from the executable at start-up)
+extern char ef8x16[];
+
+namespace assets {
+
+void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
+
+int patch_fonts(const fs::path& assets_dir)
+{
+    ps2::HostAllocScope host_alloc;
+    std::map<std::string, fs::path> files = g_edits.fonts;
+    std::error_code ec;
+    if (!assets_dir.empty()) {
+        for (const char* f : { "ef12x20.png", "ef8x16.png", "spacing.json" }) {
+            // (the asset folder over the mods; its own unpacked files count only when edited since)
+            fs::path p = assets_dir / "FONT" / f, json = assets_dir / "DATA" / "DATA.BIN.json";
+            if (fs::is_regular_file(p, ec) && (!fs::exists(json, ec) || fs::last_write_time(p, ec) > fs::last_write_time(json, ec))) {
+                files[f] = p;
+            }
+        }
+    }
+    struct Sheet {
+        const char* file;
+        char* dst;
+        int w, h;
+    };
+    const Sheet sheets[] = { { "ef12x20.png", ef12x20, 12 * 16, 20 * 7 }, { "ef8x16.png", ef8x16, 8 * 16, 16 * 7 } };
+    int applied = 0;
+    for (const Sheet& sh : sheets) {
+        auto it = files.find(sh.file);
+        if (it == files.end()) {
+            continue;
+        }
+        int w = 0, h = 0;
+        std::vector<uint8_t> levels;
+        if (!png_levels(it->second, &w, &h, &levels) || w != sh.w || h != sh.h) {
+            ps2_log("[mods] FONT/%s: not a %dx%d picture: left as it was", sh.file, sh.w, sh.h);
+            continue;
+        }
+        for (size_t i = 0; i + 1 < levels.size(); i += 2) {
+            sh.dst[i / 2] = static_cast<char>((levels[i] & 15) | (levels[i + 1] & 15) << 4); // (low nibble first, as unpacked)
+        }
+        ps2_log("[mods] FONT/%s applied", sh.file);
+        applied++;
+    }
+    if (auto it = files.find("spacing.json"); it != files.end()) {
+        try {
+            std::ifstream in(it->second, std::ios::binary);
+            Json spacing = parse(std::string(std::istreambuf_iterator<char>(in), {}));
+            for (const auto& [sheet, table] : { std::pair<const char*, const char*> { "ef8x16", "englishFontOfsS" }, { "ef12x20", "englishFontOfsL" } }) {
+                unsigned long bytes = 0;
+                auto* dst = static_cast<int16_t*>(registered_table("font", table, &bytes));
+                const Json* t = spacing.find(sheet);
+                if (!dst || !t || bytes < 128 * sizeof(int16_t)) {
+                    continue;
+                }
+                for (const auto& [key, value] : t->members()) {
+                    int cell = static_cast<int>(std::strtol(key.substr(0, 2).c_str(), nullptr, 16));
+                    if (cell >= 0 && cell < 128) {
+                        dst[cell] = static_cast<int16_t>(value.as_int());
+                    }
+                }
+            }
+            ps2_log("[mods] FONT/spacing.json applied");
+            applied++;
+        }
+        catch (const std::exception& e) {
+            ps2_log("[mods] FONT/spacing.json: %s: left as it was", e.what());
+        }
+    }
+    return applied;
 }
 
 int mods_patch(const fs::path& assets_dir, const std::string& base_id)

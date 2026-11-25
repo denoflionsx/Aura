@@ -316,6 +316,16 @@ static short englishFontOfsS[128] = {
 extern char ef12x20[];
 extern char ef8x16[];
 
+#ifdef PC_PORT
+#include "pc_text.h"
+// The English fonts' spacing, for a mod's FONT/spacing.json (port/assets/fonts.cpp).
+static const PcTextTable pcFontTables[] = {
+    { "englishFontOfsS", (void*)englishFontOfsS, sizeof(englishFontOfsS) },
+    { "englishFontOfsL", (void*)englishFontOfsL, sizeof(englishFontOfsL) },
+};
+static PcTextRegistrar pcFontRegistrar("font", pcFontTables, 2);
+#endif
+
 void ccKanji::Extract(char* str)
 {
     class S {

@@ -11,7 +11,19 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Child;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Tables,
+    Pictures,
+}
+
 pub struct Studio {
+    pub mode: Mode,
+    pub pictures: crate::pictures_ui::PicturesView,
+    /// Model files' names from the tables (an enemy's, a weapon's ...).
+    names: HashMap<String, String>,
+    /// The base tree and the mod, given directly (tests), else from the settings.
+    paths: Option<(PathBuf, PathBuf)>,
     settings: Settings,
     game_text: String,
     new_mod: String,
@@ -35,6 +47,10 @@ impl Studio {
     pub fn new(settings: Settings) -> Studio {
         let game_text = settings.game_dir.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let mut s = Studio {
+            mode: Mode::Tables,
+            pictures: Default::default(),
+            names: HashMap::new(),
+            paths: None,
             settings,
             game_text,
             new_mod: String::new(),
@@ -64,10 +80,16 @@ impl Studio {
         Studio::with_tree(text, selected, None)
     }
 
-    /// As with_text, with the base tree's folder (the game's font).
+    /// As with_text, with the base tree's folder (the game's font, pictures) and the mod's.
     pub fn with_tree(text: Text, selected: Option<(&str, &str)>, base: Option<&std::path::Path>) -> Studio {
+        Studio::with_paths(text, selected, base.map(|b| (b.to_path_buf(), std::env::temp_dir().join("imoq-studio-test-mod"))))
+    }
+
+    pub fn with_paths(text: Text, selected: Option<(&str, &str)>, paths: Option<(PathBuf, PathBuf)>) -> Studio {
         let mut s = Studio::new(Settings::default());
-        *s.font.borrow_mut() = base.and_then(crate::textkit::GameFont::load);
+        *s.font.borrow_mut() = paths.as_ref().and_then(|p| crate::textkit::GameFont::load(&p.0));
+        s.names = crate::pictures::names_from_tables(&text);
+        s.paths = paths;
         s.refs = crate::refs::Index::build(&text);
         s.text = Some(text);
         s.settings.mod_name = Some("test".into());
@@ -83,6 +105,20 @@ impl Studio {
         Some(project::mods_dir(&self.game_dir()?).join(self.settings.mod_name.as_ref()?))
     }
 
+    fn base_path(&self) -> Option<PathBuf> {
+        match &self.paths {
+            Some(p) => Some(p.0.clone()),
+            None => Some(project::base_dir(&self.game_dir()?)),
+        }
+    }
+
+    fn mod_path(&self) -> Option<PathBuf> {
+        match &self.paths {
+            Some(p) => Some(p.1.clone()),
+            None => self.mod_dir(),
+        }
+    }
+
     fn ready(&self) -> bool {
         self.game_dir().is_some_and(|g| project::base_ready(&g)) && self.mod_dir().is_some_and(|m| m.is_dir())
     }
@@ -91,6 +127,7 @@ impl Studio {
         let (Some(g), Some(m)) = (self.game_dir(), self.mod_dir()) else { return };
         match Text::load(&project::base_dir(&g), &m) {
             Ok(t) => {
+                self.names = crate::pictures::names_from_tables(&t);
                 self.refs = crate::refs::Index::build(&t);
                 *self.font.borrow_mut() = crate::textkit::GameFont::load(&project::base_dir(&g));
                 self.text = Some(t);
@@ -273,7 +310,21 @@ impl Studio {
     }
 
     fn nav(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("nav").default_size(260.0).show(ui, |ui| {
+        egui::Panel::left("nav").default_size(280.0).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (m, label) in [(Mode::Tables, "Tables and text"), (Mode::Pictures, "Pictures")] {
+                    if ui.selectable_label(self.mode == m, RichText::new(label).strong()).clicked() {
+                        self.mode = m;
+                    }
+                }
+            });
+            ui.separator();
+            if self.mode == Mode::Pictures {
+                if let Some(base) = self.base_path() {
+                    self.pictures.nav(ui, &base, &self.names);
+                }
+                return;
+            }
             let l = ui.label("Find");
             ui.add(egui::TextEdit::singleline(&mut self.nav_filter).hint_text("A table, or words in it")).labelled_by(l.id);
             let Some(text) = &self.text else { return };
@@ -334,6 +385,17 @@ impl Studio {
     }
 
     fn central(&mut self, ui: &mut egui::Ui) {
+        if self.mode == Mode::Pictures {
+            let (Some(base), Some(m)) = (self.base_path(), self.mod_path()) else { return };
+            egui::CentralPanel::default().show(ui, |ui| self.pictures.central(ui, &base, &m));
+            if let Some(s) = self.pictures.status.take() {
+                self.status = s;
+            }
+            if let Some(e) = self.pictures.error.take() {
+                self.error = Some(e);
+            }
+            return;
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             let Some((unit, table)) = self.selected.clone() else {
                 ui.vertical_centered(|ui| {

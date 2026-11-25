@@ -957,6 +957,9 @@ int main(int argc, char** argv)
         host::shutdown();
         return 1;
     }
+    else if (disc) {
+        assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
+    }
 #endif
     host::set_title(port::game_name(ps2::cdvd_boot_file())); // the game on the disc
 

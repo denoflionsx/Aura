@@ -151,6 +151,15 @@ std::vector<ModEntry> mods_list();
 std::vector<std::string> mods_loaded();
 bool mods_save(const std::vector<ModEntry>& mods);
 
+// A picture's ink levels (0-15, the fonts' 4 bits): an indexed PNG's entries through their colours'
+// brightness and alpha, any other PNG's pixels likewise. False when it isn't a readable PNG.
+bool png_levels(const std::filesystem::path& path, int* w, int* h, std::vector<uint8_t>* levels);
+
+// The English font sheets and spacing a mod or the asset folder edits (FONT/ef12x20.png,
+// ef8x16.png, spacing.json: the topmost layer's), written into the game's after the executable's
+// own are loaded. The count of files applied.
+int patch_fonts(const std::filesystem::path& assets_dir);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 

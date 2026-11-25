@@ -142,3 +142,77 @@ fn games_own_text_has_no_problems() {
     }
     assert!(bad.is_empty(), "{n} strings; flagged: {bad:#?}");
 }
+
+#[test]
+fn pictures() {
+    // A model file's textures shown, and a picture put back in: the mod gets the folder, the
+    // texture is still an indexed PNG of the same size, and putting the original back empties it.
+    let Some(base) = base() else { return };
+    let m = scratch("mod-pictures");
+    let text = Text::load(&base, &m).unwrap();
+    let names = imoq_studio::pictures::names_from_tables(&text);
+    assert_eq!(names.get("CTU1BODY").map(String::as_str), Some("Kite"));
+    let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
+    if !has_cjk() {
+        b = b.allow_missing_glyphs();
+    }
+    let (bb, mm) = (base.clone(), m.clone());
+    let mut h = b.build_eframe(move |cc| {
+        imoq_studio::fonts::install(&cc.egui_ctx);
+        let mut s = Studio::with_paths(text, None, Some((bb.clone(), mm.clone())));
+        s.mode = imoq_studio::app::Mode::Pictures;
+        s.pictures.select(&bb, &names, "DATA/DATA.BIN/town/TOWN01D.CCS", 0);
+        s
+    });
+    h.run();
+    shot(&mut h, "pictures");
+
+    let rel = std::path::Path::new("DATA/DATA.BIN/spc/CTU1BODY.CCS");
+    let tex = imoq_studio::pictures::textures(&base.join(rel)).remove(0);
+    let orig = imoq_studio::pictures::read_indexed(&base.join(rel).join(&tex.images[0])).unwrap();
+    let mut rgba = orig.rgba(None);
+    for px in rgba.chunks_mut(4).take(orig.w * 8) {
+        px.copy_from_slice(&[255, 0, 0, 255]); // (a red band across the top)
+    }
+    let folder = imoq_studio::pictures::mod_folder(&base, &m, rel).unwrap();
+    imoq_studio::pictures::import(&folder, &tex, &rgba, orig.w, orig.h, false).unwrap();
+    let now = imoq_studio::pictures::read_indexed(&folder.join(&tex.images[0])).unwrap();
+    assert_eq!((now.w, now.h, now.depth), (orig.w, orig.h, orig.depth));
+    let top = now.rgba(None);
+    assert!(top[0] > 200 && top[1] < 60, "red at the top: {:?}", &top[..4]);
+    assert!(imoq_studio::pictures::changed(&base, &m, &rel.join(&tex.images[0])));
+    std::fs::copy(base.join(rel).join(&tex.images[0]), folder.join(&tex.images[0])).unwrap();
+    assert!(imoq_studio::pictures::tidy(&base, &m, rel).unwrap());
+    assert!(!m.join(rel).exists());
+}
+
+#[test]
+fn kite_red_band_mod() {
+    // Writes a mod for an in-game check: Kite's texture with a red band (IMOQ_STUDIO_E2E=<mods dir>).
+    let (Some(base), Some(out)) = (base(), std::env::var_os("IMOQ_STUDIO_E2E").map(PathBuf::from)) else { return };
+    let m = out.join("studio-picture-test");
+    let _ = std::fs::remove_dir_all(&m);
+    let rel = std::path::Path::new("DATA/DATA.BIN/spc/CTU1BODY.CCS");
+    let tex = imoq_studio::pictures::textures(&base.join(rel)).remove(0);
+    let orig = imoq_studio::pictures::read_indexed(&base.join(rel).join(&tex.images[0])).unwrap();
+    let mut rgba = orig.rgba(None);
+    for px in rgba.chunks_mut(4) {
+        px[0] = 255; // (everything redder)
+    }
+    let folder = imoq_studio::pictures::mod_folder(&base, &m, rel).unwrap();
+    imoq_studio::pictures::import(&folder, &tex, &rgba, orig.w, orig.h, false).unwrap();
+}
+
+#[test]
+fn font_blocks_mod() {
+    // Writes a mod for an in-game check: the large English font all ink (IMOQ_STUDIO_E2E=<mods dir>).
+    let (Some(base), Some(out)) = (base(), std::env::var_os("IMOQ_STUDIO_E2E").map(PathBuf::from)) else { return };
+    let m = out.join("studio-font-test");
+    let _ = std::fs::remove_dir_all(&m);
+    let rel = std::path::Path::new("FONT");
+    let tex = imoq_studio::pictures::textures(&base.join(rel)).into_iter().find(|t| t.name == "ef12x20").unwrap();
+    let orig = imoq_studio::pictures::read_indexed(&base.join(rel).join(&tex.images[0])).unwrap();
+    let rgba: Vec<u8> = (0..orig.w * orig.h).flat_map(|i| if (i / orig.w) % 20 < 10 { [255, 255, 255, 255] } else { [0, 0, 0, 255] }).collect();
+    let folder = imoq_studio::pictures::mod_folder(&base, &m, rel).unwrap();
+    imoq_studio::pictures::import(&folder, &tex, &rgba, orig.w, orig.h, true).unwrap();
+}
