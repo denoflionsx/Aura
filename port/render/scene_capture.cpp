@@ -88,6 +88,12 @@ struct DecodedCacheEntry {
 };
 
 std::unordered_map<DecodedCacheKey, DecodedCacheEntry, DecodedCacheKeyHash> g_dec_cache;
+// Texture packs: each replacement's decoded texture by its id (texrep::lookup: key, palette,
+// regions), so a texture the game uploads again (it streams them through shared VRAM, so its
+// page signature changes) takes the one already made, instead of copying and hashing a picture
+// of up to 16 times the pixels again; dropped together when it grows past kMaxHdEntries.
+std::unordered_map<uint64_t, std::shared_ptr<const DecodedTexture>> g_hd_decoded;
+constexpr size_t kMaxHdEntries = 1024;
 uint64_t g_dec_use_tick = 0;
 constexpr size_t kMaxDecodedCacheEntries = 512;
 
@@ -216,17 +222,31 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
         int hd_scale = 1;
         uint64_t hd_id = 0;
         bool pending = false;
-        if (auto hd = gs::texrep::lookup(gs::texdump::key(bpp, w, h, idx.data()), w, h, bpp, idx.data(), palette, &hd_scale, &hd_id, &pending);
-            hd && hd_scale >= 1 && hd->size() >= static_cast<size_t>(w * hd_scale) * (h * hd_scale)) {
+        auto hd = gs::texrep::lookup(gs::texdump::key(bpp, w, h, idx.data()), w, h, bpp, idx.data(), palette, &hd_scale, &hd_id, &pending);
+        if (hd && hd_scale >= 1 && hd->size() >= static_cast<size_t>(w * hd_scale) * (h * hd_scale)) {
+            if (auto it = g_hd_decoded.find(hd_id); it != g_hd_decoded.end()) {
+                g_dec_cache.emplace(key, DecodedCacheEntry { it->second, g_dec_use_tick });
+                return it->second;
+            }
             uint32_t nw = w * static_cast<uint32_t>(hd_scale), nh = h * static_cast<uint32_t>(hd_scale);
             dec->width = nw;
             dec->height = nh;
             dec->rgba.resize(static_cast<size_t>(nw) * nh * 4);
-            uint32_t* dst = reinterpret_cast<uint32_t*>(dec->rgba.data());
-            for (size_t i = 0; i < static_cast<size_t>(nw) * nh; i++) {
-                uint32_t px = (*hd)[i];
-                dst[i] = (px & 0x00FFFFFFu) | ((((px >> 24) & 0xFFu) >> 1) << 24);
+            // (its alpha is the GS's 0-128 already, as decode_texture's: tex_replace.cpp)
+            std::memcpy(dec->rgba.data(), hd->data(), static_cast<size_t>(nw) * nh * 4);
+            dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
+            if (g_hd_decoded.size() >= kMaxHdEntries) {
+                g_hd_decoded.clear();
             }
+            g_hd_decoded.emplace(hd_id, dec);
+            g_dec_cache.emplace(key, DecodedCacheEntry { dec, g_dec_use_tick });
+            return dec;
+        }
+        if (pending) {
+            // (its PNG is still being decoded: the game's own picture this time, not kept, so the
+            // replacement is taken once it's ready)
+            dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
+            return dec;
         }
     }
 
