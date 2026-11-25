@@ -110,7 +110,8 @@ end)
    - `IMOQ_UI_MOD=dir[;dir]` loads mod folders besides the mods folder's, for trying a mod;
    - `IMOQ_UI_BUDGET` sets a frame call's instructions (2 million);
    - `IMOQ_UI_MEMORY` sets a mod's MB (32);
-   - `--ui-mods-selftest` runs 18 checks; their result is in `imoq.log`.
+   - `--ui-mods-selftest` runs the checks (18 then, 55 with milestone 5); their result is in
+     `imoq.log`.
    
    The plan for it:
    - Lua 5.4 (`third_party/lua`, as on the server) with the server's sandbox: budget, memory cap,
@@ -135,8 +136,9 @@ end)
 4. **Hiding the game's parts.** *Built*: `port/include/pc_hud.h`; hooks in `menu.cpp`,
    `gamectrl.cpp`, `syslayer.cpp`, `sprite.cpp` and `port/game/hud_scale.cpp`. The reference is below.
    The battle banner, the battle commands and restyling the message window are left for later.
-5. **Settings:** the saved table, defaults, the Settings button, moving and resizing a mod's windows
-   with the mouse and keeping where they were put.
+5. **Settings and layouts.** *Built* (`port/host/ui_mods_settings.cpp`); the reference is below.
+   The plan for it: the saved table, defaults, the Settings button, moving and resizing a mod's
+   windows with the mouse and keeping where they were put.
 6. **A sample HUD mod** (in the repository's `mods/` examples): unit frames for Kite, the party and
    the target, a party list, conditions with timers, an enemy list in battle. It doubles as the
    test of the API.
@@ -286,3 +288,29 @@ The parts:
 - `"damage_numbers"`: damage numbers and their words (MISS, ...).
 
 The Mods window lists what each mod hides.
+
+## Settings and layouts (milestone 5)
+
+**Settings:**
+- `settings` is a global table, loaded from `ui-settings/<mod>.json` beside the game when the mod
+  loads.
+- It's written back when it changes: looked at every two seconds, and at a reload or exit. Only
+  plain values are kept: numbers, strings, booleans, and tables of them. Functions and the like are
+  skipped.
+- `settings.default{ key = value, ... }` sets the keys that are missing, so a player's choices win
+  over the mod's defaults.
+- `on("settings", fn)`: the mod has a settings window. The Mods window shows a Settings button for
+  it, which opens a window the runtime makes (titled "<mod> settings"). `fn` draws its contents each
+  frame while it's open, e.g. `_, settings.scale = ui.slider("Scale", settings.scale, 0.5, 2)`.
+  The window is the runtime's, so `ui.end_window()` can't end it.
+
+**Layouts:**
+- Layout mode (Ctrl+F6, or "Move windows" in the Mods window) makes every mod window movable and
+  resizable, even one made click-through, and outlines each with its name.
+- Where the player puts a window is kept with the mod's settings (`"__layout"`, by window title):
+  its place as fractions of the game window, its size over the UI scale.
+- Outside layout mode the player's place wins over the mod's `ui.set_next_window_pos` and `_size`.
+  In layout mode those calls are ignored, apart from the first frame.
+- "Reset layout" (per mod, in the Mods window) or "Reset all" (layout mode's panel) forgets the
+  player's places, so the mod places its windows again.
+

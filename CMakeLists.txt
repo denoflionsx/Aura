@@ -365,7 +365,7 @@ if(IMOQ_HOST STREQUAL "sdl")
     target_link_libraries(imoq_host PRIVATE imgui)
     if(TARGET imoq_lua AND TARGET imoq_miniz)
         # UI mods (docs/ui-mods.md): Lua scripts in mods drawing with the overlay's ImGui.
-        target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp")
+        target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_settings.cpp")
         target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
         target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
     endif()

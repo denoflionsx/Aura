@@ -80,7 +80,10 @@ void scope_open(Mod& m, Scope s)
 void scope_close(lua_State* L, Scope s, const char* what)
 {
     Mod& m = mod_of(L);
-    if (m.scopes.empty() || m.scopes.back() != s) {
+    if (m.scopes.size() <= m.base) {
+        luaL_error(L, "%s, but nothing is open%s", what, m.base ? " (the settings window is the runtime's)" : "");
+    }
+    if (m.scopes.back() != s) {
         luaL_error(L, "%s, but %s", what, m.scopes.empty() ? "nothing is open" : (std::string("the newest thing open is ") + scope_name(m.scopes.back())).c_str());
     }
     m.scopes.pop_back();
@@ -89,7 +92,7 @@ void scope_close(lua_State* L, Scope s, const char* what)
 
 void unwind(Mod& m)
 {
-    while (!m.scopes.empty()) {
+    while (m.scopes.size() > m.base) {
         close_one(m.scopes.back());
         m.scopes.pop_back();
     }
@@ -320,9 +323,14 @@ int l_begin_window(lua_State* L)
             f |= flag;
         }
     }
+    if (layout_mode()) { // (the player moves and sizes them: see ui_mods_settings.cpp)
+        f &= ~(ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
+    }
+    layout_before(m, title);
     std::string id = std::string(title) + "##ui:" + m.name; // (each mod's windows its own)
     bool open = ImGui::Begin(id.c_str(), nullptr, f);
     scope_open(m, Scope::Window);
+    layout_after(m, title);
     return ret_bool(L, open);
 }
 
@@ -337,12 +345,18 @@ int l_end_window(lua_State* L)
 // window put at (x, y), 0-1 (0, 0: its top left).
 int l_set_next_window_pos(lua_State* L)
 {
+    if (layout_mode() && !layout_first_frame()) {
+        return 0; // (in layout mode the player places windows)
+    }
     ImGui::SetNextWindowPos(ImVec2(num(L, 1), num(L, 2)), cond_arg(L, 3), ImVec2(optnum(L, 4, 0), optnum(L, 5, 0)));
     return 0;
 }
 
 int l_set_next_window_size(lua_State* L)
 {
+    if (layout_mode() && !layout_first_frame()) {
+        return 0;
+    }
     ImGui::SetNextWindowSize(ImVec2(num(L, 1), num(L, 2)), cond_arg(L, 3));
     return 0;
 }

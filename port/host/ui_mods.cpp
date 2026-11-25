@@ -16,6 +16,7 @@
 // names are the mod's own: a title's ImGui ID has the mod's name after "##".
 #include "host/ui_mods.h"
 #include "host/ui_mods_internal.h"
+#include "host/debug_overlay.h"
 
 #include "ps2/ps2_log.h"
 #include "ps2/ui_state_host.h"
@@ -31,6 +32,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -98,14 +100,10 @@ std::vector<Source>* g_test_sources = nullptr;
 const imoq_ui_state* g_test_state = nullptr;
 std::vector<std::string>* g_test_log = nullptr;
 
-void say(const Mod& m, const std::string& line)
-{
-    if (g_test_log) {
-        g_test_log->push_back(m.name + ": " + line);
-        return;
-    }
-    ps2_log("[ui:%s] %s", m.name.c_str(), line.c_str());
-}
+
+} // namespace
+void say(const Mod& m, const std::string& line);
+namespace {
 
 void failed(Mod& m, const std::string& what)
 {
@@ -146,14 +144,21 @@ void hook(lua_State* L, lua_Debug*)
 
 // A protected call with a budget: nargs below the function on the stack, no results. On an error
 // the message is recorded with `what` and false returned.
-bool call(Mod& m, int nargs, long long budget, const std::string& what)
+bool call(Mod& m, int nargs, long long budget, const std::string& what, bool in_window = false)
 {
     m.left = budget;
     m.scopes.clear();
+    m.base = 0;
+    if (in_window) {
+        m.scopes.push_back(Scope::Window); // (a window the runtime opened, its settings window: the runtime ends it)
+        m.base = 1;
+    }
     lua_sethook(m.L, hook, LUA_MASKCOUNT, 1000);
     int r = lua_pcall(m.L, nargs, 0, 0);
     lua_sethook(m.L, nullptr, 0, 0);
     unwind(m); // (what the call left open: see the top)
+    m.scopes.clear();
+    m.base = 0;
     if (r != LUA_OK) {
         const char* e = lua_tostring(m.L, -1);
         failed(m, what + ": " + (e ? e : "an error"));
@@ -217,8 +222,9 @@ int l_on(lua_State* L)
 {
     const char* ev = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
-    if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area)", ev);
+    if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
+        && std::strcmp(ev, "settings") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, settings)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -457,6 +463,7 @@ void unload()
 {
     for (auto& m : g_mods) {
         unwind(*m);
+        settings_save(*m);
         free_images(*m);
         lua_close(m->L);
     }
@@ -499,6 +506,7 @@ void load_all()
         }
         *static_cast<Mod**>(lua_getextraspace(m->L)) = m.get();
         open_api(m->L);
+        settings_open_api(*m); // (the settings table, from its file)
         for (const auto& [name, bytes] : src.images) {
             Image img;
             std::string why;
@@ -554,9 +562,46 @@ Mod& mod_of(lua_State* L)
     return **static_cast<Mod**>(lua_getextraspace(L));
 }
 
+void say(const Mod& m, const std::string& line)
+{
+    if (g_test_log) {
+        g_test_log->push_back(m.name + ": " + line);
+        return;
+    }
+    ps2_log("[ui:%s] %s", m.name.c_str(), line.c_str());
+}
+
 void request_reload()
 {
     g_reload = true;
+}
+
+void open_settings(const std::string& mod)
+{
+    for (auto& m : g_mods) {
+        if (m->name == mod) {
+            m->settings_open = true;
+        }
+    }
+}
+
+void toggle_layout()
+{
+    layout_toggle();
+}
+
+bool in_layout()
+{
+    return layout_mode();
+}
+
+void reset_layout(const std::string& mod)
+{
+    for (auto& m : g_mods) {
+        if (m->name == mod) {
+            layout_reset(*m);
+        }
+    }
 }
 
 bool active()
@@ -609,6 +654,38 @@ void frame()
         had = true;
     }
     publish_hud();
+    // Settings windows (the Mods window's Settings button): the runtime's window, the mod's contents.
+    for (auto& m : g_mods) {
+        if (!m->settings_open) {
+            continue;
+        }
+        std::string title = m->name + " settings##ui-settings:" + m->name;
+        ImGui::SetNextWindowSize(ImVec2(overlay::px(360), overlay::px(260)), ImGuiCond_FirstUseEver);
+        bool open = true;
+        if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoFocusOnAppearing)) {
+            for (const auto& [ev, ref] : std::vector<std::pair<std::string, int>>(m->handlers)) {
+                if (ev == "settings") {
+                    lua_rawgeti(m->L, LUA_REGISTRYINDEX, ref);
+                    call(*m, 0, frame_budget(), "on(\"settings\")", true);
+                }
+            }
+        }
+        ImGui::End();
+        m->settings_open = open;
+    }
+    layout_frame();
+    if (draw_layout_panel()) {
+        for (auto& m : g_mods) {
+            layout_reset(*m);
+        }
+    }
+    static int frames_since_save = 0;
+    if (++frames_since_save >= 120) { // (about two seconds: what changed is written)
+        frames_since_save = 0;
+        for (auto& m : g_mods) {
+            settings_save(*m);
+        }
+    }
     draw_notice();
 }
 
@@ -622,6 +699,9 @@ std::vector<Status> status()
         s.running = !m->frame_stopped;
         s.error = m->error;
         s.hides = draws(*m) ? hides_text(m->hud_hidden) : "";
+        for (const auto& h : m->handlers) {
+            s.has_settings |= h.first == "settings";
+        }
         out.push_back(s);
     }
     return out;
@@ -935,6 +1015,80 @@ end)
         request_reload();
         run_frames(1);
         check(!imoq_hud_hidden(PC_HUD_PARTY_PANELS) && !imoq_hud_hidden(PC_HUD_MINIMAP), "with no mod drawing, the game's HUD is whole again");
+        sources = saved_sources;
+    }
+
+    // Milestone 5: settings and layouts.
+    {
+        std::error_code ec;
+        fs::path dir = fs::temp_directory_path(ec) / ("imoq-ui-selftest-" + std::to_string(static_cast<long long>(Clock::now().time_since_epoch().count())));
+        fs::create_directories(dir, ec);
+        settings_test_dir(dir.u8string());
+        Source prefs { "prefs", { { "ui/p.lua", "settings.default{ scale = 1.5, show = { hp = true }, list = { 'a', 'b' } }\n"
+                                                "log('settings', settings.scale, settings.show.hp, settings.list[2], settings.name, settings.fn)\n"
+                                                "on('frame', function()\n"
+                                                "  if not settings.name then settings.name = 'Kite' settings.fn = print settings.scale = 2 end\n"
+                                                "  ui.set_next_window_pos(10, 20)\n"
+                                                "  if ui.begin_window('Frame') then log('pos', ui.window_pos()) ui.text('x') end ui.end_window()\n"
+                                                "end)\n"
+                                                "on('settings', function() ui.text('Scale') log('settings window', ui.window_pos() ~= nil) end)\n" } } };
+        Source closer { "closer", { { "ui/c.lua", "on('frame', function() end)\non('settings', function() ui.end_window() end)\n" } } };
+        sources = { prefs, closer };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("prefs: settings\t1.5\ttrue\tb\tnil\tnil"), "settings.default fills in what's missing");
+        log.clear();
+        request_reload(); // (its settings saved at the unload, loaded again)
+        run_frames(1);
+        std::stringstream text;
+        {
+            std::ifstream in(dir / "prefs.json", std::ios::binary); // (closed again: Windows won't replace an open file)
+            text << in.rdbuf();
+        }
+        check(text.str().find("\"Kite\"") != std::string::npos && text.str().find("fn") == std::string::npos && text.str().find("default") == std::string::npos,
+            "settings are written to ui-settings/<mod>.json, without functions");
+        check(logged("prefs: settings\t2\ttrue\tb\tKite\tnil"), "the settings a mod changed are there after a reload");
+        bool listed = false;
+        for (const Status& x : status()) {
+            listed |= x.mod == "prefs" && x.has_settings;
+        }
+        check(listed, "the Mods window knows which mods have settings");
+        log.clear();
+        open_settings("prefs");
+        open_settings("closer");
+        run_frames(1);
+        check(logged("prefs: settings window\ttrue"), "on(\"settings\") draws in the settings window the runtime opens");
+        check(logged("closer: on(\"settings\"): ") && logged("the settings window is the runtime's"), "a mod can't end the settings window");
+        // Layout mode: the player's place for a window is kept, and wins afterwards.
+        Mod* pm = mod_named("prefs");
+        layout_toggle();
+        run_frames(3);
+        bool kept = pm && pm->layout.count("Frame") && std::fabs(pm->layout["Frame"].x * 1280 - 10) < 1 && std::fabs(pm->layout["Frame"].y * 720 - 20) < 1;
+        check(kept, "layout mode keeps where each mod window is");
+        layout_toggle();
+        if (pm) {
+            pm->layout["Frame"].x = 0.5f; // (as if dragged there)
+        }
+        log.clear();
+        run_frames(2);
+        check(logged("prefs: pos\t640"), "outside layout mode the player's place wins over the mod's");
+        log.clear();
+        request_reload();
+        run_frames(1);
+        pm = mod_named("prefs");
+        check(pm && pm->layout.count("Frame") && std::fabs(pm->layout["Frame"].x - 0.5f) < 0.001f, "layouts are saved with the settings");
+        if (pm) {
+            layout_reset(*pm);
+        }
+        log.clear();
+        run_frames(1);
+        check(logged("prefs: pos\t10.0\t20.0"), "a reset layout gives the mod its own placement back");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        settings_test_dir("");
+        fs::remove_all(dir, ec);
         sources = saved_sources;
     }
 

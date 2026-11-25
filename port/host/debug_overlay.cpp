@@ -835,6 +835,12 @@ void draw_mods()
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F5)");
+    ImGui::SameLine();
+    if (ImGui::SmallButton(ui_mods::in_layout() ? "Done moving" : "Move windows")) {
+        ui_mods::toggle_layout();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(Ctrl+F6)");
     if (ui.empty()) {
         ImGui::TextDisabled("No mod that's on has a ui/ folder of .lua files.");
     }
@@ -844,6 +850,18 @@ void draw_mods()
             ImGui::SameLine();
             ImGui::TextDisabled("(hides the game's %s)", st.hides.c_str());
         }
+        ImGui::PushID(st.mod.c_str());
+        if (st.has_settings) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Settings")) {
+                ui_mods::open_settings(st.mod);
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset layout")) {
+            ui_mods::reset_layout(st.mod);
+        }
+        ImGui::PopID();
         if (!st.error.empty()) {
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "%s", st.error.c_str());
@@ -906,6 +924,9 @@ void event(const SDL_Event& e)
 #ifdef IMOQ_UI_MODS
         if (e.key.scancode == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
             ui_mods::request_reload(); // (Ctrl+F5: the UI mods' scripts loaded again)
+        }
+        if (e.key.scancode == SDL_SCANCODE_F6 && (e.key.mod & SDL_KMOD_CTRL)) {
+            ui_mods::toggle_layout(); // (Ctrl+F6: move the UI mods' windows)
         }
 #endif
     }

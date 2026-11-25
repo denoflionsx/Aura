@@ -25,8 +25,16 @@ struct Status {
     bool running = false; // its frame handlers still run (an error stops them until a reload)
     std::string error;
     std::string hides; // the game's HUD parts it hides ("party_panels, minimap")
+    bool has_settings = false; // it has on("settings")
 };
 std::vector<Status> status();
+
+// The Mods window: a mod's settings window opened; layout mode (every mod window movable, where
+// they're put kept) on or off, and whether it's on; a mod's layout forgotten.
+void open_settings(const std::string& mod);
+void toggle_layout();
+bool in_layout();
+void reset_layout(const std::string& mod);
 
 // --ui-mods-selftest: the sandbox and the drawing calls against an ImGui context without a
 // window; 0 when every check passes.
