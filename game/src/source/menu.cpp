@@ -2149,6 +2149,12 @@ void ccMenuCtrl::Disp()
                     sceVu0CopyVector(posE, FZeroVector);
                     posE[2] = 160.0f;
                     tpc = ccCalcTagPosChar(cmnd, hvE, posE, 1);
+#ifdef PC_PORT
+                    if (tpc == 1 && imoq_hud_hidden(PC_HUD_ENEMY_BARS)) {
+                        // (a UI mod draws its own: docs/ui-mods.md; the off-screen pointers stay)
+                    }
+                    else
+#endif
                     if (tpc == 1) {
                         float d;
                         int pcnt;

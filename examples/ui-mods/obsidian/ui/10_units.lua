@@ -10,10 +10,13 @@ local function frame_opts(interactive)
     no_saved = true, no_inputs = not interactive }
 end
 
--- The game's own panels go while ours show (and the game's hotbar with them: 30_actionbars.lua
--- draws its own). The target's panel and the condition icons too. Every frame, to follow settings.
+-- The game's own panels go while ours show, the target's panel and the condition icons too; the
+-- game's hotbar while 30_actionbars.lua draws its own (online builds), the gauges over enemies while
+-- 75_combat.lua's nameplates show. Every frame, to follow settings.
 local function hide_parts()
-  if settings.party or settings.player or settings.hotbar then hud.hide("party_panels") else hud.show("party_panels") end
+  if settings.party or settings.player then hud.hide("party_panels") else hud.show("party_panels") end
+  if settings.hotbar then hud.hide("hotbar") else hud.show("hotbar") end
+  if settings.nameplates then hud.hide("enemy_bars") else hud.show("enemy_bars") end
   if settings.player or settings.party then hud.hide("conditions") else hud.show("conditions") end
   if settings.target then hud.hide("target") else hud.show("target") end
 end

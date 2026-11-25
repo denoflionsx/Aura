@@ -10,7 +10,9 @@ enum {
     PC_HUD_TARGET = 2,       // the target's name and HP panel
     PC_HUD_MINIMAP = 3,      // the map in the top right corner (worldman->mapLayer) and the icons over it
     PC_HUD_DAMAGE = 4,       // damage numbers and their words (MISS ...) over characters
-    PC_HUD_PARTS = 5
+    PC_HUD_ENEMY_BARS = 5,   // the HP gauges (and Protect Break's) over the enemies on screen
+    PC_HUD_HOTBAR = 6,       // the online branch's hotbar (port/game/hotbar.cpp; nothing elsewhere)
+    PC_HUD_PARTS = 7
 };
 
 extern "C" int imoq_hud_hidden(int part);
