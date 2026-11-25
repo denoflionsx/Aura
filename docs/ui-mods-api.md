@@ -392,7 +392,9 @@ snapshots while some UI mod draws.
 | `game.party` | The party members present, Kite first (up to 3). |
 | `game.target` | The character Kite targets (as the game's command target has it), or nil. |
 | `game.enemies` | The enemies the game has near Kite. |
-| `game.items` | Kite's items: each `{ name, category, id, count }`. |
+| `game.items` | Kite's items: each `{ name, category, id, count, usable }` (`usable`: the item menu would let him use it now). |
+| `game.skill_info(id)` | What the game says of a skill: `{ id, name, description = { lines }, sp_cost, kind, target ("party" or "enemy"), level }`, or nil. |
+| `game.item_info(category, id)` | What the game says of an item: `{ category, id, name, description = { lines }, price, sell_price, skill }`; equipment also `equip_slot`, `level` (the class level the equipment menu needs), `job` and `job_name` (weapons), `skills` (the skills it gives), `stats` and `effects` (its bonuses, those not 0). nil when there's no such item. |
 | `game.hotbar` | Online branch: the port's hotbar (keys 1-0). `active` (it works now: a field, no menu) and `slots[1..10]`, each `{ empty = true }` or `{ kind = "skill" or "item", id, category (items), name, sp_cost (skills), count (items), usable, binding }`. `usable` is the hotbar's own check (enough SP, a target in reach, Kite free: false while a skill still runs). `binding` is the slot's key, "1" to "0". No icons yet. |
 
 **A character** (in `party`, `player`, `target`, `enemies`):
@@ -411,6 +413,11 @@ snapshots while some UI mod draws.
 | `conditions_total` | Each condition's length as it was applied (its time left when it came on, or was put on again), for a bar's full width. |
 | `speed_value` | The speed condition's amount. |
 | `targeted`, `dead` | Booleans. |
+| `stats` | The party's: the status page's stats, `{ { name, value }, ... }` as it shows them: Physical attack, defense, accuracy, evade, the same Magical, Earth, Water, Fire, Wood, Thunder, Darkness, Spirit, Body. |
+| `effects` | The party's added effects (Life Drain, Skill Drain, Critical Hit, Death, No Damage) that are on, `{ { name, value } }`. |
+| `exp`, `exp_next` | The party's EXP towards the next level, and what's left (1000 a level). |
+| `equipment` | The party's: `{ { slot, item = { category, id, name } or nil }, ... }`, slots Weapon, Head, Body, Hand, Leg. |
+| `skills` | The party's: `{ { id, name, sp_cost, kind, usable }, ... }`. `kind` is the skill menu's tab: `"attack"`, `"magic"`, `"recovery"`, `"strengthen"`, `"weaken"`, `"data_drain"`. `usable` is the skill menu's own check (Kite's: not in a town, enough SP, a target for it). |
 | `protect_break` | Enemies in Protect Break: the game's count left (300 when it begins, one a game update; bosses keep their own counts). nil when not in it. |
 | `drainable` | The target menu would offer Data Drain on it now: in Protect Break, in Data Drain's reach, a kind it takes, alive and in view (the game's own check). |
 | `acting` | The skill it's using now, `{ id, name, state, item }`, or nil. `state` is `"requested"`, then `"acting"` as Kite's or a party member's action starts (enemies may stay `"requested"` throughout); `item` is true for an item's effect. There's no progress or total: the game times skills by their animations. The normal attack isn't counted. |

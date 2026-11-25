@@ -18,6 +18,7 @@
 #include "source/boss.h"
 #include "source/calc.h"
 #include "source/menu.h"
+#include "source/useitem.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
@@ -89,6 +90,54 @@ short char_id(ccChar* c)
 
 ccChar* g_crit; // the target of the last critical hit (its number is next)
 
+// Whether the item menu would let Kite use this item now (menu.cpp ItemMenu's greying:
+// ccCheckItemUseful, not in a town but for books, and a target for the ones that need one).
+bool item_usable(int ca, int id)
+{
+    int u = ccCheckItemUseful(ca, id);
+    if (!u || (!game->area && ca != 12)) {
+        return false;
+    }
+    if (u == 1 && !(ca == 10 && id >= 18)) {
+        ccItemParam* ip = ccGetItemParam((ca << 16) | (id & 0xFFFF));
+        return ip && ip->skillID > 0 && ip->skillID < 304 && ccCheckSkillUseful(ip->skillID);
+    }
+    return true;
+}
+
+// A party character's status page (menu.cpp StatusMenuDisp, ParameterDisp, LevelDisp, BeffDisp):
+// stats as shown (value / 10), added effects, EXP, equipment and skills.
+void fill_party_menu(imoq_ui_char* o, ccChar* c, int id, bool kite)
+{
+    if (id < 0 || id >= 18 || !c->personality) {
+        return;
+    }
+    ccSpcParam* p = (ccSpcParam*)c->personality;
+    const signed short* e = &p->real.battleAbility.pAtk; // (sixteen shorts: battleAbility, attribute, tolerance)
+    for (int k = 0; k < 16; k++) {
+        o->stats[k] = (short)(e[k] / 10);
+    }
+    const signed short* be = &c->condition.drainHP; // (drainHP, drainSP, critical, dying, invincible)
+    for (int k = 0; k < 5; k++) {
+        o->effects[k] = be[k];
+    }
+    o->exp = p->base.exp;
+    o->equip[0] = p->equipment.weapon;
+    o->equip[1] = p->equipment.head;
+    o->equip[2] = p->equipment.body;
+    o->equip[3] = p->equipment.arm;
+    o->equip[4] = p->equipment.leg;
+    o->skills_usable = 0;
+    for (int k = 0; k < 20; k++) {
+        short sid = saveData->skillList[id][k];
+        o->skills[k] = sid;
+        // The skill menu's greying (menu.cpp SkillMenuDisp): not in a town, the SP, a target to use it on.
+        if (kite && sid > 0 && sid < 304 && game->area && skillTbl[sid].cost <= c->GetSP() && ccCheckSkillUseful(sid)) {
+            o->skills_usable |= 1u << k;
+        }
+    }
+}
+
 // Protect Break's count left on an enemy (common.cpp: PPcount 300 when its PP fills, down one a
 // game update; bosses keep their own), or 0.
 short protect_break(ccChar* c)
@@ -128,6 +177,12 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
     }
     o->present = 1;
     o->face = -1;
+    for (int k = 0; k < 5; k++) {
+        o->equip[k] = -1;
+    }
+    for (int k = 0; k < 20; k++) {
+        o->skills[k] = -1;
+    }
     o->key = imoq_ui_key(c);
     // The skill it's acting out (skill.cpp: _ccSkillRequest sets skillID and skillStatus 1, or 9 for
     // an item; player.cpp turns 1 into 2 as the action starts; the skill's end clears both).
@@ -258,6 +313,7 @@ void game_ui_state(imoq_ui_state* s)
         if (id >= 0 && id < 18) {
             s->party[i].id = id;
             s->party[i].job = saveData->spcParam[id].job;
+            fill_party_menu(&s->party[i], c, id, i == 0);
         }
         s->party[i].face = PC_MenuFaceRow(i); // (players in a party too, online: their body's face)
     }
@@ -284,6 +340,7 @@ void game_ui_state(imoq_ui_state* s)
                 it->category = il->category;
                 it->id = il->id;
                 it->count = il->num;
+                it->usable = item_usable(il->category, il->id) ? 1 : 0;
                 copy_name(it->name, ccGetItemName(il));
             }
         }

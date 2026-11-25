@@ -55,6 +55,185 @@ void push_vec(lua_State* L, const float* v)
     set_num(L, "z", v[2]);
 }
 
+// The status page's labels (menu.cpp ParameterDisp, BeffDisp; menumsg_text.inc).
+const char* const kStats[16] = { "Physical attack", "Physical defense", "Physical accuracy", "Physical evade", "Magical attack", "Magical defense",
+    "Magical accuracy", "Magical evade", "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness", "Spirit", "Body" };
+const char* const kEffects[5] = { "Life Drain", "Skill Drain", "Critical Hit", "Death", "No Damage" };
+const char* const kSlots[5] = { "Weapon", "Head", "Body", "Hand", "Leg" };
+
+// { { name, value }, ... }: the stats (only those not 0 when nonzero_only).
+void push_stats(lua_State* L, const short* v, bool nonzero_only)
+{
+    lua_newtable(L);
+    int n = 0;
+    for (int k = 0; k < 16; k++) {
+        if (nonzero_only && !v[k]) {
+            continue;
+        }
+        lua_createtable(L, 0, 2);
+        set_str(L, "name", kStats[k]);
+        set_int(L, "value", v[k]);
+        lua_rawseti(L, -2, ++n);
+    }
+}
+
+void push_effects(lua_State* L, const short* v)
+{
+    lua_newtable(L);
+    int n = 0;
+    for (int k = 0; k < 5; k++) {
+        if (v[k]) {
+            lua_createtable(L, 0, 2);
+            set_str(L, "name", kEffects[k]);
+            set_int(L, "value", v[k]);
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+}
+
+// The skill menu's tab for a skill (menu.cpp SetSkillList's type bits).
+const char* skill_kind(int id, int type)
+{
+    if (id >= 2 && id <= 5) {
+        return "data_drain";
+    }
+    if (type & 0x40000 || (id >= 178 && id <= 180)) {
+        return "recovery";
+    }
+    if (type & 0x10000) {
+        return "strengthen";
+    }
+    if (type & 0x20000) {
+        return "weaken";
+    }
+    if (type & 2) {
+        return "magic";
+    }
+    return "attack";
+}
+
+} // namespace
+
+// game.skill_info(id): { id, name, description = { lines }, sp_cost, kind, target, level }, or nil.
+int l_skill_info(lua_State* L)
+{
+    imoq_ui_skill_info si;
+    int id = static_cast<int>(luaL_checkinteger(L, 1));
+    if (!imoq_ui_skill_info_get(id, &si)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 7);
+    set_int(L, "id", id);
+    set_str(L, "name", si.name);
+    lua_createtable(L, 3, 0);
+    for (int l = 0, n = 0; l < 3; l++) {
+        if (si.description[l][0]) {
+            lua_pushstring(L, si.description[l]);
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    lua_setfield(L, -2, "description");
+    set_int(L, "sp_cost", si.cost);
+    set_str(L, "kind", skill_kind(id, si.type));
+    set_str(L, "target", (si.target_type & 3) ? "party" : "enemy");
+    set_int(L, "level", si.level);
+    return 1;
+}
+
+// game.item_info(category, id): { name, description, price, sell_price, equip_slot, job,
+// job_name, level, skill, skills, stats, effects }, or nil.
+int l_item_info(lua_State* L)
+{
+    imoq_ui_item_info ii;
+    int ca = static_cast<int>(luaL_checkinteger(L, 1)), id = static_cast<int>(luaL_checkinteger(L, 2));
+    if (!imoq_ui_item_info_get(ca, id, &ii)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 12);
+    set_int(L, "category", ca);
+    set_int(L, "id", id);
+    set_str(L, "name", ii.name);
+    lua_createtable(L, 3, 0);
+    for (int l = 0, n = 0; l < 3; l++) {
+        if (ii.description[l][0]) {
+            lua_pushstring(L, ii.description[l]);
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    lua_setfield(L, -2, "description");
+    set_int(L, "price", ii.price);
+    set_int(L, "sell_price", ii.price / 2);
+    if (ii.equip_slot >= 0) {
+        set_str(L, "equip_slot", kSlots[ii.equip_slot]);
+        set_int(L, "level", ii.level);
+        if (ii.job >= 0 && ii.job < 6) {
+            set_int(L, "job", ii.job);
+            set_str(L, "job_name", kJobs[ii.job]);
+        }
+        lua_newtable(L);
+        for (int k = 0, n = 0; k < 3; k++) {
+            if (ii.skills[k] > 0) {
+                lua_pushinteger(L, ii.skills[k]);
+                lua_rawseti(L, -2, ++n);
+            }
+        }
+        lua_setfield(L, -2, "skills");
+        push_stats(L, ii.stats, true);
+        lua_setfield(L, -2, "stats");
+        push_effects(L, ii.effects);
+        lua_setfield(L, -2, "effects");
+    }
+    if (ii.skill > 0) {
+        set_int(L, "skill", ii.skill);
+    }
+    return 1;
+}
+
+namespace {
+
+// The party's status page (ui_state.h): stats, effects, EXP, equipment, skills.
+void push_party_menu(lua_State* L, const imoq_ui_char& c)
+{
+    push_stats(L, c.stats, false);
+    lua_setfield(L, -2, "stats");
+    push_effects(L, c.effects);
+    lua_setfield(L, -2, "effects");
+    set_int(L, "exp", c.exp);
+    set_int(L, "exp_next", c.level >= 99 ? 0 : 1000 - c.exp); // (1000 a level: common.cpp CheckLevelUp)
+    lua_createtable(L, 5, 0);
+    for (int k = 0; k < 5; k++) {
+        lua_createtable(L, 0, 2);
+        set_str(L, "slot", kSlots[k]);
+        int ca = k == 0 ? c.job : k + 5; // (weapons by class: the category is the class)
+        imoq_ui_item_info ii;
+        if (c.equip[k] >= 0 && ca >= 0 && imoq_ui_item_info_get(ca, c.equip[k], &ii)) {
+            lua_createtable(L, 0, 3);
+            set_int(L, "category", ca);
+            set_int(L, "id", c.equip[k]);
+            set_str(L, "name", ii.name);
+            lua_setfield(L, -2, "item");
+        }
+        lua_rawseti(L, -2, k + 1);
+    }
+    lua_setfield(L, -2, "equipment");
+    lua_newtable(L);
+    for (int k = 0, n = 0; k < 20; k++) {
+        imoq_ui_skill_info si;
+        if (c.skills[k] > 0 && imoq_ui_skill_info_get(c.skills[k], &si)) {
+            lua_createtable(L, 0, 5);
+            set_int(L, "id", c.skills[k]);
+            set_str(L, "name", si.name);
+            set_int(L, "sp_cost", si.cost);
+            set_str(L, "kind", skill_kind(c.skills[k], si.type));
+            set_bool(L, "usable", (c.skills_usable >> k) & 1);
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    lua_setfield(L, -2, "skills");
+}
+
 // character.portrait: the face panel's picture for a party member (menu.cpp: menuFaceCcsList; the
 // panel draws its 96x96 corner of the 128x128 texture), or nothing.
 void push_portrait(lua_State* L, int face)
@@ -238,6 +417,10 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
 {
     lua_createtable(L, 0, 12);
     set_bool(L, "valid", s && s->valid);
+    lua_pushcfunction(L, l_skill_info);
+    lua_setfield(L, -2, "skill_info");
+    lua_pushcfunction(L, l_item_info);
+    lua_setfield(L, -2, "item_info");
     // game.screen: the picture's rectangle in the window's pixels (where ImGui draws), and the UI scale.
     lua_createtable(L, 0, 5);
     float x = 0, y = 0, w = 0, h = 0;
@@ -266,6 +449,9 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         for (int i = 0; i < IMOQ_UI_PARTY; i++) {
             if (s->party[i].present) {
                 push_char(L, s->party[i]);
+                if (s->party[i].job >= 0) { // (the cast's: the status page's data)
+                    push_party_menu(L, s->party[i]);
+                }
                 lua_rawseti(L, -2, ++n);
             }
         }
@@ -302,6 +488,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             set_int(L, "category", s->items[i].category);
             set_int(L, "id", s->items[i].id);
             set_int(L, "count", s->items[i].count);
+            set_bool(L, "usable", s->items[i].usable != 0);
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, "items");

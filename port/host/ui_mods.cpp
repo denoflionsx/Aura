@@ -1090,6 +1090,19 @@ end)
         };
         chr(st.party[0], "den", 50, 63);
         st.party[0].job = 0;
+        for (int k = 0; k < 5; k++) {
+            st.party[0].equip[k] = -1;
+        }
+        for (int k = 0; k < 20; k++) {
+            st.party[0].skills[k] = -1;
+        }
+        st.party[0].stats[0] = 12;
+        st.party[0].stats[15] = 3;
+        st.party[0].effects[2] = 5;
+        st.party[0].exp = 250;
+        st.party[0].equip[0] = 0; // (the class's first weapon)
+        st.party[0].skills[0] = 2; // (Data Drain)
+        st.party[0].skills_usable = 1;
         st.party[0].gold = 1500;
         st.party[0].dir[0] = 0;
         st.party[0].dir[1] = 1;
@@ -1139,6 +1152,13 @@ on('frame', function()
     local pt = game.party[2].portrait
     log('keys', game.enemies[1].key, game.enemies[2].key)
     log('totals', game.party[2].conditions_total.poison, game.player.conditions_total.poison)
+    local pl = game.player
+    log('status', #pl.stats, pl.stats[1].name, pl.stats[1].value, pl.stats[16].name, pl.stats[16].value, pl.effects[1].name, pl.exp, pl.exp_next)
+    log('equip', #pl.equipment, pl.equipment[1].slot, pl.equipment[1].item ~= nil and pl.equipment[1].item.name ~= '', pl.equipment[2].item, #pl.skills, pl.skills[1].id, pl.skills[1].kind, pl.skills[1].usable)
+    local si, ii = game.skill_info(2), game.item_info(10, 0)
+    log('info', si.name ~= '', si.kind, ii.name ~= '', ii.price, ii.sell_price, ii.equip_slot, game.item_info(99, 0), game.item_info(10, 9999), game.skill_info(999))
+    local w = game.item_info(0, 0)
+    log('weapon', w.equip_slot, w.job, w.job_name, type(w.stats), type(w.skills))
     local mc = menu.current()
     local ids = table.concat(menu.list(), ',')
     log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil)
@@ -1160,6 +1180,10 @@ end)
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
         check(logged("reader: keys\t77\t78"), "character.key tells characters apart");
         check(logged("reader: totals\t300\tnil"), "conditions_total: each condition's length as it was applied");
+        check(logged("reader: status\t16\tPhysical attack\t12\tBody\t3\tCritical Hit\t250\t750"), "the status page: stats, effects, EXP");
+        check(logged("reader: equip\t5\tWeapon\ttrue\tnil\t1\t2\tdata_drain\ttrue"), "equipment by slot, skills with usable");
+        check(logged("reader: info\ttrue\tdata_drain\ttrue\t") && logged("\tnil\tnil\tnil\tnil"), "game.skill_info, game.item_info (nil for what isn't there)");
+        check(logged("reader: weapon\tWeapon\t0\tTwin Blade\ttable\ttable"), "a weapon's slot, class, stats and skills");
         check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
         check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");

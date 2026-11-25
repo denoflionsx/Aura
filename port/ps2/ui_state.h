@@ -40,6 +40,18 @@ typedef struct imoq_ui_char {
     char acting_name[32];
     short cond_total[IMOQ_UI_CONDITIONS]; /* each condition's length as it was applied (its time
                                              left then; port/game/ui_state.cpp keeps it); 0 not on */
+    /* The party (the status page, menu.cpp StatusMenuDisp): its stats as shown (value / 10):
+       physical attack, defence, accuracy, evasion, magical the same, then earth, water, fire, wood,
+       thunder, darkness, spirit, body (ccSpcParam.real); added effects (life drain, skill drain,
+       critical, death, no damage: ccCondition); EXP towards the next level (1000 a level);
+       equipment ids by slot (weapon, head, body, hand, leg; -1 none); skills (skillList; -1 none),
+       and which are usable now (Kite's: the skill menu's own check, bit i). */
+    short stats[16];
+    short effects[5];
+    short exp;
+    short equip[5];
+    short skills[20];
+    unsigned skills_usable;
     short protect_break; /* enemies: Protect Break's count left (PPcount; 300 when it begins, one a
                             game update; bosses count their own way); 0 not in it */
     short drainable;     /* the target menu would offer Data Drain on it now (menu.cpp: TargetMenu) */
@@ -47,8 +59,34 @@ typedef struct imoq_ui_char {
 
 typedef struct imoq_ui_item {
     short category, id, count;
+    short usable; /* the item menu would let Kite use it now */
     char name[40];
 } imoq_ui_item;
+
+/* What the game's tables say of a skill or an item (port/game/ui_data.cpp; any thread: they don't
+   change). Text is the game's, printable ASCII ('?' for other bytes), colour codes taken out. */
+typedef struct imoq_ui_skill_info {
+    char name[40];
+    char description[3][80];
+    int cost, type, target_type, level;
+} imoq_ui_skill_info;
+
+typedef struct imoq_ui_item_info {
+    char name[40];
+    char description[3][80];
+    int price;      /* what a shop asks (it pays half) */
+    int equip_slot; /* 0 weapon, 1 head, 2 body, 3 hand, 4 leg; -1 not equipment */
+    int job;        /* a weapon's class (0-5); -1 any */
+    int level;      /* equipment: the level of class it needs (the equipment menu lists it from) */
+    int skill;      /* consumables: the skill it casts; -1 none */
+    short skills[3];/* equipment: the skills it gives (-1 none) */
+    short stats[16];/* equipment: as imoq_ui_char.stats (value / 10) */
+    short effects[5];
+} imoq_ui_item_info;
+
+/* 1 when there's such a skill (id) or item (category, id). */
+int imoq_ui_skill_info_get(int id, imoq_ui_skill_info* out);
+int imoq_ui_item_info_get(int category, int id, imoq_ui_item_info* out);
 
 #define IMOQ_UI_PAD_ACTIONS 11
 
