@@ -1681,6 +1681,7 @@ end)
             lua_pcall(AL, 1, 1, 0);
             bool empty_refused = !lua_toboolean(AL, -1);
             lua_pop(AL, 2);
+            std::vector<unsigned> use_presses = presses; // (use_hotbar's, checked below)
             // input.set_hotbar (section 20): what Kite has, on the player's click; then it's on the slot.
             auto set_slot = [&](const char* lua) {
                 mod_named("actor")->gesture = true;
@@ -1701,7 +1702,7 @@ end)
             check(set_ok && set_usable && set_unknown && cleared && unclicked,
                 "input.set_hotbar: a skill Kite has onto a slot, or clearing it, on the player's click; not one he hasn't");
             set_test_hotbar(nullptr, 0, nullptr, nullptr);
-            check(refused && used && empty_refused && presses.size() == 1 && presses[0] == (0x10000000u | (1u << 16) | 77),
+            check(refused && used && empty_refused && use_presses.size() == 1 && use_presses[0] == (0x10000000u | (1u << 16) | 77),
                 "input.use_hotbar: a usable slot on the player's click (on a character), not an empty one or without a click");
         }
 #else
