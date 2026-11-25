@@ -18,14 +18,15 @@ This page is the reference for writing one. The design and its history are in
 6. [`ui`: drawing](#ui-drawing)
 7. [Draw lists](#draw-lists)
 8. [Images](#images)
-9. [`game`: reading the game](#game-reading-the-game)
-10. [`hud`: the game's own HUD](#hud-the-games-own-hud)
-11. [`settings`: saved options](#settings-saved-options)
-12. [Layouts: where the player puts windows](#layouts-where-the-player-puts-windows)
-13. [`input`: pressing buttons](#input-pressing-buttons)
-14. [Online](#online)
-15. [Testing and debugging](#testing-and-debugging)
-16. [Errors you may see](#errors-you-may-see)
+9. [Fonts](#fonts)
+10. [`game`: reading the game](#game-reading-the-game)
+11. [`hud`: the game's own HUD](#hud-the-games-own-hud)
+12. [`settings`: saved options](#settings-saved-options)
+13. [Layouts: where the player puts windows](#layouts-where-the-player-puts-windows)
+14. [`input`: pressing buttons](#input-pressing-buttons)
+15. [Online](#online)
+16. [Testing and debugging](#testing-and-debugging)
+17. [Errors you may see](#errors-you-may-see)
 
 ---
 
@@ -392,6 +393,24 @@ a mod that doesn't draw it costs nothing.
 Textures are made when an image is first drawn and freed at a reload. With the Vulkan renderer,
 each image a mod draws takes one of the overlay's 128 texture slots, so keep a mod's images to
 dozens, not hundreds.
+
+## Fonts
+
+A mod's own fonts: every `.ttf` and `.otf` file under its `ui/` folder (in a zip too), named by
+its path from there, as images are (`"fonts/NotoSans-Regular.ttf"`). They're loaded with the mod
+and at each reload; a file that isn't a TrueType or OpenType font is reported then and left out. A
+mod may have up to 32 font files, 32 MB in all. A font draws sharp at any size, and has whatever
+characters its file has.
+
+| Function | |
+|---|---|
+| `ui.fonts()` | The mod's fonts' names, in name order. |
+| `ui.push_font(name [, size])` | Text is in that font, at `size` pixels (default: the current size), until `ui.pop_font()`: `ui.text`, widgets' labels, `ui.text_size`, draw lists' `:text`. Inside windows and outside them (text on the foreground and background draw lists). An unknown name is an error. |
+| `ui.pop_font()` | |
+
+`push_font` and `pop_font` pair like the other pushes: a pop that doesn't match the newest push is
+an error, and a font left pushed is popped after the call, so one mod's fonts never reach another's
+text.
 
 ## `game`: reading the game
 

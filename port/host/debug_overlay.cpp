@@ -60,6 +60,7 @@ using Clock = std::chrono::steady_clock;
 SDL_Window* g_window = nullptr;
 SDL_Renderer* g_renderer = nullptr;
 #ifdef IMOQ_VULKAN
+unsigned g_fonts_gen = 0; // font atlas rebuilds (fonts_generation)
 vk::Renderer* g_vk = nullptr;
 #endif
 
@@ -104,6 +105,7 @@ void apply_dpi_and_scale()
     ImGui::GetStyle() = g_base_style;
     ImGui::GetStyle().ScaleAllSizes(total);
     io.Fonts->Clear();
+    g_fonts_gen++; // (UI mods' fonts are gone with it)
     ImFontConfig cfg;
     cfg.SizePixels = std::round(13.0f * total * pd);
     cfg.OversampleH = cfg.OversampleV = 2;
@@ -815,6 +817,8 @@ unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
 }
 } // namespace
 #endif
+
+unsigned fonts_generation() { return g_fonts_gen; }
 
 unsigned long long map_texture()
 {

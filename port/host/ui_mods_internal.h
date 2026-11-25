@@ -23,7 +23,7 @@ namespace host::ui_mods {
 // What a call opened and has to close: ImGui requires each Begin to have its End and each Push its
 // Pop, in order. A mod's call leaves this stack as it found it: what it left open is closed after
 // it (unwind), in reverse.
-enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar };
+enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar, Font };
 
 // One of a mod's images (ui/**/*.png): its pixels, and the overlay's texture once made.
 struct Image {
@@ -31,6 +31,14 @@ struct Image {
     std::vector<uint32_t> rgba; // R, G, B, A bytes in memory order
     uint64_t texture = 0;       // (0: not made yet, or can't be: drawn as an outline)
     bool tried = false;
+};
+
+// One of a mod's fonts (ui/**/*.ttf, *.otf): its file, and the overlay's font once added (again
+// after the atlas is rebuilt: gen).
+struct ModFont {
+    std::string bytes;
+    ImFont* font = nullptr;
+    unsigned gen = 0;
 };
 
 // Where the player put one of a mod's windows (layout mode): fractions of the window it's in, and
@@ -53,6 +61,7 @@ struct Mod {
     size_t base = 0;                                    // scopes the runtime opened (its settings window): not the mod's to close
     std::map<std::string, Image> images;                // by path below ui/ ("icons/hp.png")
     std::map<std::string, Image> game_images;           // by "file|texture" (ui.game_image)
+    std::map<std::string, ModFont> fonts;               // by path below ui/ ("fonts/x.ttf")
     unsigned hud_hidden = 0;                            // the game's HUD parts it hides (pc_hud.h bits)
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
@@ -118,8 +127,12 @@ void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go h
 // and tRNS) into R, G, B, A bytes.
 bool decode_png(const std::string& bytes, int* w, int* h, std::vector<uint32_t>* rgba, std::string* why);
 
-// The overlay's textures for mods' images (made when first drawn; all freed at a reload).
+// The overlay's textures for mods' images (made when first drawn; all freed at a reload), and
+// their fonts (added when first used; removed at a reload).
 void free_images(Mod& m);
+void free_fonts(Mod& m);
+// A font file's first bytes are a TrueType or OpenType font's.
+bool font_file(const std::string& bytes);
 
 // The `game` table (ui_mods_game.cpp) from the snapshot (null: none yet), and a place as a table
 // (for on("area")).

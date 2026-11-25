@@ -36,6 +36,9 @@ void free_textures(const unsigned long long* ids, int n);
 // renderer to keep drawing it (for a second after the last call) and gives its texture id, 0 when
 // there's none (another renderer, or not drawn yet).
 unsigned long long map_texture();
+// The overlay's font atlas is rebuilt when the UI scale changes, dropping fonts added to it (UI
+// mods' own): this counts the rebuilds, so they're added again.
+unsigned fonts_generation();
 
 void event(const SDL_Event& e);
 void set_busy(const std::string& title);

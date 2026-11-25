@@ -81,11 +81,13 @@ size_t memory_cap()
     return m;
 }
 
-// A mod's scripts as read: its name, its ui/*.lua files in name order, and its ui/**/*.png images.
+// A mod's scripts as read: its name, its ui/*.lua files in name order, its ui/**/*.png images and
+// its ui/**/*.ttf, *.otf fonts.
 struct Source {
     std::string mod;
     std::vector<std::pair<std::string, std::string>> files;  // (path as shown, text)
     std::vector<std::pair<std::string, std::string>> images; // (path below ui/, bytes)
+    std::vector<std::pair<std::string, std::string>> fonts;  // (path below ui/, bytes)
 };
 
 std::vector<std::unique_ptr<Mod>> g_mods;
@@ -452,6 +454,16 @@ bool lua_file(const std::string& rel, std::string* name)
     return true;
 }
 
+bool is_font(const std::string& rel)
+{
+    if (rel.size() < 5) {
+        return false;
+    }
+    std::string ext = rel.substr(rel.size() - 4);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".ttf" || ext == ".otf";
+}
+
 bool is_png(const std::string& rel)
 {
     if (rel.size() < 5) {
@@ -509,12 +521,12 @@ std::vector<Source> read_sources()
                 }
                 std::string rel = fs::relative(it->path(), d / "ui", ec).generic_u8string();
                 std::string name;
-                bool lua = lua_file("ui/" + rel, &name), png = is_png(rel);
-                if (lua || png) {
+                bool lua = lua_file("ui/" + rel, &name), png = is_png(rel), font = is_font(rel);
+                if (lua || png || font) {
                     std::ifstream in(it->path(), std::ios::binary);
                     std::stringstream text;
                     text << in.rdbuf();
-                    (lua ? s.files : s.images).emplace_back(lua ? name : rel, text.str());
+                    (lua ? s.files : png ? s.images : s.fonts).emplace_back(lua ? name : rel, text.str());
                 }
             }
         }
@@ -524,15 +536,15 @@ std::vector<Source> read_sources()
                 for (const auto& e : zip.entries()) {
                     std::string name;
                     std::string below = below_ui(e.name);
-                    bool lua = lua_file(e.name, &name), png = !below.empty() && is_png(below);
-                    if ((lua || png) && e.size < (64u << 20)) {
+                    bool lua = lua_file(e.name, &name), png = !below.empty() && is_png(below), font = !below.empty() && is_font(below);
+                    if ((lua || png || font) && e.size < (64u << 20)) {
                         std::string text(static_cast<size_t>(e.size), '\0');
                         if (zip.read(e, 0, text.size(), text.data())) {
                             if (lua) {
                                 s.files.emplace_back(name.substr(name.rfind("ui/")), text);
                             }
                             else {
-                                s.images.emplace_back(below, text);
+                                (png ? s.images : s.fonts).emplace_back(below, text);
                             }
                         }
                     }
@@ -553,6 +565,7 @@ void unload()
         unwind(*m);
         settings_save(*m);
         free_images(*m);
+        free_fonts(*m);
         lua_close(m->L);
     }
     g_mods.clear();
@@ -603,6 +616,21 @@ void load_all()
             }
             else {
                 failed(*m, "ui/" + name + ": " + why);
+            }
+        }
+        // Fonts: up to 32 files, 32 MB in all, a mod (added to the atlas when first used).
+        size_t font_bytes = 0;
+        std::sort(src.fonts.begin(), src.fonts.end());
+        for (auto& [name, bytes] : src.fonts) {
+            if (!font_file(bytes)) {
+                failed(*m, "ui/" + name + ": not a TrueType or OpenType font");
+            }
+            else if (m->fonts.size() >= 32 || font_bytes + bytes.size() > (32u << 20)) {
+                failed(*m, "ui/" + name + ": too many fonts (32, 32 MB a mod)");
+            }
+            else {
+                font_bytes += bytes.size();
+                m->fonts[name].bytes = std::move(bytes);
             }
         }
         for (const auto& [name, text] : src.files) {
@@ -918,15 +946,23 @@ int selftest()
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.DisplaySize = ImVec2(1280, 720);
-    unsigned char* px;
-    int w, h;
-    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // (as the overlay's renderers: fonts added at any time)
     auto run_frames = [&](int n) {
         for (int i = 0; i < n; i++) {
             io.DeltaTime = 1.0f / 60.0f;
             ImGui::NewFrame();
             frame();
             ImGui::Render();
+            for (ImTextureData* t : ImGui::GetPlatformIO().Textures) { // (a renderer that makes no textures, but says it did)
+                if (t->Status == ImTextureStatus_WantCreate || t->Status == ImTextureStatus_WantUpdates) {
+                    t->SetTexID(static_cast<ImTextureID>(1));
+                    t->SetStatus(ImTextureStatus_OK);
+                }
+                else if (t->Status == ImTextureStatus_WantDestroy) {
+                    t->SetTexID(ImTextureID_Invalid);
+                    t->SetStatus(ImTextureStatus_Destroyed);
+                }
+            }
         }
     };
     auto logged = [&](const char* text) {
@@ -1100,6 +1136,55 @@ end)
         ImDrawData* dd2 = ImGui::GetDrawData();
         check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
         sources = saved_sources;
+    }
+    // Issue #2, section 19: a mod's own fonts (a font ImGui ships, when the source tree is here).
+    {
+        std::string ttf;
+        for (const char* p : { "third_party/imgui/misc/fonts/DroidSans.ttf", "../../third_party/imgui/misc/fonts/DroidSans.ttf" }) {
+            std::ifstream in(p, std::ios::binary);
+            if (in) {
+                std::stringstream b;
+                b << in.rdbuf();
+                ttf = b.str();
+                break;
+            }
+        }
+        if (ttf.empty()) {
+            std::fprintf(stderr, "[ui-selftest] skipped: fonts (no DroidSans.ttf from the source tree)\n");
+        }
+        else {
+            Source fonts { "fonts", { { "ui/f.lua", R"(
+log('list', table.concat(ui.fonts(), ','))
+log('unknown', pcall(ui.push_font, 'nope.ttf'))
+on('frame', function()
+  ui.push_font('fonts/droid.ttf', 30) -- (outside a window: the foreground's text)
+  local w1 = ui.text_size('Kite')
+  ui.draw_list('foreground'):text(10, 10, 0xffffffff, 'Kite')
+  ui.pop_font()
+  local w0 = ui.text_size('Kite')
+  if ui.begin_window('F') then
+    ui.push_font('fonts/droid.ttf')
+    ui.text('in the window')
+    ui.pop_font()
+  end
+  ui.end_window()
+  log('sizes', w1 > w0)
+  ui.push_font('fonts/droid.ttf', 20) -- (left pushed: popped after the call)
+end)
+)" } },
+                {}, { { "fonts/droid.ttf", ttf }, { "broken.ttf", "not a font at all" } } };
+            sources = { fonts };
+            log.clear();
+            request_reload();
+            run_frames(2);
+            check(logged("fonts: list\tfonts/droid.ttf") && logged("fonts: ui/broken.ttf: not a TrueType or OpenType font"), "a mod's fonts are listed; a file that isn't one is reported at load");
+            check(logged("fonts: unknown\tfalse") && logged("no font \"nope.ttf\""), "an unknown font is an error");
+            check(logged("fonts: sizes\ttrue") && mod_named("fonts") && !mod_named("fonts")->frame_stopped, "push_font sets the font and size, outside windows too; one left pushed is popped after the call");
+            sources = {};
+            request_reload();
+            run_frames(1);
+            sources = saved_sources;
+        }
     }
 
     // Milestone 3: the game's snapshot.

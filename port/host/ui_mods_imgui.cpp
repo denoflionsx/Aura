@@ -51,6 +51,7 @@ const char* scope_name(Scope s)
     case Scope::TextWrap: return "a text wrap (push_text_wrap)";
     case Scope::Menu: return "a menu (begin_menu)";
     case Scope::MenuBar: return "a menu bar (begin_menu_bar)";
+    case Scope::Font: return "a font (push_font)";
     }
     return "?";
 }
@@ -71,6 +72,7 @@ void close_one(Scope s)
     case Scope::TextWrap: ImGui::PopTextWrapPos(); break;
     case Scope::Menu: ImGui::EndMenu(); break;
     case Scope::MenuBar: ImGui::EndMenuBar(); break;
+    case Scope::Font: ImGui::PopFont(); break;
     }
 }
 
@@ -1043,6 +1045,52 @@ int l_pop_item_width(lua_State* L)
     return 0;
 }
 
+// ---- fonts ----
+
+// ui.fonts(): the mod's fonts, by path below ui/ ("fonts/NotoSans-Regular.ttf"), in name order.
+int l_fonts(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    lua_createtable(L, static_cast<int>(m.fonts.size()), 0);
+    int n = 0;
+    for (const auto& [name, f] : m.fonts) {
+        lua_pushstring(L, name.c_str());
+        lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+}
+
+// ui.push_font(name [, size]): text (widgets, ui.text, draw lists' :text) is in that font, at
+// size pixels (default: the current size), until ui.pop_font(). Inside windows and outside.
+int l_push_font(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    std::string name = luaL_checkstring(L, 1);
+    float size = lua_isnoneornil(L, 2) ? 0.0f : std::clamp(num(L, 2), 4.0f, 256.0f);
+    auto it = m.fonts.find(name);
+    if (it == m.fonts.end()) {
+        return luaL_error(L, "no font \"%s\" (a .ttf or .otf in the mod's ui folder, named from there: ui.fonts())", name.c_str());
+    }
+    ModFont& f = it->second;
+    unsigned gen = overlay::fonts_generation();
+    if (!f.font || f.gen != gen) { // (first use, or the atlas was rebuilt)
+        ImFontConfig cfg;
+        cfg.FontDataOwnedByAtlas = false; // (the mod keeps the file while the font is there)
+        std::snprintf(cfg.Name, sizeof cfg.Name, "%s/%s", m.name.c_str(), name.c_str());
+        f.font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(f.bytes.data(), static_cast<int>(f.bytes.size()), 13.0f, &cfg);
+        f.gen = gen;
+    }
+    ImGui::PushFont(f.font ? f.font : ImGui::GetFont(), size); // (one that didn't load: the current one, so pops still match)
+    scope_open(m, Scope::Font);
+    return 0;
+}
+
+int l_pop_font(lua_State* L)
+{
+    scope_close(L, Scope::Font, "pop_font");
+    return 0;
+}
+
 // ---- state ----
 
 int l_scale(lua_State* L)
@@ -1537,6 +1585,9 @@ void open_imgui(lua_State* L)
         { "rgba", l_rgba },
         { "image", l_image },
         { "image_size", l_image_size },
+        { "fonts", l_fonts },
+        { "push_font", l_push_font },
+        { "pop_font", l_pop_font },
         { "game_image", l_game_image },
         { "map_image", l_map_image },
         { "game_image_size", l_game_image_size },
@@ -1568,6 +1619,26 @@ void open_imgui(lua_State* L)
 }
 
 // ---- images ----
+
+bool font_file(const std::string& b)
+{
+    if (b.size() < 12) {
+        return false;
+    }
+    std::string tag = b.substr(0, 4);
+    return tag == std::string("\0\1\0\0", 4) || tag == "OTTO" || tag == "true" || tag == "ttcf";
+}
+
+void free_fonts(Mod& m)
+{
+    unsigned gen = overlay::fonts_generation();
+    for (auto& [name, f] : m.fonts) {
+        if (f.font && f.gen == gen && ImGui::GetCurrentContext()) {
+            ImGui::GetIO().Fonts->RemoveFont(f.font);
+        }
+        f.font = nullptr;
+    }
+}
 
 void free_images(Mod& m)
 {
