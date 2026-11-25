@@ -85,6 +85,17 @@ public:
     void OnThinkEpitaph();
     void OnThinkEpitaphWave();
     void OnThinkPoison();
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (actNum == 4 && actProccess == 1 && anm->frameNow >= 40) {
+            anmw->SetMatrix_PosRotZYX(pos, dirc);
+            worldman->SetActiveLayer(3);
+            anmw->Draw();
+            worldman->SetActiveLayer(0);
+        }
+    }
+#endif
 
     static ccBoss07* cmn_thisPtr;
 }; /* size 0x293b0 */
@@ -384,6 +395,10 @@ void ccBoss07::SetDefMode(int d)
 void ccBoss07::Main()
 {
     ccBoss::Main();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     condition.hold = 0;
     if (lockPlayer && !CheckEpitaph()) {
         if (((ccBossParam*)personality)->PPcount > 0) {
@@ -1363,6 +1378,7 @@ void ccBoss07::OnThinkEpitaphWave()
             aws = anmw->AnimateForward();
             anmw->SetMatrix_PosRotZYX(pos, dirc);
             DrawParts(anmw, 1);
+            PcKeepThinkParts(anmw, 1);
             if (anmStatus && aws) {
                 ChangeNextPattern();
             }

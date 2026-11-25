@@ -1,8 +1,10 @@
 // Host entry point: sets up the platform, boots the EE main thread, then runs
 // the display loop (one vblank, one present per NTSC field).
 #include "host/host.h"
+#include "host/settings.h"
 #include "games.h"
 #include "profile.h"
+#include "ps2/timestep.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -137,6 +139,8 @@ void usage(const char* exe)
         "                 makes from emulated GS memory, for testers' reports ($IMOQ_FALLBACK_LOG)\n"
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
+        "  --no-dynamic-timestep  disable native dynamic timestep and run classic fixed-rate PS2 stepping ($IMOQ_DYNAMIC_TIMESTEP=0)\n"
+        "  --sim-fps N    simulate a fixed host framerate of N fps for dynamic-timestep testing ($IMOQ_SIM_FPS)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
         "                 --dump-textures writes them, and exit\n"
@@ -265,7 +269,7 @@ bool parse(int argc, char** argv, Args& args)
             }
             args.gs_replay = v;
         }
-        else if (a == "--gs-backend" || a == "--ss" || a == "--gpu-scale" || a == "--ui-scale" || a == "--record-input" || a == "--replay-input") {
+        else if (a == "--gs-backend" || a == "--ss" || a == "--gpu-scale" || a == "--ui-scale" || a == "--record-input" || a == "--replay-input" || a == "--sim-fps") {
             const char* v = value();
             if (!v) {
                 return false;
@@ -280,6 +284,7 @@ bool parse(int argc, char** argv, Args& args)
                 : a == "--ui-scale"             ? "IMOQ_UI_SCALE"
                 : a == "--gs-backend"           ? "IMOQ_GS_BACKEND"
                 : a == "--record-input"         ? "IMOQ_INPUT_RECORD"
+                : a == "--sim-fps"              ? "IMOQ_SIM_FPS"
                                                 : "IMOQ_INPUT_REPLAY";
 #ifdef _WIN32
             _putenv_s(name, v);
@@ -361,6 +366,13 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s("IMOQ_INTERP", "1");
 #else
             setenv("IMOQ_INTERP", "1", 1);
+#endif
+        }
+        else if (a == "--no-dynamic-timestep") {
+#ifdef _WIN32
+            _putenv_s("IMOQ_DYNAMIC_TIMESTEP", "0");
+#else
+            setenv("IMOQ_DYNAMIC_TIMESTEP", "0", 1);
 #endif
         }
         else if (a == "--dump-all-textures") {
@@ -1282,7 +1294,7 @@ int main(int argc, char** argv)
             }
         }
         g_host_frame = frame;
-        int syncv_before = *(volatile int*)&g_syncv_calls;
+        int syncv_before = ps2::syncv_count();
         if (ps2::deterministic()) { // at the safe point (below): the display, the clock, then timers and the vblank
             if (!host::present_deterministic()) {
                 int dw = 0, dh = 0;
@@ -1402,37 +1414,50 @@ int main(int argc, char** argv)
             // IMOQ_DETERMINISTIC=1 (docs/modernization.md, milestone 0): the next field once the game
             // has done this one's work (it waits for a vblank again, or every EE thread waits), on
             // a virtual clock, so a run goes the same however fast the machine is.
-            auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-            for (;;) {
-                bool waits = ps2::game_waits_for_vblank();
-                if ((waits && *(volatile int*)&g_syncv_calls != syncv_before) || (!waits && ps2::kernel_idle())) {
-                    break;
+            if (!ps2::wait_for_frame_end(syncv_before, std::chrono::steady_clock::now() + std::chrono::seconds(2))) {
+                static int forced;
+                if (forced++ < 10) {
+                    std::fprintf(stderr, "[host] deterministic: the game neither waited nor idled for 2 s at frame %ld: a field anyway\n", frame);
                 }
-                if (std::chrono::steady_clock::now() > give_up) {
-                    static int forced;
-                    if (forced++ < 10) {
-                        std::fprintf(stderr, "[host] deterministic: the game neither waited nor idled for 2 s at frame %ld: a field anyway\n", frame);
-                    }
-                    if (forced == 1 && std::getenv("IMOQ_DETERMINISTIC_DUMP")) { // what the game was doing
-                        ps2::kernel_dump();
+                if (forced == 1 && std::getenv("IMOQ_DETERMINISTIC_DUMP")) { // what the game was doing
+                    ps2::kernel_dump();
 #ifndef _WIN32
-                        if (DIR* d = opendir("/proc/self/task")) {
-                            while (dirent* e = readdir(d)) {
-                                long tid = std::atol(e->d_name);
-                                if (tid > 0) {
-                                    syscall(SYS_tgkill, getpid(), tid, SIGUSR2);
-                                    usleep(50000);
-                                }
+                    if (DIR* d = opendir("/proc/self/task")) {
+                        while (dirent* e = readdir(d)) {
+                            long tid = std::atol(e->d_name);
+                            if (tid > 0) {
+                                syscall(SYS_tgkill, getpid(), tid, SIGUSR2);
+                                usleep(50000);
                             }
-                            closedir(d);
                         }
-#endif
+                        closedir(d);
                     }
-                    break;
+#endif
                 }
-                std::this_thread::sleep_for(std::chrono::microseconds(50));
             }
             next = std::chrono::steady_clock::now();
+            continue;
+        }
+        if (ps2::timestep_dynamic_enabled()) {
+            // Dynamic timestep: the next vblank once the game has finished this frame, no sooner than the frame-rate cap.
+            const double sim_fps = ps2::timestep_sim_fps();
+            auto wait_limit = std::chrono::steady_clock::now()
+                + (sim_fps > 0.0 ? std::chrono::seconds(2) : std::chrono::milliseconds(33));
+            ps2::wait_for_frame_end(syncv_before, wait_limit);
+            if (sim_fps > 0.0) {
+                next = std::chrono::steady_clock::now();
+                continue;
+            }
+            host::RenderSettings rs = host::settings::get();
+            // Uncapped runs up to the timestep's shortest frame; VSync limits to the display (MAILBOX never blocks: pace here).
+            double cap_hz = 1.0 / ps2::kMinDtSec;
+            if (rs.fps_cap > 0) cap_hz = std::min(cap_hz, static_cast<double>(rs.fps_cap));
+            if (rs.vsync) cap_hz = std::min(cap_hz, static_cast<double>(host::display_hz()));
+            next = std::max(next + std::chrono::nanoseconds(static_cast<int64_t>(1e9 / cap_hz)), std::chrono::steady_clock::now());
+            std::this_thread::sleep_until(next - std::chrono::microseconds(1500)); // (the rest is spun: a sleep can overrun)
+            while (std::chrono::steady_clock::now() < next) {
+                std::this_thread::yield();
+            }
             continue;
         }
         next += frame_time;

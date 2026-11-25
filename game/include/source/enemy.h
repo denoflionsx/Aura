@@ -142,6 +142,14 @@ public:
     {
     }
 
+#ifdef PC_PORT
+    // Drawn by its own exclusive(), not by main()'s dispEnemy.
+    virtual unsigned char pcDrawsInExclusive()
+    {
+        return 0;
+    }
+#endif
+
     void initEnemy(ccEntry* ent);
     void defaultThink();
     unsigned char selectAttack();

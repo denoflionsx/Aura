@@ -126,6 +126,7 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
             continue;
         }
 
+        if (PC_IsFixedTick()) {
         if (i == cursolIndex) {
             if (cursolAlpha[i] < 48) {
                 cursolAlpha[i] = 96;
@@ -155,13 +156,21 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
                 continue;
             }
         }
+        }
 
-        if (cursolAlpha[i] > a) {
-            cursolAlpha[i] = a;
+        // The bar is no stronger than its window; between ticks that limit is for drawing only (the window's fade
+        // steps on ticks, and a bar stored at 0 is skipped above).
+        int drawAlpha = cursolAlpha[i];
+
+        if (drawAlpha > a) {
+            drawAlpha = a;
+            if (PC_IsFixedTick()) {
+                cursolAlpha[i] = a;
+            }
         }
 
         if (df & 2) {
-            SetAlpha(cursolAlpha[i]);
+            SetAlpha(drawAlpha);
             SetDrawSize(16.0f, 20.0f);
             SetPos(cursolX[i], cursolY[i]);
             MakePacket(0, 1);
@@ -197,8 +206,18 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
                 int c;
                 int aw;
 
-                wingX[i] = wingX[i - 1] + (x - wingX[i - 1]) / ((10.0f - i) * r);
-                wingY[i] = wingY[i - 1] + (y - wingY[i - 1]) / ((10.0f - i) * r);
+                float tx = wingX[i - 1] + (x - wingX[i - 1]) / ((10.0f - i) * r);
+                float ty = wingY[i - 1] + (y - wingY[i - 1]) / ((10.0f - i) * r);
+
+                if (PC_DynamicTimestepActive()) {
+                    float kw = PC_DampFactor(0.85f, PC_DtScale());
+                    wingX[i] += (tx - wingX[i]) * kw;
+                    wingY[i] += (ty - wingY[i]) * kw;
+                }
+                else {
+                    wingX[i] = tx;
+                    wingY[i] = ty;
+                }
                 c = 128 - i * 8;
                 c = c << 16 | c << 8 | c;
                 SetColor((ulong)c);
@@ -210,8 +229,15 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
                 SetAlpha(aw);
             }
             else {
-                wingX[0] += (x - wingX[0]) / (4.5f / ccSys->GetFrameRate());
-                wingY[0] += (y - wingY[0]) / (4.5f / ccSys->GetFrameRate());
+                if (PC_DynamicTimestepActive()) {
+                    float k0 = PC_DampFactor(ccSys->GetFrameRate() / 4.5f, PC_DtScale());
+                    wingX[0] += (x - wingX[0]) * k0;
+                    wingY[0] += (y - wingY[0]) * k0;
+                }
+                else { // classic: retail's division
+                    wingX[0] += (x - wingX[0]) / (4.5f / ccSys->GetFrameRate());
+                    wingY[0] += (y - wingY[0]) / (4.5f / ccSys->GetFrameRate());
+                }
                 SetColor(7);
                 SetAlpha(a);
             }
@@ -1024,6 +1050,7 @@ void ccMenuWindow::DispTarget(int sn, int df)
 void ccMenuWindow::DispPageCursol(int f)
 {
     SetType(1);
+    if (PC_IsFixedTick()) {
     pageCursolAlpha += pageCursolAlphaCnt;
     if (pageCursolAlpha <= 0) {
         if (ccSys->GetFrameRate() == 2) {
@@ -1044,6 +1071,7 @@ void ccMenuWindow::DispPageCursol(int f)
         }
 
         pageCursolAlpha = 128;
+    }
     }
 
     if (!f) {
@@ -1161,6 +1189,9 @@ ccNoiz::ccNoiz()
     cntBs = 0;
     cntBsRem = 0;
     cntBr = 0;
+    pcDrawRn = 0;
+    pcDrawBs = 0;
+    pcDrawBr = 0;
     noizLayer = new ccLayer(0xF1, sysLayer.view);
     raster = new ccRasterNoizeMenuSDM(noizLayer);
     raster->SetTex(0x380, 0);
@@ -1223,21 +1254,33 @@ void ccNoiz::SetNoiz(int rn, int bs, int br)
 void ccNoiz::Draw()
 {
     ccLayer* saveLayer = ccLayer::active;
+    int fixed = PC_IsFixedTick();
 
     ccLayer::active = noizLayer;
-    if (cntRn) {
-        cntRn--;
-        if (cntRn < 0) {
-            cntRn = 0;
+    // Noise counts are ticks; the frames between redraw what the last tick drew.
+    if (fixed) {
+        pcDrawRn = cntRn != 0;
+        pcDrawBs = cntBs != 0;
+        pcDrawBr = cntBr != 0;
+    }
+
+    if (cntRn || pcDrawRn) {
+        if (fixed) {
+            cntRn--;
+            if (cntRn < 0) {
+                cntRn = 0;
+            }
         }
 
         raster->MakePacket();
     }
 
-    if (cntBs) {
-        cntBs--;
-        if (cntBs < 0) {
-            cntBs = 0;
+    if (cntBs || pcDrawBs) {
+        if (fixed) {
+            cntBs--;
+            if (cntBs < 0) {
+                cntBs = 0;
+            }
         }
 
         bsample->MakePacket(noizLayer);
@@ -1249,13 +1292,17 @@ void ccNoiz::Draw()
         col <<= 24;
         bsample->SetReflex(1.028f, 0.0f, col | 0x808080);
         bsample->MakePacket(noizLayer);
-        cntBsRem--;
+        if (fixed) {
+            cntBsRem--;
+        }
     }
 
-    if (cntBr) {
-        cntBr--;
-        if (cntBr < 0) {
-            cntBr = 0;
+    if (cntBr || pcDrawBr) {
+        if (fixed) {
+            cntBr--;
+            if (cntBr < 0) {
+                cntBr = 0;
+            }
         }
 
         breverse->MakePacket();

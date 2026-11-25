@@ -373,7 +373,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     effHeal(tp, 1);
                     tp->EntryAffect(cp, 7, tp->GetMaxHP(), 0, 0);
                     ccMenu->CloseMenuDisp();
-                    for (i = 0; i < 10; i++) {
+                    for (i = 0; i < 10; i += PC_IsFixedTick()) {
                         ccMenu->Disp();
                         ccBreathThread(1);
                     }
@@ -415,7 +415,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
 
             if (cp == plw.pw && tp == plw.pw) {
                 ccSeOn(0x5C);
-                for (i = 0; i < 8; i++) {
+                for (i = 0; i < 8; i += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -787,7 +787,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 ccMenu->CloseMenuDisp();
                 boxent = ((ccEntryObj*)tp)->entParam.entRoot;
                 ((ccEntryObj*)tp)->entParam.entRoot = -1;
-                for (i = 0; i < 20; i++) {
+                for (i = 0; i < 20; i += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -834,25 +834,27 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 int cnt;
 
                 ccSeOn(0x61);
-                for (cnt = 0; cnt < 7; cnt++) {
+                for (cnt = 0; cnt < 7; cnt += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
 
                 OpenInfoMsg(showMapInfo, 0, 0);
-                for (cnt = 0; cnt < 7; cnt++) {
+                for (cnt = 0; cnt < 7; cnt += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
 
                 cnt = 0;
-                while (!worldman->ShowMap()) {
-                    cnt++;
+                // A room per tick, then the rest of 20 ticks.
+                while (!(PC_IsFixedTick() && worldman->ShowMap())) {
+                    cnt += PC_IsFixedTick();
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
 
-                while (cnt++ < 20) {
+                while (cnt < 20) {
+                    cnt += PC_IsFixedTick();
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -878,7 +880,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 ccMenu->Disp();
                 ccBreathThread(1);
                 ccMenu->StillOff();
-                for (i = 0; i < 8; i++) {
+                for (i = 0; i < 8; i += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -965,7 +967,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 int i;
 
                 ccMsg->OpenInfo(ccKanjiStrSeparate(epitaphStr0X[0], 0), 0, 0, 0, -1, -1);
-                for (i = 0; i < 8; i++) {
+                for (i = 0; i < 8; i += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -1002,13 +1004,13 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
             case 0x3D:
             case 0x45: {
                 OpenInfoMsg(ccKanjiStrSeparate(installWarnStr, 0), ccKanjiStrSeparate(installWarnStr, 1), ccKanjiStrSeparate(installWarnStr, 2));
-                for (int i = 0; i < 8; i++) {
+                for (int i = 0; i < 8; i += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
 
                 ccSeOnNote(0xC4, 0x34);
-                for (int i = 0; i < 8; i++) {
+                for (int i = 0; i < 8; i += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -1138,7 +1140,7 @@ static void ccEpitaphMsg(char** estr0, int mn)
 {
     int i;
 
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 8; i += PC_IsFixedTick()) {
         ccMenu->Disp();
         ccBreathThread(1);
     }
@@ -1147,7 +1149,7 @@ static void ccEpitaphMsg(char** estr0, int mn)
 
     for (int i = 0; i < mn; i++) {
         ccEpitaphPage(estr0 + i);
-        for (j = 0; j < 5; j++) {
+        for (j = 0; j < 5; j += PC_IsFixedTick()) {
             ccMenu->Disp();
             ccBreathThread(1);
         }
@@ -1159,7 +1161,7 @@ static void ccEpitaphMsg(char** estr0, int mn)
     }
 
     ccMsg->Close();
-    for (i = 0; i < 8; i++) {
+    for (i = 0; i < 8; i += PC_IsFixedTick()) {
         ccMenu->Disp();
         ccBreathThread(1);
     }

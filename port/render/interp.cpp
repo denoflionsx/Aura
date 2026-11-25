@@ -167,11 +167,11 @@ void build_interp_context(const RenderFrame* prev, const RenderFrame& curr, floa
                     if (invert_affine(interp_trs(cam_a, cam_b, alpha), wv_t)) wv = wv_t;
                     for (int i = 0; i < 16; i++) vs[i] = lerpf(pc->view_screen[i], cc.view_screen[i], alpha);
                 } else {
-                    out.cut_cameras.insert(cc.camera_id);
+                    out.cut_cameras.push_back(cc.camera_id);
                 }
             }
         }
-        out.camera_vp[cc.camera_id] = build_vk_vp(wv, vs, cc.screen_w, cc.screen_h);
+        out.camera_vp.push_back({ cc.camera_id, build_vk_vp(wv, vs, cc.screen_w, cc.screen_h) });
     }
 
     if (active) {

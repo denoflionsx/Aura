@@ -33,6 +33,9 @@ public:
     /* 0x18 */ float sy;
     /* 0x1C */ int col0;
     /* 0x20 */ int col1;
+#ifdef PC_PORT
+    float cntF;
+#endif
 }; /* size 0x24 */
 #ifndef PC_PORT
 typedef char check_size_ccScFadeElement[sizeof(ccScFadeElement) == 0x24 ? 1 : -1];

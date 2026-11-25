@@ -10,6 +10,14 @@
 #include "pc_render.h"
 #endif
 
+static inline slong ccFadeLerpCh(const ccScFadeElement* e, int shift, float ratio, int dyn)
+{
+    int t0 = (e->col0 >> shift) & 0xFF;
+    int t1 = (e->col1 >> shift) & 0xFF;
+    int d = dyn ? (int)((float)(t1 - t0) * ratio) : ((t1 - t0) * e->cnt / e->tcnt);
+    return (d + t0) & 0xFF;
+}
+
 static const ulong ccFadeGIFtag[2] = { 0x80A2400000000001, 0x51515151 };
 ccScFade* scFadeSys;
 ccScFade* scFadeDef;
@@ -60,8 +68,6 @@ void ccScFade::SendPacket()
         slong g;
         slong b;
         slong a;
-        slong t0;
-        slong t1;
     };
     S* s;
     ccLayer* l;
@@ -93,27 +99,18 @@ void ccScFade::SendPacket()
                 p = pp + 8;
             }
 
+            int dyn = PC_DynamicTimestepActive();
             for (int i = 0; i < 4; i++) {
                 ccScFadeElement* e = &elm[i];
 
                 if (e->status & 1) {
                     if (p) {
-                        s->t0 = e->col0 & 0xFF;
-                        s->t1 = e->col1 & 0xFF;
-                        s->r = (s->t1 - s->t0) * e->cnt / e->tcnt;
-                        s->r = (s->r + s->t0) & 0xFF;
-                        s->t0 = (e->col0 >> 8) & 0xFF;
-                        s->t1 = (e->col1 >> 8) & 0xFF;
-                        s->g = (s->t1 - s->t0) * e->cnt / e->tcnt;
-                        s->g = (s->g + s->t0) & 0xFF;
-                        s->t0 = (e->col0 >> 16) & 0xFF;
-                        s->t1 = (e->col1 >> 16) & 0xFF;
-                        s->b = (s->t1 - s->t0) * e->cnt / e->tcnt;
-                        s->b = (s->b + s->t0) & 0xFF;
-                        s->t0 = (e->col0 >> 24) & 0xFF;
-                        s->t1 = (e->col1 >> 24) & 0xFF;
-                        s->a = (s->t1 - s->t0) * e->cnt / e->tcnt;
-                        s->a = (s->a + s->t0) & 0xFF;
+                        float ratio = (dyn && e->tcnt > 0) ? e->cntF / (float)e->tcnt : 1.0f;
+                        if (ratio > 1.0f) ratio = 1.0f;
+                        s->r = ccFadeLerpCh(e, 0, ratio, dyn);
+                        s->g = ccFadeLerpCh(e, 8, ratio, dyn);
+                        s->b = ccFadeLerpCh(e, 16, ratio, dyn);
+                        s->a = ccFadeLerpCh(e, 24, ratio, dyn);
                         s->rgba.ul128 = 0;
                         s->rgba.ul64[0] = (s->g << 32) | s->r;
                         s->rgba.ul64[1] = (s->a << 32) | s->b;
@@ -153,8 +150,15 @@ void ccScFade::SendPacket()
                         p += 9;
                     }
 
-                    e->cnt++;
-                    if (e->cnt > e->tcnt) {
+                    if (dyn) {
+                        e->cntF += PC_DtScale();
+                        e->cnt = (signed short)e->cntF;
+                    }
+                    else {
+                        e->cnt++;
+                        e->cntF = (float)e->cnt;
+                    }
+                    if (e->cntF > (float)e->tcnt) {
                         if (e->status & 2) {
                             e->status = 0;
                         }
@@ -162,6 +166,7 @@ void ccScFade::SendPacket()
                             e->status &= ~4;
                             e->status |= 2;
                             e->cnt = 0;
+                            e->cntF = 0.0f;
                             e->tcnt = e->tcnt1;
                             e->col0 = e->col1;
                             e->col1 &= 0xFFFFFF;
@@ -170,11 +175,13 @@ void ccScFade::SendPacket()
                             e->status &= ~8;
                             e->status |= 4;
                             e->cnt = 0;
+                            e->cntF = 0.0f;
                             e->tcnt = e->tcnt2;
                             e->col0 = e->col1;
                         }
                         else {
                             e->cnt = e->tcnt;
+                            e->cntF = (float)e->tcnt;
                         }
                     }
                 }
@@ -242,6 +249,7 @@ int ccScFade::EntryFlash(int t, int c0, float dx, float dy, float sx, float sy)
             e->status = 3;
             e->tcnt = t;
             e->cnt = 0;
+            e->cntF = 0.0f;
             e->col0 = c0;
             e->col1 = c0 & 0xFFFFFF;
             e->dx = dx;
@@ -270,6 +278,7 @@ int ccScFade::EntryFlash2(int t0, int t1, int c0, float dx, float dy, float sx, 
             e->tcnt = t0;
             e->tcnt1 = t1;
             e->cnt = 0;
+            e->cntF = 0.0f;
             e->col0 = c0 & 0xFFFFFF;
             e->col1 = c0;
             e->dx = dx;
@@ -299,6 +308,7 @@ int ccScFade::EntryFlash3(int t0, int t1, int t2, int c0, float dx, float dy, fl
             e->tcnt1 = t1;
             e->tcnt2 = t2;
             e->cnt = 0;
+            e->cntF = 0.0f;
             e->col0 = c0 & 0xFFFFFF;
             e->col1 = c0;
             e->dx = dx;
@@ -326,6 +336,7 @@ int ccScFade::EntryFade(int t, int c0, int c1, float dx, float dy, float sx, flo
             e->status = 1;
             e->tcnt = t;
             e->cnt = 0;
+            e->cntF = 0.0f;
             e->col0 = c0;
             e->col1 = c1;
             e->dx = dx;
@@ -348,6 +359,7 @@ void ccScFade::ContinueFade(int en, int t, int c1)
     e->status = 1;
     e->tcnt = t;
     e->cnt = 0;
+    e->cntF = 0.0f;
     e->col0 = e->col1;
     e->col1 = c1;
 }

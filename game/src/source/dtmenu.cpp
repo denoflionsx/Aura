@@ -258,6 +258,7 @@ void ccDtMenu::Disp()
     char* str;
 
     font = menuFont;
+    if (PC_IsFixedTick()) {
     switch (menuStatus) {
     case 0:
         alpha = 0;
@@ -279,6 +280,7 @@ void ccDtMenu::Disp()
             menuStatus = 0;
         }
         break;
+    }
     }
 
     menuWindow->SetAlpha(alpha);
@@ -1381,7 +1383,7 @@ void ccDtMenu::ScreenMenu()
         proccess++;
         break;
     case 1:
-        waitCount++;
+        waitCount += PC_IsFixedTick();
         waitCount %= 60;
         SelectXY(0, 96, 0, 32, 3, 3, 1);
         ccSys->SetDisplayOffset(ml->sx - 48, ml->sy - 16);
@@ -2362,7 +2364,7 @@ void ccDtMenu::SaveMenu()
     }
 
     if (waitCount > 0) {
-        waitCount--;
+        waitCount -= PC_IsFixedTick();
     }
     else {
         waitCount = 0;

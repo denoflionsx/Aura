@@ -257,6 +257,7 @@ void ccLoadDisp::fieldSetup()
 
 void ccLoadDisp::allDisp(int sw)
 {
+    if (PC_IsFixedTick()) {
     switch (sw) {
     case 0:
         alpha += 8;
@@ -273,6 +274,7 @@ void ccLoadDisp::allDisp(int sw)
             ld->alpha = 0;
         }
         break;
+    }
     }
 
     switch (loadType) {
@@ -385,12 +387,12 @@ void ccLoadDispTh(void* data)
     }
 
     if (ld->loadType < 2) {
-        for (i = 0; i < 30; i++) {
+        for (i = 0; i < 30; i += PC_IsFixedTick()) {
             ccBreathThread(1);
             ld->allDisp(1);
         }
 
-        for (i = 0; i < 17; i++) {
+        for (i = 0; i < 17; i += PC_IsFixedTick()) {
             ccBreathThread(1);
             ld->allDisp(2);
         }

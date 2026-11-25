@@ -226,6 +226,7 @@ void BreakMirror::Mbreak()
             Flg[i] = 1;
         }
 
+        pcDrawn[i] = Flg[i];
         if (Flg[i] == 1) {
             SlaveMaster->DrawPartsClump(Mirclump[i]);
         }
@@ -253,6 +254,20 @@ void BreakMirror::EndData()
     for (i = 0; i < 60; i++) {
         delete Mirclump[i];
         Mirclump[i] = 0;
+    }
+}
+
+// Redraws the shards between ticks, as the last tick left them.
+void BreakMirror::PcRedraw()
+{
+    if (f != 1) {
+        return;
+    }
+
+    for (int i = 0; i < 60; i++) {
+        if (pcDrawn[i] && Mirclump[i]) {
+            SlaveMaster->DrawPartsClump(Mirclump[i]);
+        }
     }
 }
 

@@ -15,6 +15,7 @@
 #include "ps2/movie.h"
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
+#include "ps2/timestep.h"
 #include "render/scene_capture.h"
 #ifdef IMOQ_VULKAN
 #include "vk/vk_renderer.h"
@@ -368,7 +369,7 @@ bool render_vk_frame(const RenderSettings& s, std::chrono::steady_clock::time_po
     if (!pair.curr) return true;
 
     float alpha = 1.0f;
-    if (s.interpolation && pair.prev && pair.curr_time > pair.prev_time) {
+    if (!ps2::timestep_dynamic_enabled() && s.interpolation && pair.prev && pair.curr_time > pair.prev_time) {
         double tick = std::clamp(std::chrono::duration<double>(pair.curr_time - pair.prev_time).count(), 1.0 / 65.0, 1.0 / 15.0);
         alpha = static_cast<float>(std::clamp(std::chrono::duration<double>(now - pair.curr_time).count() / tick, 0.0, 1.0));
     }
@@ -398,7 +399,8 @@ bool present_display()
     RenderSettings s = settings::get();
     float hz = target_present_hz(s);
     auto now = std::chrono::steady_clock::now();
-    if (hz >= 59.5f && hz <= 60.5f) {
+    // (the dynamic timestep: every frame the game draws is presented as it comes, none interpolated)
+    if (ps2::timestep_dynamic_enabled() || (hz >= 59.5f && hz <= 60.5f)) {
         g_next_present = {};
         return render_vk_frame(s, now);
     }
@@ -646,6 +648,12 @@ bool picture_point(float wx, float wy, float* x, float* y)
     *x = (wx * pw / w - dst.x) / dst.w;
     *y = (wy * ph / h - dst.y) / dst.h;
     return *x >= 0.0f && *x <= 1.0f && *y >= 0.0f && *y <= 1.0f;
+}
+
+float display_hz()
+{
+    update_display_rate();
+    return g_display_hz;
 }
 
 const char* name()

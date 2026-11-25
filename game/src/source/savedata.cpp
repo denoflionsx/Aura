@@ -452,9 +452,11 @@ void SaveData_control::DiaWindow()
     info->SetAlpha(alpha);
     ResWindow();
     info->SendPacket();
-    alpha += 8;
-    if (alpha >= 0x80) {
-        alpha = 0x80;
+    if (PC_IsFixedTick()) {
+        alpha += 8;
+        if (alpha >= 0x80) {
+            alpha = 0x80;
+        }
     }
 }
 

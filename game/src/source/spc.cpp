@@ -103,6 +103,7 @@ ccSpcChar::ccSpcChar()
     actNumOld = 0;
     atkAnmCnt = 0;
     anmFlag = 0;
+    anmFlagSkill = 0;
     deathCnt = 0;
     actCnt = 0;
     reactCnt = 0;
@@ -715,7 +716,7 @@ int ccSpcChar::HitCheck(float* movePos)
     hp1[3] = 1.0f;
     hp1[2] = ccLandHitCheck(hp1, 0x20000001);
     sceVu0CopyVector(bodyHit.pos, hp1);
-    bodyHit.radius = base->width + nowSpeed;
+    bodyHit.radius = base->width + nowSpeed * PC_DtScale();
     if (!(base->type & 1) && game->area == 1 && !worldman->CheckEventArea()) {
         if (PlaneLength(posP) > 7000.0f) {
             return result;
@@ -788,6 +789,7 @@ int ccSpcChar::HitCheck(float* movePos)
         else {
             spd = 1.0f;
         }
+        spd *= PC_DtScale();
 
         if (movePos[0] < spd && movePos[0] > -spd && movePos[1] < spd && movePos[1] > -spd) {
             result |= 2;
@@ -1403,6 +1405,7 @@ void ccThSpc(void* data)
     tsm->name = "SPC";
     tsm->func = ccThSpcDelete;
     tsm->tmng = 0;
+    tsm->mask |= CC_TH_FIXED;
     spcMotherFlag = 0;
     ccSpcConditionEffectON();
     ccSpcSetOperation();

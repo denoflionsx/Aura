@@ -14,6 +14,7 @@
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/ps2_log.h"
+#include "render/scene_capture.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -303,7 +304,7 @@ extern "C" u64 pc_hw_read(unsigned int addr, int size)
     int reg;
     uint32_t off;
     int ch;
-    if (gs_reg(addr, &reg)) {
+    if (gs_reg(addr, &reg) && !render::vk_active()) {
         ps2::dma_wait_idle("GS read"); // GS state as of the end of the started display lists
     }
     std::lock_guard<std::recursive_mutex> lock(g_mutex);
@@ -352,7 +353,7 @@ extern "C" void pc_hw_write(unsigned int addr, u64 value, int size)
     int start = -1;
     {
         int greg;
-        if (gs_reg(addr, &greg)) {
+        if (gs_reg(addr, &greg) && !render::vk_active()) {
             ps2::dma_wait_idle("GS write"); // ordered after the started display lists, as on the GS
         }
     }

@@ -282,16 +282,24 @@ void EVENTAREA07::DrawBG()
     int i;
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
 
-    i = fieldrand(25);
+    // The random step is rolled on ticks; each rendered frame moves its share.
+    static int pcStep;
+    float dt = PC_DtScale();
+
+    if (PC_IsFixedTick()) {
+        pcStep = fieldrand(25);
+    }
+
+    i = pcStep;
     if (dirc) {
-        pos[2] += i;
+        pos[2] += i * dt;
         if (pos[2] > 350.0f) {
             pos[2] = 350.0f;
             dirc = 0;
         }
     }
     else {
-        pos[2] -= i;
+        pos[2] -= i * dt;
         if (pos[2] < 0.0f) {
             pos[2] = 0.0f;
             dirc = 1;

@@ -192,10 +192,21 @@ bool AssetCache::init(Context& ctx, StagingRing& staging)
 {
     ctx_ = &ctx;
     staging_ = &staging;
+    VkPhysicalDeviceMemoryProperties mp {};
+    vkGetPhysicalDeviceMemoryProperties(ctx_->physical_device(), &mp);
+    uint64_t dev_vram = 0;
+    for (uint32_t i = 0; i < mp.memoryHeapCount; i++) {
+        if (mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) dev_vram += mp.memoryHeaps[i].size;
+    }
+    max_tex_vram_bytes_ = std::clamp<uint64_t>(dev_vram / 4, kMaxTexVramBytes, 1024ull * 1024 * 1024);
+    VkFormatProperties fp {};
+    vkGetPhysicalDeviceFormatProperties(ctx_->physical_device(), VK_FORMAT_R8G8B8A8_UNORM, &fp);
+    constexpr VkFormatFeatureFlags kBlitFlags = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    supports_linear_blit_ = (fp.optimalTilingFeatures & kBlitFlags) == kBlitFlags;
     create_samplers();
     const uint8_t white_px[4] = { 0x80, 0x80, 0x80, 0x80 };
     bool ok = ctx_->submit_immediate([&](VkCommandBuffer cmd) {
-        upload_texture_rgba8(cmd, 0, white_px, 1, 1, false, white_tex_);
+        upload_texture_rgba8(cmd, 0, white_px, 1, 1, false, false, white_tex_);
     });
     staging_->reset(0);
     return ok;
@@ -296,9 +307,15 @@ void AssetCache::flush_deferred()
     size_t write = 0;
     for (const auto& d : deferred_) {
         if (d.retire_frame <= frame_num_) {
-            if (d.view) vkDestroyImageView(dev, d.view, nullptr);
+            if (d.view) {
+                if (on_view_destroyed_) on_view_destroyed_(d.view);
+                vkDestroyImageView(dev, d.view, nullptr);
+            }
             if (d.img) vmaDestroyImage(alloc, d.img, d.alloc);
-            if (d.buf) vmaDestroyBuffer(alloc, d.buf, d.alloc);
+            if (d.buf) {
+                if (on_buf_destroyed_) on_buf_destroyed_(d.buf);
+                vmaDestroyBuffer(alloc, d.buf, d.alloc);
+            }
         } else {
             deferred_[write++] = d;
         }
@@ -308,13 +325,13 @@ void AssetCache::flush_deferred()
 
 void AssetCache::evict_lru_textures()
 {
-    if (tex_vram_bytes_ <= kMaxTexVramBytes) return;
+    if (tex_vram_bytes_ <= max_tex_vram_bytes_) return;
     std::vector<std::pair<uint64_t, TextureKey>> order;
     order.reserve(textures_.size());
     for (const auto& [k, t] : textures_) if (t.last_used_frame + 4 < frame_num_) order.push_back({ t.last_used_frame, k });
     std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& [_, key] : order) {
-        if (tex_vram_bytes_ <= (kMaxTexVramBytes * 3) / 4) break;
+        if (tex_vram_bytes_ <= (max_tex_vram_bytes_ * 3) / 4) break;
         if (auto it = textures_.find(key); it != textures_.end()) {
             tex_vram_bytes_ -= std::min(tex_vram_bytes_, it->second.byte_size);
             retire_texture(it->second);
@@ -367,59 +384,67 @@ bool AssetCache::upload_buffer(VkCommandBuffer cmd, uint32_t fi, const void* dat
     return true;
 }
 
-bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const uint8_t* rgba, uint32_t w, uint32_t h, bool gen_mips, CachedTexture& out)
+bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const uint8_t* rgba, uint32_t w, uint32_t h, bool gen_mips,
+    bool replacement, CachedTexture& out)
 {
     if (!rgba || w == 0 || h == 0) return false;
-    uint32_t mips = (gen_mips && (w > 1 || h > 1)) ? (static_cast<uint32_t>(std::floor(std::log2(static_cast<double>(std::max(w, h))))) + 1) : 1;
+    uint32_t mips = (gen_mips && (w > 1 || h > 1)) ? std::min<uint32_t>(16u, static_cast<uint32_t>(std::floor(std::log2(static_cast<double>(std::max(w, h))))) + 1u) : 1u;
 
     struct MipDesc { uint32_t mw, mh; size_t off; };
-    std::vector<MipDesc> descs;
-    descs.reserve(mips);
-    size_t total = 0;
+    MipDesc descs[16] {};
+    size_t total_vram = 0;
     for (uint32_t i = 0, mw = w, mh = h; i < mips; i++, mw = std::max(1u, mw / 2), mh = std::max(1u, mh / 2)) {
-        descs.push_back({ mw, mh, total });
-        total += static_cast<size_t>(mw) * mh * 4;
+        descs[i] = { mw, mh, total_vram };
+        total_vram += static_cast<size_t>(mw) * mh * 4;
     }
 
-    // Alpha-weighted CPU box filter prevents transparent cutout RGB halos in mipmaps.
-    std::vector<uint8_t> mip_buf;
+    // Replacement textures of 512x512 pixels' worth or more get GPU mipmaps (RGB pre-bled where transparent, tex_replace.cpp); others the alpha-weighted CPU box filter.
+    const bool use_gpu_mips = (replacement && mips > 1 && supports_linear_blit_ && static_cast<size_t>(w) * h >= 262144u);
+    const size_t base_bytes = static_cast<size_t>(w) * h * 4;
+    const size_t upload_bytes = use_gpu_mips ? base_bytes : total_vram;
     const uint8_t* src_upload = rgba;
-    if (mips > 1) {
-        mip_buf.resize(total);
-        std::memcpy(mip_buf.data(), rgba, static_cast<size_t>(w) * h * 4);
+
+    if (mips > 1 && !use_gpu_mips) {
+        mip_scratch_.resize(total_vram);
+        std::memcpy(mip_scratch_.data(), rgba, base_bytes);
         for (uint32_t i = 1; i < mips; i++) {
             uint32_t sw = descs[i - 1].mw, sh = descs[i - 1].mh, dw = descs[i].mw, dh = descs[i].mh;
-            const uint8_t* sp = mip_buf.data() + descs[i - 1].off;
-            uint8_t* dp = mip_buf.data() + descs[i].off;
+            const uint8_t* sp = mip_scratch_.data() + descs[i - 1].off;
+            uint8_t* dp = mip_scratch_.data() + descs[i].off;
             for (uint32_t y = 0; y < dh; y++) {
-                uint32_t sy0 = y * 2, sy1 = std::min(sy0 + 1, sh - 1);
-                for (uint32_t x = 0; x < dw; x++) {
-                    uint32_t sx0 = x * 2, sx1 = std::min(sx0 + 1, sw - 1);
-                    const uint8_t* q[4] = {
-                        sp + (static_cast<size_t>(sy0) * sw + sx0) * 4, sp + (static_cast<size_t>(sy0) * sw + sx1) * 4,
-                        sp + (static_cast<size_t>(sy1) * sw + sx0) * 4, sp + (static_cast<size_t>(sy1) * sw + sx1) * 4
-                    };
-                    uint32_t a_sum = q[0][3] + q[1][3] + q[2][3] + q[3][3];
-                    uint8_t* dst = dp + (static_cast<size_t>(y) * dw + x) * 4;
+                const uint8_t* r0 = sp + static_cast<size_t>(y * 2) * sw * 4;
+                const uint8_t* r1 = sp + static_cast<size_t>(std::min(y * 2 + 1, sh - 1)) * sw * 4;
+                uint8_t* dst = dp + static_cast<size_t>(y) * dw * 4;
+                for (uint32_t x = 0; x < dw; x++, dst += 4) {
+                    size_t x0 = static_cast<size_t>(x * 2) * 4;
+                    size_t x1 = static_cast<size_t>(std::min(x * 2 + 1, sw - 1)) * 4;
+                    const uint8_t* p0 = r0 + x0;
+                    const uint8_t* p1 = r0 + x1;
+                    const uint8_t* p2 = r1 + x0;
+                    const uint8_t* p3 = r1 + x1;
+                    uint32_t a0 = p0[3], a1 = p1[3], a2 = p2[3], a3 = p3[3];
+                    uint32_t a_sum = a0 + a1 + a2 + a3, half = a_sum >> 1;
+                    const bool flat = a0 == a1 && a0 == a2 && a0 == a3; // (also covers a_sum == 0)
                     for (int c = 0; c < 3; c++) {
-                        dst[c] = a_sum ? static_cast<uint8_t>((q[0][c] * q[0][3] + q[1][c] * q[1][3] + q[2][c] * q[2][3] + q[3][c] * q[3][3] + a_sum / 2) / a_sum)
-                                       : static_cast<uint8_t>((uint32_t(q[0][c]) + q[1][c] + q[2][c] + q[3][c] + 2) >> 2);
+                        dst[c] = static_cast<uint8_t>(flat ? (uint32_t(p0[c]) + p1[c] + p2[c] + p3[c] + 2) >> 2
+                                                           : (p0[c] * a0 + p1[c] * a1 + p2[c] * a2 + p3[c] * a3 + half) / a_sum);
                     }
-                    dst[3] = static_cast<uint8_t>((a_sum + 2) >> 2);
+                    dst[3] = static_cast<uint8_t>((a_sum + 2) >> 2); // (a0 when flat)
                 }
             }
         }
-        src_upload = mip_buf.data();
+        src_upload = mip_scratch_.data();
     }
 
-    StagingSlice slice = staging_->alloc(fi, static_cast<VkDeviceSize>(total), 16);
+    StagingSlice slice = staging_->alloc(fi, static_cast<VkDeviceSize>(upload_bytes), 16);
     if (!slice.mapped) return false;
-    std::memcpy(slice.mapped, src_upload, total);
+    std::memcpy(slice.mapped, src_upload, upload_bytes);
 
     VkImageCreateInfo ici { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     ici.imageType = VK_IMAGE_TYPE_2D; ici.format = VK_FORMAT_R8G8B8A8_UNORM; ici.extent = { w, h, 1 };
     ici.mipLevels = mips; ici.arrayLayers = 1; ici.samples = VK_SAMPLE_COUNT_1_BIT;
-    ici.tiling = VK_IMAGE_TILING_OPTIMAL; ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | (use_gpu_mips ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u);
     VmaAllocationCreateInfo aci {}; aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     if (vmaCreateImage(ctx_->allocator(), &ici, &aci, &out.image, &out.alloc, nullptr) != VK_SUCCESS) return false;
 
@@ -428,22 +453,51 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
         out.image, { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1 } };
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &bar);
 
-    std::vector<VkBufferImageCopy> copies(mips);
-    for (uint32_t i = 0; i < mips; i++) {
-        copies[i] = { slice.offset + descs[i].off, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1 }, { 0, 0, 0 }, { descs[i].mw, descs[i].mh, 1 } };
-    }
-    vkCmdCopyBufferToImage(cmd, slice.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mips, copies.data());
+    if (use_gpu_mips) {
+        VkBufferImageCopy copy0 { slice.offset, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 }, { w, h, 1 } };
+        vkCmdCopyBufferToImage(cmd, slice.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy0);
 
-    bar.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; bar.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    bar.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; bar.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &bar);
+        // A layout barrier on one mip level, after transfer work.
+        auto mip_layout = [&](uint32_t level, VkImageLayout from, VkImageLayout to, VkAccessFlags src_access, VkAccessFlags dst_access,
+                              VkPipelineStageFlags dst_stage) {
+            VkImageMemoryBarrier mb { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, src_access, dst_access, from, to,
+                VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, out.image, { VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 1 } };
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &mb);
+        };
+        for (uint32_t i = 1; i < mips; i++) {
+            mip_layout(i - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+            VkImageBlit blit {};
+            blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 0, 1 };
+            blit.srcOffsets[1] = { static_cast<int32_t>(descs[i - 1].mw), static_cast<int32_t>(descs[i - 1].mh), 1 };
+            blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1 };
+            blit.dstOffsets[1] = { static_cast<int32_t>(descs[i].mw), static_cast<int32_t>(descs[i].mh), 1 };
+            vkCmdBlitImage(cmd, out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+            mip_layout(i - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        }
+        mip_layout(mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    } else {
+        VkBufferImageCopy copies[16] {};
+        for (uint32_t i = 0; i < mips; i++) {
+            copies[i] = { slice.offset + descs[i].off, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1 }, { 0, 0, 0 }, { descs[i].mw, descs[i].mh, 1 } };
+        }
+        vkCmdCopyBufferToImage(cmd, slice.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mips, copies);
+
+        bar.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; bar.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        bar.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; bar.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &bar);
+    }
 
     VkImageViewCreateInfo ivci { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, out.image, VK_IMAGE_VIEW_TYPE_2D,
         VK_FORMAT_R8G8B8A8_UNORM, {}, { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1 } };
     if (vkCreateImageView(ctx_->device(), &ivci, nullptr, &out.view) != VK_SUCCESS) { retire_texture(out); return false; }
 
     out.width = w; out.height = h; out.mip_levels = mips;
-    out.byte_size = static_cast<uint64_t>(total); out.last_used_frame = frame_num_;
+    out.byte_size = static_cast<uint64_t>(total_vram); out.last_used_frame = frame_num_;
     return true;
 }
 
@@ -540,7 +594,8 @@ const CachedShadowMesh* AssetCache::get_shadow_mesh(const render::ShadowVolumeCm
 
 void AssetCache::build_shadow_vertices(const CachedShadowMesh& mesh, const float light_normal[3], bool flip_winding, std::vector<ShadowVolumeVertex>& out_verts)
 {
-    std::vector<uint8_t> facing(mesh.normals.size());
+    thread_local std::vector<uint8_t> facing;
+    facing.resize(mesh.normals.size());
     for (size_t i = 0; i < mesh.normals.size(); i++) {
         float d = mesh.normals[i][0] * light_normal[0] + mesh.normals[i][1] * light_normal[1] + mesh.normals[i][2] * light_normal[2];
         facing[i] = (d < 0.0f) ? 1 : 0; // Matches mc_DrawShadow1 (FMAND VI01, 0x80)
@@ -567,7 +622,7 @@ void AssetCache::build_shadow_vertices(const CachedShadowMesh& mesh, const float
 
 const CachedTexture& AssetCache::get_texture(VkCommandBuffer cmd, uint32_t fi, const render::MaterialState& mat)
 {
-    if (!mat.decoded_tex || mat.decoded_tex->rgba.empty() || !mat.decoded_tex->width || !mat.decoded_tex->height) return white_tex_;
+    if (!mat.decoded_tex || mat.decoded_tex->empty() || !mat.decoded_tex->width || !mat.decoded_tex->height) return white_tex_;
     const auto& dec = *mat.decoded_tex;
     TextureKey key { dec.content_hash, dec.width, dec.height };
     if (auto it = textures_.find(key); it != textures_.end()) {
@@ -575,7 +630,7 @@ const CachedTexture& AssetCache::get_texture(VkCommandBuffer cmd, uint32_t fi, c
         return it->second;
     }
     CachedTexture created {};
-    if (!upload_texture_rgba8(cmd, fi, dec.rgba.data(), dec.width, dec.height, true, created)) return white_tex_;
+    if (!upload_texture_rgba8(cmd, fi, dec.pixels(), dec.width, dec.height, true, dec.rgba_shared != nullptr, created)) return white_tex_;
     created.content_hash = dec.content_hash;
     tex_vram_bytes_ += created.byte_size;
     return textures_.emplace(key, created).first->second;

@@ -331,8 +331,11 @@ void execute(Unit& u)
         break;
     case 0x30: // STROW
         std::memcpy(u.row, u.data, 16);
-        if (std::getenv("IMOQ_TRACE_STROW")) {
-            ps2_log("[vif%d] STROW %08x %08x %08x %08x (tops %x)", u.index, u.row[0], u.row[1], u.row[2], u.row[3], u.tops);
+        {
+            static const bool trace_strow = std::getenv("IMOQ_TRACE_STROW") != nullptr;
+            if (trace_strow) {
+                ps2_log("[vif%d] STROW %08x %08x %08x %08x (tops %x)", u.index, u.row[0], u.row[1], u.row[2], u.row[3], u.tops);
+            }
         }
         break;
     case 0x31: // STCOL
@@ -340,10 +343,19 @@ void execute(Unit& u)
         break;
     case 0x4a: { // MPG
         vu::Vu& vu = vu_of(u);
-        uint32_t at = imm * 8;
-        vu.micro_gen++;
-        for (size_t i = 0; i < u.data_words; i++) {
-            std::memcpy(vu.micro + ((at + i * 4) & (vu.micro_size - 1)), &u.data[i], 4);
+        uint32_t at = (imm * 8) & (vu.micro_size - 1);
+        size_t bytes = u.data_words * 4;
+        if (at + bytes <= vu.micro_size) {
+            if (std::memcmp(vu.micro + at, u.data, bytes) != 0) {
+                std::memcpy(vu.micro + at, u.data, bytes);
+                vu.micro_gen++;
+            }
+        }
+        else {
+            vu.micro_gen++;
+            for (size_t i = 0; i < u.data_words; i++) {
+                std::memcpy(vu.micro + ((at + i * 4) & (vu.micro_size - 1)), &u.data[i], 4);
+            }
         }
         break;
     }
@@ -434,7 +446,6 @@ void begin(Unit& u, uint32_t code)
         return;
     }
     u.active = true;
-    u.payload.reserve(u.need);
 }
 
 } // namespace
@@ -523,10 +534,18 @@ void vif1_after_native(const Vif1After& a)
     std::memcpy(u.row, a.row, sizeof u.row);
 }
 
+BatchScope::BatchScope()
+{
+    g_mutex.lock();
+}
+
+BatchScope::~BatchScope()
+{
+    g_mutex.unlock();
+}
+
 void feed(int unit, const uint32_t* words, size_t count, uint32_t start_pos)
 {
-    ps2::HostAllocScope host_alloc; // payload buffers belong to the host heap
-    std::lock_guard<std::recursive_mutex> lock(g_mutex);
     Unit& u = g_unit[unit & 1];
     u.index = unit & 1;
     u.pos = start_pos & 3;
@@ -552,6 +571,7 @@ void feed(int unit, const uint32_t* words, size_t count, uint32_t start_pos)
             u.data_words = n;
         }
         else {
+            u.payload.reserve(u.need);
             u.payload.insert(u.payload.end(), words + i, words + i + n);
             u.data = u.payload.data();
             u.data_words = u.payload.size();

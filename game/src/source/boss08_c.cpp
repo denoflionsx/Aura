@@ -133,6 +133,17 @@ public:
     void OnThinkDataDrain();
     void OnThinkEntryEye();
     void OnThinkWave();
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (actNum == 6 && actProccess == 1 && anm->frameNow >= 70) {
+            anmw->SetMatrix_PosRotZYX(pos, dirc);
+            worldman->SetActiveLayer(3);
+            anmw->Draw();
+            worldman->SetActiveLayer(0);
+        }
+    }
+#endif
     void OnThinkTeraLaser();
     void OnThinkSlaveAttack();
 
@@ -1808,6 +1819,8 @@ void ccBoss08Eye::Main()
 void ccBoss08Eye::Move()
 {
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
 
     if (!CheckActNum()) {
         CalcMasterCoord();
@@ -1815,12 +1828,13 @@ void ccBoss08Eye::Move()
 
     ccTransPosW2P(posP, pos);
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
     ccTransPosP2W(pos, posP);
     bodyHit.SetHitSW(bodyHitSW);
     if (bodyHitSW) {
@@ -1839,7 +1853,7 @@ void ccBoss08Eye::PreDrawAnm()
         ccDrawEnv::active->SetFogBlend(m_colorBlend, 0xFFFFFF);
         anmStatus = anm->AnimateForward();
         anm->SetMatrix_PosRotXYZ(pos, dirc);
-        m_colorBlend -= 3.3333333f;
+        m_colorBlend -= 3.3333333f * PC_DtScale();
         if (m_colorBlend < 0.0f) {
             m_colorBlend = 0.0f;
         }

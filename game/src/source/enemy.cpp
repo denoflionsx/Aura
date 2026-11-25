@@ -117,7 +117,10 @@ unsigned char ccEnemy::main()
 {
     mycon = &condition;
     if (drainCnt) {
-        drainCnt--;
+        if (PC_IsFixedTick()) {
+            drainCnt--;
+        }
+
         if (drainCnt) {
             mycon->hold = 1;
         }
@@ -149,24 +152,29 @@ unsigned char ccEnemy::main()
         return 0;
     }
 
-    routineEnemy();
-    checkEnemy();
-    if (drainFlag) {
-        saveData->AddEnemyKill(eneId);
-        saveData->SetEnemyKillArea(eneId, game->server, worldman->A, worldman->B, worldman->C);
-        clearConditionEnemy();
-        deleteCmnd(1);
-        entryDrainEnemy();
-        return 1;
+    if (PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
+        routineEnemy();
+        checkEnemy();
+        if (drainFlag) {
+            saveData->AddEnemyKill(eneId);
+            saveData->SetEnemyKillArea(eneId, game->server, worldman->A, worldman->B, worldman->C);
+            clearConditionEnemy();
+            deleteCmnd(1);
+            entryDrainEnemy();
+            return 1;
+        }
+
+        think();
+        interruptThink();
+        action();
+        condition.hold = 0;
     }
 
-    think();
-    interruptThink();
-    action();
-    condition.hold = 0;
     moveEnemy();
     animEnemy();
-    if (dispSW) {
+    // Type-3 large enemies draw themselves in exclusive(); action() clears dispSW for them on ticks only.
+    if (dispSW && !pcDrawsInExclusive()) {
         dispEnemy();
     }
 
@@ -570,7 +578,7 @@ void ccEnemy::moveEnemy()
         correctRate = 32;
     }
 
-    ss = speed;
+    ss = speed * PC_DtScale();
     ff = mdirc[2];
     for (retry = 0; retry < 6; retry++) {
         ZERO_VECTOR(mvec);
@@ -592,11 +600,17 @@ void ccEnemy::moveEnemy()
         sceVu0AddVector(lpos, lpos, pos);
         lpos[3] = 1.0f;
         mm = ccGetDirc(pos, lpos);
-        ccSetDirc(&ff, mm, correctRate);
+        {
+            PcFixedDtScope fixed;
+            ccSetDirc(&ff, mm, correctRate);
+        }
         ss *= 1.0f - 0.0005f * bParam->width;
         if (retry == 4 && bodyHit.radius > 200.0f) {
             bodyHit.radius = 200.0f;
-            ccSetDirc(&ff, mdirc[2], correctRate >> 1);
+            {
+                PcFixedDtScope fixed;
+                ccSetDirc(&ff, mdirc[2], correctRate >> 1);
+            }
             ss *= 2.0f;
             correctRate >>= 2;
         }
@@ -689,9 +703,11 @@ void ccEnemy::moveEnemy()
 
         if (!retry) {
             hitCnt = 0;
-            optFlag1 = ccRand() & 1;
+            if (PC_IsFixedTick()) {
+                optFlag1 = ccRand() & 1;
+            }
         }
-        else {
+        else if (PC_IsFixedTick()) {
             hitCnt++;
         }
 

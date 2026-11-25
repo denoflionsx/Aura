@@ -109,6 +109,9 @@ public:
     /* 0x54 */ signed short rotTarget[2];
     /* 0x60 */ sceVu0FVECTOR cp;
     /* 0x70 */ ccEvCamz zcam[2];
+#ifdef PC_PORT
+    float pcOrbitFrac; // orbit (cpCtrl 3): sub-unit turn carried between frames
+#endif
 }; /* size 0x310 */
 #ifndef PC_PORT
 typedef char check_size_ccEvCamCtrl[sizeof(ccEvCamCtrl) == 0x310 ? 1 : -1];

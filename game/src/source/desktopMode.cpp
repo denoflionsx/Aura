@@ -663,8 +663,9 @@ void Desktop_control::NewIconDraw()
     tc0 = 128;
     tc1 = tc0 + tc0;
     if (fl) {
-        IconY += 12.566371f / tp2;
-        tmpIrot += 12.566371f / tp2;
+        float dt = PC_DtScale();
+        IconY += (12.566371f / tp2) * dt;
+        tmpIrot += (12.566371f / tp2) * dt;
         if (tmpIrot > 3.1415927f) {
             tmpIrot -= 6.2831855f;
         }
@@ -680,7 +681,7 @@ void Desktop_control::NewIconDraw()
             fl = 0;
         }
     }
-    else {
+    else if (PC_IsFixedTick()) {
         TmpCou--;
         if (TmpCou == 0) {
             fl = 1;
@@ -804,7 +805,7 @@ void Desktop_control::DrawBack()
         if (200 < infoFlg) {
             if (NewMail == 1) {
                 Mailer->SetA(Mailer->InfoKanji, alpha);
-                alpha -= 5;
+                alpha -= 5 * PC_IsFixedTick();
             }
 
             if (alpha <= 0) {
@@ -814,7 +815,7 @@ void Desktop_control::DrawBack()
 
         if (infoFlg < 200 && NewMail == 1) {
             if (alpha < 128) {
-                alpha += 5;
+                alpha += 5 * PC_IsFixedTick();
                 if (alpha >= 128) {
                     alpha = 128;
                 }

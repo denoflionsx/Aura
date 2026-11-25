@@ -175,6 +175,9 @@ public:
     {
         return EndFlg;
     }
+#ifdef PC_PORT
+    virtual void RedrawThinkEff();
+#endif
 }; /* size 0x29410 */
 #ifdef __MWERKS__
 typedef char check_size_ccBoss02Slave[sizeof(ccBoss02Slave) == 0x29410 ? 1 : -1];

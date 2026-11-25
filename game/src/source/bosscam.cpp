@@ -83,6 +83,11 @@ void ccBossCam::CamMain()
         sceVu0AddVector(CamView, CamPos, TtempPos);
     }
 
+    // A quake is asked for on ticks (a boss's Think): its offset is held until the next tick, and shown at least once.
+    if (QuakeFlg && pcQuakeShown && pcQuakeTick != PC_FixedTickCount()) {
+        QuakeFlg = 0;
+    }
+
     if (QuakeFlg) {
         sceVu0AddVector(Qpos, CamPos, Quakevector);
         sceVu0AddVector(Qview, CamView, Quakevector);
@@ -92,6 +97,11 @@ void ccBossCam::CamMain()
     else {
         cameraSetPos(CamPos, 2);
         cameraSetView(CamView, 2);
+    }
+
+    if (QuakeFlg && PC_DynamicTimestepActive()) {
+        pcQuakeShown = 1;
+        return;
     }
 
     ZERO_VECTOR(Quakevector);
@@ -104,6 +114,8 @@ void ccBossCam::QuakeCam(float* vec)
     Quakevector[1] = ccRandF(vec[1]);
     Quakevector[2] = ccRandF(vec[2]);
     QuakeFlg = 1;
+    pcQuakeTick = PC_FixedTickCount();
+    pcQuakeShown = 0;
 }
 
 void ccBossCam::SetRotXLimit(float rot)
@@ -240,10 +252,11 @@ void ccBossCam::Pad_Control()
                 pow = 0.015f;
                 {
                     float powUD;
+                    float dt = PC_DtScale();
 
                     powUD = ccSys->pad[0].powR * sinf(ccSys->pad[0].dircR);
                     if (fabs(powUD) > 1.0) {
-                        powUD *= 0.00023f;
+                        powUD *= 0.00023f * dt;
                         if (CameraType == 0) {
                             ZrotCont += powUD;
                         }
@@ -259,6 +272,7 @@ void ccBossCam::Pad_Control()
                             pow += 0.08f;
                         }
 
+                        pow *= dt;
                         if (CameraType == 0) {
                             ZrotCont += pow;
                         }
@@ -274,6 +288,7 @@ void ccBossCam::Pad_Control()
                             pow += 0.08f;
                         }
 
+                        pow *= dt;
                         if (CameraType == 0) {
                             ZrotCont -= pow;
                         }
@@ -324,7 +339,7 @@ void ccBossCam::Pad_Control()
 
                     powUD = ccSys->pad[0].powR * sinf(ccSys->pad[0].dircR);
                     if (fabs(powUD) > 1.0) {
-                        powUD *= 0.00023f;
+                        powUD *= 0.00023f * PC_DtScale();
                         if (CameraType == 2) {
                             ZrotCont += powUD;
                         }
@@ -354,6 +369,7 @@ void ccBossCam::SetTransfer()
     int tr;
     sceVu0FVECTOR temp;
     int TempRan;
+    const float damp = PC_DampFactor(0.25f, PC_DtScale());
 
     switch (ResetFlg) {
     case 0:
@@ -361,7 +377,7 @@ void ccBossCam::SetTransfer()
         break;
     case 1:
         HiLen = MoveTransfer[1] - transfer[1];
-        MoveTransfer[1] -= (MoveTransfer[1] - transfer[1]) / 4.0f;
+        MoveTransfer[1] -= (MoveTransfer[1] - transfer[1]) * damp;
         if (HiLen < 8.0f) {
             MoveTransfer[1] = transfer[1];
             ResetFlg = 0;
@@ -369,7 +385,7 @@ void ccBossCam::SetTransfer()
         break;
     case 2:
         HiLen = transfer[1] + MaxRenge - MoveTransfer[1];
-        MoveTransfer[1] += (transfer[1] + MaxRenge - MoveTransfer[1]) / 4.0f;
+        MoveTransfer[1] += (transfer[1] + MaxRenge - MoveTransfer[1]) * damp;
         if (HiLen < 8.0f) {
             MoveTransfer[1] = transfer[1] + MaxRenge;
             ResetFlg = 0;
@@ -403,7 +419,7 @@ void ccBossCam::SetTransfer()
         }
         else if (MoveTransfer[1] > Range) {
             Len = MoveTransfer[1] - Range;
-            MoveTransfer[1] -= (MoveTransfer[1] - Range) / 4.0f;
+            MoveTransfer[1] -= (MoveTransfer[1] - Range) * damp;
             if (Len < 8.0f) {
                 MoveTransfer[1] = Range;
                 ResetFlg = 0;
@@ -412,7 +428,7 @@ void ccBossCam::SetTransfer()
         }
         else {
             Len = Range - MoveTransfer[1];
-            MoveTransfer[1] += (Range - MoveTransfer[1]) / 4.0f;
+            MoveTransfer[1] += (Range - MoveTransfer[1]) * damp;
             if (Len < 8.0f) {
                 MoveTransfer[1] = Range;
                 ResetFlg = 0;
@@ -453,6 +469,8 @@ ccBossCam::ccBossCam(float* pos, sceVu0FVECTOR* view)
     MaxRenge = 1000.0f;
     ExTransfer = 0.0f;
     QuakeFlg = 0;
+    pcQuakeTick = 0;
+    pcQuakeShown = 0;
     InitLock = 1;
     tempChar = plw.pw;
     RenXrotFlg = 1;
@@ -502,7 +520,7 @@ float ccBossCam::CamZRotDeg2Dad(short memDircZ, short deg)
             dv = -RemitRotMax;
         }
 
-        count++;
+        count += PC_IsFixedTick();
     }
 
     if (count > 20) {
@@ -526,7 +544,7 @@ float ccBossCam::CamZRotDeg2Dad(short memDircZ, short deg)
     }
 
     if (!InitLock && dv) {
-        deg += dv >> 2;
+        ccDampShort(deg, dv, PC_DampFactor(0.25f, PC_DtScale()));
     }
     else {
         deg = memDircZ;

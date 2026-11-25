@@ -52,7 +52,7 @@ void ccThGameOver(ccTscb* tscb)
     GOnoiz = new ccGameOverNoise;
     tscb->func = ccThGameOverDelete;
     tscb->tmng = GOnoiz;
-    for (br = 0; br < 180; br++) {
+    for (br = 0; br < 180; br += PC_IsFixedTick()) {
         tscb->Breath(1);
     }
 
@@ -68,7 +68,7 @@ void ccThGameOver(ccTscb* tscb)
         tscb->Breath(1);
     }
 
-    for (Wait = 0; Wait < 40; Wait++) {
+    for (Wait = 0; Wait < 40; Wait += PC_IsFixedTick()) {
         tscb->Breath(1);
     }
 
@@ -122,6 +122,13 @@ inline void ClearDungeonFog(DUNGEON** dungeon, int i)
 void ccGameOverNoise::NOISE()
 {
     int ran;
+
+    if (!PC_IsFixedTick()) {
+        if (noiztime > 0) {
+            noiz->Draw();
+        }
+        return;
+    }
 
     switch (NoiseAct) {
     case 0:
@@ -199,6 +206,13 @@ void ccGameOverNoise::NOISE()
 
 void ccGameOverNoise::TV()
 {
+    if (!PC_IsFixedTick()) {
+        if (S_Sw == 1) {
+            SF1->SendPacket();
+        }
+        return;
+    }
+
     switch (S_Sw) {
     case 0:
         break;

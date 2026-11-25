@@ -190,19 +190,20 @@ void ROOTTOWN05::DrawBG()
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     static float v2 = 0.0f;
 
-    v[0] += 0.01f;
-    v[1] += 0.02f;
-    v2 += 0.001f;
+    float dt = PC_DtScale();
+    v[0] += 0.01f * dt;
+    v[1] += 0.02f * dt;
+    v2 += 0.001f * dt;
     if (v[0] > 1.0f) {
-        v[0] = 0.0f;
+        v[0] = PC_WrapUV(v[0]);
     }
 
     if (v[1] > 1.0f) {
-        v[1] = 0.0f;
+        v[1] = PC_WrapUV(v[1]);
     }
 
     if (v2 > 1.0f) {
-        v2 = 0.0f;
+        v2 = PC_WrapUV(v2);
     }
 
     pos[0] = cx;
@@ -303,7 +304,7 @@ void ROOTTOWN05::DrawMap()
     PC_UiMapBegin(1);
 #endif
 
-    ccRotate(r, 0.31415927f);
+    ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
         alpha = 128;
@@ -432,7 +433,7 @@ void ROOTTOWN05::DrawMap()
             }
 
             map[1]->MakePacket(0, 1);
-            if (RT05ICONPOS[i].alpha != 128) {
+            if (PC_IsFixedTick() && RT05ICONPOS[i].alpha != 128) {
                 RT05ICONPOS[i].alpha += 4;
                 if (RT05ICONPOS[i].alpha > 128) {
                     RT05ICONPOS[i].alpha = 128;
@@ -461,9 +462,11 @@ void ROOTTOWN05::DrawMap()
                 map[1]->SetDrawPos(RT05ICONPOS[i].tmpx2, RT05ICONPOS[i].tmpy2);
                 map[1]->SetAlpha(RT05ICONPOS[i].alpha);
                 map[1]->MakePacket(0, 1);
-                RT05ICONPOS[i].alpha -= 4;
-                if (RT05ICONPOS[i].alpha < 0) {
-                    RT05ICONPOS[i].alpha = 0;
+                if (PC_IsFixedTick()) {
+                    RT05ICONPOS[i].alpha -= 4;
+                    if (RT05ICONPOS[i].alpha < 0) {
+                        RT05ICONPOS[i].alpha = 0;
+                    }
                 }
             }
             else {

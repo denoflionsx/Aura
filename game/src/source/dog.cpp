@@ -195,7 +195,7 @@ unsigned char ccDog::main()
                 actProcess++;
             }
 
-            actCnt++;
+            actCnt += PC_IsFixedTick();
             break;
         case 2:
             switch (actChange) {
@@ -226,7 +226,7 @@ unsigned char ccDog::main()
         sceVu0AddVector(posP, posP, bodyHit.offset);
         sceVu0CopyVector(bodyHit.pos, pos);
         bodyHitFlag = 1;
-        bodyHitCnt++;
+        bodyHitCnt += PC_IsFixedTick();
     }
     else {
         bodyHitFlag = 0;
@@ -269,13 +269,14 @@ void ccDog::move()
                 }
             }
 
+            float dt = PC_DtScale();
             if (actNum == 4) {
-                pos[0] += 1.5f * sinf(deg);
-                pos[1] -= 1.5f * cosf(deg);
+                pos[0] += 1.5f * dt * sinf(deg);
+                pos[1] -= 1.5f * dt * cosf(deg);
             }
             else {
-                pos[0] += 12.0f * sinf(deg);
-                pos[1] -= 12.0f * cosf(deg);
+                pos[0] += 12.0f * dt * sinf(deg);
+                pos[1] -= 12.0f * dt * cosf(deg);
             }
         }
         else {
@@ -323,6 +324,10 @@ void ccDog::move()
     ccTransPosW2M(tp, pos);
     pos[2] = ccLandHitCheck(tp, 0x20000002);
     hitAttribute = checkHitResultAttlibute();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (posCnt == 120) {
         ds = pos[0] - oldPos[0];
         if (ds > 50.0f || ds < -50.0f) {

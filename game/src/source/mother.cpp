@@ -340,7 +340,7 @@ void ccGame::SetInBattle(int n)
             inBattle = n;
         }
     }
-    else {
+    else if (PC_IsFixedTick()) {
         inBattleCnt--;
     }
 }
@@ -375,11 +375,15 @@ static inline void AddTotal(int v, ccGame* g)
 void ccAddPlayTime()
 {
     if (game && !game->gameCntStop) {
-        AddCnt(ccSys->GetFrameRate(), game, 0);
-        AddCnt(ccSys->GetFrameRate(), game, 1);
-        AddCnt(ccSys->GetFrameRate(), game, 2);
-        AddTotal(ccSys->GetFrameRate(), game);
-        saveData->playTime += ccSys->GetFrameRate();
+        int vticks = PC_VBlankTicks();
+        if (vticks <= 0) {
+            return;
+        }
+        AddCnt(vticks, game, 0);
+        AddCnt(vticks, game, 1);
+        AddCnt(vticks, game, 2);
+        AddTotal(vticks, game);
+        saveData->playTime += vticks;
         if (saveData->playTime > 215999940) {
             saveData->playTime = 215999940;
         }

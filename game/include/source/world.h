@@ -53,6 +53,10 @@ public:
     /* 0x04 */ int y;
     /* 0x08 */ int speedX;
     /* 0x0C */ int speedY;
+#ifdef PC_PORT
+    float remX;
+    float remY;
+#endif
 }; /* size 0x10 */
 #ifndef PC_PORT
 typedef char check_size_SMOKE2D[sizeof(SMOKE2D) == 0x10 ? 1 : -1];

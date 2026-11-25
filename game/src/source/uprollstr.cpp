@@ -28,6 +28,9 @@ ccUprollStr::ccUprollStr()
         line[i].lx = 0;
         line[i].ly = 0;
         line[i].addly = 0;
+        line[i].lyF = 0.0f;
+        line[i].addlyF = 0.0f;
+        line[i].alphaCntF = 0.0f;
         line[i].sx = 1.0f;
         line[i].sy = 1.0f;
     }
@@ -78,9 +81,13 @@ void ccUprollStr::AddStr(const char* str, int fontColor, int fontType, float _sx
     newl->sy = _sy;
     if (oldl->ly < v + 16) {
         oldl->addly = v + 16 - oldl->ly;
+        oldl->addlyF = (float)oldl->addly;
     }
 
     newl->addly = 0x120;
+    newl->lyF = 0.0f;
+    newl->addlyF = (float)newl->addly;
+    newl->alphaCntF = 24.0f;
 }
 
 inline float FontHeightF(ccSprite* f)
@@ -135,6 +142,34 @@ void ccUprollStr::Ctrl()
         ly = 0;
         displine = 0;
         for (i = 0; i < lnum; i++) {
+            if (PC_DynamicTimestepActive()) {
+                float dt = PC_DtScale();
+                if (now->addlyF > 0.0f) {
+                    float ydf = now->addlyF * PC_DampFactor(0.25f, dt);
+                    if (ydf < 0.01f || now->addlyF - ydf < 0.5f) {
+                        ydf = now->addlyF;
+                    }
+                    now->lyF += ydf;
+                    now->addlyF -= ydf;
+                    now->ly = (signed short)now->lyF;
+                    now->addly = (signed short)now->addlyF;
+                }
+                ly += now->ly;
+                now->alphaCntF -= dt;
+                now->alphaCnt = (int)now->alphaCntF;
+                if (now->alphaCntF < -8.0f) {
+                    alpha = 0;
+                }
+                else if (now->alphaCntF < 0.0f) {
+                    alpha = (int)((now->alphaCntF + 8.0f) * 16.0f);
+                    displine = i + 1;
+                }
+                else {
+                    alpha = 0x80;
+                    displine = i + 1;
+                }
+            }
+            else {
             yd = now->addly;
             if (yd) {
                 yd >>= 2;
@@ -148,6 +183,10 @@ void ccUprollStr::Ctrl()
 
             ly += now->ly;
             now->alphaCnt--;
+            // Keep the float mirrors level so a switch to dynamic picks up here.
+            now->lyF = (float)now->ly;
+            now->addlyF = (float)now->addly;
+            now->alphaCntF = (float)now->alphaCnt;
             if (now->alphaCnt < -8) {
                 alpha = 0;
             }
@@ -158,6 +197,7 @@ void ccUprollStr::Ctrl()
             else {
                 alpha = 0x80;
                 displine = i + 1;
+            }
             }
 
             if (ly > 0xA00) {

@@ -298,19 +298,20 @@ void ROOTTOWN02::DrawBG()
     ccDummyPosChunk* dmy;
     static float v2 = 0.0f;
 
-    v[0] += 0.01f;
-    v[1] += 0.02f;
-    v2 += 0.001f;
+    float dt = PC_DtScale();
+    v[0] += 0.01f * dt;
+    v[1] += 0.02f * dt;
+    v2 += 0.001f * dt;
     if (v[0] > 1.0f) {
-        v[0] = 0.0f;
+        v[0] = PC_WrapUV(v[0]);
     }
 
     if (v[1] > 1.0f) {
-        v[1] = 0.0f;
+        v[1] = PC_WrapUV(v[1]);
     }
 
     if (v2 > 1.0f) {
-        v2 = 0.0f;
+        v2 = PC_WrapUV(v2);
     }
 
     mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sr2clo_1", 0);
@@ -455,7 +456,7 @@ void ROOTTOWN02::DrawMap()
     PC_UiMapBegin(1);
 #endif
 
-    ccRotate(r, 0.31415927f);
+    ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
         alpha = 128;
@@ -576,7 +577,7 @@ void ROOTTOWN02::DrawMap()
             }
 
             map[1]->MakePacket(0, 1);
-            if (RT02ICONPOS[i].alpha != 128) {
+            if (PC_IsFixedTick() && RT02ICONPOS[i].alpha != 128) {
                 RT02ICONPOS[i].alpha += 4;
                 if (RT02ICONPOS[i].alpha > 128) {
                     RT02ICONPOS[i].alpha = 128;
@@ -605,9 +606,11 @@ void ROOTTOWN02::DrawMap()
                 map[1]->SetDrawPos(RT02ICONPOS[i].tmpx2, RT02ICONPOS[i].tmpy2);
                 map[1]->SetAlpha(RT02ICONPOS[i].alpha);
                 map[1]->MakePacket(0, 1);
-                RT02ICONPOS[i].alpha -= 4;
-                if (RT02ICONPOS[i].alpha < 0) {
-                    RT02ICONPOS[i].alpha = 0;
+                if (PC_IsFixedTick()) {
+                    RT02ICONPOS[i].alpha -= 4;
+                    if (RT02ICONPOS[i].alpha < 0) {
+                        RT02ICONPOS[i].alpha = 0;
+                    }
                 }
             }
             else {
@@ -684,9 +687,9 @@ void ROOTTOWN02::Draw()
     waterAnm[0]->AnimateForward();
     waterAnm[0]->Draw();
     worldman->objLayer->MakePacketDrawBuffTrans(texChunk);
-    u += 0.005f;
+    u += 0.005f * PC_DtScale();
     if (u >= 1.0f) {
-        u = 0.0f;
+        u = PC_WrapUV(u);
     }
 
     DrawBG();

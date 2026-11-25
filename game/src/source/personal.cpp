@@ -6141,6 +6141,7 @@ void ccThAISystem(void* data)
     tsm->name = "AI_SYSTEM";
     tsm->func = ccThAISystemDelete;
     tsm->tmng = 0;
+    tsm->mask |= CC_TH_FIXED;
     ccAISys = new ccAISystem;
     for (;;) {
         tsm->Breath(1);

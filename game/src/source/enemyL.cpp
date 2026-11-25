@@ -64,6 +64,12 @@ public:
     void dispELG();
     void exclELG();
     void note(ccAnmNote* note);
+#ifdef PC_PORT
+    unsigned char pcDrawsInExclusive()
+    {
+        return eneType == 3; // dispELG, from exclusive()
+    }
+#endif
 }; /* size 0x3b0 */
 #ifdef __MWERKS__
 typedef char check_size_ccEnemyL[sizeof(ccEnemyL) == 0x3b0 ? 1 : -1];
@@ -1433,7 +1439,8 @@ void ccEnemyL::dispELG()
 
 void ccEnemyL::exclELG()
 {
-    if (dispSW) {
+    if (PC_IsFixedTick() && dispSW) {
+        PcFixedDtScope fixed;
         setExtendSkill();
         switch (elgType) {
         case 0:

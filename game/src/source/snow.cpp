@@ -291,13 +291,22 @@ SNOW::~SNOW()
     delete eff;
 }
 
+// v0 += v1 * s
+static inline void PcAddScaledVector(sceVu0FVECTOR v0, sceVu0FVECTOR v1, float s)
+{
+    sceVu0FVECTOR t;
+
+    sceVu0ScaleVector(t, v1, s);
+    sceVu0AddVector(v0, v0, t);
+}
+
 void SNOW::Move()
 {
     int rd;
     float r;
     sceVu0FVECTOR lp;
 
-    sceVu0AddVector(pos, pos, direc);
+    PcAddScaledVector(pos, direc, PC_DtScale());
     pos[3] = 1.0f;
     if (type != 3) {
         ccTransPosW2P(lp, pos);
@@ -341,7 +350,7 @@ void SNOW::Move()
             }
         }
     }
-    else {
+    else if (PC_IsFixedTick()) {
         life--;
         cnt--;
         if (cnt == 0) {
@@ -513,21 +522,29 @@ void CLOUD::Move()
 {
     sceVu0FVECTOR lp;
     float l;
+    float dt = PC_DtScale();
 
-    patNum++;
-    if (patNum == eff->patNum) {
-        patNum = 0;
+    if (PC_IsFixedTick()) {
+        patNum++;
+        if (patNum == eff->patNum) {
+            patNum = 0;
+        }
     }
 
-    rot += rotSpeed;
-    if (rot == 360.0f) {
+    rot += rotSpeed * dt;
+    if (PC_DynamicTimestepActive()) {
+        if (rot >= 360.0f) {
+            rot -= 360.0f;
+        }
+    }
+    else if (rot == 360.0f) { // classic: only on exactly 360, as retail
         rot = 0.0f;
     }
 
     eff->rotate = CloudRad(rot);
     switch (type) {
     case 0:
-        pos[0] += speed;
+        pos[0] += speed * dt;
         ccTransPosW2P(lp, pos);
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l > 5000.0f) {
@@ -535,14 +552,14 @@ void CLOUD::Move()
         }
         break;
     case 1:
-        pos[1] -= speed;
+        pos[1] -= speed * dt;
         if (pos[1] < -25000.0f) {
             SetPos();
         }
         break;
     case 2:
-        pos[0] -= speed;
-        pos[1] -= speed;
+        pos[0] -= speed * dt;
+        pos[1] -= speed * dt;
         ccTransPosW2P(lp, pos);
         ccTransPosP2W(pos, lp);
         l = worldman->GetHeight(pos[0], pos[1]);
@@ -552,7 +569,7 @@ void CLOUD::Move()
         }
         break;
     case 3:
-        pos[0] += speed;
+        pos[0] += speed * dt;
         ccTransPosW2P(lp, pos);
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l > 3000.0f) {
@@ -638,15 +655,17 @@ void LEAF::Draw()
     sceVu0RotMatrixZ(s->local_world, s->local_world, roll);
     sceVu0RotMatrixX(s->local_world, s->local_world, pitch);
     sceVu0TransMatrix(s->local_world, s->local_world, p);
-    roll += rollspeed;
-    cnt--;
-    if (cnt == 0) {
-        cnt = fieldrand(20) + 10;
-        if (roll < 0.0f) {
-            rollspeed = 0.05f;
-        }
-        else {
-            rollspeed = -0.05f;
+    roll += rollspeed * PC_DtScale();
+    if (PC_IsFixedTick()) {
+        cnt--;
+        if (cnt == 0) {
+            cnt = fieldrand(20) + 10;
+            if (roll < 0.0f) {
+                rollspeed = 0.05f;
+            }
+            else {
+                rollspeed = -0.05f;
+            }
         }
     }
 
@@ -664,7 +683,7 @@ void LEAF::Draw()
 
 void LEAF::Move()
 {
-    sceVu0AddVector(pos, pos, direc);
+    PcAddScaledVector(pos, direc, PC_DtScale());
     pos[3] = 1.0f;
     if (pos[2] < 300.0f) {
         calcLeafPos(pos, direc, range, speed);

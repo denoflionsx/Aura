@@ -12,6 +12,7 @@
 #include "ps2/ps2.h"
 #include "ps2/status.h"
 #include "ps2/vu.h"
+#include "include/pc_timestep.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
@@ -128,7 +129,8 @@ void apply_dpi_and_scale()
 
 struct Snapshot {
     Clock::time_point t;
-    uint64_t game_frames, ee_dma_wait_ns, ee_vsync_wait_ns, dma_busy_ns, raster_busy_ns;
+    uint64_t game_frames, host_frames, ee_dma_wait_ns, ee_vsync_wait_ns, dma_busy_ns, raster_busy_ns;
+    float frame_ms;
 };
 struct Rates {
     double secs = 0, host_fps = 0, game_fps = 0, frame_ms_avg = 0, frame_ms_max = 0;
@@ -145,21 +147,27 @@ Rates g_rates;
 
 void push_hist(std::deque<float>& d, float v) { d.push_back(v); if (d.size() > kHistory) d.pop_front(); }
 
-Snapshot take()
+Snapshot take(float frame_ms)
 {
     const auto& c = ps2::perf::counters();
     auto r = [](const std::atomic<uint64_t>& a) { return a.load(std::memory_order_relaxed); };
-    return { Clock::now(), r(c.game_frames), r(c.ee_dma_wait_ns), r(c.ee_vsync_wait_ns), r(c.dma_busy_ns), r(c.raster_busy_ns) };
+    return { Clock::now(), r(c.game_frames), static_cast<uint64_t>(g_host_frame),
+        r(c.ee_dma_wait_ns), r(c.ee_vsync_wait_ns), r(c.dma_busy_ns), r(c.raster_busy_ns), frame_ms };
 }
 
-Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& frame_ms)
+Rates compute(const std::deque<Snapshot>& hist)
 {
     Rates r;
+    if (hist.size() < 2) return r;
+    const Snapshot& a = hist.front();
+    const Snapshot& b = hist.back();
     r.secs = std::chrono::duration<double>(b.t - a.t).count();
     if (r.secs <= 0) return r;
     double games = static_cast<double>(b.game_frames - a.game_frames), per = games > 0 ? 1.0 / games : 0.0;
+    double hosts = static_cast<double>(b.host_frames - a.host_frames);
     auto ms = [](uint64_t ns) { return ns / 1e6; };
     r.game_fps = games / r.secs;
+    r.host_fps = hosts / r.secs;
     r.ee_dma_wait_ms = ms(b.ee_dma_wait_ns - a.ee_dma_wait_ns) * per;
     r.ee_vsync_wait_ms = ms(b.ee_vsync_wait_ns - a.ee_vsync_wait_ns) * per;
     r.dma_busy_ms = ms(b.dma_busy_ns - a.dma_busy_ns) * per;
@@ -170,12 +178,11 @@ Rates compute(const Snapshot& a, const Snapshot& b, const std::deque<float>& fra
     r.cpu_raster = !g_vk;
 #endif
     double total = 0; int n = 0;
-    for (auto it = frame_ms.rbegin(); it != frame_ms.rend() && total < r.secs * 1000.0; ++it, ++n) {
-        total += *it;
-        r.frame_ms_max = std::max<double>(r.frame_ms_max, *it);
+    for (size_t i = 1; i < hist.size(); ++i, ++n) {
+        total += hist[i].frame_ms;
+        r.frame_ms_max = std::max<double>(r.frame_ms_max, hist[i].frame_ms);
     }
     r.frame_ms_avg = n ? total / n : 0;
-    r.host_fps = total > 0 ? n * 1000.0 / total : 0;
     return r;
 }
 
@@ -188,6 +195,7 @@ std::string report(const Rates& r)
 #ifdef IMOQ_VULKAN
     if (g_vk && g_vk->valid()) {
         auto st = g_vk->stats();
+        auto mem = g_vk->memory_telemetry();
         std::snprintf(buf + n, sizeof(buf) - n,
             "Vulkan GPU: %s | Render %ux%u (%dx MSAA) -> Swapchain %ux%u\n"
             "Draws: %u (static %u, skinned %u, shadows %u, UI %u) | Cache: %zu static, %zu skinned, %zu tex\n"
@@ -195,8 +203,8 @@ std::string report(const Rates& r)
             st.gpu_name.c_str(), st.render_w, st.render_h, st.msaa_samples, st.swap_w, st.swap_h,
             st.draw_calls, st.static_draws, st.skinned_draws, st.shadow_draws, st.ui_draws,
             st.cached_static_meshes, st.cached_skinned_meshes, st.cached_textures,
-            st.mem.device_used_bytes / (1024.0 * 1024.0), st.mem.device_budget_bytes / (1024.0 * 1024.0),
-            st.mem.vma_allocated_bytes / (1024.0 * 1024.0));
+            mem.device_used_bytes / (1024.0 * 1024.0), mem.device_budget_bytes / (1024.0 * 1024.0),
+            mem.vma_allocated_bytes / (1024.0 * 1024.0));
     }
 #endif
     return buf;
@@ -410,12 +418,18 @@ void draw_graphics_window()
     enum_combo("Shadows", s.shadow_mode, sm_names, 4);
     changed |= ImGui::Checkbox("Classic PS2 Anti-Flicker (1-scanline blend)", &s.ps2_anti_flicker);
 
-    ImGui::SeparatorText("Framerate & Interpolation");
-    changed |= ImGui::Checkbox("Smooth High-FPS Interpolation (Crack-Free)", &s.interpolation);
+    ImGui::SeparatorText("Framerate & Timestep");
+    if (ImGui::Checkbox("Dynamic Timestep", &s.dynamic_timestep)) {
+        if (s.dynamic_timestep) s.interpolation = false;
+        changed = true;
+    }
+    ImGui::BeginDisabled(s.dynamic_timestep);
+    changed |= ImGui::Checkbox("Smooth High-FPS Interpolation (Classic Timestep Only)", &s.interpolation);
+    ImGui::EndDisabled();
     changed |= ImGui::Checkbox("VSync (Caps GPU Usage to Refresh Rate)", &s.vsync);
     {
         static const int caps[] = { 0, 30, 60, 120, 144, 240 };
-        static const char* cap_names[] = { "Display Refresh / Uncapped", "30 FPS (Classic)", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
+        static const char* cap_names[] = { "Uncapped", "30 FPS (Classic)", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
         int idx = 0; for (int i = 0; i < 6; i++) if (s.fps_cap == caps[i]) idx = i;
         if (ImGui::Combo("FPS Cap", &idx, cap_names, 6)) { s.fps_cap = caps[idx]; changed = true; }
     }
@@ -502,19 +516,31 @@ void draw_perf(const Rates& r)
     std::snprintf(text, sizeof(text), "avg %.1f ms, max %.1f ms", r.frame_ms_avg, r.frame_ms_max);
     plot("Frame ms", g_frame_ms, 0.0f, 50.0f, text);
     std::snprintf(text, sizeof(text), "%.1f fps", r.game_fps);
-    plot("Game fps", g_game_fps, 0.0f, 65.0f, text);
+    float fps_hi = 65.0f;
+    for (float v : g_game_fps) fps_hi = std::max(fps_hi, v * 1.15f);
+    plot("Game fps", g_game_fps, 0.0f, fps_hi, text);
+    if (PC_DynamicTimestepActive()) {
+        ImGui::TextDisabled("Timestep: Dynamic (dtScale=%.3f, fixedTicks=%d)", PC_DtScale(), PC_FixedTicks());
+    }
 
 #ifdef IMOQ_VULKAN
     if (g_vk && g_vk->valid() && ImGui::CollapsingHeader("Native Vulkan Renderer", ImGuiTreeNodeFlags_DefaultOpen)) {
         auto st = g_vk->stats();
+        static vk::MemoryTelemetry cached_mem {};
+        static Clock::time_point last_mem_t {};
+        auto now = Clock::now();
+        if (now - last_mem_t >= std::chrono::milliseconds(500)) {
+            cached_mem = g_vk->memory_telemetry();
+            last_mem_t = now;
+        }
         ImGui::Text("GPU: %s", st.gpu_name.c_str());
         ImGui::BulletText("Resolution: %ux%u (%dx MSAA) -> Swapchain %ux%u", st.render_w, st.render_h, st.msaa_samples, st.swap_w, st.swap_h);
         ImGui::BulletText("Draws: %u (static %u, skinned %u, shadows %u, UI %u)", st.draw_calls, st.static_draws, st.skinned_draws, st.shadow_draws, st.ui_draws);
         ImGui::BulletText("GPU Cache: %zu static, %zu skinned, %zu textures (%.1f MiB)",
             st.cached_static_meshes, st.cached_skinned_meshes, st.cached_textures, st.tex_vram_bytes / (1024.0 * 1024.0));
         ImGui::BulletText("VRAM Usage: %.1f MiB / %.1f MiB budget (VMA %.1f MiB, %u allocs)",
-            st.mem.device_used_bytes / (1024.0 * 1024.0), st.mem.device_budget_bytes / (1024.0 * 1024.0),
-            st.mem.vma_allocated_bytes / (1024.0 * 1024.0), st.mem.vma_allocation_count);
+            cached_mem.device_used_bytes / (1024.0 * 1024.0), cached_mem.device_budget_bytes / (1024.0 * 1024.0),
+            cached_mem.vma_allocated_bytes / (1024.0 * 1024.0), cached_mem.vma_allocation_count);
     }
 #endif
     if (ImGui::CollapsingHeader("Threads")) {
@@ -953,14 +979,23 @@ void frame()
 {
     if (!g_ready) return;
     ps2::perf::g_count_pixels.store(g_visible && g_rates.cpu_raster, std::memory_order_relaxed);
-    Clock::time_point now = Clock::now();
-    push_hist(g_frame_ms, std::chrono::duration<float, std::milli>(now - g_last_frame).count());
-    g_last_frame = now;
-    g_window_hist.push_back(take());
-    while (g_window_hist.size() > 2 && std::chrono::duration<double>(g_window_hist.back().t - g_window_hist[1].t).count() >= 1.0)
-        g_window_hist.pop_front();
-    g_rates = compute(g_window_hist.front(), g_window_hist.back(), g_frame_ms);
-    push_hist(g_game_fps, static_cast<float>(g_rates.game_fps));
+    static bool sampled = false;
+    if (g_visible && !sampled) { // (reopened: no sample spanning the time hidden)
+        g_last_frame = Clock::now();
+        g_window_hist.clear();
+    }
+    sampled = g_visible;
+    if (g_visible) {
+        Clock::time_point now = Clock::now();
+        float fm = std::chrono::duration<float, std::milli>(now - g_last_frame).count();
+        push_hist(g_frame_ms, fm);
+        g_last_frame = now;
+        g_window_hist.push_back(take(fm));
+        while (g_window_hist.size() > 2 && std::chrono::duration<double>(g_window_hist.back().t - g_window_hist[1].t).count() >= 1.0)
+            g_window_hist.pop_front();
+        g_rates = compute(g_window_hist);
+        push_hist(g_game_fps, static_cast<float>(g_rates.game_fps));
+    }
 
     CoopLabel coop = coop_label();
     bool hud_edit = settings::get().hud_edit_mode;

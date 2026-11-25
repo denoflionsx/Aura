@@ -4,21 +4,31 @@
 #include "render/scene_ir.h"
 
 #include <unordered_map>
-#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace render {
 
 struct InterpContext {
     float alpha = 1.0f;
     bool enabled = false;
-    std::unordered_map<uint64_t, Mat4> camera_vp;
-    std::unordered_set<uint64_t> cut_cameras;
+    std::vector<std::pair<uint64_t, Mat4>> camera_vp;
+    std::vector<uint64_t> cut_cameras;
     std::unordered_map<uint64_t, const StaticMeshCmd*> prev_static;
     std::unordered_map<uint64_t, const SkinnedMeshCmd*> prev_skinned;
     std::unordered_map<uint64_t, const ShadowVolumeCmd*> prev_shadow;
     const RenderFrame* prev_frame = nullptr;
 
-    bool is_camera_cut(uint64_t id) const { return cut_cameras.count(id) != 0; }
+    const Mat4* find_camera_vp(uint64_t id) const
+    {
+        for (const auto& [k, m] : camera_vp) if (k == id) return &m;
+        return nullptr;
+    }
+    bool is_camera_cut(uint64_t id) const
+    {
+        for (uint64_t c : cut_cameras) if (c == id) return true;
+        return false;
+    }
 };
 
 void build_interp_context(const RenderFrame* prev, const RenderFrame& curr, float alpha, bool enable_interp, InterpContext& out);

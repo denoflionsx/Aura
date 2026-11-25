@@ -200,15 +200,17 @@ void ccThToppageCtrl::Main()
 void ccThToppageCtrl::_Enter()
 {
     int anmEnd;
+    unsigned int prevCnt;
     unsigned int cnt;
 
+    prevCnt = m_anmEnter->frameNow;
     anmEnd = m_anmEnter->AnimateForward();
     m_anmEnter->Draw();
     cnt = m_anmEnter->frameNow;
-    if (cnt == 1) {
+    if (cnt == 1 && prevCnt != 1) {
         ccSeOn(9);
     }
-    else if (cnt == 60) {
+    else if (cnt == 60 && prevCnt != 60) {
         ccSeOn(10);
     }
     else if (anmEnd || (ccSys->pad[0].push & saveData->assignPADcancel)) {
@@ -291,7 +293,7 @@ void ccThToppageCtrl::_Exit()
         m_anmNew->Draw();
     }
 
-    if (m_actCount++ >= 30) {
+    if (PC_IsFixedTick() && m_actCount++ >= 30) {
         switch (m_cmd) {
         case 0:
             game->ChangeRequest(5, 8);
@@ -339,7 +341,7 @@ unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
         g_TP_pushFlag = 0;
         return 0;
     }
-    else if (ccSys->pad[0].repeat & key) {
+    else if ((ccSys->pad[0].repeat & key) && PC_IsFixedTick()) {
         g_TP_pushCntr++;
         if (g_TP_pushCntr == interval) {
             g_TP_pushCntr = 0;

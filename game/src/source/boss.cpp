@@ -171,7 +171,7 @@ void ccBossAfterImageEx::Init(ccAnm* l_anm, float* p, float* d, ENTRYAFTERIMAGE_
         anm->AnimateForward();
     }
     else {
-        anmEnd = anm->_AnimateFrame(l_anm->frameNow << 8);
+        anmEnd = anm->_AnimateFrame((l_anm->frameNow << 8) + l_anm->frameCnt);
         if (anmEnd) {
             anm->SetAnm(l_anm->anmChunk, 0);
             anm->_AnimateFrame((l_anm->anmChunk->frameMax - 1) << 8);
@@ -244,13 +244,14 @@ int ccBossAfterImageEx::Draw()
     scaleTime = eai->scaleTime;
     sceVu0CopyVector(ss, eai->ss);
     sceVu0CopyVector(es, eai->es);
-    maxFrame -= 1.0f;
+    float dt = PC_DtScale();
+    maxFrame -= dt;
     if (maxFrame <= 0.0f) {
         maxFrame = 0.0f;
     }
 
     if (colorSpd != 0.0f) {
-        colorAlpha += colorSpd;
+        colorAlpha += colorSpd * dt;
         if (colorAlpha < 0.0f) {
             colorAlpha = 0.0f;
         }
@@ -260,7 +261,7 @@ int ccBossAfterImageEx::Draw()
         }
     }
 
-    transparency += transSpd;
+    transparency += transSpd * dt;
     if (transparency <= 0.0f) {
         transparency = 0.0f;
         m_bDrawing = 0;
@@ -273,7 +274,7 @@ int ccBossAfterImageEx::Draw()
 
     if (scaleTime > 0.0f) {
         sceVu0SubVector(sv, es, ss);
-        sceVu0ScaleVector(sv, sv, 1.0f / scaleTime);
+        sceVu0ScaleVector(sv, sv, dt / scaleTime);
         sceVu0CopyVector(s, m_scale);
         sceVu0AddVector(s, s, sv);
         for (i = 0; i < 3; i++) {
@@ -316,6 +317,11 @@ ccBoss::ccBoss()
     int i;
 
     ClearVector(targetPos);
+#ifdef PC_PORT
+    pcThinkParts = 0;
+    pcThinkPartsCf = 0;
+    pcThinkPartsTick = pcThinkDrawTick = 0xFFFFFFFFu;
+#endif
     moveSpd = 0.0f;
     moveVector[0] = 0.0f;
     moveVector[1] = 0.0f;
@@ -392,49 +398,55 @@ void ccBoss::Main()
     int i;
 
     if (!exit) {
-        CalcReal(0);
-        CalcTargetInfo();
-        ccTransPosW2P(centerPosP, centerPos);
-        centerDist = ccGetDist(posP, centerPosP);
-        centerDirc = ccGetDirc(posP, centerPosP);
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcReal(0);
+            CalcTargetInfo();
+            ccTransPosW2P(centerPosP, centerPos);
+            centerDist = ccGetDist(posP, centerPosP);
+            centerDirc = ccGetDirc(posP, centerPosP);
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
-        }
-        else {
-            stopCount = 0;
-        }
+            Think();
+            Action();
+            if (lockPlayer) {
+                for (i = 0; i < 3; i++) {
+                    ch = ccPartyManager.GetMemberChar(i);
+                    if (ccCheckTarget(ch)) {
+                        ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+                    }
+                }
 
-        Think();
-        Action();
-        if (lockPlayer) {
-            for (i = 0; i < 3; i++) {
-                ch = ccPartyManager.GetMemberChar(i);
-                if (ccCheckTarget(ch)) {
-                    ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+                if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
+                    ccMenu->SetMenuForbid(1);
+                    if (bReserveForbidChatExcept) {
+                        ccMenu->forbidChatExcept = 1;
+                    }
+
+                    bReserveForbidMenu = 0;
+                    bReserveForbidChatExcept = 0;
                 }
             }
-
-            if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
-                ccMenu->SetMenuForbid(1);
-                if (bReserveForbidChatExcept) {
-                    ccMenu->forbidChatExcept = 1;
-                }
-
+            else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
+                ccMenu->forbid = 0;
+                ccMenu->forbidChatExcept = 0;
                 bReserveForbidMenu = 0;
                 bReserveForbidChatExcept = 0;
             }
         }
-        else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
-            ccMenu->forbid = 0;
-            ccMenu->forbidChatExcept = 0;
-            bReserveForbidMenu = 0;
-            bReserveForbidChatExcept = 0;
+        else {
+            PcRedrawThink();
         }
 
         Move();
@@ -453,22 +465,27 @@ void ccBoss::Main()
         }
 
         Slave();
-        condition.hold = 0;
+        if (PC_IsFixedTick()) {
+            condition.hold = 0;
+        }
     }
 }
 
 void ccBoss::Move()
 {
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
 
     ccTransPosW2P(posP, pos);
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
     ccTransPosP2W(pos, posP);
     bodyHit.SetHitSW(bodyHitSW);
     if (bodyHitSW) {
@@ -815,10 +832,12 @@ void ccBoss::Draw()
         ccDrawEnv::active->SetFogBlend(affectColorRate, affectColor);
     }
     else if (affectColorRate) {
-        affectColorRate += affectColorCnt;
-        if (affectColorRate <= 0) {
-            affectColorRate = 0;
-            affectColor = 0;
+        if (PC_IsFixedTick()) {
+            affectColorRate += affectColorCnt;
+            if (affectColorRate <= 0) {
+                affectColorRate = 0;
+                affectColor = 0;
+            }
         }
 
         ccDrawEnv::active->SetFogBlend(affectColorRate, affectColor);
@@ -849,14 +868,16 @@ void ccBoss::Draw()
         }
 
         if (conditionColor) {
-            conditionColorRate += conditionColorCnt;
-            if (conditionColorRate >= 60) {
-                conditionColorRate = 60;
-                conditionColorCnt = -2;
-            }
-            else if (conditionColorRate <= 0) {
-                conditionColorRate = 0;
-                conditionColorCnt = 12;
+            if (PC_IsFixedTick()) {
+                conditionColorRate += conditionColorCnt;
+                if (conditionColorRate >= 60) {
+                    conditionColorRate = 60;
+                    conditionColorCnt = -2;
+                }
+                else if (conditionColorRate <= 0) {
+                    conditionColorRate = 0;
+                    conditionColorCnt = 12;
+                }
             }
 
             ccDrawEnv::active->SetFogBlend(conditionColorRate, conditionColor);
@@ -908,6 +929,16 @@ void ccBoss::Draw()
     ccDrawEnv::active->ResetFogBlend();
     worldman->SetActiveLayer(0);
 }
+
+#ifdef PC_PORT
+void ccBoss::PcRedrawThink()
+{
+    RedrawThinkEff();
+    if (pcThinkParts && pcThinkPartsTick == PC_FixedTickCount()) {
+        DrawParts(pcThinkParts, pcThinkPartsCf);
+    }
+}
+#endif
 
 void ccBoss::DrawParts(ccAnm* pa, int cf)
 {

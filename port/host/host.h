@@ -65,6 +65,9 @@ bool picture_window_rect(float* x, float* y, float* w, float* h);
 // picture (fractions), as SDL events, so the overlay's ImGui sees a click. Headless: nothing.
 void test_mouse(float x, float y, bool down);
 
+// Current display refresh rate in Hz (60.0f headless or unknown).
+float display_hz();
+
 // Platform name for logs.
 const char* name();
 

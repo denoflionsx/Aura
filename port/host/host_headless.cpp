@@ -254,6 +254,11 @@ bool picture_window_rect(float*, float*, float*, float*)
     return false;
 }
 
+float display_hz()
+{
+    return 60.0f;
+}
+
 const char* name()
 {
 #ifdef IMOQ_VULKAN

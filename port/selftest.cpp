@@ -6,6 +6,8 @@
 #include "ps2/game_hooks.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/timestep.h"
+#include "pc_timestep.h"
 #include "pc_vk_render.h"
 
 #include "eekernel.h"
@@ -117,6 +119,102 @@ void test_cdvd()
     ps2_log("[selftest] SYSTEM.CNF:\n%s", buf);
 }
 
+void test_timestep()
+{
+    // First-frame priming (!has_prev) starts cleanly at 1 nominal tick.
+    {
+        ps2::TimestepState st;
+        ps2::timestep_step(st, 0.0, 2, true);
+        check(st.active && near(st.dt_scale, 1.0f) && st.fixed_ticks == 1 && st.vblank_ticks == 2, "first dynamic frame primes to 1 nominal tick");
+    }
+
+    const double rates[] = { 20.0, 30.0, 60.0, 120.0, 144.0, 240.0 };
+    for (int fr = 1; fr <= 2; fr++) {
+        for (double hz : rates) {
+            ps2::TimestepState st;
+            st.has_prev = true;
+            const int frames = static_cast<int>(hz * 10.0 + 0.5);
+            const double dt = 1.0 / hz;
+            int total_fixed = 0;
+            int total_vblank = 0;
+            double total_dt_scale = 0.0;
+            bool phase_ok = true;
+            double time_prev = 0.0;
+            for (int f = 0; f < frames; f++) {
+                ps2::timestep_step(st, dt, fr, true);
+                total_fixed += st.fixed_ticks;
+                total_vblank += st.vblank_ticks;
+                total_dt_scale += st.dt_scale;
+                // Tick count + phase is game time in ticks: it never goes back.
+                const double time_now = static_cast<double>(st.fixed_tick_count) + st.tick_phase;
+                if (st.tick_phase < 0.0f || st.tick_phase >= 1.0f || time_now < time_prev - 1e-4) {
+                    phase_ok = false;
+                }
+                time_prev = time_now;
+            }
+            check(phase_ok, "timestep tick_phase stays in [0,1) and tick count + phase never goes back");
+            const double expected_fixed = 10.0 * ps2::kNtscFieldHz / static_cast<double>(fr);
+            const double expected_vblank = 10.0 * ps2::kNtscFieldHz;
+            check(std::fabs(total_fixed - expected_fixed) <= 1.5, "timestep fixed_ticks total matches 10s wall clock");
+            check(std::fabs(total_vblank - expected_vblank) <= 1.5, "timestep vblank_ticks total matches 10s wall clock");
+            check(std::fabs(total_dt_scale - expected_fixed) <= 0.5, "timestep dt_scale sum matches nominal frames");
+        }
+    }
+
+    // Extreme dt spikes clamp cleanly.
+    {
+        ps2::TimestepState st;
+        st.has_prev = true;
+        ps2::timestep_step(st, 0.00001, 2, true);
+        check(st.dt_scale > 0.0f && st.dt_scale < 0.05f && st.fixed_ticks <= 1, "tiny dt stays bounded");
+        ps2::timestep_step(st, 5.0, 2, true);
+        check(st.fixed_ticks >= 1 && st.fixed_ticks <= 4 && st.dt_scale <= 4.0f, "huge dt spike clamps fixed_ticks <= 4");
+    }
+
+    // Frame-rate 2 <-> 1 transition at 120 Hz preserves tick totals without drift.
+    {
+        ps2::TimestepState st;
+        st.has_prev = true;
+        const double dt = 1.0 / 120.0;
+        int total_fixed = 0;
+        int total_vblank = 0;
+        for (int f = 0; f < 600; f++) {
+            ps2::timestep_step(st, dt, 2, true);
+            total_fixed += st.fixed_ticks;
+            total_vblank += st.vblank_ticks;
+        }
+        for (int f = 0; f < 600; f++) {
+            ps2::timestep_step(st, dt, 1, true);
+            total_fixed += st.fixed_ticks;
+            total_vblank += st.vblank_ticks;
+        }
+        const double expected_fixed = 5.0 * (ps2::kNtscFieldHz / 2.0) + 5.0 * ps2::kNtscFieldHz;
+        const double expected_vblank = 10.0 * ps2::kNtscFieldHz;
+        check(std::fabs(total_fixed - expected_fixed) <= 2.0, "frameRate 2->1 transition preserves fixed ticks");
+        check(std::fabs(total_vblank - expected_vblank) <= 1.5, "frameRate 2->1 transition preserves vblank ticks");
+    }
+
+    // Disabled / deterministic mode is strictly 1:1 with PS2 frames.
+    {
+        ps2::TimestepState st;
+        ps2::timestep_step(st, 0.004, 2, false);
+        check(!st.active && st.dt_scale == 1.0f && st.fixed_ticks == 1 && st.vblank_ticks == 2 && st.tick_phase == 0.0f, "disabled mode returns exact 1:1 PS2 tick");
+        ps2::timestep_step(st, 0.25, 1, false);
+        check(!st.active && st.dt_scale == 1.0f && st.fixed_ticks == 1 && st.vblank_ticks == 1, "disabled mode frameRate=1 returns exact 1:1 PS2 tick");
+    }
+
+    // Exponential damping convergence identity: (1 - PC_DampFactor(k, 1/N))^N == 1 - k.
+    const float ks[] = { 0.08f, 0.25f, 0.5f };
+    const int ns[] = { 2, 4, 8 };
+    for (float k : ks) {
+        for (int n : ns) {
+            float step = PC_DampFactor(k, 1.0f / static_cast<float>(n));
+            float rem = std::pow(1.0f - step, static_cast<float>(n));
+            check(near(rem, 1.0f - k), "PC_DampFactor preserves exponential decay across refresh rates");
+        }
+    }
+}
+
 // ---- graphics ----
 
 uint64_t* put_ad(uint64_t* p, uint64_t addr, uint64_t value)
@@ -159,6 +257,7 @@ int ps2_game_main()
     test_vu0();
     test_threads();
     test_cdvd();
+    test_timestep();
     ps2_log("[selftest] %s (%d failure%s)", g_failures ? "FAILED" : "passed", g_failures, g_failures == 1 ? "" : "s");
 
     sceGsResetGraph(0, 1, 2, 1); // interlaced NTSC, field mode

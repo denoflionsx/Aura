@@ -251,7 +251,7 @@ void ccFellow::Main()
         ccTransPosP2W(pos, posP);
     }
 
-    if (condition.dead == 2 && cnt-- < 0) {
+    if (condition.dead == 2 && PC_IsFixedTick() && cnt-- < 0) {
         cnt = 0;
         anmFlag = 1;
         SetActNum(10);
@@ -276,7 +276,8 @@ void ccFellow::Main()
         return;
     }
 
-    if (ai && !ccCheckGtHackAnm()) {
+    if (ai && !ccCheckGtHackAnm() && PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
         ai->Brains();
     }
 
@@ -313,7 +314,7 @@ void ccFellow::Main()
         }
     }
 
-    if (dispWait && --dispWait <= 0) {
+    if (PC_IsFixedTick() && dispWait && --dispWait <= 0) {
         dispWait = 0;
         dispSW = 1;
         ccEntryCmnd(this);
@@ -325,16 +326,18 @@ void ccFellow::Main()
         diskOffset[3] = 1.0f;
     }
 
-    condition.hold = 0;
-    Privately();
-    if (moveFlag) {
-        stopCnt = 0;
-    }
-    else if (stopCnt < 0x7FFF) {
-        stopCnt++;
-    }
+    if (PC_IsFixedTick()) {
+        condition.hold = 0;
+        Privately();
+        if (moveFlag) {
+            stopCnt = 0;
+        }
+        else if (stopCnt < 0x7FFF) {
+            stopCnt++;
+        }
 
-    cycle++;
+        cycle++;
+    }
 }
 
 void ccFellow::Move()
@@ -367,8 +370,8 @@ void ccFellow::Move()
         sp = speed;
     }
 
-    movePos[0] = pow * speedRate * (condition.speedValue * sp * sinf(ff));
-    movePos[1] = pow * speedRate * (condition.speedValue * -sp * cosf(ff));
+    movePos[0] = pow * speedRate * (condition.speedValue * sp * sinf(ff)) * PC_DtScale();
+    movePos[1] = pow * speedRate * (condition.speedValue * -sp * cosf(ff)) * PC_DtScale();
     nowSpeed = condition.speedValue * sp * (pow * speedRate);
 }
 
@@ -638,6 +641,7 @@ void ccFellow::Action()
                     skillStatus |= 2;
                     SetActNum(15);
                     anmFlag = 0;
+                    anmFlagSkill = 0;
                     restraintSW = 1;
                     attack = 1;
                     atkAnmCnt = 0;
@@ -676,6 +680,7 @@ void ccFellow::Action()
                 skillStatus |= 2;
                 SetActNumOld(-1);
                 anmFlag = 0;
+                anmFlagSkill = 0;
                 atkAnmCnt = 0;
                 restraintSW = 1;
                 trajectorySW = 1;
@@ -787,13 +792,13 @@ void ccFellow::Action()
         }
     }
 
-    if ((skillStatus & 2) && skillID == 1) {
+    if ((skillStatus & 2) && skillID == 1 && PC_IsFixedTick()) {
         atkAnmCnt++;
     }
 
     // Idle reaction and chat
     if (!ai->manualSW && !condition.hold && !condition.sleep && !condition.paralysis && !condition.dead && actNum < 4 && game->inBattle != 1) {
-        if (++reactCnt > 450) {
+        if (PC_IsFixedTick() && ++reactCnt > 450) {
             reactCnt = rand() % 60;
             switch (actNum) {
             case 0:
@@ -905,7 +910,8 @@ void ccFellow::Action()
 
             if (cnt < FO_TIME) {
                 t = (FO_TIME - cnt) / 50.0f;
-                cnt++;
+                if (PC_IsFixedTick())
+                    cnt++;
             }
             else if (cnt >= FO_TIME) {
                 anmFlag = 0;
@@ -935,7 +941,8 @@ void ccFellow::Action()
 
                 if (cnt < FI_TIME) {
                     t = 0.5f * (cnt / 30.0f);
-                    cnt++;
+                    if (PC_IsFixedTick())
+                        cnt++;
                 }
                 else if (cnt >= FI_TIME) {
                     t = 0.5f;
@@ -962,11 +969,13 @@ void ccFellow::Action()
 
         if (cnt < FI_WAIT) {
             t = 0.0f;
-            cnt++;
+            if (PC_IsFixedTick())
+                cnt++;
         }
         else if (cnt < FI_WAIT + FI_TIME) {
             t = cnt / 78.0f;
-            cnt++;
+            if (PC_IsFixedTick())
+                cnt++;
         }
         else if (cnt >= FI_WAIT + FI_TIME) {
             t = 1.0f;
@@ -1009,7 +1018,8 @@ void ccFellow::Action()
     }
 
     if (moveFlag) {
-        walkRunCnt++;
+        if (PC_IsFixedTick())
+            walkRunCnt++;
     }
     else {
         walkRunCnt = 0;
@@ -1035,6 +1045,9 @@ void ccFellow::Action()
     }
 
     anmFlag = anm->AnimateForward();
+    if (anmFlag) {
+        anmFlagSkill = 1;
+    }
 
     // 12 transfers in, 13 out
     switch (actNum) {
@@ -1045,7 +1058,7 @@ void ccFellow::Action()
         int exitTime = 140;
         float t = 0.0f;
 
-        if (actCnt == waitTime) {
+        if (actCnt == waitTime && PC_IsFixedTick()) {
             effTransfer(this);
             bodyHit.HitDisable();
         }
@@ -1093,7 +1106,7 @@ void ccFellow::Action()
             endTime = 70;
         }
 
-        if (actCnt == waitTime) {
+        if (actCnt == waitTime && PC_IsFixedTick()) {
             if (worldman->warpFlag) {
                 effWarpTransfer(this);
             }
@@ -1132,15 +1145,17 @@ void ccFellow::Action()
     }
 
     SetActNumOld(actNum);
-    if (transferLag > 0) {
-        transferLag--;
-    }
-    else {
-        actCnt++;
-    }
+    if (PC_IsFixedTick()) {
+        if (transferLag > 0) {
+            transferLag--;
+        }
+        else {
+            actCnt++;
+        }
 
-    if (atkDellay > 0) {
-        atkDellay--;
+        if (atkDellay > 0) {
+            atkDellay--;
+        }
     }
 }
 

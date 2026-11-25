@@ -32,10 +32,15 @@ ccRingBufferTh::~ccRingBufferTh()
 // Reads straight from memory; one block from adrs up
 void ccRingBufferTh::OpenData(void* adrs)
 {
+    OpenDataSize(adrs, (0xFFFFFFFF - (upointer)adrs) & 0xFFFFFFBF);
+}
+
+void ccRingBufferTh::OpenDataSize(void* adrs, unsigned int size)
+{
     CloseBuffer();
-    blockSize = (0xFFFFFFFF - (upointer)adrs) & 0xFFFFFFBF;
+    blockSize = size;
     blockNum = 1;
-    buffSize = blockSize;
+    buffSize = size;
     buffMine = 0;
     buffAdrs = (char*)adrs;
     blockInfo = (BlockInfo*)ccMemalign(0x80, sizeof(BlockInfo));
@@ -98,6 +103,15 @@ void ccRingBufferTh::CloseBuffer()
 
     ccFree(blockInfo);
     blockInfo = 0;
+#ifdef PC_PORT
+    wblock = 0;
+    rblock = 0;
+    wbptr = 0;
+    wbend = 0;
+    rbptr = 0;
+    rbend = 0;
+    blockNum = 0;
+#endif
     if (buffMine && buffAdrs) {
         ccFree(buffAdrs);
     }
@@ -209,15 +223,20 @@ void ccRingBufferTh::CancelReadBlock()
 {
     int f;
 
+#ifdef PC_PORT
+    if (!rblock || !blockInfo || !blockNum) {
+        return;
+    }
+#endif
     f = DIntr();
-    while (rblock->state != 2) {
+    while (rblock && rblock->state != 2) {
         if (rblock->state == 0) {
             exitWrite = 1;
             if (f) {
                 EIntr();
             }
 
-            while (rblock->state == 0) {
+            while (rblock && rblock->state == 0) {
                 ccBreathThread(1);
             }
 
@@ -239,6 +258,11 @@ void ccRingBufferTh::EndReadBlock()
 {
     int f;
 
+#ifdef PC_PORT
+    if (!rblock || !blockInfo || !blockNum) {
+        return;
+    }
+#endif
     f = DIntr();
     if (rbend) {
         if (!buffType) {
@@ -321,7 +345,17 @@ void ccRingBufferTh::SetReadPointer(void* adrs)
 {
     unsigned int cnt;
 
+#ifdef PC_PORT
+    if (!blockInfo || !blockSize || !blockNum || !buffAdrs || (char*)adrs < buffAdrs) {
+        return;
+    }
+    cnt = (unsigned int)(((upointer)adrs - (upointer)buffAdrs) / (upointer)blockSize);
+    if (cnt >= blockNum) {
+        cnt = blockNum - 1;
+    }
+#else
     cnt = ((char*)adrs - buffAdrs) / blockSize;
+#endif
     rblock = &blockInfo[cnt];
     rbptr = (char*)adrs;
     rbend = rblock->adrs + blockSize;

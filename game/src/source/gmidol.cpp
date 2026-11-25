@@ -152,66 +152,75 @@ unsigned char ccGimIdol::main()
 
     ccTransPosW2P(posP, pos);
     ccTransPosP2W(pos, posP);
-    switch (actNum) {
-    case 0:
-        actCnt++;
-        if (affectFlag) {
-            affectFlag = 0;
-            switch (affectType) {
-            case 0xB:
-                actNum = 1;
-                actCnt = 0;
+    if (PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
+        switch (actNum) {
+        case 0:
+            actCnt++;
+            if (affectFlag) {
+                affectFlag = 0;
+                switch (affectType) {
+                case 0xB:
+                    actNum = 1;
+                    actCnt = 0;
+                    break;
+                }
+            }
+            break;
+        case 1:
+            switch (actCnt++) {
+            case 0:
+                if (idolId == 6) {
+                    ccSeOn3D(0xA4, pos);
+                    effRemoveTrap(pos, -1, -1);
+                }
+                else {
+                    ccSeOn3D(0x49, pos);
+                    effOpenBox(pos);
+                    boxRadiate->radFlag = 1;
+                }
+
+                deleteCmnd(1);
+                g_entCtrl->deleteEventEntry(&entParam);
+                entParam.param[2] = 0;
+                ChangeAnm(idolAnimTbl[idolId][1]);
+                anmFlag = 0;
+                break;
+            default:
+                if (actCnt == 100) {
+                    ccSeOn3D(0x38, pos);
+                    effsw = 0;
+                }
+
+                if (actCnt > 100 && !(actCnt & 1)) {
+#pragma stale_hascall(0, 1)
+                    IdolDust(this, 4.0f, 100.0f);
+                }
+
+                if (anmFlag) {
+                    anmFlag = 0;
+                    actNum = 2;
+                    actCnt = 0;
+                }
                 break;
             }
-        }
-        break;
-    case 1:
-        switch (actCnt++) {
-        case 0:
-            if (idolId == 6) {
-                ccSeOn3D(0xA4, pos);
-                effRemoveTrap(pos, -1, -1);
-            }
-            else {
-                ccSeOn3D(0x49, pos);
-                effOpenBox(pos);
-                boxRadiate->radFlag = 1;
-            }
-
-            deleteCmnd(1);
-            g_entCtrl->deleteEventEntry(&entParam);
-            entParam.param[2] = 0;
-            ChangeAnm(idolAnimTbl[idolId][1]);
-            anmFlag = 0;
             break;
-        default:
-            if (actCnt == 100) {
-                ccSeOn3D(0x38, pos);
-                effsw = 0;
-            }
-
-            if (actCnt > 100 && !(actCnt & 1)) {
-#pragma stale_hascall(0, 1)
-                IdolDust(this, 4.0f, 100.0f);
-            }
-
-            if (anmFlag) {
-                actNum = 2;
-                actCnt = 0;
+        case 2:
+            switch (actCnt++) {
+            case 0:
+                ChangeAnm(idolAnimTbl[idolId][2]);
+                break;
             }
             break;
         }
-        break;
-    case 2:
-        switch (actCnt++) {
-        case 0:
-            ChangeAnm(idolAnimTbl[idolId][2]);
-            break;
-        }
-        break;
     }
 
-    anmFlag = anm->AnimateForward();
+    if (PC_DynamicTimestepActive()) {
+        anmFlag |= anm->AnimateForward();
+    }
+    else {
+        anmFlag = anm->AnimateForward();
+    }
     anm->SetMatrix_PosRotZYX(pos, dirc);
     Draw();
     return 0;

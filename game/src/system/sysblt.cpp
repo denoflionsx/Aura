@@ -36,6 +36,9 @@ void ccBltData::Init(unsigned char type, unsigned char psm, unsigned short w, un
     dupFlag = 1;
     *(ulong*)&bitbltbuf = ((ulong)bw << 16) | ((ulong)psm << 24) | ((ulong)bw << 48) | ((ulong)psm << 56);
     *(ulong*)&trxreg = (ulong)w | ((ulong)h << 32);
+#ifdef PC_PORT
+    PC_VkInvalidateTex(this);
+#endif
 }
 
 void ccBltData::MakePacketLoadDataSub(ccLayer* layer, int num, _sceDmaTag* tag)
@@ -76,7 +79,7 @@ static int PC_AddUploadRecord(ccLayer* layer, ccBltData* blt, sceDmaTag* tag)
     pk->call[1] = &pk->upload;
     pk->upload.data = blt->dataAdrs;
     pk->upload.qwc = blt->dataSize;
-    pk->upload.pad = 0;
+    pk->upload.pad = PC_VkTexEpoch();
     pk->upload.bitbltbuf = *(ulong*)&blt->bitbltbuf & 0xFFFFFFFF00000000UL;
     pk->upload.trxreg = *(ulong*)&blt->trxreg;
     pk->upload.blt = blt;
@@ -158,6 +161,9 @@ void ccBltData::SetDataAdrs(u_long128* dataAdrs)
 
     dupFlag = 0;
     this->dataAdrs = dataAdrs;
+#ifdef PC_PORT
+    PC_VkInvalidateTex(this);
+#endif
 }
 
 ccBltGrp::ccBltGrp()

@@ -6,6 +6,9 @@
 #include "system/sysmem.h"
 #include "system/thread.h"
 #include "system/ungzip.h"
+#ifdef PC_PORT
+#include "pc_files.h"
+#endif
 
 class ccStream;
 class ccStreamLoadPlay;
@@ -26,6 +29,10 @@ public:
     /* 0x0C */ unsigned int gzip;
     /* 0x10 */ int ofs;
     /* 0x14 */ int size;
+#ifdef PC_PORT
+    void* pcStreamBuf;
+    ccStreamReader* pcStreamReader;
+#endif
 
     int GetType()
     {
@@ -48,6 +55,9 @@ public:
     /* 0x1C */ unsigned char rend;
     /* 0x1D */ unsigned char gend;
     /* 0x20 */ ccStream* ccs;
+#ifdef PC_PORT
+    void* pcHostBuf;
+#endif
 }; /* size 0x24 */
 #ifndef PC_PORT
 typedef char check_size_ccStreamLoadOnmTbl[sizeof(ccStreamLoadOnmTbl) == 0x24 ? 1 : -1];
@@ -92,6 +102,12 @@ public:
     /* 0x2AC */ ccStreamReader reader2;
     /* 0x2EC */ void* adrs2;
     /* 0x2F0 */ ccUngzip ungzip;
+#ifdef PC_PORT
+    void* pcPrefetch;
+    void StartPcPrefetch();
+    unsigned int PcEntryLsn(int i);
+    void FreePcEntry(int i);
+#endif
 
     ccStreamLoadPlay();
 
@@ -109,6 +125,12 @@ public:
             ccFree(adrs);
             ccFree(adrs2);
         }
+#ifdef PC_PORT
+        for (int i = 0; i < 16; i++) {
+            FreePcEntry(i);
+        }
+        PC_StreamPrefetchDestroy(pcPrefetch);
+#endif
     }
 
     void WaitEnd();

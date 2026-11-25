@@ -540,10 +540,14 @@ unsigned char ccGimBox::main()
     }
 
     boxRadiate->main();
+    ret = 0;
     switch (gimId) {
     case 0:
     case 1:
-        ret = boxMain();
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            ret = boxMain();
+        }
         layer = 5;
         break;
     case 2:
@@ -558,11 +562,17 @@ unsigned char ccGimBox::main()
     case 12:
     case 13:
     case 14:
-        ret = objectMain();
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            ret = objectMain();
+        }
         layer = 5;
         break;
     case 6:
-        ret = virusMain();
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            ret = virusMain();
+        }
         layer = 3;
         break;
     }

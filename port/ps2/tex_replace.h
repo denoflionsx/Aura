@@ -10,6 +10,15 @@ namespace gs::texrep {
 // Whether any mod has a texture pack (textures/<key>.png) and packs aren't off.
 bool active();
 
+// Lock-free fast filter: false means definitely no whole or region replacement for this texture.
+bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits);
+
+// Lock-free check: true if any region replacement exists for textures of this size and bit depth.
+bool has_regions_for(uint32_t w, uint32_t h, uint32_t bits);
+
+// Monotonic counter incremented whenever a background PNG finishes decoding.
+uint64_t ready_generation();
+
 // Whether what a pending lookup of texture key waited for is decoded now (it can be made again).
 bool ready(uint64_t key);
 
@@ -18,6 +27,6 @@ bool ready(uint64_t key);
 // (w * scale) x (h * scale), and an id naming them (key, palette, regions); null when there's
 // none, or (pending) while a PNG it needs is still being decoded.
 std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, int* scale,
-    uint64_t* id, bool* pending);
+    uint64_t* id, bool* pending, bool* ignores_palette = nullptr);
 
 } // namespace gs::texrep

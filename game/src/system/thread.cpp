@@ -64,7 +64,17 @@ void ccTscb::GoThread(void (*func)(void*), int pri)
 
 void ccTscb::Breath(int cnt)
 {
-    while (cnt--) {
+    if (cnt > 1) {
+        // n frames is n ticks: one per wake for a fixed fiber, the frame's tick count otherwise (1 in classic).
+        // Under the dynamic timestep it also spans two rendered frames (the game sleeps 2 before deleting what the
+        // last display list still draws).
+        unsigned int frame0 = PC_RenderFrameCount();
+        while (cnt > 0 || (PC_DynamicTimestepActive() && PC_RenderFrameCount() - frame0 < 2u)) {
+            Sleep();
+            cnt -= (mask & CC_TH_FIXED) ? 1 : PC_FixedTicks();
+        }
+    }
+    else while (cnt--) {
         Sleep();
     }
 
@@ -261,6 +271,15 @@ void ccInitThread()
     tscbEnd->SetLink(tscbCtrl);
 }
 
+static int g_th_fixed_only = 0;
+static int g_th_run_fixed = 1;
+
+void ccThSetFixedPass(int fixedOnly, int runFixed)
+{
+    g_th_fixed_only = fixedOnly;
+    g_th_run_fixed = runFixed;
+}
+
 void ccThControl(void*)
 {
     ccTscb* tscb;
@@ -268,6 +287,7 @@ void ccThControl(void*)
 
     for (;;) {
         SleepThread();
+        PC_SetFiberFixedDt(0);
         prev = tscbCtrl;
         tscb = prev;
         for (;;) {
@@ -275,6 +295,10 @@ void ccThControl(void*)
             tscb = tscb->GetLink();
             if (!tscb) {
                 break;
+            }
+
+            if (g_th_fixed_only && (tscb->sr || tscb->del || (tscb->mask & 8))) {
+                continue; // a catch-up pass only wakes fixed fibers
             }
 
             if (tscb->sr) {
@@ -316,7 +340,7 @@ void ccThControl(void*)
                 continue;
             }
 
-            if (tscb->sleep == 0 && (tscb->mask & 0x20)) {
+            if (tscb->sleep == 0 && (tscb->mask & 0x20) && ((tscb->mask & CC_TH_FIXED) ? g_th_run_fixed : !g_th_fixed_only)) {
                 WakeupThread(tscb->tid);
             }
         }

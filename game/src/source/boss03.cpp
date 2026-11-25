@@ -197,6 +197,29 @@ public:
         m_transparency = t;
         m_transSpd = t / anm->GetAnmFrameMax();
     }
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (actNum == 22) {
+            sceVu0FVECTOR p;
+            sceVu0FVECTOR offset;
+            sceVu0IVECTOR fp;
+
+            ZERO_VECTOR(offset);
+            sceVu0CopyVector(p, pos);
+            offset[2] += 100.0f;
+            if (ccCalcTagPos(p, fp, offset)) {
+                font->SetType(1);
+                font->SetColor(7);
+                font->SetPos(fp[0], fp[1]);
+                font->ctrl |= 0x10;
+                font->MakeSignedNum(2, (slong)((m_expCntr + 29) / 30.0f));
+            }
+
+            sceVu0CopyVector(m_leafMarker.m_pos, pos); // the marker's smoke follows the leaf
+        }
+    }
+#endif
 }; /* size 0x29810 */
 
 class ccBoss03 : public ccBoss {
@@ -280,6 +303,18 @@ public:
     void OnThinkLaser();
     void OnThinkRise();
     void OnThinkFall();
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        // OnThinkWave's wave (primed: stepped since SetAnm).
+        if (actNum == 4 && actProccess == 1 && m_anmw->primed) {
+            m_anmw->SetMatrix_PosRotZYX(pos, dirc);
+            worldman->SetActiveLayer(3);
+            m_anmw->Draw();
+            worldman->SetActiveLayer(5);
+        }
+    }
+#endif
     // Revives the first resting leaf; returns its slave ID or -1
     int EntryLeaf(int on)
     {
@@ -679,23 +714,27 @@ static inline void ReleaseLeafHold(ccBoss03* b)
 
 void ccBoss03::Main()
 {
-    switch (actNum) {
-    case 0:
-    case 12:
-    case 22:
-    case 21:
-    case 29:
-        m_atkWait--;
-        if (m_atkWait < 0) {
-            m_atkWait = 0;
+    if (PC_IsFixedTick()) {
+        switch (actNum) {
+        case 0:
+        case 12:
+        case 22:
+        case 21:
+        case 29:
+            m_atkWait--;
+            if (m_atkWait < 0) {
+                m_atkWait = 0;
+            }
+            break;
         }
-        break;
     }
 
     ccBoss::Main();
     CalcCamera();
-    condition.hold = 0;
-    ReleaseLeafHold(this);
+    if (PC_IsFixedTick()) {
+        condition.hold = 0;
+        ReleaseLeafHold(this);
+    }
 }
 
 inline void SetPPCount(ccBossParam* p, short n)
@@ -1167,7 +1206,8 @@ void ccBoss03::PreDrawAnm()
 {
     switch (actNum) {
     case 26:
-        if (m_growInterval-- == 0 ? 1 : 0) {
+        if (PC_IsFixedTick() && (m_growInterval-- == 0 ? 1 : 0)) {
+            PcFixedDtScope fixed;
             anmStatus = anm->AnimateForward();
             m_growInterval = 3;
         }
@@ -1503,6 +1543,7 @@ void ccBoss03::OnThinkEpitaphWave()
             m_anmw->frameSpd = 0x200;
             m_anmw->SetMatrix_PosRotZYX(pos, dirc);
             DrawParts(m_anmw, 0);
+            PcKeepThinkParts(m_anmw, 0);
             if (aws && anmStatus) {
                 ChangeAction(12, 3, 4);
             }
@@ -2284,15 +2325,18 @@ ccBoss03Leaf::~ccBoss03Leaf()
 void ccBoss03Leaf::Move()
 {
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
 
     ccTransPosW2P(posP, pos);
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
     ccTransPosP2W(pos, posP);
     bodyHit.SetHitSW(bodyHitSW);
     if (bodyHitSW) {
@@ -2309,23 +2353,30 @@ void ccBoss03Leaf::Move()
 void ccBoss03Leaf::Main()
 {
     if (!exit) {
-        CalcReal(0);
-        CalcTargetInfo();
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcReal(0);
+            CalcTargetInfo();
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
+            Think();
+            Action();
         }
         else {
-            stopCount = 0;
+            PcRedrawThink();
         }
 
-        Think();
-        Action();
         Move();
         if (drawSW) {
             PreDrawAnm();
@@ -2357,7 +2408,7 @@ void ccBoss03Leaf::PreDrawAnm()
         anm->SetLocalTp(0.0f);
         break;
     case 23:
-        m_transparency -= m_transSpd;
+        m_transparency -= m_transSpd * PC_DtScale();
         if (m_transparency < 0.0f) {
             m_transparency = 0.0f;
         }

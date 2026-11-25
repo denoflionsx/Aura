@@ -79,6 +79,31 @@ public:
     void OnThinkEpitaphWave();
     void OnThinkDataDrainAtk();
     void OnThinkMagic();
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (actNum == 3) {
+            worldman->SetActiveLayer(3);
+            if (actProccess == 1 && anm->frameNow >= 20) {
+                sceVu0FVECTOR p;
+                sceVu0CopyVector(p, pos);
+                p[2] = 550.0f;
+                anmBallCharge->SetMatrix_PosRotZYX(p, dirc);
+                anmBallCharge->Draw();
+            }
+            else if (actProccess == 2) {
+                anmBall->SetMatrix_PosRotZYX(m_ballPos, dirc);
+                anmBall->Draw();
+            }
+
+            worldman->SetActiveLayer(0);
+        }
+        else if (actNum == 13 && actProccess == 1 && anm->frameNow >= 35) {
+            anmw->SetMatrix_PosRotZYX(pos, dirc);
+            anmw->Draw();
+        }
+    }
+#endif
 }; /* size 0x293d0 */
 #ifndef PC_PORT
 typedef char check_size_ccBoss06[sizeof(ccBoss06) == 0x293d0 ? 1 : -1];
@@ -380,6 +405,10 @@ int ccBoss06::ExecPatternIndex(int* _patTbl, int _index)
 void ccBoss06::Main()
 {
     ccBoss::Main();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     condition.hold = 0;
     if ((lockPlayer || m_bEraseTarget) && !CheckEpitaph()) {
         if (((ccBossParam*)personality)->PPcount > 0) {
@@ -1103,6 +1132,7 @@ void ccBoss06::OnThinkWave()
         s[3] = 1.0f;
         anmw->SetMatrix_PosRotZYXScale(p, dirc, s);
         DrawParts(anmw, 0);
+        PcKeepThinkParts(anmw, 0);
         if (aws && anmStatus) {
             ChangeNextPattern();
         }

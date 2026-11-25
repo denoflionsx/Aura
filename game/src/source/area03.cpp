@@ -167,7 +167,8 @@ void EVENTAREA03::Draw()
         }
 
         if (cnt < 140) {
-            time = cnt / 120.0f;
+            // cnt counts ticks and is one ahead between them; the phase keeps the move smooth.
+            time = ((cnt > 0 && !PC_IsFixedTick() ? cnt - 1 : cnt) + PC_TickPhase()) / 120.0f;
             if (time > 1.0f) {
                 time = 1.0f;
             }
@@ -182,7 +183,9 @@ void EVENTAREA03::Draw()
             cameraSetPos(pos, camID);
             cameraGetRot(dirc, camID);
             cameraSetRot(dirc, camID);
-            cnt++;
+            if (cnt == 0 || PC_IsFixedTick()) { // the first call always counts: the set-up above is one-shot
+                cnt++;
+            }
         }
 
         if (cnt == 140) {

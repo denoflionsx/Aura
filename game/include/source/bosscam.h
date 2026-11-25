@@ -76,6 +76,12 @@ public:
     {
         ZrotControlFlg = f;
     }
+
+#ifdef PC_PORT
+    // QuakeCam's tick; the offset is held until the next (CamMain).
+    unsigned int pcQuakeTick;
+    unsigned char pcQuakeShown;
+#endif
 }; /* size 0x140 */
 #ifndef PC_PORT
 typedef char check_size_ccBossCam[sizeof(ccBossCam) == 0x140 ? 1 : -1];

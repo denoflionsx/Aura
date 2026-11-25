@@ -333,7 +333,9 @@ unsigned char ccMerchan::main()
     sceVu0CopyVector(bodyHit.pos, pos);
     if (bodyHit.CollisionDetection()) {
         bodyHitFlag = 1;
-        bodyHitCnt++;
+        if (PC_IsFixedTick()) {
+            bodyHitCnt++;
+        }
     }
     else {
         bodyHitFlag = 0;
@@ -431,12 +433,12 @@ int ccMerchan::sysopeAct()
             actCnt = 0;
             break;
         case 1:
-            transrate -= 0.02f;
+            transrate -= 0.02f * PC_DtScale();
             if (transrate < 0.0f) {
                 transrate = 0.0f;
             }
 
-            if (actCnt++ > 140) {
+            if (PC_IsFixedTick() && actCnt++ > 140) {
                 if (actNum == 5) {
                     return 1;
                 }
@@ -467,7 +469,7 @@ int ccMerchan::sysopeAct()
             actProcess++;
             break;
         case 2:
-            transrate += 0.02f;
+            transrate += 0.02f * PC_DtScale();
             if (transrate > 1.0f) {
                 transrate = 1.0f;
                 actProcess++;
@@ -493,7 +495,7 @@ int ccMerchan::sysopeAct()
             actCnt = 0;
             break;
         case 1:
-            if (actCnt++ > 30) {
+            if (PC_IsFixedTick() && actCnt++ > 30) {
                 ccMenu->interNoiz = 2;
                 actProcess++;
                 actCnt = 0;

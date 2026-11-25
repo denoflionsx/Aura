@@ -90,6 +90,13 @@ When none of these reaches the place you need, make a scenario: [Making a scenar
 `--deterministic` makes frame N the same picture every run (the game's timing fixed). Use it with
 frame dumps and scripted input keyed to frames, so a script that worked once keeps working.
 
+**The dynamic timestep.** Without `--deterministic` the game runs with the dynamic timestep, and
+everything keyed to frames (`--frames`, `IMOQ_DUMP_FRAME`, `IMOQ_INPUT`) counts rendered frames.
+`--sim-fps N` makes every frame exactly 1/N of a second, so a run repeats; a route's frame numbers
+are for one N (at 240, four times those at 60). `--deterministic` is the classic timestep and tests
+nothing of the dynamic one: to check a change leaves it alone, compare its frame dumps before and
+after (`md5sum frame*.ppm`).
+
 ## Scripted input: `IMOQ_INPUT`
 
 `IMOQ_INPUT="frame:what[+what],..."` presses things at frames (counted from boot; each press is

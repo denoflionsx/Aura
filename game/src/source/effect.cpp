@@ -822,6 +822,8 @@ void ccEffect::InitEffect(int effectID, int sw)
     for (i = 0; i < 4; i++) {
         temp[i].i = 0;
     }
+    pcSyncValid = 0;
+    pcTicked = 0;
 
     if (effectID < 0) {
         return;
@@ -873,6 +875,61 @@ static inline void EffHalt()
 
 static float effSR = 0.8f;
 static float panelCamDist = 1000.0f;
+
+// The transfer ring's timings in ticks (effect 3, stream effect 2).
+static const int ringZoomTime = 10;
+static const int ringFadeInTime = 10;
+static const int ringFadeOutTime = 5;
+
+static void ccUpdateTransferRingVisual(ccEffect* e)
+{
+    const float zoomStart = 0.1f;
+    if (PC_DynamicTimestepActive()) {
+        float fcnt = e->temp[0].f;
+        if (fcnt < (float)ringZoomTime) {
+            sceVu0ScaleVector(e->scale, oneVector, zoomStart + ((1.0f - zoomStart) * fcnt) / (float)ringZoomTime);
+        }
+        else {
+            sceVu0CopyVector(e->scale, oneVector);
+        }
+
+        if (fcnt < (float)ringFadeInTime) {
+            e->transparency = fcnt / (float)ringFadeInTime;
+        }
+        else if (fcnt >= (float)(e->lifeTime - ringFadeOutTime)) {
+            float rem = (float)e->lifeTime - fcnt;
+            e->transparency = rem > 0.0f ? (rem / (float)ringFadeOutTime) : 0.0f;
+        }
+        else {
+            e->transparency = 1.0f;
+        }
+    }
+    else {
+        if (e->cnt < ringZoomTime) {
+            sceVu0ScaleVector(e->scale, oneVector, zoomStart + ((1.0f - zoomStart) * e->cnt) / ringZoomTime);
+        }
+        else if (e->cnt == ringZoomTime) {
+            sceVu0CopyVector(e->scale, oneVector);
+        }
+
+        e->FadeInOut(ringFadeInTime, ringFadeOutTime, e->lifeTime);
+    }
+}
+
+static void ccStepTransferRingDynamic(ccEffect* e)
+{
+    float dt = PC_DtScale();
+    if (e->cnt < e->lifeTime - ringFadeOutTime) {
+        e->offset[2] += e->speed[2] * dt;
+    }
+
+    e->rot[2] += (0x800 * (3.1415927f / 32768.0f)) * dt;
+    if (e->rot[2] > 3.1415927f) {
+        e->rot[2] -= 6.2831855f;
+    }
+
+    e->temp[0].f += dt;
+}
 
 void ccEffect::Main()
 {
@@ -927,8 +984,17 @@ void ccEffect::Main()
         return;
     }
 
+    // An effect made between ticks is not drawn until its first tick has placed it.
+    if (!pcTicked && !PC_IsFixedTick()) {
+        return;
+    }
+
     s = (S*)ccSpadAlloc(sizeof(S));
     s->tt = 1.0f;
+    // State machines and spawners run on ticks; drawing and attached positions every rendered frame.
+    if (PC_IsFixedTick()) {
+    PcFixedDtScope pcFixedEffectPre;
+    pcTicked = 1;
     if (posPtr) {
         sceVu0CopyVector(pos, *posPtr);
     }
@@ -1072,26 +1138,11 @@ void ccEffect::Main()
         pos[3] = 1.0f;
         break;
     }
-    case 3: {
-        float zoomStart = 0.1f;
-        int zoomTime = 10;
-        int fadeInTime = 10;
-        int fadeOutTime = 5;
-        float sc = 1.0f;
-
-        if (cnt < zoomTime) {
-            sc = zoomStart + ((1.0f - zoomStart) * cnt) / zoomTime;
-            sceVu0ScaleVector(scale, oneVector, sc);
-        }
-        else if (cnt == zoomTime) {
-            sceVu0CopyVector(scale, oneVector);
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+    case 3:
+        ccUpdateTransferRingVisual(this);
         sceVu0CopyVector(pos, targetPtr->pos);
         pos[2] += offset[2];
         break;
-    }
     case 7: {
         float sc;
         float zoomRate = 0.9f;
@@ -2088,6 +2139,34 @@ void ccEffect::Main()
         break;
     }
     }
+    if (posPtr) {
+        sceVu0CopyVector(pcLastSyncPos, *posPtr);
+        pcSyncValid = 1;
+    }
+    }
+    else {
+        if (posPtr && pcSyncValid) {
+            sceVu0FVECTOR delta;
+            sceVu0SubVector(delta, *posPtr, pcLastSyncPos);
+            sceVu0AddVector(pos, pos, delta);
+            sceVu0CopyVector(pcLastSyncPos, *posPtr);
+        }
+        if (id == 3) {
+            ccUpdateTransferRingVisual(this);
+            sceVu0CopyVector(pos, targetPtr->pos);
+            pos[2] += offset[2];
+        }
+        if (id == 168) {
+            if (flags < 8) {
+                anm = (ccAnm*)temp[texAnmPat].i;
+                (ccDrawEnv::active)->ResetShadowAlpha(0x80);
+                SetShadowLength(ccDrawEnv::active, 450.0f);
+            }
+            else {
+                goto end;
+            }
+        }
+    }
 
     if (!pauseSW && anm) {
         ccTransPosFW2LW(pos, pos);
@@ -2154,6 +2233,7 @@ void ccEffect::Main()
                 tex->Draw(texAnmPat);
             }
 
+            if (PC_IsFixedTick()) {
             switch (effectTbl[id].type) {
             case 3:
                 if (++texAnmPat >= tex->patNum) {
@@ -2171,6 +2251,7 @@ void ccEffect::Main()
                 }
                 break;
             }
+            }
         }
 
         if (clump && dispSW) {
@@ -2187,7 +2268,7 @@ void ccEffect::Main()
         }
     }
 
-    if (!pauseSW && tex) {
+    if (!pauseSW && tex && PC_IsFixedTick()) {
         switch (effectTbl[id].type) {
         case 3:
             if (++texAnmPat >= tex->patNum) {
@@ -2207,6 +2288,8 @@ void ccEffect::Main()
         }
     }
 
+    if (PC_IsFixedTick()) {
+    PcFixedDtScope pcFixedEffectPost;
     switch (id) {
     case 9:
     case 10:
@@ -2566,11 +2649,13 @@ void ccEffect::Main()
             speed[2] = (20.0f - offset[2]) / (lifeTime - fadeInTime - fadeOutTime);
         }
 
-        if (cnt < lifeTime - fadeOutTime) {
-            offset[2] += speed[2];
-        }
+        if (!PC_DynamicTimestepActive()) {
+            if (cnt < lifeTime - fadeOutTime) {
+                offset[2] += speed[2];
+            }
 
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
+        }
         break;
     }
     case 4: {
@@ -3388,10 +3473,19 @@ void ccEffect::Main()
         (ccDrawEnv::active)->ResetShadowAlpha(0x80);
         break;
     }
+    }
+    else if (id == 168) {
+        (ccDrawEnv::active)->ResetShadowAlpha(0x80);
+    }
+    if (id == 3 && PC_DynamicTimestepActive()) {
+        ccStepTransferRingDynamic(this);
+    }
 end:
-    cnt++;
-    if (lifeTime != -1 && age++ > lifeTime) {
-        endFlag = 1;
+    if (PC_IsFixedTick()) {
+        cnt++;
+        if (lifeTime != -1 && age++ > lifeTime) {
+            endFlag = 1;
+        }
     }
 
     ccSys->spadAdrs = (upointer)s;
@@ -3493,9 +3587,11 @@ void ccEffect2::Main()
     }
     }
 
-    cnt++;
-    if (lifeTime != -1 && age++ > lifeTime) {
-        endFlag = 1;
+    if (PC_IsFixedTick()) {
+        cnt++;
+        if (lifeTime != -1 && age++ > lifeTime) {
+            endFlag = 1;
+        }
     }
 }
 
@@ -4079,6 +4175,7 @@ ccEffect* effTransferRing(ccChar* t, float offZ)
         sceVu0CopyVector(eff->rot, p);
         eff->targetPtr = t;
         sceVu0CopyVector(eff->posT, eff->targetPtr->pos);
+        eff->temp[0].f = 0.0f;
     }
 
     return eff;
@@ -7172,6 +7269,7 @@ static inline ccEffect* effTransferRingStr(float* pos, float offZ, ccLayer* laye
         sceVu0CopyVector(eff->scale, p);
         p[2] = DEG2RAD(rand() & 0x3F00);
         sceVu0CopyVector(eff->rot, p);
+        eff->temp[0].f = 0.0f;
     }
 
     return eff;
@@ -7260,25 +7358,10 @@ void ccEffect::MainStr()
         FadeOut(fadeOutTime, lifeTime);
         break;
     }
-    case 2: {
-        float zoomStart = 0.1f;
-        int zoomTime = 10;
-        int fadeInTime = 10;
-        int fadeOutTime = 5;
-        float sc = 1.0f;
-
-        if (cnt < zoomTime) {
-            sc = zoomStart + ((1.0f - zoomStart) * cnt) / zoomTime;
-            sceVu0ScaleVector(scale, oneVector, sc);
-        }
-        else if (cnt == zoomTime) {
-            sceVu0CopyVector(scale, oneVector);
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+    case 2:
+        ccUpdateTransferRingVisual(this);
         pos[2] += offset[2];
         break;
-    }
     }
 
     if (!pauseSW && anm) {
@@ -7302,6 +7385,7 @@ void ccEffect::MainStr()
                 tex->Draw(texAnmPat);
             }
 
+            if (PC_IsFixedTick()) {
             switch (effectStrTbl[id].type) {
             case 3:
                 if (++texAnmPat >= tex->patNum) {
@@ -7319,6 +7403,7 @@ void ccEffect::MainStr()
                 }
                 break;
             }
+            }
         }
 
         if (clump && dispSW) {
@@ -7335,7 +7420,7 @@ void ccEffect::MainStr()
         }
     }
 
-    if (!pauseSW && tex) {
+    if (!pauseSW && tex && PC_IsFixedTick()) {
         switch (effectStrTbl[id].type) {
         case 3:
             if (++texAnmPat >= tex->patNum) {
@@ -7355,6 +7440,8 @@ void ccEffect::MainStr()
         }
     }
 
+    if (PC_IsFixedTick()) {
+    PcFixedDtScope pcFixedStrPost;
     switch (id) {
     case -1:
         if (cnt < 2) {
@@ -7406,11 +7493,13 @@ void ccEffect::MainStr()
             speed[2] = (20.0f - offset[2]) / (lifeTime - fadeInTime - fadeOutTime);
         }
 
-        if (cnt < lifeTime - fadeOutTime) {
-            offset[2] += speed[2];
-        }
+        if (!PC_DynamicTimestepActive()) {
+            if (cnt < lifeTime - fadeOutTime) {
+                offset[2] += speed[2];
+            }
 
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
+        }
         break;
     }
     case -2:
@@ -7431,10 +7520,17 @@ void ccEffect::MainStr()
         }
         break;
     }
+    }
 
-    cnt++;
-    if (lifeTime != -1 && age++ > lifeTime) {
-        endFlag = 1;
+    if (id == 2 && PC_DynamicTimestepActive()) {
+        ccStepTransferRingDynamic(this);
+    }
+
+    if (PC_IsFixedTick()) {
+        cnt++;
+        if (lifeTime != -1 && age++ > lifeTime) {
+            endFlag = 1;
+        }
     }
 
     ccSys->spadAdrs = (upointer)s;

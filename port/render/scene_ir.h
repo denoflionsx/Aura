@@ -12,6 +12,16 @@ struct DecodedTexture {
     uint64_t content_hash = 0;
     uint32_t width = 0, height = 0;
     std::vector<uint8_t> rgba; // width * height * 4 (PS2 0..128 alpha preserved)
+    std::shared_ptr<const std::vector<uint32_t>> rgba_shared; // a texture pack's pixels, shared with it (rgba stays empty)
+
+    const uint8_t* pixels() const
+    {
+        return rgba_shared ? reinterpret_cast<const uint8_t*>(rgba_shared->data()) : rgba.data();
+    }
+    bool empty() const
+    {
+        return rgba_shared ? rgba_shared->empty() : rgba.empty();
+    }
 };
 
 using Mat4 = std::array<float, 16>; // Column-major 4x4 (VU0 sceVu0FMATRIX layout)
@@ -124,6 +134,7 @@ struct DrawCommand {
 
 struct RenderFrame {
     uint64_t frame_id = 0;
+    uint32_t tick_id = 0; // the game tick this frame was drawn in
     int screen_w = 512, screen_h = 448;
     uint32_t clear_rgba = 0xFF000000u;
     // UI mods' map picture (game.map / ui.map_image): the minimap layer's rectangle (its scissor),
@@ -146,6 +157,9 @@ struct RenderFrame {
 
     void clear()
     {
+        map_rect = {};
+        has_map = false;
+        map_offscreen = false;
         cameras.clear(); commands.clear(); static_meshes.clear(); skinned_meshes.clear();
         shadow_volumes.clear(); dynamic_prims.clear(); post_fx.clear();
         bone_pool.clear(); dynamic_verts.clear(); ui_verts.clear(); invalidated_meshes.clear();

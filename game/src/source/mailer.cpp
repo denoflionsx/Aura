@@ -337,7 +337,7 @@ unsigned char MailList_control::CurRepeat(unsigned int key)
         return 0;
     }
 
-    if ((ccSys->pad[0].repeat & key) && dtMenu->CheckMenuType() == -1) {
+    if ((ccSys->pad[0].repeat & key) && dtMenu->CheckMenuType() == -1 && PC_IsFixedTick()) {
         pushcnt++;
         if (pushcnt == RepeatCount) {
             RepeatCount = 9;
@@ -644,14 +644,14 @@ void MailList_control::WriteTitle(int breakRemit)
     strcpy(colortitle, "#G");
     strcpy(colorfrom, "#G");
     if (IconSFlg) {
-        IconScale += 0.012f;
+        IconScale += 0.012f * PC_DtScale();
         if (!(IconScale <= 1.3f)) {
             IconScale = 1.3f;
             IconSFlg = 0;
         }
     }
     else {
-        IconScale -= 0.012f;
+        IconScale -= 0.012f * PC_DtScale();
         if (IconScale < 1.0f) {
             IconScale = 1.0f;
             IconSFlg = 1;
@@ -810,13 +810,15 @@ void MailList_control::ReplyMail(ccMailData* mail)
                     pushcnt = 0;
                 }
                 else {
-                    if (alpha == 0) {
-                        ccSeOn(15);
-                    }
+                    if (PC_IsFixedTick()) {
+                        if (alpha == 0) {
+                            ccSeOn(15);
+                        }
 
-                    alpha += 5;
-                    if (alpha >= 128) {
-                        alpha = 128;
+                        alpha += 5;
+                        if (alpha >= 128) {
+                            alpha = 128;
+                        }
                     }
 
                     SetA(InfoKanji, alpha);
@@ -940,11 +942,13 @@ int MailList_control::ResWindow_Control(ccMailData* mail)
         ResW_RDEL_Flg = 0;
         ResW_DEL_Flg = 0;
     case 10:
-        alpha += 8;
-        if (alpha >= 128) {
-            alpha = 128;
-            if (TempResDataDel() == 0) {
-                ResMode = 9;
+        if (PC_IsFixedTick()) {
+            alpha += 8;
+            if (alpha >= 128) {
+                alpha = 128;
+                if (TempResDataDel() == 0) {
+                    ResMode = 9;
+                }
             }
         }
 
@@ -1034,10 +1038,12 @@ int MailList_control::ResWindow_Control(ccMailData* mail)
         }
         break;
     case 11:
-        alpha += 8;
-        if (alpha >= 128) {
-            alpha = 128;
-            ResMode = 14;
+        if (PC_IsFixedTick()) {
+            alpha += 8;
+            if (alpha >= 128) {
+                alpha = 128;
+                ResMode = 14;
+            }
         }
 
         SetA(reskanji, alpha);
@@ -1584,7 +1590,9 @@ int MailList_control::InfoWindow()
     InfoKanji->Disp(STR_NEWMAIL, -1, 1.0f, 1.0f);
     ResWindow(0, 0);
     resmask->SendPacket();
-    counter++;
+    if (PC_IsFixedTick()) {
+        counter++;
+    }
     return counter;
 }
 

@@ -291,7 +291,8 @@ int PC_CoopControl(ccAI* ai)
     // While player 2's menu is open the ports are swapped: port 2 is player 1's controller.
     bool input = connected && !g.menu;
     int pow = input ? pad->powL : 0;
-    unsigned push = input ? pad->push : 0;
+    // push lasts one rendered frame and Brains runs on ticks: add the presses since the last tick.
+    unsigned push = input ? (pad->push | PC_PadFixedPush(1)) : 0;
 
     if (push || pow >= kStickDeadzone) {
         g.active = kIdleFrames;

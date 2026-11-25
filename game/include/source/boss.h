@@ -308,6 +308,29 @@ public:
     virtual void CalcTargetInfo();
     virtual ~ccBoss();
     virtual void Main();
+#ifdef PC_PORT
+    virtual void RedrawThinkEff() {}
+    // Think-time draws are made on ticks: they are made again on the rendered frames up to the next one.
+    ccAnm* pcThinkParts; // a DrawParts call (PcKeepThinkParts)
+    int pcThinkPartsCf;
+    unsigned int pcThinkPartsTick;
+    unsigned int pcThinkDrawTick; // a subclass's own draw (PcMarkThinkDraw), tested by its RedrawThinkEff
+    void PcKeepThinkParts(ccAnm* pa, int cf)
+    {
+        pcThinkParts = pa;
+        pcThinkPartsCf = cf;
+        pcThinkPartsTick = PC_FixedTickCount();
+    }
+    void PcMarkThinkDraw()
+    {
+        pcThinkDrawTick = PC_FixedTickCount();
+    }
+    int PcThinkDrawn()
+    {
+        return pcThinkDrawTick == PC_FixedTickCount();
+    }
+    void PcRedrawThink();
+#endif
     virtual void Move();
     virtual void Affect();
     virtual void ChangeAction(short n, short forbid, int af);

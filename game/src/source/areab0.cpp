@@ -370,7 +370,7 @@ void EVENTAREAB0::DrawBG()
 
     if (mat) {
         mat->v = Ftoi12(v) - mat->chunk->cropV;
-        v += 0.0015f;
+        v += 0.0015f * PC_DtScale();
         if (v > 1.0f) {
             v -= 1.0f;
         }
@@ -456,7 +456,7 @@ void EVENTAREAB0::Draw()
             fly[i]->Move();
         }
 
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < 3 && PC_IsFixedTick(); i++) { // the bobbing steps on ticks
             modelArray[6 + i]->GetPos(pos);
             if (!sw[i]) {
                 pos[2] += fieldrand(5);

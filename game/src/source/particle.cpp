@@ -636,6 +636,21 @@ void ccParticleExplode(float* pos, float* speed, float scale, int type)
     }
 }
 
+// v0 += v1 * s
+static inline void PcAddScaledVector(sceVu0FVECTOR v0, sceVu0FVECTOR v1, float s)
+{
+    sceVu0FVECTOR t;
+
+    sceVu0ScaleVector(t, v1, s);
+    sceVu0AddVector(v0, v0, t);
+}
+
+// rotate[k] turns by the field's 16-bit rate a game frame, the fraction carried.
+static inline void PcRotateStep(ccParticle* p, int k, unsigned short rate, float dt)
+{
+    p->rotate[k] = (unsigned short)(p->rotate[k] + PC_StepFrac((float)(signed short)rate * dt, &p->rotFrac[k]));
+}
+
 // Returns 1 when a decelerating particle stops
 int ccParticleForceField::Calc(void* p)
 {
@@ -656,6 +671,7 @@ int ccParticleForceField::Calc(void* p)
     int nf;
     float rr;
 
+    float dt = PC_ActiveDt();
     p2 = (ccParticle*)p;
     gp = p2->gene;
     switch (param->fieldType) {
@@ -671,26 +687,26 @@ int ccParticleForceField::Calc(void* p)
     switch (param->forceType) {
     case 0:
         if (param->calcType == 1) {
-            sceVu0ScaleVector(tt, p2->dirc, param->force[0]);
+            sceVu0ScaleVector(tt, p2->dirc, param->force[0] * dt);
             sceVu0AddVector(p2->pos, p2->pos, tt);
         }
         else if (param->calcType == 0) {
-            sceVu0AddVector(p2->pos, p2->pos, param->force);
+            PcAddScaledVector(p2->pos, param->force, dt);
         }
         break;
     case 1:
         if (param->calcType == 1) {
-            p2->speed += param->force[0];
-            sceVu0ScaleVector(tt, p2->dirc, param->force[0]);
+            p2->speed += param->force[0] * dt;
+            sceVu0ScaleVector(tt, p2->dirc, param->force[0] * dt);
             sceVu0AddVector(p2->velocity, p2->velocity, tt);
         }
         else if (param->calcType == 0) {
-            sceVu0AddVector(p2->velocity, p2->velocity, param->force);
+            PcAddScaledVector(p2->velocity, param->force, dt);
         }
         break;
     case 2:
         if (param->calcType == 1) {
-            p2->rotate[1] += param->rotate;
+            PcRotateStep(p2, 1, param->rotate, dt);
             f1 = DEG2RAD(p2->rotate[1]);
             p2->offset[0] = param->radius * cosf(f1);
             p2->offset[1] = param->radius * sinf(f1);
@@ -704,7 +720,7 @@ int ccParticleForceField::Calc(void* p)
             }
 
             tt[2] = 0.0f;
-            p2->rotate[1] += param->rotate;
+            PcRotateStep(p2, 1, param->rotate, dt);
             ss = RAD2DEG(atan2f(tt[1], tt[0]));
             f1 = DEG2RAD(p2->rotate[1] + ss);
             f2 = sqrtf(sceVu0InnerProduct(tt, tt));
@@ -715,12 +731,20 @@ int ccParticleForceField::Calc(void* p)
     case 3:
         if (p2->style == 1) {
             for (i = 0; i < 3; i++) {
-                p2->rot[i] = DEG2RAD(RAD2DEG(p2->rot[i]) + RAD2DEG(param->force[i]));
+                if (dt == 1.0f) {
+                    p2->rot[i] = DEG2RAD(RAD2DEG(p2->rot[i]) + RAD2DEG(param->force[i]));
+                }
+                else {
+                    // The step is a 16-bit angle and wraps as one; its fraction is carried.
+                    short step = RAD2DEG(param->force[i]);
+
+                    p2->rot[i] = DEG2RAD((short)(RAD2DEG(p2->rot[i]) + PC_StepFrac((float)step * dt, &p2->rot3Frac[i])));
+                }
             }
         }
         break;
     case 4:
-        sceVu0AddVector(p2->pos, p2->pos, param->force);
+        PcAddScaledVector(p2->pos, param->force, dt);
         break;
     case 6:
     case 7:
@@ -784,10 +808,11 @@ int ccParticleForceField::Calc(void* p)
         p2->scale[3] = 1.0f;
         break;
     case 11:
-        p2->rotate[3] += param->rotate;
+        PcRotateStep(p2, 3, param->rotate, dt);
         break;
     case 12:
         p2->rotate[3] = param->rotate;
+        p2->rotFrac[3] = 0.0f;
         break;
     case 13:
         sceVu0CopyVector(p2->rot, param->force);
@@ -832,7 +857,7 @@ int ccParticleForceField::Calc(void* p)
             tt[0] = 0.01f * (p2->ofstR * (gp->param ? gp->param->gRadius : 0.0f));
             tt[1] = -0.01f * (f1 * p2->ofstD);
             sceVu0ApplyMatrix(tt, mm, tt);
-            p2->rotate[1] += param->rotate;
+            PcRotateStep(p2, 1, param->rotate, dt);
             ccSetQuaternion(qq, nv, DEG2RAD(p2->rotate[1]));
             ccQuaternionToMatrix(mm, qq);
             sceVu0ApplyMatrix(p2->pos, mm, tt);
@@ -870,6 +895,7 @@ ccParticleGenerator::ccParticleGenerator(ccParticleGeneratorParam* p, ccParticle
     param = p;
     pCnt = 0;
     gAge = 0;
+    pcAgeFrac = 0.0f;
     pNum = 0;
     regularlyOfst = 0;
     distSW = 1;
@@ -1266,7 +1292,7 @@ void ccParticleGenerator::Main()
     }
     else {
         a = gRateCnt;
-        gRateCnt += gRate;
+        gRateCnt += gRate * PC_DtScale();
         b = gRateCnt;
         switch (param->gType) {
         case 0:
@@ -1278,7 +1304,9 @@ void ccParticleGenerator::Main()
             }
             break;
         case 1:
-            Generate();
+            if (PC_IsFixedTick()) {
+                Generate();
+            }
             break;
         case 2:
             if (pNum == 0) {
@@ -1290,8 +1318,9 @@ void ccParticleGenerator::Main()
         }
     }
 
+    // gAge counts game frames by dt (fraction carried), the same clock as the emission above.
     if (param->gLife != -1 && gAge >= 0) {
-        gAge++;
+        gAge += PC_StepFrac(PC_DtScale(), &pcAgeFrac);
     }
 }
 
@@ -1673,6 +1702,9 @@ retry:
     rotate[1] = 0;
     rotate[2] = 0;
     rotate[3] = 0;
+    colorFrac = 0.0f;
+    rotFrac[0] = rotFrac[1] = rotFrac[2] = rotFrac[3] = 0.0f;
+    rot3Frac[0] = rot3Frac[1] = rot3Frac[2] = 0.0f;
     ofstD = 0;
     ofstR = 0;
     layer = 0;
@@ -1758,7 +1790,7 @@ void ccParticle::Main()
         }
     }
 
-    sceVu0AddVector(pos, pos, velocity);
+    PcAddScaledVector(pos, velocity, PC_DtScale());
     pos[3] = 1.0f;
     cameraGetPos(s->camPos, camID);
     if (tex) {
@@ -1908,7 +1940,7 @@ void ccParticle::Main()
         }
     }
 
-    if (lifeTime != -1) {
+    if (PC_IsFixedTick() && lifeTime != -1) {
         age++;
         if (!(age < lifeTime)) {
             lifeTime = -1;
@@ -1916,7 +1948,7 @@ void ccParticle::Main()
         }
     }
 
-    if (tex && !endFlag) {
+    if (PC_IsFixedTick() && tex && !endFlag) {
         if (anmType == 2 || anmType == 3) {
             anmPat++;
             if (!(anmPat < tex->patNum)) {
@@ -1932,9 +1964,10 @@ void ccParticle::Main()
 
     switch (fadeFlag) {
     case 0:
-        color += fadeInD;
+        color += PC_StepFrac(fadeInD * PC_DtScale(), &colorFrac);
         if (color >= 0x800) {
             color = 0x800;
+            colorFrac = 0.0f;
             fadeFlag++;
         }
         break;
@@ -1942,15 +1975,18 @@ void ccParticle::Main()
     case 3:
         break;
     case 2:
-        color -= fadeOutD;
+        color -= PC_StepFrac(fadeOutD * PC_DtScale(), &colorFrac);
         if (color <= 0) {
             color = 1;
+            colorFrac = 0.0f;
             fadeFlag++;
         }
         break;
     }
 
-    cnt++;
+    if (PC_IsFixedTick()) {
+        cnt++;
+    }
     ccSys->spadAdrs = (upointer)s;
 }
 
@@ -2036,7 +2072,7 @@ void ccParticle::MainStr()
         }
     }
 
-    sceVu0AddVector(pos, pos, velocity);
+    PcAddScaledVector(pos, velocity, PC_DtScale());
     pos[3] = 1.0f;
     if (tex) {
         tex->rotate = DEG2RAD(rotate[3]);
@@ -2084,7 +2120,7 @@ void ccParticle::MainStr()
         }
     }
 
-    if (lifeTime != -1) {
+    if (PC_IsFixedTick() && lifeTime != -1) {
         age++;
         if (!(age < lifeTime)) {
             lifeTime = -1;
@@ -2092,7 +2128,7 @@ void ccParticle::MainStr()
         }
     }
 
-    if (tex && !endFlag) {
+    if (PC_IsFixedTick() && tex && !endFlag) {
         if (anmType == 2 || anmType == 3) {
             anmPat++;
             if (!(anmPat < tex->patNum)) {
@@ -2108,9 +2144,10 @@ void ccParticle::MainStr()
 
     switch (fadeFlag) {
     case 0:
-        color += fadeInD;
+        color += PC_StepFrac(fadeInD * PC_DtScale(), &colorFrac);
         if (color >= 0x800) {
             color = 0x800;
+            colorFrac = 0.0f;
             fadeFlag++;
         }
         break;
@@ -2118,15 +2155,18 @@ void ccParticle::MainStr()
     case 3:
         break;
     case 2:
-        color -= fadeOutD;
+        color -= PC_StepFrac(fadeOutD * PC_DtScale(), &colorFrac);
         if (color <= 0) {
             color = 1;
+            colorFrac = 0.0f;
             fadeFlag++;
         }
         break;
     }
 
-    cnt++;
+    if (PC_IsFixedTick()) {
+        cnt++;
+    }
     ccSys->spadAdrs = (upointer)s;
 }
 

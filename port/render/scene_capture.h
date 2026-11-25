@@ -26,6 +26,7 @@ FramePair acquire_frame_pair();
 void capture_gs_reg(int addr, uint64_t value);
 void capture_gif_packet(const void* data, size_t qwc);
 void capture_gif_path_end();
+void capture_tex_upload(const void* key, const void* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint32_t upload_epoch = 0);
 
 // Shared PS2 static-mesh strip decoder (used for both dynamic snapshots and GPU VBO cache).
 bool build_static_tris(const int16_t* vertex, const int8_t* normal, const uint8_t* color,

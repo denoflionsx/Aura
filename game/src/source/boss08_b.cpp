@@ -148,6 +148,59 @@ public:
         m_flashBarrierFlag = 1;
         ccSeOn3D(99, pos);
     }
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (actNum == 3 && actProccess == 1 && anm->frameNow >= 105) {
+            anmw->SetMatrix_PosRotZYX(pos, dirc);
+            worldman->SetActiveLayer(3);
+            anmw->Draw();
+            worldman->SetActiveLayer(0);
+        }
+        else if (actNum == 4) {
+            if (actProccess == 2) {
+                anm->SetMatrix_PosRotZYX(m_aiElements[0].pos, m_aiElements[0].dirc);
+                anm->Draw();
+            }
+            else if (actProccess == 3) {
+                for (int i = 0; i < 16; i++) {
+                    BODYELEMENT_T* elm = &m_aiElements[i];
+                    anm->SetMatrix_PosRotZYX(elm->pos, elm->dirc);
+                    anm->localtp = elm->transparency;
+                    anm->Draw();
+                }
+            }
+            else if (actProccess == 4) {
+                sceVu0FVECTOR tposP;
+                sceVu0FVECTOR spP;
+                sceVu0FVECTOR elmDirc;
+                ccTransPosW2P(tposP, targetPos);
+                worldman->SetActiveLayer(3);
+                ccDrawEnv::active->shadowLength = 3.0f * base->height;
+                ccDrawEnv::active->shadowAlpha = 0;
+                for (int i = 0; i < 16; i++) {
+                    BODYELEMENT_T* tbl = &m_elementTbl[i];
+                    if (tbl->status == 0) {
+                        continue;
+                    }
+                    ZERO_VECTOR(elmDirc);
+                    ccTransPosW2P(spP, tbl->sp);
+                    elmDirc[2] = ccGetDirc(spP, tposP);
+                    elmDirc[0] = -1.5707964f;
+                    tbl->anm.SetMatrix_PosRotXYZ(tbl->pos, elmDirc);
+                    tbl->anm.localtp = tbl->transparency;
+                    tbl->anm.Draw();
+                }
+                worldman->SetActiveLayer(0);
+            }
+        }
+        else if (actNum == 22 && m_rootTransparency > 0.0f) {
+            m_anmRootL->SetTransMatrix(targetPos);
+            m_anmRootL->localtp = m_rootTransparency;
+            m_anmRootL->Draw();
+        }
+    }
+#endif
 }; /* size 0xFA5E0 */
 #ifdef __MWERKS__
 typedef char check_size_ccBoss08_b[sizeof(ccBoss08_b) == 0xFA5E0 ? 1 : -1];
@@ -304,49 +357,55 @@ void ccBoss08_b::Main()
     int i;
 
     if (!exit) {
-        CalcReal(0);
-        CalcTargetInfo();
-        ccTransPosW2P(centerPosP, centerPos);
-        centerDist = ccGetDist(posP, centerPosP);
-        centerDirc = ccGetDirc(posP, centerPosP);
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcReal(0);
+            CalcTargetInfo();
+            ccTransPosW2P(centerPosP, centerPos);
+            centerDist = ccGetDist(posP, centerPosP);
+            centerDirc = ccGetDirc(posP, centerPosP);
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
-        }
-        else {
-            stopCount = 0;
-        }
+            Think();
+            Action();
+            if (lockPlayer) {
+                for (i = 0; i < 3; i++) {
+                    ch = ccPartyManager.GetMemberChar(i);
+                    if (ccCheckTarget(ch)) {
+                        ch->EntryAffect(this, 5, 0, 0, 0);
+                    }
+                }
 
-        Think();
-        Action();
-        if (lockPlayer) {
-            for (i = 0; i < 3; i++) {
-                ch = ccPartyManager.GetMemberChar(i);
-                if (ccCheckTarget(ch)) {
-                    ch->EntryAffect(this, 5, 0, 0, 0);
+                if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
+                    ccMenu->SetMenuForbid(1);
+                    if (bReserveForbidChatExcept) {
+                        ccMenu->forbidChatExcept = 1;
+                    }
+
+                    bReserveForbidMenu = 0;
+                    bReserveForbidChatExcept = 0;
                 }
             }
-
-            if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
-                ccMenu->SetMenuForbid(1);
-                if (bReserveForbidChatExcept) {
-                    ccMenu->forbidChatExcept = 1;
-                }
-
+            else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
+                ccMenu->forbid = 0;
+                ccMenu->forbidChatExcept = 0;
                 bReserveForbidMenu = 0;
                 bReserveForbidChatExcept = 0;
             }
         }
-        else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
-            ccMenu->forbid = 0;
-            ccMenu->forbidChatExcept = 0;
-            bReserveForbidMenu = 0;
-            bReserveForbidChatExcept = 0;
+        else {
+            PcRedrawThink();
         }
 
         Move();
@@ -365,7 +424,9 @@ void ccBoss08_b::Main()
 
         DrawAfterImages();
         Slave();
-        condition.hold = 0;
+        if (PC_IsFixedTick()) {
+            condition.hold = 0;
+        }
     }
 }
 
@@ -379,7 +440,7 @@ void ccBoss08_b::Slave()
     roots = m_rootTbl;
     for (i = 0; i < 5; roots++, i++) {
         roots->Main();
-        if (roots->m_quakeTime > 0) {
+        if (roots->m_quakeTime > 0 && PC_IsFixedTick()) {
             roots->m_quakeTime--;
             v[0] = v[1] = 30.0f;
             bossCam->QuakeCam(v);

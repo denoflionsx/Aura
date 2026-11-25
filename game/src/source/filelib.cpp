@@ -704,6 +704,8 @@ static void ccFileListLoad(void* data)
                     ccsLoad[i] = new ccStream(rm);
                     ccsLoad[i]->DecodeSetup();
                     delete rm;
+                    ccsLoad[i]->reader = 0;
+                    ccsLoad[i]->readBuff = 0;
                     ccFree(mem);
                     setup++;
                     sceneFileList[i].addFlag = tsm->param[1] ? 1 : 0;

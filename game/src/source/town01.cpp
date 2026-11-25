@@ -274,14 +274,15 @@ void ROOTTOWN01::DrawBG()
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     ccMaterial* mat;
 
-    v[0] += 0.01f;
-    v[1] += 0.002f;
+    float dt = PC_DtScale();
+    v[0] += 0.01f * dt;
+    v[1] += 0.002f * dt;
     if (v[0] > 1.0f) {
-        v[0] = 0.0f;
+        v[0] = PC_WrapUV(v[0]);
     }
 
     if (v[1] > 1.0f) {
-        v[1] = 0.0f;
+        v[1] = PC_WrapUV(v[1]);
     }
 
     bgTexGrp->LockBlt();
@@ -482,7 +483,7 @@ void ROOTTOWN01::DrawMap()
     PC_UiMapBegin(1);
 #endif
 
-    ccRotate(r, 0.31415927f);
+    ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
         alpha = 128;
@@ -578,7 +579,7 @@ void ROOTTOWN01::DrawMap()
 
             map[1]->SetAlpha(RT01ICONPOS[i].alpha);
             map[1]->MakePacket(0, 1);
-            if (RT01ICONPOS[i].alpha != 128) {
+            if (PC_IsFixedTick() && RT01ICONPOS[i].alpha != 128) {
                 RT01ICONPOS[i].alpha += 4;
                 if (RT01ICONPOS[i].alpha > 128) {
                     RT01ICONPOS[i].alpha = 128;
@@ -609,9 +610,11 @@ void ROOTTOWN01::DrawMap()
                 map[1]->SetCenter(0.0f, 0.0f);
                 map[1]->SetAlpha(RT01ICONPOS[i].alpha);
                 map[1]->MakePacket(0, 1);
-                RT01ICONPOS[i].alpha -= 4;
-                if (RT01ICONPOS[i].alpha < 0) {
-                    RT01ICONPOS[i].alpha = 0;
+                if (PC_IsFixedTick()) {
+                    RT01ICONPOS[i].alpha -= 4;
+                    if (RT01ICONPOS[i].alpha < 0) {
+                        RT01ICONPOS[i].alpha = 0;
+                    }
                 }
             }
             else {
@@ -735,7 +738,7 @@ void ROOTTOWN01::Draw()
     DrawObj(camPos);
     SetUVOf(waterAnm[1], u, 0.0f, 2);
     SetUVOf(waterAnm[2], 0.0f, u, 1);
-    u += 0.005f;
+    u += 0.005f * PC_DtScale();
     if (u > 1.0f) {
         u -= 1.0f;
     }

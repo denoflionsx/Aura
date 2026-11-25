@@ -1,6 +1,8 @@
 
 #include "cchalt.h"
 #include "math.h"
+#include <stdlib.h>
+#include <string.h>
 #include "system/syshelper.h"
 #include "system/anmctrl.h"
 #include "system/libccs.h"
@@ -1940,6 +1942,11 @@ void ccStream::Decode_Texture()
                 alpha |= dataSize >> 24;
             } while (size);
         }
+#ifdef PC_PORT
+        if (chunk->bltData) {
+            PC_VkInvalidateTex(&chunk->bltData[j]);
+        }
+#endif
     }
 
     if (!clutIndex) {
@@ -2021,6 +2028,647 @@ void ccStream::Decode_Pcm()
     }
 }
 
+template <typename T>
+struct ccStreamPool {
+    T* data;
+    int num;
+    int cap;
+
+    void Destroy() { free(data); data = 0; num = cap = 0; }
+
+    void Reset()
+    {
+        for (int i = 0; i < num; i++) {
+            data[i].hasPrev = 0;
+            data[i].hasCurr = 0;
+        }
+    }
+
+    void BeginFrame()
+    {
+        for (int i = 0; i < num; i++) {
+            if (data[i].hasCurr) {
+                data[i].prev = data[i].curr;
+                data[i].hasPrev = 1;
+            }
+        }
+    }
+
+    T* Alloc()
+    {
+        if (num >= cap) {
+            int ncap = cap ? cap * 2 : 32;
+            T* np = static_cast<T*>(realloc(data, static_cast<size_t>(ncap) * sizeof(T)));
+            if (!np) return 0;
+            data = np;
+            cap = ncap;
+        }
+        T* s = &data[num++];
+        memset(s, 0, sizeof(T));
+        return s;
+    }
+
+    T* SlotForId(int* idMap, unsigned int idMapNum, unsigned int myID)
+    {
+        if (myID >= idMapNum) return 0;
+        int idx = idMap[myID];
+        if (idx < 0) {
+            if (!Alloc()) return 0;
+            idx = num - 1;
+            idMap[myID] = idx;
+        }
+        return &data[idx];
+    }
+};
+
+struct ccStreamObjPose {
+    float pos[3], quat[4], scale[3];
+    float transp, rotZ;
+    unsigned char dispSW;
+};
+
+struct ccStreamObjSlot {
+    ccCoord* coord;
+    ccStreamObjPose prev, curr;
+    unsigned char hasPrev, hasCurr;
+    unsigned char kind; // 0 = ccObj, 1 = ccEffObj, 2 = ccPart
+};
+
+struct ccStreamMatPose { float u, v; };
+struct ccStreamMatSlot {
+    ccAnmModifyMat* mma;
+    ccStreamMatPose prev, curr;
+    unsigned char hasPrev, hasCurr;
+};
+
+struct ccStreamMorphPose {
+    unsigned short num;
+    ccMorphTarget tbl[16];
+};
+struct ccStreamMorphSlot {
+    ccMorpher* morpher;
+    ccStreamMorphPose prev, curr;
+    unsigned char hasPrev, hasCurr;
+};
+
+struct ccStreamShadowPose {
+    float dirc[3];
+    float alpha;
+};
+struct ccStreamShadowSlot {
+    ccStreamShadow* shadow;
+    ccStreamShadowPose prev, curr;
+    unsigned char hasPrev, hasCurr;
+};
+
+struct ccStreamLightPose {
+    float pos[3], quat[4], color[4];
+    float intensity, farDownStart, farDownEnd, hotSpot, fallOff;
+};
+struct ccStreamLightSlot {
+    ccLight* light;
+    unsigned short kind; // 0x602, 0x604, 0x606, 0x608
+    ccStreamLightPose prev, curr;
+    unsigned char hasPrev, hasCurr;
+};
+
+struct ccStreamCamPose {
+    ccCam* cam;
+    float pos[3], quat[4];
+    float fov;
+};
+
+struct ccStreamInterp {
+    int* idMap;
+    unsigned int idMapNum;
+
+    ccStreamPool<ccStreamObjSlot> objs;
+    ccStreamPool<ccStreamMatSlot> mats;
+    ccStreamPool<ccStreamMorphSlot> morphs;
+    ccStreamPool<ccStreamShadowSlot> shadows;
+    ccStreamPool<ccStreamLightSlot> lights;
+
+    float prevAmb[3], currAmb[3];
+    unsigned char hasPrevAmb, hasCurrAmb;
+
+    ccStreamCamPose camPrev, camCurr;
+    unsigned char camHasPrev, camHasCurr, camCut;
+    float prevCamStepDist;
+};
+
+static inline float ccLerp(float a, float b, float t) { return a + (b - a) * t; }
+
+static inline void ccLerpN(float* out, const float* a, const float* b, float t, int n)
+{
+    for (int i = 0; i < n; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+}
+
+static inline float ccDistSq3(const float a[3], const float b[3])
+{
+    float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+    return dx * dx + dy * dy + dz * dz;
+}
+
+static inline int ccCanRecord(const ccStream* s)
+{
+    return !s->anm && s->interp && PC_DynamicTimestepActive();
+}
+
+static void ccQuatMul(float out[4], const float a[4], const float b[4])
+{
+    float x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    float y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    float z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    float w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+    out[0] = x; out[1] = y; out[2] = z; out[3] = w;
+}
+
+// xyzOrder=0 matches sceVu0RotMatrix (Rx*Ry*Rz); xyzOrder=1 matches ccCam::SetMatrix_PosRotXYZDebug (Rz*Ry*Rx).
+static void ccQuatFromEuler(float q[4], float rx, float ry, float rz, int xyzOrder)
+{
+    float qx[4] = { sinf(0.5f * rx), 0.0f, 0.0f, cosf(0.5f * rx) };
+    float qy[4] = { 0.0f, sinf(0.5f * ry), 0.0f, cosf(0.5f * ry) };
+    float qz[4] = { 0.0f, 0.0f, sinf(0.5f * rz), cosf(0.5f * rz) };
+    float tmp[4];
+    if (xyzOrder) {
+        ccQuatMul(tmp, qy, qx);
+        ccQuatMul(q, qz, tmp);
+    }
+    else {
+        ccQuatMul(tmp, qy, qz);
+        ccQuatMul(q, qx, tmp);
+    }
+}
+
+static void ccQuatSlerp(float out[4], const float a[4], const float b[4], float t)
+{
+    float bx = b[0], by = b[1], bz = b[2], bw = b[3];
+    float dot = a[0] * bx + a[1] * by + a[2] * bz + a[3] * bw;
+    if (dot < 0.0f) {
+        dot = -dot;
+        bx = -bx; by = -by; bz = -bz; bw = -bw;
+    }
+
+    float s0, s1;
+    if (dot > 0.9995f) {
+        s0 = 1.0f - t;
+        s1 = t;
+    }
+    else {
+        float omega = acosf(dot);
+        float sinO = sinf(omega);
+        s0 = sinf((1.0f - t) * omega) / sinO;
+        s1 = sinf(t * omega) / sinO;
+    }
+
+    out[0] = s0 * a[0] + s1 * bx;
+    out[1] = s0 * a[1] + s1 * by;
+    out[2] = s0 * a[2] + s1 * bz;
+    out[3] = s0 * a[3] + s1 * bw;
+    float len = sqrtf(out[0] * out[0] + out[1] * out[1] + out[2] * out[2] + out[3] * out[3]);
+    if (len > 1e-6f) {
+        float inv = 1.0f / len;
+        for (int i = 0; i < 4; i++) out[i] *= inv;
+    }
+    else {
+        out[0] = out[1] = out[2] = 0.0f;
+        out[3] = 1.0f;
+    }
+}
+
+static void ccQuatToMat(sceVu0FMATRIX m, const float q[4])
+{
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    float xx = x * x, yy = y * y, zz = z * z;
+    float xy = x * y, xz = x * z, yz = y * z;
+    float wx = w * x, wy = w * y, wz = w * z;
+
+    m[0][0] = 1.0f - 2.0f * (yy + zz); m[0][1] = 2.0f * (xy + wz);        m[0][2] = 2.0f * (xz - wy);        m[0][3] = 0.0f;
+    m[1][0] = 2.0f * (xy - wz);        m[1][1] = 1.0f - 2.0f * (xx + zz); m[1][2] = 2.0f * (yz + wx);        m[1][3] = 0.0f;
+    m[2][0] = 2.0f * (xz + wy);        m[2][1] = 2.0f * (yz - wx);        m[2][2] = 1.0f - 2.0f * (xx + yy); m[2][3] = 0.0f;
+    m[3][0] = 0.0f;                    m[3][1] = 0.0f;                    m[3][2] = 0.0f;                    m[3][3] = 1.0f;
+}
+
+static void ccSetCoordMatPosQuatScale(ccCoord* c, const float pos[3], const float q[4], const float scale[3])
+{
+    ccQuatToMat(c->matrix, q);
+    if (scale) {
+        for (int r = 0; r < 3; r++) {
+            c->matrix[0][r] *= scale[0];
+            c->matrix[1][r] *= scale[1];
+            c->matrix[2][r] *= scale[2];
+        }
+    }
+    if (pos) {
+        c->matrix[3][0] = pos[0];
+        c->matrix[3][1] = pos[1];
+        c->matrix[3][2] = pos[2];
+    }
+    c->matCalcSW = 1;
+}
+
+static void ccApplyObjPose(ccCoord* c, const ccStreamObjPose& prev, const ccStreamObjPose& curr, int lerp, float st)
+{
+    if (!lerp) {
+        ccSetCoordMatPosQuatScale(c, curr.pos, curr.quat, curr.scale);
+        return;
+    }
+    float pos[3], sc[3], q[4];
+    ccLerpN(pos, prev.pos, curr.pos, st, 3);
+    ccLerpN(sc, prev.scale, curr.scale, st, 3);
+    ccQuatSlerp(q, prev.quat, curr.quat, st);
+    ccSetCoordMatPosQuatScale(c, pos, q, sc);
+}
+
+void ccStream::InterpInit()
+{
+    InterpDestroy();
+    interp = static_cast<ccStreamInterp*>(calloc(1, sizeof(ccStreamInterp)));
+    if (!interp || chunkIndexNum == 0) return;
+
+    interp->idMap = static_cast<int*>(malloc(chunkIndexNum * sizeof(int)));
+    if (interp->idMap) {
+        interp->idMapNum = chunkIndexNum;
+        for (unsigned int i = 0; i < chunkIndexNum; i++) interp->idMap[i] = -1;
+    }
+}
+
+void ccStream::InterpDestroy()
+{
+    if (!interp) return;
+    free(interp->idMap);
+    interp->objs.Destroy();
+    interp->mats.Destroy();
+    interp->morphs.Destroy();
+    interp->shadows.Destroy();
+    interp->lights.Destroy();
+    free(interp);
+    interp = 0;
+}
+
+void ccStream::InterpReset()
+{
+    if (!interp) return;
+    interp->objs.Reset();
+    interp->mats.Reset();
+    interp->morphs.Reset();
+    interp->shadows.Reset();
+    interp->lights.Reset();
+    interp->hasPrevAmb = interp->hasCurrAmb = 0;
+    interp->camHasPrev = interp->camHasCurr = interp->camCut = 0;
+    interp->prevCamStepDist = 0.0f;
+}
+
+void ccStream::InterpBeginFrame()
+{
+    if (!interp) return;
+    // Back to the last decoded state: the decoder reads some of it back (an effect's transparency for its
+    // restart, the camera's fov and a light's values when a frame leaves them out).
+    InterpApply(1.0f);
+    interp->objs.BeginFrame();
+    interp->mats.BeginFrame();
+    interp->morphs.BeginFrame();
+    interp->shadows.BeginFrame();
+    interp->lights.BeginFrame();
+    if (interp->hasCurrAmb) {
+        memcpy(interp->prevAmb, interp->currAmb, sizeof(interp->prevAmb));
+        interp->hasPrevAmb = 1;
+    }
+    if (interp->camHasCurr) {
+        interp->camPrev = interp->camCurr;
+        interp->camHasPrev = 1;
+    }
+}
+
+void ccStream::InterpEndFrame()
+{
+    if (!interp) return;
+    if (interp->camHasPrev && interp->camHasCurr) {
+        float dist = sqrtf(ccDistSq3(interp->camPrev.pos, interp->camCurr.pos));
+        float dfov = fabsf(interp->camCurr.fov - interp->camPrev.fov);
+        float qdot = fabsf(
+            interp->camPrev.quat[0] * interp->camCurr.quat[0] +
+            interp->camPrev.quat[1] * interp->camCurr.quat[1] +
+            interp->camPrev.quat[2] * interp->camCurr.quat[2] +
+            interp->camPrev.quat[3] * interp->camCurr.quat[3]
+        );
+        // Camera cut: camera swap, FOV jump > 5 deg, rotation jump > 15 deg,
+        // or discontinuous position teleport (> 400 units and > 3x prior frame step + 150).
+        int cut = (interp->camCurr.cam != interp->camPrev.cam) ||
+            (dfov > 5.0f) ||
+            (qdot < 0.9914f) ||
+            (dist > 400.0f && dist > interp->prevCamStepDist * 3.0f + 150.0f);
+        interp->camCut = (unsigned char)cut;
+        interp->prevCamStepDist = cut ? 0.0f : dist;
+    }
+    else {
+        interp->camCut = 0;
+        interp->prevCamStepDist = 0.0f;
+    }
+}
+
+static void ccStreamRecordObj(ccStream* st, unsigned int myID, ccCoord* coord, unsigned char kind,
+    const float pos[3], const float rot[3], const float scale[3], float transp, unsigned char dispSW)
+{
+    if (!ccCanRecord(st)) return;
+    ccStreamInterp* ip = st->interp;
+    ccStreamObjSlot* s = ip->objs.SlotForId(ip->idMap, ip->idMapNum, myID);
+    if (!s) return;
+    s->coord = coord;
+    s->kind = kind;
+    memcpy(s->curr.pos, pos, sizeof(s->curr.pos));
+    if (kind == 1) s->curr.rotZ = rot[2];
+    else ccQuatFromEuler(s->curr.quat, rot[0], rot[1], rot[2], 0);
+    memcpy(s->curr.scale, scale, sizeof(s->curr.scale));
+    s->curr.transp = transp;
+    s->curr.dispSW = dispSW;
+    s->hasCurr = 1;
+}
+
+static void ccStreamRecordMat(ccStream* st, unsigned int myID, ccAnmModifyMat* mma, float uf, float vf)
+{
+    if (!ccCanRecord(st)) return;
+    ccStreamInterp* ip = st->interp;
+    ccStreamMatSlot* s = ip->mats.SlotForId(ip->idMap, ip->idMapNum, myID);
+    if (!s) return;
+    s->mma = mma;
+    s->curr.u = uf;
+    s->curr.v = vf;
+    s->hasCurr = 1;
+}
+
+static void ccStreamRecordMorph(ccStream* st, unsigned int myID, ccMorpher* morpher)
+{
+    if (!ccCanRecord(st)) return;
+    ccStreamInterp* ip = st->interp;
+    ccStreamMorphSlot* s = ip->morphs.SlotForId(ip->idMap, ip->idMapNum, myID);
+    if (!s) return;
+    s->morpher = morpher;
+    s->curr.num = morpher->targetNum <= 16 ? morpher->targetNum : 16;
+    for (int i = 0; i < s->curr.num; i++) s->curr.tbl[i] = morpher->targetTbl[i];
+    s->hasCurr = 1;
+}
+
+static void ccStreamRecordShadow(ccStream* st, ccStreamShadow* shadow)
+{
+    if (!ccCanRecord(st)) return;
+    ccStreamInterp* ip = st->interp;
+    ccStreamShadowSlot* s = 0;
+    for (int i = 0; i < ip->shadows.num; i++) {
+        if (ip->shadows.data[i].shadow == shadow) { s = &ip->shadows.data[i]; break; }
+    }
+    if (!s) {
+        s = ip->shadows.Alloc();
+        if (!s) return;
+        s->shadow = shadow;
+    }
+    memcpy(s->curr.dirc, shadow->dirc, sizeof(s->curr.dirc));
+    s->curr.alpha = shadow->alpha;
+    s->hasCurr = 1;
+}
+
+static void ccStreamRecordLight(ccStream* st, unsigned int myID, ccLight* light, unsigned short kind,
+    const float pos[3], const float rot[3], const float color[4], float intensity,
+    float farDownStart, float farDownEnd, float hotSpot, float fallOff)
+{
+    if (!ccCanRecord(st)) return;
+    ccStreamInterp* ip = st->interp;
+    ccStreamLightSlot* s = ip->lights.SlotForId(ip->idMap, ip->idMapNum, myID);
+    if (!s) return;
+    s->light = light;
+    s->kind = kind;
+    if (pos) memcpy(s->curr.pos, pos, sizeof(s->curr.pos));
+    if (rot) ccQuatFromEuler(s->curr.quat, rot[0], rot[1], rot[2], 0);
+    else { s->curr.quat[0] = s->curr.quat[1] = s->curr.quat[2] = 0.0f; s->curr.quat[3] = 1.0f; }
+    memcpy(s->curr.color, color, sizeof(s->curr.color));
+    s->curr.intensity = intensity;
+    s->curr.farDownStart = farDownStart;
+    s->curr.farDownEnd = farDownEnd;
+    s->curr.hotSpot = hotSpot;
+    s->curr.fallOff = fallOff;
+    s->hasCurr = 1;
+}
+
+int ccStream::InterpApply(float t)
+{
+    if (!interp) return 0;
+    if (t < 0.0f) t = 0.0f;
+    else if (t > 1.0f) t = 1.0f;
+
+    // Across a camera cut everything snaps to the new shot.
+    float st = interp->camCut ? 1.0f : t;
+
+    for (int i = 0; i < interp->objs.num; i++) {
+        ccStreamObjSlot& s = interp->objs.data[i];
+        if (!s.hasCurr || !s.coord) continue;
+        const int canLerp = (st < 1.0f && s.hasPrev);
+        // Shown again far from where it was hidden: the pose jumps, it does not glide.
+        const int lerpPose = canLerp && !(s.prev.transp == 0.0f && s.curr.transp > 0.0f && ccDistSq3(s.prev.pos, s.curr.pos) > 250000.0f);
+        const float transp = canLerp ? ccLerp(s.prev.transp, s.curr.transp, st) : s.curr.transp;
+        if (s.kind == 0) {
+            ccObj* obj = static_cast<ccObj*>(s.coord);
+            if (canLerp && s.prev.dispSW != s.curr.dispSW) {
+                // Hold previous visibility & pose until frame boundary so pop-in props don't glide from origin.
+                obj->dispSW = s.prev.dispSW;
+                ccSetCoordMatPosQuatScale(obj, s.prev.pos, s.prev.quat, s.prev.scale);
+                obj->SetTransparency(s.prev.transp);
+            }
+            else {
+                obj->dispSW = s.curr.dispSW;
+                ccApplyObjPose(obj, s.prev, s.curr, lerpPose, st);
+                obj->SetTransparency(transp);
+            }
+        }
+        else if (s.kind == 1) {
+            ccEffObj* eff = static_cast<ccEffObj*>(s.coord);
+            sceVu0FVECTOR pos = { s.curr.pos[0], s.curr.pos[1], s.curr.pos[2], 1.0f };
+            float rz = s.curr.rotZ, sx = s.curr.scale[0], sy = s.curr.scale[1];
+            if (lerpPose) {
+                ccLerpN(pos, s.prev.pos, s.curr.pos, st, 3);
+                float dr = s.curr.rotZ - s.prev.rotZ;
+                while (dr > 3.1415927f) dr -= 6.2831855f;
+                while (dr < -3.1415927f) dr += 6.2831855f;
+                rz = s.prev.rotZ + dr * st;
+                sx = ccLerp(s.prev.scale[0], s.curr.scale[0], st);
+                sy = ccLerp(s.prev.scale[1], s.curr.scale[1], st);
+            }
+            sceVu0UnitMatrix(eff->matrix);
+            sceVu0TransMatrix(eff->matrix, eff->matrix, pos);
+            eff->matCalcSW = 1;
+            eff->SetTransparency(transp);
+            eff->eff.rotate = rz;
+            eff->eff.scaleX = sx;
+            eff->eff.scaleY = sy;
+        }
+        else {
+            ccApplyObjPose(s.coord, s.prev, s.curr, canLerp, st);
+        }
+    }
+
+    for (int i = 0; i < interp->mats.num; i++) {
+        ccStreamMatSlot& s = interp->mats.data[i];
+        if (!s.hasCurr || !s.mma) continue;
+        float uf = s.curr.u, vf = s.curr.v;
+        if (st < 1.0f && s.hasPrev) {
+            uf = fabsf(s.curr.u - s.prev.u) < 0.05f ? ccLerp(s.prev.u, s.curr.u, st) : s.prev.u;
+            vf = fabsf(s.curr.v - s.prev.v) < 0.05f ? ccLerp(s.prev.v, s.curr.v, st) : s.prev.v;
+        }
+        short su = static_cast<short>(static_cast<int>(4096.0f * uf));
+        short sv = static_cast<short>(static_cast<int>(4096.0f * vf));
+        for (int j = 0; j < s.mma->substNum; j++) {
+            ccMaterial* mat = s.mma->substTbl[j];
+            mat->u = su - mat->chunk->cropU;
+            mat->v = sv - mat->chunk->cropV;
+        }
+    }
+
+    for (int i = 0; i < interp->morphs.num; i++) {
+        ccStreamMorphSlot& s = interp->morphs.data[i];
+        if (!s.hasCurr || !s.morpher) continue;
+        if (st >= 1.0f || !s.hasPrev) {
+            for (int j = 0; j < s.curr.num; j++) s.morpher->SetTarget(s.curr.tbl[j].targetModel, s.curr.tbl[j].rate, j);
+            s.morpher->SetTargetNum(s.curr.num);
+            continue;
+        }
+        int outNum = 0;
+        for (int j = 0; j < s.curr.num && outNum < 16; j++) {
+            float r0 = 0.0f;
+            for (int k = 0; k < s.prev.num; k++) {
+                if (s.prev.tbl[k].targetModel == s.curr.tbl[j].targetModel) { r0 = s.prev.tbl[k].rate; break; }
+            }
+            s.morpher->SetTarget(s.curr.tbl[j].targetModel, ccLerp(r0, s.curr.tbl[j].rate, st), outNum++);
+        }
+        for (int k = 0; k < s.prev.num && outNum < 16; k++) {
+            int found = 0;
+            for (int j = 0; j < s.curr.num; j++) {
+                if (s.curr.tbl[j].targetModel == s.prev.tbl[k].targetModel) { found = 1; break; }
+            }
+            if (!found) {
+                float r = s.prev.tbl[k].rate * (1.0f - st);
+                if (r > 0.0001f) s.morpher->SetTarget(s.prev.tbl[k].targetModel, r, outNum++);
+            }
+        }
+        s.morpher->SetTargetNum(outNum);
+    }
+
+    for (int i = 0; i < interp->shadows.num; i++) {
+        ccStreamShadowSlot& s = interp->shadows.data[i];
+        if (!s.hasCurr || !s.shadow) continue;
+        if (st >= 1.0f || !s.hasPrev) {
+            memcpy(s.shadow->dirc, s.curr.dirc, sizeof(s.curr.dirc));
+            s.shadow->alpha = s.curr.alpha;
+        }
+        else {
+            float d[3];
+            ccLerpN(d, s.prev.dirc, s.curr.dirc, st, 3);
+            float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (len > 1e-5f) {
+                float inv = 1.0f / len;
+                for (int c = 0; c < 3; c++) s.shadow->dirc[c] = d[c] * inv;
+            }
+            else {
+                memcpy(s.shadow->dirc, s.curr.dirc, sizeof(s.curr.dirc));
+            }
+            s.shadow->alpha = ccLerp(s.prev.alpha, s.curr.alpha, st);
+        }
+    }
+
+    if (interp->hasCurrAmb) {
+        if (st >= 1.0f || !interp->hasPrevAmb) memcpy(ambient, interp->currAmb, sizeof(interp->currAmb));
+        else ccLerpN(ambient, interp->prevAmb, interp->currAmb, st, 3);
+    }
+
+    for (int i = 0; i < interp->lights.num; i++) {
+        ccStreamLightSlot& s = interp->lights.data[i];
+        if (!s.hasCurr || !s.light) continue;
+        ccStreamLightPose lp = s.curr;
+        if (st < 1.0f && s.hasPrev) {
+            ccLerpN(lp.pos, s.prev.pos, s.curr.pos, st, 3);
+            ccQuatSlerp(lp.quat, s.prev.quat, s.curr.quat, st);
+            ccLerpN(lp.color, s.prev.color, s.curr.color, st, 4);
+            lp.intensity = ccLerp(s.prev.intensity, s.curr.intensity, st);
+            lp.farDownStart = ccLerp(s.prev.farDownStart, s.curr.farDownStart, st);
+            lp.farDownEnd = ccLerp(s.prev.farDownEnd, s.curr.farDownEnd, st);
+            lp.hotSpot = ccLerp(s.prev.hotSpot, s.curr.hotSpot, st);
+            lp.fallOff = ccLerp(s.prev.fallOff, s.curr.fallOff, st);
+        }
+
+        switch (s.kind) {
+        case 0x602: {
+            ccDistantLight* dl = static_cast<ccDistantLight*>(s.light);
+            ccSetCoordMatPosQuatScale(s.light, 0, lp.quat, 0);
+            sceVu0CopyVector(dl->color, lp.color);
+            dl->intensity = lp.intensity;
+            break;
+        }
+        case 0x604: {
+            ccDirectLight* dl = static_cast<ccDirectLight*>(s.light);
+            ccSetCoordMatPosQuatScale(s.light, lp.pos, lp.quat, 0);
+            sceVu0CopyVector(dl->color, lp.color);
+            dl->intensity = lp.intensity;
+            dl->farDownStart = lp.farDownStart;
+            dl->farDownEnd = lp.farDownEnd;
+            dl->hotSpot = lp.hotSpot;
+            dl->fallOff = lp.fallOff;
+            dl->fallOff2 = lp.fallOff * lp.fallOff;
+            break;
+        }
+        case 0x606: {
+            ccSpotLight* sl = static_cast<ccSpotLight*>(s.light);
+            ccSetCoordMatPosQuatScale(s.light, lp.pos, lp.quat, 0);
+            sceVu0CopyVector(sl->color, lp.color);
+            sl->intensity = lp.intensity;
+            sl->hotSpot = lp.hotSpot;
+            sl->hotSpotTan = tanf(lp.hotSpot);
+            sl->fallOff = lp.fallOff;
+            sl->fallOffTan = tanf(lp.fallOff);
+            sl->farDownStart = lp.farDownStart;
+            sl->farDownEnd = lp.farDownEnd;
+            break;
+        }
+        case 0x608: {
+            ccOmniLight* ol = static_cast<ccOmniLight*>(s.light);
+            sceVu0FVECTOR tv = { lp.pos[0], lp.pos[1], lp.pos[2], 1.0f };
+            sceVu0UnitMatrix(s.light->matrix);
+            sceVu0TransMatrix(s.light->matrix, s.light->matrix, tv);
+            s.light->matCalcSW = 1;
+            sceVu0CopyVector(ol->color, lp.color);
+            ol->intensity = lp.intensity;
+            ol->farDownStart = lp.farDownStart;
+            ol->farDownEnd = lp.farDownEnd;
+            ol->farDownEnd2 = lp.farDownEnd * lp.farDownEnd;
+            break;
+        }
+        }
+    }
+
+    if (!interp->camHasCurr || !interp->camCurr.cam) return 0;
+
+    cptr = interp->camCurr.cam;
+    sceVu0FVECTOR pos = { interp->camCurr.pos[0], interp->camCurr.pos[1], interp->camCurr.pos[2], 1.0f };
+    float q[4];
+    float fov = interp->camCurr.fov;
+    if (st >= 1.0f || !interp->camHasPrev) {
+        memcpy(q, interp->camCurr.quat, sizeof(q));
+    }
+    else {
+        ccLerpN(pos, interp->camPrev.pos, interp->camCurr.pos, st, 3);
+        ccQuatSlerp(q, interp->camPrev.quat, interp->camCurr.quat, st);
+        fov = ccLerp(interp->camPrev.fov, interp->camCurr.fov, st);
+    }
+
+    cptr->viewRange = fov;
+    sceVu0FMATRIX m0, rMat;
+    sceVu0UnitMatrix(m0);
+    sceVu0RotMatrixX(m0, m0, 3.1415927f);
+    sceVu0MulMatrix(m0, m0, debugCam.mat);
+    ccQuatToMat(rMat, q);
+    sceVu0MulMatrix(m0, rMat, m0);
+    sceVu0TransMatrix(m0, m0, pos);
+    sceVu0InversMatrix(cptr->matrix, m0);
+    return 1;
+}
+
 void ccStream::DecodeFrameSection()
 {
     unsigned int nowf;
@@ -2044,8 +2692,13 @@ void ccStream::DecodeFrameSection()
                 drawLayerList->SetTransparency(0.0f);
             }
 
+            if (PC_DynamicTimestepActive()) {
+                anm = 0;
+                InterpReset();
+            }
             frameNow = 1;
             DecodeFrameChunk(0, 1, 0);
+            if (PC_DynamicTimestepActive()) InterpEndFrame();
         }
 
         return;
@@ -2088,6 +2741,10 @@ advance:
                     drawLayerList->SetTransparency(0.0f);
                 }
 
+                if (PC_DynamicTimestepActive()) {
+                    anm = 0;
+                    InterpBeginFrame();
+                }
                 frameNow = decf;
                 decf = DecodeFrameChunk(nowf, decf, 0);
                 if (decf == static_cast<unsigned int>(-1)) {
@@ -2098,6 +2755,9 @@ advance:
                     state |= 4;
                     state |= 0x10;
                     ResetScene();
+                }
+                else if (PC_DynamicTimestepActive()) {
+                    InterpEndFrame();
                 }
             }
         }
@@ -2120,8 +2780,13 @@ advance:
                             drawLayerList->SetTransparency(0.0f);
                         }
 
+                        if (PC_DynamicTimestepActive()) {
+                            anm = 0;
+                            InterpReset();
+                        }
                         frameNow = decf;
                         DecodeFrameChunk(i, decf, 0);
+                        if (PC_DynamicTimestepActive()) InterpEndFrame();
                         break;
                     }
                 }
@@ -2292,6 +2957,9 @@ void ccStream::DecodeF_Material()
             material->u = static_cast<short>(s.u) - material->chunk->cropU;
             material->v = static_cast<short>(s.v) - material->chunk->cropV;
         }
+        if (!(flag & 2)) {
+            ccStreamRecordMat(this, myID, mma, s.uf, s.vf);
+        }
     }
 }
 
@@ -2322,6 +2990,7 @@ void ccStream::DecodeF_Morpher()
         }
 
         morpher->SetTargetNum(num);
+        ccStreamRecordMorph(this, s->f.myID, morpher);
     }
     else {
         for (i = 0; i < tnum; i++) {
@@ -2359,6 +3028,7 @@ void ccStream::DecodeF_Shadow()
         sceVu0RotMatrix(s->m, s->m, s->rot);
         sceVu0ApplyMatrix(shadow->dirc, s->m, s->vec);
         shadow->alpha = s->f.transparency;
+        ccStreamRecordShadow(this, shadow);
     }
 }
 
@@ -2414,6 +3084,7 @@ void ccStream::DecodeF_Obj()
 
             obj->SetMatrix_PosRotZYXScale(s2->pos, s2->rot, s2->scale);
             obj->SetTransparency(s->transparency);
+            ccStreamRecordObj(this, s->myID, coord, 0, s2->pos, s2->rot, s2->scale, s->transparency, obj->dispSW);
             break;
         case 0xE00:
             eff = (ccEffObj*)coord;
@@ -2434,9 +3105,11 @@ void ccStream::DecodeF_Obj()
             eff->eff.rotate = s2->rot[2];
             eff->eff.scaleX = s2->scale[0];
             eff->eff.scaleY = s2->scale[1];
+            ccStreamRecordObj(this, s->myID, coord, 1, s2->pos, s2->rot, s2->scale, s->transparency, 0);
             break;
         case 0xD00:
             coord->SetMatrix_PosRotZYXScale(s2->pos, s2->rot, s2->scale);
+            ccStreamRecordObj(this, s->myID, coord, 2, s2->pos, s2->rot, s2->scale, 1.0f, 0);
             break;
         }
     }
@@ -2491,6 +3164,13 @@ void ccStream::DecodeF_Camera()
             cam->SetMatrix_PosRotXYZ(pos, rot);
             sceVu0CopyVector(camPos, pos);
             sceVu0CopyVector(camRot, rot);
+            if (ccCanRecord(this)) {
+                interp->camCurr.cam = cam;
+                memcpy(interp->camCurr.pos, camPos, sizeof(interp->camCurr.pos));
+                ccQuatFromEuler(interp->camCurr.quat, camRot[0], camRot[1], camRot[2], 1);
+                interp->camCurr.fov = cam->viewRange;
+                interp->camHasCurr = 1;
+            }
         }
     }
     else {
@@ -2521,6 +3201,10 @@ void ccStream::DecodeF_Ambient()
     s->ivec[3] = 0;
     sceVu0ITOF0Vector(s->fvec, s->ivec);
     sceVu0MulVector(ambient, s->fvec, col255to1Vector);
+    if (ccCanRecord(this)) {
+        memcpy(interp->currAmb, ambient, sizeof(interp->currAmb));
+        interp->hasCurrAmb = 1;
+    }
 }
 
 void ccStream::DecodeF_DistantLight()
@@ -2549,6 +3233,7 @@ void ccStream::DecodeF_DistantLight()
             s->intensity = readBuff->ReadFloat();
             light->intensity = s->intensity;
         }
+        ccStreamRecordLight(this, s->myID, light, 0x602, 0, s->rot, light->color, light->intensity, 0.0f, 0.0f, 0.0f, 0.0f);
     }
     else {
         readBuff->ReadFloat();
@@ -2603,6 +3288,8 @@ void ccStream::DecodeF_DirectLight()
         light->hotSpot = s->hotSpot;
         light->fallOff = s->fallOff;
         light->fallOff2 = light->fallOff * light->fallOff;
+        ccStreamRecordLight(this, s->myID, light, 0x604, s->trans, s->rot, light->color, light->intensity,
+                            light->farDownStart, light->farDownEnd, light->hotSpot, light->fallOff);
     }
     else {
         readBuff->ReadFloat();
@@ -2663,6 +3350,8 @@ void ccStream::DecodeF_SpotLight()
         light->fallOffTan = tanf(light->fallOff);
         light->farDownStart = s->farDownStart;
         light->farDownEnd = s->farDownEnd;
+        ccStreamRecordLight(this, s->myID, light, 0x606, s->trans, s->rot, light->color, light->intensity,
+                            light->farDownStart, light->farDownEnd, light->hotSpot, light->fallOff);
     }
     else {
         readBuff->ReadFloat();
@@ -2714,6 +3403,8 @@ void ccStream::DecodeF_OmniLight()
         light->farDownStart = s->farDownStart;
         light->farDownEnd = s->farDownEnd;
         light->farDownEnd2 = light->farDownEnd * light->farDownEnd;
+        ccStreamRecordLight(this, s->myID, light, 0x608, s->trans, 0, light->color, light->intensity,
+                            light->farDownStart, light->farDownEnd, 0.0f, 0.0f);
     }
     else {
         readBuff->ReadFloat();
@@ -2861,7 +3552,18 @@ ccAnm::ccAnm()
     modifyMat = 0;
     workRoot = 0;
     optFlag = 0;
+    PcResetStep();
     funcNoteProcess = funcDefaultNoteProcess;
+}
+
+// Back to the first frame's data and controller state.
+static inline void RewindAnm(ccAnm* anm)
+{
+    for (ccAnmCtrlWork* now = anm->workRoot; now; now = now->next) {
+        anm->ResetAnmCtrlWork(now);
+    }
+
+    anm->reader.SetDataAdrs(anm->anmChunk->data);
 }
 
 static inline void FreeCtrlWork(ccAnm* anm)
@@ -3186,8 +3888,8 @@ void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time)
         ccMaterial* material;
         int i;
 
-        ccAnmCtrlFloat_Set(s->uf, work, time, ctrl->flag.upos, 0.0f);
-        ccAnmCtrlFloat_Set(s->vf, work, time, ctrl->flag.vpos, 0.0f);
+        ccAnmCtrlFloatUV_Set(s->uf, work, time, ctrl->flag.upos, 0.0f);
+        ccAnmCtrlFloatUV_Set(s->vf, work, time, ctrl->flag.vpos, 0.0f);
         s->u = (int)(4096.0f * s->uf);
         s->v = (int)(4096.0f * s->vf);
         mma = (ccAnmModifyMat*)wp->anmIndex->subst;
@@ -3347,6 +4049,7 @@ void ccAnm::SetAnm(ccAnmChunk* l_anmChunk, unsigned int)
     stream->readBuff = &reader;
     frameNow = 0;
     frameCnt = 0;
+    PcResetStep();
     anmChunk = l_anmChunk;
     l_indexNum = l_anmChunk->indexNum;
     l_anmIndexTbl = l_anmChunk->indexTbl;
@@ -3672,6 +4375,7 @@ int ccAnm::_AnimateForward(unsigned int addframe)
     unsigned int fnow;
     unsigned int fdec;
     unsigned int fmax;
+    unsigned int overshoot;
     int flg;
     ccAnmCtrlWork* now;
 
@@ -3683,13 +4387,23 @@ int ccAnm::_AnimateForward(unsigned int addframe)
     noteRoot->DelAll();
 #endif
     noteRoot = 0;
+    if (loopPending && !PC_DynamicTimestepActive()) {
+        // The dynamic timestep went off mid-loop: wrap here, as the classic step would have at the mark.
+        loopPending = 0;
+        RewindAnm(this);
+        frameNow = 0;
+        frameCnt = 0;
+    }
+
     fnow = frameNow;
     fdec = addframe + ((fnow << 8) + frameCnt);
     fmax = (anmChunk->frameMax - 1) << 8;
+    overshoot = 0;
     flg = 0;
     if (fdec > fmax) {
         flg = 1;
-        addframe -= fdec - fmax;
+        overshoot = fdec - fmax;
+        addframe -= overshoot;
         fdec = fmax;
     }
 
@@ -3702,26 +4416,133 @@ int ccAnm::_AnimateForward(unsigned int addframe)
     stream->readBuff = &reader;
     frameCnt = fdec & 0xFF;
     frameNow = (fdec >>= 8);
-    if (fnow != fdec) {
+    if (fnow != fdec && !loopPending) {
         stream->anm = this;
         stream->anmIndex = anmIndex;
         flg = 0;
         fnow = stream->DecodeFrameChunk(fnow, fdec, 0);
         if (fnow == static_cast<unsigned int>(-2)) {
-            for (now = workRoot; now; now = now->next) {
-                ResetAnmCtrlWork(now);
+            if (PC_DynamicTimestepActive()) {
+                loopPending = 1; // wrap at fmax (below), not at the mark, so sub-frame stepping never snaps back early
             }
-
-            reader.SetDataAdrs(anmChunk->data);
-            frameNow = 0;
-            frameCnt = 0;
+            else {
+                RewindAnm(this);
+                frameNow = 0;
+                frameCnt = 0;
+            }
         }
         else if (fnow == static_cast<unsigned int>(-1)) {
             flg = 1;
         }
+        primed = 1;
+    }
+
+    if (loopPending && ((frameNow << 8) + frameCnt) >= fmax) {
+        loopPending = 0;
+        flg = 0;
+        RewindAnm(this);
+        overshoot = fmax ? (overshoot % fmax) : 0;
+        for (now = workRoot; now; now = now->next) {
+            SetAnmCtrlWork(now, overshoot);
+        }
+        frameCnt = overshoot & 0xFF;
+        frameNow = overshoot >> 8;
+        if (frameNow > 0) {
+            stream->anm = this;
+            stream->anmIndex = anmIndex;
+            stream->DecodeFrameChunk(0, frameNow, 0);
+        }
     }
 
     return flg;
+}
+
+// AnimateForward under the dynamic timestep: frameSpd per tick, spread over the tick's rendered frames.
+// The step is read off game time (tick count + phase), not summed per animation, so the animation stands on a
+// whole number of steps at every tick and tick code that tests frameNow sees each frame exactly once.
+int ccAnm::PcAnimateForward()
+{
+    const unsigned int spd = frameSpd;
+    const unsigned int tick = PC_FixedTickCount();
+    const unsigned int frame = PC_RenderFrameCount();
+    unsigned int add;
+
+    if (PC_InFixedDtScope()) {
+        // A tick's own step: all of frameSpd, less what a render-rate step has taken of this tick.
+        add = (primed && !pcStepFixed && pcStepTick == tick && pcStepSub < spd) ? spd - pcStepSub : spd;
+        pcStepSub = spd; // a later render-rate step in this tick adds nothing
+        pcFirstLive = 0;
+        pcStepFixed = 1;
+        if (spd > 0) {
+            primed = 1;
+        }
+    }
+    else {
+        const float phase = PC_TickPhase();
+        unsigned int sub = 0;
+
+        if (!primed) {
+            // The first step after SetAnm is one whole frameSpd, as retail's.
+            add = spd;
+            if (spd > 0) {
+                primed = 1;
+                pcFirstTick = tick;
+                pcFirstPhase = phase;
+                pcFirstLive = 1;
+            }
+        }
+        else {
+            if (pcFirstLive && tick == pcFirstTick) {
+                // The rest of that tick is spread up to the next, to land on the tick grid.
+                const float left = 1.0f - pcFirstPhase;
+                float t = left > 0.001f ? (phase - pcFirstPhase) / left : 0.0f;
+
+                if (t < 0.0f) {
+                    t = 0.0f;
+                }
+                else if (t > 0.999999f) {
+                    t = 0.999999f;
+                }
+
+                sub = (unsigned int)((float)spd * t);
+            }
+            else {
+                pcFirstLive = 0;
+                sub = (unsigned int)((float)spd * phase);
+            }
+
+            unsigned int ticks = tick - pcStepTick;
+
+            if (ticks > 1 && frame - pcStepFrame > 1) {
+                // Not stepped last frame: one step, not one per tick sat out.
+                ticks = 1;
+            }
+
+            const int d = (int)(spd * ticks + sub) - (int)pcStepSub;
+
+            add = d > 0 ? (unsigned int)d : 0;
+            if (ticks == 0 && sub < pcStepSub) {
+                sub = pcStepSub; // this tick has had more already
+            }
+        }
+
+        pcStepSub = sub;
+        pcStepFixed = 0;
+    }
+
+    pcStepTick = tick;
+    pcStepFrame = frame;
+    if (add == 0 && spd > 0 && !loopPending && ((frameNow << 8) + frameCnt) >= ((anmChunk->frameMax - 1) << 8)) {
+        // Resting on the last frame: ended, with no notes.
+        if (noteRoot) {
+            noteRoot->DelAll();
+        }
+
+        noteRoot = 0;
+        return 1;
+    }
+
+    return _AnimateForward(add);
 }
 
 int ccAnm::_AnimateFrame(unsigned int frame)
@@ -3736,6 +4557,7 @@ int ccAnm::_AnimateFrame(unsigned int frame)
         return 0;
     }
 
+    loopPending = 0;
     f = (frameNow << 8) + frameCnt;
     if (frame == f) {
 #ifdef PC_PORT
@@ -3757,6 +4579,7 @@ int ccAnm::_AnimateFrame(unsigned int frame)
         frameNow = 0;
         frameCnt = 0;
         f = 0;
+        primed = 0;
     }
 
     funcSave = funcNoteProcess;

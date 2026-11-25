@@ -110,7 +110,7 @@ inline void ccPadActTimer(ccPad* pad)
 
     if (pad->actCtrlNum > 0) {
         time = pad->actCtrl[pad->actCtrlNum].time;
-        time -= ccSys->GetFrameRate();
+        time -= PC_VBlankTicks();
         if (time < 0) {
             time = 0;
         }
@@ -326,14 +326,20 @@ void ccSystem::Ctrl()
             }
         } while (dma1trans == 1);
         if (!vblankMode) {
-            do {
+            if (PC_DynamicTimestepWanted()) {
+                sceGsSyncV(0);
+            }
+            else do {
                 sceGsSyncV(0);
             } while (frameRate > frameRateCnt);
         }
 
         *T0_COUNT = 0;
         frameRateCnt = 0;
-        count++;
+        PC_TimestepAdvance(frameRate);
+        if (PC_IsFixedTick()) {
+            count++;
+        }
         changeScreen = changeScreen_hf;
         if (!vblankMode) {
             if (changeScreen >= 0) {
@@ -435,7 +441,7 @@ void ccSystem::RefrashDMA()
 {
     sceDmaTag* dp;
 
-    dp = rootTagBuff[count & 1];
+    dp = rootTagBuff[PC_RenderFrameCount() & 1];
     sendTagDMA1 = dp;
     *(u_long128*)dp = 0;
     dp->id = 0x30;

@@ -567,14 +567,16 @@ void ccThStaffRollCtrl::_Random()
     line = m_lineTbl;
     lineBuffer = LineBuffer();
     t = m_transparency;
+    float dt = PC_DtScale();
+
     w = m_w;
     h = m_h;
     cx = m_cx;
     cy = m_cy;
     ax = m_ax;
     ay = m_ay;
-    ax -= 5.0f / SR_RND_FADEIN_TIME;
-    ay -= 5.0f / SR_RND_FADEIN_TIME;
+    ax -= (5.0f / SR_RND_FADEIN_TIME) * dt;
+    ay -= (5.0f / SR_RND_FADEIN_TIME) * dt;
     if (ax < 1.0f) {
         ax = 1.0f;
     }
@@ -585,7 +587,7 @@ void ccThStaffRollCtrl::_Random()
 
     m_ax = ax;
     m_ay = ay;
-    t += 1.0f / SR_RND_FADEIN_TIME;
+    t += (1.0f / SR_RND_FADEIN_TIME) * dt;
     if (!(t <= 1.0f)) {
         t = 1.0f;
     }
@@ -601,6 +603,10 @@ void ccThStaffRollCtrl::_Random()
 
     stopNum = m_stopNumRate;
     allStop = 1;
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (m_stopTimeRate == m_count - m_prevCount) {
         m_prevCount = m_count;
         line = m_lineTbl;
@@ -683,13 +689,15 @@ void ccThStaffRollCtrl::_Fix()
         m_transparency = 1.0f;
     }
     else {
-        t -= 1.0f / SR_RND_FADEOUT_TIME;
+        float dt = PC_DtScale();
+
+        t -= (1.0f / SR_RND_FADEOUT_TIME) * dt;
         if (t < 0.0f) {
             t = 0.0f;
         }
 
         m_transparency = t;
-        bgt += 1.0f / SR_BG_FADEIN_TIME;
+        bgt += (1.0f / SR_BG_FADEIN_TIME) * dt;
         if (bgt > 1.0f) {
             bgt = 1.0f;
         }
@@ -713,9 +721,11 @@ void ccThStaffRollCtrl::_End()
     switch (m_proccess) {
     case 0:
         m_layer->SetFrame(0.0f, 0.0f, m_w, m_h, m_cx, m_cy, m_ax, m_ay);
-        if (m_count++ >= SR_BG_FIX_TIME) {
-            m_ax -= 1.0f / SR_BG_FADEOUT_TIME;
-            m_ay -= 1.0f / SR_BG_FADEOUT_TIME;
+        if ((PC_IsFixedTick() ? m_count++ : m_count) >= SR_BG_FIX_TIME) {
+            float dt = PC_DtScale();
+
+            m_ax -= (1.0f / SR_BG_FADEOUT_TIME) * dt;
+            m_ay -= (1.0f / SR_BG_FADEOUT_TIME) * dt;
             if (m_ax < 0.0f) {
                 m_ax = 0.0f;
             }
@@ -724,14 +734,14 @@ void ccThStaffRollCtrl::_End()
                 m_ay = 0.0f;
             }
 
-            t -= 1.0f / SR_BG_FADEOUT_TIME;
+            t -= (1.0f / SR_BG_FADEOUT_TIME) * dt;
             if (t < 0.0f) {
                 ChangePage(m_pageIndex + 1);
                 return;
             }
 
             m_transparency = t;
-            bgt -= 1.0f / SR_BG_FADEOUT_TIME;
+            bgt -= (1.0f / SR_BG_FADEOUT_TIME) * dt;
             if (bgt < 0.0f) {
                 bgt = 0.0f;
             }
@@ -770,22 +780,24 @@ void ccThStaffRollCtrl::_BGOnly()
     float t;
     ccMask* maskBG;
 
+    float dt = PC_DtScale();
+
     t = m_bgTransparency;
     switch (m_proccess) {
     case 0:
-        t += 1.0f / SR_ONLYBG_FADEIN_TIME;
+        t += (1.0f / SR_ONLYBG_FADEIN_TIME) * dt;
         if (t > 1.0f) {
             t = 1.0f;
             m_proccess++;
         }
         break;
     case 1:
-        if (m_count++ == SR_ONLYBG_FIX_TIME) {
+        if (PC_IsFixedTick() && m_count++ == SR_ONLYBG_FIX_TIME) {
             m_proccess++;
         }
         break;
     case 2:
-        t -= 1.0f / SR_ONLYBG_FADEOUT_TIME;
+        t -= (1.0f / SR_ONLYBG_FADEOUT_TIME) * dt;
         if (t < 0.0f) {
             ChangePage(m_pageIndex + 1);
             return;

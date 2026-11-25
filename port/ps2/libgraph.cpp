@@ -14,6 +14,7 @@
 #include "ps2/ps2.h"
 #include "ps2/perf.h"
 #include "ps2/ps2_log.h"
+#include "render/scene_capture.h"
 
 #include "eekernel.h"
 
@@ -173,9 +174,10 @@ std::atomic<int> g_in_syncv; // the game waits in sceGsSyncV now (clock.h: a det
 int sceGsSyncV(int)
 {
     auto t0 = std::chrono::steady_clock::now();
-    g_syncv_calls++;
+    __atomic_add_fetch(&g_syncv_calls, 1, __ATOMIC_RELEASE);
     uint64_t start = g_vblank_count;
     g_in_syncv = 1;
+    ps2::notify_frame_end();
     ps2::kernel_wait_until([](void* p) { return g_vblank_count != *static_cast<uint64_t*>(p) || ps2::kernel_exited(); }, &start);
     g_in_syncv = 0;
     auto waited = std::chrono::steady_clock::now() - t0;
@@ -203,7 +205,9 @@ int (*sceGsSyncVCallback(int (*func)(int)))(int)
 
 void sceGsPutDispEnv(void* env)
 {
-    ps2::dma_wait_idle("PutDispEnv");
+    if (!render::vk_active()) {
+        ps2::dma_wait_idle("PutDispEnv");
+    }
     const u64* e = static_cast<const u64*>(env);
     gs::write_priv(gs::PMODE, e[DispEnv::PMODE]);
     gs::write_priv(gs::SMODE2, e[DispEnv::SMODE2]);
@@ -416,15 +420,20 @@ int sceGsExecLoadImage(void* image, u128* src)
 {
     ps2::dma_wait_idle("ExecLoadImage");
     const u64* lp = static_cast<const u64*>(image);
+    uint32_t qwc = static_cast<uint32_t>(lp[LoadImage::GIFTAG1] & 0x7fff);
+    if (render::vk_active() && qwc != 0) {
+        render::capture_tex_upload(src, src, qwc, lp[LoadImage::BITBLTBUF], lp[LoadImage::TRXPOS], lp[LoadImage::TRXREG]);
+        return 0;
+    }
     // With the GPU renderer drawing alone, an upload to the rectangle's corner goes by identity, as
     // the texture records do (the game loads fonts and images this way).
-    if (gs::identity_uploads() && lp[LoadImage::TRXPOS] == 0 && (lp[LoadImage::GIFTAG1] & 0x7fff) != 0) {
-        gs_upload_by_identity(src, src, static_cast<unsigned int>(lp[LoadImage::GIFTAG1] & 0x7fff), lp[LoadImage::BITBLTBUF], lp[LoadImage::TRXREG]);
+    if (gs::identity_uploads() && lp[LoadImage::TRXPOS] == 0 && qwc != 0) {
+        gs_upload_by_identity(src, src, qwc, lp[LoadImage::BITBLTBUF], lp[LoadImage::TRXREG]);
         return 0;
     }
     // The setup packet and the IMAGE tag (6 quadwords), then the pixel data.
     gs::gif_transfer(lp, 6);
-    gs::gif_transfer(src, lp[LoadImage::GIFTAG1] & 0x7fff);
+    gs::gif_transfer(src, qwc);
     gs::gif_path_end(3);
     return 0;
 }
@@ -432,6 +441,10 @@ int sceGsExecLoadImage(void* image, u128* src)
 } // extern "C"
 
 namespace ps2 {
+int syncv_count()
+{
+    return __atomic_load_n(&g_syncv_calls, __ATOMIC_ACQUIRE);
+}
 bool game_waits_for_vblank()
 {
     return g_in_syncv.load() != 0;

@@ -155,6 +155,18 @@ static inline void FadeScreen(int& fd, int t, int c0, int c1)
     fd = scFadeDef->EntryFade(t, c0, c1, x, y, 512.0f, 384.0f);
 }
 
+// moveSpeed eases toward movePos by k a game frame; movePos becomes this frame's step.
+static inline void PcEaseMove(float* movePos, float* moveSpeed, float k)
+{
+    float dt = PC_DtScale();
+
+    k = PC_DampFactor(k, dt);
+    moveSpeed[0] += k * (movePos[0] - moveSpeed[0]);
+    moveSpeed[1] += k * (movePos[1] - moveSpeed[1]);
+    movePos[0] = moveSpeed[0] * dt;
+    movePos[1] = moveSpeed[1] * dt;
+}
+
 static void ccThPucciguso(ccTscb* tsm)
 {
     int num;
@@ -166,9 +178,10 @@ static void ccThPucciguso(ccTscb* tsm)
     num = tsm->GetParamValue(0);
     pcgs = new ccPucciguso(num);
     cnt = 30;
-    while (cnt--) {
+    while (cnt > 0) {
         pcgs->Main();
         tsm->Breath(1);
+        cnt -= PC_IsFixedTick();
     }
 
     do {
@@ -386,7 +399,7 @@ void ccPucciguso::Main()
     hp1[3] = 1.0f;
     hp1[2] = ccLandHitCheck(hp1, 0x20000001);
     sceVu0CopyVector(bodyHit.pos, hp1);
-    bodyHit.radius = nowSpeed + 100.0f;
+    bodyHit.radius = nowSpeed * PC_DtScale() + 100.0f;
     if (bodyHit.CollisionDetection()) {
         sceVu0AddVector(hp1, movePos, bodyHit.offset);
         hp1[0] += pos[0];
@@ -460,7 +473,8 @@ void ccPucciguso::Main()
 
     Draw();
     DrawPG();
-    cycle++;
+    if (PC_IsFixedTick())
+        cycle++;
 }
 
 int ccPucciguso::ControlMove()
@@ -528,21 +542,15 @@ int ccPucciguso::ControlMove()
         nowSpeed = sp;
         movePos[0] = sp * sinf(ff);
         movePos[1] = -sp * cosf(ff);
-        moveSpeed[0] += 0.08f * (movePos[0] - moveSpeed[0]);
-        moveSpeed[1] += 0.08f * (movePos[1] - moveSpeed[1]);
-        movePos[0] = moveSpeed[0];
-        movePos[1] = moveSpeed[1];
+        PcEaseMove(movePos, moveSpeed, 0.08f);
     }
     else {
         moveFlag = 0;
         movePos[0] = 0.0f;
         movePos[1] = 0.0f;
-        moveSpeed[0] += 0.125f * (movePos[0] - moveSpeed[0]);
-        moveSpeed[1] += 0.125f * (movePos[1] - moveSpeed[1]);
-        movePos[0] = moveSpeed[0];
-        movePos[1] = moveSpeed[1];
+        PcEaseMove(movePos, moveSpeed, 0.125f);
         moveSpeed[2] = 0.0f;
-        if ((cycle & 3) == 0) {
+        if ((cycle & 3) == 0 && PC_IsFixedTick()) {
             if (sqrtf(sceVu0InnerProduct(moveSpeed, moveSpeed)) > 10.0f) {
                 PawSmoke(DEG2RAD(RAD2DEG(atan2(moveSpeed[1], moveSpeed[0])) + 0x4000), 15);
             }
@@ -578,7 +586,7 @@ float ccPucciguso::PadLeverPower(float p)
 void ccPucciguso::AnimCtrl()
 {
     if (actNum < 4) {
-        if (++reactCnt > 450) {
+        if (PC_IsFixedTick() && ++reactCnt > 450) {
             reactCnt = 0;
             switch (actNum) {
             case 0:

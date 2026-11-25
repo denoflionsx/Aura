@@ -40,6 +40,10 @@ void kernel_dump();
 int kernel_current_thread();
 // Deterministic runs (clock.h): the EE idle (every game thread waits, every post taken in).
 bool kernel_idle();
+// The host loop's wait for the game to end its frame (in sceGsSyncV again, idle, or exited). False when `limit` comes first.
+void notify_frame_end();
+bool wait_for_frame_end(int syncv_before, std::chrono::steady_clock::time_point limit);
+int syncv_count();
 
 // The host loop's vblank, posted. The game's thread takes each one at a delivery point: the hook
 // (libgraph: the GS field flipped, the vblank count a thread waiting in sceGsSyncV sees), then

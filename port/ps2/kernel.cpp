@@ -114,6 +114,8 @@ bool on_game_thread()
 // ran on the raising thread.
 std::mutex g_post_mutex;
 std::condition_variable g_post_cv;
+std::mutex g_frame_wait_m;
+std::condition_variable g_frame_wait_cv;
 int g_post_intc[16];
 int g_post_dmac[16];
 int g_post_vblanks;                    // vblanks posted, not yet taken (kernel_post_vblank)
@@ -542,6 +544,7 @@ static void main_thread_entry(void*)
     int code = g_main_entry();
     g_exit_code = code;
     g_exited = true;
+    notify_frame_end();
 }
 
 // The game's host thread: the scheduler runs the game thread holding the EE until it gives the
@@ -587,6 +590,12 @@ static void game_thread_main()
         lk.unlock();
         std::unique_lock<std::mutex> pl(g_post_mutex);
         g_post_seen = seq;
+        if (g_post_seq != seq) {
+            continue;
+        }
+        pl.unlock();
+        notify_frame_end();
+        pl.lock();
         if (g_post_seq != seq) {
             continue;
         }
@@ -642,6 +651,30 @@ void kernel_dump()
 bool kernel_idle()
 {
     return g_running < 0 && g_post_seen == g_post_seq;
+}
+
+void notify_frame_end()
+{
+    {
+        std::lock_guard<std::mutex> lk(g_frame_wait_m);
+    }
+    g_frame_wait_cv.notify_all();
+}
+
+bool wait_for_frame_end(int syncv_before, std::chrono::steady_clock::time_point limit)
+{
+    auto ready = [&] {
+        if (kernel_exited()) {
+            return true;
+        }
+        bool waits = game_waits_for_vblank();
+        return waits ? syncv_count() != syncv_before : kernel_idle();
+    };
+    if (ready()) {
+        return true;
+    }
+    std::unique_lock<std::mutex> lk(g_frame_wait_m);
+    return g_frame_wait_cv.wait_until(lk, limit, ready);
 }
 
 void kernel_post_vblank(bool wake_timers)

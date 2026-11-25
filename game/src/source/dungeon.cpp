@@ -99,18 +99,21 @@ inline ROOMLIGHT::ROOMLIGHT()
 
 inline void ROOMLIGHT::Draw()
 {
+    // The torches' pattern steps on ticks.
+    int fixed = PC_IsFixedTick();
+
     if (eff) {
         eff->Draw(effPos, patNum);
         if (eff2) {
             eff2->Draw(effPos2, patNum2);
-            patNum2++;
+            patNum2 += fixed;
             if (patNum2 >= eff2->patNum) {
                 patNum2 = 0;
             }
         }
 
         light->intensity = EffectPatternTransparency(eff, patNum);
-        patNum++;
+        patNum += fixed;
         if (patNum >= eff->patNum) {
             patNum = 0;
         }
@@ -9370,6 +9373,7 @@ void DUNGEON::SetDoor(int lvl, int idx)
         flag = CheckActiveDoor(lvl, idx);
         if (flag == 1) {
             doorFlag = 1;
+            PcFixedDtScope fixed; // run the door's animation to its end: a whole frame per call
             for (j = 0; j < door[i]->anmChunk->frameMax; j++) {
                 door[i]->AnimateForward();
             }
@@ -9554,8 +9558,11 @@ void DUNGEON::OpenDoor(int lvl, int idx)
         door[i]->matCalcSW = 1;
         doorFlag = 1;
         stillOpenDoor = 1;
-        for (j = 0; j < door[i]->anmChunk->frameMax; j++) {
-            door[i]->AnimateForward();
+        {
+            PcFixedDtScope fixed;
+            for (j = 0; j < door[i]->anmChunk->frameMax; j++) {
+                door[i]->AnimateForward();
+            }
         }
 
         door[i]->HitEnable(1);
@@ -10206,6 +10213,9 @@ void DUNGEON::DrawMap()
             if (mapHideFlag != 2 && !eventMng->puppetShow) {
                 SetMapStatus(ccMenu, 1);
             }
+#ifdef PC_PORT
+            PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
+#endif
 
             mapHideFlag = 0;
         }
@@ -10215,7 +10225,7 @@ void DUNGEON::DrawMap()
         map2->transp = worldman->GetMapAlpha();
         map3->transp = worldman->GetMapAlpha();
         kanji[0]->transp = worldman->GetMapAlpha();
-        ccRotate(r, 0.31415927f);
+        ccRotate(r, 0.31415927f * PC_DtScale());
         alpha = (int)(64.0f * cosf(r)) + 80;
         if (alpha > 128) {
             alpha = 128;
@@ -10452,15 +10462,25 @@ void DUNGEON::MoveDoor(int here)
                         }
                     }
                     else {
+                        // CloseStart stays at its start until the next tick: the sound is for the first frame to see it.
+                        static unsigned char pcCloseSounded[4];
+
                         if (CloseStart == door[i]->GetAnmFrameMax()) {
-                            sceVu0CopyVector(n, door[i]->matrix[3]);
-                            PlayDoorSound(type, n);
+                            if (!pcCloseSounded[i]) {
+                                sceVu0CopyVector(n, door[i]->matrix[3]);
+                                PlayDoorSound(type, n);
+                            }
+
+                            pcCloseSounded[i] = PC_DynamicTimestepActive();
+                        }
+                        else {
+                            pcCloseSounded[i] = 0;
                         }
 
                         if (CloseStart) {
                             obj = (ccObj*)door[i]->GetSubstAdrsF("OBJ_w_9e20_", false);
                             sceVu0CopyVector(n, obj->matrix[3]);
-                            n[2] = n[2] - 6.4f;
+                            n[2] = n[2] - 6.4f * PC_DtScale();
                             sceVu0UnitMatrix(obj->matrix);
                             sceVu0TransMatrix(obj->matrix, obj->matrix, n);
                             obj->matCalcSW = 1;
@@ -10476,6 +10496,10 @@ void DUNGEON::MoveDoor(int here)
 
         if (doorAnm) {
             doorFlag = 1;
+        }
+
+        if (!PC_IsFixedTick()) {
+            return;
         }
 
         if (CloseStart == 1) {
@@ -10635,7 +10659,7 @@ void DUNGEON::DrawWater()
         water[2]->AnimateForward();
         SetUVOf(water[1], u, 0.0f, 2);
         SetUVOf(water[2], 0.0f, u, 1);
-        u = 0.005f + u;
+        u = 0.005f * PC_DtScale() + u;
         if (u >= 1.0f) {
             u = 0.0f;
         }
@@ -10682,7 +10706,7 @@ void DUNGEON::DrawBG(int here)
             }
 
             mat->v = Ftoi12(v) - mat->chunk->cropV;
-            v += 0.003f;
+            v += 0.003f * PC_DtScale();
             if (!(v <= 1.0f)) {
                 v -= 1.0f;
             }
@@ -10705,7 +10729,7 @@ void DUNGEON::DrawBG(int here)
             }
 
             mat->v = Ftoi12(v) - mat->chunk->cropV;
-            v += 0.003f;
+            v += 0.003f * PC_DtScale();
             if (!(v <= 1.0f)) {
                 v -= 1.0f;
             }
@@ -10827,6 +10851,9 @@ void DUNGEON::Draw()
                 }
             }
         }
+#ifdef PC_PORT
+        PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
+#endif
     }
 
     if (room[level][here]) {
@@ -10981,6 +11008,9 @@ int DUNGEON::ShowMap()
                     }
                 }
             }
+#ifdef PC_PORT
+            PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
+#endif
 
             DeleteRoom(level, now);
             return 0;

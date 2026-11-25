@@ -93,6 +93,32 @@ public:
     void OnThinkCountDown();
     void OnThinkFire();
     void OnThinkDead();
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (PcThinkDrawn()) {
+            DrawCountDown();
+        }
+    }
+#endif
+    // The seconds left, over the seed.
+    void DrawCountDown()
+    {
+        sceVu0FVECTOR p;
+        sceVu0FVECTOR offset;
+        sceVu0IVECTOR fp;
+
+        ZERO_VECTOR(offset);
+        sceVu0CopyVector(p, pos);
+        offset[2] += 100.0f;
+        if (ccCalcTagPos(p, fp, offset)) {
+            font->SetType(1);
+            font->SetColor(7);
+            font->SetPos(fp[0], fp[1]);
+            font->ctrl |= 0x10;
+            font->MakeSignedNum(2, (slong)((m_expCount + 29) / 30.0f));
+        }
+    }
 }; /* size 0x293d0 */
 #ifndef PC_PORT
 typedef char check_size_ccBoss08Seed[sizeof(ccBoss08Seed) == 0x293d0 ? 1 : -1];
@@ -399,7 +425,9 @@ ccBoss08::~ccBoss08()
 void ccBoss08::Main()
 {
     ccBoss::Main();
-    condition.hold = 0;
+    if (PC_IsFixedTick()) {
+        condition.hold = 0;
+    }
 }
 
 void ccBoss08::Slave()
@@ -539,11 +567,12 @@ void ccBoss08::PreDrawAnm()
     sceVu0FVECTOR s;
     float ms;
 
+    float dt = PC_DtScale();
     anmStatus = anm->AnimateForward();
     if (m_blinkStatus) {
         ccDrawEnv::active->SetFogBlend(m_blend, m_blendColor);
         change = 0;
-        m_blend += m_blendSpd;
+        m_blend += m_blendSpd * dt;
         if (m_blend > 100.0f) {
             change = 1;
             m_blend = 100.0f;
@@ -560,12 +589,14 @@ void ccBoss08::PreDrawAnm()
             m_blinkInterval = 30.0f * m_blinkCount / m_blinkTime;
         }
 
-        blink = --m_blinkCount;
-        if (blink < 0) {
-            m_blinkCount = 0;
+        if (PC_IsFixedTick()) {
+            blink = --m_blinkCount;
+            if (blink < 0) {
+                m_blinkCount = 0;
+            }
         }
 
-        m_baseBlend += 80.0f / m_blinkTime;
+        m_baseBlend += (80.0f / m_blinkTime) * dt;
         if (m_baseBlend > 80.0f) {
             m_baseBlend = 80.0f;
             m_blinkStatus = 0;
@@ -573,7 +604,7 @@ void ccBoss08::PreDrawAnm()
     }
 
     if (m_vibeChanged) {
-        m_scale += 0.016666668f;
+        m_scale += 0.016666668f * dt;
         switch (m_vibeType) {
         case 0:
             ms = 1.0f;
@@ -1392,51 +1423,58 @@ void ccBoss08Seed::Main()
     int i;
 
     if (!exit) {
-        CalcReal(0);
-        CalcTargetInfo();
-        ccTransPosW2P(centerPosP, centerPos);
-        centerDist = ccGetDist(posP, centerPosP);
-        centerDirc = ccGetDirc(posP, centerPosP);
-        if (lockPlayer) {
-            for (i = 0; i < 3; i++) {
-                ch = ccPartyManager.GetMemberChar(i);
-                if (ccCheckTarget(ch)) {
-                    ch->EntryAffect(this, 5, 0, 0, 0);
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcReal(0);
+            CalcTargetInfo();
+            ccTransPosW2P(centerPosP, centerPos);
+            centerDist = ccGetDist(posP, centerPosP);
+            centerDirc = ccGetDirc(posP, centerPosP);
+            if (lockPlayer) {
+                for (i = 0; i < 3; i++) {
+                    ch = ccPartyManager.GetMemberChar(i);
+                    if (ccCheckTarget(ch)) {
+                        ch->EntryAffect(this, 5, 0, 0, 0);
+                    }
+                }
+
+                if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
+                    ccMenu->SetMenuForbid(1);
+                    if (bReserveForbidChatExcept) {
+                        ccMenu->forbidChatExcept = 1;
+                    }
+
+                    bReserveForbidMenu = 0;
+                    bReserveForbidChatExcept = 0;
                 }
             }
-
-            if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
-                ccMenu->SetMenuForbid(1);
-                if (bReserveForbidChatExcept) {
-                    ccMenu->forbidChatExcept = 1;
-                }
-
+            else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
+                ccMenu->forbid = 0;
+                ccMenu->forbidChatExcept = 0;
                 bReserveForbidMenu = 0;
                 bReserveForbidChatExcept = 0;
             }
-        }
-        else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
-            ccMenu->forbid = 0;
-            ccMenu->forbidChatExcept = 0;
-            bReserveForbidMenu = 0;
-            bReserveForbidChatExcept = 0;
-        }
 
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
+            Think();
+            Action();
         }
         else {
-            stopCount = 0;
+            PcRedrawThink();
         }
 
-        Think();
-        Action();
         Move();
         if (bossCam && bossCamSW) {
             bossCam->CamMain();
@@ -1453,7 +1491,9 @@ void ccBoss08Seed::Main()
 
         DrawAfterImages();
         Slave();
-        condition.hold = 0;
+        if (PC_IsFixedTick()) {
+            condition.hold = 0;
+        }
     }
 }
 
@@ -1625,20 +1665,9 @@ void ccBoss08Seed::OnExit()
 void ccBoss08Seed::OnThinkCountDown()
 {
     ccBoss08* boss = (ccBoss08*)GetMaster();
-    sceVu0FVECTOR p;
-    sceVu0FVECTOR offset;
-    sceVu0IVECTOR fp;
 
-    ZERO_VECTOR(offset);
-    sceVu0CopyVector(p, pos);
-    offset[2] += 100.0f;
-    if (ccCalcTagPos(p, fp, offset)) {
-        font->SetType(1);
-        font->SetColor(7);
-        font->SetPos(fp[0], fp[1]);
-        font->ctrl |= 0x10;
-        font->MakeSignedNum(2, (slong)((m_expCount + 29) / 30.0f));
-    }
+    DrawCountDown();
+    PcMarkThinkDraw();
 
     if (!boss->m_pauseCntDownFlag) {
         if (m_expCount-- <= 0) {

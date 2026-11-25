@@ -583,6 +583,7 @@ unsigned char ccPGuso::main()
             actCnt = 0;
         }
         else {
+        if (PC_IsFixedTick())
             actCnt++;
         }
         break;
@@ -605,7 +606,7 @@ unsigned char ccPGuso::main()
                 anmNow = anmB;
             }
 
-            if (anmNow->frameNow == 110 || anmNow->frameNow == 115 || anmNow->frameNow == 120) {
+            if (PC_IsFixedTick() && (anmNow->frameNow == 110 || anmNow->frameNow == 115 || anmNow->frameNow == 120)) {
                 burpEff();
             }
 
@@ -645,7 +646,8 @@ unsigned char ccPGuso::main()
         sceVu0AddVector(posP, posP, bodyHit.offset);
         sceVu0CopyVector(bodyHit.pos, pos);
         bodyHitFlag = 1;
-        bodyHitCnt++;
+        if (PC_IsFixedTick())
+            bodyHitCnt++;
     }
     else {
         bodyHitFlag = 0;
@@ -690,7 +692,8 @@ unsigned char ccPGuso::main()
                     OpenChat(this, pgChatTbl[(msgNum - 3) / 2]);
                 }
 
-                chatcnt++;
+                if (PC_IsFixedTick())
+                    chatcnt++;
                 if (chatcnt > 210) {
                     chatcnt = 0;
                 }
@@ -738,7 +741,8 @@ void ccPGuso::adultMain()
         sceVu0AddVector(posP, posP, bodyHit.offset);
         sceVu0CopyVector(bodyHit.pos, pos);
         bodyHitFlag = 1;
-        bodyHitCnt++;
+        if (PC_IsFixedTick())
+            bodyHitCnt++;
     }
     else {
         bodyHitFlag = 0;
@@ -784,14 +788,9 @@ void ccPGuso::move()
                 }
             }
 
-            if (actNum == 3) {
-                pos[0] += 1.5f * sinf(deg);
-                pos[1] -= 1.5f * cosf(deg);
-            }
-            else {
-                pos[0] += 12.0f * sinf(deg);
-                pos[1] -= 12.0f * cosf(deg);
-            }
+            float step = (actNum == 3 ? 1.5f : 12.0f) * PC_DtScale();
+            pos[0] += step * sinf(deg);
+            pos[1] -= step * cosf(deg);
         }
         else {
             randpos = rand() & 3;
@@ -839,7 +838,8 @@ void ccPGuso::move()
         sceVu0CopyVector(oldPos, pos);
     }
 
-    posCnt++;
+    if (PC_IsFixedTick())
+        posCnt++;
 }
 
 // Applies a meal: evolve, pick adult form, or name next food
@@ -1091,22 +1091,23 @@ void ccPGuso::evoActChibi2()
             evocnt = 0;
         }
         else {
+            float dt = PC_DtScale();
             if (anm->frameNow < 30) {
-                scale[1] += 0.01f;
-                scale[2] += 0.04f;
+                scale[1] += 0.01f * dt;
+                scale[2] += 0.04f * dt;
             }
             else {
-                scale[1] += 0.01f;
-                scale[2] -= 0.02f;
+                scale[1] += 0.01f * dt;
+                scale[2] -= 0.02f * dt;
             }
 
-            if (anm->frameNow == 30) {
+            if (PC_IsFixedTick() && anm->frameNow == 30) {
                 effEvolvePG(this);
             }
         }
         break;
     case 2:
-        if (evocnt++ > 90) {
+        if (PC_IsFixedTick() && evocnt++ > 90) {
             actProcess = 3;
             evonum++;
         }
@@ -1150,20 +1151,21 @@ void ccPGuso::evoActPon1()
             transrate[1] = 1.0f;
         }
         else {
+            float dt = PC_DtScale();
             if (anm->frameNow < 30) {
-                scale[1] += 0.01f;
-                scale[2] += 0.02f;
+                scale[1] += 0.01f * dt;
+                scale[2] += 0.02f * dt;
             }
             else {
-                scale[1] += 0.01f;
-                scale[2] -= 0.01f;
+                scale[1] += 0.01f * dt;
+                scale[2] -= 0.01f * dt;
             }
 
-            if (anm->frameNow > 35 && anm->frameNow % 3 == 0) {
+            if (PC_IsFixedTick() && anm->frameNow > 35 && anm->frameNow % 3 == 0) {
                 evoEff();
             }
 
-            if (anm->frameNow == 30) {
+            if (PC_IsFixedTick() && anm->frameNow == 30) {
                 effEvolvePG(this);
             }
         }
@@ -1205,7 +1207,7 @@ void ccPGuso::evoActPon1()
         }
         break;
     case 3:
-        if (evocnt++ > 90) {
+        if (PC_IsFixedTick() && evocnt++ > 90) {
             evonum++;
         }
         break;
@@ -1265,8 +1267,9 @@ void ccPGuso::evoActPon1()
             }
         }
 
-        evocnt++;
-        evocnt = (unsigned char)evocnt;
+        if (PC_IsFixedTick()) {
+            evocnt = (unsigned char)(evocnt + 1);
+        }
         break;
     case 2:
     case 3:
@@ -1327,26 +1330,27 @@ void ccPGuso::evoActPon2()
             evocnt = 0;
         }
         else {
+            float dt = PC_DtScale();
             if (anmNow->frameNow < 30) {
-                scale[1] += 0.01f;
-                scale[2] += 0.04f;
+                scale[1] += 0.01f * dt;
+                scale[2] += 0.04f * dt;
             }
             else {
-                scale[1] += 0.01f;
-                scale[2] -= 0.02f;
+                scale[1] += 0.01f * dt;
+                scale[2] -= 0.02f * dt;
             }
 
-            if (anmNow->frameNow > 30 && (anmNow->frameNow & 1)) {
+            if (PC_IsFixedTick() && anmNow->frameNow > 30 && (anmNow->frameNow & 1)) {
                 evoEff();
             }
 
-            if (anmNow->frameNow == 30) {
+            if (PC_IsFixedTick() && anmNow->frameNow == 30) {
                 effEvolvePG(this);
             }
         }
         break;
     case 2:
-        if (evocnt++ > 90) {
+        if (PC_IsFixedTick() && evocnt++ > 90) {
             actProcess = 3;
             evonum++;
         }
@@ -1366,20 +1370,21 @@ void ccPGuso::evoActPon2()
             anmB->SetLocalTp(transrate[1] = 1.0f);
         }
         else {
+            float dt = PC_DtScale();
             if (anmNow->frameNow < 30) {
-                scale[1] += 0.02f;
-                scale[2] += 0.05f;
+                scale[1] += 0.02f * dt;
+                scale[2] += 0.05f * dt;
             }
             else {
-                scale[1] += 0.01f;
-                scale[2] -= 0.02f;
+                scale[1] += 0.01f * dt;
+                scale[2] -= 0.02f * dt;
             }
 
-            if (anmNow->frameNow > 30 && (anmNow->frameNow & 1)) {
+            if (PC_IsFixedTick() && anmNow->frameNow > 30 && (anmNow->frameNow & 1)) {
                 evoEff();
             }
 
-            if (anmNow->frameNow == 30) {
+            if (PC_IsFixedTick() && anmNow->frameNow == 30) {
                 effEvolvePG(this);
             }
         }
@@ -1433,8 +1438,9 @@ void ccPGuso::evoActPon2()
                 }
             }
 
-            evocnt++;
-            evocnt = (unsigned char)evocnt;
+            if (PC_IsFixedTick()) {
+                evocnt = (unsigned char)(evocnt + 1);
+            }
             break;
         case 2:
         case 3:
@@ -1472,6 +1478,9 @@ void ccPGuso::evoActAdult()
         evocnt = 0;
         break;
     case 1:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
         if (evocnt == 30) {
             growthNum = 2;
         }
@@ -1554,22 +1563,23 @@ void ccPGuso::evoActAdult()
             *gSaveParam = grow;
         }
         else {
+            float dt = PC_DtScale();
             if (anmNow->frameNow < 30) {
-                scale[1] += 0.01f;
-                scale[2] += 0.04f;
+                scale[1] += 0.01f * dt;
+                scale[2] += 0.04f * dt;
             }
             else {
-                scale[1] += 0.01f;
-                scale[2] -= 0.02f;
+                scale[1] += 0.01f * dt;
+                scale[2] -= 0.02f * dt;
             }
 
-            if (anmNow->frameNow == 50) {
+            if (PC_IsFixedTick() && anmNow->frameNow == 50) {
                 effEvolvePG(this);
             }
         }
         break;
     case 3:
-        if (evocnt++ > 15) {
+        if (PC_IsFixedTick() && evocnt++ > 15) {
             evonum++;
         }
         break;
@@ -1609,6 +1619,9 @@ void ccPGuso::evoActAdult()
         deg1 = RAD2DEG(deg);
         deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
         dirc[2] = DEG2RAD(deg0);
+        if (!PC_IsFixedTick()) {
+            break;
+        }
         evocnt++;
         if (evocnt == 60) {
             changeAnmPG(1, grow.level);
@@ -1657,15 +1670,18 @@ void ccPGuso::evoActAdult()
         ccSetDist(&camView[2], pos[2], 0.1f);
         cameraSetView(camView, camID);
         if (evocnt > 80) {
-            scale[1] -= 0.1f;
+            scale[1] -= 0.1f * PC_DtScale();
             if (scale[1] < 0.0f) {
                 scale[1] = 0.0f;
-                if (evocnt % 4 == 0) {
+                if (PC_IsFixedTick() && evocnt % 4 == 0) {
                     pgDead();
                 }
             }
         }
 
+        if (!PC_IsFixedTick()) {
+            break;
+        }
         if (evocnt == 50) {
             switch (localID) {
             case 0:
@@ -1723,11 +1739,14 @@ void ccPGuso::runAway()
     deg1 = RAD2DEG(deg);
     deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
     dirc[2] = DEG2RAD(deg0);
-    pos[0] += 12.0f * sinf(deg);
-    pos[1] -= 12.0f * cosf(deg);
+    float dt = PC_DtScale();
+    pos[0] += 12.0f * dt * sinf(deg);
+    pos[1] -= 12.0f * dt * cosf(deg);
     deg3 = DEG2RAD(spdeg);
-    pos[2] += 20.0f * sinf(deg3);
-    spdeg += 0x40;
+    pos[2] += 20.0f * dt * sinf(deg3);
+    if (PC_IsFixedTick()) {
+        spdeg += 0x40;
+    }
     if (spdeg > 0x8000) {
         spdeg = 0x8000;
     }

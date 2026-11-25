@@ -70,8 +70,8 @@ int ccDfComp::Main()
         m_dfInfo->SetColor(6);
         m_dfInfo->SetAlpha(m_n1);
         if (m_n0 < 15) {
-            m_scale += 0.06f;
-            m_Y += 0.5f;
+            m_scale += 0.06f * PC_DtScale();
+            m_Y += 0.5f * PC_DtScale();
         }
 
         m_dfInfo->SetSize(128, 16);
@@ -94,7 +94,8 @@ int ccDfComp::Main()
         return 0;
     }
 
-    m_n0--;
+    m_n0 -= PC_IsFixedTick(); // the banner's 90 frames are ticks
+
     m_dfInfo->SendPacket();
     return 1;
 }
