@@ -89,6 +89,9 @@ typedef struct imoq_ui_state {
     int item_count;
     imoq_ui_item items[IMOQ_UI_ITEMS]; /* Kite's */
     int erosion; /* Kite's infection from Data Drain (saveData->erosion, 0-100) */
+    /* The game's open menu (ccMenuCtrl: the type its dispatch runs, menu.cpp ccThMenu), its parent
+       and the first of its chain (menuList[].prev); -1 none. */
+    short menu_type, menu_parent, menu_root;
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];

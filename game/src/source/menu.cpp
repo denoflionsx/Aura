@@ -417,6 +417,13 @@ static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 ccMenuCtrl* ccMenu;
 
 static ccMenuList menuList[89];
+#ifdef PC_PORT
+// port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
+int PC_MenuParent(int t)
+{
+    return t >= 0 && t < 89 ? menuList[t].prev : -1;
+}
+#endif
 
 inline void ccMenuCtrl::BackMenu()
 {

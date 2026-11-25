@@ -17,8 +17,10 @@
 #include "source/enemy.h"
 #include "source/boss.h"
 #include "source/calc.h"
+#include "source/menu.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
+int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
 
 namespace {
 
@@ -225,6 +227,22 @@ void game_ui_state(imoq_ui_state* s)
     s->paused = game->pauseFlag;
     s->in_battle = game->inBattle;
     s->erosion = saveData->erosion;
+    s->menu_type = s->menu_parent = s->menu_root = -1;
+    if (ccMenu) {
+        int t = ccMenu->CheckMenuType();
+        if (t == 88) { // (changing to another: the one it's changing to)
+            t = ccMenu->menuNext;
+        }
+        if (t >= 0 && t < 89) {
+            s->menu_type = (short)t;
+            s->menu_parent = (short)PC_MenuParent(t);
+            int r = t;
+            for (int k = 0; k < 8 && PC_MenuParent(r) >= 0 && PC_MenuParent(r) < 89; k++) {
+                r = PC_MenuParent(r);
+            }
+            s->menu_root = (short)r;
+        }
+    }
     const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
         s->pad_assign[k] = (unsigned short)assign[k];

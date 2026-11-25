@@ -444,6 +444,13 @@ purpose in the game).
 In an online session it covers the numbers your own game shows. There's no `ev.mods` (who
 buffed the hit) yet: the game doesn't record who applied a buff.
 
+## `menu`: the game's menus
+
+| Function | |
+|---|---|
+| `menu.current()` → `{ id, page }` or nil | The game's open menu, by name. `id` is the menu (`"personal"`, `"shop"`, `"gate"`, `"save"`, `"storage"`, `"options"`, `"chat"`, `"party"`, `"trade"`, `"box"`, `"target"`, `"data_drain"`, `"tutorial"`, ...), `page` the part of it open (`"main"`, `"items"`, `"skills"`, `"status"`, `"equipment"`, `"buy"`, `"sell"`, `"talk"`, `"words"`, ...). A page reached from another menu (a merchant's Talk) takes that menu's id. One without a name is `"other"`, page `"type_N"`. |
+| `menu.list()` | The menu ids, in the game's order. |
+
 ## `hud`: the game's own HUD
 
 | Function | |

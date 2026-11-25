@@ -81,6 +81,9 @@ void open_imgui(lua_State* L);
 // Actions (ui_mods_input.cpp): the global `input` table; the snapshot it acts by (null: none);
 // a click on a mod's widget (what lets it press).
 void open_input(lua_State* L);
+// The game's menus (ui_mods_menu.cpp): the global `menu`; the snapshot it reads (null: none).
+void open_menu(lua_State* L);
+void menu_set_state(const imoq_ui_state* s);
 void input_set_state(const imoq_ui_state* s);
 void input_clicked(lua_State* L);
 void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)

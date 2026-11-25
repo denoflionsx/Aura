@@ -296,6 +296,7 @@ void open_api(lua_State* L)
     lua_register(L, "on", l_on);
     open_imgui(L);
     open_input(L);
+    open_menu(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
     lua_setglobal(L, "hud");
@@ -730,6 +731,7 @@ void frame()
     static bool had = false;
     bool have = g_test_state ? (st = *g_test_state, true) : ps2::ui_state_get(&st);
     input_set_state(have ? &st : nullptr); // (before a load: its scripts may ask for the player's buttons)
+    menu_set_state(have ? &st : nullptr);
     if (!g_loaded || g_reload.exchange(false) || folder != g_loaded_folder) {
         g_loaded_folder = folder;
         load_all();
@@ -1059,6 +1061,9 @@ end)
         st.enemies[0].protect_break = 150;
         st.enemies[0].drainable = 1;
         st.erosion = 65;
+        st.menu_type = 47; // (the merchant's Talk)
+        st.menu_parent = 24;
+        st.menu_root = 24;
         st.enemies[0].acting_id = 0x20;
         st.enemies[0].acting_state = 2;
         std::snprintf(st.enemies[0].acting_name, sizeof st.enemies[0].acting_name, "Repth");
@@ -1085,6 +1090,9 @@ on('frame', function()
     local pt = game.party[2].portrait
     log('keys', game.enemies[1].key, game.enemies[2].key)
     log('totals', game.party[2].conditions_total.poison, game.player.conditions_total.poison)
+    local mc = menu.current()
+    local ids = table.concat(menu.list(), ',')
+    log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil)
     log('drain', game.enemies[1].protect_break, game.enemies[1].drainable, game.enemies[2].protect_break, game.enemies[2].drainable, game.player.infection, game.player.infection_max, game.player.infection_level)
     local a = game.enemies[1].acting
     log('acting', a.id, a.name, a.state, a.item, game.enemies[2].acting, game.player.acting)
@@ -1103,6 +1111,7 @@ end)
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
         check(logged("reader: keys\t77\t78"), "character.key tells characters apart");
         check(logged("reader: totals\t300\tnil"), "conditions_total: each condition's length as it was applied");
+        check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
         check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
