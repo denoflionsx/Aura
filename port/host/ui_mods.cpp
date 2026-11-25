@@ -15,6 +15,7 @@
 // have its End), so an error halfway through a window can't upset the overlay's frame. Window
 // names are the mod's own: a title's ImGui ID has the mod's name after "##".
 #include "host/ui_mods.h"
+#include "host/ui_mods_internal.h"
 
 #include "ps2/ps2_log.h"
 #include "ps2/zip.h"
@@ -24,7 +25,10 @@
 
 #include <imgui.h>
 
+#include <miniz.h>
+
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -73,22 +77,11 @@ size_t memory_cap()
     return m;
 }
 
-// A mod's scripts as read: its name and its ui/*.lua files, in name order.
+// A mod's scripts as read: its name, its ui/*.lua files in name order, and its ui/**/*.png images.
 struct Source {
     std::string mod;
-    std::vector<std::pair<std::string, std::string>> files; // (path as shown, text)
-};
-
-struct Mod {
-    std::string name;
-    int files = 0;
-    lua_State* L = nullptr;
-    size_t bytes = 0;
-    long long left = 0;
-    std::vector<std::pair<std::string, int>> handlers; // event, function ref (registration order)
-    bool frame_stopped = false;                         // an error in a frame handler (until a reload)
-    std::string error;                                  // the last error
-    int windows = 0;                                    // begin_window calls not yet ended, in this call
+    std::vector<std::pair<std::string, std::string>> files;  // (path as shown, text)
+    std::vector<std::pair<std::string, std::string>> images; // (path below ui/, bytes)
 };
 
 std::vector<std::unique_ptr<Mod>> g_mods;
@@ -119,10 +112,6 @@ void failed(Mod& m, const std::string& what)
     g_notice_at = Clock::now();
 }
 
-Mod& mod_of(lua_State* L)
-{
-    return **static_cast<Mod**>(lua_getextraspace(L));
-}
 
 void* alloc(void* ud, void* ptr, size_t osize, size_t nsize)
 {
@@ -152,24 +141,16 @@ void hook(lua_State* L, lua_Debug*)
     }
 }
 
-// Windows the call left open are ended (see the top).
-void close_windows(Mod& m)
-{
-    for (; m.windows > 0; m.windows--) {
-        ImGui::End();
-    }
-}
-
 // A protected call with a budget: nargs below the function on the stack, no results. On an error
 // the message is recorded with `what` and false returned.
 bool call(Mod& m, int nargs, long long budget, const std::string& what)
 {
     m.left = budget;
-    m.windows = 0;
+    m.scopes.clear();
     lua_sethook(m.L, hook, LUA_MASKCOUNT, 1000);
     int r = lua_pcall(m.L, nargs, 0, 0);
     lua_sethook(m.L, nullptr, 0, 0);
-    close_windows(m);
+    unwind(m); // (what the call left open: see the top)
     if (r != LUA_OK) {
         const char* e = lua_tostring(m.L, -1);
         failed(m, what + ": " + (e ? e : "an error"));
@@ -241,140 +222,6 @@ int l_on(lua_State* L)
     return 0;
 }
 
-bool opt_flag(lua_State* L, int t, const char* key)
-{
-    if (!lua_istable(L, t)) {
-        return false;
-    }
-    lua_getfield(L, t, key);
-    bool v = lua_toboolean(L, -1);
-    lua_pop(L, 1);
-    return v;
-}
-
-ImGuiCond cond_arg(lua_State* L, int i)
-{
-    const char* c = luaL_optstring(L, i, "always");
-    if (std::strcmp(c, "first") == 0) {
-        return ImGuiCond_FirstUseEver;
-    }
-    if (std::strcmp(c, "once") == 0) {
-        return ImGuiCond_Once;
-    }
-    if (std::strcmp(c, "appearing") == 0) {
-        return ImGuiCond_Appearing;
-    }
-    return ImGuiCond_Always;
-}
-
-// ui.begin_window(title [, options]): true when its contents are to be drawn. Always end it with
-// ui.end_window(), whatever it returned (as ImGui's Begin and End). Options: no_title,
-// no_background, auto_resize, no_move, no_resize, no_scrollbar, no_inputs (clicks pass through to
-// the game).
-int l_begin_window(lua_State* L)
-{
-    Mod& m = mod_of(L);
-    const char* title = luaL_checkstring(L, 1);
-    if (!*title) {
-        return luaL_error(L, "a window needs a title");
-    }
-    ImGuiWindowFlags f = ImGuiWindowFlags_NoFocusOnAppearing;
-    if (opt_flag(L, 2, "no_title")) {
-        f |= ImGuiWindowFlags_NoTitleBar;
-    }
-    if (opt_flag(L, 2, "no_background")) {
-        f |= ImGuiWindowFlags_NoBackground;
-    }
-    if (opt_flag(L, 2, "auto_resize")) {
-        f |= ImGuiWindowFlags_AlwaysAutoResize;
-    }
-    if (opt_flag(L, 2, "no_move")) {
-        f |= ImGuiWindowFlags_NoMove;
-    }
-    if (opt_flag(L, 2, "no_resize")) {
-        f |= ImGuiWindowFlags_NoResize;
-    }
-    if (opt_flag(L, 2, "no_scrollbar")) {
-        f |= ImGuiWindowFlags_NoScrollbar;
-    }
-    if (opt_flag(L, 2, "no_inputs")) {
-        f |= ImGuiWindowFlags_NoInputs;
-    }
-    std::string id = std::string(title) + "##ui:" + m.name; // (each mod's windows its own)
-    bool open = ImGui::Begin(id.c_str(), nullptr, f);
-    m.windows++;
-    lua_pushboolean(L, open);
-    return 1;
-}
-
-int l_end_window(lua_State* L)
-{
-    Mod& m = mod_of(L);
-    if (m.windows <= 0) {
-        return luaL_error(L, "end_window without a begin_window");
-    }
-    ImGui::End();
-    m.windows--;
-    return 0;
-}
-
-// Calls that draw into a window need one begun.
-void need_window(lua_State* L)
-{
-    if (mod_of(L).windows <= 0) {
-        luaL_error(L, "draw inside ui.begin_window ... ui.end_window");
-    }
-}
-
-// ui.text(...): its arguments as text (tab-separated, as print).
-int l_text(lua_State* L)
-{
-    need_window(L);
-    std::string t = args_text(L);
-    ImGui::TextUnformatted(t.c_str(), t.c_str() + t.size());
-    return 0;
-}
-
-// ui.button(label): true when clicked.
-int l_button(lua_State* L)
-{
-    need_window(L);
-    const char* label = luaL_checkstring(L, 1);
-    if (!*label) {
-        return luaL_error(L, "a button needs a label");
-    }
-    lua_pushboolean(L, ImGui::Button(label));
-    return 1;
-}
-
-int l_same_line(lua_State* L)
-{
-    need_window(L);
-    ImGui::SameLine();
-    return 0;
-}
-
-int l_separator(lua_State* L)
-{
-    need_window(L);
-    ImGui::Separator();
-    return 0;
-}
-
-// ui.set_next_window_pos(x, y [, when]): when "always" (the default), "first" (the first time
-// ever), "once" (each load) or "appearing".
-int l_set_next_window_pos(lua_State* L)
-{
-    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2))), cond_arg(L, 3));
-    return 0;
-}
-
-int l_set_next_window_size(lua_State* L)
-{
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2))), cond_arg(L, 3));
-    return 0;
-}
-
 void open_api(lua_State* L)
 {
     static const luaL_Reg libs[] = { { LUA_GNAME, luaopen_base }, { LUA_TABLIBNAME, luaopen_table }, { LUA_STRLIBNAME, luaopen_string },
@@ -395,19 +242,7 @@ void open_api(lua_State* L)
     lua_register(L, "print", l_log);
     lua_register(L, "log", l_log);
     lua_register(L, "on", l_on);
-    static const luaL_Reg ui[] = {
-        { "begin_window", l_begin_window },
-        { "end_window", l_end_window },
-        { "text", l_text },
-        { "button", l_button },
-        { "same_line", l_same_line },
-        { "separator", l_separator },
-        { "set_next_window_pos", l_set_next_window_pos },
-        { "set_next_window_size", l_set_next_window_size },
-        { nullptr, nullptr },
-    };
-    luaL_newlib(L, ui);
-    lua_setglobal(L, "ui");
+    open_imgui(L);
 }
 
 // ---- loading ----
@@ -426,6 +261,28 @@ bool lua_file(const std::string& rel, std::string* name)
     }
     *name = p;
     return true;
+}
+
+bool is_png(const std::string& rel)
+{
+    if (rel.size() < 5) {
+        return false;
+    }
+    std::string ext = rel.substr(rel.size() - 4);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".png";
+}
+
+// An archive member's path below its ui/ folder (ui/ at the top or one folder down), or "".
+std::string below_ui(const std::string& name)
+{
+    std::string p = name;
+    std::replace(p.begin(), p.end(), '\\', '/');
+    size_t at = p.find("ui/");
+    if (at == std::string::npos || (at != 0 && p[at - 1] != '/') || std::count(p.begin(), p.begin() + static_cast<long>(at), '/') > 1) {
+        return "";
+    }
+    return p.substr(at + 3);
 }
 
 // The mods that are on, with their scripts.
@@ -457,13 +314,18 @@ std::vector<Source> read_sources()
         Source s;
         s.mod = d.filename().u8string();
         if (fs::is_directory(d, ec)) {
-            for (const auto& f : fs::directory_iterator(d / "ui", ec)) {
+            for (auto it = fs::recursive_directory_iterator(d / "ui", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) {
+                    continue;
+                }
+                std::string rel = fs::relative(it->path(), d / "ui", ec).generic_u8string();
                 std::string name;
-                if (f.is_regular_file(ec) && lua_file("ui/" + f.path().filename().u8string(), &name)) {
-                    std::ifstream in(f.path(), std::ios::binary);
+                bool lua = lua_file("ui/" + rel, &name), png = is_png(rel);
+                if (lua || png) {
+                    std::ifstream in(it->path(), std::ios::binary);
                     std::stringstream text;
                     text << in.rdbuf();
-                    s.files.emplace_back(name, text.str());
+                    (lua ? s.files : s.images).emplace_back(lua ? name : rel, text.str());
                 }
             }
         }
@@ -472,17 +334,24 @@ std::vector<Source> read_sources()
             if (zip.open(d)) {
                 for (const auto& e : zip.entries()) {
                     std::string name;
-                    if (lua_file(e.name, &name)) {
+                    std::string below = below_ui(e.name);
+                    bool lua = lua_file(e.name, &name), png = !below.empty() && is_png(below);
+                    if ((lua || png) && e.size < (64u << 20)) {
                         std::string text(static_cast<size_t>(e.size), '\0');
                         if (zip.read(e, 0, text.size(), text.data())) {
-                            s.files.emplace_back(name.substr(name.rfind("ui/")), text);
+                            if (lua) {
+                                s.files.emplace_back(name.substr(name.rfind("ui/")), text);
+                            }
+                            else {
+                                s.images.emplace_back(below, text);
+                            }
                         }
                     }
                 }
             }
         }
         std::sort(s.files.begin(), s.files.end());
-        if (!s.files.empty()) {
+        if (!s.files.empty()) { // (a mod's images matter only with its scripts)
             out.push_back(std::move(s));
         }
     }
@@ -492,7 +361,8 @@ std::vector<Source> read_sources()
 void unload()
 {
     for (auto& m : g_mods) {
-        close_windows(*m);
+        unwind(*m);
+        free_images(*m);
         lua_close(m->L);
     }
     g_mods.clear();
@@ -532,6 +402,16 @@ void load_all()
         }
         *static_cast<Mod**>(lua_getextraspace(m->L)) = m.get();
         open_api(m->L);
+        for (const auto& [name, bytes] : src.images) {
+            Image img;
+            std::string why;
+            if (decode_png(bytes, &img.w, &img.h, &img.rgba, &why)) {
+                m->images[name] = std::move(img);
+            }
+            else {
+                failed(*m, "ui/" + name + ": " + why);
+            }
+        }
         for (const auto& [name, text] : src.files) {
             std::string chunk = "@" + src.mod + "/" + name;
             if (luaL_loadbufferx(m->L, text.data(), text.size(), chunk.c_str(), "t") != LUA_OK) {
@@ -571,6 +451,11 @@ void draw_notice()
 }
 
 } // namespace
+
+Mod& mod_of(lua_State* L)
+{
+    return **static_cast<Mod**>(lua_getextraspace(L));
+}
 
 void request_reload()
 {
@@ -698,6 +583,7 @@ int selftest()
         { "syntax", { { "ui/x.lua", "this is not lua\n" } } },
     };
     run_frames(5);
+    std::vector<Source> saved_sources = sources;
     check(g_mods.size() == sources.size(), "every mod with scripts is loaded");
     check(logged("hud: loaded"), "on(\"load\") runs");
     check(logged("hud: three frames"), "on(\"frame\") runs each frame");
@@ -709,7 +595,7 @@ int selftest()
     check(mod_named("loop") && mod_named("loop")->frame_stopped, "... and that mod's frame handlers stop");
     check(logged("hog: ui/h.lua: not enough memory"), "the memory cap stops a mod that takes too much");
     check(mod_named("unended") && mod_named("unended")->frame_stopped && logged("halfway"), "an error inside a window is caught (and the window closed)");
-    check(logged("extra: on(\"frame\"): ") && logged("end_window without a begin_window"), "end_window without begin_window is an error");
+    check(logged("extra: on(\"frame\"): ") && logged("end_window, but nothing is open"), "end_window without begin_window is an error");
     check(logged("outside: on(\"frame\"): ") && logged("draw inside ui.begin_window"), "drawing outside a window is an error");
     check(logged("badevent: ui/v.lua: ") && logged("no event \"nonsense\""), "an unknown event is an error");
     check(logged("syntax: "), "a script that doesn't parse is reported");
@@ -717,6 +603,114 @@ int selftest()
     check(hud && !hud->frame_stopped && hud->error.empty(), "the other mods' errors don't touch a good one");
     ImDrawData* dd = ImGui::GetDrawData();
     check(dd && dd->CmdListsCount > 0, "the frame drew (ImGui's Begin and End stayed matched)");
+
+    // Milestone 2: the ImGui binding.
+    {
+        // A 2x2 RGBA PNG made here: red, green / blue, half-transparent white.
+        auto chunk = [](std::string& out, const char* type, const std::string& data) {
+            unsigned char len[4] = { static_cast<unsigned char>(data.size() >> 24), static_cast<unsigned char>(data.size() >> 16), static_cast<unsigned char>(data.size() >> 8),
+                static_cast<unsigned char>(data.size()) };
+            out.append(reinterpret_cast<char*>(len), 4);
+            std::string td = std::string(type) + data;
+            out += td;
+            mz_ulong crc = mz_crc32(MZ_CRC32_INIT, reinterpret_cast<const unsigned char*>(td.data()), td.size());
+            unsigned char c[4] = { static_cast<unsigned char>(crc >> 24), static_cast<unsigned char>(crc >> 16), static_cast<unsigned char>(crc >> 8), static_cast<unsigned char>(crc) };
+            out.append(reinterpret_cast<char*>(c), 4);
+        };
+        std::string png = "\x89PNG\r\n\x1a\n";
+        chunk(png, "IHDR", std::string("\0\0\0\x02\0\0\0\x02\x08\x06\0\0\0", 13));
+        std::string raw = std::string("\0\xff\0\0\xff\0\xff\0\xff", 9) + std::string("\0\0\0\xff\xff\xff\xff\xff\x80", 9);
+        std::vector<unsigned char> z(256);
+        mz_ulong zlen = static_cast<mz_ulong>(z.size());
+        mz_compress(z.data(), &zlen, reinterpret_cast<const unsigned char*>(raw.data()), static_cast<mz_ulong>(raw.size()));
+        chunk(png, "IDAT", std::string(reinterpret_cast<char*>(z.data()), zlen));
+        chunk(png, "IEND", "");
+        int pw = 0, ph = 0;
+        std::vector<uint32_t> px;
+        std::string why;
+        check(decode_png(png, &pw, &ph, &px, &why) && pw == 2 && ph == 2 && px[0] == 0xff0000ffu && px[3] == 0x80ffffffu, "a PNG decodes to its pixels");
+        check(!decode_png("not a png", &pw, &ph, &px, &why) && why == "not a PNG", "something that isn't a PNG is refused");
+
+        log.clear();
+        Source widgets { "widgets", { { "ui/w.lua", R"(
+on('frame', function()
+  ui.set_next_window_pos(100, 100, 'first', 0, 0)
+  ui.set_next_window_size(300, 400, 'once')
+  ui.set_next_window_bg_alpha(0.5)
+  if ui.begin_window('All', { no_saved = true }) then
+    ui.text_colored(0xff40c060, 'green') ui.text_disabled('dim') ui.text_wrapped('wrapped') ui.bullet_text('bullet')
+    local _, on = ui.checkbox('Check', true)
+    local _, v = ui.slider('Slide', 0.5, 0, 1)
+    local _, i = ui.slider_int('Int', 3, 0, 9)
+    local _, d = ui.drag('Drag', 2, 0.1, 0, 10)
+    local _, t = ui.input_text('Name', 'Kite', 16)
+    local _, c = ui.color_edit('Colour', 0x80ff0000)
+    local _, k = ui.combo('Pick', 2, { 'a', 'b', 'c' })
+    ui.radio_button('Radio', true) ui.selectable('Sel', false)
+    ui.progress(0.7, 200, 12, '70%', 0xffc08030, 0xff202020) ui.tooltip('tip')
+    if ui.collapsing_header('Head', true) then ui.text('in') end
+    if ui.tree_node('Tree') then ui.text('leaf') ui.tree_pop() end
+    if ui.begin_table('T', 2, { borders = true }) then
+      ui.table_setup_column('A') ui.table_setup_column('B', 60) ui.table_headers_row()
+      ui.table_next_row() ui.table_next_column() ui.text('1') ui.table_next_column() ui.text('2')
+      ui.end_table()
+    end
+    ui.begin_child('C', 0, 40, true) ui.text('child') ui.end_child()
+    ui.begin_group() ui.small_button('S') ui.end_group()
+    ui.push_style_color('button', 0xff0000ff) ui.push_style_color('WindowBg', { 0, 0, 0, 0.5 })
+    ui.push_style_var('frame_rounding', 4) ui.push_style_var('item_spacing', 4, 2)
+    ui.push_id(7) ui.push_item_width(80) ui.button('B') ui.pop_item_width() ui.pop_id()
+    ui.pop_style_var(2) ui.pop_style_color(2)
+    ui.push_text_wrap(100) ui.text('w') ui.pop_text_wrap()
+    ui.same_line(0, 4) ui.new_line() ui.spacing() ui.dummy(4, 4) ui.indent(8) ui.unindent(8)
+    ui.set_next_item_width(50) ui.invisible_button('inv', 10, 10)
+    local wx, wy = ui.window_pos() local sw, sh = ui.window_size() local cx, cy = ui.cursor_pos()
+    local sx, sy = ui.cursor_screen_pos() local ax, ay = ui.content_region_avail()
+    ui.set_cursor_pos(cx, cy) ui.set_window_font_scale(1.0)
+    ui.image('icons/two.png', 16, 16) local iw, ih = ui.image_size('icons/two.png')
+    local dl = ui.draw_list('window')
+    dl:rect(wx, wy, wx + 10, wy + 10, 0xffffffff, 2, 1) dl:rect_filled(wx, wy, wx + 5, wy + 5, 0x80ff0000, 2)
+    dl:rect_gradient(wx, wy, wx + 8, wy + 8, 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff)
+    dl:line(wx, wy, wx + 20, wy + 20, 0xffffff00, 2) dl:circle(wx + 30, wy + 30, 8, 0xffffffff, 1) dl:circle_filled(wx + 30, wy + 30, 4, 0xff00ffff)
+    dl:triangle_filled(wx, wy, wx + 10, wy, wx + 5, wy + 8, 0xffff00ff)
+    dl:poly({ wx, wy, wx + 10, wy, wx + 10, wy + 10 }, 0xffffffff, true, 1) dl:poly_filled({ wx, wy, wx + 10, wy, wx + 10, wy + 10 }, 0xff808080)
+    dl:text(wx, wy, 0xffffffff, 'drawn') dl:text(wx, wy, 0xffffffff, 'big', 24) dl:image('icons/two.png', wx, wy, wx + 16, wy + 16)
+    ui.draw_list('foreground'):rect(0, 0, 4, 4, 0xffffffff) ui.draw_list('background'):circle(4, 4, 2, 0xffffffff)
+    log('all', on, v, i, d, t, string.format('%08x', c), k, iw, ih, string.format('%08x', ui.rgba(255, 0, 0)), ui.scale(), ui.font_size() > 0, ui.time() >= 0)
+    local w, h = ui.display_size() local mx, my = ui.mouse_pos()
+    log('display', w, h, ui.is_item_hovered(), ui.is_item_clicked(), ui.is_window_hovered(), ui.delta_time() > 0)
+  end
+  ui.end_window()
+  log('done')
+end)
+)" } }, { { "icons/two.png", png } } };
+        Source unclosed { "unclosed", { { "ui/u.lua", R"(
+on('frame', function()
+  ui.begin_window('Left open')
+  ui.push_style_color('text', 0xffff0000) ui.push_id('x') ui.begin_group()
+  if ui.begin_table('T', 1) then ui.table_next_row() end
+  if ui.tree_node('Open') then ui.text('x') end
+  ui.begin_child('kid', 50, 50)
+end)
+)" } } };
+        Source mismatched { "mismatched", { { "ui/m.lua", "on('frame', function() ui.begin_window('W') ui.push_id(1) ui.pop_style_color() end)\n" } } };
+        Source badname { "badname", { { "ui/b.lua", "on('frame', function() ui.push_style_color('nonsense', 0) end)\n" } } };
+        Source badimage { "badimage", { { "ui/i.lua", "on('frame', function() ui.begin_window('W') ui.image('missing.png') ui.end_window() end)\n" } },
+            { { "broken.png", "not a png" } } };
+        sources = { widgets, unclosed, mismatched, badname, badimage };
+        request_reload();
+        run_frames(3);
+        check(logged("widgets: all\ttrue\t0.5\t3\t2.0\tKite\t80ff0000\t2\t2\t2\tffff0000\t1.0\ttrue\ttrue"), "every widget, layout, style and draw call runs, values coming back");
+        check(logged("widgets: display\t1280.0\t720.0"), "display_size, mouse and item state are read");
+        check(logged("widgets: done") && mod_named("widgets") && mod_named("widgets")->error.empty(), "... without an error");
+        check(mod_named("unclosed") && mod_named("unclosed")->error.empty() && !mod_named("unclosed")->frame_stopped, "a window, style colour, id, group, table, tree node and child left open are closed after the call");
+        check(logged("mismatched: on(\"frame\"): ") && logged("pop_style_color, but the newest thing open is an id (push_id)"), "a pop that doesn't match the newest push is an error naming it");
+        check(logged("badname: on(\"frame\"): ") && logged("no style colour \"nonsense\""), "an unknown style colour is an error");
+        check(logged("badimage: ui/broken.png: not a PNG") && logged("no image \"missing.png\""), "a broken PNG is reported at load, a missing image when drawn");
+        ImDrawData* dd2 = ImGui::GetDrawData();
+        check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
+        sources = saved_sources;
+    }
 
     log.clear();
     request_reload();

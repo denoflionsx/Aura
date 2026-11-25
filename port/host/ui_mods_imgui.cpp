@@ -1,0 +1,1373 @@
+// UI mods' ImGui binding (milestone 2 of docs/ui-mods.md): the global `ui` table, bound closely to
+// Dear ImGui so its documentation applies, with snake_case names.
+//
+// Colours are numbers 0xAARRGGBB (0xff40c060: opaque green), or tables { r, g, b [, a] } of 0-1.
+// Sizes and positions are in the window's pixels; ui.scale() is the overlay's UI scale (fonts
+// already follow it), for mods that size things by it.
+//
+// Every Begin/Push a call makes is tracked (ui_mods_internal.h: Scope); an End/Pop that doesn't
+// match the newest is an error, and what the call left open is closed after it. Calls that return
+// whether something opened (begin_table, tree_node, begin_tooltip) open a scope only when it did,
+// as ImGui expects its End only then.
+#include "host/ui_mods_internal.h"
+
+#include "host/debug_overlay.h"
+
+#include <imgui.h>
+
+#include <miniz.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace host::ui_mods {
+
+// ---- scopes ----
+
+namespace {
+
+const char* scope_name(Scope s)
+{
+    switch (s) {
+    case Scope::Window: return "a window (begin_window)";
+    case Scope::Child: return "a child (begin_child)";
+    case Scope::Group: return "a group (begin_group)";
+    case Scope::Table: return "a table (begin_table)";
+    case Scope::Tree: return "a tree node (tree_node)";
+    case Scope::Tooltip: return "a tooltip (begin_tooltip)";
+    case Scope::StyleColor: return "a style colour (push_style_color)";
+    case Scope::StyleVar: return "a style variable (push_style_var)";
+    case Scope::Id: return "an id (push_id)";
+    case Scope::ItemWidth: return "an item width (push_item_width)";
+    case Scope::TextWrap: return "a text wrap (push_text_wrap)";
+    }
+    return "?";
+}
+
+void close_one(Scope s)
+{
+    switch (s) {
+    case Scope::Window: ImGui::End(); break;
+    case Scope::Child: ImGui::EndChild(); break;
+    case Scope::Group: ImGui::EndGroup(); break;
+    case Scope::Table: ImGui::EndTable(); break;
+    case Scope::Tree: ImGui::TreePop(); break;
+    case Scope::Tooltip: ImGui::EndTooltip(); break;
+    case Scope::StyleColor: ImGui::PopStyleColor(); break;
+    case Scope::StyleVar: ImGui::PopStyleVar(); break;
+    case Scope::Id: ImGui::PopID(); break;
+    case Scope::ItemWidth: ImGui::PopItemWidth(); break;
+    case Scope::TextWrap: ImGui::PopTextWrapPos(); break;
+    }
+}
+
+} // namespace
+
+void scope_open(Mod& m, Scope s)
+{
+    m.scopes.push_back(s);
+}
+
+void scope_close(lua_State* L, Scope s, const char* what)
+{
+    Mod& m = mod_of(L);
+    if (m.scopes.empty() || m.scopes.back() != s) {
+        luaL_error(L, "%s, but %s", what, m.scopes.empty() ? "nothing is open" : (std::string("the newest thing open is ") + scope_name(m.scopes.back())).c_str());
+    }
+    m.scopes.pop_back();
+    close_one(s);
+}
+
+void unwind(Mod& m)
+{
+    while (!m.scopes.empty()) {
+        close_one(m.scopes.back());
+        m.scopes.pop_back();
+    }
+}
+
+void need_window(lua_State* L)
+{
+    const Mod& m = mod_of(L);
+    for (Scope s : m.scopes) {
+        if (s == Scope::Window || s == Scope::Tooltip) {
+            return;
+        }
+    }
+    luaL_error(L, "draw inside ui.begin_window ... ui.end_window");
+}
+
+void need_table(lua_State* L)
+{
+    const Mod& m = mod_of(L);
+    for (Scope s : m.scopes) {
+        if (s == Scope::Table) {
+            return;
+        }
+    }
+    luaL_error(L, "only inside ui.begin_table ... ui.end_table");
+}
+
+namespace {
+
+// ---- arguments ----
+
+float num(lua_State* L, int i)
+{
+    return static_cast<float>(luaL_checknumber(L, i));
+}
+
+float optnum(lua_State* L, int i, float def)
+{
+    return static_cast<float>(luaL_optnumber(L, i, def));
+}
+
+std::string text_args(lua_State* L, int from)
+{
+    std::string out;
+    int n = lua_gettop(L);
+    for (int i = from; i <= n; i++) {
+        size_t len = 0;
+        const char* t = luaL_tolstring(L, i, &len);
+        out += (i > from ? "\t" : "") + std::string(t, len);
+        lua_pop(L, 1);
+    }
+    return out;
+}
+
+const char* label_arg(lua_State* L, int i)
+{
+    const char* s = luaL_checkstring(L, i);
+    if (!*s) {
+        luaL_error(L, "an empty label (give it one, or \"##name\" for none shown)");
+    }
+    return s;
+}
+
+// A colour argument: 0xAARRGGBB or { r, g, b [, a] } of 0-1.
+ImU32 color_arg(lua_State* L, int i)
+{
+    if (lua_istable(L, i)) {
+        float c[4] = { 1, 1, 1, 1 };
+        for (int k = 0; k < 4; k++) {
+            lua_rawgeti(L, i, k + 1);
+            if (lua_isnumber(L, -1)) {
+                c[k] = static_cast<float>(lua_tonumber(L, -1));
+            }
+            lua_pop(L, 1);
+        }
+        return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
+    }
+    lua_Integer v = luaL_checkinteger(L, i);
+    unsigned a = static_cast<unsigned>(v >> 24) & 0xff, r = static_cast<unsigned>(v >> 16) & 0xff, g = static_cast<unsigned>(v >> 8) & 0xff,
+             b = static_cast<unsigned>(v) & 0xff;
+    return IM_COL32(r, g, b, a);
+}
+
+ImU32 optcolor(lua_State* L, int i, ImU32 def)
+{
+    return lua_isnoneornil(L, i) ? def : color_arg(L, i);
+}
+
+ImVec4 color4(ImU32 c)
+{
+    return ImGui::ColorConvertU32ToFloat4(c);
+}
+
+void push_color(lua_State* L, const float* c)
+{
+    unsigned r = static_cast<unsigned>(std::lround(std::clamp(c[0], 0.0f, 1.0f) * 255)), g = static_cast<unsigned>(std::lround(std::clamp(c[1], 0.0f, 1.0f) * 255)),
+             b = static_cast<unsigned>(std::lround(std::clamp(c[2], 0.0f, 1.0f) * 255)), a = static_cast<unsigned>(std::lround(std::clamp(c[3], 0.0f, 1.0f) * 255));
+    lua_pushinteger(L, static_cast<lua_Integer>(a) << 24 | r << 16 | g << 8 | b);
+}
+
+// "window_bg", "WindowBg", "windowbg": a name in ImGui's own order, spelt any of those ways.
+std::string squash(const char* s)
+{
+    std::string out;
+    for (; *s; s++) {
+        if (*s != '_') {
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(*s)));
+        }
+    }
+    return out;
+}
+
+int style_color_arg(lua_State* L, int i)
+{
+    std::string want = squash(luaL_checkstring(L, i));
+    for (int c = 0; c < ImGuiCol_COUNT; c++) {
+        if (squash(ImGui::GetStyleColorName(c)) == want) {
+            return c;
+        }
+    }
+    luaL_error(L, "no style colour \"%s\" (ImGui's names: text, window_bg, button, frame_bg, plot_histogram, ...)", lua_tostring(L, i));
+    return 0;
+}
+
+struct VarName {
+    const char* name;
+    ImGuiStyleVar var;
+    bool vec;
+};
+const VarName kVars[] = {
+    { "alpha", ImGuiStyleVar_Alpha, false },
+    { "disabled_alpha", ImGuiStyleVar_DisabledAlpha, false },
+    { "window_padding", ImGuiStyleVar_WindowPadding, true },
+    { "window_rounding", ImGuiStyleVar_WindowRounding, false },
+    { "window_border_size", ImGuiStyleVar_WindowBorderSize, false },
+    { "window_min_size", ImGuiStyleVar_WindowMinSize, true },
+    { "window_title_align", ImGuiStyleVar_WindowTitleAlign, true },
+    { "child_rounding", ImGuiStyleVar_ChildRounding, false },
+    { "child_border_size", ImGuiStyleVar_ChildBorderSize, false },
+    { "popup_rounding", ImGuiStyleVar_PopupRounding, false },
+    { "popup_border_size", ImGuiStyleVar_PopupBorderSize, false },
+    { "frame_padding", ImGuiStyleVar_FramePadding, true },
+    { "frame_rounding", ImGuiStyleVar_FrameRounding, false },
+    { "frame_border_size", ImGuiStyleVar_FrameBorderSize, false },
+    { "item_spacing", ImGuiStyleVar_ItemSpacing, true },
+    { "item_inner_spacing", ImGuiStyleVar_ItemInnerSpacing, true },
+    { "indent_spacing", ImGuiStyleVar_IndentSpacing, false },
+    { "cell_padding", ImGuiStyleVar_CellPadding, true },
+    { "scrollbar_size", ImGuiStyleVar_ScrollbarSize, false },
+    { "scrollbar_rounding", ImGuiStyleVar_ScrollbarRounding, false },
+    { "grab_min_size", ImGuiStyleVar_GrabMinSize, false },
+    { "grab_rounding", ImGuiStyleVar_GrabRounding, false },
+    { "tab_rounding", ImGuiStyleVar_TabRounding, false },
+    { "button_text_align", ImGuiStyleVar_ButtonTextAlign, true },
+    { "selectable_text_align", ImGuiStyleVar_SelectableTextAlign, true },
+};
+
+ImGuiCond cond_arg(lua_State* L, int i)
+{
+    const char* c = luaL_optstring(L, i, "always");
+    if (std::strcmp(c, "first") == 0) {
+        return ImGuiCond_FirstUseEver;
+    }
+    if (std::strcmp(c, "once") == 0) {
+        return ImGuiCond_Once;
+    }
+    if (std::strcmp(c, "appearing") == 0) {
+        return ImGuiCond_Appearing;
+    }
+    if (std::strcmp(c, "always") == 0) {
+        return ImGuiCond_Always;
+    }
+    luaL_error(L, "\"%s\": when is always, first, once or appearing", c);
+    return ImGuiCond_Always;
+}
+
+bool opt_flag(lua_State* L, int t, const char* key)
+{
+    if (!lua_istable(L, t)) {
+        return false;
+    }
+    lua_getfield(L, t, key);
+    bool v = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return v;
+}
+
+int ret_bool(lua_State* L, bool v)
+{
+    lua_pushboolean(L, v);
+    return 1;
+}
+
+// ---- windows ----
+
+// ui.begin_window(title [, options]): true when its contents are to be drawn. Always end it with
+// ui.end_window(), whatever it returned. Options: no_title, no_background, auto_resize, no_move,
+// no_resize, no_scrollbar, no_inputs (clicks pass through to the game), no_collapse, no_saved
+// (ImGui doesn't keep its place and size: the mod sets them).
+int l_begin_window(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    const char* title = luaL_checkstring(L, 1);
+    if (!*title) {
+        return luaL_error(L, "a window needs a title");
+    }
+    ImGuiWindowFlags f = ImGuiWindowFlags_NoFocusOnAppearing;
+    static const std::pair<const char*, ImGuiWindowFlags> kFlags[] = {
+        { "no_title", ImGuiWindowFlags_NoTitleBar },
+        { "no_background", ImGuiWindowFlags_NoBackground },
+        { "auto_resize", ImGuiWindowFlags_AlwaysAutoResize },
+        { "no_move", ImGuiWindowFlags_NoMove },
+        { "no_resize", ImGuiWindowFlags_NoResize },
+        { "no_scrollbar", ImGuiWindowFlags_NoScrollbar },
+        { "no_inputs", ImGuiWindowFlags_NoInputs },
+        { "no_collapse", ImGuiWindowFlags_NoCollapse },
+        { "no_saved", ImGuiWindowFlags_NoSavedSettings },
+    };
+    for (const auto& [key, flag] : kFlags) {
+        if (opt_flag(L, 2, key)) {
+            f |= flag;
+        }
+    }
+    std::string id = std::string(title) + "##ui:" + m.name; // (each mod's windows its own)
+    bool open = ImGui::Begin(id.c_str(), nullptr, f);
+    scope_open(m, Scope::Window);
+    return ret_bool(L, open);
+}
+
+int l_end_window(lua_State* L)
+{
+    scope_close(L, Scope::Window, "end_window");
+    return 0;
+}
+
+// ui.set_next_window_pos(x, y [, when [, pivot_x, pivot_y]]): when "always" (the default),
+// "first" (the first time ever), "once" (each load) or "appearing"; the pivot is the point of the
+// window put at (x, y), 0-1 (0, 0: its top left).
+int l_set_next_window_pos(lua_State* L)
+{
+    ImGui::SetNextWindowPos(ImVec2(num(L, 1), num(L, 2)), cond_arg(L, 3), ImVec2(optnum(L, 4, 0), optnum(L, 5, 0)));
+    return 0;
+}
+
+int l_set_next_window_size(lua_State* L)
+{
+    ImGui::SetNextWindowSize(ImVec2(num(L, 1), num(L, 2)), cond_arg(L, 3));
+    return 0;
+}
+
+int l_set_next_window_bg_alpha(lua_State* L)
+{
+    ImGui::SetNextWindowBgAlpha(num(L, 1));
+    return 0;
+}
+
+int l_window_pos(lua_State* L)
+{
+    need_window(L);
+    ImVec2 p = ImGui::GetWindowPos();
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+
+int l_window_size(lua_State* L)
+{
+    need_window(L);
+    ImVec2 p = ImGui::GetWindowSize();
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+
+int l_is_window_hovered(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::IsWindowHovered());
+}
+
+int l_set_window_font_scale(lua_State* L)
+{
+    need_window(L);
+    ImGui::SetWindowFontScale(std::clamp(num(L, 1), 0.25f, 8.0f));
+    return 0;
+}
+
+// ui.begin_child(id, width, height [, border]): a scrolling region; always end it.
+int l_begin_child(lua_State* L)
+{
+    need_window(L);
+    const char* id = label_arg(L, 1);
+    bool open = ImGui::BeginChild(id, ImVec2(optnum(L, 2, 0), optnum(L, 3, 0)), lua_toboolean(L, 4) ? ImGuiChildFlags_Borders : ImGuiChildFlags_None);
+    scope_open(mod_of(L), Scope::Child);
+    return ret_bool(L, open);
+}
+
+int l_end_child(lua_State* L)
+{
+    scope_close(L, Scope::Child, "end_child");
+    return 0;
+}
+
+int l_begin_group(lua_State* L)
+{
+    need_window(L);
+    ImGui::BeginGroup();
+    scope_open(mod_of(L), Scope::Group);
+    return 0;
+}
+
+int l_end_group(lua_State* L)
+{
+    scope_close(L, Scope::Group, "end_group");
+    return 0;
+}
+
+// ---- text ----
+
+int l_text(lua_State* L)
+{
+    need_window(L);
+    std::string t = text_args(L, 1);
+    ImGui::TextUnformatted(t.c_str(), t.c_str() + t.size());
+    return 0;
+}
+
+// ui.text_colored(color, ...)
+int l_text_colored(lua_State* L)
+{
+    need_window(L);
+    ImU32 c = color_arg(L, 1);
+    std::string t = text_args(L, 2);
+    ImGui::PushStyleColor(ImGuiCol_Text, c);
+    ImGui::TextUnformatted(t.c_str(), t.c_str() + t.size());
+    ImGui::PopStyleColor();
+    return 0;
+}
+
+int l_text_disabled(lua_State* L)
+{
+    need_window(L);
+    std::string t = text_args(L, 1);
+    ImGui::TextDisabled("%s", t.c_str());
+    return 0;
+}
+
+int l_text_wrapped(lua_State* L)
+{
+    need_window(L);
+    std::string t = text_args(L, 1);
+    ImGui::TextWrapped("%s", t.c_str());
+    return 0;
+}
+
+int l_bullet_text(lua_State* L)
+{
+    need_window(L);
+    std::string t = text_args(L, 1);
+    ImGui::BulletText("%s", t.c_str());
+    return 0;
+}
+
+// ui.text_size(text): its width and height as drawn now.
+int l_text_size(lua_State* L)
+{
+    ImVec2 s = ImGui::CalcTextSize(luaL_checkstring(L, 1));
+    lua_pushnumber(L, s.x);
+    lua_pushnumber(L, s.y);
+    return 2;
+}
+
+int l_push_text_wrap(lua_State* L)
+{
+    need_window(L);
+    ImGui::PushTextWrapPos(optnum(L, 1, 0));
+    scope_open(mod_of(L), Scope::TextWrap);
+    return 0;
+}
+
+int l_pop_text_wrap(lua_State* L)
+{
+    scope_close(L, Scope::TextWrap, "pop_text_wrap");
+    return 0;
+}
+
+// ---- widgets ----
+
+// ui.button(label [, width, height]): true when clicked.
+int l_button(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::Button(label_arg(L, 1), ImVec2(optnum(L, 2, 0), optnum(L, 3, 0))));
+}
+
+int l_small_button(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::SmallButton(label_arg(L, 1)));
+}
+
+// ui.invisible_button(id, width, height): an area that takes clicks (true when clicked).
+int l_invisible_button(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::InvisibleButton(label_arg(L, 1), ImVec2(std::max(1.0f, num(L, 2)), std::max(1.0f, num(L, 3)))));
+}
+
+// ui.checkbox(label, value): changed, value.
+int l_checkbox(lua_State* L)
+{
+    need_window(L);
+    bool v = lua_toboolean(L, 2);
+    bool changed = ImGui::Checkbox(label_arg(L, 1), &v);
+    lua_pushboolean(L, changed);
+    lua_pushboolean(L, v);
+    return 2;
+}
+
+// ui.radio_button(label, active): true when clicked.
+int l_radio_button(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::RadioButton(label_arg(L, 1), lua_toboolean(L, 2)));
+}
+
+// ui.slider(label, value, min, max [, format]): changed, value (a number). ui.slider_int: whole.
+int l_slider(lua_State* L)
+{
+    need_window(L);
+    float v = num(L, 2);
+    bool changed = ImGui::SliderFloat(label_arg(L, 1), &v, num(L, 3), num(L, 4), luaL_optstring(L, 5, "%.3f"));
+    lua_pushboolean(L, changed);
+    lua_pushnumber(L, v);
+    return 2;
+}
+
+int l_slider_int(lua_State* L)
+{
+    need_window(L);
+    int v = static_cast<int>(luaL_checkinteger(L, 2));
+    bool changed = ImGui::SliderInt(label_arg(L, 1), &v, static_cast<int>(luaL_checkinteger(L, 3)), static_cast<int>(luaL_checkinteger(L, 4)), luaL_optstring(L, 5, "%d"));
+    lua_pushboolean(L, changed);
+    lua_pushinteger(L, v);
+    return 2;
+}
+
+// ui.drag(label, value [, speed, min, max, format]): changed, value.
+int l_drag(lua_State* L)
+{
+    need_window(L);
+    float v = num(L, 2);
+    bool changed = ImGui::DragFloat(label_arg(L, 1), &v, optnum(L, 3, 1), optnum(L, 4, 0), optnum(L, 5, 0), luaL_optstring(L, 6, "%.3f"));
+    lua_pushboolean(L, changed);
+    lua_pushnumber(L, v);
+    return 2;
+}
+
+// ui.input_text(label, text [, max length]): changed, text.
+int l_input_text(lua_State* L)
+{
+    need_window(L);
+    size_t len = 0;
+    const char* t = luaL_checklstring(L, 2, &len);
+    size_t cap = static_cast<size_t>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 256), 1, 4096));
+    std::vector<char> buf(cap + 1, '\0');
+    std::memcpy(buf.data(), t, std::min(len, cap));
+    bool changed = ImGui::InputText(label_arg(L, 1), buf.data(), buf.size());
+    lua_pushboolean(L, changed);
+    lua_pushstring(L, buf.data());
+    return 2;
+}
+
+// ui.color_edit(label, color [, no_alpha]): changed, color (0xAARRGGBB).
+int l_color_edit(lua_State* L)
+{
+    need_window(L);
+    ImVec4 c = color4(color_arg(L, 2));
+    float f[4] = { c.x, c.y, c.z, c.w };
+    bool changed = lua_toboolean(L, 3) ? ImGui::ColorEdit3(label_arg(L, 1), f) : ImGui::ColorEdit4(label_arg(L, 1), f, ImGuiColorEditFlags_AlphaBar);
+    lua_pushboolean(L, changed);
+    push_color(L, f);
+    return 2;
+}
+
+// ui.combo(label, index, { "item", ... }): changed, index (1-based).
+int l_combo(lua_State* L)
+{
+    need_window(L);
+    const char* label = label_arg(L, 1);
+    int idx = static_cast<int>(luaL_checkinteger(L, 2)) - 1;
+    luaL_checktype(L, 3, LUA_TTABLE);
+    std::vector<std::string> items;
+    int n = static_cast<int>(lua_rawlen(L, 3));
+    for (int i = 1; i <= std::min(n, 256); i++) {
+        lua_rawgeti(L, 3, i);
+        size_t len = 0;
+        const char* s = luaL_tolstring(L, -1, &len);
+        items.emplace_back(s, len);
+        lua_pop(L, 2);
+    }
+    std::vector<const char*> ptrs;
+    for (const std::string& s : items) {
+        ptrs.push_back(s.c_str());
+    }
+    bool changed = !ptrs.empty() && ImGui::Combo(label, &idx, ptrs.data(), static_cast<int>(ptrs.size()));
+    lua_pushboolean(L, changed);
+    lua_pushinteger(L, idx + 1);
+    return 2;
+}
+
+// ui.selectable(label [, selected]): true when clicked.
+int l_selectable(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::Selectable(label_arg(L, 1), lua_toboolean(L, 2)));
+}
+
+// ui.progress(fraction [, width, height, overlay text, fill colour, background colour]): a bar;
+// width 0 (or nil) fills the line.
+int l_progress(lua_State* L)
+{
+    need_window(L);
+    float f = std::clamp(num(L, 1), 0.0f, 1.0f);
+    float w = optnum(L, 2, 0), h = optnum(L, 3, 0);
+    const char* overlay = lua_isnoneornil(L, 4) ? "" : luaL_checkstring(L, 4);
+    int pushed = 0;
+    if (!lua_isnoneornil(L, 5)) {
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, color_arg(L, 5));
+        pushed++;
+    }
+    if (!lua_isnoneornil(L, 6)) {
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, color_arg(L, 6));
+        pushed++;
+    }
+    ImGui::ProgressBar(f, ImVec2(w <= 0 ? -FLT_MIN : w, h), overlay);
+    ImGui::PopStyleColor(pushed);
+    return 0;
+}
+
+// ui.collapsing_header(label [, open at first]): true when open (no end call).
+int l_collapsing_header(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::CollapsingHeader(label_arg(L, 1), lua_toboolean(L, 2) ? ImGuiTreeNodeFlags_DefaultOpen : 0));
+}
+
+// ui.tree_node(label): true when open, and then end it with ui.tree_pop().
+int l_tree_node(lua_State* L)
+{
+    need_window(L);
+    bool open = ImGui::TreeNode(label_arg(L, 1));
+    if (open) {
+        scope_open(mod_of(L), Scope::Tree);
+    }
+    return ret_bool(L, open);
+}
+
+int l_tree_pop(lua_State* L)
+{
+    scope_close(L, Scope::Tree, "tree_pop");
+    return 0;
+}
+
+// ui.tooltip(...): text in a tooltip when the item before is hovered.
+int l_tooltip(lua_State* L)
+{
+    need_window(L);
+    if (ImGui::IsItemHovered()) {
+        std::string t = text_args(L, 1);
+        ImGui::SetTooltip("%s", t.c_str());
+    }
+    return 0;
+}
+
+// ui.begin_tooltip(): true when a tooltip window opened (draw into it, then ui.end_tooltip()).
+int l_begin_tooltip(lua_State* L)
+{
+    bool open = ImGui::BeginTooltip();
+    if (open) {
+        scope_open(mod_of(L), Scope::Tooltip); // (drawing calls work inside it, as in a window)
+    }
+    return ret_bool(L, open);
+}
+
+int l_end_tooltip(lua_State* L)
+{
+    scope_close(L, Scope::Tooltip, "end_tooltip");
+    return 0;
+}
+
+// ---- tables ----
+
+// ui.begin_table(id, columns [, options]): true when it's shown, and then end it with
+// ui.end_table(). Options: borders, row_bg, resizable, sizing_fixed.
+int l_begin_table(lua_State* L)
+{
+    need_window(L);
+    const char* id = label_arg(L, 1);
+    int cols = static_cast<int>(std::clamp<lua_Integer>(luaL_checkinteger(L, 2), 1, 64));
+    ImGuiTableFlags f = 0;
+    if (opt_flag(L, 3, "borders")) {
+        f |= ImGuiTableFlags_Borders;
+    }
+    if (opt_flag(L, 3, "row_bg")) {
+        f |= ImGuiTableFlags_RowBg;
+    }
+    if (opt_flag(L, 3, "resizable")) {
+        f |= ImGuiTableFlags_Resizable;
+    }
+    if (opt_flag(L, 3, "sizing_fixed")) {
+        f |= ImGuiTableFlags_SizingFixedFit;
+    }
+    bool open = ImGui::BeginTable(id, cols, f);
+    if (open) {
+        scope_open(mod_of(L), Scope::Table);
+    }
+    return ret_bool(L, open);
+}
+
+int l_end_table(lua_State* L)
+{
+    scope_close(L, Scope::Table, "end_table");
+    return 0;
+}
+
+int l_table_setup_column(lua_State* L)
+{
+    need_table(L);
+    ImGui::TableSetupColumn(luaL_checkstring(L, 1), lua_isnoneornil(L, 2) ? 0 : ImGuiTableColumnFlags_WidthFixed, optnum(L, 2, 0));
+    return 0;
+}
+
+int l_table_headers_row(lua_State* L)
+{
+    need_table(L);
+    ImGui::TableHeadersRow();
+    return 0;
+}
+
+int l_table_next_row(lua_State* L)
+{
+    need_table(L);
+    ImGui::TableNextRow();
+    return 0;
+}
+
+int l_table_next_column(lua_State* L)
+{
+    need_table(L);
+    return ret_bool(L, ImGui::TableNextColumn());
+}
+
+// ---- layout ----
+
+// ui.same_line([offset, spacing])
+int l_same_line(lua_State* L)
+{
+    need_window(L);
+    ImGui::SameLine(optnum(L, 1, 0), optnum(L, 2, -1));
+    return 0;
+}
+
+#define SIMPLE(fn, call) \
+    int fn(lua_State* L) \
+    { \
+        need_window(L); \
+        call; \
+        return 0; \
+    }
+SIMPLE(l_separator, ImGui::Separator())
+SIMPLE(l_new_line, ImGui::NewLine())
+SIMPLE(l_spacing, ImGui::Spacing())
+SIMPLE(l_dummy, ImGui::Dummy(ImVec2(num(L, 1), num(L, 2))))
+SIMPLE(l_indent, ImGui::Indent(optnum(L, 1, 0)))
+SIMPLE(l_unindent, ImGui::Unindent(optnum(L, 1, 0)))
+SIMPLE(l_set_next_item_width, ImGui::SetNextItemWidth(num(L, 1)))
+SIMPLE(l_set_cursor_pos, ImGui::SetCursorPos(ImVec2(num(L, 1), num(L, 2))))
+#undef SIMPLE
+
+int l_cursor_pos(lua_State* L)
+{
+    need_window(L);
+    ImVec2 p = ImGui::GetCursorPos();
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+
+// ui.cursor_screen_pos(): where the next item goes, in the window's pixels on screen (for draw lists).
+int l_cursor_screen_pos(lua_State* L)
+{
+    need_window(L);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+
+int l_content_region_avail(lua_State* L)
+{
+    need_window(L);
+    ImVec2 p = ImGui::GetContentRegionAvail();
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+
+// ---- style ----
+
+// ui.push_style_color(name, color): name as ImGui's (text, window_bg, button, ...).
+int l_push_style_color(lua_State* L)
+{
+    ImGui::PushStyleColor(style_color_arg(L, 1), color_arg(L, 2));
+    scope_open(mod_of(L), Scope::StyleColor);
+    return 0;
+}
+
+// ui.pop_style_color([count])
+int l_pop_style_color(lua_State* L)
+{
+    for (lua_Integer n = luaL_optinteger(L, 1, 1); n > 0; n--) {
+        scope_close(L, Scope::StyleColor, "pop_style_color");
+    }
+    return 0;
+}
+
+// ui.push_style_var(name, value) or (name, x, y) for those with two values.
+int l_push_style_var(lua_State* L)
+{
+    std::string want = squash(luaL_checkstring(L, 1));
+    for (const VarName& v : kVars) {
+        if (squash(v.name) == want) {
+            if (v.vec) {
+                ImGui::PushStyleVar(v.var, ImVec2(num(L, 2), optnum(L, 3, num(L, 2))));
+            }
+            else {
+                ImGui::PushStyleVar(v.var, num(L, 2));
+            }
+            scope_open(mod_of(L), Scope::StyleVar);
+            return 0;
+        }
+    }
+    return luaL_error(L, "no style variable \"%s\" (alpha, window_padding, window_rounding, frame_padding, frame_rounding, item_spacing, ...)", lua_tostring(L, 1));
+}
+
+int l_pop_style_var(lua_State* L)
+{
+    for (lua_Integer n = luaL_optinteger(L, 1, 1); n > 0; n--) {
+        scope_close(L, Scope::StyleVar, "pop_style_var");
+    }
+    return 0;
+}
+
+// ui.push_id(name or number): what follows has ids of its own (the same labels in a loop).
+int l_push_id(lua_State* L)
+{
+    if (lua_isinteger(L, 1)) {
+        ImGui::PushID(static_cast<int>(lua_tointeger(L, 1)));
+    }
+    else {
+        ImGui::PushID(luaL_checkstring(L, 1));
+    }
+    scope_open(mod_of(L), Scope::Id);
+    return 0;
+}
+
+int l_pop_id(lua_State* L)
+{
+    scope_close(L, Scope::Id, "pop_id");
+    return 0;
+}
+
+int l_push_item_width(lua_State* L)
+{
+    need_window(L);
+    ImGui::PushItemWidth(num(L, 1));
+    scope_open(mod_of(L), Scope::ItemWidth);
+    return 0;
+}
+
+int l_pop_item_width(lua_State* L)
+{
+    scope_close(L, Scope::ItemWidth, "pop_item_width");
+    return 0;
+}
+
+// ---- state ----
+
+int l_scale(lua_State* L)
+{
+    lua_pushnumber(L, overlay::ui_scale());
+    return 1;
+}
+
+int l_font_size(lua_State* L)
+{
+    lua_pushnumber(L, ImGui::GetFontSize());
+    return 1;
+}
+
+// ui.display_size(): the window's size in pixels.
+int l_display_size(lua_State* L)
+{
+    ImVec2 s = ImGui::GetIO().DisplaySize;
+    lua_pushnumber(L, s.x);
+    lua_pushnumber(L, s.y);
+    return 2;
+}
+
+int l_mouse_pos(lua_State* L)
+{
+    ImVec2 p = ImGui::GetMousePos();
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+
+int l_is_item_hovered(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::IsItemHovered());
+}
+
+// ui.is_item_clicked([button]): button 0 left (the default), 1 right, 2 middle.
+int l_is_item_clicked(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::IsItemClicked(static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 1, 0), 0, 4))));
+}
+
+int l_time(lua_State* L)
+{
+    lua_pushnumber(L, ImGui::GetTime());
+    return 1;
+}
+
+int l_delta_time(lua_State* L)
+{
+    lua_pushnumber(L, ImGui::GetIO().DeltaTime);
+    return 1;
+}
+
+// ui.rgba(r, g, b [, a]): 0-255 each, as a colour number.
+int l_rgba(lua_State* L)
+{
+    auto c = [&](int i, lua_Integer def) { return static_cast<lua_Integer>(std::clamp<lua_Integer>(luaL_optinteger(L, i, def), 0, 255)); };
+    lua_pushinteger(L, c(4, 255) << 24 | c(1, 0) << 16 | c(2, 0) << 8 | c(3, 0));
+    return 1;
+}
+
+// ---- images ----
+
+Image* image_of(lua_State* L, int i)
+{
+    Mod& m = mod_of(L);
+    std::string name = luaL_checkstring(L, i);
+    auto it = m.images.find(name);
+    if (it == m.images.end()) {
+        luaL_error(L, "no image \"%s\" (a PNG in the mod's ui folder, named from there: \"icons/hp.png\")", name.c_str());
+    }
+    Image& img = it->second;
+    if (!img.tried) {
+        img.tried = true;
+        img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
+    }
+    return &img;
+}
+
+// ui.image_size(name): its width and height in pixels.
+int l_image_size(lua_State* L)
+{
+    Image* img = image_of(L, 1);
+    lua_pushinteger(L, img->w);
+    lua_pushinteger(L, img->h);
+    return 2;
+}
+
+// ui.image(name [, width, height, tint]): one of the mod's PNGs (its own size by default).
+int l_image(lua_State* L)
+{
+    need_window(L);
+    Image* img = image_of(L, 1);
+    ImVec2 size(optnum(L, 2, static_cast<float>(img->w)), optnum(L, 3, static_cast<float>(img->h)));
+    if (img->texture) {
+        ImGui::Image(static_cast<ImTextureID>(img->texture), size, ImVec2(0, 0), ImVec2(1, 1), color4(optcolor(L, 4, IM_COL32_WHITE)));
+    }
+    else {
+        ImGui::Dummy(size); // (no overlay to make it in: its place, outlined)
+        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 96));
+    }
+    return 0;
+}
+
+// ---- draw lists ----
+
+// ui.draw_list(layer): "window" (the current window's), "foreground" (over every window) or
+// "background" (under every window, over the game). Returns a list whose methods draw.
+ImDrawList* list_of(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "_layer");
+    int layer = static_cast<int>(lua_tointeger(L, -1));
+    lua_pop(L, 1);
+    if (layer == 0) {
+        need_window(L);
+        return ImGui::GetWindowDrawList();
+    }
+    return layer == 1 ? ImGui::GetForegroundDrawList() : ImGui::GetBackgroundDrawList();
+}
+
+ImVec2 v2(lua_State* L, int i)
+{
+    return ImVec2(num(L, i), num(L, i + 1));
+}
+
+// :rect(x1, y1, x2, y2, color [, rounding, thickness])
+int d_rect(lua_State* L)
+{
+    list_of(L)->AddRect(v2(L, 2), v2(L, 4), color_arg(L, 6), optnum(L, 7, 0), 0, optnum(L, 8, 1));
+    return 0;
+}
+
+// :rect_filled(x1, y1, x2, y2, color [, rounding])
+int d_rect_filled(lua_State* L)
+{
+    list_of(L)->AddRectFilled(v2(L, 2), v2(L, 4), color_arg(L, 6), optnum(L, 7, 0));
+    return 0;
+}
+
+// :rect_gradient(x1, y1, x2, y2, top left, top right, bottom right, bottom left)
+int d_rect_gradient(lua_State* L)
+{
+    list_of(L)->AddRectFilledMultiColor(v2(L, 2), v2(L, 4), color_arg(L, 6), color_arg(L, 7), color_arg(L, 8), color_arg(L, 9));
+    return 0;
+}
+
+// :line(x1, y1, x2, y2, color [, thickness])
+int d_line(lua_State* L)
+{
+    list_of(L)->AddLine(v2(L, 2), v2(L, 4), color_arg(L, 6), optnum(L, 7, 1));
+    return 0;
+}
+
+// :circle(x, y, radius, color [, thickness, segments]) and :circle_filled(x, y, radius, color [, segments])
+int d_circle(lua_State* L)
+{
+    list_of(L)->AddCircle(v2(L, 2), num(L, 4), color_arg(L, 5), static_cast<int>(luaL_optinteger(L, 7, 0)), optnum(L, 6, 1));
+    return 0;
+}
+
+int d_circle_filled(lua_State* L)
+{
+    list_of(L)->AddCircleFilled(v2(L, 2), num(L, 4), color_arg(L, 5), static_cast<int>(luaL_optinteger(L, 6, 0)));
+    return 0;
+}
+
+// :triangle_filled(x1, y1, x2, y2, x3, y3, color)
+int d_triangle_filled(lua_State* L)
+{
+    list_of(L)->AddTriangleFilled(v2(L, 2), v2(L, 4), v2(L, 6), color_arg(L, 8));
+    return 0;
+}
+
+std::vector<ImVec2> points(lua_State* L, int i)
+{
+    luaL_checktype(L, i, LUA_TTABLE);
+    std::vector<ImVec2> pts;
+    int n = static_cast<int>(lua_rawlen(L, i));
+    for (int k = 1; k + 1 <= std::min(n, 2048); k += 2) {
+        lua_rawgeti(L, i, k);
+        lua_rawgeti(L, i, k + 1);
+        pts.emplace_back(static_cast<float>(luaL_checknumber(L, -2)), static_cast<float>(luaL_checknumber(L, -1)));
+        lua_pop(L, 2);
+    }
+    return pts;
+}
+
+// :poly({ x1, y1, x2, y2, ... }, color [, closed, thickness])
+int d_poly(lua_State* L)
+{
+    std::vector<ImVec2> pts = points(L, 2);
+    if (pts.size() >= 2) {
+        list_of(L)->AddPolyline(pts.data(), static_cast<int>(pts.size()), color_arg(L, 3), lua_toboolean(L, 4) ? ImDrawFlags_Closed : 0, optnum(L, 5, 1));
+    }
+    return 0;
+}
+
+// :poly_filled({ x1, y1, ... }, color): a convex polygon.
+int d_poly_filled(lua_State* L)
+{
+    std::vector<ImVec2> pts = points(L, 2);
+    if (pts.size() >= 3) {
+        list_of(L)->AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), color_arg(L, 3));
+    }
+    return 0;
+}
+
+// :text(x, y, color, text [, size])
+int d_text(lua_State* L)
+{
+    ImDrawList* dl = list_of(L);
+    const char* t = luaL_checkstring(L, 5);
+    if (lua_isnoneornil(L, 6)) {
+        dl->AddText(v2(L, 2), color_arg(L, 4), t);
+    }
+    else {
+        dl->AddText(ImGui::GetFont(), std::clamp(num(L, 6), 4.0f, 256.0f), v2(L, 2), color_arg(L, 4), t);
+    }
+    return 0;
+}
+
+// :image(name, x1, y1, x2, y2 [, tint])
+int d_image(lua_State* L)
+{
+    ImDrawList* dl = list_of(L);
+    Image* img = image_of(L, 2);
+    if (img->texture) {
+        dl->AddImage(static_cast<ImTextureID>(img->texture), v2(L, 3), v2(L, 5), ImVec2(0, 0), ImVec2(1, 1), optcolor(L, 7, IM_COL32_WHITE));
+    }
+    else {
+        dl->AddRect(v2(L, 3), v2(L, 5), IM_COL32(255, 255, 255, 96));
+    }
+    return 0;
+}
+
+int l_draw_list(lua_State* L)
+{
+    const char* layer = luaL_optstring(L, 1, "window");
+    int n = std::strcmp(layer, "window") == 0 ? 0 : std::strcmp(layer, "foreground") == 0 ? 1 : std::strcmp(layer, "background") == 0 ? 2 : -1;
+    if (n < 0) {
+        return luaL_error(L, "no draw list \"%s\" (window, foreground, background)", layer);
+    }
+    if (n == 0) {
+        need_window(L);
+    }
+    lua_createtable(L, 0, 1);
+    lua_pushinteger(L, n);
+    lua_setfield(L, -2, "_layer");
+    luaL_setmetatable(L, "ui.draw_list");
+    return 1;
+}
+
+} // namespace
+
+void open_imgui(lua_State* L)
+{
+    static const luaL_Reg ui[] = {
+        { "begin_window", l_begin_window },
+        { "end_window", l_end_window },
+        { "set_next_window_pos", l_set_next_window_pos },
+        { "set_next_window_size", l_set_next_window_size },
+        { "set_next_window_bg_alpha", l_set_next_window_bg_alpha },
+        { "window_pos", l_window_pos },
+        { "window_size", l_window_size },
+        { "is_window_hovered", l_is_window_hovered },
+        { "set_window_font_scale", l_set_window_font_scale },
+        { "begin_child", l_begin_child },
+        { "end_child", l_end_child },
+        { "begin_group", l_begin_group },
+        { "end_group", l_end_group },
+        { "text", l_text },
+        { "text_colored", l_text_colored },
+        { "text_disabled", l_text_disabled },
+        { "text_wrapped", l_text_wrapped },
+        { "bullet_text", l_bullet_text },
+        { "text_size", l_text_size },
+        { "push_text_wrap", l_push_text_wrap },
+        { "pop_text_wrap", l_pop_text_wrap },
+        { "button", l_button },
+        { "small_button", l_small_button },
+        { "invisible_button", l_invisible_button },
+        { "checkbox", l_checkbox },
+        { "radio_button", l_radio_button },
+        { "slider", l_slider },
+        { "slider_int", l_slider_int },
+        { "drag", l_drag },
+        { "input_text", l_input_text },
+        { "color_edit", l_color_edit },
+        { "combo", l_combo },
+        { "selectable", l_selectable },
+        { "progress", l_progress },
+        { "collapsing_header", l_collapsing_header },
+        { "tree_node", l_tree_node },
+        { "tree_pop", l_tree_pop },
+        { "tooltip", l_tooltip },
+        { "begin_tooltip", l_begin_tooltip },
+        { "end_tooltip", l_end_tooltip },
+        { "begin_table", l_begin_table },
+        { "end_table", l_end_table },
+        { "table_setup_column", l_table_setup_column },
+        { "table_headers_row", l_table_headers_row },
+        { "table_next_row", l_table_next_row },
+        { "table_next_column", l_table_next_column },
+        { "same_line", l_same_line },
+        { "separator", l_separator },
+        { "new_line", l_new_line },
+        { "spacing", l_spacing },
+        { "dummy", l_dummy },
+        { "indent", l_indent },
+        { "unindent", l_unindent },
+        { "set_next_item_width", l_set_next_item_width },
+        { "set_cursor_pos", l_set_cursor_pos },
+        { "cursor_pos", l_cursor_pos },
+        { "cursor_screen_pos", l_cursor_screen_pos },
+        { "content_region_avail", l_content_region_avail },
+        { "push_style_color", l_push_style_color },
+        { "pop_style_color", l_pop_style_color },
+        { "push_style_var", l_push_style_var },
+        { "pop_style_var", l_pop_style_var },
+        { "push_id", l_push_id },
+        { "pop_id", l_pop_id },
+        { "push_item_width", l_push_item_width },
+        { "pop_item_width", l_pop_item_width },
+        { "scale", l_scale },
+        { "font_size", l_font_size },
+        { "display_size", l_display_size },
+        { "mouse_pos", l_mouse_pos },
+        { "is_item_hovered", l_is_item_hovered },
+        { "is_item_clicked", l_is_item_clicked },
+        { "time", l_time },
+        { "delta_time", l_delta_time },
+        { "rgba", l_rgba },
+        { "image", l_image },
+        { "image_size", l_image_size },
+        { "draw_list", l_draw_list },
+        { nullptr, nullptr },
+    };
+    luaL_newlib(L, ui);
+    lua_setglobal(L, "ui");
+    static const luaL_Reg dl[] = {
+        { "rect", d_rect },
+        { "rect_filled", d_rect_filled },
+        { "rect_gradient", d_rect_gradient },
+        { "line", d_line },
+        { "circle", d_circle },
+        { "circle_filled", d_circle_filled },
+        { "triangle_filled", d_triangle_filled },
+        { "poly", d_poly },
+        { "poly_filled", d_poly_filled },
+        { "text", d_text },
+        { "image", d_image },
+        { nullptr, nullptr },
+    };
+    luaL_newmetatable(L, "ui.draw_list");
+    luaL_newlib(L, dl);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
+}
+
+// ---- images ----
+
+void free_images(Mod& m)
+{
+    std::vector<unsigned long long> ids;
+    for (auto& [name, img] : m.images) {
+        if (img.texture) {
+            ids.push_back(img.texture);
+            img.texture = 0;
+        }
+        img.tried = false;
+    }
+    if (!ids.empty()) {
+        overlay::free_textures(ids.data(), static_cast<int>(ids.size()));
+    }
+}
+
+namespace {
+
+uint32_t be32(const unsigned char* p)
+{
+    return static_cast<uint32_t>(p[0]) << 24 | static_cast<uint32_t>(p[1]) << 16 | static_cast<uint32_t>(p[2]) << 8 | p[3];
+}
+
+int paeth(int a, int b, int c)
+{
+    int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+
+} // namespace
+
+bool decode_png(const std::string& bytes, int* w_out, int* h_out, std::vector<uint32_t>* rgba, std::string* why)
+{
+    const auto* d = reinterpret_cast<const unsigned char*>(bytes.data());
+    static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    if (bytes.size() < 8 || std::memcmp(d, sig, 8) != 0) {
+        *why = "not a PNG";
+        return false;
+    }
+    uint32_t w = 0, h = 0;
+    int depth = 0, type = 0, interlace = 0;
+    std::vector<unsigned char> idat, plte, trns;
+    for (size_t at = 8; at + 12 <= bytes.size();) {
+        uint32_t len = be32(d + at);
+        if (len > bytes.size() - at - 12) {
+            break;
+        }
+        const unsigned char* t = d + at + 4;
+        const unsigned char* c = t + 4;
+        if (std::memcmp(t, "IHDR", 4) == 0 && len >= 13) {
+            w = be32(c);
+            h = be32(c + 4);
+            depth = c[8];
+            type = c[9];
+            interlace = c[12];
+        }
+        else if (std::memcmp(t, "PLTE", 4) == 0) {
+            plte.assign(c, c + len);
+        }
+        else if (std::memcmp(t, "tRNS", 4) == 0) {
+            trns.assign(c, c + len);
+        }
+        else if (std::memcmp(t, "IDAT", 4) == 0) {
+            idat.insert(idat.end(), c, c + len);
+        }
+        else if (std::memcmp(t, "IEND", 4) == 0) {
+            break;
+        }
+        at += 12 + len;
+    }
+    if (!w || !h || w > 4096 || h > 4096) {
+        *why = "no size, or larger than 4096x4096";
+        return false;
+    }
+    if (interlace) {
+        *why = "interlaced (save it without interlacing)";
+        return false;
+    }
+    int channels = type == 0 ? 1 : type == 2 ? 3 : type == 3 ? 1 : type == 4 ? 2 : type == 6 ? 4 : 0;
+    if (!channels || (type != 3 && depth != 8) || (type == 3 && depth != 1 && depth != 2 && depth != 4 && depth != 8)) {
+        *why = "an unsupported colour type or depth (indexed, or 8 bits a channel)";
+        return false;
+    }
+    size_t bpp = static_cast<size_t>((channels * depth + 7) / 8);
+    size_t stride = (static_cast<size_t>(w) * static_cast<size_t>(channels) * static_cast<size_t>(depth) + 7) / 8;
+    std::vector<unsigned char> raw((stride + 1) * h);
+    mz_ulong rawlen = static_cast<mz_ulong>(raw.size());
+    if (mz_uncompress(raw.data(), &rawlen, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK || rawlen != raw.size()) {
+        *why = "its image data doesn't unpack";
+        return false;
+    }
+    std::vector<unsigned char> prev(stride, 0), row(stride);
+    rgba->assign(static_cast<size_t>(w) * h, 0);
+    for (uint32_t y = 0; y < h; y++) {
+        const unsigned char* src = raw.data() + y * (stride + 1);
+        int filter = src[0];
+        for (size_t x = 0; x < stride; x++) {
+            int a = x >= bpp ? row[x - bpp] : 0, b = prev[x], c = x >= bpp ? prev[x - bpp] : 0, v = src[x + 1];
+            switch (filter) {
+            case 1: v += a; break;
+            case 2: v += b; break;
+            case 3: v += (a + b) / 2; break;
+            case 4: v += paeth(a, b, c); break;
+            default: break;
+            }
+            row[x] = static_cast<unsigned char>(v);
+        }
+        for (uint32_t x = 0; x < w; x++) {
+            unsigned r, g, b, al = 255;
+            if (type == 3) {
+                int per = 8 / depth;
+                unsigned i = (row[x / static_cast<uint32_t>(per)] >> ((per - 1 - static_cast<int>(x % static_cast<uint32_t>(per))) * depth)) & ((1u << depth) - 1);
+                r = i * 3 + 2 < plte.size() ? plte[i * 3] : 0;
+                g = i * 3 + 2 < plte.size() ? plte[i * 3 + 1] : 0;
+                b = i * 3 + 2 < plte.size() ? plte[i * 3 + 2] : 0;
+                al = i < trns.size() ? trns[i] : 255;
+            }
+            else {
+                const unsigned char* p = row.data() + static_cast<size_t>(x) * static_cast<size_t>(channels);
+                r = p[0];
+                g = channels >= 3 ? p[1] : p[0];
+                b = channels >= 3 ? p[2] : p[0];
+                al = channels == 2 ? p[1] : channels == 4 ? p[3] : 255;
+            }
+            (*rgba)[static_cast<size_t>(y) * w + x] = r | g << 8 | b << 16 | al << 24; // (R, G, B, A bytes in memory order)
+        }
+        prev.swap(row);
+    }
+    *w_out = static_cast<int>(w);
+    *h_out = static_cast<int>(h);
+    return true;
+}
+
+} // namespace host::ui_mods

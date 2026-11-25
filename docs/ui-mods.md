@@ -119,8 +119,9 @@ end)
    - `on("frame")` run inside the overlay's frame; a minimal `ui` (window, text, button).
    - Reload; errors shown in the overlay.
    - A self-test, as the server's has.
-2. **The ImGui binding:** the widgets above, the draw list, fonts and the UI scale, mod and game
-   images.
+2. **The ImGui binding.** *Built* (`port/host/ui_mods_imgui.cpp`); the reference is below. Game
+   images (item and skill icons, portraits) come with the game snapshot (milestone 3), as they need
+   the game's textures.
 3. **The game snapshot:**
    - the game thread fills a plain struct each game frame (player, party, target, battle, place,
      screen), copied under a lock;
@@ -142,3 +143,83 @@ end)
   resistances?
 - **The Vulkan PR (#1).** It changes the overlay (`debug_overlay.cpp` rewritten, ImGui 1.93). The
   binding should only use the overlay's ImGui context and frame, so it works with either.
+
+## The `ui` reference (milestone 2)
+
+The names follow Dear ImGui's, in snake_case, so ImGui's own documentation explains each.
+
+**Conventions:**
+- Colours are `0xAARRGGBB` numbers or `{ r, g, b [, a] }` tables of 0–1; `ui.rgba(r, g, b [, a])`
+  makes one from 0–255 values.
+- Positions and sizes are window pixels.
+- Widgets that change a value return `changed, value`.
+- Every `begin_*` or `push_*` needs its `end_*` or `pop_*`. Those that return whether they opened
+  (`begin_table`, `tree_node`, `begin_tooltip`) need theirs only when they did. An end or pop that
+  doesn't match the newest thing open is an error. Anything a call leaves open is closed after it.
+
+**Windows:**
+- `begin_window(title [, opts])` and `end_window()`. Options: `no_title`, `no_background`,
+  `auto_resize`, `no_move`, `no_resize`, `no_scrollbar`, `no_inputs` (clicks go through to the
+  game), `no_collapse`, `no_saved`.
+- `set_next_window_pos(x, y [, when, pivot_x, pivot_y])`, `set_next_window_size(w, h [, when])` and
+  `set_next_window_bg_alpha(a)`. `when` is `"always"`, `"first"`, `"once"` or `"appearing"`.
+- `window_pos()`, `window_size()`, `is_window_hovered()`, `set_window_font_scale(s)`.
+- `begin_child(id, w, h [, border])` and `end_child()`; `begin_group()` and `end_group()`.
+
+**Text:**
+- `text(...)`, `text_colored(color, ...)`, `text_disabled(...)`, `text_wrapped(...)`,
+  `bullet_text(...)`.
+- `text_size(text)`.
+- `push_text_wrap([x])` and `pop_text_wrap()`.
+
+**Widgets:**
+- `button(label [, w, h])`, `small_button(label)`, `invisible_button(id, w, h)`.
+- `checkbox(label, v)`, `radio_button(label, active)`, `selectable(label [, selected])`.
+- `slider(label, v, min, max [, fmt])`, `slider_int(...)`, `drag(label, v [, speed, min, max, fmt])`.
+- `input_text(label, text [, max])`, `color_edit(label, color [, no_alpha])`,
+  `combo(label, index, items)`.
+- `progress(fraction [, w, h, overlay, fill, background])`.
+- `collapsing_header(label [, open])`, `tree_node(label)` and `tree_pop()`.
+- `tooltip(...)`, and `begin_tooltip()` with `end_tooltip()`.
+
+**Tables:**
+- `begin_table(id, columns [, opts])` and `end_table()`. Options: `borders`, `row_bg`, `resizable`,
+  `sizing_fixed`.
+- `table_setup_column(label [, width])`, `table_headers_row()`, `table_next_row()`,
+  `table_next_column()`.
+
+**Layout:**
+- `same_line([offset, spacing])`, `separator()`, `new_line()`, `spacing()`, `dummy(w, h)`,
+  `indent([w])`, `unindent([w])`.
+- `set_next_item_width(w)`, `push_item_width(w)` and `pop_item_width()`.
+- `cursor_pos()`, `set_cursor_pos(x, y)`, `cursor_screen_pos()`, `content_region_avail()`.
+
+**Style:**
+- `push_style_color(name, color)` and `pop_style_color([n])`. Names are ImGui's colours: `text`,
+  `window_bg`, `button`, `frame_bg`, `plot_histogram`, and so on.
+- `push_style_var(name, v)` or `push_style_var(name, x, y)`, and `pop_style_var([n])`. Names:
+  `alpha`, `window_padding`, `window_rounding`, `frame_padding`, `frame_rounding`, `item_spacing`,
+  and the rest of ImGui's.
+- `push_id(x)` and `pop_id()`.
+
+**State:**
+- `scale()` (the overlay's UI scale), `font_size()`, `display_size()`, `mouse_pos()`.
+- `is_item_hovered()`, `is_item_clicked([button])`.
+- `time()`, `delta_time()`.
+
+**Images:** the mod's own PNGs, anywhere under `ui/`, named from there (`"icons/hp.png"`):
+`image(name [, w, h, tint])` and `image_size(name)`.
+
+**Draw lists:** `ui.draw_list("window" | "foreground" | "background")` returns a list with these
+methods:
+- `:rect(x1, y1, x2, y2, color [, rounding, thickness])`,
+  `:rect_filled(x1, y1, x2, y2, color [, rounding])`,
+  `:rect_gradient(x1, y1, x2, y2, tl, tr, br, bl)`;
+- `:line(x1, y1, x2, y2, color [, thickness])`;
+- `:circle(x, y, r, color [, thickness, segments])`, `:circle_filled(x, y, r, color [, segments])`;
+- `:triangle_filled(x1, y1, x2, y2, x3, y3, color)`;
+- `:poly({ x1, y1, ... }, color [, closed, thickness])`, `:poly_filled({ ... }, color)`;
+- `:text(x, y, color, text [, size])`;
+- `:image(name, x1, y1, x2, y2 [, tint])`.
+
+"background" draws under every window but over the game's picture.

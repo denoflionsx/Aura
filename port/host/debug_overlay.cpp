@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <string>
@@ -569,6 +570,95 @@ void render_gpu(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target)
     SDL_GPURenderPass* rp = SDL_BeginGPURenderPass(cmd, &ct, 1, nullptr);
     ImGui_ImplSDLGPU3_RenderDrawData(draw, cmd, rp);
     SDL_EndGPURenderPass(rp);
+}
+
+unsigned long long make_texture(const unsigned int* rgba, int w, int h)
+{
+    if (!g_ready || w <= 0 || h <= 0) {
+        return 0;
+    }
+    if (g_gpu) {
+        static SDL_GPUSampler* sampler = [] {
+            SDL_GPUSamplerCreateInfo si {};
+            si.min_filter = SDL_GPU_FILTER_LINEAR;
+            si.mag_filter = SDL_GPU_FILTER_LINEAR;
+            si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
+            si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+            return SDL_CreateGPUSampler(g_gpu, &si);
+        }();
+        SDL_GPUTextureCreateInfo ti {};
+        ti.type = SDL_GPU_TEXTURETYPE_2D;
+        ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ti.width = static_cast<Uint32>(w);
+        ti.height = static_cast<Uint32>(h);
+        ti.layer_count_or_depth = 1;
+        ti.num_levels = 1;
+        SDL_GPUTexture* tex = SDL_CreateGPUTexture(g_gpu, &ti);
+        if (!tex || !sampler) {
+            return 0;
+        }
+        Uint32 bytes = static_cast<Uint32>(w) * static_cast<Uint32>(h) * 4u;
+        SDL_GPUTransferBufferCreateInfo tbi {};
+        tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tbi.size = bytes;
+        SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(g_gpu, &tbi);
+        if (!tb) {
+            SDL_ReleaseGPUTexture(g_gpu, tex);
+            return 0;
+        }
+        std::memcpy(SDL_MapGPUTransferBuffer(g_gpu, tb, false), rgba, bytes);
+        SDL_UnmapGPUTransferBuffer(g_gpu, tb);
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_gpu);
+        SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureTransferInfo src {};
+        src.transfer_buffer = tb;
+        SDL_GPUTextureRegion dst {};
+        dst.texture = tex;
+        dst.w = static_cast<Uint32>(w);
+        dst.h = static_cast<Uint32>(h);
+        dst.d = 1;
+        SDL_UploadToGPUTexture(cp, &src, &dst, false);
+        SDL_EndGPUCopyPass(cp);
+        SDL_SubmitGPUCommandBuffer(cmd);
+        SDL_ReleaseGPUTransferBuffer(g_gpu, tb);
+        auto* binding = new SDL_GPUTextureSamplerBinding { tex, sampler }; // (ImGui's SDL_GPU backend takes its address as the id)
+        return reinterpret_cast<uintptr_t>(binding);
+    }
+    if (g_renderer) {
+        SDL_Texture* t = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h); // (R, G, B, A bytes)
+        if (!t) {
+            return 0;
+        }
+        SDL_UpdateTexture(t, nullptr, rgba, w * 4);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+        return reinterpret_cast<uintptr_t>(t);
+    }
+    return 0;
+}
+
+void free_textures(const unsigned long long* ids, int n)
+{
+    if (!g_ready || n <= 0) {
+        return;
+    }
+    if (g_gpu) {
+        SDL_WaitForGPUIdle(g_gpu); // (none may be in a frame still drawing)
+    }
+    for (int i = 0; i < n; i++) {
+        if (!ids[i]) {
+            continue;
+        }
+        if (g_gpu) {
+            auto* binding = reinterpret_cast<SDL_GPUTextureSamplerBinding*>(static_cast<uintptr_t>(ids[i]));
+            SDL_ReleaseGPUTexture(g_gpu, binding->texture);
+            delete binding;
+        }
+        else if (g_renderer) {
+            SDL_DestroyTexture(reinterpret_cast<SDL_Texture*>(static_cast<uintptr_t>(ids[i])));
+        }
+    }
 }
 
 float ui_scale()
