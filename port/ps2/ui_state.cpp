@@ -103,3 +103,30 @@ extern "C" void imoq_ui_damage_push(const imoq_ui_damage* d)
         ps2::g_damage.push_back(*d);
     }
 }
+
+namespace ps2 {
+namespace {
+std::atomic<bool> g_menu_hidden { false };
+std::atomic<bool> g_menu_close { false };
+} // namespace
+
+void menu_set_hidden(bool on)
+{
+    g_menu_hidden.store(on, std::memory_order_relaxed);
+}
+
+void menu_close_request()
+{
+    g_menu_close.store(true, std::memory_order_relaxed);
+}
+} // namespace ps2
+
+extern "C" int imoq_menu_hidden(void)
+{
+    return ps2::g_menu_hidden.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+extern "C" int imoq_menu_close_take(void)
+{
+    return ps2::g_menu_close.exchange(false) ? 1 : 0;
+}

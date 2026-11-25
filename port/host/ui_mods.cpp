@@ -364,6 +364,32 @@ bool draws(const Mod& m)
 }
 
 // What every mod that still draws hides, for the game.
+// Whether the open menu is one a drawing mod draws itself: the game hides it, the input goes to
+// the mods' windows (menu_takes_pad).
+bool g_menu_taken = false;
+
+void publish_menu()
+{
+    std::vector<const Mod*> drawing;
+    for (const auto& m : g_mods) {
+        if (draws(*m)) {
+            drawing.push_back(m.get());
+        }
+    }
+    bool on = menu_replaced_now(drawing);
+    if (on != g_menu_taken) {
+        g_menu_taken = on;
+        ps2::menu_set_hidden(on);
+        ImGuiIO& io = ImGui::GetIO(); // (the pad and keys move through the mods' windows meanwhile)
+        if (on) {
+            io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+        }
+        else {
+            io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+        }
+    }
+}
+
 void publish_hud()
 {
     unsigned mask = 0;
@@ -616,6 +642,21 @@ void request_reload()
     g_reload = true;
 }
 
+bool menu_takes_pad()
+{
+    return g_menu_taken;
+}
+
+uint16_t cancel_button()
+{
+    static imoq_ui_state st;
+    if (!ps2::ui_state_get(&st) || !st.valid) {
+        return 0;
+    }
+    unsigned a = st.pad_assign[6]; // (assignPADcancel, the game's bits: its two bytes swapped)
+    return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
+}
+
 void open_settings(const std::string& mod)
 {
     for (auto& m : g_mods) {
@@ -715,7 +756,14 @@ bool active()
             return true;
         }
     }
-    ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own)
+    ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own, and its menus)
+    if (g_menu_taken) {
+        g_menu_taken = false;
+        ps2::menu_set_hidden(false);
+        if (ImGui::GetCurrentContext()) {
+            ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+        }
+    }
     return !g_notice.empty() && Clock::now() - g_notice_at < std::chrono::seconds(12);
 }
 
@@ -765,6 +813,7 @@ void frame()
         had = true;
     }
     publish_hud();
+    publish_menu();
     // Settings windows (the Mods window's Settings button): the runtime's window, the mod's contents.
     for (auto& m : g_mods) {
         if (!m->settings_open) {
@@ -1363,6 +1412,54 @@ end)
         sources = {};
         request_reload();
         run_frames(1);
+        sources = saved_sources;
+    }
+
+    // Issue #2, section 11: menu.replace, release, close.
+    {
+        static imoq_ui_state mst;
+        std::memset(&mst, 0, sizeof mst);
+        mst.valid = 1;
+        mst.menu_type = 5; // (personal, items)
+        mst.menu_parent = 1;
+        mst.menu_root = 1;
+        g_test_state = &mst;
+        std::vector<unsigned> presses;
+        input_test_presses(&presses);
+        Source rep { "menus2", { { "ui/r.lua", "local n = 0\n"
+                                               "log('unknown', pcall(menu.replace, 'nothing'))\n"
+                                               "on('frame', function()\n"
+                                               "  n = n + 1\n"
+                                               "  if n == 1 then menu.replace('personal') log('unasked close', menu.close()) end\n"
+                                               "  if n == 3 then menu.release('personal') end\n"
+                                               "  ui.set_next_window_pos(100, 100, 'always')\n"
+                                               "  if ui.begin_window('M', { no_title = true, no_saved = true, auto_resize = true }) then\n"
+                                               "    if ui.invisible_button('close', 80, 40) then log('close', menu.close()) end\n"
+                                               "  end\n"
+                                               "  ui.end_window()\n"
+                                               "end)\n" } } };
+        sources = { rep };
+        log.clear();
+        request_reload();
+        run_frames(2);
+        check(logged("menus2: unknown\tfalse") && logged("no menu \"nothing\""), "menu.replace: an unknown menu is an error");
+        check(menu_takes_pad() && logged("menus2: unasked close\tfalse"), "menu.replace takes the open menu (and the pad) while the mod draws; close needs a click");
+        run_frames(2);
+        check(!menu_takes_pad(), "menu.release gives it back");
+        io.AddMousePosEvent(120, 120);
+        run_frames(1);
+        io.AddMouseButtonEvent(0, true);
+        run_frames(1);
+        io.AddMouseButtonEvent(0, false);
+        run_frames(1);
+        check(logged("menus2: close\ttrue") && presses.size() == 1 && presses[0] == 0x20000000u, "menu.close on the player's click");
+        input_test_presses(nullptr);
+        g_test_state = nullptr;
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
+        check(!menu_takes_pad(), "no mod drawing: the game's menus are its own");
         sources = saved_sources;
     }
 

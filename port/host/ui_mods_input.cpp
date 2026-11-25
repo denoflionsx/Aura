@@ -9,6 +9,7 @@
 #include "host/ui_mods_internal.h"
 
 #include "include/pc_input.h"
+#include "ps2/ui_state_host.h"
 #if __has_include("ps2/hotbar.h") // (the online branch's targeting: input.target)
 #include "ps2/hotbar.h"
 #define IMOQ_UI_TARGETING 1
@@ -210,6 +211,24 @@ void input_set_state(const imoq_ui_state* s)
     if (s) {
         g_state = *s;
     }
+}
+
+bool may_act_menu(Mod& m)
+{
+    if (!m.gesture || layout_mode()) {
+        return false;
+    }
+    m.gesture = false; // (one action a click)
+    return true;
+}
+
+void menu_close_request()
+{
+    if (g_test_presses) {
+        g_test_presses->push_back(0x20000000u); // (tests: a close asked for)
+        return;
+    }
+    ps2::menu_close_request();
 }
 
 void input_clicked(lua_State* L)

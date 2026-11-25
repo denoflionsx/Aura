@@ -418,6 +418,9 @@ ccMenuCtrl* ccMenu;
 
 static ccMenuList menuList[89];
 #ifdef PC_PORT
+extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
+#endif
+#ifdef PC_PORT
 // port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
 int PC_MenuParent(int t)
 {
@@ -4539,6 +4542,12 @@ void ccThMenu(void* data)
             }
         }
 
+#ifdef PC_PORT
+        // A UI mod's menu.close, or Cancel while a mod draws the menu itself (port/host/input.cpp).
+        if (imoq_menu_close_take() && ccMenu->CheckMenuType() != -1 && ccMenu->CheckMenuType() != 88) {
+            ccMenu->CloseMenu();
+        }
+#endif
         n = ccMenu->CheckMenuType();
         if (n == 88) {
             ApplyMenuChange(ccMenu);

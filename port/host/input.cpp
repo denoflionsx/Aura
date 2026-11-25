@@ -1,5 +1,9 @@
 // Controller input: see input.h.
 #include "host/input.h"
+#ifdef IMOQ_UI_MODS
+#include "host/ui_mods.h"
+#include "ps2/ui_state_host.h"
+#endif
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
@@ -460,6 +464,11 @@ void load()
 // The game gets the mouse when the overlay doesn't want it (no window open, ImGui not over it).
 bool mouse_for_game()
 {
+#ifdef IMOQ_UI_MODS
+    if (ui_mods::menu_takes_pad()) {
+        return false; // (a UI mod draws the open menu itself: the hidden one gets no clicks)
+    }
+#endif
     return !overlay::wants_pointer() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
 }
 
@@ -881,7 +890,25 @@ void update()
         return pad;
     };
     levels(p, true, g_level);
-    ps2::pad_set_state(0, pad_state(g_level));
+    ps2::PadState pad1 = pad_state(g_level);
+#ifdef IMOQ_UI_MODS
+    // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
+    // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
+    static uint16_t last1;
+    if (ui_mods::menu_takes_pad()) {
+        uint16_t cancel = ui_mods::cancel_button();
+        if (cancel && (pad1.buttons & cancel) && !(last1 & cancel)) {
+            ps2::menu_close_request();
+        }
+        last1 = pad1.buttons;
+        pad1.buttons = 0;
+        pad1.lx = pad1.ly = pad1.rx = pad1.ry = 0x80;
+    }
+    else {
+        last1 = pad1.buttons;
+    }
+#endif
+    ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
         ps2::PadState pad2;
         if (p2) {

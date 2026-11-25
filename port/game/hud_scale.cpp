@@ -1,6 +1,8 @@
 // HUD layout, widescreen edge-anchoring (even at 100% scale), and live drag-and-drop
 // repositioning/resizing for Minimap & Party Panels.
 #include "pc_hud.h"
+#include "source/menu.h"
+#include "../ps2/ui_state.h"
 #include "portability.h"
 #include "system/system.h"
 #include "system/sysview.h"
@@ -76,8 +78,12 @@ int PC_HudViewLayout(ccView* v, float* out_dx, float* out_dy, float* out_scale, 
 int pc_hud_dropping; // sprite.cpp: sprites made now aren't drawn (a part a UI mod hides)
 
 // syslayer.cpp: a layer not to draw this frame (the map's, while a UI mod hides it).
+// ... and the menu layer, while a UI mod draws the open menu itself (menu.replace).
 int PC_LayerHidden(ccLayer* layer)
 {
+    if (imoq_menu_hidden() && ccMenu && layer == ccMenu->GetMenuLayer()) {
+        return 1;
+    }
     return imoq_hud_hidden(PC_HUD_MINIMAP) && worldman && layer == worldman->mapLayer;
 }
 

@@ -66,6 +66,11 @@ typedef struct imoq_ui_damage {
 /* The game's thread: one shown (kept only while UI mods draw; at most a few hundred waiting). */
 void imoq_ui_damage_push(const imoq_ui_damage* d);
 
+/* The game: whether a UI mod draws the open menu itself (hide the menu layer), and whether one
+   asked to close it (taken: 1 once). */
+int imoq_menu_hidden(void);
+int imoq_menu_close_take(void);
+
 /* A character's key (imoq_ui_char.key) from its address: game code finds it again by the same. */
 static inline unsigned imoq_ui_key(const void* c)
 {

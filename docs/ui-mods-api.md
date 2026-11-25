@@ -450,6 +450,9 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 |---|---|
 | `menu.current()` → `{ id, page }` or nil | The game's open menu, by name. `id` is the menu (`"personal"`, `"shop"`, `"gate"`, `"save"`, `"storage"`, `"options"`, `"chat"`, `"party"`, `"trade"`, `"box"`, `"target"`, `"data_drain"`, `"tutorial"`, ...), `page` the part of it open (`"main"`, `"items"`, `"skills"`, `"status"`, `"equipment"`, `"buy"`, `"sell"`, `"talk"`, `"words"`, ...). A page reached from another menu (a merchant's Talk) takes that menu's id. One without a name is `"other"`, page `"type_N"`. |
 | `menu.list()` | The menu ids, in the game's order. |
+| `menu.replace(id)` | While this mod draws: the game doesn't draw menu `id` (its menu layer is hidden, the party panels with it; the menu still opens, closes and keeps its state). Meanwhile the pad and keys move through ImGui windows (gamepad and keyboard navigation), the mouse goes to them, and the hidden menu gets neither; the player's Cancel button still closes it. If the mod stops (an error, turned off), the game's menu draws again at once. |
+| `menu.release(id)` | Gives it back. |
+| `menu.close()` → `bool` | Closes the game's open menu, as Cancel does. Only on the player's click, as `input.press`. |
 
 ## `hud`: the game's own HUD
 

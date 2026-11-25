@@ -8,6 +8,9 @@
 // from the first menu of its chain.
 #include "host/ui_mods_internal.h"
 
+#include "ps2/ui_state_host.h"
+
+#include <algorithm>
 #include <cstring>
 
 namespace host::ui_mods {
@@ -165,11 +168,73 @@ int l_list(lua_State* L)
     return 1;
 }
 
+bool known_id(const char* id)
+{
+    for (const MenuName& m : kMenus) {
+        if (m.id && std::strcmp(m.id, id) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// menu.replace(id): while this mod draws, the game doesn't draw menu `id` (its layer is hidden; it
+// still opens, closes and keeps its state), and the pad and mouse go to the mod's windows, not to
+// the hidden menu; Cancel still closes it. menu.release(id) gives it back.
+int l_replace(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    if (!known_id(id)) {
+        return luaL_error(L, "no menu \"%s\" (menu.list())", id);
+    }
+    Mod& m = mod_of(L);
+    if (std::find(m.menus_replaced.begin(), m.menus_replaced.end(), id) == m.menus_replaced.end()) {
+        m.menus_replaced.push_back(id);
+    }
+    return 0;
+}
+
+int l_release(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    Mod& m = mod_of(L);
+    m.menus_replaced.erase(std::remove(m.menus_replaced.begin(), m.menus_replaced.end(), id), m.menus_replaced.end());
+    return 0;
+}
+
+// menu.close(): closes the game's open menu, as Cancel would; only on the player's click.
+int l_close(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    if (!g_menu_have || g_menu_state.menu_type < 0 || !may_act_menu(m)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    menu_close_request();
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 } // namespace
+
+bool menu_replaced_now(const std::vector<const Mod*>& drawing)
+{
+    if (!g_menu_have || !g_menu_state.valid || g_menu_state.menu_type < 0) {
+        return false;
+    }
+    const char* id = id_of(g_menu_state.menu_type, g_menu_state.menu_root);
+    for (const Mod* m : drawing) {
+        if (std::find(m->menus_replaced.begin(), m->menus_replaced.end(), id) != m->menus_replaced.end()) {
+            return true;
+        }
+    }
+    return false;
+}
 
 void open_menu(lua_State* L)
 {
-    static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { nullptr, nullptr } };
+    static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
+        { "close", l_close }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "menu");
 }

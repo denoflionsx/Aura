@@ -3,6 +3,7 @@
 // host's thread, inside the overlay's frame.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,11 @@ void toggle_layout();
 // The overlay's menu bar: the "UI mods" menu (each mod's on("menu_bar") items). Inside its
 // BeginMainMenuBar.
 void draw_menu();
+// A UI mod draws the game's open menu itself (menu.replace): the pad and the mouse go to its
+// windows, not to the hidden game menu (input.cpp).
+bool menu_takes_pad();
+// The player's Cancel button (the game's assignment, in the host's pad bits), or 0.
+uint16_t cancel_button();
 bool in_layout();
 void reset_layout(const std::string& mod);
 

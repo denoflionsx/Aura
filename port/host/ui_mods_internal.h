@@ -57,6 +57,7 @@ struct Mod {
     std::string settings_saved;                         // what its settings file holds
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
+    std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
 };
 
@@ -84,6 +85,10 @@ void open_input(lua_State* L);
 // The game's menus (ui_mods_menu.cpp): the global `menu`; the snapshot it reads (null: none).
 void open_menu(lua_State* L);
 void menu_set_state(const imoq_ui_state* s);
+// Whether the open menu is one a mod that draws replaced (frame(): published to the game).
+bool menu_replaced_now(const std::vector<const Mod*>& drawing);
+bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
+void menu_close_request();
 void input_set_state(const imoq_ui_state* s);
 void input_clicked(lua_State* L);
 void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)
