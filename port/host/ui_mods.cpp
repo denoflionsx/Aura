@@ -1533,7 +1533,7 @@ end)
                                                 "  if ui.begin_window('T', { no_saved = true, auto_resize = true }) then\n"
                                                 "    local c, t, e = ui.input_text('##say', text, 70, { enter = true, focus = n < 3, hint = 'Say something' })\n"
                                                 "    text = t\n"
-                                                "    if e then log('entered', t, chat and chat.say(t) or 'nochat') end\n"
+                                                "    if e then log('entered', t, tostring(chat and chat.say(t))) end\n"
                                                 "  end\n"
                                                 "  ui.end_window()\n"
                                                 "  if n == 1 then log('chat', chat ~= nil, chat and chat.active()) end\n"
@@ -1551,7 +1551,7 @@ end)
 #if __has_include("net/online.h")
         check(logged("typer: entered\thi\tfalse") && logged("typer: chat\ttrue\tfalse"), "input_text: Enter returns entered; chat.say needs a session");
 #else
-        check(logged("typer: entered\thi\tnochat") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered (chat is the online branch's)");
+        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered (chat is the online branch's)");
 #endif
         sources = {};
         request_reload();
