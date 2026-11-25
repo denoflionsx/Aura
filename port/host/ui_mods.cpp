@@ -19,6 +19,7 @@
 
 #include "ps2/ps2_log.h"
 #include "ps2/ui_state_host.h"
+#include "include/pc_hud.h"
 #include "ps2/zip.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
@@ -224,6 +225,11 @@ int l_on(lua_State* L)
     return 0;
 }
 
+int l_hud_hide(lua_State* L); // (the HUD parts, below)
+int l_hud_show(lua_State* L);
+int l_hud_hidden(lua_State* L);
+int l_hud_parts(lua_State* L);
+
 void open_api(lua_State* L)
 {
     static const luaL_Reg libs[] = { { LUA_GNAME, luaopen_base }, { LUA_TABLIBNAME, luaopen_table }, { LUA_STRLIBNAME, luaopen_string },
@@ -245,6 +251,93 @@ void open_api(lua_State* L)
     lua_register(L, "log", l_log);
     lua_register(L, "on", l_on);
     open_imgui(L);
+    static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
+    luaL_newlib(L, hud);
+    lua_setglobal(L, "hud");
+}
+
+// ---- the game's HUD parts (milestone 4) ----
+
+// pc_hud.h's parts, by the names mods use.
+const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers" };
+
+int hud_part(lua_State* L, int i)
+{
+    const char* name = luaL_checkstring(L, i);
+    for (int k = 0; k < PC_HUD_PARTS; k++) {
+        if (std::strcmp(name, kHudParts[k]) == 0) {
+            return k;
+        }
+    }
+    luaL_error(L, "no HUD part \"%s\" (party_panels, conditions, target, minimap, damage_numbers)", name);
+    return 0;
+}
+
+// hud.hide(part), hud.show(part): the game's own part not drawn while this mod draws (an error
+// that stops the mod's frame handlers gives it back).
+int l_hud_hide(lua_State* L)
+{
+    mod_of(L).hud_hidden |= 1u << hud_part(L, 1);
+    return 0;
+}
+
+int l_hud_show(lua_State* L)
+{
+    mod_of(L).hud_hidden &= ~(1u << hud_part(L, 1));
+    return 0;
+}
+
+// hud.hidden(part): whether any mod hides it.
+int l_hud_hidden(lua_State* L)
+{
+    lua_pushboolean(L, imoq_hud_hidden(hud_part(L, 1)) != 0);
+    return 1;
+}
+
+int l_hud_parts(lua_State* L)
+{
+    lua_createtable(L, PC_HUD_PARTS, 0);
+    for (int k = 0; k < PC_HUD_PARTS; k++) {
+        lua_pushstring(L, kHudParts[k]);
+        lua_rawseti(L, -2, k + 1);
+    }
+    return 1;
+}
+
+bool draws(const Mod& m)
+{
+    if (m.frame_stopped) {
+        return false;
+    }
+    for (const auto& h : m.handlers) {
+        if (h.first == "frame") {
+            return true;
+        }
+    }
+    return false;
+}
+
+// What every mod that still draws hides, for the game.
+void publish_hud()
+{
+    unsigned mask = 0;
+    for (const auto& m : g_mods) {
+        if (draws(*m)) {
+            mask |= m->hud_hidden;
+        }
+    }
+    ps2::hud_set_hidden(mask);
+}
+
+std::string hides_text(unsigned mask)
+{
+    std::string out;
+    for (int k = 0; k < PC_HUD_PARTS; k++) {
+        if (mask >> k & 1u) {
+            out += (out.empty() ? "" : ", ") + std::string(kHudParts[k]);
+        }
+    }
+    return out;
 }
 
 // ---- loading ----
@@ -472,14 +565,11 @@ bool active()
         return true; // (the first frame: read them)
     }
     for (const auto& m : g_mods) {
-        if (!m->frame_stopped) {
-            for (const auto& h : m->handlers) {
-                if (h.first == "frame") {
-                    return true;
-                }
-            }
+        if (draws(*m)) {
+            return true;
         }
     }
+    ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own)
     return !g_notice.empty() && Clock::now() - g_notice_at < std::chrono::seconds(12);
 }
 
@@ -501,6 +591,7 @@ void frame()
     bool battle_changed = have && had && st.valid && prev.valid && (st.in_battle != 0) != (prev.in_battle != 0);
     bool area_changed = have && st.valid && (!had || !prev.valid || st.area != prev.area || st.server != prev.server || st.town != prev.town || st.field != prev.field
                                                 || st.dungeon != prev.dungeon || st.floor != prev.floor || st.block != prev.block);
+    publish_hud(); // (what the mods hide as loaded; again after, as their handlers may change it)
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
         if (battle_changed) {
@@ -517,6 +608,7 @@ void frame()
         prev = st;
         had = true;
     }
+    publish_hud();
     draw_notice();
 }
 
@@ -529,6 +621,7 @@ std::vector<Status> status()
         s.files = m->files;
         s.running = !m->frame_stopped;
         s.error = m->error;
+        s.hides = draws(*m) ? hides_text(m->hud_hidden) : "";
         out.push_back(s);
     }
     return out;
@@ -811,6 +904,37 @@ end)
         check(logged("reader: battle\ttrue") && logged("reader: battle\tfalse"), "on(\"battle\") when a battle starts and ends");
         check(logged("reader: area\tfield\t18"), "on(\"area\") when the place changes");
         g_test_state = nullptr;
+        sources = saved_sources;
+    }
+
+    // Milestone 4: hiding the game's HUD parts.
+    {
+        Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
+        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5])\non('frame', function() end)\n" } } };
+        Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
+        Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
+        Source badpart { "badpart", { { "ui/b.lua", "hud.hide('everything')\n" } } };
+        sources = { hider, shower, quitter, nodraw, badpart };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE), "hud.hide: the game's parts are hidden while the mods draw");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 5\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
+        check(logged("hider: sees minimap hidden"), "hud.hidden tells");
+        check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
+        run_frames(2);
+        check(!imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_MINIMAP), "a mod stopped by an error gives its parts back, the others' stay");
+        std::vector<Status> st = status();
+        bool listed = false;
+        for (const Status& x : st) {
+            listed |= x.mod == "hider" && x.hides == "party_panels, minimap";
+        }
+        check(listed, "the Mods window lists what each mod hides");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        check(!imoq_hud_hidden(PC_HUD_PARTY_PANELS) && !imoq_hud_hidden(PC_HUD_MINIMAP), "with no mod drawing, the game's HUD is whole again");
         sources = saved_sources;
     }
 

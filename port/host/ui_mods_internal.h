@@ -44,6 +44,7 @@ struct Mod {
     std::vector<Scope> scopes;                          // this call's (see Scope)
     std::map<std::string, Image> images;                // by path below ui/ ("icons/hp.png")
     std::map<std::string, Image> game_images;           // by "file|texture" (ui.game_image)
+    unsigned hud_hidden = 0;                            // the game's HUD parts it hides (pc_hud.h bits)
 };
 
 Mod& mod_of(lua_State* L);

@@ -52,6 +52,15 @@ void ui_state_poll()
     g_have = true;
 }
 
+namespace {
+std::atomic<unsigned> g_hud_hidden { 0 };
+} // namespace
+
+void hud_set_hidden(unsigned mask)
+{
+    g_hud_hidden.store(mask, std::memory_order_relaxed);
+}
+
 bool ui_state_get(imoq_ui_state* out)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -63,3 +72,8 @@ bool ui_state_get(imoq_ui_state* out)
 }
 
 } // namespace ps2
+
+extern "C" int imoq_hud_hidden(int part)
+{
+    return part >= 0 && part < 32 && (ps2::g_hud_hidden.load(std::memory_order_relaxed) >> part & 1u) ? 1 : 0;
+}

@@ -13,6 +13,7 @@
 //
 // The scale can change while the game runs (the overlay's ` menu: imoq_set_hud_scale): the new
 // one is taken up at the next HUD drawing, and the map's view is framed again with it.
+#include "pc_hud.h"
 #include "portability.h"
 #include "system/system.h"
 #include "system/sysview.h"
@@ -72,8 +73,17 @@ float PC_HudViewScale(ccView* v)
 
 // Around HUD drawing in the full-screen layers: part 1 over the map (toward its top right
 // corner), 2 the party's panels (toward the bottom centre).
+int pc_hud_dropping; // sprite.cpp: sprites made now aren't drawn (a part a UI mod hides)
+
+// syslayer.cpp: a layer not to draw this frame (the map's, while a UI mod hides it).
+int PC_LayerHidden(ccLayer* layer)
+{
+    return imoq_hud_hidden(PC_HUD_MINIMAP) && worldman && layer == worldman->mapLayer;
+}
+
 void PC_HudBegin(int part)
 {
+    pc_hud_dropping = part == 1 && imoq_hud_hidden(PC_HUD_MINIMAP); // (the icons over the map)
     g_n = 0;
     take_new_scale();
     float s = scale();
@@ -121,6 +131,7 @@ void PC_HudBegin(int part)
 
 void PC_HudEnd()
 {
+    pc_hud_dropping = 0;
     for (int i = 0; i < g_n; i++) {
         ccView* v = g_view[i];
         v->layer_screen[0][0] = g_saved[i][0];

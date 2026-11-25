@@ -851,6 +851,10 @@ void ccLayer::Refresh()
     }
 }
 
+#ifdef PC_PORT
+int PC_LayerHidden(ccLayer* layer); // port/game/hud_scale.cpp
+#endif
+
 void ccLayer::AddAll(_sceDmaTag* tag)
 {
     ccLayer* now;
@@ -881,6 +885,11 @@ void ccLayer::AddAll(_sceDmaTag* tag)
             FlipPacketGroups(&now->packetCtrl);
         }
 
+#ifdef PC_PORT
+        if (PC_LayerHidden(now)) {
+            continue; // (a UI mod hides it: port/game/hud_scale.cpp, the map)
+        }
+#endif
         if (now->packetCtrl.drawGrp->dtag0) {
             AddPacketAfter(tag, now->packetCtrl.drawGrp->dtag0, now->packetCtrl.drawGrp->dtag1);
         }

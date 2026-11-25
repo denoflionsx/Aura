@@ -24,6 +24,7 @@ struct Status {
     int files = 0;
     bool running = false; // its frame handlers still run (an error stops them until a reload)
     std::string error;
+    std::string hides; // the game's HUD parts it hides ("party_panels, minimap")
 };
 std::vector<Status> status();
 

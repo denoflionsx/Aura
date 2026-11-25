@@ -840,6 +840,10 @@ void draw_mods()
     }
     for (const ui_mods::Status& st : ui) {
         ImGui::Text("%s: %d file%s, %s", st.mod.c_str(), st.files, st.files == 1 ? "" : "s", st.running ? "running" : "stopped by an error");
+        if (!st.hides.empty()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(hides the game's %s)", st.hides.c_str());
+        }
         if (!st.error.empty()) {
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "%s", st.error.c_str());

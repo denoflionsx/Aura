@@ -132,7 +132,9 @@ end)
    - the game thread fills a plain struct each game frame (player, party, target, battle, place,
      screen), copied under a lock;
    - the runtime turns it into the read-only `game` table.
-4. **Hiding the game's parts:** hooks in the HUD drawing code for each part, driven by `hud.hide`.
+4. **Hiding the game's parts.** *Built*: `port/include/pc_hud.h`; hooks in `menu.cpp`,
+   `gamectrl.cpp`, `syslayer.cpp`, `sprite.cpp` and `port/game/hud_scale.cpp`. The reference is below.
+   The battle banner, the battle commands and restyling the message window are left for later.
 5. **Settings:** the saved table, defaults, the Settings button, moving and resizing a mod's windows
    with the mouse and keeping where they were put.
 6. **A sample HUD mod** (in the repository's `mods/` examples): unit frames for Kite, the party and
@@ -268,3 +270,19 @@ copy; that changes nothing for the game or for other mods.
   example `("menu/XWIN_F00.CCS", "TEX_xwin_f00")` is Kite's menu portrait; its face fills u 0–0.68,
   v 0–0.75.
 - `ui.image` and the draw lists' `:image` take the same optional texture coordinates.
+
+## The `hud` reference (milestone 4)
+
+- `hud.hide(part)` and `hud.show(part)`. A part stays hidden only while a mod that hid it still
+  draws, so if an error stops that mod's frame handlers, the game's part comes back.
+- `hud.hidden(part)`: whether any mod hides it.
+- `hud.parts()`: the parts' names.
+
+The parts:
+- `"party_panels"`: the face, HP and SP panels;
+- `"conditions"`: their condition icons;
+- `"target"`: the target's name and HP panel (the cursor over the target stays);
+- `"minimap"`: the map in the top right corner, with the icons over it;
+- `"damage_numbers"`: damage numbers and their words (MISS, ...).
+
+The Mods window lists what each mod hides.
