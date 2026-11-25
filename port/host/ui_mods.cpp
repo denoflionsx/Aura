@@ -1472,6 +1472,41 @@ end)
         lua_pcall(mod_named("actor")->L, 1, 0, 0);
         lua_pop(mod_named("actor")->L, 1);
         check(presses.size() == 1 && presses[0] == (0x40000000u | 77), "input.hover_target: no click needed");
+        {
+            imoq_hotbar_entry he[1] = {};
+            he[0].kind = IMOQ_HOTBAR_SKILL;
+            he[0].id = 0x10;
+            he[0].usable = 1;
+            int kinds[IMOQ_HOTBAR_SLOTS] = { IMOQ_HOTBAR_SKILL }, ids[IMOQ_HOTBAR_SLOTS] = { 0x10 };
+            set_test_hotbar(he, 1, kinds, ids);
+            lua_State* AL = mod_named("actor")->L;
+            mod_named("actor")->gesture = false;
+            lua_getglobal(AL, "input");
+            lua_getfield(AL, -1, "use_hotbar");
+            lua_pushinteger(AL, 1);
+            lua_pcall(AL, 1, 1, 0);
+            bool refused = !lua_toboolean(AL, -1);
+            lua_pop(AL, 2);
+            presses.clear();
+            mod_named("actor")->gesture = true; // (as a click on one of its widgets)
+            lua_getglobal(AL, "input");
+            lua_getfield(AL, -1, "use_hotbar");
+            lua_pushinteger(AL, 1);
+            lua_pushinteger(AL, 77);
+            lua_pcall(AL, 2, 1, 0);
+            bool used = lua_toboolean(AL, -1);
+            lua_pop(AL, 2);
+            mod_named("actor")->gesture = true;
+            lua_getglobal(AL, "input");
+            lua_getfield(AL, -1, "use_hotbar");
+            lua_pushinteger(AL, 2); // (an empty slot)
+            lua_pcall(AL, 1, 1, 0);
+            bool empty_refused = !lua_toboolean(AL, -1);
+            lua_pop(AL, 2);
+            set_test_hotbar(nullptr, 0, nullptr, nullptr);
+            check(refused && used && empty_refused && presses.size() == 1 && presses[0] == (0x10000000u | (1u << 16) | 77),
+                "input.use_hotbar: a usable slot on the player's click (on a character), not an empty one or without a click");
+        }
 #else
         check(true, "input.target is the online branch's (here: nil)");
 #endif

@@ -454,6 +454,36 @@ void push_hotbar(lua_State* L)
 } // namespace
 
 #ifdef IMOQ_UI_HOTBAR
+// input.use_hotbar: whether slot s (0-9) has something the game says Kite can use now.
+bool hotbar_slot_usable(int s)
+{
+    static imoq_hotbar_entry entries[IMOQ_HOTBAR_MAX];
+    int active = 0, n = 0, kind = 0, id = 0;
+    char who[64] = {};
+    if (s < 0 || s >= IMOQ_HOTBAR_SLOTS) {
+        return false;
+    }
+    if (g_test_hotbar) {
+        n = g_test_hotbar_n;
+        for (int i = 0; i < n; i++) {
+            entries[i] = g_test_hotbar[i];
+        }
+        active = 1;
+        kind = g_test_slot_kind[s];
+        id = g_test_slot_id[s];
+    }
+    else {
+        n = imoq_hotbar_entries(entries, IMOQ_HOTBAR_MAX, &active, who, sizeof who);
+        imoq_hotbar_get(s, &kind, &id);
+    }
+    for (int i = 0; i < n; i++) {
+        if (entries[i].kind == kind && entries[i].id == id) {
+            return active && entries[i].usable;
+        }
+    }
+    return false;
+}
+
 void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids)
 {
     g_test_hotbar = e;

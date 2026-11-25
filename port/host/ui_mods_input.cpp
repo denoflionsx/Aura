@@ -128,6 +128,33 @@ int l_target(lua_State* L)
     return 1;
 }
 
+// input.use_hotbar(slot [, key]): uses the port hotbar's slot (1-10) as its key does (the game's
+// own skill and item requests), on the character with that key when the skill may go there (as
+// mouse-over casting), else the usual target. The player's click, once, as input.press; false
+// when it may not act, or the slot is empty or not usable now.
+int l_use_hotbar(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    lua_Integer slot = luaL_checkinteger(L, 1);
+    lua_Integer key = luaL_optinteger(L, 2, 0);
+    if (!may_act(m) || slot < 1 || slot > IMOQ_HOTBAR_SLOTS || key < 0 || key > 0xFFFFFFFFll || !hotbar_slot_usable(static_cast<int>(slot - 1))) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    m.gesture = false; // (targeting and using: one action)
+    if (g_test_presses) {
+        g_test_presses->push_back(0x10000000u | (static_cast<unsigned>(slot) << 16) | (static_cast<unsigned>(key) & 0xFFFF));
+    }
+    else {
+        if (key) {
+            imoq_target_hover(static_cast<unsigned>(key)); // (the slot's skill goes to it: hotbar.cpp target_for)
+        }
+        imoq_hotbar_press(static_cast<int>(slot - 1));
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // input.hover_target(key): the character whose frame is under the mouse this frame (call it each
 // frame it is). A skill or item the player then uses with their own keys (the hotbar) goes to it,
 // when it may; the current target stays. No click needed (nothing happens until the player
@@ -199,6 +226,7 @@ void open_input(lua_State* L)
 #ifdef IMOQ_UI_TARGETING
         { "target", l_target },
         { "hover_target", l_hover_target },
+        { "use_hotbar", l_use_hotbar },
 #endif
         { nullptr, nullptr } };
     luaL_newlib(L, fns);

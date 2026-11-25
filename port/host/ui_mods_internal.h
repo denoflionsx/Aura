@@ -122,6 +122,7 @@ void world_set_state(const imoq_ui_state* s);
 #include "ps2/hotbar.h"
 // Tests: game.hotbar's entries and slots from these (null: the hotbar's own).
 void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids);
+bool hotbar_slot_usable(int s); // input.use_hotbar (ui_mods_game.cpp)
 #endif
 
 // Settings and layouts (ui_mods_settings.cpp): the settings table, loaded; saved when changed.
