@@ -1060,6 +1060,28 @@ end)
         run_frames(1);
         check(logged("reader: battle\ttrue") && logged("reader: battle\tfalse"), "on(\"battle\") when a battle starts and ends");
         check(logged("reader: area\tfield\t18"), "on(\"area\") when the place changes");
+#if __has_include("ps2/hotbar.h")
+        // Issue #2, section 2: game.hotbar (the online branch's).
+        imoq_hotbar_entry he[1] = {};
+        he[0].kind = IMOQ_HOTBAR_SKILL;
+        he[0].id = 0x10;
+        std::snprintf(he[0].name, sizeof he[0].name, "Gan Don");
+        he[0].cost = 12;
+        he[0].usable = 1;
+        int kinds[IMOQ_HOTBAR_SLOTS] = { IMOQ_HOTBAR_SKILL, IMOQ_HOTBAR_ITEM }, ids[IMOQ_HOTBAR_SLOTS] = { 0x10, (3 << 16) | 1 };
+        set_test_hotbar(he, 1, kinds, ids);
+        Source bar { "bar", { { "ui/h.lua", "on('frame', function() local h = game.hotbar.slots\n"
+                                            "  log('slots', #h, h[1].kind, h[1].name, h[1].sp_cost, h[1].usable, h[1].binding, h[2].kind, h[2].category, h[2].id, h[2].count, h[2].usable, h[3].empty, h[10].binding)\n"
+                                            "end)\n" } } };
+        sources = { bar };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("bar: slots\t10\tskill\tGan Don\t12\ttrue\t1\titem\t3\t1\t0\tfalse\ttrue\t0"), "game.hotbar: the port's slots, with the game's name, cost, count and usable");
+        set_test_hotbar(nullptr, 0, nullptr, nullptr);
+#else
+        check(true, "game.hotbar is the online branch's (here: nil)");
+#endif
         g_test_state = nullptr;
         sources = saved_sources;
     }

@@ -391,6 +391,7 @@ snapshots while some UI mod draws.
 | `game.target` | The character Kite targets (as the game's command target has it), or nil. |
 | `game.enemies` | The enemies the game has near Kite. |
 | `game.items` | Kite's items: each `{ name, category, id, count }`. |
+| `game.hotbar` | Online branch: the port's hotbar (keys 1-0). `active` (it works now: a field, no menu) and `slots[1..10]`, each `{ empty = true }` or `{ kind = "skill" or "item", id, category (items), name, sp_cost (skills), count (items), usable, binding }`. `usable` is the hotbar's own check (enough SP, a target in reach, Kite free: false while a skill still runs). `binding` is the slot's key, "1" to "0". No icons yet. |
 
 **A character** (in `party`, `player`, `target`, `enemies`):
 

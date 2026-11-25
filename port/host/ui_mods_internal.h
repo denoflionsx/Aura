@@ -95,6 +95,11 @@ void free_images(Mod& m);
 // (for on("area")).
 void set_game_table(lua_State* L, const imoq_ui_state* s);
 void push_place(lua_State* L, const imoq_ui_state& s);
+#if __has_include("ps2/hotbar.h")
+#include "ps2/hotbar.h"
+// Tests: game.hotbar's entries and slots from these (null: the hotbar's own).
+void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids);
+#endif
 
 // Settings and layouts (ui_mods_settings.cpp): the settings table, loaded; saved when changed.
 void settings_open_api(Mod& m);

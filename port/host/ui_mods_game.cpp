@@ -5,6 +5,10 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#if __has_include("ps2/hotbar.h") // (the online branch's hotbar: game.hotbar)
+#include "ps2/hotbar.h"
+#define IMOQ_UI_HOTBAR 1
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -108,7 +112,91 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     push_portrait(L, c.face);
 }
 
+#ifdef IMOQ_UI_HOTBAR
+// game.hotbar: the port's hotbar (keys 1-0; port/game/hotbar.cpp): each slot what's on it, with
+// what the game published of it this frame (name, SP cost, count, usable). Test: a table instead.
+const imoq_hotbar_entry* g_test_hotbar = nullptr;
+int g_test_hotbar_n = 0;
+int g_test_slot_kind[IMOQ_HOTBAR_SLOTS], g_test_slot_id[IMOQ_HOTBAR_SLOTS];
+
+void push_hotbar(lua_State* L)
+{
+    static imoq_hotbar_entry entries[IMOQ_HOTBAR_MAX];
+    int active = 0, n = 0;
+    char who[64] = {};
+    if (g_test_hotbar) {
+        n = g_test_hotbar_n;
+        for (int i = 0; i < n; i++) {
+            entries[i] = g_test_hotbar[i];
+        }
+        active = 1;
+    }
+    else {
+        n = imoq_hotbar_entries(entries, IMOQ_HOTBAR_MAX, &active, who, sizeof who);
+    }
+    lua_createtable(L, 0, 2);
+    set_bool(L, "active", active != 0); // (it works now: a field, no menu)
+    lua_createtable(L, IMOQ_HOTBAR_SLOTS, 0);
+    for (int s = 0; s < IMOQ_HOTBAR_SLOTS; s++) {
+        int kind = 0, id = 0;
+        if (g_test_hotbar) {
+            kind = g_test_slot_kind[s];
+            id = g_test_slot_id[s];
+        }
+        else {
+            imoq_hotbar_get(s, &kind, &id);
+        }
+        lua_createtable(L, 0, 8);
+        if (kind != IMOQ_HOTBAR_SKILL && kind != IMOQ_HOTBAR_ITEM) {
+            set_bool(L, "empty", true);
+        }
+        else {
+            set_str(L, "kind", kind == IMOQ_HOTBAR_SKILL ? "skill" : "item");
+            set_int(L, "id", kind == IMOQ_HOTBAR_ITEM ? (id & 0xFFFF) : id);
+            if (kind == IMOQ_HOTBAR_ITEM) {
+                set_int(L, "category", (id >> 16) & 0xFFFF);
+            }
+            const imoq_hotbar_entry* e = nullptr;
+            for (int i = 0; i < n && !e; i++) {
+                e = entries[i].kind == kind && entries[i].id == id ? &entries[i] : nullptr;
+            }
+            if (e) {
+                set_str(L, "name", e->name);
+                if (kind == IMOQ_HOTBAR_SKILL) {
+                    set_int(L, "sp_cost", e->cost);
+                }
+                else {
+                    set_int(L, "count", e->count);
+                }
+            }
+            else if (kind == IMOQ_HOTBAR_ITEM) {
+                set_int(L, "count", 0); // (none left: the game doesn't list it)
+            }
+            set_bool(L, "usable", active && e && e->usable);
+        }
+        char key[4];
+        std::snprintf(key, sizeof key, "%d", (s + 1) % 10);
+        set_str(L, "binding", key);
+        lua_rawseti(L, -2, s + 1);
+    }
+    lua_setfield(L, -2, "slots");
+    lua_setfield(L, -2, "hotbar");
+}
+#endif
+
 } // namespace
+
+#ifdef IMOQ_UI_HOTBAR
+void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids)
+{
+    g_test_hotbar = e;
+    g_test_hotbar_n = n;
+    for (int s = 0; s < IMOQ_HOTBAR_SLOTS && kinds; s++) {
+        g_test_slot_kind[s] = kinds[s];
+        g_test_slot_id[s] = ids[s];
+    }
+}
+#endif
 
 void push_place(lua_State* L, const imoq_ui_state& s)
 {
@@ -191,6 +279,9 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, "items");
+#ifdef IMOQ_UI_HOTBAR
+        push_hotbar(L);
+#endif
     }
     else {
         lua_newtable(L);
