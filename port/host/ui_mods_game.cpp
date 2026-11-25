@@ -465,6 +465,54 @@ void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const 
 }
 #endif
 
+namespace {
+imoq_ui_state g_cam; // the snapshot's camera (world_set_state)
+bool g_have_cam = false;
+} // namespace
+
+void world_set_state(const imoq_ui_state* s)
+{
+    g_have_cam = s && s->valid && s->have_camera;
+    if (g_have_cam) {
+        std::memcpy(g_cam.world_screen, s->world_screen, sizeof g_cam.world_screen);
+        g_cam.screen_w = s->screen_w;
+        g_cam.screen_h = s->screen_h;
+    }
+}
+
+// ui.world_to_screen(x, y, z): where a point of the world (character.pos's) is in the window's
+// pixels (sx, sy; off the picture too, to point towards it), and whether it's in front of the
+// camera. As the game places its tags (gamectrl.cpp ccCalcTagPos: the view's world_screen, its
+// screen of screen_w x screen_h), on the picture (game.screen).
+int l_world_to_screen(lua_State* L)
+{
+    float p[4] = { static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3)), 1.0f };
+    if (!g_have_cam || g_cam.screen_w <= 0 || g_cam.screen_h <= 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const float* m = g_cam.world_screen; // (column-major: m[col * 4 + row], as libvu0's apply)
+    float v[4];
+    for (int i = 0; i < 4; i++) {
+        v[i] = m[0 * 4 + i] * p[0] + m[1 * 4 + i] * p[1] + m[2 * 4 + i] * p[2] + m[3 * 4 + i] * p[3];
+    }
+    if (v[3] == 0.0f) {
+        lua_pushnil(L);
+        return 1;
+    }
+    float x = v[0] / v[3] - 1792.0f, y = v[1] / v[3] - 1824.0f, z = v[2] / v[3]; // (the GS's offsets, as ccCalcTagPos takes off)
+    float rx = 0, ry = 0, rw = 0, rh = 0;
+    if (!picture_window_rect(&rx, &ry, &rw, &rh)) {
+        ImVec2 d = ImGui::GetIO().DisplaySize;
+        rw = d.x;
+        rh = d.y;
+    }
+    lua_pushnumber(L, rx + x / g_cam.screen_w * rw);
+    lua_pushnumber(L, ry + y / g_cam.screen_h * rh);
+    lua_pushboolean(L, v[3] > 0.0f && z > 0.0f && z * 16.0f < 268435455.0f);
+    return 3;
+}
+
 void push_place(lua_State* L, const imoq_ui_state& s)
 {
     static const char* kinds[] = { "town", "field", "dungeon" };

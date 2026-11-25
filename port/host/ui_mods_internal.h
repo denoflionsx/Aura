@@ -115,6 +115,9 @@ void free_images(Mod& m);
 // (for on("area")).
 void set_game_table(lua_State* L, const imoq_ui_state* s);
 void push_place(lua_State* L, const imoq_ui_state& s);
+// ui.world_to_screen (ui_mods_game.cpp) and the snapshot's camera it uses.
+int l_world_to_screen(lua_State* L);
+void world_set_state(const imoq_ui_state* s);
 #if __has_include("ps2/hotbar.h")
 #include "ps2/hotbar.h"
 // Tests: game.hotbar's entries and slots from these (null: the hotbar's own).

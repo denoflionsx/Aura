@@ -20,6 +20,8 @@
 #include "source/menu.h"
 #include "source/useitem.h"
 #include "source/world_man.h"
+#include "system/syslayer.h"
+#include "system/system.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
@@ -352,6 +354,12 @@ void game_ui_state(imoq_ui_state* s)
     s->paused = game->pauseFlag;
     s->in_battle = game->inBattle;
     s->erosion = saveData->erosion;
+    if (sysLayer.view && ccSys) { // the camera, as ccCalcTagPos uses it
+        memcpy(s->world_screen, sysLayer.view->world_screen, sizeof s->world_screen);
+        s->screen_w = ccSys->screenW;
+        s->screen_h = ccSys->screenH;
+        s->have_camera = 1;
+    }
     s->menu_type = s->menu_parent = s->menu_root = -1;
     if (ccMenu) {
         int t = ccMenu->CheckMenuType();

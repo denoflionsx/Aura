@@ -135,6 +135,10 @@ typedef struct imoq_ui_state {
     /* The game's open menu (ccMenuCtrl: the type its dispatch runs, menu.cpp ccThMenu), its parent
        and the first of its chain (menuList[].prev); -1 none. */
     short menu_type, menu_parent, menu_root;
+    /* The main camera this frame (sysLayer.view->world_screen, as the game places its own tags:
+       gamectrl.cpp ccCalcTagPos) and the game's screen size, for ui.world_to_screen. */
+    float world_screen[16];
+    int screen_w, screen_h, have_camera;
     /* While a shop is open (menu 24 and its pages): its kind (0 items, 1 equipment, 2 magic) and
        the items it sells (packed codes, category << 16 | id; menu.cpp BuyMenu's list). */
     short shop_kind, shop_count;

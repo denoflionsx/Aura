@@ -295,6 +295,10 @@ void open_api(lua_State* L)
     lua_register(L, "log", l_log);
     lua_register(L, "on", l_on);
     open_imgui(L);
+    lua_getglobal(L, "ui");
+    lua_pushcfunction(L, l_world_to_screen);
+    lua_setfield(L, -2, "world_to_screen");
+    lua_pop(L, 1);
     open_input(L);
     open_menu(L);
     open_chat(L);
@@ -781,6 +785,7 @@ void frame()
     bool have = g_test_state ? (st = *g_test_state, true) : ps2::ui_state_get(&st);
     input_set_state(have ? &st : nullptr); // (before a load: its scripts may ask for the player's buttons)
     menu_set_state(have ? &st : nullptr);
+    world_set_state(have ? &st : nullptr);
     if (!g_loaded || g_reload.exchange(false) || folder != g_loaded_folder) {
         g_loaded_folder = folder;
         load_all();
@@ -1131,6 +1136,13 @@ end)
         st.menu_type = 47; // (the merchant's Talk)
         st.menu_parent = 24;
         st.menu_root = 24;
+        st.have_camera = 1; // (a camera that puts the world's origin at the screen's middle)
+        st.screen_w = 512;
+        st.screen_h = 448;
+        st.world_screen[0] = st.world_screen[5] = st.world_screen[10] = st.world_screen[15] = 1.0f;
+        st.world_screen[12] = 1792.0f + 256.0f;
+        st.world_screen[13] = 1824.0f + 224.0f;
+        st.world_screen[14] = 100.0f;
         st.shop_kind = 0;
         st.shop_count = 2;
         st.shop_items[0] = (10 << 16) | 0; // (a Health Drink)
@@ -1171,6 +1183,8 @@ on('frame', function()
     local mc = menu.current()
     local ids = table.concat(menu.list(), ',')
     log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil)
+    local wx, wy, wf = ui.world_to_screen(0, 0, 0)
+    log('w2s', string.format('%.0f %.0f', wx, wy), wf, game.screen.w)
     log('shop', game.shop.kind, #game.shop.items, game.shop.items[1].price > 0, game.gate)
     log('drain', game.enemies[1].protect_break, game.enemies[1].drainable, game.enemies[2].protect_break, game.enemies[2].drainable, game.player.infection, game.player.infection_max, game.player.infection_level)
     local a = game.enemies[1].acting
@@ -1196,6 +1210,7 @@ end)
         check(logged("reader: weapon\tWeapon\t0\tTwin Blade\ttable\ttable"), "a weapon's slot, class, stats and skills");
         check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
         check(logged("reader: shop\titems\t1\ttrue\tnil"), "game.shop while a shop is open (what isn't an item left out)");
+        check(logged("reader: w2s\t640 360\ttrue\t1280.0"), "ui.world_to_screen: a point of the world on the picture, in front of the camera");
         check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");

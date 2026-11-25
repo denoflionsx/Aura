@@ -276,6 +276,7 @@ Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rou
 | `time()` | Seconds since the overlay started. |
 | `delta_time()` | Seconds since the last frame. |
 | `rgba(r, g, b [, a])` | A colour number from 0–255 values. |
+| `world_to_screen(x, y, z)` | `sx, sy, in_front`: where a point of the world (as `character.pos` gives, z up) is in the window's pixels, from this frame's camera as the game places its own tags, even off the picture (to point towards it). `in_front` is false behind the camera (then sx, sy come out mirrored). nil without a scene. |
 
 ### Menus
 
