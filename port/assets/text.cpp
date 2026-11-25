@@ -1661,6 +1661,22 @@ Registry& registry()
     return r;
 }
 
+// A table any text unit registers, by name (a pointer field's target).
+void* any_registered_table(const std::string& name)
+{
+    for (const auto& [unit, tables] : registry().units) {
+        if (unit == "voice" || unit == "font") {
+            continue; // (not text: never a field's target)
+        }
+        auto t = tables.find(name);
+        if (t != tables.end()) {
+            return t->second.address;
+        }
+    }
+    return nullptr;
+}
+
+
 // Shift-JIS from UTF-8 (text.encode): «XX» / «XXXX» give raw bytes.
 const std::map<uint32_t, std::string>& cp932_reverse()
 {
@@ -1830,7 +1846,26 @@ int64_t tag_value(const Json& v)
     return v.as_int();
 }
 
-// Writes a record of `fields` from `row` at p (pointer fields kept as they are).
+// A pointer field (kind 'p'): when the JSON names a table the game registers (an NPC's dialogue
+// table, "weaponMsg"), it points there; null points nowhere; anything else (a function, an
+// animation table: code, not registered data) is left as compiled. True when written.
+bool write_pointer(uint8_t* q, const Json& v)
+{
+    void* target = nullptr;
+    if (v.is_string()) {
+        target = any_registered_table(v.str());
+        if (!target) {
+            return false;
+        }
+    }
+    else if (!v.is_null()) {
+        return false;
+    }
+    std::memcpy(q, &target, sizeof target);
+    return true;
+}
+
+// Writes a record of `fields` from `row` at p (pointer fields by the tables they name, else as they are).
 void write_record(uint8_t* p, const std::vector<F>& fields, const Json& row)
 {
     size_t offset = 0;
@@ -1841,8 +1876,13 @@ void write_record(uint8_t* p, const std::vector<F>& fields, const Json& row)
         if (f.kind.empty()) {
             write_record(at, f.sub, row.at(f.name));
         }
+        else if (f.kind[0] == 'p' && f.count == 0) {
+            if (const Json* v = row.find(f.name)) {
+                write_pointer(at, *v);
+            }
+        }
         else if (f.kind[0] == 'p' || f.kind[0] == 'x' || f.kind[0] == 'z') {
-            // (a symbol, padding, or a PS2-only gap: left as compiled)
+            // (an array of symbols, padding, or a PS2-only gap: left as compiled)
         }
         else {
             char k = f.kind[0];

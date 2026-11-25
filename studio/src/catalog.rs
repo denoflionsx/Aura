@@ -334,7 +334,6 @@ pub fn field(key: &str) -> (String, Option<&'static str>) {
 pub fn read_only(key: &str) -> Option<&'static str> {
     match key {
         "func" | "ep" | "ccsc" | "ccsc2" | "anm" | "chain" => Some("A part of the game's code: kept as compiled."),
-        "msg" => Some("The dialogue table it uses: kept as compiled for now."),
         _ => None,
     }
 }

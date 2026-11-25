@@ -384,7 +384,17 @@ pub fn resize(rgba: &[u8], w: usize, h: usize, nw: usize, nh: usize) -> Vec<u8> 
 /// The mod's copy of a folder: made from the base the first time something in it changes.
 pub fn mod_folder(base: &Path, mod_dir: &Path, rel: &Path) -> Result<PathBuf, String> {
     let to = mod_dir.join(rel);
-    if !to.join("ccs.json").is_file() && !(rel == Path::new("FONT") && to.is_dir()) {
+    if rel == Path::new("FONT") {
+        // (only what the game takes from a mod: the English sheets and their spacing)
+        std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        for f in ["ef12x20.png", "ef8x16.png", "spacing.json"] {
+            if !to.join(f).is_file() {
+                std::fs::copy(base.join(rel).join(f), to.join(f)).map_err(|e| format!("copying FONT/{f}: {e}"))?;
+            }
+        }
+        return Ok(to);
+    }
+    if !to.join("ccs.json").is_file() {
         copy_dir(&base.join(rel), &to).map_err(|e| format!("copying {}: {e}", rel.display()))?;
     }
     Ok(to)

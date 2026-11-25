@@ -222,6 +222,15 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
+### IMOQ Studio (studio/)
+
+`cargo test --release` in `studio/`, with `IMOQ_STUDIO_BASE=<an unpacked tree>` (one `--unpack`
+made; it's only read): unit tests, the screens rendered offscreen through wgpu (egui_kittest; the
+pictures land in `studio/target/ui-shots/` to look at), saving (one changed field gives one changed
+line), every reference and every string of the game's own data checked. For the game's side,
+`IMOQ_STUDIO_E2E=<a scratch mods folder>` makes the tests write mods (Kite recoloured, a font of
+blocks); run the game with `--mods` that folder and look (`IMOQ_SCREENSHOT`).
+
 ### UI mods
 
 `IMOQ_UI_MOD=<a mod folder>` loads a mod's `ui/*.lua` beside the mods folder's. Have the test mod

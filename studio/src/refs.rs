@@ -50,6 +50,8 @@ pub const ITEM_UNITS: &[&str] = &["shoplist", "charitem", "itemlist", "trapiteml
 
 #[derive(Default, Clone)]
 pub struct Index {
+    /// The talk tables a character's dialogue (`msg`) can name (msgtbl's).
+    pub talk: Vec<String>,
     pub items: Vec<Vec<String>>,
     pub skills: Vec<String>,
     pub enemies: Vec<String>,
@@ -64,7 +66,12 @@ fn names(v: Option<&Value>, name: impl Fn(&Value) -> Option<&Value>) -> Vec<Stri
 impl Index {
     pub fn build(text: &Text) -> Index {
         let table = |unit: &str, t: &str| text.units.get(unit).and_then(|u| u.cur.get(t));
+        let talk = match text.units.get("msgtbl").map(|u| &u.cur) {
+            Some(Value::Obj(m)) => m.iter().map(|(k, _)| k.clone()).collect(),
+            _ => vec![],
+        };
         Index {
+            talk,
             items: ITEM_TABLES.iter().map(|(u, t)| names(table(u, t), |r| r.get("name"))).collect(),
             skills: names(table("skilltbl", "skillTbl"), |r| r.get("name")),
             enemies: names(table("enemytbl", "enemyTbl"), |r| r.get("param")?.get("base")?.get("name")),

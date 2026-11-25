@@ -363,6 +363,7 @@ fn reference(ui: &mut Ui, v: &mut Value, key: Option<&str>, label: egui::Id, cx:
     let item_unit = refs::ITEM_UNITS.contains(&cx.unit);
     match v {
         Value::Int(id) if key == Some("skillID") => Some(skill_picker(ui, id, label, cx)),
+        Value::Str(_) | Value::Null if key == Some("msg") && !cx.refs.talk.is_empty() => Some(talk_picker(ui, v, label, cx)),
         Value::Int(code) if key == Some("item") && cx.unit == "bosstbl" => {
             let mut r = ItemRef::from_packed(*code);
             let changed = item_picker(ui, &mut r, label, cx, true, None);
@@ -648,4 +649,38 @@ fn script(ui: &mut Ui, cur: &mut Value, base: &Value, cx: Cx) -> bool {
         }
     });
     changed
+}
+
+/// A character's dialogue table: one of the talk tables, by name (the game points it there).
+fn talk_picker(ui: &mut Ui, v: &mut Value, label: egui::Id, cx: Cx) -> bool {
+    let cur = v.as_str().map(str::to_owned);
+    let mut pick = cur.clone();
+    let shown = cur.as_deref().map_or("(none)".to_owned(), |t| format!("{}  ({t})", catalog::table_title(t)));
+    egui::ComboBox::from_id_salt(ui.scope_id().with("talk"))
+        .selected_text(shown)
+        .width(320.0)
+        .height(400.0)
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(pick.is_none(), "(none)").clicked() {
+                pick = None;
+            }
+            let f = filter_box(ui, "talk tables");
+            for t in &cx.refs.talk {
+                let title = catalog::table_title(t);
+                if !f.is_empty() && !title.to_lowercase().contains(&f) && !t.to_lowercase().contains(&f) {
+                    continue;
+                }
+                if ui.selectable_label(pick.as_deref() == Some(t), format!("{title}  ({t})")).clicked() {
+                    pick = Some(t.clone());
+                }
+            }
+        })
+        .response
+        .labelled_by(label)
+        .on_hover_text("What it says when spoken to: a table of Town and field talk");
+    if pick != cur {
+        *v = pick.map_or(Value::Null, Value::Str);
+        return true;
+    }
+    false
 }
