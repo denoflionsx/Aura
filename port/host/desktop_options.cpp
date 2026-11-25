@@ -258,13 +258,46 @@ bool exists(const std::string& p)
     return !p.empty() && std::filesystem::exists(std::filesystem::u8path(p), ec);
 }
 
+// What the Data page shows of the files (the game data, its size, the rebuild marker, the disc
+// image): read when a page opens and after a change the page makes, not as the menu draws (its
+// rows are asked for every frame, and a disk is slow to ask, Windows' most).
+struct Facts {
+    bool fresh = false;
+    bool base = false, marker = false, iso = false, iso_set = false;
+    uint64_t base_size = 0;
+};
+Facts g_facts;
+bool g_mods_stale = true; // the mods' list to be read again
+
+const Facts& facts()
+{
+    if (!g_facts.fresh) {
+        std::error_code ec;
+        std::string base = config::path("base"), set = config::get("iso");
+        g_facts.base = exists(base);
+        g_facts.base_size = g_facts.base ? static_cast<uint64_t>(std::filesystem::file_size(std::filesystem::u8path(base), ec)) : 0;
+        g_facts.marker = exists(config::rebuild_marker());
+        g_facts.iso = exists(config::path("iso"));
+        g_facts.iso_set = set.empty() ? g_facts.iso : exists(set);
+        g_facts.fresh = true;
+    }
+    return g_facts;
+}
+
+// A page opened, or the page changed something: read the files and the mods again.
+void forget()
+{
+    g_facts.fresh = false;
+    g_mods_stale = true;
+}
+
 bool rebuild_asked()
 {
-    return exists(config::rebuild_marker());
+    return facts().marker;
 }
 
 // The mods: the folder's list (assets: load order, on or off, whether this run loaded it), read
-// again after a change or a second on; the order this run started with, to tell a change of it.
+// again when a page opens or after a change; the order this run started with, to tell a change of it.
 struct ModsState {
 #ifdef IMOQ_HAVE_ASSETS
     std::vector<assets::ModEntry> list;
@@ -278,11 +311,11 @@ ModsState g_mods;
 void mods_refresh(bool now)
 {
 #ifdef IMOQ_HAVE_ASSETS
-    auto t = std::chrono::steady_clock::now();
-    if (!now && g_mods.read_at.time_since_epoch().count() && t - g_mods.read_at < std::chrono::seconds(1)) {
+    if (!now && !g_mods_stale) {
         return;
     }
-    g_mods.read_at = t;
+    g_mods_stale = false;
+    g_mods.read_at = std::chrono::steady_clock::now();
     g_mods.list = assets::mods_list();
     if (!g_mods.have_start) {
         g_mods.have_start = true;
@@ -359,13 +392,11 @@ void data_row(int i, char* label, int label_size, char* value, int value_size)
     switch (i) {
     case kDataInfo: {
         copy(label, label_size, "Game data");
-        std::error_code ec;
-        std::string base = config::path("base");
         if (rebuild_asked()) {
             copy(value, value_size, "Built again on restart");
         }
-        else if (exists(base)) {
-            double gb = static_cast<double>(std::filesystem::file_size(std::filesystem::u8path(base), ec)) / 1e9;
+        else if (facts().base) {
+            double gb = static_cast<double>(facts().base_size) / 1e9;
             char v[48];
             std::snprintf(v, sizeof v, "Ready (%.1f GB)", gb);
             copy(value, value_size, v);
@@ -379,12 +410,12 @@ void data_row(int i, char* label, int label_size, char* value, int value_size)
         copy(label, label_size, "Disc image");
         std::string set = config::get("iso");
         std::string shown = set.empty() ? short_name(iso, 22) : short_name(set, 22);
-        copy(value, value_size, shown + (exists(set.empty() ? iso : set) ? " (here)" : " (not here)"));
+        copy(value, value_size, shown + (facts().iso_set ? " (here)" : " (not here)"));
         return;
     }
     case kDataRebuild:
         copy(label, label_size, "Rebuild game data");
-        copy(value, value_size, rebuild_asked() ? "On restart" : !exists(iso) ? "Needs the disc image" : g_confirm_rebuild ? "Press again to confirm" : "");
+        copy(value, value_size, rebuild_asked() ? "On restart" : !facts().iso ? "Needs the disc image" : g_confirm_rebuild ? "Press again to confirm" : "");
         return;
     case kDataMods: {
         copy(label, label_size, "Mods");
@@ -583,7 +614,7 @@ extern "C" int imoq_dt_opens(int page, int i)
     return page == PC_DT_PAGE_DATA && i == kDataMods ? PC_DT_PAGE_MODS : -1;
 }
 
-extern "C" int imoq_dt_move(int page, int i, int dir)
+static int move_impl(int page, int i, int dir)
 {
 #ifdef IMOQ_HAVE_ASSETS
     if (page == PC_DT_PAGE_MODS && i >= 0 && i < mods_shown()) {
@@ -651,7 +682,7 @@ extern "C" void imoq_dt_text(int page, int i, char* text, int size)
     copy(text, size, v.empty() ? r.text_default : v);
 }
 
-extern "C" void imoq_dt_set_text(int page, int i, const char* text)
+static void set_text_impl(int page, int i, const char* text)
 {
     if (page == PC_DT_PAGE_WORLD) {
         imoq_dt_world_set_text(i, text);
@@ -743,7 +774,7 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
     copy(value, value_size, c >= 0 && c < static_cast<int>(names.size()) ? names[static_cast<size_t>(c)] : "?");
 }
 
-extern "C" int imoq_dt_step(int page, int i, int dir)
+static int step_impl(int page, int i, int dir)
 {
     if (page == PC_DT_PAGE_UPDATES) {
         return imoq_dt_updates_step(i, dir);
@@ -799,4 +830,30 @@ extern "C" int imoq_dt_step(int page, int i, int dir)
     set(s);
     save();
     return 1;
+}
+
+// A change from the page: done, then what the page shows is read again (forget).
+extern "C" int imoq_dt_step(int page, int i, int dir)
+{
+    int r = step_impl(page, i, dir);
+    forget();
+    return r;
+}
+
+extern "C" void imoq_dt_set_text(int page, int i, const char* text)
+{
+    set_text_impl(page, i, text);
+    forget();
+}
+
+extern "C" int imoq_dt_move(int page, int i, int dir)
+{
+    int r = move_impl(page, i, dir);
+    forget();
+    return r;
+}
+
+extern "C" void imoq_dt_page_opened(int)
+{
+    forget();
 }

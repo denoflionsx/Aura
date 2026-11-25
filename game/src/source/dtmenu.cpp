@@ -1722,6 +1722,7 @@ void ccDtMenu::PortMenu()
     case 0:
         exceptionDisp = 1;
         pc_dt_editing = -1;
+        imoq_dt_page_opened(page);
         if (ml->select < 0) {
             ml->select = 0;
         }

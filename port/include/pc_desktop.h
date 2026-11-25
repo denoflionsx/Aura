@@ -17,6 +17,10 @@ enum { PC_DT_CHOICE = 0, PC_DT_TEXT, PC_DT_ACTION, PC_DT_INFO };
    Settings, the Options menu's entry for the port's pages, lists only those there are). */
 int imoq_dt_page_available(int page);
 
+/* A page opened (what it shows of the files and the mods is read then, and after a change it makes,
+   not every frame). */
+void imoq_dt_page_opened(int page);
+
 /* How many rows page has; row i's label and value (printable ASCII). */
 int imoq_dt_rows(int page);
 void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size);
