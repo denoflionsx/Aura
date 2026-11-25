@@ -48,8 +48,6 @@ cmake --build build/windows-clang-game
 | `windows-headless` | `llvm-mingw` Windows exe without a window, for automated runs |
 | `linux` | `build/linux/imoq` with SDL3 |
 | `linux-headless` | Linux binary without a window; `ctest` runs the self test |
-| `linux-arm64` | `build/linux-arm64/imoq` for 64-bit ARM Linux (cross-compiled; see below) |
-| `linux-arm64-headless` | The same without a window |
 
 ```sh
 cmake --preset windows
@@ -57,22 +55,6 @@ cmake --build --preset windows
 ```
 
 From WSL the Windows build can be launched in place: `build/windows/imoq.exe`.
-
-**Linux arm64** is cross-compiled with the host's clang and lld against a Debian 12 sysroot
-(glibc 2.36: the binary runs on arm64 distributions at least that new):
-
-```sh
-tools/fetch_arm64_sysroot.sh       # third_party/sysroot-arm64 and third_party/sse2neon
-tools/build_ffmpeg.sh linux-arm64  # optional: movies
-cmake --preset linux-arm64
-cmake --build build/linux-arm64
-```
-
-Copy `build/linux-arm64/imoq` (and `libimoq_mpeg.so`, `libparallel_gs.so` if built) to the device
-with your disc image. On arm64 the VU recompiler (x86-64 code) is left out: the VU1 programs the
-native executors don't cover run interpreted. The device needs SDL's usual runtime libraries
-(X11 or Wayland, and ALSA, PulseAudio or PipeWire), which a desktop has; the GPU renderer
-(`--gs-backend gpu`) needs a Vulkan driver.
 
 Building natively on Windows works directly with native Windows Clang (`cmake/toolchains/windows-clang.cmake`)
 using either a standalone LLVM install (e.g. `F:\llvm`, `C:\Program Files\LLVM`, or `-DLLVM_ROOT=<path>`)

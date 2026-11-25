@@ -33,24 +33,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-    # arm64 (cmake/toolchains/aarch64-linux.cmake): ARMv8.0, every 64-bit ARM CPU. The VU code's SSE
-    # intrinsics come through sse2neon (tools/fetch_arm64_sysroot.sh); VU1 programs the native
-    # executors don't cover run interpreted (the recompiler emits x86-64).
-    set(IMOQ_ARM64 ON)
-    # -fsigned-char: plain char signed, as the game's compiler (and x86) had it; arm64's is
-    # unsigned. -ffp-contract=off: no fused multiply-adds, so floats round as on x86-64-v2 (which
-    # has none) and as the VU models step by step.
-    add_compile_options(-march=armv8-a -fsigned-char -ffp-contract=off)
-    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sse2neon/sse2neon.h")
-        message(FATAL_ERROR "No third_party/sse2neon/sse2neon.h: run tools/fetch_arm64_sysroot.sh")
-    endif()
-    include_directories(SYSTEM "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sse2neon")
-else()
-    # Baseline: x86-64-v2 (SSE4.2, POPCNT), every x86-64 CPU since about 2009.
-    set(IMOQ_ARM64 OFF)
-    add_compile_options(-march=x86-64-v2)
-endif()
+# Targets: Windows and Linux on x86-64. Baseline: x86-64-v2 (SSE4.2, POPCNT), every x86-64 CPU
+# since about 2009.
+add_compile_options(-march=x86-64-v2)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
@@ -159,9 +144,6 @@ else()
 endif()
 
 file(GLOB IMOQ_PS2_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/*.cpp")
-if(IMOQ_ARM64)
-    list(FILTER IMOQ_PS2_SOURCES EXCLUDE REGEX "x86_emit\\.cpp$") # (the VU recompiler's x86-64 emitter)
-endif()
 list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/scene_capture.cpp"
@@ -196,8 +178,6 @@ endif()
 # port/ps2/libmpeg.cpp. Needs FFmpeg built by tools/build_ffmpeg.sh; without it movies are skipped.
 if(WIN32)
     set(IMOQ_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-build/windows")
-elseif(IMOQ_ARM64)
-    set(IMOQ_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-build/linux-arm64")
 else()
     set(IMOQ_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-build/linux")
 endif()
@@ -278,10 +258,7 @@ endif()
 
 # Offline VU1 interpreter benchmark and checker (tools/vu_bench/vu_bench.cpp).
 add_executable(vu_bench EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/tools/vu_bench/vu_bench.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/vu.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp")
-if(NOT IMOQ_ARM64)
-    target_sources(vu_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp") # (x86-64 only, as in ps2rt)
-endif()
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
 target_include_directories(vu_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(vu_bench PRIVATE -O3)
 target_link_options(vu_bench PRIVATE ${IMOQ_LINK_FLAGS})

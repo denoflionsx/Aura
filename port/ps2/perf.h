@@ -12,19 +12,10 @@
 
 namespace ps2::perf {
 
-// A cycle counter for timing (tsc_ns turns its ticks into nanoseconds): the TSC on x86-64, the
-// generic timer's virtual count on arm64.
+// A cycle counter for timing (tsc_ns turns its ticks into nanoseconds): the TSC.
 inline uint64_t cpu_ticks()
 {
-#if defined(__x86_64__)
     return __rdtsc();
-#elif defined(__aarch64__)
-    uint64_t v;
-    asm volatile("mrs %0, cntvct_el0" : "=r"(v));
-    return v;
-#else
-#error "cpu_ticks: no cycle counter for this architecture"
-#endif
 }
 
 struct Counters {

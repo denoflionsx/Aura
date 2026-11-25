@@ -93,7 +93,7 @@ void* take_stack()
 #if defined(MAP_32BIT)
     void* st = mmap(nullptr, kStackSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT | MAP_NORESERVE, -1, 0);
 #else
-    // (no MAP_32BIT, arm64: a free place below 2 GiB asked for by address, from 1 GiB up past the
+    // (no MAP_32BIT: a free place below 2 GiB asked for by address, from 1 GiB up past the
     // guest arena; kernels without MAP_FIXED_NOREPLACE take it as a hint, checked)
     void* st = MAP_FAILED;
     static uintptr_t next = 0x40000000;

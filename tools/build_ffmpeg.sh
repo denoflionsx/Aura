@@ -5,12 +5,12 @@
 # those containers (Matroska/WebM, MP4/MOV, MPEG-PS) and write Matroska (--extract-movies: the
 # disc's movies remuxed losslessly), libswresample for audio at the mixer's rate, libavutil.
 #
-#   tools/build_ffmpeg.sh linux|windows|linux-arm64   (linux-arm64: tools/fetch_arm64_sysroot.sh first)
+#   tools/build_ffmpeg.sh linux|windows
 #
 # Source: third_party/ffmpeg (git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg third_party/ffmpeg)
 # Output: third_party/ffmpeg-build/<target>/{include,lib}, which CMake picks up.
 set -euo pipefail
-target=${1:?linux, windows or linux-arm64}
+target=${1:?linux or windows}
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$root/third_party/ffmpeg
 out=$root/third_party/ffmpeg-build/$target
@@ -38,14 +38,6 @@ common=(
 case $target in
 linux)
     extra=(--cc=clang --cxx=clang++ --extra-cflags=-march=x86-64-v2)
-    ;;
-linux-arm64)
-    sysroot=$root/third_party/sysroot-arm64
-    [ -f "$sysroot/usr/include/stdio.h" ] || { echo "no arm64 sysroot: run tools/fetch_arm64_sysroot.sh" >&2; exit 1; }
-    extra=(--enable-cross-compile --target-os=linux --arch=aarch64 --cc=clang --cxx=clang++
-        --extra-cflags="--target=aarch64-linux-gnu --sysroot=$sysroot -march=armv8-a"
-        --extra-ldflags="--target=aarch64-linux-gnu --sysroot=$sysroot -fuse-ld=lld"
-        --ar=llvm-ar --nm=llvm-nm --ranlib=llvm-ranlib)
     ;;
 windows)
     tc=$root/tools/toolchain/llvm-mingw/bin

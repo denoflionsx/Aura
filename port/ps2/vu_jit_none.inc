@@ -1,5 +1,5 @@
-// No VU recompiler (included by vu.cpp in place of vu_jit.inc and vu_aot.inc where there is no
-// x86-64 emitter: arm64). VU programs the native executors (render_native.cpp) don't cover run
+// No VU recompiler (included by vu.cpp in place of vu_jit.inc and vu_aot.inc when built with
+// IMOQ_NO_VU_JIT). VU programs the native executors (render_native.cpp) don't cover run
 // interpreted; the ahead-of-time programs go with the recompiler (they hand over to it).
 
 struct JitBlock {

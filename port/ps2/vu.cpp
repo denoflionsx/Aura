@@ -26,11 +26,7 @@
 #endif
 
 #include <algorithm>
-#if defined(__aarch64__)
-#include <sse2neon.h> // (the SSE intrinsics as NEON: third_party/sse2neon)
-#else
 #include <xmmintrin.h>
-#endif
 #include <array>
 #include <memory>
 #include <vector>
@@ -41,9 +37,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
-#if !defined(__aarch64__)
 #include <smmintrin.h>
-#endif
 
 namespace ps2::vu {
 
@@ -1326,25 +1320,11 @@ void run(Vu& vu, uint32_t pc)
     // Denormals-are-zero while VU code runs: the generated arithmetic relies on it to read
     // denormal operands as signed zero, as the VU does (emit_clamp_arith). Results are
     // unaffected (no flush-to-zero), so the underflow flags still see them.
-#if defined(__aarch64__)
-    // (arm64: FPCR.FZ, which flushes results as well as operands; the interpreter clamps its
-    // results itself)
-    struct DazScope {
-        uint64_t saved;
-        DazScope()
-        {
-            asm volatile("mrs %0, fpcr" : "=r"(saved));
-            asm volatile("msr fpcr, %0" : : "r"(saved | (1ull << 24)));
-        }
-        ~DazScope() { asm volatile("msr fpcr, %0" : : "r"(saved)); }
-    } daz;
-#else
     struct DazScope {
         unsigned saved = _mm_getcsr();
         DazScope() { _mm_setcsr(saved | 0x40); }
         ~DazScope() { _mm_setcsr(saved); }
     } daz;
-#endif
     if (vu.index == 1) {
         g_vu1_program = pc;
         // IMOQ_VU_CAPTURE=file: writes the VU1 state at the start of IMOQ_VU_CAPTURE_COUNT
