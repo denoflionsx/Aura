@@ -139,7 +139,7 @@ end)
 5. **Settings and layouts.** *Built* (`port/host/ui_mods_settings.cpp`); the reference is below.
    The plan for it: the saved table, defaults, the Settings button, moving and resizing a mod's
    windows with the mouse and keeping where they were put.
-6. **A sample HUD mod.** *Built*: `mods/examples/unit-frames` (see below). The plan for it: unit
+6. **A sample HUD mod.** *Built*: `examples/ui-mods/unit-frames` (see below). The plan for it: unit
    frames for Kite, the party and the target, a party list, conditions with timers, an enemy list
    in battle. It doubles as the test of the API.
 7. **Later:** acting through the input layer (targeting, skill bars), and sharing a UI mod with a
@@ -319,7 +319,7 @@ The Mods window lists what each mod hides.
 
 ## The sample: unit-frames (milestone 6)
 
-`mods/examples/unit-frames` is a DelvUI-style HUD made only with the API above. To try it, copy the
+`examples/ui-mods/unit-frames` is a DelvUI-style HUD made only with the API above. To try it, copy the
 folder into the mods folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
 
 - **Kite's frame** and **the target's frame**, side by side under the middle of the picture: name,
