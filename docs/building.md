@@ -3,6 +3,9 @@
 Both targets are 64-bit and built with clang. The recommended setup is WSL (or
 Linux) for building both, then running the Windows `.exe` directly.
 
+How changes are tested (unattended runs, scripted input, frame dumps, making new test routes) is in
+[testing.md](testing.md).
+
 ## Requirements
 
 - CMake 3.24+ and Ninja. On Linux/WSL without root, CMake is pip-installable:

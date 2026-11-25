@@ -1,0 +1,1 @@
+1900:start,2000:cross,2200:cross,2400:cross,2500:up,2560:cross,2700:cross
