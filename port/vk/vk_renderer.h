@@ -1,0 +1,202 @@
+// Native PC Vulkan Renderer: 3D static/skinned, stencil shadows, water refraction,
+// half-res CoC Bokeh DoF, Post-FX, Ambient Mode, Sharp Bilinear present, and ImGui.
+#pragma once
+
+#include "host/settings.h"
+#include "render/interp.h"
+#include "render/scene_capture.h"
+#include "render/scene_ir.h"
+#include "vk/vk_assets.h"
+#include "vk/vk_context.h"
+#include "vk/vk_staging.h"
+#include "vk/vk_swapchain.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+
+struct SDL_Window;
+
+namespace vk {
+
+struct RendererStats {
+    std::string gpu_name;
+    uint32_t render_w = 0, render_h = 0, swap_w = 0, swap_h = 0;
+    int msaa_samples = 1;
+    uint32_t draw_calls = 0, static_draws = 0, skinned_draws = 0, shadow_draws = 0, ui_draws = 0;
+    size_t cached_static_meshes = 0, cached_skinned_meshes = 0, cached_textures = 0;
+    uint64_t tex_vram_bytes = 0;
+    MemoryTelemetry mem;
+};
+
+class Renderer {
+public:
+    Renderer() = default;
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    bool init(SDL_Window* window, uint32_t window_w, uint32_t window_h);
+    void shutdown();
+
+    bool valid() const { return initialized_; }
+    Context& context() { return ctx_; }
+    Swapchain& swapchain() { return swapchain_; }
+    VkDescriptorPool imgui_pool() const { return imgui_pool_; }
+    void on_resize() { swapchain_.mark_dirty(); }
+    void request_screenshot(const std::string& path) { pending_screenshot_ = path; }
+
+    bool render_scene(uint32_t window_w, uint32_t window_h,
+        const render::FramePair& pair, float interp_alpha,
+        bool fixed_aspect, float fixed_aspect_ratio,
+        const std::function<void(VkCommandBuffer)>& draw_imgui);
+
+    // Offscreen deterministic render (works with headless init(nullptr, 0, 0) or windowed).
+    // When out_rgba != nullptr, reads back rendered RGBA8 pixels into *out_rgba.
+    bool render_scene_offscreen(const render::FramePair& pair,
+        std::vector<uint32_t>* out_rgba, int& out_w, int& out_h);
+
+    // Read back the most recently rendered scene_color_1x_ image as RGBA8.
+    bool read_scene_rgba(std::vector<uint32_t>& out_rgba, int& out_w, int& out_h);
+
+    bool present_rgba(const uint32_t* pixels, int width, int height,
+        uint32_t window_w, uint32_t window_h,
+        float content_aspect, bool force_fixed_aspect,
+        const std::function<void(VkCommandBuffer)>& draw_imgui);
+
+    RendererStats stats() const { return stats_; }
+    void picture_rect(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect, float target_aspect, float out_rect[4]) const;
+
+private:
+    enum ShaderId : uint32_t {
+        SH_PRESENT_VS, SH_PRESENT_FS,
+        SH_AMB_VS, SH_AMB_DOWN, SH_AMB_BLUR, SH_AMB_TEMP,
+        SH_MESH_STATIC_VS, SH_MESH_SKINNED_VS, SH_MESH_FS,
+        SH_UI_VS, SH_UI_FS,
+        SH_SHADOW_VOL_VS, SH_SHADOW_VOL_FS, SH_SHADOW_COMP_VS, SH_SHADOW_COMP_FS,
+        SH_DOF_VS, SH_DOF_COC, SH_DOF_BOKEH, SH_DOF_COMP,
+        SH_POST_VS, SH_POST_REFLEX, SH_POST_NOISE, SH_POST_INVERT,
+        SH_COUNT
+    };
+
+    struct RenderTarget {
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation alloc = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        uint32_t width = 0, height = 0;
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+    };
+
+    struct ReadbackBuf {
+        VkBuffer buf = VK_NULL_HANDLE;
+        VmaAllocation alloc = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+        uint32_t w = 0, h = 0;
+        VkFormat fmt = VK_FORMAT_UNDEFINED;
+    };
+
+    bool create_descriptor_layouts_and_pools();
+    bool create_render_passes();
+    bool create_pipelines();
+    bool create_ambient_resources();
+    bool ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBits samples);
+    void destroy_scene_targets();
+    void destroy_target(RenderTarget& rt);
+    bool create_target(RenderTarget& rt, uint32_t w, uint32_t h, VkFormat fmt,
+        VkSampleCountFlagBits samples, VkImageUsageFlags usage, VkImageAspectFlags aspect);
+    bool create_fb(VkRenderPass rp, const VkImageView* views, uint32_t count, uint32_t w, uint32_t h, VkFramebuffer& out);
+    bool create_fs_pipeline(ShaderId vs, ShaderId fs, VkPipelineLayout layout, VkRenderPass rp,
+        uint8_t blend_mode, VkSampleCountFlagBits samples, VkPipeline& out,
+        const VkPipelineDepthStencilStateCreateInfo* ds = nullptr);
+
+    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned);
+    VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write);
+
+    void transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
+        VkImageLayout old_l, VkImageLayout new_l,
+        VkPipelineStageFlags src_s, VkPipelineStageFlags dst_s, VkAccessFlags src_a, VkAccessFlags dst_a);
+    void transition_color(VkCommandBuffer cmd, VkImage img, VkImageLayout old_l, VkImageLayout new_l);
+    void copy_scene_color(VkCommandBuffer cmd);
+    void save_prev_scene_color(VkCommandBuffer cmd);
+
+    VkDescriptorSet alloc_frame_set(uint32_t fi, VkDescriptorSetLayout layout);
+    void bind_textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout pl, VkDescriptorSetLayout layout,
+        uint32_t set_idx, const VkDescriptorImageInfo* infos, uint32_t count);
+    void draw_fullscreen(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb, uint32_t w, uint32_t h,
+        VkPipeline pipe, VkPipelineLayout pl, const void* pc, uint32_t pc_sz, const VkRect2D* scissor = nullptr);
+
+    void record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const render::FramePair& pair,
+        float interp_alpha, const host::RenderSettings& s);
+
+    void compute_render_resolution(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect,
+        const host::RenderSettings& s, uint32_t& out_w, uint32_t& out_h) const;
+    void run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView src_view, const host::RenderSettings& s);
+    void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s);
+    void run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, int ps2_w, int ps2_h);
+    void run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
+        VkImageView src_view, uint32_t src_w, uint32_t src_h,
+        bool fixed_aspect, float target_aspect, const host::RenderSettings& s,
+        const std::function<void(VkCommandBuffer)>& draw_imgui);
+
+    bool create_readback(uint32_t w, uint32_t h, VkFormat fmt, ReadbackBuf& out);
+    bool record_swapchain_readback(VkCommandBuffer cmd, uint32_t image_index, ReadbackBuf& out);
+    void finish_readback(ReadbackBuf& rb, const std::string& path);
+    void save_image_bmp(VkImage img, uint32_t w, uint32_t h, VkImageLayout cur_layout, const std::string& path);
+
+    Context ctx_;
+    Swapchain swapchain_;
+    StagingRing staging_;
+    AssetCache assets_;
+    bool initialized_ = false, headless_ = false;
+    uint64_t frame_counter_ = 0;
+    VkCommandPool off_cmd_pool_ = VK_NULL_HANDLE;
+    VkCommandBuffer off_cmd_ = VK_NULL_HANDLE;
+    VkFence off_fence_ = VK_NULL_HANDLE;
+
+    VkDescriptorPool frame_pools_[kMaxFramesInFlight] {};
+    VkDescriptorPool imgui_pool_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout set_layout_mesh_ubo_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout set_layout_tex_[3] {}; // 1, 2, 3 combined samplers
+
+    VkPipelineLayout pl_mesh_ = VK_NULL_HANDLE, pl_ui_ = VK_NULL_HANDLE;
+    VkPipelineLayout pl_shadow_vol_ = VK_NULL_HANDLE, pl_shadow_comp_ = VK_NULL_HANDLE;
+    VkPipelineLayout pl_dof_ = VK_NULL_HANDLE, pl_post_ = VK_NULL_HANDLE;
+    VkPipelineLayout pl_ambient_ = VK_NULL_HANDLE, pl_present_ = VK_NULL_HANDLE;
+
+    VkShaderModule shaders_[SH_COUNT] {};
+    VkRenderPass rp_scene_clear_ = VK_NULL_HANDLE, rp_scene_load_ = VK_NULL_HANDLE;
+    VkRenderPass rp_post_1x_ = VK_NULL_HANDLE, rp_post_1x_blend_ = VK_NULL_HANDLE;
+
+    uint32_t scene_w_ = 0, scene_h_ = 0;
+    VkSampleCountFlagBits scene_samples_ = VK_SAMPLE_COUNT_1_BIT;
+    RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, prev_scene_color_, scene_depth_, scene_depth_1x_;
+    bool prev_scene_valid_ = false;
+    uint64_t last_saved_frame_id_ = 0;
+    VkImageView scene_depth_only_view_ = VK_NULL_HANDLE;
+    VkFramebuffer fb_scene_ = VK_NULL_HANDLE, fb_scene_1x_ = VK_NULL_HANDLE;
+
+    RenderTarget dof_coc_rt_, dof_bokeh_rt_;
+    VkFramebuffer fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
+
+    static constexpr uint32_t kAmbW = 64, kAmbH = 36;
+    RenderTarget amb_down_rt_, amb_ping_rt_, amb_prev_rt_, amb_curr_rt_;
+    VkFramebuffer fb_amb_down_ = VK_NULL_HANDLE, fb_amb_ping_ = VK_NULL_HANDLE, fb_amb_curr_ = VK_NULL_HANDLE;
+    bool amb_initialized_ = false;
+
+    RenderTarget rgba_up_rt_;
+
+    std::unordered_map<uint32_t, VkPipeline> mesh_pipelines_, ui_pipelines_;
+    VkPipeline pipe_shadow_vol_ = VK_NULL_HANDLE, pipe_shadow_comp_ = VK_NULL_HANDLE, pipe_msaa_restore_ = VK_NULL_HANDLE;
+    VkPipeline pipe_dof_coc_ = VK_NULL_HANDLE, pipe_dof_bokeh_ = VK_NULL_HANDLE, pipe_dof_comp_ = VK_NULL_HANDLE;
+    VkPipeline pipe_post_reflex_[3] {}; // 0=alpha, 1=add, 2=sub
+    VkPipeline pipe_post_noise_ = VK_NULL_HANDLE, pipe_post_invert_ = VK_NULL_HANDLE;
+    VkPipeline pipe_amb_down_ = VK_NULL_HANDLE, pipe_amb_blur_ = VK_NULL_HANDLE, pipe_amb_temp_ = VK_NULL_HANDLE;
+    VkPipeline pipe_present_ = VK_NULL_HANDLE;
+
+    GpuBuffer dummy_ssbo_;
+    std::string pending_screenshot_;
+    RendererStats stats_;
+};
+
+} // namespace vk

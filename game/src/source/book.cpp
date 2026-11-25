@@ -1,4 +1,8 @@
 #include "source/book.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+void PC_RefreshLayerScreens();
+#endif
 #include "source/enetable.h"
 #include "source/entctrl.h"
 #include "source/menu.h"
@@ -4058,6 +4062,10 @@ BOOK* book;
 
 void ccThBookDelete(void*)
 {
+#ifdef PC_PORT
+    PC_SetBookFixedAspect(0);
+    PC_RefreshLayerScreens();
+#endif
     delete book;
     book = 0;
 }
@@ -4155,12 +4163,20 @@ void ccThBook(void* data)
     ccSys->SetClearColor(bgcol & 0xFFFFFF);
     tsm->param[1] = 1;
     ccMenu->StillOn();
+#ifdef PC_PORT
+    PC_SetBookFixedAspect(1);
+    PC_RefreshLayerScreens();
+#endif
     book = new BOOK(tsm->GetParamValue(0));
     ccSeOn(0x62);
     while (!book->exit) {
         tsm->Breath(1);
         BookMain(book);
     }
+#ifdef PC_PORT
+    PC_SetBookFixedAspect(0);
+    PC_RefreshLayerScreens();
+#endif
 
     ccSeOn(0x13);
     tsm->param[1] = 0;

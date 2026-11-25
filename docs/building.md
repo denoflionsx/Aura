@@ -12,11 +12,9 @@ Linux) for building both, then running the Windows `.exe` directly.
   export PATH="$PWD/.venv/bin:$PATH"
   ```
 - clang (Linux build and `tools/gen_sdk_stubs.py`).
-- For Windows: llvm-mingw. `tools/fetch_toolchain.sh` installs it into `tools/toolchain/`.
-- For the game build: miniz (zip archives, deflate, PNG). `tools/fetch_deps.sh` puts it in
-  `third_party/miniz/`; configuring the game without it stops with that hint.
-- SDL3 is downloaded and built statically by CMake unless `find_package(SDL3)`
-  finds an install. A windowed Linux build also needs the X11/Wayland
+- For Windows: native Windows Clang targeting the MSVC ABI (standalone LLVM such as `F:\llvm` or `C:\Program Files\LLVM`, or Visual Studio's bundled **C++ Clang Compiler for Windows** component), or `llvm-mingw` (`tools/fetch_toolchain.sh` installs it into `tools/toolchain/`).
+- Third-party libraries (SDL3, Dear ImGui, Vulkan-Headers, volk, VulkanMemoryAllocator, miniz) are tracked as git submodules under `third_party/` and built/linked statically by CMake (`git submodule update --init` after cloning).
+- SDL3 is built statically from `third_party/SDL` (falling back to `find_package(SDL3)` / `FetchContent` if submodules are not initialized). A windowed Linux build also needs the X11/Wayland
   development packages SDL looks for (`libx11-dev libxext-dev libwayland-dev
   libxkbcommon-dev`, ...); without them use the `linux-headless` preset. For sound, the audio
   ones (`libpulse-dev` for PulseAudio, which WSL's sound goes through, `libpipewire-0.3-dev`,
@@ -36,14 +34,18 @@ The presets build the port's self test. The game is the same preset with `-DIMOQ
 in its own build directory:
 
 ```sh
-cmake --preset windows -B build/windows-game -DIMOQ_BUILD_GAME=ON
-cmake --build build/windows-game
+cmake --preset windows-clang -B build/windows-clang-game -DIMOQ_BUILD_GAME=ON
+cmake --build build/windows-clang-game
 ```
 
 | Preset | Output |
 | --- | --- |
-| `windows` | `build/windows/imoq.exe`, one static exe (SDL3 included) |
-| `windows-headless` | Windows exe without a window, for automated runs |
+| `windows-clang` | `build/windows-clang/imoq.exe`, native Windows Clang (MSVC ABI, static CRT + static SDL3/ImGui/miniz) |
+| `windows-clang-headless` | Native Windows Clang exe without a window; `ctest --preset windows-clang-headless` runs the self test |
+| `windows-clang-vs` | Same as `windows-clang`, preferring Visual Studio's bundled Clang/LLVM (`VC/Tools/Llvm/x64/bin`) |
+| `windows-clang-vs-headless` | Visual Studio Clang exe without a window; `ctest --preset windows-clang-vs-headless` |
+| `windows` | `build/windows/imoq.exe`, one static exe via `llvm-mingw` (cross from Linux/WSL or native) |
+| `windows-headless` | `llvm-mingw` Windows exe without a window, for automated runs |
 | `linux` | `build/linux/imoq` with SDL3 |
 | `linux-headless` | Linux binary without a window; `ctest` runs the self test |
 | `linux-arm64` | `build/linux-arm64/imoq` for 64-bit ARM Linux (cross-compiled; see below) |
@@ -72,9 +74,11 @@ native executors don't cover run interpreted. The device needs SDL's usual runti
 (X11 or Wayland, and ALSA, PulseAudio or PipeWire), which a desktop has; the GPU renderer
 (`--gs-backend gpu`) needs a Vulkan driver.
 
-Building natively on Windows also works with llvm-mingw on `PATH` (or
-`LLVM_MINGW_ROOT` set) plus CMake and Ninja. The LLVM release installer's
-clang targets MSVC and needs Visual Studio's libraries, so it is not used.
+Building natively on Windows works directly with native Windows Clang (`cmake/toolchains/windows-clang.cmake`)
+using either a standalone LLVM install (e.g. `F:\llvm`, `C:\Program Files\LLVM`, or `-DLLVM_ROOT=<path>`)
+or Visual Studio's bundled Clang/LLVM (`--preset windows-clang-vs`), plus Visual Studio's MSVC STL/Windows SDK,
+CMake, Ninja, and `slangc` (from the Vulkan SDK). It also still works with `llvm-mingw` on `PATH` (or
+`LLVM_MINGW_ROOT` set) via the `windows` / `windows-headless` presets.
 
 ## Options
 

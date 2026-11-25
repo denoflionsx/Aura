@@ -4,6 +4,9 @@
 #include "source/world_man.h"
 #include "system/libcc3d.h"
 #include "system/sysmem.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+#endif
 
 // FAKEMATCH
 static double DroppedDouble(double a, double b)
@@ -174,6 +177,9 @@ void FIELD::SetSmallMESH(int x, int y, ccModel* model)
     normalData = mat->normalData;
     colorData = mat->colorData;
     SetMeshHeight(this, model, vertexData, colorData, x, y);
+#ifdef PC_PORT
+    PC_VkInvalidateMesh(mat);
+#endif
 }
 
 void FIELD::SetObjectPosition2(unsigned int x, unsigned int y, int w, int h, ccClump* clump, int flatflag, float z)

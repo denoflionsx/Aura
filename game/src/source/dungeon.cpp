@@ -6644,6 +6644,9 @@ DUNGEON::~DUNGEON()
     delete map2;
     delete map3;
     delete worldman->mapLayer;
+#ifdef PC_PORT
+    worldman->mapLayer = 0;
+#endif
     for (i = 0; i < 10; i++) {
         delete object[i];
         delete anmobj[i];

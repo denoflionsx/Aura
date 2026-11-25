@@ -1,110 +1,150 @@
-// The HUD scale option (--hud-scale S, IMOQ_HUD_SCALE): the field's map and the party's panels
-// drawn smaller (S from 0.4 to 1), so they take less of the screen.
-//
-// The map is a panel of its own (worldman->mapLayer: a view with its own clip rectangle, in the
-// top right corner): its frame and 2D transform shrink toward that corner (sysview.cpp: SetFrame,
-// SetLayerScreen ask PC_HudViewScale). What the game draws over it from the full-screen layers
-// (the towns' shop icons, in the font layer) and the party's panels (the menu layer, along the
-// bottom) share those layers with everything else, so while they are drawn (PC_HudBegin,
-// PC_HudEnd around them) every full-screen view's 2D transform shrinks toward their anchor: the
-// map's corner, or the screen's bottom left. In widescreen, where the game's 2D is compressed into
-// the middle, both go to the screen's own corners. Sprites take their screen position from it
-// as they are made (sprite.cpp: MakePacket), so only what is drawn in between is scaled.
-//
-// The scale can change while the game runs (the overlay's ` menu: imoq_set_hud_scale): the new
-// one is taken up at the next HUD drawing, and the map's view is framed again with it.
+// HUD layout, widescreen edge-anchoring (even at 100% scale), and live drag-and-drop
+// repositioning/resizing for Minimap & Party Panels.
 #include "portability.h"
 #include "system/system.h"
 #include "system/sysview.h"
 #include "source/mother.h"
+#include "source/party.h"
 #include "source/world_man.h"
 #include "system/syslayer.h"
-#include "string.h"
-#include "stdlib.h"
 
-extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp
-extern "C" float imoq_hud_scale(void);        // ... the option, as the overlay may have changed it
+extern "C" float PC_Widescreen2DScale(void);
+extern "C" void imoq_hud_widget_layout(int part, float* out_dx, float* out_dy, float* out_scale, int* out_anchor_edges);
+extern "C" void imoq_hud_publish_map(int active, float x, float y, float w, float h);
+extern "C" void imoq_hud_publish_party(int count);
+extern "C" unsigned long long imoq_settings_generation(void);
 
 namespace {
 
-float g_scale = -1.0f; // the scale drawn with (views framed with it)
-
-float scale()
-{
-    if (g_scale < 0.0f) {
-        g_scale = imoq_hud_scale();
-    }
-    return g_scale;
-}
+unsigned long long g_last_gen = 0;
 
 ccView* map_view()
 {
     return worldman && worldman->mapLayer ? worldman->mapLayer->view : 0;
 }
 
-// A new scale from the overlay: drawn with from now on; the map's view framed again with it
-// (sysview.cpp: SetFrame scales its clip rectangle, from the frame it keeps unscaled).
-void take_new_scale()
+int active_party_count()
 {
-    float want = imoq_hud_scale();
-    if (g_scale >= 0.0f && want == g_scale) {
+    int n = 1;
+    for (int i = 0; i < 3; i++) {
+        if (ccPartyManager.memberChar[i]) {
+            n = i + 1;
+        }
+    }
+    return n;
+}
+
+void sync_map_view()
+{
+    ccView* m = map_view();
+    if (m) {
+        imoq_hud_publish_map(1, m->x, m->y, m->w, m->h);
+    }
+    else {
+        imoq_hud_publish_map(0, 340.0f, 36.0f, 160.0f, 160.0f);
+    }
+    unsigned long long gen = imoq_settings_generation();
+    if (gen == g_last_gen) {
         return;
     }
-    g_scale = want;
-    if (ccView* m = map_view()) {
+    g_last_gen = gen;
+    if (m) {
         m->SetFrame(m->x, m->y, m->w, m->h, m->cx, m->cy, m->ax, m->ay);
     }
 }
 
 const int kViews = 64;
 ccView* g_view[kViews];
-float g_saved[kViews][4]; // layer_screen [0][0], [1][1], [3][0], [3][1]
+float g_saved[kViews][4];
 int g_n;
 
 } // namespace
 
-// sysview.cpp (SetFrame, SetLayerScreen): the scale of a HUD panel view (the map), else 1.
-float PC_HudViewScale(ccView* v)
+// sysview.cpp (SetFrame, SetLayerScreen): returns 1 if `v` is the minimap HUD view.
+int PC_HudViewLayout(ccView* v, float* out_dx, float* out_dy, float* out_scale, int* out_anchor)
 {
-    float s = scale();
-    return s != 1.0f && v && v == map_view() ? s : 1.0f;
+    if (!v || v != map_view()) {
+        return 0;
+    }
+    imoq_hud_publish_map(1, v->x, v->y, v->w, v->h);
+    imoq_hud_widget_layout(1, out_dx, out_dy, out_scale, out_anchor);
+    return 1;
 }
 
-// Around HUD drawing in the full-screen layers: part 1 over the map (toward its top right
-// corner), 2 the party's panels (toward the bottom centre).
+// Around HUD drawing in the full-screen layers: part 1 = icons over the minimap, part 2 = party panels.
 void PC_HudBegin(int part)
 {
     g_n = 0;
-    take_new_scale();
-    float s = scale();
-    if (s == 1.0f || !ccView::root) {
+    sync_map_view();
+    if (!ccView::root) {
         return;
     }
-    float sw = (float)(unsigned int)ccSys->screenW, sh = (float)(unsigned int)ccSys->screenH;
-    // The anchor (pixels) as the game places it (compressed by widescreen), and where it goes:
-    // the map's top right corner (the map, sysview.cpp, moved it to the screen's), or the
-    // party's panels' bottom left (the screen's).
-    float mid = sw / 2.0f, wide = PC_Widescreen2DScale();
-    float fx, tx, ay;
+    int pcount = 1;
+    if (part == 2) {
+        pcount = active_party_count();
+        imoq_hud_publish_party(pcount);
+    }
+    float dx = 0.0f, dy = 0.0f, s = 1.0f;
+    int anchor = 1;
+    imoq_hud_widget_layout(part, &dx, &dy, &s, &anchor);
+    float wide = PC_Widescreen2DScale();
+
+    // Only skip if 100% scale, no drag offset, and not anchoring to widescreen edges.
+    if (s == 1.0f && dx == 0.0f && dy == 0.0f && (!anchor || wide == 1.0f)) {
+        return;
+    }
+
+    float sw = (float)(unsigned int)ccSys->screenW;
+    float sh = (float)(unsigned int)ccSys->screenH;
+    float mid = sw / 2.0f;
+    float fx, tx, fy, ay;
     ccView* map = map_view();
+
     if (part == 1) {
         if (!map) {
             return;
         }
+        float orig_right = (map->x + map->w) * sw / 512.0f;
+        float orig_y = map->y * sh / 384.0f;
+        fx = (wide != 1.0f) ? (mid + (orig_right - mid) * wide) : orig_right;
         tx = (float)(map->scissor.SCAX1 + 1);
-        fx = mid + (tx - mid) * wide;
+        fy = orig_y;
         ay = (float)map->scissor.SCAY0;
     }
     else {
-        fx = mid - mid * wide;
-        tx = 0.0f;
-        ay = sh;
+        float panel_w_norm = (float)pcount * 170.0f / 512.0f;
+        if (panel_w_norm > 1.0f) {
+            panel_w_norm = 1.0f;
+        }
+        float cur_w = panel_w_norm * wide * s;
+        float cur_h = (96.0f / 448.0f) * s;
+        float base_x0 = (anchor && wide != 1.0f) ? 0.0f : (0.5f - 0.5f * wide);
+        float base_y0 = 1.0f - cur_h;
+        float x0 = base_x0 + dx;
+        float y0 = base_y0 + dy;
+        float max_x0 = (1.0f > cur_w) ? (1.0f - cur_w) : 0.0f;
+        float max_y0 = (1.0f > cur_h) ? (1.0f - cur_h) : 0.0f;
+        if (x0 < 0.0f) x0 = 0.0f;
+        if (x0 > max_x0) x0 = max_x0;
+        if (y0 < 0.0f) y0 = 0.0f;
+        if (y0 > max_y0) y0 = max_y0;
+
+        fx = (wide != 1.0f) ? (mid - mid * wide) : 0.0f;
+        tx = x0 * sw;
+        fy = sh;
+        ay = (y0 + cur_h) * sh;
     }
-    float half = 2048.0f - sw / 2.0f;
-    float from16 = (half + fx) * 16.0f, to16 = (half + tx) * 16.0f, ay16 = (2048.0f - sh / 2.0f + ay) * 16.0f;
+
+    float half_x = 2048.0f - sw / 2.0f;
+    float half_y = 2048.0f - sh / 2.0f;
+    float from16 = (half_x + fx) * 16.0f;
+    float to16 = (half_x + tx) * 16.0f;
+    float from_y16 = (half_y + fy) * 16.0f;
+    float to_y16 = (half_y + ay) * 16.0f;
+
     for (ccView* v = ccView::root; v && g_n < kViews; v = v->next) {
         if (v == map) {
-            continue; // scaled already
+            continue;
         }
         g_view[g_n] = v;
         g_saved[g_n][0] = v->layer_screen[0][0];
@@ -115,7 +155,7 @@ void PC_HudBegin(int part)
         v->layer_screen[0][0] *= s;
         v->layer_screen[1][1] *= s;
         v->layer_screen[3][0] = to16 + (v->layer_screen[3][0] - from16) * s;
-        v->layer_screen[3][1] = ay16 + (v->layer_screen[3][1] - ay16) * s;
+        v->layer_screen[3][1] = to_y16 + (v->layer_screen[3][1] - from_y16) * s;
     }
 }
 

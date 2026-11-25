@@ -29,6 +29,10 @@ void present(const uint32_t* pixels, int width, int height);
 // way or no frame is composed yet: the caller reads pixels (gs::read_display) instead.
 bool present_display();
 
+// Deterministic mode (--deterministic): render the active Vulkan scene synchronously and dump
+// frame<N>.ppm when IMOQ_DUMP_FRAME matches. Returns false to fall back to gs::read_display.
+bool present_deterministic();
+
 // Waits until `deadline` (the next field), presenting again at the display's refresh meanwhile when
 // interpolated frames are drawn for a display faster than 60 Hz (milestone 4); else just waits.
 void present_until(std::chrono::steady_clock::time_point deadline);

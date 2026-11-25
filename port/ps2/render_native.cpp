@@ -5,6 +5,7 @@
 #include "pc_render.h"
 
 #include "ps2/gs.h"
+#include "render/scene_capture.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/vif.h"
@@ -3442,7 +3443,7 @@ void gs_upload_by_identity(const void* key, const void* data, unsigned int qwc, 
 extern "C" void PC_RenderTexUpload(void* p)
 {
     const PcTexUpload& u = *static_cast<const PcTexUpload*>(p);
-    if (!gs::identity_uploads()) {
+    if (render::vk_active() || !gs::identity_uploads()) {
         alignas(16) uint64_t head[12] = {
             4ull | 1ull << 15 | 1ull << 60, 0xE, // GIF tag: 4 A+D, EOP
             u.bitbltbuf, 0x50,                     // BITBLTBUF

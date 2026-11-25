@@ -1,12 +1,20 @@
 // Headless backend: no window, no input. Can dump frames and audio for automated checks.
 #include "host/host.h"
 
+#include "host/settings.h"
 #include "ps2/audio.h"
+#include "ps2/ps2_log.h"
+#include "render/scene_capture.h"
+#ifdef IMOQ_VULKAN
+#include "vk/vk_renderer.h"
+#endif
 
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -16,27 +24,31 @@ namespace host {
 namespace {
 
 int g_frame;
+#ifdef IMOQ_VULKAN
+std::unique_ptr<vk::Renderer> g_vk;
 
-// Writes frame N as a binary PPM when IMOQ_DUMP_FRAME=N is set; IMOQ_DUMP_EVERY=K
-// also writes every K-th frame after N.
-void maybe_dump(const uint32_t* pixels, int width, int height)
+bool want_vulkan_backend()
+{
+    const char* env = std::getenv("IMOQ_GS_BACKEND");
+    return env && (std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "gpu") == 0);
+}
+#endif
+
+bool dump_due(int frame)
 {
     const char* want = std::getenv("IMOQ_DUMP_FRAME");
-    if (!want) {
-        return;
-    }
+    if (!want) return false;
     int first = std::atoi(want);
     const char* every_env = std::getenv("IMOQ_DUMP_EVERY");
     int every = every_env ? std::atoi(every_env) : 0;
-    bool hit = g_frame == first || (every > 0 && g_frame > first && (g_frame - first) % every == 0);
-    if (!hit) {
-        return;
-    }
-    std::string path = "frame" + std::to_string(g_frame) + ".ppm";
+    return frame == first || (every > 0 && frame > first && (frame - first) % every == 0);
+}
+
+void write_ppm(int frame, const uint32_t* pixels, int width, int height)
+{
+    std::string path = "frame" + std::to_string(frame) + ".ppm";
     std::FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) {
-        return;
-    }
+    if (!f) return;
     std::fprintf(f, "P6\n%d %d\n255\n", width, height);
     for (int i = 0; i < width * height; i++) {
         uint32_t p = pixels[i];
@@ -45,6 +57,13 @@ void maybe_dump(const uint32_t* pixels, int width, int height)
     }
     std::fclose(f);
     std::fprintf(stderr, "[host] wrote %s\n", path.c_str());
+}
+
+// Writes frame N as a binary PPM when IMOQ_DUMP_FRAME=N is set; IMOQ_DUMP_EVERY=K
+// also writes every K-th frame after N.
+void maybe_dump(const uint32_t* pixels, int width, int height)
+{
+    if (dump_due(g_frame)) write_ppm(g_frame, pixels, width, height);
 }
 
 // IMOQ_AUDIO_DUMP=file.wav: pulls the sound mix in real time, as a device would, into a WAV.
@@ -101,6 +120,20 @@ void audio_dump()
 
 bool init(const Options&)
 {
+    settings::load();
+#ifdef IMOQ_VULKAN
+    if (want_vulkan_backend()) {
+        g_vk = std::make_unique<vk::Renderer>();
+        if (g_vk->init(nullptr, 0, 0)) {
+            render::set_vk_active(true);
+            ps2_log("[host] headless rendering through Native Vulkan Renderer");
+        } else {
+            ps2_log("[host] headless Vulkan init failed; falling back to software GS");
+            g_vk.reset();
+            render::set_vk_active(false);
+        }
+    }
+#endif
     if (const char* path = std::getenv("IMOQ_AUDIO_DUMP")) {
         g_wav = std::fopen(path, "wb");
         if (g_wav) {
@@ -114,6 +147,13 @@ bool init(const Options&)
 
 void shutdown()
 {
+#ifdef IMOQ_VULKAN
+    if (g_vk) {
+        render::set_vk_active(false);
+        g_vk->shutdown();
+        g_vk.reset();
+    }
+#endif
     if (g_wav) {
         g_audio_stop = true;
         g_audio_thread.join();
@@ -154,7 +194,40 @@ void set_title(const std::string&)
 
 bool present_display()
 {
+#ifdef IMOQ_VULKAN
+    if (g_vk && g_vk->valid()) return present_deterministic();
+#endif
     return false; // (frames are read as pixels: the dumps)
+}
+
+bool present_deterministic()
+{
+#ifdef IMOQ_VULKAN
+    if (!g_vk || !g_vk->valid()) return false;
+    render::FramePair pair = render::acquire_frame_pair();
+    if (!pair.curr) {
+        if (dump_due(g_frame)) {
+            static const std::vector<uint32_t> black(640 * 448, 0xFF000000u);
+            write_ppm(g_frame, black.data(), 640, 448);
+        }
+        g_frame++;
+        return true;
+    }
+    bool need_dump = dump_due(g_frame);
+    static uint64_t last_id = 0;
+    if (pair.curr->frame_id != last_id || need_dump) {
+        std::vector<uint32_t> rgba;
+        int w = 0, h = 0;
+        if (g_vk->render_scene_offscreen(pair, need_dump ? &rgba : nullptr, w, h)) {
+            last_id = pair.curr->frame_id;
+            if (need_dump && !rgba.empty()) write_ppm(g_frame, rgba.data(), w, h);
+        }
+    }
+    g_frame++;
+    return true;
+#else
+    return false;
+#endif
 }
 
 void present_until(std::chrono::steady_clock::time_point deadline)
@@ -169,7 +242,11 @@ bool picture_point(float, float, float*, float*)
 
 const char* name()
 {
+#ifdef IMOQ_VULKAN
+    return (g_vk && g_vk->valid()) ? "headless+vulkan" : "headless";
+#else
     return "headless";
+#endif
 }
 
 } // namespace host

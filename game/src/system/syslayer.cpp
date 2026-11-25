@@ -8,6 +8,36 @@
 #include "stdlib.h"
 #include "source/menuwin.h"
 #include "source/vector.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+extern "C" unsigned int g_pc_vk_water_tbp;
+extern "C" unsigned int g_pc_vk_water_frame;
+extern "C" const void* g_pc_vk_water_tex_chunk;
+unsigned int g_pc_vk_water_tbp = 0;
+unsigned int g_pc_vk_water_frame = 0;
+const void* g_pc_vk_water_tex_chunk = 0;
+struct PcVkPostFxPacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcVkPostFx fx;
+};
+static void PC_EmitVkPostFx(ccLayer* layer, const PcVkPostFx& fx)
+{
+    PcVkPostFxPacket* pk = (PcVkPostFxPacket*)layer->packetCtrl.GetWork(sizeof(PcVkPostFxPacket));
+    if (!pk) {
+        return;
+    }
+    *(u_long128*)&pk->tag = 0;
+    pk->tag.id = 0x20;
+    pk->tag.qwc = 1;
+    pk->tag.p[0] = 0;
+    pk->tag.p[1] = 0x0F000000;
+    pk->call[0] = (void*)PC_VkExecPostFx;
+    pk->call[1] = &pk->fx;
+    pk->fx = fx;
+    AddPacketFront(&layer->packetCtrl, &pk->tag, &pk->tag);
+}
+#endif
 
 extern const ulong alphaBlendTbl[9];
 
@@ -204,6 +234,35 @@ void ccRasterNoize::SetNoize(int max)
 
 void ccRasterNoize::MakePacket()
 {
+#ifdef PC_PORT
+    if (PC_VkActive()) {
+        int vy0 = layer->view->scissor.SCAY0;
+        int vy1 = layer->view->scissor.SCAY1 + 1;
+        int by0 = vy0 + y;
+        int by1 = by0 + h;
+        if (by0 < vy0) by0 = vy0;
+        if (by1 > vy1) by1 = vy1;
+        if (by1 <= by0) return;
+
+        int maxAmp = 0;
+        for (int i = 0; i < h && i < 32; i++) {
+            int a = ampli[i] < 0 ? -ampli[i] : ampli[i];
+            if (a > maxAmp) maxAmp = a;
+        }
+
+        PcVkPostFx fx = {};
+        fx.kind = PC_VK_POSTFX_NOISE;
+        fx.color = 0x80808080u;
+        fx.ox = (float)maxAmp / (16.0f * 512.0f);
+        fx.oy = (float)(y * 17 + h);
+        fx.scissor[0] = layer->view->scissor.SCAX0;
+        fx.scissor[1] = (unsigned int)by0;
+        fx.scissor[2] = layer->view->scissor.SCAX1 + 1;
+        fx.scissor[3] = (unsigned int)by1;
+        PC_EmitVkPostFx(layer, fx);
+        return;
+    }
+#endif
     struct packet_line0 {
         sceGsUv uv0;
         ulong uv0Adrs;
@@ -306,6 +365,19 @@ void ccBufferReverce::Init()
 
 void ccBufferReverce::MakePacket()
 {
+#ifdef PC_PORT
+    if (PC_VkActive()) {
+        PcVkPostFx fx = {};
+        fx.kind = PC_VK_POSTFX_INVERT;
+        fx.color = 0x80FFFFFFu;
+        fx.scissor[0] = ccLayer::active->view->scissor.SCAX0;
+        fx.scissor[1] = ccLayer::active->view->scissor.SCAY0;
+        fx.scissor[2] = ccLayer::active->view->scissor.SCAX1 + 1;
+        fx.scissor[3] = ccLayer::active->view->scissor.SCAY1 + 1;
+        PC_EmitVkPostFx(ccLayer::active, fx);
+        return;
+    }
+#endif
     struct packet_g0 {
         sceGsZbuf zbuf;
         ulong zbufAdrs;
@@ -494,6 +566,39 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
     ccView* view;
 
     view = layer->view;
+#ifdef PC_PORT
+    if (PC_VkActive()) {
+        PcVkPostFx fx = {};
+        fx.blendType = blend;
+        fx.page = page;
+        fx.color = color;
+        fx.zPos = z;
+        fx.cx = cx;
+        fx.cy = cy;
+        fx.sx = sx;
+        fx.sy = sy;
+        fx.ox = ox;
+        fx.oy = oy;
+        fx.roll = roll;
+        {
+            ccView* pview = (view->view_screen[3][2] != 0.0f) ? view : sysLayer.view;
+            fx.projA = pview->view_screen[2][2] / 268435456.0f;
+            fx.projB = pview->view_screen[3][2] / 268435456.0f;
+        }
+        fx.scissor[0] = view->scissor.SCAX0;
+        fx.scissor[1] = view->scissor.SCAY0;
+        fx.scissor[2] = view->scissor.SCAX1 + 1;
+        fx.scissor[3] = view->scissor.SCAY1 + 1;
+        if (texuse || z > 1.0f) {
+            fx.kind = PC_VK_POSTFX_DOF;
+        }
+        else {
+            fx.kind = PC_VK_POSTFX_REFLEX;
+        }
+        PC_EmitVkPostFx(layer, fx);
+        return;
+    }
+#endif
     if (texuse) {
         bsPacket1* pk1;
         ccBufferSamplingPacket1* bs1;
@@ -1095,6 +1200,19 @@ static inline ulong Tex0Of(ccTexChunk* tc)
 
 void ccLayer::MakePacketDrawBuffTrans(ccTexChunk* texChunk)
 {
+#ifdef PC_PORT
+    if (PC_VkActive()) {
+        if (texChunk) {
+            g_pc_vk_water_tbp = (unsigned int)(Tex0Of(texChunk) & 0x3FFF);
+            g_pc_vk_water_tex_chunk = texChunk;
+            g_pc_vk_water_frame = ccSys->count;
+        }
+        PcVkPostFx fx = {};
+        fx.kind = PC_VK_POSTFX_SCENE_COPY;
+        PC_EmitVkPostFx(this, fx);
+        return;
+    }
+#endif
     BuffTransPacket* pk;
     sceGsTex0 tex0;
     int wpos[4];

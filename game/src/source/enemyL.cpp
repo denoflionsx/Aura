@@ -14,6 +14,9 @@
 #include "system/system.h"
 #include "source/common.h"
 #include "source/vector.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+#endif
 
 extern const ulong alphaBlendTbl[];
 
@@ -1085,6 +1088,9 @@ void ccEnemyL::animTexture()
         stData[i].s = lf;
 #endif
     }
+#ifdef PC_PORT
+    PC_VkMarkDynamicMmat(lmat);
+#endif
 
     switch (actNum) {
     case 6:
@@ -1101,6 +1107,9 @@ void ccEnemyL::animTexture()
 
             stData[i].s = lf;
         }
+#ifdef PC_PORT
+        PC_VkMarkDynamicMmat(lmat);
+#endif
         break;
     }
 }

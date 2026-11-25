@@ -3,6 +3,7 @@
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "render/scene_capture.h"
 
 #include <atomic>
 #include <algorithm>
@@ -20,7 +21,7 @@
 namespace gs::gpu {
 bool init()
 {
-    if (const char* e = std::getenv("IMOQ_GS_BACKEND"); e && std::strcmp(e, "gpu") == 0) {
+    if (const char* e = std::getenv("IMOQ_GS_BACKEND"); !render::vk_active() && e && std::strcmp(e, "gpu") == 0) {
         ps2_log("[gpu] this build has no GPU renderer (configure with glslangValidator installed)");
     }
     return false;

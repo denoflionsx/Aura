@@ -7,6 +7,9 @@
 #include "system/libccs.h"
 #include "system/syslayer.h"
 #include "system/system.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+#endif
 
 // FAKEMATCH
 static double DroppedDouble(double a, double b)
@@ -210,6 +213,9 @@ void FIELD_MESH::SetMESH2(int x, int y, int, int)
     model->bbox->center[2] = (minz + maxz) / 2.0f;
     model->bbox->vertex[0][2] = minz;
     model->bbox->vertex[1][2] = maxz;
+#ifdef PC_PORT
+    PC_VkInvalidateMesh(mat);
+#endif
 }
 
 #pragma optimization_level reset

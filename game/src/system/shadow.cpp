@@ -871,6 +871,21 @@ int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* re
     return 0;
 }
 
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+extern void* g_pc_vk_cur_obj;
+struct PcVkShadowPacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcVkShadowVolume vol;
+};
+struct PcVkShadowEndPacket {
+    sceDmaTag tag;
+    void* call[2];
+    PcVkPostFx fx;
+};
+#endif
+
 void ccShadowModel::Draw(ccDrawModelParam* param)
 {
     int alpha;
@@ -939,6 +954,48 @@ void ccShadowModel::Draw(ccDrawModelParam* param)
     sceVu0ScaleVector(s->bbox[2], s->ln, ccDrawEnv::active->shadowLength);
     bf = _ccCheckBoundingBoxEx(s->bbox, view, s->ls, (spointer)mc0_CheckBoundingBoxShadow >> 3);
     if (bf) {
+#ifdef PC_PORT
+        if (PC_VkActive()) {
+            layer = &shd->layer;
+            PcVkShadowPacket* vpk = (PcVkShadowPacket*)layer->packetCtrl.GetWork(sizeof(PcVkShadowPacket));
+            if (vpk) {
+                *(u_long128*)&vpk->tag = 0;
+                vpk->tag.id = 0x20;
+                vpk->tag.qwc = 1;
+                vpk->tag.p[0] = 0;
+                vpk->tag.p[1] = 0x0F000000;
+                vpk->call[0] = (void*)PC_VkExecShadowVolume;
+                vpk->call[1] = &vpk->vol;
+                vpk->vol.instanceId = (unsigned long long)(upointer)(g_pc_vk_cur_obj ? g_pc_vk_cur_obj : (void*)this);
+                vpk->vol.cameraId = (unsigned long long)(upointer)view;
+                vpk->vol.meshKey = (unsigned long long)(upointer)mmat->csBoneData;
+                sceVu0CopyMatrix(vpk->vol.localWorld, *param->local_world);
+                sceVu0CopyMatrix(vpk->vol.worldView, view->world_view);
+                sceVu0CopyMatrix(vpk->vol.viewScreen, view->view_screen);
+                sceVu0CopyVector(vpk->vol.lightNormal, s->ln);
+                sceVu0CopyVector(vpk->vol.shadowVector, s->sv);
+                vpk->vol.vertexScale = vertexScale;
+                vpk->vol.shadowType = shd->type;
+                {
+                    int combinedAlpha = (alpha * (int)shd->alpha) >> 6;
+                    if (combinedAlpha > 255) {
+                        combinedAlpha = 255;
+                    }
+                    vpk->vol.shadowAlpha = combinedAlpha;
+                }
+                vpk->vol.normalCount = mmat->dmaTagSize;
+                vpk->vol.csBoneData = mmat->csBoneData;
+                vpk->vol.csBoneSize = mmat->csBoneSize;
+                vpk->vol.scissor[0] = view->scissor.SCAX0;
+                vpk->vol.scissor[1] = view->scissor.SCAY0;
+                vpk->vol.scissor[2] = view->scissor.SCAX1 + 1;
+                vpk->vol.scissor[3] = view->scissor.SCAY1 + 1;
+                shd->AddPacket(alpha, &vpk->tag, &vpk->tag);
+            }
+            ccSys->spadAdrs = (upointer)s;
+            return;
+        }
+#endif
         sceVu0UnitMatrix(s->m0);
         s->m0[0][0] = s->m0[1][1] = s->m0[2][2] = vertexScale;
         sceVu0MulMatrix(s->ls, s->ls, s->m0);
@@ -1395,6 +1452,41 @@ void ccShadowPacket::SetShadowPacket()
     if (!plistRoot) {
         return;
     }
+
+#ifdef PC_PORT
+    if (PC_VkActive()) {
+        PcVkShadowEndPacket* epk = (PcVkShadowEndPacket*)layer.packetCtrl.GetWork(sizeof(PcVkShadowEndPacket));
+        if (epk) {
+            *(u_long128*)&epk->tag = 0;
+            epk->tag.id = 0x20;
+            epk->tag.qwc = 1;
+            epk->tag.p[0] = 0;
+            epk->tag.p[1] = 0x0F000000;
+            epk->call[0] = (void*)PC_VkExecPostFx;
+            epk->call[1] = &epk->fx;
+            {
+                PcVkPostFx zeroFx = {};
+                epk->fx = zeroFx;
+            }
+            epk->fx.kind = PC_VK_POSTFX_SHADOW_END;
+            epk->fx.blendType = 0;
+            epk->fx.color = (unsigned int)alpha;
+            if (layer.view) {
+                epk->fx.scissor[0] = layer.view->scissor.SCAX0;
+                epk->fx.scissor[1] = layer.view->scissor.SCAY0;
+                epk->fx.scissor[2] = layer.view->scissor.SCAX1 + 1;
+                epk->fx.scissor[3] = layer.view->scissor.SCAY1 + 1;
+            }
+            AddPacketFront(&layer.packetCtrl, &epk->tag, &epk->tag);
+        }
+        for (pl = plistRoot; pl; pl = pl->next) {
+            AddPacketFront(&layer.packetCtrl, pl->tags, pl->tage);
+        }
+        plistRoot = 0;
+        plistNum = 0;
+        return;
+    }
+#endif
 
     s = (Spad01*)ccSpadAlloc(sizeof(Spad01));
     if (type == 2 || type == 3) {

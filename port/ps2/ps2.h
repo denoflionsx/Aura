@@ -41,14 +41,18 @@ double dma_wait_ms();
 // the bytes copied (0: the channel is stopped or has nothing more).
 size_t ipu_dma_pull(uint8_t* dst, size_t max);
 
-// Widescreen (--widescreen): the game renders a wider view and the host presents 16:9, except
-// while a movie plays (movie_active; libmpeg counts sceMpegCreate/sceMpegDelete).
+// Widescreen / free-aspect display options: enabled by default (host/settings.h).
 bool widescreen();
 void movie_playing(bool on);
 bool movie_active();
-// Whether to present 16:9 now: the option is on and neither a movie nor a 2D screen (title,
-// desktop) is showing.
+// Whether the active screen expands beyond 4:3 right now (false for TOPPAGE, DESKTOP, movies,
+// Book of Ryu, Staff Roll; true for 3D gameplay, menus, cutscenes, and SimplePlayStream).
 bool widescreen_now();
+// True when the active game screen requires fixed 4:3 framing (shows Ambient Mode or black bars).
+bool fixed_aspect_now();
+// Live window aspect ratio updated by host_sdl on resize (drives Free Aspect mode).
+void set_window_aspect(float aspect);
+float active_aspect();
 
 // Local co-op (--coop, IMOQ_COOP): the host feeds pad port 2 from a second gamepad (or the
 // only gamepad, leaving the keyboard to port 1), and that pad drives a party member.

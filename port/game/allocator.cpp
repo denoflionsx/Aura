@@ -87,7 +87,9 @@ void* operator new(std::size_t size) IMOQ_NEW_THROW
         // As on the PS2: the game heap's own result, including its failure handling.
         return ccGameOperatorNew(size);
     }
-    void* p = std::malloc(size ? size : 1);
+    // Pre-main static initializers (e.g. `new WORLD_MAN`) expect PS2's zero-filled RAM.
+    std::size_t n = size ? size : 1;
+    void* p = imoq_ee_ram() ? std::malloc(n) : std::calloc(1, n);
     if (!p) {
         // (built with the game's flags, without exceptions: the readers of files from mods cap the
         // sizes those files declare instead, zip.cpp, png_read, gltf.cpp read_accessor)

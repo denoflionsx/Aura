@@ -1,0 +1,32 @@
+// Scene capture & double-buffered RenderFrame publication for the native Vulkan renderer.
+#pragma once
+
+#include "render/scene_ir.h"
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+
+namespace render {
+
+void set_vk_active(bool on);
+bool vk_active();
+
+struct FramePair {
+    std::shared_ptr<const RenderFrame> prev, curr;
+    std::chrono::steady_clock::time_point prev_time, curr_time;
+    uint64_t seq = 0;
+};
+
+FramePair acquire_frame_pair();
+
+void capture_gs_reg(int addr, uint64_t value);
+void capture_gif_packet(const void* data, size_t qwc);
+void capture_gif_path_end();
+
+// Shared PS2 static-mesh strip decoder (used for both dynamic snapshots and GPU VBO cache).
+bool build_static_tris(const int16_t* vertex, const int8_t* normal, const uint8_t* color,
+    const uint16_t* st, uint32_t vertex_num, uint32_t model_type, float vertex_scale,
+    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v);
+
+} // namespace render

@@ -12,7 +12,7 @@ typedef unsigned long long u64;
 
 // Retail sizes current compilers lack: 64-bit long, address-sized ints,
 // object sizes, the 16-byte-aligned 128-bit int
-#if defined(__MWERKS__) || __GNUC__ < 3
+#if defined(__MWERKS__) || (!defined(__clang__) && __GNUC__ < 3)
 typedef long slong;
 typedef unsigned long ulong;
 typedef int spointer;

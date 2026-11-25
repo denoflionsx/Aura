@@ -41,14 +41,8 @@ void log_line(const char* line)
 bool init()
 {
     const char* want = std::getenv("IMOQ_GS_BACKEND");
-    if (want && !*want) {
-        want = nullptr;
-    }
-    if (want && (std::strcmp(want, "builtin") == 0 || std::strcmp(want, "gpu") == 0)) {
-        return false; // (gpu: gs_gpu.cpp, over the built-in renderer)
-    }
-    if (want && std::strcmp(want, "parallel") != 0) {
-        ps2_log("[pgs] unknown IMOQ_GS_BACKEND '%s' (builtin or parallel); trying parallel", want);
+    if (!want || std::strcmp(want, "parallel") != 0) {
+        return false; // Legacy paraLLEl-GS is opt-in (--gs-backend parallel)
     }
     void* lib = ps2::dynlib_open("parallel_gs");
     if (!lib) {

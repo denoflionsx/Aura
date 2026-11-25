@@ -858,7 +858,7 @@ ccMenuCtrl::ccMenuCtrl()
     itemIcon->SetDrawLayer(menuLayer);
     menuBg = new ccSprite;
 #ifdef PC_PORT
-    menuBg->SetPrim(12, 0); // widescreen draws two columns more (Disp)
+    menuBg->SetPrim(28, 0); // dynamic ultrawide columns (up to ~32:9+)
 #else
     menuBg->SetPrim(8, 0);
 #endif
@@ -1239,9 +1239,16 @@ void ccMenuCtrl::Disp()
         menuBg->SetAlpha(bgAlpha);
 #ifdef PC_PORT
         {
-            // Widescreen compresses 2D toward the centre: a column of tiles more on each side, so
-            // the dimming covers the whole screen (as fades do, PC_LayerFullWidth).
-            int side = PC_Widescreen2DScale() != 1.0f ? 1 : 0;
+            // Dynamic ultrawide coverage: add enough 128px columns on each side for any aspect ratio.
+            float wide = PC_Widescreen2DScale();
+            int side = 0;
+            if (wide < 0.99f && wide > 0.1f) {
+                float extra_px = 256.0f * (1.0f / wide - 1.0f);
+                side = (int)(extra_px / 128.0f) + 1;
+                if (side > 5) {
+                    side = 5;
+                }
+            }
 
             for (i = 0; i < 2 * (4 + 2 * side); i++) {
                 menuBg->SetDrawPos((i % (4 + 2 * side) - side) * 128, (i / (4 + 2 * side)) * 224);

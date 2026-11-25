@@ -1,0 +1,249 @@
+// Persistent graphics, display, HUD layout, and ImGui settings (imoq_settings.ini).
+#include "host/settings.h"
+
+#include "ps2/dynlib.h"
+#include "ps2/ps2_log.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+
+namespace host::settings {
+
+namespace {
+
+std::mutex g_mutex;
+RenderSettings g_settings;
+std::atomic<uint64_t> g_gen { 1 };
+bool g_loaded = false;
+
+std::mutex g_hud_mutex;
+HudMetrics g_hud_metrics;
+
+void sanitize(RenderSettings& s)
+{
+    auto ce = [](auto& e, int hi) { e = static_cast<std::decay_t<decltype(e)>>(std::clamp(static_cast<int>(e), 0, hi)); };
+    ce(s.resolution_mode, 2);
+    s.resolution_percent = std::clamp(s.resolution_percent, 50, 200);
+    s.ps2_scale = std::clamp(s.ps2_scale, 1, 8);
+    ce(s.aspect_mode, 2);
+    ce(s.fixed_aspect_backdrop, 1);
+    s.ambient_brightness = std::clamp(s.ambient_brightness, 0.05f, 1.0f);
+    s.ambient_blur = std::clamp(s.ambient_blur, 0.25f, 2.0f);
+    ce(s.upscale_filter, 2);
+    ce(s.texture_filter, 3);
+    if (s.msaa_samples != 1 && s.msaa_samples != 2 && s.msaa_samples != 4) s.msaa_samples = 1;
+    ce(s.dof_mode, 2);
+    ce(s.shadow_mode, 3);
+    s.fps_cap = std::clamp(s.fps_cap, 0, 480);
+    s.hud_scale = std::clamp(s.hud_scale, 0.4f, 1.5f);
+    s.hud_minimap_dx = std::clamp(s.hud_minimap_dx, -1.0f, 1.0f);
+    s.hud_minimap_dy = std::clamp(s.hud_minimap_dy, -1.0f, 1.0f);
+    s.hud_minimap_scale = std::clamp(s.hud_minimap_scale, 0.4f, 1.5f);
+    s.hud_party_dx = std::clamp(s.hud_party_dx, -1.0f, 1.0f);
+    s.hud_party_dy = std::clamp(s.hud_party_dy, -1.0f, 1.0f);
+    s.hud_party_scale = std::clamp(s.hud_party_scale, 0.4f, 1.5f);
+    s.imgui_scale = std::clamp(s.imgui_scale, 0.5f, 3.0f);
+}
+
+std::filesystem::path settings_path()
+{
+    std::string dir = ps2::exe_dir();
+    return dir.empty() ? std::filesystem::path("imoq_settings.ini") : (std::filesystem::u8path(dir) / "imoq_settings.ini");
+}
+
+std::string trim(const std::string& str)
+{
+    size_t a = str.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return {};
+    return str.substr(a, str.find_last_not_of(" \t\r\n") - a + 1);
+}
+
+template <typename Fn>
+void visit_fields(RenderSettings& s, Fn&& fn)
+{
+    fn("resolution_mode", s.resolution_mode);
+    fn("resolution_percent", s.resolution_percent);
+    fn("ps2_scale", s.ps2_scale);
+    fn("aspect_mode", s.aspect_mode);
+    fn("fixed_aspect_backdrop", s.fixed_aspect_backdrop);
+    fn("ambient_brightness", s.ambient_brightness);
+    fn("ambient_blur", s.ambient_blur);
+    fn("upscale_filter", s.upscale_filter);
+    fn("texture_filter", s.texture_filter);
+    fn("msaa_samples", s.msaa_samples);
+    fn("dof_mode", s.dof_mode);
+    fn("shadow_mode", s.shadow_mode);
+    fn("ps2_anti_flicker", s.ps2_anti_flicker);
+    fn("interpolation", s.interpolation);
+    fn("vsync", s.vsync);
+    fn("fps_cap", s.fps_cap);
+    fn("hud_scale", s.hud_scale);
+    fn("hud_anchor_edges", s.hud_anchor_edges);
+    fn("hud_minimap_dx", s.hud_minimap_dx);
+    fn("hud_minimap_dy", s.hud_minimap_dy);
+    fn("hud_minimap_scale", s.hud_minimap_scale);
+    fn("hud_party_dx", s.hud_party_dx);
+    fn("hud_party_dy", s.hud_party_dy);
+    fn("hud_party_scale", s.hud_party_scale);
+    fn("imgui_scale", s.imgui_scale);
+}
+
+} // namespace
+
+RenderSettings make_modern_preset() { return {}; }
+
+RenderSettings make_classic_preset()
+{
+    RenderSettings s;
+    s.resolution_mode = ResolutionMode::Ps2Multiple;
+    s.ps2_scale = 1;
+    s.aspect_mode = AspectMode::Ratio4x3;
+    s.fixed_aspect_backdrop = FixedAspectBackdrop::BlackBars;
+    s.texture_filter = TextureFilterMode::ClassicPS2;
+    s.msaa_samples = 1;
+    s.dof_mode = DofMode::Classic;
+    s.shadow_mode = ShadowMode::ClassicLowRes;
+    s.ps2_anti_flicker = true;
+    s.interpolation = false;
+    s.hud_anchor_edges = false;
+    return s;
+}
+
+void reset_hud_layout(RenderSettings& s)
+{
+    s.hud_scale = s.hud_minimap_scale = s.hud_party_scale = 1.0f;
+    s.hud_minimap_dx = s.hud_minimap_dy = s.hud_party_dx = s.hud_party_dy = 0.0f;
+}
+
+void load()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    RenderSettings s;
+
+    if (std::ifstream f(settings_path()); f.is_open()) {
+        std::string line;
+        while (std::getline(f, line)) {
+            line = trim(line);
+            if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+            size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+            visit_fields(s, [&](const char* name, auto& field) {
+                if (k != name) return;
+                using T = std::decay_t<decltype(field)>;
+                if constexpr (std::is_same_v<T, bool>) field = (v == "1" || v == "true" || v == "on");
+                else if constexpr (std::is_same_v<T, float>) field = static_cast<float>(std::atof(v.c_str()));
+                else field = static_cast<T>(std::atoi(v.c_str()));
+            });
+        }
+    }
+
+    if (const char* e = std::getenv("IMOQ_WIDESCREEN")) {
+        if (*e == '0') s.aspect_mode = AspectMode::Ratio4x3;
+        else if (*e && s.aspect_mode == AspectMode::Ratio4x3) s.aspect_mode = AspectMode::FreeAspect;
+    }
+    if (const char* e = std::getenv("IMOQ_INTERP")) s.interpolation = (*e && *e != '0');
+    if (const char* e = std::getenv("IMOQ_ANTI_FLICKER")) s.ps2_anti_flicker = (*e && *e != '0');
+    if (const char* e = std::getenv("IMOQ_AMBIENT"))
+        s.fixed_aspect_backdrop = (*e && *e != '0') ? FixedAspectBackdrop::AmbientMode : FixedAspectBackdrop::BlackBars;
+    if (const char* e = std::getenv("IMOQ_UI_SCALE"); e && *e) s.imgui_scale = static_cast<float>(std::atof(e));
+    if (const char* e = std::getenv("IMOQ_HUD_SCALE"); e && *e) s.hud_scale = static_cast<float>(std::atof(e));
+    if (const char* e = std::getenv("IMOQ_GPU_SCALE"); e && std::atoi(e) > 0) {
+        s.resolution_mode = ResolutionMode::Ps2Multiple;
+        s.ps2_scale = std::atoi(e);
+    }
+
+    sanitize(s);
+    g_settings = s;
+    g_loaded = true;
+    g_gen.fetch_add(1, std::memory_order_release);
+}
+
+bool save()
+{
+    RenderSettings s = get();
+    std::filesystem::path p = settings_path();
+    std::ofstream f(p, std::ios::trunc);
+    if (!f.is_open()) {
+        ps2_log("[settings] could not write %s", p.u8string().c_str());
+        return false;
+    }
+    f << "# IMOQ_Recomp graphics and UI settings\n";
+    visit_fields(s, [&](const char* name, auto& field) {
+        using T = std::decay_t<decltype(field)>;
+        if constexpr (std::is_enum_v<T>) f << name << "=" << static_cast<int>(field) << "\n";
+        else if constexpr (std::is_same_v<T, bool>) f << name << "=" << (field ? 1 : 0) << "\n";
+        else f << name << "=" << field << "\n";
+    });
+    return f.good();
+}
+
+RenderSettings get()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_loaded) g_settings = {};
+    return g_settings;
+}
+
+void set(const RenderSettings& in)
+{
+    RenderSettings s = in;
+    sanitize(s);
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_settings = s;
+        g_loaded = true;
+    }
+    g_gen.fetch_add(1, std::memory_order_release);
+}
+
+uint64_t generation() { return g_gen.load(std::memory_order_acquire); }
+
+HudMetrics get_hud_metrics()
+{
+    std::lock_guard<std::mutex> lock(g_hud_mutex);
+    return g_hud_metrics;
+}
+
+} // namespace host::settings
+
+extern "C" {
+
+void imoq_hud_widget_layout(int part, float* out_dx, float* out_dy, float* out_scale, int* out_anchor_edges)
+{
+    host::RenderSettings s = host::settings::get();
+    if (out_anchor_edges) *out_anchor_edges = s.hud_anchor_edges ? 1 : 0;
+    float dx = (part == 1) ? s.hud_minimap_dx : s.hud_party_dx;
+    float dy = (part == 1) ? s.hud_minimap_dy : s.hud_party_dy;
+    float sc = (part == 1) ? s.hud_minimap_scale : s.hud_party_scale;
+    if (out_dx) *out_dx = dx;
+    if (out_dy) *out_dy = dy;
+    if (out_scale) *out_scale = std::clamp(s.hud_scale * sc, 0.4f, 1.5f);
+}
+
+void imoq_hud_publish_map(int active, float x, float y, float w, float h)
+{
+    std::lock_guard<std::mutex> lock(host::settings::g_hud_mutex);
+    host::settings::g_hud_metrics.map_active = (active != 0);
+    if (active && w > 1.0f && h > 1.0f) {
+        host::settings::g_hud_metrics.map_x = x;
+        host::settings::g_hud_metrics.map_y = y;
+        host::settings::g_hud_metrics.map_w = w;
+        host::settings::g_hud_metrics.map_h = h;
+    }
+}
+
+void imoq_hud_publish_party(int count)
+{
+    std::lock_guard<std::mutex> lock(host::settings::g_hud_mutex);
+    host::settings::g_hud_metrics.party_count = std::clamp(count, 1, 3);
+}
+
+uint64_t imoq_settings_generation(void) { return host::settings::generation(); }
+
+} // extern "C"

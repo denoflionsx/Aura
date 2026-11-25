@@ -1,0 +1,111 @@
+// Vulkan 1.2/1.3 instance, physical/logical device, VMA allocator, and pipeline cache.
+#pragma once
+
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
+#include <volk.h>
+#include <vk_mem_alloc.h>
+
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+
+struct SDL_Window;
+
+namespace vk {
+
+struct MemoryTelemetry {
+    uint64_t device_used_bytes = 0;
+    uint64_t device_budget_bytes = 0;
+    uint64_t vma_allocated_bytes = 0;
+    uint64_t vma_block_bytes = 0;
+    uint32_t vma_allocation_count = 0;
+};
+
+class Context {
+public:
+    Context() = default;
+    ~Context();
+
+    Context(const Context&) = delete;
+    Context& operator=(const Context&) = delete;
+
+    // Initialize Volk, Vulkan instance, surface (if window != nullptr), physical & logical device,
+    // VMA allocator, and persistent VkPipelineCache.
+    bool init(SDL_Window* window);
+    void shutdown();
+
+    bool valid() const { return device_ != VK_NULL_HANDLE; }
+
+    VkInstance instance() const { return instance_; }
+    VkSurfaceKHR surface() const { return surface_; }
+    VkPhysicalDevice physical_device() const { return physical_device_; }
+    VkDevice device() const { return device_; }
+    VkQueue graphics_queue() const { return graphics_queue_; }
+    uint32_t graphics_family() const { return graphics_family_; }
+    VmaAllocator allocator() const { return allocator_; }
+    VkPipelineCache pipeline_cache() const { return pipeline_cache_; }
+
+    const VkPhysicalDeviceProperties& properties() const { return props_; }
+    const VkPhysicalDeviceFeatures& enabled_features() const { return enabled_features_; }
+    bool has_memory_budget() const { return has_memory_budget_; }
+    bool has_dual_src_blend() const { return enabled_features_.dualSrcBlend == VK_TRUE; }
+    bool has_anisotropy() const { return enabled_features_.samplerAnisotropy == VK_TRUE; }
+    float max_anisotropy() const { return props_.limits.maxSamplerAnisotropy; }
+    VkSampleCountFlagBits max_msaa_samples() const;
+    VkFormat depth_stencil_format() const { return depth_stencil_format_; }
+
+    const std::string& gpu_name() const { return gpu_name_; }
+    uint32_t api_version() const { return api_version_; }
+    bool validation_enabled() const { return validation_enabled_; }
+
+    // Synchronized immediate command buffer submission (for initialization / one-off uploads).
+    bool submit_immediate(const std::function<void(VkCommandBuffer)>& fn);
+
+    // Helper to create VkShaderModule from embedded SPIR-V bytes.
+    VkShaderModule create_shader_module(const unsigned char* spv, size_t size) const;
+
+    // Live VMA + VK_EXT_memory_budget telemetry.
+    MemoryTelemetry memory_telemetry() const;
+
+    // Flush pipeline cache to disk.
+    void save_pipeline_cache() const;
+
+    // Queue mutex for thread-safe submission.
+    std::mutex& queue_mutex() { return queue_mutex_; }
+
+private:
+    bool create_instance(SDL_Window* window);
+    bool pick_physical_device();
+    bool create_device();
+    bool create_allocator();
+    void load_pipeline_cache();
+    std::string pipeline_cache_path() const;
+
+    VkInstance instance_ = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
+    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+    VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkQueue graphics_queue_ = VK_NULL_HANDLE;
+    uint32_t graphics_family_ = UINT32_MAX;
+    VmaAllocator allocator_ = VK_NULL_HANDLE;
+    VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
+
+    VkCommandPool imm_pool_ = VK_NULL_HANDLE;
+    VkCommandBuffer imm_cmd_ = VK_NULL_HANDLE;
+    VkFence imm_fence_ = VK_NULL_HANDLE;
+
+    VkPhysicalDeviceProperties props_ {};
+    VkPhysicalDeviceFeatures enabled_features_ {};
+    VkFormat depth_stencil_format_ = VK_FORMAT_D32_SFLOAT_S8_UINT;
+    bool has_memory_budget_ = false;
+    bool validation_enabled_ = false;
+    uint32_t api_version_ = VK_API_VERSION_1_2;
+    std::string gpu_name_;
+    std::mutex queue_mutex_;
+};
+
+} // namespace vk

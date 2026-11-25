@@ -1,7 +1,7 @@
 #ifndef EE_STDARG_H
 #define EE_STDARG_H
 
-#if __GNUC__ >= 3
+#if defined(__clang__) || __GNUC__ >= 3
 // Current GCC and Clang lack `__builtin_args_info`
 typedef __builtin_va_list va_list;
 

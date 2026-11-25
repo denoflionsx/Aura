@@ -141,6 +141,9 @@ inline void ccResetViewFrameAll()
 }
 
 #ifdef PC_PORT
+#include "pc_vk_render.h"
+extern "C" unsigned long long PC_DisplayAspectGen(void);
+void PC_RefreshLayerScreens(void); // port/game/ws_boards.cpp
 void PC_HeapDmaCallback(void* tag, void* packet); // port/game/heap_debug.cpp
 #endif
 static void DmacVIF1()
@@ -188,6 +191,11 @@ static void DmacVIF1()
     ft = (ccDmaFuncTag*)(*D1_MADR - 0x10);
     if (ft->dmaTag.next == 0) {
         ccSys->vif1Pcount = *T0_COUNT;
+#ifdef PC_PORT
+        if (PC_VkActive()) {
+            PC_VkEndFrame();
+        }
+#endif
         iDisableDmac(1);
         dma1trans = 0;
         ExitHandler();
@@ -338,10 +346,24 @@ void ccSystem::Ctrl()
         }
 
         fontSend(&stillLayer);
+#ifdef PC_PORT
+        {
+            static unsigned long long s_lastAspectGen = 0;
+            unsigned long long curGen = PC_DisplayAspectGen();
+            if (curGen != s_lastAspectGen) {
+                s_lastAspectGen = curGen;
+                PC_RefreshLayerScreens();
+            }
+        }
+#endif
         ccLayer::AddAll(rootTagDMA1);
         if (changeScreen < 0) {
 #ifdef PC_PORT
             PC_RenderFrame(); // (the records the lists hold are the next frame's: interpolated frames)
+            if (PC_VkActive()) {
+                PC_VkSetFrameBuffers((unsigned int)fbuffAdrs[0], (unsigned int)fbuffAdrs[1], page);
+                PC_VkBeginFrame(screenW, screenH, bgColor);
+            }
 #endif
             SendDMA();
             iEnableDmac(1);
