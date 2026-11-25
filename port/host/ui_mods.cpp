@@ -149,6 +149,7 @@ bool call(Mod& m, int nargs, long long budget, const std::string& what, bool in_
     m.left = budget;
     m.scopes.clear();
     m.base = 0;
+    m.gesture = false; // (a click lets only the call it happened in act)
     if (in_window) {
         m.scopes.push_back(Scope::Window); // (a window the runtime opened, its settings window: the runtime ends it)
         m.base = 1;
@@ -257,6 +258,7 @@ void open_api(lua_State* L)
     lua_register(L, "log", l_log);
     lua_register(L, "on", l_on);
     open_imgui(L);
+    open_input(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
     lua_setglobal(L, "hud");
@@ -624,15 +626,16 @@ void frame()
 #ifdef IMOQ_HAVE_ASSETS
     folder = assets::mods_folder().u8string();
 #endif
-    if (!g_loaded || g_reload.exchange(false) || folder != g_loaded_folder) {
-        g_loaded_folder = folder;
-        load_all();
-    }
     // The game's snapshot (milestone 3): the newest the game filled; the game fills them while asked.
     ps2::ui_state_want();
     static imoq_ui_state st, prev;
     static bool had = false;
     bool have = g_test_state ? (st = *g_test_state, true) : ps2::ui_state_get(&st);
+    input_set_state(have ? &st : nullptr); // (before a load: its scripts may ask for the player's buttons)
+    if (!g_loaded || g_reload.exchange(false) || folder != g_loaded_folder) {
+        g_loaded_folder = folder;
+        load_all();
+    }
     bool battle_changed = have && had && st.valid && prev.valid && (st.in_battle != 0) != (prev.in_battle != 0);
     bool area_changed = have && st.valid && (!had || !prev.valid || st.area != prev.area || st.server != prev.server || st.town != prev.town || st.field != prev.field
                                                 || st.dungeon != prev.dungeon || st.floor != prev.floor || st.block != prev.block);
@@ -1089,6 +1092,65 @@ end)
         run_frames(1);
         settings_test_dir("");
         fs::remove_all(dir, ec);
+        sources = saved_sources;
+    }
+
+    // Milestone 7: actions, only for the player's clicks.
+    {
+        static imoq_ui_state ist;
+        std::memset(&ist, 0, sizeof ist);
+        ist.valid = 1;
+        ist.pad_assign[0] = 0x40;  // action: cross
+        ist.pad_assign[4] = 0x100; // map: select
+        g_test_state = &ist;
+        std::vector<unsigned> presses;
+        input_test_presses(&presses);
+        Source actor { "actor", { { "ui/a.lua", "local n = 0\n"
+                                                "log('map is', input.button('map'), #input.buttons(), #input.actions())\n"
+                                                "log('unknown', pcall(input.press, 'jump'))\n"
+                                                "on('frame', function()\n"
+                                                "  n = n + 1\n"
+                                                "  if n == 1 then log('unasked', input.press('cross'), input.allowed()) end\n"
+                                                "  ui.set_next_window_pos(100, 100, 'always')\n"
+                                                "  if ui.begin_window('Bar', { no_title = true, no_saved = true }) then\n"
+                                                "    if ui.invisible_button('map', 80, 40) then\n"
+                                                "      log('clicked', input.allowed(), input.press('map'), input.press('cross'))\n"
+                                                "    end\n"
+                                                "  end\n"
+                                                "  ui.end_window()\n"
+                                                "end)\n" } } };
+        Source other { "other", { { "ui/o.lua", "on('frame', function() if input.press('l1', 'r1') then log('other pressed') end end)\n" } } };
+        sources = { actor, other };
+        log.clear();
+        request_reload();
+        auto click = [&](float x, float y) {
+            io.AddMousePosEvent(x, y);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, true);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, false);
+            run_frames(1);
+        };
+        run_frames(2);
+        check(logged("actor: map is\tselect\t16\t11"), "input.button gives the player's button for a game action");
+        check(logged("actor: unknown\tfalse") && logged("no button or action \"jump\""), "an unknown button is an error");
+        check(logged("actor: unasked\tfalse\tfalse") && presses.empty(), "without the player's click a mod can't press");
+        click(120, 120);
+        check(presses.size() == 1 && presses[0] == 0x100 && logged("actor: clicked\ttrue\ttrue\tfalse"), "a click on a mod's widget lets it press once (the player's button)");
+        check(!logged("other pressed"), "another mod's click lets nothing of this one's act");
+        presses.clear();
+        log.clear();
+        layout_toggle();
+        run_frames(2);
+        click(120, 120);
+        layout_toggle();
+        check(presses.empty(), "nothing is pressed in layout mode");
+        input_test_presses(nullptr);
+        g_test_state = nullptr;
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
         sources = saved_sources;
     }
 

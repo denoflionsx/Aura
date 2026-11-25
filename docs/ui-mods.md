@@ -110,7 +110,7 @@ end)
    - `IMOQ_UI_MOD=dir[;dir]` loads mod folders besides the mods folder's, for trying a mod;
    - `IMOQ_UI_BUDGET` sets a frame call's instructions (2 million);
    - `IMOQ_UI_MEMORY` sets a mod's MB (32);
-   - `--ui-mods-selftest` runs the checks (18 then, 55 with milestone 5); their result is in
+   - `--ui-mods-selftest` runs the checks (18 then, 61 with milestone 7); their result is in
      `imoq.log`.
    
    The plan for it:
@@ -142,8 +142,9 @@ end)
 6. **A sample HUD mod.** *Built*: `examples/ui-mods/unit-frames` (see below). The plan for it: unit
    frames for Kite, the party and the target, a party list, conditions with timers, an enemy list
    in battle. It doubles as the test of the API.
-7. **Later:** acting through the input layer (targeting, skill bars), and sharing a UI mod with a
-   session or not (online).
+7. **Acting through the input layer.** *Built* (`port/host/ui_mods_input.cpp`); the reference is
+   below. Sharing a UI mod with an online session is left to the online branch: UI mods change
+   nothing others see, so they're the player's own, like the overlay.
 
 ## Open questions
 
@@ -331,9 +332,45 @@ folder into the mods folder and turn it on in the Mods window, or point `IMOQ_UI
 - **Conditions** as short coloured tags (PSN, PAR, SLP, ...) with the seconds left under the timed
   ones (the game counts them down once a frame).
 - It hides the game's party panels, condition icons and target panel (a setting).
+- **An action bar** at the bottom: Personal, Chat, Map and Options, each pressing the button the
+  player gave that action (milestone 7).
 - **Settings:** which frames are shown, the size and widths, how numbers read (`63 / 80`, `79%`,
   ...), the enemy list only in battle, defeated enemies.
 
 Files: `draw.lua` (bars, text with a shadow, condition tags, colours), `frames.lua` (the windows),
 `settings.lua` (`settings.default` and the settings window).
+
+## Actions: the `input` reference (milestone 7)
+
+A mod can press the pad's buttons the way the player would (through `PC_PadPress`, as the game's
+own mouse support does). It never writes the game's state.
+
+**The rule:** a mod acts only for the player.
+- `input.press` works only in the call where the player clicked one of that mod's widgets:
+  `ui.button`, `small_button`, `invisible_button`, `selectable`, or `is_item_clicked` returning true.
+- Each click allows one press.
+- Nothing is pressed in layout mode, or without a scene.
+
+So a mod can make a skill bar or a clickable frame, but it can't play by itself.
+
+**Functions:**
+- `input.press(name [, name...])` presses those buttons together for the next two game frames (a
+  tap). It returns true when it pressed, false when the mod may not act now. Each name is one of:
+  - a pad button: `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`,
+    `start`, `select`, `up`, `down`, `left`, `right`;
+  - a game action, which presses the button the player gave it in the game's options: `action`,
+    `personal`, `chat`, `option`, `map`, `ok`, `cancel`, `cam_in`, `cam_out`, `cam_reset`,
+    `cam_mode`.
+- `input.allowed()`: whether `input.press` would act now.
+- `input.button(action)`: the pad button the player gave an action (`"map"` gives `"select"`), or
+  nil without a scene.
+- `input.buttons()` and `input.actions()`: the names.
+
+```lua
+if ui.button("Map") then input.press("map") end
+```
+
+Automated runs can click a mod's widgets with `IMOQ_INPUT="frame:uiclick=x/y"` (fractions of the
+picture). It sends the window's mouse to the overlay, unlike `click=`, which goes to the game's own
+screens.
 

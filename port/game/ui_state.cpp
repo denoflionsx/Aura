@@ -76,6 +76,10 @@ void game_ui_state(imoq_ui_state* s)
     s->area_level = game->areaLevel;
     s->paused = game->pauseFlag;
     s->in_battle = game->inBattle;
+    const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
+    for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
+        s->pad_assign[k] = (unsigned short)assign[k];
+    }
     ccChar* kite = ccPartyManager.memberChar[0];
     for (int i = 0; i < IMOQ_UI_PARTY; i++) {
         ccChar* c = ccPartyManager.memberChar[i];

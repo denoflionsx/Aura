@@ -55,6 +55,7 @@ struct Mod {
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
     bool settings_open = false;                         // its settings window is open
+    bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
 };
 
 Mod& mod_of(lua_State* L);
@@ -72,6 +73,13 @@ void need_table(lua_State* L);
 
 // The ImGui binding: the global `ui` table.
 void open_imgui(lua_State* L);
+
+// Actions (ui_mods_input.cpp): the global `input` table; the snapshot it acts by (null: none);
+// a click on a mod's widget (what lets it press).
+void open_input(lua_State* L);
+void input_set_state(const imoq_ui_state* s);
+void input_clicked(lua_State* L);
+void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)
 
 // PNG (non-interlaced; grey, grey + alpha, RGB, RGBA of 8 bits, indexed of 1-8 bits with its PLTE
 // and tRNS) into R, G, B, A bytes.

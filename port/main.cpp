@@ -1014,6 +1014,9 @@ int main(int argc, char** argv)
                 if (name == "release") { // (the left button up: ends a drag that click= began)
                     sp.pointer = 6;
                 }
+                if (name.rfind("uiclick=", 0) == 0 && std::sscanf(name.c_str() + 8, "%f/%f", &sp.px, &sp.py) == 2) {
+                    sp.pointer = 7; // (uiclick=x/y: a click of the window's mouse there, for UI mods' windows; fractions of the picture)
+                }
                 for (int k = 0; k < 2; k++) {
                     const char* pre = k ? "click=" : "mouse=";
                     if (name.rfind(pre, 0) == 0 && std::sscanf(name.c_str() + 6, "%f/%f", &sp.px, &sp.py) == 2) {
@@ -1055,7 +1058,15 @@ int main(int argc, char** argv)
                     axis(pad.ly, 4, 5);
                     axis(pad.lx, 6, 7);
                 }
-                if (sp.pointer == 3 && clock == sp.frame) {
+                if (sp.pointer == 7) { // (uiclick: the window's mouse, for the overlay's ImGui: down now, up two frames on)
+                    if (clock == sp.frame) {
+                        host::test_mouse(sp.px, sp.py, true);
+                    }
+                    else if (clock == sp.frame + 2) {
+                        host::test_mouse(sp.px, sp.py, false);
+                    }
+                }
+                else if (sp.pointer == 3 && clock == sp.frame) {
                     ps2::pointer::back();
                 }
                 else if (sp.pointer == 6 && clock == sp.frame) {

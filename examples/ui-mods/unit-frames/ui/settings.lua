@@ -13,6 +13,7 @@ settings.default {
   show_party = true,
   show_enemies = true,
   show_conditions = true,
+  show_actions = true,
   enemies_in_battle_only = false,
   show_dead_enemies = false,
   hide_game_panels = true,
@@ -52,6 +53,7 @@ on("settings", function()
     ui.unindent()
   end
   check("Conditions with their timers", "show_conditions")
+  check("The action bar (Personal, Chat, Map, Options)", "show_actions")
   check("Hide the game's own panels", "hide_game_panels")
   ui.separator()
   local _, sc = ui.slider("Size", settings.scale, 0.5, 2.0, "%.2f")

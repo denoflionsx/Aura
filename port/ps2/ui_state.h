@@ -37,6 +37,8 @@ typedef struct imoq_ui_item {
     char name[40];
 } imoq_ui_item;
 
+#define IMOQ_UI_PAD_ACTIONS 11
+
 typedef struct imoq_ui_state {
     unsigned seq;     /* counts snapshots */
     int valid;        /* a scene is running (the game object exists) */
@@ -51,6 +53,9 @@ typedef struct imoq_ui_state {
     imoq_ui_char enemies[IMOQ_UI_ENEMIES];
     int item_count;
     imoq_ui_item items[IMOQ_UI_ITEMS]; /* Kite's */
+    /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
+       action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
+    unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];
 } imoq_ui_state;
 
 #ifdef __cplusplus

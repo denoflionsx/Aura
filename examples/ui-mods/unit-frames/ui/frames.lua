@@ -2,7 +2,8 @@
 --
 -- Kite's frame and the target's frame side by side under the middle of the picture, the party
 -- members as a list on the left, the enemies near Kite on the right, and each one's conditions
--- with the seconds they have left. The game's own panels are hidden while it runs (a setting).
+-- with the seconds they have left, and an action bar (the game's menus by click). The game's own
+-- panels are hidden while it runs (a setting).
 -- Ctrl+F6 moves the frames; the Mods window's Settings button changes what's shown.
 --
 -- Files: frames.lua (this: the frames), draw.lua (bars, icons, colours), settings.lua (defaults and
@@ -107,6 +108,33 @@ local function apply_hiding()
   end
 end
 
+-- The action bar: buttons that press the player's button for one of the game's actions. A mod may
+-- press only when the player clicks it (input.press), so this window takes the mouse.
+local ACTIONS = {
+  { "Personal", "personal" },
+  { "Chat", "chat" },
+  { "Map", "map" },
+  { "Options", "option" },
+}
+
+local function action_bar(x, y)
+  ui.set_next_window_pos(x, y, "always", 0.5, 1)
+  if ui.begin_window("Actions", { no_title = true, auto_resize = true, no_saved = true, no_scrollbar = true }) then
+    local s = Draw.k()
+    for i, a in ipairs(ACTIONS) do
+      if i > 1 then ui.same_line() end
+      if ui.button(a[1], 74 * s, 24 * s) then
+        input.press(a[2])
+      end
+      if ui.is_item_hovered() then
+        local b = input.button(a[2])
+        ui.tooltip(b and ("Presses " .. b) or "Not in a scene")
+      end
+    end
+  end
+  ui.end_window()
+end
+
 on("frame", function()
   apply_hiding()
   if not game.valid and not ui.layout_mode() then
@@ -128,6 +156,10 @@ on("frame", function()
       end
     end
     ui.end_window()
+  end
+
+  if settings.show_actions and game.valid and not game.paused then
+    action_bar(mid_x, sc.y + sc.h - 8 * s)
   end
 
   if settings.show_target then

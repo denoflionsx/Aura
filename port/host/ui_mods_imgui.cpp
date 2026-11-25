@@ -507,23 +507,32 @@ int l_pop_text_wrap(lua_State* L)
 // ---- widgets ----
 
 // ui.button(label [, width, height]): true when clicked.
+// A widget's click: returned, and noted as the player's (what lets input.press act: ui_mods_input.cpp).
+int clicked(lua_State* L, bool yes)
+{
+    if (yes) {
+        input_clicked(L);
+    }
+    return ret_bool(L, yes);
+}
+
 int l_button(lua_State* L)
 {
     need_window(L);
-    return ret_bool(L, ImGui::Button(label_arg(L, 1), ImVec2(optnum(L, 2, 0), optnum(L, 3, 0))));
+    return clicked(L, ImGui::Button(label_arg(L, 1), ImVec2(optnum(L, 2, 0), optnum(L, 3, 0))));
 }
 
 int l_small_button(lua_State* L)
 {
     need_window(L);
-    return ret_bool(L, ImGui::SmallButton(label_arg(L, 1)));
+    return clicked(L, ImGui::SmallButton(label_arg(L, 1)));
 }
 
 // ui.invisible_button(id, width, height): an area that takes clicks (true when clicked).
 int l_invisible_button(lua_State* L)
 {
     need_window(L);
-    return ret_bool(L, ImGui::InvisibleButton(label_arg(L, 1), ImVec2(std::max(1.0f, num(L, 2)), std::max(1.0f, num(L, 3)))));
+    return clicked(L, ImGui::InvisibleButton(label_arg(L, 1), ImVec2(std::max(1.0f, num(L, 2)), std::max(1.0f, num(L, 3)))));
 }
 
 // ui.checkbox(label, value): changed, value.
@@ -633,7 +642,7 @@ int l_combo(lua_State* L)
 int l_selectable(lua_State* L)
 {
     need_window(L);
-    return ret_bool(L, ImGui::Selectable(label_arg(L, 1), lua_toboolean(L, 2)));
+    return clicked(L, ImGui::Selectable(label_arg(L, 1), lua_toboolean(L, 2)));
 }
 
 // ui.progress(fraction [, width, height, overlay text, fill colour, background colour]): a bar;
@@ -946,7 +955,7 @@ int l_is_item_hovered(lua_State* L)
 int l_is_item_clicked(lua_State* L)
 {
     need_window(L);
-    return ret_bool(L, ImGui::IsItemClicked(static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 1, 0), 0, 4))));
+    return clicked(L, ImGui::IsItemClicked(static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 1, 0), 0, 4))));
 }
 
 int l_time(lua_State* L)

@@ -625,6 +625,29 @@ bool picture_window_rect(float* x, float* y, float* w, float* h)
     return true;
 }
 
+void test_mouse(float x, float y, bool down)
+{
+    float rx = 0, ry = 0, rw = 0, rh = 0;
+    if (!picture_window_rect(&rx, &ry, &rw, &rh)) {
+        return;
+    }
+    SDL_Event e {};
+    e.motion.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.windowID = SDL_GetWindowID(g_window);
+    e.motion.x = rx + x * rw;
+    e.motion.y = ry + y * rh;
+    SDL_PushEvent(&e);
+    SDL_Event b {};
+    b.button.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    b.button.windowID = SDL_GetWindowID(g_window);
+    b.button.button = SDL_BUTTON_LEFT;
+    b.button.down = down;
+    b.button.clicks = 1;
+    b.button.x = e.motion.x;
+    b.button.y = e.motion.y;
+    SDL_PushEvent(&b);
+}
+
 bool picture_point(float wx, float wy, float* x, float* y)
 {
     int w = 0, h = 0, pw = 0, ph = 0;
