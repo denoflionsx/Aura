@@ -117,6 +117,10 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     set_bool(L, "targeted", c.targeted != 0);
     set_bool(L, "dead", c.cond[0] != 0);
     push_portrait(L, c.face);
+    if (c.protect_break > 0) { // enemies in Protect Break: the game's count left (300 when it begins)
+        set_int(L, "protect_break", c.protect_break);
+    }
+    set_bool(L, "drainable", c.drainable != 0);
     if (c.acting_id > 0) { // character.acting: the skill it's using
         lua_createtable(L, 0, 4);
         set_int(L, "id", c.acting_id);
@@ -267,6 +271,11 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         }
         if (n > 0) {
             lua_rawgeti(L, -1, 1);
+            // Kite's infection from Data Drain (saveData->erosion), its limit, and the level the
+            // drain panel warns at (60, 80: menu.cpp).
+            set_int(L, "infection", s->erosion);
+            set_int(L, "infection_max", 100);
+            set_str(L, "infection_level", s->erosion >= 80 ? "danger" : s->erosion >= 60 ? "warning" : "safe");
             lua_setfield(L, -3, "player");
         }
         lua_setfield(L, -2, "party");

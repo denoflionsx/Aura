@@ -388,7 +388,7 @@ snapshots while some UI mod draws.
 | `game.paused` | |
 | `game.battle.active` | In battle. |
 | `game.place` | `kind` (`"town"`, `"field"`, `"dungeon"`, `"none"`), `area`, `server`, `town`, `field`, `dungeon`, `floor`, `block`, `level`. |
-| `game.player` | Kite: the same table as `game.party[1]`. |
+| `game.player` | Kite: the same table as `game.party[1]`, with `infection` (his infection from Data Drain, 0 to `infection_max`, 100) and `infection_level`: `"safe"`, `"warning"` from 60, `"danger"` from 80, where the game's drain panel warns. |
 | `game.party` | The party members present, Kite first (up to 3). |
 | `game.target` | The character Kite targets (as the game's command target has it), or nil. |
 | `game.enemies` | The enemies the game has near Kite. |
@@ -411,6 +411,8 @@ snapshots while some UI mod draws.
 | `conditions_total` | Each condition's length as it was applied (its time left when it came on, or was put on again), for a bar's full width. |
 | `speed_value` | The speed condition's amount. |
 | `targeted`, `dead` | Booleans. |
+| `protect_break` | Enemies in Protect Break: the game's count left (300 when it begins, one a game update; bosses keep their own counts). nil when not in it. |
+| `drainable` | The target menu would offer Data Drain on it now: in Protect Break, in Data Drain's reach, a kind it takes, alive and in view (the game's own check). |
 | `acting` | The skill it's using now, `{ id, name, state, item }`, or nil. `state` is `"requested"`, then `"acting"` as Kite's or a party member's action starts (enemies may stay `"requested"` throughout); `item` is true for an item's effect. There's no progress or total: the game times skills by their animations. The normal attack isn't counted. |
 | `portrait` | Party members (and the target when it's one of them): the game's face panel picture, `{ file, texture, u0, v0, u1, v1 }`, ready for `ui.game_image(p.file, p.texture, w, h, nil, p.u0, p.v0, p.u1, p.v1)` or a draw list's `:game_image`. It follows what the panel shows (another body's face, online players' faces). nil for enemies and NPCs. |
 

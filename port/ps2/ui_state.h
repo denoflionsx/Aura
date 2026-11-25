@@ -40,6 +40,9 @@ typedef struct imoq_ui_char {
     char acting_name[32];
     short cond_total[IMOQ_UI_CONDITIONS]; /* each condition's length as it was applied (its time
                                              left then; port/game/ui_state.cpp keeps it); 0 not on */
+    short protect_break; /* enemies: Protect Break's count left (PPcount; 300 when it begins, one a
+                            game update; bosses count their own way); 0 not in it */
+    short drainable;     /* the target menu would offer Data Drain on it now (menu.cpp: TargetMenu) */
 } imoq_ui_char;
 
 typedef struct imoq_ui_item {
@@ -85,6 +88,7 @@ typedef struct imoq_ui_state {
     imoq_ui_char enemies[IMOQ_UI_ENEMIES];
     int item_count;
     imoq_ui_item items[IMOQ_UI_ITEMS]; /* Kite's */
+    int erosion; /* Kite's infection from Data Drain (saveData->erosion, 0-100) */
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];

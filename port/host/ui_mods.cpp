@@ -1056,6 +1056,9 @@ end)
         chr(st.enemies[1], "Bat", 12, 12);
         st.enemies[0].key = 77;
         st.enemies[1].key = 78;
+        st.enemies[0].protect_break = 150;
+        st.enemies[0].drainable = 1;
+        st.erosion = 65;
         st.enemies[0].acting_id = 0x20;
         st.enemies[0].acting_state = 2;
         std::snprintf(st.enemies[0].acting_name, sizeof st.enemies[0].acting_name, "Repth");
@@ -1082,6 +1085,7 @@ on('frame', function()
     local pt = game.party[2].portrait
     log('keys', game.enemies[1].key, game.enemies[2].key)
     log('totals', game.party[2].conditions_total.poison, game.player.conditions_total.poison)
+    log('drain', game.enemies[1].protect_break, game.enemies[1].drainable, game.enemies[2].protect_break, game.enemies[2].drainable, game.player.infection, game.player.infection_max, game.player.infection_level)
     local a = game.enemies[1].acting
     log('acting', a.id, a.name, a.state, a.item, game.enemies[2].acting, game.player.acting)
     log('portrait', pt.file, pt.texture, pt.u1, pt.v1, game.target.portrait, game.enemies[1].portrait)
@@ -1099,6 +1103,7 @@ end)
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
         check(logged("reader: keys\t77\t78"), "character.key tells characters apart");
         check(logged("reader: totals\t300\tnil"), "conditions_total: each condition's length as it was applied");
+        check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
         check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");

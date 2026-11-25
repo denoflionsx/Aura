@@ -14,6 +14,9 @@
 
 #include "../ps2/ui_state.h"
 #include "source/skilltbl.h"
+#include "source/enemy.h"
+#include "source/boss.h"
+#include "source/calc.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 
@@ -84,6 +87,38 @@ short char_id(ccChar* c)
 
 ccChar* g_crit; // the target of the last critical hit (its number is next)
 
+// Protect Break's count left on an enemy (common.cpp: PPcount 300 when its PP fills, down one a
+// game update; bosses keep their own), or 0.
+short protect_break(ccChar* c)
+{
+    if (!c->base || !c->personality) {
+        return 0;
+    }
+    if (c->base->type & 0x60) {
+        return ((ccEnemyParam*)c->personality)->PPcount > 0 ? ((ccEnemyParam*)c->personality)->PPcount : 0;
+    }
+    if (c->base->type & 0x80) {
+        return ((ccBossParam*)c->personality)->PPcount > 0 ? ((ccBossParam*)c->personality)->PPcount : 0;
+    }
+    return 0;
+}
+
+// Whether the target menu would list c for Data Drain now (menu.cpp: TargetMenu, skill 2): in its
+// reach, a kind it takes, up, in view, and in Protect Break.
+bool drain_target(ccChar* c)
+{
+    ccSkillParam* sp = &skillTbl[2];
+    if (!c->base || c->condition.dead || (c->base->type & 3) || !(sp->targetType & c->base->type)) {
+        return false;
+    }
+    if (c->cmndDist > sp->triggerRange + c->base->width || !protect_break(c)) {
+        return false;
+    }
+    sceVu0FVECTOR pos;
+    sceVu0CopyVector(pos, c->pos);
+    return ccCheckCameraDeg(pos, 0x1400) != 0;
+}
+
 void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
 {
     if (!c || !c->base) {
@@ -127,6 +162,8 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
     }
     o->speed_value = c->condition.speedValue;
     cond_totals(c, o);
+    o->protect_break = protect_break(c);
+    o->drainable = drain_target(c) ? 1 : 0;
     o->targeted = c == cmndTarget;
 }
 
@@ -187,6 +224,7 @@ void game_ui_state(imoq_ui_state* s)
     s->area_level = game->areaLevel;
     s->paused = game->pauseFlag;
     s->in_battle = game->inBattle;
+    s->erosion = saveData->erosion;
     const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
         s->pad_assign[k] = (unsigned short)assign[k];
