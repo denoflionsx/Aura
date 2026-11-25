@@ -12,6 +12,10 @@
 #include "host/ui_mods_internal.h"
 
 #include "host/debug_overlay.h"
+#include "ps2/cdvd.h"
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/ccs.h"
+#endif
 
 #include <imgui.h>
 
@@ -172,6 +176,13 @@ ImU32 color_arg(lua_State* L, int i)
 ImU32 optcolor(lua_State* L, int i, ImU32 def)
 {
     return lua_isnoneornil(L, i) ? def : color_arg(L, i);
+}
+
+// Optional texture coordinates at i..i+3 (u0, v0, u1, v1; 0-1): the whole image without them.
+void uv_args(lua_State* L, int i, ImVec2* uv0, ImVec2* uv1)
+{
+    *uv0 = ImVec2(optnum(L, i, 0), optnum(L, i + 1, 0));
+    *uv1 = ImVec2(optnum(L, i + 2, 1), optnum(L, i + 3, 1));
 }
 
 ImVec4 color4(ImU32 c)
@@ -955,6 +966,94 @@ Image* image_of(lua_State* L, int i)
     return &img;
 }
 
+// One of the game's pictures: a texture in one of its CCS files ("menu/XWIN_F00.CCS",
+// "TEX_xwin_f00": a menu portrait), with its own palette, turned upright. Read once per mod and
+// kept; an outline when the file or texture isn't there.
+Image* game_image_of(lua_State* L, int fi, int ti)
+{
+    Mod& m = mod_of(L);
+    std::string file = luaL_checkstring(L, fi), tex = luaL_checkstring(L, ti);
+    std::string key = file + "|" + tex;
+    auto it = m.game_images.find(key);
+    if (it != m.game_images.end()) {
+        Image& img = it->second;
+        if (!img.tried && img.w > 0) {
+            img.tried = true;
+            img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
+        }
+        return &img;
+    }
+    Image& img = m.game_images[key];
+#ifdef IMOQ_HAVE_ASSETS
+    std::string path = file;
+    std::replace(path.begin(), path.end(), '\\', '/');
+    if (squash(path.substr(0, 5).c_str()) != "data/") {
+        path = "DATA/" + path;
+    }
+    std::vector<uint8_t> bytes;
+    if (ps2::cdvd_read_file(path, &bytes)) {
+        if (bytes.size() > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+            bytes = assets::gunzip_bytes(bytes);
+        }
+        try {
+            for (const assets::CcsTexture& t : assets::ccs_textures(bytes)) {
+                if (squash(t.name.c_str()) != squash(tex.c_str()) || t.w <= 0 || t.h <= 0) {
+                    continue;
+                }
+                img.w = t.w;
+                img.h = t.h;
+                img.rgba.resize(static_cast<size_t>(t.w) * static_cast<size_t>(t.h));
+                for (int y = 0; y < t.h; y++) {
+                    for (int x = 0; x < t.w; x++) {
+                        unsigned i = t.indices[static_cast<size_t>(t.h - 1 - y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)]; // (stored bottom row first)
+                        uint32_t c = t.palette[i & 0xFFu];
+                        uint32_t a = std::min<uint32_t>(255u, ((c >> 24) & 0xFFu) * 2u); // (the GS's alpha is 0-128)
+                        img.rgba[static_cast<size_t>(y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)] = (c & 0x00FFFFFFu) | a << 24;
+                    }
+                }
+                break;
+            }
+        }
+        catch (...) {
+            img.w = img.h = 0;
+        }
+    }
+#endif
+    if (img.w > 0) {
+        img.tried = true;
+        img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
+    }
+    return &img;
+}
+
+// ui.game_image(file, texture [, width, height, tint, u0, v0, u1, v1]): one of the game's
+// textures, as above (a menu portrait's face: u 0-0.68, v 0-0.75 of its 128x128).
+int l_game_image(lua_State* L)
+{
+    need_window(L);
+    Image* img = game_image_of(L, 1, 2);
+    ImVec2 size(optnum(L, 3, img->w > 0 ? static_cast<float>(img->w) : 32.0f), optnum(L, 4, img->h > 0 ? static_cast<float>(img->h) : 32.0f));
+    if (img->texture) {
+        ImVec2 uv0, uv1;
+        uv_args(L, 6, &uv0, &uv1);
+        ImGui::Image(static_cast<ImTextureID>(img->texture), size, uv0, uv1, color4(optcolor(L, 5, IM_COL32_WHITE)));
+    }
+    else {
+        ImGui::Dummy(size);
+        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 96));
+    }
+    return 0;
+}
+
+// ui.game_image_size(file, texture): its width and height (0, 0 when it isn't there).
+int l_game_image_size(lua_State* L)
+{
+    Image* img = game_image_of(L, 1, 2);
+    lua_pushinteger(L, img->w);
+    lua_pushinteger(L, img->h);
+    return 2;
+}
+
 // ui.image_size(name): its width and height in pixels.
 int l_image_size(lua_State* L)
 {
@@ -964,14 +1063,17 @@ int l_image_size(lua_State* L)
     return 2;
 }
 
-// ui.image(name [, width, height, tint]): one of the mod's PNGs (its own size by default).
+// ui.image(name [, width, height, tint, u0, v0, u1, v1]): one of the mod's PNGs (its own size by
+// default; a part of it with texture coordinates).
 int l_image(lua_State* L)
 {
     need_window(L);
     Image* img = image_of(L, 1);
     ImVec2 size(optnum(L, 2, static_cast<float>(img->w)), optnum(L, 3, static_cast<float>(img->h)));
     if (img->texture) {
-        ImGui::Image(static_cast<ImTextureID>(img->texture), size, ImVec2(0, 0), ImVec2(1, 1), color4(optcolor(L, 4, IM_COL32_WHITE)));
+        ImVec2 uv0, uv1;
+        uv_args(L, 5, &uv0, &uv1);
+        ImGui::Image(static_cast<ImTextureID>(img->texture), size, uv0, uv1, color4(optcolor(L, 4, IM_COL32_WHITE)));
     }
     else {
         ImGui::Dummy(size); // (no overlay to make it in: its place, outlined)
@@ -1001,6 +1103,8 @@ ImVec2 v2(lua_State* L, int i)
 {
     return ImVec2(num(L, i), num(L, i + 1));
 }
+
+
 
 // :rect(x1, y1, x2, y2, color [, rounding, thickness])
 int d_rect(lua_State* L)
@@ -1098,16 +1202,34 @@ int d_text(lua_State* L)
     return 0;
 }
 
-// :image(name, x1, y1, x2, y2 [, tint])
+// :image(name, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])
 int d_image(lua_State* L)
 {
     ImDrawList* dl = list_of(L);
     Image* img = image_of(L, 2);
     if (img->texture) {
-        dl->AddImage(static_cast<ImTextureID>(img->texture), v2(L, 3), v2(L, 5), ImVec2(0, 0), ImVec2(1, 1), optcolor(L, 7, IM_COL32_WHITE));
+        ImVec2 uv0, uv1;
+        uv_args(L, 8, &uv0, &uv1);
+        dl->AddImage(static_cast<ImTextureID>(img->texture), v2(L, 3), v2(L, 5), uv0, uv1, optcolor(L, 7, IM_COL32_WHITE));
     }
     else {
         dl->AddRect(v2(L, 3), v2(L, 5), IM_COL32(255, 255, 255, 96));
+    }
+    return 0;
+}
+
+// :game_image(file, texture, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])
+int d_game_image(lua_State* L)
+{
+    ImDrawList* dl = list_of(L);
+    Image* img = game_image_of(L, 2, 3);
+    if (img->texture) {
+        ImVec2 uv0, uv1;
+        uv_args(L, 9, &uv0, &uv1);
+        dl->AddImage(static_cast<ImTextureID>(img->texture), v2(L, 4), v2(L, 6), uv0, uv1, optcolor(L, 8, IM_COL32_WHITE));
+    }
+    else {
+        dl->AddRect(v2(L, 4), v2(L, 6), IM_COL32(255, 255, 255, 96));
     }
     return 0;
 }
@@ -1211,6 +1333,8 @@ void open_imgui(lua_State* L)
         { "rgba", l_rgba },
         { "image", l_image },
         { "image_size", l_image_size },
+        { "game_image", l_game_image },
+        { "game_image_size", l_game_image_size },
         { "draw_list", l_draw_list },
         { nullptr, nullptr },
     };
@@ -1228,6 +1352,7 @@ void open_imgui(lua_State* L)
         { "poly_filled", d_poly_filled },
         { "text", d_text },
         { "image", d_image },
+        { "game_image", d_game_image },
         { nullptr, nullptr },
     };
     luaL_newmetatable(L, "ui.draw_list");
@@ -1248,6 +1373,12 @@ void free_images(Mod& m)
         }
         img.tried = false;
     }
+    for (auto& [name, img] : m.game_images) {
+        if (img.texture) {
+            ids.push_back(img.texture);
+        }
+    }
+    m.game_images.clear();
     if (!ids.empty()) {
         overlay::free_textures(ids.data(), static_cast<int>(ids.size()));
     }

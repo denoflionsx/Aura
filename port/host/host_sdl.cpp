@@ -610,6 +610,21 @@ void present_status()
     g_frame = frame;
 }
 
+bool picture_window_rect(float* x, float* y, float* w, float* h)
+{
+    int ww = 0, wh = 0, pw = 0, ph = 0;
+    if (!g_window || !SDL_GetWindowSize(g_window, &ww, &wh) || !SDL_GetWindowSizeInPixels(g_window, &pw, &ph) || pw <= 0 || ph <= 0) {
+        return false;
+    }
+    SDL_FRect dst = picture_rect(pw, ph);
+    float sx = static_cast<float>(ww) / static_cast<float>(pw), sy = static_cast<float>(wh) / static_cast<float>(ph);
+    *x = dst.x * sx;
+    *y = dst.y * sy;
+    *w = dst.w * sx;
+    *h = dst.h * sy;
+    return true;
+}
+
 bool picture_point(float wx, float wy, float* x, float* y)
 {
     int w = 0, h = 0, pw = 0, ph = 0;

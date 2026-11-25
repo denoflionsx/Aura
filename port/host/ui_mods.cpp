@@ -18,6 +18,7 @@
 #include "host/ui_mods_internal.h"
 
 #include "ps2/ps2_log.h"
+#include "ps2/ui_state_host.h"
 #include "ps2/zip.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
@@ -91,8 +92,9 @@ std::string g_loaded_folder; // the mods folder they were read from (a change: r
 // The latest error, shown in the corner for a while.
 std::string g_notice;
 Clock::time_point g_notice_at;
-// Tests: sources instead of the mods folder, and where log lines go.
+// Tests: sources instead of the mods folder, the game's snapshot, and where log lines go.
 std::vector<Source>* g_test_sources = nullptr;
+const imoq_ui_state* g_test_state = nullptr;
 std::vector<std::string>* g_test_log = nullptr;
 
 void say(const Mod& m, const std::string& line)
@@ -214,8 +216,8 @@ int l_on(lua_State* L)
 {
     const char* ev = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
-    if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load)", ev);
+    if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -368,7 +370,8 @@ void unload()
     g_mods.clear();
 }
 
-void emit(Mod& m, const char* event)
+// Every handler of `event`, each with the arguments push pushes (its count returned).
+void emit(Mod& m, const char* event, int (*push)(lua_State*, const void*) = nullptr, const void* arg = nullptr)
 {
     std::vector<int> refs;
     for (const auto& [ev, ref] : m.handlers) {
@@ -378,7 +381,8 @@ void emit(Mod& m, const char* event)
     }
     for (int ref : refs) {
         lua_rawgeti(m.L, LUA_REGISTRYINDEX, ref);
-        if (!call(m, 0, std::strcmp(event, "frame") == 0 ? frame_budget() : load_budget(), std::string("on(\"") + event + "\")")) {
+        int nargs = push ? push(m.L, arg) : 0;
+        if (!call(m, nargs, std::strcmp(event, "frame") == 0 ? frame_budget() : load_budget(), std::string("on(\"") + event + "\")")) {
             if (std::strcmp(event, "frame") == 0) {
                 m.frame_stopped = true;
                 say(m, "its frame handlers are stopped until the UI mods are loaded again (Ctrl+F5)");
@@ -489,10 +493,29 @@ void frame()
         g_loaded_folder = folder;
         load_all();
     }
+    // The game's snapshot (milestone 3): the newest the game filled; the game fills them while asked.
+    ps2::ui_state_want();
+    static imoq_ui_state st, prev;
+    static bool had = false;
+    bool have = g_test_state ? (st = *g_test_state, true) : ps2::ui_state_get(&st);
+    bool battle_changed = have && had && st.valid && prev.valid && (st.in_battle != 0) != (prev.in_battle != 0);
+    bool area_changed = have && st.valid && (!had || !prev.valid || st.area != prev.area || st.server != prev.server || st.town != prev.town || st.field != prev.field
+                                                || st.dungeon != prev.dungeon || st.floor != prev.floor || st.block != prev.block);
     for (auto& m : g_mods) {
+        set_game_table(m->L, have ? &st : nullptr);
+        if (battle_changed) {
+            emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
+        }
+        if (area_changed) {
+            emit(*m, "area", [](lua_State* L, const void* a) { push_place(L, *static_cast<const imoq_ui_state*>(a)); return 1; }, &st);
+        }
         if (!m->frame_stopped) {
             emit(*m, "frame");
         }
+    }
+    if (have) {
+        prev = st;
+        had = true;
     }
     draw_notice();
 }
@@ -709,6 +732,85 @@ end)
         check(logged("badimage: ui/broken.png: not a PNG") && logged("no image \"missing.png\""), "a broken PNG is reported at load, a missing image when drawn");
         ImDrawData* dd2 = ImGui::GetDrawData();
         check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
+        sources = saved_sources;
+    }
+
+    // Milestone 3: the game's snapshot.
+    {
+        imoq_ui_state st {};
+        st.valid = 1;
+        st.area = 1;
+        st.server = 0;
+        st.field = 17;
+        st.area_level = 5;
+        st.frames = 1234;
+        auto chr = [](imoq_ui_char& c, const char* name, int hp, int hpmax) {
+            c.present = 1;
+            std::snprintf(c.name, sizeof c.name, "%s", name);
+            c.hp = hp;
+            c.hp_max = hpmax;
+            c.sp = 10;
+            c.sp_max = 13;
+            c.level = 7;
+        };
+        chr(st.party[0], "den", 50, 63);
+        st.party[0].job = 0;
+        st.party[0].gold = 1500;
+        st.party[0].dir[0] = 0;
+        st.party[0].dir[1] = 1;
+        chr(st.party[2], "Mistral", 40, 80); // (slot 1 empty: the table skips it)
+        st.party[2].job = 5;
+        st.party[2].cond[13] = 120; // poison
+        chr(st.target, "Goblin", 30, 90);
+        st.target.targeted = 1;
+        st.target.distance = 250.0f;
+        st.enemy_count = 2;
+        chr(st.enemies[0], "Goblin", 30, 90);
+        chr(st.enemies[1], "Bat", 12, 12);
+        st.item_count = 1;
+        st.items[0].category = 3;
+        st.items[0].id = 1;
+        st.items[0].count = 5;
+        std::snprintf(st.items[0].name, sizeof st.items[0].name, "Health Drink");
+        g_test_state = &st;
+        log.clear();
+        Source reader { "reader", { { "ui/r.lua", R"(
+on('area', function(p) log('area', p.kind, p.field, p.level) end)
+on('battle', function(on) log('battle', on) end)
+local n = 0
+on('frame', function()
+  n = n + 1
+  if n == 2 then
+    local p = game.player
+    log('player', p.name, p.hp, p.hp_max, p.sp, p.level, p.job_name, p.gold, string.format('%.2f', p.facing))
+    log('party', #game.party, game.party[2].name, game.party[2].job_name, game.party[2].conditions.poison)
+    log('target', game.target.name, game.target.hp, game.target.distance, game.target.targeted)
+    log('enemies', #game.enemies, game.enemies[2].name, 'items', #game.items, game.items[1].name, game.items[1].count)
+    log('place', game.place.kind, game.place.field, game.battle.active, game.frames, game.valid, game.screen.w > 0, game.screen.scale)
+    game.player.hp = 0 -- (its own copy: changes nothing)
+  end
+end)
+)" } } };
+        Source other { "other", { { "ui/o.lua", "local n = 0 on('frame', function() n = n + 1 if n == 3 then log('other sees', game.player.hp) end end)\n" } } };
+        sources = { reader, other };
+        request_reload();
+        run_frames(3);
+        check(logged("reader: area\tfield\t17\t5"), "on(\"area\") tells where the game is when it starts");
+        check(logged("reader: player\tden\t50\t63\t10\t7\tTwin Blade\t1500\t1.57"), "game.player: name, HP, SP, level, class, gold, facing");
+        check(logged("reader: party\t2\tMistral\tWavemaster\t120"), "game.party: the members there, their classes and conditions");
+        check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
+        check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
+        check(logged("reader: place\tfield\t17\tfalse\t1234\ttrue\ttrue\t1.0"), "game.place, game.battle, frames and the screen");
+        check(logged("other sees\t50"), "a mod changing its copy of the game changes nothing for another");
+        log.clear();
+        st.in_battle = 1;
+        run_frames(1);
+        st.in_battle = 0;
+        st.field = 18;
+        run_frames(1);
+        check(logged("reader: battle\ttrue") && logged("reader: battle\tfalse"), "on(\"battle\") when a battle starts and ends");
+        check(logged("reader: area\tfield\t18"), "on(\"area\") when the place changes");
+        g_test_state = nullptr;
         sources = saved_sources;
     }
 

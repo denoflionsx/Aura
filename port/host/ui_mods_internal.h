@@ -2,6 +2,10 @@
 // (ui_mods_imgui.cpp: the ImGui binding).
 #pragma once
 
+#include "ps2/ui_state.h"
+
+#include <imgui.h>
+
 #include <cstdint>
 #include <map>
 #include <string>
@@ -39,6 +43,7 @@ struct Mod {
     std::string error;                                  // the last error
     std::vector<Scope> scopes;                          // this call's (see Scope)
     std::map<std::string, Image> images;                // by path below ui/ ("icons/hp.png")
+    std::map<std::string, Image> game_images;           // by "file|texture" (ui.game_image)
 };
 
 Mod& mod_of(lua_State* L);
@@ -61,5 +66,10 @@ bool decode_png(const std::string& bytes, int* w, int* h, std::vector<uint32_t>*
 
 // The overlay's textures for mods' images (made when first drawn; all freed at a reload).
 void free_images(Mod& m);
+
+// The `game` table (ui_mods_game.cpp) from the snapshot (null: none yet), and a place as a table
+// (for on("area")).
+void set_game_table(lua_State* L, const imoq_ui_state* s);
+void push_place(lua_State* L, const imoq_ui_state& s);
 
 } // namespace host::ui_mods

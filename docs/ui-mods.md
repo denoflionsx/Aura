@@ -122,7 +122,13 @@ end)
 2. **The ImGui binding.** *Built* (`port/host/ui_mods_imgui.cpp`); the reference is below. Game
    images (item and skill icons, portraits) come with the game snapshot (milestone 3), as they need
    the game's textures.
-3. **The game snapshot:**
+3. **The game snapshot.** *Built*:
+   - `port/ps2/ui_state.h` is the struct;
+   - `port/game/ui_state.cpp` is the game's side, through the `ui_state` hook;
+   - `port/host/ui_mods_game.cpp` builds the table;
+   - the game images are in `ui_mods_imgui.cpp`.
+   
+   The reference is below. The plan for it:
    - the game thread fills a plain struct each game frame (player, party, target, battle, place,
      screen), copied under a lock;
    - the runtime turns it into the read-only `game` table.
@@ -223,3 +229,42 @@ methods:
 - `:image(name, x1, y1, x2, y2 [, tint])`.
 
 "background" draws under every window but over the game's picture.
+
+## The `game` reference (milestone 3)
+
+The game fills a snapshot at each of its frames while UI mods draw (between its frames, on its
+own thread). Each frame, each mod gets a fresh copy as the global `game`. A mod can change its
+copy; that changes nothing for the game or for other mods.
+
+- `game.valid`: a scene is running. The other fields are there only then (except `screen`).
+- `game.screen`: `x, y, w, h`, the game's picture in the window's pixels (where `ui` draws), and
+  `scale`, the overlay's UI scale.
+- `game.player`: Kite, the same table as `game.party[1]`.
+- `game.party[1..3]`: the members there. Each character has:
+  - `name`, `id`, `type`, `level`;
+  - `job`, 0–5, and `job_name` (Twin Blade, Blademaster, Heavy Blade, Heavy Axeman, Long Arm,
+    Wavemaster), for the party;
+  - `hp`, `hp_max`, `sp`, `sp_max`, and `gold` (Kite);
+  - `pos` (`{x, y, z}`; z is up), `facing` (radians on the ground plane), `distance` (from Kite);
+  - `conditions`, the ones on, each with its time left as the game counts it: `poison`,
+    `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`, `regen_hp`, `regen_sp`,
+    `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`;
+  - `speed_value`, `targeted`, `dead`.
+- `game.target`: Kite's target, a character, or nil. Exact HP, as agreed for hidden numbers.
+- `game.enemies`: the enemies the game has near Kite, as characters.
+- `game.items`: Kite's items, each `{ name, category, id, count }`.
+- `game.place`: `kind` ("town", "field", "dungeon", "none"), `area`, `server`, `town`, `field`,
+  `dungeon`, `floor`, `block`, `level`.
+- `game.battle.active`, `game.paused`, `game.frames`.
+
+**Events:**
+- `on("area", fn(place))`: when a scene starts and when the place changes.
+- `on("battle", fn(started))`: when a battle starts and ends.
+
+**Game images:**
+- `ui.game_image(file, texture [, w, h, tint, u0, v0, u1, v1])`, `ui.game_image_size(file, texture)`
+  and the draw lists' `:game_image(file, texture, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])`.
+- They draw a texture from the game's CCS files with its own palette, the right way up. For
+  example `("menu/XWIN_F00.CCS", "TEX_xwin_f00")` is Kite's menu portrait; its face fills u 0–0.68,
+  v 0–0.75.
+- `ui.image` and the draw lists' `:image` take the same optional texture coordinates.

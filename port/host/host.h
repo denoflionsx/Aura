@@ -49,6 +49,8 @@ void show_error(const std::string& title, const std::string& message);
 // Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it
 // (0..1 across and down); false off the picture or without a window.
 bool picture_point(float wx, float wy, float* x, float* y);
+// The game's picture in window coordinates (where ImGui draws); false without a window.
+bool picture_window_rect(float* x, float* y, float* w, float* h);
 
 // Platform name for logs.
 const char* name();

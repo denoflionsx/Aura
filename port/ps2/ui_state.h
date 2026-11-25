@@ -1,0 +1,60 @@
+/* What UI mods read of the game (docs/ui-mods.md, milestone 3): a snapshot the game fills on its own
+   thread at each buffer swap (port/game/ui_state.cpp, through the ui_state hook), while UI mods are
+   drawing, and the host reads under a lock (port/host/ui_mods.cpp turns it into the `game` table).
+   Plain C: the game and the host both include it. */
+#ifndef IMOQ_UI_STATE_H
+#define IMOQ_UI_STATE_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IMOQ_UI_PARTY 3
+#define IMOQ_UI_ENEMIES 16
+#define IMOQ_UI_ITEMS 40
+#define IMOQ_UI_CONDITIONS 16
+
+/* The game's conditions, in ccCondition's order: each its time left as the game counts it (0: not
+   on). Their names, in the same order, are in ui_mods.cpp. */
+typedef struct imoq_ui_char {
+    int present;
+    char name[40];
+    int id;     /* the cast member (spcParam index) for the party, the enemy kind for enemies */
+    int type;   /* ccCharBaseParam::type */
+    int level;
+    int job;    /* the party: class 0-5 (Twin Blade ... Wavemaster); others -1 */
+    int hp, hp_max, sp, sp_max;
+    int gold;   /* Kite only */
+    float pos[3], dir[3];
+    float distance; /* from Kite */
+    short cond[IMOQ_UI_CONDITIONS];
+    float speed_value;
+    int targeted; /* Kite's target */
+} imoq_ui_char;
+
+typedef struct imoq_ui_item {
+    short category, id, count;
+    char name[40];
+} imoq_ui_item;
+
+typedef struct imoq_ui_state {
+    unsigned seq;     /* counts snapshots */
+    int valid;        /* a scene is running (the game object exists) */
+    int status;       /* ccGame::status */
+    int area;         /* 0 town, 1 field, 2 dungeon (-1: none) */
+    int server, town, field, dungeon, floor, block, area_level;
+    int paused, in_battle;
+    unsigned frames;  /* game frames (buffer swaps) */
+    imoq_ui_char party[IMOQ_UI_PARTY]; /* [0] Kite */
+    imoq_ui_char target;
+    int enemy_count;
+    imoq_ui_char enemies[IMOQ_UI_ENEMIES];
+    int item_count;
+    imoq_ui_item items[IMOQ_UI_ITEMS]; /* Kite's */
+} imoq_ui_state;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
