@@ -1010,6 +1010,8 @@ end)
         st.enemy_count = 2;
         chr(st.enemies[0], "Goblin", 30, 90);
         chr(st.enemies[1], "Bat", 12, 12);
+        st.enemies[0].key = 77;
+        st.enemies[1].key = 78;
         st.item_count = 1;
         st.items[0].category = 3;
         st.items[0].id = 1;
@@ -1031,6 +1033,7 @@ on('frame', function()
     log('enemies', #game.enemies, game.enemies[2].name, 'items', #game.items, game.items[1].name, game.items[1].count)
     log('place', game.place.kind, game.place.field, game.battle.active, game.frames, game.valid, game.screen.w > 0, game.screen.scale)
     local pt = game.party[2].portrait
+    log('keys', game.enemies[1].key, game.enemies[2].key)
     log('portrait', pt.file, pt.texture, pt.u1, pt.v1, game.target.portrait, game.enemies[1].portrait)
     game.player.hp = 0 -- (its own copy: changes nothing)
   end
@@ -1044,6 +1047,7 @@ end)
         check(logged("reader: player\tden\t50\t63\t10\t7\tTwin Blade\t1500\t1.57"), "game.player: name, HP, SP, level, class, gold, facing");
         check(logged("reader: party\t2\tMistral\tWavemaster\t120"), "game.party: the members there, their classes and conditions");
         check(logged("reader: target\tGoblin\t30\t250.0\ttrue"), "game.target: name, HP, distance");
+        check(logged("reader: keys\t77\t78"), "character.key tells characters apart");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
         check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
         check(logged("reader: place\tfield\t17\tfalse\t1234\ttrue\ttrue\t1.0"), "game.place, game.battle, frames and the screen");

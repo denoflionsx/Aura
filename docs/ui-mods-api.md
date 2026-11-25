@@ -396,7 +396,8 @@ snapshots while some UI mod draws.
 
 | Field | |
 |---|---|
-| `name`, `id`, `type`, `level` | |
+| `name`, `id`, `type`, `level` | `id` is the cast member for the party, the enemy's kind for enemies: two Goblins share it. |
+| `key` | This character while it exists, unique: what `input.target` takes, and what to track a character by across frames. |
 | `hp`, `hp_max`, `sp`, `sp_max` | Exact values, for enemies too. |
 | `job`, `job_name` | Party members only: 0–5, and Twin Blade, Blademaster, Heavy Blade, Heavy Axeman, Long Arm or Wavemaster. |
 | `gold` | Kite only. |

@@ -35,6 +35,7 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
     }
     o->present = 1;
     o->face = -1;
+    o->key = imoq_ui_key(c);
     copy_name(o->name, c->base->name);
     o->id = c->base->id;
     o->type = c->base->type;

@@ -5,6 +5,8 @@
 #ifndef IMOQ_UI_STATE_H
 #define IMOQ_UI_STATE_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -31,6 +33,7 @@ typedef struct imoq_ui_char {
     float speed_value;
     int targeted; /* Kite's target */
     int face;     /* the party: the face panel's portrait, TEX_xwin_f<face> in menu/XWIN_F00.CCS; else -1 */
+    unsigned key; /* this character, while it exists (ids repeat: two goblins); 0 none. port/game/ui_state.cpp */
 } imoq_ui_char;
 
 typedef struct imoq_ui_item {
@@ -39,6 +42,14 @@ typedef struct imoq_ui_item {
 } imoq_ui_item;
 
 #define IMOQ_UI_PAD_ACTIONS 11
+
+/* A character's key (imoq_ui_char.key) from its address: game code finds it again by the same. */
+static inline unsigned imoq_ui_key(const void* c)
+{
+    unsigned long long a = (unsigned long long)(size_t)c;
+    unsigned k = (unsigned)(a ^ (a >> 32)) * 2654435761u;
+    return k ? k : 1u;
+}
 
 typedef struct imoq_ui_state {
     unsigned seq;     /* counts snapshots */

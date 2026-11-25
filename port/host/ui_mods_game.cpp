@@ -77,6 +77,7 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     lua_createtable(L, 0, 18);
     set_str(L, "name", c.name);
     set_int(L, "id", c.id);
+    set_int(L, "key", c.key);
     set_int(L, "type", c.type);
     set_int(L, "level", c.level);
     set_int(L, "hp", c.hp);
