@@ -139,9 +139,9 @@ end)
 5. **Settings and layouts.** *Built* (`port/host/ui_mods_settings.cpp`); the reference is below.
    The plan for it: the saved table, defaults, the Settings button, moving and resizing a mod's
    windows with the mouse and keeping where they were put.
-6. **A sample HUD mod** (in the repository's `mods/` examples): unit frames for Kite, the party and
-   the target, a party list, conditions with timers, an enemy list in battle. It doubles as the
-   test of the API.
+6. **A sample HUD mod.** *Built*: `mods/examples/unit-frames` (see below). The plan for it: unit
+   frames for Kite, the party and the target, a party list, conditions with timers, an enemy list
+   in battle. It doubles as the test of the API.
 7. **Later:** acting through the input layer (targeting, skill bars), and sharing a UI mod with a
    session or not (online).
 
@@ -310,7 +310,30 @@ The Mods window lists what each mod hides.
 - Where the player puts a window is kept with the mod's settings (`"__layout"`, by window title):
   its place as fractions of the game window, its size over the UI scale.
 - Outside layout mode the player's place wins over the mod's `ui.set_next_window_pos` and `_size`.
-  In layout mode those calls are ignored, apart from the first frame.
+  In layout mode those calls are ignored, apart from the first frame. An `auto_resize` window keeps
+  sizing itself; only its place is the player's.
+- `ui.layout_mode()` tells a mod that layout mode is on, so it can draw a frame that's empty now (no
+  target) as a placeholder that can still be moved. Windows lose `no_background` while it's on.
 - "Reset layout" (per mod, in the Mods window) or "Reset all" (layout mode's panel) forgets the
   player's places, so the mod places its windows again.
+
+## The sample: unit-frames (milestone 6)
+
+`mods/examples/unit-frames` is a DelvUI-style HUD made only with the API above. To try it, copy the
+folder into the mods folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
+
+- **Kite's frame** and **the target's frame**, side by side under the middle of the picture: name,
+  level, class (Kite) or distance (target), a wide HP bar coloured by what's left, SP (Kite), and
+  conditions.
+- **The party list** on the left: each member's class colour, name, level, HP and SP, conditions.
+- **The enemy list** on the right: the enemies near Kite by distance (in the game's units), their HP, a marker on the
+  target.
+- **Conditions** as short coloured tags (PSN, PAR, SLP, ...) with the seconds left under the timed
+  ones (the game counts them down once a frame).
+- It hides the game's party panels, condition icons and target panel (a setting).
+- **Settings:** which frames are shown, the size and widths, how numbers read (`63 / 80`, `79%`,
+  ...), the enemy list only in battle, defeated enemies.
+
+Files: `draw.lua` (bars, text with a shadow, condition tags, colours), `frames.lua` (the windows),
+`settings.lua` (`settings.default` and the settings window).
 

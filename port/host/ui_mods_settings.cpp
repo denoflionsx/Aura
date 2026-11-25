@@ -281,7 +281,7 @@ bool layout_first_frame()
 }
 
 // Before a mod window's Begin: where the player put it (layout mode: once, then the player drags).
-void layout_before(Mod& m, const std::string& title)
+void layout_before(Mod& m, const std::string& title, bool sized)
 {
     auto it = m.layout.find(title);
     if (it == m.layout.end()) {
@@ -293,7 +293,7 @@ void layout_before(Mod& m, const std::string& title)
     ImVec2 d = ImGui::GetIO().DisplaySize;
     float s = overlay::ui_scale();
     ImGui::SetNextWindowPos(ImVec2(it->second.x * d.x, it->second.y * d.y), ImGuiCond_Always);
-    if (it->second.w > 0 && it->second.h > 0) {
+    if (sized && it->second.w > 0 && it->second.h > 0) {
         ImGui::SetNextWindowSize(ImVec2(it->second.w * s, it->second.h * s), ImGuiCond_Always);
     }
 }

@@ -323,10 +323,11 @@ int l_begin_window(lua_State* L)
             f |= flag;
         }
     }
+    bool sized = !(f & ImGuiWindowFlags_AlwaysAutoResize); // (an auto-resized window keeps its own size: only its place is the player's)
     if (layout_mode()) { // (the player moves and sizes them: see ui_mods_settings.cpp)
-        f &= ~(ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize);
+        f &= ~(ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBackground); // (seen while it's moved)
     }
-    layout_before(m, title);
+    layout_before(m, title, sized);
     std::string id = std::string(title) + "##ui:" + m.name; // (each mod's windows its own)
     bool open = ImGui::Begin(id.c_str(), nullptr, f);
     scope_open(m, Scope::Window);
@@ -343,6 +344,12 @@ int l_end_window(lua_State* L)
 // ui.set_next_window_pos(x, y [, when [, pivot_x, pivot_y]]): when "always" (the default),
 // "first" (the first time ever), "once" (each load) or "appearing"; the pivot is the point of the
 // window put at (x, y), 0-1 (0, 0: its top left).
+int l_layout_mode(lua_State* L)
+{
+    lua_pushboolean(L, layout_mode());
+    return 1;
+}
+
 int l_set_next_window_pos(lua_State* L)
 {
     if (layout_mode() && !layout_first_frame()) {
@@ -1272,6 +1279,7 @@ void open_imgui(lua_State* L)
     static const luaL_Reg ui[] = {
         { "begin_window", l_begin_window },
         { "end_window", l_end_window },
+        { "layout_mode", l_layout_mode },
         { "set_next_window_pos", l_set_next_window_pos },
         { "set_next_window_size", l_set_next_window_size },
         { "set_next_window_bg_alpha", l_set_next_window_bg_alpha },
