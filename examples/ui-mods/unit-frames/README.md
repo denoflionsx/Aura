@@ -8,3 +8,5 @@ are hidden while it runs.
   with `IMOQ_UI_MOD=<this folder>`).
 - Move the frames: Ctrl+F6, or "Move windows" in the Mods window.
 - Settings: the Settings button next to it in the Mods window.
+
+The API is documented in docs/ui-mods-api.md.

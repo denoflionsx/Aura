@@ -1,0 +1,532 @@
+# UI mods: API reference
+
+UI mods are Lua scripts in a mod that draw your own interface over the game with Dear ImGui:
+unit frames, bars, lists, an action bar. They can hide the game's own HUD parts and replace them.
+They read the game but never change it. The only thing they can do to the game is press a pad
+button, and only when the player clicks one of the mod's widgets.
+
+This page is the reference for writing one. The design and its history are in
+[ui-mods.md](ui-mods.md). A complete example is
+[examples/ui-mods/unit-frames](../examples/ui-mods/unit-frames).
+
+**Contents:**
+1. [A first mod](#a-first-mod)
+2. [Where scripts live](#where-scripts-live)
+3. [How scripts run](#how-scripts-run)
+4. [Globals](#globals)
+5. [Events](#events)
+6. [`ui`: drawing](#ui-drawing)
+7. [Draw lists](#draw-lists)
+8. [Images](#images)
+9. [`game`: reading the game](#game-reading-the-game)
+10. [`hud`: the game's own HUD](#hud-the-games-own-hud)
+11. [`settings`: saved options](#settings-saved-options)
+12. [Layouts: where the player puts windows](#layouts-where-the-player-puts-windows)
+13. [`input`: pressing buttons](#input-pressing-buttons)
+14. [Online](#online)
+15. [Testing and debugging](#testing-and-debugging)
+16. [Errors you may see](#errors-you-may-see)
+
+---
+
+## A first mod
+
+Make a folder `mods/my-hud/ui/` beside the game, and put `hud.lua` in it:
+
+```lua
+-- Kite's HP as a bar, bottom left; the game's party panels hidden.
+hud.hide("party_panels")
+settings.default{ width = 240 }
+
+on("frame", function()
+  local p = game.player
+  if not p then return end
+  ui.set_next_window_pos(game.screen.x + 20, game.screen.y + game.screen.h - 80, "first")
+  if ui.begin_window("Kite", { no_title = true, no_background = true, auto_resize = true, no_inputs = true }) then
+    ui.text(p.name .. "  Lv " .. p.level)
+    ui.progress(p.hp / math.max(1, p.hp_max), settings.width, 14, p.hp .. " / " .. p.hp_max, 0xff40c060)
+  end
+  ui.end_window()
+end)
+```
+
+Turn it on in the Mods window (the `` ` `` menu, Game, Mods), and restart the game so the mod list
+takes effect. From then on, Ctrl+F5 loads the scripts again after you edit them.
+
+## Where scripts live
+
+A UI mod is any mod (a folder or a `.zip` in `mods/`, turned on in the Mods window) with a `ui/`
+folder:
+
+```
+mods/my-hud/
+  ui/
+    draw.lua        scripts: ui/*.lua only (not in subfolders)
+    frames.lua
+    settings.lua
+    icons/hp.png    images: any .png anywhere under ui/
+```
+
+- **Scripts:** a mod's `ui/*.lua` files all run in one Lua state, in name order (`draw.lua`, then
+  `frames.lua`, then `settings.lua`). A global one file sets is there for the files after it, and
+  for every handler.
+- **Zips:** in a zip, `ui/` may be at the top or one folder down (a zip made of the mod's folder).
+- **Name:** the mod's name is its folder's name (or the zip's file name). It names the mod's
+  settings file and labels its log lines.
+- **Trying a mod:** `IMOQ_UI_MOD=dir[;dir...]` loads mod folders from anywhere, besides the mods
+  folder's, without installing them.
+
+## How scripts run
+
+- **When:** each mod's files run when the game starts, and again at a reload (Ctrl+F5, or "Load
+  again" in the Mods window). Then the `load` event runs. After that, the `frame` handlers run
+  once per presented frame (at your display's rate), inside the overlay's ImGui frame, on the
+  host's thread.
+- **Separate states:** each mod has its own Lua state. Mods can't see each other's globals.
+- **Lua 5.4, sandboxed:**
+  - you get the base library, `string`, `table`, `math`, `utf8` and `coroutine`;
+  - `io`, `os`, `debug` and `package` aren't there;
+  - neither are `dofile`, `loadfile`, `collectgarbage`, `require` or `string.dump`;
+  - `load` takes text only, never binary chunks.
+- **Instruction budget:** every call into a mod (a file's body, a handler) may run 2 million Lua
+  instructions in a frame call, and 10 times that for loading. Past that, the call stops with an
+  error. `IMOQ_UI_BUDGET` changes the frame budget.
+- **Memory:** each mod may hold 32 MB (`IMOQ_UI_MEMORY`, in MB). Past that, allocation fails with
+  an error.
+- **Errors:**
+  - an error ends only that call, and is logged with its file and line;
+  - it shows for a while in the corner, and stays in the Mods window;
+  - an error in a `frame` handler stops that mod's frame handlers until the next reload, so a
+    broken frame doesn't repeat sixty times a second;
+  - if a mod's handlers stop, the game's HUD parts that mod hid come back.
+- **Begin and end calls:** ImGui needs every `begin_*`/`push_*` to have its `end_*`/`pop_*`. The
+  runtime tracks them:
+  - an end that doesn't match the newest thing open is an error that names what is open;
+  - whatever a call leaves open (because of an error, say) is closed after it, so one mod can't
+    break the frame for the others.
+- **Window names:** two mods can use the same window titles; each mod's windows are its own.
+
+## Globals
+
+| Name | What it is |
+|---|---|
+| `on(event, fn)` | Runs `fn` at each `event` ([Events](#events)). Several handlers per event are fine. They run in the order given. |
+| `log(...)`, `print(...)` | Writes a line to the game's log (`imoq.log`): the values joined with tabs, labelled with the mod's name. |
+| `load(text [, name [, mode [, env]]])` | Lua's `load`, for text only. |
+| `ui` | Drawing ([`ui`](#ui-drawing)). |
+| `game` | The game's state, a fresh copy each frame ([`game`](#game-reading-the-game)). |
+| `hud` | The game's own HUD parts ([`hud`](#hud-the-games-own-hud)). |
+| `settings` | The mod's saved options ([`settings`](#settings-saved-options)). |
+| `input` | Pressing pad buttons on the player's clicks ([`input`](#input-pressing-buttons)). |
+
+## Events
+
+| Event | Handler | When |
+|---|---|---|
+| `"load"` | `fn()` | After the mod's files ran (at start, and at each reload). |
+| `"frame"` | `fn()` | Every presented frame. This is where a mod draws. It runs before a game is loaded too: check `game.valid`. |
+| `"area"` | `fn(place)` | When a scene starts and whenever the place changes (town, field, dungeon floor or room). `place` is a table like `game.place`. |
+| `"battle"` | `fn(started)` | When a battle starts (`true`) and ends (`false`). |
+| `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
+
+Any other name is an error.
+
+## `ui`: drawing
+
+The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTable` is
+`ui.begin_table`), so ImGui's own documentation explains what each does.
+
+**Conventions:**
+- **Colours** are `0xAARRGGBB` numbers (`0xff40c060` is opaque green), or tables `{ r, g, b [, a] }`
+  of 0–1. `ui.rgba(r, g, b [, a])` makes a colour number from 0–255 values.
+- **Positions and sizes** are in the game window's pixels (where ImGui draws). `game.screen`
+  gives the picture's rectangle in them.
+- **Labels** must not be empty. `"##name"` gives a widget an id without showing a label, and
+  `"Text##name"` shows `Text` with id `name`.
+- **Changing widgets** return `changed, value`, so write `_, v = ui.slider("Size", v, 0, 1)`.
+- **Where calls go:** functions that draw an item must be called inside a window (between
+  `begin_window` and `end_window`) or a tooltip. Elsewhere they're an error.
+
+### Windows
+
+| Function | Returns | Notes |
+|---|---|---|
+| `begin_window(title [, opts])` | `bool` | True when the contents are to be drawn. **Always** call `end_window()` after it, whatever it returned. |
+| `end_window()` | | |
+| `set_next_window_pos(x, y [, when [, pivot_x, pivot_y]])` | | Call before `begin_window`. `when`: `"always"` (default), `"first"`, `"once"`, `"appearing"`. The pivot is 0–1: `(1, 0)` puts the window's top-right corner at `(x, y)`. |
+| `set_next_window_size(w, h [, when])` | | |
+| `set_next_window_bg_alpha(a)` | | 0–1. |
+| `window_pos()` | `x, y` | The current window's. |
+| `window_size()` | `w, h` | |
+| `is_window_hovered()` | `bool` | |
+| `set_window_font_scale(s)` | | |
+| `begin_child(id [, w, h, border])` | `bool` | A scrolling region. Always call `end_child()`. A size of 0 fills the space. |
+| `end_child()` | | |
+| `begin_group()`, `end_group()` | | Lays several items out as one. |
+| `layout_mode()` | `bool` | The player is moving windows ([Layouts](#layouts-where-the-player-puts-windows)). |
+
+`begin_window` options (a table of booleans):
+
+| Option | Effect |
+|---|---|
+| `no_title` | No title bar. |
+| `no_background` | No background (draw your own). |
+| `auto_resize` | The window sizes itself to its contents each frame. |
+| `no_move`, `no_resize`, `no_collapse`, `no_scrollbar` | As named. |
+| `no_inputs` | Clicks pass through to the game. Use it for HUD parts the player only looks at. |
+| `no_saved` | ImGui doesn't remember the window's place and size between runs (the mod sets them). |
+
+### Text
+
+| Function | Notes |
+|---|---|
+| `text(...)` | Values joined with tabs. |
+| `text_colored(color, ...)` | |
+| `text_disabled(...)` | Dimmed. |
+| `text_wrapped(...)` | Wraps at the window's edge. |
+| `bullet_text(...)` | |
+| `text_size(text)` → `w, h` | Its size at the current font. Works outside windows too. |
+| `push_text_wrap([x])`, `pop_text_wrap()` | Wraps text at `x` (0: the window's edge). |
+
+### Widgets
+
+| Function | Returns |
+|---|---|
+| `button(label [, w, h])` | `clicked` |
+| `small_button(label)` | `clicked` |
+| `invisible_button(id, w, h)` | `clicked`: a clickable area with nothing drawn (put it under draw-list shapes). |
+| `checkbox(label, value)` | `changed, value` |
+| `radio_button(label, active)` | `clicked` |
+| `selectable(label [, selected])` | `clicked` |
+| `slider(label, value, min, max [, format])` | `changed, value`. `format` is printf-style, `"%.3f"` by default. |
+| `slider_int(label, value, min, max [, format])` | `changed, value` (a whole number). |
+| `drag(label, value [, speed, min, max, format])` | `changed, value` |
+| `input_text(label, text [, max_length])` | `changed, text`. Max length 256 by default, 4096 at most. |
+| `color_edit(label, color [, no_alpha])` | `changed, color` (`0xAARRGGBB`) |
+| `combo(label, index, { "item", ... })` | `changed, index`. The index is **1-based**. |
+| `progress(fraction [, w, h, overlay, fill, background])` | A bar; `w` 0 or nil fills the line, `overlay` is text over it, and `fill`/`background` are colours. |
+| `collapsing_header(label [, open])` | `open` (no end call). `open` means open at first. |
+| `tree_node(label)` | `open`. Call `tree_pop()` only when it returned true. |
+| `tree_pop()` | |
+| `tooltip(...)` | Shows a tooltip with that text while the previous item is hovered. |
+| `begin_tooltip()` | `open`. Draw into it, then call `end_tooltip()` only when it returned true. |
+| `end_tooltip()` | |
+
+`button`, `small_button`, `invisible_button`, `selectable` and `is_item_clicked` also count as the
+player's click for [`input.press`](#input-pressing-buttons) when they return true.
+
+### Tables
+
+| Function | Notes |
+|---|---|
+| `begin_table(id, columns [, opts])` → `bool` | Options: `borders`, `row_bg`, `resizable`, `sizing_fixed`. Call `end_table()` only when it returned true. |
+| `end_table()` | |
+| `table_setup_column(label [, width])` | A width makes the column fixed-width. |
+| `table_headers_row()` | |
+| `table_next_row()` | |
+| `table_next_column()` → `bool` | True when the column is visible. |
+
+### Layout
+
+| Function | Notes |
+|---|---|
+| `same_line([offset, spacing])` | The next item on this line. |
+| `separator()`, `new_line()`, `spacing()` | |
+| `dummy(w, h)` | Takes space without drawing: reserve room for draw-list shapes. |
+| `indent([w])`, `unindent([w])` | |
+| `set_next_item_width(w)` | |
+| `push_item_width(w)`, `pop_item_width()` | |
+| `cursor_pos()` → `x, y` | Where the next item goes, inside the window. |
+| `set_cursor_pos(x, y)` | |
+| `cursor_screen_pos()` → `x, y` | Where the next item goes, in screen pixels. This is the origin for draw lists. |
+| `content_region_avail()` → `w, h` | The space left in the window. |
+
+### Style
+
+| Function | Notes |
+|---|---|
+| `push_style_color(name, color)`, `pop_style_color([count])` | `name` is one of ImGui's colours, spelt `window_bg`, `WindowBg` or `windowbg`: `text`, `window_bg`, `border`, `frame_bg`, `button`, `button_hovered`, `header`, `plot_histogram`, and the rest. |
+| `push_style_var(name, value)` or `(name, x, y)`, `pop_style_var([count])` | Names below. The ones marked "x, y" take two values (one value sets both). |
+| `push_id(name_or_number)`, `pop_id()` | Gives what follows ids of its own. Use it for the same labels in a loop. |
+
+Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rounding`,
+`window_border_size`, `window_min_size` (x, y), `window_title_align` (x, y), `child_rounding`,
+`child_border_size`, `popup_rounding`, `popup_border_size`, `frame_padding` (x, y),
+`frame_rounding`, `frame_border_size`, `item_spacing` (x, y), `item_inner_spacing` (x, y),
+`indent_spacing`, `cell_padding` (x, y), `scrollbar_size`, `scrollbar_rounding`, `grab_min_size`,
+`grab_rounding`, `tab_rounding`, `button_text_align` (x, y), `selectable_text_align` (x, y).
+
+### State
+
+| Function | Returns |
+|---|---|
+| `scale()` | The overlay's UI scale. Fonts already follow it; multiply your own sizes by it. |
+| `font_size()` | The current font's size in pixels. |
+| `display_size()` | `w, h`: the game window's size. |
+| `mouse_pos()` | `x, y` |
+| `is_item_hovered()` | `bool`: the previous item. |
+| `is_item_clicked([button])` | `bool`: 0 left (default), 1 right, 2 middle. |
+| `time()` | Seconds since the overlay started. |
+| `delta_time()` | Seconds since the last frame. |
+| `rgba(r, g, b [, a])` | A colour number from 0–255 values. |
+
+## Draw lists
+
+For free shapes (HP bars with gradients, frames, markers): `ui.draw_list(layer)` returns a list,
+and its methods draw on it.
+
+| Layer | Draws |
+|---|---|
+| `"window"` (default) | Into the current window (only inside one), clipped to it. |
+| `"foreground"` | Over every window. |
+| `"background"` | Under every window, over the game's picture. |
+
+Coordinates are screen pixels. Take a window's origin from `ui.cursor_screen_pos()`, then reserve
+the space with `ui.dummy(w, h)` so the window sizes around what you drew.
+
+| Method | |
+|---|---|
+| `:rect(x1, y1, x2, y2, color [, rounding, thickness])` | An outline. |
+| `:rect_filled(x1, y1, x2, y2, color [, rounding])` | |
+| `:rect_gradient(x1, y1, x2, y2, top_left, top_right, bottom_right, bottom_left)` | Four corner colours. |
+| `:line(x1, y1, x2, y2, color [, thickness])` | |
+| `:circle(x, y, radius, color [, thickness, segments])` | |
+| `:circle_filled(x, y, radius, color [, segments])` | |
+| `:triangle_filled(x1, y1, x2, y2, x3, y3, color)` | |
+| `:poly({ x1, y1, x2, y2, ... }, color [, closed, thickness])` | A polyline. |
+| `:poly_filled({ x1, y1, ... }, color)` | A convex polygon. |
+| `:text(x, y, color, text [, size])` | `size` in pixels (default: the current font's). |
+| `:image(name, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` | One of the mod's PNGs. |
+| `:game_image(file, texture, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` | One of the game's textures. |
+
+```lua
+local dl = ui.draw_list("window")
+local x, y = ui.cursor_screen_pos()
+local w, h = 200 * ui.scale(), 12 * ui.scale()
+dl:rect_filled(x, y, x + w, y + h, 0xc0080a0c, 3)
+dl:rect_gradient(x, y, x + w * frac, y + h, 0xff4cc85a, 0xff4cc85a, 0xff26803a, 0xff26803a)
+dl:rect(x, y, x + w, y + h, 0xff000000, 3, 1)
+ui.dummy(w, h)
+```
+
+## Images
+
+**The mod's own images:** any `.png` under `ui/`, named by its path from there
+(`"icons/hp.png"`). Supported: non-interlaced PNGs, 8-bit grey, grey + alpha, RGB and RGBA, and
+indexed (1–8 bits) with transparency.
+
+| Function | |
+|---|---|
+| `ui.image(name [, w, h, tint, u0, v0, u1, v1])` | Its own size unless given. `u0, v0, u1, v1` pick part of it (0–1). |
+| `ui.image_size(name)` → `w, h` | |
+
+A PNG that doesn't decode is reported when the mod loads. A missing name draws an outline and
+reports an error.
+
+**The game's pictures:** any texture in the game's CCS files (mods' replacements included), by
+file and texture name, with its own palette, the right way up.
+
+| Function | |
+|---|---|
+| `ui.game_image(file, texture [, w, h, tint, u0, v0, u1, v1])` | |
+| `ui.game_image_size(file, texture)` → `w, h` | `0, 0` when it isn't there. |
+
+Example: `ui.game_image("menu/XWIN_F00.CCS", "TEX_xwin_f00", 64, 64, nil, 0, 0, 0.68, 0.75)`
+draws Kite's menu portrait. Its face fills u 0–0.68, v 0–0.75 of the 128×128 texture.
+
+Textures are made when an image is first drawn and freed at a reload. With the Vulkan renderer,
+each image a mod draws takes one of the overlay's 128 texture slots, so keep a mod's images to
+dozens, not hundreds.
+
+## `game`: reading the game
+
+`game` is a fresh table every frame: the snapshot the game took at its last frame. A mod can
+change its copy; that changes nothing in the game or for other mods. The game only takes
+snapshots while some UI mod draws.
+
+| Field | |
+|---|---|
+| `game.valid` | A scene is running. Without one, only `screen`, and the empty `party`, `enemies` and `items` lists, are there. |
+| `game.screen` | `x, y, w, h`: the game's picture in window pixels, and `scale`, the overlay's UI scale. Always there. |
+| `game.frames` | The game's frame count (buffer swaps). |
+| `game.seq` | Counts snapshots. |
+| `game.paused` | |
+| `game.battle.active` | In battle. |
+| `game.place` | `kind` (`"town"`, `"field"`, `"dungeon"`, `"none"`), `area`, `server`, `town`, `field`, `dungeon`, `floor`, `block`, `level`. |
+| `game.player` | Kite: the same table as `game.party[1]`. |
+| `game.party` | The party members present, Kite first (up to 3). |
+| `game.target` | The character Kite targets (as the game's command target has it), or nil. |
+| `game.enemies` | The enemies the game has near Kite. |
+| `game.items` | Kite's items: each `{ name, category, id, count }`. |
+
+**A character** (in `party`, `player`, `target`, `enemies`):
+
+| Field | |
+|---|---|
+| `name`, `id`, `type`, `level` | |
+| `hp`, `hp_max`, `sp`, `sp_max` | Exact values, for enemies too. |
+| `job`, `job_name` | Party members only: 0–5, and Twin Blade, Blademaster, Heavy Blade, Heavy Axeman, Long Arm or Wavemaster. |
+| `gold` | Kite only. |
+| `pos` | `{ x, y, z }` in the game's units (z is up). |
+| `facing` | Radians on the ground plane. |
+| `distance` | From Kite, in the game's units. |
+| `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
+| `speed_value` | The speed condition's amount. |
+| `targeted`, `dead` | Booleans. |
+
+**Conditions:** `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`,
+`regen_hp`, `regen_sp`, `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`.
+Each value is the game's own count of time left, counted down once per game update; poison starts
+at 5400. `critical`, `dying`, `hold` and `dead` are states rather than timers. To show seconds,
+divide by the game's update rate. The unit-frames sample assumes 60 a second; that hasn't been
+measured.
+
+Names are the game's text in ASCII. Other bytes show as `?` (some enemies' names are corrupted on
+purpose in the game).
+
+## `hud`: the game's own HUD
+
+| Function | |
+|---|---|
+| `hud.hide(part)`, `hud.show(part)` | Hide or give back one of the game's parts. |
+| `hud.hidden(part)` → `bool` | Whether any mod hides it. |
+| `hud.parts()` | The parts' names. |
+
+| Part | The game's |
+|---|---|
+| `"party_panels"` | Face, HP and SP panels along the bottom. |
+| `"conditions"` | Condition icons on those panels. |
+| `"target"` | The target's name and HP panel (the cursor over the target stays). |
+| `"minimap"` | The map in the top right corner, with the icons over it. |
+| `"damage_numbers"` | Damage numbers and their words (MISS, ...). |
+
+A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame
+handlers, or it has no `frame` handler at all, the game's part comes back. The Mods window lists
+what each mod hides. Call `hide`/`show` at load, or every frame to follow a setting.
+
+## `settings`: saved options
+
+`settings` is an ordinary table that the runtime saves for the mod in
+`ui-settings/<mod>.json`, beside the game. It's loaded before the mod's files run, and written
+when it changes (checked every two seconds, and at a reload or exit). Only plain values are kept:
+numbers, strings, booleans, and tables of them. Functions and other values are skipped.
+
+- `settings.default{ key = value, ... }` sets the keys that are missing. The player's saved
+  choices win; new options get their defaults.
+- `on("settings", fn)`: the Mods window gets a **Settings** button for the mod. The button opens a
+  window that the runtime makes and ends (titled "<mod> settings"); `fn` draws its contents each
+  frame while it's open. Don't call `begin_window`/`end_window` for it.
+  `ui.end_window()` there is an error.
+
+```lua
+settings.default{ scale = 1.0, show_target = true, numbers = 1 }
+
+on("settings", function()
+  local c, v = ui.checkbox("The target's frame", settings.show_target)
+  if c then settings.show_target = v end
+  _, settings.scale = ui.slider("Size", settings.scale, 0.5, 2.0, "%.2f")
+  _, settings.numbers = ui.combo("Numbers", settings.numbers, { "63 / 80", "79%" })
+end)
+```
+
+## Layouts: where the player puts windows
+
+The player can move and resize every UI mod window, even click-through ones:
+- **Layout mode:** Ctrl+F6, or "Move windows" in the Mods window. Each window is outlined with its
+  mod's name and title, and loses `no_inputs`, `no_move`, `no_resize` and `no_background` while
+  it's on.
+- **Where it's kept:** with the mod's settings, by window title. The place is kept as fractions of
+  the game window, and the size relative to the UI scale.
+- **Afterwards:** outside layout mode, the player's place wins over the mod's
+  `set_next_window_pos`/`_size`. In layout mode those calls are ignored, apart from its first
+  frame.
+- **Auto-sized windows:** an `auto_resize` window keeps sizing itself; only its place is the
+  player's.
+- **Resetting:** "Reset layout" (per mod, in the Mods window) or "Reset all" (layout mode's panel)
+  gives the mod its own placement back.
+- **Empty frames:** use `ui.layout_mode()` to draw something in a frame that's empty now (no target
+  yet), so the player can still find it and move it:
+
+```lua
+if game.target or ui.layout_mode() then
+  if ui.begin_window("Target", opts) then
+    if game.target then draw_target(game.target) else ui.text_disabled("Target") end
+  end
+  ui.end_window()
+end
+```
+
+Give windows stable titles: a changing title is a different window, with a new layout entry.
+
+## `input`: pressing buttons
+
+A mod can press the pad's buttons the way the player would (`PC_PadPress`, as the game's own
+mouse support does).
+
+**The rule:** a mod acts only for the player.
+- `input.press` works only in the call where the player clicked one of that mod's widgets
+  (`button`, `small_button`, `invisible_button`, `selectable` or `is_item_clicked` returning true).
+- Each click allows one press.
+- Nothing is pressed in layout mode, or without a scene.
+
+So a mod can be a skill bar or a clickable frame, but it can't play the game by itself.
+
+| Function | |
+|---|---|
+| `input.press(name [, name...])` → `bool` | Presses those buttons together for the next two game frames (a tap). Returns false (and does nothing) when the mod may not act now. |
+| `input.allowed()` → `bool` | Whether `press` would act now. |
+| `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |
+| `input.buttons()`, `input.actions()` | The names below. |
+
+**Names:**
+- **Pad buttons:** `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`,
+  `start`, `select`, `up`, `down`, `left`, `right`.
+- **Game actions:** these press the button the player assigned in the game's options, so prefer
+  them: `action`, `personal`, `chat`, `option`, `map`, `ok`, `cancel`, `cam_in`, `cam_out`,
+  `cam_reset`, `cam_mode`.
+
+```lua
+if ui.button("Map") then input.press("map") end
+if ui.is_item_hovered() then ui.tooltip("Presses " .. (input.button("map") or "?")) end
+```
+
+The window holding such buttons must take the mouse, so leave out `no_inputs`. Clicks on it don't
+reach the game.
+
+## Online
+
+- UI mods work in online sessions.
+- A mod's `ui/` folder is the player's own: it never makes players' setups differ, so others in a
+  session don't need your UI mods.
+- What `game` shows is your own game's view of the session.
+- `input.press` is the same as you pressing the button.
+
+## Testing and debugging
+
+| | |
+|---|---|
+| Ctrl+F5 / "Load again" | Loads every UI mod's scripts again (their settings saved first). |
+| Ctrl+F6 / "Move windows" | Layout mode. |
+| The Mods window | Each UI mod: its files, running or stopped, its last error, the HUD parts it hides, **Settings** and **Reset layout**. |
+| `log(...)` | Lines go to `imoq.log` beside the game, as `[ui:<mod>] ...`. |
+| `IMOQ_UI_MOD=dir[;dir]` | Loads mod folders from anywhere. |
+| `IMOQ_UI_BUDGET=N` | A frame call's instruction budget (2000000). |
+| `IMOQ_UI_MEMORY=MB` | A mod's memory cap (32). |
+| `imoq --ui-mods-selftest` | The runtime's own checks; their results go to `imoq.log`. |
+| `IMOQ_INPUT="frame:uiclick=x/y"` | Automated runs: a click of the window's mouse at a point of the picture (fractions), for mods' widgets. |
+
+## Errors you may see
+
+| Message | Meaning |
+|---|---|
+| `draw inside ui.begin_window ... ui.end_window` | An item drawn outside a window. |
+| `end_window, but the newest thing open is a table (begin_table)` | Ends out of order. Close the newest first. |
+| `..., but nothing is open` | An end with no begin. In a settings handler, the window is the runtime's. |
+| `an empty label (give it one, or "##name" for none shown)` | A widget with `""` as its label. |
+| `no event "x" (frame, load, battle, area, settings)` | `on` with an unknown event. |
+| `no HUD part "x" (party_panels, ...)` | `hud.hide` with an unknown part. |
+| `no button or action "x"` | `input.press` with an unknown name. |
+| `no style colour "x"` | An unknown colour name for `push_style_color`. |
+| `"x": when is always, first, once or appearing` | A bad `when` for `set_next_window_pos`/`_size`. |
+| `took too long (its call ran out of instructions)` | A call ran too long: a loop without end, or too much work in a frame. |
+| `not enough memory` | The mod passed its memory cap. |

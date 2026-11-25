@@ -1,5 +1,8 @@
 # UI mods
 
+The API reference for mod authors is [ui-mods-api.md](ui-mods-api.md); this page is the design
+and its milestones.
+
 Client-side mods that add to, change or replace the game's interface with Dear ImGui parts, written
 in Lua. The end goal: a mod can be a whole custom HUD, in the spirit of FFXIV's DelvUI. That means
 unit frames for Kite, his party and his target, cast and skill bars, and a party list, each movable,
