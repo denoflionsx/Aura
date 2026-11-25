@@ -256,3 +256,8 @@ VOICE_DATA* evVoiceDataVol2S[50] = {
 };
 
 VOICE_DATA* evVoiceDataVol2P[1] = { 0 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/evWav2_voice_registry.inc" // (a mod's edited voice lines)
+#endif

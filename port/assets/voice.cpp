@@ -22,6 +22,8 @@ namespace fs = std::filesystem;
 
 namespace assets {
 
+void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
+
 namespace {
 
 using Bytes = std::vector<uint8_t>;
@@ -216,23 +218,9 @@ std::string hex(const Bytes& b, size_t from, size_t to)
     return s;
 }
 
-} // namespace
-
-// voice.unpack: the voice banks into DIR/VOICE/ and DIR/VOICE_E/. The count of banks written.
-int unpack_voice(const fs::path& out)
+// The lines' file names in each bank, as unpacking names them: bank -> ((offset, size) -> file).
+std::map<std::string, std::map<std::pair<int32_t, int32_t>, std::string>> line_names(const std::vector<Table>& listing)
 {
-    ps2::status_set("Unpacking voice banks");
-    ps2::HostAllocScope host_alloc;
-    Bytes exe;
-    Elf elf;
-    std::string boot = ps2::cdvd_boot_file();
-    if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
-        ps2_log("[assets] VOICE: the disc's executable doesn't read");
-        return 0;
-    }
-    Memory memory { elf, {} };
-    read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
-    std::vector<Table> listing = tables(elf, memory);
     std::map<std::string, std::set<std::string>> users;
     for (const Table& t : listing) {
         users[t.bank].insert(t.name);
@@ -255,6 +243,27 @@ int unpack_voice(const fs::path& out)
             }
         }
     }
+    return segments;
+}
+
+} // namespace
+
+// voice.unpack: the voice banks into DIR/VOICE/ and DIR/VOICE_E/. The count of banks written.
+int unpack_voice(const fs::path& out)
+{
+    ps2::status_set("Unpacking voice banks");
+    ps2::HostAllocScope host_alloc;
+    Bytes exe;
+    Elf elf;
+    std::string boot = ps2::cdvd_boot_file();
+    if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
+        ps2_log("[assets] VOICE: the disc's executable doesn't read");
+        return 0;
+    }
+    Memory memory { elf, {} };
+    read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
+    std::vector<Table> listing = tables(elf, memory);
+    auto segments = line_names(listing);
     int done = 0;
     for (const char* folder : { "VOICE", "VOICE_E" }) {
         std::vector<ps2::CdvdEntry> list = ps2::cdvd_list((std::string("\\") + folder).c_str());
@@ -362,6 +371,116 @@ int unpack_voice(const fs::path& out)
         std::ofstream(out / "VOICE" / (std::string(unit) + ".json"), std::ios::binary) << dumps(entries);
     }
     return done;
+}
+
+// A mod's edited voice lines (VOICE/<BANK>.BIN/<line>.wav, VOICE_E/...: 16-bit PCM at 48 kHz, the
+// bank's channels): each appended past its bank's end (an extended copy, as edited cutscenes are)
+// and every table entry playing that line pointed at it (the tables registered as unit "voice":
+// tools/gen_voice_registry.py). The count of lines placed.
+int patch_voice_with(const std::map<std::string, fs::path>& edited)
+{
+    ps2::HostAllocScope host_alloc;
+    if (edited.empty()) {
+        return 0;
+    }
+    Bytes exe;
+    Elf elf;
+    std::string boot = ps2::cdvd_boot_file();
+    if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
+        ps2_log("[mods] VOICE: the game's executable doesn't read: the edited voice lines are left out");
+        return 0;
+    }
+    Memory memory { elf, {} };
+    read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
+    std::vector<Table> listing = tables(elf, memory);
+    auto names = line_names(listing);
+    // bank -> file -> (offset, size) of the line as the tables have it.
+    std::map<std::string, std::map<std::string, std::pair<int32_t, int32_t>>> lines;
+    for (const auto& [bank, seg] : names) {
+        for (const auto& [os, file] : seg) {
+            lines[bank][file] = os;
+        }
+    }
+    std::map<std::pair<std::string, std::pair<int32_t, int32_t>>, std::pair<int32_t, int32_t>> moved; // (bank, old) -> new
+    std::map<std::string, std::vector<std::pair<std::string, fs::path>>> by_bank;
+    for (const auto& [rel, path] : edited) {
+        size_t slash = rel.rfind('/');
+        by_bank[rel.substr(0, slash)].push_back({ rel.substr(slash + 1), path });
+    }
+    int placed = 0;
+    for (const auto& [bank, files] : by_bank) {
+        uint32_t lsn = 0, size = 0;
+        std::string disc = "\\" + bank + ";1";
+        std::replace(disc.begin(), disc.end(), '/', '\\');
+        auto known = lines.find(bank);
+        if (!ps2::cdvd_find(disc.c_str(), &lsn, &size) || known == lines.end()) {
+            ps2_log("[mods] %s: not a voice bank the game's tables locate: left out", bank.c_str());
+            continue;
+        }
+        int channels = bank.find("BGM.BIN") != std::string::npos ? 2 : 1;
+        auto tail = std::make_shared<Bytes>();
+        size_t end = (size + 2047) / 2048 * 2048;
+        for (const auto& [file, path] : files) {
+            auto line = known->second.find(file);
+            if (line == known->second.end()) {
+                ps2_log("[mods] %s/%s: no such line", bank.c_str(), file.c_str());
+                continue;
+            }
+            std::ifstream f(path, std::ios::binary);
+            Bytes wav((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            // The format chunk, then the data chunk (any chunks between skipped).
+            size_t at = 12;
+            int fmt_channels = 0, rate = 0, bits = 0;
+            size_t data_at = 0, data_size = 0;
+            while (wav.size() >= 12 && at + 8 <= wav.size() && std::memcmp(wav.data(), "RIFF", 4) == 0) {
+                uint32_t n = u32(wav, at + 4);
+                if (std::memcmp(&wav[at], "fmt ", 4) == 0 && at + 24 <= wav.size()) {
+                    fmt_channels = wav[at + 10] | wav[at + 11] << 8;
+                    rate = static_cast<int>(u32(wav, at + 12));
+                    bits = wav[at + 22] | wav[at + 23] << 8;
+                }
+                else if (std::memcmp(&wav[at], "data", 4) == 0) {
+                    data_at = at + 8;
+                    data_size = std::min<size_t>(n, wav.size() - data_at);
+                    break;
+                }
+                at += 8 + n + (n & 1);
+            }
+            if (!data_at || fmt_channels != channels || rate != 48000 || bits != 16) {
+                ps2_log("[mods] %s/%s: not 16-bit PCM at 48000 Hz with %d channel(s): left out", bank.c_str(), file.c_str(), channels);
+                continue;
+            }
+            int32_t offset = static_cast<int32_t>(end + tail->size());
+            tail->insert(tail->end(), wav.begin() + static_cast<long>(data_at), wav.begin() + static_cast<long>(data_at + data_size));
+            tail->resize((tail->size() + 2047) / 2048 * 2048, 0);
+            moved[{ bank, line->second }] = { offset, static_cast<int32_t>(data_size) };
+            placed++;
+        }
+        if (!tail->empty()) {
+            ps2::cdvd_overlay_extend(bank, lsn, size, tail);
+        }
+    }
+    // Every table entry playing a moved line.
+    int entries = 0;
+    for (const Table& t : listing) {
+        unsigned long bytes = 0;
+        auto* table = static_cast<int32_t*>(registered_table("voice", t.name, &bytes));
+        for (size_t i = 0; i < t.entries.size(); i++) {
+            auto m = moved.find({ t.bank, t.entries[i] });
+            if (m == moved.end()) {
+                continue;
+            }
+            if (!table || (i + 1) * 8 > bytes) {
+                ps2_log("[mods] voice table %s isn't registered: its line %zu stays the disc's", t.name.c_str(), i);
+                continue;
+            }
+            table[i * 2] = m->second.first;
+            table[i * 2 + 1] = m->second.second;
+            entries++;
+        }
+    }
+    ps2_log("[mods] %d edited voice line(s) placed, %d table entries pointed at them", placed, entries);
+    return placed;
 }
 
 } // namespace assets

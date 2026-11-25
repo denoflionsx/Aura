@@ -216,3 +216,42 @@ fn font_blocks_mod() {
     let folder = imoq_studio::pictures::mod_folder(&base, &m, rel).unwrap();
     imoq_studio::pictures::import(&folder, &tex, &rgba, orig.w, orig.h, true).unwrap();
 }
+
+#[test]
+fn sounds() {
+    // The voice lines named by the tables, a line replaced by any WAV (converted to the bank's
+    // format), and put back.
+    let Some(base) = base() else { return };
+    let m = scratch("mod-sound");
+    let groups = imoq_studio::sound::groups(&base);
+    let g = groups.iter().find(|g| g.rel == std::path::Path::new("VOICE/PGUSO.BIN")).expect("the bank");
+    let mut sounds = imoq_studio::sound::sounds(&base, g);
+    let at = sounds.iter().position(|s| s.file == "chibiguso_000.wav").unwrap();
+    sounds.swap(0, at);
+    assert_eq!(sounds[0].title, "Chibiguso 1");
+    let src = m.join("tone.wav");
+    let tone = imoq_studio::sound::Wav { channels: 2, rate: 44100, samples: (0..44100 * 2).map(|i| ((i / 2) as f32 * 0.06).sin() * 0.5).collect() };
+    imoq_studio::sound::write_wav(&src, &tone).unwrap();
+    imoq_studio::sound::replace(&base, &m, g, &sounds[0], &src).unwrap();
+    let w = imoq_studio::sound::read_wav(&m.join(&g.rel).join(&sounds[0].file)).unwrap();
+    assert_eq!((w.channels, w.rate), (1, 48000));
+    assert!((w.seconds() - 1.0).abs() < 0.01);
+    imoq_studio::sound::restore(&base, &m, g, &sounds[0]).unwrap();
+    assert!(!m.join(&g.rel).exists());
+
+    let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
+    if !has_cjk() {
+        b = b.allow_missing_glyphs();
+    }
+    let text = Text::load(&base, &m).unwrap();
+    let (bb, mm) = (base.clone(), m.clone());
+    let mut h = b.build_eframe(move |cc| {
+        imoq_studio::fonts::install(&cc.egui_ctx);
+        let mut s = Studio::with_paths(text, None, Some((bb.clone(), mm.clone())));
+        s.mode = imoq_studio::app::Mode::Sound;
+        s.sound.select(&bb, "VOICE/PGUSO.BIN");
+        s
+    });
+    h.run();
+    shot(&mut h, "sound");
+}

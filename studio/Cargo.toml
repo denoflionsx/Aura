@@ -12,6 +12,7 @@ path = "src/main.rs"
 eframe = "0.37"
 egui = "0.37"
 png = "0.17"
+rodio = { version = "0.19", default-features = false, features = ["wav"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [dev-dependencies]

@@ -28,7 +28,7 @@ namespace assets {
 namespace {
 
 struct Edits {
-    std::map<std::string, fs::path> text, streams, banks, fonts;
+    std::map<std::string, fs::path> text, streams, banks, fonts, voice;
 };
 
 std::string lower(std::string s)
@@ -59,6 +59,18 @@ void folder_edits(const fs::path& dir, Edits* edits)
             }
             else if (!m.is_directory(ec) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".bin") {
                 edits->streams[file.path().filename().u8string() + "/" + name.substr(0, name.size() - 4)] = m.path().parent_path() / fs::u8path(name.substr(0, name.size() - 4));
+            }
+        }
+    }
+    for (const char* folder : { "VOICE", "VOICE_E" }) {
+        for (const auto& bank : fs::directory_iterator(dir / folder, ec)) {
+            if (!bank.is_directory(ec)) {
+                continue;
+            }
+            for (const auto& line : fs::directory_iterator(bank.path(), ec)) {
+                if (lower(line.path().extension().u8string()) == ".wav") {
+                    edits->voice[std::string(folder) + "/" + bank.path().filename().u8string() + "/" + line.path().filename().u8string()] = line.path();
+                }
             }
         }
     }
@@ -459,7 +471,11 @@ int mods_patch(const fs::path& assets_dir, const std::string& base_id)
     ps2::HostAllocScope host_alloc;
     const Edits& edits = g_edits;
     fs::path cache = g_mods / ".cache";
-    int count = static_cast<int>(edits.text.size() + edits.streams.size() + edits.banks.size());
+    int count = static_cast<int>(edits.text.size() + edits.streams.size() + edits.banks.size() + edits.voice.size());
+    if (!edits.voice.empty()) {
+        ps2::status_set("Placing the mods' voice lines");
+        patch_voice_with(edits.voice);
+    }
     const std::string sources = edits.streams.empty() && edits.banks.empty() ? std::string() : manifest_sources(base_id);
     if (!edits.text.empty()) {
         ps2::status_set("Applying the mods' text and tables");

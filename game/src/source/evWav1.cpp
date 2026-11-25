@@ -1535,3 +1535,8 @@ VOICE_DATA* evVoiceDataVol1SE[51] = {
     evs111TblE, evs112TblE, evs113TblE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/evWav1_voice_registry.inc" // (a mod's edited voice lines)
+#endif

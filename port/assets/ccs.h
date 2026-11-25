@@ -41,6 +41,10 @@ int unpack_sound(const std::filesystem::path& out, bool write_payloads = true); 
 // The voice banks into DIR/VOICE/ and DIR/VOICE_E/ (voice.cpp), from the disc. The count of banks.
 int unpack_voice(const std::filesystem::path& out);
 
+// A mod's edited voice lines ("VOICE/<BANK>.BIN/<line>.wav" -> its file): appended to their banks
+// and the voice tables' entries pointed at them. The count of lines placed.
+int patch_voice_with(const std::map<std::string, std::filesystem::path>& lines);
+
 // The executable's text and parameter tables into DIR/TEXT/ (text.cpp), from the disc. The count.
 int unpack_text(const std::filesystem::path& out);
 

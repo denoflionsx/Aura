@@ -9,5 +9,7 @@ pub mod pictures;
 pub mod pictures_ui;
 pub mod project;
 pub mod refs;
+pub mod sound;
+pub mod sound_ui;
 pub mod text;
 pub mod textkit;

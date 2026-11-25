@@ -15,11 +15,13 @@ use std::process::Child;
 pub enum Mode {
     Tables,
     Pictures,
+    Sound,
 }
 
 pub struct Studio {
     pub mode: Mode,
     pub pictures: crate::pictures_ui::PicturesView,
+    pub sound: crate::sound_ui::SoundView,
     /// Model files' names from the tables (an enemy's, a weapon's ...).
     names: HashMap<String, String>,
     /// The base tree and the mod, given directly (tests), else from the settings.
@@ -49,6 +51,7 @@ impl Studio {
         let mut s = Studio {
             mode: Mode::Tables,
             pictures: Default::default(),
+            sound: Default::default(),
             names: HashMap::new(),
             paths: None,
             settings,
@@ -312,7 +315,7 @@ impl Studio {
     fn nav(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("nav").default_size(280.0).show(ui, |ui| {
             ui.horizontal(|ui| {
-                for (m, label) in [(Mode::Tables, "Tables and text"), (Mode::Pictures, "Pictures")] {
+                for (m, label) in [(Mode::Tables, "Tables and text"), (Mode::Pictures, "Pictures"), (Mode::Sound, "Sound")] {
                     if ui.selectable_label(self.mode == m, RichText::new(label).strong()).clicked() {
                         self.mode = m;
                     }
@@ -322,6 +325,12 @@ impl Studio {
             if self.mode == Mode::Pictures {
                 if let Some(base) = self.base_path() {
                     self.pictures.nav(ui, &base, &self.names);
+                }
+                return;
+            }
+            if self.mode == Mode::Sound {
+                if let Some(base) = self.base_path() {
+                    self.sound.nav(ui, &base);
                 }
                 return;
             }
@@ -385,6 +394,17 @@ impl Studio {
     }
 
     fn central(&mut self, ui: &mut egui::Ui) {
+        if self.mode == Mode::Sound {
+            let (Some(base), Some(m)) = (self.base_path(), self.mod_path()) else { return };
+            egui::CentralPanel::default().show(ui, |ui| self.sound.central(ui, &base, &m));
+            if let Some(s) = self.sound.status.take() {
+                self.status = s;
+            }
+            if let Some(e) = self.sound.error.take() {
+                self.error = Some(e);
+            }
+            return;
+        }
         if self.mode == Mode::Pictures {
             let (Some(base), Some(m)) = (self.base_path(), self.mod_path()) else { return };
             egui::CentralPanel::default().show(ui, |ui| self.pictures.central(ui, &base, &m));

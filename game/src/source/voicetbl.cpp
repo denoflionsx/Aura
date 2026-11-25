@@ -1227,3 +1227,8 @@ VOICE_DATA fidhellVoiceTblE[4] = {
     { 0x0016B000, 0x000B2E6C },
     { 0x0021E000, 0x000AC66E },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/voicetbl_voice_registry.inc" // (a mod's edited voice lines)
+#endif
