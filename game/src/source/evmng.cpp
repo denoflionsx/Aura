@@ -69,6 +69,11 @@ int PC_StoryCatchUpNext(int* grp, int* ev); // a leader's event this game missed
 void PC_StorySoloArea(int code, int member); // an event closed area code to a party: solo (member -1) or Kite and member only
 void PC_StoryOperate(int num, int flag); // an action Kite tries (CheckOperate): to a dedicated server's instance running the story
 void PC_StoryOperateApply(); // ... on the instance: the party leader's, tried here
+int PC_StoryStep(int grp, int ev, int tag); // a lesson step the player does (0x25-0x27, 0x96, 0x99): its number in the event
+int PC_StoryStepWait(int step); // ... 1: it's done (an instance: the party's leader has done theirs)
+void PC_StoryStepDone(int step); // ... done here (the party's leader: to the instance)
+int PC_StoryStepServer(); // ... this game is an instance following the leader through them
+void PC_StoryKiteListed(int on); // the event put Kite on the target list (1) or took him off (MenuBan, MenuClr, 0x42)
 // The party-size condition an event's checks met (CheckOpen, then its Execute): 1 "the party has
 // members", 2 "someone besides evPartyMember is in it"; 0 none.
 static int evPartySize;
@@ -3262,7 +3267,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                 int i = 0;
                 PC_MouseCameraLesson(0, 1);
-                while (i < 150) {
+                int step = PC_StoryStep(grp, ev, 0x25); // (the camera lesson: the player's, net_story.cpp)
+                while (i < 150 && !PC_StoryStepWait(step)) {
                     if (ccTestBootActive()) { // test boots answer the camera prompts, as they do messages
                         i++;
                     }
@@ -3278,6 +3284,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                     ccBreathThread(1);
                 }
+                PC_StoryStepDone(step);
 
                 ccEvVoiceStop();
                 ccMsg->Close();
@@ -3316,7 +3323,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                 int i = 0;
                 PC_MouseCameraLesson(1, 1);
-                while (i < 150) {
+                int step = PC_StoryStep(grp, ev, 0x26);
+                while (i < 150 && !PC_StoryStepWait(step)) {
                     if (ccTestBootActive()) {
                         i++;
                     }
@@ -3332,6 +3340,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                     ccBreathThread(1);
                 }
+                PC_StoryStepDone(step);
 
                 ccEvVoiceStop();
                 ccMsg->Close();
@@ -3363,6 +3372,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ccMsg->Open(&m, sm->GetName(), 3, 11);
                 }
 
+                int step = PC_StoryStep(grp, ev, 0x27);
                 PC_MouseCameraReset(1);
                 for (;;) {
                     if (camCtrlType) {
@@ -3371,7 +3381,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     else {
                         i = 4;
                     }
-                    if ((PC_PadFixedPush(0) & i) || PC_MouseCameraReset(0) || ccTestBootActive()) { // (the mouse camera's reset: issue #10)
+                    if ((PC_PadFixedPush(0) & i) || PC_MouseCameraReset(0) || ccTestBootActive() || PC_StoryStepWait(step)) { // (the mouse camera's reset: issue #10)
+                        PC_StoryStepDone(step);
                         cam.cpCtrl = 7;
                         if (!camTscb) {
                             camTscb = ccStartThread(ccThCameraExecute, 33, 0x800);
@@ -4333,6 +4344,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     }
                 }
             }
+            PC_StoryKiteListed(ccCheckTarget(ccPartyManager.GetMemberChar(0))); // (the event's will for Kite: net_story.cpp)
         }
         break;
     }
@@ -5930,9 +5942,14 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             RequestMenu(ccMenu, eos->num, 1);
             ccBreathThread(2);
+            int step = PC_StoryStep(grp, ev, 0x96); // (the tutorial's menu lessons: the player's)
             while (ccMenu->CheckMenuType() != -1) {
+                if (PC_StoryStepWait(step)) {
+                    ccMenu->CloseMenu();
+                }
                 ccBreathThread(1);
             }
+            PC_StoryStepDone(step);
         }
         break;
     }
@@ -5953,6 +5970,34 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             SetPanelStatus(1, ccMenu);
             SetTargetForbid(0, ccMenu);
             cmndTargetFix = 1;
+            // The fight lesson: an instance's Kite fights nothing (its target may be none); the
+            // lesson's enemy is let go there and the players fight it, and it ends with the
+            // party leader's (net_story.cpp).
+            int step = PC_StoryStep(grp, ev, 0x99);
+            if (PC_StoryStepServer()) {
+                if (cmndTarget && cmndTarget->base) {
+                    static_cast<ccEnemy*>(cmndTarget)->entParam.param[2] = 0;
+                }
+                while (!PC_StoryStepWait(step) && !(cmndTarget && cmndTarget->condition.dead)) {
+                    ccBreathThread(1);
+                }
+                cmndTargetFix = 0;
+                SetPanelStatus(3, ccMenu);
+                SetMapStatus(3, ccMenu);
+                break;
+            }
+            // (a player following an instance's story: its enemy is a mirror of the
+            // instance's, which may come a moment later or go: none, and the lesson ends)
+            for (int w = 0; !cmndTarget && w < 60 * 30; w++) {
+                ccBreathThread(1);
+            }
+            if (!cmndTarget) {
+                cmndTargetFix = 0;
+                SetPanelStatus(3, ccMenu);
+                SetMapStatus(3, ccMenu);
+                PC_StoryStepDone(step);
+                break;
+            }
             auto* enemy = static_cast<ccEnemy*>(cmndTarget);
             enemy->entParam.param[2] = 0;
             while (ccCheckTarget(cmndTarget) && !cmndTarget->condition.dead) {
@@ -5972,6 +6017,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccMenu->plAttack = 0;
             SetPanelStatus(3, ccMenu);
             SetMapStatus(3, ccMenu);
+            PC_StoryStepDone(step);
         }
         break;
     }
@@ -6203,6 +6249,7 @@ void ccEvent::MenuBan()
             ch->transDist = 0;
         }
     }
+    PC_StoryKiteListed(0);
 }
 
 void ccEvent::MenuClr()
@@ -6234,6 +6281,7 @@ void ccEvent::MenuClr()
         }
     }
 
+    PC_StoryKiteListed(1);
     for (i = 0; i < 3; i++) {
         ccSpcChar* ch = (ccSpcChar*)ccPartyManager.GetMemberChar(i);
         if (ch) {

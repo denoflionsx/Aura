@@ -416,6 +416,16 @@ holes in a sparse file (161 MB on disk; compressed it's as small). `--sound` kee
      once its players have left its place (they replay its last events: the ending) or after a
      minute. On the online branch: losing a story boss's fight is the game over again, not a gate
      out; on main: the last chapter's ending cutscene no longer crashes (`strdemo.cpp`).
+   **The tutorial on an instance** (group 3, the first field): its lessons are the player's (the
+   camera with L1/R1, the stick and R2, the menu lessons, the fight), each an event step waiting on
+   the pad. The instance waits at each until the party leader's game says they've done it
+   (`kStoryStep`: the event and the step's number in it; `net_story.cpp`, hooks in `evmng.cpp`
+   0x25-0x27, 0x96, 0x99), and its players' proxies and circles follow what the story wants for
+   Kite on the target list (MenuBan takes him off, MenuClr and 0x42 put him back), so the
+   lesson's Goblin stays in its circle until the fight lesson. Before, the circle opened by
+   distance and the Goblin killed the player at once. Tested with `IMOQ_STORY_UNDO=3` (a later
+   save's story from group 3 on undone) and `--warp-to 14`: through the camera lessons and the
+   fight.
    **Event areas run on instances by default** now (a hub's: `IMOQ_SERVER_EVENT_AREAS=0` leaves
    them to the party's leader, as online); a server on its own still leaves them to the leader
    unless `IMOQ_SERVER_ANY_AREA=1` (testing). Tested: the route to Skeith and his fight with no

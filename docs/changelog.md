@@ -122,6 +122,7 @@ can't be shown (it starts the game's colour codes).
 - Mods can now replace voice lines and the English font, and choose what an NPC says.
 - UI mods: Obsidian, a whole HUD in one mod (examples/ui-mods/obsidian): frames, map, hotbar, bags, a character window, combat text, a meter, and its own Chaos Gate menu.
 - UI mods can now warp at the Chaos Gate: by keyword, or to another server's town.
+- Dedicated servers: the tutorial works. Its enemy waits in its circle until the fight lesson, and the server follows you through each lesson.
 - Fixed: texture packs made the world see-through and slow with the Vulkan renderer.
 - UI mods: Lua scripts in a mod's ui folder can draw your own HUD (frames, bars, an action bar). They are yours alone: others in a session don't need them. A sample is in examples/ui-mods.
 - New renderer: Vulkan, now the default. gs-backend = parallel (or builtin) in imoq.ini, or the launcher, for the old ones.

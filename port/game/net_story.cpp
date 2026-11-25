@@ -67,6 +67,7 @@ const int kStoryPhase = 10;  // the leader's scene load has reached a phase: Pha
 const int kStoryAsk = 11;    // a member asks the leader for the events it played (it may have missed some)
 const int kStoryLog = 12;    // ... the leader's answer: (group, event) pairs, as many as fit
 const int kStoryNotice = 13; // a line for the party's chat windows (a solo area's message)
+const int kStoryStep = 17;   // the party's leader did a lesson step (the tutorial's: evmng.cpp): StepNote (14 is kOcarina's)
 
 struct StoryNote {
     short grp, ev;
@@ -482,6 +483,115 @@ void PC_StoryAnswered(int grp, int msg, int select)
     }
 }
 
+// The tutorial's lessons (group 3, the first field): steps the player does with the pad, the event
+// waiting for them (evmng.cpp: 0x25-0x27 the camera, 0x96 a menu lesson, 0x99 the fight). A dedicated
+// server's instance running the story has nobody to do them: it waited on the camera for ever, or
+// closed a menu lesson at once (server_world.cpp) and ran on. Now each step is the party leader's:
+// the instance waits at it until their game says they've done that step (kStoryStep: the event and
+// the step's number in it, counted alike on both, as both play the same script), as a question
+// waits for their answer; ten minutes without (the leader gone) and it goes on.
+namespace {
+struct StepNote {
+    short grp, ev, tag, n;
+};
+const int kStepsDone = 16;
+StepNote g_steps_done[kStepsDone]; // an instance: the leader's done steps, not yet matched
+int g_steps_done_n;
+int g_step_grp = -1, g_step_ev = -1, g_step_n; // the event whose steps are counted, and how many so far
+StepNote g_step_at[8];                          // the steps by number (step & 7)
+int g_step_waited;
+int g_step_pending = -1; // an instance: the step waiting now (-1: none)
+} // namespace
+
+int PC_StoryStepServer()
+{
+    return PC_ServerMode() && serving_story() ? 1 : 0;
+}
+
+int PC_StoryStep(int grp, int ev, int tag)
+{
+    if (grp != g_step_grp || ev != g_step_ev) {
+        g_step_grp = grp;
+        g_step_ev = ev;
+        g_step_n = 0;
+    }
+    int step = g_step_n++;
+    StepNote& n = g_step_at[step & 7];
+    n.grp = (short)grp;
+    n.ev = (short)ev;
+    n.tag = (short)tag;
+    n.n = (short)step;
+    if (PC_StoryStepServer()) {
+        g_step_pending = step;
+        g_step_waited = 0;
+        ps2_log("[server] lesson step %d (0x%x) of event %d.%d: waiting for the party leader's", step, tag, grp, ev);
+    }
+    return step;
+}
+
+int PC_StoryStepWait(int step)
+{
+    if (!PC_StoryStepServer()) {
+        return 0;
+    }
+    const StepNote& want = g_step_at[step & 7];
+    for (int i = 0; i < g_steps_done_n; i++) {
+        const StepNote& d = g_steps_done[i];
+        if (d.grp == want.grp && d.ev == want.ev && d.n == want.n) {
+            g_steps_done_n--;
+            memmove(g_steps_done + i, g_steps_done + i + 1, (g_steps_done_n - i) * sizeof g_steps_done[0]);
+            ps2_log("[server] the party leader did lesson step %d (0x%x) of event %d.%d", want.n, want.tag, want.grp, want.ev);
+            return 1;
+        }
+    }
+    if (++g_step_waited > 60 * 600) {
+        ps2_log("[server] lesson step %d of event %d.%d: nothing from the party leader in ten minutes, on", want.n, want.grp, want.ev);
+        return 1;
+    }
+    return 0;
+}
+
+void PC_StoryStepDone(int step)
+{
+    if (PC_ServerMode()) {
+        g_step_pending = -1;
+        return;
+    }
+    if (g_replaying && imoq_story_leading()) { // the party's leader, in an instance's story
+        StepNote n = g_step_at[step & 7];
+        ps2_log("[story] did lesson step %d (0x%x) of event %d.%d: to the instance", n.n, n.tag, n.grp, n.ev);
+        imoq_story_note(kStoryStep, &n, sizeof n);
+    }
+}
+
+// Whether the story wants Kite on the target list: an event takes the party off it while it holds
+// the scene (evmng.cpp: MenuBan) and gives it back (MenuClr), and puts Kite back on or off in
+// between (0x42: the tutorial does, so its circle opens as he walks to it). A server's Kite is
+// never on it (server_world.cpp), so it keeps what the story wants here, and its players' proxies
+// and circles follow it (server_world.cpp: enter; net_enemies.cpp: PC_NetCircleOpen).
+namespace {
+int g_kite_listed = 1;
+}
+
+void PC_StoryKiteListed(int on)
+{
+    if (PC_ServerMode() && (on != 0) != (g_kite_listed != 0)) {
+        ps2_log("[server] the story %s the players' targets", on ? "makes them" : "takes them off");
+    }
+    g_kite_listed = on != 0;
+}
+
+int PC_StoryPlayersTargetable()
+{
+    return g_kite_listed;
+}
+
+// server_world.cpp: a lesson step waits for the party leader (an open menu then isn't one to close).
+int PC_StoryStepPending()
+{
+    return g_step_pending >= 0 ? 1 : 0;
+}
+
 // debug_tools.cpp (--debug-auto-text, a server's): not while a question waits for the leader.
 int PC_StoryQuestionPending()
 {
@@ -536,6 +646,13 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
         return;
     }
     if (PC_ServerMode()) { // an instance: only the party leader's answers (online.cpp: theirs alone come)
+        if (kind == kStoryStep && size == (int)sizeof(StepNote)) {
+            if (g_steps_done_n == kStepsDone) {
+                g_steps_done_n--;
+                memmove(g_steps_done, g_steps_done + 1, g_steps_done_n * sizeof g_steps_done[0]);
+            }
+            memcpy(&g_steps_done[g_steps_done_n++], data, sizeof(StepNote));
+        }
         if (kind == kStoryAnswer && size == (int)sizeof(AnswerNote)) {
             if (g_answered == kAnswers) {
                 g_answered--;

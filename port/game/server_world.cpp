@@ -68,6 +68,8 @@ unsigned long long PC_CondSig(const void* note);
 void PC_CondPut(ccChar* c, const void* note, const char* who);
 int PC_StoryStateTake(int story);     // net_story.cpp: a party's story into this save
 
+int PC_StoryPlayersTargetable(); // net_story.cpp: the story would have Kite on the target list
+
 namespace {
 
 const int kProxies = 8;
@@ -527,7 +529,15 @@ void enter(Proxy& p)
         }
         c->bodyHit.HitEnable();
     }
-    if (!ccCheckTarget(c)) {
+    // The players' proxies are on the target list when the story would have Kite on it: an event
+    // holding the scene takes the party off (MenuBan, until MenuClr or its own 0x42), so no enemy
+    // goes for them then (the tutorial's waits for its fight lesson). net_story.cpp.
+    if (!PC_StoryPlayersTargetable()) {
+        if (ccCheckTarget(c)) {
+            ccDeleteCmnd(c);
+        }
+    }
+    else if (!ccCheckTarget(c)) {
         ccEntryCmnd(c);
     }
 }
@@ -939,6 +949,8 @@ ccChar* PC_ServerProxyOf(int peer)
     return ccPartyManager.GetMemberChar(0);
 }
 
+int PC_StoryStepPending(); // net_story.cpp
+
 // net_presence.cpp (PC_NetFrame), each frame on a server.
 void PC_ServerWorldFrame()
 {
@@ -956,8 +968,9 @@ void PC_ServerWorldFrame()
     hide_kite();
     // Nobody answers a server's menus (a boss's own Data Drain opens one, boss01.cpp, and waits for
     // it to close): any open for two seconds closes.
+    // A tutorial lesson's menu waits for the party's leader instead (net_story.cpp: PC_StoryStepWait).
     static int menu_frames;
-    menu_frames = ccMenu && ccMenu->CheckMenuType() != -1 ? menu_frames + 1 : 0;
+    menu_frames = ccMenu && ccMenu->CheckMenuType() != -1 && !PC_StoryStepPending() ? menu_frames + 1 : 0;
     if (menu_frames > 120) {
         ps2_log("[server] menu %d open with nobody to answer it: closed", ccMenu->CheckMenuType());
         ccMenu->CloseMenu();

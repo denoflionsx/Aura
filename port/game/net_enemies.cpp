@@ -1462,13 +1462,18 @@ int PC_NetEnemyMain(ccEnemy* e)
 // gmcircle.cpp (ccMagicCircle::main): whether circle c opens, near being the game's own rule
 // (Kite close by). In a party the leader's also open for a member close by, and say so; a
 // member following the leader's enemies opens its own only when the leader's at that spot has.
+int PC_StoryPlayersTargetable(); // net_story.cpp
+
 int PC_NetCircleOpen(ccEntryObj* c, int near)
 {
     if (PC_ServerMode()) {
         // A server's Kite is nobody (off the target list, which the game's rule asks for): a circle
         // opens when a player comes near (plDist: server_world.cpp, PC_ServerNearest), and the
         // players' copies of it open with it.
-        if (c->plDist > kNear) {
+        // The game's rule asks for Kite on the target list too: the players open one only when the
+        // story would have him on it (net_story.cpp: an event holding the scene takes him off; the
+        // tutorial's circle waits for him to be put back and walk to it).
+        if (c->plDist > kNear || !PC_StoryPlayersTargetable()) {
             return 0;
         }
         imoq_circle_open(c->pos);

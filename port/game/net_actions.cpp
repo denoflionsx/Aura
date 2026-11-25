@@ -68,6 +68,7 @@ const int kStoryPhase = 10;  // ... its scene's load at a phase
 const int kStoryAsk = 11;    // ... a member asks for the events played
 const int kStoryLog = 12;    // ... the leader's list of them
 const int kStoryNotice = 13; // ... a line for the chat (a solo area)
+const int kStoryStep = 17;   // ... the party leader did a lesson step (the tutorial's; 14 is kOcarina's)
 const int kOcarina = 14;     // a member used a Sprite Ocarina: the leader takes the party out (net_presence.cpp)
 const int kConditionRefresh = 180; // frames between sends while a condition lasts
 
@@ -435,7 +436,7 @@ int g_pending_n;
 bool story_kind(int kind)
 {
     return kind == kStory || kind == kStoryAnswer || kind == kStoryPhase || kind == kStoryAsk || kind == kStoryLog || kind == kStoryNotice
-        || kind == 15 || kind == 16; // (15, 16: a borrowed story's, net_story.cpp)
+        || kind == 15 || kind == 16 || kind == kStoryStep; // (15, 16: a borrowed story's, net_story.cpp)
 }
 
 int take_note(int* peer, int* kind, void* data, int max)
