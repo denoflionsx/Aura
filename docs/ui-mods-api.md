@@ -384,6 +384,8 @@ map in its place, larger, cropped round Kite (texture coordinates) or tinted.
 | `ui.map_image(w, h [, tint, u0, v0, u1, v1])` → `bool` | `false` (an outlined space) when there's no picture: another renderer, or no minimap now (a battle, a scene without one). |
 | `:map_image(x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` → `bool` | The same in a draw list. |
 
+`game.map` (below) gives where things are on the picture, with every renderer.
+
 The renderer draws the picture only while a mod asks for it (for a second after the last call), so
 a mod that doesn't draw it costs nothing.
 
@@ -412,6 +414,8 @@ snapshots while some UI mod draws.
 | `game.enemies` | The enemies the game has near Kite. |
 | `game.items` | Kite's items: each `{ name, category, id, count, usable }` (`usable`: the item menu would let him use it now). |
 | `game.shop` | While a shop is open: `{ kind ("items", "equipment", "magic"), items = { game.item_info tables } }` (the price is what it asks; it pays `sell_price`). Shops don't run out. The game names no shop. |
+| `game.map` | The minimap the game draws now (nil without one: a battle, a scene without a map): `{ kind ("town", "field", "dungeon"), kite = { u, v, facing }, icons, explored }`, in the minimap picture's coordinates (`u`, `v`: 0–1 across `ui.map_image`'s picture; outside 0–1 when off it). `facing` is the arrow's rotation (radians, as the game turns it). `icons`: what the game marks on it, each `{ kind, u, v }`: `"portal"` (with `used`: its symbol fading, opened), `"object"` (a dungeon's marked object, with `name`, the game's), `"up"` and `"down"` (a floor's ways up and down), `"place"` (a town's marked place, the point of its bubble, by `index`), `"dungeon"` (a field's dungeon entrance); those the game keeps a world position for have `pos = { x, y }`. Only what the game's map shows: unexplored rooms' objects aren't there. `explored` (dungeons): the centres of the rooms the map shows, `{ { x, y }, ... }` in world units. |
+| `game.map_to_picture(x, y)` → `u, v` | Where a point of the world (`character.pos`'s x and y) is on the minimap's picture, as the game places things on its map (the map moves with Kite). nil without a map. |
 | `game.gate` | While the Chaos Gate is open: `{ server (0-4), server_name ("Delta" ... "Omega"), words = { {column 1's}, {2's}, {3's} } (the words Kite knows), recent = { {w1, w2, w3}, ... } (the warp history, newest first), events = { {w1, w2, w3}, ... } (the story's keywords) }`. |
 | `game.skill_info(id)` | What the game says of a skill: `{ id, name, description = { lines }, sp_cost, kind, target ("party" or "enemy"), level }`, or nil. |
 | `game.item_info(category, id)` | What the game says of an item: `{ category, id, name, description = { lines }, price, sell_price, skill }`; equipment also `equip_slot`, `level` (the class level the equipment menu needs), `job` and `job_name` (weapons), `skills` (the skills it gives), `stats` and `effects` (its bonuses, those not 0). nil when there's no such item. |

@@ -453,6 +453,12 @@ void ROOTTOWN01::DrawFloor(float* camPos)
     floorTexGrp->MakePacketLoadData(ccLayer::active);
 }
 
+#ifdef PC_PORT
+void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
+void PC_UiMapKite(float x, float y, float sx, float sy);
+void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
+void PC_UiMapRoom(float x, float y);
+#endif
 void ROOTTOWN01::DrawMap()
 {
     sceVu0FVECTOR direc;
@@ -472,6 +478,9 @@ void ROOTTOWN01::DrawMap()
     if (worldman->townMapMode == 1) {
         return;
     }
+#ifdef PC_PORT
+    PC_UiMapBegin(1);
+#endif
 
     ccRotate(r, 0.31415927f);
     alpha = (int)(64.0f * cosf(r)) + 80;
@@ -520,6 +529,9 @@ void ROOTTOWN01::DrawMap()
     map[2]->SetDrawSize(16.0f, 16.0f);
     map[2]->SetPos(68.0f + x, 4.0f + (80.0f + y));
     map[2]->rot = direc[2];
+#ifdef PC_PORT
+    PC_UiMapKite(map[2]->dx, map[2]->dy, stepw / 100.0f, -steph / 100.0f); // (x, y above: pos / 100 * step)
+#endif
     map[2]->SetCenter(-8.0f, -10.0f);
     map[2]->SetAlpha(alpha);
     map[2]->MakePacketS(0, 1);
@@ -533,11 +545,17 @@ void ROOTTOWN01::DrawMap()
                 map[1]->SetPos(mapX + RT01ICONPOS[i].x, mapY + RT01ICONPOS[i].y - cy - addy - 59.0f);
                 RT01ICONPOS[i].tmpx = (int)(mapX + RT01ICONPOS[i].x);
                 RT01ICONPOS[i].tmpy = (int)(mapY + RT01ICONPOS[i].y - cy - addy - 59.0f);
+#ifdef PC_PORT
+                PC_UiMapIcon(5, RT01ICONPOS[i].x, RT01ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
+#endif
             }
             else {
                 map[1]->SetPos(6.0f + (mapX + RT01ICONPOS[i].x) - 54.0f, mapY + RT01ICONPOS[i].y - cy - addy - 59.0f);
                 RT01ICONPOS[i].tmpx = (int)(6.0f + (mapX + RT01ICONPOS[i].x) - 54.0f);
                 RT01ICONPOS[i].tmpy = (int)(mapY + RT01ICONPOS[i].y - cy - addy - 59.0f);
+#ifdef PC_PORT
+                PC_UiMapIcon(5, RT01ICONPOS[i].x, RT01ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
+#endif
                 map[1]->ctrl |= 0x20;
             }
 

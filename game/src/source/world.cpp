@@ -1047,6 +1047,11 @@ static inline int MiniMapPos(int m, int* pos)
     return pos[0] + m * 4;
 }
 
+#ifdef PC_PORT
+void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
+void PC_UiMapKite(float x, float y, float sx, float sy);
+void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
+#endif
 void WORLD::DrawKeyObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, float rate)
 {
     int i;
@@ -1202,6 +1207,9 @@ void WORLD::DrawCircleOnMiniMap(int subx, int suby, int* xpos, int* ypos)
             circleY = temp->entParam.y;
             circleX = MiniMapPos(circleX, xpos);
             circleY = MiniMapPos(circleY, ypos);
+#ifdef PC_PORT
+            PC_UiMapIcon(1, circleX - subx, circleY - suby, 0, 0, temp->entParam.pos, temp->destFlag); // (a portal; faded: opened)
+#endif
             minimap->SetDrawPos(circleX - subx - 8, circleY - suby - 8);
             minimap->SetCenter(0.0f, 0.0f);
             if (temp->destFlag) {
@@ -1265,6 +1273,9 @@ void WORLD::DrawDungeonOnMiniMap(int subx, int suby, int* xpos, int* ypos)
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(128);
         minimap->MakePacket(0, 1);
+#ifdef PC_PORT
+        PC_UiMapIcon(6, circleX - subx, circleY - suby, 0, 0, 0, 0); // (the dungeon's entrance)
+#endif
         minimap->SetTexPos(81, 65, 1);
         minimap->SetSize(12, 15);
         minimap->SetDrawPos(circleX - subx - FP_DUNGEON.ofsx + 3, circleY - suby - FP_DUNGEON.ofsy - 8);
@@ -1390,6 +1401,13 @@ void WORLD::DrawMiniMap()
     static float alpharate = 0.7f;
 
     if (worldman->fieldMapMode != 2) {
+#ifdef PC_PORT
+        PC_UiMapBegin(2);
+        {
+            float k = worldman->fieldMapMode == 1 ? 1.0f / 300.0f : 1.0f / 150.0f; // (the whole field: half the scale)
+            PC_UiMapKite(80.0f, 80.0f, -k, k); // (Kite's arrow, the map round him)
+        }
+#endif
         minimap->transp = worldman->GetMapAlpha();
         minimap2->transp = worldman->GetMapAlpha();
         kanji->transp = worldman->GetMapAlpha();

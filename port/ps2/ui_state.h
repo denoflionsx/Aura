@@ -140,6 +140,24 @@ static inline unsigned imoq_ui_key(const void* c)
     return k ? k : 1u;
 }
 
+/* The minimap (game.map, port/game/ui_map.cpp): what its drawing code placed, in the picture's
+   coordinates (0-1 across the map's rectangle, as ui.map_image shows it). */
+#define IMOQ_UI_MAP_ICONS 64
+enum {
+    IMOQ_MAP_PORTAL = 1, /* a magic portal (its symbol fades once opened) */
+    IMOQ_MAP_OBJECT,     /* a dungeon's object the map marks (name: the game's) */
+    IMOQ_MAP_UP,         /* the floor's way up (its start) */
+    IMOQ_MAP_DOWN,       /* the way down */
+    IMOQ_MAP_PLACE,      /* a town's marked place (a shop's bubble, by index) */
+    IMOQ_MAP_DUNGEON,    /* a field's dungeon entrance */
+};
+typedef struct imoq_ui_map_icon {
+    short kind, index, has_pos, faded;
+    float u, v;
+    float pos[2]; /* the world position, when the game keeps one (has_pos) */
+    char name[32];
+} imoq_ui_map_icon;
+
 typedef struct imoq_ui_state {
     unsigned seq;     /* counts snapshots */
     int valid;        /* a scene is running (the game object exists) */
@@ -179,6 +197,14 @@ typedef struct imoq_ui_state {
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];
+    /* The minimap, when the game drew one this frame: its kind (0 none, 1 town, 2 field, 3
+       dungeon); a world (x, y) to the picture: u = kite_u + (x - kite_x) * scale_u, the same for v
+       (it moves with Kite, who is at kite_u, kite_v); his facing; its icons; the dungeon's explored
+       rooms (their centres, world x, y). */
+    short map_kind, map_icon_count, map_room_count;
+    float map_kite_u, map_kite_v, map_kite_pos[2], map_scale_u, map_scale_v, map_facing;
+    imoq_ui_map_icon map_icons[IMOQ_UI_MAP_ICONS];
+    float map_rooms[15][2];
 } imoq_ui_state;
 
 #ifdef __cplusplus

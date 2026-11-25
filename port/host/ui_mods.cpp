@@ -1166,6 +1166,19 @@ end)
         st.world_screen[12] = 1792.0f + 256.0f;
         st.world_screen[13] = 1824.0f + 224.0f;
         st.world_screen[14] = 100.0f;
+        st.map_kind = 3; // (a dungeon's map: Kite at its middle, 1/320 of it a world unit)
+        st.map_kite_u = st.map_kite_v = 0.5f;
+        st.map_kite_pos[0] = 1000.0f;
+        st.map_kite_pos[1] = 2000.0f;
+        st.map_scale_u = -1.0f / 320.0f;
+        st.map_scale_v = 1.0f / 320.0f;
+        st.map_icon_count = 1;
+        st.map_icons[0].kind = IMOQ_MAP_OBJECT;
+        st.map_icons[0].u = 0.25f;
+        st.map_icons[0].v = 0.75f;
+        st.map_icons[0].has_pos = 1;
+        std::snprintf(st.map_icons[0].name, sizeof st.map_icons[0].name, "Treasure Box");
+        st.map_room_count = 2;
         st.shop_kind = 0;
         st.shop_count = 2;
         st.shop_items[0] = (10 << 16) | 0; // (a Health Drink)
@@ -1208,6 +1221,9 @@ on('frame', function()
     log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil)
     local wx, wy, wf = ui.world_to_screen(0, 0, 0)
     log('w2s', string.format('%.0f %.0f', wx, wy), wf, game.screen.w)
+    local mu, mv = game.map_to_picture(1000 + 32, 2000 + 64)
+    local ic = game.map.icons[1]
+    log('map', game.map.kind, game.map.kite.u, string.format('%.2f %.2f', mu, mv), ic.kind, ic.name, ic.u, ic.pos ~= nil, #game.map.explored)
     log('shop', game.shop.kind, #game.shop.items, game.shop.items[1].price > 0, game.gate)
     log('drain', game.enemies[1].protect_break, game.enemies[1].drainable, game.enemies[2].protect_break, game.enemies[2].drainable, game.player.infection, game.player.infection_max, game.player.infection_level)
     local a = game.enemies[1].acting
@@ -1234,6 +1250,7 @@ end)
         check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
         check(logged("reader: shop\titems\t1\ttrue\tnil"), "game.shop while a shop is open (what isn't an item left out)");
         check(logged("reader: w2s\t640 360\ttrue\t1280.0"), "ui.world_to_screen: a point of the world on the picture, in front of the camera");
+        check(logged("reader: map\tdungeon\t0.5\t0.40 0.70\tobject\tTreasure Box\t0.25\ttrue\t2"), "game.map and game.map_to_picture: the minimap's icons and a world point on its picture");
         check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");

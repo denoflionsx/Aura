@@ -10150,6 +10150,12 @@ static inline unsigned char* TextureDataOf(ccTexChunk* tex)
     return 0;
 }
 
+#ifdef PC_PORT
+void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
+void PC_UiMapKite(float x, float y, float sx, float sy);
+void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
+void PC_UiMapRoom(float x, float y);
+#endif
 void DUNGEON::DrawMap()
 {
     static float r = 0.0f;
@@ -10222,6 +10228,15 @@ void DUNGEON::DrawMap()
         sx = (float)(sx * 2) - 80.0f;
         sy = (float)(sy * 2) - 80.0f;
         sceVu0CopyVector(d, plw.pw->dirc);
+#ifdef PC_PORT
+        PC_UiMapBegin(3);
+        PC_UiMapKite((200.0f - p[0] / 300.0f) * 2.0f - sx, p[1] / 300.0f * 2.0f - sy, -1.0f / 150.0f, 1.0f / 150.0f); // (as the icons: (200 - x / 300) * 2 - sx)
+        for (i = 0; i < 15; i++) {
+            if (minimap[level][i].flag == 1) {
+                PC_UiMapRoom(pos[level][i][0], pos[level][i][1]);
+            }
+        }
+#endif
         temp = g_entCtrl->mcHead;
         map1->rot = 0.0f;
         map1->SetCenter(0.0f, 0.0f);
@@ -10249,6 +10264,9 @@ void DUNGEON::DrawMap()
                 map1->SetPos(x - sx, y - sy);
                 map1->SetAlpha(128);
                 map1->MakePacket(0, 1);
+#ifdef PC_PORT
+                PC_UiMapIcon(1, x - sx + 2, y - sy + 2, 0, 0, temp->entParam.pos, 0); // (a portal)
+#endif
             }
 
             temp = temp->next;
@@ -10284,6 +10302,11 @@ void DUNGEON::DrawMap()
                         y -= 2;
                     }
 
+#ifdef PC_PORT
+                    if ((temp->entParam.id != 17 && idol != 1) || temp->entParam.param[2]) {
+                        PC_UiMapIcon(2, x - sx + 2, y - sy + 2, temp->entParam.id, 0, temp->entParam.pos, 0); // (named by its kind: ui_map.cpp)
+                    }
+#endif
                     map1->SetPos(x - sx, y - sy);
                     map1->SetAlpha(128);
                     if (temp->entParam.id == 17 || idol == 1) {
@@ -10314,6 +10337,11 @@ void DUNGEON::DrawMap()
             if (type != 8 && type != 9) {
                 map1->MakePacket(0, 1);
             }
+#ifdef PC_PORT
+            if (type != 8 && type != 9) {
+                PC_UiMapIcon(3, x * 2 - sx, y * 2 - sy, 0, 0, startpos[0][level], 0); // (the way up)
+            }
+#endif
         }
 
         if (DownRoom[level] != 15 && minimap[level][DownRoom[level]].flag == 1) {
@@ -10328,6 +10356,9 @@ void DUNGEON::DrawMap()
             map1->SetCenter(-15.0f, -5.0f);
             map1->SetAlpha(alpha);
             map1->MakePacket(0, 1);
+#ifdef PC_PORT
+            PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[1][level], 0); // (the way down)
+#endif
         }
 
         if (type == 8 || type == 9) {
@@ -10345,6 +10376,9 @@ void DUNGEON::DrawMap()
                     map1->SetPos(x * 2 - 9 - sx, y * 2 - 9 - sy);
                     map1->SetAlpha(128);
                     map1->MakePacket(0, 1);
+#ifdef PC_PORT
+                    PC_UiMapIcon(2, x * 2 - sx, y * 2 - sy, 20, 0, temp->entParam.pos, 0);
+#endif
                     break;
                 }
 

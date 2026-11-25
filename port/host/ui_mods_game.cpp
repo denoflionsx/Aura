@@ -498,10 +498,85 @@ void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const 
 namespace {
 imoq_ui_state g_cam; // the snapshot's camera (world_set_state)
 bool g_have_cam = false;
+int g_map_kind = 0;  // ... and the minimap's (0: none)
+float g_map[6] {};   // Kite's u, v and world x, y; the scale (u, v per world unit)
+
+const char* const kMapKinds[4] = { "", "town", "field", "dungeon" };
+const char* const kIconKinds[7] = { "", "portal", "object", "up", "down", "place", "dungeon" };
+
+// game.map: the minimap the game draws now, in the picture's coordinates (0-1, as ui.map_image).
+void push_map(lua_State* L, const imoq_ui_state& s)
+{
+    lua_createtable(L, 0, 4);
+    set_str(L, "kind", kMapKinds[s.map_kind >= 1 && s.map_kind <= 3 ? s.map_kind : 0]);
+    lua_createtable(L, 0, 3);
+    set_num(L, "u", s.map_kite_u);
+    set_num(L, "v", s.map_kite_v);
+    set_num(L, "facing", s.map_facing);
+    lua_setfield(L, -2, "kite");
+    lua_createtable(L, s.map_icon_count, 0);
+    for (int i = 0; i < s.map_icon_count && i < IMOQ_UI_MAP_ICONS; i++) {
+        const imoq_ui_map_icon& ic = s.map_icons[i];
+        lua_createtable(L, 0, 6);
+        set_str(L, "kind", kIconKinds[ic.kind >= 1 && ic.kind <= 6 ? ic.kind : 0]);
+        set_num(L, "u", ic.u);
+        set_num(L, "v", ic.v);
+        if (ic.kind == IMOQ_MAP_PLACE) {
+            set_int(L, "index", ic.index + 1);
+        }
+        if (ic.name[0]) {
+            set_str(L, "name", ic.name);
+        }
+        if (ic.has_pos) {
+            lua_createtable(L, 0, 2);
+            set_num(L, "x", ic.pos[0]);
+            set_num(L, "y", ic.pos[1]);
+            lua_setfield(L, -2, "pos");
+        }
+        if (ic.kind == IMOQ_MAP_PORTAL) {
+            set_bool(L, "used", ic.faded != 0);
+        }
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "icons");
+    if (s.map_kind == 3) {
+        lua_createtable(L, s.map_room_count, 0);
+        for (int i = 0; i < s.map_room_count && i < 15; i++) {
+            lua_createtable(L, 0, 2);
+            set_num(L, "x", s.map_rooms[i][0]);
+            set_num(L, "y", s.map_rooms[i][1]);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "explored");
+    }
+}
+
+// game.map_to_picture(x, y [, z]): where a point of the world (x, y as character.pos's) is on the
+// minimap's picture (u, v: 0-1 across it; outside it when off the map), or nil with no map.
+int l_map_to_picture(lua_State* L)
+{
+    float x = static_cast<float>(luaL_checknumber(L, 1)), y = static_cast<float>(luaL_checknumber(L, 2));
+    if (!g_map_kind) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, g_map[0] + (x - g_map[2]) * g_map[4]);
+    lua_pushnumber(L, g_map[1] + (y - g_map[3]) * g_map[5]);
+    return 2;
+}
 } // namespace
 
 void world_set_state(const imoq_ui_state* s)
 {
+    g_map_kind = s && s->valid ? s->map_kind : 0;
+    if (g_map_kind) {
+        g_map[0] = s->map_kite_u;
+        g_map[1] = s->map_kite_v;
+        g_map[2] = s->map_kite_pos[0];
+        g_map[3] = s->map_kite_pos[1];
+        g_map[4] = s->map_scale_u;
+        g_map[5] = s->map_scale_v;
+    }
     g_have_cam = s && s->valid && s->have_camera;
     if (g_have_cam) {
         std::memcpy(g_cam.world_screen, s->world_screen, sizeof g_cam.world_screen);
@@ -566,6 +641,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     lua_setfield(L, -2, "skill_info");
     lua_pushcfunction(L, l_item_info);
     lua_setfield(L, -2, "item_info");
+    lua_pushcfunction(L, l_map_to_picture);
+    lua_setfield(L, -2, "map_to_picture");
     // game.screen: the picture's rectangle in the window's pixels (where ImGui draws), and the UI scale.
     lua_createtable(L, 0, 5);
     float x = 0, y = 0, w = 0, h = 0;
@@ -586,6 +663,10 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         set_bool(L, "paused", s->paused != 0);
         push_place(L, *s);
         lua_setfield(L, -2, "place");
+        if (s->map_kind) {
+            push_map(L, *s);
+            lua_setfield(L, -2, "map");
+        }
         lua_createtable(L, 0, 1);
         set_bool(L, "active", s->in_battle != 0);
         lua_setfield(L, -2, "battle");
