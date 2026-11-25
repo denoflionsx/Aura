@@ -129,6 +129,7 @@ mods/my-hud/
 | `"battle"` | `fn(started)` | When a battle starts (`true`) and ends (`false`). |
 | `"damage"` | `fn(ev)` | Each damage, heal or SP number the game shows, in order, before the frame's handlers ([below](#damage-events)). |
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
+| `"chat"` | `fn(line)` | Online branch: each new chat line, `{ seq, name, text, self }`. |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
 Any other name is an error.
@@ -207,7 +208,7 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 | `slider(label, value, min, max [, format])` | `changed, value`. `format` is printf-style, `"%.3f"` by default. |
 | `slider_int(label, value, min, max [, format])` | `changed, value` (a whole number). |
 | `drag(label, value [, speed, min, max, format])` | `changed, value` |
-| `input_text(label, text [, max_length])` | `changed, text`. Max length 256 by default, 4096 at most. |
+| `input_text(label, text [, max_length, opts])` | `changed, text, entered`. Max length 256 by default, 4096 at most. Options: `enter` (Enter ends the edit and `entered` is true; it counts as the player's action, as a click), `focus` (the keyboard goes to it this frame), `hint` (grey text while it's empty). |
 | `color_edit(label, color [, no_alpha])` | `changed, color` (`0xAARRGGBB`) |
 | `combo(label, index, { "item", ... })` | `changed, index`. The index is **1-based**. |
 | `progress(fraction [, w, h, overlay, fill, background])` | A bar; `w` 0 or nil fills the line, `overlay` is text over it, and `fill`/`background` are colours. |
@@ -462,6 +463,22 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 | `menu.replace(id)` | While this mod draws: the game doesn't draw menu `id` (its menu layer is hidden, the party panels with it; the menu still opens, closes and keeps its state). Meanwhile the pad and keys move through ImGui windows (gamepad and keyboard navigation), the mouse goes to them, and the hidden menu gets neither; the player's Cancel button still closes it. If the mod stops (an error, turned off), the game's menu draws again at once. |
 | `menu.release(id)` | Gives it back. |
 | `menu.close()` → `bool` | Closes the game's open menu, as Cancel does. Only on the player's click, as `input.press`. |
+
+## `chat`: the online chat
+
+Online branch only (`chat` is nil elsewhere). The runtime keeps the keyboard side: T opens the
+chat, the game's keyboard is blocked while it's open, and Esc closes it, whichever window shows it.
+A mod that replaces the overlay's chat window draws it and sends what the player typed.
+
+| Function | |
+|---|---|
+| `chat.active()` | An online session runs. |
+| `chat.is_open()` | The player opened the chat and hasn't closed it. |
+| `chat.just_opened()` | It opened this frame: focus the text box (`input_text`'s `focus`). The key that opened it is dropped. |
+| `chat.close()` | Closes it, as Esc. |
+| `chat.log()` | The last lines, oldest first: `{ seq, name, text, self }`. `seq` counts up across the session. |
+| `chat.say(text)` → `bool` | Sends a line as the overlay's Enter does (with the bubble over Kite) and closes the chat. Only for the player's action: Enter in one of the mod's boxes (`entered`) or a click; one line each. Printable ASCII, at most 70 characters: other text is refused, not changed. |
+| `chat.replace()` | This frame, the overlay doesn't draw its chat window. Call it every frame: if the mod stops, the overlay's window is back. |
 
 ## `hud`: the game's own HUD
 
