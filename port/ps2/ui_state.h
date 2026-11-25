@@ -135,6 +135,20 @@ typedef struct imoq_ui_state {
     /* The game's open menu (ccMenuCtrl: the type its dispatch runs, menu.cpp ccThMenu), its parent
        and the first of its chain (menuList[].prev); -1 none. */
     short menu_type, menu_parent, menu_root;
+    /* While a shop is open (menu 24 and its pages): its kind (0 items, 1 equipment, 2 magic) and
+       the items it sells (packed codes, category << 16 | id; menu.cpp BuyMenu's list). */
+    short shop_kind, shop_count;
+    int shop_items[24];
+    /* While the Chaos Gate is open (menu 28 and its pages): the server (0-4: Delta, Theta, Lambda,
+       Sigma, Omega); the words Kite knows, each with its column (0-2); the warp history (three
+       words each, newest first); the event keywords (gateOrderList: three words each). */
+    short gate_server, gate_word_count, gate_record_count, gate_event_count;
+    struct {
+        short id, column;
+        char text[24];
+    } gate_words[200];
+    char gate_records[20][3][24];
+    char gate_events[64][3][24];
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];

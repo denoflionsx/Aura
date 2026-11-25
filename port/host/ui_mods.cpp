@@ -1126,6 +1126,10 @@ end)
         st.menu_type = 47; // (the merchant's Talk)
         st.menu_parent = 24;
         st.menu_root = 24;
+        st.shop_kind = 0;
+        st.shop_count = 2;
+        st.shop_items[0] = (10 << 16) | 0; // (a Health Drink)
+        st.shop_items[1] = (10 << 16) | 9999; // (none such: left out)
         st.enemies[0].acting_id = 0x20;
         st.enemies[0].acting_state = 2;
         std::snprintf(st.enemies[0].acting_name, sizeof st.enemies[0].acting_name, "Repth");
@@ -1162,6 +1166,7 @@ on('frame', function()
     local mc = menu.current()
     local ids = table.concat(menu.list(), ',')
     log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil)
+    log('shop', game.shop.kind, #game.shop.items, game.shop.items[1].price > 0, game.gate)
     log('drain', game.enemies[1].protect_break, game.enemies[1].drainable, game.enemies[2].protect_break, game.enemies[2].drainable, game.player.infection, game.player.infection_max, game.player.infection_level)
     local a = game.enemies[1].acting
     log('acting', a.id, a.name, a.state, a.item, game.enemies[2].acting, game.player.acting)
@@ -1185,6 +1190,7 @@ end)
         check(logged("reader: info\ttrue\tdata_drain\ttrue\t") && logged("\tnil\tnil\tnil\tnil"), "game.skill_info, game.item_info (nil for what isn't there)");
         check(logged("reader: weapon\tWeapon\t0\tTwin Blade\ttable\ttable"), "a weapon's slot, class, stats and skills");
         check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
+        check(logged("reader: shop\titems\t1\ttrue\tnil"), "game.shop while a shop is open (what isn't an item left out)");
         check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
         check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
@@ -1228,6 +1234,32 @@ end)
         check(logged("dmg: hit\t1234\t77\t5\t48\tfalse\tfalse\ttrue\tRepth\t32\tfalse") && logged("dmg: hit\tnil\t1234\t0\t6\tfalse\tfalse\tfalse\tnil\tnil\tfalse")
                 && logged("dmg: hit\t1234\t1234\t0\t30\ttrue\tfalse\tfalse\tnil\tnil\tfalse"),
             "on(\"damage\"): each number shown, its source (none for poison), target, amount, kind, skill and crit");
+        // Issue #2, section 12: game.gate.
+        st.menu_type = 59; // (the Gate's word list)
+        st.menu_parent = 28;
+        st.menu_root = 28;
+        st.shop_count = 0;
+        st.gate_server = 0;
+        st.gate_word_count = 3;
+        const char* gw[3] = { "Hidden", "Forbidden", "Holy Ground" };
+        for (int k = 0; k < 3; k++) {
+            st.gate_words[k].id = (short)k;
+            st.gate_words[k].column = (short)k;
+            std::snprintf(st.gate_words[k].text, sizeof st.gate_words[k].text, "%s", gw[k]);
+        }
+        st.gate_record_count = 1;
+        for (int k = 0; k < 3; k++) {
+            std::snprintf(st.gate_records[0][k], sizeof st.gate_records[0][k], "%s", gw[k]);
+        }
+        st.gate_event_count = 0;
+        Source gate { "gate", { { "ui/g.lua", "on('frame', function() local g = game.gate\n"
+                                              "  log('gate', g.server_name, #g.words, g.words[1][1], g.words[3][1], #g.recent, g.recent[1][2], #g.events, game.shop)\n"
+                                              "end)\n" } } };
+        sources = { gate };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("gate: gate\tDelta\t3\tHidden\tHoly Ground\t1\tForbidden\t0\tnil"), "game.gate while the Chaos Gate is open: words by column, history, keywords");
 #if __has_include("ps2/hotbar.h")
         // Issue #2, section 2: game.hotbar (the online branch's).
         imoq_hotbar_entry he[1] = {};

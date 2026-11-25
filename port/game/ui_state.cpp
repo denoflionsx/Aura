@@ -19,9 +19,11 @@
 #include "source/calc.h"
 #include "source/menu.h"
 #include "source/useitem.h"
+#include "source/world_man.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
+int PC_ShopItems(int* out, int* kind); // menu.cpp: the open shop's items
 
 namespace {
 
@@ -89,6 +91,74 @@ short char_id(ccChar* c)
 }
 
 ccChar* g_crit; // the target of the last critical hit (its number is next)
+
+// A word's text (the Chaos Gate's), from its id.
+void word_text(char* dst, int id)
+{
+    dst[0] = 0;
+    if (id < 0 || id >= 480 || !(saveData->wordList[id / 32] & (1 << (id % 32)))) {
+        return; // (only known words are looked up: GetWordParamPtr has no answer for others)
+    }
+    WORDPARAM* w = worldman->GetWordParamPtr(id);
+    if (w && w->word) {
+        char t[40];
+        copy_name(t, w->word);
+        memcpy(dst, t, 23);
+        dst[23] = 0;
+    }
+}
+
+void short_text(char* dst, const char* src)
+{
+    char t[40];
+    copy_name(t, src);
+    memcpy(dst, t, 23);
+    dst[23] = 0;
+}
+
+// The Chaos Gate's lists (menu.cpp GtNewMenu, GtRecordMenu, GtListMenu).
+void fill_gate(imoq_ui_state* s)
+{
+    int server = game->server;
+    s->gate_server = (short)server;
+    for (int id = 0; id < 480 && s->gate_word_count < 200; id++) {
+        if (!(saveData->wordList[id / 32] & (1 << (id % 32)))) {
+            continue;
+        }
+        WORDPARAM* w = worldman->GetWordParamPtr(id);
+        if (!w || !w->word) {
+            continue;
+        }
+        int k = s->gate_word_count++;
+        s->gate_words[k].id = (short)id;
+        s->gate_words[k].column = (short)worldman->GetWordParamPart(id);
+        short_text(s->gate_words[k].text, w->word);
+    }
+    if (server < 0 || server >= 5) {
+        return;
+    }
+    for (int k = 0; k < 20; k++) {
+        int v = saveData->gateRecord[server][k];
+        if (v < 0) {
+            continue;
+        }
+        int n = s->gate_record_count++;
+        word_text(s->gate_records[n][0], v / 1000000);
+        word_text(s->gate_records[n][1], (v / 1000) % 1000);
+        word_text(s->gate_records[n][2], v % 1000);
+    }
+    for (int k = 0; k < 64; k++) {
+        int a = saveData->gateOrderList[server][k];
+        EVENTAREA_INFO* e = a >= 0 ? worldman->GetEventAreaInfo(a) : 0;
+        if (!e) {
+            continue;
+        }
+        int n = s->gate_event_count++;
+        short_text(s->gate_events[n][0], e->wordA);
+        short_text(s->gate_events[n][1], e->wordB);
+        short_text(s->gate_events[n][2], e->wordC);
+    }
+}
 
 // Whether the item menu would let Kite use this item now (menu.cpp ItemMenu's greying:
 // ccCheckItemUseful, not in a town but for books, and a target for the ones that need one).
@@ -297,6 +367,15 @@ void game_ui_state(imoq_ui_state* s)
             }
             s->menu_root = (short)r;
         }
+    }
+    s->shop_count = s->gate_word_count = s->gate_record_count = s->gate_event_count = 0;
+    if (s->menu_root == 24 || s->menu_type == 24) { // a shop (the vendor menu and its pages)
+        int kind = 0;
+        s->shop_count = (short)PC_ShopItems(s->shop_items, &kind);
+        s->shop_kind = (short)kind;
+    }
+    if ((s->menu_root == 28 || s->menu_type == 28) && worldman) { // the Chaos Gate
+        fill_gate(s);
     }
     const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {

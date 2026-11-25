@@ -193,6 +193,73 @@ int l_item_info(lua_State* L)
 
 namespace {
 
+// One item as game.shop lists it: what game.item_info gives, its price the shop's.
+void push_shop_item(lua_State* L, int code)
+{
+    int ca = (code >> 16) & 0xFFFF, id = code & 0xFFFF;
+    lua_pushcfunction(L, l_item_info);
+    lua_pushinteger(L, ca);
+    lua_pushinteger(L, id);
+    lua_call(L, 2, 1);
+}
+
+// game.shop (a shop open): { kind, items = { item_info tables } }; game.gate (the Chaos Gate
+// open): { server, server_name, words = { {column 1}, {2}, {3} }, recent = { {w1, w2, w3} },
+// events = { {w1, w2, w3} } }.
+void push_shop_gate(lua_State* L, const imoq_ui_state& s)
+{
+    if (s.shop_count > 0) {
+        static const char* kinds[] = { "items", "equipment", "magic" };
+        lua_createtable(L, 0, 2);
+        set_str(L, "kind", s.shop_kind >= 0 && s.shop_kind <= 2 ? kinds[s.shop_kind] : "items");
+        lua_createtable(L, s.shop_count, 0);
+        int n = 0;
+        for (int i = 0; i < s.shop_count && i < 24; i++) {
+            push_shop_item(L, s.shop_items[i]);
+            if (lua_isnil(L, -1)) {
+                lua_pop(L, 1);
+                continue;
+            }
+            lua_rawseti(L, -2, ++n);
+        }
+        lua_setfield(L, -2, "items");
+        lua_setfield(L, -2, "shop");
+    }
+    if (s.menu_type >= 0 && (s.menu_root == 28 || s.menu_type == 28)) {
+        static const char* servers[] = { "Delta", "Theta", "Lambda", "Sigma", "Omega" };
+        lua_createtable(L, 0, 5);
+        set_int(L, "server", s.gate_server);
+        set_str(L, "server_name", s.gate_server >= 0 && s.gate_server < 5 ? servers[s.gate_server] : "?");
+        lua_createtable(L, 3, 0);
+        for (int col = 0; col < 3; col++) {
+            lua_newtable(L);
+            for (int k = 0, n = 0; k < s.gate_word_count && k < 200; k++) {
+                if (s.gate_words[k].column == col) {
+                    lua_pushstring(L, s.gate_words[k].text);
+                    lua_rawseti(L, -2, ++n);
+                }
+            }
+            lua_rawseti(L, -2, col + 1);
+        }
+        lua_setfield(L, -2, "words");
+        auto triples = [&](const char (*rows)[3][24], int count, const char* field) {
+            lua_createtable(L, count, 0);
+            for (int k = 0; k < count; k++) {
+                lua_createtable(L, 3, 0);
+                for (int w = 0; w < 3; w++) {
+                    lua_pushstring(L, rows[k][w]);
+                    lua_rawseti(L, -2, w + 1);
+                }
+                lua_rawseti(L, -2, k + 1);
+            }
+            lua_setfield(L, -2, field);
+        };
+        triples(s.gate_records, s.gate_record_count < 20 ? s.gate_record_count : 20, "recent");
+        triples(s.gate_events, s.gate_event_count < 64 ? s.gate_event_count : 64, "events");
+        lua_setfield(L, -2, "gate");
+    }
+}
+
 // The party's status page (ui_state.h): stats, effects, EXP, equipment, skills.
 void push_party_menu(lua_State* L, const imoq_ui_char& c)
 {
@@ -492,6 +559,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, "items");
+        push_shop_gate(L, *s);
 #ifdef IMOQ_UI_HOTBAR
         push_hotbar(L);
 #endif

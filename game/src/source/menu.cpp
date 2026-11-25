@@ -421,6 +421,31 @@ static ccMenuList menuList[89];
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
 #endif
 #ifdef PC_PORT
+// port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
+// merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-24).
+int PC_ShopItems(int* out, int* kind)
+{
+    int* il;
+    if (menuList[24].index & 0x100) {
+        il = equipShopItemList[game->server];
+        *kind = 1;
+    }
+    else if (menuList[24].index & 0x800) {
+        il = magicShopItemList[game->server];
+        *kind = 2;
+    }
+    else {
+        il = itemShopItemList[game->server];
+        *kind = 0;
+    }
+    int n = 0;
+    for (; il && n < 24 && il[n] != -1; n++) {
+        out[n] = il[n];
+    }
+    return n;
+}
+#endif
+#ifdef PC_PORT
 // port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
 int PC_MenuParent(int t)
 {
