@@ -184,6 +184,11 @@ void present_status()
 {
 }
 
+std::string ask_disc_image(const std::string&, const std::string&)
+{
+    return std::string();
+}
+
 void show_error(const std::string&, const std::string&)
 {
 }

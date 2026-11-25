@@ -25,13 +25,36 @@
 #include "system/fade.h"
 #include "source/vector.h"
 
+#include "source/dtmenu.h"
 #ifdef PC_PORT
 #include "pc_input.h"
+#include "pc_desktop.h" // (The World's sign-in)
 
 // The desktop with the mouse: its six icons (measured as drawn, DrawBack). Pointing at one moves
 // the selection to it a step at a time, as the pad does (each step waits for the page's slide); a
 // click on one goes there and opens it (the OK button, once it's there).
 static PcHitItems<6> pc_icons;
+// The taskbar along the desktop's bottom (part of its background, Back[1]): its start button opens
+// the Options menu, as the Start button does (ccThDtMenu, with the game's own checks). Where it is:
+// a part of the background as drawn (measured), so it follows the picture.
+static PcHitItems<1> pc_back;
+static int pc_start_hover;
+#define PC_ROW_BACK(call) \
+    do { \
+        pc_back.Begin(); \
+        call; \
+        pc_back.End(0); \
+    } while (0)
+static const float pc_start_box[4] = { 0.022f, 0.948f, 0.092f, 1.0f }; // (of the background: left, top, right, bottom)
+static int PC_StartAt(float x, float y)
+{
+    if (!pc_back.Shown(0)) {
+        return 0;
+    }
+    const float* b = pc_back.box[0];
+    float u = (x - b[0]) / (b[2] - b[0]), v = (y - b[1]) / (b[3] - b[1]);
+    return u >= pc_start_box[0] && u <= pc_start_box[2] && v >= pc_start_box[1] && v <= pc_start_box[3];
+}
 static int pc_icon_target = -1; // where the selection is going
 static int pc_icon_open;        // and opening it there
 #define PC_ICON_DRAW(n, call) \
@@ -42,6 +65,7 @@ static int pc_icon_open;        // and opening it there
     } while (0)
 #else
 #define PC_ICON_DRAW(n, call) call
+#define PC_ROW_BACK(call) call
 #endif
 
 Desktop_control::Desktop_control()
@@ -127,6 +151,15 @@ void Desktop_control::SelectMode()
 {
 #ifdef PC_PORT
     int pc_step = 0; // -1: a step left, 1: right (the pointer's, as the pad's)
+    {
+        float sx, sy;
+        if (PC_PointerMoved(&sx, &sy)) {
+            pc_start_hover = PC_StartAt(sx, sy);
+        }
+        if (App == -1 && PC_PointerClicked(&sx, &sy) && PC_StartAt(sx, sy)) {
+            PC_PadPress(0x800); // (the start button: Start, which opens the Options menu)
+        }
+    }
     {
         float x, y;
         int n = PC_PointerMoved(&x, &y) ? pc_icons.At(x, y) : -1;
@@ -226,6 +259,24 @@ void Desktop_control::ChooseMode()
 
     switch (App) {
     case 0:
+#ifdef PC_PORT
+        // The World's sign-in (docs/desktop.md): alone, hosting, joining an address or a lobby's
+        // session, in the desktop's own menu window; not while a session runs, nor again once the
+        // player went in alone (the story brings them back to the desktop often). Cancel: back to
+        // the desktop.
+        if (dtMenu && !imoq_dt_world_skip()) {
+            imoq_dt_world_begin();
+            dtMenu->openReqNum = 17;
+            do {
+                DrawBack();
+                ccBreathThread(1);
+            } while (dtMenu->openReqNum >= 0 || dtMenu->CheckMenuType() != -1);
+            if (!imoq_dt_world_result()) {
+                game->SetEnableResetFlag(1);
+                goto redraw;
+            }
+        }
+#endif
         game->enableReset = 0;
         ccSeOn(8);
         fn = FadeScreen(20, 0, 0x80000000);
@@ -661,7 +712,7 @@ void Desktop_control::DrawBack()
 
     NewIconDraw();
     if (DrawFlg != 1) {
-        Back[1].Draw();
+        PC_ROW_BACK(Back[1].Draw());
         for (n = 2; n < 5; n++) {
             view = Back[n].AnimateForward();
             Back[n].Draw();
@@ -676,6 +727,28 @@ void Desktop_control::DrawBack()
     else {
         BackBar->Draw();
     }
+#ifdef PC_PORT
+    // The start button under the mouse: lit, as the game's menus light a choice (the plain texel of
+    // the menu window, as the panels' bars are drawn), over the taskbar.
+    // ... and pulsing while an update waits (the Options menu's Updates page).
+    int pc_pulse = imoq_dt_update_waiting() ? (int)(ccSys->count & 0x3F) : -1;
+    if (pc_pulse > 0x1F) {
+        pc_pulse = 0x3F - pc_pulse;
+    }
+    if ((pc_start_hover || pc_pulse >= 0) && DrawFlg != 1 && App == -1 && dtMenu && dtMenu->CheckMenuType() == -1 && pc_back.Shown(0)) {
+        const float* b = pc_back.box[0];
+        float x0 = (b[0] + pc_start_box[0] * (b[2] - b[0])) * 512.0f, x1 = (b[0] + pc_start_box[2] * (b[2] - b[0])) * 512.0f;
+        float y0 = (b[1] + pc_start_box[1] * (b[3] - b[1])) * 448.0f, y1 = (b[1] + pc_start_box[3] * (b[3] - b[1])) * 448.0f;
+        ccMenuWindow* w = dtMenu->menuWindow;
+        w->SetTexPos(0x54, 0x80, 1);
+        w->SetTexelSize(8, 8);
+        w->SetDrawSize(x1 - x0, y1 - y0);
+        w->SetPos(x0, y0);
+        w->SetColor((ulong)0x80C0A060);
+        w->SetAlpha(pc_start_hover ? 40 : 8 + pc_pulse * 2);
+        w->MakePacket(0, 1);
+    }
+#endif
 
     for (n = 0; n < 6; n++) {
         view = Icon[n].AnimateForward();

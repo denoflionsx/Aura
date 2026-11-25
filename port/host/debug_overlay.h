@@ -42,6 +42,9 @@ unsigned fonts_generation();
 
 void event(const SDL_Event& e);
 void set_busy(const std::string& title);
+// A screen of the host's own drawn in the overlay's frame while set (the first start's setup
+// screen, port/host/setup_screen.cpp); null: none.
+void set_modal(void (*draw)());
 void frame();
 
 } // namespace host::overlay

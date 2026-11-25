@@ -1,0 +1,802 @@
+// The rows of the port's pages in the desktop's Options menu (port/include/pc_desktop.h,
+// docs/desktop.md): what the overlay's Graphics & Display window sets, as a list of choices the
+// game's own menu windows draw. Each change applies and is saved at once (imoq_settings.ini).
+#include "include/pc_desktop.h"
+
+#if __has_include("net/online.h") // (the online branch: its pages, port/host/desktop_world.cpp, desktop_updates.cpp)
+#define IMOQ_DT_ONLINE 1
+#endif
+
+#include "host/config_file.h"
+#include "host/settings.h"
+
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/ccs.h"
+#endif
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace host::settings {
+namespace {
+
+void copy(char* dst, int size, const std::string& s)
+{
+    if (dst && size > 0) {
+        std::snprintf(dst, static_cast<size_t>(size), "%s", s.c_str());
+    }
+}
+
+// A row: its label, its choices' names, which one the settings hold now, and taking choice c.
+struct Row {
+    const char* label;
+    std::vector<std::string> (*names)();
+    int (*now)(const RenderSettings& s);
+    void (*take)(RenderSettings& s, int c);
+};
+
+std::vector<std::string> list(std::initializer_list<const char*> l)
+{
+    return std::vector<std::string>(l.begin(), l.end());
+}
+
+// The resolution: the window's, a scale of it, or a multiple of the PS2's picture. (The game's
+// text draws no percent sign: scales are written x0.75.)
+const int kPercents[] = { 50, 75, 100, 125, 150, 200 };
+const int kFps[] = { 0, 30, 60, 120, 144 };
+const int kMsaa[] = { 1, 2, 4, 8 };
+
+bool same_as(const RenderSettings& a, const RenderSettings& b)
+{
+    return a.resolution_mode == b.resolution_mode && a.resolution_percent == b.resolution_percent && a.ps2_scale == b.ps2_scale
+        && a.aspect_mode == b.aspect_mode && a.upscale_filter == b.upscale_filter && a.texture_filter == b.texture_filter
+        && a.msaa_samples == b.msaa_samples && a.dof_mode == b.dof_mode && a.shadow_mode == b.shadow_mode && a.ps2_anti_flicker == b.ps2_anti_flicker
+        && a.interpolation == b.interpolation;
+}
+
+const Row kDisplay[] = {
+    { "Look", [] { return list({ "Modern PC", "Classic PS2", "Your own" }); },
+        [](const RenderSettings& s) { return same_as(s, make_modern_preset()) ? 0 : same_as(s, make_classic_preset()) ? 1 : 2; },
+        [](RenderSettings& s, int c) {
+            if (c == 2) {
+                return; // (yours: what you set below)
+            }
+            RenderSettings p = c == 0 ? make_modern_preset() : make_classic_preset();
+            p.imgui_scale = s.imgui_scale; // (the presets keep the layout and the overlay's size)
+            p.hud_scale = s.hud_scale;
+            p.hud_anchor_edges = s.hud_anchor_edges;
+            p.hud_minimap_dx = s.hud_minimap_dx;
+            p.hud_minimap_dy = s.hud_minimap_dy;
+            p.hud_minimap_scale = s.hud_minimap_scale;
+            p.hud_party_dx = s.hud_party_dx;
+            p.hud_party_dy = s.hud_party_dy;
+            p.hud_party_scale = s.hud_party_scale;
+            p.vsync = s.vsync;
+            p.fps_cap = s.fps_cap;
+            s = p;
+        } },
+    { "Picture shape", [] { return list({ "Fill the window", "16:9", "4:3" }); }, [](const RenderSettings& s) { return static_cast<int>(s.aspect_mode); },
+        [](RenderSettings& s, int c) { s.aspect_mode = static_cast<AspectMode>(c); } },
+    { "Resolution",
+        [] {
+            std::vector<std::string> v { "The window's" };
+            for (int p : kPercents) {
+                v.push_back("Window x" + std::to_string(p / 100) + "." + std::to_string(p % 100 / 10) + (p % 10 ? std::to_string(p % 10) : ""));
+            }
+            for (int m = 1; m <= 4; m++) {
+                v.push_back("PS2 x" + std::to_string(m));
+            }
+            return v;
+        },
+        [](const RenderSettings& s) {
+            if (s.resolution_mode == ResolutionMode::ScalePercent) {
+                for (int i = 0; i < 6; i++) {
+                    if (kPercents[i] == s.resolution_percent) {
+                        return 1 + i;
+                    }
+                }
+                return 3; // (100%)
+            }
+            if (s.resolution_mode == ResolutionMode::Ps2Multiple) {
+                return 6 + (s.ps2_scale < 1 ? 1 : s.ps2_scale > 4 ? 4 : s.ps2_scale);
+            }
+            return 0;
+        },
+        [](RenderSettings& s, int c) {
+            if (c == 0) {
+                s.resolution_mode = ResolutionMode::MatchWindow;
+            }
+            else if (c <= 6) {
+                s.resolution_mode = ResolutionMode::ScalePercent;
+                s.resolution_percent = kPercents[c - 1];
+            }
+            else {
+                s.resolution_mode = ResolutionMode::Ps2Multiple;
+                s.ps2_scale = c - 6;
+            }
+        } },
+    { "Smooth edges", [] { return list({ "Off", "2x", "4x", "8x" }); },
+        [](const RenderSettings& s) {
+            for (int i = 0; i < 4; i++) {
+                if (kMsaa[i] == s.msaa_samples) {
+                    return i;
+                }
+            }
+            return 0;
+        },
+        [](RenderSettings& s, int c) { s.msaa_samples = kMsaa[c]; } },
+    { "Textures", [] { return list({ "Sharp (16x)", "Trilinear", "Bilinear", "As on the PS2" }); },
+        [](const RenderSettings& s) { return static_cast<int>(s.texture_filter); },
+        [](RenderSettings& s, int c) { s.texture_filter = static_cast<TextureFilterMode>(c); } },
+    { "2D scaling", [] { return list({ "Sharp", "Smooth", "Pixelated" }); }, [](const RenderSettings& s) { return static_cast<int>(s.upscale_filter); },
+        [](RenderSettings& s, int c) { s.upscale_filter = static_cast<UpscaleFilter>(c); } },
+    { "Shadows", [] { return list({ "Soft", "Sharp", "As on the PS2", "Off" }); }, [](const RenderSettings& s) { return static_cast<int>(s.shadow_mode); },
+        [](RenderSettings& s, int c) { s.shadow_mode = static_cast<ShadowMode>(c); } },
+    { "Depth of field", [] { return list({ "Modern", "As on the PS2", "Off" }); }, [](const RenderSettings& s) { return static_cast<int>(s.dof_mode); },
+        [](RenderSettings& s, int c) { s.dof_mode = static_cast<DofMode>(c); } },
+    { "TV softening", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.ps2_anti_flicker ? 1 : 0; },
+        [](RenderSettings& s, int c) { s.ps2_anti_flicker = c != 0; } },
+    { "Smooth motion", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.interpolation ? 1 : 0; },
+        [](RenderSettings& s, int c) { s.interpolation = c != 0; } },
+    { "V-sync", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.vsync ? 1 : 0; }, [](RenderSettings& s, int c) { s.vsync = c != 0; } },
+    { "Frame limit", [] { return list({ "None", "30", "60", "120", "144" }); },
+        [](const RenderSettings& s) {
+            for (int i = 0; i < 5; i++) {
+                if (kFps[i] == s.fps_cap) {
+                    return i;
+                }
+            }
+            return 0;
+        },
+        [](RenderSettings& s, int c) { s.fps_cap = kFps[c]; } },
+    { "HUD size",
+        [] {
+            std::vector<std::string> v;
+            for (int p = 50; p <= 200; p += 10) {
+                v.push_back("x" + std::to_string(p / 100) + "." + std::to_string(p % 100 / 10)); // (the game's text has no percent sign)
+            }
+            return v;
+        },
+        [](const RenderSettings& s) {
+            int i = static_cast<int>((s.hud_scale * 100.0f + 5.0f) / 10.0f) - 5;
+            return i < 0 ? 0 : i > 15 ? 15 : i;
+        },
+        [](RenderSettings& s, int c) { s.hud_scale = (50 + c * 10) / 100.0f; } },
+};
+
+// ---- the Game page: imoq.ini's options (port/main.cpp), most read when the game starts ----
+
+// A choice of imoq.ini's: what each choice writes ("" takes the key out: the game's default), and
+// whether the running game only reads it at startup (then a change shows "on restart" until the
+// game starts again).
+struct IniChoice {
+    const char* name;
+    const char* value;
+};
+struct IniRow {
+    const char* label;
+    const char* key;
+    std::vector<IniChoice> choices;
+    bool restart;
+    int kind; // PC_DT_CHOICE or PC_DT_TEXT
+    const char* text_default;
+};
+
+bool truthy(const std::string& v)
+{
+    return v == "true" || v == "yes" || v == "on" || v == "1";
+}
+
+const std::vector<IniRow>& game_rows()
+{
+    static const std::vector<IniRow> rows = {
+        { "Widescreen", "widescreen", { { "On", "" }, { "Off", "false" } }, true, PC_DT_CHOICE, nullptr },
+        { "Fullscreen", "fullscreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
+        { "Window size", "scale", { { "x1", "1" }, { "x2", "" }, { "x3", "3" }, { "x4", "4" } }, true, PC_DT_CHOICE, nullptr },
+        { "Renderer", "gs-backend", { { "Vulkan", "" }, { "paraLLEl-GS", "parallel" }, { "Built-in", "builtin" } }, true, PC_DT_CHOICE, nullptr },
+        { "Super-sampling", "ss", { { "x1", "1" }, { "x2", "2" }, { "x4", "" }, { "x8", "8" }, { "x16", "16" } }, true, PC_DT_CHOICE, nullptr },
+        { "Two players", "coop", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
+        { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
+        { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
+        { "Name", "name", {}, false, PC_DT_TEXT, "Player" },
+    };
+    return rows;
+}
+
+// Which choice a stored value is (flags by truth; the Vulkan renderer's other names; a default
+// written out: the "" choice).
+int choice_of(const IniRow& r, const std::string& stored)
+{
+    for (size_t c = 0; c < r.choices.size(); c++) {
+        const std::string v = r.choices[c].value;
+        if (v == stored) {
+            return static_cast<int>(c);
+        }
+    }
+    bool flag = r.choices.size() == 2 && (std::string(r.choices[0].value) == "true" || std::string(r.choices[1].value) == "true");
+    if (flag) {
+        for (size_t c = 0; c < r.choices.size(); c++) {
+            if (truthy(r.choices[c].value) == truthy(stored)) {
+                return static_cast<int>(c);
+            }
+        }
+    }
+    if (std::string(r.key) == "gs-backend" && (stored == "gpu" || stored == "vulkan")) {
+        return 0;
+    }
+    if (std::string(r.key) == "widescreen") {
+        return stored == "false" || stored == "no" || stored == "off" || stored == "0" ? 1 : 0;
+    }
+    for (size_t c = 0; c < r.choices.size(); c++) {
+        if (!*r.choices[c].value) {
+            return static_cast<int>(c); // (something else: as the default)
+        }
+    }
+    return 0;
+}
+
+bool ini_restart_pending()
+{
+    for (const IniRow& r : game_rows()) {
+        if (r.restart && choice_of(r, config::get(r.key)) != choice_of(r, config::at_start(r.key))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---- the Data page: the game data, the disc image, the mods, the folders ----
+
+bool exists(const std::string& p)
+{
+    std::error_code ec;
+    return !p.empty() && std::filesystem::exists(std::filesystem::u8path(p), ec);
+}
+
+bool rebuild_asked()
+{
+    return exists(config::rebuild_marker());
+}
+
+// The mods: the folder's list (assets: load order, on or off, whether this run loaded it), read
+// again after a change or a second on; the order this run started with, to tell a change of it.
+struct ModsState {
+#ifdef IMOQ_HAVE_ASSETS
+    std::vector<assets::ModEntry> list;
+#endif
+    std::vector<std::string> start_order; // (the loaded ones, in order)
+    bool have_start = false;
+    std::chrono::steady_clock::time_point read_at {};
+};
+ModsState g_mods;
+
+void mods_refresh(bool now)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    auto t = std::chrono::steady_clock::now();
+    if (!now && g_mods.read_at.time_since_epoch().count() && t - g_mods.read_at < std::chrono::seconds(1)) {
+        return;
+    }
+    g_mods.read_at = t;
+    g_mods.list = assets::mods_list();
+    if (!g_mods.have_start) {
+        g_mods.have_start = true;
+        for (const assets::ModEntry& m : g_mods.list) {
+            if (m.loaded) {
+                g_mods.start_order.push_back(m.name);
+            }
+        }
+    }
+#else
+    (void)now;
+#endif
+}
+
+bool mods_pending()
+{
+#ifdef IMOQ_HAVE_ASSETS
+    mods_refresh(false);
+    std::vector<std::string> order;
+    for (const assets::ModEntry& m : g_mods.list) {
+        if (m.enabled != m.loaded) {
+            return true;
+        }
+        if (m.enabled) {
+            order.push_back(m.name);
+        }
+    }
+    return order != g_mods.start_order;
+#else
+    return false;
+#endif
+}
+
+int mods_shown()
+{
+#ifdef IMOQ_HAVE_ASSETS
+    mods_refresh(false);
+    return static_cast<int>(g_mods.list.size() < 15 ? g_mods.list.size() : 15); // (a page holds 16 rows: Restart now the last)
+#else
+    return 0;
+#endif
+}
+
+bool restart_pending()
+{
+    return ini_restart_pending() || rebuild_asked() || mods_pending();
+}
+
+bool g_confirm_rebuild = false; // ("press again")
+
+enum { kDataInfo, kDataDisc, kDataRebuild, kDataMods, kDataFolder, kDataModsFolder, kDataSaves, kDataRows };
+
+int game_count()
+{
+    return static_cast<int>(game_rows().size()) + (restart_pending() ? 1 : 0); // (then: Restart now)
+}
+
+// The row after a page's own: Restart now, when something waits for one.
+void restart_row(char* label, int label_size, char* value, int value_size)
+{
+    copy(label, label_size, "Restart now");
+    copy(value, value_size, "to apply the changes");
+}
+
+std::string short_name(const std::string& p, size_t max)
+{
+    std::string n = std::filesystem::u8path(p).filename().u8string();
+    return n.size() > max ? n.substr(0, max - 2) + ".." : n;
+}
+
+void data_row(int i, char* label, int label_size, char* value, int value_size)
+{
+    std::string iso = config::path("iso");
+    switch (i) {
+    case kDataInfo: {
+        copy(label, label_size, "Game data");
+        std::error_code ec;
+        std::string base = config::path("base");
+        if (rebuild_asked()) {
+            copy(value, value_size, "Built again on restart");
+        }
+        else if (exists(base)) {
+            double gb = static_cast<double>(std::filesystem::file_size(std::filesystem::u8path(base), ec)) / 1e9;
+            char v[48];
+            std::snprintf(v, sizeof v, "Ready (%.1f GB)", gb);
+            copy(value, value_size, v);
+        }
+        else {
+            copy(value, value_size, "Built at the next start");
+        }
+        return;
+    }
+    case kDataDisc: {
+        copy(label, label_size, "Disc image");
+        std::string set = config::get("iso");
+        std::string shown = set.empty() ? short_name(iso, 22) : short_name(set, 22);
+        copy(value, value_size, shown + (exists(set.empty() ? iso : set) ? " (here)" : " (not here)"));
+        return;
+    }
+    case kDataRebuild:
+        copy(label, label_size, "Rebuild game data");
+        copy(value, value_size, rebuild_asked() ? "On restart" : !exists(iso) ? "Needs the disc image" : g_confirm_rebuild ? "Press again to confirm" : "");
+        return;
+    case kDataMods: {
+        copy(label, label_size, "Mods");
+        int on = 0, n = 0;
+#ifdef IMOQ_HAVE_ASSETS
+        mods_refresh(false);
+        for (const assets::ModEntry& m : g_mods.list) {
+            n++;
+            on += m.enabled ? 1 : 0;
+        }
+#endif
+        char v[48];
+        std::snprintf(v, sizeof v, n ? "%d of %d on" : "None", on, n);
+        copy(value, value_size, v);
+        return;
+    }
+    case kDataFolder:
+        copy(label, label_size, "Open the game's folder");
+        copy(value, value_size, "");
+        return;
+    case kDataModsFolder:
+        copy(label, label_size, "Open the mods folder");
+        copy(value, value_size, "");
+        return;
+    case kDataSaves:
+        copy(label, label_size, "Open the saves folder");
+        copy(value, value_size, "");
+        return;
+    }
+    restart_row(label, label_size, value, value_size);
+}
+
+int data_step(int i)
+{
+    if (i != kDataRebuild) {
+        g_confirm_rebuild = false;
+    }
+    switch (i) {
+    case kDataRebuild: {
+        std::string marker = config::rebuild_marker();
+        if (rebuild_asked()) {
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::u8path(marker), ec); // (asked again: not now)
+            return 1;
+        }
+        if (!exists(config::path("iso")) || marker.empty()) {
+            return 0;
+        }
+        if (!g_confirm_rebuild) {
+            g_confirm_rebuild = true;
+            return 1;
+        }
+        g_confirm_rebuild = false;
+        std::ofstream(std::filesystem::u8path(marker)) << "The game data (base.zip) is built again from the disc image at the next start.\n";
+        return 1;
+    }
+    case kDataFolder:
+        return config::open_folder(config::path("folder")) ? 1 : 0;
+    case kDataModsFolder: {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::u8path(config::path("mods")), ec);
+        return config::open_folder(config::path("mods")) ? 1 : 0;
+    }
+    case kDataSaves:
+        return config::open_folder(config::path("saves")) ? 1 : 0;
+    }
+    if (i == kDataRows && restart_pending()) {
+        config::request_restart();
+        return 1;
+    }
+    return 0;
+}
+
+void mods_row(int i, char* label, int label_size, char* value, int value_size)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    if (i >= 0 && i < mods_shown()) {
+        const assets::ModEntry& m = g_mods.list[static_cast<size_t>(i)];
+        std::string name = m.name.size() > 22 ? m.name.substr(0, 20) + ".." : m.name;
+        copy(label, label_size, std::to_string(i + 1) + " " + name);
+        copy(value, value_size, std::string(m.enabled ? "On" : "Off") + (m.enabled != m.loaded ? " (on restart)" : ""));
+        return;
+    }
+#endif
+    restart_row(label, label_size, value, value_size);
+}
+
+const Row* rows_of(int page, int* n)
+{
+    if (page == PC_DT_PAGE_DISPLAY) {
+        *n = static_cast<int>(sizeof kDisplay / sizeof kDisplay[0]);
+        return kDisplay;
+    }
+    *n = 0;
+    return nullptr;
+}
+
+
+} // namespace
+} // namespace host::settings
+
+using namespace host::settings;
+using host::RenderSettings;
+namespace config = host::config;
+
+extern "C" int imoq_dt_page_available(int page)
+{
+#ifdef IMOQ_DT_ONLINE
+    return page >= 0 && page < PC_DT_PAGES;
+#else
+    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS || page == PC_DT_PAGE_SETTINGS; // (imoq.ini, The World's sign-in and updates: the online branch's)
+#endif
+}
+
+// PC Settings: the port's pages this build has, each opening its page.
+namespace {
+const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
+
+int settings_page(int row)
+{
+    int n = 0;
+    for (int p : kSettingsPages) {
+        if (imoq_dt_page_available(p) && n++ == row) {
+            return p;
+        }
+    }
+    return -1;
+}
+
+int settings_rows()
+{
+    int n = 0;
+    for (int p : kSettingsPages) {
+        n += imoq_dt_page_available(p) ? 1 : 0;
+    }
+    return n;
+}
+} // namespace
+
+#ifndef IMOQ_DT_ONLINE
+// Without the online branch's pages: The World goes straight in, and no update waits.
+extern "C" void imoq_dt_world_begin(void) {}
+extern "C" int imoq_dt_world_skip(void) { return 1; }
+extern "C" int imoq_dt_world_result(void) { return 1; }
+extern "C" int imoq_dt_world_rows(void) { return 0; }
+extern "C" int imoq_dt_world_kind(int) { return PC_DT_INFO; }
+extern "C" void imoq_dt_world_row(int, char* label, int label_size, char* value, int value_size)
+{
+    copy(label, label_size, "");
+    copy(value, value_size, "");
+}
+extern "C" void imoq_dt_world_text(int, char* text, int size) { copy(text, size, ""); }
+extern "C" void imoq_dt_world_set_text(int, const char*) {}
+extern "C" int imoq_dt_world_step(int) { return 0; }
+extern "C" int imoq_dt_updates_rows(void) { return 0; }
+extern "C" int imoq_dt_updates_kind(int) { return PC_DT_INFO; }
+extern "C" void imoq_dt_updates_row(int, char* label, int label_size, char* value, int value_size)
+{
+    copy(label, label_size, "");
+    copy(value, value_size, "");
+}
+extern "C" int imoq_dt_updates_step(int, int) { return 0; }
+extern "C" int imoq_dt_update_waiting(void) { return 0; }
+#endif
+
+extern "C" int imoq_dt_rows(int page)
+{
+    if (page == PC_DT_PAGE_SETTINGS) {
+        return settings_rows();
+    }
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_rows();
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return imoq_dt_world_rows();
+    }
+    if (page == PC_DT_PAGE_GAME) {
+        return game_count();
+    }
+    if (page == PC_DT_PAGE_DATA) {
+        return kDataRows + (restart_pending() ? 1 : 0);
+    }
+    if (page == PC_DT_PAGE_MODS) {
+        return mods_shown() + (restart_pending() ? 1 : 0);
+    }
+    int n = 0;
+    rows_of(page, &n);
+    return n;
+}
+
+extern "C" int imoq_dt_opens(int page, int i)
+{
+    if (page == PC_DT_PAGE_SETTINGS) {
+        return settings_page(i);
+    }
+    return page == PC_DT_PAGE_DATA && i == kDataMods ? PC_DT_PAGE_MODS : -1;
+}
+
+extern "C" int imoq_dt_move(int page, int i, int dir)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    if (page == PC_DT_PAGE_MODS && i >= 0 && i < mods_shown()) {
+        int j = i + (dir < 0 ? -1 : 1);
+        if (j < 0 || j >= mods_shown()) {
+            return i;
+        }
+        std::swap(g_mods.list[static_cast<size_t>(i)], g_mods.list[static_cast<size_t>(j)]);
+        assets::mods_save(g_mods.list); // (load_order.txt: read at the next start)
+        mods_refresh(true);
+        return j;
+    }
+#endif
+    (void)page;
+    (void)dir;
+    return i;
+}
+
+extern "C" int imoq_dt_kind(int page, int i)
+{
+    if (page == PC_DT_PAGE_SETTINGS) {
+        return PC_DT_ACTION;
+    }
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_kind(i);
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return imoq_dt_world_kind(i);
+    }
+    if (page == PC_DT_PAGE_DATA) {
+#ifdef IMOQ_DT_ONLINE
+        return i == kDataInfo ? PC_DT_INFO : i == kDataDisc ? PC_DT_TEXT : PC_DT_ACTION;
+#else
+        return i == kDataInfo || i == kDataDisc ? PC_DT_INFO : PC_DT_ACTION; // (the disc image: --iso, without imoq.ini to keep a typed one)
+#endif
+    }
+    if (page == PC_DT_PAGE_MODS) {
+        return i < mods_shown() ? PC_DT_CHOICE : PC_DT_ACTION;
+    }
+    if (page == PC_DT_PAGE_GAME) {
+        const auto& rows = game_rows();
+        return i >= 0 && i < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(i)].kind : PC_DT_ACTION;
+    }
+    return PC_DT_CHOICE;
+}
+
+extern "C" void imoq_dt_text(int page, int i, char* text, int size)
+{
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_text(i, text, size);
+        return;
+    }
+    if (page == PC_DT_PAGE_DATA && i == kDataDisc) {
+        std::string v = config::get("iso");
+        copy(text, size, v.empty() ? config::path("iso") : v);
+        return;
+    }
+    const auto& rows = game_rows();
+    if (page != PC_DT_PAGE_GAME || i < 0 || i >= static_cast<int>(rows.size()) || rows[static_cast<size_t>(i)].kind != PC_DT_TEXT) {
+        copy(text, size, "");
+        return;
+    }
+    const IniRow& r = rows[static_cast<size_t>(i)];
+    std::string v = config::get(r.key);
+    copy(text, size, v.empty() ? r.text_default : v);
+}
+
+extern "C" void imoq_dt_set_text(int page, int i, const char* text)
+{
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_set_text(i, text);
+        return;
+    }
+    if (page == PC_DT_PAGE_DATA && i == kDataDisc && text) {
+        std::string t = text;
+        while (!t.empty() && t.back() == ' ') {
+            t.pop_back();
+        }
+        config::set("iso", t); // (read when the game data is built: the next start)
+        config::set_path("iso", t.empty() ? std::string("game.iso") : t);
+        return;
+    }
+    const auto& rows = game_rows();
+    if (page != PC_DT_PAGE_GAME || i < 0 || i >= static_cast<int>(rows.size()) || rows[static_cast<size_t>(i)].kind != PC_DT_TEXT || !text) {
+        return;
+    }
+    std::string t = text;
+    while (!t.empty() && t.back() == ' ') {
+        t.pop_back();
+    }
+    config::set(rows[static_cast<size_t>(i)].key, t);
+}
+
+extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size)
+{
+    if (page == PC_DT_PAGE_SETTINGS) {
+        static const char* const kNames[PC_DT_PAGES] = { "Display", "Game", "Data", "Mods", "The World", "Updates", "" };
+        int p = settings_page(i);
+        copy(label, label_size, p >= 0 ? kNames[p] : "");
+        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? "a new version" : p == PC_DT_PAGE_DISPLAY ? "graphics"
+                : p == PC_DT_PAGE_GAME ? "the window, renderer, name" : p == PC_DT_PAGE_DATA ? "game data, mods, folders" : "");
+        return;
+    }
+    if (page == PC_DT_PAGE_UPDATES) {
+        imoq_dt_updates_row(i, label, label_size, value, value_size);
+        return;
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_row(i, label, label_size, value, value_size);
+        return;
+    }
+    if (page == PC_DT_PAGE_DATA) {
+        data_row(i, label, label_size, value, value_size);
+        return;
+    }
+    if (page == PC_DT_PAGE_MODS) {
+        mods_row(i, label, label_size, value, value_size);
+        return;
+    }
+    if (page == PC_DT_PAGE_GAME) {
+        const auto& rows = game_rows();
+        if (i == static_cast<int>(rows.size())) {
+            copy(label, label_size, "Restart now");
+            copy(value, value_size, "to apply the changes");
+            return;
+        }
+        if (i < 0 || i > static_cast<int>(rows.size())) {
+            copy(label, label_size, "");
+            copy(value, value_size, "");
+            return;
+        }
+        const IniRow& r = rows[static_cast<size_t>(i)];
+        copy(label, label_size, r.label);
+        if (r.kind == PC_DT_TEXT) {
+            std::string v = config::get(r.key);
+            copy(value, value_size, v.empty() ? r.text_default : v);
+            return;
+        }
+        int now = choice_of(r, config::get(r.key));
+        std::string v = r.choices[static_cast<size_t>(now)].name;
+        if (r.restart && now != choice_of(r, config::at_start(r.key))) {
+            v += " (on restart)";
+        }
+        copy(value, value_size, v);
+        return;
+    }
+    int n = 0;
+    const Row* r = rows_of(page, &n);
+    if (!r || i < 0 || i >= n) {
+        copy(label, label_size, "");
+        copy(value, value_size, "");
+        return;
+    }
+    std::vector<std::string> names = r[i].names();
+    int c = r[i].now(get());
+    copy(label, label_size, r[i].label);
+    copy(value, value_size, c >= 0 && c < static_cast<int>(names.size()) ? names[static_cast<size_t>(c)] : "?");
+}
+
+extern "C" int imoq_dt_step(int page, int i, int dir)
+{
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_step(i, dir);
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return dir ? imoq_dt_world_step(i) : 0;
+    }
+    if (page == PC_DT_PAGE_DATA) {
+        return data_step(i);
+    }
+    if (page == PC_DT_PAGE_MODS) {
+#ifdef IMOQ_HAVE_ASSETS
+        if (i >= 0 && i < mods_shown()) {
+            g_mods.list[static_cast<size_t>(i)].enabled = !g_mods.list[static_cast<size_t>(i)].enabled;
+            assets::mods_save(g_mods.list);
+            mods_refresh(true);
+            return 1;
+        }
+#endif
+        if (i == mods_shown() && restart_pending()) {
+            config::request_restart();
+            return 1;
+        }
+        return 0;
+    }
+    if (page == PC_DT_PAGE_GAME) {
+        const auto& rows = game_rows();
+        if (i == static_cast<int>(rows.size()) && restart_pending()) {
+            config::request_restart(); // (the host quits, and the game starts again: port/main.cpp)
+            return 1;
+        }
+        if (i < 0 || i >= static_cast<int>(rows.size()) || !dir || rows[static_cast<size_t>(i)].kind != PC_DT_CHOICE) {
+            return 0;
+        }
+        const IniRow& r = rows[static_cast<size_t>(i)];
+        int count = static_cast<int>(r.choices.size());
+        int next = ((choice_of(r, config::get(r.key)) + (dir > 0 ? 1 : -1)) % count + count) % count;
+        return config::set(r.key, r.choices[static_cast<size_t>(next)].value) ? 1 : 0;
+    }
+    int n = 0;
+    const Row* r = rows_of(page, &n);
+    if (!r || i < 0 || i >= n || !dir) {
+        return 0;
+    }
+    int count = static_cast<int>(r[i].names().size());
+    RenderSettings s = get();
+    int c = r[i].now(s);
+    int next = ((c + (dir > 0 ? 1 : -1)) % count + count) % count; // (round the ends, as the game's own pages don't: a click steps on)
+    if (i == 0 && next == 2) {
+        next = dir > 0 ? 0 : 1; // ("your own" is what the rows below make, not a choice)
+    }
+    r[i].take(s, next);
+    set(s);
+    save();
+    return 1;
+}

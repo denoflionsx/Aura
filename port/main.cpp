@@ -36,6 +36,7 @@ extern "C" double g_syncv_ms;
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
+#include "host/config_file.h"
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
@@ -159,6 +160,35 @@ void usage(const char* exe)
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
         "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n",
         exe);
+}
+
+// Starts the game again with the same command line, in the same folder, and returns (the caller
+// exits): the desktop's Restart now, for options read only at startup.
+void restart_self(int argc, char** argv)
+{
+#ifdef _WIN32
+    std::wstring cmd = GetCommandLineW();
+    STARTUPINFOW si = { sizeof si };
+    PROCESS_INFORMATION pi = {};
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+#else
+    std::fflush(nullptr);
+    pid_t pid = fork();
+    if (pid == 0) {
+        setsid(); // (on its own: not taken down with this one)
+        std::vector<char*> av(argv, argv + argc);
+        av.push_back(nullptr);
+        // The executable at the game's path (an update put a new one there: /proc/self/exe is the
+        // old one, renamed aside).
+        std::string exe = ps2::exe_dir() + "/imoq";
+        execv(exe.c_str(), av.data());
+        execv("/proc/self/exe", av.data());
+        _exit(127);
+    }
+#endif
 }
 
 bool parse(int argc, char** argv, Args& args)
@@ -740,6 +770,16 @@ int main(int argc, char** argv)
             + std::to_string(static_cast<long long>(std::filesystem::last_write_time(p, ec).time_since_epoch().count()));
     };
     std::filesystem::path base_path = args.base.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "base.zip" : std::filesystem::u8path(args.base);
+    {
+        // Where the game's files are, for the desktop's Data page (port/host/config_file.h).
+        std::error_code ec;
+        const char* mc = std::getenv("IMOQ_MEMCARD");
+        host::config::set_path("folder", ps2::exe_dir());
+        host::config::set_path("base", std::filesystem::absolute(base_path, ec).u8string());
+        host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
+        host::config::set_path("saves", std::filesystem::absolute(std::filesystem::u8path(mc && *mc ? mc : "memcard"), ec).u8string());
+        host::config::set_path("mods", std::filesystem::absolute(args.mods.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "mods" : std::filesystem::u8path(args.mods), ec).u8string());
+    }
     bool tool_from_base = !args.unpack.empty() && !args.from_iso && std::filesystem::exists(base_path); // (--unpack reads the archive when there is one)
     if (args.from_iso || ((!args.unpack.empty() || !args.extract_data.empty()) && !tool_from_base)) {
         disc = ps2::cdvd_open(args.iso); // (the tools read the disc itself)
@@ -748,9 +788,45 @@ int main(int argc, char** argv)
     else {
         // The game data comes from the base archive; the disc image is read once, to build it.
         std::filesystem::path base = base_path;
+        {
+            // The desktop's "Rebuild the game data" (port/host/config_file.h): asked for in the last
+            // run, done now, before the archive is opened, when the disc image is here to build it.
+            std::error_code ec;
+            std::filesystem::path marker = std::filesystem::u8path(base.u8string() + ".rebuild");
+            if (std::filesystem::exists(marker, ec)) {
+                if (std::filesystem::exists(std::filesystem::u8path(args.iso), ec)) {
+                    std::filesystem::remove(base, ec);
+                    ps2_log("[host] the game data is built again from %s, as asked", args.iso.c_str());
+                }
+                else {
+                    ps2_log("[host] the game data isn't built again: %s isn't here", args.iso.c_str());
+                }
+                std::filesystem::remove(marker, ec);
+            }
+        }
         if (!std::filesystem::exists(base)) {
 #if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
-            if (ps2::cdvd_open(args.iso)) {
+            // No disc image where it was looked for, or one the game data couldn't be built from:
+            // the setup screen asks for one (docs/desktop.md, milestone 4); the one that works is
+            // kept in imoq.ini (iso) for building it again later.
+            std::string why;
+            bool asked = false;
+            for (;;) {
+                if (!ps2::cdvd_open(args.iso)) {
+                    std::string chosen = host::ask_disc_image(args.iso, why.empty() ? (asked ? std::string() : "No disc image was found at " + args.iso + ".") : why);
+                    if (chosen.empty()) {
+                        if (setup_error.empty()) // (else: why the last one failed)
+                        setup_error = "The first launch builds the game data from your disc image, and none was found at " + args.iso
+                            + ".\n\nPass --iso PATH or set IMOQ_ISO to your disc image.";
+                        break;
+                    }
+                    asked = true;
+                    args.iso = chosen;
+                    if (!ps2::cdvd_open(args.iso)) {
+                        why = "That file couldn't be opened as a disc image.";
+                        continue;
+                    }
+                }
                 busy("Setting up the game data (first launch)", [&] {
                     std::filesystem::path tree = base.parent_path() / "base-build.tmp";
                     std::error_code ec;
@@ -764,13 +840,16 @@ int main(int argc, char** argv)
                     return files;
                 });
                 ps2::cdvd_close_iso();
-                if (!std::filesystem::exists(base)) {
-                    setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
+                if (std::filesystem::exists(base)) {
+                    if (asked) {
+                        std::error_code ec; // (this branch keeps no options file: the disc image chosen is this run's)
+                        host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
+                    }
+                    break;
                 }
-            }
-            else {
-                setup_error = "The first launch builds the game data from your disc image, and none was found at " + args.iso
-                    + ".\n\nPass --iso PATH or set IMOQ_ISO to your disc image.";
+                setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
+                why = "The game data couldn't be built from " + args.iso + ". Is it .hack//INFECTION's disc image? (imoq.log says more.)";
+                args.iso = "";
             }
 #endif
         }
@@ -1369,6 +1448,9 @@ int main(int argc, char** argv)
 #endif
     int code = ps2::kernel_exited() ? ps2::kernel_exit_code() : 0;
     host::shutdown();
+    if (host::config::restart_requested()) {
+        restart_self(argc, argv); // (the desktop's Restart now: options read at startup apply)
+    }
     // EE threads may still be parked inside the scheduler; leave without unwinding them.
     std::fflush(nullptr);
     std::_Exit(code);

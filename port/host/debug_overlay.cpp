@@ -60,6 +60,7 @@ using Clock = std::chrono::steady_clock;
 SDL_Window* g_window = nullptr;
 SDL_Renderer* g_renderer = nullptr;
 #ifdef IMOQ_VULKAN
+void (*g_modal)() = nullptr; // a host screen drawn in the frame (set_modal)
 unsigned g_fonts_gen = 0; // font atlas rebuilds (fonts_generation)
 vk::Renderer* g_vk = nullptr;
 #endif
@@ -930,6 +931,18 @@ void event(const SDL_Event& e)
     ImGui_ImplSDL3_ProcessEvent(&e);
 }
 
+void set_modal(void (*draw)())
+{
+    g_modal = draw;
+    ImGuiIO& io = ImGui::GetIO(); // (the pad and keys move through it)
+    if (draw) {
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+    }
+    else {
+        io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+    }
+}
+
 void set_busy(const std::string& title)
 {
     if (!title.empty() && g_busy.empty()) g_busy_since = Clock::now();
@@ -957,7 +970,7 @@ void frame()
 #else
     bool ui_mods_on = false;
 #endif
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on) { shown = g_drawn = false; return; }
+    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) { auto& io = ImGui::GetIO(); io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
@@ -977,6 +990,7 @@ void frame()
 
     if (coop.text) draw_coop_label(coop);
     if (!g_busy.empty()) draw_busy();
+    if (g_modal) g_modal();
     if (g_menu_visible) draw_menu();
     if (g_graphics_visible) draw_graphics_window();
     if (g_visible) draw_perf(g_rates);

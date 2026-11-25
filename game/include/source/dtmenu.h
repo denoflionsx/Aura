@@ -65,7 +65,7 @@ public:
     /* 0x44 */ ccScFade* menuFade;
     /* 0x48 */ ccSprite* menuMask;
     /* 0x4C */ ccNoiz* menuNoiz;
-    /* 0x50 */ ccMenuList menuListDt[14];
+    /* 0x50 */ ccMenuList menuListDt[20]; // (PC: the port's pages after the game's: dtmenu.cpp)
     /* 0x210 */ ccTscb* tscb;
     /* 0x214 */ int temp[8];
 
@@ -98,6 +98,8 @@ public:
     void SaveMenuDisp();
     void VoiceMenuDisp();
     void StrwinMenuDisp();
+    void PortMenu();     // (PC: the port's own pages, docs/desktop.md)
+    void PortMenuDisp();
     int GetOpenReqNum()
     {
         return openReqNum;

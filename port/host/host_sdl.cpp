@@ -1,7 +1,13 @@
 // SDL3 host backend: DPI-aware window, Native Vulkan renderer (default) or legacy SDL_Renderer, input, and audio.
+#include "host/config_file.h"
+#if __has_include("host/updater.h") // (the online branch's: updates from inside the game)
+#include "host/updater.h"
+#define IMOQ_HOST_UPDATER 1
+#endif
 #include "host/host.h"
 
 #include "host/debug_overlay.h"
+#include <imgui.h>
 #include "host/input.h"
 #include "host/settings.h"
 #include "ps2/audio.h"
@@ -17,6 +23,9 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
+#include <filesystem>
+#include <mutex>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -35,6 +44,15 @@ namespace host {
 namespace {
 
 SDL_Window* g_window = nullptr;
+
+// The first start's setup screen (ask_disc_image): the path being chosen, one the file dialog or a
+// drop gave (taken by the screen's next frame), and how it ended.
+std::mutex g_setup_mutex;
+bool g_setup_active = false;
+std::string g_setup_given; // (g_setup_mutex)
+char g_setup_path[1024];
+std::string g_setup_tried, g_setup_why;
+int g_setup_result = 0; // 1 build, -1 quit
 SDL_Renderer* g_renderer = nullptr;
 SDL_Texture* g_texture = nullptr;
 int g_tex_w = 0, g_tex_h = 0;
@@ -170,8 +188,17 @@ bool screenshot_due(long& out_id)
 
 } // namespace
 
+// The desktop's "Open the ... folder" (host::config): the system's file manager.
+bool open_folder_url(const std::string& path)
+{
+    std::string p = path;
+    std::replace(p.begin(), p.end(), '\\', '/');
+    return SDL_OpenURL(("file://" + std::string(p[0] == '/' ? "" : "/") + p).c_str());
+}
+
 bool init(const Options& options)
 {
+    config::set_opener(open_folder_url);
     settings::load();
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
@@ -226,6 +253,9 @@ bool init(const Options& options)
         setenv("IMOQ_GPU_SCALE", v.c_str(), 1);
 #endif
     }
+#ifdef IMOQ_HOST_UPDATER
+    updater::at_start(); // (the last update's leftovers go; a check in the background, update-check on)
+#endif
     return true;
 }
 
@@ -255,10 +285,15 @@ bool pump_events()
         } else if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
             overlay::on_dpi_changed();
         }
+        if (e.type == SDL_EVENT_DROP_FILE && g_setup_active && e.drop.data) {
+            std::lock_guard<std::mutex> lock(g_setup_mutex);
+            g_setup_given = e.drop.data; // (a file dropped on the window: the disc image)
+        }
         overlay::event(e);
         input::event(e);
         if (e.type == SDL_EVENT_QUIT) return false;
     }
+    if (config::restart_requested()) return false; // (the desktop's Restart now: main starts the game again)
     input::update();
     return true;
 }
@@ -450,6 +485,109 @@ void present_until(std::chrono::steady_clock::time_point deadline)
 void set_title(const std::string& title) { g_title = title; }
 void set_busy(const std::string& title) { overlay::set_busy(title); }
 void show_error(const std::string& title, const std::string& message) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), g_window); }
+
+// The setup screen's file dialog's answer (SDL3: perhaps on another thread).
+void SDLCALL setup_file_chosen(void*, const char* const* files, int)
+{
+    if (files && files[0]) {
+        std::lock_guard<std::mutex> lock(g_setup_mutex);
+        g_setup_given = files[0];
+    }
+}
+
+// The setup screen, in the launcher's Altimit colours (the game's own menus aren't there yet: the
+// game data they come from is what this builds).
+void draw_setup()
+{
+    {
+        std::lock_guard<std::mutex> lock(g_setup_mutex);
+        if (!g_setup_given.empty()) {
+            std::snprintf(g_setup_path, sizeof g_setup_path, "%s", g_setup_given.c_str());
+            g_setup_given.clear();
+        }
+    }
+    auto rgb = [](unsigned v, float a = 1.0f) { return ImVec4(((v >> 16) & 0xFF) / 255.0f, ((v >> 8) & 0xFF) / 255.0f, (v & 0xFF) / 255.0f, a); };
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, rgb(0x2A1206, 0.94f));
+    ImGui::PushStyleColor(ImGuiCol_Border, rgb(0xCC6633));
+    ImGui::PushStyleColor(ImGuiCol_Text, rgb(0xE8D5B8));
+    ImGui::PushStyleColor(ImGuiCol_TextDisabled, rgb(0xCC9966));
+    ImGui::PushStyleColor(ImGuiCol_Button, rgb(0x993300));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgb(0xCC6633));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgb(0xFF9900));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, rgb(0x3D1A08));
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, rgb(0xFF9900));
+    ImGui::PushStyleColor(ImGuiCol_Separator, rgb(0xCC9966));
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.7f, 0), ImGuiCond_Always);
+    ImGui::Begin("##setup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextColored(rgb(0xFF9900), "WELCOME TO THE WORLD");
+    ImGui::Separator();
+    ImGui::TextWrapped("The first start sets up the game data: it's built once from your disc image of .hack//INFECTION "
+                       "(about 2.6 GB, a few minutes). After that the disc image isn't needed to play.");
+    ImGui::Spacing();
+    if (!g_setup_why.empty()) {
+        ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_why.c_str());
+        ImGui::Spacing();
+    }
+    ImGui::Text("Disc image");
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##iso", "the disc image's path (or drop the file on this window)", g_setup_path, sizeof g_setup_path);
+    std::error_code ec;
+    bool found = g_setup_path[0] && std::filesystem::is_regular_file(std::filesystem::u8path(g_setup_path), ec);
+    ImGui::TextDisabled("%s", !g_setup_path[0] ? "No disc image chosen yet." : found ? "Found." : "There's no file there.");
+    ImGui::Spacing();
+    if (ImGui::Button("Choose the disc image...")) {
+        static const SDL_DialogFileFilter filters[] = { { "Disc images", "iso;bin;img" }, { "All files", "*" } };
+        SDL_ShowOpenFileDialog(setup_file_chosen, nullptr, g_window, filters, 2, nullptr, false);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!found);
+    if (ImGui::Button("Build the game data")) {
+        g_setup_result = 1;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Quit")) {
+        g_setup_result = -1;
+    }
+    ImGui::End();
+    ImGui::PopStyleColor(10);
+}
+
+std::string ask_disc_image(const std::string& tried, const std::string& why)
+{
+    std::snprintf(g_setup_path, sizeof g_setup_path, "%s", tried.c_str());
+    g_setup_tried = tried;
+    g_setup_why = why;
+    g_setup_result = 0;
+    g_setup_active = true;
+    overlay::set_modal(draw_setup);
+    // Testing: IMOQ_SETUP_TEST=path answers with that path after a moment, with a screenshot of the
+    // screen (setup-screen.bmp) before it.
+    const char* test = std::getenv("IMOQ_SETUP_TEST");
+    int frames = 0;
+    while (g_setup_result == 0) {
+        if (!pump_events()) {
+            g_setup_result = -1;
+            break;
+        }
+#ifdef IMOQ_VULKAN
+        if (test && frames == 40 && g_vk) {
+            g_vk->request_screenshot("setup-screen.bmp");
+        }
+#endif
+        if (test && ++frames == 70) {
+            std::snprintf(g_setup_path, sizeof g_setup_path, "%s", test);
+            g_setup_result = 1;
+        }
+        present_status();
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+    overlay::set_modal(nullptr);
+    g_setup_active = false;
+    return g_setup_result > 0 ? std::string(g_setup_path) : std::string();
+}
 
 void present_status()
 {
