@@ -130,13 +130,13 @@ std::vector<ChatEvent> chat_new_lines()
         e.self = l.self;
         out.push_back(e);
     }
-    if (!log.empty()) {
-        if (!g_seen_any) {
-            out.clear(); // (lines from before the mods were loaded aren't news)
-        }
-        g_seen_seq = log.back().seq;
-        g_seen_any = true;
+    if (!g_seen_any) {
+        out.clear(); // (lines from before the mods were loaded aren't news; an empty log counts too)
     }
+    if (!log.empty()) {
+        g_seen_seq = log.back().seq;
+    }
+    g_seen_any = true;
     return out;
 }
 
