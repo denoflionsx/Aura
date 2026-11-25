@@ -402,6 +402,8 @@ static inline int PadConnected(ccPad* p)
 
 #ifdef PC_PORT
 int PC_QuickStart(); // port/game/quickstart.cpp
+int PC_QuickSignInFirst();
+void PC_QuickEnterWorld();
 #endif
 void ccThMother(void* data)
 {
@@ -449,8 +451,12 @@ restart:
     ccStartEvent(1, 0);
 #ifdef PC_PORT
     if (PC_QuickStart()) { // --quick-start: a save straight into The World
-        game->ChangeRequest(5, 8);
-        game->ChangeArea(0, saveData->lastTown);
+        if (PC_QuickSignInFirst()) {
+            game->ChangeRequest(3, 7); // (by the desktop: The World's sign-in first, port/game/quickstart.cpp)
+        }
+        else {
+            PC_QuickEnterWorld();
+        }
     }
     else
 #endif

@@ -29,6 +29,9 @@
 #ifdef PC_PORT
 #include "pc_input.h"
 #include "pc_desktop.h" // (The World's sign-in)
+int PC_QuickWorldTake();   // port/game/quickstart.cpp: the quick start came by the desktop for The World's sign-in
+void PC_QuickEnterWorld(); // ... and goes on into its town
+static int pc_quick_world; // (The World opened for it)
 
 // The desktop with the mouse: its six icons (measured as drawn, DrawBack). Pointing at one moves
 // the selection to it a step at a time, as the pad does (each step waits for the page's slide); a
@@ -150,6 +153,14 @@ void Desktop_control::PlayOpening()
 void Desktop_control::SelectMode()
 {
 #ifdef PC_PORT
+    // A quick start that came here for The World's sign-in: The World opens by itself once the
+    // desktop is ready.
+    if (App == -1 && check == 1 && StartFlg && PC_QuickWorldTake()) {
+        pc_quick_world = 1;
+        game->enableReset = 0;
+        App = 0;
+        return;
+    }
     int pc_step = 0; // -1: a step left, 1: right (the pointer's, as the pad's)
     {
         float sx, sy;
@@ -272,6 +283,7 @@ void Desktop_control::ChooseMode()
                 ccBreathThread(1);
             } while (dtMenu->openReqNum >= 0 || dtMenu->CheckMenuType() != -1);
             if (!imoq_dt_world_result()) {
+                pc_quick_world = 0; // (cancelled: the desktop, as it is)
                 game->SetEnableResetFlag(1);
                 goto redraw;
             }
@@ -287,6 +299,13 @@ void Desktop_control::ChooseMode()
             ccBreathThread(1);
         }
 
+#ifdef PC_PORT
+        if (pc_quick_world) {
+            pc_quick_world = 0;
+            PC_QuickEnterWorld(); // (the quick start: straight into the town, as it goes without a sign-in)
+            break;
+        }
+#endif
         game->ChangeRequest(4, 7);
         break;
     case 1:
