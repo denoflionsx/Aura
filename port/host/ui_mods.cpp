@@ -1176,6 +1176,9 @@ end)
         ist.valid = 1;
         ist.pad_assign[0] = 0x40;  // action: cross
         ist.pad_assign[4] = 0x100; // map: select
+        ist.enemy_count = 1;
+        ist.enemies[0].present = 1;
+        ist.enemies[0].key = 77;
         g_test_state = &ist;
         std::vector<unsigned> presses;
         input_test_presses(&presses);
@@ -1189,6 +1192,9 @@ end)
                                                 "  if ui.begin_window('Bar', { no_title = true, no_saved = true }) then\n"
                                                 "    if ui.invisible_button('map', 80, 40) then\n"
                                                 "      log('clicked', input.allowed(), input.press('map'), input.press('cross'))\n"
+                                                "    end\n"
+                                                "    if ui.invisible_button('tgt', 80, 40) and input.target then\n"
+                                                "      log('target', input.target(99), input.target(77), input.target(77))\n"
                                                 "    end\n"
                                                 "  end\n"
                                                 "  ui.end_window()\n"
@@ -1212,6 +1218,14 @@ end)
         click(120, 120);
         check(presses.size() == 1 && presses[0] == 0x100 && logged("actor: clicked\ttrue\ttrue\tfalse"), "a click on a mod's widget lets it press once (the player's button)");
         check(!logged("other pressed"), "another mod's click lets nothing of this one's act");
+#if __has_include("ps2/hotbar.h")
+        presses.clear();
+        click(120, 160); // (the second button, below the first)
+        check(logged("actor: target\tfalse\ttrue\tfalse") && presses.size() == 1 && presses[0] == (0x80000000u | 77),
+            "input.target: a character there, once a click (an unknown key is refused)");
+#else
+        check(true, "input.target is the online branch's (here: nil)");
+#endif
         presses.clear();
         log.clear();
         layout_toggle();

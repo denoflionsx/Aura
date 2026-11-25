@@ -9,6 +9,10 @@
 #include "host/ui_mods_internal.h"
 
 #include "include/pc_input.h"
+#if __has_include("ps2/hotbar.h") // (the online branch's targeting: input.target)
+#include "ps2/hotbar.h"
+#define IMOQ_UI_TARGETING 1
+#endif
 
 #include <cstring>
 
@@ -86,6 +90,44 @@ int l_press(lua_State* L)
     return 1;
 }
 
+#ifdef IMOQ_UI_TARGETING
+// input.target(key): Kite's target becomes the character with that key (character.key: a party
+// member, an enemy, or the target), as the game's own targeting would hold it (the targeting
+// lock, port/game/targeting.cpp). Only for the player's click, as input.press. True when asked;
+// the game may still refuse (gone, out of range, a menu open), and game.target says.
+int l_target(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    lua_Integer key = luaL_checkinteger(L, 1);
+    if (!may_act(m) || key <= 0 || key > 0xFFFFFFFFll) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    bool known = false;
+    auto is = [&](const imoq_ui_char& c) { return c.present && c.key == (unsigned)key && !c.cond[0]; };
+    for (int i = 0; i < IMOQ_UI_PARTY; i++) {
+        known |= is(g_state.party[i]);
+    }
+    for (int i = 0; i < g_state.enemy_count && i < IMOQ_UI_ENEMIES; i++) {
+        known |= is(g_state.enemies[i]);
+    }
+    known |= is(g_state.target);
+    if (!known) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    m.gesture = false; // (one action a click)
+    if (g_test_presses) {
+        g_test_presses->push_back(0x80000000u | (unsigned)key);
+    }
+    else {
+        imoq_target_key((unsigned)key);
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+#endif
+
 // input.allowed(): whether input.press would act now.
 int l_allowed(lua_State* L)
 {
@@ -133,7 +175,11 @@ int l_actions(lua_State* L)
 void open_input(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "press", l_press }, { "allowed", l_allowed }, { "button", l_button_of }, { "buttons", l_buttons },
-        { "actions", l_actions }, { nullptr, nullptr } };
+        { "actions", l_actions },
+#ifdef IMOQ_UI_TARGETING
+        { "target", l_target },
+#endif
+        { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "input");
 }
