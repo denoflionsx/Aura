@@ -34,6 +34,18 @@ uint32_t g_screen_fbp0 = 0, g_screen_fbp1 = 0;
 int g_cur_fb_page = 0;
 bool g_screen_fbps_known = false;
 
+// UI mods' map picture: the minimap layer's scissor this frame (PC_VkSetMapLayer, the game's
+// thread, as it builds the frame the capture then reads), and when a mod last drew the picture.
+ScissorRect g_map_scissor {};
+bool g_map_scissor_set = false, g_map_offscreen = false;
+bool g_map_drawing = false; // between the map layer's begin and end tags
+std::atomic<long long> g_map_wanted_ms { -1000000 };
+
+long long steady_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 uint8_t detect_fb_sample(uint64_t tex0)
 {
     if (!g_screen_fbps_known) return 0;
@@ -331,7 +343,7 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
                 && prev.mat.tex1 == g_gs.tex1[ctx] && prev.mat.clamp == g_gs.clamp[ctx]
                 && prev.mat.alpha == g_gs.alpha[ctx] && prev.mat.test == g_gs.test[ctx]
                 && prev.mat.zbuf == g_gs.zbuf[ctx] && prev.mat.prim == eff_prim
-                && std::memcmp(&prev.scissor, &g_gs.scissor[ctx], sizeof(ScissorRect)) == 0
+                && std::memcmp(&prev.scissor, &g_gs.scissor[ctx], sizeof(ScissorRect)) == 0 && prev.map == g_map_drawing
                 && prev.first_vert + prev.vert_count == f.ui_verts.size()) {
                 return prev;
             }
@@ -344,6 +356,11 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
         d.mat = { tex0, g_gs.tex1[ctx], g_gs.clamp[ctx], g_gs.alpha[ctx], g_gs.test[ctx], g_gs.zbuf[ctx],
                   eff_prim, 1.0f, { 0, 0 }, fb_samp, std::move(dec) };
         d.scissor = g_gs.scissor[ctx];
+        if (g_map_drawing && g_map_scissor_set) {
+            d.map = true; // (between the map layer's tags: syslayer.cpp AddAll)
+            f.map_rect = g_map_scissor;
+            f.has_map = true;
+        }
         uint32_t idx = static_cast<uint32_t>(f.dynamic_prims.size());
         f.dynamic_prims.push_back(std::move(d));
         f.commands.push_back({ CommandKind::DynamicPrim, idx });
@@ -438,6 +455,8 @@ inline ScissorRect to_scissor(const unsigned int sc[4])
 } // namespace
 
 void set_vk_active(bool on) { g_vk_active.store(on, std::memory_order_release); }
+void want_map() { g_map_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
+bool map_wanted() { return steady_ms() - g_map_wanted_ms.load(std::memory_order_relaxed) < 1000; }
 bool vk_active() { return g_vk_active.load(std::memory_order_acquire); }
 
 FramePair acquire_frame_pair()
@@ -627,6 +646,15 @@ void capture_gif_packet(const void* data, size_t qwc)
 extern "C" {
 
 int PC_VkActive(void) { return render::vk_active() ? 1 : 0; }
+int PC_VkMapWanted(void) { return render::vk_active() && render::map_wanted() ? 1 : 0; }
+void PC_VkMapTag(void* begin) { render::g_map_drawing = begin != nullptr; }
+void PC_VkSetMapLayer(unsigned long long scissor, int offscreen)
+{
+    render::g_map_scissor_set = scissor != 0;
+    render::g_map_offscreen = scissor != 0 && offscreen;
+    render::g_map_scissor = { static_cast<int32_t>(scissor & 0x7FFu), static_cast<int32_t>((scissor >> 32) & 0x7FFu),
+        static_cast<int32_t>(((scissor >> 16) & 0x7FFu) + 1), static_cast<int32_t>(((scissor >> 48) & 0x7FFu) + 1) }; // (as SCISSOR_1)
+}
 int PC_VkPadFrustumCull(void) { return (render::vk_active() && host::settings::get().interpolation) ? 1 : 0; }
 
 void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1, int curPage)
@@ -660,6 +688,7 @@ void PC_VkEndFrame(void)
     ps2::HostAllocScope host_alloc;
     if (!render::g_in_frame || !render::g_build_frame) return;
     render::g_in_frame = false;
+    render::g_build_frame->map_offscreen = render::g_map_offscreen;
 
     auto now = std::chrono::steady_clock::now();
     std::shared_ptr<render::RenderFrame> finished(render::g_build_frame.release());

@@ -16,6 +16,7 @@
 // Where sprites land, for the mouse (pc_input.h): their corners, in 1/16 GS pixels.
 extern int pc_hit_open; // libcc3d.cpp
 extern int pc_hud_dropping; // port/game/hud_scale.cpp
+int PC_HudDrops(ccLayer* l); // ... and whether a sprite in layer l goes (the map's stays for UI mods' map picture)
 #define PC_HIT_SPRITE(x0, y0, x1, y1) \
     do { \
         if (pc_hit_open) { \
@@ -423,7 +424,7 @@ void ccSprite::MakePacketStr(char* str, int t)
         goto ret;
     }
 #ifdef PC_PORT
-    if (pc_hud_dropping) {
+    if (pc_hud_dropping && PC_HudDrops(LayerOf(this))) {
         goto ret; // (between PC_HudBegin and PC_HudEnd of a part a UI mod hides: hud_scale.cpp)
     }
 #endif

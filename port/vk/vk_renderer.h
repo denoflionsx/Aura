@@ -65,6 +65,13 @@ public:
         const std::function<void(VkCommandBuffer)>& draw_imgui);
 
     RendererStats stats() const { return stats_; }
+
+    // UI mods' map picture: the minimap layer drawn alone into a kMapSize square (its rectangle on
+    // the screen fills it), sampled by the overlay (SHADER_READ_ONLY). The image lives as long as the
+    // renderer, so an ImGui texture of it stays valid; map_drawn: the last frame drew the map into it.
+    static constexpr uint32_t kMapSize = 512;
+    VkImageView map_view() const { return map_color_1x_.view; }
+    bool map_drawn() const { return map_drawn_; }
     void picture_rect(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect, float target_aspect, float out_rect[4]) const;
 
 private:
@@ -177,6 +184,10 @@ private:
     VkFramebuffer fb_scene_ = VK_NULL_HANDLE, fb_scene_1x_ = VK_NULL_HANDLE;
 
     RenderTarget dof_coc_rt_, dof_bokeh_rt_;
+
+    RenderTarget map_color_1x_, map_color_msaa_, map_depth_, map_depth_1x_; // (map_color_1x_ kept across scene rebuilds)
+    VkFramebuffer fb_map_ = VK_NULL_HANDLE;
+    bool map_drawn_ = false;
     VkFramebuffer fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
 
     static constexpr uint32_t kAmbW = 64, kAmbH = 36;

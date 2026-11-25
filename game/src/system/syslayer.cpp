@@ -958,6 +958,33 @@ void ccLayer::Refresh()
 
 #ifdef PC_PORT
 int PC_LayerHidden(ccLayer* layer); // port/game/hud_scale.cpp
+int PC_LayerMapTagged(ccLayer* layer); // port/game/hud_scale.cpp: the map layer while a UI mod wants its picture
+
+// The Vulkan renderer's tags around a layer's packets (UI mods' map picture): call PC_VkMapTag at
+// the chain's front with a non-null argument, at its back with null.
+static void PC_EmitMapTags(ccLayer* layer)
+{
+    struct Tag {
+        sceDmaTag tag;
+        void* call[2];
+    };
+    Tag* t[2];
+    for (int i = 0; i < 2; i++) {
+        t[i] = (Tag*)GetWorkSub(sizeof(Tag), layer->packetCtrl.useGrp->grpRoot, ccDrawPacket::checkSize);
+        if (!t[i]) {
+            return;
+        }
+        *(u_long128*)&t[i]->tag = 0;
+        t[i]->tag.id = 0x20;
+        t[i]->tag.qwc = 1;
+        t[i]->tag.p[0] = 0;
+        t[i]->tag.p[1] = 0x0F000000;
+        t[i]->call[0] = (void*)PC_VkMapTag;
+        t[i]->call[1] = i == 0 ? (void*)layer : 0;
+    }
+    AddPacketFront(&layer->packetCtrl, &t[0]->tag, &t[0]->tag);
+    layer->packetCtrl.AddPacketBack(&t[1]->tag, &t[1]->tag);
+}
 #endif
 
 void ccLayer::AddAll(_sceDmaTag* tag)
@@ -986,6 +1013,11 @@ void ccLayer::AddAll(_sceDmaTag* tag)
                 pk->d0.g0.scissor = now->view->scissor;
                 AddPacketFront(&now->packetCtrl, &pk->d0.nextTag, &pk->d0.nextTag);
             }
+#ifdef PC_PORT
+            if (PC_LayerMapTagged(now)) {
+                PC_EmitMapTags(now);
+            }
+#endif
 
             FlipPacketGroups(&now->packetCtrl);
         }

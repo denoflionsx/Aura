@@ -11,6 +11,9 @@ namespace render {
 
 void set_vk_active(bool on);
 bool vk_active();
+// UI mods' map picture: a mod drew it this frame (the host); whether one did in the last second.
+void want_map();
+bool map_wanted();
 
 struct FramePair {
     std::shared_ptr<const RenderFrame> prev, curr;

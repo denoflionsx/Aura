@@ -32,6 +32,10 @@ inline float px(float v) { return v * ui_scale(); }
 // is waited for first).
 unsigned long long make_texture(const unsigned int* rgba, int w, int h);
 void free_textures(const unsigned long long* ids, int n);
+// UI mods' map picture (the Vulkan renderer's: the minimap layer drawn alone, a square): asks the
+// renderer to keep drawing it (for a second after the last call) and gives its texture id, 0 when
+// there's none (another renderer, or not drawn yet).
+unsigned long long map_texture();
 
 void event(const SDL_Event& e);
 void set_busy(const std::string& title);

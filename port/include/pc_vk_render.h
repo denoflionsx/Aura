@@ -10,6 +10,13 @@ extern "C" {
 
 int PC_VkActive(void);
 int PC_VkPadFrustumCull(void);
+/* UI mods' map picture (port/game/hud_scale.cpp): whether a mod draws it (lately), and the minimap
+   layer's SCISSOR_1 value this frame (0: no map) with whether its draws stay off the screen. */
+int PC_VkMapWanted(void);
+void PC_VkSetMapLayer(unsigned long long scissor, int offscreen);
+/* The map layer's tags (syslayer.cpp AddAll, while a mod wants the picture): its draws are those
+   between a call with a non-null argument and one with null. */
+void PC_VkMapTag(void* begin);
 
 typedef struct PcVkStaticMesh {
     unsigned long long instanceId, cameraId, meshKey;

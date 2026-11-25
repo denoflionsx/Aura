@@ -816,6 +816,23 @@ unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
 } // namespace
 #endif
 
+unsigned long long map_texture()
+{
+#ifdef IMOQ_VULKAN
+    if (!g_ready || !g_vk || !g_vk->valid() || !g_vk->map_view()) {
+        return 0;
+    }
+    render::want_map();
+    static VkDescriptorSet set = VK_NULL_HANDLE; // (the image lives as long as the renderer)
+    if (!set) {
+        set = ImGui_ImplVulkan_AddTexture(g_vk->map_view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    return set && g_vk->map_drawn() ? reinterpret_cast<uintptr_t>(set) : 0;
+#else
+    return 0;
+#endif
+}
+
 unsigned long long make_texture(const unsigned int* rgba, int w, int h)
 {
     if (!g_ready || w <= 0 || h <= 0) {

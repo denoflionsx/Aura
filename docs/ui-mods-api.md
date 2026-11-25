@@ -336,6 +336,7 @@ the space with `ui.dummy(w, h)` so the window sizes around what you drew.
 | `:text(x, y, color, text [, size])` | `size` in pixels (default: the current font's). |
 | `:image(name, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` | One of the mod's PNGs. |
 | `:game_image(file, texture, x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` | One of the game's textures. |
+| `:map_image(x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` | The minimap's picture ([below](#images)). |
 
 ```lua
 local dl = ui.draw_list("window")
@@ -371,6 +372,20 @@ file and texture name, with its own palette, the right way up.
 
 Example: `ui.game_image("menu/XWIN_F00.CCS", "TEX_xwin_f00", 64, 64, nil, 0, 0, 0.68, 0.75)`
 draws Kite's menu portrait. Its face fills u 0–0.68, v 0–0.75 of the 128×128 texture.
+
+**The minimap's picture** (Vulkan renderer only): the game's minimap as the game draws it this
+frame, alone (not the world behind it, nor the icons the game draws over it in another layer, such
+as a town's shop bubbles). It's a square picture of the map's rectangle on the screen. It keeps
+coming while `hud.hide("minimap")` keeps the game's own map off the screen, so a mod can draw the
+map in its place, larger, cropped round Kite (texture coordinates) or tinted.
+
+| Function | |
+|---|---|
+| `ui.map_image(w, h [, tint, u0, v0, u1, v1])` → `bool` | `false` (an outlined space) when there's no picture: another renderer, or no minimap now (a battle, a scene without one). |
+| `:map_image(x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` → `bool` | The same in a draw list. |
+
+The renderer draws the picture only while a mod asks for it (for a second after the last call), so
+a mod that doesn't draw it costs nothing.
 
 Textures are made when an image is first drawn and freed at a reload. With the Vulkan renderer,
 each image a mod draws takes one of the overlay's 128 texture slots, so keep a mod's images to

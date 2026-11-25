@@ -1204,6 +1204,28 @@ int l_game_image(lua_State* L)
     return 0;
 }
 
+// ui.map_image(width, height [, tint, u0, v0, u1, v1]) --> bool: the game's minimap as it draws it
+// (the Vulkan renderer's picture of the map layer, square: the map's rectangle on the screen), also
+// while hud.hide("minimap") keeps the game's own off the screen. false (an outlined space) when
+// there's none: another renderer, or no map now.
+int l_map_image(lua_State* L)
+{
+    need_window(L);
+    ImVec2 size(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)));
+    unsigned long long t = overlay::map_texture();
+    if (t) {
+        ImVec2 uv0, uv1;
+        uv_args(L, 4, &uv0, &uv1);
+        ImGui::ImageWithBg(static_cast<ImTextureID>(t), size, uv0, uv1, ImVec4(0, 0, 0, 0), color4(optcolor(L, 3, IM_COL32_WHITE)));
+    }
+    else {
+        ImGui::Dummy(size);
+        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 96));
+    }
+    lua_pushboolean(L, t);
+    return 1;
+}
+
 // ui.game_image_size(file, texture): its width and height (0, 0 when it isn't there).
 int l_game_image_size(lua_State* L)
 {
@@ -1393,6 +1415,20 @@ int d_game_image(lua_State* L)
     return 0;
 }
 
+// draw_list:map_image(x1, y1, x2, y2 [, tint, u0, v0, u1, v1]) --> bool: as ui.map_image.
+int d_map_image(lua_State* L)
+{
+    ImDrawList* dl = list_of(L);
+    unsigned long long t = overlay::map_texture();
+    if (t) {
+        ImVec2 uv0, uv1;
+        uv_args(L, 7, &uv0, &uv1);
+        dl->AddImage(static_cast<ImTextureID>(t), v2(L, 2), v2(L, 4), uv0, uv1, optcolor(L, 6, IM_COL32_WHITE));
+    }
+    lua_pushboolean(L, t);
+    return 1;
+}
+
 int l_draw_list(lua_State* L)
 {
     const char* layer = luaL_optstring(L, 1, "window");
@@ -1502,6 +1538,7 @@ void open_imgui(lua_State* L)
         { "image", l_image },
         { "image_size", l_image_size },
         { "game_image", l_game_image },
+        { "map_image", l_map_image },
         { "game_image_size", l_game_image_size },
         { "draw_list", l_draw_list },
         { nullptr, nullptr },
@@ -1521,6 +1558,7 @@ void open_imgui(lua_State* L)
         { "text", d_text },
         { "image", d_image },
         { "game_image", d_game_image },
+        { "map_image", d_map_image },
         { nullptr, nullptr },
     };
     luaL_newmetatable(L, "ui.draw_list");

@@ -105,6 +105,7 @@ struct DynamicPrimCmd {
     bool is_lines = false, is_2d = true;
     MaterialState mat {};
     ScissorRect scissor {};
+    bool map = false; // the minimap layer's (between its tags, syslayer.cpp): also drawn into the map picture
 };
 
 struct PostFxCmd {
@@ -125,6 +126,11 @@ struct RenderFrame {
     uint64_t frame_id = 0;
     int screen_w = 512, screen_h = 448;
     uint32_t clear_rgba = 0xFF000000u;
+    // UI mods' map picture (game.map / ui.map_image): the minimap layer's rectangle (its scissor),
+    // whether any of its draws are in this frame, and whether they stay off the screen (a mod hides
+    // the game's map and draws the picture itself).
+    ScissorRect map_rect {};
+    bool has_map = false, map_offscreen = false;
 
     std::vector<CameraState> cameras;
     std::vector<DrawCommand> commands;

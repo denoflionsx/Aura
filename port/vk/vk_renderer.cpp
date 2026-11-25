@@ -202,6 +202,7 @@ void Renderer::shutdown()
 
     destroy_scene_targets();
     destroy_target(rgba_up_rt_);
+    destroy_target(map_color_1x_);
 
     auto kill_fb = [&](VkFramebuffer& f) { if (f) { vkDestroyFramebuffer(dev, f, nullptr); f = VK_NULL_HANDLE; } };
     auto kill_pipe = [&](VkPipeline& p) { if (p) { vkDestroyPipeline(dev, p, nullptr); p = VK_NULL_HANDLE; } };
@@ -339,7 +340,8 @@ void Renderer::destroy_scene_targets()
     for (auto& [k, p] : ui_pipelines_) if (p) vkDestroyPipeline(dev, p, nullptr);
     ui_pipelines_.clear();
     for (VkPipeline* p : { &pipe_shadow_vol_, &pipe_shadow_comp_, &pipe_msaa_restore_ }) if (*p) { vkDestroyPipeline(dev, *p, nullptr); *p = VK_NULL_HANDLE; }
-    for (VkFramebuffer* f : { &fb_scene_, &fb_scene_1x_, &fb_dof_coc_, &fb_dof_bokeh_ }) if (*f) { vkDestroyFramebuffer(dev, *f, nullptr); *f = VK_NULL_HANDLE; }
+    for (VkFramebuffer* f : { &fb_scene_, &fb_scene_1x_, &fb_dof_coc_, &fb_dof_bokeh_, &fb_map_ }) if (*f) { vkDestroyFramebuffer(dev, *f, nullptr); *f = VK_NULL_HANDLE; }
+    for (RenderTarget* t : { &map_color_msaa_, &map_depth_, &map_depth_1x_ }) destroy_target(*t);
     if (scene_depth_only_view_) { vkDestroyImageView(dev, scene_depth_only_view_, nullptr); scene_depth_only_view_ = VK_NULL_HANDLE; }
     for (RenderTarget* t : { &scene_color_msaa_, &scene_color_1x_, &scene_color_copy_, &prev_scene_color_, &scene_depth_, &scene_depth_1x_, &dof_coc_rt_, &dof_bokeh_rt_ }) destroy_target(*t);
     for (VkRenderPass* r : { &rp_scene_clear_, &rp_scene_load_ }) if (*r) { vkDestroyRenderPass(dev, *r, nullptr); *r = VK_NULL_HANDLE; }
@@ -422,6 +424,28 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
         || !create_fb(rp_post_1x_, &scene_color_1x_.view, 1, w, h, fb_scene_1x_)
         || !create_fb(rp_post_1x_, &dof_coc_rt_.view, 1, hw, hh, fb_dof_coc_)
         || !create_fb(rp_post_1x_, &dof_bokeh_rt_.view, 1, hw, hh, fb_dof_bokeh_)) return false;
+
+    // The map picture's targets: as the scene's (the same render passes, so the same pipelines), at
+    // the picture's size; its resolved colour image is made once.
+    {
+        constexpr uint32_t m = kMapSize;
+        bool first = !map_color_1x_.image;
+        if (first && !create_target(map_color_1x_, m, m, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+        if (!create_target(map_depth_, m, m, ds_fmt, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) return false;
+        if (msaa && (!create_target(map_color_msaa_, m, m, VK_FORMAT_R8G8B8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
+            || !create_target(map_depth_1x_, m, m, ds_fmt, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) return false;
+        VkImageView map_views[4] = { msaa ? map_color_msaa_.view : map_color_1x_.view, map_depth_.view, map_color_1x_.view, map_depth_1x_.view };
+        if (!create_fb(rp_scene_clear_, map_views, msaa ? 4u : 2u, m, m, fb_map_)) return false;
+        if (first) {
+            ctx_.submit_immediate([&](VkCommandBuffer c) {
+                VkClearColorValue none {{ 0, 0, 0, 0 }};
+                VkImageSubresourceRange rng { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+                transition_color(c, map_color_1x_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                vkCmdClearColorImage(c, map_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &rng);
+                transition_color(c, map_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            });
+        }
+    }
 
     // Shadow volume pipeline (Carmack's Reverse with Reverse-Z: LESS means behind scene surface)
     {
@@ -950,6 +974,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 {
     const render::RenderFrame& curr = *pair.curr;
     assets_.apply_frame_invalidations(curr.frame_id, curr.invalidated_meshes);
+    map_drawn_ = false; // (the map picture: drawn again below when this frame has the map)
     render::InterpContext ictx;
     render::build_interp_context(pair.prev.get(), curr, interp_alpha, s.interpolation, ictx);
 
@@ -1107,6 +1132,61 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 
     const VkDescriptorBufferInfo dummy_ssbos[3] = { { dummy_ssbo_.buffer, 0, 64 }, { dummy_ssbo_.buffer, 0, 64 }, { dummy_ssbo_.buffer, 0, 64 } };
 
+    // A dynamic prim (sprites, fonts, the 2D UI): into the scene, or into the map picture (to_map:
+    // the viewport and scissors put the map's screen rectangle over the whole picture).
+    VkViewport map_vp {};
+    auto map_pic_scissor = [&](const render::ScissorRect& r) -> VkRect2D {
+        const render::ScissorRect& m = curr.map_rect;
+        float kx = static_cast<float>(kMapSize) / std::max(1, m.x1 - m.x0), ky = static_cast<float>(kMapSize) / std::max(1, m.y1 - m.y0);
+        int x0 = std::clamp(static_cast<int>((r.x0 - m.x0) * kx), 0, static_cast<int>(kMapSize));
+        int y0 = std::clamp(static_cast<int>((r.y0 - m.y0) * ky), 0, static_cast<int>(kMapSize));
+        int x1 = std::clamp(static_cast<int>((r.x1 - m.x0) * kx + 0.999f), 0, static_cast<int>(kMapSize));
+        int y1 = std::clamp(static_cast<int>((r.y1 - m.y0) * ky + 0.999f), 0, static_cast<int>(kMapSize));
+        return { { x0, y0 }, { static_cast<uint32_t>(std::max(0, x1 - x0)), static_cast<uint32_t>(std::max(0, y1 - y0)) } };
+    };
+    auto draw_dyn = [&](const render::DynamicPrimCmd& dp, uint32_t index, bool to_map) {
+            const CachedTexture* tex = dyn_tex[index];
+            VkImageView tv = (dp.mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
+                           : (dp.mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
+            VkSampler ts = (dp.mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
+                : assets_.get_ui_sampler(dp.mat.clamp, s.upscale_filter == host::UpscaleFilter::Nearest);
+            VkDescriptorImageInfo ii { ts, tv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            bind_textures(cmd, fi, pl_ui_, set_layout_tex_[0], 0, &ii, 1);
+
+            bool use_fix = false; float fix_alpha = 1.0f;
+            uint8_t blend = decode_gs_blend(dp.mat.prim, dp.mat.alpha, use_fix, fix_alpha);
+            bool z_test = ((dp.mat.test >> 16) & 1u) != 0 && (((dp.mat.test >> 17) & 3u) != 1u);
+            AlphaTestPlan atp = plan_gs_alpha_test(dp.mat.test, z_test && (((dp.mat.zbuf >> 32) & 1u) == 0), blend, use_fix);
+
+            uint32_t wms = 0, wmt = 0;
+            UiPush up { { static_cast<float>(dp.mat.fb_sample ? scene_w_ : tex->width),
+                          static_cast<float>(dp.mat.fb_sample ? scene_h_ : tex->height) },
+                { to_map ? map_vp.width : static_cast<float>(scene_w_), to_map ? map_vp.height : static_cast<float>(scene_h_) }, static_cast<int32_t>(s.upscale_filter),
+                0, ((dp.mat.test >> 4) & 0xFFu) / 255.0f, fix_alpha, {} };
+            decode_gs_clamp(dp.mat.clamp, up.regionClamp, wms, wmt);
+            up.flags = ((dp.mat.prim & 0x10u) ? 1u : 0u) | (static_cast<uint32_t>((dp.mat.tex0 >> 35) & 3u) << 1)
+                | (((dp.mat.tex0 >> 34) & 1u) ? (1u << 3) : 0u) | (atp.pass1_ate ? (1u << 4) : 0u)
+                | (static_cast<uint32_t>((dp.mat.test >> 1) & 7u) << 5) | (use_fix ? (1u << 8) : 0u) | (wms << 9) | (wmt << 11);
+
+            VkRect2D sc = to_map ? map_pic_scissor(dp.scissor) : map_scissor(dp.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
+            if (!sc.extent.width || !sc.extent.height) return;
+            vkCmdSetScissor(cmd, 0, 1, &sc);
+            VkDeviceSize off = ui_vbo.offset + static_cast<VkDeviceSize>(dp.first_vert) * sizeof(render::UiVertex);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vbo.buffer, &off);
+
+            auto draw_ui = [&](const UiPush& p, bool pzw) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, get_ui_pipeline(blend, dp.is_lines, z_test, pzw));
+                vkCmdPushConstants(cmd, pl_ui_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
+                vkCmdDraw(cmd, dp.vert_count, 1, 0, 0);
+                if (!to_map) { draws++; ui_draws++; }
+            };
+            draw_ui(up, atp.pass1_zw);
+            if (atp.need_pass2) {
+                up.flags |= (1u << 13) | (atp.skip_zero_alpha_p2 ? (1u << 14) : 0u);
+                draw_ui(up, false);
+            }
+    };
+
     for (const auto& dc : curr.commands) {
         if (dc.kind == render::CommandKind::StaticMesh) {
             const auto& m = curr.static_meshes[dc.index];
@@ -1195,49 +1275,12 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         else if (dc.kind == render::CommandKind::DynamicPrim) {
             const auto& dp = curr.dynamic_prims[dc.index];
             if (!ui_vbo.buffer || !dp.vert_count) continue;
+            if (dp.map && curr.map_offscreen) continue; // (a UI mod draws the map picture instead)
             if (shadows_accumulated && dp.is_2d) flush_shadows(batch_shadow_alpha);
             if (dp.mat.fb_sample == 2u) { end_scene_rp(); copy_scene_color(cmd); }
 
             begin_scene_rp(false);
-            const CachedTexture* tex = dyn_tex[dc.index];
-            VkImageView tv = (dp.mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
-                           : (dp.mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
-            VkSampler ts = (dp.mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
-                : assets_.get_ui_sampler(dp.mat.clamp, s.upscale_filter == host::UpscaleFilter::Nearest);
-            VkDescriptorImageInfo ii { ts, tv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-            bind_textures(cmd, fi, pl_ui_, set_layout_tex_[0], 0, &ii, 1);
-
-            bool use_fix = false; float fix_alpha = 1.0f;
-            uint8_t blend = decode_gs_blend(dp.mat.prim, dp.mat.alpha, use_fix, fix_alpha);
-            bool z_test = ((dp.mat.test >> 16) & 1u) != 0 && (((dp.mat.test >> 17) & 3u) != 1u);
-            AlphaTestPlan atp = plan_gs_alpha_test(dp.mat.test, z_test && (((dp.mat.zbuf >> 32) & 1u) == 0), blend, use_fix);
-
-            uint32_t wms = 0, wmt = 0;
-            UiPush up { { static_cast<float>(dp.mat.fb_sample ? scene_w_ : tex->width),
-                          static_cast<float>(dp.mat.fb_sample ? scene_h_ : tex->height) },
-                { static_cast<float>(scene_w_), static_cast<float>(scene_h_) }, static_cast<int32_t>(s.upscale_filter),
-                0, ((dp.mat.test >> 4) & 0xFFu) / 255.0f, fix_alpha, {} };
-            decode_gs_clamp(dp.mat.clamp, up.regionClamp, wms, wmt);
-            up.flags = ((dp.mat.prim & 0x10u) ? 1u : 0u) | (static_cast<uint32_t>((dp.mat.tex0 >> 35) & 3u) << 1)
-                | (((dp.mat.tex0 >> 34) & 1u) ? (1u << 3) : 0u) | (atp.pass1_ate ? (1u << 4) : 0u)
-                | (static_cast<uint32_t>((dp.mat.test >> 1) & 7u) << 5) | (use_fix ? (1u << 8) : 0u) | (wms << 9) | (wmt << 11);
-
-            VkRect2D sc = map_scissor(dp.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
-            vkCmdSetScissor(cmd, 0, 1, &sc);
-            VkDeviceSize off = ui_vbo.offset + static_cast<VkDeviceSize>(dp.first_vert) * sizeof(render::UiVertex);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vbo.buffer, &off);
-
-            auto draw_ui = [&](const UiPush& p, bool pzw) {
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, get_ui_pipeline(blend, dp.is_lines, z_test, pzw));
-                vkCmdPushConstants(cmd, pl_ui_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
-                vkCmdDraw(cmd, dp.vert_count, 1, 0, 0);
-                draws++; ui_draws++;
-            };
-            draw_ui(up, atp.pass1_zw);
-            if (atp.need_pass2) {
-                up.flags |= (1u << 13) | (atp.skip_zero_alpha_p2 ? (1u << 14) : 0u);
-                draw_ui(up, false);
-            }
+            draw_dyn(dp, dc.index, false);
         }
         else if (dc.kind == render::CommandKind::PostFx) {
             const auto& fx = curr.post_fx[dc.index];
@@ -1261,6 +1304,27 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         save_prev_scene_color(cmd);
         prev_scene_valid_ = true;
         last_saved_frame_id_ = curr.frame_id;
+    }
+
+    // UI mods' map picture: the map layer's prims again, alone, into their own square.
+    if (curr.has_map && ui_vbo.buffer && fb_map_ && render::map_wanted()) {
+        const render::ScissorRect& m = curr.map_rect;
+        float kx = static_cast<float>(kMapSize) / std::max(1, m.x1 - m.x0), ky = static_cast<float>(kMapSize) / std::max(1, m.y1 - m.y0);
+        map_vp = { -m.x0 * kx, -m.y0 * ky, curr.screen_w * kx, curr.screen_h * ky, 0, 1 };
+        VkClearValue clears[2] {};
+        clears[0].color = {{ 0, 0, 0, 0 }};
+        clears[1].depthStencil = { 0.0f, 0 };
+        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp_scene_clear_, fb_map_, { {}, { kMapSize, kMapSize } }, 2u, clears };
+        vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdSetViewport(cmd, 0, 1, &map_vp);
+        for (const auto& dc : curr.commands) {
+            if (dc.kind != render::CommandKind::DynamicPrim) continue;
+            const auto& dp = curr.dynamic_prims[dc.index];
+            if (dp.map && dp.vert_count && dp.mat.fb_sample == 0) draw_dyn(dp, dc.index, true);
+        }
+        vkCmdEndRenderPass(cmd);
+        transition_color(cmd, map_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        map_drawn_ = true;
     }
 
     stats_.render_w = scene_w_; stats_.render_h = scene_h_;

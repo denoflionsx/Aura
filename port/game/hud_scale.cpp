@@ -10,6 +10,7 @@
 #include "source/party.h"
 #include "source/world_man.h"
 #include "system/syslayer.h"
+#include "pc_vk_render.h"
 
 extern "C" float PC_Widescreen2DScale(void);
 extern "C" void imoq_hud_widget_layout(int part, float* out_dx, float* out_dy, float* out_scale, int* out_anchor_edges);
@@ -79,12 +80,36 @@ int pc_hud_dropping; // sprite.cpp: sprites made now aren't drawn (a part a UI m
 
 // syslayer.cpp: a layer not to draw this frame (the map's, while a UI mod hides it).
 // ... and the menu layer, while a UI mod draws the open menu itself (menu.replace).
+int PC_HudDrops(ccLayer* l)
+{
+    return !(worldman && l == worldman->mapLayer && PC_VkMapWanted()); // (drawn off the screen: PC_LayerHidden)
+}
+
+int PC_LayerMapTagged(ccLayer* layer)
+{
+    return worldman && layer == worldman->mapLayer && PC_VkMapWanted();
+}
+
+// It also tells the Vulkan renderer where the map layer draws, for UI mods' map picture: while a
+// mod draws the picture the layer is drawn even when hidden (the renderer then keeps it off the
+// screen and draws it into the picture alone).
 int PC_LayerHidden(ccLayer* layer)
 {
+    if (layer == ccLayer::root) {
+        PC_VkSetMapLayer(0, 0); // (each frame's layers, in order: the map's sets it again)
+    }
     if (imoq_menu_hidden() && ccMenu && layer == ccMenu->GetMenuLayer()) {
         return 1;
     }
-    return imoq_hud_hidden(PC_HUD_MINIMAP) && worldman && layer == worldman->mapLayer;
+    if (!worldman || layer != worldman->mapLayer) {
+        return 0;
+    }
+    int hidden = imoq_hud_hidden(PC_HUD_MINIMAP);
+    if (PC_VkMapWanted() && layer->view) {
+        PC_VkSetMapLayer(*(unsigned long long*)&layer->view->scissor, hidden);
+        return 0;
+    }
+    return hidden;
 }
 
 void PC_HudBegin(int part)
