@@ -1,0 +1,23 @@
+[package]
+name = "imoq_studio"
+version = "0.1.0"
+edition = "2021"
+description = "IMOQ Studio: edit the game's unpacked data as a mod"
+
+[[bin]]
+name = "imoq_studio"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.37"
+egui = "0.37"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
