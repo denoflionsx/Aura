@@ -109,6 +109,29 @@ void imoq_ui_damage_push(const imoq_ui_damage* d);
 int imoq_menu_hidden(void);
 int imoq_menu_close_take(void);
 
+/* UI mods' menu.act (issue #2, section 13): an action of the game's open menu, queued by the host
+   and run by the game's menu thread as the menu runs it on confirm (port/game/ui_actions.cpp). */
+enum {
+    IMOQ_ACT_USE_ITEM = 1,
+    IMOQ_ACT_USE_SKILL,
+    IMOQ_ACT_EQUIP,
+    IMOQ_ACT_DISCARD,
+    IMOQ_ACT_BUY,
+    IMOQ_ACT_SELL,
+};
+typedef struct imoq_ui_action {
+    unsigned seq;            /* the host's, to match the result */
+    int kind;
+    int category, id, count; /* the item (category, id) and how many; a skill: id */
+    unsigned who, target;    /* characters' keys (imoq_ui_char.key): who equips, what it goes to (0: none) */
+    int ok;                  /* the result: 1 the game did it */
+    char reason[40];         /* else why not */
+} imoq_ui_action;
+
+/* The game's menu thread: the next queued action (1) or none (0); then its result. */
+int imoq_ui_action_take(imoq_ui_action* out);
+void imoq_ui_action_done(const imoq_ui_action* a);
+
 /* A character's key (imoq_ui_char.key) from its address: game code finds it again by the same. */
 static inline unsigned imoq_ui_key(const void* c)
 {

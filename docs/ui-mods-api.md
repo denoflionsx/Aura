@@ -130,6 +130,7 @@ mods/my-hud/
 | `"damage"` | `fn(ev)` | Each damage, heal or SP number the game shows, in order, before the frame's handlers ([below](#damage-events)). |
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
 | `"chat"` | `fn(line)` | Online branch: each new chat line, `{ seq, name, text, self }`. |
+| `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
 Any other name is an error.
@@ -464,6 +465,45 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 | `menu.replace(id)` | While this mod draws: the game doesn't draw menu `id` (its menu layer is hidden, the party panels with it; the menu still opens, closes and keeps its state). Meanwhile the pad and keys move through ImGui windows (gamepad and keyboard navigation), the mouse goes to them, and the hidden menu gets neither; the player's Cancel button still closes it. If the mod stops (an error, turned off), the game's menu draws again at once. |
 | `menu.release(id)` | Gives it back. |
 | `menu.close()` → `bool` | Closes the game's open menu, as Cancel does. Only on the player's click, as `input.press`. |
+| `menu.act(action, ...)` → `ok [, reason]` | Does what the game's open menu does when the player confirms (below). |
+
+### `menu.act`
+
+`menu.act` runs the same code the game's menu runs on confirm, with the same checks and effects
+(sounds, the menu closing after a use, the equipment change on the model). It acts only:
+
+- **on the player's click** of one of the mod's widgets, as `input.press`: one action a click;
+- **while the menu that does it is open**: `buy` and `sell` in a shop (`menu.current().id ==
+  "shop"`), the rest in the Personal menu (`"personal"`, any page).
+
+| Call | The game's menu |
+|---|---|
+| `menu.act("use_item", item [, target])` | Items: use. An item used on someone (a heal, a scroll) goes to `target` (a character's `key`: a party member or an enemy the target menu would list); without one, Kite. The menu closes, as it does. |
+| `menu.act("use_skill", skill_id [, target])` | Skills: Kite's skill on `target` (default Kite), as the skill menu and its target list allow; the menu closes. Only Kite's skills: the game's menu uses no one else's. Data Drain has its own scene and isn't available. |
+| `menu.act("equip", character, item)` | Equipment: `character` (a party member's `key`) wears `item` from their own items; the old piece goes back to their items. The class and level rules are the menu's. |
+| `menu.act("discard", item [, count])` | Discard: `count` (default 1) of a Kite's item. |
+| `menu.act("buy", item [, count])` | The shop's Buy: `count` (default 1) of an item it sells (`game.shop.items`), for the shop's price. |
+| `menu.act("sell", item [, count])` | The shop's Sell: `count` of Kite's item, for half its price. |
+
+`item` is any table with `category` and `id`: an entry of `game.items`, `game.shop.items` or an
+equipment slot's `item`, or `game.item_info(...)`'s result. Key items aren't sold, discarded or used
+this way (their own menu has its own uses).
+
+`"unequip"` (the game has none), `"party_leave"` and `"gate"` (menus of several questions in the
+game) always return `false, "not available"`. An unknown action is an error.
+
+The call returns at once. `ok` is `true` when the action was queued: the runtime's own checks,
+from what the mod could see, passed. Otherwise `false` and a reason: `"no click"`, `"menu not
+open"`, `"none left"`, `"not that many"`, `"can't use"`, `"no such skill"`, `"not in the party"`,
+`"not sold here"`, `"full"`, `"not enough gold"`, `"busy"`. The game runs a queued action at the
+start of its next menu pass and checks everything again. Its result comes to the mod that asked as
+`on("menu_act", function(ev) ... end)`, `ev = { action, ok, reason }`, with the game's reasons too
+(`"can't equip"`, `"already equipped"`, `"no target"`, `"not in town"`, `"not enough SP"`, `"menu not
+open"` when it closed since). The snapshot after it shows the change.
+
+Online, these are the player's own menu actions, as with the menus by hand: items and gold are
+Kite's own game's, and an equipment change is sent the way the equipment menu's is. Another
+player in the party can't be equipped (`"another player's"`), as in the menu.
 
 ## `chat`: the online chat
 

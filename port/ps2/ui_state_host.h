@@ -23,6 +23,11 @@ int ui_state_damage_take(imoq_ui_damage* out, int max);
 void menu_set_hidden(bool on);
 void menu_close_request();
 
+// menu.act: queues an action for the game's menu thread (false: the queue is full), and takes the
+// results it gave since (oldest first: how many).
+bool menu_act_queue(const imoq_ui_action& a);
+int menu_act_results(imoq_ui_action* out, int max);
+
 // The HUD parts UI mods hide (port/include/pc_hud.h: a bit each); the game asks imoq_hud_hidden.
 void hud_set_hidden(unsigned mask);
 

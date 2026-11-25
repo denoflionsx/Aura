@@ -14,10 +14,14 @@ usual chain.
 
 ## Principles
 
-- **Presentation only.** A UI mod shows things and reads the game. It doesn't change the game's
-  state, its saves or what's sent online; anything it does is what a player could do with the pad.
-  So, as looks-only mods already can (docs/online.md), UI mods can differ between players in an
-  online session.
+- **Presentation, and the player's own actions.** A UI mod shows things and reads the game. It
+  doesn't change the game's state, its saves or what's sent online by itself. What it does is
+  what the player could do in the same place: pad presses (`input.press`), and, since issue #2
+  (section 13), what the game's open menu does on confirm (`menu.act`: use, equip, discard, buy,
+  sell). Both only on the player's click of the mod's widget, one action a click; `menu.act` only
+  while that menu is open, run by the game's own menu code on its thread, with its checks. There is
+  no way to set a value. So, as looks-only mods already can (docs/online.md), UI mods can differ
+  between players in an online session.
 - **What the player could know.** The API gives what the game shows or what Kite's game holds
   about itself, its party and what's on screen, not hidden data (other players' items, unseen
   enemies' stats). Where a stat the game never shows is useful (an enemy's exact HP), it's a

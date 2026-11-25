@@ -219,6 +219,22 @@ int push_damage(lua_State* L, const void* p)
     return 1;
 }
 
+// on("menu_act")'s event: { action, ok, reason (when not ok) }.
+int push_menu_act(lua_State* L, const void* p)
+{
+    const MenuActResult& r = *static_cast<const MenuActResult*>(p);
+    lua_createtable(L, 0, 3);
+    lua_pushstring(L, r.action.c_str());
+    lua_setfield(L, -2, "action");
+    lua_pushboolean(L, r.ok);
+    lua_setfield(L, -2, "ok");
+    if (!r.ok) {
+        lua_pushstring(L, r.reason.c_str());
+        lua_setfield(L, -2, "reason");
+    }
+    return 1;
+}
+
 // ---- the functions mods call ----
 
 // log(...), print(...): a line in the game's log.
@@ -261,8 +277,9 @@ int l_on(lua_State* L)
     const char* ev = luaL_checkstring(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
-        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, settings, menu_bar)", ev);
+        && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
+        && std::strcmp(ev, "menu_act") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -800,8 +817,14 @@ void frame()
     const imoq_ui_damage* dmg = g_test_damage ? g_test_damage : damage;
     g_test_damage = nullptr;
     std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
+    std::vector<MenuActResult> acts = menu_act_new_results(); // (the game's results of menu.act)
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
+        for (const MenuActResult& r : acts) {
+            if (r.mod == m->name) {
+                emit(*m, "menu_act", push_menu_act, &r);
+            }
+        }
         for (int i = 0; i < damages; i++) {
             emit(*m, "damage", push_damage, &dmg[i]);
         }
@@ -1571,6 +1594,86 @@ end)
         request_reload();
         run_frames(1);
         check(!menu_takes_pad(), "no mod drawing: the game's menus are its own");
+        sources = saved_sources;
+    }
+    // Issue #2, section 13: menu.act.
+    {
+        static imoq_ui_state ast;
+        std::memset(&ast, 0, sizeof ast);
+        ast.valid = 1;
+        ast.menu_type = 5; // (personal, items)
+        ast.menu_parent = 1;
+        ast.menu_root = 1;
+        ast.party[0].present = 1;
+        ast.party[0].key = 7;
+        ast.party[0].gold = 100;
+        ast.item_count = 1;
+        ast.items[0] = { 10, 0, 3, 1, "Health Drink" };
+        g_test_state = &ast;
+        std::vector<imoq_ui_action> queued;
+        menu_act_test(&queued);
+        Source act { "acts", { { "ui/a.lua", "local clicks = 0\n"
+                                             "local drink = { category = 10, id = 0 }\n"
+                                             "log('unknown', pcall(menu.act, 'fly'))\n"
+                                             "log('unequip', menu.act('unequip', 7, 0))\n"
+                                             "on('menu_act', function(ev) log('result', ev.action, ev.ok, ev.reason) end)\n"
+                                             "on('frame', function()\n"
+                                             "  if clicks == 0 then log('unclicked', menu.act('use_item', drink)) end\n"
+                                             "  ui.set_next_window_pos(100, 100, 'always')\n"
+                                             "  if ui.begin_window('A', { no_title = true, no_saved = true, auto_resize = true }) then\n"
+                                             "    if ui.invisible_button('act', 80, 40) then\n"
+                                             "      clicks = clicks + 1\n"
+                                             "      if clicks == 1 then log('too many', menu.act('discard', drink, 5)) end\n"
+                                             "      if clicks == 2 then log('use', menu.act('use_item', drink, 7)) log('again', menu.act('use_item', drink)) end\n"
+                                             "      if clicks == 3 then log('sell here', menu.act('sell', drink, 2)) end\n"
+                                             "      if clicks == 4 then log('sell', menu.act('sell', drink, 2)) end\n"
+                                             "    end\n"
+                                             "  end\n"
+                                             "  ui.end_window()\n"
+                                             "end)\n" } } };
+        sources = { act };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        auto click = [&] {
+            io.AddMousePosEvent(120, 120);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, true);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, false);
+            run_frames(1);
+        };
+        check(logged("acts: unknown\tfalse") && logged("no action \"fly\""), "menu.act: an unknown action is an error");
+        check(logged("acts: unequip\tfalse\tnot available"), "menu.act: actions the game has no one call for aren't available");
+        check(logged("acts: unclicked\tfalse\tno click") && queued.empty(), "menu.act needs the player's click");
+        click();
+        check(logged("acts: too many\tfalse\tnot that many") && queued.empty(), "menu.act: the snapshot's checks first");
+        click();
+        check(logged("acts: use\ttrue") && logged("acts: again\tfalse\tno click") && queued.size() == 1 && queued[0].kind == IMOQ_ACT_USE_ITEM
+                  && queued[0].category == 10 && queued[0].id == 0 && queued[0].target == 7,
+            "menu.act: one action a click, queued for the game");
+        click();
+        check(logged("acts: sell here\tfalse\tmenu not open") && queued.size() == 1, "menu.act: buy and sell only in a shop");
+        ast.menu_type = 51; // (the shop's sell page)
+        ast.menu_parent = 24;
+        ast.menu_root = 24;
+        click();
+        check(logged("acts: sell\ttrue") && queued.size() == 2 && queued[1].kind == IMOQ_ACT_SELL && queued[1].count == 2, "menu.act: sell in a shop");
+        imoq_ui_action r = queued[0];
+        r.ok = 0;
+        std::snprintf(r.reason, sizeof r.reason, "no target");
+        menu_act_test_result(r);
+        r = queued[1];
+        r.ok = 1;
+        menu_act_test_result(r);
+        run_frames(1);
+        check(logged("acts: result\tuse_item\tfalse\tno target") && logged("acts: result\tsell\ttrue"), "on(\"menu_act\"): the game's result, to the mod that asked");
+        menu_act_test(nullptr);
+        g_test_state = nullptr;
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
         sources = saved_sources;
     }
 

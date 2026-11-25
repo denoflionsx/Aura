@@ -446,6 +446,27 @@ int PC_ShopItems(int* out, int* kind)
 }
 #endif
 #ifdef PC_PORT
+// port/game/ui_actions.cpp (UI mods' menu.act "equip"): the equipment menu's change on the
+// character (its model's new part), waited for as AddSpcItem waits for it.
+void PC_UiEquipShow(int ca, int ln, int id)
+{
+    ccTscb* t = ccStartThread(ccThEquipMenu, 0x22, 0x800);
+    if (!t) {
+        return;
+    }
+    t->SetParam(0, 1);
+    t->SetParam(1, ca);
+    t->SetParam(2, ln);
+    t->SetParam(3, id);
+    while (t->param[0]) {
+        ccMenu->Disp();
+        ccBreathThread(1);
+    }
+    ccDeleteThread(t);
+}
+void PC_UiActions(); // port/game/ui_actions.cpp: UI mods' menu.act, run here
+#endif
+#ifdef PC_PORT
 // port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
 int PC_MenuParent(int t)
 {
@@ -4572,6 +4593,7 @@ void ccThMenu(void* data)
         if (imoq_menu_close_take() && ccMenu->CheckMenuType() != -1 && ccMenu->CheckMenuType() != 88) {
             ccMenu->CloseMenu();
         }
+        PC_UiActions(); // (a UI mod's menu.act: what the open menu does on confirm)
 #endif
         n = ccMenu->CheckMenuType();
         if (n == 88) {

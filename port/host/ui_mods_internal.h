@@ -90,6 +90,16 @@ void menu_set_state(const imoq_ui_state* s);
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
 void menu_close_request();
+// menu.act's results from the game since the last call (on("menu_act"), to the mod that asked);
+// tests: actions queued into a vector instead, and results given by hand.
+struct MenuActResult {
+    std::string mod, action;
+    bool ok = false;
+    std::string reason;
+};
+std::vector<MenuActResult> menu_act_new_results();
+void menu_act_test(std::vector<imoq_ui_action>* queued);
+void menu_act_test_result(const imoq_ui_action& a);
 // Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
 // on("chat") events, each frame.
 void open_chat(lua_State* L);

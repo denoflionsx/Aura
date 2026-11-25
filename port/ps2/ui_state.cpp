@@ -130,3 +130,55 @@ extern "C" int imoq_menu_close_take(void)
 {
     return ps2::g_menu_close.exchange(false) ? 1 : 0;
 }
+
+// menu.act's queue and results: a few at a time (one a click), fixed arrays (no allocation on the
+// game's thread).
+namespace ps2 {
+namespace {
+std::mutex g_act_mutex;
+imoq_ui_action g_act_queue[8], g_act_done[8]; // (g_act_mutex)
+int g_act_queued = 0, g_act_results = 0;
+} // namespace
+
+bool menu_act_queue(const imoq_ui_action& a)
+{
+    std::lock_guard<std::mutex> lock(g_act_mutex);
+    if (g_act_queued >= 8) {
+        return false;
+    }
+    g_act_queue[g_act_queued++] = a;
+    return true;
+}
+
+int menu_act_results(imoq_ui_action* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_act_mutex);
+    int n = g_act_results < max ? g_act_results : max;
+    std::memcpy(out, g_act_done, sizeof(imoq_ui_action) * static_cast<size_t>(n));
+    std::memmove(g_act_done, g_act_done + n, sizeof(imoq_ui_action) * static_cast<size_t>(g_act_results - n));
+    g_act_results -= n;
+    return n;
+}
+} // namespace ps2
+
+extern "C" int imoq_ui_action_take(imoq_ui_action* out)
+{
+    std::lock_guard<std::mutex> lock(ps2::g_act_mutex);
+    if (ps2::g_act_queued == 0) {
+        return 0;
+    }
+    *out = ps2::g_act_queue[0];
+    std::memmove(ps2::g_act_queue, ps2::g_act_queue + 1, sizeof(imoq_ui_action) * static_cast<size_t>(ps2::g_act_queued - 1));
+    ps2::g_act_queued--;
+    return 1;
+}
+
+extern "C" void imoq_ui_action_done(const imoq_ui_action* a)
+{
+    std::lock_guard<std::mutex> lock(ps2::g_act_mutex);
+    if (ps2::g_act_results >= 8) { // (the host hasn't taken them: the oldest goes)
+        std::memmove(ps2::g_act_done, ps2::g_act_done + 1, sizeof(imoq_ui_action) * 7);
+        ps2::g_act_results = 7;
+    }
+    ps2::g_act_done[ps2::g_act_results++] = *a;
+}

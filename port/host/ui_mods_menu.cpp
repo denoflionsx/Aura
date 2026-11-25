@@ -1,6 +1,6 @@
 // UI mods' `menu` global (issue #2, sections 11-13): which of the game's menus is open, by name
-// (menu.current), the names (menu.list); hiding one while a mod draws its own (menu.replace) and
-// closing it on the player's click (menu.close) come after.
+// (menu.current), the names (menu.list); hiding one while a mod draws its own (menu.replace);
+// closing it (menu.close) and doing what it does on confirm (menu.act) on the player's click.
 //
 // The game's menus are the types its menu thread dispatches (menu.cpp: ccThMenu, 0-88). A mod sees
 // names, never those numbers: an id (the menu: "personal", "shop", ...) and a page (the part of it
@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
+#include <utility>
 
 namespace host::ui_mods {
 
@@ -215,6 +217,211 @@ int l_close(lua_State* L)
     return 1;
 }
 
+// ---- menu.act (section 13) ----
+
+struct Pending {
+    unsigned seq;
+    std::string mod, action;
+};
+std::vector<Pending> g_pending; // queued, waiting for the game's result
+unsigned g_act_seq = 0;
+std::vector<imoq_ui_action>* g_test_acts = nullptr; // (tests: queued here, not to the game)
+std::vector<imoq_ui_action> g_test_results;
+
+struct ActName {
+    const char* name;
+    int kind; // 0: not one the runtime can do
+    bool shop;
+};
+const ActName kActs[] = {
+    { "use_item", IMOQ_ACT_USE_ITEM, false },
+    { "use_skill", IMOQ_ACT_USE_SKILL, false },
+    { "equip", IMOQ_ACT_EQUIP, false },
+    { "discard", IMOQ_ACT_DISCARD, false },
+    { "buy", IMOQ_ACT_BUY, true },
+    { "sell", IMOQ_ACT_SELL, true },
+    // The game has no unequip; leaving the party and the Chaos Gate are menus of several questions
+    // (PartyOutMenu, the gate's confirm), not one call.
+    { "unequip", 0, false },
+    { "party_leave", 0, false },
+    { "gate", 0, false },
+};
+
+const char* act_name(int kind)
+{
+    for (const ActName& a : kActs) {
+        if (a.kind == kind) {
+            return a.name;
+        }
+    }
+    return "?";
+}
+
+// An item argument: a table with category and id (game.items' entries, game.item_info's, ...).
+void check_item(lua_State* L, int arg, imoq_ui_action& a)
+{
+    luaL_checktype(L, arg, LUA_TTABLE);
+    lua_getfield(L, arg, "category");
+    lua_getfield(L, arg, "id");
+    if (!lua_isinteger(L, -2) || !lua_isinteger(L, -1)) {
+        luaL_argerror(L, arg, "an item: { category, id }");
+    }
+    a.category = static_cast<int>(lua_tointeger(L, -2));
+    a.id = static_cast<int>(lua_tointeger(L, -1));
+    lua_pop(L, 2);
+}
+
+unsigned check_key(lua_State* L, int arg, bool optional)
+{
+    if (optional && lua_isnoneornil(L, arg)) {
+        return 0;
+    }
+    lua_Integer k = luaL_checkinteger(L, arg);
+    if (k < 0 || k > 0xFFFFFFFFll) {
+        luaL_argerror(L, arg, "a character's key");
+    }
+    return static_cast<unsigned>(k);
+}
+
+const imoq_ui_item* kite_item(int category, int id)
+{
+    for (int i = 0; i < g_menu_state.item_count && i < IMOQ_UI_ITEMS; i++) {
+        const imoq_ui_item& it = g_menu_state.items[i];
+        if (it.category == category && it.id == id && it.count > 0) {
+            return &it;
+        }
+    }
+    return nullptr;
+}
+
+// What the snapshot can tell before the game is asked (it checks everything again): a reason, or null.
+const char* precheck(const imoq_ui_action& a)
+{
+    const imoq_ui_state& s = g_menu_state;
+    const imoq_ui_item* it = kite_item(a.category, a.id);
+    switch (a.kind) {
+    case IMOQ_ACT_USE_ITEM:
+        if (!it) {
+            return "none left";
+        }
+        return it->usable ? nullptr : "can't use";
+    case IMOQ_ACT_USE_SKILL:
+        for (int i = 0; i < 20; i++) {
+            if (s.party[0].skills[i] == a.id && a.id >= 2) {
+                return (s.party[0].skills_usable >> i & 1u) ? nullptr : "can't use";
+            }
+        }
+        return "no such skill";
+    case IMOQ_ACT_EQUIP:
+        for (int i = 0; i < IMOQ_UI_PARTY; i++) {
+            if (s.party[i].present && s.party[i].key == a.who) {
+                return i == 0 && !it ? "none left" : nullptr; // (the others' own items aren't in the snapshot)
+            }
+        }
+        return "not in the party";
+    case IMOQ_ACT_DISCARD:
+    case IMOQ_ACT_SELL:
+        if (a.count < 1 || a.category == 15 || !it) {
+            return a.count < 1 ? "not that many" : "none left";
+        }
+        return it->count < a.count ? "not that many" : nullptr;
+    case IMOQ_ACT_BUY: {
+        bool sold = false;
+        for (int i = 0; i < s.shop_count && i < 24; i++) {
+            sold = sold || s.shop_items[i] == ((a.category << 16) | (a.id & 0xFFFF));
+        }
+        imoq_ui_item_info info;
+        if (!sold || a.count < 1 || !imoq_ui_item_info_get(a.category, a.id, &info)) {
+            return "not sold here";
+        }
+        if ((it ? it->count : 0) + a.count > 99) {
+            return "full";
+        }
+        return static_cast<long long>(info.price) * a.count > s.party[0].gold ? "not enough gold" : nullptr;
+    }
+    }
+    return "no such action";
+}
+
+int act_result(lua_State* L, bool ok, const char* why)
+{
+    lua_pushboolean(L, ok);
+    if (ok) {
+        return 1;
+    }
+    lua_pushstring(L, why);
+    return 2;
+}
+
+// menu.act(name, ...) --> ok [, reason]: what the game's open menu does when the player confirms,
+// run by the game the next frame with its own checks (port/game/ui_actions.cpp). Only on the
+// player's click (one action a click), only while the menu that does it is open (the Personal
+// menu; buy and sell: a shop). ok is the runtime's own checks; the game's result comes as
+// on("menu_act", { action, ok, reason }).
+//   menu.act("use_item", item [, target])        menu.act("use_skill", skill_id [, target])
+//   menu.act("equip", character, item)           menu.act("discard", item [, count])
+//   menu.act("buy", item [, count])              menu.act("sell", item [, count])
+int l_act(lua_State* L)
+{
+    const char* name = luaL_checkstring(L, 1);
+    const ActName* act = nullptr;
+    for (const ActName& a : kActs) {
+        if (std::strcmp(a.name, name) == 0) {
+            act = &a;
+        }
+    }
+    if (!act) {
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell)", name);
+    }
+    if (!act->kind) {
+        return act_result(L, false, "not available");
+    }
+    imoq_ui_action a;
+    std::memset(&a, 0, sizeof a);
+    a.kind = act->kind;
+    a.count = 1;
+    switch (a.kind) {
+    case IMOQ_ACT_USE_ITEM:
+        check_item(L, 2, a);
+        a.target = check_key(L, 3, true);
+        break;
+    case IMOQ_ACT_USE_SKILL:
+        a.id = static_cast<int>(luaL_checkinteger(L, 2));
+        a.target = check_key(L, 3, true);
+        break;
+    case IMOQ_ACT_EQUIP:
+        a.who = check_key(L, 2, false);
+        check_item(L, 3, a);
+        break;
+    default:
+        check_item(L, 2, a);
+        a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), -1, 99));
+        break;
+    }
+    Mod& m = mod_of(L);
+    bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
+        && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), act->shop ? "shop" : "personal") == 0;
+    if (!open) {
+        return act_result(L, false, "menu not open");
+    }
+    if (!may_act_menu(m)) {
+        return act_result(L, false, "no click");
+    }
+    if (const char* why = precheck(a)) {
+        return act_result(L, false, why);
+    }
+    a.seq = ++g_act_seq;
+    bool queued = g_test_acts ? (g_test_acts->push_back(a), true) : ps2::menu_act_queue(a);
+    if (!queued) {
+        return act_result(L, false, "busy");
+    }
+    if (g_pending.size() >= 32) {
+        g_pending.erase(g_pending.begin()); // (results the game never gave)
+    }
+    g_pending.push_back({ a.seq, m.name, name });
+    return act_result(L, true, nullptr);
+}
+
 } // namespace
 
 bool menu_replaced_now(const std::vector<const Mod*>& drawing)
@@ -234,7 +441,7 @@ bool menu_replaced_now(const std::vector<const Mod*>& drawing)
 void open_menu(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
-        { "close", l_close }, { nullptr, nullptr } };
+        { "close", l_close }, { "act", l_act }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "menu");
 }
@@ -245,6 +452,35 @@ void menu_set_state(const imoq_ui_state* s)
     if (s) {
         g_menu_state = *s;
     }
+}
+
+std::vector<MenuActResult> menu_act_new_results()
+{
+    std::vector<MenuActResult> out;
+    imoq_ui_action got[8];
+    int n = ps2::menu_act_results(got, 8);
+    std::vector<imoq_ui_action> all(got, got + n);
+    all.insert(all.end(), g_test_results.begin(), g_test_results.end());
+    g_test_results.clear();
+    for (const imoq_ui_action& a : all) {
+        auto p = std::find_if(g_pending.begin(), g_pending.end(), [&](const Pending& q) { return q.seq == a.seq; });
+        if (p == g_pending.end()) {
+            continue;
+        }
+        out.push_back({ p->mod, act_name(a.kind), a.ok != 0, a.reason });
+        g_pending.erase(p);
+    }
+    return out;
+}
+
+void menu_act_test(std::vector<imoq_ui_action>* queued)
+{
+    g_test_acts = queued;
+}
+
+void menu_act_test_result(const imoq_ui_action& a)
+{
+    g_test_results.push_back(a);
 }
 
 } // namespace host::ui_mods

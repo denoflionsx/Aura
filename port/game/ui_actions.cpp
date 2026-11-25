@@ -1,0 +1,375 @@
+// UI mods' menu.act (issue #2, section 13; docs/ui-mods-api.md): what the game's open menu does on
+// confirm, run on the game's menu thread (menu.cpp: ccThMenu calls PC_UiActions each pass) with the
+// menu's own checks and the menu's own calls, in the order the menu makes them:
+//   use_item   the item menu (ItemMenu; on someone: TargetMenu's case 5), then the menu closes
+//   use_skill  the skill menu (SkillMenu, TargetMenu's case 4), then the menu closes
+//   equip      the equipment menu's confirm (EquipmentMenu: DelItem, AddItem, ChangeEquipment,
+//              CalcReal, the model's change)
+//   discard    the discard menu's (ThrowItemMenu: DelItem)
+//   buy, sell  the merchant's (BuyMenu, SellMenu: the gold, AddItem / DelItem)
+// The host (port/host/ui_mods_menu.cpp) has checked the player's click and what it could from the
+// snapshot; everything is checked again here, against the game as it is now.
+#include "portability.h" // decomp headers use its macros in inline code
+#include "source/ccSaveData.h"
+#include "source/common.h"
+#include "source/gamectrl.h"
+#include "source/mother.h"
+#include "source/party.h"
+#include "source/sdmng.h"
+#include "source/calc.h"
+#include "source/menu.h"
+#include "source/player.h"
+#include "source/skill.h"
+#include "source/skilltbl.h"
+#include "source/sndlib.h"
+#include "source/spcchar.h"
+#include "source/useitem.h"
+#include "string.h"
+
+#include "../ps2/ui_state.h"
+
+void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
+ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kite's items
+int PC_ShopItems(int* out, int* kind);       // menu.cpp: the open shop's items
+#if __has_include("../net/online.h") // (the online branch: party places can be other players')
+int PC_NetMemberSlot(int i); // port/game/net_members.cpp
+#define IMOQ_UI_NET_MEMBERS 1
+#endif
+
+namespace {
+
+bool personal_open(int t)
+{
+    return (t >= 0 && t <= 2) || (t >= 4 && t <= 11) || t == 63 || t == 64 || t == 87;
+}
+
+bool shop_open(int t)
+{
+    return t == 24 || t == 51 || t == 52;
+}
+
+const char* fail(imoq_ui_action* a, const char* why)
+{
+    a->ok = 0;
+    strncpy(a->reason, why, sizeof a->reason - 1);
+    a->reason[sizeof a->reason - 1] = 0;
+    return why;
+}
+
+// The party member with that key (0: Kite), and its slot, or 0.
+ccChar* member(unsigned key, int* slot)
+{
+    for (int i = 0; i < 3; i++) {
+        ccChar* c = ccPartyManager.memberChar[i];
+        if (c && (key ? imoq_ui_key(c) == key : i == 0)) {
+            *slot = i;
+            return c;
+        }
+    }
+    return 0;
+}
+
+// A character with that key the game knows now: the party, or one in its target list.
+ccChar* character(unsigned key)
+{
+    int slot;
+    if (ccChar* c = member(key, &slot)) {
+        return c;
+    }
+    for (ccChar* c = cmndSortRoot; c; c = c->cmndSort) {
+        if (imoq_ui_key(c) == key) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+bool in_party(ccChar* c)
+{
+    for (int i = 0; i < 3; i++) {
+        if (c && ccPartyManager.memberChar[i] == c) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool drain_skill(int sid)
+{
+    return sid == 2 || sid == 3 || sid == 4 || sid == 5;
+}
+
+// Whether the target menu would list tp for skill sid (TargetMenu's case 1), or for the item (ca,
+// id) with its own lists (13/0: objects near Kite; recovery 18 and up: the living party).
+bool target_listed(ccChar* tp, int sid, int ca, int id)
+{
+    if (!tp || !tp->base) {
+        return false;
+    }
+    if (ca == 13 && id == 0) {
+        float pos[4] = { tp->pos[0], tp->pos[1], tp->pos[2], tp->pos[3] };
+        return ccCheckTarget(tp) && tp->cmndDist <= 7000.0f && (tp->base->type & 0x28000) && ccCheckCameraDeg(pos, 0x1400);
+    }
+    if (ca == 10 && id >= 18) {
+        return in_party(tp) && tp->condition.dead == 0;
+    }
+    if (sid < 0) {
+        return false;
+    }
+    ccSkillParam* spm = ccGetSkillParam(sid);
+    if (in_party(tp)) {
+        if (!(spm->targetType & 3)) {
+            return false;
+        }
+        return sid == 180 ? (tp->condition.dead != 0 && tp->condition.dead != 5) : tp->condition.dead == 0;
+    }
+    float pos[4] = { tp->pos[0], tp->pos[1], tp->pos[2], tp->pos[3] };
+    return ccCheckTarget(tp) && tp->cmndDist <= spm->triggerRange + tp->base->width && (spm->targetType & tp->base->type) && !(tp->base->type & 3)
+        && tp->condition.dead == 0 && ccCheckCameraDeg(pos, 0x1400);
+}
+
+// The menu would list the item (ca, id): Kite has it (the item, discard and sell lists: not key items).
+int have(int ca, int id)
+{
+    return ca >= 0 && ca <= 14 && id >= 0 ? saveData->GetItemNum(0, ca, id) : 0;
+}
+
+// Kite's skill or item on tp (the target menu's confirm), then the menu closes as it does.
+void request_on(ccChar* tp, int sid, int code, bool item)
+{
+    if (tp != plw.pw && in_party(tp) && !ccCheckTarget(tp)) {
+        ccEntryCmnd(tp); // (Kite drops a skill whose target isn't listed: player.cpp)
+    }
+    if (item) {
+        ccUseItemRequest(PC_CoopItemUser(plw.pw), tp, code, 0);
+    }
+    else {
+        ccSkillRequest(plw.pw, tp, sid);
+    }
+    ccMenu->CloseMenu();
+}
+
+void use_item(imoq_ui_action* a)
+{
+    int ca = a->category, id = a->id;
+    if (ca == 15 || have(ca, id) <= 0) { // (key items: their own menu, with their own uses)
+        fail(a, "none left");
+        return;
+    }
+    int useful = ccCheckItemUseful(ca, id);
+    if (!useful) {
+        fail(a, "can't use");
+        return;
+    }
+    if (game->area == 0 && ca != 12) {
+        fail(a, "not in town");
+        return;
+    }
+    int code = (ca << 16) | (id & 0xFFFF);
+    if (useful == 2) {
+        if (ca == 13 && id == 1) { // (Sprite Ocarina: its own question first)
+            fail(a, "not available");
+            return;
+        }
+        if (a->target && a->target != imoq_ui_key(ccPartyManager.memberChar[0])) { // (the party's keys: memberChar's)
+            fail(a, "only on Kite");
+            return;
+        }
+        saveData->DelItem(0, ca, id, 1);
+        ccUseItemRequest(plw.pw, plw.pw, code, 0); // (UseItemSelf)
+        ccMenu->CloseMenu();
+        a->ok = 1;
+        return;
+    }
+    ccItemParam* ip = ccGetItemParam(code);
+    ccChar* tp = a->target ? character(a->target) : plw.pw;
+    if (!ip || !target_listed(tp, ip->skillID, ca, id)) {
+        fail(a, "no target");
+        return;
+    }
+    saveData->DelItem(0, ca, id, 1);
+    request_on(tp, ip->skillID, code, true);
+    a->ok = 1;
+}
+
+void use_skill(imoq_ui_action* a)
+{
+    int sid = a->id;
+    bool known = false;
+    for (int i = 0; i < 20; i++) {
+        known = known || (sid >= 2 && saveData->skillList[0][i] == sid);
+    }
+    if (!known) {
+        fail(a, "no such skill");
+        return;
+    }
+    if (!game->area) {
+        fail(a, "not in town");
+        return;
+    }
+    if (ccGetSkillParam(sid)->cost > plw.pw->GetSP()) {
+        fail(a, "not enough SP");
+        return;
+    }
+    if (drain_skill(sid)) { // (Data Drain: its own scene, from its own menu)
+        fail(a, "not available");
+        return;
+    }
+    ccChar* tp = a->target ? character(a->target) : plw.pw;
+    if (!target_listed(tp, sid, -1, -1)) {
+        fail(a, "no target");
+        return;
+    }
+    request_on(tp, sid, 0, false);
+    a->ok = 1;
+}
+
+void equip(imoq_ui_action* a)
+{
+    int slot;
+    ccChar* c = member(a->who, &slot);
+    int spcNum = c ? ccPartyManager.memberID[slot] : -1;
+    if (spcNum < 0 || spcNum >= 18) {
+        fail(a, "not in the party");
+        return;
+    }
+#ifdef IMOQ_UI_NET_MEMBERS
+    if (PC_NetMemberSlot(slot)) { // (the menus list only the cast's members: menu.cpp)
+        fail(a, "another player's");
+        return;
+    }
+#endif
+    // The class's weapon category and the level of equipment it may wear (EquipmentMenu).
+    static const int kLevel[6] = { 2, 3, 3, 3, 2, 1 };
+    int job = saveData->GetSpcParam(spcNum)->job;
+    int ca = a->category, id = a->id;
+    if (job < 0 || job > 5 || !((ca == job) || (ca >= 6 && ca <= 9)) || id < 0) {
+        fail(a, "can't equip");
+        return;
+    }
+    int old = saveData->GetEquipmentNum(spcNum, ca);
+    if (id == old) {
+        fail(a, "already equipped");
+        return;
+    }
+    if (saveData->GetItemNum(spcNum, ca, id) <= 0) {
+        fail(a, "none left");
+        return;
+    }
+    if (ccGetEquipParam(ca, id)->level > kLevel[job]) {
+        fail(a, "can't equip");
+        return;
+    }
+    if (saveData->GetItemNum(spcNum, ca, old) >= 99
+        || (saveData->GetItemSlot(spcNum) < 0 && saveData->GetItemNum(spcNum, ca, old) <= 0 && saveData->GetItemNum(spcNum, ca, id) >= 2)) {
+        fail(a, "full");
+        return;
+    }
+    int ln = ccSpcManager.CheckSpc(spcNum);
+    ccSeOn(18);
+    saveData->DelItem(spcNum, ca, id, 1);
+    saveData->AddItem(spcNum, ca, old, 1);
+    saveData->ChangeEquipment(spcNum, ca, id);
+    ccSpcManager.GetCharPtr(ln)->CalcReal(1);
+    PC_UiEquipShow(ca, ln, id);
+    a->ok = 1;
+}
+
+void discard(imoq_ui_action* a)
+{
+    int n = have(a->category, a->id);
+    if (a->count < 1 || a->category == 15 || n < a->count) {
+        fail(a, n <= 0 ? "none left" : "not that many");
+        return;
+    }
+    saveData->DelItem(0, a->category, a->id, a->count);
+    a->ok = 1;
+}
+
+void buy(imoq_ui_action* a)
+{
+    int code = (a->category << 16) | (a->id & 0xFFFF);
+    int list[24], kind = 0;
+    int n = PC_ShopItems(list, &kind);
+    bool sold = false;
+    for (int i = 0; i < n; i++) {
+        sold = sold || list[i] == code;
+    }
+    if (!sold || a->count < 1) {
+        fail(a, "not sold here");
+        return;
+    }
+    int has = saveData->GetItemNum(0, a->category, a->id);
+    long long price = (long long)a->count * ccGetItemPrice(a->category, a->id);
+    if (has + a->count > 99 || (saveData->GetItemSlot(0) < 0 && has <= 0)) {
+        fail(a, "full");
+        return;
+    }
+    if (plw.pw->base->gold < price) {
+        fail(a, "not enough gold");
+        return;
+    }
+    plw.pw->base->gold = (int)(plw.pw->base->gold - price); // (SetGold: never above the cap here)
+    saveData->AddItem(0, a->category, a->id, a->count);
+    ccSeOn(18);
+    a->ok = 1;
+}
+
+void sell(imoq_ui_action* a)
+{
+    int n = have(a->category, a->id);
+    if (a->count < 1 || a->category == 15 || n < a->count) {
+        fail(a, n <= 0 ? "none left" : "not that many");
+        return;
+    }
+    long long gold = plw.pw->base->gold + (long long)a->count * (ccGetItemPrice(a->category, a->id) / 2);
+    plw.pw->base->gold = gold > 9999999 ? 9999999 : (int)gold; // (SetGold)
+    saveData->DelItem(0, a->category, a->id, a->count);
+    ccSeOn(18);
+    a->ok = 1;
+}
+
+} // namespace
+
+void PC_UiActions()
+{
+    imoq_ui_action a;
+    while (imoq_ui_action_take(&a)) {
+        a.ok = 0;
+        a.reason[0] = 0;
+        int t = ccMenu ? ccMenu->CheckMenuType() : -1;
+        bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
+        if (!plw.pw || !plw.pw->base || !saveData || !game) {
+            fail(&a, "not now");
+        }
+        else if (shop ? !shop_open(t) : !personal_open(t)) {
+            fail(&a, "menu not open"); // (it closed since the click)
+        }
+        else {
+            switch (a.kind) {
+            case IMOQ_ACT_USE_ITEM:
+                use_item(&a);
+                break;
+            case IMOQ_ACT_USE_SKILL:
+                use_skill(&a);
+                break;
+            case IMOQ_ACT_EQUIP:
+                equip(&a);
+                break;
+            case IMOQ_ACT_DISCARD:
+                discard(&a);
+                break;
+            case IMOQ_ACT_BUY:
+                buy(&a);
+                break;
+            case IMOQ_ACT_SELL:
+                sell(&a);
+                break;
+            default:
+                fail(&a, "no such action");
+                break;
+            }
+        }
+        imoq_ui_action_done(&a);
+    }
+}
