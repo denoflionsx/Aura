@@ -8,3 +8,4 @@ pub mod json;
 pub mod project;
 pub mod refs;
 pub mod text;
+pub mod textkit;

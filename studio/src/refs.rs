@@ -57,7 +57,7 @@ pub struct Index {
 
 fn names(v: Option<&Value>, name: impl Fn(&Value) -> Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_arr)
-        .map(|a| a.iter().map(|r| name(r).and_then(Value::as_str).unwrap_or("").to_owned()).collect())
+        .map(|a| a.iter().map(|r| name(r).and_then(crate::editor::first_line).unwrap_or_default()).collect())
         .unwrap_or_default()
 }
 

@@ -35,7 +35,7 @@ fn shot(h: &mut Harness<'_, Studio>, name: &str) {
 fn screens() {
     let Some(base) = base() else { return };
     let m = scratch("mod-screens");
-    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses")] {
+    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses"), ("evmsg", "evMsgM101", "dialogue"), ("bbsmsg", "bbsMsgTbl", "board")] {
         let text = Text::load(&base, &m).unwrap();
         let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
         if !has_cjk() {
@@ -43,7 +43,7 @@ fn screens() {
         }
         let mut h = b.build_eframe(|cc| {
             imoq_studio::fonts::install(&cc.egui_ctx);
-            Studio::with_text(text, Some((unit, table)))
+            Studio::with_tree(text, Some((unit, table)), Some(&base))
         });
         h.run();
         shot(&mut h, name);
@@ -114,4 +114,31 @@ fn references_round_trip() {
         }
     });
     assert!(n > 3000, "{n} references");
+}
+
+#[test]
+fn games_own_text_has_no_problems() {
+    // The checks must not flag the game's own text.
+    let Some(base) = base() else { return };
+    let t = Text::load(&base, &scratch("mod-text")).unwrap();
+    let mut bad = Vec::new();
+    let mut n = 0;
+    fn walk(v: &Value, f: &mut dyn FnMut(&str)) {
+        match v {
+            Value::Str(s) => f(s),
+            Value::Arr(a) => a.iter().for_each(|x| walk(x, f)),
+            Value::Obj(m) => m.iter().for_each(|(_, x)| walk(x, f)),
+            _ => {}
+        }
+    }
+    for (name, u) in &t.units {
+        walk(&u.base, &mut |s| {
+            n += 1;
+            let p = imoq_studio::textkit::problems(s);
+            if !p.is_empty() && bad.len() < 10 {
+                bad.push(format!("{name}: {s:?}: {p:?}"));
+            }
+        });
+    }
+    assert!(bad.is_empty(), "{n} strings; flagged: {bad:#?}");
 }

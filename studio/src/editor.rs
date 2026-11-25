@@ -14,6 +14,30 @@ pub const CHANGED: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x50);
 pub struct Cx<'a> {
     pub refs: &'a Index,
     pub unit: &'a str,
+    /// The game's font (previews and widths), when the base tree has it.
+    pub font: &'a std::cell::RefCell<Option<crate::textkit::GameFont>>,
+    /// The widest line the game uses in each text field of this table (by the field's key).
+    pub limits: &'a std::collections::HashMap<String, f32>,
+}
+
+/// The widest line of each text field in a table (by the key holding it; "" for a list's own).
+pub fn text_limits(table: &Value, font: &crate::textkit::GameFont) -> std::collections::HashMap<String, f32> {
+    fn walk(v: &Value, key: &str, font: &crate::textkit::GameFont, out: &mut std::collections::HashMap<String, f32>) {
+        if let Some(lines) = text_lines(v) {
+            let w = lines.iter().map(|l| font.width(l)).fold(0.0, f32::max);
+            let e = out.entry(key.to_owned()).or_insert(0.0);
+            *e = e.max(w);
+            return;
+        }
+        match v {
+            Value::Arr(a) => a.iter().for_each(|x| walk(x, key, font, out)),
+            Value::Obj(m) => m.iter().for_each(|(k, x)| walk(x, k, font, out)),
+            _ => {}
+        }
+    }
+    let mut out = std::collections::HashMap::new();
+    walk(table, "", font, &mut out);
+    out
 }
 
 /// What a table's editor keeps between frames.
@@ -23,13 +47,18 @@ pub struct TableState {
     pub filter: String,
 }
 
+/// A text value's first line (names are sometimes kept as `{lines, pad}`).
+pub fn first_line(v: &Value) -> Option<String> {
+    text_lines(v).and_then(|l| l.into_iter().next())
+}
+
 /// A record's name for the list: its name, title or word, else its number.
 pub fn record_label(v: &Value, i: usize) -> String {
     let named = |v: &Value| -> Option<String> {
         for k in ["name", "title", "word", "from", "transname"] {
-            if let Some(s) = v.get(k).and_then(Value::as_str) {
+            if let Some(s) = v.get(k).and_then(first_line) {
                 if !s.is_empty() {
-                    return Some(s.to_owned());
+                    return Some(s);
                 }
             }
         }
@@ -82,6 +111,9 @@ fn is_records(v: &Value) -> bool {
 
 /// A table's editor. Returns true when something changed.
 pub fn table(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState, cx: Cx) -> bool {
+    if is_dialogue(cur) {
+        return script(ui, cur, base, cx);
+    }
     if is_records(cur) {
         return records(ui, cur, base, st, cx);
     }
@@ -261,6 +293,10 @@ fn widget(ui: &mut Ui, v: &mut Value, base: Option<&Value>, key: Option<&str>, l
     }
     let modified = base.is_some_and(|b| b != v);
     let mut changed = false;
+    if let Some(lines) = text_lines(v) {
+        return text_field(ui, v, base, key, label, cx, lines);
+    }
+    #[allow(unreachable_code)]
     if let Some(lines) = text_lines(v) {
         let mut t = lines.join("\n");
         let rows = lines.len().max(1);
@@ -505,4 +541,111 @@ fn flags(ui: &mut Ui, bits: &mut i64, names: &[(i64, &str)]) -> bool {
         }
     });
     *bits != before
+}
+
+// ---------------------------------------------------------------- text
+
+/// A text field: its lines, what's wrong with them in words, and (for more than a name) a
+/// preview in the game's font, marked at the widest line the game uses for this field.
+fn text_field(ui: &mut Ui, v: &mut Value, base: Option<&Value>, key: Option<&str>, label: egui::Id, cx: Cx, lines: Vec<String>) -> bool {
+    let modified = base.is_some_and(|b| b != v);
+    let mut t = lines.join("\n");
+    let rows = lines.len().max(1);
+    let multi = rows > 1 || t.len() > 40;
+    let mut changed = false;
+    ui.vertical(|ui| {
+        let r = if multi {
+            let h = rows.max(2) as f32 * 18.0 + 8.0;
+            ui.add_sized([440.0, h], egui::TextEdit::multiline(&mut t).font(egui::TextStyle::Monospace))
+        } else {
+            ui.add_sized([320.0, 20.0], egui::TextEdit::singleline(&mut t))
+        }
+        .labelled_by(label);
+        if r.changed() {
+            set_text_lines(v, t.split('\n').map(str::to_owned).collect());
+            changed = true;
+        }
+        if modified {
+            r.on_hover_text(format!("Changed. The original: {}", display(base.unwrap())));
+        }
+        let lines = text_lines(v).unwrap_or_default();
+        for p in lines.iter().flat_map(|l| crate::textkit::problems(l)) {
+            ui.colored_label(Color32::from_rgb(0xff, 0x80, 0x70), p);
+        }
+        let mut font = cx.font.borrow_mut();
+        if let Some(font) = font.as_mut() {
+            let limit = cx.limits.get(key.unwrap_or("")).copied().filter(|l| *l > 0.0);
+            if let Some(l) = limit {
+                for (i, line) in lines.iter().enumerate() {
+                    if font.width(line) > l + 0.5 {
+                        ui.colored_label(CHANGED, format!("Line {} is wider than any the game uses here: it may not fit.", i + 1));
+                    }
+                }
+            }
+            if multi || lines.iter().any(|l| l.contains('#') || l.contains('%')) {
+                font.preview(ui, &lines, limit);
+            }
+        }
+    });
+    changed
+}
+
+/// Dialogue: a list of messages, each a speaker (or none) and the lines of its box.
+fn is_dialogue(v: &Value) -> bool {
+    matches!(v, Value::Arr(a) if !a.is_empty() && a.iter().all(|x| matches!(x, Value::Obj(_)) && x.get("lines").is_some() && x.get("name").is_some()))
+}
+
+/// A dialogue table as a script: each message's speaker and box, in order.
+fn script(ui: &mut Ui, cur: &mut Value, base: &Value, cx: Cx) -> bool {
+    let Value::Arr(msgs) = cur else { return false };
+    let mut changed = false;
+    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.weak("The conversation in order: who speaks, and their message box. #0 is the player character's name.");
+        ui.add_space(6.0);
+        for (i, m) in msgs.iter_mut().enumerate() {
+            let b = base.as_arr().and_then(|b| b.get(i));
+            ui.push_id(i, |ui| {
+                let modified = b.is_some_and(|b| b != m);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let n = ui.label(RichText::new(format!("{}.", i + 1)).strong().color(if modified { CHANGED } else { ui.visuals().text_color() }));
+                        let l = ui.label("Speaker");
+                        if let Some(name) = m.get_mut("name") {
+                            match name {
+                                Value::Str(s) => {
+                                    changed |= ui.add_sized([180.0, 20.0], egui::TextEdit::singleline(s)).labelled_by(l.id).changed();
+                                    if ui.small_button("No speaker").on_hover_text("A message without a name (narration)").clicked() {
+                                        *name = Value::Null;
+                                        changed = true;
+                                    }
+                                }
+                                _ => {
+                                    ui.label(RichText::new("(narration)").weak());
+                                    if ui.small_button("Add a speaker").labelled_by(l.id).clicked() {
+                                        *name = Value::Str("#0".into());
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(Value::Int(mode)) = m.get_mut("mode") {
+                            let ml = ui.label("Box").on_hover_text("How the message box looks (the game's number for it).");
+                            changed |= ui.add(egui::DragValue::new(mode).range(0..=15)).labelled_by(ml.id).changed();
+                        }
+                        if modified && ui.small_button("Undo").clicked() {
+                            *m = b.unwrap().clone();
+                            changed = true;
+                        }
+                        let _ = n;
+                    });
+                    let lb = b.and_then(|b| b.get("lines"));
+                    if let Some(lines) = m.get_mut("lines") {
+                        let l = ui.label(RichText::new("Message").weak());
+                        changed |= text_field(ui, lines, lb, Some("lines"), l.id, cx, text_lines(lines).unwrap_or_default());
+                    }
+                });
+            });
+        }
+    });
+    changed
 }

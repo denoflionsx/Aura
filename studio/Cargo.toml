@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 eframe = "0.37"
 egui = "0.37"
+png = "0.17"
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [dev-dependencies]

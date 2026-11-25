@@ -25,6 +25,10 @@ pub struct Studio {
     nav_filter: String,
     confirm_leave: bool,
     refs: crate::refs::Index,
+    font: std::cell::RefCell<Option<crate::textkit::GameFont>>,
+    limits: HashMap<(String, String), HashMap<String, f32>>,
+    /// Each table's text in lower case, for finding a line (made when first searched).
+    search: HashMap<(String, String), String>,
 }
 
 impl Studio {
@@ -44,6 +48,9 @@ impl Studio {
             nav_filter: String::new(),
             confirm_leave: false,
             refs: Default::default(),
+            font: Default::default(),
+            limits: HashMap::new(),
+            search: HashMap::new(),
         };
         if s.ready() && std::env::var_os("IMOQ_STUDIO_SETUP").is_none() {
             s.open();
@@ -54,7 +61,13 @@ impl Studio {
     /// A studio opened on a base tree and a mod folder directly (tests).
     #[allow(dead_code)]
     pub fn with_text(text: Text, selected: Option<(&str, &str)>) -> Studio {
+        Studio::with_tree(text, selected, None)
+    }
+
+    /// As with_text, with the base tree's folder (the game's font).
+    pub fn with_tree(text: Text, selected: Option<(&str, &str)>, base: Option<&std::path::Path>) -> Studio {
         let mut s = Studio::new(Settings::default());
+        *s.font.borrow_mut() = base.and_then(crate::textkit::GameFont::load);
         s.refs = crate::refs::Index::build(&text);
         s.text = Some(text);
         s.settings.mod_name = Some("test".into());
@@ -79,6 +92,7 @@ impl Studio {
         match Text::load(&project::base_dir(&g), &m) {
             Ok(t) => {
                 self.refs = crate::refs::Index::build(&t);
+                *self.font.borrow_mut() = crate::textkit::GameFont::load(&project::base_dir(&g));
                 self.text = Some(t);
                 self.error = None;
                 self.status = format!("Editing {}", self.settings.mod_name.as_deref().unwrap_or(""));
@@ -261,9 +275,19 @@ impl Studio {
     fn nav(&mut self, ui: &mut egui::Ui) {
         egui::Panel::left("nav").default_size(260.0).show(ui, |ui| {
             let l = ui.label("Find");
-            ui.add(egui::TextEdit::singleline(&mut self.nav_filter).hint_text("A table's name")).labelled_by(l.id);
+            ui.add(egui::TextEdit::singleline(&mut self.nav_filter).hint_text("A table, or words in it")).labelled_by(l.id);
             let Some(text) = &self.text else { return };
             let f = self.nav_filter.to_lowercase();
+            if f.chars().count() >= 3 {
+                for (unit, u) in &text.units {
+                    if let crate::json::Value::Obj(m) = &u.cur {
+                        for (k, v) in m {
+                            self.search.entry((unit.clone(), k.clone())).or_insert_with(|| crate::json::dump(v).to_lowercase());
+                        }
+                    }
+                }
+            }
+            let search = &self.search;
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 let others = catalog::other_units(text.units.keys());
                 let mut sections: Vec<(String, Vec<(String, String)>)> = catalog::SECTIONS
@@ -280,10 +304,11 @@ impl Studio {
                         let crate::json::Value::Obj(tables) = &u.cur else {
                             continue;
                         };
+                        let in_text = |k: &String| f.chars().count() >= 3 && search.get(&(unit.clone(), k.clone())).is_some_and(|t| t.contains(&f));
                         let matching: Vec<&String> = tables
                             .iter()
                             .map(|(k, _)| k)
-                            .filter(|k| f.is_empty() || catalog::table_title(k).to_lowercase().contains(&f) || k.to_lowercase().contains(&f) || utitle.to_lowercase().contains(&f))
+                            .filter(|k| f.is_empty() || catalog::table_title(k).to_lowercase().contains(&f) || k.to_lowercase().contains(&f) || utitle.to_lowercase().contains(&f) || in_text(k))
                             .collect();
                         if matching.is_empty() {
                             continue;
@@ -327,10 +352,16 @@ impl Studio {
             });
             ui.separator();
             let st = self.tables.entry((unit.clone(), table.clone())).or_default();
-            let cx = editor::Cx { refs: &self.refs, unit: &unit };
+            let limits = self.limits.entry((unit.clone(), table.clone())).or_insert_with(|| {
+                self.font.borrow().as_ref().map(|f| editor::text_limits(&base, f)).unwrap_or_default()
+            });
+            let cx = editor::Cx { refs: &self.refs, unit: &unit, font: &self.font, limits };
             let mut changed = false;
             if let Some(cur) = u.cur.get_mut(&table) {
                 changed = editor::table(ui, cur, &base, st, cx);
+            }
+            if changed {
+                self.search.remove(&(unit.clone(), table.clone()));
             }
             if changed && (unit == "itemtbl" || unit == "equiptbl" || unit == "skilltbl" || unit == "enemytbl") {
                 self.refs = crate::refs::Index::build(text); // (names shown elsewhere follow)
