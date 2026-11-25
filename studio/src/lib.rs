@@ -6,4 +6,5 @@ pub mod editor;
 pub mod fonts;
 pub mod json;
 pub mod project;
+pub mod refs;
 pub mod text;

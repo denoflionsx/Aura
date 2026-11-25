@@ -24,6 +24,7 @@ pub struct Studio {
     tables: HashMap<(String, String), TableState>,
     nav_filter: String,
     confirm_leave: bool,
+    refs: crate::refs::Index,
 }
 
 impl Studio {
@@ -42,6 +43,7 @@ impl Studio {
             tables: HashMap::new(),
             nav_filter: String::new(),
             confirm_leave: false,
+            refs: Default::default(),
         };
         if s.ready() && std::env::var_os("IMOQ_STUDIO_SETUP").is_none() {
             s.open();
@@ -53,6 +55,7 @@ impl Studio {
     #[allow(dead_code)]
     pub fn with_text(text: Text, selected: Option<(&str, &str)>) -> Studio {
         let mut s = Studio::new(Settings::default());
+        s.refs = crate::refs::Index::build(&text);
         s.text = Some(text);
         s.settings.mod_name = Some("test".into());
         s.selected = selected.map(|(u, t)| (u.to_owned(), t.to_owned()));
@@ -75,6 +78,7 @@ impl Studio {
         let (Some(g), Some(m)) = (self.game_dir(), self.mod_dir()) else { return };
         match Text::load(&project::base_dir(&g), &m) {
             Ok(t) => {
+                self.refs = crate::refs::Index::build(&t);
                 self.text = Some(t);
                 self.error = None;
                 self.status = format!("Editing {}", self.settings.mod_name.as_deref().unwrap_or(""));
@@ -323,8 +327,13 @@ impl Studio {
             });
             ui.separator();
             let st = self.tables.entry((unit.clone(), table.clone())).or_default();
+            let cx = editor::Cx { refs: &self.refs, unit: &unit };
+            let mut changed = false;
             if let Some(cur) = u.cur.get_mut(&table) {
-                editor::table(ui, cur, &base, st);
+                changed = editor::table(ui, cur, &base, st, cx);
+            }
+            if changed && (unit == "itemtbl" || unit == "equiptbl" || unit == "skilltbl" || unit == "enemytbl") {
+                self.refs = crate::refs::Index::build(text); // (names shown elsewhere follow)
             }
         });
     }

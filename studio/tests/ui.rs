@@ -35,7 +35,7 @@ fn shot(h: &mut Harness<'_, Studio>, name: &str) {
 fn screens() {
     let Some(base) = base() else { return };
     let m = scratch("mod-screens");
-    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop")] {
+    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses")] {
         let text = Text::load(&base, &m).unwrap();
         let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
         if !has_cjk() {
@@ -82,4 +82,36 @@ fn saving() {
     u.cur = u.base.clone();
     t.save(&m).unwrap();
     assert!(!m.join("TEXT/itemtbl.json").exists());
+}
+
+#[test]
+fn references_round_trip() {
+    // Every item and enemy reference in the data parses, and writes back as it was.
+    let Some(base) = base() else { return };
+    let t = Text::load(&base, &scratch("mod-refs")).unwrap();
+    let idx = imoq_studio::refs::Index::build(&t);
+    let mut n = 0;
+    fn walk(v: &Value, f: &mut dyn FnMut(&str)) {
+        match v {
+            Value::Str(s) => f(s),
+            Value::Arr(a) => a.iter().for_each(|x| walk(x, f)),
+            Value::Obj(m) => m.iter().for_each(|(_, x)| walk(x, f)),
+            _ => {}
+        }
+    }
+    for unit in imoq_studio::refs::ITEM_UNITS {
+        walk(&t.units[*unit].base, &mut |s| {
+            if let Some(r) = imoq_studio::refs::ItemRef::parse(s) {
+                assert_eq!(r.write_keeping(&idx, imoq_studio::refs::name_in(s)), s, "in {unit}");
+                n += 1;
+            }
+        });
+    }
+    walk(&t.units["enelist"].base, &mut |s| {
+        if let Some(e) = imoq_studio::refs::parse_enemy(s) {
+            assert_eq!(imoq_studio::refs::write_enemy(e, &idx), s);
+            n += 1;
+        }
+    });
+    assert!(n > 3000, "{n} references");
 }

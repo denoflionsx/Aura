@@ -4,9 +4,17 @@
 
 use crate::catalog;
 use crate::json::{Key, Value};
+use crate::refs::{self, Index, ItemRef};
 use egui::{Color32, RichText, Ui};
 
 pub const CHANGED: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x50);
+
+/// What the editor knows of where it is: names for references, and the unit being edited.
+#[derive(Clone, Copy)]
+pub struct Cx<'a> {
+    pub refs: &'a Index,
+    pub unit: &'a str,
+}
 
 /// What a table's editor keeps between frames.
 #[derive(Default)]
@@ -73,18 +81,18 @@ fn is_records(v: &Value) -> bool {
 }
 
 /// A table's editor. Returns true when something changed.
-pub fn table(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState) -> bool {
+pub fn table(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState, cx: Cx) -> bool {
     if is_records(cur) {
-        return records(ui, cur, base, st);
+        return records(ui, cur, base, st, cx);
     }
     let mut changed = false;
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        changed = value_form(ui, None, cur, Some(base), 0);
+        changed = value_form(ui, None, cur, Some(base), 0, cx);
     });
     changed
 }
 
-fn records(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState) -> bool {
+fn records(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState, cx: Cx) -> bool {
     let Value::Arr(rows) = cur else { return false };
     let base_rows = base.as_arr();
     st.row = st.row.min(rows.len().saturating_sub(1));
@@ -127,7 +135,7 @@ fn records(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState) -> b
                     if matches!(row, Value::Null) {
                         ui.label(RichText::new("An empty slot.").italics());
                     } else {
-                        changed |= value_form(ui, None, row, base_row, 0);
+                        changed |= value_form(ui, None, row, base_row, 0, cx);
                     }
                 });
             }
@@ -137,7 +145,7 @@ fn records(ui: &mut Ui, cur: &mut Value, base: &Value, st: &mut TableState) -> b
 }
 
 /// A value's form: objects as labelled fields (nested ones in sections), lists as rows.
-fn value_form(ui: &mut Ui, key: Option<&str>, v: &mut Value, base: Option<&Value>, depth: usize) -> bool {
+fn value_form(ui: &mut Ui, key: Option<&str>, v: &mut Value, base: Option<&Value>, depth: usize, cx: Cx) -> bool {
     let mut changed = false;
     match v {
         Value::Obj(m) if !is_text(&Value::Obj(m.clone())) => {
@@ -147,7 +155,7 @@ fn value_form(ui: &mut Ui, key: Option<&str>, v: &mut Value, base: Option<&Value
                     if x.is_container() && !is_text(x) && !is_scalar_list(x) {
                         continue; // (sections after the grid)
                     }
-                    changed |= field_row(ui, k, x, b);
+                    changed |= field_row(ui, k, x, b, cx);
                     ui.end_row();
                 }
             });
@@ -160,7 +168,7 @@ fn value_form(ui: &mut Ui, key: Option<&str>, v: &mut Value, base: Option<&Value
                 let modified = b.is_some_and(|b| b != x);
                 let title = if modified { RichText::new(format!("{label}  *")).color(CHANGED) } else { RichText::new(label).strong() };
                 egui::CollapsingHeader::new(title).id_salt(k.as_str()).default_open(depth < 1).show(ui, |ui| {
-                    changed |= value_form(ui, Some(k), x, b, depth + 1);
+                    changed |= value_form(ui, Some(k), x, b, depth + 1, cx);
                 });
             }
         }
@@ -171,12 +179,12 @@ fn value_form(ui: &mut Ui, key: Option<&str>, v: &mut Value, base: Option<&Value
                     if x.is_container() && !is_text(x) && !is_scalar_list(x) {
                         let label = format!("{} {}", key.map(|k| catalog::field(k).0).unwrap_or_default(), i + 1);
                         egui::CollapsingHeader::new(label.trim()).default_open(a_len_small(i)).show(ui, |ui| {
-                            changed |= value_form(ui, None, x, b, depth + 1);
+                            changed |= value_form(ui, key, x, b, depth + 1, cx);
                         });
                     } else {
                         ui.horizontal(|ui| {
                             let n = ui.label(RichText::new(format!("{} {}", key.map(|k| catalog::field(k).0).unwrap_or_default(), i + 1).trim().to_owned()).weak());
-                            changed |= widget(ui, x, b, None, n.id);
+                            changed |= widget(ui, x, b, key, n.id, cx);
                         });
                     }
                 });
@@ -184,7 +192,7 @@ fn value_form(ui: &mut Ui, key: Option<&str>, v: &mut Value, base: Option<&Value
         }
         _ => {
             let n = ui.label(RichText::new(key.map(|k| catalog::field(k).0).unwrap_or_else(|| "Value".into())).weak());
-            changed |= widget(ui, v, base, key, n.id);
+            changed |= widget(ui, v, base, key, n.id, cx);
         }
     }
     changed
@@ -199,7 +207,7 @@ fn is_scalar_list(v: &Value) -> bool {
 }
 
 /// A row of a form: the label (the game's name on hover), the widget, and a revert button.
-fn field_row(ui: &mut Ui, k: &str, x: &mut Value, base: Option<&Value>) -> bool {
+fn field_row(ui: &mut Ui, k: &str, x: &mut Value, base: Option<&Value>, cx: Cx) -> bool {
     let (label, help) = catalog::field(k);
     let modified = base.is_some_and(|b| b != x);
     let text = if modified { RichText::new(&label).color(CHANGED).strong() } else { RichText::new(&label) };
@@ -214,19 +222,19 @@ fn field_row(ui: &mut Ui, k: &str, x: &mut Value, base: Option<&Value>) -> bool 
     if let Some(why) = catalog::read_only(k) {
         ui.label(RichText::new(display(x)).weak()).on_hover_text(why);
     } else if is_scalar_list(x) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if let Value::Arr(a) = x {
                 for (i, y) in a.iter_mut().enumerate() {
-                    ui.push_id(i, |ui| changed |= widget(ui, y, None, None, label_id));
+                    ui.push_id(i, |ui| changed |= widget(ui, y, None, Some(k), label_id, cx));
                 }
             }
         });
     } else {
-        changed |= widget(ui, x, None, Some(k), label_id);
+        changed |= widget(ui, x, None, Some(k), label_id, cx);
     }
     match (modified, base) {
         (true, Some(b)) => {
-            if ui.small_button("↺").on_hover_text(format!("Put back the original: {}", display(b))).clicked() {
+            if ui.small_button("Undo").on_hover_text(format!("Put back the original: {}", display(b))).clicked() {
                 *x = b.clone();
                 changed = true;
             }
@@ -247,7 +255,10 @@ fn display(v: &Value) -> String {
 }
 
 /// The widget for one value.
-fn widget(ui: &mut Ui, v: &mut Value, base: Option<&Value>, key: Option<&str>, label: egui::Id) -> bool {
+fn widget(ui: &mut Ui, v: &mut Value, base: Option<&Value>, key: Option<&str>, label: egui::Id, cx: Cx) -> bool {
+    if let Some(changed) = reference(ui, v, key, label, cx) {
+        return changed;
+    }
     let modified = base.is_some_and(|b| b != v);
     let mut changed = false;
     if let Some(lines) = text_lines(v) {
@@ -307,4 +318,191 @@ pub fn path_text(path: &[Key]) -> String {
         })
         .collect::<Vec<_>>()
         .join(".")
+}
+
+// ---------------------------------------------------------------- references
+
+/// A value that refers to something else, edited by picking it by name: None when it isn't one.
+fn reference(ui: &mut Ui, v: &mut Value, key: Option<&str>, label: egui::Id, cx: Cx) -> Option<bool> {
+    let item_unit = refs::ITEM_UNITS.contains(&cx.unit);
+    match v {
+        Value::Int(id) if key == Some("skillID") => Some(skill_picker(ui, id, label, cx)),
+        Value::Int(code) if key == Some("item") && cx.unit == "bosstbl" => {
+            let mut r = ItemRef::from_packed(*code);
+            let changed = item_picker(ui, &mut r, label, cx, true, None);
+            if changed {
+                *code = r.map_or(-1, |r| r.packed());
+            }
+            Some(changed)
+        }
+        Value::Int(bits) => {
+            let names = refs::flag_names(key?, cx.unit)?;
+            Some(flags(ui, bits, names))
+        }
+        Value::Str(s) if item_unit => {
+            let r0 = ItemRef::parse(s)?;
+            let kept = refs::name_in(s);
+            let mut r = Some(r0);
+            let changed = item_picker(ui, &mut r, label, cx, true, kept.clone());
+            if changed {
+                *v = r.map_or(Value::Null, |r| Value::Str(r.write_keeping(cx.refs, (r.cat == r0.cat && r.idx == r0.idx).then_some(kept).flatten())));
+            }
+            Some(changed)
+        }
+        Value::Null if item_unit => {
+            let mut r = None;
+            let changed = item_picker(ui, &mut r, label, cx, true, None);
+            if changed {
+                *v = r.map_or(Value::Null, |r| Value::Str(r.write(cx.refs)));
+            }
+            Some(changed)
+        }
+        Value::Str(s) if cx.unit == "enelist" => {
+            let mut idx = refs::parse_enemy(s)?;
+            let changed = enemy_picker(ui, &mut idx, label, cx);
+            if changed {
+                *v = Value::Str(refs::write_enemy(idx, cx.refs));
+            }
+            Some(changed)
+        }
+        _ => None,
+    }
+}
+
+/// An item: its category, then the item by name (and a count where the list keeps one).
+fn item_picker(ui: &mut Ui, r: &mut Option<ItemRef>, label: egui::Id, cx: Cx, may_empty: bool, kept_name: Option<String>) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        let Some(cur) = r.as_mut() else {
+            ui.label(RichText::new("(empty)").weak());
+            if may_empty && ui.small_button("Put an item here").labelled_by(label).clicked() {
+                *r = Some(ItemRef { cat: 10, idx: 0, count: None });
+                changed = true;
+            }
+            return;
+        };
+        let before = *cur;
+        let cur_is = |c: usize, i: usize, j: usize| c == before.cat && i == j;
+        egui::ComboBox::from_id_salt(ui.scope_id().with("cat"))
+            .selected_text(refs::CATEGORIES[cur.cat].1)
+            .width(170.0)
+            .show_ui(ui, |ui| {
+                for (i, (_, name)) in refs::CATEGORIES.iter().enumerate() {
+                    if ui.selectable_label(cur.cat == i, *name).clicked() {
+                        cur.cat = i;
+                        cur.idx = 0;
+                    }
+                }
+            })
+            .response
+            .labelled_by(label);
+        let list = cx.refs.items.get(cur.cat).cloned().unwrap_or_default();
+        let kept = kept_name.clone();
+        let (cat0, idx0) = (before.cat, before.idx);
+        let name = |i: usize| {
+            list.get(i).filter(|n| !n.is_empty()).cloned().or_else(|| kept.clone().filter(|_| cur_is(cat0, idx0, i))).unwrap_or_else(|| format!("No. {i}"))
+        };
+        egui::ComboBox::from_id_salt(ui.scope_id().with("item"))
+            .selected_text(name(cur.idx))
+            .width(200.0)
+            .height(400.0)
+            .show_ui(ui, |ui| {
+                for i in 0..list.len().max(cur.idx + 1) {
+                    if ui.selectable_label(cur.idx == i, format!("{i:03}  {}", name(i))).clicked() {
+                        cur.idx = i;
+                    }
+                }
+            })
+            .response
+            .on_hover_text(format!("Code {}{:03}", refs::CATEGORIES[cur.cat].0, cur.idx));
+        if let Some(c) = cur.count.as_mut() {
+            ui.label("×");
+            ui.add(egui::DragValue::new(c).range(1..=99)).on_hover_text("How many");
+        }
+        changed = *cur != before;
+        if may_empty && ui.small_button("Remove").on_hover_text("Empty this slot").clicked() {
+            *r = None;
+            changed = true;
+        }
+    });
+    changed
+}
+
+/// A skill, by name (-1: none).
+fn skill_picker(ui: &mut Ui, id: &mut i64, label: egui::Id, cx: Cx) -> bool {
+    let before = *id;
+    egui::ComboBox::from_id_salt(ui.scope_id().with("skill"))
+        .selected_text(cx.refs.skill_name(*id))
+        .width(200.0)
+        .height(400.0)
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(*id < 0, "(none)").clicked() {
+                *id = -1;
+            }
+            let f = filter_box(ui, "skills");
+            for (i, n) in cx.refs.skills.iter().enumerate() {
+                if !f.is_empty() && !n.to_lowercase().contains(&f) {
+                    continue;
+                }
+                if ui.selectable_label(*id == i as i64, format!("{i:03}  {n}")).clicked() {
+                    *id = i as i64;
+                }
+            }
+        })
+        .response
+        .labelled_by(label)
+        .on_hover_text(format!("Skill number {}", *id));
+    *id != before
+}
+
+/// An enemy, by name.
+fn enemy_picker(ui: &mut Ui, idx: &mut usize, label: egui::Id, cx: Cx) -> bool {
+    let before = *idx;
+    let name = |i: usize| cx.refs.enemies.get(i).cloned().unwrap_or_else(|| format!("No. {i}"));
+    egui::ComboBox::from_id_salt(ui.scope_id().with("enemy"))
+        .selected_text(name(*idx))
+        .width(220.0)
+        .height(400.0)
+        .show_ui(ui, |ui| {
+            let f = filter_box(ui, "enemies");
+            for (i, n) in cx.refs.enemies.iter().enumerate() {
+                if !f.is_empty() && !n.to_lowercase().contains(&f) {
+                    continue;
+                }
+                if ui.selectable_label(*idx == i, format!("{i:03}  {n}")).clicked() {
+                    *idx = i;
+                }
+            }
+        })
+        .response
+        .labelled_by(label);
+    *idx != before
+}
+
+/// A search box at the top of a long list (its text kept by the list's id).
+fn filter_box(ui: &mut Ui, what: &str) -> String {
+    let id = ui.scope_id().with("filter");
+    let mut f: String = ui.data_mut(|d| d.get_temp::<String>(id).unwrap_or_default());
+    let l = ui.label(format!("Find {what}"));
+    ui.add(egui::TextEdit::singleline(&mut f).desired_width(180.0)).labelled_by(l.id);
+    ui.data_mut(|d| d.insert_temp(id, f.clone()));
+    f.to_lowercase()
+}
+
+/// Bits with names as checkboxes; bits without a name kept as they are.
+fn flags(ui: &mut Ui, bits: &mut i64, names: &[(i64, &str)]) -> bool {
+    let before = *bits;
+    ui.horizontal_wrapped(|ui| {
+        for (bit, name) in names {
+            let mut on = *bits & bit != 0;
+            if ui.checkbox(&mut on, *name).changed() {
+                *bits = if on { *bits | bit } else { *bits & !bit };
+            }
+        }
+        let known: i64 = names.iter().map(|(b, _)| b).fold(0, |a, b| a | b);
+        if *bits & !known != 0 {
+            ui.label(RichText::new(format!("+ other bits 0x{:X}", *bits & !known)).weak());
+        }
+    });
+    *bits != before
 }
