@@ -493,9 +493,18 @@ static ccMenuList menuList[std::size(menuElementData)];
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
 // port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
 // merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-24).
+int* PC_ShopList(); // port/game/net_presence.cpp
 int PC_ShopItems(int* out, int* kind)
 {
     int* il;
+    if (int* script = PC_ShopList()) { // (a server's script NPC's shop, as BuyMenu takes it)
+        *kind = 0;
+        int n = 0;
+        for (; n < 24 && script[n] != -1; n++) {
+            out[n] = script[n];
+        }
+        return n;
+    }
     if (menuList[24].index & 0x100) {
         il = equipShopItemListVol()[game->server];
         *kind = 1;
