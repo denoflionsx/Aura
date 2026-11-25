@@ -800,6 +800,7 @@ void ccSprite::MakePacketStr(char* str, int t)
                     p1[3] = 1.0f;
                     l->view->ApplyLayerScreenMatrix(i0, p0);
                     l->view->ApplyLayerScreenMatrix(i1, p1);
+                    PC_HIT_SPRITE(i0[0], i0[1], i1[0], i1[1]); // (where it lands, for the mouse: as the PS2 path notes it)
                     s->v01.ul128 = 0;
                     s->v01.ul32[0] = i0[0];
                     s->v01.ul32[1] = i0[1];
