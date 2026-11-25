@@ -56,8 +56,15 @@ const WORK: &str = ".update"; // in the game's folder, so its files move into pl
 fn kept(rel: &Path) -> bool {
     let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).unwrap_or_default();
     let name = rel.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    matches!(first.as_str(), "memcard" | "memcard-backup" | "mods" | "blender-export" | "base-build.tmp" | WORK)
-        || matches!(name.as_str(), "imoq.ini" | "altimit.ini" | "imoq_input.ini" | "imgui.ini" | "base.zip" | "base.zip.tmp" | "pgs_pipelines.bin" | VERSION_FILE)
+    // (and a dedicated server's: its scripts, what they keep, its instances' folders, the updater's
+    // own options; UI mods' settings, ui-settings/)
+    matches!(
+        first.as_str(),
+        "memcard" | "memcard-backup" | "mods" | "blender-export" | "base-build.tmp" | "ui-settings" | "server-content" | "server-data" | "instances" | WORK
+    ) || matches!(
+        name.as_str(),
+        "imoq.ini" | "altimit.ini" | "imoq_input.ini" | "imgui.ini" | "base.zip" | "base.zip.tmp" | "pgs_pipelines.bin" | "server-update.ini" | VERSION_FILE
+    )
         || name.ends_with(".log")
         || (name.starts_with("imoq_") && name.ends_with(".txt"))
 }
@@ -323,9 +330,42 @@ fn old_name(path: &Path) -> PathBuf {
 /// launcher) be renamed but not overwritten. Any failure puts the old files back. The files
 /// renamed aside go on the next start (cleanup).
 pub fn install(dir: &Path, archive: &Path, version: &str) -> Result<(), String> {
-    let game = dir.join(format!("imoq{EXE}"));
-    if in_use(&game) {
-        return Err("close the game first".into());
+    install_kind(dir, archive, version, Kind::Game)
+}
+
+/// Which package an update installs: the players' (the game and this launcher) or a dedicated
+/// server's (imoq_server, the lobby; the server updater, src/server_update.rs).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(dead_code)] // (Server: the server updater's only)
+pub enum Kind {
+    Game,
+    Server,
+}
+
+impl Kind {
+    // The executables that must not be running, and the files a package of this kind must hold.
+    fn running(self) -> &'static [&'static str] {
+        match self {
+            Kind::Game => &["imoq"],
+            Kind::Server => &["imoq_server", "imoq_lobby"],
+        }
+    }
+    fn required(self) -> &'static [&'static str] {
+        match self {
+            Kind::Game => &["imoq", "altimit"],
+            Kind::Server => &["imoq_server"],
+        }
+    }
+}
+
+pub fn install_kind(dir: &Path, archive: &Path, version: &str, kind: Kind) -> Result<(), String> {
+    for exe in kind.running() {
+        if in_use(&dir.join(format!("{exe}{EXE}"))) {
+            return Err(match kind {
+                Kind::Game => "close the game first".into(),
+                Kind::Server => format!("stop the server first ({exe}{EXE} is running)"),
+            });
+        }
     }
     let staging = work_dir(dir).join("new");
     let _ = fs::remove_dir_all(&staging);
@@ -336,14 +376,17 @@ pub fn install(dir: &Path, archive: &Path, version: &str) -> Result<(), String> 
     if !out.status.success() {
         return Err(format!("couldn't unpack the package: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
-    // The packages hold one folder, IMOQ-online-<version>-<platform>-x64.
+    // The packages hold one folder, IMOQ-online- (or IMOQ-server-) <version>-<platform>-x64.
     let mut root = staging.clone();
     let entries: Vec<_> = fs::read_dir(&staging).map_err(|e| e.to_string())?.flatten().collect();
     if entries.len() == 1 && entries[0].path().is_dir() {
         root = entries[0].path();
     }
-    if !root.join(format!("imoq{EXE}")).exists() || !root.join(format!("altimit{EXE}")).exists() {
-        return Err("the download isn't an IMOQ package".into());
+    if kind.required().iter().any(|f| !root.join(format!("{f}{EXE}")).exists()) {
+        return Err(match kind {
+            Kind::Game => "the download isn't an IMOQ package".into(),
+            Kind::Server => "the download isn't an IMOQ server package".into(),
+        });
     }
     // The package's own date, whatever the update file said.
     let package_built = fs::read_to_string(root.join(BUILT_FILE)).ok().and_then(|s| s.trim().parse().ok());

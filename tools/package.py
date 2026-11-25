@@ -60,6 +60,10 @@ A hub that runs a process per field or dungeon room players are in (recommended)
 A lobby server, which lists sessions and introduces players to them:
     {lobby} [--port N]          (UDP 47268)
 Scripts (Lua) go in server-content/; what the server writes goes in server-data/: back it up.
+
+Updating: stop the server (its instances and lobby too), then run
+    {updater}               (--check only says whether there's an update)
+It keeps your imoq.ini, server-content/, server-data/, instances/, base.zip, saves and logs.
 """
 
 
@@ -172,12 +176,12 @@ def package(platform, args, version, commit, built):
         subprocess.run(command, cwd=ROOT, check=True)
         subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
         subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
-        if not args.no_launcher:
-            subprocess.run(["sh", "tools/build_launcher.sh", platform], cwd=ROOT, check=True)
+        subprocess.run(["sh", "tools/build_launcher.sh", platform], cwd=ROOT, check=True)
         command = ["cmake", "--preset", preset, "-B", server_build, "-DIMOQ_HOST=headless", "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={switches}"]
         subprocess.run(command, cwd=ROOT, check=True)
         subprocess.run(["cmake", "--build", server_build, "--target", "imoq"], cwd=ROOT, check=True)
     server, = game_files(server_build, "imoq" + suffix, "headless")
+    updater = ROOT / "launcher/target" / target / "release" / ("imoq_server_update" + suffix)
     binaries = game_files(build, "imoq" + suffix)
     binaries.append(build / ("imoq_lobby" + suffix))
     if not args.no_launcher:
@@ -194,7 +198,7 @@ def package(platform, args, version, commit, built):
         symbols.mkdir(parents=True, exist_ok=True)
         shutil.copy2(server_build / "imoq.debug", symbols)
 
-    for binary in [*binaries, server]:
+    for binary in [*binaries, server, updater]:
         check_binary(binary, platform)
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp) / name
@@ -220,12 +224,14 @@ def package(platform, args, version, commit, built):
         (server_stage / "server-content/README.txt").write_text("Your server scripts (*.lua) go here. See server-admins.md.\n", encoding="utf-8")
         for item in ["imoq_server" + suffix, "imoq_lobby" + suffix, "server-admins.md", "imoq.ini.example", "version.txt", "built.txt"]:
             shutil.copy2(stage / item, server_stage)
+        shutil.copy2(updater, server_stage)
         shutil.copytree(stage / "licenses", server_stage / "licenses")
-        readme = SERVER_README.format(version=version, platform=platform, server="imoq_server" + suffix, lobby="imoq_lobby" + suffix)
+        readme = SERVER_README.format(version=version, platform=platform, server="imoq_server" + suffix, lobby="imoq_lobby" + suffix, updater=updater.name)
         (server_stage / "README.txt").write_text(readme, encoding="utf-8", newline="\r\n" if windows else "\n")
         archive = Path(shutil.make_archive(str(server_stage), "zip" if windows else "gztar", temp, server_name))
         server_dest = out / archive.name
         archive.replace(server_dest)
+        manifest(out, platform, server_dest, commit, built, "server-update.json")
         print(f"{server_dest} ({server_dest.stat().st_size // 1024} KiB)")
     manifest(out, platform, dest, commit, built)
     manifest(out, platform, dest, commit, built, "update.json")

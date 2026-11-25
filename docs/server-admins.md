@@ -8,6 +8,7 @@ Contents:
 
 - [Starting a server](#starting-a-server)
 - [Folders](#folders)
+- [Updating](#updating)
 - [The console](#the-console)
 - [Server-kept characters](#server-kept-characters)
 - [Scripting basics](#scripting-basics)
@@ -74,6 +75,8 @@ goes there, prefixed `[script]`.
 
 ```
 imoq_server(.exe)
+imoq_server_update(.exe)     the updater (see Updating)
+version.txt, built.txt       the installed build, for the updater
 base.zip                     the game data
 memcard/                     the server's own save (file 1)
 server-content/              your scripts (--content)
@@ -89,6 +92,30 @@ instances/<n>/               a hub's instances: their logs and save copies
 
 Back up `server-data/`. Deleting `characters/server-id` makes the server a new one to every
 player's game: their keys for it no longer match, and they all start again from their own saves.
+
+## Updating
+
+`imoq_server_update` (in the server package) installs the latest server package over its folder.
+Stop the server first, with its instances and any lobby run from that folder: it refuses while
+`imoq_server` or `imoq_lobby` is running.
+
+```
+imoq_server_update            install the latest server package, if there's a newer one
+imoq_server_update --check    only say whether there is one (exit code 10 when there is)
+```
+
+- It keeps what's yours: `imoq.ini`, `server-content/`, `server-data/`, `instances/`,
+  `server-update.ini`, `base.zip`, `memcard/`, the logs. Everything else is the package's.
+- It reads `server-update.json` (the server packages' update file, published beside them), from
+  `https://dothack.online/server-update.json` by default. Another source: `--url URL`, or
+  `update-url = URL` in `server-update.ini` beside it; a server whose certificate isn't a public
+  one: `--ca FILE` or `update-ca = FILE`.
+- It never installs an older build than the one there, and checks the download's size and
+  checksum against the update file.
+- It needs `curl` and `tar`, which Windows 10 (1803 and later) and every Linux distribution have.
+- Exit codes: 0 updated or up to date, 10 an update is there (`--check`), 1 an error, 2 the
+  folder isn't a server package (no `version.txt`). So a scheduled job can run
+  `imoq_server_update --check` and restart the server through the update when it returns 10.
 
 ## The console
 
