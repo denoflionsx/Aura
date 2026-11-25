@@ -52,6 +52,8 @@ const char* scope_name(Scope s)
     case Scope::Menu: return "a menu (begin_menu)";
     case Scope::MenuBar: return "a menu bar (begin_menu_bar)";
     case Scope::Font: return "a font (push_font)";
+    case Scope::DragSource: return "a drag source (begin_drag_source)";
+    case Scope::DropTarget: return "a drop target (begin_drop_target)";
     }
     return "?";
 }
@@ -73,6 +75,8 @@ void close_one(Scope s)
     case Scope::Menu: ImGui::EndMenu(); break;
     case Scope::MenuBar: ImGui::EndMenuBar(); break;
     case Scope::Font: ImGui::PopFont(); break;
+    case Scope::DragSource: ImGui::EndDragDropSource(); break;
+    case Scope::DropTarget: ImGui::EndDragDropTarget(); break;
     }
 }
 
@@ -1045,6 +1049,119 @@ int l_pop_item_width(lua_State* L)
     return 0;
 }
 
+// ---- drag and drop (issue #2, section 20) ----
+// As ImGui's: after the item to drag, begin_drag_source; after the item to drop onto,
+// begin_drop_target; payloads are strings (copied), of a kind (a name of the mod's own, up to 32
+// characters). Not in layout mode. A drop accepted counts as the player's click (input.press,
+// input.set_hotbar).
+
+int l_begin_drag_source(lua_State* L)
+{
+    need_window(L);
+    bool on = !layout_mode() && ImGui::BeginDragDropSource(ImGuiDragDropFlags_None);
+    if (on) {
+        scope_open(mod_of(L), Scope::DragSource);
+    }
+    lua_pushboolean(L, on);
+    return 1;
+}
+
+int l_end_drag_source(lua_State* L)
+{
+    scope_close(L, Scope::DragSource, "end_drag_source");
+    return 0;
+}
+
+const char* drag_kind(lua_State* L, int i)
+{
+    size_t n = 0;
+    const char* k = luaL_checklstring(L, i, &n);
+    if (n == 0 || n > 32) {
+        luaL_argerror(L, i, "a payload kind: 1 to 32 characters");
+    }
+    return k;
+}
+
+// ui.set_drag_payload(kind, text) --> bool (accepted by a target this frame).
+int l_set_drag_payload(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    if (m.scopes.size() <= m.base || m.scopes.back() != Scope::DragSource) {
+        return luaL_error(L, "set_drag_payload outside begin_drag_source");
+    }
+    const char* kind = drag_kind(L, 1);
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 2, &n);
+    std::string payload = std::string(m.name) + '\0' + std::string(text, n); // (whose: one mod's drops aren't another's)
+    lua_pushboolean(L, ImGui::SetDragDropPayload(kind, payload.data(), payload.size()));
+    return 1;
+}
+
+int l_begin_drop_target(lua_State* L)
+{
+    need_window(L);
+    bool on = !layout_mode() && ImGui::BeginDragDropTarget();
+    if (on) {
+        scope_open(mod_of(L), Scope::DropTarget);
+    }
+    lua_pushboolean(L, on);
+    return 1;
+}
+
+int l_end_drop_target(lua_State* L)
+{
+    scope_close(L, Scope::DropTarget, "end_drop_target");
+    return 0;
+}
+
+// A payload's text, when it is this mod's (else nullptr).
+bool payload_text(const Mod& m, const ImGuiPayload* p, std::string* text)
+{
+    if (!p || !p->Data || p->DataSize <= 0) {
+        return false;
+    }
+    std::string all(static_cast<const char*>(p->Data), static_cast<size_t>(p->DataSize));
+    size_t z = all.find('\0');
+    if (z == std::string::npos || all.compare(0, z, m.name) != 0) {
+        return false;
+    }
+    *text = all.substr(z + 1);
+    return true;
+}
+
+// ui.accept_drop(kind) --> text in the frame it's dropped here, else nil.
+int l_accept_drop(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    if (m.scopes.size() <= m.base || m.scopes.back() != Scope::DropTarget) {
+        return luaL_error(L, "accept_drop outside begin_drop_target");
+    }
+    const char* kind = drag_kind(L, 1);
+    const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kind);
+    std::string text;
+    if (!p || !p->IsDelivery() || !payload_text(m, p, &text)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    m.gesture = true; // (the player's drop: as a click)
+    lua_pushlstring(L, text.data(), text.size());
+    return 1;
+}
+
+// ui.drag_payload() --> kind, text while one of this mod's is being dragged, else nil.
+int l_drag_payload(lua_State* L)
+{
+    const ImGuiPayload* p = ImGui::GetDragDropPayload();
+    std::string text;
+    if (!p || !payload_text(mod_of(L), p, &text)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushstring(L, p->DataType);
+    lua_pushlstring(L, text.data(), text.size());
+    return 2;
+}
+
 // ---- fonts ----
 
 // ui.fonts(): the mod's fonts, by path below ui/ ("fonts/NotoSans-Regular.ttf"), in name order.
@@ -1585,6 +1702,13 @@ void open_imgui(lua_State* L)
         { "rgba", l_rgba },
         { "image", l_image },
         { "image_size", l_image_size },
+        { "begin_drag_source", l_begin_drag_source },
+        { "end_drag_source", l_end_drag_source },
+        { "set_drag_payload", l_set_drag_payload },
+        { "begin_drop_target", l_begin_drop_target },
+        { "end_drop_target", l_end_drop_target },
+        { "accept_drop", l_accept_drop },
+        { "drag_payload", l_drag_payload },
         { "fonts", l_fonts },
         { "push_font", l_push_font },
         { "pop_font", l_pop_font },

@@ -23,7 +23,7 @@ namespace host::ui_mods {
 // What a call opened and has to close: ImGui requires each Begin to have its End and each Push its
 // Pop, in order. A mod's call leaves this stack as it found it: what it left open is closed after
 // it (unwind), in reverse.
-enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar, Font };
+enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar, Font, DragSource, DropTarget };
 
 // One of a mod's images (ui/**/*.png): its pixels, and the overlay's texture once made.
 struct Image {
@@ -146,6 +146,8 @@ void world_set_state(const imoq_ui_state* s);
 // Tests: game.hotbar's entries and slots from these (null: the hotbar's own).
 void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids);
 bool hotbar_slot_usable(int s); // input.use_hotbar (ui_mods_game.cpp)
+bool hotbar_has(int kind, int id); // input.set_hotbar: Kite has it (the fill window lists it)
+void hotbar_put(int s, int kind, int id);
 #endif
 
 // Settings and layouts (ui_mods_settings.cpp): the settings table, loaded; saved when changed.

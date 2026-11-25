@@ -155,6 +155,38 @@ int l_use_hotbar(lua_State* L)
     return 1;
 }
 
+// input.set_hotbar(slot, "skill", id) / (slot, "item", category, id) / (slot, nil): puts a skill
+// or item Kite has (what the hotbar's own fill window lists) on the port hotbar's slot (1-10) of
+// whoever is on, or clears it. On the player's click or drop, as input.press; false otherwise, or
+// when Kite has no such thing.
+int l_set_hotbar(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    lua_Integer slot = luaL_checkinteger(L, 1);
+    int kind = IMOQ_HOTBAR_NONE, id = 0;
+    if (!lua_isnoneornil(L, 2)) {
+        const char* k = luaL_checkstring(L, 2);
+        if (std::strcmp(k, "skill") == 0) {
+            kind = IMOQ_HOTBAR_SKILL;
+            id = static_cast<int>(luaL_checkinteger(L, 3));
+        }
+        else if (std::strcmp(k, "item") == 0) {
+            kind = IMOQ_HOTBAR_ITEM;
+            id = static_cast<int>((luaL_checkinteger(L, 3) & 0xFFFF) << 16 | (luaL_checkinteger(L, 4) & 0xFFFF));
+        }
+        else {
+            return luaL_error(L, "no hotbar kind \"%s\" (skill, item)", k);
+        }
+    }
+    if (slot < 1 || slot > IMOQ_HOTBAR_SLOTS || (kind != IMOQ_HOTBAR_NONE && !hotbar_has(kind, id)) || !may_act(m)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    hotbar_put(static_cast<int>(slot - 1), kind, id);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // input.hover_target(key): the character whose frame is under the mouse this frame (call it each
 // frame it is). A skill or item the player then uses with their own keys (the hotbar) goes to it,
 // when it may; the current target stays. No click needed (nothing happens until the player
@@ -227,6 +259,7 @@ void open_input(lua_State* L)
         { "target", l_target },
         { "hover_target", l_hover_target },
         { "use_hotbar", l_use_hotbar },
+        { "set_hotbar", l_set_hotbar },
 #endif
         { nullptr, nullptr } };
     luaL_newlib(L, fns);

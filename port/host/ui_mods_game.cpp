@@ -484,6 +484,39 @@ bool hotbar_slot_usable(int s)
     return false;
 }
 
+// input.set_hotbar: whether the hotbar's fill window lists (kind, id) (a skill or item Kite has),
+// and putting it on slot s (0-9; kind 0: clearing it), on the bar of whoever is on.
+bool hotbar_has(int kind, int id)
+{
+    static imoq_hotbar_entry entries[IMOQ_HOTBAR_MAX];
+    int active = 0, n = 0;
+    char who[64] = {};
+    const imoq_hotbar_entry* e = entries;
+    if (g_test_hotbar) {
+        e = g_test_hotbar;
+        n = g_test_hotbar_n;
+    }
+    else {
+        n = imoq_hotbar_entries(entries, IMOQ_HOTBAR_MAX, &active, who, sizeof who);
+    }
+    for (int i = 0; i < n; i++) {
+        if (e[i].kind == kind && e[i].id == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void hotbar_put(int s, int kind, int id)
+{
+    if (g_test_hotbar) {
+        g_test_slot_kind[s] = kind;
+        g_test_slot_id[s] = id;
+        return;
+    }
+    imoq_hotbar_set(s, kind, id);
+}
+
 void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids)
 {
     g_test_hotbar = e;

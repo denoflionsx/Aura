@@ -1137,6 +1137,59 @@ end)
         check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
         sources = saved_sources;
     }
+    // Issue #2, section 20: drag and drop, a drop being the player's action.
+    {
+        static imoq_ui_state dst;
+        std::memset(&dst, 0, sizeof dst);
+        dst.valid = 1;
+        g_test_state = &dst;
+        std::vector<unsigned> presses;
+        input_test_presses(&presses);
+        Source dd { "dragger", { { "ui/d.lua", R"(
+on('frame', function()
+  ui.set_next_window_pos(100, 100, 'always')
+  if ui.begin_window('D', { no_title = true, no_saved = true, auto_resize = true }) then
+    ui.invisible_button('src', 80, 40)
+    if ui.begin_drag_source() then
+      ui.set_drag_payload('skill', 'Gan Don')
+      ui.text('Gan Don')
+      log('dragging', ui.drag_payload())
+      ui.end_drag_source()
+    end
+    ui.invisible_button('dst', 80, 40)
+    if ui.begin_drop_target() then
+      local t = ui.accept_drop('skill')
+      if t then log('dropped', t, input.press('cross')) end
+      ui.end_drop_target()
+    end
+  end
+  ui.end_window()
+end)
+)" } } };
+        sources = { dd };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        io.AddMousePosEvent(120, 120);
+        run_frames(1);
+        io.AddMouseButtonEvent(0, true);
+        run_frames(1);
+        for (int y = 124; y <= 168; y += 4) {
+            io.AddMousePosEvent(120, static_cast<float>(y));
+            run_frames(1);
+        }
+        io.AddMouseButtonEvent(0, false);
+        run_frames(2);
+        check(logged("dragger: dragging\tskill\tGan Don"), "a drag source gives its payload while it's dragged");
+        check(logged("dragger: dropped\tGan Don\ttrue") && presses.size() == 1, "a drop target accepts it, and the drop is the player's action (input.press)");
+        input_test_presses(nullptr);
+        g_test_state = nullptr;
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
+        sources = saved_sources;
+    }
     // Issue #2, section 19: a mod's own fonts (a font ImGui ships, when the source tree is here).
     {
         std::string ttf;
@@ -1628,6 +1681,25 @@ end)
             lua_pcall(AL, 1, 1, 0);
             bool empty_refused = !lua_toboolean(AL, -1);
             lua_pop(AL, 2);
+            // input.set_hotbar (section 20): what Kite has, on the player's click; then it's on the slot.
+            auto set_slot = [&](const char* lua) {
+                mod_named("actor")->gesture = true;
+                luaL_dostring(AL, lua);
+                bool r = lua_toboolean(AL, -1);
+                lua_pop(AL, 1);
+                return r;
+            };
+            bool set_ok = set_slot("return input.set_hotbar(3, 'skill', 16)");
+            presses.clear();
+            bool set_usable = set_slot("return input.use_hotbar(3)");
+            bool set_unknown = !set_slot("return input.set_hotbar(4, 'skill', 99)");
+            bool cleared = set_slot("return input.set_hotbar(3, nil)") && !set_slot("return input.use_hotbar(3)");
+            mod_named("actor")->gesture = false;
+            luaL_dostring(AL, "return input.set_hotbar(5, 'skill', 16)");
+            bool unclicked = !lua_toboolean(AL, -1);
+            lua_pop(AL, 1);
+            check(set_ok && set_usable && set_unknown && cleared && unclicked,
+                "input.set_hotbar: a skill Kite has onto a slot, or clearing it, on the player's click; not one he hasn't");
             set_test_hotbar(nullptr, 0, nullptr, nullptr);
             check(refused && used && empty_refused && presses.size() == 1 && presses[0] == (0x10000000u | (1u << 16) | 77),
                 "input.use_hotbar: a usable slot on the player's click (on a character), not an empty one or without a click");

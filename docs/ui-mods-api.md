@@ -309,6 +309,24 @@ on("menu_bar", function()
 end)
 ```
 
+### Drag and drop
+
+ImGui's, so its documentation applies. After the item to drag (a button, an invisible button, an
+image), `begin_drag_source`; after the item to drop onto, `begin_drop_target`. Payloads are strings
+of a kind, a name of the mod's own (up to 32 characters), copied by the runtime. A mod only sees
+its own payloads.
+
+| Function | |
+|---|---|
+| `ui.begin_drag_source()` → `bool` | The player is dragging the last item. Then `ui.set_drag_payload` and what to draw by the mouse, and `ui.end_drag_source()` (only when it returned true). |
+| `ui.set_drag_payload(kind, text)` → `bool` | What's dragged. `true` when a target accepted it this frame. |
+| `ui.begin_drop_target()` → `bool` | Something is dragged over the last item. Then `ui.accept_drop`, and `ui.end_drop_target()` (only when it returned true). |
+| `ui.accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `input.set_hotbar`, `menu.act`). |
+| `ui.drag_payload()` → `kind, text` or nil | What this mod's drag carries, while one goes on. |
+
+Not in layout mode (the player is moving windows then). The begin and end calls pair like the
+other scopes.
+
 ## Draw lists
 
 For free shapes (HP bars with gradients, frames, markers): `ui.draw_list(layer)` returns a list,
@@ -657,6 +675,7 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 | `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. Online branch only (nil elsewhere). |
 | `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses with their own keys (the hotbar) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. Online branch only. |
 | `input.use_hotbar(slot [, key])` → `bool` | Uses the port hotbar's slot (1-10) as its key does (the game's own skill and item requests): on the character with `key` when the skill may go there, else the usual target. The player's click, once (targeting and using count as one action). False when it may not act, or the slot is empty or not usable now. Online branch only. |
+| `input.set_hotbar(slot, "skill", id)`, `(slot, "item", category, id)`, `(slot, nil)` → `bool` | Puts a skill or item on the port hotbar's slot (1-10), or clears it, on the bar of whoever is on (each character has their own). Only what the hotbar's own fill window offers (a skill or item Kite has: `game.hotbar`'s entries). On the player's click or drop; it doesn't use the click up, so a drop can swap two slots. False otherwise. Online branch only. |
 | `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |
 | `input.buttons()`, `input.actions()` | The names below. |
 
