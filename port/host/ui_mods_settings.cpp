@@ -19,6 +19,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -170,6 +171,9 @@ std::string settings_text(Mod& m)
             w.set("y", assets::Json(static_cast<double>(l.y)));
             w.set("w", assets::Json(static_cast<double>(l.w)));
             w.set("h", assets::Json(static_cast<double>(l.h)));
+            if (l.scale != 1.0f) {
+                w.set("scale", assets::Json(static_cast<double>(l.scale)));
+            }
             lay.set(title, w);
         }
         j.set("__layout", lay);
@@ -209,8 +213,13 @@ void settings_open_api(Mod& m)
         for (const auto& [title, w] : lay->members()) {
             const assets::Json *x = w.find("x"), *y = w.find("y"), *ww = w.find("w"), *hh = w.find("h");
             if (x && y && ww && hh && x->is_number() && y->is_number() && ww->is_number() && hh->is_number()) {
-                m.layout[title] = { static_cast<float>(x->as_double()), static_cast<float>(y->as_double()), static_cast<float>(ww->as_double()),
-                    static_cast<float>(hh->as_double()) };
+                Layout& l = m.layout[title];
+                l.x = static_cast<float>(x->as_double());
+                l.y = static_cast<float>(y->as_double());
+                l.w = static_cast<float>(ww->as_double());
+                l.h = static_cast<float>(hh->as_double());
+                const assets::Json* sc = w.find("scale");
+                l.scale = sc && sc->is_number() ? std::clamp(static_cast<float>(sc->as_double()), 0.5f, 3.0f) : 1.0f;
             }
         }
         j.erase("__layout");
@@ -307,12 +316,26 @@ void layout_after(Mod& m, const std::string& title)
     ImVec2 d = ImGui::GetIO().DisplaySize;
     float s = overlay::ui_scale();
     ImVec2 p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
+    Layout& l = m.layout[title];
     if (d.x > 0 && d.y > 0) {
-        m.layout[title] = { p.x / d.x, p.y / d.y, z.x / s, z.y / s };
+        l.x = p.x / d.x;
+        l.y = p.y / d.y;
+        l.w = z.x / s;
+        l.h = z.y / s;
+    }
+    // The wheel over it: its scale (the mod sizes its contents by ui.layout_scale).
+    float wheel = ImGui::GetIO().MouseWheel;
+    if (wheel != 0.0f && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+        l.scale = std::clamp(std::round(l.scale * (wheel > 0 ? 1.1f : 1.0f / 1.1f) * 20.0f) / 20.0f, 0.5f, 3.0f);
     }
     ImDrawList* fg = ImGui::GetForegroundDrawList();
     fg->AddRect(p, ImVec2(p.x + z.x, p.y + z.y), IM_COL32(255, 210, 60, 230), 0, 0, 2.0f);
     std::string label = m.name + ": " + title;
+    if (l.scale != 1.0f) {
+        char pct[24];
+        std::snprintf(pct, sizeof pct, " (%d%%)", static_cast<int>(std::lround(l.scale * 100)));
+        label += pct;
+    }
     fg->AddText(ImVec2(p.x + 4, p.y - ImGui::GetFontSize() - 2), IM_COL32(255, 210, 60, 255), label.c_str());
 }
 
@@ -324,6 +347,12 @@ void layout_reset(Mod& m)
 void layout_forget(Mod& m, const std::string& title)
 {
     m.layout.erase(title);
+}
+
+float layout_scale(const Mod& m, const std::string& title)
+{
+    auto it = m.layout.find(title);
+    return it == m.layout.end() ? 1.0f : it->second.scale;
 }
 
 // Layout mode's own panel: what it is, Done and Reset.

@@ -167,6 +167,7 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 | `layout_mode()` | `bool` | The player is moving windows ([Layouts](#layouts-where-the-player-puts-windows)). |
 | `set_layout_mode(on)` | `bool` | Turns layout mode on or off, as Ctrl+F6. Only on the player's click, as [`input.press`](#input-pressing-buttons): true when it acted. |
 | `clear_layout(title)` | | Forgets where the player put this mod's window `title`, so the mod places it again. Does nothing in layout mode. |
+| `layout_scale(title)` | `number` | The player's scale for this mod's window: 1 unless they changed it with the mouse wheel over it in layout mode (0.5 to 3, kept with the layout). Multiply the window's sizes by it. |
 
 `begin_window` options (a table of booleans):
 
@@ -477,7 +478,9 @@ The player can move and resize every UI mod window, even click-through ones:
   `set_next_window_pos`/`_size`. In layout mode those calls are ignored, apart from its first
   frame.
 - **Auto-sized windows:** an `auto_resize` window keeps sizing itself; only its place is the
-  player's.
+  player's. To let the player size one anyway, use `ui.layout_scale(title)`: the mouse wheel over
+  a window in layout mode changes its scale (shown beside its name), and the mod multiplies its
+  sizes by it.
 - **Resetting:** "Reset layout" (per mod, in the Mods window) or "Reset all" (layout mode's panel)
   gives the mod its own placement back. A mod can forget one window's place itself with
   `ui.clear_layout(title)`, from a setting the player just changed (an "exact position" option,

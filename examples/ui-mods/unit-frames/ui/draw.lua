@@ -27,9 +27,12 @@ function Draw.job_color(job)
   return job and JOBS[job]
 end
 
--- The size factor: the overlay's UI scale times the player's.
+-- The size factor: the overlay's UI scale, the player's size setting, and the window's own scale
+-- (the wheel over it in layout mode: ui.layout_scale; set as each window begins).
+Draw.window_scale = 1
+
 function Draw.k()
-  return ui.scale() * (settings.scale or 1)
+  return ui.scale() * (settings.scale or 1) * Draw.window_scale
 end
 
 -- A character's face (character.portrait: the game's face panel picture), size x size.

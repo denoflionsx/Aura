@@ -393,6 +393,14 @@ int l_clear_layout(lua_State* L)
     return 0;
 }
 
+// ui.layout_scale(title): the player's scale for this mod's window (1 unless they changed it with
+// the wheel in layout mode); the mod sizes its contents by it.
+int l_layout_scale(lua_State* L)
+{
+    lua_pushnumber(L, std::lround(layout_scale(mod_of(L), luaL_checkstring(L, 1)) * 100.0) / 100.0); // (to hundredths: 1.1, not 1.1000000238)
+    return 1;
+}
+
 // ---- menus ----
 
 // ui.begin_menu(label [, enabled]): true when it's open; then ui.end_menu().
@@ -1389,6 +1397,7 @@ void open_imgui(lua_State* L)
         { "layout_mode", l_layout_mode },
         { "set_layout_mode", l_set_layout_mode },
         { "clear_layout", l_clear_layout },
+        { "layout_scale", l_layout_scale },
         { "begin_menu", l_begin_menu },
         { "end_menu", l_end_menu },
         { "menu_item", l_menu_item },

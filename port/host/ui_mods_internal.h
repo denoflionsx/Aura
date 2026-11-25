@@ -36,6 +36,7 @@ struct Image {
 // its size over the UI scale.
 struct Layout {
     float x = 0, y = 0, w = 0, h = 0;
+    float scale = 1; // the player's scale for it (the wheel in layout mode: ui.layout_scale)
 };
 
 struct Mod {
@@ -113,6 +114,7 @@ void layout_before(Mod& m, const std::string& title, bool sized); // sized: the 
 void layout_after(Mod& m, const std::string& title);
 void layout_reset(Mod& m);
 void layout_forget(Mod& m, const std::string& title); // ui.clear_layout
+float layout_scale(const Mod& m, const std::string& title); // ui.layout_scale
 bool draw_layout_panel(); // true: "Reset all" was clicked
 
 } // namespace host::ui_mods

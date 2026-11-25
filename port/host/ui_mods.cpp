@@ -1264,6 +1264,45 @@ end)
         sources = saved_sources;
     }
 
+    // Issue #2, section 4: a window's scale (the wheel in layout mode), kept with the layout.
+    {
+        std::error_code ec;
+        fs::path dir = fs::temp_directory_path(ec) / ("imoq-ui-selftest-scale-" + std::to_string(static_cast<long long>(Clock::now().time_since_epoch().count())));
+        fs::create_directories(dir, ec);
+        settings_test_dir(dir.u8string());
+        Source sc { "scaler", { { "ui/s.lua", "local n = 0\non('frame', function()\n"
+                                              "  n = n + 1\n"
+                                              "  ui.set_next_window_pos(400, 400)\n"
+                                              "  if ui.begin_window('S', { no_saved = true, auto_resize = true }) then ui.dummy(100, 60) end\n"
+                                              "  ui.end_window()\n"
+                                              "  if n % 4 == 0 then log('scale', ui.layout_scale('S'), ui.layout_scale('none')) end\n"
+                                              "end)\n" } } };
+        sources = { sc };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        layout_toggle();
+        io.AddMousePosEvent(440, 430);
+        run_frames(3);
+        io.AddMouseWheelEvent(0, 1);
+        run_frames(1);
+        layout_toggle();
+        log.clear();
+        run_frames(4);
+        check(logged("scaler: scale\t1.1\t1.0"), "the wheel over a window in layout mode sets its ui.layout_scale");
+        log.clear();
+        request_reload(); // (saved with the layout, loaded again)
+        run_frames(4);
+        check(logged("scaler: scale\t1.1\t1.0"), "a window's scale is kept with the layout");
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
+        settings_test_dir("");
+        fs::remove_all(dir, ec);
+        sources = saved_sources;
+    }
+
     // Issue #2, sections 10 and 14: clear_layout, menus.
     {
         Source menus { "menus", { { "ui/m.lua", "on('menu_bar', function()\n"

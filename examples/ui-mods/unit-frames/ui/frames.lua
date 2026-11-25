@@ -15,6 +15,7 @@ Frames = {}
 -- A frame's window: no title or background, click-through (the game keeps the mouse), sized by its
 -- contents. Its place is the mod's unless the player moved it (layout mode).
 local function begin_frame(title, x, y, pivot_x)
+  Draw.window_scale = ui.layout_scale(title) -- (the player's, with the wheel in layout mode)
   ui.set_next_window_pos(x, y, "always", pivot_x or 0, 0) -- ("always": an auto-sized window has no size on its first frame for the pivot; a layout the player made still wins)
   return ui.begin_window(title, { no_title = true, no_background = true, no_inputs = true, auto_resize = true,
     no_scrollbar = true, no_saved = true })
