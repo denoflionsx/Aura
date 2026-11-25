@@ -540,6 +540,7 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 | `input.press(name [, name...])` → `bool` | Presses those buttons together for the next two game frames (a tap). Returns false (and does nothing) when the mod may not act now. |
 | `input.allowed()` → `bool` | Whether `press` would act now. |
 | `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. Online branch only (nil elsewhere). |
+| `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses with their own keys (the hotbar) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. Online branch only. |
 | `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |
 | `input.buttons()`, `input.actions()` | The names below. |
 

@@ -1331,6 +1331,13 @@ end)
         click(120, 160); // (the second button, below the first)
         check(logged("actor: target\tfalse\ttrue\tfalse") && presses.size() == 1 && presses[0] == (0x80000000u | 77),
             "input.target: a character there, once a click (an unknown key is refused)");
+        presses.clear();
+        lua_getglobal(mod_named("actor")->L, "input");
+        lua_getfield(mod_named("actor")->L, -1, "hover_target");
+        lua_pushinteger(mod_named("actor")->L, 77);
+        lua_pcall(mod_named("actor")->L, 1, 0, 0);
+        lua_pop(mod_named("actor")->L, 1);
+        check(presses.size() == 1 && presses[0] == (0x40000000u | 77), "input.hover_target: no click needed");
 #else
         check(true, "input.target is the online branch's (here: nil)");
 #endif

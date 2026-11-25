@@ -126,6 +126,25 @@ int l_target(lua_State* L)
     lua_pushboolean(L, 1);
     return 1;
 }
+
+// input.hover_target(key): the character whose frame is under the mouse this frame (call it each
+// frame it is). A skill or item the player then uses with their own keys (the hotbar) goes to it,
+// when it may; the current target stays. No click needed (nothing happens until the player
+// presses something); not in layout mode or without a scene. The last call in a frame wins.
+int l_hover_target(lua_State* L)
+{
+    lua_Integer key = luaL_checkinteger(L, 1);
+    if (layout_mode() || !g_have || !g_state.valid || key <= 0 || key > 0xFFFFFFFFll) {
+        return 0;
+    }
+    if (g_test_presses) {
+        g_test_presses->push_back(0x40000000u | ((unsigned)key & 0x3FFFFFFFu));
+    }
+    else {
+        imoq_target_hover((unsigned)key);
+    }
+    return 0;
+}
 #endif
 
 // input.allowed(): whether input.press would act now.
@@ -178,6 +197,7 @@ void open_input(lua_State* L)
         { "actions", l_actions },
 #ifdef IMOQ_UI_TARGETING
         { "target", l_target },
+        { "hover_target", l_hover_target },
 #endif
         { nullptr, nullptr } };
     luaL_newlib(L, fns);
