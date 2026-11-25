@@ -10,7 +10,8 @@ local PARTS = {
   { "databar", "The data bar" }, { "combat_text", "Floating combat text" }, { "nameplates", "Nameplates" },
   { "meter", "The damage meter" }, { "toasts", "Messages" }, { "zone_text", "Place names" },
   { "chat", "The chat (online)" }, { "replace_personal", "Character window (Personal menu)" },
-  { "merchant", "The merchant's window in shops" }, { "gate", "The Chaos Gate panel" },
+  { "merchant", "The merchant's window in shops" }, { "replace_gate", "The Chaos Gate's menu (replaced)" },
+  { "gate", "The gate panel (when not replaced)" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").

@@ -118,12 +118,15 @@ enum {
     IMOQ_ACT_DISCARD,
     IMOQ_ACT_BUY,
     IMOQ_ACT_SELL,
+    IMOQ_ACT_GATE,
+    IMOQ_ACT_GATE_TOWN,
 };
 typedef struct imoq_ui_action {
     unsigned seq;            /* the host's, to match the result */
     int kind;
     int category, id, count; /* the item (category, id) and how many; a skill: id */
     unsigned who, target;    /* characters' keys (imoq_ui_char.key): who equips, what it goes to (0: none) */
+    int words[3];            /* the gate: the three words' ids (0-479) */
     int ok;                  /* the result: 1 the game did it */
     char reason[40];         /* else why not */
 } imoq_ui_action;
@@ -194,6 +197,8 @@ typedef struct imoq_ui_state {
     } gate_words[200];
     char gate_records[20][3][24];
     char gate_events[64][3][24];
+    short gate_record_ids[20][3], gate_event_ids[64][3]; /* their words' ids (menu.act "gate") */
+    short gate_towns; /* Other Servers' root towns Kite may warp to now (bit n: server n), 0 while the story keeps him */
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];

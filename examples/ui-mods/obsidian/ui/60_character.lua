@@ -3,7 +3,7 @@
 -- spellbook (menu.act "use_skill" on a target picked from a combo; skills drag to the action
 -- bar), and the bags. "Game's menu" gives the game's menu back (menu.release); Close closes it
 -- (menu.close). Also: a merchant's window beside the game's shop (game.shop, menu.act "buy"), and
--- a Chaos Gate panel (game.gate).
+-- a Chaos Gate panel (game.gate) that warps (menu.act "gate").
 
 local tab = 1
 local member = 1
@@ -315,39 +315,156 @@ end
 
 -- ---------------------------------------------------------------- the Chaos Gate
 
+local picked = { 1, 1, 1 }
+local gate_tab = 1
+local rolled = nil
+local warping = nil
+
+-- A warp, as the gate's own (menu.act "gate"): the click is the confirm.
+local function warp(w)
+  local ok, why = menu.act("gate", w[1], w[2], w[3])
+  if ok then
+    warping = (game.gate.server_name or "") .. " " .. table.concat(w, " ")
+    O.toast("Warping to " .. table.concat(w, " "), O.C.drain, "data_place")
+  else
+    O.toast("Gate: " .. why, O.C.bad)
+  end
+end
+
+local function warp_town(t)
+  local ok, why = menu.act("gate_town", t.server)
+  if ok then warping = t.name .. " Server" else O.toast("Gate: " .. why, O.C.bad) end
+end
+
+-- A clickable keyword line.
+local function keyword_line(g, w, color)
+  local label = table.concat(w, "  ")
+  if color then ui.push_style_color("text", color) end
+  if ui.selectable(label .. "##" .. label) then warp(w) end
+  if color then ui.pop_style_color() end
+  if ui.is_item_hovered() then ui.tooltip("Warp to " .. (g.server_name or "") .. " " .. table.concat(w, " ")) end
+end
+
+-- Three combos, one per column of the words Kite knows; true when every column has some.
+local function word_pickers(g, s)
+  local ready = true
+  for col = 1, 3 do
+    local list = g.words[col] or {}
+    if #list == 0 then ready = false; list = { "-" } end
+    picked[col] = math.min(picked[col], #list)
+    ui.set_next_item_width(130 * s)
+    local _
+    _, picked[col] = ui.combo("##word" .. col, picked[col], list)
+    if col < 3 then ui.same_line() end
+  end
+  return ready
+end
+
+local function roll(g)
+  rolled = {}
+  for col = 1, 3 do
+    local list = g.words[col] or {}
+    rolled[col] = list[math.random(math.max(1, #list))] or "-"
+  end
+end
+
+local GATE_TABS = { "Random", "New Keyword", "Word List", "Warp History", "Other Servers" }
+
+-- The gate's whole menu (menu.replace "gate"): its five pages as tabs.
+local function gate_menu()
+  local g = game.gate
+  local title = "Chaos Gate##menu"
+  local x, y = O.at(0.5, 0.40)
+  ui.set_next_window_pos(x, y, "always", 0.5, 0.5)
+  if O.begin(title, { no_title = true, auto_resize = true, no_collapse = true, no_saved = true }, 14, 12) then
+    local s = O.s
+    local dl = ui.draw_list()
+    local hx, hy = ui.cursor_screen_pos()
+    dl:image("icons/ui_logo.png", hx, hy, hx + 34 * s, hy + 34 * s, O.C.drain)
+    ui.dummy(38 * s, 34 * s)
+    ui.same_line()
+    ui.begin_group()
+    ui.push_font(settings.font, 22 * s)
+    ui.text_colored(O.C.drain, "Chaos Gate")
+    ui.pop_font()
+    ui.text_disabled((g.server_name or "?") .. " Server")
+    ui.end_group()
+    if warping then
+      ui.spacing()
+      local t = ui.time() * 3
+      ui.text_colored(O.alpha(O.C.drain, 0.6 + 0.4 * math.sin(t)), "Warping to " .. warping .. string.rep(".", 1 + math.floor(t) % 3))
+      ui.dummy(460 * s, 1)
+    else
+      for i, name in ipairs(GATE_TABS) do
+        if O.button("##gtab" .. i, name, 104 * s, 24 * s, gate_tab == i) then gate_tab = i end
+        if i < #GATE_TABS then ui.same_line() end
+      end
+      ui.spacing()
+      ui.begin_child("##gpage", 540 * s, 230 * s)
+      if gate_tab == 1 then
+        ui.text_disabled("Three words Kite knows, drawn at random.")
+        if not rolled then roll(g) end
+        ui.push_font(settings.font, 24 * s)
+        ui.text_colored(settings.accent, table.concat(rolled, "  "))
+        ui.pop_font()
+        ui.spacing()
+        if O.button("##reroll", "Again", 90 * s, 24 * s) then roll(g) end
+        ui.same_line()
+        if O.button("##rwarp", "Warp", 90 * s, 24 * s, false, "data_place") then warp(rolled) end
+      elseif gate_tab == 2 then
+        ui.text_disabled("A word from each column.")
+        local ready = word_pickers(g, s)
+        ui.spacing()
+        if O.button("##nwarp", "Warp", 90 * s, 24 * s, false, "data_place") and ready then
+          warp({ g.words[1][picked[1]], g.words[2][picked[2]], g.words[3][picked[3]] })
+        end
+      elseif gate_tab == 3 then
+        if #g.events == 0 then ui.text_disabled("No keywords from the story yet.") end
+        for _, w in ipairs(g.events) do keyword_line(g, w, O.C.drain) end
+      elseif gate_tab == 4 then
+        if #g.recent == 0 then ui.text_disabled("No warps from this server yet.") end
+        for _, w in ipairs(g.recent) do keyword_line(g, w) end
+      else
+        if #(g.towns or {}) == 0 then ui.text_disabled("No other server's town to go to now.") end
+        for _, t in ipairs(g.towns or {}) do
+          if O.button("##town" .. t.server, t.name .. " Server  Root Town", 260 * s, 28 * s, false, "data_place") then warp_town(t) end
+        end
+      end
+      ui.end_child()
+    end
+    ui.separator()
+    if O.button("##gclose", "Close", 90 * s, 22 * s) then menu.close() end
+    ui.same_line()
+    ui.text_disabled("Esc or Cancel closes it too")
+  end
+  O.finish()
+end
+
+-- Beside the game's own gate menu (when the replacement is off): the same lines to click.
 local function gate_window()
   local g = game.gate
   local title = "Chaos Gate"
-  local x, y = O.at(0.01, 0.02)
-  ui.set_next_window_pos(x, y, "first")
+  local x, y = O.at(0.985, 0.36) -- (right, under the map: the game's gate menu is on the left)
+  ui.set_next_window_pos(x, y, "first", 1, 0)
   if O.begin(title, { auto_resize = true, no_collapse = true }) then
     local s = O.s
+    local m = menu.current()
+    local main = m and m.page == "main" -- (a warp starts from the gate's first page)
     ui.text_colored(settings.accent, (g.server_name or "?") .. " Server")
+    if not main then ui.text_disabled("Back on the gate's first page, click a line to warp.") end
     if #g.recent > 0 then
       O.header("Recent warps")
-      for i = 1, math.min(5, #g.recent) do
-        local w = g.recent[i]
-        ui.bullet_text(table.concat(w, "  "))
-      end
+      for i = 1, math.min(5, #g.recent) do keyword_line(g, g.recent[i]) end
     end
     if #g.events > 0 then
       O.header("Keywords from the story")
-      for _, w in ipairs(g.events) do ui.text_colored(O.C.drain, table.concat(w, "  ")) end
+      for _, w in ipairs(g.events) do keyword_line(g, w, O.C.drain) end
     end
-    if ui.collapsing_header("Words Kite knows") and ui.begin_table("words", 3, { borders = true, sizing_fixed = true }) then
-      for col = 1, 3 do ui.table_setup_column(({ "First", "Second", "Third" })[col], 110 * s) end
-      ui.table_headers_row()
-      local rows = math.max(#(g.words[1] or {}), #(g.words[2] or {}), #(g.words[3] or {}))
-      for r = 1, math.min(rows, 12) do
-        ui.table_next_row()
-        for col = 1, 3 do
-          ui.table_next_column()
-          local w = g.words[col] and g.words[col][r]
-          if w then ui.text(w) end
-        end
-      end
-      ui.end_table()
-      if rows > 12 then ui.text_disabled("... and " .. (rows - 12) .. " more rows") end
+    O.header("New keyword")
+    local ready = word_pickers(g, s)
+    ui.same_line()
+    if O.button("##warp", "Warp", 60 * s, 20 * s, false, "data_place") and main and ready then
+      warp({ g.words[1][picked[1]], g.words[2][picked[2]], g.words[3][picked[3]] })
     end
   end
   O.finish()
@@ -356,6 +473,7 @@ end
 -- ---------------------------------------------------------------- each frame
 
 local replacing = false
+local gate_replacing = false
 
 on("frame", function()
   if not O.in_world() then return end
@@ -372,8 +490,18 @@ on("frame", function()
     character_window(false)
   end
   if settings.merchant and game.shop and m and m.id == "shop" then merchant_window() end
-  if settings.gate and game.gate then gate_window() end
+  -- The Chaos Gate: replaced while the setting's on, but for the hack questions of a protected
+  -- area (the game's own, page "hack"), which go back to the game.
+  local want_gate = settings.replace_gate and not (m and m.id == "gate" and m.page == "hack")
+  if want_gate ~= gate_replacing then
+    if want_gate then menu.replace("gate") else menu.release("gate") end
+    gate_replacing = want_gate
+  end
+  if not (m and m.id == "gate") then warping = nil; rolled = nil end
+  if game.gate and m and m.id == "gate" then
+    if gate_replacing then gate_menu() elseif settings.gate then gate_window() end
+  end
 end)
 
 -- A reload runs the files again: replacing starts false, and the frame handler asks again.
-on("load", function() replacing = false end)
+on("load", function() replacing = false; gate_replacing = false end)

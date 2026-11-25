@@ -20,6 +20,7 @@
 #include "source/menu.h"
 #include "source/useitem.h"
 #include "source/world_man.h"
+#include "source/event.h"
 #include "system/syslayer.h"
 #include "system/system.h"
 
@@ -137,6 +138,10 @@ void fill_gate(imoq_ui_state* s)
         s->gate_words[k].column = (short)worldman->GetWordParamPart(id);
         short_text(s->gate_words[k].text, w->word);
     }
+    s->gate_towns = 0;
+    if (eventMng->CheckOperate(16, 0)) { // (Other Servers' list: menu.cpp GtTownMenu)
+        s->gate_towns = (short)(saveData->townMoveFlag & 31 & ~(game->town >= 0 ? 1 << game->town : 0));
+    }
     if (server < 0 || server >= 5) {
         return;
     }
@@ -149,6 +154,9 @@ void fill_gate(imoq_ui_state* s)
         word_text(s->gate_records[n][0], v / 1000000);
         word_text(s->gate_records[n][1], (v / 1000) % 1000);
         word_text(s->gate_records[n][2], v % 1000);
+        s->gate_record_ids[n][0] = (short)(v / 1000000);
+        s->gate_record_ids[n][1] = (short)((v / 1000) % 1000);
+        s->gate_record_ids[n][2] = (short)(v % 1000);
     }
     for (int k = 0; k < 64; k++) {
         int a = saveData->gateOrderList[server][k];
@@ -160,6 +168,9 @@ void fill_gate(imoq_ui_state* s)
         short_text(s->gate_events[n][0], e->wordA);
         short_text(s->gate_events[n][1], e->wordB);
         short_text(s->gate_events[n][2], e->wordC);
+        s->gate_event_ids[n][0] = (short)worldman->GetWordParamID(e->wordA);
+        s->gate_event_ids[n][1] = (short)worldman->GetWordParamID(e->wordB);
+        s->gate_event_ids[n][2] = (short)worldman->GetWordParamID(e->wordC);
     }
 }
 

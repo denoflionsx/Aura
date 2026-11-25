@@ -1802,6 +1802,12 @@ end)
                                              "      if clicks == 2 then log('use', menu.act('use_item', drink, 7)) log('again', menu.act('use_item', drink)) end\n"
                                              "      if clicks == 3 then log('sell here', menu.act('sell', drink, 2)) end\n"
                                              "      if clicks == 4 then log('sell', menu.act('sell', drink, 2)) end\n"
+                                             "      if clicks == 5 then log('gate page', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
+                                             "      if clicks == 6 then log('gate unknown', menu.act('gate', 'Hidden', 'Nowhere', 'Holy Ground')) end\n"
+                                             "      if clicks == 7 then log('gate', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
+                                             "      if clicks == 8 then log('gate event', menu.act('gate', 'Lonely', 'Silent', 'Field')) end\n"
+                                             "      if clicks == 9 then log('town no', menu.act('gate_town', 2)) end\n"
+                                             "      if clicks == 10 then log('town', menu.act('gate_town', 1), #game.gate.towns, game.gate.towns[1].name) end\n"
                                              "    end\n"
                                              "  end\n"
                                              "  ui.end_window()\n"
@@ -1843,6 +1849,40 @@ end)
         menu_act_test_result(r);
         run_frames(1);
         check(logged("acts: result\tuse_item\tfalse\tno target") && logged("acts: result\tsell\ttrue"), "on(\"menu_act\"): the game's result, to the mod that asked");
+        // The Chaos Gate's warp: from its first page, to words game.gate lists (known, or an event's).
+        ast.menu_type = 59; // (its word list)
+        ast.menu_parent = 28;
+        ast.menu_root = 28;
+        ast.gate_word_count = 3;
+        const char* known[3] = { "Hidden", "Forbidden", "Holy Ground" };
+        const char* event[3] = { "Lonely", "Silent", "Field" };
+        for (int k = 0; k < 3; k++) {
+            ast.gate_words[k].id = (short)(10 * (k + 1));
+            ast.gate_words[k].column = (short)k;
+            std::snprintf(ast.gate_words[k].text, sizeof ast.gate_words[k].text, "%s", known[k]);
+            std::snprintf(ast.gate_events[0][k], sizeof ast.gate_events[0][k], "%s", event[k]);
+            ast.gate_event_ids[0][k] = (short)(101 * (k + 1));
+        }
+        ast.gate_event_count = 1;
+        click();
+        check(logged("acts: gate page\tfalse\tnot on the first page") && queued.size() == 2, "menu.act(\"gate\"): only from the gate's first page");
+        ast.menu_type = 28;
+        ast.menu_parent = -1;
+        click();
+        check(logged("acts: gate unknown\tfalse\tunknown words") && queued.size() == 2, "menu.act(\"gate\"): only words the gate lists");
+        click();
+        check(logged("acts: gate\ttrue") && queued.size() == 3 && queued[2].kind == IMOQ_ACT_GATE && queued[2].words[0] == 10 && queued[2].words[1] == 20
+                  && queued[2].words[2] == 30,
+            "menu.act(\"gate\"): three known words, one of each column, queued by id");
+        click();
+        check(logged("acts: gate event\ttrue") && queued.size() == 4 && queued[3].words[0] == 101 && queued[3].words[2] == 303,
+            "menu.act(\"gate\"): an event's keywords");
+        ast.gate_towns = 2; // (Theta's root town)
+        click();
+        check(logged("acts: town no\tfalse\tcan't go there") && queued.size() == 4, "menu.act(\"gate_town\"): only towns the gate lists");
+        click();
+        check(logged("acts: town\ttrue\t1\tTheta") && queued.size() == 5 && queued[4].kind == IMOQ_ACT_GATE_TOWN && queued[4].id == 1,
+            "menu.act(\"gate_town\"): another server's root town; game.gate.towns");
         menu_act_test(nullptr);
         g_test_state = nullptr;
         io.AddMousePosEvent(-1, -1);

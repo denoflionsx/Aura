@@ -256,6 +256,16 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
         };
         triples(s.gate_records, s.gate_record_count < 20 ? s.gate_record_count : 20, "recent");
         triples(s.gate_events, s.gate_event_count < 64 ? s.gate_event_count : 64, "events");
+        lua_newtable(L); // (Other Servers: the root towns Kite may warp to now)
+        for (int k = 0, n = 0; k < 5; k++) {
+            if (s.gate_towns >> k & 1) {
+                lua_createtable(L, 0, 2);
+                set_int(L, "server", k);
+                set_str(L, "name", servers[k]);
+                lua_rawseti(L, -2, ++n);
+            }
+        }
+        lua_setfield(L, -2, "towns");
         lua_setfield(L, -2, "gate");
     }
 }

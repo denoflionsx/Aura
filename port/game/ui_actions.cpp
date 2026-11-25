@@ -7,6 +7,8 @@
 //              CalcReal, the model's change)
 //   discard    the discard menu's (ThrowItemMenu: DelItem)
 //   buy, sell  the merchant's (BuyMenu, SellMenu: the gold, AddItem / DelItem)
+//   gate       the Chaos Gate's warp to three words (menu.cpp PC_UiGateWarp: New Keyword's own warp)
+//   gate_town  the gate's warp to another server's root town (PC_UiGateTown: Other Servers' own)
 // The host (port/host/ui_mods_menu.cpp) has checked the player's click and what it could from the
 // snapshot; everything is checked again here, against the game as it is now.
 #include "portability.h" // decomp headers use its macros in inline code
@@ -31,6 +33,8 @@
 void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
 ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kite's items
 int PC_ShopItems(int* out, int* kind);       // menu.cpp: the open shop's items
+const char* PC_UiGateWarp(int w0, int w1, int w2); // menu.cpp: the gate's warp, from its first page
+const char* PC_UiGateTown(int town);                // menu.cpp: Other Servers' warp, from the same
 #if __has_include("../net/online.h") // (the online branch: party places can be other players')
 int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 #define IMOQ_UI_NET_MEMBERS 1
@@ -46,6 +50,11 @@ bool personal_open(int t)
 bool shop_open(int t)
 {
     return t == 24 || t == 51 || t == 52;
+}
+
+bool gate_open(int t)
+{
+    return t == 28; // (its first page: the warp starts as its OK starts a page)
 }
 
 const char* fail(imoq_ui_action* a, const char* why)
@@ -339,10 +348,11 @@ void PC_UiActions()
         a.reason[0] = 0;
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
+        bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
         if (!plw.pw || !plw.pw->base || !saveData || !game) {
             fail(&a, "not now");
         }
-        else if (shop ? !shop_open(t) : !personal_open(t)) {
+        else if (gate ? !gate_open(t) : shop ? !shop_open(t) : !personal_open(t)) {
             fail(&a, "menu not open"); // (it closed since the click)
         }
         else {
@@ -364,6 +374,15 @@ void PC_UiActions()
                 break;
             case IMOQ_ACT_SELL:
                 sell(&a);
+                break;
+            case IMOQ_ACT_GATE:
+            case IMOQ_ACT_GATE_TOWN:
+                if (const char* why = a.kind == IMOQ_ACT_GATE ? PC_UiGateWarp(a.words[0], a.words[1], a.words[2]) : PC_UiGateTown(a.id)) {
+                    fail(&a, why);
+                }
+                else {
+                    a.ok = 1;
+                }
                 break;
             default:
                 fail(&a, "no such action");

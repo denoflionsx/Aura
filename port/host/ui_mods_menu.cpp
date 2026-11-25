@@ -230,21 +230,21 @@ std::vector<imoq_ui_action> g_test_results;
 
 struct ActName {
     const char* name;
-    int kind; // 0: not one the runtime can do
-    bool shop;
+    int kind;         // 0: not one the runtime can do
+    const char* menu; // the menu (menu.current().id) it needs open
 };
 const ActName kActs[] = {
-    { "use_item", IMOQ_ACT_USE_ITEM, false },
-    { "use_skill", IMOQ_ACT_USE_SKILL, false },
-    { "equip", IMOQ_ACT_EQUIP, false },
-    { "discard", IMOQ_ACT_DISCARD, false },
-    { "buy", IMOQ_ACT_BUY, true },
-    { "sell", IMOQ_ACT_SELL, true },
-    // The game has no unequip; leaving the party and the Chaos Gate are menus of several questions
-    // (PartyOutMenu, the gate's confirm), not one call.
-    { "unequip", 0, false },
-    { "party_leave", 0, false },
-    { "gate", 0, false },
+    { "use_item", IMOQ_ACT_USE_ITEM, "personal" },
+    { "use_skill", IMOQ_ACT_USE_SKILL, "personal" },
+    { "equip", IMOQ_ACT_EQUIP, "personal" },
+    { "discard", IMOQ_ACT_DISCARD, "personal" },
+    { "buy", IMOQ_ACT_BUY, "shop" },
+    { "sell", IMOQ_ACT_SELL, "shop" },
+    { "gate", IMOQ_ACT_GATE, "gate" },
+    { "gate_town", IMOQ_ACT_GATE_TOWN, "gate" },
+    // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
+    { "unequip", 0, "personal" },
+    { "party_leave", 0, "personal" },
 };
 
 const char* act_name(int kind)
@@ -281,6 +281,40 @@ unsigned check_key(lua_State* L, int arg, bool optional)
         luaL_argerror(L, arg, "a character's key");
     }
     return static_cast<unsigned>(k);
+}
+
+// The gate's words (menu.act "gate"): three texts as game.gate gives them, to the words' ids: a warp
+// in the history or an event keyword (all three as listed), else three words Kite knows, one of each
+// column. False when they aren't any of those.
+bool gate_words(const imoq_ui_state& s, const char* const text[3], int ids[3])
+{
+    auto same = [&](const char (*row)[24]) {
+        return std::strcmp(row[0], text[0]) == 0 && std::strcmp(row[1], text[1]) == 0 && std::strcmp(row[2], text[2]) == 0;
+    };
+    for (int k = 0; k < s.gate_record_count && k < 20; k++) {
+        if (same(s.gate_records[k])) {
+            std::copy(s.gate_record_ids[k], s.gate_record_ids[k] + 3, ids);
+            return true;
+        }
+    }
+    for (int k = 0; k < s.gate_event_count && k < 64; k++) {
+        if (same(s.gate_events[k])) {
+            std::copy(s.gate_event_ids[k], s.gate_event_ids[k] + 3, ids);
+            return true;
+        }
+    }
+    for (int col = 0; col < 3; col++) {
+        ids[col] = -1;
+        for (int k = 0; k < s.gate_word_count && k < 200 && ids[col] < 0; k++) {
+            if (s.gate_words[k].column == col && std::strcmp(s.gate_words[k].text, text[col]) == 0) {
+                ids[col] = s.gate_words[k].id;
+            }
+        }
+        if (ids[col] < 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 const imoq_ui_item* kite_item(int category, int id)
@@ -339,6 +373,16 @@ const char* precheck(const imoq_ui_action& a)
         }
         return static_cast<long long>(info.price) * a.count > s.party[0].gold ? "not enough gold" : nullptr;
     }
+    case IMOQ_ACT_GATE:
+        if (s.menu_type != 28) {
+            return "not on the first page";
+        }
+        return a.words[0] < 0 ? "unknown words" : nullptr;
+    case IMOQ_ACT_GATE_TOWN:
+        if (s.menu_type != 28) {
+            return "not on the first page";
+        }
+        return a.id >= 0 && a.id < 5 && (s.gate_towns >> a.id & 1) ? nullptr : "can't go there";
     }
     return "no such action";
 }
@@ -361,6 +405,7 @@ int act_result(lua_State* L, bool ok, const char* why)
 //   menu.act("use_item", item [, target])        menu.act("use_skill", skill_id [, target])
 //   menu.act("equip", character, item)           menu.act("discard", item [, count])
 //   menu.act("buy", item [, count])              menu.act("sell", item [, count])
+//   menu.act("gate", word1, word2, word3)        menu.act("gate_town", server)  (the Chaos Gate's first page)
 int l_act(lua_State* L)
 {
     const char* name = luaL_checkstring(L, 1);
@@ -371,7 +416,7 @@ int l_act(lua_State* L)
         }
     }
     if (!act) {
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town)", name);
     }
     if (!act->kind) {
         return act_result(L, false, "not available");
@@ -393,6 +438,16 @@ int l_act(lua_State* L)
         a.who = check_key(L, 2, false);
         check_item(L, 3, a);
         break;
+    case IMOQ_ACT_GATE_TOWN:
+        a.id = static_cast<int>(luaL_checkinteger(L, 2));
+        break;
+    case IMOQ_ACT_GATE: {
+        const char* text[3] = { luaL_checkstring(L, 2), luaL_checkstring(L, 3), luaL_checkstring(L, 4) };
+        if (!g_menu_have || !gate_words(g_menu_state, text, a.words)) {
+            a.words[0] = -1;
+        }
+        break;
+    }
     default:
         check_item(L, 2, a);
         a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), -1, 99));
@@ -400,7 +455,7 @@ int l_act(lua_State* L)
     }
     Mod& m = mod_of(L);
     bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
-        && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), act->shop ? "shop" : "personal") == 0;
+        && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), act->menu) == 0;
     if (!open) {
         return act_result(L, false, "menu not open");
     }

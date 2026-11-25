@@ -47,7 +47,7 @@ local function draw_toasts(dl)
   local sc = game.screen
   local now = ui.time()
   local x = sc.x + sc.w / 2
-  local y = sc.y + sc.h * 0.30
+  local y = sc.y + sc.h * 0.07 -- (over the middle's windows: the character window, the gate)
   ui.push_font(settings.font, 14 * k)
   local i = 1
   while i <= #O.toasts do

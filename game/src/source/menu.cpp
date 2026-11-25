@@ -20708,6 +20708,83 @@ void ccMenuCtrl::GtRandomMenu()
     }
 }
 
+#ifdef PC_PORT
+// UI mods' menu.act("gate", w1, w2, w3) (port/game/ui_actions.cpp, docs/ui-mods-api.md): a warp to
+// three words, from the gate's first page. It starts New Keyword as the page's OK does, and New
+// Keyword goes straight to its warp (step 9: the area code's check, the hack for a protected area,
+// the party's transfer out, the warp history): the mod's click was the confirm. The words: three
+// Kite knows, one of each column (as New Keyword lists them), or one of this server's event
+// keywords (Word List), or a warp in its history (Warp History). Null when it began, else why not.
+static int g_pcGateWarp[3] = { -1, -1, -1 };
+
+const char* PC_UiGateWarp(int w0, int w1, int w2)
+{
+    int w[3] = { w0, w1, w2 };
+    int server = game->GetServer();
+    int i;
+    bool ok;
+
+    if (ccMenu->CheckMenuType() != 28 || ccMenu->proccess != 1) {
+        return "not on the first page";
+    }
+    ok = true;
+    for (i = 0; i < 3; i++) {
+        ok = ok && w[i] >= 0 && w[i] < 480 && CheckWord(saveData, w[i]) && worldman->GetWordParamPart(w[i]) == i && worldman->GetWordParamPtr(w[i]);
+    }
+    if (!ok && w0 >= 0 && w1 >= 0 && w2 >= 0 && server >= 0 && server < 5) {
+        for (i = 0; i < 20 && !ok; i++) {
+            ok = GateRecord(saveData, server, i) == w0 * 1000000 + w1 * 1000 + w2;
+        }
+        for (i = 0; i < 64 && !ok; i++) {
+            int a = GateOrderList(saveData, server, i);
+            EVENTAREA_INFO* e = a >= 0 ? worldman->GetEventAreaInfo(a) : 0;
+            ok = e && worldman->GetWordParamID(e->wordA) == w0 && worldman->GetWordParamID(e->wordB) == w1
+                && worldman->GetWordParamID(e->wordC) == w2;
+        }
+    }
+    if (!ok) {
+        return "unknown words";
+    }
+    ccChangeCmndTarget(0); // (GateMenu's OK, as for its pages)
+    if (!ccMenu->still) {
+        ccSleepAllThread();
+        ccMenu->StillOn();
+    }
+    for (i = 0; i < 3; i++) {
+        g_pcGateWarp[i] = w[i];
+    }
+    ccMenu->ChangeMenu(58);
+    return 0;
+}
+
+// UI mods' menu.act("gate_town", server): Other Servers' warp to that server's root town, from the
+// gate's first page (port/game/ui_actions.cpp). It starts Other Servers as the page's OK does, and
+// Other Servers goes straight to its warp (step 10: the transfer out, the change of area), after its
+// own check that the story lets Kite leave. Null when it began, else why not.
+static int g_pcGateTown = -1;
+
+const char* PC_UiGateTown(int town)
+{
+    if (ccMenu->CheckMenuType() != 28 || ccMenu->proccess != 1) {
+        return "not on the first page";
+    }
+    if (town < 0 || town >= 5 || !(saveData->townMoveFlag & (1 << town)) || town == game->town) {
+        return "can't go there";
+    }
+    if (!eventMng->CheckOperate(16, 0)) {
+        return "not now"; // (the story keeps Kite here: Other Servers would close the menu)
+    }
+    ccChangeCmndTarget(0);
+    if (!ccMenu->still) {
+        ccSleepAllThread();
+        ccMenu->StillOn();
+    }
+    g_pcGateTown = town;
+    ccMenu->ChangeMenu(61);
+    return 0;
+}
+#endif
+
 // Address from one learned word per list; protected areas hack first
 void ccMenuCtrl::GtNewMenu()
 {
@@ -20729,6 +20806,17 @@ void ccMenuCtrl::GtNewMenu()
         temp[4] = 0;
         temp[5] = 0;
         reverseHead = 0;
+#ifdef PC_PORT
+        if (g_pcGateWarp[0] >= 0) { // (a UI mod's warp, PC_UiGateWarp: its words, then the warp)
+            for (i = 0; i < 3; i++) {
+                temp[i] = g_pcGateWarp[i];
+                g_pcGateWarp[i] = -1;
+            }
+            worldman->SimGenerateCode(temp[0], temp[1], temp[2]); // (as step 7, for step 9's checks)
+            proccess = 9;
+            break;
+        }
+#endif
         proccess++;
     case 1:
         strI = gtNewInfo[0];
@@ -22148,6 +22236,10 @@ void ccMenuCtrl::GtTownMenu()
     ml = &menuList[menu];
     switch (proccess) {
     case 0:
+#ifdef PC_PORT
+        i = g_pcGateTown; // (a UI mod's warp, PC_UiGateTown: after the check below, straight to it)
+        g_pcGateTown = -1;
+#endif
         if (!eventMng->CheckOperate(16, 0)) {
             if (ccCheckTarget(cmndTargetPrev)) {
                 cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
@@ -22157,6 +22249,20 @@ void ccMenuCtrl::GtTownMenu()
             CloseMenu();
             break;
         }
+#ifdef PC_PORT
+        if (i >= 0) {
+            ml->index = i; // (as step 5's OK)
+            ccWakeAllThread();
+            Disp();
+            ccBreathThread(1);
+            StillOff();
+            bgStatus = 3;
+            menuStatus = 3;
+            waitCount = 0;
+            proccess = 10;
+            break;
+        }
+#endif
 
         bgStatus = 1;
         ml->y = 0;
