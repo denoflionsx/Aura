@@ -245,6 +245,9 @@ const ActName kActs[] = {
     { "gate_town", IMOQ_ACT_GATE_TOWN, "gate" },
     { "use_key_item", IMOQ_ACT_USE_KEY_ITEM, "personal" },
     { "option", IMOQ_ACT_OPTION, "options" },
+    { "party_add", IMOQ_ACT_PARTY_ADD, "personal" },
+    { "party_remove", IMOQ_ACT_PARTY_REMOVE, "personal" },
+    { "party_disband", IMOQ_ACT_PARTY_DISBAND, "personal" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -344,6 +347,42 @@ const char* precheck(const imoq_ui_action& a)
     const imoq_ui_state& s = g_menu_state;
     const imoq_ui_item* it = kite_item(a.category, a.id);
     switch (a.kind) {
+    case IMOQ_ACT_PARTY_ADD: {
+        int in_party = 0;
+        for (int i = 0; i < IMOQ_UI_PARTY; i++) {
+            in_party += s.party[i].present ? 1 : 0;
+        }
+        if (s.area != 0) {
+            return "only in town";
+        }
+        for (int i = 0; i < s.member_count && i < 18; i++) {
+            if (s.members[i].id == a.id) {
+                if (s.members[i].in_party) {
+                    return "already in the party";
+                }
+                if (in_party >= 3) {
+                    return "party full";
+                }
+                return s.members[i].available ? nullptr : "can't come now";
+            }
+        }
+        return "can't invite";
+    }
+    case IMOQ_ACT_PARTY_REMOVE:
+        if (s.area != 0) {
+            return "only in town";
+        }
+        for (int i = 1; i < IMOQ_UI_PARTY; i++) {
+            if (s.party[i].present && s.party[i].key == a.target) {
+                return nullptr;
+            }
+        }
+        return "not in the party";
+    case IMOQ_ACT_PARTY_DISBAND:
+        if (s.area != 0) {
+            return "only in town";
+        }
+        return s.party[1].present || s.party[2].present ? nullptr : "no one to leave";
     case IMOQ_ACT_USE_KEY_ITEM:
         if (s.menu_type != 6) {
             return "open the Key Items page";
@@ -437,7 +476,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband)", name);
         return "?";
     }
     if (!act->kind) {
@@ -461,6 +500,28 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         break;
     case IMOQ_ACT_GATE_TOWN:
         a.id = static_cast<int>(luaL_checkinteger(L, 2));
+        break;
+    case IMOQ_ACT_PARTY_ADD:
+        if (lua_istable(L, 2)) { // (game.members' entries)
+            lua_getfield(L, 2, "id");
+            a.id = static_cast<int>(luaL_checkinteger(L, -1));
+            lua_pop(L, 1);
+        }
+        else {
+            a.id = static_cast<int>(luaL_checkinteger(L, 2));
+        }
+        break;
+    case IMOQ_ACT_PARTY_REMOVE:
+        if (lua_istable(L, 2)) { // (game.party's entries)
+            lua_getfield(L, 2, "key");
+            a.target = check_key(L, -1, false);
+            lua_pop(L, 1);
+        }
+        else {
+            a.target = check_key(L, 2, false);
+        }
+        break;
+    case IMOQ_ACT_PARTY_DISBAND:
         break;
     case IMOQ_ACT_USE_KEY_ITEM:
         if (lua_istable(L, 2)) { // (game.key_items' entries)
@@ -502,8 +563,14 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     }
     bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
         && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), act->menu) == 0;
+    // The Personal actions (request 27) also run without the menu, when it could open now.
+    bool personal = std::strcmp(act->menu, "personal") == 0 && a.kind != IMOQ_ACT_USE_KEY_ITEM;
+    if (!open && personal && g_menu_have && g_menu_state.valid && g_menu_state.personal_ready) {
+        open = true;
+    }
     if (!open) {
-        return "menu not open";
+        bool none_open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0;
+        return personal && none_open ? "not now" : "menu not open"; // (another menu open: that's the reason)
     }
     return precheck(a);
 }
@@ -572,7 +639,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;

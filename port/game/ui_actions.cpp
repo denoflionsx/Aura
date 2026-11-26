@@ -30,6 +30,7 @@
 #include "source/spcchar.h"
 #include "source/useitem.h"
 #include "source/camera.h"
+#include "source/event.h"
 #include "system/system.h"
 #include "string.h"
 
@@ -40,6 +41,10 @@ ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kit
 int PC_ShopItems(int* out, int* kind);       // menu.cpp: the open shop's items
 const char* PC_UiGateWarp(int w0, int w1, int w2); // menu.cpp: the gate's warp, from its first page
 const char* PC_UiGateTown(int town);                // menu.cpp: Other Servers' warp, from the same
+const char* PC_UiPartyAdd(int id);    // menu.cpp: the Party menu's Add, Remove and Disband, confirmed
+const char* PC_UiPartyRemove(int slot);
+const char* PC_UiPartyDisband();
+void PC_UiPartyPoll();
 #if __has_include("../net/online.h") // (the online branch: party places can be other players')
 int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 #define IMOQ_UI_NET_MEMBERS 1
@@ -156,6 +161,14 @@ int have(int ca, int id)
 }
 
 // Kite's skill or item on tp (the target menu's confirm), then the menu closes as it does.
+// The menu closes after a use, when there's one open (request 27: the Personal actions without it).
+void close_menu()
+{
+    if (ccMenu->CheckMenuType() != -1) {
+        ccMenu->CloseMenu();
+    }
+}
+
 void request_on(ccChar* tp, int sid, int code, bool item)
 {
     if (tp != plw.pw && in_party(tp) && !ccCheckTarget(tp)) {
@@ -167,7 +180,7 @@ void request_on(ccChar* tp, int sid, int code, bool item)
     else {
         ccSkillRequest(plw.pw, tp, sid);
     }
-    ccMenu->CloseMenu();
+    close_menu();
 }
 
 void use_item(imoq_ui_action* a)
@@ -224,7 +237,7 @@ void use_item(imoq_ui_action* a)
         saveData->DelItem(0, ca, id, 1);
         ccUseItemRequest(plw.pw, plw.pw, code, 0); // (UseItemSelf)
         if (!(ca == 13 && id == 1)) { // (the Sprite Ocarina's use changes the menu to its own page: useitem.cpp)
-            ccMenu->CloseMenu();
+            close_menu();
         }
         a->ok = 1;
         return;
@@ -388,6 +401,24 @@ namespace {
 int g_ui_acting, g_ui_act_frames;
 } // namespace
 
+// The game's Personal menu could open now: gamectrl.cpp's checks for its button (no menu open, menus
+// not forbidden, Kite free to act, the event manager allowing it), and out of battle and scenes
+// (request 27). The Personal actions then run without the menu.
+int PC_UiPersonalReady()
+{
+    if (!ccMenu || !game || !saveData || !eventMng || !plw.pw || plw.pw != pcLivePlayer || !plw.pw->base) {
+        return 0;
+    }
+    if (ccMenu->CheckMenuType() != -1 || ccMenu->forbid || game->inBattle || eventMng->puppetShow) {
+        return 0;
+    }
+    ccCondition* c = &plw.pw->condition;
+    if (((ccSpcChar*)plw.pw)->CheckControlMode() || (c->sleep | c->paralysis | c->confusion | c->charm)) {
+        return 0;
+    }
+    return eventMng->CheckOperate(11, 1) ? 1 : 0;
+}
+
 int PC_UiActConfirm()
 {
     if (!g_ui_acting) {
@@ -501,6 +532,7 @@ void PC_UiActions()
         p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story) == 0;
         imoq_gate_preview_done(&p);
     }
+    PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
     imoq_ui_action a;
     while (imoq_ui_action_take(&a)) {
         a.ok = 0;
@@ -508,6 +540,37 @@ void PC_UiActions()
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
+        if (a.kind == IMOQ_ACT_PARTY_ADD || a.kind == IMOQ_ACT_PARTY_REMOVE || a.kind == IMOQ_ACT_PARTY_DISBAND) {
+            // The Party menu's pages, confirmed (the mod asked its own questions): from the Personal
+            // menu, or with none open when it could open (town only: the Party menu's own rule).
+            const char* why = 0;
+            if (!(personal_open(t) || PC_UiPersonalReady())) {
+                why = "not now";
+            }
+            else if (a.kind == IMOQ_ACT_PARTY_ADD) {
+                why = PC_UiPartyAdd(a.id);
+            }
+            else if (a.kind == IMOQ_ACT_PARTY_REMOVE) {
+                int slot = -1;
+                for (int i = 1; i < 3; i++) {
+                    if (ccPartyManager.memberChar[i] && imoq_ui_key(ccPartyManager.memberChar[i]) == a.target) {
+                        slot = i;
+                    }
+                }
+                why = PC_UiPartyRemove(slot);
+            }
+            else {
+                why = PC_UiPartyDisband();
+            }
+            if (why) {
+                fail(&a, why);
+            }
+            else {
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
         if (a.kind == IMOQ_ACT_USE_KEY_ITEM || a.kind == IMOQ_ACT_OPTION) {
             const char* why = !saveData || !game ? "not now"
                 : a.kind == IMOQ_ACT_USE_KEY_ITEM ? key_item_choose(a.id)
@@ -545,8 +608,8 @@ void PC_UiActions()
         if (!plw.pw || plw.pw != pcLivePlayer || !plw.pw->base || !saveData || !game) { // (Kite exists: player.h)
             fail(&a, "not now");
         }
-        else if (gate ? !gate_open(t) : shop ? !shop_open(t) : !personal_open(t)) {
-            fail(&a, "menu not open"); // (it closed since the click)
+        else if (gate ? !gate_open(t) : shop ? !shop_open(t) : !(personal_open(t) || PC_UiPersonalReady())) {
+            fail(&a, gate || shop ? "menu not open" : "not now"); // (it closed since the click; the Personal actions: the menu couldn't open now)
         }
         else {
             g_ui_acting = 1;

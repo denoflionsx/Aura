@@ -126,6 +126,9 @@ enum {
     IMOQ_ACT_BACK,   /* menu.back */
     IMOQ_ACT_USE_KEY_ITEM, /* the Key Items page's OK on key item id */
     IMOQ_ACT_OPTION, /* an option (id: IMOQ_OPT_*) set to count, as its Options screen sets it */
+    IMOQ_ACT_PARTY_ADD,     /* the Party menu's Add, confirmed: cast member id */
+    IMOQ_ACT_PARTY_REMOVE,  /* ... Remove: the member with key target */
+    IMOQ_ACT_PARTY_DISBAND, /* ... Disband */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -272,6 +275,16 @@ typedef struct imoq_ui_state {
     /* The options (IMOQ_OPT_*), when a save is loaded (options_valid). */
     short options_valid;
     short options[IMOQ_OPT_COUNT];
+    /* The Member Address list (game.members: the Party menu's Add lists them): each cast member Kite
+       has met, their class and level, in the party now, would come now (CanCall). */
+    short member_count;
+    struct {
+        short id, job, level, in_party, available;
+        char name[24];
+    } members[18];
+    /* The game's Personal menu could open now (gamectrl.cpp's checks for its button, out of battle):
+       the Personal actions run without it (request 27). */
+    short personal_ready;
 } imoq_ui_state;
 
 #ifdef __cplusplus

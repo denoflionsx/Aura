@@ -20,6 +20,9 @@
 #include "source/boss.h"
 
 ccChar* PC_SortRoot(); // below: the sorted target list, or null while out of date
+int PC_UiPersonalReady();     // ui_actions.cpp: the Personal menu could open now
+int PC_UiMemberListed(int id); // menu.cpp: on the Member Address list
+int PC_UiMemberCallable(int id); // ... would come now
 #include "source/calc.h"
 #include "source/dtmenu.h"
 #include "source/menu.h"
@@ -803,5 +806,22 @@ void game_ui_state(imoq_ui_state* s)
     s->options[IMOQ_OPT_OUTPUT] = saveData->output ? 1 : 0;
     s->options[IMOQ_OPT_VOICE] = saveData->voice == 1 ? 0 : 1; // (the Voice screen's rows: English first)
     s->options[IMOQ_OPT_TEXT_WINDOW] = saveData->strWinMode ? 1 : 0;
+    s->member_count = 0;
+    for (int id = 1; id < 18; id++) { // (0: Kite)
+        if (!PC_UiMemberListed(id)) {
+            continue;
+        }
+        int n = s->member_count++;
+        s->members[n].id = (short)id;
+        s->members[n].job = saveData->spcParam[id].job;
+        s->members[n].level = saveData->spcParam[id].base.level;
+        s->members[n].in_party = ccPartyManager.CheckMemberID(id) != -1 ? 1 : 0;
+        s->members[n].available = PC_UiMemberCallable(id) ? 1 : 0;
+        char nm[40];
+        copy_name(nm, saveData->GetSpcParam(id)->base.name);
+        memcpy(s->members[n].name, nm, sizeof s->members[n].name - 1);
+        s->members[n].name[sizeof s->members[n].name - 1] = 0;
+    }
+    s->personal_ready = (short)PC_UiPersonalReady();
     PC_UiMapFill(s);
 }

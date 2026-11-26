@@ -781,6 +781,22 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         }
         lua_setfield(L, -2, "items");
         push_key_items_options(L, *s);
+        lua_createtable(L, s->member_count, 0); // game.members: the Member Address list (request 27)
+        for (int i = 0; i < s->member_count && i < 18; i++) {
+            lua_createtable(L, 0, 7);
+            set_int(L, "id", s->members[i].id);
+            set_str(L, "name", s->members[i].name);
+            if (s->members[i].job >= 0 && s->members[i].job < 6) {
+                set_int(L, "job", s->members[i].job);
+                set_str(L, "job_name", kJobs[s->members[i].job]);
+            }
+            set_int(L, "level", s->members[i].level);
+            set_bool(L, "in_party", s->members[i].in_party != 0);
+            set_bool(L, "available", s->members[i].available != 0);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "members");
+        set_bool(L, "personal_ready", s->personal_ready != 0);
         push_shop_gate(L, *s);
 #ifdef IMOQ_UI_HOTBAR
         push_hotbar(L);
@@ -795,6 +811,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         lua_setfield(L, -2, "items");
         lua_newtable(L);
         lua_setfield(L, -2, "key_items");
+        lua_newtable(L);
+        lua_setfield(L, -2, "members");
         lua_newtable(L);
         lua_setfield(L, -2, "options");
     }

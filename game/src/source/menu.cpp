@@ -743,6 +743,89 @@ static inline int CanCall(ccSaveData* s, int id)
     return s->partyMemberCall & (1 << id);
 }
 
+#ifdef PC_PORT
+// UI mods' party actions (issue #2, request 27; port/game/ui_actions.cpp), without the Party menu: what
+// its pages do once the player has confirmed (the mod asks its own questions). Town only, as the
+// menu. Add: the member's call (PartyInMenu's checks, then its ccThPartyAdd), its thread deleted
+// once done (PC_UiPartyPoll, each menu pass); its greeting isn't shown. Remove and Disband: as
+// PartyOutMenu and PartyDisbandMenu after their goodbyes.
+static ccTscb* g_pcPartyAdd;
+
+const char* PC_UiPartyAdd(int id)
+{
+    if (game->area) {
+        return "only in town";
+    }
+    if (g_pcPartyAdd) {
+        return "busy";
+    }
+    if (ccPartyManager.num >= 3) {
+        return "party full";
+    }
+    if (id < 0 || id >= 18 || !CanInvite(id)) {
+        return "can't invite";
+    }
+    if (!CanCall(saveData, id) || (ccSpcManager.registryNum >= 5 && ccSpcManager.CheckSpc(id) < 0)) {
+        return "can't come now";
+    }
+    g_pcPartyAdd = ccStartThread(ccThPartyAdd, 0x22, 0x1000);
+    if (!g_pcPartyAdd) {
+        return "busy";
+    }
+    g_pcPartyAdd->SetParam(0, 1);
+    g_pcPartyAdd->SetParam(1, id);
+    return 0;
+}
+
+void PC_UiPartyPoll()
+{
+    if (g_pcPartyAdd && !g_pcPartyAdd->param[0]) {
+        ccDeleteThread(g_pcPartyAdd);
+        g_pcPartyAdd = 0;
+    }
+}
+
+const char* PC_UiPartyRemove(int slot)
+{
+    if (game->area) {
+        return "only in town";
+    }
+    if (slot < 1 || slot > 2 || !ccPartyManager.GetMemberChar(slot)) {
+        return "not in the party";
+    }
+    ccPartyManager.DelMember(slot);
+    return 0;
+}
+
+const char* PC_UiPartyDisband()
+{
+    if (game->area) {
+        return "only in town";
+    }
+    if (ccPartyManager.num < 2) {
+        return "no one to leave";
+    }
+    for (int i = 1; i <= 2; i++) {
+        if (ccPartyManager.GetMemberChar(i)) {
+            ccPartyManager.DelMember(i);
+        }
+    }
+    return 0;
+}
+
+// game.members (port/game/ui_state.cpp): whether cast member id is on the Member Address list (the
+// Party menu's Add lists them), and whether they'd come now.
+int PC_UiMemberListed(int id)
+{
+    return (saveData->partyMemberFlag >> id) & 1;
+}
+
+int PC_UiMemberCallable(int id)
+{
+    return CanCall(saveData, id) ? 1 : 0;
+}
+#endif
+
 static inline char* TitleOf(ccMenuList* ml)
 {
     return ml->element->strT;

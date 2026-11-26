@@ -459,6 +459,8 @@ snapshots while some UI mod draws.
 | `game.enemies` | The enemies the game has near Kite. |
 | `game.key_items` | Kite's key items, as the Key Items page lists them (its pages in order): each `{ id, category (15), name, description = { lines }, count, page, usable }`. `usable` is the page's own greying (Grunty's food only for Grunty, the flute in a field). |
 | `game.options` | Each setting the Options menu's screens show, in their order: `{ id, group, label, kind, value, choices, min, max }`. `kind` is `"choice"` (`value` an index into `choices`), `"toggle"` (`true`/`false`) or `"range"` (a whole number from `min` to `max`); `group` is the screen (`"Controller"`, `"Vibration"`, `"Screen"`, `"Sound"`, `"Voice"`, `"Text Window"`). Ids: `controller`, `vibration`, `screen_x`, `screen_y`, `main_volume`, `bgm_volume`, `se_volume`, `output`, `voice`, `text_window`. The Options menu's Reset (back to the title) stays the game's own screen. |
+| `game.members` | The Member Address list (who the Party menu's Add lists): each `{ id, name, job, job_name, level, in_party, available }`, Kite left out. `available`: they'd come if called now. |
+| `game.personal_ready` | The game's Personal menu could open now (no menu or scene up, Kite free to act, out of battle): the Personal actions of `menu.act` run without it. |
 | `game.items` | Kite's items: each `{ name, category, id, count, usable }` (`usable`: the item menu would let him use it now, as it greys them: the Fortune Wire with a treasure in reach and on screen, the Sprite Ocarina in a dungeon out of battle). |
 | `game.shop` | While a shop is open: `{ kind ("items", "equipment", "magic"), items = { game.item_info tables } }` (the price is what it asks; it pays `sell_price`). Shops don't run out. The game names no shop. |
 | `game.map` | The minimap the game draws now (nil without one: a battle, a scene without a map): `{ kind ("town", "field", "dungeon"), kite = { u, v, facing }, icons, explored }`, in the minimap picture's coordinates (`u`, `v`: 0–1 across `ui.map_image`'s picture; outside 0–1 when off it). `facing` is the arrow's rotation (radians, as the game turns it). `icons`: what the game marks on it, each `{ kind, u, v }`: `"portal"` (with `used`: its symbol fading, opened), `"object"` (a dungeon's marked object, with `name`, the game's), `"up"` and `"down"` (a floor's ways up and down), `"place"` (a town's marked place, the point of its bubble, by `index`), `"dungeon"` (a field's dungeon entrance); those the game keeps a world position for have `pos = { x, y }`. Only what the game's map shows: unexplored rooms' objects aren't there. `explored` (dungeons): the centres of the rooms the map shows, `{ { x, y }, ... }` in world units. |
@@ -548,7 +550,9 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 - **while the menu that does it is open**: `buy` and `sell` in a shop (`menu.current().id ==
   "shop"`), `gate` and `gate_town` on the Chaos Gate's first page (`"gate"`, page `"main"`),
   `option` in the Options menu (`"options"`, any screen), `use_key_item` on the Key Items page
-  (`"personal"`, page `"key_items"`), the rest in the Personal menu (`"personal"`, any page).
+  (`"personal"`, page `"key_items"`), the rest in the Personal menu (`"personal"`, any page), **or
+  with no menu open when `game.personal_ready` is true**: the game runs them as its menu would,
+  without opening it, so a mod can have a Personal menu of its own (otherwise `"not now"`).
 
 | Call | The game's menu |
 |---|---|
@@ -560,6 +564,9 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 | `menu.act("sell", item [, count])` | The shop's Sell: `count` of Kite's item, for half its price. |
 | `menu.act("gate", word1, word2, word3)` | The Chaos Gate's warp, as New Keyword's: the words are texts as `game.gate` lists them, either one of each of `game.gate.words`' three columns, or a triple of `game.gate.recent` or `game.gate.events`. The click is the confirm: the gate's own warp follows (its check of the words: a story refusal closes the menu; a protected area opens the gate's hack questions, page `"hack"`; the party's transfer out; the warp history). Online, the party follows as it does from the menu. |
 | `menu.act("gate_town", server)` | The gate's Other Servers: a warp to that server's root town (a `server` of `game.gate.towns`), as its confirm, with the transfer out. |
+| `menu.act("party_add", member)` | Party > Add, confirmed: calls `member` (an entry of `game.members`, or its id) as the menu's call does, and they join. Town only, as the menu (`"only in town"`); `"party full"`, `"already in the party"`, `"can't come now"` (not answering calls), `"can't invite"`. The menu's question and their greeting are the mod's to show. |
+| `menu.act("party_remove", member)` | Party > Remove, confirmed: the party member (their `key`, or `game.party`'s entry) leaves. Town only. |
+| `menu.act("party_disband")` | Party > Disband, confirmed: everyone but Kite leaves. Town only. |
 | `menu.act("use_key_item", key_item)` | Key Items: its Use. `key_item` is an entry of `game.key_items` (or its id). The Key Items page must be open (`"open the Key Items page"` otherwise): the page moves to the item and presses OK, and goes on with its own checks, notices and questions, as the player's press would. |
 | `menu.act("option", id, value)` | Options: sets one (`game.options`' `id`) as its screen would, at once (the sound's volumes heard, the camera type taken): a choice's index from 0, `true`/`false` or a number in range (`"out of range"`). While the Options menu is open (any of its screens, `"options"`). It's kept in the save, as the menu's changes are. |
 
@@ -567,9 +574,8 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 equipment slot's `item`, or `game.item_info(...)`'s result. Key items aren't sold or discarded, and
 are used with `use_key_item`.
 
-`"unequip"` (the game has none) and `"party_leave"` (a menu of several questions in the game)
-always return `false, "not available"`: the party's management is `menu.choose` through Party's own
-pages (Add, Remove, Disband), as is everything else a menu offers that `menu.act` doesn't name. An unknown action is an error.
+`"unequip"` (the game has none) and `"party_leave"` always return `false, "not available"`.
+Everything else a menu offers that `menu.act` doesn't name is `menu.choose` through its own pages. An unknown action is an error.
 
 A mod that replaces the gate's menu (`menu.replace("gate")`) draws all of it itself: Random (three
 words of `game.gate.words` the mod picks), New Keyword, Word List (`events`), Warp History
@@ -583,7 +589,8 @@ The call returns at once. `ok` is `true` when the action was queued: the runtime
 from what the mod could see, passed. Otherwise `false` and a reason: `"no click"`, `"menu not
 open"`, `"none left"`, `"not that many"`, `"can't use"`, `"no such skill"`, `"not in the party"`,
 `"not sold here"`, `"full"`, `"not enough gold"`, `"not on the first page"`, `"unknown words"`, `"can't go there"`,
-`"open the Key Items page"`, `"Kite has none"`, `"out of range"`, `"busy"`. The game runs a queued action at the
+`"open the Key Items page"`, `"Kite has none"`, `"out of range"`, `"not now"`, `"only in town"`, `"party full"`,
+`"already in the party"`, `"can't come now"`, `"can't invite"`, `"not in the party"`, `"no one to leave"`, `"busy"`. The game runs a queued action at the
 start of its next menu pass and checks everything again. Its result comes to the mod that asked as
 `on("menu_act", function(ev) ... end)`, `ev = { action, ok, reason }`, with the game's reasons too
 (`"can't equip"`, `"already equipped"`, `"no target"`, `"not in town"`, `"not enough SP"`, `"no treasure
