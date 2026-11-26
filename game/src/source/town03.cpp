@@ -1,3 +1,6 @@
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 // The compiler numbers of retail's private names (#pragma name_counter, see docs).
 #pragma name_counter 900000
 #pragma name_counter 982 after 113
@@ -853,7 +856,10 @@ void ROOTTOWN03::DrawMap()
 #endif
     map[2]->SetCenter(-8.0f, -10.0f);
     map[2]->SetAlpha(alpha);
-    map[2]->MakePacketS(0, 1);
+#ifdef PC_PORT
+    if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
+#endif
+        map[2]->MakePacketS(0, 1);
 
 
 

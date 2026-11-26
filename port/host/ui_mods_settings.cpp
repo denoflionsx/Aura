@@ -9,7 +9,8 @@
 // Layouts: in layout mode (Ctrl+F6, the Mods window) every mod window can be moved and resized,
 // even one made click-through; where the player puts each is kept with the mod's settings (by
 // window title, its place as fractions of the window it's in, its size over the UI scale) and,
-// outside layout mode, wins over where the mod itself puts it.
+// outside layout mode, wins over where the mod itself puts it. Windows that take the mouse can also
+// be dragged outside layout mode; that place is kept the same way.
 #include "host/ui_mods_internal.h"
 
 #include "assets/json.h"
@@ -18,6 +19,7 @@
 #include "ps2/ps2_log.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -289,9 +291,23 @@ bool layout_first_frame()
     return g_layout_mode && g_layout_frames <= 1;
 }
 
-// Before a mod window's Begin: where the player put it (layout mode: once, then the player drags).
-void layout_before(Mod& m, const std::string& title, bool sized)
+// The player drags this window (by an empty part) outside layout mode.
+bool layout_dragging(const std::string& id)
 {
+    ImGuiContext* g = ImGui::GetCurrentContext();
+    if (g_layout_mode || !g || !g->MovingWindow || !g->MovingWindow->RootWindow) {
+        return false;
+    }
+    return id == g->MovingWindow->RootWindow->Name;
+}
+
+// Before a mod window's Begin: where the player put it (layout mode: once, then the player drags).
+void layout_before(Mod& m, const std::string& title, bool sized, bool dragging)
+{
+    if (dragging) {
+        GImGui->NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasPos; // (not the mod's place)
+        return;
+    }
     auto it = m.layout.find(title);
     if (it == m.layout.end()) {
         return;
@@ -307,9 +323,20 @@ void layout_before(Mod& m, const std::string& title, bool sized)
     }
 }
 
-// After it: in layout mode, where it is now is kept, and it's outlined with its name.
-void layout_after(Mod& m, const std::string& title)
+// After it: in layout mode, where it is now is kept, and it's outlined with its name; dragged, its
+// place is kept.
+void layout_after(Mod& m, const std::string& title, bool dragging)
 {
+    if (dragging) {
+        ImVec2 d = ImGui::GetIO().DisplaySize;
+        ImVec2 p = ImGui::GetWindowPos();
+        if (d.x > 0 && d.y > 0) {
+            Layout& l = m.layout[title];
+            l.x = p.x / d.x;
+            l.y = p.y / d.y;
+        }
+        return;
+    }
     if (!g_layout_mode || layout_first_frame()) {
         return;
     }

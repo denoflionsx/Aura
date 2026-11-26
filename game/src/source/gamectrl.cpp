@@ -119,6 +119,7 @@ static inline int ActDisable(ccCondition* c)
 
 #ifdef PC_PORT
 void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp)
+ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked character, else 0
 #endif
 // FAKEMATCH: the original vector-length helper signature is unknown.
 static void GetVectorLength(float& length, float* vector)
@@ -441,7 +442,13 @@ void ccThGameCtrl(ccTscb* tsm)
                         else {
                             f = 1;
                         }
+#ifdef PC_PORT
+                        ccChar* lock = PC_TargetLock();
+
+                        ccChangeCmndTarget(lock ? lock : ccSelectTarget(f));
+#else
                         ccChangeCmndTarget(ccSelectTarget(f));
+#endif
                     }
                 }
                 else if (cmndTarget) {

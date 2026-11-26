@@ -358,7 +358,8 @@ void open_api(lua_State* L)
 // ---- the game's HUD parts (milestone 4) ----
 
 // pc_hud.h's parts, by the names mods use.
-const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up", "elemental_hit", "pickup_toast" };
+const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
+    "elemental_hit", "pickup_toast", "map_arrow" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -652,7 +653,7 @@ void load_all()
         auto m = std::make_unique<Mod>();
         m->name = src.mod;
         m->files = static_cast<int>(src.files.size());
-        m->L = lua_newstate(alloc, m.get());
+        m->L = lua_newstate(alloc, m.get(), luaL_makeseed(nullptr));
         if (!m->L) {
             continue;
         }
@@ -1572,7 +1573,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 10\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 11\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -1675,6 +1676,8 @@ end)
         ist.enemy_count = 1;
         ist.enemies[0].present = 1;
         ist.enemies[0].key = 77;
+        ist.party[0].present = 1; // (Kite)
+        ist.party[0].key = 55;
         g_test_state = &ist;
         std::vector<unsigned> presses;
         input_test_presses(&presses);
@@ -1690,7 +1693,7 @@ end)
                                                 "      log('clicked', input.allowed(), input.press('map'), input.press('cross'))\n"
                                                 "    end\n"
                                                 "    if ui.invisible_button('tgt', 80, 40) and input.target then\n"
-                                                "      log('target', input.target(99), input.target(77), input.target(77))\n"
+                                                "      log('target', input.target(99), input.target(55), input.target(77), input.target(77))\n"
                                                 "    end\n"
                                                 "  end\n"
                                                 "  ui.end_window()\n"
@@ -1714,11 +1717,10 @@ end)
         click(120, 120);
         check(presses.size() == 1 && presses[0] == 0x100 && logged("actor: clicked\ttrue\ttrue\tfalse"), "a click on a mod's widget lets it press once (the player's button)");
         check(!logged("other pressed"), "another mod's click lets nothing of this one's act");
-#if __has_include("ps2/hotbar.h")
         presses.clear();
         click(120, 160); // (the second button, below the first)
-        check(logged("actor: target\tfalse\ttrue\tfalse") && presses.size() == 1 && presses[0] == (0x80000000u | 77),
-            "input.target: a character there, once a click (an unknown key is refused)");
+        check(logged("actor: target\tfalse\tfalse\ttrue\tfalse") && presses.size() == 1 && presses[0] == (0x80000000u | 77),
+            "input.target: a character there, once a click (an unknown key, and Kite's own, refused)");
         presses.clear();
         lua_getglobal(mod_named("actor")->L, "input");
         lua_getfield(mod_named("actor")->L, -1, "hover_target");
@@ -1726,6 +1728,7 @@ end)
         lua_pcall(mod_named("actor")->L, 1, 0, 0);
         lua_pop(mod_named("actor")->L, 1);
         check(presses.size() == 1 && presses[0] == (0x40000000u | 77), "input.hover_target: no click needed");
+#if __has_include("ps2/hotbar.h")
         {
             imoq_hotbar_entry he[1] = {};
             he[0].kind = IMOQ_HOTBAR_SKILL;
@@ -1782,7 +1785,7 @@ end)
                 "input.use_hotbar: a usable slot on the player's click (on a character), not an empty one or without a click");
         }
 #else
-        check(true, "input.target is the online branch's (here: nil)");
+        check(true, "input.use_hotbar and set_hotbar are the online branch's (here: nil)");
 #endif
         presses.clear();
         log.clear();

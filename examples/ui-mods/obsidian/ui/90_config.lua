@@ -168,5 +168,5 @@ on("load", function()
   if not ok then settings.font = fonts[1] end
   local n = 0
   for _ in pairs(Atlas) do n = n + 1 end
-  log(string.format("Obsidian: %d fonts, %d icons, %d game menus known%s", #fonts, n, #menu.list(), O.online and ", online" or ""))
+  log(string.format("Obsidian: %d fonts, %d icons, %d game menus known%s", #fonts, n, #menu.list(), chat and ", online" or ""))
 end)

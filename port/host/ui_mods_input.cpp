@@ -10,9 +10,10 @@
 
 #include "include/pc_input.h"
 #include "ps2/ui_state_host.h"
-#if __has_include("ps2/hotbar.h") // (the online branch's targeting: input.target)
+#include "ps2/targeting.h"
+#if __has_include("ps2/hotbar.h") // (the online branch's hotbar)
 #include "ps2/hotbar.h"
-#define IMOQ_UI_TARGETING 1
+#define IMOQ_UI_HOTBAR_INPUT 1
 #endif
 
 #include <cstring>
@@ -91,7 +92,6 @@ int l_press(lua_State* L)
     return 1;
 }
 
-#ifdef IMOQ_UI_TARGETING
 // input.target(key): Kite's target becomes the character with that key (character.key: a party
 // member, an enemy, or the target), as the game's own targeting would hold it (the targeting
 // lock, port/game/targeting.cpp). Only for the player's click, as input.press. True when asked;
@@ -113,6 +113,9 @@ int l_target(lua_State* L)
         known |= is(g_state.enemies[i]);
     }
     known |= is(g_state.target);
+    if (g_state.party[0].present && g_state.party[0].key == (unsigned)key) {
+        known = false; // (not Kite himself)
+    }
     if (!known) {
         lua_pushboolean(L, 0);
         return 1;
@@ -128,6 +131,7 @@ int l_target(lua_State* L)
     return 1;
 }
 
+#ifdef IMOQ_UI_HOTBAR_INPUT
 // input.use_hotbar(slot [, key]): uses the port hotbar's slot (1-10) as its key does (the game's
 // own skill and item requests), on the character with that key when the skill may go there (as
 // mouse-over casting), else the usual target. The player's click, once, as input.press; false
@@ -186,6 +190,7 @@ int l_set_hotbar(lua_State* L)
     lua_pushboolean(L, 1);
     return 1;
 }
+#endif
 
 // input.hover_target(key): the character whose frame is under the mouse this frame (call it each
 // frame it is). A skill or item the player then uses with their own keys (the hotbar) goes to it,
@@ -205,7 +210,6 @@ int l_hover_target(lua_State* L)
     }
     return 0;
 }
-#endif
 
 // input.allowed(): whether input.press would act now.
 int l_allowed(lua_State* L)
@@ -255,9 +259,9 @@ void open_input(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "press", l_press }, { "allowed", l_allowed }, { "button", l_button_of }, { "buttons", l_buttons },
         { "actions", l_actions },
-#ifdef IMOQ_UI_TARGETING
         { "target", l_target },
         { "hover_target", l_hover_target },
+#ifdef IMOQ_UI_HOTBAR_INPUT
         { "use_hotbar", l_use_hotbar },
         { "set_hotbar", l_set_hotbar },
 #endif

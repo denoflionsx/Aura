@@ -179,8 +179,9 @@ bool layout_mode();
 void layout_toggle();
 void layout_frame();
 bool layout_first_frame();
-void layout_before(Mod& m, const std::string& title, bool sized); // sized: the size is the player's too (not an auto-resized window)
-void layout_after(Mod& m, const std::string& title);
+bool layout_dragging(const std::string& id); // the player drags this ImGui window outside layout mode
+void layout_before(Mod& m, const std::string& title, bool sized, bool dragging); // sized: the size is the player's too (not an auto-resized window)
+void layout_after(Mod& m, const std::string& title, bool dragging);
 void layout_reset(Mod& m);
 void layout_forget(Mod& m, const std::string& title); // ui.clear_layout
 float layout_scale(const Mod& m, const std::string& title); // ui.layout_scale

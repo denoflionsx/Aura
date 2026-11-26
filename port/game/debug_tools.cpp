@@ -37,6 +37,7 @@
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
+void PC_TargetFrame();         // targeting.cpp
 
 namespace {
 
@@ -394,5 +395,6 @@ void PC_GameCtrlFrame()
         ps2_log("[debug] IMOQ_TEST_GAMEOVER: a game over");
         compulsionGameOver = 1;
     }
+    PC_TargetFrame();
     PC_DebugWarpFrame();
 }

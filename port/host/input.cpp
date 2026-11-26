@@ -12,6 +12,7 @@
 #include "ps2/pointer.h"
 #include "ps2/text_input.h"
 #include "ps2/ps2_log.h"
+#include "ps2/targeting.h"
 
 #include <imgui.h>
 
@@ -857,6 +858,20 @@ void update()
             last_log = now;
             ps2_log("[input] mouse camera: %u motion events in the last second", g_motion_events);
             g_motion_events = 0;
+        }
+    }
+    // Targeting: Tab, Shift+Tab, Esc (port/game/targeting.cpp).
+    {
+        bool on = imoq_target_active() && !capturing() && !g_text_mode && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+        static const SDL_Scancode target_keys[2] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE };
+        static bool target_was[2];
+        for (int i = 0; i < 2; i++) {
+            bool down = on && keys[target_keys[i]];
+            if (down && !target_was[i]) {
+                bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+                imoq_target_request(i == 0 ? (shift ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT) : IMOQ_TARGET_CLEAR);
+            }
+            target_was[i] = down;
         }
     }
     SDL_Gamepad* p = chosen_pad();

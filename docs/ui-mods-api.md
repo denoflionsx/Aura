@@ -9,8 +9,9 @@ hotbar, or do what the game's open menu does on confirm (`menu.act`). Never on i
 This page is the reference for writing one. The design and its history are in
 [ui-mods.md](ui-mods.md). Examples:
 [examples/ui-mods/unit-frames](../examples/ui-mods/unit-frames) (small: unit frames and an action
-bar) and [examples/ui-mods/obsidian](../examples/ui-mods/obsidian) (a whole HUD that uses nearly
-every call here, with generated icons and its own fonts).
+bar), [examples/ui-mods/obsidian](../examples/ui-mods/obsidian) (a whole HUD that uses nearly
+every call here, with generated icons and its own fonts) and
+[examples/ui-mods/aero](../examples/ui-mods/aero) (a whole interface in the game's own look).
 
 **Contents:**
 1. [A first mod](#a-first-mod)
@@ -87,7 +88,7 @@ mods/my-hud/
   once per presented frame (at your display's rate), inside the overlay's ImGui frame, on the
   host's thread.
 - **Separate states:** each mod has its own Lua state. Mods can't see each other's globals.
-- **Lua 5.4, sandboxed:**
+- **Lua 5.5, sandboxed:**
   - you get the base library, `string`, `table`, `math`, `utf8` and `coroutine`;
   - `io`, `os`, `debug` and `package` aren't there;
   - neither are `dofile`, `loadfile`, `collectgarbage`, `require` or `string.dump`;
@@ -639,6 +640,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 | `"pickup_toast"` | The online branch's quick pickup toasts (the "obtained" lines that don't stop the game). Elsewhere there are none, and hiding it does nothing. |
+| `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`, pointing down at 0. |
 
 A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame
 handlers, or it has no `frame` handler at all, the game's part comes back. The Mods window lists
@@ -675,6 +677,8 @@ The player can move and resize every UI mod window, even click-through ones:
 - **Layout mode:** Ctrl+F6, or "Move windows" in the Mods window. Each window is outlined with its
   mod's name and title, and loses `no_inputs`, `no_move`, `no_resize` and `no_background` while
   it's on.
+- **Dragging:** outside layout mode too, a window that takes the mouse (not `no_inputs` or
+  `no_move`) can be dragged by a part without widgets; its place is kept as in layout mode.
 - **Where it's kept:** with the mod's settings, by window title. The place is kept as fractions of
   the game window, and the size relative to the UI scale.
 - **Afterwards:** outside layout mode, the player's place wins over the mod's
@@ -719,8 +723,8 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 |---|---|
 | `input.press(name [, name...])` → `bool` | Presses those buttons together for the next two game frames (a tap). Returns false (and does nothing) when the mod may not act now. |
 | `input.allowed()` → `bool` | Whether `press` would act now. |
-| `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. Online branch only (nil elsewhere). |
-| `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses with their own keys (the hotbar) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. Online branch only. |
+| `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. False for Kite himself. The keyboard's Tab, Shift+Tab and Esc use the same lock. |
+| `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses with their own keys (the hotbar) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. Only the online branch's hotbar uses it. |
 | `input.use_hotbar(slot [, key])` → `bool` | Uses the port hotbar's slot (1-10) as its key does (the game's own skill and item requests): on the character with `key` when the skill may go there, else the usual target. The player's click, once (targeting and using count as one action). False when it may not act, or the slot is empty or not usable now. Online branch only. |
 | `input.set_hotbar(slot, "skill", id)`, `(slot, "item", category, id)`, `(slot, nil)` → `bool` | Puts a skill or item on the port hotbar's slot (1-10), or clears it, on the bar of whoever is on (each character has their own). Only what the hotbar's own fill window offers (a skill or item Kite has: `game.hotbar`'s entries). On the player's click or drop; it doesn't use the click up, so a drop can swap two slots. False otherwise. Online branch only. |
 | `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |

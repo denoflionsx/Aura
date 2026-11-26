@@ -112,6 +112,7 @@ held for 6 frames). For example `1900:start,2000:cross,2200:l1+r1`.
 | `wheelup`, `wheeldown` | A notch of the wheel. |
 | `release` | The left button up (ends a drag `click=` began). |
 | `uiclick=x/y` | A click of the window's mouse, for the overlay's and UI mods' windows (ImGui). |
+| `uidrag=x0/y0/x1/y1` | A drag of the window's mouse from x0/y0 to x1/y1 over 20 frames. |
 
 - `IMOQ_INPUT_SWAPS=1` keys the frames to the game's own frames instead (held 3), which stays in
   step however fast the machine is. Use it for long routes.

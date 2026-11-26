@@ -370,18 +370,18 @@ if(IMOQ_GPU)
     target_link_libraries(ps2rt PUBLIC SDL3::SDL3)
 endif()
 
-# Lua 5.4 (MIT; tools/fetch_deps.sh lua puts it in third_party/lua): UI mods (docs/ui-mods.md).
+# Lua (MIT; the third_party/lua submodule): UI mods (docs/ui-mods.md).
 # Without it mods' ui/ scripts are left out.
-set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua/src")
+set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua")
 if(EXISTS "${IMOQ_LUA_DIR}/lua.h")
     file(GLOB IMOQ_LUA_SOURCES "${IMOQ_LUA_DIR}/*.c")
-    list(FILTER IMOQ_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|onelua)\\.c$")
+    list(FILTER IMOQ_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|onelua|ltests)\\.c$")
     add_library(imoq_lua STATIC ${IMOQ_LUA_SOURCES})
     target_include_directories(imoq_lua SYSTEM PUBLIC "${IMOQ_LUA_DIR}")
     target_compile_options(imoq_lua PRIVATE -O2 -w)
     target_compile_definitions(imoq_lua PUBLIC IMOQ_HAVE_LUA=1)
 else()
-    message(STATUS "No third_party/lua (tools/fetch_deps.sh lua): UI mods are left out")
+    message(STATUS "No third_party/lua (git submodule update --init third_party/lua): UI mods are left out")
 endif()
 
 add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")

@@ -1,0 +1,147 @@
+-- A round minimap: the game's map picture (Vulkan only) zoomed round Kite, its marks, the party
+-- and enemies, and Kite's arrow in place of the game's.
+
+local ICONS = {
+  portal = 0xff40f0ff, object = 0xffffe070, up = 0xff7cf08a, down = 0xffff7a6a, place = 0xfff4fbff, dungeon = 0xffffa050,
+}
+
+local function tip_for(ic)
+  if ic.name then return ic.name end
+  if ic.kind == "portal" then return ic.used and "Magic portal (opened)" or "Magic portal" end
+  if ic.kind == "up" then return "Way up" end
+  if ic.kind == "down" then return "Way down" end
+  if ic.kind == "dungeon" then return "Dungeon entrance" end
+  if ic.kind == "place" then return "Place " .. (ic.index or "") end
+  return ic.kind
+end
+
+on("frame", function()
+  A.map_under = nil
+  if not settings.minimap then
+    hud.show("minimap")
+    hud.show("map_arrow")
+    return
+  end
+  hud.hide("minimap")
+  hud.hide("map_arrow")
+  local map = A.in_world() and game.map
+  if not map and not (ui.layout_mode() and A.in_world()) then return end
+  local title = "Aero: map"
+  local x, y = A.at(0.988, 0.035)
+  ui.set_next_window_pos(x, y, "always", 1, 0)
+  if A.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }, { panel = false }) then
+    local s = A.s
+    local size = settings.map_size * s
+    local r = size / 2
+    local dl = ui.draw_list()
+    local x0, y0 = ui.cursor_screen_pos()
+    local cx, cy = x0 + r + 4 * s, y0 + 26 * s + r
+    -- 1/zoom of the picture round Kite, kept inside it.
+    local half = 0.5 / settings.map_zoom
+    local ku, kv = 0.5, 0.5
+    if map then ku, kv = map.kite.u, map.kite.v end
+    local u0 = math.max(0, math.min(1 - 2 * half, ku - half))
+    local v0 = math.max(0, math.min(1 - 2 * half, kv - half))
+    local u1, v1 = u0 + 2 * half, v0 + 2 * half
+    local function place(u, v)
+      return cx - r + (u - u0) / (u1 - u0) * size, cy - r + (v - v0) / (v1 - v0) * size
+    end
+    local function inside(px, py, m) return (px - cx) ^ 2 + (py - cy) ^ 2 <= (r - (m or 0)) ^ 2 end
+    dl:circle_filled(cx, cy, r, 0xf0061826, 64)
+    local pictured = false
+    if map then
+      A.circle_strips(cx, cy, r, u0, v0, u1, v1, function(xa, ya, xb, yb, ua, va, ub, vb)
+        if dl:map_image(xa, ya, xb, yb, nil, ua, va, ub, vb) then pictured = true end
+      end, 36)
+    end
+    if map and not pictured then
+      A.text(dl, cx, cy + r * 0.35, A.C.faint, "(no picture with this renderer)", 11, "center", true)
+    end
+    local mx, my = ui.mouse_pos()
+    local hovered = ui.is_window_hovered() and inside(mx, my)
+    local tip = nil
+    if map then
+      for _, ic in ipairs(map.icons) do
+        local px, py = place(ic.u, ic.v)
+        if inside(px, py, 4 * s) then
+          local col = ICONS[ic.kind] or A.C.text
+          local m = 5 * s
+          dl:circle_filled(px, py, m + 2 * s, 0xc0001018)
+          if ic.kind == "portal" then
+            dl:circle(px, py, m, ic.used and A.alpha(col, 0.4) or col, 2 * s)
+          elseif ic.kind == "up" then
+            dl:triangle_filled(px, py - m, px + m, py + m - 1, px - m, py + m - 1, col)
+          elseif ic.kind == "down" then
+            dl:triangle_filled(px - m, py - m + 1, px + m, py - m + 1, px, py + m, col)
+          elseif ic.kind == "object" or ic.kind == "dungeon" then
+            dl:poly_filled({ px, py - m, px + m, py, px, py + m, px - m, py }, col)
+          else
+            A.text(dl, px, py - 7 * s, col, tostring(ic.index or "?"), 11, "center", true)
+          end
+          if hovered and math.abs(mx - px) < 8 * s and math.abs(my - py) < 8 * s then tip = tip_for(ic) end
+        end
+      end
+      local function dot(c, col, rad)
+        if not c.pos then return end
+        local u, v = game.map_to_picture(c.pos.x, c.pos.y)
+        if not u then return end
+        local px, py = place(u, v)
+        if inside(px, py, 3 * s) then
+          dl:circle_filled(px, py, rad + 1.5, 0xff001018)
+          dl:circle_filled(px, py, rad, col)
+          if game.target and game.target.key == c.key then dl:circle(px, py, rad + 4 * s, A.C.cyan, 1.5) end
+          if hovered and math.abs(mx - px) < 6 * s and math.abs(my - py) < 6 * s then tip = c.name .. "  Lv " .. c.level end
+        end
+      end
+      for _, e in ipairs(game.enemies) do
+        if not e.dead then dot(e, e.drainable and A.C.drain or 0xffff6a5a, 3 * s) end
+      end
+      for i = 2, #game.party do dot(game.party[i], A.name_color(game.party[i]), 3.5 * s) end
+      -- Kite's arrow, as the game's: pointing down at 0, turned by -facing.
+      local kx, ky = place(ku, kv)
+      local a = map.kite.facing or 0
+      local c, sn = math.cos(a), math.sin(a)
+      local function pt(dx, dy)
+        return kx + (dx * c + dy * sn) * s, ky + (-dx * sn + dy * c) * s
+      end
+      local ax, ay = pt(0, 9)
+      local bx, by = pt(-7, -7)
+      local mx2, my2 = pt(0, -3)
+      local ex, ey = pt(7, -7)
+      dl:triangle_filled(ax, ay, bx, by, mx2, my2, 0xffffffff)
+      dl:triangle_filled(ax, ay, mx2, my2, ex, ey, 0xffb8f0ff)
+      dl:poly({ ax, ay, bx, by, mx2, my2, ex, ey }, 0xff002030, true, 1.2)
+    end
+    dl:image("tex/ring.png", cx - r - 7 * s, cy - r - 7 * s, cx + r + 7 * s, cy + r + 7 * s)
+    if map and map.explored and #map.explored > 0 then
+      A.text(dl, cx, cy + r - 22 * s, A.C.dim, #map.explored .. " rooms", 11, "center")
+    end
+    local name, server = A.place_name()
+    if not map then name, server = "Map", "" end
+    local tw = A.width(name, 14 * s) + 12 * s + 22 * s
+    A.tab(dl, cx - tw / 2, y0, name, 22 * s, false)
+    local bs = 22 * s
+    local wx, wy = ui.window_pos()
+    for i, d in ipairs({ { "+", 0.3 }, { "-", -0.3 } }) do
+      local ang = math.pi * (0.18 + 0.14 * (i - 1))
+      local bx, by = cx + math.cos(ang) * (r + 2 * s) - bs / 2, cy + math.sin(ang) * (r + 2 * s) - bs / 2
+      ui.set_cursor_pos(bx - wx, by - wy)
+      local clicked = A.icon_button("##zoom" .. i, bs, function(d2, ox, oy, rr)
+        d2:rect_filled(ox - rr, oy - 1.2 * s, ox + rr, oy + 1.2 * s, 0xffffffff)
+        if d[1] == "+" then d2:rect_filled(ox - 1.2 * s, oy - rr, ox + 1.2 * s, oy + rr, 0xffffffff) end
+      end)
+      if clicked then settings.map_zoom = math.max(1, math.min(4, settings.map_zoom + d[2])) end
+      if ui.is_item_hovered() then ui.tooltip(d[1] == "+" and "Zoom in" or "Zoom out") end
+    end
+    ui.set_cursor_pos(x0 - wx, cy + r + 8 * s - wy)
+    local _, ty = ui.cursor_screen_pos()
+    A.text(ui.draw_list(), cx, ty, A.C.dim, server ~= "" and server or " ", 12, "center", true)
+    ui.dummy(size + 8 * s, 16 * s)
+    A.map_under = { cx, ty + 22 * s } -- (the menu buttons go here)
+    if tip and A.tip_begin() then
+      ui.text(tip)
+      A.tip_end()
+    end
+  end
+  A.finish()
+end)

@@ -201,7 +201,7 @@ local function spellbook(c)
     end
   end
   if kite and not personal_open() then ui.text_disabled("Using skills needs the Personal menu open.") end
-  if O.online then ui.text_disabled("Drag a skill onto the action bar to keep it there.") end
+  if input.set_hotbar then ui.text_disabled("Drag a skill onto the action bar to keep it there.") end
 end
 
 -- ---------------------------------------------------------------- the window

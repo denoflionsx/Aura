@@ -349,11 +349,12 @@ int l_begin_window(lua_State* L)
     if (layout_mode()) { // (the player moves and sizes them: see ui_mods_settings.cpp)
         f &= ~(ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBackground); // (seen while it's moved)
     }
-    layout_before(m, title, sized);
     std::string id = std::string(title) + "##ui:" + m.name; // (each mod's windows its own)
+    bool dragging = layout_dragging(id);
+    layout_before(m, title, sized, dragging);
     bool open = ImGui::Begin(id.c_str(), nullptr, f);
     scope_open(m, Scope::Window);
-    layout_after(m, title);
+    layout_after(m, title, dragging);
     return ret_bool(L, open);
 }
 

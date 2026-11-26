@@ -1,3 +1,6 @@
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 // The compiler numbers of retail's private names (#pragma name_counter, see docs).
 #pragma name_counter 900000
 #pragma name_counter 969 after 97
@@ -2084,7 +2087,10 @@ void WORLD::DrawMiniMap()
         minimap2->SetCenter(-8.0f, -4.0f);
         minimap2->SetAlpha(alpha);
         minimap2->OnCtrl(0x40);
-        minimap2->MakePacketS(0, 1);
+#ifdef PC_PORT
+        if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
+#endif
+            minimap2->MakePacketS(0, 1);
         minimap2->OffCtrl(0x40);
         minimap->SetTexPos(96, 96, 1);
         minimap->SetDrawSize(160.0f, 160.0f);

@@ -16,7 +16,7 @@ How changes are tested (unattended runs, scripted input, frame dumps, making new
   ```
 - clang (Linux build and `tools/gen_sdk_stubs.py`).
 - For Windows: native Windows Clang targeting the MSVC ABI (standalone LLVM such as `F:\llvm` or `C:\Program Files\LLVM`, or Visual Studio's bundled **C++ Clang Compiler for Windows** component), or `llvm-mingw` (`tools/fetch_toolchain.sh` installs it into `tools/toolchain/`).
-- Third-party libraries (SDL3, Dear ImGui, Vulkan-Headers, volk, VulkanMemoryAllocator, miniz) are tracked as git submodules under `third_party/` and built/linked statically by CMake (`git submodule update --init` after cloning).
+- Third-party libraries (SDL3, Dear ImGui, Vulkan-Headers, volk, VulkanMemoryAllocator, miniz, Lua) are tracked as git submodules under `third_party/`, built/linked statically by CMake (`git submodule update --init` after cloning).
 - SDL3 is built statically from `third_party/SDL` (falling back to `find_package(SDL3)` / `FetchContent` if submodules are not initialized). A windowed Linux build also needs the X11/Wayland
   development packages SDL looks for (`libx11-dev libxext-dev libwayland-dev
   libxkbcommon-dev`, ...); without them use the `linux-headless` preset. For sound, the audio

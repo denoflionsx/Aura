@@ -375,7 +375,7 @@ function O.in_world()
   return game.mode == "world" and not game.cutscene and game.place and game.place.kind ~= "none"
 end
 
--- Online-only parts of the API are nil on other builds: one check for each.
+-- Targeting (input.target) is nil on builds without the port's target lock.
 O.online = input.target ~= nil
 
 -- Tooltips the windows share: what the game says of an item, a skill.

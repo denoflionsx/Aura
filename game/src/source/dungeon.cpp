@@ -1,3 +1,6 @@
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 // The compiler numbers of retail's private names (#pragma name_counter, see docs).
 #pragma name_counter 900000
 #pragma name_counter 987 after 291
@@ -8740,7 +8743,10 @@ void DUNGEON::DrawMap()
             map3->SetCenter(-8.0f, -4.0f);
             map3->SetAlpha(alpha);
             map3->ctrl |= 0x40;
-            map3->MakePacketS(0, 1);
+#ifdef PC_PORT
+            if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
+#endif
+                map3->MakePacketS(0, 1);
             map3->ctrl &= ~0x40;
             map->SetTexPos(0, 0, 1);
             map->SetDrawSize(448.0f, 448.0f);

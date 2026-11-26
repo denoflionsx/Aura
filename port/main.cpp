@@ -1061,6 +1061,7 @@ int main(int argc, char** argv)
         uint8_t sticks = 0; // bits: rs up/down/left/right, ls up/down/left/right
         int pointer = 0; // 1: the mouse moves to (px, py) over the picture, 2: clicks there, 3: right-clicks, 4/5: wheel up/down
         float px = 0.0f, py = 0.0f;
+        float qx = 0.0f, qy = 0.0f; // (uidrag: where the drag ends)
         std::string key; // key=NAME: a key (as SDL names it), down now and up two frames on (host::test_key)
     };
     std::vector<ScriptPress> script;
@@ -1114,6 +1115,9 @@ int main(int argc, char** argv)
                 if (name.rfind("uiclick=", 0) == 0 && std::sscanf(name.c_str() + 8, "%f/%f", &sp.px, &sp.py) == 2) {
                     sp.pointer = 7; // (uiclick=x/y: a click of the window's mouse there, for UI mods' windows; fractions of the picture)
                 }
+                if (name.rfind("uidrag=", 0) == 0 && std::sscanf(name.c_str() + 7, "%f/%f/%f/%f", &sp.px, &sp.py, &sp.qx, &sp.qy) == 4) {
+                    sp.pointer = 8; // (uidrag=x0/y0/x1/y1: pressed, moved over 20 frames, let go)
+                }
                 for (int k = 0; k < 2; k++) {
                     const char* pre = k ? "click=" : "mouse=";
                     if (name.rfind(pre, 0) == 0 && std::sscanf(name.c_str() + 6, "%f/%f", &sp.px, &sp.py) == 2) {
@@ -1165,6 +1169,10 @@ int main(int argc, char** argv)
                     else if (clock == sp.frame + 2) {
                         host::test_mouse(sp.px, sp.py, false);
                     }
+                }
+                else if (sp.pointer == 8 && clock >= sp.frame && clock <= sp.frame + 24) { // (ImGui ignores the repeated "down")
+                    float t = std::min(1.0f, static_cast<float>(clock - sp.frame) / 20.0f);
+                    host::test_mouse(sp.px + (sp.qx - sp.px) * t, sp.py + (sp.qy - sp.py) * t, clock < sp.frame + 24);
                 }
                 else if (sp.pointer == 3 && clock == sp.frame) {
                     ps2::pointer::back();

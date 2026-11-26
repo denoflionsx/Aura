@@ -26,7 +26,7 @@ Branch: `modern-ui-mods`, from `main` (then named `modern`), merged back and up 
   enemies' stats). Where a stat the game never shows is useful (an enemy's exact HP), it's a
   deliberate, listed choice.
 - **Sandboxed, as the server's scripts are** (docs/server-scripting.md):
-  - Lua 5.4 without `io`, `os`, `debug`, `package` or binary chunks;
+  - Lua 5.5 without `io`, `os`, `debug`, `package` or binary chunks;
   - an instruction budget per call and a memory cap per mod;
   - an error disables that mod's callback, with a line in the log and a notice in the overlay,
     never a crash.
@@ -120,7 +120,7 @@ end)
      `imoq.log`.
    
    The plan for it:
-   - Lua 5.4 (`third_party/lua`, as on the server) with the server's sandbox: budget, memory cap,
+   - Lua (`third_party/lua`, as on the server) with the server's sandbox: budget, memory cap,
      errors.
    - `ui/*.lua` loaded from the mods that are on, one state each.
    - `on("frame")` run inside the overlay's frame; a minimal `ui` (window, text, button).
@@ -356,6 +356,11 @@ panel, floating combat text, nameplates, a damage meter, toasts, a chat window a
 window. Its icons and interface textures are drawn by its own `tools/make_icons.py` (pure Python)
 into one atlas. Its README maps each part to the calls it uses.
 
+## In the game's own look: aero
+
+`examples/ui-mods/aero` is another whole interface, in the game's own look with its own icons,
+for keyboard and mouse or a controller.
+
 ## Actions: the `input` reference (milestone 7)
 
 A mod can press the pad's buttons the way the player would (through `PC_PadPress`, as the game's
@@ -386,7 +391,11 @@ So a mod can make a skill bar or a clickable frame, but it can't play by itself.
 if ui.button("Map") then input.press("map") end
 ```
 
+`input.target(key)` locks Kite's target through `port/game/targeting.cpp`, which also takes Tab,
+Shift+Tab and Esc from the keyboard.
+
 Automated runs can click a mod's widgets with `IMOQ_INPUT="frame:uiclick=x/y"` (fractions of the
-picture). It sends the window's mouse to the overlay, unlike `click=`, which goes to the game's own
+picture), and drag with `uidrag=x0/y0/x1/y1`. It sends the window's mouse to the overlay, unlike
+`click=`, which goes to the game's own
 screens.
 
