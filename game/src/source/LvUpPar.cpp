@@ -1,5 +1,5 @@
-#include "source/common.h"
 #include "source/spc.h"
+#include "source/ccSaveData.h"
 
 ccLevelUpTbl LevelUpParamTbl[18] = {
     { 18, 3, { 5, 4, 13, 13, 4, 4, 6, 6 }, { 2, 2, 2, 2, 2, 2 }, { 10, 10 } }, { 20, 3, { 6, 6, 11, 11, 3, 3, 6, 6 }, { 0, 3, 0, 0, 0, 0 }, { 1, 10 } },
@@ -17,3 +17,5 @@ ccLevelUpTbl LevelUpParamTbl[18] = {
 #include "pc_text.h"
 #include "source/LvUpPar_registry.inc" // (the asset overlay's text patching)
 #endif
+
+typedef char check_count_LevelUpParamTbl[sizeof(LevelUpParamTbl) / sizeof(LevelUpParamTbl[0]) == sizeof(saveData->spcParam) / sizeof(saveData->spcParam[0]) ? 1 : -1];

@@ -70,4 +70,4 @@ int sceDeci2ExUnLock(int s);
 }
 #endif
 
-#endif _DECI2_H
+#endif

@@ -19,7 +19,6 @@ public:
     ccFellow()
     {
     }
-
     ~ccFellow();
     void Initialize(char** mtbl);
     void SetTargetDirc();
@@ -27,12 +26,10 @@ public:
     virtual void Brains()
     {
     }
-
     virtual void Move();
     virtual void Privately()
     {
     }
-
     virtual void Main();
     virtual int Attack(ccChar* tp, int);
     virtual void Influence();

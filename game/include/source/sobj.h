@@ -4,8 +4,6 @@
 #include "system/libcc3d.h"
 
 class ccAnm;
-class ccClump;
-class ccModel;
 class ccStream;
 
 class STATIC_MODEL_INFO {

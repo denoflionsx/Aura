@@ -1,3 +1,6 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 914 after 130
 #include "libvu0.h"
 #include "portability.h"
 #include "source/effect.h"
@@ -49,6 +52,7 @@ static void ccDestGimIdol(ccEntryObj* obj);
 
 ccChar* ccEntryGimIdol(ccEntry* ent)
 {
+
     ccGimIdol* gw;
 
     gw = new ccGimIdol(ent);
@@ -57,9 +61,11 @@ ccChar* ccEntryGimIdol(ccEntry* ent)
 
 static void ccDestGimIdol(ccEntryObj* obj)
 {
+
     ccGimIdol* gw;
 
     gw = (ccGimIdol*)obj;
+
     if (gw->boxRadiate) {
         delete gw->boxRadiate;
     }
@@ -73,37 +79,88 @@ ccGimIdol::ccGimIdol(ccEntry* ent)
     ccStream* lccsc;
     ccClump* lclump;
     ccAnm* lanm;
-
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
+
+
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
     sceVu0CopyVector(posP, lposp);
     sceVu0CopyVector(dirc, lep->dirc);
+
+
+
     gimId = lep->id;
+
     idolId = gimId - 0x26;
-    bParam = (ccCharBaseParam*)ccGetGimmickParam(gimId);
-    SetBaseParam((ccGimmickParam*)bParam);
-    EffSw() = 1;
+
+
+
+
+    SetBaseParam(ccGetGimmickParam(gimId));
+    bParam = GetBaseParam();
+
+    effsw = 1;
+
+
+
+
     switch (entParam.param[2]) {
+
     case -1:
         actNum = 0;
         break;
     case 0:
+
         actNum = 2;
         effsw = 0;
+
+
+
         deleteCmnd(1);
         break;
     }
 
-    lccsc = ent->ccsc;
-    ccsc = lccsc;
-    lclump = new ccClump((ccClumpChunk*)lccsc->GetChunkAdrsF("CMP_trall", 0));
-    clump = lclump;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    ccsc = lccsc = ent->ccsc;
+
+    clump = lclump = new ccClump((ccClumpChunk*)lccsc->GetChunkAdrsF("CMP_trall", 0));
+
+
+
     lanm = anm = new ccAnm;
     lanm->ApplyClump(lclump, lccsc);
+
+
     lanm->SetAnm((ccAnmChunk*)lccsc->GetChunkAdrsF(idolAnimTbl[idolId][actNum], 0), 0);
+
+
+
+
+
+
     boxRadiate = entryBoxRadiate(this);
+
+
+
     destFunc = ccDestGimIdol;
 }
 
@@ -137,26 +194,44 @@ inline void IdolDust(ccGimIdol* g, float scale, float radius)
 
 unsigned char ccGimIdol::main()
 {
+
+
     if (freezeFlag) {
         return 0;
     }
 
+
+
+
     boxRadiate->main();
+
+
+
+
+
     if (initFlag) {
         if (effsw == 1) {
             IdolEffect(this);
         }
-
         initFlag = 0;
     }
+
+
 
     ccTransPosW2P(posP, pos);
     ccTransPosP2W(pos, posP);
     if (PC_IsFixedTick()) {
         PcFixedDtScope fixed;
+
+
+
         switch (actNum) {
         case 0:
+
+
             actCnt++;
+
+
             if (affectFlag) {
                 affectFlag = 0;
                 switch (affectType) {
@@ -168,33 +243,72 @@ unsigned char ccGimIdol::main()
             }
             break;
         case 1:
+
+
             switch (actCnt++) {
             case 0:
+
                 if (idolId == 6) {
+
+
                     ccSeOn3D(0xA4, pos);
+
+
+
+
                     effRemoveTrap(pos, -1, -1);
                 }
                 else {
+
                     ccSeOn3D(0x49, pos);
+
+
                     effOpenBox(pos);
+
+
+
                     boxRadiate->radFlag = 1;
                 }
 
+
+
+
                 deleteCmnd(1);
+
+
+
                 g_entCtrl->deleteEventEntry(&entParam);
+
+
+
+
                 entParam.param[2] = 0;
+
+
+
                 ChangeAnm(idolAnimTbl[idolId][1]);
+
+
+
+
+
                 anmFlag = 0;
                 break;
             default:
+
                 if (actCnt == 100) {
+
+
                     ccSeOn3D(0x38, pos);
+
+
                     effsw = 0;
                 }
-
-                if (actCnt > 100 && !(actCnt & 1)) {
-#pragma stale_hascall(0, 1)
-                    IdolDust(this, 4.0f, 100.0f);
+#pragma stale_hascall(0, 0, 0, 1)
+                if (actCnt > 100) {
+                    if (!(actCnt & 1)) {
+                        IdolDust(this, 4.0f, 100.0f);
+                    }
                 }
 
                 if (anmFlag) {
@@ -206,22 +320,37 @@ unsigned char ccGimIdol::main()
             }
             break;
         case 2:
+
+
             switch (actCnt++) {
             case 0:
+
+
                 ChangeAnm(idolAnimTbl[idolId][2]);
                 break;
             }
             break;
         }
     }
-
     if (PC_DynamicTimestepActive()) {
         anmFlag |= anm->AnimateForward();
     }
     else {
+
+
+
+
+
+
+
+
+
+
         anmFlag = anm->AnimateForward();
     }
     anm->SetMatrix_PosRotZYX(pos, dirc);
     Draw();
+
+
     return 0;
 }

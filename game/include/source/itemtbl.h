@@ -2,7 +2,16 @@
 #ifndef ITEMTBL_H
 #define ITEMTBL_H
 
-#include "source/common.h"
+class ccItemParam;
+
+enum ItemCategoryLimit {
+    RecoveryItemCount = 24,
+    SpellItemCount = 72,
+    UpgradeItemCount = 34,
+    ToolItemCount = 3,
+    TreasureItemCount = 22,
+    EventItemCount = 291,
+};
 
 extern ccItemParam itemTblR[];
 extern ccItemParam itemTblD[];

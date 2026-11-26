@@ -1,9 +1,9 @@
+#include "source/field.h"
+
 #include "cchalt.h"
 #include "libvu0.h"
-#include "source/field.h"
 #include "source/world_man.h"
 #include "system/libcc3d.h"
-#include "system/sysmem.h"
 #ifdef PC_PORT
 #include "pc_vk_render.h"
 #endif
@@ -19,15 +19,14 @@ FIELD::FIELD()
     int i;
     int j;
 
-    flagx = 0;
-    flagy = 0;
-    chg = 0;
+    chg = flagy = flagx = 0;
     minx = 0.0f;
     miny = 0.0f;
-    maxx = 48000.0f;
-    maxy = 48000.0f;
-    mx = 0;
-    my = 0;
+    maxx = (sizeof(check) / sizeof(check[0])) * 1200.0f;
+    maxy = (sizeof(check[0]) / sizeof(check[0][0])) * 1200.0f;
+
+    my = mx = 0;
+
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             check[i][j] = 0;
@@ -41,7 +40,6 @@ FIELD::FIELD()
         }
     }
 }
-
 FIELD::~FIELD()
 {
 }
@@ -56,7 +54,6 @@ float FIELD::GetHeight(int x, int y)
     if (x >= 80) {
         x -= 80;
     }
-
     if (x < 0) {
         x += 79;
     }
@@ -64,7 +61,6 @@ float FIELD::GetHeight(int x, int y)
     if (y >= 80) {
         y -= 80;
     }
-
     if (y < 0) {
         y += 79;
     }
@@ -77,11 +73,9 @@ void FIELD::SetHeight(int x, int y, float z)
     if (x >= 80) {
         x -= 80;
     }
-
     if (y >= 80) {
         y -= 80;
     }
-
     map[x][y] = z;
     if (z < 0.0f) {
         map[x][y] = 0.0f;
@@ -92,17 +86,18 @@ void FIELD::MakeField(int type)
 {
     int i;
     int j;
-
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             check[i][j] = 0;
             check[i][j] = 0;
             check[i][j] = 0;
             check[i][j] = 0;
+
             check2[i][j] = 0;
             check2[i][j] = 0;
             check2[i][j] = 0;
             check2[i][j] = 0;
+
             check3[i][j] = 0;
         }
     }
@@ -172,10 +167,12 @@ void FIELD::SetSmallMESH(int x, int y, ccModel* model)
     ccModelDmaNormal* normalData;
     ccModelDmaColor* colorData;
 
+
     mat = model->mmat;
     vertexData = mat->vertexData;
     normalData = mat->normalData;
     colorData = mat->colorData;
+
     SetMeshHeight(this, model, vertexData, colorData, x, y);
 #ifdef PC_PORT
     PC_VkInvalidateMesh(mat);
@@ -222,18 +219,14 @@ int FIELD::CheckAreaHeight(int x, int y, int w, int h)
     int i;
     int j;
     int k;
-    float min;
-    float max;
+    float min = 65535.0f, max = -65535.0f;
 
-    min = 65535.0f;
-    max = -65535.0f;
     for (j = y * 2; j < (y + h) * 2; j++) {
         for (i = x * 2; i < (x + w) * 2; i++) {
             for (k = 0; k < 4; k++) {
                 if (quad[i][j].pos[k][2] > max) {
                     max = quad[i][j].pos[k][2];
                 }
-
                 if (quad[i][j].pos[k][2] < min) {
                     min = quad[i][j].pos[k][2];
                 }
@@ -241,10 +234,18 @@ int FIELD::CheckAreaHeight(int x, int y, int w, int h)
         }
     }
 
+
+
+
+
+
+
+
+
+
     if (max - min > 64.0f) {
         return 1;
     }
-
     return 0;
 }
 
@@ -286,7 +287,6 @@ void FIELD::Hide(int x, int y, int w, int h)
             if (!(i < 40 && j < 40)) {
                 CC_HALT()
             }
-
             check3[i][j] = 1;
         }
     }
@@ -302,18 +302,16 @@ void FIELD::CalcWorldMeshPosition(float* pos, int x, int y)
 
 void FIELD::GetColor(float* n, int x, int y)
 {
+
     if (x >= 80) {
         x -= 80;
     }
-
     if (x < 0) {
         x += 80;
     }
-
     if (y >= 80) {
         y -= 80;
     }
-
     if (y < 0) {
         y += 80;
     }
@@ -344,23 +342,26 @@ static inline tagQUAD* GetQuad(FIELD* field, int x, int y)
 
 void FIELD::CalcQuadVertexNormal()
 {
-    int i;
-    int j;
-    sceVu0FVECTOR n;
-    sceVu0FVECTOR tmp;
+    int i, j;
+    sceVu0FVECTOR n, tmp;
 
     for (j = 0; j < 80; j++) {
         for (i = 0; i < 80; i++) {
+
             sceVu0AddVector(n, quad[i][j].face[0], quad[i][j].face[1]);
             sceVu0CopyVector(tmp, GetQuad(this, i - 1, j - 1)->face[0]);
             sceVu0AddVector(n, n, tmp);
             sceVu0CopyVector(tmp, GetQuad(this, i - 1, j - 1)->face[1]);
             sceVu0AddVector(n, n, tmp);
+
             sceVu0CopyVector(tmp, GetQuad(this, i - 1, j)->face[1]);
             sceVu0AddVector(n, n, tmp);
+
             sceVu0CopyVector(tmp, GetQuad(this, i + 1, j - 1)->face[0]);
             sceVu0AddVector(n, n, tmp);
+
             sceVu0DivVector(n, n, 6.0f);
+
             sceVu0Normalize(vn[i][j], n);
         }
     }
@@ -368,11 +369,11 @@ void FIELD::CalcQuadVertexNormal()
 
 void FIELD::CalcVertexColor(float* ambient, ccDistantLight* light)
 {
-    int i;
-    int j;
+    int i, j;
     sceVu0FVECTOR direc;
 
     light->GetDirc(direc);
+
     for (i = 0; i < 80; i++) {
         for (j = 0; j < 80; j++) {
             Lambert(direc, vn[i][j], color[i][j], ambient, light->GetColor());
@@ -394,31 +395,64 @@ void FIELD::InitQuad()
     float x3;
     float y3;
     float z3;
-
     for (j = 0; j < 80; j++) {
         for (i = 0; i < 80; i++) {
             quad[i][j].pos[0][0] = 600.0f * i;
             quad[i][j].pos[0][1] = 600.0f * j;
             quad[i][j].pos[0][2] = GetHeight(i, j);
+
+
+
+
+
+
+
+
             quad[i][j].pos[1][0] = 600.0f * (i + 1);
             quad[i][j].pos[1][1] = 600.0f * j;
             quad[i][j].pos[1][2] = GetHeight(i + 1, j);
+
+
+
+
+
+
+
+
             quad[i][j].pos[2][0] = 600.0f * i;
             quad[i][j].pos[2][1] = 600.0f * (j + 1);
             quad[i][j].pos[2][2] = GetHeight(i, j + 1);
+
+
+
+
+
+
+
+
             quad[i][j].pos[3][0] = 600.0f * (i + 1);
             quad[i][j].pos[3][1] = 600.0f * (j + 1);
             quad[i][j].pos[3][2] = GetHeight(i + 1, j + 1);
 
+
+
+
+
+
+
+
             x1 = quad[i][j].pos[2][0];
             y1 = quad[i][j].pos[2][1];
             z1 = quad[i][j].pos[2][2];
+
             x2 = quad[i][j].pos[0][0];
             y2 = quad[i][j].pos[0][1];
             z2 = quad[i][j].pos[0][2];
+
             x3 = quad[i][j].pos[3][0];
             y3 = quad[i][j].pos[3][1];
             z3 = quad[i][j].pos[3][2];
+
             ln[0] = (y2 - y1) * (z3 - z2) - (z2 - z1) * (y3 - y2);
             ln[1] = (z2 - z1) * (x3 - x2) - (x2 - x1) * (z3 - z2);
             ln[2] = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2);
@@ -428,12 +462,15 @@ void FIELD::InitQuad()
             x1 = quad[i][j].pos[1][0];
             y1 = quad[i][j].pos[1][1];
             z1 = quad[i][j].pos[1][2];
+
             x2 = quad[i][j].pos[3][0];
             y2 = quad[i][j].pos[3][1];
             z2 = quad[i][j].pos[3][2];
+
             x3 = quad[i][j].pos[2][0];
             y3 = quad[i][j].pos[2][1];
             z3 = quad[i][j].pos[2][2];
+
             ln[0] = (y2 - y1) * (z3 - z2) - (z2 - z1) * (y3 - y2);
             ln[1] = (z2 - z1) * (x3 - x2) - (x2 - x1) * (z3 - z2);
             ln[2] = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2);
@@ -442,7 +479,21 @@ void FIELD::InitQuad()
         }
     }
 
+
+
+
     CalcQuadVertexNormal();
+}
+
+// Clamps a lit color component to the 0 to 255 range
+static inline void ClampColor(float& c)
+{
+    if (c < 0.0f) {
+        c = 0.0f;
+    }
+    else if (c > 255.0f) {
+        c = 255.0f;
+    }
 }
 
 void Lambert(float* light, float* n, float* color, float* ambient, float* lightcolor)
@@ -451,26 +502,25 @@ void Lambert(float* light, float* n, float* color, float* ambient, float* lightc
     sceVu0FMATRIX m0;
     sceVu0FVECTOR lv;
     float w;
-
     sceVu0UnitMatrix(m0);
     sceVu0RotMatrixX(m0, m0, light[0]);
     sceVu0RotMatrixY(m0, m0, light[1]);
     sceVu0RotMatrixZ(m0, m0, light[2]);
     sceVu0ApplyMatrix(lv, m0, lightVector);
     sceVu0Normalize(lv, lv);
+
+
+
     w = sceVu0InnerProduct(n, lv);
+
     w *= -1.0f;
     if (w < 0.0f) {
         w = 0.0f;
     }
 
+
     for (i = 0; i < 3; i++) {
         color[i] = color[i] * (ambient[i] + w * lightcolor[i]);
-        if (color[i] < 0.0f) {
-            color[i] = 0.0f;
-        }
-        else if (color[i] > 255.0f) {
-            color[i] = 255.0f;
-        }
+        ClampColor(color[i]);
     }
 }

@@ -19,10 +19,10 @@ public:
     ~ROOTTOWN01();
     void Draw();
     void DrawBG();
-    void DrawMap();
     void DrawObj(float* camPos);
     void DrawObj2(float* camPos);
     void DrawFloor(float* camPos);
+    void DrawMap();
 }; /* size 0x220 */
 #ifndef PC_PORT
 typedef char check_size_ROOTTOWN01[sizeof(ROOTTOWN01) == 0x220 ? 1 : -1];

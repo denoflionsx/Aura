@@ -13,15 +13,20 @@ int EigenVector(float* t, float* v0, sceVu0FMATRIX m)
     int maxcol;
     float f;
     float maxf;
-
     sceVu0CopyMatrix(me, m);
-    me[0][0] -= 1.0f;
-    me[1][1] -= 1.0f;
-    me[2][2] -= 1.0f;
+
+
+    for (i = 0; i < 3; i++) {
+        me[i][i] -= 1.0f;
+    }
+
+
     maxf = -1.0f;
     for (i = 0; i < 3; i++) {
         for (j = 0; j < 3; j++) {
-            f = fabs(me[(i + 1) % 3][(j + 1) % 3] * me[(i + 2) % 3][(j + 2) % 3] - me[(i + 1) % 3][(j + 2) % 3] * me[(i + 2) % 3][(j + 1) % 3]);
+            f = me[(i + 1) % 3][(j + 1) % 3] * me[(i + 2) % 3][(j + 2) % 3] - me[(i + 1) % 3][(j + 2) % 3] * me[(i + 2) % 3][(j + 1) % 3];
+
+            f = fabs(f);
             if (f > maxf) {
                 maxf = f;
                 maxcol = i;
@@ -29,14 +34,21 @@ int EigenVector(float* t, float* v0, sceVu0FMATRIX m)
         }
     }
 
+
     for (i = 0; i < 3; i++) {
         v0[i] = me[(maxcol + 1) % 3][i];
         v1[i] = me[(maxcol + 2) % 3][i];
     }
-
     v0[3] = v1[3] = 1.0f;
+
+
     sceVu0OuterProduct(nv, v0, v1);
+
+
     sceVu0Normalize(t, nv);
+
+
+
     return maxf < 1e-11f ? -1 : 1;
 }
 
@@ -47,7 +59,6 @@ void EigenVec2Mat(sceVu0FMATRIX smat, float* ev, float* t)
     sceVu0FVECTOR mv1;
     sceVu0FVECTOR mv2;
     int i;
-
     sceVu0UnitMatrix(smat);
     sceVu0Normalize(mv0, ev);
     sceVu0Normalize(mv1, t);
@@ -56,11 +67,9 @@ void EigenVec2Mat(sceVu0FMATRIX smat, float* ev, float* t)
     for (i = 0; i < 3; i++) {
         smat[i][0] = mv0[i];
     }
-
     for (i = 0; i < 3; i++) {
         smat[i][1] = mv1[i];
     }
-
     for (i = 0; i < 3; i++) {
         smat[i][2] = mv2[i];
     }
@@ -75,12 +84,11 @@ void m2a(float* a, sceVu0FMATRIX m)
     sceVu0FVECTOR vt;
 
     if (EigenVector(a, vt, m) < 0) {
-        a[0] = 0.0f;
-        a[1] = 0.0f;
-        a[2] = 0.0f;
-        a[3] = 0.0f;
+        a[3] = a[2] = a[1] = a[0] = 0.0f;
     }
+
     else {
+
         EigenVec2Mat(eig, a, vt);
         sceVu0TransposeMatrix(ieig, eig);
         sceVu0MulMatrix(r1, m, ieig);
@@ -97,11 +105,13 @@ void a2m(sceVu0FMATRIX m, float* a)
     int i;
     int j;
     float c;
-
     sceVu0UnitMatrix(m);
+
     c = sinf(a[3]);
     sceVu0ScaleVector(s, a, c);
+
     c = cosf(a[3]);
+
     for (i = 0; i < 3; i++) {
         sceVu0ScaleVector(xyz[i], a, a[i]);
     }
@@ -119,6 +129,7 @@ void a2m(sceVu0FMATRIX m, float* a)
             }
         }
     }
+
 
     c = 1.0f - c;
     for (i = 0; i < 3; i++) {

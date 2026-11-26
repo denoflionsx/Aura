@@ -2,7 +2,7 @@
 #ifndef SETBL_H
 #define SETBL_H
 
-#include "source/sndlib.h"
+class SE_NT;
 
 extern SE_NT* spcSeTbl[];
 extern SE_NT* enemySeTbl[];

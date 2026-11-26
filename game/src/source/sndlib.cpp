@@ -1,9 +1,20 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 1993 after 819
+#pragma name_counter 2270 after 1051
+#pragma name_counter 2774 after 1511
+#pragma name_counter 2802 after 1528
+#pragma name_counter 900819 after 1715
+#pragma name_counter 2989 after 1718
+#pragma name_counter 3024 after 1743
+#pragma name_counter 3099 after 1816
+#pragma name_counter 3522 after 2236
+#include "source/sndlib.h"
 #include "source/evWav1.h"
 #include "source/evWav2.h"
 #include "source/evWav3.h"
 #include "source/evWav4.h"
 #include "source/setbl.h"
-#include "source/sndlib.h"
 #include "source/sndSYS.h"
 #include "libsdr.h"
 #include "modmsin.h"
@@ -28,6 +39,7 @@
 #include "source/sndtbl.h"
 #include "source/town01.h"
 #include "source/voicetbl.h"
+#include "cslmidi.h"
 
 static int looptest;
 // Unused; retail's link dropped it
@@ -49,8 +61,6 @@ static VOICE_BANK vBank __attribute__((aligned(64)));
 static VOICE_DATA* vdRequest;
 static int voiceFile;
 
-class ROOTTOWN01;
-
 extern sceCslCtx* msinCtxPtr;
 
 extern unsigned short hdSynPortVol[4];
@@ -62,10 +72,13 @@ void ccSetMainVol(int vol)
 {
     int volume;
     int mainVol = ccSnd->mainVol;
-
     if (mainVol != vol) {
+
         volume = (vol * 0x3FFF) >> 8;
         ccSnd->mainVol = vol;
+
+
+
         ccSnd->sdRemote[0] = 1;
         ccSnd->sdData[0] = volume;
     }
@@ -74,17 +87,22 @@ void ccSetMainVol(int vol)
 void ccSetBgmVol(int vol)
 {
     int volume = vol;
-
     if (vol < 0) {
         volume = 0;
     }
-
     if (vol > 256) {
         volume = 256;
     }
 
     if (vol != BgmVolOf(ccSnd)) {
+
+
+
         ccSnd->bgmVol = volume;
+
+
+
+
         ccSnd->changeBgmVol = 1;
     }
 }
@@ -92,31 +110,41 @@ void ccSetBgmVol(int vol)
 void ccSetSeVol(int vol)
 {
     int volume = vol;
-
     if (vol < 0) {
         volume = 0;
     }
-
     if (vol > 256) {
         volume = 256;
     }
 
     if (vol != SeVolOf(ccSnd)) {
+
+
         ccSnd->seVol = volume;
+
+
         ccSnd->changeSeVol = 1;
     }
 }
 
 void ccSetInputVol(int vol)
 {
+
+
+
     sceSdRemote(1, 0x8010, 0xF80, vol);
     sceSdRemote(1, 0x8010, 0x1080, vol);
 }
 
 void ccSetOutputMode(int mode)
 {
-    if (mode != ccSnd->outputMode && (unsigned int)mode < 2) {
+    if (mode == ccSnd->outputMode) {
+        return;
+    }
+    if ((unsigned int)mode < 2) {
         ccSnd->outputMode = mode;
+
+        // The sound thread sends command 3 and its argument to the IOP.
         ccSnd->sdRemote[2] = 3;
         ccSnd->sdData[2] = mode;
     }
@@ -124,12 +152,15 @@ void ccSetOutputMode(int mode)
 
 void ccSndChangeOption()
 {
+
     if (ccSnd->changeBgmVol != 0) {
         if (game->status == 5) {
             switch (game->area) {
+
             case 0:
                 if (ccSnd->stageParam == 3) {
                     if (ccSnd->free[0] == 0) {
+
                         ccPortVolSet(1, ccSnd->sqtbl[0].vol);
                         ccPortVolSet(3, ccSnd->sqtbl[2].vol);
                     }
@@ -144,10 +175,13 @@ void ccSndChangeOption()
                     ccPortVolSet(3, ccSnd->sqtbl[2].vol);
                 }
                 break;
+
             case 1:
             case 2:
                 if (ccSnd->stageParam == 2) {
                     if (ccSnd->free[1] != 1) {
+
+
                         ccPortVolSet(2, ccSnd->sqtbl[1].vol);
                     }
                     else {
@@ -183,12 +217,41 @@ void ccSndChangeOption()
             ccPortVolSet(2, ccSnd->sqtbl[1].vol);
             ccPortVolSet(3, ccSnd->sqtbl[2].vol);
         }
-
         ccSnd->changeBgmVol = 0;
     }
 
+
     if (ccSnd->changeSeVol != 0) {
         ccPortVolSet(0, 256);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         ccSnd->changeSeVol = 0;
     }
 }
@@ -198,13 +261,17 @@ void ccSqPlay(int sqId)
     int hdport;
     int midiport;
 
+
     if (sqId < ccSnd->sqNum) {
         if (sqStatus[sqId] == 1 || sqStatus[sqId] == 3) {
             return;
         }
 
+
+
         hdport = ccSnd->sqtbl[sqId].hdPort;
         midiport = ccSnd->sqtbl[sqId].midiPort;
+
         hdSynPortVol[hdport] = ccSnd->sqtbl[sqId].vol;
         ccPortVolSet(hdport, hdSynPortVol[hdport]);
         ccSndCmd3(midiport + 0x110, 0);
@@ -217,20 +284,20 @@ void ccSqPlayVol(int sqId, unsigned short vol)
     int hdport;
     int midiport;
 
+
     if (sqId >= ccSnd->sqNum) {
         return;
     }
-
     if (sqStatus[sqId] == 1 || sqStatus[sqId] == 3) {
         return;
     }
 
     hdport = ccSnd->sqtbl[sqId].hdPort;
     midiport = ccSnd->sqtbl[sqId].midiPort;
+
     if (vol < 0) {
         vol = 0;
     }
-
     if (vol > ccSnd->sqtbl[sqId].vol) {
         vol = ccSnd->sqtbl[sqId].vol;
     }
@@ -246,7 +313,9 @@ void ccSqStop(int sqId)
     int midiport;
 
     if (sqId < ccSnd->sqNum) {
+
         midiport = ccSnd->sqtbl[sqId].midiPort;
+
         if (sqStatus[sqId] == 1 || sqStatus[sqId] == 3) {
             ccSndCmd3(midiport + 0x20, 0);
             ccSnd->fade[midiport].fadeSw = 0;
@@ -263,12 +332,16 @@ void ccSqFade(int sqId, unsigned short per, int t, unsigned char sw)
     int midiport;
 
     if (sqId < ccSnd->sqNum) {
+
         hdport = ccSnd->sqtbl[sqId].hdPort;
         midiport = ccSnd->sqtbl[sqId].midiPort;
+
         ccSnd->fade[midiport].fadeSw = sw;
+
         ccSnd->fade[midiport].time = t;
         nowVol = hdSynPortVol[hdport] << 8;
         endVol = (ccSnd->sqtbl[sqId].vol * per) & 0x1FF00;
+
         ccSnd->fade[midiport].rate = (nowVol - endVol) / t;
         ccSnd->fade[midiport].volume = nowVol;
         ccSnd->fade[midiport].endVol = endVol >> 8;
@@ -277,7 +350,11 @@ void ccSqFade(int sqId, unsigned short per, int t, unsigned char sw)
 
 void ccSeOn(int code)
 {
+
+
     SETBL* se = &seData[code];
+
+
 
     sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8)) == 0
         ? sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0x90) & 0xFF) | ((se->note & 0x7F) << 8) | ((se->velocity & 0x7F) << 16))
@@ -291,12 +368,11 @@ void ccSeOnNote(int code, char note)
     if (note < 0) {
         note = 0;
     }
-
     if (note > 127) {
         note = 127;
     }
-
     se = &seData[code];
+
     sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8)) == 0
         ? sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0x90) & 0xFF) | ((note & 0x7F) << 8) | ((se->velocity & 0x7F) << 16))
         : 0;
@@ -311,7 +387,10 @@ void ccSeOn3D(int code, float* pos)
     unsigned short cdeg;
 
     se = &seData[code];
+
+
     velocity = calcVel(pos, se);
+
     if (velocity > se->velocity) {
         velocity = se->velocity;
     }
@@ -323,29 +402,17 @@ void ccSeOn3D(int code, float* pos)
 
     panpot = calcPan(pos);
     cdeg = panpot;
+
+
     sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-    hsMsg.d[0] = 0xF9;
-    hsMsg.d[1] = 1;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = panpot >> 16;
-    hsMsg.d[4] = 0;
+
+    sceMSIn_MakeHsPrePanpot(&hsMsg, se->ch, panpot >> 16);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     if (cdeg > 0x4000 && cdeg < 0xC000) {
-        hsMsg.d[0] = 0xF9;
-        hsMsg.d[1] = 2;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = 120;
-        hsMsg.d[4] = 63;
+        sceMSIn_MakeHsPrePitchBend(&hsMsg, se->ch, 120, 63);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     }
-
-    hsMsg.d[0] = 0xFD;
-    hsMsg.d[1] = 0x10;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = se->note;
-    hsMsg.d[4] = 0;
-    hsMsg.d[5] = velocity;
-    hsMsg.d[6] = 0;
+    sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, se->note, 0, velocity);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
 }
 
@@ -358,44 +425,34 @@ void ccSeOn3DNote(int code, float* pos, char note)
     unsigned short cdeg;
 
     se = &seData[code];
+
     if (note < 0 || note > 127) {
         return;
     }
+
 
     velocity = calcVel(pos, se);
     if (velocity > se->velocity) {
         velocity = se->velocity;
     }
-
     if (velocity < 0) {
         return;
     }
 
     panpot = calcPan(pos);
     cdeg = panpot;
+
+
     sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-    hsMsg.d[0] = 0xF9;
-    hsMsg.d[1] = 1;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = panpot >> 16;
-    hsMsg.d[4] = 0;
+
+    sceMSIn_MakeHsPrePanpot(&hsMsg, se->ch, panpot >> 16);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     if (cdeg > 0x4000 && cdeg < 0xC000) {
-        hsMsg.d[0] = 0xF9;
-        hsMsg.d[1] = 2;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = 120;
-        hsMsg.d[4] = 63;
+        sceMSIn_MakeHsPrePitchBend(&hsMsg, se->ch, 120, 63);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     }
 
-    hsMsg.d[0] = 0xFD;
-    hsMsg.d[1] = 0x10;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = note;
-    hsMsg.d[4] = 0;
-    hsMsg.d[5] = velocity;
-    hsMsg.d[6] = 0;
+    sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, note, 0, velocity);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
 }
 
@@ -410,49 +467,41 @@ int ccSeOn3DLoop(int code, float* pos)
     int i;
 
     se = &seData[code];
+
+
     velocity = calcVel(pos, se);
     if (velocity == -1) {
         return -1;
     }
 
+
     panpot = calcPan(pos);
     cdeg = panpot;
+
+
+
     for (i = 0; i < 8; i++) {
         if (ccSnd->loopID[i] == -1) {
             ccSnd->loopID[i] = i;
             id = i;
             break;
         }
-
         if (i == 7) {
             return -1;
         }
     }
-
     sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-    hsMsg.d[0] = 0xF9;
-    hsMsg.d[1] = 1;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = panpot >> 16;
-    hsMsg.d[4] = 0;
+
+    sceMSIn_MakeHsPrePanpot(&hsMsg, se->ch, panpot >> 16);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     if (cdeg > 0x4000 && cdeg < 0xC000) {
-        hsMsg.d[0] = 0xF9;
-        hsMsg.d[1] = 2;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = 120;
-        hsMsg.d[4] = 63;
+        sceMSIn_MakeHsPrePitchBend(&hsMsg, se->ch, 120, 63);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     }
 
-    hsMsg.d[0] = 0xFD;
-    hsMsg.d[1] = 0x10;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = se->note;
-    hsMsg.d[4] = id;
-    hsMsg.d[5] = velocity;
-    hsMsg.d[6] = 0;
+    sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, se->note, id, velocity);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
+
     return id;
 }
 
@@ -466,16 +515,20 @@ static int calcVel(float* pos, SETBL* se)
     int velocity;
     float per;
     float decay;
-
     if ((spointer)activeCamPtr <= 0) {
         return 127;
     }
 
     sceVu0CopyVector(cpos, activeCamPtr->pos);
+
     x = pos[0] - cpos[0];
     y = pos[1] - cpos[1];
     z = pos[2] - cpos[2];
     dist = sqrtf(x * x + y * y + z * z);
+
+
+
+
     dist = 5500.0f * se->decay / 256.0f - dist;
     decay = dist;
     if (decay < 0.0f) {
@@ -487,7 +540,6 @@ static int calcVel(float* pos, SETBL* se)
     if (velocity <= 0) {
         return -1;
     }
-
     if (velocity > 127) {
         velocity = 127;
     }
@@ -510,26 +562,27 @@ static int calcPan(float* pos)
     float pandeg;
     int panpot;
     int param;
-
     if ((spointer)activeCamPtr <= 0) {
         return 0x3F0000;
     }
 
     sceVu0CopyVector(cpos, activeCamPtr->pos);
     sceVu0CopyVector(viewPos, activeCamPtr->view);
+
     deg = atan2f(pos[1] - cpos[1], pos[0] - cpos[0]);
     if (deg == 0.0f && checkCameraType() == 1) {
         return 0x3F0000;
     }
 
     deg2 = RAD2DEG(deg);
+
     x = viewPos[0] - cpos[0];
-    y = viewPos[1] - cpos[1];
-    // Unused
+    y = viewPos[1] - cpos[1]; // Unused
     z = viewPos[2] - cpos[2];
     degCam = atan2f(y, x);
     degCam2 = RAD2DEG(degCam);
     cdeg = deg2 - degCam2;
+
     pandeg = DEG2RAD(cdeg);
     panpot = 63.0f - 63.0f * sinf(pandeg);
     param = (panpot << 16) + cdeg;
@@ -542,13 +595,9 @@ void ccSeOffLoop(int code, int id)
     SETBL* se;
 
     se = &seData[code];
-    hsMsg.d[0] = 0xFD;
-    hsMsg.d[1] = 0x10;
-    hsMsg.d[2] = se->ch;
-    hsMsg.d[3] = se->note;
-    hsMsg.d[4] = id;
-    hsMsg.d[5] = 0;
-    hsMsg.d[6] = 0;
+
+
+    sceMSIn_MakeHsNoteOff(&hsMsg, se->ch, se->note, id);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     ccSnd->loopID[id] = -1;
 }
@@ -563,14 +612,16 @@ void ccSeOnPCStep(ccChar* pc)
     sceVu0FVECTOR pos;
     ccCharBaseParam* bp;
     int hitAttr;
-
     // Unused
     area = game->area;
     type = 0; // UNUSED: for DWARF
     hitAttr = pc->GetHitAttribute();
     sceVu0CopyVector(pos, pc->pos);
+
     bp = pc->base;
+
     name = bp->id;
+
     code = seHitAttr(hitAttr);
     if (code == 202) {
         note = 67;
@@ -603,7 +654,6 @@ void ccSeOnPCStep(ccChar* pc)
         note = 61;
         break;
     }
-
     ccSeOn3DNote(code, pos, note);
 }
 
@@ -614,64 +664,96 @@ static int seHitAttr(int hitAttr)
     code = hitAttr & 0xF0F0F0;
     switch (code) {
     case 0xC000:
-        return 0x15;
+        code = 0x15;
+        break;
     case 0x606060:
-        return 0x16;
+        code = 0x16;
+        break;
+
     case 0x505050:
-        return 0x17;
+        code = 0x17;
+        break;
     case 0x404040:
-        return 0x17;
+        code = 0x17;
+        break;
     case 0xE0E0E0:
-        return 0x1C;
+        code = 0x1C;
+        break;
     case 0xD0D0D0:
-        return 0x16;
+        code = 0x16;
+        break;
     case 0xC0C0C0:
-        return 0x1C;
+        code = 0x1C;
+        break;
     case 0x70C0E0:
-        return 0x19;
+        code = 0x19;
+        break;
     case 0x60B0D0:
-        return 0x1A;
+        code = 0x1A;
+        break;
     case 0x4080:
     case 0x6040:
     case 0x5030:
-        return 0x18;
+        code = 0x18;
+        break;
     case 0x3060:
-        return 0x18;
+        code = 0x18;
+        break;
     case 0x2040:
-        return 0x18;
+        code = 0x18;
+        break;
     case 0x90B0C0:
-        return 0x1B;
+        code = 0x1B;
+        break;
     case 0x20F0:
-        return 0x18;
+        code = 0x18;
+        break;
     case 0x405060:
-        return 0x18;
+        code = 0x18;
+        break;
     case 0x304050:
-        return 0x18;
+        code = 0x18;
+        break;
     case 0xC0D000:
-        return 0x37;
+        code = 0x37;
+        break;
     case 0xB06010:
-        return 0x31;
+        code = 0x31;
+        break;
     case 0x8080F0:
-        return 0x32;
+        code = 0x32;
+        break;
+
     default:
-        return 0xCA;
+        code = 0xCA;
+        break;
     }
+    return code;
 }
 
 void ccSeSetParamSPC(unsigned int param, ccChar* ch)
 {
+
+
+
+
     ccCharBaseParam* bp = ch->GetBaseParam();
     SE_NT* setbl;
     sceVu0FVECTOR pos;
-
     sceVu0CopyVector(pos, ch->pos);
+
     setbl = spcSeTbl[bp->id];
+
     if (setbl) {
+
         setbl += param;
+
         if (setbl->code >= 0) {
+
             if (param == 0) {
                 ccSeOnPCStep(ch);
             }
+
             else if (setbl->note) {
                 ccSeOn3DNote(setbl->code, pos, setbl->note);
             }
@@ -704,10 +786,14 @@ void ccSeSetParamPC(unsigned int param, ccChar* ch, int ccstype)
     int code;
     char note;
 
+
     if (param == 0) {
+
         hitAttr = ch->GetHitAttribute();
+
         sceVu0CopyVector(pos, ch->pos);
         code = seHitAttr(hitAttr);
+
         if (code == 202) {
             note = 67;
             ccSeOn3DNote(code, pos, note);
@@ -715,6 +801,19 @@ void ccSeSetParamPC(unsigned int param, ccChar* ch, int ccstype)
         }
 
         note = SeStepNote(ccstype);
+
+
+
+
+
+
+
+
+
+
+
+
+
         ccSeOn3DNote(code, pos, note);
     }
 }
@@ -725,11 +824,20 @@ void ccSeSetParamEnemy(unsigned int param, ccChar* ch, int category)
     SE_NT* setbl;
     sceVu0FVECTOR pos;
 
+
+
+
     sceVu0CopyVector(pos, ch->pos);
+
+
     setbl = enemySeTbl[category];
+
     if (setbl) {
+
         setbl += param;
+
         if (setbl->code >= 0) {
+
             if (setbl->note) {
                 ccSeOn3DNote(setbl->code, pos, setbl->note);
             }
@@ -746,14 +854,18 @@ void ccSeSetParamInu(unsigned int param, ccChar* ch)
     SE_NT* setbl;
     sceVu0FVECTOR pos;
 
+
     sceVu0CopyVector(pos, ch->pos);
+
     setbl = &inuSeData[param];
+
+
     if (setbl->code >= 0) {
+
         if (param < 2) {
             ccSeSetParamPC(0, ch, 0);
             return;
         }
-
         if (setbl->note) {
             ccSeOn3DNote(setbl->code, pos, setbl->note);
         }
@@ -769,7 +881,9 @@ void ccPortVolSet(int port, unsigned short vol)
     int volume;
 
     portParam = port + 0xB0;
+
     switch (port) {
+
     case 0:
         volume = (256 * ccSnd->seVol) >> 8;
         break;
@@ -781,15 +895,18 @@ void ccPortVolSet(int port, unsigned short vol)
     }
 
     hdSynPortVol[port] = volume;
+
     ccSndCmd(portParam, volume);
 }
 
 void ccAllSoundOff()
 {
+
     if (ccSnd->stageParam != 2) {
         ccSnd->fade[0].fadeSw = 0;
         ccSnd->fade[1].fadeSw = 0;
         ccSnd->soundOffFlag = 1;
+
         ccEvVoiceStop();
     }
 }
@@ -838,6 +955,7 @@ void ccSndBgmCtrl()
     case 3:
     case 5:
         if (ccSnd->staffRollFlag == 1) {
+
             ccSnd->staffRollFlag = 0;
         }
         else {
@@ -858,6 +976,7 @@ void ccSndBgmCtrl()
         }
         break;
     case 1:
+
         if (ccSnd->staffRollFlag == 1) {
             ccSnd->staffRollFlag = 0;
         }
@@ -874,6 +993,11 @@ void ccSndBgmCtrl()
         }
         break;
     default:
+
+
+
+
+
         ccSqPlay(0);
         break;
     }
@@ -895,109 +1019,126 @@ void waterTest()
     float per;
     float decay;
     float xpos;
+
+
     int areaFlag = 0;
     ROOTTOWN01* rt;
 
     rt = (ROOTTOWN01*)worldman->roottown;
-    if (rt && worldman->GetTownType() == 0 && (spointer)activeCamPtr > 0) {
-        pos1[0] = 0.0f;
-        pos1[1] = 0.0f;
-        pos1[2] = 0.0f;
-        pos1[2] = 1.0f;
-        sceVu0CopyVector(pos2, activeCamPtr->pos);
-        xpos = pos2[0];
-        pos2[0] = 0.0f;
-        pos2[2] = 0.0f;
-        se = &seData[42];
-        decay = 3000.0f * se->decay / 256.0f;
-        dist = ccGetDist(pos1, pos2);
-        if (dist < 1700.0f) {
-            dist = 0.0f;
-            areaFlag = 1;
-        }
-        else {
-            dist -= 1700.0f;
-        }
+    if (rt) {
+        if (worldman->GetTownType() == 0) {
+            if ((spointer)activeCamPtr > 0) {
 
-        dist = decay - dist;
-        if (dist < 0.0f) {
-            dist = 0.0f;
-        }
+                pos1[0] = 0.0f;
+                pos1[1] = 0.0f;
+                pos1[2] = 0.0f;
+                pos1[2] = 1.0f;
+                sceVu0CopyVector(pos2, activeCamPtr->pos);
+                xpos = pos2[0];
+                pos2[0] = 0.0f;
 
-        per = dist / 10.0f;
-        velocity = se->velocity * per / 100.0f;
-        if (velocity <= 0) {
-            velocity = 0;
-        }
+                pos2[2] = 0.0f;
 
-        if (velocity > 127) {
-            velocity = 127;
-        }
 
-        if (xpos < -3000.0f && areaFlag == 0 && velocity < 48) {
-            velocity = 48;
-        }
 
-        if (pos2[1] < -6300.0f && xpos < 0.0f && areaFlag == 0) {
-            velocity = 48;
-        }
 
-        if (velocity > se->velocity) {
-            velocity = se->velocity;
-        }
 
-        vol = velocity;
-        if (!ccSnd->waterFlag) {
-            for (i = 0; i < 8; i++) {
-                if (ccSnd->loopID[i] == -1) {
-                    ccSnd->loopID[i] = i;
-                    id = i;
-                    break;
+
+
+
+
+
+
+                se = &seData[42];
+
+                decay = 3000.0f * se->decay / 256.0f;
+
+                dist = ccGetDist(pos1, pos2);
+                if (dist < 1700.0f) {
+                    dist = 0.0f;
+                    areaFlag = 1;
+                }
+                else {
+                    dist -= 1700.0f;
                 }
 
-                if (i == 7) {
-                    return;
+                dist = decay - dist;
+                if (dist < 0.0f) {
+                    dist = 0.0f;
+                }
+
+                per = dist / 10.0f;
+                velocity = se->velocity * per / 100.0f;
+                if (velocity <= 0) {
+                    velocity = 0;
+                }
+                if (velocity > 127) {
+                    velocity = 127;
+                }
+                if (xpos < -3000.0f && areaFlag == 0 && velocity < 48) {
+                    velocity = 48;
+                }
+
+                if (pos2[1] < -6300.0f && xpos < 0.0f && areaFlag == 0) {
+                    velocity = 48;
+                }
+                if (velocity > se->velocity) {
+                    velocity = se->velocity;
+                }
+                vol = velocity;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                if (!ccSnd->waterFlag) {
+
+                    for (i = 0; i < 8; i++) {
+                        if (ccSnd->loopID[i] == -1) {
+                            ccSnd->loopID[i] = i;
+                            id = i;
+                            break;
+                        }
+                        if (i == 7) {
+                            return;
+                        }
+                    }
+
+
+                    sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
+
+                    sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, se->note, id, 127);
+                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
+                    sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, id, 0);
+                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
+                    ccSnd->waterFlag = 1;
+                    looptest = id;
+                }
+                else {
+                    se = &seData[42];
+                    sceMSIn_MakeHsPanpot(&hsMsg, se->ch, se->note, looptest, 60);
+                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
+
+
+
+
+
+
+
+                    sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, looptest, vol);
+                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
                 }
             }
-
-            sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-            hsMsg.d[0] = 0xFD;
-            hsMsg.d[1] = 0x10;
-            hsMsg.d[2] = se->ch;
-            hsMsg.d[3] = se->note;
-            hsMsg.d[4] = id;
-            hsMsg.d[5] = 127;
-            hsMsg.d[6] = 0;
-            sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-            hsMsg.d[0] = 0xFD;
-            hsMsg.d[1] = 0;
-            hsMsg.d[2] = se->ch;
-            hsMsg.d[3] = se->note;
-            hsMsg.d[4] = id;
-            hsMsg.d[5] = 0;
-            hsMsg.d[6] = 0;
-            sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-            ccSnd->waterFlag = 1;
-            looptest = id;
-        }
-        else {
-            se = &seData[42];
-            hsMsg.d[0] = 0xFD;
-            hsMsg.d[1] = 1;
-            hsMsg.d[2] = se->ch;
-            hsMsg.d[3] = se->note;
-            hsMsg.d[4] = looptest;
-            hsMsg.d[5] = 60;
-            hsMsg.d[6] = 0;
-            sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-            hsMsg.d[0] = 0xFD;
-            hsMsg.d[1] = 0;
-            hsMsg.d[2] = se->ch;
-            hsMsg.d[3] = se->note;
-            hsMsg.d[4] = looptest;
-            hsMsg.d[5] = vol;
-            hsMsg.d[6] = 0;
-            sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
         }
     }
 }
@@ -1010,35 +1151,27 @@ void tobjSeLoopStart(float*)
     int id;
 
     if (!ccSnd->tobjFlag) {
+
         se = &seData[44];
+
+
         for (i = 0; i < 8; i++) {
             if (ccSnd->loopID[i] == -1) {
                 ccSnd->loopID[i] = i;
                 id = i;
                 break;
             }
-
             if (i == 7) {
                 return;
             }
         }
 
+
         sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-        hsMsg.d[0] = 0xFD;
-        hsMsg.d[1] = 0x10;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = se->note;
-        hsMsg.d[4] = id;
-        hsMsg.d[5] = 127;
-        hsMsg.d[6] = 0;
+
+        sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, se->note, id, 127);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-        hsMsg.d[0] = 0xFD;
-        hsMsg.d[1] = 0;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = se->note;
-        hsMsg.d[4] = id;
-        hsMsg.d[5] = 0;
-        hsMsg.d[6] = 0;
+        sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, id, 0);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
         looptest = id;
         if (id > -1) {
@@ -1052,9 +1185,7 @@ void tobjSeLoop(float* pos, float alpha)
     sceMSInHsMsg hsMsg;
     sceVu0FVECTOR cpos;
     float dist;
-    float x;
-    float y;
-    float z;
+    float x, y, z;
     int velocity;
     float per;
     float decay;
@@ -1063,11 +1194,16 @@ void tobjSeLoop(float* pos, float alpha)
     unsigned short cdeg;
 
     if (ccSnd->tobjFlag) {
+
         if (looptest > -1) {
             ccSnd->tobjFlag = 1;
         }
 
         se = &seData[44];
+
+
+
+
         sceVu0CopyVector(cpos, activeCamPtr->pos);
         x = pos[0] - cpos[0];
         y = pos[1] - cpos[1];
@@ -1078,46 +1214,40 @@ void tobjSeLoop(float* pos, float alpha)
         if (decay < 0.0f) {
             decay = 0.0f;
         }
-
         per = decay / 10.0f;
         velocity = se->velocity * per / 100.0f;
         if (velocity <= 0) {
             velocity = 0;
         }
-
         if (velocity > 127) {
             velocity = 127;
         }
 
+
         velocity = velocity * alpha;
+
         panpot = calcPan(pos);
         cdeg = panpot;
-        hsMsg.d[0] = 0xFD;
-        hsMsg.d[1] = 1;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = se->note;
-        hsMsg.d[4] = looptest;
-        hsMsg.d[5] = panpot >> 16;
-        hsMsg.d[6] = 0;
+
+
+
+
+
+
+
+
+
+
+
+        sceMSIn_MakeHsPanpot(&hsMsg, se->ch, se->note, looptest, panpot >> 16);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
         if (cdeg > 0x4000 && cdeg < 0xC000) {
-            hsMsg.d[0] = 0xFD;
-            hsMsg.d[1] = 2;
-            hsMsg.d[2] = se->ch;
-            hsMsg.d[3] = se->note;
-            hsMsg.d[4] = looptest;
-            hsMsg.d[5] = 120;
-            hsMsg.d[6] = 63;
+            sceMSIn_MakeHsPitchBend(&hsMsg, se->ch, se->note, looptest, 120, 63);
             sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
         }
 
-        hsMsg.d[0] = 0xFD;
-        hsMsg.d[1] = 0;
-        hsMsg.d[2] = se->ch;
-        hsMsg.d[3] = se->note;
-        hsMsg.d[4] = looptest;
-        hsMsg.d[5] = velocity;
-        hsMsg.d[6] = 0;
+
+        sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, looptest, velocity);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     }
 }
@@ -1133,50 +1263,59 @@ void bgmChurch()
     int block;
     int volume;
 
+
+
+
     block = game->GetBlock();
+
     if (ccSnd->free[0] == 0) {
         ccSqPlayVol(0, 0);
         ccSnd->free[0] = 1;
         ccSnd->free[1] = block;
         ccSndCmd3(0x300, 0);
     }
-
     if (ccSnd->free[1] != block) {
         if (block == 1) {
+
             hdSynPortVol[2] = 256;
             ccPortVolSet(2, hdSynPortVol[2]);
             ccSndCmd3(0x130, 0);
             sqStatus[1] = 1;
+
             ccSqFade(0, 0, 30, 3);
         }
         else {
             ccSndCmd3(0x130, 0);
             sqStatus[0] = 1;
+
             ccSqFade(1, 0, 30, 3);
         }
     }
 
     if (block != 1) {
+
         pos1[0] = 0.0f;
         pos1[1] = 3500.0f;
         pos1[2] = 0.0f;
         sceVu0CopyVector(pos2, activeCamPtr->pos);
+
         pos2[0] = 0.0f;
+
         pos2[2] = 0.0f;
         xpos = ccGetDist(pos1, pos2);
         per = 3500.0f - xpos;
         if (per < 0.0f) {
             per = 0.0f;
         }
-
         dist = per / 35.0f;
         vol = 2.56f * dist;
         volume = (vol * ccSnd->bgmVol) >> 8;
         if (hdSynPortVol[1] != volume) {
+
+
             ccPortVolSet(1, vol);
         }
     }
-
     ccSnd->free[1] = block;
 }
 
@@ -1185,24 +1324,33 @@ void bgmBreed()
     sceVu0FVECTOR ppos;
     float dist;
     ccDummyPosRotChunk* dmy;
-
     if (ccSnd->free[3] == 0) {
+
+
         dmy = (ccDummyPosRotChunk*)worldman->roottown->ccs->GetChunkAdrsF("DMY_merchant6", 0);
         sceVu0CopyVector(ccSnd->freeVec, dmy->pos);
         ccSnd->free[3] = 1;
     }
-
     sceVu0CopyVector(ppos, plw.pw->pos);
+
+
     dist = ccGetDist(ccSnd->freeVec, ppos);
+
     if (ccSnd->free[0] == 0) {
+
         if (dist < 1000.0f) {
+
+
             ccSqFade(0, 0, 30, 3);
             ccSqPlayVol(1, 0);
             ccSqFade(1, 256, 30, 1);
             ccSnd->free[0] = 1;
         }
     }
+
     else if (!(dist <= 1200.0f)) {
+
+
         ccSqFade(1, 0, 30, 3);
         ccSqPlayVol(0, 0);
         ccSqFade(0, 256, 30, 1);
@@ -1212,12 +1360,25 @@ void bgmBreed()
 
 void ccSndStreamSE(ccAnmNote* note)
 {
+
     if (!ccSnd->moviePlayerFlag) {
+
         switch (note->event) {
         case 1:
         case 2:
         case 3:
             break;
+
+
+
+
+
+
+
+
+
+
+
         case 4:
             if (ccSnd->strsndtbl.strbgm) {
                 ccSndStreamBGM(note->param);
@@ -1243,14 +1404,14 @@ static inline void SqCrossFade(int out, int in, int t)
 
 static void ccSndStreamBGM(int)
 {
-    CCSND_STR_BGM* bgm = ccSnd->strsndtbl.strbgm;
 
+
+    CCSND_STR_BGM* bgm = ccSnd->strsndtbl.strbgm;
     if (bgm->bgm1 < 0) {
         if (bgm->param != 5) {
             ccSnd->strsndtbl.strbgm++;
             return;
         }
-
         return;
     }
 
@@ -1263,7 +1424,6 @@ static void ccSndStreamBGM(int)
         if (bgm->vol1 != -1) {
             ccPortVolSet(bgm->bgm1 + 1, bgm->vol1);
         }
-
         if (bgm->bgm2 != -1) {
             ccSqStop(bgm->bgm2);
         }
@@ -1286,11 +1446,22 @@ void ccSndStreamCtrl(int code, STREAMDATA* sdata, int param)
 {
     int sflag = sdata->size;
     int i;
-
     if (!ccSnd->moviePlayerFlag) {
+
         strPtr->strcode = code;
+
+
+
+
         if (param == 0) {
+
+
+
+
+
+
             if (sflag & 1) {
+
                 switch (code) {
                 case 0x8:
                 case 0x3A:
@@ -1299,7 +1470,9 @@ void ccSndStreamCtrl(int code, STREAMDATA* sdata, int param)
                     ccPortVolSet(2, hdSynPortVol[2]);
                     ccSndCmd3(0x130, 0);
                     sqStatus[1] = 1;
+
                     ccSqFade(0, 0, 30, 3);
+
                     break;
                 case 0x19:
                 case 0x1A:
@@ -1322,56 +1495,72 @@ void ccSndStreamCtrl(int code, STREAMDATA* sdata, int param)
                 case 0x75:
                 case 0x76:
                 case 0x77:
+
                     ccSqFade(0, 128, 30, 1);
                     break;
                 }
             }
         }
-        else if ((sflag & 2) && game->status != 7) {
-            switch (code) {
-            case 0x3:
-                ccSqPlayVol(0, 0);
-                ccSqFade(0, 256, 30, 1);
-                break;
-            case 0x8:
-                ccSqStop(0);
-                ccSqStop(1);
-                break;
-            case 0x9:
-                break;
-            case 0xC:
-                ccSqPlay(1);
-                break;
-            case 0xD:
-                ccSnd->stageParam = 0;
-                for (i = 0; i < 8; i++) {
-                    if (ccSnd->loopID[i] != -1) {
-                        ccSeOffLoop(42, ccSnd->loopID[i]);
-                        return;
+
+        else if (sflag & 2) {
+            if (game->status != 7) {
+
+
+
+
+                switch (code) {
+                case 0x3:
+                    ccSqPlayVol(0, 0);
+                    ccSqFade(0, 256, 30, 1);
+                    break;
+                case 0x8:
+                    ccSqStop(0);
+                    ccSqStop(1);
+                    break;
+                case 0x9:
+                    break;
+                case 0xC:
+
+
+
+
+
+
+                    ccSqPlay(1);
+                    break;
+                case 0xD:
+                    ccSnd->stageParam = 0;
+
+                    for (i = 0; i < 8; i++) {
+                        if (ccSnd->loopID[i] != -1) {
+                            ccSeOffLoop(42, ccSnd->loopID[i]);
+                            return;
+                        }
                     }
+                    break;
+                case 0x19:
+                case 0x1A:
+                    ccSqPlayVol(0, 0);
+                    ccSqFade(0, 256, 30, 1);
+                    break;
+                case 0x6B:
+                    if (game->field == 16) {
+                        ccSqPlay(0);
+                        ccSqPlay(2);
+                    }
+                    break;
+                case 0x70:
+                case 0x71:
+                case 0x72:
+                case 0x73:
+                case 0x74:
+                case 0x75:
+                case 0x76:
+                case 0x77:
+
+                    ccSqFade(0, 256, 30, 1);
+                    break;
                 }
-                break;
-            case 0x19:
-            case 0x1A:
-                ccSqPlayVol(0, 0);
-                ccSqFade(0, 256, 30, 1);
-                break;
-            case 0x6B:
-                if (game->field == 16) {
-                    ccSqPlay(0);
-                    ccSqPlay(2);
-                }
-                break;
-            case 0x70:
-            case 0x71:
-            case 0x72:
-            case 0x73:
-            case 0x74:
-            case 0x75:
-            case 0x76:
-            case 0x77:
-                ccSqFade(0, 256, 30, 1);
-                break;
             }
         }
     }
@@ -1398,12 +1587,19 @@ void ccSndEvRequest(int cmd, int param1, int param2, int param3)
             ccSeOnNote(param1, param2);
         }
         break;
+
+
+
+
     case 7:
         ccEvVoiceStop();
         break;
     case 8:
         ccPortVolSet(param1, param2);
         break;
+
+
+
     case 10:
         ccSnd->staffRollFlag = 1;
         break;
@@ -1418,14 +1614,15 @@ int ccWordsPlay(int code, ccChar* cp)
         return -1;
     }
 
-    bp = cp->GetBaseParam();
-    if (!(bp->type & 5)) {
+    if (!((bp = cp->GetBaseParam())->type & 5)) {
+
         return -1;
     }
-
     if (code >= 304) {
         return -1;
     }
+
+
 
     ccSnd->selWordsBuf[ccSnd->skillVoiceNum].charType = bp->id;
     ccSnd->selWordsBuf[ccSnd->skillVoiceNum].skillID = code;
@@ -1433,6 +1630,7 @@ int ccWordsPlay(int code, ccChar* cp)
     if (ccSnd->skillVoiceNum > 3) {
         ccSnd->skillVoiceNum = 3;
     }
+
 
     return 0;
 }
@@ -1500,10 +1698,13 @@ void skillVoicePlay()
     VOICE_DATA* vdata;
     int skillNum;
     unsigned char skillType;
-    short charType;
-    short skillID;
+    SELECTSE choice;
+
+
+
 
     if (ccSnd->skillVoiceNum) {
+
         for (i = 0; i < 4; i++) {
             if (ccSnd->selWordsBuf[i].charType != -1) {
                 playFlag = 1;
@@ -1511,42 +1712,49 @@ void skillVoicePlay()
                 break;
             }
         }
-
         if (playFlag) {
-            charType = ccSnd->GetSelWordsBuf(selNum)->charType;
-            skillID = ccSnd->selWordsBuf[selNum].skillID;
+
+
+            choice = *ccSnd->GetSelWordsBuf(selNum);
             if (saveData->voice == 0) {
-                openfile = spcVoiceData[charType];
+                openfile = spcVoiceData[choice.charType];
             }
             else {
-                openfile = spcVoiceDataE[charType];
+                openfile = spcVoiceDataE[choice.charType];
             }
-
             if (openfile) {
+
                 strcpy(vBank.fName, openfile);
+
+
+
+
+
                 if (saveData->voice == 0) {
-                    vdata = voiceData[charType];
+                    vdata = voiceData[choice.charType];
                 }
                 else {
-                    vdata = voiceDataE[charType];
+                    vdata = voiceDataE[choice.charType];
                 }
 
-                if (ccGetSkillParam(skillID)->type & 1) {
+                if (ccGetSkillParam(choice.skillID)->type & 1) {
                     skillType = 0;
                 }
                 else {
+
+
                     skillType = 1;
                 }
 
-                switch (charType) {
+                switch (choice.charType) {
                 case 0:
                 case 7:
                 case 11:
                     if (!skillType) {
-                        skillNum = skillID - 6;
+                        skillNum = choice.skillID - 6;
                     }
                     else {
-                        skillNum = skillID - 123;
+                        skillNum = choice.skillID - 123;
                     }
                     break;
                 case 1:
@@ -1555,37 +1763,37 @@ void skillVoicePlay()
                 case 6:
                 case 12:
                     if (!skillType) {
-                        skillNum = skillID - 33;
+                        skillNum = choice.skillID - 33;
                     }
                     else {
-                        skillNum = skillID - 123;
+                        skillNum = choice.skillID - 123;
                     }
                     break;
                 case 5:
                 case 13:
                     if (!skillType) {
-                        skillNum = skillID - 123;
+                        skillNum = choice.skillID - 123;
                     }
                     else {
-                        skillNum = skillID - 123;
+                        skillNum = choice.skillID - 123;
                     }
                     break;
                 case 8:
                 case 14:
                     if (!skillType) {
-                        skillNum = skillID - 96;
+                        skillNum = choice.skillID - 96;
                     }
                     else {
-                        skillNum = skillID - 123;
+                        skillNum = choice.skillID - 123;
                     }
                     break;
                 case 4:
                 case 15:
                     if (!skillType) {
-                        skillNum = skillID - 60;
+                        skillNum = choice.skillID - 60;
                     }
                     else {
-                        skillNum = skillID - 114;
+                        skillNum = choice.skillID - 114;
                     }
                     break;
                 case 9:
@@ -1596,25 +1804,38 @@ void skillVoicePlay()
                         skillNum = 0;
                     }
                     else {
-                        skillNum = skillID - 150;
+                        skillNum = choice.skillID - 150;
                     }
                     break;
                 default:
-                    skillNum = skillID - 6;
+                    skillNum = choice.skillID - 6;
                     break;
                 }
 
+
+
                 vdata = &vdata[skillNum];
+
                 if (vdata->ofs != -1) {
+
                     vBank.ofs = vdata->ofs;
                     vBank.siz = vdata->siz;
                     vBank.vol = 0x6FFF6FFF;
+
+
+
+
+
+
+
+
                     sewordCmd(0x80E0, (spointer)&vBank);
+
+
                     for (i = 0; i < 4; i++) {
                         ccSnd->selWordsBuf[i].charType = -1;
                         ccSnd->selWordsBuf[i].skillID = -1;
                     }
-
                     ccSnd->skillVoiceNum = 0;
                 }
             }
@@ -1627,6 +1848,7 @@ static int bgmWavCmd;
 void ccBgmPlay(int code)
 {
     if (ccSnd->bgmWavFlag != 1) {
+
         ccSnd->wavCode = code;
         ccSnd->bgmWavFlag = 1;
         bgmWavCmd = 0x8020;
@@ -1636,6 +1858,7 @@ void ccBgmPlay(int code)
 void ccBgmStop()
 {
     if (ccSnd->bgmWavFlag != 1) {
+
         ccSnd->bgmWavFlag = 1;
         bgmWavCmd = 0x120;
     }
@@ -1659,20 +1882,50 @@ void wavPlay()
         vBank.ofs = vdata->ofs;
         vBank.siz = vdata->siz;
         vBank.mode = bgmParam[ccSnd->wavCode][0];
+
+
+
+
+
+
+
         volume = bgmParam[ccSnd->wavCode][1];
+
         volL = volume >> 16;
         volR = volume & 0x7FFF;
         volL = (volL * ccSnd->bgmVol) >> 8;
         volR = (volR * ccSnd->bgmVol) >> 8;
         vBank.vol = (volL << 16) + volR;
+
+
+
+
         strcpy(vBank.fName, "cdrom0:\\VOICE\\");
+
         strcat(vBank.fName, "BGM.BIN");
+
         sewordCmd(0x80F0, (spointer)&vBank);
+
+
+
+
+
+
+
+
+
+
         break;
     case 0x120:
         sewordCmd(0x120, 0);
         break;
     }
+
+
+
+
+
+
 
     ccSnd->bgmWavFlag = 0;
 }
@@ -1681,15 +1934,18 @@ void ccEvVoiceRequest(int evNum, int mesNum)
 {
     int volNum;
 
+
+
     if (evNum < -1) {
         ccVoiceRequest(evNum, mesNum);
         return;
     }
-
     volNum = evNum / 100 + 1;
+
     switch (volNum) {
     case 1:
         if (evNum < 50) {
+
             if (saveData->parodyFlag == 0) {
                 if (saveData->voice == 0) {
                     vdRequest = evVoiceDataVol1M[evNum];
@@ -1697,24 +1953,26 @@ void ccEvVoiceRequest(int evNum, int mesNum)
                 else {
                     vdRequest = evVoiceDataVol1ME[evNum];
                 }
-
                 voiceFile = 6;
             }
             else {
+
+
+
+
                 return;
             }
         }
         else {
+
             if (saveData->voice == 0) {
                 vdRequest = evVoiceDataVol1S[evNum - 50];
             }
             else {
                 vdRequest = evVoiceDataVol1SE[evNum - 50];
             }
-
             voiceFile = 7;
         }
-
         if (vdRequest) {
             vdRequest = &vdRequest[mesNum];
             if (vdRequest->ofs != -1) {
@@ -1737,7 +1995,6 @@ void ccEvVoiceRequest(int evNum, int mesNum)
             vdRequest = evVoiceDataVol2S[evNum - 150];
             voiceFile = 10;
         }
-
         if (vdRequest) {
             vdRequest = &vdRequest[mesNum];
             if (vdRequest->ofs != -1) {
@@ -1760,7 +2017,6 @@ void ccEvVoiceRequest(int evNum, int mesNum)
             vdRequest = evVoiceDataVol3S[evNum - 250];
             voiceFile = 13;
         }
-
         if (vdRequest) {
             vdRequest = &vdRequest[mesNum];
             if (vdRequest->ofs != -1) {
@@ -1783,7 +2039,6 @@ void ccEvVoiceRequest(int evNum, int mesNum)
             vdRequest = evVoiceDataVol4S[evNum - 350];
             voiceFile = 16;
         }
-
         if (vdRequest) {
             vdRequest = &vdRequest[mesNum];
             if (vdRequest->ofs != -1) {
@@ -1799,6 +2054,7 @@ void ccMesVoicePlay()
     int i;
 
     ccSnd->evVoiceFlag = 1;
+
     for (i = 0; i < 2; i++) {
         if (ccSnd->voiceCmdBuf[i] == -1) {
             ccSnd->voiceCmdBuf[i] = 0x80E0;
@@ -1826,6 +2082,7 @@ void evVoicePlay()
 {
     int i;
 
+
     if (!ccSnd->evVoiceFlag) {
         return;
     }
@@ -1837,12 +2094,27 @@ void evVoicePlay()
             vBank.siz = vdRequest->siz;
             vBank.mode = 0;
             vBank.vol = 0x6FFF6FFF;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
             if (saveData->voice == 0) {
                 strcpy(vBank.fName, evVoiceFile[voiceFile]);
             }
             else {
                 strcpy(vBank.fName, evVoiceFileE[voiceFile]);
             }
+
 
             sewordCmd(0x80E0, (spointer)&vBank);
             ccSnd->evVoiceFlag = 0;
@@ -1864,6 +2136,7 @@ void ccEvVoiceStop()
     int i;
 
     ccSnd->evVoiceFlag = 1;
+
     for (i = 0; i < 2; i++) {
         if (ccSnd->voiceCmdBuf[i] == -1) {
             ccSnd->voiceCmdBuf[i] = 0x120;
@@ -1876,16 +2149,20 @@ void ccVoiceRequest(int id, int mesNum)
 {
     switch (id) {
     case -2:
+
+
+
         if (saveData->voice == 0) {
             vdRequest = &chibigusoTbl[mesNum];
         }
         else {
             vdRequest = &chibigusoTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -3:
@@ -1895,10 +2172,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &gusoponTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -4:
@@ -1908,10 +2186,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &kizokuTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -5:
@@ -1921,10 +2200,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &ironTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -6:
@@ -1934,10 +2214,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &poisonTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -7:
@@ -1947,10 +2228,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &boneTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -8:
@@ -1960,10 +2242,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &suneTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -9:
@@ -1973,10 +2256,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &aquaTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -10:
@@ -1986,10 +2270,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &milkTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -11:
@@ -1999,10 +2284,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &rockerTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -12:
@@ -2012,23 +2298,26 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &woodTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -13:
+
         if (saveData->voice == 0) {
             vdRequest = &inu0VoiceTbl[mesNum];
         }
         else {
             vdRequest = &inu0VoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 5;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 5;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -14:
@@ -2038,10 +2327,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &inu1VoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 5;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 5;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -15:
@@ -2051,10 +2341,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &inu2VoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 5;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 5;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -16:
@@ -2064,36 +2355,41 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &inu3VoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 5;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 5;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -20:
+
         if (saveData->voice == 0) {
             vdRequest = &fountainVoiceTbl[mesNum];
         }
         else {
             vdRequest = &fountainVoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 1;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 1;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -30:
+
         if (saveData->voice == 0) {
             vdRequest = &partyInOutVoiceTbl[mesNum];
         }
         else {
             vdRequest = &partyInOutVoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 2;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 2;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -31:
@@ -2103,10 +2399,11 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &spcTalkVoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 3;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 3;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -32:
@@ -2116,27 +2413,31 @@ void ccVoiceRequest(int id, int mesNum)
         else {
             vdRequest = &presentVoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 4;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 4;
+                ccMesVoicePlay();
+            }
         }
         break;
     case -40:
+
         if (saveData->voice == 0) {
             vdRequest = &fidhellVoiceTbl[mesNum];
         }
         else {
             vdRequest = &fidhellVoiceTblE[mesNum];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 0x13;
-            ccMesVoicePlay();
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 0x13;
+                ccMesVoicePlay();
+            }
         }
         break;
     }
 }
+
 
 int ccCheckVoiceGrp(int id)
 {
@@ -2174,6 +2475,7 @@ int ccCheckVoiceGrp(int id)
     case 0x90:
         return -0x10;
     default:
+
         return -1;
     }
 }
@@ -2181,17 +2483,19 @@ int ccCheckVoiceGrp(int id)
 void ccVoicePgFood(int id)
 {
     if (game->inBattle == 0) {
+
         if (saveData->voice == 0) {
             vdRequest = &voiceFoodTbl[id];
         }
         else {
             vdRequest = &voiceFoodTblE[id];
         }
-
-        if (vdRequest && vdRequest->ofs != -1) {
-            voiceFile = 18;
-            ccMesVoicePlay();
-            return;
+        if (vdRequest) {
+            if (vdRequest->ofs != -1) {
+                voiceFile = 18;
+                ccMesVoicePlay();
+                return;
+            }
         }
     }
 }
@@ -2199,6 +2503,8 @@ void ccVoicePgFood(int id)
 void ccPgBgmInit()
 {
     ccEvVoiceStop();
+
+
     ccSqFade(0, 0, 8, 3);
     ccSqFade(1, 0, 8, 3);
 }
@@ -2206,7 +2512,9 @@ void ccPgBgmInit()
 void ccPgBgmEnd(int param)
 {
     ccBgmStop();
+
     if (param == 0) {
+
         if (ccSnd->playtype != 3 && ccSnd->playtype != 2) {
             switch (ccSnd->playtype) {
             case 0:
@@ -2221,12 +2529,23 @@ void ccPgBgmEnd(int param)
         }
     }
 
+
+
+
+
+
+
+
     ccSnd->bgmChangeFlag = 0;
 }
 
 void ccSndGameOver()
 {
+
+
     ccSnd->gameInterrupt();
+
+
     ccSqFade(0, 0, 20, 3);
     ccSqFade(1, 0, 20, 3);
     ccSqFade(2, 0, 20, 3);
@@ -2237,9 +2556,12 @@ void ccSndGateHack(int sw)
     switch (sw) {
     case 0:
         ccSnd->gateHackFlag = 1;
+
+
         ccSqFade(0, 0, 20, 3);
         ccSqFade(2, 0, 20, 3);
         break;
+
     case 1:
         ccSnd->gateHackFlag = 2;
         break;
@@ -2273,6 +2595,7 @@ void ccSndGateHackCtrl()
 void ccSndMoviePlayer(int sw, int playNum)
 {
     if (sw == 0) {
+
         switch (playNum) {
         case 7:
         case 27:
@@ -2282,11 +2605,9 @@ void ccSndMoviePlayer(int sw, int playNum)
             ccSqStop(0);
             break;
         }
-
         ccSnd->moviePlayerFlag = 1;
         return;
     }
-
     switch (playNum) {
     case 7:
     case 27:
@@ -2296,6 +2617,5 @@ void ccSndMoviePlayer(int sw, int playNum)
         ccSqPlay(0);
         break;
     }
-
     ccSnd->moviePlayerFlag = 0;
 }

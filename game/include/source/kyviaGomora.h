@@ -84,12 +84,12 @@ public:
 
     kyviaGomora();
     // Overrides in vtable order
-    ~kyviaGomora();
-    void Main();
-    void Move();
-    void Affect();
     void Action();
     void Think();
+    void Move();
+    void Affect();
+    void Main();
+    ~kyviaGomora();
     void InitData();
     void ResetData();
     void KyviaExModeOn_G();

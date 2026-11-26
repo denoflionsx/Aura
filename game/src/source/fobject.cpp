@@ -1,7 +1,7 @@
+#include "source/fobject.h"
 #include "libvu0.h"
 #include "math.h"
 #include "source/field.h"
-#include "source/fobject.h"
 #include "source/player.h"
 #include "system/libcc3d.h"
 #include "system/libccs.h"
@@ -72,6 +72,7 @@ FOBJECT::FOBJECT()
     type = 1;
     clump = 0;
     anm = 0;
+
     pos[0] = pos[1] = pos[2] = 0.0f;
     rot[0] = rot[1] = rot[2] = 0.0f;
 }
@@ -81,7 +82,6 @@ FOBJECT::~FOBJECT()
     if (clump) {
         delete clump;
     }
-
     if (anm) {
         delete anm;
     }
@@ -89,8 +89,8 @@ FOBJECT::~FOBJECT()
 
 void FOBJECT::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname)
 {
-    float xpos;
-    float ypos;
+    float xpos, ypos;
+
 
     if (anmname) {
         anm = new ccAnm;
@@ -102,11 +102,18 @@ void FOBJECT::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, 
     }
 
     f->SetObjectPosition2(x, y, w, h, clump, 0, 0.0f);
+
+
+
+
+
     xpos = 1200.0f * x + 1200.0f * w / 2.0f;
     ypos = 1200.0f * y + 1200.0f * h / 2.0f;
+
     wp[0] = xpos;
     wp[1] = ypos;
     wp[3] = 1.0f;
+
     mx = (int)(xpos / 600.0f);
     my = (int)(ypos / 600.0f);
 }
@@ -115,11 +122,13 @@ void FOBJECT::Draw(float*)
 {
     float len;
     sceVu0FVECTOR lp;
-
     ccTransPosW2P(lp, wp);
     ccTransPosP2W(pos, lp);
+
     len = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
+
     if (clump) {
+        // The clump propagates the fade to its drawable objects.
         clump->SetTransparency(FadeValue(len));
         clump->SetMatrix_PosRotZYX(pos, rot);
         clump->SetHitMatrix(clump);
@@ -142,21 +151,24 @@ FOBJECT2::FOBJECT2()
     flag = 0;
     clump = 0;
     anm = 0;
+
     model = 0;
+
     pos[0] = pos[1] = pos[2] = 0.0f;
     rot[0] = rot[1] = rot[2] = 0.0f;
 }
 
 FOBJECT2::~FOBJECT2()
 {
+
     if (model) {
         delete model;
     }
-
-    if (clump && !flag) {
-        delete clump;
+    if (clump) {
+        if (!flag) {
+            delete clump;
+        }
     }
-
     if (anm) {
         delete anm;
     }
@@ -164,12 +176,11 @@ FOBJECT2::~FOBJECT2()
 
 void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname)
 {
-    float xpos;
-    float ypos;
+    float xpos, ypos;
     int j;
     int i;
-
     flag = 0;
+
     if (anmname) {
         anm = new ccAnm;
         anm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(anmname, 0), 0);
@@ -181,9 +192,11 @@ void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs,
 
     xpos = 1200.0f * x + 1200.0f * w / 2.0f;
     ypos = 1200.0f * y + 1200.0f * h / 2.0f;
+
     wp[0] = xpos;
     wp[1] = ypos;
     wp[3] = 1.0f;
+
     for (j = y; j < h + y; j++) {
         for (i = x; i < w + x; i++) {
             f->check[i][j] = 1;
@@ -200,69 +213,78 @@ void FOBJECT2::Draw()
         sceVu0FMATRIX local_world;
         ccDrawModelParam param;
     };
-    float x;
-    float y;
-    float l;
+    float x, y, l;
     sceVu0FVECTOR tmp;
     S* s;
-
     sceVu0CopyVector(tmp, wp);
     ccTransPosW2P(lp, tmp);
     ccTransPosP2W(tmp, lp);
+
     disp = 1;
-    l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
-    x = lp[0];
-    y = lp[1];
+
+
+
+    x = lp[0] * lp[0];
+    y = lp[1] * lp[1];
+    l = sqrt(x + y);
+
     if (l > 9600.0f) {
         if (clump) {
             clump->HitDisable();
         }
-
         disp = 0;
+        return;
     }
-    else {
-        pos[0] = tmp[0];
-        pos[1] = tmp[1];
-        pos[2] = tmp[2];
-        pos[3] = 1.0f;
-        rot[3] = 1.0f;
-        if (clump || anm) {
-            if (anm) {
-                anm->AnimateForward();
-                SetFade2(anm, l);
-                anm->SetMatrix_PosRotZYX(pos, rot);
-                anm->HitEnable();
-                anm->SetHitMatrix();
-                anm->Draw();
-            }
-            else {
-                clump->SetTransparency(FadeValue2(l));
-                clump->SetMatrix_PosRotZYX(pos, rot);
-                clump->SetHitMatrix(clump);
-                clump->HitEnable();
-                clump->Draw();
-            }
+
+    pos[0] = tmp[0];
+    pos[1] = tmp[1];
+    pos[2] = tmp[2];
+    pos[3] = 1.0f;
+    rot[3] = 1.0f;
+
+    if (clump || anm) {
+
+        if (anm) {
+            anm->AnimateForward();
+            SetFade2(anm, l);
+            anm->SetMatrix_PosRotZYX(pos, rot);
+            anm->HitEnable();
+            anm->SetHitMatrix();
+            anm->Draw();
         }
-        else if (model) {
-            s = (S*)ccSpadAlloc(sizeof(S));
-            sceVu0UnitMatrix(s->local_world);
-            sceVu0TransMatrix(s->local_world, s->local_world, pos);
-            s->param.modifier = 0;
-            s->param.local_world = (float (*)[4][4])s->local_world;
-            s->param.layer = ccLayer::active;
-            s->param.view = s->param.layer->view;
-            s->param.env = ccDrawEnv::active;
-            s->param.transparency = 1.0f;
-            s->param.tex1 = *(ulong*)&s->param.env->tex1;
-            s->param.prim = 0x2C;
-            model->Draw(&s->param);
-            ccSys->spadAdrs = (upointer)s;
+        else {
+            clump->SetTransparency(FadeValue2(l));
+            clump->SetMatrix_PosRotZYX(pos, rot);
+            clump->SetHitMatrix(clump);
+            clump->HitEnable();
+            clump->Draw();
         }
+    }
+    else if (model) {
+
+
+
+
+
+        s = (S*)ccSpadAlloc(sizeof(S));
+
+
+        sceVu0UnitMatrix(s->local_world);
+        sceVu0TransMatrix(s->local_world, s->local_world, pos);
+
+
+        SetDrawParam(&s->param, s->local_world, 1.0f);
+
+
+        model->Draw(&s->param);
+
+        ccSys->spadAdrs = (upointer)s;
     }
 }
 
 void FOBJECT2::HitEnable()
 {
+
     if (clump || anm) {
         if (anm) {
             anm->SetTransMatrix(wp);
@@ -294,8 +316,10 @@ FCOVER::~FCOVER()
 
 void FCOVER::SetPosition(int, int, int t, FIELD*, ccStream* ccs, char* name, float z)
 {
+
     model = new ccModel((ccModelChunk*)ccs->GetChunkAdrsF(name, 0));
     model->Duplicate(0x27);
+
     switch (t) {
     case 0:
         pos[0] = -300.0f;
@@ -329,14 +353,24 @@ void FCOVER::Draw(float* p)
     sceVu0FVECTOR lp;
     float l;
     S* s;
-
     if (model) {
+
         ccTransPosW2P(lp, p);
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l <= 7200.0f) {
+
+
+
+
+
+
+
             s = (S*)ccSpadAlloc(sizeof(S));
+
+
             sceVu0UnitMatrix(s->local_world);
             sceVu0TransMatrix(s->local_world, s->local_world, p);
+
             if (l < 6700.0f) {
                 s->t = 1.0f;
             }
@@ -345,8 +379,12 @@ void FCOVER::Draw(float* p)
                 s->t /= 500.0f;
             }
 
+
             SetDrawParam(&s->param, s->local_world, s->t);
+
+
             model->Draw(&s->param);
+
             ccSys->spadAdrs = (upointer)s;
         }
     }

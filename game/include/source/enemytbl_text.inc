@@ -1,27 +1,3 @@
-// Race entry functions; each enemy's parameters, entry, AI and attacks
-
-ccChar* ccEntryEnemy1(ccEntry* entry);
-ccChar* ccEntryEnemy2(ccEntry* entry);
-ccChar* ccEntryEnemy3(ccEntry* entry);
-ccChar* ccEntryEnemy4(ccEntry* entry);
-ccChar* ccEntryEnemyA(ccEntry* entry);
-ccChar* ccEntryEnemyB(ccEntry* entry);
-ccChar* ccEntryEnemyC(ccEntry* entry);
-ccChar* ccEntryEnemyD(ccEntry* entry);
-ccChar* ccEntryEnemyE(ccEntry* entry);
-ccChar* ccEntryEnemyF(ccEntry* entry);
-ccChar* ccEntryEnemyG(ccEntry* entry);
-ccChar* ccEntryEnemyH(ccEntry* entry);
-ccChar* ccEntryEnemyI(ccEntry* entry);
-ccChar* ccEntryEnemyK(ccEntry* entry);
-ccChar* ccEntryEnemyL(ccEntry* entry);
-ccChar* ccEntryEnemyP(ccEntry* entry);
-ccChar* ccEntryEnemyS(ccEntry* entry);
-ccChar* ccEntryEnemyT(ccEntry* entry);
-ccChar* ccEntryEnemyU(ccEntry* entry);
-ccChar* ccEntryEnemyV(ccEntry* entry);
-ccChar* ccEntryEnemyW(ccEntry* entry);
-ccChar* ccEntryEnemyZ(ccEntry* entry);
 extern char e1x1AnmTbl[][30];
 extern char e1f1AnmTbl[][30];
 extern char e1faAnmTbl[][30];

@@ -4,6 +4,12 @@
 
 #include "source/sndSYS.h"
 
+enum CommonSeBankField {
+    CommonSeOffset,
+    CommonSeHeaderSize,
+    CommonSeBodySize
+};
+
 extern unsigned int commseTbl[];
 extern SQ_LOAD* sqDataField[];
 extern char* playTypeTbl[];

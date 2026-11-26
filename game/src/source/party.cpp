@@ -10,9 +10,12 @@ void ccParty::InitParty()
 {
     int i;
 
+
+
     num = 1;
     memberChar[0] = plw.pw;
     memberID[0] = (unsigned short)ccGetCharParam(0)->base.id;
+
     for (i = 1; i < 3; i++) {
         memberChar[i] = 0;
         memberID[i] = -1;
@@ -23,14 +26,19 @@ int ccParty::AddMember(int spcID)
 {
     int i;
 
+
     for (i = 0; i < 3; i++) {
         if (memberID[i] == -1) {
+
             memberChar[i] = inviteSpc(spcID);
+
+
             if (memberChar[i] == 0) {
                 return -1;
             }
 
             memberID[i] = (unsigned short)spcID;
+
             num++;
             return i;
         }
@@ -41,11 +49,24 @@ int ccParty::AddMember(int spcID)
 
 void ccParty::DelMember(int listNum)
 {
-    if (listNum > 0 && memberID[listNum] != -1) {
-        memberChar[listNum] = 0;
-        disbandSpc(memberID[listNum]);
-        memberID[listNum] = -1;
-        num--;
+
+
+
+    if (listNum > 0) {
+
+
+        if (memberID[listNum] != -1) {
+
+            memberChar[listNum] = 0;
+
+
+            disbandSpc(memberID[listNum]);
+
+
+
+            memberID[listNum] = -1;
+            num--;
+        }
     }
 }
 

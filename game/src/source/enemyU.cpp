@@ -1,8 +1,16 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 966 after 8
+#pragma name_counter 900008 after 129
+#pragma name_counter 1087 after 212
+#pragma name_counter 900091 after 258
+#pragma name_counter 1133 after 259
+#include "source/enemy_entry.h"
 #include "math.h"
-#include "source/enesub.h"
 #include "source/calc.h"
-#include "source/enemy.h"
 #include "system/libccs2.h"
+#include "source/enemy.h"
+#include "source/enemy_cleanup.h"
 
 class ccEnemyU : public ccEnemy {
 public:
@@ -219,6 +227,10 @@ ccChar* ccEntryEnemyU(ccEntry* ent)
 {
     ccEnemy* ew;
 
+
+
+
+
     ew = new ccEnemyU(ent);
     return ew;
 }
@@ -227,27 +239,38 @@ static void ccDestEnemyU(ccEntryObj* obj)
 {
     ccEnemyU* gw;
     ccEnemyWeaponCtrl* wc;
-    ccEnemyDustCtrl* dc;
-
     gw = (ccEnemyU*)obj;
-    wc = gw->wc;
-    if (wc) {
-        delete wc;
-    }
 
-    dc = gw->dc;
-    if (dc) {
-        delete dc;
-    }
+
+
+
+
+    wc = gw->wc;
+    ccDeleteEnemyResource(wc);
+
+
+
+
+
+
+
+    ccEnemyDustCtrl* dc = gw->dc;
+    ccDeleteEnemyResource(dc);
 }
 
 ccEnemyU::ccEnemyU(ccEntry* ent)
 {
+
     initEnemy(ent);
+
+
     actNum = 0;
     actCnt = 0;
     anmNumOld = -1;
     anmNum = 6;
+
+
+
     switch (eneId) {
     case 245:
         eneType = 0;
@@ -276,9 +299,11 @@ ccEnemyU::ccEnemyU(ccEntry* ent)
     case 261:
         eneType = 4;
         break;
+
     case 262:
         eneType = 5;
         break;
+
     case 263:
     case 264:
     case 265:
@@ -287,39 +312,71 @@ ccEnemyU::ccEnemyU(ccEntry* ent)
         break;
     }
 
+
+
+
+
     wc = 0;
     switch (eneType) {
+
+
     case 0:
         wc = new ccEnemyWeaponCtrl(1, eux1WpInfo, this);
         break;
+
+
     case 1:
         wc = new ccEnemyWeaponCtrl(1, eus1WpInfo, this);
         break;
+
+
     case 2:
         wc = new ccEnemyWeaponCtrl(1, euz1WpInfo, this);
         break;
+
+
+
     case 3:
         wc = new ccEnemyWeaponCtrl(3, eud1WpInfo, this);
         break;
+
+
     case 4:
         switch (eneId) {
+
+
+
         case 258:
         case 260:
         case 261:
             wc = new ccEnemyWeaponCtrl(3, eug1WpInfo, this);
             break;
+
+
+
         case 259:
             wc = new ccEnemyWeaponCtrl(4, eugaWpInfo, this);
             break;
         }
         break;
+
+
+
     case 5:
         wc = new ccEnemyWeaponCtrl(6, eugzWpInfo, this);
         break;
+
+
+
     case 6:
         wc = new ccEnemyWeaponCtrl(4, euc1WpInfo, this);
         break;
     }
+
+
+
+
+
 
     dc = 0;
     switch (eneType) {
@@ -343,65 +400,95 @@ ccEnemyU::ccEnemyU(ccEntry* ent)
         break;
     }
 
+
+
+
     destFunc = ccDestEnemyU;
 }
 
 void ccEnemyU::think()
 {
+
     defaultThink();
 }
 
 void ccEnemyU::action()
 {
+
+
     switch (actNum) {
     case 0:
+
         if (actCnt == 0) {
             anmNum = 6;
         }
+
+
+
+
+
+
+
+
+
         break;
     case 2:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 3:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 1:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 4:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 6:
+
+
+
+
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
+
                 actionFlag = 1;
             }
         }
         break;
     case 7:
+
         if (actCnt == 0) {
+
             anmNum = (ccRand() & 1) + 8;
         }
-
         if (anmFlag) {
+
             actionFlag = 1;
         }
         break;
     case 8:
+
+
         if (actCnt == 0) {
             anmNum = 10;
+
             speed = 0.0f;
         }
         break;
@@ -409,7 +496,18 @@ void ccEnemyU::action()
         break;
     }
 
+
+
+
+
+
+
+
     moveEU();
+
+
+
+
     if (anmNum == 7) {
         moveFlag = 1;
     }
@@ -430,28 +528,41 @@ void ccEnemyU::moveEU()
     float ldd;
     float lsp;
     float lrd;
-
     ldircP = (int*)&targetDirc;
     ldirc = *ldircP;
-    lrnd = (ccRand() & 3) + 18;
-    ldirc >>= lrnd;
-    ldirc <<= lrnd;
+
+    lrnd = ccRand() & 3;
+
+
+    ldirc >>= lrnd + 18;
+    ldirc <<= lrnd + 18;
+
     *ldircP = ldirc;
+
+
+
+
+
+
     switch (actNum) {
     case 0:
+#pragma stale_hascall(0, 0, 0, 1, 0, 1)
         if (targetFlag) {
-#pragma stale_hascall(0, 0, 0, 1)
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
         else {
-#pragma stale_hascall(0, 1)
             ccSetDist(&speed, 0.0f, 0.3f);
         }
         break;
     case 2:
+
         if (!(actCnt & 0xF)) {
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
+
+#pragma stale_hascall(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1)
+
+
 
         switch (eneType) {
         case 0:
@@ -460,50 +571,74 @@ void ccEnemyU::moveEU()
             break;
         case 2:
         case 3:
-
-#pragma stale_hascall(1, 0, 0, 1)
             actFollow(targetDirc, 0.02f, 0.5f * maxSpd, 0.03f, 0.8f);
             break;
         case 4:
         case 5:
         case 6:
-
-#pragma stale_hascall(0, 1, 1)
             actFollow(targetDirc, 0.005f, 0.5f * maxSpd, 0.03f, 0.6f);
             break;
         }
 
         ccSetRad(&dirc[2], mdirc[2], 0.05f);
+
         break;
     case 3:
+
         if (targetFlag) {
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.0f);
         }
         break;
     case 1:
+
+
+
+
+
+
         switch (eneType) {
         case 0:
         case 1:
         case 2:
+
+
             actEscape();
             break;
         case 3:
         case 4:
         case 5:
         case 6:
+
+
+
+
+
+
+
             if (actCnt == 0) {
                 optFlag0 = ccRand() & 1;
                 optFlag1 = ccRand() & 1;
             }
-
             if (optFlag0 == 0) {
+
                 le = 2;
                 ls = 0.8f;
+
+
+
+
+
+
+
+
                 if (actCnt == 0) {
+
                     lmd = mdirc[2];
                     ldd = dirc[2];
                     lsp = speed;
                     actEscape(le, ls);
+
+
                     if (mdirc[2] > lmd) {
                         lrd = 1.0f;
                     }
@@ -514,12 +649,15 @@ void ccEnemyU::moveEU()
                     mdirc[2] = lmd;
                     dirc[2] = ldd;
                     speed = lsp;
+
+
                     ldo = ccRandF(2.3561945f, 2.3561945f);
                     if (ldo < 0.0f) {
                         ldo *= -1.0f;
                     }
 
                     ldo *= lrd;
+
                     mdirc[2] = ccPiLimit(mdirc[2] + ldo);
                 }
             }
@@ -527,15 +665,20 @@ void ccEnemyU::moveEU()
                 le = 1;
                 ls = 0.8f;
             }
-
             actEscape(le, ls);
             break;
         }
+
+
         break;
     case 4:
+
+
         actFollow(baseDirc, 0.06f, 0.5f * maxSpd, 0.1f, 1.0f);
         break;
     case 5:
+
+
         if (targetFlag) {
 #pragma stale_hascall(0, 1)
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 1.0f);
@@ -545,14 +688,24 @@ void ccEnemyU::moveEU()
         }
         break;
     case 6:
+
+
         if (targetFlag) {
+
+
+
+
+
             switch (eneId) {
             case 245:
                 if (atkCnt == 0) {
                     dirc[2] = mdirc[2] = targetDirc;
                 }
 
+
+
                 if (atkCnt < 32 && targetDist > tParam->atkRangeA) {
+
                     actFollow(targetDirc, 0.08f, 1.5f * maxSpd, 0.3f, 0.0f);
                 }
                 else {
@@ -565,30 +718,52 @@ void ccEnemyU::moveEU()
                 break;
             }
         }
+
         break;
     case 7:
+
+
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
+
+
+
+
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 9:
         break;
     }
 
+
+
+
+
+
     switch (eneId) {
     case 245:
         switch (actNum) {
         case 6:
+
+
+
+
             if (atkNum == 0 || atkNum == 1) {
+
                 radCnt = DEG2RAD(RAD2DEG(radCnt) + 0x123);
             }
             break;
         case 8:
         case 9:
+
+
+
             ccSetDist(&zoffs, 0.0f, 0.08f);
             break;
         default:
+
+
             radCnt = DEG2RAD(RAD2DEG(radCnt) + 0x248);
             zoffs = 80.0f + 30.0f * sinf(radCnt);
             break;
@@ -599,9 +774,13 @@ void ccEnemyU::moveEU()
 
 void ccEnemyU::exclusive()
 {
+
+
     if (wc) {
         wc->ctrl(this);
     }
+
+
 
     if (dc) {
         dc->ctrl(this, 0);
@@ -610,11 +789,19 @@ void ccEnemyU::exclusive()
 
 void ccEnemyU::note(ccAnmNote* note)
 {
+
+
     if (wc) {
         wc->note(this, note);
     }
 
+
+
     switch (note->event) {
+
+
+
+
     case 1:
     case 2:
         if (dc) {

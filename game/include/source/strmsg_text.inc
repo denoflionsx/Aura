@@ -44,7 +44,7 @@ ccEvMsgData strMsg0150[12] = {
 
 ccEvMsgData strMsg0240[7] = {
     { 0, "BlackRose", "What is that thing?\0\0\0" },
-    { 0, "BlackRose", "Stay back!\0\0\0" },
+    { 0, "BlackRose", "Stay back!\0\0" },
     { 0, "BlackRose", "Oh no...!\0\0\0" },
     { 0, "BlackRose", "So that's it? Pretty weak, huh?\0\0\0" },
     { 0, "BlackRose", "What do you know. You didn't\0even need my help at all, did\0you?\0" },

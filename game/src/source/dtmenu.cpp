@@ -1,3 +1,11 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 984 after 43
+#pragma name_counter 1540 after 511
+#pragma name_counter 1719 after 652
+#pragma name_counter 1732 after 663
+#pragma name_counter 2394 after 1264
+#pragma name_counter 3200 after 1918
 #include "source/camera.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
@@ -16,6 +24,7 @@
 #include "system/syslayer.h"
 #include "system/system.h"
 #include "system/thread.h"
+#include "system/thread_cleanup.h"
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -55,7 +64,7 @@ static PcHitItems<2> pc_dt_outputs; // (the sound page's two output choices)
 
 ccDtMenu* dtMenu;
 
-void ccThControllerMenu(ccTscb* tscb);
+static void ccThControllerMenu(ccTscb* tscb);
 
 static inline void SetScreenOffset(ccSaveData* sd, int x, int y)
 {
@@ -79,18 +88,6 @@ static inline char* NextName(ccDtMenu* m, short*& d)
 
     d++;
     return l->element->str;
-}
-
-static inline void SetDeleteFunc(ccTscb* t, void (*f)(void*), void* p)
-{
-    t->func = f;
-    t->tmng = p;
-}
-
-static inline void SetInstantFunc(ccTscb* t, void (*f)(void*), void* p)
-{
-    t->funcI = f;
-    t->tmngI = p;
 }
 
 // Layout: disp type, width, item count, then item pages
@@ -128,20 +125,20 @@ static ccMenuElement dtMenuElementData[20] = {
     { "Updates", "UPDATES", defNothingMenu },
     { "PC Settings", "PC SETTINGS", defNothingMenu },
 };
-static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
-
-void ccThDtMenuDelete(void* p)
+static void ccThDtMenuDelete(void* p)
 {
     delete (ccDtMenu*)p;
     dtMenu = 0;
 }
 
-void ccThDtMenuDeleteInstant(void* p)
+static void ccThDtMenuDeleteInstant(void* p)
 {
     if (((ccDtMenu*)p)->still) {
         ((ccDtMenu*)p)->StillOff();
     }
 }
+
+static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 
 ccDtMenu::ccDtMenu()
 {
@@ -234,11 +231,7 @@ void ccDtMenu::InitMenuList()
     int i;
 
     for (i = 0; i < (int)(sizeof dtMenuElementData / sizeof dtMenuElementData[0]); i++) {
-        menuListDt[i].element = &dtMenuElementData[i];
-        menuListDt[i].data = dtMenuElementData[i].data;
-        menuListDt[i].disp = *menuListDt[i].data++;
-        menuListDt[i].x = *menuListDt[i].data++;
-        menuListDt[i].y = *menuListDt[i].data++;
+        INIT_MENU_LIST_ENTRY(menuListDt[i], dtMenuElementData[i]);
     }
 }
 
@@ -613,7 +606,7 @@ void ccThDtMenu(void* data)
         ChangeMenu(dtMenu);
         switch (dtMenu->CheckMenuType()) {
         case -1:
-            if (game->enableReset && game->GetStatus() != 1 && (ccSys->pad[0].push & 0x800) && !dtMenu->forbid && eventMng->CheckOperate(11, 0)
+            if (game->enableReset && game->GetStatus() != 1 && (ccSys->pad[0].push & SCE_PADstart) && !dtMenu->forbid && eventMng->CheckOperate(11, 0)
                 && eventMng->CheckOperate(0x1C, 0)) {
                 dtMenu->OpenMenu(0);
             }
@@ -898,7 +891,7 @@ void ccDtMenu::ControllerMenu()
     }
 }
 
-void ccThControllerMenu(ccTscb* tscb)
+static void ccThControllerMenu(ccTscb* tscb)
 {
     tscb->mask |= 2;
     tscb->name = "CONTROLLER LOAD";

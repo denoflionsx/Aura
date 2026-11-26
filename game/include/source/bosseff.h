@@ -111,8 +111,8 @@ public:
     }
 
     ccEffSamonRing(float* VP, float* VR, float* VS, int Mode);
-    virtual ~ccEffSamonRing();
     virtual void Draw();
+    virtual ~ccEffSamonRing();
     void SetModel(int Mode);
     void BurstScale(float* scale);
     void BurstTransparency(float trans);
@@ -181,8 +181,8 @@ public:
 
     ccBossEffFinalPhotonFlash(float* pos);
     void Explode();
-    virtual ~ccBossEffFinalPhotonFlash();
     virtual void Draw();
+    virtual ~ccBossEffFinalPhotonFlash();
 }; /* size 0x50 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffFinalPhotonFlash[sizeof(ccBossEffFinalPhotonFlash) == 0x50 ? 1 : -1];
@@ -195,10 +195,17 @@ public:
     /* 0x18 */ float m_maxScale;
     /* 0x1C */ float m_scaleSpd;
 
+
+
+
+
+
+
+
+
     ccBossEffAutoSamonRing(float* pos, float* dirc, float* param, int type)
     {
         float scale[4];
-
         scale[0] = scale[1] = scale[2] = param[0];
         scale[3] = 1.0f;
         m_ring = new ccEffSamonRing(pos, dirc, scale, type);
@@ -209,8 +216,8 @@ public:
         m_bEnabled = 1;
     }
 
-    virtual ~ccBossEffAutoSamonRing();
     virtual void Draw();
+    virtual ~ccBossEffAutoSamonRing();
 }; /* size 0x20 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffAutoSamonRing[sizeof(ccBossEffAutoSamonRing) == 0x20 ? 1 : -1];
@@ -242,8 +249,8 @@ public:
     /* 0x20 */ sceVu0FVECTOR m_pos;
 
     ccBossEffFlush(float* pos, float ss, float es);
-    virtual ~ccBossEffFlush();
     virtual void Draw();
+    virtual ~ccBossEffFlush();
 }; /* size 0x30 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffFlush[sizeof(ccBossEffFlush) == 0x30 ? 1 : -1];
@@ -289,8 +296,8 @@ public:
     /* 0x34 */ int m_actCount;
 
     ccBossEffLightBallShock(float* pos);
-    virtual ~ccBossEffLightBallShock();
     virtual void Draw();
+    virtual ~ccBossEffLightBallShock();
 }; /* size 0x40 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffLightBallShock[sizeof(ccBossEffLightBallShock) == 0x40 ? 1 : -1];
@@ -361,8 +368,8 @@ public:
     /* 0xE0 */ ccIBossEff* m_effRain;
 
     ccBossEffEnergyGrow(float* pos, float* gp, float* vp, float* rp, float* fp, int life, int type);
-    virtual ~ccBossEffEnergyGrow();
     virtual void Draw();
+    virtual ~ccBossEffEnergyGrow();
     void _Entry(int n);
 }; /* size 0xF0 */
 #ifndef PC_PORT
@@ -411,8 +418,8 @@ public:
     /* 0x100 */ CONNECTION_T* m_coTbl;
 
     ccBossEffThunder3(float (*sp)[4], float (*ep)[4], float scale, int life, int sync, int col);
-    virtual ~ccBossEffThunder3();
     virtual void Draw();
+    virtual ~ccBossEffThunder3();
 }; /* size 0x110 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffThunder3[sizeof(ccBossEffThunder3) == 0x110 ? 1 : -1];
@@ -429,8 +436,8 @@ public:
     /* 0x34 */ ccParticleGenerator* m_gp;
 
     ccBossEffIceBreak(float* tPos, float scale);
-    virtual ~ccBossEffIceBreak();
     virtual void Draw();
+    virtual ~ccBossEffIceBreak();
 }; /* size 0x40 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffIceBreak[sizeof(ccBossEffIceBreak) == 0x40 ? 1 : -1];
@@ -574,8 +581,8 @@ public:
     /* 0x27C */ ccAnm* EffAnm;
 
     ccBossEffMeteoriteMissile(float (*Bdata)[4], float ren, int IN, int OUT, ccBossEffMeteoriteCB cbFunc, ccBossCam* Cam);
-    virtual ~ccBossEffMeteoriteMissile();
     virtual void Draw();
+    virtual ~ccBossEffMeteoriteMissile();
     void Spline(float* Pos, float* Vec1, float* Vec2, float* Vec3, float* Vec4, float t);
 }; /* size 0x280 */
 #ifndef PC_PORT
@@ -717,8 +724,8 @@ public:
 
     ccBossEffThunder2(float* pos, float scale, int type);
     int Shock();
-    virtual ~ccBossEffThunder2();
     virtual void Draw();
+    virtual ~ccBossEffThunder2();
 }; /* size 0x230 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffThunder2[sizeof(ccBossEffThunder2) == 0x230 ? 1 : -1];
@@ -837,8 +844,8 @@ public:
     /* 0x58 */ int m_maxLife;
 
     ccBossEffBrightMagicSquare(float* sp, float* dirc, float velocity, float genR, float outR, int num, int life, int type);
-    virtual ~ccBossEffBrightMagicSquare();
     virtual void Draw();
+    virtual ~ccBossEffBrightMagicSquare();
 }; /* size 0x60 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffBrightMagicSquare[sizeof(ccBossEffBrightMagicSquare) == 0x60 ? 1 : -1];
@@ -884,8 +891,8 @@ public:
     /* 0x184 */ ccBossBlurFunc m_blurFunc;
 
     ccBossEffStarDustFlash(float* pos, float* targetPos);
-    virtual ~ccBossEffStarDustFlash();
     virtual void Draw();
+    virtual ~ccBossEffStarDustFlash();
     void _Generate();
     void _Concentrate(STAR_T* star);
     void _Birst();
@@ -981,8 +988,8 @@ public:
     /* 0xE4 */ ccAnm* EffAnm2;
 
     ccBossEffIceMissile(float (*vec)[4], int ModelFlg, ccBossEffMissileCB func, ccBossCam* Cam);
-    virtual ~ccBossEffIceMissile();
     virtual void Draw();
+    virtual ~ccBossEffIceMissile();
     void Spline();
 }; /* size 0xF0 */
 #ifndef PC_PORT
@@ -1018,8 +1025,8 @@ public:
     /* 0xE8 */ ccAnm* EffAnm2;
 
     ccBossEffBlazeMissile(float (*vec)[4], int ModelFlg, ccBossEffMissileCB func, ccBossCam* Cam);
-    virtual ~ccBossEffBlazeMissile();
     virtual void Draw();
+    virtual ~ccBossEffBlazeMissile();
     void Spline();
 }; /* size 0xF0 */
 #ifndef PC_PORT
@@ -1055,8 +1062,8 @@ public:
     /* 0xE8 */ ccAnm* EffAnm;
 
     ccBossEffLightningMissile(float (*vec)[4], int ModelFlg, ccBossEffMissileCB func, ccBossCam* Cam);
-    virtual ~ccBossEffLightningMissile();
     virtual void Draw();
+    virtual ~ccBossEffLightningMissile();
     void Spline();
 }; /* size 0xF0 */
 #ifndef PC_PORT
@@ -1119,6 +1126,8 @@ typedef char check_size_ccBossEffDrain[sizeof(ccBossEffDrain) == 0x50 ? 1 : -1];
 class ccBossEffEruption : public ccIBossEff {
 public:
     ccBossEffEruption(float* pos, short tex);
+
+
     virtual void Draw()
     {
     }
@@ -1209,8 +1218,8 @@ public:
     /* 0x30 */ sceVu0FVECTOR m_camShakeWidth;
 
     ccBossEffRockTower(float* pos, int num);
-    virtual ~ccBossEffRockTower();
     virtual void Draw();
+    virtual ~ccBossEffRockTower();
 }; /* size 0x40 */
 #ifndef PC_PORT
 typedef char check_size_ccBossEffRockTower[sizeof(ccBossEffRockTower) == 0x40 ? 1 : -1];

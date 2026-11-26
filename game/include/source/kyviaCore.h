@@ -8,7 +8,6 @@
 class ccAnm;
 class ccBossCam;
 class ccClump;
-class ccParticleGenerator;
 class kyviaGomora;
 
 class kyviaCore : public ccBoss {
@@ -82,12 +81,12 @@ public:
 
     kyviaCore();
     // Overrides in vtable order
-    ~kyviaCore();
-    void Main();
-    void Affect();
     void Action();
     void Think();
+    void Affect();
     void Slave();
+    void Main();
+    ~kyviaCore();
     void InitData();
     void ResetData();
     void CoreInit(signed short kLv);

@@ -121,23 +121,31 @@ public:
     // Virtuals in vtable order
     ccEnemy();
     unsigned char main();
+
+
+
+
+
+
+
+
+
+
+
+
     virtual unsigned char freeze()
     {
         return freezeFlag != 0;
     }
-
     virtual void think()
     {
     }
-
     virtual void action()
     {
     }
-
     virtual void exclusive()
     {
     }
-
     virtual void note(ccAnmNote* note)
     {
     }

@@ -1,6 +1,6 @@
 // Voice lines: offset and size in VOICE or VOICE_E; {0, 0} is none
 
-VOICE_DATA voiceKiteTbl[173] = {
+VOICE_DATA voiceKiteTbl[] = {
     { 0x0, 52224 },
     { 0xD000, 70656 },
     { 0x1E800, 107776 },
@@ -176,7 +176,7 @@ VOICE_DATA voiceKiteTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceMiaTbl[173] = {
+VOICE_DATA voiceMiaTbl[] = {
     { 0x0, 107654 },
     { 0x1A800, 93106 },
     { 0x31800, 72960 },
@@ -352,7 +352,7 @@ VOICE_DATA voiceMiaTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceOrkaTbl[173] = {
+VOICE_DATA voiceOrkaTbl[] = {
     { 0x0, 118078 },
     { 0x1D000, 89278 },
     { 0x33000, 74878 },
@@ -528,7 +528,7 @@ VOICE_DATA voiceOrkaTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceMerlawTbl[173] = {
+VOICE_DATA voiceMerlawTbl[] = {
     { 0x0, 158398 },
     { 0x27000, 161278 },
     { 0x4E800, 109438 },
@@ -704,7 +704,7 @@ VOICE_DATA voiceMerlawTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceSunaTbl[182] = {
+VOICE_DATA voiceSunaTbl[] = {
     { 0x0, 106558 },
     { 0x1A800, 113470 },
     { 0x36800, 89278 },
@@ -889,7 +889,7 @@ VOICE_DATA voiceSunaTbl[182] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceUsagiTbl[173] = {
+VOICE_DATA voiceUsagiTbl[] = {
     { 0x0, 123838 },
     { 0x1E800, 123838 },
     { 0x3D000, 118078 },
@@ -1065,7 +1065,7 @@ VOICE_DATA voiceUsagiTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceValTbl[173] = {
+VOICE_DATA voiceValTbl[] = {
     { 0x0, 103678 },
     { 0x19800, 95038 },
     { 0x31000, 80638 },
@@ -1241,7 +1241,7 @@ VOICE_DATA voiceValTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceGettyouTbl[173] = {
+VOICE_DATA voiceGettyouTbl[] = {
     { 0x0, 71998 },
     { 0x12000, 81922 },
     { 0x26800, 105176 },
@@ -1417,7 +1417,7 @@ VOICE_DATA voiceGettyouTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voicePiroTbl[173] = {
+VOICE_DATA voicePiroTbl[] = {
     { 0x0, 138238 },
     { 0x22000, 158398 },
     { 0x49000, 167038 },
@@ -1593,7 +1593,7 @@ VOICE_DATA voicePiroTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceWaizTbl[146] = {
+VOICE_DATA voiceWaizTbl[] = {
     { 0x0, 66538 },
     { 0x10800, 77758 },
     { 0x23800, 72760 },
@@ -1742,7 +1742,7 @@ VOICE_DATA voiceWaizTbl[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceElkuTbl[146] = {
+VOICE_DATA voiceElkuTbl[] = {
     { 0x0, 71998 },
     { 0x12000, 58544 },
     { 0x20800, 61298 },
@@ -1891,7 +1891,7 @@ VOICE_DATA voiceElkuTbl[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceNatumeTbl[173] = {
+VOICE_DATA voiceNatumeTbl[] = {
     { 0x0, 71998 },
     { 0x12000, 59116 },
     { 0x20800, 95038 },
@@ -2067,7 +2067,7 @@ VOICE_DATA voiceNatumeTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceReichelTbl[173] = {
+VOICE_DATA voiceReichelTbl[] = {
     { 0x0, 97918 },
     { 0x18000, 100798 },
     { 0x31000, 71998 },
@@ -2243,7 +2243,7 @@ VOICE_DATA voiceReichelTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceGaruTbl[173] = {
+VOICE_DATA voiceGaruTbl[] = {
     { 0x0, 100798 },
     { 0x19000, 106558 },
     { 0x33800, 103678 },
@@ -2419,7 +2419,7 @@ VOICE_DATA voiceGaruTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceRyoukoTbl[173] = {
+VOICE_DATA voiceRyoukoTbl[] = {
     { 0x0, 71998 },
     { 0x12000, 86398 },
     { 0x27800, 80638 },
@@ -2595,7 +2595,7 @@ VOICE_DATA voiceRyoukoTbl[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceBlackTbl[182] = {
+VOICE_DATA voiceBlackTbl[] = {
     { 0x0, 86398 },
     { 0x15800, 92158 },
     { 0x2C000, 74878 },
@@ -2780,7 +2780,7 @@ VOICE_DATA voiceBlackTbl[182] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceMistTbl[146] = {
+VOICE_DATA voiceMistTbl[] = {
     { 0x0, 71998 },
     { 0x12000, 71998 },
     { 0x24000, 71998 },
@@ -2929,7 +2929,7 @@ VOICE_DATA voiceMistTbl[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceHerubaTbl[146] = {
+VOICE_DATA voiceHerubaTbl[] = {
     { 0x0, 71998 },
     { 0x12000, 71998 },
     { 0x24000, 71998 },
@@ -3078,7 +3078,7 @@ VOICE_DATA voiceHerubaTbl[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceKiteTblE[173] = {
+VOICE_DATA voiceKiteTblE[] = {
     { 0x0, 98208 },
     { 0x18000, 89278 },
     { 0x2E000, 92158 },
@@ -3254,7 +3254,7 @@ VOICE_DATA voiceKiteTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceMiaTblE[173] = {
+VOICE_DATA voiceMiaTblE[] = {
     { 0x0, 106558 },
     { 0x1A800, 105024 },
     { 0x34800, 83518 },
@@ -3430,7 +3430,7 @@ VOICE_DATA voiceMiaTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceOrkaTblE[173] = {
+VOICE_DATA voiceOrkaTblE[] = {
     { 0x0, 138238 },
     { 0x22000, 100798 },
     { 0x3B000, 77758 },
@@ -3606,7 +3606,7 @@ VOICE_DATA voiceOrkaTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceMerlawTblE[173] = {
+VOICE_DATA voiceMerlawTblE[] = {
     { 0x0, 141118 },
     { 0x22800, 124352 },
     { 0x41000, 103678 },
@@ -3782,7 +3782,7 @@ VOICE_DATA voiceMerlawTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceSunaTblE[182] = {
+VOICE_DATA voiceSunaTblE[] = {
     { 0x0, 100798 },
     { 0x19000, 112318 },
     { 0x34800, 83518 },
@@ -3967,7 +3967,7 @@ VOICE_DATA voiceSunaTblE[182] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceUsagiTblE[173] = {
+VOICE_DATA voiceUsagiTblE[] = {
     { 0x0, 115198 },
     { 0x1C800, 129598 },
     { 0x3C800, 97918 },
@@ -4143,7 +4143,7 @@ VOICE_DATA voiceUsagiTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceValTblE[173] = {
+VOICE_DATA voiceValTblE[] = {
     { 0x0, 121212 },
     { 0x1E000, 89278 },
     { 0x34000, 74878 },
@@ -4319,7 +4319,7 @@ VOICE_DATA voiceValTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceGettyouTblE[173] = {
+VOICE_DATA voiceGettyouTblE[] = {
     { 0x0, 115198 },
     { 0x1C800, 109440 },
     { 0x37800, 106558 },
@@ -4495,7 +4495,7 @@ VOICE_DATA voiceGettyouTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voicePiroTblE[173] = {
+VOICE_DATA voicePiroTblE[] = {
     { 0x0, 134464 },
     { 0x21000, 123838 },
     { 0x3F800, 80638 },
@@ -4671,7 +4671,7 @@ VOICE_DATA voicePiroTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceWaizTblE[146] = {
+VOICE_DATA voiceWaizTblE[] = {
     { 0x0, 63358 },
     { 0xF800, 91718 },
     { 0x26000, 74878 },
@@ -4820,7 +4820,7 @@ VOICE_DATA voiceWaizTblE[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceElkuTblE[146] = {
+VOICE_DATA voiceElkuTblE[] = {
     { 0x0, 51838 },
     { 0xD000, 63358 },
     { 0x1C800, 71998 },
@@ -4969,7 +4969,7 @@ VOICE_DATA voiceElkuTblE[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceNatumeTblE[173] = {
+VOICE_DATA voiceNatumeTblE[] = {
     { 0x0, 92158 },
     { 0x16800, 74878 },
     { 0x29000, 83518 },
@@ -5145,7 +5145,7 @@ VOICE_DATA voiceNatumeTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceReichelTblE[173] = {
+VOICE_DATA voiceReichelTblE[] = {
     { 0x0, 95038 },
     { 0x17800, 95038 },
     { 0x2F000, 74878 },
@@ -5321,7 +5321,7 @@ VOICE_DATA voiceReichelTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceGaruTblE[173] = {
+VOICE_DATA voiceGaruTblE[] = {
     { 0x0, 97918 },
     { 0x18000, 132478 },
     { 0x38800, 103678 },
@@ -5497,7 +5497,7 @@ VOICE_DATA voiceGaruTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceRyoukoTblE[173] = {
+VOICE_DATA voiceRyoukoTblE[] = {
     { 0x0, 92158 },
     { 0x16800, 92160 },
     { 0x2D000, 63358 },
@@ -5673,7 +5673,7 @@ VOICE_DATA voiceRyoukoTblE[173] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceBlackTblE[182] = {
+VOICE_DATA voiceBlackTblE[] = {
     { 0x0, 95038 },
     { 0x17800, 97918 },
     { 0x2F800, 92158 },
@@ -5858,7 +5858,7 @@ VOICE_DATA voiceBlackTblE[182] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceMistTblE[146] = {
+VOICE_DATA voiceMistTblE[] = {
     { 0x0, 58484 },
     { 0xE800, 92516 },
     { 0x25800, 83518 },
@@ -6007,7 +6007,7 @@ VOICE_DATA voiceMistTblE[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceHerubaTblE[146] = {
+VOICE_DATA voiceHerubaTblE[] = {
     { 0x0, 51838 },
     { 0xD000, 74878 },
     { 0x1F800, 72000 },
@@ -6156,13 +6156,13 @@ VOICE_DATA voiceHerubaTblE[146] = {
     { 0x0, 0 },
 };
 
-VOICE_DATA bgmWavTbl[3] = {
+VOICE_DATA bgmWavTbl[] = {
     { 0x0, 16941056 },
     { 0x1028000, 46073124 },
     { 0x0, 0 },
 };
 
-VOICE_DATA voiceFoodTbl[16] = {
+VOICE_DATA voiceFoodTbl[] = {
     { 0x0, 50282 },
     { 0xC800, 93050 },
     { 0x23800, 58368 },
@@ -6181,7 +6181,7 @@ VOICE_DATA voiceFoodTbl[16] = {
     { 0x12D000, 92568 },
 };
 
-VOICE_DATA voiceFoodTblE[16] = {
+VOICE_DATA voiceFoodTblE[] = {
     { 0x0, 53504 },
     { 0xD800, 119344 },
     { 0x2B000, 71168 },

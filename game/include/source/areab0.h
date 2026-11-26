@@ -16,12 +16,12 @@ public:
 
     EVENTAREAB0();
     ~EVENTAREAB0();
+    void Draw();
     void DrawBG();
     void DrawObj();
     void DrawObj2();
     void DrawFloor();
     void SwitchLayer();
-    void Draw();
     void NextStage();
 }; /* size 0x2b8 */
 #ifndef PC_PORT

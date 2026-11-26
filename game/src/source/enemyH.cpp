@@ -1,8 +1,16 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 966 after 8
+#pragma name_counter 900008 after 114
+#pragma name_counter 1072 after 178
+#pragma name_counter 900072 after 222
+#pragma name_counter 1116 after 223
+#include "source/enemy_entry.h"
 #include "source/calc.h"
-#include "source/enemy.h"
-#include "source/enesub.h"
 #include "system/libcc3d.h"
 #include "system/libccs2.h"
+#include "source/enemy.h"
+#include "source/enemy_cleanup.h"
 
 class ccEnemyH : public ccEnemy {
 public:
@@ -84,6 +92,7 @@ static void ccDestEnemyH(ccEntryObj* obj);
 
 ccChar* ccEntryEnemyH(ccEntry* ent)
 {
+
     ccEnemy* ew;
 
     ew = new ccEnemyH(ent);
@@ -95,38 +104,51 @@ static void ccDestEnemyH(ccEntryObj* obj)
     ccEnemyH* gw;
     int i;
     ccEnemyWeaponCtrl* wc;
-    ccEnemyDustCtrl* dc;
-    ccEnemyBreath* br;
-
     gw = (ccEnemyH*)obj;
+
+
+
+
+
+
     wc = gw->wc;
-    if (wc) {
-        delete wc;
-    }
+    ccDeleteEnemyResource(wc);
 
-    dc = gw->dc;
-    if (dc) {
-        delete dc;
-    }
 
+
+
+
+
+
+    ccEnemyDustCtrl* dc = gw->dc;
+    ccDeleteEnemyResource(dc);
+
+
+
+
+
+
+    ccEnemyBreath* br;
     for (i = 0; i < 2; i++) {
         br = gw->br[i];
-        if (br) {
-            delete br;
-        }
+        ccDeleteEnemyResource(br);
     }
 }
 
 ccEnemyH::ccEnemyH(ccEntry* ent)
 {
     ccEnemyBrInfo* bi;
-    int i;
-
     initEnemy(ent);
+
+
     actNum = 0;
     actCnt = 0;
     anmNumOld = -1;
     anmNum = 6;
+
+
+
+
     switch (eneId) {
     case 167:
         eneType = 0;
@@ -146,43 +168,80 @@ ccEnemyH::ccEnemyH(ccEntry* ent)
     case 177:
         eneType = 3;
         break;
+
     case 176:
         eneType = 4;
         break;
     }
 
+
+
+
+
+
+
+
+    int i;
     for (i = 0; i < 2; i++) {
         br[i] = 0;
     }
 
+
     if (eneType == 3 || eneType == 4) {
+
         for (i = 0; i < 2; i++) {
+
             br[i] = new ccEnemyBreath;
             if (br[i]) {
                 bi = &ehkBreathInfo[i];
+
+
                 bi->objp = (ccObj*)clump->GetObjAdrsF(bi->objName, 0, 0);
                 bi->ccsc = ccsc;
+
+
+
                 br[i]->initBreath(bi);
             }
         }
     }
 
+
+
+
+
+
+
     wc = 0;
     switch (eneType) {
+
+
     case 0:
         wc = new ccEnemyWeaponCtrl(1, ehx1WpInfo, this);
         break;
+
+
     case 1:
         wc = new ccEnemyWeaponCtrl(4, ehs1WpInfo, this);
         break;
+
+
     case 2:
         wc = new ccEnemyWeaponCtrl(3, ehh1WpInfo, this);
         break;
+
+
+
     case 3:
     case 4:
         wc = new ccEnemyWeaponCtrl(3, ehk1WpInfo, this);
         break;
     }
+
+
+
+
+
 
     dc = 0;
     switch (eneType) {
@@ -195,65 +254,86 @@ ccEnemyH::ccEnemyH(ccEntry* ent)
         break;
     }
 
+
+
+
     destFunc = ccDestEnemyH;
 }
 
 void ccEnemyH::think()
 {
+
     defaultThink();
 }
 
 void ccEnemyH::action()
 {
+
+
     switch (actNum) {
     case 0:
+
         if (actCnt == 0) {
             anmNum = 6;
         }
         break;
     case 2:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 3:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 1:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 4:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
         break;
     case 6:
+
+
+
+
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
+
                 actionFlag = 1;
             }
         }
         break;
     case 7:
+
         if (actCnt == 0) {
+
             anmNum = (ccRand() & 1) + 8;
         }
-
         if (anmFlag) {
+
             actionFlag = 1;
         }
         break;
     case 8:
+
+
         if (actCnt == 0) {
             anmNum = 10;
+
             speed = 0.0f;
         }
         break;
@@ -261,7 +341,17 @@ void ccEnemyH::action()
         break;
     }
 
+
+
+
+
+
+
     moveEH();
+
+
+
+
     if (anmNum == 7) {
         moveFlag = 1;
     }
@@ -272,10 +362,12 @@ void ccEnemyH::action()
 
 void ccEnemyH::moveEH()
 {
+
+
     switch (actNum) {
     case 0:
-        if (targetFlag) {
 #pragma stale_hascall(0, 0, 1, 1)
+        if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
         else {
@@ -283,30 +375,33 @@ void ccEnemyH::moveEH()
         }
         break;
     case 2:
+#pragma stale_hascall(0, 0, 0, 1, 1, 1)
         if (!(actCnt & 0xF)) {
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
-
-#pragma stale_hascall(0, 1, 1, 1)
         actFollow(targetDirc, 0.01f, 0.5f * maxSpd, 0.06f, 1.0f);
         break;
     case 3:
+
         if (targetFlag) {
 #pragma stale_hascall(0, 1)
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.5f);
         }
         break;
     case 1:
+
         actEscape();
         break;
     case 4:
 
 #pragma stale_hascall(0, 0, 1)
+
+
         actFollow(baseDirc, 0.06f, 0.5f * maxSpd, 0.1f, 1.0f);
         break;
     case 5:
-        if (targetFlag) {
 #pragma stale_hascall(0, 1)
+        if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 1.0f);
         }
         else {
@@ -314,15 +409,20 @@ void ccEnemyH::moveEH()
         }
         break;
     case 6:
+
         if (targetFlag) {
+
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
         break;
     case 7:
+
+
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
 #pragma stale_hascall(0, 1)
+
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 9:
@@ -332,15 +432,21 @@ void ccEnemyH::moveEH()
 
 void ccEnemyH::exclusive()
 {
+
+
     if (wc) {
         wc->ctrl(this);
     }
+
+
 
     if (dc) {
         dc->ctrl(this, 0);
     }
 
+
     switch (eneType) {
+
     case 3:
     case 4:
         exclEHK();
@@ -352,14 +458,35 @@ void ccEnemyH::exclEHK()
 {
     ccEnemyBrParam* bp;
     int i;
-
     if (dispSW) {
+
+
+
+
+
+
+
+
+
         for (i = 0; i < 2; i++) {
             br[i]->ctrlBreath();
         }
 
+
+
         if (targetFlag && actNum == 6 && atkNum == 4) {
+
+
+
+
             bp = ehkBrParam;
+
+
+
+
+
+
+
             br[actCnt & 1]->setBreath(bp, this);
         }
     }
@@ -367,6 +494,8 @@ void ccEnemyH::exclEHK()
 
 void ccEnemyH::note(ccAnmNote* note)
 {
+
+
     if (wc) {
         wc->note(this, note);
     }

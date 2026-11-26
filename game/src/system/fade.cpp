@@ -9,7 +9,6 @@
 #ifdef PC_PORT
 #include "pc_render.h"
 #endif
-
 static inline slong ccFadeLerpCh(const ccScFadeElement* e, int shift, float ratio, int dyn)
 {
     int t0 = (e->col0 >> shift) & 0xFF;
@@ -55,19 +54,10 @@ inline ccDma* zzGetWork(ccDrawPacketCtrl* c, int size)
 void ccScFade::SendPacket()
 {
     struct S {
-        ccDma rgba;
-        ccDma v01;
-        ccDma v02;
-        ccDma v03;
-        ccDma v04;
-        sceVu0FVECTOR dv;
-        sceVu0FVECTOR sv;
-        sceVu0IVECTOR dvi;
-        sceVu0IVECTOR svi;
-        slong r;
-        slong g;
-        slong b;
-        slong a;
+        ccDma rgba, v01, v02, v03, v04;
+        sceVu0FVECTOR dv, sv;
+        sceVu0IVECTOR dvi, svi;
+        slong r, g, b, a, t0, t1;
     };
     S* s;
     ccLayer* l;
@@ -75,8 +65,12 @@ void ccScFade::SendPacket()
     ccDma* pp;
     int pn;
 
+
     if (flipFlag == 0) {
+
         s = (S*)ccSpadAlloc(sizeof(S));
+
+
         l = layer;
         if (!l) {
             l = fontLayer;
@@ -84,26 +78,35 @@ void ccScFade::SendPacket()
 
         p = 0;
         pp = 0;
+
         pn = 0;
+
         for (int i = 0; i < 4; i++) {
             ccScFadeElement* e = &elm[i];
-
             if (e->status & 1) {
                 pn++;
             }
         }
 
         if (pn) {
+
+
             pp = zzGetWork(&l->packetCtrl, (pn * 9 + 1) * 16 + 0x70);
             if (pp) {
                 p = pp + 8;
             }
-
             int dyn = PC_DynamicTimestepActive();
+
+
+
+
+
+
+
             for (int i = 0; i < 4; i++) {
                 ccScFadeElement* e = &elm[i];
-
                 if (e->status & 1) {
+
                     if (p) {
                         float ratio = (dyn && e->tcnt > 0) ? e->cntF / (float)e->tcnt : 1.0f;
                         if (ratio > 1.0f) {
@@ -113,9 +116,11 @@ void ccScFade::SendPacket()
                         s->g = ccFadeLerpCh(e, 8, ratio, dyn);
                         s->b = ccFadeLerpCh(e, 16, ratio, dyn);
                         s->a = ccFadeLerpCh(e, 24, ratio, dyn);
+
                         s->rgba.ul128 = 0;
                         s->rgba.ul64[0] = (s->g << 32) | s->r;
                         s->rgba.ul64[1] = (s->a << 32) | s->b;
+
                         s->dv[0] = e->dx;
                         s->dv[1] = e->dy;
                         s->dv[2] = 0.0f;
@@ -129,34 +134,44 @@ void ccScFade::SendPacket()
 #ifdef PC_PORT
                         PC_LayerFullWidth(l->view, &s->dvi[0], &s->svi[0]); // fades cover the whole screen
 #endif
+
                         s->v01.ul128 = 0;
                         s->v01.ul32[0] = s->dvi[0];
                         s->v01.ul32[1] = s->dvi[1];
+
                         s->v02 = s->v01;
                         s->v02.ul32[1] += s->svi[1];
+
                         s->v03 = s->v01;
                         s->v03.ul32[0] += s->svi[0];
+
                         s->v04 = s->v01;
                         s->v04.ul32[0] += s->svi[0];
                         s->v04.ul32[1] += s->svi[1];
+
                         p[0].ul64[0] = ccFadeGIFtag[0];
                         p[0].ul64[1] = ccFadeGIFtag[1];
+
                         p[1] = s->rgba;
                         p[2] = s->v01;
+
                         p[3] = s->rgba;
                         p[4] = s->v02;
+
                         p[5] = s->rgba;
                         p[6] = s->v03;
+
                         p[7] = s->rgba;
                         p[8] = s->v04;
+
                         p += 9;
                     }
-
                     if (dyn) {
                         e->cntF += PC_DtScale();
                         e->cnt = (signed short)e->cntF;
                     }
                     else {
+
                         e->cnt++;
                         e->cntF = (float)e->cnt;
                     }
@@ -189,13 +204,33 @@ void ccScFade::SendPacket()
                 }
             }
         }
-
         ccSys->spadAdrs = (upointer)s;
+
+
+
         if (pp) {
+
+
+
+
+
+
+
+
+
+
             p = pp + 7;
+
+
+
+
             p->ul128 = 0;
+
+
             p->ul32[2] = 0x11000000;
             p->ul32[3] = (pn * 9) | 0x50000000;
+
+
             p[(pn - 1) * 9 + 1].ul64[0] |= 0x8000;
             p->ul64[0] = (((pn * 9 + 1) * sizeof(ccDma) + 15) >> 4) - 1 + 0x20000000;
 #ifdef PC_PORT
@@ -231,6 +266,8 @@ void ccScFade::SendPacket()
             }
 #endif
             AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
+
+
             SetTag((ccScFadeTexDL*)pp);
             pp->ul64[0] = 0x20000006;
             AddPacketFront(&l->packetCtrl, &pp->dmaTag, &pp->dmaTag);
@@ -245,6 +282,7 @@ int ccScFade::EntryFlash(int t, int c0, float dx, float dy, float sx, float sy)
     int i;
 
     pn = -1;
+
     for (i = 0; i < 4; i++) {
         e = &elm[i];
         if (e->status == 0) {
@@ -262,7 +300,6 @@ int ccScFade::EntryFlash(int t, int c0, float dx, float dy, float sx, float sy)
             break;
         }
     }
-
     return pn;
 }
 
@@ -273,6 +310,7 @@ int ccScFade::EntryFlash2(int t0, int t1, int c0, float dx, float dy, float sx, 
     int i;
 
     pn = -1;
+
     for (i = 0; i < 4; i++) {
         e = &elm[i];
         if (e->status == 0) {
@@ -291,7 +329,6 @@ int ccScFade::EntryFlash2(int t0, int t1, int c0, float dx, float dy, float sx, 
             break;
         }
     }
-
     return pn;
 }
 
@@ -302,6 +339,7 @@ int ccScFade::EntryFlash3(int t0, int t1, int t2, int c0, float dx, float dy, fl
     int i;
 
     pn = -1;
+
     for (i = 0; i < 4; i++) {
         e = &elm[i];
         if (e->status == 0) {
@@ -321,7 +359,6 @@ int ccScFade::EntryFlash3(int t0, int t1, int t2, int c0, float dx, float dy, fl
             break;
         }
     }
-
     return pn;
 }
 
@@ -332,6 +369,7 @@ int ccScFade::EntryFade(int t, int c0, int c1, float dx, float dy, float sx, flo
     int i;
 
     pn = -1;
+
     for (i = 0; i < 4; i++) {
         e = &elm[i];
         if (e->status == 0) {
@@ -349,7 +387,6 @@ int ccScFade::EntryFade(int t, int c0, int c1, float dx, float dy, float sx, flo
             break;
         }
     }
-
     return pn;
 }
 
@@ -358,6 +395,7 @@ void ccScFade::ContinueFade(int en, int t, int c1)
     ccScFadeElement* e;
 
     e = &elm[en];
+
     e->status = 1;
     e->tcnt = t;
     e->cnt = 0;
@@ -371,6 +409,7 @@ int ccScFade::CheckFade(int pn)
     ccScFadeElement* e;
 
     e = &elm[pn];
+
     return (unsigned char)(e->cnt >= e->tcnt ? 0 : 1);
 }
 
@@ -384,15 +423,29 @@ void ccScFade::SetTag(ccScFadeTexDL* t)
     *(u_long128*)&t->nextTag = 0;
     t->nextTag.p[0] = 0x11000000;
     t->nextTag.p[1] = 0x50000006;
+
+
     *(u_long128*)&t->giftag = 0;
     t->giftag.NLOOP = 5;
     t->giftag.EOP = 1;
     t->giftag.NREG = 1;
     t->giftag.REGS0 = 0xE;
+
+
+
+
+
+
+
     t->testaddr = 0x47;
     *(ulong*)&t->test = 0x30000;
+
+
     t->zbufaddr = 0x4E;
     *(ulong*)&t->zbuf = ccSys->zbuf_1 | ((ulong)1 << 32);
+
+
+
     t->alpha1addr = 0x42;
     *(ulong*)&t->alpha1 = 0x44;
     t->pabeaddr = 0x49;

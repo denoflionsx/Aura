@@ -62,10 +62,25 @@ int ccGetTexBuffSizeSub(unsigned char psm, unsigned short w, unsigned short h)
     switch (psm) {
     default:
         ccHalt();
+
+
+
+
+
+
     case PSMCT32:
         s = psmct32Tbl[((h - 1) & 31) / 8][((w - 1) & 63) / 8];
         p = ((w + 63) / 64) * ((h + 31) / 32);
         break;
+
+
+
+
+
+
+
+
+
     case PSMCT16:
         s = psmct16Tbl[((h - 1) & 63) / 8][((w - 1) & 63) / 16];
         p = ((w + 63) / 64) * ((h + 63) / 64);
@@ -74,15 +89,36 @@ int ccGetTexBuffSizeSub(unsigned char psm, unsigned short w, unsigned short h)
         s = psmct16sTbl[((h - 1) & 63) / 8][((w - 1) & 63) / 16];
         p = ((w + 63) / 64) * ((h + 63) / 64);
         break;
+
+
+
+
+
+
+
+
+
     case PSMT8:
         s = psmt8Tbl[((h - 1) & 63) / 16][((w - 1) & 127) / 16];
         p = ((w + 127) / 128) * ((h + 63) / 64);
         break;
+
+
+
+
+
+
+
+
+
     case PSMT4:
         s = psmt4Tbl[((h - 1) & 127) / 16][((w - 1) & 127) / 32];
         p = ((w + 127) / 128) * ((h + 127) / 128);
         break;
     }
+
+
+
 
     return s - 31 + p * 32;
 }
@@ -95,6 +131,13 @@ unsigned int ccGetTexTransSize(unsigned char psm, unsigned short w, unsigned sho
     switch (psm) {
     default:
         bsize = 32;
+
+
+
+
+
+
+
         break;
     case PSMCT16:
     case PSMCT16S:
@@ -112,7 +155,6 @@ unsigned int ccGetTexTransSize(unsigned char psm, unsigned short w, unsigned sho
         bsize = 4;
         break;
     }
-
     return (w * h * bsize + 127) >> 7;
 }
 
@@ -120,8 +162,20 @@ unsigned int ccGetTexTransSize(unsigned char psm, unsigned short w, unsigned sho
 unsigned short ccGetTexTransW(unsigned char psm, unsigned short w)
 {
     switch (psm) {
+
+
+
+
+
+
+
+
+
+
+
     default:
         return (w + 63) >> 6;
+
     case PSMT8:
     case PSMT4:
         return ((w + 127) >> 7) * 2;
@@ -137,20 +191,27 @@ ccFrameBuffer::ccFrameBuffer()
     root.adrs = 0;
     root.size = 0;
     root.type = 1;
+
+
     free.next = 0;
     free.back = &root;
     free.adrs = 0;
     free.size = 0x4000;
     free.type = 0;
+
+
     page.next = 0;
     page.back = 0;
     page.adrs = 0;
     page.size = 0;
     page.type = 7;
+
     swapTblRoot = 0;
     bltGrpNum = 0;
     bltGrpTbl = 0;
     bltGrpChunkRoot = 0;
+
+
     for (i = 0; i < 0x200; i++) {
         fbPage[i].adrs = -1;
         fbPage[i].count = 0;
@@ -171,36 +232,45 @@ signed short ccGetBuffAdrs(unsigned char type, short fx, short fy)
         dx = 8;
         dy = 8;
         break;
+
     case PSMZ32:
     case PSMZ24:
         btbl = BlockTbl_z32[0];
         dx = 8;
         dy = 8;
         break;
+
     case PSMCT16:
         btbl = BlockTbl_16[0];
         dx = 16;
         dy = 4;
         break;
+
     case PSMCT16S:
         btbl = BlockTbl_16S[0];
         dx = 16;
         dy = 4;
         break;
+
     case PSMT8:
         btbl = BlockTbl_32[0];
         dx = 8;
         dy = 8;
         break;
+
     case PSMT4:
         btbl = BlockTbl_16[0];
         dx = 16;
         dy = 4;
         break;
+
+
     default:
         ccHalt();
         break;
     }
+
+
 
     return (fy / 32 + fx / 64 * 32) * 32 + btbl[(fy % 32) / dy * (64 / dx) + (fx % 64) / dx];
 }
@@ -209,6 +279,33 @@ signed short ccGetPageAdrs(unsigned char type, short fx, short fy)
 {
     switch (type) {
     default:
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         ccHalt();
         break;
     case PSMCT32:
@@ -221,6 +318,5 @@ signed short ccGetPageAdrs(unsigned char type, short fx, short fy)
     case PSMT4:
         break;
     }
-
     return fy / 32 + fx / 64 * 32;
 }

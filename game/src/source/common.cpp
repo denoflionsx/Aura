@@ -1,3 +1,11 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 997 after 194
+#pragma name_counter 1087 after 271
+#pragma name_counter 1429 after 598
+#pragma name_counter 2869 after 1845
+#pragma name_counter 2945 after 1901
+#pragma name_counter 2975 after 1919
 
 #include "stdlib.h"
 #include "math.h"
@@ -42,14 +50,9 @@ public:
 
 static ccStoreCondition storeCondition[18];
 
-class ccDamUprStr;
 short expCalcTbl[21] = { 1, 2, 3, 4, 6, 8, 13, 28, 40, 50, 60, 70, 80, 100, 130, 170, 220, 280, 350, 430, 520 };
 // Unused; retail's link dropped it
 int drainItemRate[11][3];
-
-class ccEffect;
-
-class ccParticleGenerator;
 
 // FAKEMATCH
 static double DroppedDouble(double a, double b)
@@ -61,6 +64,7 @@ ccChar::ccChar()
 {
     cmndLink = 0;
     cmndSort = 0;
+
     affectFunc = 0;
     affectPerson = 0;
     affectType = 0;
@@ -71,19 +75,26 @@ ccChar::ccChar()
     affectParam[2] = 0;
     affectHoldNest = 0;
     affectMask = 0;
+
     ccsc = 0;
     clump = 0;
     anm = 0;
+
     base = 0;
     personality = 0;
+
     ClearCondition();
     condition.dead = 0;
+
     conditionEffect = 0;
     conditionNum = -1;
+
     targetChar = 0;
     skillID = 0;
     skillStatus = -1;
+
     hitAttribute = 0;
+
     transparency = 1.0f;
     setTransparency = 1.0f;
     transDist = 1;
@@ -91,7 +102,10 @@ ccChar::ccChar()
 
 ccChar::~ccChar()
 {
+
+
     ccDeleteCmnd(this);
+
     if (conditionEffect) {
         delete conditionEffect;
     }
@@ -99,46 +113,103 @@ ccChar::~ccChar()
 
 void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 {
-    if (ccCheckTarget(this) != 0 && (!(base->type & 0xE0) || affectType != 13)) {
-        if (t == 5) {
-            condition.hold = 1;
-            return;
-        }
 
-        if (t != 6 && affectFunc) {
-            affectPerson = ch;
-            affectType = t;
-            affectParam[0] = p0;
-            affectParam[1] = p1;
-            affectParam[2] = p2;
-            affectColor = 0;
-            switch (t) {
-            case 1:
-            case 2:
-            case 3:
-            case 4:
-                affectColorCnt = -10;
-                affectColorRate = 70;
-                affectColor = 0xFF;
-                break;
-            case 7:
-            case 8:
-            case 9:
-            case 10:
-                affectColorCnt = -5;
-                affectColorRate = 65;
-                affectColor = 0xD0FF60;
-                break;
+    if (ccCheckTarget(this) != 0) {
+
+
+
+
+
+
+
+        if (!(base->type & 0xE0) || affectType != 13) {
+
+
+            if (t == 5) {
+                condition.hold = 1;
+                return;
             }
+            if (t != 6) {
 
-            if (affectColor) {
-                conditionColor = 0;
-                conditionColorRate = 0;
-                conditionColorCnt = 12;
-            }
 
-            if (!(affectMask & (1 << t))) {
-                affectFunc(this);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                if (affectFunc) {
+                    affectPerson = ch;
+                    affectType = t;
+                    affectParam[0] = p0;
+                    affectParam[1] = p1;
+                    affectParam[2] = p2;
+
+
+                    affectColor = 0;
+                    switch (t) {
+                    case 1:
+                    case 2:
+                    case 3:
+                    case 4:
+                        affectColorCnt = -10;
+                        affectColorRate = 70;
+
+
+                        affectColor = 0xFF;
+                        break;
+                    case 7:
+                    case 8:
+                    case 9:
+                    case 10:
+
+                        affectColorCnt = -5;
+                        affectColorRate = 65;
+                        affectColor = 0xD0FF60;
+                        break;
+                    }
+
+
+
+
+
+                    if (affectColor) {
+                        conditionColor = 0;
+                        conditionColorRate = 0;
+                        conditionColorCnt = 12;
+                    }
+
+                    if (!(affectMask & (1 << t))) {
+                        affectFunc(this);
+                    }
+                }
             }
         }
     }
@@ -279,14 +350,25 @@ void ccChar::SetBaseParam(ccSpcParam* b)
 {
     base = &b->base;
     personality = b;
+
+
+
+
+
     b->real = b->elm;
+
     ccClearParamElement(&b->tune);
     ccClearParamElement(&b->temp);
     ccClearParamElement(&b->time);
+
+
     maxHP = b->maxHP;
     maxSP = b->maxSP;
+
+
     HP = maxHP;
     SP = maxSP;
+
     ClearCondition();
     condition.dead = 0;
 }
@@ -295,15 +377,18 @@ void ccChar::SetBaseParam(ccEnemyParamData* d, ccEnemyParam* b)
 {
     base = &d->base;
     personality = b;
+
     b->real = d->elm;
     ccClearParamElement(&b->temp);
     ccClearParamElement(&b->time);
+
     maxHP = d->maxHP;
     maxSP = d->maxSP;
     HP = maxHP;
     SP = maxSP;
     b->PP = 0;
     b->PPcount = 0;
+
     ClearCondition();
     condition.dead = 0;
 }
@@ -325,10 +410,12 @@ void ccChar::SetBaseParam(ccGimmickParam* b)
 void ccChar::SetBaseParam(ccBossParamData* d, ccBossParam* b)
 {
     base = &d->base;
+
     personality = b;
     b->real = d->elm;
     ccClearParamElement(&b->temp);
     ccClearParamElement(&b->time);
+
     maxHP = d->maxHP;
     maxSP = d->maxSP;
     HP = maxHP;
@@ -336,42 +423,71 @@ void ccChar::SetBaseParam(ccBossParamData* d, ccBossParam* b)
     b->PP = 0;
     b->PPcount = 0;
     b->PPrestore = 0;
+
     ClearCondition();
     condition.dead = 0;
 }
 
 void ccChar::CalcReal(int flag)
 {
+
     if (base->type & 7) {
         ccSpcParam* b;
         ccEquipmentParam* eq;
         ccCharParamElement* elm;
         ccCharParamElement* real;
         ccCharParamElement* tune;
-
         b = (ccSpcParam*)GetPersonality();
+
         elm = &b->elm;
         real = &b->real;
         tune = &b->tune;
+
+
+
         b->real = b->elm;
+
+
+
         eq = &equipmentHeadTbl[b->equipment.head];
+
         *tune = eq->elm;
+
         eq = &equipmentBodyTbl[b->equipment.body];
+
         ccAddParamElement(tune, &eq->elm, 999, -999);
+
         eq = &equipmentLegTbl[b->equipment.leg];
+
         ccAddParamElement(tune, &eq->elm, 999, -999);
+
         eq = &equipmentArmTbl[b->equipment.arm];
+
         ccAddParamElement(tune, &eq->elm, 999, -999);
+
         eq = ccGetJobWeaponParam(b->job, b->equipment.weapon);
+
         ccAddParamElement(tune, &eq->elm, 999, -999);
+
+
+
         ccAddParamElement(real, &b->tune, 999, -999);
+
+
+
         maxHP = b->maxHP;
         maxSP = b->maxSP;
+
+
+
+
+
         if (!flag) {
             ConditionTimeCount();
         }
-
         ConditionBattleEffect();
+
+
         ccAddParamElement(&b->real, &b->temp, 999, -999);
     }
     else if (base->type & 0x60) {
@@ -381,19 +497,27 @@ void ccChar::CalcReal(int flag)
         b->real = dt->elm;
         maxHP = dt->maxHP;
         maxSP = dt->maxSP;
+
+
         if (!flag) {
             ConditionTimeCount();
         }
-
         ConditionBattleEffect();
+
+
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
-        if (!flag && b->PPcount && PC_IsFixedTick()) {
-            b->PPcount--;
-            if (b->PPcount <= 0) {
-                b->PPcount = 0;
-                b->PP = dt->maxPP / 2;
-                effProtect(this, 1, -1);
-                ccMenu->SetProtect(1, this);
+
+
+        if (!flag) {
+            if (b->PPcount && PC_IsFixedTick()) {
+                b->PPcount--;
+                if (b->PPcount <= 0) {
+                    b->PPcount = 0;
+                    b->PP = dt->maxPP / 2;
+
+                    effProtect(this, 1, -1);
+                    ccMenu->SetProtect(1, this);
+                }
             }
         }
     }
@@ -401,40 +525,51 @@ void ccChar::CalcReal(int flag)
         ccBossParamData* dt = ccGetBossParam(base->id);
         ccBossParam* b = (ccBossParam*)GetPersonality();
         int siz;
-
         b->real = dt->elm;
+
+
+
+
         if (!flag) {
             ConditionTimeCount();
         }
-
         ConditionBattleEffect();
+
+
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
-        if (!flag && b->PPcount && b->PP >= 0 && PC_IsFixedTick()) {
-            b->PPcount--;
-            if (b->PPcount <= 0) {
-                b->PPcount = 0;
-                b->PPrestore++;
-                if (b->PPrestore >= 2) {
-                    b->PPrestore = 2;
-                    b->PP = dt->maxPP * 3 / 4;
-                }
-                else {
-                    b->PP = dt->maxPP / 2;
-                }
 
-                siz = 2;
-                if (base->id == 0) {
-                    siz = 1;
-                }
 
-                effProtect(this, 1, siz);
-                ccMenu->SetProtect(1, this);
+        if (!flag) {
+            if (b->PPcount && b->PP >= 0 && PC_IsFixedTick()) {
+                b->PPcount--;
+                if (b->PPcount <= 0) {
+                    b->PPcount = 0;
+                    b->PPrestore++;
+                    if (b->PPrestore >= 2) {
+                        b->PPrestore = 2;
+                        b->PP = dt->maxPP * 3 / 4;
+                    }
+                    else {
+                        b->PP = dt->maxPP / 2;
+                    }
+
+                    siz = 2;
+                    if (base->id == 0) {
+                        siz = 1;
+                    }
+                    effProtect(this, 1, siz);
+                    ccMenu->SetProtect(1, this);
+                }
             }
         }
     }
 
-    if (flag <= 0 && game->area) {
-        DispConditionEffect();
+
+
+    if (flag <= 0) {
+        if (game->area) {
+            DispConditionEffect();
+        }
     }
 }
 
@@ -443,32 +578,50 @@ void ccChar::ConditionTimeCount()
     ccCharParamElement* temp;
     ccCharParamElement* time;
     int t;
-
     if (!PC_IsFixedTick()) {
         return;
     }
     t = GetType();
     if (t & 7) {
         ccSpcParam* b = (ccSpcParam*)GetPersonality();
-
         temp = &b->temp;
         time = &b->time;
     }
     else if (t & 0x60) {
         ccEnemyParam* b = (ccEnemyParam*)GetPersonality();
-
         temp = &b->temp;
         time = &b->time;
     }
     else if (t & 0x80) {
         ccBossParam* b = (ccBossParam*)GetPersonality();
-
         temp = &b->temp;
         time = &b->time;
     }
     else {
         return;
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     if (time->battleAbility.pAtk > 0) {
         if (!--time->battleAbility.pAtk) {
@@ -480,6 +633,7 @@ void ccChar::ConditionTimeCount()
         temp->battleAbility.pAtk = 0;
     }
 
+
     if (time->battleAbility.pDef > 0) {
         if (!--time->battleAbility.pDef) {
             temp->battleAbility.pDef = 0;
@@ -489,6 +643,7 @@ void ccChar::ConditionTimeCount()
         time->battleAbility.pDef = 0;
         temp->battleAbility.pDef = 0;
     }
+
 
     if (time->battleAbility.pHit > 0) {
         if (!--time->battleAbility.pHit) {
@@ -500,6 +655,15 @@ void ccChar::ConditionTimeCount()
         temp->battleAbility.pHit = 0;
     }
 
+
+
+
+
+
+
+
+
+
     if (time->battleAbility.mAtk > 0) {
         if (!--time->battleAbility.mAtk) {
             temp->battleAbility.mAtk = 0;
@@ -509,6 +673,7 @@ void ccChar::ConditionTimeCount()
         time->battleAbility.mAtk = 0;
         temp->battleAbility.mAtk = 0;
     }
+
 
     if (time->battleAbility.mDef > 0) {
         if (!--time->battleAbility.mDef) {
@@ -520,6 +685,7 @@ void ccChar::ConditionTimeCount()
         temp->battleAbility.mDef = 0;
     }
 
+
     if (time->battleAbility.mHit > 0) {
         if (!--time->battleAbility.mHit) {
             temp->battleAbility.mHit = 0;
@@ -529,6 +695,17 @@ void ccChar::ConditionTimeCount()
         time->battleAbility.mHit = 0;
         temp->battleAbility.mHit = 0;
     }
+
+
+
+
+
+
+
+
+
+
+
 
     if (time->attribute.soil > 0) {
         if (!--time->attribute.soil) {
@@ -540,6 +717,7 @@ void ccChar::ConditionTimeCount()
         temp->attribute.soil = 0;
     }
 
+
     if (time->attribute.water > 0) {
         if (!--time->attribute.water) {
             temp->attribute.water = 0;
@@ -549,6 +727,7 @@ void ccChar::ConditionTimeCount()
         time->attribute.water = 0;
         temp->attribute.water = 0;
     }
+
 
     if (time->attribute.fire > 0) {
         if (!--time->attribute.fire) {
@@ -560,6 +739,7 @@ void ccChar::ConditionTimeCount()
         temp->attribute.fire = 0;
     }
 
+
     if (time->attribute.wind > 0) {
         if (!--time->attribute.wind) {
             temp->attribute.wind = 0;
@@ -569,6 +749,7 @@ void ccChar::ConditionTimeCount()
         time->attribute.wind = 0;
         temp->attribute.wind = 0;
     }
+
 
     if (time->attribute.thunder > 0) {
         if (!--time->attribute.thunder) {
@@ -580,6 +761,7 @@ void ccChar::ConditionTimeCount()
         temp->attribute.thunder = 0;
     }
 
+
     if (time->attribute.dark > 0) {
         if (!--time->attribute.dark) {
             temp->attribute.dark = 0;
@@ -590,12 +772,32 @@ void ccChar::ConditionTimeCount()
         temp->attribute.dark = 0;
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     if (condition.sleep > 0) {
         condition.sleep--;
     }
     else if (condition.sleep < 0) {
         condition.sleep = 0;
     }
+
 
     if (condition.confusion > 0) {
         condition.confusion--;
@@ -604,6 +806,7 @@ void ccChar::ConditionTimeCount()
         condition.confusion = 0;
     }
 
+
     if (condition.charm > 0) {
         condition.charm--;
     }
@@ -611,12 +814,14 @@ void ccChar::ConditionTimeCount()
         condition.charm = 0;
     }
 
+
     if (condition.paralysis > 0) {
         condition.paralysis--;
     }
     else if (condition.paralysis < 0) {
         condition.paralysis = 0;
     }
+
 
     if (condition.speed > 0) {
         if (!--condition.speed) {
@@ -637,44 +842,55 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
-
             EntryAffect(this, 9, sv, 0, 0);
         }
     }
+    if (condition.poison) {
+        if (ccMenu && ccMenu->CheckMenuType() == -1) {
+            condition.poison--;
+            if (!(condition.poison % 90)) {
+                ccSpcChar* spc = (ccSpcChar*)this;
+                sv = 0;
+                if (t & 7) {
 
-    if (condition.poison && ccMenu && ccMenu->CheckMenuType() == -1) {
-        condition.poison--;
-        if (!(condition.poison % 90)) {
-            ccSpcChar* spc = (ccSpcChar*)this;
 
-            sv = 0;
-            if ((t & 7) && spc->noDeathFlag) {
-                sv = -1;
-            }
-
-            if (!sv) {
-                sv = maxHP / 100;
-                if (!sv) {
-                    sv = 1;
+                    if (spc->noDeathFlag) {
+                        sv = -1;
+                    }
                 }
 
-                EntryAffect(this, 3, sv, 0, 0);
+                if (!sv) {
+                    sv = maxHP / 100;
+                    if (!sv) {
+                        sv = 1;
+                    }
+                    EntryAffect(this, 3, sv, 0, 0);
+                }
             }
         }
     }
+
+
 
     if (!condition.curse) {
         if (t & 7) {
             ccSpcChar* spc = (ccSpcChar*)this;
 
+
+
+
+
+
+
             if (spc->CheckSpRegeneSpeed()) {
+
                 if (game->inBattle) {
+
                     if (!(ccSys->count % 60)) {
                         sv = maxSP / 50;
                         if (!sv) {
                             sv = 1;
                         }
-
                         SP += sv;
                     }
                 }
@@ -684,19 +900,18 @@ void ccChar::ConditionTimeCount()
                         if (!sv) {
                             sv = 1;
                         }
-
                         SP += sv;
                     }
                 }
             }
             else {
                 if (game->inBattle) {
+
                     if (!(ccSys->count % 60)) {
                         sv = maxSP / 100;
                         if (!sv) {
                             sv = 1;
                         }
-
                         SP += sv;
                     }
                 }
@@ -706,12 +921,10 @@ void ccChar::ConditionTimeCount()
                         if (!sv) {
                             sv = 1;
                         }
-
                         SP += sv;
                     }
                 }
             }
-
             if (SP > maxSP) {
                 SP = maxSP;
             }
@@ -721,13 +934,13 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
-
             SP += sv;
             if (SP > maxSP) {
                 SP = maxSP;
             }
         }
     }
+
 
     if (condition.regeneSP) {
         condition.regeneSP--;
@@ -736,11 +949,9 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
-
             EntryAffect(this, 10, sv, 0, 0);
         }
     }
-
     if (condition.curse) {
         condition.curse--;
         if (!(condition.curse % 90)) {
@@ -748,7 +959,6 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
-
             EntryAffect(this, 4, sv, 0, 0);
         }
     }
@@ -759,23 +969,31 @@ void ccChar::ConditionBattleEffect()
     int t;
     ccEquipment* eq;
     ccEquipmentParam* eqp;
-
     condition.drainHP = 0;
     condition.drainSP = 0;
     condition.critical = 0;
     condition.dying = 0;
     condition.invincible = 0;
+
     t = GetType();
+
+
     if (t & 7) {
         eq = &((ccSpcParam*)personality)->equipment;
+
+
         eqp = ccGetEquipHeadParam(eq->head);
         ccSetBeffToCondition(&condition, &eqp->beff);
+
         eqp = ccGetEquipBodyParam(eq->body);
         ccSetBeffToCondition(&condition, &eqp->beff);
+
         eqp = ccGetEquipArmParam(eq->arm);
         ccSetBeffToCondition(&condition, &eqp->beff);
+
         eqp = ccGetEquipLegParam(eq->leg);
         ccSetBeffToCondition(&condition, &eqp->beff);
+
         switch (((ccSpcParam*)personality)->job) {
         case 0:
             eqp = ccGetEquipWeapon1Param(eq->weapon);
@@ -796,17 +1014,14 @@ void ccChar::ConditionBattleEffect()
             eqp = ccGetEquipWeapon6Param(eq->weapon);
             break;
         }
-
         ccSetBeffToCondition(&condition, &eqp->beff);
     }
     else if (t & 0x60) {
         ccEnemyParamData* dt = ccGetEnemyParam(base->id);
-
         ccSetBeffToCondition(&condition, &dt->beff);
     }
     else if (t & 0x80) {
         ccBossParamData* dt = ccGetBossParam(base->id);
-
         ccSetBeffToCondition(&condition, &dt->beff);
     }
 }
@@ -823,7 +1038,9 @@ void ccChar::ClearCondition()
     condition.regeneSP = 0;
     condition.speed = 0;
     condition.speedValue = 1.0f;
+
     condition.hold = 0;
+
     condition.drainHP = 0;
     condition.drainSP = 0;
     condition.critical = 0;
@@ -849,14 +1066,10 @@ void ccChar::ClearCondition(ccEnemyParam* ep)
 
 void ccStoreSpcCondition()
 {
-    int i;
-    int id;
-    ccChar* ch;
-
-    for (i = 0; i < 18; i++) {
-        id = ccSpcManager.CheckSpc(i);
+    for (int i = 0; i < 18; i++) {
+        int id = ccSpcManager.CheckSpc(i);
         if (id >= 0) {
-            ch = ccSpcManager.registry[id].charPtr;
+            ccChar* ch = ccSpcManager.registry[id].charPtr;
             if (ch) {
                 ccStoreSpcConditionOne(ch);
             }
@@ -871,6 +1084,7 @@ void ccStoreSpcConditionOne(ccChar* ch)
     int i;
 
     con = storeCondition;
+
     param = (ccSpcParam*)ch->GetPersonality();
     i = ch->base->id;
     con[i].condition = ch->condition;
@@ -880,6 +1094,7 @@ void ccStoreSpcConditionOne(ccChar* ch)
     con[i].SP = ch->SP;
     con[i].maxHP = ch->maxHP;
     con[i].maxSP = ch->maxSP;
+
     con[i].conditionNum = ch->conditionNum;
 }
 
@@ -889,18 +1104,48 @@ void ccRestoreSpcCondition(ccChar* ch)
     ccStoreCondition* con;
     ccSpcParam* param;
 
-    if ((game->area != 1 || game->GetField() != 13 || saveData->eventStatus[39] != 1) && game->area != 0 && game->areaPrev != -1) {
-        con = storeCondition;
-        i = ch->base->id;
-        param = (ccSpcParam*)ch->GetPersonality();
-        ch->condition = con[i].condition;
-        param->temp = con[i].temp;
-        param->time = con[i].time;
-        ch->HP = con[i].HP;
-        ch->SP = con[i].SP;
-        ch->maxHP = con[i].maxHP;
-        ch->maxSP = con[i].maxSP;
-        ch->conditionNum = con[i].conditionNum;
+    if (game->area != 1 || game->GetField() != 13 || saveData->eventStatus[39] != 1) {
+
+
+
+
+
+        if (game->area != 0 && game->areaPrev != -1) {
+
+            con = storeCondition;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+            i = ch->base->id;
+
+            param = (ccSpcParam*)ch->GetPersonality();
+            ch->condition = con[i].condition;
+            param->temp = con[i].temp;
+            param->time = con[i].time;
+            ch->HP = con[i].HP;
+            ch->SP = con[i].SP;
+            ch->maxHP = con[i].maxHP;
+            ch->maxSP = con[i].maxSP;
+
+            ch->conditionNum = con[i].conditionNum;
+        }
     }
 }
 
@@ -911,19 +1156,28 @@ void ccClearSpcCondition()
     ccSpcChar* ch;
     ccCondition* con;
     int df;
-
     ccSpcConditionEffectOFF();
+
     for (i = 0; i < 18; i++) {
         id = ccSpcManager.CheckSpc(i);
         if (id >= 0) {
             ch = ccSpcManager.GetCharPtr(id);
             if (ch) {
+
                 con = ch->GetCondition();
                 df = con->dead;
+
+
                 ch->ManualModeAI(1);
                 ch->ai->SetRemoteCmd(0);
+
+
                 ch->noDeathFlag = 1;
+
+
                 ccDeleteCmnd(ch);
+
+
                 ch->ClearCondition((ccSpcParam*)ch->personality);
                 con->dead = df;
             }
@@ -937,35 +1191,35 @@ int ccChar::CheckLevelUp()
     ccLevelUpTbl* tbl;
     ccSpcParam* p;
     ccCharParamElement* elm;
-
     c = 0;
     tbl = &LevelUpParamTbl[base->id];
     p = (ccSpcParam*)personality;
     elm = &p->elm;
+
     while (base->exp - 999 > 0) {
         base->exp -= 1000;
         base->level++;
+
+
         ccAddBattleAbility(&elm->battleAbility, &tbl->battleAbility, 999, 0);
         ccAddAttribute(&elm->attribute, &tbl->attribute, 999, 0);
         ccAddTolerance(&elm->tolerance, &tbl->tolerance, 999, 0);
+
+
         p->maxHP += tbl->maxHP;
         p->maxSP += tbl->maxSP;
         if (p->maxHP <= 0) {
             p->maxHP = 1;
         }
-
         if (p->maxHP > 9999) {
             p->maxHP = 9999;
         }
-
         if (p->maxSP <= 0) {
             p->maxSP = 1;
         }
-
         if (p->maxSP > 999) {
             p->maxSP = 999;
         }
-
         maxHP = p->maxHP;
         maxSP = p->maxSP;
         HP += tbl->maxHP;
@@ -973,18 +1227,22 @@ int ccChar::CheckLevelUp()
         if (HP > 9999) {
             HP = 9999;
         }
-
         if (SP > 999) {
             SP = 999;
         }
 
         c++;
+
         if (base->level >= 99) {
             base->level = 99;
             base->exp = 0;
             break;
         }
     }
+
+
+
+
 
     return c;
 }
@@ -998,7 +1256,6 @@ void ccChar::LevelDown()
     ccBattleAbility ba;
     ccAttribute atr;
     ccTolerance tol;
-
     if (base->level <= 0) {
         base->level = 1;
         return;
@@ -1007,6 +1264,9 @@ void ccChar::LevelDown()
     tbl = &LevelUpParamTbl[base->id];
     p = (ccSpcParam*)personality;
     elm = &p->elm;
+
+
+
     ba.pAtk = -tbl->battleAbility.pAtk;
     ba.pDef = -tbl->battleAbility.pDef;
     ba.pHit = -tbl->battleAbility.pHit;
@@ -1016,6 +1276,9 @@ void ccChar::LevelDown()
     ba.mHit = -tbl->battleAbility.mHit;
     ba.mEva = -tbl->battleAbility.mEva;
     ccAddBattleAbility(&elm->battleAbility, &ba, 999, 0);
+
+
+
     atr.soil = -tbl->attribute.soil;
     atr.water = -tbl->attribute.water;
     atr.fire = -tbl->attribute.fire;
@@ -1023,44 +1286,43 @@ void ccChar::LevelDown()
     atr.thunder = -tbl->attribute.thunder;
     atr.dark = -tbl->attribute.dark;
     ccAddAttribute(&elm->attribute, &atr, 999, 0);
+
+
+
     tol.spirit = -tbl->tolerance.spirit;
     tol.body = -tbl->tolerance.body;
     ccAddTolerance(&elm->tolerance, &tol, 999, 0);
+
     p->maxHP -= tbl->maxHP;
     p->maxSP -= tbl->maxSP;
     if (p->maxHP <= 0) {
         p->maxHP = 1;
     }
-
     if (p->maxHP > 9999) {
         p->maxHP = 9999;
     }
-
     if (p->maxSP <= 0) {
         p->maxSP = 1;
     }
-
     if (p->maxSP > 999) {
         p->maxSP = 999;
     }
-
     maxHP = p->maxHP;
     maxSP = p->maxSP;
     if (HP > p->maxHP) {
         HP = p->maxHP;
     }
-
     if (SP > p->maxSP) {
         SP = p->maxSP;
     }
 }
-
 #ifdef PC_PORT
 int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
 #endif
 #ifdef PC_PORT
 void PC_UiCritical(ccChar* t); // port/game/ui_state.cpp
 #endif
+
 int ccChar::CalcBattleDamage(ccChar* t, int s, float mag, int h)
 {
     return CalcBattleDamage(t, ccGetSkillParam(s), mag, h);
@@ -1160,8 +1422,10 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
 
     npd = 0;
     spc = (ccSpcChar*)this;
-    if ((charType & 7) && spc->noDeathFlag) {
-        npd = 1;
+    if (charType & 7) {
+        if (spc->noDeathFlag) {
+            npd = 1;
+        }
     }
 
     if (ccMenu->forbid) {
@@ -1543,54 +1807,66 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 ccCondition* con = GetCondition();
                 ccEnemy* en = (ccEnemy*)t;
 
-                if (con->critical && rand() % 100 <= con->critical) {
-                    dmg += dmg;
-                    ccParticleCritical(t);
+                if (con->critical) {
+                    if (rand() % 100 <= con->critical) {
+                        dmg += dmg;
+                        ccParticleCritical(t);
 #ifdef PC_PORT
-                    PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
+                        PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
 #endif
-                }
-
-                if (con->dying && !(charType & 0x80) && en->entParam.entRoot && rand() % 100 <= con->dying) {
-                    int hp = t->HP * 3 / 4;
-
-                    if (dmg < hp) {
-                        dmg = hp;
-                        ccParticleDying(t);
                     }
                 }
 
-                if (con->drainHP && rand() % 100 <= con->drainHP) {
-                    int dhp = (dmg + 1) / 2;
+                if (con->dying) {
+                    if (!(charType & 0x80) && en->entParam.entRoot) {
+                        if (rand() % 100 <= con->dying) {
+                            int hp = t->HP * 3 / 4;
 
-                    if (t->HP < dmg) {
-                        dhp = (t->HP + 1) / 2;
+                            if (dmg < hp) {
+                                dmg = hp;
+                                ccParticleDying(t);
+                            }
+                        }
                     }
-
-                    EntryAffect(t, 9, dhp, 0, 0);
-                    effDrainCtrl(this, t, 0, 5, 5);
                 }
 
-                if (con->drainSP && rand() % 100 <= con->drainSP) {
-                    int dsp = (dmg + 1) / 2;
+                if (con->drainHP) {
+                    if (rand() % 100 <= con->drainHP) {
+                        int dhp = (dmg + 1) / 2;
 
-                    if (t->HP < dmg) {
-                        dsp = (t->HP + 1) / 2;
+                        if (t->HP < dmg) {
+                            dhp = (t->HP + 1) / 2;
+                        }
+
+                        EntryAffect(t, 9, dhp, 0, 0);
+                        effDrainCtrl(this, t, 0, 5, 5);
                     }
+                }
 
-                    if (t->SP < dsp) {
-                        dsp = t->SP;
+                if (con->drainSP) {
+                    if (rand() % 100 <= con->drainSP) {
+                        int dsp = (dmg + 1) / 2;
+
+                        if (t->HP < dmg) {
+                            dsp = (t->HP + 1) / 2;
+                        }
+
+                        if (t->SP < dsp) {
+                            dsp = t->SP;
+                        }
+
+                        EntryAffect(t, 10, dsp, 0, 0);
+                        t->EntryAffect(this, 4, dsp, 0, 0);
+                        effDrainCtrl(this, t, 1, 5, 5);
                     }
-
-                    EntryAffect(t, 10, dsp, 0, 0);
-                    t->EntryAffect(this, 4, dsp, 0, 0);
-                    effDrainCtrl(this, t, 1, 5, 5);
                 }
 
                 // Retail: target's flag, attacker's chance
-                if (t->condition.invincible && rand() % 100 <= con->invincible) {
-                    dmg = 0;
-                    ccParticleNoDamage(t);
+                if (t->condition.invincible) {
+                    if (rand() % 100 <= con->invincible) {
+                        dmg = 0;
+                        ccParticleNoDamage(t);
+                    }
                 }
             }
         }
@@ -1938,11 +2214,19 @@ void ccChar::DispConditionEffect()
     ccConditionEffect* cep;
     ccCharParamElement* temp;
     ccCharParamElement* time;
-
     selectEffect = -1;
+
+
+
+
+
     cep = (ccConditionEffect*)conditionEffect;
+
+
+
     if (condition.dead != 0 && condition.dead != 1) {
         if (cep) {
+
             killConditionEffect(cep);
             conditionEffect = 0;
             conditionNum = -1;
@@ -1951,8 +2235,17 @@ void ccChar::DispConditionEffect()
         return;
     }
 
+
+
+
+
     if ((base->type & 4) && (ccSpcConditionEffectSW() == 0 || (base->id == 0 && checkCameraType() == 1))) {
+
+
+
+
         if (cep) {
+
             deleteConditionEffect(cep);
             conditionEffect = 0;
             conditionNum = -1;
@@ -1961,21 +2254,19 @@ void ccChar::DispConditionEffect()
         return;
     }
 
+
     if (condition.paralysis) {
         if (conditionNum == 1) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 1;
         }
     }
-
     if (condition.sleep) {
         if (conditionNum == 5) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 5;
         }
@@ -1985,7 +2276,6 @@ void ccChar::DispConditionEffect()
         if (conditionNum == 4) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 4;
         }
@@ -1995,7 +2285,6 @@ void ccChar::DispConditionEffect()
         if (conditionNum == 3) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 3;
         }
@@ -2006,22 +2295,21 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 22) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 22;
             }
         }
-
         if (condition.speedValue < 1.0f) {
             if (conditionNum == 2) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 2;
             }
         }
     }
+
+
 
     if (base->type & 7) {
         ccSpcParam* spcP = (ccSpcParam*)GetPersonality();
@@ -2042,22 +2330,21 @@ void ccChar::DispConditionEffect()
         time = &enemyP->time;
     }
 
+
+
     if (time->battleAbility.pAtk) {
         if (temp->battleAbility.pAtk > 0) {
             if (conditionNum == 23) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 23;
             }
         }
-
         if (temp->battleAbility.pAtk < 0) {
             if (conditionNum == 7) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 7;
             }
@@ -2069,17 +2356,14 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 24) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 24;
             }
         }
-
         if (temp->battleAbility.pDef < 0) {
             if (conditionNum == 8) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 8;
             }
@@ -2091,39 +2375,34 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 25) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 25;
             }
         }
-
         if (temp->battleAbility.pHit < 0) {
             if (conditionNum == 9) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 9;
             }
         }
     }
 
+
     if (time->battleAbility.mAtk) {
         if (temp->battleAbility.mAtk > 0) {
             if (conditionNum == 26) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 26;
             }
         }
-
         if (temp->battleAbility.mAtk < 0) {
             if (conditionNum == 10) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 10;
             }
@@ -2135,17 +2414,14 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 27) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 27;
             }
         }
-
         if (temp->battleAbility.mDef < 0) {
             if (conditionNum == 11) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 11;
             }
@@ -2157,39 +2433,35 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 28) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 28;
             }
         }
-
         if (temp->battleAbility.mHit < 0) {
             if (conditionNum == 12) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 12;
             }
         }
     }
 
+
+
     if (time->attribute.soil) {
         if (temp->attribute.soil > 0) {
             if (conditionNum == 29) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 29;
             }
         }
-
         if (temp->attribute.soil < 0) {
             if (conditionNum == 13) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 13;
             }
@@ -2201,17 +2473,14 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 30) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 30;
             }
         }
-
         if (temp->attribute.water < 0) {
             if (conditionNum == 14) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 14;
             }
@@ -2223,17 +2492,14 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 31) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 31;
             }
         }
-
         if (temp->attribute.fire < 0) {
             if (conditionNum == 15) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 15;
             }
@@ -2245,17 +2511,14 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 32) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 32;
             }
         }
-
         if (temp->attribute.wind < 0) {
             if (conditionNum == 16) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 16;
             }
@@ -2267,17 +2530,14 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 33) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 33;
             }
         }
-
         if (temp->attribute.thunder < 0) {
             if (conditionNum == 17) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 17;
             }
@@ -2289,28 +2549,25 @@ void ccChar::DispConditionEffect()
             if (conditionNum == 34) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 34;
             }
         }
-
         if (temp->attribute.dark < 0) {
             if (conditionNum == 18) {
                 goto keepEffect;
             }
-
             if (selectEffect == -1) {
                 selectEffect = 18;
             }
         }
     }
 
+
     if (condition.regeneHP) {
         if (conditionNum == 20) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 20;
         }
@@ -2320,7 +2577,6 @@ void ccChar::DispConditionEffect()
         if (conditionNum == 21) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 21;
         }
@@ -2330,7 +2586,6 @@ void ccChar::DispConditionEffect()
         if (conditionNum == 0) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 0;
         }
@@ -2340,44 +2595,48 @@ void ccChar::DispConditionEffect()
         if (conditionNum == 6) {
             goto keepEffect;
         }
-
         if (selectEffect == -1) {
             selectEffect = 6;
         }
     }
 
+
     if (conditionNum != -1) {
+
         killConditionEffect(cep);
         conditionEffect = 0;
         conditionNum = -1;
     }
 
+
     if (selectEffect == -1) {
         return;
     }
-
     conditionNum = selectEffect;
+
     goto createEffect;
 
 keepEffect:
     if (cep) {
+
         if (conditionNum == cep->now) {
             return;
         }
-
         killConditionEffect(cep);
     }
 createEffect:
+
+
     conditionEffect = setConditionEffect(this);
 }
 
 void ccChar::ClearConditionEffect()
 {
+
     if (conditionEffect) {
         deleteConditionEffect((ccConditionEffect*)conditionEffect);
         conditionEffect = 0;
     }
-
     conditionNum = -1;
 }
 
@@ -2386,7 +2645,6 @@ int ccChar::CheckCharAttribute(int flag)
     ccAttribute* att;
     int mn;
     int an;
-
     if (TypeOf(this) & 4) {
         att = &ccGetCharParam(base->id)->elm.attribute;
     }
@@ -2409,7 +2667,6 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->water) {
         an = -1;
     }
-
     if (mn < att->fire) {
         mn = att->fire;
         an = 4;
@@ -2417,7 +2674,6 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->fire) {
         an = -1;
     }
-
     if (mn < att->wind) {
         mn = att->wind;
         an = 5;
@@ -2425,7 +2681,6 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->wind) {
         an = -1;
     }
-
     if (mn < att->thunder) {
         mn = att->thunder;
         an = 6;
@@ -2433,7 +2688,6 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->thunder) {
         an = -1;
     }
-
     if (mn < att->dark) {
         mn = att->dark;
         an = 7;
@@ -2441,25 +2695,26 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->dark) {
         an = -1;
     }
-
-    if (an >= 0 && flag) {
-        if (an == 2) {
-            an = 5;
-        }
-        else if (an == 5) {
-            an = 2;
-        }
-        else if (an == 3) {
-            an = 4;
-        }
-        else if (an == 4) {
-            an = 3;
-        }
-        else if (an == 6) {
-            an = 7;
-        }
-        else if (an == 7) {
-            an = 6;
+    if (an >= 0) {
+        if (flag) {
+            if (an == 2) {
+                an = 5;
+            }
+            else if (an == 5) {
+                an = 2;
+            }
+            else if (an == 3) {
+                an = 4;
+            }
+            else if (an == 4) {
+                an = 3;
+            }
+            else if (an == 6) {
+                an = 7;
+            }
+            else if (an == 7) {
+                an = 6;
+            }
         }
     }
 
@@ -2760,19 +3015,15 @@ void ccSetBeffToCondition(ccCondition* d, ccBattleEffect* s)
     if (d->drainHP < s->drainHP) {
         d->drainHP = s->drainHP;
     }
-
     if (d->drainSP < s->drainSP) {
         d->drainSP = s->drainSP;
     }
-
     if (d->critical < s->critical) {
         d->critical = s->critical;
     }
-
     if (d->dying < s->dying) {
         d->dying = s->dying;
     }
-
     if (d->invincible < s->invincible) {
         d->invincible = s->invincible;
     }
@@ -2811,6 +3062,8 @@ ccItemParam* ccGetItemParam(int i)
 
     hi = i >> 16;
     low = i & 0xFFFF;
+
+
     switch (hi) {
     case 10:
         it = itemTblR;
@@ -2831,7 +3084,6 @@ ccItemParam* ccGetItemParam(int i)
         it = itemTblE;
         break;
     }
-
     return &it[low];
 }
 
@@ -2890,6 +3142,7 @@ ccEquipmentParam* ccGetEquipParam(int type, int i)
     ccEquipmentParam* eq;
 
     eq = 0;
+
     switch (type) {
     case 6:
         eq = &equipmentHeadTbl[i];
@@ -2922,17 +3175,13 @@ ccEquipmentParam* ccGetEquipParam(int type, int i)
         eq = &equipmentWeapon6Tbl[i];
         break;
     }
-
     return eq;
 }
 
 ccEquipmentParam* ccGetEquipParam(int i)
 {
-    int hi;
-    int low;
-
-    hi = i >> 16;
-    low = i & 0xFFFF;
+    int hi = i >> 16;
+    int low = i & 0xFFFF;
     return ccGetEquipParam(hi, low);
 }
 
@@ -2961,7 +3210,6 @@ ccEquipmentParam* ccGetJobWeaponParam(int job, int i)
         ep = &equipmentWeapon6Tbl[i];
         break;
     }
-
     return ep;
 }
 
@@ -2990,7 +3238,6 @@ int ccGetJobWeaponCategory(int job)
         wt = 5;
         break;
     }
-
     return wt;
 }
 
@@ -3020,47 +3267,103 @@ void ccExpDistributor(short lv)
     int i;
     int n;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     ReduceErosion(saveData, ccSys->count % 3 + 2);
+
+
     for (i = 0; i < 18; i++) {
+
         n = checkPartyMenberNum(i);
+
+
         if (n != -1) {
+
             pc = ccPartyManager.GetMemberChar(n);
-            if (!pc->condition.dead && pc->base->level < 99) {
-                int dlv;
-                int exp;
-                sceVu0FVECTOR pos;
 
-                dlv = lv - pc->base->level;
-                if (dlv < -10) {
-                    dlv = -10;
-                }
-                else if (dlv > 10) {
-                    dlv = 10;
-                }
 
-                exp = expCalcTbl[10 + dlv];
-                AddExperience(pc->base, exp);
-                sceVu0CopyVector(pos, pc->pos);
-                ccEntryFlyFontNewExp(19, exp, pos, pc);
+            if (!pc->condition.dead) {
+                if (pc->base->level < 99) {
+                    int dlv;
+                    int exp;
+                    sceVu0FVECTOR pos;
+                    dlv = lv - pc->base->level;
+
+
+                    if (dlv < -10) {
+                        dlv = -10;
+                    }
+                    else if (dlv > 10) {
+                        dlv = 10;
+                    }
+
+                    exp = expCalcTbl[10 + dlv];
+                    AddExperience(pc->base, exp);
+
+
+                    sceVu0CopyVector(pos, pc->pos);
+                    ccEntryFlyFontNewExp(19, exp, pos, pc);
+                }
             }
         }
-        else if (saveData->IsPartyMember(i) && CheckPartyMemberExp(saveData, i)) {
-            sp = &saveData->spcParam[i];
-            if (sp->base.level < 99) {
-                int dlv;
-                int exp;
 
-                dlv = lv - sp->base.level;
-                if (dlv < -10) {
-                    dlv = -10;
-                }
-                else if (dlv > 10) {
-                    dlv = 10;
-                }
 
-                exp = expCalcTbl[10 + dlv];
-                exp = exp * 60 / 100;
-                sp->base.exp = sp->base.exp + exp;
+        else if (saveData->IsPartyMember(i)) {
+
+
+            if (CheckPartyMemberExp(saveData, i)) {
+
+
+                sp = &saveData->spcParam[i];
+
+                if (sp->base.level < 99) {
+                    int dlv;
+                    int exp;
+                    dlv = lv - sp->base.level;
+
+
+                    if (dlv < -10) {
+                        dlv = -10;
+                    }
+                    else if (dlv > 10) {
+                        dlv = 10;
+                    }
+
+                    exp = expCalcTbl[10 + dlv];
+                    exp = exp * 60 / 100;
+
+
+                    sp->base.exp = sp->base.exp + exp;
+                }
             }
         }
     }
@@ -3073,10 +3376,10 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
     sceVu0FVECTOR a;
     sceVu0FVECTOR b;
     short flip;
-
     if (!v || !ccCheckTarget(v)) {
         return;
     }
+
 
     if (!p || !ccCheckTarget(p)) {
         return;
@@ -3084,17 +3387,25 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
 
     sceVu0CopyVector(a, v->pos);
     a[2] += 0.5f * v->base->height;
+
     sceVu0CopyVector(b, p->pos);
     b[2] += 0.5f * p->base->height;
+
     sceVu0SubVector(pos, b, a);
     sceVu0Normalize(pos, pos);
     sceVu0ScaleVector(pos, pos, v->base->width);
     sceVu0AddVector(pos, pos, a);
+
+
     effHitMark(pos);
+
+
     ZeroVector(rot);
     v->hitFlip = (bool)(v->hitFlip ? 0 : 1);
     flip = v->hitFlip ? 0x1000 : -0x1000;
     rot[1] = DEG2RAD(flip);
+
+
     if (v == p) {
         sceVu0CopyVector(b, v->dirc);
         rot[2] = b[2];
@@ -3108,7 +3419,11 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
         rot[2] = DEG2RAD(RAD2DEG(atan2f(b[1], b[0])) + 0x4000);
     }
 
+
     effHitRing(pos, rot);
+
+
+
     if (v == p) {
         sceVu0CopyVector(b, v->dirc);
         rot[2] = b[2];
@@ -3125,8 +3440,9 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
     else {
         rot[2] = DEG2RAD(RAD2DEG(atan2f(b[1], b[0])) - 0x8000);
     }
-
     rot[0] = DEG2RAD(-0x1000);
+
+
     effHitPhoton(pos, rot);
 }
 
@@ -3136,7 +3452,6 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
     ccSkillParam* sk;
     int charType;
     ccTolerance* tot;
-
     if (ccCheckTarget(t) == 0) {
         return 0;
     }
@@ -3145,7 +3460,10 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
 
     // Unused
     sk = &skillTbl[s];
+
+
     charType = t->GetType();
+
     if (charType & 7) {
         tot = &((ccSpcParam*)t->personality)->real.tolerance;
     }
@@ -3159,7 +3477,20 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
         return 0;
     }
 
+
     if ((unsigned int)(s - 156) <= 2 || (unsigned int)(s - 163) <= 2 || (unsigned int)(s - 169) <= 4 || s == 174) {
+
+
+
+
+
+
+
+
+
+
+
+
         if (tot->body >= 1000) {
             ret = 0;
         }
@@ -3169,6 +3500,13 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
     }
 
     if ((unsigned int)(s - 159) <= 3 || (unsigned int)(s - 166) <= 1 || s == 168) {
+
+
+
+
+
+
+
         if (tot->spirit >= 1000) {
             ret = 0;
         }
@@ -3190,11 +3528,12 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
     ccBattleAbility ba;
     ccAttribute atr;
     ccTolerance tol;
-
     base = &p->base;
     elm = &p->elm;
     tbl = &LevelUpParamTbl[base->id];
+
     lv = lvs - base->level;
+
     if (lv > 0) {
         ccMulBattleAbility(&elm->battleAbility, &tbl->battleAbility, lv);
         ccMulAttribute(&elm->attribute, &tbl->attribute, lv);
@@ -3205,7 +3544,6 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
         else if (elm->tolerance.spirit < 0) {
             elm->tolerance.spirit = 0;
         }
-
         elm->tolerance.body += tbl->tolerance.body * lv;
         if (elm->tolerance.body > 999) {
             elm->tolerance.body = 999;
@@ -3213,7 +3551,6 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
         else if (elm->tolerance.body < 0) {
             elm->tolerance.body = 0;
         }
-
         p->maxHP += tbl->maxHP * lv;
         p->maxSP += tbl->maxSP * lv;
     }
@@ -3226,6 +3563,8 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
                 break;
             }
 
+
+
             ba.pAtk = -tbl->battleAbility.pAtk;
             ba.pDef = -tbl->battleAbility.pDef;
             ba.pHit = -tbl->battleAbility.pHit;
@@ -3235,6 +3574,9 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
             ba.mHit = -tbl->battleAbility.mHit;
             ba.mEva = -tbl->battleAbility.mEva;
             ccAddBattleAbility(&elm->battleAbility, &ba, 999, 0);
+
+
+
             atr.soil = -tbl->attribute.soil;
             atr.water = -tbl->attribute.water;
             atr.fire = -tbl->attribute.fire;
@@ -3242,29 +3584,28 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
             atr.thunder = -tbl->attribute.thunder;
             atr.dark = -tbl->attribute.dark;
             ccAddAttribute(&elm->attribute, &atr, 999, 0);
+
+
+
             tol.spirit = -tbl->tolerance.spirit;
             tol.body = -tbl->tolerance.body;
             ccAddTolerance(&elm->tolerance, &tol, 999, 0);
+
             p->maxHP -= tbl->maxHP;
             p->maxSP -= tbl->maxSP;
         }
     }
-
     if (p->maxHP <= 0) {
         p->maxHP = 1;
     }
-
     if (p->maxHP > 9999) {
         p->maxHP = 9999;
     }
-
     if (p->maxSP <= 0) {
         p->maxSP = 1;
     }
-
     if (p->maxSP > 999) {
         p->maxSP = 999;
     }
-
     base->level = lvs;
 }

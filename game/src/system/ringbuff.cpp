@@ -1,15 +1,27 @@
 #include "cchalt.h"
-#include "eekernel.h"
+#include "ccinterrupt.h"
 #include "system/ringbuff.h"
 #include "system/sysmem.h"
 #include "system/thread.h"
 
+enum {
+    BlockEmpty = 0,
+    BlockFull = 1,
+    BlockEndOfStream = 2
+};
+
+static inline void AdvanceBlock(BlockInfo*& current, const ccRingBufferTh* buffer)
+{
+    current = current + 1 < buffer->blockInfo + buffer->blockNum ? current + 1 : buffer->blockInfo;
+}
+
 ccRingBufferTh::ccRingBufferTh()
 {
-    wbend = 0;
-    wbptr = 0;
-    rbend = 0;
-    rbptr = 0;
+    wbptr = wbend = 0;
+
+    rbptr = rbend = 0;
+
+
     buffAdrs = 0;
     buffSize = 0;
     blockInfo = 0;
@@ -17,6 +29,7 @@ ccRingBufferTh::ccRingBufferTh()
     blockNum = 0;
     wsema = -1;
     rsema = -1;
+
     wblock = 0;
     rblock = 0;
     buffType = 0;
@@ -34,10 +47,17 @@ void ccRingBufferTh::OpenData(void* adrs)
 {
     OpenDataSize(adrs, (0xFFFFFFFF - (upointer)adrs) & 0xFFFFFFBF);
 }
-
 void ccRingBufferTh::OpenDataSize(void* adrs, unsigned int size)
 {
+
+
+
+
+
+
+
     CloseBuffer();
+
     blockSize = size;
     blockNum = 1;
     buffSize = size;
@@ -47,6 +67,7 @@ void ccRingBufferTh::OpenDataSize(void* adrs, unsigned int size)
     exitWrite = 0;
     ResetBuffer();
     buffType = 2;
+
     SetWriteBlock(CheckWriteBlock(0));
     EndWriteBlock();
 }
@@ -54,10 +75,17 @@ void ccRingBufferTh::OpenDataSize(void* adrs, unsigned int size)
 void ccRingBufferTh::OpenBufferData(void* adrs, unsigned int size, unsigned int bsize)
 {
     unsigned int bnum;
-    unsigned int brest;
+    unsigned int brest = size;
 
-    brest = size + bsize - 1;
-    bnum = brest / bsize;
+
+
+
+
+
+
+
+    bnum = (brest + bsize - 1) / bsize;
+
     OpenBuffer(adrs, bsize, bnum);
     buffType = 1;
 }
@@ -69,6 +97,21 @@ void ccRingBufferTh::OpenBuffer(unsigned int bsize, unsigned int bnum)
 
 void ccRingBufferTh::OpenBuffer(void* adrs, unsigned int bsize, unsigned int bnum)
 {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     CloseBuffer();
     CreateSemas();
     blockSize = bsize;
@@ -82,7 +125,6 @@ void ccRingBufferTh::OpenBuffer(void* adrs, unsigned int bsize, unsigned int bnu
         buffMine = 1;
         buffAdrs = (char*)ccMemalign(0x80, buffSize);
     }
-
     blockInfo = (BlockInfo*)ccMemalign(0x80, bnum * sizeof(BlockInfo));
     exitWrite = 0;
     ResetBuffer();
@@ -95,7 +137,6 @@ void ccRingBufferTh::CloseBuffer()
         DeleteSema(wsema);
         wsema = -1;
     }
-
     if (rsema != -1) {
         DeleteSema(rsema);
         rsema = -1;
@@ -112,6 +153,7 @@ void ccRingBufferTh::CloseBuffer()
     rbend = 0;
     blockNum = 0;
 #endif
+
     if (buffMine && buffAdrs) {
         ccFree(buffAdrs);
     }
@@ -125,19 +167,19 @@ void ccRingBufferTh::ResetBuffer()
 {
     unsigned int i;
 
-    rbyte = 0;
-    wbyte = 0;
-    wbend = 0;
-    wbptr = 0;
-    rbend = 0;
-    rbptr = 0;
+    wbyte = rbyte = 0;
+
+    wbptr = wbend = 0;
+
+    rbptr = rbend = 0;
+
     wblock = blockInfo;
     rblock = blockInfo;
     if (blockInfo) {
         for (i = 0; i < blockNum; i++) {
             blockInfo[i].size = 0;
             blockInfo[i].adrs = buffAdrs + blockSize * i;
-            blockInfo[i].state = 0;
+            blockInfo[i].state = BlockEmpty;
         }
     }
 }
@@ -147,6 +189,13 @@ int ccRingBufferTh::CheckCancelWriteBlock()
     return exitWrite;
 }
 
+static inline void SetBlockAddress(char** output, char* const& address)
+{
+    if (output) {
+        *output = address;
+    }
+}
+
 void ccRingBufferTh::EndWriteBlock()
 {
     int f;
@@ -154,63 +203,63 @@ void ccRingBufferTh::EndWriteBlock()
     f = DIntr();
     if (wbend) {
         wblock->size = wbptr - wblock->adrs;
-        wblock->state = 2;
+        wblock->state = BlockEndOfStream;
         wbyte += wblock->size;
-        wblock = wblock + 1 < blockInfo + blockNum ? wblock + 1 : blockInfo;
+
+
+        AdvanceBlock(wblock, this);
         wbptr = 0;
         wbend = 0;
     }
-
     exitWrite = 0;
-    if (f) {
-        EIntr();
-    }
+    RestoreInterrupts(f);
 }
 
 unsigned int ccRingBufferTh::CheckWriteBlock(char** wadrs)
 {
     int f;
     unsigned int wsize;
-
     f = DIntr();
+
+
+
     if (wbend) {
+
         wsize = wbend - wbptr;
         if (wsize) {
             goto end;
         }
-
         wblock->size = wbptr - wblock->adrs;
-        wblock->state = 1;
+        wblock->state = BlockFull;
         wbyte += wblock->size;
-        wblock = wblock + 1 < blockInfo + blockNum ? wblock + 1 : blockInfo;
+
+        AdvanceBlock(wblock, this);
         wbend = 0;
     }
+    RestoreInterrupts(f);
 
-    if (f) {
-        EIntr();
-    }
 
-    while (wblock->state) {
+
+
+
+    while (wblock->state != BlockEmpty) {
+
         ccBreathThread(1);
     }
 
+
     f = DIntr();
+
     wbptr = wblock->adrs;
     wbend = wblock->adrs + blockSize;
     wsize = blockSize;
 end:
-    if (f) {
-        EIntr();
-    }
+    RestoreInterrupts(f);
 
-    if (wadrs) {
-        *wadrs = wbptr;
-    }
-
-    if (wblock->state) {
+    SetBlockAddress(wadrs, wbptr);
+    if (wblock->state != BlockEmpty) {
         ccHalt();
     }
-
     return wsize;
 }
 
@@ -222,108 +271,116 @@ void ccRingBufferTh::SetWriteBlock(unsigned int wsize)
 void ccRingBufferTh::CancelReadBlock()
 {
     int f;
-
 #ifdef PC_PORT
     if (!rblock || !blockInfo || !blockNum) {
         return;
     }
 #endif
     f = DIntr();
-    while (rblock && rblock->state != 2) {
-        if (rblock->state == 0) {
-            exitWrite = 1;
-            if (f) {
-                EIntr();
-            }
 
-            while (rblock && rblock->state == 0) {
+
+    while (rblock && rblock->state != BlockEndOfStream) {
+
+
+        if (rblock->state == BlockEmpty) {
+
+            exitWrite = 1;
+
+            RestoreInterrupts(f);
+
+
+
+
+            while (rblock && rblock->state == BlockEmpty) {
+
                 ccBreathThread(1);
             }
-
             f = DIntr();
         }
         else {
+
+
             rblock->size = 0;
-            rblock->state = 0;
-            rblock = rblock + 1 < blockInfo + blockNum ? rblock + 1 : blockInfo;
+            rblock->state = BlockEmpty;
+
+
+            AdvanceBlock(rblock, this);
         }
     }
-
-    if (f) {
-        EIntr();
-    }
+    RestoreInterrupts(f);
 }
 
 void ccRingBufferTh::EndReadBlock()
 {
     int f;
-
 #ifdef PC_PORT
     if (!rblock || !blockInfo || !blockNum) {
         return;
     }
 #endif
+
     f = DIntr();
     if (rbend) {
         if (!buffType) {
             rbyte += rblock->size;
             rblock->size = 0;
-            rblock->state = 0;
+            rblock->state = BlockEmpty;
         }
 
-        rblock = rblock + 1 < blockInfo + blockNum ? rblock + 1 : blockInfo;
+        AdvanceBlock(rblock, this);
         rbptr = 0;
         rbend = 0;
     }
-
-    if (f) {
-        EIntr();
-    }
+    RestoreInterrupts(f);
 }
 
 unsigned int ccRingBufferTh::CheckReadBlock(char** radrs)
 {
     int f;
     unsigned int rsize;
-
     f = DIntr();
+
+
+
     if (rbend) {
+
         rsize = rbend - rbptr;
-        if (rsize || rblock->state == 2) {
+        if (rsize) {
             goto end;
         }
-
+        if (rblock->state == BlockEndOfStream) {
+            goto end;
+        }
         if (!buffType) {
             rbyte += rblock->size;
             rblock->size = 0;
-            rblock->state = 0;
+            rblock->state = BlockEmpty;
         }
 
-        rblock = rblock + 1 < blockInfo + blockNum ? rblock + 1 : blockInfo;
+        AdvanceBlock(rblock, this);
         rbend = 0;
     }
+    RestoreInterrupts(f);
 
-    if (f) {
-        EIntr();
-    }
 
-    while (!rblock->state) {
+
+
+    while (rblock->state == BlockEmpty) {
+
         ccBreathThread(1);
     }
 
+
     f = DIntr();
+
+
     rbptr = rblock->adrs;
     rbend = rblock->adrs + blockSize;
     rsize = rblock->size;
 end:
-    if (f) {
-        EIntr();
-    }
+    RestoreInterrupts(f);
 
-    if (radrs) {
-        *radrs = rbptr;
-    }
-
+    SetBlockAddress(radrs, rbptr);
     return rsize;
 }
 
@@ -337,14 +394,12 @@ void* ccRingBufferTh::GetReadPointer()
     if (buffType) {
         return rbptr;
     }
-
     return 0;
 }
 
 void ccRingBufferTh::SetReadPointer(void* adrs)
 {
     unsigned int cnt;
-
 #ifdef PC_PORT
     if (!blockInfo || !blockSize || !blockNum || !buffAdrs || (char*)adrs < buffAdrs) {
         return;
@@ -353,10 +408,12 @@ void ccRingBufferTh::SetReadPointer(void* adrs)
     if (cnt >= blockNum) {
         cnt = blockNum - 1;
     }
-#else
-    cnt = ((char*)adrs - buffAdrs) / blockSize;
-#endif
     rblock = &blockInfo[cnt];
+#else
+
+    cnt = (char*)adrs - buffAdrs;
+    rblock = &blockInfo[cnt / blockSize];
+#endif
     rbptr = (char*)adrs;
     rbend = rblock->adrs + blockSize;
 }
@@ -364,55 +421,63 @@ void ccRingBufferTh::SetReadPointer(void* adrs)
 unsigned char ccRingBufferTh::ReadU8()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
+
         return *((unsigned char*&)rbptr)++;
     }
-
     return 0;
 }
 
 unsigned short ccRingBufferTh::ReadU16()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
+
         return *((unsigned short*&)rbptr)++;
     }
-
     return 0;
 }
 
 signed short ccRingBufferTh::ReadS16()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
+
         return *((signed short*&)rbptr)++;
     }
-
     return 0;
 }
 
 unsigned int ccRingBufferTh::ReadU32()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
+
         return *((unsigned int*&)rbptr)++;
     }
-
     return 0;
 }
 
 int ccRingBufferTh::ReadS32()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
+
         return *((int*&)rbptr)++;
     }
-
     return 0;
 }
 
 float ccRingBufferTh::ReadFloat()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
+
         return *((float*&)rbptr)++;
     }
-
     return 0.0f;
+}
+
+template <class T> static inline void CopyBlockValue(void*& data, char*& source, unsigned int present = 1)
+{
+    if (present) {
+        *static_cast<T*>(data) = *reinterpret_cast<T*&>(source)++;
+        data = static_cast<T*>(data) + 1;
+    }
 }
 
 void ccRingBufferTh::ReadStruct(void* data, unsigned int size)
@@ -420,32 +485,19 @@ void ccRingBufferTh::ReadStruct(void* data, unsigned int size)
     unsigned int rsize;
     unsigned int size1;
     unsigned int i;
-
     while (size) {
-        if (rbptr >= rbend) {
-            rsize = CheckReadBlock(0);
-            if (size > rsize) {
-                continue;
-            }
-        }
+        if (rbptr < rbend || size <= (rsize = CheckReadBlock(0))) {
 
-        size1 = rbend - rbptr;
-        size1 = size1 < size ? size1 : size;
-        size -= size1;
-        if (size1) {
-            for (i = 0; i < size1 / 4; i++) {
-                *(unsigned int*)data = *((unsigned int*&)rbptr)++;
-                data = (char*)data + 4;
-            }
 
-            if ((size1 >> 1) & 1) {
-                *(unsigned short*)data = *((unsigned short*&)rbptr)++;
-                data = (char*)data + 2;
-            }
-
-            if (size1 & 1) {
-                *(unsigned char*)data = *((unsigned char*&)rbptr)++;
-                data = (char*)data + 1;
+            size1 = rbend - rbptr;
+            size1 = size1 < size ? size1 : size;
+            size -= size1;
+            if (size1) {
+                for (i = 0; i < size1 / 4; i++) {
+                    CopyBlockValue<unsigned int>(data, rbptr);
+                }
+                CopyBlockValue<unsigned short>(data, rbptr, (size1 >> 1) & 1);
+                CopyBlockValue<unsigned char>(data, rbptr, size1 & 1);
             }
         }
     }
@@ -454,6 +506,7 @@ void ccRingBufferTh::ReadStruct(void* data, unsigned int size)
 void ccRingBufferTh::ReadPadding(int val)
 {
     if (val) {
+
         rbptr = (char*)(((upointer)rbptr + (val - 1)) & ~(val - 1));
     }
 }

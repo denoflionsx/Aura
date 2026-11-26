@@ -13,11 +13,11 @@ typedef struct GlobalDestructorChain {
 
 typedef struct CatchInfo {
     void* object;
-    const char* type;
-    ObjectCallback destructor;
+    void* type;
+    void* destructor;
     void* adjusted;
-    void* pointerValue;
-    char* action;
+    int pointerValue;
+    void* action;
 } CatchInfo; /* size 0x18 */
 
 #ifdef __cplusplus
@@ -30,15 +30,18 @@ void* __register_global_object(void* object, ConstructorDestructor destructor, G
 char __throw_catch_compare(const char* throwtype, const char* catchtype, slong* offset_result);
 void __throw(char* throwtype, void* location, void* dtor);
 void __end__catch(CatchInfo* info);
-void abort(void);
 
 #ifdef __cplusplus
 }
 
 namespace std {
 typedef void (*terminate_handler)();
+typedef void (*unexpected_handler)();
 
+terminate_handler set_terminate(terminate_handler) throw();
 void terminate();
+unexpected_handler set_unexpected(unexpected_handler) throw();
+void unexpected();
 }
 #endif
 

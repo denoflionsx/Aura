@@ -89,12 +89,12 @@ public:
     static ccBoss02* THIS;
 
     ccBoss02();
-    virtual ~ccBoss02();
-    virtual void Move();
     virtual void Action();
-    virtual void Main();
-    virtual void Affect();
     virtual void Think();
+    virtual void Move();
+    virtual void Affect();
+    virtual void Main();
+    virtual ~ccBoss02();
     void ResetData();
     void ActionDecision();
     void ActionEnd();
@@ -163,9 +163,9 @@ public:
     ccBoss02Slave();
     void SetMonster(int);
     void EnemyAttackStream(int);
-    virtual ~ccBoss02Slave();
-    void SetStartPosition();
     virtual void Think();
+    void SetStartPosition();
+    virtual ~ccBoss02Slave();
     void EnemyBurst();
     void GetPosRot(float (*)[4], float (*)[4]);
     void GetMasterTarget();

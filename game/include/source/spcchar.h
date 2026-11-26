@@ -177,4 +177,11 @@ extern ccSPC ccSpcManager;
 ccSpcParam* ccGetCharParam(int i);
 void expulsionSpc(int listNum);
 
+inline void EnableLivingBodyHit(ccSpcChar* character)
+{
+    if (!character->condition.dead) {
+        character->bodyHit.HitEnable();
+    }
+}
+
 #endif

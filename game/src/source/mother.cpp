@@ -1,10 +1,22 @@
-#include "mwUtils_PS2.h"
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 1014 after 22
+#pragma name_counter 1489 after 238
+#pragma name_counter 1784 after 499
+#pragma name_counter 1820 after 533
+#pragma name_counter 1861 after 560
+#pragma name_counter 1925 after 599
+#pragma name_counter 1985 after 638
+#pragma name_counter 2032 after 668
+#pragma name_counter 2410 after 985
 #include "source/namemsg.h"
 #include "source/calc.h"
 #include "source/dtmenu.h"
 #include "source/effect.h"
 #include "source/particle.h"
 #include "source/demo.h"
+
+#include "mwUtils_PS2.h"
 
 // Not gp-relative in retail
 int volumeNum __attribute__((section(".rodata"))) __attribute__((aligned(8))) = 1;
@@ -38,6 +50,7 @@ int volumeNum __attribute__((section(".rodata"))) __attribute__((aligned(8))) = 
 #include "system/syslayer.h"
 #include "system/system.h"
 #include "system/thread.h"
+#include "system/thread_cleanup.h"
 
 // The LCF's table: main's address, then the overlays'
 extern void* _overlay_group_addresses[];
@@ -129,22 +142,26 @@ void ccGame::Init()
     request[1] = 0;
     request[2] = 0;
     request[3] = 0;
+
     setupMode = 0;
+
     gameCnt[0] = 0;
     gameCnt[1] = 0;
     gameCnt[2] = 0;
     gameCntTotal = 0;
     gameCntStop = 0;
+
     areaLevel = 0;
     pauseFlag = 0;
+
     enableReset = 0;
+
     InitScene();
 }
 
 void ccGame::ChangeRequest(int num, int sf)
 {
     int i;
-
     for (i = 0; i < 4; i++) {
         if (request[i] == 0) {
             request[i] = num;
@@ -156,17 +173,22 @@ void ccGame::ChangeRequest(int num, int sf)
         InitScene();
     }
 
+
     ccSnd->gameInterrupt();
+
+
     gameCnt[0] = 0;
     if (CheckSceneReplace()) {
         gameCnt[1] = 0;
     }
-
     if (areaPrev == 0 || areaPrev == -1) {
         gameCnt[2] = 0;
     }
 
+
     ccDisableThEvent();
+
+
     if (sf == 7) {
         FlipOff(this);
     }
@@ -188,6 +210,7 @@ void ccGame::InitScene()
     dungeonPrev = -1;
     floorPrev = -1;
     blockPrev = -1;
+
     inBattle = 0;
     inBattleCnt = 0;
     inBattleDist = 2200.0f;
@@ -195,6 +218,10 @@ void ccGame::InitScene()
 
 void ccGame::ChangeScene(int a, int t, int fd, int d, int f, int b)
 {
+
+
+
+
     int town2server[8] = { 0, 1, 2, 3, 4, 0, 1, 2 };
 
     townPrev = town;
@@ -228,14 +255,17 @@ void ccGame::ChangeScene(int a, int t, int fd, int d, int f, int b)
         block = b;
     }
 
+
     areaPrev = area;
     if (a >= -1) {
         area = a;
     }
 
+
     inBattle = 0;
     inBattleCnt = 0;
     inBattleDist = 2200.0f;
+
     ChangeRequest(6, 7);
 }
 
@@ -265,66 +295,55 @@ static inline void FadeScreen(int& fn, int t, int c0, int c1)
 
 int ccGame::CheckSceneReplace()
 {
+
     if (CompArea() == 0) {
         return 1;
     }
-
     if (CompTown() == 0) {
         return 1;
     }
-
     if (CompField() == 0) {
         return 1;
     }
-
     if (CompDungeon() == 0) {
         return 1;
     }
-
     return 0;
 }
 
 int ccGame::CompArea()
 {
     int ret = 0;
-
     if (area == areaPrev) {
         ret = 1;
     }
-
     return ret;
 }
 
 int ccGame::CompTown()
 {
     int ret = 0;
-
     if (town == townPrev) {
         ret = 1;
     }
-
     return ret;
 }
 
 int ccGame::CompField()
 {
     int ret = 0;
-
     if (field == fieldPrev) {
         ret = 1;
     }
-
     return ret;
 }
 
 int ccGame::CompDungeon()
 {
     int ret = 0;
-
     if (dungeon == dungeonPrev) {
         ret = 1;
     }
-
     return ret;
 }
 
@@ -336,7 +355,6 @@ void ccGame::SetInBattle(int n)
             if (inBattle == 1 && n == 0) {
                 n = 2;
             }
-
             inBattle = n;
         }
     }
@@ -352,6 +370,7 @@ void ccResetPlayTime()
         game->gameCnt[1] = 0;
         game->gameCnt[2] = 0;
         game->gameCntTotal = 0;
+
         saveData->playTime = 0;
     }
 }
@@ -392,9 +411,15 @@ void ccAddPlayTime()
 
 static void ccThMotherDelete(void* data)
 {
+
+
     delete game;
+
+
     delete saveData;
     delete saveSys;
+
+
     delete eventMng;
 }
 
@@ -415,43 +440,97 @@ void ccThMother(void* data)
     ccTscb* evTscb;
     int fn;
     ccFont* fb;
-
     tsm = (ccTscb*)data;
     tsm->name = "MOTHER";
     tsm->mask |= 3;
-    tsm->func = ccThMotherDelete;
-    tsm->tmng = 0;
+    SetDeleteFunc(tsm, ccThMotherDelete, 0);
+
+
     ccSetFileListCmn();
     ccLoadResourceFL();
+
+
     fontSetup();
+
+
     ccStartThread(ccSoundMain, 0x70, 0x1000);
     tsm->Breath(1);
+
     ccSndSysWait();
+
+
     ccSetFileListGcmn();
     ccLoadResourceFL();
+
+
     game = new ccGame;
+
+
     saveSys = new ccSaveSys;
     saveData = new ccSaveData;
+
+
     eventMng = new ccEvent;
     evTscb = ccStartThread(ccThEvent, 0x20, 0x1000);
     tsm->Breath(1);
 restart:
+
+
+
+
+
+
+
+
+
+
+
     ccAllSoundOff();
+
+
+
+
+
+
     SetStatus(0, game);
     FlipOn(game);
     ccDeleteAllThread();
     ccSys->SetClearColor(0);
     cc3d->Reset();
     tsm->Breath(2);
+
+
+
+
+
+
     font = fontDef;
     font->SetAlpha(0x80);
+
+
     scFadeDef->Init();
+
     ccSys->SetFrameRate(1);
+
+
     ccSetFileListGcmn();
     ccFileExistCheck(0);
+
+
+
+
+
     game->Init();
     saveData->Init(1);
     eventMng->Init();
+
+
+
+
+
+
+
+
     ccStartEvent(1, 0);
 #ifdef PC_PORT
     if (PC_QuickStart()) { // --quick-start: a save straight into The World
@@ -466,66 +545,102 @@ restart:
 #endif
         game->ChangeRequest(2, 7);
     while (1) {
+
+
+
+
         switch (PopRequest(game)) {
         case 1:
             goto restart;
         case 2:
+
             ccSetupDemo();
+
+
+
             break;
         case 3:
+
             ccSetupDesktop();
+
+
+
             break;
         case 4:
+
             ccSetupToppage();
+
+
+
             break;
         case 5:
+
             ccSetupNewGame();
             break;
         case 6:
+
             ccSetupGameCtrl();
+
+
+
             break;
         case 0x1000:
+
             FlipOn(game);
             ccDeleteAllThread();
+
+
+
+
+
             break;
         default:
-            if (eventMng->enablePhase >= 4 && !game->pauseFlag && PadConnected(&ccSys->pad[0]) == 0) {
-                FlipOff(game);
-                evTscb->mask &= ~2;
-                ccSleepThread(evTscb);
 
-#pragma stale_hascall(0, 0, 0, 0, 1, 1, 1)
-                fn = game->fade->EntryFade(1, 0, 0x58000000, 0.0f, 0.0f, 512.0f, 384.0f);
-                while (1) {
-                    game->fade->SendPacket();
-                    fb = font;
-                    font = fontSys;
-                    font->SetType(1);
-                    font->SetAlpha(0x80);
-                    font->SetLocate(16.0f, 10.0f);
-                    font->SetColor(20);
-                    font->MakePacketStr((char*)"P A U S E", 0);
-                    font->SetType(0);
-                    if (PadConnected(&ccSys->pad[0])) {
-                        font->SetLocate(18.0f, 16.0f);
-                        font->MakePacketStr((char*)"START button: Retun to game", 0);
-                        font->SetColor(7);
-                        if (ccSys->pad[0].push & 0x800) {
-                            break;
+            if (eventMng->enablePhase >= 4) {
+#pragma stale_hascall(0, 0, 0, 0, 0, 0, 0, 1, 1, 1)
+                if (!game->pauseFlag) {
+                    if (PadConnected(&ccSys->pad[0]) == 0) {
+                        FlipOff(game);
+                        evTscb->mask &= ~2;
+                        ccSleepThread(evTscb);
+                        fn = game->fade->EntryFade(1, 0, 0x58000000, 0.0f, 0.0f, 512.0f, 384.0f);
+                        while (1) {
+                            game->fade->SendPacket();
+                            fb = font;
+                            font = fontSys;
+                            font->SetType(1);
+                            font->SetAlpha(0x80);
+                            font->SetLocate(16.0f, 10.0f);
+                            font->SetColor(20);
+                            font->MakePacketStr((char*)"P A U S E", 0);
+                            font->SetType(0);
+                            if (PadConnected(&ccSys->pad[0])) {
+                                font->SetLocate(18.0f, 16.0f);
+                                font->MakePacketStr((char*)"START button: Retun to game", 0);
+                                font->SetColor(7);
+                                if (ccSys->pad[0].push & SCE_PADstart) {
+                                    break;
+                                }
+                            }
+                            font = fb;
+                            tsm->Breath(1);
                         }
+                        game->fade->DeleteFade(fn);
+                        WakeFlipOn(game);
+                        ccWakeThread(evTscb);
+                        evTscb->mask |= 2;
                     }
-
-                    font = fb;
-                    tsm->Breath(1);
                 }
-
-                game->fade->DeleteFade(fn);
-                WakeFlipOn(game);
-                ccWakeThread(evTscb);
-                evTscb->mask |= 2;
             }
             break;
         }
+
+
+
+
+
+
+
 
         tsm->Breath(1);
     }
@@ -541,7 +656,6 @@ int ccLoadOverlay(int num, char* fn)
     int i;
     ccTscb* tsm;
     int ret;
-
     i = 0; // UNUSED: for DWARF
 #ifdef PC_PORT
     PC_OverlayLoaded(num, fn);
@@ -555,7 +669,6 @@ int ccLoadOverlay(int num, char* fn)
     while (tsm->param[2]) {
         ccBreathThread(1);
     }
-
     ret = tsm->GetParamValue(3);
     ccDeleteThread(tsm);
     return ret;
@@ -566,14 +679,13 @@ static void ccThLoadOverlay(ccTscb* tsm)
     int num;
     char* fn;
     int ret;
-
     num = tsm->param[0] - 1;
     fn = (char*)tsm->GetParamValue(1);
+
     tsm->name = "Overlay";
     tsm->mask |= 4;
     while (!(ret = mwLoadOverlay(fn, overlay_tbl[num]))) {
     }
-
     tsm->param[3] = ret;
     tsm->param[2] = 0;
     while (1) {
@@ -583,8 +695,12 @@ static void ccThLoadOverlay(ccTscb* tsm)
 
 static void ccSetupDemo()
 {
+
     ccAllSoundOff();
+
+
     game->enableReset = 0;
+
     SetStatus(1, game);
     FlipOn(game);
     ccDeleteAllThread();
@@ -593,23 +709,45 @@ static void ccSetupDemo()
     ccBreathThread(2);
     rpc3called = 0;
     rpc4called = 0;
+
+
     font = fontDef;
     font->SetAlpha(0x80);
+
+
     scFadeDef->Init();
+
     ccSys->SetFrameRate(1);
+
     ccSndSQLoad(7);
     ccLoadOverlay(1, "cdrom0:\\DATA\\DEMO.PRG");
+
+
     saveData->NewGame(1);
+
+
     ccSetFileListDemo();
     ccLoadResourceFL();
+
+
+
+
+
+
     ccStartThread(ccThDemo, 0x21, 0x1000);
     ccStartThread(ccThDtMenu, 0x21, 0x1000);
+
     ccSndBgmCtrl();
 }
 
 static void ccSetupDesktop()
 {
+
+
+
+
     game->enableReset = 0;
+
     SetStatus(2, game);
     FlipOn(game);
     ccDeleteAllThread();
@@ -618,43 +756,80 @@ static void ccSetupDesktop()
     ccBreathThread(2);
     rpc3called = 0;
     rpc4called = 0;
+
+
     font = fontDef;
     font->SetAlpha(0x80);
+
+
     scFadeDef->Init();
+
+
     ccStartThEvent();
+
     ccEnableThEvent(0);
     if (game->request[0]) {
         return;
     }
 
+
     ccLoadOverlay(1, "cdrom0:\\DATA\\DESKTOP.PRG");
+
+
     ccSetFileListDesktop();
+
+
     ccFileExistCheck(0);
+
+
+
+
+
+
     ccAllSoundOff();
+
+
     ccEnableThEvent(2);
     if (game->request[0]) {
         return;
     }
 
+
     ccSndChangeData(&Wave[saveData->dtBgm], -1);
+
+
     ccLoadResourceFL();
+
+
     ccSys->SetFrameRate(1);
+
+
     SetEnableReset(1, game);
+
+
     ccStartThread(ccThDtMenu, 0x21, 0x1000);
     ccStartThread(ccThDesktop, 0x21, 0x4000);
+
+
     ccEnableThEvent(4);
     if (game->request[0]) {
         return;
     }
 
     scFadeDef->Init();
+
     SetGameStart(1, ccSnd);
     ccSndBgmCtrl();
 }
 
 static void ccSetupToppage()
 {
+
+
+
+
     game->enableReset = 0;
+
     SetStatus(3, game);
     FlipOn(game);
     ccDeleteAllThread();
@@ -663,86 +838,149 @@ static void ccSetupToppage()
     ccBreathThread(2);
     rpc3called = 0;
     rpc4called = 0;
+
+
     font = fontDef;
     font->SetAlpha(0x80);
+
+
     scFadeDef->Init();
+
+
     ccStartThEvent();
+
     ccEnableThEvent(0);
     if (game->request[0]) {
         return;
     }
 
+
     ccLoadOverlay(1, "cdrom0:\\DATA\\TOPPAGE.PRG");
+
+
     ccSetFileListToppage();
+
+
     ccFileExistCheck(0);
+
+
+
+
+
+
     ccEnableThEvent(2);
     if (game->request[0]) {
         return;
     }
 
     ccAllSoundOff();
+
+
     ccSndSQLoad(0);
+
+
+
     ccLoadResourceFL();
+
+
+
     ccSys->SetFrameRate(1);
+
+
     SetEnableReset(1, game);
+
+
     ccStartThread(ccThDtMenu, 0x21, 0x1000);
     ccStartThread(ccThToppage, 0x21, 0x800);
+
+
     ccEnableThEvent(4);
     if (game->request[0]) {
         return;
     }
 
     scFadeDef->Init();
+
+
     SetGameStart(1, ccSnd);
     ccSndBgmCtrl();
 }
 
 static void ccSetupNewGame()
 {
+
     ccAllSoundOff();
+
     SetStatus(4, game);
     FlipOn(game);
     ccDeleteAllThread();
     ccSys->SetClearColor(0);
     cc3d->Reset();
+
     ccBreathThread(2);
     rpc3called = 0;
     rpc4called = 0;
+
+
     font = fontDef;
     font->SetAlpha(0x80);
+
+
     scFadeDef->Init();
+
     ccLoadOverlay(1, "cdrom0:\\DATA\\GCMN.PRG");
+
+
+
+
+
+
+
+
     ccSys->SetFrameRate(2);
+
+
     saveData->InitSpcParam();
     if (saveData->newGameFlag != 1) {
         saveData->newGameFlag = 1;
     }
-
     saveData->SetSpcBaseMsg();
+
+
     worldman->Init();
+
+
     ccSpcManager.Initialise();
+
+
     ccPartyManager.InitParty();
+
+
     cameraInit(0);
 }
 
 static void ccSetupGameCtrl()
 {
     ccTscb* tscb;
-    int fn;
-    int area;
+    int fn, area;
     EVENTAREA_INFO* info;
-
     if (game->CheckSceneReplace()) {
         ccSoundFadeOut();
     }
 
+
     game->enableReset = 0;
+
+
     ccStoreSpcCondition();
+
+
     FadeScreen(fn, 10, 0, 0x80000000);
     while (game->fade->CheckFade(fn)) {
         game->fade->SendPacket();
         ccBreathThread(1);
     }
+
 
     if (game->CheckSceneReplace()) {
         ccAllSoundOff();
@@ -755,6 +993,7 @@ static void ccSetupGameCtrl()
     FlipOn(game);
     ccDeleteAllThread();
     ccSys->SetClearColor(0);
+
     game->fade->SendPacket();
     ccBreathThread(1);
     game->fade->SendPacket();
@@ -762,32 +1001,50 @@ static void ccSetupGameCtrl()
     ClearBattle(game);
     rpc3called = 0;
     rpc4called = 0;
+
+
     font = fontDef;
     font->SetAlpha(0x80);
+
+
     scFadeDef->Init();
+
     ccInitRand();
+
+
     ccStartThEvent();
+
+
     worldman->SetEventData();
+
+
     ccEnableThEvent(0);
     if (game->request[0]) {
         return;
     }
 
+
     area = game->area;
     switch (area) {
     case 0:
         if (game->CheckSceneReplace()) {
+
             if (game->areaPrev) {
                 saveData->SetSpcItemTown();
             }
 
             saveData->SetTradeItemTown();
         }
-
         ccSetFileListTown();
         break;
     case 1:
         if (game->CheckSceneReplace() && !game->areaPrev) {
+
+
+
+
+
+
             saveData->SetTradeItemTown();
         }
 
@@ -796,6 +1053,12 @@ static void ccSetupGameCtrl()
         break;
     case 2:
         if (game->CheckSceneReplace() && !game->areaPrev) {
+
+
+
+
+
+
             saveData->SetTradeItemTown();
         }
 
@@ -804,30 +1067,53 @@ static void ccSetupGameCtrl()
         break;
     }
 
+
     ccFileExistCheck(0);
+
+
     ccEnableThEvent(2);
     if (game->request[0]) {
         return;
     }
 
+
+
     switch (area) {
     case 0:
+
+
+
+
         if (game->CheckSceneReplace()) {
             ccSndSQLoad(2);
         }
         break;
     case 1:
+
+
+
+
+
         if (game->CheckSceneReplace()) {
+
             info = worldman->GetEventAreaInfo(game->GetField());
+
             if (game->field && info->model == 1) {
+
                 ccSndSQLoad(5);
             }
             else {
                 ccSndSQLoad(3);
             }
         }
+
         break;
     case 2:
+
+
+
+
+
         if (game->CheckSceneReplace()) {
             ccSndSQLoad(4);
         }
@@ -837,64 +1123,92 @@ static void ccSetupGameCtrl()
         break;
     }
 
+
     if (game->setupMode) {
+
+
         tscb = ccStartThread(ccThExecuteStream, 0x41, 0x1000);
         tscb->param[0] = 0x6B;
         ccBreathThread(1);
         while (!strPtr) {
             ccBreathThread(1);
         }
-
         while (1) {
-            if (!strPtr || strPtr->CheckPause()) {
+            if (!strPtr) {
                 break;
             }
-
+            if (strPtr->CheckPause()) {
+                break;
+            }
             ccBreathThread(1);
         }
     }
 
     ccLoadResourceFL();
-    if (game->setupMode && strPtr) {
-        strPtr->ResetPause();
-        while (tscb->param[0] != -1) {
-            ccBreathThread(1);
-        }
 
-        ccDeleteThread(tscb);
+
+    if (game->setupMode) {
+        if (strPtr) {
+            strPtr->ResetPause();
+            while (tscb->param[0] != -1) {
+                ccBreathThread(1);
+            }
+            ccDeleteThread(tscb);
+        }
     }
 
+
+
     SetEnableReset(1, game);
+
     initHitCheck();
+
+
     ccStartThread(ccThGameCtrl, 0x21, 0x800);
     ccStartThread(ccThMenu, 0x22, 0x2000);
     ccBreathThread(1);
+
+
     ccStartThread(ccThEntryCtrl, 0x40, 0x1000);
+
+
     ccStartThread(ccThFieldDisp, 0x60, 0x1000);
+
     ccStartThread(ccThCamera, 0x28, 0x800);
     ccStartThread(ccThSpc, 0x30, 0x800);
+
+
     if (area) {
         ccStartThread(ccThSkill, 0x52, 0x1000);
     }
-
     ccStartThread(ccThEffect, 0x50, 0x1000);
+
     ccStartThread(ccThParticle, 0x62, 0x800)->param[0] = 0;
+
+
     worldman->GO(area);
     ccGetStartPositions(1, 2, 3);
+
+
     rebootSpcManager();
+
+
+
+
     ccEnableThEvent(4);
     if (game->request[0]) {
         return;
     }
 
     SetGameStart(1, ccSnd);
+
     game->fade->ContinueFade(fn, 10, 0);
     while (game->fade->CheckFade(fn)) {
         game->fade->SendPacket();
         ccBreathThread(1);
     }
-
     game->fade->DeleteFade(fn);
+
     game->setupMode = 0;
     scFadeDef->Init();
     ccSndBgmCtrl();
@@ -909,7 +1223,6 @@ void ccThExecuteStream(ccTscb* tscb)
     else {
         ccRequestLoadStream(tscb->param[0]);
     }
-
     tscb->param[0] = -1;
     while (1) {
         tscb->Breath(1);
@@ -941,18 +1254,17 @@ void ccSetFileListCmn()
 
 void ccSetFileListGcmn()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
+    ccSetFileListCmn();
     ccAddFileList(gcmnFileList);
+
+
     ccAddFileListOne(&strcmnFileList);
 }
 
 void ccSetFileListTown()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
+
     ccRegisterEventMng(0);
     ccAddRequestFileListEntry();
     ccAddRequestFileListSpc();
@@ -963,22 +1275,20 @@ void ccSetFileListTown()
 
 void ccSetFileListTownDel()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
+
     ccRegisterEventMng(1);
     ccAddRequestFileListEntry();
+
+
     worldman->RequestCCS(0);
     ccAddFileListOne(&happyakuyujunFileList);
 }
 
 void ccSetFileListField()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
+
     ccRegisterEventMng(0);
     ccAddRequestFileListEntry();
     ccAddRequestFileListSpc();
@@ -988,22 +1298,19 @@ void ccSetFileListField()
 
 void ccSetFileListFieldDel()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
+
     ccRegisterEventMng(1);
     ccAddRequestFileListEntry();
+
     worldman->RequestCCS(1);
     ccAddFileListOne(&datadrainFileList);
 }
 
 void ccSetFileListDungeon()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
+
     ccRegisterEventMng(0);
     ccAddRequestFileListEntry();
     ccAddRequestFileListSpc();
@@ -1013,31 +1320,24 @@ void ccSetFileListDungeon()
 
 void ccSetFileListDungeonDel()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
+
     ccRegisterEventMng(1);
     ccAddRequestFileListEntry();
+
     worldman->RequestCCS(2);
     ccAddFileListOne(&datadrainFileList);
 }
 
 static void ccSetFileListDemo()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
     ccAddRequestFileListDemo();
 }
 
 static void ccSetFileListDesktop()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
     ccAddRequestFileListDesktop();
     ccAddFileListOne(&strcmnFileList);
     ccAddFileListOne(&datadrainFileList);
@@ -1046,9 +1346,6 @@ static void ccSetFileListDesktop()
 
 static void ccSetFileListToppage()
 {
-    ccInitFileList();
-    ccAddFileList(cmnFileList);
-    ccAddFileList(gcmnFileList);
-    ccAddFileListOne(&strcmnFileList);
+    ccSetFileListGcmn();
     ccAddRequestFileListToppage();
 }

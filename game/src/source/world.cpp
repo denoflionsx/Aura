@@ -1,9 +1,47 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 969 after 97
+#pragma name_counter 1059 after 185
+#pragma name_counter 1155 after 279
+#pragma name_counter 1251 after 373
+#pragma name_counter 1349 after 469
+#pragma name_counter 1386 after 504
+#pragma name_counter 1518 after 634
+#pragma name_counter 1756 after 870
+#pragma name_counter 1806 after 918
+#pragma name_counter 2068 after 1178
+#pragma name_counter 2241 after 1348
+#pragma name_counter 2619 after 1654
+#pragma name_counter 2683 after 1707
+#pragma name_counter 2774 after 1788
+#pragma name_counter 3072 after 2056
+#pragma name_counter 3476 after 2392
+#pragma name_counter 900097 after 2404
+#pragma name_counter 3488 after 2411
+#pragma name_counter 4114 after 2887
+#pragma name_counter 900104 after 2946
+#pragma name_counter 4173 after 2968
+#pragma name_counter 4499 after 3240
+#pragma name_counter 900126 after 3260
+#pragma name_counter 4519 after 3268
+#pragma name_counter 4727 after 3447
+#pragma name_counter 4829 after 3548
+#pragma name_counter 4930 after 3643
+#pragma name_counter 900134 after 3681
+#pragma name_counter 4968 after 3689
+#pragma name_counter 5134 after 3821
+#pragma name_counter 5158 after 3844
+#pragma name_counter 5327 after 3999
+#pragma name_counter 5460 after 4121
+#pragma name_counter 5612 after 4252
+#pragma name_counter 5639 after 4269
+#pragma name_counter 5810 after 4390
+#pragma name_counter 5941 after 4512
 #include "portability.h"
 #include "source/calc.h"
 #include "source/entctrl.h"
 #include "source/field.h"
 #include "source/fieldmesh.h"
-#include "source/fobject.h"
 #include "source/fractal.h"
 #include "source/mother.h"
 #include "source/player.h"
@@ -1477,12 +1515,12 @@ static inline int MiniMapPos(int m, int* pos)
 
     return pos[0] + m * 4;
 }
-
 #ifdef PC_PORT
 void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
 void PC_UiMapKite(float x, float y, float sx, float sy);
 void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
 #endif
+
 void WORLD::DrawKeyObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, float rate)
 {
     int i;
@@ -1494,8 +1532,10 @@ void WORLD::DrawKeyObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, flo
             minimap->SetTexPos(KeyIconTBL[fieldType][fobj2[i]->idx].x, KeyIconTBL[fieldType][fobj2[i]->idx].y, 1);
             minimap->SetSize(KeyIconTBL[fieldType][fobj2[i]->idx].w, KeyIconTBL[fieldType][fobj2[i]->idx].h);
             minimap->SetAlpha(64.0f * rate);
+
             circleX = MiniMapPos(79 - fobj2[i]->mx, xpos);
             circleY = MiniMapPos(fobj2[i]->my, ypos);
+
             minimap->SetDrawPos(circleX - subx - KeyIconTBL[fieldType][fobj2[i]->idx].ofsx, circleY - suby - KeyIconTBL[fieldType][fobj2[i]->idx].ofsy);
             minimap->SetCenter(0.0f, 0.0f);
             minimap->MakePacket(0, 1);
@@ -1504,8 +1544,10 @@ void WORLD::DrawKeyObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, flo
             minimap->SetTexPos(SubIconTBL[fieldType][fobj2[i]->idx].x, SubIconTBL[fieldType][fobj2[i]->idx].y, 1);
             minimap->SetSize(SubIconTBL[fieldType][fobj2[i]->idx].w, SubIconTBL[fieldType][fobj2[i]->idx].h);
             minimap->SetAlpha(64.0f * rate);
+
             circleX = MiniMapPos(79 - fobj2[i]->mx, xpos);
             circleY = MiniMapPos(fobj2[i]->my, ypos);
+
             minimap->SetDrawPos(circleX - subx - SubIconTBL[fieldType][fobj2[i]->idx].ofsx, circleY - suby - SubIconTBL[fieldType][fobj2[i]->idx].ofsy);
             minimap->SetCenter(0.0f, 0.0f);
             minimap->MakePacket(0, 1);
@@ -1520,6 +1562,36 @@ void WORLD::DrawSubObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, flo
     int circleX;
     int circleY;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             if (fobj[i][j]) {
@@ -1527,8 +1599,10 @@ void WORLD::DrawSubObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, flo
                     minimap->SetTexPos(BaseIconTBL[fieldType][fobj[i][j]->idx].x, BaseIconTBL[fieldType][fobj[i][j]->idx].y, 1);
                     minimap->SetSize(BaseIconTBL[fieldType][fobj[i][j]->idx].w, BaseIconTBL[fieldType][fobj[i][j]->idx].h);
                     minimap->SetAlpha(64.0f * rate);
+
                     circleX = MiniMapPos(79 - fobj[i][j]->mx, xpos);
                     circleY = MiniMapPos(fobj[i][j]->my, ypos);
+
                     minimap->SetDrawPos(circleX - subx - BaseIconTBL[fieldType][fobj[i][j]->idx].ofsx, circleY - suby - BaseIconTBL[fieldType][fobj[i][j]->idx].ofsy);
                     minimap->SetCenter(0.0f, 0.0f);
                     minimap->MakePacket(0, 1);
@@ -1538,8 +1612,10 @@ void WORLD::DrawSubObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, flo
                     minimap->SetSize(TreeIconTBL[fieldType][fobj[i][j]->idx].w, TreeIconTBL[fieldType][fobj[i][j]->idx].h);
                     minimap->SetCenter(TreeIconTBL[fieldType][fobj[i][j]->idx].ofsx, TreeIconTBL[fieldType][fobj[i][j]->idx].ofsy);
                     minimap->SetAlpha(64.0f * rate);
+
                     circleX = MiniMapPos(79 - fobj[i][j]->mx, xpos);
                     circleY = MiniMapPos(fobj[i][j]->my, ypos);
+
                     minimap->SetDrawPos(circleX - subx - TreeIconTBL[fieldType][fobj[i][j]->idx].ofsx, circleY - suby - TreeIconTBL[fieldType][fobj[i][j]->idx].ofsy);
                     minimap->SetCenter(0.0f, 0.0f);
                     minimap->MakePacket(0, 1);
@@ -1559,20 +1635,37 @@ void WORLD::DrawLakeOnMiniMap(int subx, int suby, int* xpos, int* ypos)
     int circleY;
     int posofs[18] = { 0, 0, -160, 0, 160, 0, 0, -160, 0, 160, -160, -160, 160, -160, -160, 160, 160, 160 };
 
+
+
+
+
+
+
+
+
+
+
+
+
     minimap->SetTexPos(185, 13, 1);
     minimap->SetSize(18, 18);
     minimap->SetAlpha(128);
+
     if (worldman->fieldMapMode == 1) {
+
         sceVu0CopyVector(pos, plw.pw->pos);
         x = pos[0] / 300.0f;
         y = pos[1] / 300.0f;
         subx = x;
+
+
         suby = 80 - y;
+
         x = fobj2[water]->wp[0] / 300.0f;
         x = 160 - x;
         y = fobj2[water]->wp[1] / 300.0f;
-        for (i = 0; i < 9; i++) {
-            // FAKEMATCH
+
+        for (i = 0; i < 9; i++) { // FAKEMATCH
             minimap->SetDrawPos(x + (int)(subx - 80) - 9 + posofs[i * 2], y + suby - 9 + posofs[i * 2 + 1]);
             minimap->SetCenter(0.0f, 0.0f);
             minimap->MakePacket(0, 1);
@@ -1581,6 +1674,7 @@ void WORLD::DrawLakeOnMiniMap(int subx, int suby, int* xpos, int* ypos)
     else {
         circleX = MiniMapPos(79 - fobj2[water]->mx, xpos);
         circleY = MiniMapPos(fobj2[water]->my, ypos);
+
         minimap->SetDrawPos(circleX - subx - 9, circleY - suby - 9);
         minimap->SetCenter(0.0f, 0.0f);
         minimap->MakePacket(0, 1);
@@ -1610,7 +1704,8 @@ void WORLD::DrawCircleOnMiniMap(int subx, int suby, int* xpos, int* ypos)
         minimap->SetSize(4, 4);
     }
 
-    for (temp = g_entCtrl->mcHead; temp; temp = temp->next) {
+    temp = g_entCtrl->mcHead;
+    for (; temp; temp = temp->next) {
         if (worldman->fieldMapMode == 1) {
             x = temp->entParam.x * 2;
             x = 160 - x;
@@ -1670,17 +1765,34 @@ void WORLD::DrawDungeonOnMiniMap(int subx, int suby, int* xpos, int* ypos)
     int i;
     int posofs[18] = { 0, 0, -160, 0, 160, 0, 0, -160, 0, 160, -160, -160, 160, -160, -160, 160, 160, 160 };
 
+
+
+
+
+
+
+
+
+
+
+
     minimap->SetTexPos(FP_DUNGEON.x, FP_DUNGEON.y, 1);
     minimap->SetSize(FP_DUNGEON.w, FP_DUNGEON.h);
+
     if (worldman->fieldMapMode == 1) {
+
         sceVu0CopyVector(pos, plw.pw->pos);
         x = pos[0] / 300.0f;
         y = pos[1] / 300.0f;
         subx = x;
+
+
         suby = 80 - y;
+
         x = dx[0] * 2;
         x = 160 - x;
         y = dy[0] * 2;
+
         for (i = 0; i < 9; i++) {
             minimap->SetTexPos(FP_DUNGEON.x, FP_DUNGEON.y, 1);
             minimap->SetSize(FP_DUNGEON.w, FP_DUNGEON.h);
@@ -1688,6 +1800,7 @@ void WORLD::DrawDungeonOnMiniMap(int subx, int suby, int* xpos, int* ypos)
             minimap->SetCenter(0.0f, 0.0f);
             minimap->SetAlpha(128);
             minimap->MakePacket(0, 1);
+
             minimap->SetTexPos(81, 65, 1);
             minimap->SetSize(12, 15);
             minimap->SetDrawPos(x + (int)(subx - 80) - 6 + posofs[i * 2], y + suby - 17 + posofs[i * 2 + 1]);
@@ -1700,6 +1813,7 @@ void WORLD::DrawDungeonOnMiniMap(int subx, int suby, int* xpos, int* ypos)
         circleY = dy[0];
         circleX = MiniMapPos(circleX, xpos);
         circleY = MiniMapPos(circleY, ypos);
+
         minimap->SetDrawPos(circleX - subx - FP_DUNGEON.ofsx, circleY - suby - FP_DUNGEON.ofsy);
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(128);
@@ -1707,6 +1821,8 @@ void WORLD::DrawDungeonOnMiniMap(int subx, int suby, int* xpos, int* ypos)
 #ifdef PC_PORT
         PC_UiMapIcon(6, circleX - subx, circleY - suby, 0, 0, 0, 0); // (the dungeon's entrance)
 #endif
+
+
         minimap->SetTexPos(81, 65, 1);
         minimap->SetSize(12, 15);
         minimap->SetDrawPos(circleX - subx - FP_DUNGEON.ofsx + 3, circleY - suby - FP_DUNGEON.ofsy - 8);
@@ -1721,14 +1837,17 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
     sceVu0FVECTOR pos;
     float x;
     float y;
-
     if (worldman->fieldMapMode == 1) {
+
         sceVu0CopyVector(pos, plw.pw->pos);
         x = pos[0] / 300.0f;
         y = pos[1] / 300.0f;
         subx = x;
         suby = y;
+
         suby = 80 - suby;
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1736,6 +1855,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1743,6 +1864,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1750,6 +1873,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1757,6 +1882,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1764,6 +1891,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1771,6 +1900,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1778,6 +1909,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1785,6 +1918,8 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
+
         minimap->SetTexPos(0, 0, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(80, 80);
@@ -1801,20 +1936,41 @@ void WORLD::DrawHeightOnMiniMap(int subx, int suby, int* xpos, int* ypos, float 
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(112.0f * rate);
         minimap->MakePacket(0, 1);
+
         minimap->SetTexPos(40, 0, 1);
         minimap->SetDrawPos(xpos[1] - subx, ypos[0] - suby);
         minimap->MakePacket(0, 1);
+
         minimap->SetTexPos(0, 40, 1);
         minimap->SetDrawPos(xpos[0] - subx, ypos[1] - suby);
         minimap->MakePacket(0, 1);
+
         minimap->SetTexPos(40, 40, 1);
         minimap->SetDrawPos(xpos[1] - subx, ypos[1] - suby);
+
         minimap->MakePacket(0, 1);
     }
 }
 
-// FAKEMATCH
-#pragma global_optimizer off
+static inline void MiniMapCellIndices(float x, float y, int& subx, int& suby)
+{
+    subx = static_cast<int>(x);
+    suby = static_cast<int>(y);
+}
+
+// FAKEMATCH: each draw call scales the coordinates again.
+static inline const volatile int& MiniMapDrawCoordinate(const int& coordinate)
+{
+    return coordinate;
+}
+
+static inline void WrapMiniMapOrigin(int offset, int& edge)
+{
+    if (offset < -159) {
+        edge = 240;
+    }
+}
+
 void WORLD::DrawMiniMap()
 {
     int xpos[2];
@@ -1826,8 +1982,6 @@ void WORLD::DrawMiniMap()
     sceVu0FVECTOR direc;
     sceVu0FVECTOR pos;
     int alpha;
-    int* px;
-    int* py;
     static float r = 0.0f;
     static float alpharate = 0.7f;
 
@@ -1852,42 +2006,39 @@ void WORLD::DrawMiniMap()
         }
 
         ccRotate(r, 0.31415927f * PC_DtScale());
-        alpha = (int)(64.0f * cosf(r)) + 80;
+        alpha = static_cast<int>(64.0f * cosf(r)) + 80;
         if (alpha > 128) {
             alpha = 128;
         }
 
         sceVu0CopyVector(direc, plw.pw->dirc);
-        sceVu0CopyVector(pos, plw.pw->pos);
+        plw.pw->GetPos(pos);
         x = pos[0] / 300.0f;
         y = pos[1] / 300.0f;
-        subx = (int)x;
-        suby = (int)y;
+        MiniMapCellIndices(x, y, subx, suby);
         subx = 80 - subx;
         xpos[0] = -80;
-        px = &xpos[1];
-        *px = 80;
+        xpos[1] = 80;
         ypos[0] = -80;
-        py = &ypos[1];
-        *py = 80;
+        ypos[1] = 80;
         if (xpos[0] - subx * 2 >= 0) {
-            *px = -240;
+            xpos[1] = -240;
         }
-        else if (xpos[0] - subx * 2 < -159) {
-            xpos[0] = 240;
+        else {
+            WrapMiniMapOrigin(xpos[0] - subx * 2, xpos[0]);
         }
 
         if (ypos[0] - (suby - 80) * 2 >= 0) {
-            *py = -240;
+            ypos[1] = -240;
         }
-        else if (ypos[0] - (suby - 80) * 2 < -159) {
-            ypos[0] = 240;
+        else {
+            WrapMiniMapOrigin(ypos[0] - (suby - 80) * 2, ypos[0]);
         }
 
-        DrawHeightOnMiniMap(subx * 2, (suby - 80) * 2, xpos, ypos, alpharate);
+        DrawHeightOnMiniMap(MiniMapDrawCoordinate(subx) * 2, (MiniMapDrawCoordinate(suby) - 80) * 2, xpos, ypos, alpharate);
         if (worldman->fieldMapMode == 0) {
-            DrawKeyObjectOnMiniMap(subx * 2, (suby - 80) * 2, xpos, ypos, alpharate);
-            DrawSubObjectOnMiniMap(subx * 2, (suby - 80) * 2, xpos, ypos, alpharate);
+            DrawKeyObjectOnMiniMap(MiniMapDrawCoordinate(subx) * 2, (MiniMapDrawCoordinate(suby) - 80) * 2, xpos, ypos, alpharate);
+            DrawSubObjectOnMiniMap(MiniMapDrawCoordinate(subx) * 2, (MiniMapDrawCoordinate(suby) - 80) * 2, xpos, ypos, alpharate);
         }
 
         switch (worldman->eventAreaNumber) {
@@ -1913,16 +2064,16 @@ void WORLD::DrawMiniMap()
         case 113:
             break;
         default:
-            DrawDungeonOnMiniMap(subx * 2, (suby - 80) * 2, xpos, ypos);
+            DrawDungeonOnMiniMap(MiniMapDrawCoordinate(subx) * 2, (MiniMapDrawCoordinate(suby) - 80) * 2, xpos, ypos);
             break;
         }
 
         if (ccCheckFountain() == 1) {
-            DrawLakeOnMiniMap(subx * 2, (suby - 80) * 2, xpos, ypos);
+            DrawLakeOnMiniMap(MiniMapDrawCoordinate(subx) * 2, (MiniMapDrawCoordinate(suby) - 80) * 2, xpos, ypos);
         }
 
         if (mapFlag) {
-            DrawCircleOnMiniMap(subx * 2, (suby - 80) * 2, xpos, ypos);
+            DrawCircleOnMiniMap(MiniMapDrawCoordinate(subx) * 2, (MiniMapDrawCoordinate(suby) - 80) * 2, xpos, ypos);
         }
 
         minimap2->SetTexPos(0, 80, 1);
@@ -1932,9 +2083,9 @@ void WORLD::DrawMiniMap()
         minimap2->rot = direc[2];
         minimap2->SetCenter(-8.0f, -4.0f);
         minimap2->SetAlpha(alpha);
-        minimap2->ctrl |= 0x40;
+        minimap2->OnCtrl(0x40);
         minimap2->MakePacketS(0, 1);
-        minimap2->ctrl &= ~0x40;
+        minimap2->OffCtrl(0x40);
         minimap->SetTexPos(96, 96, 1);
         minimap->SetDrawSize(160.0f, 160.0f);
         minimap->SetTexelSize(160, 160);
@@ -1947,18 +2098,20 @@ void WORLD::DrawMiniMap()
         worldman->SetActiveLayer(1);
     }
 }
-#pragma global_optimizer reset
 
 WORLD::WORLD()
 {
     WORDPARAM* w0;
     WORDPARAM* w1;
-    WORDPARAM* w2;
-
     w0 = worldman->GetWordParamPtr(0, 0, worldman->A);
     w1 = worldman->GetWordParamPtr(0, 1, worldman->B);
-    w2 = worldman->GetWordParamPtr(0, 2, worldman->C);
+    WORDPARAM* w2 = worldman->GetWordParamPtr(0, 2, worldman->C);
+
+
+
+
     isHacked = 2;
+
     snowfirst = 0;
 }
 
@@ -1971,14 +2124,17 @@ void WORLD::Quit()
 {
     int i;
     int j;
-
     delete mirageWall;
+
     delete field;
+
     delete minimap;
     delete minimap2;
     delete kanji;
     delete eff2d;
+
     delete cmnEff;
+
     if (worldman->GetWeather() == 2 || worldman->GetWeather() == 3) {
         for (i = 0; i < 50; i++) {
             delete rain[i].eff;
@@ -2015,10 +2171,10 @@ void WORLD::Quit()
             delete fobj2[i];
         }
     }
-
     delete waterSurface;
     delete waterSurface2;
     delete waterSurface3;
+
     for (i = 0; i < 5; i++) {
         delete BG[i];
     }
@@ -2026,20 +2182,23 @@ void WORLD::Quit()
     if (fieldType == 6) {
         delete BG[5];
     }
-
     delete tobj;
     delete bird;
+
     delete worldman->mapLayer;
 #ifdef PC_PORT
     worldman->mapLayer = 0;
 #endif
+
     delete lgtAnm;
-    if ((worldman->GetTime() == 2 || isHacked == 3) && worldman->GetFieldType() != 9) {
-        for (i = 0; i < 5; i++) {
-            delete firefly[i];
+
+    if (worldman->GetTime() == 2 || isHacked == 3) {
+        if (worldman->GetFieldType() != 9) {
+            for (i = 0; i < 5; i++) {
+                delete firefly[i];
+            }
         }
     }
-
     if (worldman->GetFieldType() == 9) {
         for (i = 0; i < 15; i++) {
             delete firefly2[i];
@@ -2047,7 +2206,13 @@ void WORLD::Quit()
     }
 
     delete lensflare;
+
+
+
+
+
     delete texChunk;
+
     if (worldman->GetWeather() == 4 || worldman->GetWeather() == 5) {
         for (i = 0; i < 200; i++) {
             delete snow[i];
@@ -2072,36 +2237,41 @@ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight
     ccModelDmaColor* colorData;
     ccModelDmaNormal* normalData;
     ccModelDmaVertex* vertexData;
-
     model = obj->model;
+
     if (model == 0) {
         return;
     }
-
     light->GetDirc(direc);
+
     for (mmat = model->mmat; mmat < model->mmat + model->mmatNum; mmat++) {
         colorData = mmat->colorData;
         normalData = mmat->normalData;
         vertexData = mmat->vertexData;
+
         if (model->type & 6) {
             continue;
         }
-
         for (i = 0; i < mmat->vertexNum; i++) {
             n[0] = normalData->x / 64.0f;
             n[1] = normalData->y / 64.0f;
             n[2] = normalData->z / 64.0f;
+
             if (n[0] == 0.0f && n[1] == 0.0f && n[2] == 1.0f) {
                 color[0] = 0.0f;
             }
-
             color[0] = colorData->r;
             color[1] = colorData->g;
             color[2] = colorData->b;
+
             Lambert(light->dirc, n, color, amb, light->GetColor());
+
+
+
             colorData->r = (int)color[0];
             colorData->g = (int)color[1];
             colorData->b = (int)color[2];
+
             colorData++;
             normalData++;
             vertexData++;
@@ -2116,7 +2286,6 @@ void WORLD::SetRainEffect()
 {
     int i;
     int j;
-
     for (i = 0; i < 50; i++) {
         j = fieldrand(4000) / 1000;
         switch (j) {
@@ -2153,7 +2322,6 @@ void WORLD::SetRainEffect()
             }
             break;
         }
-
         rain[i].mark = new ccEff((ccEffChunk*)effccs->GetChunkAdrsF("EFF_sfp8rai6", 0), 1);
         rain[i].state = 0;
         rain[i].anum = fieldrand(20);
@@ -2191,38 +2359,53 @@ void WORLD::Init()
     int g;
     int b;
     unsigned int fogcolor;
-
     texChunk = 0;
+
     fireNum = 0;
+
     field = new FIELD;
+
     fieldType = worldman->GetFieldType();
     bgNum = worldman->GetBG();
-    mountNum = KeyObjNum = dungeonNum = 0;
+#pragma stale_hascall(0, 0, 0, 0, 1)
+    dungeonNum = 0;
+    KeyObjNum = 0;
+    mountNum = 0;
     flag = 0;
-#pragma stale_hascall(1)
     ofs_x = 0.0f;
     ofs_y = 0.0f;
+
     mapFlag = 0;
+
+
     worldman->mapLayer = new ccLayer(50, 0);
     SetMapFrame(worldman->mapLayer);
+
     minimap = new ccMask(512, 64);
     minimap->SetDrawLayer(worldman->mapLayer);
     if (isHacked == 2) {
         minimap->SetTex(fieldccs[fieldType], fieldminimap[fieldType], 1);
     }
     else {
+
+
         minimap->SetTex(fieldccs2[fieldType], fieldminimap[fieldType], 1);
     }
-
     minimap2 = new ccMask(16, 16);
     minimap2->SetDrawLayer(worldman->mapLayer);
     minimap2->SetTex("xallow0", "TEX_xallow0", 1);
+
     eff2d = new ccMask(64, 64);
     eff2d->SetDrawLayer(worldman->effLayer);
     eff2d->SetTex("field_eff", "TEX_sfsmo1", 1);
+
     kanji = ccInitKanji(16, 0);
     kanji->ctrl |= 0x10;
+
     kanji->SetDrawLayer(worldman->mapLayer);
+
+
+
     if (isHacked == 2) {
         ccs = ccStream::GetCCSAdrs(fieldccs[fieldType]);
     }
@@ -2236,19 +2419,28 @@ void WORLD::Init()
     else {
         tccs = 0;
     }
-
     effccs = ccStream::GetCCSAdrs("field_eff");
+
     lensflare = new LENSFLARE(effccs);
+
+
+
+
+
+
+
+
     for (i = 0; i < 50; i++) {
         rain[i].eff = 0;
         rain[i].mark = 0;
     }
-
     thunder.eff[0] = 0;
     thunder.eff[1] = 0;
     thunder.eff[2] = 0;
     thunder.eff[3] = 0;
+
     field->SetCCS(ccs);
+
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             fobj[i][j] = 0;
@@ -2265,13 +2457,15 @@ void WORLD::Init()
     for (i = 0; i < 200; i++) {
         fobj2[i] = 0;
     }
-
     waterSurface = 0;
     waterSurface2 = 0;
     waterSurface3 = 0;
+
     for (i = 0; i < 5; i++) {
         BG[i] = 0;
     }
+
+
 
     if (isHacked == 2) {
         backccs[fieldType][4] = bgNum + '1';
@@ -2312,17 +2506,27 @@ void WORLD::Init()
     }
 
     if (fieldType == 6) {
+
         char* aur_name[6] = { "CMP_sfh7aur1", "CMP_sfh7aur2", "CMP_sfh7aur3", "CMP_sfh7aur4", "CMP_sfh7aur5", "CMP_sfh7aur6" };
+
+
+
+
+
+
+
 
         BG[5] = new ccClump((ccClumpChunk*)bgccs->GetChunkAdrsF(aur_name[bgNum], 0));
         BG[5]->SetFogSw(0);
     }
-
     sceVu0FVECTOR ambient;
     ccDistantLight* light;
     ccTexChunk* texc;
-
     fogcolor = (b << 16) | (g << 8) | r;
+
+
+
+
     if (isHacked == 2) {
         cc3d->SetFog(BGTBL[fieldType].p[bgNum].near, BGTBL[fieldType].p[bgNum].far, 0.0f, BGTBL[fieldType].p[bgNum].per, fogcolor);
     }
@@ -2330,9 +2534,101 @@ void WORLD::Init()
         cc3d->SetFog(BGTBL2[fieldType].p[bgNum].near, BGTBL2[fieldType].p[bgNum].far, 0.0f, BGTBL2[fieldType].p[bgNum].per, fogcolor);
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     ccSys->SetClearColor(fogcolor & 0xFFFFFF);
+
+
+
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+
+
     if (isHacked == 2) {
         lgtAnm->SetAnm((ccAnmChunk*)bgccs->GetChunkAdrsF(BGTBL[fieldType].p[bgNum].anmname, 0), 0);
         lgtAnm->AnimateForward();
@@ -2343,27 +2639,27 @@ void WORLD::Init()
         lgtAnm->AnimateForward();
         light = (ccDistantLight*)lgtAnm->GetSubstAdrsF(BGTBL2[fieldType].p[bgNum].lgname, false);
     }
-
     lgtAnm->GetAmbient(ambient);
     cc3d->lightGrp.AddGrp(light);
     cc3d->SetAmbient(ambient);
+
     worldman->SetLightDirection(light);
+
+
+
+
     for (i = 0; i < EnterObjTABLE[fieldType].num; i++) {
         CalcClumpVertexColor(ambient, ccs, EnterObjTABLE[fieldType].p[i].clumpname, light);
     }
-
     for (i = 0; i < BaseObjTABLE[fieldType].num; i++) {
         CalcClumpVertexColor(ambient, ccs, BaseObjTABLE[fieldType].p[i].clumpname, light);
     }
-
     for (i = 0; i < SubObjTABLE[fieldType].num; i++) {
         CalcClumpVertexColor(ambient, ccs, SubObjTABLE[fieldType].p[i].clumpname, light);
     }
-
     for (i = 0; i < KeyObjTABLE[fieldType].num; i++) {
         CalcClumpVertexColor(ambient, ccs, KeyObjTABLE[fieldType].p[i].clumpname, light);
     }
-
     for (i = 0; i < TreeObjTABLE[fieldType].num; i++) {
         CalcClumpVertexColor(ambient, ccs, TreeObjTABLE[fieldType].p[i].clumpname, light);
     }
@@ -2373,6 +2669,7 @@ void WORLD::Init()
             CalcClumpVertexColor(ambient, ccs, LakeObjTABLE[fieldType].p[i].clumpname, light);
         }
     }
+
 
     switch (fieldType) {
     case 2:
@@ -2387,6 +2684,8 @@ void WORLD::Init()
         break;
     }
 
+
+
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             chip[i][j] = new FIELD_MESH;
@@ -2394,10 +2693,13 @@ void WORLD::Init()
         }
     }
 
+
     bgTexGrp = (ccBltGrpChunk*)bgccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
     objTexGrp2 = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj2", 0);
     floorTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_floor", 0);
+
+
     for (i = 0; i < 200; i++) {
         snow[i] = 0;
     }
@@ -2421,24 +2723,41 @@ void WORLD::Init()
         }
     }
 
+
+
     if (fieldType == 2 || fieldType == 3 || fieldType == 5 || fieldType == 6) {
+
         smokeSleepTime = fieldrand(300);
         smokeSleepTime += 150;
+
         for (i = 0; i < 5; i++) {
             SetSmoke2d(i);
         }
     }
 
+
     tobj = 0;
     bird = 0;
+
+
     particle = ccStream::GetCCSAdrs("particle");
     cmnEff = 0;
     cmnEff = new ccEff((ccEffChunk*)particle->GetChunkAdrsF("EFF_x001", 0), 1);
+
+
     switch (fieldType) {
     case 0:
         DrawSteam(0);
         break;
     }
+
+
+
+
+
+
+
+
 
     if (worldman->GetFieldType() == 0 || worldman->GetFieldType() == 1 || worldman->GetFieldType() == 2 || worldman->GetFieldType() == 3) {
         mirage = ccStream::GetCCSAdrs("sfzair1");
@@ -2447,6 +2766,9 @@ void WORLD::Init()
         mirageWall->SetFogSw(0);
         obj = (ccObj*)mirageWall->GetSubstAdrsF("OBJ_sfzair00", false);
         obj->Duplicate(0x2008);
+
+
+
         desc.flag = 0x50;
         desc.psm = 0;
         desc.tw = 7;
@@ -2470,8 +2792,10 @@ void WORLD::SetSmoke2d(int i)
     smoke2d[i].x = fieldrand(512);
     smoke2d[i].x = -smoke2d[i].x;
     smoke2d[i].y = fieldrand(384);
+
     smoke2d[i].speedX = fieldrand(20);
     smoke2d[i].speedX += 20;
+
     smoke2d[i].speedY = fieldrand(20);
     smoke2d[i].speedY -= 10;
     smoke2d[i].remX = 0.0f;
@@ -2501,30 +2825,40 @@ int WORLD::MakeHill(int size)
     int j;
     FRACTAL2* fractal;
     int cnt;
-
     cnt = 0;
-    fractal = new FRACTAL2(size);
-    fractal->Generate();
+
+
+
+    FRACTAL2* terrain = new FRACTAL2(size); // FAKEMATCH: keeps allocation and assignment as separate statements
+    (fractal = terrain)->Generate();
     do {
         x = fieldrand(80 - size);
         y = fieldrand(80 - size);
+
+
+
+
         if (!CheckMountSquare(field, x / 2 * 2 / 2, y / 2 * 2 / 2, size / 2)) {
             goto found;
         }
-
         cnt++;
     } while (cnt != 100);
     delete fractal;
     return 0;
 found:
+
+
+
     for (i = 0; i < size; i++) {
         for (j = 0; j < size; j++) {
             field->SetHeight(i + EvenOf(x), j + EvenOf(y), fractal->getHeight(i, j));
+
             field->mnt[x / 2 * 2 / 2 + i / 2][y / 2 * 2 / 2 + j / 2] = 1;
         }
     }
 
     delete fractal;
+
     return 1;
 }
 #pragma opt_dead_assignments reset
@@ -2551,10 +2885,19 @@ void WORLD::Generate()
     unsigned char* texp;
     float h;
     ccTexChunk* texc;
-
     water = 0;
+
+
+
+
     field->MakeField(0);
+
+
+
+
+
     if (game->field) {
+
         for (j = -1; j < 2; j++) {
             for (i = -1; i < 2; i++) {
                 field->check[20 + i][20 + j] = 1;
@@ -2567,8 +2910,20 @@ void WORLD::Generate()
         worldman->SetStartPos(pos);
     }
 
+
+
+
+
+
+
+
+
+
+
+
     switch (worldman->wordparam->ground) {
     case 0:
+
         small = 3;
         large = 1;
         break;
@@ -2577,6 +2932,7 @@ void WORLD::Generate()
         large = 1;
         break;
     case 2:
+
         small = 8;
         large = 1;
         break;
@@ -2584,6 +2940,7 @@ void WORLD::Generate()
 
     while (large) {
         cnt = fieldrand(10);
+
         size = cnt + 20;
         if (MakeHill(size) == 1) {
             large--;
@@ -2592,18 +2949,29 @@ void WORLD::Generate()
 
     while (small) {
         cnt = fieldrand(10);
+
         size = cnt + 10;
         if (MakeHill(size) == 1) {
             small--;
         }
     }
 
+
+
+
+
+
     cc3d->GetAmbient(ambient);
+
+
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             chip[i][j]->SetClump(ccs, BaseMeshName[fieldType].p[0]);
         }
     }
+
+
+
 
     switch (worldman->eventAreaNumber) {
     case 28:
@@ -2632,24 +3000,27 @@ void WORLD::Generate()
         break;
     }
 
+
     if (fieldType == 10 || fieldType == 2 || fieldType == 3 || fieldType == 9 || fieldType == 8) {
         SetLake(&LakeObjTABLE[fieldType]);
     }
+
+
 
     maxKeyObj = 20;
     maxBaseObj = 35;
     maxSubObj = 30;
     maxTreeObj = 35;
+
     if (fieldType == 7) {
         maxKeyObj /= 2;
+
         maxBaseObj /= 3;
         maxTreeObj /= 2;
     }
-
     if (fieldType == 1) {
         maxTreeObj /= 6;
     }
-
     percent = 1.0f;
     switch (worldman->wordparam->object) {
     case 0:
@@ -2664,16 +3035,32 @@ void WORLD::Generate()
     maxSubObj = maxSubObj * percent;
     maxBaseObj = maxBaseObj * percent;
     maxTreeObj = maxTreeObj * percent;
+
+
     field->InitQuad();
+
+
+
     SetKeyObject(&KeyObjTABLE[fieldType], maxKeyObj);
+
+
+
     SetSubObject(&SubObjTABLE[fieldType], maxSubObj);
+
+
+
     SetBaseObject(&BaseObjTABLE[fieldType], maxBaseObj);
+
+
+
+
     if (fieldType != 1) {
         SetTreeObject(&TreeObjTABLE[fieldType], maxTreeObj);
     }
     else {
         SetTreeObject_B(&TreeObjTABLE[fieldType], maxTreeObj);
     }
+
 
     field->InitQuad();
     if (isHacked == 2) {
@@ -2683,39 +3070,60 @@ void WORLD::Generate()
         field->CalcVertexColor(ambient, (ccDistantLight*)lgtAnm->GetSubstAdrsF(BGTBL2[fieldType].p[bgNum].lgname, false));
     }
 
+
+
     SetCover();
     for (;;) {
+
+
+
         for (j = 0; j < 40; j++) {
             for (i = 0; i < 40; i++) {
-                if (!field->check[i][j] && !field->check[i + 1][j] && !field->check[i][j + 1] && !field->check[i + 1][j + 1] && fieldrand(100) > 95) {
-                    field->CalcWorldMeshPosition(startPos, i, j);
-                    if (!worldman->IsProtectArea()) {
-                        goto found;
-                    }
-
-                    dist = ccGetDist(startPos, worldman->dungeonPos[0]);
-                    if (!(dist <= 7000.0f)) {
-                        goto found;
+                if (!field->check[i][j] && !field->check[i + 1][j] && !field->check[i][j + 1] && !field->check[i + 1][j + 1]) {
+                    if (fieldrand(100) > 95) {
+                        field->CalcWorldMeshPosition(startPos, i, j);
+                        if (!worldman->IsProtectArea()) {
+                            goto found;
+                        }
+                        dist = ccGetDist(startPos, worldman->dungeonPos[0]);
+                        if (!(dist <= 7000.0f)) {
+                            goto found;
+                        }
                     }
                 }
             }
         }
     }
 found:
+
+
     if (game->field) {
         field->CalcWorldMeshPosition(startPos, 20, 20);
     }
 
     worldman->SetStartPos(startPos);
-    if ((game->server == 0 || game->server == 1 || game->server == 2 || game->server == 3 || game->server == 4) && fieldrand(100) > 85) {
-        tobj = new TOBJ;
-        tobj->Init(tccs, tobjAnm[game->server], game->server);
+
+
+    if (game->server == 0 || game->server == 1 || game->server == 2 || game->server == 3 || game->server == 4) {
+
+        if (fieldrand(100) > 85) {
+
+
+
+
+            tobj = new TOBJ;
+            tobj->Init(tccs, tobjAnm[game->server], game->server);
+        }
     }
+
+
+
+
+
 
     if (worldman->GetWeather() == 2 || worldman->GetWeather() == 3) {
         SetRainEffect();
     }
-
     if (worldman->GetWeather() == 3) {
         thunder.cnt = 0;
         thunder.eff[0] = new ccEff((ccEffChunk*)effccs->GetChunkAdrsF("EFF_sfp8thu1", 0), 1);
@@ -2728,43 +3136,60 @@ found:
         thunder.eff[3]->SetPrim(thunder.eff[3]->GetPrim() & ~0x20);
     }
 
-    if ((worldman->GetTime() == 2 || isHacked == 3) && worldman->GetFieldType() != 9) {
-        for (i = 0; i < 5; i++) {
-            firefly[i] = new FIREFLY;
-            flag = 1;
-            while (flag) {
-                pos[0] = fieldrand(worldman->maxx);
-                pos[1] = fieldrand(worldman->maxy);
-                pos[2] = GetHeight(pos[0], pos[1]);
-                firefly[i]->SetBasePosition(pos);
-                if (isHacked == 3) {
-                    firefly[i]->Init(effccs, 600);
-                }
-                else {
-                    firefly[i]->Init(effccs, "EFF_sfpfir_1", "EFF_sfpfir_2", 300);
-                }
 
-                flag = 0;
+
+
+
+
+
+
+    if (worldman->GetTime() == 2 || isHacked == 3) {
+        if (worldman->GetFieldType() != 9) {
+            for (i = 0; i < 5; i++) {
+                firefly[i] = new FIREFLY;
+
+                flag = 1;
+                while (flag) {
+                    pos[0] = fieldrand(worldman->maxx);
+                    pos[1] = fieldrand(worldman->maxy);
+
+                    pos[2] = GetHeight(pos[0], pos[1]);
+                    firefly[i]->SetBasePosition(pos);
+
+                    if (isHacked == 3) {
+                        firefly[i]->Init(effccs, 600);
+                    }
+                    else {
+                        firefly[i]->Init(effccs, "EFF_sfpfir_1", "EFF_sfpfir_2", 300);
+                    }
+                    flag = 0;
+                }
             }
         }
     }
 
     if (worldman->GetFieldType() == 9) {
         for (i = 0; i < 15; i++) {
+
             j = fieldrand(2000) - 1000;
             dirc[0] = j / 1000.0f;
             j = fieldrand(2000) - 1000;
             dirc[1] = j / 1000.0f;
             j = fieldrand(2000) - 1000;
             dirc[2] = j / 1000.0f;
+
             sceVu0CopyVector(flyPos, startPos);
             flyPos[2] = flyPos[2] + fieldrand(300);
+
             firefly2[i] = new FIREFLY2;
             firefly2[i]->Init(effccs, "EFF_sfzfir1");
             firefly2[i]->SetDirc(dirc);
             firefly2[i]->SetBasePosition(flyPos);
         }
     }
+
+
+
 
     tex = (ccTexChunk*)ccs->GetChunkAdrsF(fieldminimap[fieldType], 0);
     texp = tex->bltData ? (unsigned char*)tex->bltData->dataAdrs : 0;
@@ -2789,11 +3214,21 @@ found:
     }
 #endif
 
-    if (fieldType == 10 && worldman->GetTime() != 2 && worldman->GetWeather() != 2 && worldman->GetWeather() != 3) {
-        bird = new BIRD;
-        bird->Init(effccs, "CMP_sfp8how1", 0);
-        bird->SetPos(worldman->dungeonPos[0][0], worldman->dungeonPos[0][1]);
+
+
+    if (fieldType == 10) {
+        if (worldman->GetTime() != 2 && worldman->GetWeather() != 2 && worldman->GetWeather() != 3) {
+            bird = new BIRD;
+            bird->Init(effccs, "CMP_sfp8how1", 0);
+            bird->SetPos(worldman->dungeonPos[0][0], worldman->dungeonPos[0][1]);
+        }
     }
+
+
+
+
+
+
 
     desc.flag = 0x50;
     desc.psm = 0;
@@ -2807,7 +3242,6 @@ found:
         texc = new ccTexChunk(&nullTexIndex, &nullClutIndex, &desc);
         texChunk = texc;
     }
-
     if (waterSurface2) {
         obj = (ccObj*)waterSurface2->GetSubstAdrsF("OBJ_water00", false);
         obj->Duplicate(0x2008);
@@ -2845,19 +3279,24 @@ void WORLD::DrawBG()
 {
     static float v = 0.0f;
     static float v2 = 1.0f;
+
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     ccMaterial* mat;
     static sceVu0FVECTOR rot2 = { 0.0f, 0.0f, 0.0f, 1.0f };
     static sceVu0FVECTOR rot3 = { 0.0f, 0.0f, 0.0f, 1.0f };
-
     float dt = PC_DtScale();
+
+
 
     BGPos[0] = ofs_x;
     BGPos[1] = ofs_y;
     BGPos[2] = 0.0f;
+
+
     if (isHacked == 2) {
         mat = (ccMaterial*)bgccs->GetSubstAdrsF(BgMatName[fieldType].p[bgNum], 0);
         mat->v = Ftoi12(v) - mat->chunk->cropV;
+
         v += 0.003f * dt;
         if (v > 1.0f) {
             v -= 1.0f;
@@ -2868,7 +3307,6 @@ void WORLD::DrawBG()
         if (rot2[2] > 3.14f) {
             rot2[2] = -3.14f;
         }
-
         rot3[2] -= 0.001f * dt;
         if (rot3[2] < -3.14f) {
             rot3[2] = 3.14f;
@@ -2876,24 +3314,32 @@ void WORLD::DrawBG()
 
         mat = (ccMaterial*)bgccs->GetSubstAdrsF(BgMatName2[fieldType].p[bgNum], 0);
         mat->v = Ftoi12(v) - mat->chunk->cropV;
+
         ccLayer::active = worldman->bgLayer[4];
         BG[4]->SetMatrix_PosRotZYX(BGPos, rot);
         BG[4]->Draw();
+
         v -= 0.003f * dt;
         if (v < 0.0f) {
             v += 1.0f;
         }
     }
 
+
+
     ccLayer::active = worldman->bgLayer[0];
     BG[0]->SetMatrix_PosRotZYX(BGPos, rot);
     BG[0]->Draw();
+
     ccLayer::active = worldman->bgLayer[1];
     BG[1]->SetMatrix_PosRotZYX(BGPos, rot);
     BG[1]->Draw();
+
     ccLayer::active = worldman->bgLayer[2];
     BG[2]->SetMatrix_PosRotZYX(BGPos, rot2);
     BG[2]->Draw();
+
+
     if (fieldType == 6) {
         SetUVOf((ccObj*)BG[5]->objTbl[0], v, 0.0f, 2);
         BG[5]->SetMatrix_PosRotZYX(BGPos, rot3);
@@ -2903,6 +3349,10 @@ void WORLD::DrawBG()
     ccLayer::active = worldman->bgLayer[3];
     BG[3]->SetMatrix_PosRotZYX(BGPos, rot3);
     BG[3]->Draw();
+
+
+
+
     ccLayer::active = worldman->bgLayer[0];
 }
 
@@ -2929,19 +3379,23 @@ void WORLD::DrawObject()
     int y;
     int k;
     int l;
-
     x = ofs_x / 1200.0f;
     y = ofs_y / 1200.0f;
+
     for (i = 0; i < KeyObjNum; i++) {
         if (fobj2[i]->type != 0 && fobj2[i]->type != 1 && fobj2[i]->type != 6) {
             fobj2[i]->Draw();
         }
     }
 
+
     for (i = x - 6; i < x + 6; i++) {
         for (j = y - 6; j < y + 6; j++) {
+
             k = WrapChip(i);
             l = WrapChip(j);
+
+
             if (fobj[k][l] != 0) {
                 if (fobj[k][l]->clump != 0) {
                     fobj[k][l]->clump->HitDisable();
@@ -2950,7 +3404,6 @@ void WORLD::DrawObject()
                     fobj[k][l]->anm->HitDisable();
                 }
             }
-
             if (fobj[chip[k][l]->mx][chip[k][l]->my] != 0) {
                 fobj[chip[k][l]->mx][chip[k][l]->my]->Draw(chip[k][l]->wp);
             }
@@ -2967,7 +3420,6 @@ void WORLD::DrawMesh()
     int k;
     int l;
     sceVu0FVECTOR lp;
-
     for (i = 0; i < KeyObjNum; i++) {
         if (fobj2[i]->type == 6) {
             fobj2[i]->Draw();
@@ -2976,6 +3428,7 @@ void WORLD::DrawMesh()
 
     x = ofs_x / 1200.0f;
     y = ofs_y / 1200.0f;
+
     for (i = x - 6; i < x + 6; i++) {
         for (j = y - 6; j < y + 6; j++) {
             chip[WrapChip(i)][WrapChip(j)]->draw();
@@ -2986,8 +3439,10 @@ void WORLD::DrawMesh()
         for (j = y - 6; j < y + 6; j++) {
             k = WrapChip(i);
             l = WrapChip(j);
+
             if (fcover[chip[k][l]->mx][chip[k][l]->my] != 0) {
                 sceVu0AddVector(lp, fcover[chip[k][l]->mx][chip[k][l]->my]->pos, chip[k][l]->wp);
+
                 fcover[chip[k][l]->mx][chip[k][l]->my]->Draw(lp);
             }
         }
@@ -3117,14 +3572,13 @@ void WORLD::DrawSnow()
 {
     int i;
     int weather;
-
     weather = worldman->GetWeather();
+
     if (weather == 4 || weather == 5) {
         if (weather == 5) {
             for (i = 0; i < 200; i++) {
                 snow[i]->Move();
             }
-
             for (i = 0; i < 200; i++) {
                 snow[i]->Draw();
             }
@@ -3133,7 +3587,6 @@ void WORLD::DrawSnow()
             for (i = 0; i < 100; i++) {
                 snow[i]->Move();
             }
-
             for (i = 0; i < 100; i++) {
                 snow[i]->Draw();
             }
@@ -3153,52 +3606,76 @@ void WORLD::DrawEffect()
     sceVu0FMATRIX lmat;
     static int sleep = 0;
 
+
+
     cameraGetPos(camPos, camID);
+
     if (weather == 2 || weather == 3) {
         DrawRain();
     }
 
     if (fieldType == 7) {
         for (i = 0; i < fireNum; i++) {
+
             ccTransPosW2P(tmp, firePos[i]);
             ccTransPosP2W(firePos[i], tmp);
             dist = ccGetDist(camPos, firePos[i]);
-            if (PC_IsFixedTick() && dist < 6500.0f && !(ccSys->count & 1)) {
-                sceVu0UnitMatrix(lmat);
-                sceVu0RotMatrixX(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
-                sceVu0RotMatrixY(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
-                sceVu0RotMatrixZ(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
-                ClearVector(expSpd);
-                expSpd[0] = 10.0f;
-                sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-                sceVu0CopyVector(expPos, firePos[i]);
-                expPos[0] += expSpd[0];
-                expPos[1] += expSpd[1];
-                expPos[2] += expSpd[2];
-                ClearVector(expSpd);
-                expSpd[0] = 1.0f;
-                sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-                expSpd[2] += 2.5f;
-                effSmoke(expPos, expSpd, 1.0f, 8, 0xD0, 0x200, 0x20);
+
+            if (PC_IsFixedTick() && dist < 6500.0f) {
+
+
+
+
+
+                if (!(ccSys->count & 1)) {
+
+                    sceVu0UnitMatrix(lmat);
+                    sceVu0RotMatrixX(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
+                    sceVu0RotMatrixY(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
+                    sceVu0RotMatrixZ(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
+
+
+                    ClearVector(expSpd);
+                    expSpd[0] = 10.0f;
+                    sceVu0ApplyMatrix(expSpd, lmat, expSpd);
+                    sceVu0CopyVector(expPos, firePos[i]);
+                    expPos[0] += expSpd[0];
+                    expPos[1] += expSpd[1];
+                    expPos[2] += expSpd[2];
+
+
+                    ClearVector(expSpd);
+                    expSpd[0] = 1.0f;
+                    sceVu0ApplyMatrix(expSpd, lmat, expSpd);
+
+
+                    expSpd[2] += 2.5f;
+
+
+                    effSmoke(expPos, expSpd, 1.0f, 8, 0xD0, 0x200, 0x20);
+                }
             }
         }
     }
 
     DrawSnow();
+
     if (fieldType == 0) {
         for (i = 0; i < 16; i++) {
             snow[i]->Move();
         }
-
         for (i = 0; i < 16; i++) {
             snow[i]->Draw();
         }
     }
 
+
     if (fieldType == 2 || fieldType == 3 || fieldType == 5 || fieldType == 6) {
+
         if (smokeSleepTime) {
             if (PC_IsFixedTick()) {
                 smokeSleepTime--;
+
                 if (!smokeSleepTime) {
                     smokeActiveTime = fieldrand(300);
                     smokeActiveTime += 150;
@@ -3217,7 +3694,6 @@ void WORLD::DrawEffect()
                     if (smokeAlpha) {
                         smokeAlpha -= 0.005f;
                     }
-
                     if (smokeAlpha <= 0.0f) {
                         smokeSleepTime = fieldrand(300);
                         smokeSleepTime += 150;
@@ -3226,13 +3702,13 @@ void WORLD::DrawEffect()
             }
 
             eff2d->transp = smokeAlpha;
+
             for (i = 0; i < smokeNum; i++) {
 #ifdef PC_PORT
                 {
                     // Widescreen compresses 2D toward the centre; the smoke drifts over the whole
                     // screen, so widen it to match (as fades are, PC_LayerFullWidth).
                     float wide = PC_Widescreen2DScale();
-
                     eff2d->SetDrawSize(512.0f / wide, 512.0f);
                     eff2d->SetTexelSize(0x80, 0x80);
                     eff2d->SetDrawPos((int)(256.0f + (smoke2d[i].x - 256.0f) / wide), smoke2d[i].y);
@@ -3245,8 +3721,10 @@ void WORLD::DrawEffect()
                 eff2d->SetCenter(0.0f, 0.0f);
                 eff2d->SetAlpha(0x60);
                 eff2d->MakePacket(0, 1);
+
                 smoke2d[i].x += PC_StepFrac(smoke2d[i].speedX * PC_DtScale(), &smoke2d[i].remX);
                 smoke2d[i].y += PC_StepFrac(smoke2d[i].speedY * PC_DtScale(), &smoke2d[i].remY);
+
                 if (smoke2d[i].x > 512.0f || smoke2d[i].y > 384.0f || smoke2d[i].y < -512) {
                     smoke2d[i].x = fieldrand(512);
                     smoke2d[i].x = -smoke2d[i].x;
@@ -3269,7 +3747,6 @@ void WORLD::DrawEffect()
             if (worldman->GetWeather() == 2 || worldman->GetWeather() == 3) {
                 return;
             }
-
             for (i = 0; i < 15; i++) {
                 firefly2[i]->Move();
                 firefly2[i]->Draw();
@@ -3290,6 +3767,18 @@ void WORLD::Draw()
     static float v = 0.0f;
     int i;
     sceVu0FMATRIX m;
+
+
+
+
+
+
+
+
+
+
+
+
     sceVu0FVECTOR pos = { 24000.0f, 24000.0f, 100.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR tmp;
@@ -3297,7 +3786,6 @@ void WORLD::Draw()
     sceVu0FVECTOR scale;
     ccMaterial* mat;
     ccObj* obj;
-
     if (!snowfirst) {
         snowfirst = 1;
         if (worldman->GetWeather() == 4 || worldman->GetWeather() == 5) {
@@ -3308,14 +3796,24 @@ void WORLD::Draw()
         }
     }
 
+
     if (!game->inBattle) {
         DrawMiniMap();
     }
 
+
+
     worldman->dof2->MakePacket(&sysLayer);
     worldman->dof->MakePacket(&sysLayer);
+
+
+
+
     worldman->SetActiveLayer(6);
     if (mirageWall) {
+
+
+
         sceVu0CopyVector(ppos, plw.pw->pos);
         ppos[2] = 0.0f;
         pos[0] = 0.0f;
@@ -3323,26 +3821,28 @@ void WORLD::Draw()
         if (worldman->GetFieldType() == 0 || worldman->GetFieldType() == 1) {
             pos[1] = -3000.0f;
         }
-
         pos[2] = 0.0f;
         pos[3] = 1.0f;
+
         if (checkCameraType() == 1) {
             cameraGetRot2(rot, 1);
         }
         else {
             cameraGetRot(rot, checkCameraID());
         }
-
         rot[0] = 0.0f;
         rot[1] = 0.0f;
+
         scale[0] = 1.3f;
         scale[1] = 1.0f;
         scale[2] = 1.0f;
+
         sceVu0UnitMatrix(m);
         sceVu0RotMatrix(m, m, rot);
         sceVu0ApplyMatrix(pos, m, pos);
         sceVu0AddVector(pos, ppos, pos);
         pos[3] = 1.0f;
+
         ccTransPosW2P(tmp, pos);
         ccTransPosP2W(pos, tmp);
         mirageWall->SetMatrix_PosRotXYZScale(pos, rot, scale);
@@ -3352,26 +3852,42 @@ void WORLD::Draw()
         mirageWall->Draw();
     }
 
+
+
+
+
     if (waterSurface2) {
+
+
+
         mat = (ccMaterial*)effccs->GetSubstAdrsF("MAT_sfzwat1_1", 0);
         mat->u = Ftoi12(u) - mat->chunk->cropU;
+
         obj = (ccObj*)waterSurface3->GetSubstAdrsF("OBJ_water00", false);
         SetUVOf(obj, 0.0f, v, 1);
+
         worldman->SetActiveLayer(1);
+
         waterSurface2->GetWorldPos(pos);
         ccTransPosW2P(tmp, pos);
         ccTransPosP2W(pos, tmp);
         waterSurface->SetTransMatrix(pos);
         waterSurface->AnimateForward();
         waterSurface->Draw();
+
+
+
         waterSurface3->SetTransMatrix(pos);
         waterSurface3->AnimateForward();
         waterSurface3->Draw();
+
         worldman->SetActiveLayer(6);
+
         waterSurface2->SetTransMatrix(pos);
         waterSurface2->AnimateForward();
         waterUVModifi((ccObj*)waterSurface2->GetSubstAdrsF("OBJ_water00", false));
         waterSurface2->Draw();
+
         u += 0.005f * PC_DtScale();
         v += 0.005f * PC_DtScale();
         if (v > 1.0f) {
@@ -3380,30 +3896,43 @@ void WORLD::Draw()
         }
     }
 
+
     worldman->refLayer->MakePacketDrawBuffTrans(texChunk);
+
+
+
     worldman->SetActiveLayer(1);
+
     objTexGrp->LockBlt();
     DrawObject();
     objTexGrp->UnlockBlt();
     objTexGrp->MakePacketLoadData(ccLayer::active);
+
     worldman->SetActiveLayer(2);
+
     objTexGrp2->LockBlt();
     for (i = 0; i < KeyObjNum; i++) {
         if (fobj2[i]->type == 0 || fobj2[i]->type == 1) {
             fobj2[i]->Draw();
         }
     }
-
     objTexGrp2->UnlockBlt();
     objTexGrp2->MakePacketLoadData(ccLayer::active);
+
     worldman->SetActiveLayer(4);
+
     floorTexGrp->LockBlt();
     DrawMesh();
     floorTexGrp->UnlockBlt();
     floorTexGrp->MakePacketLoadData(ccLayer::active);
+
     worldman->SetActiveLayer(3);
+
     DrawEffect();
+
     worldman->SetActiveLayer(5);
+
+
     if (tobj) {
         tobj->Move();
         tobj->Draw();
@@ -3414,60 +3943,149 @@ void WORLD::Draw()
         bird->Draw();
     }
 
+
     worldman->SetActiveLayer(3);
+
+
+
+
     if (worldman->CheckLensFlare()) {
+
         float dist[6] = { 0.2f, 0.3f, 0.5f, 0.55f, 0.75f, 0.8f };
+
+
+
+
+
+
 
         char* dmynameP[7] = { "DMY_sfp7lig_1point", "DMY_sfp7lig_2point", "DMY_sfp7lig_3point", "DMY_sfp7lig_4point",
                               "DMY_sfp7lig_5point", "DMY_sfp7lig_6point", "DMY_sfp7lig_7point" };
+
+
+
+
+
+
+
         char* dmynameK[7] = { "DMY_sfklig_1point", "DMY_sfklig_2point", "DMY_sfklig_3point", "DMY_sfklig_4point",
                               "DMY_sfklig_5point", "DMY_sfklig_6point", "DMY_sfklig_7point" };
+
+
+
+
+
+
+
         char* dmynameG[7] = { "DMY_sfglig_1point", "DMY_sfglig_2point", "DMY_sfglig_3point", "DMY_sfglig_4point",
                               "DMY_sfglig_5point", "DMY_sfglig_6point", "DMY_sfglig_7point" };
+
+
+
+
+
+
+
         char* dmynameH[7] = { "DMY_sfhlig_1point", "DMY_sfhlig_2point", "DMY_sfhlig_3point", "DMY_sfhlig_4point",
                               "DMY_sfhlig_5point", "DMY_sfhlig_6point", "DMY_sfhlig_7point" };
+
+
+
+
+
+
+
         char* dmynameA[4] = { "DMY_sfalig_1point", "DMY_sfalig_2point", "DMY_sfalig_3point", "DMY_sfalig_4point" };
+
+
+
+
+
         char* dmynameB[4] = { "DMY_sfblig_1point", "DMY_sfblig_2point", "DMY_sfblig_3point", "DMY_sfblig_4point" };
+
+
+
+
+
         char* dmynameC[4] = { "DMY_sfclig_1point", "DMY_sfclig_2point", "DMY_sfclig_3point", "DMY_sfclig_4point" };
+
+
+
+
+
         char* dmynameD[4] = { "DMY_sfdlig_1point", "DMY_sfdlig_2point", "DMY_sfdlig_3point", "DMY_sfdlig_4point" };
+
+
+
+
+
         char* dmynameI[7] = { "DMY_sfilig_1point", "DMY_sfilig_2point", "DMY_sfilig_3point", "DMY_sfilig_4point",
                               "DMY_sfilig_5point", "DMY_sfilig_6point", "DMY_sfilig_7point" };
+
+
+
+
+
+
+
         char* dmynameM[7] = { "DMY_sfmlig_1point", "DMY_sfmlig_2point", "DMY_sfmlig_3point", "DMY_sfmlig_4point",
                               "DMY_sfmlig_5point", "DMY_sfmlig_6point", "DMY_sfmlig_7point" };
 
+
+
+
+
+
+
+
         switch (fieldType) {
         case 0:
+
             lensflare->Draw(bgccs, dmynameA[bgNum], 1);
             break;
         case 1:
+
             lensflare->Draw(bgccs, dmynameB[bgNum], 1);
             break;
         case 2:
+
             lensflare->Draw(bgccs, dmynameC[bgNum], 1);
             break;
         case 3:
+
             lensflare->Draw(bgccs, dmynameD[bgNum], 1);
             break;
         case 5:
+
             lensflare->Draw(bgccs, dmynameG[bgNum], 1);
             break;
         case 6:
+
             lensflare->Draw(bgccs, dmynameH[bgNum], 1);
             break;
         case 7:
+
             lensflare->Draw(bgccs, dmynameI[bgNum], 1);
             break;
         case 8:
+
             lensflare->Draw(bgccs, dmynameK[bgNum], 1);
             break;
         case 9:
+
             lensflare->Draw(bgccs, dmynameM[bgNum], 1);
             break;
         case 10:
+
             lensflare->Draw(bgccs, dmynameP[bgNum], 1);
             break;
         }
     }
+
+
+
+
+
 
     switch (fieldType) {
     case 0:
@@ -3478,25 +4096,23 @@ void WORLD::Draw()
         break;
     }
 
+
     DrawBG();
+
     worldman->SetActiveLayer(0);
 }
 
 void WORLD::SetCenter(float x, float y)
 {
-    int i;
-    int j;
-    float addx;
-    float addy;
-
+    int i, j;
+    float addx, addy;
     ofs_x = x;
     ofs_y = y;
+
     field->mx = x / 600.0f;
     field->my = y / 600.0f;
-
-    // Unused
     addx = field->mx;
-    addy = field->my;
+    addy = field->my; // UNUSED: for DWARF
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             chip[i][j]->RelocateMesh(i, j);
@@ -3507,20 +4123,24 @@ void WORLD::SetCenter(float x, float y)
 void WORLD::AddCenter(float x, float y)
 {
     int skip;
+
+
     sceVu0FVECTOR ls = { 0.0f, 0.0f, 2000.0f, 0.0f };
     sceVu0FVECTOR le = { 0.0f, 0.0f, -100.0f, 0.0f };
-
     skip = 0;
     ofs_x += x;
     ofs_y += y;
+
     field->flagx = skip;
     field->flagy = skip;
+
     if (!(ofs_x <= field->maxx)) {
         ofs_x += field->minx - field->maxx;
     }
     else if (ofs_x < field->minx) {
         ofs_x += field->maxx - field->minx;
     }
+
 
     if (!(ofs_y <= field->maxy)) {
         ofs_y += field->miny - field->maxy;
@@ -3542,14 +4162,24 @@ float WORLD::GetHeight(float xpos, float ypos)
 
     x = xpos;
     y = ypos;
+
+
+
+
+
+
+
+
     mx = x / 600.0f;
     my = y / 600.0f;
+
     if (field->check3[mx / 2][my / 2] == 1) {
         return -500.0f;
     }
 
     xofs = fmod(x, 600.0);
     yofs = fmod(y, 600.0);
+
     sceVu0FVECTOR v[6] = {
         { 0.0f, 600.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 1.0f },     { 600.0f, 600.0f, 0.0f, 1.0f },
         { 600.0f, 0.0f, 0.0f, 1.0f }, { 600.0f, 600.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 1.0f },
@@ -3568,19 +4198,25 @@ float WORLD::GetHeight(float xpos, float ypos)
     float x3;
     float y3;
     float z3;
-
     v[0][2] = field->GetHeight(mx, my + 1);
     v[1][2] = field->GetHeight(mx, my);
     v[2][2] = field->GetHeight(mx + 1, my + 1);
+
     v[3][2] = field->GetHeight(mx + 1, my);
     v[4][2] = field->GetHeight(mx + 1, my + 1);
     v[5][2] = field->GetHeight(mx, my);
+
+
     ls[0] = xofs;
     ls[1] = yofs;
     ls[2] = 2500.0f;
+
     le[0] = xofs;
     le[1] = yofs;
     le[2] = -1200.0f;
+
+
+
     x1 = v[0][0];
     y1 = v[0][1];
     z1 = v[0][2];
@@ -3598,13 +4234,13 @@ float WORLD::GetHeight(float xpos, float ypos)
     if (r != -1.0f) {
         return le[2];
     }
-
     ls[0] = xofs;
     ls[1] = yofs;
     ls[2] = 2500.0f;
     le[0] = xofs;
     le[1] = yofs;
     le[2] = -1200.0f;
+
     x1 = v[3][0];
     y1 = v[3][1];
     z1 = v[3][2];
@@ -3638,21 +4274,31 @@ void WORLD::SetFood()
     int foodNum;
     int foodIndex[3];
 
+
     if (water != 0) {
+
         ccEntryParamClear(&param);
+
         sceVu0CopyVector(param.pos, fobj2[water]->wp);
         param.pos[2] = 0.0f;
+
         param.type = 1;
         param.id = 20;
         param.area = 1;
         param.entRoot = -1;
         param.areaNum = game->field;
         param.land = 0;
+
         g_entCtrl->entryObject(&param);
     }
 
+
+
+
     for (i = 0; i < KeyObjNum; i++) {
+
         result.num = 0;
+
         if (fobj2[i]->anm != 0) {
             fobj2[i]->anm->GetSubstAdrs("OBJ_xgfood0a*", &result);
         }
@@ -3662,9 +4308,11 @@ void WORLD::SetFood()
 
         if (result.num < 4 && result.num != 0) {
             foodNum = fieldrand(result.num) + 1;
+
             foodIndex[0] = 0;
             foodIndex[1] = 0;
             foodIndex[2] = 0;
+
             while (foodNum != 0) {
                 while (1) {
                     k = ccRand();
@@ -3676,34 +4324,44 @@ void WORLD::SetFood()
                         continue;
                     }
 #endif
+
                     if (foodIndex[k] == 0) {
                         break;
                     }
                 }
-
                 foodIndex[k] = 1;
+
                 coord = (ccCoord*)result.tbl[k].adrs;
-                coord->UpdateLWMatrix();
-                sceVu0CopyVector(pos, coord->lwMatrix[3]);
+                coord->GetWorldPos(pos);
+
                 sceVu0AddVector(pos, pos, fobj2[i]->wp);
                 pos[3] = 1.0f;
+
+
                 ccEntryParamClear(&param);
+
+
                 sceVu0CopyVector(param.pos, pos);
+
                 param.type = 1;
                 param.id = worldman->GetFood();
                 param.area = 1;
                 param.entRoot = -1;
                 param.areaNum = game->field;
                 param.land = 0;
+
                 g_entCtrl->entryObject(&param);
                 foodNum--;
             }
         }
     }
 
+
     for (j = 0; j < 40; j++) {
         for (i = 0; i < 40; i++) {
+
             result.num = 0;
+
             if (fobj[i][j] != 0) {
                 if (fobj[i][j]->anm != 0) {
                     fobj[i][j]->anm->GetSubstAdrs("OBJ_xgfood0a*", &result);
@@ -3714,9 +4372,11 @@ void WORLD::SetFood()
 
                 if (result.num < 4 && result.num != 0) {
                     foodNum = fieldrand(result.num) + 1;
+
                     foodIndex[0] = 0;
                     foodIndex[1] = 0;
                     foodIndex[2] = 0;
+
                     while (foodNum != 0) {
                         while (1) {
                             k = ccRand();
@@ -3728,25 +4388,32 @@ void WORLD::SetFood()
                                 continue;
                             }
 #endif
+
                             if (foodIndex[k] == 0) {
                                 break;
                             }
                         }
-
                         foodIndex[k] = 1;
+
                         coord = (ccCoord*)result.tbl[k].adrs;
-                        coord->UpdateLWMatrix();
-                        sceVu0CopyVector(pos, coord->lwMatrix[3]);
+                        coord->GetWorldPos(pos);
+
                         sceVu0AddVector(pos, pos, fobj[i][j]->wp);
                         pos[3] = 1.0f;
+
+
                         ccEntryParamClear(&param);
+
+
                         sceVu0CopyVector(param.pos, pos);
+
                         param.type = 1;
                         param.id = worldman->GetFood();
                         param.area = 1;
                         param.entRoot = -1;
                         param.areaNum = game->field;
                         param.land = 0;
+
                         g_entCtrl->entryObject(&param);
                         foodNum--;
                     }
@@ -3817,21 +4484,22 @@ void WORLD::SetSpecialObj()
             fobj2[i]->clump->GetObjAdrsF("OBJ_xgsymb*", 0, &result);
         }
 
-        if (result.num && fieldrand(100) > 40) {
-            coord = (ccCoord*)result.tbl[fieldrand(result.num)].adrs;
-            coord->UpdateLWMatrix();
-            sceVu0CopyVector(pos, coord->lwMatrix[3]);
-            sceVu0AddVector(pos, pos, fobj2[i]->wp);
-            pos[3] = 1.0f;
-            ccEntryParamClear(&param);
-            sceVu0CopyVector(param.pos, pos);
-            param.type = 1;
-            param.id = 0x12;
-            param.area = 1;
-            param.entRoot = -1;
-            param.areaNum = game->field;
-            param.land = 0;
-            g_entCtrl->entryObject(&param);
+        if (result.num) {
+            if (fieldrand(100) > 40) {
+                coord = (ccCoord*)result.tbl[fieldrand(result.num)].adrs;
+                coord->GetWorldPos(pos);
+                sceVu0AddVector(pos, pos, fobj2[i]->wp);
+                pos[3] = 1.0f;
+                ccEntryParamClear(&param);
+                sceVu0CopyVector(param.pos, pos);
+                param.type = 1;
+                param.id = 0x12;
+                param.area = 1;
+                param.entRoot = -1;
+                param.areaNum = game->field;
+                param.land = 0;
+                g_entCtrl->entryObject(&param);
+            }
         }
     }
 
@@ -3843,21 +4511,22 @@ void WORLD::SetSpecialObj()
                     fobj[i][j]->anm->GetSubstAdrs("OBJ_xgsymb*", &result);
                 }
 
-                if (result.num && fieldrand(100) > 40) {
-                    coord = (ccCoord*)result.tbl[fieldrand(result.num)].adrs;
-                    coord->UpdateLWMatrix();
-                    sceVu0CopyVector(pos, coord->lwMatrix[3]);
-                    sceVu0AddVector(pos, pos, fobj[i][j]->wp);
-                    pos[3] = 1.0f;
-                    ccEntryParamClear(&param);
-                    sceVu0CopyVector(param.pos, pos);
-                    param.type = 1;
-                    param.id = 0x12;
-                    param.area = 1;
-                    param.entRoot = -1;
-                    param.areaNum = game->field;
-                    param.land = 0;
-                    g_entCtrl->entryObject(&param);
+                if (result.num) {
+                    if (fieldrand(100) > 40) {
+                        coord = (ccCoord*)result.tbl[fieldrand(result.num)].adrs;
+                        coord->GetWorldPos(pos);
+                        sceVu0AddVector(pos, pos, fobj[i][j]->wp);
+                        pos[3] = 1.0f;
+                        ccEntryParamClear(&param);
+                        sceVu0CopyVector(param.pos, pos);
+                        param.type = 1;
+                        param.id = 0x12;
+                        param.area = 1;
+                        param.entRoot = -1;
+                        param.areaNum = game->field;
+                        param.land = 0;
+                        g_entCtrl->entryObject(&param);
+                    }
                 }
             }
         }
@@ -3874,8 +4543,7 @@ void WORLD::SetSpecialObj()
 
                     if (result.num) {
                         coord = (ccCoord*)result.tbl[0].adrs;
-                        coord->UpdateLWMatrix();
-                        sceVu0CopyVector(pos, coord->lwMatrix[3]);
+                        coord->GetWorldPos(pos);
                         sceVu0AddVector(firePos[fireNum], pos, fobj[i][j]->wp);
                         firePos[fireNum][3] = 1.0f;
                         fireNum++;
@@ -3888,8 +4556,7 @@ void WORLD::SetSpecialObj()
 
                     if (result.num) {
                         coord = (ccCoord*)result.tbl[0].adrs;
-                        coord->UpdateLWMatrix();
-                        sceVu0CopyVector(pos, coord->lwMatrix[3]);
+                        coord->GetWorldPos(pos);
                         sceVu0AddVector(firePos[fireNum], pos, fobj[i][j]->wp);
                         firePos[fireNum][3] = 1.0f;
                         fireNum++;
@@ -4019,17 +4686,61 @@ void WORLD::SetCover()
     int t;
     float z;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     err = 0; // UNUSED: for DWARF
     for (i = 0; i < 40; i++) {
         for (j = 0; j < 40; j++) {
             if (field->check2[i][j] != 1 && field->check3[i][j] == 0) {
+
                 t = fieldrand(4);
                 xpos = 1200.0f * i;
                 ypos = 1200.0f * j;
                 switch (t) {
                 case 0:
-                    y = 0;
-                    x = 0;
+                    x = y = 0;
                     xpos -= 300.0f;
                     ypos -= 300.0f;
                     break;
@@ -4079,7 +4790,6 @@ void WORLD::SetDungeonEnter(int index, FOBJECT_TABLE* tbl)
             if (field->CheckMount(x, y, x + tbl->p->w, y + tbl->p->h)) {
                 continue;
             }
-
             if (field->CheckArea(x, y, x + tbl->p->w, y + tbl->p->h)) {
                 continue;
             }
@@ -4142,15 +4852,18 @@ void WORLD::SetKeyObject(FOBJECT_TABLE* tbl, int loop)
     int cnt;
     int idx;
     FOBJECT_INFO_TABLE* ptr;
-
     cnt = 0;
+
+
     for (i = 0; i < loop; i++) {
         ptr = tbl->p;
+
         idx = fieldrand(tbl->num);
         ptr += idx;
         while (1) {
             x = fieldrand(40 - ptr->w);
             y = fieldrand(40 - ptr->h);
+
             if ((ptr->flat & 2) || (ptr->flat & 4)) {
                 if (!field->CheckMount(x, y, x + ptr->w, y + ptr->h) && !field->CheckArea(x, y, x + ptr->w, y + ptr->h)) {
                     break;
@@ -4166,8 +4879,11 @@ void WORLD::SetKeyObject(FOBJECT_TABLE* tbl, int loop)
                 break;
             }
 
+
+
             cnt++;
             if (cnt == 300) {
+
                 return;
             }
         }
@@ -4182,6 +4898,7 @@ void WORLD::SetKeyObject(FOBJECT_TABLE* tbl, int loop)
         fp->idx = idx;
         fp->SetPosition2(x, y, ptr->w, ptr->h, field, ccs, ptr->clumpname, ptr->anmname);
         fp->wp[2] = GetHeight(fp->wp[0], fp->wp[1]);
+
         if (ptr->flat & 2) {
             fp->wp[2] = 0.0f;
         }
@@ -4200,15 +4917,19 @@ void WORLD::SetSubObject(FOBJECT_TABLE* tbl, int loop)
     int cnt;
     int idx;
     FOBJECT_INFO_TABLE* ptr;
-
     cnt = 0;
+
+
+
     for (i = 0; i < loop; i++) {
         ptr = tbl->p;
+
         idx = fieldrand(tbl->num);
         ptr += idx;
         while (1) {
             x = fieldrand(40 - ptr->w);
             y = fieldrand(40 - ptr->h);
+
             if ((ptr->flat & 2) || (ptr->flat & 4)) {
                 if (!field->CheckMount(x, y, x + ptr->w, y + ptr->h) && !field->CheckArea(x, y, x + ptr->w, y + ptr->h)) {
                     break;
@@ -4224,27 +4945,30 @@ void WORLD::SetSubObject(FOBJECT_TABLE* tbl, int loop)
                 break;
             }
 
+
+
             cnt++;
             if (cnt == 300) {
+
                 return;
             }
         }
-
         if ((ptr->flat & 2) || (ptr->flat & 4)) {
             field->Hide(x, y, ptr->w, ptr->h);
             field->Flat(x, y, ptr->w * 3, ptr->h * 3);
         }
-
         fp = new FOBJECT2;
         fp->type = 2;
         fp->idx = idx;
         fp->SetPosition2(x, y, ptr->w, ptr->h, field, ccs, ptr->clumpname, ptr->anmname);
         fp->wp[2] = GetHeight(fp->wp[0], fp->wp[1]);
+
         if ((ptr->flat & 2) || (ptr->flat & 4)) {
             fp->wp[2] = 0.0f;
         }
 
         fobj2[KeyObjNum] = fp;
+
         KeyObjNum++;
     }
 }
@@ -4259,17 +4983,24 @@ void WORLD::SetLake(FOBJECT_TABLE* tbl)
     int cnt;
     int idx;
     FOBJECT_INFO_TABLE* ptr;
-
     cnt = 0; // UNUSED: for DWARF
     ptr = tbl->p;
+
     idx = fieldrand(tbl->num);
     ptr += idx;
     do {
+
+
+
         x = fieldrand(37);
         y = fieldrand(37);
+
     } while (field->CheckMount(x, y, x + 3, y + 3) || field->CheckArea(x, y, x + 3, y + 3));
+
+
     field->Hide(x + 1, y + 1, 1, 1);
     field->Flat(x, y, 9, 9);
+
     for (j = y; j < y + 3; j++) {
         for (i = x; i < x + 3; i++) {
             field->check[i][j] = 1;
@@ -4281,8 +5012,14 @@ void WORLD::SetLake(FOBJECT_TABLE* tbl)
     fp->idx = idx;
     fp->SetPosition2(x + 1, y + 1, ptr->w, ptr->h, field, ccs, ptr->clumpname, ptr->anmname);
     fp->wp[2] = GetHeight(fp->wp[0], fp->wp[1]);
+
     fp->wp[2] = 0.0f;
+
     fobj2[KeyObjNum] = fp;
+
+
+
+
     water = KeyObjNum;
     waterSurface = new ccAnm;
     waterSurface->SetAnm((ccAnmChunk*)effccs->GetChunkAdrsF("ANM_sfwat1_1a", 0), 0);
@@ -4293,9 +5030,11 @@ void WORLD::SetLake(FOBJECT_TABLE* tbl)
     waterSurface3 = new ccAnm;
     waterSurface3->SetAnm((ccAnmChunk*)effccs->GetChunkAdrsF("ANM_sfwat1_1a", 0), 0);
     waterSurface3->SetTransMatrix(fp->wp);
+
     waterSurface->SetFogSw(0);
     waterSurface2->SetFogSw(0);
     waterSurface3->SetFogSw(0);
+
     KeyObjNum++;
 }
 
@@ -4308,8 +5047,10 @@ void WORLD::SetBaseObject(FOBJECT_TABLE* tbl, int loop)
     int cnt;
     int idx;
     FOBJECT_INFO_TABLE* ptr;
-
     cnt = 0;
+
+
+
     for (i = 0; i < loop; i++) {
         ptr = tbl->p;
         idx = fieldrand(tbl->num);
@@ -4317,6 +5058,7 @@ void WORLD::SetBaseObject(FOBJECT_TABLE* tbl, int loop)
         while (1) {
             x = fieldrand(40 - ptr->w);
             y = fieldrand(40 - ptr->h);
+
             if ((ptr->flat & 2) || (ptr->flat & 4)) {
                 if (!field->CheckMount(x, y, x + ptr->w, y + ptr->h) && !field->CheckArea(x, y, x + ptr->w, y + ptr->h)) {
                     break;
@@ -4332,8 +5074,16 @@ void WORLD::SetBaseObject(FOBJECT_TABLE* tbl, int loop)
                 break;
             }
 
+
+
+
+
+
+
+
             cnt++;
             if (cnt == 300) {
+
                 return;
             }
         }
@@ -4348,9 +5098,11 @@ void WORLD::SetBaseObject(FOBJECT_TABLE* tbl, int loop)
         fp->idx = idx;
         fp->SetPosition2(x, y, ptr->w, ptr->h, field, ccs, ptr->clumpname, ptr->anmname);
         fp->wp[2] = GetHeight(fp->wp[0], fp->wp[1]);
+
         if (ptr->flat & 2) {
             fp->wp[2] = 0.0f;
         }
+
 
         fobj[x][y] = fp;
     }
@@ -4365,8 +5117,10 @@ void WORLD::SetTreeObject(FOBJECT_TABLE* tbl, int loop)
     int cnt;
     int idx;
     FOBJECT_INFO_TABLE* ptr;
-
     cnt = 0;
+
+
+
     for (i = 0; i < loop; i++) {
         ptr = tbl->p;
         idx = fieldrand(tbl->num);
@@ -4374,6 +5128,7 @@ void WORLD::SetTreeObject(FOBJECT_TABLE* tbl, int loop)
         while (1) {
             x = fieldrand(40 - ptr->w);
             y = fieldrand(40 - ptr->h);
+
             if ((ptr->flat & 2) || (ptr->flat & 4)) {
                 if (!field->CheckMount(x, y, x + ptr->w, y + ptr->h) && !field->CheckArea(x, y, x + ptr->w, y + ptr->h)) {
                     break;
@@ -4389,8 +5144,16 @@ void WORLD::SetTreeObject(FOBJECT_TABLE* tbl, int loop)
                 break;
             }
 
+
+
+
+
+
+
+
             cnt++;
             if (cnt == 300) {
+
                 return;
             }
         }
@@ -4405,9 +5168,11 @@ void WORLD::SetTreeObject(FOBJECT_TABLE* tbl, int loop)
         fp->idx = idx;
         fp->SetPosition2(x, y, ptr->w, ptr->h, field, ccs, ptr->clumpname, ptr->anmname);
         fp->wp[2] = GetHeight(fp->wp[0], fp->wp[1]);
+
         if (ptr->flat & 2) {
             fp->wp[2] = 0.0f;
         }
+
 
         fobj[x][y] = fp;
     }
@@ -4423,25 +5188,35 @@ void WORLD::SetTreeObject_B(FOBJECT_TABLE* tbl, int loop)
     int cnt;
     int len;
     FOBJECT_INFO_TABLE* ptr;
-
     cnt = 0;
+
+
+
     for (i = 0; i < loop; i++) {
+
         len = fieldrand(3) + 3;
         while (1) {
+
             x = fieldrand(40 - len);
             y = fieldrand(39);
             if (!field->CheckMount(x, y, x + len, y + 1) && !field->CheckArea(x, y, x + len, y + 1)) {
                 break;
             }
 
+
             cnt++;
             if (cnt == 300) {
+
                 return;
             }
         }
 
         field->Flat(x, y, len * 3, 3);
         field->Hide(x, y, len, 1);
+
+
+
+
         fp = new FOBJECT;
         fp->type = 4;
         fp->idx = fieldrand(2);
@@ -4450,6 +5225,10 @@ void WORLD::SetTreeObject_B(FOBJECT_TABLE* tbl, int loop)
         fp->SetPosition2(x, y, ptr->w, ptr->h, field, ccs, ptr->clumpname, ptr->anmname);
         fp->wp[2] = 0.0f;
         fobj[x][y] = fp;
+
+
+
+
         for (j = 0; j < len - 2; j++) {
             fp = new FOBJECT;
             fp->type = 4;
@@ -4460,6 +5239,8 @@ void WORLD::SetTreeObject_B(FOBJECT_TABLE* tbl, int loop)
             fp->wp[2] = 0.0f;
             fobj[x + j + 1][y] = fp;
         }
+
+
 
         fp = new FOBJECT;
         fp->type = 4;
@@ -4491,6 +5272,14 @@ void WORLD::DrawSteam(int flag)
     static float step = 0.5f;
     static sceVu0FVECTOR pos;
 
+
+
+
+
+
+
+
+
     if (!flag) {
         sleep = 0;
         step = 0.5f;
@@ -4499,6 +5288,7 @@ void WORLD::DrawSteam(int flag)
     }
 
     if (!sleep) {
+
         if (!num) {
             x = fieldrand(2000) - 1000;
             y = fieldrand(2000) - 1000;
@@ -4507,10 +5297,12 @@ void WORLD::DrawSteam(int flag)
             ccTransPosP2W(pos, pos);
             pos[2] = GetHeight(pos[0], pos[1]) + 20.0f;
             pos[3] = 1.0f;
+
             ccSeOn3D(0x2B, pos);
         }
 
         sleep = fieldrand(4) + 3;
+
         cnt = fieldrand(5) + 2;
         for (i = 0; i < cnt; i++) {
             pos2[0] = fieldrand(50);

@@ -4,19 +4,13 @@
 #include "source/common.h"
 #include "source/menuwin.h"
 
-class ccChar;
 class ccFont;
 class ccKanji;
 class ccLayer;
 class ccScFade;
 class ccSprite;
 class ccTscb;
-class ccAttribute;
-class ccBattleAbility;
-class ccBattleEffect;
-class ccCondition;
 class ccItemList;
-class ccTolerance;
 
 class ccMenuCtrl {
 public:

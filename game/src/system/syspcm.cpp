@@ -1,7 +1,7 @@
 #include "system/syspcm.h"
 #include "system/thread.h"
 #include "source/sndSYS.h"
-#include "eekernel.h"
+#include "ccinterrupt.h"
 #include "system/libccs2.h"
 
 class ccStream;
@@ -14,6 +14,13 @@ int ccPcmSound::sbuff[16];
 
 static int pcmSetData;
 
+static inline void ResetPcmWriteCount()
+{
+    if (pcmSetData) {
+        pcmSetData = 0;
+    }
+}
+
 // Thread flags in tscb->param[1]
 enum {
     PCM_START = 1,
@@ -24,8 +31,11 @@ enum {
 void ccPcmSound::Open()
 {
     SemaParam semaParam;
-
     pcmSetData = 0;
+
+
+
+
     pcmTransStream = 0;
     pcmBuffCnt = 0;
     pcmBuffWNum = 0;
@@ -33,9 +43,14 @@ void ccPcmSound::Open()
     pcmBuffCntNext = -1;
     pcmErr0 = 0;
     pcmBuff = (char*)ccMemalign(0x80, 0x40000);
+
+
+
     semaParam.initCount = 0;
     semaParam.maxCount = 0;
     pcmSema = CreateSema(&semaParam);
+
+
     tscb = ccStartThread(ccPsmSoundPlayTh, thPri, 0x800);
     tscb->name = "PCM";
     tscb->param[0] = (spointer)this;
@@ -46,11 +61,13 @@ void ccPcmSound::Open()
 
 void ccPcmSound::StartPlay()
 {
-    if (pcmSetData) {
-        pcmSetData = 0;
-    }
+
+    ResetPcmWriteCount();
+
+
 
     if (tscb) {
+
         tscb->param[1] |= PCM_START;
         SignalSema(pcmSema);
     }
@@ -59,30 +76,29 @@ void ccPcmSound::StartPlay()
 void ccPcmSound::NextData()
 {
     int f;
+    ResetPcmWriteCount();
 
-    if (pcmSetData) {
-        pcmSetData = 0;
-    }
+
 
     if (tscb) {
+
         f = DIntr();
         if (pcmBuffCntNext < 0) {
             pcmBuffCntNext = pcmBuffCnt;
         }
-
-        if (f) {
-            EIntr();
-        }
+        RestoreInterrupts(f);
     }
 }
 
 void ccPcmSound::EndPlay()
 {
-    if (pcmSetData) {
-        pcmSetData = 0;
-    }
+
+    ResetPcmWriteCount();
+
+
 
     if (tscb) {
+
         tscb->param[1] |= PCM_END;
         SignalSema(pcmSema);
     }
@@ -95,8 +111,16 @@ ccPcmSound::~ccPcmSound()
 
 void ccPcmSound::Close()
 {
+
+
+
+
     pcmTransStream = 0;
     if (tscb) {
+
+
+
+
         tscb->param[1] |= PCM_CLOSE;
         tscb = 0;
         SignalSema(pcmSema);
@@ -111,10 +135,10 @@ char* ccPcmSound::GetWriteBlock()
     }
 
     if (pcmBuff == 0 || pcmBuffCnt == 256) {
+
         pcmErr0++;
         return 0;
     }
-
     return pcmBuff + pcmBuffWNum * 1024;
 }
 
@@ -122,16 +146,16 @@ char* ccPcmSound::GetWriteBlock()
 void ccPcmSound::SetWriteBlock()
 {
     int f;
-
     if (tscb) {
+
+
         pcmSetData++;
+
+
         f = DIntr();
         pcmBuffWNum = (pcmBuffWNum + 1) % 256;
         pcmBuffCnt++;
-        if (f) {
-            EIntr();
-        }
-
+        RestoreInterrupts(f);
         SignalSema(pcmSema);
     }
 }
@@ -155,7 +179,8 @@ void ccPcmSound::PlayThread(ccTscb* tsm)
         WaitSema(pcmSema);
         f = tsm->GetParamValue(1);
         tsm->param[1] = 0;
-        if ((data = (void*)tsm->param[2]) != 0) {
+        data = (void*)tsm->param[2];
+        if (data) {
             tsm->param[2] = 0;
             sewordCmd2a(0x250, (spointer)data);
         }
@@ -197,9 +222,7 @@ void ccPcmSound::PlayThread(ccTscb* tsm)
                 pcmBuffCntNext--;
             }
 
-            if (f) {
-                EIntr();
-            }
+            RestoreInterrupts(f);
         }
     }
 

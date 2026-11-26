@@ -28,23 +28,21 @@ void ccView::GetScreenClip(float* pos)
 void ccView::GetScreenClip(int* pos)
 {
     sceVu0FVECTOR vec;
-
-    vec[0] = bboxClipMin[0];
-    vec[1] = bboxClipMin[1];
-    vec[2] = bboxClipMax[0];
-    vec[3] = bboxClipMax[1];
+    GetScreenClip(vec);
     sceVu0FTOI4Vector(pos, vec);
 }
 
-inline void ccApplyMatrixFTOI0(int* ivec, float (*m)[4], float* fvec)
+// ivec = (int)(layer_screen * fvec) with VU0 macro instructions; layer_screen is at this + 0x190.
+void ccView::ApplyLayerScreenMatrix(int* ivec, float* fvec)
 {
 #ifdef __MWERKS__
     asm {
+        addiu v1, this, 0x190
         lqc2 vf8, 0(fvec)
-        lqc2 vf4, 0x0(m)
-        lqc2 vf5, 0x10(m)
-        lqc2 vf6, 0x20(m)
-        lqc2 vf7, 0x30(m)
+        lqc2 vf4, 0x0(v1)
+        lqc2 vf5, 0x10(v1)
+        lqc2 vf6, 0x20(v1)
+        lqc2 vf7, 0x30(v1)
         vmulax.xyzw ACC, vf4, vf8x
         vmadday.xyzw ACC, vf5, vf8y
         vmaddaz.xyzw ACC, vf6, vf8z
@@ -56,14 +54,9 @@ inline void ccApplyMatrixFTOI0(int* ivec, float (*m)[4], float* fvec)
     int i;
 
     for (i = 0; i < 4; i++) {
-        ivec[i] = (int)(m[0][i] * fvec[0] + m[1][i] * fvec[1] + m[2][i] * fvec[2] + m[3][i] * fvec[3]);
+        ivec[i] = (int)(layer_screen[0][i] * fvec[0] + layer_screen[1][i] * fvec[1] + layer_screen[2][i] * fvec[2] + layer_screen[3][i] * fvec[3]);
     }
 #endif
-}
-
-void ccView::ApplyLayerScreenMatrix(int* ivec, float* fvec)
-{
-    ccApplyMatrixFTOI0(ivec, layer_screen, fvec);
 }
 
 #ifdef PC_PORT
@@ -78,12 +71,16 @@ inline ulong ccScissor(ulong x0, ulong x1, ulong y0, ulong y1)
 
 void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, float ax, float ay)
 {
+
+
     this->cx = cx;
     this->cy = cy;
     this->x = x;
     this->y = y;
     this->w = w;
     this->h = h;
+
+
     x *= (float)ccSys->screenW / 512.0f;
     w *= (float)ccSys->screenW / 512.0f;
     cx *= (float)ccSys->screenW / 512.0f;
@@ -124,15 +121,27 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
     }
 #endif
     cy *= (float)ccSys->screenH / 384.0f;
+
+
+
+
+
+
     *(ulong*)&scissor = ccScissor((ulong)(0.5f + x), (ulong)(0.5f + x + w) - 1, (ulong)(0.5f + y), (ulong)(0.5f + y + h) - 1);
+
+
     x += 2048.0f - ccSys->screenW / 2;
     y += 2048.0f - ccSys->screenH / 2;
     scx = x + cx;
     scy = y + cy;
+
+
     bboxClipMin[0] = (unsigned int)(0.5f + x);
     bboxClipMin[1] = (unsigned int)(0.5f + y);
     bboxClipMax[0] = (unsigned int)(0.5f + (x + w));
     bboxClipMax[1] = (unsigned int)(0.5f + (y + h));
+
+
     SetAspect(ax, ay);
 }
 
@@ -222,8 +231,10 @@ void ccView::SetView(const ccCam& cam, sceVu0FMATRIX mat)
     };
     S* s;
     float proj;
-
     s = (S*)ccSpadAlloc(sizeof(S));
+
+
+
     if (mat) {
         sceVu0MulMatrix(s->m0, mat, (float (*)[4])cam.matrix);
     }
@@ -232,6 +243,8 @@ void ccView::SetView(const ccCam& cam, sceVu0FMATRIX mat)
     }
 
     sceVu0CopyMatrix(world_view, s->m0);
+
+
     sceVu0UnitMatrix(s->m1);
     sceVu0RotMatrixX(s->m1, s->m1, -3.1415927f);
     sceVu0InversMatrix(s->m2, s->m0);
@@ -240,12 +253,28 @@ void ccView::SetView(const ccCam& cam, sceVu0FMATRIX mat)
     fview[3][1] = 0.0f;
     fview[3][2] = 0.0f;
     fview[3][3] = 1.0f;
+
+
     sceVu0ApplyMatrix(viewVector, s->m2, lightVector);
+
 
     proj = 0.017453292f * cam.viewRange / 2.0f;
     proj = (unsigned int)ccSys->screenW / (2.0f * tanf(proj));
     screenZ = proj;
+
+
+
+
     ccSetViewScreenClipMatrix(s->m1, s->m2, clip_screen, proj, ax, ay * ccSys->screenAspect, scx, scy, zmin, zmax, bboxClipMin[3], bboxClipMax[3]);
+
+
+
+
+
+
+
+
+
     sceVu0CopyMatrix(view_screen, s->m1);
     sceVu0MulMatrix(world_clip, s->m2, s->m0);
     sceVu0MulMatrix(world_screen, s->m1, s->m0);

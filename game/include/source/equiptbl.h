@@ -2,7 +2,7 @@
 #ifndef EQUIPTBL_H
 #define EQUIPTBL_H
 
-#include "source/common.h"
+class ccEquipmentParam;
 
 extern ccEquipmentParam equipmentHeadTbl[];
 extern ccEquipmentParam equipmentBodyTbl[];

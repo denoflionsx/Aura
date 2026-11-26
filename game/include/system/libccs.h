@@ -6,8 +6,6 @@
 #include "system/shadow.h"
 #include "system/syshelper.h"
 
-class ccChunkBasis;
-
 class ccAnm;
 class ccAnmChunk;
 class ccAnmIndex;
@@ -15,35 +13,21 @@ class ccAnmModifyMatAll;
 class ccAnmNote;
 class ccBboxChunk;
 class ccCam;
-class ccCamChunk;
 class ccChunkIndex;
-class ccChunkSearchResult;
 class ccClumpChunk;
-class ccClutChunk;
 class ccCpathIndex;
-class ccDrawEnv;
 class ccDummyPosChunk;
-class ccDummyPosRotChunk;
-class ccEffChunk;
-class ccExtObjChunk;
 class ccHitChunk;
 class ccLayer;
 class ccLayerChunk;
 class ccLayerChunkTbl;
-class ccLightChunk;
-class ccMaterialChunk;
-class ccModelChunk;
-class ccObj;
 class ccObjChunk;
 class ccPartChunk;
 class ccStreamDrawLayer;
 class ccStreamDrawLayerList;
 class ccStreamReader;
 class ccStreamShadow;
-class ccTexChunk;
 class ccTscb;
-class ccMmatChunk;
-class ccVertexMinMum;
 #ifdef PC_PORT
 struct ccStreamInterp;
 #endif

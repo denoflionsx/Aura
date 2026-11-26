@@ -1,6 +1,20 @@
-#include "libvu0.h"
-#include "math.h"
-#include "portability.h"
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 982 after 113
+#pragma name_counter 1061 after 185
+#pragma name_counter 1075 after 195
+#pragma name_counter 900113 after 259
+#pragma name_counter 1139 after 262
+#pragma name_counter 1435 after 511
+#pragma name_counter 900116 after 548
+#pragma name_counter 1474 after 559
+#pragma name_counter 1472 after 560
+#pragma name_counter 900127 after 562
+#pragma name_counter 1523 after 592
+#pragma name_counter 1569 after 628
+#pragma name_counter 1875 after 863
+#include "source/town03.h"
+
 #include "source/calc.h"
 #include "source/camera.h"
 #include "source/ccSaveData.h"
@@ -8,10 +22,16 @@
 #include "source/effect.h"
 #include "source/player.h"
 #include "source/roottown.h"
-#include "source/sobj.h"
 #include "source/sndlib.h"
-#include "source/world_man.h"
+#include "source/sobj.h"
+#include "source/vector.h"
+#ifdef PC_PORT
+void PC_HudBegin(int part); // port/game/hud_scale.cpp
+void PC_HudEnd();
+#endif
 #include "source/water.h"
+#include "source/world_man.h"
+
 #include "system/font.h"
 #include "system/libcc3d.h"
 #include "system/libccs.h"
@@ -19,15 +39,12 @@
 #include "system/sprite.h"
 #include "system/syshelper.h"
 #include "system/syslayer.h"
-#include "system/sysview.h"
 #include "system/system.h"
+#include "system/sysview.h"
 
-#include "source/town03.h"
-#include "source/vector.h"
-#ifdef PC_PORT
-void PC_HudBegin(int part); // port/game/hud_scale.cpp
-void PC_HudEnd();
-#endif
+#include "libvu0.h"
+#include "math.h"
+#include "portability.h"
 
 class AIRSHIP {
 public:
@@ -80,15 +97,21 @@ AIRSHIP::AIRSHIP(ccStream* ccs)
 
     smokeCnt = 0;
     smokeSleep = 1;
+
     isMove = 1;
     turn = 0;
     speed = 0.0f;
+
     point = 0;
+
     rot[0] = 0.0f;
     rot[1] = 0.0f;
     rot[2] = 0.0f;
+
     sleep = 0;
     sleep2 = 0;
+
+
     dmy = (ccDummyPosChunk*)ccs->GetChunkAdrsF("DMY_marker69", 0);
     sceVu0CopyVector(target[0], dmy->pos);
     sceVu0CopyVector(startPos, dmy->pos);
@@ -99,7 +122,10 @@ AIRSHIP::AIRSHIP(ccStream* ccs)
     dmy = (ccDummyPosChunk*)ccs->GetChunkAdrsF("DMY_marker71", 0);
     sceVu0CopyVector(target[2], dmy->pos);
     sceVu0CopyVector(target[3], ((ccDummyPosChunk*)ccs->GetChunkAdrsF("DMY_marker72", 0))->pos);
+
+
     sceVu0SubVector(dist, goalPos, pos);
+
     ship[0] = new ccAnm;
     ship[0]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr3shi01_a", 0), 0);
 }
@@ -110,17 +136,17 @@ void AIRSHIP::Move()
     sceVu0FVECTOR add;
     sceVu0FVECTOR smokePos;
     sceVu0FVECTOR pos2;
-
     float dt = PC_DtScale();
-
     pos[2] = -500.0f;
     ship[0]->SetMatrix_PosRotXYZ(pos, rot);
     ship[0]->AnimateForward();
     pos[2] = 0.0f;
+
     if (sleep) {
         if (PC_IsFixedTick()) {
             sleep--;
         }
+
         switch (turn) {
         case 0:
             rot[2] -= 0.010471975f * dt;
@@ -160,6 +186,7 @@ void AIRSHIP::Move()
             break;
         }
 
+
         if (sleep == 0) {
             sleep2 = 300;
         }
@@ -171,8 +198,9 @@ void AIRSHIP::Move()
         if (!PC_IsFixedTick()) {
             return;
         }
-
         sleep2--;
+
+
         if (smokeSleep == 0) {
             smokePos[0] = -180.0f;
             smokePos[1] = 500.0f;
@@ -180,25 +208,32 @@ void AIRSHIP::Move()
             pos2[0] = -2.0f;
             pos2[1] = 1.0f;
             pos2[2] = -8.0f;
+
             sceVu0UnitMatrix(m);
             sceVu0RotMatrix(m, m, rot);
             sceVu0ApplyMatrix(smokePos, m, smokePos);
             sceVu0ApplyMatrix(pos2, m, pos2);
             sceVu0AddVector(smokePos, smokePos, pos);
+
             effSmokeN(smokePos, pos2, (float)(fieldrand(3) + 3), fieldrand(40) + 40, 109, 0x200, 0x20);
+
             smokePos[0] = 180.0f;
             smokePos[1] = 500.0f;
             smokePos[2] = 900.0f;
             pos2[0] = 2.0f;
             pos2[1] = 1.0f;
             pos2[2] = -8.0f;
+
             sceVu0UnitMatrix(m);
             sceVu0RotMatrix(m, m, rot);
             sceVu0ApplyMatrix(smokePos, m, smokePos);
             sceVu0ApplyMatrix(pos2, m, pos2);
             sceVu0AddVector(smokePos, smokePos, pos);
+
             effSmokeN(smokePos, pos2, (float)(fieldrand(3) + 3), fieldrand(40) + 40, 109, 0x200, 0x20);
+
             ccSeOn3D(235, pos);
+
             smokeSleep = fieldrand(8) + 6;
         }
         else {
@@ -212,8 +247,10 @@ void AIRSHIP::Move()
     if (speed >= 1.0f) {
         speed = 0.0f;
         sceVu0CopyVector(pos, goalPos);
+
         sleep = 300;
         turn++;
+
         if (turn == 6) {
             turn = 0;
         }
@@ -244,16 +281,17 @@ void AIRSHIP::Move()
             sceVu0CopyVector(goalPos, target[0]);
             break;
         }
-
         sceVu0SubVector(dist, goalPos, pos);
+
         return;
     }
-
     sceVu0ScaleVector(add, dist, speed);
     sceVu0AddVector(pos, add, startPos);
     if (!PC_IsFixedTick()) {
         return;
     }
+
+
 
     if (smokeSleep == 0) {
         smokePos[0] = -180.0f;
@@ -262,29 +300,35 @@ void AIRSHIP::Move()
         pos2[0] = -2.0f;
         pos2[1] = 3.0f;
         pos2[2] = 5.0f;
+
         sceVu0UnitMatrix(m);
         sceVu0RotMatrix(m, m, rot);
         sceVu0ApplyMatrix(smokePos, m, smokePos);
         sceVu0ApplyMatrix(pos2, m, pos2);
         sceVu0AddVector(smokePos, smokePos, pos);
+
         effSmokeN(smokePos, pos2, (float)(fieldrand(3) + 3), fieldrand(40) + 40, 109, 0x200, 0x20);
+
         smokePos[0] = 180.0f;
         smokePos[1] = 500.0f;
         smokePos[2] = 900.0f;
         pos2[0] = 2.0f;
         pos2[1] = 3.0f;
         pos2[2] = 5.0f;
+
         sceVu0UnitMatrix(m);
         sceVu0RotMatrix(m, m, rot);
         sceVu0ApplyMatrix(smokePos, m, smokePos);
         sceVu0ApplyMatrix(pos2, m, pos2);
         sceVu0AddVector(smokePos, smokePos, pos);
-        effSmokeN(smokePos, pos2, (float)(fieldrand(3) + 3), fieldrand(40) + 40, 109, 0x200, 0x20);
-        smokeSleep = fieldrand(8) + 6;
-        return;
-    }
 
-    smokeSleep--;
+        effSmokeN(smokePos, pos2, (float)(fieldrand(3) + 3), fieldrand(40) + 40, 109, 0x200, 0x20);
+
+        smokeSleep = fieldrand(8) + 6;
+    }
+    else {
+        smokeSleep--;
+    }
 }
 
 STATIC_MODEL_INFO RT_MODELTABLE03[34] = {
@@ -335,6 +379,17 @@ inline void SetMapFrame(ccLayer* l)
     l->view->SetFrame(340.0f, 36.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
 }
 
+// Describes the null texture the water surfaces draw through
+static inline void SetWaterTexDesc(ccTexChunkDesc& d)
+{
+    d.flag = 0x50;
+    d.psm = 0;
+    d.tw = 7;
+    d.th = 7;
+    d.aref = 0x70;
+    d.mipmap = 0;
+}
+
 ROOTTOWN03::ROOTTOWN03()
 {
     int i;
@@ -349,8 +404,9 @@ ROOTTOWN03::ROOTTOWN03()
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     unsigned int fogcolor;
     ccTexChunk* texc;
-
     townCode = 2;
+
+
     worldman->mapLayer = new ccLayer(50, 0);
     SetMapFrame(worldman->mapLayer);
     map[0] = 0;
@@ -359,10 +415,18 @@ ROOTTOWN03::ROOTTOWN03()
     cbg[0] = 0;
     cbg[1] = 0;
     cbg[2] = 0;
+
+
+
+
     mapw = 140;
     maph = 256;
     stepw = 1.02f;
     steph = 1.013f;
+
+
+
+
     if (saveData->crisis) {
         ccs = ccStream::GetCCSAdrs("town03d");
     }
@@ -370,17 +434,25 @@ ROOTTOWN03::ROOTTOWN03()
         ccs = ccStream::GetCCSAdrs("town03");
     }
 
+
     town03Ship = new AIRSHIP(ccs);
     r = 12;
     g = 20;
     b = 20;
+
+
+
+
     fogcolor = r | (g << 8) | (b << 16);
     cc3d->SetFog(3000.0f, 15000.0f, 0.0f, 85.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
+
+
+
+
     for (i = 0; i < 50; i++) {
         modelArray[i] = 0;
     }
-
     for (i = 0; i < 15; i++) {
         anmArray[i] = 0;
     }
@@ -388,6 +460,13 @@ ROOTTOWN03::ROOTTOWN03()
     for (i = 0; i < sizeof(RT_MODELTABLE03) / sizeof(STATIC_MODEL_INFO); i++) {
         modelArray[i] = new STATICMODEL(ccs, &RT_MODELTABLE03[i]);
     }
+
+
+
+
+
+
+
 
     bg2[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr3bac1", 0));
     bg2[1] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr3bac2", 0));
@@ -397,6 +476,7 @@ ROOTTOWN03::ROOTTOWN03()
     bg2[1]->SetFogSw(0);
     bg2[2]->SetFogSw(0);
     bg2[3]->SetFogSw(0);
+
     if (saveData->crisis) {
         cbg[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr3dat1_1", 0));
         cbg[1] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr3dat1_2", 0));
@@ -422,18 +502,25 @@ ROOTTOWN03::ROOTTOWN03()
         map[1]->layer = fontLayer;
         map[1]->SetTex("town03", "TEX_sr3map1", 1);
     }
-
     map[2] = new ccMask(6, 6);
     map[2]->layer = worldman->mapLayer;
     map[2]->SetTex("xallow0", "TEX_xallow0", 1);
+
+
+
+
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+
     lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr3bac1a", 0), 0);
     GetSubst(lgtAnm, town03Light[0].lightName);
     lgtAnm->AnimateForward();
+
     lightNum = 0;
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
+
     for (i = 0; i < sizeof(town03Light) / sizeof(LIGHT_INFO); i++) {
         switch (town03Light[i].type) {
         case 0:
@@ -452,41 +539,51 @@ ROOTTOWN03::ROOTTOWN03()
         }
     }
 
+
+
+
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
     objTexGrp2 = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj2", 0);
     floorTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_floor", 0);
+
+
+
+
+
+
+
     waterAnm[0] = new ccAnm;
     waterAnm[0]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr3wat1a", 0), 0);
     waterAnm[0]->SetFogSw(0);
     obj = (ccObj*)waterAnm[0]->GetSubstAdrsF("OBJ_sr3wat00", 0);
     obj->Duplicate(0x2008);
+
     waterAnm[1] = new ccAnm;
     waterAnm[1]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr3wat1a", 0), 0);
     waterAnm[1]->SetFogSw(0);
     obj = (ccObj*)waterAnm[1]->GetSubstAdrsF("OBJ_sr3wat00", 0);
     obj->Duplicate(0x2000);
+
     waterAnm[2] = new ccAnm;
     waterAnm[2]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr3wat1a", 0), 0);
     waterAnm[2]->SetFogSw(0);
     obj = (ccObj*)waterAnm[2]->GetSubstAdrsF("OBJ_sr3wat00", 0);
     obj->Duplicate(0x2000);
+
     waterAnm[0]->SetMatrix_PosRotZYX(pos, rot);
     waterAnm[0]->AnimateForward();
     waterAnm[1]->SetMatrix_PosRotZYX(pos, rot);
     waterAnm[1]->AnimateForward();
     waterAnm[2]->SetMatrix_PosRotZYX(pos, rot);
     waterAnm[2]->AnimateForward();
-    desc.flag = 0x50;
-    desc.psm = 0;
-    desc.tw = 7;
-    desc.th = 7;
-    desc.aref = 0x70;
-    desc.mipmap = 0;
+
+
+
+    SetWaterTexDesc(desc);
     desc.pos[0].x = 0x380;
     desc.pos[0].y = 0;
-    texc = new ccTexChunk(&nullTexIndex, &nullClutIndex, &desc);
-    texChunk = texc;
+    texChunk = texc = new ccTexChunk(&nullTexIndex, &nullClutIndex, &desc);
     obj = (ccObj*)waterAnm[0]->GetSubstAdrsF("OBJ_sr3wat00", 0);
     ChangeTexOf(obj, texChunk, 0);
 }
@@ -500,10 +597,13 @@ ROOTTOWN03::~ROOTTOWN03()
 {
     int i;
 
+
+
     delete bg2[0];
     delete bg2[1];
     delete bg2[2];
     delete bg2[3];
+
     for (i = 0; i < 3; i++) {
         delete waterAnm[i];
     }
@@ -520,20 +620,32 @@ void ROOTTOWN03::DrawBG()
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     ccMaterial* mat;
 
+
+
     float dt = PC_DtScale();
     v[0] += 0.001f * dt;
     v[1] += 0.002f * dt;
+
     if (v[0] > 1.0f) {
         v[0] = PC_WrapUV(v[0]);
     }
-
     if (v[1] > 1.0f) {
         v[1] = PC_WrapUV(v[1]);
     }
 
+
+
+
+
+
+
+
+
+
     pos[0] = 0.0f;
     pos[1] = 0.0f;
     pos[2] = 0.0f;
+
     for (i = 0; i < 4; i++) {
         ccLayer::active = worldman->bgLayer[i];
         bg2[i]->SetMatrix_PosRotZYX(pos, rot);
@@ -546,6 +658,7 @@ void ROOTTOWN03::DrawBG()
         mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sr3dat1_3", 0);
         mat->u = Ftoi12(v[1]) - mat->chunk->cropU;
         mat->v = Ftoi12(v[1]) - mat->chunk->cropV;
+
         ccLayer::active = worldman->bgLayer[4];
         cbg[0]->SetMatrix_PosRotZYX(pos, rot);
         cbg[0]->Draw();
@@ -567,12 +680,20 @@ void ROOTTOWN03::DrawObj()
 {
     int i;
 
+
     objTexGrp->LockBlt();
+
     for (i = 0; i < sizeof(RT_MODELTABLE03) / sizeof(STATIC_MODEL_INFO); i++) {
         if (modelArray[i]->type == 2) {
             modelArray[i]->Draw();
         }
     }
+
+
+
+
+
+
 
     objTexGrp->UnlockBlt();
     objTexGrp->MakePacketLoadData(ccLayer::active);
@@ -582,12 +703,20 @@ void ROOTTOWN03::DrawObj2()
 {
     int i;
 
+
     objTexGrp2->LockBlt();
+
     for (i = 0; i < sizeof(RT_MODELTABLE03) / sizeof(STATIC_MODEL_INFO); i++) {
         if (modelArray[i]->type == 3) {
             modelArray[i]->Draw();
         }
     }
+
+
+
+
+
+
 
     objTexGrp2->UnlockBlt();
     objTexGrp2->MakePacketLoadData(ccLayer::active);
@@ -595,27 +724,25 @@ void ROOTTOWN03::DrawObj2()
 
 void ROOTTOWN03::DrawFloor()
 {
+
     floorTexGrp->LockBlt();
     modelArray[0]->Draw();
     modelArray[1]->Draw();
     modelArray[2]->Draw();
     modelArray[3]->Draw();
+
     modelArray[4]->Draw();
     modelArray[5]->Draw();
     modelArray[6]->Draw();
     modelArray[7]->Draw();
+
     floorTexGrp->UnlockBlt();
     floorTexGrp->MakePacketLoadData(ccLayer::active);
 }
 
-static inline void FadeInIcon(ICONPOS* p)
+static inline void AddIconAlpha(ICONPOS* icon, int change)
 {
-    if (PC_IsFixedTick() && p->alpha != 128) {
-        p->alpha += 4;
-        if (p->alpha > 128) {
-            p->alpha = 128;
-        }
-    }
+    icon->alpha += change;
 }
 
 #ifdef PC_PORT
@@ -635,18 +762,18 @@ void ROOTTOWN03::DrawMap()
     float y;
     int alpha;
     int coveralpha;
-
     addy = 0;
     cy = (maph - 160) / 2;
+
     static float r = 0.0f;
 
     if (worldman->townMapMode == 1) {
         return;
     }
+
 #ifdef PC_PORT
     PC_UiMapBegin(1);
 #endif
-
     ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
@@ -660,15 +787,24 @@ void ROOTTOWN03::DrawMap()
     map[0]->transp = worldman->GetMapAlpha();
     map[1]->transp = worldman->GetMapAlpha();
     map[2]->transp = worldman->GetMapAlpha();
+
     sceVu0CopyVector(direc, plw.pw->dirc);
     sceVu0CopyVector(pos, plw.pw->pos);
+
+
+
     x = pos[0] / 100.0f;
     x *= stepw;
     x += 16.0f;
+
     y = -1.0f * pos[1];
     y /= 100.0f;
     y *= steph;
     y += 46.0f;
+
+
+
+
     if (cy) {
         addy = (int)y;
         if (addy > cy) {
@@ -684,6 +820,9 @@ void ROOTTOWN03::DrawMap()
         }
     }
 
+
+
+
     map[0]->SetDrawSize(140.0f, 160.0f);
     map[0]->SetTexelSize(140, 160);
     map[0]->SetTexPos(0, cy + addy, 1);
@@ -691,6 +830,19 @@ void ROOTTOWN03::DrawMap()
     map[0]->SetCenter(0.0f, 0.0f);
     map[0]->SetAlpha(128);
     map[0]->MakePacket(0, 1);
+
+
+
+
+
+
+
+
+
+
+
+
+
     map[2]->SetTexPos(0, 0, 1);
     map[2]->SetDrawSize(16.0f, 16.0f);
     map[2]->SetTexelSize(16, 16);
@@ -702,13 +854,23 @@ void ROOTTOWN03::DrawMap()
     map[2]->SetCenter(-8.0f, -10.0f);
     map[2]->SetAlpha(alpha);
     map[2]->MakePacketS(0, 1);
+
+
+
+
     map[1]->SetCenter(0.0f, 0.0f);
     for (i = 0; i < sizeof(RT03ICONPOS) / sizeof(ICONPOS); i++) {
         if (cy + addy < RT03ICONPOS[i].y) {
+
+
+
+
             map[1]->SetTexPos(0xA4, 0, 1);
             map[1]->SetTexelSize(54, 59);
             map[0]->SetCenter(-27.0f, -29.0f);
             map[1]->SetDrawSize(54.0f, 59.0f);
+
+
             if (i == 3) {
                 map[1]->SetDrawSize(54.0f, 59.0f);
                 map[1]->ctrl |= 0x20;
@@ -736,10 +898,12 @@ void ROOTTOWN03::DrawMap()
 #endif
                 map[1]->ctrl |= 0x20;
             }
-
             map[1]->SetAlpha(RT03ICONPOS[i].alpha);
             map[1]->MakePacket(0, 1);
             map[1]->ctrl &= ~0x20;
+
+
+
             map[1]->SetTexPos(RT03ICONPOS[i].u, RT03ICONPOS[i].v, 1);
             map[1]->SetDrawSize(25.0f, 24.0f);
             map[1]->SetTexelSize(25, 24);
@@ -757,17 +921,26 @@ void ROOTTOWN03::DrawMap()
                 else {
                     map[1]->SetPos(6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f), 14.0f + (mapY + RT03ICONPOS[i].y - cy - addy - 59.0f));
                 }
-
                 RT03ICONPOS[i].tmpx2 = (int)(6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f));
                 RT03ICONPOS[i].tmpy2 = (int)(14.0f + (mapY + RT03ICONPOS[i].y - cy - addy - 59.0f));
             }
-
             map[1]->SetAlpha(RT03ICONPOS[i].alpha);
             map[1]->MakePacket(0, 1);
-            FadeInIcon(&RT03ICONPOS[i]);
+
+            if (PC_IsFixedTick() && RT03ICONPOS[i].alpha != 128) {
+                AddIconAlpha(&RT03ICONPOS[i], 4);
+                if (RT03ICONPOS[i].alpha > 128) {
+                    RT03ICONPOS[i].alpha = 128;
+                }
+            }
         }
         else {
+
+
             if (RT03ICONPOS[i].alpha != 0 && RT03ICONPOS[i].tmpx != -1) {
+
+
+
                 map[1]->SetTexPos(0xA4, 0, 1);
                 map[1]->SetTexelSize(54, 59);
                 map[1]->SetDrawSize(54.0f, 59.0f);
@@ -779,9 +952,12 @@ void ROOTTOWN03::DrawMap()
                 else {
                     map[1]->ctrl |= 0x20;
                 }
-
                 map[1]->MakePacket(0, 1);
                 map[1]->ctrl &= ~0x20;
+
+
+
+
                 map[1]->SetTexPos(RT03ICONPOS[i].u, RT03ICONPOS[i].v, 1);
                 map[1]->SetDrawSize(25.0f, 24.0f);
                 map[1]->SetTexelSize(25, 24);
@@ -789,7 +965,8 @@ void ROOTTOWN03::DrawMap()
                 map[1]->SetAlpha(RT03ICONPOS[i].alpha);
                 map[1]->MakePacket(0, 1);
                 if (PC_IsFixedTick()) {
-                    RT03ICONPOS[i].alpha -= 4;
+
+                    AddIconAlpha(&RT03ICONPOS[i], -4);
                     if (RT03ICONPOS[i].alpha < 0) {
                         RT03ICONPOS[i].alpha = 0;
                     }
@@ -801,6 +978,10 @@ void ROOTTOWN03::DrawMap()
         }
     }
 
+
+
+
+
     coveralpha = 128;
     map[0]->SetTexPos(0x8C, 0, 1);
     map[0]->SetDrawSize(24.0f, 140.0f);
@@ -808,12 +989,15 @@ void ROOTTOWN03::DrawMap()
     map[0]->SetPos(71.0f, 12.0f);
     map[0]->SetRotate(-1.5707964f);
     map[0]->SetCenter(-12.0f, -70.0f);
+
     if (cy + addy <= 9) {
         coveralpha = ((cy + addy) << 7) / 10;
     }
-
     map[0]->SetAlpha(coveralpha);
     map[0]->MakePacketS(0, 1);
+
+
+
     map[0]->SetTexPos(0x8C, 0, 1);
     map[0]->SetDrawSize(24.0f, 140.0f);
     map[0]->SetTexelSize(24, 140);
@@ -824,9 +1008,9 @@ void ROOTTOWN03::DrawMap()
     if (addy > 38) {
         coveralpha = ((cy - addy) << 7) / 10;
     }
-
     map[0]->SetAlpha(coveralpha);
     map[0]->MakePacketS(0, 1);
+
     map[2]->SendPacketS();
     map[0]->SendPacketS();
     map[1]->SendPacketS();
@@ -842,37 +1026,59 @@ inline void SetUVOf(ccAnm* a, float u, float v, int n)
 
 void ROOTTOWN03::Draw()
 {
-    static float u = 0.0f;
     ccObj* obj;
+    static float u = 0.0f;
     int i;
     sceVu0FVECTOR camPos;
 
     worldman->SetActiveLayer(1);
+
+
+
     SetUVOf(waterAnm[1], u, 0.0f, 2);
     SetUVOf(waterAnm[2], 0.0f, u, 1);
+
     cameraGetPos(camPos, camID);
+
+
     worldman->SetActiveLayer(3);
     obj = GetWaterObj(waterAnm[0]);
     waterUVModifi2(obj, camPos, 32000.0f);
+
+
+
+
+
+
     worldman->SetActiveLayer(1);
     waterAnm[0]->AnimateForward();
     waterAnm[0]->Draw();
+
     worldman->objLayer->MakePacketDrawBuffTrans(texChunk);
+
     town03Ship->Move();
     town03Ship->ship[0]->Draw();
+
     DrawBG();
     worldman->SetActiveLayer(2);
     DrawObj2();
     DrawObj();
     DrawFloor();
+
+
     modelArray[29]->DrawWithOutFog();
     modelArray[30]->DrawWithOutFog();
     modelArray[31]->DrawWithOutFog();
     modelArray[32]->DrawWithOutFog();
     modelArray[33]->DrawWithOutFog();
+
+
+
     for (i = 0; i < sizeof(RT_MODELTABLE03) / sizeof(STATIC_MODEL_INFO); i++) {
-        if (modelArray[i]->type == 0 && i < 29) {
-            modelArray[i]->DrawWithOutFog();
+        if (modelArray[i]->type == 0) {
+            if (i < 29) {
+                modelArray[i]->DrawWithOutFog();
+            }
         }
     }
 
@@ -880,6 +1086,7 @@ void ROOTTOWN03::Draw()
     PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
 #endif
     DrawMap();
+
 #ifdef PC_PORT
     PC_HudEnd();
 #endif

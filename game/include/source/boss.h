@@ -12,7 +12,6 @@ class ccBossAfterImageManager;
 class ccBossCam;
 class ccClump;
 class ccIBossEff;
-class ccLayer;
 class ccScFade;
 
 // The typedef name is ours
@@ -345,6 +344,8 @@ public:
     virtual void DrawPartsClump(ccClump* pa);
     virtual void ExecPattern(int pat, int p0, int p1, int p2);
     virtual int ExecPatternIndex(int* patTbl, int index);
+
+
     virtual void SetPatternTbl(int* tbl)
     {
         patTbl = tbl;
@@ -352,31 +353,27 @@ public:
     }
 
     virtual void ChangeNextPattern();
+
     virtual int CheckEpitaph()
     {
         return epitaph;
     }
-
     virtual int CheckExit()
     {
         return exit;
     }
-
     virtual void OffExit()
     {
         exit = 0;
     }
-
     virtual void OnExit()
     {
         exit = 1;
     }
-
     virtual void OffDraw()
     {
         drawSW = 0;
     }
-
     virtual void OnDraw()
     {
         drawSW = 1;
@@ -386,27 +383,24 @@ public:
     {
         bodyHitSW = 0;
     }
-
     virtual void OnBodyHit()
     {
         bodyHitSW = 1;
     }
-
     virtual void OffCheatHP()
     {
         cheatHP = 0;
     }
-
     virtual void OnCheatHP()
     {
         cheatHP = 1;
     }
 
+
     virtual signed short GetPP()
     {
         return ((ccBossParam*)personality)->PP;
     }
-
     virtual signed short GetMaxPP()
     {
         return ccGetBossParam(base->id)->maxPP;
@@ -414,41 +408,40 @@ public:
 
     virtual void SpdUp(float ms, float rate);
     virtual void SpdDown(float ms, float rate);
+
+
+
+
     virtual void SetMaster(ccBoss* m, int n)
     {
         master = m;
         slaveID = n;
     }
-
     ccBoss* GetMaster()
     {
         return master;
     }
-
     void SetStopTime(int t)
     {
         m_stopTime = t;
         m_stopCounter = 0;
     }
-
     virtual void Order(int on)
     {
         orderNum = on;
     }
-
     virtual int CheckSlaveID()
     {
         return slaveID;
     }
 
+
     virtual void Action()
     {
     }
-
     virtual void Think()
     {
     }
-
     virtual void Slave()
     {
     }

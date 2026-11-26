@@ -113,4 +113,13 @@ extern ccDtMenu* dtMenu;
 
 void ccThDtMenu(void* data);
 
+#define INIT_MENU_LIST_ENTRY(list, entry)                                                                                                                                \
+    do {                                                                                                                                                                 \
+        (list).element = &(entry);                                                                                                                                       \
+        (list).data = (entry).data;                                                                                                                                      \
+        (list).disp = *(list).data++;                                                                                                                                    \
+        (list).x = *(list).data++;                                                                                                                                       \
+        (list).y = *(list).data++;                                                                                                                                       \
+    } while (0)
+
 #endif

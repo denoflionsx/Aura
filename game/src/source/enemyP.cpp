@@ -1,6 +1,15 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 966 after 8
+#pragma name_counter 900008 after 74
+#pragma name_counter 1032 after 118
+#pragma name_counter 900052 after 190
+#pragma name_counter 1104 after 192
+#include "source/enemy_entry.h"
 #include "source/calc.h"
-#include "source/enemy.h"
 #include "system/libccs2.h"
+#include "source/enemy.h"
+#include "source/enemy_cleanup.h"
 
 class ccEnemyP : public ccEnemy {
 public:
@@ -73,29 +82,41 @@ static void ccDestEnemyP(ccEntryObj* obj)
 {
     ccEnemyP* gw;
     ccEnemyWeaponCtrl* wc;
-    ccEnemyDustCtrl* dc;
-
     gw = (ccEnemyP*)obj;
-    wc = gw->wc;
-    if (wc) {
-        delete wc;
-    }
 
-    dc = gw->dc;
-    if (dc) {
-        delete dc;
-    }
+
+
+
+
+    wc = gw->wc;
+    ccDeleteEnemyResource(wc);
+
+
+
+
+
+
+
+    ccEnemyDustCtrl* dc = gw->dc;
+    ccDeleteEnemyResource(dc);
 }
 
 ccEnemyP::ccEnemyP(ccEntry* ent)
 {
+
     initEnemy(ent);
+
+
     actNum = 0;
     actCnt = 0;
+
     anmNumOld = -1;
     anmNum = 6;
     anmFlag = 1;
     frameNum = 0xFFFF;
+
+
+
     switch (eneId) {
     case 218:
         eneType = 0;
@@ -118,48 +139,75 @@ ccEnemyP::ccEnemyP(ccEntry* ent)
         break;
     }
 
+
+
+
+
     wc = 0;
     switch (eneType) {
+
+
     case 0:
         wc = new ccEnemyWeaponCtrl(1, epx1WpInfo, this);
         break;
+
+
+
     case 1:
         wc = new ccEnemyWeaponCtrl(1, epg1WpInfo, this);
         break;
+
+
+
     case 2:
         wc = new ccEnemyWeaponCtrl(2, epw1WpInfo, this);
         break;
+
+
+
     case 3:
         wc = new ccEnemyWeaponCtrl(2, epm1WpInfo, this);
         break;
     }
 
+
+
+
+
+
     dc = 0;
     switch (eneType) {
+
     case 2:
         dc = new ccEnemyDustCtrl(1, epw1DustInfo, this);
         break;
+
     case 3:
         dc = new ccEnemyDustCtrl(1, epm1DustInfo, this);
         break;
     }
+
+
+
 
     destFunc = ccDestEnemyP;
 }
 
 void ccEnemyP::think()
 {
+
     defaultThink();
 }
 
 void ccEnemyP::action()
 {
+
+
     switch (actNum) {
     case 0:
         if (actCnt == 0) {
             anmNum = 6;
         }
-
         if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
@@ -168,58 +216,85 @@ void ccEnemyP::action()
         }
         break;
     case 2:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
-
         if (!(actCnt & 0xF)) {
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
+
+#pragma stale_hascall(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)
+
 
         switch (eneType) {
         case 0:
         case 1:
         case 3: {
         }
-#pragma stale_hascall(0, 0, 1)
             actFollow(targetDirc, 0.05f, 0.5f * maxSpd, 0.05f, 1.0f);
             break;
         case 2:
-
-#pragma stale_hascall(0, 0, 0, 1)
             actFollow(targetDirc, 0.005f, 0.5f * maxSpd, 0.03f, 1.0f);
             break;
         }
+
         break;
     case 3:
+#pragma stale_hascall(0, 0, 0, 1, 1)
         if (actCnt == 0) {
             anmNum = 7;
         }
-
         if (targetFlag) {
-#pragma stale_hascall(0, 1, 1)
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.0f);
         }
         break;
     case 1:
+
         if (actCnt == 0) {
             anmNum = 7;
+
             optFlag0 = ccRand() & 1;
             optFlag1 = ccRand() & 1;
         }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         actEscape();
+
         break;
     case 4:
+
         if (actCnt == 0) {
             anmNum = 7;
         }
-
         actFollow(baseDirc, 0.06f, 0.5f * maxSpd, 0.1f, 1.0f);
         break;
     case 5:
-        if (targetFlag) {
 #pragma stale_hascall(1, 0, 0, 1)
+        if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
         else {
@@ -227,21 +302,29 @@ void ccEnemyP::action()
         }
         break;
     case 6:
+
+
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
+
                 actionFlag = 1;
             }
         }
 
+
         if (targetFlag) {
+
+
+
+
             switch (eneId) {
             case 218:
                 if (atkCnt < 16) {
-#pragma stale_hascall(0, 1, 1, 1)
+#pragma stale_hascall(0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1)
                     actFollow(targetDirc, 0.08f, 40.0f, 0.3f, 0.0f);
                 }
                 else {
@@ -250,33 +333,44 @@ void ccEnemyP::action()
                 break;
             default: {
             }
-#pragma stale_hascall(0, 0, 0, 1)
                 actFollow(targetDirc, 0.125f, 0.0f, 0.3f, 0.0f);
                 break;
             }
         }
+
         break;
     case 7:
+
+
         if (actCnt == 0) {
+
             anmNum = (ccRand() & 1) + 8;
         }
 
         if (anmFlag) {
+
             actionFlag = 1;
         }
-
 #pragma stale_hascall(0, 1)
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
+
+
         if (actCnt == 0) {
             anmNum = 10;
+
             speed = 0.0f;
         }
         break;
     case 9:
         break;
     }
+
+
+
+
+
 
     if (anmNum == 7) {
         moveFlag = 1;
@@ -288,9 +382,13 @@ void ccEnemyP::action()
 
 void ccEnemyP::exclusive()
 {
+
+
     if (wc) {
         wc->ctrl(this);
     }
+
+
 
     if (dc) {
         dc->ctrl(this, 0);
@@ -299,6 +397,8 @@ void ccEnemyP::exclusive()
 
 void ccEnemyP::note(ccAnmNote* note)
 {
+
+
     if (wc) {
         wc->note(this, note);
     }

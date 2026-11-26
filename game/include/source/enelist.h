@@ -4,6 +4,9 @@
 
 #include "source/entctrl.h"
 
-extern ccEnemyList ccEnemyListInfo[5][7];
+#define ENEMY_LIST_SERVER_COUNT 5
+#define ENEMY_LIST_CATEGORY_COUNT 7
+
+extern ccEnemyList ccEnemyListInfo[ENEMY_LIST_SERVER_COUNT][ENEMY_LIST_CATEGORY_COUNT];
 
 #endif

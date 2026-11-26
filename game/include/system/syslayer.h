@@ -8,7 +8,6 @@ class _sceDmaTag;
 class ccDLSortNode;
 class ccTexChunk;
 class ccLayer;
-class ccView;
 
 class ccDLSort {
 public:

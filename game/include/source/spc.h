@@ -1,7 +1,9 @@
 #ifndef SPC_H
 #define SPC_H
 
-class ccChar;
+#ifndef COMMON_H
+#include "source/common.h"
+#endif
 
 ccChar* inviteSpc(int spcID);
 void disbandSpc(int spcID);

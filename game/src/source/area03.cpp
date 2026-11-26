@@ -1,5 +1,9 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 940 after 37
+#pragma name_counter 1039 after 114
+#pragma name_counter 1085 after 154
 #include "eetypes.h"
-#include "source/eventarea.h"
 #include "source/ccSaveData.h"
 #include "source/event.h"
 #include "source/message.h"
@@ -44,41 +48,59 @@ EVENTAREA03::EVENTAREA03()
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
 
     cnt = 0;
+
     flag = GetGateMark(saveData, game->server) & 0x800;
+
+
+
+
     ccs = ccStream::GetCCSAdrs("se2_1");
     r = 30;
     g = 30;
     b = 30;
+#pragma stale_hascall(0, 0, 0, 0, 1)
+
+
+
     unsigned int fogcolor = r | (g << 8) | (b << 16);
-#pragma stale_hascall(0, 0, 1)
     cc3d->SetFog(150.0f, 4000.0f, 0.0f, 80.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
+
+
+
+
     for (i = 0; i < 50; i++) {
         modelArray[i] = 0;
     }
-
     for (i = 0; i < 25; i++) {
         anmArray[i] = 0;
     }
-
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
     }
 
     modelNum = 2;
     anmNum = 0;
+
     for (i = 0; i < modelNum; i++) {
         modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLE03[i]);
     }
 
+
+
+
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+
     lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_se2_1_1a", 0), 0);
     GetSubst(lgtAnm, eventarea03Light[0].lightName);
     lgtAnm->AnimateForward();
+
     lightNum = 0;
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
+
     for (i = 0; i < sizeof(eventarea03Light) / sizeof(LIGHT_INFO); i++) {
         switch (eventarea03Light[i].type) {
         case 0:
@@ -97,9 +119,17 @@ EVENTAREA03::EVENTAREA03()
         }
     }
 
+
+
+
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = 0;
     floorTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_floor", 0);
+
+
+
+
+
     sceVu0FVECTOR tpos = { 0.0f, 0.0f, 0.0f, 1.0f };
     worldman->SetStartPos(tpos);
 }
@@ -116,8 +146,10 @@ void EVENTAREA03::DrawBG()
     pos[0] = 0.0f;
     pos[1] = 0.0f;
     pos[2] = 0.0f;
+
     ccLayer::active = worldman->bgLayer[0];
     bg[0]->SetMatrix_PosRotZYX(pos, rot);
+
     bg[0]->Draw();
 }
 
@@ -133,6 +165,7 @@ void EVENTAREA03::DrawFloor()
 {
     int i;
 
+    // Type 1 models draw from the floor texture group on the active layer.
     floorTexGrp->LockBlt();
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 1) {
@@ -142,6 +175,7 @@ void EVENTAREA03::DrawFloor()
 
     floorTexGrp->UnlockBlt();
     floorTexGrp->MakePacketLoadData(ccLayer::active);
+    return;
 }
 
 void EVENTAREA03::Draw()
@@ -158,14 +192,15 @@ void EVENTAREA03::Draw()
 
     if (!flag) {
         if (cnt == 0) {
+
             changeCamera(3);
             cameraSetView(area03CamViewStart, camID);
             cameraSetPos(area03CamPosStart, camID);
             cameraGetRot(dirc, camID);
             cameraSetRot(dirc, camID);
+
             eventMng->MenuBan();
         }
-
         if (cnt < 140) {
             // cnt counts ticks and is one ahead between them; the phase keeps the move smooth.
             time = ((cnt > 0 && !PC_IsFixedTick() ? cnt - 1 : cnt) + PC_TickPhase()) / 120.0f;
@@ -179,6 +214,7 @@ void EVENTAREA03::Draw()
             pos[0] = area03CamPosStart[0] + time * (area03CamPosEnd[0] - area03CamPosStart[0]);
             pos[1] = area03CamPosStart[1] + time * (area03CamPosEnd[1] - area03CamPosStart[1]);
             pos[2] = area03CamPosStart[2] + time * (area03CamPosEnd[2] - area03CamPosStart[2]);
+
             cameraSetView(view, camID);
             cameraSetPos(pos, camID);
             cameraGetRot(dirc, camID);
@@ -192,9 +228,9 @@ void EVENTAREA03::Draw()
             ccMsg->Open(kiteSelfTalk, 0, -1, -1);
             cnt++;
         }
-
         if (cnt == 141) {
             if (ccMsg->Check(0)) {
+
                 eventMng->MenuClr();
                 changeCamera(1);
                 game->ChangeArea(0, 1);
@@ -204,6 +240,7 @@ void EVENTAREA03::Draw()
 
     worldman->SetActiveLayer(1);
     DrawFloor();
+
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 0) {
             modelArray[i]->Draw();

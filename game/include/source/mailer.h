@@ -9,7 +9,6 @@ class ccAnm;
 class ccClump;
 class ccStream;
 class ccMask;
-class ccLayer;
 class ccKanji;
 class ccMailData;
 class ccReMailData;

@@ -17,7 +17,6 @@ extern "C" {
 #endif
 void _sysbitInit(SysBit* bit, unsigned char* start, unsigned char* ring_start, int ring_size);
 int _sysbitNext(SysBit* bit, int n);
-void _sysbitFlush(SysBit* bit, int n);
 int _sysbitGet(SysBit* bit, int n);
 int _sysbitMarker(SysBit* bit);
 void _sysbitJump(SysBit* bit, int n);

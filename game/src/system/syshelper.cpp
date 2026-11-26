@@ -16,10 +16,12 @@ extern "C" float PC_WidescreenScale(void);
 int ccCmpChunkName(const char* name1, const char* name2)
 {
     if (*(const u64*)(name1 + 0) == *(const u64*)(name2 + 0) && *(const u64*)(name1 + 8) == *(const u64*)(name2 + 8)
-        && *(const u64*)(name1 + 16) == *(const u64*)(name2 + 16) && ((*(const u64*)(name1 + 24) ^ *(const u64*)(name2 + 24)) & 0x0000FFFFFFFFFFFFull) == 0) {
-        return 1;
+        && *(const u64*)(name1 + 16) == *(const u64*)(name2 + 16)) {
+        // The final six name bytes share a word with the following metadata.
+        if (((*(const u64*)(name1 + 24) ^ *(const u64*)(name2 + 24)) & 0x0000FFFFFFFFFFFFull) == 0) {
+            return 1;
+        }
     }
-
     return 0;
 }
 
@@ -30,12 +32,17 @@ int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index
 
     if (ccCmpChunkName(cname, index->name)) {
         s1 = index->path;
+
+
+
+
         switch (flag) {
         case 0:
             if (*(u32*)cpath != *(u32*)s1) {
                 return 0;
             }
             break;
+
         case 1:
             if (((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
                 return 0;
@@ -43,17 +50,22 @@ int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index
             break;
         case 2:
             if (s1[0] == '#' || ((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
+
                 return 0;
             }
             break;
         case 3:
             if (s1[0] != '#' || ((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
+
                 return 0;
             }
             break;
         }
 
         if (((u32*)cpath)[1] == ((u32*)s1)[1] && ((u64*)cpath)[1] == ((u64*)s1)[1] && ((u64*)cpath)[2] == ((u64*)s1)[2] && ((u64*)cpath)[3] == ((u64*)s1)[3]) {
+
+
+
             return 1;
         }
     }
@@ -71,18 +83,14 @@ void ccSetSearchChunkName(ccSearchChunkName& tmp, const char* name)
         if (name[i] == '?' || name[i] == '*') {
             f = 1;
         }
-
         if (name[i] == 0) {
             break;
         }
-
         tmp.name[i] = name[i];
     }
-
     for (; i < sizeof(tmp.name); i++) {
         tmp.name[i] = 0;
     }
-
     tmp.flag = f != 0;
 }
 
@@ -92,14 +100,15 @@ ccChunkIndex* ccGetExternalIndex(const ccChunkIndex* index)
     ccCoordChunk* coordChunk;
 
     while (index->ccstag == 0xA00) {
+
         coordChunk = (ccCoordChunk*)((ccExtObjChunk*)index->chunk)->objIndex->chunk;
         if (coordChunk == 0 || coordChunk == (ccCoordChunk*)4) {
+
+
             return 0;
         }
-
         index = coordChunk->index;
     }
-
     return (ccChunkIndex*)index;
 }
 
@@ -115,54 +124,45 @@ ccChunkIndex* ccMatchIndex(const ccSearchChunkName& match, const ccChunkIndex* i
     int f;
 
     if (match.name[0] == 'E' && match.name[1] == 'X' && match.name[2] == 'T') {
+
+
+
         if (index->ccstag != 0xA00) {
+
             return 0;
         }
     }
     else {
-        index = ccGetExternalIndex(index);
-        if (index == 0) {
+
+        if ((index = ccGetExternalIndex(index)) == 0) {
             return 0;
         }
     }
 
+
+
     if (match.flag) {
+
         f = ccMatchStr(index->name, match.name);
     }
     else {
         f = ccCmpChunkName(index->name, match.name);
     }
-
     return f ? (ccChunkIndex*)index : 0;
-}
-
-static inline void Grow_Search_Table_Capacity(u16& capacity)
-{
-    if (capacity >= 0x8000) {
-        ccHalt();
-    }
-
-    capacity *= 2;
-}
-
-template <class Entry> static inline void Reset_Search_Table(Entry*& table, u16& count, u16& capacity, u16& requested_size)
-{
-    if (table) {
-        delete[] table;
-    }
-
-    if (requested_size == 0) {
-        requested_size = 64;
-    }
-
-    table = new Entry[requested_size];
-    capacity = requested_size;
-    count = 0;
 }
 
 void ccChunkSearchResult::Reset(unsigned short tSize)
 {
-    Reset_Search_Table(tbl, num, tblSize, tSize);
+    if (tbl) {
+        delete[] tbl;
+    }
+
+    if (tSize == 0) {
+        tSize = 64;
+    }
+    tbl = new ccChunkSearchTbl[tSize];
+    tblSize = tSize;
+    num = 0;
 }
 
 void ccChunkSearchResult::SetTbl(ccChunkBasis* data)
@@ -176,23 +176,39 @@ void ccChunkSearchResult::SetTbl(ccChunkBasis* data)
         }
     }
 
+
     if (num == tblSize) {
-        Grow_Search_Table_Capacity(tblSize);
+
+        if (tblSize >= 0x8000) {
+
+            ccHalt();
+        }
+
+        tblSize *= 2;
+
+
         newTbl = new ccChunkSearchTbl[tblSize];
         for (i = 0; i < num; i++) {
             newTbl[i] = tbl[i];
         }
-
         delete[] tbl;
         tbl = newTbl;
     }
-
     tbl[num++].adrs = data;
 }
 
 void ccSubstSearchResult::Reset(unsigned short tSize)
 {
-    Reset_Search_Table(tbl, num, tblSize, tSize);
+    if (tbl) {
+        delete[] tbl;
+    }
+
+    if (tSize == 0) {
+        tSize = 64;
+    }
+    tbl = new ccSubstSearchTbl[tSize];
+    tblSize = tSize;
+    num = 0;
 }
 
 void ccSubstSearchResult::SetTbl(void* data, unsigned short ccstag)
@@ -206,17 +222,24 @@ void ccSubstSearchResult::SetTbl(void* data, unsigned short ccstag)
         }
     }
 
+
     if (num == tblSize) {
-        Grow_Search_Table_Capacity(tblSize);
+
+        if (tblSize >= 0x8000) {
+
+            ccHalt();
+        }
+
+        tblSize *= 2;
+
+
         newTbl = new ccSubstSearchTbl[tblSize];
         for (i = 0; i < num; i++) {
             newTbl[i] = tbl[i];
         }
-
         delete[] tbl;
         tbl = newTbl;
     }
-
     tbl[num].adrs = data;
     tbl[num++].ccstag = ccstag;
 }
@@ -312,17 +335,15 @@ static char* ccMatchStr2(const char* sp, const char* p0, const char* p1, int f)
 
     for (; *sp; sp++) {
         if (*sp == *p0 || *sp == '?') {
+
+
+
             c1 = (char*)p0 + 1;
-            c0 = (char*)sp + 1;
-            while (c1 != p1) {
+            for (c0 = (char*)sp + 1; c1 != p1; c1++, c0++) {
                 if (*c0 != *c1 && *c1 != '?') {
                     goto mismatch;
                 }
-
-                c1++;
-                c0++;
             }
-
             return c0;
         }
     mismatch:
@@ -330,7 +351,6 @@ static char* ccMatchStr2(const char* sp, const char* p0, const char* p1, int f)
             return 0;
         }
     }
-
     return 0;
 }
 
@@ -339,15 +359,21 @@ int ccMatchStr(const char* sp, const char* p0)
 {
     int f;
     char* p1;
-
     f = 0;
     if (*p0 == 0) {
         return 1;
     }
 
+
+
+
+
     for (;;) {
         if (*p0 == 0) {
+
             if (f == 1 || *sp == 0) {
+
+
                 return 1;
             }
 
@@ -359,13 +385,11 @@ int ccMatchStr(const char* sp, const char* p0)
             p0++;
             continue;
         }
-
-        p1 = (char*)p0;
-        while (*p1 != 0 && *p1 != '*') {
-            p1++;
+        for (p1 = (char*)p0; *p1 != 0 && *p1 != '*'; p1++) {
         }
 
         if ((sp = ccMatchStr2(sp, p0, p1, f)) == 0) {
+
             return 0;
         }
 

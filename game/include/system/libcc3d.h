@@ -15,13 +15,10 @@ class ccBltGrpChunk;
 class ccBltGrpClutList;
 class ccBltGrpTexList;
 class ccBoneData;
-class ccChunkIndex;
-class ccClumpChunk;
 class ccClutChunk;
 class ccCoord;
 class ccDrawEnv;
 class ccDrawModelParam;
-class ccDummyPosChunk;
 class ccEffChunk;
 class ccEffUVPat;
 class ccLayer;
@@ -37,13 +34,11 @@ class ccModelDmaColor;
 class ccModelDmaNormal;
 class ccModelDmaST;
 class ccModelDmaVertex;
-class ccModelHit;
 class ccObjChunk;
 class ccPartChunk;
 class ccShadowModel;
 class ccShadowPacket;
 class ccStream;
-class ccSubstSearchResult;
 class ccTexChunk;
 class ccVertexMinMum;
 class ccView;
@@ -58,7 +53,9 @@ public:
     {
     }
 
-    virtual void Modify(ccDrawModelParam* param);
+    virtual void Modify(ccDrawModelParam* param)
+    {
+    }
 }; /* size 0x10 */
 
 class ccCoord {

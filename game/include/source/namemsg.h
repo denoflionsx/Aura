@@ -2,28 +2,28 @@
 #ifndef NAMEMSG_H
 #define NAMEMSG_H
 
-// NUL-separated lines, empty line ends; STR_WARNING is Shift-JIS
-static char* STR_YES = "YES\0";
-static char* STR_NO = "NO\0";
+// Multiline prompts use NUL-separated lines. STR_WARNING is Shift-JIS.
+static char* STR_YES = "YES";
+static char* STR_NO = "NO";
 static char* STR_YES_J = "YES";
 static char* STR_NO_J = "NO";
 static char* STR_LV = "Lv. ";
 static char* STR_ALLTIME = "Time";
 static char* STR_NODETA = "Unused";
-static char* STR_NORES = "Don't reply\0";
-static char* STR_SEND_COMP = "Reply sent.\0";
-static char* STR_SEL_REMAIL = "Choose reply e-mail.\0";
-static char* STR_SEND_MAIL = "Send e-mail?\0";
-static char* STR_NEWMAIL = "You have new mail.\0";
-static char* STR_MEMORYCARD = "MEMORY CARD\0";
+static char* STR_NORES = "Don't reply";
+static char* STR_SEND_COMP = "Reply sent.";
+static char* STR_SEL_REMAIL = "Choose reply e-mail.";
+static char* STR_SEND_MAIL = "Send e-mail?";
+static char* STR_NEWMAIL = "You have new mail.";
+static char* STR_MEMORYCARD = "MEMORY CARD";
 static char* STR_SLOT1 = "slot 1";
 static char* STR_SLOT2 = "slot 2";
 static char* STR_DATA = "Data";
-static char* STR_CLEAR = " Data Flag\0";
+static char* STR_CLEAR = " Data Flag";
 static char* STR_PARODY = " Parody Mode";
 static char* STR_STR_MODE = "Movie Mode";
 static char* STR_SND_MODE = "Sound Mode";
-static char* STR_NOFLG_DETA = "No Data Flag\0";
+static char* STR_NOFLG_DETA = "No Data Flag";
 static char* STR_STR_LOCK = "#YClear the game#W\0for #YVol.\0#W movies.\0Watch movies \0you've obtained.\0"
                             "Change desktop \0music.\0???\0#YClear the game#W.\0Cannot be used in\0Parody Mode.\0";
 static char* STR_MAIL = "You have \0 new mail.\0No new mail.\0 new mails.\0";

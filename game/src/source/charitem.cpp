@@ -1,4 +1,4 @@
-#include "source/ccSaveData.h"
+#include "source/charitem.h"
 
 ccItemList playerDefaultItemList[24] = {
     { 0, 10, 5 },  { 3, 10, 5 },  { 4, 10, 5 },  { 5, 10, 5 },  { 18, 10, 5 }, { 0, 13, 5 },  { 2, 13, 5 },  { 56, 11, 2 },

@@ -1,18 +1,26 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 995 after 23
+#pragma name_counter 1027 after 53
+#pragma name_counter 1073 after 98
+#include "source/toppage.h"
+
 #include "source/bbs.h"
+#include "source/bbsmsg.h"
 #include "source/ccSaveData.h"
 #include "source/event.h"
 #include "source/filelib.h"
 #include "source/mother.h"
 #include "source/sndlib.h"
-#include "source/toppage.h"
-#include "source/bbsmsg.h"
+
 #include "system/fade.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
 #include "system/syslayer.h"
-#include "system/sysview.h"
 #include "system/system.h"
+#include "system/sysview.h"
 #include "system/thread.h"
+#include "system/thread_cleanup.h"
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -59,15 +67,44 @@ void ccThToppage(void* data)
 
     tsm = (ccTscb*)data;
     tsm->name = "TOPPAGE";
+
+
     ccLayer::active = &sysLayer;
+
+
     tc = new ccThToppageCtrl;
-    tsm->func = ccThToppageDelete;
-    tsm->tmng = tc;
+    SetDeleteFunc(tsm, ccThToppageDelete, tc);
+
     ccSys->SetClearColor(0);
     do {
+
+
+
+
+
         tsm->Breath(1);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         tc->Main();
     } while (!tc->m_exit);
+
+
     for (;;) {
         tsm->Breath(1);
     }
@@ -75,6 +112,7 @@ void ccThToppage(void* data)
 
 ccThToppageCtrl::ccThToppageCtrl()
 {
+
     m_anmEnter = new ccAnm;
     m_anmNeutral = new ccAnm;
     m_anmLogin = new ccAnm;
@@ -84,8 +122,13 @@ ccThToppageCtrl::ccThToppageCtrl()
     m_anmCommand = 0;
     m_anmBBSNew = new ccAnm;
     m_anmNew = new ccAnm;
+
+
     m_bc = new ccThBBSCtrl;
+
+
     m_bc->Init(this);
+
     m_exit = 0;
     Init();
     _ChangeMode(0);
@@ -106,11 +149,10 @@ ccThToppageCtrl::~ccThToppageCtrl()
 }
 
 // After the constructor so it is not inlined there
-inline void ccThToppageCtrl::Init()
+void ccThToppageCtrl::Init()
 {
-    ccStream* ccsc;
+    ccStream* ccsc = ccStream::GetCCSAdrs("xdttopen0");
 
-    ccsc = ccStream::GetCCSAdrs("xdttopen0");
     m_anmEnter->SetAnm(ccsc, "ANM_xdttopst", 0);
     m_anmNeutral->SetAnm(ccsc, "ANM_xdttop1a", 0);
     m_anmLogin->SetAnm(ccsc, "ANM_xdtlog1a", 0);
@@ -119,6 +161,7 @@ inline void ccThToppageCtrl::Init()
     m_anmNew->SetAnm(ccsc, "ANM_xdtnew1a", 0);
     m_anmQuit->SetAnm(ccsc, "ANM_xdtqui1a", 0);
     m_anmCamera->SetAnm(ccsc, "ANM_xdtcame0", 0);
+
     m_anmCamera->AnimateForward();
 }
 
@@ -127,10 +170,23 @@ void ccThToppageCtrl::_ChangeMode(int mode)
     m_mode = mode;
     m_actProccess = 0;
     m_actCount = 0;
+
+
     char* nameTbl[4] = { "ANM_xdttop1a", "ANM_xdttop2a", "ANM_xdttop3a", "ANM_xdttop4a" };
     ccStream* ccsc = ccStream::GetCCSAdrs("xdttopen0");
+
+
+
+
+
+
+
+
     m_anmNeutral->SetAnm(ccStream::GetCCSAdrs("xdttopen0"), nameTbl[volumeNum - 1], 0);
     int cmnd = 0;
+
+
+
     if (mode == 1) {
         if (m_bc->CheckNewMessage()) {
             m_bBBSNew = 1;
@@ -139,11 +195,13 @@ void ccThToppageCtrl::_ChangeMode(int mode)
             m_bBBSNew = 0;
         }
     }
+
     else if (mode == 2) {
-        if (m_cmd != 1) {
+
+        cmnd = m_cmd;
+        if (cmnd != 1) {
             ccSoundFadeOut();
         }
-
         scFadeDef->EntryFlash2(30, 1, 0x80000000, 0.0f, 0.0f, 512.0f, 384.0f);
     }
 }
@@ -154,7 +212,7 @@ inline int ccThToppageCtrl::_GetCommand()
 }
 
 // After the constructor so it is not inlined there
-inline void ccThToppageCtrl::_SetCommand(int cmd)
+void ccThToppageCtrl::_SetCommand(int cmd)
 {
     m_cmd = cmd;
     switch (cmd) {
@@ -162,6 +220,7 @@ inline void ccThToppageCtrl::_SetCommand(int cmd)
         m_anmCommand = m_anmLogin;
         break;
     case 1:
+
         if (m_bBBSNew) {
             m_anmCommand = m_anmBBSNew;
         }
@@ -170,6 +229,7 @@ inline void ccThToppageCtrl::_SetCommand(int cmd)
         }
         break;
     case 2:
+
         m_anmCommand = m_anmQuit;
         break;
     }
@@ -178,19 +238,27 @@ inline void ccThToppageCtrl::_SetCommand(int cmd)
 void ccThToppageCtrl::Main()
 {
     ccAnm* anm;
-
     anm = m_anmCamera;
     SetActiveView(*anm->cam);
+
+
     switch (m_mode) {
+
     case 0:
         _Enter();
+
         break;
+
     case 1:
         _Normal();
+
         break;
+
     case 2:
         _Exit();
+
         break;
+
     case 3:
         _BBS();
         break;
@@ -213,6 +281,7 @@ void ccThToppageCtrl::_Enter()
     else if (cnt == 60 && prevCnt != 60) {
         ccSeOn(10);
     }
+
     else if (anmEnd || (ccSys->pad[0].push & saveData->assignPADcancel)) {
         scFadeDef->EntryFlash(30, 0x80E0FFFF);
         _ChangeMode(1);
@@ -223,10 +292,16 @@ void ccThToppageCtrl::_Normal()
 {
     int tsel;
     ccAnm* anm;
-
     anm = m_anmNeutral;
+
+
     anm->AnimateForward();
     anm->Draw();
+
+
+
+
+
     tsel = _GetCommand();
 #ifdef PC_PORT
     {
@@ -246,12 +321,10 @@ void ccThToppageCtrl::_Normal()
         ccSeOn(6);
         tsel--;
     }
-
     if (ccIsKeyRepeat(0x4000, 6)) {
         ccSeOn(6);
         tsel++;
     }
-
     if (tsel < 0) {
         tsel = 2;
     }
@@ -260,22 +333,38 @@ void ccThToppageCtrl::_Normal()
     }
 
     _SetCommand(tsel);
-    if ((ccSys->pad[0].push & saveData->assignPADok) && eventMng->CheckOperate(tsel + 6, 0) && eventMng->CheckOperate(tsel + 25, 0)) {
-        if (tsel == 0) {
-            ccSeOn(13);
-        }
-        else {
-            ccSeOn(4);
-        }
 
-        _ChangeMode(2);
-        if (tsel == 0 || tsel == 2) {
-            game->enableReset = 0;
+
+
+
+
+
+
+
+    if (ccSys->pad[0].push & saveData->assignPADok) {
+
+        if (eventMng->CheckOperate(tsel + 6, 0) && eventMng->CheckOperate(tsel + 25, 0)) {
+
+            if (tsel == 0) {
+                ccSeOn(13);
+            }
+            else {
+                ccSeOn(4);
+            }
+            _ChangeMode(2);
+
+
+            if (tsel == 0 || tsel == 2) {
+                game->enableReset = 0;
+            }
         }
     }
 
+
     m_anmCommand->AnimateForward();
     m_anmCommand->Draw();
+
+
     if (m_bBBSNew) {
         m_anmNew->AnimateForward();
         m_anmNew->Draw();
@@ -284,10 +373,13 @@ void ccThToppageCtrl::_Normal()
 
 void ccThToppageCtrl::_Exit()
 {
+
     m_anmNeutral->AnimateForward();
     m_anmNeutral->Draw();
+
     m_anmCommand->AnimateForward();
     m_anmCommand->Draw();
+
     if (m_bBBSNew) {
         m_anmNew->AnimateForward();
         m_anmNew->Draw();
@@ -295,15 +387,20 @@ void ccThToppageCtrl::_Exit()
 
     if (PC_IsFixedTick() && m_actCount++ >= 30) {
         switch (m_cmd) {
+
         case 0:
             game->ChangeRequest(5, 8);
             game->ChangeArea(0, saveData->lastTown);
             break;
+
+
         case 2:
             game->ChangeRequest(3, 7);
             break;
+
         case 1:
             _ChangeMode(3);
+
             m_bc->Init(this);
             break;
         }
@@ -317,7 +414,6 @@ void ccThToppageCtrl::_BBS()
         if (m_bc->m_exit) {
             Init();
             _ChangeMode(1);
-
             scFadeDef->EntryFlash(30, 0x80E0FFFF);
         }
     }

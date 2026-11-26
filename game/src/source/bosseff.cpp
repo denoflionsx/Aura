@@ -1,7 +1,52 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 1030 after 175
+#pragma name_counter 900175 after 212
+#pragma name_counter 1067 after 226
+#pragma name_counter 1174 after 292
+#pragma name_counter 1514 after 493
+#pragma name_counter 1596 after 570
+#pragma name_counter 1735 after 696
+#pragma name_counter 1796 after 751
+#pragma name_counter 1965 after 897
+#pragma name_counter 2076 after 980
+#pragma name_counter 2166 after 1057
+#pragma name_counter 2516 after 1347
+#pragma name_counter 2599 after 1424
+#pragma name_counter 2815 after 1615
+#pragma name_counter 2817 after 1616
+#pragma name_counter 3211 after 1974
+#pragma name_counter 3481 after 2164
+#pragma name_counter 3641 after 2309
+#pragma name_counter 3747 after 2365
+#pragma name_counter 3866 after 2422
+#pragma name_counter 4050 after 2569
+#pragma name_counter 4085 after 2603
+#pragma name_counter 4154 after 2660
+#pragma name_counter 4187 after 2680
+#pragma name_counter 4388 after 2865
+#pragma name_counter 4478 after 2910
+#pragma name_counter 4533 after 2964
+#pragma name_counter 4562 after 2990
+#pragma name_counter 4677 after 3090
+#pragma name_counter 4775 after 3174
+#pragma name_counter 4887 after 3267
+#pragma name_counter 900189 after 3335
+#pragma name_counter 4955 after 3341
+#pragma name_counter 5121 after 3407
+#pragma name_counter 5206 after 3487
+#pragma name_counter 5267 after 3542
+#pragma name_counter 5337 after 3602
+#pragma name_counter 5358 after 3616
+#pragma name_counter 5646 after 3830
+#pragma name_counter 5881 after 3953
+#pragma name_counter 5950 after 4003
+#pragma name_counter 6060 after 4091
+#pragma name_counter 6654 after 4618
+#pragma name_counter 6721 after 4683
 
 #include "math.h"
 #include "portability.h"
-#include "source/boss.h"
 #include "source/bosscam.h"
 #include "source/camera.h"
 #include "source/effect.h"
@@ -13,10 +58,8 @@
 #include "system/syslayer.h"
 #include "system/thread.h"
 #include "system/libccs.h"
-#include "system/libcc3d.h"
 #include "system/fade.h"
 #include "system/sprite.h"
-#include "source/particle.h"
 #include "source/calc.h"
 #include "source/sndlib.h"
 #include "source/player.h"
@@ -24,7 +67,6 @@
 #include "stdlib.h"
 #include "stdio.h"
 #include "system/libhit.h"
-#include "source/areabk0.h"
 #include "source/effect2.h"
 #include "source/bosseff.h"
 #include "source/skillparam.h"
@@ -205,7 +247,6 @@ static inline int RegisterBossEff(ccIBossEff* eff)
 void ccBoss03BlurParamCB(float* s, float* r, unsigned int* abgr)
 {
     static float blurRad = 0.0f;
-
     blurRad += 0.10471976f * PC_DtScale();
     if (blurRad > 3.1415927f) {
         blurRad -= 6.2831855f;
@@ -220,16 +261,158 @@ void ccBossBlur::Main()
 {
     int scaleEnd;
     int rotEnd;
-
     if (!m_exit) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         if (m_func && m_enabled) {
             m_func(&m_scale, &m_rot, &m_abgr);
         }
+
+
+
 
         if (!m_enabled) {
             float dt = PC_DtScale();
             scaleEnd = 0;
             rotEnd = 0;
+
             if (m_endScale < 1.0f) {
                 m_scale += ((1.0f - m_endScale) / 30.0f) * dt;
                 if (m_scale > 1.0f) {
@@ -255,7 +438,25 @@ void ccBossBlur::Main()
                 rotEnd = 1;
             }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
             if (scaleEnd && rotEnd) {
+
                 m_exit = 1;
             }
         }
@@ -288,14 +489,28 @@ inline void SetThreadCleanup(ccTscb* thread, void (*function)(void*), void* data
 
 void ccThBossEffect(void* data)
 {
-    ccTscb* tsm;
+    ccTscb* tsm = static_cast<ccTscb*>(data);
 
-    tsm = static_cast<ccTscb*>(data);
     _g_bossEffManager = new ccBossEffManager;
     tsm->name = "BOSS EFFECT";
     SetThreadCleanup(tsm, ccThBossEffectDelete, _g_bossEffManager);
     while (1) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         tsm->Breath(1);
+
         _g_bossEffManager->Draw();
     }
 }
@@ -308,29 +523,32 @@ ccIBossEff* ccGetBossEffAdrs(int n)
 ccBossEffManager::ccBossEffManager()
 {
     int i;
-
     m_bInitialized = 0;
     for (i = 0; i < 1024; i++) {
         m_effTbl[i] = 0;
     }
 
     m_cinema = 0;
+
     m_cinema = new ccBossEffCinemaFade(0);
+
     Init();
 }
 
 ccBossEffManager::~ccBossEffManager()
 {
     Release();
+
     delete m_cinema;
 }
 
 void ccBossEffManager::Init()
 {
     int i;
-
     Release();
+
     m_bInitialized = 1;
+
     for (i = 0; i < 1024; i++) {
         m_effTbl[i] = 0;
     }
@@ -346,11 +564,14 @@ void ccBossEffManager::Draw()
     int i;
     ccIBossEff** tbl;
     ccIBossEff* eff;
-
     tbl = BossEffectTable(this);
+
+
     worldman->SetActiveLayer(3);
+
     for (i = 0; i < 1024; i++) {
         eff = tbl[i];
+
         if (eff) {
             if (!eff->m_bEnabled) {
                 // Bosses poll m_bEnabled on ticks through a kept pointer: a finished effect stays until a tick frame has passed.
@@ -367,27 +588,33 @@ void ccBossEffManager::Draw()
         }
     }
 
+
     worldman->SetActiveLayer(5);
+
+
     m_blur.Main();
+
+
     m_cinema->Draw();
 }
 
 void ccBossEffManager::OnCinemaMode(int skillID)
 {
-    int mode;
+    int mode = m_cinema->GetCineMode();
 
-    mode = m_cinema->GetCineMode();
     if (mode != 2 && mode != 3 && mode != 1 && !checkPartyAnnihilation() && !compulsionGameOver) {
+
+
         m_cinema->CinemaOn(skillID);
     }
 }
 
 void ccBossEffManager::OffCinemaMode()
 {
-    int mode;
+    int mode = m_cinema->GetCineMode();
 
-    mode = m_cinema->GetCineMode();
     if (mode != 4 && mode != 5 && mode != 0) {
+
         m_cinema->CinemaOff();
     }
 }
@@ -405,13 +632,12 @@ void ccBossEffManager::DeleteAllEffects()
 {
     int i;
     ccIBossEff** tbl;
-
     tbl = BossEffectTable(this);
+
     for (i = 0; i < 1024; i++) {
         if (tbl[i]) {
             delete tbl[i];
         }
-
         tbl[i] = 0;
     }
 }
@@ -421,11 +647,9 @@ unsigned char ccBossEffManager::IsEnabledEffect(ccIBossEff* eff)
     if (!eff) {
         return 0;
     }
-
     if (IsValidAdrs(eff) && eff->m_bEnabled) {
         return 1;
     }
-
     return 0;
 }
 
@@ -435,6 +659,7 @@ unsigned char ccBossEffManager::IsValidAdrs(ccIBossEff* eff)
     int i;
 
     tbl = BossEffectTable(this);
+
     if (!eff) {
         return 0;
     }
@@ -524,6 +749,8 @@ ccEffSamonRing::~ccEffSamonRing()
 void ccEffSamonRing::SetModel(int Mode)
 {
     switch (Mode) {
+
+
     case 0x20:
     case 0xA1:
         CMPSTR = "CMP_x030";
@@ -560,6 +787,7 @@ void ccEffSamonRing::SetModel(int Mode)
         CLUT = "CLT_x030";
         CLUTSTR = "CLT_x030c6";
         break;
+
     case 0x21:
     case 0xA8:
         CMPSTR = "CMP_x031";
@@ -596,112 +824,139 @@ void ccEffSamonRing::SetModel(int Mode)
         CLUT = "CLT_x031";
         CLUTSTR = "CLT_x031c6";
         break;
+
+
     case 0x22:
         CMPSTR = "CMP_x032";
         break;
+
     case 0x23:
     case 0xAF:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033";
         break;
+
     case 0xB0:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033c1";
         break;
+
     case 0xB1:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033c2";
         break;
+
     case 0xB2:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033c3";
         break;
+
     case 0xB3:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033c4";
         break;
+
     case 0xB4:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033c5";
         break;
+
     case 0xB5:
         CMPSTR = "CMP_x033";
         CLUT = "CLT_x033";
         CLUTSTR = "CLT_x033c6";
         break;
+
     case 0x2A:
     case 0xBE:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037";
         break;
+
     case 0xBF:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037c1";
         break;
+
     case 0xC0:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037c2";
         break;
+
     case 0xC1:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037c3";
         break;
+
     case 0xC2:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037c4";
         break;
+
     case 0xC3:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037c5";
         break;
+
     case 0xC4:
         CMPSTR = "CMP_x037";
         CLUT = "CLT_x037";
         CLUTSTR = "CLT_x037c6";
         break;
+
     case 0x2B:
     case 0xC5:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
         CLUTSTR = "CLT_x003";
         break;
+
     case 0xC6:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
         CLUTSTR = "CLT_x003c1";
         break;
+
     case 0xC7:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
         CLUTSTR = "CLT_x003c2";
+
         break;
+
     case 0xC8:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
         CLUTSTR = "CLT_x003c3";
+
         break;
+
     case 0xC9:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
         CLUTSTR = "CLT_x003c4";
+
         break;
+
     case 0xCA:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
         CLUTSTR = "CLT_x003c5";
+
         break;
+
     case 0xCB:
         CMPSTR = "CMP_x038";
         CLUT = "CLT_x003";
@@ -709,8 +964,14 @@ void ccEffSamonRing::SetModel(int Mode)
         break;
     }
 
+
+
     CCSSTR = "particle";
     if (((Mode >= 0xA1) && (Mode <= 0xA7)) || ((Mode >= 0xAF) && (Mode <= 0xB5)) || ((Mode >= 0xBE) && (Mode <= 0xC4)) || ((Mode >= 0xC5) && (Mode <= 0xCB))) {
+
+
+
+
         CCSSTR = "xeffect";
     }
 }
@@ -720,19 +981,32 @@ ccEffSamonRing::ccEffSamonRing(float* VP, float* VR, float* VS, int Mode)
     int ClutFlg;
     ccClutChunk* tempChunk;
     ccClutChunk* old;
-
     ClutFlg = 0; // UNUSED: for DWARF
     EnyFlg = 0;
     Flg = 0;
+
     Transparency = 1.0f;
     Tpoint = 0.05f;
+
     CLUTSTR = 0;
+
+
     SetModel(Mode);
+
+
+
     Effccsc = ccStream::GetCCSAdrs(CCSSTR);
     EffCmp = new ccClump(Effccsc, CMPSTR);
+
+
     if (CLUTSTR) {
+
         EffCmp->Duplicate(0x2000);
+
+
+
         tempChunk = (ccClutChunk*)GetChunk(Effccsc, CLUTSTR);
+
         old = (ccClutChunk*)GetChunk(Effccsc, CLUT);
         EffCmp->ChangeClut(tempChunk, old);
     }
@@ -740,29 +1014,43 @@ ccEffSamonRing::ccEffSamonRing(float* VP, float* VR, float* VS, int Mode)
     sceVu0CopyVector(Pos, VP);
     sceVu0CopyVector(Rot, VR);
     sceVu0CopyVector(Scale, VS);
+
+
     Spoint[0] = Spoint[1] = Spoint[2] = Spoint[3] = 0.5f;
+
+
+
+
     m_bEnabled = 1;
 }
 
 void ccEffSamonRing::Draw()
 {
+
     if (!EnyFlg) {
+
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Scale);
     }
     else {
-        float dt = PC_DtScale();
 
+
+
+
+        float dt = PC_DtScale();
         Scale[0] += Spoint[0] * dt;
         Scale[1] += Spoint[1] * dt;
         Scale[2] += Spoint[2] * dt;
+
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Scale);
         EffCmp->SetTransparency(Transparency);
         Transparency -= Tpoint * dt;
     }
 
+
     if (Transparency < 0.0f) {
         m_bEnabled = 0;
     }
+
 
     EffCmp->Draw();
 }
@@ -788,15 +1076,12 @@ ccBossEffIceMissile::~ccBossEffIceMissile()
     if (EffCmp) {
         delete EffCmp;
     }
-
     if (EffEobj) {
         delete EffEobj;
     }
-
     if (EffAnm) {
         delete EffAnm;
     }
-
     if (EffAnm2) {
         delete EffAnm2;
     }
@@ -807,43 +1092,76 @@ static inline void SetSyncRot(ccParticleGenerator* gp, float* rot)
     gp->syncRot = rot;
 }
 
+// FAKEMATCH. The original interface for formatted palette names is unknown.
+static ccClutChunk* FindEffectClut(ccStream* stream, const char (&name)[32])
+{
+    return static_cast<ccClutChunk*>(stream->GetChunkAdrsF(name, 0));
+}
+
 ccBossEffIceMissile::ccBossEffIceMissile(sceVu0FVECTOR* vec, int ModelFlg, ccBossEffMissileCB func, ccBossCam* Cam)
 {
     char* CMPSTR;
 
+
+
+
+
     t = 0.0f;
     EnyFlg = 0;
     NO = ModelFlg;
+
     m_cbFunc = func;
+
     EffEobj = 0;
     EffAnm = 0;
     EffAnm2 = 0;
     Transparency = 1.0f;
+
     bossCam = Cam;
+
     ClearVector(Scale);
     ClearVector(Rot);
+
+
+
     sceVu0CopyVector(Vec1, vec[0]);
     sceVu0CopyVector(Vec2, vec[1]);
     sceVu0CopyVector(Vec3, vec[2]);
     sceVu0CopyVector(Vec4, vec[3]);
+
     CMPSTR = "CMP_x202a";
+
+
     Effccsc = ccStream::GetCCSAdrs("particle");
     EffCmp = new ccClump(Effccsc, CMPSTR);
+
     char* nameTbl[4] = { "OBJ_x048", "OBJ_x049", "OBJ_x050", "OBJ_x051" };
+
+
+
+
+
+
     char* cltTbl[4] = { "CLT_x048", "CLT_x049", "CLT_x050", "CLT_x051" };
     char buff[32];
     ccClutChunk* clut;
     ccObj* obj;
     int i;
 
+
+
     if (NO == 1) {
+
         EffAnm2 = new ccAnm;
         EffAnm2->SetAnm(Effccsc, "ANM_x305", 0);
+
+
+
         for (i = 0; i < 4; i++) {
             obj = (ccObj*)GetSubst(EffAnm2, nameTbl[i]);
             strcpy(buff, cltTbl[i]);
             strcat(buff, "c1");
-            clut = static_cast<ccClutChunk*>(Effccsc->GetChunkAdrsF(buff, 0));
+            clut = FindEffectClut(Effccsc, buff);
             obj->Duplicate(0x2000);
             if (obj->model) {
                 obj->model->ChangeClut(clut, static_cast<ccClutChunk*>(0));
@@ -851,12 +1169,17 @@ ccBossEffIceMissile::ccBossEffIceMissile(sceVu0FVECTOR* vec, int ModelFlg, ccBos
         }
 
         Effccsc = ccStream::GetCCSAdrs("xeffect");
+
+
         EffAnm = new ccAnm;
         EffAnm->SetAnm(Effccsc, "ANM_ex31lhit", 0);
     }
-
     m_bEnabled = 1;
+
     sceVu0CopyVector(Pos, Vec1);
+
+
+
     Pgp = new ccParticleGenerator(&MissileSmokeGenerator[0], &MissileSmokeForceField[0], 0, 0, 0);
     Pgp->SyncPos(Pos);
     SetSyncRot(Pgp, Rot);
@@ -865,7 +1188,10 @@ ccBossEffIceMissile::ccBossEffIceMissile(sceVu0FVECTOR* vec, int ModelFlg, ccBos
     }
 
     startParticleGenerator(Pgp);
+
+
     ClearVector(QuakeVector);
+
     QuakeVector[0] = 10.0f;
     QuakeVector[1] = 10.0f;
     QuakeVector[2] = 10.0f;
@@ -873,13 +1199,8 @@ ccBossEffIceMissile::ccBossEffIceMissile(sceVu0FVECTOR* vec, int ModelFlg, ccBos
 
 void ccBossEffIceMissile::Draw()
 {
-    sceVu0FVECTOR PosP;
-    sceVu0FVECTOR TPosP;
-    sceVu0FVECTOR tempRot;
-    sceVu0FVECTOR tempScale;
-    sceVu0FVECTOR tempScale2;
-    float Spoint;
-    float Tpoint;
+    sceVu0FVECTOR PosP, TPosP, tempRot, tempScale, tempScale2;
+    float Spoint, Tpoint;
     int no;
 
     Spoint = 1.0f;
@@ -889,32 +1210,50 @@ void ccBossEffIceMissile::Draw()
     ClearVector(tempRot);
     ClearVector(tempScale);
     ClearVector(tempScale2);
+
+
     if (t == 0.0f) {
         ccSeOn3DNote(0x39, Pos, 60);
     }
 
     if (NO == 1 && t == 0.0f) {
+
         ccSeOn3DNote(0x3D, Pos, 65);
     }
-
     if (!EnyFlg) {
+
         Spline();
+
+
         ccTransPosW2P(PosP, Pos);
+
         ccTransPosW2P(TPosP, Vec4);
+
         Rot[2] = ccGetDirc(PosP, TPosP);
+
         tempScale[0] = 3.0f;
         tempScale[1] = 3.0f;
         tempScale[2] = 3.0f;
+
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, tempScale);
+
         EffCmp->Draw();
     }
     else {
+
+
+
+
+
         Scale[0] += Spoint;
         Scale[1] += Spoint;
         Scale[2] += Spoint;
+
+
         tempRot[0] = 5.0f;
         tempRot[1] = 5.0f;
         tempRot[2] = 5.0f;
+
         for (no = 0; no < 3; no++) {
             if (Scale[no] > 100.0f) {
                 Scale[no] = 100.0f;
@@ -922,35 +1261,45 @@ void ccBossEffIceMissile::Draw()
         }
 
         Transparency -= Tpoint;
+
         if (NO == 1) {
+
             tempScale[0] = 2.5f;
             tempScale[1] = 2.5f;
             tempScale[2] = 2.5f;
+
             if (EffEobj) {
                 EffEobj->SetMatrix_PosRotZYXScale(Pos, Rot, Scale);
             }
-
             if (EffEobj) {
                 EffEobj->SetTransparency(Transparency);
             }
-
             Transparency -= Tpoint;
+
             EffAnm->SetMatrix_PosRotZYXScale(Pos, Rot, tempRot);
             EffAnm->AnimateForward();
+
             EffAnm2->SetMatrix_PosRotZYXScale(Pos, Rot, tempScale);
+
             EffAnm2->AnimateForward();
+
+
             EffAnm->Draw();
+
             EffAnm2->Draw();
         }
     }
 
     if (t > 0.984 && !EnyFlg) {
+
+
         Pgp->ParticleKill();
+
         ClearVector(Rot);
         EnyFlg = 1;
+
         if (NO == 1) {
             ccParticleGenerator* gp;
-
             gp = new ccParticleGenerator(&BurstSmokeGenerator[0], &BurstSmokeForceField[0], 0, 0, 0);
             sceVu0CopyVector(gp->pos, Pos);
             sceVu0CopyVector(gp->offset, offset);
@@ -963,6 +1312,7 @@ void ccBossEffIceMissile::Draw()
 
             gp2 = new ccParticleGenerator(&BurstSmokeGenerator[0], &BurstSmokeForceField[0], 0, 0, 0);
             sceVu0CopyVector(offset, Pos);
+
             offset[2] += 50.0f;
             sceVu0CopyVector(gp2->pos, offset);
             if (gp2) {
@@ -971,8 +1321,8 @@ void ccBossEffIceMissile::Draw()
 
             startParticleGenerator(gp2);
             ccParticleGenerator* gp3;
-
             gp3 = new ccParticleGenerator(&BurstSmokeGenerator[5], &BurstSmokeForceField[4], &BurstSmokeForceField[0], &BurstSmokeForceField[9], 0);
+
             offset[2] += 150.0f;
             sceVu0CopyVector(gp3->pos, offset);
             if (gp3) {
@@ -980,6 +1330,14 @@ void ccBossEffIceMissile::Draw()
             }
 
             startParticleGenerator(gp3);
+
+
+
+
+
+
+
+
             Rot[0] = -1.5707964f;
             effIceRock(Pos, Rot, 50.0f, 1.0f, 20);
             effIceRock(Pos, Rot, 100.0f, 0.5f, 20);
@@ -988,9 +1346,11 @@ void ccBossEffIceMissile::Draw()
             ccSeOn3DNote(0x42, Pos, 50);
             ccSeOn3DNote(0x23, Pos, 52);
             ccEnemyEffDust(Pos, 10, 5.0f);
+
             ClearVector(Rot);
         }
     }
+
 
     if (EnyFlg) {
         if (bossCam) {
@@ -998,8 +1358,12 @@ void ccBossEffIceMissile::Draw()
         }
     }
 
+
     if (Transparency < 0.0f) {
+
+
         if (m_cbFunc) {
+
             if (m_cbFunc(Pos, 5)) {
                 m_bEnabled = 0;
             }
@@ -1008,7 +1372,6 @@ void ccBossEffIceMissile::Draw()
             m_bEnabled = 0;
         }
     }
-
     t += 0.02f;
     if (t > 0.35) {
         t += 0.005f;
@@ -1024,10 +1387,12 @@ void ccBossEffIceMissile::Spline()
     float T;
 
     T = 1.0f - t;
+
     b1 = T * (T * T);
     b2 = t * (3.0f * T * T);
     b3 = t * (3.0f * T * t);
     b4 = t * (t * t);
+
     Pos[0] = Vec1[0] * b1 + Vec2[0] * b2 + Vec3[0] * b3 + Vec4[0] * b4;
     Pos[1] = Vec1[1] * b1 + Vec2[1] * b2 + Vec3[1] * b3 + Vec4[1] * b4;
     Pos[2] = Vec1[2] * b1 + Vec2[2] * b2 + Vec3[2] * b3 + Vec4[2] * b4;
@@ -1039,11 +1404,9 @@ ccBossEffLightningMissile::~ccBossEffLightningMissile()
     if (EffCmp) {
         delete EffCmp;
     }
-
     if (EffEobj) {
         delete EffEobj;
     }
-
     if (EffAnm) {
         delete EffAnm;
     }
@@ -1053,35 +1416,54 @@ ccBossEffLightningMissile::ccBossEffLightningMissile(sceVu0FVECTOR* vec, int Mod
 {
     char* CMPSTR;
     char* ANMSTR;
-
     ANMSTR = 0; // UNUSED: for DWARF
+
+
+
+
     t = 0.0f;
     EnyFlg = 0;
     Enyint = 0;
     NO = ModelFlg;
+
     m_cbFunc = func;
+
     EffCmp = 0;
     EffEobj = 0;
     EffAnm = 0;
     Transparency = 1.0f;
+
     bossCam = Cam;
+
     ClearVector(Scale);
     ClearVector(Rot);
+
     Rot[0] = 1.5707964f;
+
     sceVu0CopyVector(Vec1, vec[0]);
     sceVu0CopyVector(Vec2, vec[1]);
     sceVu0CopyVector(Vec3, vec[2]);
     sceVu0CopyVector(Vec4, vec[3]);
+
     CMPSTR = "CMP_x500";
+
+
     Effccsc = ccStream::GetCCSAdrs("particle");
     EffCmp = new ccClump(Effccsc, CMPSTR);
+
+
     m_bEnabled = 1;
+
     sceVu0CopyVector(Pos, Vec1);
+
+
+
     Pgp = 0;
     Pgp = new ccParticleGenerator(&MissileSmokeGenerator[1], &MissileSmokeForceField[12], 0, 0, 0);
     Pgp->SyncPos(Pos);
     SetSyncRot(Pgp, Rot);
     Pgp->SetDistSW(0);
+
     Pgp2 = new ccParticleGenerator(&MissileSmokeGenerator[2], &MissileSmokeForceField[1], 0, 0, 0);
     Pgp2->SyncPos(Pos);
     SetSyncRot(Pgp2, Rot);
@@ -1089,12 +1471,15 @@ ccBossEffLightningMissile::ccBossEffLightningMissile(sceVu0FVECTOR* vec, int Mod
         Pgp2->SetDistSW(0);
     }
 
+
     if (Pgp) {
         startParticleGenerator(Pgp);
     }
-
     startParticleGenerator(Pgp2);
+
+
     ClearVector(QuakeVector);
+
     QuakeVector[0] = 10.0f;
     QuakeVector[1] = 10.0f;
     QuakeVector[2] = 10.0f;
@@ -1102,49 +1487,58 @@ ccBossEffLightningMissile::ccBossEffLightningMissile(sceVu0FVECTOR* vec, int Mod
 
 void ccBossEffLightningMissile::Draw()
 {
-    sceVu0FVECTOR PosP;
-    sceVu0FVECTOR TPosP;
-    sceVu0FVECTOR tempRot;
-    sceVu0FVECTOR Tscale;
-    float Spoint;
-    float Tpoint;
-
+    sceVu0FVECTOR PosP, TPosP, tempRot, Tscale;
+    float Spoint, Tpoint;
     // Unused
     Spoint = 1.0f;
+
     Tpoint = 0.015f;
     ClearVector(PosP);
     ClearVector(TPosP);
     ClearVector(tempRot);
     ClearVector(Tscale);
+
     Tscale[0] = 3.0f;
     Tscale[1] = 3.0f;
     Tscale[2] = 3.0f;
+
     if (t == 0.0f) {
         ccSeOn3DNote(0x39, Pos, 60);
     }
 
     if (!EnyFlg) {
+
         Spline();
+
+
         ccTransPosW2P(PosP, Pos);
+
         ccTransPosW2P(TPosP, Vec4);
+
         Rot[0] = ccGetDirc(PosP, TPosP);
+
         EffCmp->SetTransparency(0.5f);
+
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Tscale);
+
         EffCmp->Draw();
     }
 
+
+
     if (t > 0.984 && !EnyFlg) {
+
+
         if (Pgp) {
             Pgp->ParticleKill();
         }
-
         Pgp2->ParticleKill();
+
         ClearVector(Rot);
         EnyFlg = 1;
         if (NO == 1) {
             ccBossEffWaveShockCreate(Pos, tempRot, 1.0f);
             ccParticleGenerator* gp;
-
             gp = new ccParticleGenerator(&BurstSmokeGenerator[1], &BurstSmokeForceField[1], 0, 0, 0);
             sceVu0CopyVector(gp->pos, Pos);
             sceVu0CopyVector(gp->offset, offset);
@@ -1154,10 +1548,11 @@ void ccBossEffLightningMissile::Draw()
 
             startParticleGenerator(gp);
             ccParticleGenerator* gp2;
-
             gp2 = new ccParticleGenerator(&BurstSmokeGenerator[6], &BurstSmokeForceField[5], 0, 0, 0);
             sceVu0CopyVector(gp2->pos, Pos);
+
             sceVu0CopyVector(offset, Pos);
+
             sceVu0CopyVector(gp2->offset, offset);
             if (gp2) {
                 gp2->distSW = 0;
@@ -1172,7 +1567,10 @@ void ccBossEffLightningMissile::Draw()
                 gp3->distSW = 0;
             }
 
+
             startParticleGenerator(gp3);
+
+
             ccSeOn3DNote(0x23, Pos, 53);
             ccSeOn3DNote(0x44, Pos, 60);
         }
@@ -1185,8 +1583,14 @@ void ccBossEffLightningMissile::Draw()
         }
     }
 
+
     if (Enyint > 20) {
+
+
+
+
         if (m_cbFunc) {
+
             if (m_cbFunc(Pos, 6)) {
                 m_bEnabled = 0;
             }
@@ -1195,7 +1599,6 @@ void ccBossEffLightningMissile::Draw()
             m_bEnabled = 0;
         }
     }
-
     t += Tpoint;
 }
 
@@ -1208,10 +1611,12 @@ void ccBossEffLightningMissile::Spline()
     float T;
 
     T = 1.0f - t;
+
     b1 = T * (T * T);
     b2 = t * (3.0f * T * T);
     b3 = t * (3.0f * T * t);
     b4 = t * (t * t);
+
     Pos[0] = Vec1[0] * b1 + Vec2[0] * b2 + Vec3[0] * b3 + Vec4[0] * b4;
     Pos[1] = Vec1[1] * b1 + Vec2[1] * b2 + Vec3[1] * b3 + Vec4[1] * b4;
     Pos[2] = Vec1[2] * b1 + Vec2[2] * b2 + Vec3[2] * b3 + Vec4[2] * b4;
@@ -1224,27 +1629,35 @@ ccBossEffExplode::ccBossEffExplode(float* p)
     sceVu0FVECTOR offset;
     ccParticleGenerator* gp;
     ccParticleGenerator* gp2;
-
     ccsc = ccStream::GetCCSAdrs("xeffect");
+
     sceVu0CopyVector(pos, p);
     anm = new ccAnm;
     anm->SetAnm(ccsc, "ANM_ex31lhit", 0);
     m_bEnabled = 1;
+
     cmpDome = new ccClump(ccsc, "CMP_ex31exp1");
     ClearVector(scale);
     transparency = 1.0f;
+
+
     ZeroVector(offset);
     offset[3] = 1.0f;
+
+
     gp = new ccParticleGenerator(&BurstSmokeGenerator[0], &BurstSmokeForceField[0], 0, 0, 0);
     sceVu0CopyVector(gp->pos, pos);
     sceVu0CopyVector(gp->offset, offset);
+
     startParticleGenerator(gp);
+
+
     gp2 = new ccParticleGenerator(&BurstSmokeGenerator[0], &BurstSmokeForceField[0], 0, 0, 0);
     sceVu0CopyVector(offset, pos);
     offset[2] += 50.0f;
     sceVu0CopyVector(gp2->pos, offset);
-    startParticleGenerator(gp2);
 #pragma stale_hascall(0, 1)
+    startParticleGenerator(gp2);
     ccEnemyEffDust(pos, 10, 5.0f);
 }
 
@@ -1260,10 +1673,12 @@ void ccBossEffExplode::Draw()
     sceVu0FVECTOR dirc;
     sceVu0FVECTOR s;
     float dt = PC_DtScale();
-
     aws = anm->AnimateForward();
+
+
     s[0] = s[1] = s[2] = 5.0f;
     s[3] = 1.0f;
+
     scale[0] += 1.5f * dt;
     scale[1] += 1.5f * dt;
     scale[2] += 1.5f * dt;
@@ -1273,9 +1688,11 @@ void ccBossEffExplode::Draw()
     }
 
     // Retail bug: dirc is read before it is set
+
     cmpDome->SetMatrix_PosRotZYXScale(pos, dirc, scale);
     cmpDome->SetTransparency(transparency);
     cmpDome->Draw();
+
     sceVu0CopyVector(dirc, plw.pw->dirc);
     anm->SetMatrix_PosRotZYXScale(pos, dirc, s);
     anm->Draw();
@@ -1289,11 +1706,9 @@ ccBossEffBlazeMissile::~ccBossEffBlazeMissile()
     if (EffCmp) {
         delete EffCmp;
     }
-
     if (EffEobj) {
         delete EffEobj;
     }
-
     if (EffAnm) {
         delete EffAnm;
     }
@@ -1303,29 +1718,59 @@ ccBossEffBlazeMissile::ccBossEffBlazeMissile(sceVu0FVECTOR* vec, int ModelFlg, c
 {
     char* CMPSTR;
 
+
+
+
+
     t = 0.0f;
     EnyFlg = 0;
     Enyint = 0;
     NO = ModelFlg;
+
     m_cbFunc = func;
+
     EffEobj = 0;
     EffAnm = 0;
     EffCmp = 0;
     Transparency = 1.0f;
+
     ClearVector(Scale);
     ClearVector(Rot);
+
     Rot[0] = 1.5707964f;
+
     sceVu0CopyVector(Vec1, vec[0]);
     sceVu0CopyVector(Vec2, vec[1]);
     sceVu0CopyVector(Vec3, vec[2]);
     sceVu0CopyVector(Vec4, vec[3]);
+
+
+
     bossCam = Cam;
+
     CMPSTR = "particle";
     Effccsc = ccStream::GetCCSAdrs(CMPSTR);
     EffAnm = new ccAnm;
     EffAnm->SetAnm(Effccsc, "ANM_x300", 0);
+
+
+
+
+
+
+
+
+
+
+
+
     m_bEnabled = 1;
+
     sceVu0CopyVector(Pos, Vec1);
+
+
+
+
     Pgp = new ccParticleGenerator(&MissileSmokeGenerator[3], &MissileSmokeForceField[2], 0, 0, 0);
     Pgp->SyncPos(Pos);
     SetSyncRot(Pgp, Rot);
@@ -1340,9 +1785,13 @@ ccBossEffBlazeMissile::ccBossEffBlazeMissile(sceVu0FVECTOR* vec, int ModelFlg, c
         Pgp2->distSW = 0;
     }
 
+
     startParticleGenerator(Pgp);
     startParticleGenerator(Pgp2);
+
+
     ClearVector(QuakeVector);
+
     QuakeVector[0] = 10.0f;
     QuakeVector[1] = 10.0f;
     QuakeVector[2] = 10.0f;
@@ -1350,40 +1799,53 @@ ccBossEffBlazeMissile::ccBossEffBlazeMissile(sceVu0FVECTOR* vec, int ModelFlg, c
 
 void ccBossEffBlazeMissile::Draw()
 {
-    sceVu0FVECTOR PosP;
-    sceVu0FVECTOR TPosP;
-    sceVu0FVECTOR tempRot;
-    sceVu0FVECTOR Tscale;
+    sceVu0FVECTOR PosP, TPosP, tempRot, Tscale;
+
+
+
     float Spoint = 0.8f;
     float Tpoint = 0.013f;
-    int anmFlg;
-    int no;
-
+    int anmFlg, no;
     ClearVector(PosP);
     ClearVector(TPosP);
     ClearVector(tempRot);
     ClearVector(Tscale);
+
     Tscale[0] = 3.0f;
     Tscale[1] = 3.0f;
     Tscale[2] = 3.0f;
+
     if (t == 0.0f) {
         ccSeOn3DNote(57, Pos, 60);
     }
 
     if (!EnyFlg) {
+
         Spline();
+
+
         ccTransPosW2P(PosP, Pos);
+
         ccTransPosW2P(TPosP, Vec4);
+
         Rot[0] = ccGetDirc(PosP, TPosP);
         EffAnm->AnimateForward();
         EffAnm->SetLocalTp(0.5f);
         EffAnm->SetMatrix_PosRotXYZScale(Pos, Rot, Tscale);
+
         EffAnm->Draw();
     }
     else {
+
+
+
+
         Scale[0] += Spoint;
         Scale[1] += Spoint;
         Scale[2] += Spoint;
+
+
+
         for (no = 0; no < 3; no++) {
             if (Scale[no] > 100.0f) {
                 Scale[no] = 100.0f;
@@ -1391,7 +1853,9 @@ void ccBossEffBlazeMissile::Draw()
         }
 
         Transparency -= Tpoint;
+
         Tscale[0] = Tscale[1] = Tscale[2] = 4.0f;
+
         if (NO == 1) {
             anmFlg = EffAnm->AnimateForward();
             EffAnm->SetMatrix_PosRotXYZScale(Pos, tempRot, Tscale);
@@ -1403,6 +1867,8 @@ void ccBossEffBlazeMissile::Draw()
     }
 
     if (t > 0.984 && !EnyFlg) {
+
+
         Pgp->ParticleKill();
         Pgp2->ParticleKill();
         ClearVector(Rot);
@@ -1413,15 +1879,21 @@ void ccBossEffBlazeMissile::Draw()
             ccParticleGenerator* gp3;
             ccParticleGenerator* gp4;
             ccParticleGenerator* gp5;
-
             sceVu0CopyVector(offset, Pos);
+
+
             gp = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[10], 0, 0, 0);
+
+
             sceVu0CopyVector(gp->pos, offset);
             if (gp) {
                 gp->distSW = 0;
             }
 
+
             startParticleGenerator(gp);
+
+
             gp2 = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[2], 0, 0, 0);
             if (gp2) {
                 gp2->distSW = 0;
@@ -1429,15 +1901,21 @@ void ccBossEffBlazeMissile::Draw()
 
             offset[2] += 70.0f;
             sceVu0CopyVector(gp2->pos, offset);
+
             startParticleGenerator(gp2);
+
+
             gp3 = new ccParticleGenerator(&BurstSmokeGenerator[3], &BurstSmokeForceField[16], &BurstSmokeForceField[2], 0, 0);
             if (gp3) {
                 gp3->distSW = 0;
             }
 
             sceVu0CopyVector(gp3->pos, offset);
+
             startParticleGenerator(gp3);
+
             gp4 = new ccParticleGenerator(&BurstSmokeGenerator[4], &BurstSmokeForceField[3], &BurstSmokeForceField[2], 0, 0);
+
             offset[2] = 0.0f;
             sceVu0CopyVector(gp4->pos, offset);
             if (gp4) {
@@ -1445,7 +1923,11 @@ void ccBossEffBlazeMissile::Draw()
             }
 
             startParticleGenerator(gp4);
+
+
+
             gp5 = new ccParticleGenerator(&BurstSmokeGenerator[7], &BurstSmokeForceField[6], &BurstSmokeForceField[7], &BurstSmokeForceField[8], 0);
+
             offset[2] += 90.0f;
             sceVu0CopyVector(gp5->pos, offset);
             if (gp5) {
@@ -1453,8 +1935,12 @@ void ccBossEffBlazeMissile::Draw()
             }
 
             startParticleGenerator(gp5);
+
+
             ccEnemyEffDust(Pos, 10, 5.0f);
+
             ccSeOn3DNote(35, Pos, 60);
+
             EffAnm->SetAnm(Effccsc, "ANM_x305", 0);
         }
     }
@@ -1466,8 +1952,13 @@ void ccBossEffBlazeMissile::Draw()
         }
     }
 
+
     if (Enyint > 20) {
+
+
+
         if (m_cbFunc) {
+
             if (m_cbFunc(Pos, 7)) {
                 m_bEnabled = 0;
             }
@@ -1476,7 +1967,6 @@ void ccBossEffBlazeMissile::Draw()
             m_bEnabled = 0;
         }
     }
-
     t += Tpoint;
 }
 
@@ -1489,10 +1979,12 @@ void ccBossEffBlazeMissile::Spline()
     float T;
 
     T = 1.0f - t;
+
     b1 = T * (T * T);
     b2 = t * (3.0f * T * T);
     b3 = t * (3.0f * T * t);
     b4 = t * (t * t);
+
     Pos[0] = Vec1[0] * b1 + Vec2[0] * b2 + Vec3[0] * b3 + Vec4[0] * b4;
     Pos[1] = Vec1[1] * b1 + Vec2[1] * b2 + Vec3[1] * b3 + Vec4[1] * b4;
     Pos[2] = Vec1[2] * b1 + Vec2[2] * b2 + Vec3[2] * b3 + Vec4[2] * b4;
@@ -1504,11 +1996,9 @@ ccBossEffMeteoriteMissile::~ccBossEffMeteoriteMissile()
     if (EffCmp) {
         delete EffCmp;
     }
-
     if (EffEobj) {
         delete EffEobj;
     }
-
     if (EffAnm) {
         delete[] EffAnm;
     }
@@ -1532,56 +2022,87 @@ ccBossEffMeteoriteMissile::ccBossEffMeteoriteMissile(sceVu0FVECTOR* POS, float r
     sceVu0FMATRIX mat;
     float rndRange;
     float Xrot;
-
     t = 0;
     EnyFlg = 0;
     Enyint = 0;
     bossCam = Cam;
+
+
     m_cbFunc = func;
+
     EffEobj = 0;
     EffAnm = 0;
     EffCmp = 0;
     Transparency = 1.0f;
+
     ClearVector(Scale);
     ClearVector(Rot);
+
     sceVu0CopyVector(Pos, POS[0]);
+
+
+
+
+
+
+
+
+
     INnum = IN;
     OUTnum = OUT;
+
+
     End = new float[INnum][4];
     rndRange = 0.5f;
+
     for (no = 0; no < INnum; no++) {
+
         sceVu0UnitMatrix(mat);
         ClearVector(End[no]);
+
         sceVu0RotMatrixZ(mat, mat, ccRandF(3.14f));
         End[no][1] = range * (1.0f - rndRange) + ccRandF(range * rndRange);
         End[no][1] = fabs(End[no][1]);
         sceVu0ApplyMatrix(End[no], mat, End[no]);
     }
 
+
     Start = new float[INnum][4];
     Pos2 = new float[INnum][4];
     Pos3 = new float[INnum][4];
+
+
+
+
     Xrot = -2.5525441f;
     sceVu0UnitMatrix(mat);
     sceVu0RotMatrixX(mat, mat, Xrot);
+
     for (no = 0; no < INnum; no++) {
+
         ClearVector(Start[no]);
         ClearVector(Pos2[no]);
         ClearVector(Pos3[no]);
+
         Start[no][1] = -500.0f;
         Pos2[no][1] = -500.0f;
         Pos3[no][1] = -500.0f;
+
         sceVu0ApplyMatrix(Start[no], mat, Start[no]);
         sceVu0ApplyMatrix(Pos2[no], mat, Pos2[no]);
         sceVu0ApplyMatrix(Pos3[no], mat, Pos3[no]);
+
+
         sceVu0AddVector(Pos3[no], End[no], Pos3[no]);
         sceVu0AddVector(Pos2[no], Pos3[no], Pos2[no]);
         sceVu0AddVector(Pos2[no], Pos3[no], Pos2[no]);
         sceVu0AddVector(Start[no], Pos2[no], Start[no]);
     }
 
+
     t = new float[INnum];
     Time = new float[INnum];
+
     for (no = 0; no < INnum; no++) {
         t[no] = ccRandF(0.03f);
         t[no] = 0.03f + fabs(t[no]);
@@ -1590,21 +2111,30 @@ ccBossEffMeteoriteMissile::ccBossEffMeteoriteMissile(sceVu0FVECTOR* POS, float r
 
     CMPSTR = "particle";
     Effccsc = ccStream::GetCCSAdrs(CMPSTR);
+
     EffAnm = new ccAnm[INnum];
+
     for (no = 0; no < INnum; no++) {
         EffAnm[no].SetAnm(Effccsc, "ANM_x300", 0);
     }
 
     m_bEnabled = 1;
+
+
     QuakeVector[0] = 30.0f;
     QuakeVector[1] = 40.0f;
     QuakeVector[2] = 50.0f;
+
+
     NowPos = new float[INnum][4];
+
+
     for (no = 0; no < INnum; no++) {
         Pgptemp[no] = 0;
         Pgptemp2[no] = 0;
         Pgptemp3[no] = 0;
     }
+
 
     for (no = 0; no < INnum; no++) {
         Pgptemp2[no] = new ccParticleGenerator(&MissileSmokeGenerator[6], &MissileSmokeForceField[5], 0, 0, 0);
@@ -1612,19 +2142,20 @@ ccBossEffMeteoriteMissile::ccBossEffMeteoriteMissile(sceVu0FVECTOR* POS, float r
         if (Pgptemp2[no]) {
             Pgptemp2[no]->distSW = 0;
         }
-
         startParticleGenerator(Pgptemp2[no]);
+
         Pgptemp[no] = new ccParticleGenerator(&MissileSmokeGenerator[7], &MissileSmokeForceField[6], 0, 0, 0);
         Pgptemp[no]->SyncPos(NowPos[no]);
         if (Pgptemp[no]) {
             Pgptemp[no]->distSW = 0;
         }
-
         startParticleGenerator(Pgptemp[no]);
     }
 
+
     EnyFlg = new unsigned char[INnum];
     Enyint = new int[INnum];
+
     for (no = 0; no < INnum; no++) {
         EnyFlg[no] = 0;
         Enyint[no] = 0;
@@ -1646,9 +2177,7 @@ void ccBossEffMeteoriteMissile::Draw()
     ccParticleGenerator* killgp3;
     sceVu0FVECTOR rot;
     int v;
-    sceVu0FVECTOR dmy;
-
-    // Unused
+    sceVu0FVECTOR dmy; // Unused
     Spoint = 1.0f;
     Tpoint = 0.015f;
     killgp3 = 0; // UNUSED: for DWARF
@@ -1656,60 +2185,94 @@ void ccBossEffMeteoriteMissile::Draw()
     ClearVector(TPosP);
     ClearVector(tempRot);
     ClearVector(Tscale);
+
     Tscale[0] = 3.0f;
     Tscale[1] = 3.0f;
     Tscale[2] = 3.0f;
+
+
+
     for (no = 0; no < INnum; no++) {
+
+
         if (!EnyFlg[no]) {
+
             Spline(NowPos[no], Start[no], Pos2[no], Pos3[no], End[no], Time[no]);
+
             sceVu0AddVector(NowPos[no], Pos, NowPos[no]);
+
             EffAnm[no].SetLocalTp(0.5f);
             EffAnm[no].SetMatrix_PosRotXYZScale(NowPos[no], tempRot, Tscale);
+
             EffAnm[no].Draw();
         }
 
+
+
+
+
         if (Time[no] > 0.984 && !EnyFlg[no]) {
+
+
+
             ClearVector(rot);
+
             cameraGetRot(rot, 2);
+
             v = 75;
+
+
+
             killgp = Pgptemp[no];
             killgp->ParticleDelete();
+
+
+
             killgp2 = Pgptemp2[no];
             killgp2->ParticleDelete();
+
+
+
+
             EnyFlg[no] = 1;
+
             ccSeOn3DNote(35, Pos, 60);
+
             if (no == 0) {
+
+
                 gp = new ccParticleGenerator(&BurstSmokeGenerator[8], &BurstSmokeForceField[11], &BurstSmokeForceField[12], &BurstSmokeForceField[13], 0);
                 sceVu0CopyVector(gp->pos, Pos);
                 if (gp) {
                     gp->distSW = 0;
                 }
-
                 startParticleGenerator(gp);
+
                 gp = new ccParticleGenerator(&BurstSmokeGenerator[9], &BurstSmokeForceField[11], &BurstSmokeForceField[12], &BurstSmokeForceField[14], 0);
                 sceVu0CopyVector(gp->pos, Pos);
                 if (gp) {
                     gp->distSW = 0;
                 }
-
                 startParticleGenerator(gp);
+
+
                 ClearVector(dmy);
                 dmy[2] = 120.0f;
+
                 gp = new ccParticleGenerator(&BurstSmokeGenerator[11], &BurstSmokeForceField[17], &BurstSmokeForceField[12], &BurstSmokeForceField[16], 0);
                 sceVu0AddVector(dmy, dmy, Pos);
                 sceVu0CopyVector(gp->pos, dmy);
                 if (gp) {
                     gp->distSW = 0;
                 }
-
                 startParticleGenerator(gp);
+
                 rot[2] -= 3.1415927f;
                 rot[0] = 0.0f;
                 rot[1] = 0.0f;
                 if (rot[2] > 3.1415927f) {
                     rot[2] -= 6.2831855f;
                 }
-
                 if (rot[2] < -3.1415927f) {
                     rot[2] += 6.2831855f;
                 }
@@ -1718,6 +2281,11 @@ void ccBossEffMeteoriteMissile::Draw()
             }
         }
 
+
+
+
+
+
         if (EnyFlg[no]) {
             Enyint[no]++;
             if (bossCam && Enyint[no] < 60) {
@@ -1725,14 +2293,18 @@ void ccBossEffMeteoriteMissile::Draw()
             }
         }
 
-        if (no == 0 && (Enyint[no] == 20 || Enyint[no] == 60)) {
-            if (m_cbFunc) {
-                m_cbFunc(Pos);
+
+        if (no == 0) {
+            if (Enyint[no] == 20 || Enyint[no] == 60) {
+
+                if (m_cbFunc) {
+                    m_cbFunc(Pos);
+                }
             }
         }
-
         Time[no] += t[no];
     }
+
 
     for (no = 0; no < INnum; no++) {
         if (EnyFlg[no] == 1) {
@@ -1744,6 +2316,7 @@ void ccBossEffMeteoriteMissile::Draw()
             return;
         }
     }
+
 
     m_bEnabled = 0;
 }
@@ -1757,10 +2330,12 @@ void ccBossEffMeteoriteMissile::Spline(float* Pos, float* Vec1, float* Vec2, flo
     float T;
 
     T = 1.0f - t;
+
     b1 = T * (T * T);
     b2 = t * (3.0f * T * T);
     b3 = t * (3.0f * T * t);
     b4 = t * (t * t);
+
     Pos[0] = Vec1[0] * b1 + Vec2[0] * b2 + Vec3[0] * b3 + Vec4[0] * b4;
     Pos[1] = Vec1[1] * b1 + Vec2[1] * b2 + Vec3[1] * b3 + Vec4[1] * b4;
     Pos[2] = Vec1[2] * b1 + Vec2[2] * b2 + Vec3[2] * b3 + Vec4[2] * b4;
@@ -1769,6 +2344,7 @@ void ccBossEffMeteoriteMissile::Spline(float* Pos, float* Vec1, float* Vec2, flo
 
 ccBossEffThunderbolt::~ccBossEffThunderbolt()
 {
+
     delete EffCmp;
     delete[] BreakPoint;
     delete[] Spot;
@@ -1782,33 +2358,49 @@ ccBossEffThunderbolt::ccBossEffThunderbolt(float* vec, int SetTime, int Ran, sho
     char* PlaStr;
     ccClutChunk* tempChunk;
     ccClutChunk* old;
-
     Num = num;
     Time = SetTime;
     BottomRange = Ran;
     EndFlg = 0;
+
+
     if (dat) {
         DefaultScale = dat->DefaultScale;
         RandScale = dat->RandScale;
+
+
         DefaultAngle = dat->DefaultAngle;
         RandAngle = dat->RandAngle;
+
         Thunder_Mode = dat->Mode;
         flg = dat->EFF_SW;
         flg2 = dat->EFF_SW;
+
         sceVu0CopyVector(RndPoint, dat->RndPoint);
     }
     else {
+
+
+
         flg = 1;
         flg2 = 1;
+
         DefaultScale = 1;
         RandScale = 10;
+
+
         DefaultAngle = 0.0f;
         RandAngle = 3.1415927f;
+
         Thunder_Mode = 1;
+
+
         RndPoint[0] = 100.0f;
         RndPoint[1] = 100.0f;
         RndPoint[2] = 100.0f;
         RndPoint[3] = 1.0f;
+
+
         DefaultData.DefaultScale = DefaultScale;
         DefaultData.RandScale = RandScale;
         DefaultData.DefaultAngle = DefaultAngle;
@@ -1819,32 +2411,57 @@ ccBossEffThunderbolt::ccBossEffThunderbolt(float* vec, int SetTime, int Ran, sho
         sceVu0CopyVector(DefaultData.RndPoint, RndPoint);
     }
 
+
     sceVu0CopyVector(CenterPos, vec);
+
+
+
     CLUT = "CLT_x012";
+
+
     switch (Thunder_Mode) {
     case 0:
         CLUTSTR = CLUT;
         break;
     case 1:
+
         CLUTSTR = "CLT_x012c1";
         break;
     default:
+
         CLUTSTR = CLUT;
         break;
     }
 
+
     CmpStr = "CMP_x012";
+
+
+
     PlaStr = "particle";
     Effccsc = ccStream::GetCCSAdrs(PlaStr);
     EffCmp = new ccClump(Effccsc, CmpStr);
+
+
+
     EffCmp->Duplicate(0x2000);
+
+
     tempChunk = static_cast<ccClutChunk*>(Effccsc->GetChunkAdrsF(CLUTSTR, 0));
     old = static_cast<ccClutChunk*>(Effccsc->GetChunkAdrsF(CLUT, 0));
     EffCmp->ChangeClut(tempChunk, old);
+
+
+
     BreakPoint = new short[Num];
+
     SetBreakPoint();
+
+
     UnitPoint();
+
     m_bEnabled = 1;
+
     hoge = 0;
 }
 
@@ -1853,14 +2470,19 @@ void ccBossEffThunderbolt::UnitPoint()
     int i;
     float B;
     sceVu0FMATRIX mat;
-
     B = BottomRange / 10;
+
     Spot = new sceVu0FVECTOR[Num];
+
+
     for (i = 0; i < Num; i++) {
         sceVu0UnitMatrix(mat);
         ClearVector(Spot[i]);
+
         sceVu0RotMatrixZ(mat, mat, ccRandF(3.1415927f));
+
         Spot[i][1] = BottomRange - ccRandF(B);
+
         sceVu0ApplyMatrix(Spot[i], mat, Spot[i]);
         sceVu0AddVector(Spot[i], CenterPos, Spot[i]);
     }
@@ -1870,6 +2492,7 @@ void ccBossEffThunderbolt::SetBreakPoint()
 {
     int i;
 
+
     for (i = 0; i < Num; i++) {
         BreakPoint[i] = abs(ccRand() % 8) + 10;
     }
@@ -1877,29 +2500,18 @@ void ccBossEffThunderbolt::SetBreakPoint()
 
 void ccBossEffThunderbolt::Draw()
 {
-    int tempBre;
-    int i;
-    sceVu0FVECTOR temp;
-    sceVu0FVECTOR tempSpot;
-    sceVu0FVECTOR tempSpotNew;
-    sceVu0FVECTOR NewPos;
-    sceVu0FVECTOR VecScale;
-    sceVu0FVECTOR VecRot;
-    float ModelRange;
-    float range;
-    float XRot;
-    float YRot;
-    float ZRot;
-    float Rot;
-    sceVu0FMATRIX NextMat;
-    sceVu0FMATRIX Mat;
-    sceVu0FMATRIX ModelMat;
-    sceVu0FMATRIX TestMat;
+    int tempBre, i;
+    sceVu0FVECTOR temp, tempSpot, tempSpotNew, NewPos, VecScale, VecRot;
+    float ModelRange, range, XRot, YRot, ZRot, Rot;
+    sceVu0FMATRIX NextMat, Mat, ModelMat, TestMat;
     int scale;
+
+
+
+
 
     if (flg) {
         ccParticleGenerator* gp;
-
         MissileSmokeGenerator[8].gLife = Time;
         if (BottomRange + 100 < 350) {
             MissileSmokeGenerator[8].gRadius = 350.0f;
@@ -1909,85 +2521,122 @@ void ccBossEffThunderbolt::Draw()
         }
 
         gp = new ccParticleGenerator(&MissileSmokeGenerator[8], &MissileSmokeForceField[9], 0, 0, 0);
+
         sceVu0AddVector(CenterPos, CenterPos, DefaultData.OffSet);
         sceVu0CopyVector(gp->pos, CenterPos);
         if (gp) {
             gp->distSW = 0;
         }
-
         startParticleGenerator(gp);
         flg = 0;
     }
 
+
     for (i = 0; i < Num; i++) {
+
         ClearVector(tempSpotNew);
         ClearVector(temp);
         ClearVector(NewPos);
         ClearVector(VecScale);
         ClearVector(VecRot);
+
         sceVu0UnitMatrix(Mat);
         sceVu0UnitMatrix(NextMat);
         sceVu0UnitMatrix(TestMat);
+
         ModelRange = 200.0f;
         range = 0.0011111111f * ModelRange;
+
+
+
         scale = DefaultScale + abs(ccRand() % RandScale);
+
         YRot = ccRandF(3.1415927f);
         ZRot = ccRandF(3.1415927f);
+
         Mat[0][0] = scale;
         Mat[1][1] = range;
         Mat[2][2] = scale;
+
         NewPos[1] = ModelRange;
+
         Rot = ccRandF(3.1415927f);
         XRot = DefaultAngle + fabs(ccRandF(RandAngle));
         sceVu0RotMatrixX(Mat, Mat, XRot);
         sceVu0RotMatrixZ(Mat, Mat, Rot);
+
+
         sceVu0RotMatrixX(TestMat, TestMat, XRot);
         sceVu0RotMatrixZ(TestMat, TestMat, Rot);
+
+
         sceVu0CopyVector(tempSpot, Spot[i]);
+
         tempSpot[0] += ccRandF(RndPoint[0]);
         tempSpot[1] += ccRandF(RndPoint[1]);
         tempSpot[2] += ccRandF(RndPoint[2]);
+
         sceVu0TransMatrix(ModelMat, Mat, tempSpot);
         sceVu0ApplyMatrix(tempSpotNew, TestMat, NewPos);
+
+
         sceVu0AddVector(tempSpotNew, tempSpotNew, tempSpot);
+
+
         SetFrameMatrix(EffCmp, ModelMat);
         EffCmp->Draw();
+
         for (tempBre = 0; tempBre < BreakPoint[i]; tempBre++) {
+
+
             sceVu0UnitMatrix(Mat);
             sceVu0UnitMatrix(NextMat);
             sceVu0UnitMatrix(TestMat);
+
             ClearVector(NewPos);
+
             Mat[0][0] = scale;
             Mat[1][1] = range;
             Mat[2][2] = scale;
+
             NewPos[1] = ModelRange;
             Rot = ccRandF(3.1415927f);
             XRot = DefaultAngle + fabs(ccRandF(RandAngle));
             sceVu0RotMatrixX(Mat, Mat, XRot);
             sceVu0RotMatrixZ(Mat, Mat, Rot);
+
+
             sceVu0RotMatrixX(TestMat, TestMat, XRot);
             sceVu0RotMatrixZ(TestMat, TestMat, Rot);
+
+
             sceVu0CopyVector(tempSpot, tempSpotNew);
+
             sceVu0TransMatrix(ModelMat, Mat, tempSpot);
             sceVu0ApplyMatrix(tempSpotNew, TestMat, NewPos);
+
+
             sceVu0AddVector(tempSpotNew, tempSpotNew, tempSpot);
+
             SetFrameMatrix(EffCmp, ModelMat);
             EffCmp->Draw();
         }
     }
 
     if (hoge++ == Time) {
+
+
         m_bEnabled = 0;
         EndFlg = 1;
+
         if (flg2) {
             ccParticleGenerator* gp2;
-
             gp2 = new ccParticleGenerator(&BurstSmokeGenerator[10], &BurstSmokeForceField[15], 0, 0, 0);
             if (gp2) {
                 gp2->distSW = 0;
             }
-
             sceVu0CopyVector(gp2->pos, CenterPos);
+
             startParticleGenerator(gp2);
         }
     }
@@ -1995,11 +2644,15 @@ void ccBossEffThunderbolt::Draw()
 
 ccBossEffLight::ccBossEffLight(float* vec, int setmode, int settime, int setdelay)
 {
+
+
     sceVu0FVECTOR amb = { 0.4f, 0.4f, 0.4f, 2.0f };
     sceVu0FMATRIX Matrix;
     sceVu0FMATRIX tempMatrix;
 
     sceVu0CopyVector(Vec, vec);
+
+
     Time = settime;
     Delay = setdelay;
     Mode = setmode;
@@ -2011,13 +2664,20 @@ ccBossEffLight::ccBossEffLight(float* vec, int setmode, int settime, int setdela
     light = 0;
     light2 = 0;
     light3 = 0;
+
+
     light = new ccOmniLight;
+
+
     ClearVector(Lpos);
     ClearVector(Lrot);
+
     Lpos[0] = 0.0f;
     Lpos[1] = 200.0f;
     Lpos[2] = 200.0f;
+
     switch (Mode) {
+
     case 0:
         Lpos[2] += 100.0f;
         break;
@@ -2026,20 +2686,49 @@ ccBossEffLight::ccBossEffLight(float* vec, int setmode, int settime, int setdela
         break;
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
     sceVu0UnitMatrix(tempMatrix);
     sceVu0UnitMatrix(Matrix);
+
+
+
+
+
+
+
     sceVu0ApplyMatrix(Pos, Matrix, Lpos);
     sceVu0AddVector(Pos, Pos, Vec);
+
+
     Lrot[0] = 3.1415927f;
     light->SetMatrix_Pos(Pos);
     ccSetColor(light->color, 1, 1.0f);
+
+
+
+
+
     m_bEnabled = 1;
 }
 
 ccBossEffLight::~ccBossEffLight()
 {
+
     cc3d->DelLightGrp(light);
     delete light;
+
     if (light2) {
         cc3d->lightGrp.DelGrp(light2);
         delete light2;
@@ -2056,7 +2745,6 @@ void ccBossEffLight::Draw()
     if (!PC_IsFixedTick()) {
         return;
     }
-
     float color;
     sceVu0FMATRIX Matrix;
     sceVu0FMATRIX tempMatrix;
@@ -2072,85 +2760,95 @@ void ccBossEffLight::Draw()
             if (light2) {
                 cc3d->lightGrp.AddGrp(light2);
             }
-
             if (light3) {
                 cc3d->lightGrp.AddGrp(light3);
             }
         }
-
         Time--;
+
+
+
+
         sceVu0UnitMatrix(tempMatrix);
         sceVu0UnitMatrix(Matrix);
         ClearVector(CamRot);
         ClearVector(tempVec);
+
+
+
         switch (Mode) {
         case 0:
+
+
             cameraGetRot(CamRot, camID);
             Enyfloat = CamRot[2];
+
             count2++;
+
+
+
+
+
+
+
             if (CamRot[2] > 3.1415927f) {
                 CamRot[2] -= 6.2831855f;
             }
-
             if (CamRot[2] < -3.1415927f) {
                 CamRot[2] += 6.2831855f;
             }
-
             if (Enyfloat > 3.1415927f) {
                 Enyfloat -= 6.2831855f;
             }
-
             if (Enyfloat < -3.1415927f) {
                 Enyfloat += 6.2831855f;
             }
-
             sceVu0RotMatrixX(Matrix, Matrix, -1.5707964f);
             sceVu0RotMatrixZ(Matrix, Matrix, Enyfloat);
             sceVu0ApplyMatrix(Pos, Matrix, Lpos);
             sceVu0AddVector(Pos, Pos, Vec);
+
             if (count >= 250) {
                 EnyFlg = 1;
             }
-
             if (!EnyFlg) {
                 count += 10;
             }
             else {
                 count -= 10;
             }
-
             if (EnyFlg == 1) {
                 if (Enyint < 15) {
                     Enyint++;
                     count = 255;
                 }
             }
-
             // Retail: >= comparisons, not >> shifts
             color = ((count >= 2) & 255) | ((count << 16) | (((count >= 2) & 255) << 8));
+
             light->SetColor(color, 1.0f);
             {
                 light->SetTransMatrix(Pos);
             }
             break;
         case 1:
-            cameraGetRot(CamRot, camID);
 
-            // FAKEMATCH
+            cameraGetRot(CamRot, camID); // FAKEMATCH
             CamRot[2] = CamRot[2];
             if (CamRot[2] > 3.1415927f) {
                 CamRot[2] -= 6.2831855f;
             }
-
             if (CamRot[2] < -3.1415927f) {
                 CamRot[2] += 6.2831855f;
             }
-
             sceVu0RotMatrixX(Matrix, tempMatrix, ccRandF(0.5f));
             sceVu0RotMatrixZ(Matrix, tempMatrix, CamRot[2]);
+
+
             count++;
             sceVu0ApplyMatrix(Pos, Matrix, Lpos);
             sceVu0AddVector(Pos, Pos, Vec);
+
             if (count % 3 == 0) {
                 light->SetColor(0x555555, 1.0f);
                 {
@@ -2162,60 +2860,59 @@ void ccBossEffLight::Draw()
             }
             break;
         case 2:
-            cameraGetRot(CamRot, camID);
 
-            // FAKEMATCH
+            cameraGetRot(CamRot, camID); // FAKEMATCH
             CamRot[2] = CamRot[2];
+
             count2++;
             if (count2 >= 15) {
                 Enyfloat -= 0.6f;
+
                 count2 = 15;
             }
             else {
                 Enyfloat = CamRot[2];
             }
-
             if (CamRot[2] > 3.1415927f) {
                 CamRot[2] -= 6.2831855f;
             }
-
             if (CamRot[2] < -3.1415927f) {
                 CamRot[2] += 6.2831855f;
             }
-
             if (Enyfloat > 3.1415927f) {
                 Enyfloat -= 6.2831855f;
             }
-
             if (Enyfloat < -3.1415927f) {
                 Enyfloat += 6.2831855f;
             }
-
             sceVu0RotMatrixX(Matrix, Matrix, -1.5393804f);
             sceVu0RotMatrixZ(Matrix, Matrix, Enyfloat);
+
+
             sceVu0ApplyMatrix(Pos, Matrix, Lpos);
             sceVu0ApplyMatrix(tempVec, tempMatrix, Lpos);
+
+
             sceVu0AddVector(Pos, Pos, Vec);
             sceVu0AddVector(tempVec, tempVec, Vec);
+
             if (count >= 250) {
                 EnyFlg = 1;
             }
-
             if (!EnyFlg) {
                 count += 10;
             }
             else {
                 count -= 10;
             }
-
             if (EnyFlg == 1) {
                 if (Enyint < 15) {
                     Enyint++;
                     count = 255;
                 }
             }
-
             color = count;
+
             light->SetColor(color, 1.0f);
             {
                 light->SetTransMatrix(Pos);
@@ -2223,6 +2920,11 @@ void ccBossEffLight::Draw()
             break;
         }
     }
+
+
+
+
+
 
     if (Time < 0) {
         m_bEnabled = 0;
@@ -2240,11 +2942,9 @@ ccBossEffMagicalBall::~ccBossEffMagicalBall()
     if (EffAnm) {
         delete EffAnm;
     }
-
     if (PlaEff) {
         delete PlaEff;
     }
-
     if (EffCmp) {
         delete EffCmp;
     }
@@ -2252,50 +2952,64 @@ ccBossEffMagicalBall::~ccBossEffMagicalBall()
     delete[] SBpoint1;
     delete[] SBpoint2;
     delete[] SBpoint3;
+
     delete[] SetT;
     delete[] TempT;
+
     delete[] RndSBpoint1;
     delete[] RndSBpoint2;
     delete[] RndSBpoint3;
+
     delete[] PlaPos;
     delete[] PlaPos2;
+
     delete[] Plasma_gp;
     delete[] Plasma_gp2;
+
+
     delete[] time;
     delete[] Mode;
 }
 
 void ccBossEffMagicalBall::InitData(float ran, float* Setpos, ccBossBlur* pblur, ccBossEffMissileCB func)
 {
+
+
     char* AnmStr = "ANM_ex31exp3";
     char* CmpStr;
     char* PlaStr = "EFF_x007";
     char* ClutStr = "CLT_x007c1";
     int n;
-
     CmpStr = 0; // UNUSED: for DWARF
     EffCmp = 0;
     EffAnm = 0;
     PlaEff = 0;
     m_cbFunc = 0;
     blur = 0;
+
+
+
     if (func) {
         m_cbFunc = func;
     }
-
     if (pblur) {
         blur = pblur;
     }
 
+
     Effccsc = ccStream::GetCCSAdrs("xeffect");
+
     EffAnm = new ccAnm;
     EffAnm->SetAnm(Effccsc, AnmStr, 0);
     EffAnm->AnimateForward();
     Effccsc = ccStream::GetCCSAdrs("particle");
     PlaEff = new ccEff(Effccsc, PlaStr, 1);
+
     BindEffectClut(PlaEff, Effccsc, ClutStr);
     PlaEff->scaleX = 1.5f;
     PlaEff->scaleY = 1.5f;
+
+
     EffMode = 1;
     NUM = 7;
     Count = 0;
@@ -2308,21 +3022,32 @@ void ccBossEffMagicalBall::InitData(float ran, float* Setpos, ccBossBlur* pblur,
     sceVu0CopyVector(Pos, Setpos);
     ClearVector(Scale);
     ClearVector(Rot);
+
     SBpoint1 = new float[NUM][4];
     SBpoint2 = new float[NUM][4];
     SBpoint3 = new float[NUM][4];
+
     RndSBpoint1 = new float[NUM][4];
     RndSBpoint2 = new float[NUM][4];
     RndSBpoint3 = new float[NUM][4];
+
     PlaPos = new float[NUM][4];
     PlaPos2 = new float[NUM][4];
+
     Plasma_gp = new ccParticleGenerator*[NUM];
     Plasma_gp2 = new ccParticleGenerator*[NUM];
+
+
     SetT = new float[NUM];
     TempT = new float[NUM];
+
+
     SetSpPoint();
+
+
     time = new float[NUM];
     Mode = new int[NUM];
+
     for (n = 0; n < NUM; n++) {
         time[n] = -fabs(ccRandF(2.0f));
         Mode[n] = 0;
@@ -2512,13 +3237,18 @@ void ccBossEffMagicalBall::DrawPlasma()
     sceVu0FMATRIX Mat;
     sceVu0FMATRIX Mat2;
     int nrot;
-
     SubScale[0] = 2.0f;
     SubScale[1] = 2.0f;
+
     SubScale[2] = 1.0f;
+
     ClearVector(Dammy);
     sceVu0UnitMatrix(Mat);
+
     for (n = 0; n < NUM; n++) {
+
+
+
         if (time[n] >= 0.0f) {
             if (time[n] > 1.0f) {
                 time[n] = 0.0f;
@@ -2526,49 +3256,90 @@ void ccBossEffMagicalBall::DrawPlasma()
             }
 
             // Retail: PlPos keeps its last value in the other states
+
             switch (Mode[n]) {
             case 1:
+
                 Spline(PlPos, SBpoint3[n], SBpoint3[n], SBpoint2[n], SBpoint1[n], time[n]);
+
                 break;
+
             case 2:
                 Spline(PlPos, SBpoint3[n], SBpoint2[n], SBpoint1[n], Dammy, time[n]);
+
+
                 break;
+
             case 3:
                 Spline(PlPos, SBpoint2[n], SBpoint1[n], Dammy, Dammy, time[n]);
+
+
                 break;
             case 4:
-                if (n != 0 && n % 3 == 0) {
-                    if (m_cbFunc) {
-                        m_cbFunc(Pos, 0);
+
+
+
+                if (n != 0) {
+                    if (n % 3 == 0) {
+                        if (m_cbFunc) {
+                            m_cbFunc(Pos, 0);
+                        }
                     }
                 }
 
                 Mode[n] = 0;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                 SBpoint1[n][3] = 1.0f;
                 SBpoint2[n][3] = 1.0f;
                 SBpoint3[n][3] = 1.0f;
+
+
                 SetT[n] -= TempT[n];
                 break;
             }
 
+
+
+
             if (SetT[n] < 0.0f) {
                 SetT[n] = 1.0f;
             }
-
             sceVu0CopyVector(PlPos2, PlPos);
             sceVu0UnitMatrix(Mat);
+
             sceVu0RotMatrixX(Mat, Mat, Rot[0]);
             sceVu0RotMatrixY(Mat, Mat, Rot[1]);
             sceVu0RotMatrixZ(Mat, Mat, Rot[2]);
+
+
+
             sceVu0RotMatrixX(Mat2, Mat, -3.1415927f);
+
             sceVu0ApplyMatrix(PlPos, Mat, PlPos);
             sceVu0ApplyMatrix(PlPos2, Mat2, PlPos2);
+
             sceVu0AddVector(PlaPos[n], Pos, PlPos);
             sceVu0AddVector(PlaPos2[n], Pos, PlPos2);
         }
 
         time[n] += 0.2f;
     }
+
 
     Count++;
     c = Count % 30;
@@ -2581,7 +3352,6 @@ void ccBossEffMagicalBall::DrawPlasma()
         if (Rot[nrot] > 3.1415927f) {
             Rot[nrot] -= 6.2831855f;
         }
-
         if (Rot[nrot] < -3.1415927f) {
             Rot[nrot] += 6.2831855f;
         }
@@ -2593,37 +3363,64 @@ void ccBossEffMagicalBall::SetSpPoint()
     int n;
     sceVu0FMATRIX Mat;
 
+
+
     for (n = 0; n < NUM; n++) {
+
+
+
+
         ClearVector(SBpoint1[n]);
         ClearVector(SBpoint2[n]);
         ClearVector(SBpoint3[n]);
+
         ClearVector(RndSBpoint1[n]);
         ClearVector(RndSBpoint2[n]);
         ClearVector(RndSBpoint3[n]);
+
         sceVu0UnitMatrix(Mat);
+
         sceVu0RotMatrixX(Mat, Mat, ccRandF(3.1415927f));
         sceVu0RotMatrixY(Mat, Mat, ccRandF(3.1415927f));
+
+
         SBpoint1[n][0] = 150.0 + fabs(ccRandF(100.0f));
         SBpoint1[n][1] = -fabs(ccRandF(100.0f)) - 350.0;
         SBpoint1[n][2] = 150.0 + fabs(ccRandF(100.0f));
+
         sceVu0ApplyMatrix(SBpoint1[n], Mat, SBpoint1[n]);
+
+
         SBpoint2[n][0] = 150.0 + fabs(ccRandF(100.0f));
         SBpoint2[n][1] = -fabs(ccRandF(100.0f)) - 750.0;
         SBpoint2[n][2] = 150.0 + fabs(ccRandF(100.0f));
+
         sceVu0ApplyMatrix(SBpoint2[n], Mat, SBpoint2[n]);
+
+
+
         SBpoint3[n][0] = ccRandF(100.0f);
         SBpoint3[n][1] = -17.5 * MaxScale;
         SBpoint3[n][2] = ccRandF(100.0f);
+
         sceVu0ApplyMatrix(SBpoint3[n], Mat, SBpoint3[n]);
+
+
+
+
         RndSBpoint1[n][0] = ccRandF(10.0f);
         RndSBpoint1[n][1] = ccRandF(10.0f);
         RndSBpoint1[n][2] = ccRandF(15.0f);
+
         RndSBpoint2[n][0] = ccRandF(10.0f);
         RndSBpoint2[n][1] = ccRandF(5.0f);
         RndSBpoint2[n][2] = ccRandF(5.0f);
+
         RndSBpoint3[n][0] = ccRandF(5.0f);
         RndSBpoint3[n][1] = ccRandF(10.0f);
         RndSBpoint3[n][2] = ccRandF(8.0f);
+
+
         SetT[n] = 1.0f;
         TempT[n] = fabs(ccRandF(0.1f));
     }
@@ -2640,10 +3437,13 @@ void ccBossEffMagicalBall::Spline(float* pos, float* p1, float* p2, float* p3, f
 
     T2 = time * time;
     T3 = time * time * time;
+
+    // Catmull-Rom basis weights for the four control points.
     b1 = -0.5f * T3 + T2 - 0.5f * time;
     b2 = 1.0f + (1.5f * T3 + -2.5f * T2);
     b3 = 0.5f * time + (-1.5f * T3 + 2.0f * T2);
     b4 = 0.5f * T3 - 0.5f * T2;
+
     pos[0] = p1[0] * b1 + p2[0] * b2 + p3[0] * b3 + p4[0] * b4;
     pos[1] = p1[1] * b1 + p2[1] * b2 + p3[1] * b3 + p4[1] * b4;
     pos[2] = p1[2] * b1 + p2[2] * b2 + p3[2] * b3 + p4[2] * b4;
@@ -2669,14 +3469,22 @@ void HellSpecialExpress::Clear()
     BungAnm = 0;
     BungStartFlg = 0;
     target = 0;
+
     ClearVector(Spoint1);
     ClearVector(Spoint2);
     ClearVector(Spoint3);
     ClearVector(Spoint4);
+
     ClearVector(BungPos);
     ClearVector(BungRot);
     ClearVector(BungScale);
+
     ClearVector(targetCamPos);
+
+
+
+
+
     for (n = 0; n < 5; n++) {
         DCount[n] = 0;
         time[n] = 0.0f;
@@ -2691,37 +3499,41 @@ void HellSpecialExpress::Clear()
 void HellSpecialExpress::Init(float* pos, HeDataSet* dataSet)
 {
     int n;
-    sceVu0FVECTOR tmpPos;
-    sceVu0FVECTOR tmpRot;
+    sceVu0FVECTOR tmpPos, tmpRot;
     sceVu0FMATRIX tmpMat;
-    float Rot;
-    float REflg;
+    float Rot, REflg;
     ccClutChunk* NewClt;
     ccClutChunk* OldClt;
-
     sceVu0CopyVector(Spoint1, pos);
     sceVu0CopyVector(Spoint2, pos);
     sceVu0CopyVector(Spoint3, pos);
     sceVu0CopyVector(Spoint4, pos);
+
+
+
+
+
     cameraGetRot(tmpRot, camID);
+
     REflg = 1.2f;
+
     if (dataSet->KyviaLV == 3) {
         REflg = -2.0f;
     }
 
     sceVu0UnitMatrix(tmpMat);
     ClearVector(tmpPos);
+
     tmpPos[1] = 800.0f * REflg;
+
     Rot = tmpRot[2];
     Rot += 3.1415927f + ccRandF(0.5f);
     if (Rot > 3.1415927f) {
         Rot -= 6.2831855f;
     }
-
     if (Rot < -3.1415927f) {
         Rot += 6.2831855f;
     }
-
     sceVu0RotMatrixZ(tmpMat, tmpMat, Rot);
     sceVu0RotMatrixX(tmpMat, tmpMat, ccRandF(0.2f));
     sceVu0ApplyMatrix(tmpPos, tmpMat, tmpPos);
@@ -2729,8 +3541,8 @@ void HellSpecialExpress::Init(float* pos, HeDataSet* dataSet)
     if (dataSet->KyviaLV == 2) {
         tmpPos[2] += 300.0f;
     }
-
     sceVu0AddVector(Spoint3, Spoint4, tmpPos);
+
     sceVu0UnitMatrix(tmpMat);
     ClearVector(tmpPos);
     tmpPos[1] = 800.0f * REflg;
@@ -2739,11 +3551,9 @@ void HellSpecialExpress::Init(float* pos, HeDataSet* dataSet)
     if (Rot > 3.1415927f) {
         Rot -= 6.2831855f;
     }
-
     if (Rot < -3.1415927f) {
         Rot += 6.2831855f;
     }
-
     sceVu0RotMatrixZ(tmpMat, tmpMat, Rot);
     sceVu0RotMatrixX(tmpMat, tmpMat, ccRandF(0.2f));
     sceVu0ApplyMatrix(tmpPos, tmpMat, tmpPos);
@@ -2751,8 +3561,8 @@ void HellSpecialExpress::Init(float* pos, HeDataSet* dataSet)
     if (dataSet->KyviaLV == 2) {
         tmpPos[2] += 200.0f;
     }
-
     sceVu0AddVector(Spoint2, Spoint3, tmpPos);
+
     sceVu0UnitMatrix(tmpMat);
     ClearVector(tmpPos);
     tmpPos[1] = 800.0f * REflg;
@@ -2761,16 +3571,17 @@ void HellSpecialExpress::Init(float* pos, HeDataSet* dataSet)
     if (Rot > 3.1415927f) {
         Rot -= 6.2831855f;
     }
-
     if (Rot < -3.1415927f) {
         Rot += 6.2831855f;
     }
-
     sceVu0RotMatrixZ(tmpMat, tmpMat, Rot);
     sceVu0RotMatrixX(tmpMat, tmpMat, ccRandF(0.2f));
     sceVu0ApplyMatrix(tmpPos, tmpMat, tmpPos);
     tmpPos[2] -= 200.0f;
+
     sceVu0AddVector(Spoint1, Spoint2, tmpPos);
+
+
     sceVu0UnitMatrix(tmpMat);
     ClearVector(tmpPos);
     tmpPos[1] = 1600.0f;
@@ -2782,49 +3593,76 @@ void HellSpecialExpress::Init(float* pos, HeDataSet* dataSet)
         ActProccess[n] = 1;
     }
 
+
     EndCount = 70;
+
     SoulNum = 3;
+
+
+
+
     ccsc = ccStream::GetCCSAdrs("xeffect");
     BungAnm = new ccAnm;
     BungAnm->SetAnm(ccsc, "ANM_ex31lhit", 0);
+
+
     NewClt = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_exx004c1", 0);
     OldClt = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_exx004", 0);
     BungAnm->ChangeClut(NewClt, OldClt);
+
     sceVu0CopyVector(BungPos, Spoint4);
     BungScale[0] = BungScale[1] = BungScale[2] = 8.0f;
+
+
+
+
+
     for (n = 0; n < SoulNum; n++) {
         Sgp[n] = new ccParticleGenerator(&MissileSmokeGenerator[18], &MissileSmokeForceField[13], 0, 0, 0);
         Sgp[n]->SyncPos(Pos[n]);
         Sgp[n]->SetDistSW(0);
+
         startParticleGenerator(Sgp[n]);
+
         Kgp[n] = new ccParticleGenerator(&MissileSmokeGenerator[19], &MissileSmokeForceField[13], 0, 0, 0);
         Kgp[n]->SyncPos(Pos[n]);
         Kgp[n]->SetDistSW(0);
+
         startParticleGenerator(Kgp[n]);
+
+
         Pgp[n] = new ccParticleGenerator(&MissileSmokeGenerator[21], &MissileSmokeForceField[17], 0, 0, 0);
         Pgp[n]->SyncPos(Pos[n]);
         Pgp[n]->SetDistSW(0);
+
         startParticleGenerator(Pgp[n]);
     }
+
 
     Ogp = new ccParticleGenerator(&MissileSmokeGenerator[20], &MissileSmokeForceField[16], 0, 0, 0);
     Ogp->SyncPos(Pos[SoulNum - 1]);
     Ogp->SetDistSW(0);
+
     startParticleGenerator(Ogp);
+
+
     m_bEnabled = 1;
+
+
     time[1] = -0.3f;
     time[2] = -0.6f;
-    if (dataSet) {
-        HellDataSet.blur = dataSet->blur;
-        HellDataSet.bossCam = dataSet->bossCam;
-        HellDataSet.cbFunc = dataSet->cbFunc;
-        HellDataSet.target = dataSet->target;
-        HellDataSet.KyviaLV = dataSet->KyviaLV;
-    }
 
+
+    if (dataSet) {
+        HellDataSet = *dataSet;
+    }
     HellDataSet.blur->SetAbgr(0x65808080);
     HellDataSet.blur->SetScale(1.01f);
+
+
     HellDataSet.bossCam->SetMode(5, 0.0f, 0, 0);
+
+
     HellAct = 0;
     HellCou = 0;
 }
@@ -2839,24 +3677,37 @@ HellSpecialExpress::~HellSpecialExpress()
 int HellSpecialExpress::HellStartScene()
 {
     sceVu0FVECTOR damy;
-
     switch (HellAct) {
     case 0: {
         ccParticleGenerator* gp;
 
+
         ClearVector(damy);
+
+
+
+
+
         gp = new ccParticleGenerator(&MissileSmokeGenerator[26], &MissileSmokeForceField[19], &MissileSmokeForceField[20], 0, 0);
         sceVu0CopyVector(gp->pos, Spoint1);
         gp->distSW = 0;
+
         startParticleGenerator(gp);
+
+
+
+
         gp = new ccParticleGenerator(&MissileSmokeGenerator[27], &MissileSmokeForceField[10], &MissileSmokeForceField[21], 0, 0);
         sceVu0CopyVector(gp->pos, Spoint1);
         gp->distSW = 0;
+
         startParticleGenerator(gp);
+
         damy[2] = 200.0f;
         Spline(Pos[0], Spoint1, Spoint1, Spoint2, Spoint3, time[0]);
         sceVu0AddVector(damy, Pos[0], damy);
         HellDataSet.bossCam->SetFreeCamPosView(targetCamPos, damy);
+
         HellAct++;
         break;
     }
@@ -2864,18 +3715,23 @@ int HellSpecialExpress::HellStartScene()
         HellCou++;
         if (HellCou == 90) {
             ccParticleGenerator* gp;
-
             HellAct++;
             HellCou = 0;
+
+
             gp = new ccParticleGenerator(&MissileSmokeGenerator[28], 0, 0, 0, 0);
             sceVu0CopyVector(gp->pos, Spoint1);
             gp->distSW = 0;
+
             startParticleGenerator(gp);
         }
         break;
     case 2:
+
         return 1;
     default:
+
+
         return 1;
     }
 
@@ -3026,10 +3882,13 @@ void HellSpecialExpress::Spline(float* pos, float* p1, float* p2, float* p3, flo
 
     T2 = time * time;
     T3 = time * time * time;
+
+    // Catmull-Rom basis weights for the four control points.
     b1 = -0.5f * T3 + T2 - 0.5f * time;
     b2 = 1.0f + (1.5f * T3 + -2.5f * T2);
     b3 = 0.5f * time + (-1.5f * T3 + 2.0f * T2);
     b4 = 0.5f * T3 - 0.5f * T2;
+
     pos[0] = p1[0] * b1 + p2[0] * b2 + p3[0] * b3 + p4[0] * b4;
     pos[1] = p1[1] * b1 + p2[1] * b2 + p3[1] * b3 + p4[1] * b4;
     pos[2] = p1[2] * b1 + p2[2] * b2 + p3[2] * b3 + p4[2] * b4;
@@ -3062,42 +3921,53 @@ void ccBossEffDead::Draw()
     switch (EffStep) {
     case 1: {
         ccParticleGenerator* gp;
-
         EffStep++;
         gp = new ccParticleGenerator(BossDeadGenerator, BossDeadForceField, &BossDeadForceField[1], 0, 0);
         Pos[2] += 220.0f;
         gp->distSW = 0;
         sceVu0CopyVector(gp->pos, Pos);
+
         startParticleGenerator(gp);
+
+
         ccSeOnNote(56, 56);
+
         break;
     }
     case 2:
+
         if (EffCount++ == 35) {
             ccParticleGenerator* gp;
-
             EffStep++;
             gp = new ccParticleGenerator(&BossDeadGenerator[1], &BossDeadForceField[6], 0, 0, 0);
             Pos[2] += 20.0f;
             gp->distSW = 0;
             sceVu0CopyVector(gp->pos, Pos);
+
             startParticleGenerator(gp);
             EffCount = 0;
+
+
             ccSeOnNote(104, 36);
+
+
             break;
         }
         break;
     case 3:
         if (EffCount++ == 60) {
             ccParticleGenerator* gp;
-
             EffStep++;
             gp = new ccParticleGenerator(&BossDeadGenerator[1], &BossDeadForceField[3], &BossDeadForceField[2], 0, 0);
             Pos[2] += 20.0f;
             gp->distSW = 0;
             sceVu0CopyVector(gp->pos, Pos);
+
             startParticleGenerator(gp);
             EffCount = 0;
+
+
+
             break;
         }
         break;
@@ -3108,7 +3978,9 @@ void ccBossEffDead::Draw()
             Pos[2] += 20.0f;
             Pgp->distSW = 0;
             sceVu0CopyVector(Pgp->pos, Pos);
+
             startParticleGenerator(Pgp);
+
             break;
         }
         break;
@@ -3122,8 +3994,10 @@ void ccBossEffDead::Draw()
 
 ccBossEffCinemaFade::ccBossEffCinemaFade(CinemaDataSet* Data)
 {
+
     Clear();
     Init(Data);
+
     m_name = new ccMask(128, 0);
     m_name->layer = m_layer;
     m_texTransparency = 0.0f;
@@ -3135,32 +4009,40 @@ void ccBossEffCinemaFade::SetupSkillName(CINEMASKILLNAME_T* c)
 {
     char* ccsName;
     int field;
-
-    if (c) {
-        field = game->field;
-        switch (field) {
-        case 9:
-            ccsName = "x01";
-            break;
-        case 10:
-            ccsName = "x02";
-            break;
-        case 11:
-            ccsName = "x03";
-            break;
-        case 12:
-            ccsName = "x04";
-            break;
-        default:
-            ccsName = c->ccsName;
-            break;
-        }
-
-        m_name->SetTex(ccsName, c->texName, 1);
-        m_texTransparency = 0.0f;
-        m_drawNameFlag = 1;
-        m_cinemaName = c;
+    if (!c) {
+        return;
     }
+
+
+
+    field = game->field;
+    switch (field) {
+    case 9:
+        ccsName = "x01";
+        break;
+    case 10:
+        ccsName = "x02";
+        break;
+    case 11:
+        ccsName = "x03";
+        break;
+    case 12:
+        ccsName = "x04";
+        break;
+    default:
+        ccsName = c->ccsName;
+        break;
+    }
+
+    m_name->SetTex(ccsName, c->texName, 1);
+
+
+    m_texTransparency = 0.0f;
+
+
+    m_drawNameFlag = 1;
+
+    m_cinemaName = c;
 }
 
 inline CINEMASKILLNAME_T* CinemaSkillName(int skillID)
@@ -3186,12 +4068,10 @@ inline CINEMASKILLNAME_T* CinemaSkillName(int skillID)
 void ccBossEffCinemaFade::CinemaOn(int skillID)
 {
     CINEMASKILLNAME_T* c;
-
     c = CinemaSkillName(skillID);
     if (c) {
         SetupSkillName(c);
     }
-
     CineMode = 2;
 }
 
@@ -3209,25 +4089,37 @@ void ccBossEffCinemaFade::Init(CinemaDataSet* Data)
 {
     int i;
 
+#pragma stale_hascall(0, 0, 1, 0, 0, 0, 0, 0, 1)
+
+
+
+
     m_layer = new ccLayer;
     m_layer->Init(241, sysLayer.view);
-#pragma stale_hascall(0, 1, 0, 0, 0, 0, 0, 1)
     m_layer->SetFrame(0.0f, 0.0f, 512.0f, 384.0f, 256.0f, 192.0f, 1.0f, 1.0f);
     scfade = new ccScFade[2];
+
     for (i = 0; i < 2; i++) {
         scfade[i].Init();
         SetFadeLayer(&scfade[i], m_layer);
     }
 
+
     CinemaHight = 30;
+
     CinemaData.TopX = 0.0f;
     CinemaData.TopY = 0.0f;
+
     CinemaData.BotX = 0.0f;
     CinemaData.BotY = 354.0f;
+
+
     NowCinemaData.TopX = 0.0f;
     NowCinemaData.TopY = CinemaHight;
+
     NowCinemaData.BotX = 0.0f;
     NowCinemaData.BotY = -CinemaHight;
+
     m_bEnabled = 1;
 }
 
@@ -3244,18 +4136,13 @@ ccBossEffCinemaFade::~ccBossEffCinemaFade()
     if (m_layer) {
         delete m_layer;
     }
-
     if (scfade) {
         delete[] scfade;
     }
+    Clear();
 
-    m_layer = 0;
-    scfade = 0;
-    CineMode = 0;
-    CinemaHight = 0;
     delete m_name;
 }
-
 // The bars' ease, x / 1.5 a frame: retail's division in classic.
 static inline float PcCinemaEase(float x)
 {
@@ -3267,9 +4154,9 @@ void ccBossEffCinemaFade::Draw()
     ccMask* n;
     int flg;
     int Color;
-
     if (m_drawNameFlag) {
         n = m_name;
+
         n->transp = m_texTransparency;
         n->SetTexPos(0, m_cinemaName->nameIndex * 20, 1);
         n->SetDrawSize(256.0f, 20.0f);
@@ -3278,7 +4165,6 @@ void ccBossEffCinemaFade::Draw()
         n->MakePacket(0, 1);
         n->SendPacket();
     }
-
     // The bars are a 1-frame flash re-entered every call: replace the last one, or the four slots run out.
     if (PC_DynamicTimestepActive()) {
         scfade[0].Init();
@@ -3286,59 +4172,66 @@ void ccBossEffCinemaFade::Draw()
     }
 
     flg = 0;
+
+
+
+
+
     Color = 0x80000000;
+
+
     switch (CineMode) {
     case 0:
+
         m_drawNameFlag = 0;
         break;
     case 1:
+#pragma stale_hascall(0, 0, 0, 1)
         flg = 1;
-
-#pragma stale_hascall(0, 0, 1)
         scfade[0].EntryFlash(flg, Color, 0.0f, CinemaData.TopY, 512.0f, CinemaHight);
         scfade[1].EntryFlash(flg, Color, 0.0f, CinemaData.BotY, 512.0f, CinemaHight);
+
         if (m_texTransparency < 1.0f) {
             float t = m_texTransparency;
-
             t += 0.06666667f * PC_DtScale();
             if (t >= 1.0f) {
                 t = 1.0f;
             }
-
             m_texTransparency = t;
         }
         break;
     case 2:
+
         CineMode = 3;
         flg = 1;
         scfade[0].EntryFlash(flg, Color, 0.0f, tempDat.TopY, 512.0f, CinemaHight);
-
         scfade[1].EntryFlash(flg, Color, 0.0f, tempDat.BotY, 512.0f, CinemaHight);
         break;
     case 3: {
+
+
+
         if (NowCinemaData.TopY) {
             NowCinemaData.TopY = PcCinemaEase(NowCinemaData.TopY);
             if (fabs(NowCinemaData.TopY) < 1.0) {
                 NowCinemaData.TopY = 0.0f;
             }
-
             flg++;
         }
-
         tempDat.TopY = CinemaData.TopY - NowCinemaData.TopY;
+
         if (NowCinemaData.BotY) {
             NowCinemaData.BotY = PcCinemaEase(NowCinemaData.BotY);
             if (fabs(NowCinemaData.BotY) < 1.0) {
                 NowCinemaData.BotY = 0.0f;
             }
-
             flg++;
         }
-
         tempDat.BotY = CinemaData.BotY - NowCinemaData.BotY;
 
         scfade[0].EntryFlash(1, Color, 0.0f, tempDat.TopY, 512.0f, CinemaHight);
         scfade[1].EntryFlash(1, Color, 0.0f, tempDat.BotY, 512.0f, CinemaHight);
+
         if (!flg) {
             CineMode = 1;
             NowCinemaData.TopY = CinemaHight;
@@ -3347,21 +4240,24 @@ void ccBossEffCinemaFade::Draw()
         break;
     }
     case 4:
+
         flg = 1;
         CineMode = 5;
+
         scfade[0].EntryFlash(flg, Color, 0.0f, tempDat.TopY, 512.0f, CinemaHight);
         scfade[1].EntryFlash(flg, Color, 0.0f, tempDat.BotY, 512.0f, CinemaHight);
+
         break;
     case 5: {
         float dt = PC_DtScale();
+
+
         if (m_texTransparency > 0.0f) {
             float t = m_texTransparency;
-
             t -= 0.06666667f * dt;
             if (t <= 0.0f) {
                 t = 0.0f;
             }
-
             m_texTransparency = t;
         }
 
@@ -3370,36 +4266,36 @@ void ccBossEffCinemaFade::Draw()
             if (fabs(NowCinemaData.TopY) < 1.0) {
                 NowCinemaData.TopY = 0.0f;
             }
-
             flg++;
         }
-
         tempDat.TopY = CinemaData.TopY - (CinemaHight - NowCinemaData.TopY);
+
         if (NowCinemaData.BotY) {
             NowCinemaData.BotY = PcCinemaEase(NowCinemaData.BotY);
             if (fabs(NowCinemaData.BotY) < 1.0) {
                 NowCinemaData.BotY = 0.0f;
             }
-
             flg++;
         }
-
         tempDat.BotY = CinemaData.BotY + (CinemaHight + NowCinemaData.BotY);
-
 #pragma stale_hascall(0, 0, 0, 1)
         scfade[0].EntryFlash(1, Color, 0.0f, tempDat.TopY, 512.0f, CinemaHight);
         scfade[1].EntryFlash(1, Color, 0.0f, tempDat.BotY, 512.0f, CinemaHight);
+
         if (!flg) {
             NowCinemaData.TopY = CinemaHight;
             NowCinemaData.BotY = -CinemaHight;
             CineMode = 0;
         }
+
         break;
     }
     case 6:
+
         m_bEnabled = 0;
         break;
     }
+
 
     for (int i = 0; i < 2; i++) {
         scfade[i].SendPacket();
@@ -3418,9 +4314,12 @@ void ccBossEffWaveShock::Draw()
 
     s[0] = s[1] = s[2] = 5.0f * scale;
     s[3] = 1.0f;
+
     ret = anm->AnimateForward();
     anm->SetMatrix_PosRotZYXScale(pos, dirc, s);
+
     anm->Draw();
+
     if (ret) {
         m_bEnabled = 0;
     }
@@ -3462,8 +4361,8 @@ ccBossEffNeedle::ccBossEffNeedle(float* p, float l, float v, float a, int n, sho
     NEEDLE_T* ndl;
     sceVu0FVECTOR dirc;
     ccStream* ccsc;
-
     ccsc = ccStream::GetCCSAdrs("xeffect");
+
     sceVu0CopyVector(pos, p);
     velocity = v;
     length = l;
@@ -3473,31 +4372,35 @@ ccBossEffNeedle::ccBossEffNeedle(float* p, float l, float v, float a, int n, sho
     trans3 = -1.0f / t2;
     needleNum = n;
     breturn = 0;
+
+
     ndl = new NEEDLE_T[n];
     needle = ndl;
-    for (i = 0; i < n; ndl++, i++) {
+    for (i = 0; i < n; i++) {
         ndl->needle = new ccObj(ccsc, "OBJ_ex71body2");
+
         dirc[0] = ccRandF(3.1415927f);
         dirc[1] = ccRandF(3.1415927f);
         dirc[2] = ccRandF(3.1415927f);
         dirc[3] = 1.0f;
+
         sceVu0CopyVector(ndl->dirc, dirc);
+        ndl++;
     }
 
     actProccess = 0;
+
     m_bEnabled = 1;
 }
 
 ccBossEffNeedle::~ccBossEffNeedle()
 {
-    NEEDLE_T* ndl;
-    int nmax;
-    int i;
+    NEEDLE_T* ndl = needle;
+    int nmax = needleNum;
 
-    ndl = needle;
-    nmax = needleNum;
-    for (i = 0; i < nmax; ndl++, i++) {
+    for (int i = 0; i < nmax; i++) {
         delete ndl->needle;
+        ndl++;
     }
 
     delete[] needle;
@@ -3514,35 +4417,50 @@ void ccBossEffNeedle::Draw()
     float t3;
     float len;
     short t2;
-
     nmax = needleNum;
+
+
     alpha = transparency;
     t1 = trans1;
     t3 = trans3;
     len = length / 200.0f;
     t2 = trans2;
+
     if (len < 0.0f) {
         len = 0.0f;
     }
 
     ndl = needle;
+
+
+
+
+
+
+
     ccDrawEnv::active->SetFogBlend(75.0f, 0);
-    for (i = 0; i < nmax; ndl++, i++) {
+
+    for (i = 0; i < nmax; i++) {
         sceVu0UnitMatrix(mat);
+
         mat[0][0] = 0.5f;
         mat[1][1] = 0.5f;
         mat[2][2] = len;
+
         sceVu0RotMatrixX(mat, mat, -1.5707964f);
         sceVu0RotMatrixX(mat, mat, ndl->dirc[0]);
         sceVu0RotMatrixY(mat, mat, ndl->dirc[1]);
         sceVu0RotMatrixZ(mat, mat, ndl->dirc[2]);
+
         sceVu0TransMatrix(mat, mat, pos);
+
         SetFrameMatrix(ndl->needle, mat);
         ndl->needle->SetTransparency(alpha);
         ndl->needle->Draw(1.0f);
+        ndl++;
     }
-
     ccDrawEnv::active->ResetFogBlend();
+
     switch (actProccess) {
     case 0:
         length += velocity;
@@ -3554,11 +4472,13 @@ void ccBossEffNeedle::Draw()
         }
         break;
     case 1:
+
         if (t2-- <= 0) {
             actProccess++;
         }
         break;
     case 2:
+
         length -= velocity;
         alpha += t3;
         if (alpha <= 0.0f) {
@@ -3566,7 +4486,6 @@ void ccBossEffNeedle::Draw()
         }
         break;
     }
-
     transparency = alpha;
     trans2 = t2;
 }
@@ -3616,38 +4535,47 @@ ccBossEffMeteoSworm::ccBossEffMeteoSworm(float* sp, float* ep, int n, float radi
 {
     ccStream* ccsc;
     float rad;
-    sceVu0FVECTOR posP;
-    sceVu0FVECTOR tposP;
-    sceVu0FVECTOR tpos;
-    sceVu0FVECTOR offset;
+    sceVu0FVECTOR posP, tposP, tpos, offset;
     int i;
     METEO_T* meteo;
     sceVu0FMATRIX mat;
     ccOmniLight* light;
-
     ccsc = ccStream::GetCCSAdrs("particle");
+
+
+
+
+
+
     meteo = new METEO_T[n];
     m_meteoNum = n;
     m_meteoTbl = meteo;
     m_syncPos = syncPos;
-    for (i = 0; i < n - 1; meteo++, i++) {
+
+    for (i = 0; i < n - 1; i++) {
         ccTransPosW2P(posP, sp);
         ccTransPosW2P(tposP, ep);
+
         sceVu0UnitMatrix(mat);
         ClearVector(offset);
         rad = ccRandF(3.1415927f);
+
         offset[0] = ccRandF(radius);
         sceVu0TransMatrix(mat, mat, offset);
         sceVu0RotMatrixZ(mat, mat, rad);
         ClearVector(offset);
         sceVu0ApplyMatrix(offset, mat, offset);
         sceVu0AddVector(tposP, tposP, offset);
+
         ccTransPosP2W(tpos, tposP);
+
+
         meteo->meteo.Init(sp, tpos, v, 0, 2.0 + fabs(ccRandF(2.0f)));
         meteo->interval = (ccRand() & 31) + 31;
         meteo->enabled = 0;
         meteo->bSEOn = 0;
         meteo->pad = 0;
+        meteo++;
     }
 
     meteo->meteo.Init(sp, ep, v, 0, 3.0f);
@@ -3656,18 +4584,22 @@ ccBossEffMeteoSworm::ccBossEffMeteoSworm(float* sp, float* ep, int n, float radi
     meteo->bSEOn = 0;
     meteo->pad = 0;
     m_syncPos = syncPos;
+
+
     light = new ccOmniLight;
     ccSetColor(light->color, 0x80FFFFFF, 1.0f);
     light->intensity = 1.0f;
     light->farDownStart = 0.0f;
     light->farDownEnd = 500.0f;
     light->farDownEnd2 = 250000.0f;
-    sceVu0UnitMatrix(light->matrix);
-    sceVu0TransMatrix(light->matrix, light->matrix, sp);
-    light->matCalcSW = 1;
+    light->SetTransMatrix(sp);
+
+
     cc3d->lightGrp.AddGrp(light);
     m_light = light;
+
     m_bEnabled = 1;
+
     m_camStatus = 0;
     ClearVector(m_camPos);
     ClearVector(m_camView);
@@ -3681,7 +4613,6 @@ ccBossEffMeteoSworm::~ccBossEffMeteoSworm()
     else {
         delete[] m_meteoTbl;
     }
-
     if (m_light) {
         cc3d->lightGrp.DelGrp(m_light);
         delete m_light;
@@ -3697,48 +4628,98 @@ void ccBossEffMeteoSworm::Draw()
     int alldie;
     int unborn;
     sceVu0FVECTOR pos;
-
     n = m_meteoNum;
     meteo = m_meteoTbl;
     alldie = 1;
     unborn = 0;
-    for (i = 0; i < n; meteo++, i++) {
+
+    for (i = 0; i < n; i++) {
         if (meteo->interval-- <= 0) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
             meteo->enabled = 1;
             if (!meteo->meteo.m_endFlag) {
                 alldie = 0;
                 meteo->meteo.Move();
                 meteo->meteo.Draw();
+
                 if (i == n - 1) {
                     if (m_light) {
                         m_light->SetTransMatrix(meteo->meteo.m_pos);
                     }
-
                     if (m_syncPos) {
+
                         sceVu0CopyVector(pos, meteo->meteo.m_pos);
                         pos[2] += 200.0f;
                         sceVu0CopyVector(*m_syncPos, pos);
                     }
                 }
 
+
                 if (!meteo->bSEOn) {
                     meteo->bSEOn = 1;
+
                     if (!(i & 7)) {
                         ccSeOn(57);
                     }
                 }
             }
-            else if (i == n - 1) {
-                if (m_light) {
-                    cc3d->lightGrp.DelGrp(m_light);
-                    delete m_light;
-                    m_light = 0;
-                }
+
+            else if (i == n - 1 && m_light) {
+                cc3d->lightGrp.DelGrp(m_light);
+                delete m_light;
+                m_light = 0;
             }
         }
         else {
             unborn = 1;
         }
+
+        meteo++;
     }
 
     if (!unborn && alldie) {
@@ -3760,12 +4741,14 @@ void ccBossEffMeteo2::Init(float* sp, float* ep, float v, ccBossEffMeteoCB cbFun
     sceVu0FVECTOR posP;
     sceVu0FVECTOR tposP;
     sceVu0FMATRIX mat;
-
     m_ccsc = ccStream::GetCCSAdrs("particle");
+
     m_endHeight = ep[2];
     m_endFlag = 0;
     m_cbFunc = cbFunc;
     sceVu0CopyVector(m_pos, sp);
+
+
     ccTransPosW2P(posP, sp);
     ccTransPosW2P(tposP, ep);
     targetDirc = ccGetDirc(posP, tposP);
@@ -3774,15 +4757,15 @@ void ccBossEffMeteo2::Init(float* sp, float* ep, float v, ccBossEffMeteoCB cbFun
     if (tan < -3.1415927f) {
         tan += 6.2831855f;
     }
-
     if (tan > 3.1415927f) {
         tan -= 6.2831855f;
     }
-
     m_dirc[0] = 0.0f;
     m_dirc[1] = tan;
     m_dirc[2] = targetDirc;
     m_dirc[3] = 1.0f;
+
+
     ZeroVector(m_velocity);
     m_velocity[0] = v;
     m_velocity[3] = 1.0f;
@@ -3791,15 +4774,37 @@ void ccBossEffMeteo2::Init(float* sp, float* ep, float v, ccBossEffMeteoCB cbFun
     sceVu0RotMatrixZ(mat, mat, targetDirc);
     sceVu0RotMatrixZ(mat, mat, -1.5707964f);
     sceVu0ApplyMatrix(m_velocity, mat, m_velocity);
+
+
     ClearVector(m_accel);
     if (accel > 0.0f) {
         m_accel[0] = accel;
         sceVu0ApplyMatrix(m_accel, mat, m_accel);
     }
 
+
     m_anmFire = new ccAnm;
     m_anmFire->SetAnm(m_ccsc, "ANM_x300", 0);
+
     m_cmpLight = new ccClump(m_ccsc, "CMP_x100");
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     m_rotLight = 0.0f;
 }
 
@@ -3808,14 +4813,16 @@ void ccBossEffMeteo2::Draw()
     sceVu0FMATRIX mat;
     ccAnm* anm;
     int anmEnd;
-
     sceVu0UnitMatrix(mat);
+
     sceVu0RotMatrixY(mat, mat, m_rotLight);
     sceVu0RotMatrixZ(mat, mat, 1.5707964f);
     sceVu0RotMatrixY(mat, mat, m_dirc[1]);
     sceVu0RotMatrixZ(mat, mat, m_dirc[2]);
     sceVu0RotMatrixZ(mat, mat, -1.5707964f);
+
     sceVu0TransMatrix(mat, mat, m_pos);
+
     anm = m_anmFire;
     anmEnd = anm->AnimateForward();
     SetFrameMatrix(anm, mat);
@@ -3826,11 +4833,11 @@ void ccBossEffMeteo2::Draw()
 
     SetFrameMatrix(m_cmpLight, mat);
     m_cmpLight->Draw();
+
     m_rotLight += 0.10471976f * PC_DtScale();
     if (m_rotLight < -3.1415927f) {
         m_rotLight += 6.2831855f;
     }
-
     if (m_rotLight > 3.1415927f) {
         m_rotLight -= 6.2831855f;
     }
@@ -3840,16 +4847,22 @@ void ccBossEffMeteo2::Move()
 {
     sceVu0FVECTOR posP;
     float v;
-    sceVu0FVECTOR r;
-    sceVu0FVECTOR spd;
+    sceVu0FVECTOR r, spd;
     sceVu0FVECTOR pos;
-
     ccTransPosW2P(posP, m_pos);
     sceVu0AddVector(posP, posP, m_velocity);
     ccTransPosP2W(m_pos, posP);
+
+
     sceVu0AddVector(m_velocity, m_velocity, m_accel);
+
+
     if (m_pos[2] <= m_endHeight) {
         m_endFlag = 1;
+
+
+
+
         sceVu0CopyVector(pos, m_pos);
         pos[2] = m_endHeight;
         ClearVector(r);
@@ -3861,6 +4874,8 @@ void ccBossEffMeteo2::Move()
         ccParticleExplode(pos, spd, 5.0f, 1);
         spd[2] = 15.0f;
         ccParticleExplode(pos, spd, 5.0f, 1);
+
+
         ccSeOn3D(35, pos);
         ccSeOn3D(40, pos);
     }
@@ -3873,15 +4888,17 @@ ccBossEffIceBreak::ccBossEffIceBreak(float* tPos, float scale)
     int n;
     ccParticleForceFieldParam* ff;
     sceVu0FVECTOR headPos;
-
     m_scale = scale;
     m_transparency = 0.0f;
     m_count = 0;
     m_proccess = 0;
     sceVu0CopyVector(m_tPos, tPos);
+
     n = abs(ccRand());
     m_cmpIce = new ccClump(ccsc, cmpstr[3]);
+
     ff = g_IceSmokeForceField;
+
     sceVu0CopyVector(headPos, tPos);
     headPos[2] = 180.0f;
     m_gp = new ccParticleGenerator(&g_IceSmokeGenerator, ff++, ff++, ff, 0);
@@ -3889,6 +4906,7 @@ ccBossEffIceBreak::ccBossEffIceBreak(float* tPos, float scale)
     headPos[2] += 100.0f;
     sceVu0CopyVector(m_gp->offset, headPos);
     startParticleGenerator(m_gp);
+
     m_bEnabled = 1;
 }
 
@@ -3900,18 +4918,20 @@ ccBossEffIceBreak::~ccBossEffIceBreak()
     }
 }
 
+#pragma stale_hascall(0, 0, 0, 1, 0, 1)
 void ccBossEffIceBreak::Draw()
 {
     if (PC_IsFixedTick()) {
         switch (m_proccess) {
         case 0:
-
-#pragma stale_hascall(0, 0, 1, 0, 1)
             scFadeDef->EntryFlash(60, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
             m_count = 0;
             m_proccess++;
+#pragma stale_hascall(0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1)
             break;
         case 1:
+
+
             m_transparency = 1.0f;
             if (m_count++ == 60) {
                 m_gp->ParticleKill();
@@ -3919,20 +4939,29 @@ void ccBossEffIceBreak::Draw()
                 m_proccess++;
                 m_count = 0;
             }
+
+
+
+
+
+
+
+
             break;
         case 2:
-            if (m_count++ >= 60) {
-                sceVu0FVECTOR tpos;
-                sceVu0FVECTOR r;
-                sceVu0FVECTOR dirc;
-                int i;
 
+            if (m_count++ >= 60) {
+                sceVu0FVECTOR tpos, r, dirc;
+                int i;
                 sceVu0CopyVector(tpos, m_tPos);
                 m_proccess++;
-
-#pragma stale_hascall(0, 0, 1, 0, 1)
                 scFadeDef->EntryFlash(30, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
+
+
                 tpos[2] += 100.0f;
+
+
+
                 ZeroVector(dirc);
                 r[0] = 0.0f;
                 r[1] = 1.5707964f;
@@ -3945,22 +4974,23 @@ void ccBossEffIceBreak::Draw()
                     effIceRock(tpos, dirc, 10.0f, 5.0f, 1);
                 }
 
+
                 m_bEnabled = 0;
             }
             break;
         }
     }
 
+
+
     switch (m_proccess) {
     case 1:
     case 2: {
-        sceVu0FVECTOR pos;
-        sceVu0FVECTOR scale;
-        sceVu0FVECTOR dirc;
-
+        sceVu0FVECTOR pos, scale, dirc;
         ZeroVector(dirc);
         scale[0] = scale[1] = scale[2] = m_scale;
         scale[3] = 1.0f;
+
         sceVu0CopyVector(pos, m_tPos);
         m_cmpIce->SetMatrix_PosRotZYXScale(pos, dirc, scale);
         m_cmpIce->SetTransparency(m_transparency);
@@ -3978,9 +5008,10 @@ ccBossEffThunder2::ccBossEffThunder2(float* pos, float scale, int type)
     CONNECTION_T* co;
     ccEff* thunder;
     ccClump* bow;
-
     ccscEff = ccStream::GetCCSAdrs("xeffect");
     ccscPtcl = ccStream::GetCCSAdrs("particle");
+
+
     m_actCount = 0;
     m_actProccess = 0;
     m_eTransparency = 1.0f;
@@ -3988,37 +5019,54 @@ ccBossEffThunder2::ccBossEffThunder2(float* pos, float scale, int type)
     m_anmIndex = 0;
     m_bShock = 0;
     sceVu0CopyVector(m_pos, pos);
+
     sceVu0CopyVector(tpos, pos);
+
+
     sceVu0CopyVector(m_connection[9].pos, tpos);
+
+
     tpos[2] = 1000.0f;
     sceVu0CopyVector(m_connection[0].pos, tpos);
+
     co = m_connection;
+
+
+
+
     char* cltStr[2] = { "CLT_x012", "CLT_x012c1" };
     ccClutChunk* clt = static_cast<ccClutChunk*>(ccscPtcl->GetChunkAdrsF(cltStr[type], 0));
     int i;
+    for (i = 0; i < 10; i++) {
 
-    for (i = 0; i < 10; co++, i++) {
+
         thunder = new ccEff(ccscPtcl, "EFF_x011", 1);
         thunder->tex.clutChunk = static_cast<ccClutChunk*>(ccscPtcl->GetChunkAdrsF("CLT_x011c2", 0));
+
+
         bow = new ccClump(ccscPtcl, "CMP_x012");
         bow->ChangeClut(clt, static_cast<ccClutChunk*>(0));
+
         co->thunder = thunder;
         co->bow = bow;
         co->index = ccRand() % thunder->patNum;
+
+        co++;
     }
+
+
 
     m_bEnabled = 1;
 }
 
 ccBossEffThunder2::~ccBossEffThunder2()
 {
-    CONNECTION_T* co;
-    int i;
+    CONNECTION_T* co = m_connection;
 
-    co = m_connection;
-    for (i = 0; i < 10; co++, i++) {
+    for (int i = 0; i < 10; i++) {
         delete co->thunder;
         delete co->bow;
+        co++;
     }
 }
 
@@ -4143,9 +5191,18 @@ int ccBossEffThunder2::Shock()
     sceVu0FVECTOR expPos;
     sceVu0FVECTOR expSpd;
 
+
+
+
+
+
+
+
     sceVu0CopyVector(pos, m_pos);
     pos[2] = 10.0f;
     effFlareRing(pos, 2);
+
+
     ClearVector(rot);
     rot[0] = DEG2RAD(-0x4000);
     rot[2] = ccRandF(3.1415927f);
@@ -4154,14 +5211,27 @@ int ccBossEffThunder2::Shock()
         effRadiateSomething2(pos, rot, v, 4, 4);
     }
 
+
+
+
+
+
+
+
+
     sceVu0CopyVector(expPos, pos);
     ClearVector(expSpd);
+
     for (i = 0; i < 5; i++) {
         expSpd[0] = ccRandF(10.0f);
         expSpd[1] = ccRandF(10.0f);
         expSpd[2] = 10.0f * (ccRand() & 1);
         ccParticleExplode(expPos, expSpd, 5.0f, 1);
     }
+
+
+
+
 
     return 1;
 }
@@ -4173,24 +5243,33 @@ ccBossEffThunderStorm::ccBossEffThunderStorm(float* sp, float radius, int num)
     sceVu0FVECTOR pos;
     sceVu0FVECTOR offset;
     sceVu0FMATRIX mat;
-
     tbl = new THUNDER_T[num];
+
     sceVu0CopyVector(m_pos, sp);
     m_radius = radius;
     m_num = num;
     m_actCount = 0;
     m_tbl = tbl;
-    for (i = 0; i < num; tbl++, i++) {
+
+    for (i = 0; i < num; i++) {
+
+
+
         sceVu0CopyVector(pos, sp);
         ClearVector(offset);
         offset[0] = m_radius;
+
         sceVu0UnitMatrix(mat);
         sceVu0RotMatrixZ(mat, mat, ccRandF(3.1415927f));
         sceVu0ApplyMatrix(offset, mat, offset);
+
         sceVu0AddVector(pos, pos, offset);
+
+
         tbl->thunder = new ccBossEffThunder2(pos, 3.0f, 0);
         tbl->interval = (i / 3) * 5 + 15;
         tbl->status = 0;
+        tbl++;
     }
 
     m_bEnabled = 1;
@@ -4201,13 +5280,13 @@ ccBossEffThunderStorm::~ccBossEffThunderStorm()
     THUNDER_T* tbl;
     int n;
     int i;
-
     tbl = m_tbl;
     n = m_num;
-    for (i = 0; i < n; tbl++, i++) {
-        delete tbl->thunder;
-    }
 
+    for (i = 0; i < n; i++) {
+        delete tbl->thunder;
+        tbl++;
+    }
     delete[] m_tbl;
 }
 
@@ -4217,11 +5296,11 @@ void ccBossEffThunderStorm::Draw()
     int n;
     int bAll;
     int i;
-
     tbl = m_tbl;
     n = m_num;
     bAll = 1;
-    for (i = 0; i < n; tbl++, i++) {
+
+    for (i = 0; i < n; i++) {
         if (tbl->status == 0) {
             if (tbl->interval-- == 0) {
                 tbl->status = 1;
@@ -4230,26 +5309,42 @@ void ccBossEffThunderStorm::Draw()
                     ccSeOnNote(41, 67);
                 }
             }
-
             bAll = 0;
         }
         else if (tbl->status == 1) {
             bAll = 0;
             if (tbl->thunder->m_bEnabled) {
                 tbl->thunder->Draw();
+
                 if ((i & 1) && tbl->thunder->m_bShock == 2) {
+
                     ccSeOn(35);
                 }
             }
             else {
                 tbl->status = -1;
+
+
                 if (i == 0) {
                     ccBossEffMagicSquareCreate(m_pos, 1);
                     m_actProccess++;
                 }
             }
         }
+
+
+        tbl++;
     }
+
+
+
+
+
+
+
+
+
+
 
     if (m_tbl->status == -1) {
         switch (m_actCount++) {
@@ -4258,7 +5353,9 @@ void ccBossEffThunderStorm::Draw()
         case 39:
         case 48:
         case 57:
+
             m_actProccess++;
+
             ccSeOnNote(68, 63 - abs(ccRand() & 7));
             break;
         default:
@@ -4364,7 +5461,7 @@ ccBossEffBrightMagicSquare::ccBossEffBrightMagicSquare(float* sp, float* dirc, f
     }
 
     ccscPtcl = ccStream::GetCCSAdrs("particle");
-    cltFoton = static_cast<ccClutChunk*>(ccscPtcl->GetChunkAdrsF(cltChar, 0));
+    cltFoton = FindEffectClut(ccscPtcl, cltChar);
     // Unused
     height = dirc[3];
     for (i = 0; i < num; foton++, i++) {
@@ -4415,11 +5512,12 @@ ccBossEffBrightMagicSquare::~ccBossEffBrightMagicSquare()
     int i;
     int m;
     FOTON_T* foton;
-
     m = m_tblNum;
     foton = m_tbl;
-    for (i = 0; i < m; foton++, i++) {
+
+    for (i = 0; i < m; i++) {
         delete foton->foton;
+        foton++;
     }
 
     foton = m_tbl;
@@ -4456,7 +5554,6 @@ void ccBossEffBrightMagicSquare::Draw()
     velocity = m_velocity;
     float dt = PC_DtScale();
     int fixed = PC_IsFixedTick();
-
     while (m--) {
         switch (foton->enabled) {
         case 0:
@@ -4536,14 +5633,21 @@ ccBossEffRockTower::ccBossEffRockTower(float* pos, int num)
     sceVu0FMATRIX mat;
     sceVu0FVECTOR offset;
     ccClumpChunk* cmpChunk;
-
     ccscPtcl = ccStream::GetCCSAdrs("particle");
+
+
+
+
+
     sprintf(cmpName, "CMP_x101%c", typeName[1]);
     cmpChunk = static_cast<ccClumpChunk*>(ccscPtcl->GetChunkAdrsF(cmpName, 0));
+
     tbl = new TOWER_T[num];
     m_towerTbl = tbl;
-    for (i = 0; i < num; tbl++, i++) {
+
+    for (i = 0; i < num; i++) {
         tbl->tower.Init(cmpChunk);
+
         ClearVector(offset);
         offset[0] = ccRandF(400.0f);
         sceVu0UnitMatrix(mat);
@@ -4552,22 +5656,30 @@ ccBossEffRockTower::ccBossEffRockTower(float* pos, int num)
         sceVu0ApplyMatrix(offset, mat, offset);
         sceVu0AddVector(tbl->pos, pos, offset);
         tbl->pos[2] = -1000.0f;
+
         ClearVector(tbl->scale);
         tbl->scale[0] = tbl->scale[1] = tbl->scale[2] = 1.0f + ccRandF(0.5f);
+
         ClearVector(tbl->dirc);
         tbl->dirc[2] = ccRandF(3.1415927f);
+
         tbl->interval = ((i * 5) >> 2) + 15;
         tbl->transparency = 1.0f;
         tbl->status = 0;
+
+        tbl++;
     }
 
     m_tblNum = num;
     m_actCount = 0;
     m_actProccess = 0;
+
+
     sceVu0CopyVector(m_camView, pos);
     ClearVector(m_camShakeWidth);
     m_camShakeWidth[0] = 50.0f + ccRandF(100.0f);
     m_camShakeWidth[2] = 50.0f + ccRandF(100.0f);
+
     m_bEnabled = 1;
 }
 
@@ -4588,36 +5700,53 @@ void ccBossEffRockTower::Draw()
     sceVu0FVECTOR r;
     float v;
     float t;
-
     tbl = m_towerTbl;
+
     tblNum = m_tblNum;
     bAllEnd = 1;
     m_actCount++;
+
+
     while (tblNum--) {
         cmp = &tbl->tower;
         cmp->SetMatrix_PosRotZYXScale(tbl->pos, tbl->dirc, tbl->scale);
         cmp->SetTransparency(tbl->transparency);
         cmp->Draw();
+
         switch (tbl->status) {
         case 0:
+
             if (tbl->interval-- == 0) {
                 tbl->status++;
             }
-
             bAllEnd = 0;
+
             break;
+
         case 1:
+
             tbl->pos[2] += 33.333332f;
             if (tbl->pos[2] > -100.0f) {
                 tbl->pos[2] = -100.0f;
                 tbl->status++;
+
+
                 ClearVector(spd);
+
+
                 effSmoke(tbl->pos, spd, 10.0f, 60, 114, 512, 32);
+
+
+
                 v = 45.0f;
+
                 ClearVector(r);
                 r[0] = DEG2RAD(-0x4000);
                 r[2] = ccRandF(3.1415927f);
                 effRadiateSomething2(tbl->pos, r, v, 4, 4);
+
+
+
                 cnt = tblNum & 1;
                 if (cnt) {
                     reserveSE1 = 1;
@@ -4625,29 +5754,82 @@ void ccBossEffRockTower::Draw()
             }
 
             bAllEnd = 0;
+
             break;
+
         case 2:
-            t = tbl->transparency - 0.06666667f;
+
+            t = tbl->transparency;
+            t -= 0.06666667f;
             if (t < 0.0f) {
                 t = 0.0f;
                 tbl->status++;
             }
-
             tbl->transparency = t;
+
             bAllEnd = 0;
             break;
         }
 
+
         tbl++;
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     if (m_actProccess++ >= 30 && m_actProccess % 12 == 0) {
         ccSeOnNote(56, (abs(ccRand()) & 7) + 60);
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     if (bAllEnd) {
         m_bEnabled = 0;
     }
+}
+
+// FAKEMATCH. The original interface for the x81 clump names is unknown.
+static ccClump* CreateBossEffectClump(const char (&name)[12], ccStream* stream)
+{
+    return new ccClump(stream, name);
 }
 
 ccBossEffAutoSamonRing::~ccBossEffAutoSamonRing()
@@ -4663,8 +5845,10 @@ void ccBossEffAutoSamonRing::Draw()
 
     s[0] = s[1] = s[2] = m_scaleSpd;
     s[3] = 1.0f;
+
     m_ring->BurstScale(s);
     m_ring->Draw();
+
     if (!m_ring->m_bEnabled) {
         m_bEnabled = 0;
         delete m_ring;
@@ -4674,28 +5858,28 @@ void ccBossEffAutoSamonRing::Draw()
 
 ccBossEffTransform::ccBossEffTransform(float* pos)
 {
-    ccStream* ccsc;
-    ccClutChunk* clt;
-    ccClutChunk* old;
-    LAY_T* lay;
-    int i;
+    ccStream* ccsc = ccStream::GetCCSAdrs("x81");
+    ccClutChunk* clt = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ex8efc2c1", 0);
+    ccClutChunk* old = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ex8efc2", 0);
 
-    ccsc = ccStream::GetCCSAdrs("x81");
-    clt = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ex8efc2c1", 0);
-    old = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ex8efc2", 0);
-    m_cmpLay = new ccClump(ccsc, "CMP_ex8efc2");
+    m_cmpLay = CreateBossEffectClump("CMP_ex8efc2", ccsc);
     m_cmpLay->ChangeClut(clt, old);
+
     sceVu0CopyVector(m_pos, pos);
     m_count = 0;
     m_proccess = 0;
-    lay = m_layTbl;
-    for (i = 0; i < 8; lay++, i++) {
+
+
+    LAY_T* lay = m_layTbl;
+    for (int i = 0; i < 8; i++) {
         lay->status = 0;
         lay->count = 0;
         lay->alpha = 0.0f;
         ClearVector(lay->dirc);
         lay->dirc[1] = ccRandF(3.1415927f);
         lay->dirc[2] = ccRandF(3.1415927f);
+
+        lay++;
     }
 
     m_bEnabled = 1;
@@ -4719,18 +5903,20 @@ void ccBossEffTransform::Draw()
         gp = new ccParticleGenerator(gen, ff, 0, 0, 0);
         sceVu0CopyVector(gp->pos, m_pos);
         startParticleGenerator(gp);
+
         m_proccess++;
+
         break;
     }
     case 1: {
         int count;
-
         count = m_count++;
+
         if (count >= 30) {
             if (!(count & 15)) {
+
                 EntryLay(2);
             }
-
             if (count == 60) {
                 scFadeDef->EntryFlash3(120, 30, 30, 0x80FFFFFF, 0.0f, 0.0f, 512.0f, 384.0f);
             }
@@ -4739,31 +5925,31 @@ void ccBossEffTransform::Draw()
                 m_proccess++;
             }
         }
+
         break;
     }
     case 2:
         if (m_gp && !ccCheckParticleGenerator(m_gp)) {
             m_gp = 0;
         }
+        if (!m_gp && m_count++ >= 120) {
 
-        if (!m_gp) {
-            if (m_count++ >= 120) {
-                m_bEnabled = 0;
-            }
+            m_bEnabled = 0;
         }
         break;
     }
+
 
     LAY_T* lay = m_layTbl;
     ccClump* eff = m_cmpLay;
     sceVu0FVECTOR s = { 0.5f, 2.0f, 0.5f, 1.0f };
     int i;
-
-    for (i = 0; i < 8; lay++, i++) {
+    for (i = 0; i < 8; i++) {
         if (lay->status > 0) {
             eff->SetMatrix_PosRotZYXScale(m_pos, lay->dirc, s);
             eff->SetTransparency(lay->alpha);
             eff->Draw();
+
             if (lay->status == 1) {
                 lay->alpha += 0.033333335f;
                 if (lay->alpha >= 1.0f) {
@@ -4779,6 +5965,8 @@ void ccBossEffTransform::Draw()
                 }
             }
         }
+
+        lay++;
     }
 }
 
@@ -4790,16 +5978,18 @@ void ccBossEffTransform::EntryLay(int n)
 
     index = 0; // UNUSED: for DWARF
     lay = m_layTbl;
-    for (i = 0; i < 8; lay++, i++) {
+
+    for (i = 0; i < 8; i++) {
         if (n <= 0) {
             break;
         }
-
         if (lay->status == 0) {
             lay->status = 1;
             lay->alpha = 0.0f;
+
             n--;
         }
+        lay++;
     }
 }
 
@@ -4830,10 +6020,12 @@ void ccBossEffFinalPhotonFlash::Draw()
     float s;
     sceVu0FVECTOR dirc;
     sceVu0FVECTOR param;
-
     switch (m_actProccess) {
     case 0:
+
         eff = m_corona;
+
+
         if (!m_flashSE) {
             m_flashSE = 1;
             ccSeOnNote(159, 70);
@@ -4843,22 +6035,31 @@ void ccBossEffFinalPhotonFlash::Draw()
         eff->SetRenderState(CCRS_ZENABLE, 0);
         eff->color = 0x80E0FFFF;
         eff->Draw(m_pos, 0);
+
         s = m_scale;
         s -= 100.0f;
         if (s < 0.0f) {
+
             ClearVector(dirc);
             param[0] = 0.0f;
             param[1] = 0.6666667f;
             param[2] = 10.0f;
             s = 0.0f;
             ccBossEffAutoSamonRingCreate(m_pos, dirc, param, 176);
+
+
             Explode();
+
+
+
+
             m_actProccess++;
         }
-
         m_scale = s;
+
         break;
     case 1:
+
         if (m_actCount++ == 60) {
             m_bEnabled = 0;
         }
@@ -4874,33 +6075,57 @@ void ccBossEffFinalPhotonFlash::Explode()
     ccParticleGenerator* gp3;
     ccParticleGenerator* gp4;
     ccParticleGenerator* gp5;
-
     sceVu0CopyVector(offset, m_pos);
+
+
     if (!m_expSE) {
         m_expSE = 1;
         ccSeOnNote(35, 55);
         ccSeOnNote(40, 55);
     }
 
+
     gp = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[2], 0, 0, 0);
+
     offset[2] += 100.0f;
     sceVu0CopyVector(gp->pos, offset);
+
+
     startParticleGenerator(gp);
+
+
     gp2 = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[2], 0, 0, 0);
+
     offset[2] += 70.0f;
     sceVu0CopyVector(gp2->pos, offset);
+
     startParticleGenerator(gp2);
+
+
     gp3 = new ccParticleGenerator(&BurstSmokeGenerator[3], &BurstSmokeForceField[2], 0, 0, 0);
+
+
     sceVu0CopyVector(gp3->pos, offset);
+
     startParticleGenerator(gp3);
+
     gp4 = new ccParticleGenerator(&BurstSmokeGenerator[4], &BurstSmokeForceField[3], &BurstSmokeForceField[2], 0, 0);
+
     offset[2] = 0.0f;
     sceVu0CopyVector(gp4->pos, offset);
+
     startParticleGenerator(gp4);
+
+
+
     gp5 = new ccParticleGenerator(&BurstSmokeGenerator[7], &BurstSmokeForceField[6], &BurstSmokeForceField[7], &BurstSmokeForceField[8], 0);
+
     offset[2] += 90.0f;
     sceVu0CopyVector(gp5->pos, offset);
+
     startParticleGenerator(gp5);
+
+
     ccEnemyEffDust(m_pos, 10, 5.0f);
 }
 
@@ -4939,6 +6164,13 @@ void ccBossEffAuraGenerator::Draw()
     sceVu0CopyVector(m_gp->pos, m_targetChar->pos);
 }
 
+enum {
+    SpikeWaiting,
+    SpikeFlying,
+    SpikeFading,
+    SpikeFinished
+};
+
 ccBossEffSpikeRain::ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpikeRainCB funcCB)
 {
     int i;
@@ -4956,10 +6188,15 @@ ccBossEffSpikeRain::ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpik
     float rotZ;
     float rotY;
     float rad;
-
     tbl = m_spikeTbl;
     ccscEff = ccStream::GetCCSAdrs("xeffect");
     spikeChunk = static_cast<ccClumpChunk*>(ccscEff->GetChunkAdrsF("CMP_ex71body2", 0));
+
+
+
+
+
+
     sceVu0CopyVector(tpos, ch->pos);
     height = ch->base->height;
     sceVu0CopyVector(base, tpos);
@@ -4967,20 +6204,30 @@ ccBossEffSpikeRain::ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpik
     tpos[2] += height / 2.0f;
     sceVu0CopyVector(m_tpos, tpos);
     ccTransPosW2P(m_tposP, tpos);
+
     m_dmg = 0;
     m_targetChar = ch;
     m_master = master;
+
     m_fallSEOne = 1;
+
+
     m_funcCB = funcCB;
-    for (i = 0; i < 32; tbl++, i++) {
+
+
+    for (i = 0; i < 32; i++) {
         tbl->spike.Init(spikeChunk);
         tbl->transparency = 1.0f;
-        tbl->status = 0;
+        tbl->status = SpikeWaiting;
         tbl->interval = i * 60 / 32;
         tbl->rot = 0.0f;
+
+
         ClearVector(offset);
         offset[0] = 200.0f;
         sceVu0UnitMatrix(mat);
+
+
         rad = ccRandF(3.1415927f);
         if (rad < 0.0f) {
             rad += 3.1415927f;
@@ -4990,11 +6237,18 @@ ccBossEffSpikeRain::ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpik
         sceVu0RotMatrixZ(mat, mat, ccRandF(3.1415927f));
         sceVu0ApplyMatrix(offset, mat, offset);
         sceVu0AddVector(tbl->pos, base, offset);
+
+
+
         sceVu0CopyVector(pos, tbl->pos);
+
+
         ccTransPosW2P(posP, pos);
         ccTransPosW2P(tposP, tpos);
         rotY = atan2(posP[2] - tposP[2], ccGetDist(tposP, posP));
         rotZ = ccGetDirc(posP, tposP);
+
+
         ClearVector(offset);
         offset[0] = 50.0f;
         sceVu0UnitMatrix(mat);
@@ -5002,6 +6256,10 @@ ccBossEffSpikeRain::ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpik
         sceVu0RotMatrixZ(mat, mat, rotZ);
         sceVu0RotMatrixZ(mat, mat, -1.5707964f);
         sceVu0ApplyMatrix(tbl->velocity, mat, offset);
+
+
+
+        tbl++;
     }
 
     m_bEnabled = 1;
@@ -5017,60 +6275,98 @@ void ccBossEffSpikeRain::Draw()
     sceVu0FVECTOR tpos;
     float rotX;
     float rotZ;
-    int bAllEnd;
+    int bAllEnd = 1;
     sceVu0FVECTOR offset;
     float t;
-
-    bAllEnd = 1;
     sceVu0CopyVector(tpos, m_tpos);
     ccTransPosW2P(tposP, tpos);
+
+
+
+
+
+
+
+
+
+
+
     if (!ccCheckTarget(m_targetChar) || m_targetChar->condition.dead) {
         tbl = m_spikeTbl;
         i = 32;
         while (i--) {
-            if (tbl->status != 3) {
-                tbl->status = 2;
+            if (tbl->status != SpikeFinished) {
+                tbl->status = SpikeFading;
             }
-
             tbl++;
         }
     }
 
+
     i = 32;
     tbl = m_spikeTbl;
     while (i--) {
-        if (tbl->status == 3) {
+
+
+        if (tbl->status == SpikeFinished) {
             tbl++;
             continue;
         }
 
         bAllEnd = 0;
+
         ccTransPosW2P(posP, tbl->pos);
+
+
         sceVu0UnitMatrix(mat);
         mat[0][0] = mat[1][1] = mat[2][2] = 0.25f;
+
+
         rotX = atan2(posP[2] - tposP[2], ccGetDist(posP, tposP));
         rotZ = ccGetDirc(posP, tposP);
         sceVu0RotMatrixX(mat, mat, -1.5707964f);
+
+
+
+
+
+
+
+
+
+
         sceVu0RotMatrixX(mat, mat, rotX);
         sceVu0RotMatrixZ(mat, mat, rotZ);
+
+
         sceVu0TransMatrix(mat, mat, tbl->pos);
+
+
         tbl->spike.SetTransparency(tbl->transparency);
         SetFrameMatrix(&tbl->spike, mat);
         tbl->spike.Draw();
-        if (tbl->status == 0) {
+
+        if (tbl->status == SpikeWaiting) {
+
             if (tbl->interval-- < 0) {
                 tbl->interval = 0;
-                tbl->status = 1;
+                tbl->status = SpikeFlying;
+
+
+
                 if (i == 31) {
                     ccSeOn3DNote(57, tbl->pos, 57);
                 }
             }
         }
-        else if (tbl->status == 1) {
+        else if (tbl->status == SpikeFlying) {
             ccTransPosW2P(posP, tbl->pos);
             if (ccGetDist3D(posP, tposP) > 50.0f) {
+
                 ClearVector(offset);
                 offset[0] = 50.0f;
+
+
                 sceVu0UnitMatrix(mat);
                 sceVu0RotMatrixY(mat, mat, rotX);
                 sceVu0RotMatrixZ(mat, mat, rotZ);
@@ -5080,20 +6376,23 @@ void ccBossEffSpikeRain::Draw()
                 ccTransPosP2W(tbl->pos, posP);
             }
             else {
-                tbl->status = 2;
+
+
+                tbl->status = SpikeFading;
+
+
                 if (m_funcCB) {
                     m_funcCB(m_targetChar, tbl->pos, i);
                 }
             }
         }
-        else if (tbl->status == 2) {
+        else if (tbl->status == SpikeFading) {
             t = tbl->transparency;
             t -= 0.06666667f;
             if (t < 0.0f) {
                 t = 0.0f;
-                tbl->status = 3;
+                tbl->status = SpikeFinished;
             }
-
             tbl->transparency = t;
         }
 
@@ -5147,16 +6446,24 @@ ccBossEffLaserShot::ccBossEffLaserShot(float* sp, float* ep, float v)
     sceVu0FVECTOR epP;
     float rotY;
     float rotZ;
-
     ccsc = ccStream::GetCCSAdrs("xeffect");
+
+
+
+
+
     m_laser = new ccClump(ccsc, "CMP_ex31les0");
+
     sceVu0CopyVector(m_pos, sp);
     sceVu0CopyVector(m_sp, sp);
     sceVu0CopyVector(m_ep, ep);
+
     ccTransPosW2P(spP, sp);
     ccTransPosW2P(epP, ep);
+
     rotY = atan2f(spP[2] - epP[2], ccGetDist(spP, epP));
     rotZ = ccGetDirc(spP, epP);
+
     ClearVector(offset);
     offset[0] = v;
     sceVu0UnitMatrix(mat);
@@ -5164,6 +6471,7 @@ ccBossEffLaserShot::ccBossEffLaserShot(float* sp, float* ep, float v)
     sceVu0RotMatrixZ(mat, mat, rotZ);
     sceVu0RotMatrixZ(mat, mat, -1.5707964f);
     sceVu0ApplyMatrix(m_velocity, mat, offset);
+
     m_bEnabled = 1;
 }
 
@@ -5184,32 +6492,44 @@ void ccBossEffLaserShot::Draw()
     sceVu0FVECTOR spd;
     sceVu0FVECTOR rot;
     float v;
-
     ccTransPosW2P(spP, m_sp);
     ccTransPosW2P(epP, m_ep);
+
     rotX = atan2f(spP[2] - epP[2], ccGetDist(spP, epP));
     rotZ = ccGetDirc(spP, epP);
+
     sceVu0UnitMatrix(mat);
     mat[0][0] = mat[1][1] = mat[2][2] = 0.1f;
     sceVu0RotMatrixX(mat, mat, -1.5707964f);
     sceVu0RotMatrixX(mat, mat, rotX);
     sceVu0RotMatrixZ(mat, mat, rotZ);
     sceVu0TransMatrix(mat, mat, m_pos);
+
     SetFrameMatrix(m_laser, mat);
+
     m_laser->Draw();
+
+
+
     sceVu0CopyVector(sp, m_sp);
     sceVu0CopyVector(ep, m_pos);
     if (ccHitCheckLM(sp, ep, 0x20000000) != -1.0f) {
+
+
         v = 45.0f;
+
         ClearVector(rot);
         ClearVector(spd);
         spd[2] = 5.0f;
         ccParticleExplode(ep, spd, 5.0f, 1);
         spd[2] = 2.0f;
         ccParticleExplode(ep, spd, 5.0f, 1);
+
+
         rot[0] = DEG2RAD(-0x4000);
         rot[2] = ccRandF(3.1415927f);
         effSmokeRock(ep, rot, v, 2, 2, -1);
+
         m_bEnabled = 0;
     }
 
@@ -5236,35 +6556,48 @@ void ccBossEffLightBallShock::Draw()
     float v;
     sceVu0FMATRIX mat;
     int i;
-
     ClearVector(s);
     ClearVector(d);
+
     s[0] = s[1] = s[2] = m_scale;
+
     m_dome->SetMatrix_PosRotZYXScale(m_pos, d, s);
     m_dome->SetTransparency(m_transparency);
     m_dome->Draw();
+
     m_scale += 3.3333333f;
-    t = m_transparency - 0.033333335f;
+
+    t = m_transparency;
+    t -= 0.033333335f;
     if (t < 0.0f) {
         m_bEnabled = 0;
     }
-
     m_transparency = t;
+
     if (m_actCount-- <= 0) {
         m_actCount = ccRand() & 15;
+
+
+
+
+
         for (i = 0; i < 8; i++) {
             sceVu0CopyVector(pos, m_pos);
+
             ClearVector(offset);
             ClearVector(spd);
             offset[0] = fabs(ccRandF(1000.0f));
+
             sceVu0UnitMatrix(mat);
             sceVu0RotMatrixZ(mat, mat, ccRandF(3.1415927f));
             sceVu0ApplyMatrix(offset, mat, offset);
             sceVu0AddVector(pos, pos, offset);
+
             ClearVector(r);
             v = 15.0 + fabs(ccRandF(45.0f));
             r[0] = DEG2RAD(-0x4000);
             scale = 1.0 + fabs(ccRandF(20.0f));
+
             ccParticleExplode(pos, spd, scale, i & 1);
             effSmoke(pos, spd, scale, 30, 31, 512, 32);
             effSmokeRock(pos, r, v, 0, 1, -1);
@@ -5284,8 +6617,16 @@ ccBossEffStarDustFlash::ccBossEffStarDustFlash(float* p, float* tp)
     sceVu0FVECTOR offset;
     sceVu0FMATRIX mat;
     sceVu0FVECTOR pos;
-
     ccsc = ccStream::GetCCSAdrs("particle");
+
+
+
+
+
+
+
+
+
     chunk = (ccEffChunk*)ccsc->GetChunkAdrsF("EFF_x000", 0);
     clut = static_cast<ccClutChunk*>(ccsc->GetChunkAdrsF("CLT_x000c7", 0));
     n = 64;
@@ -5294,17 +6635,23 @@ ccBossEffStarDustFlash::ccBossEffStarDustFlash(float* p, float* tp)
     m_starTbl = tbl;
     m_actCount = 0;
     m_actProccess = 0;
+
+
     sceVu0CopyVector(pos, p);
     pos[2] += 200.0f;
+
     sceVu0CopyVector(m_pos, pos);
     sceVu0CopyVector(m_cp, pos);
+
     eff = &m_star;
     eff->Init(chunk, 1);
     eff->tex.clutChunk = clut;
     eff->scaleX = eff->scaleY = 10.0f;
     eff->color = 0x80E0FFFF;
     eff->SetBlendType(1);
-    for (i = 0; i < n; tbl++, i++) {
+
+    for (i = 0; i < n; i++) {
+
         ClearVector(offset);
         offset[0] = 400.0f + ccRandF(100.0f);
         sceVu0UnitMatrix(mat);
@@ -5312,14 +6659,28 @@ ccBossEffStarDustFlash::ccBossEffStarDustFlash(float* p, float* tp)
         sceVu0RotMatrixZ(mat, mat, ccRandF(3.1415927f));
         sceVu0RotMatrixZ(mat, mat, -1.5707964f);
         sceVu0ApplyMatrix(offset, mat, offset);
+
         sceVu0AddVector(tbl->p, pos, offset);
         sceVu0CopyVector(tbl->bp, tbl->p);
+
+
         tbl->interval = (i / 5) * 5;
+
+
         tbl->status = 0;
+
+
         tbl->transparency = 1.0f;
+
+
         tbl->scale = 40.0f;
+
+
         tbl->velocity = 0.0f;
+
+        tbl++;
     }
+
 
     eff = &m_energy;
     eff->Init((ccEffChunk*)ccsc->GetChunkAdrsF("EFF_x000", 0), 1);
@@ -5329,20 +6690,25 @@ ccBossEffStarDustFlash::ccBossEffStarDustFlash(float* p, float* tp)
     m_eScale = 0.0f;
     m_transparency = 1.0f;
     m_energyUp = 0;
+
+
     m_oldCamID = camID;
+
     sceVu0CopyVector(m_targetPos, tp);
     tp[2] += 3000.0f;
     sceVu0CopyVector(m_camPos, tp);
     m_camV = -5.0f;
     m_camA = -4.9f;
+
     m_camRot = 0.0f;
+
     m_effRain = 0;
+
     m_bEnabled = 1;
 }
 
 ccBossEffStarDustFlash::~ccBossEffStarDustFlash()
-{
-    // Retail bug: scalar delete on an array
+{ // Retail bug: scalar delete on an array
     delete m_starTbl;
     delete m_effRain;
 }
@@ -5353,15 +6719,19 @@ void ccBossEffStarDustFlash::Draw()
     case 0:
         _Generate();
         break;
+
     case 1:
         _Birst();
         break;
+
     case 2:
         _CameraDown();
         break;
+
     case 3:
         _Fall();
         break;
+
     default:
         m_bEnabled = 0;
         break;
@@ -5379,24 +6749,35 @@ void ccBossEffStarDustFlash::_Generate()
     ccEff* eff;
     float v;
     float s;
-
-    allEnd = 1;
-    allUp = 1;
+    allUp = allEnd = 1;
     n = m_tblNum;
     tbl = m_starTbl;
     eff = &m_star;
+
+
+
+
+
+
+
+
+
+
+
+
+
     if (cmn_bossCam->ResetFlg == 5) {
         sceVu0CopyVector(cmn_bossCam->CamView, m_cp);
     }
 
-    if (m_energyUp >= m_tblNum / 3) {
-        if (m_actCount++ < 60) {
-            v = (3000.0f - m_cp[2]) / 60.0f;
-            m_cp[2] += v;
-        }
+    if (m_energyUp >= m_tblNum / 3 && m_actCount++ < 60) {
+
+
+        v = (3000.0f - m_cp[2]) / 60.0f;
+        m_cp[2] += v;
     }
 
-    for (i = 0; i < n; tbl++, i++) {
+    for (i = 0; i < n; i++) {
         switch (tbl->status) {
         case 0:
             if (tbl->interval-- < 0) {
@@ -5404,6 +6785,7 @@ void ccBossEffStarDustFlash::_Generate()
                 tbl->interval = 0;
             }
             break;
+
         case 1:
             s = tbl->scale;
             s -= 8.0f;
@@ -5414,21 +6796,33 @@ void ccBossEffStarDustFlash::_Generate()
                 tbl->interval = 60;
                 tbl->velocity = -45.0f;
             }
-
             tbl->scale = s;
             break;
         case 2:
             break;
+
+
+
+
+
+
+
+
+
+
         case 3: {
             float v;
             sceVu0FVECTOR p0;
             sceVu0FVECTOR p1;
-
             v = (3000.0f - (tbl->p[2] - tbl->bp[2])) / 60.0f;
             tbl->p[2] += v;
             if (tbl->interval-- < 0) {
+
                 tbl->interval = (i >> 2) * 5;
                 tbl->status++;
+
+
+
                 ccTransPosW2P(p0, tbl->p);
                 ccTransPosW2P(p1, m_cp);
                 tbl->dist3D = ccGetDist3D(p0, p1);
@@ -5437,15 +6831,20 @@ void ccBossEffStarDustFlash::_Generate()
         }
         case 4:
             break;
+
+
         case 5:
+
             if (tbl->interval-- < 0) {
                 tbl->interval = 45;
                 tbl->status++;
                 ccBossEffThunder3Create(&tbl->p, &m_cp, 1.0f, 15, 1, 1);
             }
             break;
+
         case 6:
             if (tbl->interval-- < 0) {
+
                 _Concentrate(tbl);
             }
             break;
@@ -5454,7 +6853,6 @@ void ccBossEffStarDustFlash::_Generate()
         if (tbl->status != 7) {
             allEnd = 0;
         }
-
         if (tbl->status != 2) {
             allGen = 0;
         }
@@ -5462,29 +6860,40 @@ void ccBossEffStarDustFlash::_Generate()
         if (tbl->status != 4) {
             allUp = 0;
         }
-
         if (tbl->status > 0) {
             eff->transparency = tbl->transparency;
             eff->scaleX = eff->scaleY = tbl->scale;
             eff->Draw(tbl->p, 0);
         }
+
+        tbl++;
     }
 
     if (m_eScale) {
         ccEff* eff = &m_energy;
-
         eff->scaleX = eff->scaleY = m_eScale;
         eff->Draw(m_cp, 0);
     }
 
+
+
+
+
+
+
+
+
+
+
+
     if (allUp) {
         tbl = m_starTbl;
-        for (i = 0; i < m_tblNum; tbl++, i++) {
+        for (i = 0; i < m_tblNum; i++) {
             tbl->interval = (i >> 2) * 5;
             tbl->status = 5;
+            tbl++;
         }
     }
-
     if (allEnd) {
         m_actProccess++;
         m_actCount = 0;
@@ -5508,6 +6917,7 @@ void ccBossEffStarDustFlash::_Concentrate(STAR_T* star)
 
     ccTransPosW2P(posP, star->p);
     ccTransPosW2P(tposP, m_cp);
+
     dirc = ccGetDirc(posP, tposP);
     dist = ccGetDist(posP, tposP);
     dist3D = ccGetDist3D(posP, tposP);
@@ -5515,7 +6925,6 @@ void ccBossEffStarDustFlash::_Concentrate(STAR_T* star)
     if (tan < -3.1415927f) {
         tan += 6.2831855f;
     }
-
     if (tan > 3.1415927f) {
         tan -= 6.2831855f;
     }
@@ -5529,46 +6938,54 @@ void ccBossEffStarDustFlash::_Concentrate(STAR_T* star)
         sceVu0RotMatrixZ(mat, mat, -1.5707964f);
         sceVu0ApplyMatrix(offset, mat, offset);
         sceVu0AddVector(posP, posP, offset);
+
         ccTransPosP2W(star->p, posP);
+
+
         if (star->dist3D <= 0.0f) {
             t = 0.0f;
         }
         else {
             t = dist3D / star->dist3D;
         }
-
         if (t < 0.0f) {
             t = 0.0f;
         }
-
         star->transparency = t;
+
         return;
     }
-
     star->status++;
+
+
+
+
     ClearVector(param);
     ClearVector(d);
     d[0] = ccRandF(3.1415927f);
     d[2] = ccRandF(3.1415927f);
+
+
     type = ccRand() & 7;
     param[0] = 0.5f;
     param[1] = 1.0f;
     param[3] = 40.0f;
     ccBossEffAutoSamonRingCreate(star->p, d, param, type + 190);
+
     star->transparency = 0.0f;
+
+
     m_eScale += 200.0f / m_tblNum;
 }
 
 void ccBossEffStarDustFlash::_Birst()
 {
-    ccEff* eff;
-
     if (m_actCount++ == 15) {
         scFadeDef->EntryFlash(15, 0x80E0FFFF);
         m_actProccess++;
     }
 
-    eff = &m_energy;
+    ccEff* eff = &m_energy;
     eff->scaleX = eff->scaleY = m_eScale;
     eff->Draw(m_cp, 0);
 }
@@ -5586,15 +7003,28 @@ void ccBossEffStarDustFlash::_CameraDown()
     sceVu0FVECTOR vp;
     sceVu0FVECTOR camRot;
     float rot;
-
-    h = m_camPos[2] + m_camV;
+    h = m_camPos[2];
+    h += m_camV;
     if (h < 200.0f) {
+
         m_actProccess++;
+
         m_effRain = new ccBossEffLaserRain(m_targetPos);
+
+
+
+
+
+
         ClearVector(centerPos);
+
         ccTransPosW2P(centerPosP, centerPos);
         ccTransPosW2P(tposP, m_targetPos);
         centerDirc = ccGetDirc(tposP, centerPosP);
+
+
+
+
         ClearVector(offset);
         offset[0] = 2000.0f;
         offset[2] = 110.0f;
@@ -5604,35 +7034,44 @@ void ccBossEffStarDustFlash::_CameraDown()
         sceVu0ApplyMatrix(offset, mat, offset);
         sceVu0AddVector(cp, tposP, offset);
         ccTransPosP2W(cp, cp);
+
         sceVu0CopyVector(vp, m_targetPos);
         vp[2] += 300.0f;
+
         cmn_bossCam->SetFreeCamPosView(cp, vp);
+
         return;
     }
-
     m_camPos[2] = h;
+
     m_camV += m_camA;
+
+
+
     cmn_bossCam->SetFreeCamPosView(m_camPos, m_targetPos);
+
+
     rot = m_camRot;
+
     ClearVector(camRot);
     camRot[0] = rot;
     cameraSetRot(camRot, 3);
+
     rot += 1.5707964f;
     if (rot > 3.1415927f) {
         rot -= 6.2831855f;
     }
-
     m_camRot = rot;
 }
 
 void ccBossEffStarDustFlash::_Fall()
 {
     sceVu0FVECTOR v;
-
     m_effRain->Draw();
     if (!m_effRain->m_bEnabled) {
         m_actProccess++;
     }
+
 
     v[0] = v[1] = v[2] = 50.0f;
     v[3] = 1.0f;
@@ -5644,18 +7083,20 @@ ccBossEffThunder3::ccBossEffThunder3(sceVu0FVECTOR* sp, sceVu0FVECTOR* ep, float
     ccStream* ccsc;
     ccClumpChunk* cmp;
     ccClutChunk* clt;
-
     ccsc = ccStream::GetCCSAdrs("particle");
+
+
     char* cltstr[2] = { "CLT_x012", "CLT_x012c1" };
+
     if (type < 0) {
         type = 0;
     }
     else if (type > 1) {
         type = 1;
     }
-
     cmp = static_cast<ccClumpChunk*>(ccsc->GetChunkAdrsF("CMP_x012", 0));
     clt = static_cast<ccClutChunk*>(ccsc->GetChunkAdrsF(cltstr[type], 0));
+
     m_spSync = 0;
     m_epSync = 0;
     sceVu0CopyVector(m_sp, *sp);
@@ -5665,13 +7106,16 @@ ccBossEffThunder3::ccBossEffThunder3(sceVu0FVECTOR* sp, sceVu0FVECTOR* ep, float
         m_spSync = sp;
         break;
     case 2:
+
         m_epSync = ep;
         break;
     case 3:
+
         m_spSync = sp;
         m_epSync = ep;
         break;
     }
+
 
     m_thunder.Init(cmp);
     m_thunder.ChangeClut(clt, static_cast<ccClutChunk*>(0));
@@ -5682,6 +7126,7 @@ ccBossEffThunder3::ccBossEffThunder3(sceVu0FVECTOR* sp, sceVu0FVECTOR* ep, float
     m_tblNum = 8;
     m_scale = scale;
     m_coTbl = new CONNECTION_T[m_tblNum];
+
     m_bEnabled = 1;
 }
 
@@ -5814,49 +7259,62 @@ ccBossEffEnergyGrow::ccBossEffEnergyGrow(float* pos, float* gp, float* vp, float
     ccEffChunk* eff;
     ccClutChunk* clt;
     char* cltStr;
-
     n = gp[2];
     tbl = new ENERGY_T[n];
     memset(tbl, 0, sizeof(ENERGY_T) * n);
+
     m_tblNum = n;
     m_energyTbl = tbl;
+
     sceVu0CopyVector(m_pos, pos);
     m_genV = gp[0];
     m_genA = gp[1];
     m_genRnd = gp[3];
+
     m_movV = vp[0];
     m_movA = vp[1];
     m_movMax = vp[2];
     m_movRnd = vp[3];
+
     m_radius = rp[0];
     m_radV = rp[1];
     m_radMax = rp[2];
     m_radRnd = rp[3];
+
     m_fadeIn = fp[0];
     m_noFade = fp[1];
     m_fadeOut = fp[2];
     m_fadeRnd = fp[3];
+
     m_life = life;
+
     ccscPtcl = ccStream::GetCCSAdrs("particle");
     eff = (ccEffChunk*)ccscPtcl->GetChunkAdrsF("EFF_x005", 0);
+
     cltStr = 0;
+
     if (type >= 134 && type < 141) {
         char* c[7] = { "CLT_x005", "CLT_x005c1", "CLT_x005c2", "CLT_x005c3", "CLT_x005c4", "CLT_x005c5", "CLT_x005c6" };
 
         type -= 134;
+
+
+
+
+
+
+
         cltStr = c[type];
     }
-
     if (cltStr) {
         clt = (ccClutChunk*)ccscPtcl->GetChunkAdrsF(cltStr, 0);
     }
-
-    m_energy.Init(eff, 1);
-
-    // Retail bug: clt is unset for other types
+    m_energy.Init(eff, 1); // Retail bug: clt is unset for other types
     m_energy.tex.clutChunk = clt;
     m_energy.scaleX = m_energy.scaleY = 5.0f;
+
     _Entry(1);
+
     m_bEnabled = 1;
 }
 
@@ -5976,29 +7434,37 @@ void ccBossEffEnergyGrow::_Entry(int n)
     int fadeOut;
     int noFade;
     float fadeRnd;
-
     index = 0;
     tblNum = m_tblNum;
+
+
     radius = m_radius;
     velocity = m_movV;
     movRnd = m_movRnd;
     tbl = m_energyTbl;
     radRnd = m_radRnd;
+
     fadeIn = m_fadeIn;
     fadeOut = m_fadeOut;
     noFade = m_noFade;
     fadeRnd = m_fadeRnd;
+
     sceVu0CopyVector(pos, m_pos);
+
     for (i = 0; i < n; i++) {
         for (k = index; k < tblNum; k++) {
             if (tbl->status == 0) {
                 rnd = radRnd + fabs(ccRandF(1.0f - radRnd));
+
                 ClearVector(offset);
                 offset[0] = radius * rnd;
                 sceVu0UnitMatrix(mat);
                 sceVu0RotMatrixZ(mat, mat, ccRandF(3.1415927f));
                 sceVu0ApplyMatrix(offset, mat, offset);
+
                 sceVu0AddVector(tbl->pos, pos, offset);
+
+
                 rnd = 1.0f;
                 if (movRnd) {
                     if (movRnd == 1.0f) {
@@ -6008,8 +7474,9 @@ void ccBossEffEnergyGrow::_Entry(int n)
                         rnd = movRnd + fabs(ccRandF(1.0f - movRnd));
                     }
                 }
-
                 tbl->velocity = velocity * rnd;
+
+
                 rnd = 1.0f;
                 if (fadeRnd) {
                     if (fadeRnd == 1.0f) {
@@ -6019,17 +7486,19 @@ void ccBossEffEnergyGrow::_Entry(int n)
                         rnd = fadeRnd + fabs(ccRandF(1.0f - fadeRnd));
                     }
                 }
-
                 tbl->fadeIn = fadeIn * rnd;
                 tbl->noFade = noFade * rnd;
                 tbl->fadeOut = fadeOut * rnd;
+
+
                 tbl->status = 1;
                 tbl->transparency = 1.0f;
+
                 index++;
                 tbl++;
+
                 break;
             }
-
             index++;
             tbl++;
         }
@@ -6132,13 +7601,13 @@ ccBossEffFlush::~ccBossEffFlush()
 
 void ccBossEffFlush::Draw()
 {
-    ccEff* eff;
+    ccEff* eff = m_corona;
 
-    eff = m_corona;
     eff->scaleX = eff->scaleY = m_scale;
     eff->SetRenderState(CCRS_ZENABLE, 0);
     eff->color = 0x80E0FFFF;
     eff->Draw(m_pos, 0);
+
     m_scale += (m_es - m_ss) / 10.0f;
     if (m_scale < m_es) {
         m_scale = m_ss;
@@ -6148,40 +7617,56 @@ void ccBossEffFlush::Draw()
 
 ccBossEffRefrectionLaser::ccBossEffRefrectionLaser(float* sp, float* ep, ccChar** refChar, int tpNum, ccBossEffRefrectionLaserCB func)
 {
+
+
+
     m_refNum = tpNum + 2;
     m_refIndex = 1;
     m_spd = 200.0f;
     m_func = func;
+
+
+
+
     m_refCharTbl = new ccChar*[tpNum];
     memcpy(m_refCharTbl, refChar, tpNum * sizeof(ccChar*));
+
+
     m_refPoints = new float[tpNum + 2][4];
     for (int i = 1; i < tpNum + 1; i++) {
+
         sceVu0CopyVector(m_refPoints[i], m_refCharTbl[i - 1]->pos);
     }
-
     sceVu0CopyVector(m_refPoints[0], sp);
     sceVu0CopyVector(m_refPoints[tpNum + 1], ep);
+
+
     CONNECTION_T* co = m_connection;
     float t = 1.0f;
-    for (int i = 0; i < 16; co++, i++) {
+    for (int i = 0; i < 16; i++) {
         sceVu0CopyVector(co->pos, sp);
         co->transparency = t;
         t -= 0.0625f;
         if (t < 0.0f) {
             t = 0.0f;
         }
-
         co->status = 0;
+        co++;
     }
+
 
     ccStream* ccscEff = ccStream::GetCCSAdrs("xeffect");
     m_laserBlue = new ccObj(ccscEff, "OBJ_ex31les1");
     SetObjBlendType(m_laserBlue, 1);
     m_laserWhite = new ccObj(ccscEff, "OBJ_ex31les0");
+
     m_anmHead = new ccAnm;
     m_anmHead->SetAnm(ccscEff, "ANM_ex31les3", 0);
     m_anmHead->SetBlendType(1);
+
     m_cmpHead = new ccClump(ccscEff, "CMP_ex31les3");
+
+
     m_bEnabled = 1;
 }
 
@@ -6443,29 +7928,26 @@ ccBossEffWave::~ccBossEffWave()
 
 void ccBossEffWave::Draw()
 {
-    int anmEnd;
-
-    anmEnd = m_anmWave->AnimateForward();
+    int anmEnd = m_anmWave->AnimateForward();
     m_anmWave->SetTransMatrix(m_pos);
     m_anmWave->Draw();
+
     if (anmEnd) {
         m_bEnabled = 0;
     }
-
     if (PC_DynamicTimestepActive()) {
         // The callback tests frameNow for one frame (the hit): call it once per frame passed.
         unsigned int now = m_anmWave->frameNow;
         unsigned int to = (anmEnd && now <= pcFuncFrame) ? m_anmWave->GetAnmFrameMax() - 1 : now;
-
         for (unsigned int f = pcFuncFrame + 1; f <= to; f++) {
             m_anmWave->frameNow = f;
             m_func(m_anmWave, m_pos);
         }
-
         m_anmWave->frameNow = now;
         pcFuncFrame = to;
         return;
     }
+
 
     m_func(m_anmWave, m_pos);
 }
@@ -6479,35 +7961,42 @@ ccBossEffEnergyGrow2::ccBossEffEnergyGrow2(float* pos)
     ccParticleGenerator* gp;
     ccParticleGeneratorParam* gen;
     ccParticleForceFieldParam* ff;
-
     sceVu0CopyVector(m_pos, pos);
     ClearVector(m_dirc);
     m_scale = 100.0f;
     m_transparency = 0.0f;
     m_actProccess = 0;
     m_actCount = 0;
+
     ccsc = ccStream::GetCCSAdrs("particle");
     clutR = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_x000c1", 0);
     clutW = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_x000c7", 0);
     cltOld = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_x000", 0);
+
     m_effPhoton = new ccEff(ccsc, "EFF_x000", 1);
     m_effPhoton->ChangeClut(clutR, cltOld);
     m_effPhoton->prim = m_effPhoton->prim & ~0x20U;
     m_effPhoton->SetBlendType(1);
+
     m_effPhotonW = new ccEff(ccsc, "EFF_x000", 1);
     m_effPhotonW->ChangeClut(clutW, cltOld);
     m_effPhotonW->prim = m_effPhotonW->prim & ~0x20U;
     m_effPhotonW->SetBlendType(1);
+
+
+
     gen = &g_energyChargeGenerator[4];
     ff = g_energyChargeForceField;
     gp = new ccParticleGenerator(gen, &ff[5], &ff[7], 0, 0);
     gp->pTexMod = 108;
     sceVu0CopyVector(gp->pos, m_pos);
     startParticleGenerator(gp);
+
     m_shock = new ccAnm;
     m_shock->SetAnm(ccsc, "ANM_x501", 0);
     m_shock->SetBlendType(1);
     m_shock->frameSpd = 256;
+
     m_bEnabled = 1;
 }
 
@@ -6523,7 +8012,6 @@ void ccBossEffEnergyGrow2::Draw()
     ccEff* eff;
     sceVu0FVECTOR s;
     int anmEnd;
-
     switch (m_actProccess) {
     case 0:
         t += 0.006666667f;
@@ -6531,18 +8019,25 @@ void ccBossEffEnergyGrow2::Draw()
             t = 1.0f;
             m_actProccess++;
         }
-
         m_transparency = t;
+
+
         eff = m_effPhoton;
         eff->transparency = t;
         eff->scaleX = eff->scaleY = m_scale;
         eff->Draw(m_pos, 0);
+
         eff = m_effPhotonW;
         eff->transparency = t;
         eff->scaleX = eff->scaleY = m_scale;
         eff->Draw(m_pos, 0);
+
         break;
     case 1:
+
+
+
+
         s[0] = s[1] = s[2] = 5.0f;
         s[3] = 1.0f;
         anmEnd = m_shock->AnimateForward();
@@ -6553,12 +8048,10 @@ void ccBossEffEnergyGrow2::Draw()
         else {
             m_bEnabled = 0;
         }
-
         m_dirc[1] += 0.17453294f;
         if (m_dirc[1] > 3.1415927f) {
             m_dirc[1] -= 6.2831855f;
         }
-
         m_dirc[2] += 1.0471976f;
         if (m_dirc[2] > 3.1415927f) {
             m_dirc[2] -= 6.2831855f;
@@ -6581,57 +8074,83 @@ void ccBossEffDrain::Draw()
 {
     ccParticleGeneratorParam* gen;
     ccParticleForceFieldParam* ff;
-
     gen = g_rootDrainGen;
     ff = g_rootDrainFF;
+
     switch (m_proccess) {
     case 1: {
         ccParticleGenerator* gp;
-
         m_proccess++;
+
+
         gp = new ccParticleGenerator(gen, ff, ff + 1, 0, 0);
         m_pos[2] += 50.0f;
         gp->distSW = 0;
         sceVu0CopyVector(gp->pos, m_pos);
+
         startParticleGenerator(gp);
+
+
+
+
         break;
     }
     case 2:
+
         if (m_count++ == 35) {
             ccParticleGenerator* gp;
-
             m_proccess++;
+
+
+
             gp = new ccParticleGenerator(gen + 1, ff + 6, 0, 0, 0);
+
             gp->distSW = 0;
             sceVu0CopyVector(gp->pos, m_pos);
+
             startParticleGenerator(gp);
             m_count = 0;
+
+
+
+
+
             break;
         }
         break;
     case 3:
         if (m_count++ == 60) {
             ccParticleGenerator* gp;
-
             m_proccess++;
+
+
             gp = new ccParticleGenerator(gen + 1, ff + 3, ff + 2, 0, 0);
+
             gp->distSW = 0;
             sceVu0CopyVector(gp->pos, m_pos);
+
             startParticleGenerator(gp);
             m_count = 0;
+
+
+
             break;
         }
         break;
     case 4:
         if (m_count++ == 20) {
             ccParticleGenerator* gp;
-
             m_proccess++;
+
+
             gp = new ccParticleGenerator(gen + 2, ff + 4, ff + 2, ff + 5, 0);
+
             gp->distSW = 0;
             sceVu0CopyVector(gp->pos, m_pos);
+
             startParticleGenerator(gp);
             m_gp = gp;
+
             break;
         }
         break;
@@ -6650,27 +8169,41 @@ ccBossEffTeraLaser::ccBossEffTeraLaser(float* pos, float* dirc, float* scale, fl
     sceVu0FVECTOR posP;
     sceVu0FVECTOR cpP;
     sceVu0FVECTOR bpP;
-
     ccsc = ccStream::GetCCSAdrs("x81");
-    m_cmpLaser = new ccClump(ccsc, "CMP_ex8efc3");
+    m_cmpLaser = CreateBossEffectClump("CMP_ex8efc3", ccsc);
+
     sceVu0CopyVector(m_pos, pos);
     sceVu0CopyVector(m_targetPos, tpos);
     sceVu0CopyVector(m_dirc, dirc);
     sceVu0CopyVector(m_scale, scale);
+
+
     m_energyGrow = new ccBossEffEnergyGrow2(pos);
+
+
     m_laserBlend = 0.0f;
+
+
     cameraGetPos(m_camPos, camID);
     cameraGetView(m_camView, camID);
+
+
+
+
     ccTransPosW2P(posP, m_pos);
     ccTransPosW2P(cpP, m_camPos);
     sceVu0CopyVector(bpP, posP);
     bpP[1] = cpP[1];
     ccTransPosP2W(m_rotBasePos, bpP);
     m_radius = fabs(bpP[1] - posP[1]);
+
     m_rot = 0.0f;
     m_actCount = 0;
     m_actProccess = 0;
+
+
     m_funcCB = funcCB;
+
     m_bEnabled = 1;
 }
 
@@ -6685,11 +8218,13 @@ void ccBossEffTeraLaser::Draw()
     ccClump* cmpLaser;
     sceVu0FMATRIX mat;
     int count;
-
     cmpLaser = m_cmpLaser;
+
     count = m_actCount++;
+
     switch (m_actProccess) {
     case 0:
+
         m_energyGrow->Draw();
         if (count >= 170) {
             sceVu0FVECTOR cp;
@@ -6697,28 +8232,45 @@ void ccBossEffTeraLaser::Draw()
             sceVu0FVECTOR posP;
 
             ccTransPosW2P(posP, m_pos);
+
             sceVu0CopyVector(&cp[0], posP);
             cp[0] += 200.0f;
             cp[1] -= 2400.0f;
             cp[2] += 30.0f;
             ccTransPosP2W(cp, cp);
+
             sceVu0CopyVector(vp, posP);
             vp[0] += 70.0f;
             vp[1] -= 2000.0f;
             ccTransPosP2W(vp, vp);
 #pragma stale_hascall(0, 0, 1, 0, 1)
+
+
+
             scFadeDef->EntryFlash(15, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
+
             m_actCount = 0;
             ++m_actProccess;
         }
         break;
     case 1:
+
+
+
+
+
+
+
+
+
+
         if (count >= 15) {
+
             if (count < 46) {
                 sceVu0FVECTOR cp;
-
                 sceVu0CopyVector(cp, cmn_bossCam->CamPos);
                 cp[2] += 33.333332f;
+
                 if (cmn_bossCam->ResetFlg == 5) {
                     sceVu0CopyVector(cmn_bossCam->CamPos, cp);
                 }
@@ -6727,13 +8279,15 @@ void ccBossEffTeraLaser::Draw()
                 sceVu0FVECTOR oldPos;
                 sceVu0FVECTOR oldView;
                 sceVu0FVECTOR vp;
-
                 ccTransPosW2P(oldPos, m_camPos);
                 ccTransPosW2P(oldView, m_camView);
+
                 sceVu0CopyVector(vp, cmn_bossCam->CamView);
                 ccTransPosW2P(vp, vp);
+
                 vp[1] += (oldPos[1] - oldView[1]) / 15.0f;
                 ccTransPosP2W(vp, vp);
+
                 if (cmn_bossCam->ResetFlg == 5) {
                     sceVu0CopyVector(cmn_bossCam->CamView, vp);
                 }
@@ -6747,6 +8301,7 @@ void ccBossEffTeraLaser::Draw()
                 sceVu0CopyVector(vpP, cmn_bossCam->CamView);
                 ccTransPosW2P(cpP, cpP);
                 ccTransPosW2P(vpP, vpP);
+
                 ccTransPosW2P(tpP, m_targetPos);
                 sceVu0CopyVector(cpP, tpP);
                 cpP[1] -= 2500.0f;
@@ -6754,32 +8309,150 @@ void ccBossEffTeraLaser::Draw()
                 sceVu0CopyVector(vpP, tpP);
                 vpP[1] -= 2000.0f;
                 vpP[2] += 186.0f;
+
+
+
+
                 sceVu0CopyVector(m_pos, m_targetPos);
                 ClearVector(m_dirc);
                 m_dirc[0] = -1.5707964f;
+
                 ccTransPosP2W(cpP, cpP);
                 ccTransPosP2W(vpP, vpP);
                 cmn_bossCam->SetFreeCamPosView(cpP, vpP);
+
                 m_actCount = 0;
                 m_actProccess++;
             }
         }
+
         break;
     case 2:
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         if (count == 5) {
             sceVu0FVECTOR d;
             sceVu0FVECTOR param;
             ccEffectElement* eff;
-
             ClearVector(d);
             param[0] = 0.0f;
             param[1] = 6.6666665f;
             param[2] = 1000.0f;
             param[3] = 1.0f;
             ccBossEffAutoSamonRingCreate(m_targetPos, d, param, 195);
+#pragma stale_hascall(0, 0, 0, 1, 1)
+
             eff = effExplode3(m_targetPos, d, 0.0f, 0);
             if (eff) {
-#pragma stale_hascall(0, 1, 1)
                 eff->SetScaleAnm(0.0f, 4.0f, 15.0f);
             }
         }
@@ -6789,30 +8462,40 @@ void ccBossEffTeraLaser::Draw()
             sceVu0FVECTOR p;
             float d;
             int i;
-
             ccBossEffExplodeCreate(m_targetPos);
+
+
+
+
             d = 0.0f;
             for (i = 0; i < 3; ++i) {
+
                 d += 2.0943952f;
                 if (d > 3.1415927f) {
                     d -= 6.2831855f;
                 }
-
                 ClearVector(v);
+
+
                 ccTransPosW2P(p, m_targetPos);
+
                 p[0] += 500.0f * sinf(d);
                 p[1] += 500.0f * cosf(d);
                 ccTransPosP2W(p, p);
+
                 eff = effExplode3(p, v, 1.0f, 0);
                 eff->SetScaleAnm(4.0f, 10.0f, 15.0 * fabs(ccRandF(5.0f)));
             }
         }
         else if (count >= 40) {
+
             if (count == 55) {
                 ccEffectElement* eff;
                 sceVu0FVECTOR v;
-
                 ccBossEffExplode2Create(m_targetPos);
+
+
+
                 ClearVector(v);
                 eff = effExplode3(m_targetPos, v, 1.0f, 0);
                 eff->SetScaleAnm(4.0f, 10.0f, 15.0f);
@@ -6822,31 +8505,33 @@ void ccBossEffTeraLaser::Draw()
                     m_funcCB(m_targetPos);
                 }
             }
-
             m_scale[0] -= 0.083333336f;
             if (m_scale[0] < 0.0f) {
                 m_scale[0] = 0.0f;
                 m_actCount = 0;
                 m_actProccess++;
             }
-
             m_scale[1] = m_scale[0];
         }
 
         {
             sceVu0FVECTOR posP;
 
+
             ccTransPosW2P(posP, m_targetPos);
             posP[2] += 2000.0f * m_scale[2];
         }
+
+
         break;
     case 3:
+
+
         if (count == 60) {
             m_bEnabled = 0;
         }
         break;
     }
-
     if (m_actProccess) {
         sceVu0UnitMatrix(mat);
         mat[0][0] = m_scale[0];
@@ -6857,6 +8542,7 @@ void ccBossEffTeraLaser::Draw()
         sceVu0RotMatrixY(mat, mat, m_dirc[1]);
         sceVu0RotMatrixZ(mat, mat, m_dirc[2]);
         sceVu0CopyVector(mat[3], m_pos);
+
         SetFrameMatrix(cmpLaser, mat);
         cmpLaser->Draw();
     }
@@ -6866,27 +8552,41 @@ ccBossEffLaserRain2::ccBossEffLaserRain2(float* tpos, float range, sceVu0FVECTOR
 {
     ccStream* ccscEff;
     int i;
-
     ccscEff = ccStream::GetCCSAdrs("xeffect");
     m_laserBlue = new ccObj(ccscEff, "OBJ_ex31les1");
     SetObjBlendType(m_laserBlue, 1);
     m_laserWhite = new ccObj(ccscEff, "OBJ_ex31les0");
+
     m_anmHead = new ccAnm;
     m_anmHead->SetAnm(ccscEff, "ANM_ex31les3", 0);
     m_anmHead->SetBlendType(1);
+
     m_cmpHead = new ccClump(ccscEff, "CMP_ex31les3");
+
+
     sceVu0CopyVector(m_targetPos, tpos);
+
     m_range = range;
+
+
     m_laserNum = posTblNum;
+
+
     m_laserTbl = new LASER_T[m_laserNum];
     for (i = 0; i < m_laserNum; i++) {
+
         sceVu0CopyVector(m_laserTbl[i].sp, posTbl[i]);
+
         _Init(&m_laserTbl[i]);
+
         m_laserTbl[i].status = 3;
     }
 
+
     _Entry(4);
+
     m_actCount = 0;
+
     m_bEnabled = 1;
 }
 
@@ -6896,6 +8596,8 @@ ccBossEffLaserRain2::~ccBossEffLaserRain2()
     delete m_laserWhite;
     delete m_anmHead;
     delete m_cmpHead;
+
+
     if (m_laserNum > 1) {
         delete[] m_laserTbl;
     }
@@ -7012,12 +8714,15 @@ void ccBossEffLaserRain2::_LaserHit(LASER_T* p)
     ccEffectElement* eff;
     sceVu0FVECTOR v;
     sceVu0FVECTOR r;
-
     ClearVector(v);
+
     eff = effExplode3(p->ep, v, 1.0f, -1);
 #pragma stale_hascall(1, 0, 1)
     eff->SetScaleAnm(1.0f, 4.0f, 15.0f);
+
+
     if (m_actCount < 60) {
+
         ClearVector(r);
         r[1] = DEG2RAD(-0x4000);
         r[2] = ccRandF(3.1415927f);
@@ -7115,9 +8820,9 @@ void ccBossEffLaserRain2::_Entry(int num)
     int index;
     int i;
     int k;
-
     p = m_laserTbl;
     index = 0;
+
     for (i = 0; i < num; i++) {
         for (k = index; k < m_laserNum; k++) {
             if (p[k].status == 3) {
@@ -7133,23 +8838,32 @@ ccBossEffLaserRain::ccBossEffLaserRain(float* tpos)
 {
     ccStream* ccscEff;
     int i;
-
     ccscEff = ccStream::GetCCSAdrs("xeffect");
     m_laserBlue = new ccObj(ccscEff, "OBJ_ex31les1");
     SetObjBlendType(m_laserBlue, 1);
     m_laserWhite = new ccObj(ccscEff, "OBJ_ex31les0");
+
     m_anmHead = new ccAnm;
     m_anmHead->SetAnm(ccscEff, "ANM_ex31les3", 0);
     m_anmHead->SetBlendType(1);
+
     m_cmpHead = new ccClump(ccscEff, "CMP_ex31les3");
+
+
     sceVu0CopyVector(m_targetPos, tpos);
+
+
     for (i = 0; i < 32; i++) {
         _Init(&m_laserTbl[i]);
+
         m_laserTbl[i].status = 3;
     }
 
+
     _Entry(4);
+
     m_actCount = 0;
+
     m_bEnabled = 1;
 }
 
@@ -7276,12 +8990,15 @@ void ccBossEffLaserRain::_LaserHit(LASER_T* p)
     ccEffectElement* eff;
     sceVu0FVECTOR v;
     sceVu0FVECTOR r;
-
     ClearVector(v);
+
     eff = effExplode3(p->ep, v, 1.0f, -1);
 #pragma stale_hascall(0, 0, 1)
     eff->SetScaleAnm(1.0f, 4.0f, 15.0f);
+
+
     if (m_actCount < 60) {
+
         ClearVector(r);
         r[1] = DEG2RAD(-0x4000);
         r[2] = ccRandF(3.1415927f);
@@ -7379,9 +9096,9 @@ void ccBossEffLaserRain::_Entry(int num)
     int index;
     int i;
     int k;
-
     p = m_laserTbl;
     index = 0;
+
     for (i = 0; i < num; i++) {
         for (k = index; k < 32; k++) {
             if (p[k].status == 3) {
@@ -7551,30 +9268,38 @@ void ccBossEffPhantom::ChangePtclGenerator()
     ELEMENT_T* elm;
     int i;
     int index;
-
     gen = &g_phantomGen[1];
     ff = g_phantomFF;
+
     elm = m_elements;
-    for (i = 0; i < 14; elm++, i++) {
+
+    for (i = 0; i < 14; i++) {
+
         if (elm->gp) {
             elm->gp->pauseFlag = 0;
             elm->gp->ParticleDelete();
         }
-
         elm->gp = 0;
+
+        elm++;
     }
 
     elm = m_elements;
-    for (index = 0; index < 14; elm++, index += 2) {
+
+    for (index = 0; index < 14; index += 2) {
+
+
+
         gp = new ccParticleGenerator(gen, ff, 0, 0, 0);
         if (gp) {
             gp->pSyncFlag = 1;
             gp->pTexMod = (index & 7) + 109;
-            gp->syncPosType = 0;
-            gp->syncPos = elm->pos;
+            gp->SyncPos(elm->pos);
             startParticleGenerator(gp);
             elm->gp = gp;
         }
+
+        elm++;
     }
 }
 
@@ -7870,67 +9595,70 @@ void ccBossEffTransEffect::Draw()
 int ccBossEffEruptionCreate(float* pos, short tex, float, float)
 {
     ccBossEffEruption* eruption;
-
     eruption = new ccBossEffEruption(pos, tex);
+
     return RegisterBossEff(eruption);
 }
 
 int ccBossEffThunderCreate(float* pos)
 {
     ccParticleGenerator* gp;
-    ccParticleForceFieldParam* ff;
+    ccParticleForceFieldParam* ff = g_thunderForceField;
 
-    ff = g_thunderForceField;
     gp = new ccParticleGenerator(&g_thunderGenerator, ff++, ff, 0, 0);
+
     sceVu0CopyVector(gp->pos, pos);
+
     startParticleGenerator(gp);
+
     return -1;
 }
 
 int ccBossEffSamonRingCreate(float* pos, float* rot, float* scale, int mode)
 {
-    ccEffSamonRing* p = new ccEffSamonRing(pos, rot, scale, mode);
 
+    ccEffSamonRing* p = new ccEffSamonRing(pos, rot, scale, mode);
     return RegisterBossEff(p);
 }
 
 int ccBossEffIceMissileCreate(sceVu0FVECTOR* Bdata, int flg, ccBossEffMissileCB cbFunc, ccBossCam* Cam)
 {
-    ccBossEffIceMissile* p = new ccBossEffIceMissile(Bdata, flg, cbFunc, Cam);
 
+    ccBossEffIceMissile* p = new ccBossEffIceMissile(Bdata, flg, cbFunc, Cam);
     return RegisterBossEff(p);
 }
 
 int ccBossEffLightningMissileCreate(sceVu0FVECTOR* Bdata, int flg, ccBossEffMissileCB cbFunc, ccBossCam* Cam)
 {
-    ccBossEffLightningMissile* p = new ccBossEffLightningMissile(Bdata, flg, cbFunc, Cam);
 
+    ccBossEffLightningMissile* p = new ccBossEffLightningMissile(Bdata, flg, cbFunc, Cam);
     return RegisterBossEff(p);
 }
 
 int ccBossEffBlazeMissileCreate(sceVu0FVECTOR* Bdata, int flg, ccBossEffMissileCB cbFunc, ccBossCam* Cam)
 {
-    ccBossEffBlazeMissile* p = new ccBossEffBlazeMissile(Bdata, flg, cbFunc, Cam);
 
+    ccBossEffBlazeMissile* p = new ccBossEffBlazeMissile(Bdata, flg, cbFunc, Cam);
     return RegisterBossEff(p);
 }
 
 int ccBossEffMeteoriteMissileCreate(sceVu0FVECTOR* Bdata, float ren, int IN, int OUT, ccBossEffMeteoriteCB cbFunc, ccBossCam* Cam)
 {
-    ccBossEffMeteoriteMissile* p = new ccBossEffMeteoriteMissile(Bdata, ren, IN, OUT, cbFunc, Cam);
 
+    ccBossEffMeteoriteMissile* p = new ccBossEffMeteoriteMissile(Bdata, ren, IN, OUT, cbFunc, Cam);
     return RegisterBossEff(p);
 }
 
 int ccBossEffThunderboltCreate(float* vec, int time, int ran, short num, ThunderData* dat)
 {
     ccBossEffThunderbolt* p = new ccBossEffThunderbolt(vec, time, ran, num, dat);
-
     return RegisterBossEff(p);
 }
 
 int HellSpecialExpressCreate(float* pos, HeDataSet* func)
 {
+
+
     return RegisterBossEff(new HellSpecialExpress(pos, func));
 }
 
@@ -7950,9 +9678,11 @@ inline ccBossEffWaveShock::ccBossEffWaveShock(float* p, float s)
 
 int ccBossEffWaveShockCreate(float* pos, float* dirc, float scale)
 {
+
     ccSeOn3DNote(36, pos, 60);
     ccSeOn3DNote(68, pos, 60);
     ccSeOn3DNote(56, pos, 60);
+
     return RegisterBossEff(new ccBossEffWaveShock(pos, scale));
 }
 
@@ -7967,38 +9697,49 @@ int ccBossEffMagicSquareCreate(float* pos, int Mode)
     sceVu0FMATRIX Mat;
     int time;
     int delay;
-
     gp = 0;
     gp2 = 0;
     gp3 = 0;
+
+
+
+
+
     sceVu0CopyVector(POS, pos);
+
     ClearVector(trot);
     ClearVector(tpos);
     sceVu0UnitMatrix(Mat);
+
     sceVu0CopyVector(tpos, POS);
+
     tpos[1] += 10.0f;
+
     switch (Mode) {
     case 0:
+
         ccSeOn3D(228, POS);
         gp2 = new ccParticleGenerator(&MagicSquareGenerator[1], &MagicSquareForceField[2], 0, 0, 0);
         gp = new ccParticleGenerator(&MagicSquareGenerator[7], &MagicSquareForceField[10], &MagicSquareForceField[1], 0, 0);
         gp3 = new ccParticleGenerator(&MagicSquareGenerator[0], &MagicSquareForceField[0], &MagicSquareForceField[12], 0, 0);
+
         if (gp3) {
             gp3->distSW = 0;
         }
-
         if (gp3) {
             sceVu0CopyVector(gp3->pos, POS);
         }
-
         if (gp3) {
             startParticleGenerator(gp3);
         }
-
         time = 80;
         delay = 10;
         break;
     case 1:
+
+
+
+
         if (game->field >= 4 && game->field < 9) {
             ccSeOn3D(68, POS);
         }
@@ -8006,24 +9747,25 @@ int ccBossEffMagicSquareCreate(float* pos, int Mode)
             ccSeOn3DNote(41, POS, 57);
         }
 
+
         gp = new ccParticleGenerator(&MagicSquareGenerator[2], &MagicSquareForceField[3], &MagicSquareForceField[4], 0, 0);
+
         POS[2] = 350.0f;
         if (gp3) {
             gp3->distSW = 0;
         }
-
         if (gp3) {
             sceVu0CopyVector(gp3->pos, POS);
         }
-
         if (gp3) {
             startParticleGenerator(gp3);
         }
-
         time = 60;
         delay = 10;
+
         break;
     case 2:
+
         time = 80;
         delay = 10;
         ccSeOn3DNote(35, POS, 48);
@@ -8035,29 +9777,23 @@ int ccBossEffMagicSquareCreate(float* pos, int Mode)
     if (gp2) {
         gp2->distSW = 0;
     }
-
     if (gp) {
         gp->distSW = 0;
     }
-
     if (gp2) {
         sceVu0CopyVector(gp2->pos, POS);
     }
-
     if (gp) {
         sceVu0CopyVector(gp->pos, POS);
     }
-
     if (gp2) {
         startParticleGenerator(gp2);
     }
-
     if (gp) {
         startParticleGenerator(gp);
-    }
-
-    // Retail bug: time and delay are unset for other modes
+    } // Retail bug: time and delay are unset for other modes
     ccBossEffLightCreate(pos, Mode, time, delay);
+
     return -1;
 }
 
@@ -8094,11 +9830,13 @@ int ccBossEffLightCreate(float* vec, int mode, int time, int delay)
 
 int ccBossEffMagicalBallCreate(float ren, float* pos, ccBossBlur* blur, ccBossEffMissileCB cbFunc)
 {
+
     return RegisterBossEff(new ccBossEffMagicalBall(ren, pos, blur, cbFunc));
 }
 
 int ccBossEffDeadCreate(float* pos, float* ran, int time)
 {
+
     return RegisterBossEff(new ccBossEffDead(pos, ran, time));
 }
 
@@ -8170,15 +9908,14 @@ int ccBossEffThunder3Create(sceVu0FVECTOR* sp, sceVu0FVECTOR* ep, float scale, i
 int ccBossEffPollenCreate(float* pos)
 {
     ccParticleGenerator* gp;
-    ccParticleForceFieldParam* ff;
-    ccParticleGeneratorParam* pp;
+    ccParticleForceFieldParam* ff = g_pollenFF;
+    ccParticleGeneratorParam* pp = g_pollenGenerator;
 
-    ff = g_pollenFF;
-    pp = g_pollenGenerator;
     gp = new ccParticleGenerator(pp, ff++, ff++, 0, 0);
     sceVu0CopyVector(gp->pos, pos);
     gp->pTexMod = 110;
     startParticleGenerator(gp);
+
     return -1;
 }
 
@@ -8206,37 +9943,63 @@ int ccBossEffExplode2Create(float* pos)
 {
     sceVu0FVECTOR offset;
     ccParticleGenerator* gp;
-    ccParticleGenerator* gp2;
-    ccParticleGenerator* gp3;
-    ccParticleGenerator* gp4;
-    ccParticleGenerator* gp5;
-
     sceVu0CopyVector(offset, pos);
+
+
     gp = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[2], 0, 0, 0);
+
     offset[2] += 100.0f;
     sceVu0CopyVector(gp->pos, offset);
+
+
     startParticleGenerator(gp);
-    gp2 = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[2], 0, 0, 0);
+
+
+    ccParticleGenerator* gp2 = new ccParticleGenerator(&BurstSmokeGenerator[2], &BurstSmokeForceField[2], 0, 0, 0);
+
     offset[2] += 70.0f;
     sceVu0CopyVector(gp2->pos, offset);
+
     startParticleGenerator(gp2);
-    gp3 = new ccParticleGenerator(&BurstSmokeGenerator[3], &BurstSmokeForceField[2], 0, 0, 0);
+
+
+    ccParticleGenerator* gp3 = new ccParticleGenerator(&BurstSmokeGenerator[3], &BurstSmokeForceField[2], 0, 0, 0);
+
+
     sceVu0CopyVector(gp3->pos, offset);
+
     startParticleGenerator(gp3);
-    gp4 = new ccParticleGenerator(&BurstSmokeGenerator[4], &BurstSmokeForceField[3], &BurstSmokeForceField[2], 0, 0);
+
+    ccParticleGenerator* gp4 = new ccParticleGenerator(&BurstSmokeGenerator[4], &BurstSmokeForceField[3], &BurstSmokeForceField[2], 0, 0);
+
     offset[2] = 0.0f;
     sceVu0CopyVector(gp4->pos, offset);
+
     startParticleGenerator(gp4);
-    gp5 = new ccParticleGenerator(&BurstSmokeGenerator[7], &BurstSmokeForceField[6], &BurstSmokeForceField[7], &BurstSmokeForceField[8], 0);
+
+
+
+    ccParticleGenerator* gp5 = new ccParticleGenerator(&BurstSmokeGenerator[7], &BurstSmokeForceField[6], &BurstSmokeForceField[7], &BurstSmokeForceField[8], 0);
+
     offset[2] += 90.0f;
     sceVu0CopyVector(gp5->pos, offset);
+
     startParticleGenerator(gp5);
+
+
     ccEnemyEffDust(pos, 10, 5.0f);
+
     return -1;
 }
 
 int ccBossEffRefrectionLaserCreate(float* sp, float* ep, ccChar** tp, int tpNum, ccBossEffRefrectionLaserCB func)
 {
+
+
+
+
+
+
     return RegisterBossEff(new ccBossEffRefrectionLaser(sp, ep, tp, tpNum, func));
 }
 
@@ -8244,7 +10007,6 @@ int ccBossEffTransEffectCreate(float* pos)
 {
     ccParticleGenerator* gp;
     ccParticleGenerator* gp2;
-
     gp2 = new ccParticleGenerator(g_transEffGen, g_transEffFF, 0, 0, 0);
     if (gp2) {
         sceVu0CopyVector(gp2->pos, pos);
@@ -8258,7 +10020,6 @@ int ccBossEffTransEffectCreate(float* pos)
         gp2->pTexMod = 114;
         startParticleGenerator(gp2);
     }
-
     if (gp) {
         sceVu0CopyVector(gp->pos, pos);
         gp->pTexMod = 31;
@@ -8275,9 +10036,8 @@ int ccBossEffPhantomCreate(float* pos, float dirc)
 
 int ccBossEffWaveCreate(float* pos, ccBossEffWaveCB func)
 {
-    ccBossEffWave* n;
+    ccBossEffWave* n = new ccBossEffWave(pos, func);
 
-    n = new ccBossEffWave(pos, func);
     return RegisterBossEff(n);
 }
 
@@ -8288,18 +10048,16 @@ int ccBossEffFlushCreate(float* pos, float ss, float es)
 
 ccIBossEff* ccBossEffLaserRainCreate2(float* tpos, float range, sceVu0FVECTOR* posTbl, int tblNum)
 {
-    ccBossEffLaserRain2* eff;
+    ccBossEffLaserRain2* eff = new ccBossEffLaserRain2(tpos, range, posTbl, tblNum);
 
-    eff = new ccBossEffLaserRain2(tpos, range, posTbl, tblNum);
     RegisterBossEff(eff);
     return eff;
 }
 
 ccIBossEff* ccBossEffTeraLaserCreate(float* pos, float* dirc, float* scale, float* tpos, ccBossEffTeraLaserCB func)
 {
-    ccIBossEff* eff;
+    ccIBossEff* eff = new ccBossEffTeraLaser(pos, dirc, scale, tpos, func);
 
-    eff = new ccBossEffTeraLaser(pos, dirc, scale, tpos, func);
     RegisterBossEff(eff);
     return eff;
 }
@@ -8307,13 +10065,12 @@ ccIBossEff* ccBossEffTeraLaserCreate(float* pos, float* dirc, float* scale, floa
 ccIBossEff* ccBossEffRootDrainCreate(float* pos)
 {
     ccIBossEff* eff;
-
     eff = new ccBossEffDrain(pos);
+
     if (RegisterBossEff(eff) < 0) {
         if (eff) {
             delete eff;
         }
-
         eff = 0;
     }
 
@@ -8322,9 +10079,8 @@ ccIBossEff* ccBossEffRootDrainCreate(float* pos)
 
 ccIBossEff* ccBossEffTransformCreate(float* pos)
 {
-    ccIBossEff* eff;
+    ccIBossEff* eff = new ccBossEffTransform(pos);
 
-    eff = new ccBossEffTransform(pos);
     RegisterBossEff(eff);
     return eff;
 }
@@ -8332,11 +10088,9 @@ ccIBossEff* ccBossEffTransformCreate(float* pos)
 void ccBossEffGenerateEyeCreate(float* pos)
 {
     ccParticleGenerator* gp;
-    ccParticleGeneratorParam* gen;
-    ccParticleForceFieldParam* ff;
+    ccParticleGeneratorParam* gen = g_generateEyeGen;
+    ccParticleForceFieldParam* ff = g_generateEyeFF;
 
-    gen = g_generateEyeGen;
-    ff = g_generateEyeFF;
     gp = new ccParticleGenerator(gen, ff, 0, 0, 0);
     if (gp) {
         sceVu0CopyVector(gp->pos, pos);

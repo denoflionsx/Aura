@@ -1,5 +1,10 @@
-#include "source/namemsg.h"
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 985 after 22
+#pragma name_counter 1383 after 121
+#pragma name_counter 1406 after 143
 #include "source/desktop.h"
+#include "source/namemsg.h"
 #include "source/filelib.h"
 #include "source/walltbl.h"
 #include "source/ccSaveData.h"
@@ -15,10 +20,9 @@
 #include "source/wavetbl.h"
 #include "system/libccs.h"
 #include "system/thread.h"
+#include "system/thread_cleanup.h"
 
 unsigned char DESKTOP_FLG;
-
-static ccFileList desktopFileList[2] = { { 3, "xddesk01.CCS" }, { -1, 0 } };
 
 void ccThDesktopDelete(void* data)
 {
@@ -26,11 +30,12 @@ void ccThDesktopDelete(void* data)
     DESKTOP_FLG = 0;
 }
 
+static ccFileList desktopFileList[2] = { { 3, "xddesk01.CCS" }, { -1, 0 } };
+
 void ccAddRequestFileListDesktop()
 {
-    int No;
+    int No = saveData->GetDtWallpaper();
 
-    No = saveData->GetDtWallpaper();
     ccAddFileList(desktopFileList);
     ccAddFileListOne(WallTbl[No].Wall);
 }
@@ -39,23 +44,66 @@ void ccThDesktop(void* data)
 {
     ccTscb* tsm;
     ccStream* ccsc;
-    Desktop_control* desk;
-
     DESKTOP_FLG = 1;
+
+
+
     tsm = (ccTscb*)data;
     tsm->name = "DESKTOP";
+
+
+
+
     ccsc = ccStream::GetCCSAdrs("xddesk01");
-    desk = new Desktop_control;
-    tsm->func = ccThDesktopDelete;
-    tsm->tmng = desk;
+
+
+    Desktop_control* desk = new Desktop_control;
+    SetDeleteFunc(tsm, ccThDesktopDelete, desk);
+
     desk->SetStream(ccsc);
     desk->SetWall();
+
+
+
     ccBreathThread(1);
+
+
     desk->PlayOpening();
+
+
     desk->AddAllList();
     for (;;) {
+
+
+
+
+
+
+
+
         tsm->Breath(1);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         desk->SelectMode();
+
+
         desk->ChooseMode();
     }
 }

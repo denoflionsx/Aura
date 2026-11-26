@@ -1,7 +1,9 @@
-#include "libvu0.h"
-#include "math.h"
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 864 after 97
+#pragma name_counter 944 after 159
+#pragma name_counter 1246 after 343
 #include "portability.h"
-#include "stdlib.h"
 #include "source/calc.h"
 #include "source/effect.h"
 #include "source/entctrl.h"
@@ -12,11 +14,16 @@
 #include "source/roottown.h"
 #include "source/sndlib.h"
 #include "source/world_man.h"
+#include "source/vector.h"
+
 #include "system/libcc3d.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
 #include "system/syshelper.h"
-#include "source/vector.h"
+
+#include "libvu0.h"
+#include "math.h"
+#include "stdlib.h"
 
 class ccDog : public ccGimmick {
 public:
@@ -104,36 +111,67 @@ ccDog::ccDog(ccEntry* ent)
     int npcNum;
     ccDummyPosChunk* dmy;
 
+
     inuNum++;
+
+
+
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
+
+
+
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
+
     affectFunc = dogAction;
+
+
+
     npcNum = lep->id;
+
+
+
     SetBaseParam(ccGetNpcParam(npcNum));
+
+
     sceVu0CopyVector(bodyHit.pos, pos);
     bodyHit.radius = 65.0f;
     bodyHit.height = 120.0f;
     bodyHit.type = 2;
     bodyHit.mask2 = 0x40000001;
     bodyHit.HitEnable();
+
+
     anmTbl = inuAnmTbl;
+
+
+
     ccsc = ent->ccsc;
     clump = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_trall", 0));
+
+
+
+
+
     anm = new ccAnm;
+
     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[0], 0), 0);
     NoteFunc(anm) = inuCheckNote;
+
     actNum = actNumOld = 3;
     actChange = -1;
     actProcess = 0;
     bodyHitFlag = 0;
     bodyHitCnt = 0;
     actCnt = 0;
+
+
     markPos = markPosTbl[lep->param[0]];
     markPosRes = markPos;
     markPosOld = markPos;
     markPos++;
+
     dmy = GetMarker(*markPos);
     sceVu0CopyVector(nextPos, dmy->pos);
     dirc[2] = ccGetDirc(pos, nextPos);
@@ -141,7 +179,10 @@ ccDog::ccDog(ccEntry* ent)
 
 unsigned char ccDog::main()
 {
+
+
     ccTransPosW2P(posP, pos);
+
     switch (actNum) {
     case 3:
         switch (actProcess) {
@@ -150,7 +191,6 @@ unsigned char ccDog::main()
             actProcess++;
             break;
         }
-
         move();
         break;
     case 1:
@@ -180,7 +220,6 @@ unsigned char ccDog::main()
             actProcess++;
             break;
         }
-
         move();
         break;
     case 5:
@@ -213,6 +252,17 @@ unsigned char ccDog::main()
         break;
     }
 
+
+
+
+
+
+
+
+
+
+
+
     if (plDist < 300.0f) {
         bodyHit.mask2 = 0x40000001;
     }
@@ -235,10 +285,13 @@ unsigned char ccDog::main()
 
     anm->AnimateForward();
     anm->SetMatrix_PosRotZYX(pos, dirc);
+
     inuPtr = this;
     anm->NoteProcess();
     Draw();
+
     actNumOld = actNum;
+
     return 0;
 }
 
@@ -248,15 +301,18 @@ void ccDog::move()
     float deg;
     unsigned short deg0;
     unsigned short deg1;
-
     ds = ccGetDist3D(pos, nextPos);
     deg = ccGetDirc(pos, nextPos);
+
+
     deg0 = RAD2DEG(dirc[2]);
     deg1 = RAD2DEG(deg);
+
     deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
     dirc[2] = DEG2RAD(deg0);
     if ((unsigned short)(deg1 - deg0 + 0x1000) < 0x2000) {
         if (ds > 80.0f && posCnt < 121) {
+
             if (bodyHitFlag) {
                 if (bodyHitCnt < 40) {
                     deg -= 0.5f;
@@ -281,7 +337,9 @@ void ccDog::move()
         }
         else {
             if (ds < 80.0f) {
+
                 if (rand() & 1) {
+
                     if (actNum != 4) {
                         actNum = 5;
                         actChange = 4;
@@ -296,12 +354,12 @@ void ccDog::move()
                     }
                 }
 
+
                 markPosOld = markPos;
                 markPos++;
                 if (*markPos == 0) {
                     markPos = markPosRes;
                 }
-
                 ccDummyPosChunk* dmy = GetMarker(*markPos);
                 sceVu0CopyVector(nextPos, dmy->pos);
             }
@@ -314,11 +372,9 @@ void ccDog::move()
                 ccDummyPosChunk* dmy = GetMarker(*markPos);
                 sceVu0CopyVector(nextPos, dmy->pos);
             }
-
             posCnt = 0;
         }
     }
-
     sceVu0FVECTOR tp;
 
     ccTransPosW2M(tp, pos);
@@ -333,22 +389,18 @@ void ccDog::move()
         if (ds > 50.0f || ds < -50.0f) {
             posCnt = 0;
         }
-
         ds = pos[1] - oldPos[1];
         if (ds > 50.0f || ds < -50.0f) {
             posCnt = 0;
         }
-
         ds = pos[2] - oldPos[2];
         if (ds > 50.0f || ds < -50.0f) {
             posCnt = 0;
         }
     }
-
     if (posCnt == 0) {
         sceVu0CopyVector(oldPos, pos);
     }
-
     posCnt++;
 }
 
@@ -371,6 +423,7 @@ inline void EntryDog(int id)
 
 void ccSetDog()
 {
+
     if (game->area == 0) {
         switch (game->town) {
         case 1:
@@ -393,10 +446,12 @@ static void dogAction(ccChar* p)
     case 15:
         inu->actNum = 2;
         inu->actProcess = 0;
+
         break;
     case 14:
         inu->actNum = 1;
         inu->actProcess = 0;
+
         break;
     case 0:
         inu->actNum = 4;
@@ -417,6 +472,7 @@ static void inuCheckNote(ccAnmNote* note)
         if (note->param == 1) {
             inuPtr->effect();
         }
+
         break;
     }
 }
@@ -429,17 +485,25 @@ void ccDog::effect()
     sceVu0FVECTOR s;
     sceVu0FMATRIX m;
 
-    if (transparency > 0.05f && actNum == 3) {
-        c = 1;
-        speed = 10.0f;
-        sceVu0UnitMatrix(m);
-        sceVu0RotMatrixZ(m, m, dirc[2]);
-        op = (ccObj*)clump->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
-        sceVu0CopyVector(p, pos);
-        p[3] = 1.0f;
-        ZERO_VECTOR(s);
-        s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
-        sceVu0ApplyMatrix(s, m, s);
-        effSmoke(p, s, 3.0f, 10, c, 0x200, 0x20);
+    if (!(transparency > 0.05f)) {
+        return;
     }
+    if (actNum != 3) {
+        return;
+    }
+
+    c = 1;
+    speed = 10.0f;
+
+    sceVu0UnitMatrix(m);
+    sceVu0RotMatrixZ(m, m, dirc[2]);
+
+    op = (ccObj*)clump->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
+
+    sceVu0CopyVector(p, pos);
+    p[3] = 1.0f;
+    ZERO_VECTOR(s);
+    s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
+    sceVu0ApplyMatrix(s, m, s);
+    effSmoke(p, s, 3.0f, 10, c, 0x200, 0x20);
 }

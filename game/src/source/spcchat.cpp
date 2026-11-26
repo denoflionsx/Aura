@@ -1,3 +1,5 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 663
 #include "source/spcchat_text.inc"
 
 #ifdef PC_PORT

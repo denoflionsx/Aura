@@ -1,6 +1,14 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 940 after 18
+#pragma name_counter 1527 after 446
+#pragma name_counter 1595 after 510
+#pragma name_counter 1652 after 535
+#pragma name_counter 1705 after 582
+#include "source/areab0.h"
+
 #include "eetypes.h"
 #include "portability.h"
-#include "source/eventarea.h"
 #include "source/calc.h"
 #include "source/fractal.h"
 #include "source/mother.h"
@@ -13,7 +21,6 @@
 #include "system/syslayer.h"
 #include "system/system.h"
 
-#include "source/areab0.h"
 #include "source/vector.h"
 
 STATIC_MODEL_INFO EA_MODELTABLEB0[9] = {
@@ -29,6 +36,7 @@ static LIGHT_INFO eventareaB0Light[20] = {
     { 1, "LGT_se1_5omn15" }, { 1, "LGT_se1_5omn16" }, { 1, "LGT_se1_5omn17" }, { 1, "LGT_se1_5omn18" }, { 1, "LGT_se1_5omn19" },
 };
 
+// The field number selects the effect. Slot zero is unused.
 static char* bossFireFlyEff[9] = {
     0, "EFF_se1_5fir1", "EFF_se2_3fir1", "EFF_se2_4fir1", "EFF_se3_2fir1", "EFF_se3_4fir1", "EFF_se4_3fir1", "EFF_se4_5fir1", "EFF_se4_7fir1",
 };
@@ -36,21 +44,22 @@ static char* bossFireFlyEff[9] = {
 EVENTAREAB0::EVENTAREAB0()
 {
     int i;
-    int r;
-    int g;
-    int b;
+    int r, g, b;
     sceVu0FVECTOR amb;
     ccDistantLight* dist;
     ccOmniLight* omni;
+
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-    unsigned int fogcolor;
-    ccDummyPosRotChunk* dmy;
 
-    sw[2] = 0;
-    sw[0] = 0;
+    sw[0] = sw[2] = 0;
     sw[1] = 1;
+
     layerSw = 0;
+
+    // The same model and light tables serve all eight boss fields.
+    // Bytes 6 and 8 select the scene in both the MDL and LGT chunk names.
+
     switch (game->field) {
     case 1:
         ccs = ccStream::GetCCSAdrs("se1_5");
@@ -58,7 +67,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '1';
             EA_MODELTABLEB0[i].modelname[8] = '5';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '1';
             eventareaB0Light[i].lightName[8] = '5';
@@ -70,7 +78,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '2';
             EA_MODELTABLEB0[i].modelname[8] = '3';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '2';
             eventareaB0Light[i].lightName[8] = '3';
@@ -82,7 +89,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '2';
             EA_MODELTABLEB0[i].modelname[8] = '4';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '2';
             eventareaB0Light[i].lightName[8] = '4';
@@ -94,7 +100,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '3';
             EA_MODELTABLEB0[i].modelname[8] = '2';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '3';
             eventareaB0Light[i].lightName[8] = '2';
@@ -106,7 +111,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '3';
             EA_MODELTABLEB0[i].modelname[8] = '4';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '3';
             eventareaB0Light[i].lightName[8] = '4';
@@ -118,7 +122,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '4';
             EA_MODELTABLEB0[i].modelname[8] = '3';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '4';
             eventareaB0Light[i].lightName[8] = '3';
@@ -130,7 +133,6 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '4';
             EA_MODELTABLEB0[i].modelname[8] = '5';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '4';
             eventareaB0Light[i].lightName[8] = '5';
@@ -142,44 +144,54 @@ EVENTAREAB0::EVENTAREAB0()
             EA_MODELTABLEB0[i].modelname[6] = '4';
             EA_MODELTABLEB0[i].modelname[8] = '7';
         }
-
         for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
             eventareaB0Light[i].lightName[6] = '4';
             eventareaB0Light[i].lightName[8] = '7';
         }
-
         ccs2 = ccStream::GetCCSAdrs("se4_8");
         lastStage = new ccAnm;
         lastStage->SetAnm((ccAnmChunk*)ccs2->GetChunkAdrsF("ANM_se4_8bac1a", 0), 0);
         break;
     }
 
+    unsigned int fogcolor;
+
     r = 0x1E;
     g = 0x1E;
     b = 0x1E;
+
     fogcolor = r | (g << 8) | (b << 16);
     cc3d->SetFog(1500.0f, 12000.0f, 0.0f, 70.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
+
+    // The base destructor visits every model and animation slot.
+    // Its constructor already cleared the sixth background slot.
+
     for (i = 0; i < 50; i++) {
         modelArray[i] = 0;
     }
-
     for (i = 0; i < 25; i++) {
         anmArray[i] = 0;
     }
-
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
     }
 
     modelNum = 9;
     anmNum = 0;
+
     for (i = 0; i < modelNum; i++) {
         modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLEB0[i]);
     }
 
+    // The lighting animation supplies the ambient color and the stage lights.
+    // The world manager keeps the directional light so it can change its intensity.
+
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+
+    // DrawBG submits the sky and both cloud clumps to separate layers.
+
     switch (game->field) {
     case 1:
         lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_se1_5bac1a", 0), 0);
@@ -230,15 +242,19 @@ EVENTAREAB0::EVENTAREAB0()
         bg[2] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_se4_7clo2", 0));
         break;
     }
-
     bg[0]->SetFogSw(0);
     bg[1]->SetFogSw(0);
     bg[2]->SetFogSw(0);
+
+    // Sample the first animation frame before reading ambient color and light direction.
     GetSubst(lgtAnm, eventareaB0Light[0].lightName);
     lgtAnm->AnimateForward();
+
     lightNum = 0;
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
+
     for (i = 0; i < sizeof(eventareaB0Light) / sizeof(LIGHT_INFO); i++) {
         switch (eventareaB0Light[i].type) {
         case 0:
@@ -257,10 +273,14 @@ EVENTAREAB0::EVENTAREAB0()
         }
     }
 
+    // The object and floor passes build separate texture packets. Each pass
+    // locks its group while drawing models, then queues the uploads together.
+
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
     floorTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_floor", 0);
-    dmy = (ccDummyPosRotChunk*)ccs->GetChunkAdrsF("DMY_center01", 0);
+
+    ccDummyPosRotChunk* dmy = (ccDummyPosRotChunk*)ccs->GetChunkAdrsF("DMY_center01", 0);
     dmy->pos[3] = dmy->rot[2];
     worldman->SetStartPos(dmy->pos);
     {
@@ -276,18 +296,15 @@ EVENTAREAB0::EVENTAREAB0()
             fly[i]->SetBasePosition(dmy->pos);
         }
     }
-
     stageSW = 0;
 }
 
 EVENTAREAB0::~EVENTAREAB0()
 {
     int i;
-
     for (i = 0; i < 54; i++) {
         delete fly[i];
     }
-
     if (game->field == 8) {
         delete lastStage;
     }
@@ -295,21 +312,15 @@ EVENTAREAB0::~EVENTAREAB0()
 
 void EVENTAREAB0::DrawBG()
 {
-    static float v;
-    static signed char init;
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-    ccMaterial* mat;
+    static float v = 0.0f;
+    ccMaterial* mat = 0;
 
-    if (!init) {
-        v = 0.0f;
-        init = 1;
-    }
-
-    mat = 0;
     pos[0] = 0.0f;
     pos[1] = 0.0f;
     pos[2] = 0.0f;
+
     switch (game->field) {
     case 1:
         mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_se1_5clo1", 0);
@@ -347,20 +358,26 @@ void EVENTAREAB0::DrawBG()
 
     ccLayer::active = worldman->bgLayer[0];
     bg[0]->SetMatrix_PosRotZYX(pos, rot);
+
     bg[0]->Draw();
     ccLayer::active = worldman->bgLayer[1];
     bg[1]->SetMatrix_PosRotZYX(pos, rot);
+
     bg[1]->Draw();
     ccLayer::active = worldman->bgLayer[2];
     bg[2]->SetMatrix_PosRotZYX(pos, rot);
+
     bg[2]->Draw();
+    return;
 }
 
 void EVENTAREAB0::DrawObj()
 {
     int i;
 
+    // Locking the object textures defers their individual transfers until this pass ends.
     objTexGrp->LockBlt();
+
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 2) {
             modelArray[i]->Draw();
@@ -369,6 +386,7 @@ void EVENTAREAB0::DrawObj()
 
     objTexGrp->UnlockBlt();
     objTexGrp->MakePacketLoadData(ccLayer::active);
+    return;
 }
 
 void EVENTAREAB0::DrawObj2()
@@ -379,6 +397,7 @@ void EVENTAREAB0::DrawFloor()
 {
     int i;
 
+    // Type 1 models draw from the floor texture group on the active layer.
     floorTexGrp->LockBlt();
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 1) {
@@ -388,8 +407,10 @@ void EVENTAREAB0::DrawFloor()
 
     floorTexGrp->UnlockBlt();
     floorTexGrp->MakePacketLoadData(ccLayer::active);
+    return;
 }
 
+// Model 5 alternates between render layers 6 and 1.
 void EVENTAREAB0::SwitchLayer()
 {
     if (!layerSw) {
@@ -400,6 +421,8 @@ void EVENTAREAB0::SwitchLayer()
     }
 }
 
+// The second stage uses only its own animation and bypasses the field model passes.
+
 void EVENTAREAB0::Draw()
 {
     int i;
@@ -408,17 +431,19 @@ void EVENTAREAB0::Draw()
     if (!stageSW) {
         DrawBG();
         worldman->SetActiveLayer(1);
+
         DrawObj();
         worldman->SetActiveLayer(4);
         DrawFloor();
+
         if (!layerSw) {
             worldman->SetActiveLayer(6);
         }
         else {
             worldman->SetActiveLayer(1);
         }
-
         modelArray[5]->Draw();
+
         worldman->SetActiveLayer(3);
         for (i = 0; i < 54; i++) {
             fly[i]->Draw();
@@ -439,38 +464,31 @@ void EVENTAREAB0::Draw()
                     sw[i] = 0;
                 }
             }
-
             modelArray[6 + i]->SetPos(pos);
         }
     }
     else {
         sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-
         lastStage->AnimateForward();
         lastStage->SetMatrix_PosRotZYX(pos, rot);
         lastStage->Draw();
     }
 }
-
 void EVENTAREAB0::NextStage()
 {
     int i;
-
     if (game->field == 8 && !stageSW) {
         for (i = 0; i < 50; i++) {
             delete modelArray[i];
             modelArray[i] = 0;
         }
-
         for (i = 0; i < 25; i++) {
             delete anmArray[i];
             anmArray[i] = 0;
         }
-
         for (i = lightNum - 1; i > 0; i--) {
             RemoveLight(lightList[i]);
         }
-
         stageSW = 1;
         lastStage->HitEnable();
         lastStage->SetHitMatrix();

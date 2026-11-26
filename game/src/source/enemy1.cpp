@@ -1,8 +1,16 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 966 after 8
+#pragma name_counter 900008 after 105
+#pragma name_counter 1063 after 171
+#pragma name_counter 900074 after 258
+#pragma name_counter 1150 after 260
+#include "source/enemy_entry.h"
 #include "math.h"
 #include "source/calc.h"
-#include "source/enemy.h"
-#include "source/enesub.h"
 #include "system/libccs2.h"
+#include "source/enemy.h"
+#include "source/enemy_cleanup.h"
 
 class ccEnemy1 : public ccEnemy {
 public:
@@ -157,6 +165,7 @@ static void ccDestEnemy1(ccEntryObj* obj);
 
 ccChar* ccEntryEnemy1(ccEntry* ent)
 {
+
     ccEnemy* ew;
 
     ew = new ccEnemy1(ent);
@@ -167,28 +176,41 @@ static void ccDestEnemy1(ccEntryObj* obj)
 {
     ccEnemy1* gw;
     ccEnemyWeaponCtrl* wc;
-    ccEnemyDustCtrl* dc;
-
     gw = (ccEnemy1*)obj;
-    wc = gw->wc;
-    if (wc) {
-        delete wc;
-    }
 
-    dc = gw->dc;
-    if (dc) {
-        delete dc;
-    }
+
+
+
+
+
+    wc = gw->wc;
+    ccDeleteEnemyResource(wc);
+
+
+
+
+
+
+
+    ccEnemyDustCtrl* dc = gw->dc;
+    ccDeleteEnemyResource(dc);
 }
 
 ccEnemy1::ccEnemy1(ccEntry* ent)
 {
+
     initEnemy(ent);
+
+
     actNum = 0;
     actCnt = 0;
+
     anmNumOld = -1;
     anmNum = 6;
     anmFlag = 1;
+
+
+
     switch (eneId) {
     case 0:
         eneType = 0;
@@ -217,38 +239,60 @@ ccEnemy1::ccEnemy1(ccEntry* ent)
         break;
     }
 
+
+
+
+
     wc = 0;
     switch (eneId) {
+
     case 0:
         wc = new ccEnemyWeaponCtrl(1, e1x1WpInfo, this);
         break;
+
     case 1:
         wc = new ccEnemyWeaponCtrl(1, e1f1WpInfo, this);
         break;
+
+
     case 2:
         wc = new ccEnemyWeaponCtrl(2, e1faWpInfo, this);
         break;
+
+
     case 3:
     case 4:
         wc = new ccEnemyWeaponCtrl(2, e1s1WpInfo, this);
         break;
+
     case 5:
         wc = new ccEnemyWeaponCtrl(1, e1k1WpInfo, this);
         break;
+
+
     case 6:
         wc = new ccEnemyWeaponCtrl(2, e1kaWpInfo, this);
         break;
+
+
     case 7:
     case 8:
     case 9:
         wc = new ccEnemyWeaponCtrl(2, e1z1WpInfo, this);
         break;
+
+
     case 10:
     case 11:
     case 12:
         wc = new ccEnemyWeaponCtrl(2, e1h1WpInfo, this);
         break;
     }
+
+
+
+
+
 
     dc = 0;
     switch (eneType) {
@@ -263,11 +307,16 @@ ccEnemy1::ccEnemy1(ccEntry* ent)
         break;
     }
 
+
+
+
+
     destFunc = ccDestEnemy1;
 }
 
 void ccEnemy1::think()
 {
+
     defaultThink();
 }
 
@@ -278,21 +327,57 @@ void ccEnemy1::action()
     int lrnd;
     float ls;
     float dd;
-
     if (anmNum == 7 && eneType != 0) {
         ldircP = (int*)&targetDirc;
+
+
+
+
+
+
+
+
+
+
         ldirc = *ldircP;
         ldirc &= 0xFFC00000;
+
+
+
+
+
+
+
         *ldircP = ldirc;
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     switch (actNum) {
     case 0:
+
+
+
         if (actCnt == 0) {
             anmNum = 6;
         }
 
         if (targetFlag) {
+
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
         else {
@@ -300,11 +385,16 @@ void ccEnemy1::action()
         }
         break;
     case 2:
+
+
+
         if (actCnt == 0) {
             anmNum = 7;
         }
 
         if (!(actCnt & 0xF)) {
+
+
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
 
@@ -312,33 +402,48 @@ void ccEnemy1::action()
         actFollow(targetDirc, 0.05f, 0.5f * maxSpd, 0.06f, 1.0f);
         break;
     case 3:
+
+
+
         if (actCnt == 0) {
             anmNum = 7;
         }
 
+
         if (targetFlag) {
+
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.5f);
         }
         break;
     case 1:
+
+
+
         if (actCnt == 0) {
             anmNum = 7;
         }
 
+
+
+
+
+
         if (actCnt == 0) {
+
             lrnd = ccRand();
             optFlag0 = lrnd & 1;
         }
-
         switch (eneType) {
         case 0:
         case 1:
         case 2:
+
             ls = 0.8f;
             break;
         case 3:
         case 4:
         case 5:
+
             ls = 0.5f;
             break;
         }
@@ -351,15 +456,29 @@ void ccEnemy1::action()
             actEscape(2, ls);
             break;
         }
+
+
+
+
+
         break;
     case 4:
+
+
+
         if (actCnt == 0) {
             anmNum = 7;
         }
 
+
+
+
         actFollow(baseDirc, 0.06f, 0.6f * maxSpd, 0.1f, 1.0f);
         break;
     case 5:
+
+
+
         if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
@@ -368,12 +487,16 @@ void ccEnemy1::action()
         }
         break;
     case 6:
+
+
+
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
+
                 actionFlag = 1;
             }
         }
@@ -384,19 +507,28 @@ void ccEnemy1::action()
         }
         break;
     case 7:
+
+
+
         if (actCnt == 0) {
+
             anmNum = (ccRand() & 1) + 8;
         }
 
         if (anmFlag) {
+
             actionFlag = 1;
         }
 
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
+
+
+
         if (actCnt == 0) {
             anmNum = 10;
+
             speed = 0.0f;
         }
         break;
@@ -404,21 +536,47 @@ void ccEnemy1::action()
         break;
     }
 
+
+
+
+
+
+
     if (anmNum == 7) {
         moveFlag = 1;
     }
     else {
+
+
+
         moveFlag = 0;
-        if ((eneType == 2 || eneType == 3) && (anmNum == 2 || anmNum == 3)) {
-            moveFlag = 2;
+        if (eneType == 2 || eneType == 3) {
+            if (anmNum == 2 || anmNum == 3) {
+                moveFlag = 2;
+            }
         }
     }
 
+
+
+
+
+
+
+
+
+
+
+
     if (moveFlag == 1) {
         dd = fabs(ccPiLimit(mdirc[2] - dirc[2]));
+
         if (dd > 0.7853982f) {
+
             dd = 0.1f * (dd / 1.4137167f);
+
             ccSetDist(&speed, 0.0f, dd);
+
             ccSetRad(&dirc[2], mdirc[2], dd);
         }
     }
@@ -426,9 +584,13 @@ void ccEnemy1::action()
 
 void ccEnemy1::exclusive()
 {
+
+
     if (wc) {
         wc->ctrl(this);
     }
+
+
 
     if (dc) {
         dc->ctrl(this, 0);
@@ -437,11 +599,30 @@ void ccEnemy1::exclusive()
 
 void ccEnemy1::note(ccAnmNote* note)
 {
+
+
+
+
     if (wc) {
         wc->note(this, note);
     }
 
+
+
+
+
     switch (note->event) {
+
+
+
+
+
+
+
+
+
+
+
     case 1:
     case 2:
         if (dc) {

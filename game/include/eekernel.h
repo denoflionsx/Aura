@@ -70,7 +70,11 @@ int DIntr(void); /* System used */
     }
 #endif
 
+#ifdef PC_PORT
+#define ExitHandler() // (the port's kernel returns from its handlers itself)
+#else
 #define ExitHandler() __asm__ volatile("sync.l; ei")
+#endif
 
 #define INST_CACHE 2
 #define DATA_CACHE 1

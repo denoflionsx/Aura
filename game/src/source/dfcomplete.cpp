@@ -1,15 +1,18 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 959 after 63
+#pragma name_counter 1066 after 157
 #include "source/dfcomplete.h"
 #include "source/menu.h"
 #include "source/mother.h"
 #include "source/world_man.h"
 #include "system/sprite.h"
 #include "system/thread.h"
+#include "system/thread_cleanup.h"
 
 static void ccThDfCompDelete(void* data)
 {
-    ccDfComp* deldata;
-
-    deldata = (ccDfComp*)data;
+    ccDfComp* deldata = (ccDfComp*)data;
     if (deldata) {
         deldata->Delete();
         delete deldata;
@@ -18,18 +21,30 @@ static void ccThDfCompDelete(void* data)
 
 void ccThDfComp(ccTscb* tscb)
 {
-    int flg;
-    ccDfComp* dfcomp;
+    int flg = 1;
 
-    flg = 1;
+
+
+
+
+
+
+
     tscb->name = "DF_COMP";
-    dfcomp = new ccDfComp;
-    tscb->func = ccThDfCompDelete;
-    tscb->tmng = dfcomp;
+
+    ccDfComp* dfcomp = new ccDfComp;
+
+
+
+
+    SetDeleteFunc(tscb, ccThDfCompDelete, dfcomp);
+
     while (flg) {
         tscb->Breath(1);
         flg = dfcomp->Main();
     }
+
+
 
     ccDeleteThread(tscb);
 }
@@ -42,11 +57,11 @@ int ccDfComp::Main()
     float xs;
     float xo;
     int i;
-
     cou1 = m_n2;
     EndCou = cou1 - 15;
-    cou0 = m_n0;
-    if (cou0 > 5) {
+
+
+    if ((cou0 = m_n0) > 5) {
         if (m_n0 > EndCou) {
             m_n1 = (m_n2 - m_n0) * 96 / 15;
         }
@@ -69,6 +84,21 @@ int ccDfComp::Main()
 
         m_dfInfo->SetColor(6);
         m_dfInfo->SetAlpha(m_n1);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         if (m_n0 < 15) {
             m_scale += 0.06f * PC_DtScale();
             m_Y += 0.5f * PC_DtScale();
@@ -80,6 +110,7 @@ int ccDfComp::Main()
         m_dfInfo->Scale(m_scale);
         m_dfInfo->SetPos(252.0f - xo + m_Sx, 110.0f - m_Y);
         m_dfInfo->MakePacket(0, 1);
+
         m_dfInfo->SetTexPos(0, m_Sy + 16, 1);
         m_dfInfo->SetSize(128, 15);
         m_dfInfo->SetCenter(-64.0f, -9.0f);
@@ -87,6 +118,8 @@ int ccDfComp::Main()
         m_dfInfo->SetPos(260.0f + xo, 147.0f + m_Y);
         m_dfInfo->MakePacket(0, 1);
     }
+
+
     else if (cou0 == 0) {
         m_n0 = cou1;
         m_scale = 2.0f;
@@ -97,11 +130,13 @@ int ccDfComp::Main()
     m_n0 -= PC_IsFixedTick(); // the banner's 90 frames are ticks
 
     m_dfInfo->SendPacket();
+
     return 1;
 }
 
 void ccDfComp::Clear()
 {
+
     m_n0 = 0;
     m_n1 = 0;
     m_n2 = 0;
@@ -116,17 +151,18 @@ void ccDfComp::Clear()
 
 void ccDfComp::Init()
 {
-    ccLayer* m_layer;
-
     m_n2 = 90;
     m_n0 = m_n2;
-    m_layer = ccMenu->GetMenuLayer();
+    ccLayer* m_layer = ccMenu->GetMenuLayer();
     m_scale = 2.0f;
+
     m_Mode = game->GetArea();
+
     m_dfInfo = new ccSprite;
     m_dfInfo->SetPrim(0x14, 0);
     m_dfInfo->SetTex("xwindow", "TEX_xwindo01", 1);
     m_dfInfo->layer = m_layer;
+
     switch (m_Mode) {
     case 1:
         m_Sy = 0x21;
@@ -135,6 +171,8 @@ void ccDfComp::Init()
     case 2:
         m_Sy = 0;
         m_Sx = 5;
+
+
         if (worldman->GetFieldType() == 4 && game->dungeon == 0) {
             m_Sy = 0x21;
             m_Sx = 0;
@@ -145,5 +183,6 @@ void ccDfComp::Init()
 
 void ccDfComp::Delete()
 {
+
     delete m_dfInfo;
 }

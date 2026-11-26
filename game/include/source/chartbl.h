@@ -2,7 +2,7 @@
 #ifndef CHARTBL_H
 #define CHARTBL_H
 
-#include "source/common.h"
+class ccSpcParamData;
 
 extern ccSpcParamData charTbl[];
 

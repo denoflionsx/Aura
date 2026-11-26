@@ -1,5 +1,9 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 940 after 12
+#pragma name_counter 1111 after 160
+#pragma name_counter 1254 after 286
 #include "eetypes.h"
-#include "source/eventarea.h"
 #include "source/mother.h"
 #include "source/snow.h"
 #include "source/sobj.h"
@@ -41,16 +45,20 @@ EVENTAREA04::EVENTAREA04()
     sceVu0FVECTOR amb;
     ccDistantLight* dist;
     ccOmniLight* omni;
+
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     ccDummyPosRotChunk* dmy;
     int r;
     int g;
     int b;
-
     anmFlag = 0;
     cloudFlag = 0;
+
+
+
     ccs = ccStream::GetCCSAdrs("se2_6");
     effccs = ccStream::GetCCSAdrs("town_z");
+
     for (i = 0; i < 25; i++) {
         cloud[i] = 0;
     }
@@ -58,16 +66,15 @@ EVENTAREA04::EVENTAREA04()
     for (i = 0; i < 50; i++) {
         modelArray[i] = 0;
     }
-
     for (i = 0; i < 25; i++) {
         anmArray[i] = 0;
     }
-
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
     }
 
     lgtAnm = 0;
+
     pos[0] = 0.0f;
     pos[1] = 0.0f;
     pos[2] = 0.0f;
@@ -76,47 +83,62 @@ EVENTAREA04::EVENTAREA04()
     r = 0xBD;
     g = 0xB9;
     b = 0xC8;
+
+
+
+
     unsigned int fogcolor = r | (g << 8) | (b << 16);
     cc3d->SetFog(9000.0f, 14000.0f, 0.0f, 70.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
+
+
+
+
     for (i = 0; i < 50; i++) {
         modelArray[i] = 0;
     }
-
     for (i = 0; i < 25; i++) {
         anmArray[i] = 0;
     }
-
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
     }
 
     modelNum = 11;
     anmNum = 1;
+
     for (i = 0; i < modelNum; i++) {
         modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLE04[i]);
     }
-
     for (i = 0; i < anmNum; i++) {
         anmArray[i] = new STATICOBJECT(ccs, &EA_OBJTABLE04[i]);
     }
+
+
 
     for (i = 0; i < sizeof(EA_BGNAME04) / sizeof(char*); i++) {
         bg[i] = new ccClump((ccClumpChunk*)GetChunk(ccs, EA_BGNAME04[i]));
         bg[i]->SetFogSw(0);
     }
-
     bg[2]->SetFogSw(1);
     bg[3]->SetFogSw(1);
     bg[4]->SetFogSw(1);
+
+
+
+
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+
     lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_se2_6a", 0), 0);
     GetSubst(lgtAnm, eventarea04Light[0].lightName);
     lgtAnm->AnimateForward();
+
     lightNum = 0;
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
+
     for (i = 0; i < sizeof(eventarea04Light) / sizeof(LIGHT_INFO); i++) {
         switch (eventarea04Light[i].type) {
         case 0:
@@ -135,6 +157,15 @@ EVENTAREA04::EVENTAREA04()
         }
     }
 
+
+
+
+
+
+
+
+
+
     if (game->areaPrev == 2) {
         dmy = (ccDummyPosRotChunk*)ccs->GetChunkAdrsF("DMY_dummy2", 0);
         dmy->pos[0] = -8000.0f;
@@ -150,10 +181,23 @@ EVENTAREA04::EVENTAREA04()
         dmy->pos[3] = 3.1415927f;
     }
 
+
+
+
+
+
     worldman->SetStartPos(dmy->pos);
     for (i = 0; i < 25; i++) {
         cloud[i] = new CLOUD;
     }
+
+
+
+
+
+
+
+
 
     lensflare = new LENSFLARE(effccs);
 }
@@ -171,7 +215,10 @@ EVENTAREA04::~EVENTAREA04()
 void EVENTAREA04::DrawBG()
 {
     int i;
+
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+
 
     for (i = 0; i < sizeof(EA_moveTex04) / sizeof(MOVETEX); i++) {
         MoveTexture(&EA_moveTex04[i], ccs);
@@ -180,15 +227,18 @@ void EVENTAREA04::DrawBG()
     for (i = 0; i < 6; i++) {
         ccLayer::active = worldman->bgLayer[i];
         bg[i]->SetMatrix_PosRotZYX(pos, rot);
+
         bg[i]->Draw();
     }
 }
 
 void EVENTAREA04::DrawObj()
 {
+
     int i;
 
     objTexGrp->LockBlt();
+
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 2) {
             modelArray[i]->Draw();
@@ -207,9 +257,11 @@ void EVENTAREA04::DrawObj()
 
 void EVENTAREA04::DrawObj2()
 {
+
     int i;
 
     objTexGrp2->LockBlt();
+
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 3) {
             modelArray[i]->Draw();
@@ -228,6 +280,7 @@ void EVENTAREA04::DrawObj2()
 
 void EVENTAREA04::DrawFloor()
 {
+
     int i;
 
     floorTexGrp->LockBlt();
@@ -260,17 +313,22 @@ void EVENTAREA04::Draw()
 
     DrawBG();
     worldman->SetActiveLayer(1);
+
+
+
+
+
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 0) {
             modelArray[i]->Draw();
         }
     }
-
     for (i = 0; i < anmNum; i++) {
         if (anmArray[i]->type == 0) {
             anmArray[i]->Draw();
         }
     }
+
 
     worldman->SetActiveLayer(3);
     lensflare->Draw(ccs, "DMY_dummy5", 0);

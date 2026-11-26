@@ -1,10 +1,19 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 937 after 93
+#pragma name_counter 900093 after 130
+#pragma name_counter 974 after 137
+#pragma name_counter 1189 after 325
+#pragma name_counter 900100 after 378
+#pragma name_counter 1244 after 385
+#pragma name_counter 1242 after 386
+#pragma name_counter 1245 after 388
+#pragma name_counter 1313 after 441
 #include "libvu0.h"
 #include "math.h"
 #include "source/camera.h"
 #include "source/ccSaveData.h"
-#include "source/dungeon.h"
 #include "source/player.h"
-#include "source/roottown.h"
 #include "source/sobj.h"
 #include "source/world_man.h"
 #include "system/font.h"
@@ -69,15 +78,25 @@ ROOTTOWN05::ROOTTOWN05()
     sceVu0FVECTOR pos = { 0.0f, 4200.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     unsigned int fogcolor;
-
     townCode = 4;
+
     cloudFlag = 0;
+
+
     worldman->mapLayer = new ccLayer(50, 0);
     SetMapFrame(worldman->mapLayer);
+
+
+
+
     mapw = 140;
     maph = 256;
     stepw = 2.0f;
     steph = 2.0f;
+
+
+
+
     if (saveData->crisis) {
         ccs = ccStream::GetCCSAdrs("town05");
     }
@@ -88,14 +107,19 @@ ROOTTOWN05::ROOTTOWN05()
     r = 0x80;
     g = 0xC0;
     b = 0xF0;
+#pragma stale_hascall(0, 0, 0, 1, 1, 1)
+
+
     fogcolor = r | (g << 8) | (b << 16);
-#pragma stale_hascall(0, 1, 1, 1)
     cc3d->SetFog(1500.0f, 10000.0f, 0.0f, 75.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
+
+
+
+
     for (i = 0; i < 50; i++) {
         modelArray[i] = 0;
     }
-
     for (i = 0; i < 15; i++) {
         anmArray[i] = 0;
     }
@@ -104,18 +128,39 @@ ROOTTOWN05::ROOTTOWN05()
         modelArray[i] = new STATICMODEL(ccs, &RT_MODELTABLE05[i]);
     }
 
+
+
+
+
+
+
+
+
     bg = 0;
     cbg[0] = 0;
     cbg[1] = 0;
     cbg[2] = 0;
+
     bg2[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr5bac1", 0));
     bg2[0]->SetFogSw(0);
     bg2[1] = 0;
     bg2[2] = 0;
     bg2[3] = 0;
+
+
+
+
+
+
+
+
+
+
+
     map[0] = 0;
     map[1] = 0;
     map[2] = 0;
+
     map[0] = new ccMask(0x80, 0x20);
     map[0]->layer = worldman->mapLayer;
     map[0]->SetTex("town05", "TEX_sr5map1", 1);
@@ -125,14 +170,23 @@ ROOTTOWN05::ROOTTOWN05()
     map[2] = new ccMask(6, 6);
     map[2]->layer = worldman->mapLayer;
     map[2]->SetTex("xallow0", "TEX_xallow0", 1);
+
+
+
+
+
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+
     lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr5bac1a", 0), 0);
     GetSubst(lgtAnm, town05Light[0].lightName);
     lgtAnm->AnimateForward();
+
     lightNum = 0;
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
+
     for (i = 0; i < sizeof(town05Light) / sizeof(LIGHT_INFO); i++) {
         switch (town05Light[i].type) {
         case 0:
@@ -151,11 +205,15 @@ ROOTTOWN05::ROOTTOWN05()
         }
     }
 
+
+
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
     objTexGrp2 = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj2", 0);
     floorTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_floor", 0);
+
     effccs = ccStream::GetCCSAdrs("town_z");
+
     LensFlare[0] = new ccEff((ccEffChunk*)effccs->GetChunkAdrsF("EFF_sflenz_2", 0), 1);
     LensFlare[1] = new ccEff((ccEffChunk*)effccs->GetChunkAdrsF("EFF_sflenz_3", 0), 1);
     LensFlare[2] = new ccEff((ccEffChunk*)effccs->GetChunkAdrsF("EFF_sflenz_4", 0), 1);
@@ -168,19 +226,62 @@ ROOTTOWN05::~ROOTTOWN05()
 {
     int i;
 
+
+
     delete bg2[0];
     delete bg2[1];
     delete bg2[2];
     delete bg2[3];
+
     for (i = 0; i < 6; i++) {
         delete LensFlare[i];
     }
 }
 
-// FAKEMATCH
-static short DroppedCamID()
+// FAKEMATCH: the discarded flare renderer follows the event-area version.
+static void DrawLensFlare(ROOTTOWN05* town, char* target)
 {
-    return camID;
+    int i;
+    sceVu0FVECTOR cpos;
+    sceVu0FVECTOR crot;
+    sceVu0FVECTOR lpos;
+    ccDummyPosChunk* dmy;
+    sceVu0FMATRIX m;
+    sceVu0FVECTOR viewPos;
+    sceVu0FVECTOR targetPos;
+    float dist[6] = { 0.2f, 0.3f, 0.5f, 0.55f, 0.75f, 0.8f };
+
+    dmy = (ccDummyPosChunk*)GetChunk(town->ccs, target);
+    for (i = 0; i < 6; i++) {
+        sceVu0CopyVector(lpos, dmy->pos);
+        cameraGetPos(cpos, camID);
+        if (checkCameraType() == 1) {
+            cameraGetRot2(crot, 1);
+        }
+        else {
+            cameraGetRot(crot, 1);
+        }
+
+        cameraGetView(viewPos, camID);
+        viewPos[0] = 0.0f;
+        viewPos[1] = -2500.0f;
+        viewPos[2] = 0.0f;
+        sceVu0UnitMatrix(m);
+        sceVu0RotMatrix(m, m, crot);
+        sceVu0ApplyMatrix(viewPos, m, viewPos);
+        sceVu0AddVector(viewPos, viewPos, cpos);
+        viewPos[2] += 500.0f;
+        sceVu0SubVector(targetPos, lpos, viewPos);
+        targetPos[0] *= -0.2f;
+        targetPos[1] *= -0.2f;
+        targetPos[2] = 0.0f;
+        sceVu0AddVector(targetPos, targetPos, viewPos);
+        targetPos[2] = -200.0f;
+        sceVu0SubVector(cpos, targetPos, lpos);
+        sceVu0ScaleVector(cpos, cpos, dist[i]);
+        sceVu0AddVector(cpos, cpos, lpos);
+        town->LensFlare[i]->Draw(cpos, 0);
+    }
 }
 
 void ROOTTOWN05::DrawBG()
@@ -188,6 +289,7 @@ void ROOTTOWN05::DrawBG()
     static float v[2] = { 0.0f, 0.0f };
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
+
     static float v2 = 0.0f;
 
     float dt = PC_DtScale();
@@ -197,23 +299,31 @@ void ROOTTOWN05::DrawBG()
     if (v[0] > 1.0f) {
         v[0] = PC_WrapUV(v[0]);
     }
-
     if (v[1] > 1.0f) {
         v[1] = PC_WrapUV(v[1]);
     }
-
     if (v2 > 1.0f) {
         v2 = PC_WrapUV(v2);
     }
 
+
+
+
+
+
+
+
     pos[0] = cx;
     pos[1] = cy;
     pos[2] = 0.0f;
+
     pos[0] = 0.0f;
     pos[1] = 0.0f;
     pos[2] = 0.0f;
+
     ccLayer::active = worldman->bgLayer[0];
     bg2[0]->SetMatrix_PosRotZYX(pos, rot);
+
     bg2[0]->Draw();
     ccLayer::active = worldman->bgLayer[1];
 }
@@ -227,12 +337,20 @@ void ROOTTOWN05::DrawObj()
 {
     int i;
 
+
     objTexGrp->LockBlt();
+
     for (i = 0; i < sizeof(RT_MODELTABLE05) / sizeof(STATIC_MODEL_INFO); i++) {
         if (modelArray[i]->type == 2) {
             modelArray[i]->Draw();
         }
     }
+
+
+
+
+
+
 
     objTexGrp->UnlockBlt();
     objTexGrp->MakePacketLoadData(ccLayer::active);
@@ -242,12 +360,20 @@ void ROOTTOWN05::DrawObj2()
 {
     int i;
 
+
     objTexGrp2->LockBlt();
+
     for (i = 0; i < sizeof(RT_MODELTABLE05) / sizeof(STATIC_MODEL_INFO); i++) {
         if (modelArray[i]->type == 3) {
             modelArray[i]->Draw();
         }
     }
+
+
+
+
+
+
 
     objTexGrp2->UnlockBlt();
     objTexGrp2->MakePacketLoadData(ccLayer::active);
@@ -255,6 +381,7 @@ void ROOTTOWN05::DrawObj2()
 
 void ROOTTOWN05::DrawFloor()
 {
+
     int i;
 
     floorTexGrp->LockBlt();
@@ -292,9 +419,9 @@ void ROOTTOWN05::DrawMap()
     float y;
     int alpha;
     int coveralpha;
-
     addy = 0;
     cy = (maph - 160) / 2;
+
     static float r = 0.0f;
 
     if (worldman->townMapMode == 1) {
@@ -317,13 +444,22 @@ void ROOTTOWN05::DrawMap()
     map[0]->transp = worldman->GetMapAlpha();
     map[1]->transp = worldman->GetMapAlpha();
     map[2]->transp = worldman->GetMapAlpha();
+
     sceVu0CopyVector(direc, plw.pw->dirc);
     sceVu0CopyVector(pos, plw.pw->pos);
+
+
+
     x = pos[0] / 100.0f;
     x *= stepw;
+
     y = -1.0f * pos[1];
     y /= 100.0f;
     y *= steph;
+
+
+
+
     if (cy) {
         addy = (int)y;
         if (addy > cy) {
@@ -339,6 +475,9 @@ void ROOTTOWN05::DrawMap()
         }
     }
 
+
+
+
     map[0]->SetDrawSize(140.0f, 160.0f);
     map[0]->SetTexelSize(140, 160);
     map[0]->SetTexPos(0, cy + addy, 1);
@@ -346,6 +485,9 @@ void ROOTTOWN05::DrawMap()
     map[0]->SetCenter(0.0f, 0.0f);
     map[0]->SetAlpha(128);
     map[0]->MakePacket(0, 1);
+
+
+
     map[2]->SetTexPos(0, 0, 1);
     map[2]->SetDrawSize(16.0f, 16.0f);
     map[2]->SetTexelSize(16, 16);
@@ -357,11 +499,19 @@ void ROOTTOWN05::DrawMap()
     map[2]->SetCenter(-8.0f, -10.0f);
     map[2]->SetAlpha(alpha);
     map[2]->MakePacketS(0, 1);
+
     IconX(px, x);
     py = (int)(128.0f + y - 14.0f);
+
+
+
+
     map[1]->SetCenter(0.0f, 0.0f);
     for (i = 0; i < sizeof(RT05ICONPOS) / sizeof(ICONPOS); i++) {
         if (cy + addy < RT05ICONPOS[i].y && RT05ICONPOS[i].y < cy + addy + 160) {
+
+
+
             map[1]->SetTexPos(0xA4, 0, 1);
             map[1]->SetTexelSize(54, 59);
             map[0]->SetCenter(-27.0f, -29.0f);
@@ -388,6 +538,8 @@ void ROOTTOWN05::DrawMap()
             by1 = RT05ICONPOS[i].tmpy + 10;
             bx2 = bx1 + 46;
             by2 = by1 + 35;
+
+
             if (bx1 + 8 <= px && bx2 >= px && by1 <= py && by2 >= py) {
                 alpha2 = 64;
             }
@@ -402,8 +554,12 @@ void ROOTTOWN05::DrawMap()
                 map[1]->SetAlpha(alpha2);
             }
 
+
             map[1]->MakePacket(0, 1);
             map[1]->ctrl &= ~0x20;
+
+
+
             map[1]->SetTexPos(RT05ICONPOS[i].u, RT05ICONPOS[i].v, 1);
             map[1]->SetDrawSize(25.0f, 24.0f);
             map[1]->SetTexelSize(25, 24);
@@ -432,6 +588,7 @@ void ROOTTOWN05::DrawMap()
                 map[1]->SetAlpha(alpha2);
             }
 
+
             map[1]->MakePacket(0, 1);
             if (PC_IsFixedTick() && RT05ICONPOS[i].alpha != 128) {
                 RT05ICONPOS[i].alpha += 4;
@@ -441,7 +598,12 @@ void ROOTTOWN05::DrawMap()
             }
         }
         else {
+
+
             if (RT05ICONPOS[i].alpha != 0 && RT05ICONPOS[i].tmpx != -1) {
+
+
+
                 map[1]->SetTexPos(0xA4, 0, 1);
                 map[1]->SetTexelSize(54, 59);
                 map[1]->SetDrawSize(54.0f, 59.0f);
@@ -453,9 +615,12 @@ void ROOTTOWN05::DrawMap()
                 else {
                     map[1]->ctrl |= 0x20;
                 }
-
                 map[1]->MakePacket(0, 1);
                 map[1]->ctrl &= ~0x20;
+
+
+
+
                 map[1]->SetTexPos(RT05ICONPOS[i].u, RT05ICONPOS[i].v, 1);
                 map[1]->SetDrawSize(25.0f, 24.0f);
                 map[1]->SetTexelSize(25, 24);
@@ -475,6 +640,10 @@ void ROOTTOWN05::DrawMap()
         }
     }
 
+
+
+
+
     coveralpha = 128;
     map[0]->SetTexPos(0x8C, 0, 1);
     map[0]->SetDrawSize(24.0f, 140.0f);
@@ -482,12 +651,15 @@ void ROOTTOWN05::DrawMap()
     map[0]->SetPos(71.0f, 12.0f);
     map[0]->SetRotate(-1.5707964f);
     map[0]->SetCenter(-12.0f, -70.0f);
+
     if (cy + addy <= 9) {
         coveralpha = ((cy + addy) << 7) / 10;
     }
-
     map[0]->SetAlpha(coveralpha);
     map[0]->MakePacketS(0, 1);
+
+
+
     map[0]->SetTexPos(0x8C, 0, 1);
     map[0]->SetDrawSize(24.0f, 140.0f);
     map[0]->SetTexelSize(24, 140);
@@ -498,9 +670,9 @@ void ROOTTOWN05::DrawMap()
     if (addy > 38) {
         coveralpha = ((cy - addy) << 7) / 10;
     }
-
     map[0]->SetAlpha(coveralpha);
     map[0]->MakePacketS(0, 1);
+
     map[2]->SendPacketS();
     map[0]->SendPacketS();
     map[1]->SendPacketS();
@@ -512,6 +684,7 @@ void ROOTTOWN05::Draw()
 
     DrawBG();
     worldman->SetActiveLayer(1);
+
     DrawObj2();
     DrawObj();
     DrawFloor();

@@ -17,7 +17,6 @@
 #include "libdmapk.h"
 #include "libpkt.h"
 #include "libpad.h"
-#include "libmc.h"
 #include "libcdvd.h"
 #include "libipu.h"
 #include "libmpeg.h"

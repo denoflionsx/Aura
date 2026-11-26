@@ -110,6 +110,7 @@ ccEffect* effDrainCtrl(ccChar*, ccChar*, int, int, int);
 
 ccEffect* effSkillStart(ccChar* tp, int id, int item, int sw);
 ccEffect* effSkillStart(ccChar* tp, ccSkillParam* skp, int item, int sw);
+ccEffect* effSkillStartEffect(ccChar* tp, int atr, int sw);
 ccEffect* effSkillTornadeRingsPos(float* tpos, int atr, int level);
 void effSkillTornadeObjectPos(float* tpos, float* v, int atr, int level);
 void effSkillTornadeObjectPos(float* tpos, float* offset, float* v, int atr, int level);

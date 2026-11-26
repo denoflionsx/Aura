@@ -1,3 +1,4 @@
+#include "source/itemlist.h"
 
 // Item and equipment codes for area, shop and reward tables
 
@@ -301,7 +302,7 @@ static int ItemBoxList45[130] = {
     720934, 720935, 720930, 720931, 720936, 720967, 720930, 720931, 720967, 720933, 720930, 720931, 720934, 720935, 720930, 720931,
 };
 
-int* ItemBoxList[30] = {
+int* ItemBoxList[] = {
     ItemBoxList00, ItemBoxList01, ItemBoxList02, ItemBoxList03, ItemBoxList04, ItemBoxList05, ItemBoxList10, ItemBoxList11, ItemBoxList12, ItemBoxList13,
     ItemBoxList14, ItemBoxList15, ItemBoxList20, ItemBoxList21, ItemBoxList22, ItemBoxList23, ItemBoxList24, ItemBoxList25, ItemBoxList30, ItemBoxList31,
     ItemBoxList32, ItemBoxList33, ItemBoxList34, ItemBoxList35, ItemBoxList40, ItemBoxList41, ItemBoxList42, ItemBoxList43, ItemBoxList44, ItemBoxList45,
@@ -607,7 +608,7 @@ static int idolItemList45[130] = {
     589863, 589883, 59,     131151, 393235, 393255, 393275, 458771, 458791, 458811, 524307, 524327, 524347, 589843, 589863, 589883,
 };
 
-int* idolItemList[30] = {
+int* idolItemList[] = {
     idolItemList00, idolItemList01, idolItemList02, idolItemList03, idolItemList04, idolItemList05, idolItemList10, idolItemList11, idolItemList12, idolItemList13,
     idolItemList14, idolItemList15, idolItemList20, idolItemList21, idolItemList22, idolItemList23, idolItemList24, idolItemList25, idolItemList30, idolItemList31,
     idolItemList32, idolItemList33, idolItemList34, idolItemList35, idolItemList40, idolItemList41, idolItemList42, idolItemList43, idolItemList44, idolItemList45,
@@ -663,7 +664,7 @@ static int idolSubItemList4[130] = {
     917510, 917508, 655380, 917510, 917508, 917509, 917510, 917508, 917509, 655380, 917508, 917509, 917510, 917508, 917509, 655380,
 };
 
-int* idolSubItemList[5] = { idolSubItemList0, idolSubItemList1, idolSubItemList2, idolSubItemList3, idolSubItemList4 };
+int* idolSubItemList[] = { idolSubItemList0, idolSubItemList1, idolSubItemList2, idolSubItemList3, idolSubItemList4 };
 
 #ifdef PC_PORT
 #include "pc_text.h"

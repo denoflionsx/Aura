@@ -22,7 +22,7 @@
 .global mc_DrawEff
 .global mc_DrawShadow1
 .global mc_DrawShadow2
-.global mc_DrawShadow3
+.global mc_DrawShadow3, mc_DrawTri, mc_DrawTriC, mc_DrawTriS, mc04b_DrawModel0, mc04b_DrawModel1
 
 ; VU1 microcode, at the head of every frame's DMA chain
 ccInitDL_dsmS:

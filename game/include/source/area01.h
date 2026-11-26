@@ -16,11 +16,11 @@ public:
 
     EVENTAREA01();
     ~EVENTAREA01();
+    void Draw();
     void DrawBG();
     void DrawObj();
     void DrawObj2();
     void DrawFloor();
-    void Draw();
 }; /* size 0x2b0 */
 #ifndef PC_PORT
 typedef char check_size_EVENTAREA01[sizeof(EVENTAREA01) == 0x2b0 ? 1 : -1];

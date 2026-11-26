@@ -29,6 +29,7 @@ void ccBltData::Init(unsigned char type, unsigned char psm, unsigned short w, un
 
     bw = ccGetTexTransW(psm, w);
     this->type = type;
+
     dataSize = ccGetTexTransSize(psm, w, h);
     buffSize = ccGetTexBuffSizeSub(psm, w, h);
     dataAdrs = (u_long128*)ccMalloc(dataSize << 4);
@@ -44,7 +45,6 @@ void ccBltData::Init(unsigned char type, unsigned char psm, unsigned short w, un
 void ccBltData::MakePacketLoadDataSub(ccLayer* layer, int num, _sceDmaTag* tag)
 {
     int i;
-
     for (i = 0; i < num; i++) {
         this[i].MakePacketLoadDataSub(layer, tag);
     }
@@ -105,35 +105,46 @@ void ccBltData::MakePacketLoadDataSub(ccLayer* layer, sceDmaTag* tag)
 
     dl = (ccLoadImageDL*)layer->packetCtrl.GetWork(sizeof(ccLoadImageDL));
     if (dl) {
+
         *(u_long128*)&dl->dmaTag0 = 0;
         dl->dmaTag0.qwc = 6;
         dl->dmaTag0.id = 0x10;
         dl->dmaTag0.p[0] = 0x13000000;
         dl->dmaTag0.p[1] = 0x51000006;
+
         *(u_long128*)&dl->gifTag0 = 0;
         dl->gifTag0.NLOOP = 4;
         dl->gifTag0.EOP = 1;
         dl->gifTag0.NREG = 1;
         dl->gifTag0.REGS0 = 14;
+
         *(ulong*)&dl->bitbltbuf = *(ulong*)&bitbltbuf & 0xFFFFFFFF00000000UL;
         dl->bitbltbufAdrs = 0x50;
+
         *(ulong*)&dl->trxpos = 0;
         dl->trxposAdrs = 0x51;
+
         *(ulong*)&dl->trxreg = *(ulong*)&trxreg;
         dl->trxregAdrs = 0x52;
+
         *(ulong*)&dl->trxdir = 0;
         dl->trxdirAdrs = 0x53;
+
         *(u_long128*)&dl->gifTag1 = 0;
         dl->gifTag1.NLOOP = dataSize;
         dl->gifTag1.EOP = 1;
         dl->gifTag1.FLG = 2;
+
         *(u_long128*)&dl->dmaTag1 = 0;
         dl->dmaTag1.qwc = dataSize;
         dl->dmaTag1.next = (sceDmaTag*)dataAdrs;
         dl->dmaTag1.id = 0x30;
         dl->dmaTag1.p[1] = dataSize | 0x51000000;
+
         *(u_long128*)&dl->dmaTag2 = 0;
         dl->dmaTag2.id = 0x20;
+
+
         if (tag) {
             AddPacketAfter(tag, &dl->dmaTag0, &dl->dmaTag2);
         }
@@ -146,7 +157,6 @@ void ccBltData::MakePacketLoadDataSub(ccLayer* layer, sceDmaTag* tag)
 void ccBltData::LoadData()
 {
     sceGsLoadImage gsLdImage;
-
     sceGsSetDefLoadImage(&gsLdImage, bitbltbuf.DBP, bitbltbuf.DBW, bitbltbuf.DPSM, 0, 0, trxreg.RRW, trxreg.RRH);
     FlushCache(0);
     sceGsExecLoadImage(&gsLdImage, dataAdrs);
@@ -155,6 +165,7 @@ void ccBltData::LoadData()
 
 void ccBltData::SetDataAdrs(u_long128* dataAdrs)
 {
+
     if (dupFlag) {
         ccFree(this->dataAdrs);
     }
@@ -176,7 +187,6 @@ ccBltGrp::~ccBltGrp()
 {
     ccBltData* now;
     ccBltData* nxt;
-
     for (now = infoRoot; now; now = nxt) {
         nxt = now->next;
         delete now;
@@ -211,7 +221,11 @@ void ccBltGrp::AddLoadImageDL(ccLayer* layer)
     ccBltData* blt;
     ccLoadImageDL* dl;
 
+
+
+
     FlushCache(0);
+
     for (blt = infoRoot; blt; blt = blt->next) {
 #ifdef PC_PORT
         if (PC_AddUploadRecord(layer, blt, 0)) {
@@ -219,36 +233,48 @@ void ccBltGrp::AddLoadImageDL(ccLayer* layer)
         }
 #endif
         dl = (ccLoadImageDL*)layer->packetCtrl.GetWork(sizeof(ccLoadImageDL));
+
         if (dl) {
+
             *(u_long128*)&dl->dmaTag0 = 0;
             dl->dmaTag0.qwc = 6;
             dl->dmaTag0.id = 0x10;
+
             dl->dmaTag0.p[0] = 0x13000000;
             dl->dmaTag0.p[1] = 0x51000006;
+
             *(u_long128*)&dl->gifTag0 = 0;
             dl->gifTag0.NLOOP = 4;
             dl->gifTag0.EOP = 1;
             dl->gifTag0.NREG = 1;
             dl->gifTag0.REGS0 = 14;
+
             *(ulong*)&dl->bitbltbuf = *(ulong*)&blt->bitbltbuf & 0xFFFFFFFF00000000UL;
             dl->bitbltbufAdrs = 0x50;
+
             *(ulong*)&dl->trxpos = 0;
             dl->trxposAdrs = 0x51;
+
             *(ulong*)&dl->trxreg = *(ulong*)&blt->trxreg;
             dl->trxregAdrs = 0x52;
+
             *(ulong*)&dl->trxdir = 0;
             dl->trxdirAdrs = 0x53;
+
             *(u_long128*)&dl->gifTag1 = 0;
             dl->gifTag1.NLOOP = blt->dataSize;
             dl->gifTag1.EOP = 1;
             dl->gifTag1.FLG = 2;
+
             *(u_long128*)&dl->dmaTag1 = 0;
             dl->dmaTag1.qwc = blt->dataSize;
             dl->dmaTag1.next = (sceDmaTag*)blt->dataAdrs;
             dl->dmaTag1.id = 0x30;
             dl->dmaTag1.p[1] = blt->dataSize | 0x51000000;
+
             *(u_long128*)&dl->dmaTag2 = 0;
             dl->dmaTag2.id = 0x20;
+
             AddPacketFront(&layer->packetCtrl, &dl->dmaTag0, &dl->dmaTag2);
         }
     }

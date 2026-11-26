@@ -1,3 +1,20 @@
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 1010 after 24
+#pragma name_counter 1105 after 117
+#pragma name_counter 1190 after 153
+#pragma name_counter 1412 after 358
+#pragma name_counter 1880 after 745
+#include "source/ccSaveData.h"
+#include "source/sndlib.h"
+
+#include "system/cdvd.h"
+#include "system/syslayer.h"
+#include "system/sysmem.h"
+#include "system/sysview.h"
+#include "system/system.h"
+#include "system/thread.h"
+
 #include "eekernel.h"
 #include "eetypes.h"
 #include "libcdvd.h"
@@ -11,14 +28,6 @@
 #include "sifrpc.h"
 #include "string.h"
 #include "eeregs.h"
-#include "source/ccSaveData.h"
-#include "source/sndlib.h"
-#include "system/cdvd.h"
-#include "system/syslayer.h"
-#include "system/sysmem.h"
-#include "system/sysview.h"
-#include "system/system.h"
-#include "system/thread.h"
 #ifdef PC_PORT
 #include "portability.h"
 #endif
@@ -43,11 +52,6 @@ extern "C" void PC_MovieEnd(void);
 #define VIBUF_ELM_SIZE 0x800
 #define AU_HDR_SIZE (sizeof(SpuStreamHeader) + sizeof(SpuStreamBody))
 #define ZERO_BUFF_SIZE 0x800
-#ifdef PC_PORT
-#define ExitHandler()
-#else
-#define ExitHandler() asm volatile("sync.l; ei")
-#endif
 
 class ReadBuf {
 public:
@@ -337,24 +341,45 @@ int ccDecodeMpeg(char* name, unsigned int flag)
 #endif
     ((unsigned char*)argp)[0] = 16;
     sceDevctl("cdrom0:", 0x4382, (void*)argp, 1, 0, 0);
+
+
+
     ccSys->zbuffSw = 0;
+
     ccSys->SetScreenMode(640, 448, 2);
     WaitVblankMode(ccSys);
+
+
     sceGsSyncVCallback((int (*)(int))vblankHandler);
+
+
     isWithAudio = flag & 1;
+
+
     if (ccSys->spadSw) {
         ccSys->spadAdrs = ccSys->spadWork = (upointer)ccMalloc(0x4000);
         ccSys->spadSw = 0;
     }
 
+
+
+
     initAll(name);
+
     retFlag = 0;
     thEndFlag = 0;
     while (!thEndFlag) {
         ccBreathThread(1);
     }
 
+
+
+
     termAll();
+
+
+
+
     ccBreathThread(1);
     if (ccSys->spadSw != 1) {
         ccFree((void*)ccSys->spadWork);
@@ -365,6 +390,9 @@ int ccDecodeMpeg(char* name, unsigned int flag)
 #endif
         ccSys->spadSw = 1;
     }
+
+
+
 
     ccSys->zbuffSw = 1;
     ccSys->SetScreenMode(512, 448, 0);
@@ -394,50 +422,170 @@ static int readMpeg(VideoDec* vd, ReadBuf* rb, StrFile* file)
     unsigned int pushed = 0;
     int isPaused = 0;
 
+
+
+
+
+
+
+
     while (writerest > 4 && videoDecGetState(vd) != 3) {
-        if (ccSys->pad[0].push && vd->mpeg.frameCount > 10 && (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800))) {
-            videoDecAbort(videoDec);
-            retFlag = -1;
+
+
+
+
+
+
+        if (ccSys->pad[0].push && vd->mpeg.frameCount > 10) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+            if (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | SCE_PADstart)) {
+
+
+
+
+
+
+                videoDecAbort(videoDec);
+                retFlag = -1;
+            }
         }
 
+
+
+
+
+
+
+
         putsize = readBufBeginPut(rb, &put_ptr);
+
+
+
         if (readrest > 0 && putsize >= 0x10000) {
+
+
             count = strFileRead(file, put_ptr, 0x10000);
+
+
             readBufEndPut(rb, count);
+
+
             readrest -= count;
         }
 
+
         switchThread();
+
+
+
+
+
+
         getsize = readBufBeginGet(rb, &get_ptr);
         if (getsize > 0) {
+
+
+
             proceed = sceMpegDemuxPssRing(&vd->mpeg, get_ptr, getsize, rb->data, rb->size);
+
+
+
             readBufEndGet(rb, proceed);
+
+
             writerest -= proceed;
         }
 
+
+
+
+
         proceedAudio();
+
+
+
+
+
         if (!isStarted && voBufIsFull(voBuf) && isAudioOK()) {
+
+
             startDisplay(1);
             if (isWithAudio) {
                 audioDecStart(audioDec);
             }
-
             isStarted = 1;
         }
     }
+
+
+
+
 
     while (!videoDecFlush(vd)) {
         switchThread();
     }
 
+
+
+
+
     while (!videoDecIsFlushed(vd) && videoDecGetState(vd) != 3) {
+
+
         switchThread();
     }
+
+
+
 
     endDisplay();
     if (isWithAudio) {
         audioDecReset(audioDec);
     }
+
+
+
 
     thEndFlag = 1;
     return 1;
@@ -459,11 +607,9 @@ static void WakeThread(ccTscb*)
         if (defMainTh) {
             ResumeThread(defMainTh);
         }
-
         if (videoDecTh) {
             ResumeThread(videoDecTh);
         }
-
         ccBreathThread(1);
     }
 }
@@ -474,9 +620,28 @@ static void initAll(char* bsfilename)
 
     *D_CTRL = *D_CTRL | 3;
     *D_STAT = 4;
+
+
+
+
+
+
+
     readBuf = (ReadBuf*)ccMemalign(0x80, sizeof(ReadBuf));
     readBufCreate(readBuf);
+
+
+
+
+
+
+
     sceMpegInit();
+
+
+
+
+
     mpegWorkSize = 0x2FA4D0;
     mpegWork = (unsigned char*)ccMemalign(0x80, mpegWorkSize);
     timeStamp = (TimeStamp*)ccMemalign(0x80, 0x200 * sizeof(TimeStamp));
@@ -484,18 +649,58 @@ static void initAll(char* bsfilename)
     viBufTag = (u_long128*)ccMemalign(0x80, (0x100 + 1) * 16);
     videoDec = (VideoDec*)ccMemalign(0x80, sizeof(VideoDec));
     videoDecCreate(videoDec, mpegWork, mpegWorkSize, viBufData, viBufTag, 0x100, timeStamp, 0x200);
+
+
+
+
+
+
+
+
+
+
+
     audioBuff = (unsigned char*)ccMemalign(0x80, 0xC000);
     audioDec = (AudioDec*)ccMemalign(0x80, sizeof(AudioDec));
+
+
     audioDecCreate(audioDec, audioBuff, 0xC000, 0x6000);
+
+
+
+
+
+
+
+
     videoDecSetStream(videoDec, 0, 0, (int (*)(sceMpeg*, sceMpegCbData*, void*))videoCallback, readBuf);
+
     if (isWithAudio) {
         videoDecSetStream(videoDec, 2, 0, (int (*)(sceMpeg*, sceMpegCbData*, void*))pcmCallback, readBuf);
     }
 
+
+
+
+
+
+
+
+
     voBuf = (VoBuf*)ccMemalign(0x80, sizeof(VoBuf));
     voBufCreate(voBuf, 2);
+
+
+
+
+
+
+
+
+
     wakeTesb = ccStartThread(WakeThread, 3, 0x800);
     wakeTesb->name = "MPEG WAKE";
+
     defMainStack = (char*)ccMalloc(0x4000);
 #ifdef PC_PORT
     th_param.entry = (void*)defMain; // the SDK's ThreadParam::entry is a void*
@@ -508,6 +713,16 @@ static void initAll(char* bsfilename)
     th_param.gpReg = &_gp;
     th_param.option = 0;
     defMainTh = CreateThread(&th_param);
+
+
+
+
+
+
+
+
+
+
     videoDecStack = (char*)ccMalloc(0x4000);
 #ifdef PC_PORT
     th_param.entry = (void*)videoDecMain; // the SDK's ThreadParam::entry is a void*
@@ -523,8 +738,25 @@ static void initAll(char* bsfilename)
     while (!strFileOpen(&infile, bsfilename)) {
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
     videoDec->hid_endimage = AddDmacHandler(2, handler_endimage, 0);
     EnableDmac(2);
+
+
+
+
     StartThread(defMainTh, 0);
     StartThread(videoDecTh, videoDec);
 }
@@ -533,19 +765,39 @@ static void termAll()
 {
     voBufDelete(voBuf);
     ccFree(voBuf);
+
     readBufDelete(readBuf);
     ccFree(readBuf);
+
+
+
     TerminateThread(videoDecTh);
     DeleteThread(videoDecTh);
     ccFree(videoDecStack);
+
+
+
+
+
     TerminateThread(defMainTh);
     DeleteThread(defMainTh);
     ccFree(defMainStack);
+
     ccDeleteThread(wakeTesb);
+
+
+
+
+
     DisableDmac(2);
     RemoveDmacHandler(2, videoDec->hid_endimage);
+
+
+
+
     audioDecDelete(audioDec);
     ccFree(audioBuff);
+
     videoDecDelete(videoDec);
     ccFree(audioDec);
     ccFree(videoDec);
@@ -553,6 +805,7 @@ static void termAll()
     ccFree(viBufData);
     ccFree(timeStamp);
     ccFree(mpegWork);
+
     strFileClose(&infile);
 }
 
@@ -564,11 +817,11 @@ void proceedAudio()
 void voBufCreate(VoBuf* f, int size)
 {
     int i;
-
     f->data = (VoData*)UncAddr(DmaAddr(ccMemalign(0x80, size * sizeof(VoData))));
     f->tag = (VoTag*)ccMemalign(0x80, size * sizeof(VoTag));
     f->size = size;
-    f->write = f->count = 0;
+    f->count = 0;
+    f->write = 0;
     for (i = 0; i < size; i++) {
         f->tag[i].status = 0;
     }
@@ -618,14 +871,16 @@ void setImageTag(unsigned int* tags, void* image, int index, int image_w, int im
     int i;
     int j;
     sceGifPacket packet;
+
     ulong giftag[2] = { 0x1000000000000000, 0xE };
     ulong giftag_eop[2] = { 0x1000000000008000, 0xE };
     ulong* tag;
     int spos[4];
-
     sceGifPkInit(&packet, (u_long128*)UncAddr(DmaAddr(tags)));
     sceGifPkReset(&packet);
+
     dbp = ccSys->buffEndAdrs;
+
     if (index == 0) {
         dbw = 12;
         dpsm = 0;
@@ -635,37 +890,78 @@ void setImageTag(unsigned int* tags, void* image, int index, int image_w, int im
         rrw = 16;
         rrh = 16;
         xdir = 0;
+
+
+
+
+
+
         sceGifPkCnt(&packet, 0, 0, 0);
+
+
+
         sceGifPkOpenGifTag(&packet, *(u_long128*)giftag);
         sceGifPkAddGsAD(&packet, 0x50, (ulong)0 | ((ulong)0 << 16) | ((ulong)0 << 24) | ((ulong)dbp << 32) | ((ulong)dbw << 48) | ((ulong)dpsm << 56));
         sceGifPkAddGsAD(&packet, 0x52, (ulong)rrw | ((ulong)rrh << 32));
         sceGifPkCloseGifTag(&packet);
+
+
+
+
+
+
         for (i = 0; i < mbx; i++) {
             for (j = 0; j < mby; j++) {
+
                 sceGifPkCnt(&packet, 0, 0, 0);
+
+
+
                 sceGifPkOpenGifTag(&packet, *(u_long128*)giftag);
                 sceGifPkAddGsAD(&packet, 0x51, (ulong)0 | ((ulong)0 << 16) | ((ulong)(16 * i + dsax) << 32) | ((ulong)(16 * j + dsay) << 48) | ((ulong)0 << 59));
                 sceGifPkAddGsAD(&packet, 0x53, (ulong)xdir);
                 sceGifPkCloseGifTag(&packet);
+
+
+
+
                 tag = (ulong*)sceGifPkReserve(&packet, 4);
                 tag[0] = 0x40 | ((ulong)0x8000000 << 32);
                 tag[1] = 0;
+
+
                 sceGifPkRef(&packet, (u_long128*)DmaAddr(image), 0x40, 0, 0, 0);
+
                 image = (char*)image + 0x400;
             }
         }
     }
 
+
+
     rrw = image_w << 4;
     rrh = image_h << 4;
+
+
     sceGifPkEnd(&packet, 0, 0, 0);
+
+
+
     ccLayer::active->view->GetScreenClip(spos);
+
     sceGifPkOpenGifTag(&packet, *(u_long128*)giftag_eop);
     sceGifPkAddGsAD(&packet, 0x3F, 0);
     sceGifPkAddGsAD(&packet, 0x14, 0x60);
     sceGifPkAddGsAD(&packet, 0x06, (ulong)dbp | (((ulong)0xA803 << 16) | ((ulong)0xA << 32)));
+
+
+
+
+
     sceGifPkAddGsAD(&packet, 0x47, 0x30000);
     sceGifPkAddGsAD(&packet, 0x4E, (ulong)1 << 32);
+
+
     sceGifPkAddGsAD(&packet, 0x01, 0x80808080);
     sceGifPkAddGsAD(&packet, 0x00, 0x116);
     sceGifPkAddGsAD(&packet, 0x03, 0x80008);
@@ -673,6 +969,9 @@ void setImageTag(unsigned int* tags, void* image, int index, int image_w, int im
     sceGifPkAddGsAD(&packet, 0x03, (slong)(int)(rrw + 8) | ((slong)(int)(rrh + 8) << 16));
     sceGifPkAddGsAD(&packet, 0x05, spos[2] | ((ulong)spos[3] << 16));
     sceGifPkCloseGifTag(&packet);
+
+
+
     sceGifPkTerminate(&packet);
 }
 
@@ -680,12 +979,15 @@ int vblankHandler()
 {
     sceDmaChan* dmaGif_loadimage;
     VoTag* tag;
-
     ccSys->frameRateCnt++;
+
     dmaGif_loadimage = sceDmaGetChan(2);
     oddeven = (int)((*GS_CSR >> 13) & 1);
+
     if (isCountVblank) {
+
         vblankCount++;
+
         handler_error = sceGsSyncPath(1, 0);
         if (!handler_error) {
             tag = voBufGetTag(voBuf);
@@ -695,12 +997,15 @@ int vblankHandler()
             }
 
             if (oddeven == 0 && tag->status == 2) {
+
                 ccSys->SwapDoubleBuffer(0);
                 sceGsSyncPath(0, 0);
                 sceDmaSend(dmaGif_loadimage, tag->v[0]);
                 tag->status = 1;
             }
+
             else if (oddeven == 1 && tag->status == 1) {
+
                 ccSys->SwapDoubleBuffer(1);
                 sceGsSyncPath(0, 0);
                 sceDmaSend(dmaGif_loadimage, tag->v[1]);
@@ -710,15 +1015,12 @@ int vblankHandler()
             else {
                 goto end;
             }
-
             if (defMainTh) {
                 iSuspendThread(defMainTh);
             }
-
             if (videoDecTh) {
                 iSuspendThread(videoDecTh);
             }
-
             return 1;
         }
     }
@@ -733,10 +1035,8 @@ int handler_endimage(int)
         if (voBuf->count > 0) {
             voBuf->count--;
         }
-
         isFrameEnd = 0;
     }
-
     ExitHandler();
     return 0;
 }
@@ -770,17 +1070,25 @@ int videoCallback(sceMpeg* mp, sceMpegCbDataStr* str, void* data)
 
     int d0, d1;
     int len;
-
     videoDecBeginPut(videoDec, &pd0, &d0, &pd1, &d1);
     pd0Unc = (unsigned char*)UncAddr(DmaAddr(pd0));
     pd1Unc = (unsigned char*)UncAddr(DmaAddr(pd1));
+
     len = copy2area(pd0Unc, d0, pd1Unc, d1, ps0, s0, ps1, s1);
+
+
     if (len > 0) {
         if (!videoDecPutTs(videoDec, str->pts, str->dts, pd0, len)) {
         }
     }
 
+
     videoDecEndPut(videoDec, len);
+
+
+
+
+
     return (len > 0) ? 1 : 0;
 }
 
@@ -798,18 +1106,26 @@ int pcmCallback(sceMpeg* mp, sceMpegCbDataStr* str, void* data)
     int len;
     int ret;
 
+
     ps0 = str->data + 4;
     if (ps0 >= rb->data + rb->size) {
         ps0 -= rb->size;
     }
-
     len = str->len - 4;
     ps1 = rb->data;
+
     s0 = CB_MIN(rb->data + rb->size - ps0, len);
     s1 = len - s0;
+
     audioDecBeginPut(audioDec, &pd0, &d0, &pd1, &d1);
     ret = copy2area(pd0, d0, pd1, d1, ps0, s0, ps1, s1);
+
     audioDecEndPut(audioDec, ret);
+
+
+
+
+
     return (ret > 0) ? 1 : 0;
 }
 
@@ -855,18 +1171,16 @@ int readBufBeginPut(ReadBuf* b, unsigned char** ptr)
     if (size) {
         *ptr = b->data + b->put;
     }
-
     return size;
 }
 
 int readBufEndPut(ReadBuf* b, int size)
 {
-    int size_ok;
+    int size_ok = (size < b->size - b->count) ? size : b->size - b->count;
 
-    size_ok = b->size - b->count;
-    size_ok = (size < size_ok) ? size : size_ok;
     b->put = (b->put + size_ok) % b->size;
     b->count += size_ok;
+
     return size_ok;
 }
 
@@ -875,17 +1189,15 @@ int readBufBeginGet(ReadBuf* b, unsigned char** ptr)
     if (b->count) {
         *ptr = b->data + (b->put - b->count + b->size) % b->size;
     }
-
     return b->count;
 }
 
 int readBufEndGet(ReadBuf* b, int size)
 {
-    int size_ok;
+    int size_ok = (size < b->count) ? size : b->count;
 
-    size_ok = b->count;
-    size_ok = (size < size_ok) ? size : size_ok;
     b->count -= size_ok;
+
     return size_ok;
 }
 
@@ -898,17 +1210,26 @@ int strFileOpen(StrFile* file, char* filename)
     char fn2[128];
     sceCdRMode mode;
 
+
+
     file->isOnCD = 1;
     strcpy(fn2, filename);
     strupr(fn2);
     strcpy(fn, "\\PSS\\");
     strcat(fn, fn2);
     strcat(fn, ";1");
+
+
+
+
+
+
+
+
     if (file->isOnCD) {
         if (!isStrFileInit) {
             while (sceCdDiskReady(0) != 2) {
             }
-
             isStrFileInit = 1;
         }
 
@@ -918,6 +1239,7 @@ int strFileOpen(StrFile* file, char* filename)
         }
 
         file->size = file->fp.size;
+
         mode.trycount = 0;
         mode.spindlctrl = 0;
         mode.datapattern = 0;
@@ -927,16 +1249,19 @@ int strFileOpen(StrFile* file, char* filename)
     else {
         file->fd = sceOpen(fn, SCE_RDONLY);
         if (file->fd < 0) {
+
             return 0;
         }
-
         file->size = sceLseek(file->fd, 0, SCE_SEEK_END);
         if (file->size < 0) {
+
             sceClose(file->fd);
             return 0;
         }
 
-        if (sceLseek(file->fd, 0, SCE_SEEK_SET) < 0) {
+        ret = sceLseek(file->fd, 0, SCE_SEEK_SET);
+        if (ret < 0) {
+
             sceClose(file->fd);
             return 0;
         }
@@ -962,15 +1287,19 @@ int strFileRead(StrFile* file, void* buff, int size)
 {
     int count;
     sceCdRMode mode;
-
     if (file->isOnCD) {
+
+
         mode.trycount = 0;
         mode.spindlctrl = 0;
         mode.datapattern = 0;
+
         ccCdStRead(size >> 11, buff, 0, file->fp.lsn, mode);
         count = size & ~0x7FF;
     }
     else {
+
+
         count = sceRead(file->fd, buff, size);
     }
 
@@ -1042,6 +1371,7 @@ int viBufReset(ViBuf* f)
     f->dmaN = 0;
     f->readBytes = 0;
     f->isActive = 1;
+
     f->count_ts = 0;
     f->wt_ts = 0;
     for (i = 0; i < f->n_ts; i++) {
@@ -1051,15 +1381,25 @@ int viBufReset(ViBuf* f)
         f->ts[i].len = 0;
     }
 
+
+
+
+
     for (i = 0; i < f->n; i++) {
         scTag2((VbQword*)(f->tag + i), (void*)DmaAddr((char*)f->data + VIBUF_ELM_SIZE * i), 3, VIBUF_ELM_SIZE / 16);
     }
-
     scTag2((VbQword*)(f->tag + i), (void*)DmaAddr(f->tag), 2, 0);
+
+
+
+
+
+
     *D4_QWC = 0;
     *D4_MADR = (unsigned int)DmaAddr(f->data);
     *D4_TADR = (unsigned int)DmaAddr(f->tag);
     setD4_CHCR((0 << 8) | (1 << 2) | 1);
+
     return 1;
 }
 
@@ -1071,10 +1411,13 @@ void viBufBeginPut(ViBuf* f, unsigned char** ptr0, int* len0, unsigned char** pt
     int fn;
 
     WaitSema(f->sema);
+
     fs = VB_FS(f);
     fn = VB_FN(f);
+
     es = (fs + f->readBytes) % f->buffSize;
     en = fn - f->readBytes;
+
     if (f->buffSize - es >= en) {
         *ptr0 = (unsigned char*)f->data + es;
         *len0 = en;
@@ -1102,11 +1445,21 @@ int viBufAddDMA(ViBuf* f)
     int consume;
 
     int read_start, read_n;
-
     WaitSema(f->sema);
+
     if (!f->isActive) {
+
         return 0;
     }
+
+
+
+
+
+
+
+
+
 
     setD4_CHCR((0 << 28) | (0 << 8) | (1 << 2) | 1);
     d4chcr = *D4_CHCR;
@@ -1118,12 +1471,27 @@ int viBufAddDMA(ViBuf* f)
     consume = (index + f->n - f->dmaStart) % f->n;
     f->dmaStart = (f->dmaStart + consume) % f->n;
     f->dmaN -= consume;
+
+
+
+
+
     read_start = (f->dmaStart + f->dmaN) % f->n;
     read_n = f->readBytes / VIBUF_ELM_SIZE;
     f->readBytes %= VIBUF_ELM_SIZE;
+
+
+
+
+
     if (read_n > 0) {
         last = (f->dmaStart + f->dmaN - 1 + f->n) % f->n;
         scTag2((VbQword*)(f->tag + last), (char*)f->data + VIBUF_ELM_SIZE * last, 3, VIBUF_ELM_SIZE / 16);
+
+
+
+
+
         isNewData = 1;
     }
 
@@ -1131,27 +1499,41 @@ int viBufAddDMA(ViBuf* f)
     for (i = 0; i < read_n; i++) {
         id = (i == read_n - 1) ? 0 : 3;
         scTag2((VbQword*)(f->tag + index), (char*)f->data + VIBUF_ELM_SIZE * index, id, VIBUF_ELM_SIZE / 16);
+
+
+
+
+
         index = (index + 1) % f->n;
     }
 
     f->dmaN += read_n;
+
+
+
+
+
     if (f->dmaN) {
         if (isNewData) {
+
             d4chcr = (d4chcr & 0x0fffffff) | (3 << 28);
         }
-
         setD4_CHCR(d4chcr | 0x100);
     }
 
     SignalSema(f->sema);
+
     return 1;
 }
 
 int viBufStopDMA(ViBuf* f)
 {
     WaitSema(f->sema);
+
     f->isActive = 0;
+
     setD4_CHCR(5);
+
     f->env.d4madr = *D4_MADR;
     f->env.d4tadr = *D4_TADR;
     f->env.d4qwc = *D4_QWC;
@@ -1159,13 +1541,17 @@ int viBufStopDMA(ViBuf* f)
     while (*IPU_CTRL & 0xF0) {
     }
 
+
     setD3_CHCR(0);
     f->env.d3madr = *D3_MADR;
     f->env.d3qwc = *D3_QWC;
     f->env.d3chcr = *D3_CHCR;
+
     f->env.ipubp = *IPU_BP;
     f->env.ipuctrl = *IPU_CTRL;
+
     SignalSema(f->sema);
+
     return 1;
 }
 
@@ -1177,7 +1563,6 @@ int viBufRestartDMA(ViBuf* f)
     upointer d4madr_next = f->env.d4madr - ((fp + ifc) << 4);
     unsigned int d4qwc_next = f->env.d4qwc + (fp + ifc);
     unsigned int d4tadr_next = f->env.d4tadr;
-
     d4tadr_next = f->env.d4tadr;
     unsigned int d4chcr_next = f->env.d4chcr | 0x100;
     int index;
@@ -1185,27 +1570,43 @@ int viBufRestartDMA(ViBuf* f)
     int id;
 
     WaitSema(f->sema);
+
+
+
+
     if (d4madr_next < (upointer)f->data) {
         d4qwc_next = (VB_DATA_ADDR(0) - d4madr_next) >> 4;
         d4madr_next += (unsigned int)(f->n * VIBUF_ELM_SIZE);
         d4tadr_next = VB_TAG_ADDR(0);
         id = (f->env.d4madr == VB_DATA_ADDR(0) || f->env.d4madr == VB_DATA_ADDR(f->n)) ? 0 : 3;
+
+
+
         d4chcr_next = (f->env.d4chcr & 0x0fffffff) | (id << 28) | 0x100;
+
+
         if (!VB_IsInRegion(0, f->dmaStart, f->dmaN, f->n)) {
             f->dmaStart = f->n - 1;
             f->dmaN++;
         }
     }
     else if ((index = getFIFOindex(f, (void*)f->env.d4madr)) != (index_next = getFIFOindex(f, (void*)d4madr_next))) {
+
         d4tadr_next = VB_TAG_ADDR(index);
         d4qwc_next = (VB_DATA_ADDR(index) - d4madr_next) >> 4;
         id = (VB_WRAP_ADDR(f->env.d4madr) == VB_DATA_ADDR((f->dmaStart + f->dmaN) % f->n)) ? 0 : 3;
+
+
+
         d4chcr_next = (f->env.d4chcr & 0x0fffffff) | (id << 28) | 0x100;
+
+
         if (!VB_IsInRegion(index_next, f->dmaStart, f->dmaN, f->n)) {
             f->dmaStart = index_next;
             f->dmaN++;
         }
     }
+
 
     if (f->env.d3madr && f->env.d3qwc) {
         *D3_MADR = f->env.d3madr;
@@ -1222,6 +1623,7 @@ int viBufRestartDMA(ViBuf* f)
         }
     }
 
+
     *D4_MADR = d4madr_next;
     *D4_TADR = d4tadr_next;
     *D4_QWC = d4qwc_next;
@@ -1230,8 +1632,11 @@ int viBufRestartDMA(ViBuf* f)
     }
 
     *IPU_CTRL = f->env.ipuctrl;
+
     f->isActive = 1;
+
     SignalSema(f->sema);
+
     return 1;
 }
 
@@ -1255,6 +1660,7 @@ int viBufModifyPts(ViBuf* f, TimeStamp* new_ts)
     if (f->count_ts > 0) {
         while (loop) {
             ts = f->ts + rd;
+
             if (ts->len == 0 || new_ts->len == 0) {
                 break;
             }
@@ -1264,14 +1670,15 @@ int viBufModifyPts(ViBuf* f, TimeStamp* new_ts)
 
                 ts->pos = (ts->pos + len) % datasize;
                 ts->len -= len;
+
                 if (ts->len == 0) {
                     if (ts->pts >= 0) {
+
                         ts->pts = -1;
                         ts->dts = -1;
                         ts->pos = 0;
                         ts->len = 0;
                     }
-
                     f->count_ts = VB_MAX(f->count_ts - 1, 0);
                 }
             }
@@ -1302,25 +1709,34 @@ int viBufGetTs(ViBuf* f, TimeStamp* ts)
     int i;
 
     WaitSema(f->sema);
+
     ts->pts = -1;
     ts->dts = -1;
+
     stop = (d4madr_next + (bp >> 3) + datasize - (upointer)f->data) % datasize;
+
     tscount = f->count_ts;
     wt = f->wt_ts;
+
     for (i = 0; i < tscount && !isEnd; i++) {
+
         int rd = (wt - tscount + f->n_ts + i) % f->n_ts;
 
         if (IsPtsInRegion(stop, f->ts[rd].pos, f->ts[rd].len, datasize)) {
+
+
             ts->pts = f->ts[rd].pts;
             ts->dts = f->ts[rd].dts;
             f->ts[rd].pts = -1;
             f->ts[rd].dts = -1;
+
             isEnd = 1;
             f->count_ts -= VB_MIN(1, f->count_ts);
         }
     }
 
     SignalSema(f->sema);
+
     return 1;
 }
 
@@ -1393,14 +1809,22 @@ int viBufCount(ViBuf* f)
 
 int videoDecCreate(VideoDec* vd, unsigned char* mpegWork, int mpegWorkSize, u_long128* data, u_long128* tag, int tagSize, TimeStamp* pts, int n_pts)
 {
+
     sceMpegCreate(&vd->mpeg, mpegWork, mpegWorkSize);
+
+
     sceMpegAddCallback(&vd->mpeg, sceMpegCbError, (sceMpegCallback)mpegError, 0);
     sceMpegAddCallback(&vd->mpeg, sceMpegCbNodata, mpegNodata, 0);
     sceMpegAddCallback(&vd->mpeg, sceMpegCbStopDMA, mpegStopDMA, 0);
     sceMpegAddCallback(&vd->mpeg, sceMpegCbRestartDMA, mpegRestartDMA, 0);
     sceMpegAddCallback(&vd->mpeg, sceMpegCbTimeStamp, (sceMpegCallback)mpegTS, 0);
+
+
     videoDecReset(vd);
+
+
     viBufCreate(&vd->vibuf, data, tag, tagSize, pts, n_pts);
+
     return 1;
 }
 
@@ -1429,6 +1853,7 @@ int videoDecDelete(VideoDec* vd)
 {
     viBufDelete(&vd->vibuf);
     sceMpegDelete(&vd->mpeg);
+
     return 1;
 }
 
@@ -1444,6 +1869,7 @@ unsigned int videoDecGetState(VideoDec* vd)
 
 int videoDecPutTs(VideoDec* vd, slong pts_val, slong dts_val, unsigned char* start, int len)
 {
+
     TimeStamp ts;
 
     ts.pts = pts_val;
@@ -1463,17 +1889,21 @@ int videoDecFlush(VideoDec* vd)
     int d0;
     int d1;
     int len;
-
     viBufBeginPut(&vd->vibuf, &pd0, &d0, &pd1, &d1);
+
     if (d0 + d1 < 4) {
         return 0;
     }
 
     pd0Unc = (unsigned char*)UncAddr(DmaAddr(pd0));
     pd1Unc = (unsigned char*)UncAddr(DmaAddr(pd1));
+
     len = cpy2area(pd0Unc, d0, pd1Unc, d1, seq_end_code, 4, 0, 0);
+
     videoDecEndPut(videoDec, len);
+
     viBufFlush(&vd->vibuf);
+
     if (vd->state == 0) {
         vd->state = 2;
     }
@@ -1495,7 +1925,9 @@ inline void voBufReset(VoBuf* f)
 void videoDecMain(VideoDec* vd)
 {
     viBufReset(&vd->vibuf);
+
     voBufReset(voBuf);
+
     decBs0(vd);
     while (voBuf->count) {
 #ifdef PC_PORT
@@ -1532,35 +1964,69 @@ int decBs0(VideoDec* vd)
     int i;
     int image_w;
     int image_h;
-
     status = 1;
+
+
+
+
+
+
     while (!sceMpegIsEnd(&vd->mpeg)) {
+
         if (vd->state == 1) {
             status = -1;
+
             break;
         }
 
         while (!(voData = voBufGetData(voBuf))) {
+
+
+
+
+
             switchThread();
         }
 
         rgb32 = (sceIpuRGB32*)voData;
+
+
+
+
         ret = sceMpegGetPicture(&vd->mpeg, rgb32, 0x546);
         mp = &vd->mpeg;
+
+
+
+
         if (mp->frameCount == 0) {
+
+
+
             image_w = mp->width;
             image_h = mp->height;
+
             for (i = 0; i < voBuf->size; i++) {
+
+
                 setImageTag(voBuf->tag[i].v[0], voBuf->data + i, 0, image_w, image_h);
+
+
                 setImageTag(voBuf->tag[i].v[1], voBuf->data + i, 1, image_w, image_h);
             }
         }
 
+
+
+
+
         voBufIncCount(voBuf);
+
         switchThread();
     }
 
     sceMpegReset(&vd->mpeg);
+
     return status;
 }
 
@@ -1578,12 +2044,14 @@ int mpegNodata(sceMpeg*, sceMpegCbData*, void*)
 
 int mpegStopDMA(sceMpeg*, sceMpegCbData*, void*)
 {
+
     viBufStopDMA(&videoDec->vibuf);
     return 1;
 }
 
 int mpegRestartDMA(sceMpeg*, sceMpegCbData*, void*)
 {
+
     viBufRestartDMA(&videoDec->vibuf);
     return 1;
 }
@@ -1634,21 +2102,47 @@ int audioDecCreate(AudioDec* ad, unsigned char* buff, int buffSize, int iopBuffS
     ad->size = buffSize;
     ad->totalBytes = 0;
     ad->totalBytesSent = 0;
+
     ad->iopBuffSize = iopBuffSize;
     ad->iopLastPos = 0;
     ad->iopPausePos = 0;
+
+
+
+
+
     ad->iopBuff = (spointer)sceSifAllocIopHeap(iopBuffSize);
     if (ad->iopBuff < 0) {
+
         return 0;
     }
+
+
+
+
+
+
 
     ad->iopZero = (spointer)sceSifAllocIopHeap(ZERO_BUFF_SIZE);
     if (ad->iopZero < 0) {
+
         return 0;
     }
 
+
+
+
     memset(_0_buf, 0, ZERO_BUFF_SIZE);
     sendToIOP(ad->iopZero, (unsigned char*)_0_buf, ZERO_BUFF_SIZE);
+
+
+
+
+
+
+
+
+
     return 1;
 }
 
@@ -1656,6 +2150,15 @@ int audioDecDelete(AudioDec* ad)
 {
     sceSifFreeIopHeap((void*)ad->iopBuff);
     sceSifFreeIopHeap((void*)ad->iopZero);
+
+
+
+
+
+
+
+
+
     return 1;
 }
 
@@ -1676,12 +2179,18 @@ void audioDecResume(AudioDec* ad)
 
 void audioDecStart(AudioDec* ad)
 {
+
     audioDecResume(ad);
 }
 
 void audioDecReset(AudioDec* ad)
 {
+
+
+
+
     audioDecPause(ad);
+
     ad->state = 0;
     ad->hdrCount = 0;
     ad->put = 0;
@@ -1701,10 +2210,16 @@ void audioDecBeginPut(AudioDec* ad, unsigned char** ptr0, int* len0, unsigned ch
         *len0 = AU_HDR_SIZE - ad->hdrCount;
         *ptr1 = ad->data;
         *len1 = ad->size;
+
         return;
     }
 
+
+
+
+
     len = ad->size - ad->count;
+
     if (ad->size - ad->put >= len) {
         *ptr0 = ad->data + ad->put;
         *len0 = len;
@@ -1722,17 +2237,46 @@ void audioDecBeginPut(AudioDec* ad, unsigned char** ptr0, int* len0, unsigned ch
 void audioDecEndPut(AudioDec* ad, int size)
 {
     if (ad->state == 0) {
-        int hdr_add = AU_HDR_SIZE - ad->hdrCount;
-
-        hdr_add = ((unsigned int)hdr_add < (unsigned int)size) ? hdr_add : size;
+        int hdr_add = ((unsigned int)(AU_HDR_SIZE - ad->hdrCount) < (unsigned int)size) ? AU_HDR_SIZE - ad->hdrCount : size;
         ad->hdrCount += hdr_add;
+
         if ((unsigned int)ad->hdrCount >= AU_HDR_SIZE) {
             ad->state = 1;
         }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         size -= hdr_add;
     }
-
     ad->put = (ad->put + size) % ad->size;
     ad->count += size;
     ad->totalBytes += size;
@@ -1756,41 +2300,51 @@ int audioDecSendToIOP(AudioDec* ad)
     int count_sent;
     int countAdj;
     int pos;
-
     count_sent = 0;
+
+
+
     switch (ad->state) {
     case 0:
         return 0;
     case 1:
+
+
         pd0 = ad->iopBuff + ad->totalBytesSent % ad->iopBuffSize;
         d0 = ad->iopBuffSize - ad->totalBytesSent;
         pd1 = 0;
         d1 = 0;
         break;
     case 2:
+
         pos = (sceSdRemote(1, 0x8100, 0) & 0x00FFFFFF) - ad->iopBuff;
+
         iopGetArea(&pd0, &d0, &pd1, &d1, ad, pos);
         break;
     case 3:
+
         return 0;
     }
 
+
     ps0 = ad->data + (ad->size + (ad->put - ad->count)) % ad->size;
     ps1 = ad->data;
-    countAdj = (ad->count / 1024) * 1024;
-    s0 = ad->data + ad->size - ps0;
-    if (countAdj < s0) {
-        s0 = countAdj;
-    }
 
+
+    countAdj = (ad->count / 1024) * 1024;
+
+    s0 = (countAdj < ad->data + ad->size - ps0) ? countAdj : ad->data + ad->size - ps0;
     s1 = countAdj - s0;
+
     if (d0 + d1 >= 1024 && s0 + s1 >= 1024) {
         count_sent = sendToIOP2area(pd0, d0, pd1, d1, ps0, s0, ps1, s1);
     }
 
     ad->count -= count_sent;
+
     ad->totalBytesSent += count_sent;
     ad->iopLastPos = (ad->iopLastPos + count_sent) % ad->iopBuffSize;
+
     return count_sent;
 }
 
@@ -1799,7 +2353,11 @@ static void iopGetArea(int* pd0, int* d0, int* pd1, int* d1, AudioDec* ad, int p
     int len;
 
     len = (pos + ad->iopBuffSize - ad->iopLastPos - 1024) % ad->iopBuffSize;
+
+
+
     len = (len / 1024) * 1024;
+
     if (ad->iopBuffSize - ad->iopLastPos >= len) {
         *pd0 = ad->iopBuff + ad->iopLastPos;
         *d0 = len;
@@ -1817,7 +2375,6 @@ static void iopGetArea(int* pd0, int* d0, int* pd1, int* d1, AudioDec* ad, int p
 static int sendToIOP2area(int pd0, int d0, int pd1, int d1, unsigned char* ps0, int s0, unsigned char* ps1, int s1)
 {
     int diff;
-
     if (d0 + d1 < s0 + s1) {
         diff = (s0 + s1) - (d0 + d1);
         if (diff >= s1) {
@@ -1828,6 +2385,9 @@ static int sendToIOP2area(int pd0, int d0, int pd1, int d1, unsigned char* ps0, 
             s1 -= diff;
         }
     }
+
+
+
 
     if (s0 >= d0) {
         sendToIOP(pd0, ps0, d0);
@@ -1861,6 +2421,7 @@ static int sendToIOP(int dst, unsigned char* src, int size)
     transData.size = size;
     transData.mode = 0;
     FlushCache(0);
+
     did = sceSifSetDma(&transData, 1);
     while (sceSifDmaStat(did) >= 0) {
     }
@@ -1870,6 +2431,10 @@ static int sendToIOP(int dst, unsigned char* src, int size)
 
 static void changeInputVolume(unsigned int val)
 {
+
+
+
+
     ccSetInputVol(val);
 }
 

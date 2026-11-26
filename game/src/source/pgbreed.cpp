@@ -1,14 +1,27 @@
-#include "libvu0.h"
+// The compiler numbers of retail's private names (#pragma name_counter, see docs).
+#pragma name_counter 900000
+#pragma name_counter 968 after 113
+#pragma name_counter 1016 after 159
+#pragma name_counter 1041 after 183
+#pragma name_counter 1072 after 212
+#pragma name_counter 1327 after 431
+#pragma name_counter 1434 after 530
+#pragma name_counter 1783 after 876
+#pragma name_counter 1899 after 967
+#pragma name_counter 2011 after 1069
+#pragma name_counter 2143 after 1145
+#pragma name_counter 2321 after 1271
+#pragma name_counter 2348 after 1294
+#pragma name_counter 2417 after 1345
+#pragma name_counter 2472 after 1391
 #include "math.h"
 #include "portability.h"
 #include "stdlib.h"
 #include "source/calc.h"
 #include "source/camera.h"
-#include "source/ccSaveData.h"
 #include "source/effect.h"
 #include "source/entctrl.h"
 #include "source/filelib.h"
-#include "source/gimmick.h"
 #include "source/hit.h"
 #include "source/message.h"
 #include "source/mother.h"
@@ -101,7 +114,7 @@ static char pgSizeParam[4][4] = {
     { 7, 15, 25, 40 },
     { 7, 15, 25, 40 },
 };
-FOOD_PARAM foodTbl[16] = {
+FOOD_PARAM foodTbl[] = {
     { 2, 0, 0, 0, 0, 0 },   { 1, 0, 4, -4, -2, -1 }, { 1, 4, 3, -3, 0, 1 },  { 1, 1, 5, -2, -1, 2 },   { 1, 3, 1, -1, 1, 0 },  { 1, 2, 2, 0, 2, 4 },
     { 1, -1, 0, 1, 3, 5 },  { 1, -2, -1, 2, 0, 3 },  { 1, -3, -2, 3, 5, 0 }, { 1, -4, -3, 0, -3, -3 }, { 1, 5, 0, 4, -4, -4 }, { 1, 0, -4, 5, 4, -2 },
     { 2, -3, -1, 3, 2, 1 }, { 2, -1, -3, 1, 2, 3 },  { 2, 3, 1, 0, -1, -3 }, { 2, 1, 3, 0, -3, -1 },
@@ -154,10 +167,12 @@ static ccFileList chibiFileList[4] = {
 
 void ccAddRequestFileListInu()
 {
+
     switch (game->town) {
     case 0:
         break;
     case 1:
+
         ccAddFileList(chibiFileList);
         ccAddFileListName(11, "cdogbod2.ccs");
         ccAddFileListName(11, "cdogbod3.ccs");
@@ -187,14 +202,24 @@ void ccRegisterInu()
     int i;
 
     gp = GrowthOf(game->GetTown());
+
+
+
+
+
+
+
     switch (game->town) {
     case 0:
         break;
     case 1:
+
+
         ccRegisterNpc(0x8D);
         ccRegisterNpc(0x8E);
         ccRegisterNpc(0x8F);
         ccRegisterNpc(0x90);
+
         for (i = 0; i < 3; i++) {
             if (gp->type[i]) {
                 switch (i) {
@@ -210,10 +235,22 @@ void ccRegisterInu()
                 }
             }
         }
-
         if (gp->level == 4) {
+
+
+
+
+
+
+
+
+
+
+
+
             ccRegisterNpc(0x9A);
         }
+
 
         switch (gp->level) {
         case 0:
@@ -233,6 +270,7 @@ void ccRegisterInu()
         ccRegisterNpc(0xA);
         break;
     case 2:
+
         for (i = 0; i < 3; i++) {
             if (gp->type[i]) {
                 switch (i) {
@@ -248,8 +286,8 @@ void ccRegisterInu()
                 }
             }
         }
-
         if (gp->level == 4) {
+
             ccRegisterNpc(0x9A);
         }
 
@@ -271,6 +309,7 @@ void ccRegisterInu()
         ccRegisterNpc(0x10);
         break;
     case 3:
+
         for (i = 0; i < 3; i++) {
             if (gp->type[i]) {
                 switch (i) {
@@ -286,8 +325,8 @@ void ccRegisterInu()
                 }
             }
         }
-
         if (gp->level == 4) {
+
             ccRegisterNpc(0x9A);
         }
 
@@ -309,6 +348,7 @@ void ccRegisterInu()
         ccRegisterNpc(0x16);
         break;
     case 4:
+
         for (i = 0; i < 3; i++) {
             if (gp->type[i]) {
                 switch (i) {
@@ -324,8 +364,8 @@ void ccRegisterInu()
                 }
             }
         }
-
         if (gp->level == 4) {
+
             ccRegisterNpc(0x9A);
         }
 
@@ -363,11 +403,25 @@ ccPGuso::ccPGuso(ccEntry* ent)
     ccEntryParam* lep;
     ccDummyPosChunk* dmy;
 
+
+
+
+
+
+
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
+
+
+
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
+
+
+
+
     inuID = lep->id;
+
     if (inuID > 0x99) {
         affectFunc = dogAction;
     }
@@ -375,14 +429,22 @@ ccPGuso::ccPGuso(ccEntry* ent)
         affectFunc = dogAction2;
     }
 
+
     SetBaseParam(ccGetNpcParam(inuID));
+
+
     sceVu0CopyVector(bodyHit.pos, pos);
     bodyHit.radius = 65.0f;
     bodyHit.height = 60.0f;
     bodyHit.type = 2;
+
     bodyHit.HitEnable();
+
+
     gSaveParam = GrowthOf(game->town);
     grow = *gSaveParam;
+
+
     if (inuID > 0x99) {
         anmTbl = pgAnmPtr[grow.level];
     }
@@ -390,26 +452,37 @@ ccPGuso::ccPGuso(ccEntry* ent)
         anmTbl = pgAnmPtrAdult[(unsigned int)(inuID - 0x91)];
     }
 
+
     ccsc = ent->ccsc;
     clump = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_trall", 0));
+
     ccscB = ccStream::GetCCSAdrs("cdogbodb");
     clumpB = new ccClump((ccClumpChunk*)ccscB->GetChunkAdrsF("CMP_trall", 0));
+
+
+
     anmNum = 0;
+
     anm = new ccAnm;
     anmB = new ccAnm;
+
     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[anmNum], 0), 0);
     NoteFunc(anm) = inuCheckNote;
     anmB->SetAnm((ccAnmChunk*)ccscB->GetChunkAdrsF(pgAnmTblB[anmNum], 0), 0);
     NoteFunc(anmB) = inuCheckNote;
+
     actChange = -1;
     actProcess = 0;
     bodyHitFlag = 0;
     bodyHitCnt = 0;
     actCnt = 0;
+
     if (inuID > 0x99) {
+
         markPos = markPosTbl[(game->town - 1) * 2];
         markPosRes = markPos;
         markPos++;
+
         dmy = GetMarker(*markPos);
         sceVu0CopyVector(nextPos, dmy->pos);
         dirc[2] = ccGetDirc(pos, nextPos);
@@ -433,13 +506,16 @@ ccPGuso::ccPGuso(ccEntry* ent)
         actNum = actNumOld = 9;
         pgScale = 1.0f;
     }
-
     camFlag = 0;
     delFlag = 0;
+
+
     scale[0] = pgScale;
     scale[1] = pgScale;
     scale[2] = pgScale;
     scale[3] = 1.0f;
+
+
     growthNum = 0;
     msgNum = 0;
     adultType = -1;
@@ -480,6 +556,7 @@ static void ccDestPGuso(ccEntryObj* obj)
     ccPGuso* pg;
 
     pg = (ccPGuso*)obj;
+
     delete pg->anmB;
     delete pg->clumpB;
     if (pg->delFlag) {
@@ -492,8 +569,10 @@ unsigned char ccPGuso::main()
 {
     ccAnm* anmNow;
 
+
     ccTransPosW2P(posP, pos);
     ccTransPosP2W(pos, posP);
+
     switch (actNum) {
     case 0:
         switch (actProcess) {
@@ -511,12 +590,12 @@ unsigned char ccPGuso::main()
             if (anmNum) {
                 changeAnmPG(0, grow.level);
             }
-
             actProcess++;
             break;
         }
 
         ccSetDirc(&dirc[2], plDirc, 0x40);
+
         break;
     case 3:
         move();
@@ -528,7 +607,6 @@ unsigned char ccPGuso::main()
                 actNumOld = actNum;
                 break;
             }
-
             testDisp();
         }
         break;
@@ -538,12 +616,10 @@ unsigned char ccPGuso::main()
             if (actNum != actNumOld) {
                 changeAnmPG(0, grow.level);
             }
-
             actProcess++;
             actNumOld = actNum;
             break;
         }
-
         if (actCnt > 150) {
             actNum = 3;
             actProcess = 0;
@@ -556,6 +632,7 @@ unsigned char ccPGuso::main()
         }
         break;
     case 4:
+
         testDisp();
         break;
     case 6:
@@ -577,7 +654,6 @@ unsigned char ccPGuso::main()
             if (PC_IsFixedTick() && (anmNow->frameNow == 110 || anmNow->frameNow == 115 || anmNow->frameNow == 120)) {
                 burpEff();
             }
-
             if (anmNow->frameNow >= 130) {
                 actProcess = 3;
                 paramCalc();
@@ -608,6 +684,9 @@ unsigned char ccPGuso::main()
         return 0;
     }
 
+
+
+
     sceVu0CopyVector(bodyHit.pos, pos);
     if (bodyHit.CollisionDetection()) {
         sceVu0AddVector(pos, pos, bodyHit.offset);
@@ -622,6 +701,16 @@ unsigned char ccPGuso::main()
         bodyHitFlag = 0;
         bodyHitCnt = 0;
     }
+
+
+
+
+
+
+
+
+
+
 
     if (!evoflag) {
         worldman->SetActiveLayer(5);
@@ -641,7 +730,6 @@ unsigned char ccPGuso::main()
             if (hitAttribute & 0x40000) {
                 sceVu0FVECTOR amb;
                 sceVu0FVECTOR ambs;
-
                 ccDrawEnv::active->GetAmbient(amb);
                 ambs[0] = amb[0];
                 ambs[1] = amb[1];
@@ -655,17 +743,21 @@ unsigned char ccPGuso::main()
             else {
                 anmB->Draw();
             }
+            if (foodMode) {
+                if (chatFlag) {
 
-            if (foodMode && chatFlag) {
-                if (!chatcnt && msgNum >= 3) {
-                    OpenChat(this, pgChatTbl[(msgNum - 3) / 2]);
-                }
+                    if (!chatcnt) {
+                        if (msgNum >= 3) {
+                            OpenChat(this, pgChatTbl[(msgNum - 3) / 2]);
+                        }
+                    }
 
                 if (PC_IsFixedTick()) {
                     chatcnt++;
                 }
-                if (chatcnt > 210) {
-                    chatcnt = 0;
+                    if (chatcnt > 210) {
+                        chatcnt = 0;
+                    }
                 }
             }
             break;
@@ -676,7 +768,6 @@ unsigned char ccPGuso::main()
             if (hitAttribute & 0x40000) {
                 sceVu0FVECTOR amb;
                 sceVu0FVECTOR ambs;
-
                 ccDrawEnv::active->GetAmbient(amb);
                 ambs[0] = amb[0];
                 ambs[1] = amb[1];
@@ -692,19 +783,26 @@ unsigned char ccPGuso::main()
             }
             break;
         }
-
         worldman->SetActiveLayer(0);
     }
 
+
+
+
+
+
     if (evonum == 7 && grow.level == 4) {
+
+
+
         return 0;
     }
-
     return 0;
 }
 
 void ccPGuso::adultMain()
 {
+
     sceVu0CopyVector(bodyHit.pos, pos);
     if (bodyHit.CollisionDetection()) {
         sceVu0AddVector(pos, pos, bodyHit.offset);
@@ -724,6 +822,7 @@ void ccPGuso::adultMain()
     anm->AnimateForward();
     anm->SetMatrix_PosRotZYX(pos, dirc);
     Draw();
+
     worldman->SetActiveLayer(0);
 }
 
@@ -731,22 +830,22 @@ void ccPGuso::adultMain()
 void ccPGuso::move()
 {
     ccDummyPosChunk* dmy;
-    int randpos;
-    int i;
-    float ds;
-    float deg;
-    unsigned short deg0;
-    unsigned short deg1;
+    int randpos, i;
+    float ds, deg;
+    unsigned short deg0, deg1;
     sceVu0FVECTOR tp;
-
     ds = ccGetDist3D(pos, nextPos);
     deg = ccGetDirc(pos, nextPos);
+
+
     deg0 = RAD2DEG(dirc[2]);
     deg1 = RAD2DEG(deg);
+
     deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
     dirc[2] = DEG2RAD(deg0);
     if ((unsigned short)(deg1 - deg0 + 0x1000) < 0x2000) {
         if (ds > 80.0f && posCnt < 121) {
+
             if (bodyHitFlag) {
                 if (bodyHitCnt < 40) {
                     deg -= 0.5f;
@@ -766,6 +865,7 @@ void ccPGuso::move()
         else {
             randpos = rand() & 3;
             if (randpos == 0 || randpos == 3) {
+
                 actNum = 1;
                 actProcess = 0;
                 actCnt = 0;
@@ -779,32 +879,38 @@ void ccPGuso::move()
                 }
             }
 
+
+
+
+
+
+
             dmy = GetMarker(*markPos);
             sceVu0CopyVector(nextPos, dmy->pos);
             posCnt = 0;
         }
     }
 
+
     ccTransPosW2M(tp, pos);
     pos[2] = ccLandHitCheck(tp, 0x20000002);
     hitAttribute = checkHitResultAttlibute();
+
+
     if (posCnt == 120) {
         ds = pos[0] - oldPos[0];
         if (ds > 50.0f || ds < -50.0f) {
             posCnt = 0;
         }
-
         ds = pos[1] - oldPos[1];
         if (ds > 50.0f || ds < -50.0f) {
             posCnt = 0;
         }
-
         ds = pos[2] - oldPos[2];
         if (ds > 50.0f || ds < -50.0f) {
             posCnt = 0;
         }
     }
-
     if (posCnt == 0) {
         sceVu0CopyVector(oldPos, pos);
     }
@@ -814,9 +920,17 @@ void ccPGuso::move()
     }
 }
 
-// Applies a meal: evolve, pick adult form, or name next food
-// Each growth value on target within 7 either way
-inline void ccPGuso::JudgeGrowth(GROWTH_PARAM* gp, short* judge)
+static inline void JudgeGrowthTrait(short difference, short& result)
+{
+    if (difference >= -7 && difference < 8) {
+        result = 1;
+    }
+    else {
+        result = 0;
+    }
+}
+
+void ccPGuso::JudgeGrowth(GROWTH_PARAM* gp, short (&judge)[6])
 {
     short pure;
     short iq;
@@ -830,42 +944,18 @@ inline void ccPGuso::JudgeGrowth(GROWTH_PARAM* gp, short* judge)
     iq = gp->iq - grow.iq;
     pure = gp->pure - grow.pure;
 
-    if (smell >= -7 && smell < 8) {
-        judge[0] = 1;
-    }
-    else {
-        judge[0] = 0;
-    }
+    JudgeGrowthTrait(smell, judge[0]);
 
-    if (crooked >= -7 && crooked < 8) {
-        judge[1] = 1;
-    }
-    else {
-        judge[1] = 0;
-    }
+    JudgeGrowthTrait(crooked, judge[1]);
 
-    if (cruel >= -7 && cruel < 8) {
-        judge[2] = 1;
-    }
-    else {
-        judge[2] = 0;
-    }
+    JudgeGrowthTrait(cruel, judge[2]);
 
-    if (iq >= -7 && iq < 8) {
-        judge[3] = 1;
-    }
-    else {
-        judge[3] = 0;
-    }
+    JudgeGrowthTrait(iq, judge[3]);
 
-    if (pure >= -7 && pure < 8) {
-        judge[4] = 1;
-    }
-    else {
-        judge[4] = 0;
-    }
+    JudgeGrowthTrait(pure, judge[4]);
 }
 
+// Apply the meal and select the next growth stage or food.
 void ccPGuso::paramCalc()
 {
     FOOD_PARAM* fp;
@@ -1049,13 +1139,16 @@ void ccPGuso::evoActChibi2()
         inuID = 0x9B;
         changeAnmPG(4, pgPtr->dmylevel);
         evonum++;
+
         ccVoiceRequest(-2, 0x25);
         break;
     case 1:
         if (anm->frameNow >= 60) {
+
             grow.level = dmylevel;
             changeAnmPG(0, dmylevel);
-            scale[0] = pgScale = 1.5f;
+            pgScale = 1.5f;
+            scale[0] = 1.5f;
             scale[1] = pgScale;
             scale[2] = pgScale;
             *gSaveParam = grow;
@@ -1094,31 +1187,45 @@ void ccPGuso::evoActPon1()
     short deg;
     sceVu0FVECTOR amb;
     sceVu0FVECTOR ambs;
-
     switch (evonum) {
     case 0:
+
         SetBaseParam(ccGetNpcParam(0x9C));
         inuID = 0x9C;
         anmTbl = pgAnmPtr[0];
         changeAnmPG(4, 0);
         evonum++;
+
         transrate[0] = transparency;
         transrate[1] = 0.0f;
         changeAnmPG(4, 2);
         evocnt = 11;
         evoflag = 1;
+
+
         ccVoiceRequest(-3, 0x25);
         break;
     case 1:
         if (anm->frameNow >= 60) {
+
             evonum = 3;
+
             grow.level = dmylevel = 2;
             changeAnmPG(0, dmylevel);
-            scale[0] = pgScale = 1.0f;
+            pgScale = 1.0f;
+            scale[0] = pgScale;
             scale[1] = pgScale;
             scale[2] = pgScale;
             *gSaveParam = grow;
             evocnt = 0;
+
+
+
+
+
+
+
+
             transrate[0] = 0.0f;
             transrate[1] = 1.0f;
         }
@@ -1143,6 +1250,7 @@ void ccPGuso::evoActPon1()
         }
         break;
     case 2:
+
         if (camdist > 220.0f) {
             camdist -= 2.0f;
         }
@@ -1158,7 +1266,6 @@ void ccPGuso::evoActPon1()
         if (camView[2] < 140.0f) {
             camView[2] += 0.5f;
         }
-
         cameraSetView(camView, camID);
         sceVu0CopyVector(camPos, pos1);
         font->SetType(0);
@@ -1171,12 +1278,14 @@ void ccPGuso::evoActPon1()
             evonum++;
             grow.level = dmylevel = 2;
             changeAnmPG(0, dmylevel);
-            scale[0] = pgScale = 1.0f;
+            pgScale = 1.0f;
+            scale[0] = 1.0f;
             scale[1] = pgScale;
             scale[2] = pgScale;
             *gSaveParam = grow;
             evocnt = 0;
         }
+
         break;
     case 3:
         if (PC_IsFixedTick() && evocnt++ > 90) {
@@ -1192,6 +1301,7 @@ void ccPGuso::evoActPon1()
         ccSetDist(&camPos[1], camPosDef[discNum][1], 0.1f);
         ccSetDist(&camPos[2], camPosDef[discNum][2], 0.1f);
         cameraSetPos(camPos, camID);
+
         evoflag = 0;
         growthNum = 0;
         actProcess = 3;
@@ -1199,7 +1309,9 @@ void ccPGuso::evoActPon1()
         break;
     }
 
+
     worldman->SetActiveLayer(5);
+
     anm->AnimateForward();
     anm->SetMatrix_PosRotZYXScale(pos, dirc, scale);
     anm->NoteProcess();
@@ -1212,6 +1324,7 @@ void ccPGuso::evoActPon1()
         break;
     case 1:
         if (hitAttribute & 0x40000) {
+
             ccDrawEnv::active->GetAmbient(amb);
             ambs[0] = amb[0];
             ambs[1] = amb[1];
@@ -1225,7 +1338,6 @@ void ccPGuso::evoActPon1()
                 anmB->localtp = transrate[1];
                 anmB->Draw();
             }
-
             worldman->AwakeDistantLight();
             ccDrawEnv::active->SetAmbient(amb);
         }
@@ -1250,7 +1362,6 @@ void ccPGuso::evoActPon1()
         anmB->Draw();
         break;
     }
-
     worldman->SetActiveLayer(0);
 }
 
@@ -1294,7 +1405,8 @@ void ccPGuso::evoActPon2()
         if (anmNow->frameNow >= 60) {
             grow.level = dmylevel = 3;
             changeAnmPG(0, dmylevel);
-            scale[0] = pgScale = 1.2f;
+            pgScale = 1.2f;
+            scale[0] = pgScale;
             scale[1] = pgScale;
             scale[2] = pgScale;
             *gSaveParam = grow;
@@ -1333,7 +1445,8 @@ void ccPGuso::evoActPon2()
             evonum = 20;
             grow.level = dmylevel = 3;
             changeAnmPG(0, dmylevel);
-            scale[0] = pgScale = 1.2f;
+            pgScale = 1.2f;
+            scale[0] = 1.2f;
             scale[1] = pgScale;
             scale[2] = pgScale;
             *gSaveParam = grow;
@@ -1515,7 +1628,8 @@ void ccPGuso::evoActAdult()
         if (anmNow->frameNow >= 60) {
             grow.level = dmylevel = 4;
             changeAnmPG(0, dmylevel);
-            scale[0] = pgScale = 1.0f;
+            pgScale = 1.0f;
+            scale[0] = pgScale;
             scale[1] = pgScale;
             scale[2] = pgScale;
             evonum++;
@@ -1704,9 +1818,10 @@ void ccPGuso::runAway()
     float deg3;
     unsigned short deg0;
     unsigned short deg1;
-
     ds = ccGetDist3D(pos, nextPos);
     deg = ccGetDirc(pos, nextPos);
+
+
     deg0 = RAD2DEG(dirc[2]);
     deg1 = RAD2DEG(deg);
     deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
@@ -1723,6 +1838,8 @@ void ccPGuso::runAway()
         spdeg = 0x8000;
     }
 
+
+
     hitAttribute = checkHitResultAttlibute();
 }
 
@@ -1731,7 +1848,6 @@ void ccPGuso::pgDead()
     sceVu0FVECTOR p;
     sceVu0FVECTOR s;
     sceVu0FMATRIX m;
-
     sceVu0UnitMatrix(m);
     sceVu0RotMatrixZ(m, m, dirc[2]);
     sceVu0CopyVector(p, pos);
@@ -1753,6 +1869,7 @@ void ccPGuso::adultSetup()
         localID = 0;
         SetBaseParam(ccGetNpcParam(0x91));
         grow.type[0] = 1;
+
         if (gSaveParam->type[0] == 1) {
             exist = 1;
         }
@@ -1761,6 +1878,7 @@ void ccPGuso::adultSetup()
         localID = game->town * 2 - 1;
         SetBaseParam(ccGetNpcParam(localID + 0x91));
         grow.type[1] = 1;
+
         if (gSaveParam->type[1] == 1) {
             exist = 1;
         }
@@ -1769,12 +1887,12 @@ void ccPGuso::adultSetup()
         localID = game->town * 2;
         SetBaseParam(ccGetNpcParam(localID + 0x91));
         grow.type[2] = 1;
+
         if (gSaveParam->type[2] == 1) {
             exist = 1;
         }
         break;
     }
-
     ccsname = ccsTblPG[localID];
     ccscC = ccStream::GetCCSAdrs(ccsname);
     clumpC = new ccClump((ccClumpChunk*)ccscC->GetChunkAdrsF("CMP_trall", 0));
@@ -1782,8 +1900,12 @@ void ccPGuso::adultSetup()
     anmTbl = pgAnmPtrAdult[localID];
     anmC->SetAnm((ccAnmChunk*)ccscC->GetChunkAdrsF(anmTbl[0], 0), 0);
     NoteFunc(anmC) = inuCheckNote;
+
     delFlag = 1;
+
+
     *gSaveParam = grow;
+
     AddInuCount(localID);
 }
 
@@ -1796,6 +1918,8 @@ static int DroppedPlayer()
 // Level 0-1 chick, 2-3 young pig, 4 adult
 void ccPGuso::changeAnmPG(int anmNo, int level)
 {
+
+
     switch (level) {
     case 0:
     case 1:
@@ -1823,10 +1947,12 @@ static void setDog(int id)
     char** markPos;
     GROWTH_PARAM* gp;
     int townNum;
+
     sceVu0FVECTOR deg = { 0.0f, 0.0f, 0.0f, 1.0f };
     int inuID;
-
     ccEntryParamClear(&ep);
+
+
     ep.type = 2;
     ep.id = id;
     ep.area = 0;
@@ -1834,15 +1960,21 @@ static void setDog(int id)
     ep.floor = game->floor;
     ep.block = game->block;
     ep.entRoot = -1;
+
+
     ep.param[0] = 0;
+
     townNum = game->town;
 
     // Unused
     gp = saveData->GetGrowth(townNum);
+
     if (id > 0x99) {
+
         markPos = markPosTbl[(townNum - 1) * 2];
         dmy = (ccDummyPosRotChunk*)GetMarker(markPos[0]);
         sceVu0CopyVector(ep.pos, dmy->pos);
+
         sceVu0CopyVector(ep.dirc, deg);
     }
     else {
@@ -1856,11 +1988,11 @@ static void setDog(int id)
                 markPos += 2;
             }
         }
-
         dmy = (ccDummyPosRotChunk*)GetMarker(*markPos);
         sceVu0CopyVector(ep.pos, dmy->pos);
         sceVu0CopyVector(ep.dirc, dmy->rot);
     }
+
 
     g_entCtrl->entryObject(&ep);
 }
@@ -1871,11 +2003,14 @@ void ccSetChibiGuso()
     GROWTH_PARAM* gp;
     int i;
 
+
     if (game->area) {
         return;
     }
 
     gp = GrowthOf(game->GetTown());
+
+
     if (game->town <= 0) {
         return;
     }
@@ -1923,10 +2058,10 @@ void ccSetChibiGuso()
     }
 
     if (gp->level == 4) {
+
         if (gp->type[0] && gp->type[1] && gp->type[2]) {
             return;
         }
-
         gp->level = 0;
         gp->size = 0;
         gp->smell = 0;
@@ -1935,6 +2070,7 @@ void ccSetChibiGuso()
         gp->iq = 0;
         gp->pure = 0;
     }
+
 
     switch (gp->level) {
     case 0:
@@ -1975,15 +2111,21 @@ static void dogAction(ccChar* p)
 {
     ccPGuso* inu;
 
+
+
     inu = (ccPGuso*)p;
+
     switch (inu->affectType) {
     case 15:
         if (inu->actNum != 8) {
             inu->actNum = 2;
             inu->actProcess = 0;
+
             if (inu->grow.level == 4) {
                 inu->msgNum = 7;
             }
+
+
             else if (inu->grow.size == 0) {
                 inu->msgNum = 2;
             }
@@ -1996,13 +2138,38 @@ static void dogAction(ccChar* p)
         }
         break;
     case 14:
+
         if (inu->actNum != 8) {
             inu->actNum = 0;
+
             inu->actProcess = 0;
             inu->selFood = 0;
+
             if (inu->grow.level == 4) {
                 inu->msgNum = 0;
             }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
             inu->chatFlag = 0;
         }
@@ -2011,12 +2178,26 @@ static void dogAction(ccChar* p)
         if (inu->actNum != 8) {
             inu->actNum = 3;
             inu->actProcess = 0;
+
+
+
+
+
+
+
+
+
+
+
+
             ccChat->CloseChat();
             inu->msgNum = 0;
         }
         break;
     case 11:
+
         if (!inu->camFlag) {
+
             sceVu0CopyVector(inu->camPos, camPosDef[inu->discNum]);
             sceVu0CopyVector(inu->camView, camViewDef[inu->discNum]);
             changeCamera(3);
@@ -2024,15 +2205,28 @@ static void dogAction(ccChar* p)
             cameraSetView(inu->camView, camID);
             inu->camFlag = 1;
             inu->actNum = 4;
+
             SetDiscPos(inu);
         }
         else {
             changeCamera(1);
             inu->camFlag = 0;
+
+
             if (inu->evonum == 7 && inu->grow.level == 4) {
                 inu->deleteCmnd(1);
             }
         }
+
+
+
+
+
+
+
+
+
+
         break;
     case 19:
         if (inu->actNum != 8) {
@@ -2045,7 +2239,6 @@ static void dogAction(ccChar* p)
             ccChat->CloseChat();
             inu->chatcnt = 0;
         }
-        break;
     }
 }
 
@@ -2054,61 +2247,55 @@ static void dogAction2(ccChar* p)
 {
     ccPGuso* inu;
 
+
+
     inu = (ccPGuso*)p;
+
     switch (inu->affectType) {
     case 15:
         switch (inu->inuID) {
         case 0x91: {
             int randMsg0[4] = { 7, 9, 10, 12 };
-
             inu->msgNum = randMsg0[ccRand() & 3];
             break;
         }
         case 0x92: {
             int randMsg2[4] = { 7, 8, 9, 10 };
-
             inu->msgNum = randMsg2[ccRand() & 3];
             break;
         }
         case 0x93: {
             int randMsg3[4] = { 7, 8, 10, 12 };
-
             inu->msgNum = randMsg3[ccRand() & 3];
             break;
         }
         case 0x94: {
             int randMsg4[4] = { 7, 8, 9, 10 };
-
             inu->msgNum = randMsg4[ccRand() & 3];
             break;
         }
         case 0x95: {
             int randMsg5[4] = { 7, 8, 9, 10 };
-
             inu->msgNum = randMsg5[ccRand() & 3];
             break;
         }
         case 0x96: {
             int randMsg6[4] = { 7, 8, 9, 10 };
-
             inu->msgNum = randMsg6[ccRand() & 3];
             break;
         }
         case 0x97: {
             int randMsg7[4] = { 7, 8, 9, 10 };
-
             inu->msgNum = randMsg7[ccRand() & 3];
             break;
         }
         case 0x98: {
             int randMsg8[4] = { 7, 8, 9, 10 };
-
             inu->msgNum = randMsg8[ccRand() & 3];
             break;
         }
         case 0x99: {
             int randMsg9[4] = { 7, 8, 10, 14 };
-
             inu->msgNum = randMsg9[ccRand() & 3];
             break;
         }
@@ -2118,6 +2305,8 @@ static void dogAction2(ccChar* p)
         }
         break;
     case 14:
+
+
         inu->msgNum = 7;
         break;
     case 0:
@@ -2133,64 +2322,59 @@ static void dogActionAdult(ccChar* p)
 {
     ccPGuso* inu;
 
+
+
     inu = (ccPGuso*)p;
+
     switch (inu->affectType) {
     case 15:
         if (inu->actNum != 8) {
             inu->actNum = 2;
             inu->actProcess = 0;
+
             switch (inu->localID) {
             case 0: {
                 int randMsg0[4] = { 7, 9, 10, 12 };
-
                 inu->msgNum = randMsg0[ccRand() & 3];
                 break;
             }
             case 1: {
                 int randMsg2[4] = { 7, 8, 9, 10 };
-
                 inu->msgNum = randMsg2[ccRand() & 3];
                 break;
             }
             case 2: {
                 int randMsg3[4] = { 7, 8, 10, 12 };
-
                 inu->msgNum = randMsg3[ccRand() & 3];
                 break;
             }
             case 3: {
                 int randMsg4[4] = { 7, 8, 9, 10 };
-
                 inu->msgNum = randMsg4[ccRand() & 3];
                 break;
             }
             case 4: {
                 int randMsg5[4] = { 7, 8, 9, 10 };
-
                 inu->msgNum = randMsg5[ccRand() & 3];
                 break;
             }
             case 5: {
                 int randMsg6[4] = { 7, 8, 9, 10 };
-
                 inu->msgNum = randMsg6[ccRand() & 3];
                 break;
             }
             case 6: {
                 int randMsg7[4] = { 7, 8, 9, 10 };
-
                 inu->msgNum = randMsg7[ccRand() & 3];
                 break;
             }
             case 7: {
                 int randMsg8[4] = { 7, 8, 9, 10 };
-
                 inu->msgNum = randMsg8[ccRand() & 3];
                 break;
             }
             case 8: {
                 int randMsg9[4] = { 7, 8, 10, 14 };
-
                 inu->msgNum = randMsg9[ccRand() & 3];
                 break;
             }
@@ -2205,8 +2389,12 @@ static void dogActionAdult(ccChar* p)
             inu->actNum = 0;
             inu->actProcess = 0;
             inu->selFood = 0;
+
+
+
             inu->msgNum = 7;
         }
+
         break;
     case 0:
         if (inu->actNum != 8) {
@@ -2216,6 +2404,7 @@ static void dogActionAdult(ccChar* p)
         break;
     case 11:
         if (!inu->camFlag) {
+
             sceVu0CopyVector(inu->camPos, camPosDef[inu->discNum]);
             sceVu0CopyVector(inu->camView, camViewDef[inu->discNum]);
             changeCamera(3);
@@ -2223,11 +2412,14 @@ static void dogActionAdult(ccChar* p)
             cameraSetView(inu->camView, camID);
             inu->camFlag = 1;
             inu->actNum = 4;
+
             SetDiscPos(inu);
         }
         else {
             changeCamera(1);
             inu->camFlag = 0;
+
+
             if (inu->evonum == 7 && inu->grow.level == 4) {
                 inu->deleteCmnd(1);
             }
@@ -2242,23 +2434,23 @@ static void inuCheckNote(ccAnmNote* note)
     case 1:
     case 2:
         if (note->param < 2) {
+
             pgPtr->effect();
         }
         else {
             ccSeSetParamInu(note->param, pgPtr);
         }
+
         break;
     }
 }
 
 void ccPGuso::burpEff()
 {
-    sceVu0FVECTOR p;
-    sceVu0FVECTOR s;
+    sceVu0FVECTOR p, s;
     sceVu0FVECTOR offset;
     sceVu0FMATRIX m;
     float burpSize;
-
     sceVu0UnitMatrix(m);
     sceVu0RotMatrixZ(m, m, dirc[2]);
     ZERO_VECTOR(offset);
@@ -2284,7 +2476,6 @@ void ccPGuso::burpEff()
         burpSize = 2.5f;
         break;
     }
-
     sceVu0CopyVector(p, pos);
     sceVu0ApplyMatrix(offset, m, offset);
     p[0] += offset[0];
@@ -2304,10 +2495,10 @@ void ccPGuso::evoEff()
     sceVu0FVECTOR s;
     sceVu0FVECTOR offset;
     sceVu0FMATRIX m;
-
     sceVu0UnitMatrix(m);
     sceVu0RotMatrixZ(m, m, dirc[2]);
     ZERO_VECTOR(offset);
+
     switch (grow.level) {
     case 0:
         offset[1] = -100.0f;
@@ -2327,7 +2518,10 @@ void ccPGuso::evoEff()
         break;
     }
 
+
     offset[0] = ccRandF(63.0f, 31.0f) - 32.0f;
+
+
     sceVu0CopyVector(p, pos);
     sceVu0ApplyMatrix(offset, m, offset);
     p[0] += offset[0];
@@ -2349,9 +2543,16 @@ void ccPGuso::effect()
     sceVu0FVECTOR s;
     sceVu0FVECTOR offset;
     sceVu0FMATRIX m;
+    if (!(transparency > 0.05f)) {
+        return;
+    }
+    if (grow.level < 4) {
+        return;
+    }
+    if (evonum == 6) {
 
-    if (transparency > 0.05f && grow.level >= 4 && evonum == 6) {
         speed = 10.0f;
+
         sceVu0UnitMatrix(m);
         sceVu0RotMatrixZ(m, m, dirc[2]);
         ZERO_VECTOR(offset);
@@ -2360,6 +2561,7 @@ void ccPGuso::effect()
         offset[2] = 50.0f;
         sceVu0ApplyMatrix(offset, m, offset);
         op = (ccObj*)clump->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
+
         sceVu0CopyVector(p, pos);
         p[0] += offset[0];
         p[1] += offset[1];
@@ -2369,15 +2571,16 @@ void ccPGuso::effect()
         s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
         sceVu0ApplyMatrix(s, m, s);
         effSmoke(p, s, 3.0f, 10, 1, 0x200, 0x20);
+
         ccSeOn3D(0x35, pos);
     }
 }
 
+#pragma stale_hascall(0, 0, 1)
 void ccPGuso::moveCam()
 {
     switch (grow.level) {
     case 0:
-#pragma stale_hascall(0, 1)
         ccSetDist(camView, pos[0], 0.1f);
         ccSetDist(&camView[1], pos[1], 0.1f);
         ccSetDist(&camView[2], 50.0f + pos[2], 0.1f);
@@ -2393,7 +2596,6 @@ void ccPGuso::moveCam()
         ccSetDist(&camView[2], 80.0f + pos[2], 0.1f);
         break;
     }
-
     cameraSetView(camView, camID);
 }
 
@@ -2402,17 +2604,19 @@ int ccPgAdultCheck(int townNum, int pgType)
 {
     GROWTH_PARAM* gp;
     int result;
-
     result = -1;
+
     if (townNum == 0) {
         return result;
     }
-
     if (pgType > 2) {
         return result;
     }
 
     gp = SaveOf()->GetGrowth(townNum);
+
+
+
     switch (townNum) {
     case 1:
         if (gp->type[pgType]) {

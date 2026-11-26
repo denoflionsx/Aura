@@ -1,15 +1,11 @@
 #ifndef MWUTILS_PS2_H
 #define MWUTILS_PS2_H
 
+#include "ExceptionTables.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-typedef struct ExceptionTableIndex {
-    /* 0x0 */ char* function_address;
-    /* 0x4 */ unsigned int function_size;
-    /* 0x8 */ char* exception_table;
-} ExceptionTableIndex; /* size 0xc */
 
 // The typedef name is ours
 typedef void (*StaticInitializer)(void);
@@ -24,6 +20,13 @@ void __initialize_cpp_rts(StaticInitializer* si_start, StaticInitializer* si_end
 
 void mwInit(void);
 int mwBload(char* pFilePath, void* pAddress);
+#ifdef DEBUG
+#define mwOverlayNotifyToDebugger MWNotifyOverlayLoaded
+void mwOverlayNotifyToDebugger(const void* pAddress);
+#else
+#define mwOverlayNotifyToDebugger(pAddress)
+#endif
+
 int mwLoadOverlay(char* pFilePath, void* pAddress);
 
 #ifdef __cplusplus

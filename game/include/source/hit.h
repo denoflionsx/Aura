@@ -3,7 +3,7 @@
 
 void initHitCheck();
 float ccLandHitCheck(float* pos, unsigned int mask);
-int checkHitResultAttlibute();
+unsigned int checkHitResultAttlibute();
 float ccLandHitCheck2(float* pos, float offsetZ, unsigned int mask);
 
 #endif

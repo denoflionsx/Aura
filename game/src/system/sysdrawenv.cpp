@@ -1,19 +1,6 @@
-#include "eetypes.h"
-#include "libvu0.h"
 #include "system/libcc3d.h"
 #include "system/system.h"
 #include "portability.h"
-
-// Scratchpad work areas
-class S {
-public:
-    /* 0x00 */ sceVu0FVECTOR c1;
-    /* 0x10 */ sceVu0FVECTOR c2;
-    /* 0x20 */ sceVu0FVECTOR c3;
-}; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_S[sizeof(S) == 0x30 ? 1 : -1];
-#endif
 
 class PriorityTblItem {
 public:
@@ -24,6 +11,8 @@ public:
 typedef char check_size_PriorityTblItem[sizeof(PriorityTblItem) == 0x2 ? 1 : -1];
 #endif
 
+// Moving one word keeps the light priority paired with its slot
+// in the normal and color matrices.
 union PriorityTbl {
     /* 0x00 */ unsigned int value;
     /* 0x00 */ PriorityTblItem item;
@@ -59,12 +48,16 @@ ccDrawEnv::ccDrawEnv()
 void ccDrawEnv::Reset()
 {
     SetFog(0.1f, 16777215.0f, 0.0f, 0.0f, 0);
+
+
     SetLightNormal(lightVector, lightVector, lightVector);
     SetLightColor(ccDefLightColor, ccDefBlackColor, ccDefBlackColor, ccDefAmbientColor);
     *(ulong*)&tex1 = 0;
+
     SetMipmapMode(1, 5);
     SetMipmap(0xFF18, 0);
     ResetFogBlend();
+
     localLightGrp = 0;
     shadowPacket = 0;
     sceVu0CopyVector(shadowVector, lightVector);
@@ -83,7 +76,6 @@ void ccDrawEnv::SetMipmap(int k, int l)
     tex1.L = l;
     tex1.K = k;
 }
-
 void ccDrawEnv::SetMipmapMode(int mmag, int mmin)
 {
     tex1.MMAG = mmag;
@@ -97,14 +89,22 @@ void ccDrawEnv::SetLightNormal(float* n1, float* n2, float* n3)
 
 void ccDrawEnv::SetLightColor(float* c1, float* c2, float* c3, float* ambient)
 {
-    S* s;
+    struct S {
+        /* 0x00 */ sceVu0FVECTOR c1;
+        /* 0x10 */ sceVu0FVECTOR c2;
+        /* 0x20 */ sceVu0FVECTOR c3;
+    }; /* size 0x30 */
+#ifndef PC_PORT
+    typedef char check_size_S[sizeof(S) == 0x30 ? 1 : -1];
+#endif
+    S* s = (S*)ccSpadAlloc(sizeof(S));
 
-    s = (S*)ccSpadAlloc(sizeof(S));
     sceVu0CopyVector(s->c1, c1);
     sceVu0CopyVector(s->c2, c2);
     sceVu0CopyVector(s->c3, c3);
     sceVu0LightColorMatrix(lightColor, s->c1, s->c2, s->c3, ambient);
-    ccSys->spadAdrs = (upointer)s;
+
+    ccSys->spadAdrs = reinterpret_cast<upointer>(s);
 }
 
 void ccDrawEnv::SetAmbient(float* ambient)
@@ -117,7 +117,6 @@ void ccDrawEnv::SetAmbient(float* ambient)
 void ccDrawEnv::SetAmbient(unsigned int amb)
 {
     sceVu0FVECTOR ambient;
-
     ccSetColor(ambient, amb, 1.0f);
     SetAmbient(ambient);
 }
@@ -154,10 +153,18 @@ void ccDrawEnv::SetFog(float fogNear, float fogFar, float fogMin, float fogMax, 
     this->fogFar = fogFar;
     nearRate = fogMin;
     farRate = fogMax;
+
     fMin = 2.55f * (100.0f - fogMax);
     fMax = 2.55f * (100.0f - fogMin);
+
+
+
+
+
+
     fogA = (fMin - fMax) / (fogFar - fogNear);
     fogB = fMax - fogNear * (fMin - fMax) / (fogFar - fogNear);
+
     this->fMin = fMin;
     this->fMax = fMax;
     fogColor = color & 0xFFFFFF;
@@ -217,12 +224,7 @@ void ccDrawEnv::SetLightMatrix(sceVu0FMATRIX lightNormal, sceVu0FMATRIX lightCol
     s->lightColorPtr = (float (*)[4][4])lightColor;
     sceVu0UnitMatrix(lightNormal);
 #ifdef __MWERKS__
-    asm {
-        sq zero, 0x00(lightColor)
-        sq zero, 0x10(lightColor)
-        sq zero, 0x20(lightColor)
-        sq zero, 0x30(lightColor)
-    }
+    asm { sq zero, 0x00(lightColor); sq zero, 0x10(lightColor); sq zero, 0x20(lightColor); sq zero, 0x30(lightColor) }
 #else
     *(u_long128*)lightColor[0] = 0;
     *(u_long128*)lightColor[1] = 0;
@@ -235,17 +237,13 @@ void ccDrawEnv::SetLightMatrix(sceVu0FMATRIX lightNormal, sceVu0FMATRIX lightCol
     s->ptbl[1].value = 0x180;
     s->ptbl[2].value = 0x280;
     if (localLightGrp) {
-        light = localLightGrp->begin;
-        while (light) {
+        for (light = localLightGrp->begin; light; light = light->GetNext()) {
             AddLight(s, light, checkPos);
-            light = light->GetNext();
         }
     }
 
-    light = lightGrp.begin;
-    while (light) {
+    for (light = lightGrp.begin; light; light = light->GetNext()) {
         AddLight(s, light, checkPos);
-        light = light->GetNext();
     }
 
     sceVu0NormalLightMatrix(lightNormal, lightNormal[0], lightNormal[1], lightNormal[2]);

@@ -111,10 +111,8 @@ VOICE_DATA evs218Tbl[1] = {
 VOICE_DATA* evVoiceDataVol2M[1] = { 0 };
 
 VOICE_DATA* evVoiceDataVol2S[50] = {
-    evs200Tbl, evs201Tbl, evs202Tbl, evs203Tbl, evs204Tbl, evs205Tbl, evs206Tbl, evs207Tbl, 0, evs209Tbl, evs210Tbl, evs211Tbl, evs212Tbl,
-    evs213Tbl, evs214Tbl, evs215Tbl, evs216Tbl, evs217Tbl, evs218Tbl, 0,         0,         0, 0,         0,         0,         0,
-    0,         0,         0,         0,         0,         0,         0,         0,         0, 0,         0,         0,         0,
-    0,         0,         0,         0,         0,         0,         0,         0,         0, 0,         0,
+    evs200Tbl, evs201Tbl, evs202Tbl, evs203Tbl, evs204Tbl, evs205Tbl, evs206Tbl, evs207Tbl, 0,         evs209Tbl,
+    evs210Tbl, evs211Tbl, evs212Tbl, evs213Tbl, evs214Tbl, evs215Tbl, evs216Tbl, evs217Tbl, evs218Tbl,
 };
 
 VOICE_DATA* evVoiceDataVol2P[1] = { 0 };

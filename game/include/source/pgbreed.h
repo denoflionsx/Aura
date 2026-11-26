@@ -86,7 +86,7 @@ public:
     unsigned char main();
     void adultMain();
     void move();
-    void JudgeGrowth(GROWTH_PARAM* gp, short* judge);
+    void JudgeGrowth(GROWTH_PARAM* gp, short (&judge)[6]);
     void paramCalc();
     void evoAct();
     void evoActChibi2();

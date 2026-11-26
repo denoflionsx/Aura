@@ -2,6 +2,7 @@
 #define NEWLIB_MALLOC_H
 
 #include "string.h"
+#include "newlib_stdlib.h"
 
 // Doug Lea's public-domain malloc 2.6.4
 
@@ -44,8 +45,5 @@ struct malloc_chunk {
             memset((charp), 0, mzsz);                                                                                                                                    \
         }                                                                                                                                                                \
     } while (0)
-
-struct _reent;
-void* _malloc_r(struct _reent* ptr, unsigned int size);
 
 #endif
