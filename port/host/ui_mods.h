@@ -37,6 +37,12 @@ void toggle_layout();
 // The overlay's menu bar: the "UI mods" menu (each mod's on("menu_bar") items). Inside its
 // BeginMainMenuBar.
 void draw_menu();
+// Mods' hotkeys (input.bind): a key pressed (SDL scancode, SDL_Keymod; typing: a text box has the
+// keyboard). True when the Mods window's rebinding took it (nothing else should act on it). While
+// that waits for a key, the game sees no keys. draw_hotkeys: the Mods window's rows for one mod.
+bool hotkey_key(int sc, int mods, bool repeat, bool typing);
+bool hotkey_capturing();
+void draw_hotkeys(const std::string& mod);
 // A UI mod draws the game's open menu itself (menu.replace): the pad and the mouse go to its
 // windows, not to the hidden game menu (input.cpp).
 bool menu_takes_pad();

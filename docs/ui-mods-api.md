@@ -135,6 +135,7 @@ mods/my-hud/
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
 | `"chat"` | `fn(line)` | Online branch: each new chat line, `{ seq, name, text, self }`. |
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
+| `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
 Any other name is an error.
@@ -725,6 +726,33 @@ if ui.is_item_hovered() then ui.tooltip("Presses " .. (input.button("map") or "?
 
 The window holding such buttons must take the mouse, so leave out `no_inputs`. Clicks on it don't
 reach the game.
+
+### Hotkeys
+
+A mod can register keys the player presses for it: its own menus, windows, a meter's reset.
+
+| Function | |
+|---|---|
+| `input.bind(id, name, default_key)` → `key` or `nil, why` | Registers a hotkey (at load is best). `name` is what the Mods window shows; `default_key` is a key name as SDL names it, with `Ctrl+`, `Shift+`, `Alt+` before it if wanted: `"P"`, `"F7"`, `"Ctrl+Shift+K"`, `"Keypad 1"` (an unknown name is an error). Returns the key it got, or nil and why not (`"P is the game's Cross"`). Calling it again with the same id updates the name and default. At most 32 a mod. |
+| `input.hotkey(id)` → `string` | The key it's on now, `""` when none. |
+
+`on("hotkey", function(id) ... end)` runs when the player presses one (not while a text box has the
+keyboard or in layout mode, not on a key's repeat, and with exactly its modifiers). That call is the
+player's action: an `input.press`, `menu.act` or `chat.open` in it counts as a click's.
+
+- **A key that's taken stays unbound:** one the game's controls use (the Controller window), the
+  overlay's own (`` ` ``, F2, Ctrl+F5, Ctrl+F6; Esc, Backspace and Delete; online, its window keys),
+  or another mod's hotkey. The Mods window shows it with what has the key.
+- **The player rebinds them** in the Mods window, under the mod: click the key, press another
+  (Backspace for none, Esc to cancel), or Default for the mod's. Their choice is kept in
+  `ui-settings/hotkeys.txt`, whatever the mod's default says later.
+
+```lua
+input.bind("personal", "SmurfUI Personal menu", "P")
+on("hotkey", function(id)
+  if id == "personal" then show_personal = not show_personal end
+end)
+```
 
 ## Online
 

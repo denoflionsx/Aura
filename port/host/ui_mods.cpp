@@ -49,6 +49,8 @@ extern "C" {
 #include "lualib.h"
 }
 
+#include <SDL3/SDL.h>
+
 namespace fs = std::filesystem;
 
 namespace host::ui_mods {
@@ -155,7 +157,8 @@ bool call(Mod& m, int nargs, long long budget, const std::string& what, const Sc
     m.left = budget;
     m.scopes.clear();
     m.base = 0;
-    m.gesture = false; // (a click lets only the call it happened in act)
+    m.gesture = m.gesture_next; // (a click lets only the call it happened in act; a hotkey, its handler)
+    m.gesture_next = false;
     if (base) {
         m.scopes.push_back(*base);
         m.base = 1;
@@ -286,8 +289,8 @@ int l_on(lua_State* L)
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
-        && std::strcmp(ev, "menu_act") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, settings, menu_bar)", ev);
+        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -325,6 +328,7 @@ void open_api(lua_State* L)
     lua_setfield(L, -2, "world_to_screen");
     lua_pop(L, 1);
     open_input(L);
+    open_hotkeys(L);
     open_menu(L);
     open_chat(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
@@ -599,6 +603,28 @@ void emit(Mod& m, const char* event, int (*push)(lua_State*, const void*) = null
     }
 }
 
+// on("hotkey", fn(id)): each handler's call is the player's action (as a click on the mod's widget).
+void emit_hotkey(Mod& m, const std::string& id)
+{
+    std::vector<int> refs;
+    for (const auto& [ev, ref] : m.handlers) {
+        if (ev == "hotkey") {
+            refs.push_back(ref);
+        }
+    }
+    for (int ref : refs) {
+        lua_rawgeti(m.L, LUA_REGISTRYINDEX, ref);
+        lua_pushstring(m.L, id.c_str());
+        m.gesture_next = true;
+        call(m, 1, load_budget(), "on(\"hotkey\")");
+    }
+}
+
+const std::vector<std::unique_ptr<Mod>>& mods_loaded_impl()
+{
+    return g_mods;
+}
+
 void load_all()
 {
     unload();
@@ -852,6 +878,7 @@ void frame()
     g_test_damage = nullptr;
     std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
     std::vector<MenuActResult> acts = menu_act_new_results(); // (the game's results of menu.act)
+    std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
         for (const MenuActResult& r : acts) {
@@ -861,6 +888,11 @@ void frame()
         }
         for (int i = 0; i < damages; i++) {
             emit(*m, "damage", push_damage, &dmg[i]);
+        }
+        for (const auto& [mod, id] : hotkeys) {
+            if (mod == m->name) {
+                emit_hotkey(*m, id);
+            }
         }
         for (const ChatEvent& c : chat_lines) {
             emit(*m, "chat", [](lua_State* L, const void* p) { push_chat_line(L, *static_cast<const ChatEvent*>(p)); return 1; }, &c);
@@ -936,6 +968,11 @@ std::vector<Status> status()
 }
 
 // ---- self-test ----
+
+const std::vector<std::unique_ptr<Mod>>& mods_loaded()
+{
+    return mods_loaded_impl();
+}
 
 int selftest()
 {
@@ -2078,6 +2115,54 @@ end)
         sources = {};
         request_reload();
         run_frames(1);
+        sources = saved_sources;
+    }
+
+    // Issue #2, request 28: hotkeys.
+    {
+        std::error_code ec;
+        fs::path hdir = fs::temp_directory_path(ec) / "imoq_hotkeys_test";
+        fs::remove_all(hdir, ec);
+        hotkeys_test_dir(hdir.u8string());
+        Source hk1 { "hk1", { { "ui/a.lua", "log('bind', input.bind('menu', 'Personal menu', 'P'))\n"
+                                            "log('bind2', input.bind('ov', 'Overlay', 'F2'))\n"
+                                            "log('bad', pcall(input.bind, 'x', 'X', 'NotAKey'))\n"
+                                            "on('hotkey', function(id) log('pressed', id, input.hotkey(id)) end)\non('frame', function() end)\n" } } };
+        Source hk2 { "hk2", { { "ui/b.lua", "log('bind', input.bind('dup', 'Same key', 'P'))\non('frame', function() end)\n" } } };
+        sources = { hk1, hk2 };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("hk1: bind\tP") && logged("hk2: bind\tnil\tP is hk1's Personal menu"), "input.bind takes a free key; another mod's is a clash");
+        check(logged("hk1: bind2\tnil\tF2 is the overlay's") && logged("hk1: bad\tfalse"), "the overlay's keys aren't taken; an unknown key name is an error");
+        log.clear();
+        hotkey_key(SDL_SCANCODE_P, 0, false, true);  // (typing in a box)
+        hotkey_key(SDL_SCANCODE_P, 0, true, false);  // (a repeat)
+        hotkey_key(SDL_SCANCODE_P, SDL_KMOD_CTRL, false, false); // (Ctrl+P: another key)
+        run_frames(1);
+        check(!logged("hk1: pressed"), "a hotkey doesn't fire while typing, on a key's repeat, or with other modifiers");
+        hotkey_key(SDL_SCANCODE_P, SDL_KMOD_NUM, false, false); // (Num Lock doesn't count)
+        run_frames(1);
+        check(logged("hk1: pressed\tmenu\tP") && count_logged("hk1: pressed") == 1, "on(\"hotkey\") runs once for a press, with the id");
+        hotkeys_test_capture("hk1", "menu");
+        check(hotkey_key(SDL_SCANCODE_LCTRL, SDL_KMOD_CTRL, false, false) && hotkey_capturing(), "rebinding waits past a modifier alone");
+        check(hotkey_key(SDL_SCANCODE_K, SDL_KMOD_CTRL, false, false) && !hotkey_capturing(), "rebinding takes the next key");
+        log.clear();
+        hotkey_key(SDL_SCANCODE_K, SDL_KMOD_CTRL, false, false);
+        run_frames(1);
+        check(logged("hk1: pressed\tmenu\tCtrl+K"), "the hotkey is on its new key");
+        hotkeys_test_dir(hdir.u8string()); // (forgotten in memory: read from the file again)
+        request_reload(); // (the player's choice is kept: loaded again)
+        run_frames(1);
+        log.clear();
+        hotkey_key(SDL_SCANCODE_K, SDL_KMOD_CTRL, false, false);
+        run_frames(1);
+        check(logged("hk1: pressed\tmenu\tCtrl+K"), "a rebinding is kept (ui-settings/hotkeys.txt)");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        hotkeys_test_dir("");
+        fs::remove_all(hdir, ec);
         sources = saved_sources;
     }
 

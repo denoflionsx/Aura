@@ -41,6 +41,8 @@ unsigned long long map_texture();
 unsigned fonts_generation();
 
 void event(const SDL_Event& e);
+// The overlay's own use of a key (SDL scancode, SDL_Keymod), "" when none: UI mods' hotkeys don't take it.
+std::string key_use(int sc, int mods);
 void set_busy(const std::string& title);
 // A screen of the host's own drawn in the overlay's frame while set (the first start's setup
 // screen, port/host/setup_screen.cpp); null: none.

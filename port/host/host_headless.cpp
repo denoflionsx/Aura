@@ -249,6 +249,10 @@ void test_mouse(float, float, bool)
 {
 }
 
+void test_key(const char*, bool)
+{
+}
+
 bool picture_window_rect(float*, float*, float*, float*)
 {
     return false;

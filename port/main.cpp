@@ -1061,6 +1061,7 @@ int main(int argc, char** argv)
         uint8_t sticks = 0; // bits: rs up/down/left/right, ls up/down/left/right
         int pointer = 0; // 1: the mouse moves to (px, py) over the picture, 2: clicks there, 3: right-clicks, 4/5: wheel up/down
         float px = 0.0f, py = 0.0f;
+        std::string key; // key=NAME: a key (as SDL names it), down now and up two frames on (host::test_key)
     };
     std::vector<ScriptPress> script;
     if (const char* in = std::getenv("IMOQ_INPUT")) {
@@ -1107,6 +1108,9 @@ int main(int argc, char** argv)
                 if (name == "release") { // (the left button up: ends a drag that click= began)
                     sp.pointer = 6;
                 }
+                if (name.rfind("key=", 0) == 0) { // (key=P, key=F7: the keyboard, through SDL's events as the player's)
+                    sp.key = name.substr(4);
+                }
                 if (name.rfind("uiclick=", 0) == 0 && std::sscanf(name.c_str() + 8, "%f/%f", &sp.px, &sp.py) == 2) {
                     sp.pointer = 7; // (uiclick=x/y: a click of the window's mouse there, for UI mods' windows; fractions of the picture)
                 }
@@ -1150,6 +1154,9 @@ int main(int argc, char** argv)
                     axis(pad.rx, 2, 3);
                     axis(pad.ly, 4, 5);
                     axis(pad.lx, 6, 7);
+                }
+                if (!sp.key.empty() && (clock == sp.frame || clock == sp.frame + 2)) {
+                    host::test_key(sp.key.c_str(), clock == sp.frame);
                 }
                 if (sp.pointer == 7) { // (uiclick: the window's mouse, for the overlay's ImGui: down now, up two frames on)
                     if (clock == sp.frame) {

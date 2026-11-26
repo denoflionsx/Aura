@@ -48,6 +48,14 @@ struct Layout {
     float scale = 1; // the player's scale for it (the wheel in layout mode: ui.layout_scale)
 };
 
+// A hotkey a mod registered (input.bind: ui_mods_hotkeys.cpp): sc 0 when it has no key (cleared,
+// or the key it wanted is taken: clash says by what).
+struct Hotkey {
+    std::string id, name, deflt;
+    int sc = 0, mods = 0;
+    std::string clash;
+};
+
 struct Mod {
     std::string name;
     int files = 0;
@@ -69,7 +77,11 @@ struct Mod {
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
+    std::vector<Hotkey> hotkeys;                        // input.bind's
+    bool gesture_next = false;                          // the next call is the player's action (a hotkey)
 };
+
+const std::vector<std::unique_ptr<Mod>>& mods_loaded();
 
 Mod& mod_of(lua_State* L);
 void say(const Mod& m, const std::string& line); // a line in the log, with the mod's name
@@ -150,6 +162,13 @@ bool hotbar_slot_usable(int s); // input.use_hotbar (ui_mods_game.cpp)
 bool hotbar_has(int kind, int id); // input.set_hotbar: Kite has it (the fill window lists it)
 void hotbar_put(int s, int kind, int id);
 #endif
+
+// Hotkeys (ui_mods_hotkeys.cpp): input.bind and input.hotkey; the presses since the last call, as
+// (mod, id).
+void open_hotkeys(lua_State* L);
+std::vector<std::pair<std::string, std::string>> hotkeys_pressed();
+void hotkeys_test_dir(const std::string& dir);
+void hotkeys_test_capture(const std::string& mod, const std::string& id); // (the Mods window's rebinding, begun)
 
 // Settings and layouts (ui_mods_settings.cpp): the settings table, loaded; saved when changed.
 void settings_open_api(Mod& m);

@@ -629,6 +629,7 @@ void draw_mods()
             ui_mods::reset_layout(st.mod);
         }
         ImGui::PopID();
+        ui_mods::draw_hotkeys(st.mod); // (its hotkeys: click one to give it another key)
         if (!st.error.empty()) {
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "%s", st.error.c_str());
@@ -938,10 +939,24 @@ void shutdown()
     g_ready = false;
 }
 
+std::string key_use(int sc, int mods)
+{
+    bool ctrl = (mods & SDL_KMOD_CTRL) != 0;
+    if (sc == SDL_SCANCODE_GRAVE) return "menu (`)";
+    if (sc == SDL_SCANCODE_F2 && !ctrl) return "Graphics & Display (F2)";
+    if (sc == SDL_SCANCODE_F5 && ctrl) return "Load again (Ctrl+F5)";
+    if (sc == SDL_SCANCODE_F6 && ctrl) return "Move windows (Ctrl+F6)";
+    return "";
+}
+
 void event(const SDL_Event& e)
 {
     if (!g_ready) return;
     if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) g_dpi_dirty = true;
+#ifdef IMOQ_UI_MODS
+    // Mods' hotkeys (input.bind), and the Mods window's rebinding of one (it takes the key).
+    if (e.type == SDL_EVENT_KEY_DOWN && ui_mods::hotkey_key(e.key.scancode, e.key.mod, e.key.repeat, ImGui::GetIO().WantTextInput)) return;
+#endif
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing() && !ImGui::GetIO().WantTextInput) {
         if (e.key.scancode == SDL_SCANCODE_GRAVE) g_menu_visible = !g_menu_visible;
         else if (e.key.scancode == SDL_SCANCODE_F2) g_graphics_visible = !g_graphics_visible;

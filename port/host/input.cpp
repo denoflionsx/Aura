@@ -749,7 +749,24 @@ void event(const SDL_Event& e)
 
 bool capturing()
 {
+#ifdef IMOQ_UI_MODS
+    if (ui_mods::hotkey_capturing()) {
+        return true; // (the Mods window waits for a mod hotkey's key: the game sees none either)
+    }
+#endif
     return g_capture >= 0;
+}
+
+std::string key_use(int scancode)
+{
+    for (int c = 0; c < C_COUNT; c++) {
+        for (const Source& s : g_bind.src[c]) {
+            if (s.kind == Source::KEY && s.index == scancode) {
+                return kControls[c].label;
+            }
+        }
+    }
+    return "";
 }
 
 void update()

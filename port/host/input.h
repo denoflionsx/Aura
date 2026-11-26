@@ -7,6 +7,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <string>
+
 namespace host::input {
 
 void init();
@@ -23,5 +25,8 @@ void draw_window(bool* open);
 
 // True while the window waits for a key or button: the game sees nothing pressed.
 bool capturing();
+
+// The control a key is bound to (its label, "Cross"), or "" when none (UI mods' hotkeys).
+std::string key_use(int scancode);
 
 } // namespace host::input

@@ -616,6 +616,21 @@ bool picture_window_rect(float* x, float* y, float* w, float* h)
     return true;
 }
 
+void test_key(const char* name, bool down)
+{
+    SDL_Scancode sc = SDL_GetScancodeFromName(name);
+    if (sc == SDL_SCANCODE_UNKNOWN) {
+        return;
+    }
+    SDL_Event e {};
+    e.key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    e.key.windowID = SDL_GetWindowID(g_window);
+    e.key.scancode = sc;
+    e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+    e.key.down = down;
+    SDL_PushEvent(&e);
+}
+
 void test_mouse(float x, float y, bool down)
 {
     float rx = 0, ry = 0, rw = 0, rh = 0;
