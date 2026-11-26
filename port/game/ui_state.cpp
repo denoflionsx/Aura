@@ -18,6 +18,8 @@
 #include "source/skilltbl.h"
 #include "source/enemy.h"
 #include "source/boss.h"
+
+ccChar* PC_SortRoot(); // below: the sorted target list, or null while out of date
 #include "source/calc.h"
 #include "source/dtmenu.h"
 #include "source/menu.h"
@@ -201,7 +203,7 @@ void fill_gate(imoq_ui_state* s)
 int PC_UiToolTargets(ccChar** out, int max)
 {
     int n = 0;
-    for (ccChar* c = cmndSortRoot; c && n < max; c = c->GetCmndSort()) {
+    for (ccChar* c = PC_SortRoot(); c && n < max; c = c->GetCmndSort()) {
         if (c->base && c->cmndDist <= 7000.0f && (c->base->type & 0x28000)) {
             sceVu0FVECTOR pos;
             sceVu0CopyVector(pos, c->pos);
@@ -230,6 +232,60 @@ const char* PC_UiOcarinaRefusal()
 
 namespace {
 
+bool listed(ccChar* c, ccChar* root)
+{
+    for (ccChar* t = root; t; t = t->GetCmndLink()) {
+        if (t == c) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+// The game's sorted target list (cmndSortRoot), or null while it is out of date. The game control
+// thread rebuilds it each game update from the party, enemy and object lists (gamectrl.cpp
+// ccSortCmnd); a character deleted after that leaves those lists (ccDeleteCmnd, in ~ccChar) but
+// stays in the sorted chain, freed, until the next rebuild. The game reads the chain only right
+// after the rebuild; the port's readers (the UI mods' snapshot at every buffer swap, between game
+// updates with the dynamic timestep) go through this, which checks each entry is still in one of
+// those lists, comparing pointers only, before following it (issue #5: a Fortune Wire's disarmed
+// Risky Treasure, then GetType on the freed box).
+ccChar* PC_SortRoot()
+{
+    for (ccChar* c = cmndSortRoot; c; c = c->GetCmndSort()) {
+        if (!listed(c, cmndPcRoot) && !listed(c, cmndEneRoot) && !listed(c, cmndObjRoot)) {
+            return 0;
+        }
+    }
+    return cmndSortRoot;
+}
+
+namespace {
+
+// The skill menu's "something to use it on" (useitem.cpp ccCheckSkillUseful), which walks the
+// sorted target list: on a frame where that list is out of date (PC_SortRoot), each skill keeps
+// its last answer.
+unsigned g_list_pass = ~0u;
+bool g_list_ok;
+unsigned char g_skill_useful[304];
+
+bool skill_useful(int sid)
+{
+    if (sid <= 0 || sid >= 304) {
+        return false;
+    }
+    if (g_list_pass != g_cond_pass) {
+        g_list_pass = g_cond_pass;
+        g_list_ok = !cmndSortRoot || PC_SortRoot();
+    }
+    if (g_list_ok) {
+        g_skill_useful[sid] = ccCheckSkillUseful(sid) ? 1 : 0;
+    }
+    return g_skill_useful[sid] != 0;
+}
+
 // Whether the item menu would let Kite use this item now (menu.cpp ItemMenu's greying:
 // ccCheckItemUseful, not in a town but for books, and a target for the ones that need one: the
 // Fortune Wire a treasure in reach, the Sprite Ocarina a dungeon).
@@ -248,7 +304,7 @@ bool item_usable(int ca, int id)
     }
     if (u == 1 && !(ca == 10 && id >= 18)) {
         ccItemParam* ip = ccGetItemParam((ca << 16) | (id & 0xFFFF));
-        return ip && ip->skillID > 0 && ip->skillID < 304 && ccCheckSkillUseful(ip->skillID);
+        return ip && skill_useful(ip->skillID);
     }
     return true;
 }
@@ -280,7 +336,7 @@ void fill_party_menu(imoq_ui_char* o, ccChar* c, int id, bool kite)
         short sid = saveData->skillList[id][k];
         o->skills[k] = sid;
         // The skill menu's greying (menu.cpp SkillMenuDisp): not in a town, the SP, a target to use it on.
-        if (kite && sid > 0 && sid < 304 && game->area && skillTbl[sid].cost <= c->GetSP() && ccCheckSkillUseful(sid)) {
+        if (kite && sid > 0 && sid < 304 && game->area && skillTbl[sid].cost <= c->GetSP() && skill_useful(sid)) {
             o->skills_usable |= 1u << k;
         }
     }

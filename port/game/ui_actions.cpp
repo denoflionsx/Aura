@@ -44,6 +44,7 @@ int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 #endif
 
 int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
+ccChar* PC_SortRoot();                        // ui_state.cpp: the sorted target list, or null while out of date
 const char* PC_UiOcarinaRefusal(); // ui_state.cpp
 int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
@@ -94,7 +95,7 @@ ccChar* character(unsigned key)
     if (ccChar* c = member(key, &slot)) {
         return c;
     }
-    for (ccChar* c = cmndSortRoot; c; c = c->cmndSort) {
+    for (ccChar* c = PC_SortRoot(); c; c = c->cmndSort) {
         if (imoq_ui_key(c) == key) {
             return c;
         }
