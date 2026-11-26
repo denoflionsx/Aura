@@ -32,7 +32,8 @@ static char* saveSysMsgNOCARD1 = "memory card (8MB) (for\0PlayStation%E2) is not
 static char* saveSysMsgNOCARD2 = "memory card (8MB) (for\0PlayStation%E2) is not inserted\0in MEMORY CARD slot 2.\0\0";
 static char* saveSysMsgTYPE = "This is not a memory card (8MB)\0(for PlayStation%E2).\0\0\0";
 static char* saveSysMsgMEMFULL = "There is not enough space on\0this memory card (8MB) (for\0PlayStation%E2).\0\0";
-static char* saveSysMsgMEMFULL2 = "To save this game, at least\0""685KB is needed.\0\0\0";
+static char* saveSysMsgMEMFULL2 = "To save this game, at least\0"
+                                  "685KB is needed.\0\0\0";
 static char* saveSysMsgNOFORMAT = "This memory card (8MB) (for\0PlayStation%E2) is not formatted.\0\0\0";
 static char* saveSysMsgNOFORMAT2 = "Format this memory card (8MB)\0(for PlayStation%E2)?\0\0\0";
 static char* saveSysMsgSLOTSEL = "Select MEMORY CARD slot. \0\0\0\0";
@@ -57,7 +58,8 @@ static char* saveSysMsgMKDIR1 = "Creating save data.\0Do not remove memory card\
 static char* saveSysMsgMKDIR2 = "Creating save data.\0Do not remove memory card\0(8MB) (for PlayStation%E2)\0in MEMORY CARD slot 2.\0";
 static char* saveSysMsgMKDIREND = "Save data created.\0\0\0\0";
 static char* saveSysMsgMKDIRERR = "Data creation failed.\0\0\0\0";
-static char* saveSysMsgClrDataOVERWRITE_10 = "Data about to be overwritten is\0#R.hack//INFECTION Clear Data#W.\0This is required to transfer data\0to the next volume.\0";
+static char* saveSysMsgClrDataOVERWRITE_10 =
+    "Data about to be overwritten is\0#R.hack//INFECTION Clear Data#W.\0This is required to transfer data\0to the next volume.\0";
 static char* saveSysMsgClrDataOVERWRITE_11 = "Saving will result in loss of\0#R.hack//INFECTION Clear Data#W.\0Overwrite data?\0\0";
 static char* saveSysMsgClrDataOVERWRITE_20 = "Data about to be overwritten is\0#R.hack//MUTATION Clear Data#W.\0This is required to transfer data\0to the next volume.\0";
 static char* saveSysMsgClrDataOVERWRITE_21 = "Saving will result in loss of\0#R.hack//MUTATION Clear Data#W.\0Overwrite data?\0\0";
@@ -80,26 +82,75 @@ static char* saveSysMsgNODIR_30_LD = "There is no .hack//OUTBREAK\0saved data.\0
 static char* saveSysMsgNODIR_40_LD = "There is no .hack//QUARANTINE\0saved data.\0\0\0";
 static char* saveSysMsgDATA_BRK = "Data is corrupted.\0\0\0\0";
 static char* saveSysMsgNOCARD_Boot = "memory card (8MB) (for PlayStation%E2) is not\0inserted. At least 685KB is needed to\0save this game.\0Start the game anyway?\0";
-static char* saveSysMsgMEMFULL_Boot = "There is not enough space in this memory card\0(8MB) (for PlayStation%E2). At least 685KB\0is needed to save this game.\0Start the game anyway?\0";
+static char* saveSysMsgMEMFULL_Boot =
+    "There is not enough space in this memory card\0(8MB) (for PlayStation%E2). At least 685KB\0is needed to save this game.\0Start the game anyway?\0";
 
 // Indexed by message number
 static char* saveSysMsg[64] = {
-    0, 0, 0, 0,
-    0, saveSysMsgNOCARD1, saveSysMsgNOCARD2, saveSysMsgTYPE,
-    saveSysMsgMEMFULL, saveSysMsgMEMFULL2, saveSysMsgNOFORMAT, saveSysMsgNOFORMAT2,
-    saveSysMsgNODIR, saveSysMsgSLOTSEL, 0, 0,
-    saveSysMsgLOADSEL, saveSysMsgLOAD, saveSysMsgLOAD, saveSysMsgLOADING1,
-    saveSysMsgLOADING2, saveSysMsgLOADING1, saveSysMsgLOADING2, saveSysMsgLOADEND,
-    saveSysMsgLOADERR, saveSysMsgSAVESEL, saveSysMsgSAVE1, saveSysMsgSAVE2,
-    saveSysMsgSAVEEND, saveSysMsgSAVEERR, saveSysMsgNEWWRITE, saveSysMsgOVERWRITE,
-    saveSysMsgFORMAT1, saveSysMsgFORMAT2, saveSysMsgFORMATEND, saveSysMsgFORMATERR,
-    saveSysMsgMKDIR1, saveSysMsgMKDIR2, saveSysMsgMKDIREND, saveSysMsgMKDIRERR,
-    saveSysMsgNOCARD_Boot, saveSysMsgMEMFULL_Boot, saveSysMsgClrDataOVERWRITE_10, saveSysMsgClrDataOVERWRITE_11,
-    saveSysMsgClrDataOVERWRITE_20, saveSysMsgClrDataOVERWRITE_21, saveSysMsgClrDataOVERWRITE_30, saveSysMsgClrDataOVERWRITE_31,
-    saveSysMsgClrDataOVERWRITE_40, saveSysMsgClrDataOVERWRITE_41, saveSysMsgNODIR_10, saveSysMsgNODIR_11,
-    saveSysMsgNODIR_20, saveSysMsgNODIR_21, saveSysMsgNODIR_30, saveSysMsgNODIR_31,
-    saveSysMsgNODIR_40, saveSysMsgNODIR_41, saveSysMsgNOFORMAT, saveSysMsgNODIR_10_LD,
-    saveSysMsgNODIR_20_LD, saveSysMsgNODIR_30_LD, saveSysMsgNODIR_40_LD, saveSysMsgDATA_BRK,
+    0,
+    0,
+    0,
+    0,
+    0,
+    saveSysMsgNOCARD1,
+    saveSysMsgNOCARD2,
+    saveSysMsgTYPE,
+    saveSysMsgMEMFULL,
+    saveSysMsgMEMFULL2,
+    saveSysMsgNOFORMAT,
+    saveSysMsgNOFORMAT2,
+    saveSysMsgNODIR,
+    saveSysMsgSLOTSEL,
+    0,
+    0,
+    saveSysMsgLOADSEL,
+    saveSysMsgLOAD,
+    saveSysMsgLOAD,
+    saveSysMsgLOADING1,
+    saveSysMsgLOADING2,
+    saveSysMsgLOADING1,
+    saveSysMsgLOADING2,
+    saveSysMsgLOADEND,
+    saveSysMsgLOADERR,
+    saveSysMsgSAVESEL,
+    saveSysMsgSAVE1,
+    saveSysMsgSAVE2,
+    saveSysMsgSAVEEND,
+    saveSysMsgSAVEERR,
+    saveSysMsgNEWWRITE,
+    saveSysMsgOVERWRITE,
+    saveSysMsgFORMAT1,
+    saveSysMsgFORMAT2,
+    saveSysMsgFORMATEND,
+    saveSysMsgFORMATERR,
+    saveSysMsgMKDIR1,
+    saveSysMsgMKDIR2,
+    saveSysMsgMKDIREND,
+    saveSysMsgMKDIRERR,
+    saveSysMsgNOCARD_Boot,
+    saveSysMsgMEMFULL_Boot,
+    saveSysMsgClrDataOVERWRITE_10,
+    saveSysMsgClrDataOVERWRITE_11,
+    saveSysMsgClrDataOVERWRITE_20,
+    saveSysMsgClrDataOVERWRITE_21,
+    saveSysMsgClrDataOVERWRITE_30,
+    saveSysMsgClrDataOVERWRITE_31,
+    saveSysMsgClrDataOVERWRITE_40,
+    saveSysMsgClrDataOVERWRITE_41,
+    saveSysMsgNODIR_10,
+    saveSysMsgNODIR_11,
+    saveSysMsgNODIR_20,
+    saveSysMsgNODIR_21,
+    saveSysMsgNODIR_30,
+    saveSysMsgNODIR_31,
+    saveSysMsgNODIR_40,
+    saveSysMsgNODIR_41,
+    saveSysMsgNOFORMAT,
+    saveSysMsgNODIR_10_LD,
+    saveSysMsgNODIR_20_LD,
+    saveSysMsgNODIR_30_LD,
+    saveSysMsgNODIR_40_LD,
+    saveSysMsgDATA_BRK,
 };
 
 ccSaveSys* saveSys;
@@ -1040,11 +1091,11 @@ ccSaveData* saveData;
 // as the struct; each ccSpcParam's base starts with two pointers and ends with one (4 bytes each
 // in the file), and the rest of it matches.
 namespace {
-const int kFileSpcParam = 0x7488;           // spcParam[18], 0xDC each in the file
+const int kFileSpcParam = 0x7488; // spcParam[18], 0xDC each in the file
 const int kFileSpcSize = 0xDC;
-const int kFileBaseSize = 0x24;             // ccCharBaseParam in the file
+const int kFileBaseSize = 0x24; // ccCharBaseParam in the file
 const int kFileTail = kFileSpcParam + 18 * kFileSpcSize; // playTime onwards
-const int kBaseScalars = 0x24 - 0x08 - 4;   // type .. width, between the pointers
+const int kBaseScalars = 0x24 - 0x08 - 4; // type .. width, between the pointers
 typedef char check_head[__builtin_offsetof(ccSaveData, spcParam) == kFileSpcParam ? 1 : -1];
 typedef char check_tail[sizeof(ccSaveData) - __builtin_offsetof(ccSaveData, playTime) == PC_SAVE_FILE_SIZE - kFileTail ? 1 : -1];
 typedef char check_scalars[__builtin_offsetof(ccCharBaseParam, msg) - __builtin_offsetof(ccCharBaseParam, type) == kBaseScalars ? 1 : -1];
@@ -2331,7 +2382,7 @@ void ccDelSkill(short* sl, int n)
 // Category, item ID
 static short addItemCategoryTbl[15][2] = {
     { 10, 24 }, { 13, 3 }, { 11, 72 }, { 12, 34 }, { 14, 22 }, { 0, 82 }, { 1, 77 }, { 2, 97 },
-    { 3, 75 }, { 4, 74 }, { 5, 76 }, { 6, 69 }, { 7, 68 }, { 8, 67 }, { 9, 68 },
+    { 3, 75 },  { 4, 74 }, { 5, 76 },  { 6, 69 },  { 7, 68 },  { 8, 67 }, { 9, 68 },
 };
 
 void ccSaveData::AddItem(int pid, int ca, int iid, int n)

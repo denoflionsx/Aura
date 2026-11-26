@@ -218,7 +218,9 @@ void ccOpening_Control::MOVEcount()
     switch (m_MainAct) {
     case 14:
     case 3:
-        if (PC_IsFixedTick()) m_DemoCount++;
+        if (PC_IsFixedTick()) {
+            m_DemoCount++;
+        }
         break;
     }
 

@@ -752,16 +752,10 @@ void ROOTTOWN03::DrawMap()
             }
             else {
                 if (i == 3) {
-                    map[1]->SetPos(
-                        6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f),
-                        6.0f + (14.0f + (mapY + RT03ICONPOS[i].y - cy - addy - 59.0f))
-                    );
+                    map[1]->SetPos(6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f), 6.0f + (14.0f + (mapY + RT03ICONPOS[i].y - cy - addy - 59.0f)));
                 }
                 else {
-                    map[1]->SetPos(
-                        6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f),
-                        14.0f + (mapY + RT03ICONPOS[i].y - cy - addy - 59.0f)
-                    );
+                    map[1]->SetPos(6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f), 14.0f + (mapY + RT03ICONPOS[i].y - cy - addy - 59.0f));
                 }
 
                 RT03ICONPOS[i].tmpx2 = (int)(6.0f + (15.0f + (mapX + RT03ICONPOS[i].x) - 54.0f));

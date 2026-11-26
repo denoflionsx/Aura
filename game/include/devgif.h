@@ -24,14 +24,14 @@
 extern "C" {
 #endif
 
-typedef struct{
-  u_long128 tag;
-  u_int stat;
-  u_int count;
-  u_int p3count;
-  u_int p3tag;
-  u_int pad;
-}sceDevGifCnd;
+typedef struct {
+    u_long128 tag;
+    u_int stat;
+    u_int count;
+    u_int p3count;
+    u_int p3tag;
+    u_int pad;
+} sceDevGifCnd;
 
 void sceDevGifReset(void);
 
@@ -47,9 +47,9 @@ int sceDevGifPutP3msk(int enable);
 
 int sceDevGifGetP3msk(void);
 
-int sceDevGifGetCnd(sceDevGifCnd *);
+int sceDevGifGetCnd(sceDevGifCnd*);
 
-int sceDevGifPutFifo(u_long128 *addr, int n);
+int sceDevGifPutFifo(u_long128* addr, int n);
 
 #ifdef __cplusplus
 }

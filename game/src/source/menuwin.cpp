@@ -127,35 +127,35 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
         }
 
         if (PC_IsFixedTick()) {
-        if (i == cursolIndex) {
-            if (cursolAlpha[i] < 48) {
-                cursolAlpha[i] = 96;
+            if (i == cursolIndex) {
+                if (cursolAlpha[i] < 48) {
+                    cursolAlpha[i] = 96;
+                }
+                else {
+                    int ca = (32 - cursolAlpha[i]) / 16;
+
+                    ca /= 3 - ccSys->GetFrameRate();
+                    if (ca >= 0) {
+                        ca = -1;
+                    }
+
+                    cursolAlpha[i] += ca;
+                }
             }
             else {
-                int ca = (32 - cursolAlpha[i]) / 16;
+                int ca = cursolAlpha[i] / 8;
 
                 ca /= 3 - ccSys->GetFrameRate();
-                if (ca >= 0) {
-                    ca = -1;
+                if (ca < 4) {
+                    ca = 4;
                 }
 
-                cursolAlpha[i] += ca;
+                cursolAlpha[i] -= ca;
+                if (cursolAlpha[i] < 8) {
+                    cursolAlpha[i] = 0;
+                    continue;
+                }
             }
-        }
-        else {
-            int ca = cursolAlpha[i] / 8;
-
-            ca /= 3 - ccSys->GetFrameRate();
-            if (ca < 4) {
-                ca = 4;
-            }
-
-            cursolAlpha[i] -= ca;
-            if (cursolAlpha[i] < 8) {
-                cursolAlpha[i] = 0;
-                continue;
-            }
-        }
         }
 
         // The bar is no stronger than its window; between ticks that limit is for drawing only (the window's fade
@@ -1051,27 +1051,27 @@ void ccMenuWindow::DispPageCursol(int f)
 {
     SetType(1);
     if (PC_IsFixedTick()) {
-    pageCursolAlpha += pageCursolAlphaCnt;
-    if (pageCursolAlpha <= 0) {
-        if (ccSys->GetFrameRate() == 2) {
-            pageCursolAlphaCnt = 16;
-        }
-        else {
-            pageCursolAlphaCnt = 8;
-        }
+        pageCursolAlpha += pageCursolAlphaCnt;
+        if (pageCursolAlpha <= 0) {
+            if (ccSys->GetFrameRate() == 2) {
+                pageCursolAlphaCnt = 16;
+            }
+            else {
+                pageCursolAlphaCnt = 8;
+            }
 
-        pageCursolAlpha = 0;
-    }
-    else if (pageCursolAlpha >= 128) {
-        if (ccSys->GetFrameRate() == 2) {
-            pageCursolAlphaCnt = -8;
+            pageCursolAlpha = 0;
         }
-        else {
-            pageCursolAlphaCnt = -4;
-        }
+        else if (pageCursolAlpha >= 128) {
+            if (ccSys->GetFrameRate() == 2) {
+                pageCursolAlphaCnt = -8;
+            }
+            else {
+                pageCursolAlphaCnt = -4;
+            }
 
-        pageCursolAlpha = 128;
-    }
+            pageCursolAlpha = 128;
+        }
     }
 
     if (!f) {

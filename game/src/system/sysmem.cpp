@@ -22,8 +22,8 @@ ccHeapFreeList2 ccHeapFree::freeTbl[257];
 // (0x20) still holds a ccHeapFree.
 #define PC_HEAP_HEADER ((unsigned int)sizeof(ccHeap))
 extern "C" unsigned int imoq_ee_ram_size(void); // port/ps2/game_hooks.h
-int PC_HeapChecking();                          // port/game/heap_debug.cpp: IMOQ_HEAP_CHECK
-void PC_HeapBadFree(void* adrs);                // ... a free of what isn't a block
+int PC_HeapChecking(); // port/game/heap_debug.cpp: IMOQ_HEAP_CHECK
+void PC_HeapBadFree(void* adrs); // ... a free of what isn't a block
 void PC_HeapFill(void* adrs, unsigned int size); // ... IMOQ_HEAP_FILL: a new block's bytes
 #endif
 
@@ -40,7 +40,8 @@ void ccHeap::InitFirst()
 
 #ifdef PC_PORT
     // The rest of EE RAM, whatever its size (the PS2's 32 MiB, or the port's larger: memory.h).
-    heap_size = static_cast<s32>(imoq_ee_ram_size()) - 0x2000 - (static_cast<s32>(reinterpret_cast<upointer>(_end) + (reinterpret_cast<upointer>(_stack_size) + 0x1000)) + 0x1000);
+    heap_size = static_cast<s32>(imoq_ee_ram_size()) - 0x2000
+        - (static_cast<s32>(reinterpret_cast<upointer>(_end) + (reinterpret_cast<upointer>(_stack_size) + 0x1000)) + 0x1000);
 #else
     heap_size = 0x1ffe000 - (static_cast<s32>(reinterpret_cast<upointer>(_end) + (reinterpret_cast<upointer>(_stack_size) + 0x1000)) + 0x1000);
 #endif

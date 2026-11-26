@@ -3903,52 +3903,52 @@ ccBossEffIceBreak::~ccBossEffIceBreak()
 void ccBossEffIceBreak::Draw()
 {
     if (PC_IsFixedTick()) {
-    switch (m_proccess) {
-    case 0:
+        switch (m_proccess) {
+        case 0:
 
 #pragma stale_hascall(0, 0, 1, 0, 1)
-        scFadeDef->EntryFlash(60, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
-        m_count = 0;
-        m_proccess++;
-        break;
-    case 1:
-        m_transparency = 1.0f;
-        if (m_count++ == 60) {
-            m_gp->ParticleKill();
-            m_gp = 0;
-            m_proccess++;
+            scFadeDef->EntryFlash(60, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
             m_count = 0;
-        }
-        break;
-    case 2:
-        if (m_count++ >= 60) {
-            sceVu0FVECTOR tpos;
-            sceVu0FVECTOR r;
-            sceVu0FVECTOR dirc;
-            int i;
-
-            sceVu0CopyVector(tpos, m_tPos);
             m_proccess++;
+            break;
+        case 1:
+            m_transparency = 1.0f;
+            if (m_count++ == 60) {
+                m_gp->ParticleKill();
+                m_gp = 0;
+                m_proccess++;
+                m_count = 0;
+            }
+            break;
+        case 2:
+            if (m_count++ >= 60) {
+                sceVu0FVECTOR tpos;
+                sceVu0FVECTOR r;
+                sceVu0FVECTOR dirc;
+                int i;
+
+                sceVu0CopyVector(tpos, m_tPos);
+                m_proccess++;
 
 #pragma stale_hascall(0, 0, 1, 0, 1)
-            scFadeDef->EntryFlash(30, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
-            tpos[2] += 100.0f;
-            ZeroVector(dirc);
-            r[0] = 0.0f;
-            r[1] = 1.5707964f;
-            r[2] = -3.1415927f;
-            r[3] = -1.5707964f;
-            for (i = 0; i < 4; i++) {
-                dirc[2] = r[i];
-                effIceRock(tpos, dirc, 50.0f, 0.2f, 10);
-                effIceRock(tpos, dirc, 25.0f, 1.0f, 5);
-                effIceRock(tpos, dirc, 10.0f, 5.0f, 1);
-            }
+                scFadeDef->EntryFlash(30, 0x80E0FFFF, 0.0f, 0.0f, 512.0f, 384.0f);
+                tpos[2] += 100.0f;
+                ZeroVector(dirc);
+                r[0] = 0.0f;
+                r[1] = 1.5707964f;
+                r[2] = -3.1415927f;
+                r[3] = -1.5707964f;
+                for (i = 0; i < 4; i++) {
+                    dirc[2] = r[i];
+                    effIceRock(tpos, dirc, 50.0f, 0.2f, 10);
+                    effIceRock(tpos, dirc, 25.0f, 1.0f, 5);
+                    effIceRock(tpos, dirc, 10.0f, 5.0f, 1);
+                }
 
-            m_bEnabled = 0;
+                m_bEnabled = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     switch (m_proccess) {

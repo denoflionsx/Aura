@@ -209,7 +209,7 @@ void STATICMODEL::Draw()
     sceVu0UnitMatrix(s->local_world);
     sceVu0TransMatrix(s->local_world, s->local_world, pos);
     s->param.modifier = 0;
-    s->param.local_world = (float(*)[4][4])s->local_world;
+    s->param.local_world = (float (*)[4][4])s->local_world;
     s->param.layer = ccLayer::active;
     s->param.view = s->param.layer->view;
     s->param.env = ccDrawEnv::active;
@@ -237,7 +237,7 @@ void STATICMODEL::DrawWithOutFog()
         sceVu0UnitMatrix(s->local_world);
         sceVu0TransMatrix(s->local_world, s->local_world, pos);
         s->param.modifier = 0;
-        s->param.local_world = (float(*)[4][4])s->local_world;
+        s->param.local_world = (float (*)[4][4])s->local_world;
         s->param.layer = ccLayer::active;
         s->param.view = s->param.layer->view;
         s->param.env = ccDrawEnv::active;

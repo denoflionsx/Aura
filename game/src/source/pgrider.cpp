@@ -473,8 +473,9 @@ void ccPucciguso::Main()
 
     Draw();
     DrawPG();
-    if (PC_IsFixedTick())
+    if (PC_IsFixedTick()) {
         cycle++;
+    }
 }
 
 int ccPucciguso::ControlMove()

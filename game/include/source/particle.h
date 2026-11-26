@@ -110,8 +110,13 @@ public:
     float pcAgeFrac; // gAge's sub-tick remainder
 #endif
 
-    ccParticleGenerator(ccParticleGeneratorParam* gen, ccParticleForceFieldParam* ff0, ccParticleForceFieldParam* ff1, ccParticleForceFieldParam* ff2,
-                        ccParticleForceFieldParam* ff3);
+    ccParticleGenerator(
+        ccParticleGeneratorParam* gen,
+        ccParticleForceFieldParam* ff0,
+        ccParticleForceFieldParam* ff1,
+        ccParticleForceFieldParam* ff2,
+        ccParticleForceFieldParam* ff3
+    );
     void ParticleKill();
     ~ccParticleGenerator();
     void Main();

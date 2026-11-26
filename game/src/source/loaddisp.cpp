@@ -258,23 +258,23 @@ void ccLoadDisp::fieldSetup()
 void ccLoadDisp::allDisp(int sw)
 {
     if (PC_IsFixedTick()) {
-    switch (sw) {
-    case 0:
-        alpha += 8;
-        if (alpha > 128) {
+        switch (sw) {
+        case 0:
+            alpha += 8;
+            if (alpha > 128) {
+                alpha = 128;
+            }
+            break;
+        case 1:
             alpha = 128;
+            break;
+        case 2:
+            ld->alpha -= 8;
+            if (ld->alpha < 0) {
+                ld->alpha = 0;
+            }
+            break;
         }
-        break;
-    case 1:
-        alpha = 128;
-        break;
-    case 2:
-        ld->alpha -= 8;
-        if (ld->alpha < 0) {
-            ld->alpha = 0;
-        }
-        break;
-    }
     }
 
     switch (loadType) {

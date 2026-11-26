@@ -50,47 +50,28 @@ inline void SetMapFrame(ccLayer* l)
 }
 
 STATIC_MODEL_INFO RT_MODELTABLE02[20] = {
-    { 1, "MDL_floor_01", 2, "DMY_floor_01pos", 100000.0f },
-    { 1, "MDL_floor_02", 2, "DMY_floor_02pos", 100000.0f },
-    { 1, "MDL_floor_03", 2, "DMY_floor_03pos", 100000.0f },
-    { 1, "MDL_floor_04", 2, "DMY_floor_04pos", 100000.0f },
-    { 1, "MDL_floor_05", 2, "DMY_floor_05pos", 100000.0f },
-    { 2, "MDL_obj_01", 2, "DMY_floor_01pos", 100000.0f },
-    { 2, "MDL_obj_02", 2, "DMY_floor_02pos", 100000.0f },
-    { 2, "MDL_obj_03", 2, "DMY_floor_03pos", 100000.0f },
-    { 2, "MDL_obj_04", 2, "DMY_floor_04pos", 100000.0f },
-    { 2, "MDL_obj_05", 2, "DMY_floor_05pos", 100000.0f },
-    { 2, "MDL_sr2wep1", 2, "DMY_sr2wep1pos", 100000.0f },
-    { 2, "MDL_sr2mag1", 2, "DMY_sr2mag1pos", 100000.0f },
-    { 2, "MDL_sr2fai1", 2, "DMY_sr2fai1pos", 100000.0f },
-    { 2, "MDL_sr2ite1", 2, "DMY_sr2ite1pos", 100000.0f },
-    { 2, "MDL_sr2sav1", 2, "DMY_sr2sav1pos", 100000.0f },
-    { 3, "MDL_obj2_01", 2, "DMY_floor_01pos", 100000.0f },
-    { 3, "MDL_obj2_02", 2, "DMY_floor_02pos", 100000.0f },
-    { 3, "MDL_obj2_03", 2, "DMY_floor_03pos", 100000.0f },
-    { 3, "MDL_obj2_04", 2, "DMY_floor_04pos", 100000.0f },
-    { 3, "MDL_obj2_05", 2, "DMY_floor_05pos", 100000.0f },
+    { 1, "MDL_floor_01", 2, "DMY_floor_01pos", 100000.0f }, { 1, "MDL_floor_02", 2, "DMY_floor_02pos", 100000.0f },
+    { 1, "MDL_floor_03", 2, "DMY_floor_03pos", 100000.0f }, { 1, "MDL_floor_04", 2, "DMY_floor_04pos", 100000.0f },
+    { 1, "MDL_floor_05", 2, "DMY_floor_05pos", 100000.0f }, { 2, "MDL_obj_01", 2, "DMY_floor_01pos", 100000.0f },
+    { 2, "MDL_obj_02", 2, "DMY_floor_02pos", 100000.0f },   { 2, "MDL_obj_03", 2, "DMY_floor_03pos", 100000.0f },
+    { 2, "MDL_obj_04", 2, "DMY_floor_04pos", 100000.0f },   { 2, "MDL_obj_05", 2, "DMY_floor_05pos", 100000.0f },
+    { 2, "MDL_sr2wep1", 2, "DMY_sr2wep1pos", 100000.0f },   { 2, "MDL_sr2mag1", 2, "DMY_sr2mag1pos", 100000.0f },
+    { 2, "MDL_sr2fai1", 2, "DMY_sr2fai1pos", 100000.0f },   { 2, "MDL_sr2ite1", 2, "DMY_sr2ite1pos", 100000.0f },
+    { 2, "MDL_sr2sav1", 2, "DMY_sr2sav1pos", 100000.0f },   { 3, "MDL_obj2_01", 2, "DMY_floor_01pos", 100000.0f },
+    { 3, "MDL_obj2_02", 2, "DMY_floor_02pos", 100000.0f },  { 3, "MDL_obj2_03", 2, "DMY_floor_03pos", 100000.0f },
+    { 3, "MDL_obj2_04", 2, "DMY_floor_04pos", 100000.0f },  { 3, "MDL_obj2_05", 2, "DMY_floor_05pos", 100000.0f },
 };
 
 STATIC_OBJ_INFO RT_OBJTABLE02[9] = {
-    { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_1pos", 100000.0f },
-    { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_2pos", 100000.0f },
-    { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_3pos", 100000.0f },
-    { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_4pos", 100000.0f },
-    { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_1pos", 100000.0f },
-    { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_2pos", 100000.0f },
-    { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_3pos", 100000.0f },
-    { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_4pos", 100000.0f },
+    { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_1pos", 100000.0f }, { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_2pos", 100000.0f },
+    { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_3pos", 100000.0f }, { 2, 0, "ANM_sr2win1a", 2, "DMY_sr2win1_4pos", 100000.0f },
+    { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_1pos", 100000.0f }, { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_2pos", 100000.0f },
+    { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_3pos", 100000.0f }, { 2, 0, "ANM_sr2win2a", 2, "DMY_sr2win2_4pos", 100000.0f },
     { 3, "CMP_sr2bal1", "ANM_sr2bal1a", 0, 0, 100000.0f },
 };
 
 LIGHT_INFO town02Light[6] = {
-    { 0, "LGT_sr2lig1" },
-    { 1, "LGT_sr2omn01" },
-    { 1, "LGT_sr2omn02" },
-    { 1, "LGT_sr2omn03" },
-    { 1, "LGT_sr2omn04" },
-    { 1, "LGT_sr2omn05" },
+    { 0, "LGT_sr2lig1" }, { 1, "LGT_sr2omn01" }, { 1, "LGT_sr2omn02" }, { 1, "LGT_sr2omn03" }, { 1, "LGT_sr2omn04" }, { 1, "LGT_sr2omn05" },
 };
 
 ROOTTOWN02::ROOTTOWN02()
@@ -355,12 +336,8 @@ void ROOTTOWN02::DrawBG()
 }
 
 ICONPOS RT02ICONPOS[6] = {
-    { 65, 58, 231, 120, -1, -1, -1, -1, 128 },
-    { 110, 84, 231, 96, -1, -1, -1, -1, 128 },
-    { 116, 167, 231, 48, -1, -1, -1, -1, 128 },
-    { 84, 155, 231, 24, -1, -1, -1, -1, 128 },
-    { 16, 120, 231, 72, -1, -1, -1, -1, 128 },
-    { 46, 108, 231, 0, -1, -1, -1, -1, 128 },
+    { 65, 58, 231, 120, -1, -1, -1, -1, 128 }, { 110, 84, 231, 96, -1, -1, -1, -1, 128 }, { 116, 167, 231, 48, -1, -1, -1, -1, 128 },
+    { 84, 155, 231, 24, -1, -1, -1, -1, 128 }, { 16, 120, 231, 72, -1, -1, -1, -1, 128 }, { 46, 108, 231, 0, -1, -1, -1, -1, 128 },
 };
 
 void ROOTTOWN02::DrawObj()

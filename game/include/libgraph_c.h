@@ -234,34 +234,19 @@ int sceGsSetDefLoadImage(sceGsLoadImage* lp, short dbp, short dbw, short dpsm, s
 int sceGsSyncV(int mode);
 int (*sceGsSyncVCallback(int (*func)(int)))(int);
 int sceGsSwapDBuff(sceGsDBuff* db, int id);
-int sceGsSetDefClear(
-    sceGsClear* cp,
-    short ztest,
-    short x,
-    short y,
-    short w,
-    short h,
-    unsigned char r,
-    unsigned char g,
-    unsigned char b,
-    unsigned char a,
-    unsigned int z
-);
+int sceGsSetDefClear(sceGsClear* cp, short ztest, short x, short y, short w, short h, unsigned char r, unsigned char g, unsigned char b, unsigned char a, unsigned int z);
 void sceGsSetHalfOffset(sceGsDrawEnv1* draw, short centerx, short centery, short halfoff);
 
-#define SCE_GS_SET_FRAME(fbp, fbw, psm, fbmask) \
-    ((u_long)(fbp) | ((u_long)(fbw) << 16) | ((u_long)(psm) << 24) | ((u_long)(fbmask) << 32))
-#define SCE_GS_SET_SCISSOR(scax0, scax1, scay0, scay1) \
-    ((u_long)(scax0) | ((u_long)(scax1) << 16) | ((u_long)(scay0) << 32) | ((u_long)(scay1) << 48))
-#define SCE_GS_SET_TEST(ate, atst, aref, afail, date, datm, zte, ztst) \
-    ((u_long)(ate) | ((u_long)(atst) << 1) | ((u_long)(aref) << 4) | ((u_long)(afail) << 12) | ((u_long)(date) << 14) | ((u_long)(datm) << 15) \
-     | ((u_long)(zte) << 16) | ((u_long)(ztst) << 17))
+#define SCE_GS_SET_FRAME(fbp, fbw, psm, fbmask) ((u_long)(fbp) | ((u_long)(fbw) << 16) | ((u_long)(psm) << 24) | ((u_long)(fbmask) << 32))
+#define SCE_GS_SET_SCISSOR(scax0, scax1, scay0, scay1) ((u_long)(scax0) | ((u_long)(scax1) << 16) | ((u_long)(scay0) << 32) | ((u_long)(scay1) << 48))
+#define SCE_GS_SET_TEST(ate, atst, aref, afail, date, datm, zte, ztst)                                                                                                   \
+    ((u_long)(ate) | ((u_long)(atst) << 1) | ((u_long)(aref) << 4) | ((u_long)(afail) << 12) | ((u_long)(date) << 14) | ((u_long)(datm) << 15) | ((u_long)(zte) << 16)   \
+     | ((u_long)(ztst) << 17))
 #define SCE_GS_SET_ZBUF(zbp, psm, zmsk) ((u_long)(zbp) | ((u_long)(psm) << 24) | ((u_long)(zmsk) << 32))
 
-#define SCE_GS_SET_BITBLTBUF(sbp, sbw, spsm, dbp, dbw, dpsm) \
+#define SCE_GS_SET_BITBLTBUF(sbp, sbw, spsm, dbp, dbw, dpsm)                                                                                                             \
     ((u_long)(sbp) | ((u_long)(sbw) << 16) | ((u_long)(spsm) << 24) | ((u_long)(dbp) << 32) | ((u_long)(dbw) << 48) | ((u_long)(dpsm) << 56))
-#define SCE_GS_SET_TRXPOS(ssax, ssay, dsax, dsay, dir) \
-    ((u_long)(ssax) | ((u_long)(ssay) << 16) | ((u_long)(dsax) << 32) | ((u_long)(dsay) << 48) | ((u_long)(dir) << 59))
+#define SCE_GS_SET_TRXPOS(ssax, ssay, dsax, dsay, dir) ((u_long)(ssax) | ((u_long)(ssay) << 16) | ((u_long)(dsax) << 32) | ((u_long)(dsay) << 48) | ((u_long)(dir) << 59))
 #define SCE_GS_SET_TRXREG(rrw, rrh) ((u_long)(rrw) | ((u_long)(rrh) << 32))
 
 #define SCE_GS_SET_RGBAQ(r, g, b, a, q) ((u_long)(r) | ((u_long)(g) << 8) | ((u_long)(b) << 16) | ((u_long)(a) << 24) | ((u_long)(q) << 32))

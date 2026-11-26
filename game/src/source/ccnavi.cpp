@@ -672,7 +672,7 @@ unsigned char* ccNavi::SetRouteMainLineLink(unsigned char* rt, unsigned char* li
         if (!j) {
             CC_HALT()
         }
-next_line:
+    next_line:
         k = j & 0xFF;
         j >>= 8;
         dd = CheckDistMainLine(k, start, goal);

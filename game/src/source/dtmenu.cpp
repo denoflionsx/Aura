@@ -29,23 +29,23 @@
 static PcHitItems<16> pc_dt_rows;
 static PcHitItems<3> pc_dt_bars;
 static PcHitItems<2> pc_dt_outputs; // (the sound page's two output choices)
-#define PC_DT_ROW(k, call) \
-    do { \
-        pc_dt_rows.Begin(); \
-        call; \
-        pc_dt_rows.End(k); \
+#define PC_DT_ROW(k, call)                                                                                                                                               \
+    do {                                                                                                                                                                 \
+        pc_dt_rows.Begin();                                                                                                                                              \
+        call;                                                                                                                                                            \
+        pc_dt_rows.End(k);                                                                                                                                               \
     } while (0)
-#define PC_DT_BAR(k, call) \
-    do { \
-        pc_dt_bars.Begin(); \
-        call; \
-        pc_dt_bars.End(k); \
+#define PC_DT_BAR(k, call)                                                                                                                                               \
+    do {                                                                                                                                                                 \
+        pc_dt_bars.Begin();                                                                                                                                              \
+        call;                                                                                                                                                            \
+        pc_dt_bars.End(k);                                                                                                                                               \
     } while (0)
-#define PC_DT_OUT(k, call) \
-    do { \
-        pc_dt_outputs.Begin(); \
-        call; \
-        pc_dt_outputs.End(k); \
+#define PC_DT_OUT(k, call)                                                                                                                                               \
+    do {                                                                                                                                                                 \
+        pc_dt_outputs.Begin();                                                                                                                                           \
+        call;                                                                                                                                                            \
+        pc_dt_outputs.End(k);                                                                                                                                            \
     } while (0)
 #else
 #define PC_DT_OUT(k, call) call
@@ -259,28 +259,28 @@ void ccDtMenu::Disp()
 
     font = menuFont;
     if (PC_IsFixedTick()) {
-    switch (menuStatus) {
-    case 0:
-        alpha = 0;
-        break;
-    case 1:
-        alpha += 12;
-        if (alpha >= 128) {
-            alpha = 128;
-            menuStatus = 2;
-        }
-        break;
-    case 2:
-        alpha = 128;
-        break;
-    case 3:
-        alpha -= 14;
-        if (alpha <= 0) {
+        switch (menuStatus) {
+        case 0:
             alpha = 0;
-            menuStatus = 0;
+            break;
+        case 1:
+            alpha += 12;
+            if (alpha >= 128) {
+                alpha = 128;
+                menuStatus = 2;
+            }
+            break;
+        case 2:
+            alpha = 128;
+            break;
+        case 3:
+            alpha -= 14;
+            if (alpha <= 0) {
+                alpha = 0;
+                menuStatus = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     menuWindow->SetAlpha(alpha);

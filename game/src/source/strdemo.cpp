@@ -2326,33 +2326,33 @@ static void Func_str0580(ccTscb* tscb)
 
     while (!tscb->param[1] && (ccs->state & 0x40)) {
         for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
-        switch (f) {
-        case 1500:
-        case 1575:
-        case 1630:
-        case 1664:
-        case 1682:
-        case 1694:
-        case 1706:
-        case 1718:
-        case 1730:
-        case 1741:
-            bs->Enable(1.0f, 0.0f, 0x4C808080);
-            bs->oy = 0.16f;
-            break;
-        case 1565:
-        case 1592:
-        case 1640:
-        case 1670:
-        case 1685:
-        case 1697:
-        case 1709:
-        case 1721:
-        case 1733:
-        case 1744:
-            bs->flag = 2;
-            break;
-        }
+            switch (f) {
+            case 1500:
+            case 1575:
+            case 1630:
+            case 1664:
+            case 1682:
+            case 1694:
+            case 1706:
+            case 1718:
+            case 1730:
+            case 1741:
+                bs->Enable(1.0f, 0.0f, 0x4C808080);
+                bs->oy = 0.16f;
+                break;
+            case 1565:
+            case 1592:
+            case 1640:
+            case 1670:
+            case 1685:
+            case 1697:
+            case 1709:
+            case 1721:
+            case 1733:
+            case 1744:
+                bs->flag = 2;
+                break;
+            }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -2488,19 +2488,19 @@ static void Func_str0581(ccTscb* tscb)
     while (tscb->param[1] == 0 && (ccs->state & 0x40)) {
         ccs->drawEnv->SetFog(str0581Fog[0], str0581Fog[1], 0);
         for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
-        switch (f) {
-        case 1050:
+            switch (f) {
+            case 1050:
 #pragma stale_hascall(0, 1)
-            bs->Enable(1.005f, 0.0f, 0x58808080);
-            break;
-        case 1155:
-            bs->flag = 0;
-            bs->execTime = 0;
-            bs->fadeTime = 0;
-            break;
-        case 2:
-            break;
-        }
+                bs->Enable(1.005f, 0.0f, 0x58808080);
+                break;
+            case 1155:
+                bs->flag = 0;
+                bs->execTime = 0;
+                bs->fadeTime = 0;
+                break;
+            case 2:
+                break;
+            }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {

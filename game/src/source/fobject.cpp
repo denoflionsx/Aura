@@ -58,7 +58,7 @@ inline void SetFade2(ccCoord* c, float l)
 inline void SetDrawParam(ccDrawModelParam* p, float (*lw)[4], float t)
 {
     p->modifier = 0;
-    p->local_world = (float(*)[4][4])lw;
+    p->local_world = (float (*)[4][4])lw;
     p->layer = ccLayer::active;
     p->view = p->layer->view;
     p->env = ccDrawEnv::active;
@@ -248,7 +248,7 @@ void FOBJECT2::Draw()
             sceVu0UnitMatrix(s->local_world);
             sceVu0TransMatrix(s->local_world, s->local_world, pos);
             s->param.modifier = 0;
-            s->param.local_world = (float(*)[4][4])s->local_world;
+            s->param.local_world = (float (*)[4][4])s->local_world;
             s->param.layer = ccLayer::active;
             s->param.view = s->param.layer->view;
             s->param.env = ccDrawEnv::active;

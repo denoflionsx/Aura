@@ -103,17 +103,23 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
         float hud_dx = 0.0f, hud_dy = 0.0f, hud_s = 1.0f;
         int hud_anchor = 0;
         if (PC_HudViewLayout(this, &hud_dx, &hud_dy, &hud_s, &hud_anchor)) {
-            float right = (hud_anchor && wide != 1.0f)
-                ? (sw / 2.0f + (x + w - sw / 2.0f) / wide)
-                : (x + w);
+            float right = (hud_anchor && wide != 1.0f) ? (sw / 2.0f + (x + w - sw / 2.0f) / wide) : (x + w);
             w *= hud_s;
             h *= hud_s;
             x = right - w + hud_dx * sw;
             y += hud_dy * sh;
-            if (x < 0.0f) x = 0.0f;
-            if (y < 0.0f) y = 0.0f;
-            if (x + w > sw) x = sw - w;
-            if (y + h > sh) y = sh - h;
+            if (x < 0.0f) {
+                x = 0.0f;
+            }
+            if (y < 0.0f) {
+                y = 0.0f;
+            }
+            if (x + w > sw) {
+                x = sw - w;
+            }
+            if (y + h > sh) {
+                y = sh - h;
+            }
         }
     }
 #endif
@@ -132,9 +138,9 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
 
 inline void SetLayerScreen(ccView* v)
 {
-    float(*s)[4][4];
+    float (*s)[4][4];
 
-    s = (float(*)[4][4])ccSys->spadAdrs;
+    s = (float (*)[4][4])ccSys->spadAdrs;
     ccSys->spadAdrs += 0x80;
     sceVu0UnitMatrix(s[0]);
     if (v->frot != 0.0f) {
@@ -158,10 +164,8 @@ inline void SetLayerScreen(ccView* v)
             // Map local (0..w, 0..h) directly onto the final clamped scissor rect [SCAX0..SCAX1+1, SCAY0..SCAY1+1].
             s[1][0][0] *= wide * hud;
             s[1][1][1] *= hud;
-            s[1][3][0] = ((4096.0f - sw + (float)v->scissor.SCAX0 * 2.0f) * 16.0f + 1.0f) / 2.0f
-                + 16.0f * v->fcx * sw * wide * hud / 512.0f;
-            s[1][3][1] = ((4096.0f - sh + (float)v->scissor.SCAY0 * 2.0f) * 16.0f + 1.0f) / 2.0f
-                + 16.0f * v->fcy * sh * hud / 384.0f;
+            s[1][3][0] = ((4096.0f - sw + (float)v->scissor.SCAX0 * 2.0f) * 16.0f + 1.0f) / 2.0f + 16.0f * v->fcx * sw * wide * hud / 512.0f;
+            s[1][3][1] = ((4096.0f - sh + (float)v->scissor.SCAY0 * 2.0f) * 16.0f + 1.0f) / 2.0f + 16.0f * v->fcy * sh * hud / 384.0f;
         }
         else if (wide != 1.0f) {
             float left = (float)v->scissor.SCAX0;
@@ -221,10 +225,10 @@ void ccView::SetView(const ccCam& cam, sceVu0FMATRIX mat)
 
     s = (S*)ccSpadAlloc(sizeof(S));
     if (mat) {
-        sceVu0MulMatrix(s->m0, mat, (float(*)[4])cam.matrix);
+        sceVu0MulMatrix(s->m0, mat, (float (*)[4])cam.matrix);
     }
     else {
-        sceVu0CopyMatrix(s->m0, (float(*)[4])cam.matrix);
+        sceVu0CopyMatrix(s->m0, (float (*)[4])cam.matrix);
     }
 
     sceVu0CopyMatrix(world_view, s->m0);

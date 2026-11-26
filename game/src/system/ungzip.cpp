@@ -235,7 +235,8 @@ int ccUngzip::GetMethod(int)
     magic[1] = (char)get_byte();
 
     // Retail quirk: magic[1] is compared with OLD_GZIP_MAGIC[0]
-    if ((magic[0] == ((char*)GZIP_MAGIC)[0] && magic[1] == ((char*)GZIP_MAGIC)[1]) || (magic[0] == ((char*)OLD_GZIP_MAGIC)[0] && magic[1] == ((char*)OLD_GZIP_MAGIC)[0])) {
+    if ((magic[0] == ((char*)GZIP_MAGIC)[0] && magic[1] == ((char*)GZIP_MAGIC)[1])
+        || (magic[0] == ((char*)OLD_GZIP_MAGIC)[0] && magic[1] == ((char*)OLD_GZIP_MAGIC)[0])) {
         method = get_byte();
         if (method != DEFLATED) {
             exit_code = 1;

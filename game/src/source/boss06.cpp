@@ -144,8 +144,31 @@ inline void OpenDrainMenu(ccMenuCtrl* m, int n)
 }
 
 static char* BOSS06AnmTbl[25] = {
-    "ANM_ex61nut0", "ANM_ex61dmg0", "ANM_ex61dmg1", "ANM_ex61atc0", "ANM_ex61atc1", "ANM_ex61mag0", 0, 0, 0, 0, 0, 0, "ANM_ex6xnut0",
-    "ANM_ex6xatc0", "ANM_ex6xdea0", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    "ANM_ex61nut0",
+    "ANM_ex61dmg0",
+    "ANM_ex61dmg1",
+    "ANM_ex61atc0",
+    "ANM_ex61atc1",
+    "ANM_ex61mag0",
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    "ANM_ex6xnut0",
+    "ANM_ex6xatc0",
+    "ANM_ex6xdea0",
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
 };
 
 static int boss06NormalActTbl[18] = { 2, 90, 4, 1, 3, 2, 60, 10, -1, 4, 1, 2, 120, 18, 2, 120, 14, -1 };

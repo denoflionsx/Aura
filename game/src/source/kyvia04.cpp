@@ -199,12 +199,34 @@ kyviaCore* ccBossKyvia04::CORE_THIS;
 ccBossKyvia04* ccBossKyvia04::KYVIATHIS;
 
 static char* Kyvia04AnmTbl[24] = {
-    "ANM_ex04nut0", "ANM_ex04dmg0", "ANM_ex04dmg0", "ANM_ex04nut0", "ANM_ex04nut0", "ANM_ex04nut0", 0, 0, 0, 0, 0, 0,
-    "ANM_ex04nut0", 0, "ANM_ex04atc0", 0, 0, 0, 0, 0, "ANM_ex04nut0", "ANM_ex04nut0", "ANM_ex04nut0", "ANM_ex04nut0",
+    "ANM_ex04nut0", "ANM_ex04dmg0", "ANM_ex04dmg0", "ANM_ex04nut0", "ANM_ex04nut0", "ANM_ex04nut0", 0, 0, 0, 0, 0, 0, "ANM_ex04nut0", 0, "ANM_ex04atc0", 0, 0, 0, 0, 0,
+    "ANM_ex04nut0", "ANM_ex04nut0", "ANM_ex04nut0", "ANM_ex04nut0",
 };
 static char* Kyvia04AnmTbl_EX[24] = {
-    "ANM_ex04nut1", "ANM_ex04dmg0", "ANM_ex04dmg0", "ANM_ex04atc0", "ANM_ex04atc0", "ANM_ex04atc0", 0, "ANM_ex04act0", 0, 0, 0, 0,
-    "ANM_ex04nut0", 0, "ANM_ex04atc0", 0, 0, 0, 0, 0, "ANM_ex04atc0", "ANM_ex04atc0", "ANM_ex04atc0", "ANM_ex04atc0",
+    "ANM_ex04nut1",
+    "ANM_ex04dmg0",
+    "ANM_ex04dmg0",
+    "ANM_ex04atc0",
+    "ANM_ex04atc0",
+    "ANM_ex04atc0",
+    0,
+    "ANM_ex04act0",
+    0,
+    0,
+    0,
+    0,
+    "ANM_ex04nut0",
+    0,
+    "ANM_ex04atc0",
+    0,
+    0,
+    0,
+    0,
+    0,
+    "ANM_ex04atc0",
+    "ANM_ex04atc0",
+    "ANM_ex04atc0",
+    "ANM_ex04atc0",
 };
 
 static void ccThKyvia04Delete(void* bs)

@@ -102,36 +102,15 @@ static char pgSizeParam[4][4] = {
     { 7, 15, 25, 40 },
 };
 FOOD_PARAM foodTbl[16] = {
-    { 2, 0, 0, 0, 0, 0 },
-    { 1, 0, 4, -4, -2, -1 },
-    { 1, 4, 3, -3, 0, 1 },
-    { 1, 1, 5, -2, -1, 2 },
-    { 1, 3, 1, -1, 1, 0 },
-    { 1, 2, 2, 0, 2, 4 },
-    { 1, -1, 0, 1, 3, 5 },
-    { 1, -2, -1, 2, 0, 3 },
-    { 1, -3, -2, 3, 5, 0 },
-    { 1, -4, -3, 0, -3, -3 },
-    { 1, 5, 0, 4, -4, -4 },
-    { 1, 0, -4, 5, 4, -2 },
-    { 2, -3, -1, 3, 2, 1 },
-    { 2, -1, -3, 1, 2, 3 },
-    { 2, 3, 1, 0, -1, -3 },
-    { 2, 1, 3, 0, -3, -1 },
+    { 2, 0, 0, 0, 0, 0 },   { 1, 0, 4, -4, -2, -1 }, { 1, 4, 3, -3, 0, 1 },  { 1, 1, 5, -2, -1, 2 },   { 1, 3, 1, -1, 1, 0 },  { 1, 2, 2, 0, 2, 4 },
+    { 1, -1, 0, 1, 3, 5 },  { 1, -2, -1, 2, 0, 3 },  { 1, -3, -2, 3, 5, 0 }, { 1, -4, -3, 0, -3, -3 }, { 1, 5, 0, 4, -4, -4 }, { 1, 0, -4, 5, 4, -2 },
+    { 2, -3, -1, 3, 2, 1 }, { 2, -1, -3, 1, 2, 3 },  { 2, 3, 1, 0, -1, -3 }, { 2, 1, 3, 0, -3, -1 },
 };
 static char needFoodTbl1[5][4] = {
-    { 2, 4, 10, 14 },
-    { 1, 2, 3, 15 },
-    { 8, 10, 11, 12 },
-    { 6, 8, 11, 5 },
-    { 5, 6, 7, 13 },
+    { 2, 4, 10, 14 }, { 1, 2, 3, 15 }, { 8, 10, 11, 12 }, { 6, 8, 11, 5 }, { 5, 6, 7, 13 },
 };
 static char needFoodTbl2[5][4] = {
-    { 7, 8, 9, 12 },
-    { 8, 9, 11, 13 },
-    { 1, 2, 3, 1 },
-    { 1, 9, 10, 15 },
-    { 9, 10, 11, 14 },
+    { 7, 8, 9, 12 }, { 8, 9, 11, 13 }, { 1, 2, 3, 1 }, { 1, 9, 10, 15 }, { 9, 10, 11, 14 },
 };
 static sceVu0FVECTOR camPosDef[4] = {
     { -2006.958f, -5058.859f, 152.4267f, 1.0f },
@@ -158,22 +137,10 @@ static sceVu0FVECTOR playerPos[4] = {
     { 1008.81f, -2881.62f, 0.0f, 1.0f },
 };
 static char* pgChatTbl[16] = {
-    "I wanna eat some Grunt Mints oink!",
-    "I wanna eat Twilight Onions oink!",
-    "I wanna eat Snaky Cactus oink!",
-    "I wanna eat Oh No Melon oink!",
-    "I wanna eat Cordyceps oink!",
-    "I wanna eat White Cherries oink!",
-    "I wanna eat Root Vegetables oink!",
-    "I wanna eat La Pumpkins oink!",
-    "I wanna eat Mushrooms oink!",
-    "I wanna eat Mandragoras oink!",
-    "I wanna eat Piney Apples oink!",
-    "I wanna eat Immature Eggs oink!",
-    "I wanna eat Bear Cat Eggs oink!",
-    "I wanna eat Invisible Eggs oink!",
-    "I wanna eat Bloody Eggs oink!",
-    "I wanna eat Golden Eggs oink!",
+    "I wanna eat some Grunt Mints oink!", "I wanna eat Twilight Onions oink!", "I wanna eat Snaky Cactus oink!",    "I wanna eat Oh No Melon oink!",
+    "I wanna eat Cordyceps oink!",        "I wanna eat White Cherries oink!",  "I wanna eat Root Vegetables oink!", "I wanna eat La Pumpkins oink!",
+    "I wanna eat Mushrooms oink!",        "I wanna eat Mandragoras oink!",     "I wanna eat Piney Apples oink!",    "I wanna eat Immature Eggs oink!",
+    "I wanna eat Bear Cat Eggs oink!",    "I wanna eat Invisible Eggs oink!",  "I wanna eat Bloody Eggs oink!",     "I wanna eat Golden Eggs oink!",
 };
 
 static ccPGuso* pgPtr;
@@ -583,8 +550,9 @@ unsigned char ccPGuso::main()
             actCnt = 0;
         }
         else {
-        if (PC_IsFixedTick())
-            actCnt++;
+            if (PC_IsFixedTick()) {
+                actCnt++;
+            }
         }
         break;
     case 4:
@@ -646,8 +614,9 @@ unsigned char ccPGuso::main()
         sceVu0AddVector(posP, posP, bodyHit.offset);
         sceVu0CopyVector(bodyHit.pos, pos);
         bodyHitFlag = 1;
-        if (PC_IsFixedTick())
+        if (PC_IsFixedTick()) {
             bodyHitCnt++;
+        }
     }
     else {
         bodyHitFlag = 0;
@@ -692,8 +661,9 @@ unsigned char ccPGuso::main()
                     OpenChat(this, pgChatTbl[(msgNum - 3) / 2]);
                 }
 
-                if (PC_IsFixedTick())
+                if (PC_IsFixedTick()) {
                     chatcnt++;
+                }
                 if (chatcnt > 210) {
                     chatcnt = 0;
                 }
@@ -741,8 +711,9 @@ void ccPGuso::adultMain()
         sceVu0AddVector(posP, posP, bodyHit.offset);
         sceVu0CopyVector(bodyHit.pos, pos);
         bodyHitFlag = 1;
-        if (PC_IsFixedTick())
+        if (PC_IsFixedTick()) {
             bodyHitCnt++;
+        }
     }
     else {
         bodyHitFlag = 0;
@@ -838,8 +809,9 @@ void ccPGuso::move()
         sceVu0CopyVector(oldPos, pos);
     }
 
-    if (PC_IsFixedTick())
+    if (PC_IsFixedTick()) {
         posCnt++;
+    }
 }
 
 // Applies a meal: evolve, pick adult form, or name next food

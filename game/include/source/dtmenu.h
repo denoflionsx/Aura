@@ -98,7 +98,7 @@ public:
     void SaveMenuDisp();
     void VoiceMenuDisp();
     void StrwinMenuDisp();
-    void PortMenu();     // (PC: the port's own pages, docs/desktop.md)
+    void PortMenu(); // (PC: the port's own pages, docs/desktop.md)
     void PortMenuDisp();
     int GetOpenReqNum()
     {

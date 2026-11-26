@@ -17,20 +17,20 @@
 extern int pc_hit_open; // libcc3d.cpp
 extern int pc_hud_dropping; // port/game/hud_scale.cpp
 int PC_HudDrops(ccLayer* l); // ... and whether a sprite in layer l goes (the map's stays for UI mods' map picture)
-#define PC_HIT_SPRITE(x0, y0, x1, y1) \
-    do { \
-        if (pc_hit_open) { \
-            PC_HitNoteScreen((x0) / 16.0f, (y0) / 16.0f, (x1) / 16.0f, (y1) / 16.0f); \
-        } \
+#define PC_HIT_SPRITE(x0, y0, x1, y1)                                                                                                                                    \
+    do {                                                                                                                                                                 \
+        if (pc_hit_open) {                                                                                                                                               \
+            PC_HitNoteScreen((x0) / 16.0f, (y0) / 16.0f, (x1) / 16.0f, (y1) / 16.0f);                                                                                    \
+        }                                                                                                                                                                \
     } while (0)
-#define PC_HIT_SPRITE4(a, b, c, d) \
-    do { \
-        if (pc_hit_open) { \
-            PC_HitNoteScreen((a)[0] / 16.0f, (a)[1] / 16.0f, (a)[0] / 16.0f, (a)[1] / 16.0f); \
-            PC_HitNoteScreen((b)[0] / 16.0f, (b)[1] / 16.0f, (b)[0] / 16.0f, (b)[1] / 16.0f); \
-            PC_HitNoteScreen((c)[0] / 16.0f, (c)[1] / 16.0f, (c)[0] / 16.0f, (c)[1] / 16.0f); \
-            PC_HitNoteScreen((d)[0] / 16.0f, (d)[1] / 16.0f, (d)[0] / 16.0f, (d)[1] / 16.0f); \
-        } \
+#define PC_HIT_SPRITE4(a, b, c, d)                                                                                                                                       \
+    do {                                                                                                                                                                 \
+        if (pc_hit_open) {                                                                                                                                               \
+            PC_HitNoteScreen((a)[0] / 16.0f, (a)[1] / 16.0f, (a)[0] / 16.0f, (a)[1] / 16.0f);                                                                            \
+            PC_HitNoteScreen((b)[0] / 16.0f, (b)[1] / 16.0f, (b)[0] / 16.0f, (b)[1] / 16.0f);                                                                            \
+            PC_HitNoteScreen((c)[0] / 16.0f, (c)[1] / 16.0f, (c)[0] / 16.0f, (c)[1] / 16.0f);                                                                            \
+            PC_HitNoteScreen((d)[0] / 16.0f, (d)[1] / 16.0f, (d)[0] / 16.0f, (d)[1] / 16.0f);                                                                            \
+        }                                                                                                                                                                \
     } while (0)
 #else
 #define PC_HIT_SPRITE(x0, y0, x1, y1)
@@ -79,12 +79,8 @@ static const ulong ccSpriteGIFtagG[2] = { 0x80A6400000000001, 0x0000000051515151
 static const ulong ccSpriteGIFtagRG[2] = { 0x80A6400000000001, 0x0000000051515151 };
 
 ulong ccSpriteColorTable[24] = {
-    0x80484848, 0x80801814, 0x80141880, 0x80800880,
-    0x80108010, 0x80808000, 0x80008080, 0x80808080,
-    0x80202020, 0x80600808, 0x80080860, 0x80600060,
-    0x80086008, 0x80606000, 0x80006060, 0x80000000,
-    0x80606060, 0x80805030, 0x80383880, 0x80804080,
-    0x80488048, 0x80808048, 0x80488080, 0x80105080,
+    0x80484848, 0x80801814, 0x80141880, 0x80800880, 0x80108010, 0x80808000, 0x80008080, 0x80808080, 0x80202020, 0x80600808, 0x80080860, 0x80600060,
+    0x80086008, 0x80606000, 0x80006060, 0x80000000, 0x80606060, 0x80805030, 0x80383880, 0x80804080, 0x80488048, 0x80808048, 0x80488080, 0x80105080,
 };
 
 // FAKEMATCH
@@ -307,7 +303,7 @@ void ccSprite::SendPacket()
                 quadsQwc = pn;
                 if (!native)
 #endif
-                AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
+                    AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
             }
             else {
                 int pn;
@@ -324,7 +320,7 @@ void ccSprite::SendPacket()
                 quadsQwc = pn + 1;
                 if (!native)
 #endif
-                AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
+                    AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
             }
         }
 

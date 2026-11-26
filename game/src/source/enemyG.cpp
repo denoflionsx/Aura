@@ -56,19 +56,23 @@ ccChunkName egx1AnmTbl[12] = {
 };
 
 ccChunkName egn1AnmTbl[12] = {
-    "ANM_egn1atc0", "ANM_egn1atc1", "ANM_egn1mag0", "ANM_egn1mag0", "", "", "ANM_egn1nut0", "ANM_egn1mov0", "ANM_egn1dmg0", "ANM_egn1dmg1", "ANM_egn1dwn0", "ANM_egn1nut1",
+    "ANM_egn1atc0", "ANM_egn1atc1", "ANM_egn1mag0", "ANM_egn1mag0", "", "", "ANM_egn1nut0", "ANM_egn1mov0",
+    "ANM_egn1dmg0", "ANM_egn1dmg1", "ANM_egn1dwn0", "ANM_egn1nut1",
 };
 
 ccChunkName egf1AnmTbl[12] = {
-    "ANM_egf1atc0", "ANM_egf1atc1", "ANM_egf1mag0", "ANM_egf1mag0", "", "", "ANM_egf1nut0", "ANM_egf1mov0", "ANM_egf1dmg0", "ANM_egf1dmg1", "ANM_egf1dwn0", "ANM_egf1nut1",
+    "ANM_egf1atc0", "ANM_egf1atc1", "ANM_egf1mag0", "ANM_egf1mag0", "", "", "ANM_egf1nut0", "ANM_egf1mov0",
+    "ANM_egf1dmg0", "ANM_egf1dmg1", "ANM_egf1dwn0", "ANM_egf1nut1",
 };
 
 ccChunkName egk1AnmTbl[12] = {
-    "ANM_egk1atc0", "ANM_egk1atc1", "ANM_egk1mag0", "ANM_egk1mag0", "", "", "ANM_egk1nut0", "ANM_egk1mov0", "ANM_egk1dmg0", "ANM_egk1dmg1", "ANM_egk1dwn0", "ANM_egk1nut1",
+    "ANM_egk1atc0", "ANM_egk1atc1", "ANM_egk1mag0", "ANM_egk1mag0", "", "", "ANM_egk1nut0", "ANM_egk1mov0",
+    "ANM_egk1dmg0", "ANM_egk1dmg1", "ANM_egk1dwn0", "ANM_egk1nut1",
 };
 
 ccChunkName egmfAnmTbl[12] = {
-    "ANM_egmfatc0", "ANM_egmfatc1", "ANM_egmfmag0", "ANM_egmfmag0", "", "", "ANM_egmfnut0", "ANM_egmfmov0", "ANM_egmfdmg0", "ANM_egmfdmg1", "ANM_egmfdwn0", "ANM_egmfnut1",
+    "ANM_egmfatc0", "ANM_egmfatc1", "ANM_egmfmag0", "ANM_egmfmag0", "", "", "ANM_egmfnut0", "ANM_egmfmov0",
+    "ANM_egmfdmg0", "ANM_egmfdmg1", "ANM_egmfdwn0", "ANM_egmfnut1",
 };
 
 ccChunkName ego1AnmTbl[12] = {
@@ -86,28 +90,84 @@ static ccEnemyWpInfo egx1WpInfo[2] = {
 };
 
 static ccEnemyWpInfo egn1WpInfo[1] = {
-    { "", "OBJ_egn1swor", 0x1FD6, 0.5f, 0.0f, 1, 16, 4, { { -5.0f, 20.0f, 0.0f, 1.0f }, { 0.0f, 50.0f, 0.0f, 1.0f }, { 5.0f, 60.0f, 0.0f, 1.0f }, { 20.0f, 70.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_egn1swor",
+      0x1FD6,
+      0.5f,
+      0.0f,
+      1,
+      16,
+      4,
+      { { -5.0f, 20.0f, 0.0f, 1.0f }, { 0.0f, 50.0f, 0.0f, 1.0f }, { 5.0f, 60.0f, 0.0f, 1.0f }, { 20.0f, 70.0f, 0.0f, 1.0f } } },
 };
 
 static ccEnemyWpInfo egf1WpInfo[1] = {
-    { "", "OBJ_egf1club", 0x1FD6, 0.5f, 0.0f, 1, 16, 4, { { -5.0f, -20.0f, 0.0f, 1.0f }, { -15.0f, -60.0f, 0.0f, 1.0f }, { -15.0f, -80.0f, 0.0f, 1.0f }, { 0.0f, -100.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_egf1club",
+      0x1FD6,
+      0.5f,
+      0.0f,
+      1,
+      16,
+      4,
+      { { -5.0f, -20.0f, 0.0f, 1.0f }, { -15.0f, -60.0f, 0.0f, 1.0f }, { -15.0f, -80.0f, 0.0f, 1.0f }, { 0.0f, -100.0f, 0.0f, 1.0f } } },
 };
 
 static ccEnemyWpInfo egk1WpInfo[1] = {
-    { "", "OBJ_egk1swor", 0x1FD6, 0.5f, 0.0f, 1, 16, 4, { { -3.0f, -20.0f, 0.0f, 1.0f }, { -3.0f, -40.0f, 0.0f, 1.0f }, { -3.0f, -70.0f, 0.0f, 1.0f }, { 0.0f, -75.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_egk1swor",
+      0x1FD6,
+      0.5f,
+      0.0f,
+      1,
+      16,
+      4,
+      { { -3.0f, -20.0f, 0.0f, 1.0f }, { -3.0f, -40.0f, 0.0f, 1.0f }, { -3.0f, -70.0f, 0.0f, 1.0f }, { 0.0f, -75.0f, 0.0f, 1.0f } } },
 };
 
 static ccEnemyWpInfo egm1WpInfo[1] = {
-    { "", "OBJ_egmfrrod", 0x1FD6, 0.5f, 0.0f, 1, 16, 4, { { 0.0f, 20.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, -40.0f, 0.0f, 1.0f }, { 7.0f, -75.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_egmfrrod",
+      0x1FD6,
+      0.5f,
+      0.0f,
+      1,
+      16,
+      4,
+      { { 0.0f, 20.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, -40.0f, 0.0f, 1.0f }, { 7.0f, -75.0f, 0.0f, 1.0f } } },
 };
 
 static ccEnemyWpInfo ego1WpInfo[1] = {
-    { "", "OBJ_hammer", 0x19DE, 1.5f, 0.0f, 2, 16, 4, { { 0.0f, 75.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, -120.0f, 0.0f, 1.0f }, { 0.0f, -235.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_hammer",
+      0x19DE,
+      1.5f,
+      0.0f,
+      2,
+      16,
+      4,
+      { { 0.0f, 75.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, -120.0f, 0.0f, 1.0f }, { 0.0f, -235.0f, 0.0f, 1.0f } } },
 };
 
 static ccEnemyWpInfo egg1WpInfo[3] = {
-    { "", "OBJ_t0 l hand", 0x856, 1.5f, 0.0f, 2, 16, 4, { { -170.0f, 0.0f, 0.0f, 1.0f }, { -20.0f, 0.0f, 0.0f, 1.0f }, { 100.0f, 0.0f, 0.0f, 1.0f }, { 160.0f, 0.0f, 0.0f, 1.0f } } },
-    { "", "OBJ_t0 r hand", 0x8D6, 1.5f, 0.0f, 2, 16, 4, { { -170.0f, 0.0f, 0.0f, 1.0f }, { -20.0f, 0.0f, 0.0f, 1.0f }, { 100.0f, 0.0f, 0.0f, 1.0f }, { 160.0f, 0.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_t0 l hand",
+      0x856,
+      1.5f,
+      0.0f,
+      2,
+      16,
+      4,
+      { { -170.0f, 0.0f, 0.0f, 1.0f }, { -20.0f, 0.0f, 0.0f, 1.0f }, { 100.0f, 0.0f, 0.0f, 1.0f }, { 160.0f, 0.0f, 0.0f, 1.0f } } },
+    { "",
+      "OBJ_t0 r hand",
+      0x8D6,
+      1.5f,
+      0.0f,
+      2,
+      16,
+      4,
+      { { -170.0f, 0.0f, 0.0f, 1.0f }, { -20.0f, 0.0f, 0.0f, 1.0f }, { 100.0f, 0.0f, 0.0f, 1.0f }, { 160.0f, 0.0f, 0.0f, 1.0f } } },
     { "", "OBJ_t0 r toe0", 0x1992, 1.0f, 0.0f, 0, 1, 1, { { 0.0f, 0.0f, 0.0f, 1.0f } } },
 };
 
@@ -122,10 +182,8 @@ static ccEnemyDustInfo ego1DustInfo[3] = {
 };
 
 static ccEnemyDustInfo egg1DustInfo[5] = {
-    { 10, 8, 30, 8, 56, 72, 4.0f, 80.0f, { 0.0f, 0.0f, 0.0f, 1.0f } },
-    { 0, 8, 20, 4, 44, 48, 4.0f, 30.0f, { 0.0f, -480.0f, 0.0f, 1.0f } },
-    { 4, 8, 20, 4, 90, 98, 4.0f, 80.0f, { 0.0f, -280.0f, 0.0f, 1.0f } },
-    { 7, 6, 30, 0, 0, 50, 3.0f, 10.0f, { 70.0f, -180.0f, 0.0f, 1.0f } },
+    { 10, 8, 30, 8, 56, 72, 4.0f, 80.0f, { 0.0f, 0.0f, 0.0f, 1.0f } },      { 0, 8, 20, 4, 44, 48, 4.0f, 30.0f, { 0.0f, -480.0f, 0.0f, 1.0f } },
+    { 4, 8, 20, 4, 90, 98, 4.0f, 80.0f, { 0.0f, -280.0f, 0.0f, 1.0f } },    { 7, 6, 30, 0, 0, 50, 3.0f, 10.0f, { 70.0f, -180.0f, 0.0f, 1.0f } },
     { 7, 6, 30, 0, 50, 100, 3.0f, 10.0f, { -70.0f, -180.0f, 0.0f, 1.0f } },
 };
 

@@ -25,15 +25,15 @@ int toupper(int c);
 #define islower(c) ((_ctype_ + 1)[(unsigned)(c)] & _L)
 
 #ifdef __GNUC__
-#define tolower(c) \
-    __extension__({ \
-        int __x = (c); \
-        isupper(__x) ? (__x - 'A' + 'a') : __x; \
+#define tolower(c)                                                                                                                                                       \
+    __extension__({                                                                                                                                                      \
+        int __x = (c);                                                                                                                                                   \
+        isupper(__x) ? (__x - 'A' + 'a') : __x;                                                                                                                          \
     })
-#define toupper(c) \
-    __extension__({ \
-        int __x = (c); \
-        islower(__x) ? (__x - 'a' + 'A') : __x; \
+#define toupper(c)                                                                                                                                                       \
+    __extension__({                                                                                                                                                      \
+        int __x = (c);                                                                                                                                                   \
+        islower(__x) ? (__x - 'a' + 'A') : __x;                                                                                                                          \
     })
 #endif
 

@@ -366,35 +366,35 @@ void Web_control::WebMove()
     }
 
     if (PC_IsFixedTick()) {
-    if (pushflg == -1) {
-        pushcnt++;
-        if (pushcnt >= 4) {
-            pushcnt = 2;
-            Hi -= MovePoint;
-        }
-        else if (pushcnt == 1) {
-            Hi -= MovePoint;
+        if (pushflg == -1) {
+            pushcnt++;
+            if (pushcnt >= 4) {
+                pushcnt = 2;
+                Hi -= MovePoint;
+            }
+            else if (pushcnt == 1) {
+                Hi -= MovePoint;
+            }
+
+            if (0 > Hi) {
+                Hi = 0;
+            }
         }
 
-        if (0 > Hi) {
-            Hi = 0;
-        }
-    }
+        if (pushflg == 1) {
+            pushcnt++;
+            if (pushcnt >= 4) {
+                pushcnt = 2;
+                Hi += MovePoint;
+            }
+            else if (pushcnt == 1) {
+                Hi += MovePoint;
+            }
 
-    if (pushflg == 1) {
-        pushcnt++;
-        if (pushcnt >= 4) {
-            pushcnt = 2;
-            Hi += MovePoint;
+            if (Hi >= Html->hight - websize.hi) {
+                Hi = Html->hight - websize.hi;
+            }
         }
-        else if (pushcnt == 1) {
-            Hi += MovePoint;
-        }
-
-        if (Hi >= Html->hight - websize.hi) {
-            Hi = Html->hight - websize.hi;
-        }
-    }
     }
 
 #ifdef PC_PORT

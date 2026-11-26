@@ -61,14 +61,16 @@ void NSPLINE::PreCalc()
             r2 = localVal[i + 1] - localVal[i];
         }
         else {
-            r2 = (path[i].framespan * (localVal[i] - localVal[i - 1]) + path[i - 1].framespan * (localVal[i + 1] - localVal[i])) / (path[i - 1].framespan + path[i].framespan);
+            r2 = (path[i].framespan * (localVal[i] - localVal[i - 1]) + path[i - 1].framespan * (localVal[i + 1] - localVal[i]))
+                / (path[i - 1].framespan + path[i].framespan);
         }
 
         if (i == keyNum - 1) {
             r3 = localVal[i + 2] - localVal[i + 1];
         }
         else {
-            r3 = (path[i].framespan * (localVal[i + 2] - localVal[i + 1]) + path[i + 1].framespan * (localVal[i + 1] - localVal[i])) / (path[i].framespan + path[i + 1].framespan);
+            r3 = (path[i].framespan * (localVal[i + 2] - localVal[i + 1]) + path[i + 1].framespan * (localVal[i + 1] - localVal[i]))
+                / (path[i].framespan + path[i + 1].framespan);
         }
 
         path[i].a = 2.0f * r0 - 2.0f * r1 + r2 + r3;
@@ -499,14 +501,16 @@ void FRACTAL2::InitNaturalSpline(tagNSPLINEDATA* data)
             r2 = localVal[i + 1] - localVal[i];
         }
         else {
-            r2 = (data[i].framespan * (localVal[i] - localVal[i - 1]) + data[i - 1].framespan * (localVal[i + 1] - localVal[i])) / (data[i - 1].framespan + data[i].framespan);
+            r2 = (data[i].framespan * (localVal[i] - localVal[i - 1]) + data[i - 1].framespan * (localVal[i + 1] - localVal[i]))
+                / (data[i - 1].framespan + data[i].framespan);
         }
 
         if (i == keyNum - 1) {
             r3 = localVal[i + 2] - localVal[i + 1];
         }
         else {
-            r3 = (data[i].framespan * (localVal[i + 2] - localVal[i + 1]) + data[i + 1].framespan * (localVal[i + 1] - localVal[i])) / (data[i].framespan + data[i + 1].framespan);
+            r3 = (data[i].framespan * (localVal[i + 2] - localVal[i + 1]) + data[i + 1].framespan * (localVal[i + 1] - localVal[i]))
+                / (data[i].framespan + data[i + 1].framespan);
         }
 
         data[i].a = 2.0f * r0 - 2.0f * r1 + r2 + r3;

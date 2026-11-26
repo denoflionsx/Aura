@@ -428,7 +428,7 @@ void ccFellow::Influence()
         }
 
         if (hp > 0 || (hp == 0 && base->exp > 999)) {
-react:
+        react:
             if (actNum < 7 && affectType == 1) {
                 SetActNum(static_cast<short>(7 + ((rand() >> 3) & 1)));
                 pauseSW = 1;
@@ -910,8 +910,9 @@ void ccFellow::Action()
 
             if (cnt < FO_TIME) {
                 t = (FO_TIME - cnt) / 50.0f;
-                if (PC_IsFixedTick())
+                if (PC_IsFixedTick()) {
                     cnt++;
+                }
             }
             else if (cnt >= FO_TIME) {
                 anmFlag = 0;
@@ -941,8 +942,9 @@ void ccFellow::Action()
 
                 if (cnt < FI_TIME) {
                     t = 0.5f * (cnt / 30.0f);
-                    if (PC_IsFixedTick())
+                    if (PC_IsFixedTick()) {
                         cnt++;
+                    }
                 }
                 else if (cnt >= FI_TIME) {
                     t = 0.5f;
@@ -969,13 +971,15 @@ void ccFellow::Action()
 
         if (cnt < FI_WAIT) {
             t = 0.0f;
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
         }
         else if (cnt < FI_WAIT + FI_TIME) {
             t = cnt / 78.0f;
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
         }
         else if (cnt >= FI_WAIT + FI_TIME) {
             t = 1.0f;
@@ -1018,8 +1022,9 @@ void ccFellow::Action()
     }
 
     if (moveFlag) {
-        if (PC_IsFixedTick())
+        if (PC_IsFixedTick()) {
             walkRunCnt++;
+        }
     }
     else {
         walkRunCnt = 0;

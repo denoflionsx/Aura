@@ -2008,7 +2008,7 @@ void ccBoss02::MagicSquare()
             cameraGetPos(CamPos, 2);
             cameraGetView(CamView, 2);
             Z = ccGetDirc(targetPos, pos);
-        sceVu0RotMatrixZ(CamMat, CamMat, Z);
+            sceVu0RotMatrixZ(CamMat, CamMat, Z);
             ZoomVec[1] += 700.0f;
             ZoomVec[2] += 50.0f;
             sceVu0ApplyMatrix(tempPos, CamMat, ZoomVec);

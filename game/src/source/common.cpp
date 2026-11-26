@@ -176,8 +176,9 @@ int ccChar::Draw()
         ccDrawEnv::active->SetFogBlend(affectColorRate, affectColor);
     }
     else if (affectColorRate) {
-        if (PC_IsFixedTick())
+        if (PC_IsFixedTick()) {
             affectColorRate += affectColorCnt;
+        }
         if (affectColorRate <= 0) {
             affectColorRate = 0;
             affectColor = 0;
@@ -211,8 +212,9 @@ int ccChar::Draw()
         }
 
         if (conditionColor) {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 conditionColorRate += conditionColorCnt;
+            }
             if (conditionColorRate >= 60) {
                 conditionColorRate = 60;
                 conditionColorCnt = -2;

@@ -29,7 +29,7 @@
 #ifdef PC_PORT
 #include "pc_input.h"
 #include "pc_desktop.h" // (The World's sign-in)
-int PC_QuickWorldTake();   // port/game/quickstart.cpp: the quick start came by the desktop for The World's sign-in
+int PC_QuickWorldTake(); // port/game/quickstart.cpp: the quick start came by the desktop for The World's sign-in
 void PC_QuickEnterWorld(); // ... and goes on into its town
 static int pc_quick_world; // (The World opened for it)
 
@@ -42,11 +42,11 @@ static PcHitItems<6> pc_icons;
 // a part of the background as drawn (measured), so it follows the picture.
 static PcHitItems<1> pc_back;
 static int pc_start_hover;
-#define PC_ROW_BACK(call) \
-    do { \
-        pc_back.Begin(); \
-        call; \
-        pc_back.End(0); \
+#define PC_ROW_BACK(call)                                                                                                                                                \
+    do {                                                                                                                                                                 \
+        pc_back.Begin();                                                                                                                                                 \
+        call;                                                                                                                                                            \
+        pc_back.End(0);                                                                                                                                                  \
     } while (0)
 static const float pc_start_box[4] = { 0.022f, 0.948f, 0.092f, 1.0f }; // (of the background: left, top, right, bottom)
 static int PC_StartAt(float x, float y)
@@ -59,12 +59,12 @@ static int PC_StartAt(float x, float y)
     return u >= pc_start_box[0] && u <= pc_start_box[2] && v >= pc_start_box[1] && v <= pc_start_box[3];
 }
 static int pc_icon_target = -1; // where the selection is going
-static int pc_icon_open;        // and opening it there
-#define PC_ICON_DRAW(n, call) \
-    do { \
-        pc_icons.Begin(); \
-        call; \
-        pc_icons.End(n); \
+static int pc_icon_open; // and opening it there
+#define PC_ICON_DRAW(n, call)                                                                                                                                            \
+    do {                                                                                                                                                                 \
+        pc_icons.Begin();                                                                                                                                                \
+        call;                                                                                                                                                            \
+        pc_icons.End(n);                                                                                                                                                 \
     } while (0)
 #else
 #define PC_ICON_DRAW(n, call) call
@@ -235,8 +235,8 @@ void Desktop_control::SelectMode()
                     flg = 0;
                 }
             }
-            else if (check && StartFlg && (ccSys->pad[0].push & saveData->assignPADok) && !(ccSys->pad[0].push & 0x800)
-                && eventMng->CheckOperate(dsel, 0) && eventMng->CheckOperate(dsel + 19, 0)) {
+            else if (check && StartFlg && (ccSys->pad[0].push & saveData->assignPADok) && !(ccSys->pad[0].push & 0x800) && eventMng->CheckOperate(dsel, 0)
+                     && eventMng->CheckOperate(dsel + 19, 0)) {
                 DrawFlg = 0;
                 NewMail = 0;
                 App = dsel;

@@ -565,7 +565,8 @@ float collisionLM(HIT_LINE* line, ccModelHit* mhit, int maskType)
     distMin = 999999.0f;
     sp = (SP*)ccSpadAlloc(sizeof(SP));
     model = mhit->data;
-    if (line->xmin <= model->xmax && line->xmax >= model->xmin && line->ymin <= model->ymax && line->ymax >= model->ymin && line->zmin <= model->zmax && line->zmax >= model->zmin) {
+    if (line->xmin <= model->xmax && line->xmax >= model->xmin && line->ymin <= model->ymax && line->ymax >= model->ymin && line->zmin <= model->zmax
+        && line->zmax >= model->zmin) {
         obj = (HIT_OBJECT*)(model + 1);
         for (i = 0; i < model->objectNum; i++) {
             if (mhit->hitObjMask & (1 << i)) {
@@ -724,7 +725,8 @@ float collisionQM(HIT_SPHERE* q, ccModelHit* mhit, int maskType)
                             }
                         }
 
-                        if (!(q->xmin <= poly->xmax && q->xmax >= poly->xmin && q->ymin <= poly->ymax && q->ymax >= poly->ymin && q->zmin <= poly->zmax && q->zmax >= poly->zmin)) {
+                        if (!(q->xmin <= poly->xmax && q->xmax >= poly->xmin && q->ymin <= poly->ymax && q->ymax >= poly->ymin && q->zmin <= poly->zmax
+                              && q->zmax >= poly->zmin)) {
                             continue;
                         }
 

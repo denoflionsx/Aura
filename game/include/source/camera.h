@@ -32,7 +32,9 @@ static inline void ccDampShort(short& deg, short dv, float damp)
 {
     if (PC_DynamicTimestepActive()) {
         short step = (short)((float)dv * damp);
-        if (step == 0 && dv != 0 && PC_IsFixedTick()) step = (dv > 0) ? 1 : -1;
+        if (step == 0 && dv != 0 && PC_IsFixedTick()) {
+            step = (dv > 0) ? 1 : -1;
+        }
         deg += step;
     }
     else {

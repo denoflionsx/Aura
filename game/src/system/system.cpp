@@ -329,9 +329,11 @@ void ccSystem::Ctrl()
             if (PC_DynamicTimestepWanted()) {
                 sceGsSyncV(0);
             }
-            else do {
-                sceGsSyncV(0);
-            } while (frameRate > frameRateCnt);
+            else {
+                do {
+                    sceGsSyncV(0);
+                } while (frameRate > frameRateCnt);
+            }
         }
 
         *T0_COUNT = 0;

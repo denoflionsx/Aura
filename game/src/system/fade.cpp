@@ -106,7 +106,9 @@ void ccScFade::SendPacket()
                 if (e->status & 1) {
                     if (p) {
                         float ratio = (dyn && e->tcnt > 0) ? e->cntF / (float)e->tcnt : 1.0f;
-                        if (ratio > 1.0f) ratio = 1.0f;
+                        if (ratio > 1.0f) {
+                            ratio = 1.0f;
+                        }
                         s->r = ccFadeLerpCh(e, 0, ratio, dyn);
                         s->g = ccFadeLerpCh(e, 8, ratio, dyn);
                         s->b = ccFadeLerpCh(e, 16, ratio, dyn);

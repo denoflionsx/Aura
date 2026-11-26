@@ -2029,7 +2029,9 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
                             }
                             else {
                                 double k = dt_sec * 4.0;
-                                if (k > 1.0) k = 1.0;
+                                if (k > 1.0) {
+                                    k = 1.0;
+                                }
                                 smooth_frame += err * k;
                             }
                         }
@@ -2037,10 +2039,14 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
                             smooth_frame = (double)decoded_after_first;
                         }
                         ticks = (int)floor(smooth_frame) - decoded_after_first;
-                        if (ticks > 4) ticks = 4;
+                        if (ticks > 4) {
+                            ticks = 4;
+                        }
                         decoded_after_first += ticks;
                         stream_phase = smooth_frame - (double)decoded_after_first;
-                        if (stream_phase > 1.0) stream_phase = 1.0;
+                        if (stream_phase > 1.0) {
+                            stream_phase = 1.0;
+                        }
                     }
                 }
                 else if (skip_first_dt) {

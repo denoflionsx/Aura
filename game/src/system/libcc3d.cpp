@@ -750,8 +750,7 @@ void ccCoord::SetMatrix_PosRotZYX(float* pos, float* rot)
 void ccCoord::_SetLWMatrix()
 {
 #ifdef __MWERKS__
-    __asm__ volatile(
-        ".set noreorder; \
+    __asm__ volatile(".set noreorder; \
         viaddi $vi1, $vi0, 1; \
         viaddi $vi2, $vi0, 1; \
         push: lb $t0, 0x8D($a0); \
@@ -817,10 +816,9 @@ void ccCoord::_SetLWMatrix()
         bnez $t0, child; \
         nop; \
         nop"
-        :
-        : "r"(this)
-        : "memory"
-    );
+                     :
+                     : "r"(this)
+                     : "memory");
 #else
     ccCoord* chain[255];
     ccCoord* c;
@@ -2258,12 +2256,10 @@ void ccMorpher::Modify(ccDrawModelParam* param)
                     lrate = (((r << 16) | r) << 16) | r;
                 }
 #else
-                __asm__ volatile(
-                    "qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll $t0, %0, 16; or $t0, $t0, %0; dsll $t0, $t0, 16; or %0, $t0, %0"
-                    : "=r"(lrate)
-                    : "r"(frate)
-                    : "t0"
-                );
+                __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll $t0, %0, 16; or $t0, $t0, %0; dsll $t0, $t0, 16; or %0, $t0, %0"
+                                 : "=r"(lrate)
+                                 : "r"(frate)
+                                 : "t0");
 #endif
                 s->tbl[i].rate = lrate;
             }
@@ -2308,8 +2304,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
     }
 #else
     // Operands bind v0/v1; bare names would be registers
-    __asm__ volatile(
-        ".set noreorder; \
+    __asm__ volatile(".set noreorder; \
         addu $t1, $zero, %2; \
         dsll $t1, $t1, 1; \
         addu $t1, $t1, %2; \
@@ -2347,10 +2342,9 @@ void ccMorpher::Modify(ccDrawModelParam* param)
         dsrl $t5, $t5, 16; \
         bne %1, $t1, vloop; \
         sh $t5, -0x2(%1);"
-        : "+&r"(v0), "+&r"(v1)
-        : "r"(vnum), "r"(num), "r"(s)
-        : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "memory"
-    );
+                     : "+&r"(v0), "+&r"(v1)
+                     : "r"(vnum), "r"(num), "r"(s)
+                     : "t0", "t1", "t2", "t3", "t4", "t5", "t6", "memory");
 #endif
     ccSys->spadAdrs = (upointer)s;
 }
@@ -3878,15 +3872,7 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
 }
 #ifdef PC_PORT
 // Provided by the PC port: runs the VU0 microprogram at func (micro address / 8) on these inputs.
-extern "C" int PC_VU0CheckBoundingBox(
-    float vec[][4],
-    float clipMin[4],
-    float clipMax[4],
-    float scissorMin[4],
-    float scissorMax[4],
-    float localScreen[][4],
-    int func
-);
+extern "C" int PC_VU0CheckBoundingBox(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4], float localScreen[][4], int func);
 #endif
 // func is the VU0 microprogram address; VI1 returns visibility
 int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localScreen, int func)
@@ -3917,8 +3903,7 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
         res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, *scissorMin, *scissorMax, localScreen, func);
     }
 #else
-    __asm__ volatile(
-        ".set noreorder; \
+    __asm__ volatile(".set noreorder; \
         wait0: nop; \
         nop; \
         nop; \
@@ -3954,9 +3939,8 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
         nop; \
         vnop; \
         cfc2.ni %0, $vi1"
-        : "=r"(res)
-        : "r"(func), "r"(clipMin), "r"(clipMax), "r"(scissorMin), "r"(scissorMax), "r"(localScreen), "r"(vec)
-    );
+                     : "=r"(res)
+                     : "r"(func), "r"(clipMin), "r"(clipMax), "r"(scissorMin), "r"(scissorMax), "r"(localScreen), "r"(vec));
 #endif
     return res;
 }
@@ -4073,9 +4057,7 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
     }
     if (texChunk) {
         prim = param->prim | 0x50;
-        pk->mesh.tex0 = param->material->tex.clutChunk
-            ? (*(ulong*)&texChunk->tex0 | *(ulong*)&param->material->tex.clutChunk->tex0)
-            : *(ulong*)&texChunk->tex0;
+        pk->mesh.tex0 = param->material->tex.clutChunk ? (*(ulong*)&texChunk->tex0 | *(ulong*)&param->material->tex.clutChunk->tex0) : *(ulong*)&texChunk->tex0;
         pk->mesh.tex1 = *(ulong*)&texChunk->tex1 | param->tex1;
         pk->mesh.clamp = *(ulong*)&texChunk->clamp;
     }
@@ -4084,7 +4066,9 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
         pk->mesh.tex0 = pk->mesh.tex1 = pk->mesh.clamp = 0;
     }
     pk->mesh.prim = (unsigned int)(prim & 0x7FF);
-    pk->mesh.dynamicVerts = (param->modifier != 0 || param->vertexData != mm->vertexData || param->colorData != mm->colorData || param->stData != mm->stData || PC_VkIsDynamicMmat(mm)) ? 1 : 0;
+    pk->mesh.dynamicVerts =
+        (param->modifier != 0 || param->vertexData != mm->vertexData || param->colorData != mm->colorData || param->stData != mm->stData || PC_VkIsDynamicMmat(mm)) ? 1
+                                                                                                                                                                    : 0;
     pk->mesh.alpha = param->alpha;
     if (test1 & 0x10000) {
         pk->mesh.test = test1;
@@ -4121,8 +4105,9 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
     if (!PC_NativeRender() || (param->type & 6) || !param->normalData) {
         return 0;
     }
-    if (param->dmaTagData && (param->dmaTagData != mm->dmaTagData || param->vertexData != mm->vertexData || param->normalData != mm->normalData
-            || param->colorData != mm->colorData || param->stData != mm->stData)) {
+    if (param->dmaTagData
+        && (param->dmaTagData != mm->dmaTagData || param->vertexData != mm->vertexData || param->normalData != mm->normalData || param->colorData != mm->colorData
+            || param->stData != mm->stData)) {
         return 0; // a modifier's own chain
     }
     if ((!(param->type & 0x201) && !param->colorData) || (!(param->type & 0x400) && !param->stData)) {
@@ -4434,7 +4419,7 @@ void ccObj::Draw(float tp)
     if (f) {
         param = (ccDrawModelParam*)ccSpadAlloc(sizeof(ccDrawModelParam));
         param->modifier = modifier;
-        param->local_world = (float(*)[4][4])lwMatrix;
+        param->local_world = (float (*)[4][4])lwMatrix;
         param->layer = ccLayer::active;
         param->view = param->layer->view;
         param->env = ccDrawEnv::active;

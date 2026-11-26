@@ -78,11 +78,7 @@ static ulong cczGsPrimPoly[2] = { 0x4026400000008000, 0x5151 };
 static ulong cczGsPrimLine[2] = { 0x4024C00000008000, 0x5151 };
 // GIF tag and A+D writes: TEST_1, ZBUF_1, ALPHA_1.
 static ulong cczEffGSprim[10] = {
-    0x1000000000000003, 0xE,
-    0x73001, 0x47,
-    0x100000000, 0x4E,
-    0x44, 0x42,
-    0, 0,
+    0x1000000000000003, 0xE, 0x73001, 0x47, 0x100000000, 0x4E, 0x44, 0x42, 0, 0,
 };
 
 // FAKEMATCH

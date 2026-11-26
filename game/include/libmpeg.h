@@ -36,8 +36,8 @@ extern "C" {
 // Definitions for MPEG decoder
 //
 //#define SCE_MPEG_BUFFER_SIZE(w, h)  ((w)*(h)*9/2 + 512 + 24*64)
-#define SCE_MPEG_BUFFER_SIZE(w, h)  ((w)*(h)*9/2 + 512 + 24*64 + 4224 - 280)
-#define SCE_MPEG_DECODE_ALL	    (-1)
+#define SCE_MPEG_BUFFER_SIZE(w, h) ((w) * (h) * 9 / 2 + 512 + 24 * 64 + 4224 - 280)
+#define SCE_MPEG_DECODE_ALL (-1)
 
 // /////////////////////////////////////////////////////////////////////
 //
@@ -83,26 +83,26 @@ extern "C" {
 //
 
 // Picture Coding Type
-#define SCE_MPEG_I_PIC		0x1
-#define SCE_MPEG_P_PIC		0x2
-#define SCE_MPEG_B_PIC		0x3
-#define SCE_MPEG_D_PIC		0x4
+#define SCE_MPEG_I_PIC 0x1
+#define SCE_MPEG_P_PIC 0x2
+#define SCE_MPEG_B_PIC 0x3
+#define SCE_MPEG_D_PIC 0x4
 
 // Picture Structure
-#define SCE_MPEG_TOP_FIELD	0x1
-#define SCE_MPEG_BOT_FIELD	0x2
-#define SCE_MPEG_FRAME		0x3
+#define SCE_MPEG_TOP_FIELD 0x1
+#define SCE_MPEG_BOT_FIELD 0x2
+#define SCE_MPEG_FRAME 0x3
 
 // /////////////////////////////////////////////////////////////////////
 //
 // Stream types
 //
 typedef enum {
-    sceMpegStrM2V		= 0,	// MPEG2 video stream
-    sceMpegStrIPU		= 1,	// IPU stream
-    sceMpegStrPCM		= 2,	// PCM stream
-    sceMpegStrADPCM		= 3,	// ADPCM stream
-    sceMpegStrDATA		= 4	// DATA stream
+    sceMpegStrM2V = 0, // MPEG2 video stream
+    sceMpegStrIPU = 1, // IPU stream
+    sceMpegStrPCM = 2, // PCM stream
+    sceMpegStrADPCM = 3, // ADPCM stream
+    sceMpegStrDATA = 4 // DATA stream
 } sceMpegStrType;
 
 // /////////////////////////////////////////////////////////////////////
@@ -110,13 +110,13 @@ typedef enum {
 // MPEG callback types
 //
 typedef enum {
-    sceMpegCbError		= 0,
-    sceMpegCbNodata		= 1,
-    sceMpegCbStopDMA		= 2,
-    sceMpegCbRestartDMA		= 3,
-    sceMpegCbBackground		= 4,
-    sceMpegCbTimeStamp		= 5,
-    sceMpegCbStr		= 6
+    sceMpegCbError = 0,
+    sceMpegCbNodata = 1,
+    sceMpegCbStopDMA = 2,
+    sceMpegCbRestartDMA = 3,
+    sceMpegCbBackground = 4,
+    sceMpegCbTimeStamp = 5,
+    sceMpegCbStr = 6
 } sceMpegCbType;
 
 // /////////////////////////////////////////////////////////////////////
@@ -127,24 +127,24 @@ typedef enum {
 // data structure for sceMpegCbError callback
 typedef struct {
     sceMpegCbType type;
-    char *errMessage;
+    char* errMessage;
 } sceMpegCbDataError;
 
 // data structure for sceMpegCbTimeStamp callback
 typedef struct {
     sceMpegCbType type;
-    slong pts;		// PTS value; valid only when pts >= 0
-    slong dts;		// DTS value; valid only when dts >= 0
+    slong pts; // PTS value; valid only when pts >= 0
+    slong dts; // DTS value; valid only when dts >= 0
 } sceMpegCbDataTimeStamp;
 
 // data structure for sceMpegCbStr callback
 typedef struct {
     sceMpegCbType type;
-    u_char *header;	// the begining of packet header
-    u_char *data;	// the begining of packet data
-    u_int  len;		// length of packet data
-    slong   pts;		// PTS value; valid only when pts >= 0
-    slong   dts;		// DTS value; valid only when dts >= 0
+    u_char* header; // the begining of packet header
+    u_char* data; // the begining of packet data
+    u_int len; // length of packet data
+    slong pts; // PTS value; valid only when pts >= 0
+    slong dts; // DTS value; valid only when dts >= 0
 } sceMpegCbDataStr;
 
 // Universal callback data structure
@@ -161,31 +161,30 @@ typedef union {
 // MPEG decoder
 //
 typedef struct {
-    int width;		// width of decoded image
-    int height;		// height of decoded image
-    int frameCount;	// frame number in the stream
+    int width; // width of decoded image
+    int height; // height of decoded image
+    int frameCount; // frame number in the stream
 
-    slong pts;		// PTS(Presentation Time Stamp) value 
-    			// pts is valid only when pts >= 0
+    slong pts; // PTS(Presentation Time Stamp) value
+    // pts is valid only when pts >= 0
 
-    slong dts;		// DTS(Decoding Time Stamp) value
-    			// dts is valid only when dts >= 0
+    slong dts; // DTS(Decoding Time Stamp) value
+    // dts is valid only when dts >= 0
 
-    u_long flags;	// flags
+    u_long flags; // flags
 
-    slong pts2nd;	// PTS for 2nd field(for future use)
-    slong dts2nd;	// DTS for 2nd field(for future use)
-    u_long flags2nd;	// flags for 2nd field(for future use)
+    slong pts2nd; // PTS for 2nd field(for future use)
+    slong dts2nd; // DTS for 2nd field(for future use)
+    u_long flags2nd; // flags for 2nd field(for future use)
 
-    void *sys;		// system data for decoding
+    void* sys; // system data for decoding
 } sceMpeg;
 
 // /////////////////////////////////////////////////////////////////////
 //
 // MPEG callback function definition
 //
-typedef int (*sceMpegCallback)(sceMpeg *mp,
-		    sceMpegCbData *cbData, void *anyData);
+typedef int (*sceMpegCallback)(sceMpeg* mp, sceMpegCbData* cbData, void* anyData);
 
 // /////////////////////////////////////////////////////////////////////
 //
@@ -197,71 +196,71 @@ typedef int (*sceMpegCallback)(sceMpeg *mp,
 // =====================================================================
 // Initialize MPEG library
 
-int sceMpegInit(void);	
+int sceMpegInit(void);
 
 // =====================================================================
 // sceMpegCreate
 // =====================================================================
 // Create MPEG decoder
 
-int sceMpegCreate(sceMpeg *mp, u_char *work_area, int work_area_size);
+int sceMpegCreate(sceMpeg* mp, u_char* work_area, int work_area_size);
 
 // =====================================================================
 // sceMpegDelete
 // =====================================================================
 // Delete MPEG decoder
 
-int sceMpegDelete(sceMpeg *mp);
+int sceMpegDelete(sceMpeg* mp);
 
 // =====================================================================
 // sceMpegAddBs
 // =====================================================================
 // Set bitstream to MPEG decoder
 
-int sceMpegAddBs(sceMpeg *mp, u_long128 *p, int size);
+int sceMpegAddBs(sceMpeg* mp, u_long128* p, int size);
 
 // =====================================================================
 // sceMpegGetPicture
 // =====================================================================
 // Decode and extract one picture from input bitsream (RGB32 format)
 
-int sceMpegGetPicture(sceMpeg *mp, sceIpuRGB32 *rgb32, int mbcount);
+int sceMpegGetPicture(sceMpeg* mp, sceIpuRGB32* rgb32, int mbcount);
 
 // =====================================================================
 // sceMpegGetPictureRAW8
 // =====================================================================
 // Decode and extract one picture from input bitsream (RAW8 format)
 
-int sceMpegGetPictureRAW8(sceMpeg *mp, sceIpuRAW8 *raw8, int mbcount);
+int sceMpegGetPictureRAW8(sceMpeg* mp, sceIpuRAW8* raw8, int mbcount);
 
 // =====================================================================
 // sceMpegReset
 // =====================================================================
 // Re-initialize MPEG decoder
 
-int sceMpegReset(sceMpeg *mp);
+int sceMpegReset(sceMpeg* mp);
 
 // =====================================================================
 // sceMpegIsEnd
 // =====================================================================
 // Check to see if MPEG decoder encounters sequence_end_code or not
 
-int sceMpegIsEnd(sceMpeg *mp);
+int sceMpegIsEnd(sceMpeg* mp);
 
 // =====================================================================
 // sceMpegIsRefBuffEmpty
 // =====================================================================
 // Check to see if inner reference image buffers are empty or not
 
-int sceMpegIsRefBuffEmpty(sceMpeg *mp);
+int sceMpegIsRefBuffEmpty(sceMpeg* mp);
 
 // =====================================================================
 // sceMpegDemuxPss
 // =====================================================================
-// Parse pss stream and call callback function for each 
+// Parse pss stream and call callback function for each
 // elementary stream. This is used for de-multiplexing PSS data.
 
-int sceMpegDemuxPss(sceMpeg *mp, u_char *pss, int pss_size);
+int sceMpegDemuxPss(sceMpeg* mp, u_char* pss, int pss_size);
 
 // =====================================================================
 // sceMpegDemuxPssRing
@@ -270,51 +269,38 @@ int sceMpegDemuxPss(sceMpeg *mp, u_char *pss, int pss_size);
 // function for each elementary stream. This is used for de-multiplexing
 // PSS data.
 
-int sceMpegDemuxPssRing(sceMpeg *mp, u_char *pss, int pss_size,
-    u_char *buf_top, int buf_size);
+int sceMpegDemuxPssRing(sceMpeg* mp, u_char* pss, int pss_size, u_char* buf_top, int buf_size);
 
 // =====================================================================
 // sceMpegSetDecodeMode
 // =====================================================================
 // Set decode mode of MPEG decoder
 
-void sceMpegSetDecodeMode(sceMpeg *mp, int ni, int np, int nb);
+void sceMpegSetDecodeMode(sceMpeg* mp, int ni, int np, int nb);
 
 // =====================================================================
 // sceMpegGetDecodeMode
 // =====================================================================
 // Get decode mode of MPEG decoder
 
-void sceMpegGetDecodeMode(sceMpeg *mp, int *ni, int *np, int *nb);
+void sceMpegGetDecodeMode(sceMpeg* mp, int* ni, int* np, int* nb);
 
 // =====================================================================
 // sceMpegAddCallback
 // =====================================================================
 // Add callback function to MPEG decoder
 
-sceMpegCallback sceMpegAddCallback(
-    sceMpeg *mp,
-    sceMpegCbType type,
-    sceMpegCallback callback,
-    void *anyData
-);
+sceMpegCallback sceMpegAddCallback(sceMpeg* mp, sceMpegCbType type, sceMpegCallback callback, void* anyData);
 
 // =====================================================================
 // sceMpegAddStrCallback
 // =====================================================================
 // Add callback function for sceMpegCbStr callback
 
-sceMpegCallback sceMpegAddStrCallback(
-    sceMpeg *mp,
-    sceMpegStrType strType,
-    int ch,
-    sceMpegCallback callback,
-    void *anyData
-);
+sceMpegCallback sceMpegAddStrCallback(sceMpeg* mp, sceMpegStrType strType, int ch, sceMpegCallback callback, void* anyData);
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif // _LIBMPEG_H_
-

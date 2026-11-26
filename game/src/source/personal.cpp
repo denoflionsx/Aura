@@ -35,34 +35,18 @@
 // Unused; retail's link dropped it
 float PARTY_RANGE;
 char* naviPointNameTable[8] = {
-    0,
-    "DMY_gate",
-    "DMY_merchant1",
-    "DMY_merchant2",
-    "DMY_merchant3",
-    "DMY_merchant4",
-    "DMY_merchant5",
-    "DMY_merchant6",
+    0, "DMY_gate", "DMY_merchant1", "DMY_merchant2", "DMY_merchant3", "DMY_merchant4", "DMY_merchant5", "DMY_merchant6",
 };
 ccAIParam spcAIParam[18] = {
-    { 0, 2000.0f, 1500.0f, 180.0f, 150.0f, 30.0f, 100.0f, 50, 1, 0, 0 },
-    { 1, 2000.0f, 1000.0f, 200.0f, 100.0f, 80.0f, 100.0f, 40, 0, 0, 0 },
-    { 1, 2000.0f, 800.0f, 250.0f, 100.0f, 80.0f, 100.0f, 50, 0, 0, 0 },
-    { 1, 2000.0f, 1000.0f, 200.0f, 100.0f, 80.0f, 100.0f, 40, 1, 0, 0 },
-    { 2, 2000.0f, 800.0f, 300.0f, 150.0f, 120.0f, 100.0f, 40, 1, 0, 0 },
-    { 4, 2000.0f, 1000.0f, 300.0f, 150.0f, 120.0f, 100.0f, 40, 0, 0, 0 },
-    { 1, 2000.0f, 800.0f, 200.0f, 100.0f, 80.0f, 100.0f, 50, 1, 0, 0 },
-    { 0, 2000.0f, 1000.0f, 180.0f, 60.0f, 30.0f, 100.0f, 40, 1, 0, 0 },
-    { 3, 2000.0f, 1800.0f, 300.0f, 160.0f, 120.0f, 100.0f, 20, 0, 0, 0 },
-    { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 1, 0, 0 },
-    { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 1, 0, 0 },
-    { 0, 2000.0f, 1500.0f, 180.0f, 60.0f, 30.0f, 100.0f, 40, 1, 0, 0 },
-    { 1, 2000.0f, 1000.0f, 200.0f, 100.0f, 80.0f, 100.0f, 20, 1, 0, 0 },
-    { 4, 2000.0f, 1000.0f, 300.0f, 160.0f, 120.0f, 100.0f, 40, 1, 0, 0 },
-    { 3, 2000.0f, 1000.0f, 300.0f, 150.0f, 120.0f, 100.0f, 40, 0, 0, 0 },
-    { 2, 2000.0f, 1500.0f, 250.0f, 120.0f, 100.0f, 100.0f, 40, 0, 0, 0 },
-    { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 1, 0, 0 },
-    { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 0, 0, 0 },
+    { 0, 2000.0f, 1500.0f, 180.0f, 150.0f, 30.0f, 100.0f, 50, 1, 0, 0 },    { 1, 2000.0f, 1000.0f, 200.0f, 100.0f, 80.0f, 100.0f, 40, 0, 0, 0 },
+    { 1, 2000.0f, 800.0f, 250.0f, 100.0f, 80.0f, 100.0f, 50, 0, 0, 0 },     { 1, 2000.0f, 1000.0f, 200.0f, 100.0f, 80.0f, 100.0f, 40, 1, 0, 0 },
+    { 2, 2000.0f, 800.0f, 300.0f, 150.0f, 120.0f, 100.0f, 40, 1, 0, 0 },    { 4, 2000.0f, 1000.0f, 300.0f, 150.0f, 120.0f, 100.0f, 40, 0, 0, 0 },
+    { 1, 2000.0f, 800.0f, 200.0f, 100.0f, 80.0f, 100.0f, 50, 1, 0, 0 },     { 0, 2000.0f, 1000.0f, 180.0f, 60.0f, 30.0f, 100.0f, 40, 1, 0, 0 },
+    { 3, 2000.0f, 1800.0f, 300.0f, 160.0f, 120.0f, 100.0f, 20, 0, 0, 0 },   { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 1, 0, 0 },
+    { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 1, 0, 0 }, { 0, 2000.0f, 1500.0f, 180.0f, 60.0f, 30.0f, 100.0f, 40, 1, 0, 0 },
+    { 1, 2000.0f, 1000.0f, 200.0f, 100.0f, 80.0f, 100.0f, 20, 1, 0, 0 },    { 4, 2000.0f, 1000.0f, 300.0f, 160.0f, 120.0f, 100.0f, 40, 1, 0, 0 },
+    { 3, 2000.0f, 1000.0f, 300.0f, 150.0f, 120.0f, 100.0f, 40, 0, 0, 0 },   { 2, 2000.0f, 1500.0f, 250.0f, 120.0f, 100.0f, 100.0f, 40, 0, 0, 0 },
+    { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 1, 0, 0 }, { 5, 2000.0f, 1800.0f, 150.0f, 1900.0f, 1800.0f, 100.0f, 60, 0, 0, 0 },
 };
 short spcDebuffPriorityType[3][9] = {
     { -1, -2, 156, 162, 160, 157, 158, 159, 161 },
@@ -81,24 +65,10 @@ short debuffSkillAttributeTable[6] = { 169, 170, 171, 172, 173, 174 };
 short buffSkillAbilityTable[6] = { 181, 182, 183, 184, 185, 186 };
 short buffSkillAttributeTable[6] = { 187, 188, 189, 190, 191, 192 };
 char* attributeStrTbl[8] = {
-    "!",
-    "?",
-    "Earth",
-    "Water",
-    "Fire",
-    "Wood",
-    "Thunder",
-    "Darkness",
+    "!", "?", "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness",
 };
 char* attributeStrTbl2[8] = {
-    "!",
-    "?",
-    "Wood",
-    "Fire",
-    "Water",
-    "Earth",
-    "Darkness",
-    "Thunder",
+    "!", "?", "Wood", "Fire", "Water", "Earth", "Darkness", "Thunder",
 };
 
 #ifdef PC_PORT
@@ -661,7 +631,8 @@ int ccAI::ActInField()
             }
 
             if (CheckTarget(targetPtr) && targetPtr->condition.dead < 2) {
-                if ((targetPtr->base->type & 0xC0) || strategy == 1 || strategy == 4 || chatCmd == 11 || chatCmd == 5 || DistanceToTarget(targetPtr) <= param->cautionRange) {
+                if ((targetPtr->base->type & 0xC0) || strategy == 1 || strategy == 4 || chatCmd == 11 || chatCmd == 5
+                    || DistanceToTarget(targetPtr) <= param->cautionRange) {
                     AttackTarget(targetPtr);
                 }
                 else {
@@ -669,7 +640,7 @@ int ccAI::ActInField()
                 }
             }
             else if (bp->CheckAction(0)) {
-lost:
+            lost:
                 atkTargetCnt = 0;
                 bp->targetChar = 0;
                 targetPtr = 0;
@@ -1456,7 +1427,7 @@ int ccAI::ActInTown()
             }
             break;
         case 20:
-move:
+        move:
             navi.GetDestination(tp);
             dd = MoveP2P(mp, tp, 1);
             if (dd < 2.0f * ((ccSpcParam*)bodyPtr->personality)->velocity) {
@@ -2711,7 +2682,7 @@ void ccAI::ChatCommand()
         }
 
         if (ChatCommandFulfilCheck()) {
-accept:
+        accept:
             chatCmd = chatCmdNew;
             chatCmdTime = 0;
             chatCmdFlag = 2;
@@ -2780,7 +2751,7 @@ accept:
             if (strategy != 3) {
                 skillMask = 0;
             }
-clear:
+        clear:
             chatCmd = -1;
             chatCmdFlag = 0;
             break;
@@ -4800,7 +4771,7 @@ int ccAI::UseSkill(int sid, ccChar* target)
         }
     }
     else {
-cancel:
+    cancel:
         if (chatCmd != -1) {
             chatCmd = -1;
             chatCmdFlag = 0;
@@ -6830,9 +6801,9 @@ void ccAI::ChatMessageNeutral()
                         }
                     } while (m == n);
                     goto found11;
-giveup11:
+                giveup11:
                     n = 0;
-found11:
+                found11:
                     tp = (ccSpcChar*)getPartyMenberChar(n);
                 }
 
@@ -6869,9 +6840,9 @@ found11:
                         }
                     } while (m == n);
                     goto found12;
-giveup12:
+                giveup12:
                     n = 0;
-found12:
+                found12:
                     tp = (ccSpcChar*)getPartyMenberChar(n);
                 }
 
@@ -7479,9 +7450,9 @@ void ccAI::ChatMessageWalkingTalk()
                 }
             } while (tt == mn);
             goto found;
-giveup:
+        giveup:
             tt = 0;
-found:;
+        found:;
         }
 
         ChatMessage(walkingTalkMessages[MessageIndex()][(rand() >> 3) % 3], CharName(getPartyMenberChar(tt)), 0, 0);
@@ -7938,17 +7909,16 @@ int ccAI::SelectAttackSkill(ccChar* tp)
                         }
 
                         continue;
-                    ratioMagic:
-                        {
-                            int dmm;
-                            int spm;
+                    ratioMagic: {
+                        int dmm;
+                        int spm;
 
-                            dmm = sp->cDmg / sp->sDmg[j];
-                            spm = sp->cSP / sp->sSP[j];
-                            if (dmm >= spm) {
-                                goto insertMagic;
-                            }
+                        dmm = sp->cDmg / sp->sDmg[j];
+                        spm = sp->cSP / sp->sSP[j];
+                        if (dmm >= spm) {
+                            goto insertMagic;
                         }
+                    }
                     }
                 }
             }
@@ -7985,17 +7955,16 @@ int ccAI::SelectAttackSkill(ccChar* tp)
                         }
 
                         continue;
-                    ratioPhysical:
-                        {
-                            int dmm;
-                            int spm;
+                    ratioPhysical: {
+                        int dmm;
+                        int spm;
 
-                            dmm = sp->cDmg / sp->sDmg[j];
-                            spm = sp->cSP / sp->sSP[j];
-                            if (dmm >= spm) {
-                                goto insertPhysical;
-                            }
+                        dmm = sp->cDmg / sp->sDmg[j];
+                        spm = sp->cSP / sp->sSP[j];
+                        if (dmm >= spm) {
+                            goto insertPhysical;
                         }
+                    }
                     }
                 }
             }
@@ -8011,7 +7980,8 @@ item:
                 if (ccSkillCheckType(sid) == 1) {
                     sp->cDmg = ccSkillDamageValue(bodyPtr, tp, sid);
                     for (j = 0; j < max; j++) {
-                        if (sp->cDmg >= sp->sDmg[j] && (((ccSpcParam*)bodyPtr->personality)->job == 5 || !param->mercy || sp->tHP >= sp->sDmg[j] || sp->cDmg <= sp->tHP)) {
+                        if (sp->cDmg >= sp->sDmg[j]
+                            && (((ccSpcParam*)bodyPtr->personality)->job == 5 || !param->mercy || sp->tHP >= sp->sDmg[j] || sp->cDmg <= sp->tHP)) {
                             for (k = max - 1; k > j; k--) {
                                 sp->sDmg[k] = sp->sDmg[k - 1];
                                 sp->sSP[k] = sp->sSP[k - 1];
@@ -8283,7 +8253,8 @@ ccChar* ccAI::CheckSkillOtherSPC(int sid)
             tp = (ccSpcChar*)getPartyMenberChar(i);
             if (tp) {
                 cd = tp->GetCondition();
-                if ((tp->condition.dead == 0 || tp->condition.dead == 5) && !cd->hold && !cd->sleep && !cd->paralysis && !cd->charm && !cd->confusion && tp->ai->skillMask) {
+                if ((tp->condition.dead == 0 || tp->condition.dead == 5) && !cd->hold && !cd->sleep && !cd->paralysis && !cd->charm && !cd->confusion
+                    && tp->ai->skillMask) {
                     switch (ccSkillCheckType(sid)) {
                     case 0:
                         mk = 1;

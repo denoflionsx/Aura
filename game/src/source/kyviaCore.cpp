@@ -23,8 +23,8 @@
 class ccDummyPosChunk;
 
 static char* kyviaCoreAnmTbl[18] = {
-    "ANM_ex0cnut0", "ANM_ex0cdmg0", "ANM_ex0cdmg0", "ANM_ex0cmag0", "ANM_ex0cmag0", 0, 0, 0, 0,
-    0, 0, 0, "ANM_ex0cnut0", 0, "ANM_ex0cdwn0", 0, "ANM_ex0cnut0", "ANM_ex0cnut0",
+    "ANM_ex0cnut0", "ANM_ex0cdmg0", "ANM_ex0cdmg0", "ANM_ex0cmag0", "ANM_ex0cmag0", 0, 0, 0, 0, 0, 0, 0, "ANM_ex0cnut0", 0, "ANM_ex0cdwn0", 0,
+    "ANM_ex0cnut0", "ANM_ex0cnut0",
 };
 
 static void ccThkyviaCoreDelete(void* bs)

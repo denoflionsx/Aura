@@ -269,8 +269,9 @@ void ccThGameCtrl(ccTscb* tsm)
         }
 
         if (menuClrWait > 0) {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 menuClrWait--;
+            }
             continue;
         }
 
@@ -294,8 +295,9 @@ void ccThGameCtrl(ccTscb* tsm)
         }
 
         if (startCnt < 5) {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 startCnt++;
+            }
             continue;
         }
 
@@ -352,7 +354,7 @@ void ccThGameCtrl(ccTscb* tsm)
                     }
                     else
 #endif
-                    if (ccMenu->forbid) {
+                        if (ccMenu->forbid) {
                         if (ccMenu->forbidChatExcept && (ccSys->pad[0].push & saveData->assignPADchat) && eventMng->CheckOperate(10, 0)) {
                             cmndNum = 2;
                             OpenMenu(ccMenu, 3, 0);
@@ -1428,8 +1430,9 @@ void ccCtrlRecoveryReq()
     for (rr = recoveryReq, i = 0; i < 16; i++, rr++) {
         if (rr->cmnd) {
             if (ccCheckTarget(rr->cmnd) && !rr->cmnd->condition.dead) {
-                if (PC_IsFixedTick())
+                if (PC_IsFixedTick()) {
                     rr->cnt--;
+                }
                 if (rr->cnt <= 0) {
                     rr->cmnd->EntryAffect(rr->cmnd, 7, rr->recovery, 0, 0);
                     rr->cmnd = 0;

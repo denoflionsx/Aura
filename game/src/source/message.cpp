@@ -33,7 +33,10 @@ static inline void CopyMessageString(ccMessage* message, int line, const char* s
 }
 
 // Ticks this call stands for: a fixed fiber or fixed-dt scope already runs once per tick.
-static inline int PcMsgTicks() { return PC_InFixedDtScope() ? 1 : PC_FixedTicks(); }
+static inline int PcMsgTicks()
+{
+    return PC_InFixedDtScope() ? 1 : PC_FixedTicks();
+}
 
 ccMessage::ccMessage()
 {
@@ -566,7 +569,7 @@ void ccMessage::Change(ccEvMsgData* m, char* n, int grp, int msgnum)
 
 #ifdef PC_PORT
 int PC_DebugAutoText(); // port/game/debug_tools.cpp: --debug-auto-text confirms message boxes
-int PC_UiActConfirm();  // port/game/ui_actions.cpp: a UI mod's menu.act running: its notices confirmed after a moment
+int PC_UiActConfirm(); // port/game/ui_actions.cpp: a UI mod's menu.act running: its notices confirmed after a moment
 #endif
 int ccMessage::Check(int chk)
 {
@@ -574,58 +577,58 @@ int ccMessage::Check(int chk)
 
     ret = 0;
     for (int t = 0, ft = PcMsgTicks(); t < ft && !ret; t++) {
-    if (waitCnt) {
-        waitCnt--;
-        if (waitCnt > 10) {
-            waitCnt = 10;
-        }
+        if (waitCnt) {
+            waitCnt--;
+            if (waitCnt > 10) {
+                waitCnt = 10;
+            }
 
-        if (waitCnt <= 0) {
-            waitCnt = 0;
-        }
-    }
-
-    if (waitCloseCnt) {
-        waitCloseCnt--;
-        if (waitCloseCnt > 2) {
-            waitCloseCnt = 2;
-        }
-
-        if (waitCloseCnt <= 0) {
-            waitCloseCnt = -1;
-            cursol = 0;
-            switch ((unsigned char)msg.emode) {
-            case 0:
-                ccSeOn(0x12);
-                Close();
-                ret = 1;
-                break;
-            case 1:
-                ccSeOn(0x12);
-                if (grpNum != -1) {
-                    msgNum++;
-                }
-
-                if (chk == 0) {
-                    Change((ccMsgData*)data + 1, name, grpNum, msgNum);
-                }
-                else {
-                    Change((ccEvMsgData*)data + 1, name, grpNum, msgNum);
-                }
-                break;
-            case 2:
-                ccSeOn(0x12);
-                ret = 1;
-                break;
-            case 3:
-                ccSeOn(0x12);
-                Close();
-                ret = select + 1;
-                select = 0;
-                break;
+            if (waitCnt <= 0) {
+                waitCnt = 0;
             }
         }
-    }
+
+        if (waitCloseCnt) {
+            waitCloseCnt--;
+            if (waitCloseCnt > 2) {
+                waitCloseCnt = 2;
+            }
+
+            if (waitCloseCnt <= 0) {
+                waitCloseCnt = -1;
+                cursol = 0;
+                switch ((unsigned char)msg.emode) {
+                case 0:
+                    ccSeOn(0x12);
+                    Close();
+                    ret = 1;
+                    break;
+                case 1:
+                    ccSeOn(0x12);
+                    if (grpNum != -1) {
+                        msgNum++;
+                    }
+
+                    if (chk == 0) {
+                        Change((ccMsgData*)data + 1, name, grpNum, msgNum);
+                    }
+                    else {
+                        Change((ccEvMsgData*)data + 1, name, grpNum, msgNum);
+                    }
+                    break;
+                case 2:
+                    ccSeOn(0x12);
+                    ret = 1;
+                    break;
+                case 3:
+                    ccSeOn(0x12);
+                    Close();
+                    ret = select + 1;
+                    select = 0;
+                    break;
+                }
+            }
+        }
     }
 
     // Outside the tick loop: non-fixed fibers (menus) check OK on every rendered frame so taps aren't lost.

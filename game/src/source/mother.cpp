@@ -464,7 +464,7 @@ restart:
     }
     else
 #endif
-    game->ChangeRequest(2, 7);
+        game->ChangeRequest(2, 7);
     while (1) {
         switch (PopRequest(game)) {
         case 1:

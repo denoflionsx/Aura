@@ -27,10 +27,10 @@ extern "C" {
 #endif
 
 // basic type
-typedef int		qword[4] 	__attribute__ ((aligned(16)));
-typedef int		sceVu0IVECTOR[4] __attribute__((aligned (16)));
-typedef float		sceVu0FVECTOR[4] __attribute__((aligned (16)));
-typedef float		sceVu0FMATRIX[4][4] __attribute__((aligned (16)));
+typedef int qword[4] __attribute__((aligned(16)));
+typedef int sceVu0IVECTOR[4] __attribute__((aligned(16)));
+typedef float sceVu0FVECTOR[4] __attribute__((aligned(16)));
+typedef float sceVu0FMATRIX[4][4] __attribute__((aligned(16)));
 
 // prototypes
 
@@ -108,7 +108,7 @@ void sceVu0InterVector(sceVu0FVECTOR v0, sceVu0FVECTOR v1, sceVu0FVECTOR v2, flo
 /// @param v0 Output vector
 /// @param v1 Input vector
 /// @param v2 Input vector
-/// @param r Interpolation parameter 
+/// @param r Interpolation parameter
 void sceVu0InterVectorXYZ(sceVu0FVECTOR v0, sceVu0FVECTOR v1, sceVu0FVECTOR v2, float r);
 
 /// @brief Divide vector by scalar (v0 = v1 / q)
@@ -226,8 +226,7 @@ void sceVu0NormalLightMatrix(sceVu0FMATRIX m, sceVu0FVECTOR l0, sceVu0FVECTOR l1
 /// @param c1 Light source color 1
 /// @param c2 Light source color 2
 /// @param a Ambient light color
-void sceVu0LightColorMatrix(sceVu0FMATRIX m, sceVu0FVECTOR c0, 
-						sceVu0FVECTOR c1, sceVu0FVECTOR c2, sceVu0FVECTOR a);
+void sceVu0LightColorMatrix(sceVu0FMATRIX m, sceVu0FVECTOR c0, sceVu0FVECTOR c1, sceVu0FVECTOR c2, sceVu0FVECTOR a);
 
 /// @brief Generate view screen matrix
 /// @param m Output matrix containing view screen
@@ -240,8 +239,7 @@ void sceVu0LightColorMatrix(sceVu0FMATRIX m, sceVu0FVECTOR c0,
 /// @param zmax Z-buffer maximum value
 /// @param nearz Z of near clipping plane
 /// @param farz Z of far clipping plane
-void sceVu0ViewScreenMatrix(sceVu0FMATRIX m, float scrz, float ax, float ay, 
-	float cx, float cy, float zmin, float zmax, float nearz, float farz);
+void sceVu0ViewScreenMatrix(sceVu0FMATRIX m, float scrz, float ax, float ay, float cx, float cy, float zmin, float zmax, float nearz, float farz);
 
 /// @brief Generate drop shadow projection matrix
 /// @param m Output matrix containing drop shadow projection
@@ -250,8 +248,7 @@ void sceVu0ViewScreenMatrix(sceVu0FMATRIX m, float scrz, float ax, float ay,
 /// @param b Projection plane of shadow
 /// @param c Projection plane of shadow
 /// @param mode Light source type, 0 = Parallel, 1 = Point
-void sceVu0DropShadowMatrix(sceVu0FMATRIX m, 
-				sceVu0FVECTOR lp, float a, float b, float c, int mode);
+void sceVu0DropShadowMatrix(sceVu0FMATRIX m, sceVu0FVECTOR lp, float a, float b, float c, int mode);
 
 /// @brief Check for clipping according to display range
 /// @param minv Minimum value of the display range
@@ -260,7 +257,7 @@ void sceVu0DropShadowMatrix(sceVu0FMATRIX m,
 /// @param vm Vertex vector pointer
 /// @param n Number of vertices
 /// @return 1 if all vertices are outside the display range
-int sceVu0ClipAll(sceVu0FVECTOR minv, sceVu0FVECTOR maxv, sceVu0FMATRIX ms, sceVu0FVECTOR *vm, int n);
+int sceVu0ClipAll(sceVu0FVECTOR minv, sceVu0FVECTOR maxv, sceVu0FMATRIX ms, sceVu0FVECTOR* vm, int n);
 
 /// @brief Clamp each element of v1 to the range [min, max] and store the result in v0
 /// @param v0 Output vector
@@ -287,7 +284,7 @@ int sceVu0ClipScreen3(sceVu0FVECTOR v0, sceVu0FVECTOR v1, sceVu0FVECTOR v2);
 /// @param v1 Input pointer to vector representing vertex
 /// @param n Input number of vertices
 /// @param mode Format of output values, 0 = Fixed-point with 4-bit fractional part, 1 = Fixed-point with 0-bit fractional part
-void sceVu0RotTransPersN(sceVu0IVECTOR *v0, sceVu0FMATRIX m0, sceVu0FVECTOR *v1, int n, int mode);
+void sceVu0RotTransPersN(sceVu0IVECTOR* v0, sceVu0FMATRIX m0, sceVu0FVECTOR* v1, int n, int mode);
 
 /// @brief Perspective transformation to screen coordinates on a single vertex specified by `v1` using `m0`.
 /// @param v0 Output vector representing screen coordinates

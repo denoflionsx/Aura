@@ -405,7 +405,8 @@ ccEffThunderData skillThunderEff2 = { 1.5707964f, 0.3926991f, 2.0f, 2.0f, 0, 0, 
 ccEffTimeTbl tt10Tbl[8] = { { 0, 1 }, { 4, 1 }, { 8, 1 }, { 12, 1 }, { 16, 1 }, { 20, 1 }, { 24, 1 }, { 28, 1 } };
 ccEffTimeTbl tt20Tbl[10] = { { 0, 1 }, { 4, 1 }, { 8, 1 }, { 12, 1 }, { 14, 1 }, { 16, 1 }, { 18, 1 }, { 20, 1 }, { 24, 1 }, { 28, 1 } };
 ccEffTimeTbl tt30Tbl[12] = { { 0, 1 }, { 4, 1 }, { 8, 1 }, { 10, 1 }, { 12, 1 }, { 14, 1 }, { 15, 1 }, { 16, 1 }, { 18, 1 }, { 20, 1 }, { 24, 1 }, { 28, 1 } };
-ccEffTimeTbl tt40Tbl[14] = { { 0, 1 }, { 4, 1 }, { 8, 1 }, { 12, 1 }, { 16, 1 }, { 17, 1 }, { 18, 1 }, { 19, 1 }, { 20, 1 }, { 21, 1 }, { 22, 1 }, { 23, 1 }, { 24, 1 }, { 28, 1 } };
+ccEffTimeTbl tt40Tbl[14] = { { 0, 1 },  { 4, 1 },  { 8, 1 },  { 12, 1 }, { 16, 1 }, { 17, 1 }, { 18, 1 },
+                             { 19, 1 }, { 20, 1 }, { 21, 1 }, { 22, 1 }, { 23, 1 }, { 24, 1 }, { 28, 1 } };
 ccEffTimeTbl* tornadeThunderTbl[16] = {
     tt10Tbl, tt10Tbl, tt10Tbl, tt10Tbl, tt20Tbl, tt20Tbl, tt20Tbl, tt20Tbl, tt30Tbl, tt30Tbl, tt30Tbl, tt30Tbl, tt40Tbl, tt40Tbl, tt40Tbl, tt40Tbl,
 };
@@ -993,1156 +994,1156 @@ void ccEffect::Main()
     s->tt = 1.0f;
     // State machines and spawners run on ticks; drawing and attached positions every rendered frame.
     if (PC_IsFixedTick()) {
-    PcFixedDtScope pcFixedEffectPre;
-    pcTicked = 1;
-    if (posPtr) {
-        sceVu0CopyVector(pos, *posPtr);
-    }
-
-    if (rotPtr) {
-        sceVu0CopyVector(rot, *rotPtr);
-    }
-
-    if (linkPtr) {
-        sceVu0CopyVector(pos, PosOf(linkPtr));
-        sceVu0CopyVector(rot, linkPtr->rot);
-    }
-
-    switch (id) {
-    case -15:
-    case 9:
-    case 10:
-    case 11:
-    case 15:
-    case 16:
-    case 17:
-    case 18:
-    case 25:
-    case 26:
-    case 27:
-    case 28:
-    case 42:
-    case 43:
-    case 44:
-    case 45:
-    case 46:
-    case 47:
-    case 48:
-    case 49:
-    case 50:
-    case 51:
-    case 52:
-    case 53:
-    case 54:
-    case 55:
-    case 66:
-    case 67:
-    case 68:
-    case 69:
-    case 70:
-    case 71:
-    case 72:
-    case 73:
-    case 74:
-    case 75:
-    case 76:
-    case 77:
-    case 78:
-    case 114:
-    case 115:
-    case 116:
-    case 117:
-    case 118:
-    case 119:
-    case 120:
-    case 121:
-    case 122:
-    case 123:
-    case 124:
-    case 125:
-    case 126:
-    case 127:
-    case 128:
-    case 129:
-    case 134:
-    case 135:
-    case 136:
-    case 137:
-    case 138:
-    case 139:
-    case 140:
-    case 141:
-    case 142:
-    case 143:
-    case 144:
-    case 145:
-    case 146:
-    case 147:
-    case 148:
-    case 149:
-    case 155:
-    case 156:
-    case 157:
-    case 158:
-    case 159:
-    case 160:
-    case 161:
-    case 162:
-    case 163:
-        rot[0] = DEG2RAD(RAD2DEG(rot[0]) + rotSpeed[0]);
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + rotSpeed[2]);
-        sceVu0AddVector(pos, pos, speed);
-        if ((flags & 3) != 3 && pos[2] < -500.0f) {
-            flags |= 3;
-            age = cnt = 80;
+        PcFixedDtScope pcFixedEffectPre;
+        pcTicked = 1;
+        if (posPtr) {
+            sceVu0CopyVector(pos, *posPtr);
         }
 
-        pos[3] = 1.0f;
-        if (!(flags & 1)) {
-            speed[2] -= 2.0f;
+        if (rotPtr) {
+            sceVu0CopyVector(rot, *rotPtr);
         }
-        break;
-    case 5: {
-        int fadeInTime = 10;
-        int fadeOutTime = 3;
 
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
         if (linkPtr) {
             sceVu0CopyVector(pos, PosOf(linkPtr));
             sceVu0CopyVector(rot, linkPtr->rot);
-            flags = linkPtr->flags;
-            if (flags == 0) {
-                age = cnt = linkPtr->cnt;
-            }
-        }
-        break;
-    }
-    case 0:
-    case 6:
-    case 87:
-    case 88: {
-        int fadeInTime = 10;
-        int fadeOutTime = 3;
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        if (id != 88) {
-            rot[1] = DEG2RAD(RAD2DEG(rot[1]) + 0x400);
         }
 
-        if (ccCheckTarget(targetPtr)) {
-            sceVu0CopyVector(posT, targetPtr->pos);
-        }
-
-        sceVu0AddVector(pos, posT, offset);
-        pos[2] = offset[2];
-        pos[3] = 1.0f;
-        break;
-    }
-    case 3:
-        ccUpdateTransferRingVisual(this);
-        sceVu0CopyVector(pos, targetPtr->pos);
-        pos[2] += offset[2];
-        break;
-    case 7: {
-        float sc;
-        float zoomRate = 0.9f;
-        float zoomRate2 = 0.03f;
-        int fadeOutTime = 10;
-
-        sc = cnt;
-        sceVu0ScaleVector(scale, oneVector, 1.0f + sc * (zoomRate - zoomRate2 * sc));
-        FadeOut(fadeOutTime, lifeTime);
-        break;
-    }
-    case 171: {
-        float sc;
-        float zoomRate = 2.9f;
-        float zoomRate2 = 0.03f;
-        int fadeOutTime = 10;
-
-        sc = cnt;
-        sceVu0ScaleVector(scale, oneVector, 1.0f + sc * (zoomRate - zoomRate2 * sc));
-        FadeOut(fadeOutTime, lifeTime);
-        break;
-    }
-    case 172: {
-        int fadeOutTime = 6;
-        float sc;
-
-        sc = temp[0].f - temp[1].f;
-        sc *= 0.3f;
-        temp[1].f += sc;
-        sceVu0ScaleVector(scale, oneVector, temp[1].f);
-        FadeOut(fadeOutTime, lifeTime);
-        break;
-    }
-    case 29:
-    case 30:
-    case 31:
-    case 32:
-    case 33:
-    case 34:
-    case 35:
-    case 36:
-    case 37:
-    case 38:
-    case 39:
-    case 40:
-    case 41: {
-        int LIFTUP = 14;
-        int STOP = 17;
-        int WAIT = 27;
-        int fadeInTime = 6;
-        int fadeOutTime = 55;
-        float t;
-        sceVu0FVECTOR pp;
-        sceVu0FMATRIX mm;
-        int atr;
-
-        if (cnt == 0) {
-            offset[3] = -500.0f;
-            speed[0] = 45.0f;
-        }
-        else if (cnt < LIFTUP) {
-            speed[0] += -1.1f;
-            offset[3] += speed[0];
-        }
-        else if (cnt < STOP) {
-            speed[0] = -0.5f * speed[0];
-            offset[3] += speed[0];
-        }
-        else if (cnt < WAIT) {
-            speed[0] = -10.0f;
-        }
-        else {
-            offset[3] += speed[0];
-        }
-
-        sceVu0UnitMatrix(mm);
-        sceVu0RotMatrix(mm, mm, rot);
-        ClearVector(pp);
-        pp[2] = offset[3];
-        sceVu0ApplyMatrix(pp, mm, pp);
-        sceVu0AddVector(pos, offset, pp);
-        pos[3] = 1.0f;
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        if (cnt == LIFTUP) {
-            switch (id) {
-            case 29:
-            case 30:
-            case 31:
-            case 32:
-                atr = 0;
-                break;
-            case 33:
-            case 34:
-            case 35:
-            case 36:
-                atr = 1;
-                break;
-            case 37:
-            case 38:
-            case 39:
-            case 40:
-                atr = 2;
-                break;
-            case 41:
-                atr = 3;
-                break;
+        switch (id) {
+        case -15:
+        case 9:
+        case 10:
+        case 11:
+        case 15:
+        case 16:
+        case 17:
+        case 18:
+        case 25:
+        case 26:
+        case 27:
+        case 28:
+        case 42:
+        case 43:
+        case 44:
+        case 45:
+        case 46:
+        case 47:
+        case 48:
+        case 49:
+        case 50:
+        case 51:
+        case 52:
+        case 53:
+        case 54:
+        case 55:
+        case 66:
+        case 67:
+        case 68:
+        case 69:
+        case 70:
+        case 71:
+        case 72:
+        case 73:
+        case 74:
+        case 75:
+        case 76:
+        case 77:
+        case 78:
+        case 114:
+        case 115:
+        case 116:
+        case 117:
+        case 118:
+        case 119:
+        case 120:
+        case 121:
+        case 122:
+        case 123:
+        case 124:
+        case 125:
+        case 126:
+        case 127:
+        case 128:
+        case 129:
+        case 134:
+        case 135:
+        case 136:
+        case 137:
+        case 138:
+        case 139:
+        case 140:
+        case 141:
+        case 142:
+        case 143:
+        case 144:
+        case 145:
+        case 146:
+        case 147:
+        case 148:
+        case 149:
+        case 155:
+        case 156:
+        case 157:
+        case 158:
+        case 159:
+        case 160:
+        case 161:
+        case 162:
+        case 163:
+            rot[0] = DEG2RAD(RAD2DEG(rot[0]) + rotSpeed[0]);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + rotSpeed[2]);
+            sceVu0AddVector(pos, pos, speed);
+            if ((flags & 3) != 3 && pos[2] < -500.0f) {
+                flags |= 3;
+                age = cnt = 80;
             }
 
-            ClearVector(pp);
-            pp[0] = DEG2RAD(-0x4000);
-            effUpheavalFragment(pos, pp, 40.0f, 6, atr);
-            ClearVector(pp);
-            pp[0] = DEG2RAD(-0x4000);
-            effUpheavalFlash(pos, pp, 40.0f, 6, atr);
-        }
-        break;
-    }
-    case 56: {
-        float SXY = 2.6f;
-        float SZ_S = 0.5f;
-        float SZ_E = 2.2f;
-        int fadeInTime = 3;
-        int fadeOutTime = 5;
+            pos[3] = 1.0f;
+            if (!(flags & 1)) {
+                speed[2] -= 2.0f;
+            }
+            break;
+        case 5: {
+            int fadeInTime = 10;
+            int fadeOutTime = 3;
 
-        scale[0] = scale[1] = SXY;
-        scale[2] = SZ_S + cnt * ((SZ_E - SZ_S) / lifeTime);
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x333);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 57:
-    case 58:
-    case 59:
-    case 60:
-    case 61:
-    case 62:
-    case 63:
-    case 164:
-    case 165: {
-        int fadeInTime = 10;
-        int fadeOutTime = 15;
-        int liftTime = 10;
-        int rotStopTime = 20;
-
-        if (cnt < rotStopTime) {
-            rot[2] = DEG2RAD(rotSpeed[2] + ((rotStopTime - cnt) << 15) / rotStopTime);
-        }
-        else {
-            rot[2] = DEG2RAD(rotSpeed[2]);
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        if (cnt < liftTime) {
-            pos[2] = offset[0] + (offset[1] * cnt) / liftTime;
-        }
-        else {
-            pos[2] = offset[0] + offset[1];
-        }
-        break;
-    }
-    case 64: {
-        float SXY_S[3] = { 2.2f, 3.0f, 3.8f };
-        float SXY_E[3] = { 3.0f, 6.0f, 9.0f };
-        float SZ_S[3] = { 0.6f, 0.5f, 0.4f };
-        float SZ_E[3] = { 8.0f, 7.0f, 6.0f };
-        int fadeInTime = 5;
-        int fadeOutTime = 10;
-        float sxy_lim;
-        float sz_lim;
-
-        sxy_lim = SXY_S[param] + (level * (SXY_E[param] - SXY_S[param])) / 5.0f;
-        sz_lim = SZ_S[param] + (level * (SZ_E[param] - SZ_S[param])) / 5.0f;
-        scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
-        if (scale[0] > sxy_lim) {
-            scale[0] = sxy_lim;
-        }
-
-        scale[1] = scale[0];
-        scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
-        if (scale[2] > sz_lim) {
-            scale[2] = sz_lim;
-        }
-
-        if (param == 1) {
-            rot[2] = DEG2RAD(RAD2DEG(rot[2]) - 0x333);
-        }
-        else {
-            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x333);
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 65: {
-        float SXY_S = 0.5f;
-        float SXY_E = 2.2f;
-        float SZ_S = 0.0f;
-        float SZ_E = 9.0f;
-        int fadeInTime = 5;
-        int fadeOutTime = 10;
-        float sxy_lim;
-        float sz_lim;
-
-        sxy_lim = SXY_S + (level * (SXY_E - SXY_S)) / 5.0f;
-        sz_lim = SZ_S + (level * (SZ_E - SZ_S)) / 5.0f;
-        scale[0] = SXY_S + cnt * ((SXY_E - SXY_S) / lifeTime);
-        if (scale[0] > sxy_lim) {
-            scale[0] = sxy_lim;
-        }
-
-        scale[1] = scale[0];
-        scale[2] = SZ_S + cnt * ((SZ_E - SZ_S) / lifeTime);
-        if (scale[2] > sz_lim) {
-            scale[2] = sz_lim;
-        }
-
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x333);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 79: {
-        float SXY_S = 0.5f;
-        float SXY_E = 2.8f;
-        float SZ_S = 0.5f;
-        float SZ_E = 1.5f;
-        int fadeInTime = 5;
-        int fadeOutTime = 5;
-
-        scale[1] = scale[0] = SXY_S + cnt * ((SXY_E - SXY_S) / lifeTime);
-        scale[2] = SZ_S + cnt * ((SZ_E - SZ_S) / lifeTime);
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x444);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 80: {
-        float SXY_S[2] = { 1.0f, 1.0f };
-        float SXY_E[2] = { 2.8f, 3.6f };
-        float SZ_S[2] = { 1.0f, 1.0f };
-        float SZ_E[2] = { 2.1f, 2.3f };
-        int fadeInTime = 5;
-        int fadeOutTime = 5;
-        short ROT_Z[2] = { -0x888, 0x888 };
-
-        scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
-        scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[param]);
-        if (param) {
-            pos[2] += 12.6f;
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 81: {
-        float SXY_S[2] = { 1.0f, 1.0f };
-        float SXY_E[2] = { 3.0f, 2.0f };
-        float SZ_S[2] = { 1.0f, 1.0f };
-        float SZ_M[2] = { 4.5f, 6.8f };
-        float SZ_E[2] = { 5.3f, 8.9f };
-        int fadeInTime = 5;
-        int fadeOutTime = 5;
-        short ROT_Z[2] = { -0x444, 0x444 };
-
-        scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
-        scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[param]);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 82: {
-        float SXYZ_S[2] = { 0.0f, 2.0f };
-        float SXYZ_E[2] = { 2.0f, 0.0f };
-        int fadeInTime = 2;
-        int fadeOutTime = 15;
-
-        pos[2] += offset[2];
-        scale[2] = scale[1] = scale[0] = SXYZ_S[param] + cnt * ((SXYZ_E[param] - SXYZ_S[param]) / lifeTime);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 83: {
-        float SXY_S[2] = { 0.5f, 2.5f };
-        float SXY_E[2] = { 2.5f, 0.5f };
-        int fadeInTime = 5;
-        int fadeOutTime = 15;
-
-        scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 84: {
-        float SXY_S[2] = { 1.0f, 3.0f };
-        float SXY_E[2] = { 3.0f, 1.0f };
-        float SZ_S[2] = { 0.2f, 1.2f };
-        float SZ_E[2] = { 1.2f, 0.2f };
-        int fadeInTime = 5;
-        int fadeOutTime = 15;
-
-        scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
-        scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 85:
-    case 86: {
-        float SXYZ_S[2] = { 0.0f, 2.0f };
-        float SXYZ_E[2] = { 2.0f, 0.0f };
-        int fadeInTime[2] = { 2, 12 };
-        int fadeOutTime[2] = { 15, 2 };
-
-        pos[2] += offset[2];
-        tex->scaleX = tex->scaleY = SXYZ_S[param] + cnt * ((SXYZ_E[param] - SXYZ_S[param]) / lifeTime);
-        FadeInOut(fadeInTime[param], fadeOutTime[param], lifeTime);
-        break;
-    }
-    case 89: {
-        int anmTime = 30;
-        int fadeInTime = 5;
-        int fadeOutTime = 25;
-        float SXY_S[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
-        float SXY_E[4] = { 0.6f, 1.5f, 2.0f, 2.5f };
-        float SZ_S[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
-        float SZ_E[4] = { 0.5625f, 0.625f, 0.6875f, 0.75f };
-        short ROT_Z = 0x4000;
-
-        if (temp[0].i) {
-            sceVu0AddVector(pos, posT, offset);
-        }
-        else {
-            sceVu0AddVector(pos, pos, offset);
-        }
-
-        pos[3] = 1.0f;
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z / anmTime);
-        scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / anmTime);
-        scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / anmTime);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 90: {
-        int anmCnt;
-        int anmTime = 30;
-        int fadeInTime = 5;
-        int fadeOutTime = 25;
-        float SXY_S[2][4] = { { 1.0f, 1.0f, 2.6f, 2.6f }, { 1.0f, 1.0f, 1.0f, 1.0f } };
-        float SXY_E[2][4] = { { 1.55f, 1.55f, 6.06f, 6.06f }, { 1.5f, 1.5f, 6.1f, 6.1f } };
-        float SZ_S[2][4] = { { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f } };
-        float SZ_E[2][4] = { { 3.25f, 5.5f, 7.75f, 10.0f }, { 4.625f, 8.25f, 10.875f, 15.5f } };
-        float TRANS_Z[2][4] = { { 50.0f, 60.0f, 70.0f, 80.0f }, { 93.75f, 112.5f, 131.25f, 150.0f } };
-        short ROT_Z[2] = { 0x4000, -0x4000 };
-
-        anmCnt = cnt;
-        if (anmCnt > anmTime) {
-            anmCnt = anmTime;
-        }
-
-        if (temp[0].i) {
-            sceVu0AddVector(pos, posT, offset);
-        }
-        else {
-            sceVu0AddVector(pos, pos, offset);
-        }
-
-        pos[2] += (anmCnt * TRANS_Z[flags][param]) / anmTime;
-        pos[3] = 1.0f;
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[flags] / anmTime);
-        scale[1] = scale[0] = SXY_S[flags][param] + cnt * ((SXY_E[flags][param] - SXY_S[flags][param]) / anmTime);
-        scale[2] = SZ_S[flags][param] + cnt * ((SZ_E[flags][param] - SZ_S[flags][param]) / anmTime);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 91: {
-        int anmCnt;
-        int anmTime = 30;
-        int fadeInTime = 5;
-        int fadeOutTime = 25;
-
-        float SXY_S[4][4] = {
-            { 0.1f, 0.1f, 1.0f, 1.0f },
-            { 0.1f, 0.1f, 1.0f, 1.0f },
-            { 0.1f, 0.1f, 1.0f, 1.0f },
-            { 0.6f, 0.6f, 1.0f, 1.0f },
-        };
-        float SXY_E[4][4] = {
-            { 0.525f, 0.05f, 6.0f, 8.0f },
-            { 0.8f, 0.6f, 6.4f, 6.2f },
-            { 1.05f, 0.524f, 6.0f, 6.0f },
-            { 1.0f, 0.524f, 7.0f, 7.0f },
-        };
-        float SZ_S[4][4] = {
-            { 1.0f, 1.0f, 1.0f, 1.0f },
-            { 1.0f, 1.0f, 1.0f, 1.0f },
-            { 1.0f, 1.0f, 1.0f, 1.0f },
-            { 1.0f, 1.0f, 1.0f, 1.0f },
-        };
-        float SZ_E[4][4] = {
-            { 1.475f, 1.95f, 2.425f, 2.9f },
-            { 1.6f, 2.2f, 2.8f, 3.4f },
-            { 1.875f, 2.75f, 3.625f, 4.5f },
-            { 1.6f, 2.2f, 2.8f, 3.4f },
-        };
-        float TRANS_Z[4][4] = {
-            { 56.25f, 67.5f, 78.75f, 90.0f },
-            { 150.0f, 180.0f, 210.0f, 240.0f },
-            { 250.0f, 300.0f, 350.0f, 400.0f },
-            { 350.0f, 420.0f, 490.0f, 560.0f },
-        };
-        short ROT_Z[4] = { 0x4000, -0x4000, 0x4000, -0x4000 };
-
-        anmCnt = cnt;
-        if (anmCnt > anmTime) {
-            anmCnt = anmTime;
-        }
-
-        if (temp[0].i) {
-            sceVu0AddVector(pos, posT, offset);
-        }
-        else {
-            sceVu0AddVector(pos, pos, offset);
-        }
-
-        pos[2] += (anmCnt * TRANS_Z[flags][param]) / anmTime;
-        pos[3] = 1.0f;
-        rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[flags] / anmTime);
-        scale[1] = scale[0] = SXY_S[flags][param] + cnt * ((SXY_E[flags][param] - SXY_S[flags][param]) / anmTime);
-        scale[2] = SZ_S[flags][param] + cnt * ((SZ_E[flags][param] - SZ_S[flags][param]) / anmTime);
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 100:
-    case 101:
-        tex->scaleX = tex->scaleY = scale[0];
-    case 92:
-    case 93:
-    case 94:
-    case 95:
-    case 96:
-    case 97:
-    case 98:
-    case 99: {
-        float r;
-        short d;
-        int fadeInTime = 5;
-        int fadeOutTime = 10;
-
-        velocity += speed[1];
-        d = RAD2DEG((speed[0] * speed[3]) / velocity);
-        rotSpeed[2] += d;
-        r = DEG2RAD(rotSpeed[2]);
-        offset[0] = velocity * cosf(r);
-        offset[1] = velocity * sinf(r);
-        offset[2] += speed[2];
-        sceVu0AddVector(pos, posT, offset);
-        rot[2] = -r;
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 102:
-    case 103:
-    case 104:
-    case 105:
-    case 106:
-    case 107:
-    case 108:
-    case 109:
-    case 110:
-    case 111:
-    case 112: {
-        int fadeInTime = 20;
-        int fadeOutTime = 10;
-        int downTime = 20;
-        int* sw;
-        sceVu0FVECTOR sp;
-
-        sw = (int*)temp[0].i;
-        if (flags == 0 && *sw) {
-            if (temp[1].i-- < 0) {
-                flags = 1;
-                if (ccCheckTarget(targetPtr)) {
-                    sceVu0CopyVector(sp, targetPtr->pos);
-                    sp[2] += 0.5f * targetPtr->base->height;
-                    sceVu0SubVector(speed, sp, pos);
-                    sceVu0Normalize(speed, speed);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            if (linkPtr) {
+                sceVu0CopyVector(pos, PosOf(linkPtr));
+                sceVu0CopyVector(rot, linkPtr->rot);
+                flags = linkPtr->flags;
+                if (flags == 0) {
+                    age = cnt = linkPtr->cnt;
                 }
-                else {
+            }
+            break;
+        }
+        case 0:
+        case 6:
+        case 87:
+        case 88: {
+            int fadeInTime = 10;
+            int fadeOutTime = 3;
+
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            if (id != 88) {
+                rot[1] = DEG2RAD(RAD2DEG(rot[1]) + 0x400);
+            }
+
+            if (ccCheckTarget(targetPtr)) {
+                sceVu0CopyVector(posT, targetPtr->pos);
+            }
+
+            sceVu0AddVector(pos, posT, offset);
+            pos[2] = offset[2];
+            pos[3] = 1.0f;
+            break;
+        }
+        case 3:
+            ccUpdateTransferRingVisual(this);
+            sceVu0CopyVector(pos, targetPtr->pos);
+            pos[2] += offset[2];
+            break;
+        case 7: {
+            float sc;
+            float zoomRate = 0.9f;
+            float zoomRate2 = 0.03f;
+            int fadeOutTime = 10;
+
+            sc = cnt;
+            sceVu0ScaleVector(scale, oneVector, 1.0f + sc * (zoomRate - zoomRate2 * sc));
+            FadeOut(fadeOutTime, lifeTime);
+            break;
+        }
+        case 171: {
+            float sc;
+            float zoomRate = 2.9f;
+            float zoomRate2 = 0.03f;
+            int fadeOutTime = 10;
+
+            sc = cnt;
+            sceVu0ScaleVector(scale, oneVector, 1.0f + sc * (zoomRate - zoomRate2 * sc));
+            FadeOut(fadeOutTime, lifeTime);
+            break;
+        }
+        case 172: {
+            int fadeOutTime = 6;
+            float sc;
+
+            sc = temp[0].f - temp[1].f;
+            sc *= 0.3f;
+            temp[1].f += sc;
+            sceVu0ScaleVector(scale, oneVector, temp[1].f);
+            FadeOut(fadeOutTime, lifeTime);
+            break;
+        }
+        case 29:
+        case 30:
+        case 31:
+        case 32:
+        case 33:
+        case 34:
+        case 35:
+        case 36:
+        case 37:
+        case 38:
+        case 39:
+        case 40:
+        case 41: {
+            int LIFTUP = 14;
+            int STOP = 17;
+            int WAIT = 27;
+            int fadeInTime = 6;
+            int fadeOutTime = 55;
+            float t;
+            sceVu0FVECTOR pp;
+            sceVu0FMATRIX mm;
+            int atr;
+
+            if (cnt == 0) {
+                offset[3] = -500.0f;
+                speed[0] = 45.0f;
+            }
+            else if (cnt < LIFTUP) {
+                speed[0] += -1.1f;
+                offset[3] += speed[0];
+            }
+            else if (cnt < STOP) {
+                speed[0] = -0.5f * speed[0];
+                offset[3] += speed[0];
+            }
+            else if (cnt < WAIT) {
+                speed[0] = -10.0f;
+            }
+            else {
+                offset[3] += speed[0];
+            }
+
+            sceVu0UnitMatrix(mm);
+            sceVu0RotMatrix(mm, mm, rot);
+            ClearVector(pp);
+            pp[2] = offset[3];
+            sceVu0ApplyMatrix(pp, mm, pp);
+            sceVu0AddVector(pos, offset, pp);
+            pos[3] = 1.0f;
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            if (cnt == LIFTUP) {
+                switch (id) {
+                case 29:
+                case 30:
+                case 31:
+                case 32:
+                    atr = 0;
+                    break;
+                case 33:
+                case 34:
+                case 35:
+                case 36:
+                    atr = 1;
+                    break;
+                case 37:
+                case 38:
+                case 39:
+                case 40:
+                    atr = 2;
+                    break;
+                case 41:
+                    atr = 3;
+                    break;
+                }
+
+                ClearVector(pp);
+                pp[0] = DEG2RAD(-0x4000);
+                effUpheavalFragment(pos, pp, 40.0f, 6, atr);
+                ClearVector(pp);
+                pp[0] = DEG2RAD(-0x4000);
+                effUpheavalFlash(pos, pp, 40.0f, 6, atr);
+            }
+            break;
+        }
+        case 56: {
+            float SXY = 2.6f;
+            float SZ_S = 0.5f;
+            float SZ_E = 2.2f;
+            int fadeInTime = 3;
+            int fadeOutTime = 5;
+
+            scale[0] = scale[1] = SXY;
+            scale[2] = SZ_S + cnt * ((SZ_E - SZ_S) / lifeTime);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x333);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 57:
+        case 58:
+        case 59:
+        case 60:
+        case 61:
+        case 62:
+        case 63:
+        case 164:
+        case 165: {
+            int fadeInTime = 10;
+            int fadeOutTime = 15;
+            int liftTime = 10;
+            int rotStopTime = 20;
+
+            if (cnt < rotStopTime) {
+                rot[2] = DEG2RAD(rotSpeed[2] + ((rotStopTime - cnt) << 15) / rotStopTime);
+            }
+            else {
+                rot[2] = DEG2RAD(rotSpeed[2]);
+            }
+
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            if (cnt < liftTime) {
+                pos[2] = offset[0] + (offset[1] * cnt) / liftTime;
+            }
+            else {
+                pos[2] = offset[0] + offset[1];
+            }
+            break;
+        }
+        case 64: {
+            float SXY_S[3] = { 2.2f, 3.0f, 3.8f };
+            float SXY_E[3] = { 3.0f, 6.0f, 9.0f };
+            float SZ_S[3] = { 0.6f, 0.5f, 0.4f };
+            float SZ_E[3] = { 8.0f, 7.0f, 6.0f };
+            int fadeInTime = 5;
+            int fadeOutTime = 10;
+            float sxy_lim;
+            float sz_lim;
+
+            sxy_lim = SXY_S[param] + (level * (SXY_E[param] - SXY_S[param])) / 5.0f;
+            sz_lim = SZ_S[param] + (level * (SZ_E[param] - SZ_S[param])) / 5.0f;
+            scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
+            if (scale[0] > sxy_lim) {
+                scale[0] = sxy_lim;
+            }
+
+            scale[1] = scale[0];
+            scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
+            if (scale[2] > sz_lim) {
+                scale[2] = sz_lim;
+            }
+
+            if (param == 1) {
+                rot[2] = DEG2RAD(RAD2DEG(rot[2]) - 0x333);
+            }
+            else {
+                rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x333);
+            }
+
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 65: {
+            float SXY_S = 0.5f;
+            float SXY_E = 2.2f;
+            float SZ_S = 0.0f;
+            float SZ_E = 9.0f;
+            int fadeInTime = 5;
+            int fadeOutTime = 10;
+            float sxy_lim;
+            float sz_lim;
+
+            sxy_lim = SXY_S + (level * (SXY_E - SXY_S)) / 5.0f;
+            sz_lim = SZ_S + (level * (SZ_E - SZ_S)) / 5.0f;
+            scale[0] = SXY_S + cnt * ((SXY_E - SXY_S) / lifeTime);
+            if (scale[0] > sxy_lim) {
+                scale[0] = sxy_lim;
+            }
+
+            scale[1] = scale[0];
+            scale[2] = SZ_S + cnt * ((SZ_E - SZ_S) / lifeTime);
+            if (scale[2] > sz_lim) {
+                scale[2] = sz_lim;
+            }
+
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x333);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 79: {
+            float SXY_S = 0.5f;
+            float SXY_E = 2.8f;
+            float SZ_S = 0.5f;
+            float SZ_E = 1.5f;
+            int fadeInTime = 5;
+            int fadeOutTime = 5;
+
+            scale[1] = scale[0] = SXY_S + cnt * ((SXY_E - SXY_S) / lifeTime);
+            scale[2] = SZ_S + cnt * ((SZ_E - SZ_S) / lifeTime);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x444);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 80: {
+            float SXY_S[2] = { 1.0f, 1.0f };
+            float SXY_E[2] = { 2.8f, 3.6f };
+            float SZ_S[2] = { 1.0f, 1.0f };
+            float SZ_E[2] = { 2.1f, 2.3f };
+            int fadeInTime = 5;
+            int fadeOutTime = 5;
+            short ROT_Z[2] = { -0x888, 0x888 };
+
+            scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
+            scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[param]);
+            if (param) {
+                pos[2] += 12.6f;
+            }
+
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 81: {
+            float SXY_S[2] = { 1.0f, 1.0f };
+            float SXY_E[2] = { 3.0f, 2.0f };
+            float SZ_S[2] = { 1.0f, 1.0f };
+            float SZ_M[2] = { 4.5f, 6.8f };
+            float SZ_E[2] = { 5.3f, 8.9f };
+            int fadeInTime = 5;
+            int fadeOutTime = 5;
+            short ROT_Z[2] = { -0x444, 0x444 };
+
+            scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
+            scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[param]);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 82: {
+            float SXYZ_S[2] = { 0.0f, 2.0f };
+            float SXYZ_E[2] = { 2.0f, 0.0f };
+            int fadeInTime = 2;
+            int fadeOutTime = 15;
+
+            pos[2] += offset[2];
+            scale[2] = scale[1] = scale[0] = SXYZ_S[param] + cnt * ((SXYZ_E[param] - SXYZ_S[param]) / lifeTime);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 83: {
+            float SXY_S[2] = { 0.5f, 2.5f };
+            float SXY_E[2] = { 2.5f, 0.5f };
+            int fadeInTime = 5;
+            int fadeOutTime = 15;
+
+            scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 84: {
+            float SXY_S[2] = { 1.0f, 3.0f };
+            float SXY_E[2] = { 3.0f, 1.0f };
+            float SZ_S[2] = { 0.2f, 1.2f };
+            float SZ_E[2] = { 1.2f, 0.2f };
+            int fadeInTime = 5;
+            int fadeOutTime = 15;
+
+            scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / lifeTime);
+            scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / lifeTime);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 85:
+        case 86: {
+            float SXYZ_S[2] = { 0.0f, 2.0f };
+            float SXYZ_E[2] = { 2.0f, 0.0f };
+            int fadeInTime[2] = { 2, 12 };
+            int fadeOutTime[2] = { 15, 2 };
+
+            pos[2] += offset[2];
+            tex->scaleX = tex->scaleY = SXYZ_S[param] + cnt * ((SXYZ_E[param] - SXYZ_S[param]) / lifeTime);
+            FadeInOut(fadeInTime[param], fadeOutTime[param], lifeTime);
+            break;
+        }
+        case 89: {
+            int anmTime = 30;
+            int fadeInTime = 5;
+            int fadeOutTime = 25;
+            float SXY_S[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+            float SXY_E[4] = { 0.6f, 1.5f, 2.0f, 2.5f };
+            float SZ_S[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+            float SZ_E[4] = { 0.5625f, 0.625f, 0.6875f, 0.75f };
+            short ROT_Z = 0x4000;
+
+            if (temp[0].i) {
+                sceVu0AddVector(pos, posT, offset);
+            }
+            else {
+                sceVu0AddVector(pos, pos, offset);
+            }
+
+            pos[3] = 1.0f;
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z / anmTime);
+            scale[1] = scale[0] = SXY_S[param] + cnt * ((SXY_E[param] - SXY_S[param]) / anmTime);
+            scale[2] = SZ_S[param] + cnt * ((SZ_E[param] - SZ_S[param]) / anmTime);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 90: {
+            int anmCnt;
+            int anmTime = 30;
+            int fadeInTime = 5;
+            int fadeOutTime = 25;
+            float SXY_S[2][4] = { { 1.0f, 1.0f, 2.6f, 2.6f }, { 1.0f, 1.0f, 1.0f, 1.0f } };
+            float SXY_E[2][4] = { { 1.55f, 1.55f, 6.06f, 6.06f }, { 1.5f, 1.5f, 6.1f, 6.1f } };
+            float SZ_S[2][4] = { { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f } };
+            float SZ_E[2][4] = { { 3.25f, 5.5f, 7.75f, 10.0f }, { 4.625f, 8.25f, 10.875f, 15.5f } };
+            float TRANS_Z[2][4] = { { 50.0f, 60.0f, 70.0f, 80.0f }, { 93.75f, 112.5f, 131.25f, 150.0f } };
+            short ROT_Z[2] = { 0x4000, -0x4000 };
+
+            anmCnt = cnt;
+            if (anmCnt > anmTime) {
+                anmCnt = anmTime;
+            }
+
+            if (temp[0].i) {
+                sceVu0AddVector(pos, posT, offset);
+            }
+            else {
+                sceVu0AddVector(pos, pos, offset);
+            }
+
+            pos[2] += (anmCnt * TRANS_Z[flags][param]) / anmTime;
+            pos[3] = 1.0f;
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[flags] / anmTime);
+            scale[1] = scale[0] = SXY_S[flags][param] + cnt * ((SXY_E[flags][param] - SXY_S[flags][param]) / anmTime);
+            scale[2] = SZ_S[flags][param] + cnt * ((SZ_E[flags][param] - SZ_S[flags][param]) / anmTime);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 91: {
+            int anmCnt;
+            int anmTime = 30;
+            int fadeInTime = 5;
+            int fadeOutTime = 25;
+
+            float SXY_S[4][4] = {
+                { 0.1f, 0.1f, 1.0f, 1.0f },
+                { 0.1f, 0.1f, 1.0f, 1.0f },
+                { 0.1f, 0.1f, 1.0f, 1.0f },
+                { 0.6f, 0.6f, 1.0f, 1.0f },
+            };
+            float SXY_E[4][4] = {
+                { 0.525f, 0.05f, 6.0f, 8.0f },
+                { 0.8f, 0.6f, 6.4f, 6.2f },
+                { 1.05f, 0.524f, 6.0f, 6.0f },
+                { 1.0f, 0.524f, 7.0f, 7.0f },
+            };
+            float SZ_S[4][4] = {
+                { 1.0f, 1.0f, 1.0f, 1.0f },
+                { 1.0f, 1.0f, 1.0f, 1.0f },
+                { 1.0f, 1.0f, 1.0f, 1.0f },
+                { 1.0f, 1.0f, 1.0f, 1.0f },
+            };
+            float SZ_E[4][4] = {
+                { 1.475f, 1.95f, 2.425f, 2.9f },
+                { 1.6f, 2.2f, 2.8f, 3.4f },
+                { 1.875f, 2.75f, 3.625f, 4.5f },
+                { 1.6f, 2.2f, 2.8f, 3.4f },
+            };
+            float TRANS_Z[4][4] = {
+                { 56.25f, 67.5f, 78.75f, 90.0f },
+                { 150.0f, 180.0f, 210.0f, 240.0f },
+                { 250.0f, 300.0f, 350.0f, 400.0f },
+                { 350.0f, 420.0f, 490.0f, 560.0f },
+            };
+            short ROT_Z[4] = { 0x4000, -0x4000, 0x4000, -0x4000 };
+
+            anmCnt = cnt;
+            if (anmCnt > anmTime) {
+                anmCnt = anmTime;
+            }
+
+            if (temp[0].i) {
+                sceVu0AddVector(pos, posT, offset);
+            }
+            else {
+                sceVu0AddVector(pos, pos, offset);
+            }
+
+            pos[2] += (anmCnt * TRANS_Z[flags][param]) / anmTime;
+            pos[3] = 1.0f;
+            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + ROT_Z[flags] / anmTime);
+            scale[1] = scale[0] = SXY_S[flags][param] + cnt * ((SXY_E[flags][param] - SXY_S[flags][param]) / anmTime);
+            scale[2] = SZ_S[flags][param] + cnt * ((SZ_E[flags][param] - SZ_S[flags][param]) / anmTime);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 100:
+        case 101:
+            tex->scaleX = tex->scaleY = scale[0];
+        case 92:
+        case 93:
+        case 94:
+        case 95:
+        case 96:
+        case 97:
+        case 98:
+        case 99: {
+            float r;
+            short d;
+            int fadeInTime = 5;
+            int fadeOutTime = 10;
+
+            velocity += speed[1];
+            d = RAD2DEG((speed[0] * speed[3]) / velocity);
+            rotSpeed[2] += d;
+            r = DEG2RAD(rotSpeed[2]);
+            offset[0] = velocity * cosf(r);
+            offset[1] = velocity * sinf(r);
+            offset[2] += speed[2];
+            sceVu0AddVector(pos, posT, offset);
+            rot[2] = -r;
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 102:
+        case 103:
+        case 104:
+        case 105:
+        case 106:
+        case 107:
+        case 108:
+        case 109:
+        case 110:
+        case 111:
+        case 112: {
+            int fadeInTime = 20;
+            int fadeOutTime = 10;
+            int downTime = 20;
+            int* sw;
+            sceVu0FVECTOR sp;
+
+            sw = (int*)temp[0].i;
+            if (flags == 0 && *sw) {
+                if (temp[1].i-- < 0) {
+                    flags = 1;
+                    if (ccCheckTarget(targetPtr)) {
+                        sceVu0CopyVector(sp, targetPtr->pos);
+                        sp[2] += 0.5f * targetPtr->base->height;
+                        sceVu0SubVector(speed, sp, pos);
+                        sceVu0Normalize(speed, speed);
+                    }
+                    else {
+                        *(u_long128*)speed = 0;
+                    }
+                }
+            }
+
+            if (flags == 0) {
+                if (cnt < downTime) {
+                    pos[2] += speed[2];
+                    if (cnt >= downTime - 13) {
+                        speed[2] *= effSR;
+                    }
+                }
+                else if (cnt == downTime) {
                     *(u_long128*)speed = 0;
                 }
             }
-        }
-
-        if (flags == 0) {
-            if (cnt < downTime) {
-                pos[2] += speed[2];
-                if (cnt >= downTime - 13) {
-                    speed[2] *= effSR;
-                }
-            }
-            else if (cnt == downTime) {
-                *(u_long128*)speed = 0;
-            }
-        }
-        else {
-            velocity += 10.0f;
-            sceVu0ScaleVector(sp, speed, velocity);
-            sceVu0AddVector(pos, pos, sp);
-            pos[3] = 1.0f;
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 113: {
-        float SXY = 2.6f;
-        float SZ_S = 2.5f;
-        float SZ_M = 2.2f;
-        float SZ_E = 0.5f;
-        int fadeInTime = 5;
-        int fadeOutTime = 0;
-        int szInTime = 5;
-        int szOutTime = 15;
-
-        scale[0] = scale[1] = SXY;
-        if (cnt < szInTime) {
-            scale[2] = SZ_S + (cnt * (SZ_M - SZ_S)) / szInTime;
-        }
-        else if (cnt >= lifeTime - szOutTime) {
-            scale[2] = SZ_E + ((SZ_M - SZ_E) * (lifeTime - cnt)) / szOutTime;
-        }
-        else {
-            scale[2] = SZ_M;
-        }
-
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 130: {
-        float SZ_S = 1.0f;
-        float SZ_E = 10.0f;
-        float SZ_M = 2.3f;
-        float SXY_S = 0.2f;
-        float SXY_M = 1.2f;
-        float SXY_E = 4.0f;
-        int fadeInTime = 5;
-        int fadeOutTime = 5;
-        int sxyInTime = 10;
-        int sxyOutTime = 10;
-
-        if (cnt < lifeTime - sxyOutTime) {
-            scale[2] = SZ_S + cnt * ((SZ_M - SZ_S) / (lifeTime - sxyOutTime));
-        }
-        else {
-            scale[2] = SZ_M - ((SZ_M / sxyOutTime) * (sxyOutTime - (lifeTime - cnt)));
-        }
-
-        if (cnt < sxyInTime) {
-            scale[0] = SXY_S + (cnt * (SXY_M - SXY_S)) / sxyInTime;
-        }
-        else if (cnt >= lifeTime - sxyOutTime) {
-            scale[0] = SXY_E + ((SXY_M - SXY_E) * (lifeTime - cnt)) / sxyOutTime;
-        }
-        else {
-            scale[0] = SXY_M;
-        }
-
-        scale[1] = scale[0];
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 131: {
-        float SXZ_S = 0.5f;
-        float SXZ_E = 2.5f;
-        float SY_S = 0.4f;
-        float SY_E = 2.0f;
-        int fadeOutTime = 8;
-
-        scale[2] = scale[0] = SXZ_S + cnt * ((SXZ_E - SXZ_S) / lifeTime);
-        scale[1] = SY_S + cnt * ((SY_E - SY_S) / lifeTime);
-        FadeOut(fadeOutTime, lifeTime);
-        break;
-    }
-    case 150:
-    case 151:
-    case 152:
-    case 153:
-    case 154: {
-        int ttt;
-        int fadeInTime = 3;
-        int fadeOutTime = 5;
-        int startTime = 3;
-
-        if (cnt < startTime) {
-            tex->scaleX = tex->scaleY = 0.0f;
-        }
-        else {
-            tex->scaleX = tex->scaleY = 2.5f;
-            ttt = cnt - startTime;
-            if (ttt <= fadeInTime) {
-                FadeIn(fadeInTime, ttt);
-            }
-
-            if (ttt > fadeInTime) {
-                FadeOut(fadeOutTime, lifeTime);
-            }
-
-            sceVu0CopyVector(pos, offset);
-            ccTransPosW2CZW(pos, pos, panelCamDist);
-            short os0;
-            short os1;
-            int vibrateCycle = 5;
-
-            os0 = temp[0].s[0];
-            temp[0].i += 0x10000 / vibrateCycle;
-            os1 = temp[0].s[0];
-            pos[2] -= velocity * sinf(DEG2RAD(os1));
-            if ((os0 >= 0 && os1 < 0) || (os0 < 0 && os1 >= 0)) {
-                velocity *= 0.7f;
-            }
-
-            const float vibrateOffset = 0.5f;
-            if (velocity < vibrateOffset) {
-                velocity = 0.0f;
-            }
-        }
-        break;
-    }
-    case 169: {
-        int ttt;
-        int fadeInTime = 3;
-        int fadeOutTime = 5;
-        int startTime = 3;
-
-        if (cnt < startTime) {
-            tex->scaleX = tex->scaleY = 0.0f;
-        }
-        else {
-            tex->scaleX = tex->scaleY = 2.5f;
-            ttt = cnt - startTime;
-            if (ttt <= fadeInTime) {
-                FadeIn(fadeInTime, ttt);
-            }
-
-            if (ttt > fadeInTime) {
-                FadeOut(fadeOutTime, lifeTime);
-            }
-
-            if (ccCheckTarget(targetPtr)) {
-                sceVu0CopyVector(posT, targetPtr->pos);
-            }
-
-            sceVu0CopyVector(pos, posT);
-            sceVu0AddVector(pos, pos, offset);
-            pos[3] = 1.0f;
-            ccTransPosW2CZW(pos, pos, panelCamDist);
-            short os0;
-            short os1;
-            int vibrateCycle = 5;
-
-            os0 = temp[0].s[0];
-            temp[0].i += 0x10000 / vibrateCycle;
-            os1 = temp[0].s[0];
-            pos[2] -= velocity * sinf(DEG2RAD(os1));
-            if ((os0 >= 0 && os1 < 0) || (os0 < 0 && os1 >= 0)) {
-                velocity *= 0.7f;
-            }
-
-            const float vibrateOffset = 0.5f;
-            if (velocity < vibrateOffset) {
-                velocity = 0.0f;
-            }
-        }
-        break;
-    }
-    case 2: {
-        int ttt;
-        int fadeInTime = 3;
-        int fadeOutTime = 5;
-
-        if (cnt < 50) {
-            tex->scaleX = tex->scaleY = 0.0f;
-        }
-        else {
-            tex->scaleX = tex->scaleY = 3.0f;
-            ttt = cnt - 50;
-            if (ttt <= fadeInTime) {
-                FadeIn(fadeInTime, ttt);
-            }
-
-            if (ttt > fadeInTime) {
-                FadeOut(fadeOutTime, lifeTime);
-            }
-
-            if (ccCheckTarget(targetPtr)) {
-                sceVu0CopyVector(posT, targetPtr->pos);
-            }
-
-            sceVu0CopyVector(pos, posT);
-            pos[2] += temp[1].f;
-            ccTransPosW2CZW(pos, pos, panelCamDist);
-            short os0;
-            short os1;
-            int vibrateCycle = 5;
-
-            os0 = temp[0].s[0];
-            temp[0].i += 0x10000 / vibrateCycle;
-            os1 = temp[0].s[0];
-            pos[2] -= velocity * sinf(DEG2RAD(os1));
-            if ((os0 >= 0 && os1 < 0) || (os0 < 0 && os1 >= 0)) {
-                velocity *= 0.7f;
-            }
-
-            const float vibrateOffset = 0.5f;
-            if (velocity < vibrateOffset) {
-                velocity = 0.0f;
-            }
-        }
-        break;
-    }
-    case 132:
-    case 133: {
-        unsigned short dd;
-        float deg;
-        sceVu0FVECTOR q;
-        sceVu0FVECTOR v;
-        sceVu0FMATRIX m;
-
-        if (age >= lifeTime - 1 || !ccCheckTarget(targetPtr)) {
-            endFlag = 1;
-            temp[1].f = 0.0f;
-        }
-        else {
-            if (cnt > 30) {
-                temp[0].s[0] += 0x30;
-                if (temp[0].s[0] > 0x4000) {
-                    temp[0].s[0] = 0x4000;
-                }
-            }
-
-            if (cnt < 3) {
-                sceVu0AddVector(pos, pos, speed);
+            else {
+                velocity += 10.0f;
+                sceVu0ScaleVector(sp, speed, velocity);
+                sceVu0AddVector(pos, pos, sp);
                 pos[3] = 1.0f;
-                ccTransPosFW2LW(pos, pos);
+            }
+
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 113: {
+            float SXY = 2.6f;
+            float SZ_S = 2.5f;
+            float SZ_M = 2.2f;
+            float SZ_E = 0.5f;
+            int fadeInTime = 5;
+            int fadeOutTime = 0;
+            int szInTime = 5;
+            int szOutTime = 15;
+
+            scale[0] = scale[1] = SXY;
+            if (cnt < szInTime) {
+                scale[2] = SZ_S + (cnt * (SZ_M - SZ_S)) / szInTime;
+            }
+            else if (cnt >= lifeTime - szOutTime) {
+                scale[2] = SZ_E + ((SZ_M - SZ_E) * (lifeTime - cnt)) / szOutTime;
             }
             else {
-                sceVu0CopyVector(v, targetPtr->pos);
-                v[2] += 0.5f * targetPtr->base->height;
-                ccTransPosFW2LW(v, v);
-                ccTransPosFW2LW(q, pos);
-                sceVu0SubVector(v, v, q);
-                if (sqrtf(sceVu0InnerProduct(v, v)) <= BaseOf(targetPtr)->width) {
-                    endFlag = 1;
-                    temp[1].f = 0.0f;
-                }
-                else {
-                    sceVu0Normalize(v, v);
-                    ccQuaternionArc(q, v, rot);
-                    deg = 2.0f * acosf(q[3]);
-                    ccQuaternionAxis(v, q);
-                    dd = RAD2DEG(deg);
-                    if (temp[0].s[0] < dd) {
-                        dd = temp[0].s[0];
-                    }
+                scale[2] = SZ_M;
+            }
 
-                    ccSetQuaternion(q, v, DEG2RAD(dd));
-                    ccQuaternionToMatrix(m, q);
-                    sceVu0ApplyMatrix(rot, m, rot);
-                    sceVu0Normalize(rot, rot);
-                    sceVu0ScaleVector(speed, rot, velocity);
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 130: {
+            float SZ_S = 1.0f;
+            float SZ_E = 10.0f;
+            float SZ_M = 2.3f;
+            float SXY_S = 0.2f;
+            float SXY_M = 1.2f;
+            float SXY_E = 4.0f;
+            int fadeInTime = 5;
+            int fadeOutTime = 5;
+            int sxyInTime = 10;
+            int sxyOutTime = 10;
+
+            if (cnt < lifeTime - sxyOutTime) {
+                scale[2] = SZ_S + cnt * ((SZ_M - SZ_S) / (lifeTime - sxyOutTime));
+            }
+            else {
+                scale[2] = SZ_M - ((SZ_M / sxyOutTime) * (sxyOutTime - (lifeTime - cnt)));
+            }
+
+            if (cnt < sxyInTime) {
+                scale[0] = SXY_S + (cnt * (SXY_M - SXY_S)) / sxyInTime;
+            }
+            else if (cnt >= lifeTime - sxyOutTime) {
+                scale[0] = SXY_E + ((SXY_M - SXY_E) * (lifeTime - cnt)) / sxyOutTime;
+            }
+            else {
+                scale[0] = SXY_M;
+            }
+
+            scale[1] = scale[0];
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 131: {
+            float SXZ_S = 0.5f;
+            float SXZ_E = 2.5f;
+            float SY_S = 0.4f;
+            float SY_E = 2.0f;
+            int fadeOutTime = 8;
+
+            scale[2] = scale[0] = SXZ_S + cnt * ((SXZ_E - SXZ_S) / lifeTime);
+            scale[1] = SY_S + cnt * ((SY_E - SY_S) / lifeTime);
+            FadeOut(fadeOutTime, lifeTime);
+            break;
+        }
+        case 150:
+        case 151:
+        case 152:
+        case 153:
+        case 154: {
+            int ttt;
+            int fadeInTime = 3;
+            int fadeOutTime = 5;
+            int startTime = 3;
+
+            if (cnt < startTime) {
+                tex->scaleX = tex->scaleY = 0.0f;
+            }
+            else {
+                tex->scaleX = tex->scaleY = 2.5f;
+                ttt = cnt - startTime;
+                if (ttt <= fadeInTime) {
+                    FadeIn(fadeInTime, ttt);
+                }
+
+                if (ttt > fadeInTime) {
+                    FadeOut(fadeOutTime, lifeTime);
+                }
+
+                sceVu0CopyVector(pos, offset);
+                ccTransPosW2CZW(pos, pos, panelCamDist);
+                short os0;
+                short os1;
+                int vibrateCycle = 5;
+
+                os0 = temp[0].s[0];
+                temp[0].i += 0x10000 / vibrateCycle;
+                os1 = temp[0].s[0];
+                pos[2] -= velocity * sinf(DEG2RAD(os1));
+                if ((os0 >= 0 && os1 < 0) || (os0 < 0 && os1 >= 0)) {
+                    velocity *= 0.7f;
+                }
+
+                const float vibrateOffset = 0.5f;
+                if (velocity < vibrateOffset) {
+                    velocity = 0.0f;
+                }
+            }
+            break;
+        }
+        case 169: {
+            int ttt;
+            int fadeInTime = 3;
+            int fadeOutTime = 5;
+            int startTime = 3;
+
+            if (cnt < startTime) {
+                tex->scaleX = tex->scaleY = 0.0f;
+            }
+            else {
+                tex->scaleX = tex->scaleY = 2.5f;
+                ttt = cnt - startTime;
+                if (ttt <= fadeInTime) {
+                    FadeIn(fadeInTime, ttt);
+                }
+
+                if (ttt > fadeInTime) {
+                    FadeOut(fadeOutTime, lifeTime);
+                }
+
+                if (ccCheckTarget(targetPtr)) {
+                    sceVu0CopyVector(posT, targetPtr->pos);
+                }
+
+                sceVu0CopyVector(pos, posT);
+                sceVu0AddVector(pos, pos, offset);
+                pos[3] = 1.0f;
+                ccTransPosW2CZW(pos, pos, panelCamDist);
+                short os0;
+                short os1;
+                int vibrateCycle = 5;
+
+                os0 = temp[0].s[0];
+                temp[0].i += 0x10000 / vibrateCycle;
+                os1 = temp[0].s[0];
+                pos[2] -= velocity * sinf(DEG2RAD(os1));
+                if ((os0 >= 0 && os1 < 0) || (os0 < 0 && os1 >= 0)) {
+                    velocity *= 0.7f;
+                }
+
+                const float vibrateOffset = 0.5f;
+                if (velocity < vibrateOffset) {
+                    velocity = 0.0f;
+                }
+            }
+            break;
+        }
+        case 2: {
+            int ttt;
+            int fadeInTime = 3;
+            int fadeOutTime = 5;
+
+            if (cnt < 50) {
+                tex->scaleX = tex->scaleY = 0.0f;
+            }
+            else {
+                tex->scaleX = tex->scaleY = 3.0f;
+                ttt = cnt - 50;
+                if (ttt <= fadeInTime) {
+                    FadeIn(fadeInTime, ttt);
+                }
+
+                if (ttt > fadeInTime) {
+                    FadeOut(fadeOutTime, lifeTime);
+                }
+
+                if (ccCheckTarget(targetPtr)) {
+                    sceVu0CopyVector(posT, targetPtr->pos);
+                }
+
+                sceVu0CopyVector(pos, posT);
+                pos[2] += temp[1].f;
+                ccTransPosW2CZW(pos, pos, panelCamDist);
+                short os0;
+                short os1;
+                int vibrateCycle = 5;
+
+                os0 = temp[0].s[0];
+                temp[0].i += 0x10000 / vibrateCycle;
+                os1 = temp[0].s[0];
+                pos[2] -= velocity * sinf(DEG2RAD(os1));
+                if ((os0 >= 0 && os1 < 0) || (os0 < 0 && os1 >= 0)) {
+                    velocity *= 0.7f;
+                }
+
+                const float vibrateOffset = 0.5f;
+                if (velocity < vibrateOffset) {
+                    velocity = 0.0f;
+                }
+            }
+            break;
+        }
+        case 132:
+        case 133: {
+            unsigned short dd;
+            float deg;
+            sceVu0FVECTOR q;
+            sceVu0FVECTOR v;
+            sceVu0FMATRIX m;
+
+            if (age >= lifeTime - 1 || !ccCheckTarget(targetPtr)) {
+                endFlag = 1;
+                temp[1].f = 0.0f;
+            }
+            else {
+                if (cnt > 30) {
+                    temp[0].s[0] += 0x30;
+                    if (temp[0].s[0] > 0x4000) {
+                        temp[0].s[0] = 0x4000;
+                    }
+                }
+
+                if (cnt < 3) {
                     sceVu0AddVector(pos, pos, speed);
                     pos[3] = 1.0f;
                     ccTransPosFW2LW(pos, pos);
                 }
-            }
-        }
-        break;
-    }
-    case 166: {
-        int fadeInTime = 8;
-        int fadeOutTime = 10;
-        int startTime = 15;
-        int animTime = startTime + 5;
-        // Unused
-        int countTime = animTime + 10;
+                else {
+                    sceVu0CopyVector(v, targetPtr->pos);
+                    v[2] += 0.5f * targetPtr->base->height;
+                    ccTransPosFW2LW(v, v);
+                    ccTransPosFW2LW(q, pos);
+                    sceVu0SubVector(v, v, q);
+                    if (sqrtf(sceVu0InnerProduct(v, v)) <= BaseOf(targetPtr)->width) {
+                        endFlag = 1;
+                        temp[1].f = 0.0f;
+                    }
+                    else {
+                        sceVu0Normalize(v, v);
+                        ccQuaternionArc(q, v, rot);
+                        deg = 2.0f * acosf(q[3]);
+                        ccQuaternionAxis(v, q);
+                        dd = RAD2DEG(deg);
+                        if (temp[0].s[0] < dd) {
+                            dd = temp[0].s[0];
+                        }
 
-        if (cnt < startTime) {
-            tex->scaleX = tex->scaleY = (2.0f * (16.0f * (startTime - cnt))) / startTime;
+                        ccSetQuaternion(q, v, DEG2RAD(dd));
+                        ccQuaternionToMatrix(m, q);
+                        sceVu0ApplyMatrix(rot, m, rot);
+                        sceVu0Normalize(rot, rot);
+                        sceVu0ScaleVector(speed, rot, velocity);
+                        sceVu0AddVector(pos, pos, speed);
+                        pos[3] = 1.0f;
+                        ccTransPosFW2LW(pos, pos);
+                    }
+                }
+            }
+            break;
         }
-        else if (cnt > animTime) {
+        case 166: {
+            int fadeInTime = 8;
+            int fadeOutTime = 10;
+            int startTime = 15;
+            int animTime = startTime + 5;
+            // Unused
+            int countTime = animTime + 10;
+
+            if (cnt < startTime) {
+                tex->scaleX = tex->scaleY = (2.0f * (16.0f * (startTime - cnt))) / startTime;
+            }
+            else if (cnt > animTime) {
+                tex->scaleX = tex->scaleY = 2.0f;
+                texAnmPat++;
+                if (texAnmPat >= tex->patNum) {
+                    texAnmPat = tex->patNum - 1;
+                }
+            }
+
+            FadeInOut(fadeInTime, fadeOutTime, lifeTime);
+            break;
+        }
+        case 167: {
+            int fadeOutTime = 10;
+
             tex->scaleX = tex->scaleY = 2.0f;
-            texAnmPat++;
             if (texAnmPat >= tex->patNum) {
                 texAnmPat = tex->patNum - 1;
             }
+
+            FadeOut(fadeOutTime, lifeTime);
+            break;
         }
+        case 168: {
+            const float TC_DRILL_RADIUS = 53.5f;
+            ccParticleGenerator* gp;
+            sceVu0FVECTOR pp;
+            sceVu0FVECTOR sp;
 
-        FadeInOut(fadeInTime, fadeOutTime, lifeTime);
-        break;
-    }
-    case 167: {
-        int fadeOutTime = 10;
+            switch (flags) {
+            case 0:
+                if (cnt >= temp[3].i) {
+                    flags++;
+                    offset[3] = 150.0f + pos[2];
+                    speed[2] = 40.0f;
+                    texAnmPat = 1;
+                    ClearVector(sp);
+                    sp[0] = DEG2RAD(-0x4000);
+                    sceVu0CopyVector(pp, pos);
+                    pp[2] = (offset[3] - TC_DRILL_RADIUS) - 30.0f;
+                    effSmmonsFragment(pp, sp, 40.0f, 3, 4);
+                    sceVu0CopyVector(pp, pos);
+                    pp[2] += 150.0f;
+                    ccSeOn3D(0x27, pp);
+                    if (checkCameraShakeRange(pp)) {
+                        cameraShake(0, 2, 8, 0);
+                    }
 
-        tex->scaleX = tex->scaleY = 2.0f;
-        if (texAnmPat >= tex->patNum) {
-            texAnmPat = tex->patNum - 1;
-        }
-
-        FadeOut(fadeOutTime, lifeTime);
-        break;
-    }
-    case 168: {
-        const float TC_DRILL_RADIUS = 53.5f;
-        ccParticleGenerator* gp;
-        sceVu0FVECTOR pp;
-        sceVu0FVECTOR sp;
-
-        switch (flags) {
-        case 0:
-            if (cnt >= temp[3].i) {
-                flags++;
-                offset[3] = 150.0f + pos[2];
-                speed[2] = 40.0f;
-                texAnmPat = 1;
-                ClearVector(sp);
-                sp[0] = DEG2RAD(-0x4000);
-                sceVu0CopyVector(pp, pos);
-                pp[2] = (offset[3] - TC_DRILL_RADIUS) - 30.0f;
-                effSmmonsFragment(pp, sp, 40.0f, 3, 4);
-                sceVu0CopyVector(pp, pos);
-                pp[2] += 150.0f;
-                ccSeOn3D(0x27, pp);
-                if (checkCameraShakeRange(pp)) {
-                    cameraShake(0, 2, 8, 0);
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[241], 0, 0, 0, 0);
+                    sceVu0CopyVector(gp->pos, pp);
+                    startParticleGenerator(gp);
                 }
-
-                gp = new ccParticleGenerator(&particleGeneratorTbl[241], 0, 0, 0, 0);
-                sceVu0CopyVector(gp->pos, pp);
-                startParticleGenerator(gp);
-            }
-            break;
-        case 1:
-            pos[2] += speed[2];
-            speed[2] -= 3.5f;
-            if (pos[2] <= offset[3] && speed[2] < 0.0f) {
-                flags++;
-                texAnmPat = 0;
-                pos[2] = offset[3];
-            }
-            break;
-        case 2:
-            if (cnt >= 40) {
-                flags++;
-                cnt = 0;
-            }
-            break;
-        case 3:
-            if (cnt >= 5) {
-                flags++;
-                cnt = 0;
-            }
-            else {
-                short sd = RAD2DEG(rot[2]);
-
-                sd -= 0xCCC;
-                rot[2] = DEG2RAD(sd);
-            }
-            break;
-        case 4:
-            if (cnt >= 40) {
-                flags++;
-                cnt = 0;
-            }
-            else {
-                float rd;
-                float df;
-                float oz;
-
-                param += 0x100;
-                rd = DEG2RAD(param);
-                oz = pos[2];
-                sceVu0CopyVector(pos, posT);
-                pos[0] += scale[3] * cosf(rd);
-                pos[1] += scale[3] * sinf(rd);
-                pos[2] += scale[3];
-                pos[3] = 1.0f;
-                rd = ccLandHitCheck(pos, 0x20000001);
-                df = rd - oz;
-                if (rd == pos[2] || fabs(df) > 100.0) {
-                    pos[2] -= scale[3];
+                break;
+            case 1:
+                pos[2] += speed[2];
+                speed[2] -= 3.5f;
+                if (pos[2] <= offset[3] && speed[2] < 0.0f) {
+                    flags++;
+                    texAnmPat = 0;
+                    pos[2] = offset[3];
+                }
+                break;
+            case 2:
+                if (cnt >= 40) {
+                    flags++;
+                    cnt = 0;
+                }
+                break;
+            case 3:
+                if (cnt >= 5) {
+                    flags++;
+                    cnt = 0;
                 }
                 else {
-                    pos[2] = rd;
+                    short sd = RAD2DEG(rot[2]);
+
+                    sd -= 0xCCC;
+                    rot[2] = DEG2RAD(sd);
                 }
-
-                pos[2] += TC_DRILL_RADIUS;
-                rot[2] = DEG2RAD(param + 0x8000);
-                if (temp[2].i == 0 && cnt % 25 == 1) {
-                    ccSeOn3D(0x64, pos);
+                break;
+            case 4:
+                if (cnt >= 40) {
+                    flags++;
+                    cnt = 0;
                 }
-            }
-            break;
-        case 5:
-            if (cnt >= 5) {
-                flags++;
-                cnt = 0;
-                rot[2] = DEG2RAD(param + 0x8000 + 0x4000);
-                temp[3].i = (sn % 5) * 10 + 3;
-            }
-            else {
-                short sd = RAD2DEG(rot[2]);
+                else {
+                    float rd;
+                    float df;
+                    float oz;
 
-                sd += 0xCCC;
-                rot[2] = DEG2RAD(sd);
-            }
-            break;
-        case 6:
-            if (cnt >= temp[3].i) {
-                float v;
-                float t;
-                float rd;
+                    param += 0x100;
+                    rd = DEG2RAD(param);
+                    oz = pos[2];
+                    sceVu0CopyVector(pos, posT);
+                    pos[0] += scale[3] * cosf(rd);
+                    pos[1] += scale[3] * sinf(rd);
+                    pos[2] += scale[3];
+                    pos[3] = 1.0f;
+                    rd = ccLandHitCheck(pos, 0x20000001);
+                    df = rd - oz;
+                    if (rd == pos[2] || fabs(df) > 100.0) {
+                        pos[2] -= scale[3];
+                    }
+                    else {
+                        pos[2] = rd;
+                    }
 
-                flags++;
-                cnt = 0;
-                texAnmPat = 1;
-                speed[2] = 30.0f;
-                t = 2.0f * (speed[2] / 3.5f);
-                v = (scale[3] - 25.0f) / t;
-                rd = DEG2RAD(param + 0x8000);
-                speed[0] = v * cosf(rd);
-                speed[1] = v * sinf(rd);
-                speed[3] = 0.0f;
-                offset[0] = v;
-                offset[3] = ccLandHitCheck(posT, 0x20000001);
-                ccSeOn3D(0x65, pos);
-            }
-            break;
-        case 7: {
-            ccParticleGenerator* gp;
-            sceVu0FVECTOR op;
-            float r;
-            float d;
-            short sd;
-
-            sceVu0CopyVector(op, pos);
-            sceVu0AddVector(pos, pos, speed);
-            sceVu0SubVector(op, pos, op);
-            d = sqrtf(sceVu0InnerProduct(op, op));
-            r = asinf(op[2] / d);
-            sd = 0x4000 - RAD2DEG(r);
-            rot[0] = DEG2RAD(sd);
-            speed[2] -= 3.5f;
-            if ((pos[2] <= offset[3] || pos[2] <= -500.0f) && speed[2] < 0.0f) {
-                flags++;
-                texAnmPat = 0;
-                pos[2] = offset[3];
-                cnt = 0;
-                effSkillBreakSE(pos, 0x10);
-                ccMenu->menuNoiz->SetNoizBs(30);
-                if (checkCameraShakeRange(pos)) {
-                    cameraShake(2, 1, 10, 2);
+                    pos[2] += TC_DRILL_RADIUS;
+                    rot[2] = DEG2RAD(param + 0x8000);
+                    if (temp[2].i == 0 && cnt % 25 == 1) {
+                        ccSeOn3D(0x64, pos);
+                    }
                 }
+                break;
+            case 5:
+                if (cnt >= 5) {
+                    flags++;
+                    cnt = 0;
+                    rot[2] = DEG2RAD(param + 0x8000 + 0x4000);
+                    temp[3].i = (sn % 5) * 10 + 3;
+                }
+                else {
+                    short sd = RAD2DEG(rot[2]);
 
-                ClearVector(op);
-                op[0] = DEG2RAD(-0x4000);
-                effSmokeRock(pos, op, 50.0f, 2, 3, 0);
+                    sd += 0xCCC;
+                    rot[2] = DEG2RAD(sd);
+                }
+                break;
+            case 6:
+                if (cnt >= temp[3].i) {
+                    float v;
+                    float t;
+                    float rd;
+
+                    flags++;
+                    cnt = 0;
+                    texAnmPat = 1;
+                    speed[2] = 30.0f;
+                    t = 2.0f * (speed[2] / 3.5f);
+                    v = (scale[3] - 25.0f) / t;
+                    rd = DEG2RAD(param + 0x8000);
+                    speed[0] = v * cosf(rd);
+                    speed[1] = v * sinf(rd);
+                    speed[3] = 0.0f;
+                    offset[0] = v;
+                    offset[3] = ccLandHitCheck(posT, 0x20000001);
+                    ccSeOn3D(0x65, pos);
+                }
+                break;
+            case 7: {
+                ccParticleGenerator* gp;
+                sceVu0FVECTOR op;
+                float r;
+                float d;
+                short sd;
+
                 sceVu0CopyVector(op, pos);
-                op[2] += 20.0f;
-                effFlareRing(op, 1);
-                gp = new ccParticleGenerator(&particleGeneratorTbl[239], 0, 0, 0, 0);
-                sceVu0CopyVector(op, pos);
-                op[2] += 20.0f;
-                sceVu0CopyVector(gp->pos, op);
-                startParticleGenerator(gp);
-                gp = new ccParticleGenerator(&particleGeneratorTbl[240], 0, 0, 0, 0);
-                sceVu0CopyVector(gp->pos, pos);
-                startParticleGenerator(gp);
+                sceVu0AddVector(pos, pos, speed);
+                sceVu0SubVector(op, pos, op);
+                d = sqrtf(sceVu0InnerProduct(op, op));
+                r = asinf(op[2] / d);
+                sd = 0x4000 - RAD2DEG(r);
+                rot[0] = DEG2RAD(sd);
+                speed[2] -= 3.5f;
+                if ((pos[2] <= offset[3] || pos[2] <= -500.0f) && speed[2] < 0.0f) {
+                    flags++;
+                    texAnmPat = 0;
+                    pos[2] = offset[3];
+                    cnt = 0;
+                    effSkillBreakSE(pos, 0x10);
+                    ccMenu->menuNoiz->SetNoizBs(30);
+                    if (checkCameraShakeRange(pos)) {
+                        cameraShake(2, 1, 10, 2);
+                    }
+
+                    ClearVector(op);
+                    op[0] = DEG2RAD(-0x4000);
+                    effSmokeRock(pos, op, 50.0f, 2, 3, 0);
+                    sceVu0CopyVector(op, pos);
+                    op[2] += 20.0f;
+                    effFlareRing(op, 1);
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[239], 0, 0, 0, 0);
+                    sceVu0CopyVector(op, pos);
+                    op[2] += 20.0f;
+                    sceVu0CopyVector(gp->pos, op);
+                    startParticleGenerator(gp);
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[240], 0, 0, 0, 0);
+                    sceVu0CopyVector(gp->pos, pos);
+                    startParticleGenerator(gp);
+                }
+                break;
             }
+            case 8:
+            case 9:
+                flags++;
+                anm = (ccAnm*)temp[0].i;
+                delete anm;
+                temp[0].i = 0;
+                anm = (ccAnm*)temp[1].i;
+                delete anm;
+                temp[1].i = 0;
+            default:
+                goto end;
+            }
+
+            anm = (ccAnm*)temp[texAnmPat].i;
+            (ccDrawEnv::active)->ResetShadowAlpha(0x80);
+            SetShadowLength(ccDrawEnv::active, 450.0f);
             break;
         }
-        case 8:
-        case 9:
-            flags++;
-            anm = (ccAnm*)temp[0].i;
-            delete anm;
-            temp[0].i = 0;
-            anm = (ccAnm*)temp[1].i;
-            delete anm;
-            temp[1].i = 0;
-        default:
-            goto end;
         }
-
-        anm = (ccAnm*)temp[texAnmPat].i;
-        (ccDrawEnv::active)->ResetShadowAlpha(0x80);
-        SetShadowLength(ccDrawEnv::active, 450.0f);
-        break;
-    }
-    }
-    if (posPtr) {
-        sceVu0CopyVector(pcLastSyncPos, *posPtr);
-        pcSyncValid = 1;
-    }
+        if (posPtr) {
+            sceVu0CopyVector(pcLastSyncPos, *posPtr);
+            pcSyncValid = 1;
+        }
     }
     else {
         if (posPtr && pcSyncValid) {
@@ -2234,23 +2235,23 @@ void ccEffect::Main()
             }
 
             if (PC_IsFixedTick()) {
-            switch (effectTbl[id].type) {
-            case 3:
-                if (++texAnmPat >= tex->patNum) {
-                    endFlag = 1;
+                switch (effectTbl[id].type) {
+                case 3:
+                    if (++texAnmPat >= tex->patNum) {
+                        endFlag = 1;
+                    }
+                    break;
+                case 4:
+                    if (++texAnmPat >= tex->patNum) {
+                        texAnmPat = 0;
+                    }
+                    break;
+                case 5:
+                    if (++texAnmPat >= tex->patNum) {
+                        texAnmPat = tex->patNum - 1;
+                    }
+                    break;
                 }
-                break;
-            case 4:
-                if (++texAnmPat >= tex->patNum) {
-                    texAnmPat = 0;
-                }
-                break;
-            case 5:
-                if (++texAnmPat >= tex->patNum) {
-                    texAnmPat = tex->patNum - 1;
-                }
-                break;
-            }
             }
         }
 
@@ -2289,52 +2290,86 @@ void ccEffect::Main()
     }
 
     if (PC_IsFixedTick()) {
-    PcFixedDtScope pcFixedEffectPost;
-    switch (id) {
-    case 9:
-    case 10:
-    case 11:
-    case 25:
-    case 26:
-    case 27:
-    case 28:
-    case -15:
-    case 114:
-    case 115:
-    case 116:
-    case 117:
-    case 118:
-    case 119:
-    case 120:
-    case 121:
-    case 122:
-    case 123:
-    case 124:
-    case 125:
-    case 126:
-    case 127:
-    case 128:
-    case 129:
-    case 138:
-    case 139:
-    case 140:
-    case 141:
-    case 142:
-    case 143:
-    case 144:
-    case 145:
-    case 146:
-    case 147:
-    case 148:
-    case 149: {
-        float zz;
-        float DELAY = 10.0f;
-        short FADE_TIME = lifeTime - (int)DELAY;
+        PcFixedDtScope pcFixedEffectPost;
+        switch (id) {
+        case 9:
+        case 10:
+        case 11:
+        case 25:
+        case 26:
+        case 27:
+        case 28:
+        case -15:
+        case 114:
+        case 115:
+        case 116:
+        case 117:
+        case 118:
+        case 119:
+        case 120:
+        case 121:
+        case 122:
+        case 123:
+        case 124:
+        case 125:
+        case 126:
+        case 127:
+        case 128:
+        case 129:
+        case 138:
+        case 139:
+        case 140:
+        case 141:
+        case 142:
+        case 143:
+        case 144:
+        case 145:
+        case 146:
+        case 147:
+        case 148:
+        case 149: {
+            float zz;
+            float DELAY = 10.0f;
+            short FADE_TIME = lifeTime - (int)DELAY;
 
-        if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
-            zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
-            if ((flags & 1) || zz != 9900.0f) {
-                pos[2] = zz;
+            if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
+                zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
+                if ((flags & 1) || zz != 9900.0f) {
+                    pos[2] = zz;
+                    speed[0] *= 0.8f;
+                    speed[1] *= 0.8f;
+                    speed[2] = -0.5f * speed[2];
+                    if (fabs(speed[0]) < 4.0) {
+                        speed[0] = 0.0f;
+                    }
+
+                    if (fabs(speed[1]) < 4.0) {
+                        speed[1] = 0.0f;
+                    }
+
+                    if (fabs(speed[2]) < 8.0) {
+                        speed[2] = 0.0f;
+                        flags |= 1;
+                    }
+
+                    rotSpeed[0] = 0.8f * rotSpeed[0];
+                    rotSpeed[2] = 0.8f * rotSpeed[2];
+                    if (abs(rotSpeed[0]) < 16) {
+                        rotSpeed[0] = 0;
+                    }
+
+                    if (abs(rotSpeed[2]) < 16) {
+                        rotSpeed[2] = 0;
+                    }
+
+                    if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
+                        rotSpeed[0] = rotSpeed[2] = 0;
+                        age = cnt = FADE_TIME;
+                        flags |= 2;
+                    }
+                }
+            }
+            else if ((cnt & 1) && (flags & 3) == 1) {
                 speed[0] *= 0.8f;
                 speed[1] *= 0.8f;
                 speed[2] = -0.5f * speed[2];
@@ -2367,71 +2402,71 @@ void ccEffect::Main()
                     flags |= 2;
                 }
             }
+
+            FadeOut((int)DELAY, lifeTime);
+            break;
         }
-        else if ((cnt & 1) && (flags & 3) == 1) {
-            speed[0] *= 0.8f;
-            speed[1] *= 0.8f;
-            speed[2] = -0.5f * speed[2];
-            if (fabs(speed[0]) < 4.0) {
-                speed[0] = 0.0f;
-            }
+        case 155:
+        case 156:
+        case 157:
+        case 158:
+        case 159:
+        case 160:
+        case 161:
+        case 162:
+        case 163: {
+            float DELAY = 10.0f;
+            short FADE_TIME = lifeTime - (int)DELAY;
 
-            if (fabs(speed[1]) < 4.0) {
-                speed[1] = 0.0f;
-            }
-
-            if (fabs(speed[2]) < 8.0) {
-                speed[2] = 0.0f;
-                flags |= 1;
-            }
-
-            rotSpeed[0] = 0.8f * rotSpeed[0];
-            rotSpeed[2] = 0.8f * rotSpeed[2];
-            if (abs(rotSpeed[0]) < 16) {
-                rotSpeed[0] = 0;
-            }
-
-            if (abs(rotSpeed[2]) < 16) {
-                rotSpeed[2] = 0;
-            }
-
-            if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
-                rotSpeed[0] = rotSpeed[2] = 0;
-                age = cnt = FADE_TIME;
-                flags |= 2;
-            }
+            FadeOut((int)DELAY, FADE_TIME);
+            break;
         }
+        case 15:
+        case 16:
+        case 17:
+        case 18: {
+            float zz;
+            float DELAY = 10.0f;
+            short FADE_TIME = lifeTime - (int)DELAY;
 
-        FadeOut((int)DELAY, lifeTime);
-        break;
-    }
-    case 155:
-    case 156:
-    case 157:
-    case 158:
-    case 159:
-    case 160:
-    case 161:
-    case 162:
-    case 163: {
-        float DELAY = 10.0f;
-        short FADE_TIME = lifeTime - (int)DELAY;
+            if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
+                zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
+                if ((flags & 1) || zz != 9900.0f) {
+                    pos[2] = zz;
+                    speed[0] *= 0.75f;
+                    speed[1] *= 0.75f;
+                    speed[2] = -0.75f * speed[2];
+                    if (fabs(speed[0]) < 4.0) {
+                        speed[0] = 0.0f;
+                    }
 
-        FadeOut((int)DELAY, FADE_TIME);
-        break;
-    }
-    case 15:
-    case 16:
-    case 17:
-    case 18: {
-        float zz;
-        float DELAY = 10.0f;
-        short FADE_TIME = lifeTime - (int)DELAY;
+                    if (fabs(speed[1]) < 4.0) {
+                        speed[1] = 0.0f;
+                    }
 
-        if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
-            zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
-            if ((flags & 1) || zz != 9900.0f) {
-                pos[2] = zz;
+                    if (fabs(speed[2]) < 8.0) {
+                        speed[2] = 0.0f;
+                        flags |= 1;
+                    }
+
+                    rotSpeed[0] = 0.75f * rotSpeed[0];
+                    rotSpeed[2] = 0.75f * rotSpeed[2];
+                    if (abs(rotSpeed[0]) < 16) {
+                        rotSpeed[0] = 0;
+                    }
+
+                    if (abs(rotSpeed[2]) < 16) {
+                        rotSpeed[2] = 0;
+                    }
+
+                    if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
+                        rotSpeed[0] = rotSpeed[2] = 0;
+                        age = cnt = FADE_TIME;
+                        flags |= 2;
+                    }
+                }
+            }
+            else if ((cnt & 1) && (flags & 3) == 1) {
                 speed[0] *= 0.75f;
                 speed[1] *= 0.75f;
                 speed[2] = -0.75f * speed[2];
@@ -2464,375 +2499,375 @@ void ccEffect::Main()
                     flags |= 2;
                 }
             }
+
+            FadeOut((int)DELAY, lifeTime);
+            break;
         }
-        else if ((cnt & 1) && (flags & 3) == 1) {
-            speed[0] *= 0.75f;
-            speed[1] *= 0.75f;
-            speed[2] = -0.75f * speed[2];
-            if (fabs(speed[0]) < 4.0) {
-                speed[0] = 0.0f;
-            }
+        case 87:
+        case 88:
+        case 6:
+        case 0:
+            if (flags) {
+                if (!(temp[0].f < pos[2])) {
+                    ccParticleGenerator* gp;
+                    sceVu0FVECTOR tp;
+                    sceVu0FVECTOR rp;
+                    int sr = -1;
+                    int rc;
 
-            if (fabs(speed[1]) < 4.0) {
-                speed[1] = 0.0f;
-            }
+                    effSkillBreakSE(pos, param);
+                    sceVu0CopyVector(tp, pos);
+                    tp[2] = temp[0].f;
+                    if (checkCameraShakeRange(tp)) {
+                        cameraShake(0, 1, 10, 0);
+                    }
 
-            if (fabs(speed[2]) < 8.0) {
-                speed[2] = 0.0f;
-                flags |= 1;
-            }
+                    if (param & 0x14) {
+                        ClearVector(rp);
+                        rp[0] = DEG2RAD(-0x4000);
+                        effSmokeRock(tp, rp, 45.0f, 2, 9, sr);
+                    }
+                    else if (param & 0x80) {
+                        ClearVector(rp);
+                        rp[0] = DEG2RAD(-0x4000);
+                        effDarkSmoke(tp, rp, 45.0f, 9);
+                    }
 
-            rotSpeed[0] = 0.75f * rotSpeed[0];
-            rotSpeed[2] = 0.75f * rotSpeed[2];
-            if (abs(rotSpeed[0]) < 16) {
-                rotSpeed[0] = 0;
-            }
+                    switch (param) {
+                    case 0x4:
+                        rc = 6;
+                        break;
+                    case 0x10:
+                        rc = 1;
+                        break;
+                    case 0x80:
+                        rc = 4;
+                        break;
+                    default:
+                        rc = 1;
+                        break;
+                    }
 
-            if (abs(rotSpeed[2]) < 16) {
-                rotSpeed[2] = 0;
-            }
+                    tp[2] += 20.0f;
+                    effFlareRing(tp, rc);
+                    if (rc == 1) {
+                        gp = new ccParticleGenerator(&particleGeneratorTbl[91], 0, 0, 0, 0);
+                        sceVu0CopyVector(gp->pos, tp);
+                        startParticleGenerator(gp);
+                        gp = new ccParticleGenerator(&particleGeneratorTbl[93], 0, 0, 0, 0);
+                        sceVu0CopyVector(gp->pos, tp);
+                        startParticleGenerator(gp);
+                    }
 
-            if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
-                rotSpeed[0] = rotSpeed[2] = 0;
-                age = cnt = FADE_TIME;
-                flags |= 2;
+                    flags = 0;
+                    age = cnt = lifeTime - 3;
+                }
+                else {
+                    speed[2] -= 3.2f;
+                    offset[2] += speed[2];
+                }
             }
-        }
-
-        FadeOut((int)DELAY, lifeTime);
-        break;
-    }
-    case 87:
-    case 88:
-    case 6:
-    case 0:
-        if (flags) {
-            if (!(temp[0].f < pos[2])) {
-                ccParticleGenerator* gp;
+            break;
+        case -14:
+            if (cnt == 20) {
                 sceVu0FVECTOR tp;
-                sceVu0FVECTOR rp;
-                int sr = -1;
-                int rc;
+                ccEffect2* eff2;
+                ccParticleGenerator* gp;
+                ccThunderBoltElement* bep;
 
+                pos[2] = temp[0].f;
+                eff2 = effc->NewEffect2(0);
+                bep = new ccThunderBoltElement(pos, 1, 1.0f, 1, &skillThunderEff);
+                eff2->effPtr = bep;
+                ccSeOn3D(0x29, pos);
                 effSkillBreakSE(pos, param);
-                sceVu0CopyVector(tp, pos);
-                tp[2] = temp[0].f;
-                if (checkCameraShakeRange(tp)) {
+                if (checkCameraShakeRange(pos)) {
                     cameraShake(0, 1, 10, 0);
                 }
 
-                if (param & 0x14) {
-                    ClearVector(rp);
-                    rp[0] = DEG2RAD(-0x4000);
-                    effSmokeRock(tp, rp, 45.0f, 2, 9, sr);
-                }
-                else if (param & 0x80) {
-                    ClearVector(rp);
-                    rp[0] = DEG2RAD(-0x4000);
-                    effDarkSmoke(tp, rp, 45.0f, 9);
-                }
-
-                switch (param) {
-                case 0x4:
-                    rc = 6;
-                    break;
-                case 0x10:
-                    rc = 1;
-                    break;
-                case 0x80:
-                    rc = 4;
-                    break;
-                default:
-                    rc = 1;
-                    break;
-                }
-
+                sceVu0CopyVector(tp, pos);
                 tp[2] += 20.0f;
-                effFlareRing(tp, rc);
-                if (rc == 1) {
-                    gp = new ccParticleGenerator(&particleGeneratorTbl[91], 0, 0, 0, 0);
-                    sceVu0CopyVector(gp->pos, tp);
-                    startParticleGenerator(gp);
-                    gp = new ccParticleGenerator(&particleGeneratorTbl[93], 0, 0, 0, 0);
-                    sceVu0CopyVector(gp->pos, tp);
-                    startParticleGenerator(gp);
-                }
-
-                flags = 0;
-                age = cnt = lifeTime - 3;
+                effFlareRing(tp, 2);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[190], 0, 0, 0, 0);
+                sceVu0CopyVector(gp->pos, tp);
+                startParticleGenerator(gp);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[191], 0, 0, 0, 0);
+                sceVu0CopyVector(gp->pos, tp);
+                startParticleGenerator(gp);
+                age = cnt = lifeTime;
+            }
+            break;
+        case 2:
+            if (!(ccCheckTarget(targetPtr) & 0xFF) || (targetPtr->condition.dead != 0 && targetPtr->condition.dead != 5)) {
+                endFlag = 1;
             }
             else {
-                speed[2] -= 3.2f;
-                offset[2] += speed[2];
-            }
-        }
-        break;
-    case -14:
-        if (cnt == 20) {
-            sceVu0FVECTOR tp;
-            ccEffect2* eff2;
-            ccParticleGenerator* gp;
-            ccThunderBoltElement* bep;
+                ccParticleGenerator* gp;
+                sceVu0FVECTOR pp;
 
-            pos[2] = temp[0].f;
-            eff2 = effc->NewEffect2(0);
-            bep = new ccThunderBoltElement(pos, 1, 1.0f, 1, &skillThunderEff);
-            eff2->effPtr = bep;
-            ccSeOn3D(0x29, pos);
-            effSkillBreakSE(pos, param);
-            if (checkCameraShakeRange(pos)) {
-                cameraShake(0, 1, 10, 0);
+                if (cnt == 0) {
+                    ZeroVector(pp);
+                    pp[2] = temp[1].f;
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[222], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    sceVu0CopyVector(gp->offset, pp);
+                    startParticleGenerator(gp);
+                }
+                else if (cnt == 15) {
+                    ZeroVector(pp);
+                    pp[2] = temp[1].f;
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[223], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    sceVu0CopyVector(gp->offset, pp);
+                    startParticleGenerator(gp);
+                }
+                else if (cnt == 25) {
+                    ZeroVector(pp);
+                    pp[2] = temp[1].f;
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[224], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    sceVu0CopyVector(gp->offset, pp);
+                    startParticleGenerator(gp);
+                }
+                else if (cnt == 40) {
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[225], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    startParticleGenerator(gp);
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[226], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    startParticleGenerator(gp);
+                }
+                else if (cnt == 50) {
+                    ccSeOn3D(0x54, posT);
+                }
+            }
+            break;
+        case 3: {
+            int fadeInTime = 10;
+            int fadeOutTime = 5;
+
+            if (cnt == fadeInTime) {
+                speed[2] = (20.0f - offset[2]) / (lifeTime - fadeInTime - fadeOutTime);
             }
 
-            sceVu0CopyVector(tp, pos);
-            tp[2] += 20.0f;
-            effFlareRing(tp, 2);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[190], 0, 0, 0, 0);
-            sceVu0CopyVector(gp->pos, tp);
-            startParticleGenerator(gp);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[191], 0, 0, 0, 0);
-            sceVu0CopyVector(gp->pos, tp);
-            startParticleGenerator(gp);
-            age = cnt = lifeTime;
+            if (!PC_DynamicTimestepActive()) {
+                if (cnt < lifeTime - fadeOutTime) {
+                    offset[2] += speed[2];
+                }
+
+                rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
+            }
+            break;
         }
-        break;
-    case 2:
-        if (!(ccCheckTarget(targetPtr) & 0xFF) || (targetPtr->condition.dead != 0 && targetPtr->condition.dead != 5)) {
-            endFlag = 1;
-        }
-        else {
+        case 4: {
             ccParticleGenerator* gp;
             sceVu0FVECTOR pp;
 
             if (cnt == 0) {
+                effTransferRing(targetPtr, temp[0].f);
+            }
+            else if (cnt == 3) {
+                effTransferRing(targetPtr, temp[0].f);
+            }
+            else if (cnt == 6) {
+                effTransferRing(targetPtr, temp[0].f);
+            }
+            else if (cnt == 10) {
                 ZeroVector(pp);
-                pp[2] = temp[1].f;
-                gp = new ccParticleGenerator(&particleGeneratorTbl[222], 0, 0, 0, 0);
+                pp[2] = temp[0].f;
+                gp = new ccParticleGenerator(&particleGeneratorTbl[82], 0, 0, 0, 0);
                 gp->SyncPos(PosOf(targetPtr));
                 sceVu0CopyVector(gp->offset, pp);
                 startParticleGenerator(gp);
             }
-            else if (cnt == 15) {
+            break;
+        }
+        case -25:
+            if (cnt == 0) {
+                ccParticleGenerator* gp;
+                sceVu0FVECTOR pp;
+
                 ZeroVector(pp);
-                pp[2] = temp[1].f;
-                gp = new ccParticleGenerator(&particleGeneratorTbl[223], 0, 0, 0, 0);
+                pp[2] = temp[0].f;
+                gp = new ccParticleGenerator(&particleGeneratorTbl[82], 0, 0, 0, 0);
                 gp->SyncPos(PosOf(targetPtr));
                 sceVu0CopyVector(gp->offset, pp);
                 startParticleGenerator(gp);
             }
-            else if (cnt == 25) {
-                ZeroVector(pp);
-                pp[2] = temp[1].f;
-                gp = new ccParticleGenerator(&particleGeneratorTbl[224], 0, 0, 0, 0);
-                gp->SyncPos(PosOf(targetPtr));
-                sceVu0CopyVector(gp->offset, pp);
-                startParticleGenerator(gp);
-            }
-            else if (cnt == 40) {
-                gp = new ccParticleGenerator(&particleGeneratorTbl[225], 0, 0, 0, 0);
-                gp->SyncPos(PosOf(targetPtr));
-                startParticleGenerator(gp);
-                gp = new ccParticleGenerator(&particleGeneratorTbl[226], 0, 0, 0, 0);
-                gp->SyncPos(PosOf(targetPtr));
-                startParticleGenerator(gp);
-            }
-            else if (cnt == 50) {
-                ccSeOn3D(0x54, posT);
-            }
-        }
-        break;
-    case 3: {
-        int fadeInTime = 10;
-        int fadeOutTime = 5;
-
-        if (cnt == fadeInTime) {
-            speed[2] = (20.0f - offset[2]) / (lifeTime - fadeInTime - fadeOutTime);
-        }
-
-        if (!PC_DynamicTimestepActive()) {
-            if (cnt < lifeTime - fadeOutTime) {
-                offset[2] += speed[2];
-            }
-
-            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
-        }
-        break;
-    }
-    case 4: {
-        ccParticleGenerator* gp;
-        sceVu0FVECTOR pp;
-
-        if (cnt == 0) {
-            effTransferRing(targetPtr, temp[0].f);
-        }
-        else if (cnt == 3) {
-            effTransferRing(targetPtr, temp[0].f);
-        }
-        else if (cnt == 6) {
-            effTransferRing(targetPtr, temp[0].f);
-        }
-        else if (cnt == 10) {
-            ZeroVector(pp);
-            pp[2] = temp[0].f;
-            gp = new ccParticleGenerator(&particleGeneratorTbl[82], 0, 0, 0, 0);
-            gp->SyncPos(PosOf(targetPtr));
-            sceVu0CopyVector(gp->offset, pp);
-            startParticleGenerator(gp);
-        }
-        break;
-    }
-    case -25:
-        if (cnt == 0) {
-            ccParticleGenerator* gp;
+            break;
+        case -1:
+        case -2:
+        case -3: {
             sceVu0FVECTOR pp;
+            int pgt1[3] = { 95, 99, 103 };
+            int pgt2[3] = { 97, 101, 105 };
+            int pgt3[3] = { 96, 100, 104 };
+            int pgt4[3] = { 98, 102, 106 };
+            ccParticleGenerator* gp;
 
-            ZeroVector(pp);
-            pp[2] = temp[0].f;
-            gp = new ccParticleGenerator(&particleGeneratorTbl[82], 0, 0, 0, 0);
-            gp->SyncPos(PosOf(targetPtr));
-            sceVu0CopyVector(gp->offset, pp);
-            startParticleGenerator(gp);
+            if (!(ccCheckTarget(targetPtr) & 0xFF)) {
+                endFlag = 1;
+            }
+            else {
+                switch (cnt) {
+                case 12:
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[pgt1[-id - 1]], 0, 0, 0, 0);
+                    ZeroVector(pp);
+                    pp[2] = temp[0].f;
+                    sceVu0CopyVector(gp->offset, pp);
+                    gp->SyncPos(PosOf(targetPtr));
+                    startParticleGenerator(gp);
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[pgt2[-id - 1]], 0, 0, 0, 0);
+                    ZeroVector(pp);
+                    pp[2] = temp[0].f;
+                    sceVu0CopyVector(gp->offset, pp);
+                    gp->SyncPos(PosOf(targetPtr));
+                    startParticleGenerator(gp);
+                    break;
+                case 55:
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[pgt3[-id - 1]], 0, 0, 0, 0);
+                    ZeroVector(pp);
+                    pp[2] = temp[0].f;
+                    sceVu0CopyVector(gp->offset, pp);
+                    gp->SyncPos(PosOf(targetPtr));
+                    startParticleGenerator(gp);
+                    break;
+                case 30:
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[pgt4[-id - 1]], 0, 0, 0, 0);
+                    ZeroVector(pp);
+                    pp[2] = temp[0].f;
+                    sceVu0CopyVector(gp->offset, pp);
+                    gp->SyncPos(PosOf(targetPtr));
+                    startParticleGenerator(gp);
+                    break;
+                }
+            }
+            break;
         }
-        break;
-    case -1:
-    case -2:
-    case -3: {
-        sceVu0FVECTOR pp;
-        int pgt1[3] = { 95, 99, 103 };
-        int pgt2[3] = { 97, 101, 105 };
-        int pgt3[3] = { 96, 100, 104 };
-        int pgt4[3] = { 98, 102, 106 };
-        ccParticleGenerator* gp;
+        case -4:
+            if (cnt == 13 || cnt == 20) {
+                ccParticleGenerator* gp;
 
-        if (!(ccCheckTarget(targetPtr) & 0xFF)) {
-            endFlag = 1;
+                gp = new ccParticleGenerator(&particleGeneratorTbl[109], 0, 0, 0, 0);
+                sceVu0CopyVector(gp->pos, pos);
+                startParticleGenerator(gp);
+            }
+            break;
+        case -5: {
+            sceVu0FMATRIX m;
+            sceVu0FVECTOR sp;
+            sceVu0FVECTOR a;
+            int rn;
+            float r = 75.0f;
+            float sc = 1.8f;
+
+            rn = rand() >> 3;
+            a[0] = 0.0f;
+            a[1] = DEG2RAD((rn << 8) & 0xFC00);
+            a[2] = DEG2RAD(rn % 0x3000 + 0x1000);
+            sceVu0UnitMatrix(m);
+            sceVu0RotMatrix(m, m, a);
+            ClearVector(a);
+            a[1] = -1.0f * ((100.0f - (rn >> 16) % 20) / 100.0f) * r;
+            sceVu0ApplyMatrix(a, m, a);
+            sceVu0AddVector(a, a, pos);
+            a[3] = 1.0f;
+            ZeroVector(sp);
+            ccParticleExplode(a, speed, sc, param);
+            break;
         }
-        else {
+        case -6:
+            if (cnt == lifeTime) {
+                ccParticleGenerator* gp;
+
+                gp = new ccParticleGenerator(&particleGeneratorTbl[119], 0, 0, 0, 0);
+                sceVu0CopyVector(gp->pos, pos);
+                gp->pTexMod = param;
+                startParticleGenerator(gp);
+            }
+            break;
+        case -7: {
+            ccParticleGenerator* gp;
+            sceVu0FVECTOR pos;
+
             switch (cnt) {
             case 12:
-                gp = new ccParticleGenerator(&particleGeneratorTbl[pgt1[-id - 1]], 0, 0, 0, 0);
-                ZeroVector(pp);
-                pp[2] = temp[0].f;
-                sceVu0CopyVector(gp->offset, pp);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[126], 0, 0, 0, 0);
+                ZeroVector(pos);
+                pos[2] = 0.5f * targetPtr->base->height;
+                sceVu0CopyVector(gp->offset, pos);
                 gp->SyncPos(PosOf(targetPtr));
                 startParticleGenerator(gp);
-                gp = new ccParticleGenerator(&particleGeneratorTbl[pgt2[-id - 1]], 0, 0, 0, 0);
-                ZeroVector(pp);
-                pp[2] = temp[0].f;
-                sceVu0CopyVector(gp->offset, pp);
-                gp->SyncPos(PosOf(targetPtr));
-                startParticleGenerator(gp);
-                break;
-            case 55:
-                gp = new ccParticleGenerator(&particleGeneratorTbl[pgt3[-id - 1]], 0, 0, 0, 0);
-                ZeroVector(pp);
-                pp[2] = temp[0].f;
-                sceVu0CopyVector(gp->offset, pp);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[127], 0, 0, 0, 0);
+                ZeroVector(pos);
+                pos[2] = 0.5f * targetPtr->base->height;
+                sceVu0CopyVector(gp->offset, pos);
                 gp->SyncPos(PosOf(targetPtr));
                 startParticleGenerator(gp);
                 break;
             case 30:
-                gp = new ccParticleGenerator(&particleGeneratorTbl[pgt4[-id - 1]], 0, 0, 0, 0);
-                ZeroVector(pp);
-                pp[2] = temp[0].f;
-                sceVu0CopyVector(gp->offset, pp);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[128], 0, 0, 0, 0);
+                ZeroVector(pos);
+                pos[2] = 0.5f * targetPtr->base->height;
+                sceVu0CopyVector(gp->offset, pos);
                 gp->SyncPos(PosOf(targetPtr));
                 startParticleGenerator(gp);
                 break;
             }
-        }
-        break;
-    }
-    case -4:
-        if (cnt == 13 || cnt == 20) {
-            ccParticleGenerator* gp;
-
-            gp = new ccParticleGenerator(&particleGeneratorTbl[109], 0, 0, 0, 0);
-            sceVu0CopyVector(gp->pos, pos);
-            startParticleGenerator(gp);
-        }
-        break;
-    case -5: {
-        sceVu0FMATRIX m;
-        sceVu0FVECTOR sp;
-        sceVu0FVECTOR a;
-        int rn;
-        float r = 75.0f;
-        float sc = 1.8f;
-
-        rn = rand() >> 3;
-        a[0] = 0.0f;
-        a[1] = DEG2RAD((rn << 8) & 0xFC00);
-        a[2] = DEG2RAD(rn % 0x3000 + 0x1000);
-        sceVu0UnitMatrix(m);
-        sceVu0RotMatrix(m, m, a);
-        ClearVector(a);
-        a[1] = -1.0f * ((100.0f - (rn >> 16) % 20) / 100.0f) * r;
-        sceVu0ApplyMatrix(a, m, a);
-        sceVu0AddVector(a, a, pos);
-        a[3] = 1.0f;
-        ZeroVector(sp);
-        ccParticleExplode(a, speed, sc, param);
-        break;
-    }
-    case -6:
-        if (cnt == lifeTime) {
-            ccParticleGenerator* gp;
-
-            gp = new ccParticleGenerator(&particleGeneratorTbl[119], 0, 0, 0, 0);
-            sceVu0CopyVector(gp->pos, pos);
-            gp->pTexMod = param;
-            startParticleGenerator(gp);
-        }
-        break;
-    case -7: {
-        ccParticleGenerator* gp;
-        sceVu0FVECTOR pos;
-
-        switch (cnt) {
-        case 12:
-            gp = new ccParticleGenerator(&particleGeneratorTbl[126], 0, 0, 0, 0);
-            ZeroVector(pos);
-            pos[2] = 0.5f * targetPtr->base->height;
-            sceVu0CopyVector(gp->offset, pos);
-            gp->SyncPos(PosOf(targetPtr));
-            startParticleGenerator(gp);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[127], 0, 0, 0, 0);
-            ZeroVector(pos);
-            pos[2] = 0.5f * targetPtr->base->height;
-            sceVu0CopyVector(gp->offset, pos);
-            gp->SyncPos(PosOf(targetPtr));
-            startParticleGenerator(gp);
-            break;
-        case 30:
-            gp = new ccParticleGenerator(&particleGeneratorTbl[128], 0, 0, 0, 0);
-            ZeroVector(pos);
-            pos[2] = 0.5f * targetPtr->base->height;
-            sceVu0CopyVector(gp->offset, pos);
-            gp->SyncPos(PosOf(targetPtr));
-            startParticleGenerator(gp);
             break;
         }
-        break;
-    }
-    case -8:
-    case -9:
-    case -10:
-    case -11:
-        EffHalt();
-        break;
-    case 42:
-    case 43:
-    case 44:
-    case 45: {
-        float zz;
-        float DELAY = 10.0f;
-        short FADE_TIME = lifeTime - (int)DELAY;
+        case -8:
+        case -9:
+        case -10:
+        case -11:
+            EffHalt();
+            break;
+        case 42:
+        case 43:
+        case 44:
+        case 45: {
+            float zz;
+            float DELAY = 10.0f;
+            short FADE_TIME = lifeTime - (int)DELAY;
 
-        if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
-            zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
-            if ((flags & 1) || zz != 9900.0f) {
-                pos[2] = zz;
+            if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
+                zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
+                if ((flags & 1) || zz != 9900.0f) {
+                    pos[2] = zz;
+                    speed[0] *= 0.75f;
+                    speed[1] *= 0.75f;
+                    speed[2] = -0.75f * speed[2];
+                    if (fabs(speed[0]) < 4.0) {
+                        speed[0] = 0.0f;
+                    }
+
+                    if (fabs(speed[1]) < 4.0) {
+                        speed[1] = 0.0f;
+                    }
+
+                    if (fabs(speed[2]) < 8.0) {
+                        speed[2] = 0.0f;
+                        flags |= 1;
+                    }
+
+                    rotSpeed[0] = 0.75f * rotSpeed[0];
+                    rotSpeed[2] = 0.75f * rotSpeed[2];
+                    if (abs(rotSpeed[0]) < 16) {
+                        rotSpeed[0] = 0;
+                    }
+
+                    if (abs(rotSpeed[2]) < 16) {
+                        rotSpeed[2] = 0;
+                    }
+
+                    if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
+                        rotSpeed[0] = rotSpeed[2] = 0;
+                        age = cnt = FADE_TIME;
+                        flags |= 2;
+                    }
+                }
+            }
+            else if ((cnt & 1) && (flags & 3) == 1) {
                 speed[0] *= 0.75f;
                 speed[1] *= 0.75f;
                 speed[2] = -0.75f * speed[2];
@@ -2865,56 +2900,56 @@ void ccEffect::Main()
                     flags |= 2;
                 }
             }
+
+            FadeOut((int)DELAY, lifeTime);
+            break;
         }
-        else if ((cnt & 1) && (flags & 3) == 1) {
-            speed[0] *= 0.75f;
-            speed[1] *= 0.75f;
-            speed[2] = -0.75f * speed[2];
-            if (fabs(speed[0]) < 4.0) {
-                speed[0] = 0.0f;
+        case 46:
+        case 47:
+        case 48:
+        case 49: {
+            float zz;
+            float DELAY = 10.0f;
+            short FADE_TIME = lifeTime - (int)DELAY;
+
+            if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
+                zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
+                if ((flags & 1) || zz != 9900.0f) {
+                    pos[2] = zz;
+                    speed[0] *= 0.75f;
+                    speed[1] *= 0.75f;
+                    speed[2] = -0.75f * speed[2];
+                    if (fabs(speed[0]) < 4.0) {
+                        speed[0] = 0.0f;
+                    }
+
+                    if (fabs(speed[1]) < 4.0) {
+                        speed[1] = 0.0f;
+                    }
+
+                    if (fabs(speed[2]) < 8.0) {
+                        speed[2] = 0.0f;
+                        flags |= 1;
+                    }
+
+                    rotSpeed[0] = 0.75f * rotSpeed[0];
+                    rotSpeed[2] = 0.75f * rotSpeed[2];
+                    if (abs(rotSpeed[0]) < 16) {
+                        rotSpeed[0] = 0;
+                    }
+
+                    if (abs(rotSpeed[2]) < 16) {
+                        rotSpeed[2] = 0;
+                    }
+
+                    if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
+                        rotSpeed[0] = rotSpeed[2] = 0;
+                        age = cnt = FADE_TIME;
+                        flags |= 2;
+                    }
+                }
             }
-
-            if (fabs(speed[1]) < 4.0) {
-                speed[1] = 0.0f;
-            }
-
-            if (fabs(speed[2]) < 8.0) {
-                speed[2] = 0.0f;
-                flags |= 1;
-            }
-
-            rotSpeed[0] = 0.75f * rotSpeed[0];
-            rotSpeed[2] = 0.75f * rotSpeed[2];
-            if (abs(rotSpeed[0]) < 16) {
-                rotSpeed[0] = 0;
-            }
-
-            if (abs(rotSpeed[2]) < 16) {
-                rotSpeed[2] = 0;
-            }
-
-            if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
-                rotSpeed[0] = rotSpeed[2] = 0;
-                age = cnt = FADE_TIME;
-                flags |= 2;
-            }
-        }
-
-        FadeOut((int)DELAY, lifeTime);
-        break;
-    }
-    case 46:
-    case 47:
-    case 48:
-    case 49: {
-        float zz;
-        float DELAY = 10.0f;
-        short FADE_TIME = lifeTime - (int)DELAY;
-
-        if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
-            zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
-            if ((flags & 1) || zz != 9900.0f) {
-                pos[2] = zz;
+            else if ((cnt & 1) && (flags & 3) == 1) {
                 speed[0] *= 0.75f;
                 speed[1] *= 0.75f;
                 speed[2] = -0.75f * speed[2];
@@ -2947,93 +2982,93 @@ void ccEffect::Main()
                     flags |= 2;
                 }
             }
+
+            FadeOut((int)DELAY, lifeTime);
+            break;
         }
-        else if ((cnt & 1) && (flags & 3) == 1) {
-            speed[0] *= 0.75f;
-            speed[1] *= 0.75f;
-            speed[2] = -0.75f * speed[2];
-            if (fabs(speed[0]) < 4.0) {
-                speed[0] = 0.0f;
+        case 50:
+        case 51:
+        case 52:
+        case 53:
+        case 54:
+        case 55:
+            FadeOut(5, lifeTime);
+            break;
+        case 19:
+        case 20:
+        case 21:
+            if (cnt == 30) {
+                ccSeOn3D(0x4F, pos);
+            }
+            break;
+        case 56:
+            if (cnt == 12) {
+                effSummonsShockWave(pos, param, level);
             }
 
-            if (fabs(speed[1]) < 4.0) {
-                speed[1] = 0.0f;
+            if (flags == 0 && cnt == 22) {
+                sceVu0FVECTOR pp;
+
+                ClearVector(pp);
+                pp[0] = DEG2RAD(-0x4000);
+                effSmmonsFragment(pos, pp, 40.0f, level * 2 + 6, param);
             }
+            break;
+        case 66:
+        case 67:
+        case 68:
+        case 69:
+        case 70:
+        case 71:
+        case 72:
+        case 73:
+        case 74:
+        case 75:
+        case 76:
+        case 77:
+        case 78: {
+            float zz;
+            float DELAY = 10.0f;
+            short FADE_TIME = lifeTime - (int)DELAY;
 
-            if (fabs(speed[2]) < 8.0) {
-                speed[2] = 0.0f;
-                flags |= 1;
+            if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
+                zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
+                if ((flags & 1) || zz != 9900.0f) {
+                    pos[2] = zz;
+                    speed[0] *= 0.75f;
+                    speed[1] *= 0.75f;
+                    speed[2] = -0.75f * speed[2];
+                    if (fabs(speed[0]) < 4.0) {
+                        speed[0] = 0.0f;
+                    }
+
+                    if (fabs(speed[1]) < 4.0) {
+                        speed[1] = 0.0f;
+                    }
+
+                    if (fabs(speed[2]) < 8.0) {
+                        speed[2] = 0.0f;
+                        flags |= 1;
+                    }
+
+                    rotSpeed[0] = 0.75f * rotSpeed[0];
+                    rotSpeed[2] = 0.75f * rotSpeed[2];
+                    if (abs(rotSpeed[0]) < 16) {
+                        rotSpeed[0] = 0;
+                    }
+
+                    if (abs(rotSpeed[2]) < 16) {
+                        rotSpeed[2] = 0;
+                    }
+
+                    if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
+                        rotSpeed[0] = rotSpeed[2] = 0;
+                        age = cnt = FADE_TIME;
+                        flags |= 2;
+                    }
+                }
             }
-
-            rotSpeed[0] = 0.75f * rotSpeed[0];
-            rotSpeed[2] = 0.75f * rotSpeed[2];
-            if (abs(rotSpeed[0]) < 16) {
-                rotSpeed[0] = 0;
-            }
-
-            if (abs(rotSpeed[2]) < 16) {
-                rotSpeed[2] = 0;
-            }
-
-            if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
-                rotSpeed[0] = rotSpeed[2] = 0;
-                age = cnt = FADE_TIME;
-                flags |= 2;
-            }
-        }
-
-        FadeOut((int)DELAY, lifeTime);
-        break;
-    }
-    case 50:
-    case 51:
-    case 52:
-    case 53:
-    case 54:
-    case 55:
-        FadeOut(5, lifeTime);
-        break;
-    case 19:
-    case 20:
-    case 21:
-        if (cnt == 30) {
-            ccSeOn3D(0x4F, pos);
-        }
-        break;
-    case 56:
-        if (cnt == 12) {
-            effSummonsShockWave(pos, param, level);
-        }
-
-        if (flags == 0 && cnt == 22) {
-            sceVu0FVECTOR pp;
-
-            ClearVector(pp);
-            pp[0] = DEG2RAD(-0x4000);
-            effSmmonsFragment(pos, pp, 40.0f, level * 2 + 6, param);
-        }
-        break;
-    case 66:
-    case 67:
-    case 68:
-    case 69:
-    case 70:
-    case 71:
-    case 72:
-    case 73:
-    case 74:
-    case 75:
-    case 76:
-    case 77:
-    case 78: {
-        float zz;
-        float DELAY = 10.0f;
-        short FADE_TIME = lifeTime - (int)DELAY;
-
-        if (speed[2] < -3.0f && (cnt & 3) == (sn & 3)) {
-            zz = ccLandHitCheck2(pos, speed[2] - 20.0f, 0x20000000);
-            if ((flags & 1) || zz != 9900.0f) {
-                pos[2] = zz;
+            else if ((cnt & 1) && (flags & 3) == 1) {
                 speed[0] *= 0.75f;
                 speed[1] *= 0.75f;
                 speed[2] = -0.75f * speed[2];
@@ -3066,413 +3101,379 @@ void ccEffect::Main()
                     flags |= 2;
                 }
             }
+
+            FadeOut((int)DELAY, lifeTime);
+            break;
         }
-        else if ((cnt & 1) && (flags & 3) == 1) {
-            speed[0] *= 0.75f;
-            speed[1] *= 0.75f;
-            speed[2] = -0.75f * speed[2];
-            if (fabs(speed[0]) < 4.0) {
-                speed[0] = 0.0f;
+        case -12:
+        case -13:
+            if (!(ccCheckTarget(targetPtr) & 0xFF)) {
+                endFlag = 1;
+            }
+            else if (age == lifeTime) {
+                int sw;
+
+                if (id == -13) {
+                    sw = 1;
+                }
+                else {
+                    sw = 0;
+                }
+
+                if (flags) {
+                    effSkillExecSummonsCircle(targetPtr, offset, param, sw);
+                }
+                else {
+                    effSkillExecCircle(targetPtr, offset, param, sw);
+                }
+            }
+            break;
+        case -16: {
+            int a;
+            int b;
+
+            a = velocity;
+            switch (level) {
+            case 1:
+                velocity += 8.0f / lifeTime;
+                break;
+            case 2:
+                velocity += 14.0f / lifeTime;
+                break;
+            case 3:
+                velocity += 20.0f / lifeTime;
+                break;
+            case 4:
+                velocity += 26.0f / lifeTime;
+                break;
             }
 
-            if (fabs(speed[1]) < 4.0) {
-                speed[1] = 0.0f;
+            b = velocity;
+            b -= a;
+            for (; b != 0; b--) {
+                effSkillTornadeObjPos(posT, offset, speed, param);
             }
-
-            if (fabs(speed[2]) < 8.0) {
-                speed[2] = 0.0f;
-                flags |= 1;
-            }
-
-            rotSpeed[0] = 0.75f * rotSpeed[0];
-            rotSpeed[2] = 0.75f * rotSpeed[2];
-            if (abs(rotSpeed[0]) < 16) {
-                rotSpeed[0] = 0;
-            }
-
-            if (abs(rotSpeed[2]) < 16) {
-                rotSpeed[2] = 0;
-            }
-
-            if (speed[0] == 0.0f && speed[1] == 0.0f && speed[2] == 0.0f) {
-                rotSpeed[0] = rotSpeed[2] = 0;
-                age = cnt = FADE_TIME;
-                flags |= 2;
-            }
+            break;
         }
+        case -17: {
+            int i;
+            sceVu0FVECTOR tp;
+            ccEffect2* eff2;
+            ccEffTimeTbl* ttp;
+            ccThunderBoltElement* bep;
 
-        FadeOut((int)DELAY, lifeTime);
-        break;
-    }
-    case -12:
-    case -13:
-        if (!(ccCheckTarget(targetPtr) & 0xFF)) {
-            endFlag = 1;
+            ttp = tornadeThunderTbl[param];
+            if (cnt == (int)(float)ttp[flags].time) {
+                i = ttp[flags].param;
+                ccTransPosW2P(tp, posT);
+                sceVu0AddVector(tp, tp, offset);
+                tp[3] = 1.0f;
+                ccTransPosP2W(tp, tp);
+                for (; i != 0; i--) {
+                    eff2 = effc->NewEffect2(1);
+                    bep = new ccThunderBoltElement(tp, 1, 250.0f, abs(ccRand() & 7) + 1, &skillThunderEff2);
+                    eff2->effPtr = bep;
+                }
+
+                flags++;
+            }
+            break;
         }
-        else if (age == lifeTime) {
-            int sw;
-
-            if (id == -13) {
-                sw = 1;
-            }
-            else {
-                sw = 0;
-            }
-
+        case 102:
+        case 103:
+        case 104:
+        case 105:
+        case 106:
+        case 107:
+        case 108:
+        case 109:
+        case 110:
+        case 111:
+        case 112:
             if (flags) {
-                effSkillExecSummonsCircle(targetPtr, offset, param, sw);
-            }
-            else {
-                effSkillExecCircle(targetPtr, offset, param, sw);
-            }
-        }
-        break;
-    case -16: {
-        int a;
-        int b;
+                float dd;
+                sceVu0FVECTOR sp;
+                int* sw = (int*)temp[0].i;
+                int maxFragmentTbl[4] = { 6, 8, 10, 12 };
 
-        a = velocity;
-        switch (level) {
-        case 1:
-            velocity += 8.0f / lifeTime;
-            break;
-        case 2:
-            velocity += 14.0f / lifeTime;
-            break;
-        case 3:
-            velocity += 20.0f / lifeTime;
-            break;
-        case 4:
-            velocity += 26.0f / lifeTime;
-            break;
-        }
+                if (ccCheckTarget(targetPtr)) {
+                    sceVu0CopyVector(sp, targetPtr->pos);
+                    sp[2] += 0.5f * targetPtr->base->height;
+                    sceVu0SubVector(sp, sp, pos);
+                    dd = sqrtf(sceVu0InnerProduct(sp, sp));
+                    if (dd < fabs(velocity)) {
+                        (*sw)++;
+                        endFlag = 1;
+                    }
+                }
+                else {
+                    (*sw)++;
+                    endFlag = 1;
+                }
 
-        b = velocity;
-        b -= a;
-        for (; b != 0; b--) {
-            effSkillTornadeObjPos(posT, offset, speed, param);
-        }
-        break;
-    }
-    case -17: {
-        int i;
-        sceVu0FVECTOR tp;
-        ccEffect2* eff2;
-        ccEffTimeTbl* ttp;
-        ccThunderBoltElement* bep;
-
-        ttp = tornadeThunderTbl[param];
-        if (cnt == (int)(float)ttp[flags].time) {
-            i = ttp[flags].param;
-            ccTransPosW2P(tp, posT);
-            sceVu0AddVector(tp, tp, offset);
-            tp[3] = 1.0f;
-            ccTransPosP2W(tp, tp);
-            for (; i != 0; i--) {
-                eff2 = effc->NewEffect2(1);
-                bep = new ccThunderBoltElement(tp, 1, 250.0f, abs(ccRand() & 7) + 1, &skillThunderEff2);
-                eff2->effPtr = bep;
-            }
-
-            flags++;
-        }
-        break;
-    }
-    case 102:
-    case 103:
-    case 104:
-    case 105:
-    case 106:
-    case 107:
-    case 108:
-    case 109:
-    case 110:
-    case 111:
-    case 112:
-        if (flags) {
-            float dd;
-            sceVu0FVECTOR sp;
-            int* sw = (int*)temp[0].i;
-            int maxFragmentTbl[4] = { 6, 8, 10, 12 };
-
-            if (ccCheckTarget(targetPtr)) {
-                sceVu0CopyVector(sp, targetPtr->pos);
-                sp[2] += 0.5f * targetPtr->base->height;
-                sceVu0SubVector(sp, sp, pos);
-                dd = sqrtf(sceVu0InnerProduct(sp, sp));
-                if (dd < fabs(velocity)) {
+                if (endFlag != 1 && age >= lifeTime - 1) {
                     (*sw)++;
                     endFlag = 1;
                 }
             }
-            else {
-                (*sw)++;
+            break;
+        case -18: {
+            int maxTbl[4] = { 8, 16, 24, 32 };
+            float rr;
+            float c;
+            int td;
+            int a;
+            int b;
+
+            if (temp[3].i == 0) {
+                a = temp[2].f;
+                if (maxTbl[level - 1] < 20) {
+                    c = 1.0f;
+                }
+                else {
+                    c = maxTbl[level - 1] / 20.0f;
+                }
+
+                temp[2].f += c;
+                b = temp[2].f;
+                b -= a;
+                while (b != 0) {
+                    rr = 15.0f * cnt;
+                    td = 0.033f * rr;
+                    rr += 100.0f;
+                    if (ccCheckTarget(targetPtr)) {
+                        effSkillChargeObj(targetPtr, rr, param, (int*)&temp[0], cnt >> 1);
+                    }
+
+                    b--;
+                    if (++temp[1].i >= maxTbl[level - 1]) {
+                        temp[3].i = 1;
+                    }
+                }
+            }
+            else if (temp[0].i >= maxTbl[level - 1] + 1) {
                 endFlag = 1;
             }
 
-            if (endFlag != 1 && age >= lifeTime - 1) {
-                (*sw)++;
+            if (age >= lifeTime - 2) {
+                temp[0].i = 99;
+            }
+            break;
+        }
+        case -19:
+            if (!(cnt & 3)) {
+                if (flags++ < level) {
+                    ccParticleGenerator* gp;
+
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[211], 0, 0, 0, 0);
+                    gp->SyncPos(*posPtr);
+                    startParticleGenerator(gp);
+                }
+                else {
+                    endFlag = 1;
+                }
+            }
+            break;
+        case -20:
+            if (!(ccCheckTarget(targetPtr) & 0xFF)) {
                 endFlag = 1;
             }
-        }
-        break;
-    case -18: {
-        int maxTbl[4] = { 8, 16, 24, 32 };
-        float rr;
-        float c;
-        int td;
-        int a;
-        int b;
-
-        if (temp[3].i == 0) {
-            a = temp[2].f;
-            if (maxTbl[level - 1] < 20) {
-                c = 1.0f;
-            }
             else {
-                c = maxTbl[level - 1] / 20.0f;
-            }
-
-            temp[2].f += c;
-            b = temp[2].f;
-            b -= a;
-            while (b != 0) {
-                rr = 15.0f * cnt;
-                td = 0.033f * rr;
-                rr += 100.0f;
-                if (ccCheckTarget(targetPtr)) {
-                    effSkillChargeObj(targetPtr, rr, param, (int*)&temp[0], cnt >> 1);
-                }
-
-                b--;
-                if (++temp[1].i >= maxTbl[level - 1]) {
-                    temp[3].i = 1;
-                }
-            }
-        }
-        else if (temp[0].i >= maxTbl[level - 1] + 1) {
-            endFlag = 1;
-        }
-
-        if (age >= lifeTime - 2) {
-            temp[0].i = 99;
-        }
-        break;
-    }
-    case -19:
-        if (!(cnt & 3)) {
-            if (flags++ < level) {
                 ccParticleGenerator* gp;
 
-                gp = new ccParticleGenerator(&particleGeneratorTbl[211], 0, 0, 0, 0);
-                gp->SyncPos(*posPtr);
-                startParticleGenerator(gp);
+                if (cnt == 4) {
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[214], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    gp->pTexMod = tableAbilityUpS3[checkEffAbilityColor(param)];
+                    startParticleGenerator(gp);
+                }
+                else if (cnt == 10) {
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[215], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    gp->pTexMod = tableAbilityUpS4[checkEffAbilityColor(param)];
+                    startParticleGenerator(gp);
+                }
+
+                if (10 < cnt) {
+                    endFlag = 1;
+                }
+            }
+            break;
+        case -21:
+            if (!(ccCheckTarget(targetPtr) & 0xFF)) {
+                endFlag = 1;
             }
             else {
+                ccParticleGenerator* gp;
+                sceVu0FVECTOR p;
+
+                if ((cnt - 30) % 45 == 0) {
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[212], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    gp->pTexMod = tableAbilityUpS1[checkEffAbilityColor(param)];
+                    startParticleGenerator(gp);
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[213], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    ZeroVector(p);
+                    p[2] += 50.0f;
+                    sceVu0CopyVector(gp->offset, p);
+                    gp->pTexMod = tableAbilityUpS2[checkEffAbilityColor(param)];
+                    startParticleGenerator(gp);
+                }
+                else if ((cnt - 30) % 45 == 20) {
+                    gp = new ccParticleGenerator(&particleGeneratorTbl[214], 0, 0, 0, 0);
+                    gp->SyncPos(PosOf(targetPtr));
+                    gp->pTexMod = tableAbilityUpS3[checkEffAbilityColor(param)];
+                    startParticleGenerator(gp);
+                }
+            }
+            break;
+        case -22:
+            if (!(ccCheckTarget(targetPtr) & 0xFF)) {
                 endFlag = 1;
             }
-        }
-        break;
-    case -20:
-        if (!(ccCheckTarget(targetPtr) & 0xFF)) {
-            endFlag = 1;
-        }
-        else {
-            ccParticleGenerator* gp;
+            else if ((cnt - 30) % 30 == 0) {
+                ccParticleGenerator* gp;
+                sceVu0FVECTOR p;
 
-            if (cnt == 4) {
-                gp = new ccParticleGenerator(&particleGeneratorTbl[214], 0, 0, 0, 0);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[220], 0, 0, 0, 0);
                 gp->SyncPos(PosOf(targetPtr));
-                gp->pTexMod = tableAbilityUpS3[checkEffAbilityColor(param)];
+                gp->pTexMod = tableAbilityDownS1[checkEffAbilityColor(param)];
                 startParticleGenerator(gp);
-            }
-            else if (cnt == 10) {
-                gp = new ccParticleGenerator(&particleGeneratorTbl[215], 0, 0, 0, 0);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[221], 0, 0, 0, 0);
                 gp->SyncPos(PosOf(targetPtr));
-                gp->pTexMod = tableAbilityUpS4[checkEffAbilityColor(param)];
+                gp->pTexMod = tableAbilityDownS2[checkEffAbilityColor(param)];
                 startParticleGenerator(gp);
-            }
-
-            if (10 < cnt) {
-                endFlag = 1;
-            }
-        }
-        break;
-    case -21:
-        if (!(ccCheckTarget(targetPtr) & 0xFF)) {
-            endFlag = 1;
-        }
-        else {
-            ccParticleGenerator* gp;
-            sceVu0FVECTOR p;
-
-            if ((cnt - 30) % 45 == 0) {
-                gp = new ccParticleGenerator(&particleGeneratorTbl[212], 0, 0, 0, 0);
-                gp->SyncPos(PosOf(targetPtr));
-                gp->pTexMod = tableAbilityUpS1[checkEffAbilityColor(param)];
-                startParticleGenerator(gp);
-                gp = new ccParticleGenerator(&particleGeneratorTbl[213], 0, 0, 0, 0);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[219], 0, 0, 0, 0);
                 gp->SyncPos(PosOf(targetPtr));
                 ZeroVector(p);
                 p[2] += 50.0f;
                 sceVu0CopyVector(gp->offset, p);
-                gp->pTexMod = tableAbilityUpS2[checkEffAbilityColor(param)];
+                gp->pTexMod = tableAbilityDownS3[checkEffAbilityColor(param)];
                 startParticleGenerator(gp);
             }
-            else if ((cnt - 30) % 45 == 20) {
-                gp = new ccParticleGenerator(&particleGeneratorTbl[214], 0, 0, 0, 0);
-                gp->SyncPos(PosOf(targetPtr));
-                gp->pTexMod = tableAbilityUpS3[checkEffAbilityColor(param)];
-                startParticleGenerator(gp);
-            }
-        }
-        break;
-    case -22:
-        if (!(ccCheckTarget(targetPtr) & 0xFF)) {
-            endFlag = 1;
-        }
-        else if ((cnt - 30) % 30 == 0) {
-            ccParticleGenerator* gp;
-            sceVu0FVECTOR p;
+            break;
+        case -23:
+            if (cnt < 2) {
+                int i;
+                int n;
+                float f;
+                sceVu0FVECTOR fc;
+                sceVu0FMATRIX mat;
+                ccParticle* p;
 
-            gp = new ccParticleGenerator(&particleGeneratorTbl[220], 0, 0, 0, 0);
-            gp->SyncPos(PosOf(targetPtr));
-            gp->pTexMod = tableAbilityDownS1[checkEffAbilityColor(param)];
-            startParticleGenerator(gp);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[221], 0, 0, 0, 0);
-            gp->SyncPos(PosOf(targetPtr));
-            gp->pTexMod = tableAbilityDownS2[checkEffAbilityColor(param)];
-            startParticleGenerator(gp);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[219], 0, 0, 0, 0);
-            gp->SyncPos(PosOf(targetPtr));
-            ZeroVector(p);
-            p[2] += 50.0f;
-            sceVu0CopyVector(gp->offset, p);
-            gp->pTexMod = tableAbilityDownS3[checkEffAbilityColor(param)];
-            startParticleGenerator(gp);
-        }
-        break;
-    case -23:
-        if (cnt < 2) {
-            int i;
-            int n;
-            float f;
-            sceVu0FVECTOR fc;
-            sceVu0FMATRIX mat;
-            ccParticle* p;
-
-            for (i = 0; i < 5; i++) {
-                p = ccParticleSetup(0x66, pos, 12, 0, 0);
-                if (p) {
-                    n = rand() >> 3;
-                    ZeroVector(fc);
-                    f = DEG2RAD(n & 0x7C0);
-                    fc[0] = sinf(f);
-                    fc[1] = -1.0f * cosf(f);
-                    f = DEG2RAD((n >> 3) & 0xFF00);
-                    sceVu0UnitMatrix(mat);
-                    sceVu0RotMatrixY(mat, mat, f);
-                    sceVu0ApplyMatrix(fc, mat, fc);
-                    sceVu0Normalize(p->dirc, fc);
-                    p->dirc[3] = 1.0f;
-                    sceVu0UnitMatrix(mat);
-                    sceVu0RotMatrixX(mat, mat, rot[0]);
-                    sceVu0RotMatrixZ(mat, mat, rot[2]);
-                    sceVu0ApplyMatrix(p->dirc, mat, p->dirc);
-                    p->dirc[3] = 1.0f;
-                    p->speed = 30.0f - 21.0f * ((rand() >> 3) % 101) / 100.0f;
-                    sceVu0ScaleVector(p->velocity, p->dirc, p->speed);
-                    p->fadeInD = 0x400;
-                    p->fadeOutD = 0x71;
-                    p->gene = &hitPhotonDummyG;
+                for (i = 0; i < 5; i++) {
+                    p = ccParticleSetup(0x66, pos, 12, 0, 0);
+                    if (p) {
+                        n = rand() >> 3;
+                        ZeroVector(fc);
+                        f = DEG2RAD(n & 0x7C0);
+                        fc[0] = sinf(f);
+                        fc[1] = -1.0f * cosf(f);
+                        f = DEG2RAD((n >> 3) & 0xFF00);
+                        sceVu0UnitMatrix(mat);
+                        sceVu0RotMatrixY(mat, mat, f);
+                        sceVu0ApplyMatrix(fc, mat, fc);
+                        sceVu0Normalize(p->dirc, fc);
+                        p->dirc[3] = 1.0f;
+                        sceVu0UnitMatrix(mat);
+                        sceVu0RotMatrixX(mat, mat, rot[0]);
+                        sceVu0RotMatrixZ(mat, mat, rot[2]);
+                        sceVu0ApplyMatrix(p->dirc, mat, p->dirc);
+                        p->dirc[3] = 1.0f;
+                        p->speed = 30.0f - 21.0f * ((rand() >> 3) % 101) / 100.0f;
+                        sceVu0ScaleVector(p->velocity, p->dirc, p->speed);
+                        p->fadeInD = 0x400;
+                        p->fadeOutD = 0x71;
+                        p->gene = &hitPhotonDummyG;
+                    }
                 }
             }
-        }
-        else {
-            endFlag = 1;
-        }
-        break;
-    case -24: {
-        int a;
-        int b;
+            else {
+                endFlag = 1;
+            }
+            break;
+        case -24: {
+            int a;
+            int b;
 
-        a = temp[2].f;
-        temp[2].f += temp[1].f;
-        b = temp[2].f;
-        b -= a;
-        if (b > 0) {
-            if (ccCheckTarget(targetPtr) && ccCheckTarget((ccChar*)temp[0].i)) {
-                effDrain(targetPtr, (ccChar*)temp[0].i, param, b);
+            a = temp[2].f;
+            temp[2].f += temp[1].f;
+            b = temp[2].f;
+            b -= a;
+            if (b > 0) {
+                if (ccCheckTarget(targetPtr) && ccCheckTarget((ccChar*)temp[0].i)) {
+                    effDrain(targetPtr, (ccChar*)temp[0].i, param, b);
+                }
+
+                flags -= b;
             }
 
-            flags -= b;
+            if (flags <= 0) {
+                endFlag = 1;
+            }
+            break;
         }
+        case -26: {
+            ccEffect* ep;
+            // Unused
+            int fadeInTime = 8;
+            int fadeOutTime = 10;
+            int startTime = 0;
+            int animTime = startTime + 20;
+            int countTime = animTime + 10;
+            int damageTime = countTime + 50;
+            ccParticleGenerator* gp;
+            sceVu0FVECTOR op;
 
-        if (flags <= 0) {
-            endFlag = 1;
-        }
-        break;
-    }
-    case -26: {
-        ccEffect* ep;
-        // Unused
-        int fadeInTime = 8;
-        int fadeOutTime = 10;
-        int startTime = 0;
-        int animTime = startTime + 20;
-        int countTime = animTime + 10;
-        int damageTime = countTime + 50;
-        ccParticleGenerator* gp;
-        sceVu0FVECTOR op;
+            if (cnt == 0) {
+                effSBLockonMark(pos);
+                ccSeOn3D(0x66, pos);
+            }
 
-        if (cnt == 0) {
-            effSBLockonMark(pos);
-            ccSeOn3D(0x66, pos);
-        }
-
-        if (cnt == countTime) {
-            temp[0].i = (spointer)effSBStackNum(pos);
-            ccSeOn3D(0x67, pos);
-            effStackRangeRing(pos, flags + 1);
-        }
-
-        if (cnt > countTime && (cnt - countTime - 1) % 5 == 4) {
-            ep = (ccEffect*)temp[0].i;
-            ep->texAnmPat++;
-            flags++;
-            if (flags < 8) {
+            if (cnt == countTime) {
+                temp[0].i = (spointer)effSBStackNum(pos);
                 ccSeOn3D(0x67, pos);
                 effStackRangeRing(pos, flags + 1);
             }
-        }
 
-        if (cnt == damageTime) {
-            effSkillBreakSE(pos, 0x10);
-            ccMenu->menuNoiz->SetNoizBs(50);
-            if (checkCameraShakeRange(pos)) {
-                cameraShake(2, 1, 50, 2);
+            if (cnt > countTime && (cnt - countTime - 1) % 5 == 4) {
+                ep = (ccEffect*)temp[0].i;
+                ep->texAnmPat++;
+                flags++;
+                if (flags < 8) {
+                    ccSeOn3D(0x67, pos);
+                    effStackRangeRing(pos, flags + 1);
+                }
             }
 
-            ClearVector(op);
-            op[0] = DEG2RAD(-0x4000);
-            effSmokeRock(pos, op, 55.0f, 2, 12, 0);
-            sceVu0CopyVector(op, pos);
-            effHugeFlareRing(op, 1);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[242], 0, 0, 0, 0);
-            sceVu0CopyVector(op, pos);
-            op[2] += 20.0f;
-            sceVu0CopyVector(gp->pos, op);
-            startParticleGenerator(gp);
-            gp = new ccParticleGenerator(&particleGeneratorTbl[243], 0, 0, 0, 0);
-            sceVu0CopyVector(gp->pos, pos);
-            startParticleGenerator(gp);
+            if (cnt == damageTime) {
+                effSkillBreakSE(pos, 0x10);
+                ccMenu->menuNoiz->SetNoizBs(50);
+                if (checkCameraShakeRange(pos)) {
+                    cameraShake(2, 1, 50, 2);
+                }
+
+                ClearVector(op);
+                op[0] = DEG2RAD(-0x4000);
+                effSmokeRock(pos, op, 55.0f, 2, 12, 0);
+                sceVu0CopyVector(op, pos);
+                effHugeFlareRing(op, 1);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[242], 0, 0, 0, 0);
+                sceVu0CopyVector(op, pos);
+                op[2] += 20.0f;
+                sceVu0CopyVector(gp->pos, op);
+                startParticleGenerator(gp);
+                gp = new ccParticleGenerator(&particleGeneratorTbl[243], 0, 0, 0, 0);
+                sceVu0CopyVector(gp->pos, pos);
+                startParticleGenerator(gp);
+            }
+            break;
         }
-        break;
-    }
-    case 168:
-        (ccDrawEnv::active)->ResetShadowAlpha(0x80);
-        break;
-    }
+        case 168:
+            (ccDrawEnv::active)->ResetShadowAlpha(0x80);
+            break;
+        }
     }
     else if (id == 168) {
         (ccDrawEnv::active)->ResetShadowAlpha(0x80);
@@ -3784,14 +3785,14 @@ ccEffect* effHeal(ccChar* target, int level)
     eff = effc->NewEffect(130, 0);
     if (eff) {
         eff->lifeTime = 30;
-        eff->posPtr = (float(*)[4])target->pos;
+        eff->posPtr = (float (*)[4])target->pos;
     }
 
     eff = effc->NewEffect(-19, 0);
     if (eff) {
         eff->lifeTime = 30;
         eff->level = level;
-        eff->posPtr = (float(*)[4])target->pos;
+        eff->posPtr = (float (*)[4])target->pos;
         ccParticleHeal(target, 1);
         sceVu0CopyVector(p, target->pos);
         ccSeOn3D(0x4B, p);
@@ -4522,7 +4523,7 @@ ccEffect* effProtect(ccChar* target, int sw, int size)
         sceVu0CopyVector(eff->pos, target->pos);
         eff->targetPtr = target;
         sceVu0CopyVector(eff->posT, eff->targetPtr->pos);
-        eff->posPtr = (float(*)[4])target->pos;
+        eff->posPtr = (float (*)[4])target->pos;
         if (sw) {
             ccSeOn3D(0x50, eff->pos);
         }
@@ -5588,7 +5589,7 @@ ccEffect* effSkillExecRing(ccChar* tp, float* ofst, int atr, int flag)
         eff->lifeTime = 20;
         eff->param = flag;
         sceVu0CopyVector(eff->offset, ofst);
-        eff->posPtr = (float(*)[4])tp->pos;
+        eff->posPtr = (float (*)[4])tp->pos;
         if (p2) {
             static_cast<ccClump*>(eff->effPtr)->Duplicate(0x3800);
             static_cast<ccClump*>(eff->effPtr)->ChangeClut((ccClutChunk*)ccParticleAdrs(p2), (ccClutChunk*)ccParticleAdrs(0xC5));
@@ -5631,7 +5632,7 @@ ccEffect* effSkillExecForceRing(ccChar* tp, int atr, int flag)
     if (eff) {
         eff->lifeTime = 30;
         eff->param = flag;
-        eff->posPtr = (float(*)[4])tp->pos;
+        eff->posPtr = (float (*)[4])tp->pos;
         if (p2) {
             static_cast<ccClump*>(eff->effPtr)->Duplicate(0x3800);
             static_cast<ccClump*>(eff->effPtr)->ChangeClut((ccClutChunk*)ccParticleAdrs(p2), (ccClutChunk*)ccParticleAdrs(0xAF));
@@ -5674,7 +5675,7 @@ ccEffect* effSkillExecForceRing2(ccChar* tp, int atr, int flag)
     if (eff) {
         eff->lifeTime = 30;
         eff->param = flag;
-        eff->posPtr = (float(*)[4])tp->pos;
+        eff->posPtr = (float (*)[4])tp->pos;
         if (p2) {
             static_cast<ccClump*>(eff->effPtr)->Duplicate(0x3800);
             static_cast<ccClump*>(eff->effPtr)->ChangeClut((ccClutChunk*)ccParticleAdrs(p2), (ccClutChunk*)ccParticleAdrs(0xA1));
@@ -5718,7 +5719,7 @@ ccEffect* effSkillExecSummonsCircle(ccChar* tp, float* ofst, int atr, int flag)
         eff->lifeTime = 25;
         eff->param = flag;
         sceVu0CopyVector(eff->offset, ofst);
-        eff->posPtr = (float(*)[4])tp->pos;
+        eff->posPtr = (float (*)[4])tp->pos;
         if (p2) {
             SetEffClut(eff->effPtr, (ccClutChunk*)ccParticleAdrs(p2));
         }
@@ -5761,7 +5762,7 @@ ccEffect* effSkillExecCircle(ccChar* tp, float* ofst, int atr, int flag)
         eff->lifeTime = 25;
         eff->param = flag;
         sceVu0CopyVector(eff->offset, ofst);
-        eff->posPtr = (float(*)[4])tp->pos;
+        eff->posPtr = (float (*)[4])tp->pos;
         if (p2) {
             SetEffClut(eff->effPtr, (ccClutChunk*)ccParticleAdrs(p2));
         }
@@ -7263,7 +7264,7 @@ static inline ccEffect* effTransferRingStr(float* pos, float offZ, ccLayer* laye
 
     if (eff) {
         eff->lifeTime = 40;
-        eff->posPtr = (float(*)[4])pos;
+        eff->posPtr = (float (*)[4])pos;
         eff->offset[2] = offZ;
         ClearVector(p);
         sceVu0CopyVector(eff->scale, p);
@@ -7386,23 +7387,23 @@ void ccEffect::MainStr()
             }
 
             if (PC_IsFixedTick()) {
-            switch (effectStrTbl[id].type) {
-            case 3:
-                if (++texAnmPat >= tex->patNum) {
-                    endFlag = 1;
+                switch (effectStrTbl[id].type) {
+                case 3:
+                    if (++texAnmPat >= tex->patNum) {
+                        endFlag = 1;
+                    }
+                    break;
+                case 4:
+                    if (++texAnmPat >= tex->patNum) {
+                        texAnmPat = 0;
+                    }
+                    break;
+                case 5:
+                    if (++texAnmPat >= tex->patNum) {
+                        texAnmPat = tex->patNum - 1;
+                    }
+                    break;
                 }
-                break;
-            case 4:
-                if (++texAnmPat >= tex->patNum) {
-                    texAnmPat = 0;
-                }
-                break;
-            case 5:
-                if (++texAnmPat >= tex->patNum) {
-                    texAnmPat = tex->patNum - 1;
-                }
-                break;
-            }
             }
         }
 
@@ -7441,85 +7442,85 @@ void ccEffect::MainStr()
     }
 
     if (PC_IsFixedTick()) {
-    PcFixedDtScope pcFixedStrPost;
-    switch (id) {
-    case -1:
-        if (cnt < 2) {
-            int i;
-            int n;
-            float f;
-            sceVu0FVECTOR fc;
-            sceVu0FMATRIX mat;
-            ccParticle* p;
+        PcFixedDtScope pcFixedStrPost;
+        switch (id) {
+        case -1:
+            if (cnt < 2) {
+                int i;
+                int n;
+                float f;
+                sceVu0FVECTOR fc;
+                sceVu0FMATRIX mat;
+                ccParticle* p;
 
-            for (i = 0; i < 5; i++) {
-                p = ccParticleSetup(0x66, pos, 12, 0, 0);
-                if (p) {
-                    p->strFlag = 1;
-                    n = rand() >> 3;
-                    ZeroVector(fc);
-                    f = DEG2RAD(n & 0x7C0);
-                    fc[0] = sinf(f);
-                    fc[1] = -1.0f * cosf(f);
-                    f = DEG2RAD((n >> 3) & 0xFF00);
-                    sceVu0UnitMatrix(mat);
-                    sceVu0RotMatrixY(mat, mat, f);
-                    sceVu0ApplyMatrix(fc, mat, fc);
-                    sceVu0Normalize(p->dirc, fc);
-                    p->dirc[3] = 1.0f;
-                    sceVu0UnitMatrix(mat);
-                    sceVu0RotMatrixX(mat, mat, rot[0]);
-                    sceVu0RotMatrixZ(mat, mat, rot[2]);
-                    sceVu0ApplyMatrix(p->dirc, mat, p->dirc);
-                    p->dirc[3] = 1.0f;
-                    p->speed = 30.0f - 21.0f * ((rand() >> 3) % 101) / 100.0f;
-                    sceVu0ScaleVector(p->velocity, p->dirc, p->speed);
-                    p->fadeInD = 0x400;
-                    p->fadeOutD = 0x71;
-                    p->gene = &hitPhotonDummyStrG;
-                    p->layer = layer;
+                for (i = 0; i < 5; i++) {
+                    p = ccParticleSetup(0x66, pos, 12, 0, 0);
+                    if (p) {
+                        p->strFlag = 1;
+                        n = rand() >> 3;
+                        ZeroVector(fc);
+                        f = DEG2RAD(n & 0x7C0);
+                        fc[0] = sinf(f);
+                        fc[1] = -1.0f * cosf(f);
+                        f = DEG2RAD((n >> 3) & 0xFF00);
+                        sceVu0UnitMatrix(mat);
+                        sceVu0RotMatrixY(mat, mat, f);
+                        sceVu0ApplyMatrix(fc, mat, fc);
+                        sceVu0Normalize(p->dirc, fc);
+                        p->dirc[3] = 1.0f;
+                        sceVu0UnitMatrix(mat);
+                        sceVu0RotMatrixX(mat, mat, rot[0]);
+                        sceVu0RotMatrixZ(mat, mat, rot[2]);
+                        sceVu0ApplyMatrix(p->dirc, mat, p->dirc);
+                        p->dirc[3] = 1.0f;
+                        p->speed = 30.0f - 21.0f * ((rand() >> 3) % 101) / 100.0f;
+                        sceVu0ScaleVector(p->velocity, p->dirc, p->speed);
+                        p->fadeInD = 0x400;
+                        p->fadeOutD = 0x71;
+                        p->gene = &hitPhotonDummyStrG;
+                        p->layer = layer;
+                    }
                 }
             }
-        }
-        else {
-            endFlag = 1;
-        }
-        break;
-    case 2: {
-        int fadeInTime = 10;
-        int fadeOutTime = 5;
+            else {
+                endFlag = 1;
+            }
+            break;
+        case 2: {
+            int fadeInTime = 10;
+            int fadeOutTime = 5;
 
-        if (cnt == fadeInTime) {
-            speed[2] = (20.0f - offset[2]) / (lifeTime - fadeInTime - fadeOutTime);
-        }
-
-        if (!PC_DynamicTimestepActive()) {
-            if (cnt < lifeTime - fadeOutTime) {
-                offset[2] += speed[2];
+            if (cnt == fadeInTime) {
+                speed[2] = (20.0f - offset[2]) / (lifeTime - fadeInTime - fadeOutTime);
             }
 
-            rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
-        }
-        break;
-    }
-    case -2:
-        if (cnt == 0 || cnt == 3 || cnt == 6) {
-            effTransferRingStr(pos, 20.0f + offset[2], layer);
-        }
-        else if (cnt == 10) {
-            ccParticleGenerator* gp;
-            sceVu0FVECTOR p;
+            if (!PC_DynamicTimestepActive()) {
+                if (cnt < lifeTime - fadeOutTime) {
+                    offset[2] += speed[2];
+                }
 
-            sceVu0CopyVector(p, pos);
-            p[2] += offset[2];
-            gp = new ccParticleGenerator(&particleGeneratorTbl[82], 0, 0, 0, 0);
-            sceVu0CopyVector(gp->pos, p);
-            gp->layer = layer;
-            gp->strFlag = 1;
-            startParticleGenerator(gp);
+                rot[2] = DEG2RAD(RAD2DEG(rot[2]) + 0x800);
+            }
+            break;
         }
-        break;
-    }
+        case -2:
+            if (cnt == 0 || cnt == 3 || cnt == 6) {
+                effTransferRingStr(pos, 20.0f + offset[2], layer);
+            }
+            else if (cnt == 10) {
+                ccParticleGenerator* gp;
+                sceVu0FVECTOR p;
+
+                sceVu0CopyVector(p, pos);
+                p[2] += offset[2];
+                gp = new ccParticleGenerator(&particleGeneratorTbl[82], 0, 0, 0, 0);
+                sceVu0CopyVector(gp->pos, p);
+                gp->layer = layer;
+                gp->strFlag = 1;
+                startParticleGenerator(gp);
+            }
+            break;
+        }
     }
 
     if (id == 2 && PC_DynamicTimestepActive()) {

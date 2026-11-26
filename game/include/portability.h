@@ -102,11 +102,11 @@ static inline int pc_vu_ftoi(float f, float scale)
     return (int)v;
 }
 // Stores VF0, the VU's constant (0, 0, 0, 1).
-#define VU_STORE_VF0(p) \
-    do { \
-        float* pc_v_ = (float*)(p); \
-        pc_v_[0] = pc_v_[1] = pc_v_[2] = 0.0f; \
-        pc_v_[3] = 1.0f; \
+#define VU_STORE_VF0(p)                                                                                                                                                  \
+    do {                                                                                                                                                                 \
+        float* pc_v_ = (float*)(p);                                                                                                                                      \
+        pc_v_[0] = pc_v_[1] = pc_v_[2] = 0.0f;                                                                                                                           \
+        pc_v_[3] = 1.0f;                                                                                                                                                 \
     } while (0)
 // Zeroes the quadword at p.
 #define SQ_ZERO(p) __builtin_memset((void*)(p), 0, 16)
@@ -122,10 +122,8 @@ static inline int pc_vu_ftoi(float f, float scale)
 #define SQ_ZERO(p) __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(p))
 #define SQ_ZERO_MEMORY(p) __asm__ volatile("sq $zero, 0x0(%0)" : : "r"(p) : "memory")
 #define SQ_ZERO_TO(lv) __asm__ volatile("sq $zero, %0" : "=m"(lv))
-#define VU_FTOI0(dst, src) \
-    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi0.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(dst) : "r"(src))
-#define VU_FTOI12(dst, src) \
-    __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(dst) : "r"(src))
+#define VU_FTOI0(dst, src) __asm__ volatile("qmtc2.ni %1, $vf1; vftoi0.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(dst) : "r"(src))
+#define VU_FTOI12(dst, src) __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni %0, $vf1; dsll32 %0, %0, 0; dsra32 %0, %0, 0" : "=r"(dst) : "r"(src))
 #define VU_ITOF0(dst, src) __asm__ volatile("qmtc2.ni %1, $vf1; vitof0.x $vf1, $vf1; qmfc2.ni %0, $vf1" : "=r"(dst) : "r"(src))
 #endif
 

@@ -134,8 +134,8 @@ kyviaCore* ccBossKyvia03::CORE_THIS;
 ccBossKyvia03* ccBossKyvia03::KYVIATHIS;
 
 static char* Kyvia03AnmTbl[22] = {
-    "ANM_ex03nut0", "ANM_ex03dmg0", "ANM_ex03dmg0", "ANM_ex03atc0", "ANM_ex03atc0", "ANM_ex03atc0", 0, 0, 0, 0, 0,
-    0, "ANM_ex03nut0", 0, "ANM_ex03dea0", 0, 0, 0, 0, 0, "ANM_ex03atc0", "ANM_ex03atc0",
+    "ANM_ex03nut0", "ANM_ex03dmg0", "ANM_ex03dmg0", "ANM_ex03atc0", "ANM_ex03atc0", "ANM_ex03atc0", 0, 0, 0, 0, 0, 0, "ANM_ex03nut0", 0, "ANM_ex03dea0", 0, 0, 0, 0, 0,
+    "ANM_ex03atc0", "ANM_ex03atc0",
 };
 
 // FAKEMATCH

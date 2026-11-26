@@ -46,10 +46,8 @@ static void bossAffectFunc(ccChar* ch);
 static const float sAreaSize = 3000.0f;
 
 static ccFileList bossFileList[16] = {
-    { 14, "X11.CCS" }, { 14, "X21.CCS" }, { 14, "X31.CCS" }, { 14, "X41.CCS" },
-    { 14, "X51.CCS" }, { 14, "X61.CCS" }, { 14, "X71.CCS" }, { 14, "X81.CCS" },
-    { 0, "NULL" },     { 0, "NULL" },     { 0, "NULL" },     { 0, "NULL" },
-    { 14, "X01.CCS" }, { 14, "X02.CCS" }, { 14, "X03.CCS" }, { 14, "X04.CCS" },
+    { 14, "X11.CCS" }, { 14, "X21.CCS" }, { 14, "X31.CCS" }, { 14, "X41.CCS" }, { 14, "X51.CCS" }, { 14, "X61.CCS" }, { 14, "X71.CCS" }, { 14, "X81.CCS" },
+    { 0, "NULL" },     { 0, "NULL" },     { 0, "NULL" },     { 0, "NULL" },     { 14, "X01.CCS" }, { 14, "X02.CCS" }, { 14, "X03.CCS" }, { 14, "X04.CCS" },
 };
 static ccFileList bossEffect = { 14, "XEFFECT.CCS" };
 
@@ -62,8 +60,7 @@ static void DroppedParty(int* out)
 }
 
 static void (*bossFunc[16])(ccTscb*) = {
-    ccThBoss01, ccThBoss02, ccThBoss03, ccThBoss04, ccThBoss05, ccThBoss06, ccThBoss07, ccThBoss08,
-    0,          0,          0,          0,          ccThKyvia01, ccThKyvia02, ccThKyvia03, ccThKyvia04,
+    ccThBoss01, ccThBoss02, ccThBoss03, ccThBoss04, ccThBoss05, ccThBoss06, ccThBoss07, ccThBoss08, 0, 0, 0, 0, ccThKyvia01, ccThKyvia02, ccThKyvia03, ccThKyvia04,
 };
 
 void ccSetFileListBoss(int bn)

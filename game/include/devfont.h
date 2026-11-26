@@ -92,8 +92,8 @@ void sceDevConsMessage(int cd, int x, int y, char const* str);
 void sceDevConsFrame(int cd, int x, int y, u_int w, u_int h);
 
 // 旧ライブラリサポート
-u_long128* sceDevFont(u_long128*, int, int, int, char *, int);
-  /* packet, x, y, z(無効), str, ctxt */
+u_long128* sceDevFont(u_long128*, int, int, int, char*, int);
+/* packet, x, y, z(無効), str, ctxt */
 
 #ifdef __cplusplus
 }

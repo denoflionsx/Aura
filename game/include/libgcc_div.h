@@ -67,11 +67,11 @@ typedef union {
 #if !defined(__clang__) && __GNUC__ < 3
 #define umul_ppmm(w1, w0, u, v) __asm__("multu %2,%3" : "=l"((USItype)(w0)), "=h"((USItype)(w1)) : "d"((USItype)(u)), "d"((USItype)(v)))
 #else
-#define umul_ppmm(w1, w0, u, v)                             \
-    do {                                                    \
-        UDItype __x = (UDItype)(USItype)(u) * (USItype)(v); \
-        (w1) = (USItype)(__x >> 32);                        \
-        (w0) = (USItype)__x;                                \
+#define umul_ppmm(w1, w0, u, v)                                                                                                                                          \
+    do {                                                                                                                                                                 \
+        UDItype __x = (UDItype)(USItype)(u) * (USItype)(v);                                                                                                              \
+        (w1) = (USItype)(__x >> 32);                                                                                                                                     \
+        (w0) = (USItype)__x;                                                                                                                                             \
     } while (0)
 #endif
 #define __udiv_qrnnd_c(q, r, n1, n0, d)                                                                                                                                  \

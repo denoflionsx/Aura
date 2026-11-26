@@ -26,11 +26,11 @@
 // under the pointer is the cursor, a click chooses it.
 static PcHitItems<2> pc_audio_modes;
 static PcHitItems<16> pc_audio_rows;
-#define PC_ROW(items, n, stmt) \
-    do { \
-        (items).Begin(); \
-        stmt; \
-        (items).End(n); \
+#define PC_ROW(items, n, stmt)                                                                                                                                           \
+    do {                                                                                                                                                                 \
+        (items).Begin();                                                                                                                                                 \
+        stmt;                                                                                                                                                            \
+        (items).End(n);                                                                                                                                                  \
     } while (0)
 #else
 #define PC_ROW(items, n, stmt) stmt

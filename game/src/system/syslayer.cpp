@@ -240,14 +240,22 @@ void ccRasterNoize::MakePacket()
         int vy1 = layer->view->scissor.SCAY1 + 1;
         int by0 = vy0 + y;
         int by1 = by0 + h;
-        if (by0 < vy0) by0 = vy0;
-        if (by1 > vy1) by1 = vy1;
-        if (by1 <= by0) return;
+        if (by0 < vy0) {
+            by0 = vy0;
+        }
+        if (by1 > vy1) {
+            by1 = vy1;
+        }
+        if (by1 <= by0) {
+            return;
+        }
 
         int maxAmp = 0;
         for (int i = 0; i < h && i < 32; i++) {
             int a = ampli[i] < 0 ? -ampli[i] : ampli[i];
-            if (a > maxAmp) maxAmp = a;
+            if (a > maxAmp) {
+                maxAmp = a;
+            }
         }
 
         PcVkPostFx fx = {};

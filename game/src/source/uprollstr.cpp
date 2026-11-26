@@ -170,34 +170,34 @@ void ccUprollStr::Ctrl()
                 }
             }
             else {
-            yd = now->addly;
-            if (yd) {
-                yd >>= 2;
-                if (yd == 0) {
-                    yd = 1;
+                yd = now->addly;
+                if (yd) {
+                    yd >>= 2;
+                    if (yd == 0) {
+                        yd = 1;
+                    }
+
+                    now->ly += yd;
+                    now->addly -= yd;
                 }
 
-                now->ly += yd;
-                now->addly -= yd;
-            }
-
-            ly += now->ly;
-            now->alphaCnt--;
-            // Keep the float mirrors level so a switch to dynamic picks up here.
-            now->lyF = (float)now->ly;
-            now->addlyF = (float)now->addly;
-            now->alphaCntF = (float)now->alphaCnt;
-            if (now->alphaCnt < -8) {
-                alpha = 0;
-            }
-            else if (now->alphaCnt < 0) {
-                alpha = ((now->alphaCnt + 8) * 128) / 8;
-                displine = i + 1;
-            }
-            else {
-                alpha = 0x80;
-                displine = i + 1;
-            }
+                ly += now->ly;
+                now->alphaCnt--;
+                // Keep the float mirrors level so a switch to dynamic picks up here.
+                now->lyF = (float)now->ly;
+                now->addlyF = (float)now->addly;
+                now->alphaCntF = (float)now->alphaCnt;
+                if (now->alphaCnt < -8) {
+                    alpha = 0;
+                }
+                else if (now->alphaCnt < 0) {
+                    alpha = ((now->alphaCnt + 8) * 128) / 8;
+                    displine = i + 1;
+                }
+                else {
+                    alpha = 0x80;
+                    displine = i + 1;
+                }
             }
 
             if (ly > 0xA00) {

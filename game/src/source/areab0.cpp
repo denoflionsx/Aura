@@ -17,50 +17,20 @@
 #include "source/vector.h"
 
 STATIC_MODEL_INFO EA_MODELTABLEB0[9] = {
-    { 1, "MDL_se1_5fl0", 0, 0, 100000.0f },
-    { 1, "MDL_se1_5fl1", 0, 0, 100000.0f },
-    { 1, "MDL_se1_5fl2", 0, 0, 100000.0f },
-    { 1, "MDL_se1_5fl3", 0, 0, 100000.0f },
-    { 1, "MDL_se1_5fl4", 0, 0, 100000.0f },
-    { 0, "MDL_se1_5ob0", 0, 0, 100000.0f },
-    { 2, "MDL_se1_5ob1", 0, 0, 100000.0f },
-    { 2, "MDL_se1_5ob2", 0, 0, 100000.0f },
-    { 2, "MDL_se1_5ob3", 0, 0, 100000.0f },
+    { 1, "MDL_se1_5fl0", 0, 0, 100000.0f }, { 1, "MDL_se1_5fl1", 0, 0, 100000.0f }, { 1, "MDL_se1_5fl2", 0, 0, 100000.0f },
+    { 1, "MDL_se1_5fl3", 0, 0, 100000.0f }, { 1, "MDL_se1_5fl4", 0, 0, 100000.0f }, { 0, "MDL_se1_5ob0", 0, 0, 100000.0f },
+    { 2, "MDL_se1_5ob1", 0, 0, 100000.0f }, { 2, "MDL_se1_5ob2", 0, 0, 100000.0f }, { 2, "MDL_se1_5ob3", 0, 0, 100000.0f },
 };
 
 static LIGHT_INFO eventareaB0Light[20] = {
-    { 0, "LGT_se1_5lig1" },
-    { 1, "LGT_se1_5omn01" },
-    { 1, "LGT_se1_5omn02" },
-    { 1, "LGT_se1_5omn03" },
-    { 1, "LGT_se1_5omn04" },
-    { 1, "LGT_se1_5omn05" },
-    { 1, "LGT_se1_5omn06" },
-    { 1, "LGT_se1_5omn07" },
-    { 1, "LGT_se1_5omn08" },
-    { 1, "LGT_se1_5omn09" },
-    { 1, "LGT_se1_5omn10" },
-    { 1, "LGT_se1_5omn11" },
-    { 1, "LGT_se1_5omn12" },
-    { 1, "LGT_se1_5omn13" },
-    { 1, "LGT_se1_5omn14" },
-    { 1, "LGT_se1_5omn15" },
-    { 1, "LGT_se1_5omn16" },
-    { 1, "LGT_se1_5omn17" },
-    { 1, "LGT_se1_5omn18" },
-    { 1, "LGT_se1_5omn19" },
+    { 0, "LGT_se1_5lig1" },  { 1, "LGT_se1_5omn01" }, { 1, "LGT_se1_5omn02" }, { 1, "LGT_se1_5omn03" }, { 1, "LGT_se1_5omn04" },
+    { 1, "LGT_se1_5omn05" }, { 1, "LGT_se1_5omn06" }, { 1, "LGT_se1_5omn07" }, { 1, "LGT_se1_5omn08" }, { 1, "LGT_se1_5omn09" },
+    { 1, "LGT_se1_5omn10" }, { 1, "LGT_se1_5omn11" }, { 1, "LGT_se1_5omn12" }, { 1, "LGT_se1_5omn13" }, { 1, "LGT_se1_5omn14" },
+    { 1, "LGT_se1_5omn15" }, { 1, "LGT_se1_5omn16" }, { 1, "LGT_se1_5omn17" }, { 1, "LGT_se1_5omn18" }, { 1, "LGT_se1_5omn19" },
 };
 
 static char* bossFireFlyEff[9] = {
-    0,
-    "EFF_se1_5fir1",
-    "EFF_se2_3fir1",
-    "EFF_se2_4fir1",
-    "EFF_se3_2fir1",
-    "EFF_se3_4fir1",
-    "EFF_se4_3fir1",
-    "EFF_se4_5fir1",
-    "EFF_se4_7fir1",
+    0, "EFF_se1_5fir1", "EFF_se2_3fir1", "EFF_se2_4fir1", "EFF_se3_2fir1", "EFF_se3_4fir1", "EFF_se4_3fir1", "EFF_se4_5fir1", "EFF_se4_7fir1",
 };
 
 EVENTAREAB0::EVENTAREAB0()
@@ -295,9 +265,8 @@ EVENTAREAB0::EVENTAREAB0()
     worldman->SetStartPos(dmy->pos);
     {
         char* dmyname[18] = {
-            "DMY_marker01", "DMY_marker02", "DMY_marker03", "DMY_marker04", "DMY_marker05", "DMY_marker06",
-            "DMY_marker07", "DMY_marker08", "DMY_marker09", "DMY_marker10", "DMY_marker11", "DMY_marker12",
-            "DMY_marker13", "DMY_marker14", "DMY_marker15", "DMY_marker16", "DMY_marker17", "DMY_marker18",
+            "DMY_marker01", "DMY_marker02", "DMY_marker03", "DMY_marker04", "DMY_marker05", "DMY_marker06", "DMY_marker07", "DMY_marker08", "DMY_marker09",
+            "DMY_marker10", "DMY_marker11", "DMY_marker12", "DMY_marker13", "DMY_marker14", "DMY_marker15", "DMY_marker16", "DMY_marker17", "DMY_marker18",
         };
 
         for (i = 0; i < 54; i++) {

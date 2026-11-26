@@ -74,8 +74,10 @@ void ccTscb::Breath(int cnt)
             cnt -= (mask & CC_TH_FIXED) ? 1 : PC_FixedTicks();
         }
     }
-    else while (cnt--) {
-        Sleep();
+    else {
+        while (cnt--) {
+            Sleep();
+        }
     }
 
     while (sleep || del) {

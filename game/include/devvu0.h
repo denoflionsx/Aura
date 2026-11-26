@@ -24,14 +24,14 @@
 extern "C" {
 #endif
 
-typedef struct{
-  u_long128 vf[32];
-  u_int status;
-  u_int mac;
-  u_int clipping;
-  u_int r, i, q;
-  u_short vi[16];
-}sceDevVu0Cnd;
+typedef struct {
+    u_long128 vf[32];
+    u_int status;
+    u_int mac;
+    u_int clipping;
+    u_int r, i, q;
+    u_short vi[16];
+} sceDevVu0Cnd;
 
 void sceDevVu0Reset(void);
 
@@ -51,9 +51,9 @@ void sceDevVu0Exec(u_short addr);
 
 u_short sceDevVu0GetTpc(void);
 
-int sceDevVu0GetCnd(sceDevVu0Cnd *cnd);
+int sceDevVu0GetCnd(sceDevVu0Cnd* cnd);
 
-int sceDevVu0PutCnd(sceDevVu0Cnd *cnd);
+int sceDevVu0PutCnd(sceDevVu0Cnd* cnd);
 
 #ifdef __cplusplus
 }

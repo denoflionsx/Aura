@@ -238,9 +238,13 @@ signed short ccGetDircChg(short nd, short td, int param)
         int div = param & 0xFFFF;
         if (div > 0) {
             d = (slong)((float)(d >> 4) * PC_DampFactor(16.0f / (float)div, dt));
-            if (d == 0 && PC_IsFixedTick()) d = 1;
+            if (d == 0 && PC_IsFixedTick()) {
+                d = 1;
+            }
         }
-        if (d > 0x6000) d = 0x6000;
+        if (d > 0x6000) {
+            d = 0x6000;
+        }
         return fd ? -d : d;
     }
     switch (param & 0xF0000) {
@@ -307,29 +311,47 @@ void ccSetDirc(float* ndp, float td, int param)
     if (dt != 1.0f) {
         int div = param & 0xFFFF;
         float diff = td - nd;
-        while (diff > 3.1415927f) diff -= 6.2831855f;
-        while (diff < -3.1415927f) diff += 6.2831855f;
+        while (diff > 3.1415927f) {
+            diff -= 6.2831855f;
+        }
+        while (diff < -3.1415927f) {
+            diff += 6.2831855f;
+        }
         float absd = diff < 0.0f ? -diff : diff;
-        if (absd == 0.0f) return;
+        if (absd == 0.0f) {
+            return;
+        }
         const float kMaxStep = 0x6000 * 3.1415927f / 32768.0f;
         float step = 0.0f;
         if (div > 0) {
             step = absd * PC_DampFactor(16.0f / (float)div, dt);
             // At least one unit a frame, as the integer path's d = 1, so the turn arrives.
             const float kMinStep = dt * (3.1415927f / 32768.0f);
-            if (step < kMinStep) step = kMinStep;
+            if (step < kMinStep) {
+                step = kMinStep;
+            }
         }
-        if (step > kMaxStep) step = kMaxStep;
+        if (step > kMaxStep) {
+            step = kMaxStep;
+        }
         if (step >= absd) {
             nd = td;
-            while (nd > 3.1415927f) nd -= 6.2831855f;
-            while (nd < -3.1415927f) nd += 6.2831855f;
+            while (nd > 3.1415927f) {
+                nd -= 6.2831855f;
+            }
+            while (nd < -3.1415927f) {
+                nd += 6.2831855f;
+            }
             *ndp = nd;
             return;
         }
         nd += (diff < 0.0f) ? -step : step;
-        if (nd > 3.1415927f) nd -= 6.2831855f;
-        if (nd < -3.1415927f) nd += 6.2831855f;
+        if (nd > 3.1415927f) {
+            nd -= 6.2831855f;
+        }
+        if (nd < -3.1415927f) {
+            nd += 6.2831855f;
+        }
         *ndp = nd;
         return;
     }

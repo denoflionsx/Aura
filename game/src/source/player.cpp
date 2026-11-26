@@ -218,7 +218,7 @@ ccPlayer::ccPlayer(int listNum)
 
     switch (game->area) {
     case 1:
-startTown:
+    startTown:
         if (game->areaPrev == 0) {
             info = worldman->GetEventAreaInfo();
             if (ccCheckGtHack() && gateHackingOutID != -1 && volumeNum < 4) {
@@ -681,8 +681,9 @@ float ccPlayer::PadLeverPower(float p)
     else if (jd < 128) {
         cd = (jd - 64) * 3 / 2 + 32;
         if (targetCount < 4) {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 targetCount++;
+            }
             if (cmndTarget) {
                 cd = 0;
             }
@@ -691,8 +692,9 @@ float ccPlayer::PadLeverPower(float p)
     else if (jd >= 128) {
         cd = (int)jd;
         if (targetCount < 4) {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 targetCount++;
+            }
             if (cmndTarget) {
                 cd = 0;
             }
@@ -798,7 +800,7 @@ void ccPlayer::AnimCtrl()
 
                 if (mt & 0x1000) {
                     SetActNum(21);
-    activateSkill:
+                activateSkill:
                     skillStatus ^= 1;
                     skillStatus |= 2;
                     SetActNumOld(-1);
@@ -987,8 +989,9 @@ void ccPlayer::AnimCtrl()
 
             if (cnt < FO_TIME) {
                 t = (FO_TIME - cnt) / 50.0f;
-                if (PC_IsFixedTick())
+                if (PC_IsFixedTick()) {
                     cnt++;
+                }
             }
             else if (cnt >= FO_TIME) {
                 anmFlag = 0;
@@ -1018,8 +1021,9 @@ void ccPlayer::AnimCtrl()
 
                 if (cnt < FI_TIME) {
                     t = 0.5f * (cnt / 30.0f);
-                    if (PC_IsFixedTick())
+                    if (PC_IsFixedTick()) {
                         cnt++;
+                    }
                 }
                 else if (cnt >= FI_TIME) {
                     t = 0.5f;
@@ -1045,13 +1049,15 @@ void ccPlayer::AnimCtrl()
 
         if (cnt < FI_WAIT) {
             t = 0.0f;
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
         }
         else if (cnt < FI_WAIT + FI_TIME) {
             t = cnt / 78.0f;
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
         }
         else if (cnt >= FI_WAIT + FI_TIME) {
             t = 1.0f;
@@ -1098,8 +1104,9 @@ void ccPlayer::AnimCtrl()
     }
 
     if (moveFlag) {
-        if (PC_IsFixedTick())
+        if (PC_IsFixedTick()) {
             walkRunCnt++;
+        }
     }
     else {
         walkRunCnt = 0;
@@ -1327,7 +1334,7 @@ static void Influence(ccChar* p)
             }
 
             if (hp > 0 || (hp == 0 && p->base->exp > 999)) {
-react:
+            react:
                 if (pw->actNum < 7 && p->affectType == 1) {
                     pw->SetActNum((short)(((rand() >> 3) & 1) + 7));
                     pw->restraintSW = 1;
@@ -1711,8 +1718,9 @@ void ccPlayer::GateHackingOut()
             progCtrlFlag++;
         }
         else {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
         }
         break;
     case 3:
@@ -1720,8 +1728,9 @@ void ccPlayer::GateHackingOut()
             progCtrlFlag++;
         }
         else {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
         }
         break;
     case 4:
@@ -1759,8 +1768,9 @@ void ccPlayer::GateHackingOut()
             cnt = 0;
         }
         else {
-            if (PC_IsFixedTick())
+            if (PC_IsFixedTick()) {
                 cnt++;
+            }
             ghoCamArmsT += 0.1f * PC_DtScale();
             if (ghoCamArmsT >= 1.0f) {
                 ghoCamArmsT = 1.0f;

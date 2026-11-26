@@ -85,11 +85,11 @@ static void PC_MessageClick()
         PC_PadPress(saveData->assignPADok);
     }
 }
-#define PC_ROW(items, n, stmt) \
-    do { \
-        (items).Begin(); \
-        stmt; \
-        (items).End(n); \
+#define PC_ROW(items, n, stmt)                                                                                                                                           \
+    do {                                                                                                                                                                 \
+        (items).Begin();                                                                                                                                                 \
+        stmt;                                                                                                                                                            \
+        (items).End(n);                                                                                                                                                  \
     } while (0)
 #else
 #define PC_ROW(items, n, stmt) stmt

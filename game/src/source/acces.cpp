@@ -22,11 +22,11 @@
 
 // The wallpaper list with the mouse: the one under the pointer is the cursor, a click takes it.
 static PcHitItems<16> pc_wall_rows;
-#define PC_ROW(items, n, stmt) \
-    do { \
-        (items).Begin(); \
-        stmt; \
-        (items).End(n); \
+#define PC_ROW(items, n, stmt)                                                                                                                                           \
+    do {                                                                                                                                                                 \
+        (items).Begin();                                                                                                                                                 \
+        stmt;                                                                                                                                                            \
+        (items).End(n);                                                                                                                                                  \
     } while (0)
 #else
 #define PC_ROW(items, n, stmt) stmt

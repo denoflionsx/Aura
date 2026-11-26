@@ -321,8 +321,7 @@ int ccDecodeMpeg(char* name, unsigned int flag)
     if (PC_MovieStart(name, flag & 1)) {
         retFlag = 0;
         while (!PC_MovieDone()) {
-            if (ccSys->pad[0].push && PC_MovieFrames() > 10
-                && (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800))) {
+            if (ccSys->pad[0].push && PC_MovieFrames() > 10 && (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800))) {
                 PC_MovieStop();
                 retFlag = -1;
             }
@@ -1887,4 +1886,3 @@ static void DroppedQword(QWORD* w)
 {
     w->i[0] = 0;
 }
-

@@ -309,7 +309,9 @@ public:
     virtual ~ccBoss();
     virtual void Main();
 #ifdef PC_PORT
-    virtual void RedrawThinkEff() {}
+    virtual void RedrawThinkEff()
+    {
+    }
     // Think-time draws are made on ticks: they are made again on the rendered frames up to the next one.
     ccAnm* pcThinkParts; // a DrawParts call (PcKeepThinkParts)
     int pcThinkPartsCf;

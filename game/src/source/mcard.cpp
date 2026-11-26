@@ -29,17 +29,13 @@ static char* mcTitleName[4] = {
 };
 
 static int iconBinTbl[12][2] = {
-    { 0x00000, 0x15C0E }, { 0x16000, 0x15C4E }, { 0x2C000, 0x15C0E },
-    { 0x42000, 0x1584A }, { 0x58000, 0x1588A }, { 0x6E000, 0x1584A },
-    { 0x84000, 0x13B9A }, { 0x98000, 0x13BDA }, { 0xAC000, 0x13B9A },
-    { 0xC0000, 0x13BFA }, { 0xD4000, 0x13C3A }, { 0xE8000, 0x13BFA },
+    { 0x00000, 0x15C0E }, { 0x16000, 0x15C4E }, { 0x2C000, 0x15C0E }, { 0x42000, 0x1584A }, { 0x58000, 0x1588A }, { 0x6E000, 0x1584A },
+    { 0x84000, 0x13B9A }, { 0x98000, 0x13BDA }, { 0xAC000, 0x13B9A }, { 0xC0000, 0x13BFA }, { 0xD4000, 0x13C3A }, { 0xE8000, 0x13BFA },
 };
 
 static const char* iconName[12] = {
-    "icon10.ico", "icon11.ico", "icon12.ico",
-    "icon20.ico", "icon21.ico", "icon22.ico",
-    "icon30.ico", "icon31.ico", "icon32.ico",
-    "icon40.ico", "icon41.ico", "icon42.ico",
+    "icon10.ico", "icon11.ico", "icon12.ico", "icon20.ico", "icon21.ico", "icon22.ico",
+    "icon30.ico", "icon31.ico", "icon32.ico", "icon40.ico", "icon41.ico", "icon42.ico",
 };
 
 static sceVu0IVECTOR bgcolor[4] = {

@@ -57,11 +57,8 @@ short spcCheckInBattleOld;
 short spcBattleCondition;
 
 static ccSpcChar* (*ccSpcStart[18])(int, int) = {
-    ccPlayerStart, ccFellow01Start, ccFellow02Start, ccFellow03Start,
-    ccFellow04Start, ccFellow05Start, ccFellow06Start, ccFellow07Start,
-    ccFellow08Start, ccFellow09Start, ccFellow10Start, ccFellow11Start,
-    ccFellow12Start, ccFellow13Start, ccFellow14Start, ccFellow15Start,
-    ccFellow16Start, ccFellow17Start,
+    ccPlayerStart,   ccFellow01Start, ccFellow02Start, ccFellow03Start, ccFellow04Start, ccFellow05Start, ccFellow06Start, ccFellow07Start, ccFellow08Start,
+    ccFellow09Start, ccFellow10Start, ccFellow11Start, ccFellow12Start, ccFellow13Start, ccFellow14Start, ccFellow15Start, ccFellow16Start, ccFellow17Start,
 };
 
 // Unused; retail's link dropped them
@@ -70,13 +67,8 @@ ccFileList equipFileList[41];
 ccFileList GateHackOutFileList = { 18, 0 };
 
 char* GateHackOutCcsName[27] = {
-    "7404cam", "7407cam", "7408cam", "7410cam",
-    "7412cam", "7424cam", "7429cam", "7430cam",
-    "7431cam", "7433cam", "7435cam", "7437cam",
-    "7447cam", "7451cam", "7453cam", "7454cam",
-    "7456cam", "7457cam", "7467cam", "7476cam",
-    "7477cam", "7478cam", "7479cam", "7480cam",
-    "7481cam", "7482cam", "7484cam",
+    "7404cam", "7407cam", "7408cam", "7410cam", "7412cam", "7424cam", "7429cam", "7430cam", "7431cam", "7433cam", "7435cam", "7437cam", "7447cam", "7451cam",
+    "7453cam", "7454cam", "7456cam", "7457cam", "7467cam", "7476cam", "7477cam", "7478cam", "7479cam", "7480cam", "7481cam", "7482cam", "7484cam",
 };
 
 ccSpcChar::ccSpcChar()

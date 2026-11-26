@@ -8,11 +8,11 @@
 
 // Stores vf0: (0, 0, 0, 1)
 #ifdef PC_PORT
-#define ZERO_VECTOR(v) \
-    do { \
-        float* zv_ = (float*)(v); \
-        zv_[0] = zv_[1] = zv_[2] = 0.0f; \
-        zv_[3] = 1.0f; \
+#define ZERO_VECTOR(v)                                                                                                                                                   \
+    do {                                                                                                                                                                 \
+        float* zv_ = (float*)(v);                                                                                                                                        \
+        zv_[0] = zv_[1] = zv_[2] = 0.0f;                                                                                                                                 \
+        zv_[3] = 1.0f;                                                                                                                                                   \
     } while (0)
 #else
 #define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))

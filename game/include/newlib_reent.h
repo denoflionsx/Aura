@@ -128,10 +128,10 @@ struct _reent {
 }; /* size 0x2F0, 0x2EC in newlib 1.8 */
 
 // Standard streams point into the structure; rand's seed starts at 1
-#define _REENT_INIT(var) \
-    { \
-        0, &var.__sf[0], &var.__sf[1], &var.__sf[2], 0, "", 0, "C", 0, 0, 0, 0, 0, 0, 0, 0, \
-        { { 0, 0, "", { 0, 0, 0, 0, 0, 0, 0, 0 }, 0, 1 } } \
+#define _REENT_INIT(var)                                                                                                                                                 \
+    {                                                                                                                                                                    \
+        0, &var.__sf[0], &var.__sf[1], &var.__sf[2], 0, "", 0, "C", 0, 0, 0, 0, 0, 0, 0, 0,                                                                              \
+        { { 0, 0, "", { 0, 0, 0, 0, 0, 0, 0, 0 }, 0, 1 } }                                                                                                               \
     }
 
 #ifdef __cplusplus

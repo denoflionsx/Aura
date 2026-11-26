@@ -1438,24 +1438,8 @@ int ccWordsPlay(int code, ccChar* cp)
 }
 
 static VOICE_DATA* voiceData[18] = {
-    voiceKiteTbl,
-    voiceMiaTbl,
-    voiceOrkaTbl,
-    voiceMerlawTbl,
-    voiceSunaTbl,
-    voiceUsagiTbl,
-    voiceValTbl,
-    voiceGettyouTbl,
-    voicePiroTbl,
-    voiceWaizTbl,
-    voiceElkuTbl,
-    voiceNatumeTbl,
-    voiceReichelTbl,
-    voiceGaruTbl,
-    voiceRyoukoTbl,
-    voiceBlackTbl,
-    voiceMistTbl,
-    voiceHerubaTbl,
+    voiceKiteTbl, voiceMiaTbl,  voiceOrkaTbl,   voiceMerlawTbl,  voiceSunaTbl, voiceUsagiTbl,  voiceValTbl,   voiceGettyouTbl, voicePiroTbl,
+    voiceWaizTbl, voiceElkuTbl, voiceNatumeTbl, voiceReichelTbl, voiceGaruTbl, voiceRyoukoTbl, voiceBlackTbl, voiceMistTbl,    voiceHerubaTbl,
 };
 
 static char* spcVoiceData[19] = {
@@ -1481,24 +1465,8 @@ static char* spcVoiceData[19] = {
 };
 
 static VOICE_DATA* voiceDataE[18] = {
-    voiceKiteTblE,
-    voiceMiaTblE,
-    voiceOrkaTblE,
-    voiceMerlawTblE,
-    voiceSunaTblE,
-    voiceUsagiTblE,
-    voiceValTblE,
-    voiceGettyouTblE,
-    voicePiroTblE,
-    voiceWaizTblE,
-    voiceElkuTblE,
-    voiceNatumeTblE,
-    voiceReichelTblE,
-    voiceGaruTblE,
-    voiceRyoukoTblE,
-    voiceBlackTblE,
-    voiceMistTblE,
-    voiceHerubaTblE,
+    voiceKiteTblE, voiceMiaTblE,  voiceOrkaTblE,   voiceMerlawTblE,  voiceSunaTblE, voiceUsagiTblE,  voiceValTblE,   voiceGettyouTblE, voicePiroTblE,
+    voiceWaizTblE, voiceElkuTblE, voiceNatumeTblE, voiceReichelTblE, voiceGaruTblE, voiceRyoukoTblE, voiceBlackTblE, voiceMistTblE,    voiceHerubaTblE,
 };
 
 static char* spcVoiceDataE[19] = {
@@ -1840,49 +1808,18 @@ void ccMesVoicePlay()
 }
 
 static char* evVoiceFile[20] = {
-    "cdrom0:\\VOICE\\PGUSO.BIN",
-    "cdrom0:\\VOICE\\FOUNTAIN.BIN",
-    "cdrom0:\\VOICE\\PARTY.BIN",
-    "cdrom0:\\VOICE\\SPCTALK.BIN",
-    "cdrom0:\\VOICE\\PRESENT.BIN",
-    "cdrom0:\\VOICE\\INU.BIN",
-    "cdrom0:\\VOICE\\EVVOL1.BIN",
-    "cdrom0:\\VOICE\\EVVOL1S.BIN",
-    "cdrom0:\\VOICE\\EVVOL1P.BIN",
-    "cdrom0:\\VOICE\\EVVOL2.BIN",
-    "cdrom0:\\VOICE\\EVVOL2S.BIN",
-    "cdrom0:\\VOICE\\EVVOL2P.BIN",
-    "cdrom0:\\VOICE\\EVVOL3.BIN",
-    "cdrom0:\\VOICE\\EVVOL3S.BIN",
-    "cdrom0:\\VOICE\\EVVOL3P.BIN",
-    "cdrom0:\\VOICE\\EVVOL4.BIN",
-    "cdrom0:\\VOICE\\EVVOL4S.BIN",
-    "cdrom0:\\VOICE\\EVVOL4P.BIN",
-    "cdrom0:\\VOICE\\FOOD.BIN",
-    "cdrom0:\\VOICE\\BOSSTALK.BIN",
+    "cdrom0:\\VOICE\\PGUSO.BIN",   "cdrom0:\\VOICE\\FOUNTAIN.BIN", "cdrom0:\\VOICE\\PARTY.BIN",   "cdrom0:\\VOICE\\SPCTALK.BIN", "cdrom0:\\VOICE\\PRESENT.BIN",
+    "cdrom0:\\VOICE\\INU.BIN",     "cdrom0:\\VOICE\\EVVOL1.BIN",   "cdrom0:\\VOICE\\EVVOL1S.BIN", "cdrom0:\\VOICE\\EVVOL1P.BIN", "cdrom0:\\VOICE\\EVVOL2.BIN",
+    "cdrom0:\\VOICE\\EVVOL2S.BIN", "cdrom0:\\VOICE\\EVVOL2P.BIN",  "cdrom0:\\VOICE\\EVVOL3.BIN",  "cdrom0:\\VOICE\\EVVOL3S.BIN", "cdrom0:\\VOICE\\EVVOL3P.BIN",
+    "cdrom0:\\VOICE\\EVVOL4.BIN",  "cdrom0:\\VOICE\\EVVOL4S.BIN",  "cdrom0:\\VOICE\\EVVOL4P.BIN", "cdrom0:\\VOICE\\FOOD.BIN",    "cdrom0:\\VOICE\\BOSSTALK.BIN",
 };
 
 static char* evVoiceFileE[20] = {
-    "cdrom0:\\VOICE_E\\PGUSO_E.BIN",
-    "cdrom0:\\VOICE_E\\FOUNT_E.BIN",
-    "cdrom0:\\VOICE_E\\PARTY_E.BIN",
-    "cdrom0:\\VOICE_E\\SPCTALKE.BIN",
-    "cdrom0:\\VOICE_E\\PRESENTE.BIN",
-    "cdrom0:\\VOICE_E\\INU_E.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL1_E.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL1SE.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL1P.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL2.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL2S.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL2P.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL3.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL3S.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL3P.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL4.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL4S.BIN",
-    "cdrom0:\\VOICE_E\\EVVOL4P.BIN",
-    "cdrom0:\\VOICE_E\\FOOD_E.BIN",
-    "cdrom0:\\VOICE_E\\BOSSTALK.BIN",
+    "cdrom0:\\VOICE_E\\PGUSO_E.BIN",  "cdrom0:\\VOICE_E\\FOUNT_E.BIN", "cdrom0:\\VOICE_E\\PARTY_E.BIN",  "cdrom0:\\VOICE_E\\SPCTALKE.BIN",
+    "cdrom0:\\VOICE_E\\PRESENTE.BIN", "cdrom0:\\VOICE_E\\INU_E.BIN",   "cdrom0:\\VOICE_E\\EVVOL1_E.BIN", "cdrom0:\\VOICE_E\\EVVOL1SE.BIN",
+    "cdrom0:\\VOICE_E\\EVVOL1P.BIN",  "cdrom0:\\VOICE_E\\EVVOL2.BIN",  "cdrom0:\\VOICE_E\\EVVOL2S.BIN",  "cdrom0:\\VOICE_E\\EVVOL2P.BIN",
+    "cdrom0:\\VOICE_E\\EVVOL3.BIN",   "cdrom0:\\VOICE_E\\EVVOL3S.BIN", "cdrom0:\\VOICE_E\\EVVOL3P.BIN",  "cdrom0:\\VOICE_E\\EVVOL4.BIN",
+    "cdrom0:\\VOICE_E\\EVVOL4S.BIN",  "cdrom0:\\VOICE_E\\EVVOL4P.BIN", "cdrom0:\\VOICE_E\\FOOD_E.BIN",   "cdrom0:\\VOICE_E\\BOSSTALK.BIN",
 };
 
 void evVoicePlay()

@@ -851,12 +851,13 @@ void cameraShockAbsorber()
         oscillator = 0;
     }
 
-    if (PC_IsFixedTick())
-    for (i = 0; i < 8; i++) {
-        if (sfList[i].time > 0) {
-            if (--sfList[i].time <= 0) {
-                sfList[i].time = 0;
-                sfList[i].power = -1;
+    if (PC_IsFixedTick()) {
+        for (i = 0; i < 8; i++) {
+            if (sfList[i].time > 0) {
+                if (--sfList[i].time <= 0) {
+                    sfList[i].time = 0;
+                    sfList[i].power = -1;
+                }
             }
         }
     }

@@ -404,20 +404,15 @@ static ccMenuElement menuElementData[89] = {
 };
 // Side-effect ids per erosion band (erosion / 25); picked at random
 static int dataDrainErosionTbl[5][16] = {
-    { 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 23 },
-    { 0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 21, 22, 24 },
-    { 0, 7, 8, 9, 10, 11, 12, 14, 15, 16, 15, 20, 19, 21, 22, 25 },
-    { 0, 8, 12, 15, 19, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 28 },
+    { 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 23 },           { 0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 21, 22, 24 },
+    { 0, 7, 8, 9, 10, 11, 12, 14, 15, 16, 15, 20, 19, 21, 22, 25 },    { 0, 8, 12, 15, 19, 14, 15, 16, 17, 18, 19, 20, 21, 22, 26, 28 },
     { 0, 14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 27, 28, 28, 29, 30 },
 };
 // Gauge colours per erosion band (erosion / 17): two pulsing RGB pairs
 static int virusCol[6][4][3] = {
-    { { 0, 192, 255 }, { 0, 128, 255 }, { 0, 160, 255 }, { 0, 160, 255 } },
-    { { 0, 255, 32 }, { 0, 255, 128 }, { 0, 255, 64 }, { 0, 255, 96 } },
-    { { 96, 255, 0 }, { 0, 255, 64 }, { 32, 255, 32 }, { 32, 255, 32 } },
-    { { 255, 64, 0 }, { 96, 255, 0 }, { 160, 128, 0 }, { 128, 160, 0 } },
-    { { 255, 32, 0 }, { 255, 192, 0 }, { 255, 128, 0 }, { 255, 160, 0 } },
-    { { 255, 0, 0 }, { 255, 64, 0 }, { 255, 0, 0 }, { 255, 32, 0 } },
+    { { 0, 192, 255 }, { 0, 128, 255 }, { 0, 160, 255 }, { 0, 160, 255 } }, { { 0, 255, 32 }, { 0, 255, 128 }, { 0, 255, 64 }, { 0, 255, 96 } },
+    { { 96, 255, 0 }, { 0, 255, 64 }, { 32, 255, 32 }, { 32, 255, 32 } },   { { 255, 64, 0 }, { 96, 255, 0 }, { 160, 128, 0 }, { 128, 160, 0 } },
+    { { 255, 32, 0 }, { 255, 192, 0 }, { 255, 128, 0 }, { 255, 160, 0 } },  { { 255, 0, 0 }, { 255, 64, 0 }, { 255, 0, 0 }, { 255, 32, 0 } },
 };
 
 static ccFileList flGtHackMenu = { 5, "XDHHACK.CCS" };
@@ -1127,44 +1122,44 @@ void ccMenuCtrl::Disp()
     }
 
     if (fixed) {
-    switch (menuStatus) {
-    case 0:
-        alpha = 0;
-        kanjiAlpha = 0;
-        break;
-    case 1:
-        alpha += 24;
-        if (alpha >= 128) {
-            alpha = 128;
-            menuStatus = 2;
-        }
-
-        kanjiAlpha += 24;
-        if (kanjiAlpha >= 128) {
-            kanjiAlpha = 128;
-        }
-        break;
-    case 2:
-        alpha = 128;
-        kanjiAlpha += 24;
-        if (kanjiAlpha >= 128) {
-            kanjiAlpha = 128;
-        }
-        break;
-    case 3:
-        alpha -= 28;
-        if (alpha <= 0) {
+        switch (menuStatus) {
+        case 0:
             alpha = 0;
-            exceptionDisp = 0;
-            menuStatus = 0;
-        }
-
-        kanjiAlpha -= 28;
-        if (kanjiAlpha <= 0) {
             kanjiAlpha = 0;
+            break;
+        case 1:
+            alpha += 24;
+            if (alpha >= 128) {
+                alpha = 128;
+                menuStatus = 2;
+            }
+
+            kanjiAlpha += 24;
+            if (kanjiAlpha >= 128) {
+                kanjiAlpha = 128;
+            }
+            break;
+        case 2:
+            alpha = 128;
+            kanjiAlpha += 24;
+            if (kanjiAlpha >= 128) {
+                kanjiAlpha = 128;
+            }
+            break;
+        case 3:
+            alpha -= 28;
+            if (alpha <= 0) {
+                alpha = 0;
+                exceptionDisp = 0;
+                menuStatus = 0;
+            }
+
+            kanjiAlpha -= 28;
+            if (kanjiAlpha <= 0) {
+                kanjiAlpha = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     // A page turn leaves kanjiAlpha at -24 until the next tick: the lists below read the member, so it is 0 for
@@ -1173,7 +1168,10 @@ void ccMenuCtrl::Disp()
         int& alpha;
         int saved;
         bool clamped;
-        PcKanjiAlphaDraw(int& a) : alpha(a), saved(a), clamped(PC_DrawAlpha(a) != a)
+        PcKanjiAlphaDraw(int& a)
+            : alpha(a)
+            , saved(a)
+            , clamped(PC_DrawAlpha(a) != a)
         {
             alpha = PC_DrawAlpha(a);
         }
@@ -1309,28 +1307,28 @@ void ccMenuCtrl::Disp()
     }
 
     if (fixed) {
-    switch (bgStatus) {
-    case 0:
-        bgAlpha = 0;
-        break;
-    case 1:
-        bgAlpha += 15;
-        if (bgAlpha >= 104) {
-            bgAlpha = 104;
-            bgStatus = 2;
-        }
-        break;
-    case 2:
-        bgAlpha = 104;
-        break;
-    case 3:
-        bgAlpha -= 28;
-        if (bgAlpha <= 0) {
+        switch (bgStatus) {
+        case 0:
             bgAlpha = 0;
-            bgStatus = 0;
+            break;
+        case 1:
+            bgAlpha += 15;
+            if (bgAlpha >= 104) {
+                bgAlpha = 104;
+                bgStatus = 2;
+            }
+            break;
+        case 2:
+            bgAlpha = 104;
+            break;
+        case 3:
+            bgAlpha -= 28;
+            if (bgAlpha <= 0) {
+                bgAlpha = 0;
+                bgStatus = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     if (bgAlpha) {
@@ -1363,54 +1361,54 @@ void ccMenuCtrl::Disp()
     }
 
     if (fixed) {
-    switch (mapStatus) {
-    case 0:
-        mapAlpha = 0;
-        break;
-    case 1:
-        mapAlpha += 15;
-        if (mapAlpha >= 128) {
-            mapAlpha = 128;
-            mapStatus = 2;
-        }
-        break;
-    case 2:
-        mapAlpha = 128;
-        break;
-    case 3:
-        mapAlpha -= 28;
-        if (mapAlpha <= 0) {
+        switch (mapStatus) {
+        case 0:
             mapAlpha = 0;
-            mapStatus = 0;
+            break;
+        case 1:
+            mapAlpha += 15;
+            if (mapAlpha >= 128) {
+                mapAlpha = 128;
+                mapStatus = 2;
+            }
+            break;
+        case 2:
+            mapAlpha = 128;
+            break;
+        case 3:
+            mapAlpha -= 28;
+            if (mapAlpha <= 0) {
+                mapAlpha = 0;
+                mapStatus = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     worldman->SetMapAlpha(mapAlpha / 128.0f);
     if (fixed) {
-    switch (drainStatus) {
-    case 0:
-        drainAlpha = 0;
-        break;
-    case 1:
-        drainAlpha += 15;
-        if (drainAlpha >= 128) {
-            drainAlpha = 128;
-            drainStatus = 2;
-        }
-        break;
-    case 2:
-        drainAlpha = 128;
-        break;
-    case 3:
-        drainAlpha -= 28;
-        if (drainAlpha <= 0) {
+        switch (drainStatus) {
+        case 0:
             drainAlpha = 0;
-            drainStatus = 0;
+            break;
+        case 1:
+            drainAlpha += 15;
+            if (drainAlpha >= 128) {
+                drainAlpha = 128;
+                drainStatus = 2;
+            }
+            break;
+        case 2:
+            drainAlpha = 128;
+            break;
+        case 3:
+            drainAlpha -= 28;
+            if (drainAlpha <= 0) {
+                drainAlpha = 0;
+                drainStatus = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     if (saveData->eventStatus[40]) {
@@ -1656,12 +1654,12 @@ void ccMenuCtrl::Disp()
                 }
 
                 if (fixed) {
-                if (plAttack && (n0 & 0xE0) && CheckMenuType() == -1) {
-                    cursolAlpha = (cursolAlpha + 2) & 0x1F;
-                }
-                else {
-                    cursolAlpha = (cursolAlpha + 1) & 0x1F;
-                }
+                    if (plAttack && (n0 & 0xE0) && CheckMenuType() == -1) {
+                        cursolAlpha = (cursolAlpha + 2) & 0x1F;
+                    }
+                    else {
+                        cursolAlpha = (cursolAlpha + 1) & 0x1F;
+                    }
                 }
 
                 if (cursolTarget != cmndTarget) {
@@ -2041,47 +2039,47 @@ void ccMenuCtrl::Disp()
     }
 
     if (fixed) {
-    switch (panelStatus) {
-    case 0:
-        panelAlpha = 0;
-        break;
-    case 1:
-        panelAlpha += 24;
-        if (panelAlpha >= 128) {
-            panelAlpha = 128;
-            panelStatus = 2;
-        }
-        break;
-    case 2:
-        panelAlpha = 128;
-        break;
-    case 3:
-        panelAlpha -= 28;
-        if (panelAlpha <= 0) {
+        switch (panelStatus) {
+        case 0:
             panelAlpha = 0;
-            panelStatus = 0;
+            break;
+        case 1:
+            panelAlpha += 24;
+            if (panelAlpha >= 128) {
+                panelAlpha = 128;
+                panelStatus = 2;
+            }
+            break;
+        case 2:
+            panelAlpha = 128;
+            break;
+        case 3:
+            panelAlpha -= 28;
+            if (panelAlpha <= 0) {
+                panelAlpha = 0;
+                panelStatus = 0;
+            }
+            break;
         }
-        break;
-    }
 
-    for (i = 0; i < 3; i++) {
-        cmnd = ccPartyManager.memberChar[i];
-        if (cmnd) {
-            if (panelBure[i] > 0) {
-                panelBure[i]--;
-            }
-            else {
-                panelBure[i] = 0;
-            }
+        for (i = 0; i < 3; i++) {
+            cmnd = ccPartyManager.memberChar[i];
+            if (cmnd) {
+                if (panelBure[i] > 0) {
+                    panelBure[i]--;
+                }
+                else {
+                    panelBure[i] = 0;
+                }
 
-            if (panelFlash[i] > 0) {
-                panelFlash[i]--;
-            }
-            else {
-                panelFlash[i] = 0;
+                if (panelFlash[i] > 0) {
+                    panelFlash[i]--;
+                }
+                else {
+                    panelFlash[i] = 0;
+                }
             }
         }
-    }
     }
 
     int a;
@@ -2210,7 +2208,7 @@ void ccMenuCtrl::Disp()
                     }
                     else
 #endif
-                    if (tpc == 1) {
+                        if (tpc == 1) {
                         float d;
                         int pcnt;
 
@@ -5219,8 +5217,8 @@ void ccMenuCtrl::ChatMenu()
                     if (cmnd) {
                         if (y == 0) {
                             eq = &SpcParamOf(cmnd)->equipment;
-                            if (chatEquip[i - 1].weapon != eq->weapon || chatEquip[i - 1].head != eq->head
-                                || chatEquip[i - 1].body != eq->body || chatEquip[i - 1].arm != eq->arm || chatEquip[i - 1].leg != eq->leg) {
+                            if (chatEquip[i - 1].weapon != eq->weapon || chatEquip[i - 1].head != eq->head || chatEquip[i - 1].body != eq->body
+                                || chatEquip[i - 1].arm != eq->arm || chatEquip[i - 1].leg != eq->leg) {
                                 cmnd->ChangeEquipReport(y);
                             }
                         }
@@ -5318,8 +5316,8 @@ void ccMenuCtrl::ChatMenu()
                     if (cmnd) {
                         if (y == 0) {
                             eq = &SpcParamOf(cmnd)->equipment;
-                            if (chatEquip[i - 1].weapon != eq->weapon || chatEquip[i - 1].head != eq->head
-                                || chatEquip[i - 1].body != eq->body || chatEquip[i - 1].arm != eq->arm || chatEquip[i - 1].leg != eq->leg) {
+                            if (chatEquip[i - 1].weapon != eq->weapon || chatEquip[i - 1].head != eq->head || chatEquip[i - 1].body != eq->body
+                                || chatEquip[i - 1].arm != eq->arm || chatEquip[i - 1].leg != eq->leg) {
                                 cmnd->ChangeEquipReport(y);
                             }
                         }
@@ -5506,7 +5504,8 @@ void ccMenuCtrl::ChatMenuDisp()
             int mn;
 
             mn = 8;
-            if (game->area != 2 || (game->area == 2 && (worldman->GetDungeonType() == 8 || worldman->GetDungeonType() == 9)) || game->inBattle || !eventMng->CheckOperate(14, 1)) {
+            if (game->area != 2 || (game->area == 2 && (worldman->GetDungeonType() == 8 || worldman->GetDungeonType() == 9)) || game->inBattle
+                || !eventMng->CheckOperate(14, 1)) {
                 mn = 7;
             }
 
@@ -6473,7 +6472,8 @@ void ccMenuCtrl::SkillMenu()
                     break;
                 }
 
-                if ((sl[ml->select] == 2 || sl[ml->select] == 3 || sl[ml->select] == 4 || sl[ml->select] == 5) && (!eventMng->CheckOperate(17, 0) || saveData->eventStatus[40])) {
+                if ((sl[ml->select] == 2 || sl[ml->select] == 3 || sl[ml->select] == 4 || sl[ml->select] == 5)
+                    && (!eventMng->CheckOperate(17, 0) || saveData->eventStatus[40])) {
                     menuStatus = 3;
                     drainStatus = 3;
                     if (volumeNum >= 4) {
@@ -20882,8 +20882,7 @@ const char* PC_UiGateWarp(int w0, int w1, int w2)
         for (i = 0; i < 64 && !ok; i++) {
             int a = GateOrderList(saveData, server, i);
             EVENTAREA_INFO* e = a >= 0 ? worldman->GetEventAreaInfo(a) : 0;
-            ok = e && worldman->GetWordParamID(e->wordA) == w0 && worldman->GetWordParamID(e->wordB) == w1
-                && worldman->GetWordParamID(e->wordC) == w2;
+            ok = e && worldman->GetWordParamID(e->wordA) == w0 && worldman->GetWordParamID(e->wordB) == w1 && worldman->GetWordParamID(e->wordC) == w2;
         }
     }
     if (!ok) {
@@ -21233,8 +21232,8 @@ void ccMenuCtrl::GtNewMenu()
 
             ccSpcManager.DeleteNoPartyMember();
             fn = worldman->GetEventAreaNumber();
-            if (fn == 0 || fn == 36 || fn == 37 || fn == 38 || fn == 68 || fn == 69 || fn == 70 || fn == 92 || fn == 93 || fn == 94 || fn == 95
-                || fn == 96 || fn == 97 || fn == 98 || fn == 99 || fn == 118 || fn == 119) {
+            if (fn == 0 || fn == 36 || fn == 37 || fn == 38 || fn == 68 || fn == 69 || fn == 70 || fn == 92 || fn == 93 || fn == 94 || fn == 95 || fn == 96 || fn == 97
+                || fn == 98 || fn == 99 || fn == 118 || fn == 119) {
                 saveData->SetGateRecord(game->GetServer(), temp[0] * 1000000 + temp[1] * 1000 + temp[2]);
             }
 
@@ -22605,58 +22604,16 @@ void ccMenuCtrl::GtTownMenuDisp()
 }
 
 static char* hackCrystalOn[16] = {
-    "OBJ_xdhon05",
-    "OBJ_xdhon06",
-    "OBJ_xdhon07",
-    "OBJ_xdhon08",
-    "OBJ_xdhon09",
-    "OBJ_xdhon10",
-    "OBJ_xdhon11",
-    "OBJ_xdhon12",
-    "OBJ_xdhon13",
-    "OBJ_xdhon14",
-    "OBJ_xdhon15",
-    "OBJ_xdhon16",
-    "OBJ_xdhon01",
-    "OBJ_xdhon02",
-    "OBJ_xdhon03",
-    "OBJ_xdhon04",
+    "OBJ_xdhon05", "OBJ_xdhon06", "OBJ_xdhon07", "OBJ_xdhon08", "OBJ_xdhon09", "OBJ_xdhon10", "OBJ_xdhon11", "OBJ_xdhon12",
+    "OBJ_xdhon13", "OBJ_xdhon14", "OBJ_xdhon15", "OBJ_xdhon16", "OBJ_xdhon01", "OBJ_xdhon02", "OBJ_xdhon03", "OBJ_xdhon04",
 };
 static char* hackCrystalOnF[16] = {
-    "OBJ_xdhon05f",
-    "OBJ_xdhon06f",
-    "OBJ_xdhon07f",
-    "OBJ_xdhon08f",
-    "OBJ_xdhon09f",
-    "OBJ_xdhon10f",
-    "OBJ_xdhon11f",
-    "OBJ_xdhon12f",
-    "OBJ_xdhon13f",
-    "OBJ_xdhon14f",
-    "OBJ_xdhon15f",
-    "OBJ_xdhon16f",
-    "OBJ_xdhon01f",
-    "OBJ_xdhon02f",
-    "OBJ_xdhon03f",
-    "OBJ_xdhon04f",
+    "OBJ_xdhon05f", "OBJ_xdhon06f", "OBJ_xdhon07f", "OBJ_xdhon08f", "OBJ_xdhon09f", "OBJ_xdhon10f", "OBJ_xdhon11f", "OBJ_xdhon12f",
+    "OBJ_xdhon13f", "OBJ_xdhon14f", "OBJ_xdhon15f", "OBJ_xdhon16f", "OBJ_xdhon01f", "OBJ_xdhon02f", "OBJ_xdhon03f", "OBJ_xdhon04f",
 };
 static char* hackCrystalOff[16] = {
-    "OBJ_xdhoff05",
-    "OBJ_xdhoff06",
-    "OBJ_xdhoff07",
-    "OBJ_xdhoff08",
-    "OBJ_xdhoff09",
-    "OBJ_xdhoff10",
-    "OBJ_xdhoff11",
-    "OBJ_xdhoff12",
-    "OBJ_xdhoff13",
-    "OBJ_xdhoff14",
-    "OBJ_xdhoff15",
-    "OBJ_xdhoff16",
-    "OBJ_xdhoff01",
-    "OBJ_xdhoff02",
-    "OBJ_xdhoff03",
-    "OBJ_xdhoff04",
+    "OBJ_xdhoff05", "OBJ_xdhoff06", "OBJ_xdhoff07", "OBJ_xdhoff08", "OBJ_xdhoff09", "OBJ_xdhoff10", "OBJ_xdhoff11", "OBJ_xdhoff12",
+    "OBJ_xdhoff13", "OBJ_xdhoff14", "OBJ_xdhoff15", "OBJ_xdhoff16", "OBJ_xdhoff01", "OBJ_xdhoff02", "OBJ_xdhoff03", "OBJ_xdhoff04",
 };
 // Hides crystals beyond each core's protect count
 ccHackMenu::ccHackMenu(ccStream* c)
@@ -22811,28 +22768,28 @@ void ccHackMenu::Draw()
     }
 
     if (PC_IsFixedTick()) {
-    switch (fontStatus) {
-    case 0:
-        fontAlpha = 0;
-        break;
-    case 1:
-        fontAlpha += 16;
-        if (fontAlpha >= 128) {
-            fontAlpha = 128;
-            fontStatus = 2;
-        }
-        break;
-    case 2:
-        fontAlpha = 128;
-        break;
-    case 3:
-        fontAlpha -= 6;
-        if (fontAlpha <= 0) {
+        switch (fontStatus) {
+        case 0:
             fontAlpha = 0;
-            fontStatus = 0;
+            break;
+        case 1:
+            fontAlpha += 16;
+            if (fontAlpha >= 128) {
+                fontAlpha = 128;
+                fontStatus = 2;
+            }
+            break;
+        case 2:
+            fontAlpha = 128;
+            break;
+        case 3:
+            fontAlpha -= 6;
+            if (fontAlpha <= 0) {
+                fontAlpha = 0;
+                fontStatus = 0;
+            }
+            break;
         }
-        break;
-    }
     }
 
     if (fontAlpha) {
@@ -24415,45 +24372,14 @@ void ccMenuCtrl::AreaInfoMenu()
 
 // Stream and clump names per character; row 18: alternate player
 static char* menuFaceCcsList[38] = {
-    "xwin_f00", "TEX_xwin_f00",
-    "xwin_f00", "TEX_xwin_f01",
-    "xwin_f00", "TEX_xwin_f02",
-    "xwin_f00", "TEX_xwin_f03",
-    "xwin_f00", "TEX_xwin_f04",
-    "xwin_f00", "TEX_xwin_f05",
-    "xwin_f00", "TEX_xwin_f06",
-    "xwin_f00", "TEX_xwin_f07",
-    "xwin_f00", "TEX_xwin_f08",
-    "xwin_f00", "TEX_xwin_f09",
-    "xwin_f00", "TEX_xwin_f10",
-    "xwin_f00", "TEX_xwin_f11",
-    "xwin_f00", "TEX_xwin_f12",
-    "xwin_f00", "TEX_xwin_f13",
-    "xwin_f00", "TEX_xwin_f14",
-    "xwin_f00", "TEX_xwin_f15",
-    "xwin_f00", "TEX_xwin_f16",
-    "xwin_f00", "TEX_xwin_f17",
-    "xwin_f00", "TEX_xwin_f18",
+    "xwin_f00", "TEX_xwin_f00", "xwin_f00", "TEX_xwin_f01", "xwin_f00", "TEX_xwin_f02", "xwin_f00", "TEX_xwin_f03", "xwin_f00", "TEX_xwin_f04",
+    "xwin_f00", "TEX_xwin_f05", "xwin_f00", "TEX_xwin_f06", "xwin_f00", "TEX_xwin_f07", "xwin_f00", "TEX_xwin_f08", "xwin_f00", "TEX_xwin_f09",
+    "xwin_f00", "TEX_xwin_f10", "xwin_f00", "TEX_xwin_f11", "xwin_f00", "TEX_xwin_f12", "xwin_f00", "TEX_xwin_f13", "xwin_f00", "TEX_xwin_f14",
+    "xwin_f00", "TEX_xwin_f15", "xwin_f00", "TEX_xwin_f16", "xwin_f00", "TEX_xwin_f17", "xwin_f00", "TEX_xwin_f18",
 };
 static char* spcAnmTbl[18] = {
-    "ANM_ctu1nut2",
-    "ANM_cbu3nut2",
-    "ANM_cbu4nut2",
-    "ANM_cbu2nut2",
-    "ANM_chb2nut2",
-    "ANM_cla1nut2",
-    "ANM_cbu1nut2",
-    "ANM_ctu3nut2",
-    "ANM_cha1nut2",
-    "ANM_cwm3nut2",
-    "ANM_cwm1nut2",
-    "ANM_ctu2nut2",
-    "ANM_cbu5nut2",
-    "ANM_cla2nut2",
-    "ANM_cha2nut2",
-    "ANM_chb1nut2",
-    "ANM_cwm4nut2",
-    "ANM_cwm2nut2",
+    "ANM_ctu1nut2", "ANM_cbu3nut2", "ANM_cbu4nut2", "ANM_cbu2nut2", "ANM_chb2nut2", "ANM_cla1nut2", "ANM_cbu1nut2", "ANM_ctu3nut2", "ANM_cha1nut2",
+    "ANM_cwm3nut2", "ANM_cwm1nut2", "ANM_ctu2nut2", "ANM_cbu5nut2", "ANM_cla2nut2", "ANM_cha2nut2", "ANM_chb1nut2", "ANM_cwm4nut2", "ANM_cwm2nut2",
 };
 static char* spcDmyTbl[3] = {
     "OBJ_dmy_spc0",

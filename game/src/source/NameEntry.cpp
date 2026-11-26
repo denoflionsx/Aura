@@ -708,7 +708,9 @@ void NameEntry_Control::AllTlans()
         m_Tlans_Act = 6;
         break;
     case 6:
-        if (fixed) m_Transparency += m_SubTrans;
+        if (fixed) {
+            m_Transparency += m_SubTrans;
+        }
         if (128 < m_Transparency) {
             m_Transparency = 128;
             m_Tlans_Act = 4;
@@ -751,14 +753,18 @@ void NameEntry_Control::AllTlans()
         }
 
         if (m_winFlg) {
-            if (fixed) m_winTrans += m_SubTrans >> 1;
+            if (fixed) {
+                m_winTrans += m_SubTrans >> 1;
+            }
             if (128 < m_winTrans) {
                 m_winTrans = 128;
                 m_winFlg = 0;
             }
         }
         else {
-            if (fixed) m_winTrans -= m_SubTrans >> 1;
+            if (fixed) {
+                m_winTrans -= m_SubTrans >> 1;
+            }
             if (m_winTrans < 0.0f) {
                 m_winTrans = 0;
                 m_winFlg = 1;
@@ -1530,27 +1536,8 @@ void NameEntry_Control::JudgmentProcess()
 int NameEntry_Control::CheckName(NameBuf* TmpName, int NameAct)
 {
     char* List[21] = {
-        "mia",
-        "orca",
-        "marlo",
-        "sanjuro",
-        "nukeusagimaru",
-        "balmung",
-        "moonstone",
-        "piros",
-        "wiseman",
-        "elk",
-        "natsume",
-        "rachel",
-        "gardenia",
-        "terajimaryoko",
-        "blackrose",
-        "mistral",
-        "helba",
-        "lios",
-        "bandai@uchiyamada",
-        "linda",
-        "tartarga",
+        "mia",      "orca",          "marlo",     "sanjuro", "nukeusagimaru", "balmung", "moonstone",         "piros", "wiseman",  "elk", "natsume", "rachel",
+        "gardenia", "terajimaryoko", "blackrose", "mistral", "helba",         "lios",    "bandai@uchiyamada", "linda", "tartarga",
     };
     int n;
     int i;

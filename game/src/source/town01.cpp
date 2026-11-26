@@ -28,51 +28,30 @@ void PC_HudEnd();
 #endif
 
 STATIC_MODEL_INFO RT_MODELTABLE00[32] = {
-    { 1, "MDL_floor_01", 1, "DMY_floor_01pos", 100000.0f },
-    { 1, "MDL_floor_02", 1, "DMY_floor_02pos", 100000.0f },
-    { 1, "MDL_floor_03", 1, "DMY_floor_03pos", 100000.0f },
-    { 1, "MDL_floor_04", 1, "DMY_floor_04pos", 100000.0f },
-    { 1, "MDL_floor_05", 1, "DMY_floor_05pos", 100000.0f },
-    { 1, "MDL_floor_06", 1, "DMY_floor_06pos", 100000.0f },
-    { 1, "MDL_floor_07", 1, "DMY_floor_07pos", 100000.0f },
-    { 2, "MDL_obj_01", 1, "DMY_floor_01pos", 100000.0f },
-    { 2, "MDL_obj_02", 1, "DMY_floor_02pos", 100000.0f },
-    { 2, "MDL_obj_03", 1, "DMY_floor_03pos", 100000.0f },
-    { 2, "MDL_obj_04", 1, "DMY_floor_04pos", 100000.0f },
-    { 2, "MDL_obj_05", 1, "DMY_floor_05pos", 100000.0f },
-    { 2, "MDL_obj_06", 1, "DMY_floor_06pos", 100000.0f },
-    { 2, "MDL_obj_07", 1, "DMY_floor_07pos", 100000.0f },
-    { 2, "MDL_obj_29", 1, "DMY_floor_29pos", 100000.0f },
-    { 2, "MDL_obj_30", 1, "DMY_floor_30pos", 100000.0f },
-    { 2, "MDL_obj_31", 1, "DMY_floor_31pos", 100000.0f },
-    { 2, "MDL_obj_32", 1, "DMY_floor_32pos", 100000.0f },
-    { 3, "MDL_obj2_01", 1, "DMY_floor_01pos", 100000.0f },
-    { 3, "MDL_obj2_02", 1, "DMY_floor_02pos", 100000.0f },
-    { 3, "MDL_obj2_03", 1, "DMY_floor_03pos", 100000.0f },
-    { 3, "MDL_obj2_04", 1, "DMY_floor_04pos", 100000.0f },
-    { 3, "MDL_obj2_05", 1, "DMY_floor_05pos", 100000.0f },
-    { 3, "MDL_obj2_06", 1, "DMY_floor_06pos", 100000.0f },
-    { 3, "MDL_obj2_07", 1, "DMY_floor_07pos", 100000.0f },
-    { 3, "MDL_obj2_29", 1, "DMY_floor_29pos", 100000.0f },
-    { 3, "MDL_obj2_30", 1, "DMY_floor_30pos", 100000.0f },
-    { 3, "MDL_obj2_31", 1, "DMY_floor_31pos", 100000.0f },
-    { 3, "MDL_obj2_32", 1, "DMY_floor_32pos", 100000.0f },
-    { 2, "MDL_obj_05lod", 1, "DMY_floor_05pos", 100000.0f },
-    { 2, "MDL_obj_02lod", 1, "DMY_floor_02pos", 100000.0f },
-    { 0, "MDL_sr1tow01", 1, "DMY_floor_05pos", 100000.0f },
+    { 1, "MDL_floor_01", 1, "DMY_floor_01pos", 100000.0f },  { 1, "MDL_floor_02", 1, "DMY_floor_02pos", 100000.0f },
+    { 1, "MDL_floor_03", 1, "DMY_floor_03pos", 100000.0f },  { 1, "MDL_floor_04", 1, "DMY_floor_04pos", 100000.0f },
+    { 1, "MDL_floor_05", 1, "DMY_floor_05pos", 100000.0f },  { 1, "MDL_floor_06", 1, "DMY_floor_06pos", 100000.0f },
+    { 1, "MDL_floor_07", 1, "DMY_floor_07pos", 100000.0f },  { 2, "MDL_obj_01", 1, "DMY_floor_01pos", 100000.0f },
+    { 2, "MDL_obj_02", 1, "DMY_floor_02pos", 100000.0f },    { 2, "MDL_obj_03", 1, "DMY_floor_03pos", 100000.0f },
+    { 2, "MDL_obj_04", 1, "DMY_floor_04pos", 100000.0f },    { 2, "MDL_obj_05", 1, "DMY_floor_05pos", 100000.0f },
+    { 2, "MDL_obj_06", 1, "DMY_floor_06pos", 100000.0f },    { 2, "MDL_obj_07", 1, "DMY_floor_07pos", 100000.0f },
+    { 2, "MDL_obj_29", 1, "DMY_floor_29pos", 100000.0f },    { 2, "MDL_obj_30", 1, "DMY_floor_30pos", 100000.0f },
+    { 2, "MDL_obj_31", 1, "DMY_floor_31pos", 100000.0f },    { 2, "MDL_obj_32", 1, "DMY_floor_32pos", 100000.0f },
+    { 3, "MDL_obj2_01", 1, "DMY_floor_01pos", 100000.0f },   { 3, "MDL_obj2_02", 1, "DMY_floor_02pos", 100000.0f },
+    { 3, "MDL_obj2_03", 1, "DMY_floor_03pos", 100000.0f },   { 3, "MDL_obj2_04", 1, "DMY_floor_04pos", 100000.0f },
+    { 3, "MDL_obj2_05", 1, "DMY_floor_05pos", 100000.0f },   { 3, "MDL_obj2_06", 1, "DMY_floor_06pos", 100000.0f },
+    { 3, "MDL_obj2_07", 1, "DMY_floor_07pos", 100000.0f },   { 3, "MDL_obj2_29", 1, "DMY_floor_29pos", 100000.0f },
+    { 3, "MDL_obj2_30", 1, "DMY_floor_30pos", 100000.0f },   { 3, "MDL_obj2_31", 1, "DMY_floor_31pos", 100000.0f },
+    { 3, "MDL_obj2_32", 1, "DMY_floor_32pos", 100000.0f },   { 2, "MDL_obj_05lod", 1, "DMY_floor_05pos", 100000.0f },
+    { 2, "MDL_obj_02lod", 1, "DMY_floor_02pos", 100000.0f }, { 0, "MDL_sr1tow01", 1, "DMY_floor_05pos", 100000.0f },
 };
 
 STATIC_OBJ_INFO RT_OBJTABLE00[11] = {
-    { 3, "CMP_sr1sim1_00", "ANM_sr1sim1_a", 0, 0, 5500.0f },
-    { 3, "CMP_sr1sim2_00", "ANM_sr1sim2_a", 0, 0, 5500.0f },
-    { 3, "CMP_sr1sim3_00", "ANM_sr1sim3_a", 0, 0, 5500.0f },
-    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_01pos", 5500.0f },
-    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_02pos", 5500.0f },
-    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_03pos", 5500.0f },
-    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_04pos", 5500.0f },
-    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_05pos", 5500.0f },
-    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_06pos", 5500.0f },
-    { 0, 0, "ANM_sr1shi1_a", 2, "DMY_sr1shi01", 7500.0f },
+    { 3, "CMP_sr1sim1_00", "ANM_sr1sim1_a", 0, 0, 5500.0f },    { 3, "CMP_sr1sim2_00", "ANM_sr1sim2_a", 0, 0, 5500.0f },
+    { 3, "CMP_sr1sim3_00", "ANM_sr1sim3_a", 0, 0, 5500.0f },    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_01pos", 5500.0f },
+    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_02pos", 5500.0f }, { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_03pos", 5500.0f },
+    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_04pos", 5500.0f }, { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_05pos", 5500.0f },
+    { 3, 0, "ANM_sr1fla1_a", 2, "DMY_sr1fla1_06pos", 5500.0f }, { 0, 0, "ANM_sr1shi1_a", 2, "DMY_sr1shi01", 7500.0f },
     { 0, 0, "ANM_sr1shi1_a", 2, "DMY_sr1shi02", 7500.0f },
 };
 
@@ -81,12 +60,7 @@ char* watername[4] = { "OBJ_wat00", "OBJ_wat2_00", "OBJ_wat3_00", "OBJ_wat4_00" 
 char* wateranmname[4] = { "ANM_sr1wat1_a", "ANM_sr1wat2_a", "ANM_sr1wat3_a", "ANM_sr1wat4_a" };
 
 LIGHT_INFO town00Light[6] = {
-    { 0, "LGT_sr1lig1" },
-    { 1, "LGT_sr1omn01" },
-    { 1, "LGT_sr1omn02" },
-    { 1, "LGT_sr1omn03" },
-    { 1, "LGT_sr1omn04" },
-    { 1, "LGT_sr1omn05" },
+    { 0, "LGT_sr1lig1" }, { 1, "LGT_sr1omn01" }, { 1, "LGT_sr1omn02" }, { 1, "LGT_sr1omn03" }, { 1, "LGT_sr1omn04" }, { 1, "LGT_sr1omn05" },
 };
 
 // Town map window origin on screen
@@ -312,12 +286,8 @@ void ROOTTOWN01::DrawBG()
 }
 
 ICONPOS RT01ICONPOS[6] = {
-    { 66, 31, 231, 120, -1, -1, -1, -1, 128 },
-    { 53, 73, 231, 96, -1, -1, -1, -1, 128 },
-    { 27, 91, 231, 48, -1, -1, -1, -1, 128 },
-    { 107, 91, 231, 24, -1, -1, -1, -1, 128 },
-    { 26, 164, 231, 72, -1, -1, -1, -1, 128 },
-    { 107, 163, 231, 0, -1, -1, -1, -1, 128 },
+    { 66, 31, 231, 120, -1, -1, -1, -1, 128 }, { 53, 73, 231, 96, -1, -1, -1, -1, 128 },  { 27, 91, 231, 48, -1, -1, -1, -1, 128 },
+    { 107, 91, 231, 24, -1, -1, -1, -1, 128 }, { 26, 164, 231, 72, -1, -1, -1, -1, 128 }, { 107, 163, 231, 0, -1, -1, -1, -1, 128 },
 };
 
 void ROOTTOWN01::DrawObj(float* camPos)
