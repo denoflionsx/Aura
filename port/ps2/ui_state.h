@@ -124,6 +124,26 @@ enum {
     IMOQ_ACT_GATE_TOWN,
     IMOQ_ACT_CHOOSE, /* menu.choose: id the row */
     IMOQ_ACT_BACK,   /* menu.back */
+    IMOQ_ACT_USE_KEY_ITEM, /* the Key Items page's OK on key item id */
+    IMOQ_ACT_OPTION, /* an option (id: IMOQ_OPT_*) set to count, as its Options screen sets it */
+};
+
+/* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
+   (saveData): the controller's camera type (0-3: A-1, A-2, B-1, B-2), vibration (0/1), the picture's
+   position (x -48..48, y -16..16), the volumes (0-32), the output (0 Mono, 1 Stereo), the voices (0
+   English, 1 Japanese), the text window (0/1). */
+enum {
+    IMOQ_OPT_CONTROLLER,
+    IMOQ_OPT_VIBRATION,
+    IMOQ_OPT_SCREEN_X,
+    IMOQ_OPT_SCREEN_Y,
+    IMOQ_OPT_MAIN_VOLUME,
+    IMOQ_OPT_BGM_VOLUME,
+    IMOQ_OPT_SE_VOLUME,
+    IMOQ_OPT_OUTPUT,
+    IMOQ_OPT_VOICE,
+    IMOQ_OPT_TEXT_WINDOW,
+    IMOQ_OPT_COUNT
 };
 typedef struct imoq_ui_action {
     unsigned seq;            /* the host's, to match the result */
@@ -243,6 +263,15 @@ typedef struct imoq_ui_state {
     unsigned opt_disabled;
     char opt_title[24];
     char opt_label[16][40];
+    /* Kite's key items, as the Key Items page lists them (menu.cpp ImportantItemMenu: its pages in
+       order): the item (category 15), its page, how many, whether the page would let him use it now. */
+    short key_item_count;
+    struct {
+        short id, page, count, usable;
+    } key_items[96];
+    /* The options (IMOQ_OPT_*), when a save is loaded (options_valid). */
+    short options_valid;
+    short options[IMOQ_OPT_COUNT];
 } imoq_ui_state;
 
 #ifdef __cplusplus

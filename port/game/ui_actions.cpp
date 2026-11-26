@@ -29,6 +29,8 @@
 #include "source/sndlib.h"
 #include "source/spcchar.h"
 #include "source/useitem.h"
+#include "source/camera.h"
+#include "system/system.h"
 #include "string.h"
 
 #include "../ps2/ui_state.h"
@@ -403,6 +405,92 @@ int PC_UiActConfirm()
     return 0;
 }
 
+// menu.act("use_key_item"): the Key Items page (menu 6, waiting for a choice) on the item's page
+// and row, then its OK, so the page goes on as the player's press makes it (its own checks, its
+// notices and questions).
+const char* key_item_choose(int id)
+{
+    static ccItemList list[291];
+    if (!ccMenu || ccMenu->CheckMenuType() != 6 || ccMenu->proccess != 1) {
+        return "menu not open";
+    }
+    int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
+    for (int p = 0; p < pages; p++) {
+        ccMenu->SetImportantItemList(p, list, 0);
+        for (int i = 0; i < 291 && list[i].category >= 0; i++) {
+            if (list[i].id != id) {
+                continue;
+            }
+            ccMenuList* ml = PC_MenuListOf(6);
+            ml->page = (short)p;
+            ml->select = (short)i;
+            ml->dy = (short)(i >= ml->y ? i - ml->y + 1 : 0); // (the row in view)
+            ccMenu->SetImportantItemList(p, list, 1);
+            PC_PadPress(saveData->assignPADok);
+            return 0;
+        }
+    }
+    return "Kite has none";
+}
+
+// menu.act("option", id, value): as the option's screen sets it (menu.cpp ControllerMenu,
+// VibrationMenu, ScreenMenu, SoundMenu, VoiceMenu, StrwinMenu), its effect at once.
+const char* option_set(int which, int v)
+{
+    switch (which) {
+    case IMOQ_OPT_CONTROLLER:
+        if (v < 0 || v > 3) {
+            return "out of range";
+        }
+        SetCamType(saveData, v);
+        setCameraCtrlType(v);
+        return 0;
+    case IMOQ_OPT_VIBRATION:
+        saveData->vibration = v ? 1 : 0;
+        ccPad::actuaterSw = v ? 1 : 0;
+        if (v) {
+            ccSys->pad[0].SetActuater(1, 160, 200);
+        }
+        return 0;
+    case IMOQ_OPT_SCREEN_X:
+    case IMOQ_OPT_SCREEN_Y: {
+        int lim = which == IMOQ_OPT_SCREEN_X ? 48 : 16;
+        if (v < -lim || v > lim) {
+            return "out of range";
+        }
+        (which == IMOQ_OPT_SCREEN_X ? saveData->screenX : saveData->screenY) = (short)v;
+        ccSys->SetDisplayOffset(saveData->screenX, saveData->screenY);
+        return 0;
+    }
+    case IMOQ_OPT_MAIN_VOLUME:
+    case IMOQ_OPT_BGM_VOLUME:
+    case IMOQ_OPT_SE_VOLUME:
+        if (v < 0 || v > 32) {
+            return "out of range";
+        }
+        (which == IMOQ_OPT_MAIN_VOLUME ? saveData->mainVol : which == IMOQ_OPT_BGM_VOLUME ? saveData->bgmVol : saveData->seVol) = (short)(v * 256 / 32);
+        saveData->SetSoundEnv();
+        return 0;
+    case IMOQ_OPT_OUTPUT:
+        if (v < 0 || v > 1) {
+            return "out of range";
+        }
+        saveData->output = (short)v;
+        saveData->SetSoundEnv();
+        return 0;
+    case IMOQ_OPT_VOICE:
+        if (v < 0 || v > 1) {
+            return "out of range";
+        }
+        saveData->voice = v == 0 ? 1 : 0; // (row 0 English: voice 1)
+        return 0;
+    case IMOQ_OPT_TEXT_WINDOW:
+        saveData->strWinMode = v ? 1 : 0;
+        return 0;
+    }
+    return "no such option";
+}
+
 void PC_UiActions()
 {
     int ids[3];
@@ -420,6 +508,20 @@ void PC_UiActions()
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
+        if (a.kind == IMOQ_ACT_USE_KEY_ITEM || a.kind == IMOQ_ACT_OPTION) {
+            const char* why = !saveData || !game ? "not now"
+                : a.kind == IMOQ_ACT_USE_KEY_ITEM ? key_item_choose(a.id)
+                : !(t >= 12 && t <= 20)           ? "menu not open"
+                                                  : option_set(a.id, a.count);
+            if (why) {
+                fail(&a, why);
+            }
+            else {
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
         if (a.kind == IMOQ_ACT_CHOOSE || a.kind == IMOQ_ACT_BACK) {
             // menu.choose / menu.back: the field menu's cursor and the pad's OK or Cancel, so the
             // menu goes on as the player's press makes it (its own checks, its next screen).

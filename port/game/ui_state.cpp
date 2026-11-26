@@ -311,6 +311,51 @@ bool item_usable(int ca, int id)
     return true;
 }
 
+// The Key Items page's greying (menu.cpp ImportantItemMenuDisp): whether it would let Kite use one now.
+bool key_item_usable(int ca, int id)
+{
+    int useful = ccCheckItemUseful(ca, id);
+    if (!useful) {
+        return false;
+    }
+    if (game->area == 0 && ca != 12 && (ca != 15 || !useful)) {
+        return false;
+    }
+    if (useful == 2) {
+        if (ca == 15 && id == 49) { // (Grunty Flute: a field, outside battle, not the two fields it can't be)
+            if (game->inBattle || game->area != 1 || game->field == 13 || game->field == 67) {
+                return false;
+            }
+        }
+        if (ca == 15 && id >= 273 && id < 281 && game->area != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Kite's key items, page by page as the Key Items page lists them (SetImportantItemList without its
+// cursor; the pages as ImportantItemMenu counts them).
+void fill_key_items(imoq_ui_state* s)
+{
+    static ccItemList list[291];
+    s->key_item_count = 0;
+    if (!ccMenu) {
+        return;
+    }
+    int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
+    for (int p = 0; p < pages; p++) {
+        ccMenu->SetImportantItemList(p, list, 0);
+        for (int i = 0; i < 291 && list[i].category >= 0 && s->key_item_count < 96; i++) {
+            int n = s->key_item_count++;
+            s->key_items[n].id = list[i].id;
+            s->key_items[n].page = (short)p;
+            s->key_items[n].count = list[i].num;
+            s->key_items[n].usable = key_item_usable(list[i].category, list[i].id) ? 1 : 0;
+        }
+    }
+}
+
 // A party character's status page (menu.cpp StatusMenuDisp, ParameterDisp, LevelDisp, BeffDisp):
 // stats as shown (value / 10), added effects, EXP, equipment and skills.
 void fill_party_menu(imoq_ui_char* o, ccChar* c, int id, bool kite)
@@ -746,5 +791,17 @@ void game_ui_state(imoq_ui_state* s)
         }
     }
     s->item_count = items;
+    fill_key_items(s);
+    s->options_valid = 1;
+    s->options[IMOQ_OPT_CONTROLLER] = saveData->camType;
+    s->options[IMOQ_OPT_VIBRATION] = saveData->vibration ? 1 : 0;
+    s->options[IMOQ_OPT_SCREEN_X] = saveData->screenX;
+    s->options[IMOQ_OPT_SCREEN_Y] = saveData->screenY;
+    s->options[IMOQ_OPT_MAIN_VOLUME] = (short)(saveData->mainVol * 32 / 256);
+    s->options[IMOQ_OPT_BGM_VOLUME] = (short)(saveData->bgmVol * 32 / 256);
+    s->options[IMOQ_OPT_SE_VOLUME] = (short)(saveData->seVol * 32 / 256);
+    s->options[IMOQ_OPT_OUTPUT] = saveData->output ? 1 : 0;
+    s->options[IMOQ_OPT_VOICE] = saveData->voice == 1 ? 0 : 1; // (the Voice screen's rows: English first)
+    s->options[IMOQ_OPT_TEXT_WINDOW] = saveData->strWinMode ? 1 : 0;
     PC_UiMapFill(s);
 }

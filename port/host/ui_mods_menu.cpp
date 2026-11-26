@@ -243,10 +243,16 @@ const ActName kActs[] = {
     { "sell", IMOQ_ACT_SELL, "shop" },
     { "gate", IMOQ_ACT_GATE, "gate" },
     { "gate_town", IMOQ_ACT_GATE_TOWN, "gate" },
+    { "use_key_item", IMOQ_ACT_USE_KEY_ITEM, "personal" },
+    { "option", IMOQ_ACT_OPTION, "options" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
 };
+
+// game.options' ids, in IMOQ_OPT_* order.
+const char* const kOptionIds[IMOQ_OPT_COUNT] = { "controller", "vibration", "screen_x", "screen_y", "main_volume", "bgm_volume", "se_volume", "output",
+    "voice", "text_window" };
 
 const char* act_name(int kind)
 {
@@ -338,6 +344,21 @@ const char* precheck(const imoq_ui_action& a)
     const imoq_ui_state& s = g_menu_state;
     const imoq_ui_item* it = kite_item(a.category, a.id);
     switch (a.kind) {
+    case IMOQ_ACT_USE_KEY_ITEM:
+        if (s.menu_type != 6) {
+            return "open the Key Items page";
+        }
+        for (int i = 0; i < s.key_item_count && i < 96; i++) {
+            if (s.key_items[i].id == a.id) {
+                return s.key_items[i].usable ? nullptr : "can't use";
+            }
+        }
+        return "Kite has none";
+    case IMOQ_ACT_OPTION: {
+        static const short kMin[IMOQ_OPT_COUNT] = { 0, 0, -48, -16, 0, 0, 0, 0, 0, 0 };
+        static const short kMax[IMOQ_OPT_COUNT] = { 3, 1, 48, 16, 32, 32, 32, 1, 1, 1 };
+        return a.count < kMin[a.id] || a.count > kMax[a.id] ? "out of range" : nullptr;
+    }
     case IMOQ_ACT_USE_ITEM:
         if (!it) {
             return "none left";
@@ -416,7 +437,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option)", name);
         return "?";
     }
     if (!act->kind) {
@@ -441,6 +462,32 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     case IMOQ_ACT_GATE_TOWN:
         a.id = static_cast<int>(luaL_checkinteger(L, 2));
         break;
+    case IMOQ_ACT_USE_KEY_ITEM:
+        if (lua_istable(L, 2)) { // (game.key_items' entries)
+            lua_getfield(L, 2, "id");
+            a.id = static_cast<int>(luaL_checkinteger(L, -1));
+            lua_pop(L, 1);
+        }
+        else {
+            a.id = static_cast<int>(luaL_checkinteger(L, 2));
+        }
+        a.category = 15;
+        break;
+    case IMOQ_ACT_OPTION: {
+        const char* id = luaL_checkstring(L, 2);
+        a.id = -1;
+        for (int k = 0; k < IMOQ_OPT_COUNT; k++) {
+            if (std::strcmp(id, kOptionIds[k]) == 0) {
+                a.id = k;
+            }
+        }
+        if (a.id < 0) {
+            luaL_error(L, "no option \"%s\" (game.options' ids)", id);
+            return "?";
+        }
+        a.count = lua_isboolean(L, 3) ? (lua_toboolean(L, 3) ? 1 : 0) : static_cast<int>(luaL_checkinteger(L, 3));
+        break;
+    }
     case IMOQ_ACT_GATE: {
         const char* text[3] = { luaL_checkstring(L, 2), luaL_checkstring(L, 3), luaL_checkstring(L, 4) };
         if (!g_menu_have || !gate_words(g_menu_state, text, a.words)) {
@@ -525,7 +572,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;
@@ -770,6 +817,105 @@ void menu_act_test(std::vector<imoq_ui_action>* queued)
 void menu_act_test_result(const imoq_ui_action& a)
 {
     g_test_results.push_back(a);
+}
+
+// game.key_items and game.options (request 33): the Key Items page's list, and each setting the
+// Options menu's screens show, in their order and the game's words.
+void push_key_items_options(lua_State* L, const imoq_ui_state& s)
+{
+    lua_createtable(L, s.key_item_count, 0);
+    for (int i = 0; i < s.key_item_count && i < 96; i++) {
+        imoq_ui_item_info ii;
+        bool info = imoq_ui_item_info_get(15, s.key_items[i].id, &ii) != 0;
+        lua_createtable(L, 0, 7);
+        lua_pushinteger(L, s.key_items[i].id);
+        lua_setfield(L, -2, "id");
+        lua_pushinteger(L, 15);
+        lua_setfield(L, -2, "category");
+        lua_pushstring(L, info ? ii.name : "");
+        lua_setfield(L, -2, "name");
+        lua_createtable(L, 3, 0);
+        for (int l = 0, n = 0; info && l < 3; l++) {
+            if (ii.description[l][0]) {
+                lua_pushstring(L, ii.description[l]);
+                lua_rawseti(L, -2, ++n);
+            }
+        }
+        lua_setfield(L, -2, "description");
+        lua_pushinteger(L, s.key_items[i].count);
+        lua_setfield(L, -2, "count");
+        lua_pushinteger(L, s.key_items[i].page + 1);
+        lua_setfield(L, -2, "page");
+        lua_pushboolean(L, s.key_items[i].usable != 0);
+        lua_setfield(L, -2, "usable");
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "key_items");
+
+    struct Opt {
+        const char* group;
+        const char* label;
+        const char* kind;
+        int min, max;
+        const char* choices[4];
+    };
+    static const Opt kOpts[IMOQ_OPT_COUNT] = {
+        { "Controller", "Controller", "choice", 0, 3, { "A-1", "A-2", "B-1", "B-2" } },
+        { "Vibration", "Vibration", "toggle", 0, 1, {} },
+        { "Screen", "Horizontal position", "range", -48, 48, {} },
+        { "Screen", "Vertical position", "range", -16, 16, {} },
+        { "Sound", "Main Volume", "range", 0, 32, {} },
+        { "Sound", "BGM Volume", "range", 0, 32, {} },
+        { "Sound", "SE Volume", "range", 0, 32, {} },
+        { "Sound", "Output", "choice", 0, 1, { "Mono", "Stereo" } },
+        { "Voice", "Voiceover", "choice", 0, 1, { "English", "Japanese" } },
+        { "Text Window", "Dialog box", "toggle", 0, 1, {} },
+    };
+    if (!s.options_valid) {
+        lua_newtable(L);
+        lua_setfield(L, -2, "options");
+        return;
+    }
+    lua_createtable(L, IMOQ_OPT_COUNT, 0);
+    for (int k = 0; k < IMOQ_OPT_COUNT; k++) {
+        const Opt& o = kOpts[k];
+        lua_createtable(L, 0, 7);
+        lua_pushstring(L, kOptionIds[k]);
+        lua_setfield(L, -2, "id");
+        lua_pushstring(L, o.group);
+        lua_setfield(L, -2, "group");
+        lua_pushstring(L, o.label);
+        lua_setfield(L, -2, "label");
+        lua_pushstring(L, o.kind);
+        lua_setfield(L, -2, "kind");
+        int v = s.options[k];
+        if (std::strcmp(o.kind, "toggle") == 0) {
+            lua_pushboolean(L, v != 0);
+        }
+        else if (std::strcmp(o.kind, "choice") == 0) {
+            lua_pushinteger(L, v + 1); // (an index into choices)
+        }
+        else {
+            lua_pushinteger(L, v);
+        }
+        lua_setfield(L, -2, "value");
+        if (std::strcmp(o.kind, "choice") == 0) {
+            lua_createtable(L, o.max + 1, 0);
+            for (int c = 0; c <= o.max; c++) {
+                lua_pushstring(L, o.choices[c]);
+                lua_rawseti(L, -2, c + 1);
+            }
+            lua_setfield(L, -2, "choices");
+        }
+        else if (std::strcmp(o.kind, "range") == 0) {
+            lua_pushinteger(L, o.min);
+            lua_setfield(L, -2, "min");
+            lua_pushinteger(L, o.max);
+            lua_setfield(L, -2, "max");
+        }
+        lua_rawseti(L, -2, k + 1);
+    }
+    lua_setfield(L, -2, "options");
 }
 
 } // namespace host::ui_mods

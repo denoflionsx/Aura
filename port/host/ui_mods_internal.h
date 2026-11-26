@@ -107,6 +107,7 @@ void open_input(lua_State* L);
 // The game's menus (ui_mods_menu.cpp): the global `menu`; the snapshot it reads (null: none).
 void open_menu(lua_State* L);
 void menu_set_state(const imoq_ui_state* s);
+void push_key_items_options(lua_State* L, const imoq_ui_state& s); // game.key_items, game.options (ui_mods_menu.cpp)
 int l_gate_status(lua_State* L); // game.gate_status (ui_mods_menu.cpp: it resolves words as menu.act("gate") does)
 // Whether the open menu is one a mod that draws replaced (frame(): published to the game).
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);

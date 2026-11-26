@@ -780,6 +780,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, "items");
+        push_key_items_options(L, *s);
         push_shop_gate(L, *s);
 #ifdef IMOQ_UI_HOTBAR
         push_hotbar(L);
@@ -792,6 +793,10 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         lua_setfield(L, -2, "enemies");
         lua_newtable(L);
         lua_setfield(L, -2, "items");
+        lua_newtable(L);
+        lua_setfield(L, -2, "key_items");
+        lua_newtable(L);
+        lua_setfield(L, -2, "options");
     }
     lua_setglobal(L, "game");
 }
