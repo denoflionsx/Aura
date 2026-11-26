@@ -612,6 +612,7 @@ void PC_UiActions()
             fail(&a, gate || shop ? "menu not open" : "not now"); // (it closed since the click; the Personal actions: the menu couldn't open now)
         }
         else {
+            bool no_menu = !gate && !shop && !personal_open(t); // (request 27: run without the menu)
             g_ui_acting = 1;
             g_ui_act_frames = 0;
             switch (a.kind) {
@@ -647,6 +648,19 @@ void PC_UiActions()
                 break;
             }
             g_ui_acting = 0;
+            if (no_menu && ccMenu->CheckMenuType() == -1) {
+                // What the menu's closing would have undone (issue #2, request 27): a use that
+                // froze the field for its notice (the Fortune Wire: ccSleepAllThread, StillOn, the
+                // dimmed background) is let go as CloseMenu lets it go, and Kite is free to move
+                // again (ccUseItemRequest pauses him; gamectrl.cpp frees him when a menu it saw
+                // open closes, and none was).
+                if (ccMenu->still || ccMenu->bgStatus == 1) {
+                    ccMenu->CloseMenu();
+                }
+                if (plw.pw) {
+                    plw.pw->pauseSW = 0;
+                }
+            }
         }
         imoq_ui_action_done(&a);
     }
