@@ -120,6 +120,8 @@ enum {
     IMOQ_ACT_SELL,
     IMOQ_ACT_GATE,
     IMOQ_ACT_GATE_TOWN,
+    IMOQ_ACT_CHOOSE, /* menu.choose: id the row */
+    IMOQ_ACT_BACK,   /* menu.back */
 };
 typedef struct imoq_ui_action {
     unsigned seq;            /* the host's, to match the result */
@@ -210,6 +212,19 @@ typedef struct imoq_ui_state {
     float map_kite_u, map_kite_v, map_kite_pos[2], map_scale_u, map_scale_v, map_facing;
     imoq_ui_map_icon map_icons[IMOQ_UI_MAP_ICONS];
     float map_rooms[15][2];
+    /* An event scene plays (ccEvent::MenuBan, puppetShow: the game's HUD is off). */
+    int cutscene;
+    /* The message window, when the game drew it this frame or the last: 1 a character's message, 2 a
+       notice, 3 a yes/no question (0 none); its rectangle in fractions of the picture. */
+    short dialog_kind;
+    float dialog_box[4];
+    /* The field menu's open list (menu.options): its rows as drawn (the list text the menu made),
+       greyed rows (bit n), the cursor's row, the window's title; count 0 when the open menu isn't a
+       list of choices. */
+    short opt_count, opt_selected;
+    unsigned opt_disabled;
+    char opt_title[24];
+    char opt_label[16][40];
 } imoq_ui_state;
 
 #ifdef __cplusplus

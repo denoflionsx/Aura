@@ -700,6 +700,23 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     set_num(L, "h", h);
     set_num(L, "scale", overlay::ui_scale());
     lua_setfield(L, -2, "screen");
+    // game.mode: ccGame::status by name (mother.cpp's ccSetup*; 4 is the setup of a new game or a
+    // log-in, before The World runs); game.cutscene: an event scene (the game's HUD off).
+    static const char* const kModes[] = { "boot", "demo", "desktop", "title", "entering", "world", "game_over" };
+    int st = s && s->valid ? s->status : 0;
+    set_str(L, "mode", st >= 0 && st <= 6 ? kModes[st] : "boot");
+    set_bool(L, "cutscene", s && s->valid && s->cutscene != 0);
+    if (s && s->valid && s->dialog_kind > 0 && s->dialog_kind <= 3) {
+        // game.dialog: the message window, in the window's pixels (as game.screen).
+        static const char* const kKinds[] = { "", "message", "notice", "choice" };
+        lua_createtable(L, 0, 5);
+        set_str(L, "kind", kKinds[s->dialog_kind]);
+        set_num(L, "x", x + s->dialog_box[0] * w);
+        set_num(L, "y", y + s->dialog_box[1] * h);
+        set_num(L, "w", (s->dialog_box[2] - s->dialog_box[0]) * w);
+        set_num(L, "h", (s->dialog_box[3] - s->dialog_box[1]) * h);
+        lua_setfield(L, -2, "dialog");
+    }
     if (s && s->valid) {
         set_int(L, "frames", s->frames);
         set_int(L, "seq", s->seq);

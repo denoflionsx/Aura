@@ -29,6 +29,9 @@ its menu is in the overlay's menu bar (`` ` ``, UI mods, obsidian).
 | Chat (online) | In place of the overlay's chat: fading lines, a box that takes the keyboard when T opens it. | `chat.replace/log/say/close/just_opened`, `input_text` (enter, focus) |
 | Settings | Size, font, accent colour, health bar style, numbers, every part on or off, map and combat options, putting windows back, what the game shows (HUD parts, keys, menus). | `on("settings")`, `checkbox`, `slider`, `drag`, `combo`, `color_edit`, `radio_button`, `tree_node`, `ui.fonts`, `ui.clear_layout`, `hud.parts`/`hidden`, `input.actions`, `menu.list` |
 
+Everything steps aside outside The World and during event scenes (`game.mode`, `game.cutscene`),
+as the game's own HUD does.
+
 Every window can be moved, and scaled with the mouse wheel, in layout mode (Ctrl+F6, or Layout on
 the data bar): the sizes follow `ui.layout_scale`.
 

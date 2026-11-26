@@ -472,6 +472,12 @@ int PC_MenuParent(int t)
 {
     return t >= 0 && t < 89 ? menuList[t].prev : -1;
 }
+
+// port/game/ui_state.cpp, ui_actions.cpp (menu.options, menu.choose): menu t's list, or null.
+ccMenuList* PC_MenuListOf(int t)
+{
+    return t >= 0 && t < 89 ? &menuList[t] : 0;
+}
 #endif
 
 inline void ccMenuCtrl::BackMenu()

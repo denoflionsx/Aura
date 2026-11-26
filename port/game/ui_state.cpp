@@ -14,16 +14,19 @@
 #include "math.h"
 
 #include "../ps2/ui_state.h"
+#include "pc_input.h"
 #include "source/skilltbl.h"
 #include "source/enemy.h"
 #include "source/boss.h"
 #include "source/calc.h"
+#include "source/dtmenu.h"
 #include "source/menu.h"
 #include "source/useitem.h"
 #include "source/world_man.h"
 #include "source/event.h"
 #include "system/syslayer.h"
 #include "system/system.h"
+#include "system/font.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
@@ -362,6 +365,123 @@ void PC_UiCritical(ccChar* t)
     g_crit = t;
 }
 
+ccMenuList* PC_MenuListOf(int t); // menu.cpp
+
+// message.cpp: the message window drawn this frame (game.dialog).
+namespace {
+int g_dialog_kind, g_dialog_when;
+float g_dialog_box[4];
+// font.cpp: the field menu's list text, the last made, and the menu it was made in (menu.options).
+char g_menu_text[16 * 40];
+int g_menu_text_menu = -1;
+} // namespace
+
+void PC_UiDialogShown(int type, int choice, const float* box)
+{
+    g_dialog_kind = choice ? 3 : type == 6 ? 2 : 1;
+    g_dialog_when = g_swap_count + 1;
+    memcpy(g_dialog_box, box, sizeof g_dialog_box);
+}
+
+void PC_KanjiExtracted(ccKanji* k, const char* str)
+{
+    if (!ccMenu || k != ccMenu->menuKanji || !str) {
+        return;
+    }
+    strncpy(g_menu_text, str, sizeof g_menu_text - 1);
+    g_menu_text[sizeof g_menu_text - 1] = 0;
+    g_menu_text_menu = ccMenu->menu;
+}
+
+namespace {
+
+// Row `row` of a list text (16 columns a row, as ccKanjiStrcat pads them: a colour code takes none,
+// a special or Japanese character one), in printable ASCII, the padding off.
+void list_row(const char* text, int row, char* out, int size)
+{
+    const char* p = text;
+    for (int r = 0; r < row && *p; r++) {
+        for (int col = 0; col < 16 && *p;) {
+            if (p[0] == '#' && p[1]) {
+                p += 2;
+            }
+            else if ((unsigned char)p[0] < 0x80 && p[0] != '%') {
+                p++, col++;
+            }
+            else {
+                p += p[1] ? 2 : 1, col++;
+            }
+        }
+    }
+    int n = 0;
+    for (int col = 0; col < 16 && *p && n < size - 1;) {
+        if (p[0] == '#' && p[1]) {
+            p += 2;
+        }
+        else if ((unsigned char)p[0] >= 0x20 && (unsigned char)p[0] < 0x7f && p[0] != '%') {
+            out[n++] = *p++, col++;
+        }
+        else {
+            out[n++] = '?';
+            p += p[1] ? 2 : 1, col++;
+        }
+    }
+    while (n > 0 && out[n - 1] == ' ') {
+        n--;
+    }
+    out[n] = 0;
+}
+
+// Whether menu t (open now) is a list of choices with its text (menu.options): the list kinds
+// menu.cpp draws as rows with a cursor (6, 7, 8: its pages and the characters' menus; 11: a
+// question). Its rows shown (n), the first one's index in the list, the greyed ones (bit n).
+bool options_shape(int t, int* n, int* first, unsigned* disabled)
+{
+    if (!ccMenu || t < 0 || t >= 88 || t != ccMenu->menu || g_menu_text_menu != t) {
+        return false;
+    }
+    ccMenuList* ml = PC_MenuListOf(t);
+    if (ml->disp != 6 && ml->disp != 7 && ml->disp != 8 && ml->disp != 11) {
+        return false;
+    }
+    *n = ml->y < 16 ? ml->y : 16;
+    *first = ml->disp != 11 && ml->my > ml->y ? ml->dy : 0; // (a list longer than its window: the rows shown)
+    *disabled = (unsigned)ccMenu->reverseHead & ((1u << *n) - 1);
+    return *n > 0;
+}
+
+void fill_options(imoq_ui_state* s, int t)
+{
+    int n, first;
+    unsigned disabled;
+    s->opt_count = 0;
+    if (!options_shape(t, &n, &first, &disabled)) {
+        return;
+    }
+    ccMenuList* ml = PC_MenuListOf(t);
+    for (int i = 0; i < n; i++) {
+        list_row(g_menu_text, i, s->opt_label[i], sizeof s->opt_label[i]);
+    }
+    s->opt_count = (short)n;
+    s->opt_selected = (short)(ml->select - first);
+    s->opt_disabled = disabled;
+    copy_name(s->opt_title, ml->element && ml->element->strT ? ml->element->strT : "");
+    s->opt_title[sizeof s->opt_title - 1] = 0;
+}
+
+} // namespace
+
+// The row the mod picks (menu.choose) as a menu row index (menu.cpp's select), or -1 when it can't be.
+int PC_UiOptionRow(int t, int i)
+{
+    int n, first;
+    unsigned disabled;
+    if (!options_shape(t, &n, &first, &disabled) || i < 0 || i >= n || (disabled >> i & 1u)) {
+        return -1;
+    }
+    return first + i;
+}
+
 // skill.cpp: a healing skill (or an item that works as one) is about to heal target. Its affect
 // carries only the amount (EntryAffect(creator, 7, recovery, 0, 0)), so the skill is kept here
 // until the heal's number shows (PC_UiDamage), and named there.
@@ -466,6 +586,16 @@ void game_ui_state(imoq_ui_state* s)
             }
             s->menu_root = (short)r;
         }
+    }
+    s->opt_count = 0;
+    if (ccMenu && s->menu_type >= 0) {
+        fill_options(s, s->menu_type);
+    }
+    s->cutscene = eventMng && eventMng->puppetShow ? 1 : 0;
+    s->dialog_kind = 0;
+    if (g_dialog_when && g_swap_count + 1 - g_dialog_when <= 2) {
+        s->dialog_kind = (short)g_dialog_kind;
+        memcpy(s->dialog_box, g_dialog_box, sizeof s->dialog_box);
     }
     s->shop_count = s->gate_word_count = s->gate_record_count = s->gate_event_count = 0;
     if (s->menu_root == 24 || s->menu_type == 24) { // a shop (the vendor menu and its pages)

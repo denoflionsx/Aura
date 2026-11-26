@@ -446,6 +446,9 @@ snapshots while some UI mod draws.
 | `game.frames` | The game's frame count (buffer swaps). |
 | `game.seq` | Counts snapshots. |
 | `game.paused` | |
+| `game.mode` | What the game is doing, from its status: `"world"` (playing in The World), `"desktop"`, `"title"`, `"demo"` (the opening and logos), `"entering"` (the setup of a new game or a log-in, before The World runs), `"game_over"`, `"boot"` (starting, or between two of those). Always there. A HUD shows in `"world"`. |
+| `game.cutscene` | An event scene plays: the game has turned its own HUD off for it (the story's scenes, a field's or dungeon's arrival scene). Talking to someone, a menu or a notice isn't one. |
+| `game.dialog` | The game's message window while it's up, or nil: `{ kind, x, y, w, h }`, its rectangle in window pixels (as `game.screen`). `kind`: `"message"` (what someone says; a menu's help line too, which uses the same window), `"notice"` ("Data loaded.", a trap removed), `"choice"` (a yes/no question in it). Menus are `menu.current()`. |
 | `game.battle.active` | In battle. |
 | `game.place` | `kind` (`"town"`, `"field"`, `"dungeon"`, `"none"`), `area`, `server`, `town`, `field`, `dungeon`, `floor`, `block`, `level`. |
 | `game.player` | Kite: the same table as `game.party[1]`, with `infection` (his infection from Data Drain, 0 to `infection_max`, 100) and `infection_level`: `"safe"`, `"warning"` from 60, `"danger"` from 80, where the game's drain panel warns. |
@@ -525,6 +528,10 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 | `menu.release(id)` | Gives it back. |
 | `menu.close()` → `bool` | Closes the game's open menu, as Cancel does. Only on the player's click, as `input.press`. |
 | `menu.act(action, ...)` → `ok [, reason]` | Does what the game's open menu does when the player confirms (below). |
+| `menu.can(action, ...)` → `ok [, reason]` | Whether `menu.act` with the same arguments would be taken now: the same checks and reasons, without the click and without acting. `menu.can(action)` alone: whether the action is available in the open menu at all (`menu.can("gate")` at the gate). The game checks again when one runs. |
+| `menu.options()` → `{ title, items, selected }` or nil | The choices the open menu shows now, as the game draws them: its pages (the Personal menu's Skills, Items, ..., Party), a page's own (Party's Add, Remove, Disband), a character's or a merchant's menu (Talk, Buy, Sell), the gate's first page, a yes/no question. `items` is `{ { label, enabled }, ... }` in the game's order and words, `enabled` false where the game greys it; `selected` the game's cursor (1-based). nil when the open menu isn't a list of choices (an item list, a status page, a keyword column). |
+| `menu.choose(i)` → `ok [, reason]` | Picks choice `i` of `menu.options()` as moving the cursor there and pressing OK would: the menu goes on through its own steps (a page opens, a question comes), and `menu.current()` and `menu.options()` show where it went. Only on the player's click, one a click; the game's result comes as `on("menu_act")` with action `"choose"`. Reasons: `"menu not open"`, `"can't choose that"` (no such row, or greyed), `"no click"`. |
+| `menu.back()` → `ok [, reason]` | As Cancel: back one level, or closes the menu at the top. As `menu.choose` for the click and the result (`"back"`). |
 
 ### `menu.act`
 
@@ -552,7 +559,8 @@ equipment slot's `item`, or `game.item_info(...)`'s result. Key items aren't sol
 this way (their own menu has its own uses).
 
 `"unequip"` (the game has none) and `"party_leave"` (a menu of several questions in the game)
-always return `false, "not available"`. An unknown action is an error.
+always return `false, "not available"`: the party's management is `menu.choose` through Party's own
+pages (Add, Remove, Disband), as is everything else a menu offers that `menu.act` doesn't name. An unknown action is an error.
 
 A mod that replaces the gate's menu (`menu.replace("gate")`) draws all of it itself: Random (three
 words of `game.gate.words` the mod picks), New Keyword, Word List (`events`), Warp History

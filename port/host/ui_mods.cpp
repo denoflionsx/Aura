@@ -1808,6 +1808,10 @@ end)
                                              "      if clicks == 8 then log('gate event', menu.act('gate', 'Lonely', 'Silent', 'Field')) end\n"
                                              "      if clicks == 9 then log('town no', menu.act('gate_town', 2)) end\n"
                                              "      if clicks == 10 then log('town', menu.act('gate_town', 1), #game.gate.towns, game.gate.towns[1].name) end\n"
+                                             "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
+                                             " menu.choose(2)) log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
+                                             "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
+                                             "      if clicks == 13 then log('back', menu.back()) end\n"
                                              "    end\n"
                                              "  end\n"
                                              "  ui.end_window()\n"
@@ -1883,6 +1887,29 @@ end)
         click();
         check(logged("acts: town\ttrue\t1\tTheta") && queued.size() == 5 && queued[4].kind == IMOQ_ACT_GATE_TOWN && queued[4].id == 1,
             "menu.act(\"gate_town\"): another server's root town; game.gate.towns");
+        // menu.options, menu.choose, menu.back, menu.can; game.mode, game.cutscene, game.dialog.
+        ast.opt_count = 3;
+        ast.opt_selected = 0;
+        ast.opt_disabled = 2;
+        std::snprintf(ast.opt_title, sizeof ast.opt_title, "PARTY");
+        std::snprintf(ast.opt_label[0], sizeof ast.opt_label[0], "Add");
+        std::snprintf(ast.opt_label[1], sizeof ast.opt_label[1], "Remove");
+        std::snprintf(ast.opt_label[2], sizeof ast.opt_label[2], "Disband");
+        ast.status = 5;
+        ast.cutscene = 1;
+        ast.dialog_kind = 3;
+        ast.dialog_box[0] = 0.1f, ast.dialog_box[1] = 0.7f, ast.dialog_box[2] = 0.9f, ast.dialog_box[3] = 0.9f;
+        click();
+        check(logged("acts: options\tPARTY\t3\tAdd\tfalse\t1\tfalse\tcan't choose that") && queued.size() == 5,
+            "menu.options: the open list's choices; menu.choose refuses a greyed one");
+        check(logged("acts: can\tfalse\tmenu not open") && logged("acts: can gate\ttrue"), "menu.can: menu.act's checks without acting; an action alone");
+        check(logged("acts: mode\tworld\ttrue\tchoice\ttrue"), "game.mode, game.cutscene, game.dialog");
+        click();
+        check(logged("acts: choose\ttrue") && logged("acts: again\tfalse\tno click") && queued.size() == 6 && queued[5].kind == IMOQ_ACT_CHOOSE
+                  && queued[5].id == 2,
+            "menu.choose: queued by row, one a click");
+        click();
+        check(logged("acts: back\ttrue") && queued.size() == 7 && queued[6].kind == IMOQ_ACT_BACK, "menu.back: queued as Cancel");
         menu_act_test(nullptr);
         g_test_state = nullptr;
         io.AddMousePosEvent(-1, -1);

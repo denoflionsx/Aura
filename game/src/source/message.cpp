@@ -13,6 +13,13 @@
 
 ccMessage* ccMsg;
 
+#ifdef PC_PORT
+#include "pc_input.h"
+// port/game/ui_state.cpp: the message window drawn this frame, its kind (type 5 a character's
+// message, 6 a notice; a yes/no question) and where (fractions of the picture), for game.dialog.
+void PC_UiDialogShown(int type, int choice, const float* box);
+#endif
+
 // FAKEMATCH
 static double DroppedDouble(double a, double b)
 {
@@ -148,6 +155,9 @@ void ccMessage::Disp()
     }
 
     if (wf) {
+#ifdef PC_PORT
+        PC_HitBoxBegin();
+#endif
         window->SetType(1);
         window->SetAlpha(windowAlpha);
         if (type == 5) {
@@ -164,6 +174,14 @@ void ccMessage::Disp()
             window->SetPos(x, y - 32.0f - ln * 20);
             window->DispSquare(0x1D, ln, 0);
         }
+#ifdef PC_PORT
+        {
+            float box[4];
+            if (PC_HitBoxEnd(box)) {
+                PC_UiDialogShown(type, cursol == 4, box);
+            }
+        }
+#endif
     }
 
     if (kf) {

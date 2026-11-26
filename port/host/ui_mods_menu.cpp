@@ -249,6 +249,9 @@ const ActName kActs[] = {
 
 const char* act_name(int kind)
 {
+    if (kind == IMOQ_ACT_CHOOSE || kind == IMOQ_ACT_BACK) {
+        return kind == IMOQ_ACT_CHOOSE ? "choose" : "back"; // (menu.choose, menu.back)
+    }
     for (const ActName& a : kActs) {
         if (a.kind == kind) {
             return a.name;
@@ -400,31 +403,24 @@ int act_result(lua_State* L, bool ok, const char* why)
     return 2;
 }
 
-// menu.act(name, ...) --> ok [, reason]: what the game's open menu does when the player confirms,
-// run by the game the next frame with its own checks (port/game/ui_actions.cpp). Only on the
-// player's click (one action a click), only while the menu that does it is open (the Personal
-// menu; buy and sell: a shop). ok is the runtime's own checks; the game's result comes as
-// on("menu_act", { action, ok, reason }).
-//   menu.act("use_item", item [, target])        menu.act("use_skill", skill_id [, target])
-//   menu.act("equip", character, item)           menu.act("discard", item [, count])
-//   menu.act("buy", item [, count])              menu.act("sell", item [, count])
-//   menu.act("gate", word1, word2, word3)        menu.act("gate_town", server)  (the Chaos Gate's first page)
-int l_act(lua_State* L)
+// The checks menu.act and menu.can share: the action's arguments read (a Lua error for bad ones),
+// then what the runtime can tell before the game is asked. A reason, or null.
+const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
 {
     const char* name = luaL_checkstring(L, 1);
-    const ActName* act = nullptr;
-    for (const ActName& a : kActs) {
-        if (std::strcmp(a.name, name) == 0) {
-            act = &a;
+    act = nullptr;
+    for (const ActName& k : kActs) {
+        if (std::strcmp(k.name, name) == 0) {
+            act = &k;
         }
     }
     if (!act) {
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town)", name);
+        return "?";
     }
     if (!act->kind) {
-        return act_result(L, false, "not available");
+        return "not available";
     }
-    imoq_ui_action a;
     std::memset(&a, 0, sizeof a);
     a.kind = act->kind;
     a.count = 1;
@@ -456,28 +452,147 @@ int l_act(lua_State* L)
         a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), -1, 99));
         break;
     }
-    Mod& m = mod_of(L);
     bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
         && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), act->menu) == 0;
     if (!open) {
-        return act_result(L, false, "menu not open");
+        return "menu not open";
     }
-    if (!may_act_menu(m)) {
-        return act_result(L, false, "no click");
-    }
-    if (const char* why = precheck(a)) {
-        return act_result(L, false, why);
-    }
+    return precheck(a);
+}
+
+// Queues a, for the mod that asked; the reason when it can't be.
+const char* act_queue(Mod& m, imoq_ui_action& a, const char* name)
+{
     a.seq = ++g_act_seq;
     bool queued = g_test_acts ? (g_test_acts->push_back(a), true) : ps2::menu_act_queue(a);
     if (!queued) {
-        return act_result(L, false, "busy");
+        return "busy";
     }
     if (g_pending.size() >= 32) {
         g_pending.erase(g_pending.begin()); // (results the game never gave)
     }
     g_pending.push_back({ a.seq, m.name, name });
-    return act_result(L, true, nullptr);
+    return nullptr;
+}
+
+// menu.act(name, ...) --> ok [, reason]: what the game's open menu does when the player confirms,
+// run by the game the next frame with its own checks (port/game/ui_actions.cpp). Only on the
+// player's click (one action a click), only while the menu that does it is open (the Personal
+// menu; buy and sell: a shop). ok is the runtime's own checks; the game's result comes as
+// on("menu_act", { action, ok, reason }).
+//   menu.act("use_item", item [, target])        menu.act("use_skill", skill_id [, target])
+//   menu.act("equip", character, item)           menu.act("discard", item [, count])
+//   menu.act("buy", item [, count])              menu.act("sell", item [, count])
+//   menu.act("gate", word1, word2, word3)        menu.act("gate_town", server)  (the Chaos Gate's first page)
+int l_act(lua_State* L)
+{
+    imoq_ui_action a;
+    const ActName* act = nullptr;
+    const char* why = act_prepare(L, a, act);
+    if (why && std::strcmp(why, "menu not open") != 0 && std::strcmp(why, "not available") != 0) {
+        // (the click is checked before the snapshot's reasons, as before)
+        if (!may_act_menu(mod_of(L))) {
+            return act_result(L, false, "no click");
+        }
+        return act_result(L, false, why);
+    }
+    if (why) {
+        return act_result(L, false, why);
+    }
+    Mod& m = mod_of(L);
+    if (!may_act_menu(m)) {
+        return act_result(L, false, "no click");
+    }
+    why = act_queue(m, a, act->name);
+    return act_result(L, why == nullptr, why);
+}
+
+// menu.can(name, ...) --> ok [, reason]: whether menu.act(name, ...) would be taken now (the same
+// arguments and checks, without the click and without acting); menu.can(name) alone: whether the
+// action is available in the open menu at all. The game still checks again when it runs one.
+int l_can(lua_State* L)
+{
+    if (lua_gettop(L) == 1) { // (the action alone: available in the open menu now, whatever its arguments)
+        const char* name = luaL_checkstring(L, 1);
+        for (const ActName& k : kActs) {
+            if (std::strcmp(k.name, name) == 0) {
+                if (!k.kind) {
+                    return act_result(L, false, "not available");
+                }
+                bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
+                    && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), k.menu) == 0;
+                return act_result(L, open, open ? nullptr : "menu not open");
+            }
+        }
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town)", name);
+    }
+    imoq_ui_action a;
+    const ActName* act = nullptr;
+    const char* why = act_prepare(L, a, act);
+    return act_result(L, why == nullptr, why);
+}
+
+// menu.options() --> { title, items = { { label, enabled }, ... }, selected } or nil: the choices
+// the game's open menu shows now (its pages, a character's or a shop's menu, a question), in its
+// order and words; nil when it isn't a list of choices (an item list, a status page).
+int l_options(lua_State* L)
+{
+    const imoq_ui_state& s = g_menu_state;
+    if (!g_menu_have || !s.valid || s.menu_type < 0 || s.opt_count <= 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 3);
+    lua_pushstring(L, s.opt_title);
+    lua_setfield(L, -2, "title");
+    lua_createtable(L, s.opt_count, 0);
+    for (int i = 0; i < s.opt_count && i < 16; i++) {
+        lua_createtable(L, 0, 2);
+        lua_pushstring(L, s.opt_label[i]);
+        lua_setfield(L, -2, "label");
+        lua_pushboolean(L, !(s.opt_disabled >> i & 1u));
+        lua_setfield(L, -2, "enabled");
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "items");
+    lua_pushinteger(L, s.opt_selected + 1);
+    lua_setfield(L, -2, "selected");
+    return 1;
+}
+
+// menu.choose(i) --> ok [, reason]: picks choice i of menu.options() as the cursor there and OK
+// would, so the menu goes on through its own steps. menu.back() --> ok [, reason]: as Cancel. On
+// the player's click only, one a click; the game's result comes as on("menu_act") ("choose",
+// "back").
+int menu_step(lua_State* L, int kind, int row)
+{
+    Mod& m = mod_of(L);
+    if (!g_menu_have || !g_menu_state.valid || g_menu_state.menu_type < 0) {
+        return act_result(L, false, "menu not open");
+    }
+    if (kind == IMOQ_ACT_CHOOSE
+        && (row < 0 || row >= g_menu_state.opt_count || (g_menu_state.opt_disabled >> row & 1u))) {
+        return act_result(L, false, "can't choose that");
+    }
+    if (!may_act_menu(m)) {
+        return act_result(L, false, "no click");
+    }
+    imoq_ui_action a;
+    std::memset(&a, 0, sizeof a);
+    a.kind = kind;
+    a.id = row;
+    const char* why = act_queue(m, a, kind == IMOQ_ACT_CHOOSE ? "choose" : "back");
+    return act_result(L, why == nullptr, why);
+}
+
+int l_choose(lua_State* L)
+{
+    return menu_step(L, IMOQ_ACT_CHOOSE, static_cast<int>(luaL_checkinteger(L, 1)) - 1);
+}
+
+int l_back(lua_State* L)
+{
+    return menu_step(L, IMOQ_ACT_BACK, 0);
 }
 
 } // namespace
@@ -499,7 +614,8 @@ bool menu_replaced_now(const std::vector<const Mod*>& drawing)
 void open_menu(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
-        { "close", l_close }, { "act", l_act }, { nullptr, nullptr } };
+        { "close", l_close }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
+        { "back", l_back }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "menu");
 }

@@ -326,8 +326,15 @@ static const PcTextTable pcFontTables[] = {
 static PcTextRegistrar pcFontRegistrar("font", pcFontTables, 2);
 #endif
 
+#ifdef PC_PORT
+void PC_KanjiExtracted(ccKanji* k, const char* str); // port/game/ui_state.cpp: the field menu's list text (menu.options)
+#endif
+
 void ccKanji::Extract(char* str)
 {
+#ifdef PC_PORT
+    PC_KanjiExtracted(this, str);
+#endif
     class S {
     public:
         /* 0x00 */ ulong code;

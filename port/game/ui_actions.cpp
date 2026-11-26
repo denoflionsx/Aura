@@ -21,6 +21,8 @@
 #include "source/calc.h"
 #include "source/menu.h"
 #include "source/player.h"
+#include "source/dtmenu.h"
+#include "pc_input.h"
 #include "source/skill.h"
 #include "source/skilltbl.h"
 #include "source/sndlib.h"
@@ -42,6 +44,8 @@ int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 
 int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
 const char* PC_UiOcarinaRefusal(); // ui_state.cpp
+int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
+ccMenuList* PC_MenuListOf(int t); // menu.cpp
 
 namespace {
 
@@ -379,6 +383,26 @@ void PC_UiActions()
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
+        if (a.kind == IMOQ_ACT_CHOOSE || a.kind == IMOQ_ACT_BACK) {
+            // menu.choose / menu.back: the field menu's cursor and the pad's OK or Cancel, so the
+            // menu goes on as the player's press makes it (its own checks, its next screen).
+            int row = a.kind == IMOQ_ACT_CHOOSE && t >= 0 && t < 88 ? PC_UiOptionRow(t, a.id) : -1;
+            if (!saveData || !ccMenu || t < 0 || t >= 88) {
+                fail(&a, "menu not open");
+            }
+            else if (a.kind == IMOQ_ACT_CHOOSE && row < 0) {
+                fail(&a, "can't choose that");
+            }
+            else {
+                if (a.kind == IMOQ_ACT_CHOOSE) {
+                    PC_MenuListOf(t)->select = (short)row;
+                }
+                PC_PadPress(a.kind == IMOQ_ACT_CHOOSE ? saveData->assignPADok : saveData->assignPADcancel);
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
         if (!plw.pw || plw.pw != pcLivePlayer || !plw.pw->base || !saveData || !game) { // (Kite exists: player.h)
             fail(&a, "not now");
         }
