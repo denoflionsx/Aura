@@ -202,10 +202,17 @@ ccDtMenu::ccDtMenu()
     InitMenuList();
 }
 
+#ifdef PC_PORT
+static void PC_DtPortTextFree(ccDtMenu* menu);
+#endif
+
 ccDtMenu::~ccDtMenu()
 {
     int i;
 
+#ifdef PC_PORT
+    PC_DtPortTextFree(this); // (before the layer they draw in)
+#endif
     delete ccMsg;
     delete menuNoiz;
     delete menuMask;
@@ -1706,6 +1713,22 @@ void ccDtMenu::SoundMenuDisp()
 static ccKanji* pc_dt_label[16];
 static ccKanji* pc_dt_value[16];
 static ccDtMenu* pc_dt_made_for; // (the text objects draw in its layer: made again for a new one)
+
+// The menu's going (its layer with it): its rows' text objects go too. A menu made later can
+// land at the same address, so pc_dt_made_for alone can't tell they're stale (issue #3: PC
+// Settings after The World drew through the old layer).
+static void PC_DtPortTextFree(ccDtMenu* menu)
+{
+    if (pc_dt_made_for != menu) {
+        return;
+    }
+    for (int i = 0; i < 16; i++) {
+        delete pc_dt_label[i];
+        delete pc_dt_value[i];
+        pc_dt_label[i] = pc_dt_value[i] = 0;
+    }
+    pc_dt_made_for = 0;
+}
 
 // A text row being typed into (the keyboard: the game's text input, pc_input.h), and what it holds.
 static int pc_dt_editing = -1;
