@@ -19,6 +19,7 @@ namespace host::ui_mods {
 namespace host::overlay { // (debug_overlay.cpp, the online branch's)
 bool chat_open();
 bool chat_just_opened();
+bool chat_request_open();
 void chat_close();
 void chat_replace();
 } // namespace host::overlay
@@ -45,6 +46,21 @@ int l_is_open(lua_State* L)
 int l_just_opened(lua_State* L)
 {
     lua_pushboolean(L, overlay::chat_just_opened());
+    return 1;
+}
+
+// chat.open() -> bool: opens the chat as T does (the game's keyboard blocked, just_opened() true
+// next frame, Esc closes it); only for the player's click, once. False when it can't open now (no
+// session, or the mail or the board is open) or wasn't asked by a click.
+int l_open(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    if (!m.gesture || !online::status().active) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    m.gesture = false; // (one action a click)
+    lua_pushboolean(L, overlay::chat_request_open());
     return 1;
 }
 
@@ -106,7 +122,7 @@ int l_say(lua_State* L)
 
 void open_chat(lua_State* L)
 {
-    static const luaL_Reg fns[] = { { "active", l_active }, { "is_open", l_is_open }, { "just_opened", l_just_opened }, { "close", l_close },
+    static const luaL_Reg fns[] = { { "active", l_active }, { "is_open", l_is_open }, { "just_opened", l_just_opened }, { "open", l_open }, { "close", l_close },
         { "log", l_log }, { "say", l_say }, { "replace", l_replace }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "chat");

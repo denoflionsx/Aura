@@ -597,6 +597,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `chat.active()` | An online session runs. |
 | `chat.is_open()` | The player opened the chat and hasn't closed it. |
 | `chat.just_opened()` | It opened this frame: focus the text box (`input_text`'s `focus`). The key that opened it is dropped. |
+| `chat.open()` → `bool` | Opens it as T does: the game's keyboard is blocked, `just_opened()` is true next frame, Esc closes it. Only for the player's click, once (a chat window's "click to chat" box). False when it can't open now (no session, or the mail or the board is open) or no click asked. |
 | `chat.close()` | Closes it, as Esc. |
 | `chat.log()` | The last lines, oldest first: `{ seq, name, text, self }`. `seq` counts up across the session. |
 | `chat.say(text)` → `bool` | Sends a line as the overlay's Enter does (with the bubble over Kite) and closes the chat. Only for the player's action: Enter in one of the mod's boxes (`entered`) or a click; one line each. Printable ASCII, at most 70 characters: other text is refused, not changed. |
