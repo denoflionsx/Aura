@@ -137,8 +137,8 @@ round-trips the disc's formats. Useful for the port:
 
 ## Integrating upstream
 
-(The main branch's way, which builds IMOQ_Decomp. On `modern` the game is its own tree, `game/`,
-and upstream's fixes are ported to it by hand: docs/building.md, docs/modernization.md.)
+(The retired line's way, which built IMOQ_Decomp. Now the game is its own tree, `game/`, and
+upstream's changes are merged into it: docs/building.md, docs/modernization.md.)
 
 1. Back up local decomp work (`git stash push -u`), fast-forward IMOQ_Decomp, and
    check that the matching build passes on its own.

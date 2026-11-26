@@ -1,7 +1,7 @@
 # The desktop as the launcher
 
-Branch: `modern-desktop`, from `modern-online` (where the launcher, its updater and the packaging
-live), merged back. What fits every build is on `modern`: the taskbar's start button, PC Settings
+Branch: `modern-desktop`, from `online` (then named `modern-online`, where the launcher, its updater and the packaging
+live), merged back. What fits every build is on `main`: the taskbar's start button, PC Settings
 with its Display, Data and Mods pages, Restart now, and the first start's setup screen. The online
 branch adds the pages it alone can have: Game (`imoq.ini`, which only it reads), The World's
 sign-in, Updates, and the launcher's retirement. The shared files are the same on both; the host
@@ -163,10 +163,10 @@ subprocesses (no new libraries; Windows 10+ and Linux have both), and the same "
    launcher is cut down to starting the game, moving its settings (`altimit.ini`: quick-start,
    update-url, update-ca, update-check) into `imoq.ini` once, and a notice that it's going away
    (it closes by itself). Its lobby, pages and updater are gone; `config.rs` and `update.rs` stay,
-   for the server updater (`imoq_server_update`, built from the same crate on `modern-server`). The
+   for the server updater (`imoq_server_update`, built from the same crate on `server`). The
    packages' README starts players on the game itself. `tools/package.py` still ships the launcher
    (`LAUNCHER = True`), because an older launcher's updater only takes a package that has one.
-   **The release after:** `LAUNCHER = False` (or `--no-launcher`). On `modern-server`, keep
+   **The release after:** `LAUNCHER = False` (or `--no-launcher`). On `server`, keep
    building the crate there (`tools/build_launcher.sh`), whatever `LAUNCHER` says: the server
    package's updater comes from it. Later still, `launcher/` can go once the server updater has a
    crate of its own.

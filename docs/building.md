@@ -25,11 +25,12 @@ How changes are tested (unattended runs, scripted input, frame dumps, making new
   game's log says so). SDL keeps what it found, so install them before the first configure, or
   use a fresh build directory.
 
-On this branch (`modern`) the game's source is its own tree, `game/` (`src/source`,
-`src/system`, `include`): generated once from IMOQ_Decomp (10745d3d) with the port's patches
-applied, and edited directly since (docs/modernization.md, milestone 5). The decomp, the
+The game's source is its own tree, `game/` (`src/source`, `src/system`, `include`): generated
+once from IMOQ_Decomp (10745d3d) with the port's patches applied, and edited directly since
+(docs/modernization.md, milestone 5); it has since taken in upstream up to Infection's final
+commit (9d041dd5), formatted with the decomp's `.clang-format`. The decomp, the
 submodule, stays as the reference (`git submodule update --init` to read it); the build
-doesn't use it. Its fixes from `main` are ported to `game/` by hand.
+doesn't use it. Upstream's later changes are merged into `game/`.
 
 ## Presets
 

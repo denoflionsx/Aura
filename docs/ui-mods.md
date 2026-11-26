@@ -9,8 +9,7 @@ unit frames for Kite, his party and his target, cast and skill bars, and a party
 resizable and configured in the mod's own settings window. The game's own panels are hidden where
 the mod replaces them.
 
-Branch: `modern-ui-mods`, from `modern`. It merges back into `modern` when it's ready, then up the
-usual chain.
+Branch: `modern-ui-mods`, from `main` (then named `modern`), merged back and up the usual chain.
 
 ## Principles
 

@@ -1,4 +1,4 @@
-# Modernization (the `modern` branch)
+# Modernization (the `modern` branch, now `main`)
 
 The port runs the decompiled game on a PC by emulating what it expected of a PS2: 32 MB of EE
 RAM below 2 GiB with 32-bit guest pointers, EE threads and interrupts, DMA chains through VIF1,
