@@ -34,4 +34,8 @@ bool timestep_dynamic_enabled();
 // Simulated FPS from IMOQ_SIM_FPS (0.0 when unset — real wall-clock delta is used).
 double timestep_sim_fps();
 
+// Exchanges the current fiber's packed fixed-dt state (bit 0: fiber fixed flag, bits 1..: scope depth).
+// Saved and restored across EE kernel fiber switches and interrupt handlers so state never leaks between fibers.
+int timestep_fiber_exchange(int state);
+
 } // namespace ps2

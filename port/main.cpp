@@ -140,7 +140,7 @@ void usage(const char* exe)
         "  --interp       with --gs-backend gpu: frames the game draws at 30 fps shown at 60, a frame\n"
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --no-dynamic-timestep  disable native dynamic timestep and run classic fixed-rate PS2 stepping ($IMOQ_DYNAMIC_TIMESTEP=0)\n"
-        "  --sim-fps N    simulate a fixed host framerate of N fps for dynamic-timestep testing ($IMOQ_SIM_FPS)\n"
+        "  --sim-fps N    simulate a fixed host framerate of N fps for dynamic-timestep testing (5..4000; $IMOQ_SIM_FPS)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
         "                 --dump-textures writes them, and exit\n"
@@ -1454,9 +1454,34 @@ int main(int argc, char** argv)
             if (rs.fps_cap > 0) cap_hz = std::min(cap_hz, static_cast<double>(rs.fps_cap));
             if (rs.vsync) cap_hz = std::min(cap_hz, static_cast<double>(host::display_hz()));
             next = std::max(next + std::chrono::nanoseconds(static_cast<int64_t>(1e9 / cap_hz)), std::chrono::steady_clock::now());
-            std::this_thread::sleep_until(next - std::chrono::microseconds(1500)); // (the rest is spun: a sleep can overrun)
-            while (std::chrono::steady_clock::now() < next) {
-                std::this_thread::yield();
+            {
+                auto rem = next - std::chrono::steady_clock::now();
+                constexpr auto kSpinMargin = std::chrono::microseconds(250);
+                if (rem > kSpinMargin) {
+#ifdef _WIN32
+                    static HANDLE s_hi_timer = []() -> HANDLE {
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+                        constexpr DWORD CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002;
+#endif
+                        HANDLE h = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+                        return h ? h : CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+                    }();
+                    if (s_hi_timer) {
+                        LARGE_INTEGER due;
+                        due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(rem - kSpinMargin).count() / 100;
+                        if (due.QuadPart < 0 && SetWaitableTimer(s_hi_timer, &due, 0, nullptr, nullptr, FALSE)) {
+                            WaitForSingleObject(s_hi_timer, INFINITE);
+                        }
+                    } else {
+                        std::this_thread::sleep_until(next - kSpinMargin);
+                    }
+#else
+                    std::this_thread::sleep_until(next - kSpinMargin);
+#endif
+                }
+                while (std::chrono::steady_clock::now() < next) {
+                    std::this_thread::yield();
+                }
             }
             continue;
         }

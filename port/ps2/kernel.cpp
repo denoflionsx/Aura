@@ -6,6 +6,7 @@
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/timestep.h"
 
 #include "eekernel.h"
 
@@ -200,9 +201,11 @@ void choose_next()
 void switch_to_scheduler(Lock& lk)
 {
     int depth = ps2::host_alloc_exchange(0);
+    int fixed_dt = ps2::timestep_fiber_exchange(0);
     lk.unlock();
     ps2::fiber_switch(g_sched_fiber);
     lk.lock();
+    ps2::timestep_fiber_exchange(fixed_dt);
     ps2::host_alloc_exchange(depth);
 }
 
@@ -391,6 +394,7 @@ void drain_pending(int vblanks)
     int self = t_self;
     t_self = -1;
     int depth = ps2::host_alloc_exchange(0);
+    int fixed_dt = ps2::timestep_fiber_exchange(0);
     for (;;) {
         int intc[16];
         int dmac[16];
@@ -443,6 +447,7 @@ void drain_pending(int vblanks)
             break; // until the cause is enabled
         }
     }
+    ps2::timestep_fiber_exchange(fixed_dt);
     ps2::host_alloc_exchange(depth);
     t_self = self;
 }
@@ -574,9 +579,11 @@ static void game_thread_main()
         if (id >= 0) {
             t_self = id;
             int depth = host_alloc_exchange(0);
+            int fixed_dt = timestep_fiber_exchange(0);
             lk.unlock();
             fiber_switch(g_threads[id].fiber);
             lk.lock();
+            timestep_fiber_exchange(fixed_dt);
             host_alloc_exchange(depth);
             t_self = -1;
             g_switches++;

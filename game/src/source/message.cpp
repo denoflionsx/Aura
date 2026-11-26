@@ -32,8 +32,8 @@ static inline void CopyMessageString(ccMessage* message, int line, const char* s
     message->msg.str[line] = message->msgStr[line];
 }
 
-// Ticks this call stands for: a fixed fiber already runs once per tick.
-static inline int PcMsgTicks() { return PC_FiberFixedDt() ? 1 : PC_FixedTicks(); }
+// Ticks this call stands for: a fixed fiber or fixed-dt scope already runs once per tick.
+static inline int PcMsgTicks() { return PC_InFixedDtScope() ? 1 : PC_FixedTicks(); }
 
 ccMessage::ccMessage()
 {
@@ -628,8 +628,9 @@ int ccMessage::Check(int chk)
     }
     }
 
+    // Outside the tick loop: non-fixed fibers (menus) check OK on every rendered frame so taps aren't lost.
     if (!waitCnt && !waitCloseCnt) {
-        unsigned int okPush = PC_FiberFixedDt() ? PC_PadFixedPush(0) : ccSys->pad[0].push;
+        unsigned int okPush = PC_InFixedDtScope() ? PC_PadFixedPush(0) : ccSys->pad[0].push;
 #ifdef PC_PORT
         if ((okPush & saveData->assignPADok) || PC_DebugAutoText() || PC_UiActConfirm()) {
 #else
@@ -675,7 +676,7 @@ int ccMessage::Check(int chk)
             case 3:
                 cursol = 4;
                 {
-                    unsigned int rep = ccSys->pad[0].repeat | (PC_FiberFixedDt() ? PC_PadFixedPush(0) : 0);
+                    unsigned int rep = ccSys->pad[0].repeat | (PC_InFixedDtScope() ? PC_PadFixedPush(0) : 0);
                     if (rep & 0x1000) {
                         ccSeOn(0x11);
                         select--;

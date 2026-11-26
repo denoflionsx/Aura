@@ -23,6 +23,7 @@
 #include "source/player.h"
 #include "source/dtmenu.h"
 #include "pc_input.h"
+#include "pc_timestep.h"
 #include "source/skill.h"
 #include "source/skilltbl.h"
 #include "source/sndlib.h"
@@ -385,7 +386,19 @@ int g_ui_acting, g_ui_act_frames;
 
 int PC_UiActConfirm()
 {
-    return g_ui_acting && ++g_ui_act_frames % 30 == 0;
+    if (!g_ui_acting) {
+        return 0;
+    }
+    int ft = PC_InFixedDtScope() ? 1 : PC_FixedTicks();
+    if (ft <= 0) {
+        return 0;
+    }
+    g_ui_act_frames += ft;
+    if (g_ui_act_frames >= 30) {
+        g_ui_act_frames = 0;
+        return 1;
+    }
+    return 0;
 }
 
 void PC_UiActions()

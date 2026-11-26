@@ -7,8 +7,10 @@
 #include "ps2/ps2.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace ps2 {
@@ -16,6 +18,7 @@ namespace ps2 {
 namespace {
 
 TimestepState g_ts;
+std::atomic<uint32_t> g_fixed_tick_count { 0 };
 std::chrono::steady_clock::time_point g_prev_time;
 int g_fixed_dt_depth = 0;
 bool g_fiber_fixed_dt = false;
@@ -91,8 +94,16 @@ double timestep_sim_fps()
     static const double fps = [] {
         const char* e = std::getenv("IMOQ_SIM_FPS");
         if (!e || !*e) return 0.0;
-        double v = std::atof(e);
-        return (v >= 5.0 && v <= 1000.0) ? v : 0.0;
+        constexpr double kMinSimFps = 5.0;
+        constexpr double kMaxSimFps = 1.0 / kMinDtSec;
+        char* end = nullptr;
+        double v = std::strtod(e, &end);
+        if (end == e || *end != '\0' || !(v >= kMinSimFps && v <= kMaxSimFps)) {
+            std::fprintf(stderr, "[timestep] ignoring invalid --sim-fps / IMOQ_SIM_FPS '%s' (expected %.0f..%.0f)\n",
+                e, kMinSimFps, kMaxSimFps);
+            return 0.0;
+        }
+        return v;
     }();
     return fps;
 }
@@ -100,6 +111,15 @@ double timestep_sim_fps()
 bool timestep_dynamic_enabled()
 {
     return !deterministic() && !movie_active() && host::settings::get().dynamic_timestep;
+}
+
+int timestep_fiber_exchange(int state)
+{
+    int prev = (g_fixed_dt_depth << 1) | (g_fiber_fixed_dt ? 1 : 0);
+    g_fiber_fixed_dt = (state & 1) != 0;
+    int depth = state >> 1;
+    g_fixed_dt_depth = depth > 0 ? depth : 0;
+    return prev;
 }
 
 } // namespace ps2
@@ -127,6 +147,7 @@ void PC_TimestepAdvance(int frameRate)
     ps2::g_fixed_dt_depth = 0;
     ps2::g_fiber_fixed_dt = false;
     ps2::timestep_step(ps2::g_ts, dt_sec, frameRate, dyn);
+    ps2::g_fixed_tick_count.store(ps2::g_ts.fixed_tick_count, std::memory_order_relaxed);
 }
 
 int PC_DynamicTimestepActive(void) { return ps2::g_ts.active ? 1 : 0; }
@@ -149,7 +170,7 @@ float PC_TickPhase(void) { return ps2::g_ts.tick_phase; }
 int PC_FixedTicks(void) { return ps2::g_ts.fixed_ticks; }
 int PC_VBlankTicks(void) { return ps2::g_ts.vblank_ticks; }
 unsigned int PC_RenderFrameCount(void) { return ps2::g_ts.render_frame; }
-unsigned int PC_FixedTickCount(void) { return ps2::g_ts.fixed_tick_count; }
+unsigned int PC_FixedTickCount(void) { return ps2::g_fixed_tick_count.load(std::memory_order_relaxed); }
 
 void PC_PadAccumEdge(int port, unsigned int push)
 {

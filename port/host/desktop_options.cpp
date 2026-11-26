@@ -56,7 +56,7 @@ bool same_as(const RenderSettings& a, const RenderSettings& b)
     return a.resolution_mode == b.resolution_mode && a.resolution_percent == b.resolution_percent && a.ps2_scale == b.ps2_scale
         && a.aspect_mode == b.aspect_mode && a.upscale_filter == b.upscale_filter && a.texture_filter == b.texture_filter
         && a.msaa_samples == b.msaa_samples && a.dof_mode == b.dof_mode && a.shadow_mode == b.shadow_mode && a.ps2_anti_flicker == b.ps2_anti_flicker
-        && a.interpolation == b.interpolation;
+        && a.dynamic_timestep == b.dynamic_timestep && a.interpolation == b.interpolation;
 }
 
 const Row kDisplay[] = {
@@ -141,8 +141,20 @@ const Row kDisplay[] = {
         [](RenderSettings& s, int c) { s.dof_mode = static_cast<DofMode>(c); } },
     { "TV softening", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.ps2_anti_flicker ? 1 : 0; },
         [](RenderSettings& s, int c) { s.ps2_anti_flicker = c != 0; } },
+    { "Dynamic timestep", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.dynamic_timestep ? 1 : 0; },
+        [](RenderSettings& s, int c) {
+            s.dynamic_timestep = c != 0;
+            if (s.dynamic_timestep) {
+                s.interpolation = false;
+            }
+        } },
     { "Smooth motion", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.interpolation ? 1 : 0; },
-        [](RenderSettings& s, int c) { s.interpolation = c != 0; } },
+        [](RenderSettings& s, int c) {
+            s.interpolation = c != 0;
+            if (s.interpolation) {
+                s.dynamic_timestep = false;
+            }
+        } },
     { "V-sync", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.vsync ? 1 : 0; }, [](RenderSettings& s, int c) { s.vsync = c != 0; } },
     { "Frame limit", [] { return list({ "None", "30", "60", "120", "144" }); },
         [](const RenderSettings& s) {

@@ -61,18 +61,11 @@ public:
     void Sleep()
     {
         mask |= 0x20;
-#ifdef PC_PORT
-        PC_SetFiberFixedDt(0);
-        // A PcFixedDtScope open across this yield is this fiber's: not the fibers' that run next.
-        int pcDepth = PC_SwapFixedDtDepth(0);
-#endif
         SleepThread();
         mask &= ~0x20;
 #ifdef PC_PORT
-        PC_SwapFixedDtDepth(pcDepth);
-        if (mask & CC_TH_FIXED) {
-            PC_SetFiberFixedDt(1);
-        }
+        // Kernel fiber switches preserve per-fiber fixed-dt state; sync flag in case CC_TH_FIXED changed.
+        PC_SetFiberFixedDt((mask & CC_TH_FIXED) != 0);
 #endif
     }
 
