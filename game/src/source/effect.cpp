@@ -1070,11 +1070,15 @@ static void ccStepTransferRingDynamic(ccEffect* e)
 }
 
 #ifdef PC_PORT
-// UI mods' hud.hide("level_up") (port/include/pc_hud.h): the LEVEL UP text (effLevelUp, effect 2 of
-// the field's table; the scenes' table has its own effect 2) isn't drawn. It still runs its course.
+// UI mods' hud.hide (port/include/pc_hud.h): "level_up", the LEVEL UP text (effLevelUp, effect 2),
+// and "elemental_hit", the Elemental Hit popup (effAttributeCritical, effect 169), of the field's
+// table (the scenes' has its own numbers), aren't drawn. They still run their course.
 static inline bool PcHudHides(ccEffect* e)
 {
-    return e->id == 2 && effc && e >= effc->eff && e < effc->eff + 500 && imoq_hud_hidden(PC_HUD_LEVEL_UP);
+    if (!effc || e < effc->eff || e >= effc->eff + 500) {
+        return false;
+    }
+    return (e->id == 2 && imoq_hud_hidden(PC_HUD_LEVEL_UP)) || (e->id == 169 && imoq_hud_hidden(PC_HUD_ELEMENTAL_HIT));
 }
 #endif
 

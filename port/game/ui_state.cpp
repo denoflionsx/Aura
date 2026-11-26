@@ -101,6 +101,8 @@ short char_id(ccChar* c)
 }
 
 ccChar* g_crit; // the target of the last critical hit (its number is next)
+ccChar* g_elem; // the target of the last Elemental Hit (its number is next), and the element
+int g_elem_kind;
 
 // A word's text (the Chaos Gate's), from its id.
 void word_text(char* dst, int id)
@@ -432,6 +434,14 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
 
 // common.cpp (CalcBattleDamage): a critical hit on t; gamectrl.cpp (ccEntryFlyFontNew): a number
 // shown over ch, while its hit is handled (affectType, affectPerson and the skill still its).
+// particle.cpp (ccParticleAttributeCritical): the game shows the Elemental Hit popup over t, whose
+// element (CheckCharAttribute) the skill's matches; the hit's damage number comes next.
+void PC_UiElementalHit(ccChar* t, int element)
+{
+    g_elem = t;
+    g_elem_kind = element;
+}
+
 void PC_UiCritical(ccChar* t)
 {
     g_crit = t;
@@ -610,6 +620,11 @@ void PC_UiDamage(int col, int num, ccChar* ch)
         char nm[40];
         copy_name(nm, skillTbl[d.skill].name);
         memcpy(d.skill_name, nm, sizeof d.skill_name - 1);
+    }
+    if (col == 2 && ch == g_elem) {
+        d.elemental = 1;
+        d.element = (short)g_elem_kind;
+        g_elem = 0;
     }
     if (col == 2 && ch == g_crit) {
         d.crit = 1;

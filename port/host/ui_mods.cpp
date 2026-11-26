@@ -189,11 +189,11 @@ std::string args_text(lua_State* L)
 }
 
 // on("damage")'s event: { source, target (keys), source_id, target_id, amount, heal, sp, miss,
-// skill, skill_id, crit }.
+// skill, skill_id, crit, elemental, element }.
 int push_damage(lua_State* L, const void* p)
 {
     const imoq_ui_damage& d = *static_cast<const imoq_ui_damage*>(p);
-    lua_createtable(L, 0, 11);
+    lua_createtable(L, 0, 13);
     auto num = [&](const char* k, lua_Integer v) {
         lua_pushinteger(L, v);
         lua_setfield(L, -2, k);
@@ -213,6 +213,12 @@ int push_damage(lua_State* L, const void* p)
     flag("heal", d.color == 20 || d.color == 5);
     flag("sp", d.color == 5 || d.color == 3);
     flag("crit", d.crit != 0);
+    flag("elemental", d.elemental != 0);
+    if (d.elemental && d.element >= 2 && d.element <= 7) {
+        static const char* const kElements[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+        lua_pushstring(L, kElements[d.element - 2]);
+        lua_setfield(L, -2, "element");
+    }
     if (d.skill > 1) {
         num("skill_id", d.skill);
         lua_pushstring(L, d.skill_name);
@@ -329,7 +335,7 @@ void open_api(lua_State* L)
 // ---- the game's HUD parts (milestone 4) ----
 
 // pc_hud.h's parts, by the names mods use.
-const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up" };
+const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up", "elemental_hit" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -1420,6 +1426,8 @@ end)
         dm[0].color = 2;
         dm[0].skill = 0x20;
         dm[0].crit = 1;
+        dm[0].elemental = 1;
+        dm[0].element = 5;
         std::snprintf(dm[0].skill_name, sizeof dm[0].skill_name, "Repth");
         dm[1].target_key = 1234;
         dm[1].amount = 6;
@@ -1428,7 +1436,7 @@ end)
         dm[2].source_key = 1234;
         dm[2].amount = 30;
         dm[2].color = 20;
-        Source dmg { "dmg", { { "ui/d.lua", "on('damage', function(e) log('hit', e.source, e.target, e.target_id, e.amount, e.heal, e.sp, e.crit, e.skill, e.skill_id, e.miss) end)\non('frame', function() end)\n" } } };
+        Source dmg { "dmg", { { "ui/d.lua", "on('damage', function(e) log('hit', e.source, e.target, e.target_id, e.amount, e.heal, e.sp, e.crit, e.skill, e.skill_id, e.miss, e.elemental, e.element) end)\non('frame', function() end)\n" } } };
         sources = { dmg };
         request_reload();
         run_frames(1);
@@ -1436,9 +1444,9 @@ end)
         g_test_damage = dm;
         g_test_damage_n = 3;
         run_frames(1);
-        check(logged("dmg: hit\t1234\t77\t5\t48\tfalse\tfalse\ttrue\tRepth\t32\tfalse") && logged("dmg: hit\tnil\t1234\t0\t6\tfalse\tfalse\tfalse\tnil\tnil\tfalse")
+        check(logged("dmg: hit\t1234\t77\t5\t48\tfalse\tfalse\ttrue\tRepth\t32\tfalse\ttrue\tWood") && logged("dmg: hit\tnil\t1234\t0\t6\tfalse\tfalse\tfalse\tnil\tnil\tfalse\tfalse\tnil")
                 && logged("dmg: hit\t1234\t1234\t0\t30\ttrue\tfalse\tfalse\tnil\tnil\tfalse"),
-            "on(\"damage\"): each number shown, its source (none for poison), target, amount, kind, skill and crit");
+            "on(\"damage\"): each number shown, its source (none for poison), target, amount, kind, skill, crit and elemental hit");
         // Issue #2, section 12: game.gate.
         st.menu_type = 59; // (the Gate's word list)
         st.menu_parent = 28;
@@ -1503,7 +1511,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 8\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 9\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");

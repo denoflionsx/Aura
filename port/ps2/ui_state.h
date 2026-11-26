@@ -98,6 +98,8 @@ typedef struct imoq_ui_damage {
     short color;                     /* the number's: 2 HP damage, 20 heal, 5 SP gain, 3 SP loss */
     short skill;                     /* the skill (skillTbl index; 0 or 1: a normal attack, none) */
     short crit;                      /* a critical hit (common.cpp: CalcBattleDamage) */
+    short elemental;                 /* an Elemental Hit: the game showed its popup for this hit (particle.cpp) */
+    short element;                   /* ... the attack's element, as CheckCharAttribute: 2 Earth .. 7 Darkness; 0 none */
     char skill_name[32];
 } imoq_ui_damage;
 

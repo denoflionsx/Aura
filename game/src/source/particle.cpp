@@ -462,6 +462,9 @@ void ccParticleNoDamage(ccChar* target)
     }
 }
 
+#ifdef PC_PORT
+void PC_UiElementalHit(ccChar* t, int element); // port/game/ui_state.cpp: UI mods' on("damage") elemental
+#endif
 // Critical-hit sparks, tinted by target attribute
 void ccParticleAttributeCritical(ccChar* target)
 {
@@ -472,6 +475,9 @@ void ccParticleAttributeCritical(ccChar* target)
     int col2;
 
 
+#ifdef PC_PORT
+    PC_UiElementalHit(target, target->CheckCharAttribute(1));
+#endif
     switch (col1 = target->CheckCharAttribute(1)) {
     case 2:
 

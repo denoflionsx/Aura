@@ -516,6 +516,7 @@ purpose in the game).
 | `heal`, `sp` | A heal (HP or SP), an SP number. |
 | `skill`, `skill_id` | The skill's name and id, or nil for a normal attack. Heals name theirs too (a healing skill, or an item that works as one); a heal over time or a drain has none. |
 | `crit` | A critical hit. |
+| `elemental`, `element` | An Elemental Hit: the game showed its Elemental Hit popup for this hit (the skill's element is the enemy's own, so it does double damage). `element` is the attack's element in the game's words (`"Earth"`, `"Water"`, `"Fire"`, `"Wood"`, `"Thunder"`, `"Darkness"`), nil when not elemental. |
 
 In an online session it covers the numbers your own game shows. There's no `ev.mods` (who
 buffed the hit) yet: the game doesn't record who applied a buff.
@@ -622,6 +623,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"enemy_bars"` | The HP gauges over the enemies on screen, and Protect Break's under them (the pointers to enemies off the screen stay). |
 | `"hotbar"` | The online branch's hotbar (keys 1-0) above the party panels. Elsewhere there's none, and hiding it does nothing. |
 | `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
+| `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 
 A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame
 handlers, or it has no `frame` handler at all, the game's part comes back. The Mods window lists
