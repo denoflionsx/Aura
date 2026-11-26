@@ -161,6 +161,51 @@ int menu_act_results(imoq_ui_action* out, int max)
 }
 } // namespace ps2
 
+namespace ps2 {
+int g_prev_ask[3];
+bool g_prev_asked = false; // (g_act_mutex)
+imoq_gate_preview g_prev_done[8];
+int g_prev_results = 0; // (g_act_mutex)
+
+void gate_preview_ask(const int ids[3])
+{
+    std::lock_guard<std::mutex> lock(g_act_mutex);
+    std::memcpy(g_prev_ask, ids, sizeof g_prev_ask);
+    g_prev_asked = true;
+}
+
+int gate_preview_results(imoq_gate_preview* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_act_mutex);
+    int n = g_prev_results < max ? g_prev_results : max;
+    std::memcpy(out, g_prev_done, sizeof(imoq_gate_preview) * static_cast<size_t>(n));
+    std::memmove(g_prev_done, g_prev_done + n, sizeof(imoq_gate_preview) * static_cast<size_t>(g_prev_results - n));
+    g_prev_results -= n;
+    return n;
+}
+} // namespace ps2
+
+extern "C" int imoq_gate_preview_take(int ids[3])
+{
+    std::lock_guard<std::mutex> lock(ps2::g_act_mutex);
+    if (!ps2::g_prev_asked) {
+        return 0;
+    }
+    std::memcpy(ids, ps2::g_prev_ask, sizeof ps2::g_prev_ask);
+    ps2::g_prev_asked = false;
+    return 1;
+}
+
+extern "C" void imoq_gate_preview_done(const imoq_gate_preview* p)
+{
+    std::lock_guard<std::mutex> lock(ps2::g_act_mutex);
+    if (ps2::g_prev_results >= 8) {
+        std::memmove(ps2::g_prev_done, ps2::g_prev_done + 1, sizeof(imoq_gate_preview) * 7);
+        ps2::g_prev_results = 7;
+    }
+    ps2::g_prev_done[ps2::g_prev_results++] = *p;
+}
+
 extern "C" int imoq_ui_action_take(imoq_ui_action* out)
 {
     std::lock_guard<std::mutex> lock(ps2::g_act_mutex);

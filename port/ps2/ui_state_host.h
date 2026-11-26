@@ -28,6 +28,11 @@ void menu_close_request();
 bool menu_act_queue(const imoq_ui_action& a);
 int menu_act_results(imoq_ui_action* out, int max);
 
+// game.gate_status: asks the game's menu thread for three words' area (the newest asking replaces
+// one not yet taken), and takes the answers it gave since (oldest first: how many).
+void gate_preview_ask(const int ids[3]);
+int gate_preview_results(imoq_gate_preview* out, int max);
+
 // The HUD parts UI mods hide (port/include/pc_hud.h: a bit each); the game asks imoq_hud_hidden.
 void hud_set_hidden(unsigned mask);
 

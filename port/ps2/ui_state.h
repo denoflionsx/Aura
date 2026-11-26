@@ -133,6 +133,17 @@ typedef struct imoq_ui_action {
     char reason[40];         /* else why not */
 } imoq_ui_action;
 
+/* game.gate_status: what the gate's Warp/Cancel screen shows for three words, worked out by the
+   game's menu thread on the gate's first page (menu.cpp PC_UiGatePreview). */
+typedef struct imoq_gate_preview {
+    int ids[3];
+    int ok;                          /* 0: it couldn't (the gate's first page isn't open) */
+    int level, element, prot, story; /* Battle Level; Element (0 Earth ... 5 Darkness); the hack first; a story area */
+} imoq_gate_preview;
+/* The game's menu thread: the words asked for (1) or none (0); then the answer. */
+int imoq_gate_preview_take(int ids[3]);
+void imoq_gate_preview_done(const imoq_gate_preview* p);
+
 /* The game's menu thread: the next queued action (1) or none (0); then its result. */
 int imoq_ui_action_take(imoq_ui_action* out);
 void imoq_ui_action_done(const imoq_ui_action* a);

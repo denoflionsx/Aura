@@ -1809,7 +1809,8 @@ end)
                                              "      if clicks == 9 then log('town no', menu.act('gate_town', 2)) end\n"
                                              "      if clicks == 10 then log('town', menu.act('gate_town', 1), #game.gate.towns, game.gate.towns[1].name)"
                                              " local st = game.gate_status('Hidden', 'Forbidden', 'Holy Ground')"
-                                             " log('status', st.rows[1].label, st.rows[1].ranks[1], st.rows[1].ranks[2], st.rows[1].ranks[3], st.rows[6].ranks[3], #st.rows, st.rows[1].gems[2], st.rows[1].gems[1]) end\n"
+                                             " log('status', st.rows[1].label, st.rows[1].ranks[1], st.rows[1].ranks[2], st.rows[1].ranks[3], st.rows[6].ranks[3], #st.rows, st.rows[1].gems[2], st.rows[1].gems[1], st.pending) end\n"
+                                             "      if clicks == 11 then local g2 = game.gate_status('Hidden', 'Forbidden', 'Holy Ground') log('area', g2.battle_level, g2.element, g2.protected, g2.pending) end\n"
                                              "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
                                              " menu.choose(2)) log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
                                              "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
@@ -1892,7 +1893,16 @@ end)
         click();
         check(logged("acts: town\ttrue\t1\tTheta") && queued.size() == 5 && queued[4].kind == IMOQ_ACT_GATE_TOWN && queued[4].id == 1,
             "menu.act(\"gate_town\"): another server's root town; game.gate.towns");
-        check(logged("acts: status\tField Type\t2\t1\tfalse\t1\t9\tred\tgreen"), "game.gate_status: the STATUS window's ranks, by priority");
+        check(logged("acts: status\tField Type\t2\t1\tfalse\t1\t9\tred\tgreen\ttrue"), "game.gate_status: the STATUS window's ranks, by priority");
+        { // (the game's answer for those words: game.gate_status's area)
+            imoq_gate_preview p;
+            std::memset(&p, 0, sizeof p);
+            p.ids[0] = 10, p.ids[1] = 20, p.ids[2] = 30;
+            p.ok = 1, p.level = 17, p.element = 1;
+            int asked[3];
+            check(imoq_gate_preview_take(asked) && asked[0] == 10 && asked[2] == 30, "game.gate_status: asks the game for the words' area");
+            imoq_gate_preview_done(&p);
+        }
         // menu.options, menu.choose, menu.back, menu.can; game.mode, game.cutscene, game.dialog.
         ast.opt_count = 3;
         ast.opt_selected = 0;
@@ -1908,6 +1918,7 @@ end)
         click();
         check(logged("acts: options\tPARTY\t3\tAdd\tfalse\t1\tfalse\tcan't choose that") && queued.size() == 5,
             "menu.options: the open list's choices; menu.choose refuses a greyed one");
+        check(logged("acts: area\t17\tWater\tfalse\tnil"), "game.gate_status: the area's Battle Level, Element, protection, once the game answers");
         check(logged("acts: can\tfalse\tmenu not open") && logged("acts: can gate\ttrue"), "menu.can: menu.act's checks without acting; an action alone");
         check(logged("acts: mode\tworld\ttrue\tchoice\ttrue"), "game.mode, game.cutscene, game.dialog");
         click();

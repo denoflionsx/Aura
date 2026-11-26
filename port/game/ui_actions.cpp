@@ -46,6 +46,7 @@ int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
 const char* PC_UiOcarinaRefusal(); // ui_state.cpp
 int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
+int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story); // menu.cpp
 
 namespace {
 
@@ -390,6 +391,14 @@ int PC_UiActConfirm()
 
 void PC_UiActions()
 {
+    int ids[3];
+    if (imoq_gate_preview_take(ids)) { // (game.gate_status: the area three words make)
+        imoq_gate_preview p;
+        memset(&p, 0, sizeof p);
+        memcpy(p.ids, ids, sizeof p.ids);
+        p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story) == 0;
+        imoq_gate_preview_done(&p);
+    }
     imoq_ui_action a;
     while (imoq_ui_action_take(&a)) {
         a.ok = 0;

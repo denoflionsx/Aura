@@ -342,6 +342,22 @@ end
 local function status_grid(w, s)
   local st = game.gate_status(w[1], w[2], w[3])
   if not st then return end
+  -- The Warp/Cancel screen's Battle Level and Element, once the game has worked them out.
+  if st.pending then
+    ui.text_disabled("Battle level ...")
+  else
+    ui.text("Battle level")
+    ui.same_line()
+    ui.text_colored(settings.accent, tostring(st.battle_level))
+    ui.same_line()
+    ui.text("  Element")
+    ui.same_line()
+    ui.text_colored(settings.accent, st.element)
+    if st.protected then
+      ui.same_line()
+      ui.text_colored(O.C.bad, "  Protected: the gate asks its hack questions first")
+    end
+  end
   local dl = ui.draw_list()
   local cell = 12 * s
   if ui.begin_table("##gstatus", 4, { sizing_fixed = true, row_bg = true }) then

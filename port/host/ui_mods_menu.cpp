@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -602,6 +603,13 @@ int l_back(lua_State* L)
 // menu.act("gate") takes them), as menu.cpp GtNewMenuDisp marks it: for each row, each word that
 // affects it gets a rank, 1 for the one that decides it (the highest priority among those that
 // affect it: ccGetGtNewColor), false for one that doesn't. While the gate is open.
+namespace {
+// game.gate_status's areas, worked out by the game per three words (word ids packed), while the gate
+// is open; the one asked for and not answered yet (-1 none).
+std::map<long long, imoq_gate_preview> g_gate_areas;
+long long g_gate_asked = -1;
+} // namespace
+
 int l_gate_status(lua_State* L)
 {
     static const char* const kRows[9] = { "Field Type", "Dungeon", "Weather", "Ground Level", "Structures", "Area Level",
@@ -661,6 +669,42 @@ int l_gate_status(lua_State* L)
         lua_rawseti(L, -2, r + 1);
     }
     lua_setfield(L, -2, "rows");
+    // The Warp/Cancel screen's Battle Level and Element, and whether the warp stops at the hack
+    // questions: the game works them out (port/game/ui_actions.cpp); pending until it has.
+    imoq_gate_preview got[8];
+    for (int n; (n = ps2::gate_preview_results(got, 8)) > 0;) {
+        for (int i = 0; i < n; i++) {
+            long long k = got[i].ids[0] * 1000000ll + got[i].ids[1] * 1000ll + got[i].ids[2];
+            if (got[i].ok) {
+                g_gate_areas[k] = got[i];
+            }
+            if (k == g_gate_asked) {
+                g_gate_asked = -1; // (not done: asked again below)
+            }
+        }
+    }
+    long long key = ids[0] * 1000000ll + ids[1] * 1000ll + ids[2];
+    auto it = g_gate_areas.find(key);
+    if (it != g_gate_areas.end()) {
+        static const char* const kElements[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+        const imoq_gate_preview& p = it->second;
+        lua_pushinteger(L, p.level);
+        lua_setfield(L, -2, "battle_level");
+        lua_pushstring(L, p.element >= 0 && p.element < 6 ? kElements[p.element] : "?");
+        lua_setfield(L, -2, "element");
+        lua_pushboolean(L, p.prot != 0);
+        lua_setfield(L, -2, "protected");
+        lua_pushboolean(L, p.story != 0);
+        lua_setfield(L, -2, "story");
+    }
+    else {
+        if (g_gate_asked != key) {
+            ps2::gate_preview_ask(ids);
+            g_gate_asked = key;
+        }
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "pending");
+    }
     return 1;
 }
 
@@ -689,6 +733,10 @@ void open_menu(lua_State* L)
 
 void menu_set_state(const imoq_ui_state* s)
 {
+    if (!s || !s->valid || s->menu_root != 28) { // (the gate closed: its areas go, the save may change)
+        g_gate_areas.clear();
+        g_gate_asked = -1;
+    }
     g_menu_have = s != nullptr;
     if (s) {
         g_menu_state = *s;

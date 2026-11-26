@@ -20729,6 +20729,53 @@ void ccMenuCtrl::GtRandomMenu()
 // keywords (Word List), or a warp in its history (Warp History). Null when it began, else why not.
 static int g_pcGateWarp[3] = { -1, -1, -1 };
 
+// UI mods' game.gate_status (port/game/ui_actions.cpp): what the gate's Warp/Cancel screen shows for
+// three words (GtNewMenuDisp: Battle Level, Element), and whether the warp would stop at the hack
+// questions (GtNewMenu step 9's check), worked out by generating the area as that screen does, then
+// putting the world manager back as it was (the generation rewrites its seeds, wordparam, area
+// number, field and dungeon types). From the gate's first page only. 0 when done.
+int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story)
+{
+    if (!ccMenu || ccMenu->CheckMenuType() != 28 || !worldman || !worldman->wordparam || !game || !saveData) {
+        return -1;
+    }
+    if (w0 < 0 || w1 < 0 || w2 < 0 || !worldman->GetWordParamPtr(w0) || !worldman->GetWordParamPtr(w1) || !worldman->GetWordParamPtr(w2)) {
+        return -1;
+    }
+    static char keepMan[sizeof(WORLD_MAN)]; // (bytes: no constructor runs for a copy)
+    static char keepParam[sizeof(WORDPARAM)];
+    memcpy(keepMan, worldman, sizeof keepMan);
+    memcpy(keepParam, worldman->wordparam, sizeof keepParam);
+
+    worldman->SimGenerateCode(w0, w1, w2);
+    WORDPARAM* wpm = worldman->wordparam;
+    int attr = worldman->GetFieldAttrb();
+    int ltp;
+    int lv;
+    EVENTAREA_INFO* info = 0;
+    if (worldman->GetEventAreaNumber() == 0) {
+        ltp = wpm->enemyOfs + ((wpm->areaLevel - 1) * 25 + 10);
+        lv = attr;
+    }
+    else {
+        info = worldman->GetEventAreaInfo();
+        ltp = info->enemy != 0xFF ? info->enemy : wpm->enemyOfs + ((wpm->areaLevel - 1) * 25 + 10);
+        if (ltp < 0) {
+            ltp = 0;
+        }
+        lv = 6;
+    }
+    *level = ccAnalyzeEnemyList(game->server, lv, ltp);
+    *element = attr;
+    *story = info != 0;
+    *prot = info && !CheckProtect(saveData, info->code) && info->server == game->GetServer()
+        && (info->protect[1] || info->protect[3] || info->protect[5] || info->protect[7]);
+
+    memcpy(worldman->wordparam, keepParam, sizeof keepParam);
+    memcpy(worldman, keepMan, sizeof keepMan);
+    return 0;
+}
+
 const char* PC_UiGateWarp(int w0, int w1, int w2)
 {
     int w[3] = { w0, w1, w2 };
