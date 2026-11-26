@@ -222,6 +222,23 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
+### After a game over: the desktop and The World again
+
+Bugs that only show the second time round (issue #3: objects of the first visit left pointing at
+freed memory) need the game to go back to the title and come in again. `--quick-start 1 --warp-to
+17:2:2 --debug-auto-text` with `IMOQ_TEST_GAMEOVER=200` gives a game over in the field; the title
+follows (later with movies on: copy `libimoq_mpeg.so` beside the exe, or leave it out to keep the
+frames steady). From the title it's `to_desktop.txt`'s presses again, about 1300 frames after the
+game over, then on the desktop:
+
+- **PC Settings:** `start`, six `down`s, `cross`.
+- **The World:** `up` (the desktop comes back on the Mailer), `cross`, then a few `cross`es for
+  the sign-in (online builds).
+
+Use `IMOQ_INPUT_SWAPS=1` for this route: the game over's length varies in host frames. Run it with a
+UI mod that reads `game.party` every frame (a probe logging Kite's HP): during the log-in it must
+show no party, then Kite's real HP, never a stale or garbage value.
+
 ### IMOQ Studio (studio/)
 
 `cargo test --release` in `studio/`, with `IMOQ_STUDIO_BASE=<an unpacked tree>` (one `--unpack`

@@ -349,7 +349,7 @@ void PC_UiActions()
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
-        if (!plw.pw || !plw.pw->base || !saveData || !game) {
+        if (!plw.pw || plw.pw != pcLivePlayer || !plw.pw->base || !saveData || !game) { // (Kite exists: player.h)
             fail(&a, "not now");
         }
         else if (gate ? !gate_open(t) : shop ? !shop_open(t) : !personal_open(t)) {

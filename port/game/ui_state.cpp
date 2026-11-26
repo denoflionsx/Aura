@@ -8,6 +8,7 @@
 #include "source/gamectrl.h"
 #include "source/mother.h"
 #include "source/party.h"
+#include "source/player.h"
 #include "source/sdmng.h"
 #include "string.h"
 #include "math.h"
@@ -401,9 +402,14 @@ void game_ui_state(imoq_ui_state* s)
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
         s->pad_assign[k] = (unsigned short)assign[k];
     }
+    // Kite only while he exists (player.h, pcLivePlayer): at a log-in after a game over, the
+    // setup puts the freed Kite in memberChar[0] until the new one is made (issue #3).
     ccChar* kite = ccPartyManager.memberChar[0];
+    if (!pcLivePlayer || kite != static_cast<ccChar*>(pcLivePlayer)) {
+        kite = 0;
+    }
     for (int i = 0; i < IMOQ_UI_PARTY; i++) {
-        ccChar* c = ccPartyManager.memberChar[i];
+        ccChar* c = i == 0 ? kite : ccPartyManager.memberChar[i];
         if (!c) {
             continue;
         }

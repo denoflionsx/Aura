@@ -29,6 +29,9 @@
 #include "source/personal.h"
 
 PLWORK plw;
+#ifdef PC_PORT
+ccPlayer* pcLivePlayer;
+#endif
 // Unused; retail's link dropped them
 sceVu0FVECTOR scp;
 sceVu0FVECTOR spp;
@@ -297,11 +300,20 @@ startTown:
             clp = clp->next;
         }
     }
+#ifdef PC_PORT
+    pcLivePlayer = this;
+#endif
 }
 
 ccPlayer::~ccPlayer()
 {
     int n;
+
+#ifdef PC_PORT
+    if (pcLivePlayer == this) {
+        pcLivePlayer = 0;
+    }
+#endif
 
     delete anm;
     delete clump;
