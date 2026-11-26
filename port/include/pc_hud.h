@@ -14,7 +14,8 @@ enum {
     PC_HUD_HOTBAR = 6,       // the online branch's hotbar (port/game/hotbar.cpp; nothing elsewhere)
     PC_HUD_LEVEL_UP = 7,     // the LEVEL UP text over a character who gains a level (effect.cpp, effLevelUp)
     PC_HUD_ELEMENTAL_HIT = 8, // the Elemental Hit popup over an enemy hit on its element (effect.cpp, effAttributeCritical)
-    PC_HUD_PARTS = 9
+    PC_HUD_PICKUP_TOAST = 9, // the online branch's quick pickup toasts (port/host/pickup_toast.cpp; nothing elsewhere)
+    PC_HUD_PARTS = 10
 };
 
 extern "C" int imoq_hud_hidden(int part);

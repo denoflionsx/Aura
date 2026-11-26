@@ -681,6 +681,22 @@ void PC_UiDamage(int col, int num, ccChar* ch)
     imoq_ui_damage_push(&d);
 }
 
+// menu.cpp (GetItemMenu, as the item goes into Kite's; the online branch's quick pickup): UI mods'
+// on("pickup"), and the online branch's toasts.
+void PC_UiPickup(int code, int source)
+{
+    imoq_ui_pickup p;
+    memset(&p, 0, sizeof p);
+    p.category = (short)(code >> 16);
+    p.id = (short)(code & 0xFFFF);
+    p.count = 1;
+    p.source = (short)source;
+    char nm[48];
+    copy_name(nm, ccGetItemName(p.category, p.id));
+    memcpy(p.name, nm, sizeof p.name - 1);
+    imoq_ui_pickup_push(&p);
+}
+
 void game_ui_state(imoq_ui_state* s)
 {
     g_cond_pass++;

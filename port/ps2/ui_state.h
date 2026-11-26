@@ -106,6 +106,15 @@ typedef struct imoq_ui_damage {
 /* The game's thread: one shown (kept only while UI mods draw; at most a few hundred waiting). */
 void imoq_ui_damage_push(const imoq_ui_damage* d);
 
+/* An item Kite picked up (menu.cpp GetItemMenu, as it goes into his items; the online branch's quick
+   pickup too), for on("pickup") and the online branch's pickup toasts. */
+enum { IMOQ_PICKUP_OTHER, IMOQ_PICKUP_FIELD, IMOQ_PICKUP_CHEST, IMOQ_PICKUP_OBJECT };
+typedef struct imoq_ui_pickup {
+    short category, id, count, source; /* source: IMOQ_PICKUP_* (a field's pickup, a chest, a broken object) */
+    char name[40];
+} imoq_ui_pickup;
+void imoq_ui_pickup_push(const imoq_ui_pickup* p);
+
 /* The game: whether a UI mod draws the open menu itself (hide the menu layer), and whether one
    asked to close it (taken: 1 once). */
 int imoq_menu_hidden(void);

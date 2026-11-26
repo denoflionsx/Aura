@@ -135,6 +135,7 @@ mods/my-hud/
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
 | `"chat"` | `fn(line)` | Online branch: each new chat line, `{ seq, name, text, self }`. |
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
+| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online branch's quick pickup too. |
 | `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
@@ -637,6 +638,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"hotbar"` | The online branch's hotbar (keys 1-0) above the party panels. Elsewhere there's none, and hiding it does nothing. |
 | `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
+| `"pickup_toast"` | The online branch's quick pickup toasts (the "obtained" lines that don't stop the game). Elsewhere there are none, and hiding it does nothing. |
 
 A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame
 handlers, or it has no `frame` handler at all, the game's part comes back. The Mods window lists

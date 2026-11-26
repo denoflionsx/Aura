@@ -230,6 +230,25 @@ int push_damage(lua_State* L, const void* p)
     return 1;
 }
 
+// on("pickup")'s event: { name, category, id, count, source ("field", "chest", "object", "other") }.
+int push_pickup(lua_State* L, const void* p)
+{
+    const imoq_ui_pickup& u = *static_cast<const imoq_ui_pickup*>(p);
+    static const char* const kSources[4] = { "other", "field", "chest", "object" };
+    lua_createtable(L, 0, 5);
+    lua_pushstring(L, u.name);
+    lua_setfield(L, -2, "name");
+    lua_pushinteger(L, u.category);
+    lua_setfield(L, -2, "category");
+    lua_pushinteger(L, u.id);
+    lua_setfield(L, -2, "id");
+    lua_pushinteger(L, u.count);
+    lua_setfield(L, -2, "count");
+    lua_pushstring(L, kSources[u.source >= 0 && u.source < 4 ? u.source : 0]);
+    lua_setfield(L, -2, "source");
+    return 1;
+}
+
 // on("menu_act")'s event: { action, ok, reason (when not ok) }.
 int push_menu_act(lua_State* L, const void* p)
 {
@@ -289,8 +308,8 @@ int l_on(lua_State* L)
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
-        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, settings, menu_bar)", ev);
+        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -339,7 +358,7 @@ void open_api(lua_State* L)
 // ---- the game's HUD parts (milestone 4) ----
 
 // pc_hud.h's parts, by the names mods use.
-const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up", "elemental_hit" };
+const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up", "elemental_hit", "pickup_toast" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -879,6 +898,8 @@ void frame()
     std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
     std::vector<MenuActResult> acts = menu_act_new_results(); // (the game's results of menu.act)
     std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
+    static imoq_ui_pickup pickups[64]; // (on("pickup"): what Kite picked up since the last frame)
+    int npick = ps2::ui_state_pickup_take(pickups, 64);
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
         for (const MenuActResult& r : acts) {
@@ -888,6 +909,9 @@ void frame()
         }
         for (int i = 0; i < damages; i++) {
             emit(*m, "damage", push_damage, &dmg[i]);
+        }
+        for (int i = 0; i < npick; i++) {
+            emit(*m, "pickup", push_pickup, &pickups[i]);
         }
         for (const auto& [mod, id] : hotkeys) {
             if (mod == m->name) {
@@ -1548,7 +1572,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 9\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 10\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");

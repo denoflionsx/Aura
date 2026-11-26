@@ -57,6 +57,7 @@ void ui_state_poll()
 namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
 std::deque<imoq_ui_damage> g_damage; // (g_mutex)
+std::deque<imoq_ui_pickup> g_pickup, g_pickup_toast; // (g_mutex)
 } // namespace
 
 int ui_state_damage_take(imoq_ui_damage* out, int max)
@@ -66,6 +67,28 @@ int ui_state_damage_take(imoq_ui_damage* out, int max)
     while (n < max && !g_damage.empty()) {
         out[n++] = g_damage.front();
         g_damage.pop_front();
+    }
+    return n;
+}
+
+int ui_state_pickup_take(imoq_ui_pickup* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int n = 0;
+    while (n < max && !g_pickup.empty()) {
+        out[n++] = g_pickup.front();
+        g_pickup.pop_front();
+    }
+    return n;
+}
+
+int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int n = 0;
+    while (n < max && !g_pickup_toast.empty()) {
+        out[n++] = g_pickup_toast.front();
+        g_pickup_toast.pop_front();
     }
     return n;
 }
@@ -102,6 +125,22 @@ extern "C" void imoq_ui_damage_push(const imoq_ui_damage* d)
     if (ps2::g_damage.size() < 512) {
         ps2::g_damage.push_back(*d);
     }
+}
+
+extern "C" void imoq_ui_pickup_push(const imoq_ui_pickup* p)
+{
+    if (!p) {
+        return;
+    }
+    ps2::HostAllocScope host; // (the game's thread: the queues' memory is the host's)
+    std::lock_guard<std::mutex> lock(ps2::g_mutex);
+    if (ps2::now_ms() - ps2::g_wanted.load(std::memory_order_relaxed) <= 1000 && ps2::g_pickup.size() < 64) {
+        ps2::g_pickup.push_back(*p); // (while UI mods draw)
+    }
+    if (ps2::g_pickup_toast.size() >= 16) {
+        ps2::g_pickup_toast.pop_front();
+    }
+    ps2::g_pickup_toast.push_back(*p);
 }
 
 namespace ps2 {
