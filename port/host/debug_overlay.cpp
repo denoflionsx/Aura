@@ -59,9 +59,9 @@ using Clock = std::chrono::steady_clock;
 
 SDL_Window* g_window = nullptr;
 SDL_Renderer* g_renderer = nullptr;
-#ifdef IMOQ_VULKAN
 void (*g_modal)() = nullptr; // a host screen drawn in the frame (set_modal)
 unsigned g_fonts_gen = 0; // font atlas rebuilds (fonts_generation)
+#ifdef IMOQ_VULKAN
 vk::Renderer* g_vk = nullptr;
 #endif
 
