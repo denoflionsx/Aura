@@ -640,6 +640,24 @@ int l_gate_status(lua_State* L)
             lua_rawseti(L, -2, n + 1);
         }
         lua_setfield(L, -2, "ranks");
+        // gems: the colour of the game's gem for each rank (ccSpriteColorTable 2, 4, 17: red, green, blue).
+        static const char* const kGems[4] = { nullptr, "red", "green", "blue" };
+        lua_getfield(L, -1, "ranks");
+        lua_createtable(L, 3, 0);
+        for (int n = 1; n <= 3; n++) {
+            lua_rawgeti(L, -2, n);
+            int rank = lua_isinteger(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+            lua_pop(L, 1);
+            if (rank >= 1 && rank <= 3) {
+                lua_pushstring(L, kGems[rank]);
+            }
+            else {
+                lua_pushboolean(L, 0);
+            }
+            lua_rawseti(L, -2, n);
+        }
+        lua_setfield(L, -3, "gems");
+        lua_pop(L, 1);
         lua_rawseti(L, -2, r + 1);
     }
     lua_setfield(L, -2, "rows");
