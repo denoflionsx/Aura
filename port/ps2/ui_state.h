@@ -111,6 +111,7 @@ void imoq_ui_damage_push(const imoq_ui_damage* d);
 enum { IMOQ_PICKUP_OTHER, IMOQ_PICKUP_FIELD, IMOQ_PICKUP_CHEST, IMOQ_PICKUP_OBJECT };
 typedef struct imoq_ui_pickup {
     short category, id, count, source; /* source: IMOQ_PICKUP_* (a field's pickup, a chest, a broken object) */
+    short quick;                       /* the online branch's quick pickup: no box was shown (its toast is) */
     char name[40];
 } imoq_ui_pickup;
 void imoq_ui_pickup_push(const imoq_ui_pickup* p);

@@ -18,7 +18,7 @@ bool ui_state_get(imoq_ui_state* out);
 // The damage numbers shown since the last take (imoq_ui_damage_push), oldest first: how many.
 int ui_state_damage_take(imoq_ui_damage* out, int max);
 // The pickups since the last take (imoq_ui_pickup_push), oldest first: for UI mods (while they draw),
-// and for the online branch's toasts (always; the newest 16).
+// and for the online branch's toasts (the quick ones, always; the newest 16).
 int ui_state_pickup_take(imoq_ui_pickup* out, int max);
 int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max);
 

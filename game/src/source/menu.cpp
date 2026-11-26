@@ -525,7 +525,7 @@ void PC_UiEquipShow(int ca, int ln, int id)
     ccDeleteThread(t);
 }
 void PC_UiActions(); // port/game/ui_actions.cpp: UI mods' menu.act, run here
-void PC_UiPickup(int code, int source); // port/game/ui_state.cpp: UI mods' on("pickup")
+void PC_UiPickup(int code, int source, int quick); // port/game/ui_state.cpp: UI mods' on("pickup"); quick: no box shown (a toast instead)
 
 // What a pickup came from, by the menu that opened GetItemMenu (1 a field's, 2 a chest, 3 an
 // object or an idol, 0 anything else: ui_state.h's IMOQ_PICKUP_*).
@@ -14341,7 +14341,7 @@ void ccMenuCtrl::GetItemMenu()
 
         saveData->AddItem(0, itemNum >> 16, itemNum & 0xFFFF, 1);
 #ifdef PC_PORT
-        PC_UiPickup(itemNum, PC_PickupSource(ml->prev)); // (UI mods' on("pickup"))
+        PC_UiPickup(itemNum, PC_PickupSource(ml->prev), 0); // (UI mods' on("pickup"))
 #endif
         ccMsg->Close();
         waitCount = 0;

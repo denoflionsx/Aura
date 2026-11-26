@@ -137,6 +137,9 @@ extern "C" void imoq_ui_pickup_push(const imoq_ui_pickup* p)
     if (ps2::now_ms() - ps2::g_wanted.load(std::memory_order_relaxed) <= 1000 && ps2::g_pickup.size() < 64) {
         ps2::g_pickup.push_back(*p); // (while UI mods draw)
     }
+    if (!p->quick) {
+        return; // (the game showed its own box)
+    }
     if (ps2::g_pickup_toast.size() >= 16) {
         ps2::g_pickup_toast.pop_front();
     }
