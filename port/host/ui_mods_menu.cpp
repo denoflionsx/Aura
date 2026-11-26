@@ -597,6 +597,55 @@ int l_back(lua_State* L)
 
 } // namespace
 
+// game.gate_status(word1, word2, word3) --> { rows = { { label, ranks = { r1, r2, r3 } }, ... } } or
+// nil, reason: the Chaos Gate's STATUS window for three words (texts as game.gate lists them, as
+// menu.act("gate") takes them), as menu.cpp GtNewMenuDisp marks it: for each row, each word that
+// affects it gets a rank, 1 for the one that decides it (the highest priority among those that
+// affect it: ccGetGtNewColor), false for one that doesn't. While the gate is open.
+int l_gate_status(lua_State* L)
+{
+    static const char* const kRows[9] = { "Field Type", "Dungeon", "Weather", "Ground Level", "Structures", "Area Level",
+        "Monsters", "Items", "Magic Portals" };
+    const char* text[3] = { luaL_checkstring(L, 1), luaL_checkstring(L, 2), luaL_checkstring(L, 3) };
+    const imoq_ui_state& s = g_menu_state;
+    bool open = g_menu_have && s.valid && s.menu_type >= 0 && std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0;
+    int ids[3];
+    if (!open || !gate_words(s, text, ids)) {
+        lua_pushnil(L);
+        lua_pushstring(L, open ? "unknown words" : "menu not open");
+        return 2;
+    }
+    lua_createtable(L, 0, 1);
+    lua_createtable(L, 9, 0);
+    for (int r = 0; r < 9; r++) {
+        lua_createtable(L, 0, 2);
+        lua_pushstring(L, kRows[r]);
+        lua_setfield(L, -2, "label");
+        lua_createtable(L, 3, 0);
+        for (int n = 0; n < 3; n++) {
+            bool has = ids[n] >= 0 && ids[n] < 480 && (s.gate_word_marks[ids[n]] >> r & 1u);
+            if (!has) {
+                lua_pushboolean(L, 0);
+            }
+            else {
+                int rank = 1;
+                for (int o = 0; o < 3; o++) {
+                    if (o != n && ids[o] >= 0 && ids[o] < 480 && (s.gate_word_marks[ids[o]] >> r & 1u)
+                        && s.gate_word_pri[ids[n]] < s.gate_word_pri[ids[o]]) {
+                        rank++;
+                    }
+                }
+                lua_pushinteger(L, rank);
+            }
+            lua_rawseti(L, -2, n + 1);
+        }
+        lua_setfield(L, -2, "ranks");
+        lua_rawseti(L, -2, r + 1);
+    }
+    lua_setfield(L, -2, "rows");
+    return 1;
+}
+
 bool menu_replaced_now(const std::vector<const Mod*>& drawing)
 {
     if (!g_menu_have || !g_menu_state.valid || g_menu_state.menu_type < 0) {

@@ -336,13 +336,62 @@ local function warp_town(t)
   if ok then warping = t.name .. " Server" else O.toast("Gate: " .. why, O.C.bad) end
 end
 
--- A clickable keyword line.
+-- The gate's STATUS window for three words (game.gate_status): a row per part of the area, a
+-- square per word that affects it, the one that decides it in the accent colour, as the game's
+-- own gate marks them.
+local function status_grid(w, s)
+  local st = game.gate_status(w[1], w[2], w[3])
+  if not st then return end
+  local dl = ui.draw_list()
+  local cell = 12 * s
+  if ui.begin_table("##gstatus", 4, { sizing_fixed = true, row_bg = true }) then
+    ui.table_next_row()
+    ui.table_next_column()
+    ui.text_disabled("STATUS")
+    for n = 1, 3 do
+      ui.table_next_column()
+      ui.text_disabled(w[n])
+    end
+    for _, row in ipairs(st.rows) do
+      ui.table_next_row()
+      ui.table_next_column()
+      ui.text(row.label)
+      for n = 1, 3 do
+        ui.table_next_column()
+        local x, y = ui.cursor_screen_pos()
+        y = y + 2 * s
+        local r = row.ranks[n]
+        if r then
+          local a = r == 1 and 1 or r == 2 and 0.5 or 0.25
+          dl:rect_filled(x, y, x + cell, y + cell, O.alpha(settings.accent, a))
+          dl:rect(x, y, x + cell, y + cell, 0xff000000)
+        else
+          dl:rect(x, y, x + cell, y + cell, O.C.dim)
+        end
+        ui.dummy(cell, cell + 2 * s)
+        if r and ui.is_item_hovered() then
+          ui.tooltip(r == 1 and (w[n] .. " decides the " .. row.label:lower()) or (w[n] .. " affects it, outweighed"))
+        end
+      end
+    end
+    ui.end_table()
+  end
+  ui.text_disabled("The bright square decides that part of the area; fainter ones are outweighed.")
+end
+
+-- A clickable keyword line (its STATUS in the tooltip).
 local function keyword_line(g, w, color)
   local label = table.concat(w, "  ")
   if color then ui.push_style_color("text", color) end
   if ui.selectable(label .. "##" .. label) then warp(w) end
   if color then ui.pop_style_color() end
-  if ui.is_item_hovered() then ui.tooltip("Warp to " .. (g.server_name or "") .. " " .. table.concat(w, " ")) end
+  if ui.is_item_hovered() then
+    if ui.begin_tooltip() then
+      ui.text("Warp to " .. (g.server_name or "") .. " " .. table.concat(w, " "))
+      status_grid(w, O.s)
+      ui.end_tooltip()
+    end
+  end
 end
 
 -- Three combos, one per column of the words Kite knows; true when every column has some.
@@ -360,11 +409,18 @@ local function word_pickers(g, s)
   return ready
 end
 
+-- Three words at random, one of each column, never a story area's keywords (as the game's own
+-- Random draws again when they name one).
 local function roll(g)
-  rolled = {}
-  for col = 1, 3 do
-    local list = g.words[col] or {}
-    rolled[col] = list[math.random(math.max(1, #list))] or "-"
+  local story = {}
+  for _, e in ipairs(g.events or {}) do story[table.concat(e, "|")] = true end
+  for _ = 1, 30 do
+    rolled = {}
+    for col = 1, 3 do
+      local list = g.words[col] or {}
+      rolled[col] = list[math.random(math.max(1, #list))] or "-"
+    end
+    if not story[table.concat(rolled, "|")] then return end
   end
 end
 
@@ -400,7 +456,7 @@ local function gate_menu()
         if i < #GATE_TABS then ui.same_line() end
       end
       ui.spacing()
-      ui.begin_child("##gpage", 540 * s, 230 * s)
+      ui.begin_child("##gpage", 540 * s, 330 * s)
       if gate_tab == 1 then
         ui.text_disabled("Three words Kite knows, drawn at random.")
         if not rolled then roll(g) end
@@ -411,12 +467,18 @@ local function gate_menu()
         if O.button("##reroll", "Again", 90 * s, 24 * s) then roll(g) end
         ui.same_line()
         if O.button("##rwarp", "Warp", 90 * s, 24 * s, false, "data_place") then warp(rolled) end
+        ui.spacing()
+        status_grid(rolled, s)
       elseif gate_tab == 2 then
         ui.text_disabled("A word from each column.")
         local ready = word_pickers(g, s)
         ui.spacing()
         if O.button("##nwarp", "Warp", 90 * s, 24 * s, false, "data_place") and ready then
           warp({ g.words[1][picked[1]], g.words[2][picked[2]], g.words[3][picked[3]] })
+        end
+        if ready then
+          ui.spacing()
+          status_grid({ g.words[1][picked[1]], g.words[2][picked[2]], g.words[3][picked[3]] }, s)
         end
       elseif gate_tab == 3 then
         if #g.events == 0 then ui.text_disabled("No keywords from the story yet.") end

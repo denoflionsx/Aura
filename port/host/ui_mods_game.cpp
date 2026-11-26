@@ -686,6 +686,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     lua_setfield(L, -2, "item_info");
     lua_pushcfunction(L, l_map_to_picture);
     lua_setfield(L, -2, "map_to_picture");
+    lua_pushcfunction(L, l_gate_status);
+    lua_setfield(L, -2, "gate_status");
     // game.screen: the picture's rectangle in the window's pixels (where ImGui draws), and the UI scale.
     lua_createtable(L, 0, 5);
     float x = 0, y = 0, w = 0, h = 0;

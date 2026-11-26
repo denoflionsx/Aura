@@ -142,6 +142,22 @@ void fill_gate(imoq_ui_state* s)
         s->gate_words[k].column = (short)worldman->GetWordParamPart(id);
         short_text(s->gate_words[k].text, w->word);
     }
+    for (int id = 0; id < 480; id++) { // (the gate's STATUS: menu.cpp GtNewMenuDisp's marks)
+        WORDPARAM* w = worldman->GetWordParamPtr(id);
+        int v[9] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        if (w) {
+            v[0] = w->fieldType, v[1] = w->dungeonSize, v[2] = w->weather, v[3] = w->ground, v[4] = w->object;
+            v[5] = w->areaLevel, v[6] = w->enemyOfs, v[7] = w->itemOfs, v[8] = w->circleOfs;
+        }
+        unsigned short marks = 0;
+        for (int r = 0; r < 9; r++) {
+            if (v[r] != 0xFF) {
+                marks |= (unsigned short)(1u << r);
+            }
+        }
+        s->gate_word_pri[id] = (short)(w ? w->pri : 0);
+        s->gate_word_marks[id] = marks;
+    }
     s->gate_towns = 0;
     if (eventMng->CheckOperate(16, 0)) { // (Other Servers' list: menu.cpp GtTownMenu)
         s->gate_towns = (short)(saveData->townMoveFlag & 31 & ~(game->town >= 0 ? 1 << game->town : 0));

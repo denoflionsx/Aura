@@ -201,6 +201,11 @@ typedef struct imoq_ui_state {
     char gate_events[64][3][24];
     short gate_record_ids[20][3], gate_event_ids[64][3]; /* their words' ids (menu.act "gate") */
     short gate_towns; /* Other Servers' root towns Kite may warp to now (bit n: server n), 0 while the story keeps him */
+    /* Each word's priority and the gate STATUS rows it affects (bit n: Field Type, Dungeon, Weather,
+       Ground Level, Structures, Area Level, Monsters, Items, Magic Portals: its parameter isn't 0xFF),
+       by word id, while the gate is open (game.gate_status). */
+    short gate_word_pri[480];
+    unsigned short gate_word_marks[480];
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];

@@ -1807,7 +1807,9 @@ end)
                                              "      if clicks == 7 then log('gate', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
                                              "      if clicks == 8 then log('gate event', menu.act('gate', 'Lonely', 'Silent', 'Field')) end\n"
                                              "      if clicks == 9 then log('town no', menu.act('gate_town', 2)) end\n"
-                                             "      if clicks == 10 then log('town', menu.act('gate_town', 1), #game.gate.towns, game.gate.towns[1].name) end\n"
+                                             "      if clicks == 10 then log('town', menu.act('gate_town', 1), #game.gate.towns, game.gate.towns[1].name)"
+                                             " local st = game.gate_status('Hidden', 'Forbidden', 'Holy Ground')"
+                                             " log('status', st.rows[1].label, st.rows[1].ranks[1], st.rows[1].ranks[2], st.rows[1].ranks[3], st.rows[6].ranks[3], #st.rows) end\n"
                                              "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
                                              " menu.choose(2)) log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
                                              "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
@@ -1882,11 +1884,15 @@ end)
         check(logged("acts: gate event\ttrue") && queued.size() == 4 && queued[3].words[0] == 101 && queued[3].words[2] == 303,
             "menu.act(\"gate\"): an event's keywords");
         ast.gate_towns = 2; // (Theta's root town)
+        ast.gate_word_pri[10] = 5, ast.gate_word_marks[10] = 1; // (Field Type)
+        ast.gate_word_pri[20] = 9, ast.gate_word_marks[20] = 1;
+        ast.gate_word_pri[30] = 1, ast.gate_word_marks[30] = 1u << 5; // (Area Level)
         click();
         check(logged("acts: town no\tfalse\tcan't go there") && queued.size() == 4, "menu.act(\"gate_town\"): only towns the gate lists");
         click();
         check(logged("acts: town\ttrue\t1\tTheta") && queued.size() == 5 && queued[4].kind == IMOQ_ACT_GATE_TOWN && queued[4].id == 1,
             "menu.act(\"gate_town\"): another server's root town; game.gate.towns");
+        check(logged("acts: status\tField Type\t2\t1\tfalse\t1\t9"), "game.gate_status: the STATUS window's ranks, by priority");
         // menu.options, menu.choose, menu.back, menu.can; game.mode, game.cutscene, game.dialog.
         ast.opt_count = 3;
         ast.opt_selected = 0;
