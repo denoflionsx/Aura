@@ -206,7 +206,7 @@ void ccBoss03BlurParamCB(float* s, float* r, unsigned int* abgr)
 {
     static float blurRad = 0.0f;
 
-    blurRad += 0.10471976f;
+    blurRad += 0.10471976f * PC_DtScale();
     if (blurRad > 3.1415927f) {
         blurRad -= 6.2831855f;
     }
@@ -227,24 +227,25 @@ void ccBossBlur::Main()
         }
 
         if (!m_enabled) {
+            float dt = PC_DtScale();
             scaleEnd = 0;
             rotEnd = 0;
             if (m_endScale < 1.0f) {
-                m_scale += (1.0f - m_endScale) / 30.0f;
+                m_scale += ((1.0f - m_endScale) / 30.0f) * dt;
                 if (m_scale > 1.0f) {
                     m_scale = 1.0f;
                     scaleEnd = 1;
                 }
             }
             else {
-                m_scale -= (m_endScale - 1.0f) / 30.0f;
+                m_scale -= ((m_endScale - 1.0f) / 30.0f) * dt;
                 if (m_scale < 1.0f) {
                     m_scale = 1.0f;
                     scaleEnd = 1;
                 }
             }
 
-            m_rot += -m_endRot / 30.0f;
+            m_rot += (-m_endRot / 30.0f) * dt;
             if (m_endRot < 0.0f && m_rot > 0.0f) {
                 m_rot = 0.0f;
                 rotEnd = 1;
@@ -352,6 +353,11 @@ void ccBossEffManager::Draw()
         eff = tbl[i];
         if (eff) {
             if (!eff->m_bEnabled) {
+                // Bosses poll m_bEnabled on ticks through a kept pointer: a finished effect stays until a tick frame has passed.
+                if (PC_DynamicTimestepActive() && !eff->pcReapTick) {
+                    eff->pcReapTick = PC_IsFixedTick();
+                    continue;
+                }
                 delete eff;
                 tbl[i] = 0;
             }
@@ -744,12 +750,14 @@ void ccEffSamonRing::Draw()
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Scale);
     }
     else {
-        Scale[0] += Spoint[0];
-        Scale[1] += Spoint[1];
-        Scale[2] += Spoint[2];
+        float dt = PC_DtScale();
+
+        Scale[0] += Spoint[0] * dt;
+        Scale[1] += Spoint[1] * dt;
+        Scale[2] += Spoint[2] * dt;
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Scale);
         EffCmp->SetTransparency(Transparency);
-        Transparency -= Tpoint;
+        Transparency -= Tpoint * dt;
     }
 
     if (Transparency < 0.0f) {
@@ -1251,14 +1259,15 @@ void ccBossEffExplode::Draw()
     int aws;
     sceVu0FVECTOR dirc;
     sceVu0FVECTOR s;
+    float dt = PC_DtScale();
 
     aws = anm->AnimateForward();
     s[0] = s[1] = s[2] = 5.0f;
     s[3] = 1.0f;
-    scale[0] += 1.5f;
-    scale[1] += 1.5f;
-    scale[2] += 1.5f;
-    transparency -= 0.05f;
+    scale[0] += 1.5f * dt;
+    scale[1] += 1.5f * dt;
+    scale[2] += 1.5f * dt;
+    transparency -= 0.05f * dt;
     if (transparency < 0.0f) {
         transparency = 0.0f;
     }
@@ -2044,6 +2053,10 @@ ccBossEffLight::~ccBossEffLight()
 
 void ccBossEffLight::Draw()
 {
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     float color;
     sceVu0FMATRIX Matrix;
     sceVu0FMATRIX tempMatrix;
@@ -3042,6 +3055,10 @@ ccBossEffDead::~ccBossEffDead()
 
 void ccBossEffDead::Draw()
 {
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     switch (EffStep) {
     case 1: {
         ccParticleGenerator* gp;
@@ -3239,6 +3256,12 @@ ccBossEffCinemaFade::~ccBossEffCinemaFade()
     delete m_name;
 }
 
+// The bars' ease, x / 1.5 a frame: retail's division in classic.
+static inline float PcCinemaEase(float x)
+{
+    return PC_DynamicTimestepActive() ? x * (1.0f - PC_DampFactor(1.0f / 3.0f, PC_DtScale())) : x / 1.5f;
+}
+
 void ccBossEffCinemaFade::Draw()
 {
     ccMask* n;
@@ -3256,6 +3279,12 @@ void ccBossEffCinemaFade::Draw()
         n->SendPacket();
     }
 
+    // The bars are a 1-frame flash re-entered every call: replace the last one, or the four slots run out.
+    if (PC_DynamicTimestepActive()) {
+        scfade[0].Init();
+        scfade[1].Init();
+    }
+
     flg = 0;
     Color = 0x80000000;
     switch (CineMode) {
@@ -3271,7 +3300,7 @@ void ccBossEffCinemaFade::Draw()
         if (m_texTransparency < 1.0f) {
             float t = m_texTransparency;
 
-            t += 0.06666667f;
+            t += 0.06666667f * PC_DtScale();
             if (t >= 1.0f) {
                 t = 1.0f;
             }
@@ -3286,9 +3315,9 @@ void ccBossEffCinemaFade::Draw()
 
         scfade[1].EntryFlash(flg, Color, 0.0f, tempDat.BotY, 512.0f, CinemaHight);
         break;
-    case 3:
+    case 3: {
         if (NowCinemaData.TopY) {
-            NowCinemaData.TopY /= 1.5f;
+            NowCinemaData.TopY = PcCinemaEase(NowCinemaData.TopY);
             if (fabs(NowCinemaData.TopY) < 1.0) {
                 NowCinemaData.TopY = 0.0f;
             }
@@ -3298,7 +3327,7 @@ void ccBossEffCinemaFade::Draw()
 
         tempDat.TopY = CinemaData.TopY - NowCinemaData.TopY;
         if (NowCinemaData.BotY) {
-            NowCinemaData.BotY /= 1.5f;
+            NowCinemaData.BotY = PcCinemaEase(NowCinemaData.BotY);
             if (fabs(NowCinemaData.BotY) < 1.0) {
                 NowCinemaData.BotY = 0.0f;
             }
@@ -3316,17 +3345,19 @@ void ccBossEffCinemaFade::Draw()
             NowCinemaData.BotY = -CinemaHight;
         }
         break;
+    }
     case 4:
         flg = 1;
         CineMode = 5;
         scfade[0].EntryFlash(flg, Color, 0.0f, tempDat.TopY, 512.0f, CinemaHight);
         scfade[1].EntryFlash(flg, Color, 0.0f, tempDat.BotY, 512.0f, CinemaHight);
         break;
-    case 5:
+    case 5: {
+        float dt = PC_DtScale();
         if (m_texTransparency > 0.0f) {
             float t = m_texTransparency;
 
-            t -= 0.06666667f;
+            t -= 0.06666667f * dt;
             if (t <= 0.0f) {
                 t = 0.0f;
             }
@@ -3335,7 +3366,7 @@ void ccBossEffCinemaFade::Draw()
         }
 
         if (NowCinemaData.TopY) {
-            NowCinemaData.TopY /= 1.5f;
+            NowCinemaData.TopY = PcCinemaEase(NowCinemaData.TopY);
             if (fabs(NowCinemaData.TopY) < 1.0) {
                 NowCinemaData.TopY = 0.0f;
             }
@@ -3345,7 +3376,7 @@ void ccBossEffCinemaFade::Draw()
 
         tempDat.TopY = CinemaData.TopY - (CinemaHight - NowCinemaData.TopY);
         if (NowCinemaData.BotY) {
-            NowCinemaData.BotY /= 1.5f;
+            NowCinemaData.BotY = PcCinemaEase(NowCinemaData.BotY);
             if (fabs(NowCinemaData.BotY) < 1.0) {
                 NowCinemaData.BotY = 0.0f;
             }
@@ -3364,6 +3395,7 @@ void ccBossEffCinemaFade::Draw()
             CineMode = 0;
         }
         break;
+    }
     case 6:
         m_bEnabled = 0;
         break;
@@ -3794,7 +3826,7 @@ void ccBossEffMeteo2::Draw()
 
     SetFrameMatrix(m_cmpLight, mat);
     m_cmpLight->Draw();
-    m_rotLight += 0.10471976f;
+    m_rotLight += 0.10471976f * PC_DtScale();
     if (m_rotLight < -3.1415927f) {
         m_rotLight += 6.2831855f;
     }
@@ -3870,6 +3902,7 @@ ccBossEffIceBreak::~ccBossEffIceBreak()
 
 void ccBossEffIceBreak::Draw()
 {
+    if (PC_IsFixedTick()) {
     switch (m_proccess) {
     case 0:
 
@@ -3915,6 +3948,7 @@ void ccBossEffIceBreak::Draw()
             m_bEnabled = 0;
         }
         break;
+    }
     }
 
     switch (m_proccess) {
@@ -4420,10 +4454,13 @@ void ccBossEffBrightMagicSquare::Draw()
     genR = m_genR;
     outR = m_outR;
     velocity = m_velocity;
+    float dt = PC_DtScale();
+    int fixed = PC_IsFixedTick();
+
     while (m--) {
         switch (foton->enabled) {
         case 0:
-            if (foton->interval-- <= 0) {
+            if (fixed && foton->interval-- <= 0) {
                 foton->enabled = 1;
                 startParticleGenerator(foton->gp);
             }
@@ -4432,13 +4469,13 @@ void ccBossEffBrightMagicSquare::Draw()
             break;
         case 1:
             allEnd = 0;
-            foton->cpos[2] -= velocity;
+            foton->cpos[2] -= velocity * dt;
             dirc = foton->dirc[2];
             ClearVector(offset);
             offset[0] = foton->radius * cosf(dirc);
             offset[1] = foton->radius * sinf(dirc);
             sceVu0AddVector(foton->pos, foton->cpos, offset);
-            dirc += 0.19634955f;
+            dirc += 0.19634955f * dt;
             if (dirc < -3.1415927f) {
                 dirc += 6.2831855f;
             }
@@ -4449,7 +4486,7 @@ void ccBossEffBrightMagicSquare::Draw()
 
             foton->dirc[2] = dirc;
             subR = outR - genR;
-            radius = foton->radius + subR / maxLife;
+            radius = foton->radius + (subR / maxLife) * dt;
             if (subR >= 0.0f) {
                 if (radius > outR) {
                     radius = outR;
@@ -4460,18 +4497,20 @@ void ccBossEffBrightMagicSquare::Draw()
             }
 
             foton->radius = radius;
-            life = foton->life;
-            if (life-- <= 0) {
-                if (ccCheckParticleGenerator(foton->gp)) {
-                    foton->gp->ParticleKill();
+            if (fixed) {
+                life = foton->life;
+                if (life-- <= 0) {
+                    if (ccCheckParticleGenerator(foton->gp)) {
+                        foton->gp->ParticleKill();
+                    }
+
+                    foton->gp = 0;
+                    life = 0;
+                    foton->enabled = -1;
                 }
 
-                foton->gp = 0;
-                life = 0;
-                foton->enabled = -1;
+                foton->life = life;
             }
-
-            foton->life = life;
             eff = foton->foton;
             eff->scaleY = 10.0f;
             eff->scaleX = 10.0f;
@@ -6393,6 +6432,7 @@ ccBossEffWave::ccBossEffWave(float* pos, ccBossEffWaveCB func)
     m_anmWave->frameSpd = 512;
     sceVu0CopyVector(m_pos, pos);
     m_func = func;
+    pcFuncFrame = 0;
     m_bEnabled = 1;
 }
 
@@ -6410,6 +6450,21 @@ void ccBossEffWave::Draw()
     m_anmWave->Draw();
     if (anmEnd) {
         m_bEnabled = 0;
+    }
+
+    if (PC_DynamicTimestepActive()) {
+        // The callback tests frameNow for one frame (the hit): call it once per frame passed.
+        unsigned int now = m_anmWave->frameNow;
+        unsigned int to = (anmEnd && now <= pcFuncFrame) ? m_anmWave->GetAnmFrameMax() - 1 : now;
+
+        for (unsigned int f = pcFuncFrame + 1; f <= to; f++) {
+            m_anmWave->frameNow = f;
+            m_func(m_anmWave, m_pos);
+        }
+
+        m_anmWave->frameNow = now;
+        pcFuncFrame = to;
+        return;
     }
 
     m_func(m_anmWave, m_pos);

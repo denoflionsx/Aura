@@ -32,6 +32,9 @@ static inline void CopyMessageString(ccMessage* message, int line, const char* s
     message->msg.str[line] = message->msgStr[line];
 }
 
+// Ticks this call stands for: a fixed fiber or fixed-dt scope already runs once per tick.
+static inline int PcMsgTicks() { return PC_InFixedDtScope() ? 1 : PC_FixedTicks(); }
+
 ccMessage::ccMessage()
 {
     int i;
@@ -86,12 +89,16 @@ void ccMessage::Disp()
     x = dx;
     y = dy;
     window->SetDrawLayer(layer);
+    int ft = PcMsgTicks();
     switch (mode) {
     case 8:
+        // Not tick-gated: DispMsg/DispInfo set mode 8 again every rendered frame and must find 9, or they reopen.
         mode = 9;
         break;
     case 9:
-        Close();
+        if (ft > 0) {
+            Close();
+        }
         break;
     }
 
@@ -101,10 +108,12 @@ void ccMessage::Disp()
         break;
     case 1:
         wf = 1;
-        windowAlpha += 24;
-        if (windowAlpha >= 128) {
-            windowAlpha = 128;
-            windowStatus = 2;
+        for (int t = 0; t < ft && windowStatus == 1; t++) {
+            windowAlpha += 24;
+            if (windowAlpha >= 128) {
+                windowAlpha = 128;
+                windowStatus = 2;
+            }
         }
         break;
     case 2:
@@ -112,11 +121,13 @@ void ccMessage::Disp()
         break;
     case 4:
         wf = 1;
-        windowAlpha -= 28;
-        if (windowAlpha <= 0) {
-            wf = 0;
-            windowAlpha = 0;
-            windowStatus = 0;
+        for (int t = 0; t < ft && windowStatus == 4; t++) {
+            windowAlpha -= 28;
+            if (windowAlpha <= 0) {
+                wf = 0;
+                windowAlpha = 0;
+                windowStatus = 0;
+            }
         }
         break;
     }
@@ -127,39 +138,48 @@ void ccMessage::Disp()
         break;
     case 1:
         kf = 1;
-        kanjiAlpha += 24;
-        if (kanjiAlpha >= 128) {
-            kanjiAlpha = 128;
-            kanjiStatus = 2;
+        for (int t = 0; t < ft && kanjiStatus == 1; t++) {
+            kanjiAlpha += 24;
+            if (kanjiAlpha >= 128) {
+                kanjiAlpha = 128;
+                kanjiStatus = 2;
+            }
         }
         break;
     case 2:
         kf = 1;
-        kanjiAlpha += 24;
-        if (kanjiAlpha < 0) {
-            kanjiAlpha = 0;
-        }
-        else if (kanjiAlpha >= 128) {
-            kanjiAlpha = 128;
+        for (int t = 0; t < ft; t++) {
+            kanjiAlpha += 24;
+            if (kanjiAlpha < 0) {
+                kanjiAlpha = 0;
+            }
+            else if (kanjiAlpha >= 128) {
+                kanjiAlpha = 128;
+            }
         }
         break;
     case 4:
         kf = 1;
-        kanjiAlpha -= 28;
-        if (kanjiAlpha <= 0) {
-            kf = 0;
-            kanjiAlpha = 0;
-            kanjiStatus = 0;
+        for (int t = 0; t < ft && kanjiStatus == 4; t++) {
+            kanjiAlpha -= 28;
+            if (kanjiAlpha <= 0) {
+                kf = 0;
+                kanjiAlpha = 0;
+                kanjiStatus = 0;
+            }
         }
         break;
     }
+
+    const int drawWindowAlpha = PC_DrawAlpha(windowAlpha);
+    const int drawKanjiAlpha = PC_DrawAlpha(kanjiAlpha);
 
     if (wf) {
 #ifdef PC_PORT
         PC_HitBoxBegin();
 #endif
         window->SetType(1);
-        window->SetAlpha(windowAlpha);
+        window->SetAlpha(drawWindowAlpha);
         if (type == 5) {
             if (msg.str[0]) {
                 window->SetPos(x, y);
@@ -187,21 +207,24 @@ void ccMessage::Disp()
     if (kf) {
         if (type == 5) {
             if (!(msg.emode & 0x100)) {
-                if (strLine >= 4) {
-                    strLine = 4;
-                }
-                else if (strClm[strLine] < 0) {
-                    strCnt = 0;
-                    strLine++;
-                }
-                else {
-                    strCnt++;
-                    if (strCnt >= ((msg.emode & 0x200) ? 1 : 1)) {
+                for (int t = 0; t < ft; t++) {
+                    if (strLine >= 4) {
+                        strLine = 4;
+                        break;
+                    }
+                    else if (strClm[strLine] < 0) {
                         strCnt = 0;
-                        strClm[strLine]++;
-                        if (strClm[strLine] >= sf[strLine]) {
-                            strClm[strLine] = sf[strLine];
-                            strLine++;
+                        strLine++;
+                    }
+                    else {
+                        strCnt++;
+                        if (strCnt >= ((msg.emode & 0x200) ? 1 : 1)) {
+                            strCnt = 0;
+                            strClm[strLine]++;
+                            if (strClm[strLine] >= sf[strLine]) {
+                                strClm[strLine] = sf[strLine];
+                                strLine++;
+                            }
                         }
                     }
                 }
@@ -211,7 +234,7 @@ void ccMessage::Disp()
             for (i = 0; i <= iy; i++) {
                 if (sf[i] && strClm[i]) {
                     kanji[i]->layer = layer;
-                    if (kanjiAlpha) {
+                    if (drawKanjiAlpha) {
                         if (msg.emode & 0x400) {
                             SetKanjiKt(kanji[i], 0);
                         }
@@ -232,7 +255,7 @@ void ccMessage::Disp()
                             kanji[i]->SetColor(7);
                         }
 
-                        kanji[i]->SetAlpha(kanjiAlpha);
+                        kanji[i]->SetAlpha(drawKanjiAlpha);
                         kanji[i]->Disp(msg.str[i], strClm[i], 1.0f, 1.0f);
                     }
                 }
@@ -243,7 +266,7 @@ void ccMessage::Disp()
             for (i = 0; i < ln; i++) {
                 if (sf[i]) {
                     kanji[i]->layer = layer;
-                    if (kanjiAlpha) {
+                    if (drawKanjiAlpha) {
                         if (msg.emode & 0x400) {
                             SetKanjiKt(kanji[i], 0);
                             kanji[i]->SetDrawPos(256 - sf[i] * 4, iy + 12 + i * 21);
@@ -254,7 +277,7 @@ void ccMessage::Disp()
                         }
 
                         kanji[i]->SetColor(7);
-                        kanji[i]->SetAlpha(kanjiAlpha);
+                        kanji[i]->SetAlpha(drawKanjiAlpha);
                         kanji[i]->Disp(msg.str[i], -1, 1.0f, 1.0f);
                     }
                 }
@@ -273,7 +296,7 @@ void ccMessage::Disp()
         window->DispPageCursol(0);
     }
     else if (cursol == 3) {
-        if (windowAlpha) {
+        if (drawWindowAlpha) {
             if (type == 5) {
                 window->SetPos(256.0f, 108.0f + y);
             }
@@ -286,8 +309,8 @@ void ccMessage::Disp()
     }
     else if (cursol == 4) {
         window->SetColor(7);
-        window->SetAlpha(kanjiAlpha);
-        window->DispSelectCursol(22.0f + x, (16.0f + y) + (select + 2) * 21, 0x1A, select, kanjiAlpha, 3);
+        window->SetAlpha(drawKanjiAlpha);
+        window->DispSelectCursol(22.0f + x, (16.0f + y) + (select + 2) * 21, 0x1A, select, drawKanjiAlpha, 3);
     }
     else {
         window->InitCursol(0);
@@ -550,6 +573,7 @@ int ccMessage::Check(int chk)
     int ret;
 
     ret = 0;
+    for (int t = 0, ft = PcMsgTicks(); t < ft && !ret; t++) {
     if (waitCnt) {
         waitCnt--;
         if (waitCnt > 10) {
@@ -602,10 +626,13 @@ int ccMessage::Check(int chk)
             }
         }
     }
+    }
 
+    // Outside the tick loop: non-fixed fibers (menus) check OK on every rendered frame so taps aren't lost.
     if (!waitCnt && !waitCloseCnt) {
+        unsigned int okPush = PC_InFixedDtScope() ? PC_PadFixedPush(0) : ccSys->pad[0].push;
 #ifdef PC_PORT
-        if ((ccSys->pad[0].push & saveData->assignPADok) || PC_DebugAutoText() || PC_UiActConfirm()) {
+        if ((okPush & saveData->assignPADok) || PC_DebugAutoText() || PC_UiActConfirm()) {
 #else
         if (ccSys->pad[0].push & saveData->assignPADok) {
 #endif
@@ -648,19 +675,22 @@ int ccMessage::Check(int chk)
                 break;
             case 3:
                 cursol = 4;
-                if (ccSys->pad[0].repeat & 0x1000) {
-                    ccSeOn(0x11);
-                    select--;
-                    if (select < 0) {
-                        select = 1;
+                {
+                    unsigned int rep = ccSys->pad[0].repeat | (PC_InFixedDtScope() ? PC_PadFixedPush(0) : 0);
+                    if (rep & 0x1000) {
+                        ccSeOn(0x11);
+                        select--;
+                        if (select < 0) {
+                            select = 1;
+                        }
                     }
-                }
 
-                if (ccSys->pad[0].repeat & 0x4000) {
-                    ccSeOn(0x11);
-                    select++;
-                    if (select > 1) {
-                        select = 0;
+                    if (rep & 0x4000) {
+                        ccSeOn(0x11);
+                        select++;
+                        if (select > 1) {
+                            select = 0;
+                        }
                     }
                 }
                 break;
@@ -842,7 +872,8 @@ void ccChatMsg::Disp(int t)
 
         for (i = 0; i < 4; i++) {
             if (cf[i] > 0 && !t) {
-                cf[i]--;
+                int ft = PcMsgTicks();
+                cf[i] = (cf[i] > ft) ? (cf[i] - ft) : 0;
             }
 
             if (cf[i] > 0) {

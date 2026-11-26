@@ -173,42 +173,46 @@ void ccSymFire::fade(int act, int var)
 
 void ccSymFire::main(int sw)
 {
+    const int step = sw == 0 || PC_IsFixedTick();
+
     ccTransPosFW2LW(eff->pos, eff->pos);
-    switch (status) {
-    case 0:
-        break;
-    case 1:
-        switch (actNum) {
+    if (step) {
+        switch (status) {
         case 0:
-            if (actCnt == 0) {
-                eff->scaleX = eff->scaleY = 1.2f;
-                actCnt++;
-            }
-
-            eff->pos[2] += 0.8f;
-            if (anmFlag) {
-                anmFlag = 0;
-                actNum = 1;
-                actCnt = 0;
-                effAnmPat = 0;
-            }
-
-            fade(actNum, 3);
             break;
         case 1:
-            eff->pos[2] += 1.6f;
-            fade(actNum, 3);
+            switch (actNum) {
+            case 0:
+                if (actCnt == 0) {
+                    eff->scaleX = eff->scaleY = 1.2f;
+                    actCnt++;
+                }
+
+                eff->pos[2] += 0.8f;
+                if (anmFlag) {
+                    anmFlag = 0;
+                    actNum = 1;
+                    actCnt = 0;
+                    effAnmPat = 0;
+                }
+
+                fade(actNum, 3);
+                break;
+            case 1:
+                eff->pos[2] += 1.6f;
+                fade(actNum, 3);
+                break;
+            }
+            break;
+        case 2:
+            break;
+        case 3:
             break;
         }
-        break;
-    case 2:
-        break;
-    case 3:
-        break;
-    }
 
-    if (anmFlag == 1) {
-        status = 0;
+        if (anmFlag == 1) {
+            status = 0;
+        }
     }
 
     if (status) {
@@ -216,9 +220,11 @@ void ccSymFire::main(int sw)
             eff->Draw(effAnmPat);
         }
 
-        effAnmPat++;
-        if (effAnmPat == eff->patNum) {
-            anmFlag = 1;
+        if (step) {
+            effAnmPat++;
+            if (effAnmPat == eff->patNum) {
+                anmFlag = 1;
+            }
         }
     }
 }
@@ -444,44 +450,47 @@ unsigned char ccGimSymbol::symMain()
         symAddLight();
     }
 
-    switch (actNum) {
-    case 0:
-        if (actCnt & 1) {
-            setFire(1, 1);
-        }
+    if (PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
+        switch (actNum) {
+        case 0:
+            if (actCnt & 1) {
+                setFire(1, 1);
+            }
 
-        actCnt++;
-        if (affectFlag) {
-            affectFlag = 0;
-            switch (affectType) {
-            case 0xB:
-                actNum = 1;
+            actCnt++;
+            if (affectFlag) {
+                affectFlag = 0;
+                switch (affectType) {
+                case 0xB:
+                    actNum = 1;
+                    actCnt = 0;
+                    break;
+                }
+            }
+            break;
+        case 1:
+            switch (actCnt++) {
+            case 0:
+                deleteCmnd(1);
+                entParam.param[2] = 0;
+                ccSeOn3D(0x23, pos);
+                effUseSymbol(effPos);
+                ItemSkill(this, skillID, affectPerson);
+                break;
+            case 30:
+                actNum = 2;
                 actCnt = 0;
+                symDelLight();
                 break;
             }
-        }
-        break;
-    case 1:
-        switch (actCnt++) {
-        case 0:
-            deleteCmnd(1);
-            entParam.param[2] = 0;
-            ccSeOn3D(0x23, pos);
-            effUseSymbol(effPos);
-            ItemSkill(this, skillID, affectPerson);
-            break;
-        case 30:
-            actNum = 2;
-            actCnt = 0;
-            symDelLight();
-            break;
-        }
 
-        setFire(1, 1);
-        invokeEff();
-        break;
-    case 2:
-        break;
+            setFire(1, 1);
+            invokeEff();
+            break;
+        case 2:
+            break;
+        }
     }
 
     if (dispSW) {
@@ -506,6 +515,10 @@ unsigned char ccGimSymbol::objMain()
     sceVu0FMATRIX lmat;
 
     symAddLight();
+    if (!PC_IsFixedTick()) {
+        return 0;
+    }
+
     switch (actNum) {
     case 0:
         actCnt++;

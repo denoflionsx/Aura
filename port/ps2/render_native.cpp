@@ -4,6 +4,7 @@
 // the same packets. docs/modernization.md, milestone 5, stage 1.
 #include "pc_render.h"
 
+#include "ps2/clock.h"
 #include "ps2/gs.h"
 #include "render/scene_capture.h"
 #include "ps2/memory.h"
@@ -2260,6 +2261,41 @@ bool prog_set_matrix(uint32_t)
 bool prog_draw_eff(uint32_t)
 {
     ps2::vu::Vu& vu = ps2::vu::vu1();
+    if (render::vk_active() && !ps2::deterministic()) {
+        const float* m0 = reinterpret_cast<const float*>(vu_qw(0));
+        const float* m1 = reinterpret_cast<const float*>(vu_qw(1));
+        const float* m2 = reinterpret_cast<const float*>(vu_qw(2));
+        const float* m3 = reinterpret_cast<const float*>(vu_qw(3));
+        const float* fog_info = reinterpret_cast<const float*>(vu_qw(5));
+        float fog = std::clamp(fog_info[2] + fog_info[3] * m3[3], fog_info[0], fog_info[1]);
+        uint32_t out_uv[4][2];
+        uint32_t out_xyz[4][3];
+        for (int k = 0; k < 4; k++) {
+            const float* p = reinterpret_cast<const float*>(vu_qw(36 + k));
+            float tw = m0[3] * p[0] + m1[3] * p[1] + m2[3] * p[2] + m3[3] * p[3];
+            if (tw == 0.0f) return true;
+            float q = 1.0f / tw;
+            float sx = (m0[0] * p[0] + m1[0] * p[1] + m2[0] * p[2] + m3[0] * p[3]) * q;
+            float sy = (m0[1] * p[0] + m1[1] * p[1] + m2[1] * p[2] + m3[1] * p[3]) * q;
+            if (!(sx > 0.0f && sx < 4095.0f && sy > 0.0f && sy < 4095.0f)) return true;
+            float sz = (m0[2] * p[0] + m1[2] * p[1] + m2[2] * p[2] + m3[2] * p[3]) * q;
+            const int32_t* uv = reinterpret_cast<const int32_t*>(vu_qw(32 + k));
+            out_uv[k][0] = fbits(static_cast<float>(uv[0]) * (1.0f / 4096.0f));
+            out_uv[k][1] = fbits(static_cast<float>(uv[1]) * (1.0f / 4096.0f));
+            out_xyz[k][0] = static_cast<uint32_t>(static_cast<int32_t>(sx * 16.0f));
+            out_xyz[k][1] = static_cast<uint32_t>(static_cast<int32_t>(sy * 16.0f));
+            out_xyz[k][2] = static_cast<uint32_t>(static_cast<int32_t>(std::clamp(static_cast<double>(sz) * 16.0, -2147483648.0, 2147483647.0)));
+        }
+        vu_qw(18)[3] = static_cast<uint32_t>(static_cast<int32_t>(fog * 16.0f));
+        for (int k = 0; k < 4; k++) {
+            uint32_t* stq = vu_qw(19 + k * 2);
+            stq[0] = out_uv[k][0]; stq[1] = out_uv[k][1];
+            uint32_t* xyzq = vu_qw(20 + k * 2);
+            xyzq[0] = out_xyz[k][0]; xyzq[1] = out_xyz[k][1]; xyzq[2] = out_xyz[k][2]; xyzq[3] = 0;
+        }
+        gs::gif_kick_path1(vu.data, vu.data_qwc, 6);
+        return true;
+    }
     float* acc = vu.acc.f;
     auto ldq = [&](int r, uint32_t a) { std::memcpy(vu.vf[r].u, vu_qw(a), 16); };
     auto transform = [&](int d) { // VF(d) = VF01-VF04 times VF10
@@ -3443,7 +3479,11 @@ void gs_upload_by_identity(const void* key, const void* data, unsigned int qwc, 
 extern "C" void PC_RenderTexUpload(void* p)
 {
     const PcTexUpload& u = *static_cast<const PcTexUpload*>(p);
-    if (render::vk_active() || !gs::identity_uploads()) {
+    if (render::vk_active()) {
+        render::capture_tex_upload(u.blt, u.data, u.qwc, u.bitbltbuf, 0, u.trxreg, u.pad);
+        return;
+    }
+    if (!gs::identity_uploads()) {
         alignas(16) uint64_t head[12] = {
             4ull | 1ull << 15 | 1ull << 60, 0xE, // GIF tag: 4 A+D, EOP
             u.bitbltbuf, 0x50,                     // BITBLTBUF

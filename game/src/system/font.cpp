@@ -591,6 +591,9 @@ void ccKanji::Extract(char* str)
     }
 
     ccSys->spadAdrs = (upointer)s;
+#ifdef PC_PORT
+    PC_VkInvalidateTex(biT);
+#endif
 }
 
 void ccKanji::Disp(char* str, int c, float, float)

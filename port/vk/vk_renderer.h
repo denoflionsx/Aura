@@ -26,7 +26,6 @@ struct RendererStats {
     uint32_t draw_calls = 0, static_draws = 0, skinned_draws = 0, shadow_draws = 0, ui_draws = 0;
     size_t cached_static_meshes = 0, cached_skinned_meshes = 0, cached_textures = 0;
     uint64_t tex_vram_bytes = 0;
-    MemoryTelemetry mem;
 };
 
 class Renderer {
@@ -65,6 +64,7 @@ public:
         const std::function<void(VkCommandBuffer)>& draw_imgui);
 
     RendererStats stats() const { return stats_; }
+    MemoryTelemetry memory_telemetry() const { return ctx_.memory_telemetry(); }
 
     // UI mods' map picture: the minimap layer drawn alone into a kMapSize square (its rectangle on
     // the screen fills it), sampled by the overlay (SHADER_READ_ONLY). The image lives as long as the
@@ -124,10 +124,14 @@ private:
         VkImageLayout old_l, VkImageLayout new_l,
         VkPipelineStageFlags src_s, VkPipelineStageFlags dst_s, VkAccessFlags src_a, VkAccessFlags dst_a);
     void transition_color(VkCommandBuffer cmd, VkImage img, VkImageLayout old_l, VkImageLayout new_l);
-    void copy_scene_color(VkCommandBuffer cmd);
-    void save_prev_scene_color(VkCommandBuffer cmd);
+    void copy_scene_to(VkCommandBuffer cmd, VkImage dst);
+    void copy_scene_color(VkCommandBuffer cmd) { copy_scene_to(cmd, scene_color_copy_.image); }
 
     VkDescriptorSet alloc_frame_set(uint32_t fi, VkDescriptorSetLayout layout);
+    VkDescriptorSet get_tex_set(uint32_t fi, VkImageView view, VkSampler samp);
+    VkDescriptorSet get_skinned_set(uint32_t fi, const CachedSkinnedMesh* cm);
+    void erase_tex_sets(VkImageView view);
+    void erase_skinned_sets(VkBuffer buf);
     void bind_textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout pl, VkDescriptorSetLayout layout,
         uint32_t set_idx, const VkDescriptorImageInfo* infos, uint32_t count);
     void draw_fullscreen(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb, uint32_t w, uint32_t h,
@@ -141,6 +145,7 @@ private:
     void run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView src_view, const host::RenderSettings& s);
     void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s);
     void run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, int ps2_w, int ps2_h);
+    void run_noise_batch(VkCommandBuffer cmd, uint32_t fi, const render::RenderFrame& curr, size_t first_idx, size_t count);
     void run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
         VkImageView src_view, uint32_t src_w, uint32_t src_h,
         bool fixed_aspect, float target_aspect, const host::RenderSettings& s,
@@ -162,9 +167,43 @@ private:
     VkFence off_fence_ = VK_NULL_HANDLE;
 
     VkDescriptorPool frame_pools_[kMaxFramesInFlight] {};
+    VkDescriptorPool tex_desc_pool_ = VK_NULL_HANDLE;
+    VkDescriptorPool mesh_desc_pool_ = VK_NULL_HANDLE;
     VkDescriptorPool imgui_pool_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout set_layout_mesh_ubo_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout set_layout_tex_[3] {}; // 1, 2, 3 combined samplers
+    VkDescriptorSet static_mesh_sets_[kMaxFramesInFlight] {};
+    VkDeviceSize ubo_align_ = 256, ssbo_align_ = 64;
+
+    struct TexDescKey {
+        VkImageView view;
+        VkSampler samp;
+        bool operator==(const TexDescKey& o) const { return view == o.view && samp == o.samp; }
+    };
+    struct SkinnedDescKey {
+        VkBuffer inf, vert;
+        bool operator==(const SkinnedDescKey& o) const { return inf == o.inf && vert == o.vert; }
+    };
+    // Hash of a key made of two handles.
+    struct HandlePairHash {
+        template <class K> size_t operator()(const K& k) const
+        {
+            const auto& [ha, hb] = k;
+            uint64_t a = reinterpret_cast<uintptr_t>(ha), b = reinterpret_cast<uintptr_t>(hb);
+            uint64_t h = (a * 0x9e3779b97f4a7c15ull) ^ (b * 0xbf58476d1ce4e5b9ull);
+            return static_cast<size_t>(h ^ (h >> 33));
+        }
+    };
+    std::unordered_map<TexDescKey, VkDescriptorSet, HandlePairHash> tex_desc_cache_;
+    std::unordered_map<SkinnedDescKey, VkDescriptorSet, HandlePairHash> skinned_desc_cache_[kMaxFramesInFlight];
+
+    // Per-frame scratch (members, so their storage is reused).
+    render::InterpContext ictx_;
+    std::vector<const CachedStaticMesh*> resolved_static_;
+    std::vector<const CachedSkinnedMesh*> resolved_skinned_;
+    std::vector<const CachedTexture*> static_tex_, skinned_tex_, dyn_tex_;
+    std::vector<render::Mat4> interp_bones_;
+    std::vector<ShadowVolumeVertex> shadow_verts_;
 
     VkPipelineLayout pl_mesh_ = VK_NULL_HANDLE, pl_ui_ = VK_NULL_HANDLE;
     VkPipelineLayout pl_shadow_vol_ = VK_NULL_HANDLE, pl_shadow_comp_ = VK_NULL_HANDLE;
@@ -177,9 +216,12 @@ private:
 
     uint32_t scene_w_ = 0, scene_h_ = 0;
     VkSampleCountFlagBits scene_samples_ = VK_SAMPLE_COUNT_1_BIT;
-    RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, prev_scene_color_, scene_depth_, scene_depth_1x_;
-    bool prev_scene_valid_ = false;
-    uint64_t last_saved_frame_id_ = 0;
+    RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, scene_depth_, scene_depth_1x_;
+    // Feedback (SetReflex, fb_sample 3) reads the last game tick's picture: prev_scene_color_.
+    // tick_scene_color_ is this tick's, kept from its first frame for the next.
+    RenderTarget prev_scene_color_, tick_scene_color_;
+    bool prev_scene_valid_ = false, tick_scene_kept_ = false;
+    uint32_t kept_tick_id_ = 0;
     VkImageView scene_depth_only_view_ = VK_NULL_HANDLE;
     VkFramebuffer fb_scene_ = VK_NULL_HANDLE, fb_scene_1x_ = VK_NULL_HANDLE;
 

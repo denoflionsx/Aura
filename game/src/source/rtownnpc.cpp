@@ -669,6 +669,7 @@ void ccRtownPC::move()
     deg0 += ccGetDircChg(deg0, deg1, 0x40);
     dirc[2] = DEG2RAD(deg0);
     if ((unsigned short)(deg1 - deg0 + 0x1000) < 0x2000) {
+        float dt = PC_DtScale();
         if (ds > 100.0f && posCnt < 61) {
             if (bodyHitFlag && !changeRouteFlag) {
                 if (bodyHitCnt < 40) {
@@ -682,22 +683,24 @@ void ccRtownPC::move()
                 }
             }
 
-            pos[0] += walkSpd * sinf(deg);
-            pos[1] -= walkSpd * cosf(deg);
-            if (chatCnt == 0) {
-                if (plDist < 100.0f) {
-                    words = rtpcChatTbl[ccRand() & 3];
-                    if (!eventMng->puppetShow) {
-                        ccChat->OpenChat(this, words);
-                    }
+            pos[0] += walkSpd * dt * sinf(deg);
+            pos[1] -= walkSpd * dt * cosf(deg);
+            if (PC_IsFixedTick()) {
+                if (chatCnt == 0) {
+                    if (plDist < 100.0f) {
+                        words = rtpcChatTbl[ccRand() & 3];
+                        if (!eventMng->puppetShow) {
+                            ccChat->OpenChat(this, words);
+                        }
 
-                    chatCnt = 1;
+                        chatCnt = 1;
+                    }
                 }
-            }
-            else {
-                chatCnt++;
-                if (chatCnt > 60) {
-                    chatCnt = 0;
+                else {
+                    chatCnt++;
+                    if (chatCnt > 60) {
+                        chatCnt = 0;
+                    }
                 }
             }
         }
@@ -718,8 +721,8 @@ void ccRtownPC::move()
             else {
                 navi.GetDestination(nextPos);
                 posCnt = 0;
-                pos[0] += walkSpd * sinf(deg);
-                pos[1] -= walkSpd * cosf(deg);
+                pos[0] += walkSpd * dt * sinf(deg);
+                pos[1] -= walkSpd * dt * cosf(deg);
             }
         }
     }
@@ -727,25 +730,27 @@ void ccRtownPC::move()
     ccTransPosW2M(tp, pos);
     pos[2] = ccLandHitCheck(tp, 0x20000002);
     hitAttribute = checkHitResultAttlibute();
-    if (posCnt == 60) {
-        pcdist = ccGetDist3D(pos, oldPos);
-        if (pcdist > 100.0f) {
-            posCnt = 0;
-            changeRouteCnt = 0;
-            changeRouteFlag = 0;
+    if (PC_IsFixedTick()) {
+        if (posCnt == 60) {
+            pcdist = ccGetDist3D(pos, oldPos);
+            if (pcdist > 100.0f) {
+                posCnt = 0;
+                changeRouteCnt = 0;
+                changeRouteFlag = 0;
+            }
+            else {
+                returnRoute();
+                posCnt = 0;
+                changeRouteFlag = 1;
+            }
         }
-        else {
-            returnRoute();
-            posCnt = 0;
-            changeRouteFlag = 1;
+
+        if (posCnt == 0) {
+            sceVu0CopyVector(oldPos, pos);
         }
-    }
 
-    if (posCnt == 0) {
-        sceVu0CopyVector(oldPos, pos);
+        posCnt++;
     }
-
-    posCnt++;
     navi.DispNaviRoute(1);
 }
 
@@ -777,7 +782,9 @@ unsigned char ccRtownPC::main()
         }
 
         bodyHitFlag = 1;
-        bodyHitCnt++;
+        if (PC_IsFixedTick()) {
+            bodyHitCnt++;
+        }
     }
     else {
         bodyHitFlag = 0;
@@ -898,14 +905,14 @@ int ccRtownPC::normalMode()
             break;
         case 1:
             ccSetDirc(&dirc[2], merchanDeg, 0x40);
-            if (actCnt++ > 60) {
+            if (PC_IsFixedTick() && actCnt++ > 60) {
                 actCnt = 0;
                 changeRoute(1);
                 actProcess++;
             }
             break;
         case 2:
-            if (actCnt++ > 30) {
+            if (PC_IsFixedTick() && actCnt++ > 30) {
                 actProcess = 0;
                 actNum = 3;
                 chatTbl = rtpcChatMesShop[shopNum];
@@ -929,7 +936,7 @@ int ccRtownPC::normalMode()
             case 1:
                 if (plDist < farDist) {
                     ccSetDirc(&dirc[2], ccGetDirc0(pos, nextPos), 0x40);
-                    if (chatGp.gpNum == 0) {
+                    if (PC_IsFixedTick() && chatGp.gpNum == 0) {
                         rtpcChatCnt[chatGp.gpID]++;
                         if (rtpcChatCnt[chatGp.gpID] > 240) {
                             rtpcChatCnt[chatGp.gpID] = 0;
@@ -989,7 +996,7 @@ int ccRtownPC::normalMode()
             actProcess++;
             break;
         case 2:
-            transrate -= 0.02f;
+            transrate -= 0.02f * PC_DtScale();
             if (transrate < 0.0f) {
                 transrate = 0.0f;
                 actProcess++;
@@ -998,7 +1005,7 @@ int ccRtownPC::normalMode()
             }
             break;
         case 3:
-            if (actCnt++ > 90) {
+            if (PC_IsFixedTick() && actCnt++ > 90) {
                 actProcess++;
                 effTransfer(this);
             }
@@ -1006,7 +1013,7 @@ int ccRtownPC::normalMode()
             ccSetDirc(&dirc[2], ccGetDirc0(pos, nextPos), 0x40);
             break;
         case 4:
-            transrate += 0.02f;
+            transrate += 0.02f * PC_DtScale();
             if (transrate > 1.0f) {
                 transrate = 1.0f;
                 actProcess++;
@@ -1074,8 +1081,8 @@ int ccRtownPC::eventMode()
             deg1 = RAD2DEG(deg);
             deg0 += ccGetDircChg(deg0, deg1, 0x40);
             dirc[2] = DEG2RAD(deg0);
-            pos[0] += walkSpd * sinf(deg);
-            pos[1] -= walkSpd * cosf(deg);
+            pos[0] += walkSpd * PC_DtScale() * sinf(deg);
+            pos[1] -= walkSpd * PC_DtScale() * cosf(deg);
             if (ds <= 80.0f) {
                 anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[0], 0), 0);
                 evActProcess = 2;
@@ -1098,12 +1105,12 @@ int ccRtownPC::eventMode()
             actCnt = 0;
             break;
         case 1:
-            transrate -= 0.02f;
+            transrate -= 0.02f * PC_DtScale();
             if (transrate < 0.0f) {
                 transrate = 0.0f;
             }
 
-            if (actCnt++ > 140) {
+            if (PC_IsFixedTick() && actCnt++ > 140) {
                 if (evActNum == 5) {
                     return 1;
                 }
@@ -1121,7 +1128,7 @@ int ccRtownPC::eventMode()
             evActProcess++;
             break;
         case 1:
-            transrate += 0.02f;
+            transrate += 0.02f * PC_DtScale();
             if (transrate > 1.0f) {
                 transrate = 1.0f;
                 evActProcess++;
@@ -1169,7 +1176,7 @@ int ccRtownPC::eventMode()
                 evActProcess++;
                 break;
             case 3:
-                transrate -= 0.02f;
+                transrate -= 0.02f * PC_DtScale();
                 if (transrate < 0.0f) {
                     transrate = 0.0f;
                     evActProcess++;

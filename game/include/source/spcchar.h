@@ -63,6 +63,9 @@ public:
     /* 0x160 */ sceVu0FVECTOR weaponEffPos[4];
     /* 0x1A0 */ ccCharHit bodyHit;
     /* 0x1F0 */ ccTscb* tptr;
+#ifdef PC_PORT
+    signed short anmFlagSkill; // latches 1-render-frame anmFlag for fixed-tick ccThSkill
+#endif
 
     ccSpcChar();
     ~ccSpcChar();

@@ -271,7 +271,9 @@ void ccAnimateObject::SetFade(float st, float et, float time)
 int ccAnimateObject::AnimateFade()
 {
     if (m_fadeFlag) {
-        m_transparency += m_fadeSpd;
+        float dt = PC_ActiveDt();
+
+        m_transparency += m_fadeSpd * dt;
         if (m_endFade < m_startFade) {
             if (m_transparency < m_endFade) {
                 m_transparency = m_endFade;
@@ -285,7 +287,7 @@ int ccAnimateObject::AnimateFade()
             return 1;
         }
 
-        m_fadeSpd += m_fadeAccel;
+        m_fadeSpd += m_fadeAccel * dt;
         return 0;
     }
 
@@ -332,10 +334,14 @@ int ccAnimateObject::AnimateScale()
     int i;
 
     if (m_scaleFlag) {
+        float dt = PC_ActiveDt();
+        sceVu0FVECTOR d;
+
         ss = m_startScale;
         es = m_endScale;
         sceVu0CopyVector(s, m_scale);
-        sceVu0AddVector(s, s, m_scaleSpd);
+        sceVu0ScaleVector(d, m_scaleSpd, dt);
+        sceVu0AddVector(s, s, d);
         for (i = 0; i < 3; i++) {
             if (ss[i] < es[i]) {
                 if (s[i] >= es[i]) {
@@ -358,7 +364,8 @@ int ccAnimateObject::AnimateScale()
         }
 
         sceVu0CopyVector(m_scale, s);
-        sceVu0AddVector(m_scaleSpd, m_scaleSpd, m_scaleAccel);
+        sceVu0ScaleVector(d, m_scaleAccel, dt);
+        sceVu0AddVector(m_scaleSpd, m_scaleSpd, d);
         return 0;
     }
 
@@ -374,7 +381,11 @@ int ccAnimateObject::AnimateSpeed()
     int i;
 
     if (m_accelFlag) {
-        sceVu0AddVector(m_speed, m_speed, m_accel);
+        float dt = PC_ActiveDt();
+        sceVu0FVECTOR d;
+
+        sceVu0ScaleVector(d, m_accel, dt);
+        sceVu0AddVector(m_speed, m_speed, d);
         sceVu0CopyVector(sv, m_startSpeed);
         sceVu0CopyVector(ev, m_endSpeed);
         sceVu0CopyVector(v, m_speed);
@@ -414,10 +425,14 @@ int ccAnimateObject::AnimatePos()
     int i;
 
     if (m_posFlag) {
+        float dt = PC_ActiveDt();
+        sceVu0FVECTOR d;
+
         ccTransPosW2P(spP, m_sp);
         ccTransPosW2P(epP, m_ep);
         ccTransPosW2P(posP, m_pos);
-        sceVu0AddVector(posP, posP, m_speed);
+        sceVu0ScaleVector(d, m_speed, dt);
+        sceVu0AddVector(posP, posP, d);
         for (i = 0; i < 3; i++) {
             if (spP[i] < epP[i]) {
                 if (posP[i] >= epP[i]) {
@@ -631,6 +646,19 @@ ccDrawElement::~ccDrawElement()
 // Elements fall, then shock; damage on four beats
 void ccFallElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        if (m_proccess == 0) {
+            ELEMENT_T* el = m_elements;
+            for (int n = m_elmNum; n--; el++) {
+                if (!el->elm->m_delFlag && el->interval < 0) {
+                    el->elm->Draw();
+                }
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     ccDrawElement* drawElm;
     int tblNum = m_elmNum;
@@ -731,7 +759,7 @@ void ccFallElement::Main()
 
 void ccDrawElement::Main()
 {
-    if (m_life >= 0) {
+    if (PC_IsFixedTick() && m_life >= 0) {
         if (m_life-- == 0) {
             m_delFlag = 1;
         }
@@ -859,6 +887,17 @@ ccThunderFallElement::~ccThunderFallElement()
 // Bolts fall in turn; damage on four beats; burst at the end
 void ccThunderFallElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        ELEMENT_T* el = m_elements;
+        for (int n = m_elmNum; n--; el++) {
+            if (!el->elm->m_delFlag && el->interval < -1) {
+                el->elm->Draw();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     ccEffectElement* elm;
     int count = m_count++;
@@ -1075,6 +1114,24 @@ ccConvergenceElement::~ccConvergenceElement()
 // Fade in, drift out, home in; level 4 ends in one shock
 void ccConvergenceElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        for (int i = 0; i < m_elmNum; i++) {
+            ccDrawElement* e = m_elements[i].elm;
+            if (m_level == 3) {
+                if (!e->m_delFlag && m_elements[i].interval <= 0) {
+                    e->Draw();
+                }
+            }
+            else if (m_level == 4) {
+                if (m_proccess == 1 || !e->m_delFlag) {
+                    e->Draw();
+                }
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     ccDrawElement* elm;
     sceVu0FVECTOR sp;
@@ -1588,6 +1645,14 @@ ccSummonsSystemElement::~ccSummonsSystemElement()
 
 void ccSummonsSystemElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        if (m_count >= 30 && !m_effSummon->m_delFlag) {
+            m_effSummon->Main();
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ccMagicCircleElement* eff = m_effCircle;
     int fadeEnd;
     int scaleEnd;
@@ -1667,6 +1732,10 @@ ccDarkUpheavalMngrElement::~ccDarkUpheavalMngrElement()
 
 void ccDarkUpheavalMngrElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     int count;
     int level;
     int s;
@@ -1849,6 +1918,16 @@ void ccIceUpheavalMngrElement::Main()
 
 void ccIceUpheavalMngrElement::_Level3()
 {
+    if (!PC_IsFixedTick()) {
+        for (int i = 0; i < 128; i++) {
+            if (m_elements[i].status) {
+                m_elements[i].elm->Main();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     ccEffectElement* elm;
     int fadeEnd;
@@ -1919,6 +1998,17 @@ void ccIceUpheavalMngrElement::_Level3()
 
 void ccIceUpheavalMngrElement::_Level4()
 {
+    if (!PC_IsFixedTick()) {
+        m_bigIce->Main();
+        for (int i = 0; i < 128; i++) {
+            if (m_elements[i].status) {
+                m_elements[i].elm->Main();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ccEffectElement* bigIce = m_bigIce;
     ELEMENT_T* elements = m_elements;
     ccEffectElement* elm;
@@ -2174,6 +2264,10 @@ void ccTreeUpheavalMngrElement::Main()
 
 void ccTreeUpheavalMngrElement::_Level3()
 {
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     // Unused
     int level = m_level;
     int count = m_count++;
@@ -2255,6 +2349,11 @@ void ccTreeUpheavalMngrElement::_Level4()
     roots->SetMatrix_PosRotZYXScale(pos, dirc, scale);
     roots->localtp = t;
     roots->Draw();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     switch (m_proccess) {
     case 0: {
         sceVu0FVECTOR spP;
@@ -2431,6 +2530,10 @@ ccSoilUpheavalMngrElement::~ccSoilUpheavalMngrElement()
 
 void ccSoilUpheavalMngrElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (ccSkillEntryCheck(m_skillPtr)) {
         sceVu0CopyVector(m_tPos, m_skillPtr->tPos);
     }
@@ -2654,6 +2757,17 @@ ccFireSummonElement::~ccFireSummonElement()
 
 void ccFireSummonElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        ELEMENT_T* el = m_elements;
+        for (int i = 0; i < m_elmNum; el++, i++) {
+            if (!el->elm->m_delFlag && el->interval <= 0) {
+                el->elm->Main();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     int allEnd = 1;
     int i;
@@ -2779,7 +2893,7 @@ void ccWaterSummonsElement::Main()
 void ccWaterSummonsElement::Level3()
 {
     m_iceFall->Main();
-    if (m_iceFall->m_delFlag) {
+    if (PC_IsFixedTick() && m_iceFall->m_delFlag) {
         if (ccSkillEntryCheck(m_skillPtr)) {
             SkillDamage(m_skillPtr);
         }
@@ -2790,6 +2904,17 @@ void ccWaterSummonsElement::Level3()
 
 void ccWaterSummonsElement::Level4()
 {
+    if (!PC_IsFixedTick()) {
+        ELEMENT_T* el = m_elements;
+        for (int i = 0; i < m_elmNum; el++, i++) {
+            if (!el->elm.m_delFlag && el->interval <= 0) {
+                el->elm.Draw();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ccEffectElement* elm;
     ELEMENT_T* elements = m_elements;
     int allEnd = 1;
@@ -2990,6 +3115,19 @@ void ccThunderSummonsElement::_Init()
 // Level 4 rains small bolts for 60 frames first
 void ccThunderSummonsElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        if (m_level == 3 || (m_level == 4 && m_proccess == 0 && m_count > 60)) {
+            THUNDER_T* tbl = m_thunderTbl;
+            for (int i = 0; i < 6; tbl++, i++) {
+                if (!tbl->elm.m_delFlag) {
+                    tbl->elm.Draw();
+                }
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     int allEnd = 1;
     int shockOn;
 
@@ -3304,6 +3442,22 @@ static inline void BezierPointW(float* out, float* p0, float* p1, float* p2, flo
 // Level 3: bats fly in; level 4: dark balls swing, then explode
 void ccDarkSummonsElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        if (m_level == 3) {
+            ELEMENT_T* el = m_elements;
+            for (int i = 0; i < 32; el++, i++) {
+                if (el->status == 1) {
+                    el->elm.Draw();
+                }
+            }
+        }
+        if (m_darkBall) {
+            m_darkBall->Draw();
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     ccEffectElement* elm;
     int allEnd = 1;
@@ -3642,6 +3796,17 @@ ccSoilSummonsElement::~ccSoilSummonsElement()
 // Rocks wait, accelerate to the end point, then shatter
 void ccSoilSummonsElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        for (int i = 0; i < m_elmNum; i++) {
+            ccDrawElement* e = &m_elements[i].elm;
+            if (!e->m_delFlag && m_elements[i].status == 1) {
+                e->Draw();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     ELEMENT_T* elements = m_elements;
     ccDrawElement* elm;
     sceVu0FVECTOR offset;
@@ -3899,6 +4064,14 @@ static inline int StepFade(ccAnimateObject* o)
 }
 
 // Tree grows; level 4 then fires its needles at the target
+// AnimateForward by the rendered frame's delta, inside a tick's PcFixedDtScope too: for animations that are also
+// stepped on the frames between ticks.
+static inline int PcAnimateRender(ccAnm* anm)
+{
+    PcRenderDtScope pcRenderDt;
+    return anm->AnimateForward();
+}
+
 void ccTreeSummonsElement::Main()
 {
     ccClump* tree = m_cmpTree;
@@ -3919,6 +4092,25 @@ void ccTreeSummonsElement::Main()
         roots->Draw();
     }
 
+    if (!PC_IsFixedTick()) {
+        tree->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
+        tree->SetTransparency(transparency);
+        tree->Draw();
+        if (m_proccess == 1) {
+            roots->AnimateForward();
+        }
+        roots->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
+        roots->localtp = transparency;
+        roots->Draw();
+        if (m_level == 4 && m_proccess == 1) {
+            for (i = 0; i < 32; i++) {
+                m_needleTbl[i].elm.Draw();
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     switch (m_level) {
     case 3:
         switch (m_proccess) {
@@ -3945,7 +4137,7 @@ void ccTreeSummonsElement::Main()
             tree->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
             tree->SetTransparency(transparency);
             tree->Draw();
-            roots->AnimateForward();
+            PcAnimateRender(roots);
             roots->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
             roots->localtp = transparency;
             roots->Draw();
@@ -4011,7 +4203,7 @@ void ccTreeSummonsElement::Main()
             tree->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
             tree->SetTransparency(transparency);
             tree->Draw();
-            roots->AnimateForward();
+            PcAnimateRender(roots);
             roots->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
             roots->localtp = transparency;
             roots->Draw();
@@ -4219,6 +4411,27 @@ ccGoblinSummonsElement::~ccGoblinSummonsElement()
 // Level 3: stars drop; level 4: star trails curve in, explode
 void ccGoblinSummonsElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        if (m_level == 3) {
+            STAR_T* st = m_starTbl;
+            for (int i = 0; i < 8; st++, i++) {
+                if (!st->elm.m_delFlag && st->status == 1) {
+                    st->elm.Draw();
+                }
+            }
+        }
+        else if (m_level == 4) {
+            ELEMENT_T* el = m_elements;
+            for (int i = 0; i < 8; el++, i++) {
+                if (el->status) {
+                    el->star.Draw();
+                }
+            }
+        }
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
     int allEnd = 1;
     ccStarElement* elm;
     STAR_T* star;
@@ -4473,8 +4686,9 @@ void ccMagicCircleElement::Draw()
     cmp->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     cmp->SetTransparency(m_transparency);
     cmp->Draw();
+    float dt = PC_ActiveDt();
     if (m_scaleSpd != 0.0f) {
-        float s = m_scale[0] + m_scaleSpd;
+        float s = m_scale[0] + m_scaleSpd * dt;
 
         if (m_scaleSpd > 0.0f) {
             if (s >= m_scaleLimit) {
@@ -4495,7 +4709,7 @@ void ccMagicCircleElement::Draw()
     if (m_fadeSpd != 0.0f) {
         float t = GetTransparency();
 
-        t += m_fadeSpd;
+        t += m_fadeSpd * dt;
         if (m_fadeSpd > 0.0f) {
             if (t >= m_fadeLimit) {
                 t = m_fadeLimit;
@@ -4583,8 +4797,17 @@ void ccDarkHandElement::Draw()
     sceVu0FVECTOR spP;
     ccAnm* hand;
 
-    cnt = m_count++;
     hand = m_hand;
+    if (!PC_IsFixedTick()) {
+        hand->AnimateForward();
+        hand->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
+        hand->localtp = m_transparency;
+        hand->Draw();
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
+    cnt = m_count++;
     ccTransPosW2P(spP, m_sp);
     sceVu0CopyVector(offset, m_offset);
     if (cnt == 0) {
@@ -4610,7 +4833,7 @@ void ccDarkHandElement::Draw()
         offset[2] += m_speed[0];
     }
 
-    hand->AnimateForward();
+    PcAnimateRender(hand);
     hand->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     hand->localtp = m_transparency;
     hand->Draw();
@@ -4681,7 +4904,7 @@ void ccDarkBallElement::Draw()
 
     eff->scaleX = eff->scaleY = m_scale[0];
     eff->Draw(m_pos, 0);
-    if (m_proccess++ == 0) {
+    if (PC_IsFixedTick() && m_proccess++ == 0) {
         m_gpStar->pauseFlag = 0;
     }
 }
@@ -4724,7 +4947,7 @@ void ccFireElement::Draw()
     sceVu0RotMatrixZ(mat, mat, m_dirc[2]);
     sceVu0RotMatrixZ(mat, mat, -1.5707964f);
     sceVu0TransMatrix(mat, mat, m_pos);
-    anmEnd = fire->AnimateForward();
+    anmEnd = PcAnimateRender(fire);
     SetFrameMatrix(fire, mat);
     fire->localtp = m_transparency;
     fire->Draw();
@@ -4735,7 +4958,7 @@ void ccFireElement::Draw()
     SetFrameMatrix(kasa, mat);
     kasa->SetTransparency(m_transparency);
     kasa->Draw();
-    m_kasaRot += 0.10471976f;
+    m_kasaRot += 0.10471976f * PC_DtScale();
     if (m_kasaRot > 3.1415927f) {
         m_kasaRot -= 6.2831855f;
     }
@@ -4800,7 +5023,7 @@ void ccStarElement::Draw()
     eff->rotate = m_dirc[1];
     eff->Draw(m_pos, 0);
     rot = m_dirc[1];
-    rot += 0.20943952f;
+    rot += 0.20943952f * PC_DtScale();
     if (rot > 3.1415927f) {
         rot -= 6.2831855f;
     }
@@ -4853,7 +5076,7 @@ void ccDarkElement::Draw()
     cmp->SetTransparency(m_transparency);
     cmp->Draw();
     for (int i = 1; i < 3; i++) {
-        m_dirc[i] += 0.20943952f;
+        m_dirc[i] += 0.20943952f * PC_DtScale();
         if (m_dirc[i] > 3.1415927f) {
             m_dirc[i] -= 6.2831855f;
         }
@@ -4949,6 +5172,10 @@ void ccThunderElement::Draw()
         nco++;
     }
 
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (anmIndex != 19 && ++anmIndex == 19) {
         m_bShock = 1;
     }
@@ -5027,7 +5254,7 @@ ccAutoRingElement::~ccAutoRingElement()
 void ccAutoRingElement::Draw()
 {
     if (m_ring) {
-        m_ring->Scale[0] += m_scaleSpd;
+        m_ring->Scale[0] += m_scaleSpd * PC_DtScale();
     }
 }
 
@@ -5259,11 +5486,15 @@ void ccRingElement::Draw()
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Scale);
     }
     else {
+        float dt = PC_DtScale();
+        sceVu0FVECTOR ds;
+
         t = Transparency;
-        sceVu0AddVector(Scale, Scale, Spoint);
+        sceVu0ScaleVector(ds, Spoint, dt);
+        sceVu0AddVector(Scale, Scale, ds);
         EffCmp->SetMatrix_PosRotXYZScale(Pos, Rot, Scale);
         EffCmp->SetTransparency(t);
-        t -= Tpoint;
+        t -= Tpoint * dt;
         if (t < 0.0f) {
             m_delFlag = 1;
         }
@@ -5293,7 +5524,7 @@ void ccFireBallElement::Draw()
     ccAnm* anm = m_anmBall;
     int anmEnd;
 
-    anmEnd = anm->AnimateForward();
+    anmEnd = PcAnimateRender(anm);
     anm->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     anm->localtp = m_transparency;
     anm->Draw();
@@ -5320,7 +5551,7 @@ void ccPlasmaBallElement::Draw()
 {
     ccAnm* anm = m_anmBall;
 
-    anm->AnimateForward();
+    PcAnimateRender(anm);
     anm->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     anm->localtp = m_transparency;
     anm->Draw();
@@ -5367,10 +5598,15 @@ void ccSoilUpheavalElement::Draw()
     sceVu0FVECTOR speed;
     sceVu0FVECTOR spP;
 
-    cnt = m_count++;
     rock->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     rock->SetTransparency(m_transparency);
     rock->Draw();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
+    cnt = m_count++;
     sceVu0CopyVector(offset, m_offset);
     sceVu0CopyVector(speed, m_speed);
     if (cnt == 0) {
@@ -5447,11 +5683,16 @@ void ccTreeUpheavalElement::Draw()
     ccClump* tree;
     sceVu0FVECTOR r;
 
-    cnt = m_count++;
     tree = &m_tree;
     tree->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     tree->SetTransparency(m_transparency);
     tree->Draw();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
+    PcFixedDtScope pcFixed;
+    cnt = m_count++;
     sceVu0CopyVector(offset, m_offset);
     sceVu0CopyVector(speed, m_speed);
     if (cnt == 0) {
@@ -5541,7 +5782,7 @@ void ccDarkBatElement::Draw()
     ccAnm* anm = m_anmBat;
     int anmEnd;
 
-    anmEnd = anm->AnimateForward();
+    anmEnd = PcAnimateRender(anm);
     anm->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     anm->localtp = m_transparency;
     anm->Draw();
@@ -5609,7 +5850,9 @@ ccExplodeElement::~ccExplodeElement()
 void ccExplodeElement::Draw()
 {
     ccAnm* anm = m_anm;
+    PcRenderDtScope pcRenderDt;
     int anmEnd = anm->AnimateForward();
+    sceVu0FVECTOR dv;
 
     anm->SetMatrix_PosRotZYXScale(m_pos, m_dirc, m_scale);
     anm->localtp = m_transparency;
@@ -5617,7 +5860,8 @@ void ccExplodeElement::Draw()
     AnimateFade();
     AnimateScale();
     ccTransPosW2P(m_pos, m_pos);
-    sceVu0AddVector(m_pos, m_pos, m_speed);
+    sceVu0ScaleVector(dv, m_speed, PC_DtScale());
+    sceVu0AddVector(m_pos, m_pos, dv);
     ccTransPosP2W(m_pos, m_pos);
     if (anmEnd) {
         m_delFlag = 1;
@@ -5691,6 +5935,8 @@ void ccEnergyGrowElement::Draw()
     float movMax = m_movMax;
     float movV = m_movV;
 
+    float dt = PC_DtScale();
+
     tbl = m_energyTbl;
     while (tblNum--) {
         if (tbl->status) {
@@ -5698,8 +5944,8 @@ void ccEnergyGrowElement::Draw()
             eff->transparency = tbl->transparency;
             eff->Draw(tbl->pos, tbl->anmIndex);
             v = tbl->velocity;
-            tbl->pos[2] += v;
-            v += movA;
+            tbl->pos[2] += v * dt;
+            v += movA * dt;
             if (movV < movMax && v > movMax) {
                 v = movMax;
             }
@@ -5708,7 +5954,7 @@ void ccEnergyGrowElement::Draw()
             switch (tbl->status) {
             case 1:
                 t = tbl->transparency;
-                t += 1.0f / tbl->fadeIn;
+                t += (1.0f / tbl->fadeIn) * dt;
                 if (t > 1.0f) {
                     t = 1.0f;
                     tbl->status++;
@@ -5718,7 +5964,7 @@ void ccEnergyGrowElement::Draw()
                 break;
             case 2:
                 t = tbl->noFade;
-                t -= 1.0f;
+                t -= dt;
                 if (t < 0.0f) {
                     t = 0.0f;
                     tbl->status++;
@@ -5728,7 +5974,7 @@ void ccEnergyGrowElement::Draw()
                 break;
             case 3:
                 t = tbl->transparency;
-                t -= 1.0f / tbl->fadeOut;
+                t -= (1.0f / tbl->fadeOut) * dt;
                 if (t < 0.0f) {
                     t = 0.0f;
                     tbl->status = 0;
@@ -5740,6 +5986,10 @@ void ccEnergyGrowElement::Draw()
         }
 
         tbl++;
+    }
+
+    if (!PC_IsFixedTick()) {
+        return;
     }
 
     if (m_life) {
@@ -5863,6 +6113,7 @@ ccBubbleElement::~ccBubbleElement()
 void ccBubbleElement::Draw()
 {
     ccEff* eff = m_bubble;
+    PcRenderDtScope pcRenderDt;
     int fadeEnd;
     int scaleEnd;
 
@@ -5870,9 +6121,11 @@ void ccBubbleElement::Draw()
     eff->scaleX = m_scale[0];
     eff->scaleY = m_scale[1];
     eff->Draw(m_pos, m_pat);
-    m_pat++;
-    if (m_pat >= eff->GetPatNum()) {
-        m_pat = 0;
+    if (PC_IsFixedTick()) {
+        m_pat++;
+        if (m_pat >= eff->GetPatNum()) {
+            m_pat = 0;
+        }
     }
 
     fadeEnd = AnimateFade();
@@ -5930,7 +6183,7 @@ ccTornadeObjectCtrlElement::~ccTornadeObjectCtrlElement()
 // FAKEMATCH
 void ccTornadeObjectCtrlElement::Main()
 {
-    if (m_element) {
+    if (PC_IsFixedTick() && m_element) {
         m_element->m_count += m_rotSpeed[0];
     }
 }
@@ -5965,6 +6218,10 @@ ccTornadeElement::ccTornadeElement(ccSkill* skillPtr, int level)
 
 void ccTornadeElement::Main()
 {
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (ccSkillEntryCheck(m_skillPtr)) {
         sceVu0CopyVector(m_tPos, m_skillPtr->tPos);
         if (!ccCheckTarget(m_skillPtr->creator)) {
@@ -6511,7 +6768,7 @@ void ccThunderBoltElement::Draw()
         tbl++;
     }
 
-    if (hoge++ == Time) {
+    if (PC_IsFixedTick() && hoge++ == Time) {
         m_delFlag = 1;
         EndFlg = 1;
         if (flg2) {

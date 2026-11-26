@@ -120,7 +120,8 @@ int Audio_control::MainAudio_control()
         }
 
         Strlist();
-        if (--PreviewCount == -1) {
+        // The count leaves 30 on the frame the movie plays, tick or not, so it plays once.
+        if ((PreviewCount == 30 || PC_IsFixedTick()) && --PreviewCount == -1) {
             Accesmode = 4;
             pushflg = 0;
             pushcnt = 0;
@@ -529,7 +530,7 @@ void Audio_control::StartStream()
         ccSeOn(7);
     }
 
-    if (PreviewCount >= 0) {
+    if (PC_IsFixedTick() && PreviewCount >= 0) {
         PreviewCount++;
     }
 

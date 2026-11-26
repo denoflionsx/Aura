@@ -442,7 +442,7 @@ void ccEnemyC::exclusive()
 
     switch (eneType) {
     case 3:
-        if (actNum == 5 && (actCnt & 1)) {
+        if (PC_IsFixedTick() && actNum == 5 && (actCnt & 1)) {
             for (i = 0; i < 4; i++) {
                 sceVu0CopyMatrix(lmat, anm->lwMatrix);
                 sceVu0CopyVector(lpos, wheelPos[i]);

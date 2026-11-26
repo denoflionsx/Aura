@@ -73,6 +73,8 @@ bool trace_dma()
 
 ChainEnd run_chain(int ch, const uint64_t* tag, bool tte, bool tie)
 {
+    ps2::HostAllocScope host_alloc; // payload buffers belong to the host heap
+    ps2::vif::BatchScope vif_batch;
     ChainEnd result;
     if (trace_dma()) {
         ps2_log("[dma] ch%d chain start %p", ch, static_cast<const void*>(tag));

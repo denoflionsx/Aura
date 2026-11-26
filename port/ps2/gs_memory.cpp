@@ -71,8 +71,13 @@ uint16_t g_clut[512];
 void rehash_clut()
 {
     uint64_t h = 1469598103934665603ull;
-    for (uint16_t v : g_clut) {
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(g_clut);
+    for (size_t i = 0; i < sizeof(g_clut); i += 8) {
+        uint64_t v;
+        std::memcpy(&v, p + i, 8);
         h = (h ^ v) * 1099511628211ull;
+        // Fold the top bits down: bit 63 (an entry's alpha bit 7) otherwise only reaches the hash's bit 63 and can cancel.
+        h ^= h >> 32;
     }
     g_clut_hash = h;
 }
@@ -287,6 +292,15 @@ void for_rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int 
 void rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, PageSet& out)
 {
     for_rect_pages(psm, bp, bw, x0, y0, x1, y1, [&](uint32_t pg) { out.set(pg); });
+}
+
+uint64_t hash_rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
+{
+    uint64_t sig = 14695981039346656037ull;
+    for_rect_pages(psm, bp, bw, x0, y0, x1, y1, [&](uint32_t pg) {
+        sig = (sig ^ ((static_cast<uint64_t>(pg) << 32) | g_page_gen[pg])) * 1099511628211ull;
+    });
+    return sig;
 }
 
 void touch_rect(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1)
@@ -623,12 +637,8 @@ uint32_t pack16(uint32_t rgba)
     return ((rgba >> 3) & 0x1f) | (((rgba >> 11) & 0x1f) << 5) | (((rgba >> 19) & 0x1f) << 10) | ((rgba >> 31) << 15);
 }
 
-void clut_load(uint64_t tex0, uint64_t texclut)
-{
-    clut_load_with(tex0, texclut, [](uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) { return read_pixel(psm, bp, bw, x, y); });
-}
-
-void clut_load_with(uint64_t tex0, uint64_t texclut, const std::function<uint32_t(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>& read_pixel)
+template <typename ReadFn>
+void clut_load_impl(uint64_t tex0, uint64_t texclut, ReadFn&& read_pixel)
 {
     uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
     uint32_t cbp = static_cast<uint32_t>(bits(tex0, 37, 14));
@@ -723,6 +733,18 @@ void clut_load_with(uint64_t tex0, uint64_t texclut, const std::function<uint32_
         }
         ps2_log("[gs] clut 39e8 entries 0-63 (bbggrr): %s", line);
     }
+}
+
+void clut_load(uint64_t tex0, uint64_t texclut)
+{
+    clut_load_impl(tex0, texclut, [](uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y) {
+        return read_pixel(psm, bp, bw, x, y);
+    });
+}
+
+void clut_load_with(uint64_t tex0, uint64_t texclut, const std::function<uint32_t(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>& read_pixel)
+{
+    clut_load_impl(tex0, texclut, read_pixel);
 }
 
 uint32_t clut_lookup(uint64_t tex0, uint32_t index, uint64_t texa)

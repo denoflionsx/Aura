@@ -219,14 +219,15 @@ void ROOTTOWN04::DrawBG()
     ccMaterial* mat;
     ccDummyPosChunk* dmy;
 
-    v[0] += 0.01f;
-    v[1] += 0.002f;
+    float dt = PC_DtScale();
+    v[0] += 0.01f * dt;
+    v[1] += 0.002f * dt;
     if (v[0] > 1.0f) {
-        v[0] = 0.0f;
+        v[0] = PC_WrapUV(v[0]);
     }
 
     if (v[1] > 1.0f) {
-        v[1] = 0.0f;
+        v[1] = PC_WrapUV(v[1]);
     }
 
     mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sr4clo1", 0);
@@ -370,7 +371,7 @@ void ROOTTOWN04::DrawMap()
     PC_UiMapBegin(1);
 #endif
 
-    ccRotate(r, 0.31415927f);
+    ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
         alpha = 128;
@@ -493,7 +494,7 @@ void ROOTTOWN04::DrawMap()
             }
 
             map[1]->MakePacket(0, 1);
-            if (RT04ICONPOS[i].alpha != 128) {
+            if (PC_IsFixedTick() && RT04ICONPOS[i].alpha != 128) {
                 RT04ICONPOS[i].alpha += 4;
                 if (RT04ICONPOS[i].alpha > 128) {
                     RT04ICONPOS[i].alpha = 128;
@@ -522,9 +523,11 @@ void ROOTTOWN04::DrawMap()
                 map[1]->SetDrawPos(RT04ICONPOS[i].tmpx2, RT04ICONPOS[i].tmpy2);
                 map[1]->SetAlpha(RT04ICONPOS[i].alpha);
                 map[1]->MakePacket(0, 1);
-                RT04ICONPOS[i].alpha -= 4;
-                if (RT04ICONPOS[i].alpha < 0) {
-                    RT04ICONPOS[i].alpha = 0;
+                if (PC_IsFixedTick()) {
+                    RT04ICONPOS[i].alpha -= 4;
+                    if (RT04ICONPOS[i].alpha < 0) {
+                        RT04ICONPOS[i].alpha = 0;
+                    }
                 }
             }
             else {

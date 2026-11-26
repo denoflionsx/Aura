@@ -880,7 +880,7 @@ unsigned char Data_Control::CurRepeat(unsigned int key)
         return 0;
     }
     else if (ccSys->pad[0].repeat & key) {
-        if (KeyIn(saveData->assignPADcancel | saveData->assignPADok, key)) {
+        if (!PC_IsFixedTick() || KeyIn(saveData->assignPADcancel | saveData->assignPADok, key)) {
             return 0;
         }
 

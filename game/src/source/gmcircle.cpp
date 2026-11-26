@@ -537,69 +537,79 @@ unsigned char ccMagicCircle::main()
 
     ccTransPosW2P(posP, pos);
     ccTransPosP2W(pos, posP);
-    switch (actNum) {
-    case 0:
-        if (ccCheckTarget(plw.pw) && plDist <= 3000.0f) {
-            ccSeOn3D(0xD8, pos);
-            ccSeOn3D(0xD9, pos);
-            actNum = 1;
-            actCnt = 0;
-        }
-        break;
-    case 1:
-        if (actCnt++ > 30) {
-            anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF("ANM_xmagcir2", 0), 0);
-            actNum = 2;
-            actCnt = 0;
-            destFlag = 1;
-        }
-        break;
-    case 2:
-        if (actCnt++ > 20) {
-            ccSeOn3D(0xD7, pos);
-            g_entCtrl->entryCircleObject(this);
-            actNum = 3;
-            actCnt = 0;
-        }
-        break;
-    case 3:
-        actCnt++;
-        if (anmFlag) {
-            actNum = 4;
-            actCnt = 0;
-        }
-        break;
-    case 4:
-        if (actCnt++ > 64) {
-            if (entParam.entRoot) {
-                CountCircle(saveData);
-                if (g_entCtrl->mcNum == 1) {
-                    ccStartThread(ccThDfComp, 0x21, 0x1000);
-                    switch (game->GetArea()) {
-                    case 1:
-                        CountFieldComplete(saveData);
-                        break;
-                    case 2:
-                        if (worldman->GetFieldType() == 4 && game->dungeon == 0) {
+    if (PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
+        switch (actNum) {
+        case 0:
+            if (ccCheckTarget(plw.pw) && plDist <= 3000.0f) {
+                ccSeOn3D(0xD8, pos);
+                ccSeOn3D(0xD9, pos);
+                actNum = 1;
+                actCnt = 0;
+            }
+            break;
+        case 1:
+            if (actCnt++ > 30) {
+                anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF("ANM_xmagcir2", 0), 0);
+                anmFlag = 0;
+                actNum = 2;
+                actCnt = 0;
+                destFlag = 1;
+            }
+            break;
+        case 2:
+            if (actCnt++ > 20) {
+                ccSeOn3D(0xD7, pos);
+                g_entCtrl->entryCircleObject(this);
+                actNum = 3;
+                actCnt = 0;
+            }
+            break;
+        case 3:
+            actCnt++;
+            if (anmFlag) {
+                anmFlag = 0;
+                actNum = 4;
+                actCnt = 0;
+            }
+            break;
+        case 4:
+            if (actCnt++ > 64) {
+                if (entParam.entRoot) {
+                    CountCircle(saveData);
+                    if (g_entCtrl->mcNum == 1) {
+                        ccStartThread(ccThDfComp, 0x21, 0x1000);
+                        switch (game->GetArea()) {
+                        case 1:
                             CountFieldComplete(saveData);
+                            break;
+                        case 2:
+                            if (worldman->GetFieldType() == 4 && game->dungeon == 0) {
+                                CountFieldComplete(saveData);
+                            }
+                            else {
+                                CountDungeonComplete(saveData);
+                            }
+                            break;
                         }
-                        else {
-                            CountDungeonComplete(saveData);
-                        }
-                        break;
                     }
                 }
+
+                return 1;
             }
-
-            return 1;
+            break;
         }
-        break;
-    }
 
-    createPart();
-    MovePart();
+        createPart();
+        MovePart();
+    }
     if (actNum != 0 || plDist < 7000.0f) {
-        anmFlag = anm->AnimateForward();
+        if (PC_DynamicTimestepActive()) {
+            anmFlag |= anm->AnimateForward();
+        }
+        else {
+            anmFlag = anm->AnimateForward();
+        }
         if (dispSW) {
             dispSW = ccCheckCameraDeg(pos, 0x3000) != 0;
             if (dispSW) {

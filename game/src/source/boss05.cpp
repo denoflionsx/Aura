@@ -538,62 +538,65 @@ void ccBoss05::Main()
 
     y = x = 0; // UNUSED: for DWARF
     if (!exit) {
-        CalcRealEx(0);
-        CalcTargetInfo();
-        ccTransPosW2P(centerPosP, centerPos);
-        centerDist = ccGetDist(posP, centerPosP);
-        centerDirc = ccGetDirc(posP, centerPosP);
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcRealEx(0);
+            CalcTargetInfo();
+            ccTransPosW2P(centerPosP, centerPos);
+            centerDist = ccGetDist(posP, centerPosP);
+            centerDirc = ccGetDirc(posP, centerPosP);
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
-        }
-        else {
-            stopCount = 0;
-        }
-
-        if (m_brotherP->condition.hold || m_brotherM->condition.hold) {
-            condition.hold = 1;
-        }
-        else {
-            condition.hold = 0;
-        }
-
-        Think();
-        Action();
-        if (lockPlayer) {
-            for (i = 0; i < 3; i++) {
-                ch = ccPartyManager.GetMemberChar(i);
-                if (ccCheckTarget(ch)) {
-                    ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
-                }
+            if (m_brotherP->condition.hold || m_brotherM->condition.hold) {
+                condition.hold = 1;
+            }
+            else {
+                condition.hold = 0;
             }
 
-            if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
-                ccMenu->SetMenuForbid(1);
-                if (bReserveForbidChatExcept) {
-                    ccMenu->forbidChatExcept = 1;
+            Think();
+            Action();
+            if (lockPlayer) {
+                for (i = 0; i < 3; i++) {
+                    ch = ccPartyManager.GetMemberChar(i);
+                    if (ccCheckTarget(ch)) {
+                        ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+                    }
                 }
 
+                if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
+                    ccMenu->SetMenuForbid(1);
+                    if (bReserveForbidChatExcept) {
+                        ccMenu->forbidChatExcept = 1;
+                    }
+
+                    bReserveForbidMenu = 0;
+                    bReserveForbidChatExcept = 0;
+                }
+
+                {
+                    if (((ccBossParam*)personality)->PPcount > 0) {
+                        ((ccBossParam*)personality)->PPcount++;
+                    }
+                }
+            }
+            else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
+                ccMenu->forbid = 0;
+                ccMenu->forbidChatExcept = 0;
                 bReserveForbidMenu = 0;
                 bReserveForbidChatExcept = 0;
             }
-
-            {
-                if (((ccBossParam*)personality)->PPcount > 0) {
-                    ((ccBossParam*)personality)->PPcount++;
-                }
-            }
-        }
-        else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
-            ccMenu->forbid = 0;
-            ccMenu->forbidChatExcept = 0;
-            bReserveForbidMenu = 0;
-            bReserveForbidChatExcept = 0;
         }
 
         Move();
@@ -604,7 +607,10 @@ void ccBoss05::Main()
         BossParamOf(m_brotherP)->PPcount = BossParamOf(this)->PPcount;
         BossParamOf(m_brotherM)->PPcount = BossParamOf(this)->PPcount;
         Slave();
-        m_slaveHold = 0;
+        if (PC_IsFixedTick()) {
+            m_slaveHold = 0;
+        }
+
         if (effSW) {
             DrawBossEffect();
         }
@@ -613,22 +619,27 @@ void ccBoss05::Main()
             DrawStageEffect();
         }
 
-        condition.hold = 0;
+        if (PC_IsFixedTick()) {
+            condition.hold = 0;
+        }
     }
 }
 
 void ccBoss05::Move()
 {
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
 
     ccTransPosW2P(posP, pos);
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
     ccTransPosP2W(pos, posP);
 }
 
@@ -1839,8 +1850,10 @@ void ccBoss05Brother::Move()
     sceVu0FMATRIX mat;
     ccBoss05* parent;
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
 
-    spdB = m_moveSpdB;
+    spdB = m_moveSpdB * dt;
     moveDircB = m_moveDircB;
     parent = (ccBoss05*)master;
     if (0.0f != spdB) {
@@ -1849,17 +1862,19 @@ void ccBoss05Brother::Move()
     }
 
     sceVu0UnitMatrix(mat);
-    sceVu0TransMatrix(mat, mat, m_moveVectorB);
+    sceVu0ScaleVector(mv, m_moveVectorB, dt);
+    sceVu0TransMatrix(mat, mat, mv);
     sceVu0ApplyMatrix(m_posB, mat, m_posB);
     parent->TransPosB2W(pos, m_posB);
     ccTransPosW2P(posP, pos);
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
     ccTransPosP2W(pos, posP);
     if (m_bTransInvOffset) {
         sceVu0SubVector(pos, pos, m_invOffset);
@@ -1871,6 +1886,10 @@ void ccBoss05Brother::Move()
 void ccBoss05Brother::Main()
 {
     ccBoss::Main();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     condition.hold = 0;
     if (m_parent->lockPlayer) {
         if (((ccBossParam*)personality)->PPcount > 0) {
@@ -2032,6 +2051,7 @@ void ccBoss05Brother::OnThinkEpitaphWave()
             anmw->frameSpd = 0x200;
             anmw->SetMatrix_PosRotZYX(pos, dirc);
             DrawParts(anmw, 0);
+            PcKeepThinkParts(anmw, 0);
             if (anm->frameNow == 55) {
                 ccBossSkillDamage(this, pos, 18);
             }
@@ -2280,6 +2300,7 @@ void ccBoss05Brother::OnThinkWave()
             anmw->frameSpd = 0x200;
             anmw->SetMatrix_PosRotZYX(pos, dirc);
             DrawParts(anmw, 0);
+            PcKeepThinkParts(anmw, 0);
             if (anm->frameNow == 55) {
                 ccBossSkillDamage(this, pos, 18);
             }

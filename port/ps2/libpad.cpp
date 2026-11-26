@@ -1,6 +1,7 @@
 // libpad: a DualShock 2 in analog mode on each connected port, fed by the host.
 #include "ps2/clock.h"
 #include "ps2/ps2.h"
+#include "include/pc_timestep.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
 #include "libpad.h"
@@ -171,18 +172,20 @@ int scePadPortClose(int, int)
 extern "C" int g_swap_count; // port/ps2/libgraph.cpp: the game's frames
 
 namespace {
-uint16_t g_press;    // buttons the game's screens press for the mouse (PC_PadPress), wire order
-int g_press_at = -10; // the frame they were pressed in
+uint16_t g_press;          // buttons the game's screens press for the mouse (PC_PadPress), wire order
+int g_press_at = -10;      // the swap frame they were pressed in
+unsigned int g_press_fixed_at = 0; // fixed tick when pressed, so CC_TH_FIXED threads also see it
 } // namespace
 
 // A screen's mouse click or right-click as the pad's button (port/include/pc_input.h): `bits` in the
-// game's order (ccPad: the wire's two bytes swapped), held through the next two frames, so every
-// thread reading the pad sees it pressed, as a real press.
+// game's order (ccPad: the wire's two bytes swapped), held through the next two frames (and at least
+// one fixed tick), so every thread reading the pad sees it pressed, as a real press.
 extern "C" void PC_PadPress(unsigned int bits)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_press = static_cast<uint16_t>(((bits & 0xff) << 8) | ((bits >> 8) & 0xff));
     g_press_at = g_swap_count;
+    g_press_fixed_at = PC_FixedTickCount();
 }
 
 // Fills the 32-byte DMA buffer the same way the pad driver does for an analog controller.
@@ -200,7 +203,10 @@ int scePadRead(int port, int slot, unsigned char* rdata)
     }
     g_held[port] &= pad.buttons;
     uint16_t pressed = static_cast<uint16_t>(pad.buttons & ~g_held[port]);
-    if (port == 0 && g_swap_count > g_press_at && g_swap_count <= g_press_at + 2) {
+    // Held through the first frame that carries a tick after the press.
+    if (port == 0 && g_swap_count > g_press_at
+        && (g_swap_count <= g_press_at + 2
+            || PC_FixedTickCount() - static_cast<unsigned int>(PC_FixedTicks()) <= g_press_fixed_at)) {
         pressed |= g_press;
     }
     uint16_t buttons = static_cast<uint16_t>(~pressed); // active-low on the wire

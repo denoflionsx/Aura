@@ -111,45 +111,49 @@ void AIRSHIP::Move()
     sceVu0FVECTOR smokePos;
     sceVu0FVECTOR pos2;
 
+    float dt = PC_DtScale();
+
     pos[2] = -500.0f;
     ship[0]->SetMatrix_PosRotXYZ(pos, rot);
     ship[0]->AnimateForward();
     pos[2] = 0.0f;
     if (sleep) {
-        sleep--;
+        if (PC_IsFixedTick()) {
+            sleep--;
+        }
         switch (turn) {
         case 0:
-            rot[2] -= 0.010471975f;
+            rot[2] -= 0.010471975f * dt;
             if (sleep == 0) {
                 rot[2] = 0.0f;
             }
             break;
         case 1:
-            rot[2] += -0.0052359877f;
+            rot[2] += -0.0052359877f * dt;
             if (sleep == 0) {
                 rot[2] = -1.5707964f;
             }
             break;
         case 2:
-            rot[2] += -0.0052359877f;
+            rot[2] += -0.0052359877f * dt;
             if (sleep == 0) {
                 rot[2] = 3.1415927f;
             }
             break;
         case 3:
-            rot[2] += -0.010471975f;
+            rot[2] += -0.010471975f * dt;
             if (sleep == 0) {
                 rot[2] = 0.0f;
             }
             break;
         case 4:
-            rot[2] -= -0.0052359877f;
+            rot[2] -= -0.0052359877f * dt;
             if (sleep == 0) {
                 rot[2] = 1.5707964f;
             }
             break;
         case 5:
-            rot[2] -= -0.0052359877f;
+            rot[2] -= -0.0052359877f * dt;
             if (sleep == 0) {
                 rot[2] = 3.1415927f;
             }
@@ -164,6 +168,10 @@ void AIRSHIP::Move()
     }
 
     if (sleep2) {
+        if (!PC_IsFixedTick()) {
+            return;
+        }
+
         sleep2--;
         if (smokeSleep == 0) {
             smokePos[0] = -180.0f;
@@ -200,7 +208,7 @@ void AIRSHIP::Move()
         return;
     }
 
-    speed = 0.0005f + speed;
+    speed = 0.0005f * dt + speed;
     if (speed >= 1.0f) {
         speed = 0.0f;
         sceVu0CopyVector(pos, goalPos);
@@ -243,6 +251,10 @@ void AIRSHIP::Move()
 
     sceVu0ScaleVector(add, dist, speed);
     sceVu0AddVector(pos, add, startPos);
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (smokeSleep == 0) {
         smokePos[0] = -180.0f;
         smokePos[1] = 500.0f;
@@ -508,14 +520,15 @@ void ROOTTOWN03::DrawBG()
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     ccMaterial* mat;
 
-    v[0] += 0.001f;
-    v[1] += 0.002f;
+    float dt = PC_DtScale();
+    v[0] += 0.001f * dt;
+    v[1] += 0.002f * dt;
     if (v[0] > 1.0f) {
-        v[0] = 0.0f;
+        v[0] = PC_WrapUV(v[0]);
     }
 
     if (v[1] > 1.0f) {
-        v[1] = 0.0f;
+        v[1] = PC_WrapUV(v[1]);
     }
 
     pos[0] = 0.0f;
@@ -597,7 +610,7 @@ void ROOTTOWN03::DrawFloor()
 
 static inline void FadeInIcon(ICONPOS* p)
 {
-    if (p->alpha != 128) {
+    if (PC_IsFixedTick() && p->alpha != 128) {
         p->alpha += 4;
         if (p->alpha > 128) {
             p->alpha = 128;
@@ -634,7 +647,7 @@ void ROOTTOWN03::DrawMap()
     PC_UiMapBegin(1);
 #endif
 
-    ccRotate(r, 0.31415927f);
+    ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
         alpha = 128;
@@ -781,9 +794,11 @@ void ROOTTOWN03::DrawMap()
                 map[1]->SetDrawPos(RT03ICONPOS[i].tmpx2, RT03ICONPOS[i].tmpy2);
                 map[1]->SetAlpha(RT03ICONPOS[i].alpha);
                 map[1]->MakePacket(0, 1);
-                RT03ICONPOS[i].alpha -= 4;
-                if (RT03ICONPOS[i].alpha < 0) {
-                    RT03ICONPOS[i].alpha = 0;
+                if (PC_IsFixedTick()) {
+                    RT03ICONPOS[i].alpha -= 4;
+                    if (RT03ICONPOS[i].alpha < 0) {
+                        RT03ICONPOS[i].alpha = 0;
+                    }
                 }
             }
             else {
@@ -874,9 +889,9 @@ void ROOTTOWN03::Draw()
 #ifdef PC_PORT
     PC_HudEnd();
 #endif
-    u += 0.005f;
+    u += 0.005f * PC_DtScale();
     if (u >= 1.0f) {
-        u = 0.0f;
+        u = PC_WrapUV(u);
     }
 
     worldman->SetActiveLayer(0);

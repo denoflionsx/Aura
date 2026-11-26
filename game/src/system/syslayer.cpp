@@ -1246,7 +1246,7 @@ void ccLayer::MakePacketDrawBuffTrans(ccTexChunk* texChunk)
         if (texChunk) {
             g_pc_vk_water_tbp = (unsigned int)(Tex0Of(texChunk) & 0x3FFF);
             g_pc_vk_water_tex_chunk = texChunk;
-            g_pc_vk_water_frame = ccSys->count;
+            g_pc_vk_water_frame = PC_RenderFrameCount();
         }
         PcVkPostFx fx = {};
         fx.kind = PC_VK_POSTFX_SCENE_COPY;

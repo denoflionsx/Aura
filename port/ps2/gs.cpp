@@ -143,6 +143,10 @@ std::FILE* g_capture;
 bool g_replaying;
 void capture_vsync();
 bool capture_pending();
+inline bool vk_only_gs()
+{
+    return render::vk_active() && !g_capture && !capture_pending() && !pgs::active() && !g_replaying;
+}
 void capture_record(uint8_t type, uint8_t path, const void* data, uint32_t bytes)
 {
     if (type <= CAP_KICK && pgs::active()) {
@@ -3198,6 +3202,9 @@ void write_priv_now(int reg, uint64_t value)
 
 uint64_t read_priv(int reg)
 {
+    if (vk_only_gs()) {
+        return reg >= 0 && reg < 0x80 ? __atomic_load_n(&g_priv[reg], __ATOMIC_RELAXED) : 0;
+    }
     parse_drain();
     std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
     return reg >= 0 && reg < 0x80 ? __atomic_load_n(&g_priv[reg], __ATOMIC_RELAXED) : 0;
@@ -5621,6 +5628,12 @@ void parse_drain()
 
 void write_priv(int reg, uint64_t value)
 {
+    if (vk_only_gs()) {
+        if (reg >= 0 && reg < 0x80) {
+            __atomic_store_n(&g_priv[reg], value, __ATOMIC_RELAXED);
+        }
+        return;
+    }
     // CSR and IMR are read-modify-written by the game and set by vsync(): apply them now.
     if (sync_parse() || reg == CSR || reg == IMR) {
         parse_drain();
@@ -5900,6 +5913,27 @@ void upload_identity(uint64_t bitbltbuf, uint64_t trxreg, std::shared_ptr<const 
 
 void gif_kick_path1(const void* vu_mem, uint32_t mem_qwc, uint32_t addr)
 {
+    if (render::vk_active() && !t_sink) {
+        const uint64_t* mem = static_cast<const uint64_t*>(vu_mem);
+        uint32_t pos = addr % mem_qwc;
+        uint32_t sent = 0;
+        while (sent < mem_qwc) {
+            const uint64_t* tag = mem + ((pos + sent) % mem_qwc) * 2;
+            uint64_t lo = tag[0];
+            uint32_t nloop = static_cast<uint32_t>(lo & 0x7FFFu);
+            bool eop = ((lo >> 15) & 1u) != 0;
+            uint32_t flg = static_cast<uint32_t>((lo >> 58) & 3u);
+            uint32_t nreg = static_cast<uint32_t>((lo >> 60) & 0xFu);
+            if (nreg == 0) nreg = 16;
+            uint32_t body = (flg == 0) ? (nloop * nreg) : (flg == 1) ? ((nloop * nreg + 1) / 2) : nloop;
+            sent = std::min<uint32_t>(mem_qwc, sent + 1 + body);
+            if (eop) break;
+        }
+        uint32_t first = std::min(sent, mem_qwc - pos);
+        render::capture_gif_packet(mem + pos * 2, first);
+        render::capture_gif_packet(mem, sent - first); // (the part that wrapped: none, usually)
+        return;
+    }
     gif_kick_begin(vu_mem, mem_qwc, addr);
     gif_kick_step(UINT32_MAX);
 }
@@ -6192,6 +6226,10 @@ void vsync()
     // parse thread can hold through a long command (a big upload), or vblanks would stall
     // and the game with them. CSR is updated atomically instead.
     g_vsyncs_since_submit++;
+    if (vk_only_gs()) {
+        g_vsyncs_since_swap++;
+        return;
+    }
     if (sync_parse() || g_replaying) {
         ps2::HostAllocScope host_alloc;
         std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);

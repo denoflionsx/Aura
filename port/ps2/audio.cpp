@@ -5,6 +5,7 @@
 #include "ps2/audio.h"
 #include "ps2/cdvd.h"
 #include "ps2/ps2_log.h"
+#include "ps2/timestep.h"
 
 #include <algorithm>
 #include <atomic>
@@ -805,8 +806,9 @@ struct Stream {
 };
 
 Stream g_stream;
-Ring g_pcm { kRate * 4 };
-bool g_pcm_playing = false;
+Ring g_pcm { kRate * 8 };
+std::atomic<bool> g_pcm_playing { false };
+std::atomic<size_t> g_pcm_queued_atomic { 0 };
 Ring g_movie { kRate * 4 };      // the movie player's sound (movie.cpp)
 bool g_movie_playing = false;
 uint64_t g_movie_played = 0;     // its frames mixed: the movie's clock
@@ -995,6 +997,7 @@ void mix_block(float* out, int frames)
             out[f * 2] += l / 32768.0f;
             out[f * 2 + 1] += r / 32768.0f;
         }
+        g_pcm_queued_atomic.store(g_pcm.count, std::memory_order_relaxed);
     }
     if (g_movie_playing) {
         for (int f = 0; f < frames; f++) {
@@ -1270,6 +1273,7 @@ void pcm_reset()
     std::lock_guard<std::mutex> lock(g_mutex);
     g_pcm.clear();
     g_pcm_playing = false;
+    g_pcm_queued_atomic.store(0, std::memory_order_relaxed);
 }
 
 void movie_start()
@@ -1325,6 +1329,7 @@ void pcm_stop()
     std::lock_guard<std::mutex> lock(g_mutex);
     g_pcm_playing = false;
     g_pcm.clear();
+    g_pcm_queued_atomic.store(0, std::memory_order_relaxed);
 }
 
 void block_play(const uint8_t* ring, uint32_t size, uint32_t start)
@@ -1361,8 +1366,32 @@ void set_input_volume(float left, float right)
     g_block.vol[1] = right;
 }
 
+// A 1024-byte block (256 left samples, then 256 right) onto g_pcm; g_mutex held.
+static void pcm_queue_block(const uint8_t* block)
+{
+    for (int i = 0; i < 256; i++) {
+        int16_t l = static_cast<int16_t>(block[i * 2] | block[i * 2 + 1] << 8);
+        int16_t r = static_cast<int16_t>(block[512 + i * 2] | block[512 + i * 2 + 1] << 8);
+        g_pcm.push(l, r);
+    }
+    g_pcm_queued_atomic.store(g_pcm.count, std::memory_order_relaxed);
+}
+
 void pcm_push(const uint8_t* block)
 {
+    // Dynamic timestep: ccStream::PlaySceneMain paces the cutscene by the clock itself, so the push never waits.
+    if (ps2::timestep_dynamic_enabled()) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_output) {
+            return;
+        }
+        if (g_pcm.space() < 256) { // (a stalled device: the oldest block makes room)
+            g_pcm.read = (g_pcm.read + 256) % g_pcm.capacity();
+            g_pcm.count -= 256;
+        }
+        pcm_queue_block(block);
+        return;
+    }
     // The IOP takes blocks only as fast as it plays them, and the cutscene is paced by that:
     // its frames carry 1/30 s of audio each, and in parts the game would otherwise run at up
     // to 60 fps. While playing, at most kPlayingQueue frames stay queued and the push waits
@@ -1378,11 +1407,7 @@ void pcm_push(const uint8_t* block)
             bool room = g_pcm_playing ? g_pcm.count + 256 <= kPlayingQueue : g_pcm.space() >= 256;
             bool give_up = std::chrono::steady_clock::now() - start > std::chrono::seconds(1); // a stalled device
             if (room || (give_up && g_pcm.space() >= 256)) {
-                for (int i = 0; i < 256; i++) {
-                    int16_t l = static_cast<int16_t>(block[i * 2] | block[i * 2 + 1] << 8);
-                    int16_t r = static_cast<int16_t>(block[512 + i * 2] | block[512 + i * 2 + 1] << 8);
-                    g_pcm.push(l, r);
-                }
+                pcm_queue_block(block);
                 return;
             }
             if (!g_pcm_playing || give_up) {
@@ -1397,3 +1422,14 @@ void pcm_push(const uint8_t* block)
 }
 
 } // namespace ps2::audio
+
+extern "C" int PC_PcmClockActive(void)
+{
+    using namespace ps2::audio;
+    return g_output.load(std::memory_order_relaxed) && g_pcm_playing.load(std::memory_order_relaxed) && ps2::timestep_sim_fps() == 0.0;
+}
+
+extern "C" unsigned int PC_PcmQueuedFrames(void)
+{
+    return static_cast<unsigned int>(ps2::audio::g_pcm_queued_atomic.load(std::memory_order_relaxed));
+}

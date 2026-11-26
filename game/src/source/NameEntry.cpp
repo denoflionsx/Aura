@@ -678,6 +678,7 @@ void NameEntry_Control::SelName()
 void NameEntry_Control::AllTlans()
 {
     int n;
+    int fixed = PC_IsFixedTick();
 
     switch (m_Tlans_Act) {
     case 2:
@@ -694,7 +695,7 @@ void NameEntry_Control::AllTlans()
             m_Transparency = 128;
             m_Tlans_Act = 3;
         }
-        else {
+        else if (fixed) {
             m_Transparency -= m_SubTrans;
         }
 
@@ -707,7 +708,7 @@ void NameEntry_Control::AllTlans()
         m_Tlans_Act = 6;
         break;
     case 6:
-        m_Transparency += m_SubTrans;
+        if (fixed) m_Transparency += m_SubTrans;
         if (128 < m_Transparency) {
             m_Transparency = 128;
             m_Tlans_Act = 4;
@@ -750,14 +751,14 @@ void NameEntry_Control::AllTlans()
         }
 
         if (m_winFlg) {
-            m_winTrans += m_SubTrans >> 1;
+            if (fixed) m_winTrans += m_SubTrans >> 1;
             if (128 < m_winTrans) {
                 m_winTrans = 128;
                 m_winFlg = 0;
             }
         }
         else {
-            m_winTrans -= m_SubTrans >> 1;
+            if (fixed) m_winTrans -= m_SubTrans >> 1;
             if (m_winTrans < 0.0f) {
                 m_winTrans = 0;
                 m_winFlg = 1;
@@ -1931,7 +1932,7 @@ unsigned char NameEntry_Control::CurRepeat(unsigned int key)
         return 0;
     }
 
-    if (ccSys->pad[0].repeat & key) {
+    if ((ccSys->pad[0].repeat & key) && PC_IsFixedTick()) {
         m_Pushcnt += 1;
         if (m_Pushcnt == m_RepeatCount) {
             m_RepeatCount = 9;

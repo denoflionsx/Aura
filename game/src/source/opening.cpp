@@ -39,7 +39,7 @@ static inline unsigned char CurRepeat(ccOpening_Control* p, unsigned int key)
         p->m_Pushflg = 0;
         return 0;
     }
-    else if (ccSys->pad[0].repeat & key) {
+    else if ((ccSys->pad[0].repeat & key) && PC_IsFixedTick()) {
         p->m_Pushcnt++;
         if (p->m_Pushcnt == p->m_RepeatCount) {
             p->m_RepeatCount = 9;
@@ -162,7 +162,6 @@ int ccOpening_Control::Main()
 int ccOpening_Control::LogoMain()
 {
     static const char openingFile[12] = "opening.pss";
-    int br;
 
     switch (m_LogoAct) {
     case 0:
@@ -205,9 +204,7 @@ int ccOpening_Control::LogoMain()
     }
 
     if (m_LogoAct == 4) {
-        for (br = 0; br < 60; br++) {
-            ccBreathThread(1);
-        }
+        ccBreathThread(60);
     }
 
     return 0;
@@ -221,11 +218,11 @@ void ccOpening_Control::MOVEcount()
     switch (m_MainAct) {
     case 14:
     case 3:
-        m_DemoCount++;
+        if (PC_IsFixedTick()) m_DemoCount++;
         break;
     }
 
-    if (m_DemoCount == 2380) {
+    if (m_DemoCount == 2380 && PC_IsFixedTick()) { // once, on the tick that counts to it
         m_MainAct = 14;
         scFadeDef->EntryFlash3(20, 1, 1, 0x80000000);
     }
@@ -390,7 +387,7 @@ void ccOpening_Control::AllAnimate()
         break;
     }
 
-    m_Rot_ICO[1] -= 0.03f;
+    m_Rot_ICO[1] -= 0.03f * PC_DtScale();
     if (m_Rot_ICO[1] > 3.1415927f) {
         m_Rot_ICO[1] -= 6.2831855f;
     }
@@ -407,6 +404,9 @@ void ccOpening_Control::AllAnimate()
 
 void ccOpening_Control::AllTransparency()
 {
+    float dt = PC_DtScale();
+    int fixed = PC_IsFixedTick();
+
     switch (m_MainAct) {
     case 3:
         break;
@@ -414,20 +414,20 @@ void ccOpening_Control::AllTransparency()
         break;
     case 7:
         if (m_DatAct == 0) {
-            m_Transparency -= m_Alpha;
+            m_Transparency -= m_Alpha * dt;
             if (m_Transparency < 0.0f) {
                 m_Transparency = 0.0f;
             }
 
             m_Transparency_ico = m_Transparency;
         }
-        else if (m_Trans_Wait++ >= 30 && m_DatAct == 3) {
-            m_Transparency_ico += m_Alpha;
+        else if ((fixed ? m_Trans_Wait++ : m_Trans_Wait) >= 30 && m_DatAct == 3) {
+            m_Transparency_ico += m_Alpha * dt;
             if (m_Transparency_ico > 1.0f) {
                 m_Transparency_ico = 1.0f;
             }
 
-            m_Transparency += m_Alpha;
+            m_Transparency += m_Alpha * dt;
             if (m_Transparency > 1.0f) {
                 m_Transparency = 1.0f;
             }
@@ -440,7 +440,7 @@ void ccOpening_Control::AllTransparency()
         break;
     case 9:
         if (m_OptAct == 0) {
-            m_Transparency -= m_Alpha;
+            m_Transparency -= m_Alpha * dt;
             if (m_Transparency < 0.0f) {
                 m_Transparency = 0.0f;
             }
@@ -449,25 +449,25 @@ void ccOpening_Control::AllTransparency()
         }
         else if (m_OptAct == 2) {
             if (dtMenu->CheckMenuType() == 1) {
-                m_Transparency_win += 2.0f * m_Alpha;
+                m_Transparency_win += 2.0f * m_Alpha * dt;
                 if (m_Transparency_win > 1.0f) {
                     m_Transparency_win = 1.0f;
                 }
             }
             else {
-                m_Transparency_win -= 2.0f * m_Alpha;
+                m_Transparency_win -= 2.0f * m_Alpha * dt;
                 if (m_Transparency_win < 0.0f) {
                     m_Transparency_win = 0.0f;
                 }
             }
         }
-        else if (m_Trans_Wait++ >= 30 && m_OptAct == 4) {
-            m_Transparency_ico += m_Alpha;
+        else if ((fixed ? m_Trans_Wait++ : m_Trans_Wait) >= 30 && m_OptAct == 4) {
+            m_Transparency_ico += m_Alpha * dt;
             if (m_Transparency_ico > 1.0f) {
                 m_Transparency_ico = 1.0f;
             }
 
-            m_Transparency += m_Alpha;
+            m_Transparency += m_Alpha * dt;
             if (m_Transparency > 1.0f) {
                 m_Transparency = 1.0f;
             }
@@ -483,20 +483,20 @@ void ccOpening_Control::AllTransparency()
         break;
     case 11:
         if (m_NextAct == 0) {
-            m_Transparency -= m_Alpha;
+            m_Transparency -= m_Alpha * dt;
             if (m_Transparency < 0.0f) {
                 m_Transparency = 0.0f;
             }
 
             m_Transparency_ico = m_Transparency;
         }
-        else if (m_Trans_Wait++ >= 30 && m_NextAct == 3) {
-            m_Transparency_ico += m_Alpha;
+        else if ((fixed ? m_Trans_Wait++ : m_Trans_Wait) >= 30 && m_NextAct == 3) {
+            m_Transparency_ico += m_Alpha * dt;
             if (m_Transparency_ico > 1.0f) {
                 m_Transparency_ico = 1.0f;
             }
 
-            m_Transparency += m_Alpha;
+            m_Transparency += m_Alpha * dt;
             if (m_Transparency > 1.0f) {
                 m_Transparency = 1.0f;
             }
@@ -954,7 +954,7 @@ void ccOpening_Control::PlayOpeningStream()
         }
 
         fn = ccGetStreamFrame();
-        if (fn == MaxFlame - 20 && FlashFlg == 1) {
+        if (fn >= MaxFlame - 20 && FlashFlg == 1) {
             scFadeDef->EntryFlash3(20, 20, 5, 0x80FFFFFF);
             FlashFlg = 0;
         }
@@ -1106,7 +1106,7 @@ void ccOpening_Control::PlayDataLoad()
         m_LoadSW = 0;
         break;
     case 2:
-        if (m_FlashCount++ == 20) {
+        if (PC_IsFixedTick() && m_FlashCount++ == 20) {
             m_DatAct = 3;
             m_Dat_SW = 1;
             m_LoadSW = 1;
@@ -1190,7 +1190,7 @@ void ccOpening_Control::PlayNextData()
         m_LoadSW = 0;
         break;
     case 2:
-        if (m_FlashCount++ == 20) {
+        if (PC_IsFixedTick() && m_FlashCount++ == 20) {
             m_NextAct = 3;
             m_NextSW = 0;
             m_LoadSW = 1;
@@ -1366,6 +1366,7 @@ void ccOpening_Control::SetBootMemCard()
     m_A_BACK[3].SetAnm(m_ccsc, m_back[3], 0);
     m_A_BOOT->SetAnm(m_ccsc, m_back[3], 0);
     m_A_BOOT->SetMatrix_PosRotXYZScale(Pos, Rot, Sca);
+    PcFixedDtScope fixed; // Thirty frames in at once: a whole frame per call.
     for (no = 0; no < 30; no++) {
         m_A_BACK[3].AnimateForward();
         m_A_BOOT->AnimateForward();

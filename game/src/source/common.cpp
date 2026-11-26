@@ -176,7 +176,8 @@ int ccChar::Draw()
         ccDrawEnv::active->SetFogBlend(affectColorRate, affectColor);
     }
     else if (affectColorRate) {
-        affectColorRate += affectColorCnt;
+        if (PC_IsFixedTick())
+            affectColorRate += affectColorCnt;
         if (affectColorRate <= 0) {
             affectColorRate = 0;
             affectColor = 0;
@@ -210,7 +211,8 @@ int ccChar::Draw()
         }
 
         if (conditionColor) {
-            conditionColorRate += conditionColorCnt;
+            if (PC_IsFixedTick())
+                conditionColorRate += conditionColorCnt;
             if (conditionColorRate >= 60) {
                 conditionColorRate = 60;
                 conditionColorCnt = -2;
@@ -383,7 +385,7 @@ void ccChar::CalcReal(int flag)
 
         ConditionBattleEffect();
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
-        if (!flag && b->PPcount) {
+        if (!flag && b->PPcount && PC_IsFixedTick()) {
             b->PPcount--;
             if (b->PPcount <= 0) {
                 b->PPcount = 0;
@@ -405,7 +407,7 @@ void ccChar::CalcReal(int flag)
 
         ConditionBattleEffect();
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
-        if (!flag && b->PPcount && b->PP >= 0) {
+        if (!flag && b->PPcount && b->PP >= 0 && PC_IsFixedTick()) {
             b->PPcount--;
             if (b->PPcount <= 0) {
                 b->PPcount = 0;
@@ -440,6 +442,9 @@ void ccChar::ConditionTimeCount()
     ccCharParamElement* time;
     int t;
 
+    if (!PC_IsFixedTick()) {
+        return;
+    }
     t = GetType();
     if (t & 7) {
         ccSpcParam* b = (ccSpcParam*)GetPersonality();

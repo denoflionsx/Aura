@@ -378,7 +378,7 @@ void ccPlayer::Main()
             P2WPos(pos, posP);
         }
 
-        if (condition.dead == 2 && cnt-- < 0) {
+        if (condition.dead == 2 && PC_IsFixedTick() && cnt-- < 0) {
             cnt = 0;
             anmFlag = 1;
             SetActNum(10);
@@ -393,7 +393,10 @@ void ccPlayer::Main()
             runFlag = 0;
         }
         else if (ai->manualSW || condition.charm || condition.confusion) {
-            ai->Brains();
+            if (PC_IsFixedTick()) {
+                PcFixedDtScope fixed;
+                ai->Brains();
+            }
             if (condition.hold || condition.sleep || condition.paralysis) {
                 moveFlag = 0;
             }
@@ -421,6 +424,7 @@ void ccPlayer::Main()
             }
 
             nowSpeed = sp;
+            sp *= PC_DtScale();
             movePos[0] = sp * sinf(ff);
             movePos[1] = -sp * cosf(ff);
         }
@@ -430,22 +434,27 @@ void ccPlayer::Main()
             }
 
             ai->targetFlag = 0;
-            ai->ReadSysMsg2();
+            if (PC_IsFixedTick()) {
+                PcFixedDtScope fixed;
+                ai->ReadSysMsg2();
+            }
         }
 
         if (!progCtrlFlag) {
             n = HitCheck(movePos);
-            if ((n & 3) == 3) {
-                stressMeter += 2;
-                if (stressMeter > 100) {
-                    stressMeter = 50;
-                    ccAISysMsgSend(0x10004, -1, CheckSysMsgID(), 0xFFFF, 0, 0);
+            if (PC_IsFixedTick()) {
+                if ((n & 3) == 3) {
+                    stressMeter += 2;
+                    if (stressMeter > 100) {
+                        stressMeter = 50;
+                        ccAISysMsgSend(0x10004, -1, CheckSysMsgID(), 0xFFFF, 0, 0);
+                    }
                 }
-            }
-            else {
-                stressMeter -= 8;
-                if (stressMeter < 0) {
-                    stressMeter = 0;
+                else {
+                    stressMeter -= 8;
+                    if (stressMeter < 0) {
+                        stressMeter = 0;
+                    }
                 }
             }
         }
@@ -497,6 +506,10 @@ void ccPlayer::Main()
         diskOffset[3] = 1.0f;
     }
 
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     condition.hold = 0;
     if (moveFlag) {
         stopCnt = 0;
@@ -521,6 +534,7 @@ int ccPlayer::ControlMove()
     signed short jd;
     signed short cd;
     signed short deg;
+    float dt;
 
     if (condition.hold || condition.sleep || condition.paralysis) {
         moveFlag = 0;
@@ -589,6 +603,7 @@ int ccPlayer::ControlMove()
             }
 
             nowSpeed = sp;
+            sp *= PC_DtScale();
             movePos[0] = sp * sinf(ff);
             movePos[1] = -sp * cosf(ff);
         }
@@ -625,22 +640,24 @@ int ccPlayer::ControlMove()
 
             sp = pow * -cosf(rr);
             speedRate = fabs(sp) / 255.0f;
-            deg += (short)dd;
+            dt = PC_DtScale();
+            deg += (short)(dd * dt);
             ff = DEG2RAD(deg);
-            movePos[0] = condition.speedValue * speed * (sp / 255.0f * sinf(ff));
-            movePos[1] = condition.speedValue * -speed * (sp / 255.0f * cosf(ff));
-            pos[0] += condition.speedValue * speed * (sp / 255.0f * sinf(ff));
-            pos[1] -= condition.speedValue * speed * (sp / 255.0f * cosf(ff));
+            movePos[0] = condition.speedValue * speed * dt * (sp / 255.0f * sinf(ff));
+            movePos[1] = condition.speedValue * -speed * dt * (sp / 255.0f * cosf(ff));
+            pos[0] += movePos[0];
+            pos[1] += movePos[1];
         }
         else {
             moveFlag = 0;
         }
         break;
     default:
-        movePos[0] = condition.speedValue * -speed * (pow * sinf(ccSys->pad[0].dircL));
-        movePos[1] = condition.speedValue * -speed * (pow * cosf(ccSys->pad[0].dircL));
-        pos[0] -= condition.speedValue * speed * (pow * sinf(ccSys->pad[0].dircL));
-        pos[1] -= condition.speedValue * speed * (pow * cosf(ccSys->pad[0].dircL));
+        dt = PC_DtScale();
+        movePos[0] = condition.speedValue * -speed * dt * (pow * sinf(ccSys->pad[0].dircL));
+        movePos[1] = condition.speedValue * -speed * dt * (pow * cosf(ccSys->pad[0].dircL));
+        pos[0] += movePos[0];
+        pos[1] += movePos[1];
         break;
     }
 
@@ -664,7 +681,8 @@ float ccPlayer::PadLeverPower(float p)
     else if (jd < 128) {
         cd = (jd - 64) * 3 / 2 + 32;
         if (targetCount < 4) {
-            targetCount++;
+            if (PC_IsFixedTick())
+                targetCount++;
             if (cmndTarget) {
                 cd = 0;
             }
@@ -673,7 +691,8 @@ float ccPlayer::PadLeverPower(float p)
     else if (jd >= 128) {
         cd = (int)jd;
         if (targetCount < 4) {
-            targetCount++;
+            if (PC_IsFixedTick())
+                targetCount++;
             if (cmndTarget) {
                 cd = 0;
             }
@@ -743,6 +762,7 @@ void ccPlayer::AnimCtrl()
 
                     atkAnmCnt = 0;
                     anmFlag = 0;
+                    anmFlagSkill = 0;
                     restraintSW = 1;
                     trajectorySW = 1;
                     moveFlag = 0;
@@ -784,6 +804,7 @@ void ccPlayer::AnimCtrl()
                     SetActNumOld(-1);
                     atkAnmCnt = 0;
                     anmFlag = 0;
+                    anmFlagSkill = 0;
                     restraintSW = 1;
                     trajectorySW = 1;
                     moveFlag = 0;
@@ -802,6 +823,7 @@ void ccPlayer::AnimCtrl()
                 else if (actNumOld != 24) {
                     SetActNum(24);
                     anmFlag = 0;
+                    anmFlagSkill = 0;
                     restraintSW = 1;
                     trajectorySW = 0;
                 }
@@ -861,12 +883,12 @@ void ccPlayer::AnimCtrl()
         }
     }
 
-    if ((skillStatus & 2) && skillID == 1) {
+    if ((skillStatus & 2) && skillID == 1 && PC_IsFixedTick()) {
         atkAnmCnt++;
     }
 
     if (checkCameraType() != 1 && !ai->manualSW && !condition.hold && !condition.sleep && !condition.paralysis && !condition.dead && actNum < 4 && game->inBattle != 1) {
-        if (++reactCnt > 450) {
+        if (PC_IsFixedTick() && ++reactCnt > 450) {
             reactCnt = rand() % 60;
             switch (actNum) {
             case 0:
@@ -965,7 +987,8 @@ void ccPlayer::AnimCtrl()
 
             if (cnt < FO_TIME) {
                 t = (FO_TIME - cnt) / 50.0f;
-                cnt++;
+                if (PC_IsFixedTick())
+                    cnt++;
             }
             else if (cnt >= FO_TIME) {
                 anmFlag = 0;
@@ -995,7 +1018,8 @@ void ccPlayer::AnimCtrl()
 
                 if (cnt < FI_TIME) {
                     t = 0.5f * (cnt / 30.0f);
-                    cnt++;
+                    if (PC_IsFixedTick())
+                        cnt++;
                 }
                 else if (cnt >= FI_TIME) {
                     t = 0.5f;
@@ -1021,11 +1045,13 @@ void ccPlayer::AnimCtrl()
 
         if (cnt < FI_WAIT) {
             t = 0.0f;
-            cnt++;
+            if (PC_IsFixedTick())
+                cnt++;
         }
         else if (cnt < FI_WAIT + FI_TIME) {
             t = cnt / 78.0f;
-            cnt++;
+            if (PC_IsFixedTick())
+                cnt++;
         }
         else if (cnt >= FI_WAIT + FI_TIME) {
             t = 1.0f;
@@ -1072,7 +1098,8 @@ void ccPlayer::AnimCtrl()
     }
 
     if (moveFlag) {
-        walkRunCnt++;
+        if (PC_IsFixedTick())
+            walkRunCnt++;
     }
     else {
         walkRunCnt = 0;
@@ -1097,6 +1124,9 @@ void ccPlayer::AnimCtrl()
     }
 
     anmFlag = anm->AnimateForward();
+    if (anmFlag) {
+        anmFlagSkill = 1;
+    }
     switch (actNum) {
     case 12: {
         int waitTime = 1;
@@ -1105,7 +1135,7 @@ void ccPlayer::AnimCtrl()
         int exitTime = 140;
         float t = 0.0f;
 
-        if (actCnt == waitTime) {
+        if (actCnt == waitTime && PC_IsFixedTick()) {
             effTransfer(this);
             bodyHit.HitDisable();
         }
@@ -1144,7 +1174,7 @@ void ccPlayer::AnimCtrl()
             endTime = 70;
         }
 
-        if (actCnt == waitTime) {
+        if (actCnt == waitTime && PC_IsFixedTick()) {
             if (worldman->warpFlag) {
                 effWarpTransfer(this);
             }
@@ -1184,6 +1214,10 @@ void ccPlayer::AnimCtrl()
 
     SetActNumOld(actNum);
     anm->NoteProcess();
+    if (!PC_IsFixedTick()) {
+        return;
+    }
+
     if (transferLag > 0) {
         transferLag--;
     }
@@ -1677,7 +1711,8 @@ void ccPlayer::GateHackingOut()
             progCtrlFlag++;
         }
         else {
-            cnt++;
+            if (PC_IsFixedTick())
+                cnt++;
         }
         break;
     case 3:
@@ -1685,7 +1720,8 @@ void ccPlayer::GateHackingOut()
             progCtrlFlag++;
         }
         else {
-            cnt++;
+            if (PC_IsFixedTick())
+                cnt++;
         }
         break;
     case 4:
@@ -1694,7 +1730,8 @@ void ccPlayer::GateHackingOut()
             cnt = 0;
         }
         else {
-            speedRate += (1.0f - speedRate) / 7.5f;
+            // classic: retail's division
+            speedRate += PC_DynamicTimestepActive() ? (1.0f - speedRate) * PC_DampFactor(1.0f / 7.5f, PC_DtScale()) : (1.0f - speedRate) / 7.5f;
             if (1.0f - speedRate < 0.029296875f) {
                 speedRate = 1.0f;
             }
@@ -1722,8 +1759,9 @@ void ccPlayer::GateHackingOut()
             cnt = 0;
         }
         else {
-            cnt++;
-            ghoCamArmsT += 0.1f;
+            if (PC_IsFixedTick())
+                cnt++;
+            ghoCamArmsT += 0.1f * PC_DtScale();
             if (ghoCamArmsT >= 1.0f) {
                 ghoCamArmsT = 1.0f;
             }

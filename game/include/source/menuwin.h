@@ -20,6 +20,12 @@ public:
     /* 0x14 */ ccRasterNoizeMenuSDM* raster;
     /* 0x18 */ ccBufferSampling* bsample;
     /* 0x1C */ ccBufferReverce* breverse;
+#ifdef PC_PORT
+    // What the last tick drew, repeated until the next.
+    unsigned char pcDrawRn;
+    unsigned char pcDrawBs;
+    unsigned char pcDrawBr;
+#endif
 
     ccNoiz();
     ~ccNoiz();

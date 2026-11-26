@@ -593,51 +593,55 @@ void ccBossKyvia02::Main()
     int i;
 
     if (!exit) {
-        CalcReal(0);
-        CalcTargetInfo();
-        ccTransPosW2P(centerPosP, centerPos);
-        centerDist = ccGetDist(posP, centerPosP);
-        centerDirc = ccGetDirc(posP, centerPosP);
-        if (lockPlayer) {
-            for (i = 0; i < 3; i++) {
-                ch = ccPartyManager.GetMemberChar(i);
-                if (ccCheckTarget(ch)) {
-                    ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcReal(0);
+            CalcTargetInfo();
+            ccTransPosW2P(centerPosP, centerPos);
+            centerDist = ccGetDist(posP, centerPosP);
+            centerDirc = ccGetDirc(posP, centerPosP);
+            if (lockPlayer) {
+                for (i = 0; i < 3; i++) {
+                    ch = ccPartyManager.GetMemberChar(i);
+                    if (ccCheckTarget(ch)) {
+                        ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+                    }
+                }
+
+                if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
+                    ccMenu->SetMenuForbid(1);
+                    if (bReserveForbidChatExcept) {
+                        ccMenu->forbidChatExcept = 1;
+                    }
+
+                    bReserveForbidMenu = 0;
+                    bReserveForbidChatExcept = 0;
                 }
             }
-
-            if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
-                ccMenu->SetMenuForbid(1);
-                if (bReserveForbidChatExcept) {
-                    ccMenu->forbidChatExcept = 1;
-                }
-
+            else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
+                ccMenu->forbid = 0;
+                ccMenu->forbidChatExcept = 0;
                 bReserveForbidMenu = 0;
                 bReserveForbidChatExcept = 0;
             }
-        }
-        else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
-            ccMenu->forbid = 0;
-            ccMenu->forbidChatExcept = 0;
-            bReserveForbidMenu = 0;
-            bReserveForbidChatExcept = 0;
-        }
 
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
-        }
-        else {
-            stopCount = 0;
+            Think();
+            Action();
         }
 
-        Think();
-        Action();
         Move();
         if (bossCam && bossCamSW) {
             bossCam->CamMain();

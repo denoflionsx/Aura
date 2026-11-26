@@ -1188,7 +1188,7 @@ void WORLD::DrawCircleOnMiniMap(int subx, int suby, int* xpos, int* ypos)
                 minimap->SetDrawPos(x + subx - 1 + posofs[i * 2], y + suby - 1 + posofs[i * 2 + 1]);
                 minimap->SetCenter(0.0f, 0.0f);
                 if (temp->destFlag) {
-                    if (temp->alpha) {
+                    if (PC_IsFixedTick() && temp->alpha) {
                         temp->alpha--;
                     }
 
@@ -1213,7 +1213,7 @@ void WORLD::DrawCircleOnMiniMap(int subx, int suby, int* xpos, int* ypos)
             minimap->SetDrawPos(circleX - subx - 8, circleY - suby - 8);
             minimap->SetCenter(0.0f, 0.0f);
             if (temp->destFlag) {
-                if (temp->alpha) {
+                if (PC_IsFixedTick() && temp->alpha) {
                     temp->alpha--;
                 }
 
@@ -1420,7 +1420,7 @@ void WORLD::DrawMiniMap()
             kanji->Disp(mapmsg[1], -1, 1.0f, 1.0f);
         }
 
-        ccRotate(r, 0.31415927f);
+        ccRotate(r, 0.31415927f * PC_DtScale());
         alpha = (int)(64.0f * cosf(r)) + 80;
         if (alpha > 128) {
             alpha = 128;
@@ -2043,6 +2043,8 @@ void WORLD::SetSmoke2d(int i)
     smoke2d[i].speedX += 20;
     smoke2d[i].speedY = fieldrand(20);
     smoke2d[i].speedY -= 10;
+    smoke2d[i].remX = 0.0f;
+    smoke2d[i].remY = 0.0f;
 }
 
 static inline int EvenOf(int v)
@@ -2350,6 +2352,11 @@ found:
             k--;
         }
     }
+#ifdef PC_PORT
+    if (tex && tex->bltData) {
+        PC_VkInvalidateTex(tex->bltData);
+    }
+#endif
 
     if (fieldType == 10 && worldman->GetTime() != 2 && worldman->GetWeather() != 2 && worldman->GetWeather() != 3) {
         bird = new BIRD;
@@ -2412,24 +2419,26 @@ void WORLD::DrawBG()
     static sceVu0FVECTOR rot2 = { 0.0f, 0.0f, 0.0f, 1.0f };
     static sceVu0FVECTOR rot3 = { 0.0f, 0.0f, 0.0f, 1.0f };
 
+    float dt = PC_DtScale();
+
     BGPos[0] = ofs_x;
     BGPos[1] = ofs_y;
     BGPos[2] = 0.0f;
     if (isHacked == 2) {
         mat = (ccMaterial*)bgccs->GetSubstAdrsF(BgMatName[fieldType].p[bgNum], 0);
         mat->v = Ftoi12(v) - mat->chunk->cropV;
-        v += 0.003f;
+        v += 0.003f * dt;
         if (v > 1.0f) {
             v -= 1.0f;
         }
     }
     else {
-        rot2[2] += 0.001f;
+        rot2[2] += 0.001f * dt;
         if (rot2[2] > 3.14f) {
             rot2[2] = -3.14f;
         }
 
-        rot3[2] -= 0.001f;
+        rot3[2] -= 0.001f * dt;
         if (rot3[2] < -3.14f) {
             rot3[2] = 3.14f;
         }
@@ -2439,7 +2448,7 @@ void WORLD::DrawBG()
         ccLayer::active = worldman->bgLayer[4];
         BG[4]->SetMatrix_PosRotZYX(BGPos, rot);
         BG[4]->Draw();
-        v -= 0.003f;
+        v -= 0.003f * dt;
         if (v < 0.0f) {
             v += 1.0f;
         }
@@ -2572,7 +2581,8 @@ void WORLD::DrawRain()
 
     cameraGetPos(cpos, 1);
     for (i = 0; i < 50; i++) {
-        if (!rain[i].flag) {
+        // Retail re-places every drop on each call; that roll is a tick's.
+        if (!rain[i].flag && PC_IsFixedTick()) {
             x = fieldrand(3000) - 1500;
             y = fieldrand(3000) - 1500;
             rain[i].pos[0] = x + cpos[0];
@@ -2585,72 +2595,78 @@ void WORLD::DrawRain()
         wp[2] = GetHeight(wp[0], wp[1]);
         sceVu0CopyVector(rain[i].eff->pos, wp);
         rain[i].eff->Draw(rain[i].anum);
-        rain[i].anum++;
-        if (rain[i].anum == 20) {
-            rain[i].anum = 0;
-            rain[i].anum2 = 0;
-            rain[i].state = 1;
-            rain[i].flag = 0;
-            sceVu0CopyVector(rain[i].pos2, rain[i].pos);
-            rain[i].pos2[2] += 10.0f;
+        if (PC_IsFixedTick()) {
+            rain[i].anum++;
+            if (rain[i].anum == 20) {
+                rain[i].anum = 0;
+                rain[i].anum2 = 0;
+                rain[i].state = 1;
+                rain[i].flag = 0;
+                sceVu0CopyVector(rain[i].pos2, rain[i].pos);
+                rain[i].pos2[2] += 10.0f;
+            }
         }
 
         if (rain[i].state == 1) {
             wp[2] = 10.0f + GetHeight(wp[0], wp[1]);
             sceVu0CopyVector(rain[i].mark->pos, wp);
             rain[i].mark->Draw(rain[i].anum2);
-            rain[i].anum2++;
-            if (rain[i].anum2 == 15) {
-                rain[i].state = 0;
+            if (PC_IsFixedTick()) {
+                rain[i].anum2++;
+                if (rain[i].anum2 == 15) {
+                    rain[i].state = 0;
+                }
             }
         }
     }
 
     if (worldman->GetWeather() == 3) {
-        tcnt--;
-        tcnt2--;
-        if (!tcnt) {
-            thunder.type = fieldrand(4000) / 1000;
-            thunder.eff[thunder.type]->pos[0] = 0.0f;
-            thunder.eff[thunder.type]->pos[1] = -12000.0f;
-            thunder.eff[thunder.type]->pos[1] += fieldrand(6000) - 3000;
-            thunder.eff[thunder.type]->pos[2] = 900.0f;
-            sceVu0UnitMatrix(m);
-            if (checkCameraType() == 1) {
-                cameraGetRot2(crot, 1);
+        if (PC_IsFixedTick()) {
+            tcnt--;
+            tcnt2--;
+            if (!tcnt) {
+                thunder.type = fieldrand(4000) / 1000;
+                thunder.eff[thunder.type]->pos[0] = 0.0f;
+                thunder.eff[thunder.type]->pos[1] = -12000.0f;
+                thunder.eff[thunder.type]->pos[1] += fieldrand(6000) - 3000;
+                thunder.eff[thunder.type]->pos[2] = 900.0f;
+                sceVu0UnitMatrix(m);
+                if (checkCameraType() == 1) {
+                    cameraGetRot2(crot, 1);
+                }
+                else {
+                    cameraGetRot(crot, 1);
+                }
+
+                crot[0] = 0.0f;
+                crot[1] = 0.0f;
+                r = fieldrand(157) / 100.0f - 0.785f;
+                if (crot[2] + r < -3.14f || crot[2] + r > 3.14f) {
+                    crot[2] = -1.0f * crot[2];
+                }
+
+                crot[2] += r;
+                sceVu0RotMatrix(m, m, crot);
+                sceVu0ApplyMatrix(thunder.eff[thunder.type]->pos, m, thunder.eff[thunder.type]->pos);
+                thunder.cnt = 4;
+                tcnt = fieldrand(30) + 30;
             }
-            else {
-                cameraGetRot(crot, 1);
+
+            if (!tcnt2) {
+                scFadeDef->EntryFlash(10, 0x80FFFFFF);
+                tcnt2 = fieldrand(600) + 900;
+                secnt = fieldrand(20) + 30;
+                seflag = 1;
             }
 
-            crot[0] = 0.0f;
-            crot[1] = 0.0f;
-            r = fieldrand(157) / 100.0f - 0.785f;
-            if (crot[2] + r < -3.14f || crot[2] + r > 3.14f) {
-                crot[2] = -1.0f * crot[2];
+            if (seflag) {
+                secnt--;
             }
 
-            crot[2] += r;
-            sceVu0RotMatrix(m, m, crot);
-            sceVu0ApplyMatrix(thunder.eff[thunder.type]->pos, m, thunder.eff[thunder.type]->pos);
-            thunder.cnt = 4;
-            tcnt = fieldrand(30) + 30;
-        }
-
-        if (!tcnt2) {
-            scFadeDef->EntryFlash(10, 0x80FFFFFF);
-            tcnt2 = fieldrand(600) + 900;
-            secnt = fieldrand(20) + 30;
-            seflag = 1;
-        }
-
-        if (seflag) {
-            secnt--;
-        }
-
-        if (!secnt && seflag == 1) {
-            ccSeOn(0xEC);
-            seflag = 0;
+            if (!secnt && seflag == 1) {
+                ccSeOn(0xEC);
+                seflag = 0;
+            }
         }
 
         if (thunder.cnt) {
@@ -2659,7 +2675,9 @@ void WORLD::DrawRain()
             thunder.eff[thunder.type]->Draw(0);
             thunder.eff[thunder.type]->pos[0] -= ofs_x;
             thunder.eff[thunder.type]->pos[1] -= ofs_y;
-            thunder.cnt--;
+            if (PC_IsFixedTick()) {
+                thunder.cnt--;
+            }
         }
     }
 }
@@ -2714,7 +2732,7 @@ void WORLD::DrawEffect()
             ccTransPosW2P(tmp, firePos[i]);
             ccTransPosP2W(firePos[i], tmp);
             dist = ccGetDist(camPos, firePos[i]);
-            if (dist < 6500.0f && !(ccSys->count & 1)) {
+            if (PC_IsFixedTick() && dist < 6500.0f && !(ccSys->count & 1)) {
                 sceVu0UnitMatrix(lmat);
                 sceVu0RotMatrixX(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
                 sceVu0RotMatrixY(lmat, lmat, DEG2RAD(ccRand() & 0xFFFF));
@@ -2748,27 +2766,31 @@ void WORLD::DrawEffect()
 
     if (fieldType == 2 || fieldType == 3 || fieldType == 5 || fieldType == 6) {
         if (smokeSleepTime) {
-            smokeSleepTime--;
-            if (!smokeSleepTime) {
-                smokeActiveTime = fieldrand(300);
-                smokeActiveTime += 150;
-                smokeAlpha = 1;
-                smokeNum = fieldrand(4);
-                smokeNum += 1;
+            if (PC_IsFixedTick()) {
+                smokeSleepTime--;
+                if (!smokeSleepTime) {
+                    smokeActiveTime = fieldrand(300);
+                    smokeActiveTime += 150;
+                    smokeAlpha = 1;
+                    smokeNum = fieldrand(4);
+                    smokeNum += 1;
+                }
             }
         }
         else {
-            if (smokeActiveTime) {
-                smokeActiveTime--;
-            }
-            else {
-                if (smokeAlpha) {
-                    smokeAlpha -= 0.005f;
+            if (PC_IsFixedTick()) {
+                if (smokeActiveTime) {
+                    smokeActiveTime--;
                 }
+                else {
+                    if (smokeAlpha) {
+                        smokeAlpha -= 0.005f;
+                    }
 
-                if (smokeAlpha <= 0.0f) {
-                    smokeSleepTime = fieldrand(300);
-                    smokeSleepTime += 150;
+                    if (smokeAlpha <= 0.0f) {
+                        smokeSleepTime = fieldrand(300);
+                        smokeSleepTime += 150;
+                    }
                 }
             }
 
@@ -2792,8 +2814,8 @@ void WORLD::DrawEffect()
                 eff2d->SetCenter(0.0f, 0.0f);
                 eff2d->SetAlpha(0x60);
                 eff2d->MakePacket(0, 1);
-                smoke2d[i].x += smoke2d[i].speedX;
-                smoke2d[i].y += smoke2d[i].speedY;
+                smoke2d[i].x += PC_StepFrac(smoke2d[i].speedX * PC_DtScale(), &smoke2d[i].remX);
+                smoke2d[i].y += PC_StepFrac(smoke2d[i].speedY * PC_DtScale(), &smoke2d[i].remY);
                 if (smoke2d[i].x > 512.0f || smoke2d[i].y > 384.0f || smoke2d[i].y < -512) {
                     smoke2d[i].x = fieldrand(512);
                     smoke2d[i].x = -smoke2d[i].x;
@@ -2802,6 +2824,8 @@ void WORLD::DrawEffect()
                     smoke2d[i].speedX += 20;
                     smoke2d[i].speedY = fieldrand(20);
                     smoke2d[i].speedY -= 10;
+                    smoke2d[i].remX = 0.0f;
+                    smoke2d[i].remY = 0.0f;
                 }
             }
 
@@ -2846,6 +2870,7 @@ void WORLD::Draw()
     if (!snowfirst) {
         snowfirst = 1;
         if (worldman->GetWeather() == 4 || worldman->GetWeather() == 5) {
+            PcFixedDtScope fixed;
             for (i = 0; i < 10; i++) {
                 DrawSnow();
             }
@@ -2916,11 +2941,11 @@ void WORLD::Draw()
         waterSurface2->AnimateForward();
         waterUVModifi((ccObj*)waterSurface2->GetSubstAdrsF("OBJ_water00", false));
         waterSurface2->Draw();
-        u += 0.005f;
-        v += 0.005f;
+        u += 0.005f * PC_DtScale();
+        v += 0.005f * PC_DtScale();
         if (v > 1.0f) {
-            u = 0.0f;
-            v = 0.0f;
+            u = PC_WrapUV(u);
+            v = PC_WrapUV(v);
         }
     }
 
@@ -3015,7 +3040,10 @@ void WORLD::Draw()
 
     switch (fieldType) {
     case 0:
-        DrawSteam(1);
+        // Draws nothing: its timer, rolls, smoke and sound are a tick's.
+        if (PC_IsFixedTick()) {
+            DrawSteam(1);
+        }
         break;
     }
 

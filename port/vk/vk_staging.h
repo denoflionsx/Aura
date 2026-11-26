@@ -18,7 +18,8 @@ struct StagingSlice {
 
 class StagingRing {
 public:
-    static constexpr VkDeviceSize kRingBytes = 16 * 1024 * 1024; // 16 MiB per frame-in-flight
+    static constexpr VkDeviceSize kRingBytes = 32 * 1024 * 1024; // 32 MiB per frame-in-flight
+    static constexpr VkDeviceSize kTailGuard = 4096;             // Keeps dynamic SSBO ranges in-bounds
 
     StagingRing() = default;
     ~StagingRing();
@@ -35,6 +36,7 @@ public:
     // Allocate `bytes` aligned to `alignment` in the frame's staging ring (or a one-off overflow buffer).
     StagingSlice alloc(uint32_t frame_index, VkDeviceSize bytes, VkDeviceSize alignment = 256);
 
+    VkBuffer ring_buffer(uint32_t frame_index) const { return slots_[frame_index].buffer; }
     VkDeviceSize bytes_used(uint32_t frame_index) const { return slots_[frame_index].head; }
 
 private:

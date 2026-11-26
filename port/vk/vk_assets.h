@@ -7,6 +7,7 @@
 #include "vk/vk_staging.h"
 
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -102,6 +103,11 @@ public:
 
     void begin_frame(uint32_t frame_index, uint64_t frame_num);
     void apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<uint64_t>& dead_meshes);
+    void set_destroy_callbacks(std::function<void(VkImageView)> on_view, std::function<void(VkBuffer)> on_buf)
+    {
+        on_view_destroyed_ = std::move(on_view);
+        on_buf_destroyed_ = std::move(on_buf);
+    }
 
     const CachedStaticMesh* get_static_mesh(VkCommandBuffer cmd, uint32_t frame_index, const render::StaticMeshCmd& m);
     const CachedSkinnedMesh* get_skinned_mesh(VkCommandBuffer cmd, uint32_t frame_index, const render::SkinnedMeshCmd& m);
@@ -132,7 +138,9 @@ private:
     };
 
     bool upload_buffer(VkCommandBuffer cmd, uint32_t frame_index, const void* data, VkDeviceSize bytes, VkBufferUsageFlags usage, GpuBuffer& out);
-    bool upload_texture_rgba8(VkCommandBuffer cmd, uint32_t frame_index, const uint8_t* rgba, uint32_t w, uint32_t h, bool gen_mips, CachedTexture& out);
+    // replacement: a texture pack's (RGB pre-bled), so a large one may take GPU mipmaps.
+    bool upload_texture_rgba8(VkCommandBuffer cmd, uint32_t frame_index, const uint8_t* rgba, uint32_t w, uint32_t h, bool gen_mips,
+        bool replacement, CachedTexture& out);
     void retire_texture(CachedTexture& t);
     void retire_buffer(GpuBuffer& b);
     void flush_deferred();
@@ -141,7 +149,8 @@ private:
 
     Context* ctx_ = nullptr;
     StagingRing* staging_ = nullptr;
-    uint64_t frame_num_ = 0, last_inv_scene_frame_id_ = 0, tex_vram_bytes_ = 0;
+    bool supports_linear_blit_ = false;
+    uint64_t frame_num_ = 0, last_inv_scene_frame_id_ = 0, tex_vram_bytes_ = 0, max_tex_vram_bytes_ = kMaxTexVramBytes;
 
     CachedTexture white_tex_;
     std::unordered_map<uint64_t, CachedStaticMesh> static_meshes_;
@@ -149,6 +158,9 @@ private:
     std::unordered_map<uint64_t, CachedShadowMesh> shadow_meshes_;
     std::unordered_map<TextureKey, CachedTexture, TextureKeyHash> textures_;
     std::vector<DeferredDestroy> deferred_;
+    std::vector<uint8_t> mip_scratch_;
+    std::function<void(VkImageView)> on_view_destroyed_;
+    std::function<void(VkBuffer)> on_buf_destroyed_;
 
     VkSampler samplers_[4][2][2] {}; // [0=16xAF, 1=Trilinear, 2=Bilinear, 3=Nearest][clampU][clampV]
     VkSampler linear_clamp_ = VK_NULL_HANDLE;

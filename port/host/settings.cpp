@@ -79,6 +79,7 @@ void visit_fields(RenderSettings& s, Fn&& fn)
     fn("dof_mode", s.dof_mode);
     fn("shadow_mode", s.shadow_mode);
     fn("ps2_anti_flicker", s.ps2_anti_flicker);
+    fn("dynamic_timestep", s.dynamic_timestep);
     fn("interpolation", s.interpolation);
     fn("vsync", s.vsync);
     fn("fps_cap", s.fps_cap);
@@ -109,6 +110,7 @@ RenderSettings make_classic_preset()
     s.dof_mode = DofMode::Classic;
     s.shadow_mode = ShadowMode::ClassicLowRes;
     s.ps2_anti_flicker = true;
+    s.dynamic_timestep = false;
     s.interpolation = false;
     s.hud_anchor_edges = false;
     return s;
@@ -147,7 +149,14 @@ void load()
         if (*e == '0') s.aspect_mode = AspectMode::Ratio4x3;
         else if (*e && s.aspect_mode == AspectMode::Ratio4x3) s.aspect_mode = AspectMode::FreeAspect;
     }
-    if (const char* e = std::getenv("IMOQ_INTERP")) s.interpolation = (*e && *e != '0');
+    if (const char* e = std::getenv("IMOQ_INTERP")) {
+        s.interpolation = (*e && *e != '0');
+        if (s.interpolation) s.dynamic_timestep = false;
+    }
+    if (const char* e = std::getenv("IMOQ_DYNAMIC_TIMESTEP")) {
+        s.dynamic_timestep = (*e && *e != '0');
+        if (s.dynamic_timestep) s.interpolation = false;
+    }
     if (const char* e = std::getenv("IMOQ_ANTI_FLICKER")) s.ps2_anti_flicker = (*e && *e != '0');
     if (const char* e = std::getenv("IMOQ_AMBIENT"))
         s.fixed_aspect_backdrop = (*e && *e != '0') ? FixedAspectBackdrop::AmbientMode : FixedAspectBackdrop::BlackBars;
@@ -185,9 +194,16 @@ bool save()
 
 RenderSettings get()
 {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_loaded) g_settings = {};
-    return g_settings;
+    thread_local uint64_t t_gen = 0;
+    thread_local RenderSettings t_cached;
+    uint64_t gen = g_gen.load(std::memory_order_acquire);
+    if (t_gen != gen) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_loaded) g_settings = {};
+        t_cached = g_settings;
+        t_gen = g_gen.load(std::memory_order_acquire);
+    }
+    return t_cached;
 }
 
 void set(const RenderSettings& in)

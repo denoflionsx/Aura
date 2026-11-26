@@ -62,6 +62,10 @@ ccStreamLoadPlay::ccStreamLoadPlay()
     frameStart = 0;
     for (int i = 0; i < 16; i++) {
         ccsTbl[i].adrs = 0;
+#ifdef PC_PORT
+        ccsTbl[i].pcStreamBuf = 0;
+        ccsTbl[i].pcStreamReader = 0;
+#endif
     }
 
     for (int i = 0; i < 4; i++) {
@@ -71,7 +75,47 @@ ccStreamLoadPlay::ccStreamLoadPlay()
     for (int i = 0; i < 16; i++) {
         fileSize[i] = 0;
     }
+#ifdef PC_PORT
+    pcPrefetch = 0;
+#endif
 }
+
+#ifdef PC_PORT
+void ccStreamLoadPlay::FreePcEntry(int i)
+{
+    if (ccsTbl[i].pcStreamReader) {
+        delete ccsTbl[i].pcStreamReader;
+        ccsTbl[i].pcStreamReader = 0;
+    }
+    if (ccsTbl[i].pcStreamBuf) {
+        PC_FreeStreamBuf(ccsTbl[i].pcStreamBuf);
+        ccsTbl[i].pcStreamBuf = 0;
+    }
+}
+
+void ccStreamLoadPlay::StartPcPrefetch()
+{
+    if (!PC_FastStream() || ccsNum <= 0) {
+        return;
+    }
+    PcStreamPrefetchReq reqs[16];
+    for (int i = 0; i < ccsNum; i++) {
+        reqs[i].lsn = PcEntryLsn(i);
+        reqs[i].size = (unsigned int)ccsTbl[i].size;
+        reqs[i].gzip_size = ccsTbl[i].gzip;
+        reqs[i].skip = ccsTbl[i].type == -2;
+    }
+    pcPrefetch = PC_StreamPrefetchStart(reqs, ccsNum);
+}
+
+// Entry i's first sector on the disc.
+unsigned int ccStreamLoadPlay::PcEntryLsn(int i)
+{
+    const sceCdlFILE& fp = (!saveData->parodyFlag && !saveData->voice) ? ccCd->fpStream[sd->type] : ccCd->fpStreamP[sd->type];
+
+    return fp.lsn + ((binOfs + 0x7FF) >> 11) + (unsigned int)((ccsTbl[i].ofs + 0x7FF) / 0x800);
+}
+#endif
 
 void ccStreamLoadPlay::StartThreads()
 {
@@ -194,7 +238,7 @@ void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
     int filesize;
     unsigned int sect;
     unsigned int lsn;
-    ccStreamReader* rp;
+    ccStreamReader* rp = 0;
     char* radrs;
     unsigned int rsize;
 
@@ -214,6 +258,12 @@ void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
             readNum++;
             continue;
         }
+#ifdef PC_PORT
+        if (pcPrefetch) {
+            readNum++;
+            continue;
+        }
+#endif
 
         if (!saveData->parodyFlag) {
             if (!saveData->voice) {
@@ -275,7 +325,9 @@ void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
     }
 
     tsm->mask = tsm->mask & ~4U;
-    rp->EndWriteBlock();
+    if (rp) {
+        rp->EndWriteBlock();
+    }
     tsm->param[1] = 1;
     while (1) {
         tsm->Breath(1);
@@ -292,6 +344,13 @@ void ccStreamLoadPlay::GzipDecodeThread(ccTscb* tsm)
     int rnum;
     int rest;
 
+#ifdef PC_PORT
+    if (pcPrefetch) {
+        ccDeleteThread(tsm);
+        tsm->Breath(1);
+        return;
+    }
+#endif
     rnum = 0;
     ungzip.SetBuffer(&reader2, &reader);
     while (rnum < ccsNum) {
@@ -339,7 +398,33 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
     ccInitStreamDemoThread();
     while (decodeNum < ccsNum) {
         if (ccsTbl[decodeNum].type != -2) {
+#ifdef PC_PORT
+            ccStreamReader* sr = &reader;
+
+            if (pcPrefetch) {
+                // The read and gzip threads stand down for the prefetcher: an entry it failed is read here.
+                unsigned int pcSz = 0;
+                void* pcBuf = PC_StreamPrefetchTake(pcPrefetch, decodeNum, &pcSz);
+
+                if (!pcBuf || !pcSz) {
+                    PC_FreeStreamBuf(pcBuf);
+                    pcBuf = PC_ReadStreamAlloc(PcEntryLsn(decodeNum), (unsigned int)ccsTbl[decodeNum].size, ccsTbl[decodeNum].gzip, &pcSz);
+                }
+
+                if (!pcBuf || !pcSz) {
+                    ccHalt(); // (the disc read failed twice: as the PS2 on a read error)
+                }
+
+                sr = new ccStreamReader;
+                sr->OpenDataSize(pcBuf, pcSz);
+                ccsTbl[decodeNum].pcStreamBuf = pcBuf;
+                ccsTbl[decodeNum].pcStreamReader = sr;
+            }
+
+            ccsTbl[decodeNum].adrs = new ccStream(sr);
+#else
             ccsTbl[decodeNum].adrs = new ccStream(&reader);
+#endif
             tsm->mask |= 4;
             ccsTbl[decodeNum].adrs->DecodeSetup();
             tsm->mask = tsm->mask & ~4U;
@@ -389,7 +474,9 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
         ccsadrs = ccsTbl[decodeNum].adrs;
         while (!(ccsadrs->state & 0x20)) {
             if ((sceneFlag & 4) && (ccsadrs->state & 0x10)) {
-                ccsadrs->reader->EndReadBlock();
+                if (ccsadrs->reader) {
+                    ccsadrs->reader->EndReadBlock();
+                }
                 goto clean;
             }
 
@@ -399,7 +486,9 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
                     tsm->Breath(1);
                 }
 
-                ccsadrs->reader->CancelReadBlock();
+                if (ccsadrs->reader) {
+                    ccsadrs->reader->CancelReadBlock();
+                }
                 break;
             }
 
@@ -407,12 +496,18 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
         }
 
         frameStart = 0;
-        ccsadrs->reader->EndReadBlock();
+        if (ccsadrs->reader) {
+            ccsadrs->reader->EndReadBlock();
+        }
         ccEndStreamDemoThread();
     clean:
         for (i = 0; i <= decodeNum; i++) {
             if (!ccsTbl[i].GetType()) {
                 delete ccsTbl[i].adrs;
+                ccsTbl[i].adrs = 0;
+#ifdef PC_PORT
+                FreePcEntry(i);
+#endif
                 ccsTbl[i].type = -3;
             }
             else if (ccsTbl[i].GetType() > 0) {
@@ -512,6 +607,9 @@ void ccStreamLoadPlay::RequestStrPlay(int param)
     effTscb2->param[0] = 1;
     saveLayer = ccLayer::active;
     saveDrawEnv = ccDrawEnv::active;
+#ifdef PC_PORT
+    StartPcPrefetch();
+#endif
     StartThreads();
     WaitEnd();
     if (effTscb1) {
@@ -531,6 +629,10 @@ void ccStreamLoadPlay::RequestStrPlay(int param)
     for (i = 0; i < ccsNum; i++) {
         if (ccsTbl[i].type == -1) {
             delete ccsTbl[i].adrs;
+            ccsTbl[i].adrs = 0;
+#ifdef PC_PORT
+            FreePcEntry(i);
+#endif
         }
     }
 
@@ -686,9 +788,20 @@ static void ccLoadStreamOnMemDelete(ccStreamLoadOnmTbl* onm)
         if (onm->buff) {
             ccFree(onm->buff);
         }
+#ifdef PC_PORT
+        if (onm->pcHostBuf) {
+            PC_FreeStreamBuf(onm->pcHostBuf);
+            onm->pcHostBuf = 0;
+        }
+#endif
 
         onm->rb0 = 0;
+#ifdef PC_PORT
+        onm->rb1 = 0;
+        onm->ccs = 0;
+#else
         onm->rb0 = 0;
+#endif
         onm->ungzip = 0;
         onm->ungzipTscb = 0;
         onm->rend = 0;
@@ -723,7 +836,46 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd, int* param)
     onm->ungzip = 0;
     onm->ungzipTscb = 0;
     onm->ccs = 0;
+#ifdef PC_PORT
+    onm->pcHostBuf = 0;
+    onm->buff = 0;
+#endif
     onmTbl[onmNum++] = onm;
+#ifdef PC_PORT
+    if (PC_FastStream()) {
+        unsigned int lsn;
+        if (!saveData->parodyFlag && !saveData->voice) {
+            lsn = ccCd->fpStream[strPtr->sd->type].lsn + (*param + 0x7FF) / 0x800;
+        }
+        else {
+            lsn = ccCd->fpStreamP[strPtr->sd->type].lsn + (*param + 0x7FF) / 0x800;
+        }
+        lsn += (unsigned int)((sd->ofs + 0x7FF) / 0x800);
+        unsigned int pcSz = 0;
+        void* pcBuf = PC_ReadStreamAlloc(lsn, (unsigned int)sd->size, sd->gzip, &pcSz);
+        if (pcBuf && pcSz > 0) {
+            onm->pcHostBuf = pcBuf;
+            onm->rb1 = new ccStreamReader;
+            onm->rb1->OpenDataSize(pcBuf, pcSz);
+            onm->ccs = new ccStream(onm->rb1);
+            onm->ccs->DecodeSetup();
+            onm->rend = 1;
+            onm->gend = 1;
+            if (sd->type != -2) {
+                delete onm->rb1;
+                onm->rb1 = 0;
+                onm->ccs->reader = 0;
+                onm->ccs->readBuff = 0;
+                PC_FreeStreamBuf(onm->pcHostBuf);
+                onm->pcHostBuf = 0;
+            }
+            return;
+        }
+        if (pcBuf) {
+            PC_FreeStreamBuf(pcBuf);
+        }
+    }
+#endif
     if (sd->gzip) {
         if (sd->type == -2) {
             blnum = (sd->gzip + 0x7FFF) >> 15;
@@ -769,6 +921,10 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd, int* param)
         delete onm->rb1;
         onm->buff = 0;
         onm->rb1 = 0;
+#ifdef PC_PORT
+        onm->ccs->reader = 0;
+        onm->ccs->readBuff = 0;
+#endif
         if (sd->gzip) {
             while (!onm->gend) {
                 ccBreathThread(1);
@@ -913,6 +1069,9 @@ void ccStreamLoadPlay::RequestStrPlayGH(int nowArea, int afterArea)
     AddStream(afterEventArea + 1);
     saveLayer = ccLayer::active;
     saveDrawEnv = ccDrawEnv::active;
+#ifdef PC_PORT
+    StartPcPrefetch();
+#endif
     StartThreads();
     WaitEnd();
     while (!tsm1->param[1]) {
@@ -924,6 +1083,10 @@ void ccStreamLoadPlay::RequestStrPlayGH(int nowArea, int afterArea)
     for (i = 0; i < ccsNum; i++) {
         if (ccsTbl[i].type == -1) {
             delete ccsTbl[i].adrs;
+            ccsTbl[i].adrs = 0;
+#ifdef PC_PORT
+            FreePcEntry(i);
+#endif
         }
     }
 

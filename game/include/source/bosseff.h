@@ -22,6 +22,9 @@ typedef void (*ccBossEffWaveCB)(ccAnm*, float*);
 class ccIBossEff {
 public:
     /* 0x00 */ unsigned char m_bEnabled;
+#ifdef PC_PORT
+    unsigned char pcReapTick; // finished, and a tick frame has passed since
+#endif
     /* 0x04 */ int m_actCount;
     /* 0x08 */ int m_actProccess;
     /* 0x0C: vtable pointer */
@@ -29,6 +32,9 @@ public:
     ccIBossEff()
     {
         m_bEnabled = 0;
+#ifdef PC_PORT
+        pcReapTick = 0;
+#endif
         m_actProccess = 0;
         m_actCount = 0;
     }
@@ -215,6 +221,9 @@ public:
     /* 0x10 */ ccAnm* m_anmWave;
     /* 0x20 */ sceVu0FVECTOR m_pos;
     /* 0x30 */ ccBossEffWaveCB m_func;
+#ifdef PC_PORT
+    unsigned int pcFuncFrame; // last wave frame the callback was called for
+#endif
 
     ccBossEffWave(float* pos, ccBossEffWaveCB func);
     virtual ~ccBossEffWave();

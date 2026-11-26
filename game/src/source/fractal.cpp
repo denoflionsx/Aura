@@ -97,6 +97,7 @@ FIREFLY::FIREFLY()
 
     for (i = 0; i < 16; i++) {
         blur[i] = 0;
+        pcBlurPat[i] = 0xFF; // not rolled yet
     }
 
     sparkNum = 0;
@@ -264,6 +265,10 @@ void FIREFLY::Move()
     sceVu0FVECTOR lp;
     sceVu0FVECTOR vec;
 
+    if (!PC_IsFixedTick()) { // called with every Draw; a step is a tick's
+        return;
+    }
+
     if (t < 1.0f) {
         t += 0.1f;
     }
@@ -405,7 +410,11 @@ void FIREFLY::Draw()
             ccTransPosW2P(blurPos[i], blurPos[i]);
             ccTransPosP2W(blurPos[i], blurPos[i]);
             if (hack == 1) {
-                blur[i]->Draw(blurPos[i], fieldrand(15));
+                if (PC_IsFixedTick() || pcBlurPat[i] >= 15) { // a new pattern each tick (>= 15: not rolled yet)
+                    pcBlurPat[i] = (unsigned char)fieldrand(15);
+                }
+
+                blur[i]->Draw(blurPos[i], pcBlurPat[i]);
             }
             else {
                 blur[i]->Draw(blurPos[i], anum);
@@ -739,6 +748,10 @@ void FIREFLY2::Move()
     float y;
     sceVu0FVECTOR lp;
     sceVu0FVECTOR iVec;
+
+    if (!PC_IsFixedTick()) {
+        return;
+    }
 
     cameraGetPos(lp, camID);
     l = ccGetDist(lp, pos[0]);

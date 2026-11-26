@@ -172,7 +172,9 @@ public:
     {
         if (flag) {
             if (!(ccs->ctrl & 1)) {
-                Move();
+                for (int t = 0, ft = PC_FixedTicks(); t < ft; t++) {
+                    Move();
+                }
             }
 
             MakePacket();
@@ -258,23 +260,27 @@ public:
         case 1:
             MakePacket(GetLayer());
             if (!(ccs->ctrl & 1)) {
-                if (execTime) {
-                    execTime--;
-                    if (!execTime) {
-                        flag = 2;
+                for (int t = 0, ft = PC_FixedTicks(); t < ft && flag == 1; t++) {
+                    if (execTime) {
+                        execTime--;
+                        if (!execTime) {
+                            flag = 2;
+                        }
                     }
                 }
             }
             break;
         case 2:
             if (!(ccs->ctrl & 1)) {
-                fadeTime--;
-                if (!fadeTime) {
-                    flag = 0;
-                    execTime = 0;
-                    fadeTime = 0;
-                    if (fadeAlpha0) {
-                        flag = 1;
+                for (int t = 0, ft = PC_FixedTicks(); t < ft && flag == 2; t++) {
+                    fadeTime--;
+                    if (!fadeTime) {
+                        flag = 0;
+                        execTime = 0;
+                        fadeTime = 0;
+                        if (fadeAlpha0) {
+                            flag = 1;
+                        }
                     }
                 }
             }
@@ -418,7 +424,9 @@ public:
                 bs[i].color = (alpha << 24) + (bs[i].color & 0xFFFFFF);
             }
 
-            alphaFadeTime--;
+            if (PC_IsFixedTick()) {
+                alphaFadeTime--;
+            }
         }
 
         for (i = flag - 1; i >= 0; i--) {
@@ -1861,6 +1869,29 @@ static void Func_str0250(ccTscb* tscb)
     ccDeleteThread(tscb);
 }
 
+// First of the stream frames one pass of a scene's loop acts on; the last is the current frame, left in *seen.
+// Classic: the current frame alone. Dynamic: each frame passed since the last pass.
+static inline unsigned int PcStreamFramesFrom(ccStream* ccs, unsigned int* seen)
+{
+    unsigned int prev = *seen;
+
+    *seen = ccs->frameNow;
+    if (!PC_DynamicTimestepActive()) {
+        return *seen;
+    }
+
+    return *seen < prev ? 0 : prev + 1; // 0: the stream restarted; past *seen: it has not moved
+}
+
+// v0 += v1 * s
+static inline void PcAddScaledVector(sceVu0FVECTOR v0, sceVu0FVECTOR v1, float s)
+{
+    sceVu0FVECTOR t;
+
+    sceVu0ScaleVector(t, v1, s);
+    sceVu0AddVector(v0, v0, t);
+}
+
 static void Func_str0570(ccTscb* tscb)
 {
     ccStream* ccs = (ccStream*)tscb->GetParamValue(0);
@@ -1878,13 +1909,17 @@ static void Func_str0570(ccTscb* tscb)
     unsigned int eventExNoteParam;
     unsigned int tim;
 
-    while (!GetParam(tscb, 1) && (ccs->state & 0x40)) {
-        if (ccs->frameNow == 1455) {
-            fd->Entry(10, 0x80FFFFFF, 0xFFFFFF);
-        }
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
 
-        if (ccs->frameNow == 1470) {
-            fd->Clear();
+    while (!GetParam(tscb, 1) && (ccs->state & 0x40)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+            if (f == 1455) {
+                fd->Entry(10, 0x80FFFFFF, 0xFFFFFF);
+            }
+
+            if (f == 1470) {
+                fd->Clear();
+            }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam))) {
@@ -1965,10 +2000,12 @@ static void Func_str0570(ccTscb* tscb)
 
 int ccObjPart0580::Ctrl()
 {
-    sceVu0AddVector(pos, pos, spd);
-    sceVu0AddVector(spd, spd, acl);
-    ccRotate(rot[1], rotspd[1]);
-    ccRotate(rot[2], rotspd[2]);
+    float dt = PC_DtScale();
+
+    PcAddScaledVector(pos, spd, dt);
+    PcAddScaledVector(spd, acl, dt);
+    ccRotate(rot[1], rotspd[1] * dt);
+    ccRotate(rot[2], rotspd[2] * dt);
     obj.SetMatrix_PosRotXYZScale(pos, rot, scale);
     if (!obj.CheckBoundingBox()) {
         return 1;
@@ -1981,6 +2018,9 @@ int ccObjPart0580::Ctrl()
 static const float rockScaleTbl[4] = { 0.2f, 0.4f, 1.0f, 1.0f };
 int ccObjPartCreate0580::Ctrl()
 {
+    if (!PC_IsFixedTick()) {
+        return 0;
+    }
     class S {
     public:
         sceVu0FMATRIX m0;
@@ -2046,11 +2086,13 @@ int ccObjPartCreate0580::Ctrl()
 
 int ccEffPart0580::Ctrl()
 {
-    sceVu0AddVector(pos, pos, spd);
-    sceVu0AddVector(spd, spd, acl);
-    xscale += xscaleSpd;
-    yscale += yscaleSpd;
-    tr += trSpd;
+    float dt = PC_DtScale();
+
+    PcAddScaledVector(pos, spd, dt);
+    PcAddScaledVector(spd, acl, dt);
+    xscale += xscaleSpd * dt;
+    yscale += yscaleSpd * dt;
+    tr += trSpd * dt;
     if (tr < 0.01f) {
         return 1;
     }
@@ -2280,8 +2322,11 @@ static void Func_str0580(ccTscb* tscb)
     ccAnmNote* eventExNote;
     unsigned int eventExNoteParam;
 
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1] && (ccs->state & 0x40)) {
-        switch (ccs->frameNow) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1500:
         case 1575:
         case 1630:
@@ -2307,6 +2352,7 @@ static void Func_str0580(ccTscb* tscb)
         case 1744:
             bs->flag = 2;
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -2437,9 +2483,12 @@ static void Func_str0581(ccTscb* tscb)
     bs = ectrl->bs;
     br = ectrl->br;
     sd = ectrl->sd;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (tscb->param[1] == 0 && (ccs->state & 0x40)) {
         ccs->drawEnv->SetFog(str0581Fog[0], str0581Fog[1], 0);
-        switch (ccs->frameNow) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1050:
 #pragma stale_hascall(0, 1)
             bs->Enable(1.005f, 0.0f, 0x58808080);
@@ -2451,6 +2500,7 @@ static void Func_str0581(ccTscb* tscb)
             break;
         case 2:
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {

@@ -707,7 +707,13 @@ void ccEntryObj::routine()
         trad = DEG2RAD(grotDeg);
         ccSetDirc(&grad[2], trad, grotSpd);
         sceVu0CopyVector(dirc, grad);
-        if (fabs(grad[2] - trad) < 0.003f) {
+        float gd = grad[2] - trad;
+
+        if (PC_DynamicTimestepActive()) {
+            gd = ccPiLimit(gd); // compared across the pi seam
+        }
+
+        if (fabs(gd) < 0.003f) {
             grotSpd = 0;
         }
     }
@@ -758,7 +764,7 @@ void ccEntryObj::routine()
         break;
     case 1:
         ltr = GetSetTransparency();
-        ltr += 1.0f / fadeCnt;
+        ltr += PC_DtScale() / fadeCnt;
         if (ltr > 1.0f) {
             ltr = 1.0f;
             fadeFlag = 0;
@@ -769,7 +775,7 @@ void ccEntryObj::routine()
         break;
     case 2:
         ltr = GetSetTransparency();
-        ltr -= 1.0f / fadeCnt;
+        ltr -= PC_DtScale() / fadeCnt;
         if (ltr < 0.0f) {
             ltr = 0.0f;
             fadeFlag = 0;

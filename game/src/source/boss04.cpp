@@ -71,6 +71,14 @@ public:
         worldman->SetActiveLayer(0);
         return aws;
     }
+#ifdef PC_PORT
+    void Redraw()
+    {
+        ccLayer::active = layer;
+        anmText.Draw();
+        worldman->SetActiveLayer(0);
+    }
+#endif
 #pragma stale_hascall(0, 0, 0, 0, 0, 1, 0, 1, 0, 1)
 }; /* size 0x140 */
 #ifndef PC_PORT
@@ -164,6 +172,19 @@ public:
     void OnThinkSkill();
     void OnThinkMagic();
     void ChangePatternTbl(int* tbl, int mode);
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        if (actNum == 3 && actProccess == 3) {
+            m_predTxt.Redraw();
+        }
+        else if (PcThinkDrawn()) {
+            // the ice break's inverted screen
+            ccLayer::active = m_predInfo.revLayer;
+            m_br->MakePacket();
+        }
+    }
+#endif
 }; /* size 0x29580 */
 #ifdef __MWERKS__
 typedef char check_size_ccBoss04[sizeof(ccBoss04) == 0x29580 ? 1 : -1];
@@ -627,6 +648,7 @@ void ccBoss04::OnThinkWave()
         aws = anmw->AnimateForward();
         anmw->SetMatrix_PosRotZYX(pos, dirc);
         DrawParts(anmw, 0);
+        PcKeepThinkParts(anmw, 0);
         if (anmStatus && aws) {
             ChangeNextPattern();
         }
@@ -1135,6 +1157,7 @@ int ccBoss04::OnIceBreak()
         else {
             ccLayer::active = m_predInfo.revLayer;
             m_br->MakePacket();
+            PcMarkThinkDraw();
         }
         break;
     }
@@ -1673,6 +1696,7 @@ void ccBoss04::OnThinkEpitaphWave()
         aws = anmw->AnimateForward();
         anmw->SetMatrix_PosRotZYX(pos, dirc);
         DrawParts(anmw, 0);
+        PcKeepThinkParts(anmw, 0);
         if (anmStatus && aws) {
             ChangeNextPattern();
         }

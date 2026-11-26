@@ -3693,48 +3693,61 @@ static inline void SetScissor(ccModel_MatrixD0* d0, ccView* view, float* vec, fl
     d0->scissorMax[3] = 1.0f;
 }
 
+// Fill the VU1/GIF portion of a matrix packet; on PC also when a static model falls back from the Vulkan path.
+static void ccFillMatrixPacketVu1(ccDrawModelParam* param, ccModel_MatrixPacket* pk)
+{
+    if (pk->d0.nextTag.qwc != 0) {
+        return;
+    }
+    class S {
+    public:
+        sceVu0FVECTOR vec;
+        sceVu0FVECTOR clip;
+        sceVu0FMATRIX m0;
+        sceVu0FMATRIX m1;
+    };
+    S* s = (S*)ccSpadAlloc(sizeof(S));
+    ccView* view = param->layer->view;
+    pk->d0.nextTag.qwc = 0x15;
+    pk->d0.nextTag.p[0] = 0x11000000;
+    pk->d0.nextTag.p[1] = 0x50000002;
+    pk->d0.gtag0[0] = 1 | 0x8000 | ((slong)1 << 60);
+    pk->d0.gtag0[1] = 0xE;
+    pk->d0.gtagData[0][1] = 0x3D;
+    pk->d0.vtag0[0] = 0;
+    pk->d0.vtag0[1] = 0x05000000;
+    pk->d0.vtag0[2] = 0x01000404;
+    pk->d0.vtag0[3] = 0x6C114008;
+    sceVu0UnitMatrix(s->m0);
+    s->m0[0][0] = s->m0[1][1] = s->m0[2][2] = param->vertexScale;
+    sceVu0MulMatrix(s->m1, *param->local_world, s->m0);
+    sceVu0MulMatrix(pk->d0.localScreen, view->world_screen, s->m1);
+    *(u_long128*)pk->d0.clipMin = *(u_long128*)view->clipMin;
+    *(u_long128*)pk->d0.clipMax = *(u_long128*)view->clipMax;
+    SetScissor(&pk->d0, view, s->vec, view->bboxClipMax[3], view->bboxClipMin[3]);
+    pk->d0.vtag1[0] = ((spointer)mc_SetMatrix >> 3) | 0x14000000;
+    pk->d0.vtag1[1] = 0x03000000;
+    pk->d0.vtag1[2] = 0x02000200;
+    pk->d0.vtag1[3] = 0;
+    ccSys->spadAdrs = (upointer)s;
+}
+
 // VU1 transform block: matrices, clip and scissor ranges, fog
 static ccModel_MatrixPacket* ccSetMatrixPacket(ccDrawModelParam* param)
 {
-    class S {
-    public:
-        /* 0x00 */ sceVu0FVECTOR vec;
-        /* 0x10 */ sceVu0FVECTOR clip;
-        /* 0x20 */ sceVu0FMATRIX m0;
-        /* 0x60 */ sceVu0FMATRIX m1;
-    };
     ccModel_MatrixPacket* pk;
-    S* s;
-    ccView* view;
     ccDrawEnv* env;
     unsigned int fogCol;
     float fog;
 
     pk = (ccModel_MatrixPacket*)param->layer->packetCtrl.GetWork(sizeof(ccModel_MatrixPacket));
     if (pk) {
-        s = (S*)ccSpadAlloc(sizeof(S));
-        view = param->layer->view;
         env = param->env;
         *(u_long128*)&pk->d0.nextTag = 0;
         pk->d0.nextTag.id = 0x20;
-        pk->d0.nextTag.qwc = 0x15;
         *(u_long128*)&pk->d1.nextTag = 0;
         pk->d1.nextTag.id = 0x20;
         pk->d1.nextTag.qwc = 0;
-        AddPacketAfter(&pk->d1.nextTag, &pk->d1.nextTag, &pk->d0.nextTag);
-        pk->d0.nextTag.p[0] = 0x11000000;
-        pk->d0.nextTag.p[1] = 0x50000002;
-        pk->d0.gtag0[0] = 1 | 0x8000 | ((slong)1 << 60);
-        pk->d0.gtag0[1] = 0xE;
-        pk->d0.gtagData[0][1] = 0x3D;
-        pk->d0.vtag0[0] = 0;
-        pk->d0.vtag0[1] = 0x05000000;
-        pk->d0.vtag0[2] = 0x01000404;
-        pk->d0.vtag0[3] = 0x6C114008;
-        sceVu0UnitMatrix(s->m0);
-        s->m0[0][0] = s->m0[1][1] = s->m0[2][2] = param->vertexScale;
-        sceVu0MulMatrix(s->m1, *param->local_world, s->m0);
-        sceVu0MulMatrix(pk->d0.localScreen, view->world_screen, s->m1);
         if (param->type & 1) {
             sceVu0MulMatrix(pk->d0.localLight, param->lightNormal, *param->local_world);
             pk->d0.localLight[0][3] = pk->d0.localLight[1][3] = pk->d0.localLight[2][3] = 0.0f;
@@ -3742,9 +3755,6 @@ static ccModel_MatrixPacket* ccSetMatrixPacket(ccDrawModelParam* param)
             sceVu0CopyMatrix(pk->d0.lightColor, param->lightColor);
         }
 
-        *(u_long128*)pk->d0.clipMin = *(u_long128*)view->clipMin;
-        *(u_long128*)pk->d0.clipMax = *(u_long128*)view->clipMax;
-        SetScissor(&pk->d0, view, s->vec, view->bboxClipMax[3], view->bboxClipMin[3]);
         if (env->blendRate == 0.0f) {
             pk->d0.fogA = env->fogA;
             pk->d0.fogB = env->fogB;
@@ -3761,11 +3771,13 @@ static ccModel_MatrixPacket* ccSetMatrixPacket(ccDrawModelParam* param)
             param->prim |= 0x20;
         }
 
-        pk->d0.vtag1[0] = ((spointer)mc_SetMatrix >> 3) | 0x14000000;
-        pk->d0.vtag1[1] = 0x03000000;
-        pk->d0.vtag1[2] = 0x02000200;
-        pk->d0.vtag1[3] = 0;
-        ccSys->spadAdrs = (upointer)s;
+        AddPacketAfter(&pk->d1.nextTag, &pk->d1.nextTag, &pk->d0.nextTag);
+#ifdef PC_PORT
+        if (PC_VkActive() && !(param->type & 6)) {
+            return pk; // qwc stays 0: the VU1 part is filled only on fallback
+        }
+#endif
+        ccFillMatrixPacketVu1(param, pk);
     }
 
     return pk;
@@ -4003,17 +4015,16 @@ struct PcVkStaticMeshPacket {
 static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacket* mx, int* full)
 {
     ccMmat* mm = param->mmat;
-    ccModel_MaterialPacket* mat;
     PcVkStaticMeshPacket* pk;
     ccTexChunk* texChunk;
+    ulong prim, test1;
 
     *full = 0;
     if (!PC_VkActive() || (param->type & 6) || !param->vertexData || !param->normalData) {
         return 0;
     }
-    mat = (ccModel_MaterialPacket*)ccSetMaterialPacket(param);
     pk = (PcVkStaticMeshPacket*)param->layer->packetCtrl.GetWork(sizeof(PcVkStaticMeshPacket));
-    if (!mat || !pk) {
+    if (!pk) {
         *full = 1;
         return 0;
     }
@@ -4054,15 +4065,36 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
     }
     pk->mesh.vertexNum = param->vertexNum;
     pk->mesh.modelType = param->type;
-    pk->mesh.prim = (mat->vtag0[8] >> 15) & 0x7FF;
+    if ((param->flag & 0x20) == 0) {
+        test1 = param->test | ((slong)(texChunk ? (int)(texChunk->aref * param->t) : 0) << 4);
+    }
+    else {
+        test1 = param->test;
+    }
+    if (texChunk) {
+        prim = param->prim | 0x50;
+        pk->mesh.tex0 = param->material->tex.clutChunk
+            ? (*(ulong*)&texChunk->tex0 | *(ulong*)&param->material->tex.clutChunk->tex0)
+            : *(ulong*)&texChunk->tex0;
+        pk->mesh.tex1 = *(ulong*)&texChunk->tex1 | param->tex1;
+        pk->mesh.clamp = *(ulong*)&texChunk->clamp;
+    }
+    else {
+        prim = param->prim | ((param->t == 1.0f ? (slong)0 : (slong)1) << 6);
+        pk->mesh.tex0 = pk->mesh.tex1 = pk->mesh.clamp = 0;
+    }
+    pk->mesh.prim = (unsigned int)(prim & 0x7FF);
     pk->mesh.dynamicVerts = (param->modifier != 0 || param->vertexData != mm->vertexData || param->colorData != mm->colorData || param->stData != mm->stData || PC_VkIsDynamicMmat(mm)) ? 1 : 0;
-    pk->mesh.tex0 = (mat->gtagData[2][1] == 6) ? mat->gtagData[2][0] : 0;
-    pk->mesh.tex1 = (mat->gtagData[4][1] == 0x14) ? mat->gtagData[4][0] : 0;
-    pk->mesh.clamp = (mat->gtagData[1][1] == 8) ? mat->gtagData[1][0] : 0;
-    pk->mesh.alpha = mat->gtagData[5][0];
-    pk->mesh.test = mat->gtagData[6][0];
-    pk->mesh.zbuf = mat->gtagData[7][0];
-    pk->mesh.isWaterRefract = (texChunk != 0 && texChunk == g_pc_vk_water_tex_chunk && (ccSys->count - g_pc_vk_water_frame) <= 1u) ? 1 : 0;
+    pk->mesh.alpha = param->alpha;
+    if (test1 & 0x10000) {
+        pk->mesh.test = test1;
+        pk->mesh.zbuf = ccSys->zbuf_1;
+    }
+    else {
+        pk->mesh.test = (test1 & ~(slong)0x70000) | 0x30000;
+        pk->mesh.zbuf = ccSys->zbuf_1 | ((slong)1 << 32);
+    }
+    pk->mesh.isWaterRefract = (texChunk != 0 && texChunk == g_pc_vk_water_tex_chunk && (PC_RenderFrameCount() - g_pc_vk_water_frame) <= 1u) ? 1 : 0;
     pk->mesh.scissor[0] = param->view->scissor.SCAX0;
     pk->mesh.scissor[1] = param->view->scissor.SCAY0;
     pk->mesh.scissor[2] = param->view->scissor.SCAX1 + 1;
@@ -4312,6 +4344,9 @@ void ccModel::Draw(ccDrawModelParam* param)
                 if (full) {
                     return;
                 }
+#ifdef PC_PORT
+                ccFillMatrixPacketVu1(param, smdl);
+#endif
 
                 mdlpk = ccSetModelPacket(param);
                 if (!mdlpk) {
@@ -4342,6 +4377,9 @@ void ccModel::Draw(ccDrawModelParam* param)
                 if (full) {
                     return;
                 }
+#ifdef PC_PORT
+                ccFillMatrixPacketVu1(param, nmdl);
+#endif
 
                 mdlpk = ccSetModelPacket(param);
                 if (!mdlpk) {
@@ -4518,6 +4556,7 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
         };
         sceVu0FMATRIX invLW;
         sceVu0FMATRIX localLight;
+        sceVu0FMATRIX bones[64];
         int i, b;
         int nBones = objNum > 64 ? 64 : (int)objNum;
         float fogVal;
@@ -4528,6 +4567,10 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
         localLight[0][3] = localLight[1][3] = localLight[2][3] = 0.0f;
         localLight[3][0] = localLight[3][1] = localLight[3][2] = 0.0f;
         sceVu0InversMatrix2(invLW, *param->local_world);
+        for (b = 0; b < nBones; b++) {
+            objTbl[b]->UpdateLWMatrix();
+            sceVu0MulMatrix(bones[b], invLW, objTbl[b]->lwMatrix);
+        }
 
         if (param->env->blendRate == 0.0f) {
             fogCol = param->env->fogColor;
@@ -4618,8 +4661,7 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
             pk->mesh.csBoneData = mmat[i].csBoneData;
             pk->mesh.csBoneSize = mmat[i].csBoneSize;
             for (b = 0; b < nBones; b++) {
-                objTbl[b]->UpdateLWMatrix();
-                sceVu0MulMatrix(pk->mesh.boneMatrices[b], invLW, objTbl[b]->lwMatrix);
+                sceVu0CopyMatrix(pk->mesh.boneMatrices[b], bones[b]);
             }
             LoadMaterial(matNow, param->layer, &pk->head);
             if (tp < 0.9921875f || (param->flag & 0x20) || (tc && (tc->flag & 8))) {

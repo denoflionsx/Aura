@@ -29,7 +29,8 @@ struct RenderSettings {
     ShadowMode shadow_mode = ShadowMode::FullResSoft;
     bool ps2_anti_flicker = false;
 
-    bool interpolation = true;
+    bool dynamic_timestep = true;
+    bool interpolation = false;
     bool vsync = true;
     int fps_cap = 0;
 

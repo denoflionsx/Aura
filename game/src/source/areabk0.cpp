@@ -593,7 +593,7 @@ void EVENTAREAB8::DrawRock()
 
     for (i = 0; i < 40; i++) {
         if (rock[i].cnt != 40) {
-            rock[i].cnt++;
+            rock[i].cnt += PC_IsFixedTick();
             t = rock[i].cnt;
             t *= 0.025f;
             rock[i].rock->SetTransparency(t);
@@ -605,10 +605,10 @@ void EVENTAREAB8::DrawRock()
             rock[i].rock->SetTransparency(t);
         }
 
-        ccRotate(rock[i].rot, rock[i].dirc);
+        ccRotate(rock[i].rot, rock[i].dirc * PC_DtScale());
         r[0] = rock[i].rot;
-        rock[i].pos[2] += rock[i].speed;
-        rock[i].life--;
+        rock[i].pos[2] += rock[i].speed * PC_DtScale();
+        rock[i].life -= PC_IsFixedTick();
         if (ccCheckCameraDeg(rock[i].pos, 0x3000)) {
             rock[i].rock->SetMatrix_PosRotXYZ(rock[i].pos, r);
             rock[i].rock->Draw();

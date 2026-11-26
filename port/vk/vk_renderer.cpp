@@ -2,7 +2,9 @@
 // half-res CoC Bokeh DoF, Post-FX, Ambient Mode, Sharp Bilinear present, and ImGui.
 #include "vk/vk_renderer.h"
 
+#include "include/pc_timestep.h"
 #include "ps2/ps2_log.h"
+#include "ps2/timestep.h"
 
 #ifdef IMOQ_VK_SDL
 #include <SDL3/SDL.h>
@@ -124,6 +126,15 @@ VkRect2D map_scissor(const render::ScissorRect& sc, int ps2_w, int ps2_h, uint32
     return { { x0, y0 }, { static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0) } };
 }
 
+// A post-fx scissor: mapped when non-empty, else the whole target.
+VkRect2D fx_scissor(const render::ScissorRect& sc, int ps2_w, int ps2_h, uint32_t rt_w, uint32_t rt_h)
+{
+    return (sc.x1 > sc.x0 && sc.y1 > sc.y0) ? map_scissor(sc, ps2_w, ps2_h, rt_w, rt_h) : VkRect2D { {}, { rt_w, rt_h } };
+}
+
+// GS alpha (0x80 = 1.0) of an RGBA, clamped to 0..1.
+float gs_alpha(uint32_t rgba) { return std::clamp(((rgba >> 24) & 0xFFu) / 128.0f, 0.0f, 1.0f); }
+
 void layout_stage_access(VkImageLayout l, VkPipelineStageFlags& stage, VkAccessFlags& access)
 {
     switch (l) {
@@ -141,6 +152,16 @@ uint64_t promote_unit_clamp(uint64_t clamp, bool unit_u, bool unit_v, const floa
     if ((clamp & 3ull) == 0 && unit_u && std::fabs(uv_off[0]) < 1e-5f) clamp |= 1ull;
     if (((clamp >> 2) & 3ull) == 0 && unit_v && std::fabs(uv_off[1]) < 1e-5f) clamp |= (1ull << 2);
     return clamp;
+}
+
+// Writes the four bindings of a mesh set 0 (UBO, bones, influences, vertices).
+void write_mesh_set(VkDevice dev, VkDescriptorSet ds, const VkDescriptorBufferInfo bi[4])
+{
+    static constexpr VkDescriptorType kTypes[4] = { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER };
+    VkWriteDescriptorSet w[4] {};
+    for (uint32_t i = 0; i < 4; i++) w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, i, 0, 1, kTypes[i], nullptr, &bi[i], nullptr };
+    vkUpdateDescriptorSets(dev, 4, w, 0, nullptr);
 }
 
 } // namespace
@@ -181,11 +202,18 @@ bool Renderer::init(SDL_Window* window, uint32_t window_w, uint32_t window_h)
     }
     dummy_ssbo_.size = 64;
 
+    ubo_align_ = std::max<VkDeviceSize>(256, ctx_.properties().limits.minUniformBufferOffsetAlignment);
+    ssbo_align_ = std::max<VkDeviceSize>(64, ctx_.properties().limits.minStorageBufferOffsetAlignment);
+
     if (!create_descriptor_layouts_and_pools() || !create_render_passes()
         || (!headless_ && !create_ambient_resources()) || !create_pipelines()) {
         shutdown();
         return false;
     }
+
+    assets_.set_destroy_callbacks(
+        [this](VkImageView v) { erase_tex_sets(v); },
+        [this](VkBuffer b) { erase_skinned_sets(b); });
 
     stats_.gpu_name = ctx_.gpu_name();
     initialized_ = true;
@@ -200,6 +228,7 @@ void Renderer::shutdown()
     VkDevice dev = ctx_.device();
     vkDeviceWaitIdle(dev);
 
+    assets_.set_destroy_callbacks({}, {});
     destroy_scene_targets();
     destroy_target(rgba_up_rt_);
     destroy_target(map_color_1x_);
@@ -224,6 +253,11 @@ void Renderer::shutdown()
     kill_dsl(set_layout_mesh_ubo_);
     for (auto& d : set_layout_tex_) kill_dsl(d);
 
+    tex_desc_cache_.clear();
+    for (auto& m : skinned_desc_cache_) m.clear();
+    for (auto& s : static_mesh_sets_) s = VK_NULL_HANDLE;
+    if (tex_desc_pool_) { vkDestroyDescriptorPool(dev, tex_desc_pool_, nullptr); tex_desc_pool_ = VK_NULL_HANDLE; }
+    if (mesh_desc_pool_) { vkDestroyDescriptorPool(dev, mesh_desc_pool_, nullptr); mesh_desc_pool_ = VK_NULL_HANDLE; }
     for (auto& pool : frame_pools_) if (pool) { vkDestroyDescriptorPool(dev, pool, nullptr); pool = VK_NULL_HANDLE; }
     if (imgui_pool_) { vkDestroyDescriptorPool(dev, imgui_pool_, nullptr); imgui_pool_ = VK_NULL_HANDLE; }
     if (off_fence_) { vkDestroyFence(dev, off_fence_, nullptr); off_fence_ = VK_NULL_HANDLE; }
@@ -240,8 +274,8 @@ bool Renderer::create_descriptor_layouts_and_pools()
 {
     VkDevice dev = ctx_.device();
     VkDescriptorSetLayoutBinding mb[4] = {
-        { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
-        { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },
+        { 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr },
+        { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },
         { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },
         { 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr },
     };
@@ -256,12 +290,38 @@ bool Renderer::create_descriptor_layouts_and_pools()
     }
 
     VkDescriptorPoolSize fsizes[] = {
-        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8192 },
-        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16384 },
-        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16384 },
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 4096 },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 4096 },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8192 },
+        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192 },
     };
-    VkDescriptorPoolCreateInfo pci { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 16384, 3, fsizes };
+    VkDescriptorPoolCreateInfo pci { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 8192, 4, fsizes };
     for (auto& pool : frame_pools_) if (vkCreateDescriptorPool(dev, &pci, nullptr, &pool) != VK_SUCCESS) return false;
+
+    VkDescriptorPoolSize tsz { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096 };
+    VkDescriptorPoolCreateInfo tpci { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, 4096, 1, &tsz };
+    if (vkCreateDescriptorPool(dev, &tpci, nullptr, &tex_desc_pool_) != VK_SUCCESS) return false;
+
+    VkDescriptorPoolSize msizes[] = {
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1024 },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1024 },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2048 },
+    };
+    VkDescriptorPoolCreateInfo mpci { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, 1024, 3, msizes };
+    if (vkCreateDescriptorPool(dev, &mpci, nullptr, &mesh_desc_pool_) != VK_SUCCESS) return false;
+
+    // Pre-allocate 1 persistent descriptor set per frame-in-flight for all static mesh draws.
+    for (uint32_t fi = 0; fi < kMaxFramesInFlight; fi++) {
+        VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, mesh_desc_pool_, 1, &set_layout_mesh_ubo_ };
+        if (vkAllocateDescriptorSets(dev, &ai, &static_mesh_sets_[fi]) != VK_SUCCESS) return false;
+        VkDescriptorBufferInfo bi[4] = {
+            { staging_.ring_buffer(fi), 0, sizeof(DrawUniforms) },
+            { staging_.ring_buffer(fi), 0, StagingRing::kTailGuard },
+            { dummy_ssbo_.buffer, 0, 64 },
+            { dummy_ssbo_.buffer, 0, 64 },
+        };
+        write_mesh_set(dev, static_mesh_sets_[fi], bi);
+    }
 
     VkDescriptorPoolSize isz { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 128 };
     VkDescriptorPoolCreateInfo ipci { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, 128, 1, &isz };
@@ -343,11 +403,13 @@ void Renderer::destroy_scene_targets()
     for (VkFramebuffer* f : { &fb_scene_, &fb_scene_1x_, &fb_dof_coc_, &fb_dof_bokeh_, &fb_map_ }) if (*f) { vkDestroyFramebuffer(dev, *f, nullptr); *f = VK_NULL_HANDLE; }
     for (RenderTarget* t : { &map_color_msaa_, &map_depth_, &map_depth_1x_ }) destroy_target(*t);
     if (scene_depth_only_view_) { vkDestroyImageView(dev, scene_depth_only_view_, nullptr); scene_depth_only_view_ = VK_NULL_HANDLE; }
-    for (RenderTarget* t : { &scene_color_msaa_, &scene_color_1x_, &scene_color_copy_, &prev_scene_color_, &scene_depth_, &scene_depth_1x_, &dof_coc_rt_, &dof_bokeh_rt_ }) destroy_target(*t);
+    for (RenderTarget* t : { &scene_color_msaa_, &scene_color_1x_, &scene_color_copy_, &prev_scene_color_, &tick_scene_color_, &scene_depth_, &scene_depth_1x_, &dof_coc_rt_, &dof_bokeh_rt_ }) {
+        if (t->view) erase_tex_sets(t->view);
+        destroy_target(*t);
+    }
     for (VkRenderPass* r : { &rp_scene_clear_, &rp_scene_load_ }) if (*r) { vkDestroyRenderPass(dev, *r, nullptr); *r = VK_NULL_HANDLE; }
     scene_w_ = scene_h_ = 0;
-    prev_scene_valid_ = false;
-    last_saved_frame_id_ = 0;
+    prev_scene_valid_ = tick_scene_kept_ = false;
 }
 
 bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBits samples)
@@ -370,6 +432,8 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
         || !create_target(scene_color_copy_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
             kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
         || !create_target(prev_scene_color_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+            kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
+        || !create_target(tick_scene_color_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
             kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
         || !create_target(scene_depth_, w, h, ds_fmt, samples,
             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (msaa ? 0u : VK_IMAGE_USAGE_SAMPLED_BIT),
@@ -487,7 +551,7 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     ctx_.submit_immediate([&](VkCommandBuffer c) {
         VkClearColorValue black {{ 0, 0, 0, 1 }};
         VkImageSubresourceRange rng { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        for (VkImage img : { scene_color_copy_.image, prev_scene_color_.image }) {
+        for (VkImage img : { scene_color_copy_.image, prev_scene_color_.image, tick_scene_color_.image }) {
             transition_color(c, img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdClearColorImage(c, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rng);
             transition_color(c, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -670,23 +734,13 @@ void Renderer::transition_color(VkCommandBuffer cmd, VkImage img, VkImageLayout 
     transition_image(cmd, img, VK_IMAGE_ASPECT_COLOR_BIT, old_l, new_l, ss, ds, sa, da);
 }
 
-void Renderer::copy_scene_color(VkCommandBuffer cmd)
+void Renderer::copy_scene_to(VkCommandBuffer cmd, VkImage dst)
 {
     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    transition_color(cmd, scene_color_copy_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    transition_color(cmd, dst, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageCopy cp { { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, {}, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, {}, { scene_w_, scene_h_, 1 } };
-    vkCmdCopyImage(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scene_color_copy_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
-    transition_color(cmd, scene_color_copy_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-}
-
-void Renderer::save_prev_scene_color(VkCommandBuffer cmd)
-{
-    transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    transition_color(cmd, prev_scene_color_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageCopy cp { { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, {}, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, {}, { scene_w_, scene_h_, 1 } };
-    vkCmdCopyImage(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, prev_scene_color_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
-    transition_color(cmd, prev_scene_color_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vkCmdCopyImage(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    transition_color(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
@@ -698,9 +752,83 @@ VkDescriptorSet Renderer::alloc_frame_set(uint32_t fi, VkDescriptorSetLayout lay
     return ds;
 }
 
+VkDescriptorSet Renderer::get_tex_set(uint32_t fi, VkImageView view, VkSampler samp)
+{
+    TexDescKey key { view, samp };
+    if (auto it = tex_desc_cache_.find(key); it != tex_desc_cache_.end()) return it->second;
+
+    VkDescriptorSet ds = VK_NULL_HANDLE;
+    if (tex_desc_cache_.size() < 4000) { // (the pool exists: init fails without it)
+        VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, tex_desc_pool_, 1, &set_layout_tex_[0] };
+        if (vkAllocateDescriptorSets(ctx_.device(), &ai, &ds) == VK_SUCCESS) tex_desc_cache_.emplace(key, ds);
+    }
+    if (!ds) ds = alloc_frame_set(fi, set_layout_tex_[0]);
+    VkDescriptorImageInfo ii { samp, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkWriteDescriptorSet w { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii, nullptr, nullptr };
+    vkUpdateDescriptorSets(ctx_.device(), 1, &w, 0, nullptr);
+    return ds;
+}
+
+VkDescriptorSet Renderer::get_skinned_set(uint32_t fi, const CachedSkinnedMesh* cm)
+{
+    SkinnedDescKey key { cm->inf_ssbo.buffer, cm->vert_ssbo.buffer };
+    auto& cache = skinned_desc_cache_[fi];
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+
+    VkDescriptorSet ds = VK_NULL_HANDLE;
+    if (cache.size() < 480) { // (the pool exists: init fails without it)
+        VkDescriptorSetAllocateInfo ai { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, mesh_desc_pool_, 1, &set_layout_mesh_ubo_ };
+        if (vkAllocateDescriptorSets(ctx_.device(), &ai, &ds) == VK_SUCCESS) cache.emplace(key, ds);
+    }
+    if (!ds) ds = alloc_frame_set(fi, set_layout_mesh_ubo_);
+    VkDescriptorBufferInfo bi[4] = {
+        { staging_.ring_buffer(fi), 0, sizeof(DrawUniforms) },
+        { staging_.ring_buffer(fi), 0, StagingRing::kTailGuard },
+        { cm->inf_ssbo.buffer, 0, cm->inf_ssbo.size },
+        { cm->vert_ssbo.buffer, 0, cm->vert_ssbo.size },
+    };
+    write_mesh_set(ctx_.device(), ds, bi);
+    return ds;
+}
+
+void Renderer::erase_tex_sets(VkImageView view)
+{
+    if (!tex_desc_pool_ || !view || tex_desc_cache_.empty()) return;
+    VkDevice dev = ctx_.device();
+    for (auto it = tex_desc_cache_.begin(); it != tex_desc_cache_.end();) {
+        if (it->first.view == view) {
+            vkFreeDescriptorSets(dev, tex_desc_pool_, 1, &it->second);
+            it = tex_desc_cache_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void Renderer::erase_skinned_sets(VkBuffer buf)
+{
+    if (!mesh_desc_pool_ || !buf) return;
+    VkDevice dev = ctx_.device();
+    for (auto& cache : skinned_desc_cache_) {
+        for (auto it = cache.begin(); it != cache.end();) {
+            if (it->first.inf == buf || it->first.vert == buf) {
+                vkFreeDescriptorSets(dev, mesh_desc_pool_, 1, &it->second);
+                it = cache.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+}
+
 void Renderer::bind_textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout pl, VkDescriptorSetLayout layout,
     uint32_t set_idx, const VkDescriptorImageInfo* infos, uint32_t count)
 {
+    if (count == 1 && layout == set_layout_tex_[0] && infos[0].imageLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        VkDescriptorSet ds = get_tex_set(fi, infos[0].imageView, infos[0].sampler);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, set_idx, 1, &ds, 0, nullptr);
+        return;
+    }
     VkDescriptorSet ds = alloc_frame_set(fi, layout);
     VkWriteDescriptorSet w[3] {};
     for (uint32_t i = 0; i < count; i++) {
@@ -777,7 +905,7 @@ void Renderer::run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView sr
         step(amb_down_rt_, fb_amb_down_, pipe_amb_blur_, amb_ping_rt_.view, amb_prev_rt_.view, { { 0.0f, 1.0f / kAmbH }, rad, 0.0f });
     }
 
-    float ta = amb_initialized_ ? 0.08f : 1.0f;
+    float ta = amb_initialized_ ? PC_DampFactor(0.08f, ps2::timestep_dynamic_enabled() ? PC_Dt60() : 1.0f) : 1.0f;
     amb_initialized_ = true;
     transition_color(cmd, amb_curr_rt_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkDescriptorImageInfo ti[2] = { { samp, amb_down_rt_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { samp, amb_prev_rt_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
@@ -812,7 +940,7 @@ void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::Post
     DofPush pc {
         { 1.0f / hw, 1.0f / hh }, focus, focus * 2.5f,
         ((s.dof_mode == host::DofMode::Classic) ? 4.0f : 6.0f) * res_scale,
-        std::clamp(((fx.color >> 24) & 0xFFu) / 128.0f, 0.0f, 1.0f),
+        gs_alpha(fx.color),
         pa, pb, (s.dof_mode == host::DofMode::Classic) ? 1 : 0, 0
     };
 
@@ -847,6 +975,10 @@ void Renderer::run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::
 {
     if (fx.kind == 0) { copy_scene_color(cmd); return; } // PC_VK_POSTFX_SCENE_COPY
 
+    VkRect2D sc = fx_scissor(fx.scissor, ps2_w, ps2_h, scene_w_, scene_h_);
+    if (!sc.extent.width || !sc.extent.height) return;
+
+    // SetReflex blends the last tick's picture: the feedback runs once a tick at any frame rate, as on the PS2.
     bool use_prev = (fx.kind == 2 && fx.page != 0 && prev_scene_valid_);
     if (!use_prev) copy_scene_color(cmd);
 
@@ -854,13 +986,10 @@ void Renderer::run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::
     if (fx.kind == 2) {
         int bidx = (fx.blend_type == 1) ? 1 : (fx.blend_type == 2) ? 2 : 0;
         pipe = pipe_post_reflex_[bidx];
-    } else if (fx.kind == 3) {
-        pipe = pipe_post_noise_;
     }
 
     PostPush pc {
-        { (fx.color & 0xFFu) / 255.0f, ((fx.color >> 8) & 0xFFu) / 255.0f, ((fx.color >> 16) & 0xFFu) / 255.0f,
-          std::clamp(((fx.color >> 24) & 0xFFu) / 128.0f, 0.0f, 1.0f) },
+        { (fx.color & 0xFFu) / 255.0f, ((fx.color >> 8) & 0xFFu) / 255.0f, ((fx.color >> 16) & 0xFFu) / 255.0f, gs_alpha(fx.color) },
         {}, {}
     };
     if (fx.kind == 2) {
@@ -868,19 +997,39 @@ void Renderer::run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::
         pc.params0[2] = std::fabs(fx.sx) > 1e-4f ? fx.sx : 1.0f; pc.params0[3] = std::fabs(fx.sy) > 1e-4f ? fx.sy : 1.0f;
         pc.params1[0] = std::sin(fx.roll); pc.params1[1] = std::cos(fx.roll);
         pc.params1[2] = fx.ox / 512.0f; pc.params1[3] = fx.oy / 448.0f;
-    } else if (fx.kind == 3) {
-        pc.params0[0] = static_cast<float>(frame_counter_ & 0xFFFFu);
-        pc.params0[1] = (fx.ox > 1e-4f) ? fx.ox : 0.025f;
-        pc.params0[2] = fx.oy;
     }
-
-    VkRect2D sc = (fx.scissor.x1 > fx.scissor.x0 && fx.scissor.y1 > fx.scissor.y0)
-        ? map_scissor(fx.scissor, ps2_w, ps2_h, scene_w_, scene_h_) : VkRect2D { {}, { scene_w_, scene_h_ } };
-    if (!sc.extent.width || !sc.extent.height) return;
 
     VkDescriptorImageInfo ii { assets_.linear_clamp_sampler(), use_prev ? prev_scene_color_.view : scene_color_copy_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     bind_textures(cmd, fi, pl_post_, set_layout_tex_[0], 0, &ii, 1);
     draw_fullscreen(cmd, rp_post_1x_blend_, fb_scene_1x_, scene_w_, scene_h_, pipe, pl_post_, &pc, sizeof(pc), &sc);
+}
+
+void Renderer::run_noise_batch(VkCommandBuffer cmd, uint32_t fi, const render::RenderFrame& curr, size_t first_idx, size_t count)
+{
+    copy_scene_color(cmd);
+    VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp_post_1x_blend_, fb_scene_1x_, { {}, { scene_w_, scene_h_ } }, 0, nullptr };
+    vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport vp { 0, 0, static_cast<float>(scene_w_), static_cast<float>(scene_h_), 0, 1 };
+    vkCmdSetViewport(cmd, 0, 1, &vp);
+    VkDescriptorImageInfo ii { assets_.linear_clamp_sampler(), scene_color_copy_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    bind_textures(cmd, fi, pl_post_, set_layout_tex_[0], 0, &ii, 1);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_post_noise_);
+
+    // A new noise pattern each tick under the dynamic timestep; each frame drawn with it off.
+    const float seed = static_cast<float>((ps2::timestep_dynamic_enabled() ? curr.tick_id : static_cast<uint32_t>(frame_counter_)) & 0xFFFFu);
+    for (size_t k = 0; k < count; k++) {
+        const auto& fx = curr.post_fx[curr.commands[first_idx + k].index];
+        VkRect2D sc = fx_scissor(fx.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
+        if (!sc.extent.width || !sc.extent.height) continue;
+        PostPush pc {
+            { (fx.color & 0xFFu) / 255.0f, ((fx.color >> 8) & 0xFFu) / 255.0f, ((fx.color >> 16) & 0xFFu) / 255.0f, gs_alpha(fx.color) },
+            { seed, (fx.ox > 1e-4f) ? fx.ox : 0.025f, fx.oy, 0.0f }, {}
+        };
+        vkCmdSetScissor(cmd, 0, 1, &sc);
+        vkCmdPushConstants(cmd, pl_post_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+    }
+    vkCmdEndRenderPass(cmd);
 }
 
 void Renderer::run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
@@ -966,7 +1115,6 @@ bool Renderer::present_rgba(const uint32_t* pixels, int width, int height, uint3
     }
 
     stats_.swap_w = swapchain_.extent().width; stats_.swap_h = swapchain_.extent().height;
-    stats_.mem = ctx_.memory_telemetry();
     return true;
 }
 
@@ -974,30 +1122,34 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 {
     const render::RenderFrame& curr = *pair.curr;
     assets_.apply_frame_invalidations(curr.frame_id, curr.invalidated_meshes);
+    if (tick_scene_kept_ && kept_tick_id_ != curr.tick_id) {
+        std::swap(prev_scene_color_, tick_scene_color_);
+        prev_scene_valid_ = true;
+        tick_scene_kept_ = false;
+    }
     map_drawn_ = false; // (the map picture: drawn again below when this frame has the map)
-    render::InterpContext ictx;
-    render::build_interp_context(pair.prev.get(), curr, interp_alpha, s.interpolation, ictx);
+    render::build_interp_context(pair.prev.get(), curr, interp_alpha, s.interpolation && !ps2::timestep_dynamic_enabled(), ictx_);
 
-    // Pre-upload new meshes & textures before entering the render pass.
-    std::vector<const CachedStaticMesh*> resolved_static(curr.static_meshes.size(), nullptr);
-    std::vector<const CachedSkinnedMesh*> resolved_skinned(curr.skinned_meshes.size(), nullptr);
-    std::vector<const CachedTexture*> static_tex(curr.static_meshes.size(), &assets_.white_texture());
-    std::vector<const CachedTexture*> skinned_tex(curr.skinned_meshes.size(), &assets_.white_texture());
-    std::vector<const CachedTexture*> dyn_tex(curr.dynamic_prims.size(), &assets_.white_texture());
+    // Pre-upload new meshes & textures before entering the render pass (reusing scratch vectors).
+    resolved_static_.assign(curr.static_meshes.size(), nullptr);
+    resolved_skinned_.assign(curr.skinned_meshes.size(), nullptr);
+    static_tex_.assign(curr.static_meshes.size(), &assets_.white_texture());
+    skinned_tex_.assign(curr.skinned_meshes.size(), &assets_.white_texture());
+    dyn_tex_.assign(curr.dynamic_prims.size(), &assets_.white_texture());
 
     for (size_t i = 0; i < curr.static_meshes.size(); i++) {
         const auto& m = curr.static_meshes[i];
-        if (!m.dynamic_verts) resolved_static[i] = assets_.get_static_mesh(cmd, fi, m);
-        if ((m.mat.prim & 0x10u) && m.mat.fb_sample == 0) static_tex[i] = &assets_.get_texture(cmd, fi, m.mat);
+        if (!m.dynamic_verts) resolved_static_[i] = assets_.get_static_mesh(cmd, fi, m);
+        if ((m.mat.prim & 0x10u) && m.mat.fb_sample == 0) static_tex_[i] = &assets_.get_texture(cmd, fi, m.mat);
     }
     for (size_t i = 0; i < curr.skinned_meshes.size(); i++) {
-        resolved_skinned[i] = assets_.get_skinned_mesh(cmd, fi, curr.skinned_meshes[i]);
+        resolved_skinned_[i] = assets_.get_skinned_mesh(cmd, fi, curr.skinned_meshes[i]);
         if ((curr.skinned_meshes[i].mat.prim & 0x10u) && curr.skinned_meshes[i].mat.fb_sample == 0)
-            skinned_tex[i] = &assets_.get_texture(cmd, fi, curr.skinned_meshes[i].mat);
+            skinned_tex_[i] = &assets_.get_texture(cmd, fi, curr.skinned_meshes[i].mat);
     }
     for (size_t i = 0; i < curr.dynamic_prims.size(); i++) {
         if ((curr.dynamic_prims[i].mat.prim & 0x10u) && curr.dynamic_prims[i].mat.fb_sample == 0)
-            dyn_tex[i] = &assets_.get_texture(cmd, fi, curr.dynamic_prims[i].mat);
+            dyn_tex_[i] = &assets_.get_texture(cmd, fi, curr.dynamic_prims[i].mat);
     }
 
     auto upload_slice = [&](const void* ptr, VkDeviceSize bytes) -> StagingSlice {
@@ -1008,6 +1160,31 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     };
     StagingSlice dyn_vbo = upload_slice(curr.dynamic_verts.data(), curr.dynamic_verts.size() * sizeof(render::StaticVertex));
     StagingSlice ui_vbo = upload_slice(curr.ui_verts.data(), curr.ui_verts.size() * sizeof(render::UiVertex));
+
+    // Per-render-pass state dedup to minimize Vulkan driver CPU overhead.
+    struct BindState {
+        VkPipeline pipe = VK_NULL_HANDLE;
+        VkRect2D sc { { -1, -1 }, { 0, 0 } };
+        VkBuffer vbo = VK_NULL_HANDLE;
+        VkDeviceSize vbo_off = UINT64_MAX;
+        VkDescriptorSet mesh_tex = VK_NULL_HANDLE, ui_tex = VK_NULL_HANDLE;
+    } bound;
+    auto bind_pipe = [&](VkPipeline p) {
+        if (bound.pipe != p) { vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p); bound.pipe = p; }
+    };
+    auto set_scissor = [&](const VkRect2D& sc) {
+        if (bound.sc.offset.x != sc.offset.x || bound.sc.offset.y != sc.offset.y
+            || bound.sc.extent.width != sc.extent.width || bound.sc.extent.height != sc.extent.height) {
+            vkCmdSetScissor(cmd, 0, 1, &sc);
+            bound.sc = sc;
+        }
+    };
+    auto bind_vbo = [&](VkBuffer buf, VkDeviceSize off) {
+        if (bound.vbo != buf || bound.vbo_off != off) {
+            vkCmdBindVertexBuffers(cmd, 0, 1, &buf, &off);
+            bound.vbo = buf; bound.vbo_off = off;
+        }
+    };
 
     bool in_scene_rp = false, msaa_needs_restore = false;
     auto begin_scene_rp = [&](bool clear) {
@@ -1023,9 +1200,9 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
         VkViewport vp { 0, 0, static_cast<float>(scene_w_), static_cast<float>(scene_h_), 0, 1 };
         vkCmdSetViewport(cmd, 0, 1, &vp);
-        in_scene_rp = true;
+        in_scene_rp = true; // (bound is reset: it starts so and end_scene_rp resets it)
 
-        if (restore) {
+        if (restore) { // (raw binds: bound stays reset)
             VkRect2D full_sc { {}, { scene_w_, scene_h_ } };
             vkCmdSetScissor(cmd, 0, 1, &full_sc);
             VkDescriptorImageInfo ii { assets_.nearest_clamp_sampler(), scene_color_copy_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -1037,23 +1214,20 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             msaa_needs_restore = false;
         }
     };
-    auto end_scene_rp = [&]() { if (in_scene_rp) { vkCmdEndRenderPass(cmd); in_scene_rp = false; } };
+    auto end_scene_rp = [&]() { if (in_scene_rp) { vkCmdEndRenderPass(cmd); in_scene_rp = false; bound = {}; } };
 
     begin_scene_rp(true);
 
     uint32_t draws = 0, st_draws = 0, sk_draws = 0, sh_draws = 0, ui_draws = 0;
-    std::vector<render::Mat4> interp_bones;
-    std::vector<ShadowVolumeVertex> shadow_verts;
     bool shadows_accumulated = false;
     int batch_shadow_alpha = 0;
 
     auto flush_shadows = [&](int alpha, const render::ScissorRect* opt_sc = nullptr) {
         if (!shadows_accumulated || s.shadow_mode == host::ShadowMode::Off) return;
         begin_scene_rp(false);
-        VkRect2D sc = (opt_sc && opt_sc->x1 > opt_sc->x0 && opt_sc->y1 > opt_sc->y0)
-            ? map_scissor(*opt_sc, curr.screen_w, curr.screen_h, scene_w_, scene_h_) : VkRect2D { {}, { scene_w_, scene_h_ } };
-        vkCmdSetScissor(cmd, 0, 1, &sc);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_shadow_comp_);
+        VkRect2D sc = opt_sc ? fx_scissor(*opt_sc, curr.screen_w, curr.screen_h, scene_w_, scene_h_) : VkRect2D { {}, { scene_w_, scene_h_ } };
+        set_scissor(sc);
+        bind_pipe(pipe_shadow_comp_);
         ShadowCompositePush cp { { 0, 0, 0, std::clamp(alpha / 288.0f, 0.0f, 0.65f) } };
         vkCmdPushConstants(cmd, pl_shadow_comp_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cp), &cp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -1062,11 +1236,14 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         draws++;
     };
 
-    // Shared 3D mesh draw emitter for both StaticMesh and SkinnedMesh.
-    auto draw_3d_mesh = [&](bool is_skinned, const render::Mat4& mvp, const render::Mat4& ln, const render::Mat4& lc,
+    VkBuffer ring_buf = staging_.ring_buffer(fi);
+
+    // Shared 3D mesh draw emitter for both StaticMesh and SkinnedMesh (dynamic UBO/SSBO + cached descriptors).
+    auto draw_3d_mesh = [&](const CachedSkinnedMesh* sk_cm, const StagingSlice& bone_slice, VkDeviceSize bone_bytes,
+                            const render::Mat4& mvp, const render::Mat4& ln, const render::Mat4& lc,
                             const float fog[4], uint32_t fog_col, const render::MaterialState& mat, const render::ScissorRect& scissor,
-                            const CachedTexture* tex, uint32_t extra_flags, bool uv_u, bool uv_v,
-                            const VkDescriptorBufferInfo ssbos[3], auto&& emit_geom) {
+                            const CachedTexture* tex, uint32_t extra_flags, bool uv_u, bool uv_v, auto&& emit_geom) {
+        const bool is_skinned = sk_cm != nullptr;
         DrawUniforms u {};
         std::memcpy(u.mvp, mvp.data(), 64); std::memcpy(u.lightNormal, ln.data(), 64); std::memcpy(u.lightColor, lc.data(), 64);
         std::memcpy(u.fogParams, fog, 16);
@@ -1098,29 +1275,40 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                        : (mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
         VkSampler ts = (mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
             : assets_.get_sampler(s.texture_filter, promote_unit_clamp(mat.clamp, uv_u, uv_v, mat.uv_offset), mat.tex1);
+        VkDescriptorSet tex_ds = get_tex_set(fi, tv, ts);
         VkRect2D sc = map_scissor(scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
+        set_scissor(sc);
 
         auto pass = [&](uint32_t pflags, bool pzw) {
             u.flags = pflags;
-            StagingSlice ubo = staging_.alloc(fi, sizeof(DrawUniforms), 256);
+            StagingSlice ubo = staging_.alloc(fi, sizeof(DrawUniforms), ubo_align_);
             if (!ubo.mapped) return;
             std::memcpy(ubo.mapped, &u, sizeof(u));
 
-            VkDescriptorSet ds0 = alloc_frame_set(fi, set_layout_mesh_ubo_);
-            VkDescriptorBufferInfo bi[4] = { { ubo.buffer, ubo.offset, sizeof(DrawUniforms) }, ssbos[0], ssbos[1], ssbos[2] };
-            VkWriteDescriptorSet w[4] {};
-            for (int i = 0; i < 4; i++) {
-                w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds0, static_cast<uint32_t>(i), 0, 1,
-                    i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bi[i], nullptr };
+            if (ubo.buffer == ring_buf && (!is_skinned || (bone_slice.buffer == ring_buf && bone_bytes <= StagingRing::kTailGuard))) {
+                VkDescriptorSet ds0 = is_skinned ? get_skinned_set(fi, sk_cm) : static_mesh_sets_[fi];
+                uint32_t dyn_offs[2] = { static_cast<uint32_t>(ubo.offset), is_skinned ? static_cast<uint32_t>(bone_slice.offset) : 0u };
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_mesh_, 0, 1, &ds0, 2, dyn_offs);
+            } else {
+                VkDescriptorSet ds0 = alloc_frame_set(fi, set_layout_mesh_ubo_);
+                VkDescriptorBufferInfo bi[4] = {
+                    { ubo.buffer, ubo.offset, sizeof(DrawUniforms) },
+                    is_skinned ? VkDescriptorBufferInfo { bone_slice.buffer, bone_slice.offset, bone_bytes } : VkDescriptorBufferInfo { dummy_ssbo_.buffer, 0, 64 },
+                    is_skinned ? VkDescriptorBufferInfo { sk_cm->inf_ssbo.buffer, 0, sk_cm->inf_ssbo.size } : VkDescriptorBufferInfo { dummy_ssbo_.buffer, 0, 64 },
+                    is_skinned ? VkDescriptorBufferInfo { sk_cm->vert_ssbo.buffer, 0, sk_cm->vert_ssbo.size } : VkDescriptorBufferInfo { dummy_ssbo_.buffer, 0, 64 },
+                };
+                write_mesh_set(ctx_.device(), ds0, bi);
+                uint32_t zeros[2] = { 0, 0 };
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_mesh_, 0, 1, &ds0, 2, zeros);
             }
-            vkUpdateDescriptorSets(ctx_.device(), 4, w, 0, nullptr);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_mesh_, 0, 1, &ds0, 0, nullptr);
+            // Set 1 after set 0: set 0 last bound with another layout (UI, post) disturbs set 1 when rebound.
+            if (bound.mesh_tex != tex_ds) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_mesh_, 1, 1, &tex_ds, 0, nullptr);
+                bound.mesh_tex = tex_ds;
+                bound.ui_tex = VK_NULL_HANDLE;
+            }
 
-            VkDescriptorImageInfo ii { ts, tv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-            bind_textures(cmd, fi, pl_mesh_, set_layout_tex_[0], 1, &ii, 1);
-
-            vkCmdSetScissor(cmd, 0, 1, &sc);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, get_mesh_pipeline(blend, z_test, pzw, is_skinned));
+            bind_pipe(get_mesh_pipeline(blend, z_test, pzw, is_skinned));
             emit_geom();
             draws++;
             (is_skinned ? sk_draws : st_draws)++;
@@ -1129,8 +1317,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         pass(flags, atp.pass1_zw);
         if (atp.need_pass2) pass(flags | (1u << 10) | (atp.skip_zero_alpha_p2 ? (1u << 19) : 0u), false);
     };
-
-    const VkDescriptorBufferInfo dummy_ssbos[3] = { { dummy_ssbo_.buffer, 0, 64 }, { dummy_ssbo_.buffer, 0, 64 }, { dummy_ssbo_.buffer, 0, 64 } };
 
     // A dynamic prim (sprites, fonts, the 2D UI): into the scene, or into the map picture (to_map:
     // the viewport and scissors put the map's screen rectangle over the whole picture).
@@ -1145,13 +1331,17 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         return { { x0, y0 }, { static_cast<uint32_t>(std::max(0, x1 - x0)), static_cast<uint32_t>(std::max(0, y1 - y0)) } };
     };
     auto draw_dyn = [&](const render::DynamicPrimCmd& dp, uint32_t index, bool to_map) {
-            const CachedTexture* tex = dyn_tex[index];
+            const CachedTexture* tex = dyn_tex_[index];
             VkImageView tv = (dp.mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
                            : (dp.mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
             VkSampler ts = (dp.mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
                 : assets_.get_ui_sampler(dp.mat.clamp, s.upscale_filter == host::UpscaleFilter::Nearest);
-            VkDescriptorImageInfo ii { ts, tv, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-            bind_textures(cmd, fi, pl_ui_, set_layout_tex_[0], 0, &ii, 1);
+            VkDescriptorSet ui_ds = get_tex_set(fi, tv, ts);
+            if (bound.ui_tex != ui_ds) {
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_ui_, 0, 1, &ui_ds, 0, nullptr);
+                bound.ui_tex = ui_ds;
+                bound.mesh_tex = VK_NULL_HANDLE;
+            }
 
             bool use_fix = false; float fix_alpha = 1.0f;
             uint8_t blend = decode_gs_blend(dp.mat.prim, dp.mat.alpha, use_fix, fix_alpha);
@@ -1170,12 +1360,12 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 
             VkRect2D sc = to_map ? map_pic_scissor(dp.scissor) : map_scissor(dp.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
             if (!sc.extent.width || !sc.extent.height) return;
-            vkCmdSetScissor(cmd, 0, 1, &sc);
+            set_scissor(sc);
             VkDeviceSize off = ui_vbo.offset + static_cast<VkDeviceSize>(dp.first_vert) * sizeof(render::UiVertex);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vbo.buffer, &off);
+            bind_vbo(ui_vbo.buffer, off);
 
             auto draw_ui = [&](const UiPush& p, bool pzw) {
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, get_ui_pipeline(blend, dp.is_lines, z_test, pzw));
+                bind_pipe(get_ui_pipeline(blend, dp.is_lines, z_test, pzw));
                 vkCmdPushConstants(cmd, pl_ui_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
                 vkCmdDraw(cmd, dp.vert_count, 1, 0, 0);
                 if (!to_map) { draws++; ui_draws++; }
@@ -1187,7 +1377,15 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             }
     };
 
-    for (const auto& dc : curr.commands) {
+    // An instance's local-to-world, between last frame's and this one's when interpolating.
+    auto object_matrix = [&](const auto& prev_cmds, const auto& c) -> render::Mat4 {
+        if (!ictx_.enabled) return c.local_world;
+        auto pit = prev_cmds.find(c.instance_id);
+        return render::resolve_object_matrix(ictx_, c.instance_id, c.local_world, pit != prev_cmds.end() ? &pit->second->local_world : nullptr, c.camera_id);
+    };
+
+    for (size_t cmd_i = 0; cmd_i < curr.commands.size(); cmd_i++) {
+        const auto& dc = curr.commands[cmd_i];
         if (dc.kind == render::CommandKind::StaticMesh) {
             const auto& m = curr.static_meshes[dc.index];
             VkBuffer vbo = VK_NULL_HANDLE; VkDeviceSize voff = 0; uint32_t vcnt = 0; bool uu = false, uv = false;
@@ -1196,45 +1394,45 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 vbo = dyn_vbo.buffer; voff = dyn_vbo.offset + static_cast<VkDeviceSize>(m.dynamic_first_vert) * sizeof(render::StaticVertex);
                 vcnt = m.dynamic_vert_count; uu = m.dyn_uv_unit_u; uv = m.dyn_uv_unit_v;
             } else {
-                const CachedStaticMesh* cm = resolved_static[dc.index];
+                const CachedStaticMesh* cm = resolved_static_[dc.index];
                 if (!cm || !cm->vertex_count) continue;
                 vbo = cm->vbo.buffer; vcnt = cm->vertex_count; uu = cm->uv_unit_u; uv = cm->uv_unit_v;
             }
-            auto cam_it = ictx.camera_vp.find(m.camera_id);
-            if (cam_it == ictx.camera_vp.end()) continue;
+            const render::Mat4* cam_vp = ictx_.find_camera_vp(m.camera_id);
+            if (!cam_vp) continue;
             if (m.mat.fb_sample == 2u) { end_scene_rp(); copy_scene_color(cmd); }
             begin_scene_rp(false);
-            auto pit = ictx.prev_static.find(m.instance_id);
-            render::Mat4 mvp = render::mul_mat4(cam_it->second,
-                render::resolve_object_matrix(ictx, m.instance_id, m.local_world, pit != ictx.prev_static.end() ? &pit->second->local_world : nullptr, m.camera_id));
+            render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_static, m));
             uint32_t ef = ((m.model_type & 1u) ? 1u : 0u) | ((m.model_type & 0x200u) ? (1u << 6) : 0u);
-            draw_3d_mesh(false, mvp, m.light_normal, m.light_color, m.fog, m.fog_color, m.mat, m.scissor, static_tex[dc.index], ef, uu, uv, dummy_ssbos, [&] {
-                vkCmdBindVertexBuffers(cmd, 0, 1, &vbo, &voff);
+            draw_3d_mesh(nullptr, {}, 0, mvp, m.light_normal, m.light_color, m.fog, m.fog_color, m.mat, m.scissor, static_tex_[dc.index], ef, uu, uv, [&] {
+                bind_vbo(vbo, voff);
                 vkCmdDraw(cmd, vcnt, 1, 0, 0);
             });
         }
         else if (dc.kind == render::CommandKind::SkinnedMesh) {
             const auto& sk = curr.skinned_meshes[dc.index];
-            const CachedSkinnedMesh* cm = resolved_skinned[dc.index];
-            auto cam_it = ictx.camera_vp.find(sk.camera_id);
-            if (!cm || !cm->index_count || cam_it == ictx.camera_vp.end()) continue;
+            const CachedSkinnedMesh* cm = resolved_skinned_[dc.index];
+            const render::Mat4* cam_vp = ictx_.find_camera_vp(sk.camera_id);
+            if (!cm || !cm->index_count || !cam_vp) continue;
 
-            render::resolve_bones(ictx, sk, curr, interp_bones);
-            if (interp_bones.empty()) { render::Mat4 id {}; id[0] = id[5] = id[10] = id[15] = 1.0f; interp_bones.push_back(id); }
-            VkDeviceSize bbytes = interp_bones.size() * sizeof(render::Mat4);
-            StagingSlice bslice = staging_.alloc(fi, bbytes, 64);
+            static constexpr render::Mat4 kIdentityMat { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+            const render::Mat4* bone_ptr = &kIdentityMat; // (no bones: one identity)
+            const uint32_t bone_cnt = std::max(sk.bone_count, 1u);
+            if (sk.bone_count && ictx_.enabled) {
+                render::resolve_bones(ictx_, sk, curr, interp_bones_);
+                bone_ptr = interp_bones_.data();
+            } else if (sk.bone_count) {
+                bone_ptr = &curr.bone_pool[sk.bone_first];
+            }
+            VkDeviceSize bbytes = static_cast<VkDeviceSize>(bone_cnt) * sizeof(render::Mat4);
+            StagingSlice bslice = staging_.alloc(fi, bbytes, ssbo_align_);
             if (!bslice.mapped) continue;
-            std::memcpy(bslice.mapped, interp_bones.data(), static_cast<size_t>(bbytes));
+            std::memcpy(bslice.mapped, bone_ptr, static_cast<size_t>(bbytes));
 
             begin_scene_rp(false);
-            auto pit = ictx.prev_skinned.find(sk.instance_id);
-            render::Mat4 mvp = render::mul_mat4(cam_it->second,
-                render::resolve_object_matrix(ictx, sk.instance_id, sk.local_world, pit != ictx.prev_skinned.end() ? &pit->second->local_world : nullptr, sk.camera_id));
-            VkDescriptorBufferInfo ssbos[3] = {
-                { bslice.buffer, bslice.offset, bbytes }, { cm->inf_ssbo.buffer, 0, cm->inf_ssbo.size }, { cm->vert_ssbo.buffer, 0, cm->vert_ssbo.size }
-            };
+            render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_skinned, sk));
             uint32_t ef = (1u << 0) | (1u << 13) | (sk.bone_flag ? (1u << 5) : 0u);
-            draw_3d_mesh(true, mvp, sk.light_normal, sk.light_color, sk.fog, sk.fog_color, sk.mat, sk.scissor, skinned_tex[dc.index], ef, cm->uv_unit_u, cm->uv_unit_v, ssbos, [&] {
+            draw_3d_mesh(cm, bslice, bbytes, mvp, sk.light_normal, sk.light_color, sk.fog, sk.fog_color, sk.mat, sk.scissor, skinned_tex_[dc.index], ef, cm->uv_unit_u, cm->uv_unit_v, [&] {
                 vkCmdBindIndexBuffer(cmd, cm->ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
                 vkCmdDrawIndexed(cmd, cm->index_count, 1, 0, 0, 0);
             });
@@ -1243,31 +1441,30 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             if (s.shadow_mode == host::ShadowMode::Off) continue;
             const auto& sh = curr.shadow_volumes[dc.index];
             const CachedShadowMesh* sm = assets_.get_shadow_mesh(sh);
-            auto cam_it = ictx.camera_vp.find(sh.camera_id);
-            if (!sm || cam_it == ictx.camera_vp.end()) continue;
+            const render::Mat4* cam_vp = ictx_.find_camera_vp(sh.camera_id);
+            if (!sm || !cam_vp) continue;
 
-            auto pit = ictx.prev_shadow.find(sh.instance_id);
-            render::Mat4 lw = render::resolve_object_matrix(ictx, sh.instance_id, sh.local_world, pit != ictx.prev_shadow.end() ? &pit->second->local_world : nullptr, sh.camera_id);
+            render::Mat4 lw = object_matrix(ictx_.prev_shadow, sh);
             float det = lw[0] * (lw[5] * lw[10] - lw[6] * lw[9]) - lw[4] * (lw[1] * lw[10] - lw[2] * lw[9]) + lw[8] * (lw[1] * lw[6] - lw[2] * lw[5]);
-            shadow_verts.clear();
-            AssetCache::build_shadow_vertices(*sm, sh.light_normal, det < 0.0f, shadow_verts);
-            if (shadow_verts.empty()) continue;
+            shadow_verts_.clear();
+            AssetCache::build_shadow_vertices(*sm, sh.light_normal, det < 0.0f, shadow_verts_);
+            if (shadow_verts_.empty()) continue;
 
-            StagingSlice sl = upload_slice(shadow_verts.data(), shadow_verts.size() * sizeof(ShadowVolumeVertex));
+            StagingSlice sl = upload_slice(shadow_verts_.data(), shadow_verts_.size() * sizeof(ShadowVolumeVertex));
             if (!sl.mapped) continue;
 
             begin_scene_rp(false);
             VkRect2D sc = map_scissor(sh.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
-            vkCmdSetScissor(cmd, 0, 1, &sc);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_shadow_vol_);
+            set_scissor(sc);
+            bind_pipe(pipe_shadow_vol_);
             ShadowVolumePush sp {};
-            render::Mat4 mvp = render::mul_mat4(cam_it->second, lw);
+            render::Mat4 mvp = render::mul_mat4(*cam_vp, lw);
             std::memcpy(sp.mvp, mvp.data(), 64);
             sp.extrudeVec[0] = sh.shadow_vector[0] * sh.vertex_scale; sp.extrudeVec[1] = sh.shadow_vector[1] * sh.vertex_scale;
             sp.extrudeVec[2] = sh.shadow_vector[2] * sh.vertex_scale; sp.extrudeVec[3] = sh.vertex_scale;
             vkCmdPushConstants(cmd, pl_shadow_vol_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(sp), &sp);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &sl.buffer, &sl.offset);
-            vkCmdDraw(cmd, static_cast<uint32_t>(shadow_verts.size()), 1, 0, 0);
+            bind_vbo(sl.buffer, sl.offset);
+            vkCmdDraw(cmd, static_cast<uint32_t>(shadow_verts_.size()), 1, 0, 0);
             shadows_accumulated = true;
             batch_shadow_alpha = std::max(batch_shadow_alpha, sh.shadow_alpha);
             draws++; sh_draws++;
@@ -1288,7 +1485,29 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             if (shadows_accumulated) flush_shadows(batch_shadow_alpha);
             end_scene_rp();
             if (fx.kind == 1) {
-                if (s.dof_mode != host::DofMode::Off) { run_dof_pass(cmd, fi, fx, s); if (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true; }
+                // Coalesce a repeated DoF pass (ccBufferShade_sc emits two back-to-back); passes at different depths stay
+                // separate: they are two tiers of blur.
+                render::PostFxCmd merged = fx;
+                float a_acc = gs_alpha(merged.color);
+                while (cmd_i + 1 < curr.commands.size() && curr.commands[cmd_i + 1].kind == render::CommandKind::PostFx) {
+                    const auto& nx = curr.post_fx[curr.commands[cmd_i + 1].index];
+                    if (nx.kind != 1 || nx.z_pos != merged.z_pos || nx.proj_a != merged.proj_a || nx.proj_b != merged.proj_b) break;
+                    cmd_i++;
+                    float an = gs_alpha(nx.color);
+                    a_acc = std::min(1.0f, a_acc + an * (1.0f - a_acc));
+                }
+                merged.color = (merged.color & 0x00FFFFFFu) | (static_cast<uint32_t>(std::round(a_acc * 128.0f)) << 24);
+                if (s.dof_mode != host::DofMode::Off) { run_dof_pass(cmd, fi, merged, s); if (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true; }
+            } else if (fx.kind == 3) {
+                // Batch consecutive scanline noise bands (ccRasterNoizeSDM emits 8 bands/frame) into 1 copy + 1 render pass.
+                size_t cnt = 1;
+                while (cmd_i + cnt < curr.commands.size() && curr.commands[cmd_i + cnt].kind == render::CommandKind::PostFx
+                    && curr.post_fx[curr.commands[cmd_i + cnt].index].kind == 3) {
+                    cnt++;
+                }
+                run_noise_batch(cmd, fi, curr, cmd_i, cnt);
+                cmd_i += cnt - 1;
+                if (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true;
             } else {
                 run_post_fx_pass(cmd, fi, fx, curr.screen_w, curr.screen_h);
                 if (fx.kind != 0 && scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true;
@@ -1299,11 +1518,10 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     if (shadows_accumulated) flush_shadows(batch_shadow_alpha);
     end_scene_rp();
 
-    // Retain completed game frame for next frame's previous-frame effects (SetReflex / fb_sample==3).
-    if (curr.frame_id != last_saved_frame_id_) {
-        save_prev_scene_color(cmd);
-        prev_scene_valid_ = true;
-        last_saved_frame_id_ = curr.frame_id;
+    if (!tick_scene_kept_) {
+        copy_scene_to(cmd, tick_scene_color_.image);
+        tick_scene_kept_ = true;
+        kept_tick_id_ = curr.tick_id;
     }
 
     // UI mods' map picture: the map layer's prims again, alone, into their own square.
@@ -1332,7 +1550,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     stats_.draw_calls = draws; stats_.static_draws = st_draws; stats_.skinned_draws = sk_draws; stats_.shadow_draws = sh_draws; stats_.ui_draws = ui_draws;
     stats_.cached_static_meshes = assets_.cached_static_count(); stats_.cached_skinned_meshes = assets_.cached_skinned_count();
     stats_.cached_textures = assets_.cached_texture_count(); stats_.tex_vram_bytes = assets_.texture_vram_bytes();
-    stats_.mem = ctx_.memory_telemetry();
 }
 
 bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::FramePair& pair, float interp_alpha,

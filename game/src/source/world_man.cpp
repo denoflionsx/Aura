@@ -661,15 +661,16 @@ static int DroppedCount()
 void MoveTexture(MOVETEX* tex, ccStream* ccs)
 {
     ccMaterial* mat;
+    float dt = PC_ActiveDt();
 
-    tex->u += tex->u_step;
-    tex->v += tex->v_step;
+    tex->u += tex->u_step * dt;
+    tex->v += tex->v_step * dt;
     if (tex->u > 1.0f) {
-        tex->u = 0.0f;
+        tex->u = PC_WrapUV(tex->u);
     }
 
     if (tex->v > 1.0f) {
-        tex->v = 0.0f;
+        tex->v = PC_WrapUV(tex->v);
     }
 
     mat = (ccMaterial*)ccs->GetSubstAdrsF(tex->matname, 0);

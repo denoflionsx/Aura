@@ -46,6 +46,9 @@ public:
     /* 0x30 */ int xofs;
     /* 0x34 */ float sx;
     /* 0x38 */ float sy;
+#ifdef PC_PORT
+    float cntF;
+#endif
 }; /* size 0x40 */
 
 ccChar* cmndPcRoot;
@@ -266,7 +269,8 @@ void ccThGameCtrl(ccTscb* tsm)
         }
 
         if (menuClrWait > 0) {
-            menuClrWait--;
+            if (PC_IsFixedTick())
+                menuClrWait--;
             continue;
         }
 
@@ -290,7 +294,8 @@ void ccThGameCtrl(ccTscb* tsm)
         }
 
         if (startCnt < 5) {
-            startCnt++;
+            if (PC_IsFixedTick())
+                startCnt++;
             continue;
         }
 
@@ -1423,7 +1428,8 @@ void ccCtrlRecoveryReq()
     for (rr = recoveryReq, i = 0; i < 16; i++, rr++) {
         if (rr->cmnd) {
             if (ccCheckTarget(rr->cmnd) && !rr->cmnd->condition.dead) {
-                rr->cnt--;
+                if (PC_IsFixedTick())
+                    rr->cnt--;
                 if (rr->cnt <= 0) {
                     rr->cmnd->EntryAffect(rr->cmnd, 7, rr->recovery, 0, 0);
                     rr->cmnd = 0;
@@ -1458,6 +1464,7 @@ void ccEntryFlyFontNum(int col, int num, float* pos, float x, float y, int xofs)
     for (ff = flyFontCtrl, i = 0; i < 16; i++, ff++) {
         if (!ff->cnt) {
             ff->cnt = 40;
+            ff->cntF = 40.0f;
             ff->color = col;
             if (num == -1) {
                 strcpy(ff->str, ffMissStr);
@@ -1504,7 +1511,20 @@ void ccCtrlFlyFont(int t)
         }
 
         if (!t) {
-            ff->cnt--;
+            if (PC_DynamicTimestepActive()) {
+                ff->cntF -= PC_DtScale();
+                if (ff->cntF <= 0.0f) {
+                    ff->cntF = 0.0f;
+                    ff->cnt = 0;
+                }
+                else {
+                    ff->cnt = (int)(ff->cntF + 0.9999f);
+                }
+            }
+            else {
+                ff->cnt--;
+                ff->cntF = (float)ff->cnt;
+            }
         }
 
         if (!ccCalcTagPos(ff->pos, s->hv, FZeroVector)) {
@@ -1512,7 +1532,7 @@ void ccCtrlFlyFont(int t)
         }
 
         s->hv[0] += ff->xofs;
-        s->hv[1] += -(40 - ff->cnt) * 3 / 2;
+        s->hv[1] += (int)(-(40.0f - ff->cntF) * 1.5f);
 #ifdef PC_PORT
         if (imoq_hud_hidden(PC_HUD_DAMAGE)) {
             continue; // (a UI mod hides damage numbers: still counted down, not drawn)
@@ -1523,12 +1543,7 @@ void ccCtrlFlyFont(int t)
             ScaleOf(font, ff->sx, ff->sy);
             font->SetColor(ff->color);
             font->SetPos(s->hv[0], s->hv[1]);
-            if (ff->cnt < 20) {
-                font->SetAlpha(ff->cnt * 128 / 20);
-            }
-            else {
-                font->SetAlpha(0x80);
-            }
+            font->SetAlpha(ff->cntF < 20.0f ? (int)(ff->cntF * 128.0f / 20.0f) : 0x80);
 
             font->ctrl |= 0x10;
             if (!ff->str[0]) {

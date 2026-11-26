@@ -38,6 +38,7 @@ public:
     ccRingBufferTh();
     ~ccRingBufferTh();
     void OpenData(void* adrs);
+    void OpenDataSize(void* adrs, unsigned int size);
     void OpenBufferData(void* adrs, unsigned int size, unsigned int bsize);
     void OpenBuffer(unsigned int bsize, unsigned int bnum);
     void OpenBuffer(void* adrs, unsigned int bsize, unsigned int bnum);

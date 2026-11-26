@@ -113,7 +113,7 @@ void TOBJ::Draw()
     }
 
     if (life > 100 && alpha < 1.0f) {
-        alpha += 0.01f;
+        alpha += 0.01f * PC_DtScale();
         if (type == 0 || type == 2) {
             if (alpha > 0.8f) {
                 alpha = 0.8f;
@@ -133,7 +133,7 @@ void TOBJ::Draw()
     }
 
     if (life < 100) {
-        alpha -= 0.01f;
+        alpha -= 0.01f * PC_DtScale();
         if (alpha < 0.0f) {
             alpha = 0.0f;
         }
@@ -201,8 +201,12 @@ void TOBJ::Move()
     static float u = 0.0f;
     static float v = 0.0f;
 
+    float dt = PC_DtScale();
+
     if (sleep) {
-        sleep--;
+        if (PC_IsFixedTick()) {
+            sleep--;
+        }
         return;
     }
 
@@ -210,8 +214,8 @@ void TOBJ::Move()
     case 0:
     case 2:
     case 4:
-        add[0] = speed * sinf(r);
-        add[1] = -speed * cosf(r);
+        add[0] = speed * dt * sinf(r);
+        add[1] = -speed * dt * cosf(r);
         sceVu0AddVector(pos, pos, add);
         ccTransPosW2P(lp, pos);
         ccTransPosP2W(pos, lp);
@@ -232,14 +236,14 @@ void TOBJ::Move()
         clip = 0;
         mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sft2clo1", 0);
         mat->v = Ftoi12(u) - mat->chunk->cropV;
-        u += 0.003f;
+        u += 0.003f * dt;
         if (u > 1.0f) {
             u -= 1.0f;
         }
 
         mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sft2clo2", 0);
         mat->v = Ftoi12(v) - mat->chunk->cropV;
-        v += 0.0015f;
+        v += 0.0015f * dt;
         if (v > 1.0f) {
             v -= 1.0f;
         }
@@ -268,7 +272,9 @@ void TOBJ::Move()
         break;
     }
 
-    life--;
+    if (PC_IsFixedTick()) {
+        life--;
+    }
     if (life == 0) {
         r = (int)(fieldrand(360) - 180) / 57.295776f;
         rot[2] = r;
@@ -357,10 +363,19 @@ void BIRD::Move()
     sceVu0FVECTOR rot2 = { 0.0f, 0.0f, 0.0f, 0.0f };
     sceVu0FVECTOR lp;
 
-    x = 20.0f * sinf(rot);
-    y = -20.0f * cosf(rot);
-    add[0] = x;
-    add[1] = y;
+    float dt = PC_DtScale();
+
+    if (PC_DynamicTimestepActive()) {
+        add[0] = 20.0f * dt * sinf(rot);
+        add[1] = -20.0f * dt * cosf(rot);
+    }
+    else {
+        // Retail steps in whole units.
+        x = 20.0f * sinf(rot);
+        y = -20.0f * cosf(rot);
+        add[0] = x;
+        add[1] = y;
+    }
     ccTransPosW2P(lp, pos);
     ccTransPosP2W(pos, lp);
     sceVu0AddVector(pos, pos, add);
@@ -371,10 +386,10 @@ void BIRD::Move()
 
     rot2[2] = rot;
     clump->SetMatrix_PosRotZYX(pos, rot2);
-    rot += step;
+    rot += step * dt;
     if (step > 0.0f) {
         if (rot >= 3.1415927f) {
-            rot -= step;
+            rot -= step * dt;
             step = -0.031415928f;
             pos[0] = startpos[0];
             pos[1] = startpos[1];
@@ -383,7 +398,7 @@ void BIRD::Move()
     }
     else {
         if (rot <= -3.1415927f) {
-            rot -= step;
+            rot -= step * dt;
             step = 0.031415928f;
             pos[0] = startpos[0];
             pos[1] = startpos[1];

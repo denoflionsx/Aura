@@ -1213,7 +1213,7 @@ void ccEnemyDustCtrl::ctrl(ccEntryObj* lobj, int note)
     S* s;
 
     ene = (ccEnemy*)lobj;
-    if (ene->dispSW) {
+    if (ene->dispSW && (note || PC_IsFixedTick())) {
         for (i = 0, ldp = dsTop; i < dsNum; i++) {
             if (ldp) {
                 info = ldp->info;
@@ -1692,12 +1692,16 @@ void ccEnemyBreath::ctrlBreath()
 
     for (i = 0, bp = bpart; i < 64; i++) {
         if (bp->status) {
-            bp->move();
-            bp->anim();
+            if (PC_IsFixedTick()) {
+                PcFixedDtScope fixed;
+                bp->move();
+                bp->anim();
+            }
+
             worldman->SetActiveLayer(3);
             bp->eff->Draw(bp->effAnmPat);
             worldman->SetActiveLayer(0);
-            if (bp->decLife()) {
+            if (PC_IsFixedTick() && bp->decLife()) {
                 breathNum--;
             }
         }
@@ -1733,7 +1737,7 @@ void ccEnemyBreath::setBreath(ccEnemyBrParam* pa, ccEntryObj* en)
     ccEnemy* len;
 
     len = (ccEnemy*)en;
-    if (len->dispSW && len->transparency >= 0.05f) {
+    if (PC_IsFixedTick() && len->dispSW && len->transparency >= 0.05f) {
         if (len->actCnt >= pa->start && len->actCnt <= pa->end && !(len->actCnt & pa->inter)) {
             entryPart(pa);
         }
@@ -1781,7 +1785,7 @@ void ccGimBoxRad::ctrl()
         param[1] = 0.0f;
         param[2] = pos[2];
     case 1:
-        rot[0] += 0.18f;
+        rot[0] += 0.18f * PC_DtScale();
         ccPiLimit(&rot[0]);
         alpha = 0.5f * sinf(param[0]);
         lgt->intensity = 3.0f * sinf(param[0]);
@@ -1793,9 +1797,9 @@ void ccGimBoxRad::ctrl()
         fzoom = 1.0f + 2.0f * sinf(param[0]);
         dpLength = 0.2f * sinf(param[0]);
         dpBank = 0.1f * sinf(param[0]);
-        param[0] += 0.062831856f;
-        param[1] += 0.031415928f;
-        if (actCnt++ > 50) {
+        param[0] += 0.062831856f * PC_DtScale();
+        param[1] += 0.031415928f * PC_DtScale();
+        if (PC_IsFixedTick() && actCnt++ > 50) {
             actNum++;
             actCnt = 0;
         }
@@ -1827,7 +1831,7 @@ void ccEnemyWeaponRad::ctrl()
         actCnt = 0;
         actNum++;
     case 1:
-        rot[0] += 0.24f;
+        rot[0] += 0.24f * PC_DtScale();
         ccPiLimit(&rot[0]);
         alpha = sinf(param[0]);
         if (lgt) {
@@ -1838,8 +1842,8 @@ void ccEnemyWeaponRad::ctrl()
         length = 40.0f * sinf(param[0]);
         width = 20.0f * sinf(param[0]);
         fzoom = 10.0f * sinf(param[0]);
-        param[0] += 3.1415927f / life;
-        if (actCnt++ > life) {
+        param[0] += (3.1415927f / life) * PC_DtScale();
+        if (PC_IsFixedTick() && actCnt++ > life) {
             actNum++;
             actCnt = 0;
         }
@@ -2547,9 +2551,12 @@ void ccEnemyWeaponCtrl::ctrl(ccEntryObj* lobj)
     ene = (ccEnemy*)lobj;
     for (i = 0, lwp = wpTop; i < wpNum; i++) {
         if (lwp) {
-            lwp->ctrlCell();
+            if (PC_IsFixedTick()) {
+                lwp->ctrlCell();
+            }
+
             if (ene->dispSW) {
-                if (lwp->checkWeapon(ene->actNum, ene->atkNum)) {
+                if (PC_IsFixedTick() && lwp->checkWeapon(ene->actNum, ene->atkNum)) {
                     if (!ene->actCnt) {
                         st = ccSkillCheckTypeAttribute(ene->skillParam->type);
                         lwp->init(st);

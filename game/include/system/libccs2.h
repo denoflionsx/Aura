@@ -5,6 +5,9 @@
 #include "system/renderstate.h"
 #include "system/ringbuff.h"
 #include "system/syshelper.h"
+#ifdef PC_PORT
+#include "pc_timestep.h"
+#endif
 
 class ccAnm;
 class ccClump;
@@ -77,6 +80,26 @@ public:
     /* 0x100 */ ccAnmModifyMatAll* modifyMat;
     /* 0x104 */ ccAnmCtrlWork* workRoot;
     /* 0x108 */ unsigned char optFlag;
+#ifdef PC_PORT
+    unsigned char primed;
+    unsigned char loopPending;
+    // PcAnimateForward: the last step's tick and rendered frame, the share of frameSpd that tick has had,
+    // whether it was a tick's own step, and the first step's tick and phase.
+    unsigned int pcStepTick;
+    unsigned int pcStepFrame;
+    unsigned int pcStepSub;
+    unsigned char pcStepFixed;
+    unsigned char pcFirstLive;
+    unsigned int pcFirstTick;
+    float pcFirstPhase;
+    int PcAnimateForward();
+    void PcResetStep()
+    {
+        primed = loopPending = pcStepFixed = pcFirstLive = 0;
+        pcStepTick = pcStepFrame = pcStepSub = pcFirstTick = 0;
+        pcFirstPhase = 0.0f;
+    }
+#endif
 
     ccAnm();
     ~ccAnm();
@@ -112,6 +135,11 @@ public:
             return 0;
         }
         else {
+#ifdef PC_PORT
+            if (PC_DynamicTimestepActive()) {
+                return PcAnimateForward();
+            }
+#endif
             return _AnimateForward(frameSpd);
         }
     }

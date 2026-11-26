@@ -25,6 +25,22 @@ typedef char check_size_CAMERA[sizeof(CAMERA) == 0x70 ? 1 : -1];
 
 extern CAMERA* activeCamPtr;
 
+#ifdef PC_PORT
+#include "pc_timestep.h"
+// deg += dv / 4 a game frame (retail's dv >> 2 in classic); damp is PC_DampFactor(0.25f, dt).
+static inline void ccDampShort(short& deg, short dv, float damp)
+{
+    if (PC_DynamicTimestepActive()) {
+        short step = (short)((float)dv * damp);
+        if (step == 0 && dv != 0 && PC_IsFixedTick()) step = (dv > 0) ? 1 : -1;
+        deg += step;
+    }
+    else {
+        deg += (short)(dv >> 2);
+    }
+}
+#endif
+
 int checkCameraID();
 int checkCameraType();
 int checkCameraCtrlType();

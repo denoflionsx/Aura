@@ -1,6 +1,11 @@
 #include "system/libcc3d.h"
 #include "system/sysaxis.h"
 
+static inline float ccAnmCtrlKeyFrac(unsigned int time, unsigned int keyTime)
+{
+    return keyTime ? ((float)time / (float)keyTime) : 0.0f;
+}
+
 unsigned int ccAnmCtrlColor_GetSize(unsigned int flag)
 {
     switch (flag) {
@@ -59,7 +64,7 @@ static inline void ccAnmCtrlColorLiner_Set(float* val, ccAnmCtrlColorLinerWork* 
     }
 
     w->fcnt = time;
-    ccSetBlendColor(val, w->val, key->val, (float)time / (float)key->time);
+    ccSetBlendColor(val, w->val, key->val, ccAnmCtrlKeyFrac(time, key->time));
 }
 
 void ccAnmCtrlColor_Set(float* val, char*& work, unsigned int time, unsigned int flag)
@@ -173,7 +178,7 @@ static inline void ccAnmCtrlFloatFix_Set(float& val, ccAnmCtrlFloatFixWork* w)
     val = w->val;
 }
 
-static inline void ccAnmCtrlFloatLiner_Set(float& val, ccAnmCtrlFloatLinerWork* w, unsigned int time)
+static inline void ccAnmCtrlFloatLiner_Set(float& val, ccAnmCtrlFloatLinerWork* w, unsigned int time, int holdJump)
 {
     ccAnmCtrlFloatLinerKey* key;
 
@@ -187,10 +192,19 @@ static inline void ccAnmCtrlFloatLiner_Set(float& val, ccAnmCtrlFloatLinerWork* 
     }
 
     w->fcnt = time;
-    val = w->val + key->val * ((float)time / (float)key->time);
+    if (key->time == 0) {
+        val = w->val;
+    }
+    else if (holdJump && key->time <= 256 && (key->val >= 0.05f || key->val <= -0.05f)) {
+        // 1-frame flipbook tile jump or wrap reset: hold current tile until target frame.
+        val = (time >= key->time) ? (w->val + key->val) : w->val;
+    }
+    else {
+        val = w->val + key->val * ((float)time / (float)key->time);
+    }
 }
 
-void ccAnmCtrlFloat_Set(float& val, char*& work, unsigned int time, unsigned int flag, float defval)
+static inline void ccAnmCtrlFloat_SetImpl(float& val, char*& work, unsigned int time, unsigned int flag, float defval, int holdJump)
 {
     switch (flag) {
     case 0:
@@ -201,10 +215,21 @@ void ccAnmCtrlFloat_Set(float& val, char*& work, unsigned int time, unsigned int
         work += sizeof(ccAnmCtrlFloatFixWork);
         break;
     case 2:
-        ccAnmCtrlFloatLiner_Set(val, (ccAnmCtrlFloatLinerWork*)work, time);
+        ccAnmCtrlFloatLiner_Set(val, (ccAnmCtrlFloatLinerWork*)work, time, holdJump);
         work += sizeof(ccAnmCtrlFloatLinerWork);
         break;
     }
+}
+
+void ccAnmCtrlFloat_Set(float& val, char*& work, unsigned int time, unsigned int flag, float defval)
+{
+    ccAnmCtrlFloat_SetImpl(val, work, time, flag, defval, 0);
+}
+
+void ccAnmCtrlFloatUV_Set(float& val, char*& work, unsigned int time, unsigned int flag, float defval)
+{
+    // Held only under the dynamic timestep; classic interpolates between frames.
+    ccAnmCtrlFloat_SetImpl(val, work, time, flag, defval, PC_DynamicTimestepActive());
 }
 
 // Keys become deltas in 24.8 frames, rest-padded at both ends
@@ -322,7 +347,7 @@ static inline void ccAnmCtrlFVec3Liner_Set(float* vec, ccAnmCtrlFVec3LinerWork* 
     }
 
     w->fcnt = time;
-    t = (float)time / (float)key->time;
+    t = ccAnmCtrlKeyFrac(time, key->time);
     vec[0] = w->x + key->x * t;
     vec[1] = w->y + key->y * t;
     vec[2] = w->z + key->z * t;
@@ -370,7 +395,7 @@ static inline void ccAnmCtrlFVec3Liner_Set(float (*m1)[4], ccAnmCtrlFVec3LinerWo
     }
 
     w->fcnt = time;
-    t = (float)time / (float)key->time;
+    t = ccAnmCtrlKeyFrac(time, key->time);
     m1[0][0] = w->x + key->x * t;
     m1[1][1] = w->y + key->y * t;
     m1[2][2] = w->z + key->z * t;
@@ -521,7 +546,7 @@ static inline void ccAnmCtrlRotLiner_Set(float (*m0)[4], ccAnmCtrlRotLinerWork* 
     }
 
     w->fcnt = time;
-    rate = (float)time / (float)key->time;
+    rate = ccAnmCtrlKeyFrac(time, key->time);
     axis[0] = key->axis[0];
     axis[1] = key->axis[1];
     axis[2] = key->axis[2];

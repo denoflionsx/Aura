@@ -3,6 +3,11 @@
 
 #include "eekernel.h"
 #include "system/sysmem.h"
+#ifdef PC_PORT
+#include "pc_timestep.h"
+// Fiber mask bit: woken on game ticks only. Retail uses 0x01..0x40.
+#define CC_TH_FIXED 0x1000
+#endif
 
 class ccTscb {
 public:
@@ -58,6 +63,10 @@ public:
         mask |= 0x20;
         SleepThread();
         mask &= ~0x20;
+#ifdef PC_PORT
+        // Kernel fiber switches preserve per-fiber fixed-dt state; sync flag in case CC_TH_FIXED changed.
+        PC_SetFiberFixedDt((mask & CC_TH_FIXED) != 0);
+#endif
     }
 
     int GetParamValue(int index)
@@ -91,5 +100,8 @@ void ccInitThread();
 
 void ccThControl(void*);
 void ccThEndProcess(void*);
+#ifdef PC_PORT
+void ccThSetFixedPass(int fixedOnly, int runFixed);
+#endif
 
 #endif

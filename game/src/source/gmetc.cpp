@@ -102,7 +102,7 @@ void ccGimRadiator::ctrl()
         param[1] = 0.0f;
         param[2] = pos[2];
     case 1:
-        rot[0] += 0.18f;
+        rot[0] += 0.18f * PC_DtScale();
         ccPiLimit(&rot[0]);
         alpha = sinf(param[0]);
         lgt->intensity = sinf(param[0]);
@@ -114,8 +114,8 @@ void ccGimRadiator::ctrl()
         fzoom = 0.0f;
         dpLength = 0.4f * sinf(param[0]);
         dpBank = 0.4f * sinf(param[0]);
-        param[0] += 0.0628318563f;
-        param[1] += 0.0314159282f;
+        param[0] += 0.0628318563f * PC_DtScale();
+        param[1] += 0.0314159282f * PC_DtScale();
         ccPiLimit(&param[0]);
         ccPiLimit(&param[1]);
         hsv = 0x4080FFFF;
@@ -390,266 +390,269 @@ unsigned char ccGimEtc::ctrlFountain()
     sceVu0FMATRIX lmat;
     sceVu0FVECTOR lpos;
 
-    switch (actNum) {
-    case 0:
-        actCnt++;
-        if (CheckStruck()) {
-            actNum++;
-            actCnt = 0;
-        }
-        break;
-    case 1:
-        switch (actCnt++) {
+    if (PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
+        switch (actNum) {
         case 0:
-            ccSeOn(0x55);
-            ccSeOn(0xD8);
-            ccSeOn(0xD9);
+            actCnt++;
+            if (CheckStruck()) {
+                actNum++;
+                actCnt = 0;
+            }
             break;
-        case 10:
-            scFadeDef->EntryFlash2(30, 30, 0x80FFFFFF, 0.0f, 0.0f, 512.0f, 384.0f);
+        case 1:
+            switch (actCnt++) {
+            case 0:
+                ccSeOn(0x55);
+                ccSeOn(0xD8);
+                ccSeOn(0xD9);
+                break;
+            case 10:
+                scFadeDef->EntryFlash2(30, 30, 0x80FFFFFF, 0.0f, 0.0f, 512.0f, 384.0f);
+                break;
+            case 60:
+                actNum++;
+                actCnt = 0;
+                break;
+            }
             break;
-        case 60:
-            actNum++;
-            actCnt = 0;
-            break;
-        }
-        break;
-    case 2:
-        switch (actCnt++) {
-        case 0:
-            transparency = 0.0f;
-            setTransparency = 0.0f;
-            fadeFlag = 1;
-            fadeCnt = 10;
-            dirc[2] = DEG2RAD(RAD2DEG(plDirc) + 0x7FFF + 1);
-            pos[2] = -400.0f;
-            SetSpring(6.0f, 0.7f, 90.0f);
-            radCnt = 0.0f;
-            spiritFlag = 1;
-            ccSeOn(0xD7);
-            for (int i = 0; i < 2; i++) {
-                lgt[i]->farDownStart = 0.0f;
-                SetFarDown(lgt[i], 1500.0f);
-                switch (spiritType) {
-                case 0:
-                    ccSetColor(lgt[i]->color, 0xFF8080, 1.0f);
-                    break;
-                case 1:
-                    ccSetColor(lgt[i]->color, 0x8080FF, 1.0f);
-                    break;
+        case 2:
+            switch (actCnt++) {
+            case 0:
+                transparency = 0.0f;
+                setTransparency = 0.0f;
+                fadeFlag = 1;
+                fadeCnt = 10;
+                dirc[2] = DEG2RAD(RAD2DEG(plDirc) + 0x7FFF + 1);
+                pos[2] = -400.0f;
+                SetSpring(6.0f, 0.7f, 90.0f);
+                radCnt = 0.0f;
+                spiritFlag = 1;
+                ccSeOn(0xD7);
+                for (int i = 0; i < 2; i++) {
+                    lgt[i]->farDownStart = 0.0f;
+                    SetFarDown(lgt[i], 1500.0f);
+                    switch (spiritType) {
+                    case 0:
+                        ccSetColor(lgt[i]->color, 0xFF8080, 1.0f);
+                        break;
+                    case 1:
+                        ccSetColor(lgt[i]->color, 0x8080FF, 1.0f);
+                        break;
+                    }
                 }
+
+                lgtFlag = 0;
+                break;
+            case 90:
+                actNum++;
+                actCnt = 0;
+                break;
             }
 
-            lgtFlag = 0;
-            break;
-        case 90:
-            actNum++;
-            actCnt = 0;
-            break;
-        }
-
-        radCnt += 0.0349065848f;
-        ccSetDist(&pos[2], 150.0f + 230.0f * sinf(2.0f * radCnt), 0.1f);
-        dirc[2] += 0.6f * sinf(radCnt);
-        if (dirc[2] > 3.1415927f) {
-            dirc[2] -= 6.2831855f;
-        }
-        break;
-    case 3:
-        switch (actCnt++) {
-        case 0:
-            bounceCnt = 1;
-            break;
-        }
-
-        if (!springCnt && !(ccRand() & 7)) {
-            springCnt = (ccRand() + 1) & 3;
-            springZoom = 0.2f / springCnt;
-            springDec = springCnt / 60.0f;
-        }
-
-#pragma stale_hascall(0, 0, 1)
-        ccSetDist(&pos[2], 150.0f, 0.1f);
-        ccSetDirc(&dirc[2], plDirc, 0x80);
-        if (CheckStruck()) {
-            actNum++;
-            actCnt = 0;
-        }
-        break;
-    case 4:
-        switch (actCnt++) {
-        case 0:
-            SetSpring(7.0f, 0.5f, 90.0f);
-            break;
-        case 30:
-            actNum++;
-            actCnt = 0;
-            break;
-        }
-        break;
-    case 5:
-        switch (actCnt++) {
-        case 0:
-            break;
-        }
-
-        if (CheckStruck()) {
-            actNum++;
-            actCnt = 0;
-        }
-        break;
-    case 6:
-        if (actCnt++ == 0) {
-            SetSpring(7.0f, 0.5f, 90.0f);
-            ccSeOn(0x68);
-        }
-
-        if (actCnt < 30 && !(actCnt & 3)) {
-            sceVu0CopyVector(effPos, vpos);
-            effPos[2] += -100.0f + 10.0f * actCnt;
-            effRemoveTrap(effPos, -1, -1);
-        }
-
-        if (actCnt < 31) {
-            dirc[2] += 0.418879032f;
+            radCnt += 0.0349065848f;
+            ccSetDist(&pos[2], 150.0f + 230.0f * sinf(2.0f * radCnt), 0.1f);
+            dirc[2] += 0.6f * sinf(radCnt);
             if (dirc[2] > 3.1415927f) {
                 dirc[2] -= 6.2831855f;
             }
-        }
+            break;
+        case 3:
+            switch (actCnt++) {
+            case 0:
+                bounceCnt = 1;
+                break;
+            }
 
-        if (actCnt == 80) {
-            actNum++;
-            actCnt = 0;
-        }
-        break;
-    case 7:
-        switch (actCnt++) {
-        case 0:
-            break;
-        }
+            if (!springCnt && !(ccRand() & 7)) {
+                springCnt = (ccRand() + 1) & 3;
+                springZoom = 0.2f / springCnt;
+                springDec = springCnt / 60.0f;
+            }
 
-        if (CheckStruck()) {
-            actNum++;
-            actCnt = 0;
-        }
-        break;
-    case 8:
-        switch (actCnt++) {
-        case 0:
-            SetSpring(7.0f, 0.5f, 90.0f);
+#pragma stale_hascall(0, 0, 1)
+            ccSetDist(&pos[2], 150.0f, 0.1f);
+            ccSetDirc(&dirc[2], plDirc, 0x80);
+            if (CheckStruck()) {
+                actNum++;
+                actCnt = 0;
+            }
             break;
-        case 30:
-            actNum++;
-            actCnt = 0;
+        case 4:
+            switch (actCnt++) {
+            case 0:
+                SetSpring(7.0f, 0.5f, 90.0f);
+                break;
+            case 30:
+                actNum++;
+                actCnt = 0;
+                break;
+            }
             break;
-        }
-        break;
-    case 9:
-        switch (actCnt++) {
-        case 0:
-            break;
-        }
+        case 5:
+            switch (actCnt++) {
+            case 0:
+                break;
+            }
 
-        if (CheckStruck()) {
-            actNum++;
-            actCnt = 0;
-        }
-        break;
-    case 10:
-        switch (actCnt++) {
-        case 0:
-            effsw = 0;
-            SetSpring(3.0f, 0.9f, 180.0f);
+            if (CheckStruck()) {
+                actNum++;
+                actCnt = 0;
+            }
             break;
-        case 30:
-            transparency = 1.0f;
-            setTransparency = 1.0f;
-            fadeFlag = 2;
-            fadeCnt = 60;
-            SetSpring(7.0f, 0.7f, 90.0f);
-            ccSeOn(0xD7);
+        case 6:
+            if (actCnt++ == 0) {
+                SetSpring(7.0f, 0.5f, 90.0f);
+                ccSeOn(0x68);
+            }
+
+            if (actCnt < 30 && !(actCnt & 3)) {
+                sceVu0CopyVector(effPos, vpos);
+                effPos[2] += -100.0f + 10.0f * actCnt;
+                effRemoveTrap(effPos, -1, -1);
+            }
+
+            if (actCnt < 31) {
+                dirc[2] += 0.418879032f;
+                if (dirc[2] > 3.1415927f) {
+                    dirc[2] -= 6.2831855f;
+                }
+            }
+
+            if (actCnt == 80) {
+                actNum++;
+                actCnt = 0;
+            }
             break;
-        case 90:
+        case 7:
+            switch (actCnt++) {
+            case 0:
+                break;
+            }
+
+            if (CheckStruck()) {
+                actNum++;
+                actCnt = 0;
+            }
+            break;
+        case 8:
+            switch (actCnt++) {
+            case 0:
+                SetSpring(7.0f, 0.5f, 90.0f);
+                break;
+            case 30:
+                actNum++;
+                actCnt = 0;
+                break;
+            }
+            break;
+        case 9:
+            switch (actCnt++) {
+            case 0:
+                break;
+            }
+
+            if (CheckStruck()) {
+                actNum++;
+                actCnt = 0;
+            }
+            break;
+        case 10:
+            switch (actCnt++) {
+            case 0:
+                effsw = 0;
+                SetSpring(3.0f, 0.9f, 180.0f);
+                break;
+            case 30:
+                transparency = 1.0f;
+                setTransparency = 1.0f;
+                fadeFlag = 2;
+                fadeCnt = 60;
+                SetSpring(7.0f, 0.7f, 90.0f);
+                ccSeOn(0xD7);
+                break;
+            case 90:
 #pragma stale_hascall(0, 0, 1, 0, 1)
-            scFadeDef->EntryFlash(10, 0x80FFFFFF, 0.0f, 0.0f, 512.0f, 384.0f);
-            actNum++;
-            actCnt = 0;
+                scFadeDef->EntryFlash(10, 0x80FFFFFF, 0.0f, 0.0f, 512.0f, 384.0f);
+                actNum++;
+                actCnt = 0;
+                break;
+            }
+
+            if (actCnt < 30) {
+                ccSetDist(&pos[2], -200.0f, 0.02f);
+            }
+            else {
+                ccSetDist(&pos[2], 1800.0f, 0.08f);
+                bounceCnt = 0;
+                ccSetDist(&scale0[0], 0.0f, 0.12f);
+                ccSetDist(&scale0[1], 0.0f, 0.12f);
+                ccSetDist(&scale0[2], 0.0f, 0.12f);
+            }
+
+            if (actCnt > 5 && actCnt < 60 && (actCnt & 3) == 2) {
+                effOpenBox(pos);
+            }
             break;
+        case 11:
+            saveData->SetFountain(worldman->wordparam->ID);
+            deleteCmnd(1);
+            delLight();
+            return 1;
         }
 
-        if (actCnt < 30) {
-            ccSetDist(&pos[2], -200.0f, 0.02f);
+        if (actNum < 10 && !(actCnt & 3)) {
+            sceVu0UnitMatrix(lmat);
+            sceVu0RotMatrixZ(lmat, lmat, ccRandF(3.1415927f));
+            ZERO_VECTOR(expSpd);
+            expSpd[0] = ccRandF(100.0f);
+            sceVu0ApplyMatrix(expSpd, lmat, expSpd);
+            sceVu0CopyVector(expPos, pos);
+            expPos[0] += expSpd[0];
+            expPos[1] += expSpd[1];
+            expPos[2] = -50.0f;
+#pragma stale_hascall(0, 1)
+            ccEnemyEffDustRing(expPos, 3.0f, 30.0f, 4, 35, 110);
+        }
+
+        sceVu0CopyVector(vpos, pos);
+        if (actNum < 3 || actNum > 10) {
+#pragma stale_hascall(0, 1)
+            ccSetDist(&windowOfs, 0.0f, 0.01f);
         }
         else {
-            ccSetDist(&pos[2], 1800.0f, 0.08f);
-            bounceCnt = 0;
-            ccSetDist(&scale0[0], 0.0f, 0.12f);
-            ccSetDist(&scale0[1], 0.0f, 0.12f);
-            ccSetDist(&scale0[2], 0.0f, 0.12f);
-        }
-
-        if (actCnt > 5 && actCnt < 60 && (actCnt & 3) == 2) {
-            effOpenBox(pos);
-        }
-        break;
-    case 11:
-        saveData->SetFountain(worldman->wordparam->ID);
-        deleteCmnd(1);
-        delLight();
-        return 1;
-    }
-
-    if (actNum < 10 && !(actCnt & 3)) {
-        sceVu0UnitMatrix(lmat);
-        sceVu0RotMatrixZ(lmat, lmat, ccRandF(3.1415927f));
-        ZERO_VECTOR(expSpd);
-        expSpd[0] = ccRandF(100.0f);
-        sceVu0ApplyMatrix(expSpd, lmat, expSpd);
-        sceVu0CopyVector(expPos, pos);
-        expPos[0] += expSpd[0];
-        expPos[1] += expSpd[1];
-        expPos[2] = -50.0f;
 #pragma stale_hascall(0, 1)
-        ccEnemyEffDustRing(expPos, 3.0f, 30.0f, 4, 35, 110);
-    }
-
-    sceVu0CopyVector(vpos, pos);
-    if (actNum < 3 || actNum > 10) {
-#pragma stale_hascall(0, 1)
-        ccSetDist(&windowOfs, 0.0f, 0.01f);
-    }
-    else {
-#pragma stale_hascall(0, 1)
-        ccSetDist(&windowOfs, 150.0f, 0.04f);
-    }
-
-    vpos[2] += windowOfs;
-    if (bounceCnt) {
-        bounceDeg[0] += (ccRandS() & 0xFF) + 0x345;
-        scale0[0] = 1.2f + 0.22f * cosf(DEG2RAD(bounceDeg[0]));
-        bounceDeg[1] += (ccRandS() & 0xFF) + 0x456;
-        scale0[1] = 1.1f + 0.23f * cosf(DEG2RAD(bounceDeg[1]));
-        bounceDeg[2] += (ccRandS() & 0xFF) + 0x234;
-        scale0[2] = 1.0f + 0.12f * sinf(DEG2RAD(bounceDeg[2]));
-        bounceDeg[3] += (ccRandS() & 0x7F) + 0x456;
-        bounceOfs = 20.0f * sinf(DEG2RAD(bounceDeg[3]));
-        vpos[2] += bounceOfs;
-    }
-
-    if (springCnt) {
-        if (springCnt < 0.01f) {
-            springCnt = 0.0f;
+            ccSetDist(&windowOfs, 150.0f, 0.04f);
         }
-        else {
-            springCnt -= springDec;
-            scale1[0] = 1.0f + springZoom * springCnt * cosf(1.5707964f + 6.2831855f * springCnt);
-            scale1[2] = 1.0f + springZoom * springCnt * sinf(6.2831855f * springCnt);
-        }
-    }
 
-    scale[0] = scale0[0] * scale1[0];
-    scale[1] = scale0[1] * scale1[1];
-    scale[2] = scale0[2] * scale1[2];
+        vpos[2] += windowOfs;
+        if (bounceCnt) {
+            bounceDeg[0] += (ccRandS() & 0xFF) + 0x345;
+            scale0[0] = 1.2f + 0.22f * cosf(DEG2RAD(bounceDeg[0]));
+            bounceDeg[1] += (ccRandS() & 0xFF) + 0x456;
+            scale0[1] = 1.1f + 0.23f * cosf(DEG2RAD(bounceDeg[1]));
+            bounceDeg[2] += (ccRandS() & 0xFF) + 0x234;
+            scale0[2] = 1.0f + 0.12f * sinf(DEG2RAD(bounceDeg[2]));
+            bounceDeg[3] += (ccRandS() & 0x7F) + 0x456;
+            bounceOfs = 20.0f * sinf(DEG2RAD(bounceDeg[3]));
+            vpos[2] += bounceOfs;
+        }
+
+        if (springCnt) {
+            if (springCnt < 0.01f) {
+                springCnt = 0.0f;
+            }
+            else {
+                springCnt -= springDec;
+                scale1[0] = 1.0f + springZoom * springCnt * cosf(1.5707964f + 6.2831855f * springCnt);
+                scale1[2] = 1.0f + springZoom * springCnt * sinf(6.2831855f * springCnt);
+            }
+        }
+
+        scale[0] = scale0[0] * scale1[0];
+        scale[1] = scale0[1] * scale1[1];
+        scale[2] = scale0[2] * scale1[2];
+    }
     if (dispSW && spiritFlag) {
         dispSW = ccCheckCameraDeg(pos, 0x3000) != 0;
         if (dispSW) {

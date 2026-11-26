@@ -98,6 +98,26 @@ public:
     void OnMagicAtk();
 
     void SetPatMode(int m);
+#ifdef PC_PORT
+    void RedrawThinkEff()
+    {
+        // primed: Think has stepped the wave since SetAnm (until then it is in its rest pose).
+        if (actNum == 13 && actProccess == 1 && anm->frameNow >= 29 && m_anmw->primed) {
+            m_anmw->SetMatrix_PosRotZYX(pos, dirc);
+            m_anmw->Draw();
+        }
+        else if (actNum == 4 && actProccess == 1 && m_anmw->primed) {
+            // OnWaveAtk's wave.
+            m_anmw->SetMatrix_PosRotZYX(pos, dirc);
+            DrawParts(m_anmw, 0);
+        }
+        else if (actNum == 6 && actProccess == 4 && m_effIceBreak && m_effIceBreak->m_bEnabled) {
+            // OnMagicAtk's inverted screen, on every rendered frame.
+            ccLayer::active = m_revLayer;
+            m_br->MakePacket();
+        }
+    }
+#endif
 }; /* size 0x296b0 */
 #ifdef __MWERKS__
 typedef char check_size_ccBoss01[sizeof(ccBoss01) == 0x296b0 ? 1 : -1];
@@ -241,10 +261,13 @@ ccBoss01::~ccBoss01()
 void ccBoss01::Main()
 {
     ccBoss::Main();
-    condition.hold = 0;
+    const int fixed = PC_IsFixedTick(); // hold and the protect count are a tick's
+    if (fixed) {
+        condition.hold = 0;
+    }
     DrawCross();
     if ((lockPlayer || m_bEraseTarget) && !CheckEpitaph()) {
-        if (((ccBossParam*)personality)->PPcount > 0) {
+        if (fixed && ((ccBossParam*)personality)->PPcount > 0) {
             ((ccBossParam*)personality)->PPcount++;
         }
     }

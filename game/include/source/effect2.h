@@ -59,6 +59,11 @@ public:
     /* 0x9C */ ccLayer* layer;
     /* 0xA0 */ FreeTemp temp[4];
     /* 0xB0 */ unsigned int sn;
+#ifdef PC_PORT
+    sceVu0FVECTOR pcLastSyncPos;
+    unsigned char pcSyncValid;
+    unsigned char pcTicked; // placed by its first tick
+#endif
 
     void InitEffect(int effectID, int sw);
     void Main();

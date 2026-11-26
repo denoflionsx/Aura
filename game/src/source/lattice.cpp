@@ -231,6 +231,10 @@ void ccLattice::NextVertex()
 {
     int n;
 
+    // Between ticks only an empty ring advances (a trail starts at once); SetPos stays live at render rate.
+    if (!PC_IsFixedTick() && head != tail) {
+        return;
+    }
     if (head == tail) {
         nFlag = 1;
     }
@@ -302,6 +306,9 @@ void ccLattice::Disp()
 
     SendPacket();
     ccLayer::active = alp;
+    if (!PC_IsFixedTick()) {
+        return;
+    }
     for (i = 0, j = 0; i < 16; i++) {
         if (vertex[i].cnt > 0) {
             if (--vertex[i].cnt <= 0) {

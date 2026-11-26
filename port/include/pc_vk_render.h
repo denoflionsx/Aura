@@ -87,6 +87,8 @@ void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba);
 void PC_VkEndFrame(void);
 
 void PC_VkInvalidateMesh(const void* key);
+void PC_VkInvalidateTex(const void* key);
+unsigned int PC_VkTexEpoch(void);
 void PC_VkMarkDynamicMmat(const void* mmat);
 
 void PC_SetBookFixedAspect(int on);

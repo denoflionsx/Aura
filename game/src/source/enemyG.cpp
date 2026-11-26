@@ -1318,7 +1318,7 @@ void ccEnemyG::exclusive()
         dc->ctrl(this, 0);
     }
 
-    if (goldFlag && anmNum == 7) {
+    if (PC_IsFixedTick() && goldFlag && anmNum == 7) {
         sceVu0FVECTOR lpos;
         float spdper;
         float lsc;

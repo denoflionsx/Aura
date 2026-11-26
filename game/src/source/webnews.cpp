@@ -365,6 +365,7 @@ void Web_control::WebMove()
         pushcnt = 0;
     }
 
+    if (PC_IsFixedTick()) {
     if (pushflg == -1) {
         pushcnt++;
         if (pushcnt >= 4) {
@@ -393,6 +394,7 @@ void Web_control::WebMove()
         if (Hi >= Html->hight - websize.hi) {
             Hi = Html->hight - websize.hi;
         }
+    }
     }
 
 #ifdef PC_PORT

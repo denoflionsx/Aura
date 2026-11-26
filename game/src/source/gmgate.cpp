@@ -133,7 +133,7 @@ void ccChgate::gateAnm()
             gateSw++;
         }
 
-        if (seCnt++ == 30) {
+        if (PC_IsFixedTick() && seCnt++ == 30) {
             ccSeOn3D(0x47, pos);
         }
         break;

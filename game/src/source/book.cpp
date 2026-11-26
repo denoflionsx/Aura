@@ -663,7 +663,7 @@ static void RewardFlash(BOOK* b)
     ccSeOn(0x5E);
     for (j = 0; j < 2; j++) {
         fd->EntryFlash(5, 0x80FFFFFF, 0.0f, 0.0f, 512.0f, 448.0f);
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < 5; i += PC_IsFixedTick()) {
             b->Draw();
             ccBreathThread(1);
         }
@@ -1868,7 +1868,7 @@ void BOOK::PadControl01()
         }
     }
     else {
-        wait--;
+        wait -= PC_IsFixedTick();
     }
 }
 
@@ -1902,7 +1902,7 @@ void BOOK::PadControl02()
         }
     }
     else {
-        wait--;
+        wait -= PC_IsFixedTick();
     }
 }
 
@@ -2048,7 +2048,7 @@ void BOOK::PadControl03()
             }
         }
         else {
-            wait--;
+            wait -= PC_IsFixedTick();
         }
     }
     else if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -2111,7 +2111,7 @@ void BOOK::PadControl04()
             if (!msgDispFlag) {
                 if (sel != selMax) {
                     if (keyWait) {
-                        keyWait--;
+                        keyWait -= PC_IsFixedTick();
                         return;
                     }
 
@@ -2168,7 +2168,7 @@ void BOOK::PadControl04()
             }
         }
         else {
-            wait--;
+            wait -= PC_IsFixedTick();
         }
     }
     else if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -2205,7 +2205,7 @@ void BOOK::PadControl05()
         if (!msgDispFlag) {
             if (sel != selMax) {
                 if (keyWait) {
-                    keyWait--;
+                    keyWait -= PC_IsFixedTick();
                     return;
                 }
 
@@ -2254,7 +2254,7 @@ void BOOK::PadControl05()
         }
     }
     else {
-        wait--;
+        wait -= PC_IsFixedTick();
     }
 }
 
@@ -2295,7 +2295,7 @@ void BOOK::PadControl06()
         }
     }
     else {
-        wait--;
+        wait -= PC_IsFixedTick();
     }
 }
 
@@ -2342,7 +2342,7 @@ void BOOK::PadControl07()
         }
     }
     else {
-        wait--;
+        wait -= PC_IsFixedTick();
     }
 }
 
@@ -2425,7 +2425,7 @@ void BOOK::PadControl08()
             }
         }
         else {
-            wait--;
+            wait -= PC_IsFixedTick();
         }
         break;
     case 1:
@@ -2443,7 +2443,7 @@ void BOOK::PadControl08()
             }
         }
         else {
-            wait--;
+            wait -= PC_IsFixedTick();
         }
         break;
     case 2:
@@ -2522,7 +2522,7 @@ void BOOK::PadControl08()
             }
         }
         else {
-            wait--;
+            wait -= PC_IsFixedTick();
         }
         break;
     }

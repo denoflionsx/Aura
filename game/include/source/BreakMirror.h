@@ -44,6 +44,10 @@ public:
     void Mbreak();
     void EndData();
     unsigned char CheckAnmEnd();
+#ifdef PC_PORT
+    unsigned char pcDrawn[60]; // the shards drawn on the last tick
+    void PcRedraw();
+#endif
 }; /* size 0x16f0 */
 
 #endif

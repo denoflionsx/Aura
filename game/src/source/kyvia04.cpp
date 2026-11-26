@@ -791,15 +791,18 @@ void ccBossKyvia04::DeadKyviaRipus()
 void ccBossKyvia04::Move()
 {
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
 
     ccTransPosW2P(posP, pos);
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
     ccTransPosP2W(pos, posP);
     bodyHit.SetHitSW(bodyHitSW);
     if (bodyHitSW) {
@@ -818,51 +821,55 @@ void ccBossKyvia04::Main()
     int i;
 
     if (!exit) {
-        CalcReal(0);
-        CalcTargetInfo();
-        ccTransPosW2P(centerPosP, centerPos);
-        centerDist = ccGetDist(posP, centerPosP);
-        centerDirc = ccGetDirc(posP, centerPosP);
-        if (lockPlayer) {
-            for (i = 0; i < 3; i++) {
-                ch = ccPartyManager.GetMemberChar(i);
-                if (ccCheckTarget(ch)) {
-                    ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+        if (PC_IsFixedTick()) {
+            PcFixedDtScope fixed;
+            CalcReal(0);
+            CalcTargetInfo();
+            ccTransPosW2P(centerPosP, centerPos);
+            centerDist = ccGetDist(posP, centerPosP);
+            centerDirc = ccGetDirc(posP, centerPosP);
+            if (lockPlayer) {
+                for (i = 0; i < 3; i++) {
+                    ch = ccPartyManager.GetMemberChar(i);
+                    if (ccCheckTarget(ch)) {
+                        ch->EntryAffect(this, 5, 0x7FFF, 0, 0);
+                    }
+                }
+
+                if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
+                    ccMenu->SetMenuForbid(1);
+                    if (bReserveForbidChatExcept) {
+                        ccMenu->forbidChatExcept = 1;
+                    }
+
+                    bReserveForbidMenu = 0;
+                    bReserveForbidChatExcept = 0;
                 }
             }
-
-            if ((bReserveForbidMenu == 1 ? 1 : 0) && !ccMenu->forbid && ccMenu->CheckMenuType() == -1) {
-                ccMenu->SetMenuForbid(1);
-                if (bReserveForbidChatExcept) {
-                    ccMenu->forbidChatExcept = 1;
-                }
-
+            else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
+                ccMenu->forbid = 0;
+                ccMenu->forbidChatExcept = 0;
                 bReserveForbidMenu = 0;
                 bReserveForbidChatExcept = 0;
             }
-        }
-        else if ((bReserveForbidMenu == -1 ? 1 : 0) && ccMenu->CheckMenuType() == -1) {
-            ccMenu->forbid = 0;
-            ccMenu->forbidChatExcept = 0;
-            bReserveForbidMenu = 0;
-            bReserveForbidChatExcept = 0;
-        }
 
-        if (stop) {
-            stopCount++;
-            if (stopCount > 60) {
+            if (stop) {
+                stopCount++;
+                if (stopCount > 60) {
+                    stopCount = 0;
+                    stop = 0;
+                }
+
+                moveSpd = 0.0f;
+            }
+            else {
                 stopCount = 0;
-                stop = 0;
             }
 
-            moveSpd = 0.0f;
-        }
-        else {
-            stopCount = 0;
+            Think();
+            Action();
         }
 
-        Think();
-        Action();
         Move();
         if (bossCam && bossCamSW) {
             bossCam->CamMain();
@@ -883,7 +890,9 @@ void ccBossKyvia04::Main()
         }
 
         Slave();
-        condition.hold = 0;
+        if (PC_IsFixedTick()) {
+            condition.hold = 0;
+        }
     }
 }
 

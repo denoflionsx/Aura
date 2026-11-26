@@ -171,6 +171,11 @@ int checkCameraType()
     return activeCamPtr->type;
 }
 
+static inline short ccScaleShort(float val, float* rem)
+{
+    return (short)(PC_DynamicTimestepActive() ? PC_StepFrac(val * PC_DtScale(), rem) : (int)val);
+}
+
 void cameraMain()
 {
     sceVu0FVECTOR t;
@@ -220,6 +225,7 @@ void cameraMain()
     }
 reset:
     if (activeCamPtr->type == 3 && camResetFlag == 1) {
+        float damp = PC_DampFactor(0.25f, PC_DtScale());
         dv = memDircZ - tcam.deg[0];
         if (abs(dv) > 0x5000) {
             if (dv > 0) {
@@ -239,7 +245,7 @@ reset:
             }
         }
 
-        tcam.deg[0] += (short)(dv >> 2);
+        ccDampShort(tcam.deg[0], dv, damp);
         if (abs(memDircZ - tcam.deg[0]) <= 32) {
             tcam.deg[0] = memDircZ;
         }
@@ -248,14 +254,14 @@ reset:
             tcam.deg[1] = 0x5E8;
         }
 
-        tcam.deg[1] += (short)((0x5E8 - tcam.deg[1]) >> 2);
+        ccDampShort(tcam.deg[1], (short)(0x5E8 - tcam.deg[1]), damp);
         tcam.rot[2] = DEG2RAD(tcam.deg[0]);
         tcam.rot[0] = DEG2RAD(tcam.deg[1]);
         if (fabs(camResetDist - tcam.dist) < 4.0) {
             tcam.dist = camResetDist;
         }
 
-        tcam.dist += 0.25f * (camResetDist - tcam.dist);
+        tcam.dist += damp * (camResetDist - tcam.dist);
         if (tcam.deg[0] == memDircZ && tcam.deg[1] == 0x5E8 && camResetDist == tcam.dist) {
             camResetFlag = 0;
         }
@@ -475,6 +481,7 @@ void cameraPosCalc(float* target, CAMERA* cam)
             activeCamPtr->resetFlag = 0;
         }
 
+        static float s_cam_rem0 = 0.0f, s_cam_rem1 = 0.0f;
         if (camCtrlType) {
             short pow;
 
@@ -508,7 +515,7 @@ void cameraPosCalc(float* target, CAMERA* cam)
                 }
             }
 
-            cam->deg[0] += pow;
+            cam->deg[0] += ccScaleShort(pow, &s_cam_rem0);
             cam->deg[1] = 0x5E8;
         }
         else {
@@ -519,13 +526,13 @@ void cameraPosCalc(float* target, CAMERA* cam)
                 pow = -pow;
             }
 
-            cam->deg[0] -= pow;
+            cam->deg[0] -= ccScaleShort(pow, &s_cam_rem0);
             pow = 2.0f * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
             if (camRevUD) {
                 pow = -pow;
             }
 
-            cam->deg[1] -= pow;
+            cam->deg[1] -= ccScaleShort(pow, &s_cam_rem1);
         }
 #ifdef PC_PORT
         PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType ? 1 : 0); // mouse look, as the right stick
@@ -625,9 +632,10 @@ void cameraSetEyeLevel(float* pos, float* rot)
                 }
             }
 
-            deg[0] += pow;
+            static float s_fp_rem0 = 0.0f, s_fp_rem1 = 0.0f;
+            deg[0] += ccScaleShort(pow, &s_fp_rem0);
             rateUD = 1.0f;
-            deg[1] = deg[1] + (int)(rateUD * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR);
+            deg[1] += ccScaleShort(rateUD * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR, &s_fp_rem1);
 #ifdef PC_PORT
             PC_MouseCamera(&deg[0], &deg[1], 0, 2); // mouse look, first person
 #endif
@@ -816,14 +824,22 @@ void cameraShockAbsorber()
         sceVu0RotMatrixY(vibrateMatrix, vibrateMatrix, DEG2RAD(d));
     }
 
+    static float s_osc_rem = 0.0f, s_rot_rem = 0.0f;
+
     if (vibrateRotate != -1) {
-        sfList[vibrateRotate].dirc += 0x1000;
+        sfList[vibrateRotate].dirc += ccScaleShort(4096.0f, &s_rot_rem);
         sceVu0UnitMatrix(vibrateMatrix);
         sceVu0RotMatrixY(vibrateMatrix, vibrateMatrix, DEG2RAD(sfList[vibrateRotate].dirc));
     }
 
     os = oscillator;
-    oscillator = os + (short)PS2_DIV(0x10000, vibrateCycle); // (by zero with no shake set up)
+    if (PC_DynamicTimestepActive()) {
+        float step = vibrateCycle != 0 ? (65536.0f / (float)vibrateCycle) : 0.0f;
+        oscillator = (short)(os + PC_StepFrac(step * PC_DtScale(), &s_osc_rem));
+    }
+    else {
+        oscillator = os + (short)PS2_DIV(0x10000, vibrateCycle); // (by zero with no shake set up)
+    }
     ZeroVector(vibrateOffset);
     vibrateOffset[2] = vibrateForce * sinf(DEG2RAD(oscillator));
     if ((os >= 0 && oscillator < 0) || (os < 0 && oscillator >= 0)) {
@@ -835,6 +851,7 @@ void cameraShockAbsorber()
         oscillator = 0;
     }
 
+    if (PC_IsFixedTick())
     for (i = 0; i < 8; i++) {
         if (sfList[i].time > 0) {
             if (--sfList[i].time <= 0) {
@@ -959,7 +976,7 @@ float checkCameraDistModValue()
         }
     }
 
-    return value;
+    return value * PC_DtScale();
 }
 
 void cameraSoftReset()

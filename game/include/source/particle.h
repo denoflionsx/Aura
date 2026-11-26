@@ -106,6 +106,9 @@ public:
     /* 0xF0 */ char killFlag;
     /* 0xF1 */ char endFlag;
     /* 0xF4 */ unsigned int sn;
+#ifdef PC_PORT
+    float pcAgeFrac; // gAge's sub-tick remainder
+#endif
 
     ccParticleGenerator(ccParticleGeneratorParam* gen, ccParticleForceFieldParam* ff0, ccParticleForceFieldParam* ff1, ccParticleForceFieldParam* ff2,
                         ccParticleForceFieldParam* ff3);
@@ -166,6 +169,11 @@ public:
     /* 0x9C */ unsigned short rotate[4];
     /* 0xA4 */ signed short ofstD;
     /* 0xA6 */ signed short ofstR;
+#ifdef PC_PORT
+    float colorFrac;
+    float rotFrac[4];
+    float rot3Frac[3]; // force type 3: sub-unit spin carried
+#endif
 
     void Setup(ccParticleGenerator* gp, int t, int x, int flag);
     void Main();

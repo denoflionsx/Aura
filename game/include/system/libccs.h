@@ -44,6 +44,9 @@ class ccTexChunk;
 class ccTscb;
 class ccMmatChunk;
 class ccVertexMinMum;
+#ifdef PC_PORT
+struct ccStreamInterp;
+#endif
 
 class CCS_DEBUG_CAM {
 public:
@@ -194,7 +197,11 @@ public:
     /* 0x3C */ unsigned int* sceneSizeTbl;
     /* 0x40 */ unsigned int* sceneTbl;
     /* 0x44 */ unsigned int sceneNum;
+#ifdef PC_PORT
+    /* 0x48 */ upointer* frameOffsetTbl;
+#else
     /* 0x48 */ unsigned int* frameOffsetTbl;
+#endif
     /* 0x4C */ ccTscb* sceneTscb;
     /* 0x50 */ ccObj* cnoObjRoot;
     /* 0x54 */ void* cnoCameraRoot;
@@ -247,6 +254,10 @@ public:
     /* 0x184 */ unsigned short version;
     /* 0x186 */ unsigned short dupFlag;
     /* 0x188 */ unsigned short overCheck;
+#ifdef PC_PORT
+    ccStreamInterp* interp;
+    float interpAlpha;
+#endif
 
     ccStream(ccStreamReader* rb);
     ~ccStream();
@@ -332,6 +343,14 @@ public:
     void DecodeF_Note(unsigned int);
     void DecodeF_ModelVertex();
     void DecodeF_ModelNormal();
+#ifdef PC_PORT
+    void InterpInit();
+    void InterpDestroy();
+    void InterpReset();
+    void InterpBeginFrame();
+    void InterpEndFrame();
+    int InterpApply(float t);
+#endif
     ccChunkIndex* GetChunkIndex(unsigned int id)
     {
         return &chunkIndex[id];

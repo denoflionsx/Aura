@@ -174,125 +174,128 @@ unsigned char ccGimFood::main()
         perceive = 1;
     }
 
-    if (springCnt) {
-        if (springCnt < 0.01f) {
-            springCnt = 0.0f;
+    if (PC_IsFixedTick()) {
+        PcFixedDtScope fixed;
+        if (springCnt) {
+            if (springCnt < 0.01f) {
+                springCnt = 0.0f;
+            }
+            else {
+                springCnt = springCnt - springDec;
+                scale[2] = 1.0f + springZoom * (springCnt * sinf(6.2831855f * springCnt));
+            }
         }
         else {
-            springCnt = springCnt - springDec;
-            scale[2] = 1.0f + springZoom * (springCnt * sinf(6.2831855f * springCnt));
-        }
-    }
-    else {
-        switch (perceive) {
-        case 0:
-            spr_loop = ccRand() & 3;
-            if (spr_loop == 0) {
-                spr_time = ccRand() & 3;
+            switch (perceive) {
+            case 0:
+                spr_loop = ccRand() & 3;
+                if (spr_loop == 0) {
+                    spr_time = ccRand() & 3;
+                    springCnt = spr_time;
+                    spr_zoom = 0.2f;
+                    springZoom = spr_zoom / springCnt;
+                    springDec = springCnt / 90.0f;
+                }
+                break;
+            case 1:
+                if (actNum != 2) {
+                    ccSeOn3D(0xA4, pos);
+                }
+
+                spr_time = ccRand() & 7;
                 springCnt = spr_time;
-                spr_zoom = 0.2f;
+                spr_zoom = 0.3f;
                 springZoom = spr_zoom / springCnt;
-                springDec = springCnt / 90.0f;
+                springDec = springCnt / 30.0f;
+                break;
             }
-            break;
-        case 1:
-            if (actNum != 2) {
-                ccSeOn3D(0xA4, pos);
-            }
-
-            spr_time = ccRand() & 7;
-            springCnt = spr_time;
-            spr_zoom = 0.3f;
-            springZoom = spr_zoom / springCnt;
-            springDec = springCnt / 30.0f;
-            break;
         }
-    }
 
-    if (rollCnt) {
-        actRolling();
-    }
-    else {
-        switch (perceive) {
-        case 0:
-            if (!(ccRand() & 3)) {
+        if (rollCnt) {
+            actRolling();
+        }
+        else {
+            switch (perceive) {
+            case 0:
+                if (!(ccRand() & 3)) {
+                    rol_disp = 0.7853982f;
+                    rol_lsf = 0x80;
+                    rol_ldf = 0x100;
+                    rollStab = rol_lsf;
+                    rollDump = rol_ldf;
+                    rollCnt = 1;
+                    roll[0] = ccGetDircChgF(dirc[0], ccRandF(rol_disp), rollDump);
+                    roll[1] = ccGetDircChgF(dirc[1], ccRandF(rol_disp), rollDump);
+                }
+                break;
+            case 1:
                 rol_disp = 0.7853982f;
-                rol_lsf = 0x80;
-                rol_ldf = 0x100;
+                rol_lsf = 0x30;
+                rol_ldf = 0x4C;
                 rollStab = rol_lsf;
                 rollDump = rol_ldf;
                 rollCnt = 1;
                 roll[0] = ccGetDircChgF(dirc[0], ccRandF(rol_disp), rollDump);
                 roll[1] = ccGetDircChgF(dirc[1], ccRandF(rol_disp), rollDump);
-            }
-            break;
-        case 1:
-            rol_disp = 0.7853982f;
-            rol_lsf = 0x30;
-            rol_ldf = 0x4C;
-            rollStab = rol_lsf;
-            rollDump = rol_ldf;
-            rollCnt = 1;
-            roll[0] = ccGetDircChgF(dirc[0], ccRandF(rol_disp), rollDump);
-            roll[1] = ccGetDircChgF(dirc[1], ccRandF(rol_disp), rollDump);
-            break;
-        }
-    }
-
-    switch (actNum) {
-    case 0:
-        switch (actCnt++) {
-        case 0:
-            deg[0] = ccRandS();
-            break;
-        }
-
-        if (affectFlag) {
-            affectFlag = 0;
-            switch (affectType) {
-            case 11:
-                actNum = 1;
-                actCnt = 0;
                 break;
             }
         }
-        break;
-    case 1:
-        switch (actCnt++) {
+
+        switch (actNum) {
         case 0:
-            deleteCmnd(1);
-            ccSeOn3DNote(0xB3, pos, 0x46);
-            break;
-        case 20:
-            actNum = 2;
-            actCnt = 0;
-            break;
-        }
-        break;
-    case 2:
-        switch (actCnt++) {
-        case 0:
-            effOpenBox(pos);
-            ccSeOn3D(0x4D, pos);
-            fadeFlag = 2;
-            fadeCnt = 30;
-            deg[2] = 0;
-            deg[3] = 0;
-        default:
-            rollCnt = 0;
-            springCnt = 0.0f;
-            deg[2] += 0x2345;
-            lcv = sinf(DEG2RAD(deg[2]));
-            if (lcv < 0.0f) {
-                lcv *= -1.0f;
+            switch (actCnt++) {
+            case 0:
+                deg[0] = ccRandS();
+                break;
             }
 
-            scale[2] = 0.5f + 0.02f * actCnt + lcv * (0.01f * actCnt);
+            if (affectFlag) {
+                affectFlag = 0;
+                switch (affectType) {
+                case 11:
+                    actNum = 1;
+                    actCnt = 0;
+                    break;
+                }
+            }
             break;
-        case 30:
-            return 1;
+        case 1:
+            switch (actCnt++) {
+            case 0:
+                deleteCmnd(1);
+                ccSeOn3DNote(0xB3, pos, 0x46);
+                break;
+            case 20:
+                actNum = 2;
+                actCnt = 0;
+                break;
+            }
+            break;
+        case 2:
+            switch (actCnt++) {
+            case 0:
+                effOpenBox(pos);
+                ccSeOn3D(0x4D, pos);
+                fadeFlag = 2;
+                fadeCnt = 30;
+                deg[2] = 0;
+                deg[3] = 0;
+            default:
+                rollCnt = 0;
+                springCnt = 0.0f;
+                deg[2] += 0x2345;
+                lcv = sinf(DEG2RAD(deg[2]));
+                if (lcv < 0.0f) {
+                    lcv *= -1.0f;
+                }
+
+                scale[2] = 0.5f + 0.02f * actCnt + lcv * (0.01f * actCnt);
+                break;
+            case 30:
+                return 1;
+            }
+            break;
         }
-        break;
     }
 
     if (dispSW) {

@@ -63,7 +63,7 @@ static inline void BlinkMark(ccScrollMark* m, float y)
         }
     }
 
-    if (m->m_count++ > m->m_blinkInterval) {
+    if (PC_IsFixedTick() && m->m_count++ > m->m_blinkInterval) {
         m->m_blinkFlag ^= 1;
         m->m_count = 0;
     }
@@ -437,7 +437,7 @@ void ccThBBSCtrl::DrawWritingMsgPage()
         }
     }
 
-    frameCnt++;
+    frameCnt += PC_IsFixedTick();
     if (frameCnt > 5) {
         strCnt++;
         frameCnt = 0;

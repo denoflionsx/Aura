@@ -5,6 +5,9 @@
 #include "libdma.h"
 #include "libgraph.h"
 #include "system/sysmem.h"
+#ifdef PC_PORT
+#include "pc_vk_render.h"
+#endif
 
 class ccLayer;
 
@@ -33,6 +36,9 @@ public:
 
     ~ccBltData()
     {
+#ifdef PC_PORT
+        PC_VkInvalidateTex(this);
+#endif
         if (dupFlag) {
             ccFree(dataAdrs);
         }

@@ -70,7 +70,7 @@ StagingSlice StagingRing::alloc(uint32_t fi, VkDeviceSize bytes, VkDeviceSize al
     Slot& s = slots_[fi];
     if (alignment < 16) alignment = 16;
     VkDeviceSize aligned = (s.head + alignment - 1) & ~(alignment - 1);
-    if (aligned + bytes <= kRingBytes) {
+    if (aligned + bytes + kTailGuard <= kRingBytes) {
         s.head = aligned + bytes;
         return { s.buffer, aligned, s.mapped + aligned };
     }

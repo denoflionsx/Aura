@@ -217,21 +217,35 @@ void EVENTAREA01::Draw()
     }
 
     worldman->SetActiveLayer(3);
+    // Stepped on ticks, drawn every frame; pcPat keeps a glitch's random pattern between ticks.
+    static int pcPat[7];
+    const int tick = PC_IsFixedTick();
+
     for (i = 0; i < 7; i++) {
         if (effLife[i] == 0) {
-            eff[i]->Draw(effPos[i], fieldrand(eff[i]->patNum));
-            effLife2[i]--;
-            if (effLife2[i] == 0) {
-                effLife[i] = fieldrand(100) + 30;
-                effLife2[i] = fieldrand(15) + 1;
+            if (tick) {
+                pcPat[i] = fieldrand(eff[i]->patNum);
+            }
+
+            eff[i]->Draw(effPos[i], pcPat[i]);
+            if (tick) {
+                effLife2[i]--;
+                if (effLife2[i] == 0) {
+                    effLife[i] = fieldrand(100) + 30;
+                    effLife2[i] = fieldrand(15) + 1;
+                }
             }
         }
         else {
-            effLife[i]--;
+            effLife[i] -= tick;
+
             eff[i]->Draw(effPos[i], effCnt[i]);
-            effCnt[i]++;
-            if (effCnt[i] == eff[i]->patNum) {
-                effCnt[i] = 0;
+            if (tick) {
+                pcPat[i] = effCnt[i];
+                effCnt[i]++;
+                if (effCnt[i] == eff[i]->patNum) {
+                    effCnt[i] = 0;
+                }
             }
         }
     }

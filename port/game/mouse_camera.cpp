@@ -16,6 +16,10 @@ namespace {
 // within its bounds (0x1FFF up, and down to a floor that rises as the camera comes in).
 const int kFollowTilt = 0x5E8;
 int g_follow_tilt;
+// Carry sub-BAM fractional mouse deltas across high-FPS frames so slow sweeps never truncate to 0.
+float g_rem_yaw;
+float g_rem_pitch;
+int g_rem_mode = -1;
 }
 
 extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom); // port/ps2/libpad.cpp
@@ -24,26 +28,34 @@ void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode)
 {
     float y, p, z;
     imoq_mouse_take(&y, &p, &z);
+    if (mode != g_rem_mode) {
+        g_rem_yaw = g_rem_pitch = 0.0f;
+        g_rem_mode = mode;
+    }
+    // (classic: whole units each call, as upstream)
+    int iy = PC_DynamicTimestepActive() ? PC_StepFrac(y, &g_rem_yaw) : (int)y;
+    int ip = PC_DynamicTimestepActive() ? PC_StepFrac(p, &g_rem_pitch) : (int)p;
+
     if (mode == 2) {
         // The view's own direction: right looks right, down looks down.
-        *yaw = (short)(*yaw - (int)y);
-        *pitch = (short)(*pitch - (int)p);
+        *yaw = (short)(*yaw - iy);
+        *pitch = (short)(*pitch - ip);
         return;
     }
     // The camera goes round Kite: turning it the other way about him looks right.
-    *yaw = (short)(*yaw + (int)y);
+    *yaw = (short)(*yaw + iy);
     if (dist) {
         float d = *dist + z;
         *dist = d < 280.0f ? 280.0f : d > 1950.0f ? 1950.0f : d;
     }
     if (mode == 0) {
-        *pitch = (short)(*pitch + (int)p);
+        *pitch = (short)(*pitch + ip);
         return;
     }
     // Kept between movements (the camera set its own again), within camera.cpp's bounds so moving
     // back starts at once: 0x1FFF up, and its floor, which rises as the camera comes in.
     int floor = dist ? (int)(896.0f - 896.0f * ((1950.0f - *dist) / (1950.0f - 280.0f))) : 0;
-    g_follow_tilt += (int)p;
+    g_follow_tilt += ip;
     if (kFollowTilt + g_follow_tilt > 0x1FFF) {
         g_follow_tilt = 0x1FFF - kFollowTilt;
     }

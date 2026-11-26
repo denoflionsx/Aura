@@ -76,6 +76,8 @@ void rect_blocks_mark(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, in
 void rect_block_list(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, std::vector<uint32_t>& out);
 // Adds the pages a rectangle of a buffer can occupy.
 void rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1, PageSet& out);
+// A hash of the generations (g_page_gen) of the pages a rectangle occupies: it changes when any of them is written.
+uint64_t hash_rect_pages(uint32_t psm, uint32_t bp, uint32_t bw, int x0, int y0, int x1, int y1);
 
 // PSMCT32 word index, for the display read-out and fast paths.
 uint32_t word_ct32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y);

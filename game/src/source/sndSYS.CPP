@@ -210,7 +210,7 @@ void ccSoundMain(void* data)
     while (1) {
         tsm->Breath(1);
         main_loop(iopMSINBuffAddr);
-        if (ccSnd->gameStart) {
+        if (ccSnd->gameStart && PC_IsFixedTick()) {
             switch (ccSnd->stageParam) {
             case 1:
                 waterTest();
@@ -979,7 +979,7 @@ void ccSoundRpc(void* data)
 
     tsm = (ccTscb*)data;
     tsm->name = "SND_RPC";
-    tsm->mask |= 3;
+    tsm->mask |= 3 | CC_TH_FIXED;
     sqStFlag = 0;
     voiceStFlag = 0;
     while (!ccSnd->standby) {

@@ -8,8 +8,16 @@ namespace ps2::vif {
 
 // Feeds `count` words of VIF codes/data to unit 0 or 1. `start_pos` is the position of
 // the first word within its quadword (2 for a DMA tag's upper half), which DIRECT and
-// MPG alignment depend on.
+// MPG alignment depend on. The caller holds a BatchScope, and a HostAllocScope for the payload buffers.
 void feed(int unit, const uint32_t* words, size_t count, uint32_t start_pos);
+
+// VIF's mutex, held across a DMA chain's feeds.
+struct BatchScope {
+    BatchScope();
+    ~BatchScope();
+    BatchScope(const BatchScope&) = delete;
+    BatchScope& operator=(const BatchScope&) = delete;
+};
 
 void reset();
 

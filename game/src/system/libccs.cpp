@@ -1,6 +1,7 @@
 
 #include "cchalt.h"
 #include "libvu0.h"
+#include "math.h"
 #include "portability.h"
 #include "string.h"
 #include "system/syshelper.h"
@@ -108,6 +109,8 @@ void ccStream::Init(ccStreamReader* _reader)
     section = 0;
     overCheck = 0;
     sceneTscb = 0;
+    interp = 0;
+    interpAlpha = 1.0f;
     debugCam.spd = 0.0f;
     sceVu0UnitMatrix(debugCam.mat);
     if (!_reader) {
@@ -194,6 +197,8 @@ ccStream::~ccStream()
             return;
         }
     }
+
+    InterpDestroy();
 
     if (layerChunkTbl) {
         delete layerChunkTbl;
@@ -1417,6 +1422,7 @@ void ccStream::DelSceneObject()
 {
     ccLightChunk* lightChunk;
 
+    InterpDestroy();
     state &= ~0x40;
     ccFree(frameOffsetTbl);
     frameOffsetTbl = 0;
@@ -1865,7 +1871,11 @@ void ccStream::InitScene(ccLayer* layer, ccDrawEnv* drawEnv)
     }
 
     if (readBuff->buffType == 2 || readBuff->buffType == 1) {
+#ifdef PC_PORT
+        frameOffsetTbl = (upointer*)ccMalloc(frameMax * sizeof(upointer));
+#else
         frameOffsetTbl = (unsigned int*)ccMalloc(frameMax * sizeof(unsigned int));
+#endif
         for (i = 0; i < frameMax; i++) {
             frameOffsetTbl[i] = 0;
         }
@@ -1876,6 +1886,7 @@ void ccStream::InitScene(ccLayer* layer, ccDrawEnv* drawEnv)
     ctrl &= ~0x10;
     state |= 0x48;
     anmIndex = l_anmIndex;
+    InterpInit();
 }
 
 static void ccStream_PlaySceneThread(ccTscb* tscb)
@@ -1952,7 +1963,9 @@ inline void ccStream::DrawScene()
     layer = ccLayer::active;
     ccDrawEnv::active = drawEnv;
     ccLayer::active = defaultLayer;
-    cptr->SetMatrix_PosRotXYZDebug(camPos, camRot, debugCam.mat);
+    if (!(PC_DynamicTimestepActive() && InterpApply(interpAlpha))) {
+        cptr->SetMatrix_PosRotXYZDebug(camPos, camRot, debugCam.mat);
+    }
     defaultLayer->view->SetView(*cptr, 0);
     sceVu0CopyVector(drawEnv->lightColor[3], ambient);
     if (drawLayerList) {
@@ -1966,6 +1979,15 @@ inline void ccStream::DrawScene()
 // flag bits: 0 loop, 1 print status, 2 hold last frame
 void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
 {
+    static const double kStreamHz = 30000.0 / 1001.0;
+    int first_decode = 1;
+    int skip_first_dt = 0;
+    int decoded = 0;
+    int pcm_synced = 0;
+    double smooth_frame = 0.0;
+    int decoded_after_first = 0;
+    double drain_wait_sec = 0.0;
+    double stream_phase = 0.0;
     if (state & 0x80) {
         ccPcmSound::active->StartPlay();
     }
@@ -1973,10 +1995,87 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
     do {
     top:
         if (!(state & 0x10)) {
-            // Hide layers while the frame decodes
-            drawLayerList->OffFlip();
-            DecodeFrameSection();
-            drawLayerList->OnFlip();
+            int ticks = 1;
+            if (first_decode) {
+                first_decode = 0;
+                skip_first_dt = 1;
+            }
+            else if (PC_DynamicTimestepActive()) {
+                if ((ctrl & 1) && !(ctrl & 4)) {
+                    ticks = 0;
+                }
+                else if ((state & 0x80) && PC_PcmClockActive() && frameSpd == 256) {
+                    // Lock audio cutscenes to the host PCM queue without blocking EE: drain the prebuffer to classic's ~0.15 s
+                    // (7000 frames), then advance with dt and pull onto the live queue depth.
+                    double dt_sec = (double)PC_Dt60() * (1001.0 / 60000.0);
+                    unsigned int queued = PC_PcmQueuedFrames();
+                    if (!pcm_synced) {
+                        ticks = 0;
+                        stream_phase = 0.0;
+                        if (queued > 7000u && drain_wait_sec < 0.5) {
+                            drain_wait_sec += dt_sec > 0.05 ? 0.05 : dt_sec;
+                        }
+                        else {
+                            pcm_synced = 1;
+                        }
+                    }
+                    else {
+                        smooth_frame += dt_sec * kStreamHz;
+                        if (queued > 0u) {
+                            double queue_target = (double)decoded_after_first + (7000.0 - (double)queued) * (kStreamHz / 48000.0);
+                            double err = queue_target - smooth_frame;
+                            if (err > 2.0 || err < -2.0) {
+                                smooth_frame = queue_target;
+                            }
+                            else {
+                                double k = dt_sec * 4.0;
+                                if (k > 1.0) k = 1.0;
+                                smooth_frame += err * k;
+                            }
+                        }
+                        if (smooth_frame < (double)decoded_after_first) {
+                            smooth_frame = (double)decoded_after_first;
+                        }
+                        ticks = (int)floor(smooth_frame) - decoded_after_first;
+                        if (ticks > 4) ticks = 4;
+                        decoded_after_first += ticks;
+                        stream_phase = smooth_frame - (double)decoded_after_first;
+                        if (stream_phase > 1.0) stream_phase = 1.0;
+                    }
+                }
+                else if (skip_first_dt) {
+                    // Absorb the single frame dt spike from DecodeSetup() before advancing frame 2.
+                    skip_first_dt = 0;
+                    ticks = 0;
+                    stream_phase = 0.0;
+                }
+                else {
+                    // Streams with embedded PCM audio (state & 0x80) run at NTSC 29.97 Hz.
+                    double step = (state & 0x80) ? ((double)PC_Dt60() * 0.5) : (double)PC_DtScale();
+                    stream_phase += step;
+                    ticks = (int)floor(stream_phase);
+                    if (ticks > 4) {
+                        ticks = 4;
+                        stream_phase = 0.0;
+                    }
+                    else {
+                        stream_phase -= (double)ticks;
+                    }
+                }
+            }
+            if (ticks > 0) {
+                // Hide layers while the frame decodes
+                drawLayerList->OffFlip();
+                for (int t = 0; t < ticks && !(state & 0x10); t++) {
+                    DecodeFrameSection();
+                    decoded = 1;
+                    if (t + 1 < ticks && !(state & 0x10)) {
+                        // Process subtitle/BGM/FX notes before the next DecodeFrameSection clears noteRoot.
+                        NoteProcess();
+                    }
+                }
+                drawLayerList->OnFlip();
+            }
         }
 
         tscb->Breath(1);
@@ -1989,7 +2088,11 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
             ((void (*)(ccStream*))func)(this);
         }
 
-        NoteProcess();
+        if (!PC_DynamicTimestepActive() || decoded) {
+            NoteProcess();
+            decoded = 0;
+        }
+        interpAlpha = (!(state & 0x10) && !(ctrl & 1) && frameSpd == 256) ? (float)stream_phase : 1.0f;
         DrawScene();
         if (flag & 2) {
             PrtDebugStatus(0, 26);
@@ -2001,6 +2104,12 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
 
         if (flag & 1) {
             ResetScene();
+            first_decode = 1;
+            pcm_synced = 0;
+            smooth_frame = 0.0;
+            decoded_after_first = 0;
+            drain_wait_sec = 0.0;
+            stream_phase = 0.0;
             goto top;
         }
 
@@ -2042,6 +2151,7 @@ void ccStream::ResetScene()
         ctrl = 0x20;
         section = 2;
         state &= ~0x34;
+        InterpReset();
         l_indexNum = chunkIndexNum;
         l_anmIndex = anmIndex;
         for (i = 0; i < l_indexNum; i++) {

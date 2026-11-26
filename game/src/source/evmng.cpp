@@ -2023,7 +2023,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
             eot += sizeof(ccEvInput) / sizeof(signed short);
             if (lv > 0 && onum0 == onum1) {
                 onum0++;
-                if (ccSys->pad[0].push & eos->pad) {
+                if (PC_PadFixedPush(0) & eos->pad) {
                     onum1++;
                 }
             }
@@ -2106,6 +2106,28 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
     return ret;
 }
 
+struct PcRenderRateFiberScope {
+    ccTscb* tsm;
+    unsigned int savedMask;
+
+    PcRenderRateFiberScope() : tsm(ccCheckThreadMoving(GetThreadId())), savedMask(0)
+    {
+        if (tsm) {
+            savedMask = tsm->mask & CC_TH_FIXED;
+            tsm->mask &= ~CC_TH_FIXED;
+            PC_SetFiberFixedDt(0);
+        }
+    }
+
+    ~PcRenderRateFiberScope()
+    {
+        if (savedMask) {
+            tsm->mask |= savedMask;
+            PC_SetFiberFixedDt(1);
+        }
+    }
+};
+
 // Info-window message command, event tag 8
 static inline void ShowInfo8(ccEvMsgData* sm, ccLayer*& msgLayer, int grp, ccEvMessage* eos, int& i)
 {
@@ -2167,28 +2189,33 @@ static inline void ShowInfo8(ccEvMsgData* sm, ccLayer*& msgLayer, int grp, ccEvM
         }
 
         ccMsg->ChangeInfo(m0, m1, m2, 0, grp, eos->msg);
-        for (i = 0; i < 10; i++) {
-            ccBreathThread(1);
-            ccLayer::active = msgLayer;
-            ccMsg->Disp();
-            menuWin->Trans();
-        }
-
-        while (!ccMsg->Check(0)) {
-            ccBreathThread(1);
-            ccLayer::active = msgLayer;
-            ccMsg->Disp();
-            menuWin->Trans();
-        }
-
-        if (sm) {
-            for (i = 0; i < 8; i++) {
+        {
+            PcRenderRateFiberScope pcRenderScope;
+            for (i = 0; i < 10; i += PC_IsFixedTick()) {
                 ccBreathThread(1);
                 ccLayer::active = msgLayer;
                 ccMsg->Disp();
                 menuWin->Trans();
             }
 
+            while (!ccMsg->Check(0)) {
+                ccBreathThread(1);
+                ccLayer::active = msgLayer;
+                ccMsg->Disp();
+                menuWin->Trans();
+            }
+
+            if (sm) {
+                for (i = 0; i < 8; i += PC_IsFixedTick()) {
+                    ccBreathThread(1);
+                    ccLayer::active = msgLayer;
+                    ccMsg->Disp();
+                    menuWin->Trans();
+                }
+            }
+        }
+
+        if (sm) {
             ccBreathThread(2);
             delete ccMsg;
             delete menuWin;
@@ -2263,28 +2290,33 @@ static inline void ShowInfo9(ccEvMsgData* sm, ccLayer*& msgLayer, int grp, ccEvM
             }
 
             ChangeInfoInstant(ccMsg, m0, m1, m2, grp, eos->msg);
-            for (i = 0; i < 10; i++) {
-                ccBreathThread(1);
-                ccLayer::active = msgLayer;
-                ccMsg->Disp();
-                menuWin->Trans();
-            }
-
-            while (!ccMsg->Check(0)) {
-                ccBreathThread(1);
-                ccLayer::active = msgLayer;
-                ccMsg->Disp();
-                menuWin->Trans();
-            }
-
-            if (sm) {
-                for (i = 0; i < 8; i++) {
+            {
+                PcRenderRateFiberScope pcRenderScope;
+                for (i = 0; i < 10; i += PC_IsFixedTick()) {
                     ccBreathThread(1);
                     ccLayer::active = msgLayer;
                     ccMsg->Disp();
                     menuWin->Trans();
                 }
 
+                while (!ccMsg->Check(0)) {
+                    ccBreathThread(1);
+                    ccLayer::active = msgLayer;
+                    ccMsg->Disp();
+                    menuWin->Trans();
+                }
+
+                if (sm) {
+                    for (i = 0; i < 8; i += PC_IsFixedTick()) {
+                        ccBreathThread(1);
+                        ccLayer::active = msgLayer;
+                        ccMsg->Disp();
+                        menuWin->Trans();
+                    }
+                }
+            }
+
+            if (sm) {
                 ccBreathThread(2);
                 delete ccMsg;
                 delete menuWin;
@@ -2478,30 +2510,33 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     }
 
                     ChangeMessage(ccMsg, &m, sm->name, grp, eos->msg);
-                    for (i = 0; i < 10; i++) {
-                        ccBreathThread(1);
-                        ccLayer::active = msgLayer;
-                        ccMsg->Disp();
-                        menuWin->Trans();
-                    }
+                    {
+                        PcRenderRateFiberScope pcRenderScope;
+                        for (i = 0; i < 10; i += PC_IsFixedTick()) {
+                            ccBreathThread(1);
+                            ccLayer::active = msgLayer;
+                            ccMsg->Disp();
+                            menuWin->Trans();
+                        }
 
-                    while (!(ret = ccMsg->Check(0))) {
-                        ccBreathThread(1);
-                        ccLayer::active = msgLayer;
-                        ccMsg->Disp();
-                        menuWin->Trans();
-                    }
+                        while (!(ret = ccMsg->Check(0))) {
+                            ccBreathThread(1);
+                            ccLayer::active = msgLayer;
+                            ccMsg->Disp();
+                            menuWin->Trans();
+                        }
 
-                    if ((unsigned char)m.emode == 3) {
-                        msgNum = eos->msg;
-                        msgSelect = ret;
-                    }
+                        if ((unsigned char)m.emode == 3) {
+                            msgNum = eos->msg;
+                            msgSelect = ret;
+                        }
 
-                    for (i = 0; i < 15; i++) {
-                        ccBreathThread(1);
-                        ccLayer::active = msgLayer;
-                        ccMsg->Disp();
-                        menuWin->Trans();
+                        for (i = 0; i < 15; i += PC_IsFixedTick()) {
+                            ccBreathThread(1);
+                            ccLayer::active = msgLayer;
+                            ccMsg->Disp();
+                            menuWin->Trans();
+                        }
                     }
 
                     ccBreathThread(2);
@@ -3241,6 +3276,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 cam.cpRate = DEG2RAD(eos->rate);
                 cam.rotTarget[0] = eos->rot[0];
                 cam.rotTarget[1] = eos->rot[1];
+                cam.pcOrbitFrac = 0.0f;
                 cam.distTarget = 10.0f * eos->dist;
                 if (!camTscb) {
                     camTscb = ccStartThread(ccThCameraExecute, 33, 0x800);
@@ -3381,7 +3417,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
 
                 for (;;) {
-                    if (ccSys->pad[0].push & (camCtrlType ? 2 : 4)) {
+                    if (PC_PadFixedPush(0) & (camCtrlType ? 2 : 4)) {
                         cam.cpCtrl = 7;
                         if (!camTscb) {
                             camTscb = ccStartThread(ccThCameraExecute, 33, 0x800);
@@ -5889,7 +5925,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 while (!cmndTarget->condition.dead) {
                     ccBreathThread(1);
                     if (!ccSkillCheck(plw.pw)) {
-                        if (ccSys->pad[0].push & saveData->assignPADok) {
+                        if (PC_PadFixedPush(0) & saveData->assignPADok) {
                             ccSkillRequest(plw.pw, cmndTarget, 1);
                             SetPlAttack(1, ccMenu);
                         }
@@ -5934,9 +5970,12 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 NameEntry_Control* nameEntry = new NameEntry_Control;
                 int flg = 0;
 
-                while (!flg) {
-                    ccBreathThread(1);
-                    flg = nameEntry->Main();
+                {
+                    PcRenderRateFiberScope pcRenderScope;
+                    while (!flg) {
+                        ccBreathThread(1);
+                        flg = nameEntry->Main();
+                    }
                 }
 
                 ccBreathThread(2);
@@ -6185,25 +6224,28 @@ void ccEvent::DispInfo(char* str0, char* str1, char* str2)
     ccMsg = new ccMessage;
     ccMsg->layer = msgLayer;
     ccMsg->ChangeInfo(str0, str1, str2, 0, -1, -1);
-    for (i = 0; i < 10; i++) {
-        ccBreathThread(1);
-        ccLayer::active = msgLayer;
-        ccMsg->Disp();
-        menuWin->Trans();
-    }
+    {
+        PcRenderRateFiberScope pcRenderScope;
+        for (i = 0; i < 10; i += PC_IsFixedTick()) {
+            ccBreathThread(1);
+            ccLayer::active = msgLayer;
+            ccMsg->Disp();
+            menuWin->Trans();
+        }
 
-    while (!ccMsg->Check(0)) {
-        ccBreathThread(1);
-        ccLayer::active = msgLayer;
-        ccMsg->Disp();
-        menuWin->Trans();
-    }
+        while (!ccMsg->Check(0)) {
+            ccBreathThread(1);
+            ccLayer::active = msgLayer;
+            ccMsg->Disp();
+            menuWin->Trans();
+        }
 
-    for (i = 0; i < 8; i++) {
-        ccBreathThread(1);
-        ccLayer::active = msgLayer;
-        ccMsg->Disp();
-        menuWin->Trans();
+        for (i = 0; i < 8; i += PC_IsFixedTick()) {
+            ccBreathThread(1);
+            ccLayer::active = msgLayer;
+            ccMsg->Disp();
+            menuWin->Trans();
+        }
     }
 
     ccBreathThread(2);
@@ -6601,6 +6643,98 @@ static inline ccEntryObj* CamGetEnemy(int code)
     return ret;
 }
 
+// Camera angles are 1/65536-turn units; the dynamic timestep's sub-unit steps are made in radians.
+static inline float PcUnitsRad(float units)
+{
+    return units * (3.1415927f / 32768.0f);
+}
+
+static inline float PcWrapRad(float r)
+{
+    while (r > 3.1415927f) {
+        r -= 6.2831855f;
+    }
+
+    while (r < -3.1415927f) {
+        r += 6.2831855f;
+    }
+
+    return r;
+}
+
+// The right stick's turn and tilt: whole units as retail, radians under the dynamic timestep (a slight tilt is
+// under one unit per rendered frame).
+static void PcStickCam(ccEvCamCtrl& cam, float dt)
+{
+    if (!PC_DynamicTimestepActive()) {
+        short pow;
+        short r;
+
+        pow = 2.0f * sinf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
+        if (camRevLR) {
+            pow = -pow;
+        }
+
+        cam.rot[1] = DEG2RAD(RAD2DEG(cam.rot[1]) - pow);
+        pow = 2.0f * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
+        if (camRevUD) {
+            pow = -pow;
+        }
+
+        r = RAD2DEG(cam.rot[0]);
+        r -= pow;
+        if (r < 0x7FFF && r > 0x1FFF) {
+            r = 0x1FFF;
+        }
+
+        if (r < 0x380) {
+            r = 0x380;
+        }
+
+        cam.rot[0] = DEG2RAD(r);
+        return;
+    }
+
+    float pow = 2.0f * sinf(ccSys->pad[0].dircR) * ccSys->pad[0].powR * dt;
+
+    if (camRevLR) {
+        pow = -pow;
+    }
+
+    cam.rot[1] = PcWrapRad(cam.rot[1] - PcUnitsRad(pow));
+    pow = 2.0f * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR * dt;
+    if (camRevUD) {
+        pow = -pow;
+    }
+
+    cam.rot[0] -= PcUnitsRad(pow);
+    if (cam.rot[0] > DEG2RAD(0x1FFF)) {
+        cam.rot[0] = DEG2RAD(0x1FFF);
+    }
+
+    if (cam.rot[0] < DEG2RAD(0x380)) {
+        cam.rot[0] = DEG2RAD(0x380);
+    }
+}
+
+// A frame's share of v: 1/rate of it as retail (divided: x * (1 / rate) can differ in the last bit), dt/rate of
+// it under the dynamic timestep.
+static inline void PcCamEase(float* v, float rate, float dt)
+{
+    if (PC_DynamicTimestepActive()) {
+        float step = dt < rate ? (dt / rate) : 1.0f;
+
+        v[0] *= step;
+        v[1] *= step;
+        v[2] *= step;
+    }
+    else {
+        v[0] /= rate;
+        v[1] /= rate;
+        v[2] /= rate;
+    }
+}
+
 void ccEvent::CamCtrl()
 {
     struct S {
@@ -6647,17 +6781,14 @@ void ccEvent::CamCtrl()
         cam.vpTarget[2] += cam.height;
     }
 
-    if (cam.vpRate) {
-        float r;
+    float dt = PC_DtScale();
 
+    if (cam.vpRate) {
         sceVu0SubVector(s->view, cam.vpTarget, cam.vp);
-        r = cam.vpRate;
-        s->view[0] /= r;
-        s->view[1] /= r;
-        s->view[2] /= r;
+        PcCamEase(s->view, cam.vpRate, dt);
         sceVu0AddVector(cam.vp, cam.vp, s->view);
         cam.vp[3] = 1.0f;
-        cam.vpRate -= 1.0f;
+        cam.vpRate -= dt;
         if (cam.vpRate < 0.0f) {
             cam.vpRate = 0.0f;
         }
@@ -6670,7 +6801,14 @@ void ccEvent::CamCtrl()
     cameraSetView(s->view, camID);
     switch (cam.cpCtrl) {
     case 3:
-        cam.rotTarget[1] += RAD2DEG(cam.cpRate);
+        // The orbit turns rotTarget[1], which the command sets to its start angle; the sub-unit turn is carried.
+        if (PC_DynamicTimestepActive()) {
+            cam.rotTarget[1] += (short)PC_StepFrac((float)RAD2DEG(cam.cpRate) * dt, &cam.pcOrbitFrac);
+        }
+        else {
+            cam.rotTarget[1] += RAD2DEG(cam.cpRate);
+        }
+
         cam.rot[0] = DEG2RAD(cam.rotTarget[0]);
         cam.rot[1] = DEG2RAD(cam.rotTarget[1]);
         cam.dist = cam.distTarget;
@@ -6694,11 +6832,7 @@ void ccEvent::CamCtrl()
             }
 
             s->rot[2] = cam.distTarget - cam.dist;
-            float r = cam.cpRate;
-
-            s->rot[0] /= r;
-            s->rot[1] /= r;
-            s->rot[2] /= r;
+            PcCamEase(s->rot, cam.cpRate, dt);
             cam.rot[0] += s->rot[0];
             if (s->rot[0] > 1.5707964f) {
                 s->rot[0] = -(3.1415927f - s->rot[0]);
@@ -6716,7 +6850,7 @@ void ccEvent::CamCtrl()
             }
 
             cam.dist += s->rot[2];
-            cam.cpRate -= 1.0f;
+            cam.cpRate -= dt;
             if (cam.cpRate < 0.0f) {
                 cam.cpRate = 0.0f;
             }
@@ -6755,35 +6889,17 @@ void ccEvent::CamCtrl()
                 pow = -pow;
             }
 
-            cam.rot[1] = DEG2RAD(pow + RAD2DEG(cam.rot[1]));
+            if (PC_DynamicTimestepActive()) {
+                cam.rot[1] = PcWrapRad(cam.rot[1] + PcUnitsRad((float)pow * dt));
+            }
+            else {
+                cam.rot[1] = DEG2RAD(pow + RAD2DEG(cam.rot[1]));
+            }
+
             cam.rot[0] = DEG2RAD(0x5E8);
         }
         else {
-            short pow;
-            short r;
-
-            pow = 2.0f * sinf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
-            if (camRevLR) {
-                pow = -pow;
-            }
-
-            cam.rot[1] = DEG2RAD(RAD2DEG(cam.rot[1]) - pow);
-            pow = 2.0f * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
-            if (camRevUD) {
-                pow = -pow;
-            }
-
-            r = RAD2DEG(cam.rot[0]);
-            r -= pow;
-            if (r < 0x7FFF && r > 0x1FFF) {
-                r = 0x1FFF;
-            }
-
-            if (r < 0x380) {
-                r = 0x380;
-            }
-
-            cam.rot[0] = DEG2RAD(r);
+            PcStickCam(cam, dt);
         }
         break;
     case 6:
@@ -6812,7 +6928,13 @@ void ccEvent::CamCtrl()
                 pow = -pow;
             }
 
-            cam.rot[1] = DEG2RAD(pow + RAD2DEG(cam.rot[1]));
+            if (PC_DynamicTimestepActive()) {
+                cam.rot[1] = PcWrapRad(cam.rot[1] + PcUnitsRad((float)pow * dt));
+            }
+            else {
+                cam.rot[1] = DEG2RAD(pow + RAD2DEG(cam.rot[1]));
+            }
+
             cam.rot[0] = DEG2RAD(0x5E8);
             float powUD = ccSys->pad[0].powR * cosf(ccSys->pad[0].dircR);
             if (fabs(powUD) > 64.0) {
@@ -6823,7 +6945,7 @@ void ccEvent::CamCtrl()
                     powUD += 32.0f;
                 }
 
-                powUD *= 0.4f;
+                powUD *= 0.4f * dt;
                 if (camRevUD) {
                     powUD = -powUD;
                 }
@@ -6832,31 +6954,7 @@ void ccEvent::CamCtrl()
             }
         }
         else {
-            short pow;
-            short r;
-
-            pow = 2.0f * sinf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
-            if (camRevLR) {
-                pow = -pow;
-            }
-
-            cam.rot[1] = DEG2RAD(RAD2DEG(cam.rot[1]) - pow);
-            pow = 2.0f * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
-            if (camRevUD) {
-                pow = -pow;
-            }
-
-            r = RAD2DEG(cam.rot[0]);
-            r -= pow;
-            if (r < 0x7FFF && r > 0x1FFF) {
-                r = 0x1FFF;
-            }
-
-            if (r < 0x380) {
-                r = 0x380;
-            }
-
-            cam.rot[0] = DEG2RAD(r);
+            PcStickCam(cam, dt);
             if (ccSys->pad[0].direct & saveData->assignPADcamIn) {
                 float pow = 30.0f;
 
@@ -6867,7 +6965,7 @@ void ccEvent::CamCtrl()
                     pow += 95.25f;
                 }
 
-                cam.dist -= pow;
+                cam.dist -= pow * dt;
             }
 
             if (ccSys->pad[0].direct & saveData->assignPADcamOut) {
@@ -6880,7 +6978,7 @@ void ccEvent::CamCtrl()
                     pow += 95.25f;
                 }
 
-                cam.dist += pow;
+                cam.dist += pow * dt;
             }
         }
 
@@ -6921,23 +7019,39 @@ void ccEvent::CamCtrl()
             }
         }
 
-        r1 += (short)(dv >> 2);
-        if (abs(tr1 - r1) < 33) {
-            r1 = tr1;
+        float k = PC_DampFactor(0.25f, dt); // 0.25f when the dynamic timestep is off
+
+        if (PC_DynamicTimestepActive()) {
+            cam.rot[1] = PcWrapRad(cam.rot[1] + PcUnitsRad((float)dv * k));
+            if (abs((short)(tr1 - RAD2DEG(cam.rot[1]))) < 33) {
+                cam.rot[1] = DEG2RAD(tr1);
+            }
+
+            cam.rot[0] += PcUnitsRad((float)(0x5E8 - r0) * k);
+            if (abs((short)(0x5E8 - RAD2DEG(cam.rot[0]))) < 0x80) {
+                cam.rot[0] = DEG2RAD(0x5E8);
+            }
+        }
+        else {
+            r1 += (short)(dv >> 2);
+            if (abs(tr1 - r1) < 33) {
+                r1 = tr1;
+            }
+
+            r0 += (short)((0x5E8 - r0) >> 2);
+            if (abs(0x5E8 - r0) < 0x80) {
+                r0 = 0x5E8;
+            }
+
+            cam.rot[0] = DEG2RAD(r0);
+            cam.rot[1] = DEG2RAD(r1);
         }
 
-        r0 += (short)((0x5E8 - r0) >> 2);
-        if (abs(0x5E8 - r0) < 0x80) {
-            r0 = 0x5E8;
-        }
-
-        cam.rot[0] = DEG2RAD(r0);
-        cam.rot[1] = DEG2RAD(r1);
         if (fabs(970.0f - cam.dist) < 4.0) {
             cam.dist = 970.0f;
         }
 
-        cam.dist += 0.25f * (970.0f - cam.dist);
+        cam.dist += k * (970.0f - cam.dist);
         break;
     }
     }
@@ -7005,9 +7119,14 @@ void ccEvent::CamzMovMain(ccEvCamz* lzp)
     float lper;
     float rate;
 
+    float dt = PC_DtScale();
+
     s = (S*)ccSpadAlloc(sizeof(S));
     if (lzp->cnt < lzp->rate) {
-        lzp->cnt += 1.0f;
+        lzp->cnt += dt;
+        if (lzp->cnt > lzp->rate) {
+            lzp->cnt = lzp->rate;
+        }
     }
 
     rate = lzp->rate;
@@ -7017,13 +7136,23 @@ void ccEvent::CamzMovMain(ccEvCamz* lzp)
     case 0:
     case 1:
         sceVu0SubVector(s->pos, lzp->target, lzp->now);
-        s->pos[0] /= rate;
-        s->pos[1] /= rate;
-        s->pos[2] /= rate;
+        if (PC_DynamicTimestepActive()) {
+            float step = (lzp->spdType == 1) ? PC_DampFactor(1.0f / rate, dt) : (dt < rate ? (dt / rate) : 1.0f);
+
+            s->pos[0] *= step;
+            s->pos[1] *= step;
+            s->pos[2] *= step;
+        }
+        else {
+            s->pos[0] /= rate;
+            s->pos[1] /= rate;
+            s->pos[2] /= rate;
+        }
+
         sceVu0AddVector(lzp->now, lzp->now, s->pos);
         lzp->now[3] = 1.0f;
         if (lzp->spdType != 1) {
-            lzp->rate -= 1.0f;
+            lzp->rate -= dt;
             if (lzp->rate < 0.0f) {
                 lzp->rate = 0.0f;
             }
@@ -7106,7 +7235,10 @@ void ccEvent::CamzInpMain(ccEvCamz* lzp)
 
     s = (S*)ccSpadAlloc(sizeof(S));
     if (lzp->cnt < lzp->rate) {
-        lzp->cnt += 1.0f;
+        lzp->cnt += PC_DtScale();
+        if (lzp->cnt > lzp->rate) {
+            lzp->cnt = lzp->rate;
+        }
     }
 
     lper0 = lzp->cnt / lzp->rate;
@@ -7182,6 +7314,7 @@ static void ccThEvHold(ccTscb* tscb)
     int id;
 
     tscb->name = "EVENT HOLD";
+    tscb->mask |= CC_TH_FIXED;
     cate = tscb->GetParamValue(0);
     id = tscb->GetParamValue(1);
     for (;;) {
@@ -7407,42 +7540,45 @@ void ccEventStream(int num, int mf)
         ccMsg->layer = msgLayer;
     }
 
-    for (;;) {
-        if (tsmStrm->param[0] == -1) {
-            if (sm) {
-                ccMsg->Close();
-            }
-
-            goto finished;
-        }
-
-        if (sm) {
-            int msg = ccGetStreamDemoMsg();
-
-            if (msg == -1) {
-                ccMsg->Close();
-            }
-            else if (msg != -2) {
-                ccEvMsgData* smn = &sm[msg];
-
-                if (saveData->strWinMode || (smn->emode & 0x800)) {
-                    m.emode = 512;
-                    m.str[0] = 0;
-                    m.str[1] = ccKanjiStrSeparate(smn->str, 0);
-                    m.str[2] = ccKanjiStrSeparate(smn->str, 1);
-                    m.str[3] = ccKanjiStrSeparate(smn->str, 2);
-                    ccMsg->Change(&m, smn->GetName(), -1, -1);
+    {
+        PcRenderRateFiberScope pcRenderScope;
+        for (;;) {
+            if (tsmStrm->param[0] == -1) {
+                if (sm) {
+                    ccMsg->Close();
                 }
+
+                break;
             }
 
-            ccLayer::active = msgLayer;
-            ccMsg->Disp();
-            menuWin->Trans();
-        }
+            if (sm) {
+                int msg = ccGetStreamDemoMsg();
 
-        ccBreathThread(1);
+                if (msg == -1) {
+                    ccMsg->Close();
+                }
+                else if (msg != -2) {
+                    ccEvMsgData* smn = &sm[msg];
+
+                    if (saveData->strWinMode || (smn->emode & 0x800)) {
+                        m.emode = 512;
+                        m.str[0] = 0;
+                        m.str[1] = ccKanjiStrSeparate(smn->str, 0);
+                        m.str[2] = ccKanjiStrSeparate(smn->str, 1);
+                        m.str[3] = ccKanjiStrSeparate(smn->str, 2);
+                        ccMsg->Change(&m, smn->GetName(), -1, -1);
+                    }
+                }
+
+                ccLayer::active = msgLayer;
+                ccMsg->Disp();
+                menuWin->Trans();
+            }
+
+            ccBreathThread(1);
+        }
     }
-finished:
+
     ccDeleteThread(tsmStrm);
     if (sm) {
         ccBreathThread(3);
@@ -7457,7 +7593,7 @@ finished:
 void ccThEvent(ccTscb* tscb)
 {
     tscb->name = "EVENT";
-    tscb->mask |= 3;
+    tscb->mask |= 3 | CC_TH_FIXED;
     for (;;) {
         ClearOperateState(eventMng);
         ClearAreaCodeSet(eventMng);

@@ -463,8 +463,12 @@ void ccPad::Read()
 
         push = ~direct & p0;
         unpush = direct & ~p0;
+        PC_PadAccumEdge(port, push);
         if (p0 && p0 == direct) {
-            if (repeatCnt < 15) {
+            if (!PC_IsFixedTick()) {
+                repeat = 0;
+            }
+            else if (repeatCnt < 15) {
                 repeatCnt++;
                 repeat = 0;
             }

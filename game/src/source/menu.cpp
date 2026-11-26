@@ -1,6 +1,15 @@
 #include "source/evmng.h"
 #ifdef PC_PORT
 #include "pc_hud.h"
+// waitCount delays count ticks; returns the count before this tick's step.
+static inline int PC_MenuWait(short& wc)
+{
+    int cur = wc;
+    if (PC_IsFixedTick()) {
+        wc++;
+    }
+    return cur;
+}
 #endif
 #include "source/itemlist.h"
 #include "source/shoplist.h"
@@ -1082,10 +1091,13 @@ void ccMenuCtrl::Disp()
     exDefX = 0;
     font = menuFont;
     bc = 0;
+    int fixed = PC_IsFixedTick();
     if (InBattle(game) == 1 && game->inBattleCnt == 0 && menuStatus == 0 && (CheckMenuType() == -1 || CheckMenuType() == 88)) {
-        battleCnt++;
-        if (battleCnt > 48) {
-            battleCnt = 0;
+        if (fixed) {
+            battleCnt++;
+            if (battleCnt > 48) {
+                battleCnt = 0;
+            }
         }
 
         bc = battleCnt;
@@ -1114,6 +1126,7 @@ void ccMenuCtrl::Disp()
         cmndt = cmndTarget;
     }
 
+    if (fixed) {
     switch (menuStatus) {
     case 0:
         alpha = 0;
@@ -1152,6 +1165,25 @@ void ccMenuCtrl::Disp()
         }
         break;
     }
+    }
+
+    // A page turn leaves kanjiAlpha at -24 until the next tick: the lists below read the member, so it is 0 for
+    // this call's drawing and put back after (unless one of them set it).
+    struct PcKanjiAlphaDraw {
+        int& alpha;
+        int saved;
+        bool clamped;
+        PcKanjiAlphaDraw(int& a) : alpha(a), saved(a), clamped(PC_DrawAlpha(a) != a)
+        {
+            alpha = PC_DrawAlpha(a);
+        }
+        ~PcKanjiAlphaDraw()
+        {
+            if (clamped && alpha == 0) {
+                alpha = saved;
+            }
+        }
+    } pcKanjiAlphaDraw(kanjiAlpha);
 
     menuWindow->SetAlpha(alpha);
     menuWindow->SetType(1);
@@ -1276,6 +1308,7 @@ void ccMenuCtrl::Disp()
         }
     }
 
+    if (fixed) {
     switch (bgStatus) {
     case 0:
         bgAlpha = 0;
@@ -1297,6 +1330,7 @@ void ccMenuCtrl::Disp()
             bgStatus = 0;
         }
         break;
+    }
     }
 
     if (bgAlpha) {
@@ -1328,6 +1362,7 @@ void ccMenuCtrl::Disp()
 #endif
     }
 
+    if (fixed) {
     switch (mapStatus) {
     case 0:
         mapAlpha = 0;
@@ -1350,8 +1385,10 @@ void ccMenuCtrl::Disp()
         }
         break;
     }
+    }
 
     worldman->SetMapAlpha(mapAlpha / 128.0f);
+    if (fixed) {
     switch (drainStatus) {
     case 0:
         drainAlpha = 0;
@@ -1373,6 +1410,7 @@ void ccMenuCtrl::Disp()
             drainStatus = 0;
         }
         break;
+    }
     }
 
     if (saveData->eventStatus[40]) {
@@ -1617,11 +1655,13 @@ void ccMenuCtrl::Disp()
                     targetCursol->SetColor(6);
                 }
 
+                if (fixed) {
                 if (plAttack && (n0 & 0xE0) && CheckMenuType() == -1) {
                     cursolAlpha = (cursolAlpha + 2) & 0x1F;
                 }
                 else {
                     cursolAlpha = (cursolAlpha + 1) & 0x1F;
+                }
                 }
 
                 if (cursolTarget != cmndTarget) {
@@ -1629,7 +1669,8 @@ void ccMenuCtrl::Disp()
                     cursolAlpha = 0;
                     cursolInit = 1;
                 }
-                else if (cursolInit && !cursolAlpha) {
+                else if (fixed && cursolInit && !cursolAlpha) {
+                    // The count wraps on ticks.
                     cursolInit = 0;
                 }
 
@@ -1744,15 +1785,19 @@ void ccMenuCtrl::Disp()
                 }
             }
 
-            targetAlpha += 24;
-            if (targetAlpha > 128) {
-                targetAlpha = 128;
+            if (fixed) {
+                targetAlpha += 24;
+                if (targetAlpha > 128) {
+                    targetAlpha = 128;
+                }
             }
         }
         else {
-            targetAlpha -= 28;
-            if (targetAlpha < 0) {
-                targetAlpha = 0;
+            if (fixed) {
+                targetAlpha -= 28;
+                if (targetAlpha < 0) {
+                    targetAlpha = 0;
+                }
             }
 
             cursolTarget = 0;
@@ -1995,6 +2040,7 @@ void ccMenuCtrl::Disp()
         }
     }
 
+    if (fixed) {
     switch (panelStatus) {
     case 0:
         panelAlpha = 0;
@@ -2036,6 +2082,7 @@ void ccMenuCtrl::Disp()
             }
         }
     }
+    }
 
     int a;
 
@@ -2061,16 +2108,18 @@ void ccMenuCtrl::Disp()
                 fcol = 0x80808080;
                 if (cmnd->condition.dead) {
                     n1 = (GetColor(menuFace[i]) >> 8) & 0xFF;
-                    n1 -= 16;
-                    if (n1 < 16) {
-                        n1 = 16;
+                    if (fixed) {
+                        n1 -= 16;
+                        if (n1 < 16) {
+                            n1 = 16;
+                        }
                     }
 
                     fcol = n1 << 8 | 0x80 | n1 << 16;
                 }
                 else if (ccGetNowMaxColor(cmnd->GetHP(), cmnd->GetMaxHP()) == 2) {
                     n1 = ccSys->count % 28;
-                    if (n1 == 0 && !alertSE) {
+                    if (fixed && n1 == 0 && !alertSE) {
                         alertSE = 1;
                         ccSeOn(95);
                     }
@@ -2284,7 +2333,9 @@ void ccMenuCtrl::Disp()
 
     for (i = 0; i < 12; i++) {
         if (protectCnt[i]) {
-            protectCnt[i]--;
+            if (fixed) {
+                protectCnt[i]--;
+            }
             if (!forbid) {
                 if (ccCheckTarget(protectChar[i]) && protectChar[i]->condition.dead == 0) {
                     sceVu0IVECTOR hv;
@@ -2433,7 +2484,7 @@ void ccMenuCtrl::Disp()
         }
 
         if (n1) {
-            if (mailCnt) {
+            if (mailCnt && fixed) {
                 mailCnt--;
                 if (!mailCnt) {
                     ccSeOn(3);
@@ -2510,7 +2561,7 @@ void ccMenuCtrl::Disp()
             interNoiz = 0;
         }
         else if (interNoiz == 3 && !game->area && game->town == 4) {
-            if (!(ccSys->count & 0xF)) {
+            if (fixed && !(ccSys->count & 0xF)) {
                 int r;
 
                 r = NoizRand();
@@ -2518,7 +2569,7 @@ void ccMenuCtrl::Disp()
             }
         }
         else if (pgRideFlag || (!menuStatus && CheckMenuType() == -1 && !forbid && !eventMng->status)) {
-            if (!(ccSys->count & 0x3F) && !(rand() & 3)) {
+            if (fixed && !(ccSys->count & 0x3F) && !(rand() & 3)) {
                 a = rand() % 9 + 4;
                 menuNoiz->SetNoiz(a, a, a);
             }
@@ -4866,6 +4917,11 @@ void ccThMenu(void* data)
             break;
         case 84:
             ccMenu->ItemBoxMenuT();
+            // Retail falls through, running the handler twice a frame. With waits counted in ticks the first run
+            // can change menus: the second must not then run against the new one.
+            if (ccMenu->CheckMenuType() != 84) {
+                break;
+            }
         case 85:
             ccMenu->ItemBoxMenuT();
             break;
@@ -4968,7 +5024,7 @@ void ccMenuCtrl::SystemMenu()
         }
         break;
     case 4:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             menuStatus = 1;
             proccess = 1;
         }
@@ -5967,7 +6023,7 @@ void ccMenuCtrl::ChatMenu1()
         }
         break;
     case 12:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             proccess = 0;
         }
         break;
@@ -6102,7 +6158,7 @@ void ccMenuCtrl::ChatMenu2()
         }
         break;
     case 12:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             BackMenu();
         }
         break;
@@ -6473,7 +6529,7 @@ void ccMenuCtrl::SkillMenu()
         }
         break;
     case 4:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             if (ml->page == 5) {
                 drainStatus = 1;
             }
@@ -6799,7 +6855,7 @@ void ccMenuCtrl::ItemMenu()
         }
         break;
     case 4:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             menuStatus = 1;
             exceptionDisp = 1;
             proccess = 1;
@@ -7375,7 +7431,7 @@ void ccMenuCtrl::ImportantItemMenu()
         }
         break;
     case 22:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             menuStatus = 1;
             proccess = 0;
         }
@@ -7403,7 +7459,7 @@ void ccMenuCtrl::ImportantItemMenu()
         }
         break;
     case 12:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             menuStatus = 1;
             exceptionDisp = 1;
             proccess = 1;
@@ -8131,7 +8187,7 @@ void ccMenuCtrl::TargetMenu()
                 }
 
                 ccChangeCmndTarget(0);
-                for (i = 0; i < 6; i++) {
+                for (i = 0; i < 6; i += PC_IsFixedTick()) {
                     Disp();
                     ccBreathThread(1);
                 }
@@ -8176,7 +8232,7 @@ void ccMenuCtrl::TargetMenu()
                 }
 
                 ccChangeCmndTarget(0);
-                for (i = 0; i < 6; i++) {
+                for (i = 0; i < 6; i += PC_IsFixedTick()) {
                     Disp();
                     ccBreathThread(1);
                 }
@@ -8229,14 +8285,15 @@ void ccMenuCtrl::DataDrainMenu()
         fn = menuFade->EntryFade(25, 0, 0x80000000, 0.0f, 0.0f, 512.0f, 448.0f);
         waitCount = 0;
         do {
-            if (waitCount % 6 == 0) {
+            // In ticks: steps 2 and 11 count on from here, and step 11 levels down at exactly 30.
+            if (PC_IsFixedTick() && waitCount % 6 == 0) {
                 r = rand() % 3 + 3;
                 menuNoiz->SetNoizRn(r);
                 menuNoiz->SetNoizBs(r);
             }
 
             menuNoiz->SetNoizBr(10);
-            waitCount++;
+            waitCount += PC_IsFixedTick();
             Disp();
             ccBreathThread(1);
         } while (menuFade->CheckFade(fn));
@@ -8502,6 +8559,10 @@ void ccMenuCtrl::DataDrainMenu()
         }
         break;
     case 2:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         if (waitCount > 45) {
             menuNoiz->SetNoiz(0, 0, 0);
@@ -8975,6 +9036,10 @@ void ccMenuCtrl::DataDrainMenu()
         proccess++;
         break;
     case 11:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         if (waitCount++ > 60) {
             char str[145];
 
@@ -11314,7 +11379,7 @@ void ccMenuCtrl::PartyInMenu()
         }
         break;
     case 21:
-        if (waitCount++ > 40) {
+        if (PC_MenuWait(waitCount) > 40) {
             if (ccSpcManager.registryNum < 5) {
                 ChangeInfo3(ccKanjiStrSeparate(partyMenuWarn[4], 0), ccKanjiStrSeparate(partyMenuWarn[4], 1), ccKanjiStrSeparate(partyMenuWarn[4], 2));
             }
@@ -11360,7 +11425,7 @@ void ccMenuCtrl::PartyInMenu()
                 proccess++;
             }
 
-            if (waitCount < 40) {
+            if (waitCount < 40 && PC_IsFixedTick()) {
                 waitCount++;
             }
         }
@@ -11370,6 +11435,10 @@ void ccMenuCtrl::PartyInMenu()
         }
         break;
     case 32:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         if (waitCount == 40) {
             ccMsg->Close();
         }
@@ -12333,8 +12402,10 @@ void ccMenuCtrl::ScreenMenu()
         proccess++;
         break;
     case 1:
-        waitCount++;
-        waitCount %= 30;
+        if (PC_IsFixedTick()) {
+            waitCount++;
+            waitCount %= 30;
+        }
         SelectXY(0, 96, 0, 32, 3, 3, 1);
         ccSys->SetDisplayOffset(ml->sx - 48, ml->sy - 16);
         SaveScreenOffset(saveData, ml->sx - 48, ml->sy - 16);
@@ -13525,7 +13596,7 @@ void ccMenuCtrl::GetItemMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 5) {
+        if (PC_MenuWait(waitCount) > 5) {
             proccess++;
         }
         break;
@@ -13563,7 +13634,7 @@ void ccMenuCtrl::GetItemMenu()
         break;
     case 4:
         if (ml->prev == 67) {
-            if (waitCount++ > 6) {
+            if (PC_MenuWait(waitCount) > 6) {
                 BackMenu();
             }
         }
@@ -13594,7 +13665,7 @@ void ccMenuCtrl::GetItemMenu()
         proccess++;
         break;
     case 11:
-        if (waitCount++ > 5) {
+        if (PC_MenuWait(waitCount) > 5) {
             proccess++;
         }
         break;
@@ -13610,7 +13681,7 @@ void ccMenuCtrl::GetItemMenu()
         }
         break;
     case 13:
-        if (waitCount++ > 5) {
+        if (PC_MenuWait(waitCount) > 5) {
             proccess++;
         }
         break;
@@ -13623,7 +13694,7 @@ void ccMenuCtrl::GetItemMenu()
         break;
     case 15:
         if (ml->prev == 67) {
-            if (waitCount++ > 6) {
+            if (PC_MenuWait(waitCount) > 6) {
                 BackMenu();
             }
         }
@@ -13674,7 +13745,7 @@ void ccMenuCtrl::GetItemMenu()
         proccess++;
         break;
     case 23:
-        if (waitCount++ > 5) {
+        if (PC_MenuWait(waitCount) > 5) {
             proccess++;
         }
         break;
@@ -13687,7 +13758,7 @@ void ccMenuCtrl::GetItemMenu()
         break;
     case 25:
         if (ml->prev == 67) {
-            if (waitCount++ > 6) {
+            if (PC_MenuWait(waitCount) > 6) {
                 BackMenu();
             }
         }
@@ -13896,7 +13967,7 @@ void ccMenuCtrl::ReplaceItemMenu()
         }
         break;
     case 5:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             proccess++;
         }
         break;
@@ -13908,7 +13979,7 @@ void ccMenuCtrl::ReplaceItemMenu()
         }
         break;
     case 7:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             if (mlPrev->prev == 67) {
                 ChangeMenu(67);
             }
@@ -13994,7 +14065,7 @@ void ccMenuCtrl::ReplaceItemMenu()
         }
         break;
     case 13:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             proccess++;
         }
         break;
@@ -14006,7 +14077,7 @@ void ccMenuCtrl::ReplaceItemMenu()
         }
         break;
     case 15:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             if (mlPrev->prev == 67) {
                 ChangeMenu(67);
             }
@@ -14158,7 +14229,7 @@ void ccMenuCtrl::ItemBoxMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -14206,7 +14277,7 @@ void ccMenuCtrl::TrapBoxMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -14246,7 +14317,7 @@ void ccMenuCtrl::TrapBoxMenu()
         }
         break;
     case 3:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             proccess++;
         }
         break;
@@ -14258,7 +14329,7 @@ void ccMenuCtrl::TrapBoxMenu()
         }
         break;
     case 5:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             proccess++;
         }
         break;
@@ -14290,7 +14361,7 @@ void ccMenuCtrl::SymbolMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 mode = 0;
                 bgStatus = 1;
@@ -14311,7 +14382,7 @@ void ccMenuCtrl::SymbolMenu()
         proccess++;
         break;
     case 3:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess++;
         }
         break;
@@ -14345,7 +14416,7 @@ void ccMenuCtrl::VirusMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -14378,7 +14449,7 @@ void ccMenuCtrl::ItemObjMenu()
         waitCount = 0;
         break;
     case 1:
-        if (waitCount++ > 2) {
+        if (PC_MenuWait(waitCount) > 2) {
             itemNum = -1;
             trapNum = -1;
             if (cmndTarget) {
@@ -14392,7 +14463,9 @@ void ccMenuCtrl::ItemObjMenu()
         }
         break;
     case 2:
-        waitCount++;
+        if (PC_IsFixedTick()) {
+            waitCount++;
+        }
         if (waitCount >= 12) {
             plw.pw->AttackCancel();
             proccess++;
@@ -14415,7 +14488,7 @@ void ccMenuCtrl::ItemObjMenu()
         }
         break;
     case 4:
-        if (waitCount++ > 15) {
+        if (PC_MenuWait(waitCount) > 15) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -14442,7 +14515,7 @@ void ccMenuCtrl::TrapObjMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 2) {
+        if (PC_MenuWait(waitCount) > 2) {
             itemNum = -1;
             trapNum = -1;
             if (cmndTarget) {
@@ -14457,7 +14530,9 @@ void ccMenuCtrl::TrapObjMenu()
         }
         break;
     case 2:
-        waitCount++;
+        if (PC_IsFixedTick()) {
+            waitCount++;
+        }
         if (waitCount >= 12) {
             plw.pw->AttackCancel();
             proccess++;
@@ -14473,7 +14548,7 @@ void ccMenuCtrl::TrapObjMenu()
         proccess++;
         break;
     case 4:
-        if (waitCount++ > 25) {
+        if (PC_MenuWait(waitCount) > 25) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -14513,7 +14588,7 @@ void ccMenuCtrl::TrapObjMenu()
         }
         break;
     case 6:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess++;
         }
         break;
@@ -14551,7 +14626,7 @@ void ccMenuCtrl::ItemIdolMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -14604,7 +14679,7 @@ void ccMenuCtrl::TimeIdolMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 mode = 0;
                 ccSleepAllThread();
@@ -14901,7 +14976,7 @@ void ccMenuCtrl::FountainMenu3()
         if (waitCount == 60) {
             ccMsg->Close();
         }
-        else {
+        else if (PC_IsFixedTick()) {
             waitCount++;
         }
 
@@ -14944,7 +15019,7 @@ void ccMenuCtrl::FountainMenu3()
         }
         break;
     case 5:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             ml->disp = 4;
             exceptionDisp = 1;
             menuStatus = 1;
@@ -15024,7 +15099,7 @@ void ccMenuCtrl::FountainMenu3()
         break;
     }
     case 8:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             menuStatus = 1;
             exceptionDisp = 1;
             ChangeInfo3(ccKanjiStrSeparate(fountainMenuHelp[talkNum + 6], 0), ccKanjiStrSeparate(fountainMenuHelp[talkNum + 6], 1), 0, -20, talkNum + 6);
@@ -15061,7 +15136,7 @@ void ccMenuCtrl::FountainMenu3()
                 proccess++;
             }
         }
-        else {
+        else if (PC_IsFixedTick()) {
             waitCount++;
         }
         break;
@@ -15108,7 +15183,7 @@ void ccMenuCtrl::FountainMenu3()
         break;
     }
     case 15:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -15235,7 +15310,7 @@ void ccMenuCtrl::FountainMenu3()
         }
         break;
     case 17:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             ChangeMenu(67);
         }
         break;
@@ -15355,7 +15430,7 @@ void ccMenuCtrl::FoodMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -15937,6 +16012,10 @@ void ccMenuCtrl::BreedingMenu()
         case 1:
             break;
         case 2:
+            if (!PC_IsFixedTick()) {
+                break;
+            }
+
             if (waitCount == 0) {
                 OpenEvMsg(&pgEvoMsg[0], 0, -1, -1);
             }
@@ -15998,7 +16077,7 @@ void ccMenuCtrl::BreedingMenu()
         }
         break;
     case 14:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             strcpy(str, ccKanjiStrSeparate(getItemMenuStr, 0));
             strcat(str, "#G");
             strcat(str, ccGetItemName(15, 49));
@@ -16576,7 +16655,7 @@ void ccMenuCtrl::TradeMenu()
         proccess++;
         break;
     case 2:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             ml->my = tsn;
             if (tsn < 8) {
                 ml->y = tsn;
@@ -16811,7 +16890,7 @@ void ccMenuCtrl::TradeSubMenu()
         proccess++;
         break;
     case 2:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             ml->my = isn;
             if (isn < 8) {
                 ml->y = isn;
@@ -17223,7 +17302,7 @@ void ccMenuCtrl::TradeSubMenu()
         }
         break;
     case 8:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             proccess = 10;
         }
         break;
@@ -17265,7 +17344,7 @@ void ccMenuCtrl::TradeSubMenu()
         }
         break;
     case 12:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             proccess = 10;
         }
         break;
@@ -17319,7 +17398,7 @@ void ccMenuCtrl::TradeSubMenu()
         }
         break;
     case 17:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             proccess = 15;
         }
         break;
@@ -18288,7 +18367,7 @@ void ccMenuCtrl::PresentMenu()
         }
         break;
     case 8:
-        if (waitCount++ > 8) {
+        if (PC_MenuWait(waitCount) > 8) {
             char str[64];
 
             strcpy(str, cmndTargetPrev->base->name);
@@ -18339,7 +18418,7 @@ void ccMenuCtrl::PresentMenu()
         proccess++;
         break;
     case 21:
-        if (waitCount++ > 15) {
+        if (PC_MenuWait(waitCount) > 15) {
             proccess++;
         }
         break;
@@ -18963,7 +19042,7 @@ void ccMenuCtrl::BuyMenu()
         }
         break;
     case 12:
-        if (waitCount++ > 7) {
+        if (PC_MenuWait(waitCount) > 7) {
             proccess = 0;
         }
         break;
@@ -19307,7 +19386,9 @@ void ccMenuCtrl::RecordMenu()
     }
 
     if (waitCount > 0) {
-        waitCount--;
+        if (PC_IsFixedTick()) {
+            waitCount--;
+        }
     }
     else {
         waitCount = 0;
@@ -19873,7 +19954,7 @@ void ccMenuCtrl::ItemDepositMenu()
         }
         break;
     case 12:
-        if (waitCount++ > 7) {
+        if (PC_MenuWait(waitCount) > 7) {
             proccess = 0;
         }
         break;
@@ -20199,7 +20280,7 @@ void ccMenuCtrl::ItemDrawMenu()
         }
         break;
     case 12:
-        if (waitCount++ > 7) {
+        if (PC_MenuWait(waitCount) > 7) {
             proccess = 0;
         }
         break;
@@ -20680,6 +20761,10 @@ void ccMenuCtrl::GtRandomMenu()
         proccess++;
         break;
     case 5:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         for (i = 0; i < 3; i++) {
             if (waitCount == i * 30 + 5) {
@@ -21128,6 +21213,10 @@ void ccMenuCtrl::GtNewMenu()
         proccess++;
         break;
     case 10:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         for (i = 0; i < 3; i++) {
             if (waitCount == i * 30 + 5) {
@@ -21909,6 +21998,10 @@ void ccMenuCtrl::GtListMenu()
         proccess++;
         break;
     case 7:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         for (i = 0; i < 3; i++) {
             if (waitCount == i * 30 + 5) {
@@ -22186,6 +22279,10 @@ void ccMenuCtrl::GtRecordMenu()
         proccess++;
         break;
     case 7:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         for (i = 0; i < 3; i++) {
             if (waitCount == i * 30 + 5) {
@@ -22455,6 +22552,10 @@ void ccMenuCtrl::GtTownMenu()
         }
         break;
     case 10:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         for (i = 0; i < 3; i++) {
             if (waitCount == i * 30 + 5) {
@@ -22709,6 +22810,7 @@ void ccHackMenu::Draw()
         compAnm->Draw();
     }
 
+    if (PC_IsFixedTick()) {
     switch (fontStatus) {
     case 0:
         fontAlpha = 0;
@@ -22730,6 +22832,7 @@ void ccHackMenu::Draw()
             fontStatus = 0;
         }
         break;
+    }
     }
 
     if (fontAlpha) {
@@ -22901,11 +23004,13 @@ int ccHackMenu::Select()
             }
         }
     }
-    else if (selectCnt > 0) {
-        selectCnt--;
-    }
-    else {
-        selectCnt++;
+    else if (PC_IsFixedTick()) {
+        if (selectCnt > 0) {
+            selectCnt--;
+        }
+        else {
+            selectCnt++;
+        }
     }
 
     return ret;
@@ -22932,7 +23037,7 @@ void ccMenuCtrl::GtHackMenu()
         ccSndGateHack(0);
         break;
     case 1:
-        waitCount++;
+        waitCount += PC_FixedTicks();
         if (waitCount < 25) {
             DispInfo2(ccKanjiStrSeparate(gtHackInfo, 0), ccKanjiStrSeparate(gtHackInfo, 1));
         }
@@ -22956,13 +23061,15 @@ void ccMenuCtrl::GtHackMenu()
         fade = -1;
         waitCount = 0;
         for (;;) {
-            if (waitCount > 25 && waitCount < 60 && waitCount % 6 == 0) {
+            int tick = PC_IsFixedTick();
+
+            if (tick && waitCount > 25 && waitCount < 60 && waitCount % 6 == 0) {
                 int r = rand() % 4 + 3;
 
                 menuNoiz->SetNoiz(r, r, r);
             }
 
-            if (waitCount == 45) {
+            if (tick && waitCount == 45) {
 #pragma stale_hascall(0, 0, 0, 0, 0, 0, 1)
                 fade = menuFade->EntryFade(20, 0, 0x80000000, 0.0f, 0.0f, 512.0f, 448.0f);
             }
@@ -22971,7 +23078,11 @@ void ccMenuCtrl::GtHackMenu()
                 break;
             }
 
-            waitCount++;
+            if (tick) {
+                // After the end test, as retail.
+                waitCount++;
+            }
+
             Disp();
             ccBreathThread(1);
         }
@@ -23001,7 +23112,7 @@ void ccMenuCtrl::GtHackMenu()
         menuFade->EntryFlash(10, 0x50E0C000, 0.0f, 0.0f, 512.0f, 448.0f);
         ccs = ccStream::GetCCSAdrs("xdhhack");
         hm = new ccHackMenu(ccs);
-        for (i = 0; i < 55; i++) {
+        for (i = 0; i < 55; i += PC_IsFixedTick()) {
             hm->Draw();
             Disp();
             ccBreathThread(1);
@@ -23009,7 +23120,7 @@ void ccMenuCtrl::GtHackMenu()
 
         menuFade->EntryFlash(10, 0x50E0C000, 0.0f, 0.0f, 512.0f, 448.0f);
         hm->crystal = 1;
-        for (i = 0; i < 60; i++) {
+        for (i = 0; i < 60; i += PC_IsFixedTick()) {
             hm->Draw();
             Disp();
             ccBreathThread(1);
@@ -23033,7 +23144,7 @@ void ccMenuCtrl::GtHackMenu()
 
         if (d != saveData->assignPADcancel) {
             hm->complete = 1;
-            for (i = 0; i < 90; i++) {
+            for (i = 0; i < 90; i += PC_IsFixedTick()) {
                 hm->Draw();
                 Disp();
                 ccBreathThread(1);
@@ -23068,7 +23179,9 @@ void ccMenuCtrl::GtHackMenu()
             ccWakeAllThread();
             waitCount = 0;
             for (;;) {
-                if (waitCount % 6 == 0) {
+                int tick = PC_IsFixedTick();
+
+                if (tick && waitCount % 6 == 0) {
                     int r = rand() % 4 + 3;
 
                     menuNoiz->SetNoiz(r, r, r);
@@ -23078,7 +23191,11 @@ void ccMenuCtrl::GtHackMenu()
                     break;
                 }
 
-                waitCount++;
+                if (tick) {
+                    // After the end test, as retail.
+                    waitCount++;
+                }
+
                 Disp();
                 ccBreathThread(1);
             }
@@ -23273,7 +23390,7 @@ void ccMenuCtrl::PartyMenuT()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess++;
         }
         break;
@@ -23408,7 +23525,7 @@ void ccMenuCtrl::PartyInMenuT()
                 proccess++;
             }
 
-            if (waitCount < 30) {
+            if (waitCount < 30 && PC_IsFixedTick()) {
                 waitCount++;
             }
         }
@@ -23418,6 +23535,10 @@ void ccMenuCtrl::PartyInMenuT()
         }
         break;
     case 12:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         if (waitCount == 30) {
             ccMsg->Close();
         }
@@ -23443,21 +23564,21 @@ void ccMenuCtrl::PartyInMenuT()
         }
         break;
     case 14:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             waitCount = 0;
             panelStatus = 1;
             proccess++;
         }
         break;
     case 15:
-        if (waitCount++ > 60) {
+        if (PC_MenuWait(waitCount) > 60) {
             waitCount = 0;
             panelStatus = 3;
             proccess++;
         }
         break;
     case 16:
-        if (waitCount++ > 6) {
+        if (PC_MenuWait(waitCount) > 6) {
             CloseMenu();
         }
         break;
@@ -23809,7 +23930,7 @@ void ccMenuCtrl::GtNewMenuT()
         proccess++;
         break;
     case 11:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess++;
         }
         break;
@@ -23839,6 +23960,10 @@ void ccMenuCtrl::GtNewMenuT()
         proccess++;
         break;
     case 14:
+        if (!PC_IsFixedTick()) {
+            break;
+        }
+
         waitCount++;
         for (i = 0; i < 3; i++) {
             if (waitCount == i * 30 + 5) {
@@ -23942,7 +24067,7 @@ void ccMenuCtrl::SkillMenuT()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess++;
         }
         break;
@@ -24016,7 +24141,7 @@ void ccMenuCtrl::TargetMenuT()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess++;
         }
         break;
@@ -24089,7 +24214,7 @@ void ccMenuCtrl::ChatMenuT()
         }
         break;
     case 2:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             proccess = 20;
         }
         break;
@@ -24146,7 +24271,7 @@ void ccMenuCtrl::ChatMenuT()
                     StillOff();
                 }
 
-                for (i = 0; i < 4; i++) {
+                for (i = 0; i < 4; i += PC_IsFixedTick()) {
                     Disp();
                     ccBreathThread(1);
                 }
@@ -24161,7 +24286,7 @@ void ccMenuCtrl::ChatMenuT()
         }
         break;
     case 21:
-        if (waitCount++ > 10) {
+        if (PC_MenuWait(waitCount) > 10) {
             cmnd = ccPartyManager.GetMemberChar(1);
             ((ccSpcChar*)cmnd)->ManualModeAI(1);
             ((ccSpcChar*)cmnd)->ai->SetRemoteCmd(0);
@@ -24198,7 +24323,7 @@ void ccMenuCtrl::ItemBoxMenuT()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 8 && (ccSys->pad[0].push & saveData->assignPADaction)) {
+        if (PC_MenuWait(waitCount) > 8 && (ccSys->pad[0].push & saveData->assignPADaction)) {
             ccSeOn(16);
             ccEvVoiceStop();
             ccMsg->Close();
@@ -24217,7 +24342,7 @@ void ccMenuCtrl::ItemBoxMenuT()
         }
         break;
     case 2:
-        if (waitCount++ > 20) {
+        if (PC_MenuWait(waitCount) > 20) {
             if (!still) {
                 bgStatus = 1;
                 mode = 0;
@@ -24253,7 +24378,7 @@ void ccMenuCtrl::TransFieldMenu()
         proccess++;
         break;
     case 1:
-        if (waitCount++ > 120) {
+        if (PC_MenuWait(waitCount) > 120) {
             waitCount = 120;
             if (!checkPartyAnnihilation() && !compulsionGameOver) {
                 CloseMenu();

@@ -273,6 +273,9 @@ void* ccAnmCtrlColor_SetCtrl(ccStreamReader* readPtr, unsigned char*& dataPtr, u
 unsigned int ccAnmCtrlFloat_GetSize(unsigned int flag);
 void ccAnmCtrlFloat_Init(char*& work, void* ctrl, unsigned int flag);
 void ccAnmCtrlFloat_Set(float& val, char*& work, unsigned int time, unsigned int flag, float defval);
+#ifdef PC_PORT
+void ccAnmCtrlFloatUV_Set(float& val, char*& work, unsigned int time, unsigned int flag, float defval);
+#endif
 void* ccAnmCtrlFloat_SetCtrl(ccStreamReader* readPtr, unsigned char*& dataPtr, unsigned int flag, unsigned int frameMax);
 unsigned int ccAnmCtrlFVec3_GetSize(unsigned int flag);
 void ccAnmCtrlFVec3_Init(char*& work, void* ctrl, unsigned int flag);
