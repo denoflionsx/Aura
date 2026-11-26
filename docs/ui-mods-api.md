@@ -452,7 +452,7 @@ snapshots while some UI mod draws.
 | `game.party` | The party members present, Kite first (up to 3). |
 | `game.target` | The character Kite targets (as the game's command target has it), or nil. |
 | `game.enemies` | The enemies the game has near Kite. |
-| `game.items` | Kite's items: each `{ name, category, id, count, usable }` (`usable`: the item menu would let him use it now). |
+| `game.items` | Kite's items: each `{ name, category, id, count, usable }` (`usable`: the item menu would let him use it now, as it greys them: the Fortune Wire with a treasure in reach and on screen, the Sprite Ocarina in a dungeon out of battle). |
 | `game.shop` | While a shop is open: `{ kind ("items", "equipment", "magic"), items = { game.item_info tables } }` (the price is what it asks; it pays `sell_price`). Shops don't run out. The game names no shop. |
 | `game.map` | The minimap the game draws now (nil without one: a battle, a scene without a map): `{ kind ("town", "field", "dungeon"), kite = { u, v, facing }, icons, explored }`, in the minimap picture's coordinates (`u`, `v`: 0–1 across `ui.map_image`'s picture; outside 0–1 when off it). `facing` is the arrow's rotation (radians, as the game turns it). `icons`: what the game marks on it, each `{ kind, u, v }`: `"portal"` (with `used`: its symbol fading, opened), `"object"` (a dungeon's marked object, with `name`, the game's), `"up"` and `"down"` (a floor's ways up and down), `"place"` (a town's marked place, the point of its bubble, by `index`), `"dungeon"` (a field's dungeon entrance); those the game keeps a world position for have `pos = { x, y }`. Only what the game's map shows: unexplored rooms' objects aren't there. `explored` (dungeons): the centres of the rooms the map shows, `{ { x, y }, ... }` in world units. |
 | `game.map_to_picture(x, y)` → `u, v` | Where a point of the world (`character.pos`'s x and y) is on the minimap's picture, as the game places things on its map (the map moves with Kite). nil without a map. |
@@ -509,7 +509,7 @@ purpose in the game).
 | `amount` | What the number shows (0 for a miss). |
 | `miss` | The number was MISS. |
 | `heal`, `sp` | A heal (HP or SP), an SP number. |
-| `skill`, `skill_id` | The skill's name and id, or nil for a normal attack. |
+| `skill`, `skill_id` | The skill's name and id, or nil for a normal attack. Heals name theirs too (a healing skill, or an item that works as one); a heal over time or a drain has none. |
 | `crit` | A critical hit. |
 
 In an online session it covers the numbers your own game shows. There's no `ev.mods` (who
@@ -538,7 +538,7 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 
 | Call | The game's menu |
 |---|---|
-| `menu.act("use_item", item [, target])` | Items: use. An item used on someone (a heal, a scroll) goes to `target` (a character's `key`: a party member or an enemy the target menu would list); without one, Kite. The menu closes, as it does. |
+| `menu.act("use_item", item [, target])` | Items: use. An item used on someone (a heal, a scroll) goes to `target` (a character's `key`: a party member or an enemy the target menu would list); without one, Kite. Tools: the Fortune Wire goes on the nearest treasure in reach (a Risky Treasure's trap; `target` picks another of the ones the target menu would list), the Sprite Ocarina is used without the menu's question (ask your own). The menu closes, as it does. |
 | `menu.act("use_skill", skill_id [, target])` | Skills: Kite's skill on `target` (default Kite), as the skill menu and its target list allow; the menu closes. Only Kite's skills: the game's menu uses no one else's. Data Drain has its own scene and isn't available. |
 | `menu.act("equip", character, item)` | Equipment: `character` (a party member's `key`) wears `item` from their own items; the old piece goes back to their items. The class and level rules are the menu's. |
 | `menu.act("discard", item [, count])` | Discard: `count` (default 1) of a Kite's item. |
@@ -569,8 +569,9 @@ open"`, `"none left"`, `"not that many"`, `"can't use"`, `"no such skill"`, `"no
 `"busy"`. The game runs a queued action at the
 start of its next menu pass and checks everything again. Its result comes to the mod that asked as
 `on("menu_act", function(ev) ... end)`, `ev = { action, ok, reason }`, with the game's reasons too
-(`"can't equip"`, `"already equipped"`, `"no target"`, `"not in town"`, `"not enough SP"`, `"menu not
-open"` when it closed since). The snapshot after it shows the change.
+(`"can't equip"`, `"already equipped"`, `"no target"`, `"not in town"`, `"not enough SP"`, `"no treasure
+near"` and `"only in a dungeon"`, `"not in battle"`, `"not now"` for the tools, `"menu not open"` when it closed
+since). Tools are always passed to the game, so their reason is the game's. The snapshot after it shows the change.
 
 Online, these are the player's own menu actions, as with the menus by hand: items and gold are
 Kite's own game's, and an equipment change is sent the way the equipment menu's is. Another

@@ -175,13 +175,57 @@ void fill_gate(imoq_ui_state* s)
     }
 }
 
+} // namespace
+
+// The Fortune Wire's targets (tool 13:0), nearest first, as the item menu lists them (menu.cpp:
+// the sorted command list, within 7000, a treasure's type, on the screen): how many.
+int PC_UiToolTargets(ccChar** out, int max)
+{
+    int n = 0;
+    for (ccChar* c = cmndSortRoot; c && n < max; c = c->GetCmndSort()) {
+        if (c->base && c->cmndDist <= 7000.0f && (c->base->type & 0x28000)) {
+            sceVu0FVECTOR pos;
+            sceVu0CopyVector(pos, c->pos);
+            if (ccCheckCameraDeg(pos, 0x1400)) {
+                out[n++] = c;
+            }
+        }
+    }
+    return n;
+}
+
+// Why the Sprite Ocarina (tool 13:1) can't be used now, as the item menu greys it, or null.
+const char* PC_UiOcarinaRefusal()
+{
+    if (!game || game->area != 2 || !worldman || worldman->GetDungeonType() == 8 || worldman->GetDungeonType() == 9) {
+        return "only in a dungeon";
+    }
+    if (game->inBattle) {
+        return "not in battle";
+    }
+    if (!eventMng || !eventMng->CheckOperate(14, 1)) {
+        return "not now";
+    }
+    return 0;
+}
+
+namespace {
+
 // Whether the item menu would let Kite use this item now (menu.cpp ItemMenu's greying:
-// ccCheckItemUseful, not in a town but for books, and a target for the ones that need one).
+// ccCheckItemUseful, not in a town but for books, and a target for the ones that need one: the
+// Fortune Wire a treasure in reach, the Sprite Ocarina a dungeon).
 bool item_usable(int ca, int id)
 {
     int u = ccCheckItemUseful(ca, id);
     if (!u || (!game->area && ca != 12)) {
         return false;
+    }
+    if (ca == 13 && id == 0) {
+        ccChar* t[1];
+        return PC_UiToolTargets(t, 1) > 0;
+    }
+    if (ca == 13 && id == 1) {
+        return PC_UiOcarinaRefusal() == 0;
     }
     if (u == 1 && !(ca == 10 && id >= 18)) {
         ccItemParam* ip = ccGetItemParam((ca << 16) | (id & 0xFFFF));
@@ -318,6 +362,31 @@ void PC_UiCritical(ccChar* t)
     g_crit = t;
 }
 
+// skill.cpp: a healing skill (or an item that works as one) is about to heal target. Its affect
+// carries only the amount (EntryAffect(creator, 7, recovery, 0, 0)), so the skill is kept here
+// until the heal's number shows (PC_UiDamage), and named there.
+namespace {
+struct HealSkill {
+    ccChar* who;
+    short skill;
+};
+HealSkill g_heal_skill[8];
+int g_heal_next;
+} // namespace
+
+void PC_UiHealSkill(ccChar* target, int skill)
+{
+    for (HealSkill& h : g_heal_skill) {
+        if (h.who == target) {
+            h.skill = (short)skill;
+            return;
+        }
+    }
+    g_heal_skill[g_heal_next].who = target;
+    g_heal_skill[g_heal_next].skill = (short)skill;
+    g_heal_next = (g_heal_next + 1) % 8;
+}
+
 void PC_UiDamage(int col, int num, ccChar* ch)
 {
     if (!ch) {
@@ -335,6 +404,15 @@ void PC_UiDamage(int col, int num, ccChar* ch)
         d.source_id = char_id(by);
     }
     int sid = ch->GetAffectParam(1);
+    if (col == 20) { // a heal: its affect has no skill (PC_UiHealSkill)
+        sid = 0;
+        for (HealSkill& h : g_heal_skill) {
+            if (h.who == ch) {
+                sid = h.skill;
+                h.who = 0;
+            }
+        }
+    }
     d.skill = (short)(sid > 1 && sid < 304 ? sid : 0);
     if (d.skill) {
         char nm[40];

@@ -31,6 +31,10 @@
 #include "source/menuwin.h"
 #include "source/personal.h"
 
+#ifdef PC_PORT
+void PC_UiHealSkill(ccChar* target, int skill); // port/game/ui_state.cpp: on("damage") names a heal's skill
+#endif
+
 int SkillEntryNum;
 ccSkill* nowSkillPtr;
 ccSkill* SkillEntryTop;
@@ -1319,6 +1323,9 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
                         break;
                     }
 
+#ifdef PC_PORT
+                    PC_UiHealSkill(cmnd, id);
+#endif
                     cmnd->EntryAffect(creator, 7, recovery, 0, 0);
                     effHealSkill(cmnd, id);
                     result++;
@@ -1347,6 +1354,9 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
             break;
         }
 
+#ifdef PC_PORT
+        PC_UiHealSkill(target, id);
+#endif
         target->EntryAffect(creator, 7, recovery, 0, 0);
         effHealSkill(target, id);
         result = 1;
@@ -1428,6 +1438,9 @@ int ccSkillRecovery(ccChar* creator, float* tPos, int id, int param)
                         break;
                     }
 
+#ifdef PC_PORT
+                    PC_UiHealSkill(cmnd, id);
+#endif
                     cmnd->EntryAffect(creator, 7, recovery, 0, 0);
                     effHealSkill(cmnd, id);
                     result++;

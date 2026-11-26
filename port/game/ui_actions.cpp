@@ -40,6 +40,9 @@ int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 #define IMOQ_UI_NET_MEMBERS 1
 #endif
 
+int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
+const char* PC_UiOcarinaRefusal(); // ui_state.cpp
+
 namespace {
 
 bool personal_open(int t)
@@ -175,10 +178,35 @@ void use_item(imoq_ui_action* a)
         return;
     }
     int code = (ca << 16) | (id & 0xFFFF);
-    if (useful == 2) {
-        if (ca == 13 && id == 1) { // (Sprite Ocarina: its own question first)
-            fail(a, "not available");
+    if (ca == 13 && id == 0) {
+        // The Fortune Wire: on a treasure in reach (a Risky Treasure's trap), as the item menu's
+        // target list (PC_UiToolTargets): the one asked for, or the nearest.
+        ccChar* targets[8];
+        int n = PC_UiToolTargets(targets, 8);
+        ccChar* tp = n > 0 ? targets[0] : 0;
+        if (a->target) {
+            tp = 0;
+            for (int i = 0; i < n; i++) {
+                if (imoq_ui_key(targets[i]) == a->target) {
+                    tp = targets[i];
+                }
+            }
+        }
+        if (!tp) {
+            fail(a, "no treasure near");
             return;
+        }
+        saveData->DelItem(0, ca, id, 1);
+        request_on(tp, 0, code, true);
+        a->ok = 1;
+        return;
+    }
+    if (useful == 2) {
+        if (ca == 13 && id == 1) { // (the Sprite Ocarina: the menu asks first; a mod's call has decided)
+            if (const char* why = PC_UiOcarinaRefusal()) {
+                fail(a, why);
+                return;
+            }
         }
         if (a->target && a->target != imoq_ui_key(ccPartyManager.memberChar[0])) { // (the party's keys: memberChar's)
             fail(a, "only on Kite");
@@ -186,7 +214,9 @@ void use_item(imoq_ui_action* a)
         }
         saveData->DelItem(0, ca, id, 1);
         ccUseItemRequest(plw.pw, plw.pw, code, 0); // (UseItemSelf)
-        ccMenu->CloseMenu();
+        if (!(ca == 13 && id == 1)) { // (the Sprite Ocarina's use changes the menu to its own page: useitem.cpp)
+            ccMenu->CloseMenu();
+        }
         a->ok = 1;
         return;
     }

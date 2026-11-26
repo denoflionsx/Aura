@@ -338,6 +338,9 @@ const char* precheck(const imoq_ui_action& a)
         if (!it) {
             return "none left";
         }
+        if (a.category == 13) {
+            return nullptr; // (tools: the game says why not, "no treasure near", "only in a dungeon")
+        }
         return it->usable ? nullptr : "can't use";
     case IMOQ_ACT_USE_SKILL:
         for (int i = 0; i < 20; i++) {
