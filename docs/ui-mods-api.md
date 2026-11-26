@@ -276,6 +276,7 @@ Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rou
 | `font_size()` | The current font's size in pixels. |
 | `display_size()` | `w, h`: the game window's size. |
 | `mouse_pos()` | `x, y` |
+| `mouse_wheel()` | `number`: this frame's vertical wheel movement, positive away from the player; 0 when none. Act on it only while the mouse is over your own item (`is_item_hovered`). While the mouse is over a window that takes input, the game doesn't get the wheel. |
 | `is_item_hovered()` | `bool`: the previous item. |
 | `is_item_clicked([button])` | `bool`: 0 left (default), 1 right, 2 middle. |
 | `time()` | Seconds since the overlay started. |

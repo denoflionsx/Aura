@@ -1239,6 +1239,15 @@ int l_mouse_pos(lua_State* L)
     return 2;
 }
 
+// ui.mouse_wheel(): this frame's vertical wheel movement (ImGui's MouseWheel), positive away from
+// the player; 0 when none. Read-only, as mouse_pos: the game doesn't get the wheel while the mouse is
+// over a window that takes input (WantCaptureMouse).
+int l_mouse_wheel(lua_State* L)
+{
+    lua_pushnumber(L, ImGui::GetIO().MouseWheel);
+    return 1;
+}
+
 int l_is_item_hovered(lua_State* L)
 {
     need_window(L);
@@ -1695,6 +1704,7 @@ void open_imgui(lua_State* L)
         { "font_size", l_font_size },
         { "display_size", l_display_size },
         { "mouse_pos", l_mouse_pos },
+        { "mouse_wheel", l_mouse_wheel },
         { "is_item_hovered", l_is_item_hovered },
         { "is_item_clicked", l_is_item_clicked },
         { "time", l_time },

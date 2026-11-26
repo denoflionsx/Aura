@@ -973,6 +973,13 @@ int selftest()
         }
         return false;
     };
+    auto count_logged = [&](const char* text) {
+        int n = 0;
+        for (const std::string& l : log) {
+            n += l.find(text) != std::string::npos;
+        }
+        return n;
+    };
     auto mod_named = [&](const char* name) -> Mod* {
         for (auto& m : g_mods) {
             if (m->name == name) {
@@ -2060,6 +2067,23 @@ end)
             lua_pop(mm->L, 1);
         }
         check(mm && !mm->layout.count("W"), "ui.clear_layout forgets the player's place for that window");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        sources = saved_sources;
+    }
+
+    // Issue #2, request 30: ui.mouse_wheel.
+    {
+        Source wheel { "wheel", { { "ui/w.lua", "on('frame', function() local w = ui.mouse_wheel() if w ~= 0 then log('wheel', w) end end)\n" } } };
+        sources = { wheel };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        io.AddMouseWheelEvent(0, -2);
+        run_frames(1);
+        run_frames(1);
+        check(logged("wheel: wheel\t-2.0") && count_logged("wheel: wheel") == 1, "ui.mouse_wheel gives the frame's wheel movement, then 0");
         sources = {};
         request_reload();
         run_frames(1);
