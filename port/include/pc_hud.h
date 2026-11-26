@@ -12,7 +12,8 @@ enum {
     PC_HUD_DAMAGE = 4,       // damage numbers and their words (MISS ...) over characters
     PC_HUD_ENEMY_BARS = 5,   // the HP gauges (and Protect Break's) over the enemies on screen
     PC_HUD_HOTBAR = 6,       // the online branch's hotbar (port/game/hotbar.cpp; nothing elsewhere)
-    PC_HUD_PARTS = 7
+    PC_HUD_LEVEL_UP = 7,     // the LEVEL UP text over a character who gains a level (effect.cpp, effLevelUp)
+    PC_HUD_PARTS = 8
 };
 
 extern "C" int imoq_hud_hidden(int part);

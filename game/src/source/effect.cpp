@@ -53,6 +53,9 @@
 #include "source/effect2.h"
 #include "source/vector.h"
 #include "source/skill.h"
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 
 class THUNDER_T;
 
@@ -1065,6 +1068,15 @@ static void ccStepTransferRingDynamic(ccEffect* e)
     }
     e->temp[0].f += dt;
 }
+
+#ifdef PC_PORT
+// UI mods' hud.hide("level_up") (port/include/pc_hud.h): the LEVEL UP text (effLevelUp, effect 2 of
+// the field's table; the scenes' table has its own effect 2) isn't drawn. It still runs its course.
+static inline bool PcHudHides(ccEffect* e)
+{
+    return e->id == 2 && effc && e >= effc->eff && e < effc->eff + 500 && imoq_hud_hidden(PC_HUD_LEVEL_UP);
+}
+#endif
 
 void ccEffect::Main()
 {
@@ -2368,7 +2380,11 @@ void ccEffect::Main()
         }
 
         if (tex) {
+#ifdef PC_PORT
+            if (dispSW && !PcHudHides(this)) {
+#else
             if (dispSW) {
+#endif
                 ccTransPosFW2LW(tex->pos, pos);
                 tex->transparency = transparency * s->tRate;
                 tex->Draw(texAnmPat);

@@ -621,6 +621,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"damage_numbers"` | Damage numbers and their words (MISS, ...). |
 | `"enemy_bars"` | The HP gauges over the enemies on screen, and Protect Break's under them (the pointers to enemies off the screen stay). |
 | `"hotbar"` | The online branch's hotbar (keys 1-0) above the party panels. Elsewhere there's none, and hiding it does nothing. |
+| `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
 
 A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame
 handlers, or it has no `frame` handler at all, the game's part comes back. The Mods window lists

@@ -329,7 +329,7 @@ void open_api(lua_State* L)
 // ---- the game's HUD parts (milestone 4) ----
 
 // pc_hud.h's parts, by the names mods use.
-const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar" };
+const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -1493,7 +1493,7 @@ end)
 
     // Milestone 4: hiding the game's HUD parts.
     {
-        Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
+        Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap') hud.hide('level_up')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
         Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5])\non('frame', function() end)\n" } } };
         Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
         Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
@@ -1502,8 +1502,8 @@ end)
         log.clear();
         request_reload();
         run_frames(1);
-        check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 7\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 8\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -1512,7 +1512,7 @@ end)
         std::vector<Status> st = status();
         bool listed = false;
         for (const Status& x : st) {
-            listed |= x.mod == "hider" && x.hides == "party_panels, minimap";
+            listed |= x.mod == "hider" && x.hides == "party_panels, minimap, level_up";
         }
         check(listed, "the Mods window lists what each mod hides");
         sources = {};
