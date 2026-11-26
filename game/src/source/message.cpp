@@ -543,6 +543,7 @@ void ccMessage::Change(ccEvMsgData* m, char* n, int grp, int msgnum)
 
 #ifdef PC_PORT
 int PC_DebugAutoText(); // port/game/debug_tools.cpp: --debug-auto-text confirms message boxes
+int PC_UiActConfirm();  // port/game/ui_actions.cpp: a UI mod's menu.act running: its notices confirmed after a moment
 #endif
 int ccMessage::Check(int chk)
 {
@@ -604,7 +605,7 @@ int ccMessage::Check(int chk)
 
     if (!waitCnt && !waitCloseCnt) {
 #ifdef PC_PORT
-        if ((ccSys->pad[0].push & saveData->assignPADok) || PC_DebugAutoText()) {
+        if ((ccSys->pad[0].push & saveData->assignPADok) || PC_DebugAutoText() || PC_UiActConfirm()) {
 #else
         if (ccSys->pad[0].push & saveData->assignPADok) {
 #endif

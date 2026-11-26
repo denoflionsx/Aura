@@ -374,6 +374,20 @@ void sell(imoq_ui_action* a)
 
 } // namespace
 
+// While a mod's action runs (below), a message the game waits on as part of it (the Fortune Wire's
+// "trap removed") is confirmed for the player once it has been up a moment: the mod's call was the
+// player's decision, and with the menu replaced the pad goes to the mod and the game's menu layer is
+// hidden, so nobody could press OK on it and the game would wait there for good (issue #2). The
+// mod sees it meanwhile as game.dialog.
+namespace {
+int g_ui_acting, g_ui_act_frames;
+} // namespace
+
+int PC_UiActConfirm()
+{
+    return g_ui_acting && ++g_ui_act_frames % 30 == 0;
+}
+
 void PC_UiActions()
 {
     imoq_ui_action a;
@@ -410,6 +424,8 @@ void PC_UiActions()
             fail(&a, "menu not open"); // (it closed since the click)
         }
         else {
+            g_ui_acting = 1;
+            g_ui_act_frames = 0;
             switch (a.kind) {
             case IMOQ_ACT_USE_ITEM:
                 use_item(&a);
@@ -442,6 +458,7 @@ void PC_UiActions()
                 fail(&a, "no such action");
                 break;
             }
+            g_ui_acting = 0;
         }
         imoq_ui_action_done(&a);
     }
