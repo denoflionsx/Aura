@@ -12,7 +12,7 @@ controller.
 
 | Part | |
 |---|---|
-| Kite's and the target's frames | The game's party panel: portrait ring, name tube with class and level, HP and SP plates, infection. Conditions in a table to the right. A trail shows health just lost; frames fade when idle. |
+| Kite's and the target's frames | The game's party panel: portrait ring, name tube with class and level, HP, SP and infection bars with their numbers inside. Conditions to the right as icons with their time beneath, wrapping into rows (hover for what each does). A trail shows health just lost; frames fade when idle. |
 | Party and enemy lists | FFXIV-style rows. |
 | Minimap | The game's map picture, round, zoomed round Kite, with its marks and Kite's arrow. |
 | Info bar | Place, gold, infection, level and EXP, party, battle. Menu buttons sit under the minimap. |

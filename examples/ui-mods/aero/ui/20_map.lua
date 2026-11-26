@@ -97,17 +97,19 @@ on("frame", function()
         if not e.dead then dot(e, e.drainable and A.C.drain or 0xffff6a5a, 3 * s) end
       end
       for i = 2, #game.party do dot(game.party[i], A.name_color(game.party[i]), 3.5 * s) end
-      -- Kite's arrow, as the game's: pointing down at 0, turned by -facing.
+      -- Kite's arrow, as the game draws its own: turned by facing, pointing down at 0 in towns and
+      -- up in fields and dungeons (their maps flip the sprite: ctrl 0x40).
       local kx, ky = place(ku, kv)
       local a = map.kite.facing or 0
       local c, sn = math.cos(a), math.sin(a)
       local function pt(dx, dy)
         return kx + (dx * c + dy * sn) * s, ky + (-dx * sn + dy * c) * s
       end
-      local ax, ay = pt(0, 9)
-      local bx, by = pt(-7, -7)
-      local mx2, my2 = pt(0, -3)
-      local ex, ey = pt(7, -7)
+      local point = map.kind == "town" and 1 or -1 -- (1: down)
+      local ax, ay = pt(0, 9 * point)
+      local bx, by = pt(-7, -7 * point)
+      local mx2, my2 = pt(0, -3 * point)
+      local ex, ey = pt(7, -7 * point)
       dl:triangle_filled(ax, ay, bx, by, mx2, my2, 0xffffffff)
       dl:triangle_filled(ax, ay, mx2, my2, ex, ey, 0xffb8f0ff)
       dl:poly({ ax, ay, bx, by, mx2, my2, ex, ey }, 0xff002030, true, 1.2)

@@ -1,6 +1,6 @@
--- Unit frames (Kite, the target) in the shape of the game's party panel, with conditions in a
--- table to the right; the party and enemy lists. A click targets; your own frame selects you in
--- the target frame only (the game can't target Kite). Frames fade when idle.
+-- Unit frames (Kite, the target) in the shape of the game's party panel, with condition icons to
+-- the right; the party and enemy lists. A click targets; your own frame selects you in the target
+-- frame only (the game can't target Kite). Frames fade when idle.
 
 local function frame_opts()
   return { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }
@@ -58,55 +58,52 @@ local function list_conditions(c)
   return out
 end
 
-local function condition_cell(dl, c, e, x, y, is)
-  local s = A.s
-  A.well(dl, x, y, x + is, y + is)
-  A.condition_icon(dl, e.d, x + 2, y + 2, x + is - 2, y + is - 2)
-  if e.d[3] and e.t > 1 then
-    local total = c.conditions_total and c.conditions_total[e.d[1]] or e.t
-    A.sweep(dl, x + 1, y + 1, x + is - 1, y + is - 1, e.t / math.max(e.t, total))
+local function condition_tip(e)
+  if A.tip_begin() then
+    ui.text_colored(e.d[4] and A.C.good or A.C.bad, e.d[2])
+    ui.text(e.d[6])
+    if e.d[3] and e.t > 1 then ui.text_disabled(A.seconds(e.t) .. " left") end
+    A.tip_end()
   end
-  dl:rect(x, y, x + is, y + is, A.alpha(e.d[4] and A.C.good or A.C.bad, 0.85 * A.fade), 3 * s, 1)
 end
 
--- Icon, name and time left, `rows` to a column; returns its size.
-local function condition_table(dl, x, y, c, rows)
+-- The conditions as icons with their time under them, `cols` to a row and up to `max_rows`
+-- rows; a last "+N" cell holds the rest. Hovering one describes it. Returns the size used.
+local function conditions(dl, x, y, c, cols, max_rows, size)
   local s = A.s
   local list = list_conditions(c)
   if #list == 0 then return 0, 0 end
-  local rh, cw = 22 * s, 118 * s
-  local cols = math.ceil(#list / rows)
-  local used = math.min(#list, rows)
-  local w, h = cols * cw + 8 * s, used * rh + 8 * s
-  A.panel(dl, x, y, x + w, y + h)
-  for i, e in ipairs(list) do
-    local col, row = (i - 1) // rows, (i - 1) % rows
-    local cx, cy = x + 4 * s + col * cw, y + 4 * s + row * rh
-    condition_cell(dl, c, e, cx, cy + 1 * s, rh - 2 * s)
-    A.text(dl, cx + rh + 3 * s, cy + 3 * s, e.d[4] and A.C.text or 0xffffc8c0, e.d[2], 12, nil, true)
-    if e.d[3] and e.t > 1 then
-      A.text(dl, cx + cw - 8 * s, cy + 3 * s, A.C.number, A.seconds(e.t) .. "s", 12, "right", true)
+  local is = (size or 24) * s
+  local cw, ch = is + 4 * s, is + 15 * s
+  local cap = cols * max_rows
+  local shown = #list > cap and cap - 1 or #list
+  local mx, my = ui.mouse_pos()
+  local hover = ui.is_window_hovered()
+  for i = 1, math.min(#list, cap) do
+    local cx = x + ((i - 1) % cols) * cw
+    local cy = y + ((i - 1) // cols) * ch
+    local over = hover and mx >= cx and mx < cx + is and my >= cy and my < cy + ch
+    A.well(dl, cx, cy, cx + is, cy + is)
+    if i > shown then -- the rest
+      A.text(dl, cx + is / 2, cy + is / 2 - 7 * s, A.C.text, "+" .. (#list - shown), 12, "center")
+      if over and A.tip_begin() then
+        for j = shown + 1, #list do ui.text_colored(list[j].d[4] and A.C.good or A.C.bad, list[j].d[2]) end
+        A.tip_end()
+      end
+    else
+      local e = list[i]
+      A.condition_icon(dl, e.d, cx + 2, cy + 2, cx + is - 2, cy + is - 2)
+      if e.d[3] and e.t > 1 then
+        local total = c.conditions_total and c.conditions_total[e.d[1]] or e.t
+        A.sweep(dl, cx + 1, cy + 1, cx + is - 1, cy + is - 1, e.t / math.max(e.t, total))
+        A.text(dl, cx + is / 2, cy + is + 1 * s, A.C.number, A.seconds(e.t), 11, "center")
+      end
+      dl:rect(cx, cy, cx + is, cy + is, A.alpha(e.d[4] and A.C.good or A.C.bad, 0.85 * A.fade), 3 * s, 1)
+      if over then condition_tip(e) end
     end
   end
-  return w, h
-end
-
--- Icons in a line (the party list); returns the height.
-local function condition_strip(dl, x, y, w, c, size)
-  local s = A.s
-  local is = (size or 18) * s
-  local cx, rows, any = x, 1, false
-  for _, e in ipairs(list_conditions(c)) do
-    any = true
-    if cx + is > x + w + 0.5 then cx = x; rows = rows + 1 end
-    local cy = y + (rows - 1) * (is + 3 * s)
-    condition_cell(dl, c, e, cx, cy, is)
-    if e.d[3] and e.t > 1 then
-      A.text(dl, cx + is / 2, cy + is - 9 * s, A.C.number, A.seconds(e.t), 10, "center")
-    end
-    cx = cx + is + 3 * s
-  end
-  return any and rows * (is + 3 * s) or 0
+  local n = math.min(#list, cap)
+  return math.min(n, cols) * cw, math.ceil(n / cols) * ch
 end
 
 -- ---------------------------------------------------------------- clicks, hovers, drops
@@ -126,7 +123,7 @@ local function unit_tooltip(c)
     if (c.sp_max or 0) > 0 then ui.text(string.format("SP %d / %d", c.sp, c.sp_max)) end
     if (c.distance or 0) > 0 then ui.text_disabled(string.format("%.0f away", c.distance)) end
     for _, e in ipairs(list_conditions(c)) do
-      ui.text_colored(e.d[4] and A.C.good or A.C.bad, e.d[2] .. (e.d[3] and e.t > 1 and ("  " .. A.seconds(e.t) .. "s") or ""))
+      ui.text_colored(e.d[4] and A.C.good or A.C.bad, e.d[2] .. (e.d[3] and e.t > 1 and ("  " .. A.seconds(e.t)) or ""))
     end
     if c.protect_break then ui.text_colored(A.C.pb[1], "Protect Break") end
     if c.drainable then ui.text_colored(A.C.drain, "Data Drain is ready") end
@@ -169,24 +166,17 @@ end
 
 -- ---------------------------------------------------------------- the party panel's shape
 
--- A plate with a label (at lx) and a bar; returns its height.
-local function bar_plate(dl, x, y, w, label, frac, colors, key, label_color, lx)
+-- A plate with a label (at lx) and a bar with its numbers inside; returns its height.
+local function bar_plate(dl, x, y, w, label, frac, colors, key, label_color, lx, value)
   local s = A.s
-  local h = 18 * s
+  local h = 22 * s
   lx = lx or x + 6 * s
   A.plate(dl, x, y, x + w, y + h)
-  A.text(dl, lx, y + 1 * s, label_color or A.C.text, label, 13, nil, true)
+  A.text(dl, lx, y + 3 * s, label_color or A.C.text, label, 13, nil, true)
   local bx = math.max(lx + A.width(label, 13 * s) + 6 * s, lx + 22 * s)
-  A.bar(dl, bx, y + 4 * s, x + w - bx - 6 * s, h - 8 * s, frac, colors, key)
-  return h
-end
-
--- Yellow numbers on a black plate; returns its height.
-local function number_plate(dl, x, y, w, text, color)
-  local s = A.s
-  local h = 18 * s
-  A.well(dl, x, y, x + w, y + h)
-  A.text(dl, x + w / 2, y + 1 * s, color or A.C.number, text, 15, "center")
+  local bw = x + w - bx - 5 * s
+  A.bar(dl, bx, y + 4 * s, bw, h - 8 * s, frac, colors, key)
+  if value then A.text(dl, bx + bw - 5 * s, y + 3 * s, A.C.number, value, 13, "right") end
   return h
 end
 
@@ -212,20 +202,14 @@ local function big_frame(c, w)
   local pw = x + w - px
   local lx = cx + r + 6 * s
   local py = y + tube_h + 6 * s
-  local nx0 = lx + 8 * s
-  py = py + bar_plate(dl, px, py, pw, "HP", c.hp / math.max(1, c.hp_max), A.hp_colors(c), c.key, nil, lx) + 1 * s
-  py = py + number_plate(dl, nx0, py, x + w - nx0, A.amount(c.hp, c.hp_max)) + 4 * s
+  py = py + bar_plate(dl, px, py, pw, "HP", c.hp / math.max(1, c.hp_max), A.hp_colors(c), c.key, nil, lx, A.amount(c.hp, c.hp_max)) + 3 * s
   if A.is_party(c.key) and (c.sp_max or 0) > 0 then
-    py = py + bar_plate(dl, px, py, pw, "SP", c.sp / math.max(1, c.sp_max), A.C.sp, c.key .. "sp", nil, lx) + 1 * s
-    py = py + number_plate(dl, nx0, py, x + w - nx0, A.amount(c.sp, c.sp_max)) + 4 * s
+    py = py + bar_plate(dl, px, py, pw, "SP", c.sp / math.max(1, c.sp_max), A.C.sp, c.key .. "sp", nil, lx, A.amount(c.sp, c.sp_max)) + 3 * s
   end
   if c.infection then
     local col = A.C.infection[c.infection_level] or A.C.infection.safe
-    local h = bar_plate(dl, px, py, pw - 60 * s, "Infection", c.infection / math.max(1, c.infection_max or 100),
-      { col, A.shade(col, 0.7) }, nil, col, lx)
-    A.well(dl, px + pw - 56 * s, py, px + pw, py + h)
-    A.text(dl, px + pw - 28 * s, py + 1 * s, col, c.infection .. "%", 13, "center")
-    py = py + h + 4 * s
+    py = py + bar_plate(dl, px, py, pw, "Infection", c.infection / math.max(1, c.infection_max or 100),
+      { col, A.shade(col, 0.7) }, nil, col, lx, c.infection .. "%") + 3 * s
   end
   if c.portrait or c.job then
     A.portrait(dl, c, cx, cy, r)
@@ -249,7 +233,7 @@ local function frame_window(title, c, fx, fy, pivot_x, fade, extra)
     local x0, y0 = ui.cursor_screen_pos()
     local bx, by, bw, bh, H = big_frame(c, w)
     local dl = ui.draw_list()
-    local tw, th = condition_table(dl, x0 + w + 6 * s, y0 + 6 * s, c, 5)
+    local tw, th = conditions(dl, x0 + w + 8 * s, y0 + 6 * s, c, 6, 3)
     local more = extra and extra(dl, x0 + 40 * s, y0 + H + 4 * s, w - 40 * s) or 0
     ui.dummy(w + (tw > 0 and tw + 6 * s or 0), math.max(H + (more > 0 and more + 4 * s or 0), th + 6 * s))
     A.over(bx, by, function() interact(c, bw, bh, "##frame") end)
@@ -307,7 +291,7 @@ local function target_frame()
     local h = 0
     if t.protect_break then
       h = bar_plate(dl, x, y, w, t.drainable and "Data Drain!" or "Protect Break", t.protect_break / 300, A.C.pb, nil,
-        t.drainable and A.C.drain or A.C.pb[1]) + 4 * A.s
+        t.drainable and A.C.drain or A.C.pb[1], nil, A.seconds(t.protect_break)) + 4 * A.s
     end
     if t.acting then h = h + cast_bar(dl, x, y + h, w, t.acting) end
     return h
@@ -344,7 +328,7 @@ local function party_list()
       end
       if c.acting then A.text(dl, bx + 4 * s, ry + 19 * s, 0xffffd090, c.acting.name, 12) end
       local cx, cy = ui.cursor_screen_pos()
-      local ch = condition_strip(dl, cx + 40 * s, cy, bw, c, 18)
+      local _, ch = conditions(dl, cx + 40 * s, cy, c, math.max(1, math.floor(bw / (24 * s))), 2, 20)
       if ch > 0 then ui.dummy(w, ch) end
       ui.pop_id()
     end

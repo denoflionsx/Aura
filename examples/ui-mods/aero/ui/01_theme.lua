@@ -41,16 +41,24 @@ A.JOBS = {
   [5] = { name = "Wavemaster", color = 0xff78a8ff },
 }
 
--- { key, label, timed, good, the game's icon (nil: a glyph) }
+-- { key, label, timed, good, the game's icon (nil: a glyph), description }
 A.CONDITIONS = {
-  { "poison", "Poison", true, false, 0 }, { "paralysis", "Paralysis", true, false, 1 },
-  { "sleep", "Sleep", true, false, 5 }, { "confusion", "Confusion", true, false, 4 },
-  { "charm", "Charm", true, false, 3 }, { "curse", "Curse", true, false, 6 },
-  { "speed", "Speed", true, true, nil }, { "regen_hp", "HP regen", true, true, 20 },
-  { "regen_sp", "SP regen", true, true, 21 }, { "drain_hp", "HP drain", true, false, nil },
-  { "drain_sp", "SP drain", true, false, nil }, { "invincible", "Invincible", true, true, nil },
-  { "critical", "Critical", false, false, nil }, { "dying", "Dying", false, false, nil },
-  { "hold", "Hold", false, false, nil }, { "dead", "Dead", false, false, nil },
+  { "poison", "Poison", true, false, 0, "Loses HP over time." },
+  { "paralysis", "Paralysis", true, false, 1, "Can't move or act." },
+  { "sleep", "Sleep", true, false, 5, "Asleep: can't act." },
+  { "confusion", "Confusion", true, false, 4, "Confused: acts erratically." },
+  { "charm", "Charm", true, false, 3, "Charmed: not in control." },
+  { "curse", "Curse", true, false, 6, "SP doesn't recover, and drains over time." },
+  { "speed", "Speed", true, true, nil, "Moves at a changed speed." },
+  { "regen_hp", "HP regen", true, true, 20, "Recovers HP over time." },
+  { "regen_sp", "SP regen", true, true, 21, "Recovers SP over time." },
+  { "drain_hp", "Life Drain", true, true, nil, "Attacks drain HP." },
+  { "drain_sp", "Skill Drain", true, true, nil, "Attacks drain SP." },
+  { "invincible", "No Damage", true, true, nil, "Takes no damage." },
+  { "critical", "Critical Hit", false, true, nil, "Attacks may land critical hits." },
+  { "dying", "Death", false, true, nil, "Attacks may defeat outright." },
+  { "hold", "Hold", false, false, nil, "Held in place." },
+  { "dead", "Dead", false, false, nil, "Down." },
 }
 
 A.SKILL_KINDS = { "attack", "magic", "recovery", "strengthen", "weaken", "data_drain" }
@@ -404,11 +412,11 @@ function A.amount(v, max)
   return A.short(v) .. " / " .. A.short(max)
 end
 
--- Condition timers count game updates (60 a second).
+-- Condition timers count game updates (60 a second): "45s", "3m".
 function A.seconds(t)
   local s = math.ceil(t / 60)
-  if s >= 60 then return string.format("%dm", math.ceil(s / 60)) end
-  return tostring(s)
+  if s >= 60 then return math.ceil(s / 60) .. "m" end
+  return s .. "s"
 end
 
 -- Darkens the part of a condition's time that's gone.
