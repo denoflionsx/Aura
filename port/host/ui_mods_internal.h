@@ -128,6 +128,7 @@ void dialog_test(std::vector<int>* asked);
 // record of the links that would open and the text that would go on the clipboard.
 void draw_link_confirm();
 void links_test(std::vector<std::string>* out);
+
 void menu_act_test_result(const imoq_ui_action& a);
 // Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
 // on("chat") events, each frame.

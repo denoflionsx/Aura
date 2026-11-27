@@ -244,6 +244,31 @@ int push_bubble(lua_State* L, const void* p)
     return 1;
 }
 
+// on("autosave")'s event (issue #7): { slot (1-12, nil when none was chosen), ok, why }.
+struct AutosaveEvent {
+    int file;
+    bool ok;
+    std::string why;
+};
+std::vector<AutosaveEvent> g_autosave_events;
+
+int push_autosave(lua_State* L, const void* p)
+{
+    const AutosaveEvent& a = *static_cast<const AutosaveEvent*>(p);
+    lua_createtable(L, 0, 3);
+    if (a.file >= 0) {
+        lua_pushinteger(L, a.file + 1);
+        lua_setfield(L, -2, "slot");
+    }
+    lua_pushboolean(L, a.ok);
+    lua_setfield(L, -2, "ok");
+    if (!a.ok) {
+        lua_pushstring(L, a.why.c_str());
+        lua_setfield(L, -2, "why");
+    }
+    return 1;
+}
+
 // on("pickup")'s event: { name, category, id, count, source ("field", "chest", "object", "other") }.
 int push_pickup(lua_State* L, const void* p)
 {
@@ -322,8 +347,8 @@ int l_on(lua_State* L)
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
-        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, settings, menu_bar)", ev);
+        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0 && std::strcmp(ev, "autosave") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, autosave, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -916,6 +941,8 @@ void frame()
     std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
     static imoq_ui_pickup pickups[64]; // (on("pickup"): what Kite picked up since the last frame)
     int npick = ps2::ui_state_pickup_take(pickups, 64);
+    std::vector<AutosaveEvent> autosaves;
+    autosaves.swap(g_autosave_events); // (on("autosave"): what the overlay was told since)
     // on("bubble"): the speech bubbles opened since the last frame (a serial not seen before).
     static unsigned bubble_seen = 0;
     std::vector<int> bubbles_new;
@@ -944,6 +971,9 @@ void frame()
         }
         for (int i : bubbles_new) {
             emit(*m, "bubble", push_bubble, &st.bubbles[i]);
+        }
+        for (const AutosaveEvent& a : autosaves) {
+            emit(*m, "autosave", push_autosave, &a);
         }
         for (const auto& [mod, id] : hotkeys) {
             if (mod == m->name) {
@@ -2355,6 +2385,13 @@ end)
     ImGui::DestroyContext(ctx);
     std::fprintf(stderr, "[ui-selftest] %s\n", failures ? "some checks failed" : "every check passed");
     return failures ? 1 : 0;
+}
+
+void autosave_event(int file, bool ok, const char* why)
+{
+    if (g_autosave_events.size() < 8) {
+        g_autosave_events.push_back({ file, ok, why ? why : "" });
+    }
 }
 
 } // namespace host::ui_mods

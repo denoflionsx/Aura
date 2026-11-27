@@ -3,13 +3,17 @@
 -- Also the game's answers to menu.act that went through (on "menu_act"), what Kite picks up (on
 -- "pickup", in place of the online branch's own pickup toasts: hud.hide "pickup_toast"), and a
 -- Level Up banner when a party member gains a level (in place of the game's LEVEL UP text:
--- hud.hide "level_up").
+-- hud.hide "level_up"). Autosaves (PC Settings' Autosave: on "autosave") as a toast too.
 
 local zone = nil
 local levelup = nil
 local levels = {} -- each party member's level, by key, to see one go up
 
 local SOURCES = { field = "Picked up", chest = "From a treasure box:", object = "Found:", other = "Obtained" }
+
+on("autosave", function(a)
+  if a.ok then O.toast("Autosaved to file " .. a.slot, O.C.good) else O.toast("Autosave skipped: " .. (a.why or "?"), O.C.bad) end
+end)
 
 on("pickup", function(ev)
   local what = ev.name .. (ev.count > 1 and (" x" .. ev.count) or "")

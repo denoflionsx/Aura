@@ -10,6 +10,7 @@
 #include "ps2/gs.h"
 #include "ps2/perf.h"
 #include "ps2/ps2.h"
+#include "ps2/ui_state_host.h"
 #include "ps2/status.h"
 #include "ps2/vu.h"
 #include "include/pc_timestep.h"
@@ -990,6 +991,11 @@ void set_busy(const std::string& title)
     g_busy = title;
 }
 
+// Autosave's notice (issue #7): its text, whether it saved, until when (SDL ticks).
+std::string g_autosave_notice;
+bool g_autosave_ok = false;
+uint64_t g_autosave_until = 0;
+
 void frame()
 {
     if (!g_ready) return;
@@ -1020,7 +1026,28 @@ void frame()
 #else
     bool ui_mods_on = false;
 #endif
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal) { shown = g_drawn = false; return; }
+    // Autosave's results (issue #7): a notice for a few seconds; UI mods hear of each (on("autosave")).
+    {
+        imoq_autosave got[8];
+        int n = ps2::autosave_take(got, 8);
+        for (int i = 0; i < n; i++) {
+            char line[96];
+            if (got[i].ok) {
+                std::snprintf(line, sizeof line, "Autosaved (file %d)", got[i].file + 1);
+            }
+            else {
+                std::snprintf(line, sizeof line, "Autosave skipped: %s", got[i].why);
+            }
+            g_autosave_notice = line;
+            g_autosave_ok = got[i].ok != 0;
+            g_autosave_until = SDL_GetTicks() + 3500;
+#ifdef IMOQ_UI_MODS
+            ui_mods::autosave_event(got[i].file, got[i].ok != 0, got[i].why);
+#endif
+        }
+    }
+    bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
+    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) { auto& io = ImGui::GetIO(); io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
@@ -1039,6 +1066,16 @@ void frame()
 #endif
 
     if (coop.text) draw_coop_label(coop);
+    if (notice) { // (autosave's notice: top centre, fading)
+        ImGuiIO& io = ImGui::GetIO();
+        float left = (float)(g_autosave_until - SDL_GetTicks()) / 1000.0f;
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, px(12)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.7f * std::min(1.0f, left));
+        if (ImGui::Begin("##autosave", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+            ImGui::TextColored(g_autosave_ok ? ImVec4(0.6f, 1.0f, 0.65f, std::min(1.0f, left)) : ImVec4(1.0f, 0.75f, 0.5f, std::min(1.0f, left)), "%s", g_autosave_notice.c_str());
+        }
+        ImGui::End();
+    }
     if (!g_busy.empty()) draw_busy();
     if (g_modal) g_modal();
     if (g_menu_visible) draw_menu();

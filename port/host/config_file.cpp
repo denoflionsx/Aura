@@ -160,3 +160,39 @@ bool restart_requested()
 }
 
 } // namespace host::config
+
+// Autosave (issue #7: port/game/autosave.cpp): its settings ("autosave": leave, enter, both;
+// "autosave-files": how many of the card's last files it keeps in rotation, 2-4, 3 by default),
+// and its own record ("autosave-written": the files it wrote, from 0; "autosave-next": its turn).
+extern "C" int imoq_autosave_config(int* files)
+{
+    std::string m = host::config::get("autosave"), f = host::config::get("autosave-files");
+    int n = f.empty() ? 3 : std::atoi(f.c_str());
+    *files = n < 2 ? 2 : n > 4 ? 4 : n;
+    return m == "leave" ? 1 : m == "enter" ? 2 : m == "both" || m == "true" || m == "on" ? 3 : 0;
+}
+
+extern "C" int imoq_autosave_owned(int file)
+{
+    std::string w = "," + host::config::get("autosave-written") + ",";
+    return w.find("," + std::to_string(file) + ",") != std::string::npos ? 1 : 0;
+}
+
+extern "C" void imoq_autosave_mark(int file)
+{
+    if (!imoq_autosave_owned(file)) {
+        std::string w = host::config::get("autosave-written");
+        host::config::set("autosave-written", w.empty() ? std::to_string(file) : w + "," + std::to_string(file));
+    }
+}
+
+extern "C" int imoq_autosave_next()
+{
+    return std::atoi(host::config::get("autosave-next").c_str());
+}
+
+extern "C" void imoq_autosave_set_next(int n)
+{
+    host::config::set("autosave-next", std::to_string(n));
+}
+

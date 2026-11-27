@@ -15,6 +15,8 @@ void frame();
 
 // Whether any mod draws (the overlay runs its ImGui frame then, with its own windows closed).
 bool active();
+// Autosave's result (issue #7), from the overlay: on("autosave") next frame.
+void autosave_event(int file, bool ok, const char* why);
 
 // Load every mod's scripts again (the reload key, the Mods window's button), at the next frame.
 void request_reload();

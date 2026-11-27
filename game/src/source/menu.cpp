@@ -525,6 +525,7 @@ void PC_UiEquipShow(int ca, int ln, int id)
     ccDeleteThread(t);
 }
 void PC_UiActions(); // port/game/ui_actions.cpp: UI mods' menu.act, run here
+void PC_AutosavePoll(); // port/game/autosave.cpp: autosave on leaving or entering a town (issue #7)
 void PC_UiPickup(int code, int source, int quick); // port/game/ui_state.cpp: UI mods' on("pickup"); quick: no box shown (a toast instead)
 
 // What a pickup came from, by the menu that opened GetItemMenu (1 a field's, 2 a chest, 3 an
@@ -883,6 +884,24 @@ static struct PcTradeAsk {
     int get, give[3], count[3];
 } g_pc_trade;
 static void PcTradeEnd(int ok, const char* why);
+
+// Autosave (port/game/autosave.cpp): the world held still while it saves, as a save point's menu
+// holds it, and let go after.
+void PC_AutosaveHold(int on)
+{
+    if (on) {
+        if (!ccMenu->still) {
+            ccSleepAllThread();
+            ccMenu->StillOn();
+        }
+    }
+    else if (ccMenu->still) {
+        ccWakeAllThread();
+        ccMenu->Disp();
+        ccBreathThread(1);
+        ccMenu->StillOff();
+    }
+}
 
 // A full bag at a box (request 36: game.box, menu.act "box_take"/"box_leave"): the find, while the
 // game asks whether to throw something away for it (GetItemMenu's question, step 21) or which
@@ -5094,6 +5113,7 @@ void ccThMenu(void* data)
             }
         }
         PC_UiActions(); // (a UI mod's menu.act: what the open menu does on confirm)
+        PC_AutosavePoll();
 #endif
 
         n = ccMenu->CheckMenuType();

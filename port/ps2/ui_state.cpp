@@ -57,6 +57,7 @@ void ui_state_poll()
 namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
 std::atomic<int> g_dialog_req { 0 };
+std::deque<imoq_autosave> g_autosave; // (g_mutex)
 std::atomic<long long> g_dialog_req_ms { 0 };
 std::deque<imoq_ui_damage> g_damage; // (g_mutex)
 std::deque<imoq_ui_pickup> g_pickup, g_pickup_toast; // (g_mutex)
@@ -95,6 +96,17 @@ int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max)
     return n;
 }
 
+int autosave_take(imoq_autosave* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int n = 0;
+    while (n < max && !g_autosave.empty()) {
+        out[n++] = g_autosave.front();
+        g_autosave.pop_front();
+    }
+    return n;
+}
+
 void dialog_request(int choice)
 {
     g_dialog_req_ms.store(static_cast<long long>(now_ms()), std::memory_order_relaxed);
@@ -121,6 +133,22 @@ bool ui_state_get(imoq_ui_state* out)
 extern "C" int imoq_hud_hidden(int part)
 {
     return part >= 0 && part < 32 && (ps2::g_hud_hidden.load(std::memory_order_relaxed) >> part & 1u) ? 1 : 0;
+}
+
+extern "C" void imoq_autosave_done(int file, int ok, const char* why)
+{
+    ps2::HostAllocScope host; // (the game's thread: the queue's memory is the host's)
+    imoq_autosave a;
+    std::memset(&a, 0, sizeof a);
+    a.file = file;
+    a.ok = ok;
+    if (why) {
+        std::strncpy(a.why, why, sizeof a.why - 1);
+    }
+    std::lock_guard<std::mutex> lock(ps2::g_mutex);
+    if (ps2::g_autosave.size() < 8) {
+        ps2::g_autosave.push_back(a);
+    }
 }
 
 extern "C" int imoq_ui_dialog_take(void)

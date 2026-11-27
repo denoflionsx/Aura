@@ -207,6 +207,14 @@ int imoq_ui_action_take(imoq_ui_action* out);
 /* dialog.next / dialog.choose (request 37): the newest asking, taken by the message window's check
    (message.cpp ccMessage::Check) within a second: 0 none, 1 OK, 2 + n choice n (0 or 1). */
 int imoq_ui_dialog_take(void);
+/* Autosave (issue #7, port/game/autosave.cpp): a save done or not, for the overlay's notice and UI
+   mods' on("autosave"). */
+typedef struct imoq_autosave {
+    int file; /* 0-11, -1 none chosen */
+    int ok;
+    char why[48];
+} imoq_autosave;
+void imoq_autosave_done(int file, int ok, const char* why);
 void imoq_ui_action_done(const imoq_ui_action* a);
 
 /* A character's key (imoq_ui_char.key) from its address: game code finds it again by the same. */
