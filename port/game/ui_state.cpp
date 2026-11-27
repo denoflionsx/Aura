@@ -8,6 +8,7 @@
 #include "source/gamectrl.h"
 #include "source/mother.h"
 #include "source/party.h"
+#include "source/menumsg.h"
 #include "source/player.h"
 #include "source/sdmng.h"
 #include "string.h"
@@ -779,8 +780,67 @@ void list_row(const char* text, int row, char* out, int size)
 // Whether menu t (open now) is a list of choices with its text (menu.options): the list kinds
 // menu.cpp draws as rows with a cursor (6, 7, 8: its pages and the characters' menus; 11: a
 // question). Its rows shown (n), the first one's index in the list, the greyed ones (bit n).
+// The party chat's menu (menu.cpp ChatMenu, type 3): a tabbed list (disp 9) whose rows its own
+// display draws (ChatMenuDisp): in a town Strategy and Members, elsewhere Skill Usage, Strategy and
+// Members. Its rows, tabs and the strategy in use, as that draws them.
+bool chat_rows(char (*rows)[40], int* n, int* page, int* pages, char (*tabs)[24], int* current)
+{
+    if (!ccMenu || ccMenu->menu != 3 || ccMenu->CheckMenuType() != 3) {
+        return false;
+    }
+    ccMenuList* ml = PC_MenuListOf(3);
+    int town = ccMenu->exceptionDisp == 1, field = ccMenu->exceptionDisp == 2;
+    if (ml->disp != 9 || !(town || field)) {
+        return false;
+    }
+    *page = ml->page;
+    *pages = ml->pageNum;
+    for (int p = 0; p < *pages && p < 4; p++) {
+        copy_name(tabs[p], ccKanjiStrSeparate(chatMenuTag, town ? p + 1 : p));
+        for (int k = (int)strlen(tabs[p]); k > 0 && tabs[p][k - 1] == ' '; k--) {
+            tabs[p][k - 1] = 0;
+        }
+    }
+    *n = 0;
+    *current = -1;
+    int names = town ? *page == 1 : *page == 2;
+    if (names) {
+        for (int i = 1; i < 3; i++) {
+            if (ccChar* c = ccPartyManager.GetMemberChar(i)) {
+                copy_name(rows[(*n)++], c->base ? c->base->name : "");
+            }
+        }
+    }
+    else {
+        int from = town ? 16 : *page == 0 ? 0 : 8;
+        int count = town ? 2 : *page == 0 ? (ml->y >= 8 ? 8 : 7) : 4;
+        for (int i = 0; i < count; i++) {
+            copy_name(rows[(*n)++], ccKanjiStrSeparate(chatMenuStr, from + i));
+            if (field && *page == 1 && saveData->GetTactics() == 7 + i) { // (btInChatAct[8..11]: tactics 7-10)
+                *current = i;
+            }
+        }
+    }
+    for (int i = 0; i < *n; i++) {
+        for (int k = (int)strlen(rows[i]); k > 0 && rows[i][k - 1] == ' '; k--) {
+            rows[i][k - 1] = 0;
+        }
+    }
+    return *n > 0;
+}
+
 bool options_shape(int t, int* n, int* first, unsigned* disabled)
 {
+    if (t == 3 && ccMenu && PC_MenuListOf(3)->disp == 9) { // (the party chat's tabbed list)
+        char rows[16][40], tabs[4][24];
+        int page, pages, current;
+        if (!chat_rows(rows, n, &page, &pages, tabs, &current)) {
+            return false;
+        }
+        *first = 0;
+        *disabled = (unsigned)ccMenu->reverseHead & ((1u << *n) - 1);
+        return true;
+    }
     if (!ccMenu || t < 0 || t >= 88 || t != ccMenu->menu || g_menu_text_menu != t) {
         return false;
     }
@@ -803,13 +863,33 @@ void fill_options(imoq_ui_state* s, int t)
         return;
     }
     ccMenuList* ml = PC_MenuListOf(t);
-    for (int i = 0; i < n; i++) {
-        list_row(g_menu_text, i, s->opt_label[i], sizeof s->opt_label[i]);
+    s->opt_pages = 0;
+    s->opt_current = -1;
+    if (t == 3 && ml->disp == 9) { // (the party chat: its rows and tabs, request 36.6)
+        char rows[16][40];
+        int nn, page, pages, current;
+        chat_rows(rows, &nn, &page, &pages, s->opt_tabs, &current);
+        for (int i = 0; i < n; i++) {
+            memcpy(s->opt_label[i], rows[i], sizeof s->opt_label[i]);
+        }
+        s->opt_page = (short)page;
+        s->opt_pages = (short)(pages < 4 ? pages : 4);
+        s->opt_current = (short)current;
+    }
+    else {
+        for (int i = 0; i < n; i++) {
+            list_row(g_menu_text, i, s->opt_label[i], sizeof s->opt_label[i]);
+        }
     }
     s->opt_count = (short)n;
     s->opt_selected = (short)(ml->select - first);
     s->opt_disabled = disabled;
-    copy_name(s->opt_title, ml->element && ml->element->strT ? ml->element->strT : "");
+    if (s->opt_pages > 0) {
+        memcpy(s->opt_title, s->opt_tabs[s->opt_page], sizeof s->opt_title);
+    }
+    else {
+        copy_name(s->opt_title, ml->element && ml->element->strT ? ml->element->strT : "");
+    }
     s->opt_title[sizeof s->opt_title - 1] = 0;
 }
 

@@ -268,8 +268,8 @@ const char* const kOptionIds[IMOQ_OPT_COUNT] = { "controller", "vibration", "scr
 
 const char* act_name(int kind)
 {
-    if (kind == IMOQ_ACT_CHOOSE || kind == IMOQ_ACT_BACK) {
-        return kind == IMOQ_ACT_CHOOSE ? "choose" : "back"; // (menu.choose, menu.back)
+    if (kind == IMOQ_ACT_CHOOSE || kind == IMOQ_ACT_BACK || kind == IMOQ_ACT_PAGE) {
+        return kind == IMOQ_ACT_CHOOSE ? "choose" : kind == IMOQ_ACT_PAGE ? "page" : "back"; // (menu.choose, menu.page, menu.back)
     }
     for (const ActName& a : kActs) {
         if (a.kind == kind) {
@@ -826,6 +826,22 @@ int l_options(lua_State* L)
     lua_setfield(L, -2, "items");
     lua_pushinteger(L, s.opt_selected + 1);
     lua_setfield(L, -2, "selected");
+    if (s.opt_pages > 0) { // (a tabbed list: its tab, the tabs' names, the row in force now)
+        lua_pushinteger(L, s.opt_page + 1);
+        lua_setfield(L, -2, "page");
+        lua_pushinteger(L, s.opt_pages);
+        lua_setfield(L, -2, "pages");
+        lua_createtable(L, s.opt_pages, 0);
+        for (int i = 0; i < s.opt_pages && i < 4; i++) {
+            lua_pushstring(L, s.opt_tabs[i]);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "tabs");
+        if (s.opt_current >= 0) {
+            lua_pushinteger(L, s.opt_current + 1);
+            lua_setfield(L, -2, "current");
+        }
+    }
     return 1;
 }
 
@@ -843,6 +859,9 @@ int menu_step(lua_State* L, int kind, int row)
         && (row < 0 || row >= g_menu_state.opt_count || (g_menu_state.opt_disabled >> row & 1u))) {
         return act_result(L, false, "can't choose that");
     }
+    if (kind == IMOQ_ACT_PAGE && (row < 0 || row >= g_menu_state.opt_pages)) {
+        return act_result(L, false, g_menu_state.opt_pages ? "no such page" : "no pages");
+    }
     if (!may_act_menu(m)) {
         return act_result(L, false, "no click");
     }
@@ -850,7 +869,7 @@ int menu_step(lua_State* L, int kind, int row)
     std::memset(&a, 0, sizeof a);
     a.kind = kind;
     a.id = row;
-    const char* why = act_queue(m, a, kind == IMOQ_ACT_CHOOSE ? "choose" : "back");
+    const char* why = act_queue(m, a, kind == IMOQ_ACT_CHOOSE ? "choose" : kind == IMOQ_ACT_PAGE ? "page" : "back");
     return act_result(L, why == nullptr, why);
 }
 
@@ -862,6 +881,12 @@ int l_choose(lua_State* L)
 int l_back(lua_State* L)
 {
     return menu_step(L, IMOQ_ACT_BACK, 0);
+}
+
+// menu.page(n) --> ok [, reason]: a tabbed list's tab n (menu.options' pages), as L1/R1 turn it.
+int l_page(lua_State* L)
+{
+    return menu_step(L, IMOQ_ACT_PAGE, static_cast<int>(luaL_checkinteger(L, 1)) - 1);
 }
 
 } // namespace
@@ -1120,7 +1145,7 @@ void open_menu(lua_State* L)
     lua_setglobal(L, "dialog");
     static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
         { "close", l_close }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
-        { "back", l_back }, { nullptr, nullptr } };
+        { "back", l_back }, { "page", l_page }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "menu");
 }

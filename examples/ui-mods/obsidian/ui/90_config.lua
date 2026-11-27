@@ -21,7 +21,7 @@ local PARTS = {
   { "dialog", "The message window (replaced)" }, { "dialog_scenes", "The message window in event scenes" },
   { "storage", "The storage window at the keeper" }, { "save_window", "The save window at a save point" },
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
-  { "trade_window", "Trades and presents" },
+  { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").
@@ -189,6 +189,12 @@ function O.settings_ui()
       -- The open menu's choices, as the game shows them: click one to choose it, as its OK would.
       local o = menu.options()
       if o then
+        if o.pages then -- (a tabbed list: its tabs, menu.page)
+          for i, tab in ipairs(o.tabs) do
+            if i > 1 then ui.same_line() end
+            if ui.small_button((i == o.page and "[" .. tab .. "]" or tab) .. "##t" .. i) then menu.page(i) end
+          end
+        end
         ui.text_colored(settings.accent, o.title ~= "" and o.title or "(untitled)")
         for i, it in ipairs(o.items) do
           ui.push_id(i)

@@ -783,6 +783,29 @@ void PC_UiActions()
             imoq_ui_action_done(&a);
             continue;
         }
+        if (a.kind == IMOQ_ACT_PAGE) {
+            // menu.page: a tabbed list's tab, as L1/R1 turn it (menu.cpp Select: the page, the
+            // help's fade again); its menu works out its rows for it (request 36.6).
+            ccMenuList* ml = t >= 0 && t < 88 ? PC_MenuListOf(t) : 0;
+            if (!ml || ml->disp != 9) {
+                fail(&a, "menu not open");
+            }
+            else if (a.id < 0 || a.id >= ml->pageNum) {
+                fail(&a, "no such page");
+            }
+            else {
+                if (ml->page != a.id) {
+                    ml->page = (short)a.id;
+                    ml->select = 0;
+                    ml->dy = 0;
+                    ccMenu->kanjiAlpha = -24;
+                    ccSeOn(17);
+                }
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
         if (a.kind == IMOQ_ACT_CHOOSE || a.kind == IMOQ_ACT_BACK) {
             // menu.choose / menu.back: the field menu's cursor and the pad's OK or Cancel, so the
             // menu goes on as the player's press makes it (its own checks, its next screen).

@@ -143,6 +143,7 @@ enum {
     IMOQ_ACT_GATE_TOWN,
     IMOQ_ACT_CHOOSE, /* menu.choose: id the row */
     IMOQ_ACT_BACK,   /* menu.back */
+    IMOQ_ACT_PAGE,   /* menu.page: a tabbed list's tab id (from 0) */
     IMOQ_ACT_USE_KEY_ITEM, /* the Key Items page's OK on key item id */
     IMOQ_ACT_OPTION, /* an option (id: IMOQ_OPT_*) set to count, as its Options screen sets it */
     IMOQ_ACT_PARTY_ADD,     /* the Party menu's Add, confirmed: cast member id */
@@ -297,6 +298,10 @@ typedef struct imoq_ui_state {
     short opt_count, opt_selected;
     unsigned opt_disabled;
     char opt_title[24];
+    /* A tabbed list (the party chat's: Skill Usage, Strategy, Members): its tab, how many, their
+       names; the row the game marks as in force now (the Strategy in use), -1 none. */
+    short opt_page, opt_pages, opt_current;
+    char opt_tabs[4][24];
     char opt_label[16][40];
     /* Kite's key items, as the Key Items page lists them (menu.cpp ImportantItemMenu: its pages in
        order): the item (category 15), its page, how many, whether the page would let him use it now. */
