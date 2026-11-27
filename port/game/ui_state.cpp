@@ -1029,6 +1029,25 @@ void game_ui_state(imoq_ui_state* s)
             }
         }
     }
+    // The save screen's files (request 36), while its file list waits for a choice (RecordMenu's
+    // step 5: the card read).
+    s->saves_ready = 0;
+    if (s->menu_type == 53 && saveSys && ccMenu && ccMenu->proccess == 5 && saveSys->result == 0x19) {
+        s->saves_ready = 1;
+        s->saves_card = (short)saveSys->port;
+        for (int i = 0; i < 12; i++) {
+            ccSaveDataInfo* inf = saveSys->GetInfo(i);
+            s->saves[i].used = inf->status ? 1 : 0;
+            s->saves[i].level = inf->level;
+            s->saves[i].cleared = inf->clearFlag;
+            s->saves[i].parody = inf->parodyFlag;
+            s->saves[i].playtime = inf->playtime;
+            char nm[40];
+            copy_name(nm, inf->status ? inf->name : "");
+            memcpy(s->saves[i].name, nm, sizeof s->saves[i].name - 1);
+            s->saves[i].name[sizeof s->saves[i].name - 1] = 0;
+        }
+    }
     fill_key_items(s);
     s->options_valid = 1;
     s->options[IMOQ_OPT_CONTROLLER] = saveData->camType;

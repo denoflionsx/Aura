@@ -252,6 +252,7 @@ const ActName kActs[] = {
     { "log_out", IMOQ_ACT_LOG_OUT, "personal" },
     { "deposit", IMOQ_ACT_DEPOSIT, "storage" },
     { "withdraw", IMOQ_ACT_WITHDRAW, "storage" },
+    { "save", IMOQ_ACT_SAVE, "save" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -386,6 +387,11 @@ const char* precheck(const imoq_ui_action& a)
         return s.gate_out_ok ? nullptr : s.in_battle ? "not in battle" : "not here";
     case IMOQ_ACT_LOG_OUT:
         return s.log_out_ok ? nullptr : "only in a town";
+    case IMOQ_ACT_SAVE: // (the save page: its file list, or the card's choice before it; the game says when not now)
+        if (s.menu_type != 53) {
+            return "not now";
+        }
+        return a.id >= 0 && a.id < 12 ? nullptr : "no such file";
     case IMOQ_ACT_DEPOSIT:
     case IMOQ_ACT_WITHDRAW: {
         // (the game checks the slots and the 99 too: storage_move)
@@ -551,6 +557,16 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     case IMOQ_ACT_PARTY_DISBAND:
     case IMOQ_ACT_GATE_OUT:
     case IMOQ_ACT_LOG_OUT:
+        break;
+    case IMOQ_ACT_SAVE: // (game.saves' entry, or its slot from 1)
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "slot");
+            a.id = static_cast<int>(luaL_checkinteger(L, -1)) - 1;
+            lua_pop(L, 1);
+        }
+        else {
+            a.id = static_cast<int>(luaL_checkinteger(L, 2)) - 1;
+        }
         break;
     case IMOQ_ACT_USE_KEY_ITEM:
         if (lua_istable(L, 2)) { // (game.key_items' entries)

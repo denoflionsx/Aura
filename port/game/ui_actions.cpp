@@ -555,6 +555,55 @@ static const char* storage_move(int deposit, int ca, int id, int n)
     return 0;
 }
 
+// menu.act("save") (request 36): the save screen's steps confirmed for the mod (menu.cpp
+// RecordMenu asks below), its result when the save is written or fails.
+namespace {
+int g_save_file = -1, g_save_issued, g_save_frames;
+imoq_ui_action g_save_act;
+} // namespace
+
+int PC_UiSaveFile()
+{
+    return g_save_file;
+}
+
+int PC_UiSaveIssued()
+{
+    return g_save_file >= 0 && g_save_issued;
+}
+
+void PC_UiSaveIssue()
+{
+    g_save_issued = 1;
+}
+
+int PC_UiSaveConfirm()
+{
+    int ft = PC_InFixedDtScope() ? 1 : PC_FixedTicks();
+    g_save_frames += ft > 0 ? ft : 0;
+    if (g_save_frames >= 40) {
+        g_save_frames = 0;
+        return 1;
+    }
+    return 0;
+}
+
+void PC_UiSaveEnd(int ok, const char* why)
+{
+    if (g_save_file < 0) {
+        return;
+    }
+    if (ok) {
+        g_save_act.ok = 1;
+    }
+    else {
+        fail(&g_save_act, why ? why : "couldn't save");
+    }
+    imoq_ui_action_done(&g_save_act);
+    g_save_file = -1;
+    g_save_issued = 0;
+}
+
 void PC_UiActions()
 {
     int ids[3];
@@ -566,6 +615,9 @@ void PC_UiActions()
         imoq_gate_preview_done(&p);
     }
     PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
+    if (g_save_file >= 0 && (!ccMenu || ccMenu->CheckMenuType() != 53)) {
+        PC_UiSaveEnd(0, "menu closed");
+    }
     imoq_ui_action a;
     while (imoq_ui_action_take(&a)) {
         a.ok = 0;
@@ -617,6 +669,29 @@ void PC_UiActions()
                 a.ok = 1;
             }
             imoq_ui_action_done(&a);
+            continue;
+        }
+        if (a.kind == IMOQ_ACT_SAVE) {
+            // The save screen's file list, confirmed (its steps run on the save screen: RecordMenu).
+            // (from the file list, or the card's choice before it: the card already chosen is kept)
+            if (t != 53 || !saveSys || !(ccMenu->proccess == 2 || (ccMenu->proccess == 5 && saveSys->result == 0x19))) {
+                fail(&a, t == 53 ? "not now" : "menu not open");
+                imoq_ui_action_done(&a);
+            }
+            else if (g_save_file >= 0) {
+                fail(&a, "busy");
+                imoq_ui_action_done(&a);
+            }
+            else if (a.id < 0 || a.id >= 12) {
+                fail(&a, "no such file");
+                imoq_ui_action_done(&a);
+            }
+            else {
+                g_save_act = a;
+                g_save_file = a.id;
+                g_save_issued = 0;
+                g_save_frames = 0;
+            }
             continue;
         }
         if (a.kind == IMOQ_ACT_DEPOSIT || a.kind == IMOQ_ACT_WITHDRAW) {

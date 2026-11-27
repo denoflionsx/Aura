@@ -843,6 +843,23 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             set_int(L, "capacity", 40);
             lua_setfield(L, -2, "storage");
         }
+        if (s->saves_ready) { // game.saves (request 36): the save screen's files, while it waits for one
+            lua_createtable(L, 12, 0);
+            for (int i = 0; i < 12; i++) {
+                lua_createtable(L, 0, 7);
+                set_int(L, "slot", i + 1);
+                set_bool(L, "used", s->saves[i].used != 0);
+                if (s->saves[i].used) {
+                    set_str(L, "label", s->saves[i].name);
+                    set_int(L, "level", s->saves[i].level);
+                    set_num(L, "playtime", s->saves[i].playtime / 60.0); // (seconds)
+                    set_int(L, "volume", s->saves[i].cleared);
+                    set_bool(L, "parody", s->saves[i].parody != 0);
+                }
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "saves");
+        }
         push_shop_gate(L, *s);
 #ifdef IMOQ_UI_HOTBAR
         push_hotbar(L);

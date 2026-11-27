@@ -20435,10 +20435,23 @@ static inline void ClearEmptyLine(char*& line)
 }
 
 // Saving; card work runs in saveSys and reports through result
+#ifdef PC_PORT
+int PC_UiSaveFile();       // port/game/ui_actions.cpp: the file a mod's menu.act("save") asked for, -1 none
+int PC_UiSaveIssued();     // ... its data request made
+void PC_UiSaveIssue();
+int PC_UiSaveConfirm();    // ... a notice confirmed for it now (after a moment)
+void PC_UiSaveEnd(int ok, const char* why);
+#endif
 void ccMenuCtrl::RecordMenu()
 {
     ccMenuList* ml = &menuList[menu];
     int i;
+#ifdef PC_PORT
+    // A UI mod's menu.act("save", file) (port/game/ui_actions.cpp): the steps below confirmed for
+    // it, the file chosen, the overwrite question answered Yes (the mod asked its own), the notices
+    // confirmed after a moment; its result once the save is done or has failed.
+    const int pcSave = PC_UiSaveFile(); // -1 none
+#endif
     switch (proccess) {
     case 0:
 
@@ -20453,6 +20466,11 @@ void ccMenuCtrl::RecordMenu()
         waitCount = 0;
         proccess++;
     case 1:
+#ifdef PC_PORT
+        if (pcSave >= 0 && PC_UiSaveIssued()) {
+            PC_UiSaveEnd(0, "couldn't save"); // (back to the card's choice: the save failed)
+        }
+#endif
 
 
         if (menuStatus == 0 && waitCount == 0) {
@@ -20476,6 +20494,11 @@ void ccMenuCtrl::RecordMenu()
         Select(0, 0, 0);
         ml->index = ml->select;
         i = OkCancelPush();
+#ifdef PC_PORT
+        if (pcSave >= 0) {
+            i = saveData->assignPADok; // (the card chosen: the one already chosen)
+        }
+#endif
         if (i == saveData->assignPADok) {
             menuWindow->InitCursol(1);
             saveSys->LoadInfoReq(ml->index);
@@ -20526,8 +20549,25 @@ void ccMenuCtrl::RecordMenu()
             ml->page = ml->select;
 
             i = OkCancelPush();
+#ifdef PC_PORT
+            if (pcSave >= 0) {
+                if (PC_UiSaveIssued()) {
+                    PC_UiSaveEnd(1, 0); // (back at the file list after saving: done)
+                    i = 0;
+                }
+                else {
+                    ml->page = (signed short)pcSave;
+                    i = saveData->assignPADok;
+                }
+            }
+#endif
             if (i == saveData->assignPADok) {
                 menuWindow->InitCursol(1);
+#ifdef PC_PORT
+                if (pcSave >= 0) {
+                    PC_UiSaveIssue();
+                }
+#endif
 
                 saveSys->SaveDataReq(ml->page);
                 menuStatus = 3;
@@ -20558,6 +20598,11 @@ void ccMenuCtrl::RecordMenu()
         }
         break;
     case 100:
+#ifdef PC_PORT
+        if (pcSave >= 0) {
+            PC_UiSaveEnd(0, "cancelled");
+        }
+#endif
 
 
 
@@ -20662,7 +20707,11 @@ void ccMenuCtrl::RecordMenu()
                 waitCount = 10;
             }
             if (waitCount == 0) {
+#ifdef PC_PORT
+                if (OkPush() || (pcSave >= 0 && PC_UiSaveConfirm())) {
+#else
                 if (OkPush()) {
+#endif
                     saveSys->NextProccess(0);
                     waitCount = 10;
                     ccMsg->cursol = 0;
@@ -20688,6 +20737,12 @@ void ccMenuCtrl::RecordMenu()
                 Select(0, 0, 0);
 
                 i = OkCancelPush();
+#ifdef PC_PORT
+                if (pcSave >= 0 && PC_UiSaveIssued()) {
+                    ml->select = 0; // (overwrite: Yes, the mod asked its own question; one before the save, a card's, is the player's)
+                    i = saveData->assignPADok;
+                }
+#endif
                 if (i == saveData->assignPADok) {
                     saveSys->NextProccess(1 - ml->select);
                     menuStatus = 3;

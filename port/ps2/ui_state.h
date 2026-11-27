@@ -143,6 +143,7 @@ enum {
     IMOQ_ACT_LOG_OUT,       /* ... Log Out, confirmed */
     IMOQ_ACT_DEPOSIT,       /* storage: Kite's item (category, id) x count into it */
     IMOQ_ACT_WITHDRAW,      /* ... its item x count into Kite's */
+    IMOQ_ACT_SAVE,          /* the save screen's file id (0-11), confirmed; the result when it's written */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -323,6 +324,15 @@ typedef struct imoq_ui_state {
        40 slots, 99 of each. */
     short storage_open, storage_count;
     imoq_ui_item storage[40];
+    /* Saving (game.saves, request 36): the save screen's twelve files on the chosen card, while its
+       file list is up (saves_ready); each file's level, playtime (frames), name, and whether it's
+       used, cleared (a volume's end) or a parody (the game's colours). */
+    short saves_ready, saves_card;
+    struct {
+        short used, level, cleared, parody;
+        int playtime;
+        char name[24];
+    } saves[12];
 } imoq_ui_state;
 
 #ifdef __cplusplus
