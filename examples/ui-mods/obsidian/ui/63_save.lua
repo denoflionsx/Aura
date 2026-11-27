@@ -1,8 +1,10 @@
 -- Saving, in Obsidian's look: while the save screen lists the card's files (game.saves), a table
 -- of them (name, level, play time, a cleared volume's colour); a click asks first (overwriting a
 -- used file says so) and then saves there (menu.act "save"), the game's own steps confirmed for
--- the player; the result comes back as on("menu_act"). The game's pages stay under it.
--- API: game.saves, menu.act("save"), on("menu_act"), menu.current.
+-- the player; the result comes back as on("menu_act"). Before the files, the card choice
+-- (game.save_cards): each slot, whether a card's in it and its free space; a click chooses it
+-- (menu.act "save_card"). The game's pages stay under it.
+-- API: game.saves, game.save_cards, menu.act("save"/"save_card"), on("menu_act"), menu.current.
 
 local asking = nil  -- the file being asked about
 local saving = nil  -- the file being written
@@ -19,8 +21,19 @@ local function save_window()
   ui.set_next_window_pos(x, y, "first")
   if O.begin(title, { auto_resize = true, no_collapse = true }) then
     local s = O.s
-    if not game.saves then
-      ui.text_disabled(saving and ("Saving to file " .. saving .. "...") or "Choose the memory card in the game's menu.")
+    if not game.saves and game.save_cards then
+      ui.text_disabled("Which memory card?")
+      for _, c in ipairs(game.save_cards) do
+        local label = (c.label ~= "" and c.label or ("slot " .. c.slot)) .. (c.present and ("   " .. c.free_kb .. " KB free") or "   (no card)")
+        if not c.present then ui.push_style_color("text", O.C.dim) end
+        if ui.selectable(label, c.selected) then
+          local ok, why = menu.act("save_card", c)
+          if not ok then O.toast("Save: " .. why, O.C.bad) end
+        end
+        if not c.present then ui.pop_style_color() end
+      end
+    elseif not game.saves then
+      ui.text_disabled(saving and ("Saving to file " .. saving .. "...") or "Reading the memory card...")
     elseif ui.begin_table("files", 4, { row_bg = true, sizing_fixed = true }) then
       ui.table_setup_column("File", 40 * s)
       ui.table_setup_column("Name", 150 * s)

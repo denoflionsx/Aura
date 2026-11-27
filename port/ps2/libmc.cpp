@@ -426,6 +426,19 @@ void debug_save_poll()
 
 extern "C" {
 
+// The save screen's card choice for UI mods (game.save_cards): whether port has a card, and its free
+// space in KB.
+int imoq_mc_card_info(int port, int* free_kb)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!card_present(port)) {
+        *free_kb = 0;
+        return 0;
+    }
+    *free_kb = kCardClusters - used_clusters();
+    return 1;
+}
+
 int sceMcInit(void)
 {
     return 0;

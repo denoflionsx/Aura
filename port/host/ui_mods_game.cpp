@@ -969,6 +969,19 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_setfield(L, -2, "item");
             lua_setfield(L, -2, "box");
         }
+        if (s->save_cards_open) { // game.save_cards (request 41): the save screen's card choice
+            lua_createtable(L, 2, 0);
+            for (int i = 0; i < 2; i++) {
+                lua_createtable(L, 0, 5);
+                set_int(L, "slot", i + 1);
+                set_str(L, "label", s->save_card_label[i]);
+                set_bool(L, "present", s->save_card_present[i] != 0);
+                set_int(L, "free_kb", s->save_card_free[i]);
+                set_bool(L, "selected", s->save_card_selected == i);
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "save_cards");
+        }
         if (s->saves_ready) { // game.saves (request 36): the save screen's files, while it waits for one
             lua_createtable(L, 12, 0);
             for (int i = 0; i < 12; i++) {

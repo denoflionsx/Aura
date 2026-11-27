@@ -160,6 +160,7 @@ enum {
     IMOQ_ACT_TRADE,         /* a trade: the partner's offer (category, id) for words[]/counts[] */
     IMOQ_ACT_PRESENT,       /* a present: Kite's item (category, id) x count */
     IMOQ_ACT_FEED,          /* the Grunty: food (key item id 26-41) x count */
+    IMOQ_ACT_SAVE_CARD,     /* the save screen's card: id 0 or 1 */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -370,6 +371,12 @@ typedef struct imoq_ui_state {
     /* The Grunty being fed (game.grunty, request 36.5), while the feeding list waits: its key, name,
        growth (level, size, smell, crooked, cruel, iq, pure, foods eaten), the foods Kite has (key
        item ids 26-41, how many, what each does to size .. pure). grunty_open 0 otherwise. */
+    /* The save screen's card choice (game.save_cards, request 41), while it asks: each slot's card
+       (present, free KB, label), the cursor. save_cards_open 0 otherwise. */
+    short save_cards_open, save_card_selected;
+    short save_card_present[2];
+    int save_card_free[2];
+    char save_card_label[2][24];
     short grunty_open, grunty_food_count;
     unsigned grunty_key;
     char grunty_name[40];

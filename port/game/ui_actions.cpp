@@ -584,6 +584,8 @@ void PC_UiFlowEnd(int ok, const char* why)
 
 const char* PC_UiBoxDone(int ca, int id); // menu.cpp: a full bag at a box: take the find for ca/id, or leave it (ca < 0)
 
+extern "C" int imoq_mc_card_info(int port, int* free_kb); // port/ps2/libmc.cpp
+
 // menu.act("save") (request 36): the save screen's steps confirmed for the mod (menu.cpp
 // RecordMenu asks below), its result when the save is written or fails.
 namespace {
@@ -786,6 +788,26 @@ void PC_UiActions()
                 fail(&a, why);
             }
             else {
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
+        if (a.kind == IMOQ_ACT_SAVE_CARD) {
+            // The save screen's card (request 41): its cursor there and OK, as the player's.
+            int kb;
+            if (t != 53 || ccMenu->proccess != 2) {
+                fail(&a, t == 53 ? "not now" : "menu not open");
+            }
+            else if (a.id < 0 || a.id > 1) {
+                fail(&a, "no such slot");
+            }
+            else if (!imoq_mc_card_info(a.id, &kb)) {
+                fail(&a, "no card");
+            }
+            else {
+                PC_MenuListOf(53)->index = (short)a.id;
+                PC_PadPress(saveData->assignPADok);
                 a.ok = 1;
             }
             imoq_ui_action_done(&a);

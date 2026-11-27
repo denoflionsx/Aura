@@ -253,6 +253,7 @@ const ActName kActs[] = {
     { "deposit", IMOQ_ACT_DEPOSIT, "storage" },
     { "withdraw", IMOQ_ACT_WITHDRAW, "storage" },
     { "save", IMOQ_ACT_SAVE, "save" },
+    { "save_card", IMOQ_ACT_SAVE_CARD, "save" },
     { "box_take", IMOQ_ACT_BOX_TAKE, "box" },
     { "box_leave", IMOQ_ACT_BOX_LEAVE, "box" },
     { "trade", IMOQ_ACT_TRADE, "trade" },
@@ -402,6 +403,14 @@ const char* precheck(const imoq_ui_action& a)
         return s.box_open ? nullptr : "not now";
     case IMOQ_ACT_TUTORIAL:
         return s.tutorial_step ? nullptr : "not now";
+    case IMOQ_ACT_SAVE_CARD:
+        if (!s.save_cards_open) {
+            return "not now";
+        }
+        if (a.id < 0 || a.id > 1) {
+            return "no such slot";
+        }
+        return s.save_card_present[a.id] ? nullptr : "no card";
     case IMOQ_ACT_FEED: {
         if (!s.grunty_open) {
             return "not now";
@@ -570,7 +579,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
         return "?";
     }
     if (!act->kind) {
@@ -677,6 +686,16 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     case IMOQ_ACT_PRESENT:
         check_item(L, 2, a);
         a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), 1, 99));
+        break;
+    case IMOQ_ACT_SAVE_CARD: // (game.save_cards' entry, or its slot: 1, 2)
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "slot");
+            a.id = static_cast<int>(luaL_checkinteger(L, -1)) - 1;
+            lua_pop(L, 1);
+        }
+        else {
+            a.id = static_cast<int>(luaL_checkinteger(L, 2)) - 1;
+        }
         break;
     case IMOQ_ACT_SAVE: // (game.saves' entry, or its slot from 1)
         if (lua_istable(L, 2)) {
@@ -821,7 +840,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;

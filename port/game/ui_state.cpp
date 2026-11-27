@@ -43,6 +43,7 @@ int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while t
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
 int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
 int PC_UiTutorialStep(int* button, int* row, int* page); // port/game/ui_actions.cpp: the tutorial's step
+extern "C" int imoq_mc_card_info(int port, int* free_kb); // port/ps2/libmc.cpp
 int PC_UiGruntyFill(ccChar** who, short* growth, int* foods, int* counts, short (*effects)[6]); // menu.cpp: game.grunty
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
 int PC_ShopItems(int* out, int* kind); // menu.cpp: the open shop's items
@@ -1218,6 +1219,24 @@ void game_ui_state(imoq_ui_state* s)
         s->tutorial_button = (short)button;
         s->tutorial_row = (short)row;
         s->tutorial_page = (short)page;
+    }
+    // The save screen's card choice (request 41): RecordMenu's step 2.
+    s->save_cards_open = 0;
+    if (s->menu_type == 53 && ccMenu && ccMenu->proccess == 2) {
+        s->save_cards_open = 1;
+        s->save_card_selected = PC_MenuListOf(53)->index;
+        for (int i = 0; i < 2; i++) {
+            int kb = 0;
+            s->save_card_present[i] = (short)imoq_mc_card_info(i, &kb);
+            s->save_card_free[i] = kb;
+            char card[24], slot[24]; // (as the screen puts them together: "MEMORY CARD" "slot 1", 16-column rows)
+            list_row(recordMenuStr, 4, card, sizeof card);
+            list_row(recordMenuStr, i, slot, sizeof slot);
+            strncpy(s->save_card_label[i], card, sizeof s->save_card_label[i] - 1);
+            s->save_card_label[i][sizeof s->save_card_label[i] - 1] = 0;
+            strncat(s->save_card_label[i], " ", sizeof s->save_card_label[i] - 1 - strlen(s->save_card_label[i]));
+            strncat(s->save_card_label[i], slot, sizeof s->save_card_label[i] - 1 - strlen(s->save_card_label[i]));
+        }
     }
     s->grunty_open = 0;
     {
