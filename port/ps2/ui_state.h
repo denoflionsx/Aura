@@ -144,6 +144,7 @@ enum {
     IMOQ_ACT_CHOOSE, /* menu.choose: id the row */
     IMOQ_ACT_BACK,   /* menu.back */
     IMOQ_ACT_PAGE,   /* menu.page: a tabbed list's tab id (from 0) */
+    IMOQ_ACT_TUTORIAL, /* the tutorial's step, as the press it waits for */
     IMOQ_ACT_USE_KEY_ITEM, /* the Key Items page's OK on key item id */
     IMOQ_ACT_OPTION, /* an option (id: IMOQ_OPT_*) set to count, as its Options screen sets it */
     IMOQ_ACT_PARTY_ADD,     /* the Party menu's Add, confirmed: cast member id */
@@ -361,6 +362,10 @@ typedef struct imoq_ui_state {
        time a bubble opens, for on("bubble")). */
     short bubble_count;
     imoq_ui_bubble bubbles[4];
+    /* A tutorial (menus 75-85, request 36.9): what its step waits for: 1 a button (tutorial_button:
+       0 Personal, 1 chat, 2 action, 3 OK), 2 a row (tutorial_row, on tutorial_page) and OK; 0 it's
+       talking or waiting (its words are game.dialog). */
+    short tutorial_step, tutorial_button, tutorial_row, tutorial_page;
     /* A trade (game.trade, request 36.4): while its lists wait for a choice, stage 1 (what Kite
        wants) or 2 (what he gives); the partner; their offers (item, how many, their worth to the
        partner; a fixed trade's: the items it wants and how many); each of Kite's items' worth to

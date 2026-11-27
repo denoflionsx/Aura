@@ -15,6 +15,13 @@ local function wanted()
   return d
 end
 
+-- The pad's button marks the game's text uses (its own font has them; Obsidian's doesn't), as words.
+local MARKS = { ["\u{25B3}"] = "Triangle", ["\u{25CB}"] = "Circle", ["\u{25A1}"] = "Square", ["\u{00D7}"] = "Cross" }
+local function words(text)
+  for mark, name in pairs(MARKS) do text = text:gsub(mark, name) end
+  return text
+end
+
 local function portrait_of(d)
   local c = d.speaker_key and O.find(d.speaker_key)
   return c and c.portrait
@@ -51,8 +58,8 @@ local function dialog_window(d)
     local lh = 20 * s
     local widest = 0
     for i, full in ipairs(d.full) do
-      widest = math.max(widest, ui.text_size(full))
-      O.text(dl, tx, ty + (i - 1) * lh, O.C.text, d.text[i] or "", 16)
+      widest = math.max(widest, ui.text_size(words(full)))
+      O.text(dl, tx, ty + (i - 1) * lh, O.C.text, words(d.text[i] or ""), 16)
     end
     local area_w = math.max(widest, 360 * s)
     local area_h = math.max(3, #d.full) * lh -- (three lines always, as the game's box: it doesn't jump)

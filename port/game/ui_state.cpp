@@ -42,6 +42,7 @@ int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party sl
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
 int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
+int PC_UiTutorialStep(int* button, int* row, int* page); // port/game/ui_actions.cpp: the tutorial's step
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
 int PC_ShopItems(int* out, int* kind); // menu.cpp: the open shop's items
 void PC_UiMapFill(imoq_ui_state* s);   // port/game/ui_map.cpp: the minimap
@@ -587,6 +588,7 @@ unsigned sjis_cp(unsigned c)
     case 0x8176: return 0x300D;
     case 0x817B: return '+';
     case 0x817C: return '-';
+    case 0x817E: return 0x00D7;
     case 0x8181: return '=';
     case 0x8183: return '<';
     case 0x8184: return '>';
@@ -1208,6 +1210,13 @@ void game_ui_state(imoq_ui_state* s)
             }
             s->trade_value_count = (short)(s->item_count < 40 ? s->item_count : 40);
         }
+    }
+    {
+        int button, row, page;
+        s->tutorial_step = (short)PC_UiTutorialStep(&button, &row, &page);
+        s->tutorial_button = (short)button;
+        s->tutorial_row = (short)row;
+        s->tutorial_page = (short)page;
     }
     s->box_open = 0;
     {

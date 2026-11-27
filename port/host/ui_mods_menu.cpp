@@ -257,6 +257,7 @@ const ActName kActs[] = {
     { "box_leave", IMOQ_ACT_BOX_LEAVE, "box" },
     { "trade", IMOQ_ACT_TRADE, "trade" },
     { "present", IMOQ_ACT_PRESENT, "trade" },
+    { "tutorial", IMOQ_ACT_TUTORIAL, "tutorial" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -398,6 +399,8 @@ const char* precheck(const imoq_ui_action& a)
         return a.category == 15 ? "can't throw that away" : it ? nullptr : "Kite has none";
     case IMOQ_ACT_BOX_LEAVE:
         return s.box_open ? nullptr : "not now";
+    case IMOQ_ACT_TUTORIAL:
+        return s.tutorial_step ? nullptr : "not now";
     case IMOQ_ACT_TRADE: { // (the worths and slots: the game checks them, "not enough")
         if (!s.trade_stage) {
             return "not now";
@@ -555,7 +558,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial)", name);
         return "?";
     }
     if (!act->kind) {
@@ -604,6 +607,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     case IMOQ_ACT_GATE_OUT:
     case IMOQ_ACT_LOG_OUT:
     case IMOQ_ACT_BOX_LEAVE:
+    case IMOQ_ACT_TUTORIAL:
         break;
     case IMOQ_ACT_BOX_TAKE:
         check_item(L, 2, a);
@@ -793,7 +797,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;

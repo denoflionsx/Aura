@@ -913,6 +913,24 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_setfield(L, -2, "items");
             lua_setfield(L, -2, "trade");
         }
+        if (s->menu_type >= 75 && s->menu_type <= 85) { // game.tutorial (request 36.9): what its step waits for
+            static const char* const kButtons[4] = { "personal", "chat", "action", "ok" };
+            lua_createtable(L, 0, 4);
+            set_str(L, "step", s->tutorial_step == 1 ? "press" : s->tutorial_step == 2 ? "choose" : "wait");
+            if (s->tutorial_step == 1) {
+                set_str(L, "button", kButtons[s->tutorial_button >= 0 && s->tutorial_button < 4 ? s->tutorial_button : 3]);
+            }
+            if (s->tutorial_step == 2) {
+                set_int(L, "row", s->tutorial_row + 1);
+                if (s->tutorial_page >= 0) {
+                    set_int(L, "page", s->tutorial_page + 1);
+                }
+                if (s->opt_count > s->tutorial_row && s->tutorial_page < 0) {
+                    set_str(L, "label", s->opt_label[s->tutorial_row]);
+                }
+            }
+            lua_setfield(L, -2, "tutorial");
+        }
         if (s->box_open) { // game.box (request 36): a full bag at a box, the game asking
             lua_createtable(L, 0, 1);
             lua_createtable(L, 0, 3);

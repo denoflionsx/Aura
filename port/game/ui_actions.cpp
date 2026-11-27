@@ -632,6 +632,89 @@ void PC_UiSaveEnd(int ok, const char* why)
     g_save_issued = 0;
 }
 
+// The tutorial's menus (75-85: the Personal, Party, gate, skill, target and chat menus as Orca
+// walks Kite through them; menu.cpp *MenuT): what the step at hand waits for, as their code checks
+// it (request 36.9). 1 a button (0 Personal, 1 chat, 2 action, 3 OK), 2 a row (and page) then OK.
+int PC_UiTutorialStep(int* button, int* row, int* page)
+{
+    int t = ccMenu ? ccMenu->CheckMenuType() : -1;
+    int p = ccMenu ? ccMenu->proccess : -1;
+    *button = 3;
+    *row = 0;
+    *page = -1;
+    switch (t) {
+    case 75: // (Personal: open it, then Party)
+    case 80: // (Personal: open it, then Skills)
+        if (p == 1) {
+            *button = 0;
+            return 1;
+        }
+        if (p == 2) {
+            *row = t == 75 ? 6 : 0;
+            return 2;
+        }
+        break;
+    case 76: // (Party: Add)
+        if (p == 2) {
+            return 2;
+        }
+        break;
+    case 77: // (Add: the member, then Yes)
+        if (p == 2) {
+            return 1;
+        }
+        if (p == 5) {
+            *row = 1;
+            return 2;
+        }
+        break;
+    case 78: // (the gate: on, then New Keyword)
+        if (p == 2) {
+            return 1;
+        }
+        if (p == 4) {
+            *row = 1;
+            return 2;
+        }
+        break;
+    case 79: // (New Keyword: its three words, then Warp)
+        if (p == 3 || p == 5 || p == 7 || p == 12) {
+            return 2;
+        }
+        break;
+    case 81: // (Skills: Repth, on its third page)
+        if (p == 2) {
+            *page = 2;
+            return 2;
+        }
+        break;
+    case 82: // (the target)
+        if (p == 2) {
+            return 1;
+        }
+        break;
+    case 83: // (the chat menu: open it, then its second order)
+        if (p == 1) {
+            *button = 1;
+            return 1;
+        }
+        if (p == 20) {
+            *page = 0;
+            *row = 1;
+            return 2;
+        }
+        break;
+    case 84:
+    case 85: // (a treasure: the action button)
+        if (p == 1) {
+            *button = 2;
+            return 1;
+        }
+        break;
+    }
+    return 0;
+}
+
 void PC_UiActions()
 {
     int ids[3];
@@ -778,6 +861,28 @@ void PC_UiActions()
                 fail(&a, why);
             }
             else {
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
+        if (a.kind == IMOQ_ACT_TUTORIAL) {
+            // The tutorial's step, as the press it waits for (the row and page set first).
+            int button, row, page;
+            int step = saveData ? PC_UiTutorialStep(&button, &row, &page) : 0;
+            if (!step) {
+                fail(&a, "not now");
+            }
+            else {
+                if (step == 2) {
+                    ccMenuList* ml = PC_MenuListOf(t);
+                    if (page >= 0) {
+                        ml->page = (short)page;
+                    }
+                    ml->select = (short)row;
+                }
+                int mask = button == 0 ? saveData->assignPADpersonal : button == 1 ? saveData->assignPADchat : button == 2 ? saveData->assignPADaction : saveData->assignPADok;
+                PC_PadPress(step == 2 ? saveData->assignPADok : mask);
                 a.ok = 1;
             }
             imoq_ui_action_done(&a);
