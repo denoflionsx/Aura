@@ -1,11 +1,12 @@
 -- Obsidian's settings (the Mods window's Settings button: on "settings"), its menu in the
 -- overlay's menu bar (on "menu_bar": menu_item, begin_menu), its hotkeys (input.bind, on
--- "hotkey": the player changes them in the Mods window), and what it says when it loads.
+-- "hotkey"; changed here: Change waits for the next key, input.capture_key, and puts the hotkey on
+-- it, input.set_hotkey; or in the Mods window), and what it says when it loads.
 -- "What the game shows" also drives the game's open menu from here: its choices
 -- (menu.options), choosing one (menu.choose) and going back (menu.back).
 -- API: checkbox, slider, slider_int, drag, combo, color_edit, collapsing_header, tree_node,
 -- radio_button, tables, ui.fonts, ui.image (the logo), ui.clear_layout, ui.set_layout_mode,
--- hud.parts/hidden, input.actions/button/allowed, input.bind/hotkey, menu.list/options/choose/
+-- hud.parts/hidden, input.actions/button/allowed, input.bind/hotkey/set_hotkey/capture_key, menu.list/options/choose/
 -- back, game.dialog/paused/seq, ui.display_size, ui.push_item_width, ui.rgba,
 -- ui.set_window_font_scale.
 
@@ -35,6 +36,7 @@ for _, h in ipairs(HOTKEYS) do
   if not key then log(h[2] .. ": no hotkey (" .. why .. ")") end
 end
 on("hotkey", function(id) O.open[id] = not O.open[id] end)
+local capturing = nil -- the hotkey whose new key is awaited (input.capture_key)
 
 local function check(key, label)
   local c, v = ui.checkbox(label, settings[key])
@@ -107,6 +109,45 @@ function O.settings_ui()
     _, settings.meter_mode = ui.combo("Meter shows", settings.meter_mode, { "Damage done", "Healing", "Damage taken" })
     _, settings.meter_rows = ui.slider_int("Meter rows", settings.meter_rows, 1, 10)
     _, settings.toast_seconds = ui.slider("Messages stay", settings.toast_seconds, 1, 10, "%.0f s")
+  end
+
+  if ui.collapsing_header("Hotkeys") then
+    for _, h in ipairs(HOTKEYS) do
+      ui.push_id(h[1])
+      ui.text(h[2]:gsub("^Obsidian: ", ""))
+      ui.same_line(140 * s)
+      local key = input.hotkey(h[1])
+      if capturing == h[1] then
+        -- Waiting for the key (input.capture_key: nil until it comes; "" none; false Esc).
+        ui.text_colored(O.C.gold, "Press a key (Esc: cancel, Backspace: none)")
+        local k = input.capture_key()
+        if k ~= nil then
+          capturing = nil
+          if k ~= false then -- (the key press is the player's action: set it now)
+            local ok, why = input.set_hotkey(h[1], k)
+            if ok then O.toast("Hotkey: " .. (k ~= "" and k or "none"), O.C.good) else O.toast("Hotkey: " .. why, O.C.bad) end
+          end
+        end
+      else
+        ui.text_colored(key ~= "" and settings.accent or O.C.dim, key ~= "" and key or "none")
+        ui.same_line(260 * s)
+        if ui.small_button("Change") then
+          local _, why = input.capture_key()
+          if why then O.toast("Hotkey: " .. why, O.C.bad) else capturing = h[1] end
+        end
+        ui.same_line()
+        if ui.small_button("Clear") then
+          local ok, why = input.set_hotkey(h[1], "")
+          if not ok then O.toast("Hotkey: " .. why, O.C.bad) end
+        end
+        ui.same_line()
+        if ui.small_button("Default") then
+          local ok, why = input.set_hotkey(h[1])
+          if not ok then O.toast("Hotkey: " .. why, O.C.bad) end
+        end
+      end
+      ui.pop_id()
+    end
   end
 
   if ui.collapsing_header("Windows") then

@@ -40,6 +40,11 @@ std::vector<Pressed> g_pressed;
 // The Mods window's rebinding: which hotkey waits for a key.
 std::string g_capture_mod, g_capture_id;
 
+// input.capture_key (request 38): the mod waiting for a key, and what came (kept until it asks):
+// a key name, "" for none (Backspace, Delete), or cancelled (Esc).
+std::string g_key_mod;
+std::map<std::string, std::pair<bool, std::string>> g_key_got; // mod -> (cancelled, key)
+
 fs::path saved_path()
 {
     fs::path dir = g_dir.empty() ? fs::u8path(ps2::exe_dir()) / "ui-settings" : fs::u8path(g_dir);
@@ -251,11 +256,105 @@ int l_hotkey(lua_State* L)
     return 1;
 }
 
+// input.set_hotkey(id, key) -> ok [, why]: one of this mod's hotkeys on key ("" none, nil back to
+// the mod's default), as the Mods window's rebinding: kept in hotkeys.txt, a key something else has
+// refused with what has it. On the player's click only (request 38).
+int l_set_hotkey(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    std::string id = luaL_checkstring(L, 1);
+    bool deflt = lua_isnoneornil(L, 2);
+    std::string key = deflt ? "" : luaL_checkstring(L, 2);
+    Hotkey* h = nullptr;
+    for (Hotkey& x : m.hotkeys) {
+        if (x.id == id) {
+            h = &x;
+        }
+    }
+    if (!h) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "no such hotkey");
+        return 2;
+    }
+    int sc = 0, mods = 0;
+    if (!key.empty() && !parse(key, &sc, &mods)) {
+        return luaL_error(L, "input.set_hotkey: no key \"%s\" (names as \"P\", \"F7\", \"Ctrl+Shift+K\")", key.c_str());
+    }
+    if (!key.empty()) {
+        std::string taken = key_taken(sc, mods, &m, h->id);
+        if (!taken.empty()) {
+            lua_pushboolean(L, 0);
+            lua_pushstring(L, (format(sc, mods) + " is " + taken).c_str());
+            return 2;
+        }
+    }
+    if (!may_act_menu(m)) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "no click");
+        return 2;
+    }
+    load_saved();
+    if (deflt) {
+        g_saved.erase(m.name + "\t" + h->id);
+    }
+    else {
+        g_saved[m.name + "\t" + h->id] = key.empty() ? "" : format(sc, mods);
+    }
+    save_saved();
+    resolve(m, *h);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// input.capture_key() -> nil while waiting, then the key the player pressed (a key name with its
+// Ctrl+/Shift+/Alt+), "" for Backspace or Delete (none), false for Esc (cancelled). It starts on
+// the call after the player's click; the key doesn't reach the game or fire hotkeys (request 38).
+// The call that gives the key counts as the player's action (an input.set_hotkey in it is taken).
+int l_capture_key(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    auto got = g_key_got.find(m.name);
+    if (got != g_key_got.end()) {
+        bool cancelled = got->second.first;
+        std::string key = got->second.second;
+        g_key_got.erase(got);
+        if (cancelled) {
+            lua_pushboolean(L, 0);
+        }
+        else {
+            m.gesture = true; // (the key press is the player's action: an input.set_hotkey with it is taken)
+            lua_pushstring(L, key.c_str());
+        }
+        return 1;
+    }
+    if (g_key_mod == m.name) {
+        lua_pushnil(L); // (waiting)
+        return 1;
+    }
+    if (!g_key_mod.empty() || !g_capture_mod.empty()) {
+        lua_pushnil(L);
+        lua_pushstring(L, "busy"); // (another mod, or the Mods window, waits for a key)
+        return 2;
+    }
+    if (!may_act_menu(m)) {
+        lua_pushnil(L);
+        lua_pushstring(L, "no click");
+        return 2;
+    }
+    g_key_mod = m.name;
+    lua_pushnil(L);
+    return 1;
+}
+
 } // namespace
 
 void open_hotkeys(lua_State* L)
 {
     lua_getglobal(L, "input");
+    lua_pushcfunction(L, l_set_hotkey);
+    lua_setfield(L, -2, "set_hotkey");
+    lua_pushcfunction(L, l_capture_key);
+    lua_setfield(L, -2, "capture_key");
     lua_pushcfunction(L, l_bind);
     lua_setfield(L, -2, "bind");
     lua_pushcfunction(L, l_hotkey);
@@ -266,6 +365,26 @@ void open_hotkeys(lua_State* L)
 bool hotkey_key(int sc, int mods, bool repeat, bool typing)
 {
     mods = norm_mods(mods);
+    if (!g_key_mod.empty()) { // (a mod's input.capture_key)
+        if (repeat || sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL || sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT
+            || sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT) {
+            return true; // (a modifier alone: wait for the key it goes with)
+        }
+        bool still = false;
+        for (const auto& m : mods_loaded()) {
+            still = still || m->name == g_key_mod;
+        }
+        if (still) {
+            if (sc == SDL_SCANCODE_ESCAPE) {
+                g_key_got[g_key_mod] = { true, "" };
+            }
+            else {
+                g_key_got[g_key_mod] = { false, (sc == SDL_SCANCODE_BACKSPACE || sc == SDL_SCANCODE_DELETE) ? "" : format(sc, mods) };
+            }
+        }
+        g_key_mod.clear();
+        return true;
+    }
     if (!g_capture_mod.empty()) {
         if (repeat) {
             return true;
@@ -311,7 +430,7 @@ bool hotkey_key(int sc, int mods, bool repeat, bool typing)
 
 bool hotkey_capturing()
 {
-    return !g_capture_mod.empty();
+    return !g_capture_mod.empty() || !g_key_mod.empty();
 }
 
 std::vector<std::pair<std::string, std::string>> hotkeys_pressed()

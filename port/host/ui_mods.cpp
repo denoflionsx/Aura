@@ -2208,6 +2208,29 @@ end)
         hotkey_key(SDL_SCANCODE_K, SDL_KMOD_CTRL, false, false);
         run_frames(1);
         check(logged("hk1: pressed\tmenu\tCtrl+K"), "a rebinding is kept (ui-settings/hotkeys.txt)");
+        // input.set_hotkey / input.capture_key (request 38): on the player's action (a hotkey's press counts).
+        Source hk3 { "hk3", { { "ui/c.lua", "input.bind('go', 'Go', 'J')\nlog('unclicked', input.set_hotkey('go', 'L'), input.capture_key())\nlocal n, waiting = 0, false\n"
+                                            "on('hotkey', function(id) n = n + 1\n"
+                                            "  if n == 1 then log('taken', input.set_hotkey('go', 'F2')) log('set', input.set_hotkey('go', 'L'), input.hotkey('go')) end\n"
+                                            "  if n == 2 then log('cap', input.capture_key()) waiting = true end end)\n"
+                                            "on('frame', function() if waiting then local k = input.capture_key() if k ~= nil then log('got', k, input.set_hotkey('go', k), input.hotkey('go')) waiting = false end end end)\n" } } };
+        sources = { hk3 };
+        log.clear();
+        request_reload();
+        run_frames(1);
+        check(logged("hk3: unclicked\tfalse\tnil\tno click"), "input.set_hotkey, input.capture_key need the player's action");
+        hotkey_key(SDL_SCANCODE_J, 0, false, false);
+        run_frames(1);
+        check(logged("hk3: taken\tfalse\tF2 is the overlay's") && logged("hk3: set\ttrue\tL"), "input.set_hotkey: a taken key refused with why; a free one taken");
+        hotkey_key(SDL_SCANCODE_L, 0, false, false);
+        run_frames(1);
+        check(logged("hk3: cap\tnil") && hotkey_capturing(), "input.capture_key waits for a key");
+        check(hotkey_key(SDL_SCANCODE_LSHIFT, SDL_KMOD_SHIFT, false, false) && hotkey_key(SDL_SCANCODE_M, SDL_KMOD_SHIFT, false, false) && !hotkey_capturing(),
+            "input.capture_key takes the next key (past a modifier alone), kept from the game");
+        run_frames(1);
+        check(logged("hk3: got\tShift+M\ttrue\tShift+M"), "input.capture_key gives the key pressed, a press set_hotkey takes");
+        hotkey_key(SDL_SCANCODE_L, 0, false, false); // (L: hk3's go, n = 3: nothing)
+        run_frames(1);
         sources = {};
         request_reload();
         run_frames(1);
