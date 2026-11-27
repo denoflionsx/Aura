@@ -43,6 +43,7 @@ int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while t
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
 int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
 int PC_UiTutorialStep(int* button, int* row, int* page); // port/game/ui_actions.cpp: the tutorial's step
+int PC_UiGruntyFill(ccChar** who, short* growth, int* foods, int* counts, short (*effects)[6]); // menu.cpp: game.grunty
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
 int PC_ShopItems(int* out, int* kind); // menu.cpp: the open shop's items
 void PC_UiMapFill(imoq_ui_state* s);   // port/game/ui_map.cpp: the minimap
@@ -1217,6 +1218,25 @@ void game_ui_state(imoq_ui_state* s)
         s->tutorial_button = (short)button;
         s->tutorial_row = (short)row;
         s->tutorial_page = (short)page;
+    }
+    s->grunty_open = 0;
+    {
+        ccChar* who;
+        int foods[16], counts[16];
+        short effects[16][6];
+        int n = PC_UiGruntyFill(&who, s->grunty_growth, foods, counts, effects);
+        if (n >= 0) {
+            s->grunty_open = 1;
+            s->grunty_key = imoq_ui_key(who);
+            copy_name(s->grunty_name, who->base ? who->base->name : "");
+            s->grunty_food_count = (short)(n < 16 ? n : 16);
+            for (int k = 0; k < s->grunty_food_count; k++) {
+                s->grunty_foods[k].id = (short)foods[k];
+                s->grunty_foods[k].count = (short)counts[k];
+                memcpy(s->grunty_foods[k].effect, effects[k], sizeof s->grunty_foods[k].effect);
+                copy_name(s->grunty_foods[k].name, ccGetItemName(15, foods[k]));
+            }
+        }
     }
     s->box_open = 0;
     {

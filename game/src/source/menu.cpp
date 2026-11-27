@@ -876,6 +876,14 @@ int PC_UiPersonalMenu()
 // and Log Out once confirmed (the mod asks its own question). Why not, or null: Gate Out only where
 // the menu has it and doesn't grey it (the field's menu, out of battle, the event manager
 // allowing it: SystemMenu), Log Out in a town (the town's menu).
+// A mod's trade, present or feeding carried through its menu's steps (request 36.4/36.5: menu.cpp
+// TradeMenu, TradeSubMenu, PresentMenu, BreedingMenu; the helpers before TradeMenu).
+static struct PcTradeAsk {
+    int phase; // 0 none; trade: 1 choose the item, 2 the offer, 3 the question; present: 11 choose, 12 the question; feeding: 21, 22
+    int get, give[3], count[3];
+} g_pc_trade;
+static void PcTradeEnd(int ok, const char* why);
+
 // A full bag at a box (request 36: game.box, menu.act "box_take"/"box_leave"): the find, while the
 // game asks whether to throw something away for it (GetItemMenu's question, step 21) or which
 // (ReplaceItemMenu's list, step 1); 0 when it isn't asking.
@@ -16914,6 +16922,29 @@ void ccMenuCtrl::BreedingMenu()
         }
         break;
     case 1:
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 21) { // (a mod's menu.act("grunty_feed"): its food and count, as chosen)
+            imp = saveData->GetImpItemList();
+            my = 0;
+            for (i = 26; i < 42; i++) {
+                if (imp[i] > 0) {
+                    if (i == g_pc_trade.get) {
+                        ml->select = (signed short)my;
+                    }
+                    my++;
+                }
+            }
+            itemNum = g_pc_trade.get | 0xF0000;
+            waitCount = g_pc_trade.count[0];
+            exceptionDisp = 2;
+            menuStatus = 3;
+            menuWindow->InitCursol(1);
+            menuWindowPr->InitCursol(1);
+            g_pc_trade.phase = 22;
+            proccess = 3;
+            break;
+        }
+#endif
         SelectScr(0, 0, 0);
         i = OkCancelPush();
         if (i == saveData->assignPADcancel) {
@@ -17042,6 +17073,13 @@ void ccMenuCtrl::BreedingMenu()
         Select(0, 0, 0);
 
         i = OkCancelPush();
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 22) { // (its question: Yes, the mod asked its own)
+            ml->select = 0;
+            i = saveData->assignPADok;
+            PcTradeEnd(1, 0);
+        }
+#endif
         if (i == saveData->assignPADcancel) {
             ccMsg->Close();
             menuWindow->InitCursol(1);
@@ -17687,10 +17725,6 @@ void ccMenuCtrl::TalkMenu()
 void PC_UiFlowEnd(int ok, const char* why); // port/game/ui_actions.cpp: the mod's result
 
 namespace {
-struct PcTradeAsk {
-    int phase; // 0 none; trade: 1 choose the item, 2 the offer, 3 the question; present: 11 choose, 12 the question
-    int get, give[3], count[3];
-} g_pc_trade;
 
 // The partner's list (TradeMenu's tsil), tf: a fixed trade's (tpcTradeList: 4 rows an offer, the
 // first what they give, the rest what they want); 0 when there's none.
@@ -17892,6 +17926,57 @@ const char* PC_UiPresentStart(int code, int count)
 void PC_UiTradeCancel()
 {
     g_pc_trade.phase = 0;
+}
+
+// game.grunty (request 36.5): the Grunty being fed and the foods Kite has (key items 26-41, each
+// with what it does: foodTbl), while the feeding list waits for a choice (BreedingMenu's step 1).
+int PC_UiGruntyFill(ccChar** who, short* growth, int* foods, int* counts, short (*effects)[6])
+{
+    if (!ccMenu || !saveData || ccMenu->CheckMenuType() != 56 || ccMenu->proccess != 1 || !cmndTargetPrev) {
+        return -1;
+    }
+    ccPGuso* pg = (ccPGuso*)cmndTargetPrev;
+    growth[0] = pg->grow.level;
+    growth[1] = pg->grow.size;
+    growth[2] = pg->grow.smell;
+    growth[3] = pg->grow.crooked;
+    growth[4] = pg->grow.cruel;
+    growth[5] = pg->grow.iq;
+    growth[6] = pg->grow.pure;
+    growth[7] = (short)pg->grow.foodNum;
+    *who = cmndTargetPrev;
+    char* imp = saveData->GetImpItemList();
+    int n = 0;
+    for (int i = 26; i < 42; i++) {
+        if (imp[i] > 0) {
+            foods[n] = i;
+            counts[n] = imp[i];
+            FOOD_PARAM* f = &foodTbl[i - 26];
+            effects[n][0] = f->size, effects[n][1] = f->smell, effects[n][2] = f->crooked;
+            effects[n][3] = f->cruel, effects[n][4] = f->iq, effects[n][5] = f->pure;
+            n++;
+        }
+    }
+    return n;
+}
+
+// menu.act("grunty_feed"): food (key item 26-41) x count, from the feeding list.
+const char* PC_UiFeedStart(int food, int count)
+{
+    if (!ccMenu || ccMenu->CheckMenuType() != 56 || ccMenu->proccess != 1 || !cmndTargetPrev || g_pc_trade.phase) {
+        return g_pc_trade.phase ? "busy" : "not now";
+    }
+    char* imp = saveData->GetImpItemList();
+    if (food < 26 || food >= 42) {
+        return "not a food";
+    }
+    if (count < 1 || imp[food] < count) {
+        return imp[food] <= 0 ? "Kite has none" : "Kite hasn't that many";
+    }
+    g_pc_trade.phase = 21;
+    g_pc_trade.get = food;
+    g_pc_trade.count[0] = count;
+    return 0;
 }
 
 static void PcTradeEnd(int ok, const char* why)

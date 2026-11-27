@@ -931,6 +931,35 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             }
             lua_setfield(L, -2, "tutorial");
         }
+        if (s->grunty_open) { // game.grunty (request 36.5): the Grunty being fed, and the foods
+            static const char* const kTraits[6] = { "size", "smell", "crooked", "cruel", "iq", "pure" };
+            lua_createtable(L, 0, 5);
+            set_str(L, "name", s->grunty_name);
+            set_int(L, "key", s->grunty_key);
+            set_int(L, "level", s->grunty_growth[0]);
+            set_int(L, "eaten", s->grunty_growth[7]);
+            lua_createtable(L, 0, 6);
+            for (int k = 0; k < 6; k++) {
+                set_int(L, kTraits[k], s->grunty_growth[1 + k]);
+            }
+            lua_setfield(L, -2, "traits");
+            lua_createtable(L, s->grunty_food_count, 0);
+            for (int i = 0; i < s->grunty_food_count && i < 16; i++) {
+                lua_createtable(L, 0, 5);
+                set_int(L, "id", s->grunty_foods[i].id);
+                set_int(L, "category", 15);
+                set_str(L, "name", s->grunty_foods[i].name);
+                set_int(L, "count", s->grunty_foods[i].count);
+                lua_createtable(L, 0, 6);
+                for (int k = 0; k < 6; k++) {
+                    set_int(L, kTraits[k], s->grunty_foods[i].effect[k]);
+                }
+                lua_setfield(L, -2, "effects");
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "foods");
+            lua_setfield(L, -2, "grunty");
+        }
         if (s->box_open) { // game.box (request 36): a full bag at a box, the game asking
             lua_createtable(L, 0, 1);
             lua_createtable(L, 0, 3);

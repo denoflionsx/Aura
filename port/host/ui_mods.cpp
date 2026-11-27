@@ -1928,6 +1928,8 @@ end)
                                              "      if clicks == 13 then log('back', menu.back()) end\n"
                                              "      if clicks == 14 then local d = game.dialog log('dialog', d.text[1], d.full[1], d.speaker, d.speaker_key, d.waiting, #d.choices,"
                                              " d.choices[2], d.selected, dialog.choose(2)) log('again', dialog.next()) end\n"
+                                             "      if clicks == 16 then local g = game.grunty log('grunty', g.name, g.level, g.traits.iq, #g.foods, g.foods[1].name, g.foods[1].effects.size,"
+                                             " menu.act('grunty_feed', g.foods[1], 2)) log('feed many', menu.act('grunty_feed', g.foods[1], 9)) end\n"
                                              "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
@@ -2067,6 +2069,19 @@ end)
             check(logged("acts: bubbles\t1\tMutsuki\tHello!\t9\t1.5\tfalse") && count_logged("acts: bubble\tMutsuki\tHello!\t9") == 1,
                 "game.bubbles: the speech bubbles up now; on(\"bubble\") once as one opens");
             ast.bubble_count = 0;
+            // game.grunty, menu.act("grunty_feed") (request 36.5): the feeding list.
+            ast.menu_type = 56, ast.menu_root = 27, ast.menu_parent = 27;
+            ast.grunty_open = 1, ast.grunty_key = 11, ast.grunty_food_count = 1;
+            std::snprintf(ast.grunty_name, sizeof ast.grunty_name, "Chim");
+            ast.grunty_growth[0] = 3, ast.grunty_growth[5] = 12;
+            ast.grunty_foods[0].id = 31, ast.grunty_foods[0].count = 5, ast.grunty_foods[0].effect[0] = 2;
+            std::snprintf(ast.grunty_foods[0].name, sizeof ast.grunty_foods[0].name, "Cordyceps");
+            size_t before = queued.size();
+            click();
+            check(logged("acts: grunty\tChim\t3\t12\t1\tCordyceps\t2\ttrue") && logged("acts: feed many\tfalse\tno click") && queued.size() == before + 1
+                      && queued.back().kind == IMOQ_ACT_FEED && queued.back().id == 31 && queued.back().count == 2,
+                "game.grunty: the Grunty and the foods; menu.act(\"grunty_feed\") queued");
+            ast.grunty_open = 0;
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);

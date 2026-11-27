@@ -258,6 +258,7 @@ const ActName kActs[] = {
     { "trade", IMOQ_ACT_TRADE, "trade" },
     { "present", IMOQ_ACT_PRESENT, "trade" },
     { "tutorial", IMOQ_ACT_TUTORIAL, "tutorial" },
+    { "grunty_feed", IMOQ_ACT_FEED, "breeder" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -401,6 +402,17 @@ const char* precheck(const imoq_ui_action& a)
         return s.box_open ? nullptr : "not now";
     case IMOQ_ACT_TUTORIAL:
         return s.tutorial_step ? nullptr : "not now";
+    case IMOQ_ACT_FEED: {
+        if (!s.grunty_open) {
+            return "not now";
+        }
+        for (int i = 0; i < s.grunty_food_count && i < 16; i++) {
+            if (s.grunty_foods[i].id == a.id) {
+                return a.count < 1 || s.grunty_foods[i].count < a.count ? "Kite hasn't that many" : nullptr;
+            }
+        }
+        return a.id >= 26 && a.id < 42 ? "Kite has none" : "not a food";
+    }
     case IMOQ_ACT_TRADE: { // (the worths and slots: the game checks them, "not enough")
         if (!s.trade_stage) {
             return "not now";
@@ -558,7 +570,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed)", name);
         return "?";
     }
     if (!act->kind) {
@@ -650,6 +662,18 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
         break;
     }
+    case IMOQ_ACT_FEED: // (game.grunty.foods' entry, or a key item's id)
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "id");
+            a.id = static_cast<int>(luaL_checkinteger(L, -1));
+            lua_pop(L, 1);
+        }
+        else {
+            a.id = static_cast<int>(luaL_checkinteger(L, 2));
+        }
+        a.category = 15;
+        a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), 1, 99));
+        break;
     case IMOQ_ACT_PRESENT:
         check_item(L, 2, a);
         a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), 1, 99));
@@ -797,7 +821,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;

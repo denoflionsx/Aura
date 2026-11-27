@@ -557,12 +557,13 @@ static const char* storage_move(int deposit, int ca, int id, int n)
 
 const char* PC_UiTradeStart(int get, const int* give, const int* count); // menu.cpp: menu.act("trade")
 const char* PC_UiPresentStart(int code, int count);                      // ... menu.act("present")
+const char* PC_UiFeedStart(int food, int count);                         // ... menu.act("grunty_feed")
 void PC_UiTradeCancel();
 
 // A mod's trade or present (request 36.4): carried through the menu's steps (menu.cpp), its
 // result once they've done it or it closed.
 namespace {
-int g_flow = 0; // 0 none, else the menu types it runs in: 1 trade (48, 49), 2 present (50)
+int g_flow = 0; // 0 none, else the menu types it runs in: 1 trade (48, 49), 2 present (50), 3 feeding (56)
 imoq_ui_action g_flow_act;
 } // namespace
 
@@ -732,7 +733,7 @@ void PC_UiActions()
     }
     if (g_flow) {
         int ft = ccMenu ? ccMenu->CheckMenuType() : -1;
-        if (ft != 88 && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != 50)) {
+        if (ft != 88 && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != (g_flow == 2 ? 50 : 56))) {
             PC_UiTradeCancel();
             PC_UiFlowEnd(0, "menu closed");
         }
@@ -813,16 +814,17 @@ void PC_UiActions()
             }
             continue;
         }
-        if (a.kind == IMOQ_ACT_TRADE || a.kind == IMOQ_ACT_PRESENT) {
+        if (a.kind == IMOQ_ACT_TRADE || a.kind == IMOQ_ACT_PRESENT || a.kind == IMOQ_ACT_FEED) {
             const char* why = g_flow ? "busy"
-                : a.kind == IMOQ_ACT_TRADE ? PC_UiTradeStart((a.category << 16) | (a.id & 0xFFFF), a.words, a.counts)
-                                           : PC_UiPresentStart((a.category << 16) | (a.id & 0xFFFF), a.count);
+                : a.kind == IMOQ_ACT_TRADE   ? PC_UiTradeStart((a.category << 16) | (a.id & 0xFFFF), a.words, a.counts)
+                : a.kind == IMOQ_ACT_PRESENT ? PC_UiPresentStart((a.category << 16) | (a.id & 0xFFFF), a.count)
+                                             : PC_UiFeedStart(a.id, a.count);
             if (why) {
                 fail(&a, why);
                 imoq_ui_action_done(&a);
             }
             else {
-                g_flow = a.kind == IMOQ_ACT_TRADE ? 1 : 2;
+                g_flow = a.kind == IMOQ_ACT_TRADE ? 1 : a.kind == IMOQ_ACT_PRESENT ? 2 : 3;
                 g_flow_act = a;
             }
             continue;

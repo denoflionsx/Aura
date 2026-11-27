@@ -159,6 +159,7 @@ enum {
     IMOQ_ACT_BOX_LEAVE,     /* ... the find left */
     IMOQ_ACT_TRADE,         /* a trade: the partner's offer (category, id) for words[]/counts[] */
     IMOQ_ACT_PRESENT,       /* a present: Kite's item (category, id) x count */
+    IMOQ_ACT_FEED,          /* the Grunty: food (key item id 26-41) x count */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -366,6 +367,18 @@ typedef struct imoq_ui_state {
        0 Personal, 1 chat, 2 action, 3 OK), 2 a row (tutorial_row, on tutorial_page) and OK; 0 it's
        talking or waiting (its words are game.dialog). */
     short tutorial_step, tutorial_button, tutorial_row, tutorial_page;
+    /* The Grunty being fed (game.grunty, request 36.5), while the feeding list waits: its key, name,
+       growth (level, size, smell, crooked, cruel, iq, pure, foods eaten), the foods Kite has (key
+       item ids 26-41, how many, what each does to size .. pure). grunty_open 0 otherwise. */
+    short grunty_open, grunty_food_count;
+    unsigned grunty_key;
+    char grunty_name[40];
+    short grunty_growth[8];
+    struct {
+        short id, count;
+        short effect[6];
+        char name[40];
+    } grunty_foods[16];
     /* A trade (game.trade, request 36.4): while its lists wait for a choice, stage 1 (what Kite
        wants) or 2 (what he gives); the partner; their offers (item, how many, their worth to the
        partner; a fixed trade's: the items it wants and how many); each of Kite's items' worth to
