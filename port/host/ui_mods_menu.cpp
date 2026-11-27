@@ -250,6 +250,8 @@ const ActName kActs[] = {
     { "party_disband", IMOQ_ACT_PARTY_DISBAND, "personal" },
     { "gate_out", IMOQ_ACT_GATE_OUT, "personal" },
     { "log_out", IMOQ_ACT_LOG_OUT, "personal" },
+    { "deposit", IMOQ_ACT_DEPOSIT, "storage" },
+    { "withdraw", IMOQ_ACT_WITHDRAW, "storage" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -384,6 +386,25 @@ const char* precheck(const imoq_ui_action& a)
         return s.gate_out_ok ? nullptr : s.in_battle ? "not in battle" : "not here";
     case IMOQ_ACT_LOG_OUT:
         return s.log_out_ok ? nullptr : "only in a town";
+    case IMOQ_ACT_DEPOSIT:
+    case IMOQ_ACT_WITHDRAW: {
+        // (the game checks the slots and the 99 too: storage_move)
+        int have = 0;
+        if (a.kind == IMOQ_ACT_DEPOSIT) {
+            have = it ? it->count : 0;
+        }
+        else {
+            for (int i = 0; i < s.storage_count && i < 40; i++) {
+                if (s.storage[i].category == a.category && s.storage[i].id == a.id) {
+                    have = s.storage[i].count;
+                }
+            }
+        }
+        if (a.count < 1 || a.category == 15) {
+            return a.count < 1 ? "not that many" : "can't store that";
+        }
+        return have <= 0 ? "none there" : have < a.count ? "not that many" : nullptr;
+    }
     case IMOQ_ACT_PARTY_DISBAND:
         if (s.area != 0) {
             return "only in town";

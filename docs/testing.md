@@ -82,6 +82,7 @@ Booting and playing to the place you want takes minutes. Shortcuts:
 |---|---|
 | `--quick-start [N]` | Skips the title and the desktop, loads memory card file N (1 by default) and logs straight into The World (a town). |
 | `--warp-to A[:F[:R]]` | From the town: event area A (17 is a field), floor F of its dungeon, room R. Takes a minute or so of frames; with `--quick-start`. |
+| `IMOQ_TEST_MENU=N:T` | N frames into a town or field, opens the game's menu type T as an NPC's would (Kite held). Only for pages that need no NPC behind them: storage's Deposit (54) and Withdraw (55) work; the keepers' first pages close at once without their NPC. |
 | `tools/scenarios/to_desktop.txt` | Input that loads the card's first save from the title: the desktop is up by about frame 3500. |
 | `tools/scenarios/first_field.txt` | Input from a fresh save through the first tutorial field. |
 
@@ -208,7 +209,7 @@ No" and "it waits for a press here".
 
 | How | Gives |
 |---|---|
-| `IMOQ_SCREENSHOT=N` | `screenshotN.bmp` in the working folder at frame N (`IMOQ_SCREENSHOT_EVERY` for more). |
+| `IMOQ_SCREENSHOT=N` | `screenshotN.bmp` in the working folder at frame N (`IMOQ_SCREENSHOT_EVERY` for more). N counts rendered frames; with `IMOQ_SCREENSHOT_SWAPS=1` it counts the game's frames instead (`game.frames`), so a frame a probe mod logged can be shot. |
 | `--deterministic` with `IMOQ_DUMP_FRAME=N IMOQ_DUMP_EVERY=K` | `frameN.ppm`, then every K frames, in the working folder. |
 | `tools/contact_sheet.py DIR COLUMNS SCALE OUT.png` | One picture of a run's frame dumps, in order (pure Python). Scale 2 halves each frame. |
 | `imoq.log` | What the game did, beside the executable (or the run's `out.txt` for what went to the terminal). |

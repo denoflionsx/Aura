@@ -828,6 +828,21 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         }
         lua_setfield(L, -2, "members");
         set_bool(L, "personal_ready", s->personal_ready != 0);
+        if (s->storage_open) { // game.storage (request 36): while its menu is open
+            lua_createtable(L, 0, 2);
+            lua_createtable(L, s->storage_count, 0);
+            for (int i = 0; i < s->storage_count && i < 40; i++) {
+                lua_createtable(L, 0, 4);
+                set_str(L, "name", s->storage[i].name);
+                set_int(L, "category", s->storage[i].category);
+                set_int(L, "id", s->storage[i].id);
+                set_int(L, "count", s->storage[i].count);
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "items");
+            set_int(L, "capacity", 40);
+            lua_setfield(L, -2, "storage");
+        }
         push_shop_gate(L, *s);
 #ifdef IMOQ_UI_HOTBAR
         push_hotbar(L);

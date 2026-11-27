@@ -28,6 +28,7 @@
 #include "source/spcchar.h"
 #include "source/spc.h"
 #include "source/menu.h"
+#include "source/player.h"
 #include "stdlib.h"
 #include "string.h"
 #include "stdio.h"
@@ -394,6 +395,22 @@ void PC_GameCtrlFrame()
     if (gameover > 0 && game && (game->area == 1 || game->area == 2) && !game->request[0] && (!in_boss || fighting) && ++frames == gameover) {
         ps2_log("[debug] IMOQ_TEST_GAMEOVER: a game over");
         compulsionGameOver = 1;
+    }
+    // IMOQ_TEST_MENU=N:T (testing): N frames into a town or field, the game's menu type T opened as an
+    // NPC's is (gamectrl.cpp: openReqNum, Kite held), for pages that need no NPC (storage's 54/55).
+    static int test_menu = -2, test_menu_at, test_frames;
+    if (test_menu == -2) {
+        const char* e = getenv("IMOQ_TEST_MENU");
+        const char* c = e ? strchr(e, ':') : 0;
+        test_menu = c ? atoi(c + 1) : -1;
+        test_menu_at = e ? atoi(e) : 0;
+    }
+    if (test_menu >= 0 && game && ccMenu && plw.pw && game->area >= 0 && game->area <= 2 && !game->request[0] && ++test_frames == test_menu_at) {
+        ps2_log("[debug] IMOQ_TEST_MENU: menu %d", test_menu);
+        ccMenu->openReqNum = (short)test_menu;
+        ccMenu->mode = 1;
+        ccMenu->firstTime = 1;
+        plw.pw->pauseSW = 1;
     }
     PC_TargetFrame();
     PC_DebugWarpFrame();

@@ -1012,6 +1012,23 @@ void game_ui_state(imoq_ui_state* s)
         }
     }
     s->item_count = items;
+    // Storage (request 36): its own list (saveData's "Pl" list; list 0 is Kite's), while its menu is
+    // open (the keeper, its Deposit and Withdraw pages).
+    s->storage_open = s->storage_count = 0;
+    if (s->menu_type == 26 || s->menu_type == 54 || s->menu_type == 55) {
+        s->storage_open = 1;
+        ccItemList* sl = saveData->GetPlItemList();
+        for (int i = 0; sl && i < 40; sl++, i++) {
+            if (sl->category >= 0 && sl->id >= 0 && sl->num > 0) {
+                imoq_ui_item* it = &s->storage[s->storage_count++];
+                it->category = sl->category;
+                it->id = sl->id;
+                it->count = sl->num;
+                it->usable = 0;
+                copy_name(it->name, ccGetItemName(sl));
+            }
+        }
+    }
     fill_key_items(s);
     s->options_valid = 1;
     s->options[IMOQ_OPT_CONTROLLER] = saveData->camType;

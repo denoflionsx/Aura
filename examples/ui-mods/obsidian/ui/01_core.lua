@@ -16,7 +16,7 @@ settings.default{
   minimap = true, hotbar = true, databar = true, combat_text = true, nameplates = true,
   meter = true, toasts = true, zone_text = true, chat = true,
   replace_personal = true, replace_gate = true, replace_options = true, merchant = true, gate = true,
-  dialog = true, dialog_scenes = true,
+  dialog = true, dialog_scenes = true, storage = true,
   -- parts' own options
   map_zoom = 1.6, map_size = 200, map_square = true,
   text_size = 18, text_crits = 1.6,

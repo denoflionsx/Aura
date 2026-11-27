@@ -524,6 +524,37 @@ const char* option_set(int which, int v)
     return "no such option";
 }
 
+// Storage's Deposit (Kite's item into it) and Withdraw (out to Kite's), as the pages do: up to 99
+// of an item on either side, a free slot for one not there yet; key items stay Kite's.
+static const char* storage_move(int deposit, int ca, int id, int n)
+{
+    if (n < 1 || ca < 0 || ca >= 15) {
+        return n < 1 ? "not that many" : "can't store that";
+    }
+    // (Kite's items are list 0, storage the "Pl" list: menu.cpp ItemDepositMenu, ItemDrawMenu)
+    int from = deposit ? saveData->GetItemNum(0, ca, id) : saveData->GetPlItemNum(ca, id);
+    int to = deposit ? saveData->GetPlItemNum(ca, id) : saveData->GetItemNum(0, ca, id);
+    if (from < n) {
+        return from <= 0 ? "none there" : "not that many";
+    }
+    if (to <= 0 && (deposit ? saveData->GetPlItemSlot() : saveData->GetItemSlot(0)) < 0) {
+        return deposit ? "storage full" : "Kite's items full";
+    }
+    if (to + n > 99) {
+        return "too many";
+    }
+    if (deposit) {
+        saveData->AddPlItem(ca, id, n);
+        saveData->DelItem(0, ca, id, n);
+    }
+    else {
+        saveData->AddItem(0, ca, id, n);
+        saveData->DelPlItem(ca, id, n);
+    }
+    ccSeOn(18);
+    return 0;
+}
+
 void PC_UiActions()
 {
     int ids[3];
@@ -579,6 +610,19 @@ void PC_UiActions()
             else {
                 why = PC_UiPartyDisband();
             }
+            if (why) {
+                fail(&a, why);
+            }
+            else {
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
+            continue;
+        }
+        if (a.kind == IMOQ_ACT_DEPOSIT || a.kind == IMOQ_ACT_WITHDRAW) {
+            // Storage (request 36): as its Deposit and Withdraw pages do once the count is confirmed
+            // (menu.cpp ItemDrawMenu, ItemDepositMenu), with their limits.
+            const char* why = !saveData || !(t == 26 || t == 54 || t == 55) ? "menu not open" : storage_move(a.kind == IMOQ_ACT_DEPOSIT, a.category, a.id, a.count);
             if (why) {
                 fail(&a, why);
             }

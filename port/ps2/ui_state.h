@@ -141,6 +141,8 @@ enum {
     IMOQ_ACT_PARTY_DISBAND, /* ... Disband */
     IMOQ_ACT_GATE_OUT,      /* the Personal menu's Gate Out, confirmed */
     IMOQ_ACT_LOG_OUT,       /* ... Log Out, confirmed */
+    IMOQ_ACT_DEPOSIT,       /* storage: Kite's item (category, id) x count into it */
+    IMOQ_ACT_WITHDRAW,      /* ... its item x count into Kite's */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -317,6 +319,10 @@ typedef struct imoq_ui_state {
     char dialog_full[4][160];
     char dialog_text[4][160];
     char dialog_choice[2][80];
+    /* Storage (game.storage, request 36): what's kept in it, while its menu is open (storage_open);
+       40 slots, 99 of each. */
+    short storage_open, storage_count;
+    imoq_ui_item storage[40];
 } imoq_ui_state;
 
 #ifdef __cplusplus
