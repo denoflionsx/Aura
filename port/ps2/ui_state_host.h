@@ -37,6 +37,10 @@ int menu_act_results(imoq_ui_action* out, int max);
 void gate_preview_ask(const int ids[3]);
 int gate_preview_results(imoq_gate_preview* out, int max);
 
+// dialog.next (choice -1) / dialog.choose (0, 1): OK on the message window, or one of its question's
+// choices, for the game's message check to take (imoq_ui_dialog_take) within a second.
+void dialog_request(int choice);
+
 // The HUD parts UI mods hide (port/include/pc_hud.h: a bit each); the game asks imoq_hud_hidden.
 void hud_set_hidden(unsigned mask);
 

@@ -18,9 +18,12 @@ ccMessage* ccMsg;
 
 #ifdef PC_PORT
 #include "pc_input.h"
+#include "pc_hud.h"
+extern "C" int imoq_ui_dialog_take(void); // port/ps2/ui_state.cpp: a UI mod's dialog.next / dialog.choose
 // port/game/ui_state.cpp: the message window drawn this frame, its kind (type 5 a character's
-// message, 6 a notice; a yes/no question) and where (fractions of the picture), for game.dialog.
-void PC_UiDialogShown(int type, int choice, const float* box);
+// message, 6 a notice; a yes/no question), where (fractions of the picture) and its words, for
+// game.dialog.
+void PC_UiDialogShown(ccMessage* m, const float* box);
 #endif
 
 // FAKEMATCH
@@ -181,8 +184,16 @@ void ccMessage::Disp()
         break;
     }
 
+#ifdef PC_PORT
+    // UI mods' hud.hide("message_window"): drawn clear (its box still found for game.dialog), the
+    // text and cursors not at all; it runs on as ever.
+    const bool pcHidden = imoq_hud_hidden(PC_HUD_MESSAGE_WINDOW) != 0;
+    const int drawWindowAlpha = pcHidden ? 0 : PC_DrawAlpha(windowAlpha);
+    const int drawKanjiAlpha = pcHidden ? 0 : PC_DrawAlpha(kanjiAlpha);
+#else
     const int drawWindowAlpha = PC_DrawAlpha(windowAlpha);
     const int drawKanjiAlpha = PC_DrawAlpha(kanjiAlpha);
+#endif
 
     if (wf) {
 #ifdef PC_PORT
@@ -208,7 +219,7 @@ void ccMessage::Disp()
         {
             float box[4];
             if (PC_HitBoxEnd(box)) {
-                PC_UiDialogShown(type, cursol == 4, box);
+                PC_UiDialogShown(this, box);
             }
         }
 #endif
@@ -307,6 +318,12 @@ void ccMessage::Disp()
 
 
 
+#ifdef PC_PORT
+    if (pcHidden) {
+        // (no cursors)
+    }
+    else
+#endif
     if (cursol == 1 || cursol == 2) {
         if (type == 5) {
             window->SetPos(256.0f, 92.0f + y);
@@ -679,7 +696,24 @@ int ccMessage::Check(int chk)
     if (!waitCnt && !waitCloseCnt) {
         unsigned int okPush = PC_InFixedDtScope() ? PC_PadFixedPush(0) : ccSys->pad[0].push;
 #ifdef PC_PORT
-        if ((okPush & saveData->assignPADok) || PC_DebugAutoText() || PC_UiActConfirm()) {
+        // A UI mod's dialog.next (OK) or dialog.choose (a question's choice, as the cursor there and
+        // OK: shown at once if it was still typing).
+        int pcAsk = imoq_ui_dialog_take();
+        if (pcAsk >= 2 && (unsigned char)msg.emode == 3) {
+            select = (pcAsk - 2) ? 1 : 0;
+            if (cursol == 0) {
+                ccEvVoiceStop();
+                strClm[0] = -1;
+                strClm[1] = -1;
+                strClm[2] = -1;
+                strClm[3] = -1;
+                cursol = 4;
+            }
+            ccEvVoiceStop();
+            waitCloseCnt = 2;
+            return ret;
+        }
+        if ((okPush & saveData->assignPADok) || pcAsk || PC_DebugAutoText() || PC_UiActConfirm()) {
 #else
         if (ccSys->pad[0].push & saveData->assignPADok) {
 #endif

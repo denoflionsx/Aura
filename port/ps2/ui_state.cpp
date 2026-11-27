@@ -56,6 +56,8 @@ void ui_state_poll()
 
 namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
+std::atomic<int> g_dialog_req { 0 };
+std::atomic<long long> g_dialog_req_ms { 0 };
 std::deque<imoq_ui_damage> g_damage; // (g_mutex)
 std::deque<imoq_ui_pickup> g_pickup, g_pickup_toast; // (g_mutex)
 } // namespace
@@ -93,6 +95,12 @@ int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max)
     return n;
 }
 
+void dialog_request(int choice)
+{
+    g_dialog_req_ms.store(static_cast<long long>(now_ms()), std::memory_order_relaxed);
+    g_dialog_req.store(choice < 0 ? 1 : 2 + choice, std::memory_order_release);
+}
+
 void hud_set_hidden(unsigned mask)
 {
     g_hud_hidden.store(mask, std::memory_order_relaxed);
@@ -113,6 +121,15 @@ bool ui_state_get(imoq_ui_state* out)
 extern "C" int imoq_hud_hidden(int part)
 {
     return part >= 0 && part < 32 && (ps2::g_hud_hidden.load(std::memory_order_relaxed) >> part & 1u) ? 1 : 0;
+}
+
+extern "C" int imoq_ui_dialog_take(void)
+{
+    int r = ps2::g_dialog_req.exchange(0, std::memory_order_acq_rel);
+    if (r && static_cast<long long>(ps2::now_ms()) - ps2::g_dialog_req_ms.load(std::memory_order_relaxed) > 1000) {
+        return 0; // (stale: no message took it in time)
+    }
+    return r;
 }
 
 extern "C" void imoq_ui_damage_push(const imoq_ui_damage* d)

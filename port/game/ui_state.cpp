@@ -34,6 +34,8 @@ int PC_UiMemberCallable(int id); // ... would come now
 #include "system/syslayer.h"
 #include "system/system.h"
 #include "system/font.h"
+#include "source/message.h"
+#include "source/ccSaveData.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
@@ -506,20 +508,201 @@ void PC_UiCritical(ccChar* t)
 
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
 
-// message.cpp: the message window drawn this frame (game.dialog).
+// message.cpp: the message window drawn this frame (game.dialog) and its words (request 37).
 namespace {
 int g_dialog_kind, g_dialog_when;
 float g_dialog_box[4];
+struct DialogWords {
+    short lines, choices, select, waiting;
+    char speaker[40];
+    char full[4][160], text[4][160];
+    char choice[2][80];
+} g_dialog_words;
 // font.cpp: the field menu's list text, the last made, and the menu it was made in (menu.options).
 char g_menu_text[16 * 40];
 int g_menu_text_menu = -1;
 } // namespace
 
-void PC_UiDialogShown(int type, int choice, const float* box)
+namespace {
+
+// Puts one character in UTF-8 (cp a code point below 0x10000) if it fits.
+void put_cp(char* out, int& n, int cap, unsigned cp)
 {
-    g_dialog_kind = choice ? 3 : type == 6 ? 2 : 1;
+    char b[3];
+    int k = 0;
+    if (cp < 0x80) {
+        b[k++] = (char)cp;
+    }
+    else if (cp < 0x800) {
+        b[k++] = (char)(0xC0 | cp >> 6);
+        b[k++] = (char)(0x80 | (cp & 0x3F));
+    }
+    else {
+        b[k++] = (char)(0xE0 | cp >> 12);
+        b[k++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        b[k++] = (char)(0x80 | (cp & 0x3F));
+    }
+    if (n + k < cap) {
+        memcpy(out + n, b, k);
+        n += k;
+    }
+}
+
+// A two-byte Shift-JIS character as the English text uses them (full-width letters, digits and
+// punctuation); 0 for one this doesn't know.
+unsigned sjis_cp(unsigned c)
+{
+    if (c >= 0x824F && c <= 0x8258) return '0' + (c - 0x824F);
+    if (c >= 0x8260 && c <= 0x8279) return 'A' + (c - 0x8260);
+    if (c >= 0x8281 && c <= 0x829A) return 'a' + (c - 0x8281);
+    switch (c) {
+    case 0x8140: return ' ';
+    case 0x8141: return 0x3001;
+    case 0x8142: return 0x3002;
+    case 0x8143: return ',';
+    case 0x8144: return '.';
+    case 0x8145: return 0x30FB;
+    case 0x8146: return ':';
+    case 0x8147: return ';';
+    case 0x8148: return '?';
+    case 0x8149: return '!';
+    case 0x815B: return 0x30FC;
+    case 0x815C: case 0x815D: return 0x2015;
+    case 0x815E: return '/';
+    case 0x8160: return '~';
+    case 0x8163: return 0x2026;
+    case 0x8165: return 0x2018;
+    case 0x8166: return 0x2019;
+    case 0x8167: return 0x201C;
+    case 0x8168: return 0x201D;
+    case 0x8169: return '(';
+    case 0x816A: return ')';
+    case 0x816D: return '[';
+    case 0x816E: return ']';
+    case 0x8175: return 0x300C;
+    case 0x8176: return 0x300D;
+    case 0x817B: return '+';
+    case 0x817C: return '-';
+    case 0x8181: return '=';
+    case 0x8183: return '<';
+    case 0x8184: return '>';
+    case 0x8190: return '$';
+    case 0x8193: return '%';
+    case 0x8194: return '#';
+    case 0x8195: return '&';
+    case 0x8196: return '*';
+    case 0x8197: return '@';
+    case 0x819A: return 0x2605;
+    case 0x819B: return 0x25CB;
+    case 0x819C: return 0x25CF;
+    case 0x81A0: return 0x25A1;
+    case 0x81A1: return 0x25A0;
+    case 0x81A2: return 0x25B3;
+    case 0x81A3: return 0x25B2;
+    case 0x81A8: return 0x2192;
+    case 0x81A9: return 0x2190;
+    case 0x81AA: return 0x2191;
+    case 0x81AB: return 0x2193;
+    case 0x81F4: return 0x266A;
+    }
+    return 0;
+}
+
+// The game's message text (font.cpp's codes: #0 Kite's name, #1 the player's own, #X a colour, %%
+// and %# a % and a #, %X a mark) as UTF-8: its first count characters as the window counts them
+// (ccKanjiStrlen), or all (count < 0).
+void message_utf8(char* out, int cap, const char* m, int count)
+{
+    int n = 0, i = 0;
+    while (m && *m && (count < 0 || i < count)) {
+        unsigned char c = (unsigned char)*m;
+        if (c == '#') {
+            if (!m[1]) {
+                break;
+            }
+            if (m[1] == '0' || m[1] == '1') {
+                const char* name = m[1] == '0' ? PlName() : PlRealName();
+                for (; name && *name && (count < 0 || i < count); name++, i++) {
+                    unsigned char d = (unsigned char)*name;
+                    put_cp(out, n, cap, d >= 0x20 && d < 0x7f ? d : '?');
+                }
+            }
+            m += 2;
+        }
+        else if (c == '%') {
+            if (!m[1]) {
+                break;
+            }
+            if (m[1] == '%' || m[1] == '#') {
+                put_cp(out, n, cap, (unsigned char)m[1]);
+                i++;
+            }
+            m += 2;
+        }
+        else if (c >= 0x20 && c < 0x80) {
+            put_cp(out, n, cap, c);
+            m++;
+            i++;
+        }
+        else if (((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && m[1]) {
+            unsigned cp = sjis_cp(c << 8 | (unsigned char)m[1]);
+            put_cp(out, n, cap, cp ? cp : '?');
+            m += 2;
+            i++;
+        }
+        else {
+            m++;
+        }
+    }
+    out[n] = 0;
+}
+
+} // namespace
+
+void PC_UiDialogShown(ccMessage* m, const float* box)
+{
+    int question = m->cursol == 4 || (unsigned char)m->msg.emode == 3;
+    g_dialog_kind = m->cursol == 4 ? 3 : m->type == 6 ? 2 : 1;
     g_dialog_when = g_swap_count + 1;
     memcpy(g_dialog_box, box, sizeof g_dialog_box);
+    DialogWords& w = g_dialog_words;
+    memset(&w, 0, sizeof w);
+    w.waiting = m->cursol != 0;
+    if (m->type == 5) {
+        // A character's message: line 0 the name (in its own box), 1-3 the text; a question's
+        // choices on lines 2 and 3.
+        if (m->msg.str[0]) {
+            message_utf8(w.speaker, sizeof w.speaker, m->msg.str[0], -1);
+        }
+        int last = question ? 1 : 3;
+        for (int i = 1; i <= last; i++) {
+            if (!m->msg.str[i] || !m->sf[i]) {
+                continue;
+            }
+            message_utf8(w.full[w.lines], sizeof w.full[0], m->msg.str[i], -1);
+            int typed = m->strClm[i] < 0 ? -1 : m->strClm[i];
+            message_utf8(w.text[w.lines], sizeof w.text[0], m->msg.str[i], typed);
+            w.lines++;
+        }
+        if (question) {
+            for (int i = 2; i <= 3; i++) {
+                if (m->msg.str[i]) {
+                    message_utf8(w.choice[w.choices++], sizeof w.choice[0], m->msg.str[i], -1);
+                }
+            }
+            w.select = m->select;
+        }
+    }
+    else {
+        // A notice: its lines, all shown at once.
+        for (int i = 0; i < m->ln && i < 4; i++) {
+            if (m->msg.str[i] && m->sf[i]) {
+                message_utf8(w.full[w.lines], sizeof w.full[0], m->msg.str[i], -1);
+                memcpy(w.text[w.lines], w.full[w.lines], sizeof w.text[0]);
+                w.lines++;
+            }
+        }
+    }
 }
 
 void PC_KanjiExtracted(ccKanji* k, const char* str)
@@ -757,6 +940,15 @@ void game_ui_state(imoq_ui_state* s)
     if (g_dialog_when && g_swap_count + 1 - g_dialog_when <= 2) {
         s->dialog_kind = (short)g_dialog_kind;
         memcpy(s->dialog_box, g_dialog_box, sizeof s->dialog_box);
+        const DialogWords& w = g_dialog_words;
+        s->dialog_lines = w.lines;
+        s->dialog_choices = w.choices;
+        s->dialog_select = w.select;
+        s->dialog_waiting = w.waiting;
+        memcpy(s->dialog_speaker, w.speaker, sizeof s->dialog_speaker);
+        memcpy(s->dialog_full, w.full, sizeof s->dialog_full);
+        memcpy(s->dialog_text, w.text, sizeof s->dialog_text);
+        memcpy(s->dialog_choice, w.choice, sizeof s->dialog_choice);
     }
     s->shop_count = s->gate_word_count = s->gate_record_count = s->gate_event_count = 0;
     if (s->menu_root == 24 || s->menu_type == 24) { // a shop (the vendor menu and its pages)

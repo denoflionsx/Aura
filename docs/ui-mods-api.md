@@ -123,6 +123,7 @@ mods/my-hud/
 | `hud` | The game's own HUD parts ([`hud`](#hud-the-games-own-hud)). |
 | `settings` | The mod's saved options ([`settings`](#settings-saved-options)). |
 | `input` | Pressing pad buttons on the player's clicks ([`input`](#input-pressing-buttons)). |
+| `dialog` | Going on through the game's message window ([`dialog`](#dialog-the-message-window)). |
 
 ## Events
 
@@ -452,7 +453,7 @@ snapshots while some UI mod draws.
 | `game.paused` | |
 | `game.mode` | What the game is doing, from its status: `"world"` (playing in The World), `"desktop"`, `"title"`, `"demo"` (the opening and logos), `"entering"` (the setup of a new game or a log-in, before The World runs), `"game_over"`, `"boot"` (starting, or between two of those). Always there. A HUD shows in `"world"`. |
 | `game.cutscene` | An event scene plays: the game has turned its own HUD off for it (the story's scenes, a field's or dungeon's arrival scene). Talking to someone, a menu or a notice isn't one. |
-| `game.dialog` | The game's message window while it's up, or nil: `{ kind, x, y, w, h }`, its rectangle in window pixels (as `game.screen`). `kind`: `"message"` (what someone says; a menu's help line too, which uses the same window), `"notice"` ("Data loaded.", a trap removed), `"choice"` (a yes/no question in it). Menus are `menu.current()`. |
+| `game.dialog` | The game's message window while it's up, or nil: `{ kind, x, y, w, h }`, its rectangle in window pixels (as `game.screen`). `kind`: `"message"` (what someone says; a menu's help line too, which uses the same window), `"notice"` ("Data loaded.", a trap removed), `"choice"` (a yes/no question in it). Menus are `menu.current()`. What it says: `text` (its lines as typed so far), `full` (the whole lines of this page), `speaker` (the name in its name box, or nil), `speaker_key` (that character's `key` when they're in the party), `waiting` (the page is done: OK goes on), and for a question `choices` (`{ "Yes", "No" }`, its own words) and `selected` (the cursor, from 1). Event scenes' messages count too (subtitles). The game doesn't know how many pages a message has, so there's no page count. |
 | `game.battle.active` | In battle. |
 | `game.place` | `kind` (`"town"`, `"field"`, `"dungeon"`, `"none"`), `area`, `server`, `town`, `field`, `dungeon`, `floor`, `block`, `level`. |
 | `game.player` | Kite: the same table as `game.party[1]`, with `infection` (his infection from Data Drain, 0 to `infection_max`, 100) and `infection_level`: `"safe"`, `"warning"` from 60, `"danger"` from 80, where the game's drain panel warns. |
@@ -607,6 +608,21 @@ Online, these are the player's own menu actions, as with the menus by hand: item
 Kite's own game's, and an equipment change is sent the way the equipment menu's is. Another
 player in the party can't be equipped (`"another player's"`), as in the menu.
 
+## `dialog`: the message window
+
+What the game's message window says is `game.dialog` (above). A mod that shows it its own way goes
+on with these, on the player's click or hotkey only, one a click (as `menu.choose`). Each returns
+`ok [, reason]` (`"no dialog"` with none up, `"no such choice"`, `"no click"`); the game takes it
+on its next check of the window.
+
+| Function | What it does |
+|---|---|
+| `dialog.next()` | As OK on it: finishes the typing, or goes to the next page, or closes it. |
+| `dialog.choose(i)` | A question's choice `i` (1 or 2), as moving the cursor there and OK; shown at once if it was still typing. |
+
+`hud.hide("message_window")` hides the game's window while the mod draws its own: the text goes on
+as ever, and the game's own OK still works.
+
 ## `chat`: the online chat
 
 Online branch only (`chat` is nil elsewhere). The runtime keeps the keyboard side: T opens the
@@ -644,6 +660,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 | `"pickup_toast"` | The online branch's quick pickup toasts (the "obtained" lines that don't stop the game). Elsewhere there are none, and hiding it does nothing. |
+| `"message_window"` | The message window (what characters say, notices, event scenes' lines, a menu's help line): its box, text and cursors. It still runs, so `game.dialog` still has its words and place. |
 | `"critical_hit"` | The CRITICAL text over a character struck by a critical hit (the sparks, the doubled damage and its number stay). |
 | `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`, pointing down at 0. |
 

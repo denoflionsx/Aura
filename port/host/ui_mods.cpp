@@ -359,7 +359,8 @@ void open_api(lua_State* L)
 
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
-    "elemental_hit", "pickup_toast", "map_arrow", "critical_hit" };
+    "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
+    "message_window" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -1573,7 +1574,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 12\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 13\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -1894,6 +1895,9 @@ end)
                                              " menu.choose(2)) log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
                                              "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
                                              "      if clicks == 13 then log('back', menu.back()) end\n"
+                                             "      if clicks == 14 then local d = game.dialog log('dialog', d.text[1], d.full[1], d.speaker, d.speaker_key, d.waiting, #d.choices,"
+                                             " d.choices[2], d.selected, dialog.choose(2)) log('again', dialog.next()) end\n"
+                                             "      if clicks == 15 then log('dialog none', dialog.next()) end\n"
                                              "    end\n"
                                              "  end\n"
                                              "  ui.end_window()\n"
@@ -2006,6 +2010,25 @@ end)
             "menu.choose: queued by row, one a click");
         click();
         check(logged("acts: back\ttrue") && queued.size() == 7 && queued[6].kind == IMOQ_ACT_BACK, "menu.back: queued as Cancel");
+        { // game.dialog's words, dialog.next/choose (request 37)
+            std::vector<int> asked;
+            dialog_test(&asked);
+            std::snprintf(ast.party[0].name, sizeof ast.party[0].name, "Kite");
+            std::snprintf(ast.dialog_speaker, sizeof ast.dialog_speaker, "Kite");
+            ast.dialog_lines = 1, ast.dialog_choices = 2, ast.dialog_select = 0, ast.dialog_waiting = 1;
+            std::snprintf(ast.dialog_full[0], sizeof ast.dialog_full[0], "Go on?");
+            std::snprintf(ast.dialog_text[0], sizeof ast.dialog_text[0], "Go");
+            std::snprintf(ast.dialog_choice[0], sizeof ast.dialog_choice[0], "Yes");
+            std::snprintf(ast.dialog_choice[1], sizeof ast.dialog_choice[1], "No");
+            click();
+            check(logged("acts: dialog\tGo\tGo on?\tKite\t7\ttrue\t2\tNo\t1\ttrue") && logged("acts: again\tfalse\tno click") && asked.size() == 1
+                      && asked[0] == 1,
+                "game.dialog: the words, speaker, choices; dialog.choose, one a click");
+            ast.dialog_kind = 0;
+            click();
+            check(logged("acts: dialog none\tfalse\tno dialog") && asked.size() == 1, "dialog.next: only with a message window up");
+            dialog_test(nullptr);
+        }
         menu_act_test(nullptr);
         g_test_state = nullptr;
         io.AddMousePosEvent(-1, -1);

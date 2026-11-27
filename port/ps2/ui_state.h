@@ -183,6 +183,9 @@ void imoq_gate_preview_done(const imoq_gate_preview* p);
 
 /* The game's menu thread: the next queued action (1) or none (0); then its result. */
 int imoq_ui_action_take(imoq_ui_action* out);
+/* dialog.next / dialog.choose (request 37): the newest asking, taken by the message window's check
+   (message.cpp ccMessage::Check) within a second: 0 none, 1 OK, 2 + n choice n (0 or 1). */
+int imoq_ui_dialog_take(void);
 void imoq_ui_action_done(const imoq_ui_action* a);
 
 /* A character's key (imoq_ui_char.key) from its address: game code finds it again by the same. */
@@ -306,6 +309,14 @@ typedef struct imoq_ui_state {
     short area_word_ids[3], area_word_pri[3];
     unsigned short area_word_marks[3];
     char area_words[3][24];
+    /* The message window's words (game.dialog, request 37), with dialog_kind: the speaker's name (a
+       character's message), its text lines in UTF-8, whole (full) and as typed so far (text); a
+       question's two choices and the cursor (0 or 1); waiting: the page is done, waiting for OK. */
+    short dialog_lines, dialog_choices, dialog_select, dialog_waiting;
+    char dialog_speaker[40];
+    char dialog_full[4][160];
+    char dialog_text[4][160];
+    char dialog_choice[2][80];
 } imoq_ui_state;
 
 #ifdef __cplusplus

@@ -717,6 +717,37 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         set_num(L, "y", y + s->dialog_box[1] * h);
         set_num(L, "w", (s->dialog_box[2] - s->dialog_box[0]) * w);
         set_num(L, "h", (s->dialog_box[3] - s->dialog_box[1]) * h);
+        // Its words (request 37): the text as typed so far and whole, the speaker (and their key when
+        // they're in the party), a question's choices and cursor, whether it waits for OK.
+        auto lines = [&](const char (*src)[160], const char* field) {
+            lua_createtable(L, s->dialog_lines, 0);
+            for (int i = 0; i < s->dialog_lines && i < 4; i++) {
+                lua_pushstring(L, src[i]);
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, field);
+        };
+        lines(s->dialog_text, "text");
+        lines(s->dialog_full, "full");
+        if (s->dialog_speaker[0]) {
+            set_str(L, "speaker", s->dialog_speaker);
+            for (int i = 0; i < IMOQ_UI_PARTY; i++) {
+                if (s->party[i].key && std::strcmp(s->party[i].name, s->dialog_speaker) == 0) {
+                    set_int(L, "speaker_key", s->party[i].key);
+                    break;
+                }
+            }
+        }
+        set_bool(L, "waiting", s->dialog_waiting != 0);
+        if (s->dialog_choices > 0) {
+            lua_createtable(L, s->dialog_choices, 0);
+            for (int i = 0; i < s->dialog_choices && i < 2; i++) {
+                lua_pushstring(L, s->dialog_choice[i]);
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "choices");
+            set_int(L, "selected", s->dialog_select + 1);
+        }
         lua_setfield(L, -2, "dialog");
     }
     if (s && s->valid) {

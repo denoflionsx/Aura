@@ -931,8 +931,57 @@ bool menu_replaced_now(const std::vector<const Mod*>& drawing)
     return false;
 }
 
+// dialog.next() --> ok [, reason]: OK on the game's message window (finishes the typing, goes to
+// the next page, closes it). dialog.choose(i) --> ok [, reason]: a question's choice i, as the
+// cursor there and OK. The player's click or hotkey only, one a click (request 37).
+std::vector<int>* g_dialog_test = nullptr; // (the self-test: the requests, not sent)
+
+int dialog_ask(lua_State* L, int choice)
+{
+    Mod& m = mod_of(L);
+    const imoq_ui_state& s = g_menu_state;
+    if (!g_menu_have || !s.valid || s.dialog_kind <= 0) {
+        return act_result(L, false, "no dialog");
+    }
+    if (choice >= 0 && choice >= s.dialog_choices) {
+        return act_result(L, false, "no such choice");
+    }
+    if (!may_act_menu(m)) {
+        return act_result(L, false, "no click");
+    }
+    if (g_dialog_test) {
+        g_dialog_test->push_back(choice);
+    }
+    else {
+        ps2::dialog_request(choice);
+    }
+    return act_result(L, true, nullptr);
+}
+
+int l_dialog_next(lua_State* L)
+{
+    return dialog_ask(L, -1);
+}
+
+int l_dialog_choose(lua_State* L)
+{
+    lua_Integer i = luaL_checkinteger(L, 1);
+    if (i < 1 || i > 2) {
+        return act_result(L, false, "no such choice");
+    }
+    return dialog_ask(L, static_cast<int>(i) - 1);
+}
+
+void dialog_test(std::vector<int>* asked)
+{
+    g_dialog_test = asked;
+}
+
 void open_menu(lua_State* L)
 {
+    static const luaL_Reg dfns[] = { { "next", l_dialog_next }, { "choose", l_dialog_choose }, { nullptr, nullptr } };
+    luaL_newlib(L, dfns);
+    lua_setglobal(L, "dialog");
     static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
         { "close", l_close }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
         { "back", l_back }, { nullptr, nullptr } };

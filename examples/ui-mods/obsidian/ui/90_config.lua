@@ -17,6 +17,7 @@ local PARTS = {
   { "chat", "The chat (online)" }, { "replace_personal", "Character window (Personal menu)" },
   { "merchant", "The merchant's window in shops" }, { "replace_gate", "The Chaos Gate's menu (replaced)" },
   { "gate", "The gate panel (when not replaced)" }, { "replace_options", "The game's Options (replaced)" },
+  { "dialog", "The message window (replaced)" }, { "dialog_scenes", "The message window in event scenes" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").
