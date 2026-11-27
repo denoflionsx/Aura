@@ -555,6 +555,8 @@ static const char* storage_move(int deposit, int ca, int id, int n)
     return 0;
 }
 
+const char* PC_UiBoxDone(int ca, int id); // menu.cpp: a full bag at a box: take the find for ca/id, or leave it (ca < 0)
+
 // menu.act("save") (request 36): the save screen's steps confirmed for the mod (menu.cpp
 // RecordMenu asks below), its result when the save is written or fails.
 namespace {
@@ -692,6 +694,18 @@ void PC_UiActions()
                 g_save_issued = 0;
                 g_save_frames = 0;
             }
+            continue;
+        }
+        if (a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_BOX_LEAVE) {
+            // A full bag at a box (request 36): as the game's question and list end (menu.cpp).
+            const char* why = PC_UiBoxDone(a.kind == IMOQ_ACT_BOX_TAKE ? a.category : -1, a.id);
+            if (why) {
+                fail(&a, why);
+            }
+            else {
+                a.ok = 1;
+            }
+            imoq_ui_action_done(&a);
             continue;
         }
         if (a.kind == IMOQ_ACT_DEPOSIT || a.kind == IMOQ_ACT_WITHDRAW) {

@@ -38,6 +38,7 @@ int PC_UiMemberCallable(int id); // ... would come now
 #include "source/ccSaveData.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
+int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
 int PC_ShopItems(int* out, int* kind); // menu.cpp: the open shop's items
 void PC_UiMapFill(imoq_ui_state* s);   // port/game/ui_map.cpp: the minimap
@@ -1046,6 +1047,16 @@ void game_ui_state(imoq_ui_state* s)
             copy_name(nm, inf->status ? inf->name : "");
             memcpy(s->saves[i].name, nm, sizeof s->saves[i].name - 1);
             s->saves[i].name[sizeof s->saves[i].name - 1] = 0;
+        }
+    }
+    s->box_open = 0;
+    {
+        int code;
+        if (PC_UiBoxFind(&code)) { // (menu.cpp: a full bag at a box, the game asking)
+            s->box_open = 1;
+            s->box_category = (short)(code >> 16);
+            s->box_id = (short)(code & 0xFFFF);
+            copy_name(s->box_name, ccGetItemName(code >> 16, code & 0xFFFF));
         }
     }
     fill_key_items(s);

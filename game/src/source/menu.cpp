@@ -867,6 +867,63 @@ int PC_UiPersonalMenu()
 // and Log Out once confirmed (the mod asks its own question). Why not, or null: Gate Out only where
 // the menu has it and doesn't grey it (the field's menu, out of battle, the event manager
 // allowing it: SystemMenu), Log Out in a town (the town's menu).
+// A full bag at a box (request 36: game.box, menu.act "box_take"/"box_leave"): the find, while the
+// game asks whether to throw something away for it (GetItemMenu's question, step 21) or which
+// (ReplaceItemMenu's list, step 1); 0 when it isn't asking.
+int PC_UiBoxFind(int* code)
+{
+    if (!ccMenu || !saveData) {
+        return 0;
+    }
+    int t = ccMenu->CheckMenuType();
+    if (t == 29 && ccMenu->proccess == 21) {
+        *code = ccMenu->itemNum;
+        return 1;
+    }
+    if (t == 30 && ccMenu->proccess == 1) {
+        *code = ccMenu->trapNum;
+        return 1;
+    }
+    return 0;
+}
+
+// Takes the find for Kite's item ca/id (all of it thrown away, as ReplaceItemMenu's step 7 does),
+// or leaves it (ca < 0); then the menu closes as its own last steps close it (back to Data Drain's
+// menu for a drained item).
+const char* PC_UiBoxDone(int ca, int id)
+{
+    int code;
+    if (!PC_UiBoxFind(&code)) {
+        return "not now";
+    }
+    ccMenuCtrl* m = ccMenu;
+    int t = m->CheckMenuType();
+    ccMenuList* ml = &menuList[m->menu];
+    int from = t == 30 ? menuList[ml->prev].prev : ml->prev; // (what opened the box's menu)
+    if (ca >= 0) {
+        if (ca == 15 || saveData->GetItemNum(0, ca, id) <= 0) {
+            return ca == 15 ? "can't throw that away" : "Kite has none";
+        }
+        saveData->DelItem(0, ca, id, 99);
+        saveData->AddItem(0, code >> 16, code & 0xFFFF, 1);
+        PC_UiPickup(code, PC_PickupSource(from), 0); // (UI mods' on("pickup"))
+    }
+    ccSeOn(18);
+    ccMsg->Close();
+    m->menuWindow->InitCursol(1);
+    m->menuWindowPr->InitCursol(1);
+    if (from == 67) {
+        m->ChangeMenu(67);
+    }
+    else {
+        m->CloseMenu();
+        if (from == -1 || m->forbid) {
+            m->panelStatus = 3;
+        }
+    }
+    return 0;
+}
+
 const char* PC_UiGateOutCheck(int log_out)
 {
     if (!game || !eventMng || !worldman || !saveData || !pcLivePlayer || plw.pw != pcLivePlayer || game->area < 0 || game->area > 2) {

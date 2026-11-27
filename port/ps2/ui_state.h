@@ -144,6 +144,8 @@ enum {
     IMOQ_ACT_DEPOSIT,       /* storage: Kite's item (category, id) x count into it */
     IMOQ_ACT_WITHDRAW,      /* ... its item x count into Kite's */
     IMOQ_ACT_SAVE,          /* the save screen's file id (0-11), confirmed; the result when it's written */
+    IMOQ_ACT_BOX_TAKE,      /* a full bag at a box: Kite's item (category, id) thrown away for the find */
+    IMOQ_ACT_BOX_LEAVE,     /* ... the find left */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -333,6 +335,10 @@ typedef struct imoq_ui_state {
         int playtime;
         char name[24];
     } saves[12];
+    /* A full bag at a box (game.box, request 36): the find, while the game asks what to throw away
+       for it (box_open). */
+    short box_open, box_category, box_id;
+    char box_name[40];
 } imoq_ui_state;
 
 #ifdef __cplusplus

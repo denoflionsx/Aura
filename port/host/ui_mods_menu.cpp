@@ -253,6 +253,8 @@ const ActName kActs[] = {
     { "deposit", IMOQ_ACT_DEPOSIT, "storage" },
     { "withdraw", IMOQ_ACT_WITHDRAW, "storage" },
     { "save", IMOQ_ACT_SAVE, "save" },
+    { "box_take", IMOQ_ACT_BOX_TAKE, "box" },
+    { "box_leave", IMOQ_ACT_BOX_LEAVE, "box" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -387,6 +389,13 @@ const char* precheck(const imoq_ui_action& a)
         return s.gate_out_ok ? nullptr : s.in_battle ? "not in battle" : "not here";
     case IMOQ_ACT_LOG_OUT:
         return s.log_out_ok ? nullptr : "only in a town";
+    case IMOQ_ACT_BOX_TAKE:
+        if (!s.box_open) {
+            return "not now";
+        }
+        return a.category == 15 ? "can't throw that away" : it ? nullptr : "Kite has none";
+    case IMOQ_ACT_BOX_LEAVE:
+        return s.box_open ? nullptr : "not now";
     case IMOQ_ACT_SAVE: // (the save page: its file list, or the card's choice before it; the game says when not now)
         if (s.menu_type != 53) {
             return "not now";
@@ -557,6 +566,10 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     case IMOQ_ACT_PARTY_DISBAND:
     case IMOQ_ACT_GATE_OUT:
     case IMOQ_ACT_LOG_OUT:
+    case IMOQ_ACT_BOX_LEAVE:
+        break;
+    case IMOQ_ACT_BOX_TAKE:
+        check_item(L, 2, a);
         break;
     case IMOQ_ACT_SAVE: // (game.saves' entry, or its slot from 1)
         if (lua_istable(L, 2)) {

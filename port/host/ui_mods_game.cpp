@@ -843,6 +843,15 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             set_int(L, "capacity", 40);
             lua_setfield(L, -2, "storage");
         }
+        if (s->box_open) { // game.box (request 36): a full bag at a box, the game asking
+            lua_createtable(L, 0, 1);
+            lua_createtable(L, 0, 3);
+            set_str(L, "name", s->box_name);
+            set_int(L, "category", s->box_category);
+            set_int(L, "id", s->box_id);
+            lua_setfield(L, -2, "item");
+            lua_setfield(L, -2, "box");
+        }
         if (s->saves_ready) { // game.saves (request 36): the save screen's files, while it waits for one
             lua_createtable(L, 12, 0);
             for (int i = 0; i < 12; i++) {
