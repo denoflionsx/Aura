@@ -748,7 +748,8 @@ void NameEntry_Control::SelName()
 #ifdef PC_PORT
     // Typing (port/ps2/text_input.h): in the letter modes, with no dialog up, the keyboard's
     // characters go into the name as the grid's would (those the grids have), Backspace takes the
-    // last one off; Return stays Start (to OK).
+    // last one off. Return is the grid's Enter, pressed (the cursor to it, then OK: the name done,
+    // on to the next or the question); Tab the same while another name follows (issue #8).
     if (m_NowMode != 4 && m_MainAct != 11 && m_CurAct != 4 && !m_dialog) {
         imoq_text_want();
         for (int c; (c = imoq_text_take()) != 0;) {
@@ -759,6 +760,15 @@ void NameEntry_Control::SelName()
                     m_NameNum--;
                 }
                 continue;
+            }
+            if (c == 13 || (c == 9 && m_NameAct != 2)) {
+                m_CurPos.Y = m_Max.Y; // (the cursor on Enter, as Start puts it)
+                m_CurAct = 3;
+                PC_PadPress(saveData->assignPADok); // (and OK on it, as the pad's)
+                break;
+            }
+            if (c == 9 || c == 11) {
+                continue; // (Tab on the last name; Shift+Tab: the screen has no way back to the one before)
             }
             if (!PC_NameChar(c) || m_NameNum >= m_StrMaxNum) {
                 continue;

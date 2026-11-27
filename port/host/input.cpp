@@ -478,9 +478,9 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
 {
     switch (s.kind) {
     case Source::KEY:
-        // (typing into the game's name entry: the keys are letters, not the pad, all but Return,
-        // which stays Start: it moves to OK and confirms)
-        if (g_text_mode && s.index != SDL_SCANCODE_RETURN) {
+        // (typing into the game's name entry: the keys are letters, not the pad; Return and Tab go
+        // to it as typed codes too, issue #8: Return finishes the name, Tab goes on to the next)
+        if (g_text_mode) {
             return 0.0f;
         }
         return desk && keys && keys[s.index] ? 1.0f : 0.0f;
@@ -653,6 +653,14 @@ void event(const SDL_Event& e)
     case SDL_EVENT_KEY_DOWN:
         if (g_text_mode && e.key.scancode == SDL_SCANCODE_BACKSPACE) {
             ps2::text::push(8);
+            return;
+        }
+        if (g_text_mode && !e.key.repeat && (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)) {
+            ps2::text::push(13); // (the name done: the grid's Enter, pressed)
+            return;
+        }
+        if (g_text_mode && !e.key.repeat && e.key.scancode == SDL_SCANCODE_TAB) {
+            ps2::text::push((e.key.mod & SDL_KMOD_SHIFT) ? 11 : 9); // (on to the next name; Shift: back)
             return;
         }
         if (g_capture < 0 && !e.key.repeat && e.key.scancode == SDL_SCANCODE_M && (e.key.mod & SDL_KMOD_CTRL)) {
