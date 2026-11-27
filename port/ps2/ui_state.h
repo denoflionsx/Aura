@@ -139,6 +139,8 @@ enum {
     IMOQ_ACT_PARTY_ADD,     /* the Party menu's Add, confirmed: cast member id */
     IMOQ_ACT_PARTY_REMOVE,  /* ... Remove: the member with key target */
     IMOQ_ACT_PARTY_DISBAND, /* ... Disband */
+    IMOQ_ACT_GATE_OUT,      /* the Personal menu's Gate Out, confirmed */
+    IMOQ_ACT_LOG_OUT,       /* ... Log Out, confirmed */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -295,6 +297,15 @@ typedef struct imoq_ui_state {
     /* The game's Personal menu could open now (gamectrl.cpp's checks for its button, out of battle):
        the Personal actions run without it (request 27). */
     short personal_ready;
+    /* The Personal menu's Gate Out and Log Out could be done here now (menu.cpp PC_UiGateOutCheck). */
+    short gate_out_ok, log_out_ok;
+    /* The Area Info page (game.area_info) for a field or dungeon: its three keywords (their ids,
+       texts, priorities and the gate STATUS rows each affects, as gate_word_pri/marks), the Battle
+       Level, the Element (0 Earth .. 5 Darkness). area_info_valid 0 in a town. */
+    short area_info_valid, area_battle_level, area_element;
+    short area_word_ids[3], area_word_pri[3];
+    unsigned short area_word_marks[3];
+    char area_words[3][24];
 } imoq_ui_state;
 
 #ifdef __cplusplus

@@ -248,6 +248,8 @@ const ActName kActs[] = {
     { "party_add", IMOQ_ACT_PARTY_ADD, "personal" },
     { "party_remove", IMOQ_ACT_PARTY_REMOVE, "personal" },
     { "party_disband", IMOQ_ACT_PARTY_DISBAND, "personal" },
+    { "gate_out", IMOQ_ACT_GATE_OUT, "personal" },
+    { "log_out", IMOQ_ACT_LOG_OUT, "personal" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -378,6 +380,10 @@ const char* precheck(const imoq_ui_action& a)
             }
         }
         return "not in the party";
+    case IMOQ_ACT_GATE_OUT:
+        return s.gate_out_ok ? nullptr : s.in_battle ? "not in battle" : "not here";
+    case IMOQ_ACT_LOG_OUT:
+        return s.log_out_ok ? nullptr : "only in a town";
     case IMOQ_ACT_PARTY_DISBAND:
         if (s.area != 0) {
             return "only in town";
@@ -522,6 +528,8 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
         break;
     case IMOQ_ACT_PARTY_DISBAND:
+    case IMOQ_ACT_GATE_OUT:
+    case IMOQ_ACT_LOG_OUT:
         break;
     case IMOQ_ACT_USE_KEY_ITEM:
         if (lua_istable(L, 2)) { // (game.key_items' entries)
@@ -634,6 +642,16 @@ int l_can(lua_State* L)
                 if (!k.kind) {
                     return act_result(L, false, "not available");
                 }
+                if (k.kind == IMOQ_ACT_GATE_OUT || k.kind == IMOQ_ACT_LOG_OUT) {
+                    // (where the game's menu would offer it now: request 34)
+                    imoq_ui_action a;
+                    std::memset(&a, 0, sizeof a);
+                    a.kind = k.kind;
+                    lua_settop(L, 1);
+                    const ActName* act = nullptr;
+                    const char* why = act_prepare(L, a, act);
+                    return act_result(L, why == nullptr, why);
+                }
                 bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
                     && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), k.menu) == 0;
                 return act_result(L, open, open ? nullptr : "menu not open");
@@ -723,6 +741,83 @@ namespace {
 std::map<long long, imoq_gate_preview> g_gate_areas;
 long long g_gate_asked = -1;
 } // namespace
+
+// The gate's STATUS rows for three words (game.gate_status, game.area_info): { label, ranks, gems }
+// each, a word's rank 1-3 where its parameter decides the row (the highest priority first), false
+// where it has none. pri, marks: each word's (gate_word_pri, gate_word_marks); marks 0: none.
+void push_status_rows(lua_State* L, const short pri[3], const unsigned short marks[3])
+{
+    static const char* const kRows[9] = { "Field Type", "Dungeon", "Weather", "Ground Level", "Structures", "Area Level",
+        "Monsters", "Items", "Magic Portals" };
+    static const char* const kGems[4] = { nullptr, "red", "green", "blue" }; // (ccSpriteColorTable 2, 4, 17)
+    lua_createtable(L, 9, 0);
+    for (int r = 0; r < 9; r++) {
+        lua_createtable(L, 0, 3);
+        lua_pushstring(L, kRows[r]);
+        lua_setfield(L, -2, "label");
+        int rank[3];
+        for (int n = 0; n < 3; n++) {
+            rank[n] = 0;
+            if (marks[n] >> r & 1u) {
+                rank[n] = 1;
+                for (int o = 0; o < 3; o++) {
+                    if (o != n && (marks[o] >> r & 1u) && pri[n] < pri[o]) {
+                        rank[n]++;
+                    }
+                }
+            }
+        }
+        lua_createtable(L, 3, 0);
+        for (int n = 0; n < 3; n++) {
+            if (rank[n]) {
+                lua_pushinteger(L, rank[n]);
+            }
+            else {
+                lua_pushboolean(L, 0);
+            }
+            lua_rawseti(L, -2, n + 1);
+        }
+        lua_setfield(L, -2, "ranks");
+        lua_createtable(L, 3, 0);
+        for (int n = 0; n < 3; n++) {
+            if (rank[n] >= 1 && rank[n] <= 3) {
+                lua_pushstring(L, kGems[rank[n]]);
+            }
+            else {
+                lua_pushboolean(L, 0);
+            }
+            lua_rawseti(L, -2, n + 1);
+        }
+        lua_setfield(L, -2, "gems");
+        lua_rawseti(L, -2, r + 1);
+    }
+}
+
+// game.area_info: the Area Info page's details for the field or dungeon Kite is in (nil in a town):
+// { words = { three texts }, battle_level, element, rows = as game.gate_status's }.
+void push_area_info(lua_State* L, const imoq_ui_state& s)
+{
+    if (!s.area_info_valid) {
+        return; // (nil)
+    }
+    static const char* const kElements[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+    lua_createtable(L, 0, 4);
+    lua_createtable(L, 3, 0);
+    for (int n = 0; n < 3; n++) {
+        lua_pushstring(L, s.area_words[n]);
+        lua_rawseti(L, -2, n + 1);
+    }
+    lua_setfield(L, -2, "words");
+    lua_pushinteger(L, s.area_battle_level);
+    lua_setfield(L, -2, "battle_level");
+    if (s.area_element >= 0 && s.area_element < 6) {
+        lua_pushstring(L, kElements[s.area_element]);
+        lua_setfield(L, -2, "element");
+    }
+    push_status_rows(L, s.area_word_pri, s.area_word_marks);
+    lua_setfield(L, -2, "rows");
+    lua_setfield(L, -2, "area_info");
+}
 
 int l_gate_status(lua_State* L)
 {
@@ -938,6 +1033,7 @@ void push_key_items_options(lua_State* L, const imoq_ui_state& s)
         { "Voice", "Voiceover", "choice", 0, 1, { "English", "Japanese" } },
         { "Text Window", "Dialog box", "toggle", 0, 1, {} },
     };
+    push_area_info(L, s);
     if (!s.options_valid) {
         lua_newtable(L);
         lua_setfield(L, -2, "options");

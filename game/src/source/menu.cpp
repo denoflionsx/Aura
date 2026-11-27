@@ -845,6 +845,92 @@ int PC_UiMemberCallable(int id)
 {
     return CanCall(saveData, id) ? 1 : 0;
 }
+
+// Which Personal menu the game opens here (gamectrl.cpp, its button): 0 the town's, 1 the field's
+// (Gate Out), 2 the dungeon's and the story fields' (no Gate Out).
+int PC_UiPersonalMenu()
+{
+    int an;
+    switch (game->area) {
+    case 0:
+        return 0;
+    case 1:
+        an = game->GetField();
+        return (an > 0 && an <= 12) || an == 0x43 || (an == 13 && !eventMng->CheckOperate(14, 1)) ? 2 : 1; // (1: asking only; the button's own check claims)
+    case 2:
+        return worldman->GetDungeonType() == 8 || worldman->GetDungeonType() == 9 ? 1 : 2;
+    }
+    return 2;
+}
+
+// UI mods' menu.act("gate_out") and ("log_out") (issue #2, request 34): the Personal menu's Gate Out
+// and Log Out once confirmed (the mod asks its own question). Why not, or null: Gate Out only where
+// the menu has it and doesn't grey it (the field's menu, out of battle, the event manager
+// allowing it: SystemMenu), Log Out in a town (the town's menu).
+const char* PC_UiGateOutCheck(int log_out)
+{
+    if (!game || !eventMng || !worldman || !saveData || !pcLivePlayer || plw.pw != pcLivePlayer || game->area < 0 || game->area > 2) {
+        return "not now"; // (no scene: none loaded yet, or one loading)
+    }
+    if (log_out) {
+        return PC_UiPersonalMenu() == 0 ? 0 : "only in a town";
+    }
+    if (game->inBattle) {
+        return "not in battle";
+    }
+    if (PC_UiPersonalMenu() != 1 || !eventMng->CheckOperate(14, 1)) {
+        return "not here";
+    }
+    return 0;
+}
+
+// ... and doing it, as GateoutMenu and LogoutMenu do after their question: the screen fades out,
+// then back to the root town (the party's members who aren't in it leave), or to the log-in screen.
+// The scene ends: the caller has given its result already.
+void PC_UiGateOutGo(int log_out)
+{
+    int fade = ccMenu->menuFade->EntryFade(20, 0, 0x80000000, 0.0f, 0.0f, 512.0f, 448.0f);
+    while (ccMenu->menuFade->CheckFade(fade)) {
+        ccMenu->Disp();
+        ccBreathThread(1);
+    }
+    if (ccMenu->CheckMenuType() != -1) {
+        ccMenu->CloseMenu();
+    }
+    if (log_out) {
+        game->ChangeRequest(4, 7);
+        return;
+    }
+    int town = game->town < 0 ? 0 : game->town;
+    ccSpcManager.DeleteNoPartyMember();
+    game->ChangeArea(0, town);
+}
+
+// game.area_info (port/game/ui_state.cpp): the Area Info page's Battle Level (GtNewMenuDisp: the
+// area's, worked out once as the page does and kept in game->areaLevel).
+int PC_UiAreaBattleLevel()
+{
+    int ltp = game->areaLevel;
+    if (ltp <= 0) {
+        WORDPARAM* wpm = worldman->wordparam;
+        int lv;
+        if (worldman->eventAreaNumber == 0) {
+            ltp = wpm->enemyOfs + ((wpm->areaLevel - 1) * 25 + 10);
+            lv = worldman->GetFieldAttrb();
+        }
+        else {
+            EVENTAREA_INFO* info = worldman->GetEventAreaInfo();
+            ltp = info->enemy != 0xFF ? info->enemy : wpm->enemyOfs + ((wpm->areaLevel - 1) * 25 + 10);
+            if (ltp < 0) {
+                ltp = 0;
+            }
+            lv = 6;
+        }
+        ltp = ccAnalyzeEnemyList(game->server, lv, ltp);
+        game->areaLevel = ltp;
+    }
+    return ltp;
+}
 #endif
 
 static inline char* TitleOf(ccMenuList* ml)

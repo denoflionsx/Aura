@@ -1,8 +1,10 @@
 -- The character window, standing in for the game's Personal menu (menu.replace "personal"):
 -- the party's status (stats tables), their equipment (Kite changes his: menu.act "equip"), the
 -- spellbook (menu.act "use_skill" on a target picked from a combo; skills drag to the action
--- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"), and the
--- bags. Equipping and casting work with the Personal menu open, or with none when the game could
+-- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"), the area
+-- (game.area_info: the Area Info page's keywords, level, element and STATUS), Gate Out and Log
+-- Out where the game's menu offers them (menu.can, menu.act "gate_out"/"log_out", asked first), and
+-- the bags. Equipping and casting work with the Personal menu open, or with none when the game could
 -- open it (game.personal_ready). "Game's menu" gives the game's menu back (menu.release); Close
 -- closes it (menu.close). Also: a merchant's window beside the game's shop (game.shop, menu.act "buy"), and
 -- a Chaos Gate panel (game.gate) that warps (menu.act "gate").
@@ -12,7 +14,8 @@ local member = 1
 local open_slot = nil
 local cast_target = 1
 
-local TABS = { "Status", "Equipment", "Skills", "Party" }
+local TABS = { "Status", "Equipment", "Skills", "Party", "Area" }
+local confirming = nil -- "gate_out" or "log_out" while it asks
 local SLOT_CATEGORY = { Head = 6, Body = 7, Hand = 8, Leg = 9 }
 
 -- The Personal actions (menu.act use_item, use_skill, equip, discard) work with the game's Personal
@@ -258,6 +261,20 @@ local function party_page()
   if not town then ui.text_disabled("The party only changes in a town.") end
 end
 
+-- ---------------------------------------------------------------- the area
+
+-- The Area Info page: the area's three keywords, its Battle Level and Element, and which keyword
+-- decides each part of it (the gate's STATUS grid, drawn below for the gate too).
+local function area_page()
+  local a = game.area_info
+  if not a then ui.text_disabled("Area information is for fields and dungeons.") return end
+  O.header("Area information")
+  ui.push_font(settings.font, 18 * O.s)
+  ui.text_colored(settings.accent, table.concat(a.words, "  "))
+  ui.pop_font()
+  O.status_grid(a.words, O.s, a)
+end
+
 -- ---------------------------------------------------------------- the window
 
 local function character_window(replacing)
@@ -268,7 +285,7 @@ local function character_window(replacing)
   if O.begin(title, { no_collapse = true }) then
     local s = O.s
     -- The party down the left, by their faces.
-    member = math.min(member, #game.party)
+    member = math.max(1, math.min(member, #game.party)) -- (not 0 while the party is still empty)
     ui.begin_child("##members", 64 * s, 0)
     for i, c in ipairs(game.party) do
       ui.push_id(i)
@@ -288,14 +305,15 @@ local function character_window(replacing)
     ui.same_line()
     ui.begin_group()
     for i, name in ipairs(TABS) do
-      if O.button("##tab" .. i, name, 92 * s, 24 * s, tab == i) then tab = i end
+      if O.button("##tab" .. i, name, 78 * s, 24 * s, tab == i) then tab = i end
       ui.same_line()
     end
     if O.button("##bags", "Bags", 70 * s, 24 * s, O.open.bags, "item_10") then O.open.bags = not O.open.bags end
     ui.begin_child("##page", 0, -30 * s)
     local c = game.party[member]
-    if c then
-      if tab == 1 then status(c) elseif tab == 2 then equipment(c) elseif tab == 3 then spellbook(c) else party_page() end
+    if tab == 4 then party_page() elseif tab == 5 then area_page()
+    elseif c then
+      if tab == 1 then status(c) elseif tab == 2 then equipment(c) else spellbook(c) end
     end
     ui.end_child()
     -- The buttons along the bottom.
@@ -309,6 +327,25 @@ local function character_window(replacing)
       if O.button("##close", "Close", 80 * s, 22 * s) then menu.close() end
     else
       if O.button("##close", "Close", 80 * s, 22 * s) then O.open.character = false end
+    end
+    -- Gate Out and Log Out, where the game's menu would offer them, asked first as the menu asks.
+    for _, a in ipairs({ { "gate_out", "Gate Out", "Back to the root town?" }, { "log_out", "Log Out", "Log out to the log-in screen?" } }) do
+      if menu.can(a[1]) then
+        ui.same_line()
+        if confirming == a[1] then
+          ui.text_colored(O.C.gold, a[3])
+          ui.same_line()
+          if ui.small_button("Yes") then
+            confirming = nil
+            local ok, why = menu.act(a[1])
+            if not ok then O.toast(a[2] .. ": " .. why, O.C.bad) end
+          end
+          ui.same_line()
+          if ui.small_button("No") then confirming = nil end
+        elseif O.button("##" .. a[1], a[2], 90 * s, 22 * s) then
+          confirming = a[1]
+        end
+      end
     end
     ui.end_group()
   end
@@ -393,8 +430,8 @@ end
 -- The gate's STATUS window for three words (game.gate_status): a row per part of the area, a
 -- square per word that affects it, the one that decides it in the accent colour, as the game's
 -- own gate marks them.
-local function status_grid(w, s)
-  local st = game.gate_status(w[1], w[2], w[3])
+local function status_grid(w, s, st)
+  st = st or game.gate_status(w[1], w[2], w[3]) -- (or one already worked out: game.area_info)
   if not st then return end
   -- The Warp/Cancel screen's Battle Level and Element, once the game has worked them out.
   if st.pending then
@@ -448,6 +485,7 @@ local function status_grid(w, s)
   end
   ui.text_disabled("The bright square decides that part of the area; fainter ones are outweighed.")
 end
+O.status_grid = status_grid -- (the character window's Area page, defined above it, draws it too)
 
 -- A clickable keyword line (its STATUS in the tooltip).
 local function keyword_line(g, w, color)

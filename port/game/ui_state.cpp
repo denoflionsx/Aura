@@ -21,6 +21,8 @@
 
 ccChar* PC_SortRoot(); // below: the sorted target list, or null while out of date
 int PC_UiPersonalReady();     // ui_actions.cpp: the Personal menu could open now
+const char* PC_UiGateOutCheck(int log_out); // menu.cpp: Gate Out (Log Out) could be done here
+int PC_UiAreaBattleLevel(); // menu.cpp: the Area Info page's Battle Level
 int PC_UiMemberListed(int id); // menu.cpp: on the Member Address list
 int PC_UiMemberCallable(int id); // ... would come now
 #include "source/calc.h"
@@ -132,6 +134,26 @@ void short_text(char* dst, const char* src)
 }
 
 // The Chaos Gate's lists (menu.cpp GtNewMenu, GtRecordMenu, GtListMenu).
+// A word's gate STATUS rows (bit n: Field Type, Dungeon, Weather, Ground Level, Structures, Area
+// Level, Monsters, Items, Magic Portals: its parameter isn't 0xFF) and its priority.
+unsigned short word_marks(int id, short* pri)
+{
+    WORDPARAM* w = worldman->GetWordParamPtr(id);
+    int v[9] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    if (w) {
+        v[0] = w->fieldType, v[1] = w->dungeonSize, v[2] = w->weather, v[3] = w->ground, v[4] = w->object;
+        v[5] = w->areaLevel, v[6] = w->enemyOfs, v[7] = w->itemOfs, v[8] = w->circleOfs;
+    }
+    unsigned short marks = 0;
+    for (int r = 0; r < 9; r++) {
+        if (v[r] != 0xFF) {
+            marks |= (unsigned short)(1u << r);
+        }
+    }
+    *pri = (short)(w ? w->pri : 0);
+    return marks;
+}
+
 void fill_gate(imoq_ui_state* s)
 {
     int server = game->server;
@@ -150,20 +172,7 @@ void fill_gate(imoq_ui_state* s)
         short_text(s->gate_words[k].text, w->word);
     }
     for (int id = 0; id < 480; id++) { // (the gate's STATUS: menu.cpp GtNewMenuDisp's marks)
-        WORDPARAM* w = worldman->GetWordParamPtr(id);
-        int v[9] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-        if (w) {
-            v[0] = w->fieldType, v[1] = w->dungeonSize, v[2] = w->weather, v[3] = w->ground, v[4] = w->object;
-            v[5] = w->areaLevel, v[6] = w->enemyOfs, v[7] = w->itemOfs, v[8] = w->circleOfs;
-        }
-        unsigned short marks = 0;
-        for (int r = 0; r < 9; r++) {
-            if (v[r] != 0xFF) {
-                marks |= (unsigned short)(1u << r);
-            }
-        }
-        s->gate_word_pri[id] = (short)(w ? w->pri : 0);
-        s->gate_word_marks[id] = marks;
+        s->gate_word_marks[id] = word_marks(id, &s->gate_word_pri[id]);
     }
     s->gate_towns = 0;
     if (eventMng->CheckOperate(16, 0)) { // (Other Servers' list: menu.cpp GtTownMenu)
@@ -840,5 +849,28 @@ void game_ui_state(imoq_ui_state* s)
         s->members[n].name[sizeof s->members[n].name - 1] = 0;
     }
     s->personal_ready = (short)PC_UiPersonalReady();
+    s->gate_out_ok = PC_UiGateOutCheck(0) ? 0 : 1;
+    s->log_out_ok = PC_UiGateOutCheck(1) ? 0 : 1;
+    s->area_info_valid = 0;
+    // (the Area Info page, menu.cpp GtNewMenuDisp: in a field or a dungeon, Kite there: not while one loads)
+    if ((game->area == 1 || game->area == 2) && worldman && worldman->wordparam && pcLivePlayer && plw.pw == pcLivePlayer) {
+        s->area_info_valid = 1;
+        s->area_battle_level = (short)PC_UiAreaBattleLevel();
+        s->area_element = (short)worldman->GetFieldAttrb();
+        const int ids[3] = { worldman->A, worldman->B, worldman->C };
+        for (int k = 0; k < 3; k++) {
+            s->area_word_ids[k] = (short)ids[k];
+            s->area_words[k][0] = 0;
+            s->area_word_marks[k] = 0;
+            s->area_word_pri[k] = 0;
+            if (ids[k] >= 0 && ids[k] < 480) {
+                WORDPARAM* w = worldman->GetWordParamPtr(ids[k]);
+                if (w && w->word) {
+                    short_text(s->area_words[k], w->word);
+                }
+                s->area_word_marks[k] = word_marks(ids[k], &s->area_word_pri[k]);
+            }
+        }
+    }
     PC_UiMapFill(s);
 }

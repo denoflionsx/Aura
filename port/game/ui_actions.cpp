@@ -45,6 +45,8 @@ const char* PC_UiPartyAdd(int id);    // menu.cpp: the Party menu's Add, Remove 
 const char* PC_UiPartyRemove(int slot);
 const char* PC_UiPartyDisband();
 void PC_UiPartyPoll();
+const char* PC_UiGateOutCheck(int log_out); // menu.cpp: the Personal menu's Gate Out and Log Out, confirmed
+void PC_UiGateOutGo(int log_out);
 #if __has_include("../net/online.h") // (the online branch: party places can be other players')
 int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 #define IMOQ_UI_NET_MEMBERS 1
@@ -540,6 +542,21 @@ void PC_UiActions()
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
+        if (a.kind == IMOQ_ACT_GATE_OUT || a.kind == IMOQ_ACT_LOG_OUT) {
+            // Gate Out and Log Out (request 34), from the Personal menu or with none open when it
+            // could open: the result goes first, as the scene ends with them.
+            int log_out = a.kind == IMOQ_ACT_LOG_OUT;
+            const char* why = !(personal_open(t) || PC_UiPersonalReady()) ? "not now" : PC_UiGateOutCheck(log_out);
+            if (why) {
+                fail(&a, why);
+                imoq_ui_action_done(&a);
+                continue;
+            }
+            a.ok = 1;
+            imoq_ui_action_done(&a);
+            PC_UiGateOutGo(log_out);
+            return; // (the scene is going: the rest wait for the next)
+        }
         if (a.kind == IMOQ_ACT_PARTY_ADD || a.kind == IMOQ_ACT_PARTY_REMOVE || a.kind == IMOQ_ACT_PARTY_DISBAND) {
             // The Party menu's pages, confirmed (the mod asked its own questions): from the Personal
             // menu, or with none open when it could open (town only: the Party menu's own rule).
