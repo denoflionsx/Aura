@@ -320,6 +320,26 @@ int ret_bool(lua_State* L, bool v)
 // ui.end_window(), whatever it returned. Options: no_title, no_background, auto_resize, no_move,
 // no_resize, no_scrollbar, no_inputs (clicks pass through to the game), no_collapse, no_saved
 // (ImGui doesn't keep its place and size: the mod sets them).
+// A mod window stays on the screen: a place kept or chosen for a bigger window (the game's window
+// made smaller, another resolution) or a drag past an edge would leave it, or most of it, off the
+// screen with no way back. It's moved in to fit (and made smaller when bigger than the screen).
+void keep_on_screen()
+{
+    ImVec2 d = ImGui::GetIO().DisplaySize;
+    if (d.x <= 0 || d.y <= 0) {
+        return;
+    }
+    ImVec2 p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
+    ImVec2 nz(std::min(z.x, d.x), std::min(z.y, d.y));
+    if (nz.x != z.x || nz.y != z.y) {
+        ImGui::SetWindowSize(nz);
+    }
+    ImVec2 np(std::clamp(p.x, 0.0f, d.x - nz.x), std::clamp(p.y, 0.0f, d.y - nz.y));
+    if (np.x != p.x || np.y != p.y) {
+        ImGui::SetWindowPos(np);
+    }
+}
+
 int l_begin_window(lua_State* L)
 {
     Mod& m = mod_of(L);
@@ -355,6 +375,7 @@ int l_begin_window(lua_State* L)
     bool open = ImGui::Begin(id.c_str(), nullptr, f);
     scope_open(m, Scope::Window);
     layout_after(m, title, dragging);
+    keep_on_screen();
     return ret_bool(L, open);
 }
 

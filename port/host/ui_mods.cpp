@@ -2193,6 +2193,25 @@ end)
         sources = saved_sources;
     }
 
+    // A window placed off the screen (a place kept for a bigger game window) comes back on it.
+    {
+        Source off { "offscreen", { { "ui/o.lua", "on('frame', function()\n"
+                                                  "  ui.set_next_window_pos(5000, 5000)\n"
+                                                  "  ui.set_next_window_size(300, 200)\n"
+                                                  "  if ui.begin_window('Far', { no_saved = true }) then local x, y = ui.window_pos() local dw, dh = ui.display_size() log('far', x + 300 <= dw + 0.5, y + 200 <= dh + 0.5, x >= 0, y >= 0) end\n"
+                                                  "  ui.end_window()\n"
+                                                  "end)\n" } } };
+        sources = { off };
+        log.clear();
+        request_reload();
+        run_frames(2);
+        check(logged("offscreen: far\ttrue\ttrue\ttrue\ttrue"), "a mod window placed off the screen is moved back onto it");
+        sources = {};
+        request_reload();
+        run_frames(1);
+        sources = saved_sources;
+    }
+
     // Issue #2, request 30: ui.mouse_wheel.
     {
         Source wheel { "wheel", { { "ui/w.lua", "on('frame', function() local w = ui.mouse_wheel() if w ~= 0 then log('wheel', w) end end)\n" } } };
