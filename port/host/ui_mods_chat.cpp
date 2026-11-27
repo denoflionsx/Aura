@@ -5,6 +5,8 @@
 // on the player's Enter or click). Off the online branch there's no chat: `chat` is nil.
 #include "host/ui_mods_internal.h"
 
+#include <cstring>
+
 #if __has_include("net/online.h")
 #include "net/online.h"
 #define IMOQ_UI_CHAT 1
@@ -91,32 +93,68 @@ int l_log(lua_State* L)
         e.self = log[i].self;
         e.tell = log[i].tell;
         e.to = log[i].to;
+        e.channel = log[i].channel;
         push_chat_line(L, e);
         lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
     }
     return 1;
 }
 
-// chat.say(text): sends a line as the overlay's Enter does (with the bubble over Kite) and closes
-// the chat; only for the player's own action (Enter in one of the mod's boxes, or a click), once.
-// Printable ASCII of at most the chat's limit: other text is refused, not changed.
+// chat.say(text [, channel]) --> ok [, reason]: sends a line as the overlay's Enter does (with the
+// bubble over Kite) and closes the chat; channel "all" (everyone, the default) or "party" (Kite's
+// party only: request 42). Only for the player's own action (Enter in one of the mod's boxes, or a
+// click), once. Printable ASCII of at most the chat's limit: other text is refused, not changed.
 int l_say(lua_State* L)
 {
     Mod& m = mod_of(L);
     size_t len = 0;
     const char* t = luaL_checklstring(L, 1, &len);
+    const char* channel = luaL_optstring(L, 2, "all");
+    bool party = std::strcmp(channel, "party") == 0;
+    if (!party && std::strcmp(channel, "all") != 0) {
+        return luaL_error(L, "chat.say: no channel \"%s\" (all, party)", channel);
+    }
     bool ok = len > 0 && len <= online::kChatMax;
     for (size_t i = 0; ok && i < len; i++) {
         ok = t[i] >= 0x20 && t[i] < 0x7f;
     }
-    if (!ok || !online::status().active || !m.gesture) {
-        lua_pushboolean(L, 0);
-        return 1;
+    const char* why = !ok ? "not a chat line" : !online::status().active ? "offline" : !m.gesture ? "no click" : nullptr;
+    if (!why && party && !online::party().in) {
+        why = "not in a party";
     }
-    m.gesture = false; // (one line an action)
-    online::say(std::string(t, len), true);
-    overlay::chat_close();
-    lua_pushboolean(L, 1);
+    if (!why) {
+        m.gesture = false; // (one line an action)
+        if (party) {
+            why = online::say_party(std::string(t, len));
+        }
+        else {
+            online::say(std::string(t, len), true);
+        }
+        if (!why) {
+            overlay::chat_close();
+        }
+    }
+    lua_pushboolean(L, why == nullptr);
+    if (why) {
+        lua_pushstring(L, why);
+        return 2;
+    }
+    return 1;
+}
+
+// chat.channels() --> { "all" [, "party"] }: the channels a line can go to now (request 42).
+int l_channels(lua_State* L)
+{
+    lua_createtable(L, 2, 0);
+    int n = 0;
+    if (online::status().active) {
+        lua_pushstring(L, "all");
+        lua_rawseti(L, -2, ++n);
+        if (online::party().in) {
+            lua_pushstring(L, "party");
+            lua_rawseti(L, -2, ++n);
+        }
+    }
     return 1;
 }
 
@@ -151,7 +189,7 @@ int l_tell(lua_State* L)
 void open_chat(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "active", l_active }, { "is_open", l_is_open }, { "just_opened", l_just_opened }, { "open", l_open }, { "close", l_close },
-        { "log", l_log }, { "say", l_say }, { "tell", l_tell }, { "replace", l_replace }, { nullptr, nullptr } };
+        { "log", l_log }, { "say", l_say }, { "tell", l_tell }, { "channels", l_channels }, { "replace", l_replace }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "chat");
 }
@@ -174,6 +212,7 @@ std::vector<ChatEvent> chat_new_lines()
         e.self = l.self;
         e.tell = l.tell;
         e.to = l.to;
+        e.channel = l.channel;
         out.push_back(e);
     }
     if (!g_seen_any) {
@@ -210,6 +249,8 @@ void push_chat_line(lua_State* L, const ChatEvent& e)
     lua_setfield(L, -2, "text");
     lua_pushboolean(L, e.self);
     lua_setfield(L, -2, "self");
+    lua_pushstring(L, e.channel.c_str()); // ("all", "party", "tell": request 42)
+    lua_setfield(L, -2, "channel");
     if (e.tell) { // (a private line: request 40)
         lua_pushboolean(L, 1);
         lua_setfield(L, -2, "tell");

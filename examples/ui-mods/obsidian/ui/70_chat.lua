@@ -6,14 +6,17 @@
 -- With it open, a click on a line picks it: Copy (ui.set_clipboard), Open link for a line with an
 -- http(s) link (ui.open_url: the overlay asks the player the first time for a site), Tell (a
 -- private line: "/tell name text" in the box, chat.tell). Tells show in their own colour, "to" or
--- "from".
--- API: chat.log/say/tell/open/close/replace/just_opened, on("chat"), ui.set_clipboard, ui.open_url.
+-- "from". In a party, a picker beside the box sends to All or Party (chat.channels, chat.say's
+-- channel; "/p text" and "/s text" too), and party lines are green, marked [Party].
+-- API: chat.log/say/tell/channels/open/close/replace/just_opened, on("chat"), ui.set_clipboard,
+-- ui.open_url.
 
 if not chat then return end
 
 local text = ""
 local last_line = -100
 local picked = nil -- the line picked (its seq)
+local channel = "all" -- where the box sends
 
 local function link_in(t) return t:match("https?://[%w%-%._~:/%?#%[%]@!%$&'%(%)%*%+,;=%%]+") end
 
@@ -54,8 +57,9 @@ on("frame", function()
     local picked_line = nil
     for i = math.max(1, #log - 7), #log do
       local l = log[i]
-      local col = l.tell and 0xffe89cff or l.self and settings.accent or 0xff7ab8ff
-      local who = l.tell and (l.self and ("To " .. (l.to or "?")) or (l.name .. " tells you")) or l.name
+      local party = l.channel == "party"
+      local col = l.tell and 0xffe89cff or party and 0xff8cff99 or l.self and settings.accent or 0xff7ab8ff
+      local who = l.tell and (l.self and ("To " .. (l.to or "?")) or (l.name .. " tells you")) or (party and ("Party] [" .. l.name) or l.name)
       if open then
         -- (a click picks the line: its Copy / Open link / Tell below)
         ui.push_id(l.seq)
@@ -96,15 +100,31 @@ on("frame", function()
       end
     end
     if open then
+      -- The channel picker (only when there's more than everyone to send to).
+      local chans = chat.channels and chat.channels() or {}
+      local has_party = false
+      for _, c in ipairs(chans) do has_party = has_party or c == "party" end
+      if not has_party then channel = "all" end
+      if has_party then
+        if ui.small_button(channel == "party" and "Party" or "All") then channel = channel == "party" and "all" or "party" end
+        if ui.is_item_hovered() then ui.tooltip("Click: send to " .. (channel == "party" and "everyone" or "the party") .. " (or start with /p, /s)") end
+        ui.same_line()
+      end
       ui.set_next_item_width(-1)
       local _, entered
       _, text, entered = ui.input_text("##say", text, 70, { enter = true, focus = chat.just_opened(), hint = "Say something (Enter sends, Esc closes)" })
       if entered then
         local to, said = text:match("^/t[ell]* (%S+) (.+)$")
+        local p_text = text:match("^/p (.+)$")
+        local s_text = text:match("^/s (.+)$")
         if to and chat.tell then -- ("/tell name text": a private line)
           local ok, why = chat.tell(to, said)
           if not ok then O.toast("Tell: " .. why, O.C.bad) end
-        elseif text ~= "" and not chat.say(text) then O.toast("Only plain text, up to 70 characters", O.C.bad) end
+        elseif text ~= "" then
+          local ch = p_text and "party" or s_text and "all" or channel
+          local ok, why = chat.say(p_text or s_text or text, ch)
+          if not ok then O.toast("Chat: " .. (why or "only plain text, up to 70 characters"), O.C.bad) end
+        end
         text = ""
         chat.close()
       end
