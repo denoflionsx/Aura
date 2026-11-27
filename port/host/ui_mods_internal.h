@@ -136,6 +136,8 @@ struct ChatEvent {
     unsigned seq = 0;
     std::string name, text;
     bool self = false;
+    bool tell = false; // a private line: from name to us, or from us (self) to `to`
+    std::string to;
 };
 std::vector<ChatEvent> chat_new_lines(); // since the last call (none off the online branch)
 void push_chat_line(lua_State* L, const ChatEvent& e);

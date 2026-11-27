@@ -89,6 +89,8 @@ int l_log(lua_State* L)
         e.name = log[i].name;
         e.text = log[i].text;
         e.self = log[i].self;
+        e.tell = log[i].tell;
+        e.to = log[i].to;
         push_chat_line(L, e);
         lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
     }
@@ -118,12 +120,38 @@ int l_say(lua_State* L)
     return 1;
 }
 
+// chat.tell(name, text) --> ok [, reason]: a private line to one player in the session (request
+// 40), as chat.say (printable ASCII, the chat's limit, the player's own action, once), with no
+// bubble; it comes to them, and to the sender's log, as a line with tell = true (and to).
+int l_tell(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    const char* name = luaL_checkstring(L, 1);
+    size_t len = 0;
+    const char* t = luaL_checklstring(L, 2, &len);
+    bool ok = len > 0 && len <= online::kChatMax;
+    for (size_t i = 0; ok && i < len; i++) {
+        ok = t[i] >= 0x20 && t[i] < 0x7f;
+    }
+    const char* why = !ok ? "not a chat line" : !online::status().active ? "offline" : !m.gesture ? "no click" : nullptr;
+    if (!why) {
+        m.gesture = false; // (one line an action)
+        why = online::tell(name, std::string(t, len));
+    }
+    lua_pushboolean(L, why == nullptr);
+    if (why) {
+        lua_pushstring(L, why);
+        return 2;
+    }
+    return 1;
+}
+
 } // namespace
 
 void open_chat(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "active", l_active }, { "is_open", l_is_open }, { "just_opened", l_just_opened }, { "open", l_open }, { "close", l_close },
-        { "log", l_log }, { "say", l_say }, { "replace", l_replace }, { nullptr, nullptr } };
+        { "log", l_log }, { "say", l_say }, { "tell", l_tell }, { "replace", l_replace }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "chat");
 }
@@ -144,6 +172,8 @@ std::vector<ChatEvent> chat_new_lines()
         e.name = l.name;
         e.text = l.text;
         e.self = l.self;
+        e.tell = l.tell;
+        e.to = l.to;
         out.push_back(e);
     }
     if (!g_seen_any) {
@@ -180,6 +210,14 @@ void push_chat_line(lua_State* L, const ChatEvent& e)
     lua_setfield(L, -2, "text");
     lua_pushboolean(L, e.self);
     lua_setfield(L, -2, "self");
+    if (e.tell) { // (a private line: request 40)
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "tell");
+        if (!e.to.empty()) {
+            lua_pushstring(L, e.to.c_str());
+            lua_setfield(L, -2, "to");
+        }
+    }
 }
 
 } // namespace host::ui_mods
