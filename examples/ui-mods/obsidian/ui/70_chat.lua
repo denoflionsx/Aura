@@ -2,6 +2,7 @@
 -- (chat.replace), a chat frame bottom left whose lines fade some seconds after they come
 -- (on "chat") and stay while it's open; T opens it (the runtime's key), the box takes the keyboard
 -- (input_text's focus on chat.just_opened), Enter sends (chat.say), Esc closes (the runtime).
+-- While it's closed a small box under it says so, and a click on it opens the chat (chat.open).
 
 if not chat then return end
 
@@ -19,9 +20,21 @@ on("frame", function()
   local open = chat.is_open()
   local age = ui.time() - last_line
   local fade = open and 1 or math.max(0, math.min(1, (12 - age) / 2))
+  local x, y = O.at(0.015, 0.93)
+  if not open then
+    -- The box that opens it: a click is the player's, as T is.
+    local s = O.k("Obsidian: chat box")
+    ui.set_next_window_pos(x, y, "always", 0, 1)
+    if O.begin("Obsidian: chat box", { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
+      if ui.selectable("Click or press T to chat") and not chat.open() then
+        O.toast("The chat can't open now", O.C.bad)
+      end
+    end
+    O.finish()
+    y = y - 30 * s
+  end
   if fade <= 0 and not ui.layout_mode() then return end
   local title = "Obsidian: chat"
-  local x, y = O.at(0.015, 0.93)
   ui.set_next_window_pos(x, y, "always", 0, 1)
   ui.set_next_window_size(380 * O.k(title), 180 * O.k(title), "first")
   ui.set_next_window_bg_alpha(open and 0.92 or 0.5 * fade)

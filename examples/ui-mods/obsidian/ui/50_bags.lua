@@ -1,9 +1,12 @@
 -- The bags: Kite's items as a grid of icons or a table, sorted and searched, with what the game
--- says of each in its tooltip (game.item_info). In the Personal menu a click uses an item
--- (menu.act "use_item") and a drop on the bin throws one away ("discard"); in a shop a click
--- sells one ("sell"). Items drag onto the action bar (online) and onto party frames (use on them).
--- API: game.items, game.item_info, input_text (hint), a window menu bar (begin_menu_bar,
--- begin_menu, menu_item), tables, drag and drop, menu.current, menu.act.
+-- says of each in its tooltip (game.item_info). In the Personal menu, or with no menu open when
+-- the game could open it (game.personal_ready), a click uses an item (menu.act "use_item") and a
+-- drop on the bin throws one away ("discard"); in a shop a click sells one ("sell"). Items drag
+-- onto the action bar (online) and onto party frames (use on them). The key items (View > Key
+-- items) are listed with what the game says of them and used on the game's Key Items page
+-- (menu.act "use_key_item").
+-- API: game.items, game.key_items, game.item_info, input_text (hint), a window menu bar
+-- (begin_menu_bar, begin_menu, menu_item), tables, drag and drop, menu.current, menu.act.
 
 local search = ""
 local infos = {}
@@ -20,7 +23,7 @@ local function sorted_items()
   local list = {}
   local q = search:lower()
   for _, it in ipairs(game.items) do
-    if (settings.bag_keys or it.category ~= 15) and (q == "" or it.name:lower():find(q, 1, true)) then
+    if it.category ~= 15 and (q == "" or it.name:lower():find(q, 1, true)) then
       list[#list + 1] = it
     end
   end
@@ -41,7 +44,7 @@ end
 -- What a click on an item does where Kite is now; nil when nothing.
 local function click_action()
   local m = menu.current()
-  if not m then return nil end
+  if not m then return game.personal_ready and "use" or nil end
   if m.id == "personal" then return "use" end
   if m.id == "shop" and m.page == "sell" then return "sell" end
   return nil
@@ -56,7 +59,7 @@ local function act_on(it)
     ok, why = menu.act("sell", it, 1)
     if ok then O.toast("Sold " .. it.name, O.C.gold, "data_gold") end
   else
-    O.toast("Open the Personal menu to use items, or a shop's Sell to sell them", O.C.dim)
+    O.toast("Items can't be used now (a menu, a scene or a battle); a shop's Sell page sells them", O.C.dim)
     return
   end
   if not ok then O.toast(it.name .. ": " .. why, O.C.bad) end
@@ -135,6 +138,41 @@ local function list_view(list)
   end
 end
 
+-- The key items, as the game's Key Items page lists them (game.key_items: its pages in order), with
+-- what the game says of each and Use (menu.act "use_key_item": the page moves to it and presses
+-- OK, so that page must be open).
+local function key_items()
+  local s = O.s
+  local list = game.key_items or {}
+  O.header("Key items  (" .. #list .. ")")
+  if #list == 0 then ui.text_disabled("None.") return end
+  local m = menu.current()
+  local page_open = m and m.id == "personal" and m.page == "key_items"
+  ui.begin_child("##keys", 8 * 41 * s - 6 * s, math.min(#list, 6) * 26 * s + 4 * s)
+  for i, k in ipairs(list) do
+    ui.push_id(i)
+    O.icon_item(O.item_icon(k), 20 * s, 20 * s, k.usable and nil or 0xff707070)
+    ui.same_line()
+    ui.text_colored(k.usable and O.C.text or O.C.dim, k.name .. (k.count > 1 and ("  x" .. k.count) or ""))
+    if ui.is_item_hovered() and ui.begin_tooltip() then
+      ui.text(k.name)
+      for _, line in ipairs(k.description or {}) do ui.text_disabled(line) end
+      ui.text_disabled(k.usable and "Usable now" or "Can't be used now")
+      ui.end_tooltip()
+    end
+    if k.usable and page_open then
+      ui.same_line()
+      if ui.small_button("Use") then
+        local ok, why = menu.act("use_key_item", k)
+        if not ok then O.toast(k.name .. ": " .. why, O.C.bad) end
+      end
+    end
+    ui.pop_id()
+  end
+  ui.end_child()
+  if not page_open then ui.text_disabled("Use them on the Personal menu's Key Items page.") end
+end
+
 local function bags_window()
   local title = "Bags"
   local x, y = O.at(0.985, 0.93)
@@ -165,6 +203,7 @@ local function bags_window()
     local list = sorted_items()
     if settings.bag_view == 1 then grid(list) else list_view(list) end
     if #list == 0 then ui.text_disabled(search ~= "" and "Nothing matches." or "The bags are empty.") end
+    if settings.bag_keys then key_items() end
     -- The footer: gold, what a click does here, and the bin.
     ui.separator()
     local p = game.player
@@ -177,7 +216,7 @@ local function bags_window()
     ui.dummy(1, 18 * s)
     ui.same_line(8 * 41 * s - 70 * s)
     O.button("##bin", "Discard", 70 * s, 20 * s)
-    if ui.is_item_hovered() then ui.tooltip("Drop an item here to throw one away (in the Personal menu)") end
+    if ui.is_item_hovered() then ui.tooltip("Drop an item here to throw one away") end
     if ui.begin_drop_target() then
       local item = ui.accept_drop("item")
       if item then

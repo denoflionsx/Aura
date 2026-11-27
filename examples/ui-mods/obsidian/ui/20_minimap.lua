@@ -1,6 +1,8 @@
 -- The minimap: the game's own map picture (ui.map_image), square and zoomed round Kite, in a
 -- framed panel, with the game's marks (game.map.icons), the party and the enemies placed with
--- game.map_to_picture, Kite's arrow, and the place's name under it. The game's map is hidden.
+-- game.map_to_picture, Kite's arrow, and the place's name under it. The game's map and its own
+-- arrow for Kite (in the picture too) are hidden (hud.hide "minimap", "map_arrow"). The mouse
+-- wheel over the map zooms it (ui.mouse_wheel).
 -- With another renderer than Vulkan there's no picture; the marks still show on a dark square.
 
 O.SERVERS = { [0] = "Delta", "Theta", "Lambda", "Sigma", "Omega" }
@@ -22,8 +24,9 @@ local ICON_COLORS = {
 local zoom_hover = nil
 
 on("frame", function()
-  if not settings.minimap then hud.show("minimap") return end
+  if not settings.minimap then hud.show("minimap") hud.show("map_arrow") return end
   hud.hide("minimap")
+  hud.hide("map_arrow")
   local map = O.in_world() and game.map
   if not map and not (ui.layout_mode() and O.in_world()) then return end
   local title = "Obsidian: map"
@@ -51,6 +54,8 @@ on("frame", function()
     -- (no item over the map: the zoom buttons drawn over it later must get the mouse)
     local mouse_x, mouse_y = ui.mouse_pos()
     local hovered = ui.is_window_hovered() and inside(mouse_x, mouse_y)
+    local wheel = hovered and ui.mouse_wheel() or 0
+    if wheel ~= 0 then settings.map_zoom = math.max(1, math.min(4, settings.map_zoom + wheel * 0.25)) end
     local tip = nil
     if map then
       -- The game's marks.

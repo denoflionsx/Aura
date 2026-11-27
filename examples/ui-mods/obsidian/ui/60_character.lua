@@ -1,8 +1,10 @@
 -- The character window, standing in for the game's Personal menu (menu.replace "personal"):
 -- the party's status (stats tables), their equipment (Kite changes his: menu.act "equip"), the
 -- spellbook (menu.act "use_skill" on a target picked from a combo; skills drag to the action
--- bar), and the bags. "Game's menu" gives the game's menu back (menu.release); Close closes it
--- (menu.close). Also: a merchant's window beside the game's shop (game.shop, menu.act "buy"), and
+-- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"), and the
+-- bags. Equipping and casting work with the Personal menu open, or with none when the game could
+-- open it (game.personal_ready). "Game's menu" gives the game's menu back (menu.release); Close
+-- closes it (menu.close). Also: a merchant's window beside the game's shop (game.shop, menu.act "buy"), and
 -- a Chaos Gate panel (game.gate) that warps (menu.act "gate").
 
 local tab = 1
@@ -10,12 +12,14 @@ local member = 1
 local open_slot = nil
 local cast_target = 1
 
-local TABS = { "Status", "Equipment", "Skills" }
+local TABS = { "Status", "Equipment", "Skills", "Party" }
 local SLOT_CATEGORY = { Head = 6, Body = 7, Hand = 8, Leg = 9 }
 
+-- The Personal actions (menu.act use_item, use_skill, equip, discard) work with the game's Personal
+-- menu open, or with no menu open when it could open now (game.personal_ready).
 local function personal_open()
   local m = menu.current()
-  return m and m.id == "personal"
+  return (m and m.id == "personal") or game.personal_ready
 end
 
 -- ---------------------------------------------------------------- status
@@ -137,7 +141,7 @@ local function equipment(c)
     end
     ui.pop_id()
   end
-  if not personal_open() then ui.text_disabled("Changing equipment needs the Personal menu open.") end
+  if not personal_open() then ui.text_disabled("Equipment can't change now (a menu, a scene or a battle).") end
 end
 
 -- ---------------------------------------------------------------- the spellbook
@@ -200,8 +204,58 @@ local function spellbook(c)
       end
     end
   end
-  if kite and not personal_open() then ui.text_disabled("Using skills needs the Personal menu open.") end
+  if kite and not personal_open() then ui.text_disabled("Skills can't be used now (a menu, a scene or a battle).") end
   if input.set_hotbar then ui.text_disabled("Drag a skill onto the action bar to keep it there.") end
+end
+
+-- ---------------------------------------------------------------- the party
+
+-- The Party menu's pages, done here: who's in the party (Remove), everyone on the Member Address
+-- list (Invite: the game's call, as Party > Add), and Disband. Town only, as the game's menu.
+local function party_page()
+  local s = O.s
+  local town = game.place and game.place.kind == "town"
+  local function act(...)
+    local ok, why = menu.act(...)
+    if not ok then O.toast("Party: " .. why, O.C.bad) end
+  end
+  O.header("In the party")
+  for i, c in ipairs(game.party) do
+    ui.push_id(i)
+    O.icon_item(c.job and ("class_" .. c.job) or "class_0", 20 * s)
+    ui.same_line()
+    ui.text_colored(O.name_color(c), c.name)
+    ui.same_line()
+    ui.text_disabled("Lv " .. c.level .. "  " .. (c.job_name or ""))
+    if i > 1 then
+      ui.same_line()
+      if ui.small_button("Remove") then act("party_remove", c.key) end
+    end
+    ui.pop_id()
+  end
+  if #game.party > 1 and ui.small_button("Disband") then act("party_disband") end
+  O.header("Member Address")
+  local members = game.members or {}
+  if #members == 0 then ui.text_disabled("No one yet.") end
+  if ui.begin_table("members", 4, { row_bg = true, sizing_fixed = true }) then
+    for i, mb in ipairs(members) do
+      ui.push_id(100 + i)
+      ui.table_next_row()
+      ui.table_next_column()
+      ui.text(mb.name)
+      ui.table_next_column()
+      ui.text_disabled((mb.job_name or "") .. "  Lv " .. mb.level)
+      ui.table_next_column()
+      ui.text_colored(mb.in_party and O.C.good or (mb.available and O.C.text or O.C.dim), mb.in_party and "in the party" or (mb.available and "free" or "busy"))
+      ui.table_next_column()
+      if not mb.in_party and mb.available and #game.party < 3 then
+        if ui.small_button("Invite") then act("party_add", mb) end
+      end
+      ui.pop_id()
+    end
+    ui.end_table()
+  end
+  if not town then ui.text_disabled("The party only changes in a town.") end
 end
 
 -- ---------------------------------------------------------------- the window
@@ -241,7 +295,7 @@ local function character_window(replacing)
     ui.begin_child("##page", 0, -30 * s)
     local c = game.party[member]
     if c then
-      if tab == 1 then status(c) elseif tab == 2 then equipment(c) else spellbook(c) end
+      if tab == 1 then status(c) elseif tab == 2 then equipment(c) elseif tab == 3 then spellbook(c) else party_page() end
     end
     ui.end_child()
     -- The buttons along the bottom.

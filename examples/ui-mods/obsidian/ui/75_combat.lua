@@ -1,7 +1,9 @@
 -- Combat: floating numbers over whoever took them (on "damage", ui.world_to_screen, the
 -- foreground draw list, fonts at any size), nameplates over the enemies (the background draw
 -- list), a damage meter (damage done, healing, damage taken; per fight or overall), and a combat
--- log in the monospaced font. The game's own numbers are hidden while ours show.
+-- log in the monospaced font. An Elemental Hit (ev.elemental, ev.element) pops in the element's
+-- colour with its name over it, in place of the game's popup. The game's own numbers and
+-- Elemental Hit popup are hidden while ours show (hud.hide "damage_numbers", "elemental_hit").
 
 local floats = {}
 local names = {}        -- key -> name, kept after a character is gone
@@ -11,6 +13,7 @@ local total = { done = {}, healed = {}, taken = {} }
 local log_lines = {}
 
 local MODES = { "Damage done", "Healing", "Damage taken" }
+local ELEMENT_COLORS = { Earth = 0xffc8a050, Water = 0xff58a8ff, Fire = 0xffff6a38, Wood = 0xff68d860, Thunder = 0xfff8e048, Darkness = 0xffb070ff }
 local MODE_KEYS = { "done", "healed", "taken" }
 
 local function remember(key)
@@ -52,7 +55,7 @@ on("damage", function(ev)
   local who = ev.source and (names[ev.source] or "?") or "-"
   local what = ev.skill or (ev.heal and "Heal" or "Attack")
   local line = string.format("%6.1f  %-12s %-14s %-12s %s%s%s", ui.time() - fight.start, who:sub(1, 12), what:sub(1, 14),
-    (names[ev.target] or "?"):sub(1, 12), ev.miss and "MISS" or (ev.heal and "+" or "") .. amount, ev.sp and " SP" or "", ev.crit and " (crit)" or "")
+    (names[ev.target] or "?"):sub(1, 12), ev.miss and "MISS" or (ev.heal and "+" or "") .. amount, ev.sp and " SP" or "", (ev.crit and " (crit)" or "") .. (ev.elemental and (" (" .. (ev.element or "elemental") .. ")") or ""))
   table.insert(log_lines, { line, ev.heal and O.C.good or ev.miss and O.C.dim or O.is_party(ev.target) and O.C.bad or O.C.text })
   while #log_lines > 200 do table.remove(log_lines, 1) end
   -- The number over the victim.
@@ -62,14 +65,15 @@ on("damage", function(ev)
   elseif ev.sp then col = 0xff7ab8ff
   elseif ev.heal then col = O.C.good
   elseif O.is_party(ev.target) then col = 0xffff5a48
+  elseif ev.elemental then col = ELEMENT_COLORS[ev.element] or 0xffffd040
   else col = ev.crit and 0xffffd040 or 0xfffff4e0 end
   local pos = victim and victim.pos
   if not pos then return end
   floats[#floats + 1] = {
     text = ev.miss and "Miss" or ((ev.heal and "+" or "") .. amount),
-    color = col, crit = ev.crit, key = ev.target, t = ui.time(),
+    color = col, crit = ev.crit or ev.elemental, key = ev.target, t = ui.time(),
     pos = { x = pos.x, y = pos.y, z = pos.z }, dx = (math.random() - 0.5) * 50,
-    skill = ev.skill,
+    skill = ev.elemental and ((ev.element and (ev.element:upper() .. " ") or "") .. "ELEMENTAL HIT") or ev.skill,
   }
 end)
 
@@ -222,7 +226,9 @@ end
 
 on("frame", function()
   if not O.in_world() then floats = {} return end
-  if settings.combat_text then hud.hide("damage_numbers") else hud.show("damage_numbers") end
+  for _, part in ipairs({ "damage_numbers", "elemental_hit" }) do
+    if settings.combat_text then hud.hide(part) else hud.show(part) end
+  end
   if settings.nameplates then draw_nameplates() end
   if settings.combat_text then draw_floats() end
   if settings.meter and (game.battle.active or next(fight.done) or ui.layout_mode()) then meter_window() end

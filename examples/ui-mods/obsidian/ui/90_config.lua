@@ -1,8 +1,13 @@
 -- Obsidian's settings (the Mods window's Settings button: on "settings"), its menu in the
--- overlay's menu bar (on "menu_bar": menu_item, begin_menu), and what it says when it loads.
+-- overlay's menu bar (on "menu_bar": menu_item, begin_menu), its hotkeys (input.bind, on
+-- "hotkey": the player changes them in the Mods window), and what it says when it loads.
+-- "What the game shows" also drives the game's open menu from here: its choices
+-- (menu.options), choosing one (menu.choose) and going back (menu.back).
 -- API: checkbox, slider, slider_int, drag, combo, color_edit, collapsing_header, tree_node,
 -- radio_button, tables, ui.fonts, ui.image (the logo), ui.clear_layout, ui.set_layout_mode,
--- hud.parts/hidden, input.actions/button, menu.list.
+-- hud.parts/hidden, input.actions/button/allowed, input.bind/hotkey, menu.list/options/choose/
+-- back, game.dialog/paused/seq, ui.display_size, ui.push_item_width, ui.rgba,
+-- ui.set_window_font_scale.
 
 local PARTS = {
   { "player", "Kite's frame" }, { "target", "The target's frame" }, { "party", "The party's frames" },
@@ -11,7 +16,7 @@ local PARTS = {
   { "meter", "The damage meter" }, { "toasts", "Messages" }, { "zone_text", "Place names" },
   { "chat", "The chat (online)" }, { "replace_personal", "Character window (Personal menu)" },
   { "merchant", "The merchant's window in shops" }, { "replace_gate", "The Chaos Gate's menu (replaced)" },
-  { "gate", "The gate panel (when not replaced)" },
+  { "gate", "The gate panel (when not replaced)" }, { "replace_options", "The game's Options (replaced)" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").
@@ -19,6 +24,14 @@ local WINDOWS = {
   "Obsidian: player", "Obsidian: target", "Obsidian: party", "Obsidian: enemies", "Obsidian: map",
   "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat",
 }
+
+-- Hotkeys for the windows (taken only where the game, the overlay and other mods leave the key).
+local HOTKEYS = { { "character", "Obsidian: Character", "P" }, { "bags", "Obsidian: Bags", "B" }, { "log", "Obsidian: Combat log", "U" } }
+for _, h in ipairs(HOTKEYS) do
+  local key, why = input.bind(h[1], h[2], h[3])
+  if not key then log(h[2] .. ": no hotkey (" .. why .. ")") end
+end
+on("hotkey", function(id) O.open[id] = not O.open[id] end)
 
 local function check(key, label)
   local c, v = ui.checkbox(label, settings[key])
@@ -32,7 +45,8 @@ function O.settings_ui()
   O.push_theme()
   O.font(14)
   -- The banner: the logo (an ImGui image item) and the name in the theme's font.
-  ui.image("icons/ui_logo.png", 40 * s, 40 * s)
+  local lw, lh = ui.image_size("icons/ui_logo.png") -- (its own proportions, 40 high)
+  ui.image("icons/ui_logo.png", 40 * s * (lw > 0 and lw / math.max(1, lh) or 1), 40 * s)
   ui.same_line()
   ui.begin_group()
   ui.push_font(settings.font, 22 * s)
@@ -77,8 +91,10 @@ function O.settings_ui()
 
   if ui.collapsing_header("Minimap") then
     local _
-    _, settings.map_zoom = ui.drag("Zoom", settings.map_zoom, 0.02, 1, 4, "%.2fx")
+    ui.push_item_width(200 * s)
+    _, settings.map_zoom = ui.drag("Zoom (or the mouse wheel over the map)", settings.map_zoom, 0.02, 1, 4, "%.2fx")
     _, settings.map_size = ui.slider_int("Size", settings.map_size, 120, 360, "%d px")
+    ui.pop_item_width()
   end
 
   if ui.collapsing_header("Combat") then
@@ -125,7 +141,42 @@ function O.settings_ui()
     if ui.tree_node("Menus") then
       local m = menu.current()
       ui.text("Open now: " .. (m and (m.id .. " / " .. m.page) or "none"))
+      -- The open menu's choices, as the game shows them: click one to choose it, as its OK would.
+      local o = menu.options()
+      if o then
+        ui.text_colored(settings.accent, o.title ~= "" and o.title or "(untitled)")
+        for i, it in ipairs(o.items) do
+          ui.push_id(i)
+          if not it.enabled then ui.push_style_color("text", O.C.dim) end
+          if ui.selectable((i == o.selected and "> " or "  ") .. it.label) then
+            local ok, why = menu.choose(i)
+            if not ok then O.toast("Choose: " .. why, O.C.bad) end
+          end
+          if not it.enabled then ui.pop_style_color() end
+          ui.pop_id()
+        end
+        if ui.small_button("Back") then menu.back() end
+      elseif m then
+        ui.text_disabled("(not a list of choices)")
+      end
       ui.text_wrapped(table.concat(menu.list(), ", "))
+      ui.tree_pop()
+    end
+    if ui.tree_node("Now") then
+      ui.set_window_font_scale(0.92) -- (the details a little smaller)
+      local w, h = ui.display_size()
+      local d = game.dialog
+      ui.text(string.format("Window %d x %d, snapshot %d", w, h, game.seq or 0))
+      ui.text("Mode: " .. tostring(game.mode) .. (game.paused and "  (paused)" or "") .. (game.cutscene and "  (a scene)" or ""))
+      ui.text("Message window: " .. (d and (d.kind .. string.format(" at %.2f, %.2f", d.x, d.y)) or "none"))
+      ui.text("A click may press buttons now: " .. tostring(input.allowed()))
+      ui.text_colored(game.personal_ready and ui.rgba(90, 216, 112) or ui.rgba(140, 146, 154), "Personal actions without the menu: " .. tostring(game.personal_ready))
+      local p = game.player and game.player.portrait
+      if p then
+        local tw, th = ui.game_image_size(p.file, p.texture)
+        ui.text(string.format("Kite's portrait: %s %s, %d x %d", p.file, p.texture, tw, th))
+      end
+      ui.set_window_font_scale(1)
       ui.tree_pop()
     end
   end
@@ -138,7 +189,8 @@ on("settings", O.settings_ui)
 
 function O.menu_bar_ui()
   local function toggle(label, t, key)
-    local c, v = ui.menu_item(label, nil, t[key])
+    local hk = t == O.open and input.hotkey(key) or ""
+    local c, v = ui.menu_item(label, hk ~= "" and hk or nil, t[key])
     if c then t[key] = v end
   end
   toggle("Character", O.open, "character")

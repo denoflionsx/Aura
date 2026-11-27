@@ -32,10 +32,14 @@ local function micro()
     local b = input.button(action)
     return b and (" (" .. b .. ")") or ""
   end
+  local function hk(id) -- (Obsidian's own hotkeys: input.bind in 90_config.lua)
+    local k = input.hotkey(id)
+    return k ~= "" and (" (" .. k .. ")") or ""
+  end
   local items = {
-    { "Character", function() O.open.character = not O.open.character end, O.open.character, "Your character, equipment and skills" },
-    { "Bags", function() O.open.bags = not O.open.bags end, O.open.bags, "Your items" },
-    { "Log", function() O.open.log = not O.open.log end, O.open.log, "The combat log (the damage meter shows itself in battle)" },
+    { "Character", function() O.open.character = not O.open.character end, O.open.character, "Your character, equipment, skills and party" .. hk("character") },
+    { "Bags", function() O.open.bags = not O.open.bags end, O.open.bags, "Your items and key items" .. hk("bags") },
+    { "Log", function() O.open.log = not O.open.log end, O.open.log, "The combat log (the damage meter shows itself in battle)" .. hk("log") },
     { "Menu", function() input.press("personal") end, false, "The game's Personal menu" .. key("personal") },
     { "Map", function() input.press("map") end, false, "The game's map" .. key("map") },
     { "Options", function() input.press("option") end, false, "The game's options" .. key("option") },

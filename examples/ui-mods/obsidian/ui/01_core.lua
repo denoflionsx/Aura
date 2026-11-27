@@ -15,7 +15,7 @@ settings.default{
   player = true, target = true, party = true, enemies = true,
   minimap = true, hotbar = true, databar = true, combat_text = true, nameplates = true,
   meter = true, toasts = true, zone_text = true, chat = true,
-  replace_personal = true, replace_gate = true, merchant = true, gate = true,
+  replace_personal = true, replace_gate = true, replace_options = true, merchant = true, gate = true,
   -- parts' own options
   map_zoom = 1.6, map_size = 200, map_square = true,
   text_size = 18, text_crits = 1.6,
