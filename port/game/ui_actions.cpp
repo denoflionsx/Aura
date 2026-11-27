@@ -591,7 +591,7 @@ void PC_UiActions()
         if (a.kind == IMOQ_ACT_USE_KEY_ITEM || a.kind == IMOQ_ACT_OPTION) {
             const char* why = !saveData || !game ? "not now"
                 : a.kind == IMOQ_ACT_USE_KEY_ITEM ? key_item_choose(a.id)
-                : !(t >= 12 && t <= 20)           ? "menu not open"
+                : !(t >= 12 && t <= 20) && t != -1 ? "menu not open" // (the Options menu, or none open: request 36)
                                                   : option_set(a.id, a.count);
             if (why) {
                 fail(&a, why);

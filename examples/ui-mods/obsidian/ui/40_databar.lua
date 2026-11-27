@@ -42,7 +42,11 @@ local function micro()
     { "Log", function() O.open.log = not O.open.log end, O.open.log, "The combat log (the damage meter shows itself in battle)" .. hk("log") },
     { "Menu", function() input.press("personal") end, false, "The game's Personal menu" .. key("personal") },
     { "Map", function() input.press("map") end, false, "The game's map" .. key("map") },
-    { "Options", function() input.press("option") end, false, "The game's options" .. key("option") },
+    { "Options", function()
+        -- Obsidian's own Options window, no game menu needed (menu.act "option" with none open);
+        -- with the replacement off, the game's.
+        if settings.replace_options then O.open.options = not O.open.options else input.press("option") end
+      end, O.open.options, "The game's options" .. key("option") },
     { "Layout", function() ui.set_layout_mode(not ui.layout_mode()) end, ui.layout_mode(), "Move and size Obsidian's windows (Ctrl+F6); the mouse wheel over one scales it" },
   }
   for i, it in ipairs(items) do

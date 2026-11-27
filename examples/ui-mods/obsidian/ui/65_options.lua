@@ -3,8 +3,9 @@
 -- Text Window), each changed at once as its screen would (menu.act "option"). Choices and on/off
 -- settings are clicks; ranges step with - and + (a click is the player's action: a slider's drag
 -- isn't). The game's own Reset (back to the title) stays the game's: "Game's menu" gives the menu
--- back (menu.release), and a page of its own (Reset's questions) is the game's too.
--- API: game.options, menu.replace/release/close, menu.current, menu.act("option").
+-- back (menu.release), and a page of its own (Reset's questions) is the game's too. The data bar's
+-- Options opens it with no game menu at all: options change then too (menu.can("option")).
+-- API: game.options, menu.replace/release/close, menu.current, menu.act("option"), menu.can.
 
 local replacing = false
 
@@ -37,7 +38,7 @@ local function row(o)
   ui.pop_id()
 end
 
-local function options_window()
+local function options_window(standalone)
   local title = "Options"
   local x, y = O.at(0.5, 0.45)
   ui.set_next_window_pos(x, y, "first", 0.5, 0.5)
@@ -53,13 +54,17 @@ local function options_window()
     end
     if #(game.options or {}) == 0 then ui.text_disabled("No save loaded.") end
     ui.separator()
-    if O.button("##release", "Game's menu", 110 * s, 22 * s) then
-      settings.replace_options = false
-      menu.release("options")
+    if not standalone then
+      if O.button("##release", "Game's menu", 110 * s, 22 * s) then
+        settings.replace_options = false
+        menu.release("options")
+      end
+      if ui.is_item_hovered() then ui.tooltip("The game's own Options menu, Reset and all (Obsidian's settings turn this back on)") end
+      ui.same_line()
     end
-    if ui.is_item_hovered() then ui.tooltip("The game's own Options menu, Reset and all (Obsidian's settings turn this back on)") end
-    ui.same_line()
-    if O.button("##close", "Close", 80 * s, 22 * s) then menu.close() end
+    if O.button("##close", "Close", 80 * s, 22 * s) then
+      if standalone then O.open.options = false else menu.close() end
+    end
   end
   O.finish()
 end
@@ -73,7 +78,11 @@ on("frame", function()
     if want then menu.replace("options") else menu.release("options") end
     replacing = want
   end
-  if replacing and m and m.id == "options" then options_window() end
+  if replacing and m and m.id == "options" then
+    options_window(false)
+  elseif O.open.options and not m and menu.can("option") then
+    options_window(true) -- (no game menu open: the options change anyway)
+  end
 end)
 
 on("load", function() replacing = false end)

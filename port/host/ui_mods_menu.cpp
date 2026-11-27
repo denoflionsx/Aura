@@ -576,6 +576,10 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     if (!open && personal && g_menu_have && g_menu_state.valid && g_menu_state.personal_ready) {
         open = true;
     }
+    // Options also change with no menu open (request 36), as they would from the Options menu.
+    if (!open && a.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0 && g_menu_state.options_valid) {
+        open = true;
+    }
     if (!open) {
         bool none_open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0;
         return personal && none_open ? "not now" : "menu not open"; // (another menu open: that's the reason)
@@ -654,6 +658,9 @@ int l_can(lua_State* L)
                 }
                 bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
                     && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), k.menu) == 0;
+                if (k.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0 && g_menu_state.options_valid) {
+                    open = true; // (no menu open: options change anyway)
+                }
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }

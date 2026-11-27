@@ -440,4 +440,4 @@ function O.toast(text, color, icon)
 end
 
 -- The windows' shown/hidden toggles that the data bar and menus flip (not saved: they start closed).
-O.open = { bags = false, character = false, log = false }
+O.open = { bags = false, character = false, log = false, options = false }
