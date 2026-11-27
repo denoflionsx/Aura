@@ -778,6 +778,8 @@ const char* act_queue(Mod& m, imoq_ui_action& a, const char* name)
     return nullptr;
 }
 
+std::vector<std::string>* g_name_test = nullptr; // (the self-test: the registration screen's asked-for actions)
+
 // menu.act(name, ...) --> ok [, reason]: what the game's open menu does when the player confirms,
 // run by the game the next frame with its own checks (port/game/ui_actions.cpp). Only on the
 // player's click (one action a click), only while the menu that does it is open (the Personal
@@ -787,8 +789,87 @@ const char* act_queue(Mod& m, imoq_ui_action& a, const char* name)
 //   menu.act("equip", character, item)           menu.act("discard", item [, count])
 //   menu.act("buy", item [, count])              menu.act("sell", item [, count])
 //   menu.act("gate", word1, word2, word3)        menu.act("gate_town", server)  (the Chaos Gate's first page)
+// The registration screen's actions (request 43): menu.act("name_next"), ("name_set", field,
+// text), ("name_enter" [, text]), ("name_default"), ("name_back"), ("name_confirm", yes): taken
+// by the screen itself (NameEntry.cpp), on the player's click, while game.name_entry shows the
+// stage they belong to.
+int name_act(lua_State* L, const char* name)
+{
+    const imoq_ui_state& s = g_menu_state;
+    int stage = g_menu_have && s.valid && s.name_open ? s.name_stage : 0;
+    int kind = 0;
+    std::string text;
+    const char* why = nullptr;
+    auto grid_text = [&](int arg, int max) -> const char* {
+        size_t n = 0;
+        const char* t = luaL_checklstring(L, arg, &n);
+        if (static_cast<int>(n) > max) {
+            return "too long";
+        }
+        for (size_t i = 0; i < n; i++) {
+            char c = t[i];
+            bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c && std::strchr(".,&<>()+-*/:;$|=?!{}'\"~^", c));
+            if (!ok) {
+                return "not allowed"; // (only the grid's characters)
+            }
+        }
+        text.assign(t, n);
+        return nullptr;
+    };
+    if (std::strcmp(name, "name_next") == 0) {
+        kind = 1;
+        why = stage == 1 ? nullptr : "not now";
+    }
+    else if (std::strcmp(name, "name_set") == 0) {
+        const char* field = luaL_checkstring(L, 2);
+        bool user = std::strcmp(field, "user") == 0;
+        if (!user && std::strcmp(field, "character") != 0) {
+            return luaL_error(L, "menu.act(\"name_set\"): field \"user\" or \"character\"");
+        }
+        kind = user ? 2 : 3;
+        why = stage == 2 ? grid_text(3, user ? s.name_max_user : s.name_max_char) : "not now";
+    }
+    else if (std::strcmp(name, "name_enter") == 0) {
+        kind = 4;
+        why = stage != 2 ? "not now" : lua_isnoneornil(L, 2) ? nullptr : grid_text(2, s.name_field == 2 ? s.name_max_char : s.name_max_user);
+        if (!why && !lua_isnoneornil(L, 2) && text.empty()) {
+            why = "no name";
+        }
+    }
+    else if (std::strcmp(name, "name_default") == 0) {
+        kind = 5;
+        why = stage == 2 ? nullptr : "not now";
+    }
+    else if (std::strcmp(name, "name_back") == 0) {
+        kind = 8;
+        why = stage == 2 && s.name_field == 2 ? nullptr : "not now";
+    }
+    else if (std::strcmp(name, "name_confirm") == 0) {
+        kind = lua_toboolean(L, 2) ? 6 : 7;
+        why = stage == 3 ? nullptr : "not now";
+    }
+    else {
+        return luaL_error(L, "no action \"%s\" (name_next, name_set, name_enter, name_default, name_back, name_confirm)", name);
+    }
+    if (!why && !may_act_menu(mod_of(L))) {
+        why = "no click";
+    }
+    if (!why) {
+        if (g_name_test) {
+            g_name_test->push_back(std::to_string(kind) + ":" + text);
+        }
+        else {
+            ps2::name_request(kind, text.c_str());
+        }
+    }
+    return act_result(L, why == nullptr, why);
+}
+
 int l_act(lua_State* L)
 {
+    if (std::strncmp(luaL_checkstring(L, 1), "name_", 5) == 0) {
+        return name_act(L, lua_tostring(L, 1));
+    }
     imoq_ui_action a;
     const ActName* act = nullptr;
     const char* why = act_prepare(L, a, act);
@@ -1178,6 +1259,11 @@ int l_dialog_choose(lua_State* L)
         return act_result(L, false, "no such choice");
     }
     return dialog_ask(L, static_cast<int>(i) - 1);
+}
+
+void name_test(std::vector<std::string>* asked)
+{
+    g_name_test = asked;
 }
 
 void dialog_test(std::vector<int>* asked)

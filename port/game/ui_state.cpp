@@ -678,6 +678,44 @@ void PC_UiBubbleOpened(int slot)
     }
 }
 
+// NameEntry.cpp: the registration screen, each frame it runs (game.name_entry, request 43).
+namespace {
+struct NameEntryShown {
+    int when;
+    short stage, waiting, field, selected, max_user, max_char, lines;
+    char msg[3][64];
+    char user[24], chr[24];
+} g_name_entry;
+} // namespace
+
+void PC_UiNameEntryShown(int stage, int waiting, int field, int selected, int max_user, int max_char, const char* const* lines, int nlines,
+    const char* user, int user_len, const char* chr, int chr_len)
+{
+    NameEntryShown& n = g_name_entry;
+    n.when = g_swap_count + 1;
+    n.stage = (short)stage;
+    n.waiting = (short)waiting;
+    n.field = (short)field;
+    n.selected = (short)selected;
+    n.max_user = (short)max_user;
+    n.max_char = (short)max_char;
+    n.lines = 0;
+    for (int i = 0; i < nlines && n.lines < 3; i++) {
+        message_utf8(n.msg[n.lines], sizeof n.msg[0], lines[i], -1);
+        if (n.msg[n.lines][0]) {
+            n.lines++;
+        }
+    }
+    message_utf8(n.user, sizeof n.user, user, user_len);
+    message_utf8(n.chr, sizeof n.chr, chr, chr_len);
+    char* names[2] = { n.user, n.chr };
+    for (char* t : names) { // (the padding the screen fills a name with)
+        for (int k = (int)strlen(t); k > 0 && t[k - 1] == '_'; k--) {
+            t[k - 1] = 0;
+        }
+    }
+}
+
 void PC_UiBubbleBox(int slot, const float* box)
 {
     if (slot >= 0 && slot < 4) {
@@ -1082,6 +1120,16 @@ void game_ui_state(imoq_ui_state* s)
             copy_name(b.name, c == static_cast<ccChar*>(pcLivePlayer) ? PlName() : (c->base ? c->base->name : ""));
             message_utf8(b.text, sizeof b.text, ccChat->data[i], -1);
         }
+    }
+    s->name_open = 0;
+    if (g_name_entry.when && g_swap_count + 1 - g_name_entry.when <= 2) { // (the registration screen: request 43)
+        const NameEntryShown& n = g_name_entry;
+        s->name_open = 1;
+        s->name_stage = n.stage, s->name_waiting = n.waiting, s->name_field = n.field, s->name_selected = n.selected;
+        s->name_max_user = n.max_user, s->name_max_char = n.max_char, s->name_lines = n.lines;
+        memcpy(s->name_msg, n.msg, sizeof s->name_msg);
+        memcpy(s->name_user, n.user, sizeof s->name_user);
+        memcpy(s->name_char, n.chr, sizeof s->name_char);
     }
     s->shop_count = s->gate_word_count = s->gate_record_count = s->gate_event_count = 0;
     if (s->menu_root == 24 || s->menu_type == 24) { // a shop (the vendor menu and its pages)

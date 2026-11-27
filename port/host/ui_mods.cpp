@@ -399,7 +399,7 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window", "speech_bubbles" };
+    "message_window", "speech_bubbles", "name_entry" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -784,9 +784,11 @@ void request_reload()
     g_reload = true;
 }
 
+bool g_name_taken = false; // (frame(): a mod draws the registration screen itself)
+
 bool menu_takes_pad()
 {
-    return g_menu_taken;
+    return g_menu_taken || g_name_taken;
 }
 
 uint16_t cancel_button()
@@ -999,6 +1001,9 @@ void frame()
     }
     publish_hud();
     publish_menu();
+    // A mod hides the registration screen (hud.hide "name_entry") while it's up: the pad and the
+    // keyboard are the mod's window's, as with a replaced menu (request 43).
+    g_name_taken = have && st.valid && st.name_open && imoq_hud_hidden(PC_HUD_NAME_ENTRY);
     draw_link_confirm(); // (a mod's ui.open_url to a new site: the player says)
     // Settings windows (the Mods window's Settings button): the runtime's window, the mod's contents.
     for (auto& m : g_mods) {
@@ -1635,7 +1640,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 14\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 15\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -1963,6 +1968,9 @@ end)
                                              " menu.act('grunty_feed', g.foods[1], 2)) log('feed many', menu.act('grunty_feed', g.foods[1], 9)) end\n"
                                              "      if clicks == 17 then log('clip', ui.set_clipboard('hello')) log('clip again', ui.set_clipboard('x')) end\n"
                                              "      if clicks == 18 then log('url bad', ui.open_url('javascript:alert(1)')) log('url', ui.open_url('https://Example.com/a?b')) end\n"
+                                             "      if clicks == 19 then local n = game.name_entry log('name', n.stage, n.field, n.user, n.character, n.max.user, n.message[1],"
+                                             " menu.act('name_enter', 'Kite!')) log('name again', menu.act('name_enter', 'x')) end\n"
+                                             "      if clicks == 20 then log('name bad', menu.act('name_set', 'user', 'K#te')) log('name late', menu.act('name_confirm', true)) end\n"
                                              "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
@@ -2125,6 +2133,22 @@ end)
             check(logged("acts: url bad\tfalse\tnot an http(s) link") && logged("acts: url\ttrue") && links.size() == 1,
                 "ui.open_url: only http(s) links; a new site is asked about, not opened");
             links_test(nullptr);
+            // game.name_entry, menu.act("name_*") (request 43): the registration screen.
+            std::vector<std::string> names;
+            name_test(&names);
+            ast.name_open = 1, ast.name_stage = 2, ast.name_field = 1, ast.name_max_user = 18, ast.name_max_char = 14, ast.name_lines = 1;
+            std::snprintf(ast.name_user, sizeof ast.name_user, "Ki");
+            std::snprintf(ast.name_char, sizeof ast.name_char, "Kite");
+            std::snprintf(ast.name_msg[0], sizeof ast.name_msg[0], "Please enter your user name.");
+            click();
+            check(logged("acts: name\tentry\tuser\tKi\tKite\t18\tPlease enter your user name.\ttrue") && logged("acts: name again\tfalse\tno click")
+                      && names.size() == 1 && names[0] == "4:Kite!",
+                "game.name_entry: the registration screen; menu.act(\"name_enter\", text), one a click");
+            click();
+            check(logged("acts: name bad\tfalse\tnot allowed") && logged("acts: name late\tfalse\tnot now") && names.size() == 1,
+                "menu.act(\"name_set\"): only the grid's characters; name_confirm only at the question");
+            name_test(nullptr);
+            ast.name_open = 0;
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);

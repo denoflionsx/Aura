@@ -960,6 +960,29 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_setfield(L, -2, "foods");
             lua_setfield(L, -2, "grunty");
         }
+        if (s->name_open) { // game.name_entry (request 43): the new game's registration screen
+            static const char* const kStages[4] = { "between", "info", "entry", "confirm" };
+            lua_createtable(L, 0, 8);
+            set_str(L, "stage", kStages[s->name_stage >= 0 && s->name_stage < 4 ? s->name_stage : 0]);
+            lua_createtable(L, s->name_lines, 0);
+            for (int i = 0; i < s->name_lines && i < 3; i++) {
+                lua_pushstring(L, s->name_msg[i]);
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "message");
+            set_bool(L, "waiting", s->name_waiting != 0);
+            set_str(L, "field", s->name_field == 2 ? "character" : "user");
+            set_str(L, "user", s->name_user);
+            set_str(L, "character", s->name_char);
+            lua_createtable(L, 0, 2);
+            set_int(L, "user", s->name_max_user);
+            set_int(L, "character", s->name_max_char);
+            lua_setfield(L, -2, "max");
+            if (s->name_stage == 3) {
+                set_int(L, "selected", s->name_selected);
+            }
+            lua_setfield(L, -2, "name_entry");
+        }
         if (s->box_open) { // game.box (request 36): a full bag at a box, the game asking
             lua_createtable(L, 0, 1);
             lua_createtable(L, 0, 3);

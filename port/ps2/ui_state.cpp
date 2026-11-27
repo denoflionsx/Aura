@@ -58,6 +58,9 @@ namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
 std::atomic<int> g_dialog_req { 0 };
 std::deque<imoq_autosave> g_autosave; // (g_mutex)
+int g_name_kind = 0; // (g_mutex) the registration screen's asked-for action
+char g_name_text[32];
+long long g_name_ms = 0;
 std::atomic<long long> g_dialog_req_ms { 0 };
 std::deque<imoq_ui_damage> g_damage; // (g_mutex)
 std::deque<imoq_ui_pickup> g_pickup, g_pickup_toast; // (g_mutex)
@@ -107,6 +110,15 @@ int autosave_take(imoq_autosave* out, int max)
     return n;
 }
 
+void name_request(int kind, const char* text)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_name_kind = kind;
+    std::strncpy(g_name_text, text ? text : "", sizeof g_name_text - 1);
+    g_name_text[sizeof g_name_text - 1] = 0;
+    g_name_ms = static_cast<long long>(now_ms());
+}
+
 void dialog_request(int choice)
 {
     g_dialog_req_ms.store(static_cast<long long>(now_ms()), std::memory_order_relaxed);
@@ -133,6 +145,19 @@ bool ui_state_get(imoq_ui_state* out)
 extern "C" int imoq_hud_hidden(int part)
 {
     return part >= 0 && part < 32 && (ps2::g_hud_hidden.load(std::memory_order_relaxed) >> part & 1u) ? 1 : 0;
+}
+
+extern "C" int imoq_ui_name_take(char* text, int size)
+{
+    std::lock_guard<std::mutex> lock(ps2::g_mutex);
+    int k = ps2::g_name_kind;
+    ps2::g_name_kind = 0;
+    if (!k || static_cast<long long>(ps2::now_ms()) - ps2::g_name_ms > 1000) {
+        return 0;
+    }
+    std::strncpy(text, ps2::g_name_text, size - 1);
+    text[size - 1] = 0;
+    return k;
 }
 
 extern "C" void imoq_autosave_done(int file, int ok, const char* why)

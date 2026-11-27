@@ -41,6 +41,10 @@ int gate_preview_results(imoq_gate_preview* out, int max);
 // choices, for the game's message check to take (imoq_ui_dialog_take) within a second.
 void dialog_request(int choice);
 
+// A mod's action on the registration screen (request 43: kind as imoq_ui_name_take's), for the
+// screen to take within a second.
+void name_request(int kind, const char* text);
+
 // Autosave's results since the last take (imoq_autosave_done), oldest first: how many.
 int autosave_take(imoq_autosave* out, int max);
 

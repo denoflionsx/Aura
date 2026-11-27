@@ -207,6 +207,11 @@ int imoq_ui_action_take(imoq_ui_action* out);
 /* dialog.next / dialog.choose (request 37): the newest asking, taken by the message window's check
    (message.cpp ccMessage::Check) within a second: 0 none, 1 OK, 2 + n choice n (0 or 1). */
 int imoq_ui_dialog_take(void);
+/* The registration screen's actions (request 43): the newest asking, taken by the screen's own loop
+   (NameEntry.cpp) within a second: 0 none, else 1 OK on a message, 2/3 set the user / character
+   name to text, 4 the grid's Enter (with text: the name being typed set first), 5 Default, 6 YES,
+   7 NO, 8 One Back. */
+int imoq_ui_name_take(char* text, int size);
 /* Autosave (issue #7, port/game/autosave.cpp): a save done or not, for the overlay's notice and UI
    mods' on("autosave"). */
 typedef struct imoq_autosave {
@@ -376,6 +381,13 @@ typedef struct imoq_ui_state {
        0 Personal, 1 chat, 2 action, 3 OK), 2 a row (tutorial_row, on tutorial_page) and OK; 0 it's
        talking or waiting (its words are game.dialog). */
     short tutorial_step, tutorial_button, tutorial_row, tutorial_page;
+    /* The new game's registration screen (game.name_entry, request 43), when it ran this frame or
+       the last: its stage (1 a message, 2 typing, 3 Proceed?, 0 between), the message is done,
+       the name being typed (1 user, 2 character), YES/NO (1, 2), each name's longest, its message
+       lines (UTF-8), the two names. */
+    short name_open, name_stage, name_waiting, name_field, name_selected, name_max_user, name_max_char, name_lines;
+    char name_msg[3][64];
+    char name_user[24], name_char[24];
     /* The Grunty being fed (game.grunty, request 36.5), while the feeding list waits: its key, name,
        growth (level, size, smell, crooked, cruel, iq, pure, foods eaten), the foods Kite has (key
        item ids 26-41, how many, what each does to size .. pure). grunty_open 0 otherwise. */

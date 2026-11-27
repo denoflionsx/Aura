@@ -629,6 +629,17 @@ void test_key(const char* name, bool down)
     e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
     e.key.down = down;
     SDL_PushEvent(&e);
+    // A letter or digit also types its character (text boxes take SDL's text input, not the key).
+    if (down && name[0] && !name[1] && std::isalnum(static_cast<unsigned char>(name[0]))) {
+        static char chars[128][2];
+        int c = std::tolower(static_cast<unsigned char>(name[0]));
+        chars[c][0] = static_cast<char>(c);
+        SDL_Event t {};
+        t.text.type = SDL_EVENT_TEXT_INPUT;
+        t.text.windowID = SDL_GetWindowID(g_window);
+        t.text.text = chars[c];
+        SDL_PushEvent(&t);
+    }
 }
 
 void test_mouse(float x, float y, bool down)

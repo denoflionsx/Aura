@@ -23,6 +23,7 @@ local PARTS = {
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
   { "tutorial", "The tutorial's steps" }, { "grunty", "Feeding the Grunty" },
+  { "register", "New game registration (replaced)" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").

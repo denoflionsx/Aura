@@ -44,6 +44,8 @@ static double DroppedDouble(double a, double b)
 
 #ifdef PC_PORT
 #include "pc_input.h"
+#include "pc_hud.h"
+static void PcNameEntryFrame(NameEntry_Control* e); // UI mods' game.name_entry and its actions (the end of this file)
 // A character the name entry's grids have (EigoBlock: letters, digits, these symbols).
 static int PC_NameChar(int c)
 {
@@ -61,6 +63,9 @@ int NameEntry_Control::Main()
 
 
     ChangeACT();
+#ifdef PC_PORT
+    PcNameEntryFrame(this);
+#endif
 
     switch (m_MainAct) {
     case 0:
@@ -170,14 +175,19 @@ int NameEntry_Control::Main()
 
     AllTlans();
 
+#ifdef PC_PORT
+    // UI mods' hud.hide("name_entry"): the screen not drawn while it runs (a mod draws its own).
+    if (!imoq_hud_hidden(PC_HUD_NAME_ENTRY))
+#endif
+    {
+        DrawCur();
 
-    DrawCur();
+
+        KanjiDraw();
 
 
-    KanjiDraw();
-
-
-    DrawWindow();
+        DrawWindow();
+    }
 
     if (m_ChangeFLg) {
         m_ChangeFLg = 0;
@@ -767,8 +777,14 @@ void NameEntry_Control::SelName()
                 PC_PadPress(saveData->assignPADok); // (and OK on it, as the pad's)
                 break;
             }
+            if (c == 11 && m_NameAct == 2) { // (Shift+Tab: the grid's One Back, "Start from previous field")
+                m_CurPos.Y = m_Max.Y;
+                m_CurAct = 2;
+                PC_PadPress(saveData->assignPADok);
+                break;
+            }
             if (c == 9 || c == 11) {
-                continue; // (Tab on the last name; Shift+Tab: the screen has no way back to the one before)
+                continue; // (Tab on the last name, Shift+Tab on the first)
             }
             if (!PC_NameChar(c) || m_NameNum >= m_StrMaxNum) {
                 continue;
@@ -3214,3 +3230,107 @@ void NameEntry_Control::PlayKigou()
         SetReserveACT();
     }
 }
+
+#ifdef PC_PORT
+// UI mods (issue #2, request 43): what the registration screen shows, each frame it runs
+// (game.name_entry), and a mod's action on it, taken here on the screen's own thread.
+void PC_UiNameEntryShown(int stage, int waiting, int field, int selected, int max_user, int max_char, const char* const* lines, int nlines,
+    const char* user, int user_len, const char* chr, int chr_len); // port/game/ui_state.cpp
+extern "C" int imoq_ui_name_take(char* text, int size);           // port/ps2/ui_state.cpp: 0 none, else the kind (IMOQ_NAME_*)
+
+// The screen's stage: 1 a message (OK goes on), 2 typing a name, 3 the Proceed? question; 0 between.
+static int PcNameStage(NameEntry_Control* e)
+{
+    switch (e->m_MainAct) {
+    case 1:
+    case 13:
+    case 15:
+    case 19:
+        return 1;
+    case 17:
+        return 3;
+    default:
+        return e->m_MainAct >= 2 && e->m_MainAct <= 11 ? 2 : 0;
+    }
+}
+
+static void PcNameEntryFrame(NameEntry_Control* e)
+{
+    int stage = PcNameStage(e);
+    // A mod's action (menu.act "name_next", "name_set", "name_enter", "name_default", "name_confirm").
+    char text[32];
+    int kind = imoq_ui_name_take(text, sizeof text);
+    if (kind) {
+        if (kind == 1 && stage == 1) { // (OK on the message)
+            PC_PadPress(saveData->assignPADok);
+        }
+        else if ((kind == 2 || kind == 3 || kind == 4) && stage == 2 && !e->m_dialog) {
+            int field = kind == 2 ? 1 : kind == 3 ? 2 : e->m_NameAct; // (the user name, the character's, or the one being typed)
+            if (kind != 4 || text[0]) {
+                char* name = field == 1 ? (char*)e->m_SurName : field == 2 ? (char*)e->m_GameName : (char*)e->m_MyName;
+                int max = field == 1 ? 18 : 14;
+                int n = 0;
+                for (; text[n] && n < max; n++) {
+                    name[n] = text[n];
+                }
+                for (int k = n; k < max; k++) {
+                    name[k] = '_';
+                }
+                name[max] = 0;
+                if (field == e->m_NameAct) {
+                    e->m_NameNum = (short)n;
+                }
+            }
+            if (kind == 4) { // (and the grid's Enter: the name done)
+                e->m_CurPos.Y = e->m_Max.Y;
+                e->m_CurAct = 3;
+                PC_PadPress(saveData->assignPADok);
+            }
+        }
+        else if ((kind == 5 || kind == 8) && stage == 2) { // (the grid's Default; its One Back: the name before)
+            e->m_CurPos.Y = e->m_Max.Y;
+            e->m_CurAct = kind == 5 ? 1 : 2;
+            PC_PadPress(saveData->assignPADok);
+        }
+        else if ((kind == 6 || kind == 7) && stage == 3) { // (YES or NO on Proceed?)
+            e->m_dialog = kind == 6 ? 1 : 0;
+            PC_PadPress(saveData->assignPADok);
+        }
+    }
+    // What it shows.
+    const char* lines[3] = { "", "", "" };
+    int nl = 0;
+    if (stage == 1) {
+        lines[nl++] = ccKanjiStrSeparate(InfoMsg[e->m_InfoCount], 0);
+        lines[nl++] = ccKanjiStrSeparate(InfoMsg[e->m_InfoCount], 1);
+    }
+    else if (stage == 3) {
+        lines[nl++] = ccKanjiStrSeparate(STR_AFFIRMATION2, 0);
+        lines[nl++] = ccKanjiStrSeparate(STR_AFFIRMATION2, 1);
+    }
+    else if (stage == 2) {
+        if (e->m_Err) {
+            lines[nl++] = ccKanjiStrSeparate(StrMsg[3], e->m_Err == 1 ? 0 : e->m_Err == 2 ? 1 : 2);
+            if (e->m_Err == 3) {
+                lines[nl++] = ccKanjiStrSeparate(StrMsg[3], 3);
+            }
+        }
+        else if (e->m_CurAct == 1) {
+            lines[nl++] = ResetMsg[e->m_NameAct];
+        }
+        else if (e->m_CurAct == 2) {
+            lines[nl++] = STR_ALLNAME_RESET;
+        }
+        else if (e->m_CurAct == 3) {
+            lines[nl++] = STR_ENTER2;
+        }
+        else {
+            lines[nl++] = ccKanjiStrSeparate(StrMsg[e->m_NameAct], 0);
+            lines[nl++] = ccKanjiStrSeparate(StrMsg[e->m_NameAct], 1);
+        }
+    }
+    PC_UiNameEntryShown(stage, stage == 1 && e->m_Tlans_Act != 1, e->m_NameAct == 2 ? 2 : 1, e->m_dialog ? 1 : 2, 18, 14, lines, nl,
+        e->m_SurName, (int)strcspn(e->m_SurName, "_"), e->m_GameName, (int)strcspn(e->m_GameName, "_")); // (NameCount counts against the name being typed)
+}
+#endif
+

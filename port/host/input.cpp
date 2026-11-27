@@ -783,6 +783,9 @@ void update()
     // The game's name entry asks for typed text while it's open (port/ps2/text_input.h).
     {
         bool want = ps2::text::wanted();
+#ifdef IMOQ_UI_MODS
+        want = want && !ui_mods::menu_takes_pad(); // (a mod draws the registration screen: the keys are its text boxes')
+#endif
         if (want != g_text_mode) {
             SDL_Window* w = SDL_GetKeyboardFocus();
             if (w) {
