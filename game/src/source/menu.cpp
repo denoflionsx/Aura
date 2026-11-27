@@ -771,6 +771,7 @@ static inline int CanCall(ccSaveData* s, int id)
 // once done (PC_UiPartyPoll, each menu pass); its greeting isn't shown. Remove and Disband: as
 // PartyOutMenu and PartyDisbandMenu after their goodbyes.
 static ccTscb* g_pcPartyAdd;
+static int g_pcPartyAddId; // (who it calls: the face panel after)
 
 const char* PC_UiPartyAdd(int id)
 {
@@ -795,6 +796,7 @@ const char* PC_UiPartyAdd(int id)
     }
     g_pcPartyAdd->SetParam(0, 1);
     g_pcPartyAdd->SetParam(1, id);
+    g_pcPartyAddId = id;
     return 0;
 }
 
@@ -803,6 +805,13 @@ void PC_UiPartyPoll()
     if (g_pcPartyAdd && !g_pcPartyAdd->param[0]) {
         ccDeleteThread(g_pcPartyAdd);
         g_pcPartyAdd = 0;
+        // What PartyInMenu does after the call: the face panel's portrait; and with no menu open,
+        // what its closing does: the call put the other threads to sleep (ccThPartyAdd:
+        // ccSleepNoSleepThread), so wake them, or the field stays frozen and black.
+        ccMenu->SetMenuFace(g_pcPartyAddId);
+        if (ccMenu->CheckMenuType() == -1) {
+            ccWakeAllThread();
+        }
     }
 }
 
