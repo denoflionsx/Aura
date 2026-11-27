@@ -138,6 +138,7 @@ mods/my-hud/
 | `"chat"` | `fn(line)` | Online branch: each new chat line, `{ seq, name, text, self }`. |
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
 | `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online branch's quick pickup too. |
+| `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
 | `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
@@ -466,6 +467,7 @@ snapshots while some UI mod draws.
 | `game.storage` | While the storage keeper's menu is open (any of its pages), what's kept: `{ items = { { name, category, id, count }, ... }, capacity }` (40 slots, 99 of each). nil otherwise. |
 | `game.saves` | While the save screen lists the card's files (after its card is chosen), the twelve files: `{ { slot, used, label, level, playtime, volume, parody }, ... }` (`label` the name the screen shows; `playtime` in seconds; `volume` the volumes cleared, `parody` the game's parody mode: its colours). An empty file has only `slot` and `used = false`. nil otherwise. |
 | `game.box` | A full bag at a treasure box (or a drained item), while the game asks what to throw away for it: `{ item = { name, category, id } }`, the find. nil otherwise. |
+| `game.bubbles` | The speech bubbles over characters' heads up now (the party's chatter, NPCs' remarks, Grunty, online players' lines), oldest first: `{ { key, name, text, time, x, y, w, h }, ... }`: the speaker's key and name, the line, the seconds left, and where the game draws it in window pixels (when it's on the screen). Empty when there are none. |
 | `game.area_info` | The Area Info page's details for the field or dungeon Kite is in, nil in a town: `{ words = { three texts }, battle_level, element, rows }`, `rows` as `game.gate_status`'s (which keyword decides each part of the area). |
 | `game.personal_ready` | The game's Personal menu could open now (no menu or scene up, Kite free to act, out of battle): the Personal actions of `menu.act` run without it. |
 | `game.items` | Kite's items: each `{ name, category, id, count, usable }` (`usable`: the item menu would let him use it now, as it greys them: the Fortune Wire with a treasure in reach and on screen, the Sprite Ocarina in a dungeon out of battle). |
@@ -669,6 +671,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 | `"pickup_toast"` | The online branch's quick pickup toasts (the "obtained" lines that don't stop the game). Elsewhere there are none, and hiding it does nothing. |
 | `"message_window"` | The message window (what characters say, notices, event scenes' lines, a menu's help line): its box, text and cursors. It still runs, so `game.dialog` still has its words and place. |
+| `"speech_bubbles"` | The speech bubbles over characters' heads: drawn clear (their places still found), their text not at all. They still come and go, so `game.bubbles` still has them. |
 | `"critical_hit"` | The CRITICAL text over a character struck by a critical hit (the sparks, the doubled damage and its number stay). |
 | `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`, pointing down at 0. |
 

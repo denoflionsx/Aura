@@ -658,7 +658,26 @@ void message_utf8(char* out, int cap, const char* m, int count)
     out[n] = 0;
 }
 
+unsigned g_bubble_serial[4], g_bubble_next;
+float g_bubble_box[4][4];
+int g_bubble_when[4];
+
 } // namespace
+
+void PC_UiBubbleOpened(int slot)
+{
+    if (slot >= 0 && slot < 4) {
+        g_bubble_serial[slot] = ++g_bubble_next;
+    }
+}
+
+void PC_UiBubbleBox(int slot, const float* box)
+{
+    if (slot >= 0 && slot < 4) {
+        memcpy(g_bubble_box[slot], box, sizeof g_bubble_box[slot]);
+        g_bubble_when[slot] = g_swap_count + 1;
+    }
+}
 
 void PC_UiDialogShown(ccMessage* m, const float* box)
 {
@@ -950,6 +969,33 @@ void game_ui_state(imoq_ui_state* s)
         memcpy(s->dialog_full, w.full, sizeof s->dialog_full);
         memcpy(s->dialog_text, w.text, sizeof s->dialog_text);
         memcpy(s->dialog_choice, w.choice, sizeof s->dialog_choice);
+    }
+    // The speech bubbles (request 39): ccChat's open slots, oldest first (the fewest frames left).
+    s->bubble_count = 0;
+    if (ccChat) {
+        int order[4], n = 0;
+        for (int i = 0; i < 4; i++) {
+            if (ccChat->cf[i] > 0 && ccCheckTarget(ccChat->chatChar[i])) {
+                int j = n++;
+                while (j > 0 && ccChat->cf[order[j - 1]] > ccChat->cf[i]) {
+                    order[j] = order[j - 1];
+                    j--;
+                }
+                order[j] = i;
+            }
+        }
+        for (int k = 0; k < n; k++) {
+            int i = order[k];
+            ccChar* c = ccChat->chatChar[i];
+            imoq_ui_bubble& b = s->bubbles[s->bubble_count++];
+            b.key = imoq_ui_key(c);
+            b.serial = g_bubble_serial[i];
+            b.frames_left = ccChat->cf[i];
+            b.on_screen = g_bubble_when[i] && g_swap_count + 1 - g_bubble_when[i] <= 2 ? 1 : 0;
+            memcpy(b.box, g_bubble_box[i], sizeof b.box);
+            copy_name(b.name, c == static_cast<ccChar*>(pcLivePlayer) ? PlName() : (c->base ? c->base->name : ""));
+            message_utf8(b.text, sizeof b.text, ccChat->data[i], -1);
+        }
     }
     s->shop_count = s->gate_word_count = s->gate_record_count = s->gate_event_count = 0;
     if (s->menu_root == 24 || s->menu_type == 24) { // a shop (the vendor menu and its pages)

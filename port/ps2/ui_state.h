@@ -57,6 +57,15 @@ typedef struct imoq_ui_char {
     short drainable;     /* the target menu would offer Data Drain on it now (menu.cpp: TargetMenu) */
 } imoq_ui_char;
 
+/* A speech bubble over a character's head (game.bubbles). */
+typedef struct imoq_ui_bubble {
+    unsigned key, serial;
+    short frames_left, on_screen;
+    float box[4]; /* where it's drawn (fractions of the picture), when on_screen */
+    char name[40];
+    char text[160];
+} imoq_ui_bubble;
+
 typedef struct imoq_ui_item {
     short category, id, count;
     short usable; /* the item menu would let Kite use it now */
@@ -339,6 +348,11 @@ typedef struct imoq_ui_state {
        for it (box_open). */
     short box_open, box_category, box_id;
     char box_name[40];
+    /* The speech bubbles up now (game.bubbles, request 39: ccChat's open slots): the speaker's key
+       and name, the line (UTF-8), the frames left; serial: which opening it is (a new one each
+       time a bubble opens, for on("bubble")). */
+    short bubble_count;
+    imoq_ui_bubble bubbles[4];
 } imoq_ui_state;
 
 #ifdef __cplusplus

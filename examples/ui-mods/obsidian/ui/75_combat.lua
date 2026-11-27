@@ -202,6 +202,8 @@ local function meter_window()
   O.finish()
 end
 
+local log_tab = 1 -- 1 the fights, 2 what was said (72_bubbles.lua: O.said)
+
 local function log_window()
   local title = "Combat log"
   local x, y = O.at(0.5, 0.5)
@@ -213,14 +215,25 @@ local function log_window()
     if ui.small_button("Close") then O.open.log = false end
     ui.same_line()
     ui.text_disabled(#log_lines .. " lines, newest first")
+    ui.same_line()
+    if ui.small_button(log_tab == 1 and "Said" or "Fights") then log_tab = 3 - log_tab end
+    if ui.is_item_hovered() then ui.tooltip("What characters said in their speech bubbles (on \"bubble\"), or the fights") end
     ui.separator()
     ui.begin_child("##log", 0, 0)
-    O.mono(12)
-    ui.text_disabled("  time  who          what           whom         amount")
-    for i = #log_lines, math.max(1, #log_lines - 60), -1 do
-      ui.text_colored(log_lines[i][2], log_lines[i][1])
+    if log_tab == 2 then
+      for _, l in ipairs(O.said or {}) do
+        ui.text_colored(settings.accent, l.name .. ":")
+        ui.same_line()
+        ui.text(l.text)
+      end
+    else
+      O.mono(12)
+      ui.text_disabled("  time  who          what           whom         amount")
+      for i = #log_lines, math.max(1, #log_lines - 60), -1 do
+        ui.text_colored(log_lines[i][2], log_lines[i][1])
+      end
+      ui.pop_font()
     end
-    ui.pop_font()
     ui.end_child()
   end
   O.finish()

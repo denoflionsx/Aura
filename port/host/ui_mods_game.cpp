@@ -843,6 +843,23 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             set_int(L, "capacity", 40);
             lua_setfield(L, -2, "storage");
         }
+        lua_createtable(L, s->bubble_count, 0); // game.bubbles (request 39): the speech bubbles up now, oldest first
+        for (int i = 0; i < s->bubble_count && i < 4; i++) {
+            lua_createtable(L, 0, 4);
+            set_int(L, "key", s->bubbles[i].key);
+            set_str(L, "name", s->bubbles[i].name);
+            set_str(L, "text", s->bubbles[i].text);
+            set_num(L, "time", s->bubbles[i].frames_left / 60.0);
+            if (s->bubbles[i].on_screen) { // (where the game draws it, in window pixels: as game.dialog)
+                const float* b = s->bubbles[i].box;
+                set_num(L, "x", x + b[0] * w);
+                set_num(L, "y", y + b[1] * h);
+                set_num(L, "w", (b[2] - b[0]) * w);
+                set_num(L, "h", (b[3] - b[1]) * h);
+            }
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "bubbles");
         if (s->box_open) { // game.box (request 36): a full bag at a box, the game asking
             lua_createtable(L, 0, 1);
             lua_createtable(L, 0, 3);

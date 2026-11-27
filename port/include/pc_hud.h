@@ -18,7 +18,8 @@ enum {
     PC_HUD_MAP_ARROW = 10,   // Kite's arrow on the minimap (towns, fields, dungeons): off the screen and the map picture
     PC_HUD_CRITICAL_HIT = 11, // the CRITICAL text over a character struck by a critical hit (particle.cpp, ccParticleCritical: effect 151)
     PC_HUD_MESSAGE_WINDOW = 12, // the message window (message.cpp, ccMessage::Disp): its box, text and cursors; it still runs
-    PC_HUD_PARTS = 13
+    PC_HUD_SPEECH_BUBBLES = 13, // the speech bubbles over characters' heads (message.cpp, ccChatMsg::Disp); they still come and go
+    PC_HUD_PARTS = 14
 };
 
 extern "C" int imoq_hud_hidden(int part);

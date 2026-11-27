@@ -24,6 +24,8 @@ extern "C" int imoq_ui_dialog_take(void); // port/ps2/ui_state.cpp: a UI mod's d
 // message, 6 a notice; a yes/no question), where (fractions of the picture) and its words, for
 // game.dialog.
 void PC_UiDialogShown(ccMessage* m, const float* box);
+void PC_UiBubbleOpened(int slot); // port/game/ui_state.cpp: a speech bubble opened in slot (game.bubbles, on("bubble"))
+void PC_UiBubbleBox(int slot, const float* box); // ... and where it was drawn (fractions of the picture)
 #endif
 
 // FAKEMATCH
@@ -996,7 +998,24 @@ void ccChatMsg::Disp(int t)
             if (cf[i] < 10) {
                 a = cf[i] * 72 / 10;
             }
+#ifdef PC_PORT
+            // UI mods: where it is (game.bubbles); hud.hide("speech_bubbles") draws it clear (its
+            // place still found), its text not at all; it still counts down.
+            const bool pcHidden = imoq_hud_hidden(PC_HUD_SPEECH_BUBBLES) != 0;
+            {
+                float box[4];
+                PC_HitBoxBegin();
+                DrawWindow(scope[i][0], scope[i][1], cn[i], col, pcHidden ? 0 : a);
+                if (PC_HitBoxEnd(box)) {
+                    PC_UiBubbleBox(i, box);
+                }
+            }
+            if (pcHidden) {
+                continue;
+            }
+#else
             DrawWindow(scope[i][0], scope[i][1], cn[i], col, a);
+#endif
 
             chat[i]->SetDrawLayer(layer);
             chat[i]->SetDrawPos(scope[i][0], scope[i][1]);
@@ -1080,6 +1099,9 @@ int ccChatMsg::OpenChat(ccChar* c, char* m)
                 cn[i] = ccKanjiStrWidth(m, 0);
 
                 chatChar[i] = c;
+#ifdef PC_PORT
+                PC_UiBubbleOpened(i);
+#endif
                 break;
             }
         }

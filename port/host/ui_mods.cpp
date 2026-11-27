@@ -230,6 +230,20 @@ int push_damage(lua_State* L, const void* p)
     return 1;
 }
 
+// on("bubble")'s event (request 39): { key, name, text }, a speech bubble that just opened.
+int push_bubble(lua_State* L, const void* p)
+{
+    const imoq_ui_bubble& b = *static_cast<const imoq_ui_bubble*>(p);
+    lua_createtable(L, 0, 3);
+    lua_pushinteger(L, b.key);
+    lua_setfield(L, -2, "key");
+    lua_pushstring(L, b.name);
+    lua_setfield(L, -2, "name");
+    lua_pushstring(L, b.text);
+    lua_setfield(L, -2, "text");
+    return 1;
+}
+
 // on("pickup")'s event: { name, category, id, count, source ("field", "chest", "object", "other") }.
 int push_pickup(lua_State* L, const void* p)
 {
@@ -308,8 +322,8 @@ int l_on(lua_State* L)
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
-        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, settings, menu_bar)", ev);
+        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -360,7 +374,7 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window" };
+    "message_window", "speech_bubbles" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -902,6 +916,19 @@ void frame()
     std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
     static imoq_ui_pickup pickups[64]; // (on("pickup"): what Kite picked up since the last frame)
     int npick = ps2::ui_state_pickup_take(pickups, 64);
+    // on("bubble"): the speech bubbles opened since the last frame (a serial not seen before).
+    static unsigned bubble_seen = 0;
+    std::vector<int> bubbles_new;
+    if (have && st.valid) {
+        unsigned top = bubble_seen;
+        for (int i = 0; i < st.bubble_count && i < 4; i++) {
+            if (st.bubbles[i].serial > bubble_seen) {
+                bubbles_new.push_back(i);
+                top = std::max(top, st.bubbles[i].serial);
+            }
+        }
+        bubble_seen = top;
+    }
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
         for (const MenuActResult& r : acts) {
@@ -914,6 +941,9 @@ void frame()
         }
         for (int i = 0; i < npick; i++) {
             emit(*m, "pickup", push_pickup, &pickups[i]);
+        }
+        for (int i : bubbles_new) {
+            emit(*m, "bubble", push_bubble, &st.bubbles[i]);
         }
         for (const auto& [mod, id] : hotkeys) {
             if (mod == m->name) {
@@ -1574,7 +1604,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 13\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 14\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -1872,6 +1902,7 @@ end)
                                              "log('unknown', pcall(menu.act, 'fly'))\n"
                                              "log('unequip', menu.act('unequip', 7, 0))\n"
                                              "on('menu_act', function(ev) log('result', ev.action, ev.ok, ev.reason) end)\n"
+                                             "on('bubble', function(b) log('bubble', b.name, b.text, b.key) end)\n"
                                              "on('frame', function()\n"
                                              "  if clicks == 0 then log('unclicked', menu.act('use_item', drink)) end\n"
                                              "  ui.set_next_window_pos(100, 100, 'always')\n"
@@ -1897,7 +1928,7 @@ end)
                                              "      if clicks == 13 then log('back', menu.back()) end\n"
                                              "      if clicks == 14 then local d = game.dialog log('dialog', d.text[1], d.full[1], d.speaker, d.speaker_key, d.waiting, #d.choices,"
                                              " d.choices[2], d.selected, dialog.choose(2)) log('again', dialog.next()) end\n"
-                                             "      if clicks == 15 then log('dialog none', dialog.next()) end\n"
+                                             "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
                                              "  ui.end_window()\n"
@@ -2025,8 +2056,17 @@ end)
                       && asked[0] == 1,
                 "game.dialog: the words, speaker, choices; dialog.choose, one a click");
             ast.dialog_kind = 0;
+            ast.bubble_count = 1; // (request 39: a speech bubble)
+            ast.bubbles[0].key = 9;
+            ast.bubbles[0].serial = 1;
+            ast.bubbles[0].frames_left = 90;
+            std::snprintf(ast.bubbles[0].name, sizeof ast.bubbles[0].name, "Mutsuki");
+            std::snprintf(ast.bubbles[0].text, sizeof ast.bubbles[0].text, "Hello!");
             click();
             check(logged("acts: dialog none\tfalse\tno dialog") && asked.size() == 1, "dialog.next: only with a message window up");
+            check(logged("acts: bubbles\t1\tMutsuki\tHello!\t9\t1.5\tfalse") && count_logged("acts: bubble\tMutsuki\tHello!\t9") == 1,
+                "game.bubbles: the speech bubbles up now; on(\"bubble\") once as one opens");
+            ast.bubble_count = 0;
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);
