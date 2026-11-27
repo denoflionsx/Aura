@@ -969,6 +969,7 @@ void frame()
     }
     publish_hud();
     publish_menu();
+    draw_link_confirm(); // (a mod's ui.open_url to a new site: the player says)
     // Settings windows (the Mods window's Settings button): the runtime's window, the mod's contents.
     for (auto& m : g_mods) {
         if (!m->settings_open) {
@@ -1930,6 +1931,8 @@ end)
                                              " d.choices[2], d.selected, dialog.choose(2)) log('again', dialog.next()) end\n"
                                              "      if clicks == 16 then local g = game.grunty log('grunty', g.name, g.level, g.traits.iq, #g.foods, g.foods[1].name, g.foods[1].effects.size,"
                                              " menu.act('grunty_feed', g.foods[1], 2)) log('feed many', menu.act('grunty_feed', g.foods[1], 9)) end\n"
+                                             "      if clicks == 17 then log('clip', ui.set_clipboard('hello')) log('clip again', ui.set_clipboard('x')) end\n"
+                                             "      if clicks == 18 then log('url bad', ui.open_url('javascript:alert(1)')) log('url', ui.open_url('https://Example.com/a?b')) end\n"
                                              "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
@@ -2082,6 +2085,16 @@ end)
                       && queued.back().kind == IMOQ_ACT_FEED && queued.back().id == 31 && queued.back().count == 2,
                 "game.grunty: the Grunty and the foods; menu.act(\"grunty_feed\") queued");
             ast.grunty_open = 0;
+            // ui.set_clipboard, ui.open_url (request 40): on a click; a new site asked about first.
+            std::vector<std::string> links;
+            links_test(&links);
+            click();
+            check(logged("acts: clip\ttrue") && logged("acts: clip again\tfalse\tno click") && links.size() == 1 && links[0] == "clipboard:hello",
+                "ui.set_clipboard: on the player's click, one a click");
+            click();
+            check(logged("acts: url bad\tfalse\tnot an http(s) link") && logged("acts: url\ttrue") && links.size() == 1,
+                "ui.open_url: only http(s) links; a new site is asked about, not opened");
+            links_test(nullptr);
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);

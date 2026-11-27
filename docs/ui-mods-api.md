@@ -282,6 +282,8 @@ Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rou
 | `display_size()` | `w, h`: the game window's size. |
 | `mouse_pos()` | `x, y` |
 | `mouse_wheel()` | `number`: this frame's vertical wheel movement, positive away from the player; 0 when none. Act on it only while the mouse is over your own item (`is_item_hovered`). While the mouse is over a window that takes input, the game doesn't get the wheel. |
+| `set_clipboard(text)` | `ok [, reason]`: puts `text` (up to 64 KB) on the system's clipboard, for a Copy button. On the player's click only, one a click (`"no click"`). |
+| `open_url(url)` | `ok [, reason]`: opens an `http://` or `https://` link in the system's browser, on the player's click only. The first time each site is asked for (each run), the overlay asks the player itself ("Open a link?", the site and the link; Open or Cancel), and a mod can't answer for them; `ok` is true when it's opened or asked. Anything else is `"not an http(s) link"`. |
 | `is_item_hovered()` | `bool`: the previous item. |
 | `is_item_clicked([button])` | `bool`: 0 left (default), 1 right, 2 middle. |
 | `time()` | Seconds since the overlay started. |

@@ -19,6 +19,9 @@
 
 #include <imgui.h>
 
+#include <SDL3/SDL.h>
+#include <set>
+
 #include <miniz.h>
 
 #include <algorithm>
@@ -34,6 +37,23 @@ namespace host::ui_mods {
 // ---- scopes ----
 
 namespace {
+
+// ui.open_url (request 40): the sites the player has let open this run, the link waiting for their
+// answer, and the self-test's record of what would have opened (or gone on the clipboard).
+std::set<std::string> g_link_hosts;
+struct LinkAsk {
+    std::string mod, url, host;
+} g_link_ask;
+std::vector<std::string>* g_link_test = nullptr;
+
+void open_link(const std::string& url)
+{
+    if (g_link_test) {
+        g_link_test->push_back("open:" + url);
+        return;
+    }
+    SDL_OpenURL(url.c_str());
+}
 
 const char* scope_name(Scope s)
 {
@@ -1270,6 +1290,66 @@ int l_mouse_wheel(lua_State* L)
     return 1;
 }
 
+// ui.set_clipboard(text) --> ok [, reason]: puts text on the system's clipboard (request 40). On the
+// player's click only, one a click.
+int l_set_clipboard(lua_State* L)
+{
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 1, &n);
+    if (n > 65536) {
+        return luaL_error(L, "ui.set_clipboard: at most 64 KB");
+    }
+    if (!may_act_menu(mod_of(L))) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "no click");
+        return 2;
+    }
+    if (g_link_test) {
+        g_link_test->push_back("clipboard:" + std::string(text, n));
+    }
+    else {
+        SDL_SetClipboardText(std::string(text, n).c_str());
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// ui.open_url(url) --> ok [, reason]: an http(s) link in the system's browser (request 40), on the
+// player's click only. The first time a site's asked for (each run), the overlay asks the player
+// "Open <host>?" itself; ok is true when it's opened or asked.
+int l_open_url(lua_State* L)
+{
+    std::string url = luaL_checkstring(L, 1);
+    std::string lower = url;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    size_t start = lower.rfind("https://", 0) == 0 ? 8 : lower.rfind("http://", 0) == 0 ? 7 : 0;
+    bool printable = url.size() <= 2048 && std::all_of(url.begin(), url.end(), [](unsigned char c) { return c > 0x20 && c < 0x7f; });
+    size_t end = url.find_first_of("/?#", start);
+    std::string host = start ? lower.substr(start, end == std::string::npos ? std::string::npos : end - start) : "";
+    if (size_t at = host.rfind('@'); at != std::string::npos) {
+        host = host.substr(at + 1); // (user@host: the host is what's asked about)
+    }
+    if (!start || !printable || host.empty()) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "not an http(s) link");
+        return 2;
+    }
+    Mod& m = mod_of(L);
+    if (!may_act_menu(m)) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "no click");
+        return 2;
+    }
+    if (g_link_hosts.count(host)) {
+        open_link(url);
+    }
+    else {
+        g_link_ask = { m.name, url, host }; // (the newest asking replaces one not yet answered)
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 int l_is_item_hovered(lua_State* L)
 {
     need_window(L);
@@ -1727,6 +1807,8 @@ void open_imgui(lua_State* L)
         { "display_size", l_display_size },
         { "mouse_pos", l_mouse_pos },
         { "mouse_wheel", l_mouse_wheel },
+        { "set_clipboard", l_set_clipboard },
+        { "open_url", l_open_url },
         { "is_item_hovered", l_is_item_hovered },
         { "is_item_clicked", l_is_item_clicked },
         { "time", l_time },
@@ -1934,4 +2016,41 @@ bool decode_png(const std::string& bytes, int* w_out, int* h_out, std::vector<ui
     return true;
 }
 
+// The overlay's question for a mod's ui.open_url to a site not yet let open: its own window, so a mod
+// can't answer it.
+void draw_link_confirm()
+{
+    if (g_link_ask.url.empty()) {
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowFocus();
+    if (ImGui::Begin("Open a link?##ui-mods-link", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::Text("The mod \"%s\" wants to open a page on", g_link_ask.mod.c_str());
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f), "%s", g_link_ask.host.c_str());
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+        ImGui::TextDisabled("%s", g_link_ask.url.c_str());
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("Open")) {
+            g_link_hosts.insert(g_link_ask.host); // (asked once a run for each site)
+            open_link(g_link_ask.url);
+            g_link_ask = {};
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            g_link_ask = {};
+        }
+    }
+    ImGui::End();
+}
+
+void links_test(std::vector<std::string>* out)
+{
+    g_link_test = out;
+    g_link_hosts.clear();
+    g_link_ask = {};
+}
+
 } // namespace host::ui_mods
+

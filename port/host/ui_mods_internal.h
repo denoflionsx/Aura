@@ -124,6 +124,10 @@ std::vector<MenuActResult> menu_act_new_results();
 void menu_act_test(std::vector<imoq_ui_action>* queued);
 // The self-test: dialog.next/choose's requests (-1 OK, 0/1 a choice) go here instead of the game.
 void dialog_test(std::vector<int>* asked);
+// ui.open_url's question (the overlay's own window), drawn after the mods each frame; the self-test's
+// record of the links that would open and the text that would go on the clipboard.
+void draw_link_confirm();
+void links_test(std::vector<std::string>* out);
 void menu_act_test_result(const imoq_ui_action& a);
 // Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
 // on("chat") events, each frame.
