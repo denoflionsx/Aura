@@ -2,8 +2,9 @@
 -- foreground draw list, fonts at any size), nameplates over the enemies (the background draw
 -- list), a damage meter (damage done, healing, damage taken; per fight or overall), and a combat
 -- log in the monospaced font. An Elemental Hit (ev.elemental, ev.element) pops in the element's
--- colour with its name over it, in place of the game's popup. The game's own numbers and
--- Elemental Hit popup are hidden while ours show (hud.hide "damage_numbers", "elemental_hit").
+-- colour with its name over it, in place of the game's popup; a critical (ev.crit) pops gold with
+-- CRITICAL over it. The game's own numbers, Elemental Hit popup and CRITICAL text are hidden while
+-- ours show (hud.hide "damage_numbers", "elemental_hit", "critical_hit").
 
 local floats = {}
 local names = {}        -- key -> name, kept after a character is gone
@@ -73,7 +74,8 @@ on("damage", function(ev)
     text = ev.miss and "Miss" or ((ev.heal and "+" or "") .. amount),
     color = col, crit = ev.crit or ev.elemental, key = ev.target, t = ui.time(),
     pos = { x = pos.x, y = pos.y, z = pos.z }, dx = (math.random() - 0.5) * 50,
-    skill = ev.elemental and ((ev.element and (ev.element:upper() .. " ") or "") .. "ELEMENTAL HIT") or ev.skill,
+    skill = ev.elemental and ((ev.element and (ev.element:upper() .. " ") or "") .. "ELEMENTAL HIT")
+      or (ev.crit and ((ev.skill and (ev.skill .. "  ") or "") .. "CRITICAL")) or ev.skill,
   }
 end)
 
@@ -226,7 +228,7 @@ end
 
 on("frame", function()
   if not O.in_world() then floats = {} return end
-  for _, part in ipairs({ "damage_numbers", "elemental_hit" }) do
+  for _, part in ipairs({ "damage_numbers", "elemental_hit", "critical_hit" }) do
     if settings.combat_text then hud.hide(part) else hud.show(part) end
   end
   if settings.nameplates then draw_nameplates() end

@@ -359,7 +359,7 @@ void open_api(lua_State* L)
 
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
-    "elemental_hit", "pickup_toast", "map_arrow" };
+    "elemental_hit", "pickup_toast", "map_arrow", "critical_hit" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -1573,7 +1573,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 11\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 12\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");

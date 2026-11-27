@@ -1072,13 +1072,15 @@ static void ccStepTransferRingDynamic(ccEffect* e)
 #ifdef PC_PORT
 // UI mods' hud.hide (port/include/pc_hud.h): "level_up", the LEVEL UP text (effLevelUp, effect 2),
 // and "elemental_hit", the Elemental Hit popup (effAttributeCritical, effect 169), of the field's
-// table (the scenes' has its own numbers), aren't drawn. They still run their course.
+// "critical_hit", the CRITICAL text (ccParticleCritical's effect 151), of the field's table (the
+// scenes' has its own numbers), aren't drawn. They still run their course (the sparks stay).
 static inline bool PcHudHides(ccEffect* e)
 {
     if (!effc || e < effc->eff || e >= effc->eff + 500) {
         return false;
     }
-    return (e->id == 2 && imoq_hud_hidden(PC_HUD_LEVEL_UP)) || (e->id == 169 && imoq_hud_hidden(PC_HUD_ELEMENTAL_HIT));
+    return (e->id == 2 && imoq_hud_hidden(PC_HUD_LEVEL_UP)) || (e->id == 169 && imoq_hud_hidden(PC_HUD_ELEMENTAL_HIT))
+        || (e->id == 151 && imoq_hud_hidden(PC_HUD_CRITICAL_HIT));
 }
 #endif
 
