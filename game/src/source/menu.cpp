@@ -5064,9 +5064,34 @@ void ccThMenu(void* data)
             }
         }
 #ifdef PC_PORT
-        // A UI mod's menu.close, or Cancel while a mod draws the menu itself (port/host/input.cpp).
-        if (imoq_menu_close_take() && ccMenu->CheckMenuType() != -1 && ccMenu->CheckMenuType() != 88) {
-            ccMenu->CloseMenu();
+        // A UI mod's menu.close, or Cancel while a mod draws the menu itself (port/host/input.cpp):
+        // Cancel pressed into the open menu, again every few passes until it's closed, so each menu
+        // leaves through its own exit (a keeper's or merchant's camera and map put back, the NPC let
+        // go: issue #2, request 41), a page backing out to the one before; CloseMenu only if it
+        // won't go (a notice waiting for OK).
+        {
+            static int pcClosing, pcCloseTries, pcCloseWait;
+            if (imoq_menu_close_take() && ccMenu->CheckMenuType() != -1) {
+                pcClosing = 1;
+                pcCloseTries = 0;
+                pcCloseWait = 0;
+            }
+            if (pcClosing) {
+                int t = ccMenu->CheckMenuType();
+                if (t == -1) {
+                    pcClosing = 0;
+                }
+                else if (t != 88 && --pcCloseWait <= 0) {
+                    if (pcCloseTries++ < 12) {
+                        PC_PadPress(saveData->assignPADcancel);
+                        pcCloseWait = 8;
+                    }
+                    else {
+                        ccMenu->CloseMenu();
+                        pcClosing = 0;
+                    }
+                }
+            }
         }
         PC_UiActions(); // (a UI mod's menu.act: what the open menu does on confirm)
 #endif
