@@ -155,6 +155,8 @@ enum {
     IMOQ_ACT_SAVE,          /* the save screen's file id (0-11), confirmed; the result when it's written */
     IMOQ_ACT_BOX_TAKE,      /* a full bag at a box: Kite's item (category, id) thrown away for the find */
     IMOQ_ACT_BOX_LEAVE,     /* ... the find left */
+    IMOQ_ACT_TRADE,         /* a trade: the partner's offer (category, id) for words[]/counts[] */
+    IMOQ_ACT_PRESENT,       /* a present: Kite's item (category, id) x count */
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -179,7 +181,8 @@ typedef struct imoq_ui_action {
     int kind;
     int category, id, count; /* the item (category, id) and how many; a skill: id */
     unsigned who, target;    /* characters' keys (imoq_ui_char.key): who equips, what it goes to (0: none) */
-    int words[3];            /* the gate: the three words' ids (0-479) */
+    int words[3];            /* the gate: the three words' ids (0-479); a trade: what Kite gives (category << 16 | id, -1 none) */
+    int counts[3];           /* a trade: how many of each */
     int ok;                  /* the result: 1 the game did it */
     char reason[40];         /* else why not */
 } imoq_ui_action;
@@ -353,6 +356,23 @@ typedef struct imoq_ui_state {
        time a bubble opens, for on("bubble")). */
     short bubble_count;
     imoq_ui_bubble bubbles[4];
+    /* A trade (game.trade, request 36.4): while its lists wait for a choice, stage 1 (what Kite
+       wants) or 2 (what he gives); the partner; their offers (item, how many, their worth to the
+       partner; a fixed trade's: the items it wants and how many); each of Kite's items' worth to
+       the partner (one of it). */
+    short trade_stage, trade_fixed, trade_offer_count, trade_value_count;
+    unsigned trade_partner_key;
+    char trade_partner[40];
+    struct {
+        short category, id, count;
+        int worth;
+        short need_category[3], need_id[3], need_count[3];
+        char name[40];
+    } trade_offers[16];
+    struct {
+        short category, id;
+        int worth;
+    } trade_values[40];
 } imoq_ui_state;
 
 #ifdef __cplusplus

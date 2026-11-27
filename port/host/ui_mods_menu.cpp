@@ -255,6 +255,8 @@ const ActName kActs[] = {
     { "save", IMOQ_ACT_SAVE, "save" },
     { "box_take", IMOQ_ACT_BOX_TAKE, "box" },
     { "box_leave", IMOQ_ACT_BOX_LEAVE, "box" },
+    { "trade", IMOQ_ACT_TRADE, "trade" },
+    { "present", IMOQ_ACT_PRESENT, "trade" },
     // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
     { "unequip", 0, "personal" },
     { "party_leave", 0, "personal" },
@@ -396,6 +398,41 @@ const char* precheck(const imoq_ui_action& a)
         return a.category == 15 ? "can't throw that away" : it ? nullptr : "Kite has none";
     case IMOQ_ACT_BOX_LEAVE:
         return s.box_open ? nullptr : "not now";
+    case IMOQ_ACT_TRADE: { // (the worths and slots: the game checks them, "not enough")
+        if (!s.trade_stage) {
+            return "not now";
+        }
+        bool offered = false;
+        for (int i = 0; i < s.trade_offer_count && i < 16; i++) {
+            offered = offered || (s.trade_offers[i].category == a.category && s.trade_offers[i].id == a.id);
+        }
+        if (!offered) {
+            return "they don't offer that";
+        }
+        int kinds = 0;
+        for (int j = 0; j < 3; j++) {
+            if (a.words[j] < 0) {
+                continue;
+            }
+            kinds++;
+            const imoq_ui_item* g = kite_item(a.words[j] >> 16, a.words[j] & 0xFFFF);
+            if ((a.words[j] >> 16) == 15) {
+                return "can't trade that";
+            }
+            if (!g || g->count < a.counts[j] || a.counts[j] < 1) {
+                return "Kite hasn't that many";
+            }
+        }
+        return kinds ? nullptr : "nothing offered";
+    }
+    case IMOQ_ACT_PRESENT:
+        if (s.menu_type != 50) {
+            return "not now";
+        }
+        if (a.category == 15) {
+            return "can't give that";
+        }
+        return !it ? "Kite has none" : it->count < a.count || a.count < 1 ? "Kite hasn't that many" : nullptr;
     case IMOQ_ACT_SAVE: // (the save page: its file list, or the card's choice before it; the game says when not now)
         if (s.menu_type != 53) {
             return "not now";
@@ -570,6 +607,48 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         break;
     case IMOQ_ACT_BOX_TAKE:
         check_item(L, 2, a);
+        break;
+    case IMOQ_ACT_TRADE: {
+        // menu.act("trade", get, give): get one of game.trade.offers; give an item (one of it), or a
+        // list of up to three { item, count } (or items with a count field of their own: game.items'
+        // count is how many Kite has, so a list entry's count is what's given).
+        check_item(L, 2, a);
+        for (int j = 0; j < 3; j++) {
+            a.words[j] = -1;
+            a.counts[j] = 0;
+        }
+        luaL_checktype(L, 3, LUA_TTABLE);
+        lua_getfield(L, 3, "category");
+        bool single = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (single) {
+            imoq_ui_action g;
+            check_item(L, 3, g);
+            a.words[0] = (g.category << 16) | (g.id & 0xFFFF);
+            a.counts[0] = 1;
+            break;
+        }
+        int n = static_cast<int>(lua_rawlen(L, 3));
+        if (n > 3) {
+            luaL_argerror(L, 3, "at most three kinds of item");
+        }
+        for (int j = 0; j < n; j++) {
+            lua_rawgeti(L, 3, j + 1);
+            int e = lua_gettop(L);
+            luaL_checktype(L, e, LUA_TTABLE);
+            lua_rawgeti(L, e, 1);
+            imoq_ui_action g;
+            check_item(L, lua_gettop(L), g);
+            lua_rawgeti(L, e, 2);
+            a.words[j] = (g.category << 16) | (g.id & 0xFFFF);
+            a.counts[j] = static_cast<int>(luaL_optinteger(L, -1, 1));
+            lua_settop(L, e - 1);
+        }
+        break;
+    }
+    case IMOQ_ACT_PRESENT:
+        check_item(L, 2, a);
+        a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), 1, 99));
         break;
     case IMOQ_ACT_SAVE: // (game.saves' entry, or its slot from 1)
         if (lua_istable(L, 2)) {

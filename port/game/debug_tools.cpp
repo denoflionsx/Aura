@@ -396,17 +396,23 @@ void PC_GameCtrlFrame()
         ps2_log("[debug] IMOQ_TEST_GAMEOVER: a game over");
         compulsionGameOver = 1;
     }
-    // IMOQ_TEST_MENU=N:T (testing): N frames into a town or field, the game's menu type T opened as an
-    // NPC's is (gamectrl.cpp: openReqNum, Kite held), for pages that need no NPC (storage's 54/55).
-    static int test_menu = -2, test_menu_at, test_frames;
+    // IMOQ_TEST_MENU=N:T[:S] (testing): N frames into a town or field, the game's menu type T opened as
+    // an NPC's is (gamectrl.cpp: openReqNum, Kite held), for pages that need no NPC (storage's 54/55);
+    // with S, party member S (1, 2) as the menu's partner (cmndTargetPrev: trade 48, present 50).
+    static int test_menu = -2, test_menu_at, test_frames, test_slot;
     if (test_menu == -2) {
         const char* e = getenv("IMOQ_TEST_MENU");
         const char* c = e ? strchr(e, ':') : 0;
+        const char* c2 = c ? strchr(c + 1, ':') : 0;
         test_menu = c ? atoi(c + 1) : -1;
         test_menu_at = e ? atoi(e) : 0;
+        test_slot = c2 ? atoi(c2 + 1) : 0;
     }
     if (test_menu >= 0 && game && ccMenu && plw.pw && game->area >= 0 && game->area <= 2 && !game->request[0] && ++test_frames == test_menu_at) {
         ps2_log("[debug] IMOQ_TEST_MENU: menu %d", test_menu);
+        if (test_slot > 0 && ccPartyManager.GetMemberChar(test_slot)) {
+            cmndTargetPrev = ccPartyManager.GetMemberChar(test_slot);
+        }
         ccMenu->openReqNum = (short)test_menu;
         ccMenu->mode = 1;
         ccMenu->firstTime = 1;

@@ -17679,6 +17679,230 @@ void ccMenuCtrl::TalkMenu()
 }
 
 // Saved trade lists; town traders 66..79 have three fixed deals
+#ifdef PC_PORT
+// UI mods' trades and presents (issue #2, request 36.4: game.trade, menu.act "trade"/"present"):
+// the partner's list and values as TradeMenu/TradeSubMenu work them out, and a mod's trade or
+// present carried through their steps (the item and the offer chosen, their question answered Yes;
+// the notices and the partner's reply stay the player's, as dialogs).
+void PC_UiFlowEnd(int ok, const char* why); // port/game/ui_actions.cpp: the mod's result
+
+namespace {
+struct PcTradeAsk {
+    int phase; // 0 none; trade: 1 choose the item, 2 the offer, 3 the question; present: 11 choose, 12 the question
+    int get, give[3], count[3];
+} g_pc_trade;
+
+// The partner's list (TradeMenu's tsil), tf: a fixed trade's (tpcTradeList: 4 rows an offer, the
+// first what they give, the rest what they want); 0 when there's none.
+ccItemList* PcTradeList(ccChar* t, int* tf)
+{
+    *tf = 0;
+    if (!t || !t->base) {
+        return 0;
+    }
+    ccCharBaseParam* base = BaseOf(t);
+    if (base->type & 4) {
+        return saveData->GetSpcTradeList(base->id - 1);
+    }
+    if (base->type & 0x02000018) {
+        if (base->id >= 66 && base->id < 80) {
+            *tf = 1;
+            return tpcTradeList[base->id - 66][0];
+        }
+        return saveData->npcTradeList[base->id >= 145 && base->id < 154 ? base->id - 109 : base->id - 30];
+    }
+    return 0;
+}
+
+// The offers shown (ts): their rows in the list; how many.
+int PcTradeSlots(ccChar* t, ccItemList* tsil, int tf, short* ts)
+{
+    int n = 0;
+    for (int i = 0; i < 16; i++) {
+        ccItemList* il = tf ? (i < 3 ? &tsil[i * 4] : 0) : &tsil[i];
+        if (il && il->category >= 0 && il->category != 15 && il->id >= 0 && (!tf || TpcTradeSW(saveData, BaseOf(t)->id - 66, i))) {
+            ts[n++] = (short)i;
+        }
+    }
+    return n;
+}
+
+// An item's worth to the partner, as TradeSubMenu weighs an offer (price x its rate; what Kite
+// gives a party member is worth more as they like him more): count of them.
+int PcTradeWorth(ccChar* t, int code, int count, int giving)
+{
+    ccCharBaseParam* base = BaseOf(t);
+    int ca = code >> 16, id = code & 0xFFFF;
+    int pr = ccGetItemPrice(ca, id);
+    int rate = 10;
+    if (base->type & 4) {
+        if (giving && base->id == 1 && ca == 14 && id == 10) {
+            pr = 50000;
+        }
+        rate = ccGetItemTradeRate(spcTradeRateTbl[base->id - 1], ca, id);
+        if (giving) {
+            int fs = ((ccSpcParam*)t->personality)->friendship / 200;
+            rate += fs > 5 ? 5 : fs;
+        }
+    }
+    else if (base->type & 0x02000018) {
+        rate = ccGetItemTradeRate(npcTradeRateTbl[base->id >= 145 && base->id < 154 ? base->id - 109 : base->id - 30], ca, id);
+    }
+    return count * pr * rate;
+}
+
+// Would the partner take give[] for the offer in row (TradeSubMenu's checks)?
+bool PcTradeTakes(ccChar* t, ccItemList* tsil, int tf, int row, int get, int getn, const int* give, const int* count)
+{
+    if (tf) { // (a fixed trade: each item they want, as many)
+        ccItemList* il = &tsil[row * 4] + 1;
+        for (int i = 0; i < 3; i++) {
+            if (il[i].category < 0 || il[i].id < 0 || il[i].num <= 0) {
+                continue;
+            }
+            bool met = false;
+            for (int j = 0; j < 3; j++) {
+                met = met || (give[j] == ((il[i].category << 16) | (il[i].id & 0xFFFF)) && il[i].num <= count[j]);
+            }
+            if (!met) {
+                return false;
+            }
+        }
+        return true;
+    }
+    int offered = 0;
+    for (int j = 0; j < 3; j++) {
+        if (give[j] >= 0 && give[j] != get) {
+            offered += PcTradeWorth(t, give[j], count[j], 1);
+        }
+    }
+    return PcTradeWorth(t, get, getn, 0) <= offered;
+}
+} // namespace
+
+// game.trade: the partner and their offers while the trade's lists wait for a choice (TradeMenu's
+// step 3: what Kite wants; TradeSubMenu's: what he gives). 0 when not.
+int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed)
+{
+    if (!ccMenu || !saveData) {
+        return 0;
+    }
+    int t = ccMenu->CheckMenuType();
+    if (!((t == 48 || t == 49) && ccMenu->proccess == 3 && cmndTargetPrev)) {
+        return 0;
+    }
+    int tf;
+    ccItemList* tsil = PcTradeList(cmndTargetPrev, &tf);
+    if (!tsil) {
+        return 0;
+    }
+    short ts[16];
+    int n = PcTradeSlots(cmndTargetPrev, tsil, tf, ts);
+    for (int k = 0; k < n; k++) {
+        ccItemList* il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
+        codes[k] = (il->category << 16) | (il->id & 0xFFFF);
+        counts[k] = il->num;
+        worths[k] = tf ? 0 : PcTradeWorth(cmndTargetPrev, codes[k], il->num, 0);
+        for (int i = 0; i < 3; i++) {
+            ccItemList* w = tf ? &il[i + 1] : 0;
+            needs[k][i][0] = w && w->category >= 0 && w->id >= 0 && w->num > 0 ? ((w->category << 16) | (w->id & 0xFFFF)) : -1;
+            needs[k][i][1] = w ? w->num : 0;
+        }
+    }
+    *stage = t == 48 ? 1 : 2;
+    *partner = cmndTargetPrev;
+    *fixed = tf;
+    return n;
+}
+
+// What one of Kite's items is worth to the trade's partner now (game.trade.items' value).
+int PC_UiTradeWorth(int code)
+{
+    return cmndTargetPrev && cmndTargetPrev->base ? PcTradeWorth(cmndTargetPrev, code, 1, 1) : 0;
+}
+
+// menu.act("trade"): the offer the partner shows (get) for Kite's give[] (up to three kinds), from
+// the list of what they offer (or the offer's list, for the same item).
+const char* PC_UiTradeStart(int get, const int* give, const int* count)
+{
+    int t = ccMenu ? ccMenu->CheckMenuType() : -1;
+    if (!((t == 48 || t == 49) && ccMenu->proccess == 3 && cmndTargetPrev) || g_pc_trade.phase) {
+        return g_pc_trade.phase ? "busy" : "not now";
+    }
+    int tf;
+    ccItemList* tsil = PcTradeList(cmndTargetPrev, &tf);
+    short ts[16];
+    int n = tsil ? PcTradeSlots(cmndTargetPrev, tsil, tf, ts) : 0;
+    int row = -1, getn = 0;
+    for (int k = 0; k < n; k++) {
+        ccItemList* il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
+        if (((il->category << 16) | (il->id & 0xFFFF)) == get) {
+            row = ts[k];
+            getn = il->num;
+        }
+    }
+    if (row < 0) {
+        return "they don't offer that";
+    }
+    if (t == 49 && ccMenu->drainItem[0] != get) {
+        return "another offer is open";
+    }
+    int kinds = 0;
+    for (int j = 0; j < 3; j++) {
+        if (give[j] < 0) {
+            continue;
+        }
+        kinds++;
+        if ((give[j] >> 16) == 15 || count[j] < 1 || saveData->GetItemNum(0, give[j] >> 16, give[j] & 0xFFFF) < count[j]) {
+            return (give[j] >> 16) == 15 ? "can't trade that" : "Kite hasn't that many";
+        }
+    }
+    if (!kinds) {
+        return "nothing offered";
+    }
+    if (!PcTradeTakes(cmndTargetPrev, tsil, tf, row, get, getn, give, count)) {
+        return "not enough";
+    }
+    g_pc_trade.phase = t == 48 ? 1 : 2;
+    g_pc_trade.get = get;
+    for (int j = 0; j < 3; j++) {
+        g_pc_trade.give[j] = give[j];
+        g_pc_trade.count[j] = give[j] >= 0 ? count[j] : 0;
+    }
+    return 0;
+}
+
+// menu.act("present"): Kite's item x count to the party member, from the present list.
+const char* PC_UiPresentStart(int code, int count)
+{
+    int t = ccMenu ? ccMenu->CheckMenuType() : -1;
+    if (t != 50 || ccMenu->proccess != 1 || !cmndTargetPrev || g_pc_trade.phase) {
+        return g_pc_trade.phase ? "busy" : "not now";
+    }
+    int have = saveData->GetItemNum(0, code >> 16, code & 0xFFFF);
+    if ((code >> 16) == 15 || count < 1 || have < count) {
+        return (code >> 16) == 15 ? "can't give that" : have <= 0 ? "Kite has none" : "Kite hasn't that many";
+    }
+    g_pc_trade.phase = 11;
+    g_pc_trade.get = code;
+    g_pc_trade.count[0] = count;
+    return 0;
+}
+
+void PC_UiTradeCancel()
+{
+    g_pc_trade.phase = 0;
+}
+
+static void PcTradeEnd(int ok, const char* why)
+{
+    if (g_pc_trade.phase) {
+        g_pc_trade.phase = 0;
+        PC_UiFlowEnd(ok, why);
+    }
+}
+#endif
+
 void ccMenuCtrl::TradeMenu()
 {
     ccMenuList* ml;
@@ -17832,6 +18056,26 @@ void ccMenuCtrl::TradeMenu()
         }
         break;
     case 3:
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 1) { // (a mod's menu.act("trade"): this offer, as OK on it)
+            for (int k = 0; k < tsn; k++) {
+                il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
+                if (((il->category << 16) | (il->id & 0xFFFF)) == g_pc_trade.get) {
+                    temp[4] = k;
+                }
+            }
+            il = tf ? &tsil[ts[temp[4]] * 4] : &tsil[ts[temp[4]]];
+            menuWindow->InitCursol(1);
+            menuWindowPr->InitCursol(1);
+            drainItem[0] = (il->category << 16) | (il->id & 0xFFFF);
+            temp[0] = il->num;
+            menuStatus = 3;
+            ml->index = 0;
+            g_pc_trade.phase = 2;
+            ChangeMenu(49);
+            break;
+        }
+#endif
         ml->select = temp[4];
         ml->dy = temp[5];
         SelectScr(0, 0, 0);
@@ -18069,6 +18313,21 @@ void ccMenuCtrl::TradeSubMenu()
         }
         break;
     case 3:
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 2) { // (a mod's menu.act("trade"): its offer, taken as enough)
+            for (int j = 0; j < 3; j++) {
+                drainItem[j + 1] = g_pc_trade.give[j];
+                temp[j + 1] = g_pc_trade.give[j] >= 0 ? g_pc_trade.count[j] : 0;
+            }
+            menuWindow->InitCursol(1);
+            menuWindowPr->InitCursol(1);
+            ccSeOn(18);
+            menuStatus = 3;
+            g_pc_trade.phase = 3;
+            proccess++;
+            break;
+        }
+#endif
         ml->select = temp[6];
         ml->dy = temp[7];
         SelectScr(0, 0, 0);
@@ -18352,6 +18611,13 @@ void ccMenuCtrl::TradeSubMenu()
     case 5:
         Select(0, 0, 0);
         i = OkCancelPush();
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 3) { // (its question: Yes, the mod asked its own)
+            ml->select = 0;
+            i = saveData->assignPADok;
+            g_pc_trade.phase = 4;
+        }
+#endif
         if (i == saveData->assignPADcancel) {
             menuStatus = 3;
             ccMsg->Close();
@@ -18385,6 +18651,9 @@ void ccMenuCtrl::TradeSubMenu()
             in2 = saveData->GetItemNum(0, drainItem[2] >> 16, drainItem[2] & 0xFFFF);
             in3 = saveData->GetItemNum(0, drainItem[3] >> 16, drainItem[3] & 0xFFFF);
             if (in0 + temp[0] > 99) {
+#ifdef PC_PORT
+                PcTradeEnd(0, "too many");
+#endif
                 ml->index = 0;
                 waitCount = 5;
                 proccess = 40;
@@ -18393,6 +18662,9 @@ void ccMenuCtrl::TradeSubMenu()
 
             if (saveData->GetItemSlot(0) < 0 && in0 <= 0) {
                 if ((in1 == 0 || in1 - temp[1] > 0) && (in2 == 0 || in2 - temp[2] > 0) && (in3 == 0 || in3 - temp[3] > 0)) {
+#ifdef PC_PORT
+                    PcTradeEnd(0, "Kite's items full");
+#endif
                     ml->index = 0;
                     waitCount = 4;
                     proccess = 40;
@@ -18415,6 +18687,9 @@ void ccMenuCtrl::TradeSubMenu()
             saveData->AddItem(0, drainItem[0] >> 16, drainItem[0] & 0xFFFF, temp[0]);
             ccSeOn(74);
             AddTradeCount(cmndTargetPrev->base->type, cmndTargetPrev->base->id);
+#ifdef PC_PORT
+            PcTradeEnd(1, 0);
+#endif
             cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
             {
                 ccCharBaseParam* base;
@@ -19291,6 +19566,26 @@ void ccMenuCtrl::PresentMenu()
         }
         SetItemList(0, ml->page, itlist, 1);
         il = &itlist[ml->select];
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 11) { // (a mod's menu.act("present"): its item and count, as chosen)
+            int ca = g_pc_trade.get >> 16;
+            ml->page = ca == 10 || ca == 13 ? 0 : ca == 11 ? 1 : ca == 12 ? 2 : ca == 14 ? 3 : 4; // (SetItemList's pages)
+            SetItemList(0, ml->page, itlist, 1);
+            for (int k = 0; k < 40; k++) {
+                if (itlist[k].category >= 0 && ((itlist[k].category << 16) | (itlist[k].id & 0xFFFF)) == g_pc_trade.get) {
+                    ml->select = (signed short)k;
+                }
+            }
+            waitCount = g_pc_trade.count[0];
+            exceptionDisp = 2;
+            menuStatus = 3;
+            menuWindow->InitCursol(1);
+            menuWindowPr->InitCursol(1);
+            g_pc_trade.phase = 12;
+            proccess = 3;
+            break;
+        }
+#endif
 
         if (ccSys->pad[0].push & 0x10) {
 
@@ -19437,6 +19732,13 @@ void ccMenuCtrl::PresentMenu()
     case 4:
         Select(0, 0, 0);
         i = OkCancelPush();
+#ifdef PC_PORT
+        if (g_pc_trade.phase == 12) { // (its question: Yes, the mod asked its own)
+            ml->select = 0;
+            i = saveData->assignPADok;
+            PcTradeEnd(1, 0);
+        }
+#endif
         if (i == saveData->assignPADcancel) {
             menuStatus = 3;
             ccMsg->Close();

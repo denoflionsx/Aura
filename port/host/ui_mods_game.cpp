@@ -860,6 +860,59 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, "bubbles");
+        if (s->trade_stage) { // game.trade (request 36.4): while the trade's lists wait for a choice
+            lua_createtable(L, 0, 6);
+            set_str(L, "stage", s->trade_stage == 1 ? "choose" : "offer");
+            lua_createtable(L, 0, 2);
+            set_str(L, "name", s->trade_partner);
+            set_int(L, "key", s->trade_partner_key);
+            lua_setfield(L, -2, "partner");
+            set_bool(L, "fixed", s->trade_fixed != 0);
+            lua_createtable(L, s->trade_offer_count, 0);
+            for (int i = 0; i < s->trade_offer_count && i < 16; i++) {
+                const auto& o = s->trade_offers[i];
+                lua_createtable(L, 0, 6);
+                set_str(L, "name", o.name);
+                set_int(L, "category", o.category);
+                set_int(L, "id", o.id);
+                set_int(L, "count", o.count);
+                if (s->trade_fixed) {
+                    lua_createtable(L, 3, 0);
+                    int w = 0;
+                    for (int k = 0; k < 3; k++) {
+                        if (o.need_category[k] >= 0) {
+                            lua_createtable(L, 0, 3);
+                            set_int(L, "category", o.need_category[k]);
+                            set_int(L, "id", o.need_id[k]);
+                            set_int(L, "count", o.need_count[k]);
+                            lua_rawseti(L, -2, ++w);
+                        }
+                    }
+                    lua_setfield(L, -2, "wants");
+                }
+                else {
+                    set_int(L, "worth", o.worth);
+                }
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "offers");
+            lua_createtable(L, s->trade_value_count, 0); // (Kite's items, as game.items, with their worth to the partner)
+            for (int i = 0; i < s->trade_value_count && i < 40; i++) {
+                lua_createtable(L, 0, 4);
+                set_int(L, "category", s->trade_values[i].category);
+                set_int(L, "id", s->trade_values[i].id);
+                set_int(L, "worth", s->trade_values[i].worth);
+                for (int k = 0; k < s->item_count && k < IMOQ_UI_ITEMS; k++) {
+                    if (s->items[k].category == s->trade_values[i].category && s->items[k].id == s->trade_values[i].id) {
+                        set_str(L, "name", s->items[k].name);
+                        set_int(L, "count", s->items[k].count);
+                    }
+                }
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "items");
+            lua_setfield(L, -2, "trade");
+        }
         if (s->box_open) { // game.box (request 36): a full bag at a box, the game asking
             lua_createtable(L, 0, 1);
             lua_createtable(L, 0, 3);

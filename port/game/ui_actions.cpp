@@ -555,6 +555,32 @@ static const char* storage_move(int deposit, int ca, int id, int n)
     return 0;
 }
 
+const char* PC_UiTradeStart(int get, const int* give, const int* count); // menu.cpp: menu.act("trade")
+const char* PC_UiPresentStart(int code, int count);                      // ... menu.act("present")
+void PC_UiTradeCancel();
+
+// A mod's trade or present (request 36.4): carried through the menu's steps (menu.cpp), its
+// result once they've done it or it closed.
+namespace {
+int g_flow = 0; // 0 none, else the menu types it runs in: 1 trade (48, 49), 2 present (50)
+imoq_ui_action g_flow_act;
+} // namespace
+
+void PC_UiFlowEnd(int ok, const char* why)
+{
+    if (!g_flow) {
+        return;
+    }
+    if (ok) {
+        g_flow_act.ok = 1;
+    }
+    else {
+        fail(&g_flow_act, why ? why : "couldn't");
+    }
+    imoq_ui_action_done(&g_flow_act);
+    g_flow = 0;
+}
+
 const char* PC_UiBoxDone(int ca, int id); // menu.cpp: a full bag at a box: take the find for ca/id, or leave it (ca < 0)
 
 // menu.act("save") (request 36): the save screen's steps confirmed for the mod (menu.cpp
@@ -617,8 +643,16 @@ void PC_UiActions()
         imoq_gate_preview_done(&p);
     }
     PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
-    if (g_save_file >= 0 && (!ccMenu || ccMenu->CheckMenuType() != 53)) {
+    // (88: one menu changing to another, CheckMenuType: not closed)
+    if (g_save_file >= 0 && (!ccMenu || (ccMenu->CheckMenuType() != 53 && ccMenu->CheckMenuType() != 88))) {
         PC_UiSaveEnd(0, "menu closed");
+    }
+    if (g_flow) {
+        int ft = ccMenu ? ccMenu->CheckMenuType() : -1;
+        if (ft != 88 && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != 50)) {
+            PC_UiTradeCancel();
+            PC_UiFlowEnd(0, "menu closed");
+        }
     }
     imoq_ui_action a;
     while (imoq_ui_action_take(&a)) {
@@ -693,6 +727,20 @@ void PC_UiActions()
                 g_save_file = a.id;
                 g_save_issued = 0;
                 g_save_frames = 0;
+            }
+            continue;
+        }
+        if (a.kind == IMOQ_ACT_TRADE || a.kind == IMOQ_ACT_PRESENT) {
+            const char* why = g_flow ? "busy"
+                : a.kind == IMOQ_ACT_TRADE ? PC_UiTradeStart((a.category << 16) | (a.id & 0xFFFF), a.words, a.counts)
+                                           : PC_UiPresentStart((a.category << 16) | (a.id & 0xFFFF), a.count);
+            if (why) {
+                fail(&a, why);
+                imoq_ui_action_done(&a);
+            }
+            else {
+                g_flow = a.kind == IMOQ_ACT_TRADE ? 1 : 2;
+                g_flow_act = a;
             }
             continue;
         }

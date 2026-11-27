@@ -21,6 +21,7 @@ local PARTS = {
   { "dialog", "The message window (replaced)" }, { "dialog_scenes", "The message window in event scenes" },
   { "storage", "The storage window at the keeper" }, { "save_window", "The save window at a save point" },
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
+  { "trade_window", "Trades and presents" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").

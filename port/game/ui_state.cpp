@@ -39,6 +39,8 @@ int PC_UiMemberCallable(int id); // ... would come now
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
+int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
+int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
 int PC_MenuParent(int t);    // menu.cpp: the menu menu t came from
 int PC_ShopItems(int* out, int* kind); // menu.cpp: the open shop's items
 void PC_UiMapFill(imoq_ui_state* s);   // port/game/ui_map.cpp: the minimap
@@ -1093,6 +1095,38 @@ void game_ui_state(imoq_ui_state* s)
             copy_name(nm, inf->status ? inf->name : "");
             memcpy(s->saves[i].name, nm, sizeof s->saves[i].name - 1);
             s->saves[i].name[sizeof s->saves[i].name - 1] = 0;
+        }
+    }
+    s->trade_stage = s->trade_offer_count = s->trade_value_count = 0;
+    {
+        int stage, codes[16], counts[16], worths[16], needs[16][3][2], fixed;
+        ccChar* partner;
+        int n = PC_UiTradeFill(&stage, &partner, codes, counts, worths, needs, &fixed);
+        if (n > 0) {
+            s->trade_stage = (short)stage;
+            s->trade_fixed = (short)fixed;
+            s->trade_partner_key = imoq_ui_key(partner);
+            copy_name(s->trade_partner, partner->base ? partner->base->name : "");
+            for (int k = 0; k < n && k < 16; k++) {
+                auto& o = s->trade_offers[k];
+                o.category = (short)(codes[k] >> 16);
+                o.id = (short)(codes[k] & 0xFFFF);
+                o.count = (short)counts[k];
+                o.worth = worths[k];
+                for (int i = 0; i < 3; i++) {
+                    o.need_category[i] = (short)(needs[k][i][0] < 0 ? -1 : needs[k][i][0] >> 16);
+                    o.need_id[i] = (short)(needs[k][i][0] < 0 ? -1 : needs[k][i][0] & 0xFFFF);
+                    o.need_count[i] = (short)needs[k][i][1];
+                }
+                copy_name(o.name, ccGetItemName(o.category, o.id));
+            }
+            s->trade_offer_count = (short)(n < 16 ? n : 16);
+            for (int i = 0; i < s->item_count && i < 40; i++) {
+                s->trade_values[i].category = s->items[i].category;
+                s->trade_values[i].id = s->items[i].id;
+                s->trade_values[i].worth = PC_UiTradeWorth((s->items[i].category << 16) | (s->items[i].id & 0xFFFF));
+            }
+            s->trade_value_count = (short)(s->item_count < 40 ? s->item_count : 40);
         }
     }
     s->box_open = 0;
