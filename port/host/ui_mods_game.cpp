@@ -708,15 +708,19 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     int st = s && s->valid ? s->status : 0;
     set_str(L, "mode", st >= 0 && st <= 6 ? kModes[st] : "boot");
     set_bool(L, "cutscene", s && s->valid && s->cutscene != 0);
-    if (s && s->valid && s->dialog_kind > 0 && s->dialog_kind <= 3) {
-        // game.dialog: the message window, in the window's pixels (as game.screen).
-        static const char* const kKinds[] = { "", "message", "notice", "choice" };
+    if (s && s->valid && s->dialog_kind > 0 && s->dialog_kind <= 4) {
+        // game.dialog: the message window, in the window's pixels (as game.screen). Narration
+        // (request 44): words with no window, the box where their text is drawn (nil when nothing
+        // was, as when a mod hides it).
+        static const char* const kKinds[] = { "", "message", "notice", "choice", "narration" };
         lua_createtable(L, 0, 5);
         set_str(L, "kind", kKinds[s->dialog_kind]);
-        set_num(L, "x", x + s->dialog_box[0] * w);
-        set_num(L, "y", y + s->dialog_box[1] * h);
-        set_num(L, "w", (s->dialog_box[2] - s->dialog_box[0]) * w);
-        set_num(L, "h", (s->dialog_box[3] - s->dialog_box[1]) * h);
+        if (s->dialog_box[2] > s->dialog_box[0]) {
+            set_num(L, "x", x + s->dialog_box[0] * w);
+            set_num(L, "y", y + s->dialog_box[1] * h);
+            set_num(L, "w", (s->dialog_box[2] - s->dialog_box[0]) * w);
+            set_num(L, "h", (s->dialog_box[3] - s->dialog_box[1]) * h);
+        }
         // Its words (request 37): the text as typed so far and whole, the speaker (and their key when
         // they're in the party), a question's choices and cursor, whether it waits for OK.
         auto lines = [&](const char (*src)[160], const char* field) {

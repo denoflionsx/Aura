@@ -3,7 +3,9 @@
 -- party, a question's choices). A click on it is OK (dialog.next: finishes the typing, the next
 -- page, closes it); a question's choices are buttons (dialog.choose). The game's own OK still
 -- works. In event scenes too, as subtitles, unless that's turned off. Where the game hasn't given
--- the words (none yet), its own window shows.
+-- the words (none yet), its own window shows. Narration (Kite's thoughts over black, no window: kind
+-- "narration") shows as the game shows it, centred white lines with a page marker, in Obsidian's
+-- font, no box; a click goes on.
 -- API: game.dialog (text, full, speaker, speaker_key, waiting, choices, selected, kind, x/y/w/h),
 -- dialog.next, dialog.choose, hud.hide("message_window").
 
@@ -88,11 +90,41 @@ local function dialog_window(d)
   O.finish()
 end
 
+-- Narration: centred over the picture (where the game drew its lines, when it says), and the whole
+-- picture a click to go on.
+local function narration(d)
+  local title = "Obsidian: narration"
+  local sc = game.screen
+  ui.set_next_window_pos(sc.x, sc.y, "always")
+  ui.set_next_window_size(sc.w, sc.h, "always")
+  if O.begin(title, { no_title = true, no_background = true, no_scrollbar = true, no_move = true, no_resize = true }, 16) then
+    local s = O.s
+    local dl = ui.draw_list("window")
+    local lh = 24 * s
+    local cx = sc.x + sc.w / 2
+    local cy = d.y and (d.y + d.h / 2) or (sc.y + sc.h * 0.5)
+    local top = cy - #d.full * lh / 2
+    for i = 1, #d.full do
+      O.text(dl, cx, top + (i - 1) * lh, O.C.text, words(d.text[i] or ""), 17, "center")
+    end
+    ui.set_cursor_pos(0, 0)
+    if ui.invisible_button("##next", sc.w, sc.h) then
+      local ok, why = dialog.next()
+      if not ok then O.toast("Dialog: " .. why, O.C.bad) end
+    end
+    if d.waiting and math.floor(ui.time() * 2.5) % 2 == 0 then
+      local my = top + #d.full * lh + 14 * s
+      dl:triangle_filled(cx - 7 * s, my, cx + 7 * s, my, cx, my + 9 * s, settings.accent)
+    end
+  end
+  O.finish()
+end
+
 on("frame", function()
   local d = wanted()
   if d then
     hud.hide("message_window")
-    dialog_window(d)
+    if d.kind == "narration" then narration(d) else dialog_window(d) end
   else
     hud.show("message_window")
   end

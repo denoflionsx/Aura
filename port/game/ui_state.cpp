@@ -724,12 +724,17 @@ void PC_UiBubbleBox(int slot, const float* box)
     }
 }
 
-void PC_UiDialogShown(ccMessage* m, const float* box)
+void PC_UiDialogShown(ccMessage* m, const float* box, int narration)
 {
     int question = m->cursol == 4 || (unsigned char)m->msg.emode == 3;
-    g_dialog_kind = m->cursol == 4 ? 3 : m->type == 6 ? 2 : 1;
+    g_dialog_kind = m->cursol == 4 ? 3 : narration ? 4 : m->type == 6 ? 2 : 1;
     g_dialog_when = g_swap_count + 1;
-    memcpy(g_dialog_box, box, sizeof g_dialog_box);
+    if (box) {
+        memcpy(g_dialog_box, box, sizeof g_dialog_box);
+    }
+    else {
+        memset(g_dialog_box, 0, sizeof g_dialog_box); // (game.dialog: no x/y/w/h)
+    }
     DialogWords& w = g_dialog_words;
     memset(&w, 0, sizeof w);
     w.waiting = m->cursol != 0;

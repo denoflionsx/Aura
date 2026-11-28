@@ -305,7 +305,8 @@ typedef struct imoq_ui_state {
     /* An event scene plays (ccEvent::MenuBan, puppetShow: the game's HUD is off). */
     int cutscene;
     /* The message window, when the game drew it this frame or the last: 1 a character's message, 2 a
-       notice, 3 a yes/no question (0 none); its rectangle in fractions of the picture. */
+       notice, 3 a yes/no question, 4 narration (words with no window; 0 none); its rectangle in
+       fractions of the picture (all 0 when nothing of it was drawn). */
     short dialog_kind;
     float dialog_box[4];
     /* The field menu's open list (menu.options): its rows as drawn (the list text the menu made),

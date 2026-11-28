@@ -21,9 +21,9 @@ ccMessage* ccMsg;
 #include "pc_hud.h"
 extern "C" int imoq_ui_dialog_take(void); // port/ps2/ui_state.cpp: a UI mod's dialog.next / dialog.choose
 // port/game/ui_state.cpp: the message window drawn this frame, its kind (type 5 a character's
-// message, 6 a notice; a yes/no question), where (fractions of the picture) and its words, for
-// game.dialog.
-void PC_UiDialogShown(ccMessage* m, const float* box);
+// message, 6 a notice; a yes/no question; narration: words with no window), where (fractions of
+// the picture; 0 when nothing was drawn) and its words, for game.dialog.
+void PC_UiDialogShown(ccMessage* m, const float* box, int narration);
 void PC_UiBubbleOpened(int slot); // port/game/ui_state.cpp: a speech bubble opened in slot (game.bubbles, on("bubble"))
 void PC_UiBubbleBox(int slot, const float* box); // ... and where it was drawn (fractions of the picture)
 #endif
@@ -221,11 +221,19 @@ void ccMessage::Disp()
         {
             float box[4];
             if (PC_HitBoxEnd(box)) {
-                PC_UiDialogShown(this, box);
+                PC_UiDialogShown(this, box, 0);
             }
         }
 #endif
     }
+#ifdef PC_PORT
+    // Words with no window (Kite's thoughts over black): game.dialog reports them too, where their
+    // text is drawn (request 44).
+    const bool pcNarration = kf && !wf;
+    if (pcNarration) {
+        PC_HitBoxBegin();
+    }
+#endif
     if (kf) {
         if (type == 5) {
             if (!(msg.emode & 0x100)) {
@@ -321,6 +329,10 @@ void ccMessage::Disp()
 
 
 #ifdef PC_PORT
+    if (pcNarration) {
+        float box[4];
+        PC_UiDialogShown(this, PC_HitBoxEnd(box) ? box : 0, 1); // (none drawn: hidden by a mod)
+    }
     if (pcHidden) {
         // (no cursors)
     }
