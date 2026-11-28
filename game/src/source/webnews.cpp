@@ -200,12 +200,26 @@ void Web_control::AddHtmlList()
     int checkListNo;
 
     checkListNo = 0;
+#ifdef PC_PORT
+    // As the mail (mailer.cpp, AddMailList): the read marks are game-long memory, so start from
+    // the table's own; the save's states put back what this character has read (issue #11).
+    static int orig[128];
+    static bool kept;
+#endif
     for (;;) {
 
 
         if (strncmp(HtmlTbl[checkListNo].title, "NULL", 5) == 0) {
             break;
         }
+#ifdef PC_PORT
+        if (checkListNo < 128) {
+            if (!kept) {
+                orig[checkListNo] = HtmlTbl[checkListNo].flg;
+            }
+            HtmlTbl[checkListNo].flg = orig[checkListNo];
+        }
+#endif
 
         Flg = saveData->webnewsList[checkListNo];
 
@@ -233,6 +247,9 @@ void Web_control::AddHtmlList()
 
         checkListNo++;
     }
+#ifdef PC_PORT
+    kept = true;
+#endif
 }
 
 void Web_control::ResetWebNews()

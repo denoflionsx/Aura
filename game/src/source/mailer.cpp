@@ -556,6 +556,29 @@ int MailList_control::AddMailList()
 
     parodyFlag = saveData->parodyFlag;
 
+#ifdef PC_PORT
+    // The tables' read and reply marks are game-long memory: a character loaded earlier in the
+    // session left its mails read, so a new game's (or another save's) new mail had no mark and
+    // opening it didn't take it off the count (issue #11). Start from the tables' own marks; the
+    // save's statuses below put back what this character has read or answered.
+    {
+        static int orig[2][326][2];
+        static bool kept;
+        ccMailData* tbls[2] = { MailTbl, MailTblp };
+        for (int t = 0; t < 2; t++) {
+            for (int i = 0; i < 326; i++) {
+                if (!kept) {
+                    orig[t][i][0] = tbls[t][i].reFlg;
+                    orig[t][i][1] = tbls[t][i].mailFlg;
+                }
+                tbls[t][i].reFlg = orig[t][i][0];
+                tbls[t][i].mailFlg = orig[t][i][1];
+            }
+        }
+        kept = true;
+    }
+#endif
+
 
     for (no = 0; no < 326; no++) {
 
