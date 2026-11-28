@@ -20,6 +20,23 @@ int g_follow_tilt;
 float g_rem_yaw;
 float g_rem_pitch;
 int g_rem_mode = -1;
+// The tutorial's camera lesson (evmng.cpp, 0x25 and 0x26) counts 150 frames of L1/R1 or the stick
+// (turning) and of the stick or L2/R2 (zooming). The mouse counts too: a frame for each frame it
+// turned the camera, and a wheel notch as 30 frames (the wheel moves in steps, not a hold).
+int g_lesson_turn;
+int g_lesson_zoom;
+}
+
+int PC_MouseCameraLesson(int zoom, int reset)
+{
+    int& credit = zoom ? g_lesson_zoom : g_lesson_turn;
+    if (reset) {
+        credit = 0;
+        return 0;
+    }
+    int n = credit < 30 ? credit : 30; // (at most a notch's worth a frame)
+    credit -= n;
+    return n;
 }
 
 extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom); // port/ps2/libpad.cpp
@@ -35,6 +52,13 @@ void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode)
     // (classic: whole units each call, as upstream)
     int iy = PC_DynamicTimestepActive() ? PC_StepFrac(y, &g_rem_yaw) : (int)y;
     int ip = PC_DynamicTimestepActive() ? PC_StepFrac(p, &g_rem_pitch) : (int)p;
+    if (iy || ip) {
+        g_lesson_turn = g_lesson_turn < 4 ? g_lesson_turn + 1 : 4;
+    }
+    if (z != 0.0f && dist) {
+        int notches = (int)((z < 0 ? -z : z) / 120.0f + 0.5f); // (input.cpp: kZoomPerNotch)
+        g_lesson_zoom += 30 * (notches > 0 ? notches : 1);
+    }
 
     if (mode == 2) {
         // The view's own direction: right looks right, down looks down.

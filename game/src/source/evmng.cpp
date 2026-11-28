@@ -51,6 +51,9 @@
 #include "system/syshelper.h"
 #include "system/fade.h"
 #include "source/NameEntry.h"
+#ifdef PC_PORT
+int PC_MouseCameraLesson(int zoom, int reset); // port/game/mouse_camera.cpp: the mouse camera counts in the tutorial's camera lesson
+#endif
 #include "source/effect.h"
 #include "source/skill.h"
 #include "source/gamectrl.h"
@@ -3285,6 +3288,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
 
                 int i = 0;
+#ifdef PC_PORT
+                PC_MouseCameraLesson(0, 1);
+#endif
                 while (i < 150) {
                     if (camCtrlType) {
                         if (ccSys->pad[0].direct & 12) {
@@ -3294,6 +3300,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     else if (ccSys->pad[0].powR >= 32) {
                         i++;
                     }
+#ifdef PC_PORT
+                    i += PC_MouseCameraLesson(0, 0); // (turning with the mouse, as L1/R1 or the stick: issue #10)
+#endif
 
                     ccBreathThread(1);
                 }
@@ -3334,6 +3343,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
 
                 int i = 0;
+#ifdef PC_PORT
+                PC_MouseCameraLesson(1, 1);
+#endif
                 while (i < 150) {
                     if (camCtrlType) {
                         if (ccSys->pad[0].powR >= 32) {
@@ -3343,6 +3355,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     else if (ccSys->pad[0].direct & 10) {
                         i++;
                     }
+#ifdef PC_PORT
+                    i += PC_MouseCameraLesson(1, 0); // (zooming with the wheel, as the stick or L2/R2: issue #10)
+#endif
 
                     ccBreathThread(1);
                 }
