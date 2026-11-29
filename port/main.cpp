@@ -1109,6 +1109,12 @@ int main(int argc, char** argv)
                 if (name == "release") { // (the left button up: ends a drag that click= began)
                     sp.pointer = 6;
                 }
+                if (name.rfind("look=", 0) == 0 && std::sscanf(name.c_str() + 5, "%f/%f", &sp.px, &sp.py) == 2) {
+                    sp.pointer = 9; // (look=yaw/pitch: the mouse camera turns by that much each frame of the press, as a right-button drag)
+                }
+                if (name.rfind("camzoom=", 0) == 0 && std::sscanf(name.c_str() + 8, "%f", &sp.px) == 1) {
+                    sp.pointer = 10; // (camzoom=N: N notches of the wheel to the mouse camera, negative nearer)
+                }
                 if (name.rfind("key=", 0) == 0) { // (key=P, key=F7: the keyboard, through SDL's events as the player's)
                     sp.key = name.substr(4);
                 }
@@ -1179,6 +1185,14 @@ int main(int argc, char** argv)
                 }
                 else if (sp.pointer == 6 && clock == sp.frame) {
                     ps2::pointer::release();
+                }
+                else if (sp.pointer == 9 && clock >= sp.frame && clock < sp.frame + hold) { // (in the press's frames)
+                    ps2::mouse_add(sp.px, sp.py, 0.0f);
+                }
+                else if (sp.pointer == 10) {
+                    if (clock == sp.frame) {
+                        ps2::mouse_add(0.0f, 0.0f, sp.px * 120.0f); // (input.cpp: kZoomPerNotch)
+                    }
                 }
                 else if (sp.pointer >= 4 && clock == sp.frame) {
                     ps2::pointer::wheel(sp.pointer == 4 ? -1 : 1);

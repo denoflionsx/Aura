@@ -53,6 +53,7 @@
 #include "source/NameEntry.h"
 #ifdef PC_PORT
 int PC_MouseCameraLesson(int zoom, int reset); // port/game/mouse_camera.cpp: the mouse camera counts in the tutorial's camera lesson
+void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode); // ... and turns the lesson's camera
 #endif
 #include "source/effect.h"
 #include "source/skill.h"
@@ -6752,6 +6753,24 @@ static void PcStickCam(ccEvCamCtrl& cam, float dt)
     }
 }
 
+#ifdef PC_PORT
+// The mouse camera in the tutorial's camera lesson (cpCtrl 5 and 6, issue #10): the lesson turns its own camera, not
+// the field's (camera.cpp), so the mouse is applied here as there, by the change it makes (sub-unit turns kept), and
+// counts toward the lesson. zoom: the wheel moves the camera in and out (the zoom step).
+static void PcMouseCam(ccEvCamCtrl& cam, bool zoom)
+{
+    short yaw = RAD2DEG(cam.rot[1]);
+    short pitch = RAD2DEG(cam.rot[0]);
+    const short yaw0 = yaw, pitch0 = pitch;
+    float dist = cam.dist;
+    PC_MouseCamera(&yaw, &pitch, zoom ? &dist : 0, camCtrlType ? 1 : 0);
+    cam.rot[1] = PcWrapRad(cam.rot[1] + PcUnitsRad((float)(short)(yaw - yaw0)));
+    int r = RAD2DEG(cam.rot[0]) + (short)(pitch - pitch0);
+    cam.rot[0] = DEG2RAD(r > 0x1FFF ? 0x1FFF : r < 0x380 ? 0x380 : r);
+    cam.dist = dist;
+}
+#endif
+
 // A frame's share of v: 1/rate of it as retail (divided: x * (1 / rate) can differ in the last bit), dt/rate of
 // it under the dynamic timestep.
 static inline void PcCamEase(float* v, float rate, float dt)
@@ -6940,6 +6959,9 @@ void ccEvent::CamCtrl()
         else {
             PcStickCam(cam, dt);
         }
+#ifdef PC_PORT
+        PcMouseCam(cam, false);
+#endif
 
         break;
     case 6:
@@ -7026,6 +7048,9 @@ void ccEvent::CamCtrl()
                 cam.dist += pow * dt;
             }
         }
+#ifdef PC_PORT
+        PcMouseCam(cam, true);
+#endif
         if (cam.dist < 280.0f) {
             cam.dist = 280.0f;
         }

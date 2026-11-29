@@ -111,6 +111,8 @@ held for 6 frames). For example `1900:start,2000:cross,2200:l1+r1`.
 | `click=x/y` | A left click there (OK on what's under it). |
 | `back` | A right click (Cancel). |
 | `wheelup`, `wheeldown` | A notch of the wheel. |
+| `look=yaw/pitch` | The mouse camera turns by that much (the game's angle units, 65536 a turn) each frame of the press, as a right-button drag. |
+| `camzoom=N` | N notches of the wheel to the mouse camera (negative: nearer). `wheelup`/`wheeldown` go to the game's screens instead. |
 | `release` | The left button up (ends a drag `click=` began). |
 | `uiclick=x/y` | A click of the window's mouse, for the overlay's and UI mods' windows (ImGui). |
 | `uidrag=x0/y0/x1/y1` | A drag of the window's mouse from x0/y0 to x1/y1 over 20 frames. |
