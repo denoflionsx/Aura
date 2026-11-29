@@ -958,18 +958,24 @@ void update()
 #ifdef IMOQ_UI_MODS
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
     // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
+    // A replaced tutorial waiting for OK or Action (request 45) gets that button's press as well:
+    // one pressed while it waits, kept until it's let go (so the game sees the release too).
     static uint16_t last1;
+    static uint16_t passing;
     if (ui_mods::menu_takes_pad()) {
         uint16_t cancel = ui_mods::cancel_button();
         if (cancel && (pad1.buttons & cancel) && !(last1 & cancel)) {
             ps2::menu_close_request();
         }
+        uint16_t pass = ui_mods::tutorial_button() & ~cancel;
+        passing = (passing | (pad1.buttons & ~last1 & pass)) & pad1.buttons;
         last1 = pad1.buttons;
-        pad1.buttons = 0;
+        pad1.buttons = passing;
         pad1.lx = pad1.ly = pad1.rx = pad1.ry = 0x80;
     }
     else {
         last1 = pad1.buttons;
+        passing = 0;
     }
 #endif
     ps2::pad_set_state(0, pad1);

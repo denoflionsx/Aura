@@ -50,6 +50,9 @@ void draw_hotkeys(const std::string& mod);
 bool menu_takes_pad();
 // The player's Cancel button (the game's assignment, in the host's pad bits), or 0.
 uint16_t cancel_button();
+// While a replaced tutorial (menus 75-85) waits for OK or Action (game.tutorial step "press"),
+// that button's pad bits: its press goes through to the game as well (request 45). 0 otherwise.
+uint16_t tutorial_button();
 bool in_layout();
 void reset_layout(const std::string& mod);
 

@@ -801,6 +801,21 @@ uint16_t cancel_button()
     return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
 }
 
+uint16_t tutorial_button()
+{
+    static imoq_ui_state st;
+    if (!g_menu_taken || !ps2::ui_state_get(&st) || !st.valid || st.menu_type < 75 || st.menu_type > 85 || st.tutorial_step != 1) {
+        return 0;
+    }
+    // (tutorial_button: 2 Action, 3 OK; pad_assign: 0 action, 5 ok)
+    int k = st.tutorial_button == 2 ? 0 : st.tutorial_button == 3 ? 5 : -1;
+    if (k < 0) {
+        return 0;
+    }
+    unsigned a = st.pad_assign[k];
+    return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
+}
+
 void open_settings(const std::string& mod)
 {
     for (auto& m : g_mods) {
