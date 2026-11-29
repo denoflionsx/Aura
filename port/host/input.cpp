@@ -108,6 +108,8 @@ bool g_text_mode = false; // the game's name entry takes typed text (update)
 bool g_relative = false;   // the pointer is captured for the mouse camera
 bool g_look_held = false;  // the right button is held down for the mouse camera
 float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put it back
+// ... the same point on the desktop (X11: held there during the hold, issue #9)
+float g_look_gx = 0, g_look_gy = 0;
 uint32_t g_motion_events = 0;
 
 Source key(SDL_Scancode k)
@@ -831,6 +833,7 @@ void update()
                 if (!capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
                     g_look_held = true;
                     SDL_GetMouseState(&g_look_x, &g_look_y);
+                    SDL_GetGlobalMouseState(&g_look_gx, &g_look_gy);
                 }
                 else {
                     ps2_log("[input] mouse camera: the right button went to %s", capturing() ? "the control being bound" : "the overlay (it has the pointer)");
@@ -862,6 +865,24 @@ void update()
             g_relative = want && ok;
             ps2_log("[input] mouse camera: pointer %s%s%s", g_relative ? "captured" : "free",
                 want && !ok ? " (SDL refused: " : "", want && !ok ? SDL_GetError() : "");
+        }
+        // X11 (XWayland too: this build has no Wayland backend) confines the pointer only once no
+        // button is down: SDL holds the grab back while one is, so the hold's pointer went free and
+        // out of the window, and the grab came at the release (issue #9: the tester's X trace). Put
+        // the pointer back where the hold began instead. The camera turns by the raw motion, which
+        // a warp doesn't make, and SDL leaves the pointer's own motion alone in relative mode.
+        {
+            static const bool x11 = [] {
+                const char* d = SDL_GetCurrentVideoDriver();
+                return d && std::strcmp(d, "x11") == 0;
+            }();
+            if (x11 && g_relative && g_bind.mouse_hold && g_look_held) {
+                float gx, gy;
+                SDL_GetGlobalMouseState(&gx, &gy);
+                if (std::fabs(gx - g_look_gx) >= 1.0f || std::fabs(gy - g_look_gy) >= 1.0f) {
+                    SDL_WarpMouseGlobal(g_look_gx, g_look_gy);
+                }
+            }
         }
         static uint32_t last_log = 0;
         uint32_t now = static_cast<uint32_t>(SDL_GetTicks());
