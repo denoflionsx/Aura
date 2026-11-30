@@ -510,6 +510,7 @@ snapshots while some UI mod draws.
 | `distance` | From Kite, in the game's units. |
 | `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
 | `conditions_total` | Each condition's length as it was applied (its time left when it came on, or was put on again), for a bar's full width. |
+| `stat_changes` | Stat raises and lowerings on it now (Ap Vorma, Dek Vorma, Pure Water and the other Bloods and Waters, fountains, statues, traps), party, enemies and bosses alike: `{ { stat, index, amount, time, total }, ... }` in `stats`' order. `stat` is the status page's name ("Physical attack" ... "Darkness", "Spirit", "Body") and `index` its place (1-16); `amount` the change in the status page's points (positive a raise, negative a lowering: Ap Vorma 5, Pure Water 10); `time` its time left as the game counts it (one a game update) and `total` its length as applied, as `conditions_total`. The game doesn't keep what applied it. The game's own row of status icons shows these with the conditions. |
 | `speed_value` | The speed condition's amount. |
 | `targeted`, `dead` | Booleans. |
 | `stats` | The party's: the status page's stats, `{ { name, value }, ... }` as it shows them: Physical attack, defense, accuracy, evade, the same Magical, Earth, Water, Fire, Wood, Thunder, Darkness, Spirit, Body. |
@@ -703,6 +704,8 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"speech_bubbles"` | The speech bubbles over characters' heads: drawn clear (their places still found), their text not at all. They still come and go, so `game.bubbles` still has them. |
 | `"name_entry"` | The new game's registration screen: its windows, grid, face and text. It still runs, so `game.name_entry` has it; while it's hidden the pad and the keyboard are your window's (as with `menu.replace`), and the screen's own typing is off. |
 | `"critical_hit"` | The CRITICAL text over a character struck by a critical hit (the sparks, the doubled damage and its number stay). |
+| `"condition_effects"` | The effects drawn on characters while a condition or a stat change lasts (Ap Vorma's shields, the sparkles of a raise, poison's bubbles), on everyone. The conditions and stat changes stay on. |
+| `"party_condition_effects"` | The same, on the party only. |
 | `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`, pointing down at 0. |
 
 A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame

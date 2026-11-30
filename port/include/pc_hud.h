@@ -20,7 +20,10 @@ enum {
     PC_HUD_MESSAGE_WINDOW = 12, // the message window (message.cpp, ccMessage::Disp): its box, text and cursors; it still runs
     PC_HUD_SPEECH_BUBBLES = 13, // the speech bubbles over characters' heads (message.cpp, ccChatMsg::Disp); they still come and go
     PC_HUD_NAME_ENTRY = 14, // the new game's registration screen (NameEntry.cpp): its windows, grid and text; it still runs
-    PC_HUD_PARTS = 15
+    PC_HUD_CONDITION_EFFECTS = 15, // the effects drawn on characters while a condition or a stat change lasts
+                                   // (common.cpp, ccChar::DispConditionEffect: Ap Vorma's shields ...); still on
+    PC_HUD_PARTY_CONDITION_EFFECTS = 16, // the same, on the party only
+    PC_HUD_PARTS = 17
 };
 
 extern "C" int imoq_hud_hidden(int part);

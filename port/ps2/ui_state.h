@@ -56,6 +56,11 @@ typedef struct imoq_ui_char {
     short protect_break; /* enemies: Protect Break's count left (PPcount; 300 when it begins, one a
                             game update; bosses count their own way); 0 not in it */
     short drainable;     /* the target menu would offer Data Drain on it now (menu.cpp: TargetMenu) */
+    /* Stat raises and lowerings on it now (Ap Vorma, Dek Vorma, fountains, traps ...: the
+       character's temp stats, ccSpcParam/ccEnemyParam/ccBossParam.temp, as the game adds them),
+       in stats' order: the change (the game's units, ten to a point of the status page's), its time
+       left (.time, one a game update) and its length as applied (port/game/ui_state.cpp keeps it). */
+    short stat_change[16], stat_time[16], stat_total[16];
 } imoq_ui_char;
 
 /* A speech bubble over a character's head (game.bubbles). */

@@ -66,6 +66,7 @@ void copy_name(char* dst, const char* src)
 struct CondTrack {
     unsigned key;
     short last[IMOQ_UI_CONDITIONS], total[IMOQ_UI_CONDITIONS];
+    short stat_last[16], stat_total[16]; // (the same for stat changes)
     unsigned seen; // the snapshot it was last filled in
 };
 CondTrack g_cond_track[48];
@@ -100,6 +101,54 @@ void cond_totals(ccChar* c, imoq_ui_char* o)
         }
         t->last[k] = now;
         o->cond_total[k] = t->total[k];
+    }
+    for (int k = 0; k < 16; k++) {
+        short now = o->stat_change[k] ? o->stat_time[k] : 0;
+        if (now <= 0) {
+            t->stat_total[k] = 0;
+        }
+        else if (now > t->stat_last[k] || !t->stat_total[k]) {
+            t->stat_total[k] = now;
+        }
+        t->stat_last[k] = now;
+        o->stat_total[k] = t->stat_total[k];
+    }
+}
+
+// Its stat raises and lowerings (ccChar::ConditionTimeCount counts their time down; skill.cpp
+// and the field's objects set them): the temp stats and their time left, by its kind.
+void stat_changes(ccChar* c, imoq_ui_char* o)
+{
+    memset(o->stat_change, 0, sizeof o->stat_change);
+    memset(o->stat_time, 0, sizeof o->stat_time);
+    if (!c->personality || !c->base) {
+        return;
+    }
+    unsigned t = c->base->type;
+    ccCharParamElement* temp = 0;
+    ccCharParamElement* time = 0;
+    if (t & 7) {
+        temp = &((ccSpcParam*)c->personality)->temp;
+        time = &((ccSpcParam*)c->personality)->time;
+    }
+    else if (t & 0x60) {
+        temp = &((ccEnemyParam*)c->personality)->temp;
+        time = &((ccEnemyParam*)c->personality)->time;
+    }
+    else if (t & 0x80) {
+        temp = &((ccBossParam*)c->personality)->temp;
+        time = &((ccBossParam*)c->personality)->time;
+    }
+    else {
+        return;
+    }
+    const signed short* v = &temp->battleAbility.pAtk; // (sixteen shorts: battleAbility, attribute, tolerance)
+    const signed short* left = &time->battleAbility.pAtk;
+    for (int k = 0; k < 16; k++) {
+        if (v[k] && left[k] > 0) {
+            o->stat_change[k] = v[k];
+            o->stat_time[k] = left[k];
+        }
     }
 }
 
@@ -491,6 +540,7 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
         o->cond[k] = cond[k];
     }
     o->speed_value = c->condition.speedValue;
+    stat_changes(c, o);
     cond_totals(c, o);
     o->protect_break = protect_break(c);
     o->drainable = drain_target(c) ? 1 : 0;

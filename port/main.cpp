@@ -10,6 +10,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <timeapi.h>
+#else
+#include <sys/resource.h>
 #endif
 #include "ps2/kernel.h"
 #include "ps2/tex_dump.h"
@@ -623,6 +625,16 @@ int main(int argc, char** argv)
         if (reinterpret_cast<uintptr_t>(&probe) >= 0x80000000u) {
             std::fprintf(stderr, "[host] main thread stack at %p is above 2 GiB\n", const_cast<const char*>(&probe));
             return 1;
+        }
+    }
+#else
+    {
+        // Open files up to the system's hard limit rather than its soft one (often 1024): the
+        // Vulkan driver and the audio need file handles of their own beside the game's (#13).
+        struct rlimit lim;
+        if (getrlimit(RLIMIT_NOFILE, &lim) == 0 && lim.rlim_cur < lim.rlim_max) {
+            lim.rlim_cur = lim.rlim_max;
+            setrlimit(RLIMIT_NOFILE, &lim);
         }
     }
 #endif

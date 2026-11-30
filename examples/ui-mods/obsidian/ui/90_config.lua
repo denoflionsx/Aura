@@ -22,7 +22,7 @@ local PARTS = {
   { "storage", "The storage window at the keeper" }, { "save_window", "The save window at a save point" },
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
-  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" },
+  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" },
   { "register", "New game registration (replaced)" },
 }
 

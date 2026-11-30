@@ -1,7 +1,8 @@
 -- Unit frames: Kite (portrait, HP, SP, conditions, infection, EXP), his target (Protect Break,
 -- what it's casting, a glow when it can be drained), the party, and the enemies near him.
 -- API: game.player/target/party/enemies, character.portrait (:game_image; the 3D model's head when rendered), conditions and
--- conditions_total, protect_break, drainable, acting, infection; hud.hide; ui.layout_scale;
+-- conditions_total, stat_changes, protect_break, drainable, acting, infection; hud.hide (and
+-- "condition_effects": the effects drawn on characters, a setting); ui.layout_scale;
 -- the background draw list; input.target and input.hover_target (online); drop targets
 -- (menu.act use_item on a member).
 
@@ -19,6 +20,9 @@ local function hide_parts()
   if settings.nameplates then hud.hide("enemy_bars") else hud.show("enemy_bars") end
   if settings.player or settings.party then hud.hide("conditions") else hud.show("conditions") end
   if settings.target then hud.hide("target") else hud.show("target") end
+  -- The effects drawn on characters while a buff or condition lasts (Ap Vorma's shields ...): the
+  -- frames show them, so they're off unless the setting wants them.
+  if settings.status_effects then hud.show("condition_effects") else hud.hide("condition_effects") end
 end
 
 -- The conditions on c as a row of icons with the time left swept over them; returns the height.
@@ -44,6 +48,20 @@ local function conditions(dl, x, y, w, c, size)
       cx = cx + is + 3 * s
     end
   end
+  -- Stat raises and lowerings (Ap Vorma, a fountain ...): a badge with the stat's short name.
+  for _, st in ipairs(c.stat_changes or {}) do
+    if not any then rows = 1 end
+    any = true
+    if cx + is > x + w + 0.5 then cx = x; rows = rows + 1 end
+    local cy = y + (rows - 1) * (is + 3 * s)
+    local good = st.amount > 0
+    dl:rect_filled(cx - 1, cy - 1, cx + is + 1, cy + is + 1, good and O.C.good or O.C.bad)
+    dl:rect_filled(cx, cy, cx + is, cy + is, O.shade(good and O.C.good or O.C.bad, 0.3))
+    O.text(dl, cx + is / 2, cy + 1 * s, O.C.text, O.STAT_SHORT[st.index] or "?", 9, "center")
+    O.sweep(dl, cx, cy, cx + is, cy + is, st.time / math.max(st.time, st.total))
+    O.text(dl, cx + is / 2, cy + is - 11 * s, O.C.text, O.seconds(st.time), 10, "center")
+    cx = cx + is + 3 * s
+  end
   return any and rows * (is + 3 * s) or 0
 end
 
@@ -62,6 +80,10 @@ local function unit_tooltip(c)
       if t and t ~= 0 then
         ui.text_colored(d[4] and O.C.good or O.C.bad, d[2] .. (d[3] and t > 1 and ("  " .. O.seconds(t) .. "s") or ""))
       end
+    end
+    for _, st in ipairs(c.stat_changes or {}) do
+      ui.text_colored(st.amount > 0 and O.C.good or O.C.bad,
+        string.format("%s %+g  %ss", st.stat, st.amount, O.seconds(st.time)))
     end
     if c.protect_break then ui.text_colored(O.C.neutral, "Protect Break") end
     if c.drainable then ui.text_colored(O.C.drain, "Data Drain is ready") end

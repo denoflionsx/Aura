@@ -34,6 +34,9 @@
 #include "source/effect.h"
 #include "source/entctrl.h"
 #include "source/particle.h"
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 #include "source/personal.h"
 
 class ccStoreCondition {
@@ -2239,6 +2242,18 @@ void ccChar::DispConditionEffect()
 
 
 
+#ifdef PC_PORT
+    // A UI mod shows them its own way (hud.hide("condition_effects"), or "party_condition_effects"
+    // for the party's): no effect drawn, the conditions and stat changes still on.
+    if (imoq_hud_hidden(PC_HUD_CONDITION_EFFECTS) || ((base->type & 7) && imoq_hud_hidden(PC_HUD_PARTY_CONDITION_EFFECTS))) {
+        if (cep) {
+            deleteConditionEffect(cep);
+            conditionEffect = 0;
+            conditionNum = -1;
+        }
+        return;
+    }
+#endif
     if ((base->type & 4) && (ccSpcConditionEffectSW() == 0 || (base->id == 0 && checkCameraType() == 1))) {
 
 

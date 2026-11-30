@@ -15,7 +15,7 @@ settings.default{
   player = true, target = true, party = true, enemies = true,
   minimap = true, hotbar = true, databar = true, combat_text = true, nameplates = true,
   meter = true, toasts = true, zone_text = true, chat = true,
-  replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, model_portraits = true, merchant = true, gate = true,
+  replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, model_portraits = true, status_effects = false, merchant = true, gate = true,
   dialog = true, dialog_scenes = true, storage = true, save_window = true, box_window = true, bubbles = true, trade_window = true, orders = true, tutorial = true, grunty = true, register = true,
   -- parts' own options
   map_zoom = 1.6, map_size = 200, map_square = true,
@@ -64,6 +64,11 @@ O.CONDITIONS = {
   { "critical", "Critical", false, false }, { "dying", "Dying", false, false },
   { "hold", "Hold", false, false }, { "dead", "Dead", false, false },
 }
+
+-- Stat raises and lowerings (character.stat_changes, by its index in stats' order): a short label
+-- for the badge in a condition row.
+O.STAT_SHORT = { "ATK", "DEF", "ACC", "EVA", "MAT", "MDF", "MAC", "MEV",
+  "EAR", "WAT", "FIR", "WD", "THU", "DRK", "SPI", "BOD" }
 
 O.SKILL_KINDS = { "attack", "magic", "recovery", "strengthen", "weaken", "data_drain" }
 O.SKILL_KIND_NAMES = {

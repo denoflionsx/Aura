@@ -13,6 +13,7 @@
 #include "source/menu.h"
 #include "source/mother.h"
 #include "source/sdmng.h"
+#include "source/party.h"
 #include "string.h"
 #include "stdlib.h"
 
@@ -104,6 +105,16 @@ void PC_AutosavePoll()
         if (!mode || !(town || out)) {
             g_pending = 0;
             return;
+        }
+        // Not in the opening: while Orca (cast member 2) is in the party, before Skeith's Data
+        // Drain puts him in a coma, a save could keep him on for the early game (#7). He never
+        // joins again afterwards.
+        for (int i = 0; i < 3; i++) {
+            if (ccPartyManager.memberChar[i] && ccPartyManager.memberID[i] == 2) {
+                ps2_log("[autosave] not now: Orca is in the party (the opening)");
+                g_pending = 0;
+                return;
+            }
         }
         // Calm: no menu, no event, no battle, Kite free to move (the Personal menu could open),
         // for a moment.

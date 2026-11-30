@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -61,7 +62,8 @@ bool g_streaming;
 struct Virt {
     uint32_t lsn, sectors, size;
     std::string path;       // (for the log: a file's UTF-8 path, an archive's "archive:entry")
-    std::filesystem::path file = {}; // (a folder layer's file: opened at its first read through open_file, kept)
+    std::filesystem::path file = {}; // (a folder layer's file: opened at its first read through open_file, kept
+                                     //  open while it's among the last kMaxOpenFiles used)
     std::FILE* f = nullptr;
     std::shared_ptr<std::vector<uint8_t>> mem = nullptr; // (or its bytes: a member packed from an unpacked tree)
     uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
@@ -85,6 +87,11 @@ struct Layer {
 };
 std::vector<Layer> g_layers; // bottom first
 uint64_t g_zip_mem = 0, g_use_clock = 0;
+// Folder layers' files kept open at once: a texture pack has thousands, and keeping each open from its
+// first read ran the process out of file handles in a long session (the system's usual limit is
+// 1024), after which files failed to open and the Vulkan driver, which needs handles too, hung (#13).
+constexpr int kMaxOpenFiles = 64;
+int g_open_files = 0;
 constexpr uint64_t kZipMemBudget = 256ull << 20; // (decompressed archive entries kept in memory)
 std::vector<Virt> g_virt;                   // by lsn
 std::map<std::string, size_t> g_virt_by;    // lower-case path -> g_virt index
@@ -303,10 +310,26 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
             continue;
         }
         if (!w.f) {
+            if (g_open_files >= kMaxOpenFiles) {
+                Virt* oldest = nullptr; // (the least recently read one closes: it opens again when read)
+                for (Virt& o : g_virt) {
+                    if (o.f && &o != &w && (!oldest || o.used < oldest->used)) {
+                        oldest = &o;
+                    }
+                }
+                if (oldest) {
+                    std::fclose(oldest->f);
+                    oldest->f = nullptr;
+                    g_open_files--;
+                }
+            }
             w.f = ps2::open_file(w.file.empty() ? std::filesystem::u8path(w.path) : w.file, "rb");
+            if (w.f) {
+                g_open_files++;
+            }
         }
         if (!w.f) {
-            ps2_log("[cdvd] %s doesn't open: its read fails", w.path.c_str()); // (rather than zeros the game takes for data)
+            ps2_log("[cdvd] %s doesn't open (%s): its read fails", w.path.c_str(), std::strerror(errno)); // (rather than zeros the game takes for data)
             return false;
         }
 #ifdef _WIN32

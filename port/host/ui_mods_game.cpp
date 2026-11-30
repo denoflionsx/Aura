@@ -394,6 +394,21 @@ void push_char(lua_State* L, const imoq_ui_char& c)
         }
     }
     lua_setfield(L, -2, "conditions_total");
+    // stat_changes (request 54): the raises and lowerings on now, { { stat, index, amount, time,
+    // total } } in stats' order; amount in the status page's points (the game's units / 10).
+    lua_newtable(L);
+    for (int k = 0, n = 0; k < 16; k++) {
+        if (c.stat_change[k] && c.stat_time[k] > 0) {
+            lua_createtable(L, 0, 5);
+            set_str(L, "stat", kStats[k]);
+            set_int(L, "index", k + 1);
+            set_num(L, "amount", c.stat_change[k] / 10.0);
+            set_int(L, "time", c.stat_time[k]);
+            set_int(L, "total", c.stat_total[k] > 0 ? c.stat_total[k] : c.stat_time[k]);
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    lua_setfield(L, -2, "stat_changes");
     set_num(L, "speed_value", c.speed_value);
     set_bool(L, "targeted", c.targeted != 0);
     set_bool(L, "dead", c.cond[0] != 0);
