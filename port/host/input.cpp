@@ -847,6 +847,22 @@ void update()
             g_look_held = false;
         }
         right_was = right;
+        // The middle button resets the camera (the game's camera reset button, issue #10), unless the
+        // player gave it to a control of their own.
+        static bool middle_was;
+        bool middle = (mouse_buttons & SDL_BUTTON_MMASK) != 0;
+        if (middle && !middle_was && g_bind.mouse_camera && mouse_for_game() && !capturing()) {
+            bool bound = false;
+            for (int c = 0; c < C_COUNT && !bound; c++) {
+                for (const Source& src : g_bind.src[c]) {
+                    bound = bound || (src.kind == Source::MOUSE && src.index == SDL_BUTTON_MIDDLE);
+                }
+            }
+            if (!bound) {
+                ps2::mouse_reset_press();
+            }
+        }
+        middle_was = middle;
         SDL_Window* w = SDL_GetKeyboardFocus();
         bool engaged = g_bind.mouse_hold ? g_look_held : !overlay::wants_pointer();
         bool want = w && g_bind.mouse_camera && engaged && !capturing();
@@ -959,7 +975,8 @@ void update()
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
     // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
     // A replaced tutorial waiting for OK or Action (request 45) gets that button's press as well:
-    // one pressed while it waits, kept until it's let go (so the game sees the release too).
+    // one pressed while it waits, kept until it's let go (so the game sees the release too). On a
+    // step that waits for a row, OK does the step for the player (the row, then OK: request 45b).
     static uint16_t last1;
     static uint16_t passing;
     if (ui_mods::menu_takes_pad()) {
@@ -968,6 +985,10 @@ void update()
             ps2::menu_close_request();
         }
         uint16_t pass = ui_mods::tutorial_button() & ~cancel;
+        uint16_t choose = ui_mods::tutorial_choose_button() & ~cancel; // (a "choose" step: OK does it, request 45b)
+        if (choose && (pad1.buttons & choose) && !(last1 & choose)) {
+            ui_mods::tutorial_choose();
+        }
         passing = (passing | (pad1.buttons & ~last1 & pass)) & pad1.buttons;
         last1 = pad1.buttons;
         pad1.buttons = passing;
@@ -1022,7 +1043,7 @@ void draw_window(bool* open)
         save();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Moving the mouse works the right stick (the camera). Ctrl+M turns it on or off.");
+        ImGui::SetTooltip("Moving the mouse works the right stick (the camera). Ctrl+M turns it on or off.\nThe middle button resets the camera (the game's camera reset button), unless bound to a control.");
     }
     if (g_bind.mouse_camera) {
         ImGui::SameLine();

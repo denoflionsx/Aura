@@ -676,6 +676,28 @@ void push_place(lua_State* L, const imoq_ui_state& s)
     set_int(L, "level", s.area_level);
 }
 
+// game.restart() / game.quit() (issue #12): ask the player, in the overlay's own question, to restart
+// the game from its start or quit it; only on the player's click. true when it asked.
+int l_restart(lua_State* L)
+{
+    bool ok = may_act_menu(mod_of(L));
+    if (ok) {
+        overlay::ask_restart();
+    }
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+int l_quit(lua_State* L)
+{
+    bool ok = may_act_menu(mod_of(L));
+    if (ok) {
+        overlay::ask_quit();
+    }
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
 void set_game_table(lua_State* L, const imoq_ui_state* s)
 {
     lua_createtable(L, 0, 12);
@@ -688,6 +710,10 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     lua_setfield(L, -2, "map_to_picture");
     lua_pushcfunction(L, l_gate_status);
     lua_setfield(L, -2, "gate_status");
+    lua_pushcfunction(L, l_restart);
+    lua_setfield(L, -2, "restart");
+    lua_pushcfunction(L, l_quit);
+    lua_setfield(L, -2, "quit");
     // game.screen: the picture's rectangle in the window's pixels (where ImGui draws), and the UI scale.
     lua_createtable(L, 0, 5);
     float x = 0, y = 0, w = 0, h = 0;
@@ -929,7 +955,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
                 if (s->tutorial_page >= 0) {
                     set_int(L, "page", s->tutorial_page + 1);
                 }
-                if (s->opt_count > s->tutorial_row && s->tutorial_page < 0) {
+                if (s->opt_count > s->tutorial_row && (s->tutorial_page < 0 || (s->menu_type == 81 && s->tutorial_page == s->opt_page))) { // (a paged list: on its page)
                     set_str(L, "label", s->opt_label[s->tutorial_row]);
                 }
             }

@@ -47,6 +47,10 @@ void set_busy(const std::string& title);
 // A screen of the host's own drawn in the overlay's frame while set (the first start's setup
 // screen, port/host/setup_screen.cpp); null: none.
 void set_modal(void (*draw)());
+// Asks the player to confirm a restart of the game (from its boot, as a console reset: the game
+// starts again with the same command line) or quitting it (issue #12); on Yes it's done.
+void ask_restart();
+void ask_quit();
 void frame();
 
 } // namespace host::overlay

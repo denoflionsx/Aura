@@ -2,9 +2,10 @@
 -- saying what Orca wants done now (press a button, choose a row) with a button that does it
 -- (menu.act "tutorial"); Orca's words come in Obsidian's dialog box (game.dialog).
 -- With "replace_tutorial" on, the panel stands in for the game's tutorial menu (menu.replace
--- "tutorial"): its lists are the panel's rows (menu.options, the wanted one marked), and a step
--- that waits for OK or Action still takes that button's press (pad or key): the game gets it
--- even with its menu replaced. (The panel takes no focus, so the press doesn't also hit "Do it".)
+-- "tutorial"): its lists are the panel's rows (menu.options, the wanted one marked; the skills
+-- lesson's the page shown), and the pad still works: a step that waits for OK or Action takes that
+-- button's press, and OK does a step that waits for a row. (The panel takes no focus, so the
+-- press doesn't also hit "Do it".)
 -- API: game.tutorial (step, button, row, page, label), menu.act("tutorial"), menu.replace/release,
 -- menu.options, input.button.
 
@@ -23,6 +24,7 @@ local function tutorial_window(t, replaced)
       ui.text("Press " .. (BUTTONS[t.button] or t.button) .. (b and (" (" .. b .. ")") or ""))
     elseif t.step == "choose" then
       ui.text("Choose " .. (t.label and ('"' .. t.label .. '"') or ("row " .. t.row)) .. (t.page and (" on page " .. t.page) or ""))
+      if replaced and t.page and not t.label then ui.text_disabled("(turn to page " .. t.page .. ")") end
     else
       ui.text_disabled("Listen to Orca...")
     end
@@ -30,15 +32,19 @@ local function tutorial_window(t, replaced)
     local opts = replaced and t.step == "choose" and menu.options()
     if opts and opts.items then
       for i, o in ipairs(opts.items) do
-        if i == t.row then ui.text_colored(settings.accent, "> " .. o.label) else ui.text_disabled("  " .. o.label) end
+        if i == t.row and (not t.page or t.label) then ui.text_colored(settings.accent, "> " .. o.label) else ui.text_disabled("  " .. o.label) end
       end
     end
     if t.step ~= "wait" and O.button("##do", "Do it", 90 * s, 22 * s) then
       local ok, why = menu.act("tutorial")
       if not ok then O.toast("Tutorial: " .. why, O.C.bad) end
     end
-    if replaced and t.step == "press" and (t.button == "ok" or t.button == "action") and ui.is_item_hovered() then
-      ui.tooltip("Or press the button itself: it reaches the game with its menu replaced")
+    if replaced and ui.is_item_hovered() then
+      if t.step == "press" and (t.button == "ok" or t.button == "action") then
+        ui.tooltip("Or press the button itself: it reaches the game with its menu replaced")
+      elseif t.step == "choose" then
+        ui.tooltip("Or press OK (" .. (input.button("ok") or "?") .. "): it chooses the row Orca wants")
+      end
     end
   end
   O.finish()

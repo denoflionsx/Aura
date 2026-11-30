@@ -816,6 +816,23 @@ uint16_t tutorial_button()
     return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
 }
 
+uint16_t tutorial_choose_button()
+{
+    static imoq_ui_state st;
+    if (!g_menu_taken || !ps2::ui_state_get(&st) || !st.valid || st.menu_type < 75 || st.menu_type > 85 || st.tutorial_step != 2) {
+        return 0;
+    }
+    unsigned a = st.pad_assign[5]; // (assignPADok)
+    return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
+}
+
+void tutorial_choose()
+{
+    imoq_ui_action a {};
+    a.kind = IMOQ_ACT_TUTORIAL; // (ui_actions.cpp: the step's row and page, then OK; its result goes to no mod)
+    ps2::menu_act_queue(a);
+}
+
 void open_settings(const std::string& mod)
 {
     for (auto& m : g_mods) {

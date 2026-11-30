@@ -159,6 +159,20 @@ bool restart_requested()
     return g_restart.load();
 }
 
+namespace {
+std::atomic<bool> g_quit { false };
+}
+
+void request_quit()
+{
+    g_quit.store(true);
+}
+
+bool quit_requested()
+{
+    return g_quit.load();
+}
+
 } // namespace host::config
 
 // Autosave (issue #7: port/game/autosave.cpp): its settings ("autosave": leave, enter, both;

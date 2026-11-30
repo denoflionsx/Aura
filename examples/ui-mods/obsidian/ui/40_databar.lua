@@ -1,7 +1,8 @@
 -- The data bar: a strip along the bottom of the picture with data texts (the place, gold,
 -- infection, the party, the bags, the battle, the frame rate, the session's time), each with a
 -- tooltip, and a micro menu on the right: the mod's windows, and the game's menus by its buttons
--- (input.press with game actions, input.button to name the key), the layout mode toggle.
+-- (input.press with game actions, input.button to name the key), the layout mode toggle, and
+-- Restart and Quit (game.restart, game.quit: the game asks the player first).
 
 local fps = 60
 
@@ -48,6 +49,8 @@ local function micro()
         if settings.replace_options then O.open.options = not O.open.options else input.press("option") end
       end, O.open.options, "The game's options" .. key("option") },
     { "Layout", function() ui.set_layout_mode(not ui.layout_mode()) end, ui.layout_mode(), "Move and size Obsidian's windows (Ctrl+F6); the mouse wheel over one scales it" },
+    { "Restart", function() game.restart() end, false, "Restart the game from its start (the game asks first)" },
+    { "Quit", function() game.quit() end, false, "Quit the game (the game asks first)" },
   }
   for i, it in ipairs(items) do
     local w = (ui.text_size(it[1]) * 12 / ui.font_size() + 16) * s

@@ -514,6 +514,7 @@ void PC_UiCritical(ccChar* t)
 }
 
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
+int PC_MenuSkillPage(int page, short* ids); // ... Kite's skills on a skill page (the tutorial's list, 81)
 
 // message.cpp: the message window drawn this frame (game.dialog) and its words (request 37).
 namespace {
@@ -555,13 +556,17 @@ void put_cp(char* out, int& n, int cap, unsigned cp)
     }
 }
 
-// A two-byte Shift-JIS character as the English text uses them (full-width letters, digits and
-// punctuation); 0 for one this doesn't know.
+// A two-byte Shift-JIS character as the English text uses them (full-width letters, digits,
+// punctuation and Greek); 0 for one this doesn't know.
 unsigned sjis_cp(unsigned c)
 {
     if (c >= 0x824F && c <= 0x8258) return '0' + (c - 0x824F);
     if (c >= 0x8260 && c <= 0x8279) return 'A' + (c - 0x8260);
     if (c >= 0x8281 && c <= 0x829A) return 'a' + (c - 0x8281);
+    // Greek (the servers' symbols, Λ Δ Σ Θ Ω, request 47): 24 capitals, then 24 small letters, in
+    // Unicode's order without its gap (U+03A2, and the small final sigma U+03C2).
+    if (c >= 0x839F && c <= 0x83B6) return 0x0391 + (c - 0x839F) + (c - 0x839F >= 17 ? 1 : 0);
+    if (c >= 0x83BF && c <= 0x83D6) return 0x03B1 + (c - 0x83BF) + (c - 0x83BF >= 17 ? 1 : 0);
     switch (c) {
     case 0x8140: return ' ';
     case 0x8141: return 0x3001;
@@ -906,6 +911,27 @@ void fill_options(imoq_ui_state* s, int t)
     int n, first;
     unsigned disabled;
     s->opt_count = 0;
+    if (t == 81 && ccMenu && ccMenu->menu == 81) {
+        // The tutorial's skill list (SkillMenuT, request 46): the page shown's skills, drawn by its
+        // own code, not a list text; all but the one the lesson takes (page 3's first) greyed.
+        ccMenuList* ml = PC_MenuListOf(81);
+        short ids[20];
+        int count = PC_MenuSkillPage(ml->page, ids);
+        for (int i = 0; i < count && i < 16; i++) {
+            char nm[64];
+            copy_name(nm, skillTbl[ids[i]].name);
+            strncpy(s->opt_label[i], nm, sizeof s->opt_label[i] - 1);
+            s->opt_label[i][sizeof s->opt_label[i] - 1] = 0;
+        }
+        s->opt_count = (short)(count < 16 ? count : 16);
+        s->opt_selected = (short)ml->select;
+        s->opt_disabled = ml->page == 2 ? ~1u : ~0u;
+        s->opt_pages = 0;
+        s->opt_page = ml->page; // (for game.tutorial.label: menu.options shows the page it's on)
+        s->opt_current = -1;
+        copy_name(s->opt_title, "Skills");
+        return;
+    }
     if (!options_shape(t, &n, &first, &disabled)) {
         return;
     }

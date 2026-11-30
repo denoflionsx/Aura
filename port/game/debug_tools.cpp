@@ -39,6 +39,7 @@
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
 void PC_TargetFrame();         // targeting.cpp
+void PC_MouseCameraResetFrame();               // mouse_camera.cpp: the middle button's camera reset
 
 namespace {
 
@@ -419,5 +420,6 @@ void PC_GameCtrlFrame()
         plw.pw->pauseSW = 1;
     }
     PC_TargetFrame();
+    PC_MouseCameraResetFrame();
     PC_DebugWarpFrame();
 }

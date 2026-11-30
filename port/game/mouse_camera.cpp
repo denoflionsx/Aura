@@ -10,6 +10,7 @@
 //   mode 2, first person (cameraSetEyeLevel): look around.
 // Moving the mouse right looks right and down looks down (input.cpp: mouse_invert_y flips it).
 #include "portability.h"
+#include "source/ccSaveData.h"
 
 namespace {
 // The following camera's tilt from the mouse, over its own (0x5E8). camera.cpp then keeps the sum
@@ -40,6 +41,31 @@ int PC_MouseCameraLesson(int zoom, int reset)
 }
 
 extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom); // port/ps2/libpad.cpp
+extern "C" int imoq_mouse_reset_take(); // ... the middle button's presses (the camera reset)
+extern "C" void PC_PadPress(unsigned int bits); // ... a press of the pad's buttons, as the player's
+
+namespace {
+int g_reset_pending; // a middle-button reset not yet seen by the tutorial's lesson (PC_MouseCameraReset)
+}
+
+// Each game frame (debug_tools.cpp): the middle button's reset as the player's camera reset button
+// (saveData->assignPADcamReset), so it works wherever that button does (issue #10).
+void PC_MouseCameraResetFrame()
+{
+    if (imoq_mouse_reset_take() > 0 && saveData) {
+        g_reset_pending = 1;
+        PC_PadPress((unsigned)(unsigned short)saveData->assignPADcamReset);
+    }
+}
+
+// The tutorial's camera lesson (evmng.cpp 0x27) waits for its own button (R2 or L1 by camera type):
+// a middle-button reset counts too. reset: forget one pressed before the step.
+int PC_MouseCameraReset(int reset)
+{
+    int r = g_reset_pending;
+    g_reset_pending = 0;
+    return reset ? 0 : r;
+}
 
 void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode)
 {

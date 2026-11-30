@@ -1,5 +1,6 @@
 // Debug overlay, Graphics & Display settings, DPI-aware ImGui scaling, and Drag-and-Drop HUD Editor.
 #include "host/debug_overlay.h"
+#include "host/config_file.h"
 
 #include "host/input.h"
 #include "host/settings.h"
@@ -72,6 +73,7 @@ bool g_menu_visible = false, g_visible = false, g_graphics_visible = false;
 bool g_controls_visible = false, g_party_visible = false, g_warp_visible = false, g_mods_visible = false;
 std::string g_busy;
 Clock::time_point g_busy_since;
+int g_confirm = 0;             // asking to confirm: 1 restart, 2 quit (issue #12)
 
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f, g_applied_density = 0.0f;
@@ -642,6 +644,40 @@ void draw_mods()
 }
 #endif
 
+// Restart or Quit, asked first (issue #12).
+void draw_confirm()
+{
+    const char* id = g_confirm == 1 ? "Restart the game?##confirm" : "Quit?##confirm";
+    if (!ImGui::IsPopupOpen(id)) {
+        ImGui::OpenPopup(id);
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextUnformatted(g_confirm == 1 ? "Restart the game from its start? Unsaved progress is lost." : "Quit the game? Unsaved progress is lost.");
+        ImGui::Spacing();
+        if (ImGui::Button(g_confirm == 1 ? "Restart" : "Quit", ImVec2(px(100), 0))) {
+            if (g_confirm == 1) {
+                config::request_restart(); // (the host quits, then the game starts again: port/main.cpp)
+            }
+            else {
+                config::request_quit();
+            }
+            g_confirm = 0;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(px(100), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            g_confirm = 0;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    else {
+        g_confirm = 0;
+    }
+}
+
 void draw_menu()
 {
     if (!ImGui::BeginMainMenuBar()) return;
@@ -654,6 +690,9 @@ void draw_menu()
         ImGui::Separator();
         RenderSettings s = settings::get();
         if (ImGui::MenuItem("Edit HUD Layout (Drag & Drop)", nullptr, &s.hud_edit_mode)) settings::set(s);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Restart the game...")) ask_restart();
+        if (ImGui::MenuItem("Quit...")) ask_quit();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Debug")) {
@@ -924,7 +963,17 @@ float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 bool wants_pointer()
 {
     return g_ready && (g_menu_visible || g_visible || g_graphics_visible || g_controls_visible
-        || g_party_visible || g_warp_visible || g_mods_visible || settings::get().hud_edit_mode);
+        || g_party_visible || g_warp_visible || g_mods_visible || g_confirm || settings::get().hud_edit_mode);
+}
+
+void ask_restart()
+{
+    g_confirm = 1;
+}
+
+void ask_quit()
+{
+    g_confirm = 2;
 }
 
 void shutdown()
@@ -1079,6 +1128,7 @@ void frame()
     if (!g_busy.empty()) draw_busy();
     if (g_modal) g_modal();
     if (g_menu_visible) draw_menu();
+    if (g_confirm) draw_confirm();
     if (g_graphics_visible) draw_graphics_window();
     if (g_visible) draw_perf(g_rates);
     if (g_controls_visible) input::draw_window(&g_controls_visible);

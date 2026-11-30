@@ -53,6 +53,10 @@ uint16_t cancel_button();
 // While a replaced tutorial (menus 75-85) waits for OK or Action (game.tutorial step "press"),
 // that button's pad bits: its press goes through to the game as well (request 45). 0 otherwise.
 uint16_t tutorial_button();
+// ... and while it waits on a "choose" step (a row, then OK), the OK button's pad bits: its press
+// does the step as menu.act("tutorial") does (tutorial_choose: the wanted row, then OK; request 45b).
+uint16_t tutorial_choose_button();
+void tutorial_choose();
 bool in_layout();
 void reset_layout(const std::string& mod);
 

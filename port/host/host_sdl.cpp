@@ -295,6 +295,7 @@ bool pump_events()
         if (e.type == SDL_EVENT_QUIT) return false;
     }
     if (config::restart_requested()) return false; // (the desktop's Restart now: main starts the game again)
+    if (config::quit_requested()) return false; // (Game > Quit: as the window's close)
     input::update();
     return true;
 }

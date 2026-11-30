@@ -662,12 +662,12 @@ int PC_UiTutorialStep(int* button, int* row, int* page)
             return 2;
         }
         break;
-    case 77: // (Add: the member, then Yes)
+    case 77: // (Add: the member, then OK, the first of OK and Cancel: PartyInMenuT goes on unless it's Cancel)
         if (p == 2) {
             return 1;
         }
         if (p == 5) {
-            *row = 1;
+            *row = 0;
             return 2;
         }
         break;

@@ -315,6 +315,27 @@ void mouse_add(float yaw, float pitch, float zoom)
 
 // game/src/source/camera.cpp (through port/game/mouse_camera.cpp): the mouse's camera turn, tilt
 // and zoom since the last call.
+namespace {
+int g_mouse_resets; // (under g_mouse_mutex)
+} // namespace
+
+namespace ps2 {
+void mouse_reset_press()
+{
+    std::lock_guard<std::mutex> lock(g_mouse_mutex);
+    g_mouse_resets++;
+}
+} // namespace ps2
+
+// port/game/mouse_camera.cpp: the mouse camera's resets pressed since the last call.
+extern "C" int imoq_mouse_reset_take()
+{
+    std::lock_guard<std::mutex> lock(g_mouse_mutex);
+    int n = g_mouse_resets;
+    g_mouse_resets = 0;
+    return n;
+}
+
 extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom)
 {
     std::lock_guard<std::mutex> lock(g_mouse_mutex);

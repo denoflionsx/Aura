@@ -54,6 +54,7 @@
 #ifdef PC_PORT
 int PC_MouseCameraLesson(int zoom, int reset); // port/game/mouse_camera.cpp: the mouse camera counts in the tutorial's camera lesson
 void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode); // ... and turns the lesson's camera
+int PC_MouseCameraReset(int reset); // ... and the middle button's reset counts in its reset step
 #endif
 #include "source/effect.h"
 #include "source/skill.h"
@@ -3393,8 +3394,15 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ccMsg->Open(&m, sm->GetName(), 3, 11);
                 }
 
+#ifdef PC_PORT
+                PC_MouseCameraReset(1);
+#endif
                 for (;;) {
+#ifdef PC_PORT
+                    if ((PC_PadFixedPush(0) & (camCtrlType ? 2 : 4)) || PC_MouseCameraReset(0)) { // (the mouse camera's reset: issue #10)
+#else
                     if (PC_PadFixedPush(0) & (camCtrlType ? 2 : 4)) {
+#endif
                         cam.cpCtrl = 7;
                         if (!camTscb) {
                             camTscb = ccStartThread(ccThCameraExecute, 33, 0x800);

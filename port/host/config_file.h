@@ -29,5 +29,9 @@ std::string rebuild_marker();
 // with the same command line (port/main.cpp).
 void request_restart();
 bool restart_requested();
+// Quit was asked for (the overlay's Game > Quit, issue #12): the host quits as when the window
+// is closed.
+void request_quit();
+bool quit_requested();
 
 } // namespace host::config

@@ -559,6 +559,20 @@ ccMenuList* PC_MenuListOf(int t)
 {
     return t >= 0 && t < 89 ? &menuList[t] : 0;
 }
+// port/game/ui_state.cpp (menu.options for the tutorial's skill list, 81: request 46): Kite's skills on
+// skill page `page`, as SkillMenuT lists them (its cursor and scroll left alone); their count.
+int PC_MenuSkillPage(int page, short* ids)
+{
+    if (!ccMenu || !saveData) {
+        return 0;
+    }
+    ccMenu->SetSkillList(0, page, ids, 0);
+    int n = 0;
+    while (n < 20 && ids[n] >= 0) {
+        n++;
+    }
+    return n;
+}
 #endif
 
 inline void ccMenuCtrl::BackMenu()
