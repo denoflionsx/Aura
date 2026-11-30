@@ -56,6 +56,7 @@ int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
 ccChar* PC_SortRoot();                        // ui_state.cpp: the sorted target list, or null while out of date
 const char* PC_UiOcarinaRefusal(); // ui_state.cpp
 int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
+bool PC_UiWholeRow(int t, int i, int* page, int* row); // ui_state.cpp: a row of a list of several pages shown as one
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
 int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story); // menu.cpp
 
@@ -939,6 +940,11 @@ void PC_UiActions()
             // menu.choose / menu.back: the field menu's cursor and the pad's OK or Cancel, so the
             // menu goes on as the player's press makes it (its own checks, its next screen).
             int row = a.kind == IMOQ_ACT_CHOOSE && t >= 0 && t < 88 ? PC_UiOptionRow(t, a.id) : -1;
+            int page = -1;
+            if (a.kind == IMOQ_ACT_CHOOSE && PC_UiWholeRow(t, a.id, &page, &row)) {
+                // A list of several pages shown as one (Kite's skill lists, the chat lesson: requests
+                // 46, 48, 49): the row's page turned to first, as L1/R1 would, then the row.
+            }
             if (!saveData || !ccMenu || t < 0 || t >= 88) {
                 fail(&a, "menu not open");
             }
@@ -947,7 +953,13 @@ void PC_UiActions()
             }
             else {
                 if (a.kind == IMOQ_ACT_CHOOSE) {
-                    PC_MenuListOf(t)->select = (short)row;
+                    ccMenuList* ml = PC_MenuListOf(t);
+                    if (page >= 0 && ml->page != page) {
+                        ml->page = (short)page;
+                        ml->dy = 0;
+                        ccMenu->kanjiAlpha = -24;
+                    }
+                    ml->select = (short)row;
                 }
                 PC_PadPress(a.kind == IMOQ_ACT_CHOOSE ? saveData->assignPADok : saveData->assignPADcancel);
                 a.ok = 1;

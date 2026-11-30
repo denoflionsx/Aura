@@ -951,11 +951,16 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
                 set_str(L, "button", kButtons[s->tutorial_button >= 0 && s->tutorial_button < 4 ? s->tutorial_button : 3]);
             }
             if (s->tutorial_step == 2) {
-                set_int(L, "row", s->tutorial_row + 1);
+                // (Kite's skill list, all pages as one in menu.options: the row in it, request 48)
+                bool whole = (s->menu_type == 81 || s->menu_type == 83) && s->opt_want >= 0 && s->opt_want < s->opt_count;
+                set_int(L, "row", (whole ? s->opt_want : s->tutorial_row) + 1);
                 if (s->tutorial_page >= 0) {
                     set_int(L, "page", s->tutorial_page + 1);
                 }
-                if (s->opt_count > s->tutorial_row && (s->tutorial_page < 0 || (s->menu_type == 81 && s->tutorial_page == s->opt_page))) { // (a paged list: on its page)
+                if (whole) {
+                    set_str(L, "label", s->opt_label[s->opt_want]);
+                }
+                else if (s->opt_count > s->tutorial_row && s->tutorial_page < 0) {
                     set_str(L, "label", s->opt_label[s->tutorial_row]);
                 }
             }

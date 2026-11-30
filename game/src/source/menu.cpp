@@ -559,17 +559,25 @@ ccMenuList* PC_MenuListOf(int t)
 {
     return t >= 0 && t < 89 ? &menuList[t] : 0;
 }
-// port/game/ui_state.cpp (menu.options for the tutorial's skill list, 81: request 46): Kite's skills on
-// skill page `page`, as SkillMenuT lists them (its cursor and scroll left alone); their count.
-int PC_MenuSkillPage(int page, short* ids)
+// port/game/ui_state.cpp, ui_actions.cpp (menu.options and menu.choose for Kite's skill lists: the
+// Personal menu's Skills, 4, and the tutorial's, 81; requests 46, 48): his skills on all five pages
+// (by type: attack, magic, recovery, strengthen, weaken), in the game's order, each with its page
+// and its row on it (their cursor and scroll left alone); their count.
+int PC_MenuSkillRows(short* ids, signed char* pages, signed char* rows, int max)
 {
     if (!ccMenu || !saveData) {
         return 0;
     }
-    ccMenu->SetSkillList(0, page, ids, 0);
     int n = 0;
-    while (n < 20 && ids[n] >= 0) {
-        n++;
+    for (int page = 0; page < 5; page++) {
+        short sl[20];
+        ccMenu->SetSkillList(0, page, sl, 0);
+        for (int i = 0; i < 20 && sl[i] >= 0 && n < max; i++) {
+            ids[n] = sl[i];
+            pages[n] = (signed char)page;
+            rows[n] = (signed char)i;
+            n++;
+        }
     }
     return n;
 }

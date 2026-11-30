@@ -7,6 +7,7 @@
 // returning true), once per click, and not in layout mode. So a mod can make a skill bar or a
 // clickable frame, but can't play by itself.
 #include "host/ui_mods_internal.h"
+#include "host/input.h"
 
 #include "include/pc_input.h"
 #include "ps2/ui_state_host.h"
@@ -232,6 +233,58 @@ int l_button_of(lua_State* L)
     return 1;
 }
 
+// input.bindings(name) --> { keys, mouse, wheel, pad }: what the controls put on a pad button (or on a
+// game action's button), as they are now (the Controller window's changes too; request 50). Each a
+// list of names: keys as SDL names them ("F", "Return"), mouse buttons ("left", "middle", "right",
+// "x1", "x2"), wheel directions ("up", "down"), gamepad inputs ("a", "leftshoulder", "righttrigger").
+// nil for an action while there's no scene (its button isn't known).
+int l_bindings(lua_State* L)
+{
+    unsigned bits = bits_of(L, 1);
+    const char* control = nullptr;
+    for (const Button& b : kButtons) {
+        if (b.bits == bits) {
+            control = b.name; // (the pad's button names are the controls' names in imoq_input.ini)
+        }
+    }
+    host::input::ControlBindings cb;
+    if (!control || !host::input::bindings_of(control, &cb)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 4);
+    const std::pair<const char*, const std::vector<std::string>*> lists[] = { { "keys", &cb.keys }, { "mouse", &cb.mouse }, { "wheel", &cb.wheel }, { "pad", &cb.pad } };
+    for (const auto& [field, list] : lists) {
+        lua_createtable(L, static_cast<int>(list->size()), 0);
+        for (size_t i = 0; i < list->size(); i++) {
+            lua_pushstring(L, (*list)[i].c_str());
+            lua_rawseti(L, -2, static_cast<int>(i + 1));
+        }
+        lua_setfield(L, -2, field);
+    }
+    return 1;
+}
+
+// input.last_device() --> "keyboard", "mouse", "pad" or nil (nothing used yet), and the chosen
+// gamepad's family ("xbox", "playstation", "nintendo", "other"; nil without one).
+int l_last_device(lua_State* L)
+{
+    std::string d = host::input::last_device(), t = host::input::pad_type();
+    if (d.empty()) {
+        lua_pushnil(L);
+    }
+    else {
+        lua_pushstring(L, d.c_str());
+    }
+    if (t.empty()) {
+        lua_pushnil(L);
+    }
+    else {
+        lua_pushstring(L, t.c_str());
+    }
+    return 2;
+}
+
 int l_buttons(lua_State* L)
 {
     lua_createtable(L, static_cast<int>(std::size(kButtons)), 0);
@@ -258,6 +311,7 @@ int l_actions(lua_State* L)
 void open_input(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "press", l_press }, { "allowed", l_allowed }, { "button", l_button_of }, { "buttons", l_buttons },
+        { "bindings", l_bindings }, { "last_device", l_last_device },
         { "actions", l_actions },
         { "target", l_target },
         { "hover_target", l_hover_target },

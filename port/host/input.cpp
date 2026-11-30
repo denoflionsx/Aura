@@ -620,8 +620,29 @@ void captured(const Source& s)
 
 } // namespace
 
+const char* g_last_device = ""; // (last_device: the kind of input used last)
+
 void event(const SDL_Event& e)
 {
+    switch (e.type) {
+    case SDL_EVENT_KEY_DOWN:
+        g_last_device = "keyboard";
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_WHEEL:
+        g_last_device = "mouse";
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        g_last_device = "pad";
+        break;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (e.gaxis.value > 16000 || e.gaxis.value < -16000) {
+            g_last_device = "pad";
+        }
+        break;
+    default:
+        break;
+    }
     switch (e.type) {
     case SDL_EVENT_GAMEPAD_ADDED: {
         for (SDL_Gamepad* p : g_pads) {
@@ -766,6 +787,77 @@ bool capturing()
     }
 #endif
     return g_capture >= 0;
+}
+
+bool bindings_of(const char* control, ControlBindings* out)
+{
+    *out = ControlBindings();
+    for (int c = 0; c < C_COUNT; c++) {
+        if (std::strcmp(kControls[c].key, control) != 0) {
+            continue;
+        }
+        for (const Source& src : g_bind.src[c]) {
+            switch (src.kind) {
+            case Source::KEY: {
+                const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(src.index));
+                if (n && *n) {
+                    out->keys.push_back(n);
+                }
+                break;
+            }
+            case Source::MOUSE:
+                out->mouse.push_back(mouse_name(src.index));
+                break;
+            case Source::WHEEL:
+                out->wheel.push_back(src.sign > 0 ? "up" : "down");
+                break;
+            case Source::PAD_BUTTON:
+                if (const char* n = SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(src.index))) {
+                    out->pad.push_back(n);
+                }
+                break;
+            case Source::PAD_AXIS:
+                if (const char* n = SDL_GetGamepadStringForAxis(static_cast<SDL_GamepadAxis>(src.index))) {
+                    bool trigger = src.index == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || src.index == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                    out->pad.push_back(std::string(n) + (trigger ? "" : src.sign < 0 ? "-" : "+"));
+                }
+                break;
+            default:
+                break;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+std::string last_device()
+{
+    return g_last_device;
+}
+
+std::string pad_type()
+{
+    SDL_Gamepad* p = chosen_pad();
+    if (!p) {
+        return "";
+    }
+    switch (SDL_GetGamepadType(p)) {
+    case SDL_GAMEPAD_TYPE_XBOX360:
+    case SDL_GAMEPAD_TYPE_XBOXONE:
+        return "xbox";
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+        return "playstation";
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return "nintendo";
+    default:
+        return "other";
+    }
 }
 
 std::string key_use(int scancode)

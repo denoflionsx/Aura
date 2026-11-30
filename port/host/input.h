@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include <string>
+#include <vector>
 
 namespace host::input {
 
@@ -28,5 +29,19 @@ bool capturing();
 
 // The control a key is bound to (its label, "Cross"), or "" when none (UI mods' hotkeys).
 std::string key_use(int scancode);
+
+// What the controls put on a pad control ("cross", "l2", "up", ... as imoq_input.ini names them), as
+// they are now: keys (as SDL names them), mouse buttons ("left", "middle", "right", "x1", "x2"), wheel
+// directions ("up", "down") and gamepad inputs ("a", "lefttrigger", ...). False for an unknown
+// control (UI mods' input.bindings, request 50).
+struct ControlBindings {
+    std::vector<std::string> keys, mouse, wheel, pad;
+};
+bool bindings_of(const char* control, ControlBindings* out);
+
+// The kind of input the player used last ("keyboard", "mouse", "pad"; "" before any), and the
+// chosen gamepad's family ("xbox", "playstation", "nintendo", "other"; "" without one).
+std::string last_device();
+std::string pad_type();
 
 } // namespace host::input

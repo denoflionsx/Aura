@@ -943,12 +943,18 @@ int l_options(lua_State* L)
     lua_pushstring(L, s.opt_title);
     lua_setfield(L, -2, "title");
     lua_createtable(L, s.opt_count, 0);
-    for (int i = 0; i < s.opt_count && i < 16; i++) {
-        lua_createtable(L, 0, 2);
+    for (int i = 0; i < s.opt_count && i < 24; i++) {
+        lua_createtable(L, 0, 4);
         lua_pushstring(L, s.opt_label[i]);
         lua_setfield(L, -2, "label");
         lua_pushboolean(L, !(s.opt_disabled >> i & 1u));
         lua_setfield(L, -2, "enabled");
+        if (s.opt_row_page[i] >= 0 && s.opt_row_page[i] < 5) { // (a list of several pages shown as one: each row's page and its heading, requests 48, 49)
+            lua_pushinteger(L, s.opt_row_page[i] + 1);
+            lua_setfield(L, -2, "page");
+            lua_pushstring(L, s.opt_tabs[s.opt_row_page[i]]);
+            lua_setfield(L, -2, "type");
+        }
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "items");

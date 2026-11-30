@@ -321,6 +321,22 @@ function O.over(x, y, fn)
 end
 
 -- A header strip: a title in the accent colour over a thin line.
+-- What to press for a pad button or game action, the way the player plays now (input.last_device):
+-- the key (or mouse button) the controls put on it for keyboard and mouse, else the pad's button
+-- (input.bindings, input.button). nil when it isn't known.
+local PAD_NAMES = { cross = "Cross", circle = "Circle", square = "Square", triangle = "Triangle", l1 = "L1", r1 = "R1", l2 = "L2", r2 = "R2",
+  l3 = "L3", r3 = "R3", start = "Start", select = "Select", up = "Up", down = "Down", left = "Left", right = "Right" }
+function O.press_name(name)
+  local b = input.bindings(name)
+  local dev = input.last_device()
+  if b and dev ~= "pad" then
+    if b.keys[1] then return b.keys[1] end
+    if b.mouse[1] then return "Mouse " .. b.mouse[1] end
+  end
+  local pad = input.button(name) or name
+  return PAD_NAMES[pad] or pad
+end
+
 function O.header(text)
   local dl = ui.draw_list()
   local x, y = ui.cursor_screen_pos()

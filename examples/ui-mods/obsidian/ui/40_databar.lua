@@ -30,7 +30,7 @@ local function micro()
   local s = O.s
   local h = 18 * s
   local function key(action)
-    local b = input.button(action)
+    local b = O.press_name(action)
     return b and (" (" .. b .. ")") or ""
   end
   local function hk(id) -- (Obsidian's own hotkeys: input.bind in 90_config.lua)

@@ -318,8 +318,13 @@ typedef struct imoq_ui_state {
     /* A tabbed list (the party chat's: Skill Usage, Strategy, Members): its tab, how many, their
        names; the row the game marks as in force now (the Strategy in use), -1 none. */
     short opt_page, opt_pages, opt_current;
-    char opt_tabs[4][24];
-    char opt_label[16][40];
+    char opt_tabs[5][24]; /* (a whole list's: each page's heading, opt_row_page's) */
+    char opt_label[24][40];
+    /* A list of several pages shown as one (Kite's skill lists, 4 and 81: requests 46, 48): each row's
+       page (opt_row_page, -1 when the list isn't one) and the row the tutorial wants in it (opt_want,
+       -1 none). */
+    signed char opt_row_page[24];
+    short opt_want;
     /* Kite's key items, as the Key Items page lists them (menu.cpp ImportantItemMenu: its pages in
        order): the item (category 15), its page, how many, whether the page would let him use it now. */
     short key_item_count;

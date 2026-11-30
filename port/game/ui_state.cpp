@@ -514,7 +514,7 @@ void PC_UiCritical(ccChar* t)
 }
 
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
-int PC_MenuSkillPage(int page, short* ids); // ... Kite's skills on a skill page (the tutorial's list, 81)
+int PC_MenuSkillRows(short* ids, signed char* pages, signed char* rows, int max); // ... Kite's skills, all pages (4, 81)
 
 // message.cpp: the message window drawn this frame (game.dialog) and its words (request 37).
 namespace {
@@ -835,17 +835,19 @@ void list_row(const char* text, int row, char* out, int size)
 // The party chat's menu (menu.cpp ChatMenu, type 3): a tabbed list (disp 9) whose rows its own
 // display draws (ChatMenuDisp): in a town Strategy and Members, elsewhere Skill Usage, Strategy and
 // Members. Its rows, tabs and the strategy in use, as that draws them.
-bool chat_rows(char (*rows)[40], int* n, int* page, int* pages, char (*tabs)[24], int* current)
+// (t: the chat menu, 3, or the tutorial's chat lesson, 83, request 49, laid out as the field's; at:
+// a page to read other than the one shown, -1 none)
+bool chat_rows(char (*rows)[40], int* n, int* page, int* pages, char (*tabs)[24], int* current, int t = 3, int at = -1)
 {
-    if (!ccMenu || ccMenu->menu != 3 || ccMenu->CheckMenuType() != 3) {
+    if (!ccMenu || ccMenu->menu != t || ccMenu->CheckMenuType() != t) {
         return false;
     }
-    ccMenuList* ml = PC_MenuListOf(3);
+    ccMenuList* ml = PC_MenuListOf(t);
     int town = ccMenu->exceptionDisp == 1, field = ccMenu->exceptionDisp == 2;
     if (ml->disp != 9 || !(town || field)) {
         return false;
     }
-    *page = ml->page;
+    *page = at >= 0 ? at : ml->page;
     *pages = ml->pageNum;
     for (int p = 0; p < *pages && p < 4; p++) {
         copy_name(tabs[p], ccKanjiStrSeparate(chatMenuTag, town ? p + 1 : p));
@@ -881,6 +883,71 @@ bool chat_rows(char (*rows)[40], int* n, int* page, int* pages, char (*tabs)[24]
     return *n > 0;
 }
 
+// A list of several pages shown as one (requests 46, 48, 49): Kite's skill lists (the Personal menu's
+// Skills, 4; the tutorial's, 81: by skill type) and the tutorial's chat lesson (83: its orders,
+// tactics and members): every page's rows, each with its page and its row there, the pages'
+// headings, the rows the game greys and the one the tutorial wants (-1 none); the count, or -1 when
+// t isn't one of them now.
+int whole_list(int t, char (*labels)[40], signed char* pages, signed char* rows, char (*types)[24], unsigned* disabled, int* want, int max)
+{
+    *disabled = 0;
+    *want = -1;
+    if (!ccMenu || ccMenu->menu != t) {
+        return -1;
+    }
+    int n = 0;
+    if (t == 4 || t == 81) {
+        static const char* const kTypes[5] = { "Attack", "Magic", "Recovery", "Strengthen", "Weaken" };
+        short ids[24];
+        signed char pg[24], rw[24];
+        int count = PC_MenuSkillRows(ids, pg, rw, max < 24 ? max : 24);
+        for (int i = 0; i < 5; i++) {
+            copy_name(types[i], kTypes[i]);
+        }
+        for (; n < count; n++) {
+            copy_name(labels[n], skillTbl[ids[n]].name);
+            pages[n] = pg[n];
+            rows[n] = rw[n];
+            if (t == 81) { // (SkillMenuT takes only page 3's first)
+                if (pg[n] == 2 && rw[n] == 0) {
+                    *want = n;
+                }
+                else {
+                    *disabled |= 1u << n;
+                }
+            }
+        }
+        return n;
+    }
+    if (t == 83) {
+        // ChatMenuT's list (step 20): the field chat's pages; it greys all but page 1's second order.
+        char pr[16][40], tabs[4][24];
+        int pn, page, pages_n, current;
+        if (!chat_rows(pr, &pn, &page, &pages_n, tabs, &current, 83)) {
+            return -1;
+        }
+        for (int p = 0; p < pages_n && p < 4; p++) {
+            memcpy(types[p], tabs[p], sizeof types[p]);
+            if (!chat_rows(pr, &pn, &page, &pages_n, tabs, &current, 83, p)) {
+                continue;
+            }
+            for (int i = 0; i < pn && n < max; i++, n++) {
+                memcpy(labels[n], pr[i], sizeof labels[n]);
+                pages[n] = (signed char)p;
+                rows[n] = (signed char)i;
+                if (p == 0 && i == 1) {
+                    *want = n;
+                }
+                else {
+                    *disabled |= 1u << n;
+                }
+            }
+        }
+        return n;
+    }
+    return -1;
+}
+
 bool options_shape(int t, int* n, int* first, unsigned* disabled)
 {
     if (t == 3 && ccMenu && PC_MenuListOf(3)->disp == 9) { // (the party chat's tabbed list)
@@ -911,26 +978,31 @@ void fill_options(imoq_ui_state* s, int t)
     int n, first;
     unsigned disabled;
     s->opt_count = 0;
-    if (t == 81 && ccMenu && ccMenu->menu == 81) {
-        // The tutorial's skill list (SkillMenuT, request 46): the page shown's skills, drawn by its
-        // own code, not a list text; all but the one the lesson takes (page 3's first) greyed.
-        ccMenuList* ml = PC_MenuListOf(81);
-        short ids[20];
-        int count = PC_MenuSkillPage(ml->page, ids);
-        for (int i = 0; i < count && i < 16; i++) {
-            char nm[64];
-            copy_name(nm, skillTbl[ids[i]].name);
-            strncpy(s->opt_label[i], nm, sizeof s->opt_label[i] - 1);
-            s->opt_label[i][sizeof s->opt_label[i] - 1] = 0;
+    s->opt_want = -1;
+    memset(s->opt_row_page, -1, sizeof s->opt_row_page);
+    {
+        signed char rows[24];
+        unsigned dis;
+        int want;
+        int count = whole_list(t, s->opt_label, s->opt_row_page, rows, s->opt_tabs, &dis, &want, 24);
+        if (count >= 0) {
+            ccMenuList* ml = PC_MenuListOf(t);
+            s->opt_selected = -1;
+            for (int i = 0; i < count; i++) {
+                if (s->opt_row_page[i] == ml->page && rows[i] == ml->select) {
+                    s->opt_selected = (short)i;
+                }
+            }
+            s->opt_count = (short)count;
+            s->opt_disabled = dis;
+            s->opt_want = (short)want;
+            s->opt_pages = 0;
+            s->opt_page = ml->page;
+            s->opt_current = -1;
+            copy_name(s->opt_title, t == 83 ? "CHAT" : "Skills");
+            return;
         }
-        s->opt_count = (short)(count < 16 ? count : 16);
-        s->opt_selected = (short)ml->select;
-        s->opt_disabled = ml->page == 2 ? ~1u : ~0u;
-        s->opt_pages = 0;
-        s->opt_page = ml->page; // (for game.tutorial.label: menu.options shows the page it's on)
-        s->opt_current = -1;
-        copy_name(s->opt_title, "Skills");
-        return;
+        memset(s->opt_row_page, -1, sizeof s->opt_row_page);
     }
     if (!options_shape(t, &n, &first, &disabled)) {
         return;
@@ -967,6 +1039,23 @@ void fill_options(imoq_ui_state* s, int t)
 }
 
 } // namespace
+
+// menu.choose on a whole list (whole_list): row i's page and its row there; false when t isn't one or
+// there's no row i.
+bool PC_UiWholeRow(int t, int i, int* page, int* row)
+{
+    char labels[24][40], types[5][24];
+    signed char pages[24], rows[24];
+    unsigned dis;
+    int want;
+    int n = whole_list(t, labels, pages, rows, types, &dis, &want, 24);
+    if (n < 0 || i < 0 || i >= n) {
+        return false;
+    }
+    *page = pages[i];
+    *row = rows[i];
+    return true;
+}
 
 // The row the mod picks (menu.choose) as a menu row index (menu.cpp's select), or -1 when it can't be.
 int PC_UiOptionRow(int t, int i)
@@ -1107,6 +1196,8 @@ void game_ui_state(imoq_ui_state* s)
         }
     }
     s->opt_count = 0;
+    s->opt_want = -1;
+    memset(s->opt_row_page, -1, sizeof s->opt_row_page);
     if (ccMenu && s->menu_type >= 0) {
         fill_options(s, s->menu_type);
     }

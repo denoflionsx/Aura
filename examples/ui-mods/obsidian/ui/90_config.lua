@@ -173,13 +173,21 @@ function O.settings_ui()
       ui.tree_pop()
     end
     if ui.tree_node("Keys") then
-      if ui.begin_table("keys", 2, { row_bg = true, sizing_fixed = true }) then
+      local dev, pad = input.last_device()
+      ui.text_disabled("Playing with: " .. (dev or "-") .. (pad and (" (" .. pad .. " pad)") or ""))
+      if ui.begin_table("keys", 3, { row_bg = true, sizing_fixed = true }) then
         for _, a in ipairs(input.actions()) do
           ui.table_next_row()
           ui.table_next_column()
           ui.text(a)
           ui.table_next_column()
           ui.text_colored(settings.accent, input.button(a) or "-")
+          ui.table_next_column()
+          local b = input.bindings(a) -- (the keys and mouse buttons the controls put on that button)
+          local on = {}
+          for _, k in ipairs(b and b.keys or {}) do on[#on + 1] = k end
+          for _, m in ipairs(b and b.mouse or {}) do on[#on + 1] = "Mouse " .. m end
+          ui.text_disabled(#on > 0 and table.concat(on, ", ") or "-")
         end
         ui.end_table()
       end

@@ -2,12 +2,12 @@
 -- saying what Orca wants done now (press a button, choose a row) with a button that does it
 -- (menu.act "tutorial"); Orca's words come in Obsidian's dialog box (game.dialog).
 -- With "replace_tutorial" on, the panel stands in for the game's tutorial menu (menu.replace
--- "tutorial"): its lists are the panel's rows (menu.options, the wanted one marked; the skills
--- lesson's the page shown), and the pad still works: a step that waits for OK or Action takes that
+-- "tutorial"): its lists are the panel's rows (menu.options, the wanted one marked and clickable,
+-- menu.choose; the skills lesson's whole list under its types), and the pad still works: a step that waits for OK or Action takes that
 -- button's press, and OK does a step that waits for a row. (The panel takes no focus, so the
 -- press doesn't also hit "Do it".)
 -- API: game.tutorial (step, button, row, page, label), menu.act("tutorial"), menu.replace/release,
--- menu.options, input.button.
+-- menu.options (page, type), menu.choose, input.bindings and input.last_device (O.press_name).
 
 local BUTTONS = { personal = "the Personal menu's button", chat = "the chat button", action = "the action button", ok = "OK" }
 local replacing = false
@@ -20,19 +20,32 @@ local function tutorial_window(t, replaced)
     local s = O.s
     O.header("Tutorial")
     if t.step == "press" then
-      local b = input.button(t.button)
+      local b = O.press_name(t.button)
       ui.text("Press " .. (BUTTONS[t.button] or t.button) .. (b and (" (" .. b .. ")") or ""))
     elseif t.step == "choose" then
       ui.text("Choose " .. (t.label and ('"' .. t.label .. '"') or ("row " .. t.row)) .. (t.page and (" on page " .. t.page) or ""))
-      if replaced and t.page and not t.label then ui.text_disabled("(turn to page " .. t.page .. ")") end
     else
       ui.text_disabled("Listen to Orca...")
     end
     -- The game's list, while its menu is hidden: the row Orca wants marked.
+    -- A skill list comes whole (all its pages, each row's type): grouped under the types, and a row
+    -- can be clicked (menu.choose turns to its page first).
     local opts = replaced and t.step == "choose" and menu.options()
     if opts and opts.items then
+      local group
       for i, o in ipairs(opts.items) do
-        if i == t.row and (not t.page or t.label) then ui.text_colored(settings.accent, "> " .. o.label) else ui.text_disabled("  " .. o.label) end
+        if o.type and o.type ~= group then
+          group = o.type
+          ui.text_colored(O.C.dim, group)
+        end
+        if i == t.row then
+          if ui.selectable(">  " .. o.label .. "##row" .. i, true) then
+            local ok, why = menu.choose(i)
+            if not ok then O.toast("Tutorial: " .. why, O.C.bad) end
+          end
+        else
+          ui.text_disabled("   " .. o.label)
+        end
       end
     end
     if t.step ~= "wait" and O.button("##do", "Do it", 90 * s, 22 * s) then
@@ -43,7 +56,7 @@ local function tutorial_window(t, replaced)
       if t.step == "press" and (t.button == "ok" or t.button == "action") then
         ui.tooltip("Or press the button itself: it reaches the game with its menu replaced")
       elseif t.step == "choose" then
-        ui.tooltip("Or press OK (" .. (input.button("ok") or "?") .. "): it chooses the row Orca wants")
+        ui.tooltip("Or press OK (" .. (O.press_name("ok") or "?") .. "): it chooses the row Orca wants")
       end
     end
   end
