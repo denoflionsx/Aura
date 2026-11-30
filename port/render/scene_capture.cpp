@@ -69,6 +69,11 @@ ScissorRect g_map_scissor {};
 bool g_map_scissor_set = false, g_map_offscreen = false;
 bool g_map_drawing = false; // between the map layer's begin and end tags
 std::atomic<long long> g_map_wanted_ms { -1000000 };
+// UI mods' portraits: between the heads layers' tags (port/game/heads.cpp), each slot's view (its
+// camera: set on the game's thread), and when a mod last drew one.
+bool g_head_drawing = false;
+std::atomic<unsigned long long> g_head_views[4];
+std::atomic<long long> g_heads_wanted_ms { -1000000 };
 
 long long steady_ms()
 {
@@ -794,6 +799,9 @@ void compute_sprite_uv_bounds(bool enable, float tw, float th, float u0, float u
 
 void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyzf, bool draw_kick)
 {
+    if (g_head_drawing) {
+        draw_kick = false; // (a portrait's: only its meshes go to the heads picture, nothing to the screen)
+    }
     uint64_t attr = (g_gs.prmodecont & 1u) ? g_gs.prim : g_gs.prmode;
     int ctx = static_cast<int>((attr >> 9) & 1u);
 
@@ -956,6 +964,20 @@ inline ScissorRect to_scissor(const unsigned int sc[4])
 void set_vk_active(bool on) { g_vk_active.store(on, std::memory_order_release); }
 void want_map() { g_map_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
 bool map_wanted() { return steady_ms() - g_map_wanted_ms.load(std::memory_order_relaxed) < 1000; }
+void want_heads() { g_heads_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
+bool heads_wanted() { return steady_ms() - g_heads_wanted_ms.load(std::memory_order_relaxed) < 1000; }
+int8_t head_slot_of(uint64_t camera_id)
+{
+    if (!g_head_drawing) {
+        return -1;
+    }
+    for (int i = 0; i < 4; i++) {
+        if (g_head_views[i].load(std::memory_order_relaxed) == camera_id) {
+            return static_cast<int8_t>(i);
+        }
+    }
+    return -1;
+}
 bool vk_active() { return g_vk_active.load(std::memory_order_acquire); }
 
 FramePair acquire_frame_pair()
@@ -1253,6 +1275,14 @@ extern "C" {
 int PC_VkActive(void) { return render::vk_active() ? 1 : 0; }
 int PC_VkMapWanted(void) { return render::vk_active() && render::map_wanted() ? 1 : 0; }
 void PC_VkMapTag(void* begin) { render::g_map_drawing = begin != nullptr; }
+int PC_VkHeadsWanted(void) { return render::vk_active() && render::heads_wanted() ? 1 : 0; }
+void PC_VkHeadTag(void* begin) { render::g_head_drawing = begin != nullptr; }
+void PC_VkSetHeadView(int slot, const void* view)
+{
+    if (slot >= 0 && slot < 4) {
+        render::g_head_views[slot].store(reinterpret_cast<uintptr_t>(view), std::memory_order_relaxed);
+    }
+}
 void PC_VkSetMapLayer(unsigned long long scissor, int offscreen)
 {
     render::g_map_scissor_set = scissor != 0;
@@ -1307,6 +1337,7 @@ void PC_VkEndFrame(void)
     if (!render::g_in_frame || !render::g_build_frame) return;
     render::g_in_frame = false;
     render::g_build_frame->map_offscreen = render::g_map_offscreen;
+    render::g_head_drawing = false; // (a tag left open: never past the frame)
 
     auto now = std::chrono::steady_clock::now();
     std::shared_ptr<render::RenderFrame> finished(render::g_build_frame.release(), render::recycle_frame);
@@ -1344,6 +1375,8 @@ void PC_VkExecStaticMesh(void* raw)
     cmd.mat = render::fill_mesh_mat(in, in.isWaterRefract != 0);
     cmd.scissor = render::to_scissor(in.scissor);
     cmd.src_vertex = in.vertex; cmd.src_normal = in.normal; cmd.src_color = in.color; cmd.src_st = in.st;
+    cmd.head = render::head_slot_of(cmd.camera_id);
+    f.has_heads = f.has_heads || cmd.head >= 0;
 
     if (cmd.dynamic_verts) {
         cmd.dynamic_first_vert = static_cast<uint32_t>(f.dynamic_verts.size());
@@ -1380,6 +1413,8 @@ void PC_VkExecSkinnedMesh(void* raw)
     cmd.mat = render::fill_mesh_mat(in, false);
     cmd.scissor = render::to_scissor(in.scissor);
     cmd.src_cs_bone_data = in.csBoneData; cmd.src_cs_bone_size = in.csBoneSize;
+    cmd.head = render::head_slot_of(cmd.camera_id);
+    f.has_heads = f.has_heads || cmd.head >= 0;
 
     uint32_t idx = static_cast<uint32_t>(f.skinned_meshes.size());
     f.skinned_meshes.push_back(std::move(cmd));
@@ -1391,6 +1426,9 @@ void PC_VkExecShadowVolume(void* raw)
     ps2::HostAllocScope host_alloc;
     if (!render::g_in_frame || !render::g_build_frame || !raw) return;
     const auto& in = *static_cast<const PcVkShadowVolume*>(raw);
+    if (render::g_head_drawing) {
+        return; // (a portrait's shadow: none)
+    }
     auto& f = *render::g_build_frame;
     render::record_camera(f, in.cameraId, in.worldView, in.viewScreen);
 

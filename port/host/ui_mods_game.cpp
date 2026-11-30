@@ -312,21 +312,46 @@ void push_party_menu(lua_State* L, const imoq_ui_char& c)
 }
 
 // character.portrait: the face panel's picture for a party member (menu.cpp: menuFaceCcsList; the
-// panel draws its 96x96 corner of the 128x128 texture), or nothing.
-void push_portrait(lua_State* L, int face)
+// panel draws its 96x96 corner of the 128x128 texture), or nothing. While the party's heads are drawn
+// (port/game/heads.cpp, the Vulkan renderer: request 52), its head as its model shows it, in its own
+// colours: file "@head", the slot's part of the heads picture (u0..v1), rendered = true, and the
+// face panel's picture as portrait.face.
+void push_face(lua_State* L, int face)
 {
-    if (face < 0 || face > 18) {
-        return;
-    }
     char tex[16];
     std::snprintf(tex, sizeof tex, "TEX_xwin_f%02d", face);
-    lua_createtable(L, 0, 6);
     set_str(L, "file", "menu/XWIN_F00.CCS");
     set_str(L, "texture", tex);
     set_num(L, "u0", 0.0);
     set_num(L, "v0", 0.0);
     set_num(L, "u1", 0.75);
     set_num(L, "v1", 0.75);
+}
+
+void push_portrait(lua_State* L, int face, int head)
+{
+    if (face < 0 || face > 18) {
+        return;
+    }
+    lua_createtable(L, 0, 8);
+    if (head >= 0 && head < 4 && overlay::head_ready(head)) {
+        char slot[4];
+        std::snprintf(slot, sizeof slot, "%d", head);
+        set_str(L, "file", "@head");
+        set_str(L, "texture", slot);
+        set_num(L, "u0", head / 4.0);
+        set_num(L, "v0", 0.0);
+        set_num(L, "u1", (head + 1) / 4.0);
+        set_num(L, "v1", 1.0);
+        set_bool(L, "rendered", true);
+        lua_createtable(L, 0, 6);
+        push_face(L, face);
+        lua_setfield(L, -2, "face");
+    }
+    else {
+        push_face(L, face);
+        set_bool(L, "rendered", false);
+    }
     lua_setfield(L, -2, "portrait");
 }
 
@@ -372,7 +397,7 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     set_num(L, "speed_value", c.speed_value);
     set_bool(L, "targeted", c.targeted != 0);
     set_bool(L, "dead", c.cond[0] != 0);
-    push_portrait(L, c.face);
+    push_portrait(L, c.face, c.head);
     if (c.protect_break > 0) { // enemies in Protect Break: the game's count left (300 when it begins)
         set_int(L, "protect_break", c.protect_break);
     }
@@ -819,6 +844,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             for (int i = 0; i < IMOQ_UI_PARTY && t.face < 0; i++) { // (a party member targeted: their face)
                 if (s->party[i].present && s->party[i].id == t.id && s->party[i].type == t.type && !strcmp(s->party[i].name, t.name)) {
                     t.face = s->party[i].face;
+                    t.head = s->party[i].head;
                 }
             }
             push_char(L, t);

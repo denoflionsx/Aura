@@ -404,6 +404,12 @@ file and texture name, with its own palette, the right way up.
 Example: `ui.game_image("menu/XWIN_F00.CCS", "TEX_xwin_f00", 64, 64, nil, 0, 0, 0.68, 0.75)`
 draws Kite's menu portrait. Its face fills u 0–0.68, v 0–0.75 of the 128×128 texture.
 
+**Portraits from the models** (Vulkan renderer only): while a mod draws portraits (a face picture
+or `"@head"`), the game draws each party member's head from their 3D model into a picture of its
+own (four square slots side by side) each frame, and `character.portrait` hands that out (`file`
+`"@head"`, `texture` the slot, `u0..v1` its part). It shows the character as the world does,
+setup colours and other bodies included; the game's own face panels keep the game's pictures.
+
 **The minimap's picture** (Vulkan renderer only): the game's minimap as the game draws it this
 frame, alone (not the world behind it, nor the icons the game draws over it in another layer, such
 as a town's shop bubbles). It's a square picture of the map's rectangle on the screen. It keeps
@@ -513,7 +519,7 @@ snapshots while some UI mod draws.
 | `protect_break` | Enemies in Protect Break: the game's count left (300 when it begins, one a game update; bosses keep their own counts). nil when not in it. |
 | `drainable` | The target menu would offer Data Drain on it now: in Protect Break, in Data Drain's reach, a kind it takes, alive and in view (the game's own check). |
 | `acting` | The skill it's using now, `{ id, name, state, item }`, or nil. `state` is `"requested"`, then `"acting"` as Kite's or a party member's action starts (enemies may stay `"requested"` throughout); `item` is true for an item's effect. There's no progress or total: the game times skills by their animations. The normal attack isn't counted. |
-| `portrait` | Party members (and the target when it's one of them): the game's face panel picture, `{ file, texture, u0, v0, u1, v1 }`, ready for `ui.game_image(p.file, p.texture, w, h, nil, p.u0, p.v0, p.u1, p.v1)` or a draw list's `:game_image`. It follows what the panel shows (another body's face, online players' faces). nil for enemies and NPCs. |
+| `portrait` | Party members (and the target when it's one of them): `{ file, texture, u0, v0, u1, v1, rendered [, face] }`, ready for `ui.game_image(p.file, p.texture, w, h, nil, p.u0, p.v0, p.u1, p.v1)` or a draw list's `:game_image`. With the Vulkan renderer it's the character's head drawn from its 3D model as it stands now, in its own colours (a character made in the setup, an online player's): `rendered` true, `file` `"@head"`, square, on a clear background; `face` is then the game's face panel picture. Otherwise (another renderer, a scene with no model, the first moments) it's that face picture, `rendered` false; it follows what the panel shows (another body's face, online players' faces). nil for enemies and NPCs. |
 
 **Conditions:** `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`,
 `regen_hp`, `regen_sp`, `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`.

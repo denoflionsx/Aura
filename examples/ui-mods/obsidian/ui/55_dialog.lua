@@ -26,7 +26,7 @@ end
 
 local function portrait_of(d)
   local c = d.speaker_key and O.find(d.speaker_key)
-  return c and c.portrait
+  return O.portrait(c)
 end
 
 local function dialog_window(d)

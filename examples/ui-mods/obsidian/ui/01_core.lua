@@ -15,7 +15,7 @@ settings.default{
   player = true, target = true, party = true, enemies = true,
   minimap = true, hotbar = true, databar = true, combat_text = true, nameplates = true,
   meter = true, toasts = true, zone_text = true, chat = true,
-  replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, merchant = true, gate = true,
+  replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, model_portraits = true, merchant = true, gate = true,
   dialog = true, dialog_scenes = true, storage = true, save_window = true, box_window = true, bubbles = true, trade_window = true, orders = true, tutorial = true, grunty = true, register = true,
   -- parts' own options
   map_zoom = 1.6, map_size = 200, map_square = true,
@@ -335,6 +335,15 @@ function O.press_name(name)
   end
   local pad = input.button(name) or name
   return PAD_NAMES[pad] or pad
+end
+
+-- A character's portrait to draw (character.portrait): its head from its 3D model, in its own
+-- colours, while the game draws it (portrait.rendered; the Vulkan renderer), else the game's face
+-- picture; with "model_portraits" off, always the face (portrait.face). nil without one.
+function O.portrait(c)
+  local p = c and c.portrait
+  if p and p.rendered and not settings.model_portraits then return p.face end
+  return p
 end
 
 function O.header(text)

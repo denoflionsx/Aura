@@ -1,6 +1,6 @@
 -- Unit frames: Kite (portrait, HP, SP, conditions, infection, EXP), his target (Protect Break,
 -- what it's casting, a glow when it can be drained), the party, and the enemies near him.
--- API: game.player/target/party/enemies, character.portrait (:game_image), conditions and
+-- API: game.player/target/party/enemies, character.portrait (:game_image; the 3D model's head when rendered), conditions and
 -- conditions_total, protect_break, drainable, acting, infection; hud.hide; ui.layout_scale;
 -- the background draw list; input.target and input.hover_target (online); drop targets
 -- (menu.act use_item on a member).
@@ -100,11 +100,11 @@ local function unit(c, w, opts)
   local dl = ui.draw_list()
   local x, y = ui.cursor_screen_pos()
   local H = (opts.height or 46) * s
-  local face = (opts.portrait and c.portrait) and H or 0
+  local face = (opts.portrait and O.portrait(c)) and H or 0
   local x0 = x + face
   O.panel(dl, x, y, x + w, y + H)
   if face > 0 then
-    local p = c.portrait
+    local p = O.portrait(c)
     dl:rect_filled(x + 2, y + 2, x + face - 1, y + H - 2, O.C.bg_dark)
     dl:game_image(p.file, p.texture, x + 2, y + 2, x + face - 1, y + H - 2, c.dead and 0xff606060 or nil, p.u0, p.v0, p.u1, p.v1)
     dl:rect(x + 1, y + 1, x + face, y + H - 1, O.C.border)

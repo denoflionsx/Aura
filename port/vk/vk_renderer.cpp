@@ -232,6 +232,7 @@ void Renderer::shutdown()
     destroy_scene_targets();
     destroy_target(rgba_up_rt_);
     destroy_target(map_color_1x_);
+    destroy_target(heads_color_1x_);
 
     auto kill_fb = [&](VkFramebuffer& f) { if (f) { vkDestroyFramebuffer(dev, f, nullptr); f = VK_NULL_HANDLE; } };
     auto kill_pipe = [&](VkPipeline& p) { if (p) { vkDestroyPipeline(dev, p, nullptr); p = VK_NULL_HANDLE; } };
@@ -400,8 +401,8 @@ void Renderer::destroy_scene_targets()
     for (auto& [k, p] : ui_pipelines_) if (p) vkDestroyPipeline(dev, p, nullptr);
     ui_pipelines_.clear();
     for (VkPipeline* p : { &pipe_shadow_vol_, &pipe_shadow_comp_, &pipe_msaa_restore_ }) if (*p) { vkDestroyPipeline(dev, *p, nullptr); *p = VK_NULL_HANDLE; }
-    for (VkFramebuffer* f : { &fb_scene_, &fb_scene_1x_, &fb_dof_coc_, &fb_dof_bokeh_, &fb_map_ }) if (*f) { vkDestroyFramebuffer(dev, *f, nullptr); *f = VK_NULL_HANDLE; }
-    for (RenderTarget* t : { &map_color_msaa_, &map_depth_, &map_depth_1x_ }) destroy_target(*t);
+    for (VkFramebuffer* f : { &fb_scene_, &fb_scene_1x_, &fb_dof_coc_, &fb_dof_bokeh_, &fb_map_, &fb_heads_ }) if (*f) { vkDestroyFramebuffer(dev, *f, nullptr); *f = VK_NULL_HANDLE; }
+    for (RenderTarget* t : { &map_color_msaa_, &map_depth_, &map_depth_1x_, &heads_color_msaa_, &heads_depth_, &heads_depth_1x_ }) destroy_target(*t);
     if (scene_depth_only_view_) { vkDestroyImageView(dev, scene_depth_only_view_, nullptr); scene_depth_only_view_ = VK_NULL_HANDLE; }
     for (RenderTarget* t : { &scene_color_msaa_, &scene_color_1x_, &scene_color_copy_, &prev_scene_color_, &tick_scene_color_, &scene_depth_, &scene_depth_1x_, &dof_coc_rt_, &dof_bokeh_rt_ }) {
         if (t->view) erase_tex_sets(t->view);
@@ -507,6 +508,27 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
                 transition_color(c, map_color_1x_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
                 vkCmdClearColorImage(c, map_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &rng);
                 transition_color(c, map_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            });
+        }
+    }
+
+    // The portraits' targets (the party's heads): as the map's, kHeadSlots squares side by side.
+    {
+        constexpr uint32_t hw = kHeadSize * kHeadSlots, hh = kHeadSize;
+        bool first = !heads_color_1x_.image;
+        if (first && !create_target(heads_color_1x_, hw, hh, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+        if (!create_target(heads_depth_, hw, hh, ds_fmt, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) return false;
+        if (msaa && (!create_target(heads_color_msaa_, hw, hh, VK_FORMAT_R8G8B8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
+            || !create_target(heads_depth_1x_, hw, hh, ds_fmt, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) return false;
+        VkImageView head_views[4] = { msaa ? heads_color_msaa_.view : heads_color_1x_.view, heads_depth_.view, heads_color_1x_.view, heads_depth_1x_.view };
+        if (!create_fb(rp_scene_clear_, head_views, msaa ? 4u : 2u, hw, hh, fb_heads_)) return false;
+        if (first) {
+            ctx_.submit_immediate([&](VkCommandBuffer c) {
+                VkClearColorValue none {{ 0, 0, 0, 0 }};
+                VkImageSubresourceRange rng { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+                transition_color(c, heads_color_1x_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                vkCmdClearColorImage(c, heads_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &rng);
+                transition_color(c, heads_color_1x_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             });
         }
     }
@@ -1187,8 +1209,24 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     };
 
     bool in_scene_rp = false, msaa_needs_restore = false;
+    // The portraits' pass (below): the party's heads into their own picture. Meanwhile the scene's
+    // render pass stays shut, and scissors map the heads layer's rectangle over the picture.
+    bool heads_pass = false;
+    render::ScissorRect head_frame {}; // (the draw's slot's frame on the screen, and its slot)
+    int head_slot = 0;
+    auto head_pic_scissor = [&](const render::ScissorRect& r) -> VkRect2D {
+        const render::ScissorRect& m = head_frame;
+        const float t = static_cast<float>(kHeadSize);
+        float kx = t / std::max(1, m.x1 - m.x0), ky = t / std::max(1, m.y1 - m.y0);
+        int x0 = std::clamp(static_cast<int>((r.x0 - m.x0) * kx), 0, static_cast<int>(t));
+        int y0 = std::clamp(static_cast<int>((r.y0 - m.y0) * ky), 0, static_cast<int>(t));
+        int x1 = std::clamp(static_cast<int>((r.x1 - m.x0) * kx + 0.999f), 0, static_cast<int>(t));
+        int y1 = std::clamp(static_cast<int>((r.y1 - m.y0) * ky + 0.999f), 0, static_cast<int>(t));
+        int base = head_slot * static_cast<int>(kHeadSize);
+        return { { base + x0, y0 }, { static_cast<uint32_t>(std::max(0, x1 - x0)), static_cast<uint32_t>(std::max(0, y1 - y0)) } };
+    };
     auto begin_scene_rp = [&](bool clear) {
-        if (in_scene_rp) return;
+        if (in_scene_rp || heads_pass) return;
         bool restore = !clear && msaa_needs_restore && scene_samples_ != VK_SAMPLE_COUNT_1_BIT && pipe_msaa_restore_;
         if (restore) copy_scene_color(cmd);
 
@@ -1276,7 +1314,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         VkSampler ts = (mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
             : assets_.get_sampler(s.texture_filter, promote_unit_clamp(mat.clamp, uv_u, uv_v, mat.uv_offset), mat.tex1);
         VkDescriptorSet tex_ds = get_tex_set(fi, tv, ts);
-        VkRect2D sc = map_scissor(scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
+        VkRect2D sc = heads_pass ? head_pic_scissor(scissor) : map_scissor(scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
         set_scissor(sc);
 
         auto pass = [&](uint32_t pflags, bool pzw) {
@@ -1384,23 +1422,21 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         return render::resolve_object_matrix(ictx_, c.instance_id, c.local_world, pit != prev_cmds.end() ? &pit->second->local_world : nullptr, c.camera_id);
     };
 
-    for (size_t cmd_i = 0; cmd_i < curr.commands.size(); cmd_i++) {
-        const auto& dc = curr.commands[cmd_i];
-        if (dc.kind == render::CommandKind::StaticMesh) {
+    auto draw_static = [&](const render::DrawCommand& dc) {
             const auto& m = curr.static_meshes[dc.index];
             VkBuffer vbo = VK_NULL_HANDLE; VkDeviceSize voff = 0; uint32_t vcnt = 0; bool uu = false, uv = false;
             if (m.dynamic_verts) {
-                if (!dyn_vbo.buffer || !m.dynamic_vert_count) continue;
+                if (!dyn_vbo.buffer || !m.dynamic_vert_count) return;
                 vbo = dyn_vbo.buffer; voff = dyn_vbo.offset + static_cast<VkDeviceSize>(m.dynamic_first_vert) * sizeof(render::StaticVertex);
                 vcnt = m.dynamic_vert_count; uu = m.dyn_uv_unit_u; uv = m.dyn_uv_unit_v;
             } else {
                 const CachedStaticMesh* cm = resolved_static_[dc.index];
-                if (!cm || !cm->vertex_count) continue;
+                if (!cm || !cm->vertex_count) return;
                 vbo = cm->vbo.buffer; vcnt = cm->vertex_count; uu = cm->uv_unit_u; uv = cm->uv_unit_v;
             }
             const render::Mat4* cam_vp = ictx_.find_camera_vp(m.camera_id);
-            if (!cam_vp) continue;
-            if (m.mat.fb_sample == 2u) { end_scene_rp(); copy_scene_color(cmd); }
+            if (!cam_vp) return;
+            if (m.mat.fb_sample == 2u && !heads_pass) { end_scene_rp(); copy_scene_color(cmd); }
             begin_scene_rp(false);
             render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_static, m));
             uint32_t ef = ((m.model_type & 1u) ? 1u : 0u) | ((m.model_type & 0x200u) ? (1u << 6) : 0u);
@@ -1408,12 +1444,13 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 bind_vbo(vbo, voff);
                 vkCmdDraw(cmd, vcnt, 1, 0, 0);
             });
-        }
-        else if (dc.kind == render::CommandKind::SkinnedMesh) {
+        };
+
+    auto draw_skinned = [&](const render::DrawCommand& dc) {
             const auto& sk = curr.skinned_meshes[dc.index];
             const CachedSkinnedMesh* cm = resolved_skinned_[dc.index];
             const render::Mat4* cam_vp = ictx_.find_camera_vp(sk.camera_id);
-            if (!cm || !cm->index_count || !cam_vp) continue;
+            if (!cm || !cm->index_count || !cam_vp) return;
 
             static constexpr render::Mat4 kIdentityMat { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
             const render::Mat4* bone_ptr = &kIdentityMat; // (no bones: one identity)
@@ -1426,7 +1463,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             }
             VkDeviceSize bbytes = static_cast<VkDeviceSize>(bone_cnt) * sizeof(render::Mat4);
             StagingSlice bslice = staging_.alloc(fi, bbytes, ssbo_align_);
-            if (!bslice.mapped) continue;
+            if (!bslice.mapped) return;
             std::memcpy(bslice.mapped, bone_ptr, static_cast<size_t>(bbytes));
 
             begin_scene_rp(false);
@@ -1436,6 +1473,17 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 vkCmdBindIndexBuffer(cmd, cm->ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
                 vkCmdDrawIndexed(cmd, cm->index_count, 1, 0, 0, 0);
             });
+        };
+
+    for (size_t cmd_i = 0; cmd_i < curr.commands.size(); cmd_i++) {
+        const auto& dc = curr.commands[cmd_i];
+        if (dc.kind == render::CommandKind::StaticMesh) {
+            if (curr.static_meshes[dc.index].head >= 0) continue; // (a portrait's: the heads pass below)
+            draw_static(dc);
+        }
+        else if (dc.kind == render::CommandKind::SkinnedMesh) {
+            if (curr.skinned_meshes[dc.index].head >= 0) continue;
+            draw_skinned(dc);
         }
         else if (dc.kind == render::CommandKind::ShadowVolume) {
             if (s.shadow_mode == host::ShadowMode::Off) continue;
@@ -1522,6 +1570,58 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         copy_scene_to(cmd, tick_scene_color_.image);
         tick_scene_kept_ = true;
         kept_tick_id_ = curr.tick_id;
+    }
+
+    // UI mods' portraits: the heads layers' meshes, alone, into their own picture: each slot's draws
+    // (their scissor: the slot's frame on the screen) fill its square; the slots drawn are marked.
+    heads_frame_++;
+    if (curr.has_heads && fb_heads_) {
+        end_scene_rp();
+        VkClearValue clears[2] {};
+        clears[0].color = {{ 0, 0, 0, 0 }};
+        clears[1].depthStencil = { 0.0f, 0 };
+        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp_scene_clear_, fb_heads_, { {}, { kHeadSize * kHeadSlots, kHeadSize } }, 2u, clears };
+        vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+        bound = {};
+        heads_pass = true;
+        int vp_slot = -1;
+        render::ScissorRect vp_frame {};
+        for (const auto& dc : curr.commands) {
+            const render::ScissorRect* sc = nullptr;
+            int slot = -1;
+            if (dc.kind == render::CommandKind::StaticMesh && curr.static_meshes[dc.index].head >= 0) {
+                sc = &curr.static_meshes[dc.index].scissor;
+                slot = curr.static_meshes[dc.index].head;
+            }
+            else if (dc.kind == render::CommandKind::SkinnedMesh && curr.skinned_meshes[dc.index].head >= 0) {
+                sc = &curr.skinned_meshes[dc.index].scissor;
+                slot = curr.skinned_meshes[dc.index].head;
+            }
+            if (!sc || slot >= static_cast<int>(kHeadSlots) || sc->x1 <= sc->x0 || sc->y1 <= sc->y0) {
+                continue;
+            }
+            head_frame = *sc;
+            head_slot = slot;
+            if (slot != vp_slot || std::memcmp(&vp_frame, sc, sizeof vp_frame) != 0) {
+                const float t = static_cast<float>(kHeadSize);
+                float kx = t / (sc->x1 - sc->x0), ky = t / (sc->y1 - sc->y0);
+                VkViewport hvp { slot * t - sc->x0 * kx, -sc->y0 * ky, curr.screen_w * kx, curr.screen_h * ky, 0, 1 };
+                vkCmdSetViewport(cmd, 0, 1, &hvp);
+                vp_slot = slot;
+                vp_frame = *sc;
+            }
+            if (dc.kind == render::CommandKind::StaticMesh) {
+                draw_static(dc);
+            }
+            else {
+                draw_skinned(dc);
+            }
+            head_drawn_[slot] = heads_frame_;
+        }
+        heads_pass = false;
+        vkCmdEndRenderPass(cmd);
+        bound = {};
+        transition_color(cmd, heads_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     // UI mods' map picture: the map layer's prims again, alone, into their own square.

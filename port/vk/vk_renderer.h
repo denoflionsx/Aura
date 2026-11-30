@@ -72,6 +72,14 @@ public:
     static constexpr uint32_t kMapSize = 512;
     VkImageView map_view() const { return map_color_1x_.view; }
     bool map_drawn() const { return map_drawn_; }
+    // UI mods' portraits: the party's heads (port/game/heads.cpp) drawn alone into kHeadSlots squares
+    // of kHeadSize side by side (the heads layer's slots on the screen fill them), sampled by the
+    // overlay. As the map's, the image lives as long as the renderer; heads_drawn: since when (the
+    // frame count) each slot was last drawn, 0 never.
+    static constexpr uint32_t kHeadSize = 256, kHeadSlots = 4;
+    VkImageView heads_view() const { return heads_color_1x_.view; }
+    unsigned long long heads_frame() const { return heads_frame_; }
+    unsigned long long head_drawn(int slot) const { return slot >= 0 && slot < static_cast<int>(kHeadSlots) ? head_drawn_[slot] : 0; }
     void picture_rect(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect, float target_aspect, float out_rect[4]) const;
 
 private:
@@ -230,6 +238,9 @@ private:
     RenderTarget map_color_1x_, map_color_msaa_, map_depth_, map_depth_1x_; // (map_color_1x_ kept across scene rebuilds)
     VkFramebuffer fb_map_ = VK_NULL_HANDLE;
     bool map_drawn_ = false;
+    RenderTarget heads_color_1x_, heads_color_msaa_, heads_depth_, heads_depth_1x_; // (heads_color_1x_ kept across scene rebuilds)
+    VkFramebuffer fb_heads_ = VK_NULL_HANDLE;
+    unsigned long long heads_frame_ = 0, head_drawn_[kHeadSlots] = {};
     VkFramebuffer fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
 
     static constexpr uint32_t kAmbW = 64, kAmbH = 36;

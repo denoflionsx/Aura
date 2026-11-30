@@ -905,6 +905,46 @@ unsigned long long map_texture()
 #endif
 }
 
+unsigned long long heads_texture()
+{
+#ifdef IMOQ_VULKAN
+    if (!g_ready || !g_vk || !g_vk->valid() || !g_vk->heads_view()) {
+        return 0;
+    }
+    render::want_heads();
+    static VkDescriptorSet set = VK_NULL_HANDLE; // (the image lives as long as the renderer)
+    if (!set) {
+        set = ImGui_ImplVulkan_AddTexture(g_vk->heads_view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    return set ? reinterpret_cast<uintptr_t>(set) : 0;
+#else
+    return 0;
+#endif
+}
+
+void want_heads()
+{
+#ifdef IMOQ_VULKAN
+    if (g_ready && g_vk && g_vk->valid()) {
+        render::want_heads();
+    }
+#endif
+}
+
+bool head_ready(int slot)
+{
+#ifdef IMOQ_VULKAN
+    if (!g_ready || !g_vk || !g_vk->valid()) {
+        return false;
+    }
+    unsigned long long at = g_vk->head_drawn(slot);
+    return at && g_vk->heads_frame() - at < 30;
+#else
+    (void)slot;
+    return false;
+#endif
+}
+
 unsigned long long make_texture(const unsigned int* rgba, int w, int h)
 {
     if (!g_ready || w <= 0 || h <= 0) {

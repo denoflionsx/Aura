@@ -1408,6 +1408,17 @@ Image* game_image_of(lua_State* L, int fi, int ti)
 {
     Mod& m = mod_of(L);
     std::string file = luaL_checkstring(L, fi), tex = luaL_checkstring(L, ti);
+    // The party's heads (character.portrait while they're drawn: file "@head", texture its slot):
+    // the renderer's picture of them, the slot's part of it given by the portrait's u0..v1.
+    if (file == "@head") {
+        static Image heads;
+        heads.w = heads.h = 256;
+        heads.texture = overlay::heads_texture();
+        return &heads;
+    }
+    if (file == "menu/XWIN_F00.CCS") {
+        overlay::want_heads(); // (a portrait drawn: the heads are drawn too, for character.portrait)
+    }
     std::string key = file + "|" + tex;
     auto it = m.game_images.find(key);
     if (it != m.game_images.end()) {

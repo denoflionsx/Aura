@@ -17,6 +17,12 @@ void PC_VkSetMapLayer(unsigned long long scissor, int offscreen);
 /* The map layer's tags (syslayer.cpp AddAll, while a mod wants the picture): its draws are those
    between a call with a non-null argument and one with null. */
 void PC_VkMapTag(void* begin);
+/* UI mods' portraits (port/game/heads.cpp): whether a mod draws one (lately); the heads layers'
+   tags (their draws go into the heads picture, not the screen), and each slot's view (its draws are
+   that slot's: their scissor, the slot's frame on the screen, fills the slot's square). */
+int PC_VkHeadsWanted(void);
+void PC_VkHeadTag(void* begin);
+void PC_VkSetHeadView(int slot, const void* view);
 
 typedef struct PcVkStaticMesh {
     unsigned long long instanceId, cameraId, meshKey;

@@ -83,6 +83,7 @@ struct StaticMeshCmd {
     const int8_t* src_normal = nullptr;
     const uint8_t* src_color = nullptr;
     const uint16_t* src_st = nullptr;
+    int8_t head = -1; // a portrait's slot (its view is a heads layer's, port/game/heads.cpp): drawn into the heads picture, not the scene
 };
 
 struct SkinnedMeshCmd {
@@ -96,6 +97,7 @@ struct SkinnedMeshCmd {
     ScissorRect scissor {};
     const void* src_cs_bone_data = nullptr;
     uint32_t src_cs_bone_size = 0;
+    int8_t head = -1; // (as StaticMeshCmd's)
 };
 
 struct ShadowVolumeCmd {
@@ -142,6 +144,9 @@ struct RenderFrame {
     // the game's map and draws the picture itself).
     ScissorRect map_rect {};
     bool has_map = false, map_offscreen = false;
+    // UI mods' portraits (character.portrait: the party's heads, port/game/heads.cpp): whether any
+    // head is in this frame.
+    bool has_heads = false;
 
     std::vector<CameraState> cameras;
     std::vector<DrawCommand> commands;
@@ -160,6 +165,7 @@ struct RenderFrame {
         map_rect = {};
         has_map = false;
         map_offscreen = false;
+        has_heads = false;
         cameras.clear(); commands.clear(); static_meshes.clear(); skinned_meshes.clear();
         shadow_volumes.clear(); dynamic_prims.clear(); post_fx.clear();
         bone_pool.clear(); dynamic_verts.clear(); ui_verts.clear(); invalidated_meshes.clear();

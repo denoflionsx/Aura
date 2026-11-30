@@ -33,6 +33,7 @@ typedef struct imoq_ui_char {
     float speed_value;
     int targeted; /* Kite's target */
     int face;     /* the party: the face panel's portrait, TEX_xwin_f<face> in menu/XWIN_F00.CCS; else -1 */
+    int head;     /* the party: the slot of the heads picture its head is drawn in (port/game/heads.cpp), else -1 */
     unsigned key; /* this character, while it exists (ids repeat: two goblins); 0 none. port/game/ui_state.cpp */
     /* The skill it's using (ccChar::skillID; the normal attack, 1, isn't counted), else 0; its state
        (1 requested, 2 acting: ccChar::skillStatus), whether it's an item's, and its name. */

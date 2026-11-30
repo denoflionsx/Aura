@@ -32,8 +32,8 @@ local function status(c)
   local dl = ui.draw_list()
   local x, y = ui.cursor_screen_pos()
   local face = 76 * s
-  if c.portrait then
-    local p = c.portrait
+  if O.portrait(c) then
+    local p = O.portrait(c)
     O.panel(dl, x, y, x + face, y + face)
     dl:game_image(p.file, p.texture, x + 2, y + 2, x + face - 2, y + face - 2, nil, p.u0, p.v0, p.u1, p.v1)
   end
@@ -294,8 +294,8 @@ local function character_window(replacing)
       if ui.is_item_hovered() then ui.tooltip(c.name .. "  Lv " .. c.level .. "  " .. (c.job_name or "")) end
       local dl = ui.draw_list()
       O.panel(dl, px, py, px + 56 * s, py + 56 * s)
-      if c.portrait then
-        local p = c.portrait
+      if O.portrait(c) then
+        local p = O.portrait(c)
         dl:game_image(p.file, p.texture, px + 2, py + 2, px + 56 * s - 2, py + 56 * s - 2, nil, p.u0, p.v0, p.u1, p.v1)
       end
       if i == member then dl:rect(px, py, px + 56 * s, py + 56 * s, settings.accent, 0, 2) end

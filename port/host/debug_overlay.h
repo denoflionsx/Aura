@@ -36,6 +36,12 @@ void free_textures(const unsigned long long* ids, int n);
 // renderer to keep drawing it (for a second after the last call) and gives its texture id, 0 when
 // there's none (another renderer, or not drawn yet).
 unsigned long long map_texture();
+// UI mods' portraits: the party's heads picture (ImGui texture, 0 without one: another renderer),
+// marking that a mod draws portraits (the game draws the heads meanwhile); whether slot `slot` of it
+// was drawn lately (its head is there).
+unsigned long long heads_texture();
+void want_heads();
+bool head_ready(int slot);
 // The overlay's font atlas is rebuilt when the UI scale changes, dropping fonts added to it (UI
 // mods' own): this counts the rebuilds, so they're added again.
 unsigned fonts_generation();

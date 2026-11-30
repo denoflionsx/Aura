@@ -14,6 +14,12 @@ bool vk_active();
 // UI mods' map picture: a mod drew it this frame (the host); whether one did in the last second.
 void want_map();
 bool map_wanted();
+// UI mods' portraits (the party's heads): a mod drew one this frame (the host); whether one did in
+// the last second.
+void want_heads();
+bool heads_wanted();
+// (the capture's) the heads slot a camera is, between the heads layers' tags; -1 otherwise.
+int8_t head_slot_of(uint64_t camera_id);
 
 struct FramePair {
     std::shared_ptr<const RenderFrame> prev, curr;

@@ -449,6 +449,7 @@ void fill_char(imoq_ui_char* o, ccChar* c, ccChar* kite)
     }
     o->present = 1;
     o->face = -1;
+    o->head = -1;
     for (int k = 0; k < 5; k++) {
         o->equip[k] = -1;
     }
@@ -514,6 +515,7 @@ void PC_UiCritical(ccChar* t)
 }
 
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
+int PC_HeadSlot(ccChar* c); // heads.cpp: the heads picture's slot c's head is in, or -1
 int PC_MenuSkillRows(short* ids, signed char* pages, signed char* rows, int max); // ... Kite's skills, all pages (4, 81)
 
 // message.cpp: the message window drawn this frame (game.dialog) and its words (request 37).
@@ -1285,6 +1287,7 @@ void game_ui_state(imoq_ui_state* s)
             fill_party_menu(&s->party[i], c, id, i == 0);
         }
         s->party[i].face = PC_MenuFaceRow(i); // (players in a party too, online: their body's face)
+        s->party[i].head = PC_HeadSlot(c);    // (their head, drawn for UI mods' portraits: heads.cpp)
     }
     if (kite) {
         copy_name(s->party[0].name, PlName()); // (the player's own name, not the cast's)

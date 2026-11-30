@@ -1222,10 +1222,11 @@ void ccLayer::Refresh()
 #ifdef PC_PORT
 int PC_LayerHidden(ccLayer* layer); // port/game/hud_scale.cpp
 int PC_LayerMapTagged(ccLayer* layer); // port/game/hud_scale.cpp: the map layer while a UI mod wants its picture
+int PC_LayerHeadTagged(ccLayer* layer); // port/game/heads.cpp: the party's heads' layers (UI mods' portraits)
 
-// The Vulkan renderer's tags around a layer's packets (UI mods' map picture): call PC_VkMapTag at
-// the chain's front with a non-null argument, at its back with null.
-static void PC_EmitMapTags(ccLayer* layer)
+// The Vulkan renderer's tags around a layer's packets (UI mods' map picture, portraits): call `fn`
+// (PC_VkMapTag, PC_VkHeadTag) at the chain's front with a non-null argument, at its back with null.
+static void PC_EmitMapTags(ccLayer* layer, void (*fn)(void*) = PC_VkMapTag)
 {
     struct Tag {
         sceDmaTag tag;
@@ -1242,7 +1243,7 @@ static void PC_EmitMapTags(ccLayer* layer)
         t[i]->tag.qwc = 1;
         t[i]->tag.p[0] = 0;
         t[i]->tag.p[1] = 0x0F000000;
-        t[i]->call[0] = (void*)PC_VkMapTag;
+        t[i]->call[0] = (void*)fn;
         t[i]->call[1] = i == 0 ? (void*)layer : 0;
     }
     AddPacketFront(&layer->packetCtrl, &t[0]->tag, &t[0]->tag);
@@ -1306,6 +1307,9 @@ void ccLayer::AddAll(_sceDmaTag* tag)
 #ifdef PC_PORT
             if (PC_LayerMapTagged(now)) {
                 PC_EmitMapTags(now);
+            }
+            if (PC_LayerHeadTagged(now)) {
+                PC_EmitMapTags(now, PC_VkHeadTag);
             }
 #endif
 

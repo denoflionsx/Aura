@@ -22,7 +22,7 @@ local PARTS = {
   { "storage", "The storage window at the keeper" }, { "save_window", "The save window at a save point" },
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
-  { "tutorial", "The tutorial's steps" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" },
+  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" },
   { "register", "New game registration (replaced)" },
 }
 
@@ -235,7 +235,7 @@ function O.settings_ui()
       local p = game.player and game.player.portrait
       if p then
         local tw, th = ui.game_image_size(p.file, p.texture)
-        ui.text(string.format("Kite's portrait: %s %s, %d x %d", p.file, p.texture, tw, th))
+        ui.text(string.format("Kite's portrait: %s %s, %d x %d%s", p.file, p.texture, tw, th, p.rendered and " (his model's head)" or ""))
       end
       ui.set_window_font_scale(1)
       ui.tree_pop()
