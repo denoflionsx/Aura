@@ -228,7 +228,7 @@ function O.settings_ui()
       local w, h = ui.display_size()
       local d = game.dialog
       ui.text(string.format("Window %d x %d, snapshot %d", w, h, game.seq or 0))
-      ui.text("Mode: " .. tostring(game.mode) .. (game.paused and "  (paused)" or "") .. (game.cutscene and "  (a scene)" or ""))
+      ui.text("Mode: " .. tostring(game.mode) .. (game.paused and "  (paused)" or "") .. (game.cutscene and "  (a scene)" or "") .. (game.hud_hidden and "  (the game's HUD off)" or ""))
       ui.text("Message window: " .. (d and (d.kind .. string.format(" at %.2f, %.2f", d.x, d.y)) or "none"))
       ui.text("A click may press buttons now: " .. tostring(input.allowed()))
       ui.text_colored(game.personal_ready and ui.rgba(90, 216, 112) or ui.rgba(140, 146, 154), "Personal actions without the menu: " .. tostring(game.personal_ready))

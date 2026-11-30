@@ -759,6 +759,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     int st = s && s->valid ? s->status : 0;
     set_str(L, "mode", st >= 0 && st <= 6 ? kModes[st] : "boot");
     set_bool(L, "cutscene", s && s->valid && s->cutscene != 0);
+    set_bool(L, "hud_hidden", s && s->valid && s->hud_hidden != 0);
     if (s && s->valid && s->dialog_kind > 0 && s->dialog_kind <= 4) {
         // game.dialog: the message window, in the window's pixels (as game.screen). Narration
         // (request 44): words with no window, the box where their text is drawn (nil when nothing
