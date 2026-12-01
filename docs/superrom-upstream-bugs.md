@@ -47,3 +47,10 @@ merge mistakes of ours.
    without checking either. Logging out frees the player while the sound thread still runs it;
    the PS2 reads low memory, a host crashes. Found by the story runner (Vol. 1 G20, logging out
    in Mac Anu). Fix: return when there is no player, town or dummy.
+
+7. **The test hook's `OpenGimmick` presses the action button on the wrong target**
+   (testworld.cpp): it calls `eventMng->CheckOperate(9, 0)` before making the gimmick the target,
+   so the action goes to whatever is targeted then. With a party member right beside Kite (Piros
+   in Vol. 1 G22) his talk event takes it every time, and the runner loops talking to him. Fix:
+   target the gimmick (held) first, and restore the old target when the action is refused, as
+   `TalkTo` does.

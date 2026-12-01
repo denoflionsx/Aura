@@ -616,11 +616,16 @@ int OpenGimmick(int type)
         MoveBeside(best->pos);
         return kChestApproach;
     }
+    // The action button acts on the target: the gimmick first, or a party member beside Kite (Piros
+    // in Vol. 1 G22) takes it and talks instead
+    ccChar* const before = cmndTarget;
+    cmndTarget = best;
+    cmndTargetFix = 1; // held, or the nearest target replaces it
     if (!eventMng->CheckOperate(9, 0)) {
+        cmndTarget = before;
+        cmndTargetFix = 0;
         return 0;
     }
-    cmndTarget = best;
-    cmndTargetFix = 1; // held, or the nearest target (a party member beside Kite) replaces it
     ccMenu->openReqNum = kMenuOpenNoWindow | menu;
     ccMenu->mode = 1;
     ccMenu->firstTime = 1;
