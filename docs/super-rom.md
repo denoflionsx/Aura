@@ -124,3 +124,25 @@ On a throwaway branch:
 
 Then count the port blocks that can't be placed, to measure the real cost before committing to the
 swap.
+
+## Status (2026-12-01, branch superrom)
+
+Done:
+- game/ is the IMOQ tree with the port merged in; builds on Linux and Windows.
+- The first launch builds base.zip from all four discs (setup screen with a row per volume, or
+  `--iso` once per disc): Quarantine's data, the other discs' openings and voice banks, Outbreak's
+  dual-audio STR3E.BIN, and the Japanese Vol. 1/2 cutscene banks built as the decomp's
+  repack_assets.py does (STREAM/STRJP.TBL patches the game's Japanese tables). About 6.5 GB.
+- The DATA.BIN catalog is the retail Quarantine disc's (tools/superrom_catalog.py).
+- Checked: title, a new game's intro and name entry, an Infection save into Mac Anu, a field
+  event; Windows on a real GPU.
+- A review of every port block whose neighbours changed found and fixed nine misplacements.
+- docs/superrom-upstream-bugs.md lists problems in the decomp's own code.
+
+To do:
+- Text mods: the TEXT/*.json tools read Infection's executable by symbol; they have to take the
+  game's compiled tables (the registries are pruned, not regenerated).
+- Dynamic timestep in the code new with Vol. 2-4; a 64-bit audit of it.
+- A longer play-through (story runner), the volume transitions, autosave and the debug save.
+- docs: building.md, desktop.md, testing.md for four discs.
+- Merge into main, then online (volume design) and server.
