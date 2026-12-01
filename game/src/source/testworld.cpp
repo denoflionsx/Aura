@@ -715,6 +715,16 @@ int MakeRoom(int slots)
             }
         }
         if (!cheapest) {
+            // (the port: a late bag full of drops no shop sells, as Vol. 4's gift plan met it: then
+            // the cheapest of anything but key items, as a player clears room)
+            for (ccItemList& it : bag) {
+                if (it.id >= 0 && it.category >= 0 && it.category != 15
+                    && (!cheapest || ccGetItemPrice(it.category, it.id) < ccGetItemPrice(cheapest->category, cheapest->id))) {
+                    cheapest = &it;
+                }
+            }
+        }
+        if (!cheapest) {
             break;
         }
         saveData->DelItem(0, cheapest->category, cheapest->id, cheapest->num);

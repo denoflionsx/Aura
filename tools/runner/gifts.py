@@ -323,9 +323,11 @@ def raise_friendship(s, town, members, words):
     if all(m.friendship >= FRIENDSHIP_MAX for m in state):
         return
     purchases, gifts = plan(dict(read_bag(s)), [read_member(s, m) for m in members], shop_stock('equip', town))
-    held = dict(read_bag(s))
-    new_kinds = sum(1 for item in purchases if item not in held)
-    if new_kinds > BAG_SLOTS - len(held):
+    for _ in range(3):  # (the port: a new plan after making room can want other new kinds)
+        held = dict(read_bag(s))
+        new_kinds = sum(1 for item in purchases if item not in held)
+        if new_kinds <= BAG_SLOTS - len(held):
+            break
         s.cmd('make_room', new_kinds)  # as a player clears the bag before shopping
         purchases, gifts = plan(dict(read_bag(s)), [read_member(s, m) for m in members], shop_stock('equip', town))
     cost = sum(price(item) * n for item, n in purchases.items())
