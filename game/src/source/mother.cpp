@@ -966,7 +966,12 @@ static void ccSetupGameCtrl()
         tscb = ccStartThread(ccThExecuteStream, 0x41, 0x1000);
         tscb->param[0] = 0x71;
         ccBreathThread(1);
+#ifdef PC_PORT
+        // (skipped at once, a test boot's, the stream can be over before this looks: as ccEventStream)
+        while (!strPtr && tscb->param[0] != -1) {
+#else
         while (!strPtr) {
+#endif
             ccBreathThread(1);
         }
         while (1) {
@@ -990,6 +995,11 @@ static void ccSetupGameCtrl()
             }
             ccDeleteThread(tscb);
         }
+#ifdef PC_PORT
+        else {
+            ccDeleteThread(tscb); // (the stream was over already)
+        }
+#endif
     }
 
     SetEnableReset(1, game);
