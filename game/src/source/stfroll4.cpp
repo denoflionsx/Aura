@@ -771,7 +771,13 @@ void StfRoll4Ctrl::SceneCheck()
         break;
 
     case 4:
+#ifdef PC_PORT
+        // EffectUpdate makes the book's spline on phase 4's first tick; at the render rate a
+        // frame without a tick could reach phase 5, which follows bookSpline, before it existed
+        if (bookReady != 0 && bookSpline) {
+#else
         if (bookReady != 0) {
+#endif
             scenePhase = 5;
             sceneTimer = 0;
             ClearVector(anmRot);
