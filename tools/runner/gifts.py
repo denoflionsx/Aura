@@ -14,7 +14,7 @@ from pathlib import Path
 
 from story_vol1 import MENU_IDLE_IDS, PORTAL_CLEAR_SECONDS, StoryError
 
-SRC = Path(__file__).resolve().parent.parent
+SRC = Path(__file__).resolve().parents[2] / 'game'  # (the port: tools/runner/ beside game/, the decomp's tree)
 FRIENDSHIP_MAX = 1000  # Vol. 4's cap (ccSaveData::AddFriendship)
 SAVE_ITEMS = 0x30  # ccSaveData::itemList[18][40]
 SPC_PARAM, SPC_SIZE = 0x7488, 0xDC  # ccSaveData::spcParam[18]
@@ -53,6 +53,7 @@ def _tables():
         for i, m in enumerate(rows):
             items[category, i] = (m.group(1), int(m.group(2)), 0)
     equip_src = (SRC / 'include/source/equiptbl_text.inc').read_text(encoding='latin-1')
+    equip_src = re.sub(r',\s*\n\s*', ', ', equip_src)  # (the port's tree: a row over several lines)
     for category, table in enumerate(EQUIP_TABLES):
         rows = re.finditer(r'\{ "([^"]*)", (?:"[^"]*"|nullptr|0), -?\d+, .*?\'\w+\', (-?\d+), \{ [^}]*\}, (-?\d+),',
                            _block(equip_src, f'ccEquipmentParam {table}[]'))
