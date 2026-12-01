@@ -46,6 +46,9 @@ void FIELD::SetCCS(ccStream* p)
     ccsc = p;
 }
 
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+#endif
 float FIELD::GetHeight(int x, int y)
 {
     // Negative coordinates land one quad short of the far edge (retail behavior)
@@ -62,6 +65,21 @@ float FIELD::GetHeight(int x, int y)
         y += quads - 1;
     }
 
+#ifdef PC_PORT
+    // One wrap leaves a point further out (snow falling past a field's edge) outside the map,
+    // which the PS2 read as whatever lay there and a host can't: wrap it the whole way
+    if (static_cast<unsigned>(x) >= static_cast<unsigned>(quads) || static_cast<unsigned>(y) >= static_cast<unsigned>(quads)) {
+        static int logged;
+        if (logged++ < 4) {
+            ps2_log("[field] GetHeight outside the map: quad %d, %d (%d quads)", x, y, quads);
+        }
+        if (quads <= 0) {
+            return 0.0f;
+        }
+        x = ((x % quads) + quads) % quads;
+        y = ((y % quads) + quads) % quads;
+    }
+#endif
     return map[x][y];
 }
 

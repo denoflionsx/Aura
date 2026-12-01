@@ -60,3 +60,9 @@ merge mistakes of ours.
    past the array: on the PS2 it is `memberID[0]` (Kite's 0), read as a null pointer, so the
    command does nothing; with 8-byte pointers it reads two IDs as one pointer and crashes. Fix:
    `GetMemberChar`/`GetMemberID` answer none for an index outside 0-2.
+
+9. **`FIELD::GetHeight` wraps a point off the map only once** (field.cpp; Vol. 1 sidequest S61,
+   Raging Passionate Melody's snow: `SNOW::Move` → `calcPos2` → `WORLD::GetHeight`). A snowflake
+   drifting more than a field's width past the edge leaves a negative quad index after the one
+   wrap, and `map[x][y]` reads outside the height map: garbage on the PS2, a crash on a host.
+   Fix: wrap the index the whole way (or clamp) before reading.
