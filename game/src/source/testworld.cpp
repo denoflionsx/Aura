@@ -700,7 +700,7 @@ bool SoldInAShop(int code)
 // an area, a statue or a treasure box. Only items a shop sells go (the cheapest first): rare drops,
 // quest rewards and statue items stay, so later quests and gifts still have them. Key items have
 // no bag slot. Returns the empty slots there are afterwards.
-int MakeRoom(int slots)
+int MakeRoom(int slots, bool anyEquipment)
 {
     const std::span<ccItemList> bag(saveData->GetItemList(0), imoq::kSpcInventoryMax);
     const auto empty = [&] {
@@ -714,11 +714,12 @@ int MakeRoom(int slots)
                 cheapest = &it;
             }
         }
-        if (!cheapest) {
-            // (the port: a late bag full of drops no shop sells, as Vol. 4's gift plan met it: then
-            // the cheapest of anything but key items, as a player clears room)
+        if (!cheapest && anyEquipment) {
+            // (the port: a late bag full of equipment drops no shop sells, as Vol. 4's gift plan met
+            // it: then the cheapest equipment. Only when asked: other items include a story's own,
+            // such as G22's remedies, held until the event takes them)
             for (ccItemList& it : bag) {
-                if (it.id >= 0 && it.category >= 0 && it.category != 15
+                if (it.id >= 0 && it.category >= 0 && it.category < 10
                     && (!cheapest || ccGetItemPrice(it.category, it.id) < ccGetItemPrice(cheapest->category, cheapest->id))) {
                     cheapest = &it;
                 }
@@ -1056,7 +1057,7 @@ int RunWorldCommand(imoq::TestCommand command, int arg)
     case imoq::TestCommand::ActionButton:
         return ActionButton(arg >> 16, arg & 0xFFFF);
     case imoq::TestCommand::MakeRoom:
-        return MakeRoom(arg);
+        return MakeRoom(arg & 0xFFFF, (arg & 0x10000) != 0); // (the port: 0x10000 lets equipment go too)
     case imoq::TestCommand::AddMember:
         return AddMember(arg);
     case imoq::TestCommand::ChaosGate:

@@ -20,6 +20,7 @@ SAVE_ITEMS = 0x30  # ccSaveData::itemList[18][40]
 SPC_PARAM, SPC_SIZE = 0x7488, 0xDC  # ccSaveData::spcParam[18]
 SPC_EQUIPMENT, SPC_JOB, SPC_FRIENDSHIP = 0xC8, 0xD8, 0xDA
 BAG_SLOTS = 40
+MAKE_ROOM_EQUIPMENT = 0x10000  # (the port) make_room may throw away equipment no shop sells too
 KEY_ITEMS = 15  # no bag slot: never a gift
 EQUIPMENT_THRESHOLDS = (-3000, 0, 1000, 3000)
 ITEM_THRESHOLDS = (100, 5000, 10000, 20000)
@@ -328,7 +329,7 @@ def raise_friendship(s, town, members, words):
         new_kinds = sum(1 for item in purchases if item not in held)
         if new_kinds <= BAG_SLOTS - len(held):
             break
-        s.cmd('make_room', new_kinds)  # as a player clears the bag before shopping
+        s.cmd('make_room', new_kinds | MAKE_ROOM_EQUIPMENT)  # as a player clears the bag before shopping
         purchases, gifts = plan(dict(read_bag(s)), [read_member(s, m) for m in members], shop_stock('equip', town))
     cost = sum(price(item) * n for item, n in purchases.items())
     print(f'  gift plan: {len(gifts)} gifts, buying {sum(purchases.values())} items for {cost} GP', flush=True)
