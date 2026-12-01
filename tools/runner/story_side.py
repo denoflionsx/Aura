@@ -130,6 +130,7 @@ def after_main(story, main_group):
     """For the main chain (--with-side): play every sidequest that opens after main_group, in group
     order."""
     for group, (after, scenario) in sorted(sidequests().items()):
-        if after == main_group and play(story, group, scenario):
+        # (past a main group whose end holds the member addresses back, as start_group does)
+        if ADDRESSES_BACK_AFTER.get(after, after) == main_group and play(story, group, scenario):
             return 1
     return 0
