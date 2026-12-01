@@ -2142,7 +2142,13 @@ void ccMenuCtrl::Disp()
                         hv[1] = 440;
                     }
 
+#ifdef PC_PORT
+                    // The arrows are drawn at u 98-153 in TEX_xwindo00; 0x63 starts each cell a column late, so the top
+                    // right one showed the next arrow's edge (the PS2's sampling hid it).
+                    targetCursol->SetTexPos(0x62, 0x80, 4);
+#else
                     targetCursol->SetTexPos(0x63, 0x80, 4);
+#endif
                     targetCursol->SetTexelSize(14, 16);
                     targetCursol->SetDrawSize(14.0f, 16.0f);
                     targetCursol->SetCenter(0.0f, 0.0f);
