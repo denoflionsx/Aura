@@ -570,12 +570,12 @@ int PC_PickupSource(int prev)
 // port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
 int PC_MenuParent(int t)
 {
-    return t >= 0 && t < 89 ? menuList[t].prev : -1;
+    return t >= 0 && t < kMenuCount ? menuList[t].prev : -1;
 }
 // port/game/ui_state.cpp, ui_actions.cpp (menu.options, menu.choose): menu t's list, or null.
 ccMenuList* PC_MenuListOf(int t)
 {
-    return t >= 0 && t < 89 ? &menuList[t] : 0;
+    return t >= 0 && t < kMenuCount ? &menuList[t] : 0;
 }
 // port/game/ui_state.cpp, ui_actions.cpp (menu.options and menu.choose for Kite's skill lists: the
 // Personal menu's Skills, 4, and the tutorial's, 81; requests 46, 48): his skills on all five pages
@@ -836,7 +836,7 @@ const char* PC_UiPartyAdd(int id)
     if (ccPartyManager.num >= 3) {
         return "party full";
     }
-    if (id < 0 || id >= 18 || !CanInvite(id)) {
+    if (id < 0 || id >= imoq::kTotalCharacterCount || !CanInvite(id)) {
         return "can't invite";
     }
     if (!CanCall(saveData, id) || (ccSpcManager.registryNum >= 5 && ccSpcManager.CheckSpc(id) < 0)) {
@@ -4973,7 +4973,7 @@ void ccMenuCtrl::Disp()
                         if (t == -1) {
                             pcClosing = 0;
                         }
-                        else if (t != 88 && --pcCloseWait <= 0) {
+                        else if (t != kMenuIdle && --pcCloseWait <= 0) {
                             if (pcCloseTries++ < 12) {
                                 PC_PadPress(saveData->assignPADcancel);
                                 pcCloseWait = 8;
@@ -18039,11 +18039,11 @@ void ccMenuCtrl::Disp()
                         break;
                     }
 
-#ifdef PC_PORT
-                    PcTradeEnd(0, "Kite's items full");
-#endif
                     if (saveData->GetItemSlot(0) < 0 && in0 <= 0 && (in1 == 0 || in1 - temp[1] > 0) && (in2 == 0 || in2 - temp[2] > 0)
                         && (in3 == 0 || in3 - temp[3] > 0)) {
+#ifdef PC_PORT
+                        PcTradeEnd(0, "Kite's items full");
+#endif
                         ml->index = 0;
                         waitCount = 4;
                         proccess = 40;

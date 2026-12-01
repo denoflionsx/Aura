@@ -50,9 +50,6 @@ static signed short ccCheckReadBlock()
 
 void ccStreamLoadPlay::AddStream(STREAMDATA* d)
 {
-#ifdef PC_PORT
-    pcPrefetch = 0;
-#endif
     ccStreamLoadTbl entry {};
     entry.name = d->name;
     entry.type = d->type;

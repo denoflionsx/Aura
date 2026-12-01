@@ -1017,7 +1017,7 @@ bool options_shape(int t, int* n, int* first, unsigned* disabled)
         *disabled = (unsigned)ccMenu->reverseHead & ((1u << *n) - 1);
         return true;
     }
-    if (!ccMenu || t < 0 || t >= 88 || t != ccMenu->menu || g_menu_text_menu != t) {
+    if (!ccMenu || t < 0 || t >= kMenuIdle || t != ccMenu->menu || g_menu_text_menu != t) {
         return false;
     }
     ccMenuList* ml = PC_MenuListOf(t);
@@ -1239,14 +1239,14 @@ void game_ui_state(imoq_ui_state* s)
     s->menu_type = s->menu_parent = s->menu_root = -1;
     if (ccMenu) {
         int t = ccMenu->CheckMenuType();
-        if (t == 88) { // (changing to another: the one it's changing to)
+        if (t == kMenuIdle) { // (changing to another: the one it's changing to)
             t = ccMenu->menuNext;
         }
-        if (t >= 0 && t < 89) {
+        if (t >= 0 && t < kMenuCount) {
             s->menu_type = (short)t;
             s->menu_parent = (short)PC_MenuParent(t);
             int r = t;
-            for (int k = 0; k < 8 && PC_MenuParent(r) >= 0 && PC_MenuParent(r) < 89; k++) {
+            for (int k = 0; k < 8 && PC_MenuParent(r) >= 0 && PC_MenuParent(r) < kMenuCount; k++) {
                 r = PC_MenuParent(r);
             }
             s->menu_root = (short)r;

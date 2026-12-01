@@ -8016,8 +8016,8 @@ void DUNGEON::DrawMap()
         sceVu0CopyVector(d, plw.pw->dirc);
 #ifdef PC_PORT
         PC_UiMapBegin(3);
-        PC_UiMapKite((200.0f - p[0] / 300.0f) * 2.0f - sx, p[1] / 300.0f * 2.0f - sy, -1.0f / 150.0f, 1.0f / 150.0f); // (as the icons: (200 - x / 300) * 2 - sx)
-        for (i = 0; i < 15; i++) {
+        PC_UiMapKite(((float)mapPixels - p[0] / kMapPixelUnits) * 2.0f - sx, p[1] / kMapPixelUnits * 2.0f - sy, -2.0f / kMapPixelUnits, 2.0f / kMapPixelUnits); // (as the icons: MapPixelX * 2 - sx)
+        for (i = 0; i < roomsPerFloor; i++) {
             if (minimap[level][i].flag == 1) {
                 PC_UiMapRoom(pos[level][i][0], pos[level][i][1]);
             }
@@ -8122,7 +8122,7 @@ void DUNGEON::DrawMap()
             }
 #ifdef PC_PORT
             if (type != 8 && type != 9) {
-                PC_UiMapIcon(3, x * 2 - sx, y * 2 - sy, 0, 0, startpos[0][level], 0); // (the way up)
+                PC_UiMapIcon(3, x * 2 - sx, y * 2 - sy, 0, 0, startpos[level][0], 0); // (the way up)
             }
 #endif
         }
@@ -8139,7 +8139,7 @@ void DUNGEON::DrawMap()
             map1->SetAlpha(alpha);
             map1->MakePacket(0, 1);
 #ifdef PC_PORT
-            PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[1][level], 0); // (the way down)
+            PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[level][1], 0); // (the way down)
 #endif
         }
 

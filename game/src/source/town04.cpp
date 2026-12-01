@@ -545,10 +545,10 @@ void ROOTTOWN04::DrawMap()
                 map[1]->SetPos(6.0f + (mapX + RT04ICONPOS[i].x) - 54.0f, mapY + RT04ICONPOS[i].y - cy - addy - 59.0f);
                 RT04ICONPOS[i].tmpx = (int)(6.0f + (mapX + RT04ICONPOS[i].x) - 54.0f);
                 RT04ICONPOS[i].tmpy = (int)(mapY + RT04ICONPOS[i].y - cy - addy - 59.0f);
-                if (ccCheckGusoRace() != 1) {
 #ifdef PC_PORT
-                    PC_UiMapIcon(5, RT04ICONPOS[i].x, RT04ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
+                PC_UiMapIcon(5, RT04ICONPOS[i].x, RT04ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
 #endif
+                if (ccCheckGusoRace() != 1) {
                     map[1]->ctrl |= 0x20;
                 }
             }

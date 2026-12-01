@@ -733,13 +733,13 @@ void PC_UiActions()
         imoq_gate_preview_done(&p);
     }
     PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
-    // (88: one menu changing to another, CheckMenuType: not closed)
-    if (g_save_file >= 0 && (!ccMenu || (ccMenu->CheckMenuType() != 53 && ccMenu->CheckMenuType() != 88))) {
+    // (kMenuIdle: one menu changing to another, CheckMenuType: not closed)
+    if (g_save_file >= 0 && (!ccMenu || (ccMenu->CheckMenuType() != 53 && ccMenu->CheckMenuType() != kMenuIdle))) {
         PC_UiSaveEnd(0, "menu closed");
     }
     if (g_flow) {
         int ft = ccMenu ? ccMenu->CheckMenuType() : -1;
-        if (ft != 88 && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != (g_flow == 2 ? 50 : 56))) {
+        if (ft != kMenuIdle && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != (g_flow == 2 ? 50 : 56))) {
             PC_UiTradeCancel();
             PC_UiFlowEnd(0, "menu closed");
         }
@@ -919,7 +919,7 @@ void PC_UiActions()
         if (a.kind == IMOQ_ACT_PAGE) {
             // menu.page: a tabbed list's tab, as L1/R1 turn it (menu.cpp Select: the page, the
             // help's fade again); its menu works out its rows for it (request 36.6).
-            ccMenuList* ml = t >= 0 && t < 88 ? PC_MenuListOf(t) : 0;
+            ccMenuList* ml = t >= 0 && t < kMenuIdle ? PC_MenuListOf(t) : 0;
             if (!ml || ml->disp != 9) {
                 fail(&a, "menu not open");
             }
@@ -942,13 +942,13 @@ void PC_UiActions()
         if (a.kind == IMOQ_ACT_CHOOSE || a.kind == IMOQ_ACT_BACK) {
             // menu.choose / menu.back: the field menu's cursor and the pad's OK or Cancel, so the
             // menu goes on as the player's press makes it (its own checks, its next screen).
-            int row = a.kind == IMOQ_ACT_CHOOSE && t >= 0 && t < 88 ? PC_UiOptionRow(t, a.id) : -1;
+            int row = a.kind == IMOQ_ACT_CHOOSE && t >= 0 && t < kMenuIdle ? PC_UiOptionRow(t, a.id) : -1;
             int page = -1;
             if (a.kind == IMOQ_ACT_CHOOSE && PC_UiWholeRow(t, a.id, &page, &row)) {
                 // A list of several pages shown as one (Kite's skill lists, the chat lesson: requests
                 // 46, 48, 49): the row's page turned to first, as L1/R1 would, then the row.
             }
-            if (!saveData || !ccMenu || t < 0 || t >= 88) {
+            if (!saveData || !ccMenu || t < 0 || t >= kMenuIdle) {
                 fail(&a, "menu not open");
             }
             else if (a.kind == IMOQ_ACT_CHOOSE && row < 0) {

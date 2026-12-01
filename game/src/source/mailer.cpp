@@ -479,17 +479,21 @@ int MailList_control::AddMailList()
     // opening it didn't take it off the count (issue #11). Start from the tables' own marks; the
     // save's statuses below put back what this character has read or answered.
     {
-        static int orig[2][326][2];
+        static imoq::Vector<int> orig[2]; // (read, reply per mail)
         static bool kept;
         ccMailData* tbls[2] = { MailTbl, MailTblp };
         for (int t = 0; t < 2; t++) {
-            for (int i = 0; i < 326; i++) {
+            const int count = ccGetMailCount(t != 0);
+            if (!kept) {
+                orig[t].resize(count * 2);
+            }
+            for (int i = 0; i < count && i * 2 < std::ssize(orig[t]); i++) {
                 if (!kept) {
-                    orig[t][i][0] = tbls[t][i].reFlg;
-                    orig[t][i][1] = tbls[t][i].mailFlg;
+                    orig[t][i * 2] = tbls[t][i].reFlg;
+                    orig[t][i * 2 + 1] = tbls[t][i].mailFlg;
                 }
-                tbls[t][i].reFlg = orig[t][i][0];
-                tbls[t][i].mailFlg = orig[t][i][1];
+                tbls[t][i].reFlg = orig[t][i * 2];
+                tbls[t][i].mailFlg = orig[t][i * 2 + 1];
             }
         }
         kept = true;

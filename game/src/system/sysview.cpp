@@ -86,6 +86,11 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
     this->w = w;
     this->h = h;
 
+    x *= (float)ccSys->screenW / SCREEN_W;
+    w *= (float)ccSys->screenW / SCREEN_W;
+    cx *= (float)ccSys->screenW / SCREEN_W;
+    y *= (float)ccSys->screenH / SCREEN_H;
+    h *= (float)ccSys->screenH / SCREEN_H;
 #ifdef PC_PORT
     {
         float sw = (float)ccSys->screenW;
@@ -120,11 +125,6 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
         }
     }
 #endif
-    x *= (float)ccSys->screenW / SCREEN_W;
-    w *= (float)ccSys->screenW / SCREEN_W;
-    cx *= (float)ccSys->screenW / SCREEN_W;
-    y *= (float)ccSys->screenH / SCREEN_H;
-    h *= (float)ccSys->screenH / SCREEN_H;
     cy *= (float)ccSys->screenH / SCREEN_H;
 
     *(ulong*)&scissor = ccScissor((ulong)(0.5f + x), (ulong)(0.5f + x + w) - 1, (ulong)(0.5f + y), (ulong)(0.5f + y + h) - 1);
@@ -154,6 +154,10 @@ inline void SetLayerScreen(ccView* v)
     }
 
     sceVu0UnitMatrix(s[1]);
+    s[1][0][0] = (float)(ccSys->screenW << 4) * v->ax / SCREEN_W;
+    s[1][1][1] = (float)(ccSys->screenH << 4) * v->ay / SCREEN_H;
+    s[1][3][0] = (float)(((0x1000 - ccSys->screenW + v->scissor.SCAX0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcx * (unsigned int)ccSys->screenW / SCREEN_W;
+    s[1][3][1] = (float)(((0x1000 - ccSys->screenH + v->scissor.SCAY0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcy * (unsigned int)ccSys->screenH / SCREEN_H;
 #ifdef PC_PORT
     {
         float hud_dx = 0.0f, hud_dy = 0.0f, hud = 1.0f;
@@ -182,10 +186,6 @@ inline void SetLayerScreen(ccView* v)
         }
     }
 #endif
-    s[1][0][0] = (float)(ccSys->screenW << 4) * v->ax / SCREEN_W;
-    s[1][1][1] = (float)(ccSys->screenH << 4) * v->ay / SCREEN_H;
-    s[1][3][0] = (float)(((0x1000 - ccSys->screenW + v->scissor.SCAX0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcx * (unsigned int)ccSys->screenW / SCREEN_W;
-    s[1][3][1] = (float)(((0x1000 - ccSys->screenH + v->scissor.SCAY0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcy * (unsigned int)ccSys->screenH / SCREEN_H;
     sceVu0MulMatrix(v->layer_screen, s[1], s[0]);
     ccSys->spadAdrs = (upointer)s;
 }
