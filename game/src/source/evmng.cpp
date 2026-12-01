@@ -657,6 +657,11 @@ static inline void UpdatePartyTime(ccSaveData* data, int id)
 
 static inline void SetExternFlag(ccDtMenu* menu, int flag)
 {
+#ifdef PC_PORT
+    if (!menu) {
+        return; // (the desktop menu goes when the scene changes while a message is up: the PS2 wrote to low memory)
+    }
+#endif
     menu->externFlag = flag;
 }
 
@@ -6433,9 +6438,7 @@ void ccEvent::DispInfo(const char* str0, const char* str1, char* str2)
                 ccBreathThread(1);
             }
             ccMsg->Close();
-            if (dtMenu) { // (gone if the scene changed while the message was up; the PS2 wrote to low memory)
-                SetExternFlag(dtMenu, 1);
-            }
+            SetExternFlag(dtMenu, 1);
             ccBreathThread(1);
         }
         else {

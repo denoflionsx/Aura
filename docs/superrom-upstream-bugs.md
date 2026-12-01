@@ -37,5 +37,7 @@ merge mistakes of ours.
    its info message to close and then calls `SetExternFlag(dtMenu, 1)`. If the scene changed while
    the message was up (logging into The World deletes the desktop menu), `dtMenu` is null by
    then; the earlier wait loop checks for that, this call doesn't. The PS2 writes to address 0x10
-   and carries on; a host crashes. Found by the story runner (Vol. 1 G14, logging in while the
-   message was up). Fix: check `dtMenu` before the call.
+   and carries on; a host crashes. `ccEvent::Execute`'s desktop message commands do the same
+   (three more `SetExternFlag(dtMenu, 1)` after a message closes). Found by the story runner
+   (Vol. 1 G14 and G16, logging in while a message was up). Fix: `SetExternFlag` ignores a null
+   menu.
