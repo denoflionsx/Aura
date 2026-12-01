@@ -1703,9 +1703,17 @@ static int Int2StrFF(char* str, int r, int k)
 }
 
 // Fly-font glyph indices; no terminator
+#ifdef PC_PORT
+// They are read as strings (AddStr, strcat): the PS2's layout happened to follow each with a zero,
+// a host's doesn't, and MISS showed garbage glyphs after it. Sized one more: zero-terminated
+static const char ffstrLEVELDOWN[11] = { '1', '.', '2', '.', '1', ' ', '3', '4', '5', '6' };
+static const char ffstrMISS[5] = { '+', ',', '-', '-' };
+static const char ffstrEXP[4] = { '.', '/', '0' };
+#else
 static const char ffstrLEVELDOWN[10] = { '1', '.', '2', '.', '1', ' ', '3', '4', '5', '6' };
 static const char ffstrMISS[4] = { '+', ',', '-', '-' };
 static const char ffstrEXP[3] = { '.', '/', '0' };
+#endif
 
 ccDamUprStr* ccEntryFlyFontNewExp(int col, int exp, float*, ccChar* ch)
 {

@@ -66,3 +66,9 @@ merge mistakes of ours.
    drifting more than a field's width past the edge leaves a negative quad index after the one
    wrap, and `map[x][y]` reads outside the height map: garbage on the PS2, a crash on a host.
    Fix: wrap the index the whole way (or clamp) before reading.
+
+10. **The fly-font glyph strings have no terminator** (gamectrl.cpp `ffstrMISS`, `ffstrEXP`,
+    `ffstrLEVELDOWN`, declared one char short: "no terminator"). They are passed to
+    `ccDamUprStr::AddStr`, which copies up to a zero, and `ffstrEXP` to `strcat`. The PS2 build's
+    layout happened to put a zero after each; another layout shows garbage glyphs after MISS (seen
+    on the PC). Fix: size each one more so it ends in a zero.
