@@ -24414,33 +24414,33 @@ void ccMenuCtrl::Disp()
                             // After the end test, as retail.
                             waitCount++;
                         }
+                        Disp();
+                        ccBreathThread(1);
                     }
-                    Disp();
-                    ccBreathThread(1);
-                }
 
-                menuNoiz->SetNoiz(0, 0, 0);
-                menuFade->DeleteFade(fade);
-                ccSndGateHack(2);
-                Disp();
-                ccBreathThread(1);
-                Disp();
-                ccBreathThread(1);
-                menuNext = -1;
-                menuStatus = 3;
-                bgStatus = 3;
-                if (still == 1) {
-                    ccWakeAllThread();
+                    menuNoiz->SetNoiz(0, 0, 0);
+                    menuFade->DeleteFade(fade);
+                    ccSndGateHack(2);
                     Disp();
                     ccBreathThread(1);
-                    StillOff();
-                }
-                else {
                     Disp();
                     ccBreathThread(1);
+                    menuNext = -1;
+                    menuStatus = 3;
+                    bgStatus = 3;
+                    if (still == 1) {
+                        ccWakeAllThread();
+                        Disp();
+                        ccBreathThread(1);
+                        StillOff();
+                    }
+                    else {
+                        Disp();
+                        ccBreathThread(1);
+                    }
+                    firstTime = 0;
+                    return;
                 }
-                firstTime = 0;
-                return;
             }
 
                 if (info->protect[1]) {
