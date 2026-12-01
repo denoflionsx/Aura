@@ -1173,8 +1173,20 @@ void bgmBreed()
     if (ccSnd->pgBgmFlag) {
         return;
     }
+#ifdef PC_PORT
+    // The sound thread runs on while the scene changes: no player (logging out) or no town reads
+    // through null pointers, which the PS2 survived (logged for upstream)
+    if (!plw.pw || !worldman || !worldman->roottown || !worldman->roottown->ccs) {
+        return;
+    }
+#endif
     if (ccSnd->free[3] == 0) {
         dmy = (ccDummyPosRotChunk*)worldman->roottown->ccs->GetChunkAdrsF("DMY_merchant6", 0);
+#ifdef PC_PORT
+        if (!dmy) {
+            return;
+        }
+#endif
         sceVu0CopyVector(ccSnd->freeVec, dmy->pos);
         ccSnd->free[3] = 1;
     }

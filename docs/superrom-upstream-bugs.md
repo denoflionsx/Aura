@@ -41,3 +41,9 @@ merge mistakes of ours.
    (three more `SetExternFlag(dtMenu, 1)` after a message closes). Found by the story runner
    (Vol. 1 G14 and G16, logging in while a message was up). Fix: `SetExternFlag` ignores a null
    menu.
+
+6. **`bgmBreed` reads through a null player** (sndlib.cpp): the sound thread calls it every frame
+   in the breeder's town, and it copies `plw.pw->pos` (and the town's `DMY_merchant6` dummy)
+   without checking either. Logging out frees the player while the sound thread still runs it;
+   the PS2 reads low memory, a host crashes. Found by the story runner (Vol. 1 G20, logging out
+   in Mac Anu). Fix: return when there is no player, town or dummy.
