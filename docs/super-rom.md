@@ -138,11 +138,15 @@ Done:
   event; Windows on a real GPU.
 - A review of every port block whose neighbours changed found and fixed nine misplacements.
 - docs/superrom-upstream-bugs.md lists problems in the decomp's own code.
+- Dynamic timestep in the code new with Vol. 2-4 (898a7f0): cutscenes, the Grunty race and
+  breeding, town 6, menus, the Vol. 4 bosses and effects. Checked: a field warp at 240 and 20 fps
+  reaches the same event. Left as on main: the Vol. 1 boss effects the timestep PR never handled
+  (IceMissile, ThunderStorm, Transform, Phantom, LightBallShock, LaserRain, HellSpecialExpress).
 
 To do:
 - Text mods: the TEXT/*.json tools read Infection's executable by symbol; they have to take the
   game's compiled tables (the registries are pruned, not regenerated).
-- Dynamic timestep in the code new with Vol. 2-4; a 64-bit audit of it.
+- A 64-bit audit of the code new with Vol. 2-4.
 - A longer play-through (story runner), the volume transitions, autosave and the debug save.
 - docs: building.md, desktop.md, testing.md for four discs.
 - Merge into main, then online (volume design) and server.
