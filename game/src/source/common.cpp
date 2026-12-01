@@ -5,6 +5,7 @@
 #include "source/constants.h"
 #include "source/calc.h"
 #include "source/common.h"
+#include "source/debugmode.h"
 #include "source/spc.h"
 #include "source/ccSaveData.h"
 #include "source/enetable.h"
@@ -101,7 +102,7 @@ ccChar::~ccChar()
     }
 }
 
-#ifdef IMOQ_DEBUG_MODE
+#ifdef IMOQ_DEBUG_BUILD
 namespace {
 
 // Character type bits (ccCharBaseParam::type)
@@ -165,8 +166,10 @@ void DebugHoldProtectBreak(ccChar* c, short& count, short& pp, int maxPP, int ef
 
 void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 {
-#ifdef IMOQ_DEBUG_MODE
-    p0 = DebugAffectAmount(this, ch, t, p0);
+#ifdef IMOQ_DEBUG_BUILD
+    if (IMOQ_DEBUG_ON()) {
+        p0 = DebugAffectAmount(this, ch, t, p0);
+    }
 #endif
     if (ccCheckTarget(this) != 0) {
         if (!(base->type & 0xE0) || affectType != 13) {
@@ -468,8 +471,8 @@ void ccChar::CalcReal(int flag)
         ConditionBattleEffect();
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
 
-#ifdef IMOQ_DEBUG_MODE
-        if (!flag && !ccCheckDrainEnemy(base->id)) {
+#ifdef IMOQ_DEBUG_BUILD
+        if (IMOQ_DEBUG_ON() && !flag && !ccCheckDrainEnemy(base->id)) {
             DebugHoldProtectBreak(this, b->PPcount, b->PP, dt->maxPP, -1);
         }
 #endif
@@ -495,8 +498,8 @@ void ccChar::CalcReal(int flag)
 
         ConditionBattleEffect();
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
-#ifdef IMOQ_DEBUG_MODE
-        if (!flag) {
+#ifdef IMOQ_DEBUG_BUILD
+        if (IMOQ_DEBUG_ON() && !flag) {
             DebugHoldProtectBreak(this, b->PPcount, b->PP, dt->maxPP, base->id == 0 ? 1 : 2);
         }
 #endif

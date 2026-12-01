@@ -296,7 +296,8 @@ int ccDecodeMpeg(const char* name, unsigned int flag)
     if (PC_MovieStart(name, flag & 1)) {
         retFlag = 0;
         while (!PC_MovieDone()) {
-            if (ccSys->pad[0].push && PC_MovieFrames() > 10 && (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800))) {
+            // Test boots skip movies as if the player pressed start (as readMpeg does below)
+            if (PC_MovieFrames() > 10 && (ccTestBootActive() || (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800)))) {
                 PC_MovieStop();
                 retFlag = -1;
             }

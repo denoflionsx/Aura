@@ -1,5 +1,6 @@
 #include "source/player.h"
 #include "source/testhook.h"
+#include "source/debugmode.h"
 
 #include "source/calc.h"
 #include "source/camera.h"
@@ -36,10 +37,16 @@
 
 // Debug mode (IMOQ_DEBUG_MODE): Kite's normal attack reaches its target from any distance, so a
 // test runner can fight without walking up to enemies
-#ifdef IMOQ_DEBUG_MODE
-static constexpr bool kDebugMeleeAnyRange = true;
+#ifdef IMOQ_DEBUG_BUILD
+static inline bool DebugMeleeAnyRange()
+{
+    return IMOQ_DEBUG_ON();
+}
 #else
-static constexpr bool kDebugMeleeAnyRange = false;
+static inline bool DebugMeleeAnyRange()
+{
+    return false;
+}
 #endif
 
 static const short curseTime = 90.0f * 60;
@@ -893,7 +900,7 @@ void ccPlayer::AnimCtrl()
                 }
                 else if (attack == 4) {
                     if (actNum < 7) {
-                        if (!kDebugMeleeAnyRange && !ai->CheckArmsRange(DistanceToTarget(targetChar))) {
+                        if (!DebugMeleeAnyRange() && !ai->CheckArmsRange(DistanceToTarget(targetChar))) {
                             ccSkillRequest(this, 0, 0);
                             attack = 0;
                         }
@@ -1934,7 +1941,7 @@ void ccPlayer::CheckNote(ccAnmNote* note)
             if (!targetChar->condition.dead && targetChar->HP) {
                 SetTargetDist();
 
-                if (kDebugMeleeAnyRange || (float)distTg <= 450.0f) {
+                if (DebugMeleeAnyRange() || (float)distTg <= 450.0f) {
                     targetChar->EntryAffect(this, 1, CalcBattleDamage(targetChar, skillID, 1.0f, -1), skillID, 0);
                 }
                 else {

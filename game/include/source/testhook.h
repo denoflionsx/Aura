@@ -34,7 +34,8 @@ enum class TestCommand : int {
     // Beside the nearest unopened magic portal. In a dungeon, this floor's in the order the rooms
     // connect, rooms that start an event last; result 2 when it walked one room toward the next
     // portal; 3 while a message or menu is up. Arg 0: the area's own portals, 1: any, 2: only those a
-    // scene brought. 0: none left.
+    // scene brought; | 8: also into rooms that start an event; | 16: every magic circle not yet
+    // finished, its room loaded or not (both for a quest that needs every portal). 0: none left.
     GotoPortal = 16,
     // Story actions for a scenario runner. Each does what the game's own menu does for the player
     // (mail viewer, BBS, top page, Member Address, Chaos Gate), with the same preconditions.
@@ -59,6 +60,9 @@ enum class TestCommand : int {
     OpenChest = 32, // action button on the nearest unopened treasure box here (item box menu); 2 walked up to it, 0 none, 3 not free
     ReadNews = 33, // desktop: open delivered news item arg in the News app; result 0 when it is not delivered
     GotoGlyph = 34, // Cubia's last form: stand on the lit floor glyph that calls its next core; 0 when none is lit
+    OpenGimmick = 35, // as OpenChest for the nearest gimmick of type arg (0x4000 item box, 0x10000 item object, 0x40000 symbol, 0x100000 item idol, 0x200000 time idol)
+    MakeRoom = 36, // throw bag items a shop sells away (the cheapest first) until arg slots are empty, as the item menu does; result: the empty slots
+    ActionButton = 37, // the action button on target (type << 16 | code) when no event takes it: opens its menu (a party member's Talk/Trade/Present, a shop's Talk/Buy/Sell); 0 if an event takes it or there is none, 3 not free
 };
 
 inline constexpr int kAllocCensusRows = 8;

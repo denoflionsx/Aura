@@ -4,6 +4,10 @@
 #include "host/settings.h"
 #include "games.h"
 #include "profile.h"
+#include "ps2/pine_server.h"
+#ifdef IMOQ_BUILD_GAME
+extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
+#endif
 #include "ps2/timestep.h"
 
 #ifdef _WIN32
@@ -161,6 +165,10 @@ void usage(const char* exe)
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
         "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
+        "  --test-hook [PORT]  testing: serve the test hook to tools/runner/port_test.py over PINE\n"
+        "                 on 127.0.0.1:PORT (28011; $IMOQ_TEST_HOOK)\n"
+        "  --debug-mode   testing: the decomp's debug mode (the party takes no damage, hits break\n"
+        "                 protects ...), for the story runs ($IMOQ_DEBUG_MODE)\n"
         "  --quick-start [N] debugging: skip the title and desktop, load memory card file N (1)\n"
         "                    and log straight into The World ($IMOQ_QUICK_START)\n"
         "  --deterministic  a run that goes the same every time: a virtual clock, fields when the\n"
@@ -460,6 +468,22 @@ bool parse(int argc, char** argv, Args& args)
             setenv(name, v.c_str(), 1);
 #endif
         }
+        else if (a == "--test-hook" || a == "--debug-mode") {
+            // Read below (pine::start) and by port/game/test_hook.cpp.
+            std::string v = "1";
+            if (a == "--test-hook") {
+                v = "28011";
+                if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') {
+                    v = argv[++i];
+                }
+            }
+            const char* name = a == "--test-hook" ? "IMOQ_TEST_HOOK" : "IMOQ_DEBUG_MODE";
+#ifdef _WIN32
+            _putenv_s(name, v.c_str());
+#else
+            setenv(name, v.c_str(), 1);
+#endif
+        }
         else if (a == "--debug-auto-text") {
             // Read by port/game/debug_tools.cpp.
 #ifdef _WIN32
@@ -646,6 +670,19 @@ int main(int argc, char** argv)
     if (!parse(argc, argv, args)) {
         usage(argv[0]);
         return 2;
+    }
+    if (const char* hook = std::getenv("IMOQ_TEST_HOOK"); hook && *hook) {
+        if (!pine::start(std::atoi(hook))) {
+            std::fprintf(stderr, "the test hook can't listen on port %s\n", hook);
+            return 1;
+        }
+#ifdef IMOQ_BUILD_GAME
+        // The runner arms the hook before the game boots (a test boot from the logos on: armed at
+        // the title, the title's opening stream would stay up over the new game)
+        for (int i = 0; i < 3000 && !PC_TestHookArmed(); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+#endif
     }
     if (!args.gs_replay.empty()) {
         std::fflush(stdout);

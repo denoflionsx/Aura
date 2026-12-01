@@ -1,5 +1,6 @@
 #include "source/itemtbl.h"
 #include "source/savext.h"
+#include <cstring>
 #include <iterator>
 #include "source/constants.h"
 #include "source/namemsg.h"
@@ -583,6 +584,7 @@ restart:
 
 #ifdef PC_PORT
 extern "C" void PC_OverlayLoaded(int num, const char* fn); // display mode follows the module
+const imoq::TestWorldHooks* PC_TestWorldHooks(); // (testworld.cpp)
 void PC_RefreshLayerScreens(); // port/game/ws_boards.cpp: layers made before take the new mode
 #endif
 
@@ -614,6 +616,11 @@ int ccLoadOverlay(int num, const char* fn)
     }
     ret = tsm->GetParamValue(3);
     ccDeleteThread(tsm);
+#ifdef PC_PORT
+    if (std::strstr(fn, "GCMN")) {
+        ccTestWorld = PC_TestWorldHooks();
+    }
+#endif
     return ret;
 }
 

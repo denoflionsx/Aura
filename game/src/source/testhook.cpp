@@ -408,6 +408,9 @@ int RunCommand(imoq::TestCommand command, int arg)
     case imoq::TestCommand::Ascend:
     case imoq::TestCommand::GotoPortal:
     case imoq::TestCommand::GotoGlyph:
+    case imoq::TestCommand::OpenGimmick:
+    case imoq::TestCommand::ActionButton:
+    case imoq::TestCommand::MakeRoom:
     case imoq::TestCommand::DataDrain:
         // In-world commands live in the GCMN overlay (testworld.cpp); refused while it is not loaded
         return ccTestWorld ? ccTestWorld->command(command, arg) : 0;

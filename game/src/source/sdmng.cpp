@@ -822,7 +822,7 @@ void ccSaveSys::MainProccess()
     }
 }
 
-#ifdef IMOQ_DEBUG_MODE
+#ifdef IMOQ_DEBUG_BUILD
 namespace {
 
 // Virus Core A-Z are key items 0-25 (itemTblE)
@@ -898,8 +898,10 @@ int ccSaveSys::ReadSlot(int vol)
             }
             saveExt = loaded;
             ccSyncExtensionFromSave();
-#ifdef IMOQ_DEBUG_MODE
-            ccDebugRefill(saveData);
+#ifdef IMOQ_DEBUG_BUILD
+            if (IMOQ_DEBUG_ON()) {
+                ccDebugRefill(saveData);
+            }
 #endif
             ret = 0x1017;
         }
@@ -1630,8 +1632,10 @@ void ccSaveData::Init(int flag)
         ccSys->SetDisplayOffset(screenX, screenY);
 
         SetSoundEnv();
-#ifdef IMOQ_DEBUG_MODE
-        ccDebugRefill(this);
+#ifdef IMOQ_DEBUG_BUILD
+        if (IMOQ_DEBUG_ON()) {
+            ccDebugRefill(this);
+        }
 #endif
     }
 
@@ -2994,12 +2998,14 @@ void ccSaveData::Init(int flag)
 
     void ccSaveData::AddLvErosion(int n, float f)
     {
-#ifdef IMOQ_DEBUG_MODE
+#ifdef IMOQ_DEBUG_BUILD
         // Debug mode: Data Drain leaves the bracelet's erosion alone, so a drain never risks the forced
         // game over it can roll at full erosion
-        static_cast<void>(n);
-        static_cast<void>(f);
-        return;
+        if (IMOQ_DEBUG_ON()) {
+            static_cast<void>(n);
+            static_cast<void>(f);
+            return;
+        }
 #endif
         int erosionTbl[16] = { 7, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 20 };
 

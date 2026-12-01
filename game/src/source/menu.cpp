@@ -24212,8 +24212,10 @@ void ccMenuCtrl::Disp()
 
             switch (proccess) {
             case 0:
-#ifdef IMOQ_DEBUG_MODE
-                ccDebugRefill(saveData);
+#ifdef IMOQ_DEBUG_BUILD
+                if (IMOQ_DEBUG_ON()) {
+                    ccDebugRefill(saveData);
+                }
 #endif
                 menuStatus = 3;
                 exceptionDisp = 0;

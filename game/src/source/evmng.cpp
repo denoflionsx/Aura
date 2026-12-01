@@ -7746,7 +7746,13 @@ void ccEventStream(int num, int mf)
         ccBreathThread(1);
     }
 
+#ifdef PC_PORT
+    // The scene's playing state (8) lasts only while it plays: this fiber runs on ticks, so a
+    // scene skipped at once (a test boot's) can end (0x20) between two of them, unseen
+    while (!(ccs->state & (8 | 0x20))) {
+#else
     while (!(ccs->state & 8)) {
+#endif
         ccBreathThread(1);
     }
 

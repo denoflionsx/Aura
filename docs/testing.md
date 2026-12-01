@@ -207,6 +207,38 @@ No" and "it waits for a press here".
 - **Prefixes:** a new scenario that starts where another ends begins with the other's string, so
   the shared part is fixed in one place.
 
+## The decomp's test runner: `tools/runner/port_test.py`
+
+The decomp's PCSX2 test runner, story runner and sidequest runner (`tools/runner/pcsx2_test.py`,
+`story_vol1-4.py`, `side_vol1-4.py`, copied unchanged from IMOQ_Decomp's `IMOQ` branch) drive the
+port as they drive PCSX2. `--test-hook` makes the game serve the test hook over PINE on
+127.0.0.1:28011 (`port/ps2/pine_server.cpp`, at the addresses `port/game/test_hook.cpp` maps);
+`--debug-mode` turns on the decomp's debug mode (the party takes no damage ...), which the story
+runs need. `port_test.py` starts the game with both, in a window so a failing run can be watched,
+runs the driver, and keeps the save after each story group in `build/story-saves/`.
+
+```bash
+tools/runner/port_test.py --test desktop
+```
+
+```bash
+tools/runner/port_test.py --windows --test story --from 1 --to 2
+```
+
+```bash
+tools/runner/port_test.py --windows --test story --resume --from 3 --to 30
+```
+
+- `--windows` (under WSL) runs the Windows build in `D:\Claude\imoq_superrom` on the Windows
+  desktop, the driver with Windows' `python.exe`; without it, the Linux build in `build/sr-linux`.
+  `--headless` for no window.
+- Tests: `desktop`, `town`, `field`, `dungeon`, `portal`, `drain`, `relogin`, `bbs`, `saveext`,
+  `story` (`--from`/`--to` main event groups, `--resume`, `--from-save G`, `--side 50,51`,
+  `--with-side`, `--jump`); the rest of the options go to `pcsx2_test.py` (see its `--help`).
+- The game waits for the runner to arm the hook before it boots. The work folder (`build/runner`,
+  or `runner\` beside the Windows exe) holds the card; the game's log is beside the exe.
+- When upstream's scripts change, copy them over again; `port_test.py` is the port's own half.
+
 ## Seeing the result
 
 | How | Gives |

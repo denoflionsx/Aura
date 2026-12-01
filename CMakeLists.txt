@@ -157,6 +157,9 @@ target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-u
 target_compile_options(ps2rt PRIVATE -O3)
 find_package(Threads REQUIRED)
 target_link_libraries(ps2rt PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(ps2rt PUBLIC ws2_32) # the test hook's PINE server (ps2/pine_server.cpp)
+endif()
 if(TARGET imoq_miniz)
     target_link_libraries(ps2rt PUBLIC imoq_miniz)
     # The asset tree (milestone 7): the decomp's tools/assets ported (port/assets/).
