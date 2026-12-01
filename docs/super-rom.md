@@ -146,3 +146,28 @@ To do:
 - A longer play-through (story runner), the volume transitions, autosave and the debug save.
 - docs: building.md, desktop.md, testing.md for four discs.
 - Merge into main, then online (volume design) and server.
+
+## Text and tables for mods (TEXT/<unit>.json)
+
+On this branch the text tools read the game's own tables instead of Infection's executable:
+
+- `tools/gen_text_registry.py` scans game/src (and the .inc files it includes) and writes
+  `game/include/source/<file>_registry.inc` for every file with tables: each table's name,
+  address, size and type, the struct layouts it uses (offsetof: the PC build's own) and the length
+  of every string literal (multi-line strings hold NUL-separated lines). Run it after changing game
+  sources. `tools/text_tables_extra.txt` names tables registered besides those found by type.
+- A unit is a source file (`evmsg`, `itemtbl`, `strtbl` ...), its JSON an object of tables by
+  symbol name. Every text table of the four volumes is there (3,700 tables in 132 units), with Vol.
+  2-4's new ones (`evMsgM401`, ...).
+- A table is a list (of rows: objects by field name; a 2D table a list of rows). A string is text,
+  or a list of lines when the literal holds NUL-ended lines (`["I'll check my e-mail first.", "",
+  ""]`); `null` is no string. A pointer to another table (or a row of it) is its name (`"evMsgM101"`,
+  `"rtpcChat[3]"`).
+- Kept from the earlier format, for IMOQ Studio: messages' fields are `mode` and `lines`; item codes
+  are `"R000"`; the item lists read `"R000 x5 Health Drink"` (shops, item boxes, starting items,
+  trades, equipment lists), enemy lists `"130 Goblin"`. Names come from the tables as edited.
+- Patching writes only what differs, so a mod can hold a whole unit or just the tables it edits.
+  Checked: every unpacked unit, loaded back unchanged, changes nothing.
+- Voice lines (VOICE/) and cutscene members (STREAM/) read the same registries; the cutscene banks
+  are Quarantine's STRCMNE, STR1E-STR4E and STRSUBE (the built Japanese banks are rebuilt from
+  them, not edited).

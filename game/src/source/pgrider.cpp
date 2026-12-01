@@ -1511,3 +1511,8 @@ void ccSetPuccigusoPos(float* p, float* d)
         sceVu0CopyVector(pcgs->dirc, d);
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/pgrider_registry.inc" // (the asset tools' text and tables)
+#endif

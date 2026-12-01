@@ -1860,3 +1860,8 @@ int ccBossSkillDamage(ccBoss* attacker, float* tPos, int skillID)
 {
     return ccBossSkillDamage(attacker, tPos, ccGetBossSkillParam(skillID));
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss_registry.inc" // (the asset tools' text and tables)
+#endif

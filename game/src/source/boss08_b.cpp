@@ -2559,3 +2559,8 @@ void ccBoss08Root::Think()
     }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss08_b_registry.inc" // (the asset tools' text and tables)
+#endif

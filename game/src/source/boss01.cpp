@@ -1459,3 +1459,8 @@ void ccBoss01::OnMagicAtk()
         break;
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss01_registry.inc" // (the asset tools' text and tables)
+#endif

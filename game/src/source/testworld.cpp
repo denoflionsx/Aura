@@ -930,3 +930,8 @@ bool ccTestTakeDoorEnter()
     doorEnterPending = false;
     return pending;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/testworld_registry.inc" // (the asset tools' text and tables)
+#endif

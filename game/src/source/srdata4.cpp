@@ -229,3 +229,8 @@ StfRoll4Text stfRoll4EndMsg[3] = {
     { 0.0f, 200.0f, "\x81\x40           \x81\x40www.dothack.com" },
     { -1.0f, -1.0f, 0 },
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/srdata4_registry.inc" // (the asset tools' text and tables)
+#endif

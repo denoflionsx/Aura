@@ -734,3 +734,8 @@ void EVENTAREAB8::DrawRock()
         }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/areabk0_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -719,3 +719,8 @@ void ROOTTOWN04::Draw()
     }
     worldman->SetActiveLayer(0);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/town04_registry.inc" // (the asset tools' text and tables)
+#endif

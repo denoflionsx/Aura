@@ -1165,3 +1165,8 @@ static void ccEpitaphMsg(const char** estr0, int mn)
         ccBreathThread(1);
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/useitem_registry.inc" // (the asset tools' text and tables)
+#endif

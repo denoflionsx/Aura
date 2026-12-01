@@ -405,3 +405,8 @@ void ccEnemyV::note(ccAnmNote* note)
         wc->note(this, note);
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/enemyV_registry.inc" // (the asset tools' text and tables)
+#endif

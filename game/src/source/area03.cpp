@@ -231,3 +231,8 @@ void EVENTAREA03B::Draw()
 {
     SetPanelStatus(3, ccMenu);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/area03_registry.inc" // (the asset tools' text and tables)
+#endif

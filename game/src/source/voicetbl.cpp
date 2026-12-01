@@ -907,3 +907,8 @@ VOICE_DATA miaVoiceTblE[10] = {
 #include "pc_text.h"
 #include "source/voicetbl_voice_registry.inc" // (a mod's edited voice lines)
 #endif
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/voicetbl_registry.inc" // (the asset tools' text and tables)
+#endif

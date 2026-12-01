@@ -1542,3 +1542,8 @@ ccSpcChar* ccFellowStart(int id, int listNum, int cmd)
 
     return fellow;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/fellow_registry.inc" // (the asset tools' text and tables)
+#endif

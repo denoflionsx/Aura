@@ -1519,3 +1519,8 @@ void ccFacePanel::Draw(float x, float y, int a)
     win->SendPacket();
     face->SendPacket();
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/menuwin_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -452,3 +452,8 @@ void ccDog::effect()
     sceVu0ApplyMatrix(s, m, s);
     effSmoke(p, s, 3.0f, 10, c, 0x200, 0x20);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/dog_registry.inc" // (the asset tools' text and tables)
+#endif

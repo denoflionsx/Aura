@@ -1125,3 +1125,8 @@ void ccChatMsg::DrawWindow(int h, int v, int n, int col, int a)
     window->SetDrawPos(h + n / 3, v + 24);
     window->MakePacket(7, 1);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/message_registry.inc" // (the asset tools' text and tables)
+#endif

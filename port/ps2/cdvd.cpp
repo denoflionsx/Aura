@@ -1337,4 +1337,7 @@ extern "C" int PC_ExtractEntry(const char* dir, const char* category_path, const
 extern "C" void PC_TextRegister(const char*, const PcTextTable*, int)
 {
 }
+extern "C" void PC_TextRegisterType(const char*, unsigned long, const PcTextField*, int)
+{
+}
 #endif

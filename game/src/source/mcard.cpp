@@ -581,3 +581,8 @@ int ccMcard::CheckPort(int portNum, int slot)
 void ccMcard::errorCheck(int, int)
 {
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/mcard_registry.inc" // (the asset tools' text and tables)
+#endif

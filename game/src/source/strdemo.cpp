@@ -7218,3 +7218,8 @@ void ccSetStreamDemoThread(ccStream* ccs)
 
 const float strViewHeight = 384.0f;
 const float strViewWidth = 512.0f;
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/strdemo_registry.inc" // (the asset tools' text and tables)
+#endif

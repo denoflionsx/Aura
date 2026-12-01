@@ -2232,3 +2232,8 @@ int ccBossKyvia03::EntrySlave(int sn, int on)
 
     return ret;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/kyvia03_registry.inc" // (the asset tools' text and tables)
+#endif

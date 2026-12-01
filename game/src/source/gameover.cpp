@@ -386,3 +386,8 @@ ccGameOverNoise::~ccGameOverNoise()
     delete SF1;
     delete noiz;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/gameover_registry.inc" // (the asset tools' text and tables)
+#endif

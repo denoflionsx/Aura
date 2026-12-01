@@ -3052,3 +3052,8 @@ int ccCheckParticleGenerator(ccParticleGenerator* gp)
 
     return 0;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/particle_registry.inc" // (the asset tools' text and tables)
+#endif

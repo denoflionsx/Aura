@@ -714,3 +714,8 @@ int ccMerchan::eventAct()
     }
     return 0;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/merchan_registry.inc" // (the asset tools' text and tables)
+#endif

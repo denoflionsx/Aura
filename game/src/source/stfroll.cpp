@@ -1088,3 +1088,8 @@ void ccThStaffRollLine::DrawBackShadow(ccMask*)
         link = link->Next();
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/stfroll_registry.inc" // (the asset tools' text and tables)
+#endif

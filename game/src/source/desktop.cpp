@@ -73,3 +73,8 @@ void ccThDesktop(void* data)
         desk->ChooseMode();
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/desktop_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -2933,3 +2933,8 @@ void ccDtMenu::StrwinMenuDisp()
         PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/dtmenu_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -1699,3 +1699,8 @@ void kyviaGomora::SetMasterPos(sceVu0FVECTOR* POS)
     sceVu0CopyVector(pos, *CorePos);
     sceVu0AddVector(pos, pos, OffSet);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/kyviaGomora_registry.inc" // (the asset tools' text and tables)
+#endif

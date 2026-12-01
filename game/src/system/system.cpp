@@ -725,3 +725,8 @@ void ccSystem::SetScreenModeMain()
 
     changeScreen_hf = -1;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/system_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -555,3 +555,8 @@ extern "C" int PC_AssetsUnpack(const char* dir)
 }
 
 #endif
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/filelib_registry.inc" // (the asset tools' text and tables)
+#endif

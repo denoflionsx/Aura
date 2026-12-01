@@ -1779,3 +1779,8 @@ void ccBoss06::OnThinkMagic()
         }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss06_registry.inc" // (the asset tools' text and tables)
+#endif

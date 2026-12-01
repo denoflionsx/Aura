@@ -387,3 +387,8 @@ unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
 
     return 0;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/toppage_registry.inc" // (the asset tools' text and tables)
+#endif

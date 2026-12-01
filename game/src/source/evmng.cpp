@@ -8718,3 +8718,8 @@ int ccCheckGtHack()
 {
     return gtHackFlag;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/evmng_registry.inc" // (the asset tools' text and tables)
+#endif

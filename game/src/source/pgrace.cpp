@@ -1065,3 +1065,8 @@ ccGusoRaceRival* ccGetGusoRaceRival(int course)
 {
     return gusoRaceRival[course - 1];
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/pgrace_registry.inc" // (the asset tools' text and tables)
+#endif

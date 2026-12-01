@@ -2730,3 +2730,8 @@ void ccBoss05Brother::OnExit()
     ccDeleteCmnd(this);
     OffBodyHit();
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss05_registry.inc" // (the asset tools' text and tables)
+#endif

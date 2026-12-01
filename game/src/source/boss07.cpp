@@ -1697,3 +1697,8 @@ void ccBoss07::OnThinkEpitaphWave()
 void ccBoss07::OnThinkPoison()
 {
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss07_registry.inc" // (the asset tools' text and tables)
+#endif

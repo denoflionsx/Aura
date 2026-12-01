@@ -124,3 +124,8 @@ int ccGetMovieClearVolume(int index)
     }
     return 4;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/MediaTbl_registry.inc" // (the asset tools' text and tables)
+#endif

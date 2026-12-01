@@ -2200,3 +2200,8 @@ void ccBoss04::OnThinkMagic()
         break;
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss04_registry.inc" // (the asset tools' text and tables)
+#endif

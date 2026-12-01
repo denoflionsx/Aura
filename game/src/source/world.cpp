@@ -4740,3 +4740,8 @@ void WORLD::ShowMap()
 {
     mapFlag = 1;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/world_registry.inc" // (the asset tools' text and tables)
+#endif

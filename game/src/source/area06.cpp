@@ -276,3 +276,8 @@ void EVENTAREA06::Draw()
         cloud[i]->Draw();
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/area06_registry.inc" // (the asset tools' text and tables)
+#endif

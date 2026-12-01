@@ -63,6 +63,8 @@ struct RegisteredTable {
     unsigned long bytes;
 };
 std::vector<RegisteredTable> registered_tables(const std::string& unit);
+// Every typed table of this type, in any unit (tools/gen_text_registry.py: "T:VOICE_DATA")
+std::vector<RegisteredTable> registered_tables_of_type(const std::string& type);
 
 // The asset overlay's edited STREAM members (stream.cpp): each packed, gzipped and appended to an
 // extended copy of its STREAM file, the game's stream tables pointed at it. The count of members.

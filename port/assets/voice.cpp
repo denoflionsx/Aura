@@ -158,6 +158,69 @@ std::vector<Table> tables(const Elf& elf, const Memory& memory)
     return out;
 }
 
+// The four-volume tree: the voice tables as the game itself holds them (the registries' VOICE_DATA
+// tables) and their banks as it picks them (sndlib.cpp, PC_VoiceBanks): no executable to read.
+extern "C" void PC_VoiceBanks(void (*each)(const void* table, const char* path, void* ctx), void* ctx);
+extern "C" const char* PC_VoiceFile(int index, int english);
+// (builds without the game: no tables; sndlib.cpp's replace these)
+extern "C" __attribute__((weak)) void PC_VoiceBanks(void (*)(const void*, const char*, void*), void*)
+{
+}
+extern "C" __attribute__((weak)) const char* PC_VoiceFile(int, int)
+{
+    return nullptr;
+}
+
+std::string host_disc_path(const char* s)
+{
+    std::string p = s ? s : "";
+    if (p.rfind("cdrom0:\\", 0) == 0) {
+        p = p.substr(8);
+    }
+    std::replace(p.begin(), p.end(), '\\', '/');
+    return p;
+}
+
+std::vector<Table> tables_native()
+{
+    std::map<const void*, std::string> banks;
+    PC_VoiceBanks(
+        [](const void* table, const char* path, void* ctx) {
+            auto& m = *static_cast<std::map<const void*, std::string>*>(ctx);
+            if (table && path) {
+                m.emplace(table, host_disc_path(path));
+            }
+        },
+        &banks);
+    std::map<std::string, std::string> named = { { "bgmWavTbl", "VOICE/BGM.BIN" }, { "voiceFoodTbl", "VOICE/FOOD.BIN" }, { "voiceFoodTblE", "VOICE_E/FOOD_E.BIN" } };
+    for (const auto& [name, index] : ev_voice_files()) {
+        named[name] = host_disc_path(PC_VoiceFile(index, 0));
+        named[name + "E"] = host_disc_path(PC_VoiceFile(index, 1));
+    }
+    std::vector<Table> out;
+    for (const RegisteredTable& r : registered_tables_of_type("T:VOICE_DATA")) {
+        std::string bank;
+        auto b = banks.find(r.address);
+        if (b != banks.end()) {
+            bank = b->second;
+        }
+        else if (named.count(r.name)) {
+            bank = named[r.name];
+        }
+        if (bank.empty() || !r.bytes) {
+            continue;
+        }
+        bool ev = is_ev(r.name) || bank.find("/EVVOL") != std::string::npos;
+        Table t { ev ? "voicetbl" : "seWavTbl", r.name, bank, {} };
+        const int32_t* e = static_cast<const int32_t*>(r.address);
+        for (size_t i = 0; i + 1 < r.bytes / 4; i += 2) {
+            t.entries.push_back({ e[i], e[i + 1] });
+        }
+        out.push_back(t);
+    }
+    return out;
+}
+
 std::pair<int32_t, int32_t> no_line(const std::string& unit)
 {
     return unit == "seWavTbl" ? std::pair<int32_t, int32_t> { 0, 0 } : std::pair<int32_t, int32_t> { -1, -1 };
@@ -253,16 +316,19 @@ int unpack_voice(const fs::path& out)
 {
     ps2::status_set("Unpacking voice banks");
     ps2::HostAllocScope host_alloc;
-    Bytes exe;
-    Elf elf;
-    std::string boot = ps2::cdvd_boot_file();
-    if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
-        ps2_log("[assets] VOICE: the disc's executable doesn't read");
-        return 0;
+    std::vector<Table> listing = tables_native();
+    if (listing.empty()) {
+        Bytes exe;
+        Elf elf;
+        std::string boot = ps2::cdvd_boot_file();
+        if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
+            ps2_log("[assets] VOICE: the disc's executable doesn't read");
+            return 0;
+        }
+        Memory memory { elf, {} };
+        read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
+        listing = tables(elf, memory);
     }
-    Memory memory { elf, {} };
-    read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
-    std::vector<Table> listing = tables(elf, memory);
     auto segments = line_names(listing);
     int done = 0;
     for (const char* folder : { "VOICE", "VOICE_E" }) {
@@ -383,16 +449,19 @@ int patch_voice_with(const std::map<std::string, fs::path>& edited)
     if (edited.empty()) {
         return 0;
     }
-    Bytes exe;
-    Elf elf;
-    std::string boot = ps2::cdvd_boot_file();
-    if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
-        ps2_log("[mods] VOICE: the game's executable doesn't read: the edited voice lines are left out");
-        return 0;
+    std::vector<Table> listing = tables_native();
+    if (listing.empty()) {
+        Bytes exe;
+        Elf elf;
+        std::string boot = ps2::cdvd_boot_file();
+        if (boot.empty() || !read_disc("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
+            ps2_log("[mods] VOICE: the game's executable doesn't read: the edited voice lines are left out");
+            return 0;
+        }
+        Memory memory { elf, {} };
+        read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
+        listing = tables(elf, memory);
     }
-    Memory memory { elf, {} };
-    read_disc("\\DATA\\GCMN.PRG;1", &memory.image);
-    std::vector<Table> listing = tables(elf, memory);
     auto names = line_names(listing);
     // bank -> file -> (offset, size) of the line as the tables have it.
     std::map<std::string, std::map<std::string, std::pair<int32_t, int32_t>>> lines;

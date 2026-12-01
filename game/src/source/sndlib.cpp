@@ -2514,3 +2514,38 @@ void ccSndWavInterlude(int playNum)
     }
     ccBreathThread(10);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/sndlib_registry.inc" // (the asset tools' text and tables)
+#endif
+
+#ifdef PC_PORT
+// port/assets/voice.cpp (the voice banks as one WAV per line): which bank file each voice table's
+// lines are in, as the game picks them: the party's (voiceData), the four volumes' event scenes
+// (evVoiceDataVol*: main, sub, parody; Japanese and English), and evVoiceFile by index for the rest.
+extern "C" void PC_VoiceBanksVol1(void (*each)(const void*, const char*, void*), void* ctx);
+extern "C" void PC_VoiceBanksVol2(void (*each)(const void*, const char*, void*), void* ctx);
+extern "C" void PC_VoiceBanksVol3(void (*each)(const void*, const char*, void*), void* ctx);
+extern "C" void PC_VoiceBanksVol4(void (*each)(const void*, const char*, void*), void* ctx);
+extern "C" void PC_VoiceBanks(void (*each)(const void* table, const char* path, void* ctx), void* ctx)
+{
+    for (int i = 0; i < std::ssize(voiceData); i++) {
+        each(voiceData[i], spcVoiceData[i], ctx);
+        each(voiceDataE[i], spcVoiceDataE[i], ctx);
+    }
+    // The volumes' event scenes: each evWav file lists its own (PC_VoiceBanksVol)
+    PC_VoiceBanksVol1(each, ctx);
+    PC_VoiceBanksVol2(each, ctx);
+    PC_VoiceBanksVol3(each, ctx);
+    PC_VoiceBanksVol4(each, ctx);
+}
+
+extern "C" const char* PC_VoiceFile(int index, int english)
+{
+    if (index < 0 || index >= (english ? (int)std::size(evVoiceFileE) : (int)std::size(evVoiceFile))) {
+        return 0;
+    }
+    return english ? evVoiceFileE[index] : evVoiceFile[index];
+}
+#endif

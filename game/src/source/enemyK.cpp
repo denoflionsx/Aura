@@ -346,3 +346,8 @@ void ccEnemyK::note(ccAnmNote* note)
         break;
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/enemyK_registry.inc" // (the asset tools' text and tables)
+#endif

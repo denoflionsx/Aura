@@ -488,3 +488,37 @@ VOICE_DATA* evVoiceDataVol1SE[51] = {
 #include "pc_text.h"
 #include "source/evWav1_voice_registry.inc" // (a mod's edited voice lines)
 #endif
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/evWav1_registry.inc" // (the asset tools' text and tables)
+#endif
+
+#ifdef PC_PORT
+// port/assets/voice.cpp, through sndlib.cpp's PC_VoiceBanks: this volume's event voice tables and
+// their bank files
+extern "C" const char* PC_VoiceFile(int index, int english);
+extern "C" void PC_VoiceBanksVol1(void (*each)(const void*, const char*, void*), void* ctx)
+{
+    for (VOICE_DATA* t : evVoiceDataVol1M) {
+        if (t) {
+            each(t, PC_VoiceFile(6, 0), ctx);
+        }
+    }
+    for (VOICE_DATA* t : evVoiceDataVol1S) {
+        if (t) {
+            each(t, PC_VoiceFile(7, 0), ctx);
+        }
+    }
+    for (VOICE_DATA* t : evVoiceDataVol1ME) {
+        if (t) {
+            each(t, PC_VoiceFile(6, 1), ctx);
+        }
+    }
+    for (VOICE_DATA* t : evVoiceDataVol1SE) {
+        if (t) {
+            each(t, PC_VoiceFile(7, 1), ctx);
+        }
+    }
+}
+#endif

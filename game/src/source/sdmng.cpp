@@ -3699,3 +3699,8 @@ void ccSaveData::Init(int flag)
 
         return 0;
     }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/sdmng_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -782,3 +782,8 @@ void ROOTTOWN01::Draw()
         }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/town01_registry.inc" // (the asset tools' text and tables)
+#endif

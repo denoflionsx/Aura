@@ -11067,3 +11067,8 @@ int getExdefense(ccChar* tp, int sid)
 
     return result;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/personal_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -3233,3 +3233,8 @@ void ccBoss02Slave::SetLotate()
     sceVu0CopyVector(Pos, pos);
     Pos[2] += 150.0f;
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss02_registry.inc" // (the asset tools' text and tables)
+#endif

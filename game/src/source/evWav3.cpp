@@ -542,3 +542,37 @@ VOICE_DATA* evVoiceDataVol3SE[50] = {
     0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,
     0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,
 };
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/evWav3_registry.inc" // (the asset tools' text and tables)
+#endif
+
+#ifdef PC_PORT
+// port/assets/voice.cpp, through sndlib.cpp's PC_VoiceBanks: this volume's event voice tables and
+// their bank files
+extern "C" const char* PC_VoiceFile(int index, int english);
+extern "C" void PC_VoiceBanksVol3(void (*each)(const void*, const char*, void*), void* ctx)
+{
+    for (VOICE_DATA* t : evVoiceDataVol3M) {
+        if (t) {
+            each(t, PC_VoiceFile(12, 0), ctx);
+        }
+    }
+    for (VOICE_DATA* t : evVoiceDataVol3S) {
+        if (t) {
+            each(t, PC_VoiceFile(13, 0), ctx);
+        }
+    }
+    for (VOICE_DATA* t : evVoiceDataVol3ME) {
+        if (t) {
+            each(t, PC_VoiceFile(12, 1), ctx);
+        }
+    }
+    for (VOICE_DATA* t : evVoiceDataVol3SE) {
+        if (t) {
+            each(t, PC_VoiceFile(13, 1), ctx);
+        }
+    }
+}
+#endif

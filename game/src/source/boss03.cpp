@@ -3601,3 +3601,8 @@ void ccLeafMark::InitAtOnce()
         SetPause(1);
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/boss03_registry.inc" // (the asset tools' text and tables)
+#endif
