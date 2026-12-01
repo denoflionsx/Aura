@@ -253,7 +253,23 @@ inline void* GetWorkSub(int size, ccDrawPacketTag*& grpRoot, int csize)
     }
 }
 
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+#endif
 void* ccDrawPacketCtrl::GetWork(int size)
 {
+#ifdef PC_PORT
+    void* work = GetWorkSub(size, useGrp->grpRoot, ccDrawPacket::checkSize);
+    if (!work) {
+        // the draw that asked is dropped (and what follows it in that model): say so, a few times
+        static int logged;
+        if (logged < 8) {
+            logged++;
+            ps2_log("[packet] draw packet memory is full (%d bytes asked): a draw was dropped", size);
+        }
+    }
+    return work;
+#else
     return GetWorkSub(size, useGrp->grpRoot, ccDrawPacket::checkSize);
+#endif
 }
