@@ -351,13 +351,13 @@ void InitCCSys()
     sceDmaSend(dma0, &mcVu0_Top);
 
 
-
-
-
-
-
+#ifdef PC_PORT
+    // Packets are larger with native pointers and the GPU renderer's mesh records: the PS2's
+    // 3 MiB ran out in crowded scenes (the town's draws were dropped, the characters drawn)
+    ccSys->sysPacket = new ccDrawPacket(0x900000);
+#else
     ccSys->sysPacket = new ccDrawPacket(0x300000);
-
+#endif
 
     sysLayer.Init(0, 0);
     ccLayer::active = &sysLayer;
