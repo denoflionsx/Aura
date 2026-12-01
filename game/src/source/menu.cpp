@@ -2961,7 +2961,7 @@ void ccMenuCtrl::Disp()
                     interNoiz = 0;
                 }
                 else if (interNoiz == 3) {
-                    if (!(ccSys->count & 0x3F) && (!(ccSys->count & 0x7F) || (rand() & 1))) {
+                    if (fixed && !(ccSys->count & 0x3F) && (!(ccSys->count & 0x7F) || (rand() & 1))) {
                         int r;
                         int g;
 
@@ -2976,7 +2976,7 @@ void ccMenuCtrl::Disp()
                     }
                 }
                 else if (interNoiz == 5) {
-                    if (!(ccSys->count & 0x1F)) {
+                    if (fixed && !(ccSys->count & 0x1F)) {
                         if (!(ccSys->count & 0x5F) || !(rand() & 3)) {
                             int r;
                             int g;
@@ -2992,7 +2992,7 @@ void ccMenuCtrl::Disp()
                         cameraShake(2, 1, 30, 2);
                     }
 
-                    if (!(ccSys->count & 7)) {
+                    if (fixed && !(ccSys->count & 7)) {
                         ccSeOn(0x102);
                     }
                 }
@@ -21882,7 +21882,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 31:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     OpenTalk(&kiteSelfTalk[1], kiteSelfTalk[1].name);
                     proccess++;
                 }
@@ -22363,7 +22363,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 31:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     OpenTalk(&kiteSelfTalk[1], kiteSelfTalk[1].name);
                     proccess++;
                 }
@@ -23185,7 +23185,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 31:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     OpenTalk(&kiteSelfTalk[1], kiteSelfTalk[1].name);
                     proccess++;
                 }
@@ -23500,7 +23500,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 31:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     OpenTalk(&kiteSelfTalk[1], kiteSelfTalk[1].name);
                     proccess++;
                 }
@@ -25660,7 +25660,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 2:
-                if (waitCount++ >= 6) {
+                if (PC_MenuWait(waitCount) >= 6) {
                     ml->x = 6;
                     ml->y = 2;
                     ml->my = ml->y;
@@ -25986,7 +25986,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 42:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     ccSaveData* s42;
                     ccSaveData* s43;
                     char rank = gusoRace->rank;
@@ -26012,7 +26012,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 44:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     int rank = gusoRace->rank;
                     ccItemList* il;
 
@@ -26064,7 +26064,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 52:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     proccess++;
                 }
                 break;
@@ -26092,7 +26092,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 55:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     char str[56];
                     char num[8];
 
@@ -26120,7 +26120,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 57:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     proccess = 60;
                 }
                 break;
@@ -26536,7 +26536,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 2:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     proccess = 40;
                 }
                 break;
@@ -26560,7 +26560,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 5:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     proccess++;
                 }
                 break;
@@ -26584,7 +26584,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 8:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     proccess = 10;
                 }
                 break;
@@ -26604,7 +26604,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 11:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     OpenTalk(registCompleteMsg, CharBaseName(cmndTarget));
                     proccess++;
                 }
@@ -26621,7 +26621,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 13:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     imoq::CopyText(str[0], bookWallPaperAdd);
                     dec2sjis(56, num, 3, 0);
                     imoq::AppendText(str[0], num);
@@ -26639,7 +26639,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 15:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     imoq::CopyText(str[0], bookBgmAdd);
                     dec2sjis(51, num, 3, 0);
                     imoq::AppendText(str[0], num);
@@ -26658,7 +26658,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 17:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     imoq::CopyText(str[0], bookMovieAdd);
                     dec2sjis(temp[2] + 90, num, 3, 0);
                     imoq::AppendText(str[0], num);
@@ -26689,7 +26689,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 19:
-                if (waitCount++ > 90) {
+                if (PC_MenuWait(waitCount) > 90) {
                     mapStatus = 1;
                     CloseMenu();
                 }
@@ -26746,7 +26746,7 @@ void ccMenuCtrl::Disp()
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 42:
-                if (waitCount++ > 6) {
+                if (PC_MenuWait(waitCount) > 6) {
                     ml->index = ml->select;
                     ml->select = 0;
                     proccess = 50;

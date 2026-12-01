@@ -724,10 +724,10 @@ int ccPucciguso::ControlMove()
                     speedRate = 1.3f;
                 }
 
-                sp = nowSpeed + 6.2f * speedRate * gusoRace->accel;
+                sp = nowSpeed + 6.2f * speedRate * gusoRace->accel * PC_DtScale();
             }
             else {
-                sp = nowSpeed + gusoRace->accel * (gusoRace->maxSpeed * speedRate);
+                sp = nowSpeed + gusoRace->accel * (gusoRace->maxSpeed * speedRate) * PC_DtScale();
             }
 
             if (sp > gusoRace->maxSpeed) {
@@ -762,7 +762,7 @@ int ccPucciguso::ControlMove()
         }
     }
     else {
-        if (searchFlag == 1) {
+        if (searchFlag == 1 && PC_IsFixedTick()) {
             searchWait--;
         }
 
@@ -868,12 +868,12 @@ int ccPucciguso::GuideMove()
             return 0;
         }
     }
-    else if (--guideMode <= 0) {
+    else if (PC_IsFixedTick() && --guideMode <= 0) {
         guideMode = 1;
     }
 
     if (guideWait > 0) {
-        if (--guideWait < 0) {
+        if (PC_IsFixedTick() && --guideWait < 0) {
             guideWait = 0;
         }
 
@@ -882,12 +882,9 @@ int ccPucciguso::GuideMove()
         speedRate = 1.0f;
         movePos[0] = 0.0f;
         movePos[1] = 0.0f;
-        moveSpeed[0] += 0.125f * (movePos[0] - moveSpeed[0]);
-        moveSpeed[1] += 0.125f * (movePos[1] - moveSpeed[1]);
-        movePos[0] = moveSpeed[0];
-        movePos[1] = moveSpeed[1];
+        PcEaseMove(movePos, moveSpeed, 0.125f);
         moveSpeed[2] = 0.0f;
-        if ((cycle & 3) == 0) {
+        if ((cycle & 3) == 0 && PC_IsFixedTick()) {
             if (sqrtf(sceVu0InnerProduct(moveSpeed, moveSpeed)) > 10.0f) {
                 PawSmoke(DEG2RAD(RAD2DEG(atan2(moveSpeed[1], moveSpeed[0])) + 0x4000), 15);
             }
@@ -919,10 +916,7 @@ int ccPucciguso::GuideMove()
 
     movePos[0] = sp * sinf(deg);
     movePos[1] = -sp * cosf(deg);
-    moveSpeed[0] += 0.08f * (movePos[0] - moveSpeed[0]);
-    moveSpeed[1] += 0.08f * (movePos[1] - moveSpeed[1]);
-    movePos[0] = moveSpeed[0];
-    movePos[1] = moveSpeed[1];
+    PcEaseMove(movePos, moveSpeed, 0.08f);
     return 1;
 }
 

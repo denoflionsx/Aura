@@ -125,33 +125,35 @@ unsigned char ccRaceFlag::main()
     float rate;
 
     ccTransPosW2P(posP, pos);
-    switch (actNum) {
-    case 0:
-        if (plDist < 200.0f) {
-            fadeFlag = 2;
-            fadeCnt = 15;
-            actNum = 1;
-            ccSeOn3D(0xF0, pos);
-            passFlag = 1;
-            ccPassGusoRaceFlag(no);
-            cnt = 0;
-            effOpenBox(pos);
-        }
-        fadeAlpha = 1.0f;
-        break;
-    case 1:
-        if (cnt++ > 15) {
-            actNum = 2;
-            cnt = 0;
-        }
-        fadeAlpha -= 1.0f / 15.0f;
-        if (fadeAlpha < 0.0f) {
+    if (PC_IsFixedTick()) {
+        switch (actNum) {
+        case 0:
+            if (plDist < 200.0f) {
+                fadeFlag = 2;
+                fadeCnt = 15;
+                actNum = 1;
+                ccSeOn3D(0xF0, pos);
+                passFlag = 1;
+                ccPassGusoRaceFlag(no);
+                cnt = 0;
+                effOpenBox(pos);
+            }
+            fadeAlpha = 1.0f;
+            break;
+        case 1:
+            if (cnt++ > 15) {
+                actNum = 2;
+                cnt = 0;
+            }
+            fadeAlpha -= 1.0f / 15.0f;
+            if (fadeAlpha < 0.0f) {
+                fadeAlpha = 0.0f;
+            }
+            break;
+        case 2:
             fadeAlpha = 0.0f;
+            break;
         }
-        break;
-    case 2:
-        fadeAlpha = 0.0f;
-        break;
     }
 
     if (plDist < 8500.0f && actNum != 2) {
@@ -443,6 +445,9 @@ void ccGusoRace::OpeningDemo()
             cnt = 0;
             break;
         case 5:
+            if (!PC_IsFixedTick()) {
+                break;
+            }
             if (cnt == 30) {
                 fade = ccMenu->menuFade;
                 fadeNo = fade->EntryFade(30, 0, 0x80000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
@@ -480,7 +485,7 @@ void ccGusoRace::CountDown()
         ccBgmPlay(0);
     }
 
-    if (!startFlag) {
+    if (!startFlag && PC_IsFixedTick()) {
         countCnt++;
         if (countCnt > 29) {
             countNum--;
@@ -526,7 +531,10 @@ void ccGusoRace::Main()
             CountDown();
             break;
         case 1:
-            if (countNum++ < 30) {
+            if (countNum < 30) {
+                if (PC_IsFixedTick()) {
+                    countNum++;
+                }
                 GetCameraFront(pos, rot, -800.0f, raceCountHeight[server]);
                 ccLayer::active = modelLayer;
                 countAnm->AnimateForward();
@@ -599,7 +607,7 @@ void ccGusoRace::Goal()
     switch (goalStep) {
     case 0:
         plw.pauseSW = 1;
-        if (cnt++ > 30) {
+        if (PC_IsFixedTick() && cnt++ > 30) {
             goalStep++;
             cnt = 0;
         }
@@ -656,7 +664,7 @@ void ccGusoRace::Goal()
         chnutAnm->SetMatrix_PosRotZYX(pos, rot);
         chnutAnm->Draw();
         worldman->SetActiveLayer(0);
-        if (cnt++ > 190) {
+        if (PC_IsFixedTick() && cnt++ > 190) {
             goalStep = 6;
             cnt = 0;
             finishFlag = 2;
@@ -670,7 +678,7 @@ void ccGusoRace::Goal()
         outAnm->SetMatrix_PosRotZYX(pos, rot);
         outAnm->Draw();
         worldman->SetActiveLayer(0);
-        if (cnt++ > 180) {
+        if (PC_IsFixedTick() && cnt++ > 180) {
             step++;
             goalStep = 5;
             finishFlag = 2;
@@ -683,14 +691,14 @@ void ccGusoRace::Goal()
         outAnm->SetMatrix_PosRotZYX(pos, rot);
         outAnm->Draw();
         worldman->SetActiveLayer(0);
-        if (cnt++ > 180) {
+        if (PC_IsFixedTick() && cnt++ > 180) {
             step++;
             goalStep = 5;
             finishFlag = 2;
         }
         break;
     case 6:
-        if (cnt++ > 10) {
+        if (PC_IsFixedTick() && cnt++ > 10) {
             ccBgmPlay(5);
             step = 5;
         }
@@ -745,7 +753,7 @@ void ccGusoRace::TimeOver()
     switch (goalStep) {
     case 0:
         plw.pauseSW = 1;
-        if (cnt++ > 30) {
+        if (PC_IsFixedTick() && cnt++ > 30) {
             goalStep++;
             cnt = 0;
         }
@@ -791,7 +799,7 @@ void ccGusoRace::TimeOver()
         overAnm->SetMatrix_PosRotZYX(pos, rot);
         overAnm->Draw();
         worldman->SetActiveLayer(0);
-        if (cnt++ > 180) {
+        if (PC_IsFixedTick() && cnt++ > 180) {
             step++;
             goalStep = 3;
             finishFlag = 2;
@@ -822,7 +830,7 @@ void ccGusoRace::DrawTime()
     int j;
     ccGusoRaceTime t;
 
-    if (startFlag) {
+    if (startFlag && PC_IsFixedTick()) {
         dispTime = ConvTime(time);
         if (flagNum < 3 && flagOrder[static_cast<unsigned char>(flagNum)] != -1) {
             splitTime[static_cast<unsigned char>(flagNum)] = time;
@@ -833,7 +841,11 @@ void ccGusoRace::DrawTime()
             finishFlag = 1;
         }
         if (startFlag) {
+#ifdef PC_PORT
+            time += PC_FixedTicks(); // (below 30 fps a frame can carry more than one tick)
+#else
             time++;
+#endif
         }
         if (time > 18000) {
             startFlag = 0;

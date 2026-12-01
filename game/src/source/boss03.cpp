@@ -795,15 +795,18 @@ void ccBoss03::SetupLaserShock()
 void ccBoss03::Move()
 {
     float spd;
+    float dt = PC_DtScale();
+    sceVu0FVECTOR mv;
     ccTransPosW2P(posP, pos);
 
     if (moveSpd != 0.0f) {
-        spd = moveSpd;
+        spd = moveSpd * dt;
         posP[0] += spd * sinf(moveDirc);
         posP[1] -= spd * cosf(moveDirc);
     }
 
-    sceVu0AddVector(posP, posP, moveVector);
+    sceVu0ScaleVector(mv, moveVector, dt);
+    sceVu0AddVector(posP, posP, mv);
 
     ccTransPosP2W(pos, posP);
 
@@ -815,13 +818,15 @@ void ccBoss03::Move()
             sceVu0AddVector(pos, pos, bodyHit.offset);
             sceVu0AddVector(posP, posP, bodyHit.offset);
             sceVu0CopyVector(bodyHit.pos, pos);
-            m_stuckCount++;
+            if (PC_IsFixedTick()) {
+                m_stuckCount++;
+            }
         }
-        else {
+        else if (PC_IsFixedTick()) {
             m_stuckCount = 0;
         }
     }
-    else {
+    else if (PC_IsFixedTick()) {
         m_stuckCount = 0;
     }
 }
@@ -1355,10 +1360,7 @@ void ccBoss03::PreDrawAnm()
 {
     switch (actNum) {
     case 26:
-        if (PC_IsFixedTick()) {
-            PcFixedDtScope fixed;
-            anmStatus = anm->AnimateForward();
-        }
+        anmStatus = anm->AnimateForward();
 
         anm->SetMatrix_PosRotZYX(pos, dirc);
 

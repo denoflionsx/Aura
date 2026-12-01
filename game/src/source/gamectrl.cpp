@@ -248,7 +248,7 @@ void ccThGameCtrl(ccTscb* tsm)
 
                 cnt = 0;
                 while (tscbG->param[0] <= 0) {
-                    if (cnt++ == 20) {
+                    if (PC_IsFixedTick() && cnt++ == 20) {
                         compulsionGameOver = 2;
                     }
                     for (i = 0; i < 5; i++) {

@@ -808,14 +808,14 @@ void ccPGuso::adultMain()
                 localID = gusoRace->course;
                 break;
             case 3:
-                if (actCnt++ > 5) {
+                if (PC_IsFixedTick() && actCnt++ > 5) {
                     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[1], 0), 0);
                     gusoRace->sceneStep++;
                     actCnt = 0;
                 }
                 break;
             case 4:
-                if (actCnt++ > 90) {
+                if (PC_IsFixedTick() && actCnt++ > 90) {
                     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[2], 0), 0);
                     gusoRace->sceneStep++;
                     actCnt = 0;
@@ -834,8 +834,8 @@ void ccPGuso::adultMain()
                 deg1 = RAD2DEG(deg);
                 deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
                 dirc[2] = DEG2RAD(deg0);
-                pos[0] += 12.0f * sinf(deg);
-                pos[1] -= 12.0f * cosf(deg);
+                pos[0] += 12.0f * PC_DtScale() * sinf(deg);
+                pos[1] -= 12.0f * PC_DtScale() * cosf(deg);
                 sceVu0CopyVector(tp, pos);
                 tp[2] += 100.0f;
                 cameraSetView(tp, camID);

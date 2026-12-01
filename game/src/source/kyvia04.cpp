@@ -844,8 +844,6 @@ void ccBossKyvia04::Main()
 
             Action();
 
-            Move();
-
             if (lockPlayer) {
                 for (i = 0; i < 3; i++) {
                     ch = ccPartyManager.GetMemberChar(i);
@@ -877,6 +875,8 @@ void ccBossKyvia04::Main()
                 }
             }
         }
+
+        Move();
 
         if (bossCam && bossCamSW) {
             bossCam->CamMain();

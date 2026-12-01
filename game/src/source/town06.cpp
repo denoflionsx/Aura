@@ -125,18 +125,19 @@ void ROOTTOWN06::DrawBG()
     static float v2 = 0.0f;
     int i;
 
-    v[0] += 0.01f;
-    v[1] += 0.02f;
-    v2 += 0.001f;
+    float dt = PC_DtScale();
+    v[0] += 0.01f * dt;
+    v[1] += 0.02f * dt;
+    v2 += 0.001f * dt;
 
     if (v[0] > 1.0f) {
-        v[0] = 0.0f;
+        v[0] = PC_WrapUV(v[0]);
     }
     if (v[1] > 1.0f) {
-        v[1] = 0.0f;
+        v[1] = PC_WrapUV(v[1]);
     }
     if (v2 > 1.0f) {
-        v2 = 0.0f;
+        v2 = PC_WrapUV(v2);
     }
 
     pos[0] = cx;

@@ -1166,7 +1166,7 @@ void ccStrMsg::Fade()
     int i;
 
     if (alphaAdd != 0.0f) {
-        alpha += alphaAdd;
+        alpha += alphaAdd * PC_DtScale();
         if (alphaAdd < 0.0f) {
             if (alpha < alphaEnd) {
                 alpha = alphaEnd;
@@ -3499,8 +3499,11 @@ static void Func_str0710(ccTscb* tscb)
     msg1->SetAlpha(0.0f);
     msg1->SetColor(2);
     fd->Entry(1, 0x80000000, 0x80000000);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (tscb->param[1] == 0 && (ccs->state & 0x40)) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1050:
             bs->Enable(1.005f, 0.0f, 0x58808080);
             break;
@@ -3512,6 +3515,7 @@ static void Func_str0710(ccTscb* tscb)
         case 465:
             sd->flag = 0;
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -3683,8 +3687,11 @@ static void Func_str0780(ccTscb* tscb)
 
     ccs->drawEnv->SetFog(0.0f, 4000.0f, 0.0f, 50.0f, 0x8C5000);
     sd->EnableDepth(2, 8, 1000.0f, 3.0f, 64);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 287:
         case 2540:
             sd->EnableDepth(2, 8, 310.0f, 2.0f, 64);
@@ -3692,6 +3699,7 @@ static void Func_str0780(ccTscb* tscb)
         case 2469:
             sd->EnableDepth(2, 8, 800.0f, 2.0f, 64);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -3901,11 +3909,15 @@ static void Func_str0932(ccTscb* tscb)
     fd = ectrl->fd;
     bs = ectrl->bs;
     ccs->drawEnv->SetFog(200.0f, 4000.0f, 0.0f, 60.0f, 0x19140A);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1700:
             ccs->drawEnv->SetFog(0.0f, 0.0f, 0.0f, 0.0f, 0);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -3957,8 +3969,11 @@ static void Func_str1040(ccTscb* tscb)
     unsigned int eventExNoteParam;
     unsigned int tim;
 
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 621:
         case 1586:
         case 2106:
@@ -3996,6 +4011,7 @@ static void Func_str1040(ccTscb* tscb)
         case 4725:
             sd->EnableDepth(2, 8, 1500.0f, 1.0f, 80);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -4066,11 +4082,15 @@ static void Func_str1041(ccTscb* tscb)
     bs = ectrl->bs;
     br = ectrl->br;
     fd->Entry(1, 0x80000000, 0x80000000);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 2:
             fd->Entry(30, 0x80000000, 0);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -4268,14 +4288,15 @@ public:
 int ccObjPart1070::Ctrl()
 {
     sceVu0FVECTOR v;
+    float dt = PC_DtScale();
 
-    ccRotate(ang, angSpd);
+    ccRotate(ang, angSpd * dt);
     v[0] = radius * sinf(ang);
     v[1] = radius * cosf(ang);
     v[2] = v[3] = 0.0f;
-    sceVu0AddVector(pos, pos, spd);
-    ccRotate(rot[1], rotspd[1]);
-    ccRotate(rot[2], rotspd[2]);
+    PcAddScaledVector(pos, spd, dt);
+    ccRotate(rot[1], rotspd[1] * dt);
+    ccRotate(rot[2], rotspd[2] * dt);
     sceVu0AddVector(v, v, pos);
     obj.SetMatrix_PosRotXYZScale(v, rot, scale);
     if (pos[2] > 200.0f && !obj.CheckBoundingBox()) {
@@ -4299,6 +4320,10 @@ int ccObjPartCreate1070::Ctrl()
     ccObjPart1070* op;
     float a;
     int rnum;
+
+    if (!PC_IsFixedTick()) {
+        return 0;
+    }
 
     if (param) {
         num = Birth();
@@ -4372,8 +4397,11 @@ static void Func_str1070(ccTscb* tscb)
     }
 
     grp = new ccStrPartGrp;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1] && (ccs->state & 0x40)) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 260:
             grp->Clear();
             ccObjPartCreate1070::Create(grp, chunk, 0, &p1070);
@@ -4407,6 +4435,7 @@ static void Func_str1070(ccTscb* tscb)
         case 932:
             sd->flag = 0;
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -4629,7 +4658,7 @@ static void Func_str3010(ccTscb* tscb)
 
         // The reflection pulses with a sine of ang
         if (pulse) {
-            ccRotate(ang, 0.06981317f);
+            ccRotate(ang, 0.06981317f * PC_DtScale());
             alpha = (int)(16.0f * sinf(ang)) + 96;
             bs->Enable(1.005f, 0.0f, (alpha << 24) + 0x808080);
         }
@@ -4917,8 +4946,11 @@ void Func_str1310(ccTscb* tscb)
     fd = ectrl->fd;
     sd = ectrl->sd;
     sd->EnableDepth(1, 8, 400.0f, 1.0f, 64);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 91:
         case 1320:
         case 3825:
@@ -4935,6 +4967,7 @@ void Func_str1310(ccTscb* tscb)
         case 3494:
             sd->EnableDepth(1, 8, 800.0f, 1.0f, 64);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5130,11 +5163,15 @@ void Func_str1492(ccTscb* tscb)
     bs = ectrl->bs;
     sd = ectrl->sd;
     sd->EnableDepth(2, 8, 8, 700.0f, 2.6f, 0x40);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1545:
             sd->flag = 0;
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5183,8 +5220,11 @@ void Func_str1500(ccTscb* tscb)
     fd = ectrl->fd;
     sd = ectrl->sd;
     sd->EnableDepth(2, 8, 8, 400.0f, 1.0f, 0x50);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 200:
             sd->EnableDepth(2, 8, 8, 750.0f, 1.5f, 0x50);
             break;
@@ -5221,6 +5261,7 @@ void Func_str1500(ccTscb* tscb)
         case 4865:
             sd->EnableDepth(2, 8, 8, 500.0f, 1.5f, 0x40);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5445,8 +5486,11 @@ void Func_str1930(ccTscb* tscb)
     fd = ectrl->fd;
     bs = ectrl->bs;
     sd = ectrl->sd;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 151:
             sd->EnableDepth(3, 8, 8, 600.0f, 1.6f, 0x40);
             break;
@@ -5476,6 +5520,7 @@ void Func_str1930(ccTscb* tscb)
             bs->FadeIn(40);
             bs->flag = 2;
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5528,8 +5573,11 @@ void Func_str1931(ccTscb* tscb)
     fd = ectrl->fd;
     bs = ectrl->bs;
     sd = ectrl->sd;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 37:
             sd->EnableDepth(1, 7, 7, 750.0f, 1.0f, 0x40);
             break;
@@ -5561,6 +5609,7 @@ void Func_str1931(ccTscb* tscb)
         case 800:
             sd->FadeAlpha(0, 30);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5645,8 +5694,11 @@ void Func_str1980(ccTscb* tscb)
     fd = ectrl->fd;
     bs = ectrl->bs;
     sd = ectrl->sd;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 60:
             bs->Enable(1.01f, 0.0f, 0x70808080);
             bs->execTime = 15;
@@ -5688,6 +5740,7 @@ void Func_str1980(ccTscb* tscb)
             break;
         default:
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5745,8 +5798,10 @@ void Func_str2020(ccTscb* tscb)
     msg = new ccStrMsgEasy(saveData->parodyFlag == 0 ? &strMsg_2114D0[20] : &strMsg_211C70[20]);
     flashFlag = 0;
     flashCnt = 1;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        if (flashFlag && flashCnt) {
+        if (PC_IsFixedTick() && flashFlag && flashCnt) {
             flashCnt--;
             if (!flashCnt) {
                 flashCnt = rand() % 6 + 2;
@@ -5754,10 +5809,12 @@ void Func_str2020(ccTscb* tscb)
             }
         }
 
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 5200:
             scFadeDef->EntryFade(1, 0xFFFFFF, 0x80FFFFFF, 0.0f, 0.0f, strViewWidth, strViewHeight);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -5937,8 +5994,11 @@ void Func_str2031(ccTscb* tscb)
     fd = ectrl->fd;
     bs = ectrl->bs;
     br = ectrl->br;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1438:
             bs->Enable(1.015f, 0.0f, 0x70808080);
             bs->execTime = 4;
@@ -5953,6 +6013,7 @@ void Func_str2031(ccTscb* tscb)
             bs->execTime = 5;
             bs->FadeIn(15);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -6014,8 +6075,11 @@ void Func_str2032(ccTscb* tscb)
     SetEffLayerView(ccs);
     ectrl = new ccStrEffectCtrl(ccs);
     bs = ectrl->bs;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 259:
         case 635:
         case 666:
@@ -6029,6 +6093,7 @@ void Func_str2032(ccTscb* tscb)
         case 716:
             bs->Enable(1.0f, 0.0f, 0x40808080);
             break;
+        }
         }
 
         ectrl->Ctrl();
@@ -6049,8 +6114,11 @@ void Func_str2060(ccTscb* tscb)
     SetEffLayerView(ccs);
     ectrl = new ccStrEffectCtrl(ccs);
     bs = ectrl->bs;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 190:
             bs->Enable(0.99f, 0.0f, 0x30808080);
             break;
@@ -6068,6 +6136,7 @@ void Func_str2060(ccTscb* tscb)
         case 716:
             bs->Enable(1.0f, 0.0f, 0x40808080);
             break;
+        }
         }
 
         ectrl->Ctrl();
@@ -6149,12 +6218,16 @@ void Func_str2062(ccTscb* tscb)
     fd = ectrl->fd;
     scFadeDef->Init();
     fd->Entry(20, 0x80FFFFFF, 0xFFFFFF);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 638:
             scFadeDef->Init();
             scFadeDef->EntryFade(1, 0xFFFFFF, 0x80FFFFFF, 0.0f, 0.0f, strViewWidth, strViewHeight);
             break;
+        }
         }
 
         ectrl->Ctrl();
@@ -6221,12 +6294,16 @@ void Func_str2064(ccTscb* tscb)
     ectrl = new ccStrEffectCtrl(ccs);
     scFadeDef->Init();
     scFadeDef->EntryFade(10, 0x80FFFFFF, 0xFFFFFF, 0.0f, 0.0f, strViewWidth, strViewHeight);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 990:
             scFadeDef->Init();
             scFadeDef->EntryFade(1, 0xFFFFFF, 0x80FFFFFF, 0.0f, 0.0f, strViewWidth, strViewHeight);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -6254,12 +6331,16 @@ void Func_str2065(ccTscb* tscb)
     bs = ectrl->bs;
     scFadeDef->Init();
     scFadeDef->EntryFade(10, 0x80FFFFFF, 0xFFFFFF, 0.0f, 0.0f, strViewWidth, strViewHeight);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 2600:
             scFadeDef->Init();
             scFadeDef->EntryFade(1, 0xFFFFFF, 0x80FFFFFF, 0.0f, 0.0f, strViewWidth, strViewHeight);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -6348,13 +6429,17 @@ void Func_str9705(ccTscb* tscb)
     bs = ectrl->bs;
     bs->Enable(1.0f, 0.0f, 0x38808080);
     ectrl->bsn = new BossSkillName(&bossSkillNameTbl[6]);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 453:
             bs->Enable(1.001f, 0.0f, 0x58808080);
             bs->FadeIn(40);
             bs->flag = 2;
             break;
+        }
         }
 
         ectrl->Ctrl();
@@ -6388,8 +6473,11 @@ static void Func_str9902(ccTscb* tscb)
     bs = ectrl->bs;
     ccsnum = ccs->ccsName[5] - '0';
     ectrl->bsn = new BossSkillName(&bossSkillNameTbl[ccsnum + 1]);
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 13:
             bs->Enable(1.001f, 0.0f, 0x60808080);
             break;
@@ -6407,6 +6495,7 @@ static void Func_str9902(ccTscb* tscb)
             bs->FadeIn(40);
             bs->flag = 2;
             break;
+        }
         }
 
         ectrl->Ctrl();
@@ -6428,8 +6517,11 @@ static void Func_str9903(ccTscb* tscb)
     SetEffLayerView(ccs);
     ectrl = new ccStrEffectCtrl(ccs);
     bs = ectrl->bs;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1:
             bs->Enable(1.001f, 0.0f, 0x60808080);
             break;
@@ -6454,6 +6546,7 @@ static void Func_str9903(ccTscb* tscb)
             bs->flag = 2;
             break;
         }
+        }
 
         ectrl->Ctrl();
         tscb->Breath(1);
@@ -6477,8 +6570,11 @@ void Func_str9913(ccTscb* tscb)
     ectrl = new ccStrEffectCtrl(ccs);
     rn = ectrl->rn;
     bs = ectrl->bs;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 498:
             bs->Enable(1.002f, 0.0f, 0x58808080);
             break;
@@ -6487,6 +6583,7 @@ void Func_str9913(ccTscb* tscb)
             bs->FadeIn(40);
             bs->flag = 2;
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -6634,8 +6731,11 @@ void Func_str3200(ccTscb* tscb)
     bs = ectrl->bs;
     sd = ectrl->sd;
     hitRotCnt = 0;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 1078:
             bs->Enable(1.02f, 0.0f, 0x70808080);
             bs->execTime = 5;
@@ -6674,6 +6774,7 @@ void Func_str3200(ccTscb* tscb)
         case 3701:
             sd->EnableDepth(2, 8, 8, 970.0f, 2.3f, 0x40);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -6734,8 +6835,11 @@ void Func_str3340(ccTscb* tscb)
     ectrl = new ccStrEffectCtrl(ccs);
     fd = ectrl->fd;
     sd = ectrl->sd;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 261:
             sd->EnableDepth(2, 8, 8, 590.0f, 1.0f, 0x30);
             break;
@@ -6745,6 +6849,7 @@ void Func_str3340(ccTscb* tscb)
         case 516:
             sd->EnableDepth(1, 8, 8, 1500.0f, 1.0f, 0x50);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {
@@ -6905,8 +7010,11 @@ void Func_str3450(ccTscb* tscb)
     rn = ectrl->rn;
     bs = ectrl->bs;
     sd = ectrl->sd;
+    unsigned int pcSeen = ccs->frameNow - 1; // one under: the first pass acts on the current frame
+
     while (!tscb->param[1]) {
-        switch (FrameNow(ccs)) {
+        for (unsigned int f = PcStreamFramesFrom(ccs, &pcSeen); f <= pcSeen; f++) {
+        switch (f) {
         case 400:
             sd->EnableDepth(2, 8, 8, 800.0f, 1.0f, 0x58);
             break;
@@ -6919,6 +7027,7 @@ void Func_str3450(ccTscb* tscb)
         case 945:
             sd->EnableDepth(2, 8, 8, 820.0f, 1.6f, 0x40);
             break;
+        }
         }
 
         while ((eventExNote = GetEventExNote(eventExNoteParam)) != 0) {

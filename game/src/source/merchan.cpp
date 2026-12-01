@@ -701,7 +701,7 @@ int ccMerchan::eventAct()
             deleteCmnd(1);
             break;
         case 2:
-            transrate -= 0.02f;
+            transrate -= 0.02f * PC_DtScale();
             if (transrate < 0.0f) {
                 transrate = 0.0f;
                 actProcess++;

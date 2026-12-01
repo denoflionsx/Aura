@@ -2741,8 +2741,7 @@ void ccSkill::TornadoSystem()
 
             endFlag = 1;
             if (creator != 0 && (type == 0 || type == 2)) {
-                creator->skillID = 0;
-                creator->skillStatus = 0;
+                ClearCreatorSkill(creator, ID);
             }
         }
     }
@@ -2835,8 +2834,7 @@ void ccSkill::FallSystem()
             else {
                 if (count < 120) {
                     if (creator && (type == 0 || type == 2)) {
-                        creator->skillID = 0;
-                        creator->skillStatus = 0;
+                        ClearCreatorSkill(creator, ID);
                     }
                 }
 
@@ -2847,8 +2845,7 @@ void ccSkill::FallSystem()
 
     if (count == 120) {
         if (creator && (type == 0 || type == 2)) {
-            creator->skillID = 0;
-            creator->skillStatus = 0;
+            ClearCreatorSkill(creator, ID);
         }
     }
 
@@ -2858,8 +2855,7 @@ void ccSkill::FallSystem()
                 m_effElm = 0;
                 if (count < 120) {
                     if (creator && (type == 0 || type == 2)) {
-                        creator->skillID = 0;
-                        creator->skillStatus = 0;
+                        ClearCreatorSkill(creator, ID);
                     }
                 }
 
@@ -2881,8 +2877,7 @@ void ccSkill::FallSystem()
             holdFlag = 0;
             if (count < 120) {
                 if (creator && (type == 0 || type == 2)) {
-                    creator->skillID = 0;
-                    creator->skillStatus = 0;
+                    ClearCreatorSkill(creator, ID);
                 }
             }
 
@@ -2976,8 +2971,7 @@ void ccSkill::ConvergenceSystem()
             if (m_effElm && m_effElm->m_delFlag) {
                 endFlag = 1;
                 if (creator && count < RELEASE && (type == 0 || type == 2)) {
-                    creator->skillID = 0;
-                    creator->skillStatus = 0;
+                    ClearCreatorSkill(creator, ID);
                 }
 
                 if (ccCheckTarget(target)) {
@@ -3033,16 +3027,14 @@ void ccSkill::ConvergenceSystem()
             }
 
             if (count == RELEASE && creator && (type == 0 || type == 2)) {
-                creator->skillID = 0;
-                creator->skillStatus = 0;
+                ClearCreatorSkill(creator, ID);
             }
 
             if (effPtr[0] && effPtr[0]->temp[0].i >= tempCnt) {
                 holdFlag = 0;
                 endFlag = 1;
                 if (creator && (type == 0 || type == 2)) {
-                    creator->skillID = 0;
-                    creator->skillStatus = 0;
+                    ClearCreatorSkill(creator, ID);
                 }
             }
         }
@@ -3203,8 +3195,7 @@ void ccSkill::UpheavalSystem()
         holdFlag = 0;
         endFlag = 1;
         if (creator && count < RELEASE && (type == 0 || type == 2)) {
-            creator->skillID = 0;
-            creator->skillStatus = 0;
+            ClearCreatorSkill(creator, ID);
         }
     }
 }
@@ -3347,8 +3338,7 @@ void ccSkill::SummonsSystem()
         }
 
         if (count == FREE && ccCheckTarget(creator) && (type == 0 || type == 2)) {
-            creator->skillID = 0;
-            creator->skillStatus = 0;
+            ClearCreatorSkill(creator, ID);
         }
 
         if (count == END) {

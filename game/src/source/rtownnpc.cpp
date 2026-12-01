@@ -1345,8 +1345,10 @@ int ccRtownPC::storyMode()
         if (transrate < 0.1f) {
             transrate = 0.1f;
         }
-        storyFadePhase += 0x100;
-        storyFadePhase &= 0x7FFF;
+        if (PC_IsFixedTick()) {
+            storyFadePhase += 0x100;
+            storyFadePhase &= 0x7FFF;
+        }
     }
 
     switch (evActNum) {
@@ -1374,12 +1376,12 @@ int ccRtownPC::storyMode()
             }
             break;
         case 1:
-            if (actCnt++ > 5) {
+            if (PC_IsFixedTick() && actCnt++ > 5) {
                 evActProcess++;
             }
             break;
         case 2:
-            if (actCnt++ > 25) {
+            if (PC_IsFixedTick() && actCnt++ > 25) {
                 evActProcess++;
             }
             break;
@@ -1455,7 +1457,7 @@ int ccRtownPC::storyMode()
             break;
         }
 
-        transrate += 0.02f;
+        transrate += 0.02f * PC_DtScale();
         if (transrate > 0.8f) {
             transrate = 0.8f;
         }
@@ -1494,7 +1496,7 @@ int ccRtownPC::storyMode()
         case 1:
 
             ccSetDirc(&dirc[2], merchanDeg, 0x40);
-            if (actCnt++ > 60) {
+            if (PC_IsFixedTick() && actCnt++ > 60) {
                 actCnt = 0;
                 changeRoute(1);
 
@@ -1502,7 +1504,7 @@ int ccRtownPC::storyMode()
             }
             break;
         case 2:
-            if (actCnt++ > 30) {
+            if (PC_IsFixedTick() && actCnt++ > 30) {
                 actProcess = 0;
                 actNum = 3;
 
@@ -1530,7 +1532,7 @@ int ccRtownPC::storyMode()
 
             break;
         case 2:
-            transrate -= 0.02f;
+            transrate -= 0.02f * PC_DtScale();
             if (transrate < 0.0f) {
                 transrate = 0.0f;
                 actProcess++;
@@ -1539,7 +1541,7 @@ int ccRtownPC::storyMode()
             }
             break;
         case 3:
-            if (actCnt++ > 90) {
+            if (PC_IsFixedTick() && actCnt++ > 90) {
                 actProcess++;
                 effTransfer(this);
             }
@@ -1547,7 +1549,7 @@ int ccRtownPC::storyMode()
             ccSetDirc(&dirc[2], ccGetDirc0(pos, nextPos), 0x40);
             break;
         case 4:
-            transrate += 0.02f;
+            transrate += 0.02f * PC_DtScale();
             if (transrate > 1.0f) {
                 transrate = 1.0f;
                 actProcess++;

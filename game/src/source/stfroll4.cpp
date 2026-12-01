@@ -437,7 +437,7 @@ void StfRoll4Ctrl::ParticleAdd()
         break;
 
     case 3:
-        if (scenePhase == 1 && addMax > addCount) {
+        if (scenePhase == 1 && addMax > addCount && PC_IsFixedTick()) {
             addTimer++;
             if (addTimer >= 250) {
                 StfRoll4Spline* sp = new StfRoll4Spline;
@@ -479,7 +479,7 @@ void StfRoll4Ctrl::AnmAlphaUpdate()
     case 1:
         if (ringDone != 0 && sceneTimer > 0) {
             float tp = anm[0].localtp;
-            tp -= 0.01f;
+            tp -= 0.01f * PC_DtScale();
             anm[0].localtp = tp;
         }
         break;
@@ -493,7 +493,7 @@ void StfRoll4Ctrl::AnmAlphaUpdate()
         }
         if (sceneTimer > 0) {
             float tp = anm[1].localtp;
-            tp += 0.002f;
+            tp += 0.002f * PC_DtScale();
             anm[1].localtp = tp;
         }
         break;
@@ -508,6 +508,10 @@ void StfRoll4Ctrl::EffectUpdate()
     sceVu0FVECTOR pos;
     ClearVector(pos);
     ccParticleGenerator* gp = 0;
+
+    if (!PC_IsFixedTick()) {
+        return;
+    }
 
     switch (scenePhase) {
     case 1:
@@ -630,15 +634,16 @@ void StfRoll4Ctrl::EffectUpdate()
 void StfRoll4Ctrl::AnmUpdate()
 {
     int phase = scenePhase;
+    float dt = PC_DtScale();
 
     switch (phase) {
     case 1:
         if (ringDone == 0) {
             if (fabs(anmPos[1]) < 180.0) {
-                anmPos[1] -= 0.05f;
+                anmPos[1] -= 0.05f * dt;
             }
-            anmPos[2] -= 0.013f;
-            anmRot[0] += 0.002f;
+            anmPos[2] -= 0.013f * dt;
+            anmRot[0] += 0.002f * dt;
             if (anmRot[0] < -3.1415927f) {
                 anmRot[0] += 6.2831855f;
             }
@@ -656,7 +661,7 @@ void StfRoll4Ctrl::AnmUpdate()
             }
         }
         else {
-            anmRot[0] += 0.002f;
+            anmRot[0] += 0.002f * dt;
             anmRot[2] = anmRot[0];
             anm[0].SetMatrix_PosRotXYZ(anmPos, anmRot);
         }
@@ -668,14 +673,14 @@ void StfRoll4Ctrl::AnmUpdate()
 
     case 3:
         if (anm[1].localtp >= 0.8f) {
-            anmRot[0] -= 0.009f;
+            anmRot[0] -= 0.009f * dt;
         }
         if (bookDelay == 300) {
             if (anm[1].frameNow < 341) {
                 anm[1].AnimateForward();
             }
         }
-        else {
+        else if (PC_IsFixedTick()) {
             bookDelay++;
         }
         if (anmRot[0] < 0.0f) {
@@ -692,8 +697,8 @@ void StfRoll4Ctrl::AnmUpdate()
         break;
 
     case 5:
-        anmRot[1] -= 0.019f;
-        anmRot[0] += 0.009f;
+        anmRot[1] -= 0.019f * dt;
+        anmRot[0] += 0.009f * dt;
         if (anmRot[0] > 1.5707964f) {
             anmRot[0] = 1.5707964f;
         }
@@ -777,7 +782,7 @@ void StfRoll4Ctrl::SceneCheck()
         if (!allSplinesDone()) {
             return;
         }
-        if (endTimer-- <= 0) {
+        if ((PC_IsFixedTick() ? endTimer-- : endTimer) <= 0) {
             ccBgmStop();
             exitFlag = 1;
         }
@@ -789,7 +794,7 @@ void StfRoll4Ctrl::ScrollCredits()
 {
     if (textPhase == 1) {
         for (StfRoll4Text* p : creditList) {
-            p->y += scrollSpeed;
+            p->y += scrollSpeed * PC_DtScale();
             if (p->str == nullptr) {
                 break;
             }
@@ -802,7 +807,7 @@ void StfRoll4Ctrl::FadeUpdate()
     switch (textPhase) {
     case 0:
         if (fadeAlpha <= 1.0f) {
-            fadeAlpha += fadeStep;
+            fadeAlpha += fadeStep * PC_DtScale();
         }
         fadeAlpha = std::clamp(fadeAlpha, 0.0f, 1.0f);
         break;
@@ -810,7 +815,7 @@ void StfRoll4Ctrl::FadeUpdate()
     case 2:
         if (!creditList.empty() && logoDelay == 0) {
             if (fadeAlpha <= 1.0f) {
-                fadeAlpha += fadeStep;
+                fadeAlpha += fadeStep * PC_DtScale();
             }
             fadeAlpha = std::clamp(fadeAlpha, 0.0f, 1.0f);
         }
@@ -849,7 +854,7 @@ void StfRoll4Ctrl::DrawCreditsAndLogo()
             logoMask->MakePacket(0, 1);
             logoMask->SendPacket();
         }
-        else {
+        else if (PC_IsFixedTick()) {
             logoDelay--;
         }
         break;
@@ -867,7 +872,7 @@ void StfRoll4Ctrl::PhaseCheck()
 
     switch (textPhase) {
     case 0:
-        if (fadeAlpha >= 1.0f) {
+        if (fadeAlpha >= 1.0f && PC_IsFixedTick()) {
             holdTimer--;
         }
         if (fadeAlpha >= 1.0f && holdTimer == 0) {
@@ -896,7 +901,7 @@ void StfRoll4Ctrl::PhaseCheck()
         break;
 
     case 2:
-        if (fadeAlpha >= 1.0f) {
+        if (fadeAlpha >= 1.0f && PC_IsFixedTick()) {
             holdTimer--;
         }
         if (fadeAlpha >= 1.0f && holdTimer == 0) {
@@ -1016,7 +1021,9 @@ void StfRoll4Spline::KillGenerators()
 void StfRoll4Spline::Update()
 {
     if (delay != 0) {
-        delay--;
+        if (PC_IsFixedTick()) {
+            delay--;
+        }
         return;
     }
     if (seg != 4 && t > 1.0f) {
@@ -1050,12 +1057,12 @@ void StfRoll4Spline::Update()
         seg = 4;
         break;
     case 4:
-        if (waitCnt++ >= 90) {
+        if ((PC_IsFixedTick() ? waitCnt++ : waitCnt) >= 90) {
             done = 1;
         }
         break;
     }
-    t += speed;
+    t += speed * PC_DtScale();
 }
 
 void StfRoll4Spline::CalcCatmullRom(float* p0, float* p1, float* p2, float* p3)
