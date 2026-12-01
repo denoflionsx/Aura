@@ -201,7 +201,13 @@ class Story:
             # case 21): Cancel, then OK, leaves a battle drop, as a player keeping their bag would
             # (statues and treasure boxes get room first: make_room). In the plain window Down does
             # nothing and OK closes it. Not tap(): until() calls back in here
-            for button in (PAD_DOWN, self.hook['padOk']):
+            buttons = (PAD_DOWN, self.hook['padOk'])
+            if menu == MENU_REPLACE_ITEM:
+                # (the port: the exchange's list itself, opened by a tap the question took. Cancel
+                # there asks "Throw away <the find>?" with Yes first: Cancel, then OK leaves the drop.
+                # Down, then OK answered No and went back to the list, round and round)
+                buttons = (self.hook['padCancel'], self.hook['padOk'])
+            for button in buttons:
                 self.hook['padTap'] = button
                 self.wait('', lambda: self.hook['padTap'] == 0, 10, self.hook)
                 self.settle(8)
@@ -612,7 +618,8 @@ class Story:
         portals = attacks = 0
         while True:
             if time.time() > end:
-                raise StoryError(f'timed out: {desc} ({portals} portals, {attacks} attacks so far)')
+                raise StoryError(f'timed out: {desc} ({portals} portals, {attacks} attacks so far; menu {self.hook["menuId"]}, '
+                                 f'player ready {self.hook["playerReady"]})')
             self.check_alive()
             if self.finish_tutorial_menu() or self.hook['playerReady'] != 1:
                 time.sleep(0.1)
