@@ -74,13 +74,24 @@ def with_prerequisites(groups):
     return ordered
 
 
+# Main groups whose kept save has the party's member addresses held back (event opcode 0x54 stores
+# them, 0x55 gives them back): a volume's opening step stores them as soon as the last volume's group
+# completes, so its save holds them back (only BlackRose's, in Vol. 2), and a sidequest that invites
+# a member there is refused. Such a run starts from the save after the story gives them back
+# (G101 step 27, G205 step 1, G302 step 0); no sidequest closes later, save S165-S168 (Vol. 2 only)
+# and S265 (Vol. 3 only), which these later saves still are.
+ADDRESSES_BACK_AFTER = {100: 101, 200: 205, 201: 205, 202: 205, 203: 205, 204: 205, 300: 302, 301: 302}
+
+
 def start_group(groups):
-    """The main group whose save a run of these sidequests starts from: the latest any of them needs."""
+    """The main group whose save a run of these sidequests starts from: the latest any of them needs
+    (past a save that holds the member addresses back)."""
     table = sidequests()
     missing = [g for g in groups if g not in table]
     if missing:
         raise SystemExit(f'no sidequest scenario for groups {missing}')
-    return max(table[g][0] for g in groups)
+    start = max(table[g][0] for g in groups)
+    return ADDRESSES_BACK_AFTER.get(start, start)
 
 
 def play(story, group, scenario):
