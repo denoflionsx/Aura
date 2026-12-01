@@ -880,6 +880,10 @@ def g22(s):
         while not s.step_done(22, 20 + point):
             s.open_chest()
             s.settle(30)
+            # (the port: Piros takes the remedy a moment after the pickup; at a high frame rate the
+            # step can land after settle, and with no box left the next open_chest timed out)
+            s.wait('', lambda: s.step_done(22, 20 + point), 10, s.hook)
+            s.player_ready()
     if not s.play_scene(lambda: s.done(22), 'Piros recovers'):  # it usually plays as the last remedy is taken
         s.goto_point(5)
     s.tutorial_menus(lambda: s.done(22), 'Piros recovers', timeout=300, confirm_when_locked=True)
