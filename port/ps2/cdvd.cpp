@@ -1186,7 +1186,21 @@ extern "C" void* PC_ReadStreamAlloc(unsigned int lsn, unsigned int size, unsigne
 {
     if (out_size) *out_size = 0;
     if (!size) return nullptr;
-    const unsigned int need = gzip_size ? gzip_size : size;
+    unsigned int need = gzip_size ? gzip_size : size;
+    if (gzip_size) {
+        // The member's own size unpacked (gzip's trailer): a bank's catalog field isn't always it
+        // (Quarantine's STR1E.BIN rows give less), and the game only streams through it.
+        uint8_t last[4096];
+        const unsigned int first = (size - 4) / 2048; // (the trailer can straddle two sectors)
+        const unsigned int count = (size - 1) / 2048 - first + 1;
+        if (size >= 4 && ps2::cdvd_read_sectors(lsn + first, count, last)) {
+            const unsigned int at = size - 4 - first * 2048;
+            unsigned int isize = last[at] | last[at + 1] << 8 | last[at + 2] << 16 | static_cast<unsigned int>(last[at + 3]) << 24;
+            if (isize) {
+                need = isize;
+            }
+        }
+    }
     // Extra 64-byte zero tail guards speculative 32-bit reads at stream end.
     void* buf = std::malloc(static_cast<size_t>(need) + 64u);
     if (!buf) return nullptr;

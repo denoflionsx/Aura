@@ -21,6 +21,7 @@
 #include "source/effect.h"
 #include "source/particle.h"
 #include "imoq/text.h"
+extern "C" void ps2_log(const char* fmt, ...);
 
 enum {
     StreamPauseRequested = 0x01,
@@ -91,8 +92,8 @@ void ccStreamLoadPlay::StartPcPrefetch()
 // Entry i's first sector on the disc.
 unsigned int ccStreamLoadPlay::PcEntryLsn(int i)
 {
-    const sceCdlFILE& fp = (!saveData->parodyFlag && !saveData->voice) ? ccCd->fpStream[sd->type] : ccCd->fpStreamP[sd->type];
-    return fp.lsn + ((binOfs + 0x7FF) >> 11) + (unsigned int)((ccsTbl[i].ofs + 0x7FF) / 0x800);
+    // As ReadThread finds it
+    return SelectStreamBaseLsn(sd->type) + ((binOfs + 0x7FF) >> 11) + (unsigned int)((ccsTbl[i].ofs + 0x7FF) / 0x800);
 }
 #endif
 
@@ -343,6 +344,7 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
                     pcBuf = PC_ReadStreamAlloc(PcEntryLsn(decodeNum), (unsigned int)ccsTbl[decodeNum].size, ccsTbl[decodeNum].gzip, &pcSz);
                 }
                 if (!pcBuf || !pcSz) {
+                    ps2_log("[stream] entry %u (%s) of bank %d didn't read: lsn %u, size %d, gzip %u, bank offset %u", decodeNum, ccsTbl[decodeNum].name ? ccsTbl[decodeNum].name : "?", sd->type, PcEntryLsn(decodeNum), ccsTbl[decodeNum].size, ccsTbl[decodeNum].gzip, binOfs);
                     ccHalt(); // (the disc read failed twice: as the PS2 on a read error)
                 }
                 sr = new ccStreamReader;

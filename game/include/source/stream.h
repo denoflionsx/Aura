@@ -61,7 +61,7 @@ public:
 class ccStreamLoadPlay {
 public:
 #ifdef PC_PORT
-    void* pcPrefetch;
+    void* pcPrefetch = nullptr;
     void StartPcPrefetch();
     unsigned int PcEntryLsn(int i);
     void FreePcEntry(int i);
@@ -106,7 +106,7 @@ public:
         ccFree(adrs);
         ccFree(adrs2);
 #ifdef PC_PORT
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < static_cast<int>(ccsTbl.size()); i++) {
             FreePcEntry(i);
         }
         PC_StreamPrefetchDestroy(pcPrefetch);

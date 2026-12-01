@@ -485,6 +485,7 @@ restart:
     saveData->Init(1);
     eventMng->Init();
 
+    ccStartEvent(volumeNum, 0);
 #ifdef PC_PORT
     if (PC_QuickStart()) { // --quick-start: a save straight into The World
         if (PC_QuickSignInFirst()) {
@@ -496,8 +497,7 @@ restart:
     }
     else
 #endif
-        ccStartEvent(volumeNum, 0);
-    game->ChangeRequest(2, 7);
+        game->ChangeRequest(2, 7);
     while (1) {
         const int req = PopRequest(game);
         if (req) {

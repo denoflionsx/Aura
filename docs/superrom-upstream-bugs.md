@@ -1,0 +1,34 @@
+# Issues found in IMOQ_Decomp's IMOQ branch (for an upstream ticket)
+
+Found while moving the port onto the Super-ROM tree (origin/IMOQ 3aa8f0d6). Each entry: where,
+what is wrong, how the port handles it. Only problems in IMOQ's own code are listed here, not
+merge mistakes of ours.
+
+## Correctness
+
+1. **Field food placement no longer keeps retail's random sequence** (`src/source/world.cpp`,
+   `WORLD::SetFood`'s `placeFood` lambda). The pick is `k = static_cast<unsigned int>(ccRand()) %
+   count`. Retail computed `k = ccRand() % count` and rerolled when `k` was negative (the PS2's
+   stack under `foodIndex` held nonzero words, so the "used" test failed and the loop went
+   round). With the unsigned cast a negative `ccRand()` yields a different `k` instead of a
+   reroll, so food lands on different points than retail and the RNG stream after it differs,
+   although the comment below says the traversal order is kept "so existing fields keep their
+   random sequence". The port takes IMOQ's version for now. Suggested: `int k; do { k = ccRand()
+   % (int)count; } while (k < 0 || used[k]);`.
+
+## Portability (fine on the PS2, wrong on a 64-bit or stricter host)
+
+2. **Pointers stored through `int`** (`src/source/dungeon.cpp`, 36 places in the dungeon BG
+   setup): `new ccClump((ccClumpChunk*)(i = (int)ccs->GetChunkAdrsF("CMP_o_bac_l0_", 0), i))`.
+   This truncates the pointer on any 64-bit host and also overwrites the loop counter `i` as a
+   side effect. The port uses `(ccClumpChunk*)ccs->GetChunkAdrsF(...)`.
+
+3. **`strcat` into a `const char*`** (`src/system/font.cpp`, `ccKanjiStrcat(const char* s0, const
+   char* s1, int m)`): the function appends to `s0` (`strcat(s0, str)`), which only compiles
+   against headers that don't declare `strcat`'s destination as `char*`. The parameter should
+   be `char* s0` (callers pass writable buffers). The port casts the const away.
+
+4. **`ccSaveDataEx`'s layout assumes 4-byte pointers**: the save file is the raw struct, and
+   `spcParam` (with pointer members) follows `spcPresent` at 0x4B4. On a host with 8-byte
+   pointers the struct no longer matches the file. Not a bug for the PS2 build; noted because
+   the port packs and unpacks it field by field (sdmng.cpp, PC_SaveDataExPack).
