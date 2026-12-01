@@ -449,7 +449,13 @@ ROOTTOWN03::ROOTTOWN03()
 
     if (saveData->crisis) {
         map[0] = new ccMask(0x80, 0x20);
+#ifdef PC_PORT
+        // The map picture on the minimap's own layer, as the Infection towns have it: the port's
+        // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
+        map[0]->layer = worldman->mapLayer;
+#else
         map[0]->layer = mapBaseLayer;
+#endif
         map[0]->SetTex("town03d", "TEX_sr3map1", 1);
         map[1] = new ccMask(0x80, 0x20);
         map[1]->layer = fontLayer;
@@ -460,7 +466,13 @@ ROOTTOWN03::ROOTTOWN03()
     }
     else {
         map[0] = new ccMask(0x80, 0x20);
+#ifdef PC_PORT
+        // The map picture on the minimap's own layer, as the Infection towns have it: the port's
+        // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
+        map[0]->layer = worldman->mapLayer;
+#else
         map[0]->layer = mapBaseLayer;
+#endif
         map[0]->SetTex("town03", "TEX_sr3map1", 1);
         map[1] = new ccMask(0x80, 0x20);
         map[1]->layer = fontLayer;

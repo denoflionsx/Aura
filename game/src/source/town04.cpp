@@ -152,7 +152,13 @@ ROOTTOWN04::ROOTTOWN04()
         cbg[2]->SetFogSw(0);
 
         map[0] = new ccMask(0x80, 0x20);
+#ifdef PC_PORT
+        // The map picture on the minimap's own layer, as the Infection towns have it: the port's
+        // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
+        map[0]->layer = worldman->mapLayer;
+#else
         map[0]->layer = mapBaseLayer;
+#endif
         map[0]->SetTex("town04d", "TEX_sr4map1", 1);
         map[1] = new ccMask(0x80, 0x20);
         map[1]->layer = fontLayer;
@@ -163,7 +169,13 @@ ROOTTOWN04::ROOTTOWN04()
     }
     else {
         map[0] = new ccMask(0x80, 0x20);
+#ifdef PC_PORT
+        // The map picture on the minimap's own layer, as the Infection towns have it: the port's
+        // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
+        map[0]->layer = worldman->mapLayer;
+#else
         map[0]->layer = mapBaseLayer;
+#endif
         map[0]->SetTex("town04", "TEX_sr4map1", 1);
         map[1] = new ccMask(0x80, 0x20);
         map[1]->layer = fontLayer;
