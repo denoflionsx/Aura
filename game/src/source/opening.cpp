@@ -1003,6 +1003,16 @@ void ccOpening_Control::PlayOpeningStream()
         break;
     }
 
+#ifdef PC_PORT
+    // The stream is only there while it plays: skipped at once (a test boot's), it can start and
+    // end before this thread looks (as ccEventStream)
+    while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
+        ccBreathThread(1);
+    }
+    while (ccs && !(ccs->state & (8 | 0x20))) {
+        ccBreathThread(1);
+    }
+#else
     while ((ccs = ccGetStreamAdrs()) == 0) {
         ccBreathThread(1);
     }
@@ -1010,6 +1020,7 @@ void ccOpening_Control::PlayOpeningStream()
     while (!(ccs->state & 8)) {
         ccBreathThread(1);
     }
+#endif
 
     FlashFlg = 1;
 

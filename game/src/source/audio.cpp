@@ -527,6 +527,16 @@ void Audio_control::SimplePlayStream(int num)
 
     tsmStrm->SetParam(0, num);
 
+#ifdef PC_PORT
+    // The stream is only there while it plays: skipped at once (a test boot's), it can start and
+    // end before this thread looks (as ccEventStream)
+    while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
+        ccBreathThread(1);
+    }
+    while (ccs && !(ccs->state & (8 | 0x20))) {
+        ccBreathThread(1);
+    }
+#else
     while ((ccs = ccGetStreamAdrs()) == 0) {
         ccBreathThread(1);
     }
@@ -534,6 +544,7 @@ void Audio_control::SimplePlayStream(int num)
     while (!(ccs->state & 8)) {
         ccBreathThread(1);
     }
+#endif
 
     for (;;) {
         if (tsmStrm->GetParamValue(0) == -1) {

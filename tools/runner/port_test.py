@@ -30,6 +30,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import threading
 import sys
 import time
 from pathlib import Path
@@ -254,6 +255,13 @@ def main():
     cmd = python + ['--pine', '--hook', hex(HOOK_VA), '--pad', hex(PAD_VA),
            '--entry', hex(SAVE_CELL_VA), '--entry-word', hex(SAVE_VA), '--save-data', hex(SAVE_CELL_VA)] + driver
     drv = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+
+    def watch():
+        # The driver waits out its timeouts for a game that is gone: stop it once the game exits
+        proc.wait()
+        if drv.poll() is None:
+            drv.terminate()
+    threading.Thread(target=watch, daemon=True).start()
     rc_save = 0
     for line in drv.stdout:
         if line.startswith('SAVED '):
@@ -269,6 +277,13 @@ def main():
     rc = drv.wait() or rc_save
     if proc.poll() is not None:
         print(f'  the game exited ({proc.returncode}) during the run; see {work / "game.txt"}')
+        log = args.exe.parent / 'imoq.log'
+        try:
+            crash = [l for l in log.read_text(errors='replace').splitlines() if l.startswith('[crash]')]
+        except OSError:
+            crash = []
+        for line in crash[:16]:
+            print(f'  {line}')
         rc = rc or 1
     elif not args.keep:
         proc.send_signal(signal.SIGTERM if os.name != 'nt' else signal.CTRL_BREAK_EVENT)

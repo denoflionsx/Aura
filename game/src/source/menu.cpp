@@ -8708,6 +8708,19 @@ void ccMenuCtrl::Disp()
                 tsmStrm->SetParam(0, sn);
                 ccBreathThread(2);
                 if (ccCheckTarget(cmndTarget)) {
+#ifdef PC_PORT
+                    // The stream is only there while it plays: one skipped at once (a test boot's) can
+                    // start and end between two of this thread's ticks, and then it never shows up
+                    while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
+                        ccBreathThread(1);
+                    }
+
+                    while (ccs && !(ccs->state & (8 | 0x20))) {
+                        ccBreathThread(1);
+                    }
+
+                    if (ccs && (cmndTarget->base->type & 0x60)) {
+#else
                     while ((ccs = ccGetStreamAdrs()) == 0) {
                         ccBreathThread(1);
                     }
@@ -8717,6 +8730,7 @@ void ccMenuCtrl::Disp()
                     }
 
                     if (cmndTarget->base->type & 0x60) {
+#endif
                         tsmEne = ccStartThread(ccThDrainEnemy, 0x41, 0x800);
                         tsmEne->param[0] = (spointer)cmndTarget;
                         tsmEne->param[1] = 0;
@@ -9619,6 +9633,22 @@ void ccMenuCtrl::Disp()
             else {
                 ccBreathThread(2);
             }
+#ifdef PC_PORT
+            // The stream is only there while it plays: skipped at once (a test boot's), it can start and
+            // end before this thread looks (as ccEventStream)
+            while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
+                if (streamFlag & 0x200) {
+                    Disp();
+                }
+                ccBreathThread(1);
+            }
+            while (ccs && !(ccs->state & (8 | 0x20))) {
+                if (streamFlag & 0x200) {
+                    Disp();
+                }
+                ccBreathThread(1);
+            }
+#else
             while ((ccs = ccGetStreamAdrs()) == 0) {
                 if (streamFlag & 0x200) {
                     Disp();
@@ -9631,6 +9661,7 @@ void ccMenuCtrl::Disp()
                 }
                 ccBreathThread(1);
             }
+#endif
             Disp();
             ccBreathThread(1);
             Disp();
@@ -9639,7 +9670,7 @@ void ccMenuCtrl::Disp()
                 menuFade->DeleteFade(fn);
             }
             tsmTarget = 0;
-            if (streamFlag & 7) {
+            if ((streamFlag & 7) && ccs) { // (none if it ended unseen: PC_PORT above)
                 tsmTarget = ccStartThread(ccThStrParty, 0x41, 0x800);
                 tsmTarget->param[0] = 1;
                 tsmTarget->param[1] = streamFlag;

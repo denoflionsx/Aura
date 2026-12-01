@@ -3763,6 +3763,10 @@ void WORLD::AddCenter(float x, float y)
     }
 }
 
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+#endif
+
 // Returns -500 over a blocked cell
 float WORLD::GetHeight(float xpos, float ypos)
 {
@@ -3779,6 +3783,18 @@ float WORLD::GetHeight(float xpos, float ypos)
     mx = x / FIELD::kQuadUnits;
     my = y / FIELD::kQuadUnits;
 
+#ifdef PC_PORT
+    // WrapChip wraps one field's width: a position further out (or NaN, read as INT_MIN) indexes
+    // far outside the grid, which the PS2's fixed array read as garbage and a host can't
+    if (!(x == x && y == y) || static_cast<unsigned>(field->WrapChip(mx / 2)) >= static_cast<unsigned>(field->chips)
+        || static_cast<unsigned>(field->WrapChip(my / 2)) >= static_cast<unsigned>(field->chips)) {
+        static int logged;
+        if (logged++ < 4) {
+            ps2_log("[world] GetHeight outside the field: %g, %g (%d chips)", x, y, field->chips);
+        }
+        return -500.0f;
+    }
+#endif
     if (field->check3[field->WrapChip(mx / 2)][field->WrapChip(my / 2)] == 1) {
         return -500.0f;
     }

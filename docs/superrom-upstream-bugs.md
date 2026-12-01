@@ -32,3 +32,10 @@ merge mistakes of ours.
    `spcParam` (with pointer members) follows `spcPresent` at 0x4B4. On a host with 8-byte
    pointers the struct no longer matches the file. Not a bug for the PS2 build; noted because
    the port packs and unpacks it field by field (sdmng.cpp, PC_SaveDataExPack).
+
+5. **`ccEvent::DispInfo` writes through a null `dtMenu`** (evmng.cpp): on the desktop it waits for
+   its info message to close and then calls `SetExternFlag(dtMenu, 1)`. If the scene changed while
+   the message was up (logging into The World deletes the desktop menu), `dtMenu` is null by
+   then; the earlier wait loop checks for that, this call doesn't. The PS2 writes to address 0x10
+   and carries on; a host crashes. Found by the story runner (Vol. 1 G14, logging in while the
+   message was up). Fix: check `dtMenu` before the call.

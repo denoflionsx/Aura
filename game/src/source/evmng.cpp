@@ -6433,7 +6433,9 @@ void ccEvent::DispInfo(const char* str0, const char* str1, char* str2)
                 ccBreathThread(1);
             }
             ccMsg->Close();
-            SetExternFlag(dtMenu, 1);
+            if (dtMenu) { // (gone if the scene changed while the message was up; the PS2 wrote to low memory)
+                SetExternFlag(dtMenu, 1);
+            }
             ccBreathThread(1);
         }
         else {
@@ -7742,15 +7744,20 @@ void ccEventStream(int num, int mf)
     tsmStrm = ccStartThread(ccThExecuteStream, 33, 0x1000);
     tsmStrm->SetParam(0, num);
 
+#ifdef PC_PORT
+    // The stream is only there while it plays, and its playing state (8) only while it plays: this
+    // fiber runs on ticks, so a scene skipped at once (a test boot's) can start and end (0x20)
+    // between two of them, unseen
+    while (!(ccs = ccGetStreamAdrs()) && tsmStrm->param[0] != -1) {
+        ccBreathThread(1);
+    }
+
+    while (ccs && !(ccs->state & (8 | 0x20))) {
+#else
     while (!(ccs = ccGetStreamAdrs())) {
         ccBreathThread(1);
     }
 
-#ifdef PC_PORT
-    // The scene's playing state (8) lasts only while it plays: this fiber runs on ticks, so a
-    // scene skipped at once (a test boot's) can end (0x20) between two of them, unseen
-    while (!(ccs->state & (8 | 0x20))) {
-#else
     while (!(ccs->state & 8)) {
 #endif
         ccBreathThread(1);
