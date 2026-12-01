@@ -215,3 +215,25 @@ STREAMDATA* ccGetGateHackDestination(int area)
 #include "pc_text.h"
 #include "source/strtbl_registry.inc" // (the asset overlay's text patching)
 #endif
+
+#ifdef PC_PORT
+// port/ps2/exec_assets.cpp (STREAM/STRJP.TBL, written with the Japanese Vol. 1/2 banks the first
+// launch builds: port/assets/jp_banks.cpp): row `row` of stream `code`'s Japanese table points
+// into the bank as built here (the decomp's own build lays them out differently).
+extern "C" int PC_SetJpStreamRow(int code, int row, unsigned int ofs, unsigned int size, unsigned int gzip)
+{
+    if (code < 0 || code >= (int)std::size(streamTblJp) || !streamTblJp[code] || streamTblJp[code] == streamTbl[code]) {
+        return 0;
+    }
+    STREAMDATA* t = streamTblJp[code];
+    for (int i = 0; i < row; i++) {
+        if (i > 0 && !t[i].name && !t[i].size) {
+            return 0; // (past its end)
+        }
+    }
+    t[row].ofs = (int)ofs;
+    t[row].size = (int)size;
+    t[row].gzip = gzip;
+    return 1;
+}
+#endif

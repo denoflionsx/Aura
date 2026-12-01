@@ -115,8 +115,29 @@ const Asset kQuarantineAssets[] = {
     { "ef8x16", ef8x16, 0xF6680, 0x1C00 },
 };
 
+// The Japanese Vol. 1/2 cutscene tables as the first launch built their banks (STREAM/STRJP.TBL:
+// port/assets/jp_banks.cpp): u16 stream, u16 row, u32 offset, size and unpacked size per row.
+extern "C" int PC_SetJpStreamRow(int code, int row, unsigned int ofs, unsigned int size, unsigned int gzip);
+void load_jp_stream_tables()
+{
+    uint32_t lsn, file_size;
+    if (!cdvd_find("\\STREAM\\STRJP.TBL;1", &lsn, &file_size) || !file_size || file_size % 16) {
+        return;
+    }
+    std::vector<uint8_t> t(file_size);
+    if (!read_file(lsn, file_size, 0, file_size, t.data())) {
+        return;
+    }
+    int n = 0;
+    for (size_t at = 0; at + 16 <= t.size(); at += 16) {
+        n += PC_SetJpStreamRow(le16(&t[at]), le16(&t[at + 2]), le32(&t[at + 4]), le32(&t[at + 8]), le32(&t[at + 12]));
+    }
+    ps2_log("[assets] the Japanese cutscene tables: %d rows from STRJP.TBL", n);
+}
+
 bool load_executable_assets()
 {
+    load_jp_stream_tables();
     uint32_t lsn;
     uint32_t file_size;
     if (cdvd_find("\\SLUS_205.64;1", &lsn, &file_size)) {

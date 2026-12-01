@@ -39,6 +39,7 @@ extern "C" double g_syncv_ms;
 #include "ps2/cdvd.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "assets/iso.h"
 #endif
 #include "host/config_file.h"
 #include "ps2/ps2_log.h"
@@ -78,6 +79,7 @@ extern "C" int PC_AssetsUnpack(const char* dir);
 
 struct Args {
     std::string iso;
+    std::vector<std::string> isos; // (every --iso: the four volumes' images, for the first launch)
     std::string base;      // the game data archive (--base; default base.zip beside the executable)
     bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
     std::string mods;      // the mods folder (--mods; default mods/ beside the executable)
@@ -103,7 +105,8 @@ void usage(const char* exe)
 {
     std::fprintf(stderr,
         "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--gpu-scale N]\n"
-        "  --iso PATH     disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base archive\n"
+        "  --iso PATH     a disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base\n"
+        "                 archive; give all four volumes' images (--iso each), in any order\n"
         "  --base PATH    the game data archive (default: base.zip beside the executable; built from the disc when missing)\n"
         "  --from-iso     run from the disc image itself, without the archive\n"
         "  --mods DIR     the mods folder (default: mods/ beside the executable; its load_order.txt orders them)\n"
@@ -249,6 +252,7 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
             args.iso = v;
+            args.isos.push_back(v);
         }
         else if (a == "--frames") {
             const char* v = value();
@@ -830,6 +834,17 @@ int main(int argc, char** argv)
         }
         if (!std::filesystem::exists(base)) {
 #if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
+            // The four volumes' images: the archive is built from Quarantine's (the game's data), with
+            // files from the other three (assets::collect_volumes).
+            if (args.isos.empty() && !args.iso.empty()) {
+                args.isos.push_back(args.iso);
+            }
+            for (const std::string& p : args.isos) {
+                assets::IsoImage iso;
+                if (iso.open(p) && assets::volume_of_boot_file(iso.boot_file()) == 4) {
+                    args.iso = p;
+                }
+            }
             // No disc image where it was looked for, or one the game data couldn't be built from:
             // the setup screen asks for one (docs/desktop.md, milestone 4); the one that works is
             // kept in imoq.ini (iso) for building it again later.
@@ -858,7 +873,13 @@ int main(int argc, char** argv)
                     ps2::status_set("Unpacking DATA.BIN");
                     int n = PC_AssetsUnpack(tree.u8string().c_str());
                     int b = assets::unpack_sound(tree);
-                    int files = n > 0 && b > 0 ? assets::write_base(tree, base) : 0;
+                    std::string quarantine, volumes_why;
+                    std::vector<assets::BaseExtra> extras;
+                    bool volumes = n > 0 && b > 0 && assets::collect_volumes(args.isos, tree, &quarantine, &extras, &volumes_why);
+                    if (!volumes_why.empty()) {
+                        ps2_log("[host] %s", volumes_why.c_str());
+                    }
+                    int files = volumes ? assets::write_base(tree, base, extras) : 0;
                     ps2::status_set("Removing the unpacked files");
                     std::filesystem::remove_all(tree, ec);
                     return files;

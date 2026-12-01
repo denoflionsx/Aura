@@ -701,12 +701,96 @@ std::map<size_t, Place> layout(const std::vector<Bank>& banks)
 
 constexpr uint32_t TABLES[2] = { 0x307420, 0x308DB0 };
 
-std::vector<std::string> bank_names(const Elf& elf, const std::vector<Bank>& banks)
+// snddtbl's tables by symbol: Infection's executable has them, or (a stripped executable such as
+// Quarantine's) the game itself as it was built (snddtbl.cpp, PC_SndTables), given made-up
+// addresses in the tables' range, its pointer tables as those 32-bit addresses.
+struct PcSndTable {
+    const char* name;
+    const void* address;
+    unsigned long bytes;
+    int pointers;
+};
+extern "C" int PC_SndTables(const PcSndTable** out);
+// (builds without the game: none; snddtbl.cpp's replaces it)
+extern "C" __attribute__((weak)) int PC_SndTables(const PcSndTable** out)
+{
+    *out = nullptr;
+    return 0;
+}
+
+struct Symbols {
+    const Elf* elf = nullptr;
+    std::vector<ElfSymbol> made; // (the game's tables, when there is no executable to read)
+    std::map<std::string, Bytes> made_bytes;
+
+    const std::vector<ElfSymbol>& objects() const { return elf ? elf->objects() : made; }
+    Bytes symbol_bytes(const std::string& name) const
+    {
+        if (elf) {
+            return elf->symbol_bytes(name);
+        }
+        auto it = made_bytes.find(name);
+        if (it == made_bytes.end()) {
+            throw std::runtime_error("no symbol " + name);
+        }
+        return it->second;
+    }
+    Bytes read(uint32_t address, uint32_t size) const
+    {
+        if (elf) {
+            return elf->read(address, size);
+        }
+        for (const ElfSymbol& e : made) {
+            if (e.value == address) {
+                Bytes b = made_bytes.at(e.name);
+                b.resize(std::min<size_t>(b.size(), size));
+                return b;
+            }
+        }
+        throw std::runtime_error("no table at an address");
+    }
+};
+
+Symbols symbols_of(const Elf& elf)
+{
+    Symbols s;
+    if (!elf.objects().empty()) {
+        s.elf = &elf;
+        return s;
+    }
+    const PcSndTable* t = nullptr;
+    int n = PC_SndTables(&t);
+    std::map<const void*, uint32_t> address_of;
+    uint32_t at = TABLES[0];
+    for (int i = 0; i < n; i++) {
+        address_of[t[i].address] = at;
+        s.made.push_back({ t[i].name, at, t[i].pointers ? static_cast<uint32_t>(t[i].bytes / sizeof(void*) * 4) : static_cast<uint32_t>(t[i].bytes), 1 });
+        at += 16; // (only distinct; the range check below is the executable's)
+    }
+    for (int i = 0; i < n; i++) {
+        Bytes b;
+        if (t[i].pointers) {
+            const void* const* p = static_cast<const void* const*>(t[i].address);
+            for (size_t k = 0; k < t[i].bytes / sizeof(void*); k++) {
+                auto it = address_of.find(p[k]);
+                p32(b, it == address_of.end() ? 0 : it->second);
+            }
+        }
+        else {
+            const uint8_t* p = static_cast<const uint8_t*>(t[i].address);
+            b.assign(p, p + t[i].bytes);
+        }
+        s.made_bytes[t[i].name] = std::move(b);
+    }
+    return s;
+}
+
+std::vector<std::string> bank_names(const Symbols& elf, const std::vector<Bank>& banks)
 {
     std::map<size_t, Place> places = layout(banks);
     std::map<long long, std::string> names = { { 0, "commse" } };
     for (const ElfSymbol& e : elf.objects()) {
-        if (e.value >= TABLES[0] && e.value < TABLES[1] && e.size % 24 == 0 && e.name != "sqDataField") {
+        if ((!elf.elf || (e.value >= TABLES[0] && e.value < TABLES[1])) && e.size % 24 == 0 && e.name != "sqDataField" && e.name != "commseTbl") {
             Bytes raw = elf.read(e.value, e.size);
             for (uint32_t index = 0; index < e.size / 24; index++) {
                 long long offset = static_cast<int32_t>(u32(raw, index * 24u));
@@ -746,7 +830,7 @@ std::vector<Declaration> declarations()
     return d;
 }
 
-Json read_tables(const Elf& elf, const std::vector<Bank>& banks, const std::vector<std::string>& names)
+Json read_tables(const Symbols& elf, const std::vector<Bank>& banks, const std::vector<std::string>& names)
 {
     std::map<size_t, Place> places = layout(banks);
     std::map<size_t, std::string> bank_at;
@@ -861,7 +945,8 @@ int unpack_sound(const fs::path& out, bool write_payloads)
         return 0;
     }
     std::vector<Bank> banks = split(data);
-    std::vector<std::string> names = bank_names(elf, banks);
+    Symbols syms = symbols_of(elf);
+    std::vector<std::string> names = bank_names(syms, banks);
     fs::path root = out / "DATA" / "SNDDATA";
     std::error_code dir_ec;
     fs::create_directories(root, dir_ec);
@@ -903,7 +988,7 @@ int unpack_sound(const fs::path& out, bool write_payloads)
         bn.push(name);
     }
     manifest.set("banks", bn);
-    manifest.set("snddtbl", read_tables(elf, banks, names));
+    manifest.set("snddtbl", read_tables(syms, banks, names));
     std::ofstream(root / "SNDDATA.json", std::ios::binary) << dumps(manifest);
     return done;
 }

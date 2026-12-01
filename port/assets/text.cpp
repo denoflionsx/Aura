@@ -2419,6 +2419,17 @@ void* registered_table(const std::string& unit, const std::string& name, unsigne
     *bytes = t->second.bytes;
     return t->second.address;
 }
+std::vector<RegisteredTable> registered_tables(const std::string& unit)
+{
+    std::vector<RegisteredTable> out;
+    auto u = registry().units.find(unit);
+    if (u != registry().units.end()) {
+        for (const auto& [name, t] : u->second) {
+            out.push_back({ name, t.address, t.bytes });
+        }
+    }
+    return out;
+}
 } // namespace assets
 
 extern "C" void PC_TextRegister(const char* unit, const PcTextTable* tables, int count)

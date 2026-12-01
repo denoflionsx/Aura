@@ -4,6 +4,7 @@
 // (partyMemberCall), so the town's member address menu can invite them. Compiled with the
 // game's flags so it sees the game's ccSaveData layout.
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/constants.h"
 #include "source/ccSaveData.h"
 #include "source/party.h"
 #include "source/mother.h"
@@ -28,7 +29,7 @@ int take(volatile int* p)
 // mail, bit 2: in Kite's party). Returns 0 before a game is loaded or started.
 int game_party_info(int n, int* state) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_party_info)
 {
-    if (!saveData || n < 1 || n >= 18) {
+    if (!saveData || n < 1 || n >= imoq::kTotalCharacterCount) {
         return 0;
     }
     int bit = 1 << n;
@@ -40,7 +41,7 @@ int game_party_info(int n, int* state) // the game's hook (game_hooks.cpp regist
 // From any thread: unlock (on) or lock character n's member address.
 void game_party_request(int n, int on) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_party_request)
 {
-    if (n < 1 || n >= 18) {
+    if (n < 1 || n >= imoq::kTotalCharacterCount) {
         return;
     }
     __atomic_fetch_or(on ? &g_unlock : &g_lock, 1 << n, __ATOMIC_ACQ_REL);
@@ -57,7 +58,7 @@ void game_party_poll() // the game's hook (game_hooks.cpp registers it; the runt
     // Events park the mail state in partyMemberCallStore (bit 31 set) and restore it after.
     bool stored = (saveData->partyMemberCall & 0x80000000) != 0;
     int* call = stored ? &saveData->partyMemberCallStore : &saveData->partyMemberCall;
-    for (int n = 1; n < 18; n++) {
+    for (int n = 1; n < imoq::kTotalCharacterCount; n++) {
         int bit = 1 << n;
         if (unlock & bit) {
             saveData->partyMemberFlag |= bit;

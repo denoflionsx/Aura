@@ -358,3 +358,53 @@ SQ_LOAD* ccGetStreamSequence(int code)
 #include "pc_text.h"
 #include "source/snddtbl_registry.inc" // (the asset overlay's text patching)
 #endif
+
+#ifdef PC_PORT
+// port/assets/sound.cpp (sound.unpack, for a stripped executable such as Quarantine's): every table
+// above by name, as the decomp's tools read them from Infection's symbols. pointers: a table of
+// pointers to others (the PS2's 32-bit addresses; here native, named by PC_SndTableName).
+struct PcSndTable {
+    const char* name;
+    const void* address;
+    unsigned long bytes;
+    int pointers;
+};
+
+extern "C" int PC_SndTables(const PcSndTable** out)
+{
+    static const PcSndTable tables[] = {
+        { "commseTbl", commseTbl, sizeof(commseTbl), 0 },
+        { "typeA", typeA, sizeof(typeA), 0 },
+        { "typeAplayType", typeAplayType, sizeof(typeAplayType), 0 },
+        { "typeC", typeC, sizeof(typeC), 0 },
+        { "typeCplayType", typeCplayType, sizeof(typeCplayType), 0 },
+        { "typeE", typeE, sizeof(typeE), 0 },
+        { "typeEplayType", typeEplayType, sizeof(typeEplayType), 0 },
+        { "typeG", typeG, sizeof(typeG), 0 },
+        { "typeGplayType", typeGplayType, sizeof(typeGplayType), 0 },
+        { "typeI", typeI, sizeof(typeI), 0 },
+        { "typeIplayType", typeIplayType, sizeof(typeIplayType), 0 },
+        { "typeK", typeK, sizeof(typeK), 0 },
+        { "typeKplayType", typeKplayType, sizeof(typeKplayType), 0 },
+        { "typeM", typeM, sizeof(typeM), 0 },
+        { "typeMplayType", typeMplayType, sizeof(typeMplayType), 0 },
+        { "typeO", typeO, sizeof(typeO), 0 },
+        { "typeOplayType", typeOplayType, sizeof(typeOplayType), 0 },
+        { "piroshi", piroshi, sizeof(piroshi), 0 },
+        { "piroshiPlayType", piroshiPlayType, sizeof(piroshiPlayType), 0 },
+        { "sqDataField", sqDataField, sizeof(sqDataField), 1 },
+        { "playTypeTbl", playTypeTbl, sizeof(playTypeTbl), 1 },
+        { "sqDataDungeon", sqDataDungeon, sizeof(sqDataDungeon), 0 },
+        { "dungeonPlayType", dungeonPlayType, sizeof(dungeonPlayType), 0 },
+        { "sqDataTown", sqDataTown, sizeof(sqDataTown), 0 },
+        { "sqDataTitle", sqDataTitle, sizeof(sqDataTitle), 0 },
+        { "sqDataDesktop", sqDataDesktop, sizeof(sqDataDesktop), 0 },
+        { "sqDataToppage", sqDataToppage, sizeof(sqDataToppage), 0 },
+        { "sqDataEvent", sqDataEvent, sizeof(sqDataEvent), 0 },
+        { "eventPlayType", eventPlayType, sizeof(eventPlayType), 0 },
+        { "sqDataStream", sqDataStream, sizeof(sqDataStream), 0 },
+    };
+    *out = tables;
+    return (int)(sizeof(tables) / sizeof(tables[0]));
+}
+#endif

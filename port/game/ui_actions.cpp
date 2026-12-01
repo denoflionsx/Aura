@@ -12,6 +12,7 @@
 // The host (port/host/ui_mods_menu.cpp) has checked the player's click and what it could from the
 // snapshot; everything is checked again here, against the game as it is now.
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/constants.h"
 #include "source/itemtbl.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
@@ -294,7 +295,7 @@ void equip(imoq_ui_action* a)
     int slot;
     ccChar* c = member(a->who, &slot);
     int spcNum = c ? ccPartyManager.memberID[slot] : -1;
-    if (spcNum < 0 || spcNum >= 18) {
+    if (spcNum < 0 || spcNum >= imoq::kTotalCharacterCount) {
         fail(a, "not in the party");
         return;
     }

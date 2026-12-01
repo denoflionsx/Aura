@@ -3,6 +3,7 @@
 // (Kite first), Kite's target and the enemies near him, the place, the battle, and Kite's items.
 // Read as the menus read them (menu.cpp: GetHP, base->level, base->gold, saveData's item lists).
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/constants.h"
 #include "source/itemtbl.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
@@ -157,7 +158,7 @@ void stat_changes(ccChar* c, imoq_ui_char* o)
 short char_id(ccChar* c)
 {
     for (int i = 0; i < 3; i++) {
-        if (c == ccPartyManager.memberChar[i] && ccPartyManager.memberID[i] >= 0 && ccPartyManager.memberID[i] < 18) {
+        if (c == ccPartyManager.memberChar[i] && ccPartyManager.memberID[i] >= 0 && ccPartyManager.memberID[i] < imoq::kTotalCharacterCount) {
             return (short)ccPartyManager.memberID[i];
         }
     }
@@ -434,7 +435,7 @@ void fill_key_items(imoq_ui_state* s)
 // stats as shown (value / 10), added effects, EXP, equipment and skills.
 void fill_party_menu(imoq_ui_char* o, ccChar* c, int id, bool kite)
 {
-    if (id < 0 || id >= 18 || !c->personality) {
+    if (id < 0 || id >= imoq::kTotalCharacterCount || !c->personality) {
         return;
     }
     ccSpcParam* p = (ccSpcParam*)c->personality;
@@ -1340,9 +1341,9 @@ void game_ui_state(imoq_ui_state* s)
         }
         fill_char(&s->party[i], c, kite);
         int id = ccPartyManager.memberID[i];
-        if (id >= 0 && id < 18) {
+        if (id >= 0 && id < imoq::kTotalCharacterCount) {
             s->party[i].id = id;
-            s->party[i].job = saveData->spcParam[id].job;
+            s->party[i].job = saveData->GetSpcParam(id)->job;
             fill_party_menu(&s->party[i], c, id, i == 0);
         }
         s->party[i].face = PC_MenuFaceRow(i); // (players in a party too, online: their body's face)
@@ -1515,14 +1516,14 @@ void game_ui_state(imoq_ui_state* s)
     s->options[IMOQ_OPT_VOICE] = saveData->voice == 1 ? 0 : 1; // (the Voice screen's rows: English first)
     s->options[IMOQ_OPT_TEXT_WINDOW] = saveData->strWinMode ? 1 : 0;
     s->member_count = 0;
-    for (int id = 1; id < 18; id++) { // (0: Kite)
+    for (int id = 1; id < imoq::kTotalCharacterCount; id++) { // (0: Kite)
         if (!PC_UiMemberListed(id)) {
             continue;
         }
         int n = s->member_count++;
         s->members[n].id = (short)id;
-        s->members[n].job = saveData->spcParam[id].job;
-        s->members[n].level = saveData->spcParam[id].base.level;
+        s->members[n].job = saveData->GetSpcParam(id)->job;
+        s->members[n].level = saveData->GetSpcParam(id)->base.level;
         s->members[n].in_party = ccPartyManager.CheckMemberID(id) != -1 ? 1 : 0;
         s->members[n].available = PC_UiMemberCallable(id) ? 1 : 0;
         char nm[40];
