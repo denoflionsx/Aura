@@ -140,8 +140,9 @@ Done:
 - docs/superrom-upstream-bugs.md lists problems in the decomp's own code.
 - Dynamic timestep in the code new with Vol. 2-4 (898a7f0): cutscenes, the Grunty race and
   breeding, town 6, menus, the Vol. 4 bosses and effects. Checked: a field warp at 240 and 20 fps
-  reaches the same event. Left as on main: the Vol. 1 boss effects the timestep PR never handled
-  (IceMissile, ThunderStorm, Transform, Phantom, LightBallShock, LaserRain, HellSpecialExpress).
+  reaches the same event. The boss effects the timestep PR never handled (all volumes' bosseff.cpp:
+  missiles, thunder, Transform, Phantom, laser rains, HellSpecialExpress and the rest) are done too
+  (not yet seen in a boss fight: no boss scenario).
 
 To do:
 - Text mods: the TEXT/*.json tools read Infection's executable by symbol; they have to take the
