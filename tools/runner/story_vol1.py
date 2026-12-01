@@ -500,6 +500,7 @@ class Story:
             self.take_stairs(up)
             self.floor += -1 if up else 1
         steps = 0
+        refused_until = None
         while True:  # room by room through the doors; 1 once in the room
             self.player_ready()
             serial = self.hook['sceneSerial']
@@ -509,6 +510,12 @@ class Story:
             if result != ROOM_STEP:
                 if steps:  # the last door led out of the dungeon
                     return
+                # (the port: just after a floor change, at a high frame rate, the hook can find the
+                # player not yet free or the floor not yet its own; a refusal stands after a while)
+                refused_until = refused_until or time.time() + 10 + self.slack
+                if time.time() < refused_until:
+                    time.sleep(0.25)
+                    continue
                 raise StoryError(f'goto_room({room}) refused ({result})')
             steps += 1
             # A room's scene may end the dungeon (a change to the desktop) instead of handing back control
