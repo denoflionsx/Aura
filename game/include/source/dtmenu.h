@@ -3,6 +3,34 @@
 
 #include "source/menuwin.h"
 
+// Desktop menu screens; each is a row of dtMenuElementData in dtmenu.cpp, in this order.
+enum DtMenuId : int {
+    kDtMenuOption,
+    kDtMenuTitleOption,
+    kDtMenuController,
+    kDtMenuVibration,
+    kDtMenuScreen,
+    kDtMenuSound,
+    kDtMenuReset,
+    kDtMenuFade,
+    kDtMenuSaveSelect,
+    kDtMenuSave,
+    kDtMenuVoice,
+    kDtMenuStrwin,
+    kDtMenuIdle,
+#ifdef PC_PORT
+    // The port's pages after the game's (dtmenu.cpp, PortMenu)
+    kDtMenuPcDisplay,
+    kDtMenuPcGame,
+    kDtMenuPcData,
+    kDtMenuPcMods,
+    kDtMenuPcWorld,
+    kDtMenuPcUpdates,
+    kDtMenuPcSettings,
+#endif
+    kDtMenuCount,
+};
+
 class ccFont;
 class ccKanji;
 class ccLayer;
@@ -12,8 +40,8 @@ class ccTscb;
 
 class ccMenuElement {
 public:
-    /* 0x00 */ char* str;
-    /* 0x04 */ char* strT;
+    /* 0x00 */ const char* str;
+    /* 0x04 */ const char* strT;
     /* 0x08 */ signed short* data;
 }; /* size 0xC */
 
@@ -36,9 +64,6 @@ public:
 
     ccMenuList();
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccMenuList[sizeof(ccMenuList) == 0x20 ? 1 : -1];
-#endif
 
 class ccDtMenu {
 public:
@@ -65,7 +90,7 @@ public:
     /* 0x44 */ ccScFade* menuFade;
     /* 0x48 */ ccSprite* menuMask;
     /* 0x4C */ ccNoiz* menuNoiz;
-    /* 0x50 */ ccMenuList menuListDt[20]; // (PC: the port's pages after the game's: dtmenu.cpp)
+    ccMenuList menuListDt[kDtMenuCount];
     /* 0x210 */ ccTscb* tscb;
     /* 0x214 */ int temp[8];
 
@@ -105,9 +130,6 @@ public:
         return openReqNum;
     }
 }; /* size 0x234 */
-#ifndef PC_PORT
-typedef char check_size_ccDtMenu[sizeof(ccDtMenu) == 0x234 ? 1 : -1];
-#endif
 
 extern ccDtMenu* dtMenu;
 

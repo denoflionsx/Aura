@@ -36,29 +36,13 @@ public:
     virtual void CheckNote(ccAnmNote* note);
     virtual int UseSkill(int sid, ccChar* tp);
 }; /* size 0x250 */
-#ifdef __MWERKS__
-typedef char check_size_ccFellow[sizeof(ccFellow) == 0x250 ? 1 : -1];
-#endif
 
 void ccFellowCheckNote(ccAnmNote* note);
 void fellowsAffectFunc(ccChar* ch);
 
-ccSpcChar* ccFellow01Start(int listNum, int cmd);
-ccSpcChar* ccFellow02Start(int listNum, int cmd);
-ccSpcChar* ccFellow03Start(int listNum, int cmd);
-ccSpcChar* ccFellow04Start(int listNum, int cmd);
-ccSpcChar* ccFellow05Start(int listNum, int cmd);
-ccSpcChar* ccFellow06Start(int listNum, int cmd);
-ccSpcChar* ccFellow07Start(int listNum, int cmd);
-ccSpcChar* ccFellow08Start(int listNum, int cmd);
-ccSpcChar* ccFellow09Start(int listNum, int cmd);
-ccSpcChar* ccFellow10Start(int listNum, int cmd);
-ccSpcChar* ccFellow11Start(int listNum, int cmd);
-ccSpcChar* ccFellow12Start(int listNum, int cmd);
-ccSpcChar* ccFellow13Start(int listNum, int cmd);
-ccSpcChar* ccFellow14Start(int listNum, int cmd);
-ccSpcChar* ccFellow15Start(int listNum, int cmd);
-ccSpcChar* ccFellow16Start(int listNum, int cmd);
-ccSpcChar* ccFellow17Start(int listNum, int cmd);
+// Number of fellow definitions; valid character IDs are 1..ccFellowCount().
+int ccFellowCount();
+// Spawns party character `id` (1-based); returns 0 for an unknown ID.
+ccSpcChar* ccFellowStart(int id, int listNum, int cmd);
 
 #endif

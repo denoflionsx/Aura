@@ -1,9 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 681 after 18
-#pragma name_counter 880 after 203
-#pragma name_counter 900018 after 858
-#pragma name_counter 1535 after 876
 // Adapted from gzip 1.2.4; inflate by Mark Adler (public domain).
 
 #include "system/ungzip.h"
@@ -14,6 +8,7 @@
 #include "cchalt.h"
 #include "stdio.h"
 #include "string.h"
+#include <iterator>
 
 typedef ccUngzip::huft huft;
 
@@ -52,11 +47,6 @@ inline unsigned char ccUngzip::get_byte()
     }
 
     return inbuf[inptr++];
-}
-
-static inline unsigned int AppendGzipFieldByte(unsigned int value, unsigned char byte, unsigned int shift)
-{
-    return value | (static_cast<unsigned int>(byte) << shift);
 }
 
 #define NEEDBITS(n)                                                                                                                                                      \
@@ -130,8 +120,6 @@ ccUngzip::ccUngzip()
 
 ccUngzip::~ccUngzip()
 {
-
-
     ccFree(window);
 }
 
@@ -143,20 +131,26 @@ void ccUngzip::SetBuffer(ccRingBufferTh* _rb, ccRingBufferTh* _wb)
 
 unsigned int ccUngzip::Decode(unsigned int)
 {
-    unsigned int orig_crc;
-    unsigned int orig_len;
     int n;
-    unsigned char buf[16];
     int res;
     bytes_out = 0;
     exit_code = 0;
     time_stamp = 0;
     crc = 0xFFFFFFFF;
 
-
     insize = rb->CheckReadBlock((char**)&inbuf);
     inptr = 0;
 
+    // Peek the first two magic bytes to dispatch Standard LZ4 Frame (0x184D2204) vs legacy gzip (0x1F8B).
+    const unsigned char m0 = get_byte();
+    const unsigned char m1 = get_byte();
+    if (m0 == 0x04 && m1 == 0x22) {
+        return DecodeLz4Frame();
+    }
+
+    // Rewind the 2 peeked bytes for legacy gzip GetMethod().
+    // m0/m1 are always at the start of the first 32 KiB block, so inptr >= 2.
+    inptr -= 2;
 
     if (wb->buffType != 2) {
         WSIZE = wb->blockSize;
@@ -175,24 +169,12 @@ unsigned int ccUngzip::Decode(unsigned int)
 
     GetMethod(0);
     if (method < 0) {
-
         ccHalt();
     }
 
-
-
-
-
-
-
-
-
-
     updcrc(0, 0);
 
-
     if (method == DEFLATED) {
-
         res = inflate();
         if (res == -1) {
             wb->EndWriteBlock();
@@ -204,38 +186,201 @@ unsigned int ccUngzip::Decode(unsigned int)
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
+    // Skip the gzip trailer (CRC32 and ISIZE); the decoded size is already known.
     for (n = 0; n < 8; n++) {
-        buf[n] = get_byte();
+        get_byte();
     }
 
-    orig_crc = buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24);
-    orig_len = buf[4] | (buf[5] << 8) | (buf[6] << 16) | (buf[7] << 24);
-
-
     updcrc((unsigned char*)-1, 0);
-
-
-
-
-
-
 
     rb->EndReadBlock();
     wb->EndWriteBlock();
     ccFree(window);
     window = 0;
+    return bytes_out;
+}
+
+void ccUngzip::read_bytes(unsigned char* dst, unsigned int len)
+{
+    while (len > 0) {
+        if (inptr >= insize) {
+            rb->SetReadBlock(inptr);
+            insize = rb->CheckReadBlock(reinterpret_cast<char**>(&inbuf));
+            if (insize == 0) {
+                ccHalt();
+            }
+            inptr = 0;
+        }
+        const unsigned int avail = insize - inptr;
+        const unsigned int take = len < avail ? len : avail;
+        memcpy(dst, inbuf + inptr, take);
+        dst += take;
+        inptr += take;
+        len -= take;
+    }
+}
+
+unsigned int ccUngzip::read_u32_le()
+{
+    unsigned char b[4];
+    read_bytes(b, 4);
+    return static_cast<unsigned int>(b[0]) | (static_cast<unsigned int>(b[1]) << 8) | (static_cast<unsigned int>(b[2]) << 16) | (static_cast<unsigned int>(b[3]) << 24);
+}
+
+unsigned int ccUngzip::DecodeLz4Frame()
+{
+    // Magic bytes 0x04, 0x22 already consumed; verify remaining 0x4D, 0x18.
+    if (get_byte() != 0x4D || get_byte() != 0x18) {
+        ccHalt();
+    }
+
+    const unsigned char flg = get_byte();
+    (void)get_byte(); // BD (block max size)
+    if (flg & 0x08) {
+        unsigned char skip8[8];
+        read_bytes(skip8, 8);
+    }
+    if (flg & 0x01) {
+        (void)read_u32_le();
+    }
+    (void)get_byte(); // Header checksum
+
+    const bool hasBlockChecksum = (flg & 0x10) != 0;
+    const bool hasContentChecksum = (flg & 0x04) != 0;
+
+    // Acquire the initial output slot before entering the loop so wb->EndWriteBlock()
+    // always observes wbend != 0 even if cancelled before block 0 completes.
+    unsigned char* dst = nullptr;
+    unsigned int dstCap = wb->CheckWriteBlock(reinterpret_cast<char**>(&dst));
+    if (dstCap == 0) {
+        ccHalt();
+    }
+
+    unsigned char* const flatOut = dst;
+    const unsigned int flatCap = dstCap;
+    bool wroteAny = false;
+
+    for (;;) {
+        if (wb->CheckCancelWriteBlock()) {
+            wb->EndWriteBlock();
+            rb->CancelReadBlock();
+            rb->EndReadBlock();
+            ccFree(window);
+            window = nullptr;
+            WSIZE = 0;
+            return bytes_out;
+        }
+
+        const unsigned int bhdr = read_u32_le();
+        if (bhdr == 0) {
+            break; // Standard LZ4 Frame EndMark
+        }
+
+        const bool uncomp = (bhdr & 0x80000000U) != 0;
+        const unsigned int bsz = bhdr & 0x7FFFFFFFU;
+
+        if (wb->buffType != 2) {
+            if (wroteAny) {
+                dstCap = wb->CheckWriteBlock(reinterpret_cast<char**>(&dst));
+                if (dstCap == 0) {
+                    ccHalt();
+                }
+            }
+        }
+        else {
+            dst = flatOut + bytes_out;
+            dstCap = flatCap - bytes_out;
+        }
+
+        unsigned int op = 0;
+        if (uncomp) {
+            if (bsz > dstCap) {
+                ccHalt();
+            }
+            read_bytes(dst, bsz);
+            op = bsz;
+        }
+        else {
+            // Fast path: decode directly out of the current rb ring block when contiguous.
+            const unsigned char* src = nullptr;
+            if (inptr + bsz <= insize) {
+                src = inbuf + inptr;
+                inptr += bsz;
+            }
+            else {
+                if (!window || WSIZE < bsz) {
+                    ccFree(window);
+                    WSIZE = bsz > 0x8000U ? bsz : 0x8000U;
+                    window = static_cast<unsigned char*>(ccMalloc(WSIZE));
+                }
+                read_bytes(window, bsz);
+                src = window;
+            }
+
+            const unsigned char* ip = src;
+            const unsigned char* const iend = src + bsz;
+            while (ip < iend) {
+                const unsigned int tok = *ip++;
+                unsigned int lit = tok >> 4;
+                if (lit == 15U) {
+                    unsigned int s;
+                    do {
+                        s = *ip++;
+                        lit += s;
+                    } while (s == 255U);
+                }
+                if (lit > 0) {
+                    memcpy(dst + op, ip, lit);
+                    ip += lit;
+                    op += lit;
+                }
+                if (ip >= iend) {
+                    break;
+                }
+                const unsigned int off = static_cast<unsigned int>(ip[0]) | (static_cast<unsigned int>(ip[1]) << 8);
+                ip += 2;
+                unsigned int ml = (tok & 0x0FU) + 4U;
+                if ((tok & 0x0FU) == 15U) {
+                    unsigned int s;
+                    do {
+                        s = *ip++;
+                        ml += s;
+                    } while (s == 255U);
+                }
+                unsigned char* outp = dst + op;
+                const unsigned char* match = outp - off;
+                if (off >= ml) {
+                    memcpy(outp, match, ml);
+                }
+                else {
+                    for (unsigned int k = 0; k < ml; k++) {
+                        outp[k] = match[k];
+                    }
+                }
+                op += ml;
+            }
+        }
+
+        if (hasBlockChecksum) {
+            (void)read_u32_le();
+        }
+
+        if (wb->buffType != 2) {
+            wb->SetWriteBlock(op);
+        }
+        bytes_out += op;
+        wroteAny = true;
+    }
+
+    if (hasContentChecksum) {
+        (void)read_u32_le();
+    }
+
+    rb->EndReadBlock();
+    wb->EndWriteBlock();
+    ccFree(window);
+    window = nullptr;
+    WSIZE = 0;
     return bytes_out;
 }
 
@@ -272,39 +417,16 @@ int ccUngzip::GetMethod(int)
         method = get_byte();
 
         if (method != DEFLATED) {
-
-
             exit_code = 1;
             return -1;
         }
 
         flags = get_byte();
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         stamp = get_byte();
-        stamp = AppendGzipFieldByte(stamp, get_byte(), 8);
-        stamp = AppendGzipFieldByte(stamp, get_byte(), 16);
-        stamp = AppendGzipFieldByte(stamp, get_byte(), 24);
+        stamp |= (unsigned int)get_byte() << 8;
+        stamp |= (unsigned int)get_byte() << 16;
+        stamp |= (unsigned int)get_byte() << 24;
         if (stamp != 0) {
             time_stamp = stamp;
         }
@@ -312,40 +434,26 @@ int ccUngzip::GetMethod(int)
         (void)get_byte(); // Extra flags
         (void)get_byte(); // Originating operating system
 
-
-
         if ((flags & EXTRA_FIELD) != 0) {
             len = get_byte();
-            len = AppendGzipFieldByte(len, get_byte(), 8);
-
-
-
+            len |= (unsigned int)get_byte() << 8;
 
             while (len--) {
                 (void)get_byte();
             }
         }
 
-
         if ((flags & ORIG_NAME) != 0) {
-
-
             do {
                 c = get_byte();
             } while (c != 0);
         }
-
 
         if ((flags & COMMENT) != 0) {
             while (get_byte() != 0) {
             }
         }
     }
-
-
-
-
-
 
     return method;
 }
@@ -359,16 +467,9 @@ void ccUngzip::flush_window()
     updcrc(window, outcnt);
 
     if (window2) {
-
-
-
         for (i = 0; i < outcnt; i++) {
             window2[i] = window[i];
         }
-
-
-
-
 
         wb->SetWriteBlock(outcnt);
         bytes_out += (ulong)outcnt;
@@ -426,7 +527,6 @@ int ccUngzip::huft_build(unsigned int* b, unsigned int n, unsigned int s, unsign
         return 0;
     }
 
-
     // Find minimum and maximum length, bound *m by those
     l = *m;
     for (j = 1; j <= BMAX; j++) {
@@ -449,7 +549,6 @@ int ccUngzip::huft_build(unsigned int* b, unsigned int n, unsigned int s, unsign
     }
     *m = l;
 
-
     // Adjust last length count to fill out codes, if needed
     for (y = 1 << j; j < i; j++, y <<= 1) {
         if ((y -= c[j]) < 0) {
@@ -461,7 +560,6 @@ int ccUngzip::huft_build(unsigned int* b, unsigned int n, unsigned int s, unsign
     }
     c[i] += y;
 
-
     // Generate starting offsets into the value table for each length
     x[1] = j = 0;
     p = c + 1;
@@ -469,7 +567,6 @@ int ccUngzip::huft_build(unsigned int* b, unsigned int n, unsigned int s, unsign
     while (--i) { // note that i == g from above
         *xp++ = (j += *p++);
     }
-
 
     // Make a table of values in order of bit lengths
     p = b;
@@ -479,7 +576,6 @@ int ccUngzip::huft_build(unsigned int* b, unsigned int n, unsigned int s, unsign
             v[x[j]++] = i;
         }
     } while (++i < n);
-
 
     // Generate the Huffman codes and for each, make the table entries
     x[0] = i = 0; // first Huffman code is zero
@@ -574,7 +670,6 @@ int ccUngzip::huft_build(unsigned int* b, unsigned int n, unsigned int s, unsign
         }
     }
 
-
     // Return true (1) if we were given an incomplete table
     return y != 0 && g != 1;
 }
@@ -606,34 +701,17 @@ int ccUngzip::inflate_codes(huft* tl, huft* td, int bl, int bd)
     unsigned int b;
     unsigned int k;
 
-
-
-
-
-
-
-
     b = bb;
     k = bk;
     w = wp;
 
-
     ml = mask_bits[bl];
     md = mask_bits[bd];
     for (;;) {
-
-
-
-
-
         NEEDBITS((unsigned int)bl)
         if ((e = (t = tl + ((unsigned int)b & ml))->e) > 16) {
             do {
                 if (e == 99) {
-
-
-
-
                     return 1;
                 }
 
@@ -645,28 +723,15 @@ int ccUngzip::inflate_codes(huft* tl, huft* td, int bl, int bd)
         DUMPBITS(t->b)
 
         if (e == 16) {
-
             slide[w++] = (unsigned char)t->v.n;
 
             if (w == WSIZE) {
-
-
-
-
-
-
                 flush_output(w);
-
-
-
-
 
                 w = 0;
             }
         }
         else {
-
-
             if (e == 15) {
                 break;
             }
@@ -675,14 +740,10 @@ int ccUngzip::inflate_codes(huft* tl, huft* td, int bl, int bd)
             n = t->v.n + ((unsigned int)b & mask_bits[e]);
             DUMPBITS(e);
 
-
             NEEDBITS((unsigned int)bd)
             if ((e = (t = td + ((unsigned int)b & md))->e) > 16) {
                 do {
                     if (e == 99) {
-
-
-
                         return 1;
                     }
                     DUMPBITS(t->b)
@@ -696,37 +757,21 @@ int ccUngzip::inflate_codes(huft* tl, huft* td, int bl, int bd)
             DUMPBITS(e)
 
             do {
-
-
                 n -= (e = (e = WSIZE - ((d &= WSIZE - 1) > w ? d : w)) > n ? n : e);
 
                 if (w - d >= e) {
-
                     memcpy(slide + w, slide + d, e);
 
                     w += e;
                     d += e;
                 }
                 else {
-
                     do {
                         slide[w++] = slide[d++];
-
-
                     } while (--e);
                 }
                 if (w == WSIZE) {
-
-
-
-
-
-
                     flush_output(w);
-
-
-
-
 
                     w = 0;
                 }
@@ -734,15 +779,9 @@ int ccUngzip::inflate_codes(huft* tl, huft* td, int bl, int bd)
         }
     }
 
-
-
     wp = w;
     bb = b;
     bk = k;
-
-
-
-
 
     return 0;
 }
@@ -757,17 +796,14 @@ int ccUngzip::inflate_stored()
     unsigned int b;
     unsigned int k;
 
-
     // The block header may have brought payload bytes into the bit buffer.
     b = bb;
     k = bk;
     w = wp;
 
-
     // Discard only the bits before the next byte boundary.
     n = k & 7;
     DUMPBITS(n);
-
 
     // Check LEN against NLEN before writing any bytes to the window.
     NEEDBITS(16)
@@ -775,43 +811,27 @@ int ccUngzip::inflate_stored()
     DUMPBITS(16)
     NEEDBITS(16)
     if (n != (~b & 0xffff)) {
-
-
-
         return 1;
     }
 
     DUMPBITS(16)
-
 
     // Copy the stored data through the same output window as decoded blocks.
     while (n--) {
         NEEDBITS(8)
         slide[w++] = static_cast<unsigned char>(b);
         if (w == WSIZE) {
-
-
-
-
             flush_output(w);
-
-
-
-
 
             w = 0;
         }
         DUMPBITS(8)
     }
 
-
     // Hand the remaining bits and partial window back to the next block.
     wp = w;
     bb = b;
     bk = k;
-
-
-
 
     return 0;
 }
@@ -894,7 +914,6 @@ int ccUngzip::inflate_dynamic()
     b = bb;
     k = bk;
 
-
     // The three fields store counts minus 257, 1 and 4 respectively.
     NEEDBITS(5)
     nl = 257 + (b & 0x1f);
@@ -906,20 +925,13 @@ int ccUngzip::inflate_dynamic()
     nb = 4 + (b & 0xf);
     DUMPBITS(4)
 
-
     // Two encodings in each five-bit count field are reserved.
     if (nl > 286 || nd > 30) {
-
-
-
-
-
         return 1;
     }
 
     // The code-length alphabet is transmitted in border order. Omitted symbols have length zero.
     for (j = 0; j < nb; j++) {
-
         NEEDBITS(3)
         ll[border[j]] = b & 7;
         DUMPBITS(3)
@@ -928,28 +940,21 @@ int ccUngzip::inflate_dynamic()
         ll[border[j]] = 0;
     }
 
-
     // The lengths of the code-length codes are three-bit fields, so one lookup level is enough.
     bl = 7;
 
-
-
-
     if ((i = huft_build(ll, 19, 19, 0, 0, &tl, &bl)) != 0) {
-
         if (i == 1) {
             huft_free(tl);
         }
         return i;
     }
 
-
     // Code 16 repeats the preceding length. Codes 17 and 18 repeat a length of zero.
     n = nl + nd;
     m = mask_bits[bl];
     i = l = 0;
     while (static_cast<unsigned int>(i) < n) {
-
         NEEDBITS(static_cast<unsigned int>(bl))
         j = (td = tl + (b & m))->b;
         DUMPBITS(j)
@@ -958,14 +963,10 @@ int ccUngzip::inflate_dynamic()
             ll[i++] = l = j;
         }
         else if (j == 16) {
-
             NEEDBITS(2)
             j = 3 + (b & 3);
             DUMPBITS(2)
             if (static_cast<unsigned int>(i) + j > n) {
-
-
-
                 return 1;
             }
             while (j--) {
@@ -973,14 +974,10 @@ int ccUngzip::inflate_dynamic()
             }
         }
         else if (j == 17) {
-
             NEEDBITS(3)
             j = 3 + (b & 7);
             DUMPBITS(3)
             if (static_cast<unsigned int>(i) + j > n) {
-
-
-
                 return 1;
             }
             while (j--) {
@@ -989,14 +986,10 @@ int ccUngzip::inflate_dynamic()
             l = 0;
         }
         else {
-
             NEEDBITS(7)
             j = 11 + (b & 0x7f);
             DUMPBITS(7)
             if (static_cast<unsigned int>(i) + j > n) {
-
-
-
                 return 1;
             }
             while (j--) {
@@ -1006,69 +999,38 @@ int ccUngzip::inflate_dynamic()
         }
     }
 
-
-
     huft_free(tl);
-
 
     // The payload decoder resumes at the first compressed symbol.
     bb = b;
     bk = k;
 
-
     // A return of 1 leaves an incomplete table for the caller to free.
     bl = lbits;
 
-
-
     if ((i = huft_build(ll, nl, 257, cplens, cplext, &tl, &bl)) != 0) {
-
-
-
-
         if (i == 1) {
             fprintf(stderr, " incomplete literal tree\n");
             huft_free(tl);
         }
 
-
-
-
         return i;
     }
     bd = dbits;
 
-
-
-
-
     if ((i = huft_build(ll + nl, nd, 0, cpdist, cpdext, &td, &bd)) != 0) {
-
-
-
-
         if (i == 1) {
             fprintf(stderr, " incomplete distance tree\n");
             huft_free(td);
         }
         huft_free(tl);
 
-
-
-
         return i;
     }
-
-
-
-
-
-
 
     if (inflate_codes(tl, td, bl, bd)) {
         return 1;
     }
-
 
     huft_free(tl);
     huft_free(td);
@@ -1084,28 +1046,23 @@ int ccUngzip::inflate_block(int* e)
     unsigned int b;
     unsigned int k;
 
-
     // bb can still hold lookahead from the previous block.
     b = bb;
     k = bk;
-
 
     // The outer loop decodes the final block's payload before stopping.
     NEEDBITS(1)
     *e = (int)b & 1;
     DUMPBITS(1)
 
-
     // Codes 0, 1 and 2 select stored, fixed and dynamic blocks respectively.
     NEEDBITS(2)
     t = (unsigned int)b & 3;
     DUMPBITS(2)
 
-
     // Refilling the bit buffer may already have read part of the payload.
     bb = b;
     bk = k;
-
 
     // A stored block discards bits up to the next byte boundary.
     // A Huffman block begins immediately after BTYPE and can share
@@ -1120,7 +1077,6 @@ int ccUngzip::inflate_block(int* e)
         return inflate_fixed();
     }
 
-
     // BTYPE 3 is reserved.
     return 2;
 }
@@ -1131,12 +1087,10 @@ int ccUngzip::inflate()
     int r;
     unsigned int h;
 
-
     // Reset the output window and input bit accumulator.
     wp = 0;
     bk = 0;
     bb = 0;
-
 
     // Decode blocks until the final-block flag is set.
     h = 0;
@@ -1164,7 +1118,6 @@ int ccUngzip::inflate()
 
     // Flush the final output remaining in the window.
     flush_window();
-
 
     // h is the peak number of Huffman table entries for any one block.
 #ifdef DEBUG

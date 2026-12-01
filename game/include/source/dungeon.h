@@ -1,8 +1,12 @@
 #ifndef DUNGEON_H
 #define DUNGEON_H
 
+#include "imoq/grid.h"
+#include "imoq/vector.h"
+
 #include "libvu0.h"
 #include "system/libcc3d.h"
+#include "source/constants.h"
 
 class ccAnm;
 class ccMask;
@@ -18,15 +22,14 @@ class FOOT;
 class SNOW;
 class ccKanji;
 
+// One dungeon layout cell. Room indices are 16-bit so DUNGEON::NoRoom() (== roomsPerFloor) never
+// wraps onto a real room.
 class MAP_INFO {
 public:
-    /* 0x00 */ unsigned char d;
-    /* 0x01 */ unsigned char next;
-    /* 0x02 */ unsigned char here;
-}; /* size 0x3 */
-#ifndef PC_PORT
-typedef char check_size_MAP_INFO[sizeof(MAP_INFO) == 0x3 ? 1 : -1];
-#endif
+    unsigned char d; // door direction bits
+    unsigned short next; // room through this cell's door, or NoRoom()
+    unsigned short here; // room covering this cell, or NoRoom()
+};
 
 class ANIM_INFO {
 public:
@@ -35,9 +38,6 @@ public:
     /* 0x02 */ unsigned char size;
     /* 0x04 */ ROOM_INFO* info;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ANIM_INFO[sizeof(ANIM_INFO) == 0x8 ? 1 : -1];
-#endif
 
 class MINIMAP_INFO {
 public:
@@ -45,9 +45,6 @@ public:
     /* 0x01 */ unsigned char direc;
     /* 0x02 */ unsigned char flag;
 }; /* size 0x3 */
-#ifndef PC_PORT
-typedef char check_size_MINIMAP_INFO[sizeof(MINIMAP_INFO) == 0x3 ? 1 : -1];
-#endif
 
 class ROOMDATA {
 public:
@@ -75,9 +72,6 @@ public:
         return index;
     }
 }; /* size 0x4c */
-#ifndef PC_PORT
-typedef char check_size_ROOMDATA[sizeof(ROOMDATA) == 0x4c ? 1 : -1];
-#endif
 
 class GIMMICKDATA {
 public:
@@ -90,9 +84,6 @@ public:
     /* 0x18 */ int flag;
     /* 0x1C */ int direc;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_GIMMICKDATA[sizeof(GIMMICKDATA) == 0x20 ? 1 : -1];
-#endif
 
 class EDITDUNGEON {
 public:
@@ -103,9 +94,6 @@ public:
     /* 0x10 */ GIMMICKDATA* gimname;
     /* 0x14 */ int gimnum;
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_EDITDUNGEON[sizeof(EDITDUNGEON) == 0x18 ? 1 : -1];
-#endif
 
 EDITDUNGEON* GetEditDungeonPtr(int evNumber);
 
@@ -126,9 +114,6 @@ public:
 
     ~ROOMLIGHT();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ROOMLIGHT[sizeof(ROOMLIGHT) == 0x40 ? 1 : -1];
-#endif
 
 class DUNGEON {
 public:
@@ -153,7 +138,7 @@ public:
     /* 0x48 */ int stillOpenDoor;
     /* 0x4C */ int roomEnterFlag;
     /* 0x50 */ unsigned int fog;
-    /* 0x54 */ SNOW* fire[60];
+    imoq::Vector<SNOW*> fire; // one per OBJ_o_magma marker in the current room model
     /* 0x144 */ float* fogParam;
     /* 0x148 */ int fogIndex;
     /* 0x14C */ ccClutChunk* clut0[64];
@@ -162,48 +147,66 @@ public:
     /* 0x350 */ ccClump* BG[5];
     /* 0x364 */ ccAnm* water[3];
     /* 0x370 */ ccDirectLight* directLight;
-    /* 0x374 */ ROOMLIGHT* roomlight[32];
-    /* 0x3F4 */ ccAnm* door[4];
+    imoq::Vector<ROOMLIGHT*> roomlight;
+    imoq::Vector<ccAnm*> door; // one per door marker in the current room model
     /* 0x404 */ ccClutRoll* clutAnm;
     /* 0x408 */ ccTexChunk* texChunk;
     /* 0x40C */ ccTexChunkDesc desc;
-    /* 0x424 */ GIMPOS* gimPos;
+    imoq::Vector<GIMPOS> gimPos; // gimmicks placed in this dungeon, any number per floor
     /* 0x428 */ int directNum;
     /* 0x42C */ int mapHideFlag;
-    /* 0x430 */ MAP_INFO realmap[10][80][80];
-    /* 0x2F230 */ ccAnm* room[10][15];
-    /* 0x2F488 */ float rotate[10][15];
-    /* 0x2F6E0 */ sceVu0FVECTOR pos[10][15];
-    /* 0x30040 */ ANIM_INFO animIdx[10][15];
-    /* 0x304F0 */ char flag[10][15];
-    /* 0x30590 */ sceVu0FVECTOR startpos[2][10];
-    /* 0x306D0 */ MINIMAP_INFO minimap[10][15];
-    /* 0x30894 */ ROOMDATA roomdata[150];
-    /* 0x3351C */ EDITDUNGEON* edit;
-    /* 0x33520 */ sceVu0FVECTOR center;
-    /* 0x33530 */ ccDistantLight* envLight[2];
-    /* 0x33538 */ unsigned char smallmap[10][256][256];
-    /* 0xD3538 */ int UpRoom[10];
-    /* 0xD3560 */ int DownRoom[10];
-    /* 0xD3588 */ ccClump* object[10];
-    /* 0xD35B0 */ ccAnm* anmobj[10];
-    /* 0xD35D8 */ ccAnm* anmobj2[10];
-    /* 0xD3600 */ sceVu0FVECTOR anmPos[10];
-    /* 0xD36A0 */ sceVu0FVECTOR anmRot[10];
-    /* 0xD3740 */ sceVu0FVECTOR watPos[10];
-    /* 0xD37E0 */ sceVu0FVECTOR watRot[10];
-    /* 0xD3880 */ ccClump* blockObject;
-    /* 0xD3884 */ ccStream* ccs;
-    /* 0xD3888 */ ccStream* spccs;
-    /* 0xD388C */ ccMask* map;
-    /* 0xD3890 */ ccMask* map1;
-    /* 0xD3894 */ ccMask* map2;
-    /* 0xD3898 */ ccMask* map3;
-    /* 0xD389C */ ccKanji* kanji[2];
-    /* 0xD38A4 */ ccBltGrpChunk* objTexGrp;
-    /* 0xD38A8 */ FIREFLY* firefly[5];
-    /* 0xD38BC */ ccAnm* tree;
-    /* 0xD38C0 */ LEAF* leaf[20];
+    static constexpr float kCellUnits = 750.0f; // world units per layout cell
+    static constexpr int kMapPixelUnits = 300; // world units per minimap pixel
+    static constexpr int kMapMargin = 12; // minimap texture border, in texels
+    int layoutCells; // layout cells per side
+    int mapPixels; // minimap pixels per side
+    float Extent() const
+    {
+        return layoutCells * kCellUnits;
+    }
+    void BlitMiniMap(bool fillEmpty);
+    // Floors and rooms per floor: at least imoq::kDungeonFloors / kDungeonRoomsPerFloor, more when
+    // the dungeon's edit data uses more. Room index roomsPerFloor means "no room".
+    int roomsPerFloor;
+    int NoRoom() const
+    {
+        return roomsPerFloor;
+    }
+    /* 0x430 */ int maxFloor;
+    // Per floor: room layout cells, kCellUnits across, layoutCells per side
+    imoq::Vector<imoq::Grid<MAP_INFO>> realmap;
+    // Per floor and room ([floor][room]), sized maxFloor x roomsPerFloor
+    imoq::Grid<ccAnm*> room;
+    imoq::Grid<ANIM_INFO> animIdx;
+    imoq::Grid<MINIMAP_INFO> minimap;
+    imoq::Vector<ROOMDATA> roomdata; // maxFloor * roomsPerFloor entries
+    // Per floor: minimap pixels, kMapPixelUnits across, mapPixels per side
+    imoq::Vector<imoq::Grid<unsigned char>> smallmap;
+    imoq::Grid<float> rotate;
+    imoq::Grid<float[4], 16> pos;
+    imoq::Grid<char> flag;
+    imoq::Vector<int> UpRoom; // per floor; NoRoom() when none
+    imoq::Vector<int> DownRoom; // per floor; NoRoom() when none
+    imoq::Grid<float[4], 16> startpos; // per floor: up and down stair positions
+    /* 0x934 */ EDITDUNGEON* edit;
+    /* 0x940 */ sceVu0FVECTOR center;
+    /* 0x950 */ ccDistantLight* envLight[2];
+    // Objects placed at the current room model's markers; one slot per marker
+    imoq::Vector<ccClump*> object;
+    imoq::Vector<ccAnm*> anmobj;
+    imoq::Vector<ccAnm*> anmobj2;
+    /* 0xC50 */ ccClump* blockObject;
+    /* 0xC54 */ ccStream* ccs;
+    /* 0xC58 */ ccStream* spccs;
+    /* 0xC5C */ ccMask* map;
+    /* 0xC60 */ ccMask* map1;
+    /* 0xC64 */ ccMask* map2;
+    /* 0xC68 */ ccMask* map3;
+    /* 0xC6C */ ccKanji* kanji[2];
+    /* 0xC74 */ ccBltGrpChunk* objTexGrp;
+    /* 0xC78 */ FIREFLY* firefly[5];
+    /* 0xC8C */ ccAnm* tree;
+    /* 0xC90 */ LEAF* leaf[20];
 
     DUNGEON(int n);
     ~DUNGEON();
@@ -232,13 +235,13 @@ public:
     void SetAllGim(int idx);
     int CheckEntryCircle(int lvl, int idx);
     void DrawWater();
-    void ChangeClut(ccEff* eff, char* add);
-    void EntryBreakObjectMain(char* name, int gimID);
+    void ChangeClut(ccEff* eff, const char* add);
+    void EntryBreakObjectMain(const char* name, int gimID);
     int CheckEntryItemBox(int lvl, int idx);
-    void EntryObject(ccCoord* coord, int lvl, int idx, char* name, int num);
+    void EntryObject(ccCoord* coord, int lvl, int idx, const char* name, int num);
     int GetNearDoorPosition(float* nxt, float* now, int floor, int block);
     void DrawEff();
-    void SetClutList(char* add);
+    void SetClutList(const char* add);
     int MakeMiniMap(int idx);
     void SetAnmObject(int lvl, int idx);
     void MoveDoor(int here);
@@ -261,35 +264,28 @@ public:
     void SetItemBox();
     void SetMagicCircle();
     void EntryBreakObject();
-}; /* size 0xd3910 */
-#ifndef PC_PORT
-typedef char check_size_DUNGEON[sizeof(DUNGEON) == 0xd3910 ? 1 : -1];
-#endif
+}; /* size 0xCE0 */
 
-class GIMPOS {
+// A placed gimmick (chest, idol, circle...): floor and room are full-width so dungeons past 255
+// rooms keep them; type -1 marks a free entry.
+class alignas(16) GIMPOS {
 public:
-    /* 0x00 */ sceVu0FVECTOR pos;
-    /* 0x10 */ sceVu0FVECTOR dirc;
-    /* 0x20 */ char floor;
-    /* 0x21 */ char room;
-    /* 0x22 */ char type;
-}; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_GIMPOS[sizeof(GIMPOS) == 0x30 ? 1 : -1];
-#endif
+    sceVu0FVECTOR pos;
+    sceVu0FVECTOR dirc;
+    short floor;
+    short room;
+    short type;
+};
 
 class ROOM_INFO {
 public:
-    /* 0x00 */ char** roomobj;
+    /* 0x00 */ const char** roomobj;
     /* 0x04 */ unsigned int num;
     /* 0x08 */ unsigned char exit;
     /* 0x0C */ float r;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ROOM_INFO[sizeof(ROOM_INFO) == 0x10 ? 1 : -1];
-#endif
 
-extern EDITDUNGEON EditDungeon[88];
+extern EDITDUNGEON EditDungeon[90];
 extern float dungeonFog[36];
 extern float dungeonFog_C1[36];
 extern float dungeonFog_C2[36];

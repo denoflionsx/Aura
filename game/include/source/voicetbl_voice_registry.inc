@@ -42,5 +42,6 @@ static const PcTextTable pcVoiceTables_voicetbl[] = {
     { "inu2VoiceTblE", (void*)&inu2VoiceTblE, sizeof(inu2VoiceTblE) },
     { "inu3VoiceTblE", (void*)&inu3VoiceTblE, sizeof(inu3VoiceTblE) },
     { "fidhellVoiceTblE", (void*)&fidhellVoiceTblE, sizeof(fidhellVoiceTblE) },
+    { "miaVoiceTblE", (void*)&miaVoiceTblE, sizeof(miaVoiceTblE) },
 };
-static PcTextRegistrar pcVoiceRegistrar_voicetbl("voice", pcVoiceTables_voicetbl, 40);
+static PcTextRegistrar pcVoiceRegistrar_voicetbl("voice", pcVoiceTables_voicetbl, 41);

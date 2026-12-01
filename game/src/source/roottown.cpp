@@ -6,6 +6,7 @@
 #include "system/libccs2.h"
 #include "system/sprite.h"
 #include "system/syslayer.h"
+#include <iterator>
 
 // Each town owns the map layer it installs in WORLD_MAN, and its masks use that layer.
 // The animated lights belong to lgtAnm. The draw environment also keeps them
@@ -15,10 +16,10 @@ ROOTTOWN::~ROOTTOWN()
 {
     int i;
 
-    for (i = 0; i < 50; i++) {
+    for (i = 0; i < std::ssize(modelArray); i++) {
         delete modelArray[i];
     }
-    for (i = 0; i < 15; i++) {
+    for (i = 0; i < std::ssize(anmArray); i++) {
         delete anmArray[i];
     }
 
@@ -29,7 +30,7 @@ ROOTTOWN::~ROOTTOWN()
     delete lgtAnm;
 
     delete bg;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(cbg); i++) {
         delete cbg[i];
     }
 
@@ -40,6 +41,7 @@ ROOTTOWN::~ROOTTOWN()
     delete map[0];
     delete map[1];
     delete map[2];
+    delete map[3];
 }
 
 void ROOTTOWN::SetCenter(float x, float y)

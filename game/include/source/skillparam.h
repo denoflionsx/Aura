@@ -5,8 +5,8 @@
 
 class ccSkillParam {
 public:
-    /* 0x00 */ char* name;
-    /* 0x04 */ char* filename;
+    /* 0x00 */ const char* name;
+    /* 0x04 */ const char* filename;
     /* 0x08 */ signed short atk;
     /* 0x0A */ signed short hit;
     /* 0x0C */ ccAttribute attribute;
@@ -18,11 +18,7 @@ public:
     /* 0x2C */ int type;
     /* 0x30 */ signed short level;
     /* 0x32 */ signed short dmgRate;
-    /* 0x34 */ char* str;
+    /* 0x34 */ const char* str;
 }; /* size 0x38 */
-
-#ifndef PC_PORT
-typedef char check_size_ccSkillParam[sizeof(ccSkillParam) == 0x38 ? 1 : -1];
-#endif
 
 #endif

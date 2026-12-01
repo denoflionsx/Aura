@@ -27,7 +27,6 @@
 extern "C" {
 #endif
 
-
 typedef struct {
     u_int* pCurrent;
     u_long128* pBase;
@@ -51,8 +50,6 @@ typedef struct {
     u_int pad12;
     u_int pad13;
 } sceVif1Packet;
-
-
 
 /*------------------------------------------------------------------*/
 
@@ -93,7 +90,6 @@ void sceVif0PkAddUpkData128N(sceVif0Packet* pPacket, u_long128* pData, u_int cou
 void sceVif0PkAlign(sceVif0Packet* pPacket, u_int bit, u_int pos);
 
 void sceVif0PkRefMpg(sceVif0Packet* pPacket, u_short vuaddr, u_long128* pMicro, u_int size, u_int opt1);
-
 
 void sceVif0PkDump(sceVif0Packet* pPacket);
 

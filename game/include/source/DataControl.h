@@ -51,7 +51,7 @@ public:
     /* 0x88: vtable pointer */
 
     Data_Control();
-    ~Data_Control();
+    virtual ~Data_Control();
     virtual void Main();
     virtual void Init();
     virtual void Delete();
@@ -67,9 +67,6 @@ public:
     void SetLoadPar(ccSaveDataInfo* infoState, int no);
     unsigned char CurRepeat(unsigned int key);
 }; /* size 0x8c */
-#ifndef PC_PORT
-typedef char check_size_Data_Control[sizeof(Data_Control) == 0x8c ? 1 : -1];
-#endif
 
 class DataLoad_Control : public Data_Control {
 public:
@@ -101,8 +98,5 @@ public:
     void Init();
     void Delete();
 }; /* size 0x94 */
-#ifndef PC_PORT
-typedef char check_size_BootMem_Control[sizeof(BootMem_Control) == 0x94 ? 1 : -1];
-#endif
 
 #endif

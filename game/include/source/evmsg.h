@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef EVMSG_H
 #define EVMSG_H
 

@@ -1,7 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 741 after 24
-#pragma name_counter 774 after 43
 #include "cchalt.h"
 #include "math.h"
 #include "stdio.h"
@@ -16,6 +12,8 @@
 #include "system/libhit.h"
 #include "system/syshelper.h"
 #include "system/sysmem.h"
+#include <iterator>
+#include "imoq/text.h"
 
 typedef u128 u_long128;
 
@@ -24,9 +22,6 @@ public:
     /* 0x00 */ char num;
     /* 0x04 */ float dist;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_list[sizeof(list) == 0x8 ? 1 : -1];
-#endif
 
 unsigned char buf[65536];
 signed short buf2[65536];
@@ -50,7 +45,6 @@ void ccSetNaviMap()
     char markerName[14];
     char markerTAB[11] = "DMY_marker";
 
-
     landMarkNum = naviMarkTable[game->town];
     naviMapPtr = naviMapTownTable[game->town];
     naviMainLineTbl = naviMainLinesOfTownTable[game->town];
@@ -61,14 +55,10 @@ void ccSetNaviMap()
         }
     }
 
-
-
-
-
     for (i = 1; i < landMarkNum; i++) {
-        strcpy(markerName, markerTAB);
-        sprintf(num, "%02d", i);
-        strcat(markerName, num);
+        imoq::CopyText(markerName, markerTAB);
+        imoq::FormatText(num, "%02d", i);
+        imoq::AppendText(markerName, num);
         dp = (ccDummyPosChunk*)worldman->roottown->ccs->GetChunkAdrsF(markerName, 0);
         sceVu0CopyVector(naviMapPtr[i].pos, dp->pos);
     }
@@ -89,18 +79,7 @@ int ccNaviSearchLandmark(int name)
 
 int ccNaviGetLandmarkPos(float* pos, int num)
 {
-
     if (num <= 0 || num > landMarkNum) {
-
-
-
-
-
-
-
-
-
-
         return 0;
     }
 
@@ -118,12 +97,8 @@ int ccNaviSearchNearLandmark(float* pos)
     result = -1;
     dist = 10000.0f;
 
-
-
-
     for (i = 1; i < landMarkNum; i++) {
         sceVu0SubVector(tp, naviMapPtr[i].pos, pos);
-
 
         if (fabs(tp[2]) > 301.0) {
             continue;
@@ -138,13 +113,6 @@ int ccNaviSearchNearLandmark(float* pos)
         }
     }
 
-
-
-
-
-
-
-
     return result;
 }
 
@@ -158,19 +126,14 @@ int ccNaviSearchNearLandmarkN(float* pos, int n)
     sceVu0FVECTOR tp;
     list* lp;
 
-
-
-
     lp = (list*)ccMalloc(n * sizeof(list));
     for (i = 0; i < n; i++) {
         lp[i].num = -1;
         lp[i].dist = 10000.0f;
     }
 
-
     for (i = 1; i < landMarkNum; i++) {
         sceVu0SubVector(tp, naviMapPtr[i].pos, pos);
-
 
         if (fabs(tp[2]) > 301.0) {
             continue;
@@ -209,7 +172,7 @@ ccNavi::ccNavi()
     landmark = 0;
     dist = 0.0f;
     dirc = 0.0f;
-    for (i = 0; i < 48; i++) {
+    for (i = 0; i < std::ssize(route); i++) {
         route[i] = 0;
     }
     beacon.num = 0;
@@ -222,8 +185,6 @@ ccNavi::ccNavi()
 
 ccNavi::~ccNavi()
 {
-
-
     if (beacon.pos) {
         ccFree(beacon.pos);
     }
@@ -249,43 +210,20 @@ int ccNavi::RouteSearchByMap(float* start, float* goal)
     int nn;
     result = 1;
 
-
-
-
-
-
-
-
-
-
-
-
     smp = ccNaviSearchNearLandmark(start);
-
 
     gmp = ccNaviSearchNearLandmark(goal);
 
-
     if (smp == gmp) {
-
         sceVu0CopyVector(sp, start);
         sceVu0CopyVector(gp, goal);
         sp[2] += 150.0f;
         gp[2] += 150.0f;
         tp[0] = ccHitCheckLM2(sp, gp, result);
 
-
-
         route[0] = 0xFE;
 
-
-
         route[1] = smp;
-
-
-
-
-
 
         route[2] = 0xFF;
 
@@ -294,15 +232,11 @@ int ccNavi::RouteSearchByMap(float* start, float* goal)
         }
     }
     else {
-
-
         for (i = 0; i < 8; i++) {
             if (naviMapPtr[smp].link[i] == -1) {
                 break;
             }
             if (gmp == naviMapPtr[smp].link[i]) {
-
-
                 route[0] = 0xFE;
                 route[1] = smp;
                 route[2] = gmp;
@@ -311,36 +245,27 @@ int ccNavi::RouteSearchByMap(float* start, float* goal)
             }
         }
 
-
         slp = NearLine(smp);
-
 
         glp = NearLine(gmp);
 
-
         temp = route;
 
-
         temp = SetRouteP2M(temp, 0xFE, smp);
-
 
         if (smp != slp) {
             temp = SetRouteM2M(temp, smp, slp);
         }
 
-
         if (slp != glp) {
             temp = SetRouteL2L(temp, slp, glp);
         }
-
 
         if (gmp != glp) {
             temp = SetRouteM2M(temp, glp, gmp);
         }
 
-
         SetRouteM2P(temp, gmp, 0xFF);
-
 
         temp = route;
         SetRouteOptimize(temp, start, goal);
@@ -349,38 +274,27 @@ set:
 
     name = naviMapPtr[gmp].name;
 
-
     finishFlag = 0;
-
 
     step = 0;
     while (route[++step] != 0xFF) {
     }
-
-
 
     if (step >= 40) {
         nn = 0;
         while (route[++nn] != 0xFF) {
         }
 
-
-
-
         CC_HALT()
     }
-
 
     ccNaviGetLandmarkPos(tp, smp);
     sceVu0SubVector(tp, tp, start);
     dist = sqrtf(sceVu0InnerProduct(tp, tp));
 
-
     dirc = atan2f(tp[0], -1.0f * tp[1]);
 
-
     landmark = 1;
-
 
     sceVu0CopyVector(goalPos, goal);
 
@@ -404,7 +318,6 @@ unsigned char* ccNavi::SetRouteM2M(unsigned char* rt, int start, int goal)
         return rt + 1;
     }
 
-
     for (i = 0; i < 8; i++) {
         if (goal == naviMapPtr[start].link[i]) {
             rt[0] = start;
@@ -412,10 +325,6 @@ unsigned char* ccNavi::SetRouteM2M(unsigned char* rt, int start, int goal)
             return rt + 2;
         }
     }
-
-
-
-
 
     CC_HALT()
 
@@ -429,13 +338,10 @@ unsigned char* ccNavi::SetRouteL2L(unsigned char* rt, int startJCT, int goalJCT)
     int l1;
     int l2;
 
-
-
     if (startJCT == goalJCT) {
         rt[0] = goalJCT;
         return rt + 1;
     }
-
 
     for (i = 0; i < 4; i++) {
         l1 = naviMapPtr[startJCT].line[i];
@@ -450,19 +356,11 @@ unsigned char* ccNavi::SetRouteL2L(unsigned char* rt, int startJCT, int goalJCT)
             }
 
             if (l1 == l2) {
-
                 rt = SetRouteMainLine(rt, l1, startJCT, goalJCT);
                 return rt;
             }
         }
     }
-
-
-
-
-
-
-
 
     return SearchRouteMainLineLink(rt, startJCT, goalJCT);
 }
@@ -489,7 +387,6 @@ unsigned char* ccNavi::SetRouteMainLine(unsigned char* rt, int num, int start, i
     k = k * 2 + 4;
     f = 0;
 
-
     for (i = 0; i < j; i++, k++) {
         if (start == line[k]) {
             goto found;
@@ -499,11 +396,8 @@ unsigned char* ccNavi::SetRouteMainLine(unsigned char* rt, int num, int start, i
         }
     }
 
-
-
     CC_HALT()
 found:
-
 
     if (f) {
         while (goal != line[k]) {
@@ -541,7 +435,6 @@ void ccNavi::SetRouteOptimize(unsigned char* rt, float*, float*)
     p1 = rt;
 
     while (1) {
-
         if (*p2 == g) {
             break;
         }
@@ -551,15 +444,6 @@ void ccNavi::SetRouteOptimize(unsigned char* rt, float*, float*)
         }
         p2++;
     }
-
-
-
-
-
-
-
-
-
 
     p1[1] = g;
 }
@@ -577,8 +461,6 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
     findIT = 0;
     dn = 50000.0f;
 
-
-
     jctLink[0] = 0;
     ccNaviNearestRoute[0] = 0;
     searchDepth = 0;
@@ -589,21 +471,6 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     for (i = 0; i < 4; i++) {
         ln1 = naviMapPtr[startJCT].line[i];
         if (ln1 < 0) {
@@ -612,63 +479,22 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
         ml = ln1;
         linkCheckFlag = 0;
 
-
-
-
-
-
-
-
-
-
-
         for (j = 0; j < 4; j++) {
             ln2 = naviMapPtr[goalJCT].line[j];
             if (ln2 < 0) {
                 break;
             }
 
-
-
-
-
-
-
             linkCheckFlag |= 1 << ml;
-
-
-
-
-
-
-
-
-
 
             ccNaviTempRoute[0] = 0;
             dd = CheckMainLineLink(ccNaviTempRoute, ml, ln2, startJCT, goalJCT, 1);
 
-
             if (ccNaviTempRoute[0]) {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                 if (dn > dd) {
                     int t;
                     dn = dd;
-                    for (t = 0; t < 16; t++) {
+                    for (t = 0; t < std::ssize(ccNaviNearestRoute); t++) {
                         ccNaviNearestRoute[t] = ccNaviTempRoute[t];
                     }
                 }
@@ -681,21 +507,6 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
     {
         int t;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         for (t = 0; t < ccNaviNearestRoute[0]; t++) {
             jctLink[0]++;
             jctLink[jctLink[0]] = ccNaviNearestRoute[t + 1];
@@ -704,11 +515,6 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
 
     jctLink[0]++;
     jctLink[jctLink[0]] = startJCT;
-
-
-
-
-
 
     return SetRouteMainLineLink(rt, jctLink);
 }
@@ -726,27 +532,14 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
     unsigned int linkCheckFlagOrg;
     dn = 50000.0f;
 
-
-
-
     if (++searchDepth > 4) {
-
-
-
         searchDepth--;
         return -1.0f;
     }
 
-
-
-
-
-
     if (sml == gml) {
         if (sjct == gjct) {
-
             dn = 0.0f;
-
 
             path[0]++;
             path[path[0]] = gjct;
@@ -754,22 +547,12 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
         else {
             dn = CheckDistMainLine(sml, sjct, gjct);
 
-
             path[0]++;
             path[path[0]] = gjct;
-
 
             path[0]++;
             path[path[0]] = sjct;
         }
-
-
-
-
-
-
-
-
 
         searchDepth--;
         return dn;
@@ -778,53 +561,20 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
     nearest = (unsigned char*)ccMalloc(16);
     temp = (unsigned char*)ccMalloc(16);
 
-
     if (sw) {
-
         nearest[0] = 0;
 
-
         m = naviMainLineTbl[sml];
-
-
-
-
-
-
-
-
 
         for (a = 0; a < m[2]; a++) {
             s = m[a * 2 + 3];
             p = m[a * 2 + 4];
 
-
             if (!(linkCheckFlag & (1 << s))) {
-
-
-
-
-
-
-
-
-
-
-
-
-
                 if (s != gml) {
                     linkCheckFlag |= 1 << s;
                 }
                 linkCheckFlagOrg = linkCheckFlag;
-
-
-
-
-
-
-
-
 
                 temp[0] = 0;
                 dd = CheckMainLineLink(temp, s, gml, p, gjct, 1);
@@ -832,21 +582,6 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
                 linkCheckFlag = linkCheckFlagOrg;
 
                 if (temp[0]) {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                     if (dn > dd) {
                         int t;
                         dn = dd;
@@ -858,7 +593,6 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
             }
         }
 
-
         if (nearest[0]) {
             int t;
 
@@ -867,22 +601,12 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
                 path[path[0]] = nearest[t + 1];
             }
 
-
             path[0]++;
             path[path[0]] = sjct;
-
 
             dn += CheckDistMainLine(sml, sjct, nearest[nearest[0]]);
         }
     }
-
-
-
-
-
-
-
-
 
     ccFree(nearest);
     ccFree(temp);
@@ -894,15 +618,13 @@ float ccNavi::CheckMainLineLink(unsigned char* path, int sml, int gml, int sjct,
 float ccNavi::CheckDistMainLine(int ml, int sjct, int gjct)
 {
     int a;
-    int b;
+    int b = 0;
     int i;
     int j;
     unsigned char* m;
     float dn;
     sceVu0FVECTOR tp;
     dn = 0.0f;
-
-
 
     if (sjct == gjct) {
         return dn;
@@ -927,14 +649,10 @@ float ccNavi::CheckDistMainLine(int ml, int sjct, int gjct)
         }
     }
 
-
-
-
-
     CC_HALT()
 found:
 
-    while (b != m[j + a]) {
+    while (b != static_cast<int>(m[j + a])) {
         sceVu0SubVector(tp, naviMapPtr[static_cast<int>(m[j + a])].pos, naviMapPtr[static_cast<int>(m[j + a + 1])].pos);
         dn += sqrtf(sceVu0InnerProduct(tp, tp));
         a++;
@@ -952,7 +670,6 @@ unsigned int ccNavi::CheckCommonMainLine(int jct1, int jct2)
     unsigned int result;
 
     result = 0;
-
 
     for (i = 0; i < 4; i++) {
         a = naviMapPtr[jct1].line[i];
@@ -979,7 +696,7 @@ unsigned char* ccNavi::SetRouteMainLineLink(unsigned char* rt, unsigned char* li
 {
     int i;
     int k;
-    int line;
+    int line = 0;
     int start;
     int goal;
     unsigned int j;
@@ -990,22 +707,17 @@ unsigned char* ccNavi::SetRouteMainLineLink(unsigned char* rt, unsigned char* li
         start = link[i];
         goal = link[i - 1];
 
-
         j = CheckCommonMainLine(start, goal);
 
         if (!j) {
-
             CC_HALT()
         }
     next_line:
 
-
         k = j & 0xFF;
         j >>= 8;
 
-
         dd = CheckDistMainLine(k, start, goal);
-
 
         if (d >= dd) {
             d = dd;
@@ -1023,9 +735,7 @@ unsigned char* ccNavi::SetRouteMainLineLink(unsigned char* rt, unsigned char* li
 
 int ccNavi::GetDestination(float* p)
 {
-
     switch (game->GetArea()) {
-
     case 0:
         if (landmark < step) {
             sceVu0CopyVector(p, naviMapPtr[route[landmark]].pos);
@@ -1033,8 +743,6 @@ int ccNavi::GetDestination(float* p)
         }
         sceVu0CopyVector(p, goalPos);
         return 0;
-
-
 
     case 2:
         if (landmark < step) {
@@ -1047,23 +755,16 @@ int ccNavi::GetDestination(float* p)
         break;
     }
 
-
-
-
     return 0;
 }
 
 void ccNavi::DispNaviRoute(int)
 {
-    int i;
-
-    i = 0;
 }
 
 void ccNavi::SetDungeonMapInfo()
 {
     sceVu0IVECTOR mm;
-
 
     worldman->Get2DMapInfo(mm);
     mapX = mm[0];
@@ -1097,49 +798,21 @@ int ccNavi::PathFindingInDungeon(int sx, int sy, int gx, int gy)
     }
 
     if (game->GetArea() == 2) {
-
-
-
-
-
-
-
-
         if (sx == gx && sy == gy) {
             return 0;
         }
 
-
         if (sx < mapX || sx > mapX + mapS - 1 || sy < mapY || sy > mapY + mapS - 1 || gx < mapX || gx > mapX + mapS - 1 || gy < mapY || gy > mapY + mapS - 1) {
-
-
-
             return 0;
         }
 
-
-
         if (!(buf[gy + (gx << 8)] & 0xF)) {
-
-
-
-
-
-
             return -1;
         }
 
-
-
-
         t = worldman->Get2DMapPtr();
 
-
-
-
         if (t) {
-
-
             for (x = mapX; x < mapX + mapS; x++) {
                 for (y = mapY; y < mapY + mapS; y++) {
                     buf2[y + (x << 8)] = -1;
@@ -1147,12 +820,9 @@ int ccNavi::PathFindingInDungeon(int sx, int sy, int gx, int gy)
                 }
             }
 
-
             buf2[sy + (sx << 8)] = 0;
 
-
             buf2[gy + (gx << 8)] = -2;
-
 
             n = HeuristicType1(buf2);
 
@@ -1163,43 +833,22 @@ int ccNavi::PathFindingInDungeon(int sx, int sy, int gx, int gy)
                 gy = ty;
                 result = 2;
 
-
                 if (sx == gx && sy == gy) {
                     return result;
                 }
 
-
-
                 return 2;
             }
 
-
-
             if (!ShortPath(buf2, gx, gy)) {
-
-
-
-
                 return 0;
             }
-
-
-
 
             if (!MakeBeaconTbl(&linkTbl, buf2, gx, gy)) {
-
-
-
-
                 return 0;
             }
 
-
-
-
-
             SetBeacon(&linkTbl);
-
 
             name = 0;
             landmark = 0;
@@ -1231,25 +880,17 @@ int ccNavi::HeuristicType1(short* bp)
     b = 0;
 repeat:
 
-
     for (x = mapX; x < mapX + mapS; x++) {
         for (y = mapY; y < mapY + mapS; y++) {
-
-
             a = bp[y + (x << 8)];
 
-
             if (a == -2) {
-
                 if ((result = LinkNum(bp, x, y)) > 1) {
                     return 0;
                 }
             }
 
-
             if (a == b) {
-
-
                 if (y - 1 >= 0) {
                     n = bp[(y - 1) + (x << 8)];
                     m = buf[(y - 1) + (x << 8)];
@@ -1257,7 +898,6 @@ repeat:
                         bp[(y - 1) + (x << 8)] = b + 1;
                     }
                 }
-
 
                 if (x + 1 < 256) {
                     n = bp[y + ((x + 1) << 8)];
@@ -1267,7 +907,6 @@ repeat:
                     }
                 }
 
-
                 if (y + 1 < 256) {
                     n = bp[(y + 1) + (x << 8)];
                     m = buf[(y + 1) + (x << 8)];
@@ -1275,7 +914,6 @@ repeat:
                         bp[(y + 1) + (x << 8)] = b + 1;
                     }
                 }
-
 
                 if (x - 1 >= 0) {
                     n = bp[y + ((x - 1) << 8)];
@@ -1294,57 +932,6 @@ repeat:
         goto repeat;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     return 0;
 }
 
@@ -1352,28 +939,14 @@ int ccNavi::ShortPath(short* bp, int x, int y)
 {
     int a;
 
-
-
-
     for (;;) {
         a = MinimumLinkDirc(bp, x, y);
 
         if (a == -1) {
-
-
-
             return 0;
         }
 
-
-
-
-
-
-
-
         buf[y + (x << 8)] |= 0x80;
-
 
         switch (a) {
         case 0:
@@ -1390,15 +963,7 @@ int ccNavi::ShortPath(short* bp, int x, int y)
             break;
         }
 
-
         if (bp[y + (x << 8)] == 0) {
-
-
-
-
-
-
-
             buf[y + (x << 8)] |= 0x80;
             return 1;
         }
@@ -1406,8 +971,6 @@ int ccNavi::ShortPath(short* bp, int x, int y)
             break;
         }
     }
-
-
 
     return 0;
 }
@@ -1427,32 +990,22 @@ int ccNavi::MakeBeaconTbl(ccPath* tbl, short* bp, int gx, int gy)
         }
     }
 
-
     n = 0;
     x = gx;
     y = gy;
 
     while (bp[y + (x << 8)] != 0) {
-
         if (bp[y + (x << 8)] != -1) {
-
-
             i = LinkInfo(bp, x, y);
 
-
             if (bp[y + (x << 8)] == -2 || i == 3 || i == 6 || i == 12 || i == 9) {
-
-
                 buf[y + (x << 8)] |= 0x20;
             }
         }
 
-
         n++;
 
-
         i = MinimumLinkDirc(bp, x, y);
-
 
         switch (i) {
         case 0:
@@ -1473,13 +1026,9 @@ int ccNavi::MakeBeaconTbl(ccPath* tbl, short* bp, int gx, int gy)
 
         default:
 
-
-
-
             return 0;
         }
     }
-
 
     tbl->num = n;
     int result = n;
@@ -1488,19 +1037,14 @@ int ccNavi::MakeBeaconTbl(ccPath* tbl, short* bp, int gx, int gy)
 
     tbl->pos = (ccPathPos*)ccMalloc(n * 4);
 
-
     while (bp[y + (x << 8)] != 0) {
-
-
         tbl->pos[n - 1].x = x;
         tbl->pos[n - 1].y = y;
         tbl->pos[n - 1].prev = n - 2;
         tbl->pos[n - 1].next = n;
         n--;
 
-
         i = MinimumLinkDirc(bp, x, y);
-
 
         switch (i) {
         case 0:
@@ -1520,9 +1064,6 @@ int ccNavi::MakeBeaconTbl(ccPath* tbl, short* bp, int gx, int gy)
             break;
 
         default:
-
-
-
 
             return 0;
         }
@@ -1542,18 +1083,12 @@ int ccNavi::SetBeacon(ccPath* tbl)
     i = 0;
     n = 0;
 
-
-
     if (beacon.pos) {
         ccFree(beacon.pos);
     }
 
-
     beacon.pos = (ccNaviBeaconPos*)ccMalloc(tbl->num * 4);
     for (;;) {
-
-
-
         beacon.pos[n].x = tbl->pos[i].x;
         beacon.pos[n].y = tbl->pos[i].y;
 
@@ -1580,47 +1115,21 @@ int ccNavi::LinkInfo(short* bp, int x, int y)
 
     result = 0;
 
-
-
-
     if (y - 1 >= mapY) {
-
-
-
-
         result |= bp[(y - 1) + (x << 8)] != -1 ? 1 : 0;
     }
 
-
-
     if (x + 1 < mapX + mapS) {
-
-
-
-
         result |= bp[y + ((x + 1) << 8)] != -1 ? 2 : 0;
     }
 
-
-
     if (y + 1 < mapY + mapS) {
-
-
-
-
         result |= bp[(y + 1) + (x << 8)] != -1 ? 4 : 0;
     }
 
-
-
     if (x - 1 >= mapX) {
-
-
-
-
         result |= bp[y + ((x - 1) << 8)] != -1 ? 8 : 0;
     }
-
 
     return result;
 }
@@ -1634,13 +1143,7 @@ int ccNavi::MinimumLinkDirc(short* bp, int x, int y)
     m = 0x7FFF;
     d = -1;
 
-
-
     if (y - 1 >= mapY) {
-
-
-
-
         n = bp[(y - 1) + (x << 8)];
         if (n >= 0 && n < m) {
             m = n;
@@ -1648,13 +1151,7 @@ int ccNavi::MinimumLinkDirc(short* bp, int x, int y)
         }
     }
 
-
-
     if (x + 1 < mapX + mapS) {
-
-
-
-
         n = bp[y + ((x + 1) << 8)];
         if (n >= 0 && n < m) {
             m = n;
@@ -1662,13 +1159,7 @@ int ccNavi::MinimumLinkDirc(short* bp, int x, int y)
         }
     }
 
-
-
     if (y + 1 < mapY + mapS) {
-
-
-
-
         n = bp[(y + 1) + (x << 8)];
         if (n >= 0 && n < m) {
             m = n;
@@ -1676,13 +1167,7 @@ int ccNavi::MinimumLinkDirc(short* bp, int x, int y)
         }
     }
 
-
-
     if (x - 1 >= mapX) {
-
-
-
-
         n = bp[y + ((x - 1) << 8)];
         if (n >= 0 && n < m) {
             m = n;
@@ -1700,86 +1185,53 @@ int ccNavi::LinkNum(short* bp, int x, int y)
 
     n = 0;
 
-
-
-
     if (y - 1 >= mapY) {
-
-
-
-
         t = bp[(y - 1) + (x << 8)];
         if (t > 0 && (t & 0xF)) {
             n++;
         }
     }
 
-
-
     if (x + 1 < mapX + mapS) {
-
-
-
-
         t = bp[y + ((x + 1) << 8)];
         if (t > 0 && (t & 0xF)) {
             n++;
         }
     }
 
-
-
     if (y + 1 < mapY + mapS) {
-
-
-
-
         t = bp[(y + 1) + (x << 8)];
         if (t > 0 && (t & 0xF)) {
             n++;
         }
     }
 
-
-
     if (x - 1 >= mapX) {
-
-
-
-
         t = bp[y + ((x - 1) << 8)];
         if (t > 0 && (t & 0xF)) {
             n++;
         }
     }
 
-
     return n;
 }
 
-#pragma optimization_level 1
-
 void ccNavi::CheckBeaconPos(float* p, int n)
 {
-
     sceVu0FVECTOR b;
 
-    *(u_long128*)b = 0;
+    ZeroVector(b);
     b[0] = beacon.pos[route[n]].x;
     b[1] = beacon.pos[route[n]].y;
     worldman->Get3DPos(p, b);
 }
-#pragma optimization_level reset
-
-#pragma optimization_level 1
 
 void ccNavi::CheckBeaconPos2D(float* p, int n)
 {
-    *(u_long128*)p = 0;
+    ZeroVector(p);
     p[0] = beacon.pos[route[n]].x;
     p[1] = beacon.pos[route[n]].y;
 }
-#pragma optimization_level reset
 
 static inline int NaviBit0(unsigned char* t, int x, int y)
 {
@@ -1787,7 +1239,8 @@ static inline int NaviBit0(unsigned char* t, int x, int y)
         return 0;
     }
 
-    if (t[(y - 1) + (x << 8)] != 0 && t[(y - 1) + (x << 8)] != 4) {
+    unsigned char* p = (t + y) + (x << 8);
+    if (p[-1] != 0 && p[-1] != 4) {
         return 1;
     }
 
@@ -1800,11 +1253,8 @@ static inline int NaviBit1(unsigned char* t, int x, int y)
         return 0;
     }
 
-    if (t[y + (x << 8) + 256] != 0 && t[y + (x << 8) + 256] != 4) {
-        return 2;
-    }
-
-    return 0;
+    unsigned char v = t[((x + 1) << 8) + y];
+    return (v != 0 && v != 4) ? 2 : 0;
 }
 
 static inline int NaviBit2(unsigned char* t, int x, int y)
@@ -1813,11 +1263,8 @@ static inline int NaviBit2(unsigned char* t, int x, int y)
         return 0;
     }
 
-    if (t[(y + 1) + (x << 8)] != 0 && t[(y + 1) + (x << 8)] != 4) {
-        return 4;
-    }
-
-    return 0;
+    unsigned char v = t[(x << 8) + (y + 1)];
+    return (v != 0 && v != 4) ? 4 : 0;
 }
 
 static inline int NaviBit3(unsigned char* t, int x, int y)
@@ -1826,11 +1273,8 @@ static inline int NaviBit3(unsigned char* t, int x, int y)
         return 0;
     }
 
-    if (t[y + (x << 8) - 256] != 0 && t[y + (x << 8) - 256] != 4) {
-        return 8;
-    }
-
-    return 0;
+    unsigned char v = t[((x - 1) << 8) + y];
+    return (v != 0 && v != 4) ? 8 : 0;
 }
 
 static inline int NaviBitSum(int b8, int b4, int b2, int b1)
@@ -1858,7 +1302,7 @@ void SetPathFindingMap()
 
             for (x = mm[0]; x < mm[0] + mm[2]; x++) {
                 for (y = mm[1]; y < mm[1] + mm[2]; y++) {
-                    if ((a = t[y + (x << 8)]) != 0) {
+                    if ((a = t[y + x * 256]) != 0) {
                         if (a != 4) {
                             buf[y + (x << 8)] = NaviBitSum(NaviBit3(t, x, y), NaviBit2(t, x, y), NaviBit1(t, x, y), NaviBit0(t, x, y));
                         }

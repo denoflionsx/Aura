@@ -1,6 +1,7 @@
 #ifndef BOOK_H
 #define BOOK_H
 
+#include "imoq/vector.h"
 #include "source/ccSaveData.h"
 #include "source/menuwin.h"
 #include "source/message.h"
@@ -19,18 +20,12 @@ public:
     /* 0x70 */ int partyTime;
     /* 0x74 */ int present;
 }; /* size 0x78 */
-#ifndef PC_PORT
-typedef char check_size_CHARINFO[sizeof(CHARINFO) == 0x78 ? 1 : -1];
-#endif
 
 class ENEMYINFO {
 public:
     /* 0x00 */ char name[32];
     /* 0x20 */ int killCnt;
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ENEMYINFO[sizeof(ENEMYINFO) == 0x24 ? 1 : -1];
-#endif
 
 class BOOKITEM {
 public:
@@ -38,18 +33,12 @@ public:
     /* 0x04 */ int category;
     /* 0x08 */ int item;
 }; /* size 0xC */
-#ifndef PC_PORT
-typedef char check_size_BOOKITEM[sizeof(BOOKITEM) == 0xC ? 1 : -1];
-#endif
 
 class BOOKITEMDATA {
 public:
     /* 0x00 */ int category;
     /* 0x04 */ int item;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_BOOKITEMDATA[sizeof(BOOKITEMDATA) == 0x8 ? 1 : -1];
-#endif
 
 class SCROLL_INFO {
 public:
@@ -59,9 +48,6 @@ public:
     /* 0x0C */ int allIndex;
     /* 0x10 */ int pageTop;
 }; /* size 0x14 */
-#ifndef PC_PORT
-typedef char check_size_SCROLL_INFO[sizeof(SCROLL_INFO) == 0x14 ? 1 : -1];
-#endif
 
 class BOOK {
 public:
@@ -73,23 +59,25 @@ public:
     /* 0x0014 */ ccKanji* title;
     /* 0x0018 */ ccKanji* msg[140];
     /* 0x0248 */ int sel;
-    /* 0x024C */ CHARINFO charData[68];
-    /* 0x222C */ ENEMYINFO enemyData[303];
-    /* 0x4CC8 */ int scrollTop;
-    /* 0x4CCC */ int isSubWinOpen;
-    /* 0x4CD0 */ int now;
-    /* 0x4CD4 */ int wait;
-    /* 0x4CD8 */ int msgDispFlag;
-    /* 0x4CDC */ int countOver;
-    /* 0x4CE0 */ int checkValue[5];
-    /* 0x4CF4 */ int helpDisp;
-    /* 0x4CF8 */ SCROLL_INFO scrollInfo;
-    /* 0x4D0C */ int keyWait;
-    /* 0x4D10 */ int curX;
-    /* 0x4D14 */ int curY;
-    /* 0x4D18 */ int selMax;
-    /* 0x4D1C */ int cancelFlag;
-    /* 0x4D20 */ int exit;
+    /* 0x024C */ CHARINFO charData[77];
+    imoq::Vector<ENEMYINFO> enemyData; // one entry per enemy table row
+    /* 0x5100 */ int scrollTop;
+    /* 0x5104 */ int isSubWinOpen;
+    /* 0x5108 */ int now;
+    /* 0x510C */ int wait;
+    /* 0x5110 */ int msgDispFlag;
+    /* 0x5114 */ int countOver;
+    /* 0x5118 */ int checkValue[5];
+    /* 0x512C */ int helpDisp;
+    /* 0x5130 */ SCROLL_INFO scrollInfo;
+    /* 0x5144 */ int keyWait;
+    /* 0x5148 */ int curX;
+    /* 0x514C */ int curY;
+    /* 0x5150 */ int selMax;
+    /* 0x5154 */ int cancelFlag;
+    // Set while book 8 shows its first reward message
+    /* 0x5158 */ int rewardMsgFlag;
+    /* 0x515C */ int exit;
 
     BOOK(int t);
     ~BOOK()
@@ -145,19 +133,16 @@ public:
     void Disp06();
     void Disp07();
     void Disp08();
-}; /* size 0x4D24 */
-#ifndef PC_PORT
-typedef char check_size_BOOK[sizeof(BOOK) == 0x4D24 ? 1 : -1];
-#endif
+}; /* size 0x5160 */
 
 extern BOOK* book;
 
 void ccThBook(void* data);
 
 extern int BookOfs[24];
-extern char* bookBgmAdd;
-extern char* bookItemAddMsg;
-extern char* bookMovieAdd;
-extern char* bookWallPaperAdd;
+extern const char* bookBgmAdd;
+extern const char* bookItemAddMsg;
+extern const char* bookMovieAdd;
+extern const char* bookWallPaperAdd;
 
 #endif

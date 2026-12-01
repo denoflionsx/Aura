@@ -1,7 +1,7 @@
 #ifndef SOURCE_WEBNEWS_H
 #define SOURCE_WEBNEWS_H
 
-#include "msl_vector.h"
+#include "imoq/vector.h"
 #include "source/rect.h"
 #include "system/system.h"
 
@@ -19,7 +19,7 @@ class ccStream;
 
 class Web_control {
 public:
-    /* 0x00 */ std::vector<HtmlData*> htmllist;
+    /* 0x00 */ imoq::Vector<HtmlData*> htmllist;
     /* 0x0C */ int Webmode;
     /* 0x10 */ int htmlnumber;
     /* 0x14 */ int Numremit;
@@ -104,8 +104,5 @@ public:
         return 0;
     }
 }; /* size 0xb8 */
-#ifndef PC_PORT
-typedef char check_size_Web_control[sizeof(Web_control) == 0xb8 ? 1 : -1];
-#endif
 
 #endif

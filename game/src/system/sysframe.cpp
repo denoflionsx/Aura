@@ -62,24 +62,12 @@ int ccGetTexBuffSizeSub(unsigned char psm, unsigned short w, unsigned short h)
     switch (psm) {
     default:
         ccHalt();
-
-
-
-
-
+        [[fallthrough]];
 
     case PSMCT32:
         s = psmct32Tbl[((h - 1) & 31) / 8][((w - 1) & 63) / 8];
         p = ((w + 63) / 64) * ((h + 31) / 32);
         break;
-
-
-
-
-
-
-
-
 
     case PSMCT16:
         s = psmct16Tbl[((h - 1) & 63) / 8][((w - 1) & 63) / 16];
@@ -90,35 +78,16 @@ int ccGetTexBuffSizeSub(unsigned char psm, unsigned short w, unsigned short h)
         p = ((w + 63) / 64) * ((h + 63) / 64);
         break;
 
-
-
-
-
-
-
-
-
     case PSMT8:
         s = psmt8Tbl[((h - 1) & 63) / 16][((w - 1) & 127) / 16];
         p = ((w + 127) / 128) * ((h + 63) / 64);
         break;
-
-
-
-
-
-
-
-
 
     case PSMT4:
         s = psmt4Tbl[((h - 1) & 127) / 16][((w - 1) & 127) / 32];
         p = ((w + 127) / 128) * ((h + 127) / 128);
         break;
     }
-
-
-
 
     return s - 31 + p * 32;
 }
@@ -131,12 +100,6 @@ unsigned int ccGetTexTransSize(unsigned char psm, unsigned short w, unsigned sho
     switch (psm) {
     default:
         bsize = 32;
-
-
-
-
-
-
 
         break;
     case PSMCT16:
@@ -162,17 +125,6 @@ unsigned int ccGetTexTransSize(unsigned char psm, unsigned short w, unsigned sho
 unsigned short ccGetTexTransW(unsigned char psm, unsigned short w)
 {
     switch (psm) {
-
-
-
-
-
-
-
-
-
-
-
     default:
         return (w + 63) >> 6;
 
@@ -192,13 +144,11 @@ ccFrameBuffer::ccFrameBuffer()
     root.size = 0;
     root.type = 1;
 
-
     free.next = 0;
     free.back = &root;
     free.adrs = 0;
     free.size = 0x4000;
     free.type = 0;
-
 
     page.next = 0;
     page.back = 0;
@@ -211,7 +161,6 @@ ccFrameBuffer::ccFrameBuffer()
     bltGrpTbl = 0;
     bltGrpChunkRoot = 0;
 
-
     for (i = 0; i < 0x200; i++) {
         fbPage[i].adrs = -1;
         fbPage[i].count = 0;
@@ -221,9 +170,9 @@ ccFrameBuffer::ccFrameBuffer()
 // Block address of pixel (fx, fy)
 signed short ccGetBuffAdrs(unsigned char type, short fx, short fy)
 {
-    const signed char* btbl;
-    unsigned int dx;
-    unsigned int dy;
+    const signed char* btbl = nullptr;
+    unsigned int dx = 0;
+    unsigned int dy = 0;
 
     switch (type) {
     case PSMCT32:
@@ -264,13 +213,10 @@ signed short ccGetBuffAdrs(unsigned char type, short fx, short fy)
         dy = 4;
         break;
 
-
     default:
         ccHalt();
         break;
     }
-
-
 
     return (fy / 32 + fx / 64 * 32) * 32 + btbl[(fy % 32) / dy * (64 / dx) + (fx % 64) / dx];
 }
@@ -279,32 +225,6 @@ signed short ccGetPageAdrs(unsigned char type, short fx, short fy)
 {
     switch (type) {
     default:
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         ccHalt();
         break;

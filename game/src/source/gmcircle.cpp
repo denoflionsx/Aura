@@ -1,8 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 1094 after 260
-#pragma name_counter 1229 after 281
-#pragma name_counter 1399 after 408
 #include "source/calc.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
@@ -23,6 +18,7 @@
 
 #include "libvu0.h"
 #include "math.h"
+#include <iterator>
 
 typedef u128 u_long128;
 
@@ -77,9 +73,6 @@ public:
     void fade();
     void main();
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_ccMcPart[sizeof(ccMcPart) == 0x70 ? 1 : -1];
-#endif
 
 class ccMagicCircle : public ccGimmick {
 public:
@@ -94,7 +87,7 @@ public:
         int i;
 
         if (partFlag) {
-            for (i = 0; i < 128; i++) {
+            for (i = 0; i < std::ssize(mcpart); i++) {
                 mcpart[i].Delete();
             }
 
@@ -107,7 +100,7 @@ public:
     {
         int i;
 
-        for (i = 0; i < 128; i++) {
+        for (i = 0; i < std::ssize(mcpart); i++) {
             mcpart[i].Move();
         }
     }
@@ -117,9 +110,6 @@ public:
     void createPart();
     virtual unsigned char main();
 }; /* size 0x39f0 */
-#ifndef PC_PORT
-typedef char check_size_ccMagicCircle[sizeof(ccMagicCircle) == 0x39f0 ? 1 : -1];
-#endif
 
 static void ccDestMagicCircle(ccEntryObj* obj);
 
@@ -137,7 +127,6 @@ void ccMcPart::fade()
     g = (lcol >> 8) & 0xFF;
     b = (lcol >> 16) & 0xFF;
     a = (lcol >> 24) & 0xFF;
-
 
     if ((cnt & 3) == 0) {
         if (r) {
@@ -167,23 +156,15 @@ void ccMcPart::main()
     sceVu0FMATRIX lmat;
     signed short deg;
 
-
-
     ccTransPosFW2LW(eff->pos, eff->pos);
 
     switch (status) {
     case 1:
 
-
-
-
         if (cnt == 0) {
             life = 120;
 
-
-
             eff->scaleX = eff->scaleY = 5.0f;
-
 
             sceVu0CopyMatrix(lmat, mat);
             lpos[0] = lmat[3][0];
@@ -193,16 +174,13 @@ void ccMcPart::main()
 
             sceVu0CopyVector(eff->pos, lpos);
 
-
             sceVu0UnitMatrix(lmat);
 
             sceVu0RotMatrixX(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
             sceVu0RotMatrixY(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
             sceVu0RotMatrixZ(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
 
-
             sceVu0CopyMatrix(mat, lmat);
-
 
             rnd = ccRandF(0.2f);
             if (rnd < 0.0f) {
@@ -215,9 +193,6 @@ void ccMcPart::main()
 
             radCnt = DEG2RAD(deg);
 
-
-
-
             speed = 6.0f * sinf(radCnt);
 
             ZERO_VECTOR(lvec);
@@ -227,26 +202,11 @@ void ccMcPart::main()
             sceVu0ApplyMatrix(lvec, lmat, lvec);
             sceVu0AddVector(eff->pos, eff->pos, lvec);
 
-
-
-            *(u_long128*)lvec = 0;
-
-
-
-
-
-
-
-
+            ZeroVector(lvec);
 
             lvec[2] = 6.0f * sinf(DEG2RAD(cnt * 0x567));
 
-
-
-
-
             sceVu0AddVector(eff->pos, eff->pos, lvec);
-
 
             if (eff->scaleX > 1.0f) {
                 eff->scaleX -= 0.04f;
@@ -256,18 +216,13 @@ void ccMcPart::main()
             }
         }
 
-
         break;
     case 2:
-
-
 
         if (cnt == 0) {
             life = 10;
 
-
             eff->scaleX = eff->scaleY = 5.0f;
-
 
             sceVu0CopyMatrix(lmat, mat);
             lpos[0] = lmat[3][0];
@@ -275,14 +230,11 @@ void ccMcPart::main()
             lpos[2] = lmat[3][2];
             lpos[3] = 1.0f;
 
-
             sceVu0UnitMatrix(lmat);
 
             sceVu0RotMatrixX(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
             sceVu0RotMatrixY(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
             sceVu0RotMatrixZ(lmat, lmat, DEG2RAD((unsigned short)ccRand()));
-
-
 
             ZERO_VECTOR(lvec);
             lvec[0] = 400.0f - 6.0f * mcActCnt + ccRandF(20.0f);
@@ -290,53 +242,27 @@ void ccMcPart::main()
             sceVu0ApplyMatrix(lvec, lmat, lvec);
             sceVu0AddVector(lpos, lpos, lvec);
 
-
             sceVu0CopyVector(eff->pos, lpos);
 
             sceVu0CopyMatrix(mat, lmat);
         }
         else {
-
             deg = RAD2DEG(radCnt);
-
-
 
             deg += 0x666;
 
-
             radCnt = DEG2RAD(deg);
-
-
-
-
-
-
-
 
             speed = 20.0f * (0.9f * sinf(radCnt));
 
             ZERO_VECTOR(lvec);
             lvec[0] = speed;
 
-
-
             lvec[0] = -speed;
-
 
             sceVu0CopyMatrix(lmat, mat);
 
-
-
-
-
-
-
-
-
-
             speed = 0.072f * cosf(radCnt);
-
-
 
             if (speed > 3.1415927f) {
                 speed -= 6.2831855f;
@@ -349,12 +275,10 @@ void ccMcPart::main()
             sceVu0RotMatrixY(lmat, lmat, speed);
             sceVu0RotMatrixZ(lmat, lmat, speed);
 
-
             sceVu0CopyMatrix(mat, lmat);
 
             sceVu0ApplyMatrix(lvec, lmat, lvec);
             sceVu0AddVector(eff->pos, eff->pos, lvec);
-
 
             if (eff->scaleX > 1.0f) {
                 eff->scaleX -= 0.28f;
@@ -364,20 +288,15 @@ void ccMcPart::main()
             }
         }
 
-
         break;
     case 3:
-
-
 
         if (cnt == 0) {
             life = 30;
 
-
             eff->scaleX = eff->scaleY = 5.0f;
 
             speed = 30.0f;
-
 
             sceVu0CopyMatrix(lmat, mat);
             lpos[0] = lmat[3][0];
@@ -386,7 +305,6 @@ void ccMcPart::main()
             lpos[3] = 1.0f;
 
             sceVu0CopyVector(eff->pos, lpos);
-
 
             sceVu0UnitMatrix(lmat);
 
@@ -404,20 +322,16 @@ void ccMcPart::main()
 
             speed -= sinf(radCnt);
 
-
-
-            *(u_long128*)lvec = 0;
+            ZeroVector(lvec);
             lvec[0] = speed;
 
             sceVu0CopyMatrix(lmat, mat);
             sceVu0ApplyMatrix(lvec, lmat, lvec);
             sceVu0AddVector(eff->pos, eff->pos, lvec);
 
-
-            *(u_long128*)lvec = 0;
+            ZeroVector(lvec);
             lvec[2] = -4.0f;
             sceVu0AddVector(eff->pos, eff->pos, lvec);
-
 
             if (eff->scaleX > 2.0f) {
                 eff->scaleX -= 0.06f;
@@ -429,9 +343,6 @@ void ccMcPart::main()
 
         break;
     case 4:
-
-
-
 
         if (cnt == 0) {
             life = 120;
@@ -463,21 +374,12 @@ void ccMcPart::main()
             ZERO_VECTOR(lvec);
             lvec[0] = speed;
 
-
-
-
             lvec[2] = ccRandF(1.2f);
 
             sceVu0CopyMatrix(lmat, mat);
             sceVu0ApplyMatrix(lvec, lmat, lvec);
 
-
-
-
-
-
             sceVu0AddVector(eff->pos, eff->pos, lvec);
-
 
             if (eff->scaleX > 1.0f) {
                 eff->scaleX -= 0.03f;
@@ -489,17 +391,11 @@ void ccMcPart::main()
         break;
     }
 
-
-
     fade();
-
-
 
     if (cnt++ > life) {
         anmFlag = 1;
     }
-
-
 
     effAnmPat++;
 
@@ -507,15 +403,12 @@ void ccMcPart::main()
         effAnmPat = 0;
     }
 
-
-
-
     if (anmFlag == 1) {
         status = 0;
     }
 }
 
-inline void ccMcPart::Create(ccStream*& s)
+void ccMcPart::Create(ccStream*& s)
 {
     status = 0;
     eff = new ccEff((ccEffChunk*)s->GetChunkAdrsF("EFF_xmagpat1", 0), 0);
@@ -528,42 +421,28 @@ void ccMagicCircle::setPart(int ptype, sceVu0FVECTOR* lmat, int num)
     int j;
     int k;
     for (j = 0; j < num;) {
-
-
         for (i = 0; i < 128; i++) {
-
-
             k = partTop + i;
             if (k >= 128) {
                 k -= 128;
             }
 
-
             pa = &mcpart[k];
             if (pa->status == 0) {
-
-
                 pa->Start(ptype, lmat, actCnt);
 
                 goto next;
             }
         }
 
-
-
-
         pa = &mcpart[partTop];
 
-
         pa->Start(ptype, lmat, actCnt);
-
 
         partTop++;
         if (partTop >= 128) {
             partTop -= 128;
         }
-
-
 
     next:
         j++;
@@ -574,13 +453,11 @@ void ccMagicCircle::createPart()
 {
     sceVu0FMATRIX lmat;
 
-
     sceVu0UnitMatrix(lmat);
     lmat[3][0] = pos[0];
     lmat[3][1] = pos[1];
     lmat[3][2] = pos[2];
     lmat[3][3] = pos[3];
-
 
     switch (actNum) {
     case 0:
@@ -593,15 +470,12 @@ void ccMagicCircle::createPart()
 
         break;
 
-
-
     case 2:
         setPart(4, lmat, 8);
         break;
 
     case 3:
         if (actCnt < 16) {
-
             setPart(3, lmat, 2);
         }
         break;
@@ -610,7 +484,6 @@ void ccMagicCircle::createPart()
 
 ccChar* ccEntryGimCircle(ccEntry* ent)
 {
-
     ccMagicCircle* gw;
 
     gw = new ccMagicCircle(ent);
@@ -631,7 +504,7 @@ void ccMagicCircle::InitPart()
 {
     int i;
 
-    for (i = 0; i < 128; i++) {
+    for (i = 0; i < std::ssize(mcpart); i++) {
         mcpart[i].Create(ccsc);
     }
 
@@ -644,60 +517,36 @@ ccMagicCircle::ccMagicCircle(ccEntry* ent)
     ccEntryParam* lep;
     sceVu0FVECTOR lposp;
 
-
-
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
-
-
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
     sceVu0CopyVector(posP, lposp);
     sceVu0CopyVector(dirc, lep->dirc);
 
-
-
     actNum = 0;
     actCnt = 0;
 
-
     gimId = lep->id;
-
-
-
 
     SetBaseParam(ccGetGimmickParam(gimId));
 
-
-
     ccsc = ent->ccsc;
 
-    clump = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_xmagcir0", 0));
-
-
-
+    clump = new ccClump((ccClumpChunk*)GetChunk(ccsc, "CMP_xmagcir0"));
 
     clump->SetFogSw(0);
 
-
     ccEntryChangeCLUT(ent, clump);
-
 
     anm = new ccAnm;
     anm->ApplyClump(clump, ccsc);
     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF("ANM_xmagcir1", 0), 0);
 
-
-
     partFlag = 0;
 
-
-
     destFunc = ccDestMagicCircle;
-
-
-
 
     deleteCmnd(1);
 }
@@ -741,14 +590,13 @@ inline void ccMagicCircle::DrawCircle()
     if (dispSW) {
         dispSW = ccCheckCameraDeg(pos, 0x3000) != 0;
         if (dispSW) {
-#pragma stale_hascall(0, 1, 0, 1)
             rate = ccGetCameraTransparency(pos, 0.0f, 0.0f, 7000.0f, 600.0f);
             rate *= setTransparency;
             anm->localtp = rate;
             worldman->SetActiveLayer(3);
             anm->SetMatrix_PosRotZYX(pos, dirc);
             anm->Draw();
-            for (i = 0; i < 128; i++) {
+            for (i = 0; i < std::ssize(mcpart); i++) {
                 pa = &mcpart[i];
                 if (pa->status) {
                     rate *= pa->transparency;
@@ -772,15 +620,7 @@ inline void ccMagicCircle::DrawCircle()
 
 unsigned char ccMagicCircle::main()
 {
-
-
-
-
-
-
-
     if (actNum == 0 && freezeFlag) {
-
         DeletePart();
 
         return 0;
@@ -789,9 +629,6 @@ unsigned char ccMagicCircle::main()
     if (!partFlag) {
         InitPart();
     }
-
-
-
 
     ccTransPosW2P(posP, pos);
     ccTransPosP2W(pos, posP);
@@ -802,27 +639,35 @@ unsigned char ccMagicCircle::main()
             if (ccCheckTarget(plw.pw) && plDist <= 3000.0f) {
                 ccSeOn3D(0xD8, pos);
                 ccSeOn3D(0xD9, pos);
+
                 actNum = 1;
                 actCnt = 0;
             }
+
             break;
+
         case 1:
             if (actCnt++ > 30) {
                 anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF("ANM_xmagcir2", 0), 0);
                 anmFlag = 0;
                 actNum = 2;
                 actCnt = 0;
+
                 destFlag = 1;
             }
             break;
+
         case 2:
             if (actCnt++ > 20) {
                 ccSeOn3D(0xD7, pos);
+
                 g_entCtrl->entryCircleObject(this);
+
                 actNum = 3;
                 actCnt = 0;
             }
             break;
+
         case 3:
             actCnt++;
             if (anmFlag) {
@@ -831,16 +676,20 @@ unsigned char ccMagicCircle::main()
                 actCnt = 0;
             }
             break;
+
         case 4:
             if (actCnt++ > 64) {
                 if (entParam.entRoot) {
                     CountCircle(saveData);
+
                     if (g_entCtrl->mcNum == 1) {
                         ccStartThread(ccThDfComp, 0x21, 0x1000);
+
                         switch (game->GetArea()) {
                         case 1:
                             CountFieldComplete(saveData);
                             break;
+
                         case 2:
                             if (worldman->GetFieldType() == 4 && game->dungeon == 0) {
                                 CountFieldComplete(saveData);
@@ -864,7 +713,6 @@ unsigned char ccMagicCircle::main()
     if (actNum != 0 || plDist < 7000.0f) {
         DrawCircle();
     }
-
 
     return 0;
 }

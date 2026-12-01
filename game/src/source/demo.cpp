@@ -1,9 +1,4 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 985 after 22
-#pragma name_counter 900022 after 70
-#pragma name_counter 1033 after 74
-#pragma name_counter 1101 after 130
+#include "source/testhook.h"
 #include "source/namemsg.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
@@ -24,13 +19,9 @@ static ccFileList DemoFileWINDOWList[2] = { { 2, "XWINDO10.CCS" }, { -1, 0 } };
 
 void ccAddRequestFileListDemo()
 {
-
     ccAddFileListOne(&DemoFileList[volumeNum - 1]);
     ccAddFileListOne(DemoFileWINDOWList);
 }
-
-// Unused; retail's link dropped it
-ccMenuWindow* g_Windows;
 
 static void ccThDemoDelete(void* data)
 {
@@ -50,7 +41,6 @@ void ccThDemo(void* data)
     int cnt;
     ccTscb* tsm;
     int flg = 0, ExitFlg = 0;
-    char str[20] = "";
     ccOpening_Control* open;
     tsm = (ccTscb*)data;
     tsm->name = "DEMO";
@@ -59,21 +49,13 @@ void ccThDemo(void* data)
 
     open = new ccOpening_Control;
 
-
     open->SetVolCcs();
-
-
-
-
+    saveSys->StartReq(1);
 
     while (!flg) {
         tsm->Breath(1);
         flg = open->PlayBootMemCard();
     }
-
-
-
-
 
     if (!ResetOpFlg) {
         flg = 0;
@@ -88,25 +70,11 @@ void ccThDemo(void* data)
         ccSqPlay(0);
     }
 
-
-
-
-
     SetDeleteFunc(tsm, ccThDemoDelete, open);
-    do {
-
-
-
-
-
-
-
-
-        while (!flg) {
-
-
-
-
+    open->SetMaxCur(saveSys->CheckClearData());
+    while (1) {
+        // An armed test hook can ask for a new game at any point before the title menu
+        while (!flg && !ccTestBootActive()) {
             flg = open->LogoMain();
             tsm->Breath(1);
             if (flg) {
@@ -114,27 +82,40 @@ void ccThDemo(void* data)
             }
         }
 
-
-
-
-        open->PlayOpeningStream();
-
-        flg = 0;
-
+        if (ccTestBootNewGame()) {
+            dtMenu->SetDispFlag(1);
+            flg = 2;
+        }
+        else if (ccTestBootLoadSlot()) {
+            dtMenu->SetDispFlag(1);
+            flg = 3;
+        }
+        else {
+            open->PlayOpeningStream();
+            flg = 0;
+        }
 
         while (!flg) {
             tsm->Breath(1);
             flg = cnt = open->Main();
+            if (!flg && ccTestBootNewGame()) {
+                flg = 2;
+            }
+            else if (!flg && ccTestBootLoadSlot()) {
+                flg = 3;
+            }
         }
 
         switch (flg) {
         case 2:
             saveData->NewGame(0);
+            ccTestApplyBootOptions();
             ExitFlg = 1;
             break;
 
         case 3:
             saveData->LoadGame();
+            ccTestApplyBootOptions();
             ExitFlg = 1;
             break;
 
@@ -152,10 +133,13 @@ void ccThDemo(void* data)
             break;
         }
 
-    } while (!ExitFlg);
-
+        if (ExitFlg) {
+            break;
+        }
+    }
 
     ccSqFade(0, 0, 8, 3);
+    saveSys->EndReq();
 
     tsm->Breath(2);
 

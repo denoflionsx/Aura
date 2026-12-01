@@ -8,9 +8,9 @@ class ccStream;
 
 ccPcmSound sysPcmSound;
 ccPcmSound* ccPcmSound::active = &sysPcmSound;
-// Unused; retail's link dropped it
+// Unused
 unsigned char ccPcmSound::pcmFlag;
-int ccPcmSound::sbuff[16];
+int ccPcmSound::sbuff[16] __attribute__((aligned(64)));
 
 static int pcmSetData;
 
@@ -28,13 +28,10 @@ enum {
     PCM_CLOSE = 4,
 };
 
-void ccPcmSound::Open()
+void ccPcmSound::Open(int voice)
 {
     SemaParam semaParam;
     pcmSetData = 0;
-
-
-
 
     pcmTransStream = 0;
     pcmBuffCnt = 0;
@@ -43,13 +40,11 @@ void ccPcmSound::Open()
     pcmBuffCntNext = -1;
     pcmErr0 = 0;
     pcmBuff = (char*)ccMemalign(0x80, 0x40000);
-
-
+    this->voice = voice;
 
     semaParam.initCount = 0;
     semaParam.maxCount = 0;
     pcmSema = CreateSema(&semaParam);
-
 
     tscb = ccStartThread(ccPsmSoundPlayTh, thPri, 0x800);
     tscb->name = "PCM";
@@ -61,13 +56,9 @@ void ccPcmSound::Open()
 
 void ccPcmSound::StartPlay()
 {
-
     ResetPcmWriteCount();
 
-
-
     if (tscb) {
-
         tscb->param[1] |= PCM_START;
         SignalSema(pcmSema);
     }
@@ -78,10 +69,7 @@ void ccPcmSound::NextData()
     int f;
     ResetPcmWriteCount();
 
-
-
     if (tscb) {
-
         f = DIntr();
         if (pcmBuffCntNext < 0) {
             pcmBuffCntNext = pcmBuffCnt;
@@ -92,13 +80,9 @@ void ccPcmSound::NextData()
 
 void ccPcmSound::EndPlay()
 {
-
     ResetPcmWriteCount();
 
-
-
     if (tscb) {
-
         tscb->param[1] |= PCM_END;
         SignalSema(pcmSema);
     }
@@ -111,16 +95,8 @@ ccPcmSound::~ccPcmSound()
 
 void ccPcmSound::Close()
 {
-
-
-
-
     pcmTransStream = 0;
     if (tscb) {
-
-
-
-
         tscb->param[1] |= PCM_CLOSE;
         tscb = 0;
         SignalSema(pcmSema);
@@ -135,7 +111,6 @@ char* ccPcmSound::GetWriteBlock()
     }
 
     if (pcmBuff == 0 || pcmBuffCnt == 256) {
-
         pcmErr0++;
         return 0;
     }
@@ -147,10 +122,7 @@ void ccPcmSound::SetWriteBlock()
 {
     int f;
     if (tscb) {
-
-
         pcmSetData++;
-
 
         f = DIntr();
         pcmBuffWNum = (pcmBuffWNum + 1) % 256;
@@ -219,7 +191,7 @@ void ccPcmSound::PlayThread(ccTscb* tsm)
             pcmBuffRNum = (pcmBuffRNum + 1) % 256;
             pcmBuffCnt--;
             if (pcmBuffCntNext >= 0) {
-                pcmBuffCntNext--;
+                pcmBuffCntNext = pcmBuffCntNext - 1;
             }
 
             RestoreInterrupts(f);

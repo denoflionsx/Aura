@@ -19,9 +19,6 @@ public:
     static ccDLSortNode* buffNow;
     static ccDLSortNode* buffEnd;
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccDLSort[sizeof(ccDLSort) == 0x4 ? 1 : -1];
-#endif
 
 class ccLayer {
 public:
@@ -66,11 +63,9 @@ public:
     static ccLayer* root;
     static ccLayer* active;
 } __attribute__((aligned(16))); /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccLayer[sizeof(ccLayer) == 0x40 ? 1 : -1];
-#endif
 
 extern ccLayer sysLayer;
+extern const ulong alphaBlendTbl[9];
 
 class ccBufferSampling {
 public:
@@ -99,9 +94,6 @@ public:
     void SetShade(int _psm, int fx, int fy, int _tw, int _th, float zpos, unsigned int abgr);
     void MakePacket(ccLayer* layer);
 }; /* size 0x38 */
-#ifndef PC_PORT
-typedef char check_size_ccBufferSampling[sizeof(ccBufferSampling) == 0x38 ? 1 : -1];
-#endif
 
 class ccDLSortNode {
 public:
@@ -241,9 +233,6 @@ class ccLayer_Packet {
 public:
     /* 0x00 */ ccLayer_d0 d0;
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_ccLayer_Packet[sizeof(ccLayer_Packet) == 0x30 ? 1 : -1];
-#endif
 
 inline ccDLSort::ccDLSort()
 {

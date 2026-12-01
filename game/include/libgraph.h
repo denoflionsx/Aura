@@ -22,7 +22,6 @@
  *
  */
 
-
 /* libgraph.h - definitions to use GS. */
 
 #ifndef _LIBGRAPH_H
@@ -194,7 +193,7 @@ typedef struct {
     short sceGsOutMode;
     short sceGsFFMode;
     short sceGsVersion;
-    volatile int (*sceGsVSCfunc)(int);
+    int (*volatile sceGsVSCfunc)(int);
     int sceGsVSCid;
 } sceGsGParam __attribute__((aligned(16)));
 
@@ -337,7 +336,6 @@ int sceGsSetDefAlphaEnv2(sceGsAlphaEnv2* ap, short pabe);
 void sceGsSetHalfOffset2(sceGsDrawEnv2* draw, short centerx, short cyntery, short halfoff);
 void sceGsSetDefDBuffDc(sceGsDBuffDc* db, short psm, short w, short h, short ztest, short zpsm, short clear);
 int sceGsSwapDBuffDc(sceGsDBuffDc* db, int id);
-
 
 #if defined(__LANGUAGE_C_PLUS_PLUS) || defined(__cplusplus) || defined(c_plusplus)
 }

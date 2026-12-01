@@ -12,6 +12,7 @@
 // The host (port/host/ui_mods_menu.cpp) has checked the player's click and what it could from the
 // snapshot; everything is checked again here, against the game as it is now.
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/itemtbl.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/gamectrl.h"
@@ -444,27 +445,28 @@ int PC_UiActConfirm()
 // notices and questions).
 const char* key_item_choose(int id)
 {
-    static ccItemList list[291];
     if (!ccMenu || ccMenu->CheckMenuType() != 6 || ccMenu->proccess != 1) {
         return "menu not open";
     }
-    int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
-    for (int p = 0; p < pages; p++) {
-        ccMenu->SetImportantItemList(p, list, 0);
-        for (int i = 0; i < 291 && list[i].category >= 0; i++) {
-            if (list[i].id != id) {
-                continue;
-            }
-            ccMenuList* ml = PC_MenuListOf(6);
-            ml->page = (short)p;
-            ml->select = (short)i;
-            ml->dy = (short)(i >= ml->y ? i - ml->y + 1 : 0); // (the row in view)
-            ccMenu->SetImportantItemList(p, list, 1);
-            PC_PadPress(saveData->assignPADok);
-            return 0;
+    std::span<char> keys = saveData->KeyItems();
+    if (id < 0 || id >= static_cast<int>(keys.size()) || keys[id] <= 0) {
+        return "Kite has none";
+    }
+    const int p = ccGetKeyItemPage(id);
+    int row = 0; // (its place on the page: the page lists by id)
+    for (int k = 0; k < id; k++) {
+        if (keys[k] > 0 && ccGetKeyItemPage(k) == p) {
+            row++;
         }
     }
-    return "Kite has none";
+    ccMenuList* ml = PC_MenuListOf(6);
+    ml->page = (short)p;
+    ccMenu->SetImportantItemList(p, false);
+    ml->my = (short)ccMenu->importantItems.size();
+    ml->select = (short)row;
+    ml->dy = (short)(row >= ml->y ? row - ml->y + 1 : 0); // (the row in view)
+    PC_PadPress(saveData->assignPADok);
+    return 0;
 }
 
 // menu.act("option", id, value): as the option's screen sets it (menu.cpp ControllerMenu,

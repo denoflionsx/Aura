@@ -26,8 +26,5 @@ public:
     void DrawObj2();
     void DrawFloor();
 }; /* size 0x270 */
-#ifndef PC_PORT
-typedef char check_size_EVENTAREA06[sizeof(EVENTAREA06) == 0x270 ? 1 : -1];
-#endif
 
 #endif

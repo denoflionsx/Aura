@@ -1,11 +1,9 @@
 #include "system/syshelper.h"
-#include "cchalt.h"
 #include "libvu0.h"
+#include <iterator>
 
 float clipx = 320.0f;
 float clipy = 240.0f;
-// Unused; retail's link dropped it
-float SinCosTbl[1025];
 
 #ifdef PC_PORT
 // The port's widescreen option: horizontal screen scale (3/4 for 16:9, else 1).
@@ -33,9 +31,6 @@ int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index
     if (ccCmpChunkName(cname, index->name)) {
         s1 = index->path;
 
-
-
-
         switch (flag) {
         case 0:
             if (*(u32*)cpath != *(u32*)s1) {
@@ -50,22 +45,17 @@ int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index
             break;
         case 2:
             if (s1[0] == '#' || ((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
-
                 return 0;
             }
             break;
         case 3:
             if (s1[0] != '#' || ((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
-
                 return 0;
             }
             break;
         }
 
         if (((u32*)cpath)[1] == ((u32*)s1)[1] && ((u64*)cpath)[1] == ((u64*)s1)[1] && ((u64*)cpath)[2] == ((u64*)s1)[2] && ((u64*)cpath)[3] == ((u64*)s1)[3]) {
-
-
-
             return 1;
         }
     }
@@ -79,7 +69,7 @@ void ccSetSearchChunkName(ccSearchChunkName& tmp, const char* name)
     int f;
 
     f = 0;
-    for (i = 0; i < sizeof(tmp.name); i++) {
+    for (i = 0; i < static_cast<int>(sizeof(tmp.name)); i++) {
         if (name[i] == '?' || name[i] == '*') {
             f = 1;
         }
@@ -88,7 +78,7 @@ void ccSetSearchChunkName(ccSearchChunkName& tmp, const char* name)
         }
         tmp.name[i] = name[i];
     }
-    for (; i < sizeof(tmp.name); i++) {
+    for (; i < std::ssize(tmp.name); i++) {
         tmp.name[i] = 0;
     }
     tmp.flag = f != 0;
@@ -100,11 +90,8 @@ ccChunkIndex* ccGetExternalIndex(const ccChunkIndex* index)
     ccCoordChunk* coordChunk;
 
     while (index->ccstag == 0xA00) {
-
         coordChunk = (ccCoordChunk*)((ccExtObjChunk*)index->chunk)->objIndex->chunk;
         if (coordChunk == 0 || coordChunk == (ccCoordChunk*)4) {
-
-
             return 0;
         }
         index = coordChunk->index;
@@ -124,124 +111,23 @@ ccChunkIndex* ccMatchIndex(const ccSearchChunkName& match, const ccChunkIndex* i
     int f;
 
     if (match.name[0] == 'E' && match.name[1] == 'X' && match.name[2] == 'T') {
-
-
-
         if (index->ccstag != 0xA00) {
-
             return 0;
         }
     }
     else {
-
         if ((index = ccGetExternalIndex(index)) == 0) {
             return 0;
         }
     }
 
-
-
     if (match.flag) {
-
         f = ccMatchStr(index->name, match.name);
     }
     else {
         f = ccCmpChunkName(index->name, match.name);
     }
     return f ? (ccChunkIndex*)index : 0;
-}
-
-void ccChunkSearchResult::Reset(unsigned short tSize)
-{
-    if (tbl) {
-        delete[] tbl;
-    }
-
-    if (tSize == 0) {
-        tSize = 64;
-    }
-    tbl = new ccChunkSearchTbl[tSize];
-    tblSize = tSize;
-    num = 0;
-}
-
-void ccChunkSearchResult::SetTbl(ccChunkBasis* data)
-{
-    int i;
-    ccChunkSearchTbl* newTbl;
-
-    for (i = 0; i < num; i++) {
-        if (tbl[i].adrs == data) {
-            return;
-        }
-    }
-
-
-    if (num == tblSize) {
-
-        if (tblSize >= 0x8000) {
-
-            ccHalt();
-        }
-
-        tblSize *= 2;
-
-
-        newTbl = new ccChunkSearchTbl[tblSize];
-        for (i = 0; i < num; i++) {
-            newTbl[i] = tbl[i];
-        }
-        delete[] tbl;
-        tbl = newTbl;
-    }
-    tbl[num++].adrs = data;
-}
-
-void ccSubstSearchResult::Reset(unsigned short tSize)
-{
-    if (tbl) {
-        delete[] tbl;
-    }
-
-    if (tSize == 0) {
-        tSize = 64;
-    }
-    tbl = new ccSubstSearchTbl[tSize];
-    tblSize = tSize;
-    num = 0;
-}
-
-void ccSubstSearchResult::SetTbl(void* data, unsigned short ccstag)
-{
-    int i;
-    ccSubstSearchTbl* newTbl;
-
-    for (i = 0; i < num; i++) {
-        if (tbl[i].adrs == data) {
-            return;
-        }
-    }
-
-
-    if (num == tblSize) {
-
-        if (tblSize >= 0x8000) {
-
-            ccHalt();
-        }
-
-        tblSize *= 2;
-
-
-        newTbl = new ccSubstSearchTbl[tblSize];
-        for (i = 0; i < num; i++) {
-            newTbl[i] = tbl[i];
-        }
-        delete[] tbl;
-        tbl = newTbl;
-    }
-    tbl[num].adrs = data;
-    tbl[num++].ccstag = ccstag;
 }
 
 void ccSetViewScreenClipMatrix(
@@ -335,10 +221,7 @@ static char* ccMatchStr2(const char* sp, const char* p0, const char* p1, int f)
 
     for (; *sp; sp++) {
         if (*sp == *p0 || *sp == '?') {
-
-
-
-            c1 = (char*)p0 + 1;
+            c1 = (char*)&p0[1];
             for (c0 = (char*)sp + 1; c1 != p1; c1++, c0++) {
                 if (*c0 != *c1 && *c1 != '?') {
                     goto mismatch;
@@ -359,27 +242,19 @@ int ccMatchStr(const char* sp, const char* p0)
 {
     int f;
     char* p1;
-    f = 0;
+
     if (*p0 == 0) {
         return 1;
     }
-
-
-
-
+    f = 0;
 
     for (;;) {
         if (*p0 == 0) {
-
             if (f == 1 || *sp == 0) {
-
-
                 return 1;
             }
-
             return 0;
         }
-
         if (*p0 == '*') {
             f = 1;
             p0++;
@@ -387,12 +262,9 @@ int ccMatchStr(const char* sp, const char* p0)
         }
         for (p1 = (char*)p0; *p1 != 0 && *p1 != '*'; p1++) {
         }
-
         if ((sp = ccMatchStr2(sp, p0, p1, f)) == 0) {
-
             return 0;
         }
-
         p0 = p1;
         f = 0;
     }

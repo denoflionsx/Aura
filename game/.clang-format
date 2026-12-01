@@ -1,5 +1,5 @@
 BasedOnStyle: WebKit
-Standard: Cpp03
+Standard: Latest
 IndentWidth: 4
 ContinuationIndentWidth: 4
 UseTab: Never
@@ -26,4 +26,5 @@ SortUsingDeclarations: Never
 ReflowComments: false
 BreakStringLiterals: false
 FixNamespaceComments: false
-MaxEmptyLinesToKeep: 400
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false

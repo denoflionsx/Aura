@@ -1,6 +1,7 @@
 #ifndef BOSSEFF_H
 #define BOSSEFF_H
 
+#include "imoq/vector.h"
 #include "source/areabk0.h"
 #include "source/boss.h"
 #include "source/particle.h"
@@ -46,9 +47,6 @@ public:
 
     static ccBossCam* cmn_bossCam;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccIBossEff[sizeof(ccIBossEff) == 0x10 ? 1 : -1];
-#endif
 
 class ccBossEffThunderbolt : public ccIBossEff {
 public:
@@ -83,9 +81,6 @@ public:
     void UnitPoint();
     void SetBreakPoint();
 }; /* size 0x110 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffThunderbolt[sizeof(ccBossEffThunderbolt) == 0x110 ? 1 : -1];
-#endif
 
 class ccEffSamonRing : public ccIBossEff {
 public:
@@ -93,10 +88,10 @@ public:
     /* 0x20 */ sceVu0FVECTOR Rot;
     /* 0x30 */ sceVu0FVECTOR Scale;
     /* 0x40 */ sceVu0FVECTOR Spoint;
-    /* 0x50 */ char* CMPSTR;
-    /* 0x54 */ char* CLUTSTR;
-    /* 0x58 */ char* CLUT;
-    /* 0x5C */ char* CCSSTR;
+    /* 0x50 */ const char* CMPSTR;
+    /* 0x54 */ const char* CLUTSTR;
+    /* 0x58 */ const char* CLUT;
+    /* 0x5C */ const char* CCSSTR;
     /* 0x60 */ unsigned char EnyFlg;
     /* 0x64 */ int Flg;
     /* 0x68 */ int* FlgP;
@@ -118,9 +113,6 @@ public:
     void BurstTransparency(float trans);
     void SetPosRot(float* pos, float* rot);
 }; /* size 0x80 */
-#ifndef PC_PORT
-typedef char check_size_ccEffSamonRing[sizeof(ccEffSamonRing) == 0x80 ? 1 : -1];
-#endif
 
 class CinemaDataSet {
 public:
@@ -132,8 +124,8 @@ public:
 
 class CINEMASKILLNAME_T {
 public:
-    /* 0x00 */ char* ccsName;
-    /* 0x04 */ char* texName;
+    /* 0x00 */ const char* ccsName;
+    /* 0x04 */ const char* texName;
     /* 0x08 */ int nameIndex;
 }; /* size 0xC */
 
@@ -157,6 +149,7 @@ public:
     void Init(CinemaDataSet* Data);
     void SetupSkillName(CINEMASKILLNAME_T* name);
     void CinemaOn(int skillID);
+    void CinemaOnSkill(int skillID);
     void CinemaOff();
     void Clear();
     int GetCineMode()
@@ -164,9 +157,6 @@ public:
         return CineMode;
     }
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffCinemaFade[sizeof(ccBossEffCinemaFade) == 0x60 ? 1 : -1];
-#endif
 
 class ccBossEffFinalPhotonFlash : public ccIBossEff {
 public:
@@ -184,9 +174,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffFinalPhotonFlash();
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffFinalPhotonFlash[sizeof(ccBossEffFinalPhotonFlash) == 0x50 ? 1 : -1];
-#endif
 
 class ccBossEffAutoSamonRing : public ccIBossEff {
 public:
@@ -194,14 +181,6 @@ public:
     /* 0x14 */ float m_scale;
     /* 0x18 */ float m_maxScale;
     /* 0x1C */ float m_scaleSpd;
-
-
-
-
-
-
-
-
 
     ccBossEffAutoSamonRing(float* pos, float* dirc, float* param, int type)
     {
@@ -219,9 +198,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffAutoSamonRing();
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffAutoSamonRing[sizeof(ccBossEffAutoSamonRing) == 0x20 ? 1 : -1];
-#endif
 
 class ccBossEffWave : public ccIBossEff {
 public:
@@ -236,9 +212,6 @@ public:
     virtual ~ccBossEffWave();
     virtual void Draw();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffWave[sizeof(ccBossEffWave) == 0x40 ? 1 : -1];
-#endif
 
 class ccBossEffFlush : public ccIBossEff {
 public:
@@ -252,9 +225,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffFlush();
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffFlush[sizeof(ccBossEffFlush) == 0x30 ? 1 : -1];
-#endif
 
 class ccBossEffLaserShot : public ccIBossEff {
 public:
@@ -268,9 +238,6 @@ public:
     virtual ~ccBossEffLaserShot();
     virtual void Draw();
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffLaserShot[sizeof(ccBossEffLaserShot) == 0x60 ? 1 : -1];
-#endif
 
 class ccBossEffWaveShock : public ccIBossEff {
 public:
@@ -279,13 +246,10 @@ public:
     /* 0x30 */ ccAnm* anm;
     /* 0x34 */ float scale;
 
-    ccBossEffWaveShock(float* p, float s);
+    ccBossEffWaveShock(float* p, float* d, float s);
     virtual ~ccBossEffWaveShock();
     virtual void Draw();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffWaveShock[sizeof(ccBossEffWaveShock) == 0x40 ? 1 : -1];
-#endif
 
 class ccBossEffLightBallShock : public ccIBossEff {
 public:
@@ -299,9 +263,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffLightBallShock();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffLightBallShock[sizeof(ccBossEffLightBallShock) == 0x40 ? 1 : -1];
-#endif
 
 class ccBossEffPhantom : public ccIBossEff {
 public:
@@ -339,9 +300,6 @@ public:
     virtual ~ccBossEffPhantom();
     virtual void Draw();
 }; /* size 0x4F0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffPhantom[sizeof(ccBossEffPhantom) == 0x4F0 ? 1 : -1];
-#endif
 
 class ccBossEffEnergyGrow : public ccIBossEff {
 public:
@@ -372,29 +330,51 @@ public:
     virtual ~ccBossEffEnergyGrow();
     void _Entry(int n);
 }; /* size 0xF0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffEnergyGrow[sizeof(ccBossEffEnergyGrow) == 0xF0 ? 1 : -1];
-#endif
+
+// Sparks thrown off a sphere around the energy
+class ccBossEffEnergySpark : public ccIBossEff {
+public:
+    class SPARK_T {
+    public:
+        /* 0x00 */ sceVu0FVECTOR pos;
+        /* 0x10 */ sceVu0FVECTOR rot;
+        /* 0x20 */ int frame;
+        /* 0x24 */ float transparency;
+        /* 0x28 */ float rotate;
+    }; /* size 0x30 */
+
+    /* 0x10 */ ccEff* m_eff;
+    /* 0x20 */ SPARK_T m_sparkTbl[128];
+    /* 0x1820 */ float m_radius;
+    /* 0x1830 */ sceVu0FVECTOR m_pos;
+    /* 0x1840 */ int m_actCount;
+
+    ccBossEffEnergySpark(float* pos);
+    virtual ~ccBossEffEnergySpark();
+    virtual void Draw();
+    void Entry(int n);
+    void SetRadius(float r)
+    {
+        m_radius = r;
+    }
+}; /* size 0x1850 */
 
 class ccBossEffEnergyGrow2 : public ccIBossEff {
 public:
-    /* 0x10 */ ccAnm* m_shock;
-    /* 0x14 */ ccEff* m_effPhoton;
-    /* 0x18 */ ccEff* m_effPhotonW;
+    /* 0x10 */ ccParticleGenerator* m_gp;
     /* 0x20 */ sceVu0FVECTOR m_pos;
     /* 0x30 */ sceVu0FVECTOR m_dirc;
     /* 0x40 */ float m_scale;
     /* 0x44 */ float m_transparency;
     /* 0x48 */ int m_actCount;
     /* 0x4C */ int m_actProccess;
+    /* 0x50 */ float m_sparkRadius;
+    /* 0x54 */ ccBossEffEnergySpark* m_spark;
 
     ccBossEffEnergyGrow2(float* pos);
     virtual ~ccBossEffEnergyGrow2();
     virtual void Draw();
-}; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffEnergyGrow2[sizeof(ccBossEffEnergyGrow2) == 0x50 ? 1 : -1];
-#endif
+}; /* size 0x60 */
 
 class ccBossEffThunder3 : public ccIBossEff {
 public:
@@ -421,9 +401,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffThunder3();
 }; /* size 0x110 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffThunder3[sizeof(ccBossEffThunder3) == 0x110 ? 1 : -1];
-#endif
 
 class ccBossEffIceBreak : public ccIBossEff {
 public:
@@ -439,9 +416,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffIceBreak();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffIceBreak[sizeof(ccBossEffIceBreak) == 0x40 ? 1 : -1];
-#endif
 
 class HeDataSet {
 public:
@@ -488,9 +462,6 @@ public:
     void Spline(float* pos, float* p1, float* p2, float* p3, float* p4, float time);
     int HellStartScene();
 }; /* size 0x1B0 */
-#ifndef PC_PORT
-typedef char check_size_HellSpecialExpress[sizeof(HellSpecialExpress) == 0x1B0 ? 1 : -1];
-#endif
 
 class ccBossEffMagicalBall : public ccIBossEff {
 public:
@@ -539,9 +510,6 @@ public:
     virtual void Draw();
     void Spline(float* pos, float* p1, float* p2, float* p3, float* p4, float time);
 }; /* size 0xD0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffMagicalBall[sizeof(ccBossEffMagicalBall) == 0xD0 ? 1 : -1];
-#endif
 
 class ccBossEffMeteoriteMissile : public ccIBossEff {
 public:
@@ -560,9 +528,9 @@ public:
     /* 0x88 */ int OUTnum;
     /* 0x8C */ ccBossCam* bossCam;
     /* 0x90 */ ccParticleGenerator* Pgp;
-    /* 0x94 */ ccParticleGenerator* Pgptemp[30];
-    /* 0x10C */ ccParticleGenerator* Pgptemp2[30];
-    /* 0x184 */ ccParticleGenerator* Pgptemp3[30];
+    imoq::Vector<ccParticleGenerator*> Pgptemp; // one per missile (INnum)
+    imoq::Vector<ccParticleGenerator*> Pgptemp2; // one per missile (INnum)
+    imoq::Vector<ccParticleGenerator*> Pgptemp3; // one per missile (INnum)
     /* 0x1FC */ ccParticleGenerator* Pgp2;
     /* 0x200 */ ccParticleForceField FF;
     /* 0x230 */ ccBossEffMeteoriteCB m_cbFunc;
@@ -585,35 +553,32 @@ public:
     virtual ~ccBossEffMeteoriteMissile();
     void Spline(float* Pos, float* Vec1, float* Vec2, float* Vec3, float* Vec4, float t);
 }; /* size 0x280 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffMeteoriteMissile[sizeof(ccBossEffMeteoriteMissile) == 0x280 ? 1 : -1];
-#endif
 
 class ccBossEffTeraLaser : public ccIBossEff {
 public:
-    /* 0x10 */ ccClump* m_cmpLaser;
-    /* 0x14 */ ccAnm* m_anmShock;
-    /* 0x18 */ ccIBossEff* m_energyGrow;
-    /* 0x1C */ ccEff* m_auraLay;
-    /* 0x20 */ sceVu0FVECTOR m_pos;
-    /* 0x30 */ sceVu0FVECTOR m_targetPos;
-    /* 0x40 */ sceVu0FVECTOR m_dirc;
-    /* 0x50 */ sceVu0FVECTOR m_scale;
-    /* 0x60 */ sceVu0FVECTOR m_camPos;
-    /* 0x70 */ sceVu0FVECTOR m_camView;
-    /* 0x80 */ sceVu0FVECTOR m_rotBasePos;
-    /* 0x90 */ float m_radius;
-    /* 0x94 */ float m_rot;
-    /* 0x98 */ float m_laserBlend;
-    /* 0x9C */ ccBossEffTeraLaserCB m_funcCB;
+    /* 0x10 */ ccParticleGenerator* m_gp;
+    /* 0x14 */ ccClump* m_cmpLaser;
+    /* 0x18 */ ccAnm* m_anmShock;
+    /* 0x1C */ ccIBossEff* m_energyGrow;
+    /* 0x20 */ ccEff* m_auraLay;
+    /* 0x24 */ ccAnm* m_anmHead;
+    /* 0x28 */ ccClump* m_cmpHead;
+    /* 0x30 */ sceVu0FVECTOR m_pos;
+    /* 0x40 */ sceVu0FVECTOR m_targetPos;
+    /* 0x50 */ sceVu0FVECTOR m_dirc;
+    /* 0x60 */ sceVu0FVECTOR m_scale;
+    /* 0x70 */ sceVu0FVECTOR m_camPos;
+    /* 0x80 */ sceVu0FVECTOR m_camView;
+    /* 0x90 */ sceVu0FVECTOR m_rotBasePos;
+    /* 0xA0 */ float m_radius;
+    /* 0xA4 */ float m_rot;
+    /* 0xA8 */ float m_laserBlend;
+    /* 0xAC */ ccBossEffTeraLaserCB m_funcCB;
 
     ccBossEffTeraLaser(float* pos, float* dirc, float* scale, float* tpos, ccBossEffTeraLaserCB func);
     virtual ~ccBossEffTeraLaser();
     virtual void Draw();
-}; /* size 0xA0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffTeraLaser[sizeof(ccBossEffTeraLaser) == 0xA0 ? 1 : -1];
-#endif
+}; /* size 0xB0 */
 
 class ccBossEffLaserRain : public ccIBossEff {
 public:
@@ -653,9 +618,6 @@ public:
     void _Init(LASER_T* p);
     void _Entry(int num);
 }; /* size 0x6240 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffLaserRain[sizeof(ccBossEffLaserRain) == 0x6240 ? 1 : -1];
-#endif
 
 class ccBossEffLaserRain2 : public ccIBossEff {
 public:
@@ -697,9 +659,6 @@ public:
     void _Init(LASER_T* p);
     void _Entry(int num);
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffLaserRain2[sizeof(ccBossEffLaserRain2) == 0x50 ? 1 : -1];
-#endif
 
 class ccBossEffThunder2 : public ccIBossEff {
 public:
@@ -727,18 +686,12 @@ public:
     virtual void Draw();
     virtual ~ccBossEffThunder2();
 }; /* size 0x230 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffThunder2[sizeof(ccBossEffThunder2) == 0x230 ? 1 : -1];
-#endif
 
 class NEEDLE_T {
 public:
     /* 0x0 */ ccObj* needle;
     /* 0x10 */ sceVu0FVECTOR dirc;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_NEEDLE_T[sizeof(NEEDLE_T) == 0x20 ? 1 : -1];
-#endif
 
 class ccBossEffNeedle : private ccIBossEff {
 public:
@@ -758,9 +711,6 @@ public:
     virtual ~ccBossEffNeedle();
     virtual void Draw();
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffNeedle[sizeof(ccBossEffNeedle) == 0x60 ? 1 : -1];
-#endif
 
 class ccBossEffThunderStorm : public ccIBossEff {
 public:
@@ -781,9 +731,6 @@ public:
     virtual ~ccBossEffThunderStorm();
     virtual void Draw();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffThunderStorm[sizeof(ccBossEffThunderStorm) == 0x40 ? 1 : -1];
-#endif
 
 class ccBossEffLight : public ccIBossEff {
 public:
@@ -811,9 +758,6 @@ public:
     virtual ~ccBossEffLight();
     virtual void Draw();
 }; /* size 0xC0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffLight[sizeof(ccBossEffLight) == 0xC0 ? 1 : -1];
-#endif
 
 class ccBossEffBrightMagicSquare : public ccIBossEff {
 public:
@@ -844,12 +788,9 @@ public:
     /* 0x58 */ int m_maxLife;
 
     ccBossEffBrightMagicSquare(float* sp, float* dirc, float velocity, float genR, float outR, int num, int life, int type);
-    virtual void Draw();
     virtual ~ccBossEffBrightMagicSquare();
+    virtual void Draw();
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffBrightMagicSquare[sizeof(ccBossEffBrightMagicSquare) == 0x60 ? 1 : -1];
-#endif
 
 class ccBossEffStarDustFlash : public ccIBossEff {
 public:
@@ -865,7 +806,8 @@ public:
         /* 0x3C */ float velocity;
     }; /* size 0x40 */
 
-    /* 0x10 */ STAR_T* m_starTbl;
+    /* 0x10 */ int m_bAllUp;
+    /* 0x14 */ STAR_T* m_starTbl;
     /* 0x20 */ ccEff m_star;
     /* 0x90 */ int m_tblNum;
     /* 0x94 */ int m_actCount;
@@ -899,9 +841,6 @@ public:
     void _CameraDown();
     void _Fall();
 }; /* size 0x190 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffStarDustFlash[sizeof(ccBossEffStarDustFlash) == 0x190 ? 1 : -1];
-#endif
 
 class ccBossEffTransform : public ccIBossEff {
 public:
@@ -925,9 +864,6 @@ public:
     virtual void Draw();
     void EntryLay(int n);
 }; /* size 0x140 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffTransform[sizeof(ccBossEffTransform) == 0x140 ? 1 : -1];
-#endif
 
 class ccBossEffRefrectionLaser : public ccIBossEff {
 public:
@@ -938,27 +874,25 @@ public:
         /* 0x14 */ int status;
     }; /* size 0x20 */
 
-    /* 0x10 */ CONNECTION_T m_connection[16];
-    /* 0x210 */ ccBossEffRefrectionLaserCB m_func;
-    /* 0x214 */ ccChar** m_refCharTbl;
-    /* 0x218 */ ccObj* m_laserBlue;
-    /* 0x21C */ ccObj* m_laserWhite;
-    /* 0x220 */ ccAnm* m_anmHead;
-    /* 0x224 */ ccClump* m_cmpHead;
-    /* 0x230 */ sceVu0FVECTOR m_pos;
-    /* 0x240 */ sceVu0FVECTOR* m_refPoints;
-    /* 0x244 */ int m_refNum;
-    /* 0x248 */ int m_refIndex;
-    /* 0x24C */ float m_spd;
+    /* 0x10 */ int m_quakeCount;
+    /* 0x20 */ CONNECTION_T m_connection[16];
+    /* 0x220 */ ccBossEffRefrectionLaserCB m_func;
+    /* 0x224 */ ccChar** m_refCharTbl;
+    /* 0x228 */ ccObj* m_laserBlue;
+    /* 0x22C */ ccObj* m_laserWhite;
+    /* 0x230 */ ccAnm* m_anmHead;
+    /* 0x234 */ ccClump* m_cmpHead;
+    /* 0x240 */ sceVu0FVECTOR m_pos;
+    /* 0x250 */ sceVu0FVECTOR* m_refPoints;
+    /* 0x254 */ int m_refNum;
+    /* 0x258 */ int m_refIndex;
+    /* 0x25C */ float m_spd;
 
     ccBossEffRefrectionLaser(float* sp, float* ep, ccChar** tp, int tpNum, ccBossEffRefrectionLaserCB func);
     virtual ~ccBossEffRefrectionLaser();
     virtual void Draw();
     void OffEnabled();
-}; /* size 0x250 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffRefrectionLaser[sizeof(ccBossEffRefrectionLaser) == 0x250 ? 1 : -1];
-#endif
+}; /* size 0x260 */
 
 class ccBossEffIceMissile : public ccIBossEff {
 public:
@@ -992,9 +926,6 @@ public:
     virtual ~ccBossEffIceMissile();
     void Spline();
 }; /* size 0xF0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffIceMissile[sizeof(ccBossEffIceMissile) == 0xF0 ? 1 : -1];
-#endif
 
 class ccBossEffBlazeMissile : public ccIBossEff {
 public:
@@ -1029,9 +960,6 @@ public:
     virtual ~ccBossEffBlazeMissile();
     void Spline();
 }; /* size 0xF0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffBlazeMissile[sizeof(ccBossEffBlazeMissile) == 0xF0 ? 1 : -1];
-#endif
 
 class ccBossEffLightningMissile : public ccIBossEff {
 public:
@@ -1066,9 +994,6 @@ public:
     virtual ~ccBossEffLightningMissile();
     void Spline();
 }; /* size 0xF0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffLightningMissile[sizeof(ccBossEffLightningMissile) == 0xF0 ? 1 : -1];
-#endif
 
 class ccBossEffExplode : public ccIBossEff {
 public:
@@ -1082,9 +1007,6 @@ public:
     virtual ~ccBossEffExplode();
     virtual void Draw();
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffExplode[sizeof(ccBossEffExplode) == 0x50 ? 1 : -1];
-#endif
 
 class ccBossEffDead : public ccIBossEff {
 public:
@@ -1103,9 +1025,6 @@ public:
     virtual ~ccBossEffDead();
     virtual void Draw();
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffDead[sizeof(ccBossEffDead) == 0x60 ? 1 : -1];
-#endif
 
 class ccBossEffDrain : public ccIBossEff {
 public:
@@ -1119,22 +1038,15 @@ public:
     ccBossEffDrain(float* pos);
     virtual void Draw();
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffDrain[sizeof(ccBossEffDrain) == 0x50 ? 1 : -1];
-#endif
 
 class ccBossEffEruption : public ccIBossEff {
 public:
     ccBossEffEruption(float* pos, short tex);
 
-
     virtual void Draw()
     {
     }
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffEruption[sizeof(ccBossEffEruption) == 0x10 ? 1 : -1];
-#endif
 
 class ccBossEffMeteo2 : public ccIBossEff {
 public:
@@ -1161,9 +1073,6 @@ public:
     void Move();
     void Init(float* sp, float* ep, float v, ccBossEffMeteoCB cbFunc, float accel);
 }; /* size 0xA0 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffMeteo2[sizeof(ccBossEffMeteo2) == 0xA0 ? 1 : -1];
-#endif
 
 class ccBossEffMeteoSworm : public ccIBossEff {
 public:
@@ -1190,12 +1099,6 @@ public:
     virtual ~ccBossEffMeteoSworm();
     virtual void Draw();
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffMeteoSworm[sizeof(ccBossEffMeteoSworm) == 0x70 ? 1 : -1];
-#endif
-#ifndef PC_PORT
-typedef char check_size_ccBossEffMeteoSworm_METEO_T[sizeof(ccBossEffMeteoSworm::METEO_T) == 0xC0 ? 1 : -1];
-#endif
 
 class ccBossEffRockTower : private ccIBossEff {
 public:
@@ -1221,12 +1124,6 @@ public:
     virtual void Draw();
     virtual ~ccBossEffRockTower();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffRockTower[sizeof(ccBossEffRockTower) == 0x40 ? 1 : -1];
-#endif
-#ifndef PC_PORT
-typedef char check_size_ccBossEffRockTower_TOWER_T[sizeof(ccBossEffRockTower::TOWER_T) == 0xE0 ? 1 : -1];
-#endif
 
 class ccBossEffSpikeRain : private ccIBossEff {
 public:
@@ -1249,40 +1146,41 @@ public:
     /* 0x1C44 */ ccChar* m_master;
     /* 0x1C48 */ ccBossEffSpikeRainCB m_funcCB;
     /* 0x1C4C */ int m_fallSEOne;
+    /* 0x1C50 */ int m_bFallSE;
 
     ccBossEffSpikeRain(ccChar* ch, ccChar* master, ccBossEffSpikeRainCB funcCB);
     virtual void Draw();
-}; /* size 0x1C50 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffSpikeRain[sizeof(ccBossEffSpikeRain) == 0x1C50 ? 1 : -1];
-#endif
-#ifndef PC_PORT
-typedef char check_size_ccBossEffSpikeRain_SPIKE_T[sizeof(ccBossEffSpikeRain::SPIKE_T) == 0xE0 ? 1 : -1];
-#endif
+}; /* size 0x1C60 */
 
 class ccBossEffManager {
 public:
-    /* 0x0000 */ ccBossEffCinemaFade* m_cinema;
-    /* 0x0004 */ ccBossBlur m_blur;
-    /* 0x0034 */ ccIBossEff* m_effTbl[1024];
-    /* 0x1034 */ unsigned char m_bInitialized;
+    ccBossEffCinemaFade* m_cinema;
+    ccBossBlur m_blur;
+    imoq::Vector<ccIBossEff*> m_effTbl;
+    unsigned char m_bInitialized;
 
     ccBossEffManager();
     ~ccBossEffManager();
     void Init();
     void Draw();
     void OnCinemaMode(int skillID);
+    void OnCinemaModeSkill(int skillID);
     void OffCinemaMode();
     void Release();
     void DeleteAllEffects();
     unsigned char IsEnabledEffect(ccIBossEff* eff);
     unsigned char IsValidAdrs(ccIBossEff* eff);
-}; /* size 0x1038 */
-#ifndef PC_PORT
-typedef char check_size_ccBossEffManager[sizeof(ccBossEffManager) == 0x1038 ? 1 : -1];
-#endif
+};
 
 extern ccBossEffManager* _g_bossEffManager;
+
+// Shows a boss skill's name, looked up by skill ID for the current server.
+inline void ccBossCinemaSkill(int skillID)
+{
+    if (_g_bossEffManager) {
+        _g_bossEffManager->OnCinemaModeSkill(skillID);
+    }
+}
 
 inline unsigned char IsBossEffEnabled(ccIBossEff* eff)
 {

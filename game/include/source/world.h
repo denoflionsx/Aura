@@ -1,6 +1,9 @@
 #ifndef WORLD_H
 #define WORLD_H
 
+#include "imoq/grid.h"
+#include "imoq/vector.h"
+
 #include "libvu0.h"
 #include "source/dungeon.h"
 #include "source/field.h"
@@ -9,6 +12,7 @@
 #include "source/fractal.h"
 #include "source/snow.h"
 #include "source/tobj.h"
+#include "source/constants.h"
 
 class FOBJECT_INFO_TABLE;
 class ccAnm;
@@ -33,9 +37,6 @@ public:
     /* 0x38 */ int state;
     /* 0x3C */ int flag;
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_RAIN[sizeof(RAIN) == 0x40 ? 1 : -1];
-#endif
 
 class THUNDER {
 public:
@@ -43,9 +44,6 @@ public:
     /* 0x10 */ int cnt;
     /* 0x14 */ int type;
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_THUNDER[sizeof(THUNDER) == 0x18 ? 1 : -1];
-#endif
 
 class SMOKE2D {
 public:
@@ -58,32 +56,23 @@ public:
     float remY;
 #endif
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_SMOKE2D[sizeof(SMOKE2D) == 0x10 ? 1 : -1];
-#endif
 
 class FOBJECT_INFO_TABLE {
 public:
-    /* 0x00 */ char* anmname;
-    /* 0x04 */ char* clumpname;
+    /* 0x00 */ const char* anmname;
+    /* 0x04 */ const char* clumpname;
     /* 0x08 */ int type;
     /* 0x0C */ int w;
     /* 0x10 */ int h;
     /* 0x14 */ int rotflag;
     /* 0x18 */ int flat;
 }; /* size 0x1C */
-#ifndef PC_PORT
-typedef char check_size_FOBJECT_INFO_TABLE[sizeof(FOBJECT_INFO_TABLE) == 0x1C ? 1 : -1];
-#endif
 
 class FOBJECT_TABLE {
 public:
     /* 0x00 */ FOBJECT_INFO_TABLE* p;
     /* 0x04 */ int num;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_FOBJECT_TABLE[sizeof(FOBJECT_TABLE) == 0x8 ? 1 : -1];
-#endif
 
 // Field: 80x80 height grid drawn as 40x40 mesh chips
 class WORLD {
@@ -105,10 +94,11 @@ public:
     /* 0x0038 */ SNOW* snow[200];
     /* 0x0358 */ int fireNum;
     /* 0x0360 */ sceVu0FVECTOR firePos[35];
-    /* 0x0590 */ FIELD_MESH* chip[40][40];
-    /* 0x1E90 */ FOBJECT* fobj[40][40];
-    /* 0x3790 */ FCOVER* fcover[40][40];
-    /* 0x5090 */ FOBJECT2* fobj2[200];
+    // Per-chip meshes and objects, sized to the field in Init
+    imoq::Grid<FIELD_MESH*> chip;
+    imoq::Grid<FOBJECT*> fobj;
+    imoq::Grid<FCOVER*> fcover;
+    imoq::Vector<FOBJECT2*> fobj2; // key objects; KeyObjNum == fobj2.size()
     /* 0x53B0 */ ccAnm* waterSurface;
     /* 0x53B4 */ ccAnm* waterSurface2;
     /* 0x53B8 */ ccAnm* waterSurface3;
@@ -193,9 +183,6 @@ public:
     void DrawSteam(int flag);
     void ShowMap();
 }; /* size 0x61E0 */
-#ifndef PC_PORT
-typedef char check_size_WORLD[sizeof(WORLD) == 0x61E0 ? 1 : -1];
-#endif
 
 void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight* light);
 

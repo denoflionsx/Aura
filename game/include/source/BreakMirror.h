@@ -10,7 +10,7 @@ class ccStream;
 class BreakMirror {
 public:
     /* 0x000 */ ccClump* Mirclump[60];
-    /* 0x0f0 */ char* CluName[5];
+    /* 0x0f0 */ const char* CluName[5];
     /* 0x104 */ int flg;
     /* 0x108 */ int cou;
     /* 0x10c */ ccStream* ccsc;

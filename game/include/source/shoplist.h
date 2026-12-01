@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef SHOPLIST_H
 #define SHOPLIST_H
 

@@ -1,10 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 966 after 8
-#pragma name_counter 900008 after 74
-#pragma name_counter 1032 after 117
-#pragma name_counter 900051 after 166
-#pragma name_counter 1081 after 167
 #include "source/enemy_entry.h"
 #include "source/calc.h"
 #include "source/sndlib.h"
@@ -15,6 +8,7 @@
 #include "system/libccs2.h"
 
 #include "libvu0.h"
+#include <iterator>
 
 class ccEnemyC : public ccEnemy {
 public:
@@ -31,9 +25,6 @@ public:
     void exclusive();
     void note(ccAnmNote* note);
 }; /* size 0x350 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyC[sizeof(ccEnemyC) == 0x350 ? 1 : -1];
-#endif
 
 ccChunkName ecx1AnmTbl[11] = {
     "ANM_ecx1atc0", "", "", "", "", "", "ANM_ecx1nut0", "ANM_ecx1mov0", "ANM_ecx1dmg0", "ANM_ecx1dmg0", "ANM_ecx1dwn0",
@@ -109,7 +100,6 @@ static void ccDestEnemyC(ccEntryObj* obj);
 
 ccChar* ccEntryEnemyC(ccEntry* ent)
 {
-
     ccEnemy* ew;
 
     ew = new ccEnemyC(ent);
@@ -122,18 +112,8 @@ static void ccDestEnemyC(ccEntryObj* obj)
     ccEnemyWeaponCtrl* wc;
     gw = (ccEnemyC*)obj;
 
-
-
-
-
     wc = gw->wc;
     ccDeleteEnemyResource(wc);
-
-
-
-
-
-
 
     ccEnemyDustCtrl* dc = gw->dc;
     ccDeleteEnemyResource(dc);
@@ -141,16 +121,12 @@ static void ccDestEnemyC(ccEntryObj* obj)
 
 ccEnemyC::ccEnemyC(ccEntry* ent)
 {
-
     initEnemy(ent);
-
 
     actNum = 0;
     actCnt = 0;
     anmNumOld = -1;
     anmNum = 6;
-
-
 
     switch (eneId) {
     case 79:
@@ -173,46 +149,27 @@ ccEnemyC::ccEnemyC(ccEntry* ent)
         break;
     }
 
-
-
-
-
     wc = 0;
     switch (eneType) {
-
-
-
     case 0:
         wc = new ccEnemyWeaponCtrl(1, ecx1WpInfo, this);
         break;
-
-
 
     case 1:
         wc = new ccEnemyWeaponCtrl(2, ecc1WpInfo, this);
         break;
 
-
-
     case 2:
         wc = new ccEnemyWeaponCtrl(2, ecm1WpInfo, this);
         break;
-
-
 
     case 3:
         wc = new ccEnemyWeaponCtrl(2, ecs1WpInfo, this);
         break;
     }
 
-
-
-
-
-
     dc = 0;
     switch (eneType) {
-
     case 1:
         dc = new ccEnemyDustCtrl(1, ecc1DustInfo, this);
         break;
@@ -222,22 +179,16 @@ ccEnemyC::ccEnemyC(ccEntry* ent)
         break;
     }
 
-
-
-
     destFunc = ccDestEnemyC;
 }
 
 void ccEnemyC::think()
 {
-
     defaultThink();
 }
 
 void ccEnemyC::action()
 {
-
-
     switch (actNum) {
     case 0:
 
@@ -271,16 +222,12 @@ void ccEnemyC::action()
         break;
     case 6:
 
-
-
-
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
-
                 actionFlag = 1;
             }
         }
@@ -288,16 +235,13 @@ void ccEnemyC::action()
     case 7:
 
         if (actCnt == 0) {
-
             anmNum = (ccRand() & 1) + 8;
         }
         if (anmFlag) {
-
             actionFlag = 1;
         }
         break;
     case 8:
-
 
         if (actCnt == 0) {
             anmNum = 10;
@@ -308,12 +252,6 @@ void ccEnemyC::action()
     case 9:
         break;
     }
-
-
-
-
-
-
 
     switch (eneType) {
     case 0:
@@ -326,9 +264,6 @@ void ccEnemyC::action()
         break;
     }
 
-
-
-
     if (anmNum == 7) {
         moveFlag = 1;
     }
@@ -339,11 +274,8 @@ void ccEnemyC::action()
 
 void ccEnemyC::moveEC()
 {
-
-
     switch (actNum) {
     case 0:
-#pragma stale_hascall(0, 0, 1, 1)
         if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
@@ -352,14 +284,12 @@ void ccEnemyC::moveEC()
         }
         break;
     case 2:
-#pragma stale_hascall(0, 0, 0, 0, 0, 1)
         if (!(actCnt & 0xF)) {
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
         actFollow(targetDirc, 0.01f, 0.5f * maxSpd, 0.06f, 1.0f);
         break;
     case 3:
-#pragma stale_hascall(0, 1)
         if (targetFlag) {
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.0f);
         }
@@ -370,13 +300,9 @@ void ccEnemyC::moveEC()
         break;
     case 4:
 
-#pragma stale_hascall(0, 0, 1, 1)
-
-
         actFollow(baseDirc, 0.06f, 0.5f * maxSpd, 0.1f, 1.0f);
         break;
     case 5:
-#pragma stale_hascall(0, 1)
         if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 1.0f);
         }
@@ -387,41 +313,15 @@ void ccEnemyC::moveEC()
     case 6:
 
         if (targetFlag) {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
         }
 
         break;
     case 7:
 
-
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
-
 
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
@@ -438,8 +338,6 @@ void ccEnemyC::moveECS()
     case 0:
 
         if (targetFlag) {
-#pragma stale_hascall(0, 0, 1, 1)
-
             actSlide(targetDirc, 0.03f, 0.0f, 0.06f, 0.0f);
         }
         break;
@@ -449,54 +347,32 @@ void ccEnemyC::moveECS()
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
 
-#pragma stale_hascall(0, 1, 0, 1)
         actSlide(targetDirc, 0.03f, 0.5f * maxSpd, 0.06f, 1.0f);
         break;
     case 3:
 
         if (targetFlag) {
-#pragma stale_hascall(0, 1)
-
-
             actSlide(targetDirc, 0.09f, maxSpd, 0.28f, 1.0f);
         }
         break;
     case 1:
 
-
-
-
         if (actCnt == 0) {
-
             ccSeOn3D(0xB3, pos);
         }
 
         actEscape(2, 1.8f);
 
-
-
-
         break;
     case 4:
-
-
-
-
 
         actSlide(baseDirc, 0.06f, 0.5f * maxSpd, 0.1f, 1.0f);
         break;
     case 5:
 
-
-
-
-
         if (actCnt == 0) {
-
-
             ldirc = 1.5707964f;
             ldirc *= speed / maxSpd;
-
 
             optFlag0 = ccRand() & 1;
 
@@ -525,35 +401,16 @@ void ccEnemyC::moveECS()
             }
         }
 
-
-
-
-
         ldirc = driftAngle;
-
-
-
-
-
-
-
-
-
 
         actMove(dirc[2], 0.0f, ldirc, 0.1f, 0.0f, 0.1f, 0.0f);
 
-
-
         if (actCnt == 0) {
-
             ccSeOn3D(0xB3, pos);
         }
         if (!(actCnt & 7)) {
-
-
             ccSeOn3D(0x24, pos);
         }
-
 
         if (speed < 5.0f) {
             speed = 0.0f;
@@ -565,22 +422,15 @@ void ccEnemyC::moveECS()
     case 6:
 
         if (targetFlag) {
-
-
-
-
             actSlide(targetDirc, 0.24f, 0.0f, 0.3f, 0.0f);
         }
 
         break;
     case 7:
 
-
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
-
-
 
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
@@ -604,33 +454,19 @@ void ccEnemyC::exclusive()
         wc->ctrl(this);
     }
 
-
-
     if (dc) {
         dc->ctrl(this, 0);
     }
 
-
     int i;
     switch (eneType) {
-
-
-
-
-
-
-
     case 3:
         if (PC_IsFixedTick() && actNum == 5 && (actCnt & 1)) {
-            for (i = 0; i < 4; i++) {
-
+            for (i = 0; i < std::ssize(wheelPos); i++) {
                 sceVu0CopyMatrix(lmat, anm->lwMatrix);
 
                 sceVu0CopyVector(lpos, wheelPos[i]);
                 sceVu0ApplyMatrix(lpos, lmat, lpos);
-
-
-
 
                 ccEnemyEffDust(lpos, 2, 3.0f, 20, eneSmoke);
             }
@@ -641,8 +477,6 @@ void ccEnemyC::exclusive()
 
 void ccEnemyC::note(ccAnmNote* note)
 {
-
-
     if (wc) {
         wc->note(this, note);
     }

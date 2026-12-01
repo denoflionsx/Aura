@@ -1,10 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 966 after 8
-#pragma name_counter 900008 after 86
-#pragma name_counter 1044 after 138
-#pragma name_counter 900060 after 205
-#pragma name_counter 1111 after 207
 #include "source/enemy_entry.h"
 #include "source/calc.h"
 #include "source/enemy.h"
@@ -28,11 +21,7 @@ public:
 
     void note(ccAnmNote* note);
 }; /* size 0x350 */
-#ifdef __MWERKS__
-typedef char check_size_ccEnemyF[sizeof(ccEnemyF) == 0x350 ? 1 : -1];
-#endif
 
-#pragma align(8)
 ccChunkName efx1AnmTbl[11] = {
     "ANM_efx1atc0", "", "", "", "", "", "ANM_efx1nut0", "ANM_efx1nut0", "ANM_efx1dmg0", "ANM_efx1dmg0", "ANM_efx1dwn0",
 };
@@ -52,7 +41,6 @@ ccChunkName efs1AnmTbl[11] = {
 ccChunkName efe1AnmTbl[11] = {
     "ANM_efe1atc0", "ANM_efe1atc1", "ANM_efe1mag0", "ANM_efe1mag0", "", "", "ANM_efe1nut0", "ANM_efe1mov0", "ANM_efe1dmg0", "ANM_efe1dmg1", "ANM_efe1dwn0",
 };
-#pragma align
 
 static ccEnemyWpInfo efx1WpInfo[1] = {
     { "", "OBJ_efx1lite", 0x1F92, 1.0f, 0.0f, 0, 1, 1, { { 0.0f, -25.0f, 25.0f, 1.0f } } },
@@ -118,18 +106,8 @@ static void ccDestEnemyF(ccEntryObj* obj)
     ccEnemyWeaponCtrl* wc;
     gw = (ccEnemyF*)obj;
 
-
-
-
-
     wc = gw->wc;
     ccDeleteEnemyResource(wc);
-
-
-
-
-
-
 
     ccEnemyDustCtrl* dc = gw->dc;
     ccDeleteEnemyResource(dc);
@@ -137,9 +115,7 @@ static void ccDestEnemyF(ccEntryObj* obj)
 
 ccEnemyF::ccEnemyF(ccEntry* ent)
 {
-
     initEnemy(ent);
-
 
     actNum = 0;
     actCnt = 0;
@@ -148,8 +124,6 @@ ccEnemyF::ccEnemyF(ccEntry* ent)
     anmNum = 6;
     anmFlag = 1;
     frameNum = 0xFFFF;
-
-
 
     switch (eneId) {
     case 116:
@@ -177,47 +151,31 @@ ccEnemyF::ccEnemyF(ccEntry* ent)
         break;
     }
 
-
-
-
-
     wc = 0;
     switch (eneType) {
-
-
     case 0:
         wc = new ccEnemyWeaponCtrl(1, efx1WpInfo, this);
         break;
-
 
     case 1:
         wc = new ccEnemyWeaponCtrl(3, eff1WpInfo, this);
         break;
 
-
     case 2:
         wc = new ccEnemyWeaponCtrl(1, efm1WpInfo, this);
         break;
 
-
     case 3:
         wc = new ccEnemyWeaponCtrl(1, efs1WpInfo, this);
         break;
-
 
     case 4:
         wc = new ccEnemyWeaponCtrl(5, efe1WpInfo, this);
         break;
     }
 
-
-
-
-
-
     dc = 0;
     switch (eneType) {
-
     case 2:
         dc = new ccEnemyDustCtrl(1, efm1DustInfo, this);
         break;
@@ -231,23 +189,16 @@ ccEnemyF::ccEnemyF(ccEntry* ent)
         break;
     }
 
-
-
-
     destFunc = ccDestEnemyF;
 }
 
 void ccEnemyF::think()
 {
-
     defaultThink();
 }
 
 void ccEnemyF::action()
 {
-
-
-
     switch (actNum) {
     case 0:
         if (actCnt == 0) {
@@ -267,26 +218,21 @@ void ccEnemyF::action()
         }
 
         if (!(actCnt & 0xF)) {
-#pragma stale_hascall(0, 0, 1, 1)
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
         actFollow(targetDirc, 0.01f, 0.6f * maxSpd, 0.06f, 1.0f);
         break;
     case 3:
 
-
-
         if (actCnt == 0) {
             anmNum = 7;
         }
 
         if (targetFlag) {
-#pragma stale_hascall(0, 0, 1)
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.5f);
         }
         break;
     case 1:
-
 
         if (actCnt == 0) {
             anmNum = 7;
@@ -294,31 +240,6 @@ void ccEnemyF::action()
             optFlag0 = ccRand() & 1;
             optFlag1 = ccRand() & 1;
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         actEscape();
 
@@ -329,12 +250,9 @@ void ccEnemyF::action()
             anmNum = 7;
         }
 
-#pragma stale_hascall(0, 1, 1, 1)
-
         actFollow(baseDirc, 0.01f, 0.6f * maxSpd, 0.06f, 0.0f);
         break;
     case 5:
-#pragma stale_hascall(0, 0, 0, 1)
 
         if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.2f, 0.0f);
@@ -345,30 +263,21 @@ void ccEnemyF::action()
         break;
     case 6:
 
-
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
-
                 actionFlag = 1;
             }
         }
 
-
         if (targetFlag) {
-
-
-
-
-
             switch (eneId) {
             case 116:
 
                 if (atkCnt < 32 && targetDist > 200.0f) {
-#pragma stale_hascall(1, 0, 0, 1)
                     actFollow(targetDirc, 0.125f, 40.0f, 0.1f, 0.0f);
                 }
                 else {
@@ -376,7 +285,6 @@ void ccEnemyF::action()
                 }
                 break;
             default:
-#pragma stale_hascall(0, 0, 1, 1)
 
                 actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
                 break;
@@ -386,21 +294,17 @@ void ccEnemyF::action()
         break;
     case 7:
 
-
         if (actCnt == 0) {
-
             anmNum = (ccRand() & 1) + 8;
         }
 
         if (anmFlag) {
-
             actionFlag = 1;
         }
 
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
-
 
         if (actCnt == 0) {
             anmNum = 10;
@@ -412,11 +316,6 @@ void ccEnemyF::action()
         break;
     }
 
-
-
-
-
-
     if (anmNum == 7) {
         moveFlag = 1;
     }
@@ -427,33 +326,17 @@ void ccEnemyF::action()
 
 void ccEnemyF::exclusive()
 {
-
-
     if (wc) {
         wc->ctrl(this);
     }
-
-
 
     if (dc) {
         dc->ctrl(this, 0);
     }
 
-
-
-
-
-
-
     if (eneType == 2) {
-
         if (actNum == 6 && (atkNum == 2 || atkNum == 3)) {
-
-
-
             if (actCnt < 50) {
-
-
                 SetYOffset(-300.0f, 0.04f);
             }
             else {
@@ -468,17 +351,11 @@ void ccEnemyF::exclusive()
 
 void ccEnemyF::note(ccAnmNote* note)
 {
-
-
     if (wc) {
         wc->note(this, note);
     }
 
-
-
     switch (note->event) {
-
-
     case 1:
     case 2:
         if (dc) {

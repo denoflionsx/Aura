@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef WATER_H
 #define WATER_H
 

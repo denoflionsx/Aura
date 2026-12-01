@@ -31,13 +31,13 @@ public:
     /* 0x20 */ float m_Transparency;
     /* 0x24 */ float m_Transparency_ico;
     /* 0x28 */ float m_Transparency_win;
-    /* 0x2C */ char* m_ico_D[5];
-    /* 0x40 */ char* m_ico[5];
-    /* 0x54 */ char* m_menu_D[5];
-    /* 0x68 */ char* m_menu[5];
-    /* 0x7C */ char* m_menu_Sel[5];
-    /* 0x90 */ char* m_back[5];
-    /* 0xA4 */ char* m_window[5];
+    /* 0x2C */ const char* m_ico_D[5];
+    /* 0x40 */ const char* m_ico[5];
+    /* 0x54 */ const char* m_menu_D[5];
+    /* 0x68 */ const char* m_menu[5];
+    /* 0x7C */ const char* m_menu_Sel[5];
+    /* 0x90 */ const char* m_back[5];
+    /* 0xA4 */ const char* m_window[5];
     /* 0xB8 */ ccCoord* m_coord[5];
     /* 0xCC */ ccCoord* m_APP_coord[5];
     /* 0xE0 */ sceVu0FVECTOR m_ico_Dvec[5];
@@ -94,6 +94,7 @@ public:
     void SetVolCcs();
     void Init();
     void Delete();
+    void SetMaxCur(int clear);
     ccOpening_Control();
     ~ccOpening_Control();
     void PlayOpeningStream();
@@ -116,8 +117,5 @@ public:
     void SetNextData(int mode);
     void SetParodyGame();
 }; /* size 0x250 */
-#ifndef PC_PORT
-typedef char check_size_ccOpening_Control[sizeof(ccOpening_Control) == 0x250 ? 1 : -1];
-#endif
 
 #endif

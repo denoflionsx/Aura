@@ -1,13 +1,7 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 984 after 43
-#pragma name_counter 1540 after 511
-#pragma name_counter 1719 after 652
-#pragma name_counter 1732 after 663
-#pragma name_counter 2394 after 1264
-#pragma name_counter 3200 after 1918
+#include "imoq/text.h"
 #include "source/camera.h"
 #include "source/ccSaveData.h"
+#include "source/constants.h"
 #include "source/dtmenu.h"
 #include "source/event.h"
 #include "source/filelib.h"
@@ -25,6 +19,7 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
+#include <iterator>
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -82,7 +77,7 @@ static inline ccMenuList* CurList(ccDtMenu* m)
     return &m->menuListDt[m->menu];
 }
 
-static inline char* NextName(ccDtMenu* m, short*& d)
+static inline const char* NextName(ccDtMenu* m, short*& d)
 {
     ccMenuList* l = &m->menuListDt[*d];
 
@@ -103,7 +98,7 @@ static signed short defTitleOptionMenu[9] = { 5, 9, 6, 2, 3, 4, 5, 10, 11 };
 #endif
 static signed short defDialogMenu[5] = { 11, 6, 2, -1, -1 };
 static signed short defNothingMenu[3] = { 4, 0, 0 };
-static ccMenuElement dtMenuElementData[20] = {
+static ccMenuElement dtMenuElementData[] = {
     { "Options", "OPTION", defOptionMenu },
     { "Options", 0, defTitleOptionMenu },
     { "Controller", 0, defNothingMenu },
@@ -125,6 +120,7 @@ static ccMenuElement dtMenuElementData[20] = {
     { "Updates", "UPDATES", defNothingMenu },
     { "PC Settings", "PC SETTINGS", defNothingMenu },
 };
+static_assert(std::size(dtMenuElementData) == kDtMenuCount);
 static void ccThDtMenuDelete(void* p)
 {
     delete (ccDtMenu*)p;
@@ -139,6 +135,13 @@ static void ccThDtMenuDeleteInstant(void* p)
 }
 
 static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
+
+// scePadGetState's result; 0 is a disconnected pad
+static inline int PadConnected(ccPad* pad)
+{
+    int ret = pad->status == 0 ? 0 : 1;
+    return ret;
+}
 
 ccDtMenu::ccDtMenu()
 {
@@ -162,10 +165,12 @@ ccDtMenu::ccDtMenu()
         ccLayer* layer = menuLayer;
         float origin = 0.0f;
         float width = 512.0f;
+        float height = 384.0f;
         float centerX = 256.0f;
+        float centerY = 192.0f;
         float scaleX = 1.0f;
 
-        layer->SetFrame(origin, origin, width, 384.0f, centerX, 192.0f, scaleX, 0.85714287f);
+        layer->SetFrame(origin, origin, width, height, centerX, centerY, scaleX, 0.85714287f);
     }
 
     ccInitMenuWindow(menuLayer);
@@ -179,7 +184,7 @@ ccDtMenu::ccDtMenu()
     SetAlphaBlendType(menuWindowA, 1);
     menuKanji = new ccKanji(3, 0x18);
     menuKanji->SetDrawLayer(menuLayer);
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(settingKanji); i++) {
         settingKanji[i] = new ccKanji(3, 0x20);
         settingKanji[i]->SetDrawLayer(menuLayer);
     }
@@ -215,7 +220,7 @@ ccDtMenu::~ccDtMenu()
     delete menuMask;
     delete menuFade;
     delete menuFont;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(settingKanji); i++) {
         delete settingKanji[i];
     }
 
@@ -230,7 +235,7 @@ void ccDtMenu::InitMenuList()
 {
     int i;
 
-    for (i = 0; i < (int)(sizeof dtMenuElementData / sizeof dtMenuElementData[0]); i++) {
+    for (i = 0; i < kDtMenuCount; i++) {
         INIT_MENU_LIST_ENTRY(menuListDt[i], dtMenuElementData[i]);
     }
 }
@@ -245,10 +250,10 @@ void ccDtMenu::Disp()
     ccMenuList* ml = &menuListDt[menu];
 #endif
     int i;
-    int x;
-    int y;
-    int w;
-    char* str;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    const char* str;
 
     font = menuFont;
     if (PC_IsFixedTick()) {
@@ -344,7 +349,7 @@ void ccDtMenu::Disp()
 
     ccMsg->Disp();
     menuKanji->SendPacket();
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(settingKanji); i++) {
         settingKanji[i]->SendPacket();
     }
 
@@ -361,25 +366,25 @@ void ccDtMenu::Disp()
 void ccDtMenu::ExceptionDisp()
 {
     switch (menu) {
-    case 2:
+    case kDtMenuController:
         ControllerMenuDisp();
         break;
-    case 3:
+    case kDtMenuVibration:
         VibrationMenuDisp();
         break;
-    case 4:
+    case kDtMenuScreen:
         ScreenMenuDisp();
         break;
-    case 5:
+    case kDtMenuSound:
         SoundMenuDisp();
         break;
-    case 9:
+    case kDtMenuSave:
         SaveMenuDisp();
         break;
-    case 10:
+    case kDtMenuVoice:
         VoiceMenuDisp();
         break;
-    case 11:
+    case kDtMenuStrwin:
         StrwinMenuDisp();
         break;
 #ifdef PC_PORT
@@ -422,7 +427,7 @@ void ccDtMenu::OpenMenu(short n)
             DecFlip(game->layer);
         }
 
-        if (menu != 7) {
+        if (menu != kDtMenuFade) {
             ccSeOn(0x10);
         }
     }
@@ -574,9 +579,10 @@ void ccDtMenu::SelectXY(int xmin, int xmax, int ymin, int ymax, int flag, int dx
 }
 
 // Switches pages once the old one has closed
-static inline void ChangeMenu(ccDtMenu* m)
+static inline void ChangeMenu()
 {
-    if (m->CheckMenuType() == 12) {
+    if (dtMenu->CheckMenuType() == 12) {
+        ccDtMenu* m = dtMenu;
         if (m->menuStatus == 0) {
             m->menu = m->menuNext;
             if (m->menu != -1) {
@@ -603,51 +609,51 @@ void ccThDtMenu(void* data)
             dtMenu->OpenMenu(dtMenu->GetOpenReqNum());
         }
 
-        ChangeMenu(dtMenu);
+        ChangeMenu();
         switch (dtMenu->CheckMenuType()) {
         case -1:
             if (game->enableReset && game->GetStatus() != 1 && (ccSys->pad[0].push & SCE_PADstart) && !dtMenu->forbid && eventMng->CheckOperate(11, 0)
                 && eventMng->CheckOperate(0x1C, 0)) {
-                dtMenu->OpenMenu(0);
+                dtMenu->OpenMenu(kDtMenuOption);
             }
             break;
-        case 0:
+        case kDtMenuOption:
             dtMenu->SystemMenu();
             break;
-        case 1:
+        case kDtMenuTitleOption:
             dtMenu->SystemMenu();
             break;
-        case 2:
+        case kDtMenuController:
             dtMenu->ControllerMenu();
             break;
-        case 3:
+        case kDtMenuVibration:
             dtMenu->VibrationMenu();
             break;
-        case 4:
+        case kDtMenuScreen:
             dtMenu->ScreenMenu();
             break;
-        case 5:
+        case kDtMenuSound:
             dtMenu->SoundMenu();
             break;
-        case 6:
+        case kDtMenuReset:
             dtMenu->ResetMenu();
             break;
-        case 10:
+        case kDtMenuVoice:
             dtMenu->VoiceMenu();
             break;
-        case 11:
+        case kDtMenuStrwin:
             dtMenu->StrwinMenu();
             break;
-        case 7:
+        case kDtMenuFade:
             dtMenu->FadeMenu();
             break;
-        case 8:
+        case kDtMenuSaveSelect:
             dtMenu->SaveSelMenu();
             break;
-        case 9:
+        case kDtMenuSave:
             dtMenu->SaveMenu();
             break;
-        case 12:
+        case kDtMenuIdle:
             break;
 #ifdef PC_PORT
         case 13:
@@ -671,11 +677,11 @@ void ccThDtMenu(void* data)
 void ccDtMenu::SystemMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
-    int key;
-    int i;
-    short n;
-    char* str;
+    char* str; // scratchpad buffer
     short* data;
+    short n;
+    int i;
+    int key;
 
     switch (proccess) {
     case 0:
@@ -692,7 +698,7 @@ void ccDtMenu::SystemMenu()
         ccSys->spadAdrs = (upointer)str;
         if (game->GetStatus() != 1) {
             if (fade == -1) {
-                fade = menuFade->EntryFade(6, 0, 0x60000000, 0.0f, 0.0f, 512.0f, 448.0f);
+                fade = menuFade->EntryFade(6, 0, 0x60000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
             }
         }
         else {
@@ -788,8 +794,8 @@ void ccDtMenu::ControllerMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* str;
-    char* m1;
+    const char* str;
+    const char* m1;
 
     switch (proccess) {
     case 0:
@@ -864,8 +870,8 @@ void ccDtMenu::ControllerMenu()
             SetCamType(saveData, ml->select);
             setCameraCtrlType(ml->select);
             {
-                char* help = ctrlMenuHelp[ml->index];
-                char* line1 = ccKanjiStrSeparate(help, 1);
+                const char* help = ctrlMenuHelp[ml->index];
+                const char* line1 = ccKanjiStrSeparate(help, 1);
 
                 ccMsg->ChangeInfo(ccKanjiStrSeparate(help, 0), line1, 0, 0, -1, -1);
             }
@@ -908,7 +914,7 @@ void ccDtMenu::ControllerMenuDisp()
     float x;
     float y;
     int i;
-    char* str;
+    const char* str;
 
     menuWindow->SetColor(7);
     menuWindow->SetAlpha(alpha);
@@ -1132,7 +1138,7 @@ void ccDtMenu::ControllerMenuDisp()
     switch (saveData->camType) {
     case 0:
     case 1:
-        settingKanji[2]->SetPos(46.0f + x, y);
+        settingKanji[2]->SetPos(52.0f + x, y);
         settingKanji[2]->MakePacket(2, 1);
         break;
     case 2:
@@ -1236,7 +1242,7 @@ void ccDtMenu::VibrationMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* str;
+    const char* str;
 
     switch (proccess) {
     case 0:
@@ -1255,6 +1261,7 @@ void ccDtMenu::VibrationMenu()
         ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
         exceptionDisp = 1;
         proccess++;
+        [[fallthrough]];
     case 1:
         Select(0, 0);
         if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -1410,7 +1417,6 @@ void ccDtMenu::ScreenMenuDisp()
 {
     ccMenuList* ml = &menuListDt[menu];
     int n;
-    char* str;
     float x;
     float y;
 
@@ -1425,12 +1431,10 @@ void ccDtMenu::ScreenMenuDisp()
     font->ctrl |= 0x10;
     font->SetAlpha(alpha);
     font->SetPos(216.0f, 204.0f);
-    str = "X :";
-    font->MakePacketStr(str, 0);
+    font->MakePacketStr("X :", 0);
     font->MakeSignedNum(3, ml->sx / 3 - 16);
     font->SetPos(216.0f, 224.0f);
-    str = "Y :";
-    font->MakePacketStr(str, 0);
+    font->MakePacketStr("Y :", 0);
     font->MakeSignedNum(3, ml->sy - 16);
     font = fontDef;
     menuWindowA->SetColor(10);
@@ -1932,8 +1936,8 @@ void ccDtMenu::ResetMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* str;
-    char* m1;
+    const char* str;
+    const char* m1;
 
     switch (proccess) {
     case 0:
@@ -2062,7 +2066,7 @@ void ccDtMenu::FadeMenu()
     switch (proccess) {
     case 0:
         if (fade == -1) {
-            fade = menuFade->EntryFade(6, 0, 0x60000000, 0.0f, 0.0f, 512.0f, 448.0f);
+            fade = menuFade->EntryFade(6, 0, 0x60000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
         }
 
         menuStatus = 0;
@@ -2070,7 +2074,7 @@ void ccDtMenu::FadeMenu()
         break;
     case 1:
         if (externFlag) {
-            menuFade->ContinueFade(fade, 6, 0);
+            menuFade->ContinueFade(fade, 10, 0);
             proccess++;
         }
         break;
@@ -2098,10 +2102,10 @@ void ccDtMenu::SaveSelMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* str;
+    const char* str;
     int n;
-    char* m1;
-    char* m2;
+    const char* m1;
+    const char* m2;
 
     switch (proccess) {
     case 0:
@@ -2150,7 +2154,7 @@ void ccDtMenu::SaveSelMenu()
                 }
             }
             else {
-                menuNext = 9;
+                menuNext = kDtMenuSave;
                 menuListDt[menuNext].prev = menu;
                 proccess = 0;
                 waitCount = 0;
@@ -2189,11 +2193,11 @@ void ccDtMenu::SaveMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* msg;
-    char* m0;
-    char* m1;
-    char* m2;
-    char* m3;
+    const char* msg;
+    const char* m0;
+    const char* m1;
+    const char* m2;
+    const char* m3;
     ccMsgData m;
 
     switch (proccess) {
@@ -2207,6 +2211,7 @@ void ccDtMenu::SaveMenu()
         ml->sx = 4;
         waitCount = 0;
         proccess++;
+        [[fallthrough]];
     case 1:
         if (menuStatus == 0 && waitCount == 0) {
             exceptionDisp = 1;
@@ -2365,39 +2370,49 @@ void ccDtMenu::SaveMenu()
 
     if (proccess < 100) {
         int result;
+        int status;
         int code;
         int ask;
 
         result = saveSys->result;
-        code = result & 0xFFF;
-        if (code == 0 && proccess != 1) {
+        status = result & 0xFFF;
+        if (status == 0 && proccess != 1) {
             saveSys->NextProccess(0);
             menuStatus = 3;
             waitCount = 10;
             proccess = 1;
         }
 
-        if (code == 2) {
+        if (status == 2) {
             saveSys->LoadInfoReq(ml->index);
         }
 
         // Last result kept in ml->sx; each error sounds once
-        if (code == 0x1C) {
+        if (status == 0x1C) {
             if (result != ml->sx) {
                 ccSeOn(0x4A);
                 waitCount = 10;
+                if (!game->pauseFlag && !PadConnected(&ccSys->pad[0])) {
+                    waitCount = 0;
+                }
             }
         }
-        else if (code == 0x26) {
+        else if (status == 0x26) {
             if (result != ml->sx) {
                 ccSeOn(0x4A);
                 waitCount = 10;
+                if (!game->pauseFlag && !PadConnected(&ccSys->pad[0])) {
+                    waitCount = 0;
+                }
             }
         }
-        else if (code == 0x22) {
+        else if (status == 0x22) {
             if (result != ml->sx) {
                 ccSeOn(0x4A);
                 waitCount = 10;
+                if (!game->pauseFlag && !PadConnected(&ccSys->pad[0])) {
+                    waitCount = 0;
+                }
             }
         }
 
@@ -2539,13 +2554,13 @@ void ccDtMenu::SaveMenuDisp()
     int i;
     int k;
     ccSaveDataInfo* info;
-    int col;
     int x;
     int t;
     int h;
     int m;
     int sec;
     ccSaveSys* ss;
+    int col;
     char buf[192];
 
     switch (exceptionDisp) {
@@ -2582,7 +2597,7 @@ void ccDtMenu::SaveMenuDisp()
 
         // Eight file names per settingKanji
         k = 0;
-        for (i = 0; i < 12; i++) {
+        for (i = 0; i < std::ssize(ss->info); i++) {
             col = i % 8;
             if (col == 0) {
                 buf[0] = 0;
@@ -2595,7 +2610,7 @@ void ccDtMenu::SaveMenuDisp()
 
             ss = saveSys;
             info = &ss->info[i];
-            if (info->clearFlag >= volumeNum) {
+            if (info->clearFlag > 0) {
                 settingKanji[k]->SetColor(6);
                 font->SetColor(6);
             }
@@ -2623,19 +2638,19 @@ void ccDtMenu::SaveMenuDisp()
                     font->MakeNum(0, 1, info->level);
                 }
                 else {
-                    font->MakeNum(0, 2, info->level);
+                    font->MakeNum(0, imoq::DecimalDigits(info->level), info->level);
                 }
 
                 font->SetPos(x + 238, i * 20 + 96);
 
                 // Play time is in frames (60/s); +100 forces a leading zero
-                if (info->playtime < 999 * 216000 + 59 * 3600 + 59 * 60) {
+                if (info->playtime < imoq::kMaxPlayTimeFrames) {
                     t = info->playtime;
-                    h = t / 216000;
-                    t -= h * 216000;
-                    m = t / 3600;
-                    t -= m * 3600;
-                    sec = t / 60;
+                    h = t / imoq::kFramesPerHour;
+                    t -= h * imoq::kFramesPerHour;
+                    m = t / imoq::kFramesPerMinute;
+                    t -= m * imoq::kFramesPerMinute;
+                    sec = t / imoq::kFramesPerSecond;
                     if (m < 10) {
                         m += 100;
                     }
@@ -2677,7 +2692,7 @@ void ccDtMenu::VoiceMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* str;
+    const char* str;
 
     switch (proccess) {
     case 0:
@@ -2696,6 +2711,7 @@ void ccDtMenu::VoiceMenu()
         ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
         exceptionDisp = 1;
         proccess++;
+        [[fallthrough]];
     case 1:
         Select(0, 0);
         if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -2753,7 +2769,6 @@ void ccDtMenu::VoiceMenuDisp()
     int w = ml->x;
     int i;
 
-#pragma stale_hascall(1)
     menuWindow->SetPos(200.0f, 248.0f);
     menuWindow->DispSquare(ml->x, ml->y, 0);
     menuKanji->SetClm(16, 0, 0, 1);
@@ -2800,7 +2815,7 @@ void ccDtMenu::StrwinMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
     int key;
-    char* str;
+    const char* str;
 
     switch (proccess) {
     case 0:
@@ -2819,6 +2834,7 @@ void ccDtMenu::StrwinMenu()
         ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
         exceptionDisp = 1;
         proccess++;
+        [[fallthrough]];
     case 1:
         Select(0, 0);
         if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -2876,7 +2892,6 @@ void ccDtMenu::StrwinMenuDisp()
     int w = ml->x;
     int i;
 
-#pragma stale_hascall(1)
     menuWindow->SetPos(200.0f, 248.0f);
     menuWindow->DispSquare(ml->x, ml->y, 0);
     menuKanji->SetClm(16, 0, 0, 1);

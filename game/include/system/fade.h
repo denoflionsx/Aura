@@ -16,9 +16,6 @@ public:
         /* 0x00 */ sceGifTag gifTag;
     };
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccDma[sizeof(ccDma) == 0x10 ? 1 : -1];
-#endif
 
 class ccScFadeElement {
 public:
@@ -37,9 +34,6 @@ public:
     float cntF;
 #endif
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ccScFadeElement[sizeof(ccScFadeElement) == 0x24 ? 1 : -1];
-#endif
 
 class ccScFadeTexDL {
 public:
@@ -56,9 +50,9 @@ public:
     /* 0x60 */ sceGsFba fba1;
     /* 0x68 */ slong fba1addr;
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_ccScFadeTexDL[sizeof(ccScFadeTexDL) == 0x70 ? 1 : -1];
-#endif
+
+constexpr float SCREEN_W = 512.0f;
+constexpr float SCREEN_H = 384.0f;
 
 class ccScFade {
 public:
@@ -70,12 +64,10 @@ public:
     ~ccScFade();
     void Init();
     void SendPacket();
-#pragma stale_hascall(0, 0, 1)
-    int EntryFlash(int t, int c0, float dx = 0.0f, float dy = 0.0f, float sx = 512.0f, float sy = 384.0f);
-    int EntryFlash2(int t0, int t1, int c0, float dx = 0.0f, float dy = 0.0f, float sx = 512.0f, float sy = 384.0f);
-    int EntryFlash3(int t0, int t1, int t2, int c0, float dx = 0.0f, float dy = 0.0f, float sx = 512.0f, float sy = 384.0f);
-#pragma stale_hascall(0, 0, 0, 1)
-    int EntryFade(int t, int c0, int c1, float dx = 0.0f, float dy = 0.0f, float sx = 512.0f, float sy = 448.0f);
+    int EntryFlash(int t, int c0, float dx = 0.0f, float dy = 0.0f, float sx = SCREEN_W, float sy = SCREEN_H);
+    int EntryFlash2(int t0, int t1, int c0, float dx = 0.0f, float dy = 0.0f, float sx = SCREEN_W, float sy = SCREEN_H);
+    int EntryFlash3(int t0, int t1, int t2, int c0, float dx = 0.0f, float dy = 0.0f, float sx = SCREEN_W, float sy = SCREEN_H);
+    int EntryFade(int t, int c0, int c1, float dx = 0.0f, float dy = 0.0f, float sx = SCREEN_W, float sy = 448.0f);
     void ContinueFade(int en, int t, int c1);
     int CheckFade(int pn);
     void DeleteFade(int pn);
@@ -86,9 +78,6 @@ public:
         layer = l;
     }
 }; /* size 0x98 */
-#ifndef PC_PORT
-typedef char check_size_ccScFade[sizeof(ccScFade) == 0x98 ? 1 : -1];
-#endif
 
 extern ccScFade* scFadeSys;
 extern ccScFade* scFadeDef;

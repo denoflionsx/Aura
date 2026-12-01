@@ -18,21 +18,21 @@ class Desktop_control {
 public:
     /* 0x00 */ ccStream* ccsc;
     /* 0x04 */ ccStream* Backccsc;
-    /* 0x08 */ char* BackAnm[5];
-    /* 0x1C */ char* IconAnm[6];
-    /* 0x34 */ char* IconAnm_ON[6];
-    /* 0x4C */ char* PageTitleAnm_R_O[6];
-    /* 0x64 */ char* PageTitleAnm_L_O[6];
-    /* 0x7C */ char* PageTitleAnm_R_I[6];
-    /* 0x94 */ char* PageTitleAnm_L_I[6];
-    /* 0xAC */ char* TitleLogo[6];
-    /* 0xC4 */ char* LogoAnm[6];
-    /* 0xDC */ char* OpenAnm[2];
-    /* 0xE4 */ char* MailviewAnm[2];
+    /* 0x08 */ const char* BackAnm[5];
+    /* 0x1C */ const char* IconAnm[6];
+    /* 0x34 */ const char* IconAnm_ON[6];
+    /* 0x4C */ const char* PageTitleAnm_R_O[6];
+    /* 0x64 */ const char* PageTitleAnm_L_O[6];
+    /* 0x7C */ const char* PageTitleAnm_R_I[6];
+    /* 0x94 */ const char* PageTitleAnm_L_I[6];
+    /* 0xAC */ const char* TitleLogo[6];
+    /* 0xC4 */ const char* LogoAnm[6];
+    /* 0xDC */ const char* OpenAnm[2];
+    /* 0xE4 */ const char* MailviewAnm[2];
     /* 0xEC */ char* WebnewsAnm;
-    /* 0xF0 */ char* AccesAnm;
-    /* 0xF4 */ char* AudioAnm;
-    /* 0xF8 */ char* DataAnm[4];
+    /* 0xF0 */ const char* AccesAnm;
+    /* 0xF4 */ const char* AudioAnm;
+    /* 0xF8 */ const char* DataAnm[4];
     /* 0x108 */ ccAnm* BackBar;
     /* 0x10C */ ccAnm* Title;
     /* 0x110 */ ccAnm* ScrBack;
@@ -93,9 +93,6 @@ public:
     void DrawAudio();
     void DrawData();
 }; /* size 0x1d0 */
-#ifndef PC_PORT
-typedef char check_size_Desktop_control[sizeof(Desktop_control) == 0x1d0 ? 1 : -1];
-#endif
 
 extern unsigned char DESKTOP_FLG; // Set while the desktop thread runs
 

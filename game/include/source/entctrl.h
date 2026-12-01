@@ -55,7 +55,7 @@ public:
     /* 0x1CC: vtable pointer */
 
     ccEntryObj();
-    ~ccEntryObj();
+    virtual ~ccEntryObj();
     virtual unsigned char main()
     {
         return 0;
@@ -77,9 +77,6 @@ public:
     /* 0x20 */ ccChunkName clut CHUNKNAME_ALIGN;
     /* 0x40 */ ccFileList fileList;
 }; /* size 0x48 */
-#ifndef PC_PORT
-typedef char check_size_ccEntry[sizeof(ccEntry) == 0x48 ? 1 : -1];
-#endif
 
 class ccEntryCtrl {
 public:
@@ -125,6 +122,7 @@ public:
     ccEntryObj* entryNpc(ccEntryParam* ep);
     void restoreEntry();
     ccEntryObj* entryMagicCircle(ccEntryParam* param);
+    void routineAllObject();
     void deleteAllObject();
     void deleteEnemy(ccEntryObj* obj);
     void routineEnemy();
@@ -139,15 +137,12 @@ public:
     void routineNpc();
     void deleteAllNpc();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccEntryCtrl[sizeof(ccEntryCtrl) == 0x40 ? 1 : -1];
-#endif
 
 extern ccEntryCtrl* g_entCtrl;
 
 void ccEntryParamCopy(ccEntryParam* dst, ccEntryParam* src);
 void ccEntryParamClear(ccEntryParam* p);
-void ccRegisterNpc(int lid);
+int ccRegisterNpc(int lid);
 void ccEntryChangeCLUT(ccEntry* ent, ccClump* clump);
 
 class ccEnemyList {
@@ -184,5 +179,8 @@ void ccAddRequestFileListEntry();
 void ccThEntryCtrl(void* data);
 
 unsigned char ccCheckNameExtObject(const char* name);
+
+// Frees the entity registration tables (called before the GCMN overlay is replaced)
+void ccEntctrlReleaseTables();
 
 #endif

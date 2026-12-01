@@ -1,8 +1,13 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 1019
 #include "source/mailtbl.h"
 
+#include <iterator>
+
 #include "source/mailtbl_text.inc"
+
+int ccGetMailCount(bool parody)
+{
+    return parody ? ccGetParodyMailCount() : static_cast<int>(std::size(MailTbl));
+}
 
 #ifdef PC_PORT
 #include "pc_text.h"

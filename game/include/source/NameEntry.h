@@ -159,9 +159,6 @@ public:
     void PlayKigou();
     void SetReserveACT();
 }; /* size 0x268 */
-#ifndef PC_PORT
-typedef char check_size_NameEntry_Control[sizeof(NameEntry_Control) == 0x268 ? 1 : -1];
-#endif
 
 class ExtCutInData {
 public:

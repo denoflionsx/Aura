@@ -1,6 +1,7 @@
-// Original header name unknown
 #ifndef EQUIPTBL_H
 #define EQUIPTBL_H
+
+#include <span>
 
 class ccEquipmentParam;
 
@@ -14,5 +15,8 @@ extern ccEquipmentParam equipmentWeapon3Tbl[];
 extern ccEquipmentParam equipmentWeapon4Tbl[];
 extern ccEquipmentParam equipmentWeapon5Tbl[];
 extern ccEquipmentParam equipmentWeapon6Tbl[];
+
+std::span<ccEquipmentParam> ccGetEquipTable(int category);
+int ccGetEquipCount(int category);
 
 #endif

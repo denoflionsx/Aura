@@ -107,7 +107,6 @@ int sceSifGetOtherData(sceSifReceiveData*, void*, void*, int size, unsigned int 
 sceSifServeData* sceSifRemoveRpc(sceSifServeData*, sceSifQueueData*);
 sceSifQueueData* sceSifRemoveRpcQueue(sceSifQueueData*);
 
-
 #if defined(_LANGUAGE_C_PLUS_PLUS) || defined(__cplusplus) || defined(c_plusplus)
 }
 #endif

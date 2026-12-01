@@ -105,9 +105,6 @@ public:
         m_rot = rot;
     }
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_ccBossBlur[sizeof(ccBossBlur) == 0x30 ? 1 : -1];
-#endif
 
 class ccBossParam {
 public:
@@ -123,9 +120,6 @@ public:
         PP = pp;
     }
 }; /* size 0x66 */
-#ifndef PC_PORT
-typedef char check_size_ccBossParam[sizeof(ccBossParam) == 0x66 ? 1 : -1];
-#endif
 
 class ENTRYAFTERIMAGE_T {
 public:
@@ -152,9 +146,6 @@ public:
         scaleTime = 0.0f;
     }
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ENTRYAFTERIMAGE_T[sizeof(ENTRYAFTERIMAGE_T) == 0x50 ? 1 : -1];
-#endif
 
 // The typedef name is ours
 typedef void (*ccPreDrawCB)(ccAnm*);
@@ -183,9 +174,6 @@ public:
     void Release();
     int Draw();
 }; /* size 0x290 */
-#ifndef PC_PORT
-typedef char check_size_ccBossAfterImageEx[sizeof(ccBossAfterImageEx) == 0x290 ? 1 : -1];
-#endif
 
 class ccBossAfterImageManager {
 public:
@@ -210,9 +198,9 @@ public:
 
     void Draw()
     {
+        int i;
         int n;
         ccBossAfterImageEx* ai;
-        int i;
 
         if (bInitialized) {
             n = maxAfterImgs;
@@ -225,9 +213,6 @@ public:
         }
     }
 }; /* size 0x29050 */
-#ifdef __MWERKS__
-typedef char check_size_ccBossAfterImageManager[sizeof(ccBossAfterImageManager) == 0x29050 ? 1 : -1];
-#endif
 
 class ccBossParamData {
 public:
@@ -242,9 +227,6 @@ public:
     /* 0x58 */ int item[3];
     /* 0x64 */ signed short Exdefense;
 }; /* size 0x68 */
-#ifndef PC_PORT
-typedef char check_size_ccBossParamData[sizeof(ccBossParamData) == 0x68 ? 1 : -1];
-#endif
 
 ccBossParamData* ccGetBossParam(int id);
 
@@ -266,7 +248,7 @@ public:
     /* 0x1A2 */ signed short actNum;
     /* 0x1A4 */ signed short actProccess;
     /* 0x1A6 */ signed short actCount;
-    /* 0x1A8 */ char** actAnmTbl;
+    /* 0x1A8 */ const char** actAnmTbl;
     /* 0x1B0 */ sceVu0FVECTOR actPos;
     /* 0x1C0 */ sceVu0FVECTOR actDirc;
     /* 0x1D0 */ char actForbid;
@@ -345,7 +327,6 @@ public:
     virtual void ExecPattern(int pat, int p0, int p1, int p2);
     virtual int ExecPatternIndex(int* patTbl, int index);
 
-
     virtual void SetPatternTbl(int* tbl)
     {
         patTbl = tbl;
@@ -396,7 +377,6 @@ public:
         cheatHP = 1;
     }
 
-
     virtual signed short GetPP()
     {
         return ((ccBossParam*)personality)->PP;
@@ -408,9 +388,6 @@ public:
 
     virtual void SpdUp(float ms, float rate);
     virtual void SpdDown(float ms, float rate);
-
-
-
 
     virtual void SetMaster(ccBoss* m, int n)
     {
@@ -434,7 +411,6 @@ public:
     {
         return slaveID;
     }
-
 
     virtual void Action()
     {
@@ -464,6 +440,7 @@ public:
     void ReleaseAfterImage();
     ccBossAfterImageEx* EntryAfterImage(ENTRYAFTERIMAGE_T* eai);
     void DrawAfterImages();
+    void SetPreDrawCBAfterImage(ccPreDrawCB cb);
     void SetBlendTypeAfterImage(unsigned char t);
     ccBossAfterImageEx* EntryAfterImageAnm(ccAnm* a, float* p, float* d, ENTRYAFTERIMAGE_T* eai);
     void EraseCmndTarget();
@@ -487,9 +464,6 @@ public:
         return m_bEraseTarget;
     }
 }; /* size 0x29350 */
-#ifdef __MWERKS__
-typedef char check_size_ccBoss[sizeof(ccBoss) == 0x29350 ? 1 : -1];
-#endif
 
 int ccBossSkillDamage(ccBoss* attacker, ccChar* target, int skillID);
 int ccBossSkillDamage(ccBoss* attacker, float* tPos, int skillID);
@@ -499,6 +473,8 @@ ccSkillParam* ccGetBossSkillParam(int skillID);
 void ccSetFileListBoss(int id);
 
 ccTscb* ccBossEntryStart(int bn);
+// Cubia's last form (kyvia04.cpp): the floor glyph the player must stand on next, if one is lit
+bool ccKyvia04LitGlyph(float* pos);
 int ccBossSkillDamage(ccBoss* attacker, float* tPos, ccSkillParam* skillParam);
 
 void ccThBoss01(ccTscb* tscb);

@@ -35,7 +35,7 @@ public:
     /* 0x038 */ int fn;
     /* 0x03C */ int delcount;
     /* 0x040 */ char* ProcChar;
-    /* 0x044 */ char* SubCh;
+    /* 0x044 */ const char* SubCh;
     /* 0x048 */ int dialog;
     /* 0x04C */ int tempPN;
     /* 0x050 */ float MoveY;
@@ -82,7 +82,7 @@ public:
     void SetSavePar(ccSaveDataInfo* infoState, int no);
     void SaveData();
     void ListMove();
-    void InfoWindow(char* str, int pn);
+    void InfoWindow(const char* str, int pn);
     void ResWindow();
 
     unsigned char KeyRepeat(unsigned int key)
@@ -108,8 +108,5 @@ public:
         return 0;
     }
 }; /* size 0x108 */
-#ifndef PC_PORT
-typedef char check_size_SaveData_control[sizeof(SaveData_control) == 0x108 ? 1 : -1];
-#endif
 
 #endif

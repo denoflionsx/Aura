@@ -28,6 +28,8 @@ void ccThSkillDelete(void*);
 
 int ccSkillCostCheck(ccChar* cp, int id);
 int ccSkillCostCheck(ccChar* cp, ccSkillParam* param);
+int ccSkillMaxCostCheck(ccChar* cp, int id);
+int ccSkillMaxCostCheck(ccChar* cp, ccSkillParam* param);
 int ccSkillAttributeCheck(int id);
 int ccSkillAttributeCheck(ccSkillParam* param);
 int ccSkillRangeCheck(int id, float dist);

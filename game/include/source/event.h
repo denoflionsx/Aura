@@ -17,9 +17,6 @@ public:
         return type;
     }
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccEvTarget[sizeof(ccEvTarget) == 0x4 ? 1 : -1];
-#endif
 
 class ccEvEntry {
 public:
@@ -28,9 +25,6 @@ public:
     /* 0x04 */ signed short marker;
     /* 0x06 */ signed short param;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccEvEntry[sizeof(ccEvEntry) == 0x8 ? 1 : -1];
-#endif
 
 class ccEvEntryMc {
 public:
@@ -39,18 +33,12 @@ public:
     /* 0x04 */ signed short marker;
     /* 0x06 */ signed short param;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccEvEntryMc[sizeof(ccEvEntryMc) == 0x8 ? 1 : -1];
-#endif
 
 class ccEvAreaCode {
 public:
     /* 0x00 */ signed short code;
     /* 0x02 */ signed short except;
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccEvAreaCode[sizeof(ccEvAreaCode) == 0x4 ? 1 : -1];
-#endif
 
 class ccEvPos {
 public:
@@ -60,9 +48,6 @@ public:
     /* 0x08 */ float dirc;
     /* 0x10 */ sceVu0FVECTOR pos;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccEvPos[sizeof(ccEvPos) == 0x20 ? 1 : -1];
-#endif
 
 class ccEvPoint {
 public:
@@ -70,9 +55,6 @@ public:
     /* 0x02 */ signed short block;
     /* 0x04 */ int evnum;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccEvPoint[sizeof(ccEvPoint) == 0x8 ? 1 : -1];
-#endif
 
 class ccEvCamz {
 public:
@@ -88,9 +70,6 @@ public:
     /* 0x40 */ sceVu0FVECTOR target;
     /* 0x50 */ sceVu0FVECTOR inpPos[16];
 }; /* size 0x150 */
-#ifndef PC_PORT
-typedef char check_size_ccEvCamz[sizeof(ccEvCamz) == 0x150 ? 1 : -1];
-#endif
 
 class ccEvCamCtrl {
 public:
@@ -113,26 +92,17 @@ public:
     float pcOrbitFrac; // orbit (cpCtrl 3): sub-unit turn carried between frames
 #endif
 }; /* size 0x310 */
-#ifndef PC_PORT
-typedef char check_size_ccEvCamCtrl[sizeof(ccEvCamCtrl) == 0x310 ? 1 : -1];
-#endif
 
 class ccEvPhase {
 public:
     /* 0x00 */ signed short phase;
     /* 0x02 */ signed short comp;
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccEvPhase[sizeof(ccEvPhase) == 0x4 ? 1 : -1];
-#endif
 
 class ccEvGstatus {
 public:
     /* 0x00 */ signed short status;
 }; /* size 0x2 */
-#ifndef PC_PORT
-typedef char check_size_ccEvGstatus[sizeof(ccEvGstatus) == 0x2 ? 1 : -1];
-#endif
 
 class ccEvScene {
 public:
@@ -143,17 +113,11 @@ public:
     /* 0x08 */ signed short floor;
     /* 0x0A */ signed short block;
 }; /* size 0xc */
-#ifndef PC_PORT
-typedef char check_size_ccEvScene[sizeof(ccEvScene) == 0xc ? 1 : -1];
-#endif
 
 class ccEvFlagLocal {
 public:
     /* 0x00 */ signed short num;
 }; /* size 0x2 */
-#ifndef PC_PORT
-typedef char check_size_ccEvFlagLocal[sizeof(ccEvFlagLocal) == 0x2 ? 1 : -1];
-#endif
 
 class ccEvOpenStatus {
 public:
@@ -161,9 +125,6 @@ public:
     /* 0x02 */ signed short num;
     /* 0x04 */ signed short comp;
 }; /* size 0x6 */
-#ifndef PC_PORT
-typedef char check_size_ccEvOpenStatus[sizeof(ccEvOpenStatus) == 0x6 ? 1 : -1];
-#endif
 
 class ccEvCurrentOpen {
 public:
@@ -174,18 +135,12 @@ public:
     /* 0x14 */ ccEvOpenStatus openStatus;
     /* 0x1C */ int openStatusRangeFlag;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccEvCurrentOpen[sizeof(ccEvCurrentOpen) == 0x20 ? 1 : -1];
-#endif
 
 class ccEvTbl {
 public:
     /* 0x00 */ short* tbl;
-    /* 0x04 */ char* str;
+    /* 0x04 */ const char* str;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccEvTbl[sizeof(ccEvTbl) == 0x8 ? 1 : -1];
-#endif
 
 class ccEvent {
 public:
@@ -232,7 +187,7 @@ public:
     void Init();
     void ClearCurrentOpen();
     int CheckCurrentOpen(int grp);
-    void DispInfo(char* str0, char* str1, char* str2);
+    void DispInfo(const char* str0, const char* str1, char* str2);
     signed short* SetCurrentOpen(signed short* tbl);
     int CheckOpen(signed short*& eot, int grp, int ev, int lv);
     int Execute(signed short*& eot, int grp, int ev, int lv);
@@ -299,10 +254,11 @@ public:
         return fadeNum;
     }
 }; /* size 0x7e0 */
-#ifndef PC_PORT
-typedef char check_size_ccEvent[sizeof(ccEvent) == 0x7e0 ? 1 : -1];
-#endif
 
 extern ccEvent* eventMng;
+
+// World position of event marker num as the "near marker" condition finds it: the town model's
+// marker in a town, the event position with that number in a field or dungeon. False if none.
+bool ccEventMarkerPos(int num, float* out);
 
 #endif

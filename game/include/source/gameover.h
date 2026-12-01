@@ -21,9 +21,6 @@ public:
     /* 0x20 */ float w;
     /* 0x24 */ float h;
 }; /* size 0x28 */
-#ifndef PC_PORT
-typedef char check_size_FrameRECT[sizeof(FrameRECT) == 0x28 ? 1 : -1];
-#endif
 
 class ccGameOverNoise {
 public:
@@ -67,9 +64,6 @@ public:
     void InitData();
     void GetLayerState(ccView* view, FrameRECT* rect);
 }; /* size 0xa8 */
-#ifndef PC_PORT
-typedef char check_size_ccGameOverNoise[sizeof(ccGameOverNoise) == 0xa8 ? 1 : -1];
-#endif
 
 void ccAddRequestFileListGameOver();
 void ccThGameOver(ccTscb* tscb);

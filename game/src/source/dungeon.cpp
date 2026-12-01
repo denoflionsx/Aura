@@ -1,50 +1,6 @@
 #ifdef PC_PORT
 #include "pc_hud.h"
 #endif
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 987 after 291
-#pragma name_counter 2020 after 1166
-#pragma name_counter 2767 after 1752
-#pragma name_counter 2917 after 1875
-#pragma name_counter 3158 after 2092
-#pragma name_counter 900291 after 2287
-#pragma name_counter 3353 after 2303
-#pragma name_counter 3642 after 2536
-#pragma name_counter 3793 after 2671
-#pragma name_counter 4116 after 2986
-#pragma name_counter 4161 after 3028
-#pragma name_counter 900307 after 3294
-#pragma name_counter 4427 after 3296
-#pragma name_counter 4523 after 3337
-#pragma name_counter 4817 after 3609
-#pragma name_counter 4949 after 3696
-#pragma name_counter 5443 after 4072
-#pragma name_counter 5562 after 4103
-#pragma name_counter 5652 after 4184
-#pragma name_counter 5756 after 4270
-#pragma name_counter 6859 after 5105
-#pragma name_counter 7078 after 5306
-#pragma name_counter 900309 after 5322
-#pragma name_counter 7094 after 5325
-#pragma name_counter 7305 after 5483
-#pragma name_counter 7340 after 5510
-#pragma name_counter 7486 after 5609
-#pragma name_counter 7605 after 5690
-#pragma name_counter 7704 after 5784
-#pragma name_counter 900312 after 5822
-#pragma name_counter 7742 after 5835
-#pragma name_counter 8234 after 6285
-#pragma name_counter 900325 after 6289
-#pragma name_counter 8238 after 6294
-#pragma name_counter 8557 after 6531
-#pragma name_counter 8658 after 6619
-#pragma name_counter 8862 after 6778
-#pragma name_counter 8917 after 6828
-#pragma name_counter 9002 after 6877
-#pragma name_counter 900330 after 6888
-#pragma name_counter 9013 after 6891
-#pragma name_counter 9178 after 7028
 
 #include "portability.h"
 #include "source/dungeon.h"
@@ -76,6 +32,9 @@
 #include "cchalt.h"
 #include "math.h"
 #include "string.h"
+#include <iterator>
+#include "imoq/text.h"
+#include "source/constants.h"
 
 class FOOT {
 public:
@@ -92,15 +51,13 @@ public:
     /* 0x40 */ sceVu0FVECTOR pos;
     /* 0x50 */ int roomNumber;
     /* 0x54 */ unsigned char oldDirec;
+    int noRoom; // room index of free layout cells (DUNGEON::NoRoom)
 
-    FOOT(int level, MAP_INFO (*RealMap)[80][80]);
-    FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, MAP_INFO (*RealMap)[80][80]);
-    int Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int);
-    unsigned char CheckDirection(int level, MAP_INFO (*RealMap)[80][80]);
+    FOOT(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoom);
+    FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoom);
+    int Move(int level, int d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int flag, int);
+    unsigned char CheckDirection(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap);
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_FOOT[sizeof(FOOT) == 0x60 ? 1 : -1];
-#endif
 
 class BLOCKOBJECT_INFO {
 public:
@@ -109,19 +66,13 @@ public:
     /* 0x08 */ int prevRoom;
 }; /* size 0xC */
 
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
-
 static inline void SetCoordMatrix(ccCoord* c, float (*m)[4])
 {
     sceVu0CopyMatrix(c->matrix, m);
     c->matCalcSW = 1;
 }
 
-static inline ccAnmChunk* AnmChunkOf(ccStream* s, char* name)
+static inline ccAnmChunk* AnmChunkOf(ccStream* s, const char* name)
 {
     return (ccAnmChunk*)s->GetChunkAdrsF(name, 0);
 }
@@ -186,38 +137,10 @@ static inline void AddLight(ccLight* l)
 
 static inline void OffPrim(ccEff* e, ulong f)
 {
-    e->prim = e->prim & ~f;
+    e->prim = e->GetPrim() & ~f;
 }
 
-static inline void SetupRoomLight(ROOMLIGHT* roomlight, ccStream* stream, ccCoord* coord, char* name, float x, float y, float z, unsigned int color)
-{
-    sceVu0FVECTOR ofs;
-    sceVu0FVECTOR p;
-
-    ofs[0] = x;
-    ofs[1] = y;
-    ofs[2] = z;
-    ofs[3] = 0.0f;
-    roomlight->eff = new ccEff((ccEffChunk*)stream->GetChunkAdrsF(name, 0), 1);
-    OffPrim(roomlight->eff, 0x20);
-    coord->UpdateLWMatrix();
-    sceVu0CopyVector(p, coord->lwMatrix[3]);
-    sceVu0ApplyMatrix(roomlight->effPos, coord->lwMatrix, ofs);
-    sceVu0AddVector(roomlight->effPos, roomlight->effPos, p);
-    roomlight->patNum = fieldrand(roomlight->eff->patNum);
-    roomlight->use = 1;
-    roomlight->light = new ccOmniLight;
-    ccSetColor(roomlight->light->color, color, 1.0f);
-    SetFarDownStart(roomlight->light, 100.0f);
-    SetFarDown(roomlight->light, 250.0f);
-
-    // Retail reuses coord for the light
-    coord = static_cast<ccCoord*>(roomlight->light);
-    coord->SetTransMatrix(p);
-    AddLight(roomlight->light);
-}
-
-static inline void SetupRoomLightSecondary(ROOMLIGHT* roomlight, ccStream* stream, ccCoord* coord, char* name, float x, float y, float z)
+static inline void SetupRoomLightSecondary(ROOMLIGHT* roomlight, ccStream* stream, ccCoord* coord, const char* name, float x, float y, float z)
 {
     sceVu0FVECTOR ofs;
     sceVu0FVECTOR p;
@@ -274,7 +197,7 @@ static inline void ChangeDungeonAnmClut(DUNGEON* dungeon, ccAnm* anm)
     int i;
 
     if (dungeon->type != 8 && dungeon->type != 9) {
-        for (i = 0; i < 64; i++) {
+        for (i = 0; i < std::ssize(dungeon->clut0); i++) {
             if (!dungeon->clut0[i]) {
                 break;
             }
@@ -288,13 +211,15 @@ static inline void StoreGimmickPosition(DUNGEON* d, float* pos, float* dirc, int
 {
     int i;
 
-    for (i = 0; i < 750; i++) {
+    for (i = 0; i < std::ssize(d->gimPos); i++) {
         if (d->gimPos[i].type == -1) {
             break;
         }
     }
+    if (i == std::ssize(d->gimPos)) {
+        d->gimPos.push_back({}); // retail wrote past a full table here
+    }
 
-    // Retail: no check for a full gimPos
     sceVu0CopyVector(d->gimPos[i].pos, pos);
     sceVu0CopyVector(d->gimPos[i].dirc, dirc);
     d->gimPos[i].floor = d->level;
@@ -324,7 +249,7 @@ static inline int TakeGimmickPosition(DUNGEON* d, int type)
 {
     int i;
 
-    for (i = 0; i < 750; i++) {
+    for (i = 0; i < std::ssize(d->gimPos); i++) {
         if (d->gimPos[i].type == type) {
             d->gimPos[i].type = -1;
             return i;
@@ -356,25 +281,6 @@ static inline int ToDigit(int n)
     return n + '0';
 }
 
-// Flag: type in the high half, number in the low byte
-static inline int ItemCodeFromGimmickFlag(int flag)
-{
-    int c0;
-    int c1;
-    int type;
-    int num;
-
-    type = flag >> 16;
-    num = flag & 0xFF;
-    c0 = num - num % 100;
-    c0 = c0 / 100 + '0';
-    c1 = num - num % 10;
-    c1 = c1 / 10 + '0';
-    num %= 10;
-    num = ToDigit(num);
-    return ccGetItemEditCode((type << 24) | (c0 << 16) | (c1 << 8) | num);
-}
-
 // Edit ID: type in the high half, number below; num receives the number
 static inline int ItemCodeFromEditID(int id, int& num)
 {
@@ -385,11 +291,14 @@ static inline int ItemCodeFromEditID(int id, int& num)
 
     type = id >> 16;
     num = id - (type << 16);
+    int rem = num % 100;
     c0 = num / 100 + '0';
-    num %= 100;
+    int code = (type << 24) | (c0 << 16);
+    num = rem;
     c1 = num / 10 + '0';
+    int code2 = (c1 << 8) | code;
     c2 = num % 10 + '0';
-    return ccGetItemEditCode((type << 24) | (c0 << 16) | (c1 << 8) | c2);
+    return ccGetItemEditCode(c2 | code2);
 }
 
 static inline void ChangeDungeonClut(DUNGEON* dungeon, ccClump* clump)
@@ -397,7 +306,7 @@ static inline void ChangeDungeonClut(DUNGEON* dungeon, ccClump* clump)
     int i;
 
     if ((dungeon->type == 8 || dungeon->type == 9) && worldman->GetBG()) {
-        for (i = 0; i < 64; i++) {
+        for (i = 0; i < std::ssize(dungeon->clut0); i++) {
             if (!dungeon->clut0[i]) {
                 break;
             }
@@ -412,7 +321,7 @@ static inline void ChangeDungeonClut(DUNGEON* dungeon, ccAnm* anm)
     int i;
 
     if ((dungeon->type == 8 || dungeon->type == 9) && worldman->GetBG()) {
-        for (i = 0; i < 64; i++) {
+        for (i = 0; i < std::ssize(dungeon->clut0); i++) {
             if (!dungeon->clut0[i]) {
                 break;
             }
@@ -447,43 +356,43 @@ inline void SetUVOf(ccAnm* a, float u, float v, int n)
     a->SetUV(iu, iv, 0, n);
 }
 
-char* sroom_obj_infoA0[5] = { "ANM_sd1s0n00", "ANM_sd1s0n01", "ANM_sd1s0n30", "ANM_sd1s0n40", "ANM_sd1s0n60" };
-char* sroom_obj_infoA1[5] = { "ANM_sd1s1n00", "ANM_sd1s1n30", "ANM_sd1s1n50", "ANM_sd1s1n60", "ANM_sd1s1n80" };
-char* sroom_obj_infoA2[5] = { "ANM_sd1s2n00", "ANM_sd1s2n01", "ANM_sd1s2n30", "ANM_sd1s2n60", "ANM_sd1s2n80" };
-char* sroom_obj_infoA3[4] = { "ANM_sd1s3n00", "ANM_sd1s3n30", "ANM_sd1s3n40", "ANM_sd1s3n80" };
-char* sroom_obj_infoA4[4] = { "ANM_sd1s4n00", "ANM_sd1s4n01", "ANM_sd1s4n40", "ANM_sd1s4n80" };
-char* sroom_obj_infoA5[1] = { "ANM_sd1s5n00" };
-char* sroom_obj_infoA6[1] = { "ANM_sd1s6n00" };
-char* mroom_obj_infoA0[6] = { "ANM_sd1m0n00", "ANM_sd1m0n01", "ANM_sd1m0n30", "ANM_sd1m0n40", "ANM_sd1m0n50", "ANM_sd1m0n60" };
-char* mroom_obj_infoA1[8] = { "ANM_sd1m1n00", "ANM_sd1m1n01", "ANM_sd1m1n30", "ANM_sd1m1n31", "ANM_sd1m1n40", "ANM_sd1m1n50", "ANM_sd1m1n60", "ANM_sd1m1n99" };
-char* mroom_obj_infoA2[8] = { "ANM_sd1m2n00", "ANM_sd1m2n01", "ANM_sd1m2n30", "ANM_sd1m2n31", "ANM_sd1m2n40", "ANM_sd1m2n50", "ANM_sd1m2n60", "ANM_sd1m2n99" };
-char* mroom_obj_infoA3[7] = { "ANM_sd1m3n00", "ANM_sd1m3n01", "ANM_sd1m3n30", "ANM_sd1m3n40", "ANM_sd1m3n50", "ANM_sd1m3n60", "ANM_sd1m3n99" };
-char* mroom_obj_infoA4[7] = { "ANM_sd1m4n00", "ANM_sd1m4n01", "ANM_sd1m4n30", "ANM_sd1m4n40", "ANM_sd1m4n50", "ANM_sd1m4n60", "ANM_sd1m4n99" };
-char* mroom_obj_infoA5[1] = { "ANM_sd1m5n00" };
-char* mroom_obj_infoA6[1] = { "ANM_sd1m6n00" };
-char* lroom_obj_infoA0[7] = { "ANM_sd1l0n00", "ANM_sd1l0n20", "ANM_sd1l0n30", "ANM_sd1l0n31", "ANM_sd1l0n40", "ANM_sd1l0n50", "ANM_sd1l0n60" };
-char* lroom_obj_infoA1[7] = { "ANM_sd1l1n00", "ANM_sd1l1n01", "ANM_sd1l1n30", "ANM_sd1l1n31", "ANM_sd1l1n40", "ANM_sd1l1n50", "ANM_sd1l1n60" };
-char* lroom_obj_infoA2[7] = { "ANM_sd1l2n00", "ANM_sd1l2n01", "ANM_sd1l2n30", "ANM_sd1l2n31", "ANM_sd1l2n40", "ANM_sd1l2n50", "ANM_sd1l2n60" };
-char* lroom_obj_infoA3[6] = { "ANM_sd1l3n00", "ANM_sd1l3n01", "ANM_sd1l3n30", "ANM_sd1l3n40", "ANM_sd1l3n50", "ANM_sd1l3n60" };
-char* lroom_obj_infoA4[6] = { "ANM_sd1l4n00", "ANM_sd1l4n01", "ANM_sd1l4n30", "ANM_sd1l4n40", "ANM_sd1l4n50", "ANM_sd1l4n60" };
-char* lroom_obj_infoA0_2[7] = { "ANM_sd1l0n00", "ANM_sd1l0n20", "ANM_sd1l0n30", "ANM_sd1l0n31", "ANM_sd1l0n40", "ANM_sd1l0n50", "ANM_sd1l0n60" };
-char* lroom_obj_infoA1_2[10] = {
+const char* sroom_obj_infoA0[5] = { "ANM_sd1s0n00", "ANM_sd1s0n01", "ANM_sd1s0n30", "ANM_sd1s0n40", "ANM_sd1s0n60" };
+const char* sroom_obj_infoA1[5] = { "ANM_sd1s1n00", "ANM_sd1s1n30", "ANM_sd1s1n50", "ANM_sd1s1n60", "ANM_sd1s1n80" };
+const char* sroom_obj_infoA2[5] = { "ANM_sd1s2n00", "ANM_sd1s2n01", "ANM_sd1s2n30", "ANM_sd1s2n60", "ANM_sd1s2n80" };
+const char* sroom_obj_infoA3[4] = { "ANM_sd1s3n00", "ANM_sd1s3n30", "ANM_sd1s3n40", "ANM_sd1s3n80" };
+const char* sroom_obj_infoA4[4] = { "ANM_sd1s4n00", "ANM_sd1s4n01", "ANM_sd1s4n40", "ANM_sd1s4n80" };
+const char* sroom_obj_infoA5[1] = { "ANM_sd1s5n00" };
+const char* sroom_obj_infoA6[1] = { "ANM_sd1s6n00" };
+const char* mroom_obj_infoA0[6] = { "ANM_sd1m0n00", "ANM_sd1m0n01", "ANM_sd1m0n30", "ANM_sd1m0n40", "ANM_sd1m0n50", "ANM_sd1m0n60" };
+const char* mroom_obj_infoA1[8] = { "ANM_sd1m1n00", "ANM_sd1m1n01", "ANM_sd1m1n30", "ANM_sd1m1n31", "ANM_sd1m1n40", "ANM_sd1m1n50", "ANM_sd1m1n60", "ANM_sd1m1n99" };
+const char* mroom_obj_infoA2[8] = { "ANM_sd1m2n00", "ANM_sd1m2n01", "ANM_sd1m2n30", "ANM_sd1m2n31", "ANM_sd1m2n40", "ANM_sd1m2n50", "ANM_sd1m2n60", "ANM_sd1m2n99" };
+const char* mroom_obj_infoA3[7] = { "ANM_sd1m3n00", "ANM_sd1m3n01", "ANM_sd1m3n30", "ANM_sd1m3n40", "ANM_sd1m3n50", "ANM_sd1m3n60", "ANM_sd1m3n99" };
+const char* mroom_obj_infoA4[7] = { "ANM_sd1m4n00", "ANM_sd1m4n01", "ANM_sd1m4n30", "ANM_sd1m4n40", "ANM_sd1m4n50", "ANM_sd1m4n60", "ANM_sd1m4n99" };
+const char* mroom_obj_infoA5[1] = { "ANM_sd1m5n00" };
+const char* mroom_obj_infoA6[1] = { "ANM_sd1m6n00" };
+const char* lroom_obj_infoA0[7] = { "ANM_sd1l0n00", "ANM_sd1l0n20", "ANM_sd1l0n30", "ANM_sd1l0n31", "ANM_sd1l0n40", "ANM_sd1l0n50", "ANM_sd1l0n60" };
+const char* lroom_obj_infoA1[7] = { "ANM_sd1l1n00", "ANM_sd1l1n01", "ANM_sd1l1n30", "ANM_sd1l1n31", "ANM_sd1l1n40", "ANM_sd1l1n50", "ANM_sd1l1n60" };
+const char* lroom_obj_infoA2[7] = { "ANM_sd1l2n00", "ANM_sd1l2n01", "ANM_sd1l2n30", "ANM_sd1l2n31", "ANM_sd1l2n40", "ANM_sd1l2n50", "ANM_sd1l2n60" };
+const char* lroom_obj_infoA3[6] = { "ANM_sd1l3n00", "ANM_sd1l3n01", "ANM_sd1l3n30", "ANM_sd1l3n40", "ANM_sd1l3n50", "ANM_sd1l3n60" };
+const char* lroom_obj_infoA4[6] = { "ANM_sd1l4n00", "ANM_sd1l4n01", "ANM_sd1l4n30", "ANM_sd1l4n40", "ANM_sd1l4n50", "ANM_sd1l4n60" };
+const char* lroom_obj_infoA0_2[7] = { "ANM_sd1l0n00", "ANM_sd1l0n20", "ANM_sd1l0n30", "ANM_sd1l0n31", "ANM_sd1l0n40", "ANM_sd1l0n50", "ANM_sd1l0n60" };
+const char* lroom_obj_infoA1_2[10] = {
     "ANM_sd1l1n00", "ANM_sd1l1n01", "ANM_sd1l1n30", "ANM_sd1l1n31", "ANM_sd1l1n40", "ANM_sd1l1n50", "ANM_sd1l1n60", "ANM_sd1l1n01", "ANM_sd1l1n30", "ANM_sd1l1n31",
 };
-char* lroom_obj_infoA2_2[11] = {
+const char* lroom_obj_infoA2_2[11] = {
     "ANM_sd1l2n00", "ANM_sd1l2n01", "ANM_sd1l2n30", "ANM_sd1l2n31", "ANM_sd1l2n40", "ANM_sd1l2n50",
     "ANM_sd1l2n60", "ANM_sd1l2n30", "ANM_sd1l2n31", "ANM_sd1l2n30", "ANM_sd1l2n31",
 };
-char* lroom_obj_infoA3_2[11] = {
+const char* lroom_obj_infoA3_2[11] = {
     "ANM_sd1l3n00", "ANM_sd1l3n01", "ANM_sd1l3n30", "ANM_sd1l3n40", "ANM_sd1l3n50", "ANM_sd1l3n60",
     "ANM_sd1l3n00", "ANM_sd1l3n30", "ANM_sd1l3n40", "ANM_sd1l3n50", "ANM_sd1l3n60",
 };
-char* lroom_obj_infoA4_2[10] = {
+const char* lroom_obj_infoA4_2[10] = {
     "ANM_sd1l4n00", "ANM_sd1l4n01", "ANM_sd1l4n30", "ANM_sd1l4n40", "ANM_sd1l4n50", "ANM_sd1l4n60", "ANM_sd1l4n00", "ANM_sd1l4n40", "ANM_sd1l4n50", "ANM_sd1l4n60",
 };
 
-char* lroom_obj_infoA5[1] = { "ANM_sd1l5n00" };
-char* lroom_obj_infoA6[1] = { "ANM_sd1l6n00" };
+const char* lroom_obj_infoA5[1] = { "ANM_sd1l5n00" };
+const char* lroom_obj_infoA6[1] = { "ANM_sd1l6n00" };
 
 ROOM_INFO sroom_infoA[23] = {
     { sroom_obj_infoA0, 5, 1, 3.1415927f }, { sroom_obj_infoA0, 5, 2, 0.0f },         { sroom_obj_infoA0, 5, 8, -1.5707964f }, { sroom_obj_infoA0, 5, 4, 1.5707964f },
@@ -519,47 +428,47 @@ ROOM_INFO lroom_infoA_2[23] = {
     { lroom_obj_infoA5, 1, 20, 1.5707964f },    { lroom_obj_infoA6, 1, 33, 3.1415927f },     { lroom_obj_infoA6, 1, 34, 0.0f },
     { lroom_obj_infoA6, 1, 40, -1.5707964f },   { lroom_obj_infoA6, 1, 36, 1.5707964f },
 };
-char* sroom_obj_infoB0[5] = { "ANM_sd2s0n00", "ANM_sd2s0n01", "ANM_sd2s0n30", "ANM_sd2s0n31", "ANM_sd2s0n40" };
-char* sroom_obj_infoB1[5] = { "ANM_sd2s1n00", "ANM_sd2s1n30", "ANM_sd2s1n40", "ANM_sd2s1n50", "ANM_sd2s1n80" };
-char* sroom_obj_infoB2[5] = { "ANM_sd2s2n00", "ANM_sd2s2n01", "ANM_sd2s2n30", "ANM_sd2s2n40", "ANM_sd2s2n80" };
-char* sroom_obj_infoB3[4] = { "ANM_sd2s3n00", "ANM_sd2s3n30", "ANM_sd2s3n40", "ANM_sd2s3n80" };
-char* sroom_obj_infoB4[4] = { "ANM_sd2s4n00", "ANM_sd2s4n01", "ANM_sd2s4n40", "ANM_sd2s4n80" };
-char* sroom_obj_infoB5[1] = { "ANM_sd2s5n00" };
-char* sroom_obj_infoB6[1] = { "ANM_sd2s6n00" };
-char* mroom_obj_infoB0[6] = { "ANM_sd2m0n00", "ANM_sd2m0n01", "ANM_sd2m0n30", "ANM_sd2m0n31", "ANM_sd2m0n40", "ANM_sd2m0n50" };
-char* mroom_obj_infoB1[8] = { "ANM_sd2m1n00", "ANM_sd2m1n01", "ANM_sd2m1n30", "ANM_sd2m1n31", "ANM_sd2m1n32", "ANM_sd2m1n40", "ANM_sd2m1n50", "ANM_sd2m1n99" };
-char* mroom_obj_infoB2[8] = { "ANM_sd2m2n00", "ANM_sd2m2n01", "ANM_sd2m2n02", "ANM_sd2m2n30", "ANM_sd2m2n31", "ANM_sd2m2n40", "ANM_sd2m2n50", "ANM_sd2m2n99" };
-char* mroom_obj_infoB3[7] = { "ANM_sd2m3n00", "ANM_sd2m3n01", "ANM_sd2m3n30", "ANM_sd2m3n31", "ANM_sd2m3n40", "ANM_sd2m3n50", "ANM_sd2m3n99" };
-char* mroom_obj_infoB4[7] = { "ANM_sd2m4n00", "ANM_sd2m4n01", "ANM_sd2m4n30", "ANM_sd2m4n31", "ANM_sd2m4n40", "ANM_sd2m4n50", "ANM_sd2m4n99" };
-char* mroom_obj_infoB5[1] = { "ANM_sd2m5n00" };
-char* mroom_obj_infoB6[1] = { "ANM_sd2m6n00" };
-char* lroom_obj_infoB0[7] = { "ANM_sd2l0n00", "ANM_sd2l0n01", "ANM_sd2l0n20", "ANM_sd2l0n30", "ANM_sd2l0n31", "ANM_sd2l0n40", "ANM_sd2l0n50" };
-char* lroom_obj_infoB1[7] = { "ANM_sd2l1n00", "ANM_sd2l1n01", "ANM_sd2l1n02", "ANM_sd2l1n30", "ANM_sd2l1n31", "ANM_sd2l1n40", "ANM_sd2l1n50" };
-char* lroom_obj_infoB2[7] = { "ANM_sd2l2n00", "ANM_sd2l2n01", "ANM_sd2l2n02", "ANM_sd2l2n30", "ANM_sd2l2n31", "ANM_sd2l2n40", "ANM_sd2l2n50" };
-char* lroom_obj_infoB3[6] = { "ANM_sd2l3n00", "ANM_sd2l3n01", "ANM_sd2l3n02", "ANM_sd2l3n30", "ANM_sd2l3n40", "ANM_sd2l3n50" };
-char* lroom_obj_infoB4[6] = { "ANM_sd2l4n00", "ANM_sd2l4n01", "ANM_sd2l4n02", "ANM_sd2l4n30", "ANM_sd2l4n40", "ANM_sd2l4n50" };
+const char* sroom_obj_infoB0[5] = { "ANM_sd2s0n00", "ANM_sd2s0n01", "ANM_sd2s0n30", "ANM_sd2s0n31", "ANM_sd2s0n40" };
+const char* sroom_obj_infoB1[5] = { "ANM_sd2s1n00", "ANM_sd2s1n30", "ANM_sd2s1n40", "ANM_sd2s1n50", "ANM_sd2s1n80" };
+const char* sroom_obj_infoB2[5] = { "ANM_sd2s2n00", "ANM_sd2s2n01", "ANM_sd2s2n30", "ANM_sd2s2n40", "ANM_sd2s2n80" };
+const char* sroom_obj_infoB3[4] = { "ANM_sd2s3n00", "ANM_sd2s3n30", "ANM_sd2s3n40", "ANM_sd2s3n80" };
+const char* sroom_obj_infoB4[4] = { "ANM_sd2s4n00", "ANM_sd2s4n01", "ANM_sd2s4n40", "ANM_sd2s4n80" };
+const char* sroom_obj_infoB5[1] = { "ANM_sd2s5n00" };
+const char* sroom_obj_infoB6[1] = { "ANM_sd2s6n00" };
+const char* mroom_obj_infoB0[6] = { "ANM_sd2m0n00", "ANM_sd2m0n01", "ANM_sd2m0n30", "ANM_sd2m0n31", "ANM_sd2m0n40", "ANM_sd2m0n50" };
+const char* mroom_obj_infoB1[8] = { "ANM_sd2m1n00", "ANM_sd2m1n01", "ANM_sd2m1n30", "ANM_sd2m1n31", "ANM_sd2m1n32", "ANM_sd2m1n40", "ANM_sd2m1n50", "ANM_sd2m1n99" };
+const char* mroom_obj_infoB2[8] = { "ANM_sd2m2n00", "ANM_sd2m2n01", "ANM_sd2m2n02", "ANM_sd2m2n30", "ANM_sd2m2n31", "ANM_sd2m2n40", "ANM_sd2m2n50", "ANM_sd2m2n99" };
+const char* mroom_obj_infoB3[7] = { "ANM_sd2m3n00", "ANM_sd2m3n01", "ANM_sd2m3n30", "ANM_sd2m3n31", "ANM_sd2m3n40", "ANM_sd2m3n50", "ANM_sd2m3n99" };
+const char* mroom_obj_infoB4[7] = { "ANM_sd2m4n00", "ANM_sd2m4n01", "ANM_sd2m4n30", "ANM_sd2m4n31", "ANM_sd2m4n40", "ANM_sd2m4n50", "ANM_sd2m4n99" };
+const char* mroom_obj_infoB5[1] = { "ANM_sd2m5n00" };
+const char* mroom_obj_infoB6[1] = { "ANM_sd2m6n00" };
+const char* lroom_obj_infoB0[7] = { "ANM_sd2l0n00", "ANM_sd2l0n01", "ANM_sd2l0n20", "ANM_sd2l0n30", "ANM_sd2l0n31", "ANM_sd2l0n40", "ANM_sd2l0n50" };
+const char* lroom_obj_infoB1[7] = { "ANM_sd2l1n00", "ANM_sd2l1n01", "ANM_sd2l1n02", "ANM_sd2l1n30", "ANM_sd2l1n31", "ANM_sd2l1n40", "ANM_sd2l1n50" };
+const char* lroom_obj_infoB2[7] = { "ANM_sd2l2n00", "ANM_sd2l2n01", "ANM_sd2l2n02", "ANM_sd2l2n30", "ANM_sd2l2n31", "ANM_sd2l2n40", "ANM_sd2l2n50" };
+const char* lroom_obj_infoB3[6] = { "ANM_sd2l3n00", "ANM_sd2l3n01", "ANM_sd2l3n02", "ANM_sd2l3n30", "ANM_sd2l3n40", "ANM_sd2l3n50" };
+const char* lroom_obj_infoB4[6] = { "ANM_sd2l4n00", "ANM_sd2l4n01", "ANM_sd2l4n02", "ANM_sd2l4n30", "ANM_sd2l4n40", "ANM_sd2l4n50" };
 
-char* lroom_obj_infoB0_2[12] = {
+const char* lroom_obj_infoB0_2[12] = {
     "ANM_sd2l0n00", "ANM_sd2l0n01", "ANM_sd2l0n20", "ANM_sd2l0n30", "ANM_sd2l0n31", "ANM_sd2l0n40",
     "ANM_sd2l0n50", "ANM_sd2l0n20", "ANM_sd2l0n30", "ANM_sd2l0n31", "ANM_sd2l0n40", "ANM_sd2l0n50",
 };
-char* lroom_obj_infoB1_2[10] = {
+const char* lroom_obj_infoB1_2[10] = {
     "ANM_sd2l1n00", "ANM_sd2l1n01", "ANM_sd2l1n02", "ANM_sd2l1n30", "ANM_sd2l1n31", "ANM_sd2l1n40", "ANM_sd2l1n50", "ANM_sd2l1n01", "ANM_sd2l1n30", "ANM_sd2l1n31",
 };
-char* lroom_obj_infoB2_2[16] = {
+const char* lroom_obj_infoB2_2[16] = {
     "ANM_sd2l2n00", "ANM_sd2l2n01", "ANM_sd2l2n02", "ANM_sd2l2n30", "ANM_sd2l2n31", "ANM_sd2l2n40", "ANM_sd2l2n50", "ANM_sd2l2n00",
     "ANM_sd2l2n02", "ANM_sd2l2n30", "ANM_sd2l2n31", "ANM_sd2l2n40", "ANM_sd2l2n50", "ANM_sd2l2n02", "ANM_sd2l2n30", "ANM_sd2l2n31",
 };
-char* lroom_obj_infoB3_2[11] = {
+const char* lroom_obj_infoB3_2[11] = {
     "ANM_sd2l3n00", "ANM_sd2l3n01", "ANM_sd2l3n02", "ANM_sd2l3n30", "ANM_sd2l3n40", "ANM_sd2l3n50",
     "ANM_sd2l3n00", "ANM_sd2l3n02", "ANM_sd2l3n30", "ANM_sd2l3n40", "ANM_sd2l3n50",
 };
-char* lroom_obj_infoB4_2[10] = {
+const char* lroom_obj_infoB4_2[10] = {
     "ANM_sd2l4n00", "ANM_sd2l4n01", "ANM_sd2l4n02", "ANM_sd2l4n30", "ANM_sd2l4n40", "ANM_sd2l4n50", "ANM_sd2l4n00", "ANM_sd2l4n02", "ANM_sd2l4n40", "ANM_sd2l4n50",
 };
 
-char* lroom_obj_infoB5[1] = { "ANM_sd2l5n00" };
-char* lroom_obj_infoB6[1] = { "ANM_sd2l6n00" };
+const char* lroom_obj_infoB5[1] = { "ANM_sd2l5n00" };
+const char* lroom_obj_infoB6[1] = { "ANM_sd2l6n00" };
 
 ROOM_INFO sroom_infoB[23] = {
     { sroom_obj_infoB0, 5, 1, 3.1415927f }, { sroom_obj_infoB0, 5, 2, 0.0f },         { sroom_obj_infoB0, 5, 8, -1.5707964f }, { sroom_obj_infoB0, 5, 4, 1.5707964f },
@@ -595,47 +504,47 @@ ROOM_INFO lroom_infoB_2[23] = {
     { lroom_obj_infoB5, 1, 20, 1.5707964f },    { lroom_obj_infoB6, 1, 33, 3.1415927f },     { lroom_obj_infoB6, 1, 34, 0.0f },
     { lroom_obj_infoB6, 1, 40, -1.5707964f },   { lroom_obj_infoB6, 1, 36, 1.5707964f },
 };
-char* sroom_obj_infoC0[5] = { "ANM_sd3s0n00", "ANM_sd3s0n01", "ANM_sd3s0n30", "ANM_sd3s0n40", "ANM_sd3s0n80" };
-char* sroom_obj_infoC1[5] = { "ANM_sd3s1n00", "ANM_sd3s1n01", "ANM_sd3s1n30", "ANM_sd3s1n40", "ANM_sd3s1n80" };
-char* sroom_obj_infoC2[5] = { "ANM_sd3s2n00", "ANM_sd3s2n01", "ANM_sd3s2n30", "ANM_sd3s2n40", "ANM_sd3s2n80" };
-char* sroom_obj_infoC3[4] = { "ANM_sd3s3n00", "ANM_sd3s3n30", "ANM_sd3s3n40", "ANM_sd3s3n80" };
-char* sroom_obj_infoC4[4] = { "ANM_sd3s4n00", "ANM_sd3s4n01", "ANM_sd3s4n40", "ANM_sd3s4n80" };
-char* sroom_obj_infoC5[1] = { "ANM_sd3s5n00" };
-char* sroom_obj_infoC6[1] = { "ANM_sd3s6n00" };
-char* mroom_obj_infoC0[7] = { "ANM_sd3m0n00", "ANM_sd3m0n01", "ANM_sd3m0n30", "ANM_sd3m0n40", "ANM_sd3m0n50", "ANM_sd3m0n60", "ANM_sd3m0n99" };
-char* mroom_obj_infoC1[8] = { "ANM_sd3m1n00", "ANM_sd3m1n01", "ANM_sd3m1n30", "ANM_sd3m1n40", "ANM_sd3m1n41", "ANM_sd3m1n50", "ANM_sd3m1n60", "ANM_sd3m1n99" };
-char* mroom_obj_infoC2[8] = { "ANM_sd3m2n00", "ANM_sd3m2n01", "ANM_sd3m2n02", "ANM_sd3m2n30", "ANM_sd3m2n40", "ANM_sd3m2n50", "ANM_sd3m2n60", "ANM_sd3m2n99" };
-char* mroom_obj_infoC3[7] = { "ANM_sd3m3n00", "ANM_sd3m3n01", "ANM_sd3m3n30", "ANM_sd3m3n40", "ANM_sd3m3n50", "ANM_sd3m3n60", "ANM_sd3m3n99" };
-char* mroom_obj_infoC4[7] = { "ANM_sd3m4n00", "ANM_sd3m4n01", "ANM_sd3m4n30", "ANM_sd3m4n31", "ANM_sd3m4n50", "ANM_sd3m4n60", "ANM_sd3m4n99" };
-char* mroom_obj_infoC5[1] = { "ANM_sd3m5n00" };
-char* mroom_obj_infoC6[1] = { "ANM_sd3m6n00" };
-char* lroom_obj_infoC0[7] = { "ANM_sd3l0n00", "ANM_sd3l0n01", "ANM_sd3l0n30", "ANM_sd3l0n40", "ANM_sd3l0n41", "ANM_sd3l0n50", "ANM_sd3l0n60" };
-char* lroom_obj_infoC1[7] = { "ANM_sd3l1n00", "ANM_sd3l1n01", "ANM_sd3l1n30", "ANM_sd3l1n31", "ANM_sd3l1n40", "ANM_sd3l1n50", "ANM_sd3l1n60" };
-char* lroom_obj_infoC2[7] = { "ANM_sd3l2n00", "ANM_sd3l2n01", "ANM_sd3l2n30", "ANM_sd3l2n40", "ANM_sd3l2n41", "ANM_sd3l2n50", "ANM_sd3l2n60" };
-char* lroom_obj_infoC3[6] = { "ANM_sd3l3n00", "ANM_sd3l3n01", "ANM_sd3l3n30", "ANM_sd3l3n40", "ANM_sd3l3n50", "ANM_sd3l3n60" };
-char* lroom_obj_infoC4[6] = { "ANM_sd3l4n00", "ANM_sd3l4n01", "ANM_sd3l4n30", "ANM_sd3l4n40", "ANM_sd3l4n50", "ANM_sd3l4n60" };
+const char* sroom_obj_infoC0[5] = { "ANM_sd3s0n00", "ANM_sd3s0n01", "ANM_sd3s0n30", "ANM_sd3s0n40", "ANM_sd3s0n80" };
+const char* sroom_obj_infoC1[5] = { "ANM_sd3s1n00", "ANM_sd3s1n01", "ANM_sd3s1n30", "ANM_sd3s1n40", "ANM_sd3s1n80" };
+const char* sroom_obj_infoC2[5] = { "ANM_sd3s2n00", "ANM_sd3s2n01", "ANM_sd3s2n30", "ANM_sd3s2n40", "ANM_sd3s2n80" };
+const char* sroom_obj_infoC3[4] = { "ANM_sd3s3n00", "ANM_sd3s3n30", "ANM_sd3s3n40", "ANM_sd3s3n80" };
+const char* sroom_obj_infoC4[4] = { "ANM_sd3s4n00", "ANM_sd3s4n01", "ANM_sd3s4n40", "ANM_sd3s4n80" };
+const char* sroom_obj_infoC5[1] = { "ANM_sd3s5n00" };
+const char* sroom_obj_infoC6[1] = { "ANM_sd3s6n00" };
+const char* mroom_obj_infoC0[7] = { "ANM_sd3m0n00", "ANM_sd3m0n01", "ANM_sd3m0n30", "ANM_sd3m0n40", "ANM_sd3m0n50", "ANM_sd3m0n60", "ANM_sd3m0n99" };
+const char* mroom_obj_infoC1[8] = { "ANM_sd3m1n00", "ANM_sd3m1n01", "ANM_sd3m1n30", "ANM_sd3m1n40", "ANM_sd3m1n41", "ANM_sd3m1n50", "ANM_sd3m1n60", "ANM_sd3m1n99" };
+const char* mroom_obj_infoC2[8] = { "ANM_sd3m2n00", "ANM_sd3m2n01", "ANM_sd3m2n02", "ANM_sd3m2n30", "ANM_sd3m2n40", "ANM_sd3m2n50", "ANM_sd3m2n60", "ANM_sd3m2n99" };
+const char* mroom_obj_infoC3[7] = { "ANM_sd3m3n00", "ANM_sd3m3n01", "ANM_sd3m3n30", "ANM_sd3m3n40", "ANM_sd3m3n50", "ANM_sd3m3n60", "ANM_sd3m3n99" };
+const char* mroom_obj_infoC4[7] = { "ANM_sd3m4n00", "ANM_sd3m4n01", "ANM_sd3m4n30", "ANM_sd3m4n31", "ANM_sd3m4n50", "ANM_sd3m4n60", "ANM_sd3m4n99" };
+const char* mroom_obj_infoC5[1] = { "ANM_sd3m5n00" };
+const char* mroom_obj_infoC6[1] = { "ANM_sd3m6n00" };
+const char* lroom_obj_infoC0[7] = { "ANM_sd3l0n00", "ANM_sd3l0n01", "ANM_sd3l0n30", "ANM_sd3l0n40", "ANM_sd3l0n41", "ANM_sd3l0n50", "ANM_sd3l0n60" };
+const char* lroom_obj_infoC1[7] = { "ANM_sd3l1n00", "ANM_sd3l1n01", "ANM_sd3l1n30", "ANM_sd3l1n31", "ANM_sd3l1n40", "ANM_sd3l1n50", "ANM_sd3l1n60" };
+const char* lroom_obj_infoC2[7] = { "ANM_sd3l2n00", "ANM_sd3l2n01", "ANM_sd3l2n30", "ANM_sd3l2n40", "ANM_sd3l2n41", "ANM_sd3l2n50", "ANM_sd3l2n60" };
+const char* lroom_obj_infoC3[6] = { "ANM_sd3l3n00", "ANM_sd3l3n01", "ANM_sd3l3n30", "ANM_sd3l3n40", "ANM_sd3l3n50", "ANM_sd3l3n60" };
+const char* lroom_obj_infoC4[6] = { "ANM_sd3l4n00", "ANM_sd3l4n01", "ANM_sd3l4n30", "ANM_sd3l4n40", "ANM_sd3l4n50", "ANM_sd3l4n60" };
 
-char* lroom_obj_infoC0_2[12] = {
+const char* lroom_obj_infoC0_2[12] = {
     "ANM_sd3l0n00", "ANM_sd3l0n01", "ANM_sd3l0n30", "ANM_sd3l0n40", "ANM_sd3l0n41", "ANM_sd3l0n50",
     "ANM_sd3l0n60", "ANM_sd3l0n01", "ANM_sd3l0n30", "ANM_sd3l0n40", "ANM_sd3l0n41", "ANM_sd3l0n50",
 };
-char* lroom_obj_infoC1_2[10] = {
+const char* lroom_obj_infoC1_2[10] = {
     "ANM_sd3l1n00", "ANM_sd3l1n01", "ANM_sd3l1n30", "ANM_sd3l1n31", "ANM_sd3l1n40", "ANM_sd3l1n50", "ANM_sd3l1n60", "ANM_sd3l1n01", "ANM_sd3l1n30", "ANM_sd3l1n31",
 };
-char* lroom_obj_infoC2_2[13] = {
+const char* lroom_obj_infoC2_2[13] = {
     "ANM_sd3l2n00", "ANM_sd3l2n01", "ANM_sd3l2n30", "ANM_sd3l2n40", "ANM_sd3l2n41", "ANM_sd3l2n50", "ANM_sd3l2n60",
     "ANM_sd3l2n00", "ANM_sd3l2n30", "ANM_sd3l2n40", "ANM_sd3l2n41", "ANM_sd3l2n50", "ANM_sd3l2n60",
 };
-char* lroom_obj_infoC3_2[11] = {
+const char* lroom_obj_infoC3_2[11] = {
     "ANM_sd3l3n00", "ANM_sd3l3n01", "ANM_sd3l3n30", "ANM_sd3l3n40", "ANM_sd3l3n50", "ANM_sd3l3n60",
     "ANM_sd3l3n00", "ANM_sd3l3n30", "ANM_sd3l3n40", "ANM_sd3l3n50", "ANM_sd3l3n60",
 };
-char* lroom_obj_infoC4_2[10] = {
+const char* lroom_obj_infoC4_2[10] = {
     "ANM_sd3l4n00", "ANM_sd3l4n01", "ANM_sd3l4n30", "ANM_sd3l4n40", "ANM_sd3l4n50", "ANM_sd3l4n60", "ANM_sd3l4n00", "ANM_sd3l4n40", "ANM_sd3l4n50", "ANM_sd3l4n60",
 };
 
-char* lroom_obj_infoC5[1] = { "ANM_sd3l5n00" };
-char* lroom_obj_infoC6[1] = { "ANM_sd3l6n00" };
+const char* lroom_obj_infoC5[1] = { "ANM_sd3l5n00" };
+const char* lroom_obj_infoC6[1] = { "ANM_sd3l6n00" };
 
 ROOM_INFO sroom_infoC[23] = {
     { sroom_obj_infoC0, 5, 1, 3.1415927f }, { sroom_obj_infoC0, 5, 2, 0.0f },         { sroom_obj_infoC0, 5, 8, -1.5707964f }, { sroom_obj_infoC0, 5, 4, 1.5707964f },
@@ -671,27 +580,27 @@ ROOM_INFO lroom_infoC_2[23] = {
     { lroom_obj_infoC5, 1, 20, 1.5707964f },    { lroom_obj_infoC6, 1, 33, 3.1415927f },     { lroom_obj_infoC6, 1, 34, 0.0f },
     { lroom_obj_infoC6, 1, 40, -1.5707964f },   { lroom_obj_infoC6, 1, 36, 1.5707964f },
 };
-char* sroom_obj_infoX0[6] = { "ANM_sd4s0n00", "ANM_sd4s0n01", "ANM_sd4s0n02", "ANM_sd4s0n03", "ANM_sd4s0n04", "ANM_sd4s0n05" };
-char* sroom_obj_infoX1[2] = { "ANM_sd4s1n00", "ANM_sd4s1n01" };
-char* sroom_obj_infoX2[2] = { "ANM_sd4s2n00", "ANM_sd4s2n01" };
-char* sroom_obj_infoX3[2] = { "ANM_sd4s3n00", "ANM_sd4s3n01" };
-char* sroom_obj_infoX4[2] = { "ANM_sd4s4n00", "ANM_sd4s4n01" };
-char* sroom_obj_infoX5[1] = { "ANM_sd4s0n00" };
-char* sroom_obj_infoX6[1] = { "ANM_sd4s6n00" };
-char* mroom_obj_infoX0[4] = { "ANM_sd4m0n00", "ANM_sd4m0n01", "ANM_sd4m0n02", "ANM_sd4m0n03" };
-char* mroom_obj_infoX1[3] = { "ANM_sd4m1n00", "ANM_sd4m1n01", "ANM_sd4m1n30" };
-char* mroom_obj_infoX2[3] = { "ANM_sd4m2n00", "ANM_sd4m2n01", "ANM_sd4m2n30" };
-char* mroom_obj_infoX3[3] = { "ANM_sd4m3n00", "ANM_sd4m3n01", "ANM_sd4m3n30" };
-char* mroom_obj_infoX4[3] = { "ANM_sd4m4n00", "ANM_sd4m4n01", "ANM_sd4m4n30" };
-char* mroom_obj_infoX5[1] = { "ANM_sd4m0n00" };
-char* mroom_obj_infoX6[1] = { "ANM_sd4m6n00" };
-char* lroom_obj_infoX0[4] = { "ANM_sd4l0n00", "ANM_sd4l0n01", "ANM_sd4l0n30", "ANM_sd4l0n31" };
-char* lroom_obj_infoX1[3] = { "ANM_sd4l1n00", "ANM_sd4l1n30", "ANM_sd4l1n31" };
-char* lroom_obj_infoX2[3] = { "ANM_sd4l2n00", "ANM_sd4l2n30", "ANM_sd4l2n31" };
-char* lroom_obj_infoX3[3] = { "ANM_sd4l3n00", "ANM_sd4l3n30", "ANM_sd4l3n31" };
-char* lroom_obj_infoX4[3] = { "ANM_sd4l4n00", "ANM_sd4l4n30", "ANM_sd4l4n31" };
-char* lroom_obj_infoX5[1] = { "ANM_sd4l0n00" };
-char* lroom_obj_infoX6[1] = { "ANM_sd4l6n00" };
+const char* sroom_obj_infoX0[6] = { "ANM_sd4s0n00", "ANM_sd4s0n01", "ANM_sd4s0n02", "ANM_sd4s0n03", "ANM_sd4s0n04", "ANM_sd4s0n05" };
+const char* sroom_obj_infoX1[2] = { "ANM_sd4s1n00", "ANM_sd4s1n01" };
+const char* sroom_obj_infoX2[2] = { "ANM_sd4s2n00", "ANM_sd4s2n01" };
+const char* sroom_obj_infoX3[2] = { "ANM_sd4s3n00", "ANM_sd4s3n01" };
+const char* sroom_obj_infoX4[2] = { "ANM_sd4s4n00", "ANM_sd4s4n01" };
+const char* sroom_obj_infoX5[1] = { "ANM_sd4s0n00" };
+const char* sroom_obj_infoX6[1] = { "ANM_sd4s6n00" };
+const char* mroom_obj_infoX0[4] = { "ANM_sd4m0n00", "ANM_sd4m0n01", "ANM_sd4m0n02", "ANM_sd4m0n03" };
+const char* mroom_obj_infoX1[3] = { "ANM_sd4m1n00", "ANM_sd4m1n01", "ANM_sd4m1n30" };
+const char* mroom_obj_infoX2[3] = { "ANM_sd4m2n00", "ANM_sd4m2n01", "ANM_sd4m2n30" };
+const char* mroom_obj_infoX3[3] = { "ANM_sd4m3n00", "ANM_sd4m3n01", "ANM_sd4m3n30" };
+const char* mroom_obj_infoX4[3] = { "ANM_sd4m4n00", "ANM_sd4m4n01", "ANM_sd4m4n30" };
+const char* mroom_obj_infoX5[1] = { "ANM_sd4m0n00" };
+const char* mroom_obj_infoX6[1] = { "ANM_sd4m6n00" };
+const char* lroom_obj_infoX0[4] = { "ANM_sd4l0n00", "ANM_sd4l0n01", "ANM_sd4l0n30", "ANM_sd4l0n31" };
+const char* lroom_obj_infoX1[3] = { "ANM_sd4l1n00", "ANM_sd4l1n30", "ANM_sd4l1n31" };
+const char* lroom_obj_infoX2[3] = { "ANM_sd4l2n00", "ANM_sd4l2n30", "ANM_sd4l2n31" };
+const char* lroom_obj_infoX3[3] = { "ANM_sd4l3n00", "ANM_sd4l3n30", "ANM_sd4l3n31" };
+const char* lroom_obj_infoX4[3] = { "ANM_sd4l4n00", "ANM_sd4l4n30", "ANM_sd4l4n31" };
+const char* lroom_obj_infoX5[1] = { "ANM_sd4l0n00" };
+const char* lroom_obj_infoX6[1] = { "ANM_sd4l6n00" };
 ROOM_INFO sroom_infoX[23] = {
     { sroom_obj_infoX0, 6, 1, 3.1415927f }, { sroom_obj_infoX0, 6, 2, 0.0f },         { sroom_obj_infoX0, 6, 8, -1.5707964f }, { sroom_obj_infoX0, 6, 4, 1.5707964f },
     { sroom_obj_infoX1, 2, 3, 0.0f },       { sroom_obj_infoX1, 2, 12, 1.5707964f },  { sroom_obj_infoX2, 2, 9, -1.5707964f }, { sroom_obj_infoX2, 2, 10, 0.0f },
@@ -716,47 +625,47 @@ ROOM_INFO lroom_infoX[23] = {
     { lroom_obj_infoX5, 1, 18, 0.0f },      { lroom_obj_infoX5, 1, 24, -1.5707964f }, { lroom_obj_infoX5, 1, 20, 1.5707964f }, { lroom_obj_infoX6, 1, 33, 3.1415927f },
     { lroom_obj_infoX6, 1, 34, 0.0f },      { lroom_obj_infoX6, 1, 40, -1.5707964f }, { lroom_obj_infoX6, 1, 36, 1.5707964f },
 };
-char* sroom_obj_info40[5] = { "ANM_sd5s0n00", "ANM_sd5s0n01", "ANM_sd5s0n30", "ANM_sd5s0n40", "ANM_sd5s0n80" };
-char* sroom_obj_info41[5] = { "ANM_sd5s1n00", "ANM_sd5s1n01", "ANM_sd5s1n30", "ANM_sd5s1n40", "ANM_sd5s1n80" };
-char* sroom_obj_info42[5] = { "ANM_sd5s2n00", "ANM_sd5s2n01", "ANM_sd5s2n30", "ANM_sd5s2n40", "ANM_sd5s2n80" };
-char* sroom_obj_info43[4] = { "ANM_sd5s3n00", "ANM_sd5s3n01", "ANM_sd5s3n40", "ANM_sd5s3n80" };
-char* sroom_obj_info44[4] = { "ANM_sd5s4n00", "ANM_sd5s4n01", "ANM_sd5s4n40", "ANM_sd5s4n80" };
-char* sroom_obj_info45[1] = { "ANM_sd5s5n00" };
-char* sroom_obj_info46[1] = { "ANM_sd5s6n00" };
-char* mroom_obj_info40[7] = { "ANM_sd5m0n00", "ANM_sd5m0n01", "ANM_sd5m0n30", "ANM_sd5m0n31", "ANM_sd5m0n40", "ANM_sd5m0n70", "ANM_sd5m0n99" };
-char* mroom_obj_info41[8] = { "ANM_sd5m1n00", "ANM_sd5m1n01", "ANM_sd5m1n30", "ANM_sd5m1n31", "ANM_sd5m1n40", "ANM_sd5m1n41", "ANM_sd5m1n70", "ANM_sd5m1n99" };
-char* mroom_obj_info42[8] = { "ANM_sd5m2n00", "ANM_sd5m2n01", "ANM_sd5m2n02", "ANM_sd5m2n30", "ANM_sd5m2n31", "ANM_sd5m2n40", "ANM_sd5m2n70", "ANM_sd5m2n99" };
-char* mroom_obj_info43[7] = { "ANM_sd5m3n00", "ANM_sd5m3n01", "ANM_sd5m3n30", "ANM_sd5m3n31", "ANM_sd5m3n40", "ANM_sd5m3n70", "ANM_sd5m3n99" };
-char* mroom_obj_info44[7] = { "ANM_sd5m4n00", "ANM_sd5m4n01", "ANM_sd5m4n30", "ANM_sd5m4n31", "ANM_sd5m4n40", "ANM_sd5m4n70", "ANM_sd5m4n99" };
-char* mroom_obj_info45[1] = { "ANM_sd5m5n00" };
-char* mroom_obj_info46[1] = { "ANM_sd5m6n00" };
-char* lroom_obj_info40[7] = { "ANM_sd5l0n00", "ANM_sd5l0n01", "ANM_sd5l0n30", "ANM_sd5l0n31", "ANM_sd5l0n40", "ANM_sd5l0n41", "ANM_sd5l0n70" };
-char* lroom_obj_info41[7] = { "ANM_sd5l1n00", "ANM_sd5l1n01", "ANM_sd5l1n30", "ANM_sd5l1n31", "ANM_sd5l1n40", "ANM_sd5l1n41", "ANM_sd5l1n70" };
-char* lroom_obj_info42[7] = { "ANM_sd5l2n00", "ANM_sd5l2n01", "ANM_sd5l2n30", "ANM_sd5l2n31", "ANM_sd5l2n40", "ANM_sd5l2n41", "ANM_sd5l2n70" };
-char* lroom_obj_info43[6] = { "ANM_sd5l3n00", "ANM_sd5l3n01", "ANM_sd5l3n30", "ANM_sd5l3n31", "ANM_sd5l3n40", "ANM_sd5l3n70" };
-char* lroom_obj_info44[6] = { "ANM_sd5l4n00", "ANM_sd5l4n01", "ANM_sd5l4n30", "ANM_sd5l4n31", "ANM_sd5l4n40", "ANM_sd5l4n70" };
+const char* sroom_obj_info40[5] = { "ANM_sd5s0n00", "ANM_sd5s0n01", "ANM_sd5s0n30", "ANM_sd5s0n40", "ANM_sd5s0n80" };
+const char* sroom_obj_info41[5] = { "ANM_sd5s1n00", "ANM_sd5s1n01", "ANM_sd5s1n30", "ANM_sd5s1n40", "ANM_sd5s1n80" };
+const char* sroom_obj_info42[5] = { "ANM_sd5s2n00", "ANM_sd5s2n01", "ANM_sd5s2n30", "ANM_sd5s2n40", "ANM_sd5s2n80" };
+const char* sroom_obj_info43[4] = { "ANM_sd5s3n00", "ANM_sd5s3n01", "ANM_sd5s3n40", "ANM_sd5s3n80" };
+const char* sroom_obj_info44[4] = { "ANM_sd5s4n00", "ANM_sd5s4n01", "ANM_sd5s4n40", "ANM_sd5s4n80" };
+const char* sroom_obj_info45[1] = { "ANM_sd5s5n00" };
+const char* sroom_obj_info46[1] = { "ANM_sd5s6n00" };
+const char* mroom_obj_info40[7] = { "ANM_sd5m0n00", "ANM_sd5m0n01", "ANM_sd5m0n30", "ANM_sd5m0n31", "ANM_sd5m0n40", "ANM_sd5m0n70", "ANM_sd5m0n99" };
+const char* mroom_obj_info41[8] = { "ANM_sd5m1n00", "ANM_sd5m1n01", "ANM_sd5m1n30", "ANM_sd5m1n31", "ANM_sd5m1n40", "ANM_sd5m1n41", "ANM_sd5m1n70", "ANM_sd5m1n99" };
+const char* mroom_obj_info42[8] = { "ANM_sd5m2n00", "ANM_sd5m2n01", "ANM_sd5m2n02", "ANM_sd5m2n30", "ANM_sd5m2n31", "ANM_sd5m2n40", "ANM_sd5m2n70", "ANM_sd5m2n99" };
+const char* mroom_obj_info43[7] = { "ANM_sd5m3n00", "ANM_sd5m3n01", "ANM_sd5m3n30", "ANM_sd5m3n31", "ANM_sd5m3n40", "ANM_sd5m3n70", "ANM_sd5m3n99" };
+const char* mroom_obj_info44[7] = { "ANM_sd5m4n00", "ANM_sd5m4n01", "ANM_sd5m4n30", "ANM_sd5m4n31", "ANM_sd5m4n40", "ANM_sd5m4n70", "ANM_sd5m4n99" };
+const char* mroom_obj_info45[1] = { "ANM_sd5m5n00" };
+const char* mroom_obj_info46[1] = { "ANM_sd5m6n00" };
+const char* lroom_obj_info40[7] = { "ANM_sd5l0n00", "ANM_sd5l0n01", "ANM_sd5l0n30", "ANM_sd5l0n31", "ANM_sd5l0n40", "ANM_sd5l0n41", "ANM_sd5l0n70" };
+const char* lroom_obj_info41[7] = { "ANM_sd5l1n00", "ANM_sd5l1n01", "ANM_sd5l1n30", "ANM_sd5l1n31", "ANM_sd5l1n40", "ANM_sd5l1n41", "ANM_sd5l1n70" };
+const char* lroom_obj_info42[7] = { "ANM_sd5l2n00", "ANM_sd5l2n01", "ANM_sd5l2n30", "ANM_sd5l2n31", "ANM_sd5l2n40", "ANM_sd5l2n41", "ANM_sd5l2n70" };
+const char* lroom_obj_info43[6] = { "ANM_sd5l3n00", "ANM_sd5l3n01", "ANM_sd5l3n30", "ANM_sd5l3n31", "ANM_sd5l3n40", "ANM_sd5l3n70" };
+const char* lroom_obj_info44[6] = { "ANM_sd5l4n00", "ANM_sd5l4n01", "ANM_sd5l4n30", "ANM_sd5l4n31", "ANM_sd5l4n40", "ANM_sd5l4n70" };
 
-char* lroom_obj_info40_2[12] = {
+const char* lroom_obj_info40_2[12] = {
     "ANM_sd5l0n00", "ANM_sd5l0n01", "ANM_sd5l0n30", "ANM_sd5l0n31", "ANM_sd5l0n40", "ANM_sd5l0n41",
     "ANM_sd5l0n70", "ANM_sd5l0n01", "ANM_sd5l0n30", "ANM_sd5l0n31", "ANM_sd5l0n40", "ANM_sd5l0n41",
 };
-char* lroom_obj_info41_2[10] = {
+const char* lroom_obj_info41_2[10] = {
     "ANM_sd5l1n00", "ANM_sd5l1n01", "ANM_sd5l1n30", "ANM_sd5l1n31", "ANM_sd5l1n40", "ANM_sd5l1n41", "ANM_sd5l1n70", "ANM_sd5l1n01", "ANM_sd5l1n31", "ANM_sd5l1n41",
 };
-char* lroom_obj_info42_2[13] = {
+const char* lroom_obj_info42_2[13] = {
     "ANM_sd5l2n00", "ANM_sd5l2n01", "ANM_sd5l2n30", "ANM_sd5l2n31", "ANM_sd5l2n40", "ANM_sd5l2n41", "ANM_sd5l2n70",
     "ANM_sd5l2n00", "ANM_sd5l2n30", "ANM_sd5l2n31", "ANM_sd5l2n40", "ANM_sd5l2n41", "ANM_sd5l2n70",
 };
-char* lroom_obj_info43_2[11] = {
+const char* lroom_obj_info43_2[11] = {
     "ANM_sd5l3n00", "ANM_sd5l3n01", "ANM_sd5l3n30", "ANM_sd5l3n31", "ANM_sd5l3n40", "ANM_sd5l3n70",
     "ANM_sd5l3n00", "ANM_sd5l3n30", "ANM_sd5l3n31", "ANM_sd5l3n40", "ANM_sd5l3n70",
 };
-char* lroom_obj_info44_2[10] = {
+const char* lroom_obj_info44_2[10] = {
     "ANM_sd5l4n00", "ANM_sd5l4n01", "ANM_sd5l4n30", "ANM_sd5l4n31", "ANM_sd5l4n40", "ANM_sd5l4n70", "ANM_sd5l4n00", "ANM_sd5l4n30", "ANM_sd5l4n40", "ANM_sd5l4n70",
 };
 
-char* lroom_obj_info45[1] = { "ANM_sd5l5n00" };
-char* lroom_obj_info46[1] = { "ANM_sd5l6n00" };
+const char* lroom_obj_info45[1] = { "ANM_sd5l5n00" };
+const char* lroom_obj_info46[1] = { "ANM_sd5l6n00" };
 
 ROOM_INFO sroom_info4[23] = {
     { sroom_obj_info40, 5, 1, 3.1415927f }, { sroom_obj_info40, 5, 2, 0.0f },         { sroom_obj_info40, 5, 8, -1.5707964f }, { sroom_obj_info40, 5, 4, 1.5707964f },
@@ -792,27 +701,27 @@ ROOM_INFO lroom_info4_2[23] = {
     { lroom_obj_info45, 1, 20, 1.5707964f },    { lroom_obj_info46, 1, 33, 3.1415927f },     { lroom_obj_info46, 1, 34, 0.0f },
     { lroom_obj_info46, 1, 40, -1.5707964f },   { lroom_obj_info46, 1, 36, 1.5707964f },
 };
-char* sroom_obj_infoE0[6] = { "ANM_sd1s0n00", "ANM_sd1s0n60", "ANM_sd1s0n00", "ANM_sd1s0n00", "ANM_sd1s0n00", "ANM_sd1s0n00" };
-char* sroom_obj_infoE1[6] = { "ANM_sd1s1n00", "ANM_sd1s1n50", "ANM_sd1s1n30", "ANM_sd1s1n60", "ANM_sd1s1n00", "ANM_sd1s1n00" };
-char* sroom_obj_infoE2[6] = { "ANM_sd1s2n00", "ANM_sd1s2n60", "ANM_sd1s2n30", "ANM_sd1s2n01", "ANM_sd1s2n00", "ANM_sd1s2n00" };
-char* sroom_obj_infoE3[6] = { "ANM_sd1s3n00", "ANM_sd1s3n30", "ANM_sd1s3n00", "ANM_sd1s3n00", "ANM_sd1s3n00", "ANM_sd1s3n00" };
-char* sroom_obj_infoE4[6] = { "ANM_sd1s4n00", "ANM_sd1s4n40", "ANM_sd1s4n00", "ANM_sd1s4n00", "ANM_sd1s4n00", "ANM_sd1s4n00" };
-char* sroom_obj_infoE5[6] = { "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00" };
-char* sroom_obj_infoE6[6] = { "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00" };
-char* mroom_obj_infoE0[6] = { "ANM_sd1m0n00", "ANM_sd1m0n30", "ANM_sd1m0n01", "ANM_sd1m0n00", "ANM_sd1m0n00", "ANM_sd1m0n99" };
-char* mroom_obj_infoE1[6] = { "ANM_sd1m1n00", "ANM_sd1m1n60", "ANM_sd1m1n30", "ANM_sd1m1n50", "ANM_sd1m1n00", "ANM_sd1m1n99" };
-char* mroom_obj_infoE2[6] = { "ANM_sd1m2n00", "ANM_sd1m2n60", "ANM_sd1m2n99", "ANM_sd1m2n00", "ANM_sd1m2n00", "ANM_sd1m2n99" };
-char* mroom_obj_infoE3[6] = { "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n99" };
-char* mroom_obj_infoE4[6] = { "ANM_sd1m4n00", "ANM_sd1m4n50", "ANM_sd1m4n00", "ANM_sd1m4n00", "ANM_sd1m4n00", "ANM_sd1m4n99" };
-char* mroom_obj_infoE5[6] = { "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00" };
-char* mroom_obj_infoE6[6] = { "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00" };
-char* lroom_obj_infoE0[6] = { "ANM_sd1l0n20", "ANM_sd1l0n30", "ANM_sd1l0n00", "ANM_sd1l0n00", "ANM_sd1l0n00", "ANM_sd1l0n00" };
-char* lroom_obj_infoE1[6] = { "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00" };
-char* lroom_obj_infoE2[6] = { "ANM_sd1l2n00", "ANM_sd1l2n01", "ANM_sd1l2n00", "ANM_sd1l2n00", "ANM_sd1l2n00", "ANM_sd1l2n00" };
-char* lroom_obj_infoE3[6] = { "ANM_sd1l3n00", "ANM_sd1l3n01", "ANM_sd1l3n00", "ANM_sd1l3n00", "ANM_sd1l3n00", "ANM_sd1l3n00" };
-char* lroom_obj_infoE4[6] = { "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00" };
-char* lroom_obj_infoE5[6] = { "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00" };
-char* lroom_obj_infoE6[6] = { "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00" };
+const char* sroom_obj_infoE0[6] = { "ANM_sd1s0n00", "ANM_sd1s0n60", "ANM_sd1s0n00", "ANM_sd1s0n00", "ANM_sd1s0n00", "ANM_sd1s0n00" };
+const char* sroom_obj_infoE1[6] = { "ANM_sd1s1n00", "ANM_sd1s1n50", "ANM_sd1s1n30", "ANM_sd1s1n60", "ANM_sd1s1n00", "ANM_sd1s1n00" };
+const char* sroom_obj_infoE2[6] = { "ANM_sd1s2n00", "ANM_sd1s2n60", "ANM_sd1s2n30", "ANM_sd1s2n01", "ANM_sd1s2n00", "ANM_sd1s2n00" };
+const char* sroom_obj_infoE3[6] = { "ANM_sd1s3n00", "ANM_sd1s3n30", "ANM_sd1s3n00", "ANM_sd1s3n00", "ANM_sd1s3n00", "ANM_sd1s3n00" };
+const char* sroom_obj_infoE4[6] = { "ANM_sd1s4n00", "ANM_sd1s4n40", "ANM_sd1s4n00", "ANM_sd1s4n00", "ANM_sd1s4n00", "ANM_sd1s4n00" };
+const char* sroom_obj_infoE5[6] = { "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00", "ANM_sd1s5n00" };
+const char* sroom_obj_infoE6[6] = { "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00", "ANM_sd1s6n00" };
+const char* mroom_obj_infoE0[6] = { "ANM_sd1m0n00", "ANM_sd1m0n30", "ANM_sd1m0n01", "ANM_sd1m0n00", "ANM_sd1m0n00", "ANM_sd1m0n99" };
+const char* mroom_obj_infoE1[6] = { "ANM_sd1m1n00", "ANM_sd1m1n60", "ANM_sd1m1n30", "ANM_sd1m1n50", "ANM_sd1m1n00", "ANM_sd1m1n99" };
+const char* mroom_obj_infoE2[6] = { "ANM_sd1m2n00", "ANM_sd1m2n60", "ANM_sd1m2n99", "ANM_sd1m2n00", "ANM_sd1m2n00", "ANM_sd1m2n99" };
+const char* mroom_obj_infoE3[6] = { "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n00", "ANM_sd1m3n99" };
+const char* mroom_obj_infoE4[6] = { "ANM_sd1m4n00", "ANM_sd1m4n50", "ANM_sd1m4n00", "ANM_sd1m4n00", "ANM_sd1m4n00", "ANM_sd1m4n99" };
+const char* mroom_obj_infoE5[6] = { "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00", "ANM_sd1m5n00" };
+const char* mroom_obj_infoE6[6] = { "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00", "ANM_sd1m6n00" };
+const char* lroom_obj_infoE0[6] = { "ANM_sd1l0n20", "ANM_sd1l0n30", "ANM_sd1l0n00", "ANM_sd1l0n00", "ANM_sd1l0n00", "ANM_sd1l0n00" };
+const char* lroom_obj_infoE1[6] = { "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00", "ANM_sd1l1n00" };
+const char* lroom_obj_infoE2[6] = { "ANM_sd1l2n00", "ANM_sd1l2n01", "ANM_sd1l2n00", "ANM_sd1l2n00", "ANM_sd1l2n00", "ANM_sd1l2n00" };
+const char* lroom_obj_infoE3[6] = { "ANM_sd1l3n00", "ANM_sd1l3n01", "ANM_sd1l3n00", "ANM_sd1l3n00", "ANM_sd1l3n00", "ANM_sd1l3n00" };
+const char* lroom_obj_infoE4[6] = { "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00", "ANM_sd1l4n00" };
+const char* lroom_obj_infoE5[6] = { "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00", "ANM_sd1l5n00" };
+const char* lroom_obj_infoE6[6] = { "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00", "ANM_sd1l6n00" };
 ROOM_INFO sroom_infoE0[23] = {
     { sroom_obj_infoE0, 6, 1, 3.1415927f }, { sroom_obj_infoE0, 6, 2, 0.0f },         { sroom_obj_infoE0, 6, 8, -1.5707964f }, { sroom_obj_infoE0, 6, 4, 1.5707964f },
     { sroom_obj_infoE1, 6, 3, 0.0f },       { sroom_obj_infoE1, 6, 12, 1.5707964f },  { sroom_obj_infoE2, 6, 9, -1.5707964f }, { sroom_obj_infoE2, 6, 10, 0.0f },
@@ -837,27 +746,27 @@ ROOM_INFO lroom_infoE0[23] = {
     { lroom_obj_infoE5, 6, 18, 0.0f },      { lroom_obj_infoE5, 6, 24, -1.5707964f }, { lroom_obj_infoE5, 6, 20, 1.5707964f }, { lroom_obj_infoE6, 6, 33, 3.1415927f },
     { lroom_obj_infoE6, 6, 34, 0.0f },      { lroom_obj_infoE6, 6, 40, -1.5707964f }, { lroom_obj_infoE6, 6, 36, 1.5707964f },
 };
-char* sroom_obj_infoE01[6] = { "ANM_sd2s0n00", "ANM_sd2s0n30", "ANM_sd2s0n40", "ANM_sd2s0n00", "ANM_sd2s0n00", "ANM_sd2s0n00" };
-char* sroom_obj_infoE11[6] = { "ANM_sd2s1n00", "ANM_sd2s1n30", "ANM_sd2s1n50", "ANM_sd2s1n00", "ANM_sd2s1n00", "ANM_sd2s1n00" };
-char* sroom_obj_infoE21[6] = { "ANM_sd2s2n00", "ANM_sd2s2n01", "ANM_sd2s2n30", "ANM_sd2s2n00", "ANM_sd2s2n00", "ANM_sd2s2n00" };
-char* sroom_obj_infoE31[6] = { "ANM_sd2s3n00", "ANM_sd2s3n30", "ANM_sd2s3n40", "ANM_sd2s3n00", "ANM_sd2s3n00", "ANM_sd2s3n00" };
-char* sroom_obj_infoE41[6] = { "ANM_sd2s4n00", "ANM_sd2s4n40", "ANM_sd2s4n80", "ANM_sd2s4n00", "ANM_sd2s4n00", "ANM_sd2s4n00" };
-char* sroom_obj_infoE51[3] = { "ANM_sd2s5n00", "ANM_sd2s5n00", "ANM_sd2s5n00" };
-char* sroom_obj_infoE61[3] = { "ANM_sd2s6n00", "ANM_sd2s6n00", "ANM_sd2s6n00" };
-char* mroom_obj_infoE01[6] = { "ANM_sd2m0n00", "ANM_sd2m0n01", "ANM_sd2m0n30", "ANM_sd2m0n00", "ANM_sd2m0n00", "ANM_sd2m0n99" };
-char* mroom_obj_infoE11[6] = { "ANM_sd2m1n00", "ANM_sd2m1n30", "ANM_sd2m1n31", "ANM_sd2m1n00", "ANM_sd2m1n00", "ANM_sd2m1n99" };
-char* mroom_obj_infoE21[6] = { "ANM_sd2m2n00", "ANM_sd2m2n01", "ANM_sd2m2n02", "ANM_sd2m2n30", "ANM_sd2m2n00", "ANM_sd2m2n99" };
-char* mroom_obj_infoE31[6] = { "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n99" };
-char* mroom_obj_infoE41[6] = { "ANM_sd2m4n00", "ANM_sd2m4n30", "ANM_sd2m4n50", "ANM_sd2m4n31", "ANM_sd2m4n00", "ANM_sd2m4n99" };
-char* mroom_obj_infoE51[6] = { "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00" };
-char* mroom_obj_infoE61[6] = { "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00" };
-char* lroom_obj_infoE01[6] = { "ANM_sd2l0n00", "ANM_sd2l0n20", "ANM_sd2l0n30", "ANM_sd2l0n00", "ANM_sd2l0n00", "ANM_sd2l0n00" };
-char* lroom_obj_infoE11[6] = { "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00" };
-char* lroom_obj_infoE21[6] = { "ANM_sd2l2n00", "ANM_sd2l2n01", "ANM_sd2l2n00", "ANM_sd2l2n00", "ANM_sd2l2n00", "ANM_sd2l2n00" };
-char* lroom_obj_infoE31[6] = { "ANM_sd2l3n00", "ANM_sd2l3n01", "ANM_sd2l3n00", "ANM_sd2l3n00", "ANM_sd2l3n00", "ANM_sd2l3n00" };
-char* lroom_obj_infoE41[6] = { "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00" };
-char* lroom_obj_infoE51[6] = { "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00" };
-char* lroom_obj_infoE61[6] = { "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00" };
+const char* sroom_obj_infoE01[6] = { "ANM_sd2s0n00", "ANM_sd2s0n30", "ANM_sd2s0n40", "ANM_sd2s0n00", "ANM_sd2s0n00", "ANM_sd2s0n00" };
+const char* sroom_obj_infoE11[6] = { "ANM_sd2s1n00", "ANM_sd2s1n30", "ANM_sd2s1n50", "ANM_sd2s1n00", "ANM_sd2s1n00", "ANM_sd2s1n00" };
+const char* sroom_obj_infoE21[6] = { "ANM_sd2s2n00", "ANM_sd2s2n01", "ANM_sd2s2n30", "ANM_sd2s2n00", "ANM_sd2s2n00", "ANM_sd2s2n00" };
+const char* sroom_obj_infoE31[6] = { "ANM_sd2s3n00", "ANM_sd2s3n30", "ANM_sd2s3n40", "ANM_sd2s3n00", "ANM_sd2s3n00", "ANM_sd2s3n00" };
+const char* sroom_obj_infoE41[6] = { "ANM_sd2s4n00", "ANM_sd2s4n40", "ANM_sd2s4n80", "ANM_sd2s4n00", "ANM_sd2s4n00", "ANM_sd2s4n00" };
+const char* sroom_obj_infoE51[3] = { "ANM_sd2s5n00", "ANM_sd2s5n00", "ANM_sd2s5n00" };
+const char* sroom_obj_infoE61[3] = { "ANM_sd2s6n00", "ANM_sd2s6n00", "ANM_sd2s6n00" };
+const char* mroom_obj_infoE01[6] = { "ANM_sd2m0n00", "ANM_sd2m0n01", "ANM_sd2m0n30", "ANM_sd2m0n00", "ANM_sd2m0n00", "ANM_sd2m0n99" };
+const char* mroom_obj_infoE11[6] = { "ANM_sd2m1n00", "ANM_sd2m1n30", "ANM_sd2m1n31", "ANM_sd2m1n00", "ANM_sd2m1n00", "ANM_sd2m1n99" };
+const char* mroom_obj_infoE21[6] = { "ANM_sd2m2n00", "ANM_sd2m2n01", "ANM_sd2m2n02", "ANM_sd2m2n30", "ANM_sd2m2n00", "ANM_sd2m2n99" };
+const char* mroom_obj_infoE31[6] = { "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n00", "ANM_sd2m3n99" };
+const char* mroom_obj_infoE41[6] = { "ANM_sd2m4n00", "ANM_sd2m4n30", "ANM_sd2m4n50", "ANM_sd2m4n31", "ANM_sd2m4n00", "ANM_sd2m4n99" };
+const char* mroom_obj_infoE51[6] = { "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00", "ANM_sd2m5n00" };
+const char* mroom_obj_infoE61[6] = { "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00", "ANM_sd2m6n00" };
+const char* lroom_obj_infoE01[6] = { "ANM_sd2l0n00", "ANM_sd2l0n20", "ANM_sd2l0n30", "ANM_sd2l0n00", "ANM_sd2l0n00", "ANM_sd2l0n00" };
+const char* lroom_obj_infoE11[6] = { "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00", "ANM_sd2l1n00" };
+const char* lroom_obj_infoE21[6] = { "ANM_sd2l2n00", "ANM_sd2l2n01", "ANM_sd2l2n00", "ANM_sd2l2n00", "ANM_sd2l2n00", "ANM_sd2l2n00" };
+const char* lroom_obj_infoE31[6] = { "ANM_sd2l3n00", "ANM_sd2l3n01", "ANM_sd2l3n00", "ANM_sd2l3n00", "ANM_sd2l3n00", "ANM_sd2l3n00" };
+const char* lroom_obj_infoE41[6] = { "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00", "ANM_sd2l4n00" };
+const char* lroom_obj_infoE51[6] = { "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00", "ANM_sd2l5n00" };
+const char* lroom_obj_infoE61[6] = { "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00", "ANM_sd2l6n00" };
 ROOM_INFO sroom_infoE1[23] = {
     { sroom_obj_infoE01, 6, 1, 3.1415927f },   { sroom_obj_infoE01, 6, 2, 0.0f },         { sroom_obj_infoE01, 6, 8, -1.5707964f },
     { sroom_obj_infoE01, 6, 4, 1.5707964f },   { sroom_obj_infoE11, 6, 3, 0.0f },         { sroom_obj_infoE11, 6, 12, 1.5707964f },
@@ -888,27 +797,27 @@ ROOM_INFO lroom_infoE1[23] = {
     { lroom_obj_infoE51, 6, 20, 1.5707964f },  { lroom_obj_infoE61, 6, 33, 3.1415927f },  { lroom_obj_infoE61, 6, 34, 0.0f },
     { lroom_obj_infoE61, 6, 40, -1.5707964f }, { lroom_obj_infoE61, 6, 36, 1.5707964f },
 };
-char* sroom_obj_infoE02[6] = { "ANM_sd3s0n00", "ANM_sd3s0n40", "ANM_sd3s0n00", "ANM_sd3s0n00", "ANM_sd3s0n00", "ANM_sd3s0n00" };
-char* sroom_obj_infoE12[6] = { "ANM_sd3s1n00", "ANM_sd3s1n01", "ANM_sd3s1n00", "ANM_sd3s1n00", "ANM_sd3s1n00", "ANM_sd3s1n00" };
-char* sroom_obj_infoE22[6] = { "ANM_sd3s2n00", "ANM_sd3s2n40", "ANM_sd3s2n00", "ANM_sd3s2n00", "ANM_sd3s2n00", "ANM_sd3s2n00" };
-char* sroom_obj_infoE32[6] = { "ANM_sd3s3n00", "ANM_sd3s3n30", "ANM_sd3s3n00", "ANM_sd3s3n00", "ANM_sd3s3n00", "ANM_sd3s3n00" };
-char* sroom_obj_infoE42[6] = { "ANM_sd3s4n00", "ANM_sd3s4n01", "ANM_sd3s4n00", "ANM_sd3s4n00", "ANM_sd3s4n00", "ANM_sd3s4n00" };
-char* sroom_obj_infoE52[6] = { "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00" };
-char* sroom_obj_infoE62[6] = { "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00" };
-char* mroom_obj_infoE02[6] = { "ANM_sd3m0n00", "ANM_sd3m0n30", "ANM_sd3m0n00", "ANM_sd3m0n00", "ANM_sd3m0n00", "ANM_sd3m0n99" };
-char* mroom_obj_infoE12[6] = { "ANM_sd3m1n00", "ANM_sd3m1n30", "ANM_sd3m1n00", "ANM_sd3m1n00", "ANM_sd3m1n00", "ANM_sd3m1n99" };
-char* mroom_obj_infoE22[6] = { "ANM_sd3m2n00", "ANM_sd3m2n01", "ANM_sd3m2n02", "ANM_sd3m2n00", "ANM_sd3m2n00", "ANM_sd3m2n99" };
-char* mroom_obj_infoE32[6] = { "ANM_sd3m3n00", "ANM_sd3m3n30", "ANM_sd3m3n00", "ANM_sd3m3n00", "ANM_sd3m3n00", "ANM_sd3m3n99" };
-char* mroom_obj_infoE42[6] = { "ANM_sd3m4n00", "ANM_sd3m4n01", "ANM_sd3m4n30", "ANM_sd3m4n31", "ANM_sd3m4n50", "ANM_sd3m4n99" };
-char* mroom_obj_infoE52[6] = { "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00" };
-char* mroom_obj_infoE62[6] = { "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00" };
-char* lroom_obj_infoE02[6] = { "ANM_sd3l0n00", "ANM_sd3l0n01", "ANM_sd3l0n30", "ANM_sd3l0n00", "ANM_sd3l0n00", "ANM_sd3l0n00" };
-char* lroom_obj_infoE12[6] = { "ANM_sd3l1n00", "ANM_sd3l1n30", "ANM_sd3l1n31", "ANM_sd3l1n00", "ANM_sd3l1n00", "ANM_sd3l1n00" };
-char* lroom_obj_infoE22[6] = { "ANM_sd3l2n00", "ANM_sd3l2n40", "ANM_sd3l2n00", "ANM_sd3l2n00", "ANM_sd3l2n00", "ANM_sd3l2n00" };
-char* lroom_obj_infoE32[6] = { "ANM_sd3l3n00", "ANM_sd3l3n01", "ANM_sd3l3n00", "ANM_sd3l3n00", "ANM_sd3l3n00", "ANM_sd3l3n00" };
-char* lroom_obj_infoE42[6] = { "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00" };
-char* lroom_obj_infoE52[6] = { "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00" };
-char* lroom_obj_infoE62[6] = { "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00" };
+const char* sroom_obj_infoE02[6] = { "ANM_sd3s0n00", "ANM_sd3s0n40", "ANM_sd3s0n00", "ANM_sd3s0n00", "ANM_sd3s0n00", "ANM_sd3s0n00" };
+const char* sroom_obj_infoE12[6] = { "ANM_sd3s1n00", "ANM_sd3s1n01", "ANM_sd3s1n00", "ANM_sd3s1n00", "ANM_sd3s1n00", "ANM_sd3s1n00" };
+const char* sroom_obj_infoE22[6] = { "ANM_sd3s2n00", "ANM_sd3s2n40", "ANM_sd3s2n00", "ANM_sd3s2n00", "ANM_sd3s2n00", "ANM_sd3s2n00" };
+const char* sroom_obj_infoE32[6] = { "ANM_sd3s3n00", "ANM_sd3s3n30", "ANM_sd3s3n00", "ANM_sd3s3n00", "ANM_sd3s3n00", "ANM_sd3s3n00" };
+const char* sroom_obj_infoE42[6] = { "ANM_sd3s4n00", "ANM_sd3s4n01", "ANM_sd3s4n00", "ANM_sd3s4n00", "ANM_sd3s4n00", "ANM_sd3s4n00" };
+const char* sroom_obj_infoE52[6] = { "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00", "ANM_sd3s5n00" };
+const char* sroom_obj_infoE62[6] = { "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00", "ANM_sd3s6n00" };
+const char* mroom_obj_infoE02[6] = { "ANM_sd3m0n00", "ANM_sd3m0n30", "ANM_sd3m0n00", "ANM_sd3m0n00", "ANM_sd3m0n00", "ANM_sd3m0n99" };
+const char* mroom_obj_infoE12[6] = { "ANM_sd3m1n00", "ANM_sd3m1n30", "ANM_sd3m1n00", "ANM_sd3m1n00", "ANM_sd3m1n00", "ANM_sd3m1n99" };
+const char* mroom_obj_infoE22[6] = { "ANM_sd3m2n00", "ANM_sd3m2n01", "ANM_sd3m2n02", "ANM_sd3m2n00", "ANM_sd3m2n00", "ANM_sd3m2n99" };
+const char* mroom_obj_infoE32[6] = { "ANM_sd3m3n00", "ANM_sd3m3n30", "ANM_sd3m3n00", "ANM_sd3m3n00", "ANM_sd3m3n00", "ANM_sd3m3n99" };
+const char* mroom_obj_infoE42[6] = { "ANM_sd3m4n00", "ANM_sd3m4n01", "ANM_sd3m4n30", "ANM_sd3m4n31", "ANM_sd3m4n50", "ANM_sd3m4n99" };
+const char* mroom_obj_infoE52[6] = { "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00", "ANM_sd3m5n00" };
+const char* mroom_obj_infoE62[6] = { "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00", "ANM_sd3m6n00" };
+const char* lroom_obj_infoE02[6] = { "ANM_sd3l0n00", "ANM_sd3l0n01", "ANM_sd3l0n30", "ANM_sd3l0n00", "ANM_sd3l0n00", "ANM_sd3l0n00" };
+const char* lroom_obj_infoE12[6] = { "ANM_sd3l1n00", "ANM_sd3l1n30", "ANM_sd3l1n31", "ANM_sd3l1n00", "ANM_sd3l1n00", "ANM_sd3l1n00" };
+const char* lroom_obj_infoE22[6] = { "ANM_sd3l2n00", "ANM_sd3l2n40", "ANM_sd3l2n00", "ANM_sd3l2n00", "ANM_sd3l2n00", "ANM_sd3l2n00" };
+const char* lroom_obj_infoE32[6] = { "ANM_sd3l3n00", "ANM_sd3l3n01", "ANM_sd3l3n00", "ANM_sd3l3n00", "ANM_sd3l3n00", "ANM_sd3l3n00" };
+const char* lroom_obj_infoE42[6] = { "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00", "ANM_sd3l4n00" };
+const char* lroom_obj_infoE52[6] = { "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00", "ANM_sd3l5n00" };
+const char* lroom_obj_infoE62[6] = { "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00", "ANM_sd3l6n00" };
 ROOM_INFO sroom_infoE2[23] = {
     { sroom_obj_infoE02, 6, 1, 3.1415927f },   { sroom_obj_infoE02, 6, 2, 0.0f },         { sroom_obj_infoE02, 6, 8, -1.5707964f },
     { sroom_obj_infoE02, 6, 4, 1.5707964f },   { sroom_obj_infoE12, 6, 3, 0.0f },         { sroom_obj_infoE12, 6, 12, 1.5707964f },
@@ -939,27 +848,27 @@ ROOM_INFO lroom_infoE2[23] = {
     { lroom_obj_infoE52, 6, 20, 1.5707964f },  { lroom_obj_infoE62, 6, 33, 3.1415927f },  { lroom_obj_infoE62, 6, 34, 0.0f },
     { lroom_obj_infoE62, 6, 40, -1.5707964f }, { lroom_obj_infoE62, 6, 36, 1.5707964f },
 };
-char* sroom_obj_infoE04[6] = { "ANM_sd5s0n00", "ANM_sd5s0n01", "ANM_sd5s0n40", "ANM_sd5s0n00", "ANM_sd5s0n00", "ANM_sd5s0n00" };
-char* sroom_obj_infoE14[6] = { "ANM_sd5s1n00", "ANM_sd5s1n30", "ANM_sd5s1n40", "ANM_sd5s1n00", "ANM_sd5s1n00", "ANM_sd5s1n00" };
-char* sroom_obj_infoE24[6] = { "ANM_sd5s2n00", "ANM_sd5s2n30", "ANM_sd5s2n00", "ANM_sd5s2n00", "ANM_sd5s2n00", "ANM_sd5s2n00" };
-char* sroom_obj_infoE34[6] = { "ANM_sd5s3n00", "ANM_sd5s3n40", "ANM_sd5s3n00", "ANM_sd5s3n00", "ANM_sd5s3n00", "ANM_sd5s3n00" };
-char* sroom_obj_infoE44[6] = { "ANM_sd5s4n00", "ANM_sd5s4n40", "ANM_sd5s4n00", "ANM_sd5s4n00", "ANM_sd5s4n00", "ANM_sd5s4n00" };
-char* sroom_obj_infoE54[6] = { "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00" };
-char* sroom_obj_infoE64[6] = { "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00" };
-char* mroom_obj_infoE04[6] = { "ANM_sd5m0n00", "ANM_sd5m0n01", "ANM_sd5m0n00", "ANM_sd5m0n00", "ANM_sd5m0n00", "ANM_sd5m0n99" };
-char* mroom_obj_infoE14[6] = { "ANM_sd5m1n00", "ANM_sd5m1n30", "ANM_sd5m1n00", "ANM_sd5m1n00", "ANM_sd5m1n00", "ANM_sd5m1n99" };
-char* mroom_obj_infoE24[6] = { "ANM_sd5m2n00", "ANM_sd5m2n01", "ANM_sd5m2n02", "ANM_sd5m2n00", "ANM_sd5m2n00", "ANM_sd5m2n99" };
-char* mroom_obj_infoE34[6] = { "ANM_sd5m3n00", "ANM_sd5m3n01", "ANM_sd5m3n00", "ANM_sd5m3n00", "ANM_sd5m3n00", "ANM_sd5m3n99" };
-char* mroom_obj_infoE44[6] = { "ANM_sd5m4n00", "ANM_sd5m4n30", "ANM_sd5m4n31", "ANM_sd5m4n00", "ANM_sd5m4n00", "ANM_sd5m4n99" };
-char* mroom_obj_infoE54[6] = { "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00" };
-char* mroom_obj_infoE64[6] = { "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00" };
-char* lroom_obj_infoE04[6] = { "ANM_sd5l0n00", "ANM_sd5l0n01", "ANM_sd5l0n30", "ANM_sd5l0n00", "ANM_sd5l0n00", "ANM_sd5l0n00" };
-char* lroom_obj_infoE14[6] = { "ANM_sd5l1n00", "ANM_sd5l1n30", "ANM_sd5l1n31", "ANM_sd5l1n00", "ANM_sd5l1n00", "ANM_sd5l1n00" };
-char* lroom_obj_infoE24[6] = { "ANM_sd5l2n00", "ANM_sd5l2n40", "ANM_sd5l2n00", "ANM_sd5l2n00", "ANM_sd5l2n00", "ANM_sd5l2n00" };
-char* lroom_obj_infoE34[6] = { "ANM_sd5l3n00", "ANM_sd5l3n01", "ANM_sd5l3n00", "ANM_sd5l3n00", "ANM_sd5l3n00", "ANM_sd5l3n00" };
-char* lroom_obj_infoE44[6] = { "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00" };
-char* lroom_obj_infoE54[6] = { "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00" };
-char* lroom_obj_infoE64[6] = { "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00" };
+const char* sroom_obj_infoE04[6] = { "ANM_sd5s0n00", "ANM_sd5s0n01", "ANM_sd5s0n40", "ANM_sd5s0n00", "ANM_sd5s0n00", "ANM_sd5s0n00" };
+const char* sroom_obj_infoE14[6] = { "ANM_sd5s1n00", "ANM_sd5s1n30", "ANM_sd5s1n40", "ANM_sd5s1n00", "ANM_sd5s1n00", "ANM_sd5s1n00" };
+const char* sroom_obj_infoE24[6] = { "ANM_sd5s2n00", "ANM_sd5s2n30", "ANM_sd5s2n00", "ANM_sd5s2n00", "ANM_sd5s2n00", "ANM_sd5s2n00" };
+const char* sroom_obj_infoE34[6] = { "ANM_sd5s3n00", "ANM_sd5s3n40", "ANM_sd5s3n00", "ANM_sd5s3n00", "ANM_sd5s3n00", "ANM_sd5s3n00" };
+const char* sroom_obj_infoE44[6] = { "ANM_sd5s4n00", "ANM_sd5s4n40", "ANM_sd5s4n00", "ANM_sd5s4n00", "ANM_sd5s4n00", "ANM_sd5s4n00" };
+const char* sroom_obj_infoE54[6] = { "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00", "ANM_sd5s5n00" };
+const char* sroom_obj_infoE64[6] = { "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00", "ANM_sd5s6n00" };
+const char* mroom_obj_infoE04[6] = { "ANM_sd5m0n00", "ANM_sd5m0n01", "ANM_sd5m0n00", "ANM_sd5m0n00", "ANM_sd5m0n00", "ANM_sd5m0n99" };
+const char* mroom_obj_infoE14[6] = { "ANM_sd5m1n00", "ANM_sd5m1n30", "ANM_sd5m1n00", "ANM_sd5m1n00", "ANM_sd5m1n00", "ANM_sd5m1n99" };
+const char* mroom_obj_infoE24[6] = { "ANM_sd5m2n00", "ANM_sd5m2n01", "ANM_sd5m2n02", "ANM_sd5m2n00", "ANM_sd5m2n00", "ANM_sd5m2n99" };
+const char* mroom_obj_infoE34[6] = { "ANM_sd5m3n00", "ANM_sd5m3n01", "ANM_sd5m3n00", "ANM_sd5m3n00", "ANM_sd5m3n00", "ANM_sd5m3n99" };
+const char* mroom_obj_infoE44[6] = { "ANM_sd5m4n00", "ANM_sd5m4n30", "ANM_sd5m4n31", "ANM_sd5m4n00", "ANM_sd5m4n00", "ANM_sd5m4n99" };
+const char* mroom_obj_infoE54[6] = { "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00", "ANM_sd5m5n00" };
+const char* mroom_obj_infoE64[6] = { "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00", "ANM_sd5m6n00" };
+const char* lroom_obj_infoE04[6] = { "ANM_sd5l0n00", "ANM_sd5l0n01", "ANM_sd5l0n30", "ANM_sd5l0n00", "ANM_sd5l0n00", "ANM_sd5l0n00" };
+const char* lroom_obj_infoE14[6] = { "ANM_sd5l1n00", "ANM_sd5l1n30", "ANM_sd5l1n31", "ANM_sd5l1n00", "ANM_sd5l1n00", "ANM_sd5l1n00" };
+const char* lroom_obj_infoE24[6] = { "ANM_sd5l2n00", "ANM_sd5l2n40", "ANM_sd5l2n00", "ANM_sd5l2n00", "ANM_sd5l2n00", "ANM_sd5l2n00" };
+const char* lroom_obj_infoE34[6] = { "ANM_sd5l3n00", "ANM_sd5l3n01", "ANM_sd5l3n00", "ANM_sd5l3n00", "ANM_sd5l3n00", "ANM_sd5l3n00" };
+const char* lroom_obj_infoE44[6] = { "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00", "ANM_sd5l4n00" };
+const char* lroom_obj_infoE54[6] = { "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00", "ANM_sd5l5n00" };
+const char* lroom_obj_infoE64[6] = { "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00", "ANM_sd5l6n00" };
 ROOM_INFO sroom_infoE4[23] = {
     { sroom_obj_infoE04, 6, 1, 3.1415927f },   { sroom_obj_infoE04, 6, 2, 0.0f },         { sroom_obj_infoE04, 6, 8, -1.5707964f },
     { sroom_obj_infoE04, 6, 4, 1.5707964f },   { sroom_obj_infoE14, 6, 3, 0.0f },         { sroom_obj_infoE14, 6, 12, 1.5707964f },
@@ -996,10 +905,7 @@ public:
     /* 0x0 */ int tpFlag;
     /* 0x4 */ int dungeonType;
 }; /* size 0x8 */
-typedef char check_size_DUNGEON_ATTRB[sizeof(DUNGEON_ATTRB) == 0x8 ? 1 : -1];
 
-// Unused; retail's link dropped them
-DUNGEON_ATTRB D0001;
 ROOMDATA D0001_room[10] = {
     { 0, 0, 18, 26, 12, 0, 0, 0, 4, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 12, 10, 0, 2, 0, 0, 1, 14, 0, 0, 0, 0, 20, 0, 2, 3, 0 },
     { 0, 2, 8, 16, 0, 0, 0, 0, 6, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 0, 3, 28, 14, 0, 1, 0, 0, 2, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
@@ -1985,7 +1891,7 @@ ROOMDATA D0511_room[33] = {
     { 0, 6, 16, 0, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },  { 1, 0, 17, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
     { 1, 1, 15, 24, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 1, 2, 17, 20, 2, 0, 2, 0, 0, 15, 0, 0, 0, 0, 5, 1, 4, 3, 0 },
     { 1, 3, 21, 20, 2, 0, 2, 0, 0, 5, 0, 0, 0, 0, 6, 20, 2, 20, 0 },    { 1, 4, 13, 20, 2, 0, 2, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 2, 0 },
-    { 1, 5, 17, 16, 3, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },   { 1, 6, 21, 16, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 9, 3, 20, 20, 0 },
+    { 1, 5, 17, 16, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },   { 1, 6, 21, 16, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 9, 3, 20, 20, 0 },
     { 1, 7, 13, 16, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 10, 4, 20, 20, 0 },   { 1, 8, 17, 12, 1, 0, 1, 0, 0, 13, 0, 0, 0, 0, 11, 20, 10, 9, 0 },
     { 1, 9, 21, 12, 1, 0, 1, 0, 0, 6, 0, 0, 0, 0, 20, 6, 8, 20, 0 },    { 1, 10, 13, 12, 1, 0, 1, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 8, 0 },
     { 1, 11, 17, 8, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 }, { 2, 0, 17, 33, 12, 0, 0, 0, 3, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
@@ -1993,16 +1899,17 @@ ROOMDATA D0511_room[33] = {
     { 2, 3, 23, 17, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 4, 2, 20, 20, 0 },    { 2, 4, 23, 9, 1, 1, 1, 0, 0, 6, 0, 0, 0, 0, 20, 3, 5, 20, 0 },
     { 2, 5, 15, 9, 0, 1, 0, 0, 0, 11, 0, 0, 0, 0, 10, 9, 20, 4, 0 },    { 2, 6, 7, 25, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 1, 0 },
     { 2, 7, 7, 17, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 6, 20, 20, 0 },     { 2, 8, 7, 9, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },
-    { 2, 9, 15, 17, 5, 1, 0, 0, 0, 1, 0, 0, 0, 0, 5, 1, 20, 20, 0 },    { 2, 10, 17, 5, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
-    { 3, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 23, 5, 1, 0, 0, 5, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 2, 9, 17, 17, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 20, 0 },   { 2, 10, 17, 5, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 3, 0, 18, 31, 12, 0, 0, 0, 4, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 23, 5, 1, 0, 0, 5, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 3, 2, 12, 7, 30, 2, 0, 1, 6, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
 };
-GIMMICKDATA D0511_gim[8] = {
-    { 3, 1, 15093, 22125, 2, 1, 0, 0 }, { 3, 1, 15421, 21046, 2, 0, 0, 0 }, { 3, 1, 15234, 20015, 2, 2, 0, 1 }, { 3, 1, 15515, 18796, 2, 3, 0, 3 },
-    { 3, 1, 14859, 18796, 2, 4, 0, 2 }, { 3, 1, 15093, 17671, 3, 6, 0, 0 }, { 0, 4, 17953, 17906, 0, 0, 0, 3 }, { 0, 5, 8906, 18046, 0, 0, 0, 2 },
+GIMMICKDATA D0511_gim[10] = {
+    { 3, 1, 15093, 22125, 2, 1, 0, 0 },  { 3, 1, 15421, 21046, 2, 0, 0, 0 }, { 3, 1, 15234, 20015, 2, 2, 0, 1 }, { 3, 1, 15515, 18796, 2, 3, 0, 3 },
+    { 3, 1, 14859, 18796, 2, 4, 0, 2 },  { 3, 1, 15093, 17671, 3, 6, 0, 0 }, { 0, 5, 8953, 18000, 3, 30, 0, 0 }, { 1, 5, 14203, 13593, 3, 31, 0, 0 },
+    { 2, 9, 14250, 14250, 3, 32, 0, 0 }, { 0, 4, 17953, 17906, 0, 0, 0, 3 },
 };
 DUNGEON_ATTRB D0521;
-ROOMDATA D0521_room[23] = {
+ROOMDATA D0521_room[25] = {
     { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 2, 0, 4, 3, 0 },
     { 0, 2, 16, 20, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 }, { 0, 3, 22, 20, 1, 2, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
     { 0, 4, 10, 26, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },   { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
@@ -2012,62 +1919,67 @@ ROOMDATA D0521_room[23] = {
     { 1, 7, 17, 16, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 6, 20, 20, 20, 0 }, { 1, 8, 7, 24, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 1, 0 },
     { 1, 9, 7, 16, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 10, 8, 20, 20, 0 },    { 1, 10, 7, 8, 3, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 6, 0 },
     { 2, 0, 18, 19, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 4, 20, 20, 20, 0 }, { 2, 1, 8, 3, 14, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
-    { 2, 2, 16, 3, 5, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 2, 3, 8, 11, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 1, 20, 20, 4, 0 },
-    { 2, 4, 16, 11, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 2, 0, 3, 5, 0 },     { 2, 5, 24, 11, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 6, 20, 4, 20, 0 },
-    { 2, 6, 24, 3, 2, 1, 2, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 2, 2, 16, 3, 5, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 2, 3, 8, 11, 1, 1, 1, 0, 0, 11, 0, 0, 0, 0, 1, 7, 20, 4, 0 },
+    { 2, 4, 16, 11, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 2, 0, 3, 5, 0 },     { 2, 5, 24, 11, 1, 1, 1, 0, 0, 7, 0, 0, 0, 0, 6, 8, 4, 20, 0 },
+    { 2, 6, 24, 3, 2, 1, 2, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },    { 2, 7, 10, 19, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
+    { 2, 8, 26, 19, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 20, 0 },
 };
-GIMMICKDATA D0521_gim[5] = {
-    { 2, 2, 15093, 5906, 2, 0, 0, 0 }, { 2, 2, 15375, 6328, 2, 1, 0, 0 }, { 2, 2, 14906, 6328, 2, 2, 0, 0 },
-    { 2, 2, 15093, 4687, 2, 3, 0, 1 }, { 2, 4, 15187, 8671, 3, 6, 0, 0 },
+GIMMICKDATA D0521_gim[8] = {
+    { 2, 2, 15093, 5906, 2, 0, 0, 0 }, { 2, 2, 15375, 6328, 2, 1, 0, 0 },   { 2, 2, 14906, 6328, 2, 2, 0, 0 },  { 2, 2, 15093, 4687, 2, 3, 0, 1 },
+    { 2, 4, 15187, 8671, 3, 6, 0, 0 }, { 1, 2, 14203, 16453, 3, 32, 0, 0 }, { 0, 4, 8906, 21046, 3, 31, 0, 0 }, { 2, 8, 21000, 15796, 3, 30, 0, 0 },
 };
 DUNGEON_ATTRB D0531;
-ROOMDATA D0531_room[37] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 7, 0 },
-    { 0, 2, 14, 8, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 9, 20, 5, 8, 0 },      { 0, 3, 6, 24, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
-    { 0, 4, 22, 16, 0, 1, 0, 0, 0, 11, 0, 0, 0, 0, 8, 7, 20, 6, 0 },     { 0, 5, 6, 8, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
-    { 0, 6, 30, 16, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 0 },    { 0, 7, 22, 24, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
-    { 0, 8, 22, 8, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 4, 2, 20, 0 },      { 0, 9, 16, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 1, 1, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 1, 2, 17, 20, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },     { 1, 3, 17, 16, 1, 0, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 5, 4, 0 },
-    { 1, 4, 21, 14, 1, 1, 1, 0, 0, 7, 0, 0, 0, 0, 6, 10, 3, 20, 0 },     { 1, 5, 9, 14, 1, 1, 1, 0, 0, 11, 0, 0, 0, 0, 8, 7, 20, 3, 0 },
-    { 1, 6, 21, 6, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 9, 20, 0 },      { 1, 7, 11, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 20, 0 },
-    { 1, 8, 9, 6, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 9, 0 },      { 1, 9, 17, 8, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 8, 6, 0 },
-    { 1, 10, 23, 22, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 4, 20, 20, 20, 0 }, { 2, 0, 17, 17, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
-    { 2, 1, 15, 21, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 9, 20, 20, 0 },     { 2, 2, 23, 21, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 4, 8, 20, 20, 0 },
-    { 2, 3, 7, 21, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 5, 10, 20, 20, 0 },     { 2, 4, 23, 13, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
-    { 2, 5, 7, 13, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },      { 2, 6, 25, 9, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 2, 7, 9, 9, 1, 0, 1, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },      { 2, 8, 23, 29, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 9, 20, 0 },
-    { 2, 9, 15, 29, 0, 1, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 10, 8, 0 },    { 2, 10, 7, 29, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 9, 0 },
-    { 3, 0, 11, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },  { 3, 1, 17, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 4, 20, 20, 0 },
-    { 3, 2, 11, 6, 19, 2, 0, 0, 1, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },    { 3, 3, 11, 28, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 20, 0, 20, 4, 0 },
-    { 3, 4, 15, 26, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 1, 20, 3, 20, 0 },
+ROOMDATA D0531_room[38] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 7, 0 },
+    { 0, 2, 14, 8, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 9, 20, 5, 8, 0 },     { 0, 3, 6, 24, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 0, 4, 22, 16, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 8, 7, 10, 6, 0 },    { 0, 5, 6, 8, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
+    { 0, 6, 30, 16, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 0 },   { 0, 7, 22, 24, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
+    { 0, 8, 22, 8, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 4, 2, 20, 0 },     { 0, 9, 16, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 0, 10, 18, 18, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },  { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 1, 1, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 1, 2, 17, 20, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
+    { 1, 3, 17, 16, 1, 0, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 5, 4, 0 },    { 1, 4, 21, 14, 1, 1, 1, 0, 0, 7, 0, 0, 0, 0, 6, 10, 3, 20, 0 },
+    { 1, 5, 9, 14, 1, 1, 1, 0, 0, 11, 0, 0, 0, 0, 8, 7, 20, 3, 0 },     { 1, 6, 21, 6, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 9, 20, 0 },
+    { 1, 7, 11, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 20, 0 },   { 1, 8, 9, 6, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 9, 0 },
+    { 1, 9, 17, 8, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 8, 6, 0 },    { 1, 10, 23, 22, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 4, 20, 20, 20, 0 },
+    { 2, 0, 17, 17, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 }, { 2, 1, 15, 21, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 9, 20, 20, 0 },
+    { 2, 2, 23, 21, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 4, 8, 20, 20, 0 },    { 2, 3, 7, 21, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 5, 10, 20, 20, 0 },
+    { 2, 4, 23, 13, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },    { 2, 5, 7, 13, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },
+    { 2, 6, 25, 9, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },  { 2, 7, 9, 9, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 2, 8, 23, 29, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 9, 20, 0 },    { 2, 9, 15, 29, 0, 1, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 10, 8, 0 },
+    { 2, 10, 7, 29, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 9, 0 },    { 3, 0, 11, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
+    { 3, 1, 17, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 4, 20, 20, 0 },    { 3, 2, 11, 6, 19, 2, 0, 0, 1, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
+    { 3, 3, 11, 28, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 20, 0, 20, 4, 0 },   { 3, 4, 15, 26, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 1, 20, 3, 20, 0 },
 };
-GIMMICKDATA D0531_gim[5] = {
-    { 3, 2, 14296, 11109, 2, 0, 0, 0 }, { 3, 2, 14718, 11531, 2, 0, 0, 0 }, { 3, 2, 14109, 11484, 2, 0, 0, 0 },
-    { 3, 1, 14250, 16968, 3, 6, 0, 0 }, { 1, 7, 9656, 17859, 0, 0, 0, 0 },
+GIMMICKDATA D0531_gim[7] = {
+    { 3, 2, 14296, 11109, 2, 0, 0, 0 }, { 3, 2, 14718, 11531, 2, 0, 0, 0 }, { 3, 2, 14109, 11484, 2, 0, 0, 0 }, { 0, 10, 14953, 15000, 3, 32, 0, 0 },
+    { 3, 1, 14250, 16968, 3, 6, 0, 0 }, { 1, 7, 9750, 18093, 3, 30, 0, 0 }, { 2, 7, 8250, 8250, 3, 31, 0, 0 },
 };
 DUNGEON_ATTRB D0541;
-ROOMDATA D0541_room[22] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 0, 2, 16, 20, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },    { 0, 3, 16, 16, 1, 0, 1, 0, 0, 10, 0, 0, 0, 0, 20, 2, 20, 4, 0 },
-    { 0, 4, 20, 14, 2, 1, 2, 0, 0, 7, 0, 0, 0, 0, 5, 6, 3, 20, 0 },     { 0, 5, 22, 10, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 0, 6, 22, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 4, 20, 20, 20, 0 },   { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 1, 1, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 1, 2, 17, 20, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
-    { 1, 3, 17, 16, 1, 0, 1, 0, 0, 6, 0, 0, 0, 0, 20, 2, 4, 20, 0 },    { 1, 4, 9, 14, 2, 1, 2, 0, 0, 11, 0, 0, 0, 0, 6, 5, 20, 3, 0 },
-    { 1, 5, 11, 22, 2, 0, 2, 0, 0, 1, 0, 0, 0, 0, 4, 20, 20, 20, 0 },   { 1, 6, 11, 10, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 2, 0, 18, 27, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 }, { 2, 1, 16, 11, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 2, 20, 20, 6, 0 },
-    { 2, 2, 16, 3, 5, 1, 0, 0, 2, 6, 0, 0, 0, 0, 20, 1, 5, 20, 0 },     { 2, 3, 16, 19, 2, 1, 2, 0, 0, 10, 0, 0, 0, 0, 1, 0, 20, 4, 0 },
-    { 2, 4, 24, 19, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 6, 20, 3, 20, 0 },    { 2, 5, 8, 3, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 2, 0 },
-    { 2, 6, 24, 11, 1, 1, 1, 0, 0, 6, 0, 0, 0, 0, 20, 4, 1, 20, 0 },    { 2, 7, 8, 11, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
+ROOMDATA D0541_room[28] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 0, 20, 2, 0 },
+    { 0, 2, 22, 24, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 3, 20, 1, 20, 0 },    { 0, 3, 22, 16, 7, 1, 0, 0, 0, 7, 0, 0, 0, 0, 10, 2, 4, 20, 0 },
+    { 0, 4, 14, 16, 0, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 1, 5, 3, 0 },    { 0, 5, 6, 16, 1, 1, 1, 0, 0, 11, 0, 0, 0, 0, 6, 9, 20, 4, 0 },
+    { 0, 6, 6, 8, 2, 1, 2, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 7, 0 },     { 0, 7, 14, 8, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 8, 20, 6, 20, 0 },
+    { 0, 8, 16, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 7, 20, 20, 0 },  { 0, 9, 8, 24, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 20, 0 },
+    { 0, 10, 24, 12, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },  { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 1, 1, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 1, 2, 15, 16, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 20, 3, 0 },
+    { 1, 3, 23, 16, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 2, 20, 0 },    { 1, 4, 33, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 6, 20, 20, 0 },
+    { 1, 5, 23, 8, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 6, 0 },    { 1, 6, 31, 8, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 4, 7, 5, 20, 0 },
+    { 1, 7, 33, 16, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 6, 20, 20, 20, 0 },   { 2, 0, 18, 27, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
+    { 2, 1, 16, 11, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 2, 20, 20, 6, 0 },    { 2, 2, 16, 3, 5, 1, 0, 0, 2, 6, 0, 0, 0, 0, 20, 1, 5, 20, 0 },
+    { 2, 3, 16, 19, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 1, 0, 8, 4, 0 },     { 2, 4, 24, 19, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 6, 20, 3, 20, 0 },
+    { 2, 5, 8, 3, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 2, 0 },     { 2, 6, 24, 11, 1, 1, 1, 0, 0, 6, 0, 0, 0, 0, 20, 4, 1, 20, 0 },
+    { 2, 7, 8, 11, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 1, 0 },    { 2, 8, 12, 21, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
 };
-GIMMICKDATA D0541_gim[11] = {
-    { 2, 2, 15281, 6140, 2, 4, 0, 0 },  { 2, 2, 15656, 6375, 2, 5, 0, 0 },  { 2, 2, 15000, 6328, 2, 6, 0, 0 },  { 2, 2, 15234, 4593, 2, 7, 0, 1 },
-    { 0, 0, 13546, 25171, 2, 3, 0, 1 }, { 0, 0, 13546, 25734, 2, 0, 0, 0 }, { 0, 0, 13875, 26062, 2, 1, 0, 0 }, { 0, 0, 13406, 26062, 2, 2, 0, 0 },
-    { 2, 2, 15328, 5390, 2, 8, 0, 1 },  { 2, 1, 15093, 8671, 3, 6, 0, 0 },  { 0, 6, 18000, 18046, 0, 0, 0, 0 },
+GIMMICKDATA D0541_gim[13] = {
+    { 2, 2, 15281, 6140, 2, 4, 0, 0 },   { 2, 2, 15656, 6375, 2, 5, 0, 0 },  { 2, 2, 15000, 6328, 2, 6, 0, 0 },  { 2, 2, 15234, 4593, 2, 7, 0, 1 },
+    { 0, 0, 13546, 25171, 2, 3, 0, 1 },  { 0, 0, 13546, 25734, 2, 0, 0, 0 }, { 0, 0, 13875, 26062, 2, 1, 0, 0 }, { 0, 0, 13406, 26062, 2, 2, 0, 0 },
+    { 2, 2, 15328, 5390, 2, 8, 0, 1 },   { 0, 9, 7500, 19593, 3, 30, 0, 0 }, { 2, 1, 15093, 8671, 3, 6, 0, 0 },  { 1, 7, 26296, 13406, 3, 32, 0, 0 },
+    { 2, 8, 10406, 17296, 3, 31, 0, 0 },
 };
 DUNGEON_ATTRB D0551;
 ROOMDATA D0551_room[42] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
     { 0, 2, 22, 24, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },     { 0, 3, 6, 24, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
     { 0, 4, 24, 20, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },    { 0, 5, 8, 20, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
     { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 1, 1, 15, 24, 4, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 6, 2, 0 },
@@ -2091,45 +2003,56 @@ ROOMDATA D0551_room[42] = {
 };
 GIMMICKDATA D0551_gim[8] = {
     { 4, 2, 15093, 15187, 2, 0, 0, 0 }, { 4, 2, 15468, 15515, 2, 1, 0, 0 }, { 4, 2, 14859, 15468, 2, 2, 0, 0 }, { 4, 2, 15187, 13171, 2, 3, 0, 1 },
-    { 4, 2, 15468, 14109, 2, 4, 0, 3 }, { 4, 2, 14765, 14109, 2, 0, 0, 2 }, { 0, 4, 19453, 16500, 0, 0, 0, 1 }, { 4, 1, 15000, 17671, 3, 6, 0, 0 },
+    { 4, 2, 13687, 13968, 2, 4, 0, 0 }, { 0, 4, 19453, 16500, 0, 0, 0, 1 }, { 4, 1, 15000, 17671, 3, 6, 0, 0 }, { 4, 2, 15093, 16171, 2, 5, 0, 0 },
 };
 DUNGEON_ATTRB D0561;
-ROOMDATA D0561_room[26] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 4, 3, 0 },
-    { 0, 2, 16, 20, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 0, 3, 22, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 9, 0 },
-    { 0, 4, 10, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 1, 0 },    { 0, 5, 6, 26, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 4, 0 },
-    { 0, 6, 6, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 7, 5, 20, 20, 0 },      { 0, 7, 4, 14, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 6, 20, 13, 0 },
-    { 0, 8, 24, 14, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 10, 11, 20, 0 },   { 0, 9, 26, 26, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 10, 20, 3, 20, 0 },
-    { 0, 10, 26, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 8, 9, 20, 20, 0 },    { 0, 11, 20, 16, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 12, 8, 0 },
-    { 0, 12, 16, 16, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 13, 11, 0 }, { 0, 13, 12, 16, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 12, 0 },
-    { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 1, 1, 15, 24, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 1, 2, 17, 20, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 2, 0, 14, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 10, 20, 20, 20, 0 },
-    { 2, 1, 16, 11, 4, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 3, 20, 20, 0 },     { 2, 2, 16, 3, 5, 1, 0, 0, 1, 6, 0, 0, 0, 0, 20, 1, 6, 20, 0 },
-    { 2, 3, 18, 19, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1, 20, 9, 20, 0 },     { 2, 6, 8, 3, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 2, 0 },
-    { 2, 7, 8, 11, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 6, 20, 20, 20, 0 },    { 2, 9, 14, 19, 1, 0, 1, 0, 0, 10, 0, 0, 0, 0, 20, 10, 20, 3, 0 },
-    { 2, 10, 12, 23, 4, 1, 0, 0, 0, 7, 0, 0, 0, 0, 9, 0, 13, 20, 0 },    { 2, 13, 4, 23, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 10, 0 },
+ROOMDATA D0561_room[29] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 0, 2, 14, 16, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 1, 6, 5, 0 },    { 0, 3, 14, 8, 3, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 4, 0 },
+    { 0, 4, 22, 8, 4, 1, 0, 0, 0, 7, 0, 0, 0, 0, 8, 5, 3, 20, 0 },      { 0, 5, 22, 16, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 2, 20, 0 },
+    { 0, 6, 6, 16, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 2, 0 },     { 0, 7, 6, 8, 4, 1, 0, 0, 0, 11, 0, 0, 0, 0, 9, 6, 20, 3, 0 },
+    { 0, 8, 24, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 0, 9, 8, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 7, 20, 20, 0 },
+    { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 1, 15, 24, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 1, 2, 15, 16, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 1, 7, 3, 0 },     { 1, 3, 23, 16, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 2, 20, 0 },
+    { 1, 4, 25, 12, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 }, { 1, 5, 15, 8, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 2, 20, 20, 0 },
+    { 1, 6, 9, 12, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },    { 1, 7, 7, 16, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 2, 0 },
+    { 1, 8, 15, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },    { 2, 0, 14, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 10, 20, 20, 20, 0 },
+    { 2, 1, 16, 11, 4, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 3, 20, 20, 0 },    { 2, 2, 16, 3, 5, 1, 0, 0, 1, 6, 0, 0, 0, 0, 20, 1, 6, 20, 0 },
+    { 2, 3, 18, 19, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 9, 4, 0 },    { 2, 4, 22, 19, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
+    { 2, 6, 8, 3, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 2, 0 },     { 2, 7, 8, 11, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 6, 20, 20, 20, 0 },
+    { 2, 9, 14, 19, 1, 0, 1, 0, 0, 10, 0, 0, 0, 0, 20, 10, 20, 3, 0 },  { 2, 10, 12, 23, 4, 1, 0, 0, 0, 7, 0, 0, 0, 0, 9, 0, 13, 20, 0 },
+    { 2, 13, 4, 23, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 10, 0 },
 };
-GIMMICKDATA D0561_gim[2] = { { 2, 2, 15140, 5156, 2, 0, 0, 1 }, { 2, 1, 15046, 8625, 3, 6, 0, 0 } };
+GIMMICKDATA D0561_gim[5] = {
+    { 2, 2, 15140, 5156, 2, 0, 0, 1 },  { 0, 8, 19453, 4500, 3, 32, 0, 0 },  { 2, 1, 15046, 8625, 3, 6, 0, 0 },
+    { 1, 6, 8296, 10453, 3, 31, 0, 0 }, { 2, 4, 17953, 15750, 3, 30, 0, 0 },
+};
 DUNGEON_ATTRB D0571;
-ROOMDATA D0571_room[25] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 5, 4, 0 },
+ROOMDATA D0571_room[28] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 5, 4, 0 },
     { 0, 2, 14, 16, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },    { 0, 3, 14, 8, 3, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 0, 4, 22, 24, 3, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 6, 0 },   { 0, 5, 6, 24, 3, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
-    { 0, 6, 30, 26, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 4, 20, 0 }, { 1, 0, 3, 18, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 4, 0 },
-    { 1, 1, 15, 24, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 2, 6, 20, 20, 0 },    { 1, 2, 15, 16, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 3, 1, 4, 5, 0 },
-    { 1, 3, 15, 8, 2, 1, 2, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },    { 1, 4, 7, 16, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 0, 2, 0 },
-    { 1, 5, 23, 16, 2, 1, 2, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },   { 1, 6, 17, 32, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 2, 0, 17, 4, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 3, 20, 20, 0 },  { 2, 1, 15, 24, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 2, 20, 20, 6, 0 },
+    { 0, 4, 22, 24, 3, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 6, 0 },   { 0, 5, 6, 24, 3, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 1, 0 },
+    { 0, 6, 30, 26, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 4, 20, 0 }, { 0, 7, 2, 26, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
+    { 1, 0, 3, 18, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 4, 0 },  { 1, 1, 15, 24, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 2, 6, 20, 20, 0 },
+    { 1, 2, 15, 16, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 3, 1, 4, 5, 0 },     { 1, 3, 15, 8, 2, 1, 2, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 1, 4, 7, 16, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 0, 2, 0 },    { 1, 5, 23, 16, 2, 1, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 7, 0 },
+    { 1, 6, 17, 32, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 7, 31, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
+    { 2, 0, 17, 4, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 3, 20, 20, 0 },  { 2, 1, 15, 24, 2, 1, 2, 0, 0, 13, 0, 0, 0, 0, 2, 20, 7, 6, 0 },
     { 2, 2, 15, 16, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },    { 2, 3, 15, 8, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 0, 2, 4, 5, 0 },
     { 2, 4, 7, 8, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },     { 2, 5, 23, 8, 2, 1, 2, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 2, 6, 23, 26, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 1, 20, 0 }, { 3, 0, 12, 27, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
-    { 3, 1, 18, 21, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 3, 20, 20, 0 },    { 3, 2, 12, 5, 31, 2, 0, 1, 1, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
-    { 3, 3, 16, 25, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 1, 20, 0, 20, 0 },
+    { 2, 6, 23, 26, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 1, 20, 0 }, { 2, 7, 11, 26, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 3, 0, 12, 27, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 3, 0 }, { 3, 1, 18, 21, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 3, 20, 20, 0 },
+    { 3, 2, 12, 5, 31, 2, 0, 1, 1, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },   { 3, 3, 16, 25, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 1, 20, 0, 20, 0 },
 };
-GIMMICKDATA D0571_gim[1] = { { 3, 1, 15000, 16218, 3, 6, 0, 0 } };
+GIMMICKDATA D0571_gim[4] = {
+    { 3, 1, 15000, 16218, 3, 6, 0, 0 },
+    { 0, 7, 2906, 21000, 3, 31, 0, 0 },
+    { 1, 7, 24796, 15000, 3, 30, 0, 0 },
+    { 2, 7, 9750, 21046, 3, 32, 0, 0 },
+};
 DUNGEON_ATTRB D0591;
 ROOMDATA D0591_room[26] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 8, 0, 20, 2, 0 },
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 8, 0, 20, 2, 0 },
     { 0, 2, 22, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 3, 0 },   { 0, 3, 26, 26, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 2, 20, 0 },
     { 0, 4, 24, 18, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },   { 0, 5, 20, 6, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 11, 20, 0 },
     { 0, 6, 18, 14, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 7, 20, 0 }, { 0, 7, 10, 12, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 10, 9, 20, 6, 0 },
@@ -2143,15 +2066,13 @@ ROOMDATA D0591_room[26] = {
     { 2, 6, 6, 17, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },    { 2, 9, 26, 17, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 10, 20, 20, 20, 0 },
     { 2, 10, 28, 13, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 20, 9, 11, 20, 0 },  { 2, 11, 24, 13, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 10, 0 },
 };
-GIMMICKDATA D0591_gim[15] = {
-    { 2, 2, 15046, 6187, 2, 0, 0, 0 },  { 2, 2, 15375, 6328, 2, 1, 0, 0 }, { 2, 2, 14765, 6375, 2, 2, 0, 0 },  { 2, 2, 15140, 4031, 2, 3, 0, 1 },
-    { 2, 2, 15234, 4453, 2, 4, 0, 0 },  { 2, 2, 14906, 4453, 2, 5, 0, 0 }, { 0, 4, 21890, 16359, 1, 0, 0, 0 }, { 0, 4, 20156, 16312, 1, 0, 0, 0 },
-    { 0, 5, 18000, 6421, 0, 0, 0, 3 },  { 0, 5, 17953, 8531, 0, 0, 0, 3 }, { 0, 5, 19078, 7453, 0, 0, 0, 3 },  { 0, 7, 12562, 11765, 1, 0, 0, 0 },
-    { 0, 1, 13359, 20953, 1, 0, 0, 0 }, { 0, 5, 16781, 7500, 0, 0, 0, 3 }, { 0, 7, 10359, 14109, 1, 0, 0, 0 },
+GIMMICKDATA D0591_gim[6] = {
+    { 2, 2, 15046, 6187, 2, 0, 0, 0 }, { 2, 2, 15375, 6328, 2, 1, 0, 0 }, { 2, 2, 14765, 6375, 2, 2, 0, 0 },
+    { 2, 2, 15140, 4031, 2, 3, 0, 1 }, { 2, 2, 15234, 4453, 2, 4, 0, 0 }, { 2, 2, 14906, 4453, 2, 5, 0, 0 },
 };
 DUNGEON_ATTRB D0601;
 ROOMDATA D0601_room[21] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 0, 2, 14, 16, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 3, 1, 5, 4, 0 },     { 0, 3, 14, 8, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 7, 6, 0 },
     { 0, 4, 22, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },   { 0, 5, 10, 18, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
     { 0, 6, 22, 10, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 3, 20, 0 }, { 0, 7, 10, 10, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
@@ -2163,10 +2084,10 @@ ROOMDATA D0601_room[21] = {
     { 2, 3, 16, 19, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 1, 0, 4, 20, 0 },     { 2, 4, 8, 19, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
     { 2, 5, 24, 11, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
 };
-GIMMICKDATA D0601_gim[11] = {
-    { 2, 2, 15000, 6093, 2, 0, 0, 0 }, { 2, 2, 15562, 6234, 2, 1, 0, 0 }, { 2, 2, 14671, 6234, 2, 2, 0, 0 },  { 2, 2, 15093, 4687, 2, 3, 0, 1 },
-    { 2, 2, 15234, 7734, 2, 7, 0, 0 }, { 2, 2, 14859, 7734, 2, 8, 0, 0 }, { 2, 2, 15421, 6656, 2, 4, 0, 3 },  { 2, 2, 15093, 6703, 2, 5, 0, 2 },
-    { 2, 2, 14531, 6703, 2, 6, 0, 2 }, { 0, 5, 8953, 15093, 0, 0, 0, 2 }, { 1, 3, 19453, 12796, 0, 0, 0, 3 },
+GIMMICKDATA D0601_gim[9] = {
+    { 2, 2, 15000, 6093, 2, 0, 0, 0 }, { 2, 2, 15562, 6234, 2, 1, 0, 0 }, { 2, 2, 14671, 6234, 2, 2, 0, 0 },
+    { 2, 2, 15093, 4687, 2, 3, 0, 1 }, { 2, 2, 15234, 7734, 2, 7, 0, 0 }, { 2, 2, 14859, 7734, 2, 8, 0, 0 },
+    { 2, 2, 15421, 6656, 2, 4, 0, 3 }, { 2, 2, 15093, 6703, 2, 5, 0, 2 }, { 2, 2, 14531, 6703, 2, 6, 0, 2 },
 };
 DUNGEON_ATTRB D0611;
 ROOMDATA D0611_room[24] = {
@@ -2215,8 +2136,8 @@ ROOMDATA D0631_room[19] = {
     { 1, 1, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },        { 1, 2, 15, 16, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 5, 3, 0 },
     { 1, 3, 23, 16, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 2, 20, 0 },        { 1, 4, 19, 0, 0, 2, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 7, 0 },
     { 1, 5, 7, 16, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },        { 1, 7, 35, 6, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 4, 20, 0 },
-    { 2, 0, 12, 21, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 3, 0 },     { 2, 1, 16, 11, 0, 1, 0, 0, 3, 3, 0, 0, 0, 0, 2, 3, 20, 20, 0 },
-    { 2, 2, 16, 3, 14, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 1, 20, 20, 5570572 }, { 2, 3, 16, 19, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 0, 4, 0 },
+    { 2, 0, 12, 21, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 3, 0 },     { 2, 1, 16, 11, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 3, 20, 20, 0 },
+    { 2, 2, 16, 3, 14, 1, 0, 0, 3, 2, 0, 0, 0, 0, 20, 1, 20, 20, 5570572 }, { 2, 3, 16, 19, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 0, 4, 0 },
     { 2, 4, 24, 21, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
 };
 GIMMICKDATA D0631_gim[4] = {
@@ -2242,11 +2163,11 @@ ROOMDATA D0641_room[27] = {
     { 2, 0, 18, 19, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },     { 2, 1, 16, 11, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 2, 2, 16, 3, 14, 1, 0, 0, 7, 2, 0, 0, 0, 0, 20, 1, 20, 20, 4522267 },
 };
-GIMMICKDATA D0641_gim[13] = {
-    { 0, 2, 13546, 19546, 2, 0, 0, 1 }, { 0, 7, 13546, 16500, 2, 1, 0, 1 },  { 0, 7, 13593, 17343, 3, 7, 0, 0 }, { 0, 1, 13546, 23109, 3, 16, 0, 0 },
-    { 1, 2, 14953, 15093, 2, 2, 0, 1 }, { 1, 5, 14953, 12000, 2, 3, 0, 1 },  { 1, 8, 14953, 9000, 2, 4, 0, 1 },  { 1, 5, 15000, 12750, 3, 8, 0, 0 },
-    { 1, 8, 14906, 9750, 3, 9, 0, 0 },  { 1, 1, 15093, 21609, 3, 15, 0, 0 }, { 2, 2, 15093, 7312, 2, 6, 0, 0 },  { 2, 2, 14765, 7500, 2, 7, 0, 0 },
-    { 2, 2, 15000, 6890, 2, 5, 0, 1 },
+GIMMICKDATA D0641_gim[14] = {
+    { 0, 2, 13546, 19546, 2, 0, 0, 1 },  { 0, 7, 13546, 16500, 2, 1, 0, 1 }, { 0, 0, 13546, 25500, 2, 8, 0, 1 },  { 0, 7, 13593, 17343, 3, 7, 0, 0 },
+    { 0, 1, 13546, 23109, 3, 16, 0, 0 }, { 1, 2, 14953, 15093, 2, 2, 0, 1 }, { 1, 5, 14953, 12000, 2, 3, 0, 1 },  { 1, 8, 14953, 9000, 2, 4, 0, 1 },
+    { 1, 5, 15000, 12750, 3, 8, 0, 0 },  { 1, 8, 14906, 9750, 3, 9, 0, 0 },  { 1, 1, 15093, 21609, 3, 15, 0, 0 }, { 2, 2, 15093, 7312, 2, 6, 0, 0 },
+    { 2, 2, 14765, 7500, 2, 7, 0, 0 },   { 2, 2, 15000, 6890, 2, 5, 0, 1 },
 };
 DUNGEON_ATTRB D0651;
 ROOMDATA D0651_room[22] = {
@@ -2274,14 +2195,14 @@ ROOMDATA D0661_room[40] = {
     { 0, 6, 15, 9, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 4, 5, 0 },     { 0, 8, 13, 17, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 10, 2, 0 },
     { 0, 9, 21, 17, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 11, 0 },  { 0, 10, 9, 17, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 8, 0 },
     { 0, 11, 25, 17, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 9, 20, 0 },   { 0, 12, 9, 5, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 1, 0, 19, 21, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 8, 20, 20, 20, 0 }, { 1, 1, 19, 5, 13, 0, 0, 0, 2, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 1, 2, 17, 9, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 1, 8, 4, 3, 0 },      { 1, 3, 25, 9, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
-    { 1, 4, 9, 9, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },     { 1, 8, 19, 17, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 1, 0, 19, 21, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 5, 20, 20, 20, 0 }, { 1, 1, 19, 5, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 1, 2, 17, 9, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 1, 5, 4, 3, 0 },      { 1, 3, 25, 9, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
+    { 1, 4, 9, 9, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },     { 1, 5, 19, 17, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 2, 0, 17, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 2, 1, 11, 15, 0, 2, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
     { 2, 2, 27, 19, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },    { 2, 3, 3, 19, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 1, 0 },
     { 2, 4, 5, 15, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },     { 2, 5, 29, 15, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
     { 2, 6, 27, 7, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 8, 20, 0 },     { 2, 7, 3, 7, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 9, 0 },
-    { 2, 8, 19, 7, 13, 1, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 6, 0 },  { 2, 9, 11, 7, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 7, 20, 0 },
+    { 2, 8, 19, 7, 13, 1, 0, 0, 2, 40, 0, 0, 0, 0, 20, 20, 20, 6, 0 },  { 2, 9, 11, 7, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 7, 20, 0 },
     { 3, 0, 24, 28, 12, 1, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 }, { 3, 1, 16, 28, 0, 1, 0, 0, 0, 13, 0, 0, 0, 0, 3, 20, 2, 0, 0 },
     { 3, 2, 8, 28, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 3, 3, 12, 12, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 4, 1, 20, 20, 0 },
     { 3, 4, 18, 8, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },  { 4, 0, 19, 20, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
@@ -2289,10 +2210,10 @@ ROOMDATA D0661_room[40] = {
     { 4, 3, 13, 14, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 1, 0 },   { 4, 4, 25, 14, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 6, 0 },
     { 4, 5, 5, 12, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },    { 4, 6, 29, 12, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 0 },
 };
-GIMMICKDATA D0661_gim[3] = { { 0, 0, 14296, 23390, 2, 0, 0, 1 }, { 1, 1, 15750, 5437, 2, 1, 0, 1 }, { 0, 8, 11109, 14296, 0, 0, 0, 3 } };
+GIMMICKDATA D0661_gim[3] = { { 0, 0, 14250, 22640, 2, 0, 0, 1 }, { 2, 8, 15281, 8250, 2, 1, 0, 2 }, { 4, 2, 15796, 5625, 2, 2, 0, 1 } };
 DUNGEON_ATTRB D0671;
 ROOMDATA D0671_room[25] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 0, 2, 14, 16, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 1, 3, 20, 0 },    { 0, 3, 6, 16, 2, 1, 2, 0, 0, 11, 0, 0, 0, 0, 5, 4, 20, 2, 0 },
     { 0, 4, 8, 24, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 20, 20, 20, 0 },    { 0, 5, 8, 12, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
     { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 1, 15, 24, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
@@ -2502,36 +2423,37 @@ ROOMDATA D0751_room[39] = {
     { 2, 3, 22, 15, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 1, 20, 0 },    { 2, 4, 10, 15, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
     { 2, 5, 12, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 }, { 3, 0, 18, 25, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
     { 3, 1, 16, 17, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 0, 3, 20, 0 },    { 3, 3, 8, 17, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 1, 0 },
-    { 3, 4, 8, 9, 11, 1, 0, 0, 2, 3, 0, 0, 0, 0, 8, 3, 20, 20, 0 },     { 3, 7, 16, 1, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 5505043 },
+    { 3, 4, 8, 9, 5, 1, 0, 0, 2, 3, 0, 0, 0, 0, 8, 3, 20, 20, 0 },      { 3, 7, 16, 1, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 5505043 },
     { 3, 8, 8, 1, 0, 1, 0, 0, 3, 10, 0, 0, 0, 0, 20, 4, 20, 7, 0 },
 };
-GIMMICKDATA D0751_gim[5] = {
-    { 0, 10, 17953, 6000, 0, 0, 0, 2 }, { 0, 0, 16546, 19218, 2, 0, 0, 1 }, { 0, 9, 10406, 19640, 0, 0, 0, 0 },
-    { 1, 7, 23296, 19640, 0, 0, 0, 0 }, { 2, 2, 19500, 9703, 0, 0, 0, 1 },
+GIMMICKDATA D0751_gim[7] = {
+    { 0, 10, 17953, 6000, 0, 0, 0, 2 }, { 3, 4, 9140, 9656, 2, 1, 0, 0 },   { 0, 0, 16546, 19218, 2, 0, 0, 1 }, { 3, 4, 8484, 10218, 2, 2, 0, 0 },
+    { 0, 9, 10406, 19640, 0, 0, 0, 0 }, { 1, 7, 23296, 19640, 0, 0, 0, 0 }, { 2, 2, 19500, 9703, 0, 0, 0, 1 },
 };
 DUNGEON_ATTRB D0761;
-ROOMDATA D0761_room[33] = {
+ROOMDATA D0761_room[36] = {
     { 0, 0, 16, 28, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 2, 20, 20, 20, 0 }, { 0, 1, 22, 14, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 6, 20, 0 },
     { 0, 2, 16, 24, 2, 0, 2, 0, 0, 15, 0, 0, 0, 0, 7, 0, 4, 3, 0 },     { 0, 3, 20, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 5, 0 },
-    { 0, 4, 12, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 8, 2, 0 },   { 0, 5, 24, 22, 3, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 0, 6, 14, 12, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 7, 9, 1, 0 },    { 0, 7, 16, 20, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
-    { 0, 8, 4, 22, 3, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },    { 0, 9, 10, 14, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 6, 0 },
+    { 0, 4, 12, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 8, 2, 0 },   { 0, 5, 24, 22, 3, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 10, 3, 20, 0 },
+    { 0, 6, 14, 12, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 7, 9, 1, 0 },    { 0, 7, 16, 20, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
+    { 0, 8, 4, 22, 3, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 11, 20, 4, 0 },   { 0, 9, 10, 14, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 6, 0 },
+    { 0, 10, 26, 30, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 5, 20, 20, 20, 0 },  { 0, 11, 6, 30, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 8, 20, 20, 20, 0 },
     { 1, 0, 5, 20, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 5, 0 },  { 1, 1, 17, 28, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 8, 20, 3, 2, 0 },
-    { 1, 2, 21, 26, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 7, 20, 1, 20, 0 },    { 1, 3, 9, 26, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
+    { 1, 2, 21, 26, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 7, 20, 1, 20, 0 },    { 1, 3, 9, 26, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
     { 1, 5, 9, 18, 3, 1, 0, 0, 0, 7, 0, 0, 0, 0, 6, 3, 0, 20, 0 },      { 1, 6, 5, 2, 1, 2, 1, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 9, 0 },
     { 1, 7, 23, 22, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },   { 1, 8, 17, 24, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
     { 1, 9, 21, 8, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 6, 20, 0 },    { 2, 0, 18, 27, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 2, 20, 20, 20, 0 },
-    { 2, 2, 18, 23, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 9, 0, 4, 3, 0 },     { 2, 3, 22, 23, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 6, 0 },
-    { 2, 4, 14, 23, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 2, 0 },   { 2, 5, 22, 5, 1, 2, 1, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },
-    { 2, 6, 26, 21, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 5, 20, 3, 20, 0 },    { 2, 7, 6, 21, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 4, 0 },
-    { 2, 8, 2, 5, 2, 2, 2, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },     { 2, 9, 18, 19, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 3, 0, 18, 25, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 17, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 3, 2, 16, 9, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 4, 3, 19 },    { 3, 3, 24, 9, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
-    { 3, 4, 8, 9, 14, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
+    { 2, 1, 8, 1, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 },   { 2, 2, 18, 23, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 4, 3, 0 },
+    { 2, 3, 22, 23, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 6, 0 },   { 2, 4, 14, 23, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 2, 0 },
+    { 2, 5, 22, 5, 1, 2, 1, 0, 0, 3, 0, 0, 0, 0, 10, 6, 20, 20, 0 },    { 2, 6, 26, 21, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 3, 20, 0 },
+    { 2, 7, 6, 21, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 4, 0 },     { 2, 8, 2, 5, 2, 2, 2, 0, 0, 3, 0, 0, 0, 0, 1, 7, 20, 20, 0 },
+    { 2, 10, 28, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },   { 3, 0, 18, 25, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 3, 1, 16, 17, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 3, 2, 16, 9, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 4, 3, 19 },
+    { 3, 3, 24, 9, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },    { 3, 4, 8, 9, 14, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
 };
-GIMMICKDATA D0761_gim[5] = {
-    { 3, 2, 15093, 9468, 2, 0, 0, 1 },  { 3, 1, 15140, 13125, 3, 6, 0, 0 }, { 0, 9, 8953, 12000, 0, 0, 0, 2 },
-    { 1, 7, 18750, 17953, 0, 0, 0, 1 }, { 1, 9, 17250, 7500, 0, 0, 0, 3 },
+GIMMICKDATA D0761_gim[7] = {
+    { 0, 11, 5953, 24046, 3, 33, 0, 0 }, { 3, 2, 15093, 9468, 2, 0, 0, 1 }, { 3, 1, 15140, 13125, 3, 6, 0, 0 }, { 1, 9, 17250, 7546, 3, 34, 0, 0 },
+    { 2, 10, 22453, 2203, 3, 35, 0, 0 }, { 0, 9, 8953, 12000, 0, 0, 0, 2 }, { 1, 7, 18750, 17953, 0, 0, 0, 1 },
 };
 DUNGEON_ATTRB D0771;
 ROOMDATA D0771_room[42] = {
@@ -2546,190 +2468,193 @@ ROOMDATA D0771_room[42] = {
     { 1, 6, 31, 18, 2, 0, 2, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },   { 1, 7, 25, 12, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
     { 1, 8, 9, 24, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 4, 20, 20, 20, 0 },    { 2, 0, 32, 25, 12, 0, 0, 0, 3, 20, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
     { 2, 1, 16, 23, 2, 1, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 2, 0 },   { 2, 2, 24, 23, 2, 1, 2, 0, 0, 13, 0, 0, 0, 0, 4, 20, 1, 0, 0 },
-    { 2, 3, 8, 23, 2, 1, 2, 0, 0, 13, 0, 0, 0, 0, 5, 20, 8, 1, 0 },     { 2, 4, 24, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 2, 20, 20, 0 },
-    { 2, 5, 8, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 3, 20, 20, 0 },     { 2, 6, 10, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 2, 3, 8, 23, 2, 1, 2, 0, 0, 13, 0, 0, 0, 0, 5, 20, 8, 1, 0 },     { 2, 4, 24, 15, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 2, 20, 20, 0 },
+    { 2, 5, 8, 15, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 3, 20, 20, 0 },     { 2, 6, 10, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
     { 2, 7, 26, 11, 2, 0, 2, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },   { 2, 8, 4, 25, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
-    { 3, 0, 18, 30, 12, 0, 0, 0, 4, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 22, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 2, 0, 3, 4, 0 },
+    { 3, 0, 18, 30, 12, 0, 0, 0, 4, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 22, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 3, 4, 0 },
     { 3, 2, 18, 18, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 5, 1, 20, 20, 0 },    { 3, 3, 8, 22, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 1, 0 },
     { 3, 4, 24, 22, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 9, 20, 1, 20, 0 },    { 3, 5, 16, 10, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 7, 6, 0 },
-    { 3, 6, 24, 10, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },   { 3, 7, 8, 10, 1, 1, 1, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
+    { 3, 6, 24, 10, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },   { 3, 7, 8, 10, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
     { 3, 8, 10, 18, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 }, { 3, 9, 26, 18, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
     { 4, 0, 24, 30, 12, 0, 0, 0, 5, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 }, { 4, 1, 18, 24, 2, 0, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 3, 0 },
     { 4, 2, 2, 18, 32, 2, 0, 0, 6, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },   { 4, 3, 22, 22, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 0, 1, 20, 0 },
 };
-GIMMICKDATA D0771_gim[6] = {
-    { 0, 3, 4500, 13453, 0, 0, 0, 1 }, { 1, 8, 8296, 19546, 0, 0, 0, 0 },  { 1, 7, 20343, 10593, 0, 0, 0, 1 },
-    { 2, 8, 4546, 20296, 0, 0, 0, 2 }, { 3, 9, 21093, 14906, 3, 4, 0, 1 }, { 4, 1, 13968, 19500, 3, 6, 0, 0 },
+GIMMICKDATA D0771_gim[7] = {
+    { 0, 3, 4453, 13453, 3, 27, 0, 0 }, { 1, 7, 20296, 10500, 3, 28, 0, 0 }, { 2, 7, 20953, 9750, 3, 29, 0, 0 }, { 1, 8, 8296, 19546, 0, 0, 0, 0 },
+    { 2, 8, 4546, 20296, 0, 0, 0, 2 },  { 3, 9, 21093, 14906, 3, 4, 0, 1 },  { 4, 1, 13968, 19500, 3, 6, 0, 0 },
 };
 DUNGEON_ATTRB D0781;
 ROOMDATA D0781_room[37] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 2, 0, 7, 3, 0 },
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 7, 3, 0 },
     { 0, 2, 16, 20, 1, 0, 1, 0, 0, 15, 0, 0, 0, 0, 8, 1, 12, 6, 0 },     { 0, 3, 22, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 5, 0 },
-    { 0, 4, 24, 18, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 5, 20, 20, 0 },    { 0, 5, 26, 26, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 4, 20, 3, 20, 0 },
+    { 0, 4, 24, 18, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 5, 20, 20, 0 },    { 0, 5, 26, 26, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 4, 20, 3, 20, 0 },
     { 0, 6, 20, 20, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },    { 0, 7, 10, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 9, 1, 0 },
     { 0, 8, 14, 12, 2, 1, 2, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },    { 0, 9, 6, 26, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 11, 20, 20, 7, 0 },
     { 0, 10, 26, 14, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 }, { 0, 11, 4, 18, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 13, 9, 20, 12, 0 },
     { 0, 12, 12, 20, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 11, 2, 0 },  { 0, 13, 6, 14, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 11, 20, 20, 0 },
     { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 1, 1, 15, 24, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
-    { 1, 2, 23, 24, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },     { 1, 3, 7, 24, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
+    { 1, 2, 23, 24, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },     { 1, 3, 7, 24, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
     { 1, 4, 19, 8, 13, 2, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },   { 1, 5, 9, 20, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
     { 2, 0, 10, 20, 12, 2, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 2, 1, 16, 16, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 2, 2, 16, 12, 1, 0, 1, 0, 0, 15, 0, 0, 0, 0, 5, 1, 4, 3, 0 },      { 2, 3, 20, 10, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 2, 20, 0 },
     { 2, 4, 8, 10, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 2, 0 },      { 2, 5, 16, 8, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
     { 2, 6, 22, 6, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },   { 2, 7, 10, 6, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 3, 0, 18, 25, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 3, 1, 16, 17, 2, 1, 2, 0, 4, 15, 0, 0, 0, 0, 2, 0, 3, 5, 0 },
+    { 3, 0, 18, 25, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 3, 1, 16, 17, 2, 1, 2, 0, 4, 15, 0, 0, 0, 0, 2, 0, 3, 5, 0 },
     { 3, 2, 16, 9, 5, 1, 0, 0, 3, 2, 0, 0, 0, 0, 20, 1, 20, 20, 19 },    { 3, 3, 12, 19, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 1, 0 },
-    { 3, 4, 4, 17, 2, 1, 2, 0, 0, 10, 0, 0, 0, 0, 20, 8, 20, 3, 0 },     { 3, 5, 24, 19, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 6, 0 },
-    { 3, 6, 28, 17, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 7, 5, 20, 0 },     { 3, 7, 28, 25, 2, 1, 2, 0, 0, 1, 0, 0, 0, 0, 6, 20, 20, 20, 0 },
+    { 3, 4, 4, 17, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 8, 20, 3, 0 },     { 3, 5, 24, 19, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 6, 0 },
+    { 3, 6, 28, 17, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 7, 5, 20, 0 },     { 3, 7, 28, 25, 2, 1, 2, 0, 0, 1, 0, 0, 0, 0, 6, 20, 20, 20, 0 },
     { 3, 8, 4, 25, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 4, 20, 20, 20, 0 },
 };
 GIMMICKDATA D0781_gim[5] = {
-
-
-
-
-
-
-
-
     { 0, 13, 6000, 12046, 3, 34, 0, 0 }, { 0, 6, 16500, 16546, 3, 4, 0, 3 }, { 1, 5, 8250, 16546, 3, 33, 0, 0 },
     { 2, 7, 9000, 6000, 3, 35, 0, 0 },   { 2, 5, 13546, 7500, 0, 0, 0, 1 },
 };
 DUNGEON_ATTRB D0791;
-ROOMDATA D0791_room[47] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 4, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+ROOMDATA D0791_room[54] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 0, 2, 10, 8, 0, 2, 0, 0, 0, 15, 0, 0, 0, 0, 3, 1, 5, 4, 0 },      { 0, 3, 16, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
     { 0, 4, 26, 14, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },   { 0, 5, 6, 14, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
     { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 1, 15, 24, 4, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 0, 3, 20, 0 },
     { 1, 2, 23, 10, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 13, 6, 20, 20, 0 },   { 1, 3, 11, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 1, 0 },
-    { 1, 4, 7, 26, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 3, 0 },     { 1, 5, 5, 18, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 7, 0 },
+    { 1, 4, 7, 26, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 3, 0 },     { 1, 5, 5, 18, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 7, 0 },
     { 1, 6, 21, 14, 13, 1, 0, 0, 0, 33, 0, 0, 0, 0, 2, 20, 20, 20, 0 }, { 1, 7, 13, 20, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 8, 20, 5, 20, 0 },
     { 1, 8, 13, 16, 1, 0, 1, 0, 0, 11, 0, 0, 0, 0, 9, 7, 20, 10, 0 },   { 1, 9, 11, 8, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 11, 8, 20, 20, 0 },
     { 1, 10, 17, 16, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 0 },  { 1, 11, 13, 4, 1, 0, 1, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 12, 0 },
-    { 1, 12, 17, 4, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 11, 13, 0 }, { 1, 13, 21, 2, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 12, 20, 0 },
+    { 1, 12, 17, 4, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 11, 13, 0 }, { 1, 13, 21, 2, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 12, 20, 0 },
     { 2, 0, 10, 4, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 6, 20, 20, 0 },  { 2, 1, 18, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 7, 20, 20, 0 },
-    { 2, 2, 16, 14, 3, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 5, 3, 0 },    { 2, 3, 24, 16, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 4, 20, 2, 9, 0 },
+    { 2, 2, 16, 14, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 5, 3, 0 },    { 2, 3, 24, 16, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 4, 20, 2, 9, 0 },
     { 2, 4, 24, 12, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 8, 3, 20, 20, 0 },    { 2, 5, 12, 16, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 6, 20, 10, 2, 0 },
     { 2, 6, 12, 12, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 5, 20, 20, 0 },    { 2, 7, 16, 26, 13, 1, 0, 0, 0, 33, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
     { 2, 8, 22, 4, 3, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 2, 9, 28, 14, 4, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 2, 10, 4, 14, 4, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },   { 3, 0, 16, 16, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 2, 10, 4, 14, 4, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },   { 3, 0, 24, 0, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 10, 20, 20, 0 },
     { 3, 1, 10, 20, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 }, { 3, 2, 22, 24, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 6, 0 },
-    { 3, 3, 18, 24, 1, 0, 1, 0, 0, 15, 0, 0, 0, 0, 0, 8, 4, 2, 0 },     { 3, 4, 14, 24, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 3, 0 },
+    { 3, 3, 18, 24, 1, 0, 1, 0, 0, 15, 0, 0, 0, 0, 11, 8, 4, 2, 0 },    { 3, 4, 14, 24, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 3, 0 },
     { 3, 5, 10, 24, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 1, 20, 20, 4, 0 },    { 3, 6, 26, 24, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 7, 20, 2, 20, 0 },
     { 3, 7, 26, 20, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },   { 3, 8, 18, 28, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
-    { 4, 0, 18, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 4, 1, 16, 16, 0, 1, 0, 0, 3, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 4, 2, 16, 8, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 9, 10, 0 },    { 4, 4, 28, 8, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 10, 20, 0 },
-    { 4, 5, 4, 8, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 9, 0 },     { 4, 9, 12, 10, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 2, 0 },
-    { 4, 10, 24, 10, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 4, 0 },
+    { 3, 9, 16, 8, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 11, 14, 10, 0 },  { 3, 10, 24, 8, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 20, 9, 20, 0 },
+    { 3, 11, 16, 16, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 9, 3, 20, 20, 0 },   { 3, 12, 8, 0, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 14, 20, 20, 0 },
+    { 3, 14, 8, 8, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 12, 20, 20, 9, 0 },    { 4, 0, 18, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 4, 1, 16, 16, 0, 1, 0, 0, 3, 15, 0, 0, 0, 0, 2, 0, 6, 3, 0 },     { 4, 2, 16, 8, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 9, 10, 0 },
+    { 4, 3, 24, 16, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },   { 4, 4, 28, 8, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 10, 20, 3276872 },
+    { 4, 5, 4, 8, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 9, 0 },     { 4, 6, 8, 16, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 4, 9, 12, 10, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 2, 0 },   { 4, 10, 24, 10, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 4, 0 },
 };
 GIMMICKDATA D0791_gim[5] = {
     { 1, 10, 14296, 13500, 3, 33, 0, 0 }, { 4, 2, 15000, 8203, 2, 0, 0, 0 },  { 3, 7, 21000, 16453, 3, 34, 0, 0 },
     { 0, 4, 20953, 12046, 3, 35, 0, 0 },  { 3, 8, 15046, 22640, 3, 4, 0, 0 },
 };
 DUNGEON_ATTRB D0801;
-ROOMDATA D0801_room[37] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 16, 28, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+ROOMDATA D0801_room[43] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 16, 28, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 0, 2, 14, 20, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 4, 1, 5, 3, 0 },     { 0, 3, 22, 20, 2, 1, 2, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
-    { 0, 4, 14, 12, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 6, 2, 8, 7, 0 },     { 0, 5, 6, 20, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
+    { 0, 4, 14, 12, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 6, 2, 8, 7, 0 },     { 0, 5, 6, 20, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
     { 0, 6, 16, 8, 3, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 0, 7, 22, 14, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 4, 20, 0 },
     { 0, 8, 10, 14, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },   { 1, 0, 7, 22, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
     { 1, 1, 11, 16, 3, 2, 0, 0, 0, 15, 0, 0, 0, 0, 4, 2, 0, 3, 0 },     { 1, 2, 17, 32, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 1, 3, 27, 22, 1, 0, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },   { 1, 4, 15, 8, 3, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
+    { 1, 3, 27, 22, 1, 0, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },   { 1, 4, 15, 8, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
     { 2, 0, 18, 26, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 }, { 2, 1, 18, 30, 1, 0, 1, 0, 0, 13, 0, 0, 0, 0, 0, 20, 3, 2, 0 },
-    { 2, 2, 22, 28, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },    { 2, 3, 10, 28, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
-    { 2, 4, 22, 20, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },    { 2, 5, 10, 20, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },
-    { 2, 6, 24, 16, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },   { 2, 7, 12, 16, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
-    { 3, 0, 17, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 2, 20, 20, 20, 0 }, { 3, 2, 15, 16, 3, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 4, 3, 0 },
-    { 3, 3, 23, 18, 2, 0, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 6, 0 },   { 3, 4, 11, 18, 2, 0, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 2, 0 },
-    { 3, 5, 3, 16, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 4, 0 },     { 3, 6, 27, 16, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 7, 20, 3, 20, 0 },
-    { 3, 7, 29, 12, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 6, 20, 20, 0 }, { 3, 8, 5, 12, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
-    { 4, 0, 18, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 4, 1, 16, 16, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 2, 2, 22, 28, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },    { 2, 3, 10, 28, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
+    { 2, 4, 22, 20, 7, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },    { 2, 5, 10, 20, 7, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },
+    { 2, 6, 22, 12, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 9, 4, 20, 20, 0 },    { 2, 7, 10, 12, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 8, 5, 20, 20, 0 },
+    { 2, 8, 10, 4, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 11, 7, 20, 20, 0 },    { 2, 9, 22, 4, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 6, 20, 20, 0 },
+    { 2, 10, 24, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 9, 20, 20, 0 },   { 2, 11, 12, 0, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 },
+    { 3, 0, 17, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 2, 20, 20, 20, 0 }, { 3, 1, 23, 16, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 3, 20, 2, 20, 0 },
+    { 3, 2, 15, 16, 7, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 6, 1, 0 },    { 3, 3, 23, 8, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 1, 4, 7, 0 },
+    { 3, 4, 15, 8, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 9, 20, 5, 3, 0 },     { 3, 5, 7, 8, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 6, 8, 4, 0 },
+    { 3, 6, 7, 16, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 2, 0 },     { 3, 7, 31, 10, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
+    { 3, 8, 3, 10, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },    { 3, 9, 17, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 4, 0, 18, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 4, 1, 16, 16, 5, 1, 0, 0, 3, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 4, 2, 16, 8, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 5, 3, 0 },     { 4, 3, 24, 8, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 9, 20, 2, 20, 0 },
-    { 4, 5, 8, 8, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 2, 0 },      { 4, 8, 8, 0, 14, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
-    { 4, 9, 24, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 4, 5, 8, 8, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 2, 0 },      { 4, 8, 8, 0, 14, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 3342429 },
+    { 4, 9, 24, 0, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
 };
-GIMMICKDATA D0801_gim[5] = {
-    { 4, 1, 15093, 12375, 3, 6, 0, 0 }, { 4, 2, 15000, 8203, 2, 0, 0, 0 }, { 2, 6, 19500, 13546, 0, 0, 0, 1 },
-    { 0, 8, 8953, 12000, 0, 0, 0, 2 },  { 3, 8, 5250, 10546, 0, 0, 0, 1 },
+GIMMICKDATA D0801_gim[4] = {
+    { 4, 2, 15000, 8203, 2, 0, 0, 0 },
+    { 3, 7, 24796, 9046, 3, 33, 0, 0 },
+    { 1, 3, 21750, 18046, 3, 35, 0, 0 },
+    { 2, 10, 19453, 1546, 3, 34, 0, 0 },
 };
 DUNGEON_ATTRB D0811;
 ROOMDATA D0811_room[41] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 8, 2, 0 },
-    { 0, 2, 22, 24, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },     { 0, 4, 18, 8, 1, 2, 1, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 0, 5, 2, 18, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 9, 0 },   { 0, 8, 6, 24, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 1, 0 },
-    { 0, 9, 6, 16, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 8, 5, 20, 0 },      { 1, 0, 19, 26, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
-    { 1, 1, 11, 16, 13, 1, 0, 0, 0, 33, 0, 0, 0, 0, 6, 20, 4, 20, 0 },   { 1, 2, 11, 24, 0, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 0, 0 },
-    { 1, 3, 3, 24, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 2, 0 },      { 1, 4, 3, 16, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 5, 3, 20, 20, 0 },
-    { 1, 5, 3, 8, 1, 1, 1, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 6, 0 },      { 1, 6, 11, 8, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 5, 8, 0 },
-    { 1, 7, 35, 10, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 0 },    { 1, 8, 19, 4, 2, 2, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 6, 7, 0 },
-    { 2, 0, 15, 3, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },   { 2, 1, 15, 11, 1, 1, 1, 0, 0, 13, 0, 0, 0, 0, 0, 20, 4, 3, 0 },
-    { 2, 2, 23, 19, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 3, 8, 20, 20, 0 },     { 2, 3, 23, 11, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 1, 20, 0 },
-    { 2, 4, 11, 13, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 1, 0 },    { 2, 5, 3, 11, 1, 1, 1, 0, 0, 10, 0, 0, 0, 0, 20, 6, 20, 4, 0 },
-    { 2, 6, 3, 19, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 7, 0 },      { 2, 7, 11, 19, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 6, 20, 0 },
-    { 2, 8, 25, 27, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 20, 20, 20, 0 },    { 3, 0, 4, 26, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
-    { 3, 1, 12, 26, 0, 1, 0, 0, 0, 13, 0, 0, 0, 0, 4, 20, 0, 2, 0 },     { 3, 2, 20, 26, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 8, 20, 1, 20, 0 },
-    { 3, 3, 14, 10, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },    { 3, 4, 14, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 5, 1, 20, 20, 0 },
-    { 3, 5, 12, 14, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 3, 4, 20, 20, 0 },     { 3, 8, 22, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 9, 2, 20, 20, 0 },
-    { 3, 9, 20, 14, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 10, 8, 20, 20, 0 },    { 3, 10, 22, 10, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 11, 9, 20, 20, 0 },
-    { 3, 11, 20, 2, 13, 1, 0, 0, 0, 34, 0, 0, 0, 0, 20, 10, 20, 20, 0 }, { 4, 0, 16, 24, 12, 1, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 4, 1, 16, 16, 2, 1, 2, 0, 3, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },     { 4, 2, 16, 8, 5, 1, 0, 0, 1, 3, 0, 0, 0, 0, 4, 1, 20, 20, 0 },
-    { 4, 3, 8, 0, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },      { 4, 4, 16, 0, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 3, 5, 0 },
-    { 4, 5, 24, 0, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 0 },
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },     { 0, 1, 14, 24, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 8, 2, 0 },
+    { 0, 2, 22, 24, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },        { 0, 4, 18, 8, 1, 2, 1, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 0, 5, 2, 18, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 9, 0 },      { 0, 8, 6, 24, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 1, 0 },
+    { 0, 9, 6, 16, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 8, 5, 20, 0 },         { 1, 0, 19, 26, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
+    { 1, 1, 11, 16, 13, 1, 0, 0, 0, 33, 0, 0, 0, 0, 6, 20, 4, 20, 0 },      { 1, 2, 11, 24, 0, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 0, 0 },
+    { 1, 3, 3, 24, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 2, 0 },         { 1, 4, 3, 16, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 5, 3, 20, 20, 0 },
+    { 1, 5, 3, 8, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 6, 0 },         { 1, 6, 11, 8, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 5, 8, 0 },
+    { 1, 7, 35, 10, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 0 },       { 1, 8, 19, 4, 2, 2, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 6, 7, 0 },
+    { 2, 0, 15, 3, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },      { 2, 1, 15, 11, 1, 1, 1, 0, 0, 13, 0, 0, 0, 0, 0, 20, 4, 3, 0 },
+    { 2, 2, 23, 19, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 3, 8, 20, 20, 0 },        { 2, 3, 23, 11, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 1, 20, 0 },
+    { 2, 4, 11, 13, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 1, 0 },       { 2, 5, 3, 11, 1, 1, 1, 0, 0, 10, 0, 0, 0, 0, 20, 6, 20, 4, 0 },
+    { 2, 6, 3, 19, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 7, 0 },         { 2, 7, 11, 19, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 6, 20, 0 },
+    { 2, 8, 25, 27, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 20, 20, 20, 0 },       { 3, 0, 4, 26, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 3, 1, 12, 26, 0, 1, 0, 0, 0, 13, 0, 0, 0, 0, 4, 20, 0, 2, 0 },        { 3, 2, 20, 26, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 8, 20, 1, 20, 0 },
+    { 3, 3, 14, 10, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },       { 3, 4, 14, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 5, 1, 20, 20, 0 },
+    { 3, 5, 12, 14, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 4, 20, 20, 0 },        { 3, 8, 22, 22, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 9, 2, 20, 20, 0 },
+    { 3, 9, 20, 14, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 10, 8, 20, 20, 0 },       { 3, 10, 22, 10, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 11, 9, 20, 20, 0 },
+    { 3, 11, 20, 2, 13, 1, 0, 0, 0, 34, 0, 0, 0, 0, 20, 10, 20, 20, 0 },    { 4, 0, 16, 24, 12, 1, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 4, 1, 16, 16, 5, 1, 0, 0, 3, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },        { 4, 2, 16, 8, 5, 1, 0, 0, 1, 3, 0, 0, 0, 0, 4, 1, 20, 20, 0 },
+    { 4, 3, 8, 0, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },         { 4, 4, 16, 0, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 3, 5, 0 },
+    { 4, 5, 24, 0, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 3407943 },
 };
-GIMMICKDATA D0811_gim[5] = {
-    { 3, 3, 12000, 9093, 3, 35, 0, 0 },  { 4, 2, 15000, 8203, 2, 0, 0, 0 },  { 14, 0, 28640, 46, 0, 0, 0, 0 },
-    { 2, 8, 20250, 21796, 3, 34, 0, 0 }, { 1, 7, 27656, 9000, 3, 33, 0, 0 },
+GIMMICKDATA D0811_gim[4] = {
+    { 3, 3, 12000, 9093, 3, 35, 0, 0 },
+    { 4, 2, 15000, 8203, 2, 0, 0, 0 },
+    { 2, 8, 20250, 21796, 3, 34, 0, 0 },
+    { 1, 7, 27656, 9000, 3, 33, 0, 0 },
 };
 DUNGEON_ATTRB D0821;
-ROOMDATA D0821_room[51] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 3, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 10, 16, 2, 2, 2, 0, 0, 15, 0, 0, 0, 0, 2, 0, 6, 3, 0 },
-    { 0, 2, 10, 0, 1, 2, 1, 0, 0, 14, 0, 0, 0, 0, 20, 1, 8, 5, 0 },     { 0, 3, 26, 20, 2, 1, 2, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
-    { 0, 5, 26, 4, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 2, 20, 0 },  { 0, 6, 2, 20, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 1, 0 },
-    { 0, 7, 2, 12, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 8, 6, 20, 20, 0 },     { 0, 8, 2, 4, 1, 1, 1, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 2, 0 },
-    { 1, 0, 3, 15, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },  { 1, 1, 11, 11, 2, 2, 2, 0, 0, 13, 0, 0, 0, 0, 3, 20, 0, 2, 0 },
-    { 1, 2, 27, 15, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 1, 20, 0 }, { 1, 3, 15, 3, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 20, 4, 0 },
-    { 1, 4, 23, 5, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },    { 2, 0, 3, 15, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
-    { 2, 1, 11, 17, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 0, 2, 0 },   { 2, 2, 15, 17, 2, 0, 2, 0, 0, 7, 0, 0, 0, 0, 5, 7, 1, 20, 0 },
-    { 2, 3, 21, 25, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 11, 20, 0 },   { 2, 4, 23, 21, 1, 0, 1, 0, 0, 7, 0, 0, 0, 0, 9, 3, 6, 20, 0 },
-    { 2, 5, 13, 9, 2, 1, 2, 0, 0, 10, 0, 0, 0, 0, 20, 2, 20, 8, 0 },    { 2, 6, 19, 21, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 4, 0 },
-    { 2, 7, 15, 21, 1, 0, 1, 0, 0, 11, 0, 0, 0, 0, 2, 11, 20, 6, 0 },   { 2, 8, 21, 9, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 9, 5, 20, 0 },
-    { 2, 9, 23, 17, 2, 0, 2, 0, 0, 11, 0, 0, 0, 0, 8, 4, 20, 10, 0 },   { 2, 10, 27, 17, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 9, 12, 0 },
-    { 2, 11, 13, 25, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 3, 0 },   { 2, 12, 31, 15, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 10, 20, 0 },
-    { 3, 0, 3, 15, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },  { 3, 1, 11, 17, 2, 0, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 0, 2, 0 },
-    { 3, 2, 15, 17, 1, 0, 1, 0, 0, 14, 0, 0, 0, 0, 20, 9, 1, 5, 0 },    { 3, 3, 15, 13, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 6, 20, 8, 7, 0 },
-    { 3, 4, 23, 15, 1, 1, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },   { 3, 5, 19, 17, 2, 0, 2, 0, 0, 13, 0, 0, 0, 0, 7, 20, 2, 4, 0 },
-    { 3, 6, 13, 5, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 3, 20, 20, 0 },    { 3, 7, 19, 13, 1, 0, 1, 0, 0, 6, 0, 0, 0, 0, 20, 5, 3, 20, 0 },
-    { 3, 8, 11, 13, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },   { 3, 9, 13, 21, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 11, 20, 20, 0 },
-    { 3, 10, 15, 1, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 6, 20, 20, 0 }, { 3, 11, 15, 29, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 9, 20, 20, 20, 0 },
-    { 4, 0, 18, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 }, { 4, 1, 16, 16, 2, 1, 2, 0, 2, 3, 0, 0, 0, 0, 2, 4, 20, 20, 0 },
-    { 4, 2, 16, 8, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 11, 12, 0 },   { 4, 3, 18, 28, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 4, 0, 7, 5, 0 },
-    { 4, 4, 18, 24, 2, 0, 2, 0, 0, 15, 0, 0, 0, 0, 1, 3, 8, 6, 0 },     { 4, 5, 22, 28, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 4, 6, 22, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 9, 0 },   { 4, 7, 14, 28, 1, 0, 1, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
-    { 4, 8, 14, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 10, 4, 0 },  { 4, 9, 26, 22, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 6, 20, 0 },
-    { 4, 10, 6, 22, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 8, 0 },   { 4, 11, 8, 8, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
-    { 4, 12, 24, 8, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
+ROOMDATA D0821_room[50] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 3, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },   { 0, 1, 10, 16, 2, 2, 2, 0, 0, 15, 0, 0, 0, 0, 2, 0, 6, 3, 0 },
+    { 0, 2, 10, 0, 1, 2, 1, 0, 0, 14, 0, 0, 0, 0, 20, 1, 8, 5, 0 },       { 0, 3, 26, 20, 2, 1, 2, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+    { 0, 5, 26, 4, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 2, 20, 0 },    { 0, 6, 2, 20, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 1, 0 },
+    { 0, 7, 2, 12, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 6, 20, 20, 0 },       { 0, 8, 2, 4, 1, 1, 1, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 2, 0 },
+    { 1, 0, 3, 15, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 1, 1, 11, 11, 2, 2, 2, 0, 0, 5, 0, 0, 0, 0, 3, 20, 0, 20, 0 },
+    { 1, 2, 23, 3, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 3, 20, 0 },    { 1, 3, 15, 3, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 20, 2, 0 },
+    { 2, 0, 3, 15, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 2, 1, 11, 17, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 0, 2, 0 },
+    { 2, 2, 15, 17, 2, 0, 2, 0, 0, 7, 0, 0, 0, 0, 5, 7, 1, 20, 0 },       { 2, 3, 21, 25, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 4, 20, 11, 20, 0 },
+    { 2, 4, 23, 21, 1, 0, 1, 0, 0, 7, 0, 0, 0, 0, 9, 3, 6, 20, 0 },       { 2, 5, 13, 9, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 2, 20, 8, 0 },
+    { 2, 6, 19, 21, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 4, 0 },     { 2, 7, 15, 21, 1, 0, 1, 0, 0, 11, 0, 0, 0, 0, 2, 11, 20, 6, 0 },
+    { 2, 8, 21, 9, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 9, 5, 20, 0 },       { 2, 9, 23, 17, 2, 0, 2, 0, 0, 11, 0, 0, 0, 0, 8, 4, 20, 10, 0 },
+    { 2, 10, 27, 17, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 9, 12, 0 },   { 2, 11, 13, 25, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 3, 0 },
+    { 2, 12, 31, 15, 13, 1, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 10, 20, 0 }, { 3, 0, 3, 15, 12, 1, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 3, 1, 11, 17, 2, 0, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 0, 2, 0 },     { 3, 2, 15, 17, 1, 0, 1, 0, 0, 14, 0, 0, 0, 0, 20, 9, 1, 5, 0 },
+    { 3, 3, 15, 13, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 6, 20, 8, 7, 0 },      { 3, 4, 23, 15, 1, 1, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
+    { 3, 5, 19, 17, 2, 0, 2, 0, 0, 13, 0, 0, 0, 0, 7, 20, 2, 4, 0 },      { 3, 6, 13, 5, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 3, 20, 20, 0 },
+    { 3, 7, 19, 13, 1, 0, 1, 0, 0, 6, 0, 0, 0, 0, 20, 5, 3, 20, 0 },      { 3, 8, 11, 13, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
+    { 3, 9, 13, 21, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 11, 20, 20, 0 },     { 3, 10, 15, 1, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 6, 20, 20, 0 },
+    { 3, 11, 15, 29, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 9, 20, 20, 20, 0 },    { 4, 0, 18, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
+    { 4, 1, 16, 16, 2, 1, 2, 0, 2, 3, 0, 0, 0, 0, 2, 4, 20, 20, 0 },      { 4, 2, 16, 8, 5, 1, 0, 0, 1, 14, 0, 0, 0, 0, 20, 1, 11, 12, 0 },
+    { 4, 3, 18, 28, 0, 0, 0, 0, 0, 15, 0, 0, 0, 0, 4, 0, 7, 5, 0 },       { 4, 4, 18, 24, 2, 0, 2, 0, 0, 15, 0, 0, 0, 0, 1, 3, 8, 6, 0 },
+    { 4, 5, 22, 28, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },     { 4, 6, 22, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 9, 0 },
+    { 4, 7, 14, 28, 1, 0, 1, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },     { 4, 8, 14, 24, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 10, 4, 0 },
+    { 4, 9, 26, 22, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 6, 20, 0 },     { 4, 10, 6, 22, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 8, 0 },
+    { 4, 11, 8, 8, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },      { 4, 12, 24, 8, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 3473478 },
 };
-GIMMICKDATA D0821_gim[5] = {
-    { 3, 8, 9750, 11250, 0, 0, 0, 2 },  { 4, 2, 15000, 8203, 2, 0, 0, 0 },    { 4, 5, 18046, 22546, 3, 34, 0, 0 },
-    { 1, 4, 18703, 5250, 3, 33, 0, 0 }, { 3, 11, 12750, 23296, 3, 35, 0, 0 },
+GIMMICKDATA D0821_gim[4] = {
+    { 3, 8, 9750, 11250, 0, 0, 0, 2 },
+    { 4, 2, 15000, 8203, 2, 0, 0, 0 },
+    { 4, 5, 18046, 22546, 3, 34, 0, 0 },
+    { 3, 11, 12750, 23296, 3, 35, 0, 0 },
 };
 DUNGEON_ATTRB D0831;
-ROOMDATA D0831_room[51] = {
+ROOMDATA D0831_room[52] = {
     { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 0, 2, 14, 16, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 1, 6, 3, 0 },     { 0, 3, 22, 18, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 4, 0 },
+    { 0, 2, 14, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 1, 6, 3, 0 },     { 0, 3, 22, 18, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 4, 0 },
     { 0, 4, 26, 18, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 13, 20, 3, 20, 0 },   { 0, 5, 16, 12, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
     { 0, 6, 10, 18, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 2, 0 },   { 0, 7, 6, 18, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 14, 20, 20, 6, 0 },
     { 0, 9, 20, 8, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 12, 0 },   { 0, 10, 12, 8, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 11, 20, 0 },
     { 0, 11, 4, 6, 3, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 14, 20, 10, 0 },  { 0, 12, 24, 6, 3, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 13, 9, 20, 0 },
     { 0, 13, 26, 14, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 12, 4, 20, 20, 0 },  { 0, 14, 6, 14, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 11, 7, 20, 20, 0 },
-    { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 1, 15, 24, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 0, 7, 2, 0 },
+    { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 1, 15, 24, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 0, 7, 2, 0 },
     { 1, 2, 23, 26, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 8, 0 },   { 1, 3, 27, 22, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 9, 8, 20, 20, 0 },
     { 1, 4, 21, 16, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 9, 0 }, { 1, 5, 17, 20, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
     { 1, 6, 13, 16, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 12, 20, 0 },  { 1, 7, 11, 26, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 14, 1, 0 },
     { 1, 8, 27, 26, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 3, 20, 2, 20, 0 },    { 1, 9, 25, 14, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 3, 4, 20, 0 },
     { 1, 12, 5, 14, 11, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 13, 20, 6, 0 }, { 1, 13, 7, 22, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 12, 14, 20, 20, 0 },
     { 1, 14, 7, 26, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 13, 20, 20, 7, 0 },   { 2, 0, 18, 15, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 7, 6, 0 },
-    { 2, 1, 16, 23, 3, 1, 0, 0, 0, 13, 0, 0, 0, 0, 8, 20, 3, 2, 0 },    { 2, 2, 24, 25, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },
+    { 2, 1, 16, 23, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 8, 20, 3, 2, 0 },    { 2, 2, 24, 25, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },
     { 2, 3, 12, 25, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 1, 0 },    { 2, 4, 12, 21, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },
     { 2, 5, 24, 21, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },    { 2, 6, 22, 13, 3, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
     { 2, 7, 10, 13, 3, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 0, 0 },   { 2, 8, 18, 19, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
@@ -2739,58 +2664,60 @@ ROOMDATA D0831_room[51] = {
     { 3, 6, 7, 8, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 5, 10, 9, 0 },     { 3, 7, 23, 8, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 8, 0 },
     { 3, 8, 31, 10, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 7, 20, 0 },   { 3, 9, 15, 8, 1, 1, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 6, 7, 0 },
     { 3, 10, 3, 10, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 6, 0 }, { 4, 0, 24, 29, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
-    { 4, 1, 16, 27, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 0, 0 },    { 4, 2, 16, 15, 5, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 4, 4, 18, 23, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 1, 20, 20, 0 },
+    { 4, 1, 16, 27, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 0, 0 },    { 4, 2, 16, 15, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 4, 20, 20, 0 },
+    { 4, 3, 16, 7, 5, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },    { 4, 4, 18, 23, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 1, 20, 20, 0 },
 };
 GIMMICKDATA D0831_gim[6] = {
-    { 1, 6, 11250, 13453, 3, 28, 0, 0 }, { 0, 9, 16406, 7500, 3, 29, 0, 0 }, { 4, 4, 15000, 17671, 3, 6, 0, 0 },
+    { 1, 6, 11250, 13453, 3, 28, 0, 0 }, { 0, 9, 16406, 7500, 3, 29, 0, 0 }, { 4, 2, 15140, 11812, 3, 6, 0, 0 },
     { 3, 8, 24703, 9000, 3, 27, 0, 0 },  { 0, 10, 10593, 7453, 0, 0, 0, 3 }, { 1, 5, 14250, 16500, 3, 4, 0, 1 },
 };
 DUNGEON_ATTRB D0841;
-ROOMDATA D0841_room[86] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 2, 0, 4, 5, 0 },
-    { 0, 2, 14, 16, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 7, 1, 6, 3, 0 },     { 0, 3, 22, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
-    { 0, 4, 10, 26, 2, 0, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },   { 0, 5, 22, 26, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
-    { 0, 6, 10, 18, 2, 0, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },   { 0, 7, 16, 12, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 1, 0, 17, 28, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 4, 20, 20, 20, 0 }, { 1, 4, 17, 24, 2, 0, 2, 0, 0, 15, 0, 0, 0, 0, 5, 0, 8, 9, 0 },
-    { 1, 5, 15, 16, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 4, 7, 6, 0 },    { 1, 6, 23, 18, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
-    { 1, 7, 11, 18, 1, 0, 1, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },   { 1, 8, 13, 24, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },
-    { 1, 9, 21, 24, 1, 0, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 0 },   { 2, 0, 4, 17, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
-    { 2, 1, 16, 23, 3, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 2, 0 },   { 2, 2, 24, 23, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 3, 20, 1, 20, 0 },
-    { 2, 3, 24, 15, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 11, 2, 7, 6, 0 },    { 2, 4, 8, 23, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
-    { 2, 5, 8, 15, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 10, 4, 0, 8, 0 },     { 2, 6, 32, 17, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 2, 7, 20, 17, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },   { 2, 8, 16, 17, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
-    { 2, 10, 10, 11, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },  { 2, 11, 26, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
-    { 3, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 15, 24, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 3, 2, 15, 16, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },    { 3, 3, 15, 8, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 5, 4, 0 },
-    { 3, 4, 23, 8, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 7, 20, 3, 20, 0 },     { 3, 5, 7, 8, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 3, 0 },
-    { 3, 6, 9, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },   { 3, 7, 25, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 4, 0, 17, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 4, 1, 15, 23, 7, 1, 0, 0, 0, 15, 0, 0, 0, 0, 7, 0, 4, 2, 0 },
-    { 4, 2, 23, 23, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 3, 20, 1, 20, 0 },    { 4, 3, 25, 19, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
-    { 4, 4, 7, 23, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },     { 4, 5, 9, 19, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 8, 4, 20, 20, 0 },
-    { 4, 6, 23, 11, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },   { 4, 7, 17, 19, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 9, 1, 20, 20, 0 },
-    { 4, 8, 7, 11, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 5, 20, 20, 0 },    { 4, 9, 15, 11, 3, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },
-    { 4, 10, 9, 7, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 },  { 5, 0, 16, 30, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 5, 1, 16, 26, 2, 0, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 4, 3, 0 },    { 5, 3, 20, 24, 3, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },
-    { 5, 4, 8, 24, 3, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },     { 5, 5, 20, 16, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },
-    { 5, 6, 8, 16, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 8, 4, 20, 20, 0 },     { 5, 7, 20, 8, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 9, 20, 0 },
-    { 5, 8, 8, 8, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },     { 5, 9, 16, 10, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 10, 20, 20, 7, 0 },
-    { 5, 10, 16, 6, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 9, 20, 20, 0 }, { 6, 0, 17, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 6, 1, 15, 23, 2, 1, 2, 0, 0, 7, 0, 0, 0, 0, 2, 0, 5, 20, 0 },     { 6, 2, 17, 19, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
-    { 6, 3, 15, 11, 3, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 2, 20, 4, 0 },   { 6, 4, 23, 13, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 6, 0 },
-    { 6, 5, 11, 25, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 1, 0 },   { 6, 6, 27, 11, 3, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 8, 4, 20, 0 },
-    { 6, 7, 3, 23, 3, 1, 0, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 5, 0 },     { 6, 8, 29, 19, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 6, 20, 20, 20, 0 },
-    { 6, 9, 5, 19, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },    { 7, 0, 29, 18, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
-    { 7, 1, 29, 22, 2, 0, 2, 0, 0, 5, 0, 0, 0, 0, 0, 20, 2, 20, 0 },    { 7, 2, 21, 20, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 1, 0 },
-    { 7, 3, 5, 16, 2, 2, 2, 0, 0, 11, 0, 0, 0, 0, 4, 5, 20, 2, 0 },     { 7, 4, 9, 8, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 3, 20, 20, 0 },
-    { 7, 5, 11, 32, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 20, 20, 20, 0 },   { 7, 6, 11, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 8, 0, 16, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 8, 1, 14, 23, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
-    { 8, 2, 22, 23, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },    { 8, 3, 6, 23, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
-    { 8, 4, 22, 15, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },    { 8, 5, 6, 15, 2, 1, 2, 0, 0, 11, 0, 0, 0, 0, 8, 3, 20, 7, 0 },
-    { 8, 6, 22, 7, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 8, 7, 14, 15, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 9, 20, 5, 20, 0 },
-    { 8, 8, 6, 7, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },     { 8, 9, 16, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 7, 20, 20, 0 },
-    { 9, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 9, 1, 16, 23, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 20, 20, 0 },
-    { 9, 2, 12, 3, 24, 2, 0, 0, 1, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },   { 9, 3, 18, 19, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 1, 20, 20, 0 },
+ROOMDATA D0841_room[89] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 2, 0, 4, 5, 0 },
+    { 0, 2, 14, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 7, 1, 6, 3, 0 },      { 0, 3, 22, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
+    { 0, 4, 10, 26, 2, 0, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 0, 5, 22, 26, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+    { 0, 6, 10, 18, 2, 0, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },    { 0, 7, 14, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 2, 20, 20, 0 },
+    { 0, 8, 16, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 7, 20, 20, 0 },   { 1, 0, 17, 28, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 4, 20, 20, 20, 0 },
+    { 1, 1, 15, 8, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 2, 0 },     { 1, 2, 23, 8, 0, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 3, 0 },
+    { 1, 3, 31, 10, 13, 0, 0, 0, 0, 36, 0, 0, 0, 0, 20, 20, 2, 20, 0 },  { 1, 4, 17, 24, 2, 0, 2, 0, 0, 15, 0, 0, 0, 0, 5, 0, 8, 9, 0 },
+    { 1, 5, 15, 16, 1, 1, 1, 0, 0, 7, 0, 0, 0, 0, 1, 4, 6, 20, 0 },      { 1, 6, 7, 16, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
+    { 1, 8, 13, 24, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },    { 1, 9, 21, 24, 1, 0, 1, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 0 },
+    { 2, 0, 4, 17, 12, 0, 0, 0, 0, 24, 0, 0, 0, 0, 20, 20, 20, 5, 0 },   { 2, 1, 16, 23, 3, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 2, 0 },
+    { 2, 2, 24, 23, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 3, 20, 1, 20, 0 },     { 2, 3, 24, 15, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 11, 2, 7, 6, 0 },
+    { 2, 4, 8, 23, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },      { 2, 5, 8, 15, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 10, 4, 0, 8, 0 },
+    { 2, 6, 32, 17, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },    { 2, 7, 20, 17, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
+    { 2, 8, 16, 17, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },    { 2, 10, 10, 11, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 2, 11, 26, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 }, { 3, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 3, 1, 15, 24, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },     { 3, 2, 15, 16, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
+    { 3, 3, 15, 8, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 5, 4, 0 },      { 3, 4, 23, 8, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 7, 20, 3, 20, 0 },
+    { 3, 5, 7, 8, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 3, 0 },       { 3, 6, 9, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 3, 7, 25, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },     { 4, 0, 17, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 4, 1, 15, 23, 7, 1, 0, 0, 0, 15, 0, 0, 0, 0, 7, 0, 4, 2, 0 },      { 4, 2, 23, 23, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 3, 20, 1, 20, 0 },
+    { 4, 3, 25, 19, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },     { 4, 4, 7, 23, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
+    { 4, 5, 9, 19, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 8, 4, 20, 20, 0 },      { 4, 6, 23, 11, 1, 1, 1, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 4, 7, 17, 19, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 9, 1, 20, 20, 0 },     { 4, 8, 7, 11, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 5, 20, 20, 0 },
+    { 4, 9, 15, 11, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },    { 4, 10, 9, 7, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 },
+    { 5, 0, 16, 30, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 5, 1, 16, 26, 2, 0, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 4, 3, 0 },
+    { 5, 3, 20, 24, 3, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },     { 5, 4, 8, 24, 3, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },
+    { 5, 5, 20, 16, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },     { 5, 6, 8, 16, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 8, 4, 20, 20, 0 },
+    { 5, 7, 20, 8, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 9, 20, 0 },      { 5, 8, 8, 8, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 6, 20, 9, 0 },
+    { 5, 9, 16, 10, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 10, 20, 8, 7, 0 },    { 5, 10, 16, 6, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 9, 20, 20, 0 },
+    { 6, 0, 17, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 6, 1, 15, 23, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 2, 0, 5, 20, 0 },
+    { 6, 2, 17, 19, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },     { 6, 3, 15, 11, 3, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 2, 20, 4, 0 },
+    { 6, 4, 23, 13, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 6, 0 },    { 6, 5, 11, 25, 1, 0, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 1, 0 },
+    { 6, 6, 27, 11, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 8, 4, 20, 0 },     { 6, 7, 3, 23, 3, 1, 0, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 5, 0 },
+    { 6, 8, 29, 19, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 6, 20, 20, 20, 0 },  { 6, 9, 5, 19, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 7, 20, 20, 0 },
+    { 7, 0, 29, 18, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 7, 1, 29, 22, 2, 0, 2, 0, 0, 5, 0, 0, 0, 0, 0, 20, 2, 20, 0 },
+    { 7, 2, 21, 20, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 1, 0 },    { 7, 3, 5, 16, 2, 2, 2, 0, 0, 11, 0, 0, 0, 0, 4, 5, 20, 2, 0 },
+    { 7, 4, 9, 8, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 3, 20, 20, 0 },       { 7, 5, 11, 32, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
+    { 7, 6, 11, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },   { 8, 0, 16, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 8, 1, 14, 23, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },     { 8, 2, 22, 23, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
+    { 8, 3, 6, 23, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },      { 8, 4, 22, 15, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
+    { 8, 5, 6, 15, 2, 1, 2, 0, 0, 11, 0, 0, 0, 0, 8, 3, 20, 7, 0 },      { 8, 6, 22, 7, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 8, 7, 14, 15, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 9, 20, 5, 20, 0 },     { 8, 8, 6, 7, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 8, 9, 16, 11, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 7, 20, 20, 0 },  { 9, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 9, 1, 16, 23, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 20, 20, 0 },     { 9, 2, 12, 3, 24, 2, 0, 0, 1, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 9, 3, 18, 19, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 1, 20, 20, 0 },
 };
 GIMMICKDATA D0841_gim[10] = {
     { 9, 3, 15000, 14671, 3, 6, 0, 0 }, { 0, 3, 17953, 15000, 3, 4, 0, 3 }, { 0, 5, 18140, 21046, 0, 0, 0, 3 }, { 1, 8, 11156, 19500, 0, 0, 0, 2 },
@@ -2798,9 +2725,11 @@ GIMMICKDATA D0841_gim[10] = {
     { 6, 9, 5156, 15656, 0, 0, 0, 1 },  { 7, 5, 9750, 25500, 3, 4, 0, 0 },
 };
 DUNGEON_ATTRB D0861;
-ROOMDATA D0861_room[26] = {
+ROOMDATA D0861_room[30] = {
     { 0, 0, 16, 32, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 0, 1, 0, 0, 1, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 0, 2, 16, 20, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 }, { 1, 0, 17, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 0, 2, 14, 16, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 3, 1, 5, 4, 0 },     { 0, 3, 14, 8, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 0, 4, 22, 16, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 2, 20, 0 },    { 0, 5, 6, 16, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
+    { 0, 6, 24, 12, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 }, { 1, 0, 17, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
     { 1, 1, 11, 16, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 1, 2, 17, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
     { 1, 3, 15, 4, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 6, 4, 0 },     { 1, 4, 23, 4, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 3, 20, 0 },
     { 1, 5, 25, 12, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 4, 20, 20, 20, 0 },   { 1, 6, 7, 4, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 3, 0 },
@@ -2818,22 +2747,23 @@ GIMMICKDATA D0861_gim[7] = {
     { 0, 1, 12328, 20250, 2, 6, 0, 3 }, { 1, 5, 20203, 10500, 0, 0, 0, 0 }, { 2, 7, 9000, 9000, 0, 0, 0, 1 },
 };
 DUNGEON_ATTRB D0871;
-ROOMDATA D0871_room[30] = {
+ROOMDATA D0871_room[31] = {
     { 0, 0, 16, 32, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 10, 16, 0, 2, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 2, 4, 0 },
-    { 0, 2, 2, 20, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 1, 0 },     { 0, 3, 2, 12, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
-    { 0, 4, 26, 20, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },    { 0, 5, 26, 12, 13, 1, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 0, 2, 2, 20, 11, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 1, 0 },    { 0, 3, 2, 12, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 0, 4, 26, 20, 11, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },   { 0, 5, 26, 12, 13, 1, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
     { 1, 0, 15, 28, 12, 1, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 1, 1, 17, 24, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 1, 2, 15, 16, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },    { 1, 3, 15, 8, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 5, 4, 0 },
     { 1, 4, 23, 8, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 7, 20, 3, 20, 0 },     { 1, 5, 7, 8, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 3, 0 },
     { 1, 6, 9, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },   { 1, 7, 25, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
     { 2, 0, 17, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 2, 1, 15, 23, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
     { 2, 2, 15, 15, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 3, 1, 4, 5, 0 },     { 2, 3, 15, 7, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 2, 20, 20, 0 },
-    { 2, 4, 7, 15, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 8, 2, 0 },    { 2, 5, 23, 15, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 6, 0 },
+    { 2, 4, 7, 15, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 2, 0 },     { 2, 5, 23, 15, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 6, 0 },
     { 2, 6, 31, 17, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },   { 2, 7, 17, 3, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
-    { 2, 8, 3, 17, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 4, 0 },  { 3, 0, 22, 25, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 3, 1, 16, 17, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 3, 6, 5, 0 },     { 3, 2, 16, 9, 5, 1, 0, 0, 2, 2, 0, 0, 0, 0, 20, 1, 20, 20, 19 },
-    { 3, 3, 18, 25, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 4, 0, 0 },    { 3, 4, 14, 25, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
-    { 3, 5, 24, 17, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },   { 3, 6, 8, 17, 14, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 2, 9, 7, 7, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 10, 3, 0 },      { 2, 10, 3, 9, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 9, 0 },
+    { 3, 0, 22, 25, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 3, 20, 0 }, { 3, 1, 16, 17, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 3, 6, 5, 0 },
+    { 3, 2, 16, 9, 5, 1, 0, 0, 2, 2, 0, 0, 0, 0, 20, 1, 20, 20, 19 },   { 3, 3, 18, 25, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 4, 0, 0 },
+    { 3, 4, 14, 25, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },   { 3, 5, 24, 17, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+    { 3, 6, 8, 17, 14, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
 };
 GIMMICKDATA D0871_gim[18] = {
     { 1, 7, 20250, 4546, 0, 0, 0, 1 },        { 3, 2, 15140, 10218, 2, 0, 0, 3 },       { 3, 2, 14859, 10218, 2, 1, 0, 2 },       { 3, 2, 15046, 10593, 2, 2, 0, 0 },
@@ -2843,55 +2773,104 @@ GIMMICKDATA D0871_gim[18] = {
     { 2, 7, 14203, 3890, 0, 0, 0, 1 },        { 3, 4, 11906, 20296, 0, 0, 0, 2 },
 };
 DUNGEON_ATTRB D0881;
-ROOMDATA D0881_room[38] = {
+ROOMDATA D0881_room[41] = {
     { 0, 0, 16, 32, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 5, 1, 0, 0, 2, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 0, 2, 14, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 1, 3, 4, 0 },     { 0, 3, 10, 18, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
-    { 0, 4, 22, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },   { 0, 5, 16, 12, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+    { 0, 2, 14, 16, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 5, 1, 20, 4, 0 },    { 0, 4, 22, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 2, 20, 0 },
+    { 0, 5, 14, 8, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 6, 20, 0 },     { 0, 6, 10, 10, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
     { 1, 0, 20, 31, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 }, { 1, 1, 16, 31, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 3, 20, 2, 0, 0 },
     { 1, 2, 12, 31, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },   { 1, 3, 14, 23, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 4, 1, 20, 20, 0 },
     { 1, 4, 10, 7, 0, 2, 0, 0, 0, 14, 0, 0, 0, 0, 20, 3, 6, 5, 0 },     { 1, 5, 26, 11, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 7, 20, 4, 20, 0 },
     { 1, 6, 2, 11, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 4, 0 },     { 1, 7, 28, 7, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
     { 1, 8, 4, 7, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },     { 2, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 2, 1, 16, 23, 5, 1, 0, 0, 3, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 2, 2, 12, 7, 0, 2, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 7, 3, 0 },
-    { 2, 3, 28, 13, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 4, 0 },   { 2, 4, 32, 13, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 3, 20, 0 },
-    { 2, 5, 30, 17, 5, 1, 0, 0, 0, 1, 0, 0, 0, 0, 4, 20, 20, 20, 0 },   { 2, 7, 8, 13, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 8, 2, 0 },
-    { 2, 8, 4, 13, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 20, 10, 20, 7, 0 },   { 2, 10, 2, 17, 13, 1, 0, 0, 0, 33, 0, 0, 0, 0, 8, 20, 20, 20, 0 },
-    { 3, 0, 16, 4, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 3, 1, 16, 12, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 20, 20, 0 },
-    { 3, 2, 24, 20, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 3, 20, 0 },    { 3, 3, 16, 20, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 5, 2, 0 },
-    { 3, 4, 8, 12, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 5, 20, 20, 0 },     { 3, 5, 8, 20, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 3, 0 },
-    { 3, 6, 24, 12, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 2, 20, 20, 0 },    { 3, 7, 10, 8, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 3, 8, 26, 8, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },    { 4, 0, 18, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 4, 1, 16, 16, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 4, 3, 0 },     { 4, 2, 16, 8, 5, 1, 0, 0, 4, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
-    { 4, 3, 24, 16, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },  { 4, 4, 12, 18, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 2, 1, 16, 23, 5, 1, 0, 0, 3, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },    { 2, 2, 16, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 1, 20, 20, 0 },
+    { 2, 3, 28, 13, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 13, 20, 0 },   { 2, 4, 26, 17, 5, 1, 0, 0, 0, 1, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
+    { 2, 5, 6, 17, 13, 1, 0, 0, 0, 33, 0, 0, 0, 0, 7, 20, 20, 20, 0 },  { 2, 6, 16, 7, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 9, 12, 0 },
+    { 2, 7, 8, 13, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 11, 0 },   { 2, 9, 12, 9, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 20, 11, 20, 6, 0 },
+    { 2, 11, 12, 13, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 9, 20, 7, 20, 0 },   { 2, 12, 24, 9, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 20, 13, 6, 20, 0 },
+    { 2, 13, 24, 13, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 12, 20, 20, 3, 0 },  { 3, 0, 16, 4, 12, 1, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
+    { 3, 1, 16, 12, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 20, 20, 0 },    { 3, 2, 24, 20, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 3, 20, 0 },
+    { 3, 3, 16, 20, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 1, 20, 5, 2, 0 },    { 3, 4, 8, 12, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 5, 20, 20, 0 },
+    { 3, 5, 8, 20, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 3, 0 },     { 3, 6, 24, 12, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 2, 20, 20, 0 },
+    { 3, 7, 10, 8, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },  { 3, 8, 26, 8, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },
+    { 4, 0, 18, 24, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 4, 1, 16, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 0, 4, 3, 0 },
+    { 4, 2, 16, 8, 5, 1, 0, 0, 4, 2, 0, 0, 0, 0, 20, 1, 20, 20, 0 },    { 4, 3, 24, 16, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+    { 4, 4, 12, 18, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
 };
-GIMMICKDATA D0881_gim[8] = {
-    { 0, 1, 13546, 18984, 2, 0, 0, 1 }, { 2, 1, 14953, 20296, 2, 1, 0, 1 }, { 4, 2, 14953, 8953, 2, 2, 0, 1 }, { 0, 5, 13500, 10546, 0, 0, 0, 1 },
-    { 1, 2, 10546, 24890, 0, 0, 0, 2 }, { 1, 8, 4500, 6796, 0, 0, 0, 1 },   { 3, 8, 21000, 7453, 0, 0, 0, 1 }, { 4, 4, 10359, 15000, 0, 0, 0, 2 },
+GIMMICKDATA D0881_gim[7] = {
+    { 0, 1, 13546, 18984, 2, 0, 0, 1 }, { 2, 1, 14953, 20296, 2, 1, 0, 1 }, { 4, 2, 14953, 8953, 2, 2, 0, 1 },  { 1, 2, 10546, 24890, 0, 0, 0, 2 },
+    { 1, 8, 4500, 6796, 0, 0, 0, 1 },   { 3, 8, 21000, 7453, 0, 0, 0, 1 },  { 4, 4, 10359, 15000, 0, 0, 0, 2 },
 };
 DUNGEON_ATTRB D0891;
-ROOMDATA D0891_room[33] = {
-    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 0, 1, 0, 0, 0, 11, 0, 0, 0, 0, 4, 0, 20, 5, 0 },
-    { 0, 2, 6, 6, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 3, 0 },   { 0, 3, 10, 0, 0, 2, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 12, 0 },
-    { 0, 4, 14, 16, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 20, 6, 0 },   { 0, 5, 22, 24, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 1, 20, 0 },
-    { 0, 6, 22, 16, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 5, 4, 9, 0 },    { 0, 9, 30, 16, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 10, 20, 6, 20, 0 },
-    { 0, 10, 32, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 11, 9, 20, 20, 0 },  { 0, 11, 30, 4, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 10, 12, 20, 0 },
-    { 0, 12, 26, 6, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 11, 0 },  { 1, 0, 27, 6, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
-    { 1, 1, 17, 24, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 2, 20, 20, 20, 0 }, { 1, 2, 15, 16, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
-    { 1, 3, 11, 0, 0, 2, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 4, 0, 0 },     { 1, 4, 7, 6, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
-    { 2, 0, 18, 4, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 2, 1, 16, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 2, 20, 20, 0 },
-    { 2, 2, 16, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 1, 5, 4, 3, 0 },     { 2, 3, 24, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 8, 0 },
-    { 2, 4, 8, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 14, 2, 0 },   { 2, 5, 16, 24, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 2, 20, 7, 6, 0 },
-    { 2, 6, 24, 26, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },   { 2, 7, 12, 26, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },
-    { 2, 8, 32, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },   { 2, 10, 4, 14, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 14, 20, 20, 0 },
-    { 2, 14, 4, 18, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 10, 20, 20, 4, 0 },   { 3, 0, 18, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },
-    { 3, 1, 16, 17, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 3, 5, 6, 0 },     { 3, 2, 16, 9, 5, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 1, 20, 20, 19 },
-    { 3, 3, 16, 25, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 20, 20, 0 },    { 3, 5, 8, 17, 14, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
-    { 3, 6, 24, 17, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+ROOMDATA D0891_room[34] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 14, 24, 0, 1, 0, 0, 0, 11, 0, 0, 0, 0, 4, 0, 20, 5, 0 },
+    { 0, 2, 6, 6, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 3, 0 },    { 0, 3, 10, 0, 0, 2, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 12, 0 },
+    { 0, 4, 14, 16, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 1, 20, 6, 0 },    { 0, 5, 22, 24, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 1, 20, 0 },
+    { 0, 6, 22, 16, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 5, 4, 9, 0 },     { 0, 9, 30, 16, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 10, 20, 6, 20, 0 },
+    { 0, 10, 32, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 11, 9, 20, 20, 0 },   { 0, 11, 30, 4, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 10, 12, 20, 0 },
+    { 0, 12, 26, 6, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 3, 11, 0 },   { 1, 0, 27, 6, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
+    { 1, 1, 15, 24, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 5, 20, 20, 0 },     { 1, 2, 15, 16, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },
+    { 1, 3, 11, 0, 0, 2, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 4, 0, 0 },      { 1, 4, 7, 6, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
+    { 1, 5, 17, 32, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 2, 0, 18, 4, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
+    { 2, 1, 16, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 2, 20, 20, 0 },      { 2, 2, 16, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 1, 5, 4, 3, 0 },
+    { 2, 3, 24, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 8, 0 },    { 2, 4, 8, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 14, 2, 0 },
+    { 2, 5, 16, 24, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 2, 20, 7, 6, 0 },     { 2, 6, 24, 26, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
+    { 2, 7, 12, 26, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 5, 0 },    { 2, 8, 32, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 3, 20, 0 },
+    { 2, 10, 4, 14, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 14, 20, 20, 0 }, { 2, 14, 4, 18, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 10, 20, 20, 4, 0 },
+    { 3, 0, 18, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },  { 3, 1, 16, 17, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 2, 3, 5, 6, 0 },
+    { 3, 2, 16, 9, 5, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 1, 20, 20, 19 },    { 3, 3, 16, 25, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 20, 20, 0 },
+    { 3, 5, 8, 17, 14, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 3, 6, 24, 17, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
 };
 GIMMICKDATA D0891_gim[7] = {
     { 3, 2, 14953, 9093, 2, 0, 0, 1 },  { 3, 2, 14953, 9609, 2, 1, 0, 0 },  { 3, 2, 15375, 9656, 2, 2, 0, 0 }, { 3, 2, 14484, 9703, 2, 3, 0, 0 },
     { 2, 6, 19500, 21093, 0, 0, 0, 3 }, { 2, 8, 25593, 15093, 0, 0, 0, 3 }, { 1, 4, 6750, 6046, 0, 0, 0, 2 },
 };
+DUNGEON_ATTRB D0901;
+ROOMDATA D0901_room[34] = {
+    { 0, 0, 19, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 2, 20, 20, 20, 0 },     { 0, 1, 15, 28, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 2, 0 },
+    { 0, 2, 19, 28, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 1, 7, 0 },        { 0, 3, 13, 20, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 1, 20, 20, 0 },
+    { 0, 4, 21, 20, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 11, 7, 20, 20, 0 },       { 0, 6, 15, 8, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 10, 20, 20, 0 },
+    { 0, 7, 23, 28, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 2, 20, 0 },        { 0, 8, 23, 8, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 11, 20, 20, 0 },
+    { 0, 10, 13, 12, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 6, 3, 20, 11, 0 },      { 0, 11, 21, 12, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 8, 4, 10, 20, 0 },
+    { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },     { 1, 1, 17, 28, 0, 0, 0, 0, 0, 11, 0, 0, 0, 0, 10, 0, 20, 3, 0 },
+    { 1, 3, 21, 26, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 1, 4, 0 },       { 1, 4, 29, 26, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 3, 20, 0 },
+    { 1, 5, 29, 18, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 6, 20, 0 },        { 1, 6, 21, 18, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 9, 5, 0 },
+    { 1, 9, 17, 20, 0, 0, 0, 0, 0, 11, 0, 0, 0, 0, 14, 10, 20, 6, 0 },      { 1, 10, 17, 24, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 9, 1, 20, 20, 0 },
+    { 1, 14, 17, 16, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 9, 20, 20, 0 },    { 2, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 2, 1, 12, 15, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },        { 2, 2, 16, 7, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 3, 4, 0 },
+    { 2, 3, 12, 9, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 2, 0 },         { 2, 4, 24, 9, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 2, 20, 0 },
+    { 2, 5, 24, 5, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },      { 2, 6, 12, 5, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 3, 0, 10, 25, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 3, 20, 20, 20, 0 },     { 3, 1, 16, 1, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
+    { 3, 2, 16, 9, 14, 1, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 4, 20, 5373974 }, { 3, 3, 8, 17, 0, 1, 0, 0, 0, 11, 0, 0, 0, 0, 4, 0, 20, 6, 0 },
+    { 3, 4, 8, 9, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 3, 7, 2, 0 },           { 3, 5, 8, 1, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 1, 0 },
+    { 3, 6, 16, 17, 5, 1, 0, 0, 0, 4, 0, 0, 0, 0, 2, 20, 3, 20, 0 },        { 3, 7, 4, 11, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 4, 0 },
+};
+GIMMICKDATA D0901_gim[2] = { { 3, 7, 4546, 9796, 3, 4, 0, 2 }, { 2, 6, 10453, 5250, 0, 0, 0, 1 } };
+DUNGEON_ATTRB D0911;
+ROOMDATA D0911_room[43] = {
+    { 0, 0, 16, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 14, 24, 0, 1, 0, 0, 0, 15, 0, 0, 0, 0, 4, 0, 3, 2, 0 },
+    { 0, 2, 22, 24, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },    { 0, 3, 6, 24, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },
+    { 0, 4, 14, 16, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 8, 1, 6, 5, 0 },     { 0, 5, 22, 16, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 9, 2, 4, 20, 0 },
+    { 0, 6, 6, 16, 0, 1, 0, 0, 0, 11, 0, 0, 0, 0, 7, 3, 20, 4, 0 },     { 0, 7, 6, 8, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 6, 20, 8, 0 },
+    { 0, 8, 14, 8, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 10, 4, 7, 9, 0 },     { 0, 9, 22, 8, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 8, 20, 0 },
+    { 0, 10, 16, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 }, { 1, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 1, 1, 15, 24, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 3, 0, 8, 2, 0 },     { 1, 2, 23, 24, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
+    { 1, 3, 15, 16, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 7, 4, 0 },    { 1, 4, 23, 16, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 5, 2, 3, 20, 0 },
+    { 1, 5, 23, 8, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 6, 20, 0 },     { 1, 6, 15, 8, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 10, 20, 9, 5, 0 },
+    { 1, 7, 7, 16, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 9, 8, 20, 3, 0 },     { 1, 8, 7, 24, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 1, 0 },
+    { 1, 9, 7, 8, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 6, 0 },     { 1, 10, 17, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 6, 20, 20, 0 },
+    { 2, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 2, 1, 16, 23, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
+    { 2, 2, 24, 23, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },    { 2, 3, 8, 23, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },
+    { 2, 4, 24, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 9, 2, 20, 20, 0 },    { 2, 5, 16, 15, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 8, 20, 20, 20, 0 },
+    { 2, 6, 8, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },     { 2, 7, 8, 7, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 6, 20, 8, 0 },
+    { 2, 8, 16, 7, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 10, 5, 7, 20, 0 },     { 2, 9, 24, 7, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 2, 10, 18, 3, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 8, 20, 20, 0 }, { 3, 0, 18, 25, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 3, 1, 16, 17, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 9, 3, 0 },    { 3, 2, 16, 9, 14, 1, 0, 0, 0, 1, 0, 0, 0, 0, 8, 20, 20, 20, 5505044 },
+    { 3, 3, 24, 17, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },    { 3, 4, 24, 9, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },
+    { 3, 5, 8, 9, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 9, 20, 20, 0 },      { 3, 6, 8, 1, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 8, 0 },
+    { 3, 7, 24, 1, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 8, 20, 0 },     { 3, 8, 16, 1, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 2, 6, 7, 0 },
+    { 3, 9, 8, 17, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },
+};
+GIMMICKDATA D0911_gim[1] = { { 3, 0, 8484, 21656, 2, 0, 0, 0 } };
 DUNGEON_ATTRB D120;
 ROOMDATA D120_room[25] = {
     { 0, 0, 17, 12, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 15, 4, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 4, 5, 0 },
@@ -2930,13 +2909,13 @@ GIMMICKDATA D121_gim[1] = { { 0, 11, 10500, 10546, 3, 4, 0, 0 } };
 DUNGEON_ATTRB D122;
 ROOMDATA D122_room[27] = {
     { 0, 0, 28, 28, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 2, 20, 20, 20, 0 }, { 0, 1, 10, 8, 1, 2, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 3, 0 },
-    { 0, 2, 26, 20, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 3, 0, 20, 20, 0 },    { 0, 3, 26, 12, 3, 1, 0, 0, 0, 7, 0, 0, 0, 0, 6, 2, 1, 20, 0 },
-    { 0, 4, 2, 20, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 5, 8, 20, 20, 0 },     { 0, 5, 2, 12, 3, 1, 0, 0, 0, 11, 0, 0, 0, 0, 9, 4, 20, 1, 0 },
+    { 0, 2, 26, 20, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 3, 0, 20, 20, 0 },    { 0, 3, 26, 12, 3, 1, 0, 0, 0, 7, 0, 0, 0, 0, 6, 2, 1, 20, 0 },
+    { 0, 4, 2, 20, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 5, 8, 20, 20, 0 },     { 0, 5, 2, 12, 3, 1, 0, 0, 0, 11, 0, 0, 0, 0, 9, 4, 20, 1, 0 },
     { 0, 6, 26, 4, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },    { 0, 8, 4, 28, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 4, 20, 20, 20, 0 },
     { 0, 9, 2, 4, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },     { 1, 0, 17, 0, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
     { 1, 1, 15, 4, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 5, 20, 20, 0 },     { 1, 2, 25, 16, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 4, 9, 20, 20, 0 },
     { 1, 3, 9, 16, 1, 0, 1, 0, 0, 3, 0, 0, 0, 0, 7, 10, 20, 20, 0 },    { 1, 4, 23, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 2, 20, 20, 0 },
-    { 1, 5, 15, 12, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1, 6, 20, 20, 0 },    { 1, 6, 15, 20, 3, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 12, 10, 9, 0 },
+    { 1, 5, 15, 12, 3, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1, 6, 20, 20, 0 },    { 1, 6, 15, 20, 5, 1, 0, 0, 0, 15, 0, 0, 0, 0, 5, 12, 10, 9, 0 },
     { 1, 7, 7, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 11, 3, 20, 20, 0 },     { 1, 8, 25, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
     { 1, 9, 23, 20, 3, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 6, 20, 0 },    { 1, 10, 7, 20, 3, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 6, 0 },
     { 1, 11, 9, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 7, 20, 20, 0 },  { 1, 12, 17, 28, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 6, 20, 20, 20, 0 },
@@ -2944,7 +2923,7 @@ ROOMDATA D122_room[27] = {
     { 2, 2, 17, 20, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 3, 1, 20, 20, 0 },    { 2, 3, 15, 12, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 4, 2, 20, 20, 0 },
     { 2, 4, 15, 4, 14, 1, 0, 0, 1, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
 };
-GIMMICKDATA D122_gim[3] = { { 1, 12, 14203, 22640, 3, 4, 0, 0 }, { 1, 8, 20203, 4171, 0, 0, 0, 1 }, { 1, 8, 20203, 5015, 0, 0, 0, 1 } };
+GIMMICKDATA D122_gim[4] = { { 1, 12, 14203, 22640, 3, 4, 0, 0 }, { 1, 8, 20203, 4171, 0, 0, 0, 1 }, { 1, 8, 20203, 5015, 0, 0, 0, 1 }, { 2, 4, 7406, 7640, 2, 0, 0, 0 } };
 DUNGEON_ATTRB D123;
 ROOMDATA D123_room[34] = {
     { 0, 0, 30, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 28, 24, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 2, 0, 10, 20, 0 },
@@ -2967,7 +2946,7 @@ ROOMDATA D123_room[34] = {
 };
 GIMMICKDATA D123_gim[1] = { { 0, 11, 21000, 15187, 2, 0, 0, 0 } };
 DUNGEON_ATTRB D124;
-ROOMDATA D124_room[39] = {
+ROOMDATA D124_room[41] = {
     { 0, 0, 18, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 0, 1, 18, 29, 0, 0, 0, 0, 1, 14, 0, 0, 0, 0, 20, 0, 4, 2, 0 },
     { 0, 2, 22, 27, 1, 1, 1, 0, 3, 5, 0, 0, 0, 0, 3, 20, 1, 20, 0 },    { 0, 3, 22, 19, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 8, 20, 0 },
     { 0, 4, 10, 27, 1, 1, 1, 0, 2, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },    { 0, 5, 10, 19, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 4, 20, 8, 0 },
@@ -2980,74 +2959,99 @@ ROOMDATA D124_room[39] = {
     { 2, 0, 18, 1, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 4, 20, 20, 0 },  { 2, 1, 18, 29, 0, 0, 0, 0, 0, 13, 0, 0, 0, 0, 11, 20, 7, 9, 0 },
     { 2, 2, 10, 11, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 10, 6, 20, 20, 0 },   { 2, 3, 22, 11, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 8, 5, 20, 20, 0 },
     { 2, 4, 18, 5, 0, 0, 0, 0, 7, 13, 0, 0, 0, 0, 0, 20, 10, 8, 0 },    { 2, 5, 22, 19, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 3, 9, 20, 20, 0 },
-    { 2, 6, 10, 19, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 2, 7, 20, 20, 0 },    { 2, 7, 10, 27, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },
+    { 2, 6, 10, 19, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 2, 7, 20, 20, 0 },    { 2, 7, 10, 27, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },
     { 2, 8, 22, 3, 5, 1, 0, 0, 8, 6, 0, 0, 0, 0, 20, 3, 4, 20, 0 },     { 2, 9, 22, 27, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },
     { 2, 10, 10, 3, 5, 1, 0, 0, 9, 10, 0, 0, 0, 0, 20, 2, 20, 4, 0 },   { 2, 11, 18, 25, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
-    { 3, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 23, 5, 1, 0, 0, 10, 14, 0, 0, 0, 0, 20, 0, 5, 4, 0 },
+    { 3, 0, 18, 31, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 }, { 3, 1, 16, 23, 5, 1, 0, 0, 10, 14, 0, 0, 0, 0, 20, 0, 10, 4, 0 },
     { 3, 2, 16, 15, 2, 1, 2, 0, 0, 13, 0, 0, 0, 0, 3, 20, 7, 6, 0 },    { 3, 3, 18, 11, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 8, 2, 20, 20, 0 },
-    { 3, 4, 24, 23, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 1, 20, 0 },    { 3, 5, 8, 23, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 1, 0 },
-    { 3, 6, 24, 15, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 4, 2, 20, 0 },    { 3, 7, 8, 15, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 2, 0 },
-    { 3, 8, 16, 3, 14, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 3, 4, 24, 25, 1, 0, 1, 0, 0, 5, 0, 0, 0, 0, 5, 20, 1, 20, 0 },    { 3, 5, 24, 21, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 6, 4, 20, 20, 0 },
+    { 3, 6, 24, 17, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 20, 5, 2, 20, 0 },    { 3, 7, 12, 17, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 2, 0 },
+    { 3, 8, 16, 3, 14, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },   { 3, 9, 12, 21, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 7, 10, 20, 20, 0 },
+    { 3, 10, 12, 25, 1, 0, 1, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 1, 0 },
 };
-GIMMICKDATA D124_gim[1] = { { 3, 8, 14953, 5484, 2, 0, 0, 0 } };
+GIMMICKDATA D124_gim[2] = { { 3, 8, 14953, 5484, 2, 0, 0, 0 }, { 3, 2, 15000, 14343, 2, 1, 0, 0 } };
 DUNGEON_ATTRB D125;
-ROOMDATA D125_room[99] = {
-    { 0, 0, 18, 33, 12, 0, 0, 0, 1, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 0, 1, 16, 25, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 0, 8, 7, 0 },
-    { 0, 2, 18, 5, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },   { 0, 3, 16, 9, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 2, 20, 5, 4, 0 },
-    { 0, 4, 24, 9, 1, 1, 1, 0, 0, 6, 0, 0, 0, 0, 20, 6, 3, 20, 0 },      { 0, 5, 8, 9, 1, 1, 1, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 3, 0 },
-    { 0, 6, 24, 17, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 4, 7, 20, 20, 0 },     { 0, 7, 24, 25, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 6, 20, 1, 20, 0 },
-    { 0, 8, 8, 25, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 1, 0 },      { 0, 9, 8, 17, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 5, 8, 20, 20, 0 },
-    { 1, 0, 18, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 1, 1, 16, 25, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },
-    { 1, 2, 24, 25, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },     { 1, 3, 8, 25, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },
-    { 1, 4, 24, 17, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 5, 20, 0 },     { 1, 5, 16, 17, 1, 1, 1, 0, 0, 13, 0, 0, 0, 0, 7, 20, 6, 4, 0 },
-    { 1, 6, 8, 17, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 5, 0 },     { 1, 7, 16, 9, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 8, 5, 20, 20, 0 },
-    { 1, 8, 16, 1, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 7, 10, 9, 0 },     { 1, 9, 24, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 0 },
-    { 1, 10, 12, 3, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 8, 0 },  { 2, 0, 28, 30, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
-    { 2, 1, 20, 28, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 0, 0 },    { 2, 2, 12, 28, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 1, 0 },
-    { 2, 3, 12, 20, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 5, 2, 20, 4, 0 },     { 2, 4, 20, 20, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 3, 20, 0 },
-    { 2, 5, 12, 12, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 6, 0 },    { 2, 6, 20, 12, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 8, 4, 5, 20, 0 },
-    { 2, 7, 12, 4, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 9, 8, 0 },     { 2, 8, 20, 4, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 6, 7, 20, 0 },
-    { 2, 9, 8, 6, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 7, 0 },    { 3, 0, 30, 25, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
-    { 3, 1, 14, 19, 1, 2, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 0, 0 },    { 3, 2, 6, 23, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 3, 8, 20, 1, 0 },
-    { 3, 3, 6, 15, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 4, 2, 20, 20, 0 },      { 3, 4, 6, 7, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 7, 3, 20, 5, 0 },
-    { 3, 5, 14, 3, 2, 2, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 6, 0 },     { 3, 6, 30, 9, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },
-    { 3, 7, 8, 3, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 3, 8, 8, 31, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 20, 20, 20, 0 },
-    { 4, 0, 17, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 5, 20, 20, 20, 0 },  { 4, 1, 23, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 8, 0 },
-    { 4, 2, 15, 16, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 4, 5, 3, 1, 0 },      { 4, 3, 7, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 6, 2, 0 },
-    { 4, 4, 15, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 2, 20, 20, 0 },      { 4, 5, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
-    { 4, 6, 3, 18, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },     { 4, 7, 17, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 4, 8, 31, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },    { 5, 0, 19, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 5, 1, 17, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },     { 5, 2, 17, 16, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 1, 7, 6, 0 },
-    { 5, 3, 17, 8, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 5, 0 },     { 5, 4, 9, 8, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 8, 7, 20, 3, 0 },
-    { 5, 5, 25, 8, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 9, 6, 3, 20, 0 },       { 5, 6, 25, 16, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 5, 20, 2, 20, 0 },
-    { 5, 7, 9, 16, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 2, 0 },      { 5, 8, 11, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
-    { 5, 9, 27, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },     { 6, 0, 18, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 6, 1, 16, 24, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 2, 0, 5, 3, 0 },      { 6, 2, 16, 16, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 1, 6, 4, 0 },
-    { 6, 3, 24, 24, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },     { 6, 4, 24, 16, 2, 1, 2, 0, 0, 7, 0, 0, 0, 0, 7, 3, 2, 20, 0 },
-    { 6, 5, 8, 24, 4, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },     { 6, 6, 8, 16, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 2, 0 },
-    { 6, 7, 24, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 9, 4, 20, 20, 0 },      { 6, 8, 8, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 6, 20, 20, 0 },
-    { 6, 9, 24, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 7, 11, 20, 0 },     { 6, 10, 8, 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 8, 20, 12, 0 },
-    { 6, 11, 20, 2, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 9, 0 },  { 6, 12, 16, 2, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 10, 20, 0 },
-    { 7, 0, 29, 21, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },  { 7, 1, 13, 15, 2, 2, 2, 0, 0, 13, 0, 0, 0, 0, 2, 20, 12, 0, 0 },
-    { 7, 2, 19, 11, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 5, 1, 20, 20, 0 },     { 7, 3, 23, 5, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 6, 0 },
-    { 7, 4, 11, 5, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 5, 0 },     { 7, 5, 19, 7, 1, 0, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 4, 3, 0 },
-    { 7, 6, 31, 5, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 8, 3, 20, 0 },      { 7, 7, 3, 5, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 4, 0 },
-    { 7, 8, 31, 13, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 10, 20, 20, 0 },    { 7, 9, 3, 13, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 11, 20, 20, 0 },
-    { 7, 10, 33, 21, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 8, 20, 20, 20, 0 }, { 7, 11, 5, 21, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 9, 20, 20, 20, 0 },
-    { 7, 12, 9, 21, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },    { 8, 0, 31, 15, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },
-    { 8, 1, 29, 19, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 20, 2, 20, 0 },     { 8, 2, 21, 19, 2, 1, 2, 0, 0, 11, 0, 0, 0, 0, 6, 9, 20, 1, 0 },
-    { 8, 3, 13, 19, 2, 1, 2, 0, 0, 7, 0, 0, 0, 0, 7, 8, 4, 20, 0 },      { 8, 4, 5, 19, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 3, 0 },
-    { 8, 5, 7, 15, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },   { 8, 6, 21, 11, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 7, 20, 0 },
-    { 8, 7, 13, 11, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 6, 0 },    { 8, 8, 13, 27, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 9, 0 },
-    { 8, 9, 21, 27, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 8, 20, 0 },     { 9, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
-    { 9, 1, 15, 24, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },     { 9, 2, 15, 16, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 4, 1, 20, 20, 0 },
-    { 9, 4, 15, 8, 5, 1, 0, 0, 3, 2, 0, 0, 0, 0, 20, 2, 20, 20, 0 },
+ROOMDATA D125_room[149] = {
+    { 0, 0, 18, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },   { 0, 1, 18, 29, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 10, 0, 20, 20, 0 },
+    { 0, 2, 18, 5, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 3, 20, 20, 0 },    { 0, 3, 16, 9, 5, 1, 0, 0, 0, 13, 0, 0, 0, 0, 2, 20, 5, 4, 0 },
+    { 0, 4, 24, 9, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 8, 3, 20, 0 },       { 0, 5, 8, 9, 2, 1, 2, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 3, 0 },
+    { 0, 6, 24, 21, 1, 1, 1, 0, 0, 5, 0, 0, 0, 0, 8, 20, 10, 20, 0 },     { 0, 7, 8, 21, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 9, 20, 20, 10, 0 },
+    { 0, 8, 26, 17, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 6, 20, 20, 0 },      { 0, 9, 10, 17, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 5, 7, 20, 20, 0 },
+    { 0, 10, 16, 21, 5, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 1, 7, 6, 0 },     { 1, 0, 18, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 1, 1, 16, 25, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },      { 1, 2, 24, 25, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
+    { 1, 3, 8, 25, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 1, 0 },       { 1, 4, 24, 17, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 5, 20, 0 },
+    { 1, 5, 16, 17, 1, 1, 1, 0, 0, 13, 0, 0, 0, 0, 7, 20, 6, 4, 0 },      { 1, 6, 8, 17, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 5, 0 },
+    { 1, 7, 16, 9, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 8, 5, 20, 20, 0 },       { 1, 8, 16, 1, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 20, 7, 10, 9, 0 },
+    { 1, 9, 24, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 8, 20, 0 },      { 1, 10, 12, 3, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 8, 0 },
+    { 2, 0, 28, 30, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },   { 2, 1, 20, 28, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 0, 0 },
+    { 2, 2, 12, 28, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 1, 0 },      { 2, 3, 12, 20, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 5, 2, 20, 4, 0 },
+    { 2, 4, 20, 20, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 6, 20, 3, 20, 0 },      { 2, 5, 12, 12, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 6, 0 },
+    { 2, 6, 20, 12, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 8, 4, 5, 20, 0 },       { 2, 7, 12, 4, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 9, 8, 0 },
+    { 2, 8, 20, 4, 2, 1, 2, 0, 0, 6, 0, 0, 0, 0, 20, 6, 7, 20, 0 },       { 2, 9, 8, 6, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 7, 0 },
+    { 3, 0, 30, 25, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },   { 3, 1, 14, 19, 1, 2, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 0, 0 },
+    { 3, 2, 6, 23, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 3, 8, 20, 1, 0 },       { 3, 3, 6, 15, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 4, 2, 20, 20, 0 },
+    { 3, 4, 6, 7, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 7, 3, 20, 5, 0 },        { 3, 5, 14, 3, 2, 2, 2, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 6, 0 },
+    { 3, 6, 30, 9, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 5, 20, 0 },      { 3, 7, 8, 3, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 3, 8, 8, 31, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 20, 20, 20, 0 },      { 4, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 5, 20, 20, 20, 0 },
+    { 4, 1, 23, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 2, 8, 0 },     { 4, 2, 15, 16, 2, 1, 2, 0, 0, 15, 0, 0, 0, 0, 4, 5, 3, 1, 0 },
+    { 4, 3, 7, 16, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 6, 2, 0 },      { 4, 4, 15, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 2, 20, 20, 0 },
+    { 4, 5, 15, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },      { 4, 6, 3, 18, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 3, 0 },
+    { 4, 7, 17, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 4, 8, 31, 18, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+    { 5, 0, 19, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },   { 5, 1, 17, 24, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 5, 2, 17, 16, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 1, 7, 6, 0 },      { 5, 3, 17, 8, 1, 1, 1, 0, 0, 12, 0, 0, 0, 0, 20, 20, 4, 5, 0 },
+    { 5, 4, 9, 8, 5, 1, 0, 0, 0, 11, 0, 0, 0, 0, 8, 7, 20, 3, 0 },        { 5, 5, 25, 8, 5, 1, 0, 0, 0, 7, 0, 0, 0, 0, 9, 6, 3, 20, 0 },
+    { 5, 6, 25, 16, 2, 1, 2, 0, 0, 5, 0, 0, 0, 0, 5, 20, 2, 20, 0 },      { 5, 7, 9, 16, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 4, 20, 20, 2, 0 },
+    { 5, 8, 11, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },    { 5, 9, 27, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 6, 0, 18, 32, 12, 0, 0, 0, 2, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },   { 6, 1, 16, 24, 1, 1, 1, 0, 0, 15, 0, 0, 0, 0, 2, 0, 5, 3, 0 },
+    { 6, 2, 16, 16, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 1, 6, 4, 0 },      { 6, 3, 24, 24, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
+    { 6, 4, 24, 16, 2, 1, 2, 0, 0, 7, 0, 0, 0, 0, 7, 3, 2, 20, 0 },       { 6, 5, 8, 24, 4, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 6, 6, 8, 16, 2, 1, 2, 0, 0, 9, 0, 0, 0, 0, 8, 20, 20, 2, 0 },       { 6, 7, 24, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 9, 4, 20, 20, 0 },
+    { 6, 8, 8, 8, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 6, 20, 20, 0 },       { 6, 9, 24, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 7, 11, 20, 0 },
+    { 6, 10, 8, 0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 8, 20, 12, 0 },     { 6, 11, 20, 2, 13, 0, 0, 0, 0, 40, 0, 0, 0, 0, 20, 20, 20, 9, 0 },
+    { 6, 12, 16, 2, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 20, 20, 10, 20, 0 },    { 7, 0, 29, 21, 12, 0, 0, 0, 0, 20, 0, 0, 0, 0, 20, 20, 1, 20, 0 },
+    { 7, 1, 13, 15, 2, 2, 2, 0, 0, 13, 0, 0, 0, 0, 2, 20, 12, 0, 0 },     { 7, 2, 19, 11, 2, 0, 2, 0, 0, 3, 0, 0, 0, 0, 5, 1, 20, 20, 0 },
+    { 7, 3, 23, 5, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 5, 6, 0 },      { 7, 4, 11, 5, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 7, 5, 0 },
+    { 7, 5, 19, 7, 1, 0, 1, 0, 0, 14, 0, 0, 0, 0, 20, 2, 4, 3, 0 },       { 7, 6, 31, 5, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 8, 3, 20, 0 },
+    { 7, 7, 3, 5, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 9, 20, 4, 0 },       { 7, 8, 31, 13, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 6, 10, 20, 20, 0 },
+    { 7, 9, 3, 13, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 7, 11, 20, 20, 0 },      { 7, 10, 33, 21, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 8, 20, 20, 20, 0 },
+    { 7, 11, 5, 21, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 9, 20, 20, 20, 0 },     { 7, 12, 9, 21, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 1, 0 },
+    { 8, 0, 31, 15, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },   { 8, 1, 29, 19, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 20, 2, 20, 0 },
+    { 8, 2, 21, 19, 2, 1, 2, 0, 0, 11, 0, 0, 0, 0, 6, 9, 20, 1, 0 },      { 8, 3, 13, 19, 2, 1, 2, 0, 0, 7, 0, 0, 0, 0, 7, 8, 4, 20, 0 },
+    { 8, 4, 5, 19, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 3, 0 },       { 8, 5, 7, 15, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 8, 6, 21, 11, 5, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 2, 7, 20, 0 },      { 8, 7, 13, 11, 5, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 3, 20, 6, 0 },
+    { 8, 8, 13, 27, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 3, 20, 20, 9, 0 },      { 8, 9, 21, 27, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 8, 20, 0 },
+    { 9, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },   { 9, 1, 15, 24, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 9, 2, 15, 16, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 4, 1, 20, 20, 0 },      { 9, 3, 29, 0, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 5, 20, 20, 0 },
+    { 9, 4, 15, 8, 2, 1, 2, 0, 0, 14, 0, 0, 0, 0, 20, 2, 6, 5, 0 },       { 9, 5, 23, 4, 1, 2, 1, 0, 0, 5, 0, 0, 0, 0, 3, 20, 4, 20, 0 },
+    { 9, 6, 7, 8, 1, 1, 1, 0, 0, 9, 0, 0, 0, 0, 7, 20, 20, 4, 0 },        { 9, 7, 7, 0, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 6, 20, 20, 0 },
+    { 10, 0, 27, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },  { 10, 1, 25, 25, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 20, 20, 0 },
+    { 10, 2, 25, 17, 1, 1, 1, 0, 0, 7, 0, 0, 0, 0, 3, 1, 11, 20, 0 },     { 10, 3, 25, 9, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 4, 2, 20, 20, 0 },
+    { 10, 4, 25, 1, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 20, 3, 5, 20, 0 },      { 10, 5, 17, 1, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 6, 4, 0 },
+    { 10, 6, 9, 1, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 20, 7, 20, 5, 0 },      { 10, 7, 9, 9, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 6, 8, 20, 20, 0 },
+    { 10, 8, 9, 17, 1, 1, 1, 0, 0, 3, 0, 0, 0, 0, 7, 9, 20, 20, 0 },      { 10, 9, 9, 25, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 8, 10, 20, 20, 0 },
+    { 10, 10, 11, 33, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 9, 20, 20, 20, 0 }, { 10, 11, 17, 17, 5, 1, 0, 0, 0, 8, 0, 0, 0, 0, 20, 20, 20, 2, 0 },
+    { 11, 0, 11, 3, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 5, 20, 20, 0 },   { 11, 1, 25, 7, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 10, 2, 20, 20, 0 },
+    { 11, 2, 25, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 1, 9, 20, 20, 0 },     { 11, 3, 17, 15, 2, 1, 2, 0, 0, 3, 0, 0, 0, 0, 4, 8, 20, 20, 0 },
+    { 11, 4, 17, 7, 5, 1, 0, 0, 0, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },     { 11, 5, 9, 7, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 6, 20, 4, 0 },
+    { 11, 6, 9, 15, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 5, 7, 20, 20, 0 },      { 11, 7, 9, 23, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 8, 0 },
+    { 11, 8, 17, 23, 2, 1, 2, 0, 0, 13, 0, 0, 0, 0, 3, 20, 7, 9, 0 },     { 11, 9, 25, 23, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 2, 20, 8, 20, 0 },
+    { 11, 10, 27, 3, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 12, 0, 17, 32, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 12, 1, 15, 24, 1, 1, 1, 0, 0, 14, 0, 0, 0, 0, 20, 0, 3, 2, 0 },     { 12, 2, 23, 24, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 20, 1, 20, 0 },
+    { 12, 3, 7, 24, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 5, 20, 20, 1, 0 },      { 12, 4, 19, 8, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 6, 2, 20, 20, 0 },
+    { 12, 5, 3, 8, 1, 2, 1, 0, 0, 3, 0, 0, 0, 0, 7, 3, 20, 20, 0 },       { 12, 6, 25, 4, 13, 0, 0, 0, 0, 34, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
+    { 12, 7, 9, 4, 2, 0, 2, 0, 0, 2, 0, 0, 0, 0, 20, 5, 20, 20, 0 },      { 13, 0, 26, 33, 12, 0, 0, 0, 0, 17, 0, 0, 0, 0, 1, 20, 20, 20, 0 },
+    { 13, 1, 20, 17, 1, 2, 1, 0, 0, 7, 0, 0, 0, 0, 3, 0, 2, 20, 0 },      { 13, 2, 4, 17, 0, 2, 0, 0, 0, 10, 0, 0, 0, 0, 20, 5, 20, 1, 0 },
+    { 13, 3, 24, 9, 1, 1, 1, 0, 0, 6, 0, 0, 0, 0, 20, 1, 4, 20, 0 },      { 13, 4, 16, 9, 5, 1, 0, 0, 0, 12, 0, 0, 0, 0, 20, 20, 6, 3, 0 },
+    { 13, 5, 10, 33, 13, 0, 0, 0, 0, 33, 0, 0, 0, 0, 2, 20, 20, 20, 0 },  { 13, 6, 8, 9, 2, 1, 2, 0, 0, 8, 0, 0, 0, 0, 20, 2, 20, 4, 0 },
+    { 14, 0, 31, 17, 12, 0, 0, 0, 0, 18, 0, 0, 0, 0, 20, 1, 20, 20, 0 },  { 14, 1, 29, 21, 5, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 20, 2, 20, 0 },
+    { 14, 2, 13, 17, 1, 2, 1, 0, 0, 13, 0, 0, 0, 0, 3, 20, 4, 1, 0 },     { 14, 3, 17, 9, 5, 1, 0, 0, 0, 3, 0, 0, 0, 0, 5, 2, 20, 20, 0 },
+    { 14, 4, 5, 21, 5, 1, 0, 0, 0, 9, 0, 0, 0, 0, 6, 20, 20, 2, 0 },      { 14, 5, 17, 1, 5, 1, 0, 0, 3, 2, 0, 0, 0, 0, 20, 3, 20, 20, 0 },
+    { 14, 6, 7, 17, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 20, 4, 20, 20, 0 },
 };
-GIMMICKDATA D125_gim[7] = {
+GIMMICKDATA D125_gim[8] = {
     { 4, 8, 25265, 15046, 0, 0, 0, 3 }, { 4, 8, 24750, 15046, 0, 0, 0, 3 }, { 4, 8, 24234, 15046, 0, 0, 0, 3 }, { 4, 6, 4359, 15000, 0, 0, 0, 2 },
-    { 4, 6, 3796, 15000, 0, 0, 0, 2 },  { 4, 6, 3328, 15000, 0, 0, 0, 2 },  { 9, 4, 14203, 8859, 2, 0, 0, 0 },
+    { 4, 6, 3796, 15000, 0, 0, 0, 2 },  { 4, 6, 3328, 15000, 0, 0, 0, 2 },  { 14, 5, 15750, 3796, 2, 0, 0, 1 }, { 13, 2, 15000, 18703, 2, 0, 0, 0 },
 };
-#include "source/mapmsg.h"
 #ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
@@ -3097,14 +3101,14 @@ float dungeonFog_hacked_TEX_C1[36] = {
     10.0f, 20.0f, 25.0f, 200.0f, 4000.0f, 60.0f,  20.0f, 45.0f, 50.0f, 40.0f, 70.0f, 100.0f, 200.0f, 5000.0f, 85.0f, 30.0f, 70.0f, 90.0f,
 };
 float dungeonFog_hacked_TEX_C2[36] = {
-    0.0f,  30.0f, 40.0f, 200.0f, 7000.0f, 100.0f, 35.0f, 55.0f, 60.0f, 60.0f, 50.0f, 120.0f, 0.0f,   4000.0f, 60.0f, 30.0f, 20.0f, 60.0f,
+    0.0f,  30.0f, 40.0f, 200.0f, 7000.0f, 100.0f, 35.0f, 55.0f, 60.0f, 60.0f, 50.0f, 120.0f, 0.0f,   4000.0f, 60.0f, 40.0f, 50.0f, 90.0f,
     10.0f, 20.0f, 25.0f, 200.0f, 4000.0f, 60.0f,  20.0f, 45.0f, 50.0f, 40.0f, 70.0f, 100.0f, 200.0f, 5000.0f, 85.0f, 30.0f, 70.0f, 90.0f,
 };
 float dungeonFog_forest[36] = {
     60.0f, 100.0f, 110.0f, 1000.0f, 7000.0f, 75.0f, 50.0f, 70.0f, 70.0f, 15.0f, 10.0f, 20.0f, 1000.0f, 5000.0f, 80.0f, 100.0f, 60.0f, 40.0f,
     40.0f, 30.0f,  40.0f,  0.0f,    3000.0f, 90.0f, 30.0f, 10.0f, 50.0f, 50.0f, 70.0f, 80.0f, 1000.0f, 5000.0f, 80.0f, 40.0f,  50.0f, 70.0f,
 };
-EDITDUNGEON EditDungeon[88] = {
+EDITDUNGEON EditDungeon[90] = {
     { 14, 0, (ROOMDATA*)D0001_room, 10, (GIMMICKDATA*)D0001_gim, 15 },  { 17, 0, (ROOMDATA*)D0021_room, 20, (GIMMICKDATA*)D0021_gim, 10 },
     { 18, 0, (ROOMDATA*)D0031_room, 38, (GIMMICKDATA*)D0031_gim, 10 },  { 19, 0, (ROOMDATA*)D0041_room, 17, (GIMMICKDATA*)D0041_gim, 5 },
     { 20, 0, (ROOMDATA*)D0051_room, 35, (GIMMICKDATA*)D0051_gim, 5 },   { 21, 0, (ROOMDATA*)D0061_room, 22, (GIMMICKDATA*)D0061_gim, 10 },
@@ -3128,27 +3132,28 @@ EDITDUNGEON EditDungeon[88] = {
     { 66, 0, (ROOMDATA*)D0471_room, 30, (GIMMICKDATA*)D0471_gim, 6 },   { 67, 0, (ROOMDATA*)D0471_room, 30, (GIMMICKDATA*)D0471_gim, 6 },
     { 68, 0, (ROOMDATA*)D0481_room, 25, (GIMMICKDATA*)D0481_gim, 3 },   { 69, 0, (ROOMDATA*)D0491_room, 25, (GIMMICKDATA*)D0491_gim, 2 },
     { 70, 1, (ROOMDATA*)D0501_room, 26, (GIMMICKDATA*)D0501_gim, 2 },   { 120, 0, (ROOMDATA*)D120_room, 25, (GIMMICKDATA*)D120_gim, 3 },
-    { 71, 0, (ROOMDATA*)D0511_room, 33, (GIMMICKDATA*)D0511_gim, 8 },   { 72, 1, (ROOMDATA*)D0521_room, 23, (GIMMICKDATA*)D0521_gim, 5 },
-    { 73, 0, (ROOMDATA*)D0531_room, 37, (GIMMICKDATA*)D0531_gim, 5 },   { 74, 0, (ROOMDATA*)D0541_room, 22, (GIMMICKDATA*)D0541_gim, 11 },
-    { 75, 0, (ROOMDATA*)D0551_room, 42, (GIMMICKDATA*)D0551_gim, 8 },   { 76, 0, (ROOMDATA*)D0561_room, 26, (GIMMICKDATA*)D0561_gim, 2 },
-    { 77, 0, (ROOMDATA*)D0571_room, 25, (GIMMICKDATA*)D0571_gim, 1 },   { 86, 0, (ROOMDATA*)D0621_room, 19, (GIMMICKDATA*)D0621_gim, 4 },
-    { 83, 0, (ROOMDATA*)D0591_room, 26, (GIMMICKDATA*)D0591_gim, 15 },  { 84, 0, (ROOMDATA*)D0601_room, 21, (GIMMICKDATA*)D0601_gim, 11 },
+    { 71, 0, (ROOMDATA*)D0511_room, 33, (GIMMICKDATA*)D0511_gim, 10 },  { 72, 1, (ROOMDATA*)D0521_room, 25, (GIMMICKDATA*)D0521_gim, 8 },
+    { 73, 0, (ROOMDATA*)D0531_room, 38, (GIMMICKDATA*)D0531_gim, 7 },   { 74, 0, (ROOMDATA*)D0541_room, 28, (GIMMICKDATA*)D0541_gim, 13 },
+    { 75, 0, (ROOMDATA*)D0551_room, 42, (GIMMICKDATA*)D0551_gim, 8 },   { 76, 0, (ROOMDATA*)D0561_room, 29, (GIMMICKDATA*)D0561_gim, 5 },
+    { 77, 0, (ROOMDATA*)D0571_room, 28, (GIMMICKDATA*)D0571_gim, 4 },   { 86, 0, (ROOMDATA*)D0621_room, 19, (GIMMICKDATA*)D0621_gim, 4 },
+    { 83, 0, (ROOMDATA*)D0591_room, 26, (GIMMICKDATA*)D0591_gim, 6 },   { 84, 0, (ROOMDATA*)D0601_room, 21, (GIMMICKDATA*)D0601_gim, 9 },
     { 85, 0, (ROOMDATA*)D0611_room, 24, (GIMMICKDATA*)D0611_gim, 8 },   { 87, 0, (ROOMDATA*)D0631_room, 19, (GIMMICKDATA*)D0631_gim, 4 },
-    { 88, 0, (ROOMDATA*)D0641_room, 27, (GIMMICKDATA*)D0641_gim, 13 },  { 89, 1, (ROOMDATA*)D0651_room, 22, (GIMMICKDATA*)D0651_gim, 6 },
+    { 88, 0, (ROOMDATA*)D0641_room, 27, (GIMMICKDATA*)D0641_gim, 14 },  { 89, 0, (ROOMDATA*)D0651_room, 22, (GIMMICKDATA*)D0651_gim, 6 },
     { 90, 0, (ROOMDATA*)D0661_room, 40, (GIMMICKDATA*)D0661_gim, 3 },   { 91, 0, (ROOMDATA*)D0671_room, 25, (GIMMICKDATA*)D0671_gim, 4 },
     { 92, 0, (ROOMDATA*)D0681_room, 42, (GIMMICKDATA*)D0681_gim, 5 },   { 93, 0, (ROOMDATA*)D0691_room, 36, (GIMMICKDATA*)D0691_gim, 5 },
     { 94, 0, (ROOMDATA*)D0701_room, 34, (GIMMICKDATA*)D0701_gim, 3 },   { 95, 0, (ROOMDATA*)D0711_room, 38, (GIMMICKDATA*)D0711_gim, 6 },
     { 96, 0, (ROOMDATA*)D0721_room, 31, (GIMMICKDATA*)D0721_gim, 3 },   { 97, 0, (ROOMDATA*)D0731_room, 34, (GIMMICKDATA*)D0731_gim, 5 },
-    { 98, 0, (ROOMDATA*)D0741_room, 38, (GIMMICKDATA*)D0741_gim, 5 },   { 99, 0, (ROOMDATA*)D0751_room, 39, (GIMMICKDATA*)D0751_gim, 5 },
+    { 98, 0, (ROOMDATA*)D0741_room, 38, (GIMMICKDATA*)D0741_gim, 5 },   { 99, 0, (ROOMDATA*)D0751_room, 39, (GIMMICKDATA*)D0751_gim, 7 },
     { 121, 0, (ROOMDATA*)D121_room, 28, (GIMMICKDATA*)D121_gim, 1 },    { 123, 0, (ROOMDATA*)D123_room, 34, (GIMMICKDATA*)D123_gim, 1 },
-    { 100, 0, (ROOMDATA*)D0761_room, 33, (GIMMICKDATA*)D0761_gim, 5 },  { 101, 0, (ROOMDATA*)D0771_room, 42, (GIMMICKDATA*)D0771_gim, 6 },
-    { 102, 0, (ROOMDATA*)D0781_room, 37, (GIMMICKDATA*)D0781_gim, 5 },  { 103, 1, (ROOMDATA*)D0791_room, 47, (GIMMICKDATA*)D0791_gim, 5 },
-    { 104, 0, (ROOMDATA*)D0801_room, 37, (GIMMICKDATA*)D0801_gim, 5 },  { 105, 0, (ROOMDATA*)D0811_room, 41, (GIMMICKDATA*)D0811_gim, 5 },
-    { 106, 0, (ROOMDATA*)D0821_room, 51, (GIMMICKDATA*)D0821_gim, 5 },  { 107, 0, (ROOMDATA*)D0831_room, 51, (GIMMICKDATA*)D0831_gim, 6 },
-    { 108, 0, (ROOMDATA*)D0841_room, 86, (GIMMICKDATA*)D0841_gim, 10 }, { 117, 0, (ROOMDATA*)D0891_room, 33, (GIMMICKDATA*)D0891_gim, 7 },
-    { 114, 0, (ROOMDATA*)D0861_room, 26, (GIMMICKDATA*)D0861_gim, 7 },  { 115, 0, (ROOMDATA*)D0871_room, 30, (GIMMICKDATA*)D0871_gim, 18 },
-    { 116, 0, (ROOMDATA*)D0881_room, 38, (GIMMICKDATA*)D0881_gim, 8 },  { 122, 0, (ROOMDATA*)D122_room, 27, (GIMMICKDATA*)D122_gim, 3 },
-    { 124, 0, (ROOMDATA*)D124_room, 39, (GIMMICKDATA*)D124_gim, 1 },    { 125, 0, (ROOMDATA*)D125_room, 99, (GIMMICKDATA*)D125_gim, 7 },
+    { 100, 0, (ROOMDATA*)D0761_room, 36, (GIMMICKDATA*)D0761_gim, 7 },  { 101, 0, (ROOMDATA*)D0771_room, 42, (GIMMICKDATA*)D0771_gim, 7 },
+    { 102, 0, (ROOMDATA*)D0781_room, 37, (GIMMICKDATA*)D0781_gim, 5 },  { 103, 1, (ROOMDATA*)D0791_room, 54, (GIMMICKDATA*)D0791_gim, 5 },
+    { 104, 0, (ROOMDATA*)D0801_room, 43, (GIMMICKDATA*)D0801_gim, 4 },  { 105, 0, (ROOMDATA*)D0811_room, 41, (GIMMICKDATA*)D0811_gim, 4 },
+    { 106, 0, (ROOMDATA*)D0821_room, 50, (GIMMICKDATA*)D0821_gim, 4 },  { 107, 0, (ROOMDATA*)D0831_room, 52, (GIMMICKDATA*)D0831_gim, 6 },
+    { 108, 0, (ROOMDATA*)D0841_room, 89, (GIMMICKDATA*)D0841_gim, 10 }, { 117, 0, (ROOMDATA*)D0891_room, 34, (GIMMICKDATA*)D0891_gim, 7 },
+    { 114, 0, (ROOMDATA*)D0861_room, 30, (GIMMICKDATA*)D0861_gim, 7 },  { 115, 0, (ROOMDATA*)D0871_room, 31, (GIMMICKDATA*)D0871_gim, 18 },
+    { 116, 0, (ROOMDATA*)D0881_room, 41, (GIMMICKDATA*)D0881_gim, 7 },  { 122, 0, (ROOMDATA*)D122_room, 27, (GIMMICKDATA*)D122_gim, 4 },
+    { 124, 0, (ROOMDATA*)D124_room, 41, (GIMMICKDATA*)D124_gim, 2 },    { 125, 0, (ROOMDATA*)D125_room, 149, (GIMMICKDATA*)D125_gim, 8 },
+    { 118, 0, (ROOMDATA*)D0901_room, 34, (GIMMICKDATA*)D0901_gim, 2 },  { 119, 0, (ROOMDATA*)D0911_room, 43, (GIMMICKDATA*)D0911_gim, 1 },
 };
 
 class KUJIRA_SMOKE {
@@ -3156,10 +3161,7 @@ public:
     /* 0x00 */ sceVu0FVECTOR pos;
     /* 0x10 */ int cnt;
 }; /* size 0x20 */
-typedef char check_size_KUJIRA_SMOKE[sizeof(KUJIRA_SMOKE) == 0x20 ? 1 : -1];
 
-// Unused; retail's link dropped it
-KUJIRA_SMOKE kujiraSmoke[6];
 void DUNGEON::GetBanRoom(BLOCKOBJECT_INFO* info)
 {
     int i;
@@ -3190,21 +3192,12 @@ void DUNGEON::GetBanRoom(BLOCKOBJECT_INFO* info)
         }
     }
 
-
     info->lvl = -1;
-}
-
-// FAKEMATCH
-static int DroppedBG()
-{
-    return worldman->GetBG();
 }
 
 static int CheckBossEffect()
 {
     switch (game->field) {
-
-
     case 17:
         if (saveData->eventFlag[14] & 0x4000000000000000L) {
             return 0;
@@ -3268,9 +3261,13 @@ static int CheckBossEffect()
         }
         break;
 
-
     case 100:
         if (saveData->eventFlag[302] & 0x4000000000000000L) {
+            return 0;
+        }
+        break;
+    case 107:
+        if (saveData->eventFlag[307] & 0x4000000000000000L) {
             return 0;
         }
         break;
@@ -3282,9 +3279,11 @@ static int CheckBossEffect()
             return 0;
         }
         break;
-
-
-
+    case 108:
+        if (saveData->eventFlag[312] & 0x4000000000000000L) {
+            return 0;
+        }
+        break;
 
     case 23:
     case 25:
@@ -3298,7 +3297,6 @@ static int CheckBossEffect()
         return 1;
     }
 
-
     return 1;
 }
 
@@ -3307,7 +3305,7 @@ EDITDUNGEON* GetEditDungeonPtr(int val)
     int i;
 
     if (val) {
-        for (i = 0; i < sizeof(EditDungeon) / sizeof(EditDungeon[0]); i++) {
+        for (i = 0; i < static_cast<int>(sizeof(EditDungeon) / sizeof(EditDungeon[0])); i++) {
             if (val == EditDungeon[i].evNumber) {
                 return &EditDungeon[i];
             }
@@ -3339,41 +3337,31 @@ static int ChooseRoomSize()
         exit = 2;
     }
 
-
-
-
-
-
     return exit;
 }
 
-FOOT::FOOT(int level, MAP_INFO (*RealMap)[80][80])
+FOOT::FOOT(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomIndex)
+    : noRoom(noRoomIndex)
 {
     int i;
     int j;
-    int door;
-    int roomsize;
-    int exit;
+    int door = 0;
+    int roomsize = 0;
     float blocksize;
-    int s;
 
-    exit = 0; // UNUSED: for DWARF
-    blocksize = 750.0f;
-    x = y = 40;
+    blocksize = DUNGEON::kCellUnits;
+    x = RealMap[level].Width() / 2;
+    y = RealMap[level].Height() / 2;
     roomNumber = 0;
     live = 1;
     direc = 0;
     oldDirec = 0;
 
     // Result unused; keeps the RNG sequence
-    s = fieldrand(1000);
+    fieldrand(1000);
     size = ChooseRoomSize();
-    if (volumeNum != 1 && game->server >= 2) {
-        if (size == 2) {
-            if (fieldrand(100) > 30) {
-                size = 1;
-            }
-        }
+    if (volumeNum != 1 && game->server >= 2 && size == 2 && fieldrand(100) > 30) {
+        size = 1;
     }
 
     switch (size) {
@@ -3396,7 +3384,7 @@ FOOT::FOOT(int level, MAP_INFO (*RealMap)[80][80])
     pos[0] = blocksize * (x + roomsize / 2);
     pos[1] = blocksize * (y + roomsize / 2);
     exitNum = 1;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(exitSize); i++) {
         exitSize[i] = 0x80;
     }
 
@@ -3432,17 +3420,16 @@ FOOT::FOOT(int level, MAP_INFO (*RealMap)[80][80])
     }
 }
 
-FOOT::FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, MAP_INFO (*RealMap)[80][80])
+FOOT::FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomIndex)
+    : noRoom(noRoomIndex)
 {
     int i;
     int j;
-    int door;
-    int roomsize;
-    int exit;
+    int door = 0;
+    int roomsize = 0;
     float blocksize;
 
-    exit = 0; // UNUSED: for DWARF
-    blocksize = 750.0f;
+    blocksize = DUNGEON::kCellUnits;
     x = xpos;
     y = ypos;
     roomNumber = n;
@@ -3479,7 +3466,7 @@ retry:
         exitNum = 1;
     }
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(exitSize); i++) {
         exitSize[i] = 0x80;
     }
 
@@ -3542,7 +3529,7 @@ retry:
     }
 
     if (level == worldman->dungeonLevelNum - 1) {
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(exitSize); i++) {
             if (exitSize[i] != 0x80) {
                 exitSize[i] = 1;
             }
@@ -3570,18 +3557,17 @@ retry:
     }
 }
 
-int FOOT::Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int)
+int FOOT::Move(int level, int d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int flag, int)
 {
     int i;
     int j;
-    int roomsize;
-    int loopsize;
-    int door;
-    int ofs;
+    int roomsize = 0;
+    int loopsize = 0;
+    int door = 0;
+    int ofs = 0;
     if (exitSize[d] == 0x80) {
         return 0;
     }
-
 
     switch (size) {
     case 0:
@@ -3597,7 +3583,6 @@ int FOOT::Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int)
         roomsize = 16;
         break;
     }
-
 
     switch (exitSize[d]) {
     case 0:
@@ -3647,7 +3632,6 @@ int FOOT::Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int)
         break;
     }
 
-
     switch (d) {
     case 0:
         nextX[d] = x + ofs;
@@ -3667,30 +3651,24 @@ int FOOT::Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int)
         break;
     }
 
-    if (nextX[d] >= 80 || nextX[d] < 0) {
-        return 0;
-    }
-    if (nextY[d] >= 80 || nextY[d] < 0) {
+    if (!RealMap[level].Contains(nextX[d], nextY[d])) {
         return 0;
     }
 
     for (j = nextY[d]; j < nextY[d] + loopsize; j++) {
         for (i = nextX[d]; i < nextX[d] + loopsize; i++) {
-
-            if (i >= 80 || j >= 80) {
+            if (!RealMap[level].Contains(i, j)) {
                 return 0;
             }
-            if (RealMap[level][i][j].here != 15) {
+            if (RealMap[level][i][j].here != noRoom) {
                 return 0;
             }
         }
     }
 
-
     if (!flag) {
         return 1;
     }
-
 
     switch (d) {
     case 0:
@@ -3718,13 +3696,12 @@ int FOOT::Move(int level, int d, MAP_INFO (*RealMap)[80][80], int flag, int)
     return 1;
 }
 
-unsigned char FOOT::CheckDirection(int level, MAP_INFO (*RealMap)[80][80])
+unsigned char FOOT::CheckDirection(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap)
 {
-    int roomsize;
-    int door;
+    int roomsize = 0;
+    int door = 0;
     int d;
     d = 0;
-
 
     switch (size) {
     case 0:
@@ -3741,21 +3718,16 @@ unsigned char FOOT::CheckDirection(int level, MAP_INFO (*RealMap)[80][80])
         break;
     }
 
-
     if (y - 1 > 0 && RealMap[level][x + door][y].d) {
         if (RealMap[level][x + door][y - 1].d && RealMap[level][x + door + 1][y - 1].d) {
-
-
-
             RealMap[level][x + door][y].next = RealMap[level][x + door][y - 1].here;
             RealMap[level][x + door + 1][y].next = RealMap[level][x + door][y - 1].here;
             d |= 1;
         }
     }
 
-    if (y + roomsize < 80 && RealMap[level][x + door][y + roomsize - 1].d) {
+    if (y + roomsize < RealMap[level].Height() && RealMap[level][x + door][y + roomsize - 1].d) {
         if (RealMap[level][x + door][y + roomsize].d && RealMap[level][x + door + 1][y + roomsize].d) {
-
             RealMap[level][x + door][y + roomsize - 1].next = RealMap[level][x + door][y + roomsize].here;
             RealMap[level][x + door + 1][y + roomsize - 1].next = RealMap[level][x + door + 1][y + roomsize].here;
 
@@ -3765,7 +3737,6 @@ unsigned char FOOT::CheckDirection(int level, MAP_INFO (*RealMap)[80][80])
 
     if (x - 1 > 0 && RealMap[level][x][y + door].d) {
         if (RealMap[level][x - 1][y + door].d && RealMap[level][x - 1][y + door + 1].d) {
-
             RealMap[level][x][y + door].next = RealMap[level][x - 1][y + door].here;
             RealMap[level][x][y + door + 1].next = RealMap[level][x - 1][y + door + 1].here;
 
@@ -3773,9 +3744,8 @@ unsigned char FOOT::CheckDirection(int level, MAP_INFO (*RealMap)[80][80])
         }
     }
 
-    if (x + roomsize < 80 && RealMap[level][x + roomsize - 1][y + door].d) {
+    if (x + roomsize < RealMap[level].Width() && RealMap[level][x + roomsize - 1][y + door].d) {
         if (RealMap[level][x + roomsize][y + door].d && RealMap[level][x + roomsize][y + door + 1].d) {
-
             RealMap[level][x + roomsize - 1][y + door].next = RealMap[level][x + roomsize][y + door].here;
             RealMap[level][x + roomsize - 1][y + door + 1].next = RealMap[level][x + roomsize][y + door + 1].here;
 
@@ -3800,7 +3770,7 @@ static inline EDITDUNGEON* FindEditDungeon(int val, int idx)
     }
 
     if (val) {
-        for (i = 0; i < sizeof(EditDungeon) / sizeof(EditDungeon[0]); i++) {
+        for (i = 0; i < static_cast<int>(sizeof(EditDungeon) / sizeof(EditDungeon[0])); i++) {
             if (val == EditDungeon[i].evNumber && idx == EditDungeon[i].index) {
                 return &EditDungeon[i];
             }
@@ -3808,6 +3778,23 @@ static inline EDITDUNGEON* FindEditDungeon(int val, int idx)
     }
 
     return 0;
+}
+
+// Object slot i, growing the list to reach it
+template <class T> static T*& Slot(imoq::Vector<T*>& slots, int i)
+{
+    if (i >= std::ssize(slots)) {
+        slots.resize(i + 1, nullptr);
+    }
+    return slots[i];
+}
+
+template <class T> static void ClearSlots(imoq::Vector<T*>& slots)
+{
+    for (T* p : slots) {
+        delete p;
+    }
+    slots.clear();
 }
 
 static inline void SetMaskLayer(ccMask* m, ccLayer* l)
@@ -3825,57 +3812,76 @@ DUNGEON::DUNGEON(int c)
     int i;
     int j;
     int k;
+
     roomEnterFlag = 1;
-
     mapHideFlag = 0;
-
     gimIdx = 0;
     symFlag = 0;
-
     lockNum = 0;
     lockOff = 0;
     doorAnm = 0;
-
     lakeFlag = 0;
-
     isEventArea = worldman->GetEventAreaNumber();
-
-    if (isEventArea) {
-        if (worldman->GetFieldType() == 4 && !c) {
-            isEventArea = 0;
+    // Size the per-floor and per-room tables to cover the edit data (event dungeons)
+    maxFloor = imoq::kDungeonFloors;
+    roomsPerFloor = imoq::kDungeonRoomsPerFloor;
+    if (const EDITDUNGEON* layout = FindEditDungeon(worldman->eventAreaNumber, c)) {
+        for (i = 0; i < layout->roomnum; ++i) {
+            maxFloor = std::max(maxFloor, layout->roomname[i].floor + 1);
+            roomsPerFloor = std::max(roomsPerFloor, layout->roomname[i].index + 1);
         }
+    }
+    if (roomsPerFloor > 0xFFFE) {
+        CC_HALT() // layout cells store room indices in 16 bits, with roomsPerFloor as "no room"
+        roomsPerFloor = 0xFFFE;
+    }
+
+    layoutCells = imoq::kDungeonLayoutCells;
+    mapPixels = static_cast<int>(Extent()) / kMapPixelUnits;
+    realmap.clear();
+    realmap.resize(maxFloor);
+    smallmap.clear();
+    smallmap.resize(maxFloor);
+    for (i = 0; i < maxFloor; ++i) {
+        realmap[i].Resize(layoutCells, layoutCells);
+        smallmap[i].Resize(mapPixels, mapPixels);
+    }
+    animIdx.Resize(maxFloor, roomsPerFloor);
+    minimap.Resize(maxFloor, roomsPerFloor);
+    roomdata.clear();
+    roomdata.resize(maxFloor * roomsPerFloor);
+    startpos.Resize(maxFloor, 2);
+    rotate.Resize(maxFloor, roomsPerFloor);
+    pos.Resize(maxFloor, roomsPerFloor);
+    room.Resize(maxFloor, roomsPerFloor);
+    flag.Resize(maxFloor, roomsPerFloor);
+    UpRoom.clear();
+    UpRoom.resize(maxFloor, NoRoom());
+    DownRoom.clear();
+    DownRoom.resize(maxFloor, NoRoom());
+    if (isEventArea && worldman->GetFieldType() == 4 && !c) {
+        isEventArea = 0;
     }
 
     clutAnm = 0;
     tree = 0;
-
     sceVu0FVECTOR amb = { 0.2f, 0.2f, 0.2f, 1.0f };
     level = 0;
-
     blockObject = 0;
-
     for (i = 0; i < 3; ++i) {
         water[i] = 0;
     }
 
-    for (i = 0; i < 20; ++i) {
+    for (i = 0; i < std::ssize(leaf); ++i) {
         leaf[i] = 0;
     }
 
-
     directLight = 0;
-    for (i = 0; i < 32; ++i) {
-        roomlight[i] = 0;
-    }
+    roomlight.clear();
 
-    gimPos = new GIMPOS[750];
-
-    for (i = 0; i < 750; ++i) {
-        gimPos[i].type = -1;
-    }
+    gimPos.clear();
 
     type = worldman->GetDungeonType();
-
     if (worldman->texType == 1) {
         ccs = ccStream::GetCCSAdrs(DungeonName2[worldman->GetDungeonType() * 2 + 1]);
     }
@@ -3883,12 +3889,11 @@ DUNGEON::DUNGEON(int c)
         ccs = ccStream::GetCCSAdrs(DungeonName[worldman->GetDungeonType() * 2 + 1]);
     }
 
-
-
     for (i = 0; i < 64; ++i) {
         clut0[i] = 0;
         clut1[i] = 0;
     }
+
     if (type == 8 || type == 9) {
         switch (worldman->GetBG()) {
         case 1:
@@ -3911,6 +3916,7 @@ DUNGEON::DUNGEON(int c)
             if (worldman->clutType == 3) {
                 SetClutList("c1");
             }
+
             if (worldman->clutType == 4) {
                 SetClutList("c2");
             }
@@ -3919,36 +3925,24 @@ DUNGEON::DUNGEON(int c)
     }
 
     ishack = worldman->hackFlag;
-
-    for (i = 0; i < 10; ++i) {
-        object[i] = 0;
-        anmobj[i] = 0;
-        anmobj2[i] = 0;
+    if (saveData->eventFlag[314] & 0x4000000000000000L) {
+        ishack = 2;
     }
 
-
     code = c;
-
     center[0] = 0.0f;
     center[1] = 0.0f;
-
     kanji[0] = ccInitKanji(16, 0);
     kanji[0]->ctrl |= 0x10;
     SetKanjiLayer(kanji[0], fontLayer);
-
-
     fog = 0;
-
     fogParam = dungeonFog;
     fogIndex = 0;
-
     if (worldman->clutType == 2 && !worldman->texType) {
         if (type == 8 || type == 9) {
-
             fogParam = dungeonFog_forest;
             fogIndex = worldman->GetBG();
         }
-
         else if (type >= 4) {
             fogParam = dungeonFog_hacked;
             fogIndex = type - 4;
@@ -3961,11 +3955,9 @@ DUNGEON::DUNGEON(int c)
 
     if (worldman->clutType == 3 && !worldman->texType) {
         if (type == 8 || type == 9) {
-
             fogParam = dungeonFog_forest;
             fogIndex = worldman->GetBG();
         }
-
         else if (type >= 4) {
             fogParam = dungeonFog_hacked_C1;
             fogIndex = type - 4;
@@ -3978,11 +3970,9 @@ DUNGEON::DUNGEON(int c)
 
     if (worldman->clutType == 4 && !worldman->texType) {
         if (type == 8 || type == 9) {
-
             fogParam = dungeonFog_forest;
             fogIndex = worldman->GetBG();
         }
-
         else if (type >= 4) {
             fogParam = dungeonFog_hacked_C2;
             fogIndex = type - 4;
@@ -3995,11 +3985,9 @@ DUNGEON::DUNGEON(int c)
 
     if (worldman->clutType == 2 && worldman->texType == 1) {
         if (type == 8 || type == 9) {
-
             fogParam = dungeonFog_forest;
             fogIndex = worldman->GetBG();
         }
-
         else if (type >= 4) {
             fogParam = dungeonFog_hacked_TEX;
             fogIndex = type - 4;
@@ -4012,11 +4000,9 @@ DUNGEON::DUNGEON(int c)
 
     if (worldman->clutType == 3 && worldman->texType == 1) {
         if (type == 8 || type == 9) {
-
             fogParam = dungeonFog_forest;
             fogIndex = worldman->GetBG();
         }
-
         else if (type >= 4) {
             fogParam = dungeonFog_hacked_TEX_C1;
             fogIndex = type - 4;
@@ -4029,11 +4015,9 @@ DUNGEON::DUNGEON(int c)
 
     if (worldman->clutType == 4 && worldman->texType == 1) {
         if (type == 8 || type == 9) {
-
             fogParam = dungeonFog_forest;
             fogIndex = worldman->GetBG();
         }
-
         else if (type >= 4) {
             fogParam = dungeonFog_hacked_TEX_C2;
             fogIndex = type - 4;
@@ -4044,25 +4028,18 @@ DUNGEON::DUNGEON(int c)
         }
     }
 
-
-
     int r = fogParam[fogIndex * 9];
     int g = fogParam[fogIndex * 9 + 1];
     int b = fogParam[fogIndex * 9 + 2];
     amb[0] = fogParam[fogIndex * 9 + 6] / 255.0f;
     amb[1] = fogParam[fogIndex * 9 + 7] / 255.0f;
     amb[2] = fogParam[fogIndex * 9 + 8] / 255.0f;
-
     fog = (b << 16) | (g << 8) | r;
     cc3d->SetFog(fogParam[fogIndex * 9 + 3], fogParam[fogIndex * 9 + 4], 0.0f, fogParam[fogIndex * 9 + 5], fog);
     SetBgColor(ccSys, fog);
     cc3d->SetAmbient(amb);
-#pragma stale_hascall(0, 0, 1, 0, 0, 1, 0, 1)
-
     worldman->mapLayer = new ccLayer(50, 0);
     worldman->mapLayer->SetFrame(340.0f, 28.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
-
-
     map1 = new ccMask(50, 5);
     map1->SetDrawLayer(worldman->mapLayer);
     if (worldman->texType == 1) {
@@ -4071,6 +4048,7 @@ DUNGEON::DUNGEON(int c)
     else {
         map1->SetTex(DungeonName[worldman->GetDungeonType() * 2 + 1], "TEX_xdsmap01", 1);
     }
+
     map = new ccMask(2, 0);
     SetMaskLayer(map, worldman->mapLayer);
     if (worldman->texType == 1) {
@@ -4079,6 +4057,7 @@ DUNGEON::DUNGEON(int c)
     else {
         map->SetTex(DungeonName[worldman->GetDungeonType() * 2 + 1], "TEX_xdsmap01", 1);
     }
+
     map2 = new ccMask(2, 0);
     SetMaskLayer(map2, worldman->mapLayer);
     if (worldman->texType == 1) {
@@ -4087,17 +4066,12 @@ DUNGEON::DUNGEON(int c)
     else {
         map2->SetTex(DungeonName[worldman->GetDungeonType() * 2 + 1], "TEX_xdsmap02", 1);
     }
+
     map3 = new ccMask(50, 5);
     SetMaskLayer(map3, worldman->mapLayer);
     map3->SetTex("xallow0", "TEX_xallow0", 1);
-
-    for (k = 0; k < 10; ++k) {
-        UpRoom[k] = 15;
-        DownRoom[k] = 15;
-    }
-
-    for (i = 0; i < 10; ++i) {
-        for (j = 0; j < 15; ++j) {
+    for (i = 0; i < maxFloor; ++i) {
+        for (j = 0; j < roomsPerFloor; ++j) {
             animIdx[i][j].info = 0;
             flag[i][j] = 0;
             room[i][j] = 0;
@@ -4105,30 +4079,21 @@ DUNGEON::DUNGEON(int c)
         }
     }
 
-    for (k = 0; k < 10; ++k) {
-        for (i = 0; i < 80; ++i) {
-            for (j = 0; j < 80; ++j) {
-                realmap[k][i][j].d = 0;
-                realmap[k][i][j].next = 15;
-                realmap[k][i][j].here = 15;
-            }
-        }
+    for (k = 0; k < maxFloor; ++k) {
+        realmap[k].Fill({ 0, static_cast<unsigned short>(NoRoom()), static_cast<unsigned short>(NoRoom()) });
     }
 
-    for (i = 0; i < 150; ++i) {
-        roomdata[i].floor = 10;
+    for (i = 0; i < std::ssize(roomdata); ++i) {
+        roomdata[i].floor = maxFloor;
     }
 
-
-
-    edit = FindEditDungeon(worldman->eventAreaNumber, code);
+    c = code;
+    edit = FindEditDungeon(worldman->eventAreaNumber, c);
     if (edit) {
         for (i = 0; i < edit->roomnum; ++i) {
             memcpy(&roomdata[i], &edit->roomname[i], sizeof(ROOMDATA));
         }
     }
-
-
 
     sceVu0FVECTOR color = { 0.7f, 0.7f, 0.7f, 0.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -4139,19 +4104,7 @@ DUNGEON::DUNGEON(int c)
     sceVu0CopyVector(envLight[0]->color, color);
     envLight[0]->SetMatrix_RotZYX(rot);
     AddLight(envLight[0]);
-
-
     worldman->SetLightDirection(envLight[0]);
-
-    for (k = 0; k < 10; ++k) {
-        for (j = 0; j < 200; ++j) {
-            for (i = 0; i < 200; ++i) {
-                smallmap[k][i][j] = 0;
-            }
-        }
-    }
-
-
 
     desc.flag = 0x50;
     desc.psm = 0;
@@ -4164,35 +4117,18 @@ DUNGEON::DUNGEON(int c)
     ccTexChunk* texc = new ccTexChunk(&nullTexIndex, &nullClutIndex, &desc);
     texChunk = texc;
 
-    for (i = 0; i < 4; ++i) {
-        door[i] = 0;
-    }
-
     worldman->specialRoom = -1;
-
-
-
-
-
-
-
-
-
     BG[0] = 0;
     BG[1] = 0;
     BG[2] = 0;
     BG[3] = 0;
     BG[4] = 0;
-
-
-
-    for (i = 0; i < 5; ++i) {
+    for (i = 0; i < std::ssize(firefly); ++i) {
         firefly[i] = 0;
     }
 
     if (type == 8) {
         effccs = ccStream::GetCCSAdrs("field_eff");
-
         switch (worldman->GetBG()) {
         case 0:
             BG[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_o_bac_l0_", 0));
@@ -4219,11 +4155,13 @@ DUNGEON::DUNGEON(int c)
             BG[3] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_o_clo_m3_", 0));
             break;
         }
+
         BG[0]->SetFogSw(0);
         BG[1]->SetFogSw(0);
         BG[2]->SetFogSw(0);
         BG[3]->SetFogSw(0);
     }
+
     if (type == 9) {
         effccs = ccStream::GetCCSAdrs("field_eff");
         switch (worldman->GetBG()) {
@@ -4256,15 +4194,12 @@ DUNGEON::DUNGEON(int c)
             BG[4] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_o_ero_s3_", 0));
             break;
         }
+
         BG[0]->SetFogSw(0);
         BG[1]->SetFogSw(0);
         BG[2]->SetFogSw(0);
         BG[3]->SetFogSw(0);
         BG[4]->SetFogSw(0);
-    }
-
-    for (i = 0; i < 60; ++i) {
-        fire[i] = 0;
     }
 
     if (type == 9) {
@@ -4276,10 +4211,8 @@ DUNGEON::~DUNGEON()
 {
     int i;
     int j;
-    for (i = 0; i < 60; i++) {
-        delete fire[i];
-    }
-    for (i = 0; i < 20; i++) {
+    ClearSlots(fire);
+    for (i = 0; i < std::ssize(leaf); i++) {
         delete leaf[i];
     }
 
@@ -4291,37 +4224,33 @@ DUNGEON::~DUNGEON()
 
     delete kanji[0];
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(water); i++) {
         delete water[i];
     }
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(BG); i++) {
         delete BG[i];
     }
 
     delete blockObject;
     blockObject = 0;
 
-    for (i = 0; i < 4; i++) {
-        delete door[i];
-    }
+    ClearSlots(door);
 
     if (directLight) {
         cc3d->lightGrp.DelGrp(directLight);
     }
-    for (i = 0; i < 10; i++) {
-        for (j = 0; j < 15; j++) {
+    for (i = 0; i < maxFloor; i++) {
+        for (j = 0; j < room.Height(); j++) {
             delete room[i][j];
         }
     }
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(firefly); i++) {
         delete firefly[i];
     }
 
     cc3d->DelLightGrp(envLight[0]);
     delete envLight[0];
-
-    delete[] gimPos;
 
     delete map;
     delete map1;
@@ -4332,21 +4261,13 @@ DUNGEON::~DUNGEON()
     worldman->mapLayer = 0;
 #endif
 
-    for (i = 0; i < 10; i++) {
-        delete object[i];
-        delete anmobj[i];
-        delete anmobj2[i];
-    }
+    ClearSlots(object);
+    ClearSlots(anmobj);
+    ClearSlots(anmobj2);
 
-    for (i = 0; i < 32; i++) {
+    for (i = 0; i < std::ssize(roomlight); i++) {
         delete roomlight[i];
     }
-}
-
-// FAKEMATCH. Both room builders look up their start marker in a 128-byte name buffer.
-static ccObj* FindRoomMarker(ccAnm* room, const char (&name)[128])
-{
-    return static_cast<ccObj*>(room->GetSubstAdrsF(name, false));
 }
 
 void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
@@ -4360,29 +4281,15 @@ void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
     sceVu0FVECTOR circlePos;
     ccCoord* coord;
 
-
     ccSubstSearchResult result;
     ccSubstSearchResult result2;
     ccSubstSearchResult result3;
     ccSubstSearchResult result4;
-    char* symroom[10] = { "ANM_sd1m0n90", "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd1m0n90",
-                          "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd4m0n80", "ANM_sd4m0n80" };
+    const char* symroom[10] = { "ANM_sd1m0n90", "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd1m0n90",
+                                "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd4m0n80", "ANM_sd4m0n80" };
     char name[128];
 
-
-
-
-
-
-
-
-
-
-
-
-
     direc = foot->CheckDirection(level, realmap);
-
 
     if (idx == UpRoom[level]) {
         direc |= 16;
@@ -4395,13 +4302,6 @@ void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
         if (direc == info[k].exit) {
             r = fieldrand(info[k].num);
             room[level][idx] = new ccAnm;
-
-
-
-
-
-
-
 
             exit = 0;
             if (direc & 1) {
@@ -4449,7 +4349,6 @@ void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
             animIdx[level][idx].size = foot->size;
             animIdx[level][idx].info = info;
 
-
             rotate[level][idx] = info[k].r;
             pos[level][idx][0] = foot->pos[0];
             pos[level][idx][1] = foot->pos[1];
@@ -4457,8 +4356,6 @@ void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
             p[0] = pos[level][idx][0];
             p[1] = pos[level][idx][1];
             room[level][idx]->SetMatrix_PosRotZYX(p, rot);
-
-
 
             minimap[level][idx].size = foot->size;
             minimap[level][idx].direc = 128;
@@ -4494,30 +4391,25 @@ void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
 
             if (direc & 16) {
                 if (type != 8 && type != 9) {
-                    strcpy(name, "OBJ_0ppp");
+                    imoq::CopyText(name, "OBJ_0ppp");
 
-                    coord = FindRoomMarker(room[level][idx], name);
+                    coord = static_cast<ccObj*>(room[level][idx]->GetSubstAdrsF(name, false));
                     coord->UpdateLWMatrix();
                     coord->GetWorldPos(circlePos);
 
-
-
-
-
-
-                    sceVu0CopyVector(startpos[0][level], circlePos);
+                    sceVu0CopyVector(startpos[level][0], circlePos);
 
                     if (rotate[level][idx] == 0.0f) {
-                        startpos[0][level][3] = 3.1415927f;
+                        startpos[level][0][3] = 3.1415927f;
                     }
                     if (rotate[level][idx] == 3.1415927f) {
-                        startpos[0][level][3] = 0.0f;
+                        startpos[level][0][3] = 0.0f;
                     }
                     if (rotate[level][idx] == 1.5707964f) {
-                        startpos[0][level][3] = -1.5707964f;
+                        startpos[level][0][3] = -1.5707964f;
                     }
                     if (rotate[level][idx] == -1.5707964f) {
-                        startpos[0][level][3] = 1.5707964f;
+                        startpos[level][0][3] = 1.5707964f;
                     }
                 }
                 else {
@@ -4525,54 +4417,45 @@ void DUNGEON::MakeRoom(int idx, FOOT* foot, ROOM_INFO* info, int num)
                     if (worldman->GetFieldType() == 4 && code == 0) {
                         if (level == 0 && idx == 0) {
                             if (rotate[level][idx] == 0.0f) {
-                                startpos[0][level][3] = 3.1415927f;
+                                startpos[level][0][3] = 3.1415927f;
                             }
                             if (rotate[level][idx] == 3.1415927f) {
-                                startpos[0][level][3] = 0.0f;
+                                startpos[level][0][3] = 0.0f;
                             }
                             if (rotate[level][idx] == 1.5707964f) {
-                                startpos[0][level][3] = -1.5707964f;
+                                startpos[level][0][3] = -1.5707964f;
                             }
                             if (rotate[level][idx] == -1.5707964f) {
-                                startpos[0][level][3] = 1.5707964f;
+                                startpos[level][0][3] = 1.5707964f;
                             }
                         }
                     }
                 }
             }
             if (direc & 32) {
-                strcpy(name, "OBJ_0ppp");
+                imoq::CopyText(name, "OBJ_0ppp");
 
-                coord = FindRoomMarker(room[level][idx], name);
+                coord = static_cast<ccObj*>(room[level][idx]->GetSubstAdrsF(name, false));
                 coord->UpdateLWMatrix();
                 coord->GetWorldPos(circlePos);
 
-
-
-
-
-
-                sceVu0CopyVector(startpos[1][level], circlePos);
+                sceVu0CopyVector(startpos[level][1], circlePos);
 
                 if (rotate[level][idx] == 0.0f) {
-                    startpos[1][level][3] = 3.1415927f;
+                    startpos[level][1][3] = 3.1415927f;
                 }
                 if (rotate[level][idx] == 3.1415927f) {
-                    startpos[1][level][3] = 0.0f;
+                    startpos[level][1][3] = 0.0f;
                 }
                 if (rotate[level][idx] == 1.5707964f) {
-                    startpos[1][level][3] = -1.5707964f;
+                    startpos[level][1][3] = -1.5707964f;
                 }
                 if (rotate[level][idx] == -1.5707964f) {
-                    startpos[1][level][3] = 1.5707964f;
+                    startpos[level][1][3] = 1.5707964f;
                 }
             }
 
-
             SetAllGim(idx);
-
-
-
 
             DeleteRoom(level, idx);
             return;
@@ -4584,8 +4467,6 @@ void DUNGEON::SetAllGim(int idx)
 {
     int i;
 
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR circlePos;
     sceVu0FVECTOR tmp;
     sceVu0FVECTOR tmp2;
@@ -4598,23 +4479,12 @@ void DUNGEON::SetAllGim(int idx)
     ccSubstSearchResult result4;
     sceVu0FVECTOR ofs;
 
-
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-
-    result.num = 0;
+    result.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ppi*", &result);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result.num; i++) {
-        coord = (ccCoord*)result.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
-
-
 
         tmp[0] = 0.0f;
         tmp[1] = -150.0f;
@@ -4635,19 +4505,10 @@ void DUNGEON::SetAllGim(int idx)
         }
     }
 
-
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-
-    result2.num = 0;
+    result2.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ppm*", &result2);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result2.num; i++) {
-        coord = (ccCoord*)result2.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result2.entries); i++) {
+        coord = (ccCoord*)result2.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
 
@@ -4664,32 +4525,17 @@ void DUNGEON::SetAllGim(int idx)
         dirc[2] = atan2f(tmp2[0], tmp2[1]);
         dirc[2] = atan2f(tmp[0], tmp[1]);
 
-
         dirc[3] = 0.0f;
-
-
-
-
-
 
         if (CheckEntryCircle(level, idx) == 1) {
             StoreGimmickPosition(this, circlePos, dirc, idx, 1);
         }
     }
 
-
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-
-    result3.num = 0;
+    result3.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ppg", &result3);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result3.num; i++) {
-        coord = (ccCoord*)result3.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result3.entries); i++) {
+        coord = (ccCoord*)result3.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
 
@@ -4702,18 +4548,10 @@ void DUNGEON::SetAllGim(int idx)
         StoreGimmickPosition(this, circlePos, dirc, idx, 2);
     }
 
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-
-    result3.num = 0;
+    result3.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_o_fountain_l0_", &result3);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result3.num; i++) {
-        coord = (ccCoord*)result3.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result3.entries); i++) {
+        coord = (ccCoord*)result3.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
 
@@ -4726,24 +4564,15 @@ void DUNGEON::SetAllGim(int idx)
         StoreGimmickPosition(this, circlePos, dirc, idx, 2);
     }
 
-
-
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-    result4.num = 0;
+    result4.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ps0*", &result4);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result4.num; i++) {
+    for (i = 0; i < std::ssize(result4.entries); i++) {
         ofs[0] = 0.0f;
         ofs[1] = -400.0f;
         ofs[2] = 0.0f;
         ofs[3] = 0.0f;
 
-        coord = (ccCoord*)result4.tbl[i].adrs;
+        coord = (ccCoord*)result4.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
         sceVu0ApplyMatrix(ofs, coord->lwMatrix, ofs);
@@ -4760,22 +4589,15 @@ void DUNGEON::SetAllGim(int idx)
         }
     }
 
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-    result4.num = 0;
+    result4.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ps1*", &result4);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result4.num; i++) {
+    for (i = 0; i < std::ssize(result4.entries); i++) {
         ofs[0] = -200.0f;
         ofs[1] = -100.0f;
         ofs[2] = 150.0f;
         ofs[3] = 0.0f;
 
-        coord = (ccCoord*)result4.tbl[i].adrs;
+        coord = (ccCoord*)result4.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
         sceVu0ApplyMatrix(ofs, coord->lwMatrix, ofs);
@@ -4792,22 +4614,15 @@ void DUNGEON::SetAllGim(int idx)
         }
     }
 
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-    result4.num = 0;
+    result4.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ps2*", &result4);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result4.num; i++) {
+    for (i = 0; i < std::ssize(result4.entries); i++) {
         ofs[0] = 0.0f;
         ofs[1] = 0.0f;
         ofs[2] = 150.0f;
         ofs[3] = 0.0f;
 
-        coord = (ccCoord*)result4.tbl[i].adrs;
+        coord = (ccCoord*)result4.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
         sceVu0ApplyMatrix(ofs, coord->lwMatrix, ofs);
@@ -4824,22 +4639,15 @@ void DUNGEON::SetAllGim(int idx)
         }
     }
 
-    rot[1] = 0.0f;
-    rot[0] = 0.0f;
-    rot[2] = rotate[level][idx];
-    rot[3] = 1.0f;
-    result4.num = 0;
+    result4.entries.clear();
     room[level][idx]->GetSubstAdrs("OBJ_0ps3*", &result4);
-    p[0] = pos[level][idx][0];
-    p[1] = pos[level][idx][1];
-    p[2] = 0.0f;
-    for (i = 0; i < result4.num; i++) {
+    for (i = 0; i < std::ssize(result4.entries); i++) {
         ofs[0] = 0.0f;
         ofs[1] = -150.0f;
         ofs[2] = 0.0f;
         ofs[3] = 0.0f;
 
-        coord = (ccCoord*)result4.tbl[i].adrs;
+        coord = (ccCoord*)result4.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(circlePos);
         sceVu0ApplyMatrix(ofs, coord->lwMatrix, ofs);
@@ -4863,7 +4671,7 @@ void DUNGEON::MakeRoom(ROOMDATA* roomdata, ROOM_INFO* info, int num)
     int r;
     int exit;
     int idx;
-    int roomsize;
+    int roomsize = 0;
     int ret;
     unsigned char direc;
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -4871,18 +4679,18 @@ void DUNGEON::MakeRoom(ROOMDATA* roomdata, ROOM_INFO* info, int num)
     sceVu0FVECTOR circlePos;
     sceVu0FVECTOR rpos;
     char name[128];
-    float blocksize = 750.0f;
+    float blocksize = kCellUnits;
     ccSubstSearchResult result3;
 
-    char* symroom[10] = { "ANM_sd1m0n90", "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd1m0n90",
-                          "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd4m0n80", "ANM_sd4m0n80" };
+    const char* symroom[10] = { "ANM_sd1m0n90", "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd1m0n90",
+                                "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd4m0n80", "ANM_sd4m0n80" };
 
     if (roomdata->floor != level) {
         return;
     }
 
     idx = roomdata->GetIndex();
-    if (idx >= 15) {
+    if (idx >= roomsPerFloor) {
         // Deliberate trap
         CC_HALT()
     }
@@ -5060,49 +4868,49 @@ void DUNGEON::MakeRoom(ROOMDATA* roomdata, ROOM_INFO* info, int num)
             minimap[level][idx].flag = 0;
             if (direc & 16) {
                 if (type != 8 && type != 9) {
-                    strcpy(name, "OBJ_0ppp");
-                    ccCoord* coord = FindRoomMarker(room[level][idx], name);
+                    imoq::CopyText(name, "OBJ_0ppp");
+                    ccCoord* coord = static_cast<ccObj*>(room[level][idx]->GetSubstAdrsF(name, false));
                     coord->UpdateLWMatrix();
                     coord->GetWorldPos(circlePos);
-                    sceVu0CopyVector(startpos[0][level], circlePos);
+                    sceVu0CopyVector(startpos[level][0], circlePos);
                     if (rotate[level][idx] == 0.0f) {
-                        startpos[0][level][3] = 3.1415927f;
+                        startpos[level][0][3] = 3.1415927f;
                     }
 
                     if (rotate[level][idx] == 3.1415927f) {
-                        startpos[0][level][3] = 0.0f;
+                        startpos[level][0][3] = 0.0f;
                     }
 
                     if (rotate[level][idx] == 1.5707964f) {
-                        startpos[0][level][3] = -1.5707964f;
+                        startpos[level][0][3] = -1.5707964f;
                     }
 
                     if (rotate[level][idx] == -1.5707964f) {
-                        startpos[0][level][3] = 1.5707964f;
+                        startpos[level][0][3] = 1.5707964f;
                     }
                 }
             }
 
             if (direc & 32) {
-                strcpy(name, "OBJ_0ppp");
-                ccCoord* coord = FindRoomMarker(room[level][idx], name);
+                imoq::CopyText(name, "OBJ_0ppp");
+                ccCoord* coord = static_cast<ccObj*>(room[level][idx]->GetSubstAdrsF(name, false));
                 coord->UpdateLWMatrix();
                 coord->GetWorldPos(circlePos);
-                sceVu0CopyVector(startpos[1][level], circlePos);
+                sceVu0CopyVector(startpos[level][1], circlePos);
                 if (rotate[level][idx] == 0.0f) {
-                    startpos[1][level][3] = 3.1415927f;
+                    startpos[level][1][3] = 3.1415927f;
                 }
 
                 if (rotate[level][idx] == 3.1415927f) {
-                    startpos[1][level][3] = 0.0f;
+                    startpos[level][1][3] = 0.0f;
                 }
 
                 if (rotate[level][idx] == 1.5707964f) {
-                    startpos[1][level][3] = -1.5707964f;
+                    startpos[level][1][3] = -1.5707964f;
                 }
 
                 if (rotate[level][idx] == -1.5707964f) {
-                    startpos[1][level][3] = 1.5707964f;
+                    startpos[level][1][3] = 1.5707964f;
                 }
             }
 
@@ -5118,11 +4926,10 @@ void DUNGEON::MakeRealMap()
     int i;
     int j;
     int k;
-    int door;
-    int roomsize;
-    for (i = 0; i < 150; i++) {
+    int door = 0;
+    int roomsize = 0;
+    for (i = 0; i < std::ssize(roomdata); i++) {
         if (roomdata[i].floor == level) {
-
             switch (roomdata[i].size) {
             case 0:
                 door = 1;
@@ -5138,23 +4945,17 @@ void DUNGEON::MakeRealMap()
                 break;
             }
 
-
             for (j = 0; j < roomsize; j++) {
                 for (k = 0; k < roomsize; k++) {
                     realmap[level][j + roomdata[i].x][k + roomdata[i].y].here = roomdata[i].index;
                 }
             }
-            // FAKEMATCH
-            k = roomdata[i].dirc;
-            k = roomdata[i].dirc;
-
-            if (k & 1) {
+            if (roomdata[i].dirc & 1) {
                 realmap[level][roomdata[i].x + door][roomdata[i].y].d = 1;
                 realmap[level][roomdata[i].x + door + 1][roomdata[i].y].d = 1;
                 realmap[level][roomdata[i].x + door][roomdata[i].y].next = roomdata[i].next0;
                 realmap[level][roomdata[i].x + door + 1][roomdata[i].y].next = roomdata[i].next0;
             }
-
 
             if (roomdata[i].dirc & 2) {
                 realmap[level][roomdata[i].x + door][roomdata[i].y + roomsize - 1].d = 2;
@@ -5370,7 +5171,21 @@ void DUNGEON::SetItemBox()
                 }
 
                 if (edit->gimname[i].flag) {
-                    param.param[1] = ItemCodeFromGimmickFlag(edit->gimname[i].flag);
+                    int c0;
+                    int c1;
+                    int c2;
+                    int type;
+
+                    c0 = edit->gimname[i].flag & 0xFF;
+                    c0 -= c0 % 100;
+                    c0 = c0 / 100 + '0';
+                    c1 = edit->gimname[i].flag & 0xFF;
+                    c1 -= c1 % 10;
+                    c1 = c1 / 10 + '0';
+                    c2 = edit->gimname[i].flag & 0xFF;
+                    c2 = ToDigit(c2 % 10);
+                    type = edit->gimname[i].flag >> 16;
+                    param.param[1] = ccGetItemEditCode((type << 24) | (c0 << 16) | (c1 << 8) | c2);
                 }
 
                 param.param[0] = gimIdx;
@@ -5433,9 +5248,6 @@ void DUNGEON::SetMagicCircle()
     sceVu0FVECTOR dmy;
 
     for (;;) {
-
-
-
         i = TakeGimmickPosition(this, 1);
         if (i == -1) {
             break;
@@ -5453,14 +5265,12 @@ void DUNGEON::SetMagicCircle()
         param.entRoot = -1;
         param.areaNum = game->GetDungeon();
 
-
         g_entCtrl->entryObject(&param);
     }
 
     if (isEventArea && edit) {
         for (i = 0; i < edit->gimnum; i++) {
             if (edit->gimname[i].type == 1) {
-
                 ccEntryParamClear(&param);
 
                 dmy[0] = edit->gimname[i].x;
@@ -5485,11 +5295,8 @@ void DUNGEON::SetMagicCircle()
         }
     }
 
-
-
     if (type == 8 || type == 9) {
         for (;;) {
-
             i = TakeGimmickPosition(this, 3);
             if (i == -1) {
                 break;
@@ -5564,7 +5371,7 @@ void DUNGEON::SetMagicCircle()
     }
 }
 
-void DUNGEON::EntryBreakObjectMain(char* name, int gimID)
+void DUNGEON::EntryBreakObjectMain(const char* name, int gimID)
 {
     int i;
     ccCoord* coord;
@@ -5574,11 +5381,9 @@ void DUNGEON::EntryBreakObjectMain(char* name, int gimID)
     int idx;
     ccEntryParam param;
     int breakID[4];
-    sceVu0FVECTOR rot;
     idx = game->GetBlock();
 
-    result.num = 0;
-
+    result.entries.clear();
 
     switch (type) {
     case 0:
@@ -5614,20 +5419,11 @@ void DUNGEON::EntryBreakObjectMain(char* name, int gimID)
     room[level][idx]->GetSubstAdrs(name, &result);
 
     // Never read
-    rot[2] = rotate[level][idx];
 
-
-
-    for (i = 0; i < result.num; i++) {
-        coord = (ccCoord*)result.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
         coord->UpdateLWMatrix();
         coord->GetWorldPos(entryPos);
-
-
-
-
-
-
 
         ccEntryParamClear(&param);
         sceVu0CopyVector(param.pos, entryPos);
@@ -5652,12 +5448,11 @@ void DUNGEON::EntryBreakObject()
 {
     int i;
     ROOMDATA* roomdata;
-    int objType[4];
+    int objType[4] = {};
 
     if (type == 8 || type == 9) {
         return;
     }
-
 
     if (game->field == 14) {
         return;
@@ -5672,7 +5467,6 @@ void DUNGEON::EntryBreakObject()
             }
         }
     }
-
 
     switch (type) {
     case 0:
@@ -5724,18 +5518,16 @@ void DUNGEON::MakeFloor()
 
     if (isEventArea) {
         UpRoom[level] = 0;
-        if (level != 9) {
-            for (i = 0; i < 150; i++) {
-                if (roomdata[i].floor == level) {
-                    if (roomdata[i].dirc & 32) {
-                        DownRoom[level] = roomdata[i].index;
-                    }
+        if (level != maxFloor - 1) {
+            for (i = 0; i < std::ssize(roomdata); i++) {
+                if (roomdata[i].floor == level && (roomdata[i].dirc & 32)) {
+                    DownRoom[level] = roomdata[i].index;
                 }
             }
         }
 
-        j = edit->roomnum;
-        for (i = 0; i < j; i++) {
+        int rn = edit->roomnum;
+        for (i = 0; i < rn; i++) {
             switch (type) {
             case 0:
             case 4:
@@ -5801,22 +5593,16 @@ void DUNGEON::MakeFloor()
 
     unsigned char direc[4] = { 1, 2, 4, 8 };
     unsigned char rDirec[4] = { 2, 1, 8, 4 };
-    FOOT* foot[15];
+    imoq::Vector<FOOT*> foot(roomsPerFloor, nullptr);
     int cnt;
 retry:
-    for (i = 0; i < 80; i++) {
-        for (j = 0; j < 80; j++) {
-            realmap[level][i][j].d = 0;
-            realmap[level][i][j].next = 15;
-            realmap[level][i][j].here = 15;
-        }
-    }
+    realmap[level].Fill({ 0, static_cast<unsigned short>(NoRoom()), static_cast<unsigned short>(NoRoom()) });
 
-    for (i = 0; i < 15; i++) {
+    for (i = 0; i < std::ssize(foot); i++) {
         foot[i] = 0;
     }
 
-    foot[roomNum] = new FOOT(level, realmap);
+    foot[roomNum] = new FOOT(level, realmap, NoRoom());
     if (!foot[roomNum]) {
         ccHalt();
     }
@@ -5825,9 +5611,10 @@ retry:
     for (;;) {
         cnt++;
         if (floorRoomNum * 2 < cnt) {
-            for (i = 0; i < 15; i++) {
-                if (foot[i]) {
-                    delete foot[i];
+            for (i = 0; i < std::ssize(foot); i++) {
+                FOOT* f = foot[i];
+                if (f) {
+                    delete f;
                 }
             }
 
@@ -5841,11 +5628,9 @@ retry:
             }
 
             for (j = 0; j < 4; j++) {
-                if (foot[i]->exitSize[j] != 128) {
-                    if (foot[i]->Move(level, j, realmap, 0, i) == 0) {
-                        foot[i]->exitSize[j] = 128;
-                        foot[i]->direc -= direc[j];
-                    }
+                if (foot[i]->exitSize[j] != 128 && foot[i]->Move(level, j, realmap, 0, i) == 0) {
+                    foot[i]->exitSize[j] = 128;
+                    foot[i]->direc -= direc[j];
                 }
             }
 
@@ -5857,7 +5642,7 @@ retry:
                 if (foot[i]->Move(level, k, realmap, 1, i) == 1) {
                     foot[i]->live = 0;
                     roomNum++;
-                    foot[roomNum] = new FOOT(level, roomNum, foot[i]->nextX[k], foot[i]->nextY[k], foot[i]->exitSize[k], rDirec[k], realmap);
+                    foot[roomNum] = new FOOT(level, roomNum, foot[i]->nextX[k], foot[i]->nextY[k], foot[i]->exitSize[k], rDirec[k], realmap, NoRoom());
                 }
 
                 if (roomNum == floorRoomNum - 1) {
@@ -5875,9 +5660,10 @@ generated:
     }
 
     if (cnt < 2) {
-        for (i = 0; i < 15; i++) {
-            if (foot[i]) {
-                delete foot[i];
+        for (i = 0; i < std::ssize(foot); i++) {
+            FOOT* f = foot[i];
+            if (f) {
+                delete f;
             }
         }
 
@@ -5891,12 +5677,10 @@ generated:
             for (i = 0; i < floorRoomNum; i++) {
                 result = foot[i]->CheckDirection(level, realmap);
                 d = result;
-                if (d == 1 || d == 2 || d == 4 || d == 8) {
-                    if (fieldrand(100) > 90) {
-                        if (UpRoom[level] != i) {
-                            DownRoom[level] = i;
-                            flag = 0;
-                        }
+                if ((d == 1 || d == 2 || d == 4 || d == 8) && fieldrand(100) > 90) {
+                    if (UpRoom[level] != i) {
+                        DownRoom[level] = i;
+                        flag = 0;
                     }
                 }
             }
@@ -6046,21 +5830,20 @@ generated:
         }
     }
 
-    for (i = 0; i < 15; i++) {
-        if (foot[i]) {
-            delete foot[i];
+    for (i = 0; i < std::ssize(foot); i++) {
+        FOOT* f = foot[i];
+        if (f) {
+            delete f;
         }
     }
 }
 
 void DUNGEON::Generate()
 {
-    int k = 10;
-
+    int k = maxFloor;
 
     if (isEventArea) {
-
-        for (level = 0; level < 10; level++) {
+        for (level = 0; level < maxFloor; level++) {
             MakeRealMap();
         }
     }
@@ -6077,14 +5860,13 @@ void DUNGEON::Generate()
 
     for (level = 0; level < k; level++) {
         floorRoomNum = worldman->dungeonRoomNum + fieldrand(5);
-        if (floorRoomNum >= 15) {
-            floorRoomNum = 12;
+        if (floorRoomNum >= roomsPerFloor) {
+            floorRoomNum = roomsPerFloor - 3;
         }
 
         MakeFloor();
     }
     level = 0;
-
 
     if (worldman->prevFlag) {
         SetRoom(worldman->prevFloor, worldman->prevBlock);
@@ -6095,13 +5877,13 @@ void DUNGEON::Generate()
     }
 }
 
-void DUNGEON::SetClutList(char* add)
+void DUNGEON::SetClutList(const char* add)
 {
     int i;
     int num;
-    char* clutlist;
+    const char* clutlist;
 
-    char* clutlist0[52] = {
+    const char* clutlist0[52] = {
         "CLT_sd100c00", "CLT_sd100c01", "CLT_sd100c02", "CLT_sd100c03", "CLT_sd100f00", "CLT_sd100f01", "CLT_sd100f02", "CLT_sd100f03", "CLT_sd100f04",
         "CLT_sd100f05", "CLT_sd100f06", "CLT_sd100f07", "CLT_sd100f08", "CLT_sd100g00", "CLT_sd100g01", "CLT_sd100g02", "CLT_sd100g03", "CLT_sd100g04",
         "CLT_sd100g05", "CLT_sd100g06", "CLT_sd100g07", "CLT_sd100g08", "CLT_sd100o00", "CLT_sd100o01", "CLT_sd100o02", "CLT_sd100o03", "CLT_sd100o04",
@@ -6110,53 +5892,7 @@ void DUNGEON::SetClutList(char* add)
         "CLT_sd100w06", "CLT_sd100w07", "CLT_sd100w08", "CLT_sd100w09", "CLT_sd100w10", "CLT_sd100w11", "CLT_sd100w14",
     };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    char* clutlist1[62] = {
+    const char* clutlist1[62] = {
         "CLT_sd200c00", "CLT_sd200c01", "CLT_sd200c02", "CLT_sd200c03", "CLT_sd200f00", "CLT_sd200f01", "CLT_sd200f02", "CLT_sd200f03", "CLT_sd200f04",
         "CLT_sd200f05", "CLT_sd200f06", "CLT_sd200f07", "CLT_sd200f08", "CLT_sd200g00", "CLT_sd200g01", "CLT_sd200g02", "CLT_sd200g03", "CLT_sd200g04",
         "CLT_sd200g05", "CLT_sd200g06", "CLT_sd200g07", "CLT_sd200g08", "CLT_sd200o00", "CLT_sd200o01", "CLT_sd200o02", "CLT_sd200o03", "CLT_sd200o04",
@@ -6166,105 +5902,14 @@ void DUNGEON::SetClutList(char* add)
         "CLT_sd200w10", "CLT_sd200w11", "CLT_sd200w12", "CLT_sd200w13", "CLT_sd200o15", "CLT_sd200o16", "CLT_sd200o17", "CLT_sd200o18",
     };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    char* clutlist2[37] = {
+    const char* clutlist2[37] = {
         "CLT_sd300f00", "CLT_sd300f01", "CLT_sd300f02", "CLT_sd300f03", "CLT_sd300f04", "CLT_sd300f05", "CLT_sd300f06", "CLT_sd300f07", "CLT_sd300g00", "CLT_sd300g01",
         "CLT_sd300g02", "CLT_sd300g03", "CLT_sd300g04", "CLT_sd300g05", "CLT_sd300g06", "CLT_sd300g07", "CLT_sd300g08", "CLT_sd300o00", "CLT_sd300o01", "CLT_sd300o02",
         "CLT_sd300o03", "CLT_sd300o04", "CLT_sd300o05", "CLT_sd300o06", "CLT_sd300o07", "CLT_sd300o08", "CLT_sd300o09", "CLT_sd300o10", "CLT_sd300o11", "CLT_sd300w00",
         "CLT_sd300w01", "CLT_sd300w02", "CLT_sd300w03", "CLT_sd300w04", "CLT_sd300w05", "CLT_sd300w06", "CLT_sd300w07",
     };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    char* clutlist3[42] = {
+    const char* clutlist3[42] = {
         "CLT_sd500c00", "CLT_sd500c01", "CLT_sd500c02", "CLT_sd500c03", "CLT_sd500f00", "CLT_sd500f01", "CLT_sd500f02", "CLT_sd500f03", "CLT_sd500f04",
         "CLT_sd500g00", "CLT_sd500g01", "CLT_sd500g02", "CLT_sd500g03", "CLT_sd500g04", "CLT_sd500g05", "CLT_sd500g06", "CLT_sd500g07", "CLT_sd500g08",
         "CLT_sd500o00", "CLT_sd500o01", "CLT_sd500o02", "CLT_sd500o03", "CLT_sd500o04", "CLT_sd500o05", "CLT_sd500o06", "CLT_sd500o07", "CLT_sd500o08",
@@ -6272,86 +5917,13 @@ void DUNGEON::SetClutList(char* add)
         "CLT_sd500w01", "CLT_sd500w02", "CLT_sd500w03", "CLT_sd500w04", "CLT_sd500w05", "CLT_sd500w06",
     };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    char* clutlist4[40] = {
+    const char* clutlist4[40] = {
         "CLT_sd400f00", "CLT_sd400f01", "CLT_sd400f02", "CLT_sd400f03", "CLT_sd400f04", "CLT_sd400f05", "CLT_sd400f06", "CLT_sd400o00", "CLT_sd400o01", "CLT_sd400o02",
         "CLT_sd400o03", "CLT_sd400o04", "CLT_sd400o05", "CLT_sd400o06", "CLT_sd400o07", "CLT_sd400o08", "CLT_sd400o09", "CLT_sd400o10", "CLT_sd400o11", "CLT_sd400o12",
         "CLT_sd400o13", "CLT_sd400o14", "CLT_sd400o15", "CLT_sd400o16", "CLT_sd400o17", "CLT_sd400o18", "CLT_sd400o19", "CLT_sd400o20", "CLT_sd400o21", "CLT_sd400o22",
         "CLT_sd400o23", "CLT_sd400o24", "CLT_sd400o25", "CLT_sd400w00", "CLT_sd400w01", "CLT_sd400w02", "CLT_sd400w03", "CLT_sd400w04", "CLT_sd400w05", "CLT_sd400w06",
     };
     char clutname[128];
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     switch (type) {
     case 0:
@@ -6379,9 +5951,7 @@ void DUNGEON::SetClutList(char* add)
         return;
     }
 
-
     for (i = 0; i < num; i++) {
-
         switch (type) {
         case 0:
             clutlist = clutlist0[i];
@@ -6401,28 +5971,25 @@ void DUNGEON::SetClutList(char* add)
             break;
         }
 
-        strcpy(clutname, clutlist);
-        strcat(clutname, add);
+        imoq::CopyText(clutname, clutlist);
+        imoq::AppendText(clutname, add);
         if (num < 64) {
-            clut0[i] = (ccClutChunk*)ccs->GetChunkAdrsF(clutlist, 0);
-            clut1[i] = (ccClutChunk*)ccs->GetChunkAdrsF(clutname, 0);
+            ccClutChunk* c0 = (ccClutChunk*)ccs->GetChunkAdrsF(clutlist, 0);
+            clut0[i] = c0;
+            ccClutChunk* c1 = (ccClutChunk*)ccs->GetChunkAdrsF(clutname, 0);
+            clut1[i] = c1;
         }
         clutlist++;
     }
 }
 
-static inline ccClutChunk* ClutChunkOf(ccStream* s, char* name)
+static inline ccClutChunk* ClutChunkOf(ccStream* s, const char* name)
 {
     return (ccClutChunk*)s->GetChunkAdrsF(name, 0);
 }
 
-void DUNGEON::ChangeClut(ccEff* eff, char* add)
+void DUNGEON::ChangeClut(ccEff* eff, const char* add)
 {
-
-
-
-
-
     if (type == 8 || type == 9) {
         return;
     }
@@ -6430,15 +5997,11 @@ void DUNGEON::ChangeClut(ccEff* eff, char* add)
     int num;
     ccClutChunk* clutA;
     ccClutChunk* clutB;
-    char* clutlist;
-    char* clutlist0[1] = { "CLT_sd100o11" };
+    const char* clutlist;
+    const char* clutlist0[1] = { "CLT_sd100o11" };
 
-
-
-    char* clutlist1[1] = { "CLT_sd200o19" };
+    const char* clutlist1[1] = { "CLT_sd200o19" };
     char clutname[128];
-
-
 
     switch (type) {
     case 0:
@@ -6455,9 +6018,7 @@ void DUNGEON::ChangeClut(ccEff* eff, char* add)
         return;
     }
 
-
     for (i = 0; i < num; i++) {
-
         switch (type) {
         case 0:
         case 4:
@@ -6469,8 +6030,8 @@ void DUNGEON::ChangeClut(ccEff* eff, char* add)
             break;
         }
 
-        strcpy(clutname, clutlist);
-        strcat(clutname, add);
+        imoq::CopyText(clutname, clutlist);
+        imoq::AppendText(clutname, add);
         clutA = ClutChunkOf(ccs, clutlist);
         clutB = ClutChunkOf(ccs, clutname);
         eff->ChangeClut(clutB, clutA);
@@ -6488,15 +6049,12 @@ void DUNGEON::DeleteRoom(int lvl, int idx)
     delete tree;
     tree = 0;
 
-    for (i = 0; i < 20; i++) {
+    for (i = 0; i < std::ssize(leaf); i++) {
         delete leaf[i];
         leaf[i] = 0;
     }
 
-    for (i = 0; i < 60; i++) {
-        delete fire[i];
-        fire[i] = 0;
-    }
+    ClearSlots(fire);
 
     delete room[lvl][idx];
     room[lvl][idx] = 0;
@@ -6508,35 +6066,27 @@ void DUNGEON::DeleteRoom(int lvl, int idx)
         cc3d->lightGrp.DelGrp(directLight);
     }
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(water); i++) {
         delete water[i];
         water[i] = 0;
     }
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(firefly); i++) {
         delete firefly[i];
         firefly[i] = 0;
     }
 
+    ClearSlots(object);
+    ClearSlots(anmobj);
+    ClearSlots(anmobj2);
 
-    for (i = 0; i < 10; i++) {
-        delete object[i];
-        delete anmobj[i];
-        delete anmobj2[i];
-        object[i] = 0;
-        anmobj[i] = 0;
-        anmobj2[i] = 0;
+    for (ROOMLIGHT* light : roomlight) {
+        delete light;
     }
 
-    for (i = 0; i < 32; i++) {
-        delete roomlight[i];
-        roomlight[i] = 0;
-    }
+    roomlight.clear();
 
-    for (i = 0; i < 4; i++) {
-        delete door[i];
-        door[i] = 0;
-    }
+    ClearSlots(door);
 }
 
 void DUNGEON::SetRoom(int lvl, int idx)
@@ -6549,19 +6099,9 @@ void DUNGEON::SetRoom(int lvl, int idx)
     sceVu0FVECTOR p;
     sceVu0FVECTOR rot;
     sceVu0FVECTOR rpos;
-    char* symroom[10] = { "ANM_sd1m0n90", "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd1m0n90",
-                          "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd4m0n80", "ANM_sd4m0n80" };
-    float blocksize = 750.0f;
-
-
-
-
-
-
-
-
-
-
+    const char* symroom[10] = { "ANM_sd1m0n90", "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd1m0n90",
+                                "ANM_sd2m0n90", "ANM_sd3m0n90", "ANM_sd5m0n90", "ANM_sd4m0n80", "ANM_sd4m0n80" };
+    float blocksize = kCellUnits;
 
     stillOpenDoor = 0;
     CloseStart = 0;
@@ -6570,16 +6110,9 @@ void DUNGEON::SetRoom(int lvl, int idx)
         cc3d->lightGrp.DelGrp(directLight);
     }
 
-
-
-
-
-
-
     room[lvl][idx] = new ccAnm;
 
     if ((lakeFlag == 1 || symFlag == 1) && symFloor == lvl && symBlock == idx) {
-
         amb[0] = fogParam[fogIndex * 9 + 6] / 255.0f;
         amb[1] = fogParam[fogIndex * 9 + 7] / 255.0f;
         amb[2] = fogParam[fogIndex * 9 + 8] / 255.0f;
@@ -6587,7 +6120,10 @@ void DUNGEON::SetRoom(int lvl, int idx)
         cc3d->SetAmbient(amb);
 
         if (symFlag == 1) {
-            room[lvl][idx]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(symroom[type], 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF(symroom[type], 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             ChangeDungeonClut(this, room[lvl][idx]);
             if (worldman->clutType == 3) {
                 ChangeDungeonAnmClut(this, room[lvl][idx]);
@@ -6597,7 +6133,10 @@ void DUNGEON::SetRoom(int lvl, int idx)
             }
         }
         else {
-            room[lvl][idx]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(symroom[type], 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF(symroom[type], 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             ChangeDungeonClut(this, room[lvl][idx]);
             if (worldman->clutType == 3) {
                 ChangeDungeonAnmClut(this, room[lvl][idx]);
@@ -6619,12 +6158,18 @@ void DUNGEON::SetRoom(int lvl, int idx)
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
             if (worldman->eventAreaNumber == 23) {
-                room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_3_1a", 0), 0);
+                {
+                    ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_3_1a", 0);
+                    room[lvl][idx]->SetAnm(anm, 0);
+                }
                 room[lvl][idx]->AnimateForward();
                 directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se1_3lig1", false);
             }
             else if (worldman->eventAreaNumber == 25) {
-                room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_4_1a", 0), 0);
+                {
+                    ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_4_1a", 0);
+                    room[lvl][idx]->SetAnm(anm, 0);
+                }
                 room[lvl][idx]->AnimateForward();
                 directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se1_3lig1", false);
             }
@@ -6634,20 +6179,19 @@ void DUNGEON::SetRoom(int lvl, int idx)
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 28:
-#pragma stale_hascall(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
             roomdata = FindEditRoom(edit, lvl, idx);
             rpos[0] = (roomdata->x + 4) * blocksize;
             rpos[1] = (roomdata->y + 4) * blocksize;
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_4_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_4_1a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se1_3lig1", false);
             directLight->SetMatrix_PosRotZYX(rpos, rot);
@@ -6656,10 +6200,7 @@ void DUNGEON::SetRoom(int lvl, int idx)
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 26:
@@ -6670,40 +6211,39 @@ void DUNGEON::SetRoom(int lvl, int idx)
             rpos[1] = (roomdata->y + 4) * blocksize;
             rpos[2] = 0.0f;
 
-
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_7sh2a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_7sh2a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             room[lvl][idx]->GetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
-
 
             rotate[lvl][idx] = 3.1415927f;
 
             break;
         case 29:
-#pragma stale_hascall(0, 0, 0, 0, 0, 1)
             roomdata = FindEditRoom(edit, lvl, idx);
             rpos[0] = (roomdata->x + 4) * blocksize;
             rpos[1] = (roomdata->y + 4) * blocksize;
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se2_2_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se2_2_1a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se2_2lig1", false);
-#pragma stale_hascall(1)
             directLight->SetMatrix_PosRotZYX(rpos, rot);
             room[lvl][idx]->GetAmbient(ambient);
             AddLight(directLight);
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 30:
@@ -6714,7 +6254,10 @@ void DUNGEON::SetRoom(int lvl, int idx)
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_1_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_1_1a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se3_1lig1", false);
 
@@ -6724,10 +6267,7 @@ void DUNGEON::SetRoom(int lvl, int idx)
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 31:
@@ -6738,7 +6278,10 @@ void DUNGEON::SetRoom(int lvl, int idx)
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_3_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_3_1a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se3_3lig1", false);
 
@@ -6748,10 +6291,7 @@ void DUNGEON::SetRoom(int lvl, int idx)
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 32:
@@ -6762,13 +6302,12 @@ void DUNGEON::SetRoom(int lvl, int idx)
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se4_2_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se4_2_1a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
-            directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se4_2lig1", false);
-#pragma stale_hascall(0, 0, 0, 1)
-            directLight->SetMatrix_PosRotZYX(rpos, rot);
             room[lvl][idx]->GetAmbient(ambient);
-            AddLight(directLight);
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
@@ -6781,26 +6320,24 @@ void DUNGEON::SetRoom(int lvl, int idx)
             tree->SetTransMatrix(rpos);
             tree->AnimateForward();
 
-            for (i = 0; i < 20; i++) {
+            for (i = 0; i < std::ssize(leaf); i++) {
                 leaf[i] = new LEAF(spccs, rpos);
             }
 
-
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 33:
-#pragma stale_hascall(0, 0, 0, 0, 0, 1)
             roomdata = FindEditRoom(edit, lvl, idx);
             rpos[0] = (roomdata->x + 4) * blocksize;
             rpos[1] = (roomdata->y + 4) * blocksize;
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se4_6_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se4_6_1a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             directLight = (ccDirectLight*)room[lvl][idx]->GetSubstAdrsF("LGT_se4_6lig1", false);
 
@@ -6810,11 +6347,7 @@ void DUNGEON::SetRoom(int lvl, int idx)
             cc3d->SetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
 
-
-
-
             rotate[lvl][idx] = 0.0f;
-
 
             break;
         case 35:
@@ -6824,12 +6357,13 @@ void DUNGEON::SetRoom(int lvl, int idx)
             rpos[1] = (roomdata->y + 4) * blocksize;
             rpos[2] = 0.0f;
             room[lvl][idx]->SetLightEnv(LIGHT_ENV_GLOBAL);
-#pragma stale_hascall(0, 0, 0, 0, 0, 1)
-            room[lvl][idx]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_5_2a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_5_2a", 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
             room[lvl][idx]->AnimateForward();
             room[lvl][idx]->GetAmbient(ambient);
             cc3d->SetFog(32767.0f, 65536.0f, 0.0f, 100.0f, 0);
-
 
             rotate[lvl][idx] = 0.0f;
 
@@ -6842,8 +6376,12 @@ void DUNGEON::SetRoom(int lvl, int idx)
             cc3d->SetFog(fogParam[fogIndex * 9 + 3], fogParam[fogIndex * 9 + 4], 0.0f, fogParam[fogIndex * 9 + 5], fog);
             cc3d->SetAmbient(amb);
 
-            room[lvl][idx]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(animIdx[lvl][idx].info[animIdx[lvl][idx].k].roomobj[animIdx[lvl][idx].r], 0), 0);
-
+            {
+                const int kIdx = static_cast<unsigned char>(animIdx[lvl][idx].k);
+                const int rIdx = static_cast<unsigned char>(animIdx[lvl][idx].r);
+                ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF(animIdx[lvl][idx].info[kIdx].roomobj[rIdx], 0);
+                room[lvl][idx]->SetAnm(anm, 0);
+            }
 
             ChangeDungeonClut(this, room[lvl][idx]);
 
@@ -6871,23 +6409,18 @@ void DUNGEON::SetRoom(int lvl, int idx)
     room[lvl][idx]->HitEnable(1);
     room[lvl][idx]->SetHitMatrix();
 
-
-
     SetWater(lvl, idx);
     SetLight(lvl, idx);
     SetObject(lvl, idx);
     SetDoor(lvl, idx);
     SetAnmObject(lvl, idx);
 
-
-    if ((type == 8 || type == 9) && (worldman->GetTime() == 2 || ishack == 3)) {
-
-        for (i = 0; i < 5; i++) {
+    if ((type == 8 || type == 9) && (worldman->GetTime() == 2 || ishack == 3 || saveData->crisis == 1)) {
+        for (i = 0; i < std::ssize(firefly); i++) {
             delete firefly[i];
         }
 
-
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < std::ssize(firefly); i++) {
             firefly[i] = new FIREFLY;
 
             rpos[0] = p[0] + fieldrand(1000);
@@ -6896,7 +6429,7 @@ void DUNGEON::SetRoom(int lvl, int idx)
             rpos[2] = 0.0f;
             firefly[i]->SetBasePosition(rpos);
 
-            if (ishack == 3) {
+            if (ishack == 3 || saveData->crisis == 1) {
                 firefly[i]->Init(effccs, 600);
             }
             else {
@@ -6910,10 +6443,8 @@ void DUNGEON::ClearRoom()
 {
     int i, j;
 
-    for (i = 0; i < 10; i++) {
-        for (j = 0; j < 15; j++) {
-
-
+    for (i = 0; i < maxFloor; i++) {
+        for (j = 0; j < roomsPerFloor; j++) {
             DeleteRoom(i, j);
         }
     }
@@ -6928,33 +6459,20 @@ void DUNGEON::SetAnmObject(int lvl, int idx)
     ccSubstSearchResult result;
     ccCoord* coord;
 
-    char* serachName[4] = { "OBJ_0pag0_*", "OBJ_0pac0_*", "OBJ_0par0_*", "OBJ_0pab0_*" };
+    const char* serachName[4] = { "OBJ_0pag0_*", "OBJ_0pac0_*", "OBJ_0par0_*", "OBJ_0pab0_*" };
 
-
-
-
-
-    char* anmName[4] = { "ANM_sd1ag0_a", "ANM_sd2ag0_a", "ANM_sd3ag0_a", "ANM_sd5ag0_a" };
-
-
-
-
-
+    const char* anmName[4] = { "ANM_sd1ag0_a", "ANM_sd2ag0_a", "ANM_sd3ag0_a", "ANM_sd5ag0_a" };
 
     if (type >= 4) {
         return;
     }
 
-    for (i = 0; i < 10; i++) {
-        delete anmobj2[i];
-        anmobj2[i] = 0;
-    }
+    ClearSlots(anmobj2);
 
     room[lvl][idx]->GetSubstAdrs(serachName[type], &result);
-    for (i = 0; i < result.num; i++) {
-        coord = (ccCoord*)result.tbl[i].adrs;
-        if (!anmobj2[k]) {
-
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
+        if (!Slot(anmobj2, k)) {
             anmobj2[k] = new ccAnm;
             anmobj2[k]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(anmName[type], 0), 0);
             anmobj2[k]->AnimateForward();
@@ -6969,7 +6487,7 @@ void DUNGEON::SetAnmObject(int lvl, int idx)
             sceVu0CopyMatrix(m, coord->matrix);
             sceVu0RotMatrix(m, m, rot);
             sceVu0TransMatrix(m, m, p);
-            sceVu0CopyMatrix(anmobj2[i]->matrix, m);
+            sceVu0CopyMatrix(anmobj2[k]->matrix, m);
             anmobj2[k]->matCalcSW = 1;
             anmobj2[k]->HitEnable(1);
             anmobj2[k]->SetHitMatrix();
@@ -6982,9 +6500,6 @@ void DUNGEON::SetAnmObject(int lvl, int idx)
             }
 
             k++;
-            if (k == 10) {
-                return;
-            }
         }
     }
 }
@@ -6998,48 +6513,27 @@ void DUNGEON::SetWater(int lvl, int idx)
     sceVu0FMATRIX mat;
     ccObj* obj;
 
-    char* waterAnmName[10] = { "ANM_sd1af0_a", "ANM_sd2af0_a", "ANM_sd3af0_a", "ANM_sd5af0_a", "ANM_sd1af0_a",
-                               "ANM_sd2af0_a", "ANM_sd3af0_a", "ANM_sd5af0_a", "ANM_sd4af0_a", "ANM_sd4af0_a" };
+    const char* waterAnmName[10] = { "ANM_sd1af0_a", "ANM_sd2af0_a", "ANM_sd3af0_a", "ANM_sd5af0_a", "ANM_sd1af0_a",
+                                     "ANM_sd2af0_a", "ANM_sd3af0_a", "ANM_sd5af0_a", "ANM_sd4af0_a", "ANM_sd4af0_a" };
 
-
-
-
-
-
-
-
-
-
-    char* waterObjName[10] = { "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_",
-                               "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_" };
+    const char* waterObjName[10] = { "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_",
+                                     "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_", "OBJ_f_8s40_" };
     sceVu0FVECTOR firePos;
 
-
-
-
-
-
-
-
-
-
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(water); i++) {
         delete water[i];
         water[i] = 0;
     }
 
-    result.num = 0;
+    result.entries.clear();
     room[lvl][idx]->GetSubstAdrs("OBJ_0paf0_", &result);
 
     p[0] = pos[lvl][idx][0];
     p[1] = pos[lvl][idx][1];
     p[2] = 0.0f;
 
-    if (result.num) {
-
-
-
-        coord = (ccCoord*)result.tbl[0].adrs;
+    if (!result.entries.empty()) {
+        coord = (ccCoord*)result.entries[0].adrs;
 
         sceVu0CopyMatrix(mat, coord->matrix);
         sceVu0TransMatrix(mat, mat, p);
@@ -7071,25 +6565,18 @@ void DUNGEON::SetWater(int lvl, int idx)
         water[2]->AnimateForward();
     }
 
-
-
-
-
-
-    result.num = 0;
+    result.entries.clear();
     room[lvl][idx]->GetSubstAdrs("OBJ_o_magma*", &result);
 
-    for (i = 0; i < result.num; i++) {
-
-        coord = (ccCoord*)result.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
         sceVu0CopyMatrix(mat, coord->lwMatrix);
 
         sceVu0CopyVector(firePos, mat[3]);
 
         firePos[2] = -100.0f;
 
-
-        fire[i] = new SNOW(ccs, firePos);
+        Slot(fire, i) = new SNOW(ccs, firePos);
         if (worldman->clutType == 3) {
             ChangeClut(fire[i]->eff, "c1");
         }
@@ -7101,7 +6588,6 @@ void DUNGEON::SetWater(int lvl, int idx)
 
 ROOMLIGHT::~ROOMLIGHT()
 {
-
     use = 0;
     delete eff;
     delete eff2;
@@ -7112,205 +6598,180 @@ ROOMLIGHT::~ROOMLIGHT()
 }
 
 // Retail: j and coord are set but never read
+
+static void SetupRoomLight(ROOMLIGHT* roomlight, ccStream* stream, unsigned int color, ccCoord* coord, const char* name, float x, float y, float z)
+{
+    sceVu0FVECTOR ofs;
+    sceVu0FVECTOR p;
+
+    ofs[0] = x;
+    ofs[1] = y;
+    ofs[2] = z;
+    ofs[3] = 0.0f;
+    roomlight->eff = new ccEff((ccEffChunk*)stream->GetChunkAdrsF(name, 0), 1);
+    OffPrim(roomlight->eff, 0x20);
+    coord->UpdateLWMatrix();
+    sceVu0CopyVector(p, coord->lwMatrix[3]);
+    sceVu0ApplyMatrix(roomlight->effPos, coord->lwMatrix, ofs);
+    sceVu0AddVector(roomlight->effPos, roomlight->effPos, p);
+    roomlight->patNum = fieldrand(roomlight->eff->patNum);
+    roomlight->use = 1;
+    roomlight->light = new ccOmniLight;
+    ccSetColor(roomlight->light->color, color, 1.0f);
+    SetFarDownStart(roomlight->light, 100.0f);
+    SetFarDown(roomlight->light, 250.0f);
+
+    roomlight->light->SetTransMatrix(p);
+    AddLight(roomlight->light);
+}
+
 void DUNGEON::SetLight(int lvl, int idx)
 {
-    int i = 0;
-    int j = 0;
+    int i;
     int cnt = 0;
     unsigned int color;
     ccSubstSearchResult result;
-    ccCoord* coord;
 
-
-
-    for (; i < 32; i++) {
-        if (roomlight[i]) {
-            delete roomlight[i];
-        }
-        roomlight[i] = 0;
+    for (ROOMLIGHT* light : roomlight) {
+        delete light;
     }
 
-    result.num = 0;
+    roomlight.clear();
+
+    result.entries.clear();
 
     room[lvl][idx]->GetSubstAdrs("OBJ_o_light_m0*", &result);
 
-
-
-
-    for (i = 0; i < result.num; i++) {
-        if (cnt >= 32) {
-            return;
-        }
-        coord = (ccCoord*)result.tbl[i].adrs;
-
+    for (i = 0; i < std::ssize(result.entries); i++) {
         switch (type) {
         case 0:
         case 4:
 
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0xE6FAFA;
 
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lel0_", 0.0f, -2.35f, 310.0f, color);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lel0_", 0.0f, -2.35f, 310.0f);
             cnt++;
             break;
         case 1:
         case 5:
 
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0xE6FAFA;
 
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lel0_", 0.0f, -0.35f, 310.0f, color);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lel0_", 0.0f, -0.35f, 310.0f);
             cnt++;
             break;
         case 2:
         case 6:
 
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
 
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec0_", 0.0f, 175.0f, 215.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec1_", 0.0f, 175.0f, 215.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lec0_", 0.0f, 175.0f, 215.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0lec1_", 0.0f, 175.0f, 215.0f);
             cnt++;
             break;
         case 3:
         case 7:
 
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x6EC3E1;
 
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0leb0_", 0.0f, 64.0f, 416.0f, color);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0leb0_", 0.0f, 64.0f, 416.0f);
             cnt++;
             break;
         }
     }
 
-    result.num = 0;
+    result.entries.clear();
     room[lvl][idx]->GetSubstAdrs("OBJ_o_light_s0*", &result);
-    for (i = 0; i < result.num; i++) {
-        if (cnt >= 32) {
-            return;
-        }
-        coord = (ccCoord*)result.tbl[i].adrs;
-
+    for (i = 0; i < std::ssize(result.entries); i++) {
         switch (type) {
         case 0:
         case 4:
 
-
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0let0_", 0.0f, 0.0f, 90.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0let1_", 0.0f, 0.0f, 90.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0let0_", 0.0f, 0.0f, 90.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0let1_", 0.0f, 0.0f, 90.0f);
             cnt++;
             break;
         case 1:
         case 5:
 
-
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec0_", 45.0f, 0.0f, 205.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec1_", 45.0f, 0.0f, 205.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lec0_", 45.0f, 0.0f, 205.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0lec1_", 45.0f, 0.0f, 205.0f);
             cnt++;
-            if (cnt >= 32) {
-                return;
-            }
 
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec0_", -45.0f, 0.0f, 205.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec1_", -45.0f, 0.0f, 205.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lec0_", -45.0f, 0.0f, 205.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0lec1_", -45.0f, 0.0f, 205.0f);
             cnt++;
             break;
         case 2:
         case 6:
 
-
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec0_", 0.0f, 10.0f, 215.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec1_", 0.0f, 10.0f, 215.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lec0_", 0.0f, 10.0f, 215.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0lec1_", 0.0f, 10.0f, 215.0f);
             cnt++;
             break;
         case 3:
         case 7:
 
-
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0xE6FAFA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0leb0_", 0.0f, 0.0f, 400.0f, color);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0leb0_", 0.0f, 0.0f, 400.0f);
             cnt++;
-            if (cnt >= 32) {
-                return;
-            }
 
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0xE6FAFA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0leb0_", 100.0f, 0.0f, 275.0f, color);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0leb0_", 100.0f, 0.0f, 275.0f);
             cnt++;
-            if (cnt >= 32) {
-                return;
-            }
 
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0xE6FAFA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0leb0_", -100.0f, 0.0f, 200.0f, color);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0leb0_", -100.0f, 0.0f, 200.0f);
             cnt++;
             break;
         }
     }
 
-    result.num = 0;
+    result.entries.clear();
     room[lvl][idx]->GetSubstAdrs("OBJ_o_altar_l0*", &result);
-    for (i = 0; i < result.num; i++) {
-        if (cnt >= 32) {
-            return;
-        }
-        coord = (ccCoord*)result.tbl[i].adrs;
-
+    for (i = 0; i < std::ssize(result.entries); i++) {
         switch (type) {
         case 2:
         case 6:
 
-
-
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec0_", 200.0f, 310.0f, 215.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec1_", 200.0f, 310.0f, 215.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lec0_", 200.0f, 310.0f, 215.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0lec1_", 200.0f, 310.0f, 215.0f);
             cnt++;
-            if (cnt >= 32) {
-                return;
-            }
 
-            roomlight[cnt] = new ROOMLIGHT;
+            roomlight.push_back(new ROOMLIGHT);
             color = 0x96B4FA;
-            SetupRoomLight(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec0_", -200.0f, 310.0f, 215.0f, color);
-            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.tbl[i].adrs, "EFF_0lec1_", -200.0f, 310.0f, 215.0f);
+            SetupRoomLight(roomlight[cnt], ccs, color, (ccCoord*)result.entries[i].adrs, "EFF_0lec0_", -200.0f, 310.0f, 215.0f);
+            SetupRoomLightSecondary(roomlight[cnt], ccs, (ccCoord*)result.entries[i].adrs, "EFF_0lec1_", -200.0f, 310.0f, 215.0f);
             cnt++;
             break;
         }
     }
 }
 
-void DUNGEON::EntryObject(ccCoord* coord, int lvl, int idx, char* name, int num)
+void DUNGEON::EntryObject(ccCoord* coord, int lvl, int idx, const char* name, int num)
 {
     sceVu0FVECTOR p;
     sceVu0FVECTOR rot;
     sceVu0FMATRIX m;
 
-    if (num >= 10) {
-        return;
-    }
-    object[num] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(name, 0));
+    Slot(object, num) = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(name, 0));
     p[0] = pos[lvl][idx][0];
     p[1] = pos[lvl][idx][1];
     p[2] = 0.0f;
@@ -7340,42 +6801,42 @@ void DUNGEON::SetObject(int lvl, int idx)
     if (type == 8 || type == 9) {
         k = 0;
 
-        result.num = 0;
+        result.entries.clear();
         room[level][idx]->GetSubstAdrs("OBJ_0ps0*", &result);
-        for (i = 0; i < result.num; i++) {
-            coord = (ccCoord*)result.tbl[i].adrs;
+        for (i = 0; i < std::ssize(result.entries); i++) {
+            coord = (ccCoord*)result.entries[i].adrs;
             EntryObject(coord, lvl, idx, "CMP_o_statue_l2_", k);
             k++;
         }
 
-        result.num = 0;
+        result.entries.clear();
         room[level][idx]->GetSubstAdrs("OBJ_0ps1*", &result);
-        for (i = 0; i < result.num; i++) {
-            coord = (ccCoord*)result.tbl[i].adrs;
+        for (i = 0; i < std::ssize(result.entries); i++) {
+            coord = (ccCoord*)result.entries[i].adrs;
             EntryObject(coord, lvl, idx, "CMP_o_statue_l3_", k);
             k++;
         }
 
-        result.num = 0;
+        result.entries.clear();
         room[level][idx]->GetSubstAdrs("OBJ_0ps2*", &result);
-        for (i = 0; i < result.num; i++) {
-            coord = (ccCoord*)result.tbl[i].adrs;
+        for (i = 0; i < std::ssize(result.entries); i++) {
+            coord = (ccCoord*)result.entries[i].adrs;
             EntryObject(coord, lvl, idx, "CMP_o_flower_l2_", k);
             k++;
         }
 
-        result.num = 0;
+        result.entries.clear();
         room[level][idx]->GetSubstAdrs("OBJ_0ps3*", &result);
-        for (i = 0; i < result.num; i++) {
-            coord = (ccCoord*)result.tbl[i].adrs;
+        for (i = 0; i < std::ssize(result.entries); i++) {
+            coord = (ccCoord*)result.entries[i].adrs;
             EntryObject(coord, lvl, idx, "CMP_o_flower_l3_", k);
             k++;
         }
 
-        result.num = 0;
+        result.entries.clear();
         room[level][idx]->GetSubstAdrs("OBJ_0ps4*", &result);
-        for (i = 0; i < result.num; i++) {
-            coord = (ccCoord*)result.tbl[i].adrs;
+        for (i = 0; i < std::ssize(result.entries); i++) {
+            coord = (ccCoord*)result.entries[i].adrs;
             switch (fieldrand(4)) {
             case 0:
                 EntryObject(coord, lvl, idx, "CMP_o_statue_l0_", k);
@@ -7398,22 +6859,16 @@ void DUNGEON::SetObject(int lvl, int idx)
         return;
     }
 
-
-
-    for (i = 0; i < 10; i++) {
-        delete anmobj[i];
-        anmobj[i] = 0;
-    }
+    ClearSlots(anmobj);
 
     k = 0;
     room[lvl][idx]->GetSubstAdrs("OBJ_0paw0*", &result);
     p[0] = pos[lvl][idx][0];
     p[1] = pos[lvl][idx][1];
     p[2] = 0.0f;
-    for (i = 0; i < result.num; i++) {
-        coord = (ccCoord*)result.tbl[i].adrs;
-        if (!anmobj[k]) {
-
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
+        if (!Slot(anmobj, k)) {
             anmobj[k] = new ccAnm;
             anmobj[k]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5aw0_a", 0), 0);
             anmobj[k]->AnimateForward();
@@ -7428,7 +6883,7 @@ void DUNGEON::SetObject(int lvl, int idx)
             sceVu0CopyMatrix(m, coord->matrix);
             sceVu0RotMatrix(m, m, rot);
             sceVu0TransMatrix(m, m, p);
-            sceVu0CopyMatrix(anmobj[i]->matrix, m); // Retail bug: indexes with i, not k
+            sceVu0CopyMatrix(anmobj[k]->matrix, m);
             anmobj[k]->matCalcSW = 1;
             anmobj[k]->HitEnable(1);
             anmobj[k]->SetHitMatrix();
@@ -7441,19 +6896,15 @@ void DUNGEON::SetObject(int lvl, int idx)
             }
         }
         k++;
-        if (k == 10) {
-            return;
-        }
     }
-    result.num = 0;
+    result.entries.clear();
     room[lvl][idx]->GetSubstAdrs("OBJ_0paw1*", &result);
     p[0] = pos[lvl][idx][0];
     p[1] = pos[lvl][idx][1];
     p[2] = 0.0f;
-    for (i = 0; i < result.num; i++) {
-        coord = (ccCoord*)result.tbl[i].adrs;
-        if (!anmobj[k]) {
-
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
+        if (!Slot(anmobj, k)) {
             anmobj[k] = new ccAnm;
             anmobj[k]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5aw1_a", 0), 0);
             anmobj[k]->AnimateForward();
@@ -7468,7 +6919,7 @@ void DUNGEON::SetObject(int lvl, int idx)
             sceVu0CopyMatrix(m, coord->matrix);
             sceVu0RotMatrix(m, m, rot);
             sceVu0TransMatrix(m, m, p);
-            sceVu0CopyMatrix(anmobj[i]->matrix, m); // Retail bug: indexes with i, not k
+            sceVu0CopyMatrix(anmobj[k]->matrix, m);
             anmobj[k]->matCalcSW = 1;
             anmobj[k]->HitEnable(1);
             anmobj[k]->SetHitMatrix();
@@ -7481,9 +6932,6 @@ void DUNGEON::SetObject(int lvl, int idx)
             }
         }
         k++;
-        if (k == 10) {
-            return;
-        }
     }
 }
 
@@ -7502,7 +6950,7 @@ void DUNGEON::SetDoor(int lvl, int idx)
     sceVu0FVECTOR rot;
     sceVu0FMATRIX m;
     unsigned char flag;
-    char* doorname[1] = { "OBJ_0pae0_*" };
+    const char* doorname[1] = { "OBJ_0pae0_*" };
     EDITDUNGEON* now;
     sceVu0FVECTOR nxtRoomPos;
     sceVu0FVECTOR doorPos[4];
@@ -7517,14 +6965,9 @@ void DUNGEON::SetDoor(int lvl, int idx)
 
     room[lvl][idx]->GetSubstAdrs(doorname[0], &result);
 
-    lockNum = result.num;
+    lockNum = result.entries.size();
 
-    for (i = 0; i < 4; i++) {
-        delete door[i];
-        door[i] = 0;
-    }
-
-
+    ClearSlots(door);
 
     now = GetEditDungeonPtr(isEventArea);
     if (now) { // Retail: empty loop
@@ -7532,46 +6975,57 @@ void DUNGEON::SetDoor(int lvl, int idx)
         }
     }
 
-    for (i = 0; i < result.num; i++) {
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
 
-        coord = (ccCoord*)result.tbl[i].adrs;
-
-        door[i] = new ccAnm;
-
+        Slot(door, i) = new ccAnm;
 
         switch (type) {
-        case 0:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0), 0);
-            break;
-        case 1:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0), 0);
-            break;
-        case 2:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0), 0);
-            break;
-        case 3:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0), 0);
-            break;
+        case 0: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 1: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 2: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 3: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
 
-        case 4:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0), 0);
-            break;
+        case 4: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 5:
 
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0), 0);
-            break;
+        {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 6:
 
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0), 0);
-            break;
+        {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 7:
 
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0), 0);
-            break;
+        {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 8:
 
-        case 9:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd4ae0_a", 0), 0);
+        case 9: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd4ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        }
             ChangeDungeonClut(this, door[i]);
             break;
         }
@@ -7583,8 +7037,6 @@ void DUNGEON::SetDoor(int lvl, int idx)
         rot[1] = 0.0f;
         rot[2] = rotate[lvl][idx];
 
-
-
         sceVu0CopyMatrix(m, coord->matrix);
         sceVu0RotMatrix(m, m, rot);
         sceVu0TransMatrix(m, m, p);
@@ -7592,13 +7044,11 @@ void DUNGEON::SetDoor(int lvl, int idx)
 
         door[i]->matCalcSW = 1;
 
-
         flag = CheckActiveDoor(lvl, idx);
         if (flag == 1) {
-
             doorFlag = 1;
             PcFixedDtScope fixed; // run the door's animation to its end: a whole frame per call
-            for (j = 0; j < door[i]->anmChunk->frameMax; j++) {
+            for (j = 0; j < static_cast<int>(door[i]->anmChunk->frameMax); j++) {
                 door[i]->AnimateForward();
             }
         }
@@ -7616,38 +7066,24 @@ void DUNGEON::SetDoor(int lvl, int idx)
         }
     }
 
-
-
-
     delete blockObject;
     blockObject = 0;
 
-
-
-
-
     if (game->field) {
-
         GetBanRoom(&info);
 
         if (info.lvl == lvl && info.prevRoom == idx) {
-
-
-
             blockObject = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_o_block_m0_", 0));
-
-
 
             sceVu0CopyVector(nxtRoomPos, pos[info.lvl][info.roomNum]);
 
-
-            result.num = 0;
+            result.entries.clear();
             room[lvl][idx]->GetSubstAdrs("OBJ_w_0g10_*", &result);
-            if (!result.num) {
+            if (result.entries.empty()) {
                 room[lvl][idx]->GetSubstAdrs(doorname[0], &result);
             }
-            for (i = 0; i < result.num; i++) {
-                coord = (ccCoord*)result.tbl[i].adrs;
+            for (i = 0; i < std::ssize(result.entries); i++) {
+                coord = (ccCoord*)result.entries[i].adrs;
                 p[0] = pos[lvl][idx][0];
                 p[1] = pos[lvl][idx][1];
                 p[2] = 0.0f;
@@ -7661,22 +7097,21 @@ void DUNGEON::SetDoor(int lvl, int idx)
                 sceVu0CopyVector(doorPos[i], m[3]);
             }
 
-
             gDist[0] = 100000.0f;
             gDist[1] = 100000.0f;
             gDist[2] = 100000.0f;
             gDist[3] = 100000.0f;
 
-            if (result.num > 0) {
+            if (result.entries.size() > 0) {
                 gDist[0] = ccGetDist(nxtRoomPos, doorPos[0]);
             }
-            if (result.num >= 2) {
+            if (result.entries.size() >= 2) {
                 gDist[1] = ccGetDist(nxtRoomPos, doorPos[1]);
             }
-            if (result.num >= 3) {
+            if (result.entries.size() >= 3) {
                 gDist[2] = ccGetDist(nxtRoomPos, doorPos[2]);
             }
-            if (result.num >= 4) {
+            if (result.entries.size() >= 4) {
                 gDist[3] = ccGetDist(nxtRoomPos, doorPos[3]);
             }
             minA = 0;
@@ -7684,8 +7119,6 @@ void DUNGEON::SetDoor(int lvl, int idx)
                 minA = 0;
             }
             else {
-
-
                 minA = 1;
             }
             if (gDist[2] < gDist[3]) {
@@ -7695,10 +7128,7 @@ void DUNGEON::SetDoor(int lvl, int idx)
                 minB = 3;
             }
 
-
-
-
-            coord = (ccCoord*)result.tbl[(gDist[minA] < gDist[minB]) ? minA : minB].adrs;
+            coord = (ccCoord*)result.entries[(gDist[minA] < gDist[minB]) ? minA : minB].adrs;
 
             p[0] = pos[lvl][idx][0];
             p[1] = pos[lvl][idx][1];
@@ -7720,6 +7150,9 @@ void DUNGEON::SetDoor(int lvl, int idx)
 void DUNGEON::CloseDoor2(int, int)
 {
     stillOpenDoor = 0;
+    if (door.empty() || !door[0]) {
+        return;
+    }
     CloseStart = door[0]->anmChunk->frameMax;
 }
 
@@ -7732,11 +7165,8 @@ void DUNGEON::OpenDoor(int lvl, int idx)
     sceVu0FVECTOR p;
     sceVu0FVECTOR rot;
     sceVu0FMATRIX m;
-    unsigned char flag;
-    char* doorname[1] = { "OBJ_0pae0_*" };
+    const char* doorname[1] = { "OBJ_0pae0_*" };
     EDITDUNGEON* now;
-
-    flag = 0; // UNUSED: for DWARF
 
     lockNum = 0;
     lockOff = 0;
@@ -7745,14 +7175,9 @@ void DUNGEON::OpenDoor(int lvl, int idx)
 
     room[lvl][idx]->GetSubstAdrs(doorname[0], &result);
 
-    lockNum = result.num;
+    lockNum = result.entries.size();
 
-    for (i = 0; i < 4; i++) {
-        delete door[i];
-        door[i] = 0;
-    }
-
-
+    ClearSlots(door);
 
     now = GetEditDungeonPtr(isEventArea);
     if (now) { // Retail: empty loop
@@ -7760,42 +7185,51 @@ void DUNGEON::OpenDoor(int lvl, int idx)
         }
     }
 
-    for (i = 0; i < result.num; i++) {
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
 
-        coord = (ccCoord*)result.tbl[i].adrs;
-
-        door[i] = new ccAnm;
+        Slot(door, i) = new ccAnm;
 
         switch (type) {
-        case 0:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0), 0);
-            break;
-        case 1:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0), 0);
-            break;
-        case 2:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0), 0);
-            break;
-        case 3:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0), 0);
-            break;
+        case 0: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 1: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 2: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 3: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
 
-        case 4:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0), 0);
-            break;
-        case 5:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0), 0);
-            break;
-        case 6:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0), 0);
-            break;
-        case 7:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0), 0);
-            break;
+        case 4: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 5: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 6: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 7: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 8:
 
-        case 9:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd4ae0_a", 0), 0);
+        case 9: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd4ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        }
             ChangeDungeonClut(this, door[i]);
             break;
         }
@@ -7806,8 +7240,6 @@ void DUNGEON::OpenDoor(int lvl, int idx)
         rot[0] = 0.0f;
         rot[1] = 0.0f;
         rot[2] = rotate[lvl][idx];
-
-
 
         sceVu0CopyMatrix(m, coord->matrix);
         sceVu0RotMatrix(m, m, rot);
@@ -7820,7 +7252,7 @@ void DUNGEON::OpenDoor(int lvl, int idx)
         stillOpenDoor = 1;
         {
             PcFixedDtScope fixed;
-            for (j = 0; j < door[i]->anmChunk->frameMax; j++) {
+            for (j = 0; j < static_cast<int>(door[i]->anmChunk->frameMax); j++) {
                 door[i]->AnimateForward();
             }
         }
@@ -7846,10 +7278,7 @@ void DUNGEON::CloseDoor(int lvl, int idx)
     sceVu0FVECTOR rot;
     sceVu0FMATRIX m;
 
-    char* doorname[1] = { "OBJ_0pae0_*" };
-
-
-
+    const char* doorname[1] = { "OBJ_0pae0_*" };
 
     lockNum = 0;
     lockOff = 0;
@@ -7858,53 +7287,61 @@ void DUNGEON::CloseDoor(int lvl, int idx)
 
     room[lvl][idx]->GetSubstAdrs(doorname[0], &result);
 
-    lockNum = result.num;
+    lockNum = result.entries.size();
 
-    for (i = 0; i < 4; i++) {
-        delete door[i];
-        door[i] = 0;
-    }
+    ClearSlots(door);
 
-    for (i = 0; i < result.num; i++) {
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
 
-        coord = (ccCoord*)result.tbl[i].adrs;
-
-        door[i] = new ccAnm;
-
+        Slot(door, i) = new ccAnm;
 
         switch (type) {
-        case 0:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0), 0);
-            break;
-        case 1:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0), 0);
-            break;
-        case 2:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0), 0);
-            break;
-        case 3:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0), 0);
-            break;
+        case 0: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 1: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 2: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
+        case 3: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
 
-        case 4:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0), 0);
-            break;
+        case 4: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd1ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 5:
 
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0), 0);
-            break;
+        {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd2ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 6:
 
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0), 0);
-            break;
+        {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd3ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 7:
 
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0), 0);
-            break;
+        {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd5ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        } break;
         case 8:
 
-        case 9:
-            door[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd4ae0_a", 0), 0);
+        case 9: {
+            ccAnmChunk* anm = (ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sd4ae0_a", 0);
+            door[i]->SetAnm(anm, 0);
+        }
             ChangeDungeonClut(this, door[i]);
             break;
         }
@@ -7915,8 +7352,6 @@ void DUNGEON::CloseDoor(int lvl, int idx)
         rot[0] = 0.0f;
         rot[1] = 0.0f;
         rot[2] = rotate[lvl][idx];
-
-
 
         sceVu0CopyMatrix(m, coord->matrix);
         sceVu0RotMatrix(m, m, rot);
@@ -7992,18 +7427,16 @@ void DUNGEON::RoomSelect(float* nxt, int floor, int block)
         break;
     }
 
-
-
-    result.num = 0;
+    result.entries.clear();
     room[floor][block]->GetSubstAdrs("OBJ_w_0g10_*", &result);
-    if (!result.num) {
+    if (result.entries.empty()) {
         room[floor][block]->GetSubstAdrs("OBJ_0pae0_*", &result);
     }
-    if (!result.num) {
+    if (result.entries.empty()) {
         return;
     }
 
-    coord = (ccCoord*)result.tbl[0].adrs;
+    coord = (ccCoord*)result.entries[0].adrs;
 
     rot[0] = 0.0f;
     rot[1] = 0.0f;
@@ -8013,7 +7446,6 @@ void DUNGEON::RoomSelect(float* nxt, int floor, int block)
     lp[1] = -200.0f;
     lp[2] = 0.0f;
     lp[3] = 1.0f;
-
 
     coord->GetWorldPos(p);
     sceVu0UnitMatrix(m);
@@ -8039,17 +7471,17 @@ int DUNGEON::GetNearDoorPosition(float* nxt, float* now, int floor, int block)
 
     sceVu0CopyVector(nxt, now);
 
-    result.num = 0;
+    result.entries.clear();
     room[floor][block]->GetSubstAdrs("OBJ_w_0g10_*", &result);
-    if (!result.num) {
+    if (result.entries.empty()) {
         room[floor][block]->GetSubstAdrs("OBJ_0pae0_*", &result);
     }
-    if (!result.num) {
+    if (result.entries.empty()) {
         return 0;
     }
 
-    for (i = 0; i < result.num; i++) {
-        coord = (ccCoord*)result.tbl[i].adrs;
+    for (i = 0; i < std::ssize(result.entries); i++) {
+        coord = (ccCoord*)result.entries[i].adrs;
         coord->GetWorldPos(p);
 
         if (!(dist <= ccGetDist(now, p))) {
@@ -8062,22 +7494,12 @@ int DUNGEON::GetNearDoorPosition(float* nxt, float* now, int floor, int block)
     return 1;
 }
 
-// Result discarded in retail
-static inline void MapBlockBy(float y, float x, float size)
-{
-    int i;
-    int j;
-
-    i = (int)(x / size);
-    j = (int)(y / size);
-}
-
-static inline unsigned char MapHere(DUNGEON* d, int y, int x)
+static inline int MapHere(DUNGEON* d, int y, int x)
 {
     return d->realmap[d->level][x][y].here;
 }
 
-static inline unsigned char MapNext(DUNGEON* d, int y, int x)
+static inline int MapNext(DUNGEON* d, int y, int x)
 {
     return d->realmap[d->level][x][y].next;
 }
@@ -8089,19 +7511,16 @@ static inline unsigned char MapDir(DUNGEON* d, int y, int x)
 
 int DUNGEON::GotoNextRoom(float* nxt, float* now)
 {
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-
     sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR dmy;
     ccCoord* coord;
     ROOMDATA* roomdata;
     int ret;
-    unsigned char here;
-    unsigned char next;
+    int here;
+    int next;
     unsigned char direc;
-    float blocksize = 750.0f;
+    float blocksize = kCellUnits;
     ccDummyPosRotChunk* dmyPosRot;
-    MapBlockBy(30000.0f + -1.0f * now[1], 30000.0f + now[0], blocksize);
     here = MapHere(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
     next = MapNext(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
     direc = MapDir(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
@@ -8112,38 +7531,30 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
 
     room[level][here]->HitDisable();
 
-
-
-
     DeleteRoom(level, here);
 
     worldman->specialRoom = -1;
 
-
-
-
-    if (next == 15 && UpRoom[level] == here) {
-
+    if (next == NoRoom() && UpRoom[level] == here) {
         mapHideFlag = 1;
         SetMapStatus(ccMenu, 3);
 
         if (level != 0) {
-            sceVu0CopyVector(nxt, startpos[1][level - 1]);
+            sceVu0CopyVector(nxt, startpos[level - 1][1]);
             SetRoom(level - 1, DownRoom[level - 1]);
         }
 
         roomEnterFlag = 1;
-        return 15;
+        return NoRoom(); // up the stairs
     }
-    if (next == 15 && DownRoom[level] == here) {
-
+    if (next == NoRoom() && DownRoom[level] == here) {
         mapHideFlag = 1;
         SetMapStatus(ccMenu, 3);
 
         if (type == 8 || type == 9) {
             return -1;
         }
-        sceVu0CopyVector(nxt, startpos[0][level + 1]);
+        sceVu0CopyVector(nxt, startpos[level + 1][0]);
 
         SetRoom(level + 1, UpRoom[level + 1]);
         roomEnterFlag = 1;
@@ -8165,7 +7576,10 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_3_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_3_1a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
             coord = (ccCoord*)room[level][next]->GetSubstAdrsF("OBJ_user_point", false);
@@ -8194,7 +7608,10 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_4_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_4_1a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
             coord = (ccCoord*)room[level][next]->GetSubstAdrsF("OBJ_user_point", false);
@@ -8222,7 +7639,10 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se2_2_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se2_2_1a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
             coord = (ccCoord*)room[level][next]->GetSubstAdrsF("OBJ_user_point", false);
@@ -8249,7 +7669,10 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_1_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_1_1a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
             coord = (ccCoord*)room[level][next]->GetSubstAdrsF("OBJ_user_point", false);
@@ -8276,7 +7699,10 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_3_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_3_1a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
             coord = (ccCoord*)room[level][next]->GetSubstAdrsF("OBJ_user_point", false);
@@ -8303,9 +7729,20 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se4_2_1a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se4_2_1a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
+            {
+                // The room light now only sets the world light direction
+                ccDistantLight* light = (ccDistantLight*)room[level][next]->GetSubstAdrsF("LGT_se4_2lig1", false);
+                sceVu0FVECTOR dirc = { 0.0f, 1.0995574f, 0.7853982f, 0.0f };
+
+                light->GetDirc(dirc);
+                worldman->SetLightDirc(dirc);
+            }
 
             coord = (ccCoord*)room[level][next]->GetSubstAdrsF("OBJ_user_point", false);
             coord->GetWorldPos(dmy);
@@ -8326,12 +7763,14 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
                 return -100;
             }
 
-
             p[0] = pos[level][next][0];
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_7sh2a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se1_7sh2a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
 
@@ -8350,18 +7789,18 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
                 return -100;
             }
 
-
             p[0] = pos[level][next][0];
             p[1] = pos[level][next][1];
 
             room[level][next] = new ccAnm;
-            room[level][next]->SetAnm((ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_5_2a", 0), 0);
+            {
+                ccAnmChunk* anm = (ccAnmChunk*)spccs->GetChunkAdrsF("ANM_se3_5_2a", 0);
+                room[level][next]->SetAnm(anm, 0);
+            }
             room[level][next]->SetTransMatrix(p);
             room[level][next]->AnimateForward();
 
-
             dmyPosRot = (ccDummyPosRotChunk*)spccs->GetChunkAdrsF("DMY_marker01", 0);
-
 
             sceVu0CopyVector(nxt, dmyPosRot->pos);
             sceVu0AddVector(nxt, nxt, p);
@@ -8378,7 +7817,6 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
     case 47:
     case 73:
     case 108:
-
 
         ret = EventRoomType(edit, level, next);
         if (ret) {
@@ -8399,46 +7837,36 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
 normal:
     worldman->warpFlag = 0;
 
-
-    if (isEventArea) {
+    if (isEventArea && (isEventArea != 88 || !(saveData->eventFlag[260] & 0x4000000000000000L))) {
         roomdata = FindEditRoom(edit, level, here);
-        if (next == roomdata->next0 && roomdata->nFlag) {
-            sceVu0CopyVector(nxt, worldman->warpPoint[roomdata->nFlag - 1].pos);
+        // Each exit's warp flag is a 1-based warp point index; retail tested the east and
+        // west flags crosswise, reading warpPoint[-1] when only one of them was set.
+        const auto warpTo = [&](int flag) {
+            if (flag <= 0 || flag > std::ssize(worldman->warpPoint)) {
+                return false;
+            }
+            sceVu0CopyVector(nxt, worldman->warpPoint[flag - 1].pos);
             if (isEventArea == 52) {
                 nxt[3] = 0.0f;
             }
-            next = worldman->warpPoint[roomdata->nFlag - 1].block;
+            next = worldman->warpPoint[flag - 1].block;
             worldman->warpFlag = 1;
-        }
-
-        else if (next == roomdata->next1 && roomdata->sFlag) {
-            sceVu0CopyVector(nxt, worldman->warpPoint[roomdata->sFlag - 1].pos);
-            if (isEventArea == 52) {
-                nxt[3] = 0.0f;
+            return true;
+        };
+        const int exits[][2] = {
+            { roomdata->next0, roomdata->nFlag },
+            { roomdata->next1, roomdata->sFlag },
+            { roomdata->next2, roomdata->wFlag },
+            { roomdata->next3, roomdata->eFlag },
+        };
+        int exitFlag = 0;
+        for (const auto& exit : exits) {
+            if (next == exit[0] && exit[1]) {
+                exitFlag = exit[1];
+                break;
             }
-            next = worldman->warpPoint[roomdata->sFlag - 1].block;
-            worldman->warpFlag = 1;
         }
-
-
-        else if (next == roomdata->next2 && roomdata->eFlag) { // Retail bug: tests eFlag but uses wFlag
-            sceVu0CopyVector(nxt, worldman->warpPoint[roomdata->wFlag - 1].pos);
-            if (isEventArea == 52) {
-                nxt[3] = 0.0f;
-            }
-            next = worldman->warpPoint[roomdata->wFlag - 1].block;
-            worldman->warpFlag = 1;
-        }
-
-        else if (next == roomdata->next3 && roomdata->wFlag) {
-            sceVu0CopyVector(nxt, worldman->warpPoint[roomdata->eFlag - 1].pos);
-            if (isEventArea == 52) {
-                nxt[3] = 0.0f;
-            }
-            next = worldman->warpPoint[roomdata->eFlag - 1].block;
-            worldman->warpFlag = 1;
-        }
-        else {
+        if (!warpTo(exitFlag)) {
             goto offset;
         }
     }
@@ -8475,16 +7903,64 @@ enter:
     SetRoom(level, next);
     roomEnterFlag = 1;
 
-    return next;
+    return next & 0xFF;
 }
 
-static inline unsigned char* TextureDataOf(ccTexChunk* tex)
-{
-    if (tex->bltData) {
-        return (unsigned char*)tex->bltData->dataAdrs;
-    }
+#define SET_TEXTURE_DATA(dst, tex) (dst) = (tex)->bltData ? (unsigned char*)(tex)->bltData->dataAdrs : nullptr;
 
-    return 0;
+// Copies the explored minimap pixels into TEX_xdsmap02, mirrored in x, inside its margin. The
+// texture's own size bounds the copy, so a larger texture shows a larger map.
+void DUNGEON::BlitMiniMap(bool fillEmpty)
+{
+    ccTexChunk* tex = (ccTexChunk*)ccs->GetChunkAdrsF("TEX_xdsmap02", 0);
+    unsigned char* texp;
+    SET_TEXTURE_DATA(texp, tex)
+    if (!texp) {
+        return;
+    }
+    const imoq::Grid<unsigned char>& map = smallmap[level];
+    const int w = tex->w;
+    const int h = tex->h;
+    const int n = std::min({ mapPixels, w - kMapMargin, h - kMapMargin });
+    for (int j = 0; j < n; j++) {
+        unsigned char* row = texp + (h - 1 - (j + kMapMargin)) * w + kMapMargin;
+        for (int i = 0; i < n; i++) {
+            unsigned char& texel = row[n - 1 - i];
+            switch (map[i][j]) {
+            case 1:
+                texel = 0xFF;
+                break;
+            case 2:
+                texel = 0xFE;
+                break;
+            case 3:
+                texel = 0xFD;
+                break;
+            case 4:
+                texel = 0xFB;
+                break;
+            default:
+                if (fillEmpty) {
+                    texel = 1;
+                }
+                break;
+            }
+        }
+    }
+#ifdef PC_PORT
+    PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
+#endif
+}
+
+// World position to minimap pixel, mirrored in x like the minimap image
+static inline int MapPixelX(const DUNGEON* d, float x)
+{
+    return d->mapPixels - static_cast<int>(x / DUNGEON::kMapPixelUnits);
+}
+
+static inline int MapPixelY(float y)
+{
+    return static_cast<int>(y / DUNGEON::kMapPixelUnits);
 }
 #ifdef PC_PORT
 void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
@@ -8498,8 +7974,6 @@ void DUNGEON::DrawMap()
     static float r = 0.0f;
     static float alpharate = 0.7f;
     int i;
-    int j;
-    int k;
     int x;
     int y;
     int sx;
@@ -8508,268 +7982,228 @@ void DUNGEON::DrawMap()
     int tx;
     int ty;
     sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
-    ccTexChunk* tex;
-    unsigned char* texp;
     int alpha;
     sceVu0FVECTOR d;
     ccEntryObj* temp;
 
-    if (worldman->dungeonMapMode != 1) {
-        if (worldman->specialRoom == -1) {
-            if (mapHideFlag != 0) {
-                tex = (ccTexChunk*)ccs->GetChunkAdrsF("TEX_xdsmap02", 0);
-                texp = TextureDataOf(tex);
-                for (j = 0; j < 200; j++) {
-                    for (k = 199, i = 0; i < 200; k--, i++) {
-                        switch (smallmap[level][i][j]) {
-                        case 1:
-                            texp[(255 - (j + 12)) * 256 + k + 12] = 0xFF;
-                            break;
-                        case 2:
-                            texp[(255 - (j + 12)) * 256 + k + 12] = 0xFE;
-                            break;
-                        case 3:
-                            texp[(255 - (j + 12)) * 256 + k + 12] = 0xFD;
-                            break;
-                        case 4:
-                            texp[(255 - (j + 12)) * 256 + k + 12] = 0xFB;
-                            break;
-                        default:
-                            texp[(255 - (j + 12)) * 256 + k + 12] = 1;
-                            break;
+    if (worldman->dungeonMapMode != 1 && worldman->specialRoom == -1) {
+        if (mapHideFlag != 0) {
+            BlitMiniMap(true);
+
+            if (mapHideFlag != 2 && !eventMng->puppetShow) {
+                SetMapStatus(ccMenu, 1);
+            }
+
+            mapHideFlag = 0;
+        }
+
+        map->transp = worldman->GetMapAlpha();
+        map1->transp = worldman->GetMapAlpha();
+        map2->transp = worldman->GetMapAlpha();
+        map3->transp = worldman->GetMapAlpha();
+        kanji[0]->transp = worldman->GetMapAlpha();
+        ccRotate(r, 0.31415927f * PC_DtScale());
+        alpha = (int)(64.0f * cosf(r)) + 80;
+        if (alpha > 128) {
+            alpha = 128;
+        }
+
+        sceVu0CopyVector(p, plw.pw->pos);
+        sx = MapPixelX(this, p[0]);
+        sy = MapPixelY(p[1]);
+        sx = (float)(sx * 2) - 80.0f;
+        sy = (float)(sy * 2) - 80.0f;
+        sceVu0CopyVector(d, plw.pw->dirc);
+#ifdef PC_PORT
+        PC_UiMapBegin(3);
+        PC_UiMapKite((200.0f - p[0] / 300.0f) * 2.0f - sx, p[1] / 300.0f * 2.0f - sy, -1.0f / 150.0f, 1.0f / 150.0f); // (as the icons: (200 - x / 300) * 2 - sx)
+        for (i = 0; i < 15; i++) {
+            if (minimap[level][i].flag == 1) {
+                PC_UiMapRoom(pos[level][i][0], pos[level][i][1]);
+            }
+        }
+#endif
+        temp = g_entCtrl->mcHead;
+        map1->rot = 0.0f;
+        map1->SetCenter(0.0f, 0.0f);
+        map1->SetTexPos(239, 1, 1);
+        map1->SetTexelSize(4, 4);
+        map1->SetDrawSize(4.0f, 4.0f);
+        while (temp) {
+            if (temp->entParam.floor == level && minimap[level][temp->entParam.block].flag == 1) {
+                tx = temp->entParam.pos[0];
+                ty = temp->entParam.pos[1];
+                x = mapPixels - tx / kMapPixelUnits;
+                y = ty / kMapPixelUnits;
+                x *= 2;
+                y *= 2;
+                x -= 1;
+                if (tx % kMapPixelUnits > kMapPixelUnits * 2 / 3) {
+                    x -= 2;
+                }
+
+                if (ty % kMapPixelUnits <= kMapPixelUnits * 2 / 3) {
+                    y -= 2;
+                }
+
+                map1->SetPos(x - sx, y - sy);
+                map1->SetAlpha(128);
+                map1->MakePacket(0, 1);
+#ifdef PC_PORT
+                PC_UiMapIcon(1, x - sx + 2, y - sy + 2, 0, 0, temp->entParam.pos, 0); // (a portal)
+#endif
+            }
+
+            temp = temp->next;
+        }
+
+        temp = g_entCtrl->gimHead;
+        map1->rot = 0.0f;
+        map1->SetCenter(0.0f, 0.0f);
+        map1->SetTexPos(243, 1, 1);
+        map1->SetTexelSize(4, 4);
+        map1->SetDrawSize(4.0f, 4.0f);
+        while (temp) {
+            if (temp->entParam.floor == level && minimap[level][temp->entParam.block].flag == 1) {
+                idol = 0;
+                if (temp->entParam.id >= 38 && temp->entParam.id < 45) {
+                    idol = 1;
+                }
+
+                if (temp->entParam.id <= 5 || temp->entParam.id == 17 || idol == 1) {
+                    tx = temp->entParam.pos[0];
+                    ty = temp->entParam.pos[1];
+                    x = mapPixels - tx / kMapPixelUnits;
+                    y = ty / kMapPixelUnits;
+                    x *= 2;
+                    y *= 2;
+                    x -= 1;
+                    if (tx % kMapPixelUnits > kMapPixelUnits * 2 / 3) {
+                        x -= 2;
+                    }
+
+                    if (ty % kMapPixelUnits <= kMapPixelUnits * 2 / 3) {
+                        y -= 2;
+                    }
+
+#ifdef PC_PORT
+                    if ((temp->entParam.id != 17 && idol != 1) || temp->entParam.param[2]) {
+                        PC_UiMapIcon(2, x - sx + 2, y - sy + 2, temp->entParam.id, 0, temp->entParam.pos, 0); // (named by its kind: ui_map.cpp)
+                    }
+#endif
+                    map1->SetPos(x - sx, y - sy);
+                    map1->SetAlpha(128);
+                    if (temp->entParam.id == 17 || idol == 1) {
+                        if (temp->entParam.param[2]) {
+                            map1->MakePacket(0, 1);
                         }
                     }
-                }
-
-                if (mapHideFlag != 2 && !eventMng->puppetShow) {
-                    SetMapStatus(ccMenu, 1);
-                }
-#ifdef PC_PORT
-                PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
-#endif
-
-                mapHideFlag = 0;
-            }
-
-            map->transp = worldman->GetMapAlpha();
-            map1->transp = worldman->GetMapAlpha();
-            map2->transp = worldman->GetMapAlpha();
-            map3->transp = worldman->GetMapAlpha();
-            kanji[0]->transp = worldman->GetMapAlpha();
-            ccRotate(r, 0.31415927f * PC_DtScale());
-            alpha = (int)(64.0f * cosf(r)) + 80;
-            if (alpha > 128) {
-                alpha = 128;
-            }
-
-            sceVu0CopyVector(p, plw.pw->pos);
-            sx = (int)(p[0] / 300.0f);
-            sx = 200 - sx;
-            sy = (int)(p[1] / 300.0f);
-            sx = (float)(sx * 2) - 80.0f;
-            sy = (float)(sy * 2) - 80.0f;
-            sceVu0CopyVector(d, plw.pw->dirc);
-#ifdef PC_PORT
-            PC_UiMapBegin(3);
-            PC_UiMapKite((200.0f - p[0] / 300.0f) * 2.0f - sx, p[1] / 300.0f * 2.0f - sy, -1.0f / 150.0f, 1.0f / 150.0f); // (as the icons: (200 - x / 300) * 2 - sx)
-            for (i = 0; i < 15; i++) {
-                if (minimap[level][i].flag == 1) {
-                    PC_UiMapRoom(pos[level][i][0], pos[level][i][1]);
-                }
-            }
-#endif
-            temp = g_entCtrl->mcHead;
-            map1->rot = 0.0f;
-            map1->SetCenter(0.0f, 0.0f);
-            map1->SetTexPos(239, 1, 1);
-            map1->SetTexelSize(4, 4);
-            map1->SetDrawSize(4.0f, 4.0f);
-            while (temp) {
-                if (temp->entParam.floor == level) {
-                    if (minimap[level][temp->entParam.block].flag == 1) {
-                        tx = temp->entParam.pos[0];
-                        ty = temp->entParam.pos[1];
-                        x = tx / 300;
-                        x = 200 - x;
-                        y = ty / 300;
-                        x *= 2;
-                        y *= 2;
-                        x -= 1;
-                        if (tx % 300 > 200) {
-                            x -= 2;
-                        }
-
-                        if (ty % 300 <= 200) {
-                            y -= 2;
-                        }
-
-                        map1->SetPos(x - sx, y - sy);
-                        map1->SetAlpha(128);
+                    else {
                         map1->MakePacket(0, 1);
-#ifdef PC_PORT
-                        PC_UiMapIcon(1, x - sx + 2, y - sy + 2, 0, 0, temp->entParam.pos, 0); // (a portal)
-#endif
                     }
                 }
-
-                temp = temp->next;
             }
 
+            temp = temp->next;
+        }
+
+        if (UpRoom[level] != NoRoom() && minimap[level][UpRoom[level]].flag == 1) {
+            x = MapPixelX(this, startpos[level][0][0]);
+            y = MapPixelY(startpos[level][0][1]);
+            map1->SetTexPos(233, 45, 1);
+            map1->SetTexelSize(14, 10);
+            map1->SetDrawSize(14.0f, 10.0f);
+            map1->SetPos(x * 2 - sx, y * 2 - sy);
+            map1->rot = 0.0f;
+            map1->SetCenter(-6.0f, -5.0f);
+            map1->SetAlpha(alpha);
+            if (type != 8 && type != 9) {
+                map1->MakePacket(0, 1);
+            }
+#ifdef PC_PORT
+            if (type != 8 && type != 9) {
+                PC_UiMapIcon(3, x * 2 - sx, y * 2 - sy, 0, 0, startpos[0][level], 0); // (the way up)
+            }
+#endif
+        }
+
+        if (DownRoom[level] != NoRoom() && minimap[level][DownRoom[level]].flag == 1) {
+            x = MapPixelX(this, startpos[level][1][0]);
+            y = MapPixelY(startpos[level][1][1]);
+            map1->SetTexPos(225, 19, 1);
+            map1->SetTexelSize(29, 10);
+            map1->SetDrawSize(29.0f, 10.0f);
+            map1->SetPos(x * 2 - sx, y * 2 - sy);
+            map1->rot = 0.0f;
+            map1->SetCenter(-15.0f, -5.0f);
+            map1->SetAlpha(alpha);
+            map1->MakePacket(0, 1);
+#ifdef PC_PORT
+            PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[1][level], 0); // (the way down)
+#endif
+        }
+
+        if (type == 8 || type == 9) {
             temp = g_entCtrl->gimHead;
-            map1->rot = 0.0f;
-            map1->SetCenter(0.0f, 0.0f);
-            map1->SetTexPos(243, 1, 1);
-            map1->SetTexelSize(4, 4);
-            map1->SetDrawSize(4.0f, 4.0f);
-            while (temp) {
-                if (temp->entParam.floor == level) {
-                    if (minimap[level][temp->entParam.block].flag == 1) {
-                        idol = 0;
-                        if (temp->entParam.id >= 38 && temp->entParam.id < 45) {
-                            idol = 1;
-                        }
-
-                        if (temp->entParam.id <= 5 || temp->entParam.id == 17 || idol == 1) {
-                            tx = temp->entParam.pos[0];
-                            ty = temp->entParam.pos[1];
-                            x = tx / 300;
-                            x = 200 - x;
-                            y = ty / 300;
-                            x *= 2;
-                            y *= 2;
-                            x -= 1;
-                            if (tx % 300 > 200) {
-                                x -= 2;
-                            }
-
-                            if (ty % 300 <= 200) {
-                                y -= 2;
-                            }
-
-#ifdef PC_PORT
-                            if ((temp->entParam.id != 17 && idol != 1) || temp->entParam.param[2]) {
-                                PC_UiMapIcon(2, x - sx + 2, y - sy + 2, temp->entParam.id, 0, temp->entParam.pos, 0); // (named by its kind: ui_map.cpp)
-                            }
-#endif
-                            map1->SetPos(x - sx, y - sy);
-                            map1->SetAlpha(128);
-                            if (temp->entParam.id == 17 || idol == 1) {
-                                if (temp->entParam.param[2]) {
-                                    map1->MakePacket(0, 1);
-                                }
-                            }
-                            else {
-                                map1->MakePacket(0, 1);
-                            }
-                        }
-                    }
-                }
-
-                temp = temp->next;
-            }
-
-            if (UpRoom[level] != 15) {
-                if (minimap[level][UpRoom[level]].flag == 1) {
-                    x = (int)(startpos[0][level][0] / 300.0f);
-                    x = 200 - x;
-                    y = (int)(startpos[0][level][1] / 300.0f);
-                    map1->SetTexPos(233, 45, 1);
-                    map1->SetTexelSize(14, 10);
-                    map1->SetDrawSize(14.0f, 10.0f);
-                    map1->SetPos(x * 2 - sx, y * 2 - sy);
+            for (i = 0; i < g_entCtrl->gimNum; i++) {
+                if (temp->entParam.id == 20 && minimap[level][temp->entParam.block].flag == 1) {
+                    x = MapPixelX(this, temp->entParam.pos[0]);
+                    y = MapPixelY(temp->entParam.pos[1]);
                     map1->rot = 0.0f;
-                    map1->SetCenter(-6.0f, -5.0f);
-                    map1->SetAlpha(alpha);
-                    if (type != 8 && type != 9) {
-                        map1->MakePacket(0, 1);
-                    }
-#ifdef PC_PORT
-                    if (type != 8 && type != 9) {
-                        PC_UiMapIcon(3, x * 2 - sx, y * 2 - sy, 0, 0, startpos[0][level], 0); // (the way up)
-                    }
-#endif
-                }
-            }
-
-            if (DownRoom[level] != 15) {
-                if (minimap[level][DownRoom[level]].flag == 1) {
-                    x = (int)(startpos[1][level][0] / 300.0f);
-                    x = 200 - x;
-                    y = (int)(startpos[1][level][1] / 300.0f);
-                    map1->SetTexPos(225, 19, 1);
-                    map1->SetTexelSize(29, 10);
-                    map1->SetDrawSize(29.0f, 10.0f);
-                    map1->SetPos(x * 2 - sx, y * 2 - sy);
-                    map1->rot = 0.0f;
-                    map1->SetCenter(-15.0f, -5.0f);
-                    map1->SetAlpha(alpha);
+                    map1->SetCenter(0.0f, 0.0f);
+                    map1->SetTexPos(225, 70, 1);
+                    map1->SetTexelSize(18, 18);
+                    map1->SetDrawSize(18.0f, 18.0f);
+                    map1->SetPos(x * 2 - 9 - sx, y * 2 - 9 - sy);
+                    map1->SetAlpha(128);
                     map1->MakePacket(0, 1);
 #ifdef PC_PORT
-                    PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[1][level], 0); // (the way down)
+                    PC_UiMapIcon(2, x * 2 - sx, y * 2 - sy, 20, 0, temp->entParam.pos, 0);
 #endif
+                    break;
                 }
-            }
 
-            if (type == 8 || type == 9) {
-                temp = g_entCtrl->gimHead;
-                for (i = 0; i < g_entCtrl->gimNum; i++) {
-                    if (temp->entParam.id == 20 && minimap[level][temp->entParam.block].flag == 1) {
-                        x = (int)(temp->entParam.pos[0] / 300.0f);
-                        x = 200 - x;
-                        y = (int)(temp->entParam.pos[1] / 300.0f);
-                        map1->rot = 0.0f;
-                        map1->SetCenter(0.0f, 0.0f);
-                        map1->SetTexPos(225, 70, 1);
-                        map1->SetTexelSize(18, 18);
-                        map1->SetDrawSize(18.0f, 18.0f);
-                        map1->SetPos(x * 2 - 9 - sx, y * 2 - 9 - sy);
-                        map1->SetAlpha(128);
-                        map1->MakePacket(0, 1);
+                temp = temp->next;
+            }
+        }
+
+        map3->SetTexPos(0, 0, 1);
+        map3->SetTexelSize(16, 16);
+        map3->SetDrawSize(16.0f, 16.0f);
+        map3->SetPos(80.0f, 80.0f);
+        map3->rot = d[2];
+        map3->SetCenter(-8.0f, -4.0f);
+        map3->SetAlpha(alpha);
+        map3->ctrl |= 0x40;
 #ifdef PC_PORT
-                        PC_UiMapIcon(2, x * 2 - sx, y * 2 - sy, 20, 0, temp->entParam.pos, 0);
+        if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
 #endif
-                        break;
-                    }
-
-                    temp = temp->next;
-                }
-            }
-
-            map3->SetTexPos(0, 0, 1);
-            map3->SetTexelSize(16, 16);
-            map3->SetDrawSize(16.0f, 16.0f);
-            map3->SetPos(80.0f, 80.0f);
-            map3->rot = d[2];
-            map3->SetCenter(-8.0f, -4.0f);
-            map3->SetAlpha(alpha);
-            map3->ctrl |= 0x40;
-#ifdef PC_PORT
-            if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
-#endif
-                map3->MakePacketS(0, 1);
-            map3->ctrl &= ~0x40;
-            map->SetTexPos(0, 0, 1);
-            map->SetDrawSize(448.0f, 448.0f);
-            map->SetTexelSize(224, 224);
-            map->SetPos(-24 - sx, -24 - sy);
-            map->SetAlpha(64.0f * alpharate);
-            map->MakePacket(0, 1);
-            map2->SetTexPos(0, 0, 1);
-            map2->SetDrawSize(448.0f, 448.0f);
-            map2->SetTexelSize(224, 224);
-            map2->SetPos(-24 - sx, -24 - sy);
-            map2->SetAlpha(128);
-            map2->MakePacket(0, 1);
-            map3->SendPacketS();
-            map1->SendPacketS();
-            map2->SendPacket();
-            map->SendPacket();
-            worldman->SetActiveLayer(1);
-            if (type != 8 && type != 9) {
-                kanji[0]->SetPos(350.0f, 34.0f);
-                kanji[0]->SetColor(7);
-                kanji[0]->Disp(levelstr[level], -1, 1.0f, 1.0f);
-            }
+            map3->MakePacketS(0, 1);
+        map3->ctrl &= ~0x40;
+        map->SetTexPos(0, 0, 1);
+        const int mapTexels = mapPixels + 2 * kMapMargin;
+        map->SetDrawSize(2.0f * mapTexels, 2.0f * mapTexels);
+        map->SetTexelSize(mapTexels, mapTexels);
+        map->SetPos(-2 * kMapMargin - sx, -2 * kMapMargin - sy);
+        map->SetAlpha(64.0f * alpharate);
+        map->MakePacket(0, 1);
+        map2->SetTexPos(0, 0, 1);
+        map2->SetDrawSize(2.0f * mapTexels, 2.0f * mapTexels);
+        map2->SetTexelSize(mapTexels, mapTexels);
+        map2->SetPos(-2 * kMapMargin - sx, -2 * kMapMargin - sy);
+        map2->SetAlpha(128);
+        map2->MakePacket(0, 1);
+        map3->SendPacketS();
+        map1->SendPacketS();
+        map2->SendPacket();
+        map->SendPacket();
+        worldman->SetActiveLayer(1);
+        if (type != 8 && type != 9) {
+            kanji[0]->SetPos(350.0f, 34.0f);
+            kanji[0]->SetColor(7);
+            char floorLabel[16];
+            imoq::FormatText(floorLabel, "B %d", level + 1);
+            kanji[0]->Disp(floorLabel, -1, 1.0f, 1.0f);
         }
     }
 }
@@ -8782,7 +8216,7 @@ void DUNGEON::MoveDoor(int here)
 
     doorAnm = ccCheckActiveObject();
     if (room[level][here]) {
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(door); i++) {
             if (door[i]) {
                 if (!stillOpenDoor) {
                     if (doorAnm) {
@@ -8807,7 +8241,7 @@ void DUNGEON::MoveDoor(int here)
                     else {
                         // CloseStart stays at its start until the next tick: the sound is for the first frame to see it.
                         static unsigned char pcCloseSounded[4];
-                        if (CloseStart == door[i]->GetAnmFrameMax()) {
+                        if (CloseStart == static_cast<int>(door[i]->GetAnmFrameMax())) {
                             if (!pcCloseSounded[i]) {
                                 sceVu0CopyVector(n, door[i]->matrix[3]);
                                 PlayDoorSound(type, n);
@@ -8854,19 +8288,16 @@ int DUNGEON::MakeMiniMap(int here)
 {
     int i;
     int j;
-    int ret;
     int sx;
     int sy;
-    int step;
-    float x;
-    float y;
+    int step = 0;
+    float x = 0.0f;
+    float y = 0.0f;
     float length;
     sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR p2 = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR p3 = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR n = { 0.0f, 0.0f, -1.0f, 1.0f };
 
-    if (here >= 15) {
+    if (here >= roomsPerFloor) {
         return 0;
     }
 
@@ -8909,29 +8340,24 @@ int DUNGEON::MakeMiniMap(int here)
             p[0] = x;
             p2[0] = x;
             for (i = 0; i < step; i++) {
-                ret = (int)(p[0] / 375.0f);
-                sx = (int)((p[0] - 150.0f) / 300.0f);
-                ret = (int)(p[1] / 375.0f);
-                sy = (int)((p[1] - 165.0f) / 300.0f);
-                if (sx < 200 && sy < 200) {
-                    length = ccHitCheckLM(p, p2, 0xFFFFFFFF);
-                    if (length != -1.0f) {
-                        if (!smallmap[level][sx][sy]) {
-                            if (hitResultNearest.face.attlibute & 0x20000) {
-                                smallmap[level][sx][sy] = 3;
-                            }
-                            else if (hitResultNearest.face.attlibute & 0x80000) {
-                                smallmap[level][sx][sy] = 2;
-                            }
-                            else if ((hitResultNearest.face.attlibute & 0xF0F0F0) == 0xC0C0) {
-                                smallmap[level][sx][sy] = 4;
-                            }
-                            else if ((hitResultNearest.face.attlibute & 0xF0F0F0) == 0x303030) {
-                                smallmap[level][sx][sy] = 0;
-                            }
-                            else {
-                                smallmap[level][sx][sy] = 1;
-                            }
+                sx = (int)((p[0] - 150.0f) / kMapPixelUnits);
+                sy = (int)((p[1] - 165.0f) / kMapPixelUnits);
+                if (smallmap[level].Contains(sx, sy) && (length = ccHitCheckLM(p, p2, 0xFFFFFFFF)) != -1.0f) {
+                    if (!smallmap[level][sx][sy]) {
+                        if (hitResultNearest.face.attlibute & 0x20000) {
+                            smallmap[level][sx][sy] = 3;
+                        }
+                        else if (hitResultNearest.face.attlibute & 0x80000) {
+                            smallmap[level][sx][sy] = 2;
+                        }
+                        else if ((hitResultNearest.face.attlibute & 0xF0F0F0) == 0xC0C0) {
+                            smallmap[level][sx][sy] = 4;
+                        }
+                        else if ((hitResultNearest.face.attlibute & 0xF0F0F0) == 0x303030) {
+                            smallmap[level][sx][sy] = 0;
+                        }
+                        else {
+                            smallmap[level][sx][sy] = 1;
                         }
                     }
                 }
@@ -8955,34 +8381,31 @@ int DUNGEON::MakeMiniMap(int here)
 void DUNGEON::DrawEff()
 {
     int i;
-    int flag;
-    flag = 0; // UNUSED: for DWARF
-    for (i = 0; i < 60; i++) {
+    for (i = 0; i < std::ssize(fire); i++) {
         if (fire[i]) {
             fire[i]->Move();
             fire[i]->Draw();
         }
     }
 
-    for (i = 0; i < 32; i++) {
+    for (i = 0; i < std::ssize(roomlight); i++) {
         if (roomlight[i]) {
             roomlight[i]->Draw();
         }
     }
 
-    if ((type == 8 || type == 9) && (worldman->GetTime() == 2 || ishack == 3)) {
-        for (i = 0; i < 5; i++) {
+    if ((type == 8 || type == 9) && (worldman->GetTime() == 2 || ishack == 3 || saveData->crisis == 1) && !(saveData->eventFlag[314] & 0x4000000000000000L)) {
+        for (i = 0; i < std::ssize(firefly); i++) {
             firefly[i]->Move();
             firefly[i]->Draw();
         }
     }
 
-
     if (tree) {
         tree->AnimateForward();
         tree->Draw();
 
-        for (i = 0; i < 20; i++) {
+        for (i = 0; i < std::ssize(leaf); i++) {
             leaf[i]->Move();
             leaf[i]->Draw();
         }
@@ -9019,20 +8442,16 @@ void DUNGEON::DrawWater()
 void DUNGEON::DrawBG(int here)
 {
     static float v = 0.0f;
-    static float v2 = 1.0f;
     sceVu0FVECTOR BGPos;
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     static sceVu0FVECTOR rot2 = { 0.0f, 0.0f, 0.0f, 1.0f };
     static sceVu0FVECTOR rot3 = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR scale;
-    ccMaterial* mat;
+    ccMaterial* mat = nullptr;
     if (type == 8 || type == 9) {
-
         BGPos[0] = pos[level][here][0];
         BGPos[1] = pos[level][here][1];
         BGPos[2] = 0.0f;
-
-
 
         if (type == 8) {
             switch (worldman->GetBG()) {
@@ -9113,37 +8532,22 @@ void DUNGEON::DrawBG(int here)
     }
 }
 
-static inline void MapBlockOf(int& bx, int& by, float y, float x)
-{
-    bx = (int)(x / 750.0f);
-    by = (int)(y / 750.0f);
-}
-
 void DUNGEON::Draw()
 {
     int i;
-    int j;
-    int k;
     int xp;
     int yp;
     int ret;
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR p2 = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR p3 = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR n = { 0.0f, 0.0f, -1.0f, 1.0f };
     sceVu0IVECTOR pos2d;
     sceVu0FVECTOR postmp;
     int here;
-    ccTexChunk* tex;
-    unsigned char* texp;
     unsigned int bgcol;
 
     GetRoom2DPos(pos2d);
     sceVu0CopyVector(p, plw.pw->pos);
-    MapBlockOf(xp, yp, 30000.0f + -1.0f * p[1], 30000.0f + p[0]);
-    xp = (int)(p[0] / 750.0f);
-    yp = (int)(p[1] / 750.0f);
+    xp = (int)(p[0] / kCellUnits);
+    yp = (int)(p[1] / kCellUnits);
     here = realmap[level][xp][yp].here;
     worldman->Get2DPos(p, postmp);
     DrawBG(here);
@@ -9152,22 +8556,21 @@ void DUNGEON::Draw()
     worldman->SetActiveLayer(3);
     DrawEff();
     worldman->SetActiveLayer(1);
-    rot[2] = rotate[level][here];
     if (type == 9) {
         objTexGrp->LockBlt();
     }
 
-    for (i = 0; i < 10; i++) {
-        if (object[i]) {
+    // Same order as the retail per-slot loop
+    const int slots = std::max({ std::ssize(object), std::ssize(anmobj), std::ssize(anmobj2) });
+    for (i = 0; i < slots; i++) {
+        if (i < std::ssize(object) && object[i]) {
             object[i]->Draw();
         }
-
-        if (anmobj[i]) {
+        if (i < std::ssize(anmobj) && anmobj[i]) {
             anmobj[i]->AnimateForward();
             anmobj[i]->Draw();
         }
-
-        if (anmobj2[i]) {
+        if (i < std::ssize(anmobj2) && anmobj2[i]) {
             anmobj2[i]->AnimateForward();
             anmobj2[i]->Draw();
         }
@@ -9177,29 +8580,7 @@ void DUNGEON::Draw()
     worldman->SetActiveLayer(1);
     ret = MakeMiniMap(here);
     if (ret) {
-        tex = (ccTexChunk*)ccs->GetChunkAdrsF("TEX_xdsmap02", 0);
-        texp = TextureDataOf(tex);
-        for (j = 0; j < 200; j++) {
-            for (k = 199, i = 0; i < 200; k--, i++) {
-                switch (smallmap[level][i][j]) {
-                case 1:
-                    texp[(255 - (j + 12)) * 256 + k + 12] = 0xFF;
-                    break;
-                case 2:
-                    texp[(255 - (j + 12)) * 256 + k + 12] = 0xFE;
-                    break;
-                case 3:
-                    texp[(255 - (j + 12)) * 256 + k + 12] = 0xFD;
-                    break;
-                case 4:
-                    texp[(255 - (j + 12)) * 256 + k + 12] = 0xFB;
-                    break;
-                }
-            }
-        }
-#ifdef PC_PORT
-        PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
-#endif
+        BlitMiniMap(false);
     }
 
     if (room[level][here]) {
@@ -9264,11 +8645,9 @@ void DUNGEON::GetStartPosition(float* p)
 void DUNGEON::GetRoom2DPos(int* pos2d)
 {
     int here;
-    int size;
+    int size = 0;
     int ret;
     sceVu0FVECTOR tmp;
-
-
 
     here = game->block;
 
@@ -9294,74 +8673,37 @@ void DUNGEON::GetRoom2DPos(int* pos2d)
     worldman->Get2DPos(pos[level][here], tmp);
     pos2d[0] = (int)tmp[0];
     pos2d[1] = (int)tmp[1];
+    if (ret == 32) {
+        size = 40;
+    }
+
     pos2d[0] -= size / 2;
     pos2d[1] -= size / 2;
     pos2d[2] = size;
-}
+    if (pos2d[0] < 0) {
+        pos2d[0] = 0;
+    }
 
-// Result discarded in retail
-static inline void MapBlock(float y, float x)
-{
-    int i;
-    int j;
-
-    i = (int)(x / 750.0f);
-    j = (int)(y / 750.0f);
-}
-
-static inline int ToBlock(float v)
-{
-    return (int)(v / 750.0f);
+    if (pos2d[1] < 0) {
+        pos2d[1] = 0;
+    }
 }
 
 int DUNGEON::ShowMap()
 {
     int now;
-    int i;
-    int j;
-    int k;
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR p2 = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR p3 = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR n = { 0.0f, 0.0f, -1.0f, 1.0f };
     int here;
-    ccTexChunk* tex;
-    unsigned char* texp;
 
     sceVu0CopyVector(p, plw.pw->pos);
-    MapBlock(30000.0f + -1.0f * p[1], 30000.0f + p[0]);
-    now = (int)(p[0] / 750.0f);
-    here = realmap[level][now][ToBlock(p[1])].here;
+    here = realmap[level][(int)(p[0] / kCellUnits)][(int)(p[1] / kCellUnits)].here;
     DeleteRoom(level, here);
-    tex = (ccTexChunk*)ccs->GetChunkAdrsF("TEX_xdsmap02", 0);
-    texp = TextureDataOf(tex);
-    for (now = 0; now < 15; now++) {
+    for (now = 0; now < animIdx.Height(); now++) {
         if (animIdx[level][now].info && !minimap[level][now].flag) {
             SetRoom(level, now);
             MakeMiniMap(now);
-            for (j = 0; j < 200; j++) {
-                for (k = 199, i = 0; i < 200; k--, i++) {
-                    switch (smallmap[level][i][j]) {
-                    case 1:
-                        texp[(255 - (j + 12)) * 256 + k + 12] = 0xFF;
-                        break;
-                    case 2:
-                        texp[(255 - (j + 12)) * 256 + k + 12] = 0xFE;
-                        break;
-                    case 3:
-                        texp[(255 - (j + 12)) * 256 + k + 12] = 0xFD;
-                        break;
-                    case 4:
-                        texp[(255 - (j + 12)) * 256 + k + 12] = 0xFB;
-                        break;
-                    }
-                }
-            }
+            BlitMiniMap(false);
 
-#ifdef PC_PORT
-            PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
-#endif
             DeleteRoom(level, now);
             return 0;
         }
@@ -9381,7 +8723,6 @@ int DUNGEON::CheckEntryCircle(int lvl, int idx)
 
     for (i = 0; i < edit->gimnum; i++) {
         if (lvl == edit->gimname[i].floor && idx == edit->gimname[i].index) {
-
             switch (edit->gimname[i].type) {
             case 0:
                 break;
@@ -9453,7 +8794,6 @@ int DUNGEON::CheckEntryItemBox(int lvl, int idx)
         }
     }
     if (fieldrand(100) < 20) {
-
         return 0;
     }
     else {

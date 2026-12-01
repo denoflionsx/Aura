@@ -65,7 +65,7 @@ int DIntr(void); /* System used */
             __asm__ volatile(".p2align 3");                                                                                                                              \
             __asm__ volatile("di");                                                                                                                                      \
             __asm__ volatile("sync.p");                                                                                                                                  \
-            __asm__ volatile("mfc0	%0, $12" : "=r"(stat) :);                                                                                                             \
+            __asm__ volatile("mfc0	%0, $12" : "=r"(stat) :);                                                                                                        \
         } while (stat & 0x00010000);                                                                                                                                     \
     }
 #endif

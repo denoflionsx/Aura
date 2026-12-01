@@ -1,6 +1,10 @@
 #ifndef SDMNG_H
 #define SDMNG_H
 
+#include "source/constants.h"
+
+#include <span>
+
 class ccItemList;
 
 class ccEquipment;
@@ -18,9 +22,6 @@ public:
     /* 0x16 */ unsigned short sum;
     /* 0x18 */ int playtime;
 }; /* size 0x1c */
-#ifndef PC_PORT
-typedef char check_size_ccSaveDataInfo[sizeof(ccSaveDataInfo) == 0x1c ? 1 : -1];
-#endif
 
 class ccSaveSys {
 public:
@@ -53,6 +54,10 @@ public:
         return proccess;
     }
 
+    int ReadSlot(int vol = imoq::kUnifiedSaveVolume);
+    int WriteSlot();
+    bool ReadInfo(int vol = imoq::kUnifiedSaveVolume);
+
     ccSaveDataInfo* GetInfo(int n)
     {
         return &info[n];
@@ -66,6 +71,7 @@ public:
     void InitInfo();
     int CheckRightInfo(ccSaveDataInfo* inf);
     void BootCheckProccess();
+    int CheckClearData();
     void MainProccess();
     ccSaveSys();
     void StartReq(int op);
@@ -80,28 +86,25 @@ public:
     void SaveDataReq(int fn);
     void BootCheckReq();
     void NextProccess(int sel);
-    char* GetMessage(int pn);
+    const char* GetMessage(int pn);
 }; /* size 0x2b8 */
-#ifndef PC_PORT
-typedef char check_size_ccSaveSys[sizeof(ccSaveSys) == 0x2b8 ? 1 : -1];
-#endif
 
 extern ccSaveSys* saveSys;
 
-void ccChangeEquipment(ccEquipment* eq, short* sl, int type, int e, ccSpcParam* d);
-char* ccGetItemComment(int category, int id);
+void ccChangeEquipment(ccEquipment* eq, std::span<short> sl, int type, int e, ccSpcParam* d);
+const char* ccGetItemComment(int category, int id);
 int ccGetItemTradeRate(short* tbl, int category, int id);
 int ccGetItemEditCode(int code);
 
 extern short f_limitTbl[];
 
-void ccAddSkill(short*, int);
+void ccAddSkill(std::span<short>, int);
 int ccCheckSkillCount(ccEquipment*, int, ccSpcParam*);
-void ccDelSkill(short*, int);
+void ccDelSkill(std::span<short>, int);
 int ccGetEquipmentNum(ccEquipment*, int);
 
-char* ccGetItemName(int category, int id);
-char* ccGetItemName(ccItemList* il);
+const char* ccGetItemName(int category, int id);
+const char* ccGetItemName(ccItemList* il);
 int ccGetItemIcon(int category, int id);
 int ccGetItemIcon(ccItemList* il);
 int ccGetItemPrice(int category, int id);

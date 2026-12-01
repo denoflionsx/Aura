@@ -76,7 +76,6 @@ extern unsigned int isceSifSetDma(sceSifDmaData* sdd, int len);
 extern int sceSifDmaStat(unsigned int id);
 extern int isceSifDmaStat(unsigned int id);
 
-
 #if defined(_LANGUAGE_C_PLUS_PLUS) || defined(__cplusplus) || defined(c_plusplus)
 }
 #endif

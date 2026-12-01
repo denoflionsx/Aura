@@ -1,8 +1,4 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 995 after 23
-#pragma name_counter 1027 after 53
-#pragma name_counter 1073 after 98
+#include "source/testhook.h"
 #include "source/toppage.h"
 
 #include "source/bbs.h"
@@ -21,6 +17,7 @@
 #include "system/sysview.h"
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
+#include <iterator>
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -68,42 +65,17 @@ void ccThToppage(void* data)
     tsm = (ccTscb*)data;
     tsm->name = "TOPPAGE";
 
-
     ccLayer::active = &sysLayer;
-
 
     tc = new ccThToppageCtrl;
     SetDeleteFunc(tsm, ccThToppageDelete, tc);
 
     ccSys->SetClearColor(0);
     do {
-
-
-
-
-
         tsm->Breath(1);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         tc->Main();
     } while (!tc->m_exit);
-
 
     for (;;) {
         tsm->Breath(1);
@@ -112,7 +84,6 @@ void ccThToppage(void* data)
 
 ccThToppageCtrl::ccThToppageCtrl()
 {
-
     m_anmEnter = new ccAnm;
     m_anmNeutral = new ccAnm;
     m_anmLogin = new ccAnm;
@@ -123,9 +94,7 @@ ccThToppageCtrl::ccThToppageCtrl()
     m_anmBBSNew = new ccAnm;
     m_anmNew = new ccAnm;
 
-
     m_bc = new ccThBBSCtrl;
-
 
     m_bc->Init(this);
 
@@ -171,21 +140,10 @@ void ccThToppageCtrl::_ChangeMode(int mode)
     m_actProccess = 0;
     m_actCount = 0;
 
-
-    char* nameTbl[4] = { "ANM_xdttop1a", "ANM_xdttop2a", "ANM_xdttop3a", "ANM_xdttop4a" };
-    ccStream* ccsc = ccStream::GetCCSAdrs("xdttopen0");
-
-
-
-
-
-
-
+    const char* nameTbl[4] = { "ANM_xdttop1a", "ANM_xdttop2a", "ANM_xdttop3a", "ANM_xdttop4a" };
 
     m_anmNeutral->SetAnm(ccStream::GetCCSAdrs("xdttopen0"), nameTbl[volumeNum - 1], 0);
     int cmnd = 0;
-
-
 
     if (mode == 1) {
         if (m_bc->CheckNewMessage()) {
@@ -197,12 +155,11 @@ void ccThToppageCtrl::_ChangeMode(int mode)
     }
 
     else if (mode == 2) {
-
         cmnd = m_cmd;
         if (cmnd != 1) {
             ccSoundFadeOut();
         }
-        scFadeDef->EntryFlash2(30, 1, 0x80000000, 0.0f, 0.0f, 512.0f, 384.0f);
+        scFadeDef->EntryFlash2(30, 1, 0x80000000);
     }
 }
 
@@ -241,9 +198,12 @@ void ccThToppageCtrl::Main()
     anm = m_anmCamera;
     SetActiveView(*anm->cam);
 
+    ccTestHook.toppageMode = m_mode + 1;
+    ccTestHook.toppageCursor = _GetCommand();
+    ccTestHook.bbsReady = m_mode == 3 && m_bc && m_bc->m_initialized;
+    ccTestHook.padOk = saveData->assignPADok;
 
     switch (m_mode) {
-
     case 0:
         _Enter();
 
@@ -294,13 +254,8 @@ void ccThToppageCtrl::_Normal()
     ccAnm* anm;
     anm = m_anmNeutral;
 
-
     anm->AnimateForward();
     anm->Draw();
-
-
-
-
 
     tsel = _GetCommand();
 #ifdef PC_PORT
@@ -334,17 +289,8 @@ void ccThToppageCtrl::_Normal()
 
     _SetCommand(tsel);
 
-
-
-
-
-
-
-
     if (ccSys->pad[0].push & saveData->assignPADok) {
-
         if (eventMng->CheckOperate(tsel + 6, 0) && eventMng->CheckOperate(tsel + 25, 0)) {
-
             if (tsel == 0) {
                 ccSeOn(13);
             }
@@ -353,17 +299,14 @@ void ccThToppageCtrl::_Normal()
             }
             _ChangeMode(2);
 
-
             if (tsel == 0 || tsel == 2) {
                 game->enableReset = 0;
             }
         }
     }
 
-
     m_anmCommand->AnimateForward();
     m_anmCommand->Draw();
-
 
     if (m_bBBSNew) {
         m_anmNew->AnimateForward();
@@ -373,7 +316,6 @@ void ccThToppageCtrl::_Normal()
 
 void ccThToppageCtrl::_Exit()
 {
-
     m_anmNeutral->AnimateForward();
     m_anmNeutral->Draw();
 
@@ -387,12 +329,10 @@ void ccThToppageCtrl::_Exit()
 
     if (PC_IsFixedTick() && m_actCount++ >= 30) {
         switch (m_cmd) {
-
         case 0:
             game->ChangeRequest(5, 8);
             game->ChangeArea(0, saveData->lastTown);
             break;
-
 
         case 2:
             game->ChangeRequest(3, 7);
@@ -439,7 +379,7 @@ unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
     }
     else if ((ccSys->pad[0].repeat & key) && PC_IsFixedTick()) {
         g_TP_pushCntr++;
-        if (g_TP_pushCntr == interval) {
+        if (g_TP_pushCntr == static_cast<int>(interval)) {
             g_TP_pushCntr = 0;
             return 1;
         }

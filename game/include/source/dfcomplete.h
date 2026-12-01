@@ -29,9 +29,6 @@ public:
     void Init();
     void Delete();
 }; /* size 0x2c */
-#ifndef PC_PORT
-typedef char check_size_ccDfComp[sizeof(ccDfComp) == 0x2c ? 1 : -1];
-#endif
 
 void ccThDfComp(ccTscb* tscb);
 

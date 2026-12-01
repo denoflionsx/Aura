@@ -2,17 +2,12 @@
 #define SYSHELPER_H
 
 #include "libvu0.h"
+#include "system/search_result.h"
 
 #include "types.h"
 
-#ifdef __MWERKS__
-typedef char ccChunkName[30] __attribute__((aligned(8)));
-#define CHUNKNAME_ALIGN
-#else
-// GCC rejects arrays of an aligned 30-byte type; members align instead
 typedef char ccChunkName[30];
-#define CHUNKNAME_ALIGN __attribute__((aligned(8)))
-#endif
+#define CHUNKNAME_ALIGN alignas(8)
 
 class ccAnmIndex;
 class ccChunkIndex;
@@ -42,18 +37,12 @@ public:
     /* 0x10 */ ccChunkIndex** objIndexTbl;
     /* 0x14 */ signed short* parentTbl;
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_ccClumpChunk[sizeof(ccClumpChunk) == 0x18 ? 1 : -1];
-#endif
 
 class ccDummyPosChunk : public ccChunkBasis {
 public:
     /* 0x08 */ ccDummyPosChunk* next;
     /* 0x10 */ sceVu0FVECTOR pos;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccDummyPosChunk[sizeof(ccDummyPosChunk) == 0x20 ? 1 : -1];
-#endif
 
 class ccDummyPosRotChunk : public ccChunkBasis {
 public:
@@ -61,9 +50,6 @@ public:
     /* 0x10 */ sceVu0FVECTOR pos;
     /* 0x20 */ sceVu0FVECTOR rot;
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_ccDummyPosRotChunk[sizeof(ccDummyPosRotChunk) == 0x30 ? 1 : -1];
-#endif
 
 class ccCoordChunk : public ccChunkBasis {
 public:
@@ -85,51 +71,6 @@ public:
     /* 0x00 */ ccChunkName name CHUNKNAME_ALIGN;
     /* 0x1E */ unsigned char flag; // Name has a ? or * wildcard
 }; /* sizeof = 0x20 */
-
-class ccChunkSearchTbl {
-public:
-    /* 0x00 */ ccChunkBasis* adrs;
-    /* 0x04 */ signed short ccstag;
-}; /* size 0x8 */
-
-class ccChunkSearchResult {
-public:
-    /* 0x00 */ ccChunkSearchTbl* tbl;
-    /* 0x04 */ unsigned short num;
-    /* 0x06 */ unsigned short tblSize;
-
-    void Reset(unsigned short tSize);
-    void SetTbl(ccChunkBasis* data);
-}; /* size 0x8 */
-
-class ccSubstSearchTbl {
-public:
-    /* 0x00 */ void* adrs;
-    /* 0x04 */ signed short ccstag;
-}; /* size 0x8 */
-
-class ccSubstSearchResult {
-public:
-    /* 0x00 */ ccSubstSearchTbl* tbl;
-    /* 0x04 */ unsigned short num;
-    /* 0x06 */ unsigned short tblSize;
-
-    ccSubstSearchResult()
-    {
-        tbl = 0;
-        Reset(0x40);
-    }
-
-    ~ccSubstSearchResult()
-    {
-        if (tbl) {
-            delete[] tbl;
-        }
-    }
-
-    void Reset(unsigned short tSize);
-    void SetTbl(void* data, unsigned short ccstag);
-}; /* size 0x8 */
 
 int ccCmpChunkName(const char* name1, const char* name2);
 int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index, int flag);

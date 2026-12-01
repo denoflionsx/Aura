@@ -2,8 +2,6 @@
 // (port/assets/text_patch.cpp). Do not edit.
 
 static const PcTextTable pcTextTables_charitem_charitem[] = {
-    { "playerDefaultItemList", (void*)&playerDefaultItemList, sizeof(playerDefaultItemList) },
     { "playerDefaultImportantItemList", (void*)&playerDefaultImportantItemList, sizeof(playerDefaultImportantItemList) },
-    { "spcDefaultItemList", (void*)&spcDefaultItemList, sizeof(spcDefaultItemList) },
 };
-static PcTextRegistrar pcTextRegistrar_charitem_charitem("charitem", pcTextTables_charitem_charitem, 3);
+static PcTextRegistrar pcTextRegistrar_charitem_charitem("charitem", pcTextTables_charitem_charitem, 1);

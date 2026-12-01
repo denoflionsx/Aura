@@ -32,8 +32,6 @@
 #define EE_REG(T, addr) ((volatile T*)(addr))
 #endif
 
-
-
 // TIMER
 
 //
@@ -58,8 +56,6 @@ typedef struct {
     unsigned COUNT : 16; // Counter Value
     unsigned p0 : 16;
 } tT_COUNT;
-
-
 
 //
 // Tn_MODE
@@ -95,7 +91,6 @@ typedef struct {
 #define T_MODE_EQUF_O (10)
 #define T_MODE_OVFF_O (11)
 
-
 //
 // Bitfield Structure
 //
@@ -112,8 +107,6 @@ typedef struct {
     unsigned OVFF : 1; // overflow Flag
     unsigned p0 : 20;
 } tT_MODE;
-
-
 
 //
 // Tn_COMP
@@ -138,8 +131,6 @@ typedef struct {
     unsigned p0 : 16;
 } tT_COMP;
 
-
-
 //
 // Tn_HOLD
 //  31            24              16               8               0
@@ -162,8 +153,6 @@ typedef struct {
     unsigned HOLD : 16; // Holded Value
     unsigned p0 : 16;
 } tT_HOLD;
-
-
 
 // IPU
 
@@ -191,8 +180,6 @@ typedef struct {
     unsigned OPTION : 28; // Command optin
     unsigned CODE : 4; // Command code
 } tIPU_CMD_write;
-
-
 
 //
 // IPU_CMD (read)
@@ -228,8 +215,6 @@ typedef struct {
     unsigned BUSY : 1; // VDEC command busy
 } tIPU_CMD_read;
 
-
-
 //
 // IPU_TOP
 //  63            56              48              40              32
@@ -263,8 +248,6 @@ typedef struct {
     unsigned p0 : 31;
     unsigned BUSY : 1; // busy flag
 } tIPU_TOP;
-
-
 
 //
 // IPU_CTRL
@@ -306,7 +289,6 @@ typedef struct {
 #define IPU_CTRL_RST_O (30)
 #define IPU_CTRL_BUSY_O (31)
 
-
 //
 // Bitfield Structure
 //
@@ -328,8 +310,6 @@ typedef struct {
     unsigned BUSY : 1; // Busy
 } tIPU_CTRL;
 
-
-
 //
 // IPU_BP
 //  31            24              16               8               0
@@ -349,7 +329,6 @@ typedef struct {
 #define IPU_BP_IFC_O (8)
 #define IPU_BP_FP_O (16)
 
-
 //
 // Bitfield Structure
 //
@@ -361,8 +340,6 @@ typedef struct {
     unsigned FP : 2; // FIFO point
     unsigned p2 : 14;
 } tIPU_BP;
-
-
 
 // GIF
 
@@ -383,7 +360,6 @@ typedef struct {
 #define GIF_CTRL_RST_O (0)
 #define GIF_CTRL_PSE_O (3)
 
-
 //
 // Bitfield Structure
 //
@@ -393,8 +369,6 @@ typedef struct {
     unsigned PSE : 1; // Pause transfar
     unsigned p1 : 28;
 } tGIF_CTRL;
-
-
 
 //
 // GIF_MODE
@@ -413,7 +387,6 @@ typedef struct {
 #define GIF_MODE_M3R_O (0)
 #define GIF_MODE_IMT_O (2)
 
-
 //
 // Bitfield Structure
 //
@@ -423,8 +396,6 @@ typedef struct {
     unsigned IMT : 1; // PATH3 IMAGE mode termination
     unsigned p1 : 29;
 } tGIF_MODE;
-
-
 
 //
 // GIF_STAT
@@ -463,7 +434,6 @@ typedef struct {
 #define GIF_STAT_DIR_O (12)
 #define GIF_STAT_FQC_O (24)
 
-
 //
 // Bitfield Structure
 //
@@ -484,8 +454,6 @@ typedef struct {
     unsigned FQC : 5; // GIF-FIFO Valid data counter
     unsigned p2 : 3;
 } tGIF_STAT;
-
-
 
 //
 // GIF_TAG0
@@ -514,8 +482,6 @@ typedef struct {
     unsigned EOP : 1; //
     unsigned tag : 16; // GIFtag[31:0]
 } tGIF_TAG0;
-
-
 
 //
 // GIF_TAG1
@@ -551,8 +517,6 @@ typedef struct {
     unsigned NREG : 4; //
 } tGIF_TAG1;
 
-
-
 //
 // GIF_TAG2
 //  31            24              16               8               0
@@ -575,8 +539,6 @@ typedef struct {
     unsigned tag : 32; // GIFtag[95:64]
 } tGIF_TAG2;
 
-
-
 //
 // GIF_TAG3
 //  31            24              16               8               0
@@ -598,8 +560,6 @@ typedef struct {
 typedef struct {
     unsigned tag : 32; // GIFtag[127:96]
 } tGIF_TAG3;
-
-
 
 //
 // GIF_CNT
@@ -631,8 +591,6 @@ typedef struct {
     unsigned p1 : 2;
 } tGIF_CNT;
 
-
-
 //
 // GIF_P3CNT
 //  31            24              16               8               0
@@ -655,8 +613,6 @@ typedef struct {
     unsigned P3CNT : 15; // loop counter
     unsigned p0 : 17;
 } tGIF_P3CNT;
-
-
 
 //
 // GIF_P3TAG
@@ -683,8 +639,6 @@ typedef struct {
     unsigned EOP : 1; // the value of GIFtag EOPbit by PATH3
     unsigned p0 : 16;
 } tGIF_P3TAG;
-
-
 
 // VIF
 
@@ -721,7 +675,6 @@ typedef struct {
 #define VIF0_STAT_ER1_O (13)
 #define VIF0_STAT_FQC_O (24)
 
-
 //
 // Bitfield Structure
 //
@@ -742,8 +695,6 @@ typedef struct {
     unsigned p3 : 4;
 
 } tVIF0_STAT;
-
-
 
 //
 // VIF0_FBRST
@@ -766,7 +717,6 @@ typedef struct {
 #define VIF0_FBRST_STP_O (2)
 #define VIF0_FBRST_STC_O (3)
 
-
 //
 // Bitfield Structure
 //
@@ -777,8 +727,6 @@ typedef struct {
     unsigned STC : 1; // Stall Cancel
     unsigned p0 : 28;
 } tVIF0_FBRST;
-
-
 
 //
 // VIF0_ERR
@@ -799,7 +747,6 @@ typedef struct {
 #define VIF0_ERR_ME0_O (1)
 #define VIF0_ERR_ME1_O (2)
 
-
 //
 // Bitfield Structure
 //
@@ -809,8 +756,6 @@ typedef struct {
     unsigned ME1 : 1; // Mask information by Rerved Instruction Error
     unsigned p0 : 29;
 } tVIF0_ERR;
-
-
 
 //
 // VIF0_MARK / VIF1_MARK
@@ -827,8 +772,6 @@ typedef struct {
 
 #define VIF_MARK_MARK_O (0)
 
-
-
 //
 // Bitfield Structure
 //
@@ -836,8 +779,6 @@ typedef struct {
     unsigned MARK : 16; // MARK Value
     unsigned p0 : 16;
 } tVIF_MARK;
-
-
 
 //
 // VIF0_CYCLE / VIF1_CYCLE
@@ -856,7 +797,6 @@ typedef struct {
 #define VIF_CYCLE_CL_O (0)
 #define VIF_CYCLE_WL_O (8)
 
-
 //
 // Bitfield Structure
 //
@@ -865,8 +805,6 @@ typedef struct {
     unsigned WL : 8; // Write Cycle Length
     unsigned p0 : 16;
 } tVIF_CYCLE;
-
-
 
 //
 // VIF0_MODE / VIF1_MODE
@@ -883,7 +821,6 @@ typedef struct {
 
 #define VIF_MODE_MOD_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -891,8 +828,6 @@ typedef struct {
     unsigned MOD : 2; // Calculation mode
     unsigned p0 : 30;
 } tVIF_MODE;
-
-
 
 //
 // VIF0_NUM
@@ -909,7 +844,6 @@ typedef struct {
 
 #define VIF0_NUM_num_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -917,8 +851,6 @@ typedef struct {
     unsigned num : 8; // NUM Value
     unsigned p0 : 24;
 } tVIF0_NUM;
-
-
 
 //
 // VIF0_MASK / VIF1_MASK
@@ -965,7 +897,6 @@ typedef struct {
 #define VIF_MASK_m14_O (28)
 #define VIF_MASK_m15_O (30)
 
-
 //
 // Bitfield Structure
 //
@@ -988,8 +919,6 @@ typedef struct {
     unsigned m15 : 2; // Mask pattern
 } tVIF_MASK;
 
-
-
 //
 // VIF0_CODE / VIF1_CODE
 //  31            24              16               8               0
@@ -1009,7 +938,6 @@ typedef struct {
 #define VIF_CODE_num_O (16)
 #define VIF_CODE_CMD_O (24)
 
-
 //
 // Bitfield Structure
 //
@@ -1018,8 +946,6 @@ typedef struct {
     unsigned num : 8; // VIF code
     unsigned CMD : 8; // VIF code
 } tVIF_CODE;
-
-
 
 //
 // VIF0_ITOPS / VIF1_ITOPS
@@ -1036,7 +962,6 @@ typedef struct {
 
 #define VIF_ITOPS_ITOPS_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1044,8 +969,6 @@ typedef struct {
     unsigned ITOPS : 10; // ITOPS Value
     unsigned p0 : 22;
 } tVIF_ITOPS;
-
-
 
 //
 // VIF0_ITOP / VIF1_ITOP
@@ -1062,7 +985,6 @@ typedef struct {
 
 #define VIF_ITOP_ITOP_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1070,8 +992,6 @@ typedef struct {
     unsigned ITOP : 10; // ITOP Value
     unsigned p0 : 22;
 } tVIF_ITOP;
-
-
 
 //
 // VIF0_R0 / VIF1_R0
@@ -1088,15 +1008,12 @@ typedef struct {
 
 #define VIF_R0_R0_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned R0 : 32; // Row Value
 } tVIF_R0;
-
-
 
 //
 // VIF0_R1 / VIF1_R1
@@ -1113,15 +1030,12 @@ typedef struct {
 
 #define VIF_R1_R1_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned R1 : 32; // Row Value
 } tVIF_R1;
-
-
 
 //
 // VIF0_R2 / VIF1_R2
@@ -1138,15 +1052,12 @@ typedef struct {
 
 #define VIF_R2_R2_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned R2 : 32; // Row Value
 } tVIF_R2;
-
-
 
 //
 // VIF0_R3 / VIF1_R3
@@ -1163,15 +1074,12 @@ typedef struct {
 
 #define VIF_R3_R3_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned R3 : 32; // Row Value
 } tVIF_R3;
-
-
 
 //
 // VIF0_C0 / VIF1_C0
@@ -1188,15 +1096,12 @@ typedef struct {
 
 #define VIF_C0_C0_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned C0 : 32; // Colum Value
 } tVIF_C0;
-
-
 
 //
 // VIF0_C1 / VIF1_C1
@@ -1213,15 +1118,12 @@ typedef struct {
 
 #define VIF_C1_C1_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned C1 : 32; // Column Value
 } tVIF_C1;
-
-
 
 //
 // VIF0_C2 / VIF1_C2
@@ -1238,15 +1140,12 @@ typedef struct {
 
 #define VIF_C2_C2_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned C2 : 32; // Column Value
 } tVIF_C2;
-
-
 
 //
 // VIF0_C3 / VIF1_C3
@@ -1263,15 +1162,12 @@ typedef struct {
 
 #define VIF_C3_C3_O (0)
 
-
 //
 // Bitfield Structure
 //
 typedef struct {
     unsigned C3 : 32; // Column Value
 } tVIF_C3;
-
-
 
 //
 // VIF1_STAT
@@ -1312,7 +1208,6 @@ typedef struct {
 #define VIF1_STAT_FDR_O (23)
 #define VIF1_STAT_FQC_O (24)
 
-
 //
 // Bitfield Structure
 //
@@ -1336,8 +1231,6 @@ typedef struct {
 
 } tVIF1_STAT;
 
-
-
 //
 // VIF1_FBRST
 //  31            24              16               8               0
@@ -1359,7 +1252,6 @@ typedef struct {
 #define VIF1_FBRST_STP_O (2)
 #define VIF1_FBRST_STC_O (3)
 
-
 //
 // Bitfield Structure
 //
@@ -1370,7 +1262,6 @@ typedef struct {
     unsigned STC : 1; // Stall Cancel
     unsigned p0 : 28;
 } tVIF1_FBRST;
-
 
 //
 // VIF1_ERR
@@ -1391,7 +1282,6 @@ typedef struct {
 #define VIF1_ERR_ME0_O (1)
 #define VIF1_ERR_ME1_O (2)
 
-
 //
 // Bitfield Structure
 //
@@ -1401,8 +1291,6 @@ typedef struct {
     unsigned ME1 : 1; // Mask infor by Reserved Instruction Error
     unsigned p0 : 29;
 } tVIF1_ERR;
-
-
 
 //
 // VIF1_NUM
@@ -1419,7 +1307,6 @@ typedef struct {
 
 #define VIF1_NUM_num_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1427,8 +1314,6 @@ typedef struct {
     unsigned num : 8; // NUM Value
     unsigned p0 : 24;
 } tVIF1_NUM;
-
-
 
 //
 // VIF1_BASE
@@ -1445,7 +1330,6 @@ typedef struct {
 
 #define VIF1_BASE_BASE_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1453,8 +1337,6 @@ typedef struct {
     unsigned BASE : 10; // BASE Value
     unsigned p0 : 22;
 } tVIF1_BASE;
-
-
 
 //
 // VIF1_OFST
@@ -1471,7 +1353,6 @@ typedef struct {
 
 #define VIF1_OFST_OFFSET_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1479,8 +1360,6 @@ typedef struct {
     unsigned OFFSET : 10; // OFFSET Value
     unsigned p0 : 22;
 } tVIF1_OFST;
-
-
 
 //
 // VIF1_TOPS
@@ -1497,7 +1376,6 @@ typedef struct {
 
 #define VIF1_TOPS_TOPS_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1505,8 +1383,6 @@ typedef struct {
     unsigned TOPS : 10; // TOPS Value
     unsigned p0 : 22;
 } tVIF1_TOPS;
-
-
 
 //
 // VIF1_TOP
@@ -1523,7 +1399,6 @@ typedef struct {
 
 #define VIF1_TOP_TOP_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1531,7 +1406,6 @@ typedef struct {
     unsigned TOP : 10; // TOP Value
     unsigned p0 : 22;
 } tVIF1_TOP;
-
 
 // DMAC
 
@@ -1577,8 +1451,6 @@ typedef struct {
     unsigned TAG : 16; // DMAtag
 } tD_CHCR;
 
-
-
 //
 // Dn_MADR
 //  31            24              16               8               0
@@ -1596,7 +1468,6 @@ typedef struct {
 #define D_MADR_ADDR_O (0)
 #define D_MADR_SPR_O (31)
 
-
 //
 // Bitfield Structure
 //
@@ -1604,8 +1475,6 @@ typedef struct {
     unsigned ADDR : 31; // Memory address
     unsigned SPR : 1; // Memory/SPR Select
 } tD_MADR;
-
-
 
 //
 // Dn_QWC
@@ -1622,7 +1491,6 @@ typedef struct {
 
 #define D_QWC_QWC_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -1630,8 +1498,6 @@ typedef struct {
     unsigned QWC : 16; // QuadWordCounter
     unsigned p0 : 16;
 } tD_QWC;
-
-
 
 //
 // Dn_TADR
@@ -1658,8 +1524,6 @@ typedef struct {
     unsigned SPR : 1; // Next memory/SPR Select
 } tD_TADR;
 
-
-
 //
 // Dn_ASR0
 //  31            24              16               8               0
@@ -1684,8 +1548,6 @@ typedef struct {
     unsigned ADDR : 31; // Tag memory address
     unsigned SPR : 1; // Memory/SPR Select
 } tD_ASR0;
-
-
 
 //
 // Dn_ASR1
@@ -1712,8 +1574,6 @@ typedef struct {
     unsigned SPR : 1; // Memory/SPR Select
 } tD_ASR1;
 
-
-
 //
 // Dn_SADR
 //  31            24              16               8               0
@@ -1736,8 +1596,6 @@ typedef struct {
     unsigned ADDR : 14; // SPR address
     unsigned p0 : 18;
 } tD_SADR;
-
-
 
 //
 // D_CTRL
@@ -1765,7 +1623,6 @@ typedef struct {
 #define D_CTRL_STD_O (6)
 #define D_CTRL_RCYC_O (8)
 
-
 //
 // Bitfield Structure
 //
@@ -1778,8 +1635,6 @@ typedef struct {
     unsigned RCYC : 3; // Release Cycle
     unsigned p0 : 21;
 } tD_CTRL;
-
-
 
 //
 // D_STAT
@@ -1845,7 +1700,6 @@ typedef struct {
 #define D_STAT_SIM_O (29)
 #define D_STAT_MEIM_O (30)
 
-
 //
 // Bitfield Structure
 //
@@ -1879,8 +1733,6 @@ typedef struct {
     unsigned MEIM : 1; // Memory FIFO empty interrupt mask
     unsigned p2 : 1;
 } tD_STAT;
-
-
 
 //
 // D_PCR
@@ -1938,7 +1790,6 @@ typedef struct {
 #define D_PCR_CDE9_O (25)
 #define D_PCR_PCE_O (31)
 
-
 //
 // Bitfield Structure
 //
@@ -1968,8 +1819,6 @@ typedef struct {
     unsigned PCE : 1; // Priority control enable
 } tD_PCR;
 
-
-
 //
 // D_SQWC
 //  31            24              16               8               0
@@ -1987,7 +1836,6 @@ typedef struct {
 #define D_SQWC_SQWC_O (0)
 #define D_SQWC_TQWC_O (16)
 
-
 //
 // Bitfield Structure
 //
@@ -1997,8 +1845,6 @@ typedef struct {
     unsigned TQWC : 8; // Transfer quadword counter
     unsigned p1 : 8;
 } tD_SQWC;
-
-
 
 //
 // D_RBSR
@@ -2015,7 +1861,6 @@ typedef struct {
 
 #define D_RBSR_RMSK_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -2023,8 +1868,6 @@ typedef struct {
     unsigned RMSK : 31; // Ring buffer size mask
     unsigned p0 : 1;
 } tD_RBSR;
-
-
 
 //
 // D_RBOR
@@ -2041,7 +1884,6 @@ typedef struct {
 
 #define D_RBOR_ADDR_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -2049,8 +1891,6 @@ typedef struct {
     unsigned ADDR : 31; // Ring buffer offset address
     unsigned p0 : 1;
 } tD_RBOR;
-
-
 
 //
 // D_STADR
@@ -2067,7 +1907,6 @@ typedef struct {
 
 #define D_STADR_ADDR_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -2075,8 +1914,6 @@ typedef struct {
     unsigned ADDR : 31; // Stall address
     unsigned p0 : 1;
 } tD_STADR;
-
-
 
 //
 // D_ENABLER
@@ -2094,7 +1931,6 @@ typedef struct {
 
 #define D_ENABLER_CPND_O (16)
 
-
 //
 // Bitfield Structure
 //
@@ -2103,8 +1939,6 @@ typedef struct {
     unsigned CPND : 1;
     unsigned p1 : 15;
 } tD_ENABLER;
-
-
 
 //
 // D_ENABLEW
@@ -2122,7 +1956,6 @@ typedef struct {
 
 #define D_ENABLEW_CPND_O (16)
 
-
 //
 // Bitfield Structure
 //
@@ -2131,8 +1964,6 @@ typedef struct {
     unsigned CPND : 1;
     unsigned p1 : 15;
 } tD_ENABLEW;
-
-
 
 // GS Special
 
@@ -2187,8 +2018,6 @@ typedef struct {
     unsigned int p1;
 } tGS_PMODE;
 
-
-
 //
 // GS_SMODE2
 //  63            56              48              40              32
@@ -2212,7 +2041,6 @@ typedef struct {
 #define GS_SMODE2_INT_M (0x01 << 0)
 #define GS_SMODE2_FFMD_M (0x01 << 1)
 
-
 #define GS_SMODE2_DPMS_M (0x03 << 2)
 
 #define GS_SMODE2_INT_O (0)
@@ -2229,8 +2057,6 @@ typedef struct {
     unsigned p0 : 28; //
     unsigned int p1;
 } tGS_SMODE2;
-
-
 
 //
 // GS_DISPFB1
@@ -2262,7 +2088,6 @@ typedef struct {
 #define GS_DISPFB1_DBX_O (32)
 #define GS_DISPFB1_DBY_O (43)
 
-
 //
 // Bitfield Structure
 //
@@ -2275,8 +2100,6 @@ typedef struct {
     unsigned DBY : 11; //
     unsigned p1 : 10;
 } tGS_DISPFB1;
-
-
 
 //
 // GS_DISPLAY1
@@ -2310,7 +2133,6 @@ typedef struct {
 #define GS_DISPLAY1_DW_O (32)
 #define GS_DISPLAY1_DH_O (44)
 
-
 //
 // Bitfield Structure
 //
@@ -2324,8 +2146,6 @@ typedef struct {
     unsigned DH : 11; //
     unsigned p1 : 9;
 } tGS_DISPLAY1;
-
-
 
 //
 // GS_DISPFB2
@@ -2357,7 +2177,6 @@ typedef struct {
 #define GS_DISPFB2_DBX_O (32)
 #define GS_DISPFB2_DBY_O (43)
 
-
 //
 // Bitfield Structure
 //
@@ -2370,8 +2189,6 @@ typedef struct {
     unsigned DBY : 11; //
     unsigned p1 : 10;
 } tGS_DISPFB2;
-
-
 
 //
 // GS_DISPLAY2
@@ -2405,7 +2222,6 @@ typedef struct {
 #define GS_DISPLAY2_DW_O (32)
 #define GS_DISPLAY2_DH_O (44)
 
-
 //
 // Bitfield Structure
 //
@@ -2419,8 +2235,6 @@ typedef struct {
     unsigned DH : 11; //
     unsigned p1 : 9;
 } tGS_DISPLAY2;
-
-
 
 //
 // GS_EXTBUF
@@ -2477,8 +2291,6 @@ typedef struct {
     unsigned p1 : 10;
 } tGS_EXTBUF;
 
-
-
 //
 // GS_EXTDATA
 //  63            56              48              40              32
@@ -2511,7 +2323,6 @@ typedef struct {
 #define GS_EXTDATA_WW_O (32)
 #define GS_EXTDATA_WH_O (44)
 
-
 //
 // Bitfield Structure
 //
@@ -2525,8 +2336,6 @@ typedef struct {
     unsigned WH : 11; //
     unsigned p1 : 9; //
 } tGS_EXTDATA;
-
-
 
 //
 // GS_EXTWRITE
@@ -2554,7 +2363,6 @@ typedef struct {
 
 #define GS_EXTWRITE_WRITE_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -2563,8 +2371,6 @@ typedef struct {
     unsigned p0 : 31;
     unsigned int p1;
 } tGS_EXTWRITE;
-
-
 
 //
 // GS_BGCOLOR
@@ -2592,7 +2398,6 @@ typedef struct {
 #define GS_BGCOLOR_G_O (8)
 #define GS_BGCOLOR_B_O (16)
 
-
 //
 // Bitfield Structure
 //
@@ -2603,8 +2408,6 @@ typedef struct {
     unsigned p0 : 8;
     unsigned int p1;
 } tGS_BGCOLOR;
-
-
 
 //
 // GS_CSR
@@ -2677,8 +2480,6 @@ typedef struct {
     unsigned int p2;
 } tGS_CSR;
 
-
-
 //
 // GS_IMR
 //  63            56              48              40              32
@@ -2721,7 +2522,6 @@ typedef struct {
 #define GS_IMR_VSMSK_O (11)
 #define GS_IMR_EDWMSK_O (12)
 
-
 //
 // Bitfield Structure
 //
@@ -2735,8 +2535,6 @@ typedef struct {
     unsigned p1 : 19;
     unsigned int p2;
 } tGS_IMR;
-
-
 
 //
 // GS_BUSDIR
@@ -2760,7 +2558,6 @@ typedef struct {
 
 #define GS_BUSDIR_DIR_O (0)
 
-
 //
 // Bitfield Structure
 //
@@ -2769,8 +2566,6 @@ typedef struct {
     unsigned p0 : 31;
     unsigned int p1;
 } tGS_BUSDIR;
-
-
 
 //
 // GS_SIGLBLID
@@ -2796,7 +2591,6 @@ typedef struct {
 #define GS_SIGLBLID_SIGID_O (0)
 #define GS_SIGLBLID_LBLID_O (32)
 
-
 //
 // Bitfield Structure
 //
@@ -2804,9 +2598,6 @@ typedef struct {
     unsigned SIGID : 32;
     unsigned LBLID : 32;
 } tGS_SIGLBLID;
-
-
-
 
 /* TIMER */
 #define T0_COUNT EE_REG(u_int, 0x10000000)
@@ -2960,7 +2751,6 @@ typedef struct {
 #define D_STADR EE_REG(u_int, 0x1000e060)
 #define D_ENABLER EE_REG(u_int, 0x1000f520)
 #define D_ENABLEW EE_REG(u_int, 0x1000f590)
-
 
 /* VU0 */
 #define VU0_MICRO EE_REG(u_long, 0x11000000)
@@ -3206,7 +2996,6 @@ typedef struct {
 #define DPUT_D9_TADR(x) (*D9_TADR = (x))
 #define DPUT_D9_SADR(x) (*D9_SADR = (x))
 
-
 /* GS Special */
 #define DGET_GS_CSR() (*GS_CSR)
 #define DGET_GS_SIGLBLID() (*GS_SIGLBLID)
@@ -3223,6 +3012,5 @@ typedef struct {
 #define DPUT_GS_CSR(x) (*GS_CSR = (x))
 #define DPUT_GS_IMR(x) (*GS_IMR = (x))
 #define DPUT_GS_BUSDIR(x) (*GS_BUSDIR = (x))
-
 
 #endif /* _EEREGS_H_ */

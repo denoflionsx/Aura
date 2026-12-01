@@ -123,8 +123,6 @@ extern "C" {
 #define CDIOC_READDVDDUALINFO (('C' << 8) | 137)
 #define CDIOC_INIT (('C' << 8) | 138)
 
-
-
 #define SCE_PAD_ADDRESS 0x1
 
 /* Error codes */
@@ -254,7 +252,6 @@ extern int* scePowerOffHandler(void (*func)(void*), void* addr);
 #define SCE_STM_WUGO (SCE_STM_WUSR | SCE_STM_WGRP | SCE_STM_WOTH)
 #define SCE_STM_XUGO (SCE_STM_XUSR | SCE_STM_XGRP | SCE_STM_XOTH)
 
-
 extern int sceSifInitIopHeap(void);
 extern void* sceSifAllocIopHeap(unsigned int);
 extern int sceSifFreeIopHeap(void*);
@@ -267,7 +264,6 @@ extern unsigned int sceSifQueryMaxFreeMemSize(void);
 extern unsigned int sceSifQueryTotalFreeMemSize(void);
 extern void* sceSifQueryBlockTopAddress(void*);
 extern unsigned int sceSifQueryBlockSize(void*);
-
 
 /* ee load file routine */
 typedef struct {
@@ -306,7 +302,6 @@ extern int sceSifSyncIop(void);
 #define IOP_IMAGE_file "ioprp254.img"
 
 /* extern int errno; */
-
 
 #if defined(_LANGUAGE_C_PLUS_PLUS) || defined(__cplusplus) || defined(c_plusplus)
 }

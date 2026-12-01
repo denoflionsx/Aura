@@ -20,6 +20,7 @@ extern "C" {
 int fflush(struct __sFILE* fp);
 int fprintf(struct __sFILE* fp, const char* fmt, ...);
 int sprintf(char* buf, const char* fmt, ...);
+int snprintf(char* buf, unsigned int size, const char* fmt, ...);
 int printf(const char* fmt, ...);
 
 #ifdef __cplusplus

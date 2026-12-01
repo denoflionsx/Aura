@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef STRDEMO_H
 #define STRDEMO_H
 

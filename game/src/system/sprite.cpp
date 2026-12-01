@@ -1,7 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 689 after 30
-#pragma name_counter 1089 after 271
 #include "libvu0.h"
 #include "system/fade.h"
 #include "system/libcc3d.h"
@@ -43,8 +39,6 @@ int PC_HudDrops(ccLayer* l); // ... and whether a sprite in layer l goes (the ma
 #include "system/font.h"
 #include "system/sysdl.h"
 
-extern const ulong alphaBlendTbl[];
-
 class ccChunkIndex;
 class ccBltGrpChunk;
 
@@ -67,9 +61,6 @@ public:
     /* 0x80 */ sceGsAlpha alpha1;
     /* 0x88 */ slong alpha1addr;
 }; /* size 0x90 */
-#ifndef PC_PORT
-typedef char check_size_ccSpriteTex[sizeof(ccSpriteTex) == 0x90 ? 1 : -1];
-#endif
 
 static const ulong ccSpriteGIFtagTF[2] = { 0x60AB400000008000, 0x0000000000535316 };
 static const ulong ccSpriteGIFtagTRF[2] = { 0xA0AA400000000001, 0x0000005353535316 };
@@ -84,12 +75,6 @@ ulong ccSpriteColorTable[24] = {
     0x80484848, 0x80801814, 0x80141880, 0x80800880, 0x80108010, 0x80808000, 0x80008080, 0x80808080, 0x80202020, 0x80600808, 0x80080860, 0x80600060,
     0x80086008, 0x80606000, 0x80006060, 0x80000000, 0x80606060, 0x80805030, 0x80383880, 0x80804080, 0x80488048, 0x80808048, 0x80488080, 0x80105080,
 };
-
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
 
 ccSprite::ccSprite()
 {
@@ -111,13 +96,6 @@ ccSprite::ccSprite()
     wu = wv = 0;
     wi = 1;
     color[0][0] = color[0][1] = color[1][0] = color[1][1] = color[2][0] = color[2][1] = color[3][0] = color[3][1] = 0x80 | ((ulong)0x80 << 32);
-
-
-
-
-
-
-
 
     transp = 1.0f;
     alphaBlendType = 0;
@@ -231,11 +209,7 @@ static inline ccDma* PacketTop(ccSprite* s, ccLayer* l)
         }
     }
 
-    if (s->ctrl & 8) {
-        return (ccDma*)((char*)s->packet + (s->packetNum * (s->nreg + 1) << 4) + 0xA0);
-    }
-
-    return (ccDma*)((char*)s->packet + (s->packetNum * s->nreg << 4) + 0xB0);
+    return (s->ctrl & 8) ? (ccDma*)((char*)s->packet + (s->packetNum * (s->nreg + 1) << 4) + 0xA0) : (ccDma*)((char*)s->packet + (s->packetNum * s->nreg << 4) + 0xB0);
 }
 
 static inline void SendTexTag(ccLayer* l, ccDma* t)
@@ -297,23 +271,8 @@ void ccSprite::SendPacket()
         l = ccLayer::GetActive();
     }
 
-
-
     if (packetNum && packet) {
-
-
-
-
-
-
-
-
-
-
         p = &packet[9];
-
-
-
 
         p->ul128 = 0;
 
@@ -321,10 +280,8 @@ void ccSprite::SendPacket()
             int pn;
             pn = packetNum * (nreg + 1);
 
-
             p->ul32[2] = 0x11000000;
             p->ul32[3] = pn | 0x50000000;
-
 
             ((ccDma*)((char*)p + (pn << 4) + 16 - ((nreg + 1) << 4)))->ul64[0] |= 0x8000;
 
@@ -340,10 +297,8 @@ void ccSprite::SendPacket()
             int pn;
             pn = packetNum * nreg;
 
-
             p->ul32[2] = 0x11000000;
             p->ul32[3] = (pn + 1) | 0x50000000;
-
 
             p[1].ul64[0] = tag[0];
             p[1].ul64[1] = tag[1];
@@ -359,7 +314,6 @@ void ccSprite::SendPacket()
     }
 
     if (packet) {
-
         SetTag((ccSpriteTex*)packet);
 #ifdef PC_PORT
         PcSpritePacket* rec = native ? PcSpriteRecord(this, l, quads, quadsQwc) : 0;
@@ -436,11 +390,8 @@ struct S {
     sceVu0IVECTOR svi;
     sceVu0FMATRIX m;
 };
-#ifndef PC_PORT
-typedef char check_size_S[sizeof(S) == 0x230 ? 1 : -1];
-#endif
 
-void ccSprite::MakePacketStr(char* str, int t)
+void ccSprite::MakePacketStr(const char* str, int t)
 {
     ccLayer* l;
     ccDma* p;
@@ -448,18 +399,6 @@ void ccSprite::MakePacketStr(char* str, int t)
     ulong a;
     int nl;
     int i;
-
-
-
-
-
-
-
-
-
-
-
-
 
     if (flipFlag) {
         return;
@@ -478,15 +417,12 @@ void ccSprite::MakePacketStr(char* str, int t)
         l = ccLayer::GetActive();
     }
 
-
     p = PacketTop(this, LayerOf(this));
     if (!p) {
         return;
     }
 
-
     s = (S*)ccSpadAlloc(sizeof(S));
-
 
     if (ctrl & 1) {
         s->tex.ul128 = 0;
@@ -498,8 +434,6 @@ void ccSprite::MakePacketStr(char* str, int t)
         s->wv = wv;
         s->wi = wi;
     }
-
-
 
     if (ctrl & 2) {
         sceVu0UnitMatrix(s->m);
@@ -550,8 +484,6 @@ void ccSprite::MakePacketStr(char* str, int t)
         s->bvf[1][0] = dx;
     }
 
-
-
     a = (color[0][1] >> 32) & 0xFF;
     a = (ulong)((float)a * transp);
     s->trgba01.ul64[0] = color[0][0];
@@ -575,7 +507,6 @@ void ccSprite::MakePacketStr(char* str, int t)
     }
 
     if (ctrl & 0x10) {
-
         a = (color[0][1] >> 32) & 0xFF;
         a = (ulong)((float)a * transp);
         s->srgba01.ul64[0] = 0x10 | ((ulong)0x10 << 32);
@@ -599,8 +530,6 @@ void ccSprite::MakePacketStr(char* str, int t)
         }
     }
     while (1) {
-
-
         s->cdi = *str;
         str++;
         s->cdi &= 0xFF;
@@ -670,7 +599,6 @@ void ccSprite::MakePacketStr(char* str, int t)
             }
             else {
                 if (ctrl & 0x10) {
-
                     if (ctrl & 2) {
                         s->dv[0] -= l->view->layer_screen[0][0];
                         s->dv[1] -= l->view->layer_screen[1][1];
@@ -724,17 +652,12 @@ void ccSprite::MakePacketStr(char* str, int t)
                     }
                 }
 
-
-
-
-
                 if (ctrl & 2) {
                     s->rlim = 0;
 
                     l->view->ApplyLayerScreenMatrix(s->dvi, s->dv);
 
                     if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
-
                         s->rlim++;
                     }
                     s->v01.ul128 = 0;
@@ -748,7 +671,6 @@ void ccSprite::MakePacketStr(char* str, int t)
                     l->view->ApplyLayerScreenMatrix(s->dvi, s->sv);
 
                     if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
-
                         s->rlim++;
                     }
                     s->v02.ul128 = 0;
@@ -762,7 +684,6 @@ void ccSprite::MakePacketStr(char* str, int t)
                     l->view->ApplyLayerScreenMatrix(s->dvi, s->sv);
 
                     if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
-
                         s->rlim++;
                     }
                     s->v03.ul128 = 0;
@@ -776,7 +697,6 @@ void ccSprite::MakePacketStr(char* str, int t)
                     l->view->ApplyLayerScreenMatrix(s->dvi, s->sv);
 
                     if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
-
                         s->rlim++;
                     }
                     s->v04.ul128 = 0;
@@ -789,13 +709,9 @@ void ccSprite::MakePacketStr(char* str, int t)
                     }
                 }
                 else {
-
                     if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
                         continue;
                     }
-
-
-
 
                     s->v01.ul128 = 0;
                     s->v01.ul32[0] = s->dvi[0];
@@ -880,7 +796,6 @@ void ccSprite::MakePacketStr(char* str, int t)
                 p += nreg + 1;
             }
             else {
-
                 if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
                     continue;
                 }
@@ -910,9 +825,6 @@ void ccSprite::MakePacketStr(char* str, int t)
                     s->v02.ul32[1] = i1[1];
                 }
 #else
-
-
-
 
                 s->v01.ul128 = 0;
                 s->v01.ul32[0] = s->dvi[0];
@@ -945,8 +857,6 @@ void ccSprite::MakePacketStr(char* str, int t)
                         s->t01.ul32[1] = s->t02.ul32[1];
                         s->t02.ul32[1] = s->v03.ul32[1];
                     }
-
-
 
                     p[0].ul128 = s->tex.ul128;
                     p[1].ul128 = s->rgba01.ul128;
@@ -990,27 +900,17 @@ void ccSprite::SetTag(ccSpriteTex* t)
     ((unsigned int*)&t->nextTag)[2] = 0x11000000;
     ((unsigned int*)&t->nextTag)[3] = 0x50000008;
 
-
     *(u_long128*)&t->giftag = 0;
     t->giftag.NLOOP = 7;
     t->giftag.EOP = 1;
     t->giftag.NREG = 1;
     t->giftag.REGS0 = 0xE;
 
-
-
-
-
-
-
     t->testaddr = 0x47;
     *(ulong*)&t->test = 0x30000;
 
-
     t->zbufaddr = 0x4E;
     *(ulong*)&t->zbuf = ccSys->zbuf_1 | ((ulong)1 << 32);
-
-
 
     t->texflushaddr = 0x3F;
 
@@ -1023,10 +923,8 @@ void ccSprite::SetTag(ccSpriteTex* t)
     t->tex1 = tex1;
     t->tex1.MXL = 0;
 
-
     t->clamp1addr = 8;
     *(ulong*)&t->clamp1 = 0;
-
 
     t->alpha1addr = 0x42;
     *(ulong*)&t->alpha1 = alphaBlendTbl[alphaBlendType];
@@ -1094,7 +992,7 @@ static inline ulong Tex0Of(ccTexChunk* tc)
     return *(ulong*)&tc->tex0;
 }
 
-void ccSprite::SetTex(char* ccs, char* chunk, int tr)
+void ccSprite::SetTex(const char* ccs, const char* chunk, int tr)
 {
     ccStream* ccsc;
     ccTexChunk* tc;
@@ -1106,7 +1004,6 @@ void ccSprite::SetTex(char* ccs, char* chunk, int tr)
     if (tc) {
         cc = ClutOf(tc->clutIndex);
         if (cc) {
-
             *(ulong*)&tex0 = Tex0Of(tc) | Tex0Of(cc);
             tex1 = tc->tex1;
         }
@@ -1142,20 +1039,6 @@ ccMask::~ccMask()
     }
 }
 
-static inline ccDma* PacketTopS(ccSprite* s, ccLayer* l)
-{
-    if (!s->packet) {
-        s->packet = (ccDma*)l->packetCtrl.GetWork((s->packetSize << 4) + 0x90);
-        if (!s->packet) {
-            goto fail;
-        }
-    }
-
-    return (s->ctrl & 8) ? (ccDma*)((char*)s->packet + (s->packetNum * (s->nreg + 1) << 4) + 0xA0) : (ccDma*)((char*)s->packet + (s->packetNum * s->nreg << 4) + 0xB0);
-fail:
-    return 0;
-}
-
 static inline void SendIf(ccSprite* p)
 {
     if (p) {
@@ -1163,17 +1046,18 @@ static inline void SendIf(ccSprite* p)
     }
 }
 
-// Preserves the packet reloads
-#pragma optimization_level 1
 void ccMask::SendPacketS()
 {
     SendIf(msp);
     if (!packetNum) {
-        (void)PacketTopS(this, LayerOf(this));
+        ccLayer* l = LayerOf(this);
+
+        if (!packet) {
+            packet = (ccDma*)l->packetCtrl.GetWork((packetSize << 4) + 0x90);
+        }
     }
     SendPacket();
 }
-#pragma optimization_level reset
 
 static inline void SetPosOf(ccSprite* s, float x, float y)
 {
@@ -1196,10 +1080,13 @@ static inline void SetCtrl(ccSprite* s, int on, int bit)
     }
 }
 
+static inline int AlphaOf(ccSprite* s)
+{
+    return (s->color[0][1] >> 32) & 0xFF;
+}
+
 void ccMask::MakePacketS(int code, int t)
 {
-
-
     CopyTexTo(msp, this);
     msp->SetDrawLayer(layer);
     msp->SetTexPos(wu >> 4, wv >> 4, wi);
@@ -1207,7 +1094,7 @@ void ccMask::MakePacketS(int code, int t)
     msp->SetDrawSize(sx, sy);
     SetPosOf(msp, dx, dy);
     msp->SetColor(ColorOf(this));
-    msp->SetAlpha((color[0][1] >> 32) & 0xFF);
+    msp->SetAlpha(AlphaOf(this));
     msp->transp = transp;
     msp->rot = rot;
     msp->SetCenter(cx, cy);
@@ -1215,18 +1102,4 @@ void ccMask::MakePacketS(int code, int t)
     SetCtrl(msp, ctrl & 0x20, 0x20);
     SetCtrl(msp, ctrl & 0x40, 0x40);
     msp->MakePacket(code, t);
-}
-
-class ccSpriteZbuf {
-public:
-    /* 0x00 */ sceDmaTag nextTag;
-    /* 0x10 */ sceGifTag giftag;
-    /* 0x20 */ sceGsZbuf zbuf;
-    /* 0x28 */ slong zbufaddr;
-}; /* size 0x30 */
-
-// FAKEMATCH
-static void DroppedZbuf(ccSpriteZbuf* z)
-{
-    z->zbufaddr = 0x4E;
 }

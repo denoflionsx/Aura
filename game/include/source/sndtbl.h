@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef SNDTBL_H
 #define SNDTBL_H
 
@@ -6,13 +5,13 @@
 
 extern SETBL seData[];
 extern SQTBL* sqVolTblField[];
-extern SQTBL sqVolTblTown[4][3];
-extern SQTBL sqVolTblDungeon[6][3];
-extern SQTBL sqVolTblTitle[1][3];
-extern SQTBL sqVolTblDesktop[1][3];
-extern SQTBL sqVolTblToppage[1][3];
-extern SQTBL sqVolTblEvent[46][3];
-extern SQTBL sqVolTblStream[1][3];
-extern ccSndStrTbl strSndTbl[];
+extern SQTBL sqVolTblTown[][3];
+extern SQTBL sqVolTblDungeon[][3];
+extern SQTBL sqVolTblTitle[][3];
+extern SQTBL sqVolTblDesktop[][3];
+extern SQTBL sqVolTblToppage[][3];
+extern SQTBL sqVolTblEvent[][3];
+SQTBL* ccGetStreamVolumes(int code);
+ccSndStrTbl ccGetStreamSound(int code);
 
 #endif

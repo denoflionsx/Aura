@@ -21,9 +21,6 @@ public:
     float alphaCntF;
 #endif
 }; /* size 0x2c */
-#ifndef PC_PORT
-typedef char check_size_ccUprollStrLine[sizeof(ccUprollStrLine) == 0x2c ? 1 : -1];
-#endif
 
 class ccUprollStr {
 public:
@@ -45,9 +42,6 @@ public:
         this->y = y;
     }
 }; /* size 0x2cc */
-#ifndef PC_PORT
-typedef char check_size_ccUprollStr[sizeof(ccUprollStr) == 0x2cc ? 1 : -1];
-#endif
 
 // Circular doubly linked list node
 class ccList2 {
@@ -75,9 +69,6 @@ public:
         r->next = this;
     }
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccList2[sizeof(ccList2) == 0x8 ? 1 : -1];
-#endif
 
 // Rolling strings over one character
 class ccDamUprStr {
@@ -95,9 +86,6 @@ public:
     static void DrawAll();
     static ccDamUprStr* AddStr(const char* str, int col, int ftype, ccChar* ch, float sx, float sy);
 }; /* size 0x2d8 */
-#ifndef PC_PORT
-typedef char check_size_ccDamUprStr[sizeof(ccDamUprStr) == 0x2d8 ? 1 : -1];
-#endif
 
 int ccConditionIconNum(ccChar* cmnd);
 

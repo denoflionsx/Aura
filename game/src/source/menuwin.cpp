@@ -1,17 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 1328 after 390
-#pragma name_counter 900390 after 394
-#pragma name_counter 1332 after 406
-#pragma name_counter 900402 after 421
-#pragma name_counter 1347 after 423
-#pragma name_counter 900404 after 456
-#pragma name_counter 1380 after 462
-#pragma name_counter 1408 after 476
-#pragma name_counter 1664 after 705
-#pragma name_counter 1794 after 822
-#pragma name_counter 2094 after 1009
-#pragma name_counter 2275 after 1172
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
 #include "source/menuwin.h"
@@ -21,6 +7,7 @@
 #include "source/sndlib.h"
 
 #include "source/mother.h"
+#include <iterator>
 
 ccSprite* menuWin;
 
@@ -62,9 +49,7 @@ int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax)
 
 ccMenuWindow::ccMenuWindow()
 {
-
     CopyTex(menuWin);
-
 
     InitCursol(0);
 }
@@ -82,7 +67,7 @@ void ccMenuWindow::InitCursol(int f)
 
     cursolIndex = 0;
 
-    for (i = 0; i < 12; i++) {
+    for (i = 0; i < std::ssize(cursolAlpha); i++) {
         cursolAlpha[i] = 0;
     }
 
@@ -93,8 +78,6 @@ void ccMenuWindow::InitCursol(int f)
 // Width w in cells; df bits: 0 wings, 1 fade bars, 2 arrow
 void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int df)
 {
-    int i;
-
 #ifdef PC_PORT
     if ((df & 1) && a > 0) {
         pc_cursor_win = this;
@@ -109,7 +92,7 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
 
     if (cursolSelNum == -2) {
         int i;
-        for (i = 0; i < 6; i++) {
+        for (i = 0; i < std::ssize(wingX); i++) {
             wingX[i] = x - 16.0f;
             wingY[i] = y - 18.0f;
         }
@@ -121,7 +104,7 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
         cursolSelNum = sn;
 
         sa = 0xFF;
-        for (i = 0; i < 12; i++) {
+        for (i = 0; i < std::ssize(cursolAlpha); i++) {
             if (sa > cursolAlpha[i]) {
                 sa = cursolAlpha[i];
                 cursolIndex = i;
@@ -132,8 +115,6 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
         cursolX[cursolIndex] = 6.0f + x;
         cursolY[cursolIndex] = y - 2.0f;
     }
-
-
 
     SetTexPos(96, 96, 3);
     SetTexelSize(16, 20);
@@ -150,23 +131,19 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
                 }
                 else {
                     int ca = (32 - cursolAlpha[i]) / 16;
-
                     ca /= 3 - ccSys->GetFrameRate();
                     if (ca >= 0) {
                         ca = -1;
                     }
-
                     cursolAlpha[i] += ca;
                 }
             }
             else {
                 int ca = cursolAlpha[i] / 8;
-
                 ca /= 3 - ccSys->GetFrameRate();
                 if (ca < 4) {
                     ca = 4;
                 }
-
                 cursolAlpha[i] -= ca;
                 if (cursolAlpha[i] < 8) {
                     cursolAlpha[i] = 0;
@@ -306,7 +283,7 @@ void ccMenuWindow::SetType(int t)
 
 // Tile codes end in -1; skip (0) and stretch codes take a count
 // Row 0: str is a label; row 5: str is a width
-void ccMenuWindow::DispLine(int cn, int len, char* str)
+void ccMenuWindow::DispLine(int cn, int len, const char* str)
 {
     char code;
     int w;
@@ -317,7 +294,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
 
     switch (cn) {
     case 0:
-
 
         SetType(0);
 
@@ -344,12 +320,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
             }
         }
 
-
-
-
-
-
-
         MakePacket(38, 1);
         MakePacket(27, 1);
 
@@ -357,9 +327,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
         SetType(1);
         break;
     case 5:
-
-
-
 
         SetTexelSize(14, 16);
         SetTexPos(176, 84, 4);
@@ -390,8 +357,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
         break;
     case 6:
         for (;;) {
-
-
             code = *str++;
             if (code == -1) {
                 break;
@@ -438,8 +403,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
         break;
     case 1:
         for (;;) {
-
-
             code = *str++;
             if (code == -1) {
                 break;
@@ -463,7 +426,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
         break;
     case 2:
         for (;;) {
-
             code = *str++;
             if (code == -1) {
                 break;
@@ -487,10 +449,8 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
         break;
     case 3:
 
-
         len = sv + (len - 1) * 20;
         for (;;) {
-
             code = *str++;
             if (code == -1) {
                 break;
@@ -514,7 +474,6 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
         break;
     case 4:
         for (;;) {
-
             code = *str++;
             if (code == -1) {
                 break;
@@ -539,48 +498,31 @@ void ccMenuWindow::DispLine(int cn, int len, char* str)
     }
 }
 
-// FAKEMATCH. The original interface for terminating a tab row is unknown.
-static void EndTabRow(char (&tiles)[32], int end)
-{
-    tiles[end] = -1;
-}
-
-// FAKEMATCH. The original interfaces for the five-byte frame rows are unknown.
-static void DrawFrameEdge(ccMenuWindow* window, int edge, char (&tiles)[5])
-{
-    window->DispLine(edge, 0, tiles);
-}
-
 static void DrawFrameSides(ccMenuWindow* window, int rows, char (&tiles)[5])
 {
     window->DispLine(3, rows, tiles);
 }
 
-void ccMenuWindow::DispSquare(int w, int h, char* str)
+void ccMenuWindow::DispSquare(int w, int h, const char* str)
 {
     float x = dx;
     float y = dy;
 
     SetType(1);
     {
-
-
-        char uc[] = { 2, 6, w, 3, -1 };
-        DrawFrameEdge(this, 1, uc);
+        char uc[] = { 2, 6, static_cast<char>(w), 3, -1 };
+        DispLine(1, 0, uc);
     }
 
-
     if (h > 0) {
-        char mc[] = { 8, 1, w, 9, -1 };
+        char mc[] = { 8, 1, static_cast<char>(w), 9, -1 };
         DrawFrameSides(this, h, mc);
     }
 
-
     {
-        char bc[] = { 4, 7, w, 5, -1 };
-        DrawFrameEdge(this, 2, bc);
+        char bc[] = { 4, 7, static_cast<char>(w), 5, -1 };
+        DispLine(2, 0, bc);
     }
-
 
     if (str) {
         SetPos(x, y);
@@ -595,37 +537,25 @@ void ccMenuWindow::DispSquareName(spointer w, int h)
 
     SetType(1);
 
-
     dy += 20.0f;
     if (h > 0) {
-        char mc[] = { 8, 1, w, 9, -1 };
+        char mc[] = { 8, 1, static_cast<char>(w), 9, -1 };
         DrawFrameSides(this, h + 1, mc);
     }
 
-
     {
-        char bc[] = { 4, 7, w, 5, -1 };
-        DrawFrameEdge(this, 2, bc);
+        char bc[] = { 4, 7, static_cast<char>(w), 5, -1 };
+        DispLine(2, 0, bc);
     }
-
 
     dx = x;
     dy = y;
     DispLine(5, 0, (char*)w);
 }
 
-// FAKEMATCH. The original interface for the 32-byte tab rows is unknown.
-static void DrawTabRow(ccMenuWindow* window, char (&tiles)[32])
-{
-    window->DispLine(6, 0, tiles);
-}
-
 // Tab n of m is selected, sn cells wide
 void ccMenuWindow::DispSquareTag(int w, int h, int n, int m, int sn)
 {
-    float x = dx; // Unused
-    float y = dy; // Unused
-
     SetType(1);
     char uc1[32];
     char uc2[32];
@@ -721,34 +651,34 @@ void ccMenuWindow::DispSquareTag(int w, int h, int n, int m, int sn)
         }
     }
 
-    EndTabRow(uc1, id1);
+    uc1[id1] = -1;
     uc2[id2] = 6;
     id2++;
     uc2[id2] = w + 1 - id3;
     id2++;
     uc2[id2] = 3;
     id2++;
-    EndTabRow(uc2, id2);
+    uc2[id2] = -1;
 
     dy -= 20.0f;
 
-    DrawTabRow(this, uc1);
+    DispLine(6, 0, uc1);
 
-    DrawTabRow(this, uc2);
+    DispLine(6, 0, uc2);
 
     // The frame uses 16-pixel tiles below the 20-pixel tab tops.
     SetDrawSize(14.0f, 16.0f);
 
     // The lower edge is drawn even when there are no interior rows.
     if (h > 0) {
-        char mc[] = { 8, 1, w, 9, -1 };
+        char mc[] = { 8, 1, static_cast<char>(w), 9, -1 };
         DrawFrameSides(this, h, mc);
     }
 
     {
         // Stretch tile 7 between the two lower corners.
-        char bc[] = { 4, 7, w, 5, -1 };
-        DrawFrameEdge(this, 2, bc);
+        char bc[] = { 4, 7, static_cast<char>(w), 5, -1 };
+        DispLine(2, 0, bc);
     }
 }
 
@@ -769,24 +699,24 @@ void ccMenuWindow::DispSquareW2(int w0, int w1, int h, char* str)
 
     // The two skip commands leave the existing frame on either side of the divider.
     {
-        char uc[] = { 0, w0 + 1, DividerTop, 0, w1 + 1, -1 };
+        char uc[] = { 0, static_cast<char>(w0 + 1), DividerTop, 0, static_cast<char>(w1 + 1), -1 };
         DispLine(1, 0, uc);
     }
 
     // DispLine stretches the middle tile across all interior rows.
     if (h > 0) {
-        char mc[] = { 0, w0 + 1, DividerMiddle, 0, w1 + 1, -1 };
+        char mc[] = { 0, static_cast<char>(w0 + 1), DividerMiddle, 0, static_cast<char>(w1 + 1), -1 };
         DispLine(3, h, mc);
     }
 
     {
         // DispLine has advanced dy to the bottom edge.
-        char bc[] = { 0, w0 + 1, DividerBottom, 0, w1 + 1, -1 };
+        char bc[] = { 0, static_cast<char>(w0 + 1), DividerBottom, 0, static_cast<char>(w1 + 1), -1 };
         DispLine(2, 0, bc);
     }
 }
 
-void ccMenuWindow::DispSquareSB(int w, int h, int n0, int n1, int, char* str)
+void ccMenuWindow::DispSquareSB(int w, int h, int n0, int n1, int, const char* str)
 {
     float x = dx;
     float y = dy;
@@ -806,7 +736,6 @@ void ccMenuWindow::DispScrollBar(int w, int h, int n, int m)
     float len;
     SetTexelSize(8, 16);
     SetTexPos(210, 0, 3);
-
 
     len = (h - 1) * 20;
     if (len < 0.0f) {
@@ -859,8 +788,6 @@ void ccMenuWindow::DispSlideBar(int w, int now, int m)
 
     SetType(1);
 
-
-
     SetScale(su, sv);
     MakePacket(11, 1);
 
@@ -870,11 +797,9 @@ void ccMenuWindow::DispSlideBar(int w, int now, int m)
     SetScale(su, sv);
     MakePacket(13, 1);
 
-
-
-    SetPos((x = 6.0f + x) - 5.0f + now * (su * w + 18) / m, 6.0f + y);
+    x = 6.0f + x;
+    SetPos(x - 5.0f + now * (su * w + 18) / m, 6.0f + y);
     MakePacket(29, 1);
-
 
     SetColor(22);
     SetTexPos(84, 128, 1);
@@ -889,9 +814,11 @@ void ccMenuWindow::DispSlideBar(int w, int now, int m)
 
 void ccMenuWindow::DispLineH(int h)
 {
-    float x = dx;
-    float y = dy;
+    float y;
     float len;
+    float x;
+    x = dx;
+    y = dy;
     SetType(1);
 
     len = 14.0f * h;
@@ -910,9 +837,11 @@ void ccMenuWindow::DispLineH(int h)
 
 void ccMenuWindow::DispLineV(int v)
 {
-    float x = dx;
-    float y = dy;
+    float x;
     float len;
+    float y;
+    x = dx;
+    y = dy;
     SetType(1);
 
     len = v * 20;
@@ -959,7 +888,6 @@ void ccMenuWindow::DispButton(int bn)
 
     x = dx;
     y = dy;
-
 
     switch (bn) {
     case 4:
@@ -1094,80 +1022,6 @@ void ccMenuWindow::DispTarget(int sn, int df)
 {
     float mx;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     if (!df) {
         SetTexPos(0, 96, 6);
         SetTexelSize(16, 24);
@@ -1180,9 +1034,6 @@ void ccMenuWindow::DispTarget(int sn, int df)
             float ssx;
             SetDrawSize(16.0f, 24.0f);
             MakePacket(3, 1);
-
-
-
 
             ssx = 8.0f * (sn - 1) - 10.0f;
 
@@ -1258,7 +1109,6 @@ void ccMenuWindow::DispPageCursol(int f)
             else {
                 pageCursolAlphaCnt = 8;
             }
-
             pageCursolAlpha = 0;
         }
         else if (pageCursolAlpha >= 128) {
@@ -1268,7 +1118,6 @@ void ccMenuWindow::DispPageCursol(int f)
             else {
                 pageCursolAlphaCnt = -4;
             }
-
             pageCursolAlpha = 128;
         }
     }
@@ -1461,27 +1310,6 @@ void ccNoiz::Draw()
 {
     int fixed = PC_IsFixedTick();
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     ccLayer* saveLayer = ccLayer::active;
     ccLayer::active = noizLayer;
     // Noise counts are ticks; the frames between redraw what the last tick drew.
@@ -1509,8 +1337,6 @@ void ccNoiz::Draw()
             }
         }
 
-
-
         bsample->MakePacket(noizLayer);
     }
     else if (cntBsRem) {
@@ -1537,15 +1363,45 @@ void ccNoiz::Draw()
     ccLayer::active = saveLayer;
 }
 
+// Portrait stream and texture per character ID (Vol. 4 set). The last row is the player
+// character before a colour is chosen.
+static const char* const menuFaceTbl[][2] = {
+    { "xwin_f00", "TEX_xwin_f00" }, { "xwin_f00", "TEX_xwin_f01" }, { "xwin_f00", "TEX_xwin_f02" }, { "xwin_f00", "TEX_xwin_f03" }, { "xwin_f00", "TEX_xwin_f04" },
+    { "xwin_f00", "TEX_xwin_f05" }, { "xwin_f00", "TEX_xwin_f06" }, { "xwin_f00", "TEX_xwin_f07" }, { "xwin_f00", "TEX_xwin_f08" }, { "xwin_f00", "TEX_xwin_f09" },
+    { "xwin_f00", "TEX_xwin_f10" }, { "xwin_f00", "TEX_xwin_f11" }, { "xwin_f00", "TEX_xwin_f12" }, { "xwin_f00", "TEX_xwin_f13" }, { "xwin_f00", "TEX_xwin_f14" },
+    { "xwin_f00", "TEX_xwin_f15" }, { "xwin_f00", "TEX_xwin_f16" }, { "xwin_f00", "TEX_xwin_f17" }, { "xwin_f00", "TEX_xwin_f19" }, { "xwin_f00", "TEX_xwin_f20" },
+    { "xwin_f00", "TEX_xwin_f21" }, { "xwin_f00", "TEX_xwin_f18" },
+};
+
+const char* const* ccMenuFace(int id)
+{
+    const int last = std::ssize(menuFaceTbl) - 1;
+    if (id == 0 && !saveData->plcol) {
+        id = last;
+    }
+    if (id < 0 || id > last) {
+        id = 0;
+    }
+    return menuFaceTbl[id];
+}
+
+#ifdef PC_PORT
+// The row of menuFaceTbl a ccMenuFace entry is (its panel texture TEX_xwin_f<row>), or -1
+int PC_MenuFaceTblRow(const char* const* entry)
+{
+    return entry ? (int)((entry - menuFaceTbl[0]) / 2) : -1;
+}
+#endif
+
 ccFacePanel::ccFacePanel(ccLayer* layer)
 {
     face = new ccSprite;
     face->SetPrim(2, 0);
     face->layer = layer;
 
-
-
-    face->SetTex("xwin_f00", "TEX_xwin_f18", 1);
+    // The player character's portrait (it follows the chosen colour)
+    const char* const* tex = ccMenuFace(saveData->GetSpcParam(0)->base.id);
+    face->SetTex(tex[0], tex[1], 1);
 
     face->SetTexPos(0, 0, 1);
 
@@ -1556,39 +1412,22 @@ ccFacePanel::ccFacePanel(ccLayer* layer)
 
 ccFacePanel::~ccFacePanel()
 {
-
     delete win;
     delete face;
 }
 
 void ccFacePanel::Draw(float x, float y, int a)
 {
-    char* name;
     int n0;
     float hsx;
     int hp, mhp, sp, msp;
-    n0 = ccKanjiStrlen(saveData->spcParam[0].base.name);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    n0 = ccKanjiStrlen(saveData->GetSpcParam(0)->base.name);
 
     win->SetColor(7);
     win->SetAlpha(a);
 
     win->SetPos(x, y);
     win->DispTarget(8, 1);
-
 
     hsx = 74.0f + x;
     win->SetTexPos(68, 128, 2);
@@ -1615,7 +1454,6 @@ void ccFacePanel::Draw(float x, float y, int a)
     win->SetPos(60.0f + (8.0f + (10.0f + hsx)), 6.0f + (52.0f + y));
     win->MakePacket(1, 1);
 
-
     win->SetTexPos(0, 128, 1);
     win->SetDrawSize(84.0f, 16.0f);
     win->SetTexelSize(84, 16);
@@ -1624,12 +1462,10 @@ void ccFacePanel::Draw(float x, float y, int a)
     win->SetPos(6.0f + hsx, 52.0f + y);
     win->MakePacket(1, 1);
 
-
     win->SetTexPos(84, 128, 1);
     win->SetTexelSize(8, 8);
 
-
-    hp = mhp = saveData->spcParam[0].maxHP;
+    hp = mhp = saveData->GetSpcParam(0)->maxHP;
     n0 = hp * 56 / mhp;
     win->SetDrawSize(n0, 8.0f);
     win->SetPos(84.0f + (6.0f + hsx) - 56.0f - 2.0f, 4.0f + (24.0f + y));
@@ -1643,8 +1479,7 @@ void ccFacePanel::Draw(float x, float y, int a)
         win->MakePacket(0, 1);
     }
 
-
-    sp = msp = saveData->spcParam[0].maxSP;
+    sp = msp = saveData->GetSpcParam(0)->maxSP;
     n0 = sp * 56 / msp;
     win->SetDrawSize(n0, 8.0f);
     win->SetPos(84.0f + (6.0f + hsx) - 56.0f - 2.0f, 4.0f + (52.0f + y));
@@ -1663,39 +1498,16 @@ void ccFacePanel::Draw(float x, float y, int a)
     font->SetColor(22);
     font->SetAlpha(a);
 
-
-
-
-
-
-
-
-
     font->ccSprite::SetPos(16.0f + (6.0f + hsx) - 10.0f, 38.0f + y);
 
-
-
-    name = "---/---";
-    font->MakePacketStr(name, 0);
+    font->MakePacketStr("---/---", 0);
 
     font->SetColor(22);
     font->SetAlpha(a);
 
-
-
-
-
-
-
-
-
     font->ccSprite::SetPos(16.0f + (6.0f + hsx) - 10.0f, 66.0f + y);
 
-
-
-    name = "---/---";
-    font->MakePacketStr(name, 0);
-
+    font->MakePacketStr("---/---", 0);
 
     face->SetColor(7);
     face->SetAlpha(a);
@@ -1704,16 +1516,6 @@ void ccFacePanel::Draw(float x, float y, int a)
     face->SetDrawSize(96.0f, 96.0f);
     face->MakePacket(0, 1);
 
-
-
     win->SendPacket();
     face->SendPacket();
-}
-
-// FAKEMATCH: locals of dropped code; retail keeps their array types
-static void DroppedArrays()
-{
-    char a0[3];
-
-    SyncDCache(a0, a0);
 }

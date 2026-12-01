@@ -1,11 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 953 after 213
-#pragma name_counter 1142 after 376
-#pragma name_counter 1333 after 550
-#pragma name_counter 900213 after 596
-#pragma name_counter 1379 after 597
-#pragma name_counter 1414 after 631
 #include "source/snow.h"
 
 #include "source/calc.h"
@@ -21,6 +13,16 @@
 #include "system/system.h"
 
 #include "math.h"
+#include <iterator>
+
+namespace {
+
+struct LeafDrawScratch {
+    sceVu0FMATRIX local_world;
+    ccDrawModelParam param;
+};
+
+} // namespace
 
 static inline void SetTransp(ccEff* e, float t)
 {
@@ -37,8 +39,8 @@ static void calcPos(float* pos, float* direc, float range, float speed)
 
     pos[0] = fieldrand(2600);
     pos[1] = fieldrand(2600);
-    pos[0] = cp[0] + (pos[0] - 1300.0f);
-    pos[1] = cp[1] + (pos[1] - 1300.0f);
+    pos[0] = cp[0] + (float)(pos[0] - 1300.0f);
+    pos[1] = cp[1] + (float)(pos[1] - 1300.0f);
     h = worldman->GetHeight(pos[0], pos[1]);
     if (h < 0.0f) {
         h = 0.0f;
@@ -69,8 +71,8 @@ static void calcPos2(float* pos, float* direc, float range, float speed)
 
     pos[0] = fieldrand(2600);
     pos[1] = fieldrand(2600);
-    pos[0] = cp[0] + (pos[0] - 1300.0f);
-    pos[1] = cp[1] + (pos[1] - 1300.0f);
+    pos[0] = cp[0] + (float)(pos[0] - 1300.0f);
+    pos[1] = cp[1] + (float)(pos[1] - 1300.0f);
     pos[2] = worldman->GetHeight(pos[0], pos[1]);
 
     pos[3] = 1.0f;
@@ -127,20 +129,20 @@ LENSFLARE::LENSFLARE(ccStream* ccs)
     eff[4] = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF("EFF_sflenz_6", 0), 1);
     eff[5] = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF("EFF_sflenz_1", 0), 1);
 
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < std::ssize(eff); i++) {
         eff[i]->SetRenderState(CCRS_ZENABLE, 0);
-        eff[i]->prim = eff[i]->prim & ~0x20U;
+        eff[i]->prim = eff[i]->GetPrim() & ~(ulong)0x20;
     }
 }
 LENSFLARE::~LENSFLARE()
 {
     int i;
 
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < std::ssize(eff); i++) {
         delete eff[i];
     }
 }
-void LENSFLARE::Draw(ccStream* flare, char* target, int flag)
+void LENSFLARE::Draw(ccStream* flare, const char* target, int flag)
 {
     int i;
     sceVu0FVECTOR cpos, crot;
@@ -152,7 +154,6 @@ void LENSFLARE::Draw(ccStream* flare, char* target, int flag)
     float dist[6] = {
         0.2f, 0.3f, 0.5f, 0.55f, 0.75f, 0.8f,
     };
-
 
     if (eventMng->puppetShow == 1) {
         return;
@@ -166,7 +167,7 @@ void LENSFLARE::Draw(ccStream* flare, char* target, int flag)
             return;
         }
 
-        for (i = 0; i < 6; i++) {
+        for (i = 0; i < std::ssize(dist); i++) {
             sceVu0CopyVector(lpos, dmy->pos);
 
             if (flag) {
@@ -179,9 +180,6 @@ void LENSFLARE::Draw(ccStream* flare, char* target, int flag)
             else {
                 cameraGetRot(crot, 1);
             }
-
-
-
 
             cameraGetView(viewPos, camID);
             viewPos[0] = 0.0f;
@@ -220,8 +218,6 @@ SNOW::SNOW(ccStream* ccs, int tp)
     float r;
     type = tp;
 
-
-
     switch (type) {
     case 0:
         range = 50.0f;
@@ -234,7 +230,6 @@ SNOW::SNOW(ccStream* ccs, int tp)
         range = 200.0f;
         speed = 4.0f;
 
-
         break;
     case 2:
     case 3:
@@ -244,11 +239,6 @@ SNOW::SNOW(ccStream* ccs, int tp)
         life = fieldrand(50) + 10;
         break;
     }
-
-
-
-
-
 
     if (type == 0 || type == 1) {
         r = fieldrand(100);
@@ -293,7 +283,6 @@ SNOW::SNOW(ccStream* ccs, int tp)
         if (type == 1) {
             rd = fieldrand(40);
 
-
             direc[2] = -(rd + 10);
         }
     }
@@ -309,14 +298,12 @@ SNOW::SNOW(ccStream* ccs, int tp)
         calcPos2(pos, direc, range, speed);
     }
 
-    eff->prim = eff->prim & ~0x20U;
+    eff->prim = eff->GetPrim() & ~(ulong)0x20;
 }
 
 SNOW::SNOW(ccStream* ccs, float* base)
 {
-
     type = 3;
-
 
     range = 15.0f;
     speed = 1.0f;
@@ -329,7 +316,7 @@ SNOW::SNOW(ccStream* ccs, float* base)
     eff->scaleY = 0.5f;
     calcPos3(basePos, pos, direc, range, speed);
 
-    eff->prim = eff->prim & ~0x20U;
+    eff->prim = eff->GetPrim() & ~(ulong)0x20;
 }
 
 SNOW::~SNOW()
@@ -391,7 +378,6 @@ void SNOW::Move()
             if (type == 1) {
                 rd = fieldrand(40);
 
-
                 direc[2] = -(rd + 10);
             }
         }
@@ -433,11 +419,8 @@ void SNOW::Move()
 
 void SNOW::Draw()
 {
-
     if (type == 2 || type == 3) {
         if (life <= 31) {
-
-
             eff->transparency = life / 100.0f;
         }
         else {
@@ -457,15 +440,11 @@ CLOUD::~CLOUD()
     delete eff;
 }
 
-// Quantize to a 16-bit angle; the pointer keeps it in memory
+// Quantize to a 16-bit angle
 static inline float CloudRad(float deg)
 {
-    signed short t;
-    signed short* p;
-
-    p = &t;
-    *p = 182.04445f * deg;
-    return 9.58738e-05f * *p;
+    signed short t = static_cast<signed short>(182.04445f * deg);
+    return 9.58738e-05f * t;
 }
 
 void CLOUD::SetPos()
@@ -477,7 +456,6 @@ void CLOUD::SetPos()
     eff->scaleY = 2.0f;
 
     switch (type) {
-
     case 0:
         sceVu0CopyVector(ppos, plw.pw->pos);
 
@@ -511,7 +489,6 @@ void CLOUD::SetPos()
         pos[1] = p - 12500;
 
         p = fieldrand(300);
-
 
         pos[2] = -800 - p;
 
@@ -604,7 +581,7 @@ void CLOUD::Init(ccStream* ccs, int t)
     }
 
     eff->SetRenderState(CCRS_ZENABLE, 0);
-    eff->prim = eff->prim & ~0x20U;
+    eff->prim = eff->GetPrim() & ~(ulong)0x20;
 
     SetPos();
 }
@@ -633,14 +610,12 @@ void CLOUD::Move()
     }
     eff->rotate = CloudRad(rot);
 
-
     switch (type) {
     case 0:
         pos[0] += speed * dt;
         ccTransPosW2P(lp, pos);
-        l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
-        if (l > 5000.0f) {
+        if (sqrtf(lp[0] * lp[0] + lp[1] * lp[1]) > 5000.0f) {
             SetPos();
         }
         break;
@@ -664,9 +639,8 @@ void CLOUD::Move()
     case 3:
         pos[0] += speed * dt;
         ccTransPosW2P(lp, pos);
-        l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
-        if (l > 3000.0f) {
+        if (sqrtf(lp[0] * lp[0] + lp[1] * lp[1]) > 3000.0f) {
             SetPos();
         }
         break;
@@ -679,7 +653,6 @@ void CLOUD::Draw()
     float l;
 
     if (ccCheckCameraDeg(pos, 0x3000) == 1) {
-
         ccTransPosW2P(lp, pos);
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
@@ -693,8 +666,6 @@ static void calcLeafPos(float* pos, float* direc, float range, float speed)
 {
     float r;
 
-
-    sceVu0FVECTOR cp = { 0.0f, 0.0f, 0.0f, 1.0f };
     pos[0] = fieldrand(100);
     pos[1] = fieldrand(100);
     pos[0] -= 50.0f;
@@ -716,9 +687,6 @@ static void calcLeafPos(float* pos, float* direc, float range, float speed)
 
 LEAF::LEAF(ccStream* ccs, float* p)
 {
-
-
-
     sceVu0CopyVector(base, p);
 
     range = 15.0f;
@@ -760,13 +728,9 @@ static inline void SetStaticDrawParam(ccDrawModelParam* p, float (*lw)[4], int p
 
 void LEAF::Draw()
 {
-    struct S {
-        sceVu0FMATRIX local_world;
-        ccDrawModelParam param;
-    };
     sceVu0FVECTOR p;
-    S* s;
-    s = (S*)ccSpadAlloc(sizeof(S));
+    LeafDrawScratch* s;
+    s = (LeafDrawScratch*)ccSpadAlloc(sizeof(LeafDrawScratch));
 
     sceVu0AddVector(p, base, pos);
 

@@ -45,8 +45,6 @@ ccParticleForceFieldParam InisFieldForceField[] = {
     { 1, 0, 11, 65458, 0.0f, { 1.0f, 1.0f, 1.0f, 1.0f } },
     { 1, 0, 6, 0, 0.0f, { 3.0f, 3.0f, 1.0f, 1.0f } },
 };
-// Unused; retail's link dropped them
-ccParticleGeneratorParam InisGenerator;
 ccParticleForceFieldParam InisForceField[2];
 
 ccParticleGeneratorParam TornadoGenerator = { 0, 1, 1, 1, 1, 0, 1, 40, 250.0f, 60, 111, 16384, 0, 5.0f, 50.0f, 0.5f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } };
@@ -207,8 +205,6 @@ ccParticleForceFieldParam g_energyOutForceField[] = {
     { 1, 0, 6, 0, 0.0f, { 10.0f, 0.1f, 50.0f, 1.0f } },
     { 0, 0, 1, 0, 0.0f, { 0.0f, 0.0f, 0.5f, 1.0f } },
 };
-// Unused; retail's link dropped them
-ccParticleGeneratorParam g_auraGenerator[3];
 ccParticleForceFieldParam g_auraFF[2];
 
 ccParticleGeneratorParam GomoraGenerator[7] = {
@@ -264,7 +260,7 @@ ccParticleForceFieldParam CoreGeneratorForceField[] = {
     { 0, 0, 6, 0, 0.0f, { 1.0f, 1.2f, 10.0f, 1.0f } },
 };
 
-ccParticleGeneratorParam KyviaGenerator[28] = {
+ccParticleGeneratorParam KyviaGenerator[30] = {
     { 0, 2, 2, 1, 1, 0, 6, 60, 200.0f, 15, 125, 0, 0, 9.0f, 25.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 0, 2, 1, 0, 0, 6, 100, 50.0f, 20, 109, 0, 0, 3.0f, 60.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 1, 1, 1, 0, 1, 6, 30, 40.0f, 60, 101, 0, 0, 5.0f, 30.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
@@ -276,14 +272,14 @@ ccParticleGeneratorParam KyviaGenerator[28] = {
     { 2, 2, 2, 1, 0, 0, 0, 40, 10.0f, 40, 228, 0, 0, 0.0f, 1.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 0, 1, 1, 0, 0, 0, -1, 1.0f, 40, 172, 0, 0, 0.0f, 1.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 0, 5, 1, 0, 0, 2, -1, 20.0f, 20, 194, 0, 0, 0.0f, 8.0f, 0.1f, 0.0f, 0.0f, -32768, 0, 256, 256, { -1, -1, -1, -1 } },
-    { 0, 4, 4, 1, 0, 1, 0, -1, 100.0f, 30, 110, 0, 0, 2.0f, 45.0f, 0.0f, 0.0f, 1.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
+    { 0, 4, 4, 1, 0, 1, 0, -1, 100.0f, 30, 110, 0, 0, 2.0f, 45.0f, 0.0f, 0.0f, 1.0f, 0, 0, 256, 144, { -1, -1, -1, -1 } },
     { 0, 2, 2, 1, 0, 1, 0, 400, 900.0f, 60, 104, 0, 0, 10.0f, 40.0f, 0.1f, 0.0f, 0.5f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 2, 1, 1, 0, 1, 0, 400, 400.0f, 60, 119, 0, 0, 30.0f, 50.0f, 0.0f, 0.0f, 0.2f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 2, 1, 1, 0, 1, 0, 360, 400.0f, 60, 123, 0, 0, 30.0f, 30.0f, 0.0f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 0, 5, 1, 0, 1, 1, 240, 2.0f, 30, 193, 0, 0, 0.0f, 10.0f, 0.0f, 0.0f, 0.0f, 32767, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 2, 2, 1, 0, 1, 0, 240, 700.0f, 60, 112, 0, 0, 2.0f, 30.0f, 0.1f, 0.0f, 0.5f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 1, 2, 1, 0, 1, 3, 240, 700.0f, 60, 112, 0, 0, 4.0f, 40.0f, 0.0f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
-    { 0, 4, 4, 1, 0, 1, 1, -1, 200.0f, 20, 31, 0, 0, 2.0f, 15.0f, 0.0f, 0.0f, 1.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
+    { 0, 4, 4, 1, 0, 1, 1, -1, 200.0f, 20, 31, 0, 0, 2.0f, 20.0f, 0.0f, 0.0f, 1.0f, 0, 0, 256, 144, { -1, -1, -1, -1 } },
     { 0, 0, 1, 1, 0, 1, 1, 10, 10.0f, 40, 228, 0, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 2, 1, 1, 0, 1, 0, 120, 450.0f, 10, 158, 0, 0, 0.0f, 20.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
     { 0, 2, 0, 1, 0, 1, 1, 100, 450.0f, 30, 107, 0, 0, 10.0f, 30.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
@@ -293,6 +289,8 @@ ccParticleGeneratorParam KyviaGenerator[28] = {
     { 0, 1, 0, 1, 0, 1, 0, -1, 100.0f, 60, 31, 0, 16288, 7.5f, 20.0f, 0.1f, 0.0f, 0.0f, 32767, 4096, 256, 256, { -1, -1, -1, -1 } },
     { 0, 1, 0, 1, 0, 1, 0, -1, 100.0f, 35, 101, 0, 16288, 4.5f, 100.0f, 0.1f, 0.5f, 0.2f, 32767, 4096, 256, 256, { -1, -1, -1, -1 } },
     { 0, 2, 2, 1, 0, 1, 1, 80, 200.0f, 60, 110, 0, 0, 2.0f, 40.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
+    { 0, 1, 1, 1, 0, 1, 0, 170, 50.0f, 70, 109, 0, 0, 4.0f, 25.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
+    { 0, 1, 1, 1, 0, 1, 0, 170, 50.0f, 70, 31, 0, 0, 5.0f, 10.0f, 0.1f, 0.0f, 0.0f, 0, 0, 256, 256, { -1, -1, -1, -1 } },
 };
 
 ccParticleGeneratorParam KyviaDmgGenerator[2] = {
@@ -315,10 +313,8 @@ ccParticleForceFieldParam KyviaGeneratorForceField[] = {
     { 0, 0, 1, 0, 0.0f, { 0.0f, 0.0f, 0.3f, 1.0f } },    { 0, 0, 1, 0, 0.0f, { 0.0f, 0.0f, -0.4f, 1.0f } },   { 0, 0, 2, 240, 0.0f, { 0.0f, 0.0f, 0.02f, 1.0f } },
     { 0, 0, 6, 0, 0.0f, { 20.0f, 5.0f, 60.0f, 1.0f } },  { 0, 0, 6, 0, 0.0f, { 10.0f, 15.0f, 30.0f, 1.0f } }, { 0, 0, 1, 0, 0.0f, { 0.0f, 0.0f, 0.5f, 1.0f } },
     { 0, 0, 6, 0, 0.0f, { 5.0f, 15.0f, 30.0f, 1.0f } },  { 0, 0, 6, 0, 0.0f, { 8.0f, 2.0f, 40.0f, 1.0f } },   { 0, 0, 1, 0, 0.0f, { 0.0f, 0.0f, 0.1f, 1.0f } },
-    { 0, 0, 1, 0, 0.0f, { 0.0f, -10.5f, 0.0f, 1.0f } },  { 0, 0, 9, 0, 0.0f, { 4.0f, 4.0f, 10.0f, 1.0f } },
+    { 0, 0, 1, 0, 0.0f, { 0.0f, -10.5f, 0.0f, 1.0f } },  { 0, 0, 9, 0, 0.0f, { 4.0f, 4.0f, 10.0f, 1.0f } },   { 0, 0, 6, 0, 0.0f, { 5.0f, 2.0f, 80.0f, 1.0f } },
 };
-// Unused; retail's link dropped them
-ccParticleGeneratorParam KyviaTestGenerator[6];
 ccParticleGeneratorParam g_lightRainGenerator[1];
 ccParticleForceFieldParam g_lightRainFF[2];
 ccParticleGeneratorParam g_diffusionGen[1];
@@ -359,8 +355,6 @@ ccParticleGeneratorParam g_phantomGen[2] = {
 ccParticleForceFieldParam g_phantomFF[1] = {
     { 0, 0, 6, 0, 0.0f, { 8.0f, 1.5f, 15.0f, 1.0f } },
 };
-// Unused; retail's link dropped them
-ccParticleGeneratorParam g_phantomRadiaterGen[1];
 ccParticleForceFieldParam g_phantomRadiaterFF[1];
 
 ccParticleGeneratorParam g_seedShotSmokeGen[1] = {
@@ -398,4 +392,21 @@ ccParticleGeneratorParam g_generateEyeGen[1] = {
 
 ccParticleForceFieldParam g_generateEyeFF[1] = {
     { 0, 0, 6, 0, 150.0f, { 3.0f, 6.0f, 40.0f, 1.0f } },
+};
+
+// parameters of two new boss effects that start with the energy charge.
+ccParticleGeneratorParam g_energyGrow2Gen[1] = {
+    { 0, 2, 4, 0, 0, 1, 0, -1, 50.0f, 40, 116, 0, 16384, 5.0f, 30.0f, 0.3f, 0.0f, 0.8f, -32768, 16384, 256, 256, { -1, -1, -1, -1 } },
+};
+
+ccParticleForceFieldParam g_energyGrow2FF[1] = {
+    { 0, 0, 6, 0, 150.0f, { 1.0f, 5.0f, 40.0f, 1.0f } },
+};
+
+ccParticleGeneratorParam g_teraLaserGen[1] = {
+    { 0, 2, 4, 1, 1, 1, 8, 45, 200.0f, 30, 109, 0, 16384, 5.0f, 200.0f, 0.3f, 0.0f, 0.8f, -32768, 16384, 256, 256, { -1, -1, -1, -1 } },
+};
+
+ccParticleForceFieldParam g_teraLaserFF[1] = {
+    { 0, 0, 6, 0, 150.0f, { 6.0f, 15.0f, 40.0f, 1.0f } },
 };

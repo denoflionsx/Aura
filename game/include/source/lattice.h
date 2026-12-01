@@ -11,9 +11,6 @@ union ccQW {
     /* 0x00 */ int i32[4];
     /* 0x00 */ sceVu0FVECTOR fv;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccQW[sizeof(ccQW) == 0x10 ? 1 : -1];
-#endif
 
 class ccLatticeVertex {
 public:
@@ -22,9 +19,6 @@ public:
     /* 0x60 */ signed short calcFlag[3];
     /* 0x66 */ signed short cnt;
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_ccLatticeVertex[sizeof(ccLatticeVertex) == 0x70 ? 1 : -1];
-#endif
 
 class ccLattice {
 public:
@@ -59,8 +53,5 @@ public:
     void Disp();
     void ClearCalcFlag();
 } __attribute__((aligned(16))); /* size 0x740 */
-#ifndef PC_PORT
-typedef char check_size_ccLattice[sizeof(ccLattice) == 0x740 ? 1 : -1];
-#endif
 
 #endif

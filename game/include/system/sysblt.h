@@ -70,9 +70,6 @@ public:
     void LoadData();
     void SetDataAdrs(u_long128* dataAdrs);
 }; /* size 0x28 */
-#ifndef PC_PORT
-typedef char check_size_ccBltData[sizeof(ccBltData) == 0x28 ? 1 : -1];
-#endif
 
 class ccBltGrp {
 public:
@@ -85,9 +82,6 @@ public:
     void AddBltInfo(ccBltData* blt);
     void AddLoadImageDL(ccLayer* layer);
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccBltGrp[sizeof(ccBltGrp) == 0x8 ? 1 : -1];
-#endif
 
 class ccLoadImageDL {
 public:
@@ -105,8 +99,5 @@ public:
     /* 0x70 */ sceDmaTag dmaTag1;
     /* 0x80 */ sceDmaTag dmaTag2;
 }; /* size 0x90 */
-#ifndef PC_PORT
-typedef char check_size_ccLoadImageDL[sizeof(ccLoadImageDL) == 0x90 ? 1 : -1];
-#endif
 
 #endif

@@ -1,8 +1,12 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 677
-#include "source/skillparam.h"
+#include <iterator>
+#include "source/skilltbl.h"
 
 #include "source/skilltbl_text.inc"
+
+int ccGetSkillCount()
+{
+    return static_cast<int>(std::size(skillTbl));
+}
 
 #ifdef PC_PORT
 #include "pc_text.h"

@@ -21,7 +21,6 @@ ccRingBufferTh::ccRingBufferTh()
 
     rbptr = rbend = 0;
 
-
     buffAdrs = 0;
     buffSize = 0;
     blockInfo = 0;
@@ -49,13 +48,6 @@ void ccRingBufferTh::OpenData(void* adrs)
 }
 void ccRingBufferTh::OpenDataSize(void* adrs, unsigned int size)
 {
-
-
-
-
-
-
-
     CloseBuffer();
 
     blockSize = size;
@@ -77,13 +69,6 @@ void ccRingBufferTh::OpenBufferData(void* adrs, unsigned int size, unsigned int 
     unsigned int bnum;
     unsigned int brest = size;
 
-
-
-
-
-
-
-
     bnum = (brest + bsize - 1) / bsize;
 
     OpenBuffer(adrs, bsize, bnum);
@@ -97,21 +82,6 @@ void ccRingBufferTh::OpenBuffer(unsigned int bsize, unsigned int bnum)
 
 void ccRingBufferTh::OpenBuffer(void* adrs, unsigned int bsize, unsigned int bnum)
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     CloseBuffer();
     CreateSemas();
     blockSize = bsize;
@@ -206,7 +176,6 @@ void ccRingBufferTh::EndWriteBlock()
         wblock->state = BlockEndOfStream;
         wbyte += wblock->size;
 
-
         AdvanceBlock(wblock, this);
         wbptr = 0;
         wbend = 0;
@@ -221,10 +190,7 @@ unsigned int ccRingBufferTh::CheckWriteBlock(char** wadrs)
     unsigned int wsize;
     f = DIntr();
 
-
-
     if (wbend) {
-
         wsize = wbend - wbptr;
         if (wsize) {
             goto end;
@@ -238,15 +204,9 @@ unsigned int ccRingBufferTh::CheckWriteBlock(char** wadrs)
     }
     RestoreInterrupts(f);
 
-
-
-
-
     while (wblock->state != BlockEmpty) {
-
         ccBreathThread(1);
     }
-
 
     f = DIntr();
 
@@ -278,31 +238,20 @@ void ccRingBufferTh::CancelReadBlock()
 #endif
     f = DIntr();
 
-
     while (rblock && rblock->state != BlockEndOfStream) {
-
-
         if (rblock->state == BlockEmpty) {
-
             exitWrite = 1;
 
             RestoreInterrupts(f);
 
-
-
-
             while (rblock && rblock->state == BlockEmpty) {
-
                 ccBreathThread(1);
             }
             f = DIntr();
         }
         else {
-
-
             rblock->size = 0;
             rblock->state = BlockEmpty;
-
 
             AdvanceBlock(rblock, this);
         }
@@ -340,10 +289,7 @@ unsigned int ccRingBufferTh::CheckReadBlock(char** radrs)
     unsigned int rsize;
     f = DIntr();
 
-
-
     if (rbend) {
-
         rsize = rbend - rbptr;
         if (rsize) {
             goto end;
@@ -362,17 +308,11 @@ unsigned int ccRingBufferTh::CheckReadBlock(char** radrs)
     }
     RestoreInterrupts(f);
 
-
-
-
     while (rblock->state == BlockEmpty) {
-
         ccBreathThread(1);
     }
 
-
     f = DIntr();
-
 
     rbptr = rblock->adrs;
     rbend = rblock->adrs + blockSize;
@@ -421,7 +361,6 @@ void ccRingBufferTh::SetReadPointer(void* adrs)
 unsigned char ccRingBufferTh::ReadU8()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
-
         return *((unsigned char*&)rbptr)++;
     }
     return 0;
@@ -430,7 +369,6 @@ unsigned char ccRingBufferTh::ReadU8()
 unsigned short ccRingBufferTh::ReadU16()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
-
         return *((unsigned short*&)rbptr)++;
     }
     return 0;
@@ -439,7 +377,6 @@ unsigned short ccRingBufferTh::ReadU16()
 signed short ccRingBufferTh::ReadS16()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
-
         return *((signed short*&)rbptr)++;
     }
     return 0;
@@ -448,7 +385,6 @@ signed short ccRingBufferTh::ReadS16()
 unsigned int ccRingBufferTh::ReadU32()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
-
         return *((unsigned int*&)rbptr)++;
     }
     return 0;
@@ -457,7 +393,6 @@ unsigned int ccRingBufferTh::ReadU32()
 int ccRingBufferTh::ReadS32()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
-
         return *((int*&)rbptr)++;
     }
     return 0;
@@ -466,7 +401,6 @@ int ccRingBufferTh::ReadS32()
 float ccRingBufferTh::ReadFloat()
 {
     if (rbptr < rbend || CheckReadBlock(0)) {
-
         return *((float*&)rbptr)++;
     }
     return 0.0f;
@@ -487,8 +421,6 @@ void ccRingBufferTh::ReadStruct(void* data, unsigned int size)
     unsigned int i;
     while (size) {
         if (rbptr < rbend || size <= (rsize = CheckReadBlock(0))) {
-
-
             size1 = rbend - rbptr;
             size1 = size1 < size ? size1 : size;
             size -= size1;
@@ -506,18 +438,6 @@ void ccRingBufferTh::ReadStruct(void* data, unsigned int size)
 void ccRingBufferTh::ReadPadding(int val)
 {
     if (val) {
-
         rbptr = (char*)(((upointer)rbptr + (val - 1)) & ~(val - 1));
     }
-}
-
-// FAKEMATCH
-static int DroppedCreateSema()
-{
-    SemaParam sp;
-
-    sp.currentCount = 1;
-    sp.maxCount = 1;
-    sp.initCount = 0;
-    return CreateSema(&sp);
 }

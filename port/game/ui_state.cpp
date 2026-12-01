@@ -3,6 +3,7 @@
 // (Kite first), Kite's target and the enemies near him, the place, the battle, and Kite's items.
 // Read as the menus read them (menu.cpp: GetHP, base->level, base->gold, saveData's item lists).
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/itemtbl.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/gamectrl.h"
@@ -404,24 +405,27 @@ bool key_item_usable(int ca, int id)
     return true;
 }
 
-// Kite's key items, page by page as the Key Items page lists them (SetImportantItemList without its
-// cursor; the pages as ImportantItemMenu counts them).
+// Kite's key items, page by page as the Key Items page lists them (SetImportantItemList, by id on
+// each page, without touching the menu's own list; the pages as ImportantItemMenu counts them).
 void fill_key_items(imoq_ui_state* s)
 {
-    static ccItemList list[291];
     s->key_item_count = 0;
-    if (!ccMenu) {
+    if (!ccMenu || !saveData) {
         return;
     }
+    std::span<char> keys = saveData->KeyItems();
+    const int count = std::min(ccGetItemCount(15), static_cast<int>(keys.size()));
     int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
     for (int p = 0; p < pages; p++) {
-        ccMenu->SetImportantItemList(p, list, 0);
-        for (int i = 0; i < 291 && list[i].category >= 0 && s->key_item_count < 96; i++) {
+        for (int id = 0; id < count && s->key_item_count < 96; id++) {
+            if (keys[id] <= 0 || ccGetKeyItemPage(id) != p) {
+                continue;
+            }
             int n = s->key_item_count++;
-            s->key_items[n].id = list[i].id;
+            s->key_items[n].id = (short)id;
             s->key_items[n].page = (short)p;
-            s->key_items[n].count = list[i].num;
-            s->key_items[n].usable = key_item_usable(list[i].category, list[i].id) ? 1 : 0;
+            s->key_items[n].count = keys[id];
+            s->key_items[n].usable = key_item_usable(15, id) ? 1 : 0;
         }
     }
 }
@@ -1378,8 +1382,11 @@ void game_ui_state(imoq_ui_state* s)
     s->storage_open = s->storage_count = 0;
     if (s->menu_type == 26 || s->menu_type == 54 || s->menu_type == 55) {
         s->storage_open = 1;
-        ccItemList* sl = saveData->GetPlItemList();
-        for (int i = 0; sl && i < 40; sl++, i++) {
+        for (ccItemList& slot : saveData->GetPlItemList()) {
+            ccItemList* sl = &slot;
+            if (s->storage_count >= (int)(sizeof s->storage / sizeof s->storage[0])) {
+                break;
+            }
             if (sl->category >= 0 && sl->id >= 0 && sl->num > 0) {
                 imoq_ui_item* it = &s->storage[s->storage_count++];
                 it->category = sl->category;

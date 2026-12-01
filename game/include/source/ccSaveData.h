@@ -1,26 +1,24 @@
 #ifndef CCSAVEDATA_H
 #define CCSAVEDATA_H
 
+#include "source/savext.h"
 #include "types.h"
 #include "libvu0.h"
 #include "source/common.h"
 
-class ccItemList {
-public:
-    /* 0x00 */ signed short id;
-    /* 0x02 */ char category;
-    /* 0x03 */ char num;
-}; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccItemList[sizeof(ccItemList) == 0x4 ? 1 : -1];
-#endif
+#include "source/constants.h"
+#include "source/inventory.h"
+
+#include <span>
+
+// One character's skill slots (imoq::kSpcSkillMax entries).
+using ccSkillList = std::span<short>;
 
 class ccTradeList {
 public:
     /* 0x00 */ ccItemList lst;
     /* 0x04 */ int sw;
 }; /* size 0x8 */
-typedef char check_size_ccTradeList[sizeof(ccTradeList) == 0x8 ? 1 : -1];
 
 class GROWTH_PARAM {
 public:
@@ -34,9 +32,16 @@ public:
     /* 0x0E */ signed short type[3];
     /* 0x14 */ int foodNum;
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_GROWTH_PARAM[sizeof(GROWTH_PARAM) == 0x18 ? 1 : -1];
-#endif
+
+// A best time of a Grunty race course
+class ccGusoRaceRank {
+public:
+    /* 0x0 */ signed short time; // Frames at 30 Hz. Zero selects the course default.
+    /* 0x2 */ signed short npcNum;
+}; /* size 0x4 */
+
+class ccSaveData;
+extern ccSaveData* saveData;
 
 class ccSaveData {
 public:
@@ -48,7 +53,7 @@ public:
     /* 0xE3C */ ccItemList spcTradeList[17][16];
     /* 0x127C */ ccItemList npcTradeList[48][16];
     /* 0x1E7C */ char tpcTradeListSW[24][3];
-    /* 0x1EC4 */ signed short skillList[18][20];
+    /* 0x1EC4 */ signed short skillList[18][imoq::kSpcSkillMax];
     /* 0x2194 */ GROWTH_PARAM growth[5];
     /* 0x220C */ char talkNum[18];
     /* 0x2220 */ int partyMemberFlag;
@@ -70,7 +75,7 @@ public:
     /* 0x4FE4 */ int gateList[5][5];
     /* 0x5048 */ int gateListMark[5][5];
     /* 0x50AC */ int gateRecord[5][20];
-    /* 0x523C */ int wordList[15];
+    /* 0x523C */ int wordList[imoq::kKeywordCount / 32];
     /* 0x5278 */ signed short gateOrderList[5][64];
     /* 0x54F8 */ slong eventFlag[512];
     /* 0x64F8 */ char eventStatus[80];
@@ -134,7 +139,9 @@ public:
     /* 0x842D */ char mapMode[3];
     /* 0x8430 */ char strWinMode;
     /* 0x8431 */ char cameraMode;
-    /* 0x8432 */ char reserved[250];
+    /* 0x8432 */ ccGusoRaceRank raceRank[4][3];
+    /* 0x8462 */ char raceRankFlag[4][3]; // Prize claims per course and place, up to three.
+    /* 0x846E */ char reserved[190];
 
     void SetDefaultWord();
     void InitTradeItem();
@@ -159,6 +166,8 @@ public:
     int CheckAreaBan(int field, int dungeon, int floor, int block);
     void SetAreaBan(int field, int dungeon, int floor, int block);
     void ClearAreaBan(int field, int dungeon, int floor, int block);
+    static constexpr int kMaxTradeCount = 99;
+    char* TradeCountSlot(int charType, int id);
     int CheckTradeCount(int charType, int id);
     void AddTradeCount(int charType, int id);
     void AddLvErosion(int n, float f);
@@ -181,35 +190,49 @@ public:
     void SetSoundEnv();
     int GetItemNum(int pid, int ca, int iid);
     int CheckMail(int num);
+    // Mail, news and desktop unlock IDs past the retail tables are kept in saveData's extension
     int GetMailStatus(int number) const
     {
-        return mailList[number];
+        if (number >= 0 && number < static_cast<int>(sizeof(mailList))) {
+            return mailList[number];
+        }
+        return this == saveData ? ccSaveTableValue(SaveTable::Mail, number - sizeof(mailList)) : 0;
     }
 
     void SetMailStatus(int number, int status)
     {
-        mailList[number] = status;
+        if (number >= 0 && number < static_cast<int>(sizeof(mailList))) {
+            mailList[number] = status;
+        }
+        else if (number >= 0 && this == saveData) {
+            ccSetSaveTableValue(SaveTable::Mail, number - sizeof(mailList), status);
+        }
     }
 
+    // The no-th received mail, -1 past the last. Entries past the retail order list are kept in
+    // saveData's extension.
     int GetMailOrder(int no) const
     {
-        return mailOrderList[no];
+        if (no >= 0 && no < static_cast<int>(std::size(mailOrderList))) {
+            return mailOrderList[no];
+        }
+        return this == saveData && no >= 0 ? ccSaveTableValue(SaveTable::MailOrder, no - std::size(mailOrderList)) - 1 : -1;
     }
+    bool HasUnreadMail() const;
 
+    // Enemy IDs past the retail tables are recorded in saveData's extension (savext.h)
     void AddEnemyKill(int id)
     {
-        enemyKillCount[id]++;
-        if (enemyKillCount[id] > 99) {
-            enemyKillCount[id] = 99;
-        }
+        ccAddEnemyKill(id);
     }
 
     void SetEnemyKillArea(int id, int server, int a, int b, int c)
     {
-        enemyKillArea[id][0] = server;
-        enemyKillArea[id][1] = a;
-        enemyKillArea[id][2] = b;
-        enemyKillArea[id][3] = c;
+        short* area = ccEnemyKillArea(id);
+        area[0] = server;
+        area[1] = a;
+        area[2] = b;
+        area[3] = c;
     }
 
     void SetFountain(int w);
@@ -219,15 +242,14 @@ public:
         return partyMemberFlag & (1 << n);
     }
 
-    ccItemList* GetItemList(int n)
-    {
-        return itemList[n];
-    }
+    // Out of line; ids from 18 index a second table
+    ccItemList* GetItemList(int n);
 
-    ccSpcParam* GetSpcParam(int n)
-    {
-        return &spcParam[n];
-    }
+    // Out of line; ids from 18 index a second table
+    ccSkillList GetSkillList(int n);
+
+    // Out of line; ids from 18 index a second table
+    ccSpcParam* GetSpcParam(int n);
 
     int GetDrainEvolution()
     {
@@ -264,15 +286,23 @@ public:
         return erosion;
     }
 
-    char* GetImpItemList()
+    // Key item quantities: for saveData this covers every key item, including those past the
+    // retail table (ccKeyItems)
+    std::span<char> KeyItems()
     {
+        if (this == saveData) {
+            return ccKeyItems();
+        }
         return impItemList;
     }
 
-    ccItemList* GetSpcTradeList(int n)
+    char* GetImpItemList()
     {
-        return spcTradeList[n];
+        return KeyItems().data();
     }
+
+    // Out of line; ids from 18 index a second table
+    ccItemList* GetSpcTradeList(int n);
 
     int GetCircleCount()
     {
@@ -294,20 +324,22 @@ public:
         return crisis;
     }
 
-    ccItemList* GetPlItemList()
-    {
-        return plItemList;
-    }
+    // Shared storage: for saveData this includes the extension slots (ccSharedStorage)
+    std::span<ccItemList> GetPlItemList();
 
     char GetMapMode(int n)
     {
         return mapMode[n];
     }
 
-    int GetTalkNum(int id)
-    {
-        return talkNum[id];
-    }
+    // Out of line; ids from 18 index a second table
+    int GetTalkNum(int id);
+
+    // Out of line; ids from 18 index a second table
+    int GetPartyTime(int id);
+
+    // Evmng's party-time update moved here; ids from 18 index a second table
+    void UpdatePartyTime(int id);
 
     int GetTactics()
     {
@@ -316,13 +348,29 @@ public:
 
     int GetWebnewsList(int id)
     {
-        return webnewsList[id];
+        if (id >= 0 && id < static_cast<int>(sizeof(webnewsList))) {
+            return webnewsList[id];
+        }
+        return this == saveData ? ccSaveTableValue(SaveTable::WebNews, id - sizeof(webnewsList)) : 0;
     }
 
-    ccItemList* GetNpcTradeList(int n)
+    void SetWebnewsState(int id, int state)
     {
-        return npcTradeList[n];
+        if (id >= 0 && id < static_cast<int>(sizeof(webnewsList))) {
+            webnewsList[id] = state;
+        }
+        else if (id >= 0 && this == saveData) {
+            ccSetSaveTableValue(SaveTable::WebNews, id - sizeof(webnewsList), state);
+        }
     }
+
+    // Out of line, by character id; GetNpcTradeIndex picks the row, rows from 48 in a second table
+    ccItemList* GetNpcTradeList(int id);
+
+    int GetNpcTradeIndex(int id);
+
+    // Presents by character id; ids from 18 index a second table
+    int GetSpcPresent(int id);
 
     int GetInuCount(int n)
     {
@@ -331,17 +379,22 @@ public:
 
     short* GetEnemyKillArea(int n)
     {
-        return enemyKillArea[n];
+        return ccEnemyKillArea(n);
     }
 
     int GetPucciFoodCount(int n)
     {
         return pucciFoodCount[n];
     }
+
+    // Party members 18 to 20 and six new NPCs live in ccSaveDataEx
+    void SetTradeCount(int charType, int id, int n);
+    int SetGusoRaceRecord(int course, short time, short no);
+    void SetTalkNum(int id, int n);
+    void SetPartyTime(int id, int t);
+    void SetSpcPresent(int id, int n);
+    void AddSpcPresent(int id, int n);
 }; /* size 0x8530 */
-#ifndef PC_PORT
-typedef char check_size_ccSaveData[sizeof(ccSaveData) == 0x8530 ? 1 : -1];
-#endif
 
 extern ccSaveData* saveData;
 #ifdef PC_PORT
@@ -352,8 +405,97 @@ extern ccSaveData* saveData;
 #define PC_SAVE_FILE_SIZE 0x8530
 void PC_SaveDataPack(const ccSaveData* sd, unsigned char* file);
 void PC_SaveDataUnpack(ccSaveData* sd, const unsigned char* file);
+// ccSaveDataEx after it in a slot's file (Mutation onwards)
+#define PC_SAVE_EX_FILE_SIZE 0x854
+#define PC_SAVE_SLOT_FILE_SIZE (PC_SAVE_FILE_SIZE + PC_SAVE_EX_FILE_SIZE)
+class ccSaveDataEx;
+void PC_SaveDataExPack(const ccSaveDataEx* sd, unsigned char* file);
+void PC_SaveDataExUnpack(ccSaveDataEx* sd, const unsigned char* file);
 unsigned short PC_SaveDataSum(const unsigned char* file);
 #endif
+
+// Keyword IDs past the retail wordList bits are kept in the save extension of saveData
+inline void SetWordFlag(ccSaveData* data, int id)
+{
+    if (id >= 0 && id < imoq::kKeywordCount) {
+        data->wordList[id / 32] |= 1U << (id % 32);
+    }
+    else if (data == saveData) {
+        ccLearnKeyword(id);
+    }
+}
+
+// What ccSaveData holds for party members 0 to 17, for members 18 to 20
+class ccSaveDataEx {
+public:
+    /* 0x000 */ ccItemList itemList[3][40];
+    /* 0x1E0 */ ccItemList spcTradeList[3][16];
+    /* 0x2A0 */ ccItemList npcTradeList[6][16];
+    /* 0x420 */ signed short skillList[3][imoq::kSpcSkillMax];
+    /* 0x498 */ char talkNum[3];
+    /* 0x49C */ int partyTime[3];
+    /* 0x4A8 */ int spcPresent[3];
+    /* 0x4B4 */ ccSpcParam spcParam[3];
+    // Members 18 to 20, then the six new NPCs
+    /* 0x748 */ char pcTradeCount[9];
+    /* 0x754 */ int flag[16][4];
+
+    ccItemList* GetItemList(int n)
+    {
+        return itemList[n];
+    }
+
+    ccItemList* GetSpcTradeList(int n)
+    {
+        return spcTradeList[n];
+    }
+
+    ccItemList* GetNpcTradeList(int n)
+    {
+        return npcTradeList[n];
+    }
+
+    ccSkillList GetSkillList(int n)
+    {
+        return skillList[n];
+    }
+
+    ccSpcParam* GetSpcParam(int n)
+    {
+        return &spcParam[n];
+    }
+
+    void UpdatePartyTime(int n);
+
+    void AddTradeCount(int n)
+    {
+        pcTradeCount[n]++;
+        if (pcTradeCount[n] > 99) {
+            pcTradeCount[n] = 99;
+        }
+    }
+
+    void AddSpcPresent(int n, int add)
+    {
+        spcPresent[n] += add;
+        if (spcPresent[n] > 9999999) {
+            spcPresent[n] = 9999999;
+        }
+    }
+
+    ccSaveDataEx();
+    int GetFlagIndex(int id);
+    void ClearFlag();
+    void SetFlag(int id, int n);
+    int CheckFlag(int id, int n);
+}; /* size 0x854 */
+
+// A slot stores both blocks consecutively, with no trailing struct alignment.
+enum {
+    SAVE_SLOT_BYTES = sizeof(ccSaveData) + sizeof(ccSaveDataEx)
+};
+
+extern ccSaveDataEx* saveDataEx;
 
 extern ccItemList tpcTradeList[][3][4];
 
@@ -361,6 +503,8 @@ extern ccTradeList npcDefTradeList[][16];
 extern signed short npcTradeRateTbl[][14];
 extern ccTradeList spcDefTradeList[][16];
 extern signed short spcTradeRateTbl[][14];
+extern signed short spcTradeRateTbl2[][14];
+extern ccItemList spcTradeLimitList[][16];
 
 inline ccSaveData* SaveOf()
 {
@@ -378,24 +522,79 @@ inline char* PlRealName()
     return saveData->plRealName;
 }
 
+// Status IDs past the retail table live in saveData's extension (savext.h)
 inline char EventStatus(ccSaveData* s, int id)
 {
-    return s->eventStatus[id];
+    return s == saveData ? ccEventStatus(id) : (id >= 0 && id < static_cast<int>(sizeof(s->eventStatus)) ? s->eventStatus[id] : 0);
+}
+
+// Unlock bit `id` of a desktop table: retail bits first, then saveData's extension
+template <std::size_t N> inline bool DesktopUnlocked(ccSaveData* sd, const int (&bits)[N], SaveTable table, int id)
+{
+    constexpr int kRetailBits = static_cast<int>(N * 32);
+    if (id < 0) {
+        return false;
+    }
+    if (id < kRetailBits) {
+        return bits[id / 32] & (1 << (id % 32));
+    }
+    return sd == saveData && ccSaveTableValue(table, id - kRetailBits);
+}
+
+template <std::size_t N> inline void SetDesktopUnlocked(ccSaveData* sd, int (&bits)[N], SaveTable table, int id)
+{
+    constexpr int kRetailBits = static_cast<int>(N * 32);
+    if (id >= 0 && id < kRetailBits) {
+        bits[id / 32] |= 1 << (id % 32);
+    }
+    else if (id >= 0 && sd == saveData) {
+        ccSetSaveTableValue(table, id - kRetailBits, 1);
+    }
 }
 
 inline int WallOn(ccSaveData* sd, int no)
 {
-    return *(no / 32 + sd->dtWallpaperList) & (1 << (no % 32));
+    return DesktopUnlocked(sd, sd->dtWallpaperList, SaveTable::Wallpaper, no);
 }
 
 inline int BgmOn(ccSaveData* sd, int no)
 {
-    return *(no / 32 + sd->dtBgmList) & (1 << (no % 32));
+    return DesktopUnlocked(sd, sd->dtBgmList, SaveTable::Bgm, no);
+}
+
+inline int MovieOn(ccSaveData* sd, int no)
+{
+    return DesktopUnlocked(sd, sd->dtStrList, SaveTable::Movie, no);
+}
+
+// BBS post read state: the retail table holds 128 threads of 48 posts; saveData keeps other
+// posts in its extension
+inline bool RetailBbsPost(int th, int msg)
+{
+    return th >= 0 && msg >= 0 && th < static_cast<int>(std::size(saveData->bbsList)) && msg < static_cast<int>(std::size(saveData->bbsList[0]));
+}
+
+inline int ccBbsState(ccSaveData* sd, int th, int msg)
+{
+    if (RetailBbsPost(th, msg)) {
+        return sd->bbsList[th][msg];
+    }
+    return sd == saveData && th >= 0 && msg >= 0 ? ccSaveTableValue(SaveTable::Bbs, th, msg) : 0;
+}
+
+inline void ccSetBbsState(ccSaveData* sd, int th, int msg, int value)
+{
+    if (RetailBbsPost(th, msg)) {
+        sd->bbsList[th][msg] = value;
+    }
+    else if (sd == saveData && th >= 0 && msg >= 0) {
+        ccSetSaveTableValue(SaveTable::Bbs, th, value, msg);
+    }
 }
 
 inline int BbsFlag(int th, int msg)
 {
-    return SaveOf()->bbsList[th][msg];
+    return ccBbsState(SaveOf(), th, msg);
 }
 
 inline int CheckPartyMemberExp(ccSaveData* data, int member)
@@ -418,9 +617,9 @@ inline void BreakProtect(ccSaveData* s, int code)
     s->protectArea[code / 32] |= 1 << (code % 32);
 }
 
-inline short* SkillListOf(ccSaveData* s, int id)
+inline ccSkillList SkillListOf(ccSaveData* s, int id)
 {
-    return s->skillList[id];
+    return s->GetSkillList(id);
 }
 
 #endif

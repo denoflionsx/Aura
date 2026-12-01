@@ -8,8 +8,8 @@
 ccChar* inviteSpc(int spcID);
 void disbandSpc(int spcID);
 void ccSpcMessageOpenTrapBox();
-void ccSpcSleep();
-void ccSpcWakeup();
+void ccSpcSleep(int playerOnly);
+void ccSpcWakeup(int playerOnly);
 ccChar* ccSpcGetCharPtr(int i);
 
 class STPOS {
@@ -32,7 +32,7 @@ public:
     /* 0x20 */ ccTolerance tolerance;
 }; /* size 0x24 */
 
-char* ccGateHackOutCcsName();
+const char* ccGateHackOutCcsName();
 
 extern ccLevelUpTbl LevelUpParamTbl[];
 extern STPOS StartPos[];
@@ -46,7 +46,7 @@ extern short spcBattleCondition;
 
 void ccAddRequestFileListEquip(int spcID);
 void ccMakeModelName(char* name, char* file, int cmd);
-void ccMakeName(char* header, char* name, char* file, int cmd);
+void ccMakeName(const char* header, char* name, char* file, int cmd);
 void ccSpcCheckLevelUp();
 unsigned char ccSpcConditionEffectSW();
 void ccSpcMessageOpenTreasureBox();

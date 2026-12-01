@@ -15,7 +15,7 @@
         zv_[3] = 1.0f;                                                                                                                                                   \
     } while (0)
 #else
-#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v))
+#define ZERO_VECTOR(v) __asm__ volatile("sqc2 $vf0, 0x0(%0)" : : "r"(v) : "memory")
 #endif
 
 inline void ClearVector(float* v)
@@ -24,9 +24,9 @@ inline void ClearVector(float* v)
 }
 
 // VU0 float to fixed point, 12 fraction bits
-inline slong Ftoi12(float f)
+inline int Ftoi12(float f)
 {
-    slong fixed_point;
+    int fixed_point = 0;
 
 #ifdef PC_PORT
     int i;
@@ -44,13 +44,13 @@ inline void ZeroVector(float* v)
 #ifdef PC_PORT
     SQ_ZERO_MEMORY(v);
 #else
-    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v));
+    __asm__ volatile("sq $0, 0x0(%0)" : : "r"(v) : "memory");
 #endif
 }
 
 inline int Ftoi0(float f)
 {
-    int i;
+    int i = 0;
 
 #ifdef PC_PORT
     VU_FTOI0(i, f);

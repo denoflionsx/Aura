@@ -36,9 +36,6 @@ public:
     void _Exit();
     void _BBS();
 }; /* size 0x44 */
-#ifndef PC_PORT
-typedef char check_size_ccThToppageCtrl[sizeof(ccThToppageCtrl) == 0x44 ? 1 : -1];
-#endif
 
 void ccAddRequestFileListToppage();
 void ccThToppageDelete(void* data);

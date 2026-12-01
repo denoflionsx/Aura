@@ -903,7 +903,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         if (s->storage_open) { // game.storage (request 36): while its menu is open
             lua_createtable(L, 0, 2);
             lua_createtable(L, s->storage_count, 0);
-            for (int i = 0; i < s->storage_count && i < 40; i++) {
+            for (int i = 0; i < s->storage_count; i++) {
                 lua_createtable(L, 0, 4);
                 set_str(L, "name", s->storage[i].name);
                 set_int(L, "category", s->storage[i].category);

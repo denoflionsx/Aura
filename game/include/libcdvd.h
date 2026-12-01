@@ -150,7 +150,6 @@
 #define SCECdFuncPause 7
 #define SCECdFuncBreak 8
 
-
 typedef void (*CdlCB)(u_char, u_char*);
 
 /*

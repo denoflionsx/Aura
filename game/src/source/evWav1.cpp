@@ -1,9 +1,7 @@
 #include "source/seWavTbl.h"
 #include "source/voice_data.inc"
 
-// Event voice lines (set 1): offset and size in the bank
-
-static const int sEventVoiceDirectorySlots = 51;
+// Unified Vol 1 event voice tables (Main from origin/infection, Sub from Quarantine)
 
 VOICE_DATA evm101Tbl[3] = {
     { 0, 248216 },
@@ -180,6 +178,13 @@ VOICE_DATA evm131Tbl[3] = {
     { 201480192, 353152 },
 };
 
+VOICE_DATA* evVoiceDataVol1M[51] = {
+    0,         evm101Tbl, evm102Tbl, evm103Tbl, evm104Tbl, 0,         0, 0,         0,         0,         evm110Tbl, evm111Tbl, evm112Tbl,
+    evm113Tbl, evm114Tbl, evm115Tbl, evm116Tbl, evm117Tbl, evm118Tbl, 0, evm120Tbl, evm121Tbl, evm122Tbl, evm123Tbl, evm124Tbl, evm125Tbl,
+    evm126Tbl, evm127Tbl, evm128Tbl, evm129Tbl, evm130Tbl, evm131Tbl, 0, 0,         0,         0,         0,         0,         0,
+    0,         0,         0,         0,         0,         0,         0, 0,         0,         0,         0,         0,
+};
+
 VOICE_DATA evs100Tbl[5] = {
     { 0, 319936 }, { 321536, 761130 }, UNVOICED_LINE, { 1083392, 490908 }, { 1574912, 1108160 },
 };
@@ -233,14 +238,9 @@ VOICE_DATA evs113Tbl[1] = {
     { 33179648, 188094 },
 };
 
-VOICE_DATA* evVoiceDataVol1M[sEventVoiceDirectorySlots] = {
-    0,         evm101Tbl, evm102Tbl, evm103Tbl, evm104Tbl, 0,         0,         0,         0,         0,         evm110Tbl,
-    evm111Tbl, evm112Tbl, evm113Tbl, evm114Tbl, evm115Tbl, evm116Tbl, evm117Tbl, evm118Tbl, 0,         evm120Tbl, evm121Tbl,
-    evm122Tbl, evm123Tbl, evm124Tbl, evm125Tbl, evm126Tbl, evm127Tbl, evm128Tbl, evm129Tbl, evm130Tbl, evm131Tbl,
-};
-
-VOICE_DATA* evVoiceDataVol1S[sEventVoiceDirectorySlots] = {
-    evs100Tbl, evs101Tbl, evs102Tbl, evs103Tbl, evs104Tbl, 0, 0, 0, evs108Tbl, evs109Tbl, evs110Tbl, evs111Tbl, evs112Tbl, evs113Tbl,
+VOICE_DATA* evVoiceDataVol1S[51] = {
+    evs100Tbl, evs101Tbl, evs102Tbl, evs103Tbl, evs104Tbl, 0, 0, 0, evs108Tbl, evs109Tbl, evs110Tbl, evs111Tbl, evs112Tbl, evs113Tbl, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0,         0,         0,         0,         0,         0, 0, 0, 0,         0,         0,         0,         0,         0,         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
 
 VOICE_DATA evm101TblE[3] = {
@@ -418,6 +418,13 @@ VOICE_DATA evm131TblE[3] = {
     { 188395520, 358400 },
 };
 
+VOICE_DATA* evVoiceDataVol1ME[51] = {
+    0,          evm101TblE, evm102TblE, evm103TblE, evm104TblE, 0,          0, 0,          0,          0,          evm110TblE, evm111TblE, evm112TblE,
+    evm113TblE, evm114TblE, evm115TblE, evm116TblE, evm117TblE, evm118TblE, 0, evm120TblE, evm121TblE, evm122TblE, evm123TblE, evm124TblE, evm125TblE,
+    evm126TblE, evm127TblE, evm128TblE, evm129TblE, evm130TblE, evm131TblE, 0, 0,          0,          0,          0,          0,          0,
+    0,          0,          0,          0,          0,          0,          0, 0,          0,          0,          0,          0,
+};
+
 VOICE_DATA evs100TblE[5] = {
     { 0, 322274 }, { 323584, 656864 }, UNVOICED_LINE, { 980992, 496752 }, { 1478656, 1079718 },
 };
@@ -471,14 +478,10 @@ VOICE_DATA evs113TblE[1] = {
     { 32004096, 174594 },
 };
 
-VOICE_DATA* evVoiceDataVol1ME[sEventVoiceDirectorySlots] = {
-    0,          evm101TblE, evm102TblE, evm103TblE, evm104TblE, 0,          0,          0,          0,          0,          evm110TblE,
-    evm111TblE, evm112TblE, evm113TblE, evm114TblE, evm115TblE, evm116TblE, evm117TblE, evm118TblE, 0,          evm120TblE, evm121TblE,
-    evm122TblE, evm123TblE, evm124TblE, evm125TblE, evm126TblE, evm127TblE, evm128TblE, evm129TblE, evm130TblE, evm131TblE,
-};
-
-VOICE_DATA* evVoiceDataVol1SE[sEventVoiceDirectorySlots] = {
-    evs100TblE, evs101TblE, evs102TblE, evs103TblE, evs104TblE, 0, 0, 0, evs108TblE, evs109TblE, evs110TblE, evs111TblE, evs112TblE, evs113TblE,
+VOICE_DATA* evVoiceDataVol1SE[51] = {
+    evs100TblE, evs101TblE, evs102TblE, evs103TblE, evs104TblE, 0, 0, 0, evs108TblE, evs109TblE, evs110TblE, evs111TblE, evs112TblE, evs113TblE, 0, 0, 0,
+    0,          0,          0,          0,          0,          0, 0, 0, 0,          0,          0,          0,          0,          0,          0, 0, 0,
+    0,          0,          0,          0,          0,          0, 0, 0, 0,          0,          0,          0,          0,          0,          0, 0, 0,
 };
 
 #ifdef PC_PORT

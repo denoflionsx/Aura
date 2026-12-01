@@ -15,12 +15,13 @@ extern "C" float PC_Widescreen2DScale(void);
 #include "system/sysview.h"
 #include "system/system.h"
 #include "source/boss.h"
+#include <iterator>
 
 ccUprollStr::ccUprollStr()
 {
     int i;
 
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < std::ssize(line); i++) {
         line[i].str[0] = 0;
         line[i].alphaCnt = 0;
         line[i].alpha = 0;
@@ -53,11 +54,9 @@ void ccUprollStr::AddStr(const char* str, int fontColor, int fontType, float _sx
     int v;
     oldl = &line[lineTop];
 
-
     lineTop = lineTop < 15 ? lineTop + 1 : 0;
     lineNum = lineNum < 16 ? lineNum + 1 : 16;
     newl = &line[lineTop];
-
 
     sp0 = newl->str;
     spE = newl->str + 15;
@@ -68,7 +67,6 @@ void ccUprollStr::AddStr(const char* str, int fontColor, int fontType, float _sx
     *sp0 = 0;
     len = sp0 - newl->str;
 
-
     newl->alphaCnt = 24;
     newl->alpha = 0x80;
     newl->color = fontColor;
@@ -78,7 +76,6 @@ void ccUprollStr::AddStr(const char* str, int fontColor, int fontType, float _sx
 
     u = font->su;
     v = font->sv;
-
 
     u = (int)(_sx * (u << 4));
     v = (int)(_sy * (v << 4));
@@ -91,8 +88,6 @@ void ccUprollStr::AddStr(const char* str, int fontColor, int fontType, float _sx
         oldl->addly = v + 16 - oldl->ly;
         oldl->addlyF = (float)oldl->addly;
     }
-
-
 
     newl->addly = 0x120;
     newl->lyF = 0.0f;
@@ -113,11 +108,9 @@ void ccUprollStr::Draw()
     if (dispSw && lnum) {
         now = &line[lineTop];
 
-
         lx = x << 4;
         ly = y << 4;
         for (i = 0; i < lnum; i++) {
-
             font->SetType(now->ftype & 0xF);
             font->Scale(sx = now->sx, now->sy);
             font->ctrl |= 0x10;
@@ -127,7 +120,6 @@ void ccUprollStr::Draw()
             font->SetPos((lx + now->lx) >> 4, ((ly -= now->ly) >> 4) - (int)sy);
             font->SetAlpha(now->alpha);
             font->MakePacketStr(now->str, 0);
-
 
             if (--now < line) {
                 now = &line[15];
@@ -152,11 +144,6 @@ void ccUprollStr::Ctrl()
 
         ly = 0;
         displine = 0;
-
-
-
-
-
 
         for (i = 0; i < lnum; i++) {
             if (PC_DynamicTimestepActive()) {
@@ -187,7 +174,6 @@ void ccUprollStr::Ctrl()
                 }
             }
             else {
-
                 yd = now->addly;
                 if (yd) {
                     yd >>= 2;
@@ -198,8 +184,6 @@ void ccUprollStr::Ctrl()
                     now->addly -= yd;
                 }
                 ly += now->ly;
-
-
 
                 now->alphaCnt--;
                 // Keep the float mirrors level so a switch to dynamic picks up here.
@@ -219,7 +203,6 @@ void ccUprollStr::Ctrl()
                 }
             }
 
-
             if (ly > 0xA00) {
                 break;
             }
@@ -234,12 +217,10 @@ void ccUprollStr::Ctrl()
             }
             now->alpha = alpha;
 
-
             if (--now < line) {
                 now = &line[15];
             }
         }
-
 
         lineNum = displine;
     }
@@ -283,10 +264,8 @@ void ccDamUprStr::CtrlAll()
     int n;
     int n1;
     for (nowl = root.next; nowl != &root; nowl = nextl) {
-
         nextl = nowl->next;
         damupr = DamUprOf(nowl);
-
 
         if (!damupr->ch) {
             continue;
@@ -299,24 +278,13 @@ void ccDamUprStr::CtrlAll()
             }
         }
         else {
-
-
-
-
             chtype = damupr->ch->base->type;
-
 
             meterOfsY = 0;
 
             if (chtype & 2) {
-
-
-
-
-
                 if (checkCameraID() == 1 && checkCameraType() == 1) {
                     n = checkPartyMenberNum(damupr->ch->base->id);
-
 
                     n1 = ccConditionIconNum(damupr->ch) + 4;
 
@@ -332,8 +300,6 @@ void ccDamUprStr::CtrlAll()
                 vec[2] += 0.9f * damupr->ch->base->height;
                 meterOfsY = 16;
             }
-
-
 
             f = 0;
             ZERO_VECTOR(vec2);
@@ -388,7 +354,6 @@ void ccDamUprStr::DrawAll()
     ccDamUprStr* damupr;
     for (nowl = root.next; nowl != &root; nowl = nowl->next) {
         damupr = DamUprOf(nowl);
-
 
         damupr->uproll.Draw();
     }
@@ -468,7 +433,155 @@ int ccConditionIconNum(ccChar* cmnd)
     }
 
     for (int i = 0; i < 21; i++) {
-        n1 = IconNo(i, con, bta, atr);
+        n1 = -1;
+        switch (i) {
+        case 0:
+            if (con->poison) {
+                n1 = 0;
+            }
+            break;
+        case 1:
+            if (con->curse) {
+                n1 = 6;
+            }
+            break;
+        case 2:
+            if (con->paralysis) {
+                n1 = 1;
+            }
+            break;
+        case 3:
+            if (con->sleep) {
+                n1 = 5;
+            }
+            break;
+        case 4:
+            if (con->confusion) {
+                n1 = 4;
+            }
+            break;
+        case 5:
+            if (con->charm) {
+                n1 = 3;
+            }
+            break;
+        case 6:
+            if (con->speed) {
+                if (con->speedValue < 1.0f) {
+                    n1 = 2;
+                }
+                else if (con->speedValue > 1.0f) {
+                    n1 = 22;
+                }
+            }
+            break;
+        case 7:
+            if (bta->pAtk < 0) {
+                n1 = 7;
+            }
+            else if (bta->pAtk > 0) {
+                n1 = 23;
+            }
+            break;
+        case 8:
+            if (bta->pDef < 0) {
+                n1 = 8;
+            }
+            else if (bta->pDef > 0) {
+                n1 = 24;
+            }
+            break;
+        case 9:
+            if (bta->pHit < 0) {
+                n1 = 9;
+            }
+            else if (bta->pHit > 0) {
+                n1 = 25;
+            }
+            break;
+        case 10:
+            if (bta->mAtk < 0) {
+                n1 = 10;
+            }
+            else if (bta->mAtk > 0) {
+                n1 = 26;
+            }
+            break;
+        case 11:
+            if (bta->mDef < 0) {
+                n1 = 11;
+            }
+            else if (bta->mDef > 0) {
+                n1 = 27;
+            }
+            break;
+        case 12:
+            if (bta->mHit < 0) {
+                n1 = 12;
+            }
+            else if (bta->mHit > 0) {
+                n1 = 28;
+            }
+            break;
+        case 13:
+            if (atr->soil < 0) {
+                n1 = 13;
+            }
+            else if (atr->soil > 0) {
+                n1 = 29;
+            }
+            break;
+        case 14:
+            if (atr->water < 0) {
+                n1 = 14;
+            }
+            else if (atr->water > 0) {
+                n1 = 30;
+            }
+            break;
+        case 15:
+            if (atr->fire < 0) {
+                n1 = 15;
+            }
+            else if (atr->fire > 0) {
+                n1 = 31;
+            }
+            break;
+        case 16:
+            if (atr->wind < 0) {
+                n1 = 16;
+            }
+            else if (atr->wind > 0) {
+                n1 = 32;
+            }
+            break;
+        case 17:
+            if (atr->thunder < 0) {
+                n1 = 17;
+            }
+            else if (atr->thunder > 0) {
+                n1 = 33;
+            }
+            break;
+        case 18:
+            if (atr->dark < 0) {
+                n1 = 18;
+            }
+            else if (atr->dark > 0) {
+                n1 = 34;
+            }
+            break;
+        case 19:
+            if (con->regeneHP) {
+                n1 = 20;
+            }
+            break;
+        case 20:
+            if (con->regeneSP) {
+                n1 = 21;
+            }
+            break;
+        }
         if (n1 != -1) {
             n0++;
         }

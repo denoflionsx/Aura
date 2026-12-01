@@ -661,9 +661,9 @@ if(IMOQ_BUILD_GAME)
     add_library(imoq_game OBJECT ${IMOQ_GAME_SOURCES})
     if(IMOQ_MSVC_CLANG)
         # MSVC's UCRT and STL headers use C++11/14 constructs (e.g. noexcept) unconditionally.
-        set(IMOQ_GAME_CXX_STD -std=gnu++14 -Wno-c++11-narrowing -Wno-writable-strings)
+        set(IMOQ_GAME_CXX_STD -std=gnu++20 -Wno-c++11-narrowing -Wno-writable-strings -Wno-register)
     else()
-        set(IMOQ_GAME_CXX_STD -std=gnu++98)
+        set(IMOQ_GAME_CXX_STD -std=gnu++20 -Wno-c++11-narrowing -Wno-register)
     endif()
     target_compile_options(imoq_game PRIVATE
         ${IMOQ_QUOTE_INCLUDES}

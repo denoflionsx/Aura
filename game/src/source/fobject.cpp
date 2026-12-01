@@ -9,11 +9,20 @@
 #include "system/syslayer.h"
 #include "system/system.h"
 
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
+namespace {
+
+struct FieldObjectDrawScratch {
+    sceVu0FMATRIX local_world;
+    ccDrawModelParam param;
+};
+
+struct FieldCoverDrawScratch {
+    sceVu0FMATRIX local_world;
+    ccDrawModelParam param;
+    float t;
+};
+
+} // namespace
 
 inline float FadeValue(float l)
 {
@@ -87,10 +96,9 @@ FOBJECT::~FOBJECT()
     }
 }
 
-void FOBJECT::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname)
+void FOBJECT::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, const char* name, const char* anmname)
 {
     float xpos, ypos;
-
 
     if (anmname) {
         anm = new ccAnm;
@@ -103,19 +111,15 @@ void FOBJECT::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, 
 
     f->SetObjectPosition2(x, y, w, h, clump, 0, 0.0f);
 
-
-
-
-
-    xpos = 1200.0f * x + 1200.0f * w / 2.0f;
-    ypos = 1200.0f * y + 1200.0f * h / 2.0f;
+    xpos = FIELD::kChipUnits * x + FIELD::kChipUnits * w / 2.0f;
+    ypos = FIELD::kChipUnits * y + FIELD::kChipUnits * h / 2.0f;
 
     wp[0] = xpos;
     wp[1] = ypos;
     wp[3] = 1.0f;
 
-    mx = (int)(xpos / 600.0f);
-    my = (int)(ypos / 600.0f);
+    mx = (int)(xpos / FIELD::kQuadUnits);
+    my = (int)(ypos / FIELD::kQuadUnits);
 }
 
 void FOBJECT::Draw(float*)
@@ -160,7 +164,6 @@ FOBJECT2::FOBJECT2()
 
 FOBJECT2::~FOBJECT2()
 {
-
     if (model) {
         delete model;
     }
@@ -174,7 +177,7 @@ FOBJECT2::~FOBJECT2()
     }
 }
 
-void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname)
+void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, const char* name, const char* anmname)
 {
     float xpos, ypos;
     int j;
@@ -190,8 +193,8 @@ void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs,
         clump = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(name, 0));
     }
 
-    xpos = 1200.0f * x + 1200.0f * w / 2.0f;
-    ypos = 1200.0f * y + 1200.0f * h / 2.0f;
+    xpos = FIELD::kChipUnits * x + FIELD::kChipUnits * w / 2.0f;
+    ypos = FIELD::kChipUnits * y + FIELD::kChipUnits * h / 2.0f;
 
     wp[0] = xpos;
     wp[1] = ypos;
@@ -203,26 +206,20 @@ void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs,
         }
     }
 
-    mx = (int)(xpos / 600.0f);
-    my = (int)(ypos / 600.0f);
+    mx = (int)(xpos / FIELD::kQuadUnits);
+    my = (int)(ypos / FIELD::kQuadUnits);
 }
 
 void FOBJECT2::Draw()
 {
-    struct S {
-        sceVu0FMATRIX local_world;
-        ccDrawModelParam param;
-    };
     float x, y, l;
     sceVu0FVECTOR tmp;
-    S* s;
+    FieldObjectDrawScratch* s;
     sceVu0CopyVector(tmp, wp);
     ccTransPosW2P(lp, tmp);
     ccTransPosP2W(tmp, lp);
 
     disp = 1;
-
-
 
     x = lp[0] * lp[0];
     y = lp[1] * lp[1];
@@ -243,7 +240,6 @@ void FOBJECT2::Draw()
     rot[3] = 1.0f;
 
     if (clump || anm) {
-
         if (anm) {
             anm->AnimateForward();
             SetFade2(anm, l);
@@ -261,20 +257,12 @@ void FOBJECT2::Draw()
         }
     }
     else if (model) {
-
-
-
-
-
-        s = (S*)ccSpadAlloc(sizeof(S));
-
+        s = (FieldObjectDrawScratch*)ccSpadAlloc(sizeof(FieldObjectDrawScratch));
 
         sceVu0UnitMatrix(s->local_world);
         sceVu0TransMatrix(s->local_world, s->local_world, pos);
 
-
         SetDrawParam(&s->param, s->local_world, 1.0f);
-
 
         model->Draw(&s->param);
 
@@ -284,7 +272,6 @@ void FOBJECT2::Draw()
 
 void FOBJECT2::HitEnable()
 {
-
     if (clump || anm) {
         if (anm) {
             anm->SetTransMatrix(wp);
@@ -314,9 +301,8 @@ FCOVER::~FCOVER()
     }
 }
 
-void FCOVER::SetPosition(int, int, int t, FIELD*, ccStream* ccs, char* name, float z)
+void FCOVER::SetPosition(int, int, int t, FIELD*, ccStream* ccs, const char* name, float z)
 {
-
     model = new ccModel((ccModelChunk*)ccs->GetChunkAdrsF(name, 0));
     model->Duplicate(0x27);
 
@@ -345,28 +331,14 @@ void FCOVER::SetPosition(int, int, int t, FIELD*, ccStream* ccs, char* name, flo
 
 void FCOVER::Draw(float* p)
 {
-    struct S {
-        sceVu0FMATRIX local_world;
-        ccDrawModelParam param;
-        float t;
-    };
     sceVu0FVECTOR lp;
     float l;
-    S* s;
+    FieldCoverDrawScratch* s;
     if (model) {
-
         ccTransPosW2P(lp, p);
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l <= 7200.0f) {
-
-
-
-
-
-
-
-            s = (S*)ccSpadAlloc(sizeof(S));
-
+            s = (FieldCoverDrawScratch*)ccSpadAlloc(sizeof(FieldCoverDrawScratch));
 
             sceVu0UnitMatrix(s->local_world);
             sceVu0TransMatrix(s->local_world, s->local_world, p);
@@ -379,9 +351,7 @@ void FCOVER::Draw(float* p)
                 s->t /= 500.0f;
             }
 
-
             SetDrawParam(&s->param, s->local_world, s->t);
-
 
             model->Draw(&s->param);
 

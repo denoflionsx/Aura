@@ -1,8 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 803 after 12
-#pragma name_counter 1134 after 239
-#pragma name_counter 1259 after 347
 #include "eetypes.h"
 #include "source/mother.h"
 #include "source/snow.h"
@@ -16,6 +11,7 @@
 #include "system/system.h"
 
 #include "source/area07.h"
+#include <iterator>
 
 static STATIC_MODEL_INFO EA_MODELTABLE07[8] = {
     { 2, "MDL_se1_7ob1_1", 0, 0, 100000.0f }, { 2, "MDL_se1_7ob1_2", 0, 0, 100000.0f }, { 2, "MDL_se1_7ob1_3", 0, 0, 100000.0f },
@@ -28,7 +24,7 @@ STATIC_OBJ_INFO EA_OBJTABLE07[2] = {
     { 2, 0, "ANM_se1_7wi1a", 0, 0, 100000.0f },
 };
 
-static char* EA_BGNAME07[4] = {
+static const char* EA_BGNAME07[4] = {
     "CMP_se1_7bg1",
     "CMP_se1_7cl3",
     "CMP_se1_7cl1",
@@ -59,28 +55,15 @@ EVENTAREA07::EVENTAREA07()
 {
     int i;
 
-
-
-
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     anmFlag = 0;
-
-
 
     ccs = ccStream::GetCCSAdrs("se1_7_1");
     effccs = ccStream::GetCCSAdrs("town_z");
 
     lensflare = new LENSFLARE(effccs);
 
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < std::ssize(cloud); i++) {
         cloud[i] = 0;
-    }
-
-    for (i = 0; i < 50; i++) {
-        modelArray[i] = 0;
-    }
-    for (i = 0; i < 25; i++) {
-        anmArray[i] = 0;
     }
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
@@ -93,6 +76,7 @@ EVENTAREA07::EVENTAREA07()
     pos[2] = 0.0f;
     dirc = 0;
     lightNum = 0;
+    lightList.clear();
     ChangeBlock(0);
 }
 
@@ -100,7 +84,7 @@ EVENTAREA07::~EVENTAREA07()
 {
     int i;
 
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < std::ssize(cloud); i++) {
         delete cloud[i];
     }
     delete lensflare;
@@ -118,17 +102,15 @@ void EVENTAREA07::ChangeBlock(int block)
     ccDummyPosRotChunk* dmy;
     blk = block;
 
-
-
-
-    for (i = 0; i < 50; i++) {
-        delete modelArray[i];
-        modelArray[i] = 0;
+    for (STATICMODEL* model : modelArray) {
+        delete model;
     }
-    for (i = 0; i < 25; i++) {
-        delete anmArray[i];
-        anmArray[i] = 0;
+
+    modelArray.clear();
+    for (STATICOBJECT* object : anmArray) {
+        delete object;
     }
+    anmArray.clear();
     for (i = 0; i < 5; i++) {
         delete bg[i];
         bg[i] = 0;
@@ -136,13 +118,13 @@ void EVENTAREA07::ChangeBlock(int block)
 
     if (lightNum) {
         for (i = lightNum - 1; i > 0; i--) {
-            RemoveLight(lightList[i]);
+            cc3d->lightGrp.DelGrp(lightList[i]);
         }
     }
 
     delete lgtAnm;
 
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < std::ssize(cloud); i++) {
         delete cloud[i];
         cloud[i] = 0;
     }
@@ -152,22 +134,9 @@ void EVENTAREA07::ChangeBlock(int block)
         g = 0xFA;
         b = 0xDC;
 
-
-
-
         unsigned int fogcolor = r | (g << 8) | (b << 16);
         cc3d->SetFog(15000.0f, 35000.0f, 0.0f, 80.0f, fogcolor);
         ccSys->SetClearColor(fogcolor);
-
-
-
-
-        for (i = 0; i < 50; i++) {
-            modelArray[i] = 0;
-        }
-        for (i = 0; i < 25; i++) {
-            anmArray[i] = 0;
-        }
         for (i = 0; i < 5; i++) {
             bg[i] = 0;
         }
@@ -176,22 +145,16 @@ void EVENTAREA07::ChangeBlock(int block)
         anmNum = 2;
 
         for (i = 0; i < modelNum; i++) {
-            modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLE07[i]);
+            modelArray.push_back(new STATICMODEL(ccs, &EA_MODELTABLE07[i]));
         }
         for (i = 0; i < anmNum; i++) {
-            anmArray[i] = new STATICOBJECT(ccs, &EA_OBJTABLE07[i]);
+            anmArray.push_back(new STATICOBJECT(ccs, &EA_OBJTABLE07[i]));
         }
 
-
-
-
-        for (i = 0; i < sizeof(EA_BGNAME07) / sizeof(char*); i++) {
-            bg[i] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(EA_BGNAME07[i], 0));
+        for (i = 0; i < static_cast<int>(sizeof(EA_BGNAME07) / sizeof(char*)); i++) {
+            bg[i] = new ccClump((ccClumpChunk*)GetChunk(ccs, EA_BGNAME07[i]));
             bg[i]->SetFogSw(0);
         }
-
-
-
 
         lgtAnm = new ccAnm;
         lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
@@ -202,29 +165,28 @@ void EVENTAREA07::ChangeBlock(int block)
 
         lightNum = 0;
 
+        lightList.clear();
+
         lgtAnm->GetAmbient(amb);
         cc3d->SetAmbient(amb);
 
-        for (i = 0; i < sizeof(eventarea07Light) / sizeof(LIGHT_INFO); i++) {
+        for (i = 0; i < std::ssize(eventarea07Light); i++) {
             switch (eventarea07Light[i].type) {
             case 0:
                 dist = (ccDistantLight*)lgtAnm->GetSubstAdrsF(eventarea07Light[i].lightName, 0);
                 cc3d->lightGrp.AddGrp(dist);
                 worldman->SetLightDirection(dist);
-                lightList[lightNum] = dist;
+                lightList.push_back(dist);
                 lightNum++;
                 break;
             case 1:
                 omni = (ccOmniLight*)lgtAnm->GetSubstAdrsF(eventarea07Light[i].lightName, 0);
                 cc3d->lightGrp.AddGrp(omni);
-                lightList[lightNum] = omni;
+                lightList.push_back(omni);
                 lightNum++;
                 break;
             }
         }
-
-
-
 
         bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
         objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -239,11 +201,9 @@ void EVENTAREA07::ChangeBlock(int block)
         }
         dmy->pos[3] = dmy->rot[2];
 
-
-
         worldman->SetStartPos(dmy->pos);
 
-        for (i = 0; i < 25; i++) {
+        for (i = 0; i < std::ssize(cloud); i++) {
             cloud[i] = new CLOUD;
             cloud[i]->Init(effccs, 1);
         }
@@ -258,19 +218,7 @@ void EVENTAREA07::ChangeBlock(int block)
         b = 0;
         unsigned int fogcolor = r | (g << 8) | (b << 16);
 
-
-
         cc3d->SetFog(500.0f, 5000.0f, 0.0f, 80.0f, fogcolor);
-
-
-
-
-        for (i = 0; i < 50; i++) {
-            modelArray[i] = 0;
-        }
-        for (i = 0; i < 25; i++) {
-            anmArray[i] = 0;
-        }
         for (i = 0; i < 5; i++) {
             bg[i] = 0;
         }
@@ -279,11 +227,8 @@ void EVENTAREA07::ChangeBlock(int block)
         anmNum = 0;
 
         for (i = 0; i < modelNum; i++) {
-            modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLE0702[i]);
+            modelArray.push_back(new STATICMODEL(ccs, &EA_MODELTABLE0702[i]));
         }
-
-
-
 
         lgtAnm = new ccAnm;
         lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
@@ -294,29 +239,28 @@ void EVENTAREA07::ChangeBlock(int block)
 
         lightNum = 0;
 
+        lightList.clear();
+
         lgtAnm->GetAmbient(amb);
         cc3d->SetAmbient(amb);
 
-        for (i = 0; i < sizeof(eventarea0702Light) / sizeof(LIGHT_INFO); i++) {
+        for (i = 0; i < std::ssize(eventarea0702Light); i++) {
             switch (eventarea0702Light[i].type) {
             case 0:
                 dist = (ccDistantLight*)lgtAnm->GetSubstAdrsF(eventarea0702Light[i].lightName, 0);
                 cc3d->lightGrp.AddGrp(dist);
                 worldman->SetLightDirection(dist);
-                lightList[lightNum] = dist;
+                lightList.push_back(dist);
                 lightNum++;
                 break;
             case 1:
                 omni = (ccOmniLight*)lgtAnm->GetSubstAdrsF(eventarea0702Light[i].lightName, 0);
                 cc3d->lightGrp.AddGrp(omni);
-                lightList[lightNum] = omni;
+                lightList.push_back(omni);
                 lightNum++;
                 break;
             }
         }
-
-
-
 
         bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
         objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -359,11 +303,7 @@ void EVENTAREA07::DrawBG()
         }
     }
 
-
-
-
-
-    for (i = 0; i < sizeof(EA_moveTex07) / sizeof(MOVETEX); i++) {
+    for (i = 0; i < std::ssize(EA_moveTex07); i++) {
         MoveTexture(&EA_moveTex07[i], ccs);
     }
 
@@ -377,7 +317,6 @@ void EVENTAREA07::DrawBG()
 
 void EVENTAREA07::DrawObj()
 {
-
     int i;
 
     objTexGrp->LockBlt();
@@ -400,7 +339,6 @@ void EVENTAREA07::DrawObj()
 
 void EVENTAREA07::DrawObj2()
 {
-
     int i;
 
     objTexGrp2->LockBlt();
@@ -423,7 +361,6 @@ void EVENTAREA07::DrawObj2()
 
 void EVENTAREA07::DrawFloor()
 {
-
     int i;
 
     floorTexGrp->LockBlt();
@@ -447,7 +384,6 @@ void EVENTAREA07::Draw()
 {
     int i;
 
-
     if (!blk) {
         DrawBG();
         worldman->SetActiveLayer(1);
@@ -456,7 +392,7 @@ void EVENTAREA07::Draw()
         DrawFloor();
 
         worldman->SetActiveLayer(3);
-        for (i = 0; i < 25; i++) {
+        for (i = 0; i < std::ssize(cloud); i++) {
             cloud[i]->Move();
             cloud[i]->Draw();
         }

@@ -9,6 +9,8 @@
 // characters' names, point into this game).
 #include "portability.h"
 #include "source/ccSaveData.h"
+#include "source/sdmng.h"
+#include "source/constants.h"
 #include "source/mcard.h"
 #include "source/mother.h"
 #include "pc_desktop.h"
@@ -32,20 +34,25 @@ int PC_QuickStart()
         return 0;
     }
     int file = atoi(e) >= 1 && atoi(e) <= 12 ? atoi(e) : 1;
-    if (!ccMc || !saveData) {
+    if (!ccMc || !saveData || !saveSys) {
         ps2_log("[quick] no memory card: showing the title");
         return 0;
     }
     saveData->NewGame(1); // as the title does before any load (mother.cpp: ccSetupDemo): the cast's name buffers
-    unsigned char* bytes = (unsigned char*)ccMalloc(PC_SAVE_FILE_SIZE); // (the PS2's layout: sdmng.cpp)
-    int ret = ccMc->DataRead(0, 0, file - 1, bytes, PC_SAVE_FILE_SIZE, volumeNum);
-    if (ret == 5) {
+    // As the load screen reads it (sdmng.cpp: ReadInfo, then ReadSlot), the four-volume folder
+    // first, then the volumes' own (Infection's saves among them)
+    saveSys->port = 0;
+    saveSys->fileNum = file - 1;
+    int ret = 0x2018;
+    for (int vol = imoq::kUnifiedSaveVolume; vol >= 1 && ret != 0x1017; vol--) {
+        if (saveSys->ReadInfo(vol) && (vol == imoq::kUnifiedSaveVolume ? saveSys->GetInfo(file - 1) : saveSys->GetInfoPrev(file - 1))->status) {
+            ret = saveSys->ReadSlot(vol);
+        }
+    }
+    if (ret != 0x1017) {
         ps2_log("[quick] memory card file %d did not load: showing the title", file);
-        ccFree(bytes);
         return 0;
     }
-    PC_SaveDataUnpack(saveData, bytes);
-    ccFree(bytes);
     saveData->LoadGame(); // as the title's Continue does (demo.cpp): names and settings from the save
 
     ps2_log("[quick] loaded memory card file %d; logging into The World (town %d)", file, saveData->lastTown);

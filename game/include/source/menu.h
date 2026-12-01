@@ -1,8 +1,110 @@
 #ifndef MENU_H
 #define MENU_H
 
+#include "imoq/vector.h"
 #include "source/common.h"
+#include "source/inventory.h"
 #include "source/menuwin.h"
+
+// Menu screens; each is a row of menuElementData in menu.cpp, in this order.
+enum MenuId : int {
+    kMenuPersonalTown,
+    kMenuPersonalField,
+    kMenuPersonalDungeon,
+    kMenuChat,
+    kMenuSkill,
+    kMenuItem,
+    kMenuImportantItem,
+    kMenuThrowItem,
+    kMenuStatus,
+    kMenuParty,
+    kMenuGateout,
+    kMenuLogout,
+    kMenuOption,
+    kMenuController,
+    kMenuVibration,
+    kMenuScreen,
+    kMenuSound,
+    kMenuReset,
+    kMenuDataDrainDemo,
+    kMenuVoice,
+    kMenuStrwin,
+    kMenuSpc,
+    kMenuPc,
+    kMenuNpc,
+    kMenuVender,
+    kMenuRecorder,
+    kMenuFairyshop,
+    kMenuBreeder,
+    kMenuGate,
+    kMenuGetItem,
+    kMenuReplaceItem,
+    kMenuItemStatus,
+    kMenuItemBox,
+    kMenuTrapBox,
+    kMenuItemObj,
+    kMenuTrapObj,
+    kMenuSymbol,
+    kMenuVirus,
+    kMenuItemIdol,
+    kMenuTimeIdol,
+    kMenuFountain,
+    kMenuFountain2,
+    kMenuFountain3,
+    kMenuFood,
+    kMenuNorainu,
+    kMenuOtonainu,
+    kMenuInu,
+    kMenuTalk,
+    kMenuTrade,
+    kMenuTradeSub,
+    kMenuPresent,
+    kMenuSell,
+    kMenuBuy,
+    kMenuRecord,
+    kMenuItemDeposit,
+    kMenuItemDraw,
+    kMenuBreeding,
+    kMenuGtRandom,
+    kMenuGtNew,
+    kMenuGtList,
+    kMenuGtRecord,
+    kMenuGtTown,
+    kMenuGtHack,
+    kMenuEquipment,
+    kMenuEquipStatus,
+    kMenuTarget,
+    kMenuDataDrain,
+    kMenuDataDrainSub,
+    kMenuPartyIn,
+    kMenuPartyOut,
+    kMenuPartyDisband,
+    kMenuChat1,
+    kMenuChat2,
+    kMenuChat3,
+    kMenuStream,
+    kMenuPersonalT,
+    kMenuPartyT,
+    kMenuPartyInT,
+    kMenuGateT,
+    kMenuGtNewT,
+    kMenuPersonalTS,
+    kMenuSkillT,
+    kMenuTargetT,
+    kMenuChatT,
+    kMenuItemBoxT,
+    kMenuItemBoxT2,
+    kMenuTransField,
+    kMenuAreaInfo,
+    kMenuGusoRace,
+    kMenuGusoRecord,
+    kMenuRegistNpc,
+    kMenuRegist,
+    kMenuIdle,
+    kMenuCount,
+};
+// openReqNum flag: open the menu without the window animation
+inline constexpr int kMenuOpenNoWindow = 0x1000;
 
 class ccFont;
 class ccKanji;
@@ -10,7 +112,6 @@ class ccLayer;
 class ccScFade;
 class ccSprite;
 class ccTscb;
-class ccItemList;
 
 class ccMenuCtrl {
 public:
@@ -89,18 +190,24 @@ public:
     /* 0x10E */ signed short chatEquipStatus[2];
     /* 0x112 */ ccEquipment chatEquip[2];
     /* 0x12A */ signed short mailCnt;
-    /* 0x12C */ signed short protect[12];
-    /* 0x144 */ signed short protectCnt[12];
-    /* 0x15C */ ccChar* protectChar[12];
-    /* 0x18C */ int temp[8];
-    /* 0x1AC */ int drainItem[17];
-    /* 0x1F0 */ int drainItemCnt;
-    /* 0x1F4 */ ccChar* subTarget[16];
-    /* 0x234 */ ccChar* dummyTarget;
-    /* 0x238 */ int itemNum;
-    /* 0x23C */ int trapNum;
+    // Adult grunties counted when the menu opens in town
+    /* 0x12C */ signed short pgAdultCnt;
+    /* 0x12E */ signed short protect[12];
+    /* 0x146 */ signed short protectCnt[12];
+    /* 0x160 */ ccChar* protectChar[12];
+    /* 0x190 */ int temp[8];
+    imoq::Vector<int> drainItem; // reward slots: the target, then one per extra drained enemy
+    /* 0x1F4 */ int drainItemCnt;
+    imoq::Vector<ccChar*> subTarget;
+    imoq::Vector<ccChar*> hudTargets;
+    imoq::Vector<ccChar*> menuTargets;
+    imoq::Vector<ccItemList> importantItems;
+    ccChar* dummyTarget;
+    // Set while an idol is used from the menu; party chat commands wait for it
+    int idolUse;
+    int itemNum;
+    int trapNum;
 
-    // Full member list, retail order, for the owning unit
     ccMenuCtrl();
     ~ccMenuCtrl();
     void InitMenuList();
@@ -132,8 +239,8 @@ public:
     void SetProtect(int pn, ccChar* c);
     void SetSkillList(int sid, int ca, short* sklist, int flag);
     void SetItemList(int sid, int ca, ccItemList* itlist, int flag);
-    void SetImportantItemList(int ca, ccItemList* itlist, int flag);
-    void SetPlItemList(int ca, ccItemList* itlist, int flag);
+    void SetImportantItemList(int page, bool updateSelection);
+    void SetPlItemList(int ca, std::span<ccItemList> itlist, int flag);
     int AddSpcItem(ccChar* spc, int ca, int id, int num, int tf);
     void AddSpcItemSub(ccChar* spc, int ca, int id, int num);
     void SystemMenu();
@@ -142,6 +249,7 @@ public:
     void ChatMenu1();
     void ChatMenu2();
     void ChatMenu3();
+    void DrawTargetNames();
     void SkillMenu();
     void SkillMenuDisp();
     void ItemMenu();
@@ -254,6 +362,14 @@ public:
     void ItemBoxMenuT();
     void TransFieldMenu();
     void AreaInfoMenu();
+    // Grunty race entry and records, the item registry and its NPC
+    void GusoRaceMenu();
+    void GusoRaceMenuDisp();
+    void GusoRecordMenu();
+    void GusoRecordMenuDisp();
+    void RegistNpcMenu();
+    void RegistMenu();
+    void RegistMenuDisp();
 
     void BackMenu();
 
@@ -280,10 +396,7 @@ public:
     {
         return menuFade;
     }
-}; /* size 0x240 */
-#ifndef PC_PORT
-typedef char check_size_ccMenuCtrl[sizeof(ccMenuCtrl) == 0x240 ? 1 : -1];
-#endif
+}; /* size 0x238 */
 
 extern ccMenuCtrl* ccMenu;
 

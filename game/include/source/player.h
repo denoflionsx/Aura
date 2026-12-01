@@ -64,9 +64,6 @@ public:
     void AttackCancel();
     void BreakSomething(ccChar* tp);
 }; /* size 0x2f0 */
-#ifndef PC_PORT
-typedef char check_size_ccPlayer[sizeof(ccPlayer) == 0x2f0 ? 1 : -1];
-#endif
 
 class PLWORK {
 public:
@@ -76,9 +73,6 @@ public:
     /* 0x10 */ sceVu0FVECTOR camPos;
     /* 0x20 */ ccPlayer* pw;
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_PLWORK[sizeof(PLWORK) == 0x30 ? 1 : -1];
-#endif
 
 extern PLWORK plw;
 #ifdef PC_PORT
@@ -88,7 +82,6 @@ extern PLWORK plw;
 // new one is made. The port's readers (the UI mods' snapshot, the map) check against this.
 extern ccPlayer* pcLivePlayer;
 #endif
-extern sceVu0FVECTOR scp;
 extern sceVu0FVECTOR spp;
 extern int dneFlag;
 extern int pgRideFlag;

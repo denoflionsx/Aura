@@ -1,6 +1,7 @@
 #include "system/sysaxis.h"
 #include "libvu0.h"
 #include "math.h"
+#include <iterator>
 
 // Rotation axis of m; -1 if degenerate
 int EigenVector(float* t, float* v0, sceVu0FMATRIX m)
@@ -10,16 +11,14 @@ int EigenVector(float* t, float* v0, sceVu0FMATRIX m)
     sceVu0FVECTOR nv;
     int i;
     int j;
-    int maxcol;
+    int maxcol = 0;
     float f;
     float maxf;
     sceVu0CopyMatrix(me, m);
 
-
     for (i = 0; i < 3; i++) {
         me[i][i] -= 1.0f;
     }
-
 
     maxf = -1.0f;
     for (i = 0; i < 3; i++) {
@@ -34,20 +33,15 @@ int EigenVector(float* t, float* v0, sceVu0FMATRIX m)
         }
     }
 
-
     for (i = 0; i < 3; i++) {
         v0[i] = me[(maxcol + 1) % 3][i];
         v1[i] = me[(maxcol + 2) % 3][i];
     }
     v0[3] = v1[3] = 1.0f;
 
-
     sceVu0OuterProduct(nv, v0, v1);
 
-
     sceVu0Normalize(t, nv);
-
-
 
     return maxf < 1e-11f ? -1 : 1;
 }
@@ -88,7 +82,6 @@ void m2a(float* a, sceVu0FMATRIX m)
     }
 
     else {
-
         EigenVec2Mat(eig, a, vt);
         sceVu0TransposeMatrix(ieig, eig);
         sceVu0MulMatrix(r1, m, ieig);
@@ -112,7 +105,7 @@ void a2m(sceVu0FMATRIX m, float* a)
 
     c = cosf(a[3]);
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(xyz); i++) {
         sceVu0ScaleVector(xyz[i], a, a[i]);
     }
 
@@ -130,9 +123,8 @@ void a2m(sceVu0FMATRIX m, float* a)
         }
     }
 
-
     c = 1.0f - c;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(xyz); i++) {
         sceVu0ScaleVector(xyz[i], xyz[i], c);
     }
 

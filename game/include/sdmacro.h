@@ -63,7 +63,6 @@
 #define SD_VOICE_XX (0x1f << 1)
 #define SD_VOICE(no) ((no) << 1)
 
-
 /* param */
 #define SD_VP_VOLL (0x00 << 8)
 #define SD_VP_VOLR (0x01 << 8)
@@ -85,7 +84,6 @@
 #define SD_P_MVOLXL ((0x11 << 8) + (0x01 << 7))
 #define SD_P_MVOLXR ((0x12 << 8) + (0x01 << 7))
 
-
 /* switch */
 #define SD_S_PMON (0x13 << 8)
 #define SD_S_NON (0x14 << 8)
@@ -97,7 +95,6 @@
 #define SD_S_VMIXR (0x1a << 8)
 #define SD_S_VMIXER (0x1b << 8)
 
-
 /* address */
 #define SD_A_ESA (0x1c << 8)
 #define SD_A_EEA (0x1d << 8)
@@ -106,7 +103,6 @@
 #define SD_VA_SSA ((0x20 << 8) + (0x01 << 6))
 #define SD_VA_LSAX ((0x21 << 8) + (0x01 << 6))
 #define SD_VA_NAX ((0x22 << 8) + (0x01 << 6))
-
 
 /* CoreAttr */
 #define SD_C_EFFECT_ENABLE (1 << 1)
@@ -127,7 +123,6 @@
 #define SD_SPDIF_MEDIA_CD 0x000
 #define SD_SPDIF_MEDIA_DVD 0x800
 
-
 /* MIX */
 #define SD_MMIX_SINER (1 << 0)
 #define SD_MMIX_SINEL (1 << 1)
@@ -141,7 +136,6 @@
 #define SD_MMIX_MSNDEL (1 << 9)
 #define SD_MMIX_MSNDR (1 << 10)
 #define SD_MMIX_MSNDL (1 << 11)
-
 
 /* ADSR */
 #define SD_ADSR_MASK_AR 0xff00
@@ -170,7 +164,6 @@
 #define SD_ADSR1(x, y, z, w) ((x) | SD_ADSR_ARATE(y) | SD_ADSR_DRATE(z) | SD_ADSR_SLEVEL(w))
 #define SD_ADSR2(x, y, z, w) ((x) | SD_ADSR_SRATE(y) | (z) | SD_ADSR_RRATE(w))
 
-
 /* バッチコマンド用 */
 #define SD_BSET_PARAM 0x01
 #define SD_BGET_PARAM 0x11
@@ -183,7 +176,6 @@
 #define SD_WRITE_IOP 0x05
 #define SD_WRITE_EE 0x06
 #define SD_RETURN_EE 0x07
-
 
 /* 転送関係 */
 #define SD_TRANS_MODE_WRITE 0
@@ -233,7 +225,6 @@
 #define SD_REV_MODE_CLEAR_CH0 0x000
 #define SD_REV_MODE_CLEAR_CH1 0x200
 #define SD_REV_MODE_CLEAR_CH_MASK 0x200
-
 
 /* 初期化モード */
 #define SD_INIT_COLD 0

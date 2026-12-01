@@ -2,6 +2,5 @@
 // (port/assets/text_patch.cpp). Do not edit.
 
 static const PcTextTable pcTextTables_chartbl_chartbl[] = {
-    { "charTbl", (void*)&charTbl, sizeof(charTbl) },
 };
-static PcTextRegistrar pcTextRegistrar_chartbl_chartbl("chartbl", pcTextTables_chartbl_chartbl, 1);
+static PcTextRegistrar pcTextRegistrar_chartbl_chartbl("chartbl", pcTextTables_chartbl_chartbl, 0);

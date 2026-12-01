@@ -1,10 +1,18 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 860 after 31
+#include <iterator>
 #include "source/enemy_entry.h"
 #include "source/enetable.h"
 
 #include "source/enemytbl_text.inc"
+
+int ccGetEnemyCount()
+{
+    return static_cast<int>(std::size(enemyTbl));
+}
+
+int ccGetEnemyRaceCount()
+{
+    return static_cast<int>(std::size(ccEntryRaceTbl));
+}
 
 #ifdef PC_PORT
 #include "pc_text.h"

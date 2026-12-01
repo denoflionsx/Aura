@@ -18,6 +18,7 @@ public:
     /* 0x14 */ signed short pcmBuffMax;
     /* 0x16 */ signed short thPri;
     /* 0x18 */ int pcmErr0; // Writes refused (ring full)
+    /* 0x1C */ int voice; // Save data voice setting given to Open
 
     ccPcmSound()
     {
@@ -29,10 +30,11 @@ public:
         thPri = 5;
         pcmSema = -1;
         tscb = 0;
+        voice = 0;
     }
 
     ~ccPcmSound();
-    void Open();
+    void Open(int voice);
     void StartPlay();
     void NextData();
     void EndPlay();
@@ -49,7 +51,7 @@ public:
     static ccPcmSound* active;
     static unsigned char pcmFlag;
     static int sbuff[16];
-}; /* size 0x1c */
+}; /* size 0x20 */
 
 void ccPsmSoundPlayTh(ccTscb* tsm);
 

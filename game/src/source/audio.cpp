@@ -1,24 +1,11 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 978 after 16
-#pragma name_counter 985 after 22
-#pragma name_counter 1498 after 200
-#pragma name_counter 1556 after 248
-#pragma name_counter 1837 after 447
-#pragma name_counter 1961 after 542
-#pragma name_counter 900016 after 611
-#pragma name_counter 2030 after 613
-#pragma name_counter 2132 after 698
-#pragma name_counter 2370 after 887
-#pragma name_counter 2413 after 926
-#pragma name_counter 2518 after 1022
 #include "source/namemsg.h"
-#include "msl_vector.h"
+#include "imoq/vector.h"
 #include "string.h"
 #include "source/desktop_media.h"
 #include "source/MediaTbl.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
+#include "source/message.h"
 #include "source/mother.h"
 #include "source/sndlib.h"
 #include "source/stream.h"
@@ -31,7 +18,10 @@
 #include "system/sysview.h"
 #include "system/system.h"
 #include "system/thread.h"
+#include "source/registry.h"
 #include "source/audio.h"
+#include "imoq/text.h"
+#include <iterator>
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -52,21 +42,9 @@ static PcHitItems<16> pc_audio_rows;
 
 static void BgmRead(void* data);
 
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
-
 inline void SetViewFrame(ccLayer* l, float x, float y, float w, float h, float ay)
 {
-#pragma stale_hascall(0, 0, 1)
     l->view->SetFrame(x, y, w, h, w / 2.0f, h / 2.0f, 1.0f, ay);
-}
-
-inline void SetDtBgm(ccSaveData* data, int number)
-{
-    data->dtBgm = number;
 }
 
 int Audio_control::MainAudio_control()
@@ -76,9 +54,6 @@ int Audio_control::MainAudio_control()
     int m;
     switch (Accesmode) {
     case 0:
-
-
-
 
         SetData();
         Accesmode = 2;
@@ -93,8 +68,6 @@ int Audio_control::MainAudio_control()
         break;
     case 4:
 
-
-
         if (StrNumList.size() == 0) {
             if (ccSys->pad[0].push & saveData->assignPADcancel) {
                 Accesmode = 2;
@@ -106,17 +79,8 @@ int Audio_control::MainAudio_control()
         break;
     case 5:
 
-
         if (PreviewCount == 30) {
-
             DrawBack();
-
-
-
-
-
-
-
 
             if (Strkanji) {
                 delete[] Strkanji;
@@ -132,24 +96,14 @@ int Audio_control::MainAudio_control()
 
             tsmWake = ccCheckThreadMovingName("DESKTOP");
 
-
             tsmWake->mask |= 2;
-
-
 
             ccSleepAllThread();
 
             SimplePlayStream(TempStr->StrNum);
 
-
             ccWakeAllThread();
-
-
-
-
-
-
-
+            scFadeDef->Init();
 
             kanji = new ccKanji[Numremit];
             Strkanji = new ccKanji[Numremit];
@@ -161,7 +115,6 @@ int Audio_control::MainAudio_control()
                 Strkanji[m].SetColor(7);
             }
 
-
             ccSndMoviePlayer(1, NowNum);
             ccSys->SetFrameRate(1);
 
@@ -169,7 +122,6 @@ int Audio_control::MainAudio_control()
 
             scFadeDef->EntryFlash(30, 0x80000000);
         }
-
 
         Strlist();
         // The count leaves 30 on the frame the movie plays, tick or not, so it plays once.
@@ -182,7 +134,6 @@ int Audio_control::MainAudio_control()
         break;
     case 1:
 
-
         if (WaveList.size() == 0) {
             if (ccSys->pad[0].push & saveData->assignPADcancel) {
                 Accesmode = 2;
@@ -192,11 +143,8 @@ int Audio_control::MainAudio_control()
         }
         Wavelist();
     case 3:
-        // FAKEMATCH
-        TempAccesmode = Accesmode;
         break;
     case 6:
-
 
         if (KillFlg == 0) {
             KillFlg++;
@@ -207,20 +155,11 @@ int Audio_control::MainAudio_control()
         return -1;
     }
 
-
-
-
     return Accesmode;
 }
 
 Audio_control::Audio_control()
 {
-    int checkListNo;
-    int flg;
-    char* Null; // Unused locals
-    Null = "NULL";
-    flg = 0;
-    checkListNo = 0;
     NowNum = saveData->dtBgm;
     Strkanji = 0;
     kanji = 0;
@@ -259,9 +198,6 @@ Audio_control::Audio_control()
 
 Audio_control::~Audio_control()
 {
-
-
-
     if (kanji) {
         delete[] kanji;
         kanji = 0;
@@ -306,16 +242,6 @@ void Audio_control::SetData()
 {
     int m;
 
-
-
-
-
-
-
-
-
-
-
     if (WaveNumber) {
         kanji = new ccKanji[Numremit];
     }
@@ -326,7 +252,6 @@ void Audio_control::SetData()
 
     mask = new ccMask(2, 0);
     scrmask = new ccMask(2, 0);
-
 
     if (WaveNumber) {
         for (m = 0; m < Numremit; m++) {
@@ -359,7 +284,6 @@ void Audio_control::SetData()
 
 void Audio_control::ControlDataSet(ccLayer* TempLayer)
 {
-
     layer = TempLayer;
     SetViewFrame(layer, laysize.x, laysize.y, laysize.wid, laysize.hi, 0.85714287f);
 
@@ -368,16 +292,6 @@ void Audio_control::ControlDataSet(ccLayer* TempLayer)
 
 void Audio_control::DelData()
 {
-
-
-
-
-
-
-
-
-
-
     if (Infokanji) {
         delete[] Infokanji;
         Infokanji = 0;
@@ -404,38 +318,14 @@ void Audio_control::DelData()
     }
 }
 
-static inline int StrOn(ccSaveData* sd, int no)
-{
-    return *(no / 32 + sd->dtStrList) & (1 << (no % 32));
-}
-
 void Audio_control::AddWaveList()
 {
-    int Flg;
-    int checkListNo;
-    checkListNo = 0;
-
-
-    for (;;) {
-        if (strncmp(Wave[checkListNo].title, DESKTOP_MEDIA_END, sizeof(DESKTOP_MEDIA_END)) == 0) {
-            break;
+    for (int i = 0; i < MAX_WAVE_LIST_NUM; ++i) {
+        // The original track at MAX_WAVE_NUM is appended last, after the tracks that follow it.
+        if (i != MAX_WAVE_NUM && BgmOn(saveData, i)) {
+            WaveList.push_back(&Wave[i]);
         }
-
-        Flg = BgmOn(saveData, checkListNo);
-
-
-
-
-
-
-        if (checkListNo < MAX_WAVE_NUM && Flg) {
-            WaveList.push_back(&Wave[checkListNo]);
-            WaveNumber = WaveList.size();
-        }
-
-        checkListNo++;
     }
-
 
     WaveList.push_back(&Wave[MAX_WAVE_NUM]);
     WaveNumber = WaveList.size();
@@ -443,52 +333,14 @@ void Audio_control::AddWaveList()
 
 void Audio_control::AddStrList()
 {
-    int Flg;
-
-    int checkListNo = 0;
-    int StrNum = 0;
-    int StreamListNum[3] = { 18, 42, 63 };
-
-
-    for (;;) {
-        if (strncmp(Stream[checkListNo].name, DESKTOP_MEDIA_END, sizeof(DESKTOP_MEDIA_END)) == 0) {
-            break;
+    const int movieCount = ccGetMovieCount();
+    for (int i = 0; i < movieCount; ++i) {
+        if (MovieOn(saveData, i)) {
+            StrList.push_back(&Stream[i]);
+            StrNumList.push_back(ccGetMovieClearVolume(i));
         }
-
-        Flg = StrOn(saveData, checkListNo);
-
-
-
-
-
-
-
-
-        if (Flg) {
-            StrList.push_back(&Stream[checkListNo]);
-            StrNumber = StrList.size();
-
-
-
-
-            if (checkListNo < StreamListNum[0]) {
-                StrNum = 1;
-            }
-            else if (checkListNo < StreamListNum[1]) {
-                StrNum = 2;
-            }
-            else if (checkListNo < StreamListNum[2]) {
-                StrNum = 3;
-            }
-            else if (StreamListNum[2] <= checkListNo) {
-                StrNum = 4;
-            }
-
-            StrNumList.push_back(StrNum);
-        }
-
-        checkListNo++;
     }
+    StrNumber = StrList.size();
 }
 
 int Audio_control::SelectMode()
@@ -499,7 +351,6 @@ int Audio_control::SelectMode()
     int Mode;
     Mode = 0;
 
-    strcpy(colortitle, "#G");
 #ifdef PC_PORT
     {
         int row = -1;
@@ -513,6 +364,8 @@ int Audio_control::SelectMode()
         }
     }
 #endif
+    imoq::CopyText(colortitle, "#G");
+
     if (KeyRepeat(0x1000)) {
         AccsMode--;
         ccSeOn(6);
@@ -522,7 +375,6 @@ int Audio_control::SelectMode()
         ccSeOn(6);
     }
 
-
     if (AccsMode <= 0) {
         AccsMode = 2;
     }
@@ -530,8 +382,6 @@ int Audio_control::SelectMode()
         AccsMode = 1;
     }
     if (ccSys->pad[0].push & saveData->assignPADok) {
-
-
         if (AccsMode == 2 && saveData->parodyFlag) {
             ccSeOn(20);
         }
@@ -555,21 +405,13 @@ int Audio_control::SelectMode()
 
     switch (AccsMode) {
     case 1:
-        strcat(colortitle, STR_SND_MODE);
-
+        imoq::AppendText(colortitle, STR_SND_MODE);
 
         Infokanji[0].SetPos(34.0f, 60.0f);
         PC_ROW(pc_audio_modes, 0, Infokanji[0].Disp(colortitle));
         Infokanji[1].SetPos(34.0f, 95.0f);
         PC_ROW(pc_audio_modes, 1, Infokanji[1].Disp(STR_STR_MODE));
         TimeAlphaCurDraw(21, 65, 0);
-
-
-
-
-
-
-
 
         Infokanji[2].SetPos(165.0f, 140.0f);
         Infokanji[2].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 5));
@@ -580,8 +422,7 @@ int Audio_control::SelectMode()
         break;
     case 2:
 
-
-        strcat(colortitle, STR_STR_MODE);
+        imoq::AppendText(colortitle, STR_STR_MODE);
 
         Infokanji[0].SetPos(34.0f, 60.0f);
         PC_ROW(pc_audio_modes, 0, Infokanji[0].Disp(STR_SND_MODE));
@@ -590,14 +431,6 @@ int Audio_control::SelectMode()
         TimeAlphaCurDraw(21, 100, 0);
 
         if (saveData->clearFlag >= volumeNum) {
-
-
-
-
-
-
-
-
             Infokanji[2].SetPos(165.0f, 140.0f);
             Infokanji[2].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 3));
 
@@ -606,14 +439,6 @@ int Audio_control::SelectMode()
         }
 
         else if (saveData->parodyFlag) {
-
-
-
-
-
-
-
-
             Infokanji[2].SetPos(165.0f, 140.0f);
             Infokanji[2].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 9));
 
@@ -621,27 +446,14 @@ int Audio_control::SelectMode()
             Infokanji[3].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 10));
         }
         else {
-
-
-
             dec2sjis(volumeNum, NO, 2, 0);
-
-
-
-
-
-
-
-
-
-
 
             Infokanji[2].SetPos(165.0f, 140.0f);
             Infokanji[2].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 0));
 
-            strcpy(STR, ccKanjiStrSeparate(STR_STR_LOCK, 1));
-            strcat(STR, NO);
-            strcat(STR, ccKanjiStrSeparate(STR_STR_LOCK, 2));
+            imoq::CopyText(STR, ccKanjiStrSeparate(STR_STR_LOCK, 1));
+            imoq::AppendText(STR, NO);
+            imoq::AppendText(STR, ccKanjiStrSeparate(STR_STR_LOCK, 2));
 
             Infokanji[3].SetPos(165.0f, 157.0f);
             Infokanji[3].Disp(STR);
@@ -649,32 +461,22 @@ int Audio_control::SelectMode()
         break;
     }
 
-
-
-
-
     return Mode;
 }
 
 void Audio_control::Strlist()
 {
-
-
     switch (Accesmode) {
-
-
     case 4:
         StartStream();
 
         if (PreviewCount == -1) {
-
             ListMove(listNO, MinMax, StrNumber);
         }
-
+        [[fallthrough]];
 
     case 5:
         SetLength(MinMax, StrNumber);
-
 
         WriteStrList(listNO, MinMax);
         break;
@@ -683,13 +485,10 @@ void Audio_control::Strlist()
 
 void Audio_control::StartStream()
 {
-
-
     if (PreviewCount == -1 && (ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1 && dtMenu->openReqNum < 0) {
-
         if (StrNumList[listNO] <= ClearFlg) {
             PreviewCount = 0;
-            scFadeDef->EntryFlash3(30, 1, 1, 0x80000000, 0.0f, 0.0f, 512.0f, 384.0f);
+            scFadeDef->EntryFlash3(30, 1, 1, 0x80000000);
             game->enableReset = 0;
         }
     }
@@ -724,15 +523,9 @@ void Audio_control::SimplePlayStream(int num)
     bgcol = ccSys->bgColor;
     ccSys->SetClearColor(0);
 
-
     tsmStrm = ccStartThread((void (*)(void*))ccThExecuteStream, 0x21, 0x1000);
 
-
-
     tsmStrm->SetParam(0, num);
-
-
-
 
     while ((ccs = ccGetStreamAdrs()) == 0) {
         ccBreathThread(1);
@@ -742,25 +535,15 @@ void Audio_control::SimplePlayStream(int num)
         ccBreathThread(1);
     }
 
-
-
-
     for (;;) {
-
         if (tsmStrm->GetParamValue(0) == -1) {
             break;
         }
 
-
         ccBreathThread(1);
     }
 
-
-
-
-
     ccDeleteThread(tsmStrm);
-
 
     ccSys->SetClearColor(bgcol & 0xFFFFFF);
 #ifdef PC_PORT
@@ -771,15 +554,11 @@ void Audio_control::SimplePlayStream(int num)
 
 void Audio_control::Wavelist()
 {
-
     ListMove(listNO, MinMax, WaveNumber);
-
 
     SetLength(MinMax, WaveNumber);
 
-
     WriteList();
-
 
     ChangeWeve();
 }
@@ -789,11 +568,8 @@ void Audio_control::ChangeWeve()
     int NO;
     if (loadFlag == 1) {
         if (bgmLoad->GetParamValue(1) == 1) {
-
             ccDeleteThread(bgmLoad);
             loadFlag = 0;
-
-
 
             game->SetEnableResetFlag(1);
 
@@ -802,30 +578,22 @@ void Audio_control::ChangeWeve()
         return;
     }
 
-
-
     if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1 && dtMenu->openReqNum < 0) {
         ccSeOn(4);
-
-
-
-
-
 
         NO = WaveList[listNO]->NO;
 
         if (NO != NowNum && loadFlag != 1) {
-
             bgmLoad = ccStartThread(BgmRead, 0x10, 0x800);
             bgmLoad->SetParam(0, reinterpret_cast<spointer>(&Wave[NO]));
             bgmLoad->SetParam(1, 0);
             bgmLoad->SetParam(2, NowNum);
             loadFlag = 1;
-            NowNum = NO;
-
-
-            SetDtBgm(saveData, NowNum);
-
+            // The radio entry (BGM 51) plays without becoming the desktop BGM.
+            if (NO != 51) {
+                NowNum = NO;
+                saveData->dtBgm = NowNum;
+            }
 
             game->enableReset = 0;
         }
@@ -853,12 +621,9 @@ void Audio_control::TimeAlphaCurDraw(int x, int y, int Modeflg)
         tp1 = 0xA0;
     }
 
-
     if (TmpAlpha >= tp0) {
         TmpAlpha = tp1 - TmpAlpha;
     }
-
-
 
     if (Modeflg) {
         mask->SetAlpha((int)(48.0f + TmpAlpha));
@@ -866,13 +631,10 @@ void Audio_control::TimeAlphaCurDraw(int x, int y, int Modeflg)
         mask->SetSize(13, 10);
     }
     else {
-
         mask->SetAlpha((int)(48.0f + TmpAlpha));
         mask->SetTexPos(13, 0, 1);
         mask->SetSize(14, 11);
     }
-
-
 
     mask->SetPos(x, y);
     mask->MakePacket(0, 1);
@@ -890,7 +652,6 @@ static void BgmRead(void* data)
 {
     ccTscb* tsm;
 
-
     tsm = (ccTscb*)data;
     tsm->name = "LOAD_BGM";
 
@@ -903,7 +664,6 @@ static void BgmRead(void* data)
 
 void Audio_control::DrawBack()
 {
-
     if (mask) {
         mask->SendPacket();
     }
@@ -914,30 +674,19 @@ void Audio_control::DrawBack()
 
 void Audio_control::SetLength(int MinMax, int Number)
 {
-    float h;
-    float T;
-    float Temp;
-    float x;
-    float y;
-    float moveY;
-    float Len;
-    h = (float)(Number << 4);
-    T = (float)(Numremit << 4) / h;
-
-    h = scrsize.hi;
-    Len = h * T;
-    if (Len > h) {
-        Len = h;
+    float T = (float)(Numremit << 4) / (float)(Number << 4);
+    float Len = scrsize.hi * T;
+    if (Len > scrsize.hi) {
+        Len = scrsize.hi;
     }
 
     scrmask->SetTexPos(0, 23, 1);
     scrmask->SetTexelSize(7, 7);
     scrmask->SetDrawSize(scrsize.wid, Len);
 
-    x = Tmpsize.wid - scrsize.wid - 3.0f;
-
-    moveY = (float)(Number - Numremit);
-    Temp = (scrsize.hi - Len) / moveY;
+    float x = Tmpsize.wid - scrsize.wid - 3.0f;
+    float Temp = (scrsize.hi - Len) / (float)(Number - Numremit);
+    float y;
     if (listNO == Number - 1) {
         y = scrsize.y + (scrsize.hi - Len);
     }
@@ -946,52 +695,33 @@ void Audio_control::SetLength(int MinMax, int Number)
     }
 
     scrmask->SetPos(x, y);
-
     scrmask->MakePacket(0, 1);
 }
 void Audio_control::WriteStrList(int listNO, int MinMax)
 {
-    int counter, n = 0;
+    int n = 0;
     int BookLockFlg;
-
-
 
     char colortitle[34] = "";
     char colorfrom[20] = "";
-    int csr;
+    int csr = 0;
     StrData* strList;
-    StrData** theIterator;
-    counter = 0; // UNUSED: for DWARF
-    strcpy(colortitle, "#G");
-    strcpy(colorfrom, "#G");
-
-
-
-
-
+    imoq::Vector<StrData*>::iterator theIterator;
+    imoq::CopyText(colortitle, "#G");
+    imoq::CopyText(colorfrom, "#G");
 
     for (theIterator = StrList.begin() + MinMax; theIterator != StrList.end(); theIterator++) {
-
-
         strList = *theIterator;
         BookLockFlg = StrNumList[n + MinMax];
 
-
         if (BookLockFlg <= ClearFlg) {
-
             if (listNO == n + MinMax) {
-
-                strcat(colortitle, strList->name);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
-                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(colortitle));
+                Strkanji[n].SetColor(20);
+                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(strList->name));
+                Strkanji[n].SetColor(7);
                 csr = n * 17 + 10;
                 TempStr = strList;
-
-
-
-
-
-
 
                 Infokanji[2].SetPos(165.0f, 140.0f);
                 Infokanji[2].Disp(strList->comment);
@@ -1000,27 +730,20 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
                 Infokanji[3].Disp(ccKanjiStrSeparate(strList->comment, 1));
             }
             else {
-
                 Strkanji[n].SetColor(7);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
                 PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(strList->name));
+                Strkanji[n].SetColor(7);
             }
         }
         else {
-
             if (listNO == n + MinMax) {
-
-                strcat(colortitle, strList->name);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
-                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(colortitle));
+                Strkanji[n].SetColor(12);
+                PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(strList->name));
+                Strkanji[n].SetColor(7);
                 csr = n * 17 + 10;
                 TempStr = strList;
-
-
-
-
-
-
 
                 Infokanji[2].SetPos(165.0f, 140.0f);
                 Infokanji[2].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 7));
@@ -1029,7 +752,6 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
                 Infokanji[3].Disp(ccKanjiStrSeparate(STR_STR_LOCK, 8));
             }
             else {
-
                 Strkanji[n].SetColor(0);
                 Strkanji[n].SetPos(32.0f, n * 17 + 5);
                 PC_ROW(pc_audio_rows, n, Strkanji[n].Disp(strList->name));
@@ -1043,8 +765,6 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
         }
     }
 
-
-
     TimeAlphaCurDraw(20, csr + 1, 0);
 }
 
@@ -1054,36 +774,20 @@ void Audio_control::WriteList()
     int n = counter = 0;
     char colortitle[34] = "";
     char colorfrom[20] = "";
-    int csr;
-    WaveData** theIterator;
-    strcpy(colortitle, "#G");
-    strcpy(colorfrom, "#G");
-
-
-
-
+    int csr = 0;
+    imoq::Vector<WaveData*>::iterator theIterator;
+    imoq::CopyText(colortitle, "#G");
+    imoq::CopyText(colorfrom, "#G");
 
     for (theIterator = WaveList.begin() + MinMax; theIterator != WaveList.end(); theIterator++) {
-
-
         TempWave = *theIterator;
 
-
         if (listNO == n + MinMax) {
-
-
-            strcat(colortitle, TempWave->title);
+            imoq::AppendText(colortitle, TempWave->title);
 
             kanji[n].SetPos(32.0f, n * 17 + 5);
             PC_ROW(pc_audio_rows, n, kanji[n].Disp(colortitle));
             csr = n * 17 + 10;
-
-
-
-
-
-
-
 
             Infokanji[2].SetPos(165.0f, 140.0f);
             Infokanji[2].Disp(TempWave->comment);
@@ -1092,9 +796,6 @@ void Audio_control::WriteList()
             Infokanji[3].Disp(ccKanjiStrSeparate(TempWave->comment, 1));
         }
         else {
-
-
-
             kanji[n].SetPos(32.0f, n * 17 + 5);
             PC_ROW(pc_audio_rows, n, kanji[n].Disp(TempWave->title));
         }
@@ -1105,7 +806,6 @@ void Audio_control::WriteList()
         }
     }
 
-
     TimeAlphaCurDraw(20, csr + 1, 0);
 }
 
@@ -1115,12 +815,10 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
     int Listremit;
     SW = 0;
 
-
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         pushflg = 0;
         pushcnt = 0;
     }
-
 
     if (!loadFlag) {
 #ifdef PC_PORT
@@ -1137,7 +835,6 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
         }
 #endif
         if (KeyRepeat(0x1000)) {
-
             listNO--;
             SW = 2;
 
@@ -1151,7 +848,6 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
             ccSeOn(6);
         }
         else if (KeyRepeat(0x4000)) {
-
             listNO++;
             ccSeOn(6);
             SW = 1;
@@ -1163,86 +859,8 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
         }
     }
     else {
-
-
         return;
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     Listremit = Number - (MinMax + Numremit);
     if (shiftRemit < listNO - MinMax) {
@@ -1251,17 +869,9 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
         }
     }
 
-
-
     if (SW == 2 && MinMax > 0) {
         if (listNO - UpRemit < MinMax) {
             MinMax--;
         }
     }
-}
-
-// FAKEMATCH
-static WaveData* DroppedWaveAt(Audio_control* ac, int n)
-{
-    return ac->WaveList.at(n);
 }

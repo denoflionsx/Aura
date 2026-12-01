@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef LOADDISP_H
 #define LOADDISP_H
 

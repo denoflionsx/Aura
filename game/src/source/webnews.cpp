@@ -1,12 +1,5 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 985 after 22
-#pragma name_counter 1556 after 228
-#pragma name_counter 1786 after 434
-#pragma name_counter 1844 after 488
-#pragma name_counter 2002 after 635
 #include "source/namemsg.h"
-#include "msl_vector.h"
+#include "imoq/vector.h"
 #include "string.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
@@ -23,6 +16,7 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include "source/webnews.h"
+#include "imoq/text.h"
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -48,15 +42,12 @@ inline float Div(float a, float b)
 
 inline void SetNewsState(ccSaveData* s, int no, int state)
 {
-    s->webnewsList[no] = state;
+    s->SetWebnewsState(no, state);
 }
 
 int Web_control::MainWebNews()
 {
     switch (Webmode) {
-
-
-
     case 0:
         if (htmllist.size() == 0) {
             if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -68,27 +59,19 @@ int Web_control::MainWebNews()
 
         break;
 
-
-
     case 1:
         Html = WebList();
         break;
 
-
-
     case 2:
         HtmlDataSet();
-
-
+        [[fallthrough]];
 
     case 3:
         if (Webmode == 3) {
-
             DrawPage();
         }
         break;
-
-
 
     case 4:
         if (KillFlg == 0) {
@@ -104,15 +87,11 @@ int Web_control::MainWebNews()
         return -1;
     }
 
-
-
-
     return Webmode;
 }
 
 Web_control::Web_control()
 {
-
     ChangeFlg = 0;
     HtmlProccess = 0;
     htmlnumber = 0;
@@ -139,17 +118,13 @@ Web_control::Web_control()
     scrsize.hi = 181.0f;
     scrsize.wid = 7.0f;
 
-
     websize.x = 118.0f;
     websize.y = 140.0f;
     websize.hi = 206.0f;
     websize.wid = 376.0f;
 
-
     WebFlg = 0;
     NewWebNum = 0;
-
-
 
     scrweb.x = 358.0f;
     scrweb.y = 12.0f;
@@ -162,29 +137,18 @@ Web_control::Web_control()
 
 Web_control::~Web_control()
 {
-
     if (kanji) {
-
-
-
-
         delete[] kanji;
         kanji = 0;
     }
 
     if (mask) {
-
-
-
-
         delete mask;
     }
 
     if (PageBack) {
         delete PageBack;
     }
-
-
 
     if (WebMask) {
         delete WebMask;
@@ -196,71 +160,49 @@ Web_control::~Web_control()
 
 void Web_control::AddHtmlList()
 {
-    int Flg;
-    int checkListNo;
-
-    checkListNo = 0;
 #ifdef PC_PORT
     // As the mail (mailer.cpp, AddMailList): the read marks are game-long memory, so start from
     // the table's own; the save's states put back what this character has read (issue #11).
-    static int orig[128];
+    static imoq::Vector<int> orig;
     static bool kept;
 #endif
-    for (;;) {
-
-
-        if (strncmp(HtmlTbl[checkListNo].title, "NULL", 5) == 0) {
-            break;
-        }
+    const int count = ccGetHtmlCount();
 #ifdef PC_PORT
-        if (checkListNo < 128) {
+    if (!kept) {
+        orig.resize(count);
+    }
+#endif
+    for (int i = 0; i < count; ++i) {
+#ifdef PC_PORT
+        if (i < std::ssize(orig)) {
             if (!kept) {
-                orig[checkListNo] = HtmlTbl[checkListNo].flg;
+                orig[i] = HtmlTbl[i].flg;
             }
-            HtmlTbl[checkListNo].flg = orig[checkListNo];
+            HtmlTbl[i].flg = orig[i];
         }
 #endif
-
-        Flg = saveData->webnewsList[checkListNo];
-
-
-
-
-
-
-        if (Flg) {
-            switch (Flg) {
-            case 3:
-
-                HtmlTbl[checkListNo].flg = 3;
-
-                break;
-
-            default:
-                WebFlg = 1;
-                NewWebNum++;
-                break;
-            }
-            htmllist.push_back(&HtmlTbl[checkListNo]);
-            htmlnumber = htmllist.size();
+        const int flag = saveData->GetWebnewsList(i);
+        if (!flag) {
+            continue;
         }
-
-        checkListNo++;
+        if (flag == 3) {
+            HtmlTbl[i].flg = 3;
+        }
+        else {
+            WebFlg = 1;
+            NewWebNum++;
+        }
+        htmllist.push_back(&HtmlTbl[i]);
     }
 #ifdef PC_PORT
     kept = true;
 #endif
+    htmlnumber = static_cast<int>(htmllist.size());
 }
 
 void Web_control::ResetWebNews()
 {
-
     if (kanji) {
-
-
-
-
-
         delete[] kanji;
         kanji = 0;
     }
@@ -271,14 +213,9 @@ void Web_control::ResetWebNews()
     }
 
     if (mask) {
-
-
-
-
         delete mask;
         mask = 0;
     }
-
 
     Webmode = 0;
     PreMode = 0;
@@ -289,15 +226,12 @@ void Web_control::ResetWebNews()
     KillFlg = 0;
 }
 
-#pragma stale_hascall(1)
 void Web_control::SetData(ccStream* ccsc, ccLayer* layer)
 {
     Layer = layer;
     SetViewFrameAx(Layer, laysize.x, laysize.y, laysize.wid, laysize.hi, 1.0f, 0.85714287f);
 
     PageBack = new ccAnm;
-
-
 
     PageBack->SetAnm(ccsc, "ANM_xddwebn0", 0);
     PageBack->AnimateForward();
@@ -309,17 +243,8 @@ void Web_control::WebDataSet()
     Webmode = 1;
     subkill = 0;
     if (htmlnumber) {
-
-
-
-
-
         kanji = new ccKanji[htmlnumber];
     }
-
-
-
-
 
     mask = new ccMask(20, 0);
     mask->SetDrawLayer(Layer);
@@ -327,15 +252,8 @@ void Web_control::WebDataSet()
     mask->SetTexPos(0, 55, 1);
     mask->SetSize(9, 25);
 
-
-
-
-
-
     for (m = 0; m < htmlnumber; m++) {
         kanji[m].SetDrawLayer(Layer);
-
-
 
         kanji[m].SetColor(7);
 
@@ -347,17 +265,11 @@ HtmlData* Web_control::WebList()
 {
     HtmlData* tempHtml = 0;
 
-
-
     MoveCur();
-
 
     SetLength();
 
-
     WriteList();
-
-
 
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         Webmode = 4;
@@ -378,18 +290,10 @@ void Web_control::HtmlDataSet()
 
     SetLength();
 
-
     WriteList();
-
-
 
     Flg = setPage();
     if (Flg == 1) {
-
-
-
-
-
         Webmode = 3;
         pushcnt = pushflg = 0;
         game->enableReset = 1;
@@ -398,9 +302,7 @@ void Web_control::HtmlDataSet()
 
 void Web_control::DrawBack()
 {
-
     if (Webmode == 3) {
-
         if (WebMask) {
             WebMask->SendPacket();
             WebScrmask->SendPacket();
@@ -436,10 +338,7 @@ void Web_control::MoveCur()
         RepeatCount = 30;
     }
 
-
-
     if (KeyRepeat(0x1000)) {
-
         ccSeOn(6);
         listNO--;
         SW = 2;
@@ -453,7 +352,6 @@ void Web_control::MoveCur()
         }
     }
     else if (KeyRepeat(0x4000)) {
-
         listNO++;
         ccSeOn(6);
         SW = 1;
@@ -464,89 +362,12 @@ void Web_control::MoveCur()
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     Listremit = htmlnumber - (MinMax + Numremit);
     if (shiftRemit < listNO - MinMax) {
         if (SW == 1 && Listremit > 0) {
             MinMax++;
         }
     }
-
-
-
-
-
-
-
-
-
-
 
     if (SW == 2 && MinMax > 0) {
         if (listNO - UpRemit < MinMax) {
@@ -557,12 +378,10 @@ void Web_control::MoveCur()
 
 void Web_control::WebMove()
 {
-
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         pushflg = 0;
         pushcnt = 0;
     }
-
 
     if (ccSys->pad[0].direct & 0x1000) {
         pushflg = -1;
@@ -583,10 +402,12 @@ void Web_control::WebMove()
     if (PC_IsFixedTick()) {
         if (pushflg == -1) {
             pushcnt++;
+
             if (pushcnt >= 4) {
                 pushcnt = 2;
                 Hi -= MovePoint;
             }
+
             else if (pushcnt == 1) {
                 Hi -= MovePoint;
             }
@@ -598,10 +419,12 @@ void Web_control::WebMove()
 
         if (pushflg == 1) {
             pushcnt++;
+
             if (pushcnt >= 4) {
                 pushcnt = 2;
                 Hi += MovePoint;
             }
+
             else if (pushcnt == 1) {
                 Hi += MovePoint;
             }
@@ -635,59 +458,24 @@ void Web_control::WriteList()
 {
     int counter;
     int n = counter = 0;
-    char colortitle[34] = "";
+    char colortitle[64] = "";
     char colorfrom[20] = "";
     HtmlData* Temphtml;
-    int csr;
-    HtmlData** theIterator;
+    int csr = 0;
+    imoq::Vector<HtmlData*>::iterator theIterator;
     float kh;
-    strcpy(colortitle, "#G");
-    strcpy(colorfrom, "#G");
-
-
-
-
-
+    imoq::CopyText(colortitle, "#G");
+    imoq::CopyText(colorfrom, "#G");
 
     for (theIterator = htmllist.begin() + MinMax; theIterator != htmllist.end(); theIterator++) {
-
         Temphtml = *theIterator;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         kh = 16.5f * n;
 #ifdef PC_PORT
         pc_news_rows.Begin();
 #endif
         if (listNO == n + MinMax) {
-
-
-            strcat(colortitle, Temphtml->title);
+            imoq::AppendText(colortitle, Temphtml->title);
             kanji[n].OffCtrl(0x10);
             kanji[n].SetPos(44.0f, kh + 5.0f);
             kanji[n].Disp(colortitle, -1, 1.0f, 1.0f);
@@ -695,8 +483,6 @@ void Web_control::WriteList()
             csr = kh + 5.0f;
         }
         else {
-
-
             kanji[n].SetPos(44.0f, kh + 5.0f);
             kanji[n].Disp(Temphtml->title, -1, 1.0f, 1.0f);
         }
@@ -711,21 +497,11 @@ void Web_control::WriteList()
             mask->MakePacket(0, 1);
         }
 
-
-
-
-
         n++;
         if (n == Numremit) {
             break;
         }
     }
-
-
-
-
-
-
 
     TimeAlphaCurDraw(0, csr + 3, 0, 0);
 }
@@ -738,14 +514,12 @@ void Web_control::TimeAlphaCurDraw(int x, int y, int Modeflg, ccMask* MaskData)
     int Sw;
     ccMask* TempMask;
 
-
     if (MaskData) {
         TempMask = MaskData;
     }
     else {
         TempMask = mask;
     }
-
 
     if ((Sw = ccSys->GetFrameRate()) == 2) {
         TmpAlpha = ccSys->count & 0x7F;
@@ -758,23 +532,16 @@ void Web_control::TimeAlphaCurDraw(int x, int y, int Modeflg, ccMask* MaskData)
         tp1 = 0xA0;
     }
 
-
     if (TmpAlpha >= tp0) {
         TmpAlpha = tp1 - TmpAlpha;
     }
 
     if (Modeflg) {
-
-
-
         TempMask->SetAlpha((int)(48.0f + TmpAlpha));
         TempMask->SetTexPos(0, 0, 1);
         TempMask->SetSize(13, 10);
     }
     else {
-
-
-
         TempMask->SetAlpha((int)(48.0f + TmpAlpha));
         TempMask->SetTexPos(13, 0, 1);
         TempMask->SetSize(14, 11);
@@ -795,8 +562,7 @@ void Web_control::SetLength()
     float y;
     float moveY;
     float Len;
-    Len = static_cast<float>(htmlnumber << 4);
-    T = static_cast<float>(Numremit << 4) / Len;
+    T = static_cast<float>(Numremit << 4) / static_cast<float>(htmlnumber << 4);
 
     h = scrsize.hi * T;
     Temp = h;
@@ -825,12 +591,10 @@ void Web_control::SetLength()
 
 void Web_control::DrawPage()
 {
-
-
     switch (PreMode) {
-
     case 0:
         SetWeb();
+        [[fallthrough]];
 
     case 1:
         if (ccSys->pad[0].push & saveData->assignPADcancel) {
@@ -838,10 +602,7 @@ void Web_control::DrawPage()
             ccSeOn(7);
         }
 
-
-
         WebMove();
-
 
         PreviwWeb();
 
@@ -849,17 +610,11 @@ void Web_control::DrawPage()
 
         break;
 
-
     case 3:
         if (subkill == 0) {
             subkill++;
             break;
         }
-
-
-
-
-
 
         DeleteWeb();
         break;
@@ -868,7 +623,6 @@ void Web_control::DrawPage()
 
 void Web_control::SetWebLength()
 {
-    float h;
     float T;
     float Temp;
     float x;
@@ -878,14 +632,12 @@ void Web_control::SetWebLength()
     int moveY;
     breakRemit = Len = 0.0f;
 
-    Len = Html->hight / MovePoint * MovePoint;
-    T = Div(MovePoint * (websize.hi / MovePoint), Len);
-
-    h = scrweb.hi;
+    int mp = MovePoint;
+    float wh = websize.hi;
+    T = mp * (wh / mp) / (float)(Html->hight / mp * mp);
     Temp = scrweb.hi * T;
 
-
-    if (Html->hight <= websize.hi) {
+    if (Html->hight <= wh) {
         Temp = scrweb.hi;
     }
 
@@ -908,12 +660,10 @@ void Web_control::SetWebLength()
         y = scrweb.y + Len * breakRemit;
     }
 
-
     WebScrmask->SetPos(x, y);
 
     WebScrmask->MakePacket(0, 1);
 }
-
 void Web_control::SetWeb()
 {
     if (delflg) {
@@ -926,24 +676,15 @@ void Web_control::SetWeb()
         delflg = 0;
     }
 
-
     PreMode = 1;
 }
 
 int Web_control::setPage()
 {
     switch (HtmlProccess) {
-
-
     case 0:
         WebMask = new ccMask(1, 0);
         WebScrmask = new ccMask(1, 0);
-
-
-
-
-
-
 
         tscb = ccStartThread(LoadHtml, 2, 0x800);
         tscb->param[0] = 0;
@@ -957,13 +698,6 @@ int Web_control::setPage()
 
     case 1:
         if (tscb->param[0]) {
-
-
-
-
-
-
-
             ccDeleteThread(tscb);
             WebMask->SetDrawLayer(Layer);
             WebMask->SetTex(Html->ccsName, Html->chunk, 1);
@@ -990,13 +724,11 @@ void Web_control::LoadHtml(ccTscb* tscb)
 
 void Web_control::DeleteWeb()
 {
-
     if (Html->flg == 0) {
         NewWebNum--;
     }
 
     Html->flg = 1;
-
 
     SetNewsState(saveData, Html->No, 3);
 
@@ -1004,12 +736,10 @@ void Web_control::DeleteWeb()
     PreMode = 0;
     SetViewFrame(Layer, laysize.x, laysize.y, laysize.wid, laysize.hi, 0.85714287f);
 
-
     ccFileListDeleteOne(Html->html);
 
     delete WebMask;
     delete WebScrmask;
-
 
     WebMask = 0;
     WebScrmask = 0;
@@ -1020,7 +750,6 @@ void Web_control::DeleteWeb()
 
 void Web_control::PreviwWeb()
 {
-
     WebMask->SetTexPos(0, Hi, 1);
     WebMask->SetDrawSize(websize.wid - 23.0f, websize.hi);
     WebMask->SetTexelSize(websize.wid - 23.0f, websize.hi);

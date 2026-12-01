@@ -1,10 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 1235 after 220
-#pragma name_counter 1476 after 435
-#pragma name_counter 1793 after 719
-#pragma name_counter 2039 after 938
-#pragma name_counter 2065 after 958
 #include "string.h"
 #include "source/bbs.h"
 #include "source/bbsmsg.h"
@@ -16,6 +9,9 @@
 #include "system/syslayer.h"
 #include "system/sysview.h"
 #include "system/system.h"
+#include <algorithm>
+#include <iterator>
+#include "imoq/text.h"
 
 #ifdef PC_PORT
 #include "pc_input.h"
@@ -50,9 +46,19 @@ static inline void SetPosFI(ccSprite* s, float x, int y)
     s->dy = y;
 }
 
+static inline int BbsFlagSD(ccSaveData* sd, int th, int msg)
+{
+    return ccBbsState(sd, th, msg);
+}
+
+static inline int BbsFlagLocal(int th, int msg)
+{
+    return ccBbsState(saveData, th, msg);
+}
+
 static inline void SetBbsFlag(int th, int msg, int v)
 {
-    SaveOf()->bbsList[th][msg] = v;
+    ccSetBbsState(saveData, th, msg, v);
 }
 
 static inline void BlinkMark(ccScrollMark* m, float y)
@@ -79,11 +85,9 @@ static inline void BlinkMark(ccScrollMark* m, float y)
 static int ccStrRangeCopy(char* pDst, const char* pSrc, int nbegin, int nsize)
 {
     int buffindex;
-    int i;
     int nstart;
     int nlast;
 
-    i = 0; // UNUSED: for DWARF
     nstart = nbegin * 2;
     nlast = nstart + nsize * 2;
 
@@ -95,8 +99,6 @@ static int ccStrRangeCopy(char* pDst, const char* pSrc, int nbegin, int nsize)
         pDst[buffindex] = pSrc[nstart];
         buffindex++;
         if (pSrc[nstart] == '#' && nstart < nlast - 1) {
-
-
             switch (pSrc[nstart + 1]) {
             case 'R':
             case 'G':
@@ -124,25 +126,6 @@ static int ccStrRangeCopy(char* pDst, const char* pSrc, int nbegin, int nsize)
 
 ccThBBSCtrl::ccThBBSCtrl()
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     m_initialized = 0;
 }
 
@@ -159,18 +142,14 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
 
     lpStrm = ccStream::GetCCSAdrs("xdttopen0");
 
-
     m_lpToppage = tc;
-
 
     m_ThreadPage.index = 0;
     m_MsgPage.index = 0;
 
-
     m_ThreadPage.m_sb.Init(62, 329, 18);
     m_MsgPage.m_sbHigh.Init(62, 133, 7);
     m_MsgPage.m_sbLow.Init(225, 165, 10);
-#pragma stale_hascall(0, 0, 0, 0, 1, 0, 1, 0, 1)
 
     m_lpLayer = new ccLayer(127, 0);
     SetFrameOf(m_lpLayer, 0.0f, 0.0f, 512.0f, 448.0f, 256.0f, 224.0f, 1.0f, 0.85714287f);
@@ -179,18 +158,17 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
     m_maskBbs->SetDrawLayer(m_lpLayer);
     m_maskBbs->SetTex("xdttopen0", "TEX_xdtbbsp1", 1);
 
-
-    for (i = 0; i < 18; i++) {
+    for (i = 0; i < std::ssize(m_ThreadPage.m_kanjiTbl); i++) {
         m_ThreadPage.m_kanjiTbl[i] = new ccKanji;
         m_ThreadPage.m_kanjiTbl[i]->SetDrawLayer(m_lpLayer);
     }
 
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < std::ssize(m_MsgPage.m_kTitleTbl); i++) {
         m_MsgPage.m_kTitleTbl[i] = new ccKanji;
         m_MsgPage.m_kTitleTbl[i]->SetDrawLayer(m_lpLayer);
     }
 
-    for (i = 0; i < 10; i++) {
+    for (i = 0; i < std::ssize(m_MsgPage.m_kMsgTbl); i++) {
         m_MsgPage.m_kMsgTbl[i] = new ccKanji;
         m_MsgPage.m_kMsgTbl[i]->SetDrawLayer(m_lpLayer);
         m_MsgPage.m_kMsgTbl[i]->SetPrim(0x20, 0);
@@ -198,28 +176,19 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
 
     m_MsgPage.m_kThread.layer = m_lpLayer;
 
-
     m_MsgPage.m_kNoMsg.layer = m_lpLayer;
-
 
     m_ThreadPage.m_Anm.SetAnm(lpStrm, "ANM_xdtbbsa1", 0);
     m_ThreadPage.m_Anm.AnimateForward();
     m_MsgPage.m_Anm.SetAnm(lpStrm, "ANM_xdtbbsa0", 0);
     m_MsgPage.m_Anm.AnimateForward();
 
-
     m_iDrawState = 0;
 
-
-
-    for (i = 0; i < 63; i++) {
-        m_ThreadTbl[i] = 0;
-    }
+    m_ThreadTbl.clear();
     _CreateReadTable();
 
-
     InitWritingMsgPage();
-
 
     m_scrollMark.m_setMask = m_maskBbs;
     m_scrollMark.m_blinkInterval = 30;
@@ -240,22 +209,23 @@ void ccThBBSCtrl::Release()
         delete m_lpLayer;
         m_lpLayer = 0;
 
-        for (i = 0; i < m_thNum; i++) {
-            delete m_ThreadTbl[i];
-            m_ThreadTbl[i] = 0;
+        for (auto* th : m_ThreadTbl) {
+            delete th;
         }
+        m_ThreadTbl.clear();
+        m_thNum = 0;
 
-        for (i = 0; i < 18; i++) {
+        for (i = 0; i < std::ssize(m_ThreadPage.m_kanjiTbl); i++) {
             delete m_ThreadPage.m_kanjiTbl[i];
             m_ThreadPage.m_kanjiTbl[i] = 0;
         }
 
-        for (i = 0; i < 7; i++) {
+        for (i = 0; i < std::ssize(m_MsgPage.m_kTitleTbl); i++) {
             delete m_MsgPage.m_kTitleTbl[i];
             m_MsgPage.m_kTitleTbl[i] = 0;
         }
 
-        for (i = 0; i < 10; i++) {
+        for (i = 0; i < std::ssize(m_MsgPage.m_kMsgTbl); i++) {
             delete m_MsgPage.m_kMsgTbl[i];
             m_MsgPage.m_kMsgTbl[i] = 0;
         }
@@ -268,31 +238,25 @@ void ccThBBSCtrl::Release()
 
 void ccThBBSCtrl::_CreateReadTable()
 {
-    int i;
-    int k;
-    ccBBSThreadList* thTbl;
-    thTbl = CheckThreadData();
+    ccBBSThreadList* thTbl = CheckThreadData();
+    const int maxThreads = ccGetBbsThreadCount(SaveOf()->parodyFlag != 0);
 
+    for (auto* th : m_ThreadTbl) {
+        delete th;
+    }
+    m_ThreadTbl.clear();
 
-    m_thNum = 0;
-
-
-
-    for (i = 0; i < 63; i++) {
-        for (k = 0; k < thTbl[i].msgNum; k++) {
-
-            if (BbsFlag(i, k)) {
-
-                m_ThreadTbl[m_thNum] = new ccBBSThreadObj;
-                m_ThreadTbl[m_thNum]->Init(&thTbl[i], i);
-                m_thNum++;
-
-
-
+    for (int i = 0; i < maxThreads; ++i) {
+        for (int k = 0; k < thTbl[i].msgNum; ++k) {
+            if (BbsFlagLocal(i, k)) {
+                ccBBSThreadObj* obj = new ccBBSThreadObj;
+                obj->Init(&thTbl[i], i);
+                m_ThreadTbl.push_back(obj);
                 break;
             }
         }
     }
+    m_thNum = static_cast<int>(m_ThreadTbl.size());
 }
 
 ccBBSThreadList* ccThBBSCtrl::CheckThreadData()
@@ -305,15 +269,12 @@ ccBBSThreadList* ccThBBSCtrl::CheckThreadData()
 
 int ccThBBSCtrl::CheckNewMessage()
 {
-    ccBBSThreadList* thList;
-    int i;
-    int k;
+    ccBBSThreadList* thList = CheckThreadData();
+    const int maxThreads = ccGetBbsThreadCount(SaveOf()->parodyFlag != 0);
 
-    thList = CheckThreadData();
-
-    for (i = 0; i < 63; i++) {
-        for (k = 0; k < thList[i].msgNum; k++) {
-            if (saveData->bbsList[i][k] == 1) {
+    for (int i = 0; i < maxThreads; ++i) {
+        for (int k = 0; k < thList[i].msgNum; ++k) {
+            if (BbsFlagLocal(i, k) == 1) {
                 return 1;
             }
         }
@@ -382,7 +343,6 @@ void ccThBBSCtrl::InitWritingMsgPage()
     thIndex = -1;
     msgIndex = -1;
 
-
     m_WriteMsgPage.thObj = 0;
     m_WriteMsgPage.msgObj = 0;
     m_WriteMsgPage.thIndex = -1;
@@ -401,28 +361,9 @@ void ccThBBSCtrl::InitWritingMsgPage()
         InitThreadPage();
     }
     else {
-
-
-
-
-
         pth = FindThread(this, thIndex);
 
-
-
-
-
-
-
-
-
         pmsg = FindMsg(pth, msgIndex);
-
-
-
-
-
-
 
         m_WriteMsgPage.thObj = pth;
         m_WriteMsgPage.msgObj = pmsg;
@@ -430,7 +371,6 @@ void ccThBBSCtrl::InitWritingMsgPage()
         m_WriteMsgPage.msgIndex = msgIndex;
         m_WriteMsgPage.noColLength = pmsg->GetLineLengthNoColor(0);
         m_WriteMsgPage.bWrite = 1;
-
 
         m_iDrawState = 2;
     }
@@ -456,19 +396,11 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     int rmax;
     ccKanji* kanjiTmp;
     int maxline;
-    int copySize;
     char strbuff[128];
-    char* sentence;
-    copySize = 0; // UNUSED: for DWARF
+    const char* sentence;
     my = 216;
 
-
-
-
-
     pmsg = m_WriteMsgPage.msgObj;
-
-
 
     m_MsgPage.m_Anm.Draw();
     x = 100;
@@ -476,15 +408,12 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     m_WriteMsgPage.kNewMsg.SetDrawPos(x, y);
     m_WriteMsgPage.kNewMsg.Disp("\x90\x56\x8B\x4B\x93\xFC\x97\xCD\x89\xE6\x96\xCA", -1, 1.0f, 1.0f);
 
-
     frameCnt = m_WriteMsgPage.frameCnt;
     strCnt = m_WriteMsgPage.strCnt;
     lineIndex = m_WriteMsgPage.lineIndex;
     noColLength = m_WriteMsgPage.noColLength;
     bDrawEnd = m_WriteMsgPage.bDrawEnd;
     start = m_WriteMsgPage.startLine;
-
-
 
     if (lineIndex < start) {
         start = lineIndex;
@@ -498,10 +427,6 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     }
 
     if (!start) {
-
-
-
-
         dateX = strlen(pmsg->m_msgList->title) * 8 + 54;
         dateY = 216;
 
@@ -512,8 +437,6 @@ void ccThBBSCtrl::DrawWritingMsgPage()
         m_maskBbs->MakePacket(0, 1);
     }
 
-
-
     rmax = pmsg->m_msgList->maxLines + 3;
     m_MsgPage.m_sbLow.SetRange(0, rmax);
     m_MsgPage.m_sbLow.SetPos(start);
@@ -523,9 +446,6 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     m_maskBbs->SetDrawPos(472.0f, m_MsgPage.m_sbLow.m_bPos + 225);
     m_maskBbs->MakePacket(0, 1);
 
-
-
-
     for (nkanji = 0, line = start; line < last; line++, my += 18) {
         if (pmsg->m_sentenceTbl[line]) {
             kanjiTmp = m_MsgPage.m_kMsgTbl[nkanji++];
@@ -534,14 +454,11 @@ void ccThBBSCtrl::DrawWritingMsgPage()
         }
     }
 
-
     maxline = pmsg->m_msgList->maxLines + 3;
 
     if (lineIndex < maxline) {
-
         sentence = pmsg->m_sentenceTbl[lineIndex];
         if (sentence) {
-
             ccStrRangeCopy(strbuff, sentence, 0, strCnt);
             kanjiTmp = m_MsgPage.m_kMsgTbl[nkanji];
             kanjiTmp->SetDrawPos(40.0f, my);
@@ -567,8 +484,6 @@ void ccThBBSCtrl::DrawWritingMsgPage()
         lineIndex = pmsg->m_msgList->maxLines + 3;
     }
 
-
-
     if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
         if (bDrawEnd) {
             ExitWritingMsgPage();
@@ -577,7 +492,6 @@ void ccThBBSCtrl::DrawWritingMsgPage()
             lineIndex = pmsg->m_msgList->maxLines + 3;
         }
     }
-
 
     m_WriteMsgPage.frameCnt = frameCnt;
     m_WriteMsgPage.strCnt = strCnt;
@@ -590,14 +504,12 @@ void ccThBBSCtrl::DrawWritingMsgPage()
 void ccThBBSCtrl::ExitWritingMsgPage()
 {
     int index;
-    ccBBSThreadObj* pth;
+    ccBBSThreadObj* pth = nullptr;
     ccBBSMsgObj* pmsg;
-
 
     SetBbsFlag(m_WriteMsgPage.thIndex, m_WriteMsgPage.msgIndex, 3);
 
     InitMessagePage();
-
 
     for (index = 0; index < m_thNum; index++) {
         pth = m_ThreadTbl[index];
@@ -606,7 +518,6 @@ void ccThBBSCtrl::ExitWritingMsgPage()
         }
     }
     m_ThreadPage.index = index;
-
 
     for (index = 0; index < pth->m_maxVisibles; index++) {
         pmsg = pth->m_msgTbl[index];
@@ -625,8 +536,6 @@ void ccThBBSCtrl::InitThreadPage()
         m_WriteMsgPage.bWrite = 0;
     }
     else {
-
-
         m_iDrawState = 0;
 
         for (i = 0; i < m_thNum; i++) {
@@ -644,15 +553,6 @@ void ccThBBSCtrl::DrawThreadPage()
     ccKanji* kanjiTmp;
     m_ThreadPage.m_Anm.Draw();
 
-
-
-
-
-
-
-
-
-
     if (!m_thNum) {
         if ((ccSys->pad[0].push & saveData->assignPADcancel) && dtMenu->CheckMenuType() == -1) {
             ccSeOn(7);
@@ -661,9 +561,7 @@ void ccThBBSCtrl::DrawThreadPage()
         return;
     }
 
-
     y = 65;
-
 
     startLine = m_ThreadPage.startLine;
     if (m_ThreadPage.index < startLine) {
@@ -679,23 +577,15 @@ void ccThBBSCtrl::DrawThreadPage()
         maxLine = m_thNum;
     }
 
-
     m_ThreadPage.m_kanjiTbl[m_ThreadPage.index - startLine]->SetColor(4);
 
-
     for (i = startLine; i < maxLine; i++, y += 18) {
-
-
         if (m_ThreadTbl[i]->BbsCheck() == 1) {
-
             m_maskBbs->SetTexPos(0, 0, 1);
             m_maskBbs->SetSize(32, 16);
             SetPosFI(m_maskBbs, 50.0f, y);
             m_maskBbs->MakePacket(0, 1);
         }
-
-
-
 
         kanjiTmp = m_ThreadPage.m_kanjiTbl[i - startLine];
         kanjiTmp->SetDrawPos(100.0f, y);
@@ -709,7 +599,6 @@ void ccThBBSCtrl::DrawThreadPage()
         kanjiTmp->SetColor(7);
     }
 
-
     m_ThreadPage.m_sb.SetRange(0, m_thNum);
     m_ThreadPage.m_sb.SetPos(m_ThreadPage.startLine);
     m_maskBbs->SetTexPos(16, 16, 1);
@@ -717,7 +606,6 @@ void ccThBBSCtrl::DrawThreadPage()
     SetScaleI(m_maskBbs, 5.0f, m_ThreadPage.m_sb.m_bLength);
     SetPosFI(m_maskBbs, 472.0f, m_ThreadPage.m_sb.m_bPos + 62);
     m_maskBbs->MakePacket(0, 1);
-
 
     if (m_thNum - maxLine > 0) {
         BlinkMark(&m_scrollMark, 390.0f);
@@ -741,7 +629,6 @@ void ccThBBSCtrl::DrawThreadPage()
         m_iDrawState = 3;
         return;
     }
-
 
     if (ccIsKeyRepeat(0x1000, 6)) {
         ccSeOn(6);
@@ -767,10 +654,6 @@ void ccThBBSCtrl::InitMessagePage()
 void ccThBBSCtrl::DrawMessagePage()
 {
     int i;
-    int tx;
-    int ty;
-    int vlx;
-    int vly;
     int mx;
     int my;
     int dateX;
@@ -784,23 +667,13 @@ void ccThBBSCtrl::DrawMessagePage()
     int y;
     ccKanji* kanjiTmp;
     int thLine;
-    vly = vlx = ty = tx = i = 0; // UNUSED: for DWARF
     m_MsgPage.m_Anm.Draw();
-
-
-
-
 
     dateY = 81;
 
-
     pth = m_ThreadTbl[m_ThreadPage.index];
 
-
-
-
     if (!pth->m_maxVisibles) {
-
         m_MsgPage.m_kNoMsg.SetDrawPos(151, 100);
         m_MsgPage.m_kNoMsg
             .Disp("\x83\x81\x83\x62\x83\x5A\x81\x5B\x83\x57\x82\xCD\x88\xEA\x82\xC2\x82\xE0\x82\xA0\x82\xE8\x82\xDC\x82\xB9\x82\xF1\x81\x42", -1, 1.0f, 1.0f);
@@ -814,7 +687,6 @@ void ccThBBSCtrl::DrawMessagePage()
         return;
     }
 
-
     sbPos = 0;
     if (m_MsgPage.thExtra) {
         sbPos = m_MsgPage.thStart + 1;
@@ -827,8 +699,6 @@ void ccThBBSCtrl::DrawMessagePage()
     SetScaleI(m_maskBbs, 5.0f, m_MsgPage.m_sbHigh.m_bLength);
     SetPosFI(m_maskBbs, 472.0f, m_MsgPage.m_sbHigh.m_bPos + 62);
     m_maskBbs->MakePacket(0, 1);
-
-
 
     extraLines = m_MsgPage.thExtra;
 
@@ -851,30 +721,7 @@ void ccThBBSCtrl::DrawMessagePage()
         maxLine = pth->m_maxVisibles;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     if (!extraLines) {
-
         m_MsgPage.m_kThread.SetDrawPos(80, 65);
         m_MsgPage.m_kThread.Disp(pth->m_thList->title, -1, 1.0f, 1.0f);
     }
@@ -888,7 +735,6 @@ void ccThBBSCtrl::DrawMessagePage()
         m_maskBbs->SetDrawPos(80.0f, my);
         m_maskBbs->MakePacket(0, 1);
 
-
         if (!extraLines && pth->BbsCheck() == 1) {
             m_maskBbs->SetTexPos(0, 0, 1);
             m_maskBbs->SetSize(32, 16);
@@ -897,7 +743,6 @@ void ccThBBSCtrl::DrawMessagePage()
         }
     }
 
-
     if (!extraLines) {
         dateY = 97;
     }
@@ -905,27 +750,12 @@ void ccThBBSCtrl::DrawMessagePage()
         dateY = 81;
     }
 
-
-
     kanjiTmp = m_MsgPage.m_kTitleTbl[m_MsgPage.index - startLine];
     kanjiTmp->SetColor(4);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     thLine = 0;
-    for (; startLine < maxLine; startLine++, dateY += 16) {
-        pmsg = pth->m_msgTbl[startLine];
+    for (i = startLine; i < maxLine; i++, dateY += 16) {
+        pmsg = pth->m_msgTbl[i];
 
         kanjiTmp = m_MsgPage.m_kTitleTbl[thLine++];
         kanjiTmp->SetDrawPos(112.0f, dateY);
@@ -938,32 +768,20 @@ void ccThBBSCtrl::DrawMessagePage()
 #endif
         kanjiTmp->SetColor(7);
 
-
-
-
-
-
-        if (BbsFlag(pth->m_logicalindex, pmsg->GetLogicalIndex()) == 1) {
-
+        if (BbsFlagSD(saveData, pth->GetLogicalIndex(), pmsg->GetLogicalIndex()) == 1) {
             m_maskBbs->SetTexPos(0, 0, 1);
             m_maskBbs->SetSize(32, 16);
             m_maskBbs->SetDrawPos(48.0f, dateY);
             m_maskBbs->MakePacket(0, 1);
         }
 
-
-
-
-
-        if (startLine == pth->m_maxVisibles - 1) {
-
+        if (i == pth->m_maxVisibles - 1) {
             m_maskBbs->SetTexPos(0, 48, 1);
             m_maskBbs->SetSize(16, 16);
             m_maskBbs->SetDrawPos(80.0f, dateY);
             m_maskBbs->MakePacket(0, 1);
         }
         else {
-
             m_maskBbs->SetTexPos(0, 32, 1);
             m_maskBbs->SetSize(16, 16);
             m_maskBbs->SetDrawPos(80.0f, dateY);
@@ -975,12 +793,7 @@ void ccThBBSCtrl::DrawMessagePage()
         m_maskBbs->SetDrawPos(96.0f, dateY);
         m_maskBbs->MakePacket(0, 1);
 
-
-
-
-
         dateX = strlen(pmsg->m_msgList->title) * 8 + 126;
-
 
         m_maskBbs->SetTexPos(32, pmsg->m_msgList->dateindex << 4, 1);
         m_maskBbs->SetTexelSize(64, 16);
@@ -989,7 +802,6 @@ void ccThBBSCtrl::DrawMessagePage()
         m_maskBbs->SetDrawPos(dateX, dateY);
         m_maskBbs->MakePacket(0, 1);
     }
-
 
     switch (m_MsgPage.iDrawState) {
     case 0:
@@ -1040,14 +852,6 @@ void ccThBBSCtrl::SelectMessage()
         m_MsgPage.thExtra = 0;
     }
 
-
-
-
-
-
-
-
-
     if (m_MsgPage.thExtra < 0) {
         m_MsgPage.thExtra = 0;
     }
@@ -1071,6 +875,7 @@ void ccThBBSCtrl::SelectMessage()
         m_MsgPage.msgStart = 0;
         m_MsgPage.msgLast = 0;
         InitThreadPage();
+        return;
     }
 }
 
@@ -1090,22 +895,19 @@ void ccThBBSCtrl::ShowMessage()
     ccKanji* kanjiTmp;
     pth = m_ThreadTbl[m_ThreadPage.index];
 
-
-
-
-
     pmsg = pth->m_msgTbl[m_MsgPage.index];
 
-
-    if (m_MsgPage.msgStart > pmsg->m_msgList->maxLines - 7) {
-        m_MsgPage.msgStart = pmsg->m_msgList->maxLines - 7;
+    int n1 = pmsg->m_msgList->maxLines;
+    if (m_MsgPage.msgStart > n1 - 7) {
+        m_MsgPage.msgStart = n1 - 7;
     }
     if (m_MsgPage.msgStart < 0) {
         m_MsgPage.msgStart = 0;
     }
     m_MsgPage.msgLast = m_MsgPage.msgStart + 10;
-    if (m_MsgPage.msgLast > pmsg->m_msgList->maxLines + 3) {
-        m_MsgPage.msgLast = pmsg->m_msgList->maxLines + 3;
+    int n2 = pmsg->m_msgList->maxLines;
+    if (m_MsgPage.msgLast > n2 + 3) {
+        m_MsgPage.msgLast = n2 + 3;
     }
 
     rmin = 0;
@@ -1120,37 +922,19 @@ void ccThBBSCtrl::ShowMessage()
     m_maskBbs->SetDrawPos(472.0f, m_MsgPage.m_sbLow.m_bPos + 225);
     m_maskBbs->MakePacket(0, 1);
 
-
     if (pmsg->m_msgList->maxLines + 3 - m_MsgPage.msgLast > 0) {
         BlinkMark(&m_scrollMark, 395.0f);
     }
-
 
     if (!m_MsgPage.msgStart) {
         m_maskBbs->SetTexPos(32, pmsg->m_msgList->dateindex << 4, 1);
         m_maskBbs->SetTexelSize(64, 16);
         m_maskBbs->SetDrawSize(64.0f, 16.0f);
 
-
-
         m_maskBbs->SetDrawPos(strlen(pmsg->m_msgList->title) * 8 + 54, 216.0f);
 
         m_maskBbs->MakePacket(0, 1);
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     my = 216;
 
@@ -1162,12 +946,7 @@ void ccThBBSCtrl::ShowMessage()
         if (pmsg->m_sentenceTbl[i]) {
             kanjiTmp = m_MsgPage.m_kMsgTbl[msgLine];
 
-
-
             kanjiTmp->SetDrawPos(48.0f, my);
-
-
-
 
             kanjiTmp->Disp(pmsg->m_sentenceTbl[i], -1, 1.0f, 1.0f);
 
@@ -1176,16 +955,13 @@ void ccThBBSCtrl::ShowMessage()
         my += 18;
     }
 
-
     if (ccIsKeyRepeat(0x1000, 6)) {
-
         m_MsgPage.msgStart--;
         if (m_MsgPage.msgStart < 0) {
             m_MsgPage.msgStart = 0;
         }
     }
     if (ccIsKeyRepeat(0x4000, 6)) {
-
         m_MsgPage.msgStart++;
     }
 
@@ -1199,12 +975,8 @@ void ccThBBSCtrl::ShowMessage()
 }
 
 ccBBSThreadObj::ccBBSThreadObj()
+    : m_maxVisibles(0)
 {
-    int i;
-
-    for (i = 0; i < 128; i++) {
-        m_msgTbl[i] = 0;
-    }
 }
 
 ccBBSThreadObj::~ccBBSThreadObj()
@@ -1215,18 +987,12 @@ ccBBSThreadObj::~ccBBSThreadObj()
     for (i = 0; i < m_maxVisibles; i++) {
         p = m_msgTbl[i];
 
-
-
-
-
-
-
         if (p->m_read == 3) {
             SetBbsFlag(m_logicalindex, p->m_logicalindex, 3);
         }
         delete p;
-        m_msgTbl[i] = 0;
     }
+    m_msgTbl.clear();
 }
 
 void ccBBSThreadObj::Init(ccBBSThreadList* th, int logic)
@@ -1234,9 +1000,7 @@ void ccBBSThreadObj::Init(ccBBSThreadList* th, int logic)
     m_thList = th;
     m_logicalindex = logic;
 
-
     CreateViewTbl();
-
 
     m_read = BbsCheck();
 }
@@ -1249,21 +1013,17 @@ void ccBBSThreadObj::CreateViewTbl()
     ccBBSMsgObj* p;
 
     m_maxVisibles = 0;
-    for (i = 0; i < 128; i++) {
-        m_msgTbl[i] = 0;
-    }
+    m_msgTbl.clear();
 
     for (i = 0; i < m_thList->msgNum; i++) {
-
-        state = BbsFlag(m_logicalindex, i);
+        state = BbsFlagLocal(m_logicalindex, i);
         if (state) {
-
             if (state == 7) {
                 state = 1;
             }
             p = new ccBBSMsgObj;
             p->Init(this, i, &m_thList->msgList[i], state);
-            m_msgTbl[m_maxVisibles] = p;
+            m_msgTbl.push_back(p);
             m_maxVisibles++;
         }
     }
@@ -1274,25 +1034,13 @@ int ccBBSThreadObj::BbsCheck()
     ccBBSMsgObj** tbl;
     int i;
 
-    tbl = m_msgTbl;
-
-
-
+    tbl = m_msgTbl.data();
 
     for (i = 0; i < m_maxVisibles; i++) {
-        if (BbsFlag(m_logicalindex, tbl[i]->GetLogicalIndex()) == 1) {
+        if (BbsFlagSD(saveData, GetLogicalIndex(), tbl[i]->GetLogicalIndex()) == 1) {
             return 1;
         }
     }
-
-
-
-
-
-
-
-
-
 
     return 3;
 }
@@ -1309,7 +1057,6 @@ ccBBSMsgObj::ccBBSMsgObj()
 
 ccBBSMsgObj::~ccBBSMsgObj()
 {
-
     delete[] m_lpTransName;
 }
 
@@ -1322,38 +1069,29 @@ void ccBBSMsgObj::Init(ccBBSThreadObj* parent, int logic, ccBBSMsgList* list, in
     m_msgList = list;
     m_read = state;
 
-
     m_MaxMsgTbl = m_msgList->maxLines + 3;
     if (m_MaxMsgTbl > 10) {
         m_MaxMsgTbl = 10;
     }
-
-
-
-
-
-
 
     buffsize = strlen(m_msgList->transname) + strlen("Author: ") + 1;
     m_lpTransName = new char[buffsize];
     strcpy(m_lpTransName, "Author: ");
     strcat(m_lpTransName, m_msgList->transname);
 
-
-
-    for (i = 0; i < 128; i++) {
+    for (i = 0; i < std::ssize(m_sentenceTbl); i++) {
         m_sentenceTbl[i] = 0;
     }
     m_sentenceTbl[0] = m_msgList->title;
     m_sentenceTbl[1] = m_lpTransName;
     m_sentenceTbl[2] = 0;
 
-
     if (m_lpParent->m_logicalindex == 0x1D && m_logicalindex == 1) {
         _SetupTimeIdolMessage();
     }
     else {
-        for (i = 3; i < m_msgList->maxLines + 3; i++) {
+        // Lines past the sentence table are not shown
+        for (i = 3; i < std::min(m_msgList->maxLines + 3, int(std::ssize(m_sentenceTbl))); i++) {
             m_sentenceTbl[i] = GetLineText(i - 3);
         }
     }
@@ -1364,25 +1102,20 @@ void ccBBSMsgObj::_SetupTimeIdolMessage()
     int rank;
     int i;
 
-    for (i = 3; i < m_msgList->maxLines + 3; i++) {
+    for (i = 3; i < std::min(m_msgList->maxLines + 3, int(std::ssize(m_sentenceTbl))); i++) {
         m_sentenceTbl[i] = GetLineText(i - 3);
     }
 
     i = 7;
-    for (rank = 0; rank < 5; rank++) {
-
+    for (rank = 0; rank < std::ssize(m_timeRankTime); rank++) {
         memset(m_timeRankTime[rank], 0, 61);
         memset(m_timeRankName[rank], 0, 61);
 
+        imoq::CopyText(m_timeRankTime[rank], "Time:   ");
+        imoq::CopyText(m_timeRankName[rank], "Player: ");
 
-
-
-        strcpy(m_timeRankTime[rank], "Time:   ");
-        strcpy(m_timeRankName[rank], "Player: ");
-
-
-        strcat(m_timeRankTime[rank], (const char*)SaveOf()->timeIdolRankStr[rank][1]);
-        strcat(m_timeRankName[rank], (const char*)saveData->timeIdolRankStr[rank][0]);
+        imoq::AppendText(m_timeRankTime[rank], (const char*)(upointer)saveData->timeIdolRankStr[rank][1]);
+        imoq::AppendText(m_timeRankName[rank], (const char*)(upointer)saveData->timeIdolRankStr[rank][0]);
 
         m_sentenceTbl[i] = m_timeRankTime[rank];
         m_sentenceTbl[(int)(i + 1)] = m_timeRankName[rank];
@@ -1393,7 +1126,7 @@ void ccBBSMsgObj::_SetupTimeIdolMessage()
 
 int ccBBSMsgObj::GetLineLengthNoColor(int line)
 {
-    char* sentence;
+    const char* sentence;
     int i;
     int cnt;
     int len;
@@ -1429,10 +1162,10 @@ int ccBBSMsgObj::GetLineLengthNoColor(int line)
     return cnt;
 }
 
-char* ccBBSMsgObj::GetLineText(int line)
+const char* ccBBSMsgObj::GetLineText(int line)
 {
-    char* start;
-    char* tmp;
+    const char* start;
+    const char* tmp;
     int i;
 
     start = m_msgList->message;
@@ -1494,12 +1227,11 @@ void ccScrollBar::SetRange(int lmin, int lmax)
     m_lmin = lmin;
     m_lmax = lmax;
 
-
-    if ((lmin = lmax - lmin) <= 0 || lmin < m_nPage) {
+    if ((lmax = lmax - lmin) <= 0 || lmax < m_nPage) {
         m_bLength = m_sLength;
     }
     else {
-        m_bLength = m_nPage * m_sLength / lmin;
+        m_bLength = m_nPage * m_sLength / lmax;
     }
 }
 
@@ -1510,8 +1242,6 @@ void ccScrollBar::SetPos(int lpos)
     if (m_lmax - m_lmin <= 0) {
         m_bPos = 0;
     }
-
-
 
     else {
         m_bPos = m_lPos * (m_sLength - m_bLength) / (m_lmax - m_lmin - m_nPage);

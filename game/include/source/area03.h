@@ -17,8 +17,13 @@ public:
     void DrawObj2();
     void DrawFloor();
 }; /* size 0x1cc */
-#ifndef PC_PORT
-typedef char check_size_EVENTAREA03[sizeof(EVENTAREA03) == 0x1cc ? 1 : -1];
-#endif
+
+// Event room 0x7E. It loads no scenery; drawing only sets the menu panel status.
+class EVENTAREA03B : public EVENTAREA {
+public:
+    EVENTAREA03B();
+    ~EVENTAREA03B();
+    virtual void Draw();
+}; /* size 0x1c4 */
 
 #endif

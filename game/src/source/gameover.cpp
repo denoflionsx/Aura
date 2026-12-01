@@ -1,7 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 967 after 41
-#pragma name_counter 1027 after 94
 #include "source/gameover.h"
 
 #include "source/calc.h"
@@ -54,21 +50,15 @@ void ccThGameOver(ccTscb* tscb)
     ccLayer* OverLay;
     tscb->name = "GAME OVER";
 
-
-
-
     tscb->mask |= 3;
 
     GOnoiz = new ccGameOverNoise;
 
-
     SetDeleteFunc(tscb, ccThGameOverDelete, GOnoiz);
-
 
     for (br = 0; br < 180; br += PC_IsFixedTick()) {
         tscb->Breath(1);
     }
-
 
     MainSW = 1;
     AnmSW = 0;
@@ -78,10 +68,7 @@ void ccThGameOver(ccTscb* tscb)
         MainSW = GOnoiz->Main();
     }
 
-
-
     tscb->param[0] = 1;
-
 
     while (tscb->param[0] < 2) {
         tscb->Breath(1);
@@ -91,11 +78,7 @@ void ccThGameOver(ccTscb* tscb)
         tscb->Breath(1);
     }
 
-
-
-
     ccsc = ccStream::GetCCSAdrs("over");
-
 
     OverLay = new ccLayer(0x81, 0);
 
@@ -104,58 +87,29 @@ void ccThGameOver(ccTscb* tscb)
     over->SetFogSw(0);
     ccLayer::active = OverLay;
 
-
-
-
     while (!AnmSW) {
         tscb->Breath(1);
         AnmSW = over->AnimateForward();
         over->Draw();
     }
 
-
     delete over;
     delete OverLay;
-
-
-
 
     tscb->mask &= ~1;
     ccOpenGameOverMenu();
 }
 
-// FAKEMATCH
-static int DroppedCount()
-{
-    return ccSys->count;
-}
-
 unsigned char ccGameOverNoise::Main()
 {
-
     if (MainSW) {
-
-
         NOISE();
-
 
         TV();
     }
     else {
-
-
-
         NOISE();
     }
-
-
-
-
-
-
-
-
-
 
     return MainSW;
 }
@@ -175,8 +129,6 @@ void ccGameOverNoise::NOISE()
     case 0:
         break;
 
-
-
     case 1:
         if (!noiztime) {
             ran = abs(ccRand() % 8);
@@ -193,7 +145,6 @@ void ccGameOverNoise::NOISE()
 
         break;
 
-
     case 2:
         if (!noiztime) {
             ran = abs(ccRand() % 8);
@@ -209,18 +160,10 @@ void ccGameOverNoise::NOISE()
         }
         break;
 
-
-
-
-
-
-
-
     case 3:
         ccSys->SetClearColor(0);
 
-
-        if (game->area == 2) {
+        if (game->GetArea() == 2) {
             if (worldman->dungeon[game->GetDungeon()]) {
                 worldman->dungeon[game->GetDungeon()]->fog = 0;
             }
@@ -233,8 +176,6 @@ void ccGameOverNoise::NOISE()
         S_Sw = 1;
         break;
 
-
-
     case 4:
         if (!noiztime) {
             ran = abs(ccRand() % 8);
@@ -246,12 +187,7 @@ void ccGameOverNoise::NOISE()
         break;
     }
 
-
-
-
-
     if (noiztime > 0) {
-
         if (noiztime % 10 == 1) {
             if (!S_Sw) {
                 ccSeOn(0x5E);
@@ -262,16 +198,13 @@ void ccGameOverNoise::NOISE()
             RnSW = abs(ccRand() % 50);
         }
 
-
         if (BsSW <= 0) {
             BsSW = abs(ccRand() % 50);
         }
 
-
         if (RnSW >= 0) {
             noiz->SetNoizRn(1);
         }
-
 
         noiz->Draw();
 
@@ -294,26 +227,17 @@ void ccGameOverNoise::TV()
     case 0:
         break;
 
-
-
-
-
-
     case 1:
         StretchTV_Y();
         break;
-
-
 
     case 5:
         StretchTV_X();
         break;
 
-
     case 6:
         StretchTV_Init();
         break;
-
 
     default:
         S_Sw++;
@@ -323,7 +247,6 @@ void ccGameOverNoise::TV()
 
 void ccGameOverNoise::Noise()
 {
-
     noiztime = abs(ccRand() % 120) + 30;
     noiz->SetNoizBr(noiztime);
     noiz->SetNoizBs(noiztime);
@@ -347,15 +270,9 @@ void ccGameOverNoise::Noise3()
 
 void ccGameOverNoise::Noise4()
 {
-
     noiztime = abs(ccRand() % 10) + 20;
     noiz->SetNoizBs(noiztime);
     noizSW = 1;
-}
-
-inline ccLayer*& FadeLayer(ccScFade* f)
-{
-    return f->layer;
 }
 
 void ccGameOverNoise::StretchTV_Y()
@@ -377,15 +294,13 @@ void ccGameOverNoise::StretchTV_Y()
     as = Ay / 384.0f;
     as2 = 0.85714287f * as;
 
-
     if (FlashSW && 0.5 > as) {
-        FadeLayer(SF1) = &sysLayer;
+        SF1->layer = &sysLayer;
         SF1->EntryFlash(6, 0x80FFFFFF);
         FlashSW = 0;
     }
 
     SF1->SendPacket();
-#pragma stale_hascall(0, 0, 0, 0, 1)
     view->SetFrame(0.0f, Cy, 512.0f, Ay, 256.0f, Ay / 2.0f, 1.0f, as);
 }
 
@@ -399,7 +314,6 @@ void ccGameOverNoise::StretchTV_X()
     }
     Ax = Ax - Ax2;
     if (Ax == 1) {
-
         S_Sw = 6;
     }
 
@@ -417,7 +331,6 @@ void ccGameOverNoise::StretchTV_Init()
 
 void ccGameOverNoise::InitData()
 {
-
     MainSW = 1;
     noiztime = 0;
     noizSW = 0;
@@ -427,7 +340,6 @@ void ccGameOverNoise::InitData()
     FlashSW = 1;
 
     view = sysLayer.view;
-
 
     Ax = 512;
     Ay = 384;
@@ -442,7 +354,6 @@ void ccGameOverNoise::InitData()
 
     NoiseAct = 1;
     NoiseCount = 0;
-
 
     GetLayerState(view, &Srect);
 }
@@ -470,12 +381,7 @@ ccGameOverNoise::ccGameOverNoise()
 
 ccGameOverNoise::~ccGameOverNoise()
 {
-
-
-
-
     view->SetFrame(Srect.x, Srect.y, Srect.w, Srect.h, Srect.cx, Srect.cy, Srect.ax, Srect.ay);
-
 
     delete SF1;
     delete noiz;

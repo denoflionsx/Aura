@@ -133,14 +133,23 @@ public:
         kAtkFlg = f;
     }
 
+    // Mutation
+    short GetAtkFlag()
+    {
+        return kAtkFlg;
+    }
+
+    // Kyvia04 reads the core count through a getter.
+    int GetDeadCount()
+    {
+        return DeadCount;
+    }
+
     void SetDammyBossCam(ccBossCam* c)
     {
         DammyBossCam = c;
     }
 }; /* size 0x295A0 */
-#ifdef __MWERKS__
-typedef char check_size_kyviaCore[sizeof(kyviaCore) == 0x295A0 ? 1 : -1];
-#endif
 
 // Catmull-Rom point; zero time gives *base
 inline void Spline(float* pos, float* p1, float* p2, float* p3, float* p4, float time, float* base)

@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef FETBL_H
 #define FETBL_H
 

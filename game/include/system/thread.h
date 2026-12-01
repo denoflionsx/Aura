@@ -21,7 +21,7 @@ public:
     /* 0x10 */ int mask;
     /* 0x14 */ spointer param[8]; // Owner-defined
     /* 0x34 */ ccTscb* link;
-    /* 0x38 */ char* name;
+    /* 0x38 */ const char* name;
     /* 0x3C */ void* tmng;
     /* 0x40 */ void (*func)(void*);
     /* 0x44 */ void* tmngI;
@@ -75,7 +75,7 @@ public:
     }
 }; /* size 0x54 */
 
-extern char* noname;
+extern const char* noname;
 extern ccTscb* tscbCtrl;
 extern int mainTid;
 
@@ -95,7 +95,7 @@ void ccWakeThread(ccTscb* tscb);
 void ccWakeAllThread();
 void ccBreathThread(int cnt);
 ccTscb* ccCheckThreadMoving(int tid);
-ccTscb* ccCheckThreadMovingName(char* n);
+ccTscb* ccCheckThreadMovingName(const char* n);
 void ccInitThread();
 
 void ccThControl(void*);

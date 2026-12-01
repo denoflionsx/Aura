@@ -1,7 +1,7 @@
 #ifndef SOURCE_ACCES_H
 #define SOURCE_ACCES_H
 
-#include "msl_vector.h"
+#include "imoq/vector.h"
 #include "source/rect.h"
 #include "system/system.h"
 
@@ -14,7 +14,7 @@ class ccTscb;
 
 class Acces_control {
 public:
-    /* 0x00 */ std::vector<WallData*> wallList;
+    /* 0x00 */ imoq::Vector<WallData*> wallList;
     /* 0x0C */ int pushflg;
     /* 0x10 */ int pushcnt;
     /* 0x14 */ int listNO;
@@ -35,8 +35,8 @@ public:
     /* 0x68 */ unsigned char PhantomFlg;
     /* 0x69 */ char PhantomCharFlg[9];
     /* 0x74 */ ccAnm* PhantomAnm;
-    /* 0x78 */ char* HideCharStr[9];
-    /* 0x9C */ char* ViewCharStr[9];
+    /* 0x78 */ const char* HideCharStr[9];
+    /* 0x9C */ const char* ViewCharStr[9];
     /* 0xC0 */ ccKanji* kanji;
     /* 0xC4 */ ccLayer* layer;
     /* 0xC8 */ ccLayer* ScrLayer;

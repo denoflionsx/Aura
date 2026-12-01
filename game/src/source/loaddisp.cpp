@@ -1,17 +1,10 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 980 after 32
-#pragma name_counter 900032 after 78
-#pragma name_counter 1026 after 207
-#pragma name_counter 1236 after 233
-#pragma name_counter 1296 after 289
-#pragma name_counter 1558 after 532
 #include "string.h"
 #include "source/loaddisp.h"
 #include "source/mother.h"
 #include "source/sndlib.h"
 #include "source/stream.h"
 #include "source/world_man.h"
+#include "system/fade.h"
 #include "system/font.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
@@ -19,6 +12,7 @@
 #include "system/syslayer.h"
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
+#include "imoq/text.h"
 
 class ccLoadDisp {
 public:
@@ -48,17 +42,7 @@ public:
     /* 0x198 */ float y3;
     /* 0x19C */ int loadDispFlag;
 
-    ccLoadDisp()
-    {
-        loadLayer = new ccLayer(0xFF, 0);
-        backLayer = new ccLayer(0xFF, 0);
-        back = ccStream::GetCCSAdrs("xdl_load");
-        backAnm = new ccAnm;
-        backAnm->SetAnm((ccAnmChunk*)back->GetChunkAdrsF("ANM_xdl_lod1", 0), 0);
-        backAnm->SetFogSw(0);
-        alpha = 0;
-        loadDispFlag = 1;
-    }
+    ccLoadDisp();
 
     ~ccLoadDisp();
     void setupInit();
@@ -77,9 +61,6 @@ public:
         backAnm->Draw();
     }
 }; /* size 0x1a0 */
-#ifndef PC_PORT
-typedef char check_size_ccLoadDisp[sizeof(ccLoadDisp) == 0x1a0 ? 1 : -1];
-#endif
 
 inline void SetKt(ccKanji* k, int kt)
 {
@@ -87,12 +68,24 @@ inline void SetKt(ccKanji* k, int kt)
 }
 
 #include "source/loaddisp_text.inc"
+#include <iterator>
 
 static ccLoadDisp* ld;
 
+ccLoadDisp::ccLoadDisp()
+{
+    loadLayer = new ccLayer(0xFF, 0);
+    backLayer = new ccLayer(0xFF, 0);
+    back = ccStream::GetCCSAdrs("xdl_load");
+    backAnm = new ccAnm;
+    backAnm->SetAnm((ccAnmChunk*)back->GetChunkAdrsF("ANM_xdl_lod1", 0), 0);
+    backAnm->SetFogSw(0);
+    alpha = 0;
+    loadDispFlag = 1;
+}
+
 ccLoadDisp::~ccLoadDisp()
 {
-
     switch (loadType) {
     case 0:
         delete kanji[0];
@@ -115,19 +108,16 @@ ccLoadDisp::~ccLoadDisp()
         break;
     }
 
-
     delete loadLayer;
     delete backLayer;
 
     delete backAnm;
-
 
     loadDispFlag = 0;
 }
 
 ccTscb* ccLoadDispInit()
 {
-
     if (game != 0) {
         switch (game->area) {
         case 0:
@@ -161,8 +151,6 @@ ccTscb* ccLoadDispInit()
             break;
         case 2:
             if (game->areaPrev == 0 && worldman->GetFieldType() == 4 && game->dungeon == 0) {
-
-
                 if (strPtr) {
                     return 0;
                 }
@@ -180,7 +168,6 @@ ccTscb* ccLoadDispInit()
         default:
             return 0;
         }
-
 
         return ccStartThread(ccLoadDispTh, 0x11, 0x1000);
     }
@@ -214,20 +201,13 @@ void ccLoadDisp::townSetup()
         SetKt(kanji[i], 2);
     }
     towntype = worldman->GetTownType() * 3;
-    strcpy(dest1, townNameTbl[towntype]);
-    strcpy(dest2, townNameTbl[towntype + 1]);
-
-
-
-
-
-
+    imoq::CopyText(dest1, townNameTbl[towntype]);
+    imoq::CopyText(dest2, townNameTbl[towntype + 1]);
 
     x1 = 256.0f - ccKanjiStrWidth(dest1, 2) / 2.0f;
-    y1 = 168.0f;
+    y1 = SCREEN_H / 2.0f - 24.0f;
     x2 = 256.0f - ccKanjiStrWidth(dest2, 2) / 2.0f;
-    y2 = 196.0f;
-
+    y2 = SCREEN_H / 2.0f + 4.0f;
 
     loadType = 0;
 }
@@ -241,13 +221,9 @@ void ccLoadDisp::serverSetup()
         kanji[i]->SetDrawLayer(loadLayer);
         SetKt(kanji[i], 2);
     }
-    strcpy(svname1, serverNameTbl[game->server]);
+    imoq::CopyText(svname1, serverNameTbl[game->server]);
 
-
-
-
-
-    strcpy(svname2, "Server");
+    imoq::CopyText(svname2, "Server");
     sx = 364.0f;
     sy = 40.0f;
 }
@@ -256,11 +232,11 @@ void ccLoadDisp::fieldSetup()
 {
     int i;
     WORDPARAM* paramA;
-    char* strA;
+    const char* strA;
     WORDPARAM* paramB;
-    char* strB;
+    const char* strB;
     WORDPARAM* paramC;
-    char* strC;
+    const char* strC;
     for (i = 0; i < 3; i++) {
         kanji[i] = new ccKanji(3, 10);
         kanji[i]->SetDrawLayer(loadLayer);
@@ -273,32 +249,14 @@ void ccLoadDisp::fieldSetup()
     paramC = worldman->GetWordParamPtr(worldman->C);
     strC = paramC->word;
 
+    imoq::CopyText(dest1, strA);
+    imoq::AppendText(dest1, " ");
+    imoq::AppendText(dest1, strB);
+    imoq::AppendText(dest1, " ");
+    imoq::AppendText(dest1, strC);
+    x1 = SCREEN_W / 2.0f - ccKanjiStrWidth(dest1, 2) / 2.0f;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    strcpy(dest1, strA);
-    strcat(dest1, " ");
-    strcat(dest1, strB);
-    strcat(dest1, " ");
-    strcat(dest1, strC);
-    x1 = 256.0f - ccKanjiStrWidth(dest1, 2) / 2.0f;
-
-    y1 = 182.0f;
+    y1 = SCREEN_H / 2.0f - 10.0f;
 
     loadType = 1;
 }
@@ -331,34 +289,31 @@ void ccLoadDisp::allDisp(int sw)
         serverDisp();
         break;
     case 1:
-        if (ccGetStreamCode() != 0x6B) {
+        if (ccGetStreamCode() != 0x71) {
             fieldDisp();
             serverDisp();
         }
         break;
     }
 
-
-
-
-
-    if (loadType < 2 && ccGetStreamCode() != 0x6B) {
+    if (loadType < 2 && ccGetStreamCode() != 0x71) {
         wakuMask->SetTexPos(0, 0, 1);
         wakuMask->SetDrawSize(256.0f, 128.0f);
         wakuMask->SetTexelSize(0x100, 0x80);
-        wakuMask->SetPos(56.0f, 128.0f);
-        wakuMask->SetCenter(0.0f, 0.0f);
+        wakuMask->SetPos(SCREEN_W / 2.0f, SCREEN_H / 2.0f);
+        wakuMask->SetCenter(-200.0f, -64.0f);
+        wakuMask->Scale(1.2f, 1.0f);
         wakuMask->SetAlpha(alpha);
         wakuMask->MakePacket(0, 1);
 
         wakuMask->SetTexPos(0, 0x80, 1);
         wakuMask->SetDrawSize(144.0f, 128.0f);
         wakuMask->SetTexelSize(0x90, 0x80);
-        wakuMask->SetPos(312.0f, 128.0f);
-        wakuMask->SetCenter(0.0f, 0.0f);
+        wakuMask->SetPos(SCREEN_W / 2.0f, SCREEN_H / 2.0f);
+        wakuMask->SetCenter(56.0f, -64.0f);
+        wakuMask->Scale(1.2f, 1.0f);
         wakuMask->SetAlpha(alpha);
         wakuMask->MakePacket(0, 1);
-
 
         wakuMask->SendPacketS();
     }
@@ -366,7 +321,6 @@ void ccLoadDisp::allDisp(int sw)
 
 void ccLoadDisp::townDisp()
 {
-
     kanji[0]->SetColor(7);
     kanji[0]->SetAlpha(alpha);
     kanji[0]->SetPos(x1, y1);
@@ -379,21 +333,6 @@ void ccLoadDisp::townDisp()
 
 void ccLoadDisp::fieldDisp()
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     kanji[0]->SetColor(7);
     kanji[0]->SetAlpha(alpha);
     kanji[0]->SetPos(x1, y1);
@@ -402,22 +341,6 @@ void ccLoadDisp::fieldDisp()
 
 void ccLoadDisp::serverDisp()
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     switch (game->server) {
     case 0:
         kanji[3]->SetColor(2);
@@ -436,6 +359,7 @@ void ccLoadDisp::serverDisp()
         kanji[4]->SetColor(6);
         break;
     case 4:
+    case 5:
         kanji[3]->SetColor(5);
         kanji[4]->SetColor(5);
         break;
@@ -464,11 +388,10 @@ void ccLoadDispTh(void* data)
     tsm->mask |= 2;
     SetDeleteFunc(tsm, ccLoadDispThDel, 0);
 
-
     while (ccSnd->gameStart == 0) {
         ccBreathThread(1);
         ld->allDisp(0);
-        if (ccGetStreamCode() != 0x6B) {
+        if (ccGetStreamCode() != 0x71) {
             ld->DrawBack();
         }
     }

@@ -22,9 +22,6 @@ public:
         /* 0x00 */ sceVu0FVECTOR fv;
     };
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_cczQW[sizeof(cczQW) == 0x10 ? 1 : -1];
-#endif
 
 class ccPrimPacket {
 public:
@@ -51,9 +48,6 @@ public:
     void makePacket(cczQW v1, cczQW c1, cczQW v2, cczQW c2, int k);
     void sendPacket(int sw);
 }; /* size 0x14 */
-#ifndef PC_PORT
-typedef char check_size_ccPrimPacket[sizeof(ccPrimPacket) == 0x14 ? 1 : -1];
-#endif
 
 class ccPrimRadiate {
 public:
@@ -87,7 +81,7 @@ public:
     /* 0x88 */ float param[4];
 
     ccPrimRadiate(ccPrimRadInfo* info, ccChar* user);
-    ~ccPrimRadiate();
+    virtual ~ccPrimRadiate();
     void init();
     void setColorRadiate(unsigned int col0, unsigned int col1);
     void setLight(float* pos);
@@ -103,16 +97,11 @@ public:
         return user;
     }
 
-
-
     virtual void ctrl()
     {
     }
     /* 0x98: vtable pointer */
 }; /* size 0xa0 */
-#ifndef PC_PORT
-typedef char check_size_ccPrimRadiate[sizeof(ccPrimRadiate) == 0xa0 ? 1 : -1];
-#endif
 
 ccPrimRadiate* entryBoxRadiate(ccChar* user);
 void ccEnemyEffDust(float* lpos, int num, float scale, int life, int ptcl);
@@ -129,13 +118,10 @@ public:
     /* 0x04 */ int effType;
     /* 0x08 */ ccObj* objp;
     /* 0x0C */ ccStream* ccsc;
-    /* 0x10 */ char* objName;
-    /* 0x14 */ char* effName;
-    /* 0x18 */ char* cltName;
+    /* 0x10 */ const char* objName;
+    /* 0x14 */ const char* effName;
+    /* 0x18 */ const char* cltName;
 }; /* size 0x1c */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyBrInfo[sizeof(ccEnemyBrInfo) == 0x1c ? 1 : -1];
-#endif
 
 class ccEnemyBrParam {
 public:
@@ -147,9 +133,6 @@ public:
     /* 0x20 */ sceVu0FVECTOR param1;
     /* 0x30 */ sceVu0FVECTOR param2;
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyBrParam[sizeof(ccEnemyBrParam) == 0x40 ? 1 : -1];
-#endif
 
 class ccEnemyBreath {
 public:
@@ -165,9 +148,6 @@ public:
     void setBreath(ccEnemyBrParam* pa, ccEntryObj* en);
     void entryPart(ccEnemyBrParam* pa);
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyBreath[sizeof(ccEnemyBreath) == 0x10 ? 1 : -1];
-#endif
 
 void ccPiLimit(float* rot);
 float ccPiLimit(float rot);
@@ -183,9 +163,6 @@ public:
     /* 0x14 */ unsigned int col0;
     /* 0x18 */ unsigned int col1;
 }; /* size 0x1c */
-#ifndef PC_PORT
-typedef char check_size_ccPrimRadInfo[sizeof(ccPrimRadInfo) == 0x1c ? 1 : -1];
-#endif
 
 class ccPrimVert {
 public:

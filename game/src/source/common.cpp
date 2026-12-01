@@ -1,14 +1,8 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 997 after 194
-#pragma name_counter 1087 after 271
-#pragma name_counter 1429 after 598
-#pragma name_counter 2869 after 1845
-#pragma name_counter 2945 after 1901
-#pragma name_counter 2975 after 1919
+#include <algorithm>
 
 #include "stdlib.h"
 #include "math.h"
+#include "source/constants.h"
 #include "source/calc.h"
 #include "source/common.h"
 #include "source/spc.h"
@@ -20,6 +14,7 @@
 #include "source/gamectrl.h"
 #include "source/mother.h"
 #include "source/party.h"
+#include "source/player.h"
 #include "source/world_man.h"
 #include "source/camera.h"
 #include "source/menu.h"
@@ -38,6 +33,7 @@
 #include "pc_hud.h"
 #endif
 #include "source/personal.h"
+#include <iterator>
 
 class ccStoreCondition {
 public:
@@ -51,17 +47,9 @@ public:
     /* 0x6C */ int conditionNum;
 }; /* size 0x70 */
 
-static ccStoreCondition storeCondition[18];
+static ccStoreCondition storeCondition[21];
 
 short expCalcTbl[21] = { 1, 2, 3, 4, 6, 8, 13, 28, 40, 50, 60, 70, 80, 100, 130, 170, 220, 280, 350, 430, 520 };
-// Unused; retail's link dropped it
-int drainItemRate[11][3];
-
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
 
 ccChar::ccChar()
 {
@@ -105,76 +93,94 @@ ccChar::ccChar()
 
 ccChar::~ccChar()
 {
-
-
     ccDeleteCmnd(this);
 
     if (conditionEffect) {
-        delete conditionEffect;
+        deleteConditionEffect(static_cast<ccConditionEffect*>(conditionEffect));
+        conditionEffect = nullptr;
     }
 }
 
+#ifdef IMOQ_DEBUG_MODE
+namespace {
+
+// Character type bits (ccCharBaseParam::type)
+constexpr int kTypeSpc = 0x07; // Kite and the other player characters
+constexpr int kTypeEnemy = 0xE0; // field enemies and bosses
+
+// Frames a debug-mode protect break shows its marker for; the timer is held inside it, so it never runs out
+constexpr short kDebugBreakHold = 239;
+constexpr short kProtectBreakFrames = 300;
+
+bool IsSpc(ccChar* c)
+{
+    return ccCheckTarget(c) && (c->base->type & kTypeSpc);
+}
+
+// Debug mode: the party takes no HP or SP damage, and every hit it lands on an enemy deals the maximum
+short DebugAffectAmount(ccChar* target, ccChar* source, short type, short amount)
+{
+    const bool hpDamage = type == 1 || type == 3;
+    const bool spDamage = type == 2 || type == 4;
+    if ((hpDamage || spDamage) && IsSpc(target)) {
+        return amount > 0 ? 0 : amount;
+    }
+    if (hpDamage && (target->base->type & kTypeEnemy) && IsSpc(source)) {
+        return imoq::kMaxDamage;
+    }
+    return amount;
+}
+
+// The player can act: no event, text box or menu (Data Drain included) owns the scene. Bosses
+// reset their protect while their scripts run, so the debug break must leave them alone then.
+bool PlayerInControl()
+{
+    if (!plw.pw || !ccMenu || ccMenu->forbid || static_cast<ccSpcChar*>(plw.pw)->CheckControlMode()) {
+        return false;
+    }
+    const int menu = ccMenu->CheckMenuType();
+    return menu == -1 || menu == kMenuIdle;
+}
+
+// Debug mode: an enemy that can be protect broken (a drainable enemy, or a boss, with its protect
+// up and Kite holding the bracelet) breaks once the player is in control and stays broken.
+void DebugHoldProtectBreak(ccChar* c, short& count, short& pp, int maxPP, int effectSize)
+{
+    if (!saveData->plcol || maxPP < 0 || pp < 0 || c->condition.dead || !PlayerInControl()) {
+        return;
+    }
+    if (!count) {
+        count = kProtectBreakFrames;
+        pp = 0;
+        effProtect(c, 0, effectSize);
+        ccMenu->SetProtect(0, c);
+    }
+    else if (count == 1) {
+        count = kDebugBreakHold;
+    }
+}
+
+} // namespace
+#endif
+
 void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 {
-
+#ifdef IMOQ_DEBUG_MODE
+    p0 = DebugAffectAmount(this, ch, t, p0);
+#endif
     if (ccCheckTarget(this) != 0) {
-
-
-
-
-
-
-
         if (!(base->type & 0xE0) || affectType != 13) {
-
-
             if (t == 5) {
                 condition.hold = 1;
                 return;
             }
             if (t != 6) {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
                 if (affectFunc) {
                     affectPerson = ch;
                     affectType = t;
                     affectParam[0] = p0;
                     affectParam[1] = p1;
                     affectParam[2] = p2;
-
 
                     affectColor = 0;
                     switch (t) {
@@ -184,7 +190,6 @@ void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
                     case 4:
                         affectColorCnt = -10;
                         affectColorRate = 70;
-
 
                         affectColor = 0xFF;
                         break;
@@ -198,10 +203,6 @@ void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
                         affectColor = 0xD0FF60;
                         break;
                     }
-
-
-
-
 
                     if (affectColor) {
                         conditionColor = 0;
@@ -222,14 +223,10 @@ int ccChar::Draw()
 {
     int result;
     float rate;
-    short conCol;
     int near;
-    float limit;
     sceVu0FVECTOR amb;
     sceVu0FVECTOR ambs;
 
-    conCol = 0; // UNUSED: for DWARF
-    limit = 0.0f; // UNUSED: for DWARF
     result = 0;
     worldman->SetActiveLayer(5);
     if (condition.dead != 0 && condition.dead != 1) {
@@ -354,20 +351,14 @@ void ccChar::SetBaseParam(ccSpcParam* b)
     base = &b->base;
     personality = b;
 
-
-
-
-
     b->real = b->elm;
 
     ccClearParamElement(&b->tune);
     ccClearParamElement(&b->temp);
     ccClearParamElement(&b->time);
 
-
     maxHP = b->maxHP;
     maxSP = b->maxSP;
-
 
     HP = maxHP;
     SP = maxSP;
@@ -433,65 +424,35 @@ void ccChar::SetBaseParam(ccBossParamData* d, ccBossParam* b)
 
 void ccChar::CalcReal(int flag)
 {
-
     if (base->type & 7) {
-        ccSpcParam* b;
         ccEquipmentParam* eq;
-        ccCharParamElement* elm;
         ccCharParamElement* real;
         ccCharParamElement* tune;
-        b = (ccSpcParam*)GetPersonality();
+        ccSpcParam* b;
 
-        elm = &b->elm;
+        b = (ccSpcParam*)GetPersonality();
         real = &b->real;
         tune = &b->tune;
-
-
-
         b->real = b->elm;
-
-
-
         eq = &equipmentHeadTbl[b->equipment.head];
-
         *tune = eq->elm;
-
         eq = &equipmentBodyTbl[b->equipment.body];
-
-        ccAddParamElement(tune, &eq->elm, 999, -999);
-
+        ccAddParamElement(tune, &eq->elm, imoq::kMaxStat, -imoq::kMaxStat);
         eq = &equipmentLegTbl[b->equipment.leg];
-
-        ccAddParamElement(tune, &eq->elm, 999, -999);
-
+        ccAddParamElement(tune, &eq->elm, imoq::kMaxStat, -imoq::kMaxStat);
         eq = &equipmentArmTbl[b->equipment.arm];
-
-        ccAddParamElement(tune, &eq->elm, 999, -999);
-
+        ccAddParamElement(tune, &eq->elm, imoq::kMaxStat, -imoq::kMaxStat);
         eq = ccGetJobWeaponParam(b->job, b->equipment.weapon);
-
-        ccAddParamElement(tune, &eq->elm, 999, -999);
-
-
-
-        ccAddParamElement(real, &b->tune, 999, -999);
-
-
-
+        ccAddParamElement(tune, &eq->elm, imoq::kMaxStat, -imoq::kMaxStat);
+        ccAddParamElement(real, &b->tune, imoq::kMaxStat, -imoq::kMaxStat);
         maxHP = b->maxHP;
         maxSP = b->maxSP;
-
-
-
-
-
         if (!flag) {
             ConditionTimeCount();
         }
+
         ConditionBattleEffect();
-
-
-        ccAddParamElement(&b->real, &b->temp, 999, -999);
+        ccAddParamElement(&b->real, &b->temp, imoq::kMaxStat, -imoq::kMaxStat);
     }
     else if (base->type & 0x60) {
         ccEnemyParamData* dt = ccGetEnemyParam(base->id);
@@ -500,27 +461,25 @@ void ccChar::CalcReal(int flag)
         b->real = dt->elm;
         maxHP = dt->maxHP;
         maxSP = dt->maxSP;
-
-
         if (!flag) {
             ConditionTimeCount();
         }
+
         ConditionBattleEffect();
-
-
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
 
-
-        if (!flag) {
-            if (b->PPcount && PC_IsFixedTick()) {
-                b->PPcount--;
-                if (b->PPcount <= 0) {
-                    b->PPcount = 0;
-                    b->PP = dt->maxPP / 2;
-
-                    effProtect(this, 1, -1);
-                    ccMenu->SetProtect(1, this);
-                }
+#ifdef IMOQ_DEBUG_MODE
+        if (!flag && !ccCheckDrainEnemy(base->id)) {
+            DebugHoldProtectBreak(this, b->PPcount, b->PP, dt->maxPP, -1);
+        }
+#endif
+        if (!flag && b->PPcount && PC_IsFixedTick()) {
+            b->PPcount--;
+            if (b->PPcount <= 0) {
+                b->PPcount = 0;
+                b->PP = dt->maxPP / 2;
+                effProtect(this, 1, -1);
+                ccMenu->SetProtect(1, this);
             }
         }
     }
@@ -528,51 +487,45 @@ void ccChar::CalcReal(int flag)
         ccBossParamData* dt = ccGetBossParam(base->id);
         ccBossParam* b = (ccBossParam*)GetPersonality();
         int siz;
+
         b->real = dt->elm;
-
-
-
-
         if (!flag) {
             ConditionTimeCount();
         }
+
         ConditionBattleEffect();
-
-
         ccAddParamElement(&b->real, &b->temp, 32767, 0);
-
-
+#ifdef IMOQ_DEBUG_MODE
         if (!flag) {
-            if (b->PPcount && b->PP >= 0 && PC_IsFixedTick()) {
-                b->PPcount--;
-                if (b->PPcount <= 0) {
-                    b->PPcount = 0;
-                    b->PPrestore++;
-                    if (b->PPrestore >= 2) {
-                        b->PPrestore = 2;
-                        b->PP = dt->maxPP * 3 / 4;
-                    }
-                    else {
-                        b->PP = dt->maxPP / 2;
-                    }
-
-                    siz = 2;
-                    if (base->id == 0) {
-                        siz = 1;
-                    }
-                    effProtect(this, 1, siz);
-                    ccMenu->SetProtect(1, this);
+            DebugHoldProtectBreak(this, b->PPcount, b->PP, dt->maxPP, base->id == 0 ? 1 : 2);
+        }
+#endif
+        if (!flag && b->PPcount && b->PP >= 0 && PC_IsFixedTick()) {
+            b->PPcount--;
+            if (b->PPcount <= 0) {
+                b->PPcount = 0;
+                b->PPrestore++;
+                if (b->PPrestore >= 2) {
+                    b->PPrestore = 2;
+                    b->PP = dt->maxPP * 3 / 4;
                 }
+                else {
+                    b->PP = dt->maxPP / 2;
+                }
+
+                siz = 2;
+                if (base->id == 0) {
+                    siz = 1;
+                }
+
+                effProtect(this, 1, siz);
+                ccMenu->SetProtect(1, this);
             }
         }
     }
 
-
-
-    if (flag <= 0) {
-        if (game->area) {
-            DispConditionEffect();
-        }
+    if (flag <= 0 && game->area) {
+        DispConditionEffect();
     }
 }
 
@@ -587,44 +540,25 @@ void ccChar::ConditionTimeCount()
     t = GetType();
     if (t & 7) {
         ccSpcParam* b = (ccSpcParam*)GetPersonality();
+
         temp = &b->temp;
         time = &b->time;
     }
     else if (t & 0x60) {
         ccEnemyParam* b = (ccEnemyParam*)GetPersonality();
+
         temp = &b->temp;
         time = &b->time;
     }
     else if (t & 0x80) {
         ccBossParam* b = (ccBossParam*)GetPersonality();
+
         temp = &b->temp;
         time = &b->time;
     }
     else {
         return;
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     if (time->battleAbility.pAtk > 0) {
         if (!--time->battleAbility.pAtk) {
@@ -636,7 +570,6 @@ void ccChar::ConditionTimeCount()
         temp->battleAbility.pAtk = 0;
     }
 
-
     if (time->battleAbility.pDef > 0) {
         if (!--time->battleAbility.pDef) {
             temp->battleAbility.pDef = 0;
@@ -646,7 +579,6 @@ void ccChar::ConditionTimeCount()
         time->battleAbility.pDef = 0;
         temp->battleAbility.pDef = 0;
     }
-
 
     if (time->battleAbility.pHit > 0) {
         if (!--time->battleAbility.pHit) {
@@ -658,15 +590,6 @@ void ccChar::ConditionTimeCount()
         temp->battleAbility.pHit = 0;
     }
 
-
-
-
-
-
-
-
-
-
     if (time->battleAbility.mAtk > 0) {
         if (!--time->battleAbility.mAtk) {
             temp->battleAbility.mAtk = 0;
@@ -676,7 +599,6 @@ void ccChar::ConditionTimeCount()
         time->battleAbility.mAtk = 0;
         temp->battleAbility.mAtk = 0;
     }
-
 
     if (time->battleAbility.mDef > 0) {
         if (!--time->battleAbility.mDef) {
@@ -688,7 +610,6 @@ void ccChar::ConditionTimeCount()
         temp->battleAbility.mDef = 0;
     }
 
-
     if (time->battleAbility.mHit > 0) {
         if (!--time->battleAbility.mHit) {
             temp->battleAbility.mHit = 0;
@@ -698,17 +619,6 @@ void ccChar::ConditionTimeCount()
         time->battleAbility.mHit = 0;
         temp->battleAbility.mHit = 0;
     }
-
-
-
-
-
-
-
-
-
-
-
 
     if (time->attribute.soil > 0) {
         if (!--time->attribute.soil) {
@@ -720,7 +630,6 @@ void ccChar::ConditionTimeCount()
         temp->attribute.soil = 0;
     }
 
-
     if (time->attribute.water > 0) {
         if (!--time->attribute.water) {
             temp->attribute.water = 0;
@@ -730,7 +639,6 @@ void ccChar::ConditionTimeCount()
         time->attribute.water = 0;
         temp->attribute.water = 0;
     }
-
 
     if (time->attribute.fire > 0) {
         if (!--time->attribute.fire) {
@@ -742,7 +650,6 @@ void ccChar::ConditionTimeCount()
         temp->attribute.fire = 0;
     }
 
-
     if (time->attribute.wind > 0) {
         if (!--time->attribute.wind) {
             temp->attribute.wind = 0;
@@ -752,7 +659,6 @@ void ccChar::ConditionTimeCount()
         time->attribute.wind = 0;
         temp->attribute.wind = 0;
     }
-
 
     if (time->attribute.thunder > 0) {
         if (!--time->attribute.thunder) {
@@ -764,7 +670,6 @@ void ccChar::ConditionTimeCount()
         temp->attribute.thunder = 0;
     }
 
-
     if (time->attribute.dark > 0) {
         if (!--time->attribute.dark) {
             temp->attribute.dark = 0;
@@ -775,32 +680,12 @@ void ccChar::ConditionTimeCount()
         temp->attribute.dark = 0;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     if (condition.sleep > 0) {
         condition.sleep--;
     }
     else if (condition.sleep < 0) {
         condition.sleep = 0;
     }
-
 
     if (condition.confusion > 0) {
         condition.confusion--;
@@ -809,7 +694,6 @@ void ccChar::ConditionTimeCount()
         condition.confusion = 0;
     }
 
-
     if (condition.charm > 0) {
         condition.charm--;
     }
@@ -817,14 +701,12 @@ void ccChar::ConditionTimeCount()
         condition.charm = 0;
     }
 
-
     if (condition.paralysis > 0) {
         condition.paralysis--;
     }
     else if (condition.paralysis < 0) {
         condition.paralysis = 0;
     }
-
 
     if (condition.speed > 0) {
         if (!--condition.speed) {
@@ -845,55 +727,44 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
+
             EntryAffect(this, 9, sv, 0, 0);
         }
     }
-    if (condition.poison) {
-        if (ccMenu && ccMenu->CheckMenuType() == -1) {
-            condition.poison--;
-            if (!(condition.poison % 90)) {
-                ccSpcChar* spc = (ccSpcChar*)this;
-                sv = 0;
-                if (t & 7) {
 
+    if (condition.poison && ccMenu && ccMenu->CheckMenuType() == -1) {
+        condition.poison--;
+        if (!(condition.poison % 90)) {
+            ccSpcChar* spc = (ccSpcChar*)this;
 
-                    if (spc->noDeathFlag) {
-                        sv = -1;
-                    }
-                }
+            sv = 0;
+            if ((t & 7) && spc->noDeathFlag) {
+                sv = -1;
+            }
 
+            if (!sv) {
+                sv = maxHP / 100;
                 if (!sv) {
-                    sv = maxHP / 100;
-                    if (!sv) {
-                        sv = 1;
-                    }
-                    EntryAffect(this, 3, sv, 0, 0);
+                    sv = 1;
                 }
+
+                EntryAffect(this, 3, sv, 0, 0);
             }
         }
     }
-
-
 
     if (!condition.curse) {
         if (t & 7) {
             ccSpcChar* spc = (ccSpcChar*)this;
 
-
-
-
-
-
-
             if (spc->CheckSpRegeneSpeed()) {
-
                 if (game->inBattle) {
-
                     if (!(ccSys->count % 60)) {
                         sv = maxSP / 50;
                         if (!sv) {
                             sv = 1;
                         }
+
                         SP += sv;
                     }
                 }
@@ -903,18 +774,19 @@ void ccChar::ConditionTimeCount()
                         if (!sv) {
                             sv = 1;
                         }
+
                         SP += sv;
                     }
                 }
             }
             else {
                 if (game->inBattle) {
-
                     if (!(ccSys->count % 60)) {
                         sv = maxSP / 100;
                         if (!sv) {
                             sv = 1;
                         }
+
                         SP += sv;
                     }
                 }
@@ -924,10 +796,12 @@ void ccChar::ConditionTimeCount()
                         if (!sv) {
                             sv = 1;
                         }
+
                         SP += sv;
                     }
                 }
             }
+
             if (SP > maxSP) {
                 SP = maxSP;
             }
@@ -937,13 +811,13 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
+
             SP += sv;
             if (SP > maxSP) {
                 SP = maxSP;
             }
         }
     }
-
 
     if (condition.regeneSP) {
         condition.regeneSP--;
@@ -952,9 +826,11 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
+
             EntryAffect(this, 10, sv, 0, 0);
         }
     }
+
     if (condition.curse) {
         condition.curse--;
         if (!(condition.curse % 90)) {
@@ -962,6 +838,7 @@ void ccChar::ConditionTimeCount()
             if (!sv) {
                 sv = 1;
             }
+
             EntryAffect(this, 4, sv, 0, 0);
         }
     }
@@ -980,10 +857,8 @@ void ccChar::ConditionBattleEffect()
 
     t = GetType();
 
-
     if (t & 7) {
         eq = &((ccSpcParam*)personality)->equipment;
-
 
         eqp = ccGetEquipHeadParam(eq->head);
         ccSetBeffToCondition(&condition, &eqp->beff);
@@ -1069,7 +944,7 @@ void ccChar::ClearCondition(ccEnemyParam* ep)
 
 void ccStoreSpcCondition()
 {
-    for (int i = 0; i < 18; i++) {
+    for (int i = 0; i < 21; i++) {
         int id = ccSpcManager.CheckSpc(i);
         if (id >= 0) {
             ccChar* ch = ccSpcManager.registry[id].charPtr;
@@ -1107,34 +982,13 @@ void ccRestoreSpcCondition(ccChar* ch)
     ccStoreCondition* con;
     ccSpcParam* param;
 
-    if (game->area != 1 || game->GetField() != 13 || saveData->eventStatus[39] != 1) {
-
-
-
-
-
+    if (game->area == 1 && game->GetField() == 13 && saveData->eventStatus[39] == 1) {
+        ch->HP = ch->maxHP;
+        ch->SP = ch->maxSP;
+    }
+    else {
         if (game->area != 0 && game->areaPrev != -1) {
-
             con = storeCondition;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
             i = ch->base->id;
 
@@ -1156,30 +1010,25 @@ void ccClearSpcCondition()
 {
     int i;
     int id;
+    int df;
     ccSpcChar* ch;
     ccCondition* con;
-    int df;
     ccSpcConditionEffectOFF();
 
-    for (i = 0; i < 18; i++) {
+    for (i = 0; i < 21; i++) {
         id = ccSpcManager.CheckSpc(i);
         if (id >= 0) {
             ch = ccSpcManager.GetCharPtr(id);
             if (ch) {
-
                 con = ch->GetCondition();
                 df = con->dead;
-
 
                 ch->ManualModeAI(1);
                 ch->ai->SetRemoteCmd(0);
 
-
                 ch->noDeathFlag = 1;
 
-
                 ccDeleteCmnd(ch);
-
 
                 ch->ClearCondition((ccSpcParam*)ch->personality);
                 con->dead = df;
@@ -1199,53 +1048,47 @@ int ccChar::CheckLevelUp()
     p = (ccSpcParam*)personality;
     elm = &p->elm;
 
-    while (base->exp - 999 > 0) {
-        base->exp -= 1000;
+    while (base->exp >= imoq::kExpPerLevel) {
+        base->exp -= imoq::kExpPerLevel;
         base->level++;
 
-
-        ccAddBattleAbility(&elm->battleAbility, &tbl->battleAbility, 999, 0);
-        ccAddAttribute(&elm->attribute, &tbl->attribute, 999, 0);
-        ccAddTolerance(&elm->tolerance, &tbl->tolerance, 999, 0);
-
+        ccAddBattleAbility(&elm->battleAbility, &tbl->battleAbility, imoq::kMaxStat, 0);
+        ccAddAttribute(&elm->attribute, &tbl->attribute, imoq::kMaxStat, 0);
+        ccAddTolerance(&elm->tolerance, &tbl->tolerance, imoq::kMaxStat, 0);
 
         p->maxHP += tbl->maxHP;
         p->maxSP += tbl->maxSP;
         if (p->maxHP <= 0) {
             p->maxHP = 1;
         }
-        if (p->maxHP > 9999) {
-            p->maxHP = 9999;
+        if (p->maxHP > imoq::kMaxHP) {
+            p->maxHP = imoq::kMaxHP;
         }
         if (p->maxSP <= 0) {
             p->maxSP = 1;
         }
-        if (p->maxSP > 999) {
-            p->maxSP = 999;
+        if (p->maxSP > imoq::kMaxSP) {
+            p->maxSP = imoq::kMaxSP;
         }
         maxHP = p->maxHP;
         maxSP = p->maxSP;
         HP += tbl->maxHP;
         SP += tbl->maxSP;
-        if (HP > 9999) {
-            HP = 9999;
+        if (HP > imoq::kMaxHP) {
+            HP = imoq::kMaxHP;
         }
-        if (SP > 999) {
-            SP = 999;
+        if (SP > imoq::kMaxSP) {
+            SP = imoq::kMaxSP;
         }
 
         c++;
 
-        if (base->level >= 99) {
-            base->level = 99;
+        if (base->level >= imoq::kMaxLevel) {
+            base->level = imoq::kMaxLevel;
             base->exp = 0;
             break;
         }
     }
-
-
-
-
 
     return c;
 }
@@ -1268,8 +1111,6 @@ void ccChar::LevelDown()
     p = (ccSpcParam*)personality;
     elm = &p->elm;
 
-
-
     ba.pAtk = -tbl->battleAbility.pAtk;
     ba.pDef = -tbl->battleAbility.pDef;
     ba.pHit = -tbl->battleAbility.pHit;
@@ -1278,9 +1119,7 @@ void ccChar::LevelDown()
     ba.mDef = -tbl->battleAbility.mDef;
     ba.mHit = -tbl->battleAbility.mHit;
     ba.mEva = -tbl->battleAbility.mEva;
-    ccAddBattleAbility(&elm->battleAbility, &ba, 999, 0);
-
-
+    ccAddBattleAbility(&elm->battleAbility, &ba, imoq::kMaxStat, 0);
 
     atr.soil = -tbl->attribute.soil;
     atr.water = -tbl->attribute.water;
@@ -1288,27 +1127,25 @@ void ccChar::LevelDown()
     atr.wind = -tbl->attribute.wind;
     atr.thunder = -tbl->attribute.thunder;
     atr.dark = -tbl->attribute.dark;
-    ccAddAttribute(&elm->attribute, &atr, 999, 0);
-
-
+    ccAddAttribute(&elm->attribute, &atr, imoq::kMaxStat, 0);
 
     tol.spirit = -tbl->tolerance.spirit;
     tol.body = -tbl->tolerance.body;
-    ccAddTolerance(&elm->tolerance, &tol, 999, 0);
+    ccAddTolerance(&elm->tolerance, &tol, imoq::kMaxStat, 0);
 
     p->maxHP -= tbl->maxHP;
     p->maxSP -= tbl->maxSP;
     if (p->maxHP <= 0) {
         p->maxHP = 1;
     }
-    if (p->maxHP > 9999) {
-        p->maxHP = 9999;
+    if (p->maxHP > imoq::kMaxHP) {
+        p->maxHP = imoq::kMaxHP;
     }
     if (p->maxSP <= 0) {
         p->maxSP = 1;
     }
-    if (p->maxSP > 999) {
-        p->maxSP = 999;
+    if (p->maxSP > imoq::kMaxSP) {
+        p->maxSP = imoq::kMaxSP;
     }
     maxHP = p->maxHP;
     maxSP = p->maxSP;
@@ -1351,6 +1188,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
     ccAttribute* tat;
     ccAttribute* tatElm;
     int adef;
+    int exdef;
     int d0;
     int d1;
     int asodmg;
@@ -1377,14 +1215,14 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
     }
 
     dmg = -1;
-    hit = h;
-    if (hit < 0) {
+    if (h < 0) {
         hit = rand() % 101;
     }
-    else if (!hit) {
+    else if (!h) {
         hit = 100;
     }
     else {
+        hit = h;
         h = -1;
     }
 
@@ -1425,10 +1263,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
 
     npd = 0;
     spc = (ccSpcChar*)this;
-    if (charType & 7) {
-        if (spc->noDeathFlag) {
-            npd = 1;
-        }
+    if ((charType & 7) && spc->noDeathFlag) {
+        npd = 1;
     }
 
     if (ccMenu->forbid) {
@@ -1439,6 +1275,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
     tbtElm = 0;
     tatElm = 0;
     adef = 0;
+    exdef = 0;
     if (charType & 7) {
         tbt = &((ccSpcParam*)t->personality)->real.battleAbility;
         tat = &((ccSpcParam*)t->personality)->real.attribute;
@@ -1448,25 +1285,55 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
         tbtElm = &ccGetEnemyParam(t->base->id)->elm.battleAbility;
         tat = &((ccEnemyParam*)t->personality)->real.attribute;
         tatElm = &ccGetEnemyParam(t->base->id)->elm.attribute;
-        adef = ccGetEnemyParam(t->base->id)->Exdefense;
+        exdef = ccGetEnemyParam(t->base->id)->Exdefense;
     }
     else if (charType & 0x80) {
         tbt = &BossParamOf(t)->real.battleAbility;
         tbtElm = &ccGetBossParam(t->base->id)->elm.battleAbility;
         tat = &((ccBossParam*)t->personality)->real.attribute;
         tatElm = &ccGetBossParam(t->base->id)->elm.attribute;
-        adef = ccGetBossParam(t->base->id)->Exdefense;
+        exdef = ccGetBossParam(t->base->id)->Exdefense;
     }
     else {
         return -1;
     }
 
-    if (!adef
-        || (!((adef & 1) && (sk->type & 1) && tbt->pDef >= tbtElm->pDef) && !((adef & 2) && (sk->type & 2) && tbt->mDef >= tbtElm->mDef)
-            && !((adef & 0x4) && (sk->type & 0x4) && tat->soil >= tatElm->soil) && !((adef & 0x8) && (sk->type & 0x8) && tat->water >= tatElm->water)
-            && !((adef & 0x10) && (sk->type & 0x10) && tat->fire >= tatElm->fire) && !((adef & 0x20) && (sk->type & 0x20) && tat->wind >= tatElm->wind)
-            && !((adef & 0x40) && (sk->type & 0x40) && tat->thunder >= tatElm->thunder) && !((adef & 0x80) && (sk->type & 0x80) && tat->dark >= tatElm->dark))) {
-        adef = 0;
+    if (exdef) {
+        if ((exdef & 1) && (sk->type & 1) && tbt->pDef >= tbtElm->pDef) {
+            adef |= 1;
+        }
+
+        if ((exdef & 2) && (sk->type & 2) && tbt->mDef >= tbtElm->mDef) {
+            adef |= 2;
+        }
+
+        if ((exdef & 0x4) && (sk->type & 0x4) && tat->soil >= tatElm->soil) {
+            adef |= 0x4;
+        }
+
+        if ((exdef & 0x8) && (sk->type & 0x8) && tat->water >= tatElm->water) {
+            adef |= 0x8;
+        }
+
+        if ((exdef & 0x10) && (sk->type & 0x10) && tat->fire >= tatElm->fire) {
+            adef |= 0x10;
+        }
+
+        if ((exdef & 0x20) && (sk->type & 0x20) && tat->wind >= tatElm->wind) {
+            adef |= 0x20;
+        }
+
+        if ((exdef & 0x40) && (sk->type & 0x40) && tat->thunder >= tatElm->thunder) {
+            adef |= 0x40;
+        }
+
+        if ((exdef & 0x80) && (sk->type & 0x80) && tat->dark >= tatElm->dark) {
+            adef |= 0x80;
+        }
+
+        if (exdef & 0x100) {
+            adef = 0;
+        }
     }
 
     asodmg = 0;
@@ -1536,7 +1403,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (asodmg < 0) {
                         asodmg = 0;
                     }
-                    else if (tat->soil >= 999) {
+                    else if (tat->soil >= imoq::kMaxStat) {
                         rectemp = asodmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1564,7 +1431,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (awadmg < 0) {
                         awadmg = 0;
                     }
-                    else if (tat->water >= 999) {
+                    else if (tat->water >= imoq::kMaxStat) {
                         rectemp = awadmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1592,7 +1459,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (afidmg < 0) {
                         afidmg = 0;
                     }
-                    else if (tat->fire >= 999) {
+                    else if (tat->fire >= imoq::kMaxStat) {
                         rectemp = afidmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1620,7 +1487,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (awidmg < 0) {
                         awidmg = 0;
                     }
-                    else if (tat->wind >= 999) {
+                    else if (tat->wind >= imoq::kMaxStat) {
                         rectemp = awidmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1648,7 +1515,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (athdmg < 0) {
                         athdmg = 0;
                     }
-                    else if (tat->thunder >= 999) {
+                    else if (tat->thunder >= imoq::kMaxStat) {
                         rectemp = athdmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1676,7 +1543,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (adadmg < 0) {
                         adadmg = 0;
                     }
-                    else if (tat->dark >= 999) {
+                    else if (tat->dark >= imoq::kMaxStat) {
                         rectemp = adadmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1689,8 +1556,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 dmg = asodmg + awadmg + afidmg + awidmg + athdmg + adadmg + dmg;
                 dmg = dmg * sk->dmgRate / 100;
                 dmg = (int)((float)dmg * mag);
-                if (dmg > 9999) {
-                    dmg = 9999;
+                if (dmg > imoq::kMaxDamage) {
+                    dmg = imoq::kMaxDamage;
                 }
 #ifdef PC_PORT
                 dmg = PC_DebugDamage(this, t, dmg);
@@ -1732,8 +1599,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                                 pdmg = asodmg + awadmg + afidmg + awidmg + athdmg + adadmg + pdmg;
                                 pdmg = pdmg * sk->dmgRate / 100;
                                 pdmg = (int)((float)pdmg * mag);
-                                if (pdmg > 9999) {
-                                    pdmg = 9999;
+                                if (pdmg > imoq::kMaxDamage) {
+                                    pdmg = imoq::kMaxDamage;
                                 }
                             }
                             else {
@@ -1779,8 +1646,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
 
                                 pdmg = asodmg + awadmg + afidmg + awidmg + athdmg + adadmg + pdmg;
                                 pdmg = pdmg * sk->dmgRate / 100;
-                                if (pdmg > 9999) {
-                                    pdmg = 9999;
+                                if (pdmg > imoq::kMaxDamage) {
+                                    pdmg = imoq::kMaxDamage;
                                 }
 
                                 pdmg = (int)((float)pdmg * mag);
@@ -1810,66 +1677,54 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 ccCondition* con = GetCondition();
                 ccEnemy* en = (ccEnemy*)t;
 
-                if (con->critical) {
-                    if (rand() % 100 <= con->critical) {
-                        dmg += dmg;
-                        ccParticleCritical(t);
+                if (con->critical && rand() % 100 <= con->critical) {
+                    dmg += dmg;
+                    ccParticleCritical(t);
 #ifdef PC_PORT
-                        PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
+                    PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
 #endif
+                }
+
+                if (con->dying && !(charType & 0x80) && en->entParam.entRoot && rand() % 100 <= con->dying) {
+                    int hp = t->HP * 3 / 4;
+
+                    if (dmg < hp) {
+                        dmg = hp;
+                        ccParticleDying(t);
                     }
                 }
 
-                if (con->dying) {
-                    if (!(charType & 0x80) && en->entParam.entRoot) {
-                        if (rand() % 100 <= con->dying) {
-                            int hp = t->HP * 3 / 4;
+                if (con->drainHP && rand() % 100 <= con->drainHP) {
+                    int dhp = (dmg + 1) / 2;
 
-                            if (dmg < hp) {
-                                dmg = hp;
-                                ccParticleDying(t);
-                            }
-                        }
+                    if (t->HP < dmg) {
+                        dhp = (t->HP + 1) / 2;
                     }
+
+                    EntryAffect(t, 9, dhp, 0, 0);
+                    effDrainCtrl(this, t, 0, 5, 5);
                 }
 
-                if (con->drainHP) {
-                    if (rand() % 100 <= con->drainHP) {
-                        int dhp = (dmg + 1) / 2;
+                if (con->drainSP && rand() % 100 <= con->drainSP) {
+                    int dsp = (dmg + 1) / 2;
 
-                        if (t->HP < dmg) {
-                            dhp = (t->HP + 1) / 2;
-                        }
-
-                        EntryAffect(t, 9, dhp, 0, 0);
-                        effDrainCtrl(this, t, 0, 5, 5);
+                    if (t->HP < dmg) {
+                        dsp = (t->HP + 1) / 2;
                     }
-                }
 
-                if (con->drainSP) {
-                    if (rand() % 100 <= con->drainSP) {
-                        int dsp = (dmg + 1) / 2;
-
-                        if (t->HP < dmg) {
-                            dsp = (t->HP + 1) / 2;
-                        }
-
-                        if (t->SP < dsp) {
-                            dsp = t->SP;
-                        }
-
-                        EntryAffect(t, 10, dsp, 0, 0);
-                        t->EntryAffect(this, 4, dsp, 0, 0);
-                        effDrainCtrl(this, t, 1, 5, 5);
+                    if (t->SP < dsp) {
+                        dsp = t->SP;
                     }
+
+                    EntryAffect(t, 10, dsp, 0, 0);
+                    t->EntryAffect(this, 4, dsp, 0, 0);
+                    effDrainCtrl(this, t, 1, 5, 5);
                 }
 
                 // Retail: target's flag, attacker's chance
-                if (t->condition.invincible) {
-                    if (rand() % 100 <= con->invincible) {
-                        dmg = 0;
-                        ccParticleNoDamage(t);
-                    }
+                if (t->condition.invincible && rand() % 100 <= con->invincible) {
+                    dmg = 0;
+                    ccParticleNoDamage(t);
                 }
             }
         }
@@ -1935,7 +1790,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (asodmg < 0) {
                         asodmg = 0;
                     }
-                    else if (tat->soil >= 999) {
+                    else if (tat->soil >= imoq::kMaxStat) {
                         rectemp = asodmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1963,7 +1818,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (awadmg < 0) {
                         awadmg = 0;
                     }
-                    else if (tat->water >= 999) {
+                    else if (tat->water >= imoq::kMaxStat) {
                         rectemp = awadmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -1991,7 +1846,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (afidmg < 0) {
                         afidmg = 0;
                     }
-                    else if (tat->fire >= 999) {
+                    else if (tat->fire >= imoq::kMaxStat) {
                         rectemp = afidmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -2019,7 +1874,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (awidmg < 0) {
                         awidmg = 0;
                     }
-                    else if (tat->wind >= 999) {
+                    else if (tat->wind >= imoq::kMaxStat) {
                         rectemp = awidmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -2047,7 +1902,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (athdmg < 0) {
                         athdmg = 0;
                     }
-                    else if (tat->thunder >= 999) {
+                    else if (tat->thunder >= imoq::kMaxStat) {
                         rectemp = athdmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -2075,7 +1930,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     if (adadmg < 0) {
                         adadmg = 0;
                     }
-                    else if (tat->dark >= 999) {
+                    else if (tat->dark >= imoq::kMaxStat) {
                         rectemp = adadmg / 10;
                         if (rectemp <= 0) {
                             rectemp = 1;
@@ -2088,8 +1943,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 dmg = asodmg + awadmg + afidmg + awidmg + athdmg + adadmg + dmg;
                 dmg = dmg * sk->dmgRate / 100;
                 dmg = (int)((float)dmg * mag);
-                if (dmg > 9999) {
-                    dmg = 9999;
+                if (dmg > imoq::kMaxDamage) {
+                    dmg = imoq::kMaxDamage;
                 }
 #ifdef PC_PORT
                 dmg = PC_DebugDamage(this, t, dmg);
@@ -2131,8 +1986,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                                 pdmg = asodmg + awadmg + afidmg + awidmg + athdmg + adadmg + pdmg;
                                 pdmg = pdmg * sk->dmgRate / 100;
                                 pdmg = (int)((float)pdmg * mag);
-                                if (pdmg > 9999) {
-                                    pdmg = 9999;
+                                if (pdmg > imoq::kMaxDamage) {
+                                    pdmg = imoq::kMaxDamage;
                                 }
                             }
                             else {
@@ -2178,8 +2033,8 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                             pdmg = asodmg + awadmg + afidmg + awidmg + athdmg + adadmg + pdmg;
                             pdmg = pdmg * sk->dmgRate / 100;
                             pdmg = (int)((float)pdmg * mag);
-                            if (pdmg > 9999) {
-                                pdmg = 9999;
+                            if (pdmg > imoq::kMaxDamage) {
+                                pdmg = imoq::kMaxDamage;
                             }
                         }
                         else {
@@ -2215,32 +2070,24 @@ void ccChar::DispConditionEffect()
 {
     int selectEffect;
     ccConditionEffect* cep;
-    ccCharParamElement* temp;
-    ccCharParamElement* time;
+    ccCharParamElement* temp = nullptr;
+    ccCharParamElement* time = nullptr;
     selectEffect = -1;
-
-
-
-
 
     cep = (ccConditionEffect*)conditionEffect;
 
-
-
     if (condition.dead != 0 && condition.dead != 1) {
         if (cep) {
-
             killConditionEffect(cep);
             conditionEffect = 0;
+            conditionNum = -1;
+        }
+        else {
             conditionNum = -1;
         }
 
         return;
     }
-
-
-
-
 
 #ifdef PC_PORT
     // A UI mod shows them its own way (hud.hide("condition_effects"), or "party_condition_effects"
@@ -2255,20 +2102,17 @@ void ccChar::DispConditionEffect()
     }
 #endif
     if ((base->type & 4) && (ccSpcConditionEffectSW() == 0 || (base->id == 0 && checkCameraType() == 1))) {
-
-
-
-
         if (cep) {
-
             deleteConditionEffect(cep);
             conditionEffect = 0;
+            conditionNum = -1;
+        }
+        else {
             conditionNum = -1;
         }
 
         return;
     }
-
 
     if (condition.paralysis) {
         if (conditionNum == 1) {
@@ -2324,8 +2168,6 @@ void ccChar::DispConditionEffect()
         }
     }
 
-
-
     if (base->type & 7) {
         ccSpcParam* spcP = (ccSpcParam*)GetPersonality();
 
@@ -2344,8 +2186,6 @@ void ccChar::DispConditionEffect()
         temp = &enemyP->temp;
         time = &enemyP->time;
     }
-
-
 
     if (time->battleAbility.pAtk) {
         if (temp->battleAbility.pAtk > 0) {
@@ -2404,7 +2244,6 @@ void ccChar::DispConditionEffect()
         }
     }
 
-
     if (time->battleAbility.mAtk) {
         if (temp->battleAbility.mAtk > 0) {
             if (conditionNum == 26) {
@@ -2461,8 +2300,6 @@ void ccChar::DispConditionEffect()
             }
         }
     }
-
-
 
     if (time->attribute.soil) {
         if (temp->attribute.soil > 0) {
@@ -2578,7 +2415,6 @@ void ccChar::DispConditionEffect()
         }
     }
 
-
     if (condition.regeneHP) {
         if (conditionNum == 20) {
             goto keepEffect;
@@ -2615,14 +2451,11 @@ void ccChar::DispConditionEffect()
         }
     }
 
-
     if (conditionNum != -1) {
-
         killConditionEffect(cep);
         conditionEffect = 0;
         conditionNum = -1;
     }
-
 
     if (selectEffect == -1) {
         return;
@@ -2633,7 +2466,6 @@ void ccChar::DispConditionEffect()
 
 keepEffect:
     if (cep) {
-
         if (conditionNum == cep->now) {
             return;
         }
@@ -2647,13 +2479,11 @@ createEffect:
     }
 #endif
 
-
     conditionEffect = setConditionEffect(this);
 }
 
 void ccChar::ClearConditionEffect()
 {
-
     if (conditionEffect) {
         deleteConditionEffect((ccConditionEffect*)conditionEffect);
         conditionEffect = 0;
@@ -2666,6 +2496,7 @@ int ccChar::CheckCharAttribute(int flag)
     ccAttribute* att;
     int mn;
     int an;
+
     if (TypeOf(this) & 4) {
         att = &ccGetCharParam(base->id)->elm.attribute;
     }
@@ -2688,6 +2519,7 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->water) {
         an = -1;
     }
+
     if (mn < att->fire) {
         mn = att->fire;
         an = 4;
@@ -2695,6 +2527,7 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->fire) {
         an = -1;
     }
+
     if (mn < att->wind) {
         mn = att->wind;
         an = 5;
@@ -2702,6 +2535,7 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->wind) {
         an = -1;
     }
+
     if (mn < att->thunder) {
         mn = att->thunder;
         an = 6;
@@ -2709,6 +2543,7 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->thunder) {
         an = -1;
     }
+
     if (mn < att->dark) {
         mn = att->dark;
         an = 7;
@@ -2716,26 +2551,25 @@ int ccChar::CheckCharAttribute(int flag)
     else if (mn == att->dark) {
         an = -1;
     }
-    if (an >= 0) {
-        if (flag) {
-            if (an == 2) {
-                an = 5;
-            }
-            else if (an == 5) {
-                an = 2;
-            }
-            else if (an == 3) {
-                an = 4;
-            }
-            else if (an == 4) {
-                an = 3;
-            }
-            else if (an == 6) {
-                an = 7;
-            }
-            else if (an == 7) {
-                an = 6;
-            }
+
+    if (an >= 0 && flag) {
+        if (an == 2) {
+            an = 5;
+        }
+        else if (an == 5) {
+            an = 2;
+        }
+        else if (an == 3) {
+            an = 4;
+        }
+        else if (an == 4) {
+            an = 3;
+        }
+        else if (an == 6) {
+            an = 7;
+        }
+        else if (an == 7) {
+            an = 6;
         }
     }
 
@@ -2778,257 +2612,56 @@ void ccAddParamElement(ccCharParamElement* d, ccCharParamElement* s, int limMax,
 
 void ccAddBattleAbility(ccBattleAbility* d, ccBattleAbility* s, int limMax, int limMin)
 {
-    d->pAtk += s->pAtk;
-    if (d->pAtk > limMax) {
-        d->pAtk = limMax;
-    }
-    else if (d->pAtk < limMin) {
-        d->pAtk = limMin;
-    }
-
-    d->pDef += s->pDef;
-    if (d->pDef > limMax) {
-        d->pDef = limMax;
-    }
-    else if (d->pDef < limMin) {
-        d->pDef = limMin;
-    }
-
-    d->pHit += s->pHit;
-    if (d->pHit > limMax) {
-        d->pHit = limMax;
-    }
-    else if (d->pHit < limMin) {
-        d->pHit = limMin;
-    }
-
-    d->pEva += s->pEva;
-    if (d->pEva > limMax) {
-        d->pEva = limMax;
-    }
-    else if (d->pEva < limMin) {
-        d->pEva = limMin;
-    }
-
-    d->mAtk += s->mAtk;
-    if (d->mAtk > limMax) {
-        d->mAtk = limMax;
-    }
-    else if (d->mAtk < limMin) {
-        d->mAtk = limMin;
-    }
-
-    d->mDef += s->mDef;
-    if (d->mDef > limMax) {
-        d->mDef = limMax;
-    }
-    else if (d->mDef < limMin) {
-        d->mDef = limMin;
-    }
-
-    d->mHit += s->mHit;
-    if (d->mHit > limMax) {
-        d->mHit = limMax;
-    }
-    else if (d->mHit < limMin) {
-        d->mHit = limMin;
-    }
-
-    d->mEva += s->mEva;
-    if (d->mEva > limMax) {
-        d->mEva = limMax;
-    }
-    else if (d->mEva < limMin) {
-        d->mEva = limMin;
-    }
+    auto addClamped = [limMin, limMax](short& dst, short delta) { dst = static_cast<short>(std::clamp<int>(dst + delta, limMin, limMax)); };
+    addClamped(d->pAtk, s->pAtk);
+    addClamped(d->pDef, s->pDef);
+    addClamped(d->pHit, s->pHit);
+    addClamped(d->pEva, s->pEva);
+    addClamped(d->mAtk, s->mAtk);
+    addClamped(d->mDef, s->mDef);
+    addClamped(d->mHit, s->mHit);
+    addClamped(d->mEva, s->mEva);
 }
 
 void ccAddAttribute(ccAttribute* d, ccAttribute* s, int limMax, int limMin)
 {
-    d->soil += s->soil;
-    if (d->soil > limMax) {
-        d->soil = limMax;
-    }
-    else if (d->soil < limMin) {
-        d->soil = limMin;
-    }
-
-    d->water += s->water;
-    if (d->water > limMax) {
-        d->water = limMax;
-    }
-    else if (d->water < limMin) {
-        d->water = limMin;
-    }
-
-    d->fire += s->fire;
-    if (d->fire > limMax) {
-        d->fire = limMax;
-    }
-    else if (d->fire < limMin) {
-        d->fire = limMin;
-    }
-
-    d->wind += s->wind;
-    if (d->wind > limMax) {
-        d->wind = limMax;
-    }
-    else if (d->wind < limMin) {
-        d->wind = limMin;
-    }
-
-    d->thunder += s->thunder;
-    if (d->thunder > limMax) {
-        d->thunder = limMax;
-    }
-    else if (d->thunder < limMin) {
-        d->thunder = limMin;
-    }
-
-    d->dark += s->dark;
-    if (d->dark > limMax) {
-        d->dark = limMax;
-    }
-    else if (d->dark < limMin) {
-        d->dark = limMin;
-    }
+    auto addClamped = [limMin, limMax](short& dst, short delta) { dst = static_cast<short>(std::clamp<int>(dst + delta, limMin, limMax)); };
+    addClamped(d->soil, s->soil);
+    addClamped(d->water, s->water);
+    addClamped(d->fire, s->fire);
+    addClamped(d->wind, s->wind);
+    addClamped(d->thunder, s->thunder);
+    addClamped(d->dark, s->dark);
 }
 
 void ccAddTolerance(ccTolerance* d, ccTolerance* s, int limMax, int limMin)
 {
-    d->spirit += s->spirit;
-    if (d->spirit > limMax) {
-        d->spirit = limMax;
-    }
-    else if (d->spirit < limMin) {
-        d->spirit = limMin;
-    }
-
-    d->body += s->body;
-    if (d->body > limMax) {
-        d->body = limMax;
-    }
-    else if (d->body < limMin) {
-        d->body = limMin;
-    }
+    d->spirit = static_cast<short>(std::clamp<int>(d->spirit + s->spirit, limMin, limMax));
+    d->body = static_cast<short>(std::clamp<int>(d->body + s->body, limMin, limMax));
 }
 
 void ccMulBattleAbility(ccBattleAbility* d, ccBattleAbility* s, int m)
 {
-    d->pAtk += s->pAtk * m;
-    if (d->pAtk > 999) {
-        d->pAtk = 999;
-    }
-    else if (d->pAtk < 0) {
-        d->pAtk = 0;
-    }
-
-    d->pDef += s->pDef * m;
-    if (d->pDef > 999) {
-        d->pDef = 999;
-    }
-    else if (d->pDef < 0) {
-        d->pDef = 0;
-    }
-
-    d->pHit += s->pHit * m;
-    if (d->pHit > 999) {
-        d->pHit = 999;
-    }
-    else if (d->pHit < 0) {
-        d->pHit = 0;
-    }
-
-    d->pEva += s->pEva * m;
-    if (d->pEva > 999) {
-        d->pEva = 999;
-    }
-    else if (d->pEva < 0) {
-        d->pEva = 0;
-    }
-
-    d->mAtk += s->mAtk * m;
-    if (d->mAtk > 999) {
-        d->mAtk = 999;
-    }
-    else if (d->mAtk < 0) {
-        d->mAtk = 0;
-    }
-
-    d->mDef += s->mDef * m;
-    if (d->mDef > 999) {
-        d->mDef = 999;
-    }
-    else if (d->mDef < 0) {
-        d->mDef = 0;
-    }
-
-    d->mHit += s->mHit * m;
-    if (d->mHit > 999) {
-        d->mHit = 999;
-    }
-    else if (d->mHit < 0) {
-        d->mHit = 0;
-    }
-
-    d->mEva += s->mEva * m;
-    if (d->mEva > 999) {
-        d->mEva = 999;
-    }
-    else if (d->mEva < 0) {
-        d->mEva = 0;
-    }
+    auto mulClamped = [m](short& dst, short step) { dst = static_cast<short>(std::clamp<int>(dst + step * m, 0, imoq::kMaxStat)); };
+    mulClamped(d->pAtk, s->pAtk);
+    mulClamped(d->pDef, s->pDef);
+    mulClamped(d->pHit, s->pHit);
+    mulClamped(d->pEva, s->pEva);
+    mulClamped(d->mAtk, s->mAtk);
+    mulClamped(d->mDef, s->mDef);
+    mulClamped(d->mHit, s->mHit);
+    mulClamped(d->mEva, s->mEva);
 }
 
 void ccMulAttribute(ccAttribute* d, ccAttribute* s, int m)
 {
-    d->soil += s->soil * m;
-    if (d->soil > 999) {
-        d->soil = 999;
-    }
-    else if (d->soil < 0) {
-        d->soil = 0;
-    }
-
-    d->water += s->water * m;
-    if (d->water > 999) {
-        d->water = 999;
-    }
-    else if (d->water < 0) {
-        d->water = 0;
-    }
-
-    d->fire += s->fire * m;
-    if (d->fire > 999) {
-        d->fire = 999;
-    }
-    else if (d->fire < 0) {
-        d->fire = 0;
-    }
-
-    d->wind += s->wind * m;
-    if (d->wind > 999) {
-        d->wind = 999;
-    }
-    else if (d->wind < 0) {
-        d->wind = 0;
-    }
-
-    d->thunder += s->thunder * m;
-    if (d->thunder > 999) {
-        d->thunder = 999;
-    }
-    else if (d->thunder < 0) {
-        d->thunder = 0;
-    }
-
-    d->dark += s->dark * m;
-    if (d->dark > 999) {
-        d->dark = 999;
-    }
-    else if (d->dark < 0) {
-        d->dark = 0;
-    }
+    auto mulClamped = [m](short& dst, short step) { dst = static_cast<short>(std::clamp<int>(dst + step * m, 0, imoq::kMaxStat)); };
+    mulClamped(d->soil, s->soil);
+    mulClamped(d->water, s->water);
+    mulClamped(d->fire, s->fire);
+    mulClamped(d->wind, s->wind);
+    mulClamped(d->thunder, s->thunder);
+    mulClamped(d->dark, s->dark);
 }
 
 void ccSetBeffToCondition(ccCondition* d, ccBattleEffect* s)
@@ -3052,7 +2685,7 @@ void ccSetBeffToCondition(ccCondition* d, ccBattleEffect* s)
 
 ccSpcParam* ccGetCharParam(int i)
 {
-    return &saveData->spcParam[i];
+    return saveData->GetSpcParam(i);
 }
 
 ccEnemyParamData* ccGetEnemyParam(int i)
@@ -3077,189 +2710,81 @@ ccSkillParam* ccGetSkillParam(int i)
 
 ccItemParam* ccGetItemParam(int i)
 {
-    int hi;
-    int low;
-    ccItemParam* it;
-
-    hi = i >> 16;
-    low = i & 0xFFFF;
-
-
-    switch (hi) {
-    case 10:
-        it = itemTblR;
-        break;
-    case 11:
-        it = itemTblD;
-        break;
-    case 12:
-        it = itemTblU;
-        break;
-    case 13:
-        it = itemTblX;
-        break;
-    case 14:
-        it = itemTblT;
-        break;
-    case 15:
-        it = itemTblE;
-        break;
-    }
-    return &it[low];
+    const int category = i >> 16;
+    const int index = i & 0xFFFF;
+    auto table = ccGetItemTable(category);
+    return index < std::ssize(table) ? &table[index] : nullptr;
 }
 
 ccEquipmentParam* ccGetEquipHeadParam(int i)
 {
-    return &equipmentHeadTbl[i];
+    return ccGetEquipParam(6, i);
 }
 
 ccEquipmentParam* ccGetEquipBodyParam(int i)
 {
-    return &equipmentBodyTbl[i];
+    return ccGetEquipParam(7, i);
 }
 
 ccEquipmentParam* ccGetEquipArmParam(int i)
 {
-    return &equipmentArmTbl[i];
+    return ccGetEquipParam(8, i);
 }
 
 ccEquipmentParam* ccGetEquipLegParam(int i)
 {
-    return &equipmentLegTbl[i];
+    return ccGetEquipParam(9, i);
 }
 
 ccEquipmentParam* ccGetEquipWeapon1Param(int i)
 {
-    return &equipmentWeapon1Tbl[i];
+    return ccGetEquipParam(0, i);
 }
 
 ccEquipmentParam* ccGetEquipWeapon2Param(int i)
 {
-    return &equipmentWeapon2Tbl[i];
+    return ccGetEquipParam(1, i);
 }
 
 ccEquipmentParam* ccGetEquipWeapon3Param(int i)
 {
-    return &equipmentWeapon3Tbl[i];
+    return ccGetEquipParam(2, i);
 }
 
 ccEquipmentParam* ccGetEquipWeapon4Param(int i)
 {
-    return &equipmentWeapon4Tbl[i];
+    return ccGetEquipParam(3, i);
 }
 
 ccEquipmentParam* ccGetEquipWeapon5Param(int i)
 {
-    return &equipmentWeapon5Tbl[i];
+    return ccGetEquipParam(4, i);
 }
 
 ccEquipmentParam* ccGetEquipWeapon6Param(int i)
 {
-    return &equipmentWeapon6Tbl[i];
+    return ccGetEquipParam(5, i);
 }
 
 ccEquipmentParam* ccGetEquipParam(int type, int i)
 {
-    ccEquipmentParam* eq;
-
-    eq = 0;
-
-    switch (type) {
-    case 6:
-        eq = &equipmentHeadTbl[i];
-        break;
-    case 7:
-        eq = &equipmentBodyTbl[i];
-        break;
-    case 8:
-        eq = &equipmentArmTbl[i];
-        break;
-    case 9:
-        eq = &equipmentLegTbl[i];
-        break;
-    case 0:
-        eq = &equipmentWeapon1Tbl[i];
-        break;
-    case 1:
-        eq = &equipmentWeapon2Tbl[i];
-        break;
-    case 2:
-        eq = &equipmentWeapon3Tbl[i];
-        break;
-    case 3:
-        eq = &equipmentWeapon4Tbl[i];
-        break;
-    case 4:
-        eq = &equipmentWeapon5Tbl[i];
-        break;
-    case 5:
-        eq = &equipmentWeapon6Tbl[i];
-        break;
-    }
-    return eq;
+    auto table = ccGetEquipTable(type);
+    return i >= 0 && static_cast<unsigned>(i) < table.size() ? &table[i] : nullptr;
 }
 
 ccEquipmentParam* ccGetEquipParam(int i)
 {
-    int hi = i >> 16;
-    int low = i & 0xFFFF;
-    return ccGetEquipParam(hi, low);
+    return ccGetEquipParam(i >> 16, i & 0xFFFF);
 }
 
 ccEquipmentParam* ccGetJobWeaponParam(int job, int i)
 {
-    ccEquipmentParam* ep;
-
-    ep = 0;
-    switch (job) {
-    case 0:
-        ep = &equipmentWeapon1Tbl[i];
-        break;
-    case 1:
-        ep = &equipmentWeapon2Tbl[i];
-        break;
-    case 2:
-        ep = &equipmentWeapon3Tbl[i];
-        break;
-    case 3:
-        ep = &equipmentWeapon4Tbl[i];
-        break;
-    case 4:
-        ep = &equipmentWeapon5Tbl[i];
-        break;
-    case 5:
-        ep = &equipmentWeapon6Tbl[i];
-        break;
-    }
-    return ep;
+    return (job >= 0 && job < 6) ? ccGetEquipParam(job, i) : nullptr;
 }
 
 int ccGetJobWeaponCategory(int job)
 {
-    int wt;
-
-    wt = 0;
-    switch (job) {
-    case 0:
-        wt = 0;
-        break;
-    case 1:
-        wt = 1;
-        break;
-    case 2:
-        wt = 2;
-        break;
-    case 3:
-        wt = 3;
-        break;
-    case 4:
-        wt = 4;
-        break;
-    case 5:
-        wt = 5;
-        break;
-    }
-    return wt;
+    return (job >= 0 && job < 6) ? job : 0;
 }
 
 ccBossParamData* ccGetBossParam(int i)
@@ -3267,124 +2792,29 @@ ccBossParamData* ccGetBossParam(int i)
     return &bossTbl[i];
 }
 
-inline void ReduceErosion(ccSaveData* data, int erosion)
-{
-    data->erosion -= erosion;
-    if (data->erosion < 0) {
-        data->erosion = 0;
-    }
-}
-
-inline void AddExperience(ccCharBaseParam* base, int exp)
-{
-    exp += base->exp;
-    base->exp = exp;
-}
-
 void ccExpDistributor(short lv)
 {
-    ccChar* pc;
-    ccSpcParam* sp;
-    int i;
-    int n;
+    saveData->erosion = std::max<short>(0, static_cast<short>(saveData->erosion - (ccSys->count % 3 + 2)));
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    ReduceErosion(saveData, ccSys->count % 3 + 2);
-
-
-    for (i = 0; i < 18; i++) {
-
-        n = checkPartyMenberNum(i);
-
-
-        if (n != -1) {
-
-            pc = ccPartyManager.GetMemberChar(n);
-
-
-            if (!pc->condition.dead) {
-                if (pc->base->level < 99) {
-                    int dlv;
-                    int exp;
-                    sceVu0FVECTOR pos;
-                    dlv = lv - pc->base->level;
-
-
-                    if (dlv < -10) {
-                        dlv = -10;
-                    }
-                    else if (dlv > 10) {
-                        dlv = 10;
-                    }
-
-                    exp = expCalcTbl[10 + dlv];
-                    AddExperience(pc->base, exp);
-
-
-                    sceVu0CopyVector(pos, pc->pos);
-                    ccEntryFlyFontNewExp(19, exp, pos, pc);
-                }
+    for (int i = 0; i < imoq::kTotalCharacterCount; ++i) {
+        const int memberSlot = checkPartyMenberNum(i);
+        if (memberSlot != -1) {
+            ccChar* pc = ccPartyManager.GetMemberChar(memberSlot);
+            if (!pc->condition.dead && pc->base->level < imoq::kMaxLevel) {
+                const int dlv = std::clamp(lv - pc->base->level, -10, 10);
+                const int exp = expCalcTbl[10 + dlv];
+                pc->base->exp += exp;
+                sceVu0FVECTOR pos;
+                sceVu0CopyVector(pos, pc->pos);
+                ccEntryFlyFontNewExp(19, exp, pos, pc);
             }
         }
-
-
-        else if (saveData->IsPartyMember(i)) {
-
-
-            if (CheckPartyMemberExp(saveData, i)) {
-
-
-                sp = &saveData->spcParam[i];
-
-                if (sp->base.level < 99) {
-                    int dlv;
-                    int exp;
-                    dlv = lv - sp->base.level;
-
-
-                    if (dlv < -10) {
-                        dlv = -10;
-                    }
-                    else if (dlv > 10) {
-                        dlv = 10;
-                    }
-
-                    exp = expCalcTbl[10 + dlv];
-                    exp = exp * 60 / 100;
-
-
-                    sp->base.exp = sp->base.exp + exp;
-                }
+        else if (saveData->IsPartyMember(i) && CheckPartyMemberExp(saveData, i)) {
+            ccSpcParam* sp = saveData->GetSpcParam(i);
+            if (sp->base.level < imoq::kMaxLevel) {
+                const int dlv = std::clamp(lv - sp->base.level, -10, 10);
+                const short exp = static_cast<short>(expCalcTbl[10 + dlv] * 60 / 100);
+                sp->base.exp += exp;
             }
         }
     }
@@ -3401,7 +2831,6 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
         return;
     }
 
-
     if (!p || !ccCheckTarget(p)) {
         return;
     }
@@ -3417,15 +2846,12 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
     sceVu0ScaleVector(pos, pos, v->base->width);
     sceVu0AddVector(pos, pos, a);
 
-
     effHitMark(pos);
-
 
     ZeroVector(rot);
     v->hitFlip = (bool)(v->hitFlip ? 0 : 1);
     flip = v->hitFlip ? 0x1000 : -0x1000;
     rot[1] = DEG2RAD(flip);
-
 
     if (v == p) {
         sceVu0CopyVector(b, v->dirc);
@@ -3440,10 +2866,7 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
         rot[2] = DEG2RAD(RAD2DEG(atan2f(b[1], b[0])) + 0x4000);
     }
 
-
     effHitRing(pos, rot);
-
-
 
     if (v == p) {
         sceVu0CopyVector(b, v->dirc);
@@ -3463,14 +2886,12 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
     }
     rot[0] = DEG2RAD(-0x1000);
 
-
     effHitPhoton(pos, rot);
 }
 
 int ccCheckConditionSkillSuccess(ccChar* t, int s)
 {
     int ret;
-    ccSkillParam* sk;
     int charType;
     ccTolerance* tot;
     if (ccCheckTarget(t) == 0) {
@@ -3480,8 +2901,6 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
     ret = 1;
 
     // Unused
-    sk = &skillTbl[s];
-
 
     charType = t->GetType();
 
@@ -3498,20 +2917,7 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
         return 0;
     }
 
-
     if ((unsigned int)(s - 156) <= 2 || (unsigned int)(s - 163) <= 2 || (unsigned int)(s - 169) <= 4 || s == 174) {
-
-
-
-
-
-
-
-
-
-
-
-
         if (tot->body >= 1000) {
             ret = 0;
         }
@@ -3521,13 +2927,6 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
     }
 
     if ((unsigned int)(s - 159) <= 3 || (unsigned int)(s - 166) <= 1 || s == 168) {
-
-
-
-
-
-
-
         if (tot->spirit >= 1000) {
             ret = 0;
         }
@@ -3558,20 +2957,8 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
     if (lv > 0) {
         ccMulBattleAbility(&elm->battleAbility, &tbl->battleAbility, lv);
         ccMulAttribute(&elm->attribute, &tbl->attribute, lv);
-        elm->tolerance.spirit += tbl->tolerance.spirit * lv;
-        if (elm->tolerance.spirit > 999) {
-            elm->tolerance.spirit = 999;
-        }
-        else if (elm->tolerance.spirit < 0) {
-            elm->tolerance.spirit = 0;
-        }
-        elm->tolerance.body += tbl->tolerance.body * lv;
-        if (elm->tolerance.body > 999) {
-            elm->tolerance.body = 999;
-        }
-        else if (elm->tolerance.body < 0) {
-            elm->tolerance.body = 0;
-        }
+        elm->tolerance.spirit = static_cast<short>(std::clamp<int>(elm->tolerance.spirit + tbl->tolerance.spirit * lv, 0, imoq::kMaxStat));
+        elm->tolerance.body = static_cast<short>(std::clamp<int>(elm->tolerance.body + tbl->tolerance.body * lv, 0, imoq::kMaxStat));
         p->maxHP += tbl->maxHP * lv;
         p->maxSP += tbl->maxSP * lv;
     }
@@ -3584,8 +2971,6 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
                 break;
             }
 
-
-
             ba.pAtk = -tbl->battleAbility.pAtk;
             ba.pDef = -tbl->battleAbility.pDef;
             ba.pHit = -tbl->battleAbility.pHit;
@@ -3594,9 +2979,7 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
             ba.mDef = -tbl->battleAbility.mDef;
             ba.mHit = -tbl->battleAbility.mHit;
             ba.mEva = -tbl->battleAbility.mEva;
-            ccAddBattleAbility(&elm->battleAbility, &ba, 999, 0);
-
-
+            ccAddBattleAbility(&elm->battleAbility, &ba, imoq::kMaxStat, 0);
 
             atr.soil = -tbl->attribute.soil;
             atr.water = -tbl->attribute.water;
@@ -3604,29 +2987,17 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
             atr.wind = -tbl->attribute.wind;
             atr.thunder = -tbl->attribute.thunder;
             atr.dark = -tbl->attribute.dark;
-            ccAddAttribute(&elm->attribute, &atr, 999, 0);
-
-
+            ccAddAttribute(&elm->attribute, &atr, imoq::kMaxStat, 0);
 
             tol.spirit = -tbl->tolerance.spirit;
             tol.body = -tbl->tolerance.body;
-            ccAddTolerance(&elm->tolerance, &tol, 999, 0);
+            ccAddTolerance(&elm->tolerance, &tol, imoq::kMaxStat, 0);
 
             p->maxHP -= tbl->maxHP;
             p->maxSP -= tbl->maxSP;
         }
     }
-    if (p->maxHP <= 0) {
-        p->maxHP = 1;
-    }
-    if (p->maxHP > 9999) {
-        p->maxHP = 9999;
-    }
-    if (p->maxSP <= 0) {
-        p->maxSP = 1;
-    }
-    if (p->maxSP > 999) {
-        p->maxSP = 999;
-    }
+    p->maxHP = static_cast<short>(std::clamp<int>(p->maxHP, 1, imoq::kMaxHP));
+    p->maxSP = static_cast<short>(std::clamp<int>(p->maxSP, 1, imoq::kMaxSP));
     base->level = lvs;
 }

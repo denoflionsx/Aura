@@ -94,12 +94,12 @@
 .endm
 
 ## Instructions which take an argument
-# gbg: arg is 5 bit wide
-# sf : arg is 1 bit wide
-# mx : arg is 2 bit wide
-# v  : arg is 2 bit wide
-# cv : arg is 2 bit wide
-# lm : arg is 1 bit wide
+#gbg : arg is 5 bit wide
+#sf : arg is 1 bit wide
+#mx : arg is 2 bit wide
+#v : arg is 2 bit wide
+#cv : arg is 2 bit wide
+#lm : arg is 1 bit wide
 
 /*  mvmva   8       0x4A4nnn12  Multiply vector by matrix and vector addition. */
 .macro mvmva sf, mx, v, cv, lm
@@ -130,283 +130,283 @@
 
 /*  rtv0    -       0x4A486012  v0 * rotmatrix */
 .macro rtv0
-    # .word 0x4A486012
+#.word 0x4A486012
     mvmva       1, 0, 0, 3, 0
 .endm
 
 /*  rtv1    -       0x4A48E012  v1 * rotmatrix */
 .macro rtv1
-    # .word 0x4A48E012
+#.word 0x4A48E012
     mvmva       1, 0, 1, 3, 0
 .endm
 
 /*  rtv2    -       0x4A496012  v2 * rotmatrix */
 .macro rtv2
-    # .word 0x4A496012
+#.word 0x4A496012
     mvmva       1, 0, 2, 3, 0
 .endm
 
 /*  rtir12  -       0x4A49E012  ir * rotmatrix */
 .macro rtir12
-    # .word 0x4A49E012
+#.word 0x4A49E012
     mvmva       1, 0, 3, 3, 0
 .endm
 
 /*  rtir0   -       0x4A41E012  ir * rotmatrix */
 .macro rtir0
-    # .word 0x4A41E012
+#.word 0x4A41E012
     mvmva       0, 0, 3, 3, 0
 .endm
 
 /*  rtv0tr  -       0x4A480012  v0 * rotmatrix + tr vector */
 .macro rtv0tr
-    # .word 0x4A480012
+#.word 0x4A480012
     mvmva       1, 0, 0, 0, 0
 .endm
 
 /*  rtv1tr  -       0x4A488012  v1 * rotmatrix + tr vector */
 .macro rtv1tr
-    # .word 0x4A488012
+#.word 0x4A488012
     mvmva       1, 0, 1, 0, 0
 .endm
 
 /*  rtv2tr  -       0x4A490012  v2 * rotmatrix + tr vector */
 .macro rtv2tr
-    # .word 0x4A490012
+#.word 0x4A490012
     mvmva       1, 0, 2, 0, 0
 .endm
 
 /*  rtirtr  -       0x4A498012  ir * rotmatrix + tr vector */
 .macro rtirtr
-    # .word 0x4A498012
+#.word 0x4A498012
     mvmva       1, 0, 3, 0, 0
 .endm
 
 /*  rtv0bk  -       0x4A482012  v0 * rotmatrix + bk vector */
 .macro rtv0bk
-    # .word 0x4A482012
+#.word 0x4A482012
     mvmva       1, 0, 0, 1, 0
 .endm
 
 /*  rtv1bk  -       0x4A48A012  v1 * rotmatrix + bk vector */
 .macro rtv1bk
-    # .word 0x4A48A012
+#.word 0x4A48A012
     mvmva       1, 0, 1, 1, 0
 .endm
 
 /*  rtv2bk  -       0x4A492012  v2 * rotmatrix + bk vector */
 .macro rtv2bk
-    # .word 0x4A492012
+#.word 0x4A492012
     mvmva       1, 0, 2, 1, 0
 .endm
 
 /*  rtirbk  -       0x4A49A012  ir * rotmatrix + bk vector */
 .macro rtirbk
-    # .word 0x4A49A012
+#.word 0x4A49A012
     mvmva       1, 0, 3, 1, 0
 .endm
 
 /*  ll      -       0x4A4A6412  v0 * light matrix. Lower limit result to 0 */
 .macro ll
-    # .word 0x4A4A6412
+#.word 0x4A4A6412
     mvmva       1, 1, 0, 3, 1
 .endm
 
 /*  llv0    -       0x4A4A6012  v0 * light matrix */
 .macro llv0
-    # .word 0x4A4A6012
+#.word 0x4A4A6012
     mvmva       1, 1, 0, 3, 0
 .endm
 
 /*  llv1    -       0x4A4AE012  v1 * light matrix */
 .macro llv1
-    # .word 0x4A4AE012
+#.word 0x4A4AE012
     mvmva       1, 1, 1, 3, 0
 .endm
 
 /*  llv2    -       0x4A4B6012  v2 * light matrix */
 .macro llv2
-    # .word 0x4A4B6012
+#.word 0x4A4B6012
     mvmva       1, 1, 2, 3, 0
 .endm
 
 /*  llvir   -       0x4A4BE012  ir * light matrix */
 .macro llvir
-    # .word 0x4A4BE012
+#.word 0x4A4BE012
     mvmva       1, 1, 3, 3, 0
 .endm
 
 /*  llv0tr  -       0x4A4A0012  v0 * light matrix + tr vector */
 .macro llv0tr
-    # .word 0x4A4A0012
+#.word 0x4A4A0012
     mvmva       1, 1, 0, 0, 0
 .endm
 
 /*  llv1tr  -       0x4A4A8012  v1 * light matrix + tr vector */
 .macro llv1tr
-    # .word 0x4A4A8012
+#.word 0x4A4A8012
     mvmva       1, 1, 1, 0, 0
 .endm
 
 /*  llv2tr  -       0x4A4B0012  v2 * light matrix + tr vector */
 .macro llv2tr
-    # .word 0x4A4B0012
+#.word 0x4A4B0012
     mvmva       1, 1, 2, 0, 0
 .endm
 
 /*  llirtr  -       0x4A4B8012  ir * light matrix + tr vector */
 .macro llirtr
-    # .word 0x4A4B8012
+#.word 0x4A4B8012
     mvmva       1, 1, 3, 0, 0
 .endm
 
 /*  llv0bk  -       0x4A4A2012  v0 * light matrix + bk vector */
 .macro llv0bk
-    # .word 0x4A4A2012
+#.word 0x4A4A2012
     mvmva       1, 1, 0, 1, 0
 .endm
 
 /*  llv1bk  -       0x4A4AA012  v1 * light matrix + bk vector */
 .macro llv1bk
-    # .word 0x4A4AA012
+#.word 0x4A4AA012
     mvmva       1, 1, 1, 1, 0
 .endm
 
 /*  llv2bk  -       0x4A4B2012  v2 * light matrix + bk vector */
 .macro llv2bk
-    # .word 0x4A4B2012
+#.word 0x4A4B2012
     mvmva       1, 1, 2, 1, 0
 .endm
 
 /*  llirbk  -       0x4A4BA012  ir * light matrix + bk vector */
 .macro llirbk
-    # .word 0x4A4BA012
+#.word 0x4A4BA012
     mvmva       1, 1, 3, 1, 0
 .endm
 
 /*  lc      -       0x4A4DA412  v0 * color matrix, Lower limit clamped to 0 */
 .macro lc
-    # .word 0x4A4DA412
+#.word 0x4A4DA412
     mvmva       1, 2, 3, 1, 1
 .endm
 
 /*  lcv0    -       0x4A4C6012  v0 * color matrix */
 .macro lcv0
-    # .word 0x4A4C6012
+#.word 0x4A4C6012
     mvmva       1, 2, 0, 3, 0
 .endm
 
 /*  lcv1    -       0x4A4CE012  v1 * color matrix */
 .macro lcv1
-    # .word 0x4A4CE012
+#.word 0x4A4CE012
     mvmva       1, 2, 1, 3, 0
 .endm
 
 /*  lcv2    -       0x4A4D6012  v2 * color matrix */
 .macro lcv2
-    # .word 0x4A4D6012
+#.word 0x4A4D6012
     mvmva       1, 2, 2, 3, 0
 .endm
 
 /*  lcvir   -       0x4A4DE012  ir * color matrix */
 .macro lcvir
-    # .word 0x4A4DE012
+#.word 0x4A4DE012
     mvmva       1, 2, 3, 3, 0
 .endm
 
 /*  lcv0tr  -       0x4A4C0012  v0 * color matrix + tr vector */
 .macro lcv0tr
-    # .word 0x4A4C0012
+#.word 0x4A4C0012
     mvmva       1, 2, 0, 0, 0
 .endm
 
 /*  lcv1tr  -       0x4A4C8012  v1 * color matrix + tr vector */
 .macro lcv1tr
-    # .word 0x4A4C8012
+#.word 0x4A4C8012
     mvmva       1, 2, 1, 0, 0
 .endm
 
 /*  lcv2tr  -       0x4A4D0012  v2 * color matrix + tr vector */
 .macro lcv2tr
-    # .word 0x4A4D0012
+#.word 0x4A4D0012
     mvmva       1, 2, 2, 0, 0
 .endm
 
 /*  lcirtr  -       0x4A4D8012  ir * color matrix + tr vector */
 .macro lcirtr
-    # .word 0x4A4D8012
+#.word 0x4A4D8012
     mvmva       1, 2, 3, 0, 0
 .endm
 
 /*  lev0bk  -       0x4A4C2012  v0 * color matrix + bk vector */
 .macro lev0bk
-    # .word 0x4A4C2012
+#.word 0x4A4C2012
     mvmva       1, 2, 0, 1, 0
 .endm
 
 /*  lev1bk  -       0x4A4CA012  v1 * color matrix + bk vector */
 .macro lev1bk
-    # .word 0x4A4CA012
+#.word 0x4A4CA012
     mvmva       1, 2, 1, 1, 0
 .endm
 
 /*  lev2bk  -       0x4A4D2012  v2 * color matrix + bk vector */
 .macro lev2bk
-    # .word 0x4A4D2012
+#.word 0x4A4D2012
     mvmva       1, 2, 2, 1, 0
 .endm
 
 /*  leirbk  -       0x4A4DA012  ir * color matrix + bk vector */
 .macro leirbk
-    # .word 0x4A4DA012
+#.word 0x4A4DA012
     mvmva       1, 2, 3, 1, 0
 .endm
 
 /*  sqr12   -       0x4AA80428  square of ir    1,19,12 */
-# .macro sqr12
-#     # .word 0x4AA80428
-#     sqr         1
-# .endm
+#.macro sqr12
+# #.word 0x4AA80428
+#sqr 1
+#.endm
 
 /*  sqr0    -       0x4AA00428  square of ir    1,31, 0 */
-# .macro sqr0
-#     # .word 0x4AA00428
-#     sqr         0
-# .endm
+#.macro sqr0
+# #.word 0x4AA00428
+#sqr 0
+#.endm
 
 /*  op12    -       0x4B78000C  outer product   1,19,12 */
 .macro op12
-    # .word 0x4B78000C
+#.word 0x4B78000C
     op          1
 .endm
 
 /*  op0     -       0x4B70000C  outer product   1,31, 0 */
 .macro op0
-    # .word 0x4B70000C
+#.word 0x4B70000C
     op          0
 .endm
 
 /*  gpf12   -       0x4B98003D  general purpose interpolation   1,19,12 */
 .macro gpf12
-    # .word 0x4B98003D
+#.word 0x4B98003D
     gpf         1
 .endm
 
 /*  gpf0    -       0x4B90003D  general purpose interpolation   1,31, 0 */
 .macro gpf0
-    # .word 0x4B90003D
+#.word 0x4B90003D
     gpf         0
 .endm
 
 /*  gpl12   -       0x4BA8003E  general purpose interpolation   1,19,12 */
 .macro gpl12
-    # .word 0x4BA8003E
+#.word 0x4BA8003E
     gpl         1
 .endm
 
 /*  gpl0    -       0x4BA0003E  general purpose interpolation   1,31, 0 */
 .macro gpl0
-    # .word 0x4BA0003E
+#.word 0x4BA0003E
     gpl         0
 .endm
 

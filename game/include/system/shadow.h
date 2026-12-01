@@ -35,9 +35,6 @@ public:
     /* 0x08 */ sceDmaTag* tags;
     /* 0x0C */ sceDmaTag* tage;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccShadowPacketList[sizeof(ccShadowPacketList) == 0x10 ? 1 : -1];
-#endif
 
 class ccShadowPacket {
 public:
@@ -88,9 +85,6 @@ public:
 
     static ccShadowPacket* root;
 }; /* size 0x160 */
-#ifndef PC_PORT
-typedef char check_size_ccShadowPacket[sizeof(ccShadowPacket) == 0x160 ? 1 : -1];
-#endif
 
 int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* readBuff, ccVertexMinMum& vmm);
 

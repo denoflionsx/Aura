@@ -371,7 +371,7 @@ typedef struct imoq_ui_state {
     /* Storage (game.storage, request 36): what's kept in it, while its menu is open (storage_open);
        40 slots, 99 of each. */
     short storage_open, storage_count;
-    imoq_ui_item storage[40];
+    imoq_ui_item storage[198]; // (the shared storage: imoq::kSharedStorageSlots)
     /* Saving (game.saves, request 36): the save screen's twelve files on the chosen card, while its
        file list is up (saves_ready); each file's level, playtime (frames), name, and whether it's
        used, cleared (a volume's end) or a parody (the game's colours). */

@@ -1,8 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 864 after 97
-#pragma name_counter 944 after 159
-#pragma name_counter 1246 after 343
 #include "portability.h"
 #include "source/calc.h"
 #include "source/effect.h"
@@ -40,10 +35,10 @@ public:
     /* 0x21C */ signed short posCnt;
     /* 0x220 */ float dist;
     /* 0x224 */ float speed;
-    /* 0x228 */ char** markPos;
-    /* 0x22C */ char** markPosRes;
-    /* 0x230 */ char** markPosOld;
-    /* 0x234 */ char** anmTbl;
+    /* 0x228 */ const char** markPos;
+    /* 0x22C */ const char** markPosRes;
+    /* 0x230 */ const char** markPosOld;
+    /* 0x234 */ const char** anmTbl;
 
     static int inuNum;
 
@@ -52,32 +47,29 @@ public:
     void move();
     void effect();
 
-    void ChangeAnm(char* name)
+    void ChangeAnm(const char* name)
     {
         anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(name, 0), 0);
     }
 }; /* size 0x240 */
-#ifndef PC_PORT
-typedef char check_size_ccDog[sizeof(ccDog) == 0x240 ? 1 : -1];
-#endif
 
-static char* inuAnmTbl[4] = { "ANM_cdg1nut0", "ANM_cdg1nut1", "ANM_cdg1run0", "ANM_cdg1wal0" };
+static const char* inuAnmTbl[4] = { "ANM_cdg1nut0", "ANM_cdg1nut1", "ANM_cdg1run0", "ANM_cdg1wal0" };
 
-static char* markerTbl1[10] = {
+static const char* markerTbl1[10] = {
     "DMY_marker46", "DMY_marker45", "DMY_marker44", "DMY_marker09", "DMY_marker46", "DMY_marker67", "DMY_marker10", "DMY_marker49", "DMY_marker67", 0,
 };
 
-static char* markerTbl2[9] = {
+static const char* markerTbl2[9] = {
     "DMY_marker03", "DMY_marker06", "DMY_marker48", "DMY_marker47", "DMY_marker08", "DMY_marker07", "DMY_marker05", "DMY_marker04", 0,
 };
 
-static char* markerTbl3[4] = { "DMY_marker18", "DMY_marker19", "DMY_marker20", 0 };
+static const char* markerTbl3[4] = { "DMY_marker18", "DMY_marker19", "DMY_marker20", 0 };
 
-static char* markerTbl4[7] = {
+static const char* markerTbl4[7] = {
     "DMY_marker26", "DMY_marker27", "DMY_marker28", "DMY_marker29", "DMY_marker28", "DMY_marker27", 0,
 };
 
-static char** markPosTbl[4] = { markerTbl1, markerTbl2, markerTbl3, markerTbl4 };
+static const char** markPosTbl[4] = { markerTbl1, markerTbl2, markerTbl3, markerTbl4 };
 
 int ccDog::inuNum;
 static ccDog* inuPtr;
@@ -85,14 +77,7 @@ static ccDog* inuPtr;
 static void dogAction(ccChar* p);
 static void inuCheckNote(ccAnmNote* note);
 
-typedef void (*ccNoteFunc)(ccAnmNote*);
-
-inline ccNoteFunc& NoteFunc(ccAnm* a)
-{
-    return a->funcNoteProcess;
-}
-
-inline ccDummyPosChunk* GetMarker(char* name)
+inline ccDummyPosChunk* GetMarker(const char* name)
 {
     return (ccDummyPosChunk*)worldman->roottown->ccs->GetChunkAdrsF(name, 0);
 }
@@ -111,53 +96,36 @@ ccDog::ccDog(ccEntry* ent)
     int npcNum;
     ccDummyPosChunk* dmy;
 
-
     inuNum++;
-
-
 
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
-
-
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
 
     affectFunc = dogAction;
 
-
-
     npcNum = lep->id;
 
-
-
     SetBaseParam(ccGetNpcParam(npcNum));
-
 
     sceVu0CopyVector(bodyHit.pos, pos);
     bodyHit.radius = 65.0f;
     bodyHit.height = 120.0f;
-    bodyHit.type = 2;
+    bodyHit.type = 0x10;
     bodyHit.mask2 = 0x40000001;
     bodyHit.HitEnable();
 
-
     anmTbl = inuAnmTbl;
 
-
-
     ccsc = ent->ccsc;
-    clump = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_trall", 0));
-
-
-
-
+    clump = new ccClump((ccClumpChunk*)GetChunk(ccsc, "CMP_trall"));
 
     anm = new ccAnm;
 
     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[0], 0), 0);
-    NoteFunc(anm) = inuCheckNote;
+    anm->funcNoteProcess = inuCheckNote;
 
     actNum = actNumOld = 3;
     actChange = -1;
@@ -165,7 +133,6 @@ ccDog::ccDog(ccEntry* ent)
     bodyHitFlag = 0;
     bodyHitCnt = 0;
     actCnt = 0;
-
 
     markPos = markPosTbl[lep->param[0]];
     markPosRes = markPos;
@@ -179,8 +146,6 @@ ccDog::ccDog(ccEntry* ent)
 
 unsigned char ccDog::main()
 {
-
-
     ccTransPosW2P(posP, pos);
 
     switch (actNum) {
@@ -252,17 +217,6 @@ unsigned char ccDog::main()
         break;
     }
 
-
-
-
-
-
-
-
-
-
-
-
     if (plDist < 300.0f) {
         bodyHit.mask2 = 0x40000001;
     }
@@ -304,7 +258,6 @@ void ccDog::move()
     ds = ccGetDist3D(pos, nextPos);
     deg = ccGetDirc(pos, nextPos);
 
-
     deg0 = RAD2DEG(dirc[2]);
     deg1 = RAD2DEG(deg);
 
@@ -312,7 +265,6 @@ void ccDog::move()
     dirc[2] = DEG2RAD(deg0);
     if ((unsigned short)(deg1 - deg0 + 0x1000) < 0x2000) {
         if (ds > 80.0f && posCnt < 121) {
-
             if (bodyHitFlag) {
                 if (bodyHitCnt < 40) {
                     deg -= 0.5f;
@@ -337,9 +289,7 @@ void ccDog::move()
         }
         else {
             if (ds < 80.0f) {
-
                 if (rand() & 1) {
-
                     if (actNum != 4) {
                         actNum = 5;
                         actChange = 4;
@@ -354,7 +304,6 @@ void ccDog::move()
                     }
                 }
 
-
                 markPosOld = markPos;
                 markPos++;
                 if (*markPos == 0) {
@@ -364,7 +313,7 @@ void ccDog::move()
                 sceVu0CopyVector(nextPos, dmy->pos);
             }
             else {
-                char** markPosOld2;
+                const char** markPosOld2;
 
                 markPosOld2 = markPos;
                 markPos = markPosOld;
@@ -412,9 +361,9 @@ inline void EntryDog(int id)
     ep.type = 2;
     ep.id = id;
     ep.area = 0;
-    ep.areaNum = game->town;
-    ep.floor = game->floor;
-    ep.block = game->block;
+    ep.areaNum = game->GetTown();
+    ep.floor = game->GetFloor();
+    ep.block = game->GetBlock();
     ep.entRoot = -1;
     ep.param[0] = ccDog::inuNum;
     sceVu0CopyVector(ep.pos, GetMarker(markPosTbl[ccDog::inuNum][0])->pos);
@@ -423,9 +372,8 @@ inline void EntryDog(int id)
 
 void ccSetDog()
 {
-
-    if (game->area == 0) {
-        switch (game->town) {
+    if (game->GetArea() == 0) {
+        switch (game->GetTown()) {
         case 1:
             ccDog::inuNum = 0;
             EntryDog(0x8D);
@@ -480,7 +428,6 @@ static void inuCheckNote(ccAnmNote* note)
 void ccDog::effect()
 {
     int c;
-    ccObj* op;
     sceVu0FVECTOR p;
     sceVu0FVECTOR s;
     sceVu0FMATRIX m;
@@ -497,8 +444,6 @@ void ccDog::effect()
 
     sceVu0UnitMatrix(m);
     sceVu0RotMatrixZ(m, m, dirc[2]);
-
-    op = (ccObj*)clump->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
 
     sceVu0CopyVector(p, pos);
     p[3] = 1.0f;
