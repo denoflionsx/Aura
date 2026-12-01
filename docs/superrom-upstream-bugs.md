@@ -54,3 +54,9 @@ merge mistakes of ours.
    in Vol. 1 G22) his talk event takes it every time, and the runner loops talking to him. Fix:
    target the gimmick (held) first, and restore the old target when the action is refused, as
    `TalkTo` does.
+
+8. **Event scripts read party member 3 of a party of three** (evmng.cpp, `ccPartyManager.GetMemberChar(-code)`
+   with code -3; Vol. 2 G114's dungeon scene turns member 3 toward an NPC). `memberChar[3]` is
+   past the array: on the PS2 it is `memberID[0]` (Kite's 0), read as a null pointer, so the
+   command does nothing; with 8-byte pointers it reads two IDs as one pointer and crashes. Fix:
+   `GetMemberChar`/`GetMemberID` answer none for an index outside 0-2.
