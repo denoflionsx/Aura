@@ -2244,14 +2244,14 @@ void ccChar::DispConditionEffect()
 
 #ifdef PC_PORT
     // A UI mod shows them its own way (hud.hide("condition_effects"), or "party_condition_effects"
-    // for the party's): no effect drawn, the conditions and stat changes still on.
-    if (imoq_hud_hidden(PC_HUD_CONDITION_EFFECTS) || ((base->type & 7) && imoq_hud_hidden(PC_HUD_PARTY_CONDITION_EFFECTS))) {
-        if (cep) {
-            deleteConditionEffect(cep);
-            conditionEffect = 0;
-            conditionNum = -1;
-        }
-        return;
+    // for the party's): no effect drawn, the conditions and stat changes still on. conditionNum
+    // still follows them as below (skills set it too), since Draw tints the character by it: left
+    // as a skill set it, the tint outlived the condition.
+    int noEffect = imoq_hud_hidden(PC_HUD_CONDITION_EFFECTS) || ((base->type & 7) && imoq_hud_hidden(PC_HUD_PARTY_CONDITION_EFFECTS));
+    if (noEffect && cep) {
+        deleteConditionEffect(cep);
+        conditionEffect = 0;
+        cep = 0;
     }
 #endif
     if ((base->type & 4) && (ccSpcConditionEffectSW() == 0 || (base->id == 0 && checkCameraType() == 1))) {
@@ -2640,6 +2640,12 @@ keepEffect:
         killConditionEffect(cep);
     }
 createEffect:
+#ifdef PC_PORT
+    if (noEffect) {
+        conditionEffect = 0;
+        return;
+    }
+#endif
 
 
     conditionEffect = setConditionEffect(this);

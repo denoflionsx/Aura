@@ -1254,10 +1254,11 @@ void game_ui_state(imoq_ui_state* s)
         fill_options(s, s->menu_type);
     }
     // An event scene: the story's puppet shows, and any event that has the game's HUD off (MenuBan:
-    // dneFlag; the tutorial's scripted scenes, their camera moving on its own: request 53), but not
+    // dneFlag; or a running event script, status, with the party panels off, as in the tutorial
+    // dungeon's scene after the trapped box, whose script hides them itself: request 53), but not
     // while a menu is open in it (the tutorial's menus are the player's to play).
-    s->cutscene = ((eventMng && eventMng->puppetShow) || dneFlag) && s->menu_type < 0 ? 1 : 0;
     s->hud_hidden = ccMenu && (ccMenu->panelStatus == 0 || ccMenu->panelStatus == 3) ? 1 : 0;
+    s->cutscene = ((eventMng && (eventMng->puppetShow || (eventMng->status && s->hud_hidden))) || dneFlag) && s->menu_type < 0 ? 1 : 0;
     s->dialog_kind = 0;
     if (g_dialog_when && g_swap_count + 1 - g_dialog_when <= 2) {
         s->dialog_kind = (short)g_dialog_kind;
