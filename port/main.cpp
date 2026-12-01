@@ -834,38 +834,50 @@ int main(int argc, char** argv)
         }
         if (!std::filesystem::exists(base)) {
 #if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
-            // The four volumes' images: the archive is built from Quarantine's (the game's data), with
-            // files from the other three (assets::collect_volumes).
+            // The four volumes' disc images: the archive is built from Quarantine's (the game's data),
+            // with files from the other three (assets::collect_volumes). Any missing, or ones it
+            // couldn't be built from: the setup screen asks for them (docs/desktop.md, milestone 4).
+            static const char* const kVolumes[4] = { ".hack//INFECTION", ".hack//MUTATION", ".hack//OUTBREAK", ".hack//QUARANTINE" };
             if (args.isos.empty() && !args.iso.empty()) {
                 args.isos.push_back(args.iso);
             }
-            for (const std::string& p : args.isos) {
-                assets::IsoImage iso;
-                if (iso.open(p) && assets::volume_of_boot_file(iso.boot_file()) == 4) {
-                    args.iso = p;
-                }
-            }
-            // No disc image where it was looked for, or one the game data couldn't be built from:
-            // the setup screen asks for one (docs/desktop.md, milestone 4); the one that works is
-            // kept in imoq.ini (iso) for building it again later.
             std::string why;
             bool asked = false;
             for (;;) {
-                if (!ps2::cdvd_open(args.iso)) {
-                    std::string chosen = host::ask_disc_image(args.iso, why.empty() ? (asked ? std::string() : "No disc image was found at " + args.iso + ".") : why);
+                std::vector<std::string> by_volume(4);
+                for (const std::string& p : args.isos) {
+                    assets::IsoImage iso;
+                    int v = iso.open(p) ? assets::volume_of_boot_file(iso.boot_file()) : 0;
+                    if (v) {
+                        by_volume[v - 1] = p;
+                    }
+                }
+                std::string missing;
+                for (int v = 0; v < 4; v++) {
+                    if (by_volume[v].empty()) {
+                        missing += std::string(missing.empty() ? "" : ", ") + kVolumes[v];
+                    }
+                }
+                if (!missing.empty() || !ps2::cdvd_open(by_volume[3])) {
+                    if (why.empty() && !asked) {
+                        why = missing.empty() ? "Quarantine's disc image couldn't be opened." : "Disc images not found yet: " + missing + ".";
+                    }
+                    std::vector<std::string> chosen = host::ask_disc_images(by_volume, why);
                     if (chosen.empty()) {
-                        if (setup_error.empty()) // (else: why the last one failed)
-                        setup_error = "The first launch builds the game data from your disc image, and none was found at " + args.iso
-                            + ".\n\nPass --iso PATH or set IMOQ_ISO to your disc image.";
+                        if (setup_error.empty()) { // (else: why the last build failed)
+                            setup_error = "The first launch builds the game data from your disc images of the four volumes"
+                                + std::string(missing.empty() ? "." : " (missing: " + missing + ").")
+                                + "\n\nPass --iso PATH for each of them.";
+                        }
                         break;
                     }
                     asked = true;
-                    args.iso = chosen;
-                    if (!ps2::cdvd_open(args.iso)) {
-                        why = "That file couldn't be opened as a disc image.";
-                        continue;
-                    }
+                    args.isos = chosen;
+                    why.clear();
+                    continue;
                 }
+                args.iso = by_volume[3];
+                std::string volumes_why;
                 busy("Setting up the game data (first launch)", [&] {
                     std::filesystem::path tree = base.parent_path() / "base-build.tmp";
                     std::error_code ec;
@@ -873,9 +885,9 @@ int main(int argc, char** argv)
                     ps2::status_set("Unpacking DATA.BIN");
                     int n = PC_AssetsUnpack(tree.u8string().c_str());
                     int b = assets::unpack_sound(tree);
-                    std::string quarantine, volumes_why;
+                    std::string quarantine;
                     std::vector<assets::BaseExtra> extras;
-                    bool volumes = n > 0 && b > 0 && assets::collect_volumes(args.isos, tree, &quarantine, &extras, &volumes_why);
+                    bool volumes = n > 0 && b > 0 && assets::collect_volumes(by_volume, tree, &quarantine, &extras, &volumes_why);
                     if (!volumes_why.empty()) {
                         ps2_log("[host] %s", volumes_why.c_str());
                     }
@@ -886,15 +898,12 @@ int main(int argc, char** argv)
                 });
                 ps2::cdvd_close_iso();
                 if (std::filesystem::exists(base)) {
-                    if (asked) {
-                        std::error_code ec; // (this branch keeps no options file: the disc image chosen is this run's)
-                        host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
-                    }
+                    std::error_code ec; // (this branch keeps no options file: the disc image is this run's)
+                    host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
                     break;
                 }
-                setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
-                why = "The game data couldn't be built from " + args.iso + ". Is it .hack//INFECTION's disc image? (imoq.log says more.)";
-                args.iso = "";
+                setup_error = "The game data couldn't be built from the disc images into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
+                why = volumes_why.empty() ? "The game data couldn't be built from these disc images (imoq.log says more)." : volumes_why;
             }
 #endif
         }

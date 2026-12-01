@@ -184,9 +184,9 @@ void present_status()
 {
 }
 
-std::string ask_disc_image(const std::string&, const std::string&)
+std::vector<std::string> ask_disc_images(const std::vector<std::string>&, const std::string&)
 {
-    return std::string();
+    return {};
 }
 
 void show_error(const std::string&, const std::string&)

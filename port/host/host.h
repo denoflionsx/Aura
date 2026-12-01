@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace host {
 
@@ -49,11 +50,12 @@ void present_status();
 // An error the player has to see before the game closes: a message box over the window (headless:
 // the log only).
 void show_error(const std::string& title, const std::string& message);
-// First start, no game data and no disc image to build it from (docs/desktop.md, milestone 4): a
-// setup screen asks for the disc image (a file dialog, a file dropped on the window, or its path
-// typed). Returns its path, or "" when the player quits (headless: "" at once). tried: where it was
-// looked for; why: what went wrong with it.
-std::string ask_disc_image(const std::string& tried, const std::string& why);
+// First start, no game data and not the disc images to build it from (docs/desktop.md, milestone 4):
+// a setup screen asks for the four volumes' disc images (a file dialog, files dropped on the
+// window, or their paths typed; each told apart by its executable). Returns the four paths by
+// volume ([0] Infection ... [3] Quarantine), or none when the player quits (headless: none at
+// once). tried: what was found so far, by volume; why: what went wrong.
+std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why);
 
 // Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it
 // (0..1 across and down); false off the picture or without a window.
