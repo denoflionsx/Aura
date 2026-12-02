@@ -55,7 +55,7 @@ void imoq_game_register(imoq_game_hooks* hooks);
 /* What the game asks of the runtime in C (its allocator, port/game/allocator.cpp): the EE thread
    running now (-1: not an EE thread), EE RAM, and whether host allocation is forced
    (ps2::HostAllocScope). The rest goes through the PS2 SDK's own functions and the port's other C
-   bridges (port/net/presence.h, port/ps2/hotbar.h). */
+   bridges (port/net/presence.h, port/ps2/actions.h). */
 int imoq_ee_current_thread(void);
 unsigned char* imoq_ee_ram(void);
 unsigned int imoq_ee_ram_size(void); /* its size in bytes (ps2::ee_ram_size) */

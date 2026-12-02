@@ -11,7 +11,7 @@ enum {
     PC_HUD_MINIMAP = 3,      // the map in the top right corner (worldman->mapLayer) and the icons over it
     PC_HUD_DAMAGE = 4,       // damage numbers and their words (MISS ...) over characters
     PC_HUD_ENEMY_BARS = 5,   // the HP gauges (and Protect Break's) over the enemies on screen
-    PC_HUD_HOTBAR = 6,       // the online branch's hotbar (port/game/hotbar.cpp; nothing elsewhere)
+    PC_HUD_HOTBAR = 6,       // the online branch's old hotbar, retired: nothing draws it now (kept: the parts are numbered)
     PC_HUD_LEVEL_UP = 7,     // the LEVEL UP text over a character who gains a level (effect.cpp, effLevelUp)
     PC_HUD_ELEMENTAL_HIT = 8, // the Elemental Hit popup over an enemy hit on its element (effect.cpp, effAttributeCritical)
     PC_HUD_PICKUP_TOAST = 9, // the online branch's quick pickup toasts (port/host/pickup_toast.cpp; nothing elsewhere)
