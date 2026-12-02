@@ -2190,6 +2190,27 @@ struct PcRenderRateFiberScope {
     }
 };
 
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+// An event fade asks the menu controller for its fade, but the MENU thread is deleted and made
+// again around a scene change (a gate hack's transfer), and at the render rate a fade could run in
+// between: the PS2 read a null ccMenu's fields from low memory; a host can't. Wait a little for the
+// new one (about 2 s of ticks), else no fade.
+static bool PC_EventMenuReady()
+{
+    for (int i = 0; !ccMenu && i < 60; i++) {
+        ccBreathThread(1);
+    }
+    if (!ccMenu) {
+        static int logged;
+        if (logged++ < 4) {
+            ps2_log("[event] a fade with no menu controller: skipped");
+        }
+    }
+    return ccMenu != nullptr;
+}
+#endif
+
 int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 {
     int i;
@@ -5951,6 +5972,11 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvFade* eos = (ccEvFade*)eot;
 
         eot = (signed short*)(eos + 1);
+#ifdef PC_PORT
+        if (lv > 1 && !PC_EventMenuReady()) {
+            break; // (no menu controller: no fade)
+        }
+#endif
         if (lv > 1) {
             ccScFade* fd = ccMenu->menuFade;
             // Clears the fades first
@@ -5965,6 +5991,11 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvFade* eos = (ccEvFade*)eot;
 
         eot = (signed short*)(eos + 1);
+#ifdef PC_PORT
+        if (lv > 1 && !PC_EventMenuReady()) {
+            break; // (no menu controller: no fade)
+        }
+#endif
         if (lv > 1) {
             ccScFade* fd = ccMenu->menuFade;
             int fn = eventMng->GetFadeNum();

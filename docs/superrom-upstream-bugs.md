@@ -72,3 +72,9 @@ merge mistakes of ours.
     `ccDamUprStr::AddStr`, which copies up to a zero, and `ffstrEXP` to `strcat`. The PS2 build's
     layout happened to put a zero after each; another layout shows garbage glyphs after MISS (seen
     on the PC). Fix: size each one more so it ends in a zero.
+
+11. **Event fades read `ccMenu` while the MENU thread is being remade** (evmng.cpp opcodes 0x91 and
+    0x92, `ccMenu->menuFade`). The menu controller belongs to the MENU thread, deleted and created
+    again around a scene change; a fade that runs in between (seen just after Vol. 3's G202, at a
+    gate hack's transfer) reads a null `ccMenu`: the PS2 reads low memory and goes on, a host
+    crashes. Fix: wait for the controller (or skip the fade) when `ccMenu` is null.
