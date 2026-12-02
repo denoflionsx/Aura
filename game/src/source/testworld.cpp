@@ -26,6 +26,7 @@
 #include "source/world_man.h"
 #include "source/shoplist.h"
 #include "source/sdmng.h"
+extern "C" void ps2_log(const char* fmt, ...);
 
 namespace {
 
@@ -706,6 +707,13 @@ int MakeRoom(int slots, bool anyEquipment)
     const auto empty = [&] {
         return static_cast<int>(std::count_if(bag.begin(), bag.end(), [](const ccItemList& it) { return it.id < 0 && it.category < 0; }));
     };
+    // (the port: a stack at 99 refuses that item's drops just as a full bag refuses new kinds, as
+    // a long chain's potions reach it: a player sells the surplus, down to 50)
+    for (ccItemList& it : bag) {
+        if (it.id >= 0 && it.category >= 0 && it.category != 15 && it.num >= 90) {
+            saveData->DelItem(0, it.category, it.id, it.num - 50);
+        }
+    }
     while (empty() < slots) {
         ccItemList* cheapest = nullptr;
         for (ccItemList& it : bag) {
@@ -726,11 +734,51 @@ int MakeRoom(int slots, bool anyEquipment)
             }
         }
         if (!cheapest) {
+            // What holds the bag, by category, when nothing more may go (the runner then declines drops)
+            int kinds[16] = {};
+            for (const ccItemList& it : bag) {
+                if (it.id >= 0 && it.category >= 0 && it.category < 16) {
+                    kinds[it.category]++;
+                }
+            }
+            static int told = 0;
+            if (told < 16) {
+                told++;
+                ps2_log("[test] make_room: %d of %d empty slots; kinds held by category: "
+                        "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", empty(), slots,
+                        kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5], kinds[6], kinds[7],
+                        kinds[8], kinds[9], kinds[10], kinds[11], kinds[12], kinds[13], kinds[14], kinds[15]);
+            }
             break;
         }
         saveData->DelItem(0, cheapest->category, cheapest->id, cheapest->num);
     }
     return empty();
+}
+
+// Whether the open pickup window (GetItemMenu) will leave its find: Kite already holds 99 of it
+// (step 10 on), or the bag has no slot for a new kind (step 20 on: the exchange question)
+int ItemWindowRefuses()
+{
+    if (!ccMenu || !saveData) {
+        return 0;
+    }
+    const int t = ccMenu->CheckMenuType();
+    if (t == kMenuReplaceItem) {
+        return 1;
+    }
+    if (t != kMenuGetItem) {
+        return 0;
+    }
+    if (ccMenu->proccess >= 10) {
+        return 1;
+    }
+    const int ca = ccMenu->itemNum >> 16, id = ccMenu->itemNum & 0xFFFF;
+    if (ca == 15) {
+        return saveData->GetImpItemList()[id] >= 99 ? 1 : 0;
+    }
+    const int num = saveData->GetItemNum(0, ca, id);
+    return num >= 99 || (num <= 0 && saveData->GetItemSlot(0) < 0) ? 1 : 0;
 }
 
 // The party menu's dismiss: member id leaves the party
@@ -1057,6 +1105,9 @@ int RunWorldCommand(imoq::TestCommand command, int arg)
     case imoq::TestCommand::ActionButton:
         return ActionButton(arg >> 16, arg & 0xFFFF);
     case imoq::TestCommand::MakeRoom:
+        if (arg & 0x20000) {
+            return ItemWindowRefuses(); // (asks only: throws nothing away)
+        }
         return MakeRoom(arg & 0xFFFF, (arg & 0x10000) != 0); // (the port: 0x10000 lets equipment go too)
     case imoq::TestCommand::AddMember:
         return AddMember(arg);

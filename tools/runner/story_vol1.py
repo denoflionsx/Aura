@@ -30,6 +30,7 @@ MENU_ITEM_BOX = 32  # kMenuItemBox
 MENU_GET_ITEM = 29  # kMenuGetItem: a pickup's window, or with 40 kinds held, "Exchange with a current item?"
 MENU_REPLACE_ITEM = 30  # kMenuReplaceItem: the exchange's item list and confirmation
 AREA_BAG_SLOTS = 30  # empty bag slots gate() leaves before an area (of 40): drops are picked up, not declined
+MAKE_ROOM_ASK = 0x20000  # make_room only answers whether the open pickup window leaves its find
 BAG_SLOTS_FOR_A_PICKUP = 4  # empty bag slots make_room leaves before a statue or a treasure box
 CHEST_APPROACH = 2  # open_chest / open_gimmick's result after walking up to it
 GIMMICK_ITEM_IDOL = 0x100000  # base->type of a dungeon's Gott Statue (the action button opens kMenuItemIdol)
@@ -202,6 +203,9 @@ class Story:
             # (statues and treasure boxes get room first: make_room). In the plain window Down does
             # nothing and OK closes it. Not tap(): until() calls back in here
             buttons = (PAD_DOWN, self.hook['padOk'])
+            # (make_room's ask flag throws nothing away: whether the window will leave its find,
+            # a bag with no slot for a new kind or 99 of it held already)
+            declined = self.cmd('make_room', MAKE_ROOM_ASK) == 1
             if menu == MENU_REPLACE_ITEM:
                 # (the port: the exchange's list itself, opened by a tap the question took. Cancel
                 # there asks "Throw away <the find>?" with Yes first: Cancel, then OK leaves the drop.
@@ -212,7 +216,7 @@ class Story:
                 self.wait('', lambda: self.hook['padTap'] == 0, 10, self.hook)
                 self.settle(8)
             if self.hook['menuId'] not in (MENU_GET_ITEM, MENU_REPLACE_ITEM):
-                print('  closed an item window')
+                print('  left a drop: the bag is full' if declined else '  took a pickup')
             return True
         if menu not in TUTORIAL_MENUS or self.cmd('finish_tutorial_menu') != 1:
             return False
