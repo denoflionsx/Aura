@@ -3904,6 +3904,7 @@ void WORLD::SetFood()
         g_entCtrl->entryObject(&param);
     }
 
+    constexpr std::size_t kFoodPointsMax = 4; // retail: result.num < 4
     ccSubstSearchResult points;
     imoq::Vector<unsigned char> used;
     auto placeFood = [&](auto* object) {
@@ -3917,16 +3918,20 @@ void WORLD::SetFood()
         else {
             object->clump->GetObjAdrsF("OBJ_xgfood0a*", 0, &points);
         }
+        // Retail placed food only on objects with one to three points (its three-slot table);
+        // larger ones get none, and draw nothing, so the random sequence stays retail's
         const auto count = points.entries.size();
-        if (!count) {
+        if (count == 0 || count >= kFoodPointsMax) {
             return;
         }
         used.clear();
         used.resize(count);
         for (auto remaining = fieldrand(count) + 1; remaining; --remaining) {
+            // Retail's draw: k is unsigned, so ccRand()'s 32-bit value is taken unsigned before the
+            // remainder (never negative)
             unsigned int k;
             do {
-                k = static_cast<unsigned int>(ccRand()) % count;
+                k = static_cast<unsigned int>(ccRand()) % static_cast<unsigned int>(count);
             } while (used[k]);
             used[k] = 1;
             sceVu0FVECTOR pos;

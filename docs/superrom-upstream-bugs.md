@@ -13,7 +13,7 @@ merge mistakes of ours.
    `unsigned int`, so the unsigned remainder is retail's arithmetic. The real difference: retail
    placed food only on objects with one to three points (`result.num < 4`); the data-driven
    version placed it on any, drawing random numbers retail never drew. Fixed upstream in
-   4bd5c302; the port's world.cpp still lacks the 1-3 point rule.)
+   4bd5c302, and pulled into the port the same day.)
 
 ## Portability (fine on the PS2, wrong on a 64-bit or stricter host)
 
