@@ -12,7 +12,7 @@ above the last: +100.
 import re
 from pathlib import Path
 
-from story_vol1 import MENU_IDLE_IDS, PORTAL_CLEAR_SECONDS, StoryError
+from story_vol1 import MAKE_ROOM_EQUIPMENT, MENU_IDLE_IDS, PORTAL_CLEAR_SECONDS, StoryError
 
 SRC = Path(__file__).resolve().parents[2] / 'game'  # (the port: tools/runner/ beside game/, the decomp's tree)
 FRIENDSHIP_MAX = 1000  # Vol. 4's cap (ccSaveData::AddFriendship)
@@ -20,7 +20,6 @@ SAVE_ITEMS = 0x30  # ccSaveData::itemList[18][40]
 SPC_PARAM, SPC_SIZE = 0x7488, 0xDC  # ccSaveData::spcParam[18]
 SPC_EQUIPMENT, SPC_JOB, SPC_FRIENDSHIP = 0xC8, 0xD8, 0xDA
 BAG_SLOTS = 40
-MAKE_ROOM_EQUIPMENT = 0x10000  # (the port) make_room may throw away equipment no shop sells too
 KEY_ITEMS = 15  # no bag slot: never a gift
 EQUIPMENT_THRESHOLDS = (-3000, 0, 1000, 3000)
 ITEM_THRESHOLDS = (100, 5000, 10000, 20000)

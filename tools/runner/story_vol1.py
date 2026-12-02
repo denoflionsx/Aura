@@ -30,6 +30,7 @@ MENU_ITEM_BOX = 32  # kMenuItemBox
 MENU_GET_ITEM = 29  # kMenuGetItem: a pickup's window, or with 40 kinds held, "Exchange with a current item?"
 MENU_REPLACE_ITEM = 30  # kMenuReplaceItem: the exchange's item list and confirmation
 AREA_BAG_SLOTS = 30  # empty bag slots gate() leaves before an area (of 40): drops are picked up, not declined
+MAKE_ROOM_EQUIPMENT = 0x10000  # make_room may throw away equipment no shop sells too (never a story's item)
 MAKE_ROOM_ASK = 0x20000  # make_room only answers whether the open pickup window leaves its find
 BAG_SLOTS_FOR_A_PICKUP = 4  # empty bag slots make_room leaves before a statue or a treasure box
 CHEST_APPROACH = 2  # open_chest / open_gimmick's result after walking up to it
@@ -441,7 +442,9 @@ class Story:
         w0, w1, w2 = words
         self.player_ready()
         if clear_bag:
-            self.cmd('make_room', AREA_BAG_SLOTS)
+            # (with equipment: by Vol. 4 a bag of unsold equipment drops left 2 slots of 30, and
+            # most drops were left)
+            self.cmd('make_room', AREA_BAG_SLOTS | MAKE_ROOM_EQUIPMENT)
         serial = self.hook['sceneSerial']
         result = self.cmd('chaos_gate', w0 | w1 << 10 | w2 << 20)
         if result == GATE_HACK_MENU:
