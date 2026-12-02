@@ -8,6 +8,27 @@ struct PcTextTable {
     const char* name;
     void* address;
     unsigned long bytes;
+    // (tools/gen_text_registry.py's tables; the voice registries leave these 0)
+    const char* type;         // "s" string pointers, "T:<struct>", "P:<struct>" pointers to them, a number code
+    unsigned long rowBytes;   // a two-dimensional table's row, else 0
+    const short* lengths;     // each string slot's literal length with its NUL, in memory order (-1: not a literal)
+    int lengthCount;
+};
+
+// A struct type's fields as the PC build lays them out (offsetof): kind s string pointer, c char
+// buffer, p other pointer, t struct (of type `type`), or a number code (b B h H i I q Q f d).
+struct PcTextField {
+    const char* name;
+    unsigned long offset;
+    char kind;
+    int count;
+    const char* type;
+};
+
+extern "C" void PC_TextRegisterType(const char* type, unsigned long size, const PcTextField* fields, int count);
+
+struct PcTextTypeRegistrar {
+    PcTextTypeRegistrar(const char* type, unsigned long size, const PcTextField* fields, int count) { PC_TextRegisterType(type, size, fields, count); }
 };
 
 extern "C" void PC_TextRegister(const char* unit, const PcTextTable* tables, int count);

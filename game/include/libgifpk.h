@@ -34,7 +34,6 @@ typedef struct {
     u_long* pGifTag;
 } sceGifPacket;
 
-
 void sceGifPkInit(sceGifPacket* pPacket, u_long128* pBase);
 
 void sceGifPkReset(sceGifPacket* pPacket);
@@ -67,7 +66,6 @@ void sceGifPkAddGsPackedN(sceGifPacket* pPacket, u_long128* pData, u_int count);
 void sceGifPkAddGsAD(sceGifPacket* pPacket, u_int addr, u_long data);
 
 void sceGifPkRefLoadImage(sceGifPacket* pPacket, u_short bp, u_char psm, u_short bw, u_long128* image, u_int size, u_int x, u_int y, u_int w, u_int h);
-
 
 void sceGifPkDump(sceGifPacket* pPacket);
 

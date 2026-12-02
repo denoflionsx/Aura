@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef DATATBL_H
 #define DATATBL_H
 

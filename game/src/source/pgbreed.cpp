@@ -1,19 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 968 after 113
-#pragma name_counter 1016 after 159
-#pragma name_counter 1041 after 183
-#pragma name_counter 1072 after 212
-#pragma name_counter 1327 after 431
-#pragma name_counter 1434 after 530
-#pragma name_counter 1783 after 876
-#pragma name_counter 1899 after 967
-#pragma name_counter 2011 after 1069
-#pragma name_counter 2143 after 1145
-#pragma name_counter 2321 after 1271
-#pragma name_counter 2348 after 1294
-#pragma name_counter 2417 after 1345
-#pragma name_counter 2472 after 1391
 #include "math.h"
 #include "portability.h"
 #include "stdlib.h"
@@ -22,6 +6,7 @@
 #include "source/effect.h"
 #include "source/entctrl.h"
 #include "source/filelib.h"
+#include "source/gamectrl.h"
 #include "source/hit.h"
 #include "source/message.h"
 #include "source/mother.h"
@@ -29,6 +14,7 @@
 #include "source/player.h"
 #include "source/roottown.h"
 #include "source/sndlib.h"
+#include "source/pgrace.h"
 #include "source/world_man.h"
 #include "system/libcc3d.h"
 #include "system/libccs.h"
@@ -36,6 +22,7 @@
 #include "system/font.h"
 #include "system/syshelper.h"
 #include "source/vector.h"
+#include <iterator>
 
 static void ccDestPGuso(ccEntryObj* obj);
 static void dogAction(ccChar* p);
@@ -45,12 +32,16 @@ static void dogActionAdult(ccChar* p);
 
 typedef void (*ccNoteFunc)(ccAnmNote*);
 
+inline void SetNoteFunc(ccNoteFunc f, ccAnm* a)
+{
+    a->funcNoteProcess = f;
+}
 inline ccNoteFunc& NoteFunc(ccAnm* a)
 {
     return a->funcNoteProcess;
 }
 
-static inline void OpenChat(ccChar* c, char* msg)
+static inline void OpenChat(ccChar* c, const char* msg)
 {
     ccChat->OpenChat(c, msg);
 }
@@ -77,31 +68,31 @@ static inline GROWTH_PARAM* GrowthOf(int townNum)
     return &SaveOf()->growth[townNum];
 }
 
-inline ccDummyPosChunk* GetMarker(char* name)
+inline ccDummyPosChunk* GetMarker(const char* name)
 {
     return (ccDummyPosChunk*)worldman->roottown->ccs->GetChunkAdrsF(name, 0);
 }
 
-static char* pgAnmTblA[5] = { "ANM_cdganut0", "ANM_cdganut1", "ANM_cdgaeat0", "ANM_cdgawal0", "ANM_cdgaevo0" };
-static char* pgAnmTblB[5] = { "ANM_cdgbnut0", "ANM_cdgbnut1", "ANM_cdgbeat0", "ANM_cdgbwal0", "ANM_cdgbevo0" };
-static char* pgAnmTbl0[4] = { "ANM_cdg0nut0", "ANM_cdg0nut1", "ANM_cdg0run0", "ANM_cdg0wal0" };
-static char* pgAnmTbl2[4] = { "ANM_cdg2nut0", "ANM_cdg2nut1", "ANM_cdg2run0", "ANM_cdg2wal0" };
-static char* pgAnmTbl3[4] = { "ANM_cdg3nut0", "ANM_cdg3nut1", "ANM_cdg3run0", "ANM_cdg3wal0" };
-static char* pgAnmTbl4[4] = { "ANM_cdg4nut0", "ANM_cdg4nut1", "ANM_cdg4run0", "ANM_cdg4wal0" };
-static char* pgAnmTbl5[4] = { "ANM_cdg5nut0", "ANM_cdg5nut1", "ANM_cdg5run0", "ANM_cdg5wal0" };
-static char* pgAnmTbl6[4] = { "ANM_cdg6nut0", "ANM_cdg6nut1", "ANM_cdg6run0", "ANM_cdg6wal0" };
-static char* pgAnmTbl7[4] = { "ANM_cdg7nut0", "ANM_cdg7nut1", "ANM_cdg7run0", "ANM_cdg7wal0" };
-static char* pgAnmTbl8[4] = { "ANM_cdg8nut0", "ANM_cdg8nut1", "ANM_cdg8run0", "ANM_cdg8wal0" };
-static char* pgAnmTbl9[4] = { "ANM_cdg9nut0", "ANM_cdg9nut1", "ANM_cdg9run0", "ANM_cdg9wal0" };
-static char** pgAnmPtr[4] = { pgAnmTblA, pgAnmTblA, pgAnmTblB, pgAnmTblB };
-static char** pgAnmPtrAdult[9] = { pgAnmTbl0, pgAnmTbl2, pgAnmTbl3, pgAnmTbl4, pgAnmTbl5, pgAnmTbl6, pgAnmTbl7, pgAnmTbl8, pgAnmTbl9 };
-static char* ccsTblPG[9] = { "cdogbod0", "cdogbod2", "cdogbod3", "cdogbod4", "cdogbod5", "cdogbod6", "cdogbod7", "cdogbod8", "cdogbod9" };
-static char* markerTbl1[4] = { "DMY_marker34", "DMY_marker35", "DMY_marker36", 0 };
-static char* markerTbl2[4] = { "DMY_marker27", "DMY_marker26", "DMY_marker30", 0 };
-static char* markerTbl3[4] = { "DMY_marker118", "DMY_marker119", "DMY_marker120", 0 };
-static char* markerTbl4[4] = { "DMY_marker01", "DMY_marker02", "DMY_marker03", 0 };
-static char* markerTblAdult[4] = { "DMY_cdog0", "DMY_cdog1", "DMY_cdog2", 0 };
-static char** markPosTbl[8] = { markerTbl1, markerTblAdult, markerTbl2, markerTblAdult, markerTbl3, markerTblAdult, markerTbl4, markerTblAdult };
+static const char* pgAnmTblA[5] = { "ANM_cdganut0", "ANM_cdganut1", "ANM_cdgaeat0", "ANM_cdgawal0", "ANM_cdgaevo0" };
+static const char* pgAnmTblB[5] = { "ANM_cdgbnut0", "ANM_cdgbnut1", "ANM_cdgbeat0", "ANM_cdgbwal0", "ANM_cdgbevo0" };
+static const char* pgAnmTbl0[4] = { "ANM_cdg0nut0", "ANM_cdg0nut1", "ANM_cdg0run0", "ANM_cdg0wal0" };
+static const char* pgAnmTbl2[4] = { "ANM_cdg2nut0", "ANM_cdg2nut1", "ANM_cdg2run0", "ANM_cdg2wal0" };
+static const char* pgAnmTbl3[4] = { "ANM_cdg3nut0", "ANM_cdg3nut1", "ANM_cdg3run0", "ANM_cdg3wal0" };
+static const char* pgAnmTbl4[4] = { "ANM_cdg4nut0", "ANM_cdg4nut1", "ANM_cdg4run0", "ANM_cdg4wal0" };
+static const char* pgAnmTbl5[4] = { "ANM_cdg5nut0", "ANM_cdg5nut1", "ANM_cdg5run0", "ANM_cdg5wal0" };
+static const char* pgAnmTbl6[4] = { "ANM_cdg6nut0", "ANM_cdg6nut1", "ANM_cdg6run0", "ANM_cdg6wal0" };
+static const char* pgAnmTbl7[4] = { "ANM_cdg7nut0", "ANM_cdg7nut1", "ANM_cdg7run0", "ANM_cdg7wal0" };
+static const char* pgAnmTbl8[4] = { "ANM_cdg8nut0", "ANM_cdg8nut1", "ANM_cdg8run0", "ANM_cdg8wal0" };
+static const char* pgAnmTbl9[4] = { "ANM_cdg9nut0", "ANM_cdg9nut1", "ANM_cdg9run0", "ANM_cdg9wal0" };
+static const char** pgAnmPtr[4] = { pgAnmTblA, pgAnmTblA, pgAnmTblB, pgAnmTblB };
+static const char** pgAnmPtrAdult[9] = { pgAnmTbl0, pgAnmTbl2, pgAnmTbl3, pgAnmTbl4, pgAnmTbl5, pgAnmTbl6, pgAnmTbl7, pgAnmTbl8, pgAnmTbl9 };
+static const char* ccsTblPG[9] = { "cdogbod0", "cdogbod2", "cdogbod3", "cdogbod4", "cdogbod5", "cdogbod6", "cdogbod7", "cdogbod8", "cdogbod9" };
+static const char* markerTbl1[4] = { "DMY_marker34", "DMY_marker35", "DMY_marker36", 0 };
+static const char* markerTbl2[4] = { "DMY_marker27", "DMY_marker26", "DMY_marker30", 0 };
+static const char* markerTbl3[4] = { "DMY_marker118", "DMY_marker119", "DMY_marker120", 0 };
+static const char* markerTbl4[4] = { "DMY_marker01", "DMY_marker02", "DMY_marker03", 0 };
+static const char* markerTblAdult[4] = { "DMY_cdog0", "DMY_cdog1", "DMY_cdog2", 0 };
+static const char** markPosTbl[8] = { markerTbl1, markerTblAdult, markerTbl2, markerTblAdult, markerTbl3, markerTblAdult, markerTbl4, markerTblAdult };
 static GROWTH_PARAM adultGusoParam[4] = {
     { 0, 30, 10, 5, 20, 15, 5, { 0, 0, 0 }, 0 },
     { 0, 40, 20, 10, 15, 15, 5, { 0, 0, 0 }, 0 },
@@ -149,8 +140,8 @@ static sceVu0FVECTOR playerPos[4] = {
     { -10.38f, -7470.14f, -337.99f, 1.0f },
     { 1008.81f, -2881.62f, 0.0f, 1.0f },
 };
-static char* pgChatTbl[16] = {
-    "I wanna eat some Grunt Mints oink!", "I wanna eat Twilight Onions oink!", "I wanna eat Snaky Cactus oink!",    "I wanna eat Oh No Melon oink!",
+static const char* pgChatTbl[16] = {
+    "I wanna eat some Grunt Mints oink!", "I wanna eat Twilight Onions oink!", "I wanna eat Snakey Cactus oink!",   "I wanna eat Oh No Melon oink!",
     "I wanna eat Cordyceps oink!",        "I wanna eat White Cherries oink!",  "I wanna eat Root Vegetables oink!", "I wanna eat La Pumpkins oink!",
     "I wanna eat Mushrooms oink!",        "I wanna eat Mandragoras oink!",     "I wanna eat Piney Apples oink!",    "I wanna eat Immature Eggs oink!",
     "I wanna eat Bear Cat Eggs oink!",    "I wanna eat Invisible Eggs oink!",  "I wanna eat Bloody Eggs oink!",     "I wanna eat Golden Eggs oink!",
@@ -165,9 +156,27 @@ static ccFileList chibiFileList[4] = {
     { -1, 0 },
 };
 
+// The guso race's flag, text and cup
+static ccFileList raceFileList[4] = {
+    { 15, "xp_flag.ccs" },
+    { 15, "xp_text.ccs" },
+    { 15, "xp_cup.ccs" },
+    { -1, 0 },
+};
+
+// Race targets for adultMain: by course (from 1), then by runner (from 1)
+static sceVu0FVECTOR racePosTbl[5] = {
+    { 0.0f, 0.0f, 0.0f, 0.0f },        { 1525.75f, -5432.49f, 400.0f, 1.0f }, { 2244.13f, -4440.83f, 447.08f, 1.0f },
+    { 0.0f, -3214.27f, 329.0f, 1.0f }, { 216.64f, -3231.09f, 313.72f, 1.0f },
+};
+static sceVu0FVECTOR raceRunPosTbl[9] = {
+    { 0.0f, 0.0f, 0.0f, 0.0f },           { 3034.0f, 1636.14f, 400.0f, 1.0f },    { -2965.56f, -3460.84f, 183.36f, 1.0f },
+    { -1000.0f, 5064.22f, 400.0f, 1.0f }, { -2595.72f, -4231.71f, 400.0f, 1.0f }, { 5430.0f, 238.16f, 20.4f, 1.0f },
+    { -4586.52f, 7792.39f, 5.61f, 1.0f }, { -1148.31f, 622.57f, 172.48f, 1.0f },  { -1266.63f, -3182.56f, 408.67f, 1.0f },
+};
+
 void ccAddRequestFileListInu()
 {
-
     switch (game->town) {
     case 0:
         break;
@@ -176,21 +185,25 @@ void ccAddRequestFileListInu()
         ccAddFileList(chibiFileList);
         ccAddFileListName(11, "cdogbod2.ccs");
         ccAddFileListName(11, "cdogbod3.ccs");
+        ccAddFileList(raceFileList);
         break;
     case 2:
         ccAddFileList(chibiFileList);
         ccAddFileListName(11, "cdogbod4.ccs");
         ccAddFileListName(11, "cdogbod5.ccs");
+        ccAddFileList(raceFileList);
         break;
     case 3:
         ccAddFileList(chibiFileList);
         ccAddFileListName(11, "cdogbod6.ccs");
         ccAddFileListName(11, "cdogbod7.ccs");
+        ccAddFileList(raceFileList);
         break;
     case 4:
         ccAddFileList(chibiFileList);
         ccAddFileListName(11, "cdogbod8.ccs");
         ccAddFileListName(11, "cdogbod9.ccs");
+        ccAddFileList(raceFileList);
         break;
     }
 }
@@ -203,24 +216,16 @@ void ccRegisterInu()
 
     gp = GrowthOf(game->GetTown());
 
-
-
-
-
-
-
     switch (game->town) {
     case 0:
         break;
     case 1:
-
-
         ccRegisterNpc(0x8D);
         ccRegisterNpc(0x8E);
         ccRegisterNpc(0x8F);
         ccRegisterNpc(0x90);
 
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < std::ssize(gp->type); i++) {
             if (gp->type[i]) {
                 switch (i) {
                 case 0:
@@ -236,21 +241,8 @@ void ccRegisterInu()
             }
         }
         if (gp->level == 4) {
-
-
-
-
-
-
-
-
-
-
-
-
             ccRegisterNpc(0x9A);
         }
-
 
         switch (gp->level) {
         case 0:
@@ -270,8 +262,7 @@ void ccRegisterInu()
         ccRegisterNpc(0xA);
         break;
     case 2:
-
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < std::ssize(gp->type); i++) {
             if (gp->type[i]) {
                 switch (i) {
                 case 0:
@@ -287,7 +278,6 @@ void ccRegisterInu()
             }
         }
         if (gp->level == 4) {
-
             ccRegisterNpc(0x9A);
         }
 
@@ -309,8 +299,7 @@ void ccRegisterInu()
         ccRegisterNpc(0x10);
         break;
     case 3:
-
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < std::ssize(gp->type); i++) {
             if (gp->type[i]) {
                 switch (i) {
                 case 0:
@@ -326,7 +315,6 @@ void ccRegisterInu()
             }
         }
         if (gp->level == 4) {
-
             ccRegisterNpc(0x9A);
         }
 
@@ -348,8 +336,7 @@ void ccRegisterInu()
         ccRegisterNpc(0x16);
         break;
     case 4:
-
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < std::ssize(gp->type); i++) {
             if (gp->type[i]) {
                 switch (i) {
                 case 0:
@@ -365,7 +352,6 @@ void ccRegisterInu()
             }
         }
         if (gp->level == 4) {
-
             ccRegisterNpc(0x9A);
         }
 
@@ -387,6 +373,17 @@ void ccRegisterInu()
         ccRegisterNpc(0x1C);
         break;
     }
+
+    ccInitGusoRace();
+    if (gp->type[0] && gp->type[1] && gp->type[2]) {
+        switch (game->town) {
+        case 0:
+            break;
+        default:
+            ccRegisterGimmick(0x2D);
+            break;
+        }
+    }
 }
 
 ccChar* ccEntryChibiGuso(ccEntry* ent)
@@ -398,27 +395,19 @@ ccChar* ccEntryChibiGuso(ccEntry* ent)
 }
 
 // Adults (0x91-0x99) start idle; chicks wander between markers
+extern "C" const char pgTrallClumpName[] = "CMP_trall";
+
 ccPGuso::ccPGuso(ccEntry* ent)
 {
     ccEntryParam* lep;
     ccDummyPosChunk* dmy;
-
-
-
-
-
-
+    ccDummyPosRotChunk* start;
 
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
 
-
-
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
-
-
-
 
     inuID = lep->id;
 
@@ -429,21 +418,17 @@ ccPGuso::ccPGuso(ccEntry* ent)
         affectFunc = dogAction2;
     }
 
-
     SetBaseParam(ccGetNpcParam(inuID));
-
 
     sceVu0CopyVector(bodyHit.pos, pos);
     bodyHit.radius = 65.0f;
     bodyHit.height = 60.0f;
-    bodyHit.type = 2;
+    bodyHit.type = 0x10;
 
     bodyHit.HitEnable();
 
-
     gSaveParam = GrowthOf(game->town);
     grow = *gSaveParam;
-
 
     if (inuID > 0x99) {
         anmTbl = pgAnmPtr[grow.level];
@@ -452,14 +437,11 @@ ccPGuso::ccPGuso(ccEntry* ent)
         anmTbl = pgAnmPtrAdult[(unsigned int)(inuID - 0x91)];
     }
 
-
     ccsc = ent->ccsc;
-    clump = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_trall", 0));
+    clump = new ccClump((ccClumpChunk*)GetChunk(ccsc, "CMP_trall"));
 
     ccscB = ccStream::GetCCSAdrs("cdogbodb");
-    clumpB = new ccClump((ccClumpChunk*)ccscB->GetChunkAdrsF("CMP_trall", 0));
-
-
+    clumpB = new ccClump((ccClumpChunk*)GetChunk(ccscB, "CMP_trall"));
 
     anmNum = 0;
 
@@ -467,9 +449,9 @@ ccPGuso::ccPGuso(ccEntry* ent)
     anmB = new ccAnm;
 
     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[anmNum], 0), 0);
-    NoteFunc(anm) = inuCheckNote;
+    SetNoteFunc(inuCheckNote, anm);
     anmB->SetAnm((ccAnmChunk*)ccscB->GetChunkAdrsF(pgAnmTblB[anmNum], 0), 0);
-    NoteFunc(anmB) = inuCheckNote;
+    SetNoteFunc(inuCheckNote, anmB);
 
     actChange = -1;
     actProcess = 0;
@@ -478,7 +460,6 @@ ccPGuso::ccPGuso(ccEntry* ent)
     actCnt = 0;
 
     if (inuID > 0x99) {
-
         markPos = markPosTbl[(game->town - 1) * 2];
         markPosRes = markPos;
         markPos++;
@@ -503,18 +484,30 @@ ccPGuso::ccPGuso(ccEntry* ent)
         }
     }
     else {
+        // Town gusos start at a marker of the adult course
+        markPos = markPosTbl[(game->town - 1) * 2 + 1];
+        if (inuID > 0x91) {
+            if ((inuID - 0x92) % 2 == 0) {
+                markPos += 1;
+            }
+            else {
+                markPos += 2;
+            }
+        }
+
+        start = (ccDummyPosRotChunk*)GetMarker(*markPos);
+        sceVu0CopyVector(pos, start->pos);
+        sceVu0CopyVector(dirc, start->rot);
         actNum = actNumOld = 9;
         pgScale = 1.0f;
     }
     camFlag = 0;
     delFlag = 0;
 
-
     scale[0] = pgScale;
     scale[1] = pgScale;
     scale[2] = pgScale;
     scale[3] = 1.0f;
-
 
     growthNum = 0;
     msgNum = 0;
@@ -525,6 +518,7 @@ ccPGuso::ccPGuso(ccEntry* ent)
     chatcnt = 0;
     chatFlag = 0;
     foodMode = 0;
+    spdeg = 0;
     switch (game->town) {
     case 1:
         discNum = 0;
@@ -568,7 +562,6 @@ static void ccDestPGuso(ccEntryObj* obj)
 unsigned char ccPGuso::main()
 {
     ccAnm* anmNow;
-
 
     ccTransPosW2P(posP, pos);
     ccTransPosP2W(pos, posP);
@@ -684,8 +677,13 @@ unsigned char ccPGuso::main()
         return 0;
     }
 
+    if (actNum != 3 && actNum != 7) {
+        sceVu0FVECTOR tp;
 
-
+        ccTransPosW2M(tp, pos);
+        pos[2] = ccLandHitCheck(tp, 0x20000002);
+        hitAttribute = checkHitResultAttlibute();
+    }
 
     sceVu0CopyVector(bodyHit.pos, pos);
     if (bodyHit.CollisionDetection()) {
@@ -701,16 +699,6 @@ unsigned char ccPGuso::main()
         bodyHitFlag = 0;
         bodyHitCnt = 0;
     }
-
-
-
-
-
-
-
-
-
-
 
     if (!evoflag) {
         worldman->SetActiveLayer(5);
@@ -745,16 +733,15 @@ unsigned char ccPGuso::main()
             }
             if (foodMode) {
                 if (chatFlag) {
-
                     if (!chatcnt) {
                         if (msgNum >= 3) {
                             OpenChat(this, pgChatTbl[(msgNum - 3) / 2]);
                         }
                     }
 
-                if (PC_IsFixedTick()) {
-                    chatcnt++;
-                }
+                    if (PC_IsFixedTick()) {
+                        chatcnt++;
+                    }
                     if (chatcnt > 210) {
                         chatcnt = 0;
                     }
@@ -786,15 +773,7 @@ unsigned char ccPGuso::main()
         worldman->SetActiveLayer(0);
     }
 
-
-
-
-
-
     if (evonum == 7 && grow.level == 4) {
-
-
-
         return 0;
     }
     return 0;
@@ -802,12 +781,99 @@ unsigned char ccPGuso::main()
 
 void ccPGuso::adultMain()
 {
+    ccDummyPosRotChunk* dmy;
+    float deg;
+    float d1;
+    float d0;
+    unsigned short deg0;
+    unsigned short deg1;
+    sceVu0FVECTOR tp;
+
+    // The course's host Grunty walks to the start while the race sets up
+    if (ccCheckGusoRace()) {
+        if (gusoRace->course == inuID - 0x91) {
+            switch (gusoRace->sceneStep) {
+            case 0:
+                break;
+            case 1:
+                sceVu0CopyVector(tp, pos);
+                tp[2] += 100.0f;
+                cameraSetView(tp, camID);
+                break;
+            case 2:
+                bodyHit.HitDisable();
+                ccDeleteCmnd(this);
+                gusoRace->sceneStep++;
+                actCnt = 0;
+                localID = gusoRace->course;
+                break;
+            case 3:
+                if (PC_IsFixedTick() && actCnt++ > 5) {
+                    anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[1], 0), 0);
+                    gusoRace->sceneStep++;
+                    actCnt = 0;
+                }
+                break;
+            case 4:
+                if (PC_IsFixedTick() && actCnt++ > 90) {
+                    anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[2], 0), 0);
+                    gusoRace->sceneStep++;
+                    actCnt = 0;
+                    if (localID) {
+                        sceVu0CopyVector(nextPos, raceRunPosTbl[localID]);
+                    }
+                    else {
+                        sceVu0CopyVector(nextPos, racePosTbl[gusoRace->server]);
+                    }
+                }
+                break;
+            case 5:
+                spdeg = 0;
+                deg = ccGetDirc(pos, nextPos);
+                deg0 = RAD2DEG(dirc[2]);
+                deg1 = RAD2DEG(deg);
+                deg0 += (unsigned short)ccGetDircChg(deg0, deg1, 0x100);
+                dirc[2] = DEG2RAD(deg0);
+                pos[0] += 12.0f * PC_DtScale() * sinf(deg);
+                pos[1] -= 12.0f * PC_DtScale() * cosf(deg);
+                sceVu0CopyVector(tp, pos);
+                tp[2] += 100.0f;
+                cameraSetView(tp, camID);
+                break;
+            case 6:
+                return;
+            case 7:
+                bodyHit.HitEnable();
+                ccEntryCmnd(this);
+                dmy = (ccDummyPosRotChunk*)GetMarker(*markPos);
+                sceVu0CopyVector(pos, dmy->pos);
+                sceVu0CopyVector(dirc, dmy->rot);
+                anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmTbl[0], 0), 0);
+                break;
+            }
+        }
+    }
+    else {
+        switch (actProcess) {
+        case 1:
+            ccSetDirc(&dirc[2], plDirc, 0x40);
+            break;
+        case 2:
+            // Turn back to the marker's facing
+            dmy = (ccDummyPosRotChunk*)GetMarker(*markPos);
+            d0 = RAD2DEG(dmy->rot[2]);
+            d1 = RAD2DEG(dirc[2]);
+            d0 = ccGetDircChg(d1, d0, 0x80);
+            dirc[2] = DEG2RAD(d1 + d0);
+            if (d0 == 0.0f) {
+                actProcess = 0;
+            }
+            break;
+        }
+    }
 
     sceVu0CopyVector(bodyHit.pos, pos);
     if (bodyHit.CollisionDetection()) {
-        sceVu0AddVector(pos, pos, bodyHit.offset);
-        sceVu0AddVector(posP, posP, bodyHit.offset);
-        sceVu0CopyVector(bodyHit.pos, pos);
         bodyHitFlag = 1;
         if (PC_IsFixedTick()) {
             bodyHitCnt++;
@@ -837,7 +903,6 @@ void ccPGuso::move()
     ds = ccGetDist3D(pos, nextPos);
     deg = ccGetDirc(pos, nextPos);
 
-
     deg0 = RAD2DEG(dirc[2]);
     deg1 = RAD2DEG(deg);
 
@@ -845,7 +910,6 @@ void ccPGuso::move()
     dirc[2] = DEG2RAD(deg0);
     if ((unsigned short)(deg1 - deg0 + 0x1000) < 0x2000) {
         if (ds > 80.0f && posCnt < 121) {
-
             if (bodyHitFlag) {
                 if (bodyHitCnt < 40) {
                     deg -= 0.5f;
@@ -865,7 +929,6 @@ void ccPGuso::move()
         else {
             randpos = rand() & 3;
             if (randpos == 0 || randpos == 3) {
-
                 actNum = 1;
                 actProcess = 0;
                 actCnt = 0;
@@ -879,23 +942,15 @@ void ccPGuso::move()
                 }
             }
 
-
-
-
-
-
-
             dmy = GetMarker(*markPos);
             sceVu0CopyVector(nextPos, dmy->pos);
             posCnt = 0;
         }
     }
 
-
     ccTransPosW2M(tp, pos);
     pos[2] = ccLandHitCheck(tp, 0x20000002);
     hitAttribute = checkHitResultAttlibute();
-
 
     if (posCnt == 120) {
         ds = pos[0] - oldPos[0];
@@ -932,11 +987,11 @@ static inline void JudgeGrowthTrait(short difference, short& result)
 
 void ccPGuso::JudgeGrowth(GROWTH_PARAM* gp, short (&judge)[6])
 {
-    short pure;
-    short iq;
-    short cruel;
-    short crooked;
     short smell;
+    short crooked;
+    short cruel;
+    short iq;
+    short pure;
 
     smell = gp->smell - grow.smell;
     crooked = gp->crooked - grow.crooked;
@@ -959,7 +1014,7 @@ void ccPGuso::JudgeGrowth(GROWTH_PARAM* gp, short (&judge)[6])
 void ccPGuso::paramCalc()
 {
     FOOD_PARAM* fp;
-    GROWTH_PARAM* gp;
+    GROWTH_PARAM* gp = nullptr;
     short food[6];
     short tmp;
     short tmp2;
@@ -967,7 +1022,7 @@ void ccPGuso::paramCalc()
     int needFood;
     short judge[6];
     int typeSel;
-    char pgSize[4];
+    char pgSize[4] = {};
 
     typeSel = 0;
     fp = &foodTbl[foodKind];
@@ -982,25 +1037,25 @@ void ccPGuso::paramCalc()
         break;
     case 1:
         gp = &adultGusoParam[0];
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(pgSize); i++) {
             pgSize[i] = pgSizeParam[0][i];
         }
         break;
     case 2:
         gp = &adultGusoParam[1];
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(pgSize); i++) {
             pgSize[i] = pgSizeParam[1][i];
         }
         break;
     case 3:
         gp = &adultGusoParam[2];
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(pgSize); i++) {
             pgSize[i] = pgSizeParam[2][i];
         }
         break;
     case 4:
         gp = &adultGusoParam[3];
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(pgSize); i++) {
             pgSize[i] = pgSizeParam[3][i];
         }
         break;
@@ -1048,7 +1103,7 @@ void ccPGuso::paramCalc()
             adultSetup();
         }
         else {
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(gpSub); i++) {
                 if (gpSub[i] < -10 || gpSub[i] > 10) {
                     typeSel++;
                     break;
@@ -1144,7 +1199,6 @@ void ccPGuso::evoActChibi2()
         break;
     case 1:
         if (anm->frameNow >= 60) {
-
             grow.level = dmylevel;
             changeAnmPG(0, dmylevel);
             pgScale = 1.5f;
@@ -1202,12 +1256,10 @@ void ccPGuso::evoActPon1()
         evocnt = 11;
         evoflag = 1;
 
-
         ccVoiceRequest(-3, 0x25);
         break;
     case 1:
         if (anm->frameNow >= 60) {
-
             evonum = 3;
 
             grow.level = dmylevel = 2;
@@ -1218,13 +1270,6 @@ void ccPGuso::evoActPon1()
             scale[2] = pgScale;
             *gSaveParam = grow;
             evocnt = 0;
-
-
-
-
-
-
-
 
             transrate[0] = 0.0f;
             transrate[1] = 1.0f;
@@ -1309,7 +1354,6 @@ void ccPGuso::evoActPon1()
         break;
     }
 
-
     worldman->SetActiveLayer(5);
 
     anm->AnimateForward();
@@ -1324,7 +1368,6 @@ void ccPGuso::evoActPon1()
         break;
     case 1:
         if (hitAttribute & 0x40000) {
-
             ccDrawEnv::active->GetAmbient(amb);
             ambs[0] = amb[0];
             ambs[1] = amb[1];
@@ -1546,9 +1589,7 @@ void ccPGuso::evoActAdult()
     float deg;
     unsigned short deg0;
     unsigned short deg1;
-    unsigned short deg2;
 
-    deg2 = 0; // UNUSED: for DWARF
     switch (evonum) {
     case 0:
         if (grow.level < 2) {
@@ -1813,14 +1854,11 @@ void ccPGuso::evoActAdult()
 
 void ccPGuso::runAway()
 {
-    float ds;
     float deg;
     float deg3;
     unsigned short deg0;
     unsigned short deg1;
-    ds = ccGetDist3D(pos, nextPos);
     deg = ccGetDirc(pos, nextPos);
-
 
     deg0 = RAD2DEG(dirc[2]);
     deg1 = RAD2DEG(deg);
@@ -1837,8 +1875,6 @@ void ccPGuso::runAway()
     if (spdeg > 0x8000) {
         spdeg = 0x8000;
     }
-
-
 
     hitAttribute = checkHitResultAttlibute();
 }
@@ -1862,7 +1898,7 @@ void ccPGuso::pgDead()
 // Loads the adult body; records it in the save
 void ccPGuso::adultSetup()
 {
-    char* ccsname;
+    const char* ccsname;
 
     switch (adultType) {
     case 0:
@@ -1895,31 +1931,22 @@ void ccPGuso::adultSetup()
     }
     ccsname = ccsTblPG[localID];
     ccscC = ccStream::GetCCSAdrs(ccsname);
-    clumpC = new ccClump((ccClumpChunk*)ccscC->GetChunkAdrsF("CMP_trall", 0));
+    clumpC = new ccClump((ccClumpChunk*)GetChunk(ccscC, "CMP_trall"));
     anmC = new ccAnm;
     anmTbl = pgAnmPtrAdult[localID];
     anmC->SetAnm((ccAnmChunk*)ccscC->GetChunkAdrsF(anmTbl[0], 0), 0);
-    NoteFunc(anmC) = inuCheckNote;
+    SetNoteFunc(inuCheckNote, anmC);
 
     delFlag = 1;
-
 
     *gSaveParam = grow;
 
     AddInuCount(localID);
 }
 
-// FAKEMATCH
-static int DroppedPlayer()
-{
-    return plw.pw != 0;
-}
-
 // Level 0-1 chick, 2-3 young pig, 4 adult
 void ccPGuso::changeAnmPG(int anmNo, int level)
 {
-
-
     switch (level) {
     case 0:
     case 1:
@@ -1944,14 +1971,12 @@ static void setDog(int id)
 {
     ccEntryParam ep;
     ccDummyPosRotChunk* dmy;
-    char** markPos;
-    GROWTH_PARAM* gp;
+    const char** markPos;
     int townNum;
 
     sceVu0FVECTOR deg = { 0.0f, 0.0f, 0.0f, 1.0f };
     int inuID;
     ccEntryParamClear(&ep);
-
 
     ep.type = 2;
     ep.id = id;
@@ -1961,24 +1986,23 @@ static void setDog(int id)
     ep.block = game->block;
     ep.entRoot = -1;
 
-
     ep.param[0] = 0;
 
     townNum = game->town;
 
     // Unused
-    gp = saveData->GetGrowth(townNum);
 
     if (id > 0x99) {
-
-        markPos = markPosTbl[(townNum - 1) * 2];
+        int idx = townNum - 1;
+        markPos = markPosTbl[idx * 2];
         dmy = (ccDummyPosRotChunk*)GetMarker(markPos[0]);
         sceVu0CopyVector(ep.pos, dmy->pos);
 
         sceVu0CopyVector(ep.dirc, deg);
     }
     else {
-        markPos = markPosTbl[(townNum - 1) * 2 + 1];
+        int idx = townNum - 1;
+        markPos = markPosTbl[idx * 2 + 1];
         if (id > 0x91) {
             inuID = id - 0x92;
             if (inuID % 2 == 0) {
@@ -1993,7 +2017,6 @@ static void setDog(int id)
         sceVu0CopyVector(ep.dirc, dmy->rot);
     }
 
-
     g_entCtrl->entryObject(&ep);
 }
 
@@ -2002,20 +2025,19 @@ void ccSetChibiGuso()
 {
     GROWTH_PARAM* gp;
     int i;
+    int area = game->GetArea();
 
-
-    if (game->area) {
+    if (area) {
         return;
     }
 
     gp = GrowthOf(game->GetTown());
 
-
     if (game->town <= 0) {
         return;
     }
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(gp->type); i++) {
         if (gp->type[i]) {
             switch (i) {
             case 0:
@@ -2058,8 +2080,11 @@ void ccSetChibiGuso()
     }
 
     if (gp->level == 4) {
-
         if (gp->type[0] && gp->type[1] && gp->type[2]) {
+            for (i = 0; i < 3; i++) {
+                ccSetRaceFlag(i);
+            }
+
             return;
         }
         gp->level = 0;
@@ -2070,7 +2095,6 @@ void ccSetChibiGuso()
         gp->iq = 0;
         gp->pure = 0;
     }
-
 
     switch (gp->level) {
     case 0:
@@ -2088,7 +2112,6 @@ void ccSetChibiGuso()
     }
 }
 
-// Chick commands; ignored during action 8 (evolving)
 static inline void SetDiscPos(ccPGuso* inu)
 {
     float deg;
@@ -2111,8 +2134,6 @@ static void dogAction(ccChar* p)
 {
     ccPGuso* inu;
 
-
-
     inu = (ccPGuso*)p;
 
     switch (inu->affectType) {
@@ -2124,7 +2145,6 @@ static void dogAction(ccChar* p)
             if (inu->grow.level == 4) {
                 inu->msgNum = 7;
             }
-
 
             else if (inu->grow.size == 0) {
                 inu->msgNum = 2;
@@ -2149,28 +2169,6 @@ static void dogAction(ccChar* p)
                 inu->msgNum = 0;
             }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             inu->chatFlag = 0;
         }
         break;
@@ -2179,17 +2177,6 @@ static void dogAction(ccChar* p)
             inu->actNum = 3;
             inu->actProcess = 0;
 
-
-
-
-
-
-
-
-
-
-
-
             ccChat->CloseChat();
             inu->msgNum = 0;
         }
@@ -2197,7 +2184,6 @@ static void dogAction(ccChar* p)
     case 11:
 
         if (!inu->camFlag) {
-
             sceVu0CopyVector(inu->camPos, camPosDef[inu->discNum]);
             sceVu0CopyVector(inu->camView, camViewDef[inu->discNum]);
             changeCamera(3);
@@ -2212,20 +2198,10 @@ static void dogAction(ccChar* p)
             changeCamera(1);
             inu->camFlag = 0;
 
-
             if (inu->evonum == 7 && inu->grow.level == 4) {
                 inu->deleteCmnd(1);
             }
         }
-
-
-
-
-
-
-
-
-
 
         break;
     case 19:
@@ -2246,8 +2222,6 @@ static void dogAction(ccChar* p)
 static void dogAction2(ccChar* p)
 {
     ccPGuso* inu;
-
-
 
     inu = (ccPGuso*)p;
 
@@ -2306,10 +2280,11 @@ static void dogAction2(ccChar* p)
         break;
     case 14:
 
-
         inu->msgNum = 7;
+        inu->actProcess = 1;
         break;
     case 0:
+        inu->actProcess = 2;
         break;
     case 11:
         break;
@@ -2321,8 +2296,6 @@ static void dogAction2(ccChar* p)
 static void dogActionAdult(ccChar* p)
 {
     ccPGuso* inu;
-
-
 
     inu = (ccPGuso*)p;
 
@@ -2390,8 +2363,6 @@ static void dogActionAdult(ccChar* p)
             inu->actProcess = 0;
             inu->selFood = 0;
 
-
-
             inu->msgNum = 7;
         }
 
@@ -2404,7 +2375,6 @@ static void dogActionAdult(ccChar* p)
         break;
     case 11:
         if (!inu->camFlag) {
-
             sceVu0CopyVector(inu->camPos, camPosDef[inu->discNum]);
             sceVu0CopyVector(inu->camView, camViewDef[inu->discNum]);
             changeCamera(3);
@@ -2418,7 +2388,6 @@ static void dogActionAdult(ccChar* p)
         else {
             changeCamera(1);
             inu->camFlag = 0;
-
 
             if (inu->evonum == 7 && inu->grow.level == 4) {
                 inu->deleteCmnd(1);
@@ -2434,7 +2403,6 @@ static void inuCheckNote(ccAnmNote* note)
     case 1:
     case 2:
         if (note->param < 2) {
-
             pgPtr->effect();
         }
         else {
@@ -2450,7 +2418,7 @@ void ccPGuso::burpEff()
     sceVu0FVECTOR p, s;
     sceVu0FVECTOR offset;
     sceVu0FMATRIX m;
-    float burpSize;
+    float burpSize = 0.0f;
     sceVu0UnitMatrix(m);
     sceVu0RotMatrixZ(m, m, dirc[2]);
     ZERO_VECTOR(offset);
@@ -2518,9 +2486,7 @@ void ccPGuso::evoEff()
         break;
     }
 
-
     offset[0] = ccRandF(63.0f, 31.0f) - 32.0f;
-
 
     sceVu0CopyVector(p, pos);
     sceVu0ApplyMatrix(offset, m, offset);
@@ -2538,7 +2504,6 @@ void ccPGuso::evoEff()
 // Dust behind the running adult
 void ccPGuso::effect()
 {
-    ccObj* op;
     sceVu0FVECTOR p;
     sceVu0FVECTOR s;
     sceVu0FVECTOR offset;
@@ -2550,7 +2515,6 @@ void ccPGuso::effect()
         return;
     }
     if (evonum == 6) {
-
         speed = 10.0f;
 
         sceVu0UnitMatrix(m);
@@ -2560,7 +2524,6 @@ void ccPGuso::effect()
         offset[1] = 200.0f;
         offset[2] = 50.0f;
         sceVu0ApplyMatrix(offset, m, offset);
-        op = (ccObj*)clump->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
 
         sceVu0CopyVector(p, pos);
         p[0] += offset[0];
@@ -2576,7 +2539,6 @@ void ccPGuso::effect()
     }
 }
 
-#pragma stale_hascall(0, 0, 1)
 void ccPGuso::moveCam()
 {
     switch (grow.level) {
@@ -2584,6 +2546,7 @@ void ccPGuso::moveCam()
         ccSetDist(camView, pos[0], 0.1f);
         ccSetDist(&camView[1], pos[1], 0.1f);
         ccSetDist(&camView[2], 50.0f + pos[2], 0.1f);
+        [[fallthrough]];
     case 1:
         ccSetDist(camView, pos[0] - 10.0f, 0.1f);
         ccSetDist(&camView[1], pos[1], 0.1f);
@@ -2614,8 +2577,6 @@ int ccPgAdultCheck(int townNum, int pgType)
     }
 
     gp = SaveOf()->GetGrowth(townNum);
-
-
 
     switch (townNum) {
     case 1:
@@ -2699,11 +2660,7 @@ void ccPGuso::testDisp()
 {
 }
 
-// Unused; retail's link dropped it
-static char* foodNameTbl[16];
-
-// FAKEMATCH
-static int DroppedSysCount()
-{
-    return ccSys->count;
-}
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/pgbreed_registry.inc" // (the asset tools' text and tables)
+#endif

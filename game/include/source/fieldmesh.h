@@ -26,13 +26,10 @@ public:
     FIELD_MESH();
     ~FIELD_MESH();
     void SetParent(FIELD* p);
-    void SetClump(ccStream* ccs, char* name);
+    void SetClump(ccStream* ccs, const char* name);
     void draw();
     void SetMESH2(int x, int y, int, int);
     void RelocateMesh(int x, int y);
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_FIELD_MESH[sizeof(FIELD_MESH) == 0x60 ? 1 : -1];
-#endif
 
 #endif

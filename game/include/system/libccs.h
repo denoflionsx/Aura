@@ -2,6 +2,7 @@
 #ifndef LIBCCS_H
 #define LIBCCS_H
 
+#include "system/animation_bindings.h"
 #include "system/libcc3d.h"
 #include "system/shadow.h"
 #include "system/syshelper.h"
@@ -45,21 +46,6 @@ public:
     /* 0x08 */ unsigned short ccstag;
     /* 0x0A */ unsigned char flag;
 }; /* size 0xc */
-
-class ccAnmModifyMat {
-public:
-    /* 0x00 */ ccMaterial** substTbl;
-    /* 0x04 */ signed short substNum;
-    /* 0x08 */ char (*name)[30];
-}; /* size 0xC */
-
-class ccAnmModifyMatAll {
-public:
-    /* 0x00 */ ccMaterial** substTbl;
-    /* 0x04 */ short modifyMatNum;
-    /* 0x06 */ short matNum;
-    /* 0x08 */ ccAnmModifyMat modifyMatTbl[0];
-}; /* size 0x8 */
 
 class ccBboxChunk : public ccChunkBasis {
 public:
@@ -340,9 +326,6 @@ public:
         return &chunkIndex[id];
     }
 }; /* size 0x190 */
-#ifndef PC_PORT
-typedef char check_size_ccStream[sizeof(ccStream) == 0x190 ? 1 : -1];
-#endif
 
 inline ccClump::ccClump(ccStream* ccsc, const char* name)
 {
@@ -359,7 +342,7 @@ inline ccEff::ccEff(ccStream* stream, const char* name, int n)
     Init((ccEffChunk*)stream->GetChunkAdrsF(name, 0), n);
 }
 
-inline void* GetChunk(ccStream* s, char* name)
+inline void* GetChunk(ccStream* s, const char* name)
 {
     return s->GetChunkAdrsF(name, 0);
 }

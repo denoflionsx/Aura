@@ -39,7 +39,6 @@ typedef struct {
     u_char pad;
 } sceDevVif0Cnd;
 
-
 void sceDevVif0Reset(void);
 
 int sceDevVif0Pause(int mode);
@@ -53,8 +52,6 @@ u_int sceDevVif0GetErr(void);
 int sceDevVif0GetCnd(sceDevVif0Cnd*);
 
 int sceDevVif0PutFifo(u_long128* addr, int n);
-
-
 
 #ifdef __cplusplus
 }

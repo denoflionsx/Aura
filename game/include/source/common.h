@@ -15,8 +15,8 @@ class ccStream;
 
 class ccCharBaseParam {
 public:
-    /* 0x00 */ char* name;
-    /* 0x04 */ char* ccsname;
+    /* 0x00 */ const char* name;
+    /* 0x04 */ const char* ccsname;
     /* 0x08 */ int type;
     /* 0x0C */ signed short id;
     /* 0x0E */ signed short level;
@@ -26,9 +26,6 @@ public:
     /* 0x1C */ float width;
     /* 0x20 */ void* msg;
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ccCharBaseParam[sizeof(ccCharBaseParam) == 0x24 ? 1 : -1];
-#endif
 
 class ccBattleAbility {
 public:
@@ -41,9 +38,6 @@ public:
     /* 0x0C */ signed short mHit;
     /* 0x0E */ signed short mEva;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccBattleAbility[sizeof(ccBattleAbility) == 0x10 ? 1 : -1];
-#endif
 
 class ccAttribute {
 public:
@@ -54,18 +48,12 @@ public:
     /* 0x08 */ signed short thunder;
     /* 0x0A */ signed short dark;
 }; /* size 0xc */
-#ifndef PC_PORT
-typedef char check_size_ccAttribute[sizeof(ccAttribute) == 0xc ? 1 : -1];
-#endif
 
 class ccTolerance {
 public:
     /* 0x00 */ signed short spirit;
     /* 0x02 */ signed short body;
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccTolerance[sizeof(ccTolerance) == 0x4 ? 1 : -1];
-#endif
 
 class ccCharParamElement {
 public:
@@ -73,9 +61,6 @@ public:
     /* 0x10 */ ccAttribute attribute;
     /* 0x1C */ ccTolerance tolerance;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccCharParamElement[sizeof(ccCharParamElement) == 0x20 ? 1 : -1];
-#endif
 
 class ccBattleEffect {
 public:
@@ -85,27 +70,21 @@ public:
     /* 0x06 */ signed short dying;
     /* 0x08 */ signed short invincible;
 }; /* size 0xa */
-#ifndef PC_PORT
-typedef char check_size_ccBattleEffect[sizeof(ccBattleEffect) == 0xa ? 1 : -1];
-#endif
 
 class ccItemParam {
 public:
-    /* 0x00 */ char* name;
+    /* 0x00 */ const char* name;
     /* 0x04 */ signed int code;
     /* 0x08 */ signed int skillID;
     /* 0x0C */ signed int price;
-    /* 0x10 */ char* str;
+    /* 0x10 */ const char* str;
 }; /* size 0x14 */
-#ifndef PC_PORT
-typedef char check_size_ccItemParam[sizeof(ccItemParam) == 0x14 ? 1 : -1];
-#endif
 
 // ccsname: its own model file, if any
 class ccEquipmentParam {
 public:
-    /* 0x00 */ char* name;
-    /* 0x04 */ char* ccsname;
+    /* 0x00 */ const char* name;
+    /* 0x04 */ const char* ccsname;
     /* 0x08 */ signed short auraSW;
     /* 0x0A */ ccCharParamElement elm;
     /* 0x2A */ ccBattleEffect beff;
@@ -113,11 +92,8 @@ public:
     /* 0x38 */ signed short level;
     /* 0x3A */ signed short skillID[3];
     /* 0x40 */ signed int price;
-    /* 0x44 */ char* str;
+    /* 0x44 */ const char* str;
 }; /* size 0x48 */
-#ifndef PC_PORT
-typedef char check_size_ccEquipmentParam[sizeof(ccEquipmentParam) == 0x48 ? 1 : -1];
-#endif
 
 class ccEquipment {
 public:
@@ -128,9 +104,6 @@ public:
     /* 0x08 */ signed short weapon;
     /* 0x0A */ signed short shield;
 }; /* size 0xc */
-#ifndef PC_PORT
-typedef char check_size_ccEquipment[sizeof(ccEquipment) == 0xc ? 1 : -1];
-#endif
 
 // Party character's starting parameters
 class ccSpcParamData {
@@ -144,9 +117,6 @@ public:
     /* 0x58 */ signed short job;
     /* 0x5A */ signed short friendship;
 }; /* size 0x5c */
-#ifndef PC_PORT
-typedef char check_size_ccSpcParamData[sizeof(ccSpcParamData) == 0x5c ? 1 : -1];
-#endif
 
 class ccSpcParam {
 public:
@@ -163,9 +133,6 @@ public:
     /* 0xD8 */ signed short job;
     /* 0xDA */ signed short friendship;
 }; /* size 0xdc */
-#ifndef PC_PORT
-typedef char check_size_ccSpcParam[sizeof(ccSpcParam) == 0xdc ? 1 : -1];
-#endif
 
 class ccCondition {
 public:
@@ -192,9 +159,6 @@ class ccGimmickParam {
 public:
     /* 0x00 */ ccCharBaseParam base;
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ccGimmickParam[sizeof(ccGimmickParam) == 0x24 ? 1 : -1];
-#endif
 
 class ccChar {
 public:
@@ -240,7 +204,12 @@ public:
     /* 0xD4 */ ccAnm* anm;
 
     ccChar();
-    ~ccChar();
+    // Virtual so every character class keeps its ccChar part at offset 0, as the retail compiler
+    // laid them out: characters travel through void* and spointer (AI messages, thread and entry
+    // params) and are cast back to ccChar or a derived class with no pointer adjustment. With a
+    // non-polymorphic base, GCC put the derived classes' vtable pointer first and the ccChar part
+    // 16 bytes in, so those round trips read the wrong fields.
+    virtual ~ccChar();
     ccCharBaseParam* GetBaseParam()
     {
         return base;

@@ -39,9 +39,9 @@ public:
     static int checkSize;
     static ccDrawPacketTag* checkTag;
     static ccDrawPacketTag** checkRoot;
-    static unsigned short delGrpNum;
-    static ccDrawPacketTag* delGrpTbl[64];
-}; /* size 0x10 */
+    static int delGrpNum;
+    static ccDrawPacketTag** NewDelGrpSlot();
+};
 
 class ccDrawPacketGrp {
 public:
@@ -82,13 +82,11 @@ inline ccDrawPacketCtrl::~ccDrawPacketCtrl()
 
     tag = drawGrp->grpRoot;
     if (tag) {
-        root = &ccDrawPacket::delGrpTbl[ccDrawPacket::delGrpNum];
+        root = ccDrawPacket::NewDelGrpSlot();
         *root = tag;
         for (; tag; tag = tag->next) {
             tag->grpRootPtr = root;
         }
-
-        ccDrawPacket::delGrpNum++;
     }
 }
 #endif

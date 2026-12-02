@@ -25,9 +25,6 @@ public:
     void Move();
     void Draw();
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_SNOW[sizeof(SNOW) == 0x50 ? 1 : -1];
-#endif
 
 class CLOUD {
 public:
@@ -46,9 +43,6 @@ public:
     void Move();
     void Draw();
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_CLOUD[sizeof(CLOUD) == 0x40 ? 1 : -1];
-#endif
 
 class LENSFLARE {
 public:
@@ -56,11 +50,8 @@ public:
 
     LENSFLARE(ccStream* ccs);
     ~LENSFLARE();
-    void Draw(ccStream* flare, char* target, int flag);
+    void Draw(ccStream* flare, const char* target, int flag);
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_LENSFLARE[sizeof(LENSFLARE) == 0x18 ? 1 : -1];
-#endif
 
 class LEAF {
 public:
@@ -81,8 +72,5 @@ public:
     void Draw();
     void Move();
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_LEAF[sizeof(LEAF) == 0x50 ? 1 : -1];
-#endif
 
 #endif

@@ -1,6 +1,7 @@
 #ifndef BBS_H
 #define BBS_H
 
+#include "imoq/vector.h"
 #include "system/libccs2.h"
 #include "system/font.h"
 #include "system/sprite.h"
@@ -31,9 +32,6 @@ public:
     void SetRange(int lmin, int lmax);
     void SetPos(int lpos);
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccScrollBar[sizeof(ccScrollBar) == 0x20 ? 1 : -1];
-#endif
 
 class ccThreadPage {
 public:
@@ -54,9 +52,6 @@ public:
         }
     }
 }; /* size 0x180 */
-#ifndef PC_PORT
-typedef char check_size_ccThreadPage[sizeof(ccThreadPage) == 0x180 ? 1 : -1];
-#endif
 
 class ccMsgPage {
 public:
@@ -94,9 +89,6 @@ public:
         msgLast = 0;
     }
 }; /* size 0x380 */
-#ifdef __MWERKS__
-typedef char check_size_ccMsgPage[sizeof(ccMsgPage) == 0x380 ? 1 : -1];
-#endif
 
 class ccWriteMsgPage {
 public:
@@ -128,9 +120,6 @@ public:
         bWrite = 0;
     }
 }; /* size 0x118 */
-#ifdef __MWERKS__
-typedef char check_size_ccWriteMsgPage[sizeof(ccWriteMsgPage) == 0x118 ? 1 : -1];
-#endif
 
 class ccScrollMark {
 public:
@@ -147,24 +136,21 @@ public:
         m_count = 0;
     }
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccScrollMark[sizeof(ccScrollMark) == 0x10 ? 1 : -1];
-#endif
 
 class ccThBBSCtrl {
 public:
-    /* 0x00 */ ccThreadPage m_ThreadPage;
-    /* 0x180 */ ccMsgPage m_MsgPage;
-    /* 0x500 */ ccWriteMsgPage m_WriteMsgPage;
-    /* 0x618 */ int m_iDrawState;
-    /* 0x61C */ ccBBSThreadObj* m_ThreadTbl[128];
-    /* 0x81C */ ccThToppageCtrl* m_lpToppage;
-    /* 0x820 */ ccLayer* m_lpLayer;
-    /* 0x824 */ ccMask* m_maskBbs;
-    /* 0x828 */ ccScrollMark m_scrollMark;
-    /* 0x838 */ int m_thNum;
-    /* 0x83C */ int m_initialized;
-    /* 0x840 */ int m_exit;
+    ccThreadPage m_ThreadPage;
+    ccMsgPage m_MsgPage;
+    ccWriteMsgPage m_WriteMsgPage;
+    int m_iDrawState;
+    imoq::Vector<ccBBSThreadObj*> m_ThreadTbl;
+    ccThToppageCtrl* m_lpToppage;
+    ccLayer* m_lpLayer;
+    ccMask* m_maskBbs;
+    ccScrollMark m_scrollMark;
+    int m_thNum;
+    int m_initialized;
+    int m_exit;
 
     ccThBBSCtrl();
     ~ccThBBSCtrl();
@@ -184,9 +170,6 @@ public:
     void SelectMessage();
     void ShowMessage();
 }; /* size 0x850 */
-#ifdef __MWERKS__
-typedef char check_size_ccThBBSCtrl[sizeof(ccThBBSCtrl) == 0x850 ? 1 : -1];
-#endif
 
 class ccBBSMsgObj {
 public:
@@ -196,7 +179,7 @@ public:
     /* 0x268 */ ccBBSMsgList* m_msgList;
     /* 0x26C */ int m_MaxMsgTbl;
     /* 0x270 */ int m_read;
-    /* 0x274 */ char* m_sentenceTbl[128];
+    /* 0x274 */ const char* m_sentenceTbl[128];
     /* 0x474 */ char* m_lpTransName;
     /* 0x478 */ int m_logicalindex;
     /* 0x47C */ int m_selectColorF;
@@ -206,22 +189,19 @@ public:
     void Init(ccBBSThreadObj* parent, int logic, ccBBSMsgList* list, int state);
     void _SetupTimeIdolMessage();
     int GetLineLengthNoColor(int line);
-    char* GetLineText(int line);
+    const char* GetLineText(int line);
     void SetSaveState(int state);
     int GetLogicalIndex()
     {
         return m_logicalindex;
     }
 }; /* size 0x480 */
-#ifndef PC_PORT
-typedef char check_size_ccBBSMsgObj[sizeof(ccBBSMsgObj) == 0x480 ? 1 : -1];
-#endif
 
 class ccBBSThreadObj {
 public:
     /* 0x00 */ int m_logicalindex;
     /* 0x04 */ ccBBSThreadList* m_thList;
-    /* 0x08 */ ccBBSMsgObj* m_msgTbl[128];
+    imoq::Vector<ccBBSMsgObj*> m_msgTbl; // visible posts, m_maxVisibles of them
     /* 0x208 */ int m_maxVisibles;
     /* 0x20C */ int m_read;
 
@@ -235,8 +215,5 @@ public:
         return m_logicalindex;
     }
 }; /* size 0x210 */
-#ifndef PC_PORT
-typedef char check_size_ccBBSThreadObj[sizeof(ccBBSThreadObj) == 0x210 ? 1 : -1];
-#endif
 
 #endif

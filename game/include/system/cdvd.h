@@ -10,9 +10,10 @@ public:
     /* 0x08 */ unsigned int readlsn;
     /* 0x0C */ sceCdlFILE fpData;
     /* 0x30 */ sceCdlFILE fpSound;
-    /* 0x54 */ sceCdlFILE fpStream[5];
-    /* 0x108 */ sceCdlFILE fpStreamP[5];
-    /* 0x1BC */ sceCdCLOCK clock;
+    // One more stream file per language; it only searches the English ones.
+    /* 0x54 */ sceCdlFILE fpStream[7];
+    /* 0x150 */ sceCdlFILE fpStreamP[8];
+    /* 0x270 */ sceCdCLOCK clock;
 
     ccCdvd();
 
@@ -22,18 +23,16 @@ public:
     }
 
     int Read2(unsigned int lsn, unsigned int sectSize, void* buf);
+    void* Read(const char* fname, int);
     int ReadSt(unsigned int sectSize, void* buf);
     void StStart(unsigned int lsn);
     void StInit();
-}; /* size 0x1c4 */
-#ifndef PC_PORT
-typedef char check_size_ccCdvd[sizeof(ccCdvd) == 0x1c4 ? 1 : -1];
-#endif
+}; /* size 0x278 */
 
 extern ccCdvd* ccCd;
 
 void ccCdInit();
-void ccLoadModule(char* name, int args, char* argp);
+void ccLoadModule(const char* name, int args, char* argp);
 int ccCdStRead(unsigned int sectSize, void* buf, unsigned int breath, unsigned int& readlsn, sceCdRMode& cdMode);
 
 #endif

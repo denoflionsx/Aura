@@ -22,10 +22,14 @@
 #endif
 
 #include <SDL3/SDL.h>
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/iso.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <chrono>
 #include <climits>
@@ -50,9 +54,10 @@ SDL_Window* g_window = nullptr;
 // drop gave (taken by the screen's next frame), and how it ended.
 std::mutex g_setup_mutex;
 bool g_setup_active = false;
-std::string g_setup_given; // (g_setup_mutex)
-char g_setup_path[1024];
-std::string g_setup_tried, g_setup_why;
+std::vector<std::string> g_setup_given; // (g_setup_mutex)
+int g_setup_slot = -1;                     // (g_setup_mutex: the row whose Choose button opened the dialog)
+char g_setup_paths[4][1024];
+std::string g_setup_why;
 int g_setup_result = 0; // 1 build, -1 quit
 SDL_Renderer* g_renderer = nullptr;
 SDL_Texture* g_texture = nullptr;
@@ -288,7 +293,7 @@ bool pump_events()
         }
         if (e.type == SDL_EVENT_DROP_FILE && g_setup_active && e.drop.data) {
             std::lock_guard<std::mutex> lock(g_setup_mutex);
-            g_setup_given = e.drop.data; // (a file dropped on the window: the disc image)
+            g_setup_given.push_back(e.drop.data); // (a file dropped on the window: a disc image)
         }
         overlay::event(e);
         input::event(e);
@@ -492,22 +497,53 @@ void show_error(const std::string& title, const std::string& message) { SDL_Show
 // The setup screen's file dialog's answer (SDL3: perhaps on another thread).
 void SDLCALL setup_file_chosen(void*, const char* const* files, int)
 {
-    if (files && files[0]) {
-        std::lock_guard<std::mutex> lock(g_setup_mutex);
-        g_setup_given = files[0];
+    std::lock_guard<std::mutex> lock(g_setup_mutex);
+    for (int i = 0; files && files[i]; i++) {
+        g_setup_given.push_back(files[i]);
     }
+}
+
+// Which volume a disc image is (1 Infection ... 4 Quarantine), 0 not one, -1 no such file; read
+// once per path.
+int setup_volume_of(const std::string& p)
+{
+    static std::map<std::string, int> known;
+    auto it = known.find(p);
+    if (it != known.end()) {
+        return it->second;
+    }
+    std::error_code ec;
+    int v = -1;
+    if (!p.empty() && std::filesystem::is_regular_file(std::filesystem::u8path(p), ec)) {
+        v = 0;
+#ifdef IMOQ_HAVE_ASSETS
+        assets::IsoImage iso;
+        if (iso.open(p)) {
+            v = assets::volume_of_boot_file(iso.boot_file());
+        }
+#endif
+    }
+    known[p] = v;
+    return v;
 }
 
 // The setup screen, in the launcher's Altimit colours (the game's own menus aren't there yet: the
 // game data they come from is what this builds).
 void draw_setup()
 {
+    static const char* const kVolumes[4] = { ".hack//INFECTION", ".hack//MUTATION", ".hack//OUTBREAK", ".hack//QUARANTINE" };
     {
+        // Files from the dialog or dropped: each to its volume's row (the row whose button opened the
+        // dialog when it isn't one of the four, to show why)
         std::lock_guard<std::mutex> lock(g_setup_mutex);
-        if (!g_setup_given.empty()) {
-            std::snprintf(g_setup_path, sizeof g_setup_path, "%s", g_setup_given.c_str());
-            g_setup_given.clear();
+        for (const std::string& f : g_setup_given) {
+            int v = setup_volume_of(f);
+            int slot = v >= 1 ? v - 1 : g_setup_slot;
+            if (slot >= 0 && slot < 4) {
+                std::snprintf(g_setup_paths[slot], sizeof g_setup_paths[slot], "%s", f.c_str());
+            }
         }
+        g_setup_given.clear();
     }
     auto rgb = [](unsigned v, float a = 1.0f) { return ImVec4(((v >> 16) & 0xFF) / 255.0f, ((v >> 8) & 0xFF) / 255.0f, (v & 0xFF) / 255.0f, a); };
     ImGui::PushStyleColor(ImGuiCol_WindowBg, rgb(0x2A1206, 0.94f));
@@ -526,26 +562,50 @@ void draw_setup()
     ImGui::Begin("##setup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextColored(rgb(0xFF9900), "WELCOME TO THE WORLD");
     ImGui::Separator();
-    ImGui::TextWrapped("The first start sets up the game data: it's built once from your disc image of .hack//INFECTION "
-                       "(about 2.6 GB, a few minutes). After that the disc image isn't needed to play.");
+    ImGui::TextWrapped("The first start sets up the game data: it's built once from your disc images of the four volumes "
+                       "(US releases; about 15 GB together, several minutes). After that the disc images aren't needed to play.");
     ImGui::Spacing();
     if (!g_setup_why.empty()) {
         ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_why.c_str());
         ImGui::Spacing();
     }
-    ImGui::Text("Disc image");
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##iso", "the disc image's path (or drop the file on this window)", g_setup_path, sizeof g_setup_path);
-    std::error_code ec;
-    bool found = g_setup_path[0] && std::filesystem::is_regular_file(std::filesystem::u8path(g_setup_path), ec);
-    ImGui::TextDisabled("%s", !g_setup_path[0] ? "No disc image chosen yet." : found ? "Found." : "There's no file there.");
-    ImGui::Spacing();
-    if (ImGui::Button("Choose the disc image...")) {
-        static const SDL_DialogFileFilter filters[] = { { "Disc images", "iso;bin;img" }, { "All files", "*" } };
-        SDL_ShowOpenFileDialog(setup_file_chosen, nullptr, g_window, filters, 2, nullptr, false);
+    bool all = true;
+    for (int i = 0; i < 4; i++) {
+        ImGui::PushID(i);
+        ImGui::Text("%s", kVolumes[i]);
+        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Choose...").x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x);
+        ImGui::InputTextWithHint("##iso", "the disc image's path (or drop the files on this window)", g_setup_paths[i], sizeof g_setup_paths[i]);
+        ImGui::SameLine();
+        if (ImGui::Button("Choose...")) {
+            static const SDL_DialogFileFilter filters[] = { { "Disc images", "iso;bin;img" }, { "All files", "*" } };
+            {
+                std::lock_guard<std::mutex> lock(g_setup_mutex);
+                g_setup_slot = i;
+            }
+            SDL_ShowOpenFileDialog(setup_file_chosen, nullptr, g_window, filters, 2, nullptr, true);
+        }
+        int v = g_setup_paths[i][0] ? setup_volume_of(g_setup_paths[i]) : -2;
+        bool ok = v == i + 1;
+        all = all && ok;
+        if (v == -2) {
+            ImGui::TextDisabled("No disc image chosen yet.");
+        }
+        else if (v == -1) {
+            ImGui::TextDisabled("There's no file there.");
+        }
+        else if (v == 0) {
+            ImGui::TextDisabled("That isn't one of the four volumes' disc images (US).");
+        }
+        else if (!ok) {
+            ImGui::TextDisabled("That's %s's disc image.", kVolumes[v - 1]);
+        }
+        else {
+            ImGui::TextDisabled("Found.");
+        }
+        ImGui::PopID();
     }
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!found);
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!all);
     if (ImGui::Button("Build the game data")) {
         g_setup_result = 1;
     }
@@ -558,16 +618,17 @@ void draw_setup()
     ImGui::PopStyleColor(10);
 }
 
-std::string ask_disc_image(const std::string& tried, const std::string& why)
+std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why)
 {
-    std::snprintf(g_setup_path, sizeof g_setup_path, "%s", tried.c_str());
-    g_setup_tried = tried;
+    for (int i = 0; i < 4; i++) {
+        std::snprintf(g_setup_paths[i], sizeof g_setup_paths[i], "%s", i < (int)tried.size() ? tried[i].c_str() : "");
+    }
     g_setup_why = why;
     g_setup_result = 0;
     g_setup_active = true;
     overlay::set_modal(draw_setup);
-    // Testing: IMOQ_SETUP_TEST=path answers with that path after a moment, with a screenshot of the
-    // screen (setup-screen.bmp) before it.
+    // Testing: IMOQ_SETUP_TEST=path;path;... answers with those disc images after a moment (each to
+    // its volume's row), with a screenshot of the screen (setup-screen.bmp) before it.
     const char* test = std::getenv("IMOQ_SETUP_TEST");
     int frames = 0;
     while (g_setup_result == 0) {
@@ -581,7 +642,16 @@ std::string ask_disc_image(const std::string& tried, const std::string& why)
         }
 #endif
         if (test && ++frames == 70) {
-            std::snprintf(g_setup_path, sizeof g_setup_path, "%s", test);
+            std::string list = test;
+            for (size_t at = 0; at <= list.size();) {
+                size_t semi = list.find(';', at);
+                std::string one = list.substr(at, semi == std::string::npos ? std::string::npos : semi - at);
+                int v = setup_volume_of(one);
+                if (v >= 1) {
+                    std::snprintf(g_setup_paths[v - 1], sizeof g_setup_paths[v - 1], "%s", one.c_str());
+                }
+                at = semi == std::string::npos ? list.size() + 1 : semi + 1;
+            }
             g_setup_result = 1;
         }
         present_status();
@@ -589,7 +659,13 @@ std::string ask_disc_image(const std::string& tried, const std::string& why)
     }
     overlay::set_modal(nullptr);
     g_setup_active = false;
-    return g_setup_result > 0 ? std::string(g_setup_path) : std::string();
+    std::vector<std::string> out;
+    if (g_setup_result > 0) {
+        for (int i = 0; i < 4; i++) {
+            out.push_back(g_setup_paths[i]);
+        }
+    }
+    return out;
 }
 
 void present_status()

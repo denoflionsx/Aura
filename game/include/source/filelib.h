@@ -4,7 +4,7 @@
 class ccFileList {
 public:
     /* 0x0 */ int category; // -1 ends a list
-    /* 0x4 */ char* name;
+    /* 0x4 */ const char* name;
 }; /* size 0x8 */
 
 // DATA.BIN entry; flag is the decompressed size when gzipped
@@ -15,9 +15,6 @@ public:
     /* 0x24 */ int size;
     /* 0x28 */ int flag;
 }; /* size 0x2c */
-#ifndef PC_PORT
-typedef char check_size_FILEDATA[sizeof(FILEDATA) == 0x2C ? 1 : -1];
-#endif
 
 void ccAddFileList(ccFileList* fl);
 void ccAddFileListOne(ccFileList* fl);
@@ -25,7 +22,7 @@ void ccLoadFLAdd(ccFileList* fl);
 void ccLoadFLAddOne(ccFileList* fl);
 int ccFileListDeleteOne(ccFileList* fl);
 void ccInitFileList();
-void ccAddFileListName(int c, char* n);
+void ccAddFileListName(int c, const char* n);
 void ccFileExistCheck(int loadtype);
 void ccLoadResourceFL();
 

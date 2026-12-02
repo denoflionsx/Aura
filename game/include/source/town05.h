@@ -9,13 +9,21 @@ class ccEff;
 
 class ROOTTOWN05 : public ROOTTOWN {
 public:
-    /* 0x1B0 */ ccAnm* waterAnm[3];
-    /* 0x1BC */ ccTexChunkDesc desc;
-    /* 0x1D4 */ ccTexChunk* texChunk;
-    /* 0x1D8 */ class CLOUD* cloud[25];
-    /* 0x23C */ ccEff* LensFlare[6];
-    /* 0x254 */ ccStream* effccs;
-    /* 0x258 */ ccClump* bg2[5];
+    // Flickering effects at the town's omni light points
+    /* 0x1B4 */ ccEff* omniEff[19];
+    /* 0x200 */ sceVu0FVECTOR omniPos[19];
+    /* 0x330 */ int omniFrame[19];
+    /* 0x37C */ int omniWait[19];
+    /* 0x3C8 */ int omniCnt[19];
+    /* 0x414 */ ccLayer* mapBaseLayer;
+    /* 0x418 */ ccLayer* fullMapLayer;
+    /* 0x41C */ ccAnm* waterAnm[3];
+    /* 0x428 */ ccTexChunkDesc desc;
+    /* 0x440 */ ccTexChunk* texChunk;
+    /* 0x444 */ class CLOUD* cloud[25];
+    /* 0x4A8 */ ccEff* LensFlare[6];
+    /* 0x4C0 */ ccStream* effccs;
+    /* 0x4C4 */ ccClump* bg2[5];
 
     ROOTTOWN05();
     ~ROOTTOWN05();
@@ -25,9 +33,6 @@ public:
     void DrawObj2();
     void DrawFloor();
     void DrawMap();
-}; /* size 0x26c */
-#ifndef PC_PORT
-typedef char check_size_ROOTTOWN05[sizeof(ROOTTOWN05) == 0x26C ? 1 : -1];
-#endif
+}; /* size 0x4e0 */
 
 #endif

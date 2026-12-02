@@ -131,9 +131,6 @@ public:
     virtual void Slave();
     int EntrySlave(int, int);
 }; /* size 0x295C0 */
-#ifndef PC_PORT
-typedef char check_size_ccBoss02[sizeof(ccBoss02) == 0x295C0 ? 1 : -1];
-#endif
 
 class ccBoss02Slave : public ccBoss {
 public:
@@ -179,9 +176,6 @@ public:
     virtual void RedrawThinkEff();
 #endif
 }; /* size 0x29410 */
-#ifdef __MWERKS__
-typedef char check_size_ccBoss02Slave[sizeof(ccBoss02Slave) == 0x29410 ? 1 : -1];
-#endif
 
 void ccThBoss02(ccTscb* tscb);
 

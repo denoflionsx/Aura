@@ -19,9 +19,6 @@ public:
     unsigned char main();
     void gateAnm();
 }; /* size 0x220 */
-#ifdef __MWERKS__
-typedef char check_size_ccChgate[sizeof(ccChgate) == 0x220 ? 1 : -1];
-#endif
 
 void ccSetChaosGate();
 ccChar* ccEntryGimGate(ccEntry* ent);

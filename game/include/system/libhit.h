@@ -2,6 +2,7 @@
 #define LIBHIT_H
 
 #include "libvu0.h"
+#include "imoq/vector.h"
 
 class HIT_MODEL;
 class ccClump;
@@ -14,9 +15,6 @@ public:
     /* 0x08 */ unsigned int attlibute;
     /* 0x10 */ sceVu0FVECTOR nv;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_HIT_FACE[sizeof(HIT_FACE) == 0x20 ? 1 : -1];
-#endif
 
 class HIT_RESULT {
 public:
@@ -29,9 +27,6 @@ public:
     /* 0x30 */ ccModelHit* model;
     /* 0x40 */ HIT_FACE face;
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_HIT_RESULT[sizeof(HIT_RESULT) == 0x60 ? 1 : -1];
-#endif
 
 class ccModelHit {
 public:
@@ -56,12 +51,9 @@ public:
         return next;
     }
 }; /* size 0xa0 */
-#ifndef PC_PORT
-typedef char check_size_ccModelHit[sizeof(ccModelHit) == 0xa0 ? 1 : -1];
-#endif
 
 extern int hitResultNum;
-extern HIT_RESULT hitResult[];
+extern imoq::Vector<HIT_RESULT> hitResult;
 extern HIT_RESULT hitResultNearest;
 
 void initHitCheck1();
@@ -86,9 +78,6 @@ public:
     /* 0x18 */ float zmax;
     /* 0x1C */ int objectNum;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_HIT_MODEL[sizeof(HIT_MODEL) == 0x20 ? 1 : -1];
-#endif
 
 class HIT_OBJECT {
 public:
@@ -101,9 +90,6 @@ public:
     /* 0x18 */ float zmax;
     /* 0x1C */ int polygonNum;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_HIT_OBJECT[sizeof(HIT_OBJECT) == 0x20 ? 1 : -1];
-#endif
 
 float collisionLP(float* ls, float* le, float* pv1, float* pv2, float* pv3, float* pn);
 void makeNormal(float* v1, float* v2, float* v3, float* nv);

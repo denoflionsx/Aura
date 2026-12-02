@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef EFFTBLB_H
 #define EFFTBLB_H
 

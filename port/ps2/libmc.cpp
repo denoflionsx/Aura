@@ -36,6 +36,7 @@ enum : int {
     kFuncMkdir = 0x0B,
     kFuncChdir = 0x0C,
     kFuncGetDir = 0x0D,
+    kFuncDelete = 0x0F,
     kFuncFormat = 0x10,
 };
 
@@ -585,6 +586,26 @@ int sceMcMkdir(int port, int slot, const char* name)
         return 0;
     }
     finish(kFuncMkdir, fs::create_directory(p, ec) ? 0 : kResNoEntry);
+    return 0;
+}
+
+// A file (an empty directory too), as the card deletes it: no such file is kResNoEntry
+int sceMcDelete(int port, int slot, const char* name)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    (void)slot;
+    if (!card_present(port)) {
+        finish(kFuncDelete, kResNoCard);
+        return 0;
+    }
+    fs::path p = host_path(card_path(name));
+    std::error_code ec;
+    if (!fs::exists(p, ec)) {
+        finish(kFuncDelete, kResNoEntry);
+        return 0;
+    }
+    finish(kFuncDelete, fs::remove(p, ec) ? 0 : kResDenied);
     return 0;
 }
 

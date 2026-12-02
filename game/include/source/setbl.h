@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef SETBL_H
 #define SETBL_H
 

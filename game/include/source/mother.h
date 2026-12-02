@@ -130,19 +130,25 @@ public:
         return inBattleDist;
     }
 }; /* size 0x88 */
-#ifndef PC_PORT
-typedef char check_size_ccGame[sizeof(ccGame) == 0x88 ? 1 : -1];
-#endif
 
-// Accessed by full address, not gp-relative
-extern int volumeNum __attribute__((section(".data")));
+inline constexpr int kMinVolume = 1;
+inline constexpr int kMaxVolume = 4;
+
+extern int volumeNum;
 extern unsigned char ResetOpFlg;
 extern ccGame* game;
+
+int ccGetVolumeFromClearFlag(int clearFlag);
+void ccSyncVolumeFromSave();
 
 void ccResetPlayTime();
 void ccAddPlayTime();
 void ccThMother(void* data);
-int ccLoadOverlay(int num, char* fn);
+int ccLoadOverlay(int num, const char* fn);
+// Set by the loaded overlay: frees the heap memory its globals own. Overlay globals are rebuilt by
+// the overlay's static constructors each time it loads and never destroyed, so ccLoadOverlay calls
+// this (while that overlay's code is still in memory) before loading another.
+extern void (*ccOverlayRelease)();
 void ccSetFileListTown();
 void ccSetFileListTownDel();
 void ccSetFileListField();

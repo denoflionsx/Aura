@@ -5,17 +5,17 @@
 
 static inline void SetWallFlag(ccSaveData* data, int id)
 {
-    data->dtWallpaperList[id / 32] |= 1 << (id % 32);
+    SetDesktopUnlocked(data, data->dtWallpaperList, SaveTable::Wallpaper, id);
 }
 
 static inline void SetBgmFlag(ccSaveData* data, int id)
 {
-    data->dtBgmList[id / 32] |= 1 << (id % 32);
+    SetDesktopUnlocked(data, data->dtBgmList, SaveTable::Bgm, id);
 }
 
 static inline void SetStrFlag(ccSaveData* data, int id)
 {
-    data->dtStrList[id / 32] |= 1 << (id % 32);
+    SetDesktopUnlocked(data, data->dtStrList, SaveTable::Movie, id);
 }
 
 #endif

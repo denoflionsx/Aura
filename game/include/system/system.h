@@ -16,7 +16,7 @@ class ccFBSwapTbl;
 class ccSysMenuItem {
 public:
     /* 0x00 */ ccSysMenuItem* next;
-    /* 0x04 */ char* name;
+    /* 0x04 */ const char* name;
     /* 0x08 */ signed short x;
     /* 0x0A */ signed short y;
     /* 0x0C */ unsigned int event;
@@ -29,9 +29,6 @@ public:
     virtual int MenuFunc();
     /* 0x14: vtable pointer */
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_ccSysMenuItem[sizeof(ccSysMenuItem) == 0x18 ? 1 : -1];
-#endif
 
 class ccSysMenu : public ccSysMenuItem {
 public:
@@ -43,9 +40,6 @@ public:
     int MenuFunc();
     int ItemFunc(short x, short y);
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ccSysMenu[sizeof(ccSysMenu) == 0x24 ? 1 : -1];
-#endif
 
 class ccSysSubMenu : public ccSysMenu {
 public:
@@ -54,9 +48,6 @@ public:
     ccSysSubMenu();
     int MenuFunc();
 }; /* size 0x28 */
-#ifndef PC_PORT
-typedef char check_size_ccSysSubMenu[sizeof(ccSysSubMenu) == 0x28 ? 1 : -1];
-#endif
 
 class ccSysMenuItemPush : public ccSysMenuItem {
 public:
@@ -65,9 +56,6 @@ public:
     ccSysMenuItemPush();
     int MenuFunc();
 }; /* size 0x1c */
-#ifndef PC_PORT
-typedef char check_size_ccSysMenuItemPush[sizeof(ccSysMenuItemPush) == 0x1c ? 1 : -1];
-#endif
 
 class ccSysMenuItemOnOff : public ccSysMenuItem {
 public:
@@ -76,9 +64,6 @@ public:
     ccSysMenuItemOnOff();
     int MenuFunc();
 }; /* size 0x1c */
-#ifdef __MWERKS__
-typedef char check_size_ccSysMenuItemOnOff[sizeof(ccSysMenuItemOnOff) == 0x1c ? 1 : -1];
-#endif
 
 class ccSysMenuItemSel : public ccSysMenuItem {
 public:
@@ -90,9 +75,6 @@ public:
     ccSysMenuItemSel();
     int MenuFunc();
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ccSysMenuItemSel[sizeof(ccSysMenuItemSel) == 0x24 ? 1 : -1];
-#endif
 
 class ccPadActCtrl {
 public:
@@ -101,9 +83,6 @@ public:
     /* 0x02 bit 1 */ unsigned char act0 : 1;
     /* 0x03 */ unsigned char act1;
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccPadActCtrl[sizeof(ccPadActCtrl) == 0x4 ? 1 : -1];
-#endif
 
 class ccPad {
 public:
@@ -139,9 +118,6 @@ public:
     void SetActuater(int act0, int act1, int time);
     void Read();
 }; /* size 0x74 */
-#ifndef PC_PORT
-typedef char check_size_ccPad[sizeof(ccPad) == 0x74 ? 1 : -1];
-#endif
 
 class ccFBTex {
 public:
@@ -152,9 +128,6 @@ public:
     /* 0x10 */ signed short type;
     /* 0x12 */ signed short pad0;
 }; /* size 0x14 */
-#ifndef PC_PORT
-typedef char check_size_ccFBTex[sizeof(ccFBTex) == 0x14 ? 1 : -1];
-#endif
 
 class ccFBSwapTbl {
 public:
@@ -165,7 +138,7 @@ public:
 
 class ccBltGrpTex {
 public:
-    /* 0x00 */ char* ccsName;
+    /* 0x00 */ const char* ccsName;
     /* 0x04 */ char* texName;
 }; /* size 0x8 */
 
@@ -180,9 +153,6 @@ public:
     /* 0x00 */ signed short adrs;
     /* 0x02 */ signed short count;
 }; /* size 0x4 */
-#ifndef PC_PORT
-typedef char check_size_ccFBPage[sizeof(ccFBPage) == 0x4 ? 1 : -1];
-#endif
 
 class ccFrameBuffer {
 public:
@@ -197,18 +167,12 @@ public:
 
     ccFrameBuffer();
 }; /* size 0x84c */
-#ifndef PC_PORT
-typedef char check_size_ccFrameBuffer[sizeof(ccFrameBuffer) == 0x84c ? 1 : -1];
-#endif
 
 class ccFSAAInfo {
 public:
     /* 0x00 */ tGS_DISPLAY1 display1;
     /* 0x08 */ tGS_DISPFB1 dispfb1;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccFSAAInfo[sizeof(ccFSAAInfo) == 0x10 ? 1 : -1];
-#endif
 
 class ccSystem {
 public:
@@ -225,7 +189,7 @@ public:
     /* 0x1E */ signed short gsDisplayDy;
     /* 0x20 */ signed short gsDisplayDxOffs;
     /* 0x22 */ signed short gsDisplayDyOffs;
-    /* 0x24 */ char* dataFileDir;
+    /* 0x24 */ const char* dataFileDir;
     /* 0x28 */ unsigned char rootMenuFlag;
     /* 0x2C */ ccSysMenu rootMenu;
     /* 0x50 */ ccSysSubMenu systemMenu;
@@ -296,9 +260,6 @@ public:
         *(ulong*)&db.clear0.rgbaq = *(ulong*)&db.clear1.rgbaq = (ulong)(bgColor | 0x80000000) | ((ulong)0x3F800000 << 32);
     }
 }; /* size 0xe40 */
-#ifdef __MWERKS__
-typedef char check_size_ccSystem[sizeof(ccSystem) == 0xe40 ? 1 : -1];
-#endif
 
 extern ccSystem* ccSys;
 extern sceVu0FVECTOR ccDefAmbientColor;
@@ -327,6 +288,11 @@ inline void* ccSpadAlloc(int size)
     return p;
 }
 
+static inline const char* ccSysMenuDash()
+{
+    return "----";
+}
+
 inline ccSysMenuItem::ccSysMenuItem()
 {
     x = 0;
@@ -334,7 +300,7 @@ inline ccSysMenuItem::ccSysMenuItem()
     event = 0;
     status = 0;
     next = 0;
-    name = "----";
+    name = ccSysMenuDash();
 }
 
 inline ccSysMenu::ccSysMenu()
@@ -344,7 +310,7 @@ inline ccSysMenu::ccSysMenu()
     event = 0;
     status = 0;
     next = 0;
-    name = "----";
+    name = ccSysMenuDash();
     root = 0;
     activeItem = 0;
     itemMax = 0;
@@ -357,7 +323,7 @@ inline ccSysSubMenu::ccSysSubMenu()
     event = 0;
     status = 0;
     next = 0;
-    name = "----";
+    name = ccSysMenuDash();
     root = 0;
     activeItem = 0;
     itemMax = 0;
@@ -371,7 +337,7 @@ inline ccSysMenuItemPush::ccSysMenuItemPush()
     event = 0;
     status = 0;
     next = 0;
-    name = "----";
+    name = ccSysMenuDash();
 }
 
 inline ccSysMenuItemOnOff::ccSysMenuItemOnOff()
@@ -381,7 +347,7 @@ inline ccSysMenuItemOnOff::ccSysMenuItemOnOff()
     event = 0;
     status = 0;
     next = 0;
-    name = "----";
+    name = ccSysMenuDash();
     sw = 0;
 }
 
@@ -392,7 +358,7 @@ inline ccSysMenuItemSel::ccSysMenuItemSel()
     event = 0;
     status = 0;
     next = 0;
-    name = "----";
+    name = ccSysMenuDash();
     sw = 0;
     swnum = 0;
     swmes = 0;

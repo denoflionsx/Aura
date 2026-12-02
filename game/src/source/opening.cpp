@@ -1,25 +1,4 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 985 after 55
-#pragma name_counter 1073 after 120
-#pragma name_counter 1091 after 124
-#pragma name_counter 900055 after 137
-#pragma name_counter 1104 after 151
-#pragma name_counter 1691 after 595
-#pragma name_counter 1721 after 621
-#pragma name_counter 1758 after 637
-#pragma name_counter 900069 after 656
-#pragma name_counter 1777 after 658
-#pragma name_counter 1821 after 692
-#pragma name_counter 2159 after 995
-#pragma name_counter 2190 after 1022
-#pragma name_counter 2306 after 1108
-#pragma name_counter 900071 after 1232
-#pragma name_counter 2430 after 1234
-#pragma name_counter 900073 after 1366
-#pragma name_counter 2562 after 1368
-#pragma name_counter 900075 after 1458
-#pragma name_counter 2652 after 1460
+#include "source/constants.h"
 #include "source/DataControl.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
@@ -117,18 +96,14 @@ static int PC_ItemAt(float x, float y, int count)
 #define PC_ITEM_DRAW(a, n) (a).Draw()
 #endif
 
-inline ccCoord* GetObjCoord(ccAnm* a, char* name)
+inline ccCoord* GetObjCoord(ccAnm* a, const char* name)
 {
     return (ccCoord*)a->GetSubstAdrsF(name, 0);
 }
 
 int ccOpening_Control::Main()
 {
-
-
-
     switch (m_MainAct) {
-
     case 2:
         SetNeutral();
         break;
@@ -183,8 +158,6 @@ int ccOpening_Control::Main()
         return m_StartMode;
     }
 
-
-
     if (!(m_Mask & 1)) {
         AllAnimate();
     }
@@ -192,7 +165,6 @@ int ccOpening_Control::Main()
         AllTransparency();
     }
     AllDraw();
-
 
     MOVEcount();
 
@@ -203,8 +175,14 @@ int ccOpening_Control::Main()
 
 int ccOpening_Control::LogoMain()
 {
-    static const char openingFile[12] = "opening.pss";
-
+    static const char* const kOpeningFiles[4] = {
+        "opening.pss",
+        "opening2.pss",
+        "opening3.pss",
+        "opening4.pss",
+    };
+    const int volIdx = (m_NowVol >= 1 && m_NowVol <= 4) ? (m_NowVol - 1) : 0;
+    const char* openingFile = kOpeningFiles[volIdx];
     switch (m_LogoAct) {
     case 0:
         if (ccDecodeMpeg("logo_b.pss", 0) == 0) {
@@ -234,36 +212,6 @@ int ccOpening_Control::LogoMain()
         break;
     case 3:
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if (ccDecodeMpeg((char*)openingFile, 1) == 0) {
             m_LogoAct = 4;
         }
@@ -279,7 +227,6 @@ int ccOpening_Control::LogoMain()
         return 1;
     }
 
-
     if (m_LogoAct == 4) {
         ccBreathThread(60);
     }
@@ -288,9 +235,6 @@ int ccOpening_Control::LogoMain()
 
 void ccOpening_Control::MOVEcount()
 {
-    int time;
-
-    time = 0; // UNUSED: for DWARF
     switch (m_MainAct) {
     case 14:
     case 3:
@@ -305,8 +249,6 @@ void ccOpening_Control::MOVEcount()
         scFadeDef->EntryFlash3(20, 1, 1, 0x80000000);
     }
 
-
-
     if (m_DemoCount == 2400) {
         m_MainAct = 15;
         m_StartMode = 5;
@@ -318,7 +260,6 @@ void ccOpening_Control::AllAnimate()
     int n;
     int Max;
     Max = 0;
-
 
     m_A_BACK[0].AnimateForward();
     m_A_BACK[1].AnimateForward();
@@ -360,7 +301,6 @@ void ccOpening_Control::AllAnimate()
         break;
     case 3:
 
-
         m_A_ICO[3].AnimateForward();
         m_A_APP[3].AnimateForward();
         if (m_ParoFLG) {
@@ -374,7 +314,6 @@ void ccOpening_Control::AllAnimate()
 
         break;
     case 4:
-
 
         m_A_ICO[3].AnimateForward();
         m_A_APP[3].AnimateForward();
@@ -389,8 +328,6 @@ void ccOpening_Control::AllAnimate()
         break;
     }
 
-
-
     switch (m_MainAct) {
     case 3:
         break;
@@ -401,14 +338,9 @@ void ccOpening_Control::AllAnimate()
         break;
     case 7:
 
-
-
-
-
         for (n = 0; n < Max; n++) {
             m_A_ICO_D[n].AnimateForward();
         }
-
 
         for (n = 0; n < Max; n++) {
             m_A_APP_D[n].AnimateForward();
@@ -416,17 +348,13 @@ void ccOpening_Control::AllAnimate()
             m_A_APP[n].SetTransMatrix(m_app_Dvec[n]);
         }
 
-
-
         if (m_DatAct == 0) {
-
             if (m_MainAct == 7) {
                 m_Dat_SW = m_A_WIN->AnimateForward();
             }
             m_A_BACK[3].AnimateForward();
         }
         else if (m_DatAct == 3) {
-
             if (m_MainAct == 7) {
                 m_A_WIN->AnimateForward();
             }
@@ -435,11 +363,9 @@ void ccOpening_Control::AllAnimate()
         break;
     case 9:
 
-
         for (n = 0; n < Max; n++) {
             m_A_ICO_D[n].AnimateForward();
         }
-
 
         for (n = 0; n < Max; n++) {
             m_A_APP_D[n].AnimateForward();
@@ -447,19 +373,13 @@ void ccOpening_Control::AllAnimate()
             m_A_APP[n].SetTransMatrix(m_app_Dvec[n]);
         }
 
-
-
-
-
         if (m_OptAct == 0) {
-
             if (m_MainAct == 9) {
                 m_OptSW = m_A_WIN->AnimateForward();
             }
             m_A_BACK[3].AnimateForward();
         }
         else if (m_OptAct == 4) {
-
             if (m_MainAct == 9) {
                 m_A_WIN->AnimateForward();
             }
@@ -468,12 +388,9 @@ void ccOpening_Control::AllAnimate()
         break;
     case 11:
 
-
-
         for (n = 0; n < Max; n++) {
             m_A_ICO_D[n].AnimateForward();
         }
-
 
         for (n = 0; n < Max; n++) {
             m_A_APP_D[n].AnimateForward();
@@ -481,17 +398,13 @@ void ccOpening_Control::AllAnimate()
             m_A_APP[n].SetTransMatrix(m_app_Dvec[n]);
         }
 
-
-
         if (m_NextAct == 0) {
-
             if (m_MainAct == 11) {
                 m_NextSW = m_A_WIN->AnimateForward();
             }
             m_A_BACK[3].AnimateForward();
         }
         else if (m_NextAct == 3) {
-
             if (m_MainAct == 11) {
                 m_A_WIN->AnimateForward();
             }
@@ -505,11 +418,11 @@ void ccOpening_Control::AllAnimate()
     }
 
     m_Rot_ICO[1] -= 0.03f * PC_DtScale();
-    if (m_Rot_ICO[1] > 3.1415927f) {
-        m_Rot_ICO[1] -= 6.2831855f;
+    if (m_Rot_ICO[1] > imoq::kPi) {
+        m_Rot_ICO[1] -= imoq::kTwoPi;
     }
-    if (m_Rot_ICO[1] < -3.1415927f) {
-        m_Rot_ICO[1] += 6.2831855f;
+    if (m_Rot_ICO[1] < -imoq::kPi) {
+        m_Rot_ICO[1] += imoq::kTwoPi;
     }
     for (n = 0; n < Max; n++) {
         m_coord[n]->GetWorldPos(m_ico_Dvec[n]);
@@ -528,8 +441,6 @@ void ccOpening_Control::AllTransparency()
     case 5:
         break;
     case 7:
-
-
 
         if (m_DatAct == 0) {
             m_Transparency -= m_Alpha * dt;
@@ -552,15 +463,11 @@ void ccOpening_Control::AllTransparency()
         m_A_ICO[0].localtp = m_Transparency_ico;
         m_A_ICO[2].localtp = m_Transparency_ico;
 
-
         m_A_APP[0].localtp = m_Transparency;
         m_A_APP[2].localtp = m_Transparency;
 
-
-
         break;
     case 9:
-
 
         if (m_OptAct == 0) {
             m_Transparency -= m_Alpha * dt;
@@ -628,15 +535,11 @@ void ccOpening_Control::AllTransparency()
         m_A_ICO[1].localtp = m_Transparency_ico;
         m_A_ICO[2].localtp = m_Transparency_ico;
 
-
         m_A_APP[0].localtp = m_Transparency;
         m_A_APP[1].localtp = m_Transparency;
         m_A_APP[2].localtp = m_Transparency;
         break;
     }
-
-
-
 
     switch (m_NowVol) {
     case 1:
@@ -748,21 +651,13 @@ void ccOpening_Control::AllDraw()
     case 4:
     case 5:
 
-
-
-
         m_A_BACK[3].Draw();
-
 
         break;
     case 6:
     case 7:
 
-
         m_A_BACK[3].Draw();
-
-
-
 
         if (m_MainAct == 7) {
             m_A_WIN->Draw();
@@ -773,7 +668,6 @@ void ccOpening_Control::AllDraw()
 
         m_A_BACK[3].Draw();
 
-
         if (m_MainAct == 9) {
             m_A_WIN->Draw();
         }
@@ -781,9 +675,7 @@ void ccOpening_Control::AllDraw()
     case 10:
     case 11:
 
-
         m_A_BACK[3].Draw();
-
 
         if (m_MainAct == 11) {
             m_A_WIN->Draw();
@@ -871,22 +763,11 @@ void ccOpening_Control::ChangeMainAct(int mode)
     m_FlashFlg = 1;
 }
 
-// FAKEMATCH
-static int DroppedOpening()
-{
-    int n;
-
-    n = volumeNum;
-    return n + ccSys->count;
-}
-
 void ccOpening_Control::SetVolCcs()
 {
-
-    ccStream* ccsc;
+    ccStream* ccsc = nullptr;
 
     switch (m_NowVol) {
-
     case 1:
         ccsc = ccStream::GetCCSAdrs("title1");
         break;
@@ -912,7 +793,6 @@ void ccOpening_Control::Init()
     sceVu0FVECTOR tepos;
     m_ParoFLG = 0;
 
-
     m_Pushflg = 0;
     m_Pushcnt = 0;
     m_Alpha = 0.05f;
@@ -937,22 +817,18 @@ void ccOpening_Control::Init()
 
     m_StartMode = 2;
 
-
     m_A_BOOT = 0;
     m_Max_CurNO = 3;
-
 
     m_A_APP = new ccAnm[5];
     m_A_ICO = new ccAnm[5];
     m_A_BACK = new ccAnm[4];
     m_A_WIN = new ccAnm;
 
-
     m_A_ICO_D = new ccAnm[5];
     m_A_APP_D = new ccAnm[5];
 
     m_Camera = new ccAnm;
-
 
     m_APP_DataLoad = new DataLoad_Control;
     m_APP_BootMem = new BootMem_Control;
@@ -960,18 +836,11 @@ void ccOpening_Control::Init()
 
     m_NutLock = 1;
 
-
-
-    saveSys->StartReq(1);
-#pragma stale_hascall(0, 0, 0, 1, 1, 1, 1, 1)
-
     m_Layer = new ccLayer(0x82, 0);
     SetFrameOf(m_Layer, 0.0f, 0.0f, 512.0f, 384.0f, 256.0f, 192.0f, 1.0f, 0.85714287f);
 
-
-
     m_Cur = new ccMask(10, 0);
-    m_Cur->layer = m_Layer;
+    m_Cur->SetDrawLayer(m_Layer);
 
     switch (m_NowVol) {
     case 1:
@@ -988,14 +857,8 @@ void ccOpening_Control::Init()
         break;
     }
 
-
-
-
-
     ZERO_VECTOR(m_Rot_ICO);
     ZERO_VECTOR(testPOS);
-
-    sceVu0FVECTOR amb = { 0.4f, 0.4f, 0.4f, 1.0f };
 
     ZERO_VECTOR(tepos);
     tepos[0] = -8500.0f;
@@ -1004,19 +867,12 @@ void ccOpening_Control::Init()
     m_O_light = new ccOmniLight;
     cc3d->AddLightGrp(m_O_light);
 
-
-
-
-
-
-
     ccSetColor(m_O_light->color, 0xFFFFFF, 1.0f);
     m_O_light->SetTransMatrix(tepos);
 }
 
 void ccOpening_Control::Delete()
 {
-
     if (m_A_APP) {
         delete[] m_A_APP;
         m_A_APP = 0;
@@ -1034,12 +890,10 @@ void ccOpening_Control::Delete()
         m_A_WIN = 0;
     }
 
-
     if (m_A_BOOT) {
         delete m_A_BOOT;
         m_A_BOOT = 0;
     }
-
 
     if (m_A_ICO_D) {
         delete[] m_A_ICO_D;
@@ -1050,16 +904,13 @@ void ccOpening_Control::Delete()
         m_A_APP_D = 0;
     }
 
-
     delete m_Cur;
     delete m_Layer;
-
 
     if (m_Camera) {
         delete m_Camera;
         m_Camera = 0;
     }
-
 
     delete m_APP_DataLoad;
     delete m_APP_NextDataLoad;
@@ -1067,9 +918,22 @@ void ccOpening_Control::Delete()
         delete m_APP_BootMem;
     }
 
-
     cc3d->DelLightGrp(m_O_light);
     delete m_O_light;
+}
+
+// The title menu gains a fourth entry from volume 2 on; clear is unused
+void ccOpening_Control::SetMaxCur(int clear)
+{
+    switch (m_NowVol) {
+    case 1:
+        break;
+    case 2:
+    case 3:
+    case 4:
+        m_Max_CurNO = 4;
+        break;
+    }
 }
 
 ccOpening_Control::ccOpening_Control()
@@ -1086,12 +950,11 @@ ccOpening_Control::~ccOpening_Control()
 void ccOpening_Control::PlayOpeningStream()
 {
     ccTscb* tsmStrm = ccStartThread(ccThExecuteStream, 0x21, 0x1000);
-    int MaxFlame;
+    int MaxFlame = 0;
     ccStream* ccs;
     int FlashFlg;
     int fn;
     switch (m_NowVol) {
-
     case 1:
         if (m_ParoFLG) {
             tsmStrm->param[0] = 1;
@@ -1140,12 +1003,16 @@ void ccOpening_Control::PlayOpeningStream()
         break;
     }
 
-
-
-
-
-
-
+#ifdef PC_PORT
+    // The stream is only there while it plays: skipped at once (a test boot's), it can start and
+    // end before this thread looks (as ccEventStream)
+    while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
+        ccBreathThread(1);
+    }
+    while (ccs && !(ccs->state & (8 | 0x20))) {
+        ccBreathThread(1);
+    }
+#else
     while ((ccs = ccGetStreamAdrs()) == 0) {
         ccBreathThread(1);
     }
@@ -1153,9 +1020,9 @@ void ccOpening_Control::PlayOpeningStream()
     while (!(ccs->state & 8)) {
         ccBreathThread(1);
     }
+#endif
 
     FlashFlg = 1;
-
 
     while (1) {
         if ((ccSys->pad[0].push & saveData->assignPADcancel) && FlashFlg == 1) {
@@ -1176,7 +1043,6 @@ void ccOpening_Control::PlayOpeningStream()
         ccBreathThread(1);
     }
 
-
     ccDeleteThread(tsmStrm);
 }
 
@@ -1185,7 +1051,6 @@ int ccOpening_Control::PlayBootMemCard()
     int checkSW = 0;
 
     switch (m_BootAct) {
-
     case 0:
         SetBootMemCard();
         m_BootAct++;
@@ -1207,7 +1072,6 @@ int ccOpening_Control::PlayBootMemCard()
 
         break;
 
-
     case 2:
         if ((checkSW = m_A_BACK[3].AnimateForward())) {
             m_BootAct++;
@@ -1223,13 +1087,10 @@ int ccOpening_Control::PlayBootMemCard()
         return 1;
     }
 
-
     if (m_ErrFlg == 0 || m_ErrFlg == 2) {
-
         m_A_BACK[0].AnimateForward();
         m_A_BACK[1].AnimateForward();
         m_A_BACK[2].AnimateForward();
-
 
         m_A_BACK[0].Draw();
         m_A_BACK[1].Draw();
@@ -1243,8 +1104,6 @@ int ccOpening_Control::PlayBootMemCard()
 
 void ccOpening_Control::PlayNeutral()
 {
-
-
     switch (m_NutAct) {
     case 0:
         MoveCurNut();
@@ -1309,8 +1168,6 @@ void ccOpening_Control::PlayDataLoad()
 {
     int sw;
 
-
-
     switch (m_DatAct) {
     case 0:
         if (m_Dat_SW) {
@@ -1325,7 +1182,6 @@ void ccOpening_Control::PlayDataLoad()
             }
         }
         break;
-
 
     case 1:
         SetDataLoad();
@@ -1361,7 +1217,6 @@ void ccOpening_Control::PlayDataLoad()
 
 void ccOpening_Control::PlayOption()
 {
-
     switch (m_OptAct) {
     case 0:
         if (m_OptSW) {
@@ -1369,7 +1224,7 @@ void ccOpening_Control::PlayOption()
         }
         break;
     case 1:
-        dtMenu->openReqNum = 1;
+        dtMenu->openReqNum = kDtMenuTitleOption;
         m_OptAct++;
         break;
     case 2:
@@ -1404,7 +1259,6 @@ void ccOpening_Control::PlayNextData()
 {
     int sw;
 
-
     switch (m_NextAct) {
     case 0:
         if (m_NextSW) {
@@ -1420,7 +1274,6 @@ void ccOpening_Control::PlayNextData()
             }
         }
         break;
-
 
     case 1:
         SetNextData(1);
@@ -1457,23 +1310,19 @@ void ccOpening_Control::PlayNextData()
 
 void ccOpening_Control::MoveCurNut()
 {
-
     int SW = 0;
 
-    if (CurRepeat(this, 0x1000)) {
+    if (CurRepeat(this, SCE_PADLup)) {
         m_Nut_CurNo--;
         SW = 1;
         m_DemoCount = 0;
     }
 
-    if (CurRepeat(this, 0x4000)) {
+    if (CurRepeat(this, SCE_PADLdown)) {
         m_Nut_CurNo++;
         SW = 1;
         m_DemoCount = 0;
     }
-
-
-
 
     if (m_Nut_CurNo < 0) {
         m_Nut_CurNo = 0;
@@ -1491,8 +1340,6 @@ void ccOpening_Control::MoveCurNut()
 
 void ccOpening_Control::SwitchCur(int cur)
 {
-
-
     switch (m_NowVol) {
     case 1:
 
@@ -1524,7 +1371,6 @@ void ccOpening_Control::SwitchCur(int cur)
             m_A_APP[3].SetAnm(m_ccsc, m_menu_Sel[3], 0);
             break;
         }
-
 
         break;
     case 2:
@@ -1578,7 +1424,6 @@ void ccOpening_Control::EndDataLoad()
 
 void ccOpening_Control::SetStream(ccStream* ccs)
 {
-
     m_ccsc = ccs;
 
     m_Camera->SetAnm(m_ccsc, "ANM_xdtcam00", 0);
@@ -1593,8 +1438,6 @@ void ccOpening_Control::SetBootMemCard()
     sceVu0FVECTOR Sca;
     int no;
     ccLayer::active = &sysLayer;
-
-
 
     ZERO_VECTOR(Pos);
     ZERO_VECTOR(Rot);
@@ -1650,16 +1493,11 @@ void ccOpening_Control::SetBootMemCard()
 
 void ccOpening_Control::SetNeutral()
 {
-    char* TestChar[5];
+    const char* TestChar[5];
     int n;
     int MaxNum;
-    int StartSel;
     sceVu0FVECTOR Dummy;
     MaxNum = 3;
-
-
-    StartSel = 1;
-
 
     ZERO_VECTOR(Dummy);
     m_menu[0] = "ANM_xdt_ne02";
@@ -1685,14 +1523,10 @@ void ccOpening_Control::SetNeutral()
     m_back[2] = "ANM_xdt_ne09";
     m_back[3] = "ANM_xdt_ou00";
 
-
-
     m_DemoCount = 0;
-
 
     switch (m_NowVol) {
     case 1:
-
 
         m_back[0] = "ANM_xdt_ne01";
         m_back[1] = "ANM_xdt_ne00";
@@ -1787,10 +1621,6 @@ void ccOpening_Control::SetNeutral()
     m_A_APP[0].localtp = m_Transparency;
     m_A_APP[2].localtp = m_Transparency;
 
-
-
-
-
     if (m_NutLock) {
         m_A_BACK[1].SetAnm(m_ccsc, m_back[1], 0);
         m_A_BACK[2].SetAnm(m_ccsc, m_back[2], 0);
@@ -1799,11 +1629,8 @@ void ccOpening_Control::SetNeutral()
             m_A_ICO[n].SetAnm(m_ccsc, m_ico[n], 0);
         }
 
-
-
         m_NutLock = 0;
     }
-
 
     m_A_BACK[0].SetAnm(m_ccsc, m_back[0], 0);
     m_A_BACK[3].SetAnm(m_ccsc, m_back[3], 0);
@@ -1822,12 +1649,6 @@ void ccOpening_Control::SetNeutral()
         m_A_APP[MaxNum - 1].SetAnm(m_ccsc, m_menu[MaxNum - 1], 0);
     }
 
-
-
-
-
-
-
     for (n = 0; n < MaxNum; n++) {
         m_A_ICO_D[n].SetAnm(m_ccsc, m_ico_D[n], 0);
         m_A_ICO_D[n].AnimateForward();
@@ -1835,9 +1656,6 @@ void ccOpening_Control::SetNeutral()
         m_coord[n]->GetWorldPos(m_ico_Dvec[n]);
         m_A_ICO[n].SetTransMatrix(m_ico_Dvec[n]);
     }
-
-
-
 
     switch (m_NowVol) {
     case 1:
@@ -1854,7 +1672,7 @@ void ccOpening_Control::SetNeutral()
             break;
         case 3:
         case 4:
-            m_A_APP[4]._AnimateFrame(0x1E00);
+            m_A_APP[3]._AnimateFrame(0x1E00);
             break;
         }
         break;
@@ -1885,12 +1703,9 @@ void ccOpening_Control::SetNeutral()
 
 void ccOpening_Control::SetNewGame()
 {
-
-
     m_MainAct = 5;
 
     switch (m_NowVol) {
-
     case 1:
     case 2:
     case 3:
@@ -1902,20 +1717,16 @@ void ccOpening_Control::SetNewGame()
 
 void ccOpening_Control::SetDataLoad()
 {
-    char* TestChar[5];
-    char* TestChar2[5];
+    const char* TestChar[5];
+    const char* TestChar2[5];
     int MaxNum;
     int n;
     MaxNum = 4;
 
-
-
     m_Trans_Wait = 0;
-
 
     switch (m_DatAct) {
     case 0:
-
 
         m_MainAct = 7;
 
@@ -1923,11 +1734,9 @@ void ccOpening_Control::SetDataLoad()
         m_ico_D[1] = "ANM_xdt_do00";
         m_ico_D[2] = "ANM_xdt_do01";
 
-
         m_menu_D[0] = "ANM_xdt_do09";
         m_menu_D[1] = "ANM_xdt_do04";
         m_menu_D[2] = "ANM_xdt_do05";
-
 
         m_window[0] = "ANM_xdt_op01";
 
@@ -1938,21 +1747,17 @@ void ccOpening_Control::SetDataLoad()
         m_ico_D[1] = "ANM_xdt_dc00";
         m_ico_D[2] = "ANM_xdt_dc01";
 
-
         m_menu_D[0] = "ANM_xdt_dc09";
         m_menu_D[1] = "ANM_xdt_dc04";
         m_menu_D[2] = "ANM_xdt_dc05";
-
 
         m_window[0] = "ANM_xdt_cl01";
         break;
     }
 
-
     m_menu[0] = "ANM_xdt_de05";
     m_menu[1] = "ANM_xdt_de01";
     m_menu[2] = "ANM_xdt_de12";
-
 
     TestChar[0] = "OBJ_dam_ico_00_";
     TestChar[1] = "OBJ_dam_ico_10_";
@@ -1964,7 +1769,6 @@ void ccOpening_Control::SetDataLoad()
 
     switch (m_NowVol) {
     case 1:
-
 
         switch (m_DatAct) {
         case 0:
@@ -1999,7 +1803,6 @@ void ccOpening_Control::SetDataLoad()
         TestChar2[3] = "OBJ_dam_men_30_";
         TestChar2[4] = "OBJ_dam_men_40_";
 
-
         if (m_ParoFLG) {
             MaxNum = 4;
         }
@@ -2008,7 +1811,6 @@ void ccOpening_Control::SetDataLoad()
         }
         break;
     case 2:
-
 
         switch (m_DatAct) {
         case 0:
@@ -2041,7 +1843,6 @@ void ccOpening_Control::SetDataLoad()
 
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
-
 
         if (m_ParoFLG) {
             MaxNum = 5;
@@ -2081,7 +1882,6 @@ void ccOpening_Control::SetDataLoad()
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
 
-
         if (m_ParoFLG) {
             MaxNum = 5;
         }
@@ -2111,7 +1911,6 @@ void ccOpening_Control::SetDataLoad()
             break;
         }
 
-
         m_menu[3] = "ANM_xdt_de14";
         m_menu[4] = "ANM_xdt_de06";
 
@@ -2121,7 +1920,6 @@ void ccOpening_Control::SetDataLoad()
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
 
-
         if (m_ParoFLG) {
             MaxNum = 5;
         }
@@ -2130,16 +1928,12 @@ void ccOpening_Control::SetDataLoad()
 
     m_A_WIN->SetAnm(m_ccsc, m_window[0], 0);
 
-
     for (n = 0; n < MaxNum; n++) {
         m_A_APP[n].SetAnm(m_ccsc, m_menu[n], 0);
     }
 
-
     m_A_BACK[0].SetAnm(m_ccsc, m_back[0], 0);
     m_A_BACK[3].SetAnm(m_ccsc, m_back[3], 0);
-
-
 
     for (n = 0; n < MaxNum; n++) {
         m_A_ICO_D[n].SetAnm(m_ccsc, m_ico_D[n], 0);
@@ -2148,7 +1942,6 @@ void ccOpening_Control::SetDataLoad()
         m_coord[n]->GetWorldPos(m_ico_Dvec[n]);
         m_A_ICO[n].SetTransMatrix(m_ico_Dvec[n]);
     }
-
 
     for (n = 0; n < MaxNum; n++) {
         m_A_APP_D[n].SetAnm(m_ccsc, m_menu_D[n], 0);
@@ -2161,13 +1954,11 @@ void ccOpening_Control::SetDataLoad()
 
 void ccOpening_Control::SetOption(int mode)
 {
-    char* TestChar[5];
-    char* TestChar2[5];
+    const char* TestChar[5];
+    const char* TestChar2[5];
     int MaxNum;
     int n;
     MaxNum = 4;
-
-
 
     m_Trans_Wait = 0;
     m_OptSW = 0;
@@ -2175,18 +1966,15 @@ void ccOpening_Control::SetOption(int mode)
     switch (mode) {
     case 0:
 
-
         m_MainAct = 9;
 
         m_ico_D[0] = "ANM_xdt_do08";
         m_ico_D[1] = "ANM_xdt_do00";
         m_ico_D[2] = "ANM_xdt_do01";
 
-
         m_menu_D[0] = "ANM_xdt_do09";
         m_menu_D[1] = "ANM_xdt_do04";
         m_menu_D[2] = "ANM_xdt_do05";
-
 
         m_window[0] = "ANM_xdt_op02";
 
@@ -2197,16 +1985,13 @@ void ccOpening_Control::SetOption(int mode)
         m_ico_D[1] = "ANM_xdt_dc00";
         m_ico_D[2] = "ANM_xdt_dc01";
 
-
         m_menu_D[0] = "ANM_xdt_dc09";
         m_menu_D[1] = "ANM_xdt_dc04";
         m_menu_D[2] = "ANM_xdt_dc05";
 
-
         m_window[0] = "ANM_xdt_cl02";
         break;
     }
-
 
     m_menu[0] = "ANM_xdt_de05";
     m_menu[1] = "ANM_xdt_de11";
@@ -2223,7 +2008,6 @@ void ccOpening_Control::SetOption(int mode)
     switch (m_NowVol) {
     case 1:
 
-
         switch (mode) {
         case 0:
             m_ico_D[3] = "ANM_xdt_do02";
@@ -2257,7 +2041,6 @@ void ccOpening_Control::SetOption(int mode)
         TestChar2[3] = "OBJ_dam_men_30_";
         TestChar2[4] = "OBJ_dam_men_40_";
 
-
         if (m_ParoFLG) {
             MaxNum = 4;
         }
@@ -2266,7 +2049,6 @@ void ccOpening_Control::SetOption(int mode)
         }
         break;
     case 2:
-
 
         switch (mode) {
         case 0:
@@ -2299,7 +2081,6 @@ void ccOpening_Control::SetOption(int mode)
 
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
-
 
         if (m_ParoFLG) {
             MaxNum = 5;
@@ -2339,7 +2120,6 @@ void ccOpening_Control::SetOption(int mode)
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
 
-
         if (m_ParoFLG) {
             MaxNum = 5;
         }
@@ -2369,7 +2149,6 @@ void ccOpening_Control::SetOption(int mode)
             break;
         }
 
-
         m_menu[3] = "ANM_xdt_de14";
         m_menu[4] = "ANM_xdt_de06";
 
@@ -2379,7 +2158,6 @@ void ccOpening_Control::SetOption(int mode)
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
 
-
         if (m_ParoFLG) {
             MaxNum = 5;
         }
@@ -2388,15 +2166,12 @@ void ccOpening_Control::SetOption(int mode)
 
     m_A_WIN->SetAnm(m_ccsc, m_window[0], 0);
 
-
     for (n = 0; n < MaxNum; n++) {
         m_A_APP[n].SetAnm(m_ccsc, m_menu[n], 0);
     }
 
-
     m_A_BACK[0].SetAnm(m_ccsc, m_back[0], 0);
     m_A_BACK[3].SetAnm(m_ccsc, m_back[3], 0);
-
 
     for (n = 0; n < MaxNum; n++) {
         m_A_ICO_D[n].SetAnm(m_ccsc, m_ico_D[n], 0);
@@ -2405,7 +2180,6 @@ void ccOpening_Control::SetOption(int mode)
         m_coord[n]->GetWorldPos(m_ico_Dvec[n]);
         m_A_ICO[n].SetTransMatrix(m_ico_Dvec[n]);
     }
-
 
     for (n = 0; n < MaxNum; n++) {
         m_A_APP_D[n].SetAnm(m_ccsc, m_menu_D[n], 0);
@@ -2418,13 +2192,11 @@ void ccOpening_Control::SetOption(int mode)
 
 void ccOpening_Control::SetNextData(int mode)
 {
-    char* TestChar[5];
-    char* TestChar2[5];
+    const char* TestChar[5];
+    const char* TestChar2[5];
     int MaxNum;
     int n;
     MaxNum = 4;
-
-
 
     m_Trans_Wait = 0;
     m_OptSW = 0;
@@ -2432,18 +2204,15 @@ void ccOpening_Control::SetNextData(int mode)
     switch (mode) {
     case 0:
 
-
         m_MainAct = 11;
 
         m_ico_D[0] = "ANM_xdt_do08";
         m_ico_D[1] = "ANM_xdt_do00";
         m_ico_D[2] = "ANM_xdt_do01";
 
-
         m_menu_D[0] = "ANM_xdt_do09";
         m_menu_D[1] = "ANM_xdt_do04";
         m_menu_D[2] = "ANM_xdt_do05";
-
 
         m_window[0] = "ANM_xdt_op01";
 
@@ -2454,16 +2223,13 @@ void ccOpening_Control::SetNextData(int mode)
         m_ico_D[1] = "ANM_xdt_dc00";
         m_ico_D[2] = "ANM_xdt_dc01";
 
-
         m_menu_D[0] = "ANM_xdt_dc09";
         m_menu_D[1] = "ANM_xdt_dc04";
         m_menu_D[2] = "ANM_xdt_dc05";
 
-
         m_window[0] = "ANM_xdt_cl01";
         break;
     }
-
 
     m_menu[0] = "ANM_xdt_de05";
     m_menu[1] = "ANM_xdt_de11";
@@ -2480,7 +2246,6 @@ void ccOpening_Control::SetNextData(int mode)
     switch (m_NowVol) {
     case 1:
 
-
         switch (mode) {
         case 0:
             m_ico_D[3] = "ANM_xdt_do02";
@@ -2514,7 +2279,6 @@ void ccOpening_Control::SetNextData(int mode)
         TestChar2[3] = "OBJ_dam_men_30_";
         TestChar2[4] = "OBJ_dam_men_40_";
 
-
         if (m_ParoFLG) {
             MaxNum = 4;
         }
@@ -2523,7 +2287,6 @@ void ccOpening_Control::SetNextData(int mode)
         }
         break;
     case 2:
-
 
         switch (mode) {
         case 0:
@@ -2556,7 +2319,6 @@ void ccOpening_Control::SetNextData(int mode)
 
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
-
 
         if (m_ParoFLG) {
             MaxNum = 5;
@@ -2596,7 +2358,6 @@ void ccOpening_Control::SetNextData(int mode)
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
 
-
         if (m_ParoFLG) {
             MaxNum = 5;
         }
@@ -2626,7 +2387,6 @@ void ccOpening_Control::SetNextData(int mode)
             break;
         }
 
-
         m_menu[3] = "ANM_xdt_de04";
         m_menu[4] = "ANM_xdt_de06";
 
@@ -2636,7 +2396,6 @@ void ccOpening_Control::SetNextData(int mode)
         TestChar2[3] = "OBJ_dam_men_40_";
         TestChar2[4] = "OBJ_dam_men_30_";
 
-
         if (m_ParoFLG) {
             MaxNum = 5;
         }
@@ -2645,15 +2404,12 @@ void ccOpening_Control::SetNextData(int mode)
 
     m_A_WIN->SetAnm(m_ccsc, m_window[0], 0);
 
-
     for (n = 0; n < MaxNum; n++) {
         m_A_APP[n].SetAnm(m_ccsc, m_menu[n], 0);
     }
 
-
     m_A_BACK[0].SetAnm(m_ccsc, m_back[0], 0);
     m_A_BACK[3].SetAnm(m_ccsc, m_back[3], 0);
-
 
     for (n = 0; n < MaxNum; n++) {
         m_A_ICO_D[n].SetAnm(m_ccsc, m_ico_D[n], 0);
@@ -2662,7 +2418,6 @@ void ccOpening_Control::SetNextData(int mode)
         m_coord[n]->GetWorldPos(m_ico_Dvec[n]);
         m_A_ICO[n].SetTransMatrix(m_ico_Dvec[n]);
     }
-
 
     for (n = 0; n < MaxNum; n++) {
         m_A_APP_D[n].SetAnm(m_ccsc, m_menu_D[n], 0);
@@ -2675,12 +2430,9 @@ void ccOpening_Control::SetNextData(int mode)
 
 void ccOpening_Control::SetParodyGame()
 {
-
-
     m_MainAct = 13;
 
     switch (m_NowVol) {
-
     case 1:
         m_A_APP[3].SetAnm(m_ccsc, "ANM_xdt_de03", 0);
         break;

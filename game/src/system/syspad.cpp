@@ -2,10 +2,14 @@
 #include "math.h"
 #include "system/system.h"
 #include "system/thread.h"
+#include "source/testhook.h"
+#include <iterator>
 
 unsigned char ccPad::actuaterSw = 1;
-// Unused; retail's link dropped it
-static unsigned char padDeviceSame;
+
+// Buttons ORed into each port's pad state every frame (same bit layout as ccPad::direct).
+// External tools (for example PCSX2's PINE interface) write here to drive the game.
+volatile unsigned int ccPadInject[2];
 static u_long128 dmaBuff0[16] __attribute__((aligned(64)));
 static u_long128 dmaBuff1[16] __attribute__((aligned(64)));
 
@@ -13,8 +17,6 @@ static u_long128 dmaBuff1[16] __attribute__((aligned(64)));
 static const float dircTbl[16] = {
     4.0f, 3.1415927f, -1.5707964f, -2.3561945f, 0.0f, 4.0f, -0.7853982f, 4.0f, 1.5707964f, 2.3561945f, 4.0f, 4.0f, 0.7853982f, 4.0f, 4.0f, 4.0f,
 };
-// Unused; retail's link dropped it
-static int __x;
 
 static unsigned char padDeviceFlag;
 
@@ -23,10 +25,6 @@ static int SetAnalogStick(float* dirc, unsigned char* pow, int x, int y)
     int xx;
     int yy;
     float f;
-
-
-
-
 
     if (x - 128 > 48) {
         xx = x - 176;
@@ -54,7 +52,6 @@ static int SetAnalogStick(float* dirc, unsigned char* pow, int x, int y)
     }
     if (xx) {
         if (y - 128) {
-
             f = atan2f(-(x - 128), y - 128);
             if (f < -3.1415927f) {
                 f = 6.2831855f + f;
@@ -106,11 +103,11 @@ void ccPad::Init(unsigned char _port, unsigned char _slot)
     actFlag = 0;
     actErr = 0;
     actCtrlNum = 0;
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < std::ssize(actData); i++) {
         actData[i] = 0xFF;
     }
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(actCtrl); i++) {
         actCtrl[i].time = 0;
         actCtrl[i].act0 = 0;
         actCtrl[i].act1 = 0;
@@ -123,16 +120,11 @@ void ccPad::Ctrl()
     int nowid;
     int stat;
 
-
-
     nowid = id;
-
 
     switch (connect) {
     case 2:
         press = 0;
-
-
 
         if (nowid == 4) {
             goto mode;
@@ -146,11 +138,8 @@ void ccPad::Ctrl()
         break;
     mode:
 
-
-
-
-
         connect = 0x10;
+        [[fallthrough]];
     case 0x10:
 
         if (scePadInfoMode(port, slot, 4, -1) == 0) {
@@ -158,8 +147,8 @@ void ccPad::Ctrl()
         }
         connect = 0x11;
         retry = 0;
+        [[fallthrough]];
     case 0x11:
-
 
         if (scePadSetMainMode(port, slot, 1, 3) == 1) {
             connect = 0x12;
@@ -171,23 +160,18 @@ void ccPad::Ctrl()
         break;
     case 0x12:
 
-
         stat = scePadGetReqState(port, slot);
         if (stat == 0) {
             connect = 2;
         }
         else if (stat == 1) {
-
             connect = 0x11;
         }
         break;
     pressMode:
 
-
-
-
-
         connect = 0x20;
+        [[fallthrough]];
     case 0x20:
 
         if (scePadInfoPressMode(port, slot) != 1) {
@@ -195,8 +179,8 @@ void ccPad::Ctrl()
         }
         connect = 0x21;
         retry = 0;
+        [[fallthrough]];
     case 0x21:
-
 
         press = 1;
 
@@ -210,28 +194,21 @@ void ccPad::Ctrl()
         break;
     case 0x22:
 
-
         stat = scePadGetReqState(port, slot);
         if (stat == 0) {
             goto actuator;
         }
         if (stat == 1) {
-
             connect = 0x21;
         }
         break;
     actuator:
 
-
-
-
-
-
         actFlag = 0;
         retry = 0;
         connect = 0x30;
+        [[fallthrough]];
     case 0x30:
-
 
         if (status != 6) {
             if (++retry > 20) {
@@ -262,19 +239,10 @@ void ccPad::Ctrl()
             }
         }
 
-
-
-
-
-
-
-
-
-
         connect = 0x31;
         retry = 0;
+        [[fallthrough]];
     case 0x31:
-
 
         actData[0] = 0;
         actData[1] = 1;
@@ -288,10 +256,8 @@ void ccPad::Ctrl()
         break;
     case 0x32:
 
-
         stat = scePadGetReqState(port, slot);
         if (stat == 0) {
-
             actFlag = 1;
 
             actCtrlNum = 0;
@@ -299,25 +265,19 @@ void ccPad::Ctrl()
             goto ready;
         }
         if (stat == 1) {
-
             connect = 0x31;
         }
         break;
     ready:
 
-
-
-
-
         connect = 0x40;
+        [[fallthrough]];
     case 0x40:
-
 
         switch (actFlag) {
         case 1:
             if (actCtrlNum == 0) {
                 if (actCtrl[0].issue) {
-
                     actCtrl[0].issue = 0;
                     actData[0] = 0;
                     actData[1] = 0;
@@ -325,8 +285,6 @@ void ccPad::Ctrl()
                 }
             }
             else if (actCtrl[actCtrlNum].time >= 6 && actCtrl[actCtrlNum].issue) {
-
-
                 actCtrl[actCtrlNum].issue = 0;
                 actData[0] = actCtrl[actCtrlNum].act0;
                 actData[1] = actCtrl[actCtrlNum].act1;
@@ -336,13 +294,11 @@ void ccPad::Ctrl()
             break;
         case 2:
 
-
             if (scePadSetActDirect(port, slot, actData) == 1) {
                 actFlag = 4;
             }
             break;
         case 3:
-
 
             if (scePadSetActDirect(port, slot, actData) == 1) {
                 actFlag = 4;
@@ -354,7 +310,6 @@ void ccPad::Ctrl()
             }
             break;
         case 4:
-
 
             stat = scePadGetReqState(port, slot);
             if (stat == 0) {
@@ -378,36 +333,10 @@ void ccPad::SetActuater(int act0, int act1, int time)
     int j;
 
     if (actuaterSw) {
-
-
-
-
-
         time = (time * 3 + 25) / 50;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if (connect == 0x40 && actFlag) {
-
-
             num = actCtrlNum;
-
-
-
 
             for (i = num; i > 0; i--) {
                 if (actCtrl[i].time <= time) {
@@ -422,10 +351,8 @@ void ccPad::SetActuater(int act0, int act1, int time)
             }
 
             if (num < 3) {
-
                 actCtrl[num].issue = 1;
                 num++;
-
 
                 actCtrl[num].time = time;
                 actCtrl[num].act0 = act0;
@@ -443,12 +370,13 @@ void ccPad::Read()
     int pf;
     int nowid;
     if (connect != 0) {
-
         if (connect != 0x50) {
-
             p0 = 0;
+            dircR = 0.0f;
+            dircL = 0.0f;
+            powR = 0;
+            powL = 0;
             pf = 0;
-
 
             status = scePadGetState(port, slot);
             switch (status) {
@@ -460,60 +388,38 @@ void ccPad::Read()
             case 6:
             case 2:
 
-
                 if (scePadRead(port, slot, data) == 0) {
                     break;
                 }
 
-
-
-
                 nowid = data[1] >> 4;
 
                 if (connect == 1 || (nowid != id && nowid == 7)) {
-
-
-
-
                     connect = 2;
                     id = nowid;
                     break;
                 }
                 if (connect == 0x40 && press == 1 && data[1] == 0x73) {
-
-
-
-
                     connect = 2;
                     id = nowid;
                     break;
                 }
-
-
-
 
                 if (connect != 0x40) {
                     break;
                 }
                 p0 = ((data[2] << 8) | data[3]) ^ 0xFFFF;
 
-
                 if (data[1] == 0x79) {
                     int i;
                     pf = 1;
-                    for (i = 0; i < 12; i++) {
+                    for (i = 0; i < std::ssize(pow); i++) {
                         pow[i] = data[8 + i];
                     }
                 }
 
-
                 if (nowid == 5 || nowid == 7) {
-
-
-
                     if (SetAnalogStick(&dircL, &powL, data[6], data[7])) {
-
-
                         if (dircTbl[(p0 >> 12) & 0xF] == 4.0f) {
                             dircL = 0.0f;
                             powL = 0;
@@ -523,7 +429,6 @@ void ccPad::Read()
                             powL = 0xFF;
                         }
                     }
-
 
                     else if (!(p0 & 0xF000)) {
                         if (dircL > 2.7488937f) {
@@ -555,13 +460,9 @@ void ccPad::Read()
                         }
                     }
 
-
-
                     SetAnalogStick(&dircR, &powR, data[4], data[5]);
                 }
                 else {
-
-
                     if (dircTbl[(p0 >> 12) & 0xF] == 4.0f) {
                         dircL = 0.0f;
                         powL = 0;
@@ -571,32 +472,29 @@ void ccPad::Read()
                         powL = 0xFF;
                     }
 
-
-
-
-
                     dircR = 0.0f;
                     powR = 0;
                 }
                 break;
             }
 
-
-
-
             if (pf == 0) {
                 int i;
-                for (i = 0; i < 12; i++) {
+                for (i = 0; i < std::ssize(pow); i++) {
                     pow[i] = 0;
                 }
             }
 
-
+            if (port < std::ssize(ccPadInject)) {
+                p0 |= ccPadInject[port];
+            }
+            if (port == 0) {
+                p0 |= ccTestTakePadTap();
+            }
             push = ~direct & p0;
             unpush = direct & ~p0;
             PC_PadAccumEdge(port, push);
             if (p0 && p0 == direct) {
-
                 if (!PC_IsFixedTick()) {
                     repeat = 0;
                 }
@@ -651,16 +549,11 @@ void ccPadThread(ccTscb* tscb)
     pad0 = &ccSys->pad[0];
     pad1 = &ccSys->pad[1];
 
-
     while (scePadInit(0) != 1) {
         tscb->Breath(1);
     }
 
-
-
     scePadSetWarningLevel(0);
-
-
 
     while (PortOpen(pad0) != 1) {
         tscb->Breath(1);
@@ -671,14 +564,11 @@ void ccPadThread(ccTscb* tscb)
 
     padDeviceFlag = 1;
 
-
-
     while (padDeviceFlag != 2) {
         pad0->Ctrl();
         pad1->Ctrl();
         tscb->Breath(1);
     }
-
 
     while (PortClose(pad0) != 1) {
         tscb->Breath(1);
@@ -686,8 +576,6 @@ void ccPadThread(ccTscb* tscb)
     while (PortClose(pad1) != 1) {
         tscb->Breath(1);
     }
-
-
 
     while (scePadEnd() != 1) {
         tscb->Breath(1);

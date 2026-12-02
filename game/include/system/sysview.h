@@ -40,9 +40,6 @@ public:
     void SetMatrix_PosRotXYZ(float* pos, float* rot);
     void SetMatrix_PosTarget(float* pos, float* target);
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_ccCam[sizeof(ccCam) == 0x50 ? 1 : -1];
-#endif
 
 extern ccCam defaultCamera;
 
@@ -101,9 +98,6 @@ public:
 
     static ccView* root;
 }; /* size 0x280 */
-#ifndef PC_PORT
-typedef char check_size_ccView[sizeof(ccView) == 0x280 ? 1 : -1];
-#endif
 
 inline ccView::~ccView()
 {

@@ -18,9 +18,6 @@ public:
     /* 0x14 */ float framespan;
     /* 0x18 */ int frameno;
 }; /* size 0x1C */
-#ifndef PC_PORT
-typedef char check_size_tagNSPLINEDATA[sizeof(tagNSPLINEDATA) == 0x1C ? 1 : -1];
-#endif
 
 class NSPLINE {
 public:
@@ -94,9 +91,6 @@ public:
 
     void PreCalc();
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_NSPLINE[sizeof(NSPLINE) == 0x18 ? 1 : -1];
-#endif
 
 class FIREFLY {
 public:
@@ -130,14 +124,11 @@ public:
     FIREFLY();
     ~FIREFLY();
     void SetBasePosition(float* p);
-    void Init(ccStream* c, char* name, char* name2, int l);
+    void Init(ccStream* c, const char* name, const char* name2, int l);
     void Init(ccStream* c, int l);
     void Move();
     void Draw();
 }; /* size 0x1E0 */
-#ifndef PC_PORT
-typedef char check_size_FIREFLY[sizeof(FIREFLY) == 0x1E0 ? 1 : -1];
-#endif
 
 // Square hill height patch: random-key splines by row, then column
 class FRACTAL2 {
@@ -157,9 +148,6 @@ public:
     void InitNaturalSpline(tagNSPLINEDATA* data);
     void Generate();
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_FRACTAL2[sizeof(FRACTAL2) == 0x20 ? 1 : -1];
-#endif
 
 class FIREFLY2 {
 public:
@@ -187,15 +175,12 @@ public:
     ~FIREFLY2();
     void SetBasePosition(float* b);
     void SetBasePosition2(float* b);
-    void Init(ccStream* c, char* name);
-    void Init(ccStream* c, char* name, float* p, float* d);
-    void Init(ccStream* c, char* name, float* p, float* d, int l);
+    void Init(ccStream* c, const char* name);
+    void Init(ccStream* c, const char* name, float* p, float* d);
+    void Init(ccStream* c, const char* name, float* p, float* d, int l);
     void SetDirc(float* v);
     void Move();
     void Draw();
 }; /* size 0x120 */
-#ifndef PC_PORT
-typedef char check_size_FIREFLY2[sizeof(FIREFLY2) == 0x120 ? 1 : -1];
-#endif
 
 #endif

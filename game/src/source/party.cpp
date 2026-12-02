@@ -2,6 +2,7 @@
 #include "source/player.h"
 #include "source/spc.h"
 #include "source/spcchar.h"
+#include <iterator>
 
 ccParty ccPartyManager;
 int partyStrategy;
@@ -9,8 +10,6 @@ int partyStrategy;
 void ccParty::InitParty()
 {
     int i;
-
-
 
     num = 1;
     memberChar[0] = plw.pw;
@@ -26,12 +25,9 @@ int ccParty::AddMember(int spcID)
 {
     int i;
 
-
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(memberID); i++) {
         if (memberID[i] == -1) {
-
             memberChar[i] = inviteSpc(spcID);
-
 
             if (memberChar[i] == 0) {
                 return -1;
@@ -49,20 +45,11 @@ int ccParty::AddMember(int spcID)
 
 void ccParty::DelMember(int listNum)
 {
-
-
-
     if (listNum > 0) {
-
-
         if (memberID[listNum] != -1) {
-
             memberChar[listNum] = 0;
 
-
             disbandSpc(memberID[listNum]);
-
-
 
             memberID[listNum] = -1;
             num--;
@@ -74,7 +61,7 @@ int ccParty::CheckMemberID(int spcID)
 {
     int i;
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(memberID); i++) {
         if (memberID[i] == (unsigned short)spcID) {
             return i;
         }
@@ -100,9 +87,9 @@ int getPartyMenberNum()
 
 inline int ccParty::CheckAnnihilation()
 {
+    int n;
     int i;
     int dead;
-    int n;
 
     n = num;
     i = 0;
@@ -125,6 +112,36 @@ inline int ccParty::CheckAnnihilation()
 unsigned char checkPartyAnnihilation()
 {
     return ccPartyManager.CheckAnnihilation();
+}
+
+// The party size less the members CheckAnnihilation counts as dead.
+inline int ccParty::GetAliveNum()
+{
+    int n;
+    int i;
+    int dead;
+
+    n = num;
+    i = 0;
+    dead = 0;
+    for (; i < 3; i++) {
+        ccChar* c = memberChar[i];
+
+        if (c) {
+            int d = c->condition.dead;
+
+            if (d != 0 && d != 5) {
+                dead++;
+            }
+        }
+    }
+
+    return n - dead;
+}
+
+int getPartyAliveNum()
+{
+    return ccPartyManager.GetAliveNum();
 }
 
 int checkPartyMenberNum(int n)

@@ -1,7 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 959 after 63
-#pragma name_counter 1066 after 157
 #include "source/dfcomplete.h"
 #include "source/menu.h"
 #include "source/mother.h"
@@ -23,19 +19,9 @@ void ccThDfComp(ccTscb* tscb)
 {
     int flg = 1;
 
-
-
-
-
-
-
-
     tscb->name = "DF_COMP";
 
     ccDfComp* dfcomp = new ccDfComp;
-
-
-
 
     SetDeleteFunc(tscb, ccThDfCompDelete, dfcomp);
 
@@ -43,8 +29,6 @@ void ccThDfComp(ccTscb* tscb)
         tscb->Breath(1);
         flg = dfcomp->Main();
     }
-
-
 
     ccDeleteThread(tscb);
 }
@@ -59,7 +43,6 @@ int ccDfComp::Main()
     int i;
     cou1 = m_n2;
     EndCou = cou1 - 15;
-
 
     if ((cou0 = m_n0) > 5) {
         if (m_n0 > EndCou) {
@@ -85,20 +68,6 @@ int ccDfComp::Main()
         m_dfInfo->SetColor(6);
         m_dfInfo->SetAlpha(m_n1);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if (m_n0 < 15) {
             m_scale += 0.06f * PC_DtScale();
             m_Y += 0.5f * PC_DtScale();
@@ -119,7 +88,6 @@ int ccDfComp::Main()
         m_dfInfo->MakePacket(0, 1);
     }
 
-
     else if (cou0 == 0) {
         m_n0 = cou1;
         m_scale = 2.0f;
@@ -136,7 +104,6 @@ int ccDfComp::Main()
 
 void ccDfComp::Clear()
 {
-
     m_n0 = 0;
     m_n1 = 0;
     m_n2 = 0;
@@ -172,7 +139,6 @@ void ccDfComp::Init()
         m_Sy = 0;
         m_Sx = 5;
 
-
         if (worldman->GetFieldType() == 4 && game->dungeon == 0) {
             m_Sy = 0x21;
             m_Sx = 0;
@@ -183,6 +149,5 @@ void ccDfComp::Init()
 
 void ccDfComp::Delete()
 {
-
     delete m_dfInfo;
 }

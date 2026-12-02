@@ -31,7 +31,11 @@ namespace assets {
 namespace {
 
 constexpr size_t SECTOR = 2048;
-const char* const FILES[][2] = { { "STR1.BIN", "STR1E.BIN" }, { "STRCMN.BIN", "STRCMNE.BIN" } };
+// The cutscene banks by number (a stream table's header row's type: ccCd->fpStreamP), as the
+// four-volume game has them. 6 and 7, the Japanese Vol. 1/2 banks, are built from 1 and 2 at the
+// first launch (port/assets/jp_banks.cpp): not unpacked or edited themselves.
+const char* const BANKS[] = { "STRCMNE.BIN", "STR1E.BIN", "STR2E.BIN", "STR3E.BIN", "STR4E.BIN", "STRSUBE.BIN" };
+const char* const FILES[][2] = { { "", "STRCMNE.BIN" }, { "", "STR1E.BIN" }, { "", "STR2E.BIN" }, { "", "STR3E.BIN" }, { "", "STR4E.BIN" }, { "", "STRSUBE.BIN" } };
 
 bool read_disc_file(const std::string& path, std::vector<uint8_t>* out)
 {
@@ -130,65 +134,41 @@ uint32_t le32(const std::vector<uint8_t>& b, size_t at)
     return static_cast<uint32_t>(b[at] | b[at + 1] << 8 | b[at + 2] << 16 | static_cast<uint32_t>(b[at + 3]) << 24);
 }
 
-// read_tables: {unit: [{name, entries}]} in address order, and the languages pointing to each table.
-void read_tables(const Elf& elf, Json* tables_out, Json* languages_out)
+// read_tables: {unit: [{name, entries}]}: the game's STREAMDATA tables as it holds them (its
+// registries: tools/gen_text_registry.py), rows [name, ofs, size, type, flag, gzip].
+void read_tables(Json* tables_out)
 {
-    static const char* const units[][3] = { { "strtbl", "strTitle1_1Tbl", "streamTbl" }, { "strtblp", "str6100TblE", "streamTblE" } };
     Json tables = Json::object();
-    for (const auto& u : units) {
-        uint32_t start = elf.symbol(u[1]).value, end = elf.symbol(u[2]).value;
-        Json list = Json::array();
-        for (const ElfSymbol& s : elf.objects()) {
-            if (s.value < start || s.value >= end) {
-                continue;
-            }
-            std::vector<uint8_t> raw = elf.read(s.value, s.size);
-            Json entries = Json::array();
-            for (size_t i = 0; i + 20 <= raw.size(); i += 20) {
-                uint32_t name = le32(raw, i);
-                Json row = Json::array();
-                row.push(name ? Json(latin1_to_utf8(elf.string(name))) : Json());
-                row.push(static_cast<long long>(static_cast<int32_t>(le32(raw, i + 4))));
-                row.push(static_cast<long long>(static_cast<int32_t>(le32(raw, i + 8))));
-                row.push(static_cast<long long>(static_cast<int16_t>(raw[i + 12] | raw[i + 13] << 8)));
-                row.push(static_cast<long long>(static_cast<int16_t>(raw[i + 14] | raw[i + 15] << 8)));
-                row.push(static_cast<long long>(le32(raw, i + 16)));
-                entries.push(row);
-            }
-            Json t = Json::object();
-            t.set("name", s.name);
-            t.set("entries", entries);
-            list.push(t);
+    for (const RegisteredTable& r : registered_tables_of_type("T:STREAMDATA")) {
+        struct Row {
+            const char* name;
+            int ofs, size;
+            short type, flag;
+            unsigned int gzip;
+        };
+        const Row* rows = static_cast<const Row*>(r.address);
+        Json entries = Json::array();
+        for (size_t i = 0; i < r.bytes / sizeof(Row); i++) {
+            Json row = Json::array();
+            row.push(rows[i].name ? Json(latin1_to_utf8(rows[i].name)) : Json());
+            row.push(static_cast<long long>(rows[i].ofs));
+            row.push(static_cast<long long>(rows[i].size));
+            row.push(static_cast<long long>(rows[i].type));
+            row.push(static_cast<long long>(rows[i].flag));
+            row.push(static_cast<long long>(rows[i].gzip));
+            entries.push(row);
         }
-        tables.set(u[0], list);
-    }
-    std::map<uint32_t, std::string> names;
-    for (const ElfSymbol& s : elf.objects()) {
-        names[s.value] = s.name; // (the last at an address)
-    }
-    std::vector<std::pair<std::string, std::set<std::string>>> langs; // (first-seen order)
-    for (const auto& [pointers, language] : { std::pair<const char*, const char*> { "streamTbl", "" }, { "streamTblE", "E" } }) {
-        std::vector<uint8_t> raw = elf.symbol_bytes(pointers);
-        for (size_t i = 0; i + 4 <= raw.size(); i += 4) {
-            const std::string& n = names.at(le32(raw, i));
-            auto it = std::find_if(langs.begin(), langs.end(), [&](const auto& p) { return p.first == n; });
-            if (it == langs.end()) {
-                langs.push_back({ n, {} });
-                it = langs.end() - 1;
-            }
-            it->second.insert(language);
+        Json t = Json::object();
+        t.set("name", r.name);
+        t.set("entries", entries);
+        if (!tables.has("strtbl")) {
+            tables.set("strtbl", Json::array());
         }
-    }
-    Json languages = Json::object();
-    for (const auto& [n, set] : langs) {
-        Json a = Json::array();
-        for (const std::string& l : set) {
-            a.push(l);
-        }
-        languages.set(n, a);
+        Json list = tables.at("strtbl");
+        list.push(t);
+        tables.set("strtbl", list);
     }
     *tables_out = tables;
-    *languages_out = languages;
 }
 
 } // namespace
@@ -197,13 +177,6 @@ void read_tables(const Elf& elf, Json* tables_out, Json* languages_out)
 int unpack_stream(const fs::path& out, bool write_payloads)
 {
     ps2::HostAllocScope host_alloc;
-    std::vector<uint8_t> exe;
-    std::string boot = ps2::cdvd_boot_file();
-    Elf elf;
-    if (boot.empty() || !read_disc_file("\\" + boot + ";1", &exe) || !elf.load(std::move(exe))) {
-        ps2_log("[assets] STREAM: the disc's executable doesn't read");
-        return 0;
-    }
     fs::path root = out / "STREAM";
     Json files = Json::object();
     std::map<std::string, std::pair<std::string, std::string>> payloads; // "<file>/<member>" -> (digest, source)
@@ -211,6 +184,9 @@ int unpack_stream(const fs::path& out, bool write_payloads)
     for (const auto& pair : FILES) {
         std::string japanese = pair[0];
         for (const char* name : pair) {
+            if (!*name) {
+                continue;
+            }
             std::vector<uint8_t> data;
             if (!read_disc_file(std::string("\\STREAM\\") + name + ";1", &data)) {
                 ps2_log("[assets] STREAM/%s isn't on the disc", name);
@@ -278,10 +254,9 @@ int unpack_stream(const fs::path& out, bool write_payloads)
     }
     Json manifest = Json::object();
     manifest.set("files", files);
-    Json tables, languages;
-    read_tables(elf, &tables, &languages);
+    Json tables;
+    read_tables(&tables);
     manifest.set("tables", tables);
-    manifest.set("languages", languages);
     fs::create_directories(root);
     std::ofstream(root / "streams.json", std::ios::binary) << dumps(manifest);
     return done;
@@ -432,12 +407,6 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
     }
     // stream.relocate's table_file: the file and base each table's offsets are from; then each entry
     // naming a moved member pointed at its new place.
-    std::map<std::string, std::set<std::string>> languages;
-    for (const auto& [name, list] : manifest.at("languages").members()) {
-        for (const Json& l : list.items()) {
-            languages[name].insert(l.str());
-        }
-    }
     size_t ptr = sizeof(void*);
     size_t ofs_at = ptr, size_at = ptr + 4, gzip_at = ptr + 12;
     size_t element = (ptr + 16 + ptr - 1) / ptr * ptr;
@@ -449,31 +418,27 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
             std::string file;
             int64_t base = 0;
             size_t first = 1;
-            if (name.rfind("str7000Tbl", 0) == 0 && name != "str7000Tbl" && name != "str7000TblE") {
-                bool english = name.back() == 'E';
+            // Gate hacking's part tables are offsets into str7000Tbl's sub-stream (its bank)
+            bool part = name.rfind("str7000Tbl", 0) == 0 && name != "str7000Tbl" && name != "str7000TblE";
+            const Json* head = &entries;
+            if (part) {
+                head = nullptr;
                 for (const Json& t : tables.items()) {
-                    if (t.at("name").str() == (english ? "str7000TblE" : "str7000Tbl")) {
-                        base = t.at("entries")[0][1].as_int();
+                    if (t.at("name").str() == (name.back() == 'E' ? "str7000TblE" : "str7000Tbl")) {
+                        head = &t.at("entries");
                     }
                 }
-                file = english ? "STRCMNE.BIN" : "STRCMN.BIN";
+                if (!head) {
+                    continue;
+                }
                 first = 0;
             }
-            else {
-                int64_t kind = entries[0][3].as_int();
-                if (kind != 0 && kind != 1) {
-                    continue;
-                }
-                file = kind == 0 ? "STRCMN.BIN" : "STR1.BIN";
-                const std::set<std::string>& lang = languages[name];
-                if (lang == std::set<std::string> { "E" }) {
-                    file = kind == 0 ? "STRCMNE.BIN" : "STR1E.BIN";
-                }
-                else if (lang != std::set<std::string> { "" }) {
-                    continue;
-                }
-                base = entries[0][1].as_int();
+            int64_t bank = (*head)[0][3].as_int();
+            if (bank < 0 || bank >= static_cast<int64_t>(sizeof BANKS / sizeof BANKS[0])) {
+                continue; // (the built Japanese banks, or a table that isn't a stream)
             }
+            file = BANKS[bank];
+            base = (*head)[0][1].as_int();
             unsigned long bytes = 0;
             uint8_t* mem = static_cast<uint8_t*>(registered_table(unit, name, &bytes));
             if (!mem || bytes != element * entries.size()) {

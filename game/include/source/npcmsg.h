@@ -1,16 +1,16 @@
 #ifndef NPCMSG_H
 #define NPCMSG_H
 
+#include "source/constants.h"
+
 class ccEvMsgData;
 
-static const int sMerchantServerCount = 5;
-
-extern ccEvMsgData* weaponMsg[sMerchantServerCount];
-extern ccEvMsgData* fairyMsg[sMerchantServerCount];
-extern ccEvMsgData* itemMsg[sMerchantServerCount];
-extern ccEvMsgData* magicMsg[sMerchantServerCount];
-extern ccEvMsgData* recordMsg[sMerchantServerCount];
-extern ccEvMsgData* breedMsg[sMerchantServerCount];
+extern ccEvMsgData* weaponMsg[imoq::kServerCount];
+extern ccEvMsgData* fairyMsg[imoq::kServerCount];
+extern ccEvMsgData* itemMsg[imoq::kServerCount];
+extern ccEvMsgData* magicMsg[imoq::kServerCount];
+extern ccEvMsgData* recordMsg[imoq::kServerCount];
+extern ccEvMsgData* breedMsg[imoq::kServerCount];
 extern ccEvMsgData sysopeMsg[];
 
 extern ccEvMsgData* pcMsg0[];
@@ -74,5 +74,14 @@ extern ccEvMsgData kusoRockerMsg[];
 extern ccEvMsgData kusoWoodMsg[];
 extern ccEvMsgData chibiMsg[];
 extern ccEvMsgData chibiMsgB[];
+
+// Town message tables of the later story characters and of a new merchant
+extern ccEvMsgData* bearMsg[];
+extern ccEvMsgData* mimiruMsg[];
+extern ccEvMsgData* crimMsg[];
+extern ccEvMsgData* a20Msg[];
+extern ccEvMsgData* kazMsg[];
+extern ccEvMsgData* siegMsg[];
+extern ccEvMsgData* registMsg[imoq::kServerCount];
 
 #endif

@@ -1,6 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 706 after 61
 #include "string.h"
 #include "source/ccSaveData.h"
 #include "system/fade.h"
@@ -11,12 +8,40 @@
 #include "system/sysmem.h"
 #include "system/system.h"
 #include "system/oakdebug.h"
+#include "imoq/text.h"
+
+namespace {
+
+struct KanjiExtractScratch {
+    /* 0x00 */ ulong code;
+    /* 0x08 */ ulong hi;
+    /* 0x10 */ ulong lo;
+    /* 0x18 */ unsigned char* im;
+    /* 0x1C */ unsigned char* tx;
+    /* 0x20 */ int tw;
+    /* 0x24 */ int th;
+    /* 0x28 */ int clm;
+    /* 0x2C */ int c;
+    /* 0x30 */ int line;
+    /* 0x34 */ int l;
+    /* 0x38 */ unsigned char col;
+    /* 0x39 */ unsigned char s0;
+    /* 0x3A */ unsigned char s1;
+    /* 0x3B */ unsigned char s2;
+    /* 0x3C */ int afi;
+    /* 0x40 */ int afo;
+    /* 0x44 */ int aflp;
+};
+
+} // namespace
 
 ccLayer* fontLayer;
 ccFont* font;
 ccFont* fontDef;
 ccFont* fontSys;
 ccSprite* fontTex;
+void* edFontData;
+void* edFontAlphaData;
 static char fontTempStr[128];
 
 inline void FlipDown(int* f)
@@ -51,25 +76,16 @@ void fontInit()
     fontDef->SetType(0);
     font = fontDef;
 
-
     fontLayer = new ccLayer(0xF0, 0);
-
-
 
     scFadeSys = new ccScFade;
     scFadeDef = new ccScFade;
-
 
     vLineSysInit(64);
 }
 
 void fontSetup()
 {
-
-
-
-
-
     fontTex = new ccSprite;
     fontTex->SetPrim(0, 0);
     fontTex->SetTex("xasc00", "TEX_xasc00", 1);
@@ -81,7 +97,6 @@ void fontSetup()
 void fontSend(ccLayer* sl)
 {
     if (fontTex) {
-
         fontSys->layer = sl;
         fontSys->SendPacket();
         fontDef->SetDrawLayer(fontLayer);
@@ -229,9 +244,6 @@ void ccKanji::Init(int l, int m)
 {
     int stw;
     int sth;
-    int scw;
-    int sch;
-    sch = 0; // UNUSED: for DWARF
     SetPrim(m, 0);
     kt = 0;
 
@@ -245,33 +257,24 @@ void ccKanji::Init(int l, int m)
     tex0.TBW = tex0.TBW >> 1;
     stw = 1 << tex0.TW;
     sth = 1 << tex0.TH;
-    scw = 8; // UNUSED: for DWARF
-
-
 
     bltGrp = new ccBltGrp;
     biT = new ccBltData(0, tex0.PSM, stw, sth);
 
-
     bltGrp->AddBltInfo(biT);
 
-
-
     bltGrp->SetBuffAdrs(tex0.TBP0);
-
 
     texAdrsIndex = 0;
     texAdrs[0] = (u_long128*)ccMalloc(biT->dataSize * 16);
     texAdrs[1] = (u_long128*)ccMalloc(biT->dataSize * 16);
     biT->SetDataAdrs(texAdrs[texAdrsIndex]);
 
-
     ctrl |= 0x10;
 }
 
 ccKanji::~ccKanji()
 {
-
     ccFree(texAdrs[1]);
     ccFree(texAdrs[0]);
     delete bltGrp;
@@ -343,67 +346,18 @@ static PcTextRegistrar pcFontRegistrar("font", pcFontTables, 2);
 void PC_KanjiExtracted(ccKanji* k, const char* str); // port/game/ui_state.cpp: the field menu's list text (menu.options)
 #endif
 
-void ccKanji::Extract(char* str)
+void ccKanji::Extract(const char* str)
 {
 #ifdef PC_PORT
     PC_KanjiExtracted(this, str);
 #endif
-    class S {
-    public: /* 0x00 */
-        ulong code; /* 0x08 */
-        ulong hi; /* 0x10 */
-        ulong lo; /* 0x18 */
-        unsigned char* im; /* 0x1C */
-        unsigned char* tx; /* 0x20 */
-        int tw; /* 0x24 */
-        int th; /* 0x28 */
-        int clm; /* 0x2C */
-        int c; /* 0x30 */
-        int line; /* 0x34 */
-        int l; /* 0x38 */
-        unsigned char col; /* 0x39 */
-        unsigned char s0; /* 0x3A */
-        unsigned char s1; /* 0x3B */
-        unsigned char s2; /* 0x3C */
-        int afi; /* 0x40 */
-        int afo; /* 0x44 */
-        int aflp;
-    };
-    S* s;
-    unsigned char* img;
+    KanjiExtractScratch* s;
+    unsigned char* img = nullptr;
     texAdrsIndex++;
     texAdrsIndex &= 1;
     biT->SetDataAdrs(texAdrs[texAdrsIndex]);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    s = (S*)ccSpadAlloc(sizeof(S));
-
-
-
-
-
+    s = (KanjiExtractScratch*)ccSpadAlloc(sizeof(KanjiExtractScratch));
 
     s->tw = 1 << tex0.TW;
     s->th = 1 << tex0.TH;
@@ -416,11 +370,7 @@ void ccKanji::Extract(char* str)
 
     clm = 0;
 
-
-
-
     if (kt == 0 || kt == 1) {
-
         s->clm = s->tw / 8;
         s->line = s->th / 16;
     }
@@ -430,166 +380,22 @@ void ccKanji::Extract(char* str)
     }
     s->tw /= 2;
     for (;;) {
-
         if (*str == 0) {
             break;
         }
         s->hi = str[0] & 0xFF;
         s->lo = str[1] & 0xFF;
 
-
         s->hi = ccGetExtendedCode((s->hi << 8) | s->lo);
         s->lo = (unsigned char)s->hi;
         s->hi >>= 8;
 
         if (s->hi == '#') {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             str += 2;
             continue;
         }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if (s->hi == '%') {
-
             str += 2;
             if (s->lo >= '0' && s->lo <= '9') {
                 s->code = s->lo + 0x2F;
@@ -623,13 +429,10 @@ void ccKanji::Extract(char* str)
             s->afi = englishFontOfsS[s->code];
 
             if (kt == 0) {
-
-
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + (s->c * 4 - s->aflp / 2) + s->tw * ((s->line - s->l) * 16) - s->tw;
 
                 s->afo = (9 - s->afi) / 2;
                 if (!(s->aflp & 1)) {
-
                     for (int i = 0; i < 16; i++) {
                         for (int j = 0; j < s->afo; j++) {
                             s->tx[j] = s->im[j];
@@ -651,7 +454,6 @@ void ccKanji::Extract(char* str)
                 s->aflp += s->afi;
             }
             else {
-
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + s->c * 4 + s->tw * ((s->line - s->l) * 16) - s->tw;
 
                 for (int i = 0; i < 16; i++) {
@@ -675,13 +477,10 @@ void ccKanji::Extract(char* str)
             s->afi = englishFontOfsL[s->code];
 
             if (kt == 2) {
-
-
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + (s->c * 6 - s->aflp / 2) + s->tw * 8 + s->tw * ((s->line - s->l) * 20) - s->tw;
 
                 s->afo = (13 - s->afi) / 2;
                 if (!(s->aflp & 1)) {
-
                     for (int i = 0; i < 20; i++) {
                         for (int j = 0; j < s->afo; j++) {
                             s->tx[j] = s->im[j];
@@ -703,7 +502,6 @@ void ccKanji::Extract(char* str)
                 s->aflp += s->afi;
             }
             else {
-
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + s->c * 6 + s->tw * 8 + s->tw * ((s->line - s->l) * 20) - s->tw;
 
                 for (int i = 0; i < 20; i++) {
@@ -723,7 +521,6 @@ void ccKanji::Extract(char* str)
         clm++;
         s->c++;
         if (s->c >= s->clm) {
-
             if (kt == 2) {
                 s->im = img;
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + (s->c * 6 - s->aflp / 2) + s->tw * 8 + s->tw * ((s->line - s->l) * 20) - s->tw;
@@ -760,7 +557,6 @@ void ccKanji::Extract(char* str)
     }
 
     if (s->c) {
-
         if (kt == 2) {
             s->im = img;
             s->tx = (unsigned char*)texAdrs[texAdrsIndex] + (s->c * 6 - s->aflp / 2) + s->tw * 8 + s->tw * ((s->line - s->l) * 20) - s->tw;
@@ -802,49 +598,17 @@ static inline int LimitGlyphColumns(int columns, const short& maximum)
     return columns;
 }
 
-void ccKanji::Disp(char* str, int c, float, float)
+void ccKanji::Disp(const char* str, int c, float, float)
 {
     char strn[82];
     int ix;
     int ixn;
     if (c) {
-
-
-
         ix = 0;
         ixn = 0;
         while (str[ix]) {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             if (str[ix] == '#' && str[ix + 1] == '0') {
-                char* name;
+                const char* name;
                 name = PlName();
                 while (*name) {
                     strn[ixn] = *name++;
@@ -853,7 +617,7 @@ void ccKanji::Disp(char* str, int c, float, float)
                 ix += 2;
             }
             else if (str[ix] == '#' && str[ix + 1] == '1') {
-                char* name;
+                const char* name;
                 name = PlRealName();
                 while (*name) {
                     strn[ixn] = *name++;
@@ -867,7 +631,7 @@ void ccKanji::Disp(char* str, int c, float, float)
                 ix += 2;
                 ixn += 2;
             }
-            else if (str[ix] >= 0x20 && str[ix] < 0x80) {
+            else if (str[ix] >= 0x20) {
                 strn[ixn] = str[ix];
                 ix++;
                 ixn++;
@@ -891,15 +655,12 @@ void ccKanji::Disp(char* str, int c, float, float)
         strn[ixn] = 0;
         str = strn;
 
-
-
         Extract(str);
 
         c = LimitGlyphColumns(c, clm);
         int u;
         int v;
         int x;
-        float dxo;
         int cn;
         int cm;
         int cs;
@@ -910,7 +671,6 @@ void ccKanji::Disp(char* str, int c, float, float)
         int alpha;
         // Preserve the packed color across text color commands
         ulong col[2];
-        dxo = 0.0f; // UNUSED: for DWARF
         if (kt == 0 || kt == 1) {
             u = 8;
             v = 16;
@@ -921,9 +681,6 @@ void ccKanji::Disp(char* str, int c, float, float)
             v = 20;
             x = 10;
         }
-
-
-
 
         cn = 0;
         cm = 0;
@@ -936,7 +693,6 @@ void ccKanji::Disp(char* str, int c, float, float)
         col[1] = color[0][1];
         ch = 0;
         for (;;) {
-
             if (*str == 0 || cn >= c) {
                 f |= 2;
                 if (cm) {
@@ -944,7 +700,6 @@ void ccKanji::Disp(char* str, int c, float, float)
                 }
             }
             else if (*str == '#') {
-
                 ch = str[1];
                 if (cm) {
                     f |= 1;
@@ -999,7 +754,7 @@ void ccKanji::Disp(char* str, int c, float, float)
                     f |= 1;
                 }
             }
-            else if (*str >= 0x20 && *str < 0x80) {
+            else if (*str >= 0x20) {
                 cn++;
                 cm++;
                 if (cs + cm >= x) {
@@ -1030,10 +785,8 @@ void ccKanji::Disp(char* str, int c, float, float)
                 str++;
             }
 
-
             if (f & 1) {
                 if (kt == 2) {
-
                     SetDrawSize(afi, v);
                     SetTexelSize(afi - 1, v);
                     SetTexPos(aflp, v * ((cn - 1) / x), 1);
@@ -1041,7 +794,6 @@ void ccKanji::Disp(char* str, int c, float, float)
                     afi = 0;
                 }
                 else if (kt == 0) {
-
                     SetDrawSize(afi - 1, v);
                     SetTexelSize(afi, v);
                     SetTexPos(aflp, v * ((cn - 1) / x), 1);
@@ -1054,8 +806,6 @@ void ccKanji::Disp(char* str, int c, float, float)
                     aflp += afi;
                     afi = 0;
                 }
-
-
 
                 MakePacket(0, 1);
                 if (kt == 0) {
@@ -1070,9 +820,6 @@ void ccKanji::Disp(char* str, int c, float, float)
                 }
                 cm = 0;
             }
-
-
-
 
             if (f & 2) {
                 break;
@@ -1105,7 +852,6 @@ void ccKanji::Disp(char* str, int c, float, float)
         color[0][0] = col[0];
         color[0][1] = col[1];
 
-
         SendPacket();
     }
 }
@@ -1119,16 +865,6 @@ void ccKanji::SetClm(int c, int u, int v, int wi)
         c = clm;
     }
 
-
-
-
-
-
-
-
-
-
-
     if (kt == 0 || kt == 1) {
         su = 8;
         sv = 16;
@@ -1137,7 +873,6 @@ void ccKanji::SetClm(int c, int u, int v, int wi)
         su = 12;
         sv = 20;
     }
-
 
     SetSize(c * su, sv);
     SetTexPos(u * su, v * sv, wi);
@@ -1158,7 +893,7 @@ ccKanji* ccInitKanji(int m, int t)
     return k;
 }
 
-void ccKanjiStrcat(char* s0, char* s1, int m)
+void ccKanjiStrcat(const char* s0, const char* s1, int m)
 {
     char str[51];
     char* s2;
@@ -1170,81 +905,12 @@ void ccKanjiStrcat(char* s0, char* s1, int m)
             break;
         }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         if (s1 == 0) {
             *s2 = ' ';
             s2++;
             i++;
         }
         else if (s1[0] == '#' && s1[1] == '0') {
-
             char* name = saveData->plName;
             while (i < m && *name) {
                 *s2 = *name;
@@ -1255,7 +921,6 @@ void ccKanjiStrcat(char* s0, char* s1, int m)
             s1 += 2;
         }
         else if (s1[0] == '#' && s1[1] == '1') {
-
             char* name = saveData->plRealName;
             while (i < m && *name) {
                 *s2 = *name;
@@ -1283,7 +948,7 @@ void ccKanjiStrcat(char* s0, char* s1, int m)
             s1 += 2;
             i++;
         }
-        else if (s1[0] >= 0x20 && s1[0] < 0x80) {
+        else if (s1[0] >= 0x20) {
             *s2 = *s1;
             s2++;
             s1++;
@@ -1308,10 +973,10 @@ void ccKanjiStrcat(char* s0, char* s1, int m)
         }
     }
     *s2 = 0;
-    strcat(s0, str);
+    strcat(const_cast<char*>(s0), str); // (s0 is the caller's buffer)
 }
 
-int ccKanjiStrlen(char* m)
+int ccKanjiStrlen(const char* m)
 {
     int i;
     i = 0;
@@ -1320,8 +985,6 @@ int ccKanjiStrlen(char* m)
             break;
         }
         else if (*m == '#') {
-
-
             if (m[1] == '0') {
                 char* name = PlName();
                 i += ccKanjiStrlen(name);
@@ -1344,6 +1007,7 @@ int ccKanjiStrlen(char* m)
             }
             else {
                 m += 2;
+                i++;
             }
         }
         else if ((unsigned char)*m >= 0x20 && (unsigned char)*m < 0x80) {
@@ -1365,7 +1029,7 @@ int ccKanjiStrlen(char* m)
     return i;
 }
 
-int ccKanjiStrWidth(char* m, int kt)
+int ccKanjiStrWidth(const char* m, int kt)
 {
     int i;
     i = 0;
@@ -1374,8 +1038,6 @@ int ccKanjiStrWidth(char* m, int kt)
             break;
         }
         else if (*m == '#') {
-
-
             if (m[1] == '0') {
                 char* name = PlName();
                 i += ccKanjiStrWidth(name, kt);
@@ -1446,7 +1108,6 @@ int ccKanjiStrWidth(char* m, int kt)
                     i += 8;
                 }
                 else if (kt == 0) {
-
                     if ((code & 0xFF) >= '0' && (code & 0xFF) <= '9') {
                         i += 8 - englishFontOfsS[(code & 0xFF) + 0x2F];
                     }
@@ -1487,7 +1148,7 @@ int ccKanjiStrWidth(char* m, int kt)
     return i;
 }
 
-char* ccKanjiStrSeparate(char* m, int n)
+const char* ccKanjiStrSeparate(const char* m, int n)
 {
     int i;
 
@@ -1497,7 +1158,7 @@ char* ccKanjiStrSeparate(char* m, int n)
                 m++;
                 break;
             }
-            else if (*m >= 0x20 && *m < 0x80) {
+            else if (*m >= 0x20) {
                 m++;
             }
             else {
@@ -1513,7 +1174,6 @@ char* dec2sjis(int num, char* sj, int clm, int ctrl)
     char* ret = sj;
     char n[16];
     if (clm > 0) {
-
         for (int i = 15; i >= 0; i--) {
             n[i] = 0;
             if (num) {
@@ -1524,29 +1184,12 @@ char* dec2sjis(int num, char* sj, int clm, int ctrl)
 
         clm = 16 - clm;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
         for (int i = clm; i < 16; i++) {
             if (n[i] != 0 || ctrl == 2) {
-                *sj++ = n[i] + '0';
+                *sj++ = (char)n[i] + '0';
                 ctrl = 2;
             }
             else if ((ctrl == 0 && i == 15) || (n[i] == 0 && i == 15)) {
-
                 *sj++ = '0';
             }
             else if (ctrl == 1) {
@@ -1566,7 +1209,6 @@ int sjis2dec(char* sj)
         return -1;
     }
 
-
     if (sj[1] < '0' || sj[1] > '9') {
         return -1;
     }
@@ -1575,6 +1217,3 @@ int sjis2dec(char* sj)
     num += sj[1] - '0';
     return num;
 }
-
-// Unused; retail's link dropped it
-static char* a2sTbl;

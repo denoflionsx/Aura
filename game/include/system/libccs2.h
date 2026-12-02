@@ -35,16 +35,12 @@ public:
     /* 0x1C */ ccAnmIndexTbl* indexTbl;
     /* 0x20 */ unsigned int indexNum;
     /* 0x24 */ unsigned int ambient;
-    /* 0x28 */ signed short* parentTbl;
+    /* 0x28 */ int* parentTbl;
     /* 0x2C */ unsigned short flag;
-    /* 0x2E */ signed short matNum;
 
     ~ccAnmChunk();
-    void ConvLCNum2ALCNum(class ccStreamReader* readPtr, unsigned char*& dataPtr, class ccAnmIndexCntTbl* tbl, unsigned int& num, unsigned short version);
+    void ConvLCNum2ALCNum(class ccStreamReader* readPtr, unsigned char*& dataPtr, class AnimationSlots& slots, unsigned short version);
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_ccAnmChunk[sizeof(ccAnmChunk) == 0x30 ? 1 : -1];
-#endif
 
 class ccAnmNote {
 public:
@@ -57,9 +53,6 @@ public:
 
     void DelAll();
 }; /* size 0x18 */
-#ifndef PC_PORT
-typedef char check_size_ccAnmNote[sizeof(ccAnmNote) == 0x18 ? 1 : -1];
-#endif
 
 class ccAnm : public ccCoord {
 public:
@@ -117,7 +110,7 @@ public:
     void ApplyClump(ccClump* clump, ccStream* ccsc);
     void SetBlendType(unsigned char type);
     void SetAnm(ccAnmChunk* chunk, unsigned int f);
-    void SetAnm(ccStream* ccs, char* name, unsigned int f);
+    void SetAnm(ccStream* ccs, const char* name, unsigned int f);
     void SetHitMatrix();
     void HitEnable();
     void SetFogSw(int sw);
@@ -153,9 +146,6 @@ public:
         return frameNow;
     }
 }; /* size 0x110 */
-#ifndef PC_PORT
-typedef char check_size_ccAnm[sizeof(ccAnm) == 0x110 ? 1 : -1];
-#endif
 
 class HIT_POLYGON {
 public:
@@ -176,9 +166,6 @@ public:
     /* 0x80 */ sceVu0FVECTOR dv3;
     /* 0x90 */ sceVu0FVECTOR dvs;
 }; /* size 0xa0 */
-#ifndef PC_PORT
-typedef char check_size_HIT_POLYGON[sizeof(HIT_POLYGON) == 0xa0 ? 1 : -1];
-#endif
 
 class ccBoneData {
 public:
@@ -209,6 +196,7 @@ public:
     unsigned char type;
     unsigned char bitNum;
     unsigned char trackType;
+    unsigned char voice;
     unsigned int dataNum;
     unsigned int dataSize;
 }; /* size 0x10 */
@@ -216,9 +204,10 @@ public:
 class CCSTRM_FSET_PCM {
 public:
     unsigned int myID;
-    unsigned short dataNum;
+    unsigned char voice;
+    unsigned int dataNum;
     unsigned int dataSize;
-}; /* size 0xC */
+}; /* size 0x10 */
 
 class CCSTRM_EFF {
 public:
@@ -374,28 +363,16 @@ public:
 
 extern ccStream* pcmTransStream;
 
-inline void* GetSubst(ccAnm* anm, char* name)
+inline void* GetSubst(ccAnm* anm, const char* name)
 {
     return anm->GetSubstAdrsF(name, 0);
 }
 
 inline void AddSubstMaterial(ccAnmModifyMatAll* mma, ccMaterial* material)
 {
-    int m;
-    int n;
-
-    for (m = 0; m < mma->modifyMatNum; m++) {
-        if (ccCmpChunkName(*mma->modifyMatTbl[m].name, material->chunk->index->name)) {
-            int num = mma->modifyMatTbl[m].substNum;
-            ccMaterial** tbl = mma->modifyMatTbl[m].substTbl;
-
-            for (n = 0; n < num; n++) {
-                if (tbl[n] == material) {
-                    return;
-                }
-            }
-
-            mma->modifyMatTbl[m].substTbl[mma->modifyMatTbl[m].substNum++] = material;
+    for (auto& entry : mma->materials) {
+        if (ccCmpChunkName(entry.name, material->chunk->index->name)) {
+            entry.Bind(material);
             return;
         }
     }

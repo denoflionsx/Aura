@@ -10,6 +10,16 @@
 #include "system/syslayer.h"
 #include "system/system.h"
 #include "source/camera.h"
+#include <iterator>
+
+namespace {
+
+struct StaticModelDrawScratch {
+    sceVu0FMATRIX local_world;
+    ccDrawModelParam param;
+};
+
+} // namespace
 
 STATICOBJECT::STATICOBJECT(ccStream* ccs, STATIC_OBJ_INFO* info)
 {
@@ -30,7 +40,7 @@ STATICOBJECT::STATICOBJECT(ccStream* ccs, STATIC_OBJ_INFO* info)
         anm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(info->anmname, 0), 0);
     }
     else {
-        clump = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(info->clumpname, 0));
+        clump = new ccClump((ccClumpChunk*)GetChunk(ccs, info->clumpname));
     }
 
     if (info->posname) {
@@ -78,7 +88,7 @@ STATICOBJECT::STATICOBJECT(ccStream* ccs, STATIC_OBJ_INFO* info, int)
         anm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(info->anmname, 0), 0);
     }
     else {
-        clump = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(info->clumpname, 0));
+        clump = new ccClump((ccClumpChunk*)GetChunk(ccs, info->clumpname));
     }
 
     if (info->posname) {
@@ -128,7 +138,6 @@ void STATICOBJECT::Draw()
     l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
     if (l < clip || clip == 0.0f) {
-
         if (anm) {
             anm->AnimateForward();
             anm->Draw();
@@ -217,29 +226,16 @@ static inline void SetStaticDrawParam(ccDrawModelParam* p, float (*lw)[4], int p
 
 void STATICMODEL::Draw()
 {
-    struct S {
-        sceVu0FMATRIX local_world;
-        ccDrawModelParam param;
-    };
     sceVu0FVECTOR lp;
     sceVu0FVECTOR camPos;
-    float l;
-    S* s;
+    StaticModelDrawScratch* s;
     cameraGetPos(camPos, camID);
     sceVu0SubVector(lp, camPos, pos);
-    l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
-
-
-
-
-
-
-    s = (S*)ccSpadAlloc(sizeof(S));
+    s = (StaticModelDrawScratch*)ccSpadAlloc(sizeof(StaticModelDrawScratch));
 
     sceVu0UnitMatrix(s->local_world);
     sceVu0TransMatrix(s->local_world, s->local_world, pos);
-
 
     SetStaticDrawParam(&s->param, s->local_world, 0x2C);
 
@@ -250,28 +246,18 @@ void STATICMODEL::Draw()
 
 void STATICMODEL::DrawWithOutFog()
 {
-    struct S {
-        sceVu0FMATRIX local_world;
-        ccDrawModelParam param;
-    };
     sceVu0FVECTOR lp;
     float l;
-    S* s;
+    StaticModelDrawScratch* s;
     ccTransPosW2P(lp, pos);
 
     l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
     if (l < clip || clip == 0.0f) {
-
-
-
-
-
-        s = (S*)ccSpadAlloc(sizeof(S));
+        s = (StaticModelDrawScratch*)ccSpadAlloc(sizeof(StaticModelDrawScratch));
 
         sceVu0UnitMatrix(s->local_world);
         sceVu0TransMatrix(s->local_world, s->local_world, pos);
-
 
         SetStaticDrawParam(&s->param, s->local_world, 0xC);
 
@@ -286,7 +272,6 @@ void STATICMODEL::SetPos(float* p)
     sceVu0CopyVector(pos, p);
     sceVu0FMATRIX hm;
     if (model->hit) {
-
         sceVu0UnitMatrix(hm);
         sceVu0TransMatrix(hm, hm, pos);
         model->SetHitMatrix(hm);

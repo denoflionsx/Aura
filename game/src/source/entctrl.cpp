@@ -1,17 +1,9 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 1204 after 310
-#pragma name_counter 900310 after 319
-#pragma name_counter 1213 after 322
-#pragma name_counter 900313 after 725
-#pragma name_counter 1616 after 732
-#pragma name_counter 1781 after 885
-#pragma name_counter 2384 after 1404
-#pragma name_counter 2644 after 1658
 #include "source/entctrl.h"
 
 #include "math.h"
+#include "imoq/vector.h"
 #include "string.h"
+#include <iterator>
 #include "source/calc.h"
 #include "source/ccSaveData.h"
 #include "source/effect.h"
@@ -33,6 +25,16 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
+#include "imoq/text.h"
+
+namespace {
+
+struct EntryObjRoutineScratch {
+    /* 0x00 */ sceVu0FVECTOR fv;
+    /* 0x10 */ float dirc;
+};
+
+} // namespace
 
 ccEntryCtrl* g_entCtrl;
 
@@ -73,7 +75,6 @@ int ccCheckActiveEnemy()
     active = 0;
     lobj = g_entCtrl->enHead;
     for (i = 0; i < g_entCtrl->enNum; i++) {
-
         if (lobj->objFlag == 1 && !lobj->freezeFlag) {
             active++;
         }
@@ -89,24 +90,19 @@ unsigned char ccCheckActiveObject()
 
     lobj = g_entCtrl->enHead;
     for (i = 0; i < g_entCtrl->enNum; i++) {
-
         if (lobj->objFlag) {
             return 0;
         }
         lobj = lobj->next;
     }
-
 
     lobj = g_entCtrl->mcHead;
     for (i = 0; i < g_entCtrl->mcNum; i++) {
-
         if (lobj->objFlag) {
             return 0;
         }
         lobj = lobj->next;
     }
-
-
 
     return 1;
 }
@@ -124,8 +120,6 @@ unsigned char ccCheckActiveObject(int floor, int block)
         lobj = lobj->next;
     }
 
-
-
     lobj = g_entCtrl->mcHead;
     for (i = 0; i < g_entCtrl->mcNum; i++) {
         if (lobj->entParam.floor == floor && lobj->entParam.block == block) {
@@ -133,8 +127,6 @@ unsigned char ccCheckActiveObject(int floor, int block)
         }
         lobj = lobj->next;
     }
-
-
 
     return 1;
 }
@@ -159,7 +151,7 @@ int ccCheckObjectSize(ccChar* tptr)
     ccEntryObj* tobj;
     ccEntryParam* ep;
     ccEntry* entT;
-    int esize;
+    int esize = 0;
 
     tobj = (ccEntryObj*)tptr;
     ep = &tobj->entParam;
@@ -183,13 +175,10 @@ int ccCheckObjectSize(ccChar* tptr)
 
 void ccEntryParamClear(ccEntryParam* p)
 {
-
     memset(p, -1, sizeof(ccEntryParam));
-
 
     p->type = 0;
     p->id = 0;
-
 
     sceVu0CopyVector(p->pos, FZeroPosition);
     sceVu0CopyVector(p->dirc, FZeroPosition);
@@ -200,19 +189,12 @@ void ccEntryParamCopy(ccEntryParam* dst, ccEntryParam* src)
     memcpy(dst, src, sizeof(ccEntryParam));
 }
 
-// FAKEMATCH
-static int DroppedGameArea()
-{
-    return game->GetArea();
-}
-
 int ccCheckMiddleBoss(int lid)
 {
     ccCharBaseParam* bp;
 
     bp = &enemyTbl[lid].param.base;
     if (bp->type == 0x40) {
-
         return bp->gold;
     }
 
@@ -226,11 +208,9 @@ void ccGetEnemyRace(int id, int* race, int* raceId)
     int i;
 
     total = 0;
-    for (i = 0; i < 22; i++) {
+    for (i = 0; i < std::ssize(ccEntryRaceTbl); i++) {
         old = total;
         total += ccEntryRaceTbl[i].raceNum;
-
-
 
         if (id < total) {
             *race = i;
@@ -243,7 +223,7 @@ void ccGetEnemyRace(int id, int* race, int* raceId)
 unsigned char ccCheckDrainEnemy(int id)
 {
     int race;
-    int raceId;
+    int raceId = 0;
 
     ccGetEnemyRace(id, &race, &raceId);
     if (raceId == 0) {
@@ -255,15 +235,13 @@ unsigned char ccCheckDrainEnemy(int id)
 int ccGetDrainId(int id)
 {
     int drainId;
-    int race;
+    int race = 0;
     int raceId;
     int i;
 
     drainId = ccCheckMiddleBoss(id);
 
-
     if (drainId < 0) {
-
         ccGetEnemyRace(id, &race, &raceId);
 
         drainId = 0;
@@ -271,11 +249,6 @@ int ccGetDrainId(int id)
         for (i = 0; i < race; i++) {
             drainId += ccEntryRaceTbl[i].raceNum;
         }
-
-
-
-
-
 
         switch (id) {
         case 0xCB:
@@ -297,9 +270,7 @@ void ccClearConditionAllEnemy()
 
     lene = (ccEnemy*)g_entCtrl->enHead;
     for (i = 0; i < g_entCtrl->enNum; i++) {
-
         if (lene->objFlag == 1 && !lene->freezeFlag) {
-
             lene->clearConditionEnemy();
         }
         lene = (ccEnemy*)lene->next;
@@ -311,14 +282,10 @@ void ccGetNameBossAnm(char* sp, char* dp)
     ccChunkName cname;
     char* cp;
 
-
-    strcpy(cname, sp);
-
-
+    imoq::CopyText(cname, sp);
 
     cp = cname;
     cp[7] = 'x';
-
 
     strcpy(dp, cp);
 }
@@ -328,7 +295,7 @@ unsigned char ccCheckNameExtObject(const char* name)
     ccChunkName cname;
     char* cp;
 
-    strcpy(cname, name);
+    imoq::CopyText(cname, name);
 
     cp = strchr(cname, '_');
     if (cp) {
@@ -352,14 +319,12 @@ void ccEntryChangeCLUT(ccEntry* ent, ccClump* clump)
     ccStream* ccsc;
     ccMaterialChunk* mater;
     ccClutChunk* clut;
-    char* cp;
+    const char* cp;
 
     ccsc = ent->ccsc;
     cp = ent->clut;
 
-
     if (*cp) {
-
         mater = ClutMaterial(ccsc);
 
         clut = (ccClutChunk*)GetChunk(ccsc, cp);
@@ -378,91 +343,64 @@ void ccInitRegisterAll()
 }
 
 int ccRegisterEnemyRange = -1;
-int ccRegisterEnemyTbl[8];
+static imoq::Vector<int> ccRegisterEnemyTbl;
 int ccRegisterEnemyNum = -1;
-int ccRegisterDrainTbl[16];
+static imoq::Vector<int> ccRegisterDrainTbl;
 int ccRegisterDrainNum = -1;
 
 void ccInitRegisterEnemy()
 {
-    ccEntry* ent;
-    int i;
-    int lrace;
-    int lrid;
-
-    for (i = 0; i < 0x12F; i++) {
-        ent = &enemyTbl[i].entry;
+    const int enemyCount = ccGetEnemyCount();
+    for (int i = 0; i < enemyCount; ++i) {
+        ccEntry* ent = &enemyTbl[i].entry;
+        int lrace = 0;
+        int lrid = 0;
         ccGetEnemyRace(i, &lrace, &lrid);
         ent->func = ccEntryRaceTbl[lrace].func;
-    }
-
-
-
-
-
-    for (i = 0; i < 0x12F; i++) {
-        ent = &enemyTbl[i].entry;
         ent->exist = 0;
     }
 
-
-    for (i = 0; i < 8; i++) {
-        ccRegisterEnemyTbl[i] = -1;
-    }
-    for (i = 0; i < 16; i++) {
-        ccRegisterDrainTbl[i] = -1;
-    }
-
+    ccRegisterEnemyTbl.clear();
+    ccRegisterDrainTbl.clear();
     ccRegisterEnemyRange = 3;
-
     ccRegisterEnemyNum = 0;
     ccRegisterDrainNum = 0;
 }
 
 static inline void ccSetEntryExist(int id)
 {
-    ccEntry* ent;
-
-    ent = &enemyTbl[id].entry;
-    ent->exist = 1;
+    enemyTbl[id].entry.exist = 1;
 }
 
 inline void ccRegisterDrain(int did)
 {
-    int i;
-
     ccSetEntryExist(did);
-    for (i = 0; i < ccRegisterDrainNum; i++) {
-        if (did == ccRegisterDrainTbl[i]) {
+    for (int existing : ccRegisterDrainTbl) {
+        if (did == existing) {
             return;
         }
     }
-
-    ccRegisterDrainTbl[ccRegisterDrainNum++] = did;
+    ccRegisterDrainTbl.push_back(did);
+    ccRegisterDrainNum = static_cast<int>(ccRegisterDrainTbl.size());
 }
 
 void ccRegisterEnemyOne(int lid)
 {
-    int mid;
-    int did;
-
     ccSetEntryExist(lid);
-    ccRegisterEnemyTbl[ccRegisterEnemyNum++] = lid;
+    ccRegisterEnemyTbl.push_back(lid);
+    ccRegisterEnemyNum = static_cast<int>(ccRegisterEnemyTbl.size());
 
-
-    mid = ccCheckMiddleBoss(lid);
+    int did;
+    int mid = ccCheckMiddleBoss(lid);
     if (mid >= 0) {
-
         mid = ccGetDrainId(lid);
         ccRegisterDrain(mid);
-
 
         did = ccGetDrainId(mid);
     }
     else {
         did = ccGetDrainId(lid);
     }
-
 
     ccRegisterDrain(did);
 }
@@ -474,36 +412,19 @@ void ccRegisterEnemyList(int lsv, int ltp, int lrk)
     int* registerTable;
     ccEnemyList* eneList;
     int* eneListP;
-    int eneListEnd;
 
     eneList = &ccEnemyListInfo[lsv][ltp];
-
-
     eneListP = eneList->list;
+    // The window is clamped to the list instead of repeating its last entry
+    if (lrk + ccRegisterEnemyRange > eneList->num) {
+        lrk = eneList->num - ccRegisterEnemyRange;
+    }
     registerTable = &eneListP[lrk];
-
-
-
     for (i = 0; i < ccRegisterEnemyRange; i++) {
-
         lid = *registerTable;
-
         ccRegisterEnemyOne(lid);
-
         registerTable++;
-
-
-
-
-
-        eneListEnd = eneList->num;
-        ++lrk;
-
-        if (lrk == eneListEnd) {
-            lrk--;
-
-            registerTable--;
-        }
+        lrk++;
     }
 }
 
@@ -514,41 +435,25 @@ int ccAnalyzeEnemyList(int lsv, int ltp, int lrk)
     int* registerTable;
     ccEnemyList* eneList;
     int* eneListP;
-    int eneListEnd;
     int eneLevel[3];
     int ret;
     ccCharBaseParam* bParam;
 
-
     eneList = &ccEnemyListInfo[lsv][ltp];
     eneListP = eneList->list;
+    // Clamped like ccRegisterEnemyList
+    if (lrk + ccRegisterEnemyRange > eneList->num) {
+        lrk = eneList->num - ccRegisterEnemyRange;
+    }
     registerTable = &eneListP[lrk];
-
-
-
-
-
-
-    for (i = 0; i < 3; i++) {
-
+    for (i = 0; i < ccRegisterEnemyRange; i++) {
         lid = *registerTable;
         bParam = &enemyTbl[lid].param.base;
         eneLevel[i] = bParam->level;
-
         registerTable++;
-
-
-        eneListEnd = eneList->num;
-        lrk++;
-        if (lrk == eneListEnd) {
-            lrk--;
-            registerTable--;
-        }
     }
 
-
-
-    for (i = 0, ret = 0; i < 3; i++) {
+    for (i = 0, ret = 0; i < std::ssize(eneLevel); i++) {
         if (ret < eneLevel[i]) {
             ret = eneLevel[i];
         }
@@ -556,94 +461,70 @@ int ccAnalyzeEnemyList(int lsv, int ltp, int lrk)
     return ret;
 }
 
-int ccRegisterGimmickTbl[45];
+static imoq::Vector<int> ccRegisterGimmickTbl;
 int ccRegisterGimmickNum = -1;
 
 void ccInitRegisterGimmick()
 {
-    ccEntry* ent;
-    int i;
-
-    for (i = 0; i < 45; i++) {
-        ent = &gimmickTbl[i].entry;
-        ent->exist = 0;
+    const int gimmickCount = ccGetGimmickCount();
+    for (int i = 0; i < gimmickCount; ++i) {
+        gimmickTbl[i].entry.exist = 0;
     }
 
-    for (i = 0; i < 45; i++) {
-        ccRegisterGimmickTbl[i] = -1;
-    }
+    ccRegisterGimmickTbl.clear();
     ccRegisterGimmickNum = 0;
 }
 
 void ccRegisterGimmick(int lid)
 {
-    ccEntry* ent;
-    int i;
+    gimmickTbl[lid].entry.exist = 1;
 
-    ent = &gimmickTbl[lid].entry;
-    ent->exist = 1;
-
-
-
-
-
-
-    for (i = 0; i < ccRegisterGimmickNum; i++) {
-        if (lid == ccRegisterGimmickTbl[i]) {
+    for (int existing : ccRegisterGimmickTbl) {
+        if (lid == existing) {
             return;
         }
     }
 
-    ccRegisterGimmickTbl[ccRegisterGimmickNum] = lid;
-    ccRegisterGimmickNum++;
+    ccRegisterGimmickTbl.push_back(lid);
+    ccRegisterGimmickNum = static_cast<int>(ccRegisterGimmickTbl.size());
 }
 
-#ifdef PC_PORT
-// Retail bug: ccRegisterNpc has no bounds check and the root town registers more than 16
-// NPC types, writing past the table (into rtpcChatCnt and buf in retail's layout). PC
-// ports make room for every NPC type (npcTbl) instead of overwriting their neighbours.
-int ccRegisterNpcTbl[175];
-#else
-int ccRegisterNpcTbl[16];
-#endif
+static imoq::Vector<int> ccRegisterNpcTbl;
+
+void ccEntctrlReleaseTables()
+{
+    ccRegisterEnemyTbl = {};
+    ccRegisterDrainTbl = {};
+    ccRegisterGimmickTbl = {};
+    ccRegisterNpcTbl = {};
+}
+
 int ccRegisterNpcNum = -1;
 
 void ccInitRegisterNpc()
 {
-    ccEntry* ent;
-    int i;
-
-    for (i = 0; i < 175; i++) {
-        ent = &npcTbl[i].entry;
-        ent->exist = 0;
+    const int npcCount = ccGetNpcCount();
+    for (int i = 0; i < npcCount; ++i) {
+        npcTbl[i].entry.exist = 0;
     }
 
-    for (i = 0; i < 16; i++) {
-        ccRegisterNpcTbl[i] = -1;
-    }
+    ccRegisterNpcTbl.clear();
     ccRegisterNpcNum = 0;
 }
 
-void ccRegisterNpc(int lid)
+int ccRegisterNpc(int lid)
 {
-    ccEntry* ent;
-    int i;
+    npcTbl[lid].entry.exist = 1;
 
-    ent = &npcTbl[lid].entry;
-    ent->exist = 1;
-
-
-
-
-
-    for (i = 0; i < ccRegisterNpcNum; i++) {
-        if (lid == ccRegisterNpcTbl[i]) {
-            return;
+    for (int existing : ccRegisterNpcTbl) {
+        if (lid == existing) {
+            return 1;
         }
     }
 
-    ccRegisterNpcTbl[ccRegisterNpcNum] = lid;
-    ccRegisterNpcNum++;
+    ccRegisterNpcTbl.push_back(lid);
+    ccRegisterNpcNum = static_cast<int>(ccRegisterNpcTbl.size());
+    return 0;
 }
 
 class ccEntryClutName {
@@ -651,20 +532,14 @@ public:
     char name[30];
 };
 
-static inline void ccGetNameBossCCS(char*& sp, char*& dp)
+// Middle-boss archives swap the fourth character of the enemy archive for 'X' (EUG1.CCS -> EUGX.CCS).
+static inline void ccGetNameBossCCS(const char* sp, char (&dp)[30])
 {
-    char* np;
-    char* cp;
-    char cname[30];
-
-    np = cname;
-    strcpy(np, sp);
-    cp = cname;
-    cp[3] = 'X';
-    strcpy(dp, cp);
+    imoq::CopyText(dp, sp);
+    dp[3] = 'X';
 }
 
-static inline void ccGetNameCCS(char*& sp, char* dp)
+static inline void ccGetNameCCS(const char* sp, char* dp)
 {
     char* cp;
     char* np;
@@ -690,66 +565,43 @@ void ccAddRequestFileListEntry()
     int bid;
     ccEntry* entB;
 
-
-
-
-
-
-
-
-    for (i = 0; i < 0x12F; i++) {
+    const int enemyCount = ccGetEnemyCount();
+    for (i = 0; i < enemyCount; i++) {
         ent = &enemyTbl[i].entry;
         if (ent->exist) {
-#ifdef PC_PORT
-            // The boss's file name is written over the literal (ccGetNameBossCCS: strcpy), which
-            // retail's literals allow; a host compiler may take the literal as it was (writing to
-            // one is undefined) and ask for EUGX. Its own buffer instead.
-            char bossName[32] = "EUGX.CCS";
+            char bossName[30];
             ccFileList bossFileList = { 13, bossName };
-#else
-            ccFileList bossFileList = { 13, "EUGX.CCS" };
-#endif
-
 
             bid = ccCheckMiddleBoss(i);
 
             if (bid >= 0) {
-
                 entB = &enemyTbl[bid].entry;
-
 
                 ent->anm = entB->anm;
                 *(ccEntryClutName*)ent->clut = *(ccEntryClutName*)entB->clut;
                 ent->fileList = entB->fileList;
             }
 
-
-
             ccAddFileListOne(&ent->fileList);
 
             if (bid >= 0) {
-
-
-
-
                 bossFileList.category = ent->fileList.category;
-                ccGetNameBossCCS(ent->fileList.name, bossFileList.name);
-                bossFileList.category = ent->fileList.category;
+                ccGetNameBossCCS(ent->fileList.name, bossName);
                 ccAddFileListOne(&bossFileList);
             }
         }
     }
 
-
-    for (i = 0; i < 0x2D; i++) {
+    const int gimmickCount = ccGetGimmickCount();
+    for (i = 0; i < gimmickCount; i++) {
         ent = &gimmickTbl[i].entry;
         if (ent->exist) {
             ccAddFileListOne(&ent->fileList);
         }
     }
 
-
-    for (i = 0; i < 0xAF; i++) {
+    const int npcCount = ccGetNpcCount();
+    for (i = 0; i < npcCount; i++) {
         ent = &npcTbl[i].entry;
         if (ent->exist) {
             ccAddFileListOne(&ent->fileList);
@@ -760,7 +612,6 @@ void ccAddRequestFileListEntry()
 
 ccEntryObj::ccEntryObj()
 {
-
     objFlag = 0;
     initFlag = 0;
     freezeFlag = 0;
@@ -770,7 +621,6 @@ ccEntryObj::ccEntryObj()
     cmndFlag = 0;
     ccs2Flag = 0;
 
-
     alpha = 0x80;
 
     fadeFlag = 0;
@@ -779,28 +629,19 @@ ccEntryObj::ccEntryObj()
     grotDeg = 0;
     grotSpd = 0;
 
-
-
-
-
     anmTbl = 0;
     ccsc2 = 0;
     clump2 = 0;
     anm2 = 0;
-
 
     destFunc = 0;
 }
 
 ccEntryObj::~ccEntryObj()
 {
-
-
     if (destFunc != 0) {
         destFunc(this);
     }
-
-
 
     if (ccs2Flag) {
         if (anm2 != 0) {
@@ -810,17 +651,6 @@ ccEntryObj::~ccEntryObj()
             delete clump2;
         }
     }
-
-
-
-
-
-
-
-
-
-
-
 
     if (anm != 0) {
         delete anm;
@@ -832,14 +662,9 @@ ccEntryObj::~ccEntryObj()
 
 void ccEntryObj::routine()
 {
-    class S {
-    public:
-        /* 0x00 */ sceVu0FVECTOR fv;
-        /* 0x10 */ float dirc;
-    };
     sceVu0FVECTOR grad;
     float trad;
-    S* s;
+    EntryObjRoutineScratch* s;
     float ltr;
     if (grotSpd != 0) {
         sceVu0CopyVector(grad, dirc);
@@ -857,32 +682,16 @@ void ccEntryObj::routine()
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-    s = (S*)ccSpadAlloc(sizeof(S));
-
+    s = (EntryObjRoutineScratch*)ccSpadAlloc(sizeof(EntryObjRoutineScratch));
 
     ccTransPosW2P(s->fv, pos);
-
 
     s->fv[0] *= -1.0f;
     s->fv[1] *= -1.0f;
     s->fv[2] = 0.0f;
     s->fv[3] = 1.0f;
 
-
     plDist = sqrtf(sceVu0InnerProduct(s->fv, s->fv));
-
 
     s->dirc = 1.5707964f + atan2f(s->fv[1], s->fv[0]);
 
@@ -894,12 +703,7 @@ void ccEntryObj::routine()
     }
     plDirc = s->dirc;
 
-
     ccSys->spadAdrs = (upointer)s;
-
-
-
-
 
     if (plDist > 7000.0f) {
         dispSW = 0;
@@ -908,46 +712,23 @@ void ccEntryObj::routine()
         dispSW = 1;
     }
 
-
-
-
-
-
-
-
     if (plDist > 10000.0f) {
-
         freezeFlag = 1;
 
-
         if (entParam.entRoot != -1 && entParam.entRoot != 0) {
-
-
-
             deleteCmnd(1);
         }
         else {
-
             deleteCmnd(0);
         }
     }
     else {
-
-
         freezeFlag = 0;
-
-
 
         if (!cmndFlag) {
             ccEntryCmnd(this);
         }
     }
-
-
-
-
-
-
 
     switch (fadeFlag) {
     case 0:
@@ -976,15 +757,7 @@ void ccEntryObj::routine()
 
 void ccEntryObj::deleteCmnd(int flg)
 {
-
     if (!cmndFlag) {
-
-
-
-
-
-
-
         ccDeleteCmnd(this);
 
         cmndFlag = flg != 0;
@@ -998,65 +771,43 @@ void ccEntryCtrl::initEntryCCS()
 
     ccChunkName ccsName;
 
-
-
-    for (i = 0; i < 0x12F; i++) {
+    const int enemyCount = ccGetEnemyCount();
+    for (i = 0; i < enemyCount; i++) {
         ent = &enemyTbl[i].entry;
         if (ent->exist) {
             int ctype;
 
-
-
             ccGetNameCCS(ent->fileList.name, ccsName);
 
-
             ent->ccsc = ccStream::GetCCSAdrs(ccsName);
-#ifdef PC_PORT
-            // The boss's file name is written over the literal (ccGetNameBossCCS: strcpy), which
-            // retail's literals allow; a host compiler may take the literal as it was (writing to
-            // one is undefined) and ask for EUGX. Its own buffer instead.
-            char bossName[32] = "EUGX.CCS";
-            ccFileList bossFileList = { 13, bossName };
-#else
-            ccFileList bossFileList = { 13, "EUGX.CCS" };
-#endif
             ctype = enemyTbl[i].param.base.type;
             if (ctype == 0x40) {
                 ccChunkName ccsName;
+                char bossName[30];
 
-
-
-                bossFileList.category = ent->fileList.category;
-                ccGetNameBossCCS(ent->fileList.name, bossFileList.name);
-                bossFileList.category = ent->fileList.category;
-
-
-                ccGetNameCCS(bossFileList.name, ccsName);
+                ccGetNameBossCCS(ent->fileList.name, bossName);
+                ccGetNameCCS(bossName, ccsName);
 
                 ent->ccsc2 = ccStream::GetCCSAdrs(ccsName);
             }
         }
     }
 
-
-    for (i = 0; i < 0x2D; i++) {
+    const int gimmickCount = ccGetGimmickCount();
+    for (i = 0; i < gimmickCount; i++) {
         ent = &gimmickTbl[i].entry;
         if (ent->exist) {
-
             ccGetNameCCS(ent->fileList.name, ccsName);
-
 
             ent->ccsc = ccStream::GetCCSAdrs(ccsName);
         }
     }
 
-
-    for (i = 0; i < 0xAF; i++) {
+    const int npcCount = ccGetNpcCount();
+    for (i = 0; i < npcCount; i++) {
         ent = &npcTbl[i].entry;
         if (ent->exist) {
-
             ccGetNameCCS(ent->fileList.name, ccsName);
-
 
             ent->ccsc = ccStream::GetCCSAdrs(ccsName);
         }
@@ -1067,13 +818,9 @@ ccEntryList g_entryList = { 0 };
 
 void ccEntryCtrl::deleteEventEntry(ccEntryParam* ep)
 {
-
-
     switch (ep->entRoot) {
-
     case 0:
         if (ep->param[0] != -1) {
-
             saveData->ClearEventEntry(ep->param[0]);
         }
         break;
@@ -1085,16 +832,8 @@ void ccEntryCtrl::entryEnemyObject(ccEntryObj* obj)
     int lid;
     ccEntryParam ep;
 
-
     if (obj->entParam.param[2] != 0) {
-
-
-
-
         if ((ccRand() & 3) == 0) {
-
-
-
             switch (ccRand() & 1) {
             case 0:
                 lid = 0;
@@ -1104,12 +843,7 @@ void ccEntryCtrl::entryEnemyObject(ccEntryObj* obj)
                 break;
             }
 
-
-
-
-
             ccEntryParamCopy(&ep, &obj->entParam);
-
 
             sceVu0CopyVector(ep.pos, obj->pos);
             sceVu0CopyVector(ep.dirc, obj->dirc);
@@ -1117,22 +851,13 @@ void ccEntryCtrl::entryEnemyObject(ccEntryObj* obj)
             ep.id = lid;
             ep.entRoot = 1;
 
-
             ep.land = -1;
-
-
 
             ep.param[0] = ep.param[1] = ep.param[2] = ep.param[3] = -1;
 
-
-
-
-
             entryObject(&ep);
 
-
             effRemoveTrap(ep.pos, 0x67, 0x79);
-
 
             ccSeOn3D(0xD7, ep.pos);
         }
@@ -1160,12 +885,7 @@ void ccEntryCtrl::entryCircleObject(ccEntryObj* obj)
 
     ltype = obj->entParam.param[1];
     if (ltype == -1) {
-
-
-
-
         if ((ccRand() & 7) == 3) {
-
             ltype = 1;
         }
         else {
@@ -1173,20 +893,9 @@ void ccEntryCtrl::entryCircleObject(ccEntryObj* obj)
         }
     }
 
-
-
     lid = obj->entParam.param[2];
     if (lid == -1) {
-
-
         switch (ltype) {
-
-
-
-
-
-
-
         case 1:
             switch (ccRand() & 1) {
             case 0:
@@ -1199,83 +908,32 @@ void ccEntryCtrl::entryCircleObject(ccEntryObj* obj)
             }
             break;
 
-
         case 0:
             lid = ccRandomRegisterEnemy();
             break;
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     ccEntryParamCopy(&ep, &obj->entParam);
     ep.type = ltype;
     ep.id = lid;
     ep.entRoot = 2;
 
-
     ep.land = -1;
-
-
-
-
 
     ClearVector(ep.dirc);
     ep.dirc[2] = obj->plDirc;
 
-
     ep.param[0] = ep.param[1] = ep.param[2] = ep.param[3] = -1;
 
-
-
-
-
-
     if (obj->entParam.entRoot == 0 && ep.type == 0) {
-
-
-
-
-
         ep.param[2] = 0;
-
-
-
-
 
         ep.entRoot = 0;
     }
 
-
-
-
-
-
-
-
-
-
     lnum = obj->entParam.param[3];
     if (lnum == -1) {
-
         entryObject(&ep);
     }
     else {
@@ -1299,35 +957,22 @@ inline int ccCheckEntryEvent(ccEntryParam* ep)
     return ret;
 }
 
-unsigned char ccEntryCtrl::entryObjectCheck(ccEntryParam* ep, ccEntryObj* ret)
+unsigned char ccEntryCtrl::entryObjectCheck(ccEntryParam* ep, ccEntryObj*)
 {
     switch (ep->type) {
-
     case 1:
         switch (ep->id) {
         case 15:
-            // ret is a copy; the caller still returns 0
-
-
-
-            ret = entryMagicCircle(ep);
+            // The caller still returns 0
+            entryMagicCircle(ep);
 
             return 1;
 
-
-
-
-
         case 20:
             if (saveData->CheckFountain(worldman->wordparam->ID)) {
-
                 return 1;
             }
             break;
-
-
-
-
 
         case 0x26:
         case 0x27:
@@ -1337,14 +982,9 @@ unsigned char ccEntryCtrl::entryObjectCheck(ccEntryParam* ep, ccEntryObj* ret)
         case 0x2B:
         case 0x2C:
             if (!ccCheckEntryEvent(ep)) {
-
                 ep->param[2] = 0;
             }
             break;
-
-
-
-
 
         case 0:
         case 1:
@@ -1353,29 +993,17 @@ unsigned char ccEntryCtrl::entryObjectCheck(ccEntryParam* ep, ccEntryObj* ret)
         case 4:
         case 5:
             if (!ccCheckEntryEvent(ep)) {
-
                 ep->param[1] = -1;
             }
             break;
 
-
-
-
-
         case 6:
             if (!ccCheckEntryEvent(ep)) {
-
                 return 1;
             }
             break;
         }
         break;
-
-
-
-
-
-
 
     case 0:
         if (ep->id == -1) {
@@ -1404,38 +1032,18 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
     int lid;
     ret = 0;
 
-
-
-
-
-
     if (entryObjectCheck(ep, ret)) {
-
-
         return ret;
     }
 
-
-
-
-
     if (objNum == 1) {
-
-
-
         if (ep->land == -1) {
-
             sceVu0CopyVector(lpos, ep->pos);
-
-
-
 
             lpos[2] = ccLandHitCheck(lpos, 0x20000002);
 
             sceVu0CopyVector(ep->pos, lpos);
         }
-
-
 
         switch (ep->type) {
         case 0:
@@ -1452,22 +1060,15 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
         }
     }
     else {
-
-
-
-
         sceVu0CopyVector(epos, ep->pos);
         ezd = ep->dirc[2];
-
 
         czd = DEG2RAD(RAD2DEG(6.2831855f / objNum));
 
         ezd = DEG2RAD(RAD2DEG(ezd) - 0x4000);
 
         for (i = 0; i < objNum; i++) {
-
             sceVu0UnitMatrix(lmat);
-
 
             rzd = ezd + czd * i + czd / 2.0f;
             if (rzd > 3.1415927f) {
@@ -1479,28 +1080,18 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
 
             sceVu0RotMatrixZ(lmat, lmat, rzd);
 
-
             ClearVector(lpos);
             lpos[0] = 300.0f;
             sceVu0ApplyMatrix(lpos, lmat, lpos);
 
             sceVu0AddVector(lpos, lpos, epos);
 
-
-
             if (ep->land == -1) {
-
-
-
-
-
                 lpos[2] = ccLandHitCheck(lpos, 0x20000002);
             }
 
             ClearVector(ldirc);
             ldirc[2] = DEG2RAD(RAD2DEG(rzd) + 0x4000);
-
-
 
             sceVu0CopyVector(ep->pos, lpos);
             sceVu0CopyVector(ep->dirc, ldirc);
@@ -1510,21 +1101,7 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
                 ep->param[3] = i;
                 ret = entryEnemy(ep);
 
-
-
-
-
-
-
-
-
-
-
                 if (ep->entRoot != 0 && ep->entRoot != 3) {
-
-
-
-
                     lid = ccRandomRegisterEnemy();
 
                     entT = &enemyTbl[lid].entry;
@@ -1539,8 +1116,6 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
                     }
                 }
 
-
-
                 break;
             case 1:
 
@@ -1553,18 +1128,15 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
         }
     }
 
-
-
     return ret;
 }
 
 ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep)
 {
     ccEntry* entT;
-    int objNum;
+    int objNum = 0;
 
     switch (ep->type) {
-
     case 0:
         if (ep->id == -1) {
             ep->id = ccRandomRegisterEnemy();
@@ -1572,17 +1144,13 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep)
         entT = &enemyTbl[ep->id].entry;
         objNum = entT->esize;
 
-
         objNum = ccRand() % objNum;
         if (objNum < 0) {
             objNum = -objNum;
         }
         objNum++;
 
-
-
         switch (entT->esize) {
-
         case 4:
             if (objNum == 1) {
                 objNum++;
@@ -1598,7 +1166,6 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep)
             break;
         }
 
-
         break;
     case 1:
         entT = &gimmickTbl[ep->id].entry;
@@ -1613,9 +1180,16 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep)
     return entryObject(ep, objNum);
 }
 
+void ccEntryCtrl::routineAllObject()
+{
+    routineEnemy();
+    routineMagicCircle();
+    routineGimmick();
+    routineNpc();
+}
+
 void ccEntryCtrl::deleteAllObject()
 {
-
     deleteAllEnemy();
     deleteAllMagicCircle();
     deleteAllGimmick();
@@ -1628,50 +1202,23 @@ void ccEntryCtrl::initObject(ccEntryObj* lobj)
     sceVu0FVECTOR lpos;
     sceVu0FVECTOR lposp;
     if (lobj->entParam.area == area && lobj->entParam.areaNum == areaNum && lobj->entParam.floor == floor && lobj->entParam.block == block) {
-
-
-
-
-
-
         lobj->objFlag = 1;
 
         lobj->initFlag = 1;
 
         lobj->bodyHit.SetHitSW(1);
 
-
-
-
-
-
-
-
-
-
-
         ep = &lobj->entParam;
         if (ep->land == -1) {
-
-
-
             sceVu0CopyVector(lpos, lobj->pos);
-
-
-
 
             lpos[2] = ccLandHitCheck(lpos, 0x20000002);
 
-
             if (ep->type == 1 && ep->id == 15) {
-
                 lpos[2] += 250.0f;
             }
 
-
             sceVu0CopyVector(ep->pos, lpos);
-
-
 
             sceVu0CopyVector(lobj->pos, ep->pos);
             ccTransPosW2P(lposp, ep->pos);
@@ -1693,7 +1240,6 @@ void ccEntryCtrl::restoreEntry()
     ccEntryObj* lobj;
     int i;
 
-
     el = &g_entryList;
     enNum = el->enNum;
     enHead = el->enHead;
@@ -1710,8 +1256,6 @@ void ccEntryCtrl::restoreEntry()
     npcNum = el->npcNum;
     npcHead = el->npcHead;
     npcFoot = el->npcFoot;
-
-
 
     for (i = 0, lobj = enHead; i < enNum; i++) {
         initObject(lobj);
@@ -1738,11 +1282,9 @@ ccEntryObj* ccEntryCtrl::entryEnemy(ccEntryParam* param)
     ccEntry* entT;
     int eneId;
 
-
     eneId = param->id;
 
     entT = &enemyTbl[eneId].entry;
-
 
     entT->ep = param;
 
@@ -1750,11 +1292,8 @@ ccEntryObj* ccEntryCtrl::entryEnemy(ccEntryParam* param)
 
     initObject(lenNow);
 
-
-
     lenPre = enFoot;
     if (lenPre == 0) {
-
         enHead = lenNow;
     }
     else {
@@ -1766,7 +1305,6 @@ ccEntryObj* ccEntryCtrl::entryEnemy(ccEntryParam* param)
 
     enFoot = lenNow;
 
-
     enNum++;
     return lenNow;
 }
@@ -1776,14 +1314,10 @@ void ccEntryCtrl::deleteEnemy(ccEntryObj* en)
     ccEntryObj* lenPre;
     ccEntryObj* lenNext;
 
-
     lenPre = en->pre;
     lenNext = en->next;
 
-
-
     if (lenPre == 0) {
-
         if (lenNext != 0) {
             lenNext->pre = 0;
         }
@@ -1793,10 +1327,7 @@ void ccEntryCtrl::deleteEnemy(ccEntryObj* en)
         lenPre->next = lenNext;
     }
 
-
-
     if (lenNext == 0) {
-
         if (lenPre != 0) {
             lenPre->next = 0;
         }
@@ -1805,7 +1336,6 @@ void ccEntryCtrl::deleteEnemy(ccEntryObj* en)
     else {
         lenNext->pre = lenPre;
     }
-
 
     enNum--;
 
@@ -1856,34 +1386,13 @@ ccEntryObj* ccEntryCtrl::entryMagicCircle(ccEntryParam* param)
     ccEntryObj* lmcPre;
     ccEntryObj* lmcNow;
     ccEntry* entT;
-    int gimId;
     ccEntryParam* ep;
     sceVu0FVECTOR lpos;
     // Unused
-    gimId = param->id;
     ep = param;
     entT = &gimmickTbl[15].entry;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     sceVu0CopyVector(lpos, param->pos);
-
-
-
-
 
     lpos[2] = ccLandHitCheck(lpos, 0x20000002);
 
@@ -1891,20 +1400,14 @@ ccEntryObj* ccEntryCtrl::entryMagicCircle(ccEntryParam* param)
 
     sceVu0CopyVector(param->pos, lpos);
 
-
-
-
     entT->ep = ep;
 
     lmcNow = (ccEntryObj*)entT->func(entT);
 
     initObject(lmcNow);
 
-
-
     lmcPre = mcFoot;
     if (lmcPre == 0) {
-
         mcHead = lmcNow;
     }
     else {
@@ -1914,7 +1417,6 @@ ccEntryObj* ccEntryCtrl::entryMagicCircle(ccEntryParam* param)
     lmcNow->next = 0;
 
     mcFoot = lmcNow;
-
 
     mcNum++;
     return lmcNow;
@@ -1928,9 +1430,7 @@ void ccEntryCtrl::deleteMagicCircle(ccEntryObj* mc)
     lmcPre = mc->pre;
     lmcNext = mc->next;
 
-
     if (lmcPre == 0) {
-
         if (lmcNext != 0) {
             lmcNext->pre = 0;
         }
@@ -1940,10 +1440,7 @@ void ccEntryCtrl::deleteMagicCircle(ccEntryObj* mc)
         lmcPre->next = lmcNext;
     }
 
-
-
     if (lmcNext == 0) {
-
         if (lmcPre != 0) {
             lmcPre->next = 0;
         }
@@ -1952,7 +1449,6 @@ void ccEntryCtrl::deleteMagicCircle(ccEntryObj* mc)
     else {
         lmcNext->pre = lmcPre;
     }
-
 
     mcNum--;
 
@@ -2005,11 +1501,9 @@ ccEntryObj* ccEntryCtrl::entryGimmick(ccEntryParam* param)
     ccEntry* entT;
     int gimId;
 
-
     gimId = param->id;
 
     entT = &gimmickTbl[gimId].entry;
-
 
     entT->ep = param;
 
@@ -2017,12 +1511,9 @@ ccEntryObj* ccEntryCtrl::entryGimmick(ccEntryParam* param)
 
     initObject(lgimNow);
 
-
-
     lgimPre = gimFoot;
 
     if (lgimPre == 0) {
-
         gimHead = lgimNow;
     }
     else {
@@ -2033,7 +1524,6 @@ ccEntryObj* ccEntryCtrl::entryGimmick(ccEntryParam* param)
     lgimNow->next = 0;
 
     gimFoot = lgimNow;
-
 
     gimNum++;
     return lgimNow;
@@ -2046,9 +1536,7 @@ void ccEntryCtrl::deleteGimmick(ccEntryObj* gim)
     lgimPre = gim->pre;
     lgimNext = gim->next;
 
-
     if (lgimPre == 0) {
-
         if (lgimNext != 0) {
             lgimNext->pre = 0;
         }
@@ -2058,10 +1546,7 @@ void ccEntryCtrl::deleteGimmick(ccEntryObj* gim)
         lgimPre->next = lgimNext;
     }
 
-
-
     if (lgimNext == 0) {
-
         if (lgimPre != 0) {
             lgimPre->next = 0;
         }
@@ -2070,7 +1555,6 @@ void ccEntryCtrl::deleteGimmick(ccEntryObj* gim)
     else {
         lgimNext->pre = lgimPre;
     }
-
 
     gimNum--;
 
@@ -2120,11 +1604,9 @@ ccEntryObj* ccEntryCtrl::entryNpc(ccEntryParam* param)
     ccEntry* entT;
     int npcId;
 
-
     npcId = param->id;
 
     entT = &npcTbl[npcId].entry;
-
 
     entT->ep = param;
 
@@ -2132,12 +1614,9 @@ ccEntryObj* ccEntryCtrl::entryNpc(ccEntryParam* param)
 
     initObject(lnpcNow);
 
-
-
     lnpcPre = npcFoot;
 
     if (lnpcPre == 0) {
-
         npcHead = lnpcNow;
     }
     else {
@@ -2148,7 +1627,6 @@ ccEntryObj* ccEntryCtrl::entryNpc(ccEntryParam* param)
     lnpcNow->next = 0;
 
     npcFoot = lnpcNow;
-
 
     npcNum++;
     return lnpcNow;
@@ -2161,9 +1639,7 @@ void ccEntryCtrl::deleteNpc(ccEntryObj* npc)
     lnpcPre = npc->pre;
     lnpcNext = npc->next;
 
-
     if (lnpcPre == 0) {
-
         if (lnpcNext != 0) {
             lnpcNext->pre = 0;
         }
@@ -2173,10 +1649,7 @@ void ccEntryCtrl::deleteNpc(ccEntryObj* npc)
         lnpcPre->next = lnpcNext;
     }
 
-
-
     if (lnpcNext == 0) {
-
         if (lnpcPre != 0) {
             lnpcPre->next = 0;
         }
@@ -2185,7 +1658,6 @@ void ccEntryCtrl::deleteNpc(ccEntryObj* npc)
     else {
         lnpcNext->pre = lnpcPre;
     }
-
 
     npcNum--;
 
@@ -2233,35 +1705,16 @@ void ccThEntryCtrl(void* data)
     ccTscb* tsm;
     ccEntryCtrl* entc;
 
-
-
     tsm = (ccTscb*)data;
     tsm->name = "ENTRY";
 
     tsm->mask |= 0x10;
 
-
-
-
-
-
-
-
-
     entc = new ccEntryCtrl;
 
     g_entCtrl = entc;
 
-
-
-
-
-
-
-
     SetDeleteFunc(tsm, ccThEntryCtrlDelete, entc);
-
-
 
     entc->area = game->area;
     switch (entc->area) {
@@ -2278,68 +1731,14 @@ void ccThEntryCtrl(void* data)
     entc->floor = game->floor;
     entc->block = game->block;
 
-
-
     if (g_entryList.flag) {
-
         entc->restoreEntry();
     }
     else {
-
         g_entryList.flag = 1;
     }
 
-
-
     entc->initEntryCCS();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     switch (entc->area) {
     case 0:
@@ -2347,24 +1746,14 @@ void ccThEntryCtrl(void* data)
     case 1:
     case 2:
 
-
-
-
         worldman->EntryGimmick();
         break;
     }
 
-
     ccEntryEventMng();
     while (1) {
-
-
-
         tsm->Breath(1);
-        entc->routineEnemy();
-        entc->routineMagicCircle();
-        entc->routineGimmick();
-        entc->routineNpc();
+        entc->routineAllObject();
     }
 }
 
@@ -2414,37 +1803,16 @@ void ccThEntryCtrlDelete(void* t)
     int gameSta;
     entc = (ccEntryCtrl*)t;
 
-
-
-
-
     gameSta = game->GetStatus();
 
-
     if (game->CheckSceneReplace() || gameSta != 5) {
-
-
-
-
-
-
-
-
         entc->deleteAllObject();
     }
     else {
-
-
-
-
-
         ccDeleteFieldEnemy(entc);
         ccDeleteFieldGimmick(entc);
         entc->deleteAllNpc();
     }
-
-
-
 
     g_entryList.enNum = entc->enNum;
     g_entryList.enHead = entc->enHead;
@@ -2459,37 +1827,12 @@ void ccThEntryCtrlDelete(void* t)
     g_entryList.npcHead = entc->npcHead;
     g_entryList.npcFoot = entc->npcFoot;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    if (gameSta != 5) {
+        imoq::Vector<int>().swap(ccRegisterEnemyTbl);
+        imoq::Vector<int>().swap(ccRegisterDrainTbl);
+        imoq::Vector<int>().swap(ccRegisterGimmickTbl);
+        imoq::Vector<int>().swap(ccRegisterNpcTbl);
+    }
 
     if (entc) {
         delete entc;
@@ -2514,7 +1857,7 @@ void ccThDrainEnemy(void* data)
     ccEntry* ent1;
     ccEntry* entd;
     ccStream* ccs1;
-    ccStream* ccs2;
+    ccStream* ccs2 = nullptr;
     ccStream* ccsd;
     sceVu0FVECTOR pos;
     sceVu0FVECTOR dirc;
@@ -2558,7 +1901,7 @@ void ccThDrainEnemy(void* data)
 
     entd = &enemyTbl[did].entry;
     ccsd = entd->ccsc;
-    wk->cmp1 = new ccClump((ccClumpChunk*)ccs1->GetChunkAdrsF("CMP_trall", 0));
+    wk->cmp1 = new ccClump((ccClumpChunk*)GetChunk(ccs1, "CMP_trall"));
     ccEntryChangeCLUT(ent1, wk->cmp1);
     wk->anm1 = new ccAnm;
     wk->anm1->ApplyClump(wk->cmp1, ccs1);
@@ -2567,7 +1910,7 @@ void ccThDrainEnemy(void* data)
     wk->anm1->SetShadowSw(0);
     if (wk->eflag) {
         ccGetNameBossAnm(ene->anmTbl[6], cname);
-        wk->cmp2 = new ccClump((ccClumpChunk*)ccs2->GetChunkAdrsF("CMP_trall", 0));
+        wk->cmp2 = new ccClump((ccClumpChunk*)GetChunk(ccs2, "CMP_trall"));
         wk->anm2 = new ccAnm;
         wk->anm2->ApplyClump(wk->cmp2, ccs2);
         wk->anm2->SetAnm((ccAnmChunk*)ccs2->GetChunkAdrsF(cname, 0), 0);
@@ -2575,7 +1918,7 @@ void ccThDrainEnemy(void* data)
         wk->anm2->SetShadowSw(0);
     }
 
-    wk->cmpd = new ccClump((ccClumpChunk*)ccsd->GetChunkAdrsF("CMP_trall", 0));
+    wk->cmpd = new ccClump((ccClumpChunk*)GetChunk(ccsd, "CMP_trall"));
     ccEntryChangeCLUT(entd, wk->cmpd);
     wk->anmd = new ccAnm;
     wk->anmd->ApplyClump(wk->cmpd, ccsd);

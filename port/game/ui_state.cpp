@@ -3,6 +3,8 @@
 // (Kite first), Kite's target and the enemies near him, the place, the battle, and Kite's items.
 // Read as the menus read them (menu.cpp: GetHP, base->level, base->gold, saveData's item lists).
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/constants.h"
+#include "source/itemtbl.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/gamectrl.h"
@@ -156,7 +158,7 @@ void stat_changes(ccChar* c, imoq_ui_char* o)
 short char_id(ccChar* c)
 {
     for (int i = 0; i < 3; i++) {
-        if (c == ccPartyManager.memberChar[i] && ccPartyManager.memberID[i] >= 0 && ccPartyManager.memberID[i] < 18) {
+        if (c == ccPartyManager.memberChar[i] && ccPartyManager.memberID[i] >= 0 && ccPartyManager.memberID[i] < imoq::kTotalCharacterCount) {
             return (short)ccPartyManager.memberID[i];
         }
     }
@@ -404,24 +406,27 @@ bool key_item_usable(int ca, int id)
     return true;
 }
 
-// Kite's key items, page by page as the Key Items page lists them (SetImportantItemList without its
-// cursor; the pages as ImportantItemMenu counts them).
+// Kite's key items, page by page as the Key Items page lists them (SetImportantItemList, by id on
+// each page, without touching the menu's own list; the pages as ImportantItemMenu counts them).
 void fill_key_items(imoq_ui_state* s)
 {
-    static ccItemList list[291];
     s->key_item_count = 0;
-    if (!ccMenu) {
+    if (!ccMenu || !saveData) {
         return;
     }
+    std::span<char> keys = saveData->KeyItems();
+    const int count = std::min(ccGetItemCount(15), static_cast<int>(keys.size()));
     int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
     for (int p = 0; p < pages; p++) {
-        ccMenu->SetImportantItemList(p, list, 0);
-        for (int i = 0; i < 291 && list[i].category >= 0 && s->key_item_count < 96; i++) {
+        for (int id = 0; id < count && s->key_item_count < 96; id++) {
+            if (keys[id] <= 0 || ccGetKeyItemPage(id) != p) {
+                continue;
+            }
             int n = s->key_item_count++;
-            s->key_items[n].id = list[i].id;
+            s->key_items[n].id = (short)id;
             s->key_items[n].page = (short)p;
-            s->key_items[n].count = list[i].num;
-            s->key_items[n].usable = key_item_usable(list[i].category, list[i].id) ? 1 : 0;
+            s->key_items[n].count = keys[id];
+            s->key_items[n].usable = key_item_usable(15, id) ? 1 : 0;
         }
     }
 }
@@ -430,7 +435,7 @@ void fill_key_items(imoq_ui_state* s)
 // stats as shown (value / 10), added effects, EXP, equipment and skills.
 void fill_party_menu(imoq_ui_char* o, ccChar* c, int id, bool kite)
 {
-    if (id < 0 || id >= 18 || !c->personality) {
+    if (id < 0 || id >= imoq::kTotalCharacterCount || !c->personality) {
         return;
     }
     ccSpcParam* p = (ccSpcParam*)c->personality;
@@ -1012,7 +1017,7 @@ bool options_shape(int t, int* n, int* first, unsigned* disabled)
         *disabled = (unsigned)ccMenu->reverseHead & ((1u << *n) - 1);
         return true;
     }
-    if (!ccMenu || t < 0 || t >= 88 || t != ccMenu->menu || g_menu_text_menu != t) {
+    if (!ccMenu || t < 0 || t >= kMenuIdle || t != ccMenu->menu || g_menu_text_menu != t) {
         return false;
     }
     ccMenuList* ml = PC_MenuListOf(t);
@@ -1234,14 +1239,14 @@ void game_ui_state(imoq_ui_state* s)
     s->menu_type = s->menu_parent = s->menu_root = -1;
     if (ccMenu) {
         int t = ccMenu->CheckMenuType();
-        if (t == 88) { // (changing to another: the one it's changing to)
+        if (t == kMenuIdle) { // (changing to another: the one it's changing to)
             t = ccMenu->menuNext;
         }
-        if (t >= 0 && t < 89) {
+        if (t >= 0 && t < kMenuCount) {
             s->menu_type = (short)t;
             s->menu_parent = (short)PC_MenuParent(t);
             int r = t;
-            for (int k = 0; k < 8 && PC_MenuParent(r) >= 0 && PC_MenuParent(r) < 89; k++) {
+            for (int k = 0; k < 8 && PC_MenuParent(r) >= 0 && PC_MenuParent(r) < kMenuCount; k++) {
                 r = PC_MenuParent(r);
             }
             s->menu_root = (short)r;
@@ -1336,9 +1341,9 @@ void game_ui_state(imoq_ui_state* s)
         }
         fill_char(&s->party[i], c, kite);
         int id = ccPartyManager.memberID[i];
-        if (id >= 0 && id < 18) {
+        if (id >= 0 && id < imoq::kTotalCharacterCount) {
             s->party[i].id = id;
-            s->party[i].job = saveData->spcParam[id].job;
+            s->party[i].job = saveData->GetSpcParam(id)->job;
             fill_party_menu(&s->party[i], c, id, i == 0);
         }
         s->party[i].face = PC_MenuFaceRow(i); // (players in a party too, online: their body's face)
@@ -1378,8 +1383,11 @@ void game_ui_state(imoq_ui_state* s)
     s->storage_open = s->storage_count = 0;
     if (s->menu_type == 26 || s->menu_type == 54 || s->menu_type == 55) {
         s->storage_open = 1;
-        ccItemList* sl = saveData->GetPlItemList();
-        for (int i = 0; sl && i < 40; sl++, i++) {
+        for (ccItemList& slot : saveData->GetPlItemList()) {
+            ccItemList* sl = &slot;
+            if (s->storage_count >= (int)(sizeof s->storage / sizeof s->storage[0])) {
+                break;
+            }
             if (sl->category >= 0 && sl->id >= 0 && sl->num > 0) {
                 imoq_ui_item* it = &s->storage[s->storage_count++];
                 it->category = sl->category;
@@ -1508,14 +1516,14 @@ void game_ui_state(imoq_ui_state* s)
     s->options[IMOQ_OPT_VOICE] = saveData->voice == 1 ? 0 : 1; // (the Voice screen's rows: English first)
     s->options[IMOQ_OPT_TEXT_WINDOW] = saveData->strWinMode ? 1 : 0;
     s->member_count = 0;
-    for (int id = 1; id < 18; id++) { // (0: Kite)
+    for (int id = 1; id < imoq::kTotalCharacterCount; id++) { // (0: Kite)
         if (!PC_UiMemberListed(id)) {
             continue;
         }
         int n = s->member_count++;
         s->members[n].id = (short)id;
-        s->members[n].job = saveData->spcParam[id].job;
-        s->members[n].level = saveData->spcParam[id].base.level;
+        s->members[n].job = saveData->GetSpcParam(id)->job;
+        s->members[n].level = saveData->GetSpcParam(id)->base.level;
         s->members[n].in_party = ccPartyManager.CheckMemberID(id) != -1 ? 1 : 0;
         s->members[n].available = PC_UiMemberCallable(id) ? 1 : 0;
         char nm[40];

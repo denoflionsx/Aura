@@ -56,6 +56,15 @@ int patch_text(const std::filesystem::path& dir);
 
 // A table the game registered (game/include/source/*_registry.inc): its memory and size, or null.
 void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
+// Every table a unit registered: name, address, size
+struct RegisteredTable {
+    std::string name;
+    void* address;
+    unsigned long bytes;
+};
+std::vector<RegisteredTable> registered_tables(const std::string& unit);
+// Every typed table of this type, in any unit (tools/gen_text_registry.py: "T:VOICE_DATA")
+std::vector<RegisteredTable> registered_tables_of_type(const std::string& type);
 
 // The asset overlay's edited STREAM members (stream.cpp): each packed, gzipped and appended to an
 // extended copy of its STREAM file, the game's stream tables pointed at it. The count of members.
@@ -109,7 +118,15 @@ std::vector<uint8_t> ccs_pack_cached(const std::filesystem::path& dir, const std
 // the same bytes), packed from the unpacked tree at `tree` (DATA.BIN, with
 // PC_AssetsUnpack, and the sound banks unpacked there just before) and checked against the disc,
 // the rest as the disc has them. Written to `out` (through a temporary file). The count of files.
-int write_base(const std::filesystem::path& tree, const std::filesystem::path& out);
+// A file the base archive takes from elsewhere than the disc it's built from (another volume's
+// disc, or one built at the first launch): it's added, or replaces the disc's file of its path.
+struct BaseExtra {
+    std::string path;               // "STREAM/STR3E.BIN"
+    std::string iso;                // a disc image it's on (at lsn, size bytes), or
+    uint32_t lsn = 0, size = 0;
+    std::filesystem::path host_file; // a file on this machine
+};
+int write_base(const std::filesystem::path& tree, const std::filesystem::path& out, const std::vector<BaseExtra>& extras = {});
 
 // The patchers with their edits given (mods: every file of a mod is an edit; the asset overlay's
 // patch_text/patch_streams/patch_sound find theirs by date): TEXT units by name -> their JSON file,

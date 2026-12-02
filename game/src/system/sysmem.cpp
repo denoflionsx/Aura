@@ -13,9 +13,6 @@ upointer ccHeap::useEnd;
 upointer ccHeap::useEndB;
 unsigned int ccHeap::useMax;
 unsigned int ccHeap::useSize;
-// Unused; retail's link dropped them
-static ccTscb* hmtsm;
-static int hmflag;
 ccHeapFreeList2 ccHeapFree::freeTbl[257];
 #ifdef PC_PORT
 // A block's header: 0x10 on the PS2, 0x20 with native pointers. The smallest free fragment
@@ -34,29 +31,7 @@ void ccHeap::InitFirst()
     ccHeap* he;
     ccHeapFree* free;
 
-
-
-
-
-
-
-
-
-
-
-
     if (reinterpret_cast<upointer>(_stack_size) != 0x8000) {
-
-
-
-
-
-
-
-
-
-
-
         ccHalt();
     }
 
@@ -69,7 +44,6 @@ void ccHeap::InitFirst()
 #endif
     ht = static_cast<ccHeap*>(malloc(heap_size - 0x10));
     if (ht == 0) {
-
         ccHalt();
     }
     he = reinterpret_cast<ccHeap*>(reinterpret_cast<spointer>(ht) + heap_size - 0x10) - 1;
@@ -84,14 +58,7 @@ void ccHeap::InitFirst()
     useEnd = reinterpret_cast<upointer>(ht + 1);
     useMax = useSize = 0;
 
-
-
     ccHeapFree::InitTbl();
-
-
-
-
-
 
     ht->before = 0;
     ht->next = he;
@@ -134,16 +101,12 @@ ccHeapFree* ccHeapFree::SearchFree(unsigned int l_size)
         }
     }
 
-
     lend = &freeTbl[256];
     for (lnow = lend->next; lnow != lend; lnow = lnow->next) {
-
         if (((ccHeapFree*)lnow)->size >= l_size) {
-
             return (ccHeapFree*)lnow;
         }
     }
-
 
     return 0;
 }
@@ -155,18 +118,11 @@ void ccHeapFree::AddTbl(unsigned int l_size)
     ccHeapFreeList2* lnow;
 
     if (l_size < 0x1000) {
-
         ltop = &freeTbl[l_size >> 4];
-
 
         size = l_size;
 
-
-
-
-
         if (&list <= ltop->next) {
-
             list.Insert_After(ltop);
             return;
         }
@@ -178,14 +134,11 @@ void ccHeapFree::AddTbl(unsigned int l_size)
         }
         list.Insert_After(ltop);
 
-
         return;
     }
     ltop = &freeTbl[256];
 
-
     size = l_size;
-
 
     for (lnow = ltop->next; lnow != ltop; lnow = lnow->next) {
         if (&list < lnow) {
@@ -202,20 +155,11 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
     int dif;
     ccHeap* before;
     ccHeap* next;
-    ccHeap* now;
     ccHeapFree* free;
+    ccHeap* now;
     ccHeap* top;
     unsigned int fsize;
     unsigned int al;
-
-
-
-
-
-
-
-
-
 
     dif = DIntr();
 #ifdef PC_PORT
@@ -224,47 +168,24 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
     size = (align + 0x1F + size) & ~0xF;
 #endif
     if (!(flag & 2)) {
-
-
         if ((free = ccHeapFree::SearchFree(size)) == 0) {
-
-
             RestoreInterrupts(dif);
-
-
 
             if (flag & 1) {
                 return 0;
             }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
         halt:
             ccHalt();
         }
-
 
         before = free->heap;
         next = before->next;
         now = (ccHeap*)free;
 
-
         free->list.Remove();
     }
     else {
-
-
         top = ccHeap::heapTop;
         before = ccHeap::heapEnd;
         do {
@@ -278,25 +199,16 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
             }
         } while (before != top);
 
-
-
         if ((upointer)free < ccHeap::useEndB) {
             if (fsize >= 0x20) {
                 free->list.Remove();
             }
         }
 
-
-
-
         now = (ccHeap*)((char*)next - size);
 
         if ((upointer)now < ccHeap::useEnd) {
-
-
             RestoreInterrupts(dif);
-
-
 
             if (flag & 1) {
                 return 0;
@@ -305,8 +217,6 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
             goto halt;
         }
     }
-
-
 
     if (align) {
 #ifdef PC_PORT
@@ -320,44 +230,23 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
         }
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     now->size = size;
     now->before = before;
     now->next = next;
     next->before = now;
     before->next = now;
 
-
     ccHeap::useSize += size;
     if (ccHeap::useMax < ccHeap::useSize) {
         ccHeap::useMax = ccHeap::useSize;
     }
 
-
     if (!(flag & 2)) {
-
-
         if (ccHeap::useEnd < (upointer)(free = (ccHeapFree*)((char*)now + size))) {
             ccHeap::useEnd = (upointer)free;
         }
 
         fsize = reinterpret_cast<upointer>(next) - reinterpret_cast<upointer>(free);
-
 
         if (fsize >= 0x20) {
             free->AddTbl(fsize);
@@ -371,11 +260,8 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
         }
     }
 
-
     else if ((upointer)now < ccHeap::useEndB) {
         ccHeap::useEndB = (upointer)now;
-
-
 
         free = (ccHeapFree*)((char*)before + before->size);
         fsize = (char*)now - (char*)free;
@@ -389,39 +275,7 @@ static void* _ccMalloc(unsigned int align, unsigned int size, unsigned int, int 
     PC_HeapFill(now + 1, size - PC_HEAP_HEADER);
 #endif
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     RestoreInterrupts(dif);
-
 
     return now + 1;
 }
@@ -436,9 +290,6 @@ static void _ccFree(void* adrs)
         return;
     }
     dif = DIntr();
-
-
-
 
     now = (ccHeap*)adrs - 1;
     before = now->before;
@@ -456,28 +307,7 @@ static void _ccFree(void* adrs)
     before->next = next;
     next->before = before;
 
-
     ccHeap::useSize -= now->size;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     if ((upointer)now < ccHeap::useEnd) {
         ccHeapFree* free;
@@ -486,9 +316,6 @@ static void _ccFree(void* adrs)
         if (ccHeap::useEnd == (upointer)now + now->size) {
             ccHeap::useEnd = (upointer)before + before->size;
         }
-
-
-
 
         free = (ccHeapFree*)((char*)now + now->size);
         size = reinterpret_cast<upointer>(next) - reinterpret_cast<upointer>(free);
@@ -502,12 +329,6 @@ static void _ccFree(void* adrs)
             free->list.Remove();
         }
 
-
-
-
-
-
-
         size = reinterpret_cast<upointer>(next) - reinterpret_cast<upointer>(free);
         if (size >= 0x20) {
             free->AddTbl(size);
@@ -515,14 +336,9 @@ static void _ccFree(void* adrs)
         }
     }
 
-
-
     else if (ccHeap::useEndB == (upointer)now) {
         ccHeapFree* free;
         unsigned int size;
-
-
-
 
         free = reinterpret_cast<ccHeapFree*>(reinterpret_cast<upointer>(before) + before->size);
 
@@ -530,7 +346,6 @@ static void _ccFree(void* adrs)
             free->list.Remove();
         }
 
-
         free = reinterpret_cast<ccHeapFree*>(reinterpret_cast<upointer>(before) + before->size);
         size = reinterpret_cast<upointer>(next) - reinterpret_cast<upointer>(free);
         if (size >= 0x20) {
@@ -538,20 +353,8 @@ static void _ccFree(void* adrs)
             free->heap = before;
         }
 
-
-
         ccHeap::useEndB = (upointer)next;
     }
-
-
-
-
-
-
-
-
-
-
 
     RestoreInterrupts(dif);
 }
@@ -570,31 +373,19 @@ int ccMemReduce(void* adrs, unsigned int newsize)
     newsize = (newsize + 0x1F) & ~0xF;
 #endif
     if (newsize == now->size) {
-
         return 0;
     }
 
-
-
     dif = DIntr();
 
-
-
-
     next = now->next;
-
 
     ccHeap::useSize -= now->size - newsize;
 
     if ((upointer)now < ccHeap::useEnd) {
-
-
         if (ccHeap::useEnd == (upointer)now + now->size) {
             ccHeap::useEnd = (upointer)now + newsize;
         }
-
-
-
 
         free = (ccHeapFree*)((char*)now + now->size);
         size = reinterpret_cast<upointer>(next) - reinterpret_cast<upointer>(free);
@@ -602,13 +393,7 @@ int ccMemReduce(void* adrs, unsigned int newsize)
             free->list.Remove();
         }
 
-
         free = (ccHeapFree*)((char*)now + newsize);
-
-
-
-
-
 
         size = reinterpret_cast<upointer>(next) - reinterpret_cast<upointer>(free);
         if (size >= 0x20) {
@@ -617,52 +402,47 @@ int ccMemReduce(void* adrs, unsigned int newsize)
         }
     }
 
-
-
     else if (ccHeap::useEndB == (upointer)now) {
         ccHeap::useEndB = (upointer)next;
     }
 
     now->size = newsize;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     RestoreInterrupts(dif);
-
-
 
     return 1;
 }
 
+void (*ccAllocObserver)(void* adrs, unsigned int size, void* caller) = nullptr;
+void (*ccFreeObserver)(void* adrs) = nullptr;
+
+void* ccAllocateFrom(unsigned int align, unsigned int size, int flag, void* caller)
+{
+    void* adrs = _ccMalloc(align, size, 0, flag);
+    if (ccAllocObserver && adrs) {
+        ccAllocObserver(adrs, size, caller);
+    }
+    return adrs;
+}
+
 void* ccMalloc(unsigned int size)
 {
-    return _ccMalloc(0, size, 0, 0);
+    return ccAllocateFrom(0, size, 0, __builtin_return_address(0));
 }
 
 void* ccMallocB(unsigned int size)
 {
-    return _ccMalloc(0, size, 0, 2);
+    return ccAllocateFrom(0, size, 2, __builtin_return_address(0));
 }
 
 void* ccMemalign(unsigned int align, unsigned int size)
 {
-    return _ccMalloc(align, size, 0, 0);
+    return ccAllocateFrom(align, size, 0, __builtin_return_address(0));
 }
 
 void* ccMemalignB(unsigned int align, unsigned int size)
 {
-    return _ccMalloc(align, size, 0, 2);
+    return ccAllocateFrom(align, size, 2, __builtin_return_address(0));
 }
 
 #ifdef PC_PORT
@@ -675,6 +455,9 @@ void* ccMemalignTryTop(unsigned int align, unsigned int size)
 
 void ccFree(void* adrs)
 {
+    if (ccFreeObserver && adrs) {
+        ccFreeObserver(adrs);
+    }
     _ccFree(adrs);
 }
 
@@ -685,7 +468,7 @@ void* ccGameOperatorNew(usize size)
 void* operator new(usize size)
 #endif
 {
-    return _ccMalloc(0, size, 0, 0);
+    return ccAllocateFrom(0, size, 0, __builtin_return_address(0));
 }
 
 #ifdef PC_PORT
@@ -694,5 +477,5 @@ void ccGameOperatorDelete(void* adrs)
 void operator delete(void* adrs)
 #endif
 {
-    _ccFree(adrs);
+    ccFree(adrs);
 }

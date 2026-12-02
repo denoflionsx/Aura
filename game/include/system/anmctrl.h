@@ -18,12 +18,6 @@ public:
     /* 0x08 */ ccAnmIndex* anmIndex;
 } __attribute__((aligned(16))); /* size 0x10 */
 
-class ccAnmIndexCntTbl {
-public:
-    /* 0x00 */ unsigned int lcnum;
-    /* 0x04 */ ccAnmCtrl* ctrl;
-}; /* size 0x8 */
-
 class ccAnmCtrlColorFix {
 public:
     /* 0x00 */ unsigned int val;

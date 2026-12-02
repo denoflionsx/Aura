@@ -150,7 +150,12 @@ void sceVu0OuterProduct(float v0[4], float v1[4], float v2[4])
 void sceVu0Normalize(float v0[4], float v1[4])
 {
     float len = std::sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2]);
-    float q = 1.0f / len;
+    // VU0's divide gives the largest float, not infinity, for a zero length: a zero vector
+    // normalizes to zero there instead of NaN (Kite's attack on an enemy at his own spot)
+    float q = len > 0.0f ? 1.0f / len : 3.40282347e38f;
+    if (q > 3.40282347e38f) {
+        q = 3.40282347e38f;
+    }
     float x = v1[0] * q;
     float y = v1[1] * q;
     float z = v1[2] * q;

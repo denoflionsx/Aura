@@ -12,7 +12,7 @@ void* memmove(void* dst, const void* src, unsigned int n);
 void* memcpy(void* dst, const void* src, unsigned int n);
 char* strcpy(char* dst, const char* src);
 char* strncpy(char* dst, const char* src, unsigned int n);
-char* strcat(char* dst, const char* src);
+char* strcat(const char* dst, const char* src);
 char* strchr(const char* s, int c);
 char* strstr(const char* s, const char* needle);
 char* strtok(char* s, const char* separators);

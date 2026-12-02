@@ -19,9 +19,6 @@ public:
     /* 0x60 */ int resetFlag;
     /* 0x64 */ float resetDirc;
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_CAMERA[sizeof(CAMERA) == 0x70 ? 1 : -1];
-#endif
 
 extern CAMERA* activeCamPtr;
 
@@ -82,5 +79,7 @@ extern int camRevLR;
 extern int camRevUD;
 extern CAMERA ecam;
 extern CAMERA tcam;
+extern sceVu0FVECTOR vibrateOffset;
+extern sceVu0FMATRIX vibrateMatrix;
 
 #endif

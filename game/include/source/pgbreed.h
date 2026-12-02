@@ -62,9 +62,9 @@ public:
     /* 0x2B8 */ float pgScale;
     /* 0x2BC */ float camdist;
     /* 0x2C0 */ float camdeg;
-    /* 0x2C4 */ char** markPos;
-    /* 0x2C8 */ char** markPosRes;
-    /* 0x2CC */ char** anmTbl;
+    /* 0x2C4 */ const char** markPos;
+    /* 0x2C8 */ const char** markPosRes;
+    /* 0x2CC */ const char** anmTbl;
     /* 0x2D0 */ GROWTH_PARAM grow;
     /* 0x2E8 */ GROWTH_PARAM* gSaveParam;
     /* 0x2EC */ int camFlag;
@@ -103,9 +103,6 @@ public:
     void moveCam();
     void testDisp();
 }; /* size 0x330 */
-#ifndef PC_PORT
-typedef char check_size_ccPGuso[sizeof(ccPGuso) == 0x330 ? 1 : -1];
-#endif
 
 extern FOOD_PARAM foodTbl[];
 

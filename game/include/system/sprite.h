@@ -51,9 +51,9 @@ public:
     void CopyTex(ccSprite* m);
     void Trans();
     void SetPrim(int m, int t);
-    void SetTex(char* ccs, char* chunk, int tr);
+    void SetTex(const char* ccs, const char* chunk, int tr);
     void MakePacket(int code, int t);
-    void MakePacketStr(char* str, int t);
+    void MakePacketStr(const char* str, int t);
     void SendPacket();
 
     void SetColor(ulong col)
@@ -119,6 +119,14 @@ public:
         cy *= s;
     }
 
+    void Scale(float x, float y)
+    {
+        sx *= x;
+        sy *= y;
+        cx *= x;
+        cy *= y;
+    }
+
     void SetPos(float x, float y)
     {
         dx = x;
@@ -150,9 +158,6 @@ public:
         return layer;
     }
 }; /* size 0xd0 */
-#ifndef PC_PORT
-typedef char check_size_ccSprite[sizeof(ccSprite) == 0xd0 ? 1 : -1];
-#endif
 
 class ccMask : public ccSprite {
 public:
@@ -163,9 +168,6 @@ public:
     void MakePacketS(int code, int t);
     void SendPacketS();
 }; /* size 0xd8 */
-#ifdef __MWERKS__
-typedef char check_size_ccMask[sizeof(ccMask) == 0xd8 ? 1 : -1];
-#endif
 
 inline void SetAlphaBlendType(ccSprite* s, int t)
 {

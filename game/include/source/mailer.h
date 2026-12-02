@@ -1,7 +1,7 @@
 #ifndef SOURCE_MAILER_H
 #define SOURCE_MAILER_H
 
-#include "msl_vector.h"
+#include "imoq/vector.h"
 #include "source/rect.h"
 #include "system/syslayer.h"
 
@@ -16,65 +16,65 @@ class ccReMailData;
 class MailList_control {
 public:
     /* 0x0 */ ccAnm* Mailview;
-    /* 0x4 */ char* MailviewList;
+    /* 0x4 */ const char* MailviewList;
     /* 0x8 */ ccClump* NowPhot;
     /* 0xC */ ccClump* OldPhot;
-    /* 0x10 */ char* PhotName[27];
-    /* 0x7C */ ccStream* Tempstream;
-    /* 0x80 */ int PrePos;
-    /* 0x84 */ int Predel;
-    /* 0x88 */ int MinMax;
-    /* 0x8C */ int RePos;
-    /* 0x90 */ int Redel;
-    /* 0x94 */ int shiftRemit;
-    /* 0x98 */ int UpRemit;
-    /* 0x9C */ float IconScale;
-    /* 0xA0 */ unsigned char IconSFlg;
-    /* 0xA2 */ signed short NewMailNum;
-    /* 0xA4 */ int ResNo;
-    /* 0xA8 */ int checkNo;
-    /* 0xAC */ int lock;
-    /* 0xB0 */ int ResMode;
-    /* 0xB4 */ int PreResMode;
-    /* 0xB8 */ int PreResPos;
-    /* 0xBC */ unsigned char ChangePhotFlg;
-    /* 0xBD */ unsigned char ResW_RDEL_Flg;
-    /* 0xBE */ unsigned char ResW_DEL_Flg;
-    /* 0xC0 */ signed short RepeatCount;
-    /* 0xC4 */ ccMask* mask;
-    /* 0xC8 */ std::vector<ccMailData*> NEWmaillist;
-    /* 0xD4 */ std::vector<ccMailData*> maillist;
-    /* 0xE0 */ ccLayer* kanjiLayer;
-    /* 0xE4 */ ccLayer* resLayer;
-    /* 0xE8 */ ccLayer* reskLayer;
-    /* 0xEC */ int counter;
-    /* 0xF0 */ int mailnumber;
-    /* 0xF4 */ int Numremit;
-    /* 0xF8 */ ccKanji* kMail;
-    /* 0xFC */ ccKanji* kanji;
-    /* 0x100 */ ccKanji* reskanji;
-    /* 0x104 */ ccKanji* ResSen;
-    /* 0x108 */ ccMask* resmask;
-    /* 0x10C */ char** sentence;
-    /* 0x110 */ char** ResSentence;
-    /* 0x114 */ int ResubMode;
-    /* 0x118 */ int preMode;
-    /* 0x11C */ int MailMode;
-    /* 0x120 */ int reflg;
-    /* 0x124 */ int alpha;
-    /* 0x128 */ int mailNO;
-    /* 0x12C */ int pushflg;
-    /* 0x130 */ int pushcnt;
-    /* 0x134 */ int damyflg;
-    /* 0x138 */ ccMailData* mail;
-    /* 0x13C */ RECT scrsize;
-    /* 0x14C */ RECT laysize;
-    /* 0x15C */ RECT ressize;
-    /* 0x16C */ RECT reLaysize;
-    /* 0x17C */ ccKanji* tmp_ResSen;
-    /* 0x180 */ char** tmp_ResSentence;
-    /* 0x184 */ ccKanji* InfoKanji;
-    /* 0x188 */ ccKanji* MailnumKanji;
+    /* 0x10 */ const char* PhotName[30];
+    /* 0x88 */ ccStream* Tempstream;
+    /* 0x8C */ int PrePos;
+    /* 0x90 */ int Predel;
+    /* 0x94 */ int MinMax;
+    /* 0x98 */ int RePos;
+    /* 0x9C */ int Redel;
+    /* 0xA0 */ int shiftRemit;
+    /* 0xA4 */ int UpRemit;
+    /* 0xA8 */ float IconScale;
+    /* 0xAC */ unsigned char IconSFlg;
+    /* 0xAE */ signed short NewMailNum;
+    /* 0xB0 */ int ResNo;
+    /* 0xB4 */ int checkNo;
+    /* 0xB8 */ int lock;
+    /* 0xBC */ int ResMode;
+    /* 0xC0 */ int PreResMode;
+    /* 0xC4 */ int PreResPos;
+    /* 0xC8 */ unsigned char ChangePhotFlg;
+    /* 0xC9 */ unsigned char ResW_RDEL_Flg;
+    /* 0xCA */ unsigned char ResW_DEL_Flg;
+    /* 0xCC */ signed short RepeatCount;
+    /* 0xD0 */ ccMask* mask;
+    /* 0xD4 */ imoq::Vector<ccMailData*> NEWmaillist;
+    /* 0xE0 */ imoq::Vector<ccMailData*> maillist;
+    /* 0xEC */ ccLayer* kanjiLayer;
+    /* 0xF0 */ ccLayer* resLayer;
+    /* 0xF4 */ ccLayer* reskLayer;
+    /* 0xF8 */ int counter;
+    /* 0xFC */ int mailnumber;
+    /* 0x100 */ int Numremit;
+    /* 0x104 */ ccKanji* kMail;
+    /* 0x108 */ ccKanji* kanji;
+    /* 0x10C */ ccKanji* reskanji;
+    /* 0x110 */ ccKanji* ResSen;
+    /* 0x114 */ ccMask* resmask;
+    /* 0x118 */ const char** sentence;
+    /* 0x11C */ const char** ResSentence;
+    /* 0x120 */ int ResubMode;
+    /* 0x124 */ int preMode;
+    /* 0x128 */ int MailMode;
+    /* 0x12C */ int reflg;
+    /* 0x130 */ int alpha;
+    /* 0x134 */ int mailNO;
+    /* 0x138 */ int pushflg;
+    /* 0x13C */ int pushcnt;
+    /* 0x140 */ int damyflg;
+    /* 0x144 */ ccMailData* mail;
+    /* 0x148 */ RECT scrsize;
+    /* 0x158 */ RECT laysize;
+    /* 0x168 */ RECT ressize;
+    /* 0x178 */ RECT reLaysize;
+    /* 0x188 */ ccKanji* tmp_ResSen;
+    /* 0x18C */ const char** tmp_ResSentence;
+    /* 0x190 */ ccKanji* InfoKanji;
+    /* 0x194 */ ccKanji* MailnumKanji;
 
     int MainMailer();
     MailList_control();
@@ -127,9 +127,6 @@ public:
     {
         l->SetFrame(x, y, w, h, w / 2.0f, h / 2.0f, ax, ay);
     }
-}; /* size 0x18C */
-#ifndef PC_PORT
-typedef char check_size_MailList_control[sizeof(MailList_control) == 0x18C ? 1 : -1];
-#endif
+}; /* size 0x198 */
 
 #endif

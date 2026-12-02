@@ -58,26 +58,15 @@ void game_heap_dump() // the game's hook (game_hooks.cpp registers it; the crash
 #include "source/entctrl.h"
 #include "source/enetable.h"
 
-class FILELIST { // filelib.cpp's
-public:
-    int category;
-    char name[32];
-    signed short deleteCnt;
-    signed short addFlag;
-};
-extern int sceneFileListNum;
-extern FILELIST sceneFileList[];
+void PC_SceneFileListLog(); // filelib.cpp
 extern ccStream* ccscRoot;
 extern "C" void ps2_log(const char* fmt, ...);
 
 void PC_CcsMissing(const char* name)
 {
     ps2_log("[ccs] %s is asked for but not loaded (the game halts)", name ? name : "?");
-    ps2_log("[ccs] the scene's file list (%d):", sceneFileListNum);
-    for (int i = 0; i < sceneFileListNum; i++) {
-        ps2_log("[ccs]   %d %s (cat %d, add %d)", i, sceneFileList[i].name, sceneFileList[i].category, sceneFileList[i].addFlag);
-    }
-    for (int i = 0; i < 303; i++) { // the enemies there, for initEntryCCS (entctrl.cpp), which asks for each one's
+    PC_SceneFileListLog();
+    for (int i = 0; i < ccGetEnemyCount(); i++) { // the enemies there, for initEntryCCS (entctrl.cpp), which asks for each one's
         ccEntry* e = &enemyTbl[i].entry;
         if (e->exist) {
             ps2_log("[ccs] enemy %d (%s, type 0x%x, gold %d): file %s", i, enemyTbl[i].param.base.ccsname ? enemyTbl[i].param.base.ccsname : "?",

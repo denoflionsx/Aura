@@ -19,9 +19,6 @@ public:
     /* 0x20 */ sceVu0FVECTOR pos;
     /* 0x30 */ ccClump* rock;
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_FLOATROCK[sizeof(FLOATROCK) == 0x40 ? 1 : -1];
-#endif
 
 class EVENTAREAB8 : public EVENTAREA {
 public:
@@ -51,11 +48,9 @@ public:
     int IsMove();
     void HitDisable(int num);
     void HitEnable(int num);
+    void UpdateDisc();
     void DrawRock();
 }; /* size 0xcc0 */
-#ifndef PC_PORT
-typedef char check_size_EVENTAREAB8[sizeof(EVENTAREAB8) == 0xcc0 ? 1 : -1];
-#endif
 
 class ThunderData {
 public:

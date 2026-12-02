@@ -11,12 +11,6 @@
 #include "pc_vk_render.h"
 #endif
 
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
-
 FIELD_MESH::FIELD_MESH()
 {
     disp = 1;
@@ -40,7 +34,7 @@ void FIELD_MESH::SetParent(FIELD* p)
     parent = p;
 }
 
-void FIELD_MESH::SetClump(ccStream* ccs, char* name)
+void FIELD_MESH::SetClump(ccStream* ccs, const char* name)
 {
     model = new ccModel((ccModelChunk*)ccs->GetChunkAdrsF(name, 0));
     model->Duplicate(39);
@@ -78,22 +72,12 @@ void FIELD_MESH::draw()
     ofs_y = lp[1];
 
     if (dispSW) {
-
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l < 8400.0f) {
-
-
-
-
-
-
             s = (S*)ccSpadAlloc(sizeof(S));
-
 
             sceVu0UnitMatrix(s->local_world);
             sceVu0TransMatrix(s->local_world, s->local_world, wp);
-
-
 
             if (l < 6700.0f) {
                 s->t = 1.0f;
@@ -103,33 +87,13 @@ void FIELD_MESH::draw()
                 s->t /= 500.0f;
             }
 
-
             SetParam(s, s->t);
-
 
             model->Draw(&s->param);
 
             ccSys->spadAdrs = (upointer)s;
         }
     }
-}
-
-static inline void SetVertexHeightFirst(FIELD_MESH* m, ccModelDmaVertex* v, int x, int y)
-{
-    float h;
-
-    h = m->parent->GetHeight(x, y);
-    if (h > m->maxz) {
-        m->maxz = h;
-    }
-
-    if (h < m->minz) {
-        m->minz = h;
-    }
-
-    h = h / m->model->vertexScale;
-    h = 4096.0f * h;
-    v->z = h;
 }
 
 static inline void SetVertexHeight(FIELD_MESH* m, ccModelDmaVertex* v, int x, int y)
@@ -159,45 +123,25 @@ static inline void SetVertexColor(FIELD_MESH* m, ccModelDmaColor* c, int x, int 
     c->b = col[2];
 }
 
-// FAKEMATCH
-#pragma optimization_level 1
 void FIELD_MESH::SetMESH2(int x, int y, int, int)
 {
     ccMmat* mat;
     ccModelDmaVertex* vertexData;
-    ccModelDmaNormal* normalData;
     ccModelDmaColor* colorData;
-
-
 
     mat = model->mmat;
     vertexData = mat->vertexData;
-    normalData = mat->normalData;
     colorData = mat->colorData;
-
-
-
-
-
 
     minz = 5000.0f;
     maxz = -5000.0f;
 
-
-
-
-
-
-
-
-
-    SetVertexHeightFirst(this, &vertexData[0], (x << 1), (y << 1) + 1);
+    SetVertexHeight(this, &vertexData[0], (x << 1), (y << 1) + 1);
     SetVertexHeight(this, &vertexData[1], (x << 1), (y << 1));
     SetVertexHeight(this, &vertexData[2], (x << 1) + 1, (y << 1) + 1);
     SetVertexColor(this, &colorData[0], (x << 1), (y << 1) + 1);
     SetVertexColor(this, &colorData[1], (x << 1), (y << 1));
     SetVertexColor(this, &colorData[2], (x << 1) + 1, (y << 1) + 1);
-
 
     SetVertexHeight(this, &vertexData[3], (x << 1) + 1, (y << 1));
     SetVertexHeight(this, &vertexData[4], (x << 1) + 1, (y << 1) + 1);
@@ -219,7 +163,6 @@ void FIELD_MESH::SetMESH2(int x, int y, int, int)
     SetVertexColor(this, &colorData[9], (x << 1) + 2, (y << 1));
     SetVertexColor(this, &colorData[10], (x << 1) + 2, (y << 1) + 1);
     SetVertexColor(this, &colorData[11], (x << 1) + 1, (y << 1));
-
 
     SetVertexHeight(this, &vertexData[12], (x << 1), (y << 1) + 2);
     SetVertexHeight(this, &vertexData[13], (x << 1), (y << 1) + 1);
@@ -249,42 +192,7 @@ void FIELD_MESH::SetMESH2(int x, int y, int, int)
     SetVertexColor(this, &colorData[22], (x << 1) + 2, (y << 1) + 2);
     SetVertexColor(this, &colorData[23], (x << 1) + 1, (y << 1) + 1);
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     model->bbox->center[2] = (minz + maxz) / 2.0f;
-
-
-
-
-
-
-
-
-
-
 
     model->bbox->vertex[0][2] = minz;
     model->bbox->vertex[1][2] = maxz;
@@ -292,8 +200,6 @@ void FIELD_MESH::SetMESH2(int x, int y, int, int)
     PC_VkInvalidateMesh(mat);
 #endif
 }
-
-#pragma optimization_level reset
 
 static inline void PlaceMesh(FIELD_MESH* m, int x, int y, float dx, float dy)
 {
@@ -309,29 +215,11 @@ static inline void PlaceMesh(FIELD_MESH* m, int x, int y, float dx, float dy)
 
 void FIELD_MESH::RelocateMesh(int x, int y)
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     mx = x;
     my = y;
 
-    pos[0] = 600.0f + 1200.0f * x;
-    pos[1] = 600.0f + 1200.0f * y;
+    pos[0] = FIELD::kQuadUnits + FIELD::kChipUnits * x;
+    pos[1] = FIELD::kQuadUnits + FIELD::kChipUnits * y;
 
     PlaceMesh(this, mx, my, 0.0f, 0.0f);
 }

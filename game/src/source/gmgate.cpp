@@ -1,8 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 883 after 101
-#pragma name_counter 945 after 142
-#pragma name_counter 1006 after 186
 #include "source/gmgate.h"
 
 #include "source/calc.h"
@@ -21,9 +16,6 @@
 #include "libvu0.h"
 #include "math.h"
 
-// Unused; retail's link dropped them
-static char chaosgateAnimTbl1[1][30];
-static char chaosgateAnimTbl2[3][30];
 static ccChgate* chgate;
 
 static void ccDestChaosGate(ccEntryObj* obj);
@@ -35,30 +27,22 @@ void ccSetChaosGate()
     sceVu0FVECTOR ldirc;
     ccDummyPosChunk* dmy;
 
-
     dmy = (ccDummyPosChunk*)GetChunk(worldman->roottown->ccs, "DMY_gate");
-
-
-
-
 
     ldirc[0] = 0.0f;
     ldirc[1] = 0.0f;
     ldirc[2] = DEG2RAD(-0x8000);
 
-
     sceVu0CopyVector(ep.pos, dmy->pos);
     sceVu0CopyVector(ep.dirc, ldirc);
-
 
     ep.id = 0x10;
     ep.type = 1;
     ep.area = 0;
-    ep.areaNum = game->town;
-    ep.floor = game->floor;
-    ep.block = game->block;
+    ep.areaNum = game->GetTown();
+    ep.floor = game->GetFloor();
+    ep.block = game->GetBlock();
     ep.entRoot = -1;
-
 
     g_entCtrl->entryObject(&ep);
 }
@@ -78,7 +62,6 @@ static void ccDestChaosGate(ccEntryObj* obj)
 
     gw = (ccChgate*)obj;
 
-
     delete gw->anm1;
     delete gw->clump1;
 }
@@ -87,40 +70,25 @@ ccChgate::ccChgate(ccEntry* ent)
 {
     ccEntryParam* lep;
 
-
-
-
     lep = ent->ep;
     ccEntryParamCopy(&entParam, lep);
-
-
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
 
-
-
     gimId = lep->id;
-
-
 
     SetBaseParam(ccGetGimmickParam(0x10));
 
-
     affectFunc = chaosGateInfluence;
-
 
     gateSw = 0;
     seCnt = 0;
     anm1end = 0;
 
-
-
     ccsc = ent->ccsc;
 
-
-    clump = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_xmgtwav0", 0));
-
+    clump = new ccClump((ccClumpChunk*)GetChunk(ccsc, "CMP_xmgtwav0"));
 
     anm = new ccAnm;
 
@@ -129,9 +97,7 @@ ccChgate::ccChgate(ccEntry* ent)
     anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF("ANM_xmgtcir1", 0), 0);
     anm->SetFogSw(0);
 
-
-    clump1 = new ccClump((ccClumpChunk*)ccsc->GetChunkAdrsF("CMP_xmgtcir0", 0));
-
+    clump1 = new ccClump((ccClumpChunk*)GetChunk(ccsc, "CMP_xmgtcir0"));
 
     anm1 = new ccAnm;
 
@@ -142,8 +108,6 @@ ccChgate::ccChgate(ccEntry* ent)
 
     sceVu0CopyVector(gatePos, pos);
     sceVu0CopyVector(gateDirc, dirc);
-
-
 
     destFunc = ccDestChaosGate;
 }
@@ -162,7 +126,6 @@ unsigned char ccChgate::main()
 
         worldman->SetActiveLayer(5);
         Draw();
-
 
         if (gateSw) {
             anm1end = anm1->AnimateForward() != 0;
@@ -239,18 +202,6 @@ static void chaosGateInfluence(ccChar* p)
 
 void ccGetChgatePosDirc(float* p, float* d)
 {
-
     sceVu0CopyVector(p, chgate->pos);
     sceVu0CopyVector(d, chgate->dirc);
-}
-
-// FAKEMATCH
-static int DroppedDebugDisp()
-{
-    int n;
-
-    n = ccSys->count;
-    font->SetColor(7);
-    font->SetType(0);
-    return n;
 }

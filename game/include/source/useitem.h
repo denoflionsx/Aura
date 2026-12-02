@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef USEITEM_H
 #define USEITEM_H
 

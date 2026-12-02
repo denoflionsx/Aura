@@ -29,25 +29,27 @@ public:
     /* 0x0D0 */ int Range;
     /* 0x0D4 */ int HiRange;
     /* 0x0D8 */ float MaxRenge;
-    /* 0x0DC */ float Xrot;
-    /* 0x0E0 */ signed short deg;
-    /* 0x0E2 */ signed short memDircZ;
-    /* 0x0E4 */ signed short RemitRotMax;
-    /* 0x0E6 */ signed short RemitRot;
-    /* 0x0E8 */ int count;
-    /* 0x0EC */ int Pushcount;
-    /* 0x0F0 */ sceVu0FVECTOR RotZ;
-    /* 0x100 */ float ZrotCont;
-    /* 0x104 */ float BasisRot;
-    /* 0x108 */ float LimitRot;
-    /* 0x10C */ int CameraType;
-    /* 0x110 */ sceVu0FVECTOR ExVec;
-    /* 0x120 */ unsigned char ExFlg;
-    /* 0x124 */ float ExTransfer;
-    /* 0x128 */ char ExLock;
-    /* 0x129 */ unsigned char ZrotControlFlg;
-    /* 0x12C */ ccChar* tempChar;
-    /* 0x130 */ sceVu0FVECTOR* test;
+    // CamMain raises CamPos by this height, scaled by 1 - Renp.
+    /* 0x0DC */ float ZOffset;
+    /* 0x0E0 */ float Xrot;
+    /* 0x0E4 */ signed short deg;
+    /* 0x0E6 */ signed short memDircZ;
+    /* 0x0E8 */ signed short RemitRotMax;
+    /* 0x0EA */ signed short RemitRot;
+    /* 0x0EC */ int count;
+    /* 0x0F0 */ int Pushcount;
+    /* 0x100 */ sceVu0FVECTOR RotZ;
+    /* 0x110 */ float ZrotCont;
+    /* 0x114 */ float BasisRot;
+    /* 0x118 */ float LimitRot;
+    /* 0x11C */ int CameraType;
+    /* 0x120 */ sceVu0FVECTOR ExVec;
+    /* 0x130 */ unsigned char ExFlg;
+    /* 0x134 */ float ExTransfer;
+    /* 0x138 */ char ExLock;
+    /* 0x139 */ unsigned char ZrotControlFlg;
+    /* 0x13C */ ccChar* tempChar;
+    /* 0x140 */ sceVu0FVECTOR* test;
 
     void CamMain();
     void QuakeCam(float* vec);
@@ -67,6 +69,12 @@ public:
         return Xrot;
     }
 
+    // The kyvia constructors set the camera pitch through a setter.
+    void SetXrot(float x)
+    {
+        Xrot = x;
+    }
+
     void SetInitLockFlag(unsigned char f)
     {
         InitLock = f;
@@ -82,9 +90,12 @@ public:
     unsigned int pcQuakeTick;
     unsigned char pcQuakeShown;
 #endif
-}; /* size 0x140 */
-#ifndef PC_PORT
-typedef char check_size_ccBossCam[sizeof(ccBossCam) == 0x140 ? 1 : -1];
-#endif
+
+    // Inferred setter; it evaluates the camera before the range.
+    void SetMaxRenge(float r)
+    {
+        MaxRenge = r;
+    }
+}; /* size 0x150 */
 
 #endif

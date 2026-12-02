@@ -17,7 +17,6 @@
  *       0.01           Mar,29,1999     shibuya
  */
 
-
 #ifndef __libdev__
 #define __libdev__
 

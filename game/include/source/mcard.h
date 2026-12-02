@@ -11,9 +11,6 @@ public:
     /* 0x0C */ int format;
     /* 0x10 */ int result;
 }; /* size 0x14 */
-#ifndef PC_PORT
-typedef char check_size_MC_INFO[sizeof(MC_INFO) == 0x14 ? 1 : -1];
-#endif
 
 class ccMcard {
 public:
@@ -25,16 +22,23 @@ public:
     int getInfo(int portNum, int slot);
     int Format(int portNum, int slot);
     int MakeDir(int portNum, int slot);
-    int DataWrite(int portNum, int slot, int fileNum, void* buf, int size);
     int SaveSys(int portNum, int slot, void* buf, int size);
-    int DataRead(int portNum, int slot, int fileNum, void* buf, int size, int vol);
     int ReadSys(int portNum, int slot, void* buf, int size, int vol);
     int CheckPort(int portNum, int slot);
+
+    // Files of a save slot: the base save (dhdataNN) and its extension (dhextNN). SlotRead returns
+    // the byte count, kSlotMissing when the file does not exist, or kSlotError; SlotWrite (which
+    // requires the whole buffer to be written) and SlotDelete return 0 on success. `vol` selects a
+    // volume's save directory; only the unified directory has extension files.
+    static constexpr int kSlotBase = 0;
+    static constexpr int kSlotExt = 1;
+    static constexpr int kSlotMissing = -2;
+    static constexpr int kSlotError = -1;
+    int SlotRead(int portNum, int fileNum, int file, void* buf, int size, int vol = 4);
+    int SlotWrite(int portNum, int fileNum, int file, const void* buf, int size);
+    int SlotDelete(int portNum, int fileNum, int file);
     void errorCheck(int, int);
 }; /* size 0x42c */
-#ifndef PC_PORT
-typedef char check_size_ccMcard[sizeof(ccMcard) == 0x42c ? 1 : -1];
-#endif
 
 extern ccMcard* ccMc;
 

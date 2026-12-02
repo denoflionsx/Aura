@@ -20,7 +20,6 @@ public:
     /* 0x20 */ float anmSpd;
     /* 0x24 */ int targetType;
 }; /* size 0x28 */
-typedef char check_size_ccEnemyThinkParam[sizeof(ccEnemyThinkParam) == 0x28 ? 1 : -1];
 
 class ccEnemySkillParam {
 public:
@@ -31,9 +30,6 @@ public:
     /* 0x78 */ ccSkillParam ski0;
     /* 0xB0 */ ccSkillParam ski1;
 }; /* size 0xe8 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemySkillParam[sizeof(ccEnemySkillParam) == 0xe8 ? 1 : -1];
-#endif
 
 class ccEnemyParam {
 public:
@@ -43,9 +39,6 @@ public:
     /* 0x60 */ signed short PP;
     /* 0x62 */ signed short PPcount;
 }; /* size 0x64 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyParam[sizeof(ccEnemyParam) == 0x64 ? 1 : -1];
-#endif
 
 class ccEnemySkill {
 public:
@@ -59,9 +52,6 @@ public:
     /* 0x08 */ ccSkillParam* skiParam;
     /* 0x0C */ ccChar* skiTarget;
 }; /* size 0x10 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemySkill[sizeof(ccEnemySkill) == 0x10 ? 1 : -1];
-#endif
 
 class ccEnemy : public ccEntryObj {
 public:
@@ -122,20 +112,9 @@ public:
     ccEnemy();
     unsigned char main();
 
-
-
-
-
-
-
-
-
-
-
-
     virtual unsigned char freeze()
     {
-        return freezeFlag != 0;
+        return freezeFlag;
     }
     virtual void think()
     {
@@ -196,14 +175,11 @@ public:
     void noteEnemy();
     void clearConditionEnemy();
 }; /* size 0x340 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemy[sizeof(ccEnemy) == 0x340 ? 1 : -1];
-#endif
 
 class ccEnemyWpInfo {
 public:
-    /* 0x00 */ char* dmyName;
-    /* 0x04 */ char* objName;
+    /* 0x00 */ const char* dmyName;
+    /* 0x04 */ const char* objName;
     /* 0x08 */ int type;
     /* 0x0C */ float scale;
     /* 0x10 */ float inpAlpha;
@@ -212,9 +188,6 @@ public:
     /* 0x18 */ unsigned short edgeNum;
     /* 0x20 */ sceVu0FVECTOR pos[4];
 }; /* size 0x60 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyWpInfo[sizeof(ccEnemyWpInfo) == 0x60 ? 1 : -1];
-#endif
 
 class ccEnemyWeaponCtrl {
 public:
@@ -226,9 +199,6 @@ public:
     void ctrl(ccEntryObj* lobj);
     void note(ccEntryObj* lobj, ccAnmNote* note);
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyWeaponCtrl[sizeof(ccEnemyWeaponCtrl) == 0x8 ? 1 : -1];
-#endif
 
 class ccEnemyDustInfo {
 public:
@@ -242,9 +212,6 @@ public:
     /* 0x0C */ float radius;
     /* 0x10 */ sceVu0FVECTOR opos;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyDustInfo[sizeof(ccEnemyDustInfo) == 0x20 ? 1 : -1];
-#endif
 
 class ccEnemyDustCtrl {
 public:
@@ -255,9 +222,6 @@ public:
     ~ccEnemyDustCtrl();
     void ctrl(ccEntryObj* lobj, int note);
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyDustCtrl[sizeof(ccEnemyDustCtrl) == 0x8 ? 1 : -1];
-#endif
 
 void ccEnemyInfluence(ccChar* ch);
 

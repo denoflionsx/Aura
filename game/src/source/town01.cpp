@@ -1,18 +1,6 @@
 #ifdef PC_PORT
 #include "pc_hud.h"
 #endif
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 937 after 99
-#pragma name_counter 1030 after 182
-#pragma name_counter 1303 after 435
-#pragma name_counter 900099 after 464
-#pragma name_counter 1334 after 471
-#pragma name_counter 1332 after 472
-#pragma name_counter 900106 after 474
-#pragma name_counter 1378 after 499
-#pragma name_counter 1560 after 679
-#pragma name_counter 1841 after 912
 #include "source/town01.h"
 
 #include "portability.h"
@@ -39,6 +27,7 @@
 
 #include "libvu0.h"
 #include "math.h"
+#include <iterator>
 #ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
@@ -72,9 +61,9 @@ STATIC_OBJ_INFO RT_OBJTABLE00[11] = {
     { 0, 0, "ANM_sr1shi1_a", 2, "DMY_sr1shi02", 7500.0f },
 };
 
-char* watername[4] = { "OBJ_wat00", "OBJ_wat2_00", "OBJ_wat3_00", "OBJ_wat4_00" };
+const char* watername[4] = { "OBJ_wat00", "OBJ_wat2_00", "OBJ_wat3_00", "OBJ_wat4_00" };
 
-char* wateranmname[4] = { "ANM_sr1wat1_a", "ANM_sr1wat2_a", "ANM_sr1wat3_a", "ANM_sr1wat4_a" };
+const char* wateranmname[4] = { "ANM_sr1wat1_a", "ANM_sr1wat2_a", "ANM_sr1wat3_a", "ANM_sr1wat4_a" };
 
 LIGHT_INFO town00Light[6] = {
     { 0, "LGT_sr1lig1" }, { 1, "LGT_sr1omn01" }, { 1, "LGT_sr1omn02" }, { 1, "LGT_sr1omn03" }, { 1, "LGT_sr1omn04" }, { 1, "LGT_sr1omn05" },
@@ -84,15 +73,8 @@ LIGHT_INFO town00Light[6] = {
 static const float mapX = 340.0f;
 static const float mapY = 36.0f;
 
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
-
 inline void SetMapFrame(ccLayer* l)
 {
-#pragma stale_hascall(1, 0, 0, 1, 0, 1, 0, 1)
     l->view->SetFrame(340.0f, 36.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
 }
 
@@ -121,20 +103,13 @@ ROOTTOWN01::ROOTTOWN01()
     ccTexChunk* texc;
     townCode = 0;
 
-
     worldman->mapLayer = new ccLayer(50, 0);
     SetMapFrame(worldman->mapLayer);
-
-
-
 
     mapw = 140;
     maph = 256;
     stepw = 1.55f;
     steph = 1.6f;
-
-
-
 
     if (saveData->crisis) {
         ccs = ccStream::GetCCSAdrs("town01d");
@@ -147,33 +122,17 @@ ROOTTOWN01::ROOTTOWN01()
     g = 0x48;
     b = 0x14;
 
-
-
-
     fogcolor = r | (g << 8) | (b << 16);
     cc3d->SetFog(1000.0f, 7500.0f, 0.0f, 85.0f, fogcolor);
 
-
-
-
-    for (i = 0; i < 50; i++) {
-        modelArray[i] = 0;
+    for (i = 0; i < std::ssize(RT_MODELTABLE00); i++) {
+        modelArray.push_back(new STATICMODEL(ccs, &RT_MODELTABLE00[i]));
     }
-    for (i = 0; i < 15; i++) {
-        anmArray[i] = 0;
+    for (i = 0; i < std::ssize(RT_OBJTABLE00); i++) {
+        anmArray.push_back(new STATICOBJECT(ccs, &RT_OBJTABLE00[i]));
     }
 
-    for (i = 0; i < sizeof(RT_MODELTABLE00) / sizeof(STATIC_MODEL_INFO); i++) {
-        modelArray[i] = new STATICMODEL(ccs, &RT_MODELTABLE00[i]);
-    }
-    for (i = 0; i < sizeof(RT_OBJTABLE00) / sizeof(STATIC_OBJ_INFO); i++) {
-        anmArray[i] = new STATICOBJECT(ccs, &RT_OBJTABLE00[i]);
-    }
-
-
-
-
-    bg = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr1bac1", 0));
+    bg = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr1bac1"));
     bg->SetFogSw(0);
 
     cbg[0] = 0;
@@ -181,20 +140,13 @@ ROOTTOWN01::ROOTTOWN01()
     cbg[2] = 0;
 
     if (saveData->crisis) {
-        cbg[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr1dat1_1", 0));
-        cbg[1] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr1dat1_2", 0));
-        cbg[2] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_sr1dat1_3", 0));
+        cbg[0] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr1dat1_1"));
+        cbg[1] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr1dat1_2"));
+        cbg[2] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr1dat1_3"));
         cbg[0]->SetFogSw(0);
         cbg[1]->SetFogSw(0);
         cbg[2]->SetFogSw(0);
     }
-
-
-
-
-
-
-
 
     waterAnm[0] = new ccAnm;
     waterAnm[0]->SetAnm((ccAnmChunk*)GetChunk(wat1, wateranmname[0]), 0);
@@ -221,8 +173,6 @@ ROOTTOWN01::ROOTTOWN01()
     waterAnm[2]->SetMatrix_PosRotZYX(pos, rot);
     waterAnm[2]->AnimateForward();
 
-
-
     SetWaterTexDesc(desc);
     desc.pos[0].x = 0x380;
     desc.pos[0].y = 0;
@@ -231,10 +181,7 @@ ROOTTOWN01::ROOTTOWN01()
     ChangeTexOf(obj, texChunk, 0);
     waterObj[0] = obj;
 
-
-
-
-
+    map[3] = 0;
     if (saveData->crisis) {
         map[0] = new ccMask(0x80, 0x20);
         map[0]->layer = worldman->mapLayer;
@@ -256,9 +203,6 @@ ROOTTOWN01::ROOTTOWN01()
     map[2]->layer = worldman->mapLayer;
     map[2]->SetTex("xallow0", "TEX_xallow0", 1);
 
-
-
-
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
 
@@ -268,29 +212,28 @@ ROOTTOWN01::ROOTTOWN01()
 
     lightNum = 0;
 
+    lightList.clear();
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
 
-    for (i = 0; i < sizeof(town00Light) / sizeof(LIGHT_INFO); i++) {
+    for (i = 0; i < std::ssize(town00Light); i++) {
         switch (town00Light[i].type) {
         case 0:
             dist = (ccDistantLight*)GetSubst(lgtAnm, town00Light[i].lightName);
             cc3d->lightGrp.AddGrp(dist);
             worldman->SetLightDirection(dist);
-            lightList[lightNum] = dist;
+            lightList.push_back(dist);
             lightNum++;
             break;
         case 1:
             omni = (ccOmniLight*)GetSubst(lgtAnm, town00Light[i].lightName);
             cc3d->lightGrp.AddGrp(omni);
-            lightList[lightNum] = omni;
+            lightList.push_back(omni);
             lightNum++;
             break;
         }
     }
-
-
-
 
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -301,8 +244,6 @@ ROOTTOWN01::ROOTTOWN01()
 ROOTTOWN01::~ROOTTOWN01()
 {
     int i;
-
-
 
     for (i = 0; i < 3; i++) {
         delete waterAnm[i];
@@ -365,12 +306,11 @@ ICONPOS RT01ICONPOS[6] = {
 
 void ROOTTOWN01::DrawObj(float* camPos)
 {
-
     int i;
 
     objTexGrp->LockBlt();
 
-    for (i = 0; i < sizeof(RT_MODELTABLE00) / sizeof(STATIC_MODEL_INFO); i++) {
+    for (i = 0; i < std::ssize(RT_MODELTABLE00); i++) {
         if (modelArray[i]->type == 2) {
             if (clip[0]) {
                 if (i != 7 && i != 9 && i != 10 && i != 12 && i != 14 && i != 15) {
@@ -446,10 +386,9 @@ void ROOTTOWN01::DrawObj2(float* camPos)
 {
     int i;
 
-
     objTexGrp2->LockBlt();
 
-    for (i = 0; i < sizeof(RT_MODELTABLE00) / sizeof(STATIC_MODEL_INFO); i++) {
+    for (i = 0; i < std::ssize(RT_MODELTABLE00); i++) {
         if (modelArray[i]->type == 3) {
             if (clip[0]) {
                 if (i != 18 && i != 20 && i != 21 && i != 23 && i != 25 && i != 26) {
@@ -466,7 +405,7 @@ void ROOTTOWN01::DrawObj2(float* camPos)
             }
         }
     }
-    for (i = 0; i < sizeof(RT_OBJTABLE00) / sizeof(STATIC_OBJ_INFO); i++) {
+    for (i = 0; i < std::ssize(RT_OBJTABLE00); i++) {
         if (anmArray[i]->type == 3) {
             if (!(camPos[0] < -3000.0f && camPos[1] < -3200.0f)) {
                 anmArray[i]->Draw();
@@ -484,7 +423,7 @@ void ROOTTOWN01::DrawFloor(float* camPos)
     int i;
 
     floorTexGrp->LockBlt();
-    for (i = 0; i < sizeof(RT_MODELTABLE00) / sizeof(STATIC_MODEL_INFO); i++) {
+    for (i = 0; i < std::ssize(RT_MODELTABLE00); i++) {
         if (modelArray[i]->type == floorType) {
             if (clip[0]) {
                 if (i != 0 && i != 2 && i != 3 && i != 5) {
@@ -556,9 +495,6 @@ void ROOTTOWN01::DrawMap()
     y /= 100.0f;
     y *= steph;
 
-
-
-
     if (cy) {
         addy = (int)y;
         if (addy > cy) {
@@ -574,9 +510,6 @@ void ROOTTOWN01::DrawMap()
         }
     }
 
-
-
-
     map[0]->SetDrawSize(140.0f, 160.0f);
     map[0]->SetTexelSize(140, 160);
     map[0]->SetTexPos(0, cy + addy, 1);
@@ -584,8 +517,6 @@ void ROOTTOWN01::DrawMap()
     map[0]->SetCenter(0.0f, 0.0f);
     map[0]->SetAlpha(128);
     map[0]->MakePacket(0, 1);
-
-
 
     map[2]->SetTexPos(0, 0, 1);
     map[2]->SetTexelSize(16, 16);
@@ -603,16 +534,9 @@ void ROOTTOWN01::DrawMap()
 #endif
         map[2]->MakePacketS(0, 1);
 
-
-
-
-
     map[1]->SetCenter(0.0f, 0.0f);
-    for (i = 0; i < sizeof(RT01ICONPOS) / sizeof(ICONPOS); i++) {
+    for (i = 0; i < std::ssize(RT01ICONPOS); i++) {
         if (cy + addy < RT01ICONPOS[i].y) {
-
-
-
             map[1]->SetTexPos(0xA4, 0, 1);
             map[1]->SetTexelSize(54, 59);
             map[1]->SetDrawSize(54.0f, 59.0f);
@@ -637,9 +561,6 @@ void ROOTTOWN01::DrawMap()
             map[1]->MakePacket(0, 1);
             map[1]->ctrl &= ~0x20;
 
-
-
-
             map[1]->SetTexPos(RT01ICONPOS[i].u, RT01ICONPOS[i].v, 1);
             map[1]->SetDrawSize(25.0f, 24.0f);
             map[1]->SetTexelSize(25, 24);
@@ -663,12 +584,7 @@ void ROOTTOWN01::DrawMap()
             }
         }
         else {
-
-
             if (RT01ICONPOS[i].alpha != 0 && RT01ICONPOS[i].tmpx != -1) {
-
-
-
                 map[1]->SetTexPos(0xA4, 0, 1);
                 map[1]->SetTexelSize(54, 59);
                 map[1]->SetDrawSize(54.0f, 59.0f);
@@ -683,9 +599,6 @@ void ROOTTOWN01::DrawMap()
                 }
                 map[1]->MakePacket(0, 1);
                 map[1]->ctrl &= ~0x20;
-
-
-
 
                 map[1]->SetTexPos(RT01ICONPOS[i].u, RT01ICONPOS[i].v, 1);
                 map[1]->SetDrawSize(25.0f, 24.0f);
@@ -707,9 +620,6 @@ void ROOTTOWN01::DrawMap()
         }
     }
 
-
-
-
     coveralpha = 128;
     map[0]->SetTexPos(0x8C, 0, 1);
     map[0]->SetDrawSize(24.0f, 140.0f);
@@ -723,8 +633,6 @@ void ROOTTOWN01::DrawMap()
     }
     map[0]->SetAlpha(coveralpha);
     map[0]->MakePacketS(0, 1);
-
-
 
     map[0]->SetTexPos(0x8C, 0, 1);
     map[0]->SetDrawSize(24.0f, 140.0f);
@@ -761,8 +669,8 @@ inline void ObjPos(ccObj* o, float* pos)
 
 inline int NearestWater(ccObj** obj, float* pos, float* cpos)
 {
-    int k;
     int n;
+    int k;
     float d;
     float dist;
 
@@ -783,6 +691,8 @@ inline int NearestWater(ccObj** obj, float* pos, float* cpos)
 void ROOTTOWN01::Draw()
 {
     static float u = 0.0f;
+    int k;
+    int n;
     int i;
     sceVu0FVECTOR camPos;
     clip[0] = 0;
@@ -806,13 +716,26 @@ void ROOTTOWN01::Draw()
     cpos[0] = cx;
     cpos[1] = cy;
     cpos[2] = 0.0f;
-    ObjPos(waterObj[NearestWater(waterObj, pos, cpos)], pos);
+    {
+        float d;
+        n = 0;
+        d = 600000.0f;
+        for (k = 0; k < 1; k++) {
+            ObjPos(waterObj[k], pos);
+            float dist = ccGetDist(pos, cpos);
+            if (dist < d) {
+                n = k;
+                d = dist;
+            }
+        }
+        ObjPos(waterObj[n], pos);
+    }
 
     worldman->SetActiveLayer(1);
 
     const int ungroupedType = 0;
 
-    for (i = 0; i < sizeof(RT_OBJTABLE00) / sizeof(STATIC_OBJ_INFO); i++) {
+    for (i = 0; i < std::ssize(RT_OBJTABLE00); i++) {
         if (anmArray[i]->type == ungroupedType) {
             anmArray[i]->Draw();
         }
@@ -852,9 +775,15 @@ void ROOTTOWN01::Draw()
 #ifdef PC_PORT
     PC_HudEnd();
 #endif
-    for (i = 0; i < sizeof(RT_MODELTABLE00) / sizeof(STATIC_MODEL_INFO); i++) {
+
+    for (i = 0; i < std::ssize(RT_MODELTABLE00); i++) {
         if (modelArray[i]->type == ungroupedType) {
             modelArray[i]->Draw();
         }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/town01_registry.inc" // (the asset tools' text and tables)
+#endif

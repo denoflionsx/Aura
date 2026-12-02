@@ -1,6 +1,8 @@
 #ifndef ROOTTOWN_H
 #define ROOTTOWN_H
 
+#include "imoq/vector.h"
+
 #include "source/sobj.h"
 
 class ccAnm;
@@ -16,25 +18,25 @@ public:
     /* 0x04 */ int cloudFlag;
     /* 0x08 */ float cx;
     /* 0x0C */ float cy;
-    /* 0x10 */ ccMask* map[3];
-    /* 0x1C */ int lightNum;
-    /* 0x20 */ ccLight* lightList[20];
-    /* 0x70 */ ccClump* cbg[3];
-    /* 0x7C */ int mapw;
-    /* 0x80 */ int maph;
-    /* 0x84 */ float stepw;
-    /* 0x88 */ float steph;
-    /* 0x8C */ ccBltGrpChunk* bgTexGrp;
-    /* 0x90 */ ccBltGrpChunk* objTexGrp;
-    /* 0x94 */ ccBltGrpChunk* objTexGrp2;
-    /* 0x98 */ ccBltGrpChunk* floorTexGrp;
-    /* 0x9C */ ccAnm* lgtAnm;
-    /* 0xA0 */ STATICMODEL* modelArray[50];
-    /* 0x168 */ STATICOBJECT* anmArray[15];
-    /* 0x1A4 */ ccStream* ccs;
-    /* 0x1A8 */ ccClump* bg;
+    /* 0x10 */ ccMask* map[4];
+    /* 0x20 */ int lightNum;
+    /* 0x24 */ imoq::Vector<ccLight*> lightList;
+    /* 0x74 */ ccClump* cbg[3];
+    /* 0x80 */ int mapw;
+    /* 0x84 */ int maph;
+    /* 0x88 */ float stepw;
+    /* 0x8C */ float steph;
+    /* 0x90 */ ccBltGrpChunk* bgTexGrp;
+    /* 0x94 */ ccBltGrpChunk* objTexGrp;
+    /* 0x98 */ ccBltGrpChunk* objTexGrp2;
+    /* 0x9C */ ccBltGrpChunk* floorTexGrp;
+    /* 0xA0 */ ccAnm* lgtAnm;
+    /* 0xA4 */ imoq::Vector<STATICMODEL*> modelArray;
+    /* 0x16C */ imoq::Vector<STATICOBJECT*> anmArray;
+    /* 0x1A8 */ ccStream* ccs;
+    /* 0x1AC */ ccClump* bg;
 
-    ~ROOTTOWN();
+    virtual ~ROOTTOWN();
     void SetCenter(float x, float y);
     void AddCenter(float x, float y);
     float GetHeight(float x, float y);
@@ -65,11 +67,8 @@ public:
     virtual void DrawFloor(float*)
     {
     }
-    /* 0x1AC: vtable pointer */
-}; /* size 0x1b0 */
-#ifndef PC_PORT
-typedef char check_size_ROOTTOWN[sizeof(ROOTTOWN) == 0x1b0 ? 1 : -1];
-#endif
+    /* 0x1B0: vtable pointer */
+}; /* size 0x1b4 */
 
 class ICONPOS {
 public:
@@ -83,8 +82,5 @@ public:
     /* 0x1C */ int tmpy2;
     /* 0x20 */ int alpha;
 }; /* size 0x24 */
-#ifndef PC_PORT
-typedef char check_size_ICONPOS[sizeof(ICONPOS) == 0x24 ? 1 : -1];
-#endif
 
 #endif

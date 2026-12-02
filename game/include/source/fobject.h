@@ -25,12 +25,9 @@ public:
 
     FOBJECT();
     ~FOBJECT();
-    void SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname);
+    void SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, const char* name, const char* anmname);
     void Draw(float*);
 }; /* size 0x50 */
-#ifndef PC_PORT
-typedef char check_size_FOBJECT[sizeof(FOBJECT) == 0x50 ? 1 : -1];
-#endif
 
 class FOBJECT2 {
 public:
@@ -54,13 +51,10 @@ public:
 
     FOBJECT2();
     ~FOBJECT2();
-    void SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, char* name, char* anmname);
+    void SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, const char* name, const char* anmname);
     void Draw();
     void HitEnable();
 }; /* size 0x80 */
-#ifndef PC_PORT
-typedef char check_size_FOBJECT2[sizeof(FOBJECT2) == 0x80 ? 1 : -1];
-#endif
 
 class FCOVER {
 public:
@@ -73,11 +67,8 @@ public:
 
     FCOVER();
     ~FCOVER();
-    void SetPosition(int, int, int t, FIELD* f, ccStream* ccs, char* name, float z);
+    void SetPosition(int, int, int t, FIELD* f, ccStream* ccs, const char* name, float z);
     void Draw(float* p);
 }; /* size 0x40 */
-#ifndef PC_PORT
-typedef char check_size_FCOVER[sizeof(FCOVER) == 0x40 ? 1 : -1];
-#endif
 
 #endif

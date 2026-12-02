@@ -35,9 +35,6 @@ public:
     void SetNoiz(int rn, int bs, int br);
     void Draw();
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_ccNoiz[sizeof(ccNoiz) == 0x20 ? 1 : -1];
-#endif
 
 class ccMenuWindow : public ccSprite {
 public:
@@ -56,12 +53,12 @@ public:
     void InitCursol(int f);
     void DispSelectCursol(float x, float y, int w, int sn, int a, int df);
     void SetType(int t);
-    void DispLine(int cn, int len, char* str);
-    void DispSquare(int w, int h, char* str);
+    void DispLine(int cn, int len, const char* str);
+    void DispSquare(int w, int h, const char* str);
     void DispSquareName(spointer w, int h);
     void DispSquareTag(int w, int h, int n, int m, int sn);
     void DispSquareW2(int w0, int w1, int h, char* str);
-    void DispSquareSB(int w, int h, int n0, int n1, int, char* str);
+    void DispSquareSB(int w, int h, int n0, int n1, int, const char* str);
     void DispScrollBar(int w, int h, int n, int m);
     void DispSlideBar(int w, int now, int m);
     void DispLineH(int h);
@@ -76,9 +73,6 @@ public:
         sy = h;
     }
 }; /* size 0x1b0 */
-#ifndef PC_PORT
-typedef char check_size_ccMenuWindow[sizeof(ccMenuWindow) == 0x1b0 ? 1 : -1];
-#endif
 
 class ccRasterNoize {
 public:
@@ -172,6 +166,9 @@ public:
 
 void ccInitMenuWindow(ccLayer* layer);
 void ccDelMenuWindow();
+
+// Portrait {stream, texture} for a character ID, following the player colour for character 0.
+const char* const* ccMenuFace(int id);
 
 class ccFacePanel {
 public:

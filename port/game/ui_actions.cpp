@@ -12,6 +12,8 @@
 // The host (port/host/ui_mods_menu.cpp) has checked the player's click and what it could from the
 // snapshot; everything is checked again here, against the game as it is now.
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/constants.h"
+#include "source/itemtbl.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/gamectrl.h"
@@ -293,7 +295,7 @@ void equip(imoq_ui_action* a)
     int slot;
     ccChar* c = member(a->who, &slot);
     int spcNum = c ? ccPartyManager.memberID[slot] : -1;
-    if (spcNum < 0 || spcNum >= 18) {
+    if (spcNum < 0 || spcNum >= imoq::kTotalCharacterCount) {
         fail(a, "not in the party");
         return;
     }
@@ -444,27 +446,28 @@ int PC_UiActConfirm()
 // notices and questions).
 const char* key_item_choose(int id)
 {
-    static ccItemList list[291];
     if (!ccMenu || ccMenu->CheckMenuType() != 6 || ccMenu->proccess != 1) {
         return "menu not open";
     }
-    int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
-    for (int p = 0; p < pages; p++) {
-        ccMenu->SetImportantItemList(p, list, 0);
-        for (int i = 0; i < 291 && list[i].category >= 0; i++) {
-            if (list[i].id != id) {
-                continue;
-            }
-            ccMenuList* ml = PC_MenuListOf(6);
-            ml->page = (short)p;
-            ml->select = (short)i;
-            ml->dy = (short)(i >= ml->y ? i - ml->y + 1 : 0); // (the row in view)
-            ccMenu->SetImportantItemList(p, list, 1);
-            PC_PadPress(saveData->assignPADok);
-            return 0;
+    std::span<char> keys = saveData->KeyItems();
+    if (id < 0 || id >= static_cast<int>(keys.size()) || keys[id] <= 0) {
+        return "Kite has none";
+    }
+    const int p = ccGetKeyItemPage(id);
+    int row = 0; // (its place on the page: the page lists by id)
+    for (int k = 0; k < id; k++) {
+        if (keys[k] > 0 && ccGetKeyItemPage(k) == p) {
+            row++;
         }
     }
-    return "Kite has none";
+    ccMenuList* ml = PC_MenuListOf(6);
+    ml->page = (short)p;
+    ccMenu->SetImportantItemList(p, false);
+    ml->my = (short)ccMenu->importantItems.size();
+    ml->select = (short)row;
+    ml->dy = (short)(row >= ml->y ? row - ml->y + 1 : 0); // (the row in view)
+    PC_PadPress(saveData->assignPADok);
+    return 0;
 }
 
 // menu.act("option", id, value): as the option's screen sets it (menu.cpp ControllerMenu,
@@ -730,13 +733,13 @@ void PC_UiActions()
         imoq_gate_preview_done(&p);
     }
     PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
-    // (88: one menu changing to another, CheckMenuType: not closed)
-    if (g_save_file >= 0 && (!ccMenu || (ccMenu->CheckMenuType() != 53 && ccMenu->CheckMenuType() != 88))) {
+    // (kMenuIdle: one menu changing to another, CheckMenuType: not closed)
+    if (g_save_file >= 0 && (!ccMenu || (ccMenu->CheckMenuType() != 53 && ccMenu->CheckMenuType() != kMenuIdle))) {
         PC_UiSaveEnd(0, "menu closed");
     }
     if (g_flow) {
         int ft = ccMenu ? ccMenu->CheckMenuType() : -1;
-        if (ft != 88 && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != (g_flow == 2 ? 50 : 56))) {
+        if (ft != kMenuIdle && (g_flow == 1 ? !(ft == 48 || ft == 49) : ft != (g_flow == 2 ? 50 : 56))) {
             PC_UiTradeCancel();
             PC_UiFlowEnd(0, "menu closed");
         }
@@ -916,7 +919,7 @@ void PC_UiActions()
         if (a.kind == IMOQ_ACT_PAGE) {
             // menu.page: a tabbed list's tab, as L1/R1 turn it (menu.cpp Select: the page, the
             // help's fade again); its menu works out its rows for it (request 36.6).
-            ccMenuList* ml = t >= 0 && t < 88 ? PC_MenuListOf(t) : 0;
+            ccMenuList* ml = t >= 0 && t < kMenuIdle ? PC_MenuListOf(t) : 0;
             if (!ml || ml->disp != 9) {
                 fail(&a, "menu not open");
             }
@@ -939,13 +942,13 @@ void PC_UiActions()
         if (a.kind == IMOQ_ACT_CHOOSE || a.kind == IMOQ_ACT_BACK) {
             // menu.choose / menu.back: the field menu's cursor and the pad's OK or Cancel, so the
             // menu goes on as the player's press makes it (its own checks, its next screen).
-            int row = a.kind == IMOQ_ACT_CHOOSE && t >= 0 && t < 88 ? PC_UiOptionRow(t, a.id) : -1;
+            int row = a.kind == IMOQ_ACT_CHOOSE && t >= 0 && t < kMenuIdle ? PC_UiOptionRow(t, a.id) : -1;
             int page = -1;
             if (a.kind == IMOQ_ACT_CHOOSE && PC_UiWholeRow(t, a.id, &page, &row)) {
                 // A list of several pages shown as one (Kite's skill lists, the chat lesson: requests
                 // 46, 48, 49): the row's page turned to first, as L1/R1 would, then the row.
             }
-            if (!saveData || !ccMenu || t < 0 || t >= 88) {
+            if (!saveData || !ccMenu || t < 0 || t >= kMenuIdle) {
                 fail(&a, "menu not open");
             }
             else if (a.kind == IMOQ_ACT_CHOOSE && row < 0) {

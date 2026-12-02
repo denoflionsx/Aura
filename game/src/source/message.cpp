@@ -1,6 +1,4 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 1322 after 383
+#include "source/testhook.h"
 #include "libvu0.h"
 #include "string.h"
 #include "source/ccSaveData.h"
@@ -13,6 +11,8 @@
 #include "system/font.h"
 #include "system/sprite.h"
 #include "system/system.h"
+#include "imoq/text.h"
+#include <iterator>
 
 ccMessage* ccMsg;
 
@@ -28,15 +28,9 @@ void PC_UiBubbleOpened(int slot); // port/game/ui_state.cpp: a speech bubble ope
 void PC_UiBubbleBox(int slot, const float* box); // ... and where it was drawn (fractions of the picture)
 #endif
 
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
-
 static inline void CopyMessageString(ccMessage* message, int line, const char* source)
 {
-    strcpy(message->msgStr[line], source);
+    imoq::CopyText(message->msgStr[line], source);
     message->msg.str[line] = message->msgStr[line];
 }
 
@@ -52,7 +46,7 @@ ccMessage::ccMessage()
     window = new ccMenuWindow;
     window->SetPrim(0x40, 0);
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(kanji); i++) {
         kanji[i] = ccInitKanji(16, 2);
         sf[i] = 0;
     }
@@ -61,7 +55,6 @@ ccMessage::ccMessage()
     windowStatus = 0;
     kanjiAlpha = 0;
     windowAlpha = 0;
-
 
     cursol = 0;
     data = 0;
@@ -76,7 +69,7 @@ ccMessage::ccMessage()
 ccMessage::~ccMessage()
 {
     int i;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(kanji); i++) {
         delete kanji[i];
     }
     delete window;
@@ -113,8 +106,6 @@ void ccMessage::Disp()
         break;
     }
 
-
-
     switch (windowStatus) {
     case 0:
         wf = 0;
@@ -144,7 +135,6 @@ void ccMessage::Disp()
         }
         break;
     }
-
 
     switch (kanjiStatus) {
     case 0:
@@ -248,6 +238,7 @@ void ccMessage::Disp()
                     }
                     else {
                         strCnt++;
+
                         if (strCnt >= ((msg.emode & 0x200) ? 1 : 1)) {
                             strCnt = 0;
                             strClm[strLine]++;
@@ -259,9 +250,6 @@ void ccMessage::Disp()
                     }
                 }
             }
-
-
-
 
             line = (strLine < 4) ? strLine : 3;
 
@@ -280,9 +268,12 @@ void ccMessage::Disp()
                             ofs = 14;
                         }
 
-
-
-                        kanji[i]->SetPos(28.0f + x, ofs + (y + i * 21));
+                        if (!(msg.emode & 0x1000)) {
+                            kanji[i]->SetPos(28.0f + x, ofs + (y + i * 21));
+                        }
+                        else {
+                            kanji[i]->SetPos(4.0f + x, ofs + (y + i * 21));
+                        }
 
                         if (cursol == 4 && select + 2 == i) {
                             kanji[i]->SetColor(22);
@@ -306,14 +297,10 @@ void ccMessage::Disp()
                         if (msg.emode & 0x400) {
                             SetKanjiKt(kanji[i], 0);
 
-
-
                             kanji[i]->SetDrawPos(256 - sf[i] * 4, iy + 12 + i * 21);
                         }
                         else {
                             SetKanjiKt(kanji[i], 2);
-
-
 
                             kanji[i]->SetDrawPos(256 - ccKanjiStrWidth(msgStr[i], 2) / 2, iy + 12 + i * 21);
                         }
@@ -326,8 +313,6 @@ void ccMessage::Disp()
         }
     }
 
-
-
 #ifdef PC_PORT
     if (pcNarration) {
         float box[4];
@@ -338,7 +323,7 @@ void ccMessage::Disp()
     }
     else
 #endif
-    if (cursol == 1 || cursol == 2) {
+        if (cursol == 1 || cursol == 2) {
         if (type == 5) {
             window->SetPos(256.0f, 92.0f + y);
         }
@@ -367,7 +352,6 @@ void ccMessage::Disp()
         window->InitCursol(0);
     }
 
-
     window->SendPacket();
 }
 
@@ -387,10 +371,11 @@ void ccMessage::CloseInstant()
     windowStatus = 0;
 }
 
-void ccMessage::SetMsg(ccMsgData* m, char* n)
+void ccMessage::SetMsg(ccMsgData* m, const char* n)
 {
     signed short clm;
     int i;
+    const char** sp;
     strCnt = 0;
     if (m->emode & 0x100) {
         clm = -1;
@@ -409,17 +394,16 @@ void ccMessage::SetMsg(ccMsgData* m, char* n)
     data = m;
     msg.emode = m->emode;
     msg.chain = m->chain;
-    name = n;
-    for (i = 0; i < 4; i++) {
+    sp = &name;
+    *sp = n;
+    for (i = 0; i < std::ssize(m->str); i++) {
         if (m->str[i]) {
+            sp = &m->str[i];
             sf[i] = ccKanjiStrlen(m->str[i]);
             strClm[i] = clm;
 
-
-
             if (sf[i] < 73) {
-
-                CopyMessageString(this, i, m->str[i]);
+                CopyMessageString(this, i, *sp);
             }
             else {
                 sf[i] = 0;
@@ -430,10 +414,7 @@ void ccMessage::SetMsg(ccMsgData* m, char* n)
             sf[i] = ccKanjiStrlen(name);
             strClm[i] = -1;
 
-
-
             if (sf[i] < 73) {
-
                 CopyMessageString(this, i, name);
             }
             else {
@@ -451,10 +432,9 @@ void ccMessage::SetMsg(ccMsgData* m, char* n)
     cursol = 0;
 }
 
-void ccMessage::Open(ccMsgData* m, char* n, int grp, int msgnum)
+void ccMessage::Open(ccMsgData* m, const char* n, int grp, int msgnum)
 {
     if (m) {
-
         grpNum = grp;
         msgNum = msgnum;
         if (grp != -1) {
@@ -478,10 +458,9 @@ void ccMessage::Open(ccMsgData* m, char* n, int grp, int msgnum)
     }
 }
 
-void ccMessage::Change(ccMsgData* m, char* n, int grp, int msgnum)
+void ccMessage::Change(ccMsgData* m, const char* n, int grp, int msgnum)
 {
     if (m) {
-
         grpNum = grp;
         msgNum = msgnum;
         if (grp != -1) {
@@ -506,10 +485,10 @@ void ccMessage::Change(ccMsgData* m, char* n, int grp, int msgnum)
     }
 }
 
-void ccMessage::SetMsg(ccEvMsgData* m, char* n)
+void ccMessage::SetMsg(ccEvMsgData* m, const char* n)
 {
     signed short clm;
-    char* str;
+    const char* str;
     int i;
     strCnt = 0;
     if (m->emode & 0x100) {
@@ -529,14 +508,11 @@ void ccMessage::SetMsg(ccEvMsgData* m, char* n)
     data = m;
     msg.emode = m->emode;
     msg.chain = 0;
-    if (name = n) {
+    if ((name = n) != nullptr) {
         sf[0] = ccKanjiStrlen(name);
         strClm[0] = -1;
 
-
-
         if (sf[0] < 73) {
-
             CopyMessageString(this, 0, name);
         }
         else {
@@ -550,17 +526,13 @@ void ccMessage::SetMsg(ccEvMsgData* m, char* n)
         msg.str[0] = 0;
     }
 
-
     for (i = 1; i < 4; i++) {
         str = ccKanjiStrSeparate(m->str, i - 1);
         if (*str) {
             sf[i] = ccKanjiStrlen(str);
             strClm[i] = clm;
 
-
-
             if (sf[i] < 73) {
-
                 CopyMessageString(this, i, str);
             }
             else {
@@ -584,7 +556,7 @@ static const ccEvMsgData errorData = {
     "#R\x83\x81\x83\x62\x83\x5A\x81\x5B\x83\x57\x83\x66\x81\x5B\x83\x5E\x82\xAA\x82\xA0\x82\xE8\x82\xDC\x82\xB9\x82\xF1#W",
 };
 
-void ccMessage::Open(ccEvMsgData* m, char* n, int grp, int msgnum)
+void ccMessage::Open(ccEvMsgData* m, const char* n, int grp, int msgnum)
 {
     if (!m || !m->str) {
         m = (ccEvMsgData*)&errorData;
@@ -613,7 +585,7 @@ void ccMessage::Open(ccEvMsgData* m, char* n, int grp, int msgnum)
     SetDispPos(39.0f, 328.0f);
 }
 
-void ccMessage::Change(ccEvMsgData* m, char* n, int grp, int msgnum)
+void ccMessage::Change(ccEvMsgData* m, const char* n, int grp, int msgnum)
 {
     if (!m || !m->str) {
         m = (ccEvMsgData*)&errorData;
@@ -657,7 +629,6 @@ int ccMessage::Check(int chk)
             if (waitCnt > 10) {
                 waitCnt = 10;
             }
-
             if (waitCnt <= 0) {
                 waitCnt = 0;
             }
@@ -668,7 +639,6 @@ int ccMessage::Check(int chk)
             if (waitCloseCnt > 2) {
                 waitCloseCnt = 2;
             }
-
             if (waitCloseCnt <= 0) {
                 waitCloseCnt = -1;
                 cursol = 0;
@@ -683,7 +653,6 @@ int ccMessage::Check(int chk)
                     if (grpNum != -1) {
                         msgNum++;
                     }
-
                     if (chk == 0) {
                         Change((ccMsgData*)data + 1, name, grpNum, msgNum);
                     }
@@ -692,6 +661,7 @@ int ccMessage::Check(int chk)
                     }
                     break;
                 case 2:
+
                     ccSeOn(0x12);
                     ret = 1;
                     break;
@@ -727,12 +697,13 @@ int ccMessage::Check(int chk)
             waitCloseCnt = 2;
             return ret;
         }
-        if ((okPush & saveData->assignPADok) || pcAsk || PC_DebugAutoText() || PC_UiActConfirm()) {
+        // Test boots advance every message as if OK were pressed
+        if ((okPush & saveData->assignPADok) || pcAsk || PC_DebugAutoText() || PC_UiActConfirm() || ccTestBootActive()) {
 #else
-        if (ccSys->pad[0].push & saveData->assignPADok) {
+        // Test boots advance every message as if OK were pressed
+        if ((ccSys->pad[0].push & saveData->assignPADok) || ccTestBootActive()) {
 #endif
             if (cursol == 0) {
-
                 ccEvVoiceStop();
                 strClm[0] = -1;
                 strClm[1] = -1;
@@ -747,8 +718,6 @@ int ccMessage::Check(int chk)
                     break;
                 case 2:
 
-
-
                     cursol = 1;
                     break;
                 case 3:
@@ -762,8 +731,6 @@ int ccMessage::Check(int chk)
             }
         }
         else if (strLine >= 4) {
-
-
             switch ((unsigned char)msg.emode) {
             case 0:
                 cursol = 2;
@@ -772,8 +739,6 @@ int ccMessage::Check(int chk)
                 cursol = 1;
                 break;
             case 2:
-
-
 
                 cursol = 1;
                 break;
@@ -804,7 +769,7 @@ int ccMessage::Check(int chk)
     return ret;
 }
 
-void ccMessage::DispMsg(ccMsgData* m, char* n)
+void ccMessage::DispMsg(ccMsgData* m, const char* n)
 {
     if (mode != 9) {
         Open(m, n, -1, -1);
@@ -816,7 +781,7 @@ void ccMessage::DispMsg(ccMsgData* m, char* n)
     SetDispPos(39.0f, 328.0f);
 }
 
-void ccMessage::DispMsg(ccEvMsgData* m, char* n)
+void ccMessage::DispMsg(ccEvMsgData* m, const char* n)
 {
     if (mode != 9) {
         Open(m, n, -1, -1);
@@ -828,7 +793,7 @@ void ccMessage::DispMsg(ccEvMsgData* m, char* n)
     SetDispPos(39.0f, 328.0f);
 }
 
-void ccMessage::SetInfo(char** mc)
+void ccMessage::SetInfo(const char** mc)
 {
     int i;
     data = 0;
@@ -848,9 +813,9 @@ void ccMessage::SetInfo(char** mc)
     }
 }
 
-void ccMessage::OpenInfo(char* m0, char* m1, char* m2, char* m3, int grp, int msgnum)
+void ccMessage::OpenInfo(const char* m0, const char* m1, const char* m2, const char* m3, int grp, int msgnum)
 {
-    char* mc[4];
+    const char* mc[4];
     mc[0] = m0;
     mc[1] = m1;
     mc[2] = m2;
@@ -878,9 +843,9 @@ void ccMessage::OpenInfo(char* m0, char* m1, char* m2, char* m3, int grp, int ms
     SetDispPos(39.0f, 240.0f);
 }
 
-void ccMessage::ChangeInfo(char* m0, char* m1, char* m2, char* m3, int grp, int msgnum)
+void ccMessage::ChangeInfo(const char* m0, const char* m1, const char* m2, char* m3, int grp, int msgnum)
 {
-    char* mc[4];
+    const char* mc[4];
     mc[0] = m0;
     mc[1] = m1;
     mc[2] = m2;
@@ -909,9 +874,9 @@ void ccMessage::ChangeInfo(char* m0, char* m1, char* m2, char* m3, int grp, int 
     SetDispPos(39.0f, 240.0f);
 }
 
-void ccMessage::DispInfo(char* m0, char* m1, char* m2, char* m3)
+void ccMessage::DispInfo(const char* m0, const char* m1, const char* m2, const char* m3)
 {
-    char* mc[4];
+    const char* mc[4];
     if (mode != 9) {
         OpenInfo(m0, m1, m2, m3, -1, -1);
     }
@@ -936,7 +901,7 @@ ccChatMsg::ccChatMsg()
     window->SetTexPos(0, 0x150, 4);
     window->SetAlpha(0x60);
     int i;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(chat); i++) {
         chat[i] = ccInitKanji(16, 0);
         cf[i] = 0;
         chatChar[i] = 0;
@@ -949,10 +914,15 @@ ccChatMsg::ccChatMsg()
 ccChatMsg::~ccChatMsg()
 {
     int i;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(chat); i++) {
         delete chat[i];
     }
     delete window;
+}
+
+template <class T> static inline ccCharBaseParam* BaseOf(T* c)
+{
+    return c->base;
 }
 
 void ccChatMsg::Disp(int t)
@@ -974,13 +944,8 @@ void ccChatMsg::Disp(int t)
         }
         if (cf[i] > 0) {
             if (ccCheckTarget(chatChar[i])) {
-                pos[2] = 0.9f * chatChar[i]->base->height;
+                pos[2] = 0.9f * BaseOf(chatChar[i])->height;
                 if (ccCalcTagPosChar(chatChar[i], hv, pos, 0)) {
-
-
-
-
-
                     scope[i][0] = hv[0] - cn[i] / 3;
                     scope[i][1] = hv[1] - 16;
                     scope[i][2] = cn[i];
@@ -998,13 +963,12 @@ void ccChatMsg::Disp(int t)
 
     for (int i = 0, col, a; i < 4; i++) {
         if (df & (1 << i)) {
-            col = 1;
             if (chatChar[i] == ccPartyManager.GetMemberChar(0)) {
                 col = 0x12;
             }
-
-
-
+            else {
+                col = 1;
+            }
 
             a = 72;
             if (cf[i] < 10) {
@@ -1054,7 +1018,7 @@ void ccChatMsg::CheckScope()
     ymin = 9999;
     ymax = -9999;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(cf); i++) {
         if (cf[i] > 0) {
             y0 = scope[i][1];
             y2 = scope[i][3];
@@ -1086,13 +1050,13 @@ void ccChatMsg::CheckScope()
     }
 }
 
-int ccChatMsg::OpenChat(ccChar* c, char* m)
+int ccChatMsg::OpenChat(ccChar* c, const char* m)
 {
     int ret;
     ret = -1;
     {
         int i;
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(chatChar); i++) {
             if (c == chatChar[i]) {
                 cf[i] = 0;
                 break;
@@ -1101,12 +1065,10 @@ int ccChatMsg::OpenChat(ccChar* c, char* m)
     }
     {
         int i;
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < std::ssize(cf); i++) {
             if (cf[i] == 0) {
-                strcpy(data[i], m);
+                imoq::CopyText(data[i], m);
                 cf[i] = 120;
-
-
 
                 cn[i] = ccKanjiStrWidth(m, 0);
 
@@ -1125,51 +1087,15 @@ void ccChatMsg::CloseChat()
 {
     int i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(cf); i++) {
         cf[i] = 0;
     }
 }
 
 void ccChatMsg::DrawWindow(int h, int v, int n, int col, int a)
 {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     window->SetColor(col);
     window->SetAlpha(a);
-
 
     window->SetDrawSize(14.0f, 16.0f);
     window->SetDrawPos(h - 14, v - 8);
@@ -1183,7 +1109,6 @@ void ccChatMsg::DrawWindow(int h, int v, int n, int col, int a)
     window->SetDrawPos(h + n, v - 8);
     window->MakePacket(2, 1);
 
-
     window->SetDrawSize(14.0f, 16.0f);
     window->SetDrawPos(h - 14, v + 8);
     window->MakePacket(8, 1);
@@ -1196,8 +1121,12 @@ void ccChatMsg::DrawWindow(int h, int v, int n, int col, int a)
     window->SetDrawPos(h + n, v + 8);
     window->MakePacket(10, 1);
 
-
     window->SetDrawSize(14.0f, 16.0f);
     window->SetDrawPos(h + n / 3, v + 24);
     window->MakePacket(7, 1);
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/message_registry.inc" // (the asset tools' text and tables)
+#endif

@@ -1,10 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 966 after 8
-#pragma name_counter 900008 after 109
-#pragma name_counter 1067 after 168
-#pragma name_counter 900067 after 241
-#pragma name_counter 1140 after 243
 #include "source/enemy_entry.h"
 #include "source/calc.h"
 #include "system/libccs2.h"
@@ -22,9 +15,6 @@ public:
     void exclusive();
     void note(ccAnmNote* note);
 }; /* size 0x350 */
-#ifdef __MWERKS__
-typedef char check_size_ccEnemyV[sizeof(ccEnemyV) == 0x350 ? 1 : -1];
-#endif
 
 ccChunkName evx1AnmTbl[11] = {
     "ANM_evx1atc0", "", "", "", "", "", "ANM_evx1nut0", "ANM_evx1mov0", "ANM_evx1dmg0", "ANM_evx1dmg0", "ANM_evx1dwn0",
@@ -158,18 +148,8 @@ static void ccDestEnemyV(ccEntryObj* obj)
     ccEnemyWeaponCtrl* wc;
     gw = (ccEnemyV*)obj;
 
-
-
-
-
     wc = gw->wc;
     ccDeleteEnemyResource(wc);
-
-
-
-
-
-
 
     ccEnemyDustCtrl* dc = gw->dc;
     ccDeleteEnemyResource(dc);
@@ -177,9 +157,7 @@ static void ccDestEnemyV(ccEntryObj* obj)
 
 ccEnemyV::ccEnemyV(ccEntry* ent)
 {
-
     initEnemy(ent);
-
 
     actNum = 0;
     actCnt = 0;
@@ -188,8 +166,6 @@ ccEnemyV::ccEnemyV(ccEntry* ent)
     anmNum = 6;
     anmFlag = 1;
     frameNum = 0xFFFF;
-
-
 
     switch (eneId) {
     case 267:
@@ -216,23 +192,15 @@ ccEnemyV::ccEnemyV(ccEntry* ent)
         break;
     }
 
-
-
-
-
     wc = 0;
     switch (eneType) {
-
-
     case 0:
         wc = new ccEnemyWeaponCtrl(1, evx1WpInfo, this);
         break;
 
-
     case 1:
         wc = new ccEnemyWeaponCtrl(3, evm1WpInfo, this);
         break;
-
 
     case 2:
         switch (eneId) {
@@ -248,21 +216,14 @@ ccEnemyV::ccEnemyV(ccEntry* ent)
         }
         break;
 
-
     case 3:
         wc = new ccEnemyWeaponCtrl(3, evr1WpInfo, this);
         break;
-
 
     case 4:
         wc = new ccEnemyWeaponCtrl(5, evg1WpInfo, this);
         break;
     }
-
-
-
-
-
 
     dc = 0;
     switch (eneType) {
@@ -277,23 +238,16 @@ ccEnemyV::ccEnemyV(ccEntry* ent)
         break;
     }
 
-
-
-
     destFunc = ccDestEnemyV;
 }
 
 void ccEnemyV::think()
 {
-
     defaultThink();
 }
 
 void ccEnemyV::action()
 {
-#pragma stale_hascall(0, 0, 0, 0, 0, 0, 0, 0, 1)
-
-
     switch (actNum) {
     case 0:
         if (actCnt == 0) {
@@ -315,16 +269,11 @@ void ccEnemyV::action()
             ccSetRadDisperse(&targetDirc, 1.5707964f);
         }
 
-#pragma stale_hascall(0, 0, 0, 1)
-
-
-
         switch (eneType) {
         case 0:
             actFollow(targetDirc, 0.05f, 0.5f * maxSpd, 0.06f, 1.0f);
             break;
         case 2:
-#pragma stale_hascall(0, 0, 0, 1, 0, 0, 1, 0, 1, 1)
             actFollow(targetDirc, 0.005f, 0.5f * maxSpd, 0.06f, 2.0f);
             break;
         case 1:
@@ -339,19 +288,15 @@ void ccEnemyV::action()
         break;
     case 3:
 
-
-
         if (actCnt == 0) {
             anmNum = 7;
         }
 
         if (targetFlag) {
-#pragma stale_hascall(1, 0, 1)
             actFollow(targetDirc, 0.03f, maxSpd, 0.02f, 1.5f);
         }
         break;
     case 1:
-
 
         if (actCnt == 0) {
             anmNum = 7;
@@ -359,31 +304,6 @@ void ccEnemyV::action()
             optFlag0 = ccRand() & 1;
             optFlag1 = ccRand() & 1;
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         actEscape();
 
@@ -394,12 +314,9 @@ void ccEnemyV::action()
             anmNum = 7;
         }
 
-
-
         actFollow(baseDirc, 0.01f, 0.6f * maxSpd, 0.06f, 0.0f);
         break;
     case 5:
-#pragma stale_hascall(1, 0, 0, 1)
 
         if (targetFlag) {
             actFollow(targetDirc, 0.08f, 0.0f, 0.2f, 0.0f);
@@ -410,30 +327,21 @@ void ccEnemyV::action()
         break;
     case 6:
 
-
         if (actCnt == 0) {
             atkCnt = 0;
         }
         else {
             atkCnt++;
             if (anmFlag) {
-
                 actionFlag = 1;
             }
         }
 
-
         if (targetFlag) {
-
-
-
-
-
             switch (eneId) {
             case 267:
 
                 if (atkCnt < 32 && targetDist > 200.0f) {
-
                     actFollow(targetDirc, 0.125f, 40.0f, 0.1f, 0.0f);
                 }
                 else {
@@ -441,7 +349,6 @@ void ccEnemyV::action()
                 }
                 break;
             default:
-#pragma stale_hascall(1, 0, 0, 1)
 
                 actFollow(targetDirc, 0.08f, 0.0f, 0.3f, 0.0f);
                 break;
@@ -451,21 +358,17 @@ void ccEnemyV::action()
         break;
     case 7:
 
-
         if (actCnt == 0) {
-
             anmNum = (ccRand() & 1) + 8;
         }
 
         if (anmFlag) {
-
             actionFlag = 1;
         }
 
         ccSetDist(&speed, 0.0f, 0.5f);
         break;
     case 8:
-
 
         if (actCnt == 0) {
             anmNum = 10;
@@ -477,11 +380,6 @@ void ccEnemyV::action()
         break;
     }
 
-
-
-
-
-
     if (anmNum == 7) {
         moveFlag = 1;
     }
@@ -492,13 +390,9 @@ void ccEnemyV::action()
 
 void ccEnemyV::exclusive()
 {
-
-
     if (wc) {
         wc->ctrl(this);
     }
-
-
 
     if (dc) {
         dc->ctrl(this, 0);
@@ -507,9 +401,12 @@ void ccEnemyV::exclusive()
 
 void ccEnemyV::note(ccAnmNote* note)
 {
-
-
     if (wc) {
         wc->note(this, note);
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/enemyV_registry.inc" // (the asset tools' text and tables)
+#endif

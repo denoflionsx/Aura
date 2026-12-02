@@ -122,36 +122,5 @@ public:
     void SetDiscPos(float* POS);
     void SetMasterPos(float (*POS)[4]);
 }; /* size 0x295F0 */
-#ifndef PC_PORT
-typedef char check_size_kyviaGomora[sizeof(kyviaGomora) == 0x295F0 ? 1 : -1];
-#endif
-
-static signed short GomoList1_1[5] = { 3, 3, 3, 2, 0 };
-static signed short GomoList1_2[5] = { 0, 1, 1, 1, 2 };
-static signed short GomoList1_3[5] = { 3, 3, 0, 1, 2 };
-static signed short* Gomora1[4] = { GomoList1_1, GomoList1_2, GomoList1_3, 0 };
-static signed short GomoList2_11[5] = { 3, 3, 3, 4, 4 };
-static signed short GomoList2_12[5] = { 0, 3, 3, 3, 4 };
-static signed short GomoList2_21[5] = { 1, 3, 3, 3, 4 };
-static signed short GomoList2_22[5] = { 0, 3, 3, 3, 4 };
-static signed short GomoList2_23[5] = { 0, 0, 3, 3, 1 };
-static signed short GomoList4_11[5] = { 3, 3, 3, 4, 4 };
-static signed short GomoList4_12[5] = { 0, 3, 3, 4, 4 };
-static signed short GomoList4_21[5] = { 1, 3, 3, 3, 4 };
-static signed short GomoList4_22[5] = { 0, 3, 3, 3, 4 };
-static signed short GomoList4_23[5] = { 0, 3, 3, 3, 1 };
-static signed short GomoList4_EX_1[5] = { 3, 3, 3, 4, 4 };
-static signed short GomoList4_EX_2[5] = { 1, 3, 3, 4, 4 };
-static signed short* Gomora2_1[4] = { GomoList2_11, GomoList2_11, GomoList2_12, 0 };
-static signed short* Gomora2_2[4] = { GomoList2_21, GomoList2_22, GomoList2_23, 0 };
-static signed short* Gomora4_1[4] = { GomoList4_11, GomoList4_12, GomoList2_21, 0 };
-static signed short* Gomora4_2[4] = { GomoList4_21, GomoList4_22, GomoList4_23, 0 };
-static signed short* Gomora4_3[4] = { GomoList2_21, GomoList2_22, GomoList2_23, 0 };
-static signed short* Gomora4_EX[3] = { GomoList4_EX_1, GomoList4_EX_2, 0 };
-static signed short** AllGomoraList_1[2] = { Gomora1, 0 };
-static signed short** AllGomoraList_2[3] = { Gomora2_1, Gomora2_2, 0 };
-static signed short** AllGomoraList_4[5] = { Gomora4_1, Gomora4_2, Gomora4_3, Gomora4_EX, 0 };
-static signed short Skill_VARIOUS[7] = { 156, 157, 158, 159, 160, 161, 162 };
-static signed short Skill_DOWNER[12] = { 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174 };
 
 #endif

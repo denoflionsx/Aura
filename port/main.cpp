@@ -4,6 +4,10 @@
 #include "host/settings.h"
 #include "games.h"
 #include "profile.h"
+#include "ps2/pine_server.h"
+#ifdef IMOQ_BUILD_GAME
+extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
+#endif
 #include "ps2/timestep.h"
 
 #ifdef _WIN32
@@ -39,6 +43,7 @@ extern "C" double g_syncv_ms;
 #include "ps2/cdvd.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "assets/iso.h"
 #endif
 #include "host/config_file.h"
 #include "ps2/ps2_log.h"
@@ -78,6 +83,7 @@ extern "C" int PC_AssetsUnpack(const char* dir);
 
 struct Args {
     std::string iso;
+    std::vector<std::string> isos; // (every --iso: the four volumes' images, for the first launch)
     std::string base;      // the game data archive (--base; default base.zip beside the executable)
     bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
     std::string mods;      // the mods folder (--mods; default mods/ beside the executable)
@@ -103,7 +109,8 @@ void usage(const char* exe)
 {
     std::fprintf(stderr,
         "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--gpu-scale N]\n"
-        "  --iso PATH     disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base archive\n"
+        "  --iso PATH     a disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base\n"
+        "                 archive; give all four volumes' images (--iso each), in any order\n"
         "  --base PATH    the game data archive (default: base.zip beside the executable; built from the disc when missing)\n"
         "  --from-iso     run from the disc image itself, without the archive\n"
         "  --mods DIR     the mods folder (default: mods/ beside the executable; its load_order.txt orders them)\n"
@@ -158,6 +165,10 @@ void usage(const char* exe)
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
         "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
+        "  --test-hook [PORT]  testing: serve the test hook to tools/runner/port_test.py over PINE\n"
+        "                 on 127.0.0.1:PORT (28011; $IMOQ_TEST_HOOK)\n"
+        "  --debug-mode   testing: the decomp's debug mode (the party takes no damage, hits break\n"
+        "                 protects ...), for the story runs ($IMOQ_DEBUG_MODE)\n"
         "  --quick-start [N] debugging: skip the title and desktop, load memory card file N (1)\n"
         "                    and log straight into The World ($IMOQ_QUICK_START)\n"
         "  --deterministic  a run that goes the same every time: a virtual clock, fields when the\n"
@@ -249,6 +260,7 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
             args.iso = v;
+            args.isos.push_back(v);
         }
         else if (a == "--frames") {
             const char* v = value();
@@ -456,6 +468,22 @@ bool parse(int argc, char** argv, Args& args)
             setenv(name, v.c_str(), 1);
 #endif
         }
+        else if (a == "--test-hook" || a == "--debug-mode") {
+            // Read below (pine::start) and by port/game/test_hook.cpp.
+            std::string v = "1";
+            if (a == "--test-hook") {
+                v = "28011";
+                if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') {
+                    v = argv[++i];
+                }
+            }
+            const char* name = a == "--test-hook" ? "IMOQ_TEST_HOOK" : "IMOQ_DEBUG_MODE";
+#ifdef _WIN32
+            _putenv_s(name, v.c_str());
+#else
+            setenv(name, v.c_str(), 1);
+#endif
+        }
         else if (a == "--debug-auto-text") {
             // Read by port/game/debug_tools.cpp.
 #ifdef _WIN32
@@ -642,6 +670,19 @@ int main(int argc, char** argv)
     if (!parse(argc, argv, args)) {
         usage(argv[0]);
         return 2;
+    }
+    if (const char* hook = std::getenv("IMOQ_TEST_HOOK"); hook && *hook) {
+        if (!pine::start(std::atoi(hook))) {
+            std::fprintf(stderr, "the test hook can't listen on port %s\n", hook);
+            return 1;
+        }
+#ifdef IMOQ_BUILD_GAME
+        // The runner arms the hook before the game boots (a test boot from the logos on: armed at
+        // the title, the title's opening stream would stay up over the new game)
+        for (int i = 0; i < 3000 && !PC_TestHookArmed(); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+#endif
     }
     if (!args.gs_replay.empty()) {
         std::fflush(stdout);
@@ -830,27 +871,50 @@ int main(int argc, char** argv)
         }
         if (!std::filesystem::exists(base)) {
 #if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
-            // No disc image where it was looked for, or one the game data couldn't be built from:
-            // the setup screen asks for one (docs/desktop.md, milestone 4); the one that works is
-            // kept in imoq.ini (iso) for building it again later.
+            // The four volumes' disc images: the archive is built from Quarantine's (the game's data),
+            // with files from the other three (assets::collect_volumes). Any missing, or ones it
+            // couldn't be built from: the setup screen asks for them (docs/desktop.md, milestone 4).
+            static const char* const kVolumes[4] = { ".hack//INFECTION", ".hack//MUTATION", ".hack//OUTBREAK", ".hack//QUARANTINE" };
+            if (args.isos.empty() && !args.iso.empty()) {
+                args.isos.push_back(args.iso);
+            }
             std::string why;
             bool asked = false;
             for (;;) {
-                if (!ps2::cdvd_open(args.iso)) {
-                    std::string chosen = host::ask_disc_image(args.iso, why.empty() ? (asked ? std::string() : "No disc image was found at " + args.iso + ".") : why);
+                std::vector<std::string> by_volume(4);
+                for (const std::string& p : args.isos) {
+                    assets::IsoImage iso;
+                    int v = iso.open(p) ? assets::volume_of_boot_file(iso.boot_file()) : 0;
+                    if (v) {
+                        by_volume[v - 1] = p;
+                    }
+                }
+                std::string missing;
+                for (int v = 0; v < 4; v++) {
+                    if (by_volume[v].empty()) {
+                        missing += std::string(missing.empty() ? "" : ", ") + kVolumes[v];
+                    }
+                }
+                if (!missing.empty() || !ps2::cdvd_open(by_volume[3])) {
+                    if (why.empty() && !asked) {
+                        why = missing.empty() ? "Quarantine's disc image couldn't be opened." : "Disc images not found yet: " + missing + ".";
+                    }
+                    std::vector<std::string> chosen = host::ask_disc_images(by_volume, why);
                     if (chosen.empty()) {
-                        if (setup_error.empty()) // (else: why the last one failed)
-                        setup_error = "The first launch builds the game data from your disc image, and none was found at " + args.iso
-                            + ".\n\nPass --iso PATH or set IMOQ_ISO to your disc image.";
+                        if (setup_error.empty()) { // (else: why the last build failed)
+                            setup_error = "The first launch builds the game data from your disc images of the four volumes"
+                                + std::string(missing.empty() ? "." : " (missing: " + missing + ").")
+                                + "\n\nPass --iso PATH for each of them.";
+                        }
                         break;
                     }
                     asked = true;
-                    args.iso = chosen;
-                    if (!ps2::cdvd_open(args.iso)) {
-                        why = "That file couldn't be opened as a disc image.";
-                        continue;
-                    }
+                    args.isos = chosen;
+                    why.clear();
+                    continue;
                 }
+                args.iso = by_volume[3];
+                std::string volumes_why;
                 busy("Setting up the game data (first launch)", [&] {
                     std::filesystem::path tree = base.parent_path() / "base-build.tmp";
                     std::error_code ec;
@@ -858,22 +922,25 @@ int main(int argc, char** argv)
                     ps2::status_set("Unpacking DATA.BIN");
                     int n = PC_AssetsUnpack(tree.u8string().c_str());
                     int b = assets::unpack_sound(tree);
-                    int files = n > 0 && b > 0 ? assets::write_base(tree, base) : 0;
+                    std::string quarantine;
+                    std::vector<assets::BaseExtra> extras;
+                    bool volumes = n > 0 && b > 0 && assets::collect_volumes(by_volume, tree, &quarantine, &extras, &volumes_why);
+                    if (!volumes_why.empty()) {
+                        ps2_log("[host] %s", volumes_why.c_str());
+                    }
+                    int files = volumes ? assets::write_base(tree, base, extras) : 0;
                     ps2::status_set("Removing the unpacked files");
                     std::filesystem::remove_all(tree, ec);
                     return files;
                 });
                 ps2::cdvd_close_iso();
                 if (std::filesystem::exists(base)) {
-                    if (asked) {
-                        std::error_code ec; // (this branch keeps no options file: the disc image chosen is this run's)
-                        host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
-                    }
+                    std::error_code ec; // (this branch keeps no options file: the disc image is this run's)
+                    host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
                     break;
                 }
-                setup_error = "The game data couldn't be built from the disc image into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
-                why = "The game data couldn't be built from " + args.iso + ". Is it .hack//INFECTION's disc image? (imoq.log says more.)";
-                args.iso = "";
+                setup_error = "The game data couldn't be built from the disc images into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
+                why = volumes_why.empty() ? "The game data couldn't be built from these disc images (imoq.log says more)." : volumes_why;
             }
 #endif
         }

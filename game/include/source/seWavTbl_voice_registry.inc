@@ -20,6 +20,9 @@ static const PcTextTable pcVoiceTables_seWavTbl[] = {
     { "voiceBlackTbl", (void*)&voiceBlackTbl, sizeof(voiceBlackTbl) },
     { "voiceMistTbl", (void*)&voiceMistTbl, sizeof(voiceMistTbl) },
     { "voiceHerubaTbl", (void*)&voiceHerubaTbl, sizeof(voiceHerubaTbl) },
+    { "voiceSpc18Tbl", (void*)&voiceSpc18Tbl, sizeof(voiceSpc18Tbl) },
+    { "voiceSpc19Tbl", (void*)&voiceSpc19Tbl, sizeof(voiceSpc19Tbl) },
+    { "voiceSpc20Tbl", (void*)&voiceSpc20Tbl, sizeof(voiceSpc20Tbl) },
     { "voiceKiteTblE", (void*)&voiceKiteTblE, sizeof(voiceKiteTblE) },
     { "voiceMiaTblE", (void*)&voiceMiaTblE, sizeof(voiceMiaTblE) },
     { "voiceOrkaTblE", (void*)&voiceOrkaTblE, sizeof(voiceOrkaTblE) },
@@ -38,8 +41,10 @@ static const PcTextTable pcVoiceTables_seWavTbl[] = {
     { "voiceBlackTblE", (void*)&voiceBlackTblE, sizeof(voiceBlackTblE) },
     { "voiceMistTblE", (void*)&voiceMistTblE, sizeof(voiceMistTblE) },
     { "voiceHerubaTblE", (void*)&voiceHerubaTblE, sizeof(voiceHerubaTblE) },
-    { "bgmWavTbl", (void*)&bgmWavTbl, sizeof(bgmWavTbl) },
+    { "voiceSpc18TblE", (void*)&voiceSpc18TblE, sizeof(voiceSpc18TblE) },
+    { "voiceSpc19TblE", (void*)&voiceSpc19TblE, sizeof(voiceSpc19TblE) },
+    { "voiceSpc20TblE", (void*)&voiceSpc20TblE, sizeof(voiceSpc20TblE) },
     { "voiceFoodTbl", (void*)&voiceFoodTbl, sizeof(voiceFoodTbl) },
     { "voiceFoodTblE", (void*)&voiceFoodTblE, sizeof(voiceFoodTblE) },
 };
-static PcTextRegistrar pcVoiceRegistrar_seWavTbl("voice", pcVoiceTables_seWavTbl, 39);
+static PcTextRegistrar pcVoiceRegistrar_seWavTbl("voice", pcVoiceTables_seWavTbl, 44);

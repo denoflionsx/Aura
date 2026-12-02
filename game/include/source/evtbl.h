@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef EVTBL_H
 #define EVTBL_H
 

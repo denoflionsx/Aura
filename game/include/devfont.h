@@ -42,7 +42,6 @@ int sceDevConsOpen(u_int gs_x, u_int gs_y, u_int chr_w, u_int chr_h);
 // コンソールをクローズ
 void sceDevConsClose(int cd);
 
-
 // コンソールのイメージをパケットにつける。
 void sceDevConsRef(int cd, sceGifPacket* pPacket);
 
@@ -61,7 +60,6 @@ u_int sceDevConsPrintf(int cd, const char* str, ...);
 // フォントのカラーテーブルの変更
 void sceDevConsSetColor(int cd, u_char c, u_char r, u_char g, u_char b);
 
-
 // カーソル位置を変更
 void sceDevConsLocate(int cd, u_int lx, u_int ly);
 
@@ -74,7 +72,6 @@ u_short sceDevConsGet(int cd);
 // アトリビュート(色)変更
 void sceDevConsAttribute(int cd, u_char col);
 
-
 // 矩形領域クリア
 void sceDevConsClearBox(int cd, int x, int y, u_int w, u_int h);
 
@@ -83,7 +80,6 @@ void sceDevConsMove(int cd, int dx, int dy, int sx, int sy, u_int w, u_int h);
 
 // ロールアップ
 void sceDevConsRollup(int cd, u_int line);
-
 
 // 枠つきメッセージ表示
 void sceDevConsMessage(int cd, int x, int y, char const* str);

@@ -9,7 +9,7 @@ extern "C" {
 int abs(int n);
 int rand(void);
 void srand(unsigned int seed);
-void abort(void);
+void abort(void) __attribute__((noreturn));
 void* malloc(unsigned int nbytes);
 void free(void* aptr);
 #ifdef __cplusplus

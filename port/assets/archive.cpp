@@ -7,6 +7,7 @@
 // decompressed bytes are the Python tool's, byte for byte; recompressing them as the disc has them
 // takes GNU gzip 1.2.4, which isn't part of the port.
 #include "assets/ccs.h"
+#include "assets/iso.h"
 #include "assets/json.h"
 
 #include "ps2/cdvd.h"
@@ -16,6 +17,7 @@
 #include "ps2/zip.h"
 
 #include <algorithm>
+#include <set>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -306,7 +308,7 @@ std::vector<uint8_t> gunzip_bytes(const std::vector<uint8_t>& member)
     return payload;
 }
 
-int write_base(const fs::path& tree, const fs::path& out)
+int write_base(const fs::path& tree, const fs::path& out, const std::vector<BaseExtra>& extras)
 {
     ps2::HostAllocScope host_alloc;
     ps2::status_set("Listing the disc");
@@ -314,7 +316,7 @@ int write_base(const fs::path& tree, const fs::path& out)
     walk_disc("", &disc);
     struct Job {
         std::string name;
-        enum { MEMBER, SOUND, DISC } kind;
+        enum { MEMBER, SOUND, DISC, EXTRA } kind;
         size_t index; // the member, or the disc file
         std::vector<uint8_t> raw;  // deflated, or stored bytes
         uint64_t size = 0;
@@ -322,7 +324,31 @@ int write_base(const fs::path& tree, const fs::path& out)
         bool deflated = false;
     };
     std::vector<Job> jobs;
+    std::set<std::string> replaced;
+    for (size_t e = 0; e < extras.size(); e++) {
+        jobs.push_back({ extras[e].path, Job::EXTRA, e, {} });
+        replaced.insert(extras[e].path);
+    }
+    auto read_extra = [&](size_t e) {
+        const BaseExtra& x = extras[e];
+        if (!x.iso.empty()) {
+            IsoImage iso;
+            if (!iso.open(x.iso)) {
+                throw std::runtime_error(x.iso + " doesn't open");
+            }
+            return iso.read(x.lsn, x.size);
+        }
+        std::ifstream f(x.host_file, std::ios::binary);
+        std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (!f && !f.eof()) {
+            throw std::runtime_error(x.host_file.u8string() + " doesn't read");
+        }
+        return b;
+    };
     for (size_t i = 0; i < disc.size(); i++) {
+        if (replaced.count(disc[i].path)) {
+            continue;
+        }
         if (disc[i].path == "DATA/DATA.BIN") {
             for (size_t m = 0; m < g_unpacked.size(); m++) {
                 jobs.push_back({ "DATA/" + g_unpacked[m].category + "/" + g_unpacked[m].name, Job::MEMBER, m, {} });
@@ -398,6 +424,13 @@ int write_base(const fs::path& tree, const fs::path& out)
                         data = std::move(original);
                     }
                 }
+                else if (j.kind == Job::EXTRA) {
+                    if (incompressible(j.name)) {
+                        done++;
+                        continue; // (stored: read as it's written)
+                    }
+                    data = read_extra(j.index);
+                }
                 else if (j.index != SIZE_MAX) {
                     if (incompressible(j.name)) {
                         done++;
@@ -457,6 +490,16 @@ int write_base(const fs::path& tree, const fs::path& out)
         ps2::status_progress("Writing the archive", k + 1, jobs.size(), jobs[k].name);
         if (jobs[k].kind == Job::DISC && jobs[k].index != SIZE_MAX && incompressible(jobs[k].name)) {
             jobs[k].raw = read_disc(disc[jobs[k].index].lsn, disc[jobs[k].index].size);
+        }
+        else if (jobs[k].kind == Job::EXTRA && incompressible(jobs[k].name)) {
+            try {
+                jobs[k].raw = read_extra(jobs[k].index);
+            }
+            catch (const std::exception& e) {
+                ps2_log("[assets] base: %s: %s", jobs[k].name.c_str(), e.what());
+                ok = false;
+                break;
+            }
         }
         ok = jobs[k].deflated ? zip.add_deflated(jobs[k].name, jobs[k].raw, jobs[k].size, jobs[k].crc) : zip.add_stored(jobs[k].name, jobs[k].raw.data(), jobs[k].raw.size());
         std::vector<uint8_t>().swap(jobs[k].raw);

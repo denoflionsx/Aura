@@ -13,6 +13,7 @@
 #include "ps2/status.h"
 
 #include <algorithm>
+#include <regex>
 #include <cstring>
 #include <deque>
 #include <fstream>
@@ -24,6 +25,17 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
+
+extern "C" unsigned char ef12x20[]; // port/ps2/exec_assets.cpp: the English fonts
+extern "C" unsigned char ef8x16[];
+
+namespace assets {
+int unpack_text_native(const std::filesystem::path& out);
+int patch_text_native(const std::string& unit, const Json& tables);
+namespace {
+bool registry_has_types();
+}
+}
 
 namespace assets {
 
@@ -1521,6 +1533,14 @@ int unpack_fonts(const Elf& elf, const fs::path& out)
 // text.unpack: TEXT/<unit>.json for every unit. The count written.
 int unpack_text(const fs::path& out)
 {
+    // The four-volume tree: the game's own tables, by their registries (unpack_text_native below).
+    // What follows reads Infection's executable by symbol.
+    if (!registry_has_types()) {
+        ps2_log("[assets] TEXT: the registries carry no types (run tools/gen_text_registry.py)");
+    }
+    else {
+        return unpack_text_native(out);
+    }
     ps2::status_set("Unpacking text, tables and fonts");
     ps2::HostAllocScope host_alloc;
     auto read_disc = [](const std::string& path, Bytes* b) {
@@ -1659,6 +1679,19 @@ Registry& registry()
 {
     static Registry r; // (game files register during static initialisation: built on first use)
     return r;
+}
+
+// Whether the game's registries carry their tables' types (tools/gen_text_registry.py)
+bool registry_has_types()
+{
+    for (const auto& [unit, tables] : registry().units) {
+        for (const auto& [name, t] : tables) {
+            if (t.type) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // A table any text unit registers, by name (a pointer field's target).
@@ -2343,6 +2376,14 @@ int patch_text_with(const std::map<std::string, fs::path>& units)
         try {
             std::ifstream f(file, std::ios::binary);
             Json tables = parse(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+            if (registry_has_types()) {
+                int n = patch_text_native(unit, tables);
+                if (n >= 0) {
+                    ps2_log("[assets] TEXT/%s.json: %d values changed", unit.c_str(), n);
+                    total += n > 0 ? 1 : 0;
+                }
+                continue;
+            }
             if (unit == "strmsg" || unit == "evmsg" || unit == "msgtbl") {
                 patch_messages(pt, tables);
             }
@@ -2419,12 +2460,948 @@ void* registered_table(const std::string& unit, const std::string& name, unsigne
     *bytes = t->second.bytes;
     return t->second.address;
 }
+std::vector<RegisteredTable> registered_tables(const std::string& unit)
+{
+    std::vector<RegisteredTable> out;
+    auto u = registry().units.find(unit);
+    if (u != registry().units.end()) {
+        for (const auto& [name, t] : u->second) {
+            out.push_back({ name, t.address, t.bytes });
+        }
+    }
+    return out;
+}
 } // namespace assets
+
+
+// ---- The game's own tables, by their registries' types (the four-volume tree) ----
+//
+// tools/gen_text_registry.py registers every text and data table of the game's source with its
+// type, the PC layout of the structs it uses, and its string literals' lengths. TEXT/<unit>.json
+// (a unit per source file) is read from the tables as the game holds them, and written back the
+// same way: a table as a list (of rows: objects by field name), strings as text or, when they hold
+// several NUL-separated lines, lists of lines; pointers to other tables (or rows of them) by name
+// ("evMsgM101", "rtpcChat[3]").
+
+namespace assets {
+
+namespace {
+
+struct TypeInfo {
+    unsigned long size = 0;
+    std::vector<PcTextField> fields;
+};
+
+std::map<std::string, TypeInfo>& types()
+{
+    static std::map<std::string, TypeInfo> t;
+    return t;
+}
+
+std::map<std::string, std::vector<std::string>>& table_order()
+{
+    static std::map<std::string, std::vector<std::string>> o; // unit -> tables in source order
+    return o;
+}
+
+size_t number_size(char k)
+{
+    switch (k) {
+    case 'b':
+    case 'B':
+        return 1;
+    case 'h':
+    case 'H':
+        return 2;
+    case 'q':
+    case 'Q':
+    case 'd':
+        return 8;
+    default:
+        return 4;
+    }
+}
+
+// An int field holding four letters ('R000', the items' codes)
+bool is_code_field(const PcTextField& f)
+{
+    return (f.kind == 'i' || f.kind == 'I') && f.name && std::strcmp(f.name, "code") == 0;
+}
+
+bool is_number_kind(char k)
+{
+    return std::strchr("bBhHiIqQfd", k) != nullptr;
+}
+
+Json read_number(const uint8_t* p, char k)
+{
+    switch (k) {
+    case 'b': return Json(static_cast<long long>(static_cast<int8_t>(*p)));
+    case 'B': return Json(static_cast<long long>(*p));
+    case 'h': { int16_t v; std::memcpy(&v, p, 2); return Json(static_cast<long long>(v)); }
+    case 'H': { uint16_t v; std::memcpy(&v, p, 2); return Json(static_cast<long long>(v)); }
+    case 'I': { uint32_t v; std::memcpy(&v, p, 4); return Json(static_cast<long long>(v)); }
+    case 'q': case 'Q': { int64_t v; std::memcpy(&v, p, 8); return Json(static_cast<long long>(v)); }
+    case 'f': { float v; std::memcpy(&v, p, 4); return Json(static_cast<double>(v)); }
+    case 'd': { double v; std::memcpy(&v, p, 8); return Json(v); }
+    default: { int32_t v; std::memcpy(&v, p, 4); return Json(static_cast<long long>(v)); }
+    }
+}
+
+void write_number(uint8_t* p, char k, const Json& v)
+{
+    switch (k) {
+    case 'b': case 'B': { uint8_t x = static_cast<uint8_t>(v.as_int()); *p = x; break; }
+    case 'h': case 'H': { int16_t x = static_cast<int16_t>(v.as_int()); std::memcpy(p, &x, 2); break; }
+    case 'q': case 'Q': { int64_t x = v.as_int(); std::memcpy(p, &x, 8); break; }
+    case 'f': { float x = static_cast<float>(v.as_double()); std::memcpy(p, &x, 4); break; }
+    case 'd': { double x = v.as_double(); std::memcpy(p, &x, 8); break; }
+    default: { int32_t x = static_cast<int32_t>(v.as_int()); std::memcpy(p, &x, 4); break; }
+    }
+}
+
+// The names TEXT/*.json gives some fields (the decomp's tools' and IMOQ Studio's): messages'
+std::string field_alias(const std::string& type, const char* name)
+{
+    if (type == "ccEvMsgData" || type == "ccMsgData") {
+        if (!std::strcmp(name, "emode")) {
+            return "mode";
+        }
+        if (!std::strcmp(name, "str")) {
+            return "lines";
+        }
+    }
+    return name;
+}
+
+// Where tables are, for pointers by name: start -> (end, name, element size)
+struct Ref {
+    uintptr_t end;
+    std::string name;
+    size_t elem;
+};
+
+size_t element_size(const PcTextTable& t)
+{
+    if (!t.type) {
+        return 1;
+    }
+    std::string ty = t.type;
+    if (ty.rfind("T:", 0) == 0) {
+        auto it = types().find(ty.substr(2));
+        return it == types().end() || !it->second.size ? 1 : it->second.size;
+    }
+    if (ty == "s" || ty == "p" || ty.rfind("P:", 0) == 0) {
+        return sizeof(void*);
+    }
+    return ty.size() == 1 && is_number_kind(ty[0]) ? number_size(ty[0]) : 1;
+}
+
+std::map<uintptr_t, Ref> ref_index()
+{
+    std::map<uintptr_t, Ref> r;
+    for (const auto& [unit, tables] : registry().units) {
+        if (unit == "voice" || unit == "font") {
+            continue;
+        }
+        for (const auto& [name, t] : tables) {
+            uintptr_t a = reinterpret_cast<uintptr_t>(t.address);
+            r[a] = { a + t.bytes, name, element_size(t) };
+        }
+    }
+    return r;
+}
+
+Json ref_json(const void* p, const std::map<uintptr_t, Ref>& refs)
+{
+    if (!p) {
+        return Json();
+    }
+    uintptr_t a = reinterpret_cast<uintptr_t>(p);
+    auto it = refs.upper_bound(a);
+    if (it != refs.begin()) {
+        --it;
+        if (a < it->second.end) {
+            size_t off = a - it->first;
+            if (!off) {
+                return Json(it->second.name);
+            }
+            if (off % it->second.elem == 0) {
+                return Json(it->second.name + "[" + std::to_string(off / it->second.elem) + "]");
+            }
+            return Json(it->second.name + "+" + std::to_string(off));
+        }
+    }
+    return Json("?"); // (somewhere no registered table is: kept as it is when written back)
+}
+
+const void* ref_address(const Json& v, const std::map<std::string, std::pair<uintptr_t, size_t>>& by_name, bool* known)
+{
+    *known = true;
+    if (v.is_null()) {
+        return nullptr;
+    }
+    std::string s = v.str();
+    if (s == "?") {
+        *known = false;
+        return nullptr;
+    }
+    size_t cut = s.find_first_of("[+");
+    std::string name = s.substr(0, cut);
+    auto it = by_name.find(name);
+    if (it == by_name.end()) {
+        throw std::runtime_error("no table named " + name);
+    }
+    uintptr_t a = it->second.first;
+    if (cut != std::string::npos) {
+        long long n = std::stoll(s.substr(cut + 1));
+        a += s[cut] == '[' ? static_cast<uintptr_t>(n) * it->second.second : static_cast<uintptr_t>(n);
+    }
+    return reinterpret_cast<const void*>(a);
+}
+
+// Walks a table's values in memory order, as the generator's lengths run
+struct Reader {
+    const PcTextTable& table;
+    const std::map<uintptr_t, Ref>& refs;
+    size_t next = 0; // (the next string slot's length)
+    bool lengths_ok = true;
+
+    Json string_at(const char* p)
+    {
+        int len = -1;
+        if (lengths_ok && table.lengths && next < static_cast<size_t>(table.lengthCount)) {
+            len = table.lengths[next];
+        }
+        next++;
+        if (!p) {
+            return Json();
+        }
+        // The literal's bytes (without the terminating NUL the compiler adds): lines, each ended by
+        // a NUL ("a\0\0\0": a and two empty lines), the last one without when it doesn't end in one.
+        Str raw = len > 0 ? Str(p, static_cast<size_t>(len - 1)) : Str(p);
+        if (raw.find('\0') == Str::npos) {
+            return Json(decode(raw));
+        }
+        std::vector<std::string> lines;
+        size_t start = 0;
+        while (start < raw.size()) {
+            size_t z = raw.find('\0', start);
+            lines.push_back(decode(raw.substr(start, z == Str::npos ? Str::npos : z - start)));
+            if (z == Str::npos) {
+                break;
+            }
+            start = z + 1;
+        }
+        Json a = Json::array();
+        for (std::string& l : lines) {
+            a.push(Json(l));
+        }
+        return a;
+    }
+
+    Json field(const uint8_t* p, const PcTextField& f)
+    {
+        if (f.kind == 'c') {
+            const char* c = reinterpret_cast<const char*>(p);
+            size_t n = 0;
+            while (n < static_cast<size_t>(f.count) && c[n]) {
+                n++;
+            }
+            return Json(decode(Str(c, n)));
+        }
+        auto one = [&](const uint8_t* q) -> Json {
+            switch (f.kind) {
+            case 's': {
+                const char* s;
+                std::memcpy(&s, q, sizeof s);
+                return string_at(s);
+            }
+            case 'p': {
+                const void* v;
+                std::memcpy(&v, q, sizeof v);
+                return ref_json(v, refs);
+            }
+            case 't':
+                return record(q, f.type);
+            default:
+                if (is_code_field(f)) {
+                    std::string c(reinterpret_cast<const char*>(q), 4);
+                    std::reverse(c.begin(), c.end()); // ('R000' as the game's multi-character constant)
+                    if (std::all_of(c.begin(), c.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0; })) {
+                        return Json(c);
+                    }
+                }
+                return read_number(q, f.kind);
+            }
+        };
+        size_t step = f.kind == 's' || f.kind == 'p' ? sizeof(void*) : f.kind == 't' ? types()[f.type].size : number_size(f.kind);
+        if (f.count == 1) {
+            return one(p);
+        }
+        Json a = Json::array();
+        for (int i = 0; i < f.count; i++) {
+            a.push(one(p + i * step));
+        }
+        return a;
+    }
+
+    Json record(const uint8_t* p, const std::string& type)
+    {
+        Json o = Json::object();
+        for (const PcTextField& f : types()[type].fields) {
+            if (f.name) {
+                o.set(field_alias(type, f.name), field(p + f.offset, f));
+            }
+        }
+        return o;
+    }
+
+    Json element(const uint8_t* p)
+    {
+        std::string ty = table.type;
+        if (ty == "s") {
+            const char* s;
+            std::memcpy(&s, p, sizeof s);
+            return string_at(s);
+        }
+        if (ty == "p" || ty.rfind("P:", 0) == 0) {
+            const void* v;
+            std::memcpy(&v, p, sizeof v);
+            return ref_json(v, refs);
+        }
+        if (ty.rfind("T:", 0) == 0) {
+            return record(p, ty.substr(2));
+        }
+        return read_number(p, ty[0]);
+    }
+
+    Json value()
+    {
+        size_t elem = element_size(table);
+        const uint8_t* base = static_cast<const uint8_t*>(table.address);
+        auto list = [&](const uint8_t* p, size_t bytes) {
+            Json a = Json::array();
+            for (size_t at = 0; at + elem <= bytes; at += elem) {
+                a.push(element(p + at));
+            }
+            return a;
+        };
+        if (table.rowBytes) {
+            Json rows = Json::array();
+            for (size_t at = 0; at + table.rowBytes <= table.bytes; at += table.rowBytes) {
+                rows.push(list(base + at, table.rowBytes));
+            }
+            return rows;
+        }
+        return list(base, table.bytes);
+    }
+};
+
+// The string slots a table's walk visits (to check the generator's lengths still fit)
+size_t string_slots(const std::string& type)
+{
+    size_t n = 0;
+    for (const PcTextField& f : types()[type].fields) {
+        if (f.kind == 's') {
+            n += static_cast<size_t>(f.count);
+        }
+        else if (f.kind == 't') {
+            n += static_cast<size_t>(f.count) * string_slots(f.type);
+        }
+    }
+    return n;
+}
+
+size_t table_string_slots(const PcTextTable& t)
+{
+    std::string ty = t.type;
+    size_t count = t.bytes / element_size(t);
+    if (ty == "s") {
+        return count;
+    }
+    if (ty.rfind("T:", 0) == 0) {
+        return count * string_slots(ty.substr(2));
+    }
+    return 0;
+}
+
+Json read_table(const PcTextTable& t, const std::map<uintptr_t, Ref>& refs)
+{
+    Reader r { t, refs };
+    if (t.lengths && table_string_slots(t) != static_cast<size_t>(t.lengthCount)) {
+        r.lengths_ok = false;
+        ps2_log("[assets] TEXT: %s: the registry's string lengths don't fit the table (run tools/gen_text_registry.py): single lines read", t.name);
+    }
+    return r.value();
+}
+
+// ---- Item, equipment and enemy references as people read them ("R000 x5 Health Drink", "219 Mad
+// Grass"): the tables that hold them (the decomp's tools' item_tables.py), labelled on the way out
+// and read back by their codes ----
+
+const char* const ITEM_LETTERS = "123456HAGBRDUXTE";
+
+enum class LabelKind { None, Item, Equipment, Enemy, Stack, Trade };
+
+LabelKind label_kind(const std::string& table, int* category)
+{
+    static const std::regex item("^(areaItemList|DangerItemBoxList|SukaItemBoxList|ItemBoxList|idolItemList|idolSubItemList|itemShopItemList_|equipShopItemList_|magicShopItemList_)[0-9]+$");
+    static const std::regex enemy("^enemyList[0-9]+$");
+    if (std::regex_match(table, item)) {
+        return LabelKind::Item;
+    }
+    if (std::regex_match(table, enemy)) {
+        return LabelKind::Enemy;
+    }
+    if (table.size() == 6 && table.rfind("feTbl", 0) == 0) {
+        const char* at = std::strchr("123456HAGB", table[5]);
+        if (at) {
+            static const int cats[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+            *category = cats[at - "123456HAGB"];
+            return LabelKind::Equipment;
+        }
+    }
+    if (table == "playerDefaultItemListVol" || table == "playerDefaultImportantItemList" || table == "spcDefaultItemListVol" || table == "tpcTradeList") {
+        return LabelKind::Stack;
+    }
+    if (table == "spcDefTradeList" || table == "npcDefTradeList") {
+        return LabelKind::Trade;
+    }
+    return LabelKind::None;
+}
+
+struct ItemLabels {
+    std::vector<std::vector<std::string>> items; // by category (ITEM_LETTERS)
+    std::vector<std::string> enemies;
+
+    static std::string first_line(const Json& v)
+    {
+        if (v.is_string()) {
+            return v.str();
+        }
+        if (v.is_array()) {
+            for (const Json& l : v.items()) {
+                if (l.is_string() && !l.str().empty()) {
+                    return l.str();
+                }
+            }
+        }
+        return std::string();
+    }
+
+    static ItemLabels build(const std::map<uintptr_t, Ref>& refs)
+    {
+        ItemLabels l;
+        auto names = [&](const std::string& table, const std::vector<std::string>& path) {
+            std::vector<std::string> out;
+            for (const auto& [unit, tables] : registry().units) {
+                auto t = tables.find(table);
+                if (t == tables.end() || !t->second.type) {
+                    continue;
+                }
+                Json rows = read_table(t->second, refs);
+                for (const Json& r : rows.items()) {
+                    const Json* v = &r;
+                    for (const std::string& k : path) {
+                        v = v->is_object() && v->has(k) ? &v->at(k) : nullptr;
+                        if (!v) {
+                            break;
+                        }
+                    }
+                    out.push_back(v ? first_line(*v) : std::string());
+                }
+                break;
+            }
+            return out;
+        };
+        for (int i = 1; i <= 6; i++) {
+            l.items.push_back(names("equipmentWeapon" + std::to_string(i) + "Tbl", { "name" }));
+        }
+        for (const char* slot : { "Head", "Body", "Arm", "Leg" }) {
+            l.items.push_back(names(std::string("equipment") + slot + "Tbl", { "name" }));
+        }
+        for (char letter : std::string("RDUXTE")) {
+            l.items.push_back(names(std::string("itemTbl") + letter, { "name" }));
+        }
+        l.enemies = names("enemyTbl", { "param", "base", "name" });
+        return l;
+    }
+
+    std::string item(int category, int index, int count = -1) const
+    {
+        char code[32];
+        int c = category < 0 ? 16 + category : category;
+        std::snprintf(code, sizeof code, "%c%03d", (c >= 0 && c < 16) ? ITEM_LETTERS[c] : '?', index);
+        std::string s = code;
+        if (count >= 0) {
+            s += " x" + std::to_string(count);
+        }
+        if (c >= 0 && static_cast<size_t>(c) < items.size() && index >= 0 && static_cast<size_t>(index) < items[c].size() && !items[c][index].empty()) {
+            s += " " + items[c][index];
+        }
+        return s;
+    }
+};
+
+// "R000 x5 Name" -> (category, index, count or -1); throws when it isn't one
+void parse_item_label(const std::string& s, int* category, int* index, int* count)
+{
+    const char* at = s.empty() ? nullptr : std::strchr(ITEM_LETTERS, s[0]);
+    if (!at || s.size() < 4 || !std::isdigit(static_cast<unsigned char>(s[1])) || !std::isdigit(static_cast<unsigned char>(s[2])) || !std::isdigit(static_cast<unsigned char>(s[3]))) {
+        throw std::runtime_error("not an item code: " + s);
+    }
+    *category = static_cast<int>(at - ITEM_LETTERS);
+    *index = std::stoi(s.substr(1, 3));
+    *count = -1;
+    if (s.size() > 6 && s[4] == ' ' && s[5] == 'x') {
+        *count = std::stoi(s.substr(6));
+    }
+}
+
+Json map_leaves(const Json& v, const std::function<Json(const Json&)>& f, bool rows_are_leaves = false)
+{
+    if (v.is_array() && !(rows_are_leaves && v.items().size() == 2 && v.items()[0].is_string())) {
+        Json a = Json::array();
+        for (const Json& x : v.items()) {
+            a.push(map_leaves(x, f, rows_are_leaves));
+        }
+        return a;
+    }
+    return f(v);
+}
+
+Json label_table(const std::string& table, const Json& v, const ItemLabels& labels)
+{
+    int category = -1;
+    switch (label_kind(table, &category)) {
+    case LabelKind::Item:
+        return map_leaves(v, [&](const Json& x) {
+            long long n = x.as_int();
+            return n == -1 ? Json() : Json(labels.item(static_cast<int>(n >> 16), static_cast<int>(n & 0xFFFF)));
+        });
+    case LabelKind::Equipment:
+        return map_leaves(v, [&](const Json& x) { return Json(labels.item(category, static_cast<int>(x.as_int()))); });
+    case LabelKind::Enemy:
+        return map_leaves(v, [&](const Json& x) {
+            long long n = x.as_int();
+            char code[16];
+            std::snprintf(code, sizeof code, "%03lld", n);
+            return n >= 0 && static_cast<size_t>(n) < labels.enemies.size() && !labels.enemies[n].empty() ? Json(std::string(code) + " " + labels.enemies[n]) : Json(std::string(code));
+        });
+    case LabelKind::Stack:
+    case LabelKind::Trade: {
+        bool trade = label_kind(table, &category) == LabelKind::Trade;
+        return map_leaves(v, [&](const Json& x) {
+            const Json& st = trade ? x.at("lst") : x;
+            int id = static_cast<int>(st.at("id").as_int()), cat = static_cast<int>(st.at("category").as_int()), num = static_cast<int>(st.at("num").as_int());
+            if (id == -1 && cat == -1) {
+                return Json();
+            }
+            Json label(labels.item(cat, id, num));
+            if (!trade) {
+                return label;
+            }
+            Json pair = Json::array();
+            pair.push(label);
+            pair.push(x.at("sw"));
+            return pair;
+        });
+    }
+    default:
+        return v;
+    }
+}
+
+Json unlabel_table(const std::string& table, const Json& v)
+{
+    int category = -1;
+    LabelKind kind = label_kind(table, &category);
+    auto stack = [](const Json& x) {
+        Json o = Json::object();
+        if (x.is_null()) {
+            o.set("id", -1LL);
+            o.set("category", -1LL);
+            o.set("num", 0LL);
+            return o;
+        }
+        int cat, index, count;
+        parse_item_label(x.str(), &cat, &index, &count);
+        o.set("id", static_cast<long long>(index));
+        o.set("category", static_cast<long long>(cat)); // (as the tables hold it: 0-15)
+        o.set("num", static_cast<long long>(count < 0 ? 1 : count));
+        return o;
+    };
+    switch (kind) {
+    case LabelKind::Item:
+        return map_leaves(v, [](const Json& x) {
+            if (x.is_null()) {
+                return Json(-1LL);
+            }
+            if (x.is_number()) {
+                return x;
+            }
+            int cat, index, count;
+            parse_item_label(x.str(), &cat, &index, &count);
+            return Json(static_cast<long long>(cat) << 16 | index);
+        });
+    case LabelKind::Equipment:
+        return map_leaves(v, [](const Json& x) {
+            if (x.is_number()) {
+                return x;
+            }
+            int cat, index, count;
+            parse_item_label(x.str(), &cat, &index, &count);
+            return Json(static_cast<long long>(index));
+        });
+    case LabelKind::Enemy:
+        return map_leaves(v, [](const Json& x) { return x.is_number() ? x : Json(static_cast<long long>(std::stoll(x.str()))); });
+    case LabelKind::Stack:
+        return map_leaves(v, [&](const Json& x) { return x.is_object() ? x : stack(x); });
+    case LabelKind::Trade:
+        return map_leaves(
+            v,
+            [&](const Json& x) {
+                if (x.is_object()) {
+                    return x;
+                }
+                Json o = Json::object();
+                if (x.is_null()) {
+                    o.set("lst", stack(Json()));
+                    o.set("sw", 0LL);
+                    return o;
+                }
+                o.set("lst", stack(x.items()[0]));
+                o.set("sw", x.items()[1]);
+                return o;
+            },
+            true);
+    default:
+        return v;
+    }
+}
+
+// Writing back: what differs from the table as it is
+struct Writer {
+    const PcTextTable& table;
+    const std::map<uintptr_t, Ref>& refs;
+    const std::map<std::string, std::pair<uintptr_t, size_t>>& by_name;
+    Reader reader;
+    int changed = 0;
+
+    void string_slot(uint8_t* q, const Json& v)
+    {
+        const char* cur;
+        std::memcpy(&cur, q, sizeof cur);
+        Json now = reader.string_at(cur); // (keeps the lengths' cursor in step)
+        if (dumps(now) == dumps(v)) {
+            return;
+        }
+        char* s = nullptr;
+        if (v.is_array()) {
+            // Lines, each ended by a NUL (the inverse of string_at)
+            std::string bytes;
+            for (const Json& l : v.items()) {
+                bytes += encode(l.str());
+                bytes += '\0';
+            }
+            s = keep(bytes);
+        }
+        else if (!v.is_null()) {
+            s = keep(encode(v.str()));
+        }
+        std::memcpy(q, &s, sizeof s);
+        changed++;
+    }
+
+    void ref_slot(uint8_t* q, const Json& v)
+    {
+        bool known;
+        const void* a = ref_address(v, by_name, &known);
+        if (!known) {
+            return;
+        }
+        const void* cur;
+        std::memcpy(&cur, q, sizeof cur);
+        if (cur != a) {
+            std::memcpy(q, &a, sizeof a);
+            changed++;
+        }
+    }
+
+    void number_slot(uint8_t* q, char k, const Json& v)
+    {
+        if (v.is_string() && v.str().size() == 4 && (k == 'i' || k == 'I')) {
+            // An item code ("R000")
+            int32_t x = 0;
+            for (char ch : v.str()) {
+                x = x << 8 | static_cast<uint8_t>(ch);
+            }
+            int32_t cur;
+            std::memcpy(&cur, q, 4);
+            if (cur != x) {
+                std::memcpy(q, &x, 4);
+                changed++;
+            }
+            return;
+        }
+        if (!v.is_number()) {
+            throw std::runtime_error("a number expected");
+        }
+        if (dumps(read_number(q, k)) != dumps(v)) {
+            write_number(q, k, v);
+            changed++;
+        }
+    }
+
+    void field(uint8_t* p, const PcTextField& f, const Json& v)
+    {
+        if (f.kind == 'c') {
+            std::string b = encode(v.str());
+            if (b.size() >= static_cast<size_t>(f.count)) {
+                throw std::runtime_error(std::string(f.name) + ": longer than its " + std::to_string(f.count - 1) + " bytes");
+            }
+            char* c = reinterpret_cast<char*>(p);
+            if (std::string(c, strnlen(c, f.count)) != b) {
+                std::memset(c, 0, f.count);
+                std::memcpy(c, b.data(), b.size());
+                changed++;
+            }
+            return;
+        }
+        size_t step = f.kind == 's' || f.kind == 'p' ? sizeof(void*) : f.kind == 't' ? types()[f.type].size : number_size(f.kind);
+        for (int i = 0; i < f.count; i++) {
+            const Json& one = f.count == 1 ? v : v.items().at(static_cast<size_t>(i));
+            uint8_t* q = p + i * step;
+            switch (f.kind) {
+            case 's': string_slot(q, one); break;
+            case 'p': ref_slot(q, one); break;
+            case 't': record(q, f.type, one); break;
+            default: number_slot(q, f.kind, one); break;
+            }
+        }
+    }
+
+    void record(uint8_t* p, const std::string& type, const Json& v)
+    {
+        for (const PcTextField& f : types()[type].fields) {
+            if (!f.name) {
+                continue;
+            }
+            std::string key = field_alias(type, f.name);
+            if (!v.has(key)) {
+                key = f.name; // (the C name works too)
+            }
+            if (!v.has(key)) {
+                // (keep the string cursor in step over a field left out)
+                if (f.kind == 's' || f.kind == 't') {
+                    reader.field(p + f.offset, f);
+                }
+                continue;
+            }
+            field(p + f.offset, f, v.at(key));
+        }
+    }
+
+    void element(uint8_t* p, const Json& v)
+    {
+        std::string ty = table.type;
+        if (ty == "s") {
+            string_slot(p, v);
+        }
+        else if (ty == "p" || ty.rfind("P:", 0) == 0) {
+            ref_slot(p, v);
+        }
+        else if (ty.rfind("T:", 0) == 0) {
+            record(p, ty.substr(2), v);
+        }
+        else {
+            number_slot(p, ty[0], v);
+        }
+    }
+
+    void write(const Json& v)
+    {
+        size_t elem = element_size(table);
+        uint8_t* base = static_cast<uint8_t*>(table.address);
+        auto list = [&](uint8_t* p, size_t bytes, const Json& a) {
+            size_t n = bytes / elem;
+            if (a.items().size() > n) {
+                throw std::runtime_error(std::string(table.name) + ": " + std::to_string(a.items().size()) + " entries, the table holds " + std::to_string(n));
+            }
+            for (size_t i = 0; i < a.items().size(); i++) {
+                element(p + i * elem, a.items()[i]);
+            }
+        };
+        if (table.rowBytes) {
+            for (size_t r = 0; r < v.items().size(); r++) {
+                list(base + r * table.rowBytes, table.rowBytes, v.items()[r]);
+            }
+            return;
+        }
+        list(base, table.bytes, v);
+    }
+};
+
+} // namespace
+
+int unpack_text_native(const fs::path& out)
+{
+    ps2::status_set("Unpacking text and tables");
+    ps2::HostAllocScope host_alloc;
+    fs::create_directories(out / "TEXT");
+    std::map<uintptr_t, Ref> refs = ref_index();
+    ItemLabels labels = ItemLabels::build(refs);
+    int done = 0;
+    for (const auto& [unit, names] : table_order()) {
+        if (unit == "voice" || unit == "font") {
+            continue;
+        }
+        Json o = Json::object();
+        for (const std::string& name : names) {
+            const PcTextTable& t = registry().units[unit][name];
+            if (!t.type) {
+                continue;
+            }
+            try {
+                o.set(name, label_table(name, read_table(t, refs), labels));
+            }
+            catch (const std::exception& e) {
+                ps2_log("[assets] TEXT/%s.json: %s: %s", unit.c_str(), name.c_str(), e.what());
+            }
+        }
+        if (o.members().empty()) {
+            continue;
+        }
+        std::ofstream(out / "TEXT" / (unit + ".json"), std::ios::binary) << dumps(o, 2);
+        done++;
+    }
+    // The English fonts and their spacing (the Japanese sheets aren't the port's to replace)
+    {
+        fs::path folder = out / "FONT";
+        fs::create_directories(folder);
+        std::vector<std::array<uint8_t, 4>> palette;
+        for (int level = 0; level < 16; level++) {
+            uint8_t v = static_cast<uint8_t>(level * 17);
+            palette.push_back({ v, v, v, 255 });
+        }
+        struct Font {
+            const char* name;
+            const unsigned char* data;
+            int w, h;
+        };
+        for (const Font& f : { Font { "ef12x20", ef12x20, 12, 20 }, Font { "ef8x16", ef8x16, 8, 16 } }) {
+            int width = f.w * 16, height = f.h * 112 / 16;
+            std::vector<uint8_t> levels;
+            for (int i = 0; i < width * height / 2; i++) {
+                levels.push_back(f.data[i] & 15);
+                levels.push_back(f.data[i] >> 4);
+            }
+            write_png_indexed(folder / (std::string(f.name) + ".png"), width, height, levels, palette);
+        }
+        Json spacing = Json::object();
+        for (const auto& [name, table] : { std::pair<const char*, const char*> { "ef8x16", "englishFontOfsS" }, { "ef12x20", "englishFontOfsL" } }) {
+            unsigned long bytes = 0;
+            const int16_t* values = static_cast<const int16_t*>(registered_table("font", table, &bytes));
+            if (!values) {
+                continue;
+            }
+            Json t = Json::object();
+            for (int cell = 0; cell < 128 && cell * 2u < bytes; cell++) {
+                char key[8];
+                std::snprintf(key, sizeof key, "%02X ", cell);
+                std::string label = cell < 0x5F ? py_repr_char(static_cast<char>(0x20 + cell)) : std::string("%") + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[cell - 0x5F];
+                t.set(std::string(key) + label, static_cast<long long>(values[cell]));
+            }
+            spacing.set(name, t);
+        }
+        std::ofstream(folder / "spacing.json", std::ios::binary) << dumps(spacing);
+    }
+    return done;
+}
+
+// TEXT/<unit>.json written back into the game's tables; the count of values changed, -1 if it
+// didn't apply (the unit left as it was).
+int patch_text_native(const std::string& unit, const Json& tables)
+{
+    auto reg = registry().units.find(unit);
+    if (reg == registry().units.end()) {
+        ps2_log("[assets] TEXT/%s.json: no such unit in the game", unit.c_str());
+        return -1;
+    }
+    std::map<uintptr_t, Ref> refs = ref_index();
+    std::map<std::string, std::pair<uintptr_t, size_t>> by_name;
+    for (const auto& [a, r] : refs) {
+        by_name.emplace(r.name, std::make_pair(a, r.elem));
+    }
+    std::vector<std::pair<PcTextTable, std::vector<uint8_t>>> before;
+    for (const auto& [name, t] : reg->second) {
+        const uint8_t* p = static_cast<const uint8_t*>(t.address);
+        before.push_back({ t, std::vector<uint8_t>(p, p + t.bytes) });
+    }
+    int changed = 0;
+    try {
+        for (const auto& [name, v] : tables.members()) {
+            auto t = reg->second.find(name);
+            if (t == reg->second.end() || !t->second.type) {
+                ps2_log("[assets] TEXT/%s.json: %s isn't one of its tables (skipped)", unit.c_str(), name.c_str());
+                continue;
+            }
+            Writer w { t->second, refs, by_name, Reader { t->second, refs } };
+            if (t->second.lengths && table_string_slots(t->second) != static_cast<size_t>(t->second.lengthCount)) {
+                w.reader.lengths_ok = false;
+            }
+            w.write(unlabel_table(name, v));
+            changed += w.changed;
+        }
+    }
+    catch (const std::exception& ex) {
+        for (const auto& [t, bytes] : before) {
+            std::memcpy(t.address, bytes.data(), bytes.size());
+        }
+        ps2_log("[assets] TEXT/%s.json: %s (the unit left as it was)", unit.c_str(), ex.what());
+        return -1;
+    }
+    return changed;
+}
+
+} // namespace assets
+
+namespace assets {
+std::vector<RegisteredTable> registered_tables_of_type(const std::string& type)
+{
+    std::vector<RegisteredTable> out;
+    for (const auto& [unit, names] : table_order()) {
+        for (const std::string& name : names) {
+            const PcTextTable& t = registry().units[unit][name];
+            if (t.type && type == t.type) {
+                out.push_back({ name, t.address, t.bytes });
+            }
+        }
+    }
+    return out;
+}
+
+} // namespace assets
+
+extern "C" void PC_TextRegisterType(const char* type, unsigned long size, const PcTextField* fields, int count)
+{
+    auto& t = assets::types()[type];
+    if (!t.fields.empty()) {
+        return; // (every file using a type registers it: the first)
+    }
+    t.size = size;
+    t.fields.assign(fields, fields + count);
+}
 
 extern "C" void PC_TextRegister(const char* unit, const PcTextTable* tables, int count)
 {
     auto& m = assets::registry().units[unit];
+    auto& order = assets::table_order()[unit];
     for (int i = 0; i < count; i++) {
+        if (!m.count(tables[i].name)) {
+            order.push_back(tables[i].name);
+        }
         m[tables[i].name] = tables[i];
     }
 }

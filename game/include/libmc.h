@@ -44,7 +44,6 @@
 #define sceMcFuncChgPrior (20)
 #define sceMcFuncSlotMax (21)
 
-
 #define sceMcFileInfoCreate 0x01
 #define sceMcFileInfoModify 0x02
 #define sceMcFileInfoAttr 0x04
@@ -86,7 +85,6 @@
 #define sceMcExecIdle (-1)
 #define sceMcExecFinish (1)
 
-
 typedef int _iconVu0IVECTOR[4];
 typedef float _iconVu0FVECTOR[4];
 
@@ -107,13 +105,11 @@ typedef struct {
     unsigned char Reserve3[512];
 } sceMcIconSys;
 
-
 typedef struct {
     unsigned char Resv2, Sec, Min, Hour;
     unsigned char Day, Month;
     unsigned short Year;
 } sceMcStDateTime;
-
 
 typedef struct {
     sceMcStDateTime _Create;
@@ -125,7 +121,6 @@ typedef struct {
     unsigned PdaAplNo;
     unsigned char EntryName[32];
 } sceMcTblGetDir __attribute__((aligned(64)));
-
 
 #if defined(__LANGUAGE_C_PLUS_PLUS) || defined(__cplusplus) || defined(c_plusplus)
 extern "C" {

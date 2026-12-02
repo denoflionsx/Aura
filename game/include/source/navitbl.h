@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef NAVITBL_H
 #define NAVITBL_H
 

@@ -19,9 +19,6 @@ public:
     /* 0x58 */ int item[3];
     /* 0x64 */ signed short Exdefense;
 }; /* size 0x68 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyParamData[sizeof(ccEnemyParamData) == 0x68 ? 1 : -1];
-#endif
 
 class ccEnemyTable {
 public:
@@ -30,9 +27,6 @@ public:
     /* 0xB0 */ ccEnemyThinkParam think;
     /* 0xD8 */ ccEnemySkillParam skill;
 }; /* size 0x1c0 */
-#ifndef PC_PORT
-typedef char check_size_ccEnemyTable[sizeof(ccEnemyTable) == 0x1c0 ? 1 : -1];
-#endif
 
 class ccNpcParam {
 public:
@@ -44,18 +38,12 @@ public:
     /* 0x00 */ ccGimmickParam param;
     /* 0x28 */ ccEntry entry;
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_ccGimmickTable[sizeof(ccGimmickTable) == 0x70 ? 1 : -1];
-#endif
 
 class ccNpcTable {
 public:
     /* 0x00 */ ccNpcParam param;
     /* 0x28 */ ccEntry entry;
 }; /* size 0x70 */
-#ifndef PC_PORT
-typedef char check_size_ccNpcTable[sizeof(ccNpcTable) == 0x70 ? 1 : -1];
-#endif
 
 class ccEnemyRace {
 public:
@@ -68,5 +56,10 @@ extern ccEnemyTable enemyTbl[];
 extern ccGimmickTable gimmickTbl[];
 extern ccNpcTable npcTbl[];
 extern ccEnemyRace ccEntryRaceTbl[22];
+
+int ccGetEnemyCount();
+int ccGetGimmickCount();
+int ccGetNpcCount();
+int ccGetEnemyRaceCount();
 
 #endif

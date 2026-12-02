@@ -5,6 +5,7 @@
 #include "source/eventarea.h"
 #include "source/roottown.h"
 #include "source/world.h"
+#include "source/constants.h"
 
 class WORDPARAM;
 class ccBufferSampling;
@@ -17,9 +18,6 @@ public:
     /* 0x00 */ sceVu0FVECTOR pos;
     /* 0x10 */ int block;
 }; /* size 0x20 */
-#ifndef PC_PORT
-typedef char check_size_WARP[sizeof(WARP) == 0x20 ? 1 : -1];
-#endif
 
 class WORLD_MAN {
 public:
@@ -91,6 +89,7 @@ public:
     /* 0x4C8 */ ccLayer* effLayer;
     /* 0x4CC */ ccLayer* charLayer;
     /* 0x4D0 */ ccLayer* refLayer;
+    /* 0x4D4 */ ccLayer* refLayer2; // Mutation
 
     WORLD_MAN();
     int CheckEventArea();
@@ -117,6 +116,7 @@ public:
     void SleepDistantLight();
     void AwakeDistantLight();
     void SetLightDirection(ccDistantLight* light);
+    void SetLightDirc(float* dirc);
     void SetStartPos(float* pos);
     void SetTransMode(int mode);
     int GetTransMode();
@@ -131,6 +131,7 @@ public:
     int GetBG();
     void Init();
     void Quit();
+    int CanUsePgRider();
     void SetEventData();
     void DeleteEvent();
     void RequestCCS(int type);
@@ -141,7 +142,7 @@ public:
     WORDPARAM* GetWordParamPtr(int id);
     WORDPARAM* GetWordParamFromEvCode(int evcode, int part);
     int GetWordParamPart(int id);
-    int GetWordParamID(char* str);
+    int GetWordParamID(const char* str);
     WORDPARAM* GetWordParamPtr(int type, int index, int id);
     void SimGenerateCode(int w0, int w1, int w2);
     void SetGenerateCode(int w0, int w1, int w2);
@@ -154,7 +155,6 @@ public:
     unsigned char* Get2DMapPtr();
     void Get2DPos(float* p, float* m);
     void Get3DPos(float* p, float* m);
-    void SetLastStage();
     void SetPrevRoom(float* pos);
     void GoPrevRoom();
     void SetDungeonMarkerPoint(float* in0, float* in1);
@@ -162,9 +162,6 @@ public:
     void SetCharPosition(float* p0, float* p1, float* p2, float* p3);
     int ShowMap();
 }; /* size 0x4e0 */
-#ifndef PC_PORT
-typedef char check_size_WORLD_MAN[sizeof(WORLD_MAN) == 0x4e0 ? 1 : -1];
-#endif
 
 extern WORLD_MAN* worldman;
 
@@ -172,7 +169,7 @@ class ccStream;
 
 class WORDPARAM {
 public:
-    /* 0x00 */ char* word;
+    /* 0x00 */ const char* word;
     /* 0x04 */ int ID;
     /* 0x08 */ int pri;
     /* 0x0C */ int fieldType;
@@ -185,9 +182,6 @@ public:
     /* 0x28 */ int itemOfs;
     /* 0x2C */ int circleOfs;
 }; /* size 0x30 */
-#ifndef PC_PORT
-typedef char check_size_WORDPARAM[sizeof(WORDPARAM) == 0x30 ? 1 : -1];
-#endif
 
 class MOVETEX {
 public:
@@ -195,18 +189,15 @@ public:
     /* 0x04 */ float v;
     /* 0x08 */ float u_step;
     /* 0x0C */ float v_step;
-    /* 0x10 */ char* matname;
+    /* 0x10 */ const char* matname;
 }; /* size 0x14 */
-#ifndef PC_PORT
-typedef char check_size_MOVETEX[sizeof(MOVETEX) == 0x14 ? 1 : -1];
-#endif
 
 class EVENTAREA_INFO {
 public:
     /* 0x00 */ int code;
-    /* 0x04 */ char* wordA;
-    /* 0x08 */ char* wordB;
-    /* 0x0C */ char* wordC;
+    /* 0x04 */ const char* wordA;
+    /* 0x08 */ const char* wordB;
+    /* 0x0C */ const char* wordC;
     /* 0x10 */ int server;
     /* 0x14 */ int circle;
     /* 0x18 */ int enemy;
@@ -218,20 +209,14 @@ public:
     /* 0x30 */ int dungeonNum;
     /* 0x34 */ int protect[8];
 }; /* size 0x54 */
-#ifndef PC_PORT
-typedef char check_size_EVENTAREA_INFO[sizeof(EVENTAREA_INFO) == 0x54 ? 1 : -1];
-#endif
 
 class DUNGEON_INFO {
 public:
     /* 0x00 */ int levelMax;
     /* 0x04 */ int roomMax;
 }; /* size 0x8 */
-#ifndef PC_PORT
-typedef char check_size_DUNGEON_INFO[sizeof(DUNGEON_INFO) == 0x8 ? 1 : -1];
-#endif
 
-extern DUNGEON_INFO dungeonData[11];
+extern DUNGEON_INFO dungeonData[imoq::kDungeonTypeCount];
 extern unsigned int seed;
 extern int randcnt;
 
@@ -244,11 +229,14 @@ void ccThFieldDisp(void* data);
 void fieldSel();
 void dungeonSel();
 
-extern char* DungeonName[];
-extern char* DungeonName2[];
+extern const char* DungeonName[];
+extern const char* DungeonName2[];
 
-extern char* TownCCS[5];
-extern char* TownDCCS[5];
-extern char* tobjName[5];
+extern const char* TownCCS[6];
+extern const char* TownDCCS[6];
+extern const char* tobjName[5];
+
+// One past the highest keyword ID in the keyword tables (at least the retail count).
+int ccKeywordIdLimit();
 
 #endif

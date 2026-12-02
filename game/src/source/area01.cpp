@@ -1,7 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 795 after 12
-#pragma name_counter 975 after 153
 #include "eetypes.h"
 #include "source/sobj.h"
 #include "source/world_man.h"
@@ -13,6 +9,7 @@
 #include "system/system.h"
 
 #include "source/area01.h"
+#include <iterator>
 
 STATIC_MODEL_INFO EA_MODELTABLE01[7] = {
     { 1, "MDL_se1_1fl1", 1, "DMY_se1_1fl1pos", 100000.0f }, { 2, "MDL_se1_1o_1", 1, "DMY_se1_1o_1pos", 100000.0f },
@@ -39,33 +36,15 @@ EVENTAREA01::EVENTAREA01()
     sceVu0FVECTOR amb;
     ccDistantLight* dist;
     ccOmniLight* omni;
-    sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-
-
-
 
     ccs = ccStream::GetCCSAdrs("se1_1");
     r = 30;
     g = 30;
     b = 30;
 
-
-
-
     unsigned int fogcolor = r | (g << 8) | (b << 16);
     cc3d->SetFog(150.0f, 4000.0f, 0.0f, 80.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
-
-
-
-
-    for (i = 0; i < 50; i++) {
-        modelArray[i] = 0;
-    }
-    for (i = 0; i < 25; i++) {
-        anmArray[i] = 0;
-    }
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
     }
@@ -74,20 +53,14 @@ EVENTAREA01::EVENTAREA01()
     anmNum = 1;
 
     for (i = 0; i < modelNum; i++) {
-        modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLE01[i]);
+        modelArray.push_back(new STATICMODEL(ccs, &EA_MODELTABLE01[i]));
     }
     for (i = 0; i < anmNum; i++) {
-        anmArray[i] = new STATICOBJECT(ccs, &EA_OBJTABLE01[i]);
+        anmArray.push_back(new STATICOBJECT(ccs, &EA_OBJTABLE01[i]));
     }
 
-
-
-
-    bg[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_se1_1bg1", 0));
+    bg[0] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_se1_1bg1"));
     bg[0]->SetFogSw(0);
-
-
-
 
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
@@ -98,29 +71,28 @@ EVENTAREA01::EVENTAREA01()
 
     lightNum = 0;
 
+    lightList.clear();
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
 
-    for (i = 0; i < sizeof(eventarea01Light) / sizeof(LIGHT_INFO); i++) {
+    for (i = 0; i < std::ssize(eventarea01Light); i++) {
         switch (eventarea01Light[i].type) {
         case 0:
             dist = (ccDistantLight*)GetSubst(lgtAnm, eventarea01Light[i].lightName);
             cc3d->lightGrp.AddGrp(dist);
             worldman->SetLightDirection(dist);
-            lightList[lightNum] = dist;
+            lightList.push_back(dist);
             lightNum++;
             break;
         case 1:
             omni = (ccOmniLight*)GetSubst(lgtAnm, eventarea01Light[i].lightName);
             cc3d->lightGrp.AddGrp(omni);
-            lightList[lightNum] = omni;
+            lightList.push_back(omni);
             lightNum++;
             break;
         }
     }
-
-
-
 
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -132,29 +104,19 @@ EVENTAREA01::EVENTAREA01()
     dmy->pos[3] = dmy->rot[2];
     worldman->SetStartPos(dmy->pos);
 
-
-
-
-    char* effPosName[7] = {
+    const char* effPosName[7] = {
         "DMY_effpoint01", "DMY_effpoint02", "DMY_effpoint03", "DMY_effpoint04", "DMY_effpoint05", "DMY_effpoint06", "DMY_effpoint07",
     };
 
-
-
-
-
-
-
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < std::ssize(eff); i++) {
         eff[i] = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF("EFF_se1_1ef1", 0), 1);
-        eff[i]->prim = (unsigned int)eff[i]->prim & ~0x20;
+        eff[i]->prim = eff[i]->GetPrim() & ~(ulong)0x20;
         effCnt[i] = fieldrand(eff[i]->patNum);
         effLife[i] = fieldrand(100) + 30;
         effLife2[i] = fieldrand(15) + 1;
     }
 
-
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < std::ssize(effPosName); i++) {
         ccDummyPosChunk* dmyPos = (ccDummyPosChunk*)GetChunk(ccs, effPosName[i]);
         sceVu0CopyVector(effPos[i], dmyPos->pos);
     }
@@ -163,7 +125,7 @@ EVENTAREA01::EVENTAREA01()
 EVENTAREA01::~EVENTAREA01()
 {
     int i;
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < std::ssize(eff); i++) {
         delete eff[i];
     }
 }
@@ -172,8 +134,6 @@ void EVENTAREA01::DrawBG()
 {
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-
-
 
     pos[0] = 0.0f;
     pos[1] = 0.0f;
@@ -187,7 +147,6 @@ void EVENTAREA01::DrawBG()
 
 void EVENTAREA01::DrawObj()
 {
-
     int i;
 
     objTexGrp->LockBlt();
@@ -210,7 +169,6 @@ void EVENTAREA01::DrawObj()
 
 void EVENTAREA01::DrawObj2()
 {
-
     int i;
 
     objTexGrp2->LockBlt();
@@ -258,20 +216,18 @@ void EVENTAREA01::Draw()
     DrawObj();
     DrawFloor();
 
-
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 0) {
             modelArray[i]->Draw();
         }
     }
 
-
     worldman->SetActiveLayer(3);
     // Stepped on ticks, drawn every frame; pcPat keeps a glitch's random pattern between ticks.
     static int pcPat[7];
     const int tick = PC_IsFixedTick();
 
-    for (i = 0; i < 7; i++) {
+    for (i = 0; i < std::ssize(effLife); i++) {
         if (effLife[i] == 0) {
             if (tick) {
                 pcPat[i] = fieldrand(eff[i]->patNum);
@@ -300,3 +256,8 @@ void EVENTAREA01::Draw()
         }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/area01_registry.inc" // (the asset tools' text and tables)
+#endif

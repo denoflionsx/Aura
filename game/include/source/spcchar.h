@@ -1,6 +1,8 @@
 #ifndef SPCCHAR_H
 #define SPCCHAR_H
 
+#include "source/constants.h"
+#include "imoq/pool.h"
 #include "libvu0.h"
 #include "source/common.h"
 #include "source/lattice.h"
@@ -68,7 +70,7 @@ public:
 #endif
 
     ccSpcChar();
-    ~ccSpcChar();
+    virtual ~ccSpcChar();
     void SetActNum(int n);
     void SetActNumOld(int n);
     void EquipWeapon();
@@ -103,9 +105,6 @@ public:
     int UseSkill(int sid, ccChar* tp);
     /* 0x1F4: vtable pointer */
 }; /* size 0x200 */
-#ifndef PC_PORT
-typedef char check_size_ccSpcChar[sizeof(ccSpcChar) == 0x200 ? 1 : -1];
-#endif
 
 class ccSPCRegistry {
 public:
@@ -124,25 +123,23 @@ public:
         return charPtr;
     }
 }; /* size 0x2c */
-#ifndef PC_PORT
-typedef char check_size_ccSPCRegistry[sizeof(ccSPCRegistry) == 0x2c ? 1 : -1];
-#endif
 
 class ccSPC {
 public:
-    /* 0x00 */ ccSPCRegistry registry[5];
+    // Loaded characters; slots never move and new blocks are added when all are taken
+    imoq::BlockPool<ccSPCRegistry> registry { imoq::kSpcRegistryMax };
     /* 0xDC */ int registryNum;
 
-    ccSPC()
-    {
-        Initialise();
-    }
+    // Initialise runs at game start, after the heap is up
+    ccSPC() = default;
 
     ~ccSPC();
     void Initialise();
     int CheckSpc(int spcID);
     int EntrySpc(int spcID);
+    int LoadSpc(int spcID);
     void DelSpc(int listNum);
+    ccStream* LoadBodyCcs(int spcID);
     void DelBodyCcs(int spcID);
     void DelWeaponCcs(int listNum, int weaponID);
     void ChangeEquip(int category, int listNum, int newEquipID);
@@ -156,8 +153,8 @@ public:
     void SetParty();
     void Reboot();
     void DeleteNoPartyMember();
-    void Wakeup();
-    void Sleep();
+    void Wakeup(int playerOnly);
+    void Sleep(int playerOnly);
     ccSpcChar* GetCharPtr(int n)
     {
         return registry[n].charPtr;
@@ -168,9 +165,6 @@ public:
         return registry[n].id;
     }
 }; /* size 0xe0 */
-#ifndef PC_PORT
-typedef char check_size_ccSPC[sizeof(ccSPC) == 0xe0 ? 1 : -1];
-#endif
 
 extern ccSPC ccSpcManager;
 

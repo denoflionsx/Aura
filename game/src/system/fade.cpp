@@ -1,3 +1,5 @@
+#include <iterator>
+
 #include "eetypes.h"
 #include "libvu0.h"
 #include "system/fade.h"
@@ -6,6 +8,28 @@
 #include "system/system.h"
 #include "system/font.h"
 #include "system/sysdl.h"
+
+namespace {
+
+struct alignas(16) FadeScratch {
+    ccDma rgba;
+    ccDma v01;
+    ccDma v02;
+    ccDma v03;
+    ccDma v04;
+    sceVu0FVECTOR dv;
+    sceVu0FVECTOR sv;
+    sceVu0IVECTOR dvi;
+    sceVu0IVECTOR svi;
+    slong r;
+    slong g;
+    slong b;
+    slong a;
+    slong t0;
+    slong t1;
+};
+
+} // namespace
 #ifdef PC_PORT
 #include "pc_render.h"
 #endif
@@ -26,7 +50,7 @@ ccScFade::ccScFade()
     int i;
 
     flipFlag = 0;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(elm); i++) {
         elm[i].status = 0;
     }
 
@@ -41,7 +65,7 @@ void ccScFade::Init()
 {
     int i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(elm); i++) {
         elm[i].status = 0;
     }
 }
@@ -53,23 +77,14 @@ inline ccDma* zzGetWork(ccDrawPacketCtrl* c, int size)
 
 void ccScFade::SendPacket()
 {
-    struct S {
-        ccDma rgba, v01, v02, v03, v04;
-        sceVu0FVECTOR dv, sv;
-        sceVu0IVECTOR dvi, svi;
-        slong r, g, b, a, t0, t1;
-    };
-    S* s;
+    FadeScratch* s;
     ccLayer* l;
     ccDma* p;
     ccDma* pp;
     int pn;
 
-
     if (flipFlag == 0) {
-
-        s = (S*)ccSpadAlloc(sizeof(S));
-
+        s = (FadeScratch*)ccSpadAlloc(sizeof(FadeScratch));
 
         l = layer;
         if (!l) {
@@ -81,7 +96,7 @@ void ccScFade::SendPacket()
 
         pn = 0;
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < std::ssize(elm); i++) {
             ccScFadeElement* e = &elm[i];
             if (e->status & 1) {
                 pn++;
@@ -89,24 +104,15 @@ void ccScFade::SendPacket()
         }
 
         if (pn) {
-
-
             pp = zzGetWork(&l->packetCtrl, (pn * 9 + 1) * 16 + 0x70);
             if (pp) {
                 p = pp + 8;
             }
             int dyn = PC_DynamicTimestepActive();
 
-
-
-
-
-
-
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < std::ssize(elm); i++) {
                 ccScFadeElement* e = &elm[i];
                 if (e->status & 1) {
-
                     if (p) {
                         float ratio = (dyn && e->tcnt > 0) ? e->cntF / (float)e->tcnt : 1.0f;
                         if (ratio > 1.0f) {
@@ -171,7 +177,6 @@ void ccScFade::SendPacket()
                         e->cnt = (signed short)e->cntF;
                     }
                     else {
-
                         e->cnt++;
                         e->cntF = (float)e->cnt;
                     }
@@ -206,30 +211,13 @@ void ccScFade::SendPacket()
         }
         ccSys->spadAdrs = (upointer)s;
 
-
-
         if (pp) {
-
-
-
-
-
-
-
-
-
-
             p = pp + 7;
-
-
-
 
             p->ul128 = 0;
 
-
             p->ul32[2] = 0x11000000;
             p->ul32[3] = (pn * 9) | 0x50000000;
-
 
             p[(pn - 1) * 9 + 1].ul64[0] |= 0x8000;
             p->ul64[0] = (((pn * 9 + 1) * sizeof(ccDma) + 15) >> 4) - 1 + 0x20000000;
@@ -267,7 +255,6 @@ void ccScFade::SendPacket()
 #endif
             AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
 
-
             SetTag((ccScFadeTexDL*)pp);
             pp->ul64[0] = 0x20000006;
             AddPacketFront(&l->packetCtrl, &pp->dmaTag, &pp->dmaTag);
@@ -283,7 +270,7 @@ int ccScFade::EntryFlash(int t, int c0, float dx, float dy, float sx, float sy)
 
     pn = -1;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(elm); i++) {
         e = &elm[i];
         if (e->status == 0) {
             e->status = 3;
@@ -311,7 +298,7 @@ int ccScFade::EntryFlash2(int t0, int t1, int c0, float dx, float dy, float sx, 
 
     pn = -1;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(elm); i++) {
         e = &elm[i];
         if (e->status == 0) {
             e->status = 5;
@@ -340,7 +327,7 @@ int ccScFade::EntryFlash3(int t0, int t1, int t2, int c0, float dx, float dy, fl
 
     pn = -1;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(elm); i++) {
         e = &elm[i];
         if (e->status == 0) {
             e->status = 9;
@@ -370,7 +357,7 @@ int ccScFade::EntryFade(int t, int c0, int c1, float dx, float dy, float sx, flo
 
     pn = -1;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < std::ssize(elm); i++) {
         e = &elm[i];
         if (e->status == 0) {
             e->status = 1;
@@ -424,27 +411,17 @@ void ccScFade::SetTag(ccScFadeTexDL* t)
     t->nextTag.p[0] = 0x11000000;
     t->nextTag.p[1] = 0x50000006;
 
-
     *(u_long128*)&t->giftag = 0;
     t->giftag.NLOOP = 5;
     t->giftag.EOP = 1;
     t->giftag.NREG = 1;
     t->giftag.REGS0 = 0xE;
 
-
-
-
-
-
-
     t->testaddr = 0x47;
     *(ulong*)&t->test = 0x30000;
 
-
     t->zbufaddr = 0x4E;
     *(ulong*)&t->zbuf = ccSys->zbuf_1 | ((ulong)1 << 32);
-
-
 
     t->alpha1addr = 0x42;
     *(ulong*)&t->alpha1 = 0x44;
@@ -461,9 +438,3 @@ public:
     /* 0x20 */ sceGsZbuf zbuf;
     /* 0x28 */ slong zbufaddr;
 }; /* size 0x30 */
-
-// FAKEMATCH
-static void DroppedZbuf(ccScFadeZbufDL* z)
-{
-    z->zbufaddr = 0x4E;
-}

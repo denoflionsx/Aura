@@ -1,6 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 1453 after 542
 #include "source/fractal.h"
 
 #include "source/calc.h"
@@ -13,12 +10,8 @@
 
 #include "math.h"
 #include "string.h"
-
-// FAKEMATCH
-static double DroppedDouble(double a, double b)
-{
-    return a + b;
-}
+#include <iterator>
+#include "imoq/text.h"
 
 void NSPLINE::PreCalc()
 {
@@ -52,27 +45,22 @@ void NSPLINE::PreCalc()
     }
 
     for (i = 0; i < keyNum; i++) {
-
-
         if (i < keyNum - 1) {
             path[i].framespan = path[i + 1].frameno - path[i].frameno;
         }
         else {
-
             path[i].framespan = 10.0f;
         }
     }
 
-
     for (i = 0; i < keyNum; i++) {
-
         r0 = localVal[i];
         r1 = localVal[i + 1];
         if (i == 0) {
             r2 = localVal[i + 1] - localVal[i];
         }
         else {
-            r2 = (path[i].framespan * (localVal[i] - localVal[i - 1]) + path[i - 1].framespan * (localVal[i + 1] - localVal[i]))
+            r2 = (path[i - 1].framespan * (localVal[i + 1] - localVal[i]) + path[i].framespan * (localVal[i] - localVal[i - 1]))
                 / (path[i - 1].framespan + path[i].framespan);
         }
         if (i == keyNum - 1) {
@@ -133,7 +121,7 @@ FIREFLY::~FIREFLY()
     for (i = 0; i < 3; i++) {
         delete spark[i];
     }
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < std::ssize(blur); i++) {
         delete blur[i];
     }
     delete pathX1;
@@ -149,7 +137,7 @@ void FIREFLY::SetBasePosition(float* p)
     sceVu0CopyVector(oldPos, base);
 }
 
-void FIREFLY::Init(ccStream* c, char* name, char* name2, int l)
+void FIREFLY::Init(ccStream* c, const char* name, const char* name2, int l)
 {
     int i;
     float scale;
@@ -158,16 +146,14 @@ void FIREFLY::Init(ccStream* c, char* name, char* name2, int l)
     ccs = c;
 
     eff = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF(name, 0), 1);
-    eff->SetPrim(eff->GetPrim() & ~(ulong)0x20);
-    for (i = 0; i < 16; i++) {
+    eff->prim = eff->GetPrim() & ~(ulong)0x20;
+    for (i = 0; i < std::ssize(blur); i++) {
         blur[i] = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF(name2, 0), 1);
         blur[i]->scaleX = scale;
         blur[i]->scaleY = scale;
-        blur[i]->SetPrim(blur[i]->GetPrim() & ~0x20);
+        blur[i]->prim = blur[i]->GetPrim() & ~(ulong)0x20;
         scale -= 0.04f;
     }
-
-
 
     pathX1 = new NSPLINE;
     pathX1->SetKeyNum(5);
@@ -187,7 +173,6 @@ void FIREFLY::Init(ccStream* c, char* name, char* name2, int l)
         pathX1->SetKey(3, 600.0f);
         pathX1->SetKey(4, 1200.0f);
     }
-
 
     pathY1 = new NSPLINE;
     pathY1->SetSize(l);
@@ -212,33 +197,26 @@ void FIREFLY::Init(ccStream* c, char* name, char* name2, int l)
 void FIREFLY::Init(ccStream* c, int l)
 {
     int i;
-    float scale;
     float tp; // Unused
-    scale = 0.6f;
-    tp = 1.0f;
 
     hack = 1;
 
     ccs = c;
 
     eff = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF("EFF_sfzdigi0", 0), 1);
-    eff->SetPrim(eff->GetPrim() & ~(ulong)0x20);
+    eff->prim = eff->GetPrim() & ~(ulong)0x20;
 
     eff->scaleX = 2.4f;
     eff->scaleY = 2.4f;
 
     sleep = 6;
 
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < std::ssize(blur); i++) {
         blur[i] = new ccEff((ccEffChunk*)ccs->GetChunkAdrsF("EFF_sfzdigi1", 0), 1);
         blur[i]->scaleX = 2.4f;
         blur[i]->scaleY = 2.4f;
-        blur[i]->SetPrim(blur[i]->GetPrim() & ~0x20);
-
-        tp -= 0.04f;
+        blur[i]->prim = blur[i]->GetPrim() & ~(ulong)0x20;
     }
-
-
 
     pathX1 = new NSPLINE;
     pathX1->SetKeyNum(5);
@@ -258,7 +236,6 @@ void FIREFLY::Init(ccStream* c, int l)
         pathX1->SetKey(3, 600.0f);
         pathX1->SetKey(4, 1200.0f);
     }
-
 
     pathY1 = new NSPLINE;
     pathY1->SetSize(l);
@@ -308,20 +285,9 @@ void FIREFLY::Move()
         t += 0.1f;
     }
 
-
-
-
-
-
-
-
-
-
-
     pos[0] = base[0] + pathX1->GetValue(1.0f);
     pos[1] = base[1] + pathY1->GetValue(1.0f);
     pos[2] = base[2] + pathZ1->GetValue(1.0f);
-
 
     sleep--;
     if (sleep == 0) {
@@ -367,7 +333,6 @@ void FIREFLY::Move()
 
     if (hack == 0) {
         if (sparkNum < 3) {
-
             if (fieldrand(100) > 80) {
                 for (i = 0; i < 3; i++) {
                     if (!spark[i]) {
@@ -422,11 +387,9 @@ void FIREFLY::Move()
             }
         }
 
-
         if (sparkNum) {
             for (i = 0; i < 3; i++) {
                 if (spark[i]) {
-
                     spark[i]->Move();
                     if (spark[i]->eff[0]->scaleX == 0.7f) {
                         sceVu0AddVector(spark[i]->pos[0], pos, spark[i]->ofs);
@@ -536,27 +499,22 @@ void FRACTAL2::InitNaturalSpline(tagNSPLINEDATA* data)
     }
 
     for (i = 0; i < keyNum; i++) {
-
-
         if (i < keyNum - 1) {
             data[i].framespan = data[i + 1].frameno - data[i].frameno;
         }
         else {
-
             data[i].framespan = 10.0f;
         }
     }
 
-
     for (i = 0; i < keyNum; i++) {
-
         r0 = localVal[i];
         r1 = localVal[i + 1];
         if (i == 0) {
             r2 = localVal[i + 1] - localVal[i];
         }
         else {
-            r2 = (data[i].framespan * (localVal[i] - localVal[i - 1]) + data[i - 1].framespan * (localVal[i + 1] - localVal[i]))
+            r2 = (data[i - 1].framespan * (localVal[i + 1] - localVal[i]) + data[i].framespan * (localVal[i] - localVal[i - 1]))
                 / (data[i - 1].framespan + data[i].framespan);
         }
         if (i == keyNum - 1) {
@@ -606,8 +564,6 @@ void FRACTAL2::Generate()
     val = new float[size * keyNum]; // vv tracks the lowest clamped height; never read
     vv = 100.0f;
 
-
-
     for (j = 0; j < keyNum; j++) {
         for (i = 0; i < keyNum; i++) {
             if (i == 0 || i == keyNum - 1 || j == 0 || j == keyNum - 1) {
@@ -622,7 +578,6 @@ void FRACTAL2::Generate()
             val[i + j * size] = NextValue(this, splineData);
         }
     }
-
 
     for (j = 0; j < size; j++) {
         for (i = 0; i < keyNum; i++) {
@@ -640,9 +595,6 @@ void FRACTAL2::Generate()
             }
         }
     }
-
-
-
 
     delete[] val;
 }
@@ -684,7 +636,7 @@ FIREFLY2::~FIREFLY2()
 {
     int i;
     delete eff[0];
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < std::ssize(spark); i++) {
         delete spark[i];
     }
 }
@@ -692,7 +644,6 @@ FIREFLY2::~FIREFLY2()
 void FIREFLY2::SetBasePosition(float* b)
 {
     int r;
-
 
     sceVu0CopyVector(base, b);
 
@@ -713,7 +664,6 @@ void FIREFLY2::SetBasePosition(float* b)
         pos[0][1] = r - 1500;
     }
 
-
     sceVu0AddVector(pos[0], pos[0], base);
 
     pos[0][2] = fieldrand(100);
@@ -729,7 +679,6 @@ void FIREFLY2::SetBasePosition2(float* b)
     int r;
     sceVu0FVECTOR camDirc;
     sceVu0FMATRIX m;
-
 
     sceVu0CopyVector(base, b);
 
@@ -774,10 +723,8 @@ void FIREFLY2::SetBasePosition2(float* b)
     pos[0][3] = 1.0f;
 }
 
-void FIREFLY2::Init(ccStream* c, char* name)
+void FIREFLY2::Init(ccStream* c, const char* name)
 {
-
-
     ofs[0] = ofs[1] = ofs[2] = 0.0f;
 
     ccs = c;
@@ -788,13 +735,11 @@ void FIREFLY2::Init(ccStream* c, char* name)
     eff[0]->scaleX = 1.5f;
     eff[0]->scaleY = 1.5f;
 
-    strcpy(effname, name);
+    imoq::CopyText(effname, name);
 }
 
-void FIREFLY2::Init(ccStream* c, char* name, float* p, float* d)
+void FIREFLY2::Init(ccStream* c, const char* name, float* p, float* d)
 {
-
-
     ofs[0] = ofs[1] = ofs[2] = 0.0f;
 
     ccs = c;
@@ -806,13 +751,11 @@ void FIREFLY2::Init(ccStream* c, char* name, float* p, float* d)
     eff[0]->scaleX = 0.75f;
     eff[0]->scaleY = 0.75f;
 
-    strcpy(effname, name);
+    imoq::CopyText(effname, name);
 }
 
-void FIREFLY2::Init(ccStream* c, char* name, float* p, float* d, int l)
+void FIREFLY2::Init(ccStream* c, const char* name, float* p, float* d, int l)
 {
-
-
     ofs[0] = ofs[1] = ofs[2] = 0.0f;
 
     speed = 2.0f;
@@ -827,7 +770,7 @@ void FIREFLY2::Init(ccStream* c, char* name, float* p, float* d, int l)
     eff[0]->scaleX = 1.2f;
     eff[0]->scaleY = 1.2f;
 
-    strcpy(effname, name);
+    imoq::CopyText(effname, name);
 }
 
 void FIREFLY2::SetDirc(float* v)
@@ -917,7 +860,7 @@ void FIREFLY2::Move()
 
     if (isSpark == 0 && sparkNum < 3) {
         if (fieldrand(100) > 60) {
-            for (i = 0; i < 3; i++) {
+            for (i = 0; i < std::ssize(spark); i++) {
                 if (!spark[i]) {
                     break;
                 }
@@ -963,7 +906,7 @@ void FIREFLY2::Move()
     }
 
     if (sparkNum) {
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < std::ssize(spark); i++) {
             if (spark[i]) {
                 spark[i]->Move();
                 if (spark[i]->life == 0) {
@@ -981,8 +924,7 @@ void FIREFLY2::Move()
             if (type == 0) {
                 cnt = fieldrand(20) + 10;
                 l = fieldrand((int)range);
-                l -= range / 2.0f;
-                vec[0] = l / 10.0f;
+                vec[0] = (l - range / 2.0f) / 10.0f;
                 l = fieldrand((int)range);
                 vec[1] = (l - range / 2.0f) / 10.0f;
             }
@@ -1027,7 +969,6 @@ void FIREFLY2::Draw()
     eff[0]->transparency = t;
     ccTransPosW2P(lp, pos[0]);
 
-
     x = lp[0] * lp[0];
     y = lp[1] * lp[1];
     l = sqrt(x + y);
@@ -1039,7 +980,7 @@ void FIREFLY2::Draw()
     eff[0]->Draw(wp, anum);
 
     if (sparkNum) {
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < std::ssize(spark); i++) {
             if (spark[i]) {
                 spark[i]->Draw();
             }
@@ -1052,28 +993,3 @@ public:
     /* 0x0000 */ float xy[33][33];
     /* 0x1104 */ float K[3];
 }; /* size 0x1110 */
-
-// FAKEMATCH
-static void DroppedFractal(FRACTAL* f, float h)
-{
-    f->xy[0][0] = h;
-    f->K[0] = h;
-}
-
-// FAKEMATCH: locals of dropped code; retail keeps their array types
-static void DroppedArrays()
-{
-    int a0[3];
-    int a1[3];
-    int a2[3];
-    int a3[3];
-    float a4[3];
-    float a5[3];
-
-    SyncDCache(a0, a0);
-    SyncDCache(a1, a1);
-    SyncDCache(a2, a2);
-    SyncDCache(a3, a3);
-    SyncDCache(a4, a4);
-    SyncDCache(a5, a5);
-}

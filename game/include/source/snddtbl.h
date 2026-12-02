@@ -1,4 +1,3 @@
-// Original header name unknown
 #ifndef SNDDTBL_H
 #define SNDDTBL_H
 
@@ -12,7 +11,7 @@ enum CommonSeBankField {
 
 extern unsigned int commseTbl[];
 extern SQ_LOAD* sqDataField[];
-extern char* playTypeTbl[];
+extern const char* playTypeTbl[];
 extern SQ_LOAD sqDataDungeon[];
 extern char dungeonPlayType[];
 extern SQ_LOAD sqDataTown[];
@@ -21,6 +20,6 @@ extern SQ_LOAD sqDataDesktop[];
 extern SQ_LOAD sqDataToppage[];
 extern SQ_LOAD sqDataEvent[];
 extern char eventPlayType[];
-extern SQ_LOAD sqDataStream[];
+SQ_LOAD* ccGetStreamSequence(int code);
 
 #endif

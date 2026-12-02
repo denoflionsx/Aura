@@ -24,8 +24,6 @@
 extern "C" {
 #endif
 
-
-
 /*-dma--------------------------------------------------*/
 
 #define SCE_DMA_VIF0 0
@@ -38,8 +36,6 @@ extern "C" {
 #define SCE_DMA_SIF2 7
 #define SCE_DMA_fromSPR 8
 #define SCE_DMA_toSPR 9
-
-
 
 /*-vif0--------------------------------------------------*/
 
@@ -71,10 +67,7 @@ extern "C" {
 
 #define SCE_VIF0_SET_UNPACK(vuaddr, num, cmd, irq) ((u_int)(vuaddr) | ((u_int)(num) << 16) | ((u_int)(0x60 | (cmd)) << 24) | ((u_int)(irq) << 31))
 
-
-
 /*-vif1--------------------------------------------------*/
-
 
 #define SCE_VIF1_SET_CODE(immediate, num, cmd, irq) ((u_int)(immediate) | ((u_int)(num) << 16) | ((u_int)(cmd) << 24) | ((u_int)(irq) << 31))
 
@@ -564,7 +557,6 @@ typedef struct {
     u_long pad33 : 31;
 } sceGsZbuf;
 
-
 /* bit access macro for GS general registers */
 
 // GS_PRIM
@@ -631,7 +623,6 @@ typedef struct {
 #define GS_XYOFFSET_OFX_O (0)
 #define GS_XYOFFSET_OFY_O (32)
 
-
 // GS_TEX0_1 / TEX0_2
 //
 // 63            56              48               40              32
@@ -678,7 +669,6 @@ typedef struct {
 #define GS_TEX0_CSA_O (56)
 #define GS_TEX0_CLD_O (61)
 
-
 // GS_TEX1_1 / TEX1_2
 //
 // 63            56              48               40              32
@@ -715,7 +705,6 @@ typedef struct {
 #define GS_TEX1_L_O (19)
 #define GS_TEX1_K_O (32)
 
-
 // GS_TEX2_1 / TEX2_2
 //
 // 63             56              48              40              32
@@ -750,7 +739,6 @@ typedef struct {
 #define GS_TEX2_CSA_O (56)
 #define GS_TEX2_CLD_O (61)
 
-
 // GS_TEXCLUT
 //
 // 63             56              48              40              32
@@ -776,7 +764,6 @@ typedef struct {
 #define GS_TEXCLUT_CBW_O (0)
 #define GS_TEXCLUT_COU_O (6)
 #define GS_TEXCLUT_COV_O (12)
-
 
 // GS_MIPTBP1_1 / MIPTBP1_2
 //
@@ -814,7 +801,6 @@ typedef struct {
 #define GS_MIPTBP1_TBP3_O (40)
 #define GS_MIPTBP1_TBW3_O (54)
 
-
 // GS_MIPTBP2_1 / MIPTBP2_2
 //
 //  63            56              48              40              32
@@ -851,7 +837,6 @@ typedef struct {
 #define GS_MIPTBP2_TBP6_O (40)
 #define GS_MIPTBP2_TBW6_O (54)
 
-
 // GS_TEXA
 //
 // 63             56              48              40              32
@@ -877,8 +862,6 @@ typedef struct {
 #define GS_TEXA_TA0_O (0)
 #define GS_TEXA_AEM_O (15)
 #define GS_TEXA_TA1_O (32)
-
-
 
 // GS_CLAMP_1 / CLAMP_2
 //
@@ -912,7 +895,6 @@ typedef struct {
 #define GS_CLAMP_MINV_O (24)
 #define GS_CLAMP_MAXV_O (34)
 
-
 // GS_FOG
 //
 // 63             56              48              40              32
@@ -934,7 +916,6 @@ typedef struct {
 #define GS_FOG_F_M (0xff << 56)
 
 #define GS_FOG_F_O (56)
-
 
 // GS_FOGCOL
 //
@@ -961,7 +942,6 @@ typedef struct {
 #define GS_FOGCOL_FCR_O (0)
 #define GS_FOGCOL_FCG_O (8)
 #define GS_FOGCOL_FCB_O (16)
-
 
 // GS_SCISSOR_1 / SCISSOR_2
 //
@@ -990,7 +970,6 @@ typedef struct {
 #define GS_SCISSOR_SCAX1_O (16)
 #define GS_SCISSOR_SCAY0_O (32)
 #define GS_SCISSOR_SCAY1_O (48)
-
 
 // GS_TEST_1 / TEST_2
 //
@@ -1023,8 +1002,6 @@ typedef struct {
 #define GS_TEST_ZTE_M (0x01 << 16)
 #define GS_TEST_ZTST_M (0x03 << 17)
 
-
-
 #define GS_TEST_ATE_O (0)
 #define GS_TEST_ATST_O (1)
 #define GS_TEST_AREF_O (4)
@@ -1033,7 +1010,6 @@ typedef struct {
 #define GS_TEST_DATM_O (15)
 #define GS_TEST_ZTE_O (16)
 #define GS_TEST_ZTST_O (17)
-
 
 // GS_ALPHA_1 / ALPHA_2
 //
@@ -1065,7 +1041,6 @@ typedef struct {
 #define GS_ALPHA_D_O (6)
 #define GS_ALPHA_FIX_O (32)
 
-
 // GS_FRAME_1 / FRAME_2
 //
 //  63            56              48              40              32
@@ -1094,7 +1069,6 @@ typedef struct {
 #define GS_FRAME_PSM_O (24)
 #define GS_FRAME_FBMSK_O (32)
 
-
 // GS_ZBUF_1 / ZBUF_2
 //
 //  63            56              48              40              32
@@ -1122,7 +1096,6 @@ typedef struct {
 #define GS_ZBUF_ZBP_O (0)
 #define GS_ZBUF_PSM_O (24)
 #define GS_ZBUF_ZMSK_O (32)
-
 
 // GS_BITBLTBUF
 //
@@ -1156,8 +1129,6 @@ typedef struct {
 #define GS_BITBLTBUF_DBW_O (48)
 #define GS_BITBLTBUF_DPSM_O (56)
 
-
-
 // GS_TRXPOS
 //
 //  63            56              48              40              32
@@ -1188,7 +1159,6 @@ typedef struct {
 #define GS_TRXPOS_DSAY_O (48)
 #define GS_TRXPOS_DIR_O (59)
 
-
 // GS_TRXREG
 //
 //  63            56              48              40              32
@@ -1212,7 +1182,6 @@ typedef struct {
 
 #define GS_TRXREG_RRW_O (0)
 #define GS_TRXREG_RRH_O (32)
-
 
 /* Macros for making bit pattern of GS registers */
 
@@ -1451,7 +1420,6 @@ typedef struct {
 #define SCE_GS_FINISH 0x61
 #define SCE_GS_LABEL 0x62
 #define SCE_GS_NOP 0x7f
-
 
 #ifdef __cplusplus
 }

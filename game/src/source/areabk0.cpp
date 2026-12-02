@@ -1,11 +1,3 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 900000
-#pragma name_counter 803 after 12
-#pragma name_counter 900012 after 86
-#pragma name_counter 877 after 87
-#pragma name_counter 1232 after 312
-#pragma name_counter 1398 after 442
-#pragma name_counter 1552 after 550
 #include "eetypes.h"
 #include "source/eventarea.h"
 #include "source/calc.h"
@@ -21,6 +13,8 @@
 #include "system/system.h"
 
 #include "source/areabk0.h"
+#include "source/vector.h"
+#include <iterator>
 
 STATIC_MODEL_INFO EA_MODELTABLEB8[1] = {
     { 1, "MDL_se1_6flo1", 0, 0, 100000.0f },
@@ -34,7 +28,7 @@ LIGHT_INFO eventareaB8Light[1] = {
     { 0, "LGT_se1_6lig1" },
 };
 
-static char* rockname[6] = {
+static const char* rockname[6] = {
     "CMP_se1_6ro1", "CMP_se1_6ro2", "CMP_se1_6ro3", "CMP_se1_6ro4", "CMP_se1_6ro5", "CMP_se1_6ro6",
 };
 
@@ -79,25 +73,6 @@ static void SetFloatRockParam(FLOATROCK* rock)
         break;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     if (fieldrand(100) > 50) {
         rock->pos[0] *= -1.0f;
     }
@@ -108,10 +83,6 @@ static void SetFloatRockParam(FLOATROCK* rock)
     rock->pos[2] = fieldrand(7400) + 600;
     rock->pos[3] = 1.0f;
     do {
-
-
-
-
         rock->x = ccRand();
         rock->y = ccRand();
         rock->x %= 10;
@@ -156,21 +127,15 @@ EVENTAREAB8::EVENTAREAB8()
     ccDistantLight* dist;
     ccOmniLight* omni;
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
-    sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     unsigned int fogcolor;
     ccDummyPosRotChunk* dmy;
     sceVu0FVECTOR pos2;
-    ccCoord* coord;
-    sceVu0FVECTOR diff;
+    ccCoord* coord = nullptr;
     for (j = 0; j < 10; ++j) {
         for (i = 0; i < 10; ++i) {
             floatRockPos[i][j] = 0;
         }
     }
-
-
-
-
 
     ccs = ccStream::GetCCSAdrs("se1_6");
 
@@ -183,19 +148,8 @@ EVENTAREAB8::EVENTAREAB8()
     b = 0;
     fogcolor = r | (g << 8) | (b << 16);
 
-
     cc3d->SetFog(6000.0f, 20000.0f, 0.0f, 90.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
-
-
-
-
-    for (i = 0; i < 50; i++) {
-        modelArray[i] = 0;
-    }
-    for (i = 0; i < 25; i++) {
-        anmArray[i] = 0;
-    }
     for (i = 0; i < 5; i++) {
         bg[i] = 0;
     }
@@ -204,10 +158,10 @@ EVENTAREAB8::EVENTAREAB8()
     anmNum = 1;
 
     for (i = 0; i < modelNum; i++) {
-        modelArray[i] = new STATICMODEL(ccs, &EA_MODELTABLEB8[i]);
+        modelArray.push_back(new STATICMODEL(ccs, &EA_MODELTABLEB8[i]));
     }
     for (i = 0; i < anmNum; i++) {
-        anmArray[i] = new STATICOBJECT(ccs, &EA_OBJTABLEB8[i], 1);
+        anmArray.push_back(new STATICOBJECT(ccs, &EA_OBJTABLEB8[i], 1));
     }
 
     if (game->field != 12) {
@@ -215,17 +169,14 @@ EVENTAREAB8::EVENTAREAB8()
         anmArray[0]->anm->SetHitMatrix();
     }
 
-
-
-    bg[0] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_se1_6bac1", 0));
+    bg[0] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_se1_6bac1"));
     bg[0]->SetFogSw(0);
-    bg[1] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_se1_6clo1_1", 0));
+    bg[1] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_se1_6clo1_1"));
     bg[1]->SetFogSw(0);
-    bg[2] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_se1_6clo1_2", 0));
+    bg[2] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_se1_6clo1_2"));
     bg[2]->SetFogSw(0);
-    bg[3] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_se1_6moo1", 0));
+    bg[3] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_se1_6moo1"));
     bg[3]->SetFogSw(0);
-
 
     discAnm = new ccAnm;
 
@@ -247,9 +198,6 @@ EVENTAREAB8::EVENTAREAB8()
     move = 1;
     discAnm->AnimateForward();
 
-
-
-
     lgtAnm = new ccAnm;
     lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
 
@@ -259,35 +207,32 @@ EVENTAREAB8::EVENTAREAB8()
 
     lightNum = 0;
 
+    lightList.clear();
+
     lgtAnm->GetAmbient(amb);
     cc3d->SetAmbient(amb);
 
-    for (i = 0; i < sizeof(eventareaB8Light) / sizeof(LIGHT_INFO); i++) {
+    for (i = 0; i < std::ssize(eventareaB8Light); i++) {
         switch (eventareaB8Light[i].type) {
         case 0:
             dist = (ccDistantLight*)GetSubst(lgtAnm, eventareaB8Light[i].lightName);
             cc3d->lightGrp.AddGrp((ccLight*)dist);
             worldman->SetLightDirection(dist);
-            lightList[lightNum] = (ccLight*)dist;
+            lightList.push_back((ccLight*)dist);
             lightNum++;
             break;
         case 1:
             omni = (ccOmniLight*)GetSubst(lgtAnm, eventareaB8Light[i].lightName);
             cc3d->lightGrp.AddGrp((ccLight*)omni);
-            lightList[lightNum] = (ccLight*)omni;
+            lightList.push_back((ccLight*)omni);
             lightNum++;
             break;
         }
     }
 
-
-
-
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
     floorTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_floor", 0);
-
-
 
     if (game->field != 12) {
         dmy = (ccDummyPosRotChunk*)ccs->GetChunkAdrsF("DMY_marker01", 0);
@@ -301,14 +246,11 @@ EVENTAREAB8::EVENTAREAB8()
         pos2[3] = 3.1415927f;
     }
 
-
-
     sceVu0CopyVector(discPos, dmy->pos);
 
     if (game->field != 12) {
         worldman->SetTransMode(1);
     }
-
 
     switch (game->field) {
     case 9:
@@ -328,10 +270,15 @@ EVENTAREAB8::EVENTAREAB8()
     case 11:
         cam = (ccCam*)discAnm->GetSubstAdrsF("CAM_camera4_4", 0);
         coord = (ccCoord*)discAnm->GetSubstAdrsF("OBJ_dummy4_4", 0);
+
+        if (game->GetFieldPrev() == game->GetField()) {
+            discAnm->_AnimateFrame(0x92300);
+            discAnm->AnimateForward();
+        }
         break;
     }
 
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < std::ssize(body); i++) {
         body[i] = 0;
     }
     bodyanm = 0;
@@ -344,10 +291,9 @@ EVENTAREAB8::EVENTAREAB8()
     else {
         worldman->SetStartPos(pos2);
 
-
-        body[0] = new ccClump((ccClumpChunk*)bodyccs->GetChunkAdrsF("CMP_hit01", 0));
-        body[1] = new ccClump((ccClumpChunk*)bodyccs->GetChunkAdrsF("CMP_hit02", 0));
-        body[2] = new ccClump((ccClumpChunk*)bodyccs->GetChunkAdrsF("CMP_hit03", 0));
+        body[0] = new ccClump((ccClumpChunk*)GetChunk(bodyccs, "CMP_hit01"));
+        body[1] = new ccClump((ccClumpChunk*)GetChunk(bodyccs, "CMP_hit02"));
+        body[2] = new ccClump((ccClumpChunk*)GetChunk(bodyccs, "CMP_hit03"));
 
         pos2[0] = -1587.0f;
         pos2[1] = -9111.0f;
@@ -363,7 +309,6 @@ EVENTAREAB8::EVENTAREAB8()
         pos2[1] = -3812.4f;
         pos2[2] = 0.0f;
         body[2]->SetTransMatrix(pos2);
-
 
         body[0]->HitDisable();
         body[1]->HitDisable();
@@ -381,19 +326,17 @@ EVENTAREAB8::EVENTAREAB8()
         bodyanm->HitEnable();
     }
 
-
-
-    for (i = 0; i < 40; i++) {
+    for (i = 0; i < std::ssize(rock); i++) {
         SetFloatRockParam(&rock[i]);
-        rock[i].rock = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF(rockname[fieldrand(6)], 0));
+        rock[i].rock = new ccClump((ccClumpChunk*)GetChunk(ccs, rockname[fieldrand(6)]));
     }
 
     effccs = ccStream::GetCCSAdrs("town_z");
 
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < std::ssize(cloud); i++) {
         cloud[i] = 0;
     }
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < std::ssize(cloud); i++) {
         cloud[i] = new CLOUD;
         cloud[i]->Init(effccs, 1);
     }
@@ -411,14 +354,14 @@ EVENTAREAB8::~EVENTAREAB8()
     int i;
     worldman->SetTransMode(0);
     delete discAnm;
-    for (i = 0; i < 40; i++) {
+    for (i = 0; i < std::ssize(rock); i++) {
         delete rock[i].rock;
     }
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < std::ssize(cloud); i++) {
         delete cloud[i];
     }
 
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < std::ssize(body); i++) {
         delete body[i];
     }
     delete bodyanm;
@@ -428,12 +371,22 @@ void EVENTAREAB8::DrawBG()
 {
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
-
-
+    static float v = 1.0f;
+    ccMaterial* mat;
 
     pos[0] = 0.0f;
     pos[1] = 0.0f;
     pos[2] = 0.0f;
+
+    // Scroll the cloud texture outside the final field.
+    if (game->field != 12) {
+        v -= 0.003f;
+        if (v < 0.0f) {
+            v = 1.0f;
+        }
+        mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_se1_6clo1", 0);
+        mat->v = Ftoi12(v) - mat->chunk->cropV;
+    }
 
     ccLayer::active = worldman->bgLayer[0];
     bg[0]->SetMatrix_PosRotZYX(pos, rot);
@@ -456,9 +409,6 @@ void EVENTAREAB8::DrawBG()
 void EVENTAREAB8::DrawObj()
 {
     int i;
-
-
-
 
     for (i = 0; i < modelNum; i++) {
         if (modelArray[i]->type == 2) {
@@ -518,7 +468,6 @@ int EVENTAREAB8::IsMove()
 void EVENTAREAB8::HitDisable(int num)
 {
     if (game->field == 12) {
-
         switch (num) {
         case 0:
         case 1:
@@ -532,7 +481,6 @@ void EVENTAREAB8::HitDisable(int num)
 void EVENTAREAB8::HitEnable(int num)
 {
     if (game->field == 12) {
-
         switch (num) {
         case 0:
         case 1:
@@ -543,13 +491,84 @@ void EVENTAREAB8::HitEnable(int num)
     }
 }
 
-void EVENTAREAB8::Draw()
+// While the world manager carries the field, the disc animation and
+// its position advance here as well.
+void EVENTAREAB8::UpdateDisc()
 {
     sceVu0FVECTOR pos;
-    ccCoord* coord;
+    ccCoord* coord = nullptr;
     int flg;
 
-    static int rockflg = 1;
+    move = 1;
+
+    switch (game->field) {
+    case 9:
+        flg = discAnm->AnimateForward();
+        if (flg == 1) {
+            move = 0;
+        }
+        break;
+    case 10:
+        switch (discCnt) {
+        case 0:
+            if (discAnm->frameNow < 420) {
+                discAnm->AnimateForward();
+            }
+            else {
+                move = 0;
+            }
+            break;
+        case 1:
+            if (discAnm->frameNow < 800) {
+                discAnm->AnimateForward();
+            }
+            else {
+                move = 0;
+            }
+            break;
+        case 2:
+            flg = discAnm->AnimateForward();
+            if (flg == 1) {
+                move = 0;
+            }
+            break;
+        }
+        break;
+    case 11:
+        switch (discCnt) {
+        case 0:
+            if (discAnm->frameNow < 400) {
+                discAnm->AnimateForward();
+            }
+            else {
+                move = 0;
+            }
+            break;
+        case 1:
+            if (discAnm->frameNow < 1270) {
+                discAnm->AnimateForward();
+            }
+            else {
+                move = 0;
+            }
+            break;
+        case 2:
+            if (discAnm->frameNow < 2340) {
+                discAnm->AnimateForward();
+            }
+            else {
+                move = 0;
+            }
+            break;
+        case 3:
+            flg = discAnm->AnimateForward();
+            if (flg == 1) {
+                move = 0;
+            }
+            break;
+        }
+        break;
+    }
 
     switch (game->field) {
     case 9:
@@ -570,8 +589,16 @@ void EVENTAREAB8::Draw()
         coord->GetWorldPos(pos);
         sceVu0AddVector(pos, pos, discPos);
         pos[3] = 1.0f;
-        anmArray[0]->SetPos(pos);
+        anmArray[0]->SetPos(discPrevPos);
+        anmArray[0]->anm->SetHitMatrix();
+        worldman->SetTransCenter(discPrevPos);
+        sceVu0CopyVector(discPrevPos, pos);
     }
+}
+
+void EVENTAREAB8::Draw()
+{
+    int flg;
 
     if (game->field != 12) {
         DrawBG();
@@ -657,16 +684,7 @@ void EVENTAREAB8::Draw()
         break;
     }
 
-    if (game->field != 12) {
-
-        anmArray[0]->anm->SetHitMatrix();
-
-        worldman->SetTransCenter(pos);
-        sceVu0SubVector(discPrevPos, pos, discPrevPos);
-        worldman->SetTransDiff(discPrevPos);
-    }
-    else {
-
+    if (game->field == 12) {
         bodyanm->AnimateForward();
         bodyanm->Draw();
 
@@ -676,6 +694,10 @@ void EVENTAREAB8::Draw()
         body[1]->Draw();
         body[2]->Draw();
     }
+
+    if (worldman->GetTransMode() == 1) {
+        ((EVENTAREAB8*)worldman->eventmap)->UpdateDisc();
+    }
 }
 
 void EVENTAREAB8::DrawRock()
@@ -684,7 +706,7 @@ void EVENTAREAB8::DrawRock()
     float t;
     sceVu0FVECTOR r = { 0.0f, 0.0f, 0.0f, 1.0f };
 
-    for (i = 0; i < 40; i++) {
+    for (i = 0; i < std::ssize(rock); i++) {
         if (rock[i].cnt != 40) {
             rock[i].cnt += PC_IsFixedTick();
             t = rock[i].cnt;
@@ -712,3 +734,8 @@ void EVENTAREAB8::DrawRock()
         }
     }
 }
+
+#ifdef PC_PORT
+#include "pc_text.h"
+#include "source/areabk0_registry.inc" // (the asset tools' text and tables)
+#endif

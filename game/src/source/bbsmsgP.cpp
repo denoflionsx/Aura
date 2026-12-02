@@ -1,8 +1,12 @@
-// The compiler numbers of retail's private names (#pragma name_counter, see docs).
-#pragma name_counter 963
+#include <iterator>
 #include "source/bbsmsg.h"
 
 #include "source/bbsmsgP_text.inc"
+
+int ccGetBbsThreadCountP()
+{
+    return static_cast<int>(std::size(bbsThreadTblP));
+}
 
 #ifdef PC_PORT
 #include "pc_text.h"

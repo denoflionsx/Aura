@@ -84,6 +84,11 @@ void* ccMallocB(unsigned int size);
 void* ccMemalign(unsigned int align, unsigned int size);
 void* ccMemalignB(unsigned int align, unsigned int size);
 void ccFree(void* adrs);
+// Allocation with an explicit caller (for wrappers such as operator new[]), and observers a test
+// harness can install to see every allocation and free
+void* ccAllocateFrom(unsigned int align, unsigned int size, int flag, void* caller);
+extern void (*ccAllocObserver)(void* adrs, unsigned int size, void* caller);
+extern void (*ccFreeObserver)(void* adrs);
 int ccMemReduce(void* adrs, unsigned int newsize);
 
 void* operator new(usize size);

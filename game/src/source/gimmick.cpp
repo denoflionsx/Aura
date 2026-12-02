@@ -2,18 +2,9 @@
 
 ccGimmick::ccGimmick()
 {
-
-
     gimId = actNum = actCnt = anmFlag = 0;
 
-
-
-
-
     skillID = skillStatus = 0;
-
-
-
 
     affectFunc = ccGimmickAffect;
 }
