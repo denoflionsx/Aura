@@ -684,7 +684,7 @@ end
 A.replaced = {} -- menus Aero draws itself now (50_hub.lua, 65_gate.lua)
 A.open = {}     -- windows opened from the menu buttons
 A.can_target = input.target ~= nil
-A.hotbar = input.set_hotbar ~= nil
+A.hotbar = input.use_skill ~= nil -- (the online branch: the action bar uses skills and items without a menu)
 
 function A.place_name(p)
   p = p or game.place

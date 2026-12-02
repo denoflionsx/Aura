@@ -73,6 +73,7 @@ struct Mod {
     unsigned hud_hidden = 0;                            // the game's HUD parts it hides (pc_hud.h bits)
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
+    std::string savedata_pushed;                        // its savedata as last handed to the save (ps2/savedata.h)
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
@@ -167,13 +168,11 @@ void push_place(lua_State* L, const imoq_ui_state& s);
 // ui.world_to_screen (ui_mods_game.cpp) and the snapshot's camera it uses.
 int l_world_to_screen(lua_State* L);
 void world_set_state(const imoq_ui_state* s);
-#if __has_include("ps2/hotbar.h")
-#include "ps2/hotbar.h"
-// Tests: game.hotbar's entries and slots from these (null: the hotbar's own).
-void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids);
-bool hotbar_slot_usable(int s); // input.use_hotbar (ui_mods_game.cpp)
-bool hotbar_has(int kind, int id); // input.set_hotbar: Kite has it (the fill window lists it)
-void hotbar_put(int s, int kind, int id);
+#if __has_include("ps2/actions.h")
+#include "ps2/actions.h"
+// Tests: game.actions' list from these (null: the game's own).
+void set_test_actions(const imoq_action_entry* e, int n);
+bool action_usable(int kind, int id); // input.use_skill / use_item (ui_mods_game.cpp)
 #endif
 
 // Hotkeys (ui_mods_hotkeys.cpp): input.bind and input.hotkey; the presses since the last call, as
@@ -186,6 +185,10 @@ void hotkeys_test_capture(const std::string& mod, const std::string& id); // (th
 // Settings and layouts (ui_mods_settings.cpp): the settings table, loaded; saved when changed.
 void settings_open_api(Mod& m);
 void settings_save(Mod& m);
+void savedata_open_api(Mod& m); // its savedata table: the loaded save's
+bool savedata_take();           // each frame: a save loaded since (its file parsed)
+void savedata_reset(Mod& m);    // ... then each mod's table is that save's
+void savedata_push(Mod& m);     // a mod's changes to the store
 void settings_test_dir(const std::string& dir);
 bool layout_mode();
 void layout_toggle();

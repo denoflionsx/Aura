@@ -1095,7 +1095,7 @@ int l_pop_item_width(lua_State* L)
 // As ImGui's: after the item to drag, begin_drag_source; after the item to drop onto,
 // begin_drop_target; payloads are strings (copied), of a kind (a name of the mod's own, up to 32
 // characters). Not in layout mode. A drop accepted counts as the player's click (input.press,
-// input.set_hotbar).
+// input.use_skill, menu.act).
 
 int l_begin_drag_source(lua_State* L)
 {

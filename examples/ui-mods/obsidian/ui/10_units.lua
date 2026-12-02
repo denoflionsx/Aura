@@ -12,11 +12,9 @@ local function frame_opts(interactive)
 end
 
 -- The game's own panels go while ours show, the target's panel and the condition icons too; the
--- game's hotbar while 30_actionbars.lua draws its own (online builds), the gauges over enemies while
--- 75_combat.lua's nameplates show. Every frame, to follow settings.
+-- gauges over enemies while 75_combat.lua's nameplates show. Every frame, to follow settings.
 local function hide_parts()
   if settings.party or settings.player then hud.hide("party_panels") else hud.show("party_panels") end
-  if settings.hotbar then hud.hide("hotbar") else hud.show("hotbar") end
   if settings.nameplates then hud.hide("enemy_bars") else hud.show("enemy_bars") end
   if settings.player or settings.party then hud.hide("conditions") else hud.show("conditions") end
   if settings.target then hud.hide("target") else hud.show("target") end
@@ -101,7 +99,7 @@ local function interact(c, w, h, id)
     input.target(c.key)
   end
   if ui.is_item_hovered() then
-    if O.online then input.hover_target(c.key) end -- mouse-over casting: the hotbar's keys go to c
+    if O.online then input.hover_target(c.key) end -- mouse-over casting: the action bar's keys go to c
     unit_tooltip(c)
   end
   if O.is_party(c.key) and ui.begin_drop_target() then

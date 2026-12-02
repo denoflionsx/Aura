@@ -32,6 +32,9 @@ public:
     // volume's save directory; only the unified directory has extension files.
     static constexpr int kSlotBase = 0;
     static constexpr int kSlotExt = 1;
+#ifdef PC_PORT
+    static constexpr int kSlotPort = 2; // (the port's: UI mods' data, dhmodNN; port/ps2/savedata.h)
+#endif
     static constexpr int kSlotMissing = -2;
     static constexpr int kSlotError = -1;
     int SlotRead(int portNum, int fileNum, int file, void* buf, int size, int vol = 4);

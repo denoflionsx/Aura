@@ -22,6 +22,7 @@
 #include "ps2/ui_state_host.h"
 #include "include/pc_hud.h"
 #include "ps2/zip.h"
+#include "ps2/savedata.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
@@ -347,8 +348,9 @@ int l_on(lua_State* L)
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
-        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0 && std::strcmp(ev, "autosave") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, autosave, settings, menu_bar)", ev);
+        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0 && std::strcmp(ev, "autosave") != 0
+        && std::strcmp(ev, "save_loaded") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, autosave, save_loaded, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -409,7 +411,7 @@ int hud_part(lua_State* L, int i)
             return k;
         }
     }
-    luaL_error(L, "no HUD part \"%s\" (party_panels, conditions, target, minimap, damage_numbers, enemy_bars, hotbar)", name);
+    luaL_error(L, "no HUD part \"%s\" (party_panels, conditions, target, minimap, damage_numbers, enemy_bars)", name);
     return 0;
 }
 
@@ -633,6 +635,7 @@ void unload()
 {
     for (auto& m : g_mods) {
         unwind(*m);
+        savedata_push(*m);
         settings_save(*m);
         free_images(*m);
         free_fonts(*m);
@@ -700,6 +703,7 @@ void load_all()
         *static_cast<Mod**>(lua_getextraspace(m->L)) = m.get();
         open_api(m->L);
         settings_open_api(*m); // (the settings table, from its file)
+        savedata_open_api(*m); // (the savedata table: the loaded save's)
         for (const auto& [name, bytes] : src.images) {
             Image img;
             std::string why;
@@ -990,8 +994,13 @@ void frame()
         }
         bubble_seen = top;
     }
+    bool save_loaded = savedata_take(); // (on("save_loaded"): a save loaded since the last frame)
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
+        if (save_loaded) {
+            savedata_reset(*m);
+            emit(*m, "save_loaded");
+        }
         for (const MenuActResult& r : acts) {
             if (r.mod == m->name) {
                 emit(*m, "menu_act", push_menu_act, &r);
@@ -1061,6 +1070,13 @@ void frame()
     if (draw_layout_panel()) {
         for (auto& m : g_mods) {
             layout_reset(*m);
+        }
+    }
+    static int frames_since_push = 0;
+    if (++frames_since_push >= 10) { // (a sixth of a second: savedata's changes, for the next save)
+        frames_since_push = 0;
+        for (auto& m : g_mods) {
+            savedata_push(*m);
         }
     }
     static int frames_since_save = 0;
@@ -1634,27 +1650,30 @@ end)
         request_reload();
         run_frames(1);
         check(logged("gate: gate\tDelta\t3\tHidden\tHoly Ground\t1\tForbidden\t0\tnil"), "game.gate while the Chaos Gate is open: words by column, history, keywords");
-#if __has_include("ps2/hotbar.h")
-        // Issue #2, section 2: game.hotbar (the online branch's).
-        imoq_hotbar_entry he[1] = {};
-        he[0].kind = IMOQ_HOTBAR_SKILL;
-        he[0].id = 0x10;
-        std::snprintf(he[0].name, sizeof he[0].name, "Gan Don");
-        he[0].cost = 12;
-        he[0].usable = 1;
-        int kinds[IMOQ_HOTBAR_SLOTS] = { IMOQ_HOTBAR_SKILL, IMOQ_HOTBAR_ITEM }, ids[IMOQ_HOTBAR_SLOTS] = { 0x10, (3 << 16) | 1 };
-        set_test_hotbar(he, 1, kinds, ids);
-        Source bar { "bar", { { "ui/h.lua", "on('frame', function() local h = game.hotbar.slots\n"
-                                            "  log('slots', #h, h[1].kind, h[1].name, h[1].sp_cost, h[1].usable, h[1].binding, h[2].kind, h[2].category, h[2].id, h[2].count, h[2].usable, h[3].empty, h[10].binding)\n"
-                                            "end)\n" } } };
-        sources = { bar };
+#if __has_include("ps2/actions.h")
+        // game.actions (the online branch's): what Kite can use without a menu.
+        imoq_action_entry ae[2] = {};
+        ae[0].kind = IMOQ_ACTION_SKILL;
+        ae[0].id = 0x10;
+        std::snprintf(ae[0].name, sizeof ae[0].name, "Gan Don");
+        ae[0].cost = 12;
+        ae[0].usable = 1;
+        ae[1].kind = IMOQ_ACTION_ITEM;
+        ae[1].id = (3 << 16) | 1;
+        std::snprintf(ae[1].name, sizeof ae[1].name, "Health Drink");
+        ae[1].count = 4;
+        set_test_actions(ae, 2);
+        Source acts { "acts", { { "ui/a.lua", "on('frame', function() local a = game.actions\n"
+                                              "  log('actions', a.active, #a.list, a.list[1].kind, a.list[1].name, a.list[1].sp_cost, a.list[1].usable, a.list[2].kind, a.list[2].category, a.list[2].id, a.list[2].count, a.list[2].usable)\n"
+                                              "end)\n" } } };
+        sources = { acts };
         log.clear();
         request_reload();
         run_frames(1);
-        check(logged("bar: slots\t10\tskill\tGan Don\t12\ttrue\t1\titem\t3\t1\t0\tfalse\ttrue\t0"), "game.hotbar: the port's slots, with the game's name, cost, count and usable");
-        set_test_hotbar(nullptr, 0, nullptr, nullptr);
+        check(logged("acts: actions\ttrue\t2\tskill\tGan Don\t12\ttrue\titem\t3\t1\t4\tfalse"), "game.actions: what Kite can use, with the game's name, cost, count and usable");
+        set_test_actions(nullptr, 0);
 #else
-        check(true, "game.hotbar is the online branch's (here: nil)");
+        check(true, "game.actions is the online branch's (here: nil)");
 #endif
         g_test_state = nullptr;
         sources = saved_sources;
@@ -1722,6 +1741,31 @@ end)
         check(text.str().find("\"Kite\"") != std::string::npos && text.str().find("fn") == std::string::npos && text.str().find("default") == std::string::npos,
             "settings are written to ui-settings/<mod>.json, without functions");
         check(logged("prefs: settings\t2\ttrue\tb\tKite\tnil"), "the settings a mod changed are there after a reload");
+        {
+            // savedata: kept with the loaded save (port/ps2/savedata.h), not beside the game.
+            Source keep { "keep", { { "ui/k.lua", "on('save_loaded', function() log('loaded', savedata.slots and savedata.slots[2]) savedata.slots[3] = 9 end)\n" } } };
+            std::vector<Source> before = sources;
+            sources = { keep };
+            log.clear();
+            request_reload();
+            run_frames(1);
+            const char* file = "{\"keep\":{\"slots\":[1,2]},\"gone\":{\"x\":1}}";
+            imoq_savedata_loaded(reinterpret_cast<const unsigned char*>(file), static_cast<int>(std::strlen(file)));
+            run_frames(12); // (handed over a few times a second)
+            unsigned char out[1024];
+            int n = imoq_savedata_file(out, sizeof out);
+            std::string kept(reinterpret_cast<char*>(out), n > 0 ? n : 0);
+            check(logged("keep: loaded\t2"), "savedata: a save's own comes with on(\"save_loaded\")");
+            check(kept.find("\"keep\":{\"slots\": [1, 2, 9]}") != std::string::npos && kept.find("\"gone\":{\"x\": 1}") != std::string::npos,
+                "savedata: a mod's changes go into the save's file, beside a mod not loaded now");
+            if (kept.find("[1, 2, 9]") == std::string::npos) {
+                ps2_log("[ui-selftest] savedata file: %s", kept.c_str());
+            }
+            imoq_savedata_loaded(nullptr, -1); // (no save: nothing kept)
+            sources = before;
+            request_reload();
+            run_frames(1);
+        }
         bool listed = false;
         for (const Status& x : status()) {
             listed |= x.mod == "prefs" && x.has_settings;
@@ -1827,64 +1871,36 @@ end)
         lua_pcall(mod_named("actor")->L, 1, 0, 0);
         lua_pop(mod_named("actor")->L, 1);
         check(presses.size() == 1 && presses[0] == (0x40000000u | 77), "input.hover_target: no click needed");
-#if __has_include("ps2/hotbar.h")
+#if __has_include("ps2/actions.h")
         {
-            imoq_hotbar_entry he[1] = {};
-            he[0].kind = IMOQ_HOTBAR_SKILL;
-            he[0].id = 0x10;
-            he[0].usable = 1;
-            int kinds[IMOQ_HOTBAR_SLOTS] = { IMOQ_HOTBAR_SKILL }, ids[IMOQ_HOTBAR_SLOTS] = { 0x10 };
-            set_test_hotbar(he, 1, kinds, ids);
+            imoq_action_entry ae[2] = {};
+            ae[0].kind = IMOQ_ACTION_SKILL;
+            ae[0].id = 0x10;
+            ae[0].usable = 1;
+            ae[1].kind = IMOQ_ACTION_ITEM;
+            ae[1].id = (3 << 16) | 1; // (not usable now)
+            set_test_actions(ae, 2);
             lua_State* AL = mod_named("actor")->L;
-            mod_named("actor")->gesture = false;
-            lua_getglobal(AL, "input");
-            lua_getfield(AL, -1, "use_hotbar");
-            lua_pushinteger(AL, 1);
-            lua_pcall(AL, 1, 1, 0);
-            bool refused = !lua_toboolean(AL, -1);
-            lua_pop(AL, 2);
-            presses.clear();
-            mod_named("actor")->gesture = true; // (as a click on one of its widgets)
-            lua_getglobal(AL, "input");
-            lua_getfield(AL, -1, "use_hotbar");
-            lua_pushinteger(AL, 1);
-            lua_pushinteger(AL, 77);
-            lua_pcall(AL, 2, 1, 0);
-            bool used = lua_toboolean(AL, -1);
-            lua_pop(AL, 2);
-            mod_named("actor")->gesture = true;
-            lua_getglobal(AL, "input");
-            lua_getfield(AL, -1, "use_hotbar");
-            lua_pushinteger(AL, 2); // (an empty slot)
-            lua_pcall(AL, 1, 1, 0);
-            bool empty_refused = !lua_toboolean(AL, -1);
-            lua_pop(AL, 2);
-            std::vector<unsigned> use_presses = presses; // (use_hotbar's, checked below)
-            // input.set_hotbar (section 20): what Kite has, on the player's click; then it's on the slot.
-            auto set_slot = [&](const char* lua) {
-                mod_named("actor")->gesture = true;
+            auto act = [&](bool click, const char* lua) {
+                mod_named("actor")->gesture = click;
                 luaL_dostring(AL, lua);
                 bool r = lua_toboolean(AL, -1);
                 lua_pop(AL, 1);
                 return r;
             };
-            bool set_ok = set_slot("return input.set_hotbar(3, 'skill', 16)");
+            bool refused = !act(false, "return input.use_skill(16)");
             presses.clear();
-            bool set_usable = set_slot("return input.use_hotbar(3)");
-            bool set_unknown = !set_slot("return input.set_hotbar(4, 'skill', 99)");
-            bool cleared = set_slot("return input.set_hotbar(3, nil)") && !set_slot("return input.use_hotbar(3)");
-            mod_named("actor")->gesture = false;
-            luaL_dostring(AL, "return input.set_hotbar(5, 'skill', 16)");
-            bool unclicked = !lua_toboolean(AL, -1);
-            lua_pop(AL, 1);
-            check(set_ok && set_usable && set_unknown && cleared && unclicked,
-                "input.set_hotbar: a skill Kite has onto a slot, or clearing it, on the player's click; not one he hasn't");
-            set_test_hotbar(nullptr, 0, nullptr, nullptr);
-            check(refused && used && empty_refused && use_presses.size() == 1 && use_presses[0] == (0x10000000u | (1u << 16) | 77),
-                "input.use_hotbar: a usable slot on the player's click (on a character), not an empty one or without a click");
+            bool used = act(true, "return input.use_skill(16, 77)");
+            std::vector<unsigned> use_presses = presses;
+            bool not_had = !act(true, "return input.use_skill(99)");
+            bool not_usable = !act(true, "return input.use_item(3, 1)");
+            set_test_actions(nullptr, 0);
+            check(refused && used && not_had && not_usable && use_presses.size() == 2 && use_presses[0] == (0x10000000u | (1u << 24) | 0x10)
+                    && use_presses[1] == (0x40000000u | 77),
+                "input.use_skill / use_item: what Kite can use now, on the player's click (on a character); not without a click, or what he hasn't or can't use now");
         }
 #else
-        check(true, "input.use_hotbar and set_hotbar are the online branch's (here: nil)");
+        check(true, "input.use_skill and use_item are the online branch's (here: nil)");
 #endif
         presses.clear();
         log.clear();

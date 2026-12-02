@@ -208,7 +208,7 @@ local function spellbook(c)
     end
   end
   if kite and not personal_open() then ui.text_disabled("Skills can't be used now (a menu, a scene or a battle).") end
-  if input.set_hotbar then ui.text_disabled("Drag a skill onto the action bar to keep it there.") end
+  if input.use_skill then ui.text_disabled("Drag a skill onto the action bar to keep it there.") end
 end
 
 -- ---------------------------------------------------------------- the party

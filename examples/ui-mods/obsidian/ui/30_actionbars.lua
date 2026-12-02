@@ -1,9 +1,11 @@
 -- The action bar along the bottom.
--- Online: the port's hotbar (game.hotbar), drawn with the mod's icons. A click uses a slot
--- (input.use_hotbar; on the frame under the mouse, as the keys do with input.hover_target); slots
--- drag onto each other to swap, skills and items drag in from the spellbook and the bags
--- (input.set_hotbar), and a right click empties one.
--- Elsewhere (no port hotbar): Kite's first ten skills; a click casts through the Personal menu
+-- Online: ten slots of Obsidian's own, kept with the character's save (savedata.slots, loaded with
+-- on("save_loaded")), with keys 1-0 (Obsidian's hotkeys: input.bind, rebound in the Mods window).
+-- What's on them is what Kite can use without a menu (game.actions); a click or its key uses a slot
+-- (input.use_skill / use_item; a key's goes to the frame under the mouse, input.hover_target); slots
+-- drag onto each other to swap, skills and items drag in from the spellbook and the bags, and a
+-- right click empties one.
+-- Elsewhere (no game.actions): Kite's first ten skills; a click casts through the Personal menu
 -- (menu.act "use_skill"), opening it first (input.press "personal") when it's closed.
 
 local kinds = {}
@@ -49,33 +51,93 @@ local function slot(i, e, size, ready)
   return clicked, hovered
 end
 
--- What the hotbar's drag carries: "slot" (a slot's number), "skill" (an id) or "item" ("cat:id").
+-- The slots, the character's: savedata.slots[1..10], each {} (empty) or { kind, id, category }.
+local function slots()
+  local t = savedata.slots
+  if type(t) ~= "table" then t = {} savedata.slots = t end
+  for i = 1, 10 do
+    if type(t[i]) ~= "table" then t[i] = {} end
+  end
+  return t
+end
+
+on("save_loaded", function()
+  local n = 0
+  for _, s in ipairs(slots()) do n = n + (s.kind and 1 or 0) end
+  if n > 0 then O.toast(n .. " action bar slot" .. (n > 1 and "s" or "") .. " from this save", O.C.dim) end
+end)
+
+-- What Kite can use now of that (game.actions' list), or nil.
+local function action(kind, id, category)
+  for _, a in ipairs(game.actions and game.actions.list or {}) do
+    if a.kind == kind and a.id == id and (kind == "skill" or a.category == category) then return a end
+  end
+end
+
+-- Slot i for slot(): { empty = true }, or what's on it with the game's name, SP cost, count and
+-- whether it's usable now, and its key.
+local function entry(i)
+  local s = slots()[i]
+  local e = { empty = true }
+  if s.kind then
+    local a = action(s.kind, s.id, s.category)
+    e = { kind = s.kind, id = s.id, category = s.category, usable = a and a.usable or false }
+    if a then
+      e.name, e.sp_cost, e.count = a.name, a.sp_cost, a.count
+    elseif s.kind == "item" then
+      e.count = 0 -- (none left: the game doesn't list it)
+    end
+  end
+  local key = input.hotkey("slot" .. i)
+  e.binding = key ~= "" and key or nil
+  return e
+end
+
+local function put(i, e)
+  slots()[i] = (e and not e.empty) and { kind = e.kind, id = e.id, category = e.category } or {}
+end
+
+-- Uses slot i (on the character with key, else the target or the frame under the mouse).
+local function use(i, key)
+  local s = slots()[i]
+  if not s.kind then return false end
+  if s.kind == "skill" then return input.use_skill(s.id, key) end
+  return input.use_item(s.category, s.id, key)
+end
+
+if input.use_skill then -- (online builds)
+  for i = 1, 10 do input.bind("slot" .. i, "Action bar slot " .. i, tostring(i % 10)) end
+  on("hotkey", function(id)
+    local i = tonumber(id:match("^slot(%d+)$") or "")
+    if i and settings.hotbar and not use(i) then
+      local e = entry(i)
+      if not e.empty then O.toast((e.name or "That") .. " can't be used now", O.C.bad) end
+    end
+  end)
+end
+
+-- What the bar's drag carries: "slot" (a slot's number), "skill" (an id) or "item" ("cat:id").
 local function drop_on(i)
   if not ui.begin_drop_target() then return end
   local from = ui.accept_drop("slot")
   if from then
     from = tonumber(from)
-    local a, b = game.hotbar.slots[from], game.hotbar.slots[i]
-    local function put(n, e)
-      if e.empty then return input.set_hotbar(n, nil) end
-      if e.kind == "skill" then return input.set_hotbar(n, "skill", e.id) end
-      return input.set_hotbar(n, "item", e.category, e.id)
-    end
+    local a, b = entry(from), entry(i)
     put(i, a)
-    put(from, b)
+    put(from, b) -- (a swap)
   end
   local skill = ui.accept_drop("skill")
-  if skill then input.set_hotbar(i, "skill", tonumber(skill)) end
+  if skill then put(i, { kind = "skill", id = tonumber(skill) }) end
   local item = ui.accept_drop("item")
   if item then
     local cat, id = item:match("(%d+):(%d+)")
-    input.set_hotbar(i, "item", tonumber(cat), tonumber(id))
+    put(i, { kind = "item", category = tonumber(cat), id = tonumber(id) })
   end
   ui.end_drop_target()
 end
 
 local function hotbar_window()
-  local hb = game.hotbar
+  local active = game.actions.active
   local title = "Obsidian: action bar"
   local x, y = O.at(0.5, 0.955)
   ui.set_next_window_pos(x, y, "always", 0.5, 1)
@@ -84,12 +146,12 @@ local function hotbar_window()
     local size = 42 * s
     ui.push_style_var("item_spacing", 3 * s, 3 * s)
     for i = 1, 10 do
-      local e = hb.slots[i] or { empty = true }
-      local clicked = slot(i, e, size, hb.active)
+      local e = entry(i)
+      local clicked = slot(i, e, size, active)
       if clicked and not e.empty then
-        if not input.use_hotbar(i) then O.toast((e.name or "That") .. " can't be used now", O.C.bad) end
+        if not use(i) then O.toast((e.name or "That") .. " can't be used now", O.C.bad) end
       end
-      if ui.is_item_clicked(1) and not e.empty then input.set_hotbar(i, nil) end
+      if ui.is_item_clicked(1) and not e.empty then put(i, nil) end
       if not e.empty and ui.begin_drag_source() then
         ui.set_drag_payload("slot", tostring(i))
         O.icon_item(e.kind == "skill" and O.skill_icon(O.skill_kind(e.id)) or O.item_icon(e), size)
@@ -99,7 +161,7 @@ local function hotbar_window()
       if i < 10 then ui.same_line() end
     end
     ui.pop_style_var()
-    if not hb.active then
+    if not active then
       local wx, wy = ui.window_pos()
       local ww, wh = ui.window_size()
       ui.draw_list():rect_filled(wx, wy, wx + ww, wy + wh, 0x60000000)
@@ -108,7 +170,7 @@ local function hotbar_window()
   O.finish()
 end
 
--- No port hotbar: Kite's skills, cast through the Personal menu.
+-- No game.actions: Kite's skills, cast through the Personal menu.
 local function skill_bar()
   local p = game.player
   if not p or not p.skills or #p.skills == 0 then return end
@@ -154,10 +216,10 @@ on("frame", function()
   -- there in the Personal menu, whose skills the bar can cast.
   local m = menu.current()
   if m and m.id ~= "personal" and not ui.layout_mode() then return end
-  -- The port's hotbar works in fields and dungeons out of conversations (game.hotbar.active):
-  -- the bar goes when it doesn't (a conversation draws along the bottom).
-  if game.hotbar then
-    if game.hotbar.active or ui.layout_mode() then hotbar_window() end
+  -- Skills and items work without a menu in fields and dungeons out of conversations
+  -- (game.actions.active): the bar goes when they don't (a conversation draws along the bottom).
+  if game.actions then
+    if game.actions.active or ui.layout_mode() then hotbar_window() end
   else
     skill_bar()
   end

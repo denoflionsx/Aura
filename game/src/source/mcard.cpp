@@ -370,11 +370,22 @@ static bool McWriteFile(int portNum, const char* path, const void* buf, int size
 
 static void SlotFileName(char (&path)[64], int fileNum, int file, int vol)
 {
+#ifdef PC_PORT
+    if (file == ccMcard::kSlotPort) {
+        imoq::FormatText(path, "%s/dhmod%02d", SaveDir(vol - 1), fileNum + 1);
+        return;
+    }
+#endif
     imoq::FormatText(path, file == ccMcard::kSlotExt ? "%s/dhext%02d" : "%s/dhdata%02d", SaveDir(vol - 1), fileNum + 1);
 }
 
 static bool ValidSlotFile(int fileNum, int file, int vol)
 {
+#ifdef PC_PORT
+    if (file == ccMcard::kSlotPort) {
+        return fileNum >= 0 && fileNum < imoq::kSaveSlotCount && vol == imoq::kUnifiedSaveVolume;
+    }
+#endif
     return fileNum >= 0 && fileNum < imoq::kSaveSlotCount && (file == ccMcard::kSlotBase || file == ccMcard::kSlotExt) && vol >= 1 && vol <= imoq::kUnifiedSaveVolume
         && (vol == imoq::kUnifiedSaveVolume || file == ccMcard::kSlotBase);
 }

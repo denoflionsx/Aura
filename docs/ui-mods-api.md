@@ -3,8 +3,10 @@
 UI mods are Lua scripts in a mod that draw your own interface over the game with Dear ImGui:
 unit frames, bars, lists, an action bar. They can hide the game's own HUD parts and replace them.
 They read the game, and act on it only for the player: when the player clicks one of the mod's
-widgets (or drops something on one), a mod may press a pad button, target a character, use the
-hotbar, or do what the game's open menu does on confirm (`menu.act`). Never on its own.
+widgets (or drops something on one, or presses one of its hotkeys), a mod may press a pad button,
+target a character, use a skill or item, or do what the game's open menu does on confirm
+(`menu.act`). Never on its own. A hotbar is a mod's own: its slots in `savedata`, its keys from
+`input.bind`, and `input.use_skill`/`use_item` on a press.
 
 This page is the reference for writing one. The design and its history are in
 [ui-mods.md](ui-mods.md). Examples:
@@ -26,6 +28,7 @@ every call here, with generated icons and its own fonts) and
 10. [`game`: reading the game](#game-reading-the-game)
 11. [`hud`: the game's own HUD](#hud-the-games-own-hud)
 12. [`settings`: saved options](#settings-saved-options)
+    ([`savedata`: kept with the save](#savedata-kept-with-the-save))
 13. [Layouts: where the player puts windows](#layouts-where-the-player-puts-windows)
 14. [`input`: pressing buttons](#input-pressing-buttons)
 15. [Online](#online)
@@ -122,6 +125,7 @@ mods/my-hud/
 | `game` | The game's state, a fresh copy each frame ([`game`](#game-reading-the-game)). |
 | `hud` | The game's own HUD parts ([`hud`](#hud-the-games-own-hud)). |
 | `settings` | The mod's saved options ([`settings`](#settings-saved-options)). |
+| `savedata` | What the mod keeps with the loaded save, such as its hotbar's slots ([`savedata`](#savedata-kept-with-the-save)). |
 | `input` | Pressing pad buttons on the player's clicks ([`input`](#input-pressing-buttons)). |
 | `dialog` | Going on through the game's message window ([`dialog`](#dialog-the-message-window)). |
 
@@ -140,6 +144,7 @@ mods/my-hud/
 | `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online branch's quick pickup too. |
 | `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
 | `"autosave"` | `fn(ev)` | The game autosaved, or tried to (PC Settings' Autosave: on leaving or entering a town): `{ slot, ok, why }`, `slot` the file it wrote (1-12), `why` when it didn't (no card, its files all hold the player's own saves). The overlay shows its own short notice as well. |
+| `"save_loaded"` | `fn()` | A save was loaded: `savedata` is now that save's ([`savedata`](#savedata-kept-with-the-save)). |
 | `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
 
@@ -333,7 +338,7 @@ its own payloads.
 | `ui.begin_drag_source()` → `bool` | The player is dragging the last item. Then `ui.set_drag_payload` and what to draw by the mouse, and `ui.end_drag_source()` (only when it returned true). |
 | `ui.set_drag_payload(kind, text)` → `bool` | What's dragged. `true` when a target accepted it this frame. |
 | `ui.begin_drop_target()` → `bool` | Something is dragged over the last item. Then `ui.accept_drop`, and `ui.end_drop_target()` (only when it returned true). |
-| `ui.accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `input.set_hotbar`, `menu.act`). |
+| `ui.accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `input.use_skill`, `menu.act`). |
 | `ui.drag_payload()` → `kind, text` or nil | What this mod's drag carries, while one goes on. |
 
 Not in layout mode (the player is moving windows then). The begin and end calls pair like the
@@ -494,7 +499,7 @@ snapshots while some UI mod draws.
 | `game.restart()`, `game.quit()` → `bool` | Ask the player (the game's own question, Restart or Cancel, Quit or Cancel) to restart the game from its start, as a console reset (it starts again with the same command line), or to quit it, as closing the window does. Only on the player's click; false otherwise. The overlay's Game menu has the same two. |
 | `game.skill_info(id)` | What the game says of a skill: `{ id, name, description = { lines }, sp_cost, kind, target ("party" or "enemy"), level }`, or nil. |
 | `game.item_info(category, id)` | What the game says of an item: `{ category, id, name, description = { lines }, price, sell_price, skill }`; equipment also `equip_slot`, `level` (the class level the equipment menu needs), `job` and `job_name` (weapons), `skills` (the ids of the skills it gives: `game.skill_info` names them), `stats` and `effects` (its bonuses, those not 0). nil when there's no such item. |
-| `game.hotbar` | Online branch: the port's hotbar (keys 1-0). `active` (it works now: a field, no menu) and `slots[1..10]`, each `{ empty = true }` or `{ kind = "skill" or "item", id, category (items), name, sp_cost (skills), count (items), usable, binding }`. `usable` is the hotbar's own check (enough SP, a target in reach, Kite free: false while a skill still runs). `binding` is the slot's key, "1" to "0". No icons yet. |
+| `game.actions` | Online branch: what Kite can use now without a menu, for a mod's own hotbar. `active` (they work now: a field, no menu) and `list`, each `{ kind = "skill" or "item", id, category (items), name, sp_cost (skills), count (items), usable }`: his skills, and his items of the kinds used in a fight. `usable` is the game's own check (enough SP, a target in reach, Kite free: false while a skill still runs). Use one with `input.use_skill`/`use_item`. nil elsewhere. |
 
 **A character** (in `party`, `player`, `target`, `enemies`):
 
@@ -696,7 +701,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"minimap"` | The map in the top right corner, with the icons over it. |
 | `"damage_numbers"` | Damage numbers and their words (MISS, ...). |
 | `"enemy_bars"` | The HP gauges over the enemies on screen, and Protect Break's under them (the pointers to enemies off the screen stay). |
-| `"hotbar"` | The online branch's hotbar (keys 1-0) above the party panels. Elsewhere there's none, and hiding it does nothing. |
+| `"hotbar"` | Gone: the port's own hotbar was retired (a hotbar is a mod's own now). Still accepted; hiding it does nothing. |
 | `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 | `"pickup_toast"` | The online branch's quick pickup toasts (the "obtained" lines that don't stop the game). Elsewhere there are none, and hiding it does nothing. |
@@ -734,6 +739,37 @@ on("settings", function()
   if c then settings.show_target = v end
   _, settings.scale = ui.slider("Size", settings.scale, 0.5, 2.0, "%.2f")
   _, settings.numbers = ui.combo("Numbers", settings.numbers, { "63 / 80", "79%" })
+end)
+```
+
+## `savedata`: kept with the save
+
+`savedata` is a table the runtime keeps for the mod **with the loaded save**, not beside the game:
+in a file of the port's next to the save on the memory card (`dhmodNN`, beside `dhdataNN`), written
+when the game saves (by hand or the autosave) and read when that save loads. So it goes with the
+save: another save has its own, a renamed character keeps theirs, and what changed since the last
+save is gone if the player quits without saving, as with everything else in the save. Use it for
+what belongs to the character, such as a hotbar's slots; use `settings` for the player's options.
+
+- It's `{}` until a save loads (at the title, or a new game until its first save), then that save's.
+  `on("save_loaded", fn)` runs when one has (a mod loaded after that has it already).
+- The same plain values as `settings`: numbers, strings, booleans and tables of them. Changes are
+  handed over a few times a second. At most 16 KB a mod (more isn't kept, and the log says so).
+- A mod that isn't loaded keeps what it had in a save: the file holds every mod's.
+
+```lua
+-- A hotbar of five slots: what's on them is the character's, the keys are the player's
+for i = 1, 5 do input.bind("slot" .. i, "Slot " .. i, tostring(i)) end
+
+local function slots()
+  savedata.slots = savedata.slots or {}
+  return savedata.slots
+end
+
+on("hotkey", function(id)
+  local s = slots()[tonumber(id:match("%d+"))]
+  if s and s.kind == "skill" then input.use_skill(s.id)
+  elseif s then input.use_item(s.category, s.id) end
 end)
 ```
 
@@ -790,9 +826,9 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 | `input.press(name [, name...])` → `bool` | Presses those buttons together for the next two game frames (a tap). Returns false (and does nothing) when the mod may not act now. |
 | `input.allowed()` → `bool` | Whether `press` would act now. |
 | `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. False for Kite himself. The keyboard's Tab, Shift+Tab and Esc use the same lock. |
-| `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses with their own keys (the hotbar) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. Only the online branch's hotbar uses it. |
-| `input.use_hotbar(slot [, key])` → `bool` | Uses the port hotbar's slot (1-10) as its key does (the game's own skill and item requests): on the character with `key` when the skill may go there, else the usual target. The player's click, once (targeting and using count as one action). False when it may not act, or the slot is empty or not usable now. Online branch only. |
-| `input.set_hotbar(slot, "skill", id)`, `(slot, "item", category, id)`, `(slot, nil)` → `bool` | Puts a skill or item on the port hotbar's slot (1-10), or clears it, on the bar of whoever is on (each character has their own). Only what the hotbar's own fill window offers (a skill or item Kite has: `game.hotbar`'s entries). On the player's click or drop; it doesn't use the click up, so a drop can swap two slots. False otherwise. Online branch only. |
+| `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses (`input.use_skill`/`use_item` without a key, from a hotkey) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. Online branch only. |
+| `input.use_skill(id [, key])` → `bool` | Kite uses that skill now, as the skill menu would but without one (the game's own skill request): on the character with `key` when it may go there, else the usual target (Kite's target or the nearest in reach; Kite or the member chosen with F1-F3 for what goes on the party). The player's click or a hotkey's press, once (targeting and using count as one action). False when it may not act, or Kite can't use it now (`game.actions` doesn't list it usable). Online branch only. |
+| `input.use_item(category, id [, key])` → `bool` | The same for an item Kite carries (the item menu's use). Online branch only. |
 | `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |
 | `input.bindings(name)` → `{ keys, mouse, wheel, pad }` or nil | What the controls put on a pad button, or on a game action's button (`"ok"`: nil while there's no scene), as they are now (changes in the Controller window too). Each a list of names: `keys` as SDL names them (`"F"`, `"Return"`, `"PageDown"`), `mouse` (`"left"`, `"middle"`, `"right"`, `"x1"`, `"x2"`), `wheel` (`"up"`, `"down"`), `pad` (SDL's gamepad names: `"a"`, `"leftshoulder"`, `"righttrigger"`, `"leftx-"`). |
 | `input.last_device()` → `device, pad_type` | The kind of input the player used last: `"keyboard"`, `"mouse"` or `"pad"` (nil before any), and the chosen gamepad's family: `"xbox"`, `"playstation"`, `"nintendo"`, `"other"` (nil without one). |

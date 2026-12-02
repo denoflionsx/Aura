@@ -6,11 +6,17 @@
 // booleans and tables of them (functions and the like are skipped). settings.default{...} fills
 // in what's missing.
 //
+// Savedata: each mod also has a global `savedata` table, kept with the loaded save rather than beside
+// the game (port/ps2/savedata.h: the save's dhmodNN file, written when the game saves). It's {} until
+// a save loads, then that save's (on("save_loaded") runs); changes are handed over a few times a
+// second and go into the save file at its next save. The same plain values as settings.
+//
 // Layouts: in layout mode (Ctrl+F6, the Mods window) every mod window can be moved and resized,
 // even one made click-through; where the player puts each is kept with the mod's settings (by
 // window title, its place as fractions of the window it's in, its size over the UI scale) and,
 // outside layout mode, wins over where the mod itself puts it. Windows that take the mouse can also
 // be dragged outside layout mode; that place is kept the same way.
+#include "ps2/savedata.h"
 #include "host/ui_mods_internal.h"
 
 #include "assets/json.h"
@@ -408,6 +414,118 @@ bool draw_layout_panel()
 void settings_test_dir(const std::string& dir)
 {
     g_settings_dir = dir;
+}
+
+
+namespace {
+
+unsigned g_savedata_serial;      // the store's, as last taken
+assets::Json g_savedata_loaded;  // the loaded save's file (mod name -> value)
+
+std::string savedata_text(Mod& m)
+{
+    lua_getglobal(m.L, "savedata");
+    assets::Json j = lua_istable(m.L, -1) ? to_json(m.L, -1, 0) : assets::Json::object();
+    lua_pop(m.L, 1);
+    if (!j.is_object() || j.members().empty()) {
+        return "";
+    }
+    std::string text = assets::dumps(j);
+    while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) {
+        text.pop_back();
+    }
+    return text;
+}
+
+// m's value as the store keeps it (the loaded save's, with the changes since) as its `savedata`
+// (a fresh table without one).
+void savedata_set(Mod& m)
+{
+    assets::Json v;
+    std::string text = ps2::savedata::get(m.name);
+    if (!text.empty()) {
+        try {
+            v = assets::parse(text);
+        }
+        catch (const std::exception&) {
+        }
+    }
+    if (v.is_object()) {
+        push_json(m.L, v);
+    }
+    else {
+        lua_newtable(m.L);
+    }
+    lua_setglobal(m.L, "savedata");
+    m.savedata_pushed = savedata_text(m);
+}
+
+} // namespace
+
+void savedata_open_api(Mod& m)
+{
+    savedata_take(); // (a load the frame hasn't taken yet: taken here)
+    savedata_set(m);
+}
+
+// Each frame, before the mods' handlers: a save loaded since? Then its file is parsed, every mod's
+// value in it handed back to the store (those of mods not loaded now too: theirs stay), and each
+// loaded mod gets its own. Returns whether one was.
+bool savedata_take()
+{
+    std::string loaded;
+    unsigned serial = ps2::savedata::serial(&loaded);
+    if (serial == g_savedata_serial) {
+        return false;
+    }
+    g_savedata_serial = serial;
+    g_savedata_loaded = assets::Json::object();
+    if (!loaded.empty()) {
+        try {
+            assets::Json j = assets::parse(loaded);
+            if (j.is_object()) {
+                g_savedata_loaded = j;
+            }
+        }
+        catch (const std::exception&) {
+        }
+    }
+    for (const auto& [name, v] : g_savedata_loaded.members()) {
+        if (v.is_object()) {
+            std::string text = assets::dumps(v);
+            while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) {
+                text.pop_back();
+            }
+            ps2::savedata::put(name, text);
+        }
+    }
+    return true;
+}
+
+void savedata_reset(Mod& m)
+{
+    savedata_set(m);
+}
+
+// ... and a mod's changes to the store (a few times a second).
+void savedata_push(Mod& m)
+{
+    if (ps2::savedata::serial(nullptr) != g_savedata_serial) {
+        return; // (a save loaded since this frame began: its own first, next frame)
+    }
+    std::string text = savedata_text(m);
+    if (text == m.savedata_pushed) {
+        return;
+    }
+    if (text.size() > IMOQ_SAVEDATA_MAX / 4) {
+        if (m.savedata_pushed != "!") {
+            say(m, "savedata: more than " + std::to_string(IMOQ_SAVEDATA_MAX / 4) + " bytes isn't kept");
+            m.savedata_pushed = "!";
+        }
+        return;
+    }
+    ps2::savedata::put(m.name, text);
+    m.savedata_pushed = text;
 }
 
 } // namespace host::ui_mods

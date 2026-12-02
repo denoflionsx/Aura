@@ -1,3 +1,9 @@
+#ifdef PC_PORT
+// UI mods' data kept with a save (port/ps2/savedata.h)
+enum { IMOQ_SAVEDATA_MAX = 0x10000 };
+extern "C" int imoq_savedata_file(unsigned char* out, int max);
+extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
+#endif
 #include "source/testhook.h"
 #include <algorithm>
 #include <iterator>
@@ -898,6 +904,15 @@ int ccSaveSys::ReadSlot(int vol)
             }
             saveExt = loaded;
             ccSyncExtensionFromSave();
+#ifdef PC_PORT
+            {
+                // UI mods' data kept with it (port/ps2/savedata.h); an earlier volume's save has none
+                unsigned char* mods = static_cast<unsigned char*>(ccMalloc(IMOQ_SAVEDATA_MAX));
+                const int n = unified ? ccMc->SlotRead(port, fileNum, ccMcard::kSlotPort, mods, IMOQ_SAVEDATA_MAX) : -1;
+                imoq_savedata_loaded(mods, n);
+                ccFree(mods);
+            }
+#endif
 #ifdef IMOQ_DEBUG_BUILD
             if (IMOQ_DEBUG_ON()) {
                 ccDebugRefill(saveData);
@@ -947,6 +962,21 @@ int ccSaveSys::WriteSlot()
     if (!written) {
         return 0x201D;
     }
+#ifdef PC_PORT
+    {
+        // UI mods' data for this save (port/ps2/savedata.h), beside it; none: the file goes, so an
+        // older save's in this slot doesn't stay with the new one
+        unsigned char* mods = static_cast<unsigned char*>(ccMalloc(IMOQ_SAVEDATA_MAX));
+        const int n = imoq_savedata_file(mods, IMOQ_SAVEDATA_MAX);
+        if (n > 0) {
+            ccMc->SlotWrite(port, fileNum, ccMcard::kSlotPort, mods, n);
+        }
+        else {
+            ccMc->SlotDelete(port, fileNum, ccMcard::kSlotPort);
+        }
+        ccFree(mods);
+    }
+#endif
 
     ccSaveDataInfo* slot = GetInfo(fileNum);
     slot->status = 1;

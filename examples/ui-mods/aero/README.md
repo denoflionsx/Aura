@@ -16,7 +16,7 @@ controller.
 | Party and enemy lists | FFXIV-style rows. |
 | Minimap | The game's map picture, round, zoomed round Kite, with its marks and Kite's arrow. |
 | Info bar | Place, gold, infection, level and EXP, party, battle. Menu buttons sit under the minimap. |
-| Action bar | The online branch's hotbar, else Kite's skills. |
+| Action bar | On the online branch: ten slots of its own, kept with the save (`savedata`), keys 1-0 (its hotkeys), used without a menu (`input.use_skill`, `use_item`). Else Kite's skills. |
 | Character window | Replaces the Personal menu: skills, items (filters, discard), equipment (compared with what's worn), status, and the game's own choices (Party, Log Out...). A search box with the keyboard. |
 | Merchant | Buy and Sell beside a shop. |
 | Chaos Gate | Replaces the gate: keyword columns, the STATUS card, random, starred, story, history, servers. |

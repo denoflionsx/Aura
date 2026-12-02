@@ -5,9 +5,9 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
-#if __has_include("ps2/hotbar.h") // (the online branch's hotbar: game.hotbar)
-#include "ps2/hotbar.h"
-#define IMOQ_UI_HOTBAR 1
+#if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu: game.actions)
+#include "ps2/actions.h"
+#define IMOQ_UI_ACTIONS 1
 #endif
 
 #include <cmath>
@@ -429,103 +429,63 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     }
 }
 
-#ifdef IMOQ_UI_HOTBAR
-// game.hotbar: the port's hotbar (keys 1-0; port/game/hotbar.cpp): each slot what's on it, with
-// what the game published of it this frame (name, SP cost, count, usable). Test: a table instead.
-const imoq_hotbar_entry* g_test_hotbar = nullptr;
-int g_test_hotbar_n = 0;
-int g_test_slot_kind[IMOQ_HOTBAR_SLOTS], g_test_slot_id[IMOQ_HOTBAR_SLOTS];
+#ifdef IMOQ_UI_ACTIONS
+// game.actions: what Kite can use now without a menu (port/game/actions.cpp publishes it each frame:
+// his skills and his items of the kinds used in a fight), for a mod's own hotbar. Test: a table.
+const imoq_action_entry* g_test_actions = nullptr;
+int g_test_actions_n = 0;
 
-void push_hotbar(lua_State* L)
+int action_entries(imoq_action_entry* out, int max, int* active)
 {
-    static imoq_hotbar_entry entries[IMOQ_HOTBAR_MAX];
-    int active = 0, n = 0;
-    char who[64] = {};
-    if (g_test_hotbar) {
-        n = g_test_hotbar_n;
+    if (g_test_actions) {
+        int n = g_test_actions_n < max ? g_test_actions_n : max;
         for (int i = 0; i < n; i++) {
-            entries[i] = g_test_hotbar[i];
+            out[i] = g_test_actions[i];
         }
-        active = 1;
+        *active = 1;
+        return n;
     }
-    else {
-        n = imoq_hotbar_entries(entries, IMOQ_HOTBAR_MAX, &active, who, sizeof who);
-    }
+    return imoq_actions_entries(out, max, active);
+}
+
+void push_actions(lua_State* L)
+{
+    static imoq_action_entry entries[IMOQ_ACTIONS_MAX];
+    int active = 0;
+    int n = action_entries(entries, IMOQ_ACTIONS_MAX, &active);
     lua_createtable(L, 0, 2);
-    set_bool(L, "active", active != 0); // (it works now: a field, no menu)
-    lua_createtable(L, IMOQ_HOTBAR_SLOTS, 0);
-    for (int s = 0; s < IMOQ_HOTBAR_SLOTS; s++) {
-        int kind = 0, id = 0;
-        if (g_test_hotbar) {
-            kind = g_test_slot_kind[s];
-            id = g_test_slot_id[s];
+    set_bool(L, "active", active != 0); // (they work now: a field, no menu)
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        const imoq_action_entry& e = entries[i];
+        lua_createtable(L, 0, 7);
+        set_str(L, "kind", e.kind == IMOQ_ACTION_SKILL ? "skill" : "item");
+        set_int(L, "id", e.kind == IMOQ_ACTION_ITEM ? (e.id & 0xFFFF) : e.id);
+        if (e.kind == IMOQ_ACTION_ITEM) {
+            set_int(L, "category", (e.id >> 16) & 0xFFFF);
+            set_int(L, "count", e.count);
         }
         else {
-            imoq_hotbar_get(s, &kind, &id);
+            set_int(L, "sp_cost", e.cost);
         }
-        lua_createtable(L, 0, 8);
-        if (kind != IMOQ_HOTBAR_SKILL && kind != IMOQ_HOTBAR_ITEM) {
-            set_bool(L, "empty", true);
-        }
-        else {
-            set_str(L, "kind", kind == IMOQ_HOTBAR_SKILL ? "skill" : "item");
-            set_int(L, "id", kind == IMOQ_HOTBAR_ITEM ? (id & 0xFFFF) : id);
-            if (kind == IMOQ_HOTBAR_ITEM) {
-                set_int(L, "category", (id >> 16) & 0xFFFF);
-            }
-            const imoq_hotbar_entry* e = nullptr;
-            for (int i = 0; i < n && !e; i++) {
-                e = entries[i].kind == kind && entries[i].id == id ? &entries[i] : nullptr;
-            }
-            if (e) {
-                set_str(L, "name", e->name);
-                if (kind == IMOQ_HOTBAR_SKILL) {
-                    set_int(L, "sp_cost", e->cost);
-                }
-                else {
-                    set_int(L, "count", e->count);
-                }
-            }
-            else if (kind == IMOQ_HOTBAR_ITEM) {
-                set_int(L, "count", 0); // (none left: the game doesn't list it)
-            }
-            set_bool(L, "usable", active && e && e->usable);
-        }
-        char key[4];
-        std::snprintf(key, sizeof key, "%d", (s + 1) % 10);
-        set_str(L, "binding", key);
-        lua_rawseti(L, -2, s + 1);
+        set_str(L, "name", e.name);
+        set_bool(L, "usable", active && e.usable);
+        lua_rawseti(L, -2, i + 1);
     }
-    lua_setfield(L, -2, "slots");
-    lua_setfield(L, -2, "hotbar");
+    lua_setfield(L, -2, "list");
+    lua_setfield(L, -2, "actions");
 }
 #endif
 
 } // namespace
 
-#ifdef IMOQ_UI_HOTBAR
-// input.use_hotbar: whether slot s (0-9) has something the game says Kite can use now.
-bool hotbar_slot_usable(int s)
+#ifdef IMOQ_UI_ACTIONS
+// input.use_skill / use_item: whether Kite can use (kind, id) now (game.actions lists it usable).
+bool action_usable(int kind, int id)
 {
-    static imoq_hotbar_entry entries[IMOQ_HOTBAR_MAX];
-    int active = 0, n = 0, kind = 0, id = 0;
-    char who[64] = {};
-    if (s < 0 || s >= IMOQ_HOTBAR_SLOTS) {
-        return false;
-    }
-    if (g_test_hotbar) {
-        n = g_test_hotbar_n;
-        for (int i = 0; i < n; i++) {
-            entries[i] = g_test_hotbar[i];
-        }
-        active = 1;
-        kind = g_test_slot_kind[s];
-        id = g_test_slot_id[s];
-    }
-    else {
-        n = imoq_hotbar_entries(entries, IMOQ_HOTBAR_MAX, &active, who, sizeof who);
-        imoq_hotbar_get(s, &kind, &id);
-    }
+    static imoq_action_entry entries[IMOQ_ACTIONS_MAX];
+    int active = 0;
+    int n = action_entries(entries, IMOQ_ACTIONS_MAX, &active);
     for (int i = 0; i < n; i++) {
         if (entries[i].kind == kind && entries[i].id == id) {
             return active && entries[i].usable;
@@ -534,47 +494,10 @@ bool hotbar_slot_usable(int s)
     return false;
 }
 
-// input.set_hotbar: whether the hotbar's fill window lists (kind, id) (a skill or item Kite has),
-// and putting it on slot s (0-9; kind 0: clearing it), on the bar of whoever is on.
-bool hotbar_has(int kind, int id)
+void set_test_actions(const imoq_action_entry* e, int n)
 {
-    static imoq_hotbar_entry entries[IMOQ_HOTBAR_MAX];
-    int active = 0, n = 0;
-    char who[64] = {};
-    const imoq_hotbar_entry* e = entries;
-    if (g_test_hotbar) {
-        e = g_test_hotbar;
-        n = g_test_hotbar_n;
-    }
-    else {
-        n = imoq_hotbar_entries(entries, IMOQ_HOTBAR_MAX, &active, who, sizeof who);
-    }
-    for (int i = 0; i < n; i++) {
-        if (e[i].kind == kind && e[i].id == id) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void hotbar_put(int s, int kind, int id)
-{
-    if (g_test_hotbar) {
-        g_test_slot_kind[s] = kind;
-        g_test_slot_id[s] = id;
-        return;
-    }
-    imoq_hotbar_set(s, kind, id);
-}
-
-void set_test_hotbar(const imoq_hotbar_entry* e, int n, const int* kinds, const int* ids)
-{
-    g_test_hotbar = e;
-    g_test_hotbar_n = n;
-    for (int s = 0; s < IMOQ_HOTBAR_SLOTS && kinds; s++) {
-        g_test_slot_kind[s] = kinds[s];
-        g_test_slot_id[s] = ids[s];
-    }
+    g_test_actions = e;
+    g_test_actions_n = n;
 }
 #endif
 
@@ -1100,8 +1023,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_setfield(L, -2, "saves");
         }
         push_shop_gate(L, *s);
-#ifdef IMOQ_UI_HOTBAR
-        push_hotbar(L);
+#ifdef IMOQ_UI_ACTIONS
+        push_actions(L);
 #endif
     }
     else {
