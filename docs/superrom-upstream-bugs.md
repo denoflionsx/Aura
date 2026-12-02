@@ -1,5 +1,7 @@
 # Issues found in IMOQ_Decomp's IMOQ branch (for an upstream ticket)
 
+Reported upstream as [denoflionsx/IMOQ_Decomp#4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) (items 1-11, checked against origin/IMOQ d3f85278 on 2026-12-02). Add new items below and file them separately.
+
 Found while moving the port onto the Super-ROM tree (origin/IMOQ 3aa8f0d6). Each entry: where,
 what is wrong, how the port handles it. Only problems in IMOQ's own code are listed here, not
 merge mistakes of ours.
