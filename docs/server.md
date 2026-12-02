@@ -346,8 +346,10 @@ holes in a sparse file (161 MB on disk; compressed it's as small). `--sound` kee
      (each party has its own story), so its place carries whose story it follows (the party's
      leader, or a player alone: `AvatarState::story`, in presence, `kHeading`, `kServe`,
      `kAssign`); two parties in one event area get an instance each. The leader's game, heading
-     in, sends its save's story part (`kStoryState`: the party's members and the events' entries,
-     gates, keywords, flags, statuses and barred areas; 9,464 bytes) to the hub, which hands it to
+     in, sends its save's story part (`kStoryState`: the borrowed story's, online.md: the party's
+     members, the towns open, the events' entries, gates, keywords, flags, statuses and barred
+     areas, key items, mail and BBS states, the save extension's flags, keywords and key items, and
+     the volume, so the instance runs the party's volume; about 17.7 KB) to the hub, which hands it to
      the party's instance; the instance puts it in its own save before it gates in
      (`PC_StoryStateTake`), and goes back to town first to change parties. Online build 8. Tested: two players
      alone in area 17 had an instance each, each with its player's story.

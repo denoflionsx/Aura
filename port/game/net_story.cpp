@@ -1362,40 +1362,18 @@ void PC_StoryLeavingWorld()
 
 namespace {
 
-struct Range {
-    size_t at, size;
-};
-
-const Range kStoryRanges[] = {
-    { offsetof(ccSaveData, partyMemberFlag), offsetof(ccSaveData, townMoveFlag) - offsetof(ccSaveData, partyMemberFlag) },
-    { offsetof(ccSaveData, eventEntry), offsetof(ccSaveData, protectArea) - offsetof(ccSaveData, eventEntry) },
-};
-
-int story_size()
-{
-    int n = 0;
-    for (size_t i = 0; i < sizeof kStoryRanges / sizeof kStoryRanges[0]; i++) {
-        n += (int)kStoryRanges[i].size;
-    }
-    return n;
-}
-
-unsigned char g_story_buf[0x3000];
-
+// The story is the borrowed story's (above: capture, take_story): the save extension's flags,
+// keywords and key items too, and the volume, so the instance runs the party's volume's events.
 } // namespace
 
 // net_presence.cpp (PC_NetSceneHold): heading into an event area, with a hub in the session.
 void PC_StoryStateSend()
 {
-    if (!saveData || story_size() > (int)sizeof g_story_buf) {
+    if (!saveData) {
         return;
     }
-    unsigned char* o = g_story_buf;
-    for (size_t i = 0; i < sizeof kStoryRanges / sizeof kStoryRanges[0]; i++) {
-        memcpy(o, (char*)saveData + kStoryRanges[i].at, kStoryRanges[i].size);
-        o += kStoryRanges[i].size;
-    }
-    imoq_story_state(g_story_buf, story_size());
+    Bytes story = capture();
+    imoq_story_state(story.data(), (int)story.size());
 }
 
 // server_world.cpp: an instance about to go into party story's event area: their story into its
@@ -1403,9 +1381,10 @@ void PC_StoryStateSend()
 int PC_StoryStateTake(int story)
 {
     static unsigned taken[256];
+    static Bytes buf(1 << 16);
     unsigned serial = 0;
-    if (!saveData || story < 0 || story >= 256 || story_size() > (int)sizeof g_story_buf
-        || !imoq_story_state_take(story, g_story_buf, story_size(), &serial)) {
+    int n = saveData && story >= 0 && story < 256 ? imoq_story_state_take(story, buf.data(), (int)buf.size(), &serial) : 0;
+    if (!n) {
         return 0;
     }
     if (taken[story] == serial) {
@@ -1419,10 +1398,10 @@ int PC_StoryStateTake(int story)
     bool same = last == story;
     memcpy(flags, saveData->eventFlag, sizeof flags);
     memcpy(status, saveData->eventStatus, sizeof status);
-    const unsigned char* in = g_story_buf;
-    for (size_t i = 0; i < sizeof kStoryRanges / sizeof kStoryRanges[0]; i++) {
-        memcpy((char*)saveData + kStoryRanges[i].at, in, kStoryRanges[i].size);
-        in += kStoryRanges[i].size;
+    if (!take_story(Bytes(buf.begin(), buf.begin() + n))) {
+        ps2_log("[server] party %d's story didn't read (%d bytes)", story, n);
+        taken[story] = serial;
+        return 1; // (on with this save's: better than waiting for ever)
     }
     if (same) {
         for (int i = 0; i < 512; i++) {
@@ -1433,10 +1412,8 @@ int PC_StoryStateTake(int story)
         }
     }
     last = story;
-    if (taken[story] != serial) {
-        taken[story] = serial;
-        ps2_log("[server] party %d's story in this save (%d bytes)", story, story_size());
-    }
+    taken[story] = serial;
+    ps2_log("[server] party %d's story in this save (%d bytes, Vol. %d)", story, n, volumeNum);
     return 1;
 }
 

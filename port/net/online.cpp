@@ -3421,12 +3421,12 @@ int story_state_take(int story, void* out, int size, unsigned* serial)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_stories.find(story);
-    if (it == g_stories.end() || it->second.whole.empty() || (int)it->second.whole.size() != size) {
+    if (it == g_stories.end() || it->second.whole.empty() || (int)it->second.whole.size() > size) {
         return 0;
     }
-    std::memcpy(out, it->second.whole.data(), size);
+    std::memcpy(out, it->second.whole.data(), it->second.whole.size());
     *serial = it->second.serial;
-    return 1;
+    return (int)it->second.whole.size();
 }
 
 bool story_leading()

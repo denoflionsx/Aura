@@ -243,6 +243,7 @@ int imoq_operate_take(int* num, int* type, int* code, float* pos);
 /* A party's story (milestone 6): the leader's game sends its save's story part as it heads into an
    event area; an instance takes the latest for a party's story (1 when there is one that size). */
 void imoq_story_state(const void* data, int size);
+/* ... a party's, as it came (at most size bytes into out): how many, 0 none yet */
 int imoq_story_state_take(int story, void* out, int size, unsigned* serial);
 int imoq_assigned(int* area, int* zone, int* floor, int* block, int* server, int* story);
 /* Players' HP kept by a dedicated server: the server sends a player theirs and takes the changes
