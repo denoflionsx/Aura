@@ -8,15 +8,12 @@ merge mistakes of ours.
 
 ## Correctness
 
-1. **Field food placement no longer keeps retail's random sequence** (`src/source/world.cpp`,
-   `WORLD::SetFood`'s `placeFood` lambda). The pick is `k = static_cast<unsigned int>(ccRand()) %
-   count`. Retail computed `k = ccRand() % count` and rerolled when `k` was negative (the PS2's
-   stack under `foodIndex` held nonzero words, so the "used" test failed and the loop went
-   round). With the unsigned cast a negative `ccRand()` yields a different `k` instead of a
-   reroll, so food lands on different points than retail and the RNG stream after it differs,
-   although the comment below says the traversal order is kept "so existing fields keep their
-   random sequence". The port takes IMOQ's version for now. Suggested: `int k; do { k = ccRand()
-   % (int)count; } while (k < 0 || used[k]);`.
+1. **Field food placement** (`src/source/world.cpp`, `WORLD::SetFood`'s `placeFood` lambda).
+   (Corrected by upstream in #4159: the reroll described here was wrong. Retail's `k` is
+   `unsigned int`, so the unsigned remainder is retail's arithmetic. The real difference: retail
+   placed food only on objects with one to three points (`result.num < 4`); the data-driven
+   version placed it on any, drawing random numbers retail never drew. Fixed upstream in
+   4bd5c302; the port's world.cpp still lacks the 1-3 point rule.)
 
 ## Portability (fine on the PS2, wrong on a 64-bit or stricter host)
 
