@@ -869,6 +869,19 @@ int main(int argc, char** argv)
                 std::filesystem::remove(marker, ec);
             }
         }
+#if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
+        // One an older build wrote in another layout is built again. One built from Infection's
+        // disc alone can't run this game at all: it goes even without the disc images here, and the
+        // setup screen asks for them.
+        if (std::filesystem::exists(base)) {
+            int format = assets::base_format(base);
+            if (format != assets::kBaseFormat) {
+                std::error_code ec;
+                ps2_log("[host] %s is in layout %d, this build's is %d: built again from the disc images", base.u8string().c_str(), format, assets::kBaseFormat);
+                std::filesystem::remove(base, ec);
+            }
+        }
+#endif
         if (!std::filesystem::exists(base)) {
 #if defined(IMOQ_BUILD_GAME) && defined(IMOQ_HAVE_ASSETS)
             // The four volumes' disc images: the archive is built from Quarantine's (the game's data),

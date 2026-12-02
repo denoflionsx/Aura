@@ -308,6 +308,30 @@ std::vector<uint8_t> gunzip_bytes(const std::vector<uint8_t>& member)
     return payload;
 }
 
+int base_format(const fs::path& archive)
+{
+    ps2::HostAllocScope host_alloc;
+    ps2::ZipReader zip;
+    std::vector<uint8_t> bytes;
+    const ps2::ZipReader::Entry* e = zip.open(archive) ? zip.find("imoq-base.json") : nullptr;
+    if (!e || !zip.extract(*e, &bytes)) {
+        return 0;
+    }
+    int format = 0;
+    try {
+        Json info = parse(std::string(bytes.begin(), bytes.end()));
+        format = info.has("format") && info.at("format").is_number() ? static_cast<int>(info.at("format").as_int()) : 0;
+    }
+    catch (const std::exception&) {
+        return 0;
+    }
+    // (The four volumes' archives first recorded 1 too: one with Quarantine's voice banks is one)
+    if (format == 1 && zip.find("voice2/spc00.bin")) { // (find takes lower case)
+        format = 2;
+    }
+    return format;
+}
+
 int write_base(const fs::path& tree, const fs::path& out, const std::vector<BaseExtra>& extras)
 {
     ps2::HostAllocScope host_alloc;
@@ -480,7 +504,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
     }
     std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.name < b.name; });
     Json info = Json::object();
-    info.set("format", 1);
+    info.set("format", kBaseFormat);
     info.set("disc", ps2::cdvd_boot_file());
     info.set("files", static_cast<long long>(jobs.size()));
     info.set("differ", differ.load());

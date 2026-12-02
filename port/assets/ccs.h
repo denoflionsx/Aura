@@ -127,6 +127,12 @@ struct BaseExtra {
     std::filesystem::path host_file; // a file on this machine
 };
 int write_base(const std::filesystem::path& tree, const std::filesystem::path& out, const std::vector<BaseExtra>& extras = {});
+// The layout write_base writes (imoq-base.json's "format"); bump it when that changes, and a base
+// archive written before is built again (from the disc images) instead of read. 2: the four
+// volumes' (an archive built from Infection's disc alone is 1, and can't run this game).
+constexpr int kBaseFormat = 2;
+// An archive's recorded format (0: none or unreadable).
+int base_format(const std::filesystem::path& archive);
 
 // The patchers with their edits given (mods: every file of a mod is an edit; the asset overlay's
 // patch_text/patch_streams/patch_sound find theirs by date): TEXT units by name -> their JSON file,
