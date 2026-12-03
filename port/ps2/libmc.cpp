@@ -632,42 +632,61 @@ int sceMcChdir(int port, int slot, const char* newDir, char* oldDir)
     return 0;
 }
 
+// A listing in progress (mode 0 makes it, mode 1 goes on with it: the four volumes' card check
+// lists a save folder 24 entries at a time, ccMcard::CheckPort), under g_mutex.
+struct ListedEntry {
+    std::string name;
+    bool dir = false;
+    uint64_t size = 0;
+};
+static std::vector<ListedEntry> g_listing;
+static size_t g_listing_next = 0;
+
 int sceMcGetDir(int port, int slot, const char* name, unsigned int mode, int maxent, sceMcTblGetDir* table)
 {
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
     (void)slot;
-    (void)mode; // 0 starts a listing; continuation (1) isn't used by the game
     if (!card_present(port)) {
         finish(kFuncGetDir, kResNoCard);
         return 0;
     }
-    std::string full = card_path(name);
-    size_t slash = full.find_last_of('/');
-    std::string dir = slash == 0 ? "/" : full.substr(0, slash);
-    std::string pattern = full.substr(slash + 1);
-    std::error_code ec;
-    fs::path host_dir = host_path(dir);
-    if (!fs::is_directory(host_dir, ec)) {
-        finish(kFuncGetDir, kResNoEntry);
-        return 0;
-    }
-    int n = 0;
-    // A subdirectory lists "." and ".." first, as on a real card.
-    if (dir != "/") {
-        for (const char* dot : { ".", ".." }) {
-            if (n < maxent && wildcard(pattern.c_str(), dot)) {
-                fill_entry(&table[n++], dot, true, 0);
+    if (mode == 0) { // (a new listing: the whole of it now, handed out maxent at a time)
+        g_listing.clear();
+        g_listing_next = 0;
+        std::string full = card_path(name);
+        size_t slash = full.find_last_of('/');
+        std::string dir = slash == 0 ? "/" : full.substr(0, slash);
+        std::string pattern = full.substr(slash + 1);
+        std::error_code ec;
+        fs::path host_dir = host_path(dir);
+        if (!fs::is_directory(host_dir, ec)) {
+            finish(kFuncGetDir, kResNoEntry);
+            return 0;
+        }
+        // A subdirectory lists "." and ".." first, as on a real card.
+        if (dir != "/") {
+            for (const char* dot : { ".", ".." }) {
+                if (wildcard(pattern.c_str(), dot)) {
+                    g_listing.push_back({ dot, true, 0 });
+                }
             }
         }
-    }
-    for (fs::directory_iterator it(host_dir, ec), end; !ec && it != end && n < maxent; it.increment(ec)) {
-        std::string entry = it->path().filename().string();
-        if (!wildcard(pattern.c_str(), entry.c_str())) {
-            continue;
+        for (fs::directory_iterator it(host_dir, ec), end; !ec && it != end; it.increment(ec)) {
+            std::string entry = it->path().filename().string();
+            if (!wildcard(pattern.c_str(), entry.c_str())) {
+                continue;
+            }
+            bool is_dir = it->is_directory(ec);
+            g_listing.push_back({ entry, is_dir, is_dir ? 0 : static_cast<uint64_t>(it->file_size(ec)) });
         }
-        bool is_dir = it->is_directory(ec);
-        fill_entry(&table[n++], entry.c_str(), is_dir, is_dir ? 0 : it->file_size(ec));
+    }
+    // Mode 1 goes on from where the last call stopped (it used to start again: a folder of 24
+    // entries or more had the card check asking for the next ones for ever, issue #17).
+    int n = 0;
+    while (n < maxent && g_listing_next < g_listing.size()) {
+        const ListedEntry& e = g_listing[g_listing_next++];
+        fill_entry(&table[n++], e.name.c_str(), e.dir, e.size);
     }
     finish(kFuncGetDir, n);
     return 0;
