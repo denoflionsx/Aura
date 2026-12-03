@@ -4966,10 +4966,15 @@ void ccMenuCtrl::Disp()
                 // Cancel pressed into the open menu, again every few passes until it's closed, so each menu
                 // leaves through its own exit (a keeper's or merchant's camera and map put back, the NPC let
                 // go: issue #2, request 41), a page backing out to the one before; CloseMenu only if it
-                // won't go (a notice waiting for OK).
+                // won't go (a notice waiting for OK). Never the tutorial's menus (Orca walking Kite through
+                // them): they have no exit in the game, and closing one skipped its lesson, the party
+                // invitation's too, so Orca stayed behind while the tutorial went on to the field.
                 {
+                    static_assert(kMenuPersonalT == 75 && kMenuItemBoxT2 == 85, "the tutorial's menus (PC_UiTutorialStep)");
                     static int pcClosing, pcCloseTries, pcCloseWait;
-                    if (imoq_menu_close_take() && ccMenu->CheckMenuType() != -1) {
+                    int pcTake = imoq_menu_close_take();
+                    int pcType = ccMenu->CheckMenuType();
+                    if (pcTake && pcType != -1 && !(pcType >= kMenuPersonalT && pcType <= kMenuItemBoxT2)) {
                         pcClosing = 1;
                         pcCloseTries = 0;
                         pcCloseWait = 0;

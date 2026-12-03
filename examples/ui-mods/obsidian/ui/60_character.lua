@@ -181,17 +181,26 @@ local function spellbook(c)
     if #list > 0 and ui.collapsing_header(O.SKILL_KIND_NAMES[kind] .. "  (" .. #list .. ")##" .. kind, true) then
       for _, sk in ipairs(list) do
         ui.push_id(sk.id)
-        O.icon_item(O.skill_icon(kind), 26 * s, 26 * s, (sk.usable or not kite) and nil or 0xff707070)
-        if ui.begin_drag_source() then
-          ui.set_drag_payload("skill", tostring(sk.id))
-          O.icon_item(O.skill_icon(kind), 36 * s)
-          ui.text(sk.name)
-          ui.end_drag_source()
+        -- The icon as a button (an image alone has no id: ImGui won't start a drag from it, and a
+        -- press on it moves the window instead), drawn over; the icon and the name both drag.
+        local ix, iy = ui.cursor_screen_pos()
+        ui.invisible_button("##icon", 26 * s, 26 * s)
+        O.icon(ui.draw_list(), O.skill_icon(kind), ix, iy, ix + 26 * s, iy + 26 * s, (sk.usable or not kite) and nil or 0xff707070)
+        local function drag()
+          if ui.begin_drag_source() then
+            ui.set_drag_payload("skill", tostring(sk.id))
+            O.icon_item(O.skill_icon(kind), 36 * s)
+            ui.text(sk.name)
+            ui.end_drag_source()
+          end
         end
+        drag()
         if ui.is_item_hovered() then O.skill_tooltip(sk.id) end
         ui.same_line()
         local label = string.format("%s  %s", sk.name, sk.sp_cost > 0 and (sk.sp_cost .. " SP") or "")
-        if ui.selectable(label) and kite then
+        local picked = ui.selectable(label)
+        drag()
+        if picked and kite then
           local info = game.skill_info(sk.id)
           local t
           if info and info.target == "party" then
