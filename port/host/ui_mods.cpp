@@ -1295,6 +1295,8 @@ on('frame', function()
     log('all', on, v, i, d, t, string.format('%08x', c), k, iw, ih, string.format('%08x', ui.rgba(255, 0, 0)), ui.scale(), ui.font_size() > 0, ui.time() >= 0)
     local w, h = ui.display_size() local mx, my = ui.mouse_pos()
     log('display', w, h, ui.is_item_hovered(), ui.is_item_clicked(), ui.is_window_hovered(), ui.delta_time() > 0)
+    local hh, mm, ss, yy, mo, dd = ui.clock()
+    log('clock', hh >= 0 and hh <= 23, mm >= 0 and mm <= 59, ss >= 0 and ss <= 60, yy >= 2024, mo >= 1 and mo <= 12, dd >= 1 and dd <= 31)
   end
   ui.end_window()
   log('done')
@@ -1318,6 +1320,7 @@ end)
         run_frames(3);
         check(logged("widgets: all\ttrue\t0.5\t3\t2.0\tKite\t80ff0000\t2\t2\t2\tffff0000\t1.0\ttrue\ttrue"), "every widget, layout, style and draw call runs, values coming back");
         check(logged("widgets: display\t1280.0\t720.0"), "display_size, mouse and item state are read");
+        check(logged("widgets: clock\ttrue\ttrue\ttrue\ttrue\ttrue\ttrue"), "ui.clock reads the computer's local time");
         check(logged("widgets: done") && mod_named("widgets") && mod_named("widgets")->error.empty(), "... without an error");
         check(mod_named("unclosed") && mod_named("unclosed")->error.empty() && !mod_named("unclosed")->frame_stopped, "a window, style colour, id, group, table, tree node and child left open are closed after the call");
         check(logged("mismatched: on(\"frame\"): ") && logged("pop_style_color, but the newest thing open is an id (push_id)"), "a pop that doesn't match the newest push is an error naming it");

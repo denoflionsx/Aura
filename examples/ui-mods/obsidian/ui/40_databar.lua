@@ -100,9 +100,11 @@ on("frame", function()
       cx = cx + data_text(dl, cx, y, "data_battle", "In battle", O.alpha(O.C.bad, a), { "In battle with " .. #game.enemies .. " enemies near" })
     end
     local t = ui.time()
-    local clock = string.format("%d:%02d:%02d", t // 3600, t // 60 % 60, t // 1 % 60)
-    cx = cx + data_text(dl, cx, y, "data_clock", string.format("%.0f fps  %s", fps, clock), O.C.dim,
-      { "Frames a second (shown)", "This session: " .. clock, { O.C.dim, "Game frames: " .. game.frames } })
+    local session = string.format("%d:%02d:%02d", t // 3600, t // 60 % 60, t // 1 % 60)
+    local hh, mm = ui.clock() -- (the computer's clock)
+    local now = hh and string.format("%02d:%02d", hh, mm) or session
+    cx = cx + data_text(dl, cx, y, "data_clock", string.format("%.0f fps  %s", fps, now), O.C.dim,
+      { "Frames a second (shown)", "The time: " .. now, "This session: " .. session, { O.C.dim, "Game frames: " .. game.frames } })
     -- The micro menu, on the right.
     local mw = 0
     for _, l in ipairs({ "Character", "Bags", "Log", "Menu", "Map", "Options", "Layout" }) do

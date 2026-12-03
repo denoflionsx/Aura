@@ -37,6 +37,9 @@
 #include "string.h"
 
 #include "../ps2/ui_state.h"
+#if __has_include("../ps2/actions.h")
+#include "../ps2/actions.h" // (online: input.use_item's tools)
+#endif
 
 void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
 ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kite's items
@@ -1027,6 +1030,11 @@ void PC_UiActions()
                 }
             }
         }
+#if __has_include("../ps2/actions.h")
+        if (!a.ok && a.seq == 0 && a.kind == IMOQ_ACT_USE_ITEM && a.reason[0]) {
+            imoq_actions_say(a.reason); // (a tool from input.use_item, online: port/game/actions.cpp; no mod waits on it)
+        }
+#endif
         imoq_ui_action_done(&a);
     }
 }

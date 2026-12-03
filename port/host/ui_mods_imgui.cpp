@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <cfloat>
 #include <cmath>
 #include <cstring>
@@ -159,6 +160,16 @@ void need_table(lua_State* L)
         }
     }
     luaL_error(L, "only inside ui.begin_table ... ui.end_table");
+}
+
+bool local_time(long long when, std::tm* out)
+{
+    std::time_t t = static_cast<std::time_t>(when);
+#ifdef _WIN32
+    return localtime_s(out, &t) == 0;
+#else
+    return localtime_r(&t, out) != nullptr;
+#endif
 }
 
 namespace {
@@ -1369,6 +1380,23 @@ int l_time(lua_State* L)
     return 1;
 }
 
+// ui.clock() --> hour, minute, second, year, month, day: the computer's local time (request 57: a
+// chat's timestamps; ui.time counts from the session's start). Read only: os isn't a mod's.
+int l_clock(lua_State* L)
+{
+    std::tm t;
+    if (!local_time(static_cast<long long>(std::time(nullptr)), &t)) {
+        return 0;
+    }
+    lua_pushinteger(L, t.tm_hour);
+    lua_pushinteger(L, t.tm_min);
+    lua_pushinteger(L, t.tm_sec);
+    lua_pushinteger(L, t.tm_year + 1900);
+    lua_pushinteger(L, t.tm_mon + 1);
+    lua_pushinteger(L, t.tm_mday);
+    return 6;
+}
+
 int l_delta_time(lua_State* L)
 {
     lua_pushnumber(L, ImGui::GetIO().DeltaTime);
@@ -1823,6 +1851,7 @@ void open_imgui(lua_State* L)
         { "is_item_hovered", l_is_item_hovered },
         { "is_item_clicked", l_is_item_clicked },
         { "time", l_time },
+        { "clock", l_clock },
         { "delta_time", l_delta_time },
         { "rgba", l_rgba },
         { "image", l_image },

@@ -94,6 +94,7 @@ int l_log(lua_State* L)
         e.tell = log[i].tell;
         e.to = log[i].to;
         e.channel = log[i].channel;
+        e.when = log[i].when;
         push_chat_line(L, e);
         lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
     }
@@ -213,6 +214,7 @@ std::vector<ChatEvent> chat_new_lines()
         e.tell = l.tell;
         e.to = l.to;
         e.channel = l.channel;
+        e.when = l.when;
         out.push_back(e);
     }
     if (!g_seen_any) {
@@ -251,6 +253,17 @@ void push_chat_line(lua_State* L, const ChatEvent& e)
     lua_setfield(L, -2, "self");
     lua_pushstring(L, e.channel.c_str()); // ("all", "party", "tell": request 42)
     lua_setfield(L, -2, "channel");
+    std::tm t;
+    if (e.when && local_time(e.when, &t)) { // (request 57: when it came in, the computer's clock)
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, t.tm_hour);
+        lua_setfield(L, -2, "hour");
+        lua_pushinteger(L, t.tm_min);
+        lua_setfield(L, -2, "minute");
+        lua_pushinteger(L, t.tm_sec);
+        lua_setfield(L, -2, "second");
+        lua_setfield(L, -2, "time");
+    }
     if (e.tell) { // (a private line: request 40)
         lua_pushboolean(L, 1);
         lua_setfield(L, -2, "tell");

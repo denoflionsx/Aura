@@ -60,12 +60,17 @@ on("frame", function()
       local party = l.channel == "party"
       local col = l.tell and 0xffe89cff or party and 0xff8cff99 or l.self and settings.accent or 0xff7ab8ff
       local who = l.tell and (l.self and ("To " .. (l.to or "?")) or (l.name .. " tells you")) or (party and ("Party] [" .. l.name) or l.name)
+      local at = l.time and string.format("%02d:%02d ", l.time.hour, l.time.minute) or "" -- (when it came in: the computer's clock)
       if open then
         -- (a click picks the line: its Copy / Open link / Tell below)
         ui.push_id(l.seq)
-        if ui.selectable("[" .. who .. "] " .. l.text, picked == l.seq) then picked = picked ~= l.seq and l.seq or nil end
+        if ui.selectable(at .. "[" .. who .. "] " .. l.text, picked == l.seq) then picked = picked ~= l.seq and l.seq or nil end
         ui.pop_id()
       else
+        if at ~= "" then
+          ui.text_colored(O.alpha(O.C.dim, fade), at)
+          ui.same_line(0, 0)
+        end
         ui.text_colored(O.alpha(col, fade), "[" .. who .. "]")
         ui.same_line()
         ui.push_text_wrap(0)
