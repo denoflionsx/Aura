@@ -323,10 +323,21 @@ void layout_before(Mod& m, const std::string& title, bool sized, bool dragging)
     }
     ImVec2 d = ImGui::GetIO().DisplaySize;
     float s = overlay::ui_scale();
-    ImGui::SetNextWindowPos(ImVec2(it->second.x * d.x, it->second.y * d.y), ImGuiCond_Always);
+    ImVec2 p(it->second.x * d.x, it->second.y * d.y);
     if (sized && it->second.w > 0 && it->second.h > 0) {
-        ImGui::SetNextWindowSize(ImVec2(it->second.w * s, it->second.h * s), ImGuiCond_Always);
+        // Kept at another window size or UI scale, it may not fit now: no bigger than the window
+        // and inside it, before Begin (keep_on_screen's fix after Begin only takes the next frame,
+        // so the mod would lay its contents out over the old size, past the window's edge).
+        ImVec2 z(it->second.w * s, it->second.h * s);
+        if (d.x > 0 && d.y > 0) {
+            z.x = std::min(z.x, d.x);
+            z.y = std::min(z.y, d.y);
+            p.x = std::clamp(p.x, 0.0f, d.x - z.x);
+            p.y = std::clamp(p.y, 0.0f, d.y - z.y);
+        }
+        ImGui::SetNextWindowSize(z, ImGuiCond_Always);
     }
+    ImGui::SetNextWindowPos(p, ImGuiCond_Always);
 }
 
 // After it: in layout mode, where it is now is kept, and it's outlined with its name; dragged, its

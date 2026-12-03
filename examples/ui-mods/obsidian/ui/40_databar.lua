@@ -26,9 +26,7 @@ local function data_text(dl, x, y, icon, text, color, tip)
 end
 
 -- The micro menu's buttons: a label, what it does, and its tooltip.
-local function micro()
-  local s = O.s
-  local h = 18 * s
+local function micro_items()
   local function key(action)
     local b = O.press_name(action)
     return b and (" (" .. b .. ")") or ""
@@ -52,9 +50,18 @@ local function micro()
     { "Restart", function() game.restart() end, false, "Restart the game from its start (the game asks first)" },
     { "Quit", function() game.quit() end, false, "Quit the game (the game asks first)" },
   }
+  return items
+end
+
+local function micro_width(label)
+  return (ui.text_size(label) * 12 / ui.font_size() + 16) * O.s
+end
+
+-- The micro menu at the cursor (right-aligned by the caller: all its buttons, Restart and Quit too).
+local function micro(items)
+  local h = 18 * O.s
   for i, it in ipairs(items) do
-    local w = (ui.text_size(it[1]) * 12 / ui.font_size() + 16) * s
-    if O.button("##micro" .. i, it[1], w, h, it[3]) then it[2]() end
+    if O.button("##micro" .. i, it[1], micro_width(it[1]), h, it[3]) then it[2]() end
     if ui.is_item_hovered() then ui.tooltip(it[4]) end
     ui.same_line()
   end
@@ -106,13 +113,13 @@ on("frame", function()
     cx = cx + data_text(dl, cx, y, "data_clock", string.format("%.0f fps  %s", fps, now), O.C.dim,
       { "Frames a second (shown)", "The time: " .. now, "This session: " .. session, { O.C.dim, "Game frames: " .. game.frames } })
     -- The micro menu, on the right.
+    local items = micro_items()
+    local gap = 6 * s -- (the theme's item spacing: O.push_theme)
     local mw = 0
-    for _, l in ipairs({ "Character", "Bags", "Log", "Menu", "Map", "Options", "Layout" }) do
-      mw = mw + (ui.text_size(l) * 12 / ui.font_size() + 16) * s + 6 * s
-    end
+    for _, it in ipairs(items) do mw = mw + micro_width(it[1]) + gap end
     local wx, wy = ui.window_pos()
-    ui.set_cursor_pos(x + w - mw - wx, y + 3 * s - wy)
-    micro()
+    ui.set_cursor_pos(math.max(cx, x + w - mw) - wx, y + 3 * s - wy)
+    micro(items)
   end
   O.finish()
 end)
