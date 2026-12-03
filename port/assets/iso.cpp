@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <stdexcept>
 
 namespace assets {
@@ -28,10 +29,13 @@ std::string upper(std::string s)
 
 bool IsoImage::open(const std::string& path)
 {
-    m_file.close();
-    m_file.clear();
     m_path = path;
-    m_file.open(path, std::ios::binary);
+#ifdef _WIN32
+    m_file.reset(_wfopen(std::filesystem::u8path(path).c_str(), L"rb")); // (the path is UTF-8)
+#else
+    m_file.reset(std::fopen(path.c_str(), "rb"));
+#endif
+    m_root_lsn = 0;
     if (!m_file) {
         return false;
     }
@@ -52,9 +56,13 @@ bool IsoImage::open(const std::string& path)
 std::vector<uint8_t> IsoImage::read(uint32_t lsn, uint32_t size)
 {
     std::vector<uint8_t> b(size);
-    m_file.clear();
-    m_file.seekg(static_cast<std::streamoff>(lsn) * kSector);
-    if (size && !m_file.read(reinterpret_cast<char*>(b.data()), size)) {
+    const long long at = static_cast<long long>(lsn) * kSector;
+#ifdef _WIN32
+    const bool sought = m_file && _fseeki64(m_file.get(), at, SEEK_SET) == 0;
+#else
+    const bool sought = m_file && fseeko(m_file.get(), static_cast<off_t>(at), SEEK_SET) == 0;
+#endif
+    if (size && (!sought || std::fread(b.data(), 1, size, m_file.get()) != size)) {
         throw std::runtime_error("the disc image " + m_path + " doesn't read");
     }
     return b;

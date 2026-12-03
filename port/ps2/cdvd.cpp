@@ -742,7 +742,14 @@ int sceCdSearchFile(sceCdlFILE* fp, const char* name)
     uint32_t lsn;
     uint32_t size;
     if (!ps2::cdvd_find(name, &lsn, &size)) {
-        ps2_log("[cdvd] not found: %s", name);
+        // Logged once a name: the game asks again and again for one it waits on (system/cdvd.cpp),
+        // and a log line each time filled the disk.
+        static std::mutex logged_mutex;
+        static std::set<std::string> logged;
+        std::lock_guard<std::mutex> lock(logged_mutex);
+        if (logged.insert(name).second) {
+            ps2_log("[cdvd] not found: %s (not logged again)", name);
+        }
         return 0;
     }
     fp->lsn = lsn;

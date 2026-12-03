@@ -3,7 +3,8 @@
 #pragma once
 
 #include <cstdint>
-#include <fstream>
+#include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,7 +23,12 @@ public:
 
 private:
     bool find_in(uint32_t dir_lsn, uint32_t dir_size, const std::string& name, uint32_t* lsn, uint32_t* size, bool* is_dir);
-    std::ifstream m_file;
+    // (Not std::ifstream: llvm-mingw's seeks are 32-bit, and past 2 GiB a read failed, so the four
+    // volumes' archive was never built on Windows. _fseeki64 there, as port/ps2/cdvd.cpp.)
+    struct Closer {
+        void operator()(std::FILE* f) const { std::fclose(f); }
+    };
+    std::unique_ptr<std::FILE, Closer> m_file;
     std::string m_path;
     uint32_t m_root_lsn = 0, m_root_size = 0;
 };

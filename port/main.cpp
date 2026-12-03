@@ -853,6 +853,7 @@ int main(int argc, char** argv)
     else {
         // The game data comes from the base archive; the disc image is read once, to build it.
         std::filesystem::path base = base_path;
+        bool stale_base = false; // (an older layout that couldn't be removed: never mounted)
         {
             // The desktop's "Rebuild the game data" (port/host/config_file.h): asked for in the last
             // run, done now, before the archive is opened, when the disc image is here to build it.
@@ -878,7 +879,18 @@ int main(int argc, char** argv)
             if (format != assets::kBaseFormat) {
                 std::error_code ec;
                 ps2_log("[host] %s is in layout %d, this build's is %d: built again from the disc images", base.u8string().c_str(), format, assets::kBaseFormat);
-                std::filesystem::remove(base, ec);
+                // Started by an update (port/host/updater.cpp), the old game may still have it open
+                // for a moment (Windows won't remove an open file): waited for, up to 15 seconds.
+                for (int tries = 0; !std::filesystem::remove(base, ec) && std::filesystem::exists(base) && tries < 150; tries++) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                if (std::filesystem::exists(base)) {
+                    // Never mounted: this game can't run it (it waits for files it lacks, for ever).
+                    stale_base = true;
+                    setup_error = "The game data (" + base.u8string() + ") was made by an older version and has to be built again, but it couldn't be removed"
+                        + (ec ? " (" + ec.message() + ")" : std::string()) + ". Close any other copy of the game, or delete it, and start again.";
+                    ps2_log("[host] %s", setup_error.c_str());
+                }
             }
         }
 #endif
@@ -893,6 +905,7 @@ int main(int argc, char** argv)
             }
             std::string why;
             bool asked = false;
+            bool failed = false; // (the last build failed: the setup screen says why before another, not straight round again)
             for (;;) {
                 std::vector<std::string> by_volume(4);
                 for (const std::string& p : args.isos) {
@@ -908,7 +921,7 @@ int main(int argc, char** argv)
                         missing += std::string(missing.empty() ? "" : ", ") + kVolumes[v];
                     }
                 }
-                if (!missing.empty() || !ps2::cdvd_open(by_volume[3])) {
+                if (failed || !missing.empty() || !ps2::cdvd_open(by_volume[3])) {
                     if (why.empty() && !asked) {
                         why = missing.empty() ? "Quarantine's disc image couldn't be opened." : "Disc images not found yet: " + missing + ".";
                     }
@@ -922,6 +935,7 @@ int main(int argc, char** argv)
                         break;
                     }
                     asked = true;
+                    failed = false;
                     args.isos = chosen;
                     why.clear();
                     continue;
@@ -954,10 +968,11 @@ int main(int argc, char** argv)
                 }
                 setup_error = "The game data couldn't be built from the disc images into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
                 why = volumes_why.empty() ? "The game data couldn't be built from these disc images (imoq.log says more)." : volumes_why;
+                failed = true;
             }
 #endif
         }
-        disc = std::filesystem::exists(base) && ps2::cdvd_mount_archive(base);
+        disc = !stale_base && std::filesystem::exists(base) && ps2::cdvd_mount_archive(base);
         identify(base);
         if (!disc && setup_error.empty()) {
             setup_error = base.u8string() + " couldn't be read. Delete it to have it built again from the disc image.";
