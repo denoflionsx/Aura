@@ -1146,11 +1146,23 @@ Bytes model_encode(const Json& m)
 {
     const Json& parts = m.at("parts");
     uint16_t base = static_cast<uint16_t>(m.at("kind").as_int()) & 0xFFFE;
+    // A skinned model's part with no vertices (one Blender emptied, its faces all given a new
+    // material) is left out: the game can't decode one, and the JSON keeps it so parts keep the
+    // indices the glTF's material names use.
+    bool skinned = base != 0x0 && base != 0x600 && base != 0x8;
+    auto empty_part = [&](const Json& part) {
+        const Json* rows = part.find(part.has("weights") ? "weights" : "vertices");
+        return skinned && rows && rows->size() == 0;
+    };
+    size_t part_count = 0;
+    for (const Json& part : parts.items()) {
+        part_count += empty_part(part) ? 0 : 1;
+    }
     Bytes o;
     p32(o, static_cast<uint32_t>(m.at("model").as_int()));
     pf(o, m.at("scale").as_double());
     p16(o, static_cast<unsigned>(m.at("kind").as_int()));
-    p16(o, static_cast<unsigned>(parts.size()));
+    p16(o, static_cast<unsigned>(part_count));
     p16(o, static_cast<unsigned>(m.at("flags").as_int()));
     p16(o, static_cast<unsigned>(m.at("depth_offset").as_int()));
     p32(o, static_cast<uint32_t>(m.at("reserved").as_int()));
@@ -1183,6 +1195,9 @@ Bytes model_encode(const Json& m)
         }
     };
     for (const Json& part : parts.items()) {
+        if (empty_part(part)) {
+            continue;
+        }
         const Json* padding = part.find("padding");
         if (base == 0x0 || base == 0x600) {
             const Json& rows = part.at("vertices");
@@ -1670,9 +1685,8 @@ uint32_t rbe32(const Bytes& d, size_t at)
     return static_cast<uint32_t>(d[at]) << 24 | d[at + 1] << 16 | d[at + 2] << 8 | d[at + 3];
 }
 
-PngImage png_read(const fs::path& path)
+PngImage png_parse(const Bytes& data, const fs::path& path)
 {
-    Bytes data = read_file(path);
     if (data.size() < 8 || std::memcmp(data.data(), SIG, 8) != 0) {
         throw ValueError(path.string() + ": not a PNG");
     }
@@ -1815,6 +1829,11 @@ PngImage png_read(const fs::path& path)
         }
     }
     return img;
+}
+
+PngImage png_read(const fs::path& path)
+{
+    return png_parse(read_file(path), path);
 }
 
 // ---- WAV (wav.py; Python's wave module's header) ----
@@ -2174,6 +2193,31 @@ std::string posix(const fs::path& rel)
 Bytes animation_bytes(const Json& animation)
 {
     return animation_encode(animation);
+}
+
+bool png_rgba(const std::vector<uint8_t>& data, int* w, int* h, std::vector<uint8_t>* rgba, std::string* error)
+{
+    try {
+        PngImage img = png_parse(Bytes(data.begin(), data.end()), fs::path("image"));
+        *w = img.w;
+        *h = img.h;
+        rgba->clear();
+        if (!img.indexed) {
+            rgba->assign(img.pixels.begin(), img.pixels.end());
+            return true;
+        }
+        for (uint8_t i : img.pixels) {
+            std::array<uint8_t, 4> c = i < img.palette.size() ? img.palette[i] : std::array<uint8_t, 4> { 0, 0, 0, 0 };
+            rgba->insert(rgba->end(), c.begin(), c.end());
+        }
+        return true;
+    }
+    catch (const std::exception& e) {
+        if (error) {
+            *error = e.what();
+        }
+        return false;
+    }
 }
 
 std::set<int> png_alpha_values(const fs::path& path)

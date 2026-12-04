@@ -674,6 +674,20 @@ before going on with the whole conversion.
    Blender's two colour sets, reweighted skins, shape keys, moved mesh nodes, edited, resampled,
    step and cubic tracks) make both tools rewrite the same 3,372 files, all 24,653 JSON files
    identical afterwards; player models scaled in their glTFs draw larger in the town.
+   *New materials from Blender:* a glTF material whose name isn't one of the file's
+   (`m<id>[p<part>]_...`) but whose base colour has a PNG image texture (a file beside the glTF,
+   a data URI or a buffer view) becomes a CCS material of its own on import. The image is
+   resampled to power-of-two sides (8 to 256), reduced to 256 colours (exact when it has no more;
+   median cut otherwise) and stored as an 8-bit texture `TEX_<name>` with its palette
+   `CLT_<name>` and a material `MAT_<name>`. Their pages are taken from the texture area
+   (x 768 on) that the file's own textures and palettes don't use (an error when none are left):
+   a file's textures are uploaded together before it is drawn, so only they must not overlap.
+   Importing again rebuilds them from the image under the same ids. On a skinned model the faces
+   given such a material become a part of their own after the model's parts; a part left with no
+   faces stays in the model JSON (the glTF names parts by their index) and is left out when
+   packing. Rigid meshes already make a part per material. Checked: a checker material on half of
+   Kite's faces draws green and blue in the game (`--mods`, Vulkan), and re-imports keep the same
+   22 parts. Not checked: a new material on a rigid mesh. Alpha is the image's own.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a

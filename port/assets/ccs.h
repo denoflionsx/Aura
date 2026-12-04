@@ -193,6 +193,10 @@ bool png_levels(const std::filesystem::path& path, int* w, int* h, std::vector<u
 // own are loaded. The count of files applied.
 int patch_fonts(const std::filesystem::path& assets_dir);
 
+// A PNG file's bytes as RGBA pixels (top row first; an indexed one through its palette). False, and
+// why in *error, when it isn't a PNG this reads (interlaced ones aren't).
+bool png_rgba(const std::vector<uint8_t>& data, int* w, int* h, std::vector<uint8_t>* rgba, std::string* error);
+
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 
