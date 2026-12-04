@@ -19,6 +19,7 @@
 #include "system/sysview.h"
 #include "pc_vk_render.h"
 #include "math.h"
+#include "string.h"
 
 namespace {
 
@@ -95,6 +96,34 @@ void switches_back(ccAnm* anm, const Switches* sw)
     }
 }
 
+// Where part c stands in the world now, worked out along its parents. Its lwMatrix is only brought
+// up to date when something asks while a parent is marked moved (ccCoord::_SetLWMatrix), so a part
+// no motion names (a body's own extra bones under another body's motion: issue #16) can hold a
+// place from poses ago; read as it is, the top part jumped and the head with it. The same for the
+// root, whose facing the camera follows.
+void world_matrix(ccCoord* c, sceVu0FMATRIX acc)
+{
+    ccCoord* chain[64];
+    int n = 0;
+    for (; c && n < 64; c = c->parent) {
+        chain[n++] = c;
+    }
+    sceVu0CopyMatrix(acc, chain[n - 1]->matrix);
+    for (int k = n - 2; k >= 0; k--) {
+        sceVu0MulMatrix(acc, acc, chain[k]->matrix);
+    }
+}
+
+void world_pos(ccCoord* c, float out[4])
+{
+    sceVu0FMATRIX acc;
+    world_matrix(c, acc);
+    out[0] = acc[3][0];
+    out[1] = acc[3][1];
+    out[2] = acc[3][2];
+    out[3] = 1.0f;
+}
+
 // Character c's head into slot i (frame at x, w wide in the view's frame space); false when it has
 // no model to draw.
 bool draw_head(int i, ccChar* c, float x, float w)
@@ -104,29 +133,57 @@ bool draw_head(int i, ccChar* c, float x, float w)
     if (!anm || !clump || !clump->objTbl || clump->objNum <= 0 || !anm->anmChunk) {
         return false;
     }
-    // The body's height and its top bone (the head), from its bones as they stand now.
+    // The body's height and its top bone (the head), from its bones as they stand now. The top is
+    // looked for among the head bone's own parts (hair, a hat) when the body has one ("OBJ_t0 head":
+    // every body does): another part can rise above the head (one that moves while SP refills),
+    // and the picture jumped to it. Aimed at the head bone across, at that top's height up.
+    int n = clump->objNum;
+    ccCoord* head_bone = 0;
+    for (int k = 0; k < n; k++) {
+        ccCoord* o = clump->objTbl[k];
+        if (o && o->ccstag == 0x100 && ((ccObj*)o)->index && strcmp(((ccObj*)o)->index->name, "OBJ_t0 head") == 0) {
+            head_bone = o;
+            break;
+        }
+    }
     float lo = 1e30f, hi = -1e30f;
+    float head[4] = {};
     int top = -1;
-    for (int k = 0; k < clump->objNum; k++) {
-        if (!clump->objTbl[k]) {
+    for (int k = 0; k < n; k++) {
+        ccCoord* o = clump->objTbl[k];
+        if (!o) {
             continue;
         }
-        float z = clump->objTbl[k]->lwMatrix[3][2];
-        if (z < lo) {
-            lo = z;
+        float p[4];
+        world_pos(o, p);
+        if (p[2] < lo) {
+            lo = p[2];
         }
-        if (z > hi) {
-            hi = z;
+        bool in_head = !head_bone;
+        for (ccCoord* a = o; a && !in_head; a = a->parent) {
+            in_head = a == head_bone;
+        }
+        if (in_head && p[2] > hi) {
+            hi = p[2];
             top = k;
+            memcpy(head, p, sizeof(head));
         }
     }
     float height = hi - lo;
     if (top < 0 || height <= 1.0f) {
         return false;
     }
-    float* head = clump->objTbl[top]->lwMatrix[3];
+    if (head_bone) {
+        float hb[4];
+        world_pos(head_bone, hb);
+        head[0] = hb[0];
+        head[1] = hb[1];
+    }
     // In front of it: the model's -Y in the world, level.
-    float fx = -anm->lwMatrix[1][0], fy = -anm->lwMatrix[1][1];
+    // (worked out as the parts are: the root has no model, so its lwMatrix can lag a turn)
+    sceVu0FMATRIX root;
+    world_matrix(anm, root);
+    float fx = -root[1][0], fy = -root[1][1];
     float fl = sqrtf(fx * fx + fy * fy);
     if (fl < 1e-4f) {
         fx = 0.0f;
