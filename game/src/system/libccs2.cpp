@@ -18,6 +18,7 @@
 #include "system/syspcm.h"
 #include "system/vucode.h"
 #include <iterator>
+#include <vector>
 
 int __model;
 
@@ -53,8 +54,16 @@ namespace {
 
 struct alignas(16) MmatBoneDecodeWork {
     ccBoneData ofs[128];
+#ifdef PC_PORT
+    // Each transfer's offset and vertex counts. The PS2's tables held 2048, which a part of more
+    // than about 33,000 vertices (fewer at four bones each) ran past, overwriting what follows; a
+    // mod's model may be bigger, so these grow (a shared look's parts stay checked under it).
+    std::vector<short> onumTbl;
+    std::vector<short> vnumTbl;
+#else
     short onumTbl[2048];
     short vnumTbl[2048];
+#endif
     sceVu0FVECTOR v0;
     sceVu0IVECTOR vi0;
     unsigned int* data;
@@ -707,8 +716,13 @@ void ccStream::Decode_Mmat02(ccModelChunk* model, ccMmatChunk* mmat, unsigned sh
                 ofsNum = 0;
             }
 
+#ifdef PC_PORT
+            s->vnumTbl.push_back(static_cast<short>(s->tvnum));
+            s->onumTbl.push_back(static_cast<short>(s->tonum));
+#else
             s->vnumTbl[k] = s->tvnum;
             s->onumTbl[k] = s->tonum;
+#endif
 
             d32 = vd32;
             vd32 += s->tvnum + 13 + (s->tonum + 1 + ((s->tonum * 3 + 1) / 2 + 6 + s->tonum * 3));

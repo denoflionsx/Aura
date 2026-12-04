@@ -753,6 +753,21 @@ before going on with the whole conversion.
    swapped entries 8-15 and 16-23: wrong colours in images of more than 8). Checked: Kite's
    painted face split into an eye part and a mouth part (four cells each: open, half, closed;
    closed and three open mouths), blinking and talking in a model portrait on Vulkan.
+   *Body memory budgets:* the disc's bodies are 400-500 KB, and the question was whether the
+   game's PS2-sized memory caps a mod's. Main memory doesn't: a file is read whole onto the game
+   heap and decoded there, and the heap fills the port's EE RAM (`IMOQ_EE_RAM_MB`, 128 MB by
+   default, against the PS2's 32). What did cap a body was a table in the decoder: a skinned part
+   (all of a material's faces; the importer makes one part per material) is cut into vector-unit
+   transfers of at most 82 vertices and bone rows, and `Decode_Mmat02` counted them in two tables
+   of 2048, so a part of more than about 33,000 vertices at four bones each (84,000 at one) wrote
+   past them and crashed while loading. They grow now. Measured with Kite's mesh repeated: 4x
+   (0.6 MB), 16x (1.1 MB, 36,000 bone rows in one part), 64x (3.4 MB, 143,000; crashed before)
+   and 256x (12 MB, about 460,000 vertices) all load and draw; the cost is frame time, as the
+   skinning runs on the CPU (headless on the test machine: 18 frames a second at 4x, 13 at 64x,
+   6.5 at 256x). The limits left: a body's textures share 512 KB of GS memory (*Bigger and 32-bit
+   textures* above), 64 bones (*New bones*), and a shared look's checks (`looks.cpp`: 2 MB
+   compressed, 64 parts, 16,384 vertices a skinned part, the game's decoder trusting what it
+   reads), so a bigger body works locally but isn't shared.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a
