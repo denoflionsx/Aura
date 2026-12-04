@@ -4059,6 +4059,10 @@ static void PC_HitNote(ccBbox* bbox, ccDrawModelParam* param)
 }
 #endif
 
+#ifdef PC_PORT
+void PC_FaceUV(ccModel* m); // port/game/face.cpp: a mod's face materials (blinking, talking)
+#endif
+
 void ccModel::Draw(ccDrawModelParam* param)
 {
     int bf;
@@ -4074,6 +4078,9 @@ void ccModel::Draw(ccDrawModelParam* param)
 
     if (mmatNum) {
         if (!(param->transparency < 0.0078125f)) {
+#ifdef PC_PORT
+            PC_FaceUV(this);
+#endif
             param->vertexScale = vertexScale;
             param->type = type;
             param->flag = flag;

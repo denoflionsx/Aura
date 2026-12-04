@@ -4107,18 +4107,13 @@ std::string chunk_label(const std::string& name)
     return out.empty() ? "new" : out;
 }
 
-// CSM1 palettes: entries 8-15 and 16-23 of each 32 trade places in memory.
-int clut_swizzle(int i)
-{
-    return (i & ~0x18) | ((i & 0x08) << 1) | ((i & 0x10) >> 1);
-}
 
-// The GS pages (8 KB) a texture or palette at x, y of this many bytes takes (sysframe.cpp:
-// ccGetBuffAdrs: 32 pages a column of 64 pixels).
-std::pair<int, int> pages_of(long long x, long long y, long long bytes)
+// The GS pages (8 KB) a texture or palette at x, y of `count` pages takes (sysframe.cpp:
+// ccGetBuffAdrs: 32 pages a column of 64 pixels; gs_texture_pages for a texture's count).
+std::pair<int, int> pages_of(long long x, long long y, int count)
 {
     int first = static_cast<int>(y / 32 + x / 64 * 32);
-    return { first, first + static_cast<int>((bytes + 8191) / 8192) };
+    return { first, first + count };
 }
 
 void write_if_changed(const fs::path& path, const std::string& text)
@@ -4209,19 +4204,16 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 if ((type == "Texture" && c.at("texture").as_int() == tex_id) || (type == "Clut" && c.at("clut").as_int() == clut_id) || !c.has("x")) {
                     continue;
                 }
-                long long bytes = 1024;
+                int count = 1; // (a palette: 256 colours at most, 1 KB)
                 if (type == "Texture" && c.has("images")) {
                     int iw = 0, ih = 0;
                     std::vector<uint8_t> ignored;
                     std::string data = read_text(directory / safe_relative(c.at("images")[0].at("image").str()));
                     if (png_rgba(Bytes(data.begin(), data.end()), &iw, &ih, &ignored, nullptr)) {
-                        bytes = static_cast<long long>(iw) * ih * (c.at("psm").as_int() == 0x13 ? 1 : c.at("psm").as_int() == 0x14 ? 1 : 4);
-                        if (c.at("psm").as_int() == 0x14) {
-                            bytes /= 2;
-                        }
+                        count = gs_texture_pages(static_cast<int>(c.at("psm").as_int()), iw, ih);
                     }
                 }
-                auto [a, b] = pages_of(c.at("x").as_int(), c.at("y").as_int(), bytes);
+                auto [a, b] = pages_of(c.at("x").as_int(), c.at("y").as_int(), count);
                 for (int p = a; p < b; p++) {
                     used.insert(p);
                 }
@@ -4267,12 +4259,11 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                     used = saved;
                     return ok;
                 };
-                int pixels_n = tw * th;
-                if (distinct.size() > 256 && fits({ (pixels_n * 4 + 8191) / 8192 })) {
+                if (distinct.size() > 256 && fits({ gs_texture_pages(0x00, tw, th) })) {
                     direct = true;
                     break;
                 }
-                if (fits({ (pixels_n + 8191) / 8192, 1 })) {
+                if (fits({ gs_texture_pages(0x13, tw, th), 1 })) {
                     break;
                 }
                 if (tw == 8 && th == 8) {
@@ -4287,19 +4278,17 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             }
             size_t colours = 0;
             IndexedImage img;
-            std::vector<std::array<uint8_t, 4>> stored(256); // (the order the GS reads them in: CSM1)
+            // The palette in index order, as the disc's are kept: entry i draws index i in the
+            // game, as the unpacker shows them (no CSM1 reordering here).
             if (!direct) {
                 img = quantize(pixels, tw, th);
                 colours = img.palette.size();
                 img.palette.resize(256, { 0, 0, 0, 0 });
-                for (int j = 0; j < 256; j++) {
-                    stored[static_cast<size_t>(j)] = img.palette[static_cast<size_t>(clut_swizzle(j))];
-                }
             }
             if (!direct && clut_id < 0) {
                 clut_id = add("CLT_" + label);
             }
-            auto [tx, ty] = place(((direct ? tw * th * 4 : tw * th) + 8191) / 8192);
+            auto [tx, ty] = place(gs_texture_pages(direct ? 0x00 : 0x13, tw, th));
             long long cx = 0, cy = 0;
             if (!direct) {
                 std::tie(cx, cy) = place(1);
@@ -4311,7 +4300,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 write_png_rgba(tmp, tw, th, pixels);
             }
             else {
-                write_png_indexed(tmp, tw, th, img.indices, stored);
+                write_png_indexed(tmp, tw, th, img.indices, img.palette);
             }
             {
                 std::string fresh = read_text(tmp);

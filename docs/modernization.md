@@ -730,6 +730,29 @@ before going on with the whole conversion.
    and motions differ from the receiver's). Checked: Kite's head skinned to a new bone under the
    head, swung only in its idle motion, swings standing and is still walking and running, on
    both renderers.
+   *Faces that change:* the game's own faces change only in the streamed cutscenes: Kite's
+   cutscene eyes are materials of their own (`MAT_kit_r_eye`, `MAT_kit_l_eye`) whose `F_Material`
+   tracks shift the texture coordinates each frame to one cell of an eye sheet (`TEX_ckiteye1`:
+   open, half, closed, looking aside), and his cutscene head morphs between mouth shapes
+   (`F_Morpher` on `MPH_ckithedn0`). The field bodies have neither: their faces are painted on.
+   A mod's body can have faces that change the first way (`port/game/face.cpp`): a Blender
+   material named `FACE_EYES_<n>` draws one cell of an image of n cells side by side (2-16), the
+   faces using it mapped to the first; `FACE_MOUTH_<n>` likewise. Before a model is drawn
+   (`ccModel::Draw`, `PC_FaceUV`) each such material's horizontal offset (its `ccMaterial` u, what
+   the game's material tracks set, so both renderers draw it) moves to a cell: the eyes open
+   (cell 0) and every few seconds, each character on its own rhythm, blink for about 160 ms
+   through the middle cells to the last (closed); the mouth closed (cell 0) except while its
+   character says something (a chat bubble over them: `PC_ChatOpened` calls `PC_FaceSay`, about
+   70 ms a character, 0.6-4 s), when it changes cell about every 90 ms. Powers of two for n place
+   the cells exactly (the builtin renderer keeps the offset in 1/256 steps).
+   `IMOQ_TEST_FACE_TALK=1` keeps every such mouth moving. Found on the way, in the importer's
+   new materials (item 1): a texture's GS pages are counted by its format's page shape, not its
+   bytes (a 256 x 32 8-bit texture is 8 KB but lies across two 128 x 64 pages, and its palette
+   had been given the second: the mouth vanished), the look checker counting the same way; and
+   a new palette is stored in index order as the disc's are (it was put in CSM1 order, which
+   swapped entries 8-15 and 16-23: wrong colours in images of more than 8). Checked: Kite's
+   painted face split into an eye part and a mouth part (four cells each: open, half, closed;
+   closed and three open mouths), blinking and talking in a model portrait on Vulkan.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a

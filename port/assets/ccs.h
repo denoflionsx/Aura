@@ -223,4 +223,14 @@ std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data);
 // An RGBA PNG, top row first (a 32-bit texture's image).
 void write_png_rgba(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& rgba);
 
+// The GS pages (8 KB) a texture of this format and size takes: whole pages of its format's
+// shape (32-bit 64x32, 8-bit 128x64, 4-bit 128x128), not its bytes: a 256x32 8-bit texture
+// holds 8 KB but lies across two pages, its rows reaching into the second's top half.
+inline int gs_texture_pages(int psm, long long w, long long h)
+{
+    long long pw = psm == 0x13 || psm == 0x14 ? 128 : 64;
+    long long ph = psm == 0x13 ? 64 : psm == 0x14 ? 128 : 32;
+    return static_cast<int>(((w + pw - 1) / pw) * ((h + ph - 1) / ph));
+}
+
 } // namespace assets

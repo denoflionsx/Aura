@@ -1050,9 +1050,16 @@ void ccChatMsg::CheckScope()
     }
 }
 
+#ifdef PC_PORT
+void PC_FaceSay(ccChar* c, const char* m); // port/game/face.cpp: its mouth moves while it talks
+#endif
 int ccChatMsg::OpenChat(ccChar* c, const char* m)
 {
     int ret;
+
+#ifdef PC_PORT
+    PC_FaceSay(c, m);
+#endif
     ret = -1;
     {
         int i;
