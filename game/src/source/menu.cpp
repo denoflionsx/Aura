@@ -2242,7 +2242,8 @@ void ccMenuCtrl::Disp()
         subTarget.clear();
 
 #ifdef PC_PORT
-        if (targetAlpha && !imoq_hud_hidden(PC_HUD_TARGET)) { // (a UI mod's target panel instead: docs/ui-mods.md)
+        // (a UI mod's target panel instead: docs/ui-mods.md; a person's name plate, npc_names: request 56)
+        if (targetAlpha && !imoq_hud_hidden(PC_HUD_TARGET) && !(imoq_hud_hidden(PC_HUD_NPC_NAMES) && (cmndt->base->type & 0xC001F18) && !(cmndt->base->type & 0xE7))) {
 #else
         if (targetAlpha) {
 #endif
@@ -15925,6 +15926,11 @@ void ccMenuCtrl::Disp()
             int elv;
             const char* strN;
             char str[32];
+#ifdef PC_PORT
+            if (imoq_hud_hidden(PC_HUD_NPC_NAMES)) { // (Monsieur's name plate: a UI mod draws its own, request 56)
+                return;
+            }
+#endif
             elv = game->server;
             if (worldman->wordparam->areaLevel > 3) {
                 elv += 5;

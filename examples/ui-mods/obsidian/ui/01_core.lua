@@ -15,8 +15,8 @@ settings.default{
   player = true, target = true, party = true, enemies = true,
   minimap = true, hotbar = true, databar = true, combat_text = true, nameplates = true,
   meter = true, toasts = true, zone_text = true, chat = true,
-  replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, model_portraits = true, status_effects = false, merchant = true, gate = true,
-  dialog = true, dialog_scenes = true, storage = true, save_window = true, box_window = true, bubbles = true, trade_window = true, orders = true, tutorial = true, grunty = true, register = true,
+  replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, model_portraits = true, status_effects = false, hidden_effects = "", merchant = true, gate = true,
+  dialog = true, dialog_scenes = true, storage = true, save_window = true, box_window = true, bubbles = true, trade_window = true, orders = true, tutorial = true, grunty = true, spring = true, status_glow = true, register = true,
   -- parts' own options
   map_zoom = 1.6, map_size = 200, map_square = true,
   text_size = 18, text_crits = 1.6,

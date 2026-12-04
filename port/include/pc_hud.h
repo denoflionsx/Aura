@@ -23,9 +23,19 @@ enum {
     PC_HUD_CONDITION_EFFECTS = 15, // the effects drawn on characters while a condition or a stat change lasts
                                    // (common.cpp, ccChar::DispConditionEffect: Ap Vorma's shields ...); still on
     PC_HUD_PARTY_CONDITION_EFFECTS = 16, // the same, on the party only
-    PC_HUD_PARTS = 17
+    PC_HUD_NPC_NAMES = 17, // the name plate of a person Kite targets (the target panel, for the people game.npcs
+                           // lists) and the Springs of Myst's Monsieur's (menu.cpp FountainMenuDisp3)
+    PC_HUD_CONDITION_GLOW = 18, // the tint a condition gives a character (poison's purple, paralysis' ...: ccChar::Draw,
+                                // ccBoss::Draw by conditionNum); the conditions and their effects stay
+    PC_HUD_PARTS = 19
 };
 
 extern "C" int imoq_hud_hidden(int part);
+
+// One kind of those effects hidden (hud.hide_effect, request 55): the kind is the game's own number
+// for it (ccChar::conditionNum, 0-35: 0 poison ... 22 haste, 23-34 raises; names in
+// port/host/ui_mods.cpp kEffectKinds); party: asked for a party member (the "party only" hides
+// count too).
+extern "C" int imoq_effect_hidden(int kind, int party);
 
 #endif

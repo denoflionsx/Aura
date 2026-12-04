@@ -149,6 +149,22 @@ local function draw_nameplates()
       end
     end
   end
+  -- The people near (game.npcs: x, y over their heads), their names; the targeted one brighter, a
+  -- merchant's or a keeper's kind under it.
+  local KINDS = { merchant = "Merchant", elf_shop = "Elf shop", save_keeper = "Save", breeder = "Grunty breeder", spring = "Springs of Myst" }
+  for _, n in ipairs(game.npcs) do
+    if n.on_screen and n.distance < 2500 then
+      local tw = ui.text_size(n.name)
+      local y = n.y - 16 * k
+      dl:text(n.x - tw / 2 + 1, y + 1, 0xc0000000, n.name)
+      dl:text(n.x - tw / 2, y, n.targeted and 0xffffffff or O.alpha(settings.accent, 0.9), n.name)
+      local sub = KINDS[n.kind]
+      if sub and n.targeted then
+        local sw = ui.text_size(sub)
+        dl:text(n.x - sw / 2, y + 13 * k, 0xffb0a090, sub)
+      end
+    end
+  end
   ui.pop_font()
 end
 

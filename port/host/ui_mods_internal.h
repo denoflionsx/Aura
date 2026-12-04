@@ -72,6 +72,8 @@ struct Mod {
     std::map<std::string, Image> game_images;           // by "file|texture" (ui.game_image)
     std::map<std::string, ModFont> fonts;               // by path below ui/ ("fonts/x.ttf")
     unsigned hud_hidden = 0;                            // the game's HUD parts it hides (pc_hud.h bits)
+    unsigned long long effects_hidden = 0;              // kinds of effects on characters it hides, on everyone (a bit per kind)
+    unsigned long long effects_hidden_party = 0;        // the same, on the party only
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
     std::string savedata_pushed;                        // its savedata as last handed to the save (ps2/savedata.h)

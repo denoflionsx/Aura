@@ -41,6 +41,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <sstream>
 
@@ -361,6 +362,10 @@ int l_hud_hide(lua_State* L); // (the HUD parts, below)
 int l_hud_show(lua_State* L);
 int l_hud_hidden(lua_State* L);
 int l_hud_parts(lua_State* L);
+int l_hud_hide_effect(lua_State* L);
+int l_hud_show_effect(lua_State* L);
+int l_hud_effect_hidden(lua_State* L);
+int l_hud_effect_kinds(lua_State* L);
 
 void open_api(lua_State* L)
 {
@@ -391,7 +396,8 @@ void open_api(lua_State* L)
     open_hotkeys(L);
     open_menu(L);
     open_chat(L);
-    static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts }, { nullptr, nullptr } };
+    static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts },
+        { "hide_effect", l_hud_hide_effect }, { "show_effect", l_hud_show_effect }, { "effect_hidden", l_hud_effect_hidden }, { "effect_kinds", l_hud_effect_kinds }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
     lua_setglobal(L, "hud");
 }
@@ -401,7 +407,7 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects" };
+    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -442,6 +448,84 @@ int l_hud_parts(lua_State* L)
     for (int k = 0; k < PC_HUD_PARTS; k++) {
         lua_pushstring(L, kHudParts[k]);
         lua_rawseti(L, -2, k + 1);
+    }
+    return 1;
+}
+
+// The kinds of effects the game draws on characters (ccChar::conditionNum: common.cpp,
+// DispConditionEffect, chooses the first on in its order and draws only that), named as `conditions`
+// and `stat_changes` name them (request 55). 19 isn't a kind.
+const char* const kEffectKinds[35] = { "poison", "paralysis", "slow", "charm", "confusion", "sleep", "curse",
+    "Physical attack down", "Physical defense down", "Physical accuracy down", "Magical attack down", "Magical defense down", "Magical accuracy down",
+    "Earth down", "Water down", "Fire down", "Wood down", "Thunder down", "Darkness down", nullptr,
+    "regen_hp", "regen_sp", "haste",
+    "Physical attack up", "Physical defense up", "Physical accuracy up", "Magical attack up", "Magical defense up", "Magical accuracy up",
+    "Earth up", "Water up", "Fire up", "Wood up", "Thunder up", "Darkness up" };
+
+// A kind's bits: one name, a stat's name alone (its raise and its lowering), or "speed" (slow and haste).
+unsigned long long effect_bits(lua_State* L, int i)
+{
+    const char* name = luaL_checkstring(L, i);
+    unsigned long long bits = 0;
+    for (int k = 0; k < 35; k++) {
+        const char* n = kEffectKinds[k];
+        if (!n) {
+            continue;
+        }
+        size_t len = std::strlen(name);
+        if (std::strcmp(n, name) == 0 || (std::strncmp(n, name, len) == 0 && (std::strcmp(n + len, " up") == 0 || std::strcmp(n + len, " down") == 0))) {
+            bits |= 1ull << k;
+        }
+    }
+    if (std::strcmp(name, "speed") == 0) {
+        bits = 1ull << 2 | 1ull << 22;
+    }
+    if (!bits) {
+        luaL_error(L, "no effect kind \"%s\" (hud.effect_kinds() lists them: poison, sleep, haste, Physical defense up, ...)", name);
+    }
+    return bits;
+}
+
+// hud.hide_effect(kind [, party_only]), hud.show_effect(kind [, party_only]): that kind of effect not
+// drawn on characters (on the party only, with party_only) while this mod draws; the next kind on
+// is drawn in its place, as the game draws one at a time. The conditions themselves stay.
+int l_hud_hide_effect(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    (lua_toboolean(L, 2) ? m.effects_hidden_party : m.effects_hidden) |= effect_bits(L, 1);
+    return 0;
+}
+
+int l_hud_show_effect(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    (lua_toboolean(L, 2) ? m.effects_hidden_party : m.effects_hidden) &= ~effect_bits(L, 1);
+    return 0;
+}
+
+// hud.effect_hidden(kind [, party]): whether any drawing mod hides it (on a party member, with party).
+int l_hud_effect_hidden(lua_State* L)
+{
+    unsigned long long bits = effect_bits(L, 1);
+    bool hidden = true;
+    for (int k = 0; k < 35; k++) {
+        if (bits >> k & 1ull) {
+            hidden = hidden && imoq_effect_hidden(k, lua_toboolean(L, 2)) != 0;
+        }
+    }
+    lua_pushboolean(L, hidden);
+    return 1;
+}
+
+// hud.effect_kinds(): the kinds' names, in the game's order (the first on is the one drawn).
+int l_hud_effect_kinds(lua_State* L)
+{
+    static const int kOrder[] = { 1, 5, 4, 3, 22, 2, 23, 7, 24, 8, 25, 9, 26, 10, 27, 11, 28, 12, 29, 13, 30, 14, 31, 15, 32, 16, 33, 17, 34, 18, 20, 21, 0, 6 };
+    lua_createtable(L, std::size(kOrder), 0);
+    int n = 0;
+    for (int k : kOrder) {
+        lua_pushstring(L, kEffectKinds[k]);
+        lua_rawseti(L, -2, ++n);
     }
     return 1;
 }
@@ -489,12 +573,16 @@ void publish_menu()
 void publish_hud()
 {
     unsigned mask = 0;
+    unsigned long long effects = 0, effects_party = 0;
     for (const auto& m : g_mods) {
         if (draws(*m)) {
             mask |= m->hud_hidden;
+            effects |= m->effects_hidden;
+            effects_party |= m->effects_hidden_party;
         }
     }
     ps2::hud_set_hidden(mask);
+    ps2::effects_set_hidden(effects, effects_party);
 }
 
 std::string hides_text(unsigned mask)
@@ -937,6 +1025,7 @@ bool active()
         }
     }
     ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own, and its menus)
+    ps2::effects_set_hidden(0, 0);
     if (g_menu_taken) {
         g_menu_taken = false;
         ps2::menu_set_hidden(false);
@@ -1689,15 +1778,22 @@ end)
         Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
         Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
         Source badpart { "badpart", { { "ui/b.lua", "hud.hide('everything')\n" } } };
-        sources = { hider, shower, quitter, nodraw, badpart };
+        Source fx { "fx", { { "ui/f.lua", "hud.hide_effect('Physical defense') hud.show_effect('Physical defense down') hud.hide_effect('poison', true)\n"
+                                          "log(#hud.effect_kinds(), hud.effect_kinds()[1])\non('frame', function() end)\n" } } };
+        Source badfx { "badfx", { { "ui/g.lua", "hud.hide_effect('glow')\n" } } };
+        sources = { hider, shower, quitter, nodraw, badpart, fx, badfx };
         log.clear();
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 17\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 19\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
+        check(imoq_effect_hidden(24, 0) && !imoq_effect_hidden(8, 0), "hud.hide_effect: a stat's name hides its raise and its lowering, show_effect gives one back");
+        check(!imoq_effect_hidden(0, 0) && imoq_effect_hidden(0, 1), "hud.hide_effect(kind, true): on the party only");
+        check(logged("fx: 34\tparalysis"), "hud.effect_kinds lists the kinds in the game's order");
+        check(logged("no effect kind \"glow\""), "an unknown effect kind is an error");
         run_frames(2);
         check(!imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_MINIMAP), "a mod stopped by an error gives its parts back, the others' stay");
         std::vector<Status> st = status();
@@ -2010,7 +2106,8 @@ end)
                                              " log('status', st.rows[1].label, st.rows[1].ranks[1], st.rows[1].ranks[2], st.rows[1].ranks[3], st.rows[6].ranks[3], #st.rows, st.rows[1].gems[2], st.rows[1].gems[1], st.pending) end\n"
                                              "      if clicks == 11 then local g2 = game.gate_status('Hidden', 'Forbidden', 'Holy Ground') log('area', g2.battle_level, g2.element, g2.protected, g2.pending) end\n"
                                              "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
-                                             " menu.choose(2)) log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
+                                             " menu.choose(2)) log('rows', o.items[1].category, o.items[3].category, o.items[3].id, o.items[3].count, #game.npcs, game.npcs[1].name, game.npcs[1].kind, game.npcs[1].pos.z)"
+                                             " log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
                                              "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
                                              "      if clicks == 13 then log('back', menu.back()) end\n"
                                              "      if clicks == 14 then local d = game.dialog log('dialog', d.text[1], d.full[1], d.speaker, d.speaker_key, d.waiting, #d.choices,"
@@ -2113,12 +2210,17 @@ end)
         }
         // menu.options, menu.choose, menu.back, menu.can; game.mode, game.cutscene, game.dialog.
         ast.opt_count = 3;
+        std::memset(ast.opt_item, -1, sizeof ast.opt_item);
         ast.opt_selected = 0;
         ast.opt_disabled = 2;
         std::snprintf(ast.opt_title, sizeof ast.opt_title, "PARTY");
         std::snprintf(ast.opt_label[0], sizeof ast.opt_label[0], "Add");
         std::snprintf(ast.opt_label[1], sizeof ast.opt_label[1], "Remove");
         std::snprintf(ast.opt_label[2], sizeof ast.opt_label[2], "Disband");
+        ast.opt_item[2] = (3 << 16) | 7, ast.opt_item_count[2] = 4; // (an item row, as the Springs of Myst's list has: request 56)
+        ast.npc_count = 1; // (game.npcs)
+        std::snprintf(ast.npcs[0].name, sizeof ast.npcs[0].name, "Monsieur");
+        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99;
         ast.status = 5;
         ast.cutscene = 1;
         ast.dialog_kind = 3;
@@ -2126,6 +2228,7 @@ end)
         click();
         check(logged("acts: options\tPARTY\t3\tAdd\tfalse\t1\tfalse\tcan't choose that") && queued.size() == 5,
             "menu.options: the open list's choices; menu.choose refuses a greyed one");
+        check(logged("acts: rows\tnil\t3\t7\t4\t1\tMonsieur\tspring\t12.5"), "menu.options: an item list's rows (category, id, count); game.npcs");
         check(logged("acts: area\t17\tWater\tfalse\tnil"), "game.gate_status: the area's Battle Level, Element, protection, once the game answers");
         check(logged("acts: can\tfalse\tmenu not open") && logged("acts: can gate\ttrue"), "menu.can: menu.act's checks without acting; an action alone");
         check(logged("acts: mode\tworld\ttrue\tchoice\ttrue"), "game.mode, game.cutscene, game.dialog");

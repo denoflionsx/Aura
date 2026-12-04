@@ -9,6 +9,9 @@
 #include "source/calc.h"
 #include "source/camera.h"
 #include "source/common.h"
+#ifdef PC_PORT
+#include "pc_hud.h"
+#endif
 #include "source/event.h"
 #include "source/filelib.h"
 #include "source/gamectrl.h"
@@ -919,7 +922,11 @@ void ccBoss::Draw()
     else {
         conditionColor = 0;
 
+#ifdef PC_PORT
+        if (conditionNum != -1 && !eventMng->status && !imoq_hud_hidden(PC_HUD_CONDITION_GLOW)) { // (hud.hide("condition_glow"): common.cpp)
+#else
         if (conditionNum != -1 && !eventMng->status) {
+#endif
             switch (conditionNum) {
             case 0:
 

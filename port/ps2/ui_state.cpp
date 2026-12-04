@@ -56,6 +56,7 @@ void ui_state_poll()
 
 namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
+std::atomic<unsigned long long> g_fx_hidden { 0 }, g_fx_hidden_party { 0 };
 std::atomic<int> g_dialog_req { 0 };
 std::deque<imoq_autosave> g_autosave; // (g_mutex)
 int g_name_kind = 0; // (g_mutex) the registration screen's asked-for action
@@ -130,6 +131,12 @@ void hud_set_hidden(unsigned mask)
     g_hud_hidden.store(mask, std::memory_order_relaxed);
 }
 
+void effects_set_hidden(unsigned long long everyone, unsigned long long party)
+{
+    g_fx_hidden.store(everyone, std::memory_order_relaxed);
+    g_fx_hidden_party.store(party, std::memory_order_relaxed);
+}
+
 bool ui_state_get(imoq_ui_state* out)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -145,6 +152,15 @@ bool ui_state_get(imoq_ui_state* out)
 extern "C" int imoq_hud_hidden(int part)
 {
     return part >= 0 && part < 32 && (ps2::g_hud_hidden.load(std::memory_order_relaxed) >> part & 1u) ? 1 : 0;
+}
+
+extern "C" int imoq_effect_hidden(int kind, int party)
+{
+    if (kind < 0 || kind >= 64) {
+        return 0;
+    }
+    unsigned long long bit = 1ull << kind;
+    return (ps2::g_fx_hidden.load(std::memory_order_relaxed) & bit) || (party && (ps2::g_fx_hidden_party.load(std::memory_order_relaxed) & bit)) ? 1 : 0;
 }
 
 extern "C" int imoq_ui_name_take(char* text, int size)

@@ -262,7 +262,12 @@ int ccChar::Draw()
     }
     else {
         conditionColor = 0;
+#ifdef PC_PORT
+        // (the tint a UI mod hides: hud.hide("condition_glow"), request 55)
+        if (conditionNum != -1 && ccSpcConditionEffectSW() && !imoq_hud_hidden(PC_HUD_CONDITION_GLOW)) {
+#else
         if (conditionNum != -1 && ccSpcConditionEffectSW()) {
+#endif
             switch (conditionNum) {
             case 0:
                 conditionColor = 0x7000E0;
@@ -2076,6 +2081,15 @@ void ccChar::DispConditionEffect()
     ccCharParamElement* temp = nullptr;
     ccCharParamElement* time = nullptr;
     selectEffect = -1;
+#ifdef PC_PORT
+    // A kind a UI mod hides (hud.hide_effect, request 55) isn't chosen: the next kind on, in the
+    // game's order, is drawn instead (one effect at a time), and the tint follows it (Draw tints by
+    // conditionNum).
+    const int pcParty = (base->type & 7) != 0;
+#define PC_FX(k) (!imoq_effect_hidden((k), pcParty))
+#else
+#define PC_FX(k) 1
+#endif
 
     cep = (ccConditionEffect*)conditionEffect;
 
@@ -2118,54 +2132,54 @@ void ccChar::DispConditionEffect()
     }
 
     if (condition.paralysis) {
-        if (conditionNum == 1) {
+        if (conditionNum == 1 && PC_FX(1)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(1)) {
             selectEffect = 1;
         }
     }
     if (condition.sleep) {
-        if (conditionNum == 5) {
+        if (conditionNum == 5 && PC_FX(5)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(5)) {
             selectEffect = 5;
         }
     }
 
     if (condition.confusion) {
-        if (conditionNum == 4) {
+        if (conditionNum == 4 && PC_FX(4)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(4)) {
             selectEffect = 4;
         }
     }
 
     if (condition.charm) {
-        if (conditionNum == 3) {
+        if (conditionNum == 3 && PC_FX(3)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(3)) {
             selectEffect = 3;
         }
     }
 
     if (condition.speed) {
         if (!(condition.speedValue <= 1.0f)) {
-            if (conditionNum == 22) {
+            if (conditionNum == 22 && PC_FX(22)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(22)) {
                 selectEffect = 22;
             }
         }
         if (condition.speedValue < 1.0f) {
-            if (conditionNum == 2) {
+            if (conditionNum == 2 && PC_FX(2)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(2)) {
                 selectEffect = 2;
             }
         }
@@ -2192,18 +2206,18 @@ void ccChar::DispConditionEffect()
 
     if (time->battleAbility.pAtk) {
         if (temp->battleAbility.pAtk > 0) {
-            if (conditionNum == 23) {
+            if (conditionNum == 23 && PC_FX(23)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(23)) {
                 selectEffect = 23;
             }
         }
         if (temp->battleAbility.pAtk < 0) {
-            if (conditionNum == 7) {
+            if (conditionNum == 7 && PC_FX(7)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(7)) {
                 selectEffect = 7;
             }
         }
@@ -2211,18 +2225,18 @@ void ccChar::DispConditionEffect()
 
     if (time->battleAbility.pDef) {
         if (temp->battleAbility.pDef > 0) {
-            if (conditionNum == 24) {
+            if (conditionNum == 24 && PC_FX(24)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(24)) {
                 selectEffect = 24;
             }
         }
         if (temp->battleAbility.pDef < 0) {
-            if (conditionNum == 8) {
+            if (conditionNum == 8 && PC_FX(8)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(8)) {
                 selectEffect = 8;
             }
         }
@@ -2230,18 +2244,18 @@ void ccChar::DispConditionEffect()
 
     if (time->battleAbility.pHit) {
         if (temp->battleAbility.pHit > 0) {
-            if (conditionNum == 25) {
+            if (conditionNum == 25 && PC_FX(25)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(25)) {
                 selectEffect = 25;
             }
         }
         if (temp->battleAbility.pHit < 0) {
-            if (conditionNum == 9) {
+            if (conditionNum == 9 && PC_FX(9)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(9)) {
                 selectEffect = 9;
             }
         }
@@ -2249,18 +2263,18 @@ void ccChar::DispConditionEffect()
 
     if (time->battleAbility.mAtk) {
         if (temp->battleAbility.mAtk > 0) {
-            if (conditionNum == 26) {
+            if (conditionNum == 26 && PC_FX(26)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(26)) {
                 selectEffect = 26;
             }
         }
         if (temp->battleAbility.mAtk < 0) {
-            if (conditionNum == 10) {
+            if (conditionNum == 10 && PC_FX(10)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(10)) {
                 selectEffect = 10;
             }
         }
@@ -2268,18 +2282,18 @@ void ccChar::DispConditionEffect()
 
     if (time->battleAbility.mDef) {
         if (temp->battleAbility.mDef > 0) {
-            if (conditionNum == 27) {
+            if (conditionNum == 27 && PC_FX(27)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(27)) {
                 selectEffect = 27;
             }
         }
         if (temp->battleAbility.mDef < 0) {
-            if (conditionNum == 11) {
+            if (conditionNum == 11 && PC_FX(11)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(11)) {
                 selectEffect = 11;
             }
         }
@@ -2287,18 +2301,18 @@ void ccChar::DispConditionEffect()
 
     if (time->battleAbility.mHit) {
         if (temp->battleAbility.mHit > 0) {
-            if (conditionNum == 28) {
+            if (conditionNum == 28 && PC_FX(28)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(28)) {
                 selectEffect = 28;
             }
         }
         if (temp->battleAbility.mHit < 0) {
-            if (conditionNum == 12) {
+            if (conditionNum == 12 && PC_FX(12)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(12)) {
                 selectEffect = 12;
             }
         }
@@ -2306,18 +2320,18 @@ void ccChar::DispConditionEffect()
 
     if (time->attribute.soil) {
         if (temp->attribute.soil > 0) {
-            if (conditionNum == 29) {
+            if (conditionNum == 29 && PC_FX(29)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(29)) {
                 selectEffect = 29;
             }
         }
         if (temp->attribute.soil < 0) {
-            if (conditionNum == 13) {
+            if (conditionNum == 13 && PC_FX(13)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(13)) {
                 selectEffect = 13;
             }
         }
@@ -2325,18 +2339,18 @@ void ccChar::DispConditionEffect()
 
     if (time->attribute.water) {
         if (temp->attribute.water > 0) {
-            if (conditionNum == 30) {
+            if (conditionNum == 30 && PC_FX(30)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(30)) {
                 selectEffect = 30;
             }
         }
         if (temp->attribute.water < 0) {
-            if (conditionNum == 14) {
+            if (conditionNum == 14 && PC_FX(14)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(14)) {
                 selectEffect = 14;
             }
         }
@@ -2344,18 +2358,18 @@ void ccChar::DispConditionEffect()
 
     if (time->attribute.fire) {
         if (temp->attribute.fire > 0) {
-            if (conditionNum == 31) {
+            if (conditionNum == 31 && PC_FX(31)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(31)) {
                 selectEffect = 31;
             }
         }
         if (temp->attribute.fire < 0) {
-            if (conditionNum == 15) {
+            if (conditionNum == 15 && PC_FX(15)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(15)) {
                 selectEffect = 15;
             }
         }
@@ -2363,18 +2377,18 @@ void ccChar::DispConditionEffect()
 
     if (time->attribute.wind) {
         if (temp->attribute.wind > 0) {
-            if (conditionNum == 32) {
+            if (conditionNum == 32 && PC_FX(32)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(32)) {
                 selectEffect = 32;
             }
         }
         if (temp->attribute.wind < 0) {
-            if (conditionNum == 16) {
+            if (conditionNum == 16 && PC_FX(16)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(16)) {
                 selectEffect = 16;
             }
         }
@@ -2382,18 +2396,18 @@ void ccChar::DispConditionEffect()
 
     if (time->attribute.thunder) {
         if (temp->attribute.thunder > 0) {
-            if (conditionNum == 33) {
+            if (conditionNum == 33 && PC_FX(33)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(33)) {
                 selectEffect = 33;
             }
         }
         if (temp->attribute.thunder < 0) {
-            if (conditionNum == 17) {
+            if (conditionNum == 17 && PC_FX(17)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(17)) {
                 selectEffect = 17;
             }
         }
@@ -2401,55 +2415,55 @@ void ccChar::DispConditionEffect()
 
     if (time->attribute.dark) {
         if (temp->attribute.dark > 0) {
-            if (conditionNum == 34) {
+            if (conditionNum == 34 && PC_FX(34)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(34)) {
                 selectEffect = 34;
             }
         }
         if (temp->attribute.dark < 0) {
-            if (conditionNum == 18) {
+            if (conditionNum == 18 && PC_FX(18)) {
                 goto keepEffect;
             }
-            if (selectEffect == -1) {
+            if (selectEffect == -1 && PC_FX(18)) {
                 selectEffect = 18;
             }
         }
     }
 
     if (condition.regeneHP) {
-        if (conditionNum == 20) {
+        if (conditionNum == 20 && PC_FX(20)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(20)) {
             selectEffect = 20;
         }
     }
 
     if (condition.regeneSP) {
-        if (conditionNum == 21) {
+        if (conditionNum == 21 && PC_FX(21)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(21)) {
             selectEffect = 21;
         }
     }
 
     if (condition.poison) {
-        if (conditionNum == 0) {
+        if (conditionNum == 0 && PC_FX(0)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(0)) {
             selectEffect = 0;
         }
     }
 
     if (condition.curse) {
-        if (conditionNum == 6) {
+        if (conditionNum == 6 && PC_FX(6)) {
             goto keepEffect;
         }
-        if (selectEffect == -1) {
+        if (selectEffect == -1 && PC_FX(6)) {
             selectEffect = 6;
         }
     }
@@ -2483,6 +2497,7 @@ createEffect:
 #endif
 
     conditionEffect = setConditionEffect(this);
+#undef PC_FX
 }
 
 void ccChar::ClearConditionEffect()

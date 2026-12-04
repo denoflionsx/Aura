@@ -22,7 +22,7 @@ local PARTS = {
   { "storage", "The storage window at the keeper" }, { "save_window", "The save window at a save point" },
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
-  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" },
+  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" }, { "spring", "The Springs of Myst" }, { "status_glow", "The tint conditions give characters" },
   { "register", "New game registration (replaced)" },
 }
 
@@ -94,6 +94,20 @@ function O.settings_ui()
         check(p[1], p[2])
       end
       ui.end_table()
+    end
+    -- One kind at a time (hud.effect_kinds, hud.hide_effect: 10_units.lua), with the effects on.
+    if settings.status_effects and ui.tree_node("Effects on characters, kind by kind") then
+      ui.text_disabled("The game draws one at a time: a kind turned off gives way to the next one on.")
+      if ui.begin_table("effects", 3, { sizing_fixed = true }) then
+        for i, kind in ipairs(hud.effect_kinds()) do
+          if i % 3 == 1 then ui.table_next_row() end
+          ui.table_next_column()
+          local c, v = ui.checkbox(kind .. "##fx", not O.effect_hidden(kind))
+          if c then O.set_effect_hidden(kind, not v) end
+        end
+        ui.end_table()
+      end
+      ui.tree_pop()
     end
   end
 

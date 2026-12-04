@@ -15,6 +15,8 @@ extern "C" {
 #define IMOQ_UI_ENEMIES 16
 #define IMOQ_UI_ITEMS 40
 #define IMOQ_UI_CONDITIONS 16
+#define IMOQ_UI_NPCS 24
+#define IMOQ_OPT_ROWS 40 /* menu.options rows (a bag's worth: the Springs of Myst lists every piece) */
 
 /* The game's conditions, in ccCondition's order: each its time left as the game counts it (0: not
    on). Their names, in the same order, are in ui_mods.cpp. */
@@ -266,6 +268,18 @@ typedef struct imoq_ui_state {
     imoq_ui_char target;
     int enemy_count;
     imoq_ui_char enemies[IMOQ_UI_ENEMIES];
+    /* The people Kite can talk to here (game.npcs, request 56), nearest first: the cast not in the
+       party, player characters, NPCs, merchants, the elf shop, the save keeper, the Grunty breeder,
+       the Springs of Myst's Monsieur. kind: what Action on them opens (gamectrl.cpp's order, 0-7 as
+       ui_mods_game.cpp names them); height: the character's, as the game raises speech bubbles. */
+    short npc_count;
+    struct {
+        unsigned key;
+        char name[40];
+        int type;
+        short kind, targeted;
+        float pos[3], height, distance;
+    } npcs[IMOQ_UI_NPCS];
     int item_count;
     imoq_ui_item items[IMOQ_UI_ITEMS]; /* Kite's */
     int erosion; /* Kite's infection from Data Drain (saveData->erosion, 0-100) */
@@ -320,18 +334,22 @@ typedef struct imoq_ui_state {
        greyed rows (bit n), the cursor's row, the window's title; count 0 when the open menu isn't a
        list of choices. */
     short opt_count, opt_selected;
-    unsigned opt_disabled;
+    unsigned long long opt_disabled;
     char opt_title[24];
     /* A tabbed list (the party chat's: Skill Usage, Strategy, Members): its tab, how many, their
        names; the row the game marks as in force now (the Strategy in use), -1 none. */
     short opt_page, opt_pages, opt_current;
     char opt_tabs[5][24]; /* (a whole list's: each page's heading, opt_row_page's) */
-    char opt_label[24][40];
+    char opt_label[IMOQ_OPT_ROWS][40];
     /* A list of several pages shown as one (Kite's skill lists, 4 and 81: requests 46, 48): each row's
        page (opt_row_page, -1 when the list isn't one) and the row the tutorial wants in it (opt_want,
        -1 none). */
-    signed char opt_row_page[24];
+    signed char opt_row_page[IMOQ_OPT_ROWS];
     short opt_want;
+    /* An item list (the Springs of Myst's, 41: request 56): each row's item, category << 16 | id, and
+       how many; -1 for a row that isn't an item. */
+    int opt_item[IMOQ_OPT_ROWS];
+    short opt_item_count[IMOQ_OPT_ROWS];
     /* Kite's key items, as the Key Items page lists them (menu.cpp ImportantItemMenu: its pages in
        order): the item (category 15), its page, how many, whether the page would let him use it now. */
     short key_item_count;

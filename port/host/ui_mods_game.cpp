@@ -5,6 +5,7 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "ps2/ps2.h"
 #if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu: game.actions)
 #include "ps2/actions.h"
 #define IMOQ_UI_ACTIONS 1
@@ -595,12 +596,12 @@ void world_set_state(const imoq_ui_state* s)
 // pixels (sx, sy; off the picture too, to point towards it), and whether it's in front of the
 // camera. As the game places its tags (gamectrl.cpp ccCalcTagPos: the view's world_screen, its
 // screen of screen_w x screen_h), on the picture (game.screen).
-int l_world_to_screen(lua_State* L)
+// (and game.npcs' x, y: false with no camera; on_picture: in front and on the picture)
+bool world_to_window(float wx, float wy, float wz, float* sx, float* sy, bool* in_front, bool* on_picture)
 {
-    float p[4] = { static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3)), 1.0f };
+    float p[4] = { wx, wy, wz, 1.0f };
     if (!g_have_cam || g_cam.screen_w <= 0 || g_cam.screen_h <= 0) {
-        lua_pushnil(L);
-        return 1;
+        return false;
     }
     const float* m = g_cam.world_screen; // (column-major: m[col * 4 + row], as libvu0's apply)
     float v[4];
@@ -608,8 +609,7 @@ int l_world_to_screen(lua_State* L)
         v[i] = m[0 * 4 + i] * p[0] + m[1 * 4 + i] * p[1] + m[2 * 4 + i] * p[2] + m[3 * 4 + i] * p[3];
     }
     if (v[3] == 0.0f) {
-        lua_pushnil(L);
-        return 1;
+        return false;
     }
     float x = v[0] / v[3] - 1792.0f, y = v[1] / v[3] - 1824.0f, z = v[2] / v[3]; // (the GS's offsets, as ccCalcTagPos takes off)
     float rx = 0, ry = 0, rw = 0, rh = 0;
@@ -618,9 +618,26 @@ int l_world_to_screen(lua_State* L)
         rw = d.x;
         rh = d.y;
     }
-    lua_pushnumber(L, rx + x / g_cam.screen_w * rw);
-    lua_pushnumber(L, ry + y / g_cam.screen_h * rh);
-    lua_pushboolean(L, v[3] > 0.0f && z > 0.0f && z * 16.0f < 268435455.0f);
+    *sx = rx + x / g_cam.screen_w * rw;
+    *sy = ry + y / g_cam.screen_h * rh;
+    *in_front = v[3] > 0.0f && z > 0.0f && z * 16.0f < 268435455.0f;
+    if (on_picture) {
+        *on_picture = *in_front && *sx >= rx && *sx <= rx + rw && *sy >= ry && *sy <= ry + rh;
+    }
+    return true;
+}
+
+int l_world_to_screen(lua_State* L)
+{
+    float sx, sy;
+    bool front;
+    if (!world_to_window(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_checknumber(L, 3)), &sx, &sy, &front, nullptr)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, sx);
+    lua_pushnumber(L, sy);
+    lua_pushboolean(L, front);
     return 3;
 }
 
@@ -696,8 +713,11 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     static const char* const kModes[] = { "boot", "demo", "desktop", "title", "entering", "world", "game_over" };
     int st = s && s->valid ? s->status : 0;
     set_str(L, "mode", st >= 0 && st <= 6 ? kModes[st] : "boot");
-    set_bool(L, "cutscene", s && s->valid && s->cutscene != 0);
-    set_bool(L, "hud_hidden", s && s->valid && s->hud_hidden != 0);
+    // A movie (the story's: Aura chased by Skeith; request 53) is a scene too. While one plays the
+    // game's threads sleep and the state stays as it was before it, so the movie is asked here.
+    const bool movie = ps2::movie_active();
+    set_bool(L, "cutscene", movie || (s && s->valid && s->cutscene != 0));
+    set_bool(L, "hud_hidden", movie || (s && s->valid && s->hud_hidden != 0));
     if (s && s->valid && s->dialog_kind > 0 && s->dialog_kind <= 4) {
         // game.dialog: the message window, in the window's pixels (as game.screen). Narration
         // (request 44): words with no window, the box where their text is drawn (nil when nothing
@@ -795,6 +815,35 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, "enemies");
+        // game.npcs (request 56): the people here, nearest first, with where their heads are on the
+        // window (as the game raises speech bubbles: 0.9 of the height).
+        static const char* const kNpcKinds[8] = { "cast", "player", "npc", "merchant", "elf_shop", "save_keeper", "breeder", "spring" };
+        lua_createtable(L, s->npc_count, 0);
+        for (int i = 0; i < s->npc_count && i < IMOQ_UI_NPCS; i++) {
+            const auto& n = s->npcs[i];
+            lua_createtable(L, 0, 12);
+            set_int(L, "key", static_cast<lua_Integer>(n.key));
+            set_str(L, "name", n.name);
+            set_int(L, "type", n.type);
+            set_str(L, "kind", n.kind >= 0 && n.kind < 8 ? kNpcKinds[n.kind] : "npc");
+            set_bool(L, "targeted", n.targeted != 0);
+            set_num(L, "distance", n.distance);
+            set_num(L, "height", n.height);
+            push_vec(L, n.pos);
+            lua_setfield(L, -2, "pos");
+            float sx, sy;
+            bool front, on;
+            if (world_to_window(n.pos[0], n.pos[1], n.pos[2] + 0.9f * n.height, &sx, &sy, &front, &on)) {
+                set_num(L, "x", sx);
+                set_num(L, "y", sy);
+                set_bool(L, "on_screen", on);
+            }
+            else {
+                set_bool(L, "on_screen", false);
+            }
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "npcs");
         lua_createtable(L, s->item_count, 0);
         for (int i = 0; i < s->item_count && i < IMOQ_UI_ITEMS; i++) {
             lua_createtable(L, 0, 4);
@@ -1032,6 +1081,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         lua_setfield(L, -2, "party");
         lua_newtable(L);
         lua_setfield(L, -2, "enemies");
+        lua_newtable(L);
+        lua_setfield(L, -2, "npcs");
         lua_newtable(L);
         lua_setfield(L, -2, "items");
         lua_newtable(L);

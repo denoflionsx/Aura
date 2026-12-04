@@ -51,4 +51,8 @@ int autosave_take(imoq_autosave* out, int max);
 // The HUD parts UI mods hide (port/include/pc_hud.h: a bit each); the game asks imoq_hud_hidden.
 void hud_set_hidden(unsigned mask);
 
+// The kinds of effects on characters UI mods hide (hud.hide_effect): on everyone, on the party only
+// (a bit per ccChar::conditionNum); the game asks imoq_effect_hidden.
+void effects_set_hidden(unsigned long long everyone, unsigned long long party);
+
 } // namespace ps2

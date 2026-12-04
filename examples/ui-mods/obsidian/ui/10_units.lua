@@ -16,11 +16,34 @@ end
 local function hide_parts()
   if settings.party or settings.player then hud.hide("party_panels") else hud.show("party_panels") end
   if settings.nameplates then hud.hide("enemy_bars") else hud.show("enemy_bars") end
+  -- The people's names too (the game's plate for a targeted person, Monsieur's at a spring): 75_combat.lua
+  -- draws them over their heads.
+  if settings.nameplates then hud.hide("npc_names") else hud.show("npc_names") end
   if settings.player or settings.party then hud.hide("conditions") else hud.show("conditions") end
   if settings.target then hud.hide("target") else hud.show("target") end
   -- The effects drawn on characters while a buff or condition lasts (Ap Vorma's shields ...): the
   -- frames show them, so they're off unless the setting wants them.
   if settings.status_effects then hud.show("condition_effects") else hud.hide("condition_effects") end
+  -- The tint a condition gives a character (poison's purple ...), on its own (hud.hide("condition_glow")).
+  if settings.status_glow then hud.show("condition_glow") else hud.hide("condition_glow") end
+  -- With them on, the kinds the player turned off one by one (settings.hidden_effects, names
+  -- separated by commas): the game draws the next kind on in their place (hud.hide_effect).
+  for _, kind in ipairs(hud.effect_kinds()) do
+    if settings.status_effects and O.effect_hidden(kind) then hud.hide_effect(kind) else hud.show_effect(kind) end
+  end
+end
+
+-- Whether the player turned off this kind of effect (Parts > Effects on characters).
+function O.effect_hidden(kind)
+  return ("," .. (settings.hidden_effects or "") .. ","):find("," .. kind .. ",", 1, true) ~= nil
+end
+
+function O.set_effect_hidden(kind, hide)
+  local list = {}
+  for _, k in ipairs(hud.effect_kinds()) do
+    if (k == kind and hide) or (k ~= kind and O.effect_hidden(k)) then list[#list + 1] = k end
+  end
+  settings.hidden_effects = table.concat(list, ",")
 end
 
 -- The conditions on c as a row of icons with the time left swept over them; returns the height.

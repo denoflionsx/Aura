@@ -943,12 +943,20 @@ int l_options(lua_State* L)
     lua_pushstring(L, s.opt_title);
     lua_setfield(L, -2, "title");
     lua_createtable(L, s.opt_count, 0);
-    for (int i = 0; i < s.opt_count && i < 24; i++) {
+    for (int i = 0; i < s.opt_count && i < IMOQ_OPT_ROWS; i++) {
         lua_createtable(L, 0, 4);
         lua_pushstring(L, s.opt_label[i]);
         lua_setfield(L, -2, "label");
-        lua_pushboolean(L, !(s.opt_disabled >> i & 1u));
+        lua_pushboolean(L, !(s.opt_disabled >> i & 1ull));
         lua_setfield(L, -2, "enabled");
+        if (s.opt_item[i] >= 0) { // (an item list, the Springs of Myst's: request 56)
+            lua_pushinteger(L, s.opt_item[i] >> 16);
+            lua_setfield(L, -2, "category");
+            lua_pushinteger(L, s.opt_item[i] & 0xFFFF);
+            lua_setfield(L, -2, "id");
+            lua_pushinteger(L, s.opt_item_count[i]);
+            lua_setfield(L, -2, "count");
+        }
         if (s.opt_row_page[i] >= 0 && s.opt_row_page[i] < 5) { // (a list of several pages shown as one: each row's page and its heading, requests 48, 49)
             lua_pushinteger(L, s.opt_row_page[i] + 1);
             lua_setfield(L, -2, "page");
@@ -990,7 +998,7 @@ int menu_step(lua_State* L, int kind, int row)
         return act_result(L, false, "menu not open");
     }
     if (kind == IMOQ_ACT_CHOOSE
-        && (row < 0 || row >= g_menu_state.opt_count || (g_menu_state.opt_disabled >> row & 1u))) {
+        && (row < 0 || row >= g_menu_state.opt_count || (g_menu_state.opt_disabled >> row & 1ull))) {
         return act_result(L, false, "can't choose that");
     }
     if (kind == IMOQ_ACT_PAGE && (row < 0 || row >= g_menu_state.opt_pages)) {

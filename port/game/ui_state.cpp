@@ -15,6 +15,7 @@
 #include "source/sdmng.h"
 #include "string.h"
 #include "math.h"
+#include <algorithm>
 
 #include "../ps2/ui_state.h"
 #include "pc_input.h"
@@ -33,6 +34,7 @@ int PC_UiMemberCallable(int id); // ... would come now
 #include "source/menu.h"
 #include "source/useitem.h"
 #include "source/world_man.h"
+#include "source/stream.h"
 #include "source/event.h"
 #include "system/syslayer.h"
 #include "system/system.h"
@@ -1030,6 +1032,25 @@ bool options_shape(int t, int* n, int* first, unsigned* disabled)
     return *n > 0;
 }
 
+// The Springs of Myst's list (menu.cpp FountainMenu2: the equipment in Kite's bag, in its order, the
+// rows its cursor counts): each piece as category << 16 | id and how many; the count.
+int fountain_rows(int* codes, short* counts, int max)
+{
+    if (!saveData) {
+        return 0;
+    }
+    ccItemList* il = saveData->GetItemList(0);
+    int n = 0;
+    for (int i = 0; i < 40 && n < max; il++, i++) {
+        if (il->category >= 0 && il->category <= 9) { // (weapons 0-5, armour 6-9)
+            codes[n] = (il->category << 16) | il->id;
+            counts[n] = (short)il->num;
+            n++;
+        }
+    }
+    return n;
+}
+
 void fill_options(imoq_ui_state* s, int t)
 {
     int n, first;
@@ -1037,6 +1058,24 @@ void fill_options(imoq_ui_state* s, int t)
     s->opt_count = 0;
     s->opt_want = -1;
     memset(s->opt_row_page, -1, sizeof s->opt_row_page);
+    memset(s->opt_item, -1, sizeof s->opt_item);
+    memset(s->opt_item_count, 0, sizeof s->opt_item_count);
+    if (t == 41 && ccMenu && t == ccMenu->menu) {
+        // The Springs of Myst's list of the equipment to throw in (request 56): every piece, though
+        // the window shows 8 at a time.
+        ccMenuList* ml = PC_MenuListOf(t);
+        n = fountain_rows(s->opt_item, s->opt_item_count, IMOQ_OPT_ROWS);
+        for (int i = 0; i < n; i++) {
+            copy_name(s->opt_label[i], ccGetItemName(s->opt_item[i] >> 16, s->opt_item[i] & 0xFFFF));
+        }
+        s->opt_count = (short)n;
+        s->opt_selected = (short)(n > 0 ? ml->select : -1);
+        s->opt_disabled = 0;
+        s->opt_pages = 0;
+        s->opt_current = -1;
+        copy_name(s->opt_title, ml->element && ml->element->strT ? ml->element->strT : "");
+        return;
+    }
     {
         signed char rows[24];
         unsigned dis;
@@ -1119,6 +1158,11 @@ int PC_UiOptionRow(int t, int i)
 {
     int n, first;
     unsigned disabled;
+    if (t == 41) { // (the Springs of Myst's list: fill_options)
+        int codes[IMOQ_OPT_ROWS];
+        short counts[IMOQ_OPT_ROWS];
+        return ccMenu && t == ccMenu->menu && i >= 0 && i < fountain_rows(codes, counts, IMOQ_OPT_ROWS) ? i : -1;
+    }
     if (!options_shape(t, &n, &first, &disabled) || i < 0 || i >= n || (disabled >> i & 1u)) {
         return -1;
     }
@@ -1237,10 +1281,18 @@ void game_ui_state(imoq_ui_state* s)
         s->have_camera = 1;
     }
     s->menu_type = s->menu_parent = s->menu_root = -1;
+    bool menu_scene = false;
     if (ccMenu) {
         int t = ccMenu->CheckMenuType();
         if (t == kMenuIdle) { // (changing to another: the one it's changing to)
             t = ccMenu->menuNext;
+        }
+        if (t == 42 && ccMenu->menu == 42 && ccMenu->proccess >= 2 && ccMenu->proccess != 4) {
+            // The Springs of Myst once the piece is thrown in (menu.cpp FountainMenu3, request 56):
+            // Monsieur's scene, the menu's own steps but no menu of the player's, save his question
+            // (step 4, its choices menu.options).
+            t = -1;
+            menu_scene = true;
         }
         if (t >= 0 && t < kMenuCount) {
             s->menu_type = (short)t;
@@ -1261,9 +1313,13 @@ void game_ui_state(imoq_ui_state* s)
     // An event scene: the story's puppet shows, and any event that has the game's HUD off (MenuBan:
     // dneFlag; or a running event script, status, with the party panels off, as in the tutorial
     // dungeon's scene after the trapped box, whose script hides them itself: request 53), but not
-    // while a menu is open in it (the tutorial's menus are the player's to play).
-    s->hud_hidden = ccMenu && (ccMenu->panelStatus == 0 || ccMenu->panelStatus == 3) ? 1 : 0;
-    s->cutscene = ((eventMng && (eventMng->puppetShow || (eventMng->status && s->hud_hidden))) || dneFlag) && s->menu_type < 0 ? 1 : 0;
+    // while a menu is open in it (the tutorial's menus are the player's to play). In the world with
+    // no menu object at all there are no panels either: the black-screen scenes in the cathedral
+    // (the Book of Twilight) run that way, and so do the moments between rooms.
+    s->hud_hidden = ccMenu ? (ccMenu->panelStatus == 0 || ccMenu->panelStatus == 3 ? 1 : 0) : (game && game->area >= 0 ? 1 : 0);
+    // A stream scene (the game's recorded scenes: Aura chased by Skeith, Orca drained; request 53)
+    // plays from strPtr's start to its end, its own camera and no HUD, whatever the event state says.
+    s->cutscene = (menu_scene || strPtr || (eventMng && (eventMng->puppetShow || (eventMng->status && s->hud_hidden))) || dneFlag) && s->menu_type < 0 ? 1 : 0;
     s->dialog_kind = 0;
     if (g_dialog_when && g_swap_count + 1 - g_dialog_when <= 2) {
         s->dialog_kind = (short)g_dialog_kind;
@@ -1363,6 +1419,62 @@ void game_ui_state(imoq_ui_state* s)
         }
     }
     s->enemy_count = n;
+    // The people (game.npcs, request 56): the party-and-players list and the objects' list, as
+    // Action sorts them (gamectrl.cpp: each bit's menu), the party themselves left out.
+    s->npc_count = 0;
+    {
+        static const int kKindBits[8] = { 0x6, 0x8, 0x10, 0xD00, 0x200, 0x1000, 0x8000000, 0x4000000 };
+        ccChar* found[64];
+        int nf = 0;
+        ccChar* roots[2] = { cmndPcRoot, cmndObjRoot };
+        for (ccChar* root : roots) {
+            for (ccChar* c = root; c && nf < 64; c = c->GetCmndLink()) {
+                if (!c->base || c == kite || !c->base->name || !c->base->name[0]) {
+                    continue;
+                }
+                bool party = false;
+                for (int i = 0; i < 3; i++) {
+                    party = party || ccPartyManager.GetMemberChar(i) == c;
+                }
+                int t = c->base->type;
+                bool person = false;
+                for (int b : kKindBits) {
+                    person = person || (t & b);
+                }
+                if (!party && person && !(t & 0xE0)) {
+                    found[nf++] = c;
+                }
+            }
+        }
+        auto dist2 = [kite](ccChar* c) {
+            if (!kite) {
+                return 0.0f;
+            }
+            float dx = c->pos[0] - kite->pos[0], dy = c->pos[1] - kite->pos[1], dz = c->pos[2] - kite->pos[2];
+            return dx * dx + dy * dy + dz * dz;
+        };
+        std::sort(found, found + nf, [&](ccChar* a, ccChar* b) { return dist2(a) < dist2(b); });
+        for (int i = 0; i < nf && s->npc_count < IMOQ_UI_NPCS; i++) {
+            ccChar* c = found[i];
+            auto& o = s->npcs[s->npc_count++];
+            o.key = imoq_ui_key(c);
+            copy_name(o.name, c->base->name);
+            o.type = c->base->type;
+            o.kind = 0;
+            for (int k = 0; k < 8; k++) {
+                if (o.type & kKindBits[k]) {
+                    o.kind = (short)k;
+                    break;
+                }
+            }
+            o.targeted = c == cmndTarget;
+            for (int k = 0; k < 3; k++) {
+                o.pos[k] = c->pos[k];
+            }
+            o.height = c->base->height;
+            o.distance = sqrtf(dist2(c));
+        }
+    }
     int items = 0;
     if (kite && kite->base) {
         ccItemList* il = saveData->GetItemList(kite->base->id);
