@@ -1760,14 +1760,21 @@ void ccDtMenu::PortMenu()
         }
 
         if (pc_dt_editing >= 0) {
-            // Typing: letters into the text, Backspace takes one off; Start (Return) or OK keeps it,
-            // Cancel leaves it as it was.
+            // Typing: letters into the text, Backspace takes one off; Return, Start or OK keeps it,
+            // Esc or Cancel leaves it as it was. (While typing the keyboard's keys are letters, not
+            // the pad's buttons: Return and Esc come as typed codes, and before they did nothing
+            // here, so a keyboard alone couldn't leave the row.)
             int c;
+            int keep = 0;
             int n = (int)strlen(pc_dt_edit);
             imoq_text_want();
             while ((c = imoq_text_take()) != 0) {
                 if (c == 27) {
                     pc_dt_editing = -2; // (Esc: as Cancel)
+                    break;
+                }
+                if (c == 13) {
+                    keep = 1; // (Return: as OK)
                     break;
                 }
                 if (c == 8) {
@@ -1784,7 +1791,7 @@ void ccDtMenu::PortMenu()
                 ccSeOn(0x13);
                 pc_dt_editing = -1;
             }
-            else if (ccSys->pad[0].push & (0x800 | saveData->assignPADok)) {
+            else if (keep || (ccSys->pad[0].push & (0x800 | saveData->assignPADok))) {
                 imoq_dt_set_text(page, pc_dt_editing, pc_dt_edit);
                 ccSeOn(0x12);
                 pc_dt_editing = -1;

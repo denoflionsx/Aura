@@ -105,6 +105,7 @@ bool g_dirty = false;
 // so the game, which reads the pad once a frame, sees them.
 int g_wheel_hold[2]; // up, down: updates left pressed
 bool g_text_mode = false; // the game's name entry takes typed text (update)
+bool g_key_after_text[SDL_SCANCODE_COUNT]; // keys down as typing ended: not the pad's until let go
 bool g_relative = false;   // the pointer is captured for the mouse camera
 bool g_look_held = false;  // the right button is held down for the mouse camera
 float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put it back
@@ -485,6 +486,13 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
         if (g_text_mode) {
             return 0.0f;
         }
+        // (the Return or Esc that ended the typing, still held, isn't a press of OK or Cancel)
+        if (s.index >= 0 && s.index < SDL_SCANCODE_COUNT && g_key_after_text[s.index]) {
+            if (keys && keys[s.index]) {
+                return 0.0f;
+            }
+            g_key_after_text[s.index] = false;
+        }
         return desk && keys && keys[s.index] ? 1.0f : 0.0f;
     case Source::MOUSE:
         if (s.index == SDL_BUTTON_RIGHT && g_bind.mouse_camera && g_bind.mouse_hold) {
@@ -680,6 +688,10 @@ void event(const SDL_Event& e)
         }
         if (g_text_mode && !e.key.repeat && (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)) {
             ps2::text::push(13); // (the name done: the grid's Enter, pressed)
+            return;
+        }
+        if (g_text_mode && !e.key.repeat && e.key.scancode == SDL_SCANCODE_ESCAPE) {
+            ps2::text::push(27); // (leave the text as it was: the desktop's text rows; a name entry ignores it)
             return;
         }
         if (g_text_mode && !e.key.repeat && e.key.scancode == SDL_SCANCODE_TAB) {
@@ -889,6 +901,13 @@ void update()
                 }
                 else {
                     SDL_StopTextInput(w);
+                }
+            }
+            if (!want) {
+                int n = 0;
+                const bool* held = SDL_GetKeyboardState(&n);
+                for (int k = 0; held && k < n && k < SDL_SCANCODE_COUNT; k++) {
+                    g_key_after_text[k] = held[k];
                 }
             }
             g_text_mode = want;
