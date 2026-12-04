@@ -2126,7 +2126,10 @@ std::optional<std::pair<std::vector<Level>, Bytes>> decode_texture(const Bytes& 
 {
     uint8_t psm = u8(p, 13), mips = u8(p, 14), wlog = u8(p, 16), hlog = u8(p, 17);
     uint32_t words = u32(p, 24);
-    int width = 1 << wlog, height = 1 << hlog, bits = psm == 0x13 ? 8 : 4;
+    int width = 1 << wlog, height = 1 << hlog, bits = psm == 0x13 ? 8 : psm == 0x14 ? 4 : psm == 0x00 ? 32 : 0;
+    if (!bits) {
+        return std::nullopt;
+    }
     std::vector<Level> levels;
     size_t position = 28;
     for (int level = 0; level <= mips; level++) {
@@ -2147,6 +2150,10 @@ std::optional<std::pair<std::vector<Level>, Bytes>> decode_texture(const Bytes& 
             Bytes r;
             for (int x = 0; x < w; x++) {
                 size_t i = static_cast<size_t>(y) * w + x;
+                if (bits == 32) { // (RGBA, the GS's alpha 0-128 as a PNG's 0-255)
+                    r.insert(r.end(), { pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], static_cast<uint8_t>(std::min(alpha_to_png(pixels[i * 4 + 3]), 255)) });
+                    continue;
+                }
                 r.push_back(bits == 8 ? pixels[i] : static_cast<uint8_t>((pixels[i >> 1] >> (4 * (x & 1))) & 0xF));
             }
             rows.push_back(r);
@@ -2165,13 +2172,20 @@ std::optional<std::pair<std::vector<Level>, Bytes>> decode_texture(const Bytes& 
 
 Bytes encode_pixels(const Bytes& image, int w, int h, int bits)
 {
+    long row = bits == 32 ? w * 4L : w;
     std::vector<Bytes> rows;
     for (int y = 0; y < h; y++) {
-        rows.emplace_back(image.begin() + static_cast<long>(y) * w, image.begin() + static_cast<long>(y + 1) * w);
+        rows.emplace_back(image.begin() + y * row, image.begin() + (y + 1) * row);
     }
     Bytes flat;
     for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
         append(flat, *it);
+    }
+    if (bits == 32) {
+        for (size_t i = 3; i < flat.size(); i += 4) {
+            flat[i] = static_cast<uint8_t>(alpha_from_png(flat[i]));
+        }
+        return flat;
     }
     if (bits == 8) {
         return flat;
@@ -2270,6 +2284,11 @@ fs::path safe_relative(const std::string& utf8)
 void write_png_indexed(const fs::path& path, int w, int h, const Bytes& indices, const std::vector<std::array<uint8_t, 4>>& palette)
 {
     png_write_indexed(path, w, h, indices, palette);
+}
+
+void write_png_rgba(const fs::path& path, int w, int h, const Bytes& rgba)
+{
+    png_write_rgba(path, w, h, rgba);
 }
 
 void ccs_unpack(const Bytes& data, const fs::path& directory)
@@ -2392,14 +2411,18 @@ void ccs_unpack(const Bytes& data, const fs::path& directory)
         else if (kind_word == 0x0300) {
             uint32_t texture = u32(payload, 0), clut = u32(payload, 4);
             auto decoded = decode_texture(payload);
-            if (!decoded || !palettes.count(clut)) {
+            bool direct = payload.size() > 13 && payload[13] == 0x00; // (32-bit colour: no palette)
+            if (!decoded || (!direct && !palettes.count(clut))) {
                 raw(c.offset, c.end);
                 keep = false;
             }
             else {
                 auto& [levels, header] = *decoded;
-                uint32_t count;
-                auto colours = palette_colours(data, palettes[clut], &count);
+                uint32_t count = 0;
+                std::vector<std::array<uint8_t, 4>> colours;
+                if (!direct) {
+                    colours = palette_colours(data, palettes[clut], &count);
+                }
                 std::string name = label(texture);
                 entry.set("texture", static_cast<long long>(texture));
                 Json fields = texture_fields(header);
@@ -2421,7 +2444,12 @@ void ccs_unpack(const Bytes& data, const fs::path& directory)
                 for (size_t level = 0; level < levels.size(); level++) {
                     std::string file = level ? stem + ".mip" + std::to_string(level) + ".png" : stem + ".png";
                     fs::path rel = fs::path("textures") / fs::u8path(latin1_to_utf8(file));
-                    png_write_indexed(directory / rel, levels[level].w, levels[level].h, levels[level].image, colours);
+                    if (direct) {
+                        png_write_rgba(directory / rel, levels[level].w, levels[level].h, levels[level].image);
+                    }
+                    else {
+                        png_write_indexed(directory / rel, levels[level].w, levels[level].h, levels[level].image, colours);
+                    }
                     Json item = Json::object();
                     item.set("image", posix(rel));
                     if (level) {
@@ -2653,11 +2681,23 @@ Bytes ccs_pack(const fs::path& directory)
         else if (kind == 0x0300) {
             Bytes header = e.has("header") ? unhex(e.at("header").str()) : Bytes(28, 0);
             int psm = e.has("header") ? header[13] : static_cast<int>(e.at("psm").as_int());
-            int bits = psm == 0x13 ? 8 : 4;
+            int bits = psm == 0x13 ? 8 : psm == 0x00 ? 32 : 4;
             std::vector<std::pair<const Json*, Bytes>> levels;
             const Json& images = e.at("images");
             for (size_t level = 0; level < images.size(); level++) {
                 PngImage img = png_read(directory / upath(images[level].at("image").str()));
+                if (bits == 32 && img.indexed) { // (a 32-bit texture saved as an indexed PNG: its colours)
+                    Bytes rgba;
+                    for (uint8_t i : img.pixels) {
+                        auto c = i < img.palette.size() ? img.palette[i] : std::array<uint8_t, 4> { 0, 0, 0, 0 };
+                        rgba.insert(rgba.end(), c.begin(), c.end());
+                    }
+                    img.pixels = rgba;
+                    img.indexed = false;
+                }
+                else if (bits != 32 && !img.indexed) {
+                    throw ValueError(images[level].at("image").str() + ": an 8- or 4-bit texture's image must be an indexed PNG (its colours are the palette's); make the texture 32-bit (psm 0) for a full-colour image");
+                }
                 if (level == 0) {
                     auto bitlen = [](int v) { int n = 0; while (v) { n++; v >>= 1; } return n; };
                     header[16] = static_cast<uint8_t>(bitlen(img.w) - 1);

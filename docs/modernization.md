@@ -676,12 +676,13 @@ before going on with the whole conversion.
    identical afterwards; player models scaled in their glTFs draw larger in the town.
    *New materials from Blender:* a glTF material whose name isn't one of the file's
    (`m<id>[p<part>]_...`) but whose base colour has a PNG image texture (a file beside the glTF,
-   a data URI or a buffer view) becomes a CCS material of its own on import. The image is
-   resampled to power-of-two sides (8 to 256), reduced to 256 colours (exact when it has no more;
-   median cut otherwise) and stored as an 8-bit texture `TEX_<name>` with its palette
-   `CLT_<name>` and a material `MAT_<name>`. Their pages are taken from the texture area
-   (x 768 on) that the file's own textures and palettes don't use (an error when none are left):
-   a file's textures are uploaded together before it is drawn, so only they must not overlap.
+   a data URI or a buffer view) becomes a CCS material of its own on import, a texture
+   `TEX_<name>` and a material `MAT_<name>` (see *Bigger and 32-bit textures* below for its size
+   and format; an 8-bit one is reduced to 256 colours, exact when it has no more, median cut
+   otherwise, with its palette `CLT_<name>`). Their pages are taken from the body textures' part of
+   the texture area (x 896 on) that the file's own textures and palettes don't use (an error when
+   none are left): a file's textures are uploaded together before it is drawn, so only they must
+   not overlap.
    Importing again rebuilds them from the image under the same ids. On a skinned model the faces
    given such a material become a part of their own after the model's parts; a part left with no
    faces stays in the model JSON (the glTF names parts by their index) and is left out when
@@ -696,6 +697,26 @@ before going on with the whole conversion.
    imports still match the Python tool byte for byte; three or four share 255 the same way, the
    largest remainders rounded up, a bone left with none dropped. Checked: Kite with 527 vertices
    on four bones (their own two and two parents) draws the same on both renderers.
+   *Bigger and 32-bit textures:* a CCS texture can be 32-bit colour (`"psm": 0` in `ccs.json`, an
+   RGBA PNG, palette 0: none) as well as 8- or 4-bit, and up to 512 pixels a side. The game's
+   loader and both renderers already took both: `Decode_Texture` sizes and places any GS format,
+   a texture with no palette is drawn with the texture's own alpha (`tex0`'s TCC), and the Vulkan
+   renderer's uploads keep CT32 like the 8-bit ones; the disc just never stored one (5,482 8-bit
+   and 941 4-bit textures, 380 of them 512 x 512). What still limits them is the PS2's 4 MB of
+   GS memory, which both renderers keep: textures are sampled from where they were uploaded. A
+   body's textures are uploaded again before it is drawn into x 896-1023 (512 KB, pages 448-511;
+   the disc's bodies all use it, Kite's 256 x 256 texture and palette taking 72 KB); x 768-895
+   holds the particle effects' and the font's textures, uploaded once, so a body's new textures
+   must stay out of it (item 1 placed new materials from x 768 and could overwrite them: fixed).
+   So per body there are about 440 KB beside Kite's own: a 256 x 256 32-bit texture (256 KB) or a
+   512 x 512 8-bit one fits, a 512 x 512 32-bit one (1 MB) doesn't. A new material from Blender
+   keeps its image's sides (powers of two, up to 512), 32-bit when it has more than 256 colours and
+   that fits, else 8-bit, halved (the longer side first) until it fits the pages left; the log
+   says what it chose. Shared looks (ILB2) take 32-bit and 512-pixel textures, on pages from x 896
+   (or where the game's own texture was). Bigger still would need the renderer to take textures
+   from their chunks instead of GS memory (the records-only renderer of the GS retirement).
+   Checked: a 256 x 256 rainbow image stored 32-bit and a 512 x 512 one stored 8-bit draw on
+   Kite on Vulkan and the builtin renderer, and a guest online sees the host's 32-bit look.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a

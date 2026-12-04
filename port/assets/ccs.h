@@ -220,4 +220,7 @@ struct CcsTexture {
 };
 std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data);
 
+// An RGBA PNG, top row first (a 32-bit texture's image).
+void write_png_rgba(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& rgba);
+
 } // namespace assets

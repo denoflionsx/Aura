@@ -4166,14 +4166,6 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             if (!png_rgba(png, &w, &h, &rgba, &why)) {
                 throw std::runtime_error("material '" + name + "': its image isn't a PNG this reads (" + why + "); save textures as PNG");
             }
-            int tw = floor_pow2(w, 256), th = floor_pow2(h, 256);
-            IndexedImage img = quantize(tw == w && th == h ? rgba : resample(rgba, w, h, tw, th), tw, th);
-            size_t colours = img.palette.size();
-            img.palette.resize(256, { 0, 0, 0, 0 });
-            std::vector<std::array<uint8_t, 4>> stored(256); // (the order the GS reads them in: CSM1)
-            for (int j = 0; j < 256; j++) {
-                stored[static_cast<size_t>(j)] = img.palette[static_cast<size_t>(clut_swizzle(j))];
-            }
             std::string label = chunk_label(name);
             // Ids: the names' places in the index, added after the last when new.
             Json& objects = *index->find("objects");
@@ -4203,7 +4195,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 objects.push(o);
                 return static_cast<long long>(objects.size() - 1);
             };
-            long long mat_id = add("MAT_" + label), tex_id = add("TEX_" + label), clut_id = add("CLT_" + label);
+            long long mat_id = add("MAT_" + label), tex_id = add("TEX_" + label), clut_id = id_of("CLT_" + label); // (made below for an 8-bit one)
             // Pages: the file's other textures and palettes keep theirs.
             std::set<int> used;
             size_t last = 0;
@@ -4235,7 +4227,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 }
             }
             auto place = [&](int count) {
-                for (int p = 384; p + count <= 512; p++) {
+                for (int p = 448; p + count <= 512; p++) {
                     bool free = true;
                     for (int q = p; q < p + count && free; q++) {
                         free = !used.count(q);
@@ -4249,12 +4241,78 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 }
                 throw std::runtime_error("material '" + name + "': no room left in the texture area for its texture");
             };
-            auto [tx, ty] = place((tw * th + 8191) / 8192);
-            auto [cx, cy] = place(1);
+            // The size and format: the image's own sides (powers of two, 8 to 512) at 32-bit colour
+            // when it has more than 256 colours, else 8-bit with a palette; halved, the longer side
+            // first, until it fits the pages left (a body's are uploaded into 512 KB, x 896 on).
+            int tw = floor_pow2(w, 512), th = floor_pow2(h, 512);
+            bool direct = false;
+            std::vector<uint8_t> pixels;
+            for (;;) {
+                pixels = tw == w && th == h ? rgba : resample(rgba, w, h, tw, th);
+                std::set<std::array<uint8_t, 4>> distinct;
+                for (size_t i = 0; i + 3 < pixels.size() && distinct.size() <= 256; i += 4) {
+                    distinct.insert({ pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3] });
+                }
+                auto fits = [&](std::vector<int> counts) {
+                    std::set<int> saved = used;
+                    bool ok = true;
+                    try {
+                        for (int n : counts) {
+                            place(n);
+                        }
+                    }
+                    catch (const std::runtime_error&) {
+                        ok = false;
+                    }
+                    used = saved;
+                    return ok;
+                };
+                int pixels_n = tw * th;
+                if (distinct.size() > 256 && fits({ (pixels_n * 4 + 8191) / 8192 })) {
+                    direct = true;
+                    break;
+                }
+                if (fits({ (pixels_n + 8191) / 8192, 1 })) {
+                    break;
+                }
+                if (tw == 8 && th == 8) {
+                    throw std::runtime_error("material '" + name + "': no room left in the texture area for its texture");
+                }
+                if (tw >= th && tw > 8) {
+                    tw /= 2;
+                }
+                else {
+                    th /= 2;
+                }
+            }
+            size_t colours = 0;
+            IndexedImage img;
+            std::vector<std::array<uint8_t, 4>> stored(256); // (the order the GS reads them in: CSM1)
+            if (!direct) {
+                img = quantize(pixels, tw, th);
+                colours = img.palette.size();
+                img.palette.resize(256, { 0, 0, 0, 0 });
+                for (int j = 0; j < 256; j++) {
+                    stored[static_cast<size_t>(j)] = img.palette[static_cast<size_t>(clut_swizzle(j))];
+                }
+            }
+            if (!direct && clut_id < 0) {
+                clut_id = add("CLT_" + label);
+            }
+            auto [tx, ty] = place(((direct ? tw * th * 4 : tw * th) + 8191) / 8192);
+            long long cx = 0, cy = 0;
+            if (!direct) {
+                std::tie(cx, cy) = place(1);
+            }
             fs::create_directories(directory / "textures");
             std::string image_rel = "textures/TEX_" + label + ".png";
             fs::path tmp = directory / "textures" / ("TEX_" + label + ".png.new");
-            write_png_indexed(tmp, tw, th, img.indices, stored);
+            if (direct) {
+                write_png_rgba(tmp, tw, th, pixels);
+            }
+            else {
+                write_png_indexed(tmp, tw, th, img.indices, stored);
+            }
             {
                 std::string fresh = read_text(tmp);
                 fs::path final_path = directory / safe_relative(image_rel);
@@ -4287,10 +4345,10 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             Json tex = Json::object();
             tex.set("type", std::string("Texture"));
             tex.set("texture", tex_id);
-            tex.set("clut", clut_id);
+            tex.set("clut", direct ? 0LL : clut_id); // (none for 32-bit colour: the game draws it so)
             tex.set("blit", 0LL);
             tex.set("flag", 1LL);
-            tex.set("psm", 0x13LL);
+            tex.set("psm", direct ? 0x00LL : 0x13LL);
             tex.set("aref", 112LL);
             tex.set("x", tx);
             tex.set("y", ty);
@@ -4309,10 +4367,16 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             mat.set("name", "MAT_" + label);
             auto& items = chunks.items();
             size_t at = std::min(last + 1, items.size());
-            items.insert(items.begin() + static_cast<long>(at), { clut, tex, mat });
+            if (direct) {
+                items.insert(items.begin() + static_cast<long>(at), { tex, mat });
+            }
+            else {
+                items.insert(items.begin() + static_cast<long>(at), { clut, tex, mat });
+            }
             made[name] = mat_id;
-            ps2_log("[blender] %s: material '%s' made from its image (%dx%d, %zu colours): MAT_%s %lld, texture at %lld,%lld",
-                directory.filename().u8string().c_str(), name.c_str(), tw, th, colours, label.c_str(), mat_id, tx, ty);
+            std::string format = direct ? std::string("32-bit colour") : std::to_string(colours) + " colours";
+            ps2_log("[blender] %s: material '%s' made from its image (%dx%d of %dx%d, %s): MAT_%s %lld, texture at %lld,%lld",
+                directory.filename().u8string().c_str(), name.c_str(), tw, th, w, h, format.c_str(), label.c_str(), mat_id, tx, ty);
         }
     }
     std::string after = dumps(manifest);
