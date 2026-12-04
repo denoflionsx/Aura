@@ -2700,6 +2700,11 @@ struct SVert {
 };
 using STri = std::array<SVert, 3>;
 
+// Bones a skinned vertex is weighted to at most: glTF's four (JOINTS_0). The game's decoder and
+// both renderers blend any number (the PS2's microcode reads each vertex's count); its own
+// models use one or two, encoded as before.
+constexpr size_t kMaxInfluences = 4;
+
 double weight_of(const std::vector<std::pair<long long, double>>& w, long long k)
 {
     for (const auto& [key, v] : w) {
@@ -3037,8 +3042,8 @@ void import_skinned(Folder& folder, const std::string& path, const Mesh& mesh, c
                 }
                 auto pairs = v.influence;
                 std::stable_sort(pairs.begin(), pairs.end(), [](const auto& a, const auto& b) { return -a.second < -b.second; });
-                if (pairs.size() > 2) {
-                    pairs.resize(2);
+                if (pairs.size() > kMaxInfluences) {
+                    pairs.resize(kMaxInfluences);
                 }
                 std::vector<std::pair<long long, Num>> np;
                 for (const auto& [b, w] : pairs) {
@@ -3057,8 +3062,32 @@ void import_skinned(Folder& folder, const std::string& path, const Mesh& mesh, c
                 if (np.size() == 1 || first >= 255) {
                     groups = { { np[0].first, 0x100 } };
                 }
-                else {
+                else if (np.size() == 2) {
                     groups = { { np[0].first, first }, { np[1].first, 255 - first } };
+                }
+                else { // three or four: 255 shared as the game shares it between two, the largest
+                       // remainders rounded up (heaviest first on a tie); a bone left with none dropped
+                    std::vector<long long> share(np.size());
+                    std::vector<std::pair<double, size_t>> rest;
+                    long long given = 0;
+                    for (size_t k = 0; k < np.size(); k++) {
+                        double exact = (np[k].second / total * I(255)).v;
+                        share[k] = static_cast<long long>(std::floor(exact));
+                        given += share[k];
+                        rest.push_back({ exact - static_cast<double>(share[k]), k });
+                    }
+                    std::stable_sort(rest.begin(), rest.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                    for (size_t k = 0; given < 255 && k < rest.size(); k++, given++) {
+                        share[rest[k].second]++;
+                    }
+                    for (size_t k = 0; k < np.size(); k++) {
+                        if (share[k] > 0) {
+                            groups.push_back({ np[k].first, share[k] });
+                        }
+                    }
+                    if (groups.size() == 1) {
+                        groups[0].second = 0x100;
+                    }
                 }
                 std::vector<Word> words;
                 for (size_t k = 0; k < groups.size(); k++) {

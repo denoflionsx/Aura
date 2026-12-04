@@ -668,7 +668,7 @@ before going on with the whole conversion.
    when a folder with a `blender/` folder is packed (`--pack`, the asset overlay at start-up or on
    first use, STREAM members) and from `--blender-import PATH`: models whose triangles changed are
    rebuilt (positions snapped to the 16-bit grid, triangles restripped; skinned vertices
-   re-weighted to two bones), shape keys, shadows, and object animation tracks whose motion moved
+   re-weighted to their four heaviest bones), shape keys, shadows, and object animation tracks whose motion moved
    beyond the tolerances (resampled, step and cubic tracks included). Checked: exports imported
    unedited rewrite nothing; seeded random edits over every folder (moved and deleted geometry,
    Blender's two colour sets, reweighted skins, shape keys, moved mesh nodes, edited, resampled,
@@ -688,6 +688,14 @@ before going on with the whole conversion.
    packing. Rigid meshes already make a part per material. Checked: a checker material on half of
    Kite's faces draws green and blue in the game (`--mods`, Vulkan), and re-imports keep the same
    22 parts. Not checked: a new material on a rigid mesh. Alpha is the image's own.
+   *Four bones per vertex:* the importer keeps a skinned vertex's four heaviest bones (glTF's
+   JOINTS_0), where the Python tool kept two. The game never limited it: its decoder and both
+   renderers (the Vulkan shader and the PS2 microcode's port, `prog_mc03b`) read each vertex's own
+   count; the disc's models just use one or two (295,000 vertices with two, 178,000 with one, no
+   more). One or two bones are encoded exactly as before (one 256, two sharing 255), so unedited
+   imports still match the Python tool byte for byte; three or four share 255 the same way, the
+   largest remainders rounded up, a bone left with none dropped. Checked: Kite with 527 vertices
+   on four bones (their own two and two parents) draws the same on both renderers.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a
