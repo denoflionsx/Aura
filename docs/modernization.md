@@ -717,6 +717,19 @@ before going on with the whole conversion.
    from their chunks instead of GS memory (the records-only renderer of the GS retirement).
    Checked: a 256 x 256 rainbow image stored 32-bit and a 512 x 512 one stored 8-bit draw on
    Kite on Vulkan and the builtin renderer, and a guest online sees the host's 32-bit look.
+   *New bones:* a skin joint in the glTF that isn't one of the clump's objects becomes a bone of
+   its own on import (`new_bones`), named as in the glTF and under its glTF parent (one of the
+   body's bones or another new one; 64 bones at most, the game's bone ids being 6 bits): a name,
+   an object chunk and the clump's last node in `ccs.json`, and in every animation of the file a
+   name of its own, an external object linking it to the clump's (as the file's animations bind
+   to its bones) and a controller: the glTF animation of that name's channels for it (baked keys,
+   resampled as the other tracks), or its rest pose from the glTF held. The game moves only the
+   bones a motion names, so in another file's motion (an event's, a class move retargeted) the
+   bone stays as the body's last motion left it, following its parent. Importing again finds the
+   bone already there and adds nothing. A body with new bones isn't shared online (its skeleton
+   and motions differ from the receiver's). Checked: Kite's head skinned to a new bone under the
+   head, swung only in its idle motion, swings standing and is still walking and running, on
+   both renderers.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a

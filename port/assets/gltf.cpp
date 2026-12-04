@@ -4386,6 +4386,304 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
     return made;
 }
 
+
+// Bones Blender added: a skin's joints that aren't the clump's objects become objects of their own,
+// each under its glTF parent (a bone of the clump, or another added one), named as in the glTF.
+// ccs.json gains each one's name, its object chunk and its place at the clump's end; every
+// animation of the file gains a name of its own for it (the file's animations bind to the
+// clump's objects so: an external object per bone, linked to the clump's) and a controller: the
+// glTF animation of that name's channels for it, or else its rest pose from the glTF, held. The
+// game moves only the bones a motion names, so one no motion of another file names stays as the
+// last motion of this file left it, following its parent. Returns the names added.
+std::vector<std::string> new_bones(const fs::path& directory, const std::vector<std::pair<fs::path, Doc>>& docs)
+{
+    std::vector<std::string> added;
+    fs::path manifest_path = directory / "ccs.json";
+    std::string before = read_text(manifest_path);
+    Json manifest = parse(before);
+    Json& chunks = *manifest.find("chunks");
+    Json* index = nullptr;
+    Json* clump = nullptr;
+    int clumps = 0;
+    std::map<std::string, long long> objects; // the clump's objects by name
+    std::map<long long, std::string> object_names;
+    size_t last_obj = 0;
+    for (size_t i = 0; i < chunks.size(); i++) {
+        Json& c = chunks[i];
+        const std::string& type = c.at("type").str();
+        if (type == "Index") {
+            index = &c;
+        }
+        else if (type == "Clump") {
+            clump = &c;
+            clumps++;
+        }
+        else if (type == "Obj") {
+            last_obj = i;
+        }
+    }
+    if (!index || clumps != 1) {
+        return added; // (not a body: no skeleton to add to)
+    }
+    Json& names = *index->find("objects");
+    auto name_of = [&](long long id) { const Json& o = names[static_cast<size_t>(id)]; return o.is_string() ? o.str() : o.at("name").str(); };
+    auto file_of = [&](long long id) { const Json& o = names[static_cast<size_t>(id)]; return o.is_string() ? 0LL : o.at("file").as_int(); };
+    for (const Json& n : clump->at("nodes").items()) {
+        objects[name_of(n.as_int())] = n.as_int();
+        object_names[n.as_int()] = name_of(n.as_int());
+    }
+    long long body_file = objects.empty() ? 0 : file_of(objects.begin()->second);
+    // The joints to add, parents first, with their glTF node (for the rest pose and the channels).
+    struct NewBone {
+        std::string name, parent;
+        const Doc* doc;
+        size_t node;
+        long long id = 0;
+    };
+    std::vector<NewBone> bones;
+    for (const auto& [gltf_path, doc] : docs) {
+        const Json* nodes = doc.gltf.find("nodes");
+        const Json* skins = doc.gltf.find("skins");
+        if (!nodes || !skins) {
+            continue;
+        }
+        std::map<size_t, size_t> parent_node;
+        for (size_t n = 0; n < nodes->size(); n++) {
+            if (const Json* kids = (*nodes)[n].find("children")) {
+                for (const Json& k : kids->items()) {
+                    parent_node[static_cast<size_t>(k.as_int())] = n;
+                }
+            }
+        }
+        auto node_name = [&](size_t n) { const Json& node = (*nodes)[n]; return strip_suffix(node.has("name") ? node.at("name").str() : ""); };
+        std::vector<size_t> pending;
+        for (const Json& skin : skins->items()) {
+            for (const Json& j : skin.at("joints").items()) {
+                size_t n = static_cast<size_t>(j.as_int());
+                std::string name = node_name(n);
+                bool known = objects.count(name) || std::any_of(bones.begin(), bones.end(), [&](const NewBone& b) { return b.name == name; });
+                if (!known && std::find(pending.begin(), pending.end(), n) == pending.end()) {
+                    pending.push_back(n);
+                }
+            }
+        }
+        while (!pending.empty()) {
+            bool progress = false;
+            for (size_t k = 0; k < pending.size();) {
+                size_t n = pending[k];
+                std::string name = node_name(n);
+                auto p = parent_node.find(n);
+                if (p == parent_node.end()) {
+                    throw std::runtime_error("bone '" + name + "': a new bone must be under one of the body's bones");
+                }
+                std::string parent = node_name(p->second);
+                bool parent_new = std::any_of(bones.begin(), bones.end(), [&](const NewBone& b) { return b.name == parent; });
+                if (!objects.count(parent) && !parent_new) {
+                    if (std::find(pending.begin(), pending.end(), p->second) == pending.end()) {
+                        throw std::runtime_error("bone '" + name + "': its parent '" + parent + "' is neither one of the body's bones nor a new one");
+                    }
+                    k++;
+                    continue;
+                }
+                const Json& node = (*nodes)[n];
+                if (node.has("matrix")) {
+                    throw std::runtime_error("bone '" + name + "': its node has a matrix; export translation, rotation and scale");
+                }
+                if (const Json* sc = node.find("scale")) {
+                    for (const Json& v : sc->items()) {
+                        if (!(v.as_double() > 0.0)) {
+                            throw std::runtime_error("bone '" + name + "': a new bone's scale must be positive");
+                        }
+                    }
+                }
+                if (name.empty() || name.size() >= 30) {
+                    throw std::runtime_error("bone '" + name + "': a bone's name must be 1 to 29 characters");
+                }
+                for (char ch : name) {
+                    if (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) >= 0x7F) {
+                        throw std::runtime_error("bone '" + name + "': a bone's name must be printable ASCII");
+                    }
+                }
+                bones.push_back({ name, parent, &doc, n });
+                pending.erase(pending.begin() + static_cast<long>(k));
+                progress = true;
+            }
+            if (!progress) {
+                throw std::runtime_error("new bones whose parents loop");
+            }
+        }
+    }
+    if (bones.empty()) {
+        return added;
+    }
+    size_t total = clump->at("nodes").size() + bones.size();
+    if (total > 64) {
+        throw std::runtime_error("the skeleton would have " + std::to_string(total) + " bones; the game takes 64 at most");
+    }
+    // Names, object chunks and the clump's nodes.
+    auto add_name = [&](const std::string& n, long long file) {
+        Json o = Json::object();
+        o.set("name", n);
+        o.set("file", file);
+        names.push(o);
+        return static_cast<long long>(names.size() - 1);
+    };
+    std::vector<Json> obj_chunks;
+    for (NewBone& b : bones) {
+        b.id = add_name(b.name, body_file);
+        objects[b.name] = b.id;
+        object_names[b.id] = b.name;
+        Json o = Json::object();
+        o.set("type", std::string("Obj"));
+        o.set("object", b.id);
+        o.set("parent", objects.at(b.parent));
+        o.set("model", 0LL);
+        o.set("shadow", 0LL);
+        o.set("name", b.name);
+        obj_chunks.push_back(o);
+        clump->find("nodes")->push(Json(b.id));
+        added.push_back(b.name);
+    }
+    chunks.items().insert(chunks.items().begin() + static_cast<long>(last_obj + 1), obj_chunks.begin(), obj_chunks.end());
+    // Each animation's names: the external objects before its Anime chunk link its names to the
+    // clump's objects; its new ones go after them, under its own name for the parent.
+    std::map<std::string, std::map<std::string, long long>> anim_ids; // animation file -> bone -> its name there
+    for (size_t i = 0; i < chunks.size(); i++) {
+        if (chunks[i].at("type").str() != "Anime") {
+            continue;
+        }
+        std::map<std::string, long long> local; // the clump's object's name -> the animation's
+        long long file = -1;
+        size_t last_ext = i;
+        for (size_t k = i; k-- > 0;) {
+            const Json& c = chunks[k];
+            const std::string& type = c.at("type").str();
+            if (type == "Anime") {
+                break;
+            }
+            if (type != "ExtObj") {
+                continue;
+            }
+            const Json& f = c.at("fields");
+            auto linked = object_names.find(f.at("linked_object").as_int());
+            if (linked != object_names.end()) {
+                local[linked->second] = f.at("object").as_int();
+                file = file_of(f.at("object").as_int());
+            }
+            if (last_ext == i) {
+                last_ext = k; // (the last of them)
+            }
+        }
+        if (file < 0) {
+            continue; // (an animation of no clump object of this file's)
+        }
+        std::vector<Json> exts;
+        for (const NewBone& b : bones) {
+            long long id = add_name(b.name, file);
+            local[b.name] = id;
+            Json f = Json::object();
+            f.set("object", id);
+            f.set("parent", local.count(b.parent) ? local.at(b.parent) : 0LL);
+            f.set("linked_object", b.id);
+            Json e = Json::object();
+            e.set("type", std::string("ExtObj"));
+            e.set("fields", f);
+            exts.push_back(e);
+        }
+        size_t at = last_ext == i ? i : last_ext + 1;
+        chunks.items().insert(chunks.items().begin() + static_cast<long>(at), exts.begin(), exts.end());
+        i += exts.size();
+        anim_ids[chunks[i].at("data").str()] = std::map<std::string, long long>();
+        for (const NewBone& b : bones) {
+            anim_ids[chunks[i].at("data").str()][b.name] = local.at(b.name);
+        }
+    }
+    write_if_changed(manifest_path, dumps(manifest));
+    // The controllers, values as the game's (through a folder that has the new objects).
+    Folder folder(directory);
+    for (const auto& [data, ids] : anim_ids) {
+        fs::path anim_path = directory / safe_relative(data);
+        Json anim = parse(read_text(anim_path));
+        std::string stem = anim_path.stem().u8string();
+        Json* anim_chunks = anim.find("chunks");
+        size_t last_ctrl = 0;
+        for (size_t k = 0; k < anim_chunks->size(); k++) {
+            const Json* t = (*anim_chunks)[k].find("type");
+            if (t && t->is_string() && t->str() == "Controller") {
+                last_ctrl = k + 1;
+            }
+        }
+        std::vector<Json> ctrls;
+        for (const NewBone& b : bones) {
+            long long obj = ids.at(b.name);
+            const Json& node = b.doc->gltf.at("nodes")[b.node];
+            // The glTF animation for this one (its name, or the longest name it starts with).
+            const Json* entry = nullptr;
+            if (const Json* animations = b.doc->gltf.find("animations")) {
+                for (const Json& e : animations->items()) {
+                    std::string label = e.has("name") ? e.at("name").str() : "";
+                    if (label == stem || (!entry && label.rfind(stem, 0) == 0)) {
+                        entry = &e;
+                    }
+                }
+            }
+            Json tracks = Json::object();
+            for (const char* path : { "translation", "rotation", "scale" }) {
+                Channel c;
+                if (entry) {
+                    for (const Json& channel : entry->at("channels").items()) {
+                        const Json& target = channel.at("target");
+                        if (!target.has("node") || static_cast<size_t>(target.at("node").as_int()) != b.node || !target.has("path") || target.at("path").str() != path) {
+                            continue;
+                        }
+                        const Json& sampler = entry->at("samplers")[static_cast<size_t>(channel.at("sampler").as_int())];
+                        for (const auto& v : read_accessor(*b.doc, sampler.at("input").as_int())) {
+                            Num x = v[0] * I(FPS);
+                            c.times.push_back(std::fabs(x.v - std::nearbyint(x.v)) < 1e-3 ? I(pyround(x.v)) / I(FPS) : v[0]);
+                        }
+                        for (const auto& v : read_accessor(*b.doc, sampler.at("output").as_int())) {
+                            c.values.push_back(v);
+                        }
+                        c.interpolation = sampler.has("interpolation") ? sampler.at("interpolation").str() : "LINEAR";
+                        if (c.interpolation == "CUBICSPLINE") {
+                            throw std::runtime_error("bone '" + b.name + "': cubic-spline keys aren't read for a new bone; bake its motion");
+                        }
+                    }
+                }
+                if (c.times.empty()) { // (its rest pose, held)
+                    NV v;
+                    const Json* given = node.find(path);
+                    std::vector<double> defaults = std::string(path) == "rotation" ? std::vector<double> { 0, 0, 0, 1 } : std::string(path) == "scale" ? std::vector<double> { 1, 1, 1 } : std::vector<double> { 0, 0, 0 };
+                    for (size_t k = 0; k < defaults.size(); k++) {
+                        v.push_back(given ? num((*given)[k]) : Num(defaults[k]));
+                    }
+                    if (std::string(path) == "scale" && std::all_of(v.begin(), v.end(), [](Num x) { return std::fabs(x.v - 1.0) < 1e-6; })) {
+                        continue; // (1: what the game takes without a track)
+                    }
+                    c.times = { I(0) };
+                    c.values = { v };
+                    c.interpolation = "LINEAR";
+                }
+                auto [track_name, track] = rebuilt_track(folder, obj, path, c, nullptr);
+                tracks.set(track_name, track);
+                if (track.is_object()) {
+                    long long last = track.at("keys")[track.at("keys").size() - 1][0].as_int();
+                    anim.set("frames", std::max<long long>(anim.at("frames").as_int(), last + 1));
+                }
+            }
+            Json ctrl = Json::object();
+            ctrl.set("type", std::string("Controller"));
+            ctrl.set("object", obj);
+            ctrl.set("tracks", tracks);
+            ctrls.push_back(ctrl);
+        }
+        anim_chunks->items().insert(anim_chunks->items().begin() + static_cast<long>(last_ctrl), ctrls.begin(), ctrls.end());
+        write_if_changed(anim_path, dumps(anim));
+    }
+    ps2_log("[blender] %s: %zu new bone(s) (%zu now), in %zu animation(s)", directory.filename().u8string().c_str(), bones.size(), total, anim_ids.size());
+    return added;
+}
+
 } // namespace
 
 std::vector<std::string> gltf_import(const fs::path& directory)
@@ -4426,6 +4724,7 @@ std::vector<std::string> gltf_import(const fs::path& directory)
             docs.emplace_back(f, load_doc(f));
         }
         added = new_materials(directory, docs);
+        new_bones(directory, docs);
     }
     Folder folder(directory);
     std::map<std::string, std::string> stems;
