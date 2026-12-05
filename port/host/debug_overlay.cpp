@@ -801,8 +801,13 @@ void init_vulkan(SDL_Window* window, vk::Renderer* renderer)
     apply_dpi_and_scale();
 }
 
+namespace {
+void flush_vk_uploads();
+}
+
 void render_vulkan(VkCommandBuffer cmd)
 {
+    flush_vk_uploads(); // (any made after the frame's windows: before the draw that may use them)
     ImDrawData* draw = ImGui::GetDrawData();
     if (g_ready && g_vk && g_drawn && draw && draw->CmdListsCount > 0) ImGui_ImplVulkan_RenderDrawData(draw, cmd);
 }
@@ -817,6 +822,48 @@ struct VkTexture {
     VkImageView view = VK_NULL_HANDLE;
 };
 std::map<unsigned long long, VkTexture> g_vk_textures;
+// Uploads made this frame, sent together (flush_vk_uploads) before the overlay draws: one submit
+// and wait each, a window opening with many icons waited on the GPU once per icon.
+struct VkUpload {
+    VkImage image;
+    VkExtent3D extent;
+    VkBuffer staging;
+    VmaAllocation staging_alloc;
+};
+std::vector<VkUpload> g_vk_uploads;
+
+void flush_vk_uploads()
+{
+    if (g_vk_uploads.empty() || !g_vk || !g_vk->valid()) {
+        return;
+    }
+    vk::Context& ctx = g_vk->context();
+    ctx.submit_immediate([&](VkCommandBuffer cmd) {
+        for (const VkUpload& u : g_vk_uploads) {
+            VkImageMemoryBarrier b { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = u.image;
+            b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+            VkBufferImageCopy region {};
+            region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            region.imageExtent = u.extent;
+            vkCmdCopyBufferToImage(cmd, u.staging, u.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+        }
+    });
+    for (const VkUpload& u : g_vk_uploads) {
+        vmaDestroyBuffer(ctx.allocator(), u.staging, u.staging_alloc);
+    }
+    g_vk_uploads.clear();
+}
 
 unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
 {
@@ -837,7 +884,7 @@ unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
     if (vmaCreateImage(ctx.allocator(), &ii, &ai, &t.image, &t.alloc, nullptr) != VK_SUCCESS) {
         return 0;
     }
-    // The pixels through a staging buffer, in one immediate submission.
+    // The pixels through a staging buffer, copied with this frame's other uploads (flush_vk_uploads).
     VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * static_cast<VkDeviceSize>(h) * 4;
     VkBufferCreateInfo bi { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
     bi.size = bytes;
@@ -854,38 +901,22 @@ unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
     }
     std::memcpy(staging_info.pMappedData, rgba, static_cast<size_t>(bytes));
     vmaFlushAllocation(ctx.allocator(), staging_alloc, 0, VK_WHOLE_SIZE);
-    bool ok = ctx.submit_immediate([&](VkCommandBuffer cmd) {
-        VkImageMemoryBarrier b { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        b.image = t.image;
-        b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-        VkBufferImageCopy region {};
-        region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        region.imageExtent = ii.extent;
-        vkCmdCopyBufferToImage(cmd, staging, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-    });
-    vmaDestroyBuffer(ctx.allocator(), staging, staging_alloc);
+    g_vk_uploads.push_back({ t.image, ii.extent, staging, staging_alloc }); // (sent with the frame's others)
+    bool ok = true;
     VkImageViewCreateInfo vi { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
     vi.image = t.image;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vi.format = ii.format;
     vi.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     if (!ok || vkCreateImageView(ctx.device(), &vi, nullptr, &t.view) != VK_SUCCESS) {
+        flush_vk_uploads(); // (its copy is queued: sent before the image goes)
         vmaDestroyImage(ctx.allocator(), t.image, t.alloc);
         return 0;
     }
     // (the backend's pool holds 128 sets: the font's and these)
     VkDescriptorSet set = ImGui_ImplVulkan_AddTexture(t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     if (set == VK_NULL_HANDLE) {
+        flush_vk_uploads();
         vkDestroyImageView(ctx.device(), t.view, nullptr);
         vmaDestroyImage(ctx.allocator(), t.image, t.alloc);
         return 0;
@@ -987,6 +1018,7 @@ void free_textures(const unsigned long long* ids, int n)
 #ifdef IMOQ_VULKAN
     if (g_vk && g_vk->valid()) {
         vk::Context& ctx = g_vk->context();
+        flush_vk_uploads(); // (a texture made and freed before the overlay drew)
         vkDeviceWaitIdle(ctx.device()); // (none may be in a frame still drawing)
         for (int i = 0; i < n; i++) {
             auto it = g_vk_textures.find(ids[i]);
@@ -1190,6 +1222,9 @@ void frame()
 #endif
     if (hud_edit) draw_hud_layout_editor();
 
+#ifdef IMOQ_VULKAN
+    flush_vk_uploads(); // the textures this frame's windows made, in one submit
+#endif
     ImGui::Render();
     g_drawn = true;
     if (g_renderer) ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_renderer);
