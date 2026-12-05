@@ -2041,6 +2041,13 @@ int main(int argc, char** argv)
                 next = std::chrono::steady_clock::now();
                 continue;
             }
+            if (ps2::server_mode()) {
+                // A dedicated server draws nothing: one loop per game tick (30 Hz), slept to the
+                // millisecond with no spin (at 60 Hz with the spin an idle server took 4-5% of a core).
+                next = std::max(next + std::chrono::nanoseconds(static_cast<int64_t>(1e9 / 30.0)), std::chrono::steady_clock::now());
+                std::this_thread::sleep_until(next);
+                continue;
+            }
             host::RenderSettings rs = host::settings::get();
             double cap_hz = 1.0 / ps2::kMinDtSec;
             if (rs.fps_cap != host::kMonitorRefreshFps) {
