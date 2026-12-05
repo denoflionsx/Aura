@@ -352,7 +352,7 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
         if (!ps2::cdvd_find((std::string("\\STREAM\\") + file + ";1").c_str(), &lsn, &size)) {
             continue;
         }
-        auto tail = std::make_shared<std::vector<uint8_t>>();
+        auto tail = std::make_shared<ps2::CdvdTail>();
         size_t end = (size + SECTOR - 1) / SECTOR * SECTOR;
         for (const Json& e : entries.items()) {
             const std::string& source = e.at("source").str();
@@ -365,14 +365,22 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
             // Cached gzipped (the header's fields are the manifest's: part of the key).
             fs::path keyed = fs::is_directory(src, ec) ? src : fs::path(src) += ".bin";
             std::string identity = "stream:" + source + ":" + e.at("gzip").dump();
+            std::string cached = "stream-" + cache_key(identity, keyed) + ".gz";
             std::vector<uint8_t> member;
-            size_t payload_size = 0;
-            if (auto hit = cache_get("stream-" + cache_key(identity, keyed) + ".gz"); hit && hit->size() >= 4) {
-                member = std::move(*hit);
-                const uint8_t* t = &member[member.size() - 4];
-                payload_size = static_cast<size_t>(t[0] | t[1] << 8 | t[2] << 16 | static_cast<uint32_t>(t[3]) << 24); // (ISIZE)
+            size_t member_size = 0, payload_size = 0;
+            fs::path hit_file;
+            if (auto hit = cache_file(cached)) {
+                // Read in place from the cache file: only its ISIZE now.
+                std::ifstream f(*hit, std::ios::binary | std::ios::ate);
+                uint8_t t[4] = {};
+                std::streamoff n = f ? static_cast<std::streamoff>(f.tellg()) : 0;
+                if (n >= 4 && f.seekg(n - 4) && f.read(reinterpret_cast<char*>(t), 4)) {
+                    hit_file = *hit;
+                    member_size = static_cast<size_t>(n);
+                    payload_size = static_cast<size_t>(t[0] | t[1] << 8 | t[2] << 16 | static_cast<uint32_t>(t[3]) << 24); // (ISIZE)
+                }
             }
-            else {
+            if (hit_file.empty()) {
                 std::vector<uint8_t> payload;
                 try {
                     if (fs::is_directory(src, ec)) {
@@ -388,18 +396,24 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
                     continue;
                 }
                 member = gzip_member(payload, e.at("gzip"));
+                member_size = member.size();
                 payload_size = payload.size();
-                cache_put("stream-" + cache_key(identity, keyed) + ".gz", member);
+                cache_put(cached, member);
             }
             int64_t offset = static_cast<int64_t>(end + tail->size());
-            moved[{ file, e.at("offset").as_int() }] = { offset, static_cast<int64_t>(member.size()), static_cast<int64_t>(payload_size) };
-            tail->insert(tail->end(), member.begin(), member.end());
-            tail->resize((tail->size() + SECTOR - 1) / SECTOR * SECTOR, 0xFF);
+            moved[{ file, e.at("offset").as_int() }] = { offset, static_cast<int64_t>(member_size), static_cast<int64_t>(payload_size) };
+            if (!hit_file.empty()) {
+                tail->add_file(hit_file, 0, member_size);
+            }
+            else {
+                tail->add_bytes(std::move(member));
+            }
+            tail->pad(0xFF);
             count++;
             ps2_log("[assets] STREAM/%s: packed (%zu bytes) for %s", source.c_str(), payload_size, file.c_str());
         }
-        if (!tail->empty()) {
-            ps2::cdvd_overlay_extend("STREAM/" + file, lsn, size, tail);
+        if (tail->size() != 0) {
+            ps2::cdvd_overlay_extend("STREAM/" + file, lsn, size, std::shared_ptr<const ps2::CdvdTail>(tail));
         }
     }
     if (moved.empty()) {

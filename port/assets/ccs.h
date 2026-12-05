@@ -100,6 +100,8 @@ void cache_open(const std::filesystem::path& assets_dir);
 std::string cache_key(const std::string& identity, const std::filesystem::path& path);
 std::optional<std::vector<uint8_t>> cache_get(const std::string& name);
 void cache_put(const std::string& name, const std::vector<uint8_t>& bytes);
+// An entry's file, when the cache has it (marked used, counted as a hit): read from in place.
+std::optional<std::filesystem::path> cache_file(const std::string& name);
 int cache_sweep();
 // A file or folder in the cache this launch used (mods.cpp: unpacked archives, indexes): kept by the sweep.
 void cache_mark_used(const std::string& name);

@@ -94,6 +94,26 @@ std::optional<std::vector<uint8_t>> cache_get(const std::string& name)
     return bytes;
 }
 
+std::optional<fs::path> cache_file(const std::string& name)
+{
+    ps2::HostAllocScope host_alloc;
+    fs::path root;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        root = g_root;
+    }
+    std::error_code ec;
+    if (root.empty() || !fs::is_regular_file(root / name, ec)) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_misses++;
+        return std::nullopt;
+    }
+    mark_used(name);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_hits++;
+    return root / name;
+}
+
 void cache_put(const std::string& name, const std::vector<uint8_t>& bytes)
 {
     ps2::HostAllocScope host_alloc;

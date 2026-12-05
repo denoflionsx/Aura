@@ -487,7 +487,7 @@ int patch_voice_with(const std::map<std::string, fs::path>& edited)
             continue;
         }
         int channels = bank.find("BGM.BIN") != std::string::npos ? 2 : 1;
-        auto tail = std::make_shared<Bytes>();
+        auto tail = std::make_shared<ps2::CdvdTail>();
         size_t end = (size + 2047) / 2048 * 2048;
         for (const auto& [file, path] : files) {
             auto line = known->second.find(file);
@@ -495,38 +495,55 @@ int patch_voice_with(const std::map<std::string, fs::path>& edited)
                 ps2_log("[mods] %s/%s: no such line", bank.c_str(), file.c_str());
                 continue;
             }
-            std::ifstream f(path, std::ios::binary);
-            Bytes wav((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-            // The format chunk, then the data chunk (any chunks between skipped).
-            size_t at = 12;
-            int fmt_channels = 0, rate = 0, bits = 0;
-            size_t data_at = 0, data_size = 0;
-            while (wav.size() >= 12 && at + 8 <= wav.size() && std::memcmp(wav.data(), "RIFF", 4) == 0) {
-                uint32_t n = u32(wav, at + 4);
-                if (std::memcmp(&wav[at], "fmt ", 4) == 0 && at + 24 <= wav.size()) {
-                    fmt_channels = wav[at + 10] | wav[at + 11] << 8;
-                    rate = static_cast<int>(u32(wav, at + 12));
-                    bits = wav[at + 22] | wav[at + 23] << 8;
+            // The format chunk, then the data chunk (any chunks between skipped); only the headers are
+            // read: the samples are read from the file in place when the game plays the line.
+            std::ifstream f(path, std::ios::binary | std::ios::ate);
+            uint64_t wav_size = f ? static_cast<uint64_t>(f.tellg()) : 0;
+            auto read_at = [&](uint64_t at, size_t n) {
+                Bytes b(n);
+                f.clear();
+                if (!f.seekg(static_cast<std::streamoff>(at)) || !f.read(reinterpret_cast<char*>(b.data()), static_cast<std::streamsize>(n))) {
+                    b.clear();
                 }
-                else if (std::memcmp(&wav[at], "data", 4) == 0) {
-                    data_at = at + 8;
-                    data_size = std::min<size_t>(n, wav.size() - data_at);
+                return b;
+            };
+            uint64_t at = 12;
+            int fmt_channels = 0, rate = 0, bits = 0;
+            uint64_t data_at = 0, data_size = 0;
+            Bytes riff = wav_size >= 12 ? read_at(0, 4) : Bytes();
+            while (riff.size() == 4 && std::memcmp(riff.data(), "RIFF", 4) == 0 && at + 8 <= wav_size) {
+                Bytes chunk = read_at(at, 8);
+                if (chunk.size() != 8) {
                     break;
                 }
-                at += 8 + n + (n & 1);
+                uint32_t n = u32(chunk, 4);
+                if (std::memcmp(chunk.data(), "fmt ", 4) == 0 && at + 24 <= wav_size) {
+                    Bytes fmt = read_at(at + 8, 16);
+                    if (fmt.size() == 16) {
+                        fmt_channels = fmt[2] | fmt[3] << 8;
+                        rate = static_cast<int>(u32(fmt, 4));
+                        bits = fmt[14] | fmt[15] << 8;
+                    }
+                }
+                else if (std::memcmp(chunk.data(), "data", 4) == 0) {
+                    data_at = at + 8;
+                    data_size = std::min<uint64_t>(n, wav_size - data_at);
+                    break;
+                }
+                at += 8 + uint64_t(n) + (n & 1);
             }
             if (!data_at || fmt_channels != channels || rate != 48000 || bits != 16) {
                 ps2_log("[mods] %s/%s: not 16-bit PCM at 48000 Hz with %d channel(s): left out", bank.c_str(), file.c_str(), channels);
                 continue;
             }
             int32_t offset = static_cast<int32_t>(end + tail->size());
-            tail->insert(tail->end(), wav.begin() + static_cast<long>(data_at), wav.begin() + static_cast<long>(data_at + data_size));
-            tail->resize((tail->size() + 2047) / 2048 * 2048, 0);
+            tail->add_file(path, data_at, data_size);
+            tail->pad(0);
             moved[{ bank, line->second }] = { offset, static_cast<int32_t>(data_size) };
             placed++;
         }
-        if (!tail->empty()) {
-            ps2::cdvd_overlay_extend(bank, lsn, size, tail);
+        if (tail->size() != 0) {
+            ps2::cdvd_overlay_extend(bank, lsn, size, std::shared_ptr<const ps2::CdvdTail>(tail));
         }
     }
     // Every table entry playing a moved line.

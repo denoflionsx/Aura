@@ -22,6 +22,7 @@
 #include "libcdvd.h"
 
 #include <algorithm>
+#include <list>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -66,7 +67,8 @@ struct Virt {
                                      //  open while it's among the last kMaxOpenFiles used)
     std::FILE* f = nullptr;
     std::shared_ptr<std::vector<uint8_t>> mem = nullptr; // (or its bytes: a member packed from an unpacked tree)
-    uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
+    uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them,
+    std::shared_ptr<const ps2::CdvdTail> tail = nullptr; //  or its pieces)
     std::shared_ptr<ps2::ZipReader> zip = nullptr; // (or an archive's entry: stored ones read in place, deflated ones
     const ps2::ZipReader::Entry* entry = nullptr; //  decompressed into `mem` at first use, dropped when memory is short;
     std::shared_ptr<std::FILE> spill = nullptr;   //  a large one decompressed once into a temporary file read in place)
@@ -247,6 +249,62 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
 
 bool read_locked(uint32_t lsn, uint32_t count, void* dst);
 
+// Files the extended files' pieces come from, kept open while among the last few read (an LRU).
+std::list<std::pair<std::filesystem::path, std::FILE*>> g_part_files;
+
+std::FILE* part_file_locked(const std::filesystem::path& path)
+{
+    for (auto it = g_part_files.begin(); it != g_part_files.end(); ++it) {
+        if (it->first == path) {
+            g_part_files.splice(g_part_files.begin(), g_part_files, it);
+            return it->second;
+        }
+    }
+    std::FILE* f = ps2::open_file(path, "rb");
+    if (!f) {
+        return nullptr;
+    }
+    g_part_files.emplace_front(path, f);
+    if (g_part_files.size() > 8) {
+        std::fclose(g_part_files.back().second);
+        g_part_files.pop_back();
+    }
+    return f;
+}
+
+// n bytes of an extended file's pieces from `at`.
+bool read_tail_locked(const ps2::CdvdTail& t, uint64_t at, uint64_t n, uint8_t* out)
+{
+    auto it = std::upper_bound(t.starts.begin(), t.starts.end(), at);
+    size_t i = it == t.starts.begin() ? 0 : static_cast<size_t>(it - t.starts.begin()) - 1;
+    for (; n && i < t.parts.size(); i++) {
+        const ps2::CdvdTail::Part& p = t.parts[i];
+        uint64_t in = at - t.starts[i];
+        if (in >= p.size) {
+            continue;
+        }
+        uint64_t k = std::min(n, p.size - in);
+        if (p.bytes) {
+            std::memcpy(out, p.bytes->data() + in, static_cast<size_t>(k));
+        }
+        else {
+            std::FILE* f = part_file_locked(p.file);
+#ifdef _WIN32
+            bool sought = f && _fseeki64(f, static_cast<long long>(p.offset + in), SEEK_SET) == 0;
+#else
+            bool sought = f && fseeko(f, static_cast<off_t>(p.offset + in), SEEK_SET) == 0;
+#endif
+            if (!sought || std::fread(out, 1, static_cast<size_t>(k), f) != k) {
+                return false;
+            }
+        }
+        out += k;
+        at += k;
+        n -= k;
+    }
+    return true;
+}
+
 // A large archive entry's decompressed bytes in a temporary file (deleted when it closes, at exit);
 // null when there's none to be had (kept in memory then).
 std::shared_ptr<std::FILE> spill_to_temp(const std::vector<uint8_t>& bytes, const std::string& what)
@@ -350,11 +408,12 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
                 }
             }
             uint32_t tail_from = std::max(first, v.lsn + w.disc_sectors);
-            if (tail_from < last && w.mem) {
-                size_t at = static_cast<size_t>(tail_from - v.lsn - w.disc_sectors) * kSectorSize;
-                if (at < w.mem->size()) {
-                    size_t n = std::min<size_t>(static_cast<size_t>(last - tail_from) * kSectorSize, w.mem->size() - at);
-                    std::memcpy(out + static_cast<size_t>(tail_from - lsn) * kSectorSize, w.mem->data() + at, n);
+            if (tail_from < last && w.tail) {
+                uint64_t at = static_cast<uint64_t>(tail_from - v.lsn - w.disc_sectors) * kSectorSize;
+                uint64_t n = std::min<uint64_t>(static_cast<uint64_t>(last - tail_from) * kSectorSize, w.tail->total > at ? w.tail->total - at : 0);
+                if (n && !read_tail_locked(*w.tail, at, n, out + static_cast<size_t>(tail_from - lsn) * kSectorSize)) {
+                    ps2_log("[cdvd] %s: its appended part doesn't read", w.path.c_str());
+                    return false;
                 }
             }
             continue;
@@ -645,14 +704,54 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
     return false;
 }
 
-bool cdvd_overlay_extend(const std::string& rel, uint32_t disc_lsn, uint32_t disc_size, std::shared_ptr<std::vector<uint8_t>> tail)
+void CdvdTail::add_bytes(std::vector<uint8_t> b)
+{
+    if (b.empty()) {
+        return;
+    }
+    Part p;
+    p.size = b.size();
+    p.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(b));
+    starts.push_back(total);
+    total += p.size;
+    parts.push_back(std::move(p));
+}
+
+void CdvdTail::add_file(const std::filesystem::path& file, uint64_t offset, uint64_t size)
+{
+    if (!size) {
+        return;
+    }
+    Part p;
+    p.file = file;
+    p.offset = offset;
+    p.size = size;
+    starts.push_back(total);
+    total += size;
+    parts.push_back(std::move(p));
+}
+
+void CdvdTail::pad(uint8_t fill)
+{
+    uint64_t to = (total + kSectorSize - 1) / kSectorSize * kSectorSize;
+    if (to > total) {
+        add_bytes(std::vector<uint8_t>(static_cast<size_t>(to - total), fill));
+    }
+}
+
+bool cdvd_overlay_extend(const std::string& rel, uint32_t disc_lsn, uint32_t disc_size, std::shared_ptr<const CdvdTail> tail)
 {
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
     uint32_t disc_sectors = (disc_size + kSectorSize - 1) / kSectorSize;
-    uint32_t bytes = disc_sectors * kSectorSize + static_cast<uint32_t>(tail->size());
+    uint64_t bytes64 = static_cast<uint64_t>(disc_sectors) * kSectorSize + tail->total;
+    if (bytes64 > kMaxVirtBytes) {
+        ps2_log("[cdvd] %s: too large extended: the disc's is used", rel.c_str());
+        return false;
+    }
+    uint32_t bytes = static_cast<uint32_t>(bytes64);
     Virt nv { place_locked(bytes), (bytes + kSectorSize - 1) / kSectorSize, bytes, rel };
-    nv.mem = std::move(tail);
+    nv.tail = std::move(tail);
     nv.disc_lsn = disc_lsn;
     nv.disc_sectors = disc_sectors;
     g_virt.push_back(nv);

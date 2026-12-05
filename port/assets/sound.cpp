@@ -1495,7 +1495,7 @@ int patch_sound_with(const Json& manifest, const std::map<std::string, fs::path>
         std::vector<size_t> sequences;
     };
     std::map<std::string, Moved> moved;
-    auto tail = std::make_shared<Bytes>();
+    auto tail = std::make_shared<ps2::CdvdTail>();
     size_t end = round_up(size);
     for (const Json& n : manifest.at("banks").items()) {
         const std::string& name = n.str();
@@ -1507,10 +1507,13 @@ int patch_sound_with(const Json& manifest, const std::map<std::string, fs::path>
         ps2::status_progress("Packing an edited sound bank", 0, 0, name);
         Moved m;
         Bytes bank;
+        std::optional<fs::path> hit_file;
         try {
             std::string identity = "sound:" + name;
-            if (auto hit = cache_get("sound-" + cache_key(identity, folder) + ".bin")) {
-                bank = std::move(*hit);
+            if ((hit_file = cache_file("sound-" + cache_key(identity, folder) + ".bin"))) {
+                // Read once for its sizes; the game's reads then come from the cache file in place.
+                std::ifstream f(*hit_file, std::ios::binary);
+                bank.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
                 std::vector<Bank> parts = split(bank); // (the sizes, from the cached bank itself)
                 if (parts.size() != 1) {
                     throw std::runtime_error("a cached bank doesn't read");
@@ -1532,14 +1535,19 @@ int patch_sound_with(const Json& manifest, const std::map<std::string, fs::path>
             continue;
         }
         m.offset = end + tail->size();
-        tail->insert(tail->end(), bank.begin(), bank.end());
+        if (hit_file) {
+            tail->add_file(*hit_file, 0, bank.size());
+        }
+        else {
+            tail->add_bytes(std::move(bank));
+        }
         ps2_log("[assets] SNDDATA/%s: packed (%zu bytes of samples, %zu sequences)", name.c_str(), m.body, m.sequences.size());
         moved[name] = m;
     }
     if (moved.empty()) {
         return 0;
     }
-    ps2::cdvd_overlay_extend("DATA/SNDDATA.BIN", lsn, size, tail);
+    ps2::cdvd_overlay_extend("DATA/SNDDATA.BIN", lsn, size, std::shared_ptr<const ps2::CdvdTail>(tail));
     // sound.write_tables, in place: each entry loading a moved bank gets its offset and sizes.
     int patched = 0;
     for (const Json& decl : manifest.at("snddtbl").items()) {

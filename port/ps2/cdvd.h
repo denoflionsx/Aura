@@ -24,7 +24,24 @@ struct CdvdEntry {
 std::vector<CdvdEntry> cdvd_list(const char* dir);
 // The overlay's extended copy of disc file `rel` ("STREAM/STR1.BIN"): its own sectors (disc_lsn,
 // disc_size bytes), then `tail` from the next whole sector. cdvd_find finds it in place of the disc's.
-bool cdvd_overlay_extend(const std::string& rel, uint32_t disc_lsn, uint32_t disc_size, std::shared_ptr<std::vector<uint8_t>> tail);
+// An extended file's appended part as pieces: bytes in memory, or a range of a file on disk read as
+// the game reads it (a mod's voice lines, its cached cutscenes: not loaded at start and held for the
+// session). Offsets run on from the end of the last piece.
+struct CdvdTail {
+    struct Part {
+        std::shared_ptr<const std::vector<uint8_t>> bytes; // (or)
+        std::filesystem::path file;
+        uint64_t offset = 0, size = 0;
+    };
+    std::vector<Part> parts;
+    std::vector<uint64_t> starts; // each part's offset in the tail
+    uint64_t total = 0;
+    uint64_t size() const { return total; }
+    void add_bytes(std::vector<uint8_t> b);
+    void add_file(const std::filesystem::path& file, uint64_t offset, uint64_t size);
+    void pad(uint8_t fill); // to the next whole sector
+};
+bool cdvd_overlay_extend(const std::string& rel, uint32_t disc_lsn, uint32_t disc_size, std::shared_ptr<const CdvdTail> tail);
 // The disc image's sectors.
 uint32_t cdvd_sector_count();
 // Looks up "\\DIR\\FILE.EXT;1" style paths (case-insensitive, version optional).
