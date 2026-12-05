@@ -947,8 +947,11 @@ int main(int argc, char** argv)
                     std::error_code ec;
                     std::filesystem::remove_all(tree, ec);
                     ps2::status_set("Unpacking DATA.BIN");
-                    int n = PC_AssetsUnpack(tree.u8string().c_str());
-                    int b = assets::unpack_sound(tree);
+                    // (members only listed, not decoded, unless the round trip is asked for: S1)
+                    bool roundtrip = assets::base_roundtrip();
+                    int n = PC_AssetsUnpack(roundtrip ? tree.u8string().c_str() : "");
+                    int b = roundtrip ? assets::unpack_sound(tree) : 1;
+                    std::filesystem::create_directories(tree, ec);
                     std::string quarantine;
                     std::vector<assets::BaseExtra> extras;
                     bool volumes = n > 0 && b > 0 && assets::collect_volumes(by_volume, tree, &quarantine, &extras, &volumes_why);

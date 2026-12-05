@@ -227,6 +227,25 @@ bool ZipWriter::add_stored(const std::string& name, const void* data, size_t siz
 #endif
 }
 
+bool ZipWriter::add_stored_stream(const std::string& name, uint64_t size, const std::function<size_t(uint64_t, void*, size_t)>& read)
+{
+#ifdef IMOQ_HAVE_MINIZ
+    if (!m_open) {
+        return false;
+    }
+    auto call = [](void* opaque, mz_uint64 ofs, void* buf, size_t n) -> size_t {
+        return (*static_cast<const std::function<size_t(uint64_t, void*, size_t)>*>(opaque))(ofs, buf, n);
+    };
+    return mz_zip_writer_add_read_buf_callback(static_cast<mz_zip_archive*>(m_zip), name.c_str(), call, const_cast<std::function<size_t(uint64_t, void*, size_t)>*>(&read),
+               size, nullptr, nullptr, 0, 0 | MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE, nullptr, 0, nullptr, 0) != 0;
+#else
+    (void)name;
+    (void)size;
+    (void)read;
+    return false;
+#endif
+}
+
 bool ZipWriter::finish()
 {
 #ifdef IMOQ_HAVE_MINIZ

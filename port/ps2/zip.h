@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -51,6 +52,9 @@ public:
     // Raw deflate data (raw_deflate) of `size` bytes with CRC-32 `crc`, or stored bytes.
     bool add_deflated(const std::string& name, const std::vector<uint8_t>& raw_deflate, uint64_t size, uint32_t crc);
     bool add_stored(const std::string& name, const void* data, size_t size);
+    // Stored bytes read a piece at a time (read(offset, buffer, n) -> bytes read): a file of
+    // gigabytes isn't held whole.
+    bool add_stored_stream(const std::string& name, uint64_t size, const std::function<size_t(uint64_t, void*, size_t)>& read);
     bool finish();
 
 private:

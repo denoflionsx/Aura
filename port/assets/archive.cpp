@@ -17,6 +17,9 @@
 #include "ps2/zip.h"
 
 #include <algorithm>
+#include <functional>
+#include <map>
+#include <memory>
 #include <set>
 #include <atomic>
 #include <chrono>
@@ -118,6 +121,11 @@ void PC_AssetsEntry(const char* category_path, const char* name, unsigned int ls
 int PC_AssetsUnpackAll(const char* dir)
 {
     ps2::HostAllocScope host_alloc;
+    if (!dir || !*dir) { // (no folder: the members only listed, for the base archive: S1)
+        g_unpacked = std::move(g_members);
+        g_members.clear();
+        return static_cast<int>(g_unpacked.size());
+    }
     fs::path root = fs::path(dir) / "DATA" / "DATA.BIN";
     std::atomic<size_t> next { 0 };
     std::atomic<int> done { 0 };
@@ -332,6 +340,12 @@ int base_format(const fs::path& archive)
     return format;
 }
 
+bool base_roundtrip()
+{
+    const char* v = std::getenv("IMOQ_BASE_ROUNDTRIP");
+    return v && *v && std::strcmp(v, "0") != 0;
+}
+
 int write_base(const fs::path& tree, const fs::path& out, const std::vector<BaseExtra>& extras)
 {
     ps2::HostAllocScope host_alloc;
@@ -382,6 +396,10 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
         }
         jobs.push_back({ disc[i].path, disc[i].path == "DATA/SNDDATA.BIN" ? Job::SOUND : Job::DISC, i, {} });
     }
+    // The unpacked tree's round trip (each member repacked and compared with the disc's; the disc's
+    // kept either way) only checks the tools: done when asked (IMOQ_BASE_ROUNDTRIP=1, the tree
+    // then unpacked first), not at every first start.
+    const bool roundtrip = base_roundtrip();
     std::atomic<size_t> next { 0 }, done { 0 };
     std::atomic<int> differ { 0 }, failed { 0 };
     fs::path repacked = tree / ".repacked";
@@ -392,6 +410,14 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
             ps2::status_progress("Repacking", done.load() + 1, jobs.size(), j.name);
             try {
                 std::vector<uint8_t> data;
+                if (j.kind == Job::MEMBER && !roundtrip) {
+                    done++;
+                    continue; // (stored as the disc has it, read as it's written)
+                }
+                if (j.kind == Job::SOUND && !roundtrip) {
+                    done++;
+                    continue; // (likewise)
+                }
                 if (j.kind == Job::MEMBER) {
                     const Member& m = g_unpacked[j.index];
                     std::vector<uint8_t> payload, member = read_disc(m.lsn, m.size);
@@ -507,26 +533,102 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
     info.set("format", kBaseFormat);
     info.set("disc", ps2::cdvd_boot_file());
     info.set("files", static_cast<long long>(jobs.size()));
-    info.set("differ", differ.load());
+    if (roundtrip) {
+        info.set("differ", differ.load());
+    }
     std::string info_text = dumps(info);
     bool ok = zip.add_stored("imoq-base.json", info_text.data(), info_text.size());
-    for (size_t k = 0; k < jobs.size() && ok; k++) {
-        ps2::status_progress("Writing the archive", k + 1, jobs.size(), jobs[k].name);
-        if (jobs[k].kind == Job::DISC && jobs[k].index != SIZE_MAX && incompressible(jobs[k].name)) {
-            jobs[k].raw = read_disc(disc[jobs[k].index].lsn, disc[jobs[k].index].size);
-        }
-        else if (jobs[k].kind == Job::EXTRA && incompressible(jobs[k].name)) {
-            try {
-                jobs[k].raw = read_extra(jobs[k].index);
+    // Stored files read as they're written, a few megabytes at a time (movies and stream banks are
+    // hundreds of megabytes each; DATA.BIN's members, all of it): sectors from the disc, from
+    // another volume's image, or a file built here.
+    std::map<std::string, std::unique_ptr<IsoImage>> isos;
+    auto stream = [&](const std::string& name, uint64_t size, const std::function<bool(uint64_t, uint32_t, uint8_t*)>& read_sectors) {
+        constexpr uint64_t kBlock = 4u << 20;
+        std::vector<uint8_t> block;
+        uint64_t block_at = UINT64_MAX;
+        bool bad = false;
+        bool written = zip.add_stored_stream(name, size, [&](uint64_t ofs, void* buf, size_t n) -> size_t {
+            size_t got = 0;
+            while (got < n && ofs + got < size) {
+                uint64_t at = (ofs + got) / kBlock * kBlock;
+                if (at != block_at) {
+                    uint64_t len = std::min<uint64_t>(kBlock, size - at);
+                    block.resize(static_cast<size_t>((len + 2047) / 2048 * 2048));
+                    if (!read_sectors(at / 2048, static_cast<uint32_t>(block.size() / 2048), block.data())) {
+                        bad = true;
+                        return got;
+                    }
+                    block_at = at;
+                }
+                uint64_t in = ofs + got - at;
+                size_t k = static_cast<size_t>(std::min<uint64_t>({ n - got, std::min<uint64_t>(kBlock, size - at) - in }));
+                std::memcpy(static_cast<uint8_t*>(buf) + got, block.data() + in, k);
+                got += k;
             }
-            catch (const std::exception& e) {
-                ps2_log("[assets] base: %s: %s", jobs[k].name.c_str(), e.what());
-                ok = false;
+            return got;
+        });
+        if (bad) {
+            ps2_log("[assets] base: %s doesn't read", name.c_str());
+        }
+        return written && !bad;
+    };
+    for (size_t k = 0; k < jobs.size() && ok; k++) {
+        Job& j = jobs[k];
+        ps2::status_progress("Writing the archive", k + 1, jobs.size(), j.name);
+        bool member = j.kind == Job::MEMBER && !roundtrip, sound = j.kind == Job::SOUND && !roundtrip;
+        if (member || sound || (j.kind == Job::DISC && j.index != SIZE_MAX && incompressible(j.name))) {
+            uint32_t lsn = member ? g_unpacked[j.index].lsn : disc[j.index].lsn;
+            uint64_t size = member ? g_unpacked[j.index].size : disc[j.index].size;
+            ok = stream(j.name, size, [&](uint64_t sector, uint32_t count, uint8_t* out) { return ps2::cdvd_read_sectors(lsn + static_cast<uint32_t>(sector), count, out); });
+        }
+        else if (j.kind == Job::EXTRA && incompressible(j.name)) {
+            const BaseExtra& x = extras[j.index];
+            if (!x.iso.empty()) {
+                auto& iso = isos[x.iso];
+                if (!iso) {
+                    iso = std::make_unique<IsoImage>();
+                    if (!iso->open(x.iso)) {
+                        ps2_log("[assets] base: %s doesn't open", x.iso.c_str());
+                        ok = false;
+                        break;
+                    }
+                }
+                ok = stream(j.name, x.size, [&](uint64_t sector, uint32_t count, uint8_t* out) {
+                    try {
+                        std::vector<uint8_t> b = iso->read(x.lsn + static_cast<uint32_t>(sector), count * 2048u);
+                        std::memcpy(out, b.data(), std::min<size_t>(b.size(), count * 2048u));
+                        return true;
+                    }
+                    catch (const std::exception&) {
+                        return false;
+                    }
+                });
+            }
+            else {
+                std::FILE* f = ps2::open_file(x.host_file, "rb");
+                std::error_code fec;
+                uint64_t size = fs::file_size(x.host_file, fec);
+                ok = f && !fec && stream(j.name, size, [&](uint64_t sector, uint32_t count, uint8_t* out) {
+                    std::memset(out, 0, count * 2048u);
+#ifdef _WIN32
+                    if (_fseeki64(f, static_cast<long long>(sector * 2048), SEEK_SET) != 0) return false;
+#else
+                    if (fseeko(f, static_cast<off_t>(sector * 2048), SEEK_SET) != 0) return false;
+#endif
+                    std::fread(out, 1, count * 2048u, f); // (the last block short: the rest zeros, not taken)
+                    return !std::ferror(f);
+                });
+                if (f) std::fclose(f);
+            }
+            if (!ok) {
+                ps2_log("[assets] base: %s: doesn't read", j.name.c_str());
                 break;
             }
         }
-        ok = jobs[k].deflated ? zip.add_deflated(jobs[k].name, jobs[k].raw, jobs[k].size, jobs[k].crc) : zip.add_stored(jobs[k].name, jobs[k].raw.data(), jobs[k].raw.size());
-        std::vector<uint8_t>().swap(jobs[k].raw);
+        else {
+            ok = j.deflated ? zip.add_deflated(j.name, j.raw, j.size, j.crc) : zip.add_stored(j.name, j.raw.data(), j.raw.size());
+        }
+        std::vector<uint8_t>().swap(j.raw);
     }
     ok = zip.finish() && ok;
     // Read back before it replaces anything: every file there. (Closed before the rename: Windows
@@ -555,7 +657,12 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
         fs::remove(tmp, rec);
         return 0;
     }
-    ps2_log("[assets] base: %s written (%zu files; %d repacked differently, the disc's used)", out.u8string().c_str(), jobs.size(), differ.load());
+    if (roundtrip) {
+        ps2_log("[assets] base: %s written (%zu files; %d repacked differently, the disc's used)", out.u8string().c_str(), jobs.size(), differ.load());
+    }
+    else {
+        ps2_log("[assets] base: %s written (%zu files)", out.u8string().c_str(), jobs.size());
+    }
     return static_cast<int>(jobs.size());
 }
 

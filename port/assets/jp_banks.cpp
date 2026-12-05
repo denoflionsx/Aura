@@ -14,6 +14,7 @@
 #include "ps2/status.h"
 #include "ps2/zip.h"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -262,7 +263,7 @@ Bytes japanese_voice(const Bytes& en_dec, const Bytes& jp_dec)
 Bytes gzip_member(const Bytes& data)
 {
     uint32_t crc = 0;
-    Bytes z = ps2::zip_deflate(data, 9, &crc);
+    Bytes z = ps2::zip_deflate(data, 6, &crc);
     if (z.empty() && !data.empty()) {
         throw std::runtime_error("deflate failed");
     }
@@ -375,8 +376,14 @@ int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation
                             j.blob = std::move(en_raw);
                         }
                         else {
-                            Bytes jp_raw = jp_iso.read(jp_lsn + std::get<0>(*j.jp) / kSector, std::get<1>(*j.jp));
-                            Bytes dec = japanese_voice(gunzip_bytes(en_raw), gunzip_bytes(jp_raw));
+                            // (each copy let go once used: a sub-stream decodes to tens of
+                            // megabytes, and every thread holds one)
+                            Bytes en_dec = gunzip_bytes(en_raw);
+                            Bytes().swap(en_raw);
+                            Bytes jp_dec = gunzip_bytes(jp_iso.read(jp_lsn + std::get<0>(*j.jp) / kSector, std::get<1>(*j.jp)));
+                            Bytes dec = japanese_voice(en_dec, jp_dec);
+                            Bytes().swap(en_dec);
+                            Bytes().swap(jp_dec);
                             j.dec_len = static_cast<uint32_t>(dec.size());
                             j.blob = gzip_member(dec);
                         }
@@ -389,7 +396,9 @@ int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation
                 }
             };
             std::vector<std::thread> threads;
-            for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++) {
+            // (at most 6 at once: each holds a sub-stream's copies, up to a few hundred megabytes;
+            // more threads only raised the first start's memory, on 16 cores 5 GB, for little time)
+            for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency(), 1u, 6u); t++) {
                 threads.emplace_back(work);
             }
             for (std::thread& t : threads) {

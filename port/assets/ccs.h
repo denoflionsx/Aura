@@ -129,6 +129,9 @@ struct BaseExtra {
     uint32_t lsn = 0, size = 0;
     std::filesystem::path host_file; // a file on this machine
 };
+// IMOQ_BASE_ROUNDTRIP=1: the base build unpacks DATA.BIN and the sound archive to the tree and
+// checks each repacks as the disc has it (the tools' test); otherwise members are only listed.
+bool base_roundtrip();
 int write_base(const std::filesystem::path& tree, const std::filesystem::path& out, const std::vector<BaseExtra>& extras = {});
 // The layout write_base writes (imoq-base.json's "format"); bump it when that changes, and a base
 // archive written before is built again (from the disc images) instead of read. 2: the four
