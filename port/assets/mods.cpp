@@ -294,7 +294,7 @@ std::string manifest_sources(const std::string& base_id)
         id += "|" + ps2::cdvd_source(f);
     }
     id += "|" + ps2::cdvd_source(("\\" + ps2::cdvd_boot_file() + ";1").c_str());
-    return id;
+    return id + "|2"; // (2: a STREAM file's members sharing a name are told apart by index)
 }
 
 std::optional<Json> manifest(const char* which, const fs::path& assets_dir, const fs::path& cache, const std::string& sources)

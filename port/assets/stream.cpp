@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <array>
@@ -199,9 +200,21 @@ int unpack_stream(const fs::path& out, bool write_payloads)
             };
             std::vector<Job> jobs;
             Json entries = Json::array();
+            // A name the file's members share (the 4-in-1 disc names every one "tmp.ccs") gets the
+            // member's index, so each has its own folder: "tmp_007.ccs".
+            std::map<std::string, int> uses;
+            for (const StreamMember& m : list) {
+                uses[utf8_to_latin1(m.header.at("name").str())]++;
+            }
             for (size_t i = 0; i < list.size(); i++) {
                 const StreamMember& m = list[i];
                 std::string member = utf8_to_latin1(m.header.at("name").str());
+                if (uses[member] > 1) {
+                    size_t dot = member.rfind('.');
+                    char index[16];
+                    std::snprintf(index, sizeof index, "_%03zu", i);
+                    member = dot == std::string::npos ? member + index : member.substr(0, dot) + index + member.substr(dot);
+                }
                 std::string source = latin1_to_utf8(std::string(name) + "/" + member);
                 auto shared = payloads.find(japanese + "/" + member);
                 if (name != japanese && shared != payloads.end() && shared->second.first == m.digest) {

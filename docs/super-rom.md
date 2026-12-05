@@ -134,6 +134,8 @@ Done:
   dual-audio STR3E.BIN, and the Japanese Vol. 1/2 cutscene banks built as the decomp's
   repack_assets.py does (STREAM/STRJP.TBL patches the game's Japanese tables). About 6.5 GB.
 - The DATA.BIN catalog is the retail Quarantine disc's (tools/superrom_catalog.py).
+- Cutscene members all carry the gzip name `tmp.ccs` on these discs, so an unpacked tree and mods
+  name them by index where a STREAM file's names repeat: `STREAM/STRSUBE.BIN/tmp_003.ccs/`.
 - Checked: title, a new game's intro and name entry, an Infection save into Mac Anu, a field
   event; Windows on a real GPU.
 - A review of every port block whose neighbours changed found and fixed nine misplacements.
