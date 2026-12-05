@@ -20,9 +20,7 @@ using Clock = std::chrono::steady_clock;
 
 std::atomic<long long> g_wanted { 0 }; // when the host last asked (steady clock, ms)
 std::mutex g_mutex;
-imoq_ui_state g_latest;  // (g_mutex)
-bool g_have = false;      // (g_mutex)
-imoq_ui_state g_filling; // the game thread's own
+std::shared_ptr<const imoq_ui_state> g_latest; // (g_mutex) a new one each fill: the host holds it for its frame
 unsigned g_seq = 0;
 
 long long now_ms()
@@ -42,16 +40,25 @@ void ui_state_poll()
     if (now_ms() - g_wanted.load(std::memory_order_relaxed) > 1000) {
         return; // (no UI mod drawing: nothing to fill)
     }
-    std::memset(&g_filling, 0, sizeof g_filling);
-    g_filling.area = -1;
-    if (!imoq_fill_ui_state(&g_filling)) {
+    std::shared_ptr<imoq_ui_state> filling;
+    {
+        HostAllocScope host_alloc;
+        filling = std::make_shared<imoq_ui_state>(); // (zeroed)
+    }
+    filling->area = -1;
+    if (!imoq_fill_ui_state(filling.get())) {
         return;
     }
-    g_filling.seq = ++g_seq;
-    g_filling.frames = static_cast<unsigned>(g_swap_count);
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_latest = g_filling;
-    g_have = true;
+    filling->seq = ++g_seq;
+    filling->frames = static_cast<unsigned>(g_swap_count);
+    std::shared_ptr<const imoq_ui_state> old;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        old = std::move(g_latest);
+        g_latest = std::move(filling);
+    }
+    HostAllocScope host_alloc;
+    old.reset(); // (freed here when the host has let go of it)
 }
 
 namespace {
@@ -139,12 +146,18 @@ void effects_set_hidden(unsigned long long everyone, unsigned long long party)
 
 bool ui_state_get(imoq_ui_state* out)
 {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_have) {
+    std::shared_ptr<const imoq_ui_state> s = ui_state_latest();
+    if (!s) {
         return false;
     }
-    *out = g_latest;
+    *out = *s;
     return true;
+}
+
+std::shared_ptr<const imoq_ui_state> ui_state_latest()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_latest;
 }
 
 } // namespace ps2

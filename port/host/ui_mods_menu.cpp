@@ -20,7 +20,8 @@ namespace host::ui_mods {
 
 namespace {
 
-imoq_ui_state g_menu_state;
+const imoq_ui_state kNoMenuState {};
+const imoq_ui_state* g_menu_state_p = &kNoMenuState; // (frame()'s, held there for the frame)
 bool g_menu_have = false;
 
 struct MenuName {
@@ -130,14 +131,14 @@ const char* id_of(int type, int root)
 // menu.current(): { id, page } of the game's open menu, or nil.
 int l_current(lua_State* L)
 {
-    if (!g_menu_have || !g_menu_state.valid || g_menu_state.menu_type < 0) {
+    if (!g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type < 0) {
         lua_pushnil(L);
         return 1;
     }
-    int t = g_menu_state.menu_type;
+    int t = g_menu_state_p->menu_type;
     const MenuName* m = name_of(t);
     lua_createtable(L, 0, 2);
-    lua_pushstring(L, id_of(t, g_menu_state.menu_root));
+    lua_pushstring(L, id_of(t, g_menu_state_p->menu_root));
     lua_setfield(L, -2, "id");
     if (m) {
         lua_pushstring(L, m->page);
@@ -209,7 +210,7 @@ int l_release(lua_State* L)
 int l_close(lua_State* L)
 {
     Mod& m = mod_of(L);
-    if (!g_menu_have || g_menu_state.menu_type < 0 || !may_act_menu(m)) {
+    if (!g_menu_have || g_menu_state_p->menu_type < 0 || !may_act_menu(m)) {
         lua_pushboolean(L, 0);
         return 1;
     }
@@ -344,8 +345,8 @@ bool gate_words(const imoq_ui_state& s, const char* const text[3], int ids[3])
 
 const imoq_ui_item* kite_item(int category, int id)
 {
-    for (int i = 0; i < g_menu_state.item_count && i < IMOQ_UI_ITEMS; i++) {
-        const imoq_ui_item& it = g_menu_state.items[i];
+    for (int i = 0; i < g_menu_state_p->item_count && i < IMOQ_UI_ITEMS; i++) {
+        const imoq_ui_item& it = g_menu_state_p->items[i];
         if (it.category == category && it.id == id && it.count > 0) {
             return &it;
         }
@@ -356,7 +357,7 @@ const imoq_ui_item* kite_item(int category, int id)
 // What the snapshot can tell before the game is asked (it checks everything again): a reason, or null.
 const char* precheck(const imoq_ui_action& a)
 {
-    const imoq_ui_state& s = g_menu_state;
+    const imoq_ui_state& s = *g_menu_state_p;
     const imoq_ui_item* it = kite_item(a.category, a.id);
     switch (a.kind) {
     case IMOQ_ACT_PARTY_ADD: {
@@ -735,7 +736,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
     }
     case IMOQ_ACT_GATE: {
         const char* text[3] = { luaL_checkstring(L, 2), luaL_checkstring(L, 3), luaL_checkstring(L, 4) };
-        if (!g_menu_have || !gate_words(g_menu_state, text, a.words)) {
+        if (!g_menu_have || !gate_words(*g_menu_state_p, text, a.words)) {
             a.words[0] = -1;
         }
         break;
@@ -745,19 +746,19 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), -1, 99));
         break;
     }
-    bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
-        && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), act->menu) == 0;
+    bool open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type >= 0
+        && std::strcmp(id_of(g_menu_state_p->menu_type, g_menu_state_p->menu_root), act->menu) == 0;
     // The Personal actions (request 27) also run without the menu, when it could open now.
     bool personal = std::strcmp(act->menu, "personal") == 0 && a.kind != IMOQ_ACT_USE_KEY_ITEM;
-    if (!open && personal && g_menu_have && g_menu_state.valid && g_menu_state.personal_ready) {
+    if (!open && personal && g_menu_have && g_menu_state_p->valid && g_menu_state_p->personal_ready) {
         open = true;
     }
     // Options also change with no menu open (request 36), as they would from the Options menu.
-    if (!open && a.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0 && g_menu_state.options_valid) {
+    if (!open && a.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0 && g_menu_state_p->options_valid) {
         open = true;
     }
     if (!open) {
-        bool none_open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0;
+        bool none_open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0;
         return personal && none_open ? "not now" : "menu not open"; // (another menu open: that's the reason)
     }
     return precheck(a);
@@ -795,7 +796,7 @@ std::vector<std::string>* g_name_test = nullptr; // (the self-test: the registra
 // stage they belong to.
 int name_act(lua_State* L, const char* name)
 {
-    const imoq_ui_state& s = g_menu_state;
+    const imoq_ui_state& s = *g_menu_state_p;
     int stage = g_menu_have && s.valid && s.name_open ? s.name_stage : 0;
     int kind = 0;
     std::string text;
@@ -913,9 +914,9 @@ int l_can(lua_State* L)
                     const char* why = act_prepare(L, a, act);
                     return act_result(L, why == nullptr, why);
                 }
-                bool open = g_menu_have && g_menu_state.valid && g_menu_state.menu_type >= 0
-                    && std::strcmp(id_of(g_menu_state.menu_type, g_menu_state.menu_root), k.menu) == 0;
-                if (k.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state.valid && g_menu_state.menu_type < 0 && g_menu_state.options_valid) {
+                bool open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type >= 0
+                    && std::strcmp(id_of(g_menu_state_p->menu_type, g_menu_state_p->menu_root), k.menu) == 0;
+                if (k.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0 && g_menu_state_p->options_valid) {
                     open = true; // (no menu open: options change anyway)
                 }
                 return act_result(L, open, open ? nullptr : "menu not open");
@@ -934,7 +935,7 @@ int l_can(lua_State* L)
 // order and words; nil when it isn't a list of choices (an item list, a status page).
 int l_options(lua_State* L)
 {
-    const imoq_ui_state& s = g_menu_state;
+    const imoq_ui_state& s = *g_menu_state_p;
     if (!g_menu_have || !s.valid || s.menu_type < 0 || s.opt_count <= 0) {
         lua_pushnil(L);
         return 1;
@@ -994,15 +995,15 @@ int l_options(lua_State* L)
 int menu_step(lua_State* L, int kind, int row)
 {
     Mod& m = mod_of(L);
-    if (!g_menu_have || !g_menu_state.valid || g_menu_state.menu_type < 0) {
+    if (!g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type < 0) {
         return act_result(L, false, "menu not open");
     }
     if (kind == IMOQ_ACT_CHOOSE
-        && (row < 0 || row >= g_menu_state.opt_count || (g_menu_state.opt_disabled >> row & 1ull))) {
+        && (row < 0 || row >= g_menu_state_p->opt_count || (g_menu_state_p->opt_disabled >> row & 1ull))) {
         return act_result(L, false, "can't choose that");
     }
-    if (kind == IMOQ_ACT_PAGE && (row < 0 || row >= g_menu_state.opt_pages)) {
-        return act_result(L, false, g_menu_state.opt_pages ? "no such page" : "no pages");
+    if (kind == IMOQ_ACT_PAGE && (row < 0 || row >= g_menu_state_p->opt_pages)) {
+        return act_result(L, false, g_menu_state_p->opt_pages ? "no such page" : "no pages");
     }
     if (!may_act_menu(m)) {
         return act_result(L, false, "no click");
@@ -1127,7 +1128,7 @@ int l_gate_status(lua_State* L)
     static const char* const kRows[9] = { "Field Type", "Dungeon", "Weather", "Ground Level", "Structures", "Area Level",
         "Monsters", "Items", "Magic Portals" };
     const char* text[3] = { luaL_checkstring(L, 1), luaL_checkstring(L, 2), luaL_checkstring(L, 3) };
-    const imoq_ui_state& s = g_menu_state;
+    const imoq_ui_state& s = *g_menu_state_p;
     bool open = g_menu_have && s.valid && s.menu_type >= 0 && std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0;
     int ids[3];
     if (!open || !gate_words(s, text, ids)) {
@@ -1222,10 +1223,10 @@ int l_gate_status(lua_State* L)
 
 bool menu_replaced_now(const std::vector<const Mod*>& drawing)
 {
-    if (!g_menu_have || !g_menu_state.valid || g_menu_state.menu_type < 0) {
+    if (!g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type < 0) {
         return false;
     }
-    const char* id = id_of(g_menu_state.menu_type, g_menu_state.menu_root);
+    const char* id = id_of(g_menu_state_p->menu_type, g_menu_state_p->menu_root);
     for (const Mod* m : drawing) {
         if (std::find(m->menus_replaced.begin(), m->menus_replaced.end(), id) != m->menus_replaced.end()) {
             return true;
@@ -1242,7 +1243,7 @@ std::vector<int>* g_dialog_test = nullptr; // (the self-test: the requests, not 
 int dialog_ask(lua_State* L, int choice)
 {
     Mod& m = mod_of(L);
-    const imoq_ui_state& s = g_menu_state;
+    const imoq_ui_state& s = *g_menu_state_p;
     if (!g_menu_have || !s.valid || s.dialog_kind <= 0) {
         return act_result(L, false, "no dialog");
     }
@@ -1305,7 +1306,7 @@ void menu_set_state(const imoq_ui_state* s)
     }
     g_menu_have = s != nullptr;
     if (s) {
-        g_menu_state = *s;
+        g_menu_state_p = s;
     }
 }
 

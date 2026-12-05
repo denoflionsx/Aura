@@ -23,7 +23,8 @@ namespace host::ui_mods {
 
 namespace {
 
-imoq_ui_state g_state;
+const imoq_ui_state kNoState {};
+const imoq_ui_state* g_state_p = &kNoState; // (frame()'s, held there for the frame)
 bool g_have = false;
 std::vector<unsigned>* g_test_presses = nullptr;
 
@@ -50,10 +51,10 @@ unsigned bits_of(lua_State* L, int i)
     }
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
         if (std::strcmp(name, kActions[k]) == 0) {
-            if (!g_have || !g_state.valid) {
+            if (!g_have || !g_state_p->valid) {
                 return 0; // (no scene: the save's buttons aren't known)
             }
-            return g_state.pad_assign[k];
+            return g_state_p->pad_assign[k];
         }
     }
     return static_cast<unsigned>(luaL_error(L, "no button or action \"%s\" (see input.buttons() and input.actions())", name));
@@ -61,7 +62,7 @@ unsigned bits_of(lua_State* L, int i)
 
 bool may_act(const Mod& m)
 {
-    return m.gesture && !layout_mode() && g_have && g_state.valid;
+    return m.gesture && !layout_mode() && g_have && g_state_p->valid;
 }
 
 // input.press(name [, name...]): those buttons pressed together, for the next two game frames (as a
@@ -108,13 +109,13 @@ int l_target(lua_State* L)
     bool known = false;
     auto is = [&](const imoq_ui_char& c) { return c.present && c.key == (unsigned)key && !c.cond[0]; };
     for (int i = 0; i < IMOQ_UI_PARTY; i++) {
-        known |= is(g_state.party[i]);
+        known |= is(g_state_p->party[i]);
     }
-    for (int i = 0; i < g_state.enemy_count && i < IMOQ_UI_ENEMIES; i++) {
-        known |= is(g_state.enemies[i]);
+    for (int i = 0; i < g_state_p->enemy_count && i < IMOQ_UI_ENEMIES; i++) {
+        known |= is(g_state_p->enemies[i]);
     }
-    known |= is(g_state.target);
-    if (g_state.party[0].present && g_state.party[0].key == (unsigned)key) {
+    known |= is(g_state_p->target);
+    if (g_state_p->party[0].present && g_state_p->party[0].key == (unsigned)key) {
         known = false; // (not Kite himself)
     }
     if (!known) {
@@ -182,7 +183,7 @@ int l_use_item(lua_State* L)
 int l_hover_target(lua_State* L)
 {
     lua_Integer key = luaL_checkinteger(L, 1);
-    if (layout_mode() || !g_have || !g_state.valid || key <= 0 || key > 0xFFFFFFFFll) {
+    if (layout_mode() || !g_have || !g_state_p->valid || key <= 0 || key > 0xFFFFFFFFll) {
         return 0;
     }
     if (g_test_presses) {
@@ -310,7 +311,7 @@ void input_set_state(const imoq_ui_state* s)
 {
     g_have = s != nullptr;
     if (s) {
-        g_state = *s;
+        g_state_p = s;
     }
 }
 

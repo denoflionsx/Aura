@@ -889,20 +889,22 @@ bool menu_takes_pad()
 
 uint16_t cancel_button()
 {
-    static imoq_ui_state st;
-    if (!ps2::ui_state_get(&st) || !st.valid) {
+    auto p = ps2::ui_state_latest();
+    if (!p || !p->valid) {
         return 0;
     }
+    const imoq_ui_state& st = *p;
     unsigned a = st.pad_assign[6]; // (assignPADcancel, the game's bits: its two bytes swapped)
     return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
 }
 
 uint16_t tutorial_button()
 {
-    static imoq_ui_state st;
-    if (!g_menu_taken || !ps2::ui_state_get(&st) || !st.valid || st.menu_type < 75 || st.menu_type > 85 || st.tutorial_step != 1) {
+    auto p = g_menu_taken ? ps2::ui_state_latest() : nullptr;
+    if (!p || !p->valid || p->menu_type < 75 || p->menu_type > 85 || p->tutorial_step != 1) {
         return 0;
     }
+    const imoq_ui_state& st = *p;
     // (tutorial_button: 2 Action, 3 OK; pad_assign: 0 action, 5 ok)
     int k = st.tutorial_button == 2 ? 0 : st.tutorial_button == 3 ? 5 : -1;
     if (k < 0) {
@@ -914,10 +916,11 @@ uint16_t tutorial_button()
 
 uint16_t tutorial_choose_button()
 {
-    static imoq_ui_state st;
-    if (!g_menu_taken || !ps2::ui_state_get(&st) || !st.valid || st.menu_type < 75 || st.menu_type > 85 || st.tutorial_step != 2) {
+    auto p = g_menu_taken ? ps2::ui_state_latest() : nullptr;
+    if (!p || !p->valid || p->menu_type < 75 || p->menu_type > 85 || p->tutorial_step != 2) {
         return 0;
     }
+    const imoq_ui_state& st = *p;
     unsigned a = st.pad_assign[5]; // (assignPADok)
     return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
 }
@@ -1048,9 +1051,17 @@ void frame()
 #endif
     // The game's snapshot (milestone 3): the newest the game filled; the game fills them while asked.
     ps2::ui_state_want();
-    static imoq_ui_state st, prev;
+    // Held, not copied: the newest the game published (it never changes), and the last frame's.
+    static const imoq_ui_state kNone {};
+    static std::shared_ptr<const imoq_ui_state> cur, last;
     static bool had = false;
-    bool have = g_test_state ? (st = *g_test_state, true) : ps2::ui_state_get(&st);
+    std::shared_ptr<const imoq_ui_state> got = g_test_state ? std::make_shared<const imoq_ui_state>(*g_test_state) : ps2::ui_state_latest(); // (the self-test's own: copied, as it edits it between frames)
+    bool have = got != nullptr;
+    if (have) {
+        cur = std::move(got);
+    }
+    const imoq_ui_state& st = cur ? *cur : kNone;
+    const imoq_ui_state& prev = last ? *last : kNone;
     input_set_state(have ? &st : nullptr); // (before a load: its scripts may ask for the player's buttons)
     menu_set_state(have ? &st : nullptr);
     world_set_state(have ? &st : nullptr);
@@ -1130,7 +1141,7 @@ void frame()
         }
     }
     if (have) {
-        prev = st;
+        last = cur;
         had = true;
     }
     publish_hud();

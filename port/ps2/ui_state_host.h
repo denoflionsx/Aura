@@ -5,6 +5,8 @@
 
 #include "ps2/ui_state.h"
 
+#include <memory>
+
 namespace ps2 {
 
 // The game's thread, each buffer swap (libgraph.cpp).
@@ -14,6 +16,8 @@ void ui_state_poll();
 void ui_state_want();
 // The newest snapshot; false when there's none yet.
 bool ui_state_get(imoq_ui_state* out);
+// The newest snapshot without a copy (it never changes once published), null when there's none yet.
+std::shared_ptr<const imoq_ui_state> ui_state_latest();
 
 // The damage numbers shown since the last take (imoq_ui_damage_push), oldest first: how many.
 int ui_state_damage_take(imoq_ui_damage* out, int max);
