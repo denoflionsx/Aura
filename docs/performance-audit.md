@@ -138,6 +138,8 @@ Branch: server (the loop and the audio feeder are main's). Evidence: measured.
 
 ### N4. The 20 Hz pump is the only reader
 
+**Mostly fixed** on online in `6f83bd6`: the pump wakes when the network thread has an event and does its own periodic work every 50 ms. Still open: the hub assigns instances on its 500 ms tick.
+
 Branch: online. Evidence: traced; the latency sums are estimates.
 
 - **Where:** `port/net/online.cpp:2138` (the only `poll`), `:2254` (`sleep_for(50 ms)`), `:1536-1551`
@@ -156,6 +158,8 @@ Branch: online. Evidence: traced; the latency sums are estimates.
   game thread each frame. Assign an instance when the player's heading arrives.
 
 ### N5. Board catch-up on every join
+
+**Fixed** on online in `6f83bd6`: only the host serves catch-up (and a joiner sends its posts to the host alone), the host relays new posts, and the board file is saved once per batch.
 
 Branch: online. Evidence: traced; the totals are estimates.
 
@@ -522,6 +526,8 @@ Branch: main. Evidence: read; the cold-disk cost is inferred.
 ## Reading mod files during play
 
 ### M1. Deflated zip entries are inflated whole under the disc lock
+
+**Partly fixed** in `b211739`: an entry of 8 MB or more is inflated once into a temporary file and read from it afterwards, so it is never inflated again and stays out of the memory budget. Still open: the first read still inflates it under the lock.
 
 Branch: main. Evidence: traced; the stall is an estimate.
 
