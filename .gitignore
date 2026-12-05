@@ -26,3 +26,5 @@ mods/
 
 # tools/fetch_upscaler.sh (Real-ESRGAN, for texture packs)
 tools/upscaler/
+/third_party/sysroot-linux/
+/third_party/sysroot-linux-debs/

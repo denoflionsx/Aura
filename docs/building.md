@@ -52,11 +52,21 @@ cmake --build build/windows-clang-game
 | `windows-headless` | `llvm-mingw` Windows exe without a window, for automated runs |
 | `linux` | `build/linux/imoq` with SDL3 |
 | `linux-headless` | Linux binary without a window; `ctest` runs the self test |
+| `linux-release` | `build/linux-release/imoq` against the Debian 13 sysroot (glibc 2.41), what the packages ship |
+| `linux-release-headless` | the same without a window (the dedicated server package) |
 
 ```sh
 cmake --preset windows
 cmake --build --preset windows
 ```
+
+Linux builds made with the `linux` presets need the build machine's glibc or newer, so one
+built on a new distribution won't start on Debian. Release builds use `linux-release`: clang and
+lld against `third_party/sysroot-linux`, Debian 13's glibc 2.41 and libstdc++ 14, fetched once
+with `tools/fetch_linux_sysroot.sh`. What's built that way runs on any x64 distribution at least
+as new as Debian 13. `tools/build_ffmpeg.sh linux`, `tools/build_studio.sh` and
+`tools/build_launcher.sh` use the sysroot too when it's present (`tools/linux_sysroot.sh`).
+Check a binary with `objdump -T imoq | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1`.
 
 From WSL the Windows build can be launched in place: `build/windows/imoq.exe`.
 

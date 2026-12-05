@@ -25,6 +25,20 @@
             }
         },
         {
+            "name": "linux-release",
+            "displayName": "Linux x64 for release (clang, Debian 13 sysroot: glibc 2.41; tools/fetch_linux_sysroot.sh)",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/toolchains/x86_64-linux-debian13.cmake"
+        },
+        {
+            "name": "linux-release-headless",
+            "displayName": "Linux x64 for release (Debian 13 sysroot, no window)",
+            "inherits": "linux-release",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
             "name": "windows",
             "displayName": "Windows x64 (llvm-mingw; cross from Linux/WSL or native)",
             "inherits": "base",
@@ -72,6 +86,8 @@
     "buildPresets": [
         { "name": "linux", "configurePreset": "linux" },
         { "name": "linux-headless", "configurePreset": "linux-headless" },
+        { "name": "linux-release", "configurePreset": "linux-release" },
+        { "name": "linux-release-headless", "configurePreset": "linux-release-headless" },
         { "name": "windows", "configurePreset": "windows" },
         { "name": "windows-headless", "configurePreset": "windows-headless" },
         { "name": "windows-clang", "configurePreset": "windows-clang" },

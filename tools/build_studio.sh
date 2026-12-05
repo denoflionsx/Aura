@@ -12,7 +12,8 @@ cd "$ROOT/studio"
 
 what="${1:-both}"
 if [ "$what" = linux ] || [ "$what" = both ]; then
-    cargo build --release
+    # Against the Debian 13 sysroot when it's here (glibc 2.41: runs on older distributions too).
+    ( . "$ROOT/tools/linux_sysroot.sh" && cargo build --release )
     echo "Linux: $ROOT/studio/target/release/imoq_studio"
 fi
 if [ "$what" = windows ] || [ "$what" = both ]; then

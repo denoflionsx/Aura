@@ -37,7 +37,16 @@ common=(
 )
 case $target in
 linux)
-    extra=(--cc=clang --cxx=clang++ --extra-cflags=-march=x86-64-v2)
+    # Against the Debian 13 sysroot when it's here (tools/linux_sysroot.sh), as the release builds.
+    ROOT=$root
+    . "$root/tools/linux_sysroot.sh"
+    if [ -n "$IMOQ_LINUX_SYSROOT" ]; then
+        extra=(--cc=clang --cxx=clang++
+            --extra-cflags="--target=x86_64-linux-gnu --sysroot=$IMOQ_LINUX_SYSROOT -march=x86-64-v2"
+            --extra-ldflags="--target=x86_64-linux-gnu --sysroot=$IMOQ_LINUX_SYSROOT -fuse-ld=lld")
+    else
+        extra=(--cc=clang --cxx=clang++ --extra-cflags=-march=x86-64-v2)
+    fi
     ;;
 windows)
     tc=$root/tools/toolchain/llvm-mingw/bin
