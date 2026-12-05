@@ -72,6 +72,7 @@ public:
 
     // Flush pipeline cache to disk.
     void save_pipeline_cache() const;
+    std::string pipeline_cache_path() const; // (UTF-8)
 
     // Queue mutex for thread-safe submission.
     std::mutex& queue_mutex() { return queue_mutex_; }
@@ -82,7 +83,6 @@ private:
     bool create_device();
     bool create_allocator();
     void load_pipeline_cache();
-    std::string pipeline_cache_path() const;
 
     VkInstance instance_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;

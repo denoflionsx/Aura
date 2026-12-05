@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <set>
 #include <string>
 
 struct SDL_Window;
@@ -255,6 +256,14 @@ private:
     std::unordered_map<uint32_t, VkPipeline> mesh_pipelines_, ui_pipelines_;
     size_t pipelines_saved_ = 0, pipelines_seen_ = 0; // (render_scene: the cache file written after new ones)
     std::chrono::steady_clock::time_point pipelines_new_at_ {};
+    // The mesh and UI pipelines' keys earlier runs used (vk_pipeline_keys.txt beside the cache): made
+    // with the scene targets, not on first use mid-frame.
+    std::set<uint32_t> known_mesh_keys_, known_ui_keys_;
+    bool known_keys_loaded_ = false, known_keys_dirty_ = false;
+    std::string pipeline_keys_path() const;
+    void load_pipeline_keys();
+    void save_pipeline_keys();
+    void prewarm_pipelines();
     VkPipeline pipe_shadow_vol_ = VK_NULL_HANDLE, pipe_shadow_comp_ = VK_NULL_HANDLE, pipe_msaa_restore_ = VK_NULL_HANDLE;
     VkPipeline pipe_dof_coc_ = VK_NULL_HANDLE, pipe_dof_bokeh_ = VK_NULL_HANDLE, pipe_dof_comp_ = VK_NULL_HANDLE;
     VkPipeline pipe_post_reflex_[3] {}; // 0=alpha, 1=add, 2=sub

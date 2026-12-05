@@ -8,6 +8,9 @@
 
 #ifdef IMOQ_VK_SDL
 #include <SDL3/SDL.h>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #endif
 
 #include "vk_ambient_fs_blur.h"
@@ -579,7 +582,61 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
             transition_color(c, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
     });
+    prewarm_pipelines();
     return true;
+}
+
+std::string Renderer::pipeline_keys_path() const
+{
+    std::filesystem::path p = std::filesystem::u8path(ctx_.pipeline_cache_path());
+    return (p.parent_path() / "vk_pipeline_keys.txt").u8string();
+}
+
+void Renderer::load_pipeline_keys()
+{
+    known_keys_loaded_ = true;
+    std::ifstream f(std::filesystem::u8path(pipeline_keys_path()));
+    char kind;
+    uint32_t key;
+    while (f >> kind >> key) {
+        if (key < 128) {
+            (kind == 'm' ? known_mesh_keys_ : known_ui_keys_).insert(key);
+        }
+    }
+}
+
+void Renderer::save_pipeline_keys()
+{
+    if (!known_keys_dirty_) return;
+    known_keys_dirty_ = false;
+    std::filesystem::path path = std::filesystem::u8path(pipeline_keys_path()), tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::trunc);
+        for (uint32_t k : known_mesh_keys_) f << "m " << k << "\n";
+        for (uint32_t k : known_ui_keys_) f << "u " << k << "\n";
+        if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(path, ec);
+        std::filesystem::rename(tmp, path, ec);
+    }
+}
+
+// The pipelines earlier runs used, made now (from the pipeline cache: fast once it has them).
+void Renderer::prewarm_pipelines()
+{
+    if (!known_keys_loaded_) load_pipeline_keys();
+    auto t0 = std::chrono::steady_clock::now();
+    std::set<uint32_t> mesh = known_mesh_keys_, ui = known_ui_keys_;
+    for (uint32_t k : mesh) get_mesh_pipeline(static_cast<uint8_t>(k & 15), (k & 16) != 0, (k & 32) != 0, (k & 64) != 0);
+    for (uint32_t k : ui) get_ui_pipeline(static_cast<uint8_t>(k & 15), (k & 16) != 0, (k & 32) != 0, (k & 64) != 0);
+    if (!mesh.empty() || !ui.empty()) {
+        ps2_log("[vk] %zu pipelines made ahead (%.1f ms)", mesh.size() + ui.size(),
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
 }
 
 bool Renderer::create_ambient_resources()
@@ -701,6 +758,7 @@ VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool
 
     VkPipeline pipe = VK_NULL_HANDLE;
     vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pci, nullptr, &pipe);
+    if (pipe && blend_mode < 16 && known_mesh_keys_.insert(key).second) known_keys_dirty_ = true;
     return mesh_pipelines_[key] = pipe;
 }
 
@@ -735,6 +793,7 @@ VkPipeline Renderer::get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool dep
 
     VkPipeline pipe = VK_NULL_HANDLE;
     vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pci, nullptr, &pipe);
+    if (pipe && blend_mode < 16 && known_ui_keys_.insert(key).second) known_keys_dirty_ = true;
     return ui_pipelines_[key] = pipe;
 }
 
@@ -1717,6 +1776,7 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
         }
         else if (now - pipelines_new_at_ > std::chrono::seconds(5)) {
             ctx_.save_pipeline_cache();
+            save_pipeline_keys();
             pipelines_saved_ = made;
         }
     }
