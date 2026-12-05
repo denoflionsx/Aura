@@ -17,7 +17,8 @@ class ZipReader {
 public:
     struct Entry {
         std::string name; // as stored (UTF-8, '/' separated)
-        uint64_t data = 0, compressed = 0, size = 0; // the data's offset in the archive, its sizes
+        uint64_t local = 0, compressed = 0, size = 0; // its local header's offset in the archive, its sizes
+        mutable uint64_t data = 0; // (the data's offset: worked out from the local header at the first read)
         uint32_t index = 0;
         bool deflated = false;
     };
@@ -40,6 +41,7 @@ private:
     std::vector<Entry> m_entries;
     std::map<std::string, size_t> m_by_path;
     std::mutex m_mutex;
+    bool data_offset_locked(const Entry& e);
 };
 
 class ZipWriter {

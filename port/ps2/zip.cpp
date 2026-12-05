@@ -97,15 +97,12 @@ bool ZipReader::open(const std::filesystem::path& path)
         if (st.m_method != 0 && st.m_method != MZ_DEFLATED) {
             continue;
         }
-        uint8_t local[30];
-        if (read_at(m_file, st.m_local_header_ofs, local, 30) != 30 || local[0] != 'P' || local[1] != 'K' || local[2] != 3 || local[3] != 4) {
-            continue;
-        }
-        uint64_t data = st.m_local_header_ofs + 30 + static_cast<uint64_t>(local[26] | local[27] << 8) + static_cast<uint64_t>(local[28] | local[29] << 8);
+        // (its local header read at its first read, not here: a read per entry across the whole
+        //  file, base.zip's 1,188 over 6.5 GB, at every open)
         Entry e;
         e.name = st.m_filename;
         std::replace(e.name.begin(), e.name.end(), '\\', '/'); // (zips written on Windows can separate with '\\')
-        e.data = data;
+        e.local = st.m_local_header_ofs;
         e.compressed = st.m_comp_size;
         e.size = st.m_uncomp_size;
         e.index = i;
@@ -120,6 +117,21 @@ bool ZipReader::open(const std::filesystem::path& path)
 #endif
 }
 
+// An entry's data offset, from its local header (whose name and extra field can differ from the
+// central directory's) the first time it is read.
+bool ZipReader::data_offset_locked(const Entry& e)
+{
+    if (e.data) {
+        return true;
+    }
+    uint8_t local[30];
+    if (!seek(m_file, e.local) || std::fread(local, 1, 30, m_file) != 30 || local[0] != 'P' || local[1] != 'K' || local[2] != 3 || local[3] != 4) {
+        return false;
+    }
+    e.data = e.local + 30 + static_cast<uint64_t>(local[26] | local[27] << 8) + static_cast<uint64_t>(local[28] | local[29] << 8);
+    return true;
+}
+
 const ZipReader::Entry* ZipReader::find(const std::string& lower_path) const
 {
     auto it = m_by_path.find(lower_path);
@@ -129,7 +141,7 @@ const ZipReader::Entry* ZipReader::find(const std::string& lower_path) const
 bool ZipReader::read(const Entry& e, uint64_t from, size_t n, void* dst)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (e.deflated || from + n > e.size) {
+    if (e.deflated || from + n > e.size || !data_offset_locked(e)) {
         return false;
     }
     return seek(m_file, e.data + from) && std::fread(dst, 1, n, m_file) == n;
@@ -147,7 +159,7 @@ bool ZipReader::extract(const Entry& e, std::vector<uint8_t>* out)
     std::lock_guard<std::mutex> lock(m_mutex);
     out->assign(static_cast<size_t>(e.size), 0);
     if (!e.deflated) {
-        return seek(m_file, e.data) && std::fread(out->data(), 1, out->size(), m_file) == out->size();
+        return data_offset_locked(e) && seek(m_file, e.data) && std::fread(out->data(), 1, out->size(), m_file) == out->size();
     }
     return mz_zip_reader_extract_to_mem(static_cast<mz_zip_archive*>(m_zip), e.index, out->data(), out->size(), 0) != 0;
 #else
