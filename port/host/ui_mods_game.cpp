@@ -350,6 +350,7 @@ void push_portrait(lua_State* L, int face, int head)
         lua_setfield(L, -2, "face");
     }
     else {
+        overlay::want_heads(); // (the heads drawn until this one's is ready; after that only while a mod draws "@head")
         push_face(L, face);
         set_bool(L, "rendered", false);
     }

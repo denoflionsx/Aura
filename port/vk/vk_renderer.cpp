@@ -1574,8 +1574,10 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 
     // UI mods' portraits: the heads layers' meshes, alone, into their own picture: each slot's draws
     // (their scissor: the slot's frame on the screen) fill its square; the slots drawn are marked.
-    heads_frame_++;
+    // (frames counted only while heads are drawn: once no mod wants them, the last picture stays
+    //  ready, and a mod showing the 2D faces doesn't keep them drawn)
     if (curr.has_heads && fb_heads_) {
+        heads_frame_++;
         end_scene_rp();
         VkClearValue clears[2] {};
         clears[0].color = {{ 0, 0, 0, 0 }};

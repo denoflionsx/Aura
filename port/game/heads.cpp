@@ -234,10 +234,10 @@ int PC_LayerHeadTagged(ccLayer* layer)
 // Each game frame (debug_tools.cpp PC_GameCtrlFrame): the party's heads, while a mod draws portraits.
 void PC_HeadsFrame()
 {
-    g_frame++;
     if (!PC_VkHeadsWanted()) {
         return;
     }
+    g_frame++; // (frames the heads are drawn in: when no mod wants them, the slots stay as last drawn)
     init();
     for (int i = 0; i < kSlots; i++) {
         PC_VkSetHeadView(i, g_layer[i]->view);

@@ -1490,9 +1490,6 @@ Image* game_image_of(lua_State* L, int fi, int ti)
         heads.texture = overlay::heads_texture();
         return &heads;
     }
-    if (file == "menu/XWIN_F00.CCS") {
-        overlay::want_heads(); // (a portrait drawn: the heads are drawn too, for character.portrait)
-    }
     std::string key = file + "|" + tex;
     auto it = m.game_images.find(key);
     if (it != m.game_images.end()) {
