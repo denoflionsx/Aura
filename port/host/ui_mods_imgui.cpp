@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace host::ui_mods {
@@ -264,13 +265,52 @@ std::string squash(const char* s)
     return out;
 }
 
+// A name squashed into a small buffer, without allocating (false: too long to be one of ImGui's).
+bool squash_to(const char* s, char (&out)[48], size_t* n)
+{
+    *n = 0;
+    for (; *s; s++) {
+        if (*s != '_') {
+            if (*n + 1 >= sizeof out) {
+                return false;
+            }
+            out[(*n)++] = static_cast<char>(std::tolower(static_cast<unsigned char>(*s)));
+        }
+    }
+    out[*n] = 0;
+    return true;
+}
+
+// Squashed name -> index, built once (mods push a whole theme per window every frame).
+// The keys are std::string, so the table may move; lookups squash into a stack buffer.
+struct SquashedTable {
+    std::unordered_map<std::string, int> index;
+    int find(const char* name) const
+    {
+        char buf[48];
+        size_t n;
+        if (!squash_to(name, buf, &n)) {
+            return -1;
+        }
+        thread_local std::string key; // (reused: no allocation once grown)
+        key.assign(buf, n);
+        auto it = index.find(key);
+        return it == index.end() ? -1 : it->second;
+    }
+};
+
 int style_color_arg(lua_State* L, int i)
 {
-    std::string want = squash(luaL_checkstring(L, i));
-    for (int c = 0; c < ImGuiCol_COUNT; c++) {
-        if (squash(ImGui::GetStyleColorName(c)) == want) {
-            return c;
+    static const SquashedTable colors = [] {
+        SquashedTable t;
+        for (int c = 0; c < ImGuiCol_COUNT; c++) {
+            t.index.emplace(squash(ImGui::GetStyleColorName(c)), c);
         }
+        return t;
+    }();
+    int c = colors.find(luaL_checkstring(L, i));
+    if (c >= 0) {
+        return c;
     }
     luaL_error(L, "no style colour \"%s\" (ImGui's names: text, window_bg, button, frame_bg, plot_histogram, ...)", lua_tostring(L, i));
     return 0;
@@ -1045,18 +1085,24 @@ int l_pop_style_color(lua_State* L)
 // ui.push_style_var(name, value) or (name, x, y) for those with two values.
 int l_push_style_var(lua_State* L)
 {
-    std::string want = squash(luaL_checkstring(L, 1));
-    for (const VarName& v : kVars) {
-        if (squash(v.name) == want) {
-            if (v.vec) {
-                ImGui::PushStyleVar(v.var, ImVec2(num(L, 2), optnum(L, 3, num(L, 2))));
-            }
-            else {
-                ImGui::PushStyleVar(v.var, num(L, 2));
-            }
-            scope_open(mod_of(L), Scope::StyleVar);
-            return 0;
+    static const SquashedTable vars = [] {
+        SquashedTable t;
+        for (size_t k = 0; k < std::size(kVars); k++) {
+            t.index.emplace(squash(kVars[k].name), static_cast<int>(k));
         }
+        return t;
+    }();
+    int k = vars.find(luaL_checkstring(L, 1));
+    if (k >= 0) {
+        const VarName& v = kVars[k];
+        if (v.vec) {
+            ImGui::PushStyleVar(v.var, ImVec2(num(L, 2), optnum(L, 3, num(L, 2))));
+        }
+        else {
+            ImGui::PushStyleVar(v.var, num(L, 2));
+        }
+        scope_open(mod_of(L), Scope::StyleVar);
+        return 0;
     }
     return luaL_error(L, "no style variable \"%s\" (alpha, window_padding, window_rounding, frame_padding, frame_rounding, item_spacing, ...)", lua_tostring(L, 1));
 }

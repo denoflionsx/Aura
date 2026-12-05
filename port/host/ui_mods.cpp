@@ -1161,16 +1161,18 @@ void frame()
             layout_reset(*m);
         }
     }
-    static int frames_since_push = 0;
-    if (++frames_since_push >= 10) { // (a sixth of a second: savedata's changes, for the next save)
-        frames_since_push = 0;
+    // By the clock, not by rendered frames (at a high refresh rate or uncapped, frame counts made
+    // these many times a second, and a dragged window rewrote every mod's settings file as often).
+    static Clock::time_point last_push = Clock::now(), last_save = Clock::now();
+    Clock::time_point now = Clock::now();
+    if (now - last_push >= std::chrono::milliseconds(166)) { // (a sixth of a second: savedata's changes, for the next save)
+        last_push = now;
         for (auto& m : g_mods) {
             savedata_push(*m);
         }
     }
-    static int frames_since_save = 0;
-    if (++frames_since_save >= 120) { // (about two seconds: what changed is written)
-        frames_since_save = 0;
+    if (now - last_save >= std::chrono::seconds(2)) { // (what changed is written)
+        last_save = now;
         for (auto& m : g_mods) {
             settings_save(*m);
         }

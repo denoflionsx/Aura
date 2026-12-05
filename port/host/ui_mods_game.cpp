@@ -678,6 +678,202 @@ int l_quit(lua_State* L)
     return 1;
 }
 
+// The game table's lists, built when a mod first reads them in a frame (lazy_index): rebuilding
+// every list for every mod every frame was a quarter of a HUD mod's frame, read or not. Each
+// builder sets its fields on the table at the top of the stack.
+namespace lazy {
+
+const imoq_ui_state* g_state = nullptr; // the newest snapshot (frame()'s static copy)
+const char kMeta = 0;                   // registry key: the game tables' metatable
+
+void build_map(lua_State* L, const imoq_ui_state& s)
+{
+    if (s.map_kind) {
+        push_map(L, s);
+        lua_setfield(L, -2, "map");
+    }
+}
+
+void build_party(lua_State* L, const imoq_ui_state& s)
+{
+    lua_createtable(L, IMOQ_UI_PARTY, 0);
+    int n = 0;
+    for (int i = 0; i < IMOQ_UI_PARTY; i++) {
+        if (s.party[i].present) {
+            push_char(L, s.party[i]);
+            if (s.party[i].job >= 0) { // (the cast's: the status page's data)
+                push_party_menu(L, s.party[i]);
+            }
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    if (n > 0) {
+        lua_rawgeti(L, -1, 1);
+        // Kite's infection from Data Drain (saveData->erosion), its limit, and the level the
+        // drain panel warns at (60, 80: menu.cpp).
+        set_int(L, "infection", s.erosion);
+        set_int(L, "infection_max", 100);
+        set_str(L, "infection_level", s.erosion >= 80 ? "danger" : s.erosion >= 60 ? "warning" : "safe");
+        lua_setfield(L, -3, "player");
+    }
+    lua_setfield(L, -2, "party");
+}
+
+void build_enemies(lua_State* L, const imoq_ui_state& s)
+{
+    lua_createtable(L, s.enemy_count, 0);
+    for (int i = 0; i < s.enemy_count && i < IMOQ_UI_ENEMIES; i++) {
+        push_char(L, s.enemies[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "enemies");
+}
+
+void build_npcs(lua_State* L, const imoq_ui_state& s)
+{
+    // game.npcs (request 56): the people here, nearest first, with where their heads are on the
+    // window (as the game raises speech bubbles: 0.9 of the height).
+    static const char* const kNpcKinds[8] = { "cast", "player", "npc", "merchant", "elf_shop", "save_keeper", "breeder", "spring" };
+    lua_createtable(L, s.npc_count, 0);
+    for (int i = 0; i < s.npc_count && i < IMOQ_UI_NPCS; i++) {
+        const auto& n = s.npcs[i];
+        lua_createtable(L, 0, 12);
+        set_int(L, "key", static_cast<lua_Integer>(n.key));
+        set_str(L, "name", n.name);
+        set_int(L, "type", n.type);
+        set_str(L, "kind", n.kind >= 0 && n.kind < 8 ? kNpcKinds[n.kind] : "npc");
+        set_bool(L, "targeted", n.targeted != 0);
+        set_num(L, "distance", n.distance);
+        set_num(L, "height", n.height);
+        push_vec(L, n.pos);
+        lua_setfield(L, -2, "pos");
+        float sx, sy;
+        bool front, on;
+        if (world_to_window(n.pos[0], n.pos[1], n.pos[2] + 0.9f * n.height, &sx, &sy, &front, &on)) {
+            set_num(L, "x", sx);
+            set_num(L, "y", sy);
+            set_bool(L, "on_screen", on);
+        }
+        else {
+            set_bool(L, "on_screen", false);
+        }
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "npcs");
+}
+
+void build_items(lua_State* L, const imoq_ui_state& s)
+{
+    lua_createtable(L, s.item_count, 0);
+    for (int i = 0; i < s.item_count && i < IMOQ_UI_ITEMS; i++) {
+        lua_createtable(L, 0, 4);
+        set_str(L, "name", s.items[i].name);
+        set_int(L, "category", s.items[i].category);
+        set_int(L, "id", s.items[i].id);
+        set_int(L, "count", s.items[i].count);
+        set_bool(L, "usable", s.items[i].usable != 0);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "items");
+}
+
+void build_key_items(lua_State* L, const imoq_ui_state& s)
+{
+    push_key_items_options(L, s);
+}
+
+void build_members(lua_State* L, const imoq_ui_state& s)
+{
+    lua_createtable(L, s.member_count, 0); // game.members: the Member Address list (request 27)
+    for (int i = 0; i < s.member_count && i < 18; i++) {
+        lua_createtable(L, 0, 7);
+        set_int(L, "id", s.members[i].id);
+        set_str(L, "name", s.members[i].name);
+        if (s.members[i].job >= 0 && s.members[i].job < 6) {
+            set_int(L, "job", s.members[i].job);
+            set_str(L, "job_name", kJobs[s.members[i].job]);
+        }
+        set_int(L, "level", s.members[i].level);
+        set_bool(L, "in_party", s.members[i].in_party != 0);
+        set_bool(L, "available", s.members[i].available != 0);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "members");
+}
+
+void build_shop_gate(lua_State* L, const imoq_ui_state& s)
+{
+    push_shop_gate(L, s);
+}
+
+#ifdef IMOQ_UI_ACTIONS
+void build_actions(lua_State* L, const imoq_ui_state&)
+{
+    push_actions(L);
+}
+#endif
+
+struct Section {
+    const char* field;
+    void (*build)(lua_State*, const imoq_ui_state&);
+};
+const Section kSections[] = {
+    { "party", build_party },
+    { "player", build_party },
+    { "enemies", build_enemies },
+    { "npcs", build_npcs },
+    { "items", build_items },
+    { "key_items", build_key_items },
+    { "options", build_key_items },
+    { "area_info", build_key_items },
+    { "members", build_members },
+    { "shop", build_shop_gate },
+    { "gate", build_shop_gate },
+#ifdef IMOQ_UI_ACTIONS
+    { "actions", build_actions },
+#endif
+    { "map", build_map },
+};
+
+// __index of a game table: a list not built yet is built now, from the newest snapshot (a table
+// a mod kept from an earlier frame gets that frame's lists if it read them then, else the newest).
+int index(lua_State* L)
+{
+    const char* k = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : nullptr;
+    if (!k || !g_state) {
+        return 0;
+    }
+    for (const Section& sec : kSections) {
+        if (std::strcmp(sec.field, k) == 0) {
+            lua_pushvalue(L, 1);
+            sec.build(L, *g_state);
+            lua_pop(L, 1);
+            lua_pushvalue(L, 2);
+            lua_rawget(L, 1);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Gives the game table at the top its lists on demand, from s.
+void install(lua_State* L, const imoq_ui_state* s)
+{
+    g_state = s;
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &kMeta);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, index);
+        lua_setfield(L, -2, "__index");
+        lua_pushvalue(L, -1);
+        lua_rawsetp(L, LUA_REGISTRYINDEX, &kMeta);
+    }
+    lua_setmetatable(L, -2);
+}
+
+} // namespace lazy
+
 void set_game_table(lua_State* L, const imoq_ui_state* s)
 {
     lua_createtable(L, 0, 12);
@@ -765,39 +961,15 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         lua_setfield(L, -2, "dialog");
     }
     if (s && s->valid) {
+        lazy::install(L, s);
         set_int(L, "frames", s->frames);
         set_int(L, "seq", s->seq);
         set_bool(L, "paused", s->paused != 0);
         push_place(L, *s);
         lua_setfield(L, -2, "place");
-        if (s->map_kind) {
-            push_map(L, *s);
-            lua_setfield(L, -2, "map");
-        }
         lua_createtable(L, 0, 1);
         set_bool(L, "active", s->in_battle != 0);
         lua_setfield(L, -2, "battle");
-        lua_createtable(L, IMOQ_UI_PARTY, 0);
-        int n = 0;
-        for (int i = 0; i < IMOQ_UI_PARTY; i++) {
-            if (s->party[i].present) {
-                push_char(L, s->party[i]);
-                if (s->party[i].job >= 0) { // (the cast's: the status page's data)
-                    push_party_menu(L, s->party[i]);
-                }
-                lua_rawseti(L, -2, ++n);
-            }
-        }
-        if (n > 0) {
-            lua_rawgeti(L, -1, 1);
-            // Kite's infection from Data Drain (saveData->erosion), its limit, and the level the
-            // drain panel warns at (60, 80: menu.cpp).
-            set_int(L, "infection", s->erosion);
-            set_int(L, "infection_max", 100);
-            set_str(L, "infection_level", s->erosion >= 80 ? "danger" : s->erosion >= 60 ? "warning" : "safe");
-            lua_setfield(L, -3, "player");
-        }
-        lua_setfield(L, -2, "party");
         if (s->target.present) {
             imoq_ui_char t = s->target;
             for (int i = 0; i < IMOQ_UI_PARTY && t.face < 0; i++) { // (a party member targeted: their face)
@@ -809,68 +981,6 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             push_char(L, t);
             lua_setfield(L, -2, "target");
         }
-        lua_createtable(L, s->enemy_count, 0);
-        for (int i = 0; i < s->enemy_count && i < IMOQ_UI_ENEMIES; i++) {
-            push_char(L, s->enemies[i]);
-            lua_rawseti(L, -2, i + 1);
-        }
-        lua_setfield(L, -2, "enemies");
-        // game.npcs (request 56): the people here, nearest first, with where their heads are on the
-        // window (as the game raises speech bubbles: 0.9 of the height).
-        static const char* const kNpcKinds[8] = { "cast", "player", "npc", "merchant", "elf_shop", "save_keeper", "breeder", "spring" };
-        lua_createtable(L, s->npc_count, 0);
-        for (int i = 0; i < s->npc_count && i < IMOQ_UI_NPCS; i++) {
-            const auto& n = s->npcs[i];
-            lua_createtable(L, 0, 12);
-            set_int(L, "key", static_cast<lua_Integer>(n.key));
-            set_str(L, "name", n.name);
-            set_int(L, "type", n.type);
-            set_str(L, "kind", n.kind >= 0 && n.kind < 8 ? kNpcKinds[n.kind] : "npc");
-            set_bool(L, "targeted", n.targeted != 0);
-            set_num(L, "distance", n.distance);
-            set_num(L, "height", n.height);
-            push_vec(L, n.pos);
-            lua_setfield(L, -2, "pos");
-            float sx, sy;
-            bool front, on;
-            if (world_to_window(n.pos[0], n.pos[1], n.pos[2] + 0.9f * n.height, &sx, &sy, &front, &on)) {
-                set_num(L, "x", sx);
-                set_num(L, "y", sy);
-                set_bool(L, "on_screen", on);
-            }
-            else {
-                set_bool(L, "on_screen", false);
-            }
-            lua_rawseti(L, -2, i + 1);
-        }
-        lua_setfield(L, -2, "npcs");
-        lua_createtable(L, s->item_count, 0);
-        for (int i = 0; i < s->item_count && i < IMOQ_UI_ITEMS; i++) {
-            lua_createtable(L, 0, 4);
-            set_str(L, "name", s->items[i].name);
-            set_int(L, "category", s->items[i].category);
-            set_int(L, "id", s->items[i].id);
-            set_int(L, "count", s->items[i].count);
-            set_bool(L, "usable", s->items[i].usable != 0);
-            lua_rawseti(L, -2, i + 1);
-        }
-        lua_setfield(L, -2, "items");
-        push_key_items_options(L, *s);
-        lua_createtable(L, s->member_count, 0); // game.members: the Member Address list (request 27)
-        for (int i = 0; i < s->member_count && i < 18; i++) {
-            lua_createtable(L, 0, 7);
-            set_int(L, "id", s->members[i].id);
-            set_str(L, "name", s->members[i].name);
-            if (s->members[i].job >= 0 && s->members[i].job < 6) {
-                set_int(L, "job", s->members[i].job);
-                set_str(L, "job_name", kJobs[s->members[i].job]);
-            }
-            set_int(L, "level", s->members[i].level);
-            set_bool(L, "in_party", s->members[i].in_party != 0);
-            set_bool(L, "available", s->members[i].available != 0);
-            lua_rawseti(L, -2, i + 1);
-        }
-        lua_setfield(L, -2, "members");
         set_bool(L, "personal_ready", s->personal_ready != 0);
         if (s->storage_open) { // game.storage (request 36): while its menu is open
             lua_createtable(L, 0, 2);
@@ -1071,10 +1181,6 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             }
             lua_setfield(L, -2, "saves");
         }
-        push_shop_gate(L, *s);
-#ifdef IMOQ_UI_ACTIONS
-        push_actions(L);
-#endif
     }
     else {
         lua_newtable(L);
