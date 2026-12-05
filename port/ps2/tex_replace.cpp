@@ -413,14 +413,30 @@ St request_locked(uint64_t id)
     return e.st;
 }
 
+// The made id of a whole colour (RGB/RGBA) replacement: the image's own pixels, whatever palette.
+uint64_t colour_made_id(uint64_t key)
+{
+    return (key * 0x9e3779b97f4a7c15ull) ^ 0x7e7ull;
+}
+
 // The decoded PNGs within their budget: the least recently used dropped (decoded again when asked).
 void trim_images_locked()
 {
     while (g_img_bytes > kImageBudget && !g_img_lru.empty()) {
-        Entry& oldest = g_index[g_img_lru.back()];
+        uint64_t id = g_img_lru.back();
+        Entry& oldest = g_index[id];
         g_img_lru.pop_back();
         if (oldest.st != St::Ready) continue; // (scale_of left it out since)
         g_img_bytes -= oldest.bytes;
+        if (!oldest.img->indexed) {
+            // A colour image's made entry is the image itself (counted here, not there): it goes
+            // too, or the pixels stayed alive past this budget and were decoded a second time.
+            if (auto m = g_made.find(colour_made_id(id)); m != g_made.end()) {
+                g_made_bytes -= m->second->bytes;
+                g_lru.erase(m->second);
+                g_made.erase(m);
+            }
+        }
         oldest.img.reset();
         oldest.bytes = 0;
         oldest.st = St::Unloaded;
@@ -538,7 +554,7 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
             if (s) {
                 const Image& img = *e.img;
                 if (ignores_palette) *ignores_palette = !img.indexed;
-                uint64_t made_id = (img.indexed ? key * 0x9e3779b97f4a7c15ull ^ hash_palette(palette, ncol) : key * 0x9e3779b97f4a7c15ull) ^ 0x7e7ull;
+                uint64_t made_id = img.indexed ? (key * 0x9e3779b97f4a7c15ull ^ hash_palette(palette, ncol)) ^ 0x7e7ull : colour_made_id(key);
                 *scale = static_cast<int>(s);
                 *id = made_id;
                 auto m = g_made.find(made_id);

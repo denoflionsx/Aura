@@ -350,8 +350,19 @@ struct DecodedCacheEntry {
 
 std::unordered_map<ContentCacheKey, DecodedCacheEntry, ContentCacheKeyHash> g_content_dec_cache;
 std::unordered_map<DecodedCacheKey, DecodedCacheEntry, DecodedCacheKeyHash> g_dec_cache;
-std::unordered_map<uint64_t, std::shared_ptr<const DecodedTexture>> g_hd_decoded;
-std::unordered_map<uint64_t, std::shared_ptr<const DecodedTexture>> g_pending_frame_cache;
+// A texture pack replacement's DecodedTexture by its id, while anything still holds it (weak: this
+// map pinned the pixels past the texture pack's own budgets before).
+std::unordered_map<uint64_t, std::weak_ptr<const DecodedTexture>> g_hd_decoded;
+// Bytes of texture pack replacements added to the two decode caches since they were last counted.
+size_t g_hd_cached_bytes = 0;
+constexpr size_t kHdCacheBudget = 512u << 20;
+// Textures drawn with the game's own pixels while their replacement PNG decodes: each with the
+// texture pack key it waits for, dropped (and looked up again) once that key is ready.
+struct PendingTexture {
+    std::shared_ptr<const DecodedTexture> tex;
+    uint64_t texrep_key = 0;
+};
+std::unordered_map<uint64_t, PendingTexture> g_pending_frame_cache;
 constexpr size_t kMaxHdEntries = 2048;
 constexpr size_t kMaxContentCacheEntries = 2048;
 constexpr size_t kMaxDecodedCacheEntries = 1024;
@@ -510,15 +521,68 @@ void safe_clut_load(uint64_t tex0, uint64_t texclut)
 std::shared_ptr<const DecodedTexture> make_hd_decoded(uint64_t hd_id, uint32_t nw, uint32_t nh,
     std::shared_ptr<const std::vector<uint32_t>> hd)
 {
-    if (auto it = g_hd_decoded.find(hd_id); it != g_hd_decoded.end()) return it->second;
+    if (auto it = g_hd_decoded.find(hd_id); it != g_hd_decoded.end()) {
+        if (auto held = it->second.lock()) return held;
+    }
     auto dec = std::make_shared<DecodedTexture>();
     dec->width = nw;
     dec->height = nh;
     dec->rgba_shared = std::move(hd);
     dec->content_hash = (hd_id * 0x9e3779b97f4a7c15ull) ^ 0x4844544558000001ull;
-    if (g_hd_decoded.size() >= kMaxHdEntries) g_hd_decoded.clear();
-    g_hd_decoded.emplace(hd_id, dec);
+    if (g_hd_decoded.size() >= kMaxHdEntries) {
+        for (auto it = g_hd_decoded.begin(); it != g_hd_decoded.end();) {
+            it = it->second.expired() ? g_hd_decoded.erase(it) : std::next(it);
+        }
+        if (g_hd_decoded.size() >= kMaxHdEntries) g_hd_decoded.clear();
+    }
+    g_hd_decoded[hd_id] = dec;
     return dec;
+}
+
+// The decode caches limit entries by count, which for texture pack replacements (megabytes each)
+// was no limit at all: past kHdCacheBudget the least recently used replacements leave them.
+void trim_hd_cached()
+{
+    struct Hd {
+        uint64_t last_use;
+        size_t bytes;
+        bool content;
+        ContentCacheKey ckey;
+        DecodedCacheKey dkey;
+    };
+    std::vector<Hd> hd;
+    size_t total = 0;
+    auto bytes_of = [](const DecodedTexture& t) { return t.rgba_shared ? t.rgba_shared->size() * 4 : 0; };
+    for (const auto& [k, e] : g_content_dec_cache) {
+        if (size_t b = e.tex ? bytes_of(*e.tex) : 0) {
+            hd.push_back({ e.last_use, b, true, k, {} });
+            total += b;
+        }
+    }
+    for (const auto& [k, e] : g_dec_cache) {
+        if (size_t b = e.tex ? bytes_of(*e.tex) : 0) {
+            hd.push_back({ e.last_use, b, false, {}, k });
+            total += b;
+        }
+    }
+    if (total > kHdCacheBudget) {
+        std::sort(hd.begin(), hd.end(), [](const Hd& a, const Hd& b) { return a.last_use < b.last_use; });
+        for (const Hd& h : hd) {
+            if (total <= kHdCacheBudget / 4 * 3) break;
+            if (h.content) g_content_dec_cache.erase(h.ckey);
+            else g_dec_cache.erase(h.dkey);
+            total -= h.bytes;
+        }
+    }
+    g_hd_cached_bytes = total;
+}
+
+void note_cached(const std::shared_ptr<const DecodedTexture>& t)
+{
+    if (t && t->rgba_shared) {
+        g_hd_cached_bytes += t->rgba_shared->size() * 4;
+        if (g_hd_cached_bytes > kHdCacheBudget) trim_hd_cached();
+    }
 }
 
 void decode_linear_pixels(uint32_t psm, uint32_t stride, uint32_t w, uint32_t h, const uint8_t* src,
@@ -616,6 +680,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
             auto keep = [&](const std::shared_ptr<const DecodedTexture>& t) -> const std::shared_ptr<const DecodedTexture>& {
                 evict_lru_map(g_content_dec_cache, kMaxContentCacheEntries);
                 g_content_dec_cache.emplace(ckey, DecodedCacheEntry { t, g_dec_use_tick });
+                note_cached(t);
                 return remember_last(t);
             };
             g_dec_use_tick++;
@@ -626,7 +691,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
 
             uint64_t pkey = ContentCacheKeyHash {}(ckey);
             if (auto pit = g_pending_frame_cache.find(pkey); pit != g_pending_frame_cache.end()) {
-                return remember_last(pit->second);
+                return remember_last(pit->second.tex);
             }
 
             uint32_t palette[256] {};
@@ -704,7 +769,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
             decode_linear_pixels(psm, vu->w, w, h, rs.bytes.data(), palette, texa, reinterpret_cast<uint32_t*>(dec->rgba.data()));
             dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
             if (pending) {
-                g_pending_frame_cache.emplace(pkey, dec);
+                g_pending_frame_cache.emplace(pkey, PendingTexture { dec, rs.texrep_key });
                 return remember_last(dec);
             }
             return keep(dec);
@@ -725,7 +790,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
 
     uint64_t pkey = DecodedCacheKeyHash {}(key) ^ 0x50454E4400000001ull;
     if (auto pit = g_pending_frame_cache.find(pkey); pit != g_pending_frame_cache.end()) {
-        return remember_last(pit->second);
+        return remember_last(pit->second.tex);
     }
 
     evict_lru_map(g_dec_cache, kMaxDecodedCacheEntries);
@@ -748,15 +813,17 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
         int hd_scale = 1;
         uint64_t hd_id = 0;
         bool pending = false;
-        auto hd = gs::texrep::lookup(gs::texdump::key(bpp, w, h, idx.data()), w, h, bpp, idx.data(), palette, &hd_scale, &hd_id, &pending);
+        uint64_t tkey = gs::texdump::key(bpp, w, h, idx.data());
+        auto hd = gs::texrep::lookup(tkey, w, h, bpp, idx.data(), palette, &hd_scale, &hd_id, &pending);
         if (hd && hd_scale >= 1 && hd->size() >= static_cast<size_t>(w * hd_scale) * (h * hd_scale)) {
             auto hdec = make_hd_decoded(hd_id, w * static_cast<uint32_t>(hd_scale), h * static_cast<uint32_t>(hd_scale), std::move(hd));
             g_dec_cache.emplace(key, DecodedCacheEntry { hdec, g_dec_use_tick });
+            note_cached(hdec);
             return remember_last(hdec);
         }
         if (pending) {
             dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
-            g_pending_frame_cache.emplace(pkey, dec);
+            g_pending_frame_cache.emplace(pkey, PendingTexture { dec, tkey });
             return remember_last(dec);
         }
     }
@@ -1313,9 +1380,25 @@ void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba)
     static uint64_t s_last_texrep_gen = 0;
     if (uint64_t gen = gs::texrep::ready_generation(); gen != s_last_texrep_gen) {
         s_last_texrep_gen = gen;
-        if (!render::g_pending_frame_cache.empty()) {
-            render::g_pending_frame_cache.clear();
-            render::g_last_tex.reset();
+        // Only the textures whose own replacement is ready are looked up again (clearing them all
+        // on every finished PNG decoded the rest again, about K*K/2 times for K waiting).
+        auto& pend = render::g_pending_frame_cache;
+        if (!pend.empty()) {
+            std::unordered_map<uint64_t, bool> ready; // (asked once per key: ready() forgets the wait)
+            for (const auto& [k, p] : pend) {
+                ready.emplace(p.texrep_key, false);
+            }
+            bool any = false;
+            for (auto& [key, r] : ready) {
+                r = gs::texrep::ready(key);
+                any = any || r;
+            }
+            if (any) {
+                for (auto it = pend.begin(); it != pend.end();) {
+                    it = ready[it->second.texrep_key] ? pend.erase(it) : std::next(it);
+                }
+                render::g_last_tex.reset();
+            }
         }
     }
     f.screen_w = screenW > 0 ? screenW : 512;
