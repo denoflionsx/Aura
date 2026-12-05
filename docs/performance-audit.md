@@ -517,7 +517,7 @@ Branch: main. Evidence: read; the Linux cost was measured in a micro-benchmark.
 
 ### S5. Mod payloads are read whole into memory at every start
 
-**Partly fixed** in `3901103`: an edited voice line is read from its WAV in place (only the headers at start), and a cached cutscene member or sound bank from its cache file; members packed for the first time stay in memory for that session. Tested: the extended files read back the same, byte for byte, with the cache cold and warm. Still open: cached DATA.BIN members (`ccs_pack_cached`) are still read whole.
+**Fixed** in `3901103` and `603d452`: an edited voice line is read from its WAV in place (only the headers at start), a DATA.BIN member given as a `.bin` from that file, and a cached cutscene member, sound bank or packed DATA.BIN member from its cache file; members packed for the first time stay in memory for that session. Tested: the files read back the same, byte for byte, with the cache cold and warm, and Mac Anu loads from a cached copy. One exposure the in-memory copies didn't have: a second launch at the same time with other mods enabled could sweep a cache file this one reads (the read then fails and is logged).
 
 Branch: main. Evidence: read.
 
