@@ -6,11 +6,12 @@
 #include "ps2/ps2_log.h"
 #include "ps2/timestep.h"
 
-#ifdef IMOQ_VK_SDL
-#include <SDL3/SDL.h>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+
+#ifdef IMOQ_VK_SDL
+#include <SDL3/SDL.h>
 #endif
 
 #include "vk_ambient_fs_blur.h"
