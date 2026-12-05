@@ -1001,6 +1001,7 @@ void Renderer::run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::
     if (!sc.extent.width || !sc.extent.height) return;
 
     // SetReflex blends the last tick's picture: the feedback runs once a tick at any frame rate, as on the PS2.
+    if (fx.kind == 2 && fx.page != 0) prev_scene_wanted_ = scene_frames_;
     bool use_prev = (fx.kind == 2 && fx.page != 0 && prev_scene_valid_);
     if (!use_prev) copy_scene_color(cmd);
 
@@ -1144,10 +1145,17 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 {
     const render::RenderFrame& curr = *pair.curr;
     assets_.apply_frame_invalidations(curr.frame_id, curr.invalidated_meshes);
-    if (tick_scene_kept_ && kept_tick_id_ != curr.tick_id) {
-        std::swap(prev_scene_color_, tick_scene_color_);
-        prev_scene_valid_ = true;
-        tick_scene_kept_ = false;
+    scene_frames_++;
+    if (curr.tick_id != seen_tick_id_) {
+        seen_tick_id_ = curr.tick_id;
+        if (tick_scene_kept_ && kept_tick_id_ != curr.tick_id) {
+            std::swap(prev_scene_color_, tick_scene_color_);
+            prev_scene_valid_ = true;
+            tick_scene_kept_ = false;
+        }
+        else if (!tick_scene_kept_) {
+            prev_scene_valid_ = false; // (no copy kept last tick: what's there is older)
+        }
     }
     map_drawn_ = false; // (the map picture: drawn again below when this frame has the map)
     render::build_interp_context(pair.prev.get(), curr, interp_alpha, s.interpolation && !ps2::timestep_dynamic_enabled(), ictx_);
@@ -1309,6 +1317,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             | (use_fix ? (1u << 14) : 0u) | (wms << 15) | (wmt << 17);
         if (use_fix) u.blendParams[0] = fix_alpha;
 
+        if (mat.fb_sample == 3u) prev_scene_wanted_ = scene_frames_;
         VkImageView tv = (mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
                        : (mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
         VkSampler ts = (mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
@@ -1370,6 +1379,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     };
     auto draw_dyn = [&](const render::DynamicPrimCmd& dp, uint32_t index, bool to_map) {
             const CachedTexture* tex = dyn_tex_[index];
+            if (dp.mat.fb_sample == 3u) prev_scene_wanted_ = scene_frames_;
             VkImageView tv = (dp.mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
                            : (dp.mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
             VkSampler ts = (dp.mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
@@ -1566,7 +1576,9 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     if (shadows_accumulated) flush_shadows(batch_shadow_alpha);
     end_scene_rp();
 
-    if (!tick_scene_kept_) {
+    // (kept only while something samples the last tick's picture, or did in the last couple of
+    //  seconds: otherwise a full-resolution copy each tick that nothing reads)
+    if (!tick_scene_kept_ && scene_frames_ - prev_scene_wanted_ < 120) {
         copy_scene_to(cmd, tick_scene_color_.image);
         tick_scene_kept_ = true;
         kept_tick_id_ = curr.tick_id;

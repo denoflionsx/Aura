@@ -230,7 +230,8 @@ private:
     // tick_scene_color_ is this tick's, kept from its first frame for the next.
     RenderTarget prev_scene_color_, tick_scene_color_;
     bool prev_scene_valid_ = false, tick_scene_kept_ = false;
-    uint32_t kept_tick_id_ = 0;
+    uint32_t kept_tick_id_ = 0, seen_tick_id_ = 0;
+    uint64_t scene_frames_ = 0, prev_scene_wanted_ = ~0ull >> 1; // (frames recorded; the last that sampled the last tick's picture)
     VkImageView scene_depth_only_view_ = VK_NULL_HANDLE;
     VkFramebuffer fb_scene_ = VK_NULL_HANDLE, fb_scene_1x_ = VK_NULL_HANDLE;
 
