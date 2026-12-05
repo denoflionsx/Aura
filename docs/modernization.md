@@ -793,7 +793,14 @@ before going on with the whole conversion.
    mesh in its export (one primitive and PNG per material), the export as it was kept in
    `blender/original/` (the game reads only `blender/` itself) so every import starts from it;
    the game imports it on its next start. Checked: Malon (a PlayAs zobj) as Kite in the game,
-   idling and walking on Windows.
+   idling and walking on Windows. *As a new body* (**Add it as a new body**, `--new-body <name>
+   [--base <cast member>] [--class <class>]`; `charimp/newbody.rs`): the body's folder copied
+   beside it under a new file (`c` + the name's first three letters + `body`, or the file the
+   mod's `bodies.json` already gives that name), its names changed as `--swap` changes them (the
+   motions' prefix in file names and JSON, the export's `.gltf` and `basis.json` included, and
+   the Header's name), the import written into the copy's export, and the body listed in
+   `bodies.json` (online.md: New bodies). The copy keeps all the motions of the body it came
+   from, so it moves with its own file. Checked: Malon as body 18 (`cmalbody`) in the town.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a

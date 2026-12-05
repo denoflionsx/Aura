@@ -8,6 +8,7 @@
 pub mod fit;
 pub mod gltf;
 pub mod math;
+pub mod newbody;
 pub mod preview;
 pub mod zobj;
 
@@ -148,13 +149,15 @@ pub fn target_view(t: &gltf::Target) -> preview::View {
 }
 
 /// `imoq_studio --import-character <source> <body export .gltf> [--preview <png>]
-/// [--map <source bone>=<joint> ...] [--turn <joint>=<degrees> ...] [--dry]`: the import without
+/// [--map <source bone>=<joint> ...] [--turn <joint>=<degrees> ...] [--dry] [--new-body <name>
+/// [--base <cast member>] [--class <class>]]`: the import without
 /// the window, printing the bone map and the notes. --preview writes the fitted model from the
 /// front and the side over the body's skeleton; --dry writes nothing into the export.
 pub fn cli(args: &[String]) -> Result<(), String> {
     let mut pos = Vec::new();
     let (mut preview_path, mut dry) = (None, false);
     let mut pose_arg: Option<String> = None;
+    let (mut new_body, mut new_base, mut new_class): (Option<String>, Option<String>, Option<String>) = (None, None, None);
     let (mut maps, mut turn_args) = (Vec::new(), Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -164,15 +167,18 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             "--turn" => turn_args.extend(it.next().cloned()),
             "--dry" => dry = true,
             "--pose" => pose_arg = it.next().cloned(),
+            "--new-body" => new_body = it.next().cloned(),
+            "--base" => new_base = it.next().cloned(),
+            "--class" => new_class = it.next().cloned(),
             _ => pos.push(std::path::PathBuf::from(a)),
         }
     }
     let [source, target] = pos.as_slice() else {
-        return Err("usage: --import-character <source .zobj/.gltf/.glb> <body export .gltf> [--preview <png>] [--map <bone>=<joint>] [--turn <joint>=<degrees>] [--dry]".into());
+        return Err("usage: --import-character <source .zobj/.gltf/.glb> <body export .gltf> [--preview <png>] [--map <bone>=<joint>] [--turn <joint>=<degrees>] [--dry] [--new-body <name> [--base <cast member>] [--class <class>]]".into());
     };
     let model = read_source(source)?;
     println!("{}: {} bones, {} vertices, {} triangles, {} materials", source.display(), model.bones.len(), model.vertices.len(), model.triangles.len(), model.materials.len());
-    let mut t = gltf::read_target(target)?;
+    let t = gltf::read_target(target)?;
     let mut map = fit::guess(&model, &t);
     for m in &maps {
         let (b, j) = m.split_once('=').ok_or(format!("--map {m}: not bone=joint"))?;
@@ -269,6 +275,27 @@ pub fn cli(args: &[String]) -> Result<(), String> {
         crate::pictures::write_rgba(&pp, both.w, both.h, &both.rgba)?;
     }
     if !dry {
+        // As a new body: the body's folder copied under a new name, listed in bodies.json.
+        let mut t = match &new_body {
+            Some(name) => {
+                let ccs = target.ancestors().nth(2).ok_or("the export isn't in a body's folder")?;
+                let mod_root = newbody::mod_root_of(target).ok_or("the export isn't in a mod")?;
+                let pick = |v: &Option<String>, names: &[&str]| -> Result<Option<usize>, String> {
+                    match v {
+                        None => Ok(None),
+                        Some(x) => x.parse::<usize>().ok().filter(|&i| i < names.len()).or_else(|| names.iter().position(|n| n.eq_ignore_ascii_case(x))).map(Some).ok_or(format!("{x}: not one of {}", names.join(", "))),
+                    }
+                };
+                let base = pick(&new_base, &newbody::CAST)?.or_else(|| newbody::cast_of(ccs)).unwrap_or(0);
+                let class = pick(&new_class, &newbody::CLASSES)?;
+                let spc = ccs.parent().unwrap().to_path_buf();
+                let file = newbody::file_for(name, &mod_root, &|f| spc.join(format!("{}.CCS", f.to_ascii_uppercase())).exists());
+                let path = newbody::make(ccs, &mod_root, &file, name, base, class)?;
+                println!("new body {name}: {file}, standing in for {}", newbody::CAST[base]);
+                gltf::read_target(&path)?
+            }
+            None => t,
+        };
         for p in gltf::write_target(&mut t, &f.model, "imp_")? {
             println!("wrote {}", p.display());
         }
