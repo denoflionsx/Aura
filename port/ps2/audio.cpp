@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -30,6 +31,7 @@ constexpr int kBlock = 64;           // frames between sequencer steps
 constexpr float kBendRange = 2.0f;  // semitones
 
 std::mutex g_mutex;
+std::condition_variable g_stream_cv; // the feeder waits on it while no stream wants data
 std::atomic<bool> g_output { false };
 std::vector<uint8_t> g_spu(kSpuSize);
 
@@ -850,9 +852,11 @@ void feeder()
         uint32_t generation, lsn, pos, want;
         int channels;
         {
-            std::lock_guard<std::mutex> lock(g_mutex);
+            std::unique_lock<std::mutex> lock(g_mutex);
             Stream& s = g_stream;
             if (!s.active || s.eof) {
+                // Nothing to read until a stream plays (it polled every 5 ms for ever before).
+                g_stream_cv.wait(lock, [&] { return s.active && !s.eof; });
                 continue;
             }
             int frame_bytes = 2 * s.channels;
@@ -1258,6 +1262,7 @@ void stream_play(uint32_t lsn, uint32_t file_size, uint32_t offset, uint32_t siz
     s.vol[1] = right;
     s.ring.clear();
     s.active = true;
+    g_stream_cv.notify_one();
 }
 
 void stream_stop()
