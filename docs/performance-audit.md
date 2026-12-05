@@ -592,7 +592,7 @@ Evidence: read.
 All on main. None of these shows on the test GPU; they are listed for weaker ones, which were not
 tested.
 
-- **R1. No cap with vsync off (measured).** With vsync off and no frame cap the game runs up to
+- **R1. No cap with vsync off (measured).** **Fixed** in `49e2e98`: a hard cap of 240 frames a second (the user's choice), whatever the settings; 237 fps measured on Windows with v-sync off and no limit. With vsync off and no frame cap the game runs up to
   4,000 fps (`port/main.cpp:2048`): two cores and half the GPU for frames no display shows, and by
   N1 a flood of traffic online. A default cap applied when vsync is off would settle both.
 - **R2. A scene copy per tick (traced).** **Fixed** in `1fb724a`: copied only while an effect sampled the last tick's picture in the last 120 frames (none in area 14; every tick in the corrupted 17:2:2). The whole scene is copied at full resolution once per
