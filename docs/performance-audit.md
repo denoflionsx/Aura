@@ -59,7 +59,7 @@ In the steady state no new textures or meshes are uploaded.
 
 ### N1. Send rates follow the frame rate
 
-**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). Still open: newest-wins queueing and sending only to peers in the same place.
+**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). Still open: sending only to peers in the same place. Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
 
 Branch: online. Evidence: measured at low frame rates, extrapolated above them.
 
@@ -412,7 +412,7 @@ Branch: main. Evidence: traced (the counters); file timings are general knowledg
 
 ### U6. First-use texture uploads block the render thread one at a time
 
-**Partly fixed** in `d64ce48`: a CCS file's textures are decoded once and kept (the last four files, for every mod). Still open: each upload still waits on its own submit.
+**Fixed** in `d64ce48` and `316285a`: a CCS file's textures are decoded once and kept (the last four files, for every mod), and a frame's new uploads go in one submit before the overlay draws.
 
 Branch: main. Evidence: read.
 
@@ -517,6 +517,8 @@ Branch: main. Evidence: read; the Linux cost was measured in a micro-benchmark.
 
 ### S5. Mod payloads are read whole into memory at every start
 
+**Partly fixed** in `3901103`: an edited voice line is read from its WAV in place (only the headers at start), and a cached cutscene member or sound bank from its cache file; members packed for the first time stay in memory for that session. Tested: the extended files read back the same, byte for byte, with the cache cold and warm. Still open: cached DATA.BIN members (`ccs_pack_cached`) are still read whole.
+
 Branch: main. Evidence: read.
 
 - **Where:** `port/assets/cache.cpp:84-94` and `:133-142`, `port/ps2/cdvd.cpp:141-173`,
@@ -547,7 +549,7 @@ Branch: main. Evidence: read; the cold-disk cost is inferred.
 
 ### M1. Deflated zip entries are inflated whole under the disc lock
 
-**Partly fixed** in `b211739`: an entry of 8 MB or more is inflated once into a temporary file and read from it afterwards, so it is never inflated again and stays out of the memory budget. Still open: the first read still inflates it under the lock.
+**Fixed** in `b211739` and `45fc849`: an entry of 8 MB or more is inflated once into a temporary file and read from it afterwards, so it is never inflated again and stays out of the memory budget; that first inflate runs with the disc lock released.
 
 Branch: main. Evidence: traced; the stall is an estimate.
 
