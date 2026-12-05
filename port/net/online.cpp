@@ -43,7 +43,7 @@ std::atomic<bool> g_quit { false };
 // kChat: the type byte, then the text. Parties: kInvite (to the invited), kAnswer (1 accept, 0
 // decline), kParty (the leader's list: leader, count, members), kLeave, kGate (w0, w1, w2, server),
 // kFloor (area, dungeon, floor, zone: where the leader went in a field's dungeon).
-enum : uint8_t { kInfo = 1, kState = 2, kChat = 3, kInvite = 4, kAnswer = 5, kParty = 6, kLeave = 7, kGate = 8, kFloor = 9, kEnemies = 10, kCircle = 11, kAffect = 12, kDrop = 13, kLoot = 14, kField = 15, kTrade = 16, kMail = 17, kBbs = 18, kMember = 19, kServer = 20, kServe = 21, kHp = 22, kHpDelta = 23, kCondUp = 24, kCond = 25, kAssign = 26, kHeading = 27, kStoryState = 28, kOperate = 29, kNpc = 30, kTalk = 31, kDialog = 32, kDialogAnswer = 33, kInventory = 34, kGiveItem = 35, kTakeItem = 36, kShop = 37, kAccount = 38, kCharacter = 39, kCharacterUp = 40 };
+enum : uint8_t { kInfo = 1, kState = 2, kChat = 3, kInvite = 4, kAnswer = 5, kParty = 6, kLeave = 7, kGate = 8, kFloor = 9, kEnemies = 10, kCircle = 11, kAffect = 12, kDrop = 13, kLoot = 14, kField = 15, kTrade = 16, kMail = 17, kBbs = 18, kMember = 19, kServer = 20, kServe = 21, kHp = 22, kHpDelta = 23, kCondUp = 24, kCond = 25, kAssign = 26, kHeading = 27, kStoryState = 28, kOperate = 29, kNpc = 30, kTalk = 31, kDialog = 32, kDialogAnswer = 33, kInventory = 34, kGiveItem = 35, kTakeItem = 36, kShop = 37, kAccount = 38, kCharacter = 39, kCharacterUp = 40, kNoInstance = 41 };
 // kServer: a dedicated server (docs/server.md) tells each newcomer it is one, so guests leave it
 // out of the players (remote_players); then flags (1): kServerHub (a hub: its instances run the
 // fields), kServerAnyArea (its instances run event areas: a party's story there is theirs; on
@@ -288,6 +288,9 @@ std::string g_instance_card;
 uint32_t g_hub_ms;                                 // the hub's last look at its places
 int g_spawn_failures = 0;                          // instances in a row that ended within 30 s of starting
 uint32_t g_spawn_after_ms = 0;                     // no instance is started before this (backing off)
+std::vector<std::pair<FieldPlace, uint32_t>> g_no_instance_sent; // the hub: places it said no instance can run, when
+FieldPlace g_no_instance;                          // a player: the place the hub said no instance can run (kNoInstance)
+uint32_t g_no_instance_ms = 0;                     //  ... when it said so
 FieldPlace g_assigned;                             // an instance: what the hub assigned it
 struct Heading {
     FieldPlace place;
@@ -1343,6 +1346,18 @@ void on_message(const net::Event& e)
             g_servers[e.peer] = p;
         }
         return;
+    case kNoInstance: // the hub: no instance can run this place now
+        if (e.peer == net::kHost && e.data.size() == 8) {
+            FieldPlace p;
+            p.on = true;
+            p.area = (int8_t)e.data[1];
+            std::memcpy(&p.zone, e.data.data() + 2, 4);
+            p.floor = (int8_t)e.data[6];
+            p.block = (int8_t)e.data[7];
+            g_no_instance = p;
+            g_no_instance_ms = now_ms();
+        }
+        return;
     case kHeading: // a player: the place their game is loading
         if (g_config.dedicated && g_config.host && e.data.size() == 10) {
             Heading h;
@@ -2265,7 +2280,27 @@ void hub_tick()
         if (best) {
             assign(*best, p, server);
         }
+        else if (g_instance_args.empty() || (int)g_instances.size() >= g_config.instances || static_cast<int32_t>(t - g_spawn_after_ms) < 0) {
+            // None free and none can start now (N6): the players loading there are told, rather than
+            // each waiting out its 15 s (PC_NetServerWaitOver). Again every 5 s while it lasts.
+            auto sent = std::find_if(g_no_instance_sent.begin(), g_no_instance_sent.end(), [&](const auto& q) { return q.first == p; });
+            if (sent == g_no_instance_sent.end() || t - sent->second >= 5000) {
+                uint8_t m[8] = { kNoInstance, (uint8_t)(int8_t)p.area, 0, 0, 0, 0, (uint8_t)(int8_t)p.floor, (uint8_t)(int8_t)p.block };
+                std::memcpy(m + 2, &p.zone, 4);
+                if (g_session) {
+                    g_session->send(net::kBroadcast, kPresenceChannel, m, sizeof m, true);
+                }
+                if (sent == g_no_instance_sent.end()) {
+                    g_no_instance_sent.push_back({ p, t });
+                    ps2_log("[hub] no instance free for area %d zone %d floor %d room %d: its players are told", p.area, p.zone, p.floor, p.block);
+                }
+                else {
+                    sent->second = t;
+                }
+            }
+        }
     }
+    g_no_instance_sent.erase(std::remove_if(g_no_instance_sent.begin(), g_no_instance_sent.end(), [&](const auto& q) { return t - q.second > 15000; }), g_no_instance_sent.end());
     // The least (instances_min) run from the start; when every one is busy another starts, up to
     // the most (instances), so one is always ready (an instance takes a while to start).
     int spare = 0;
@@ -3483,6 +3518,16 @@ bool operate_take(int* num, int* type, int* code, float* pos)
     std::memcpy(pos, o.pos, 12);
     g_operates.pop_front();
     return true;
+}
+
+bool place_unserved(int area, int zone, int floor, int block)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_no_instance_ms || now_ms() - g_no_instance_ms > 10000) {
+        return false;
+    }
+    const FieldPlace& p = g_no_instance;
+    return p.area == area && p.zone == zone && (area != 2 || (p.floor == floor && p.block == block));
 }
 
 bool place_served()
@@ -5050,6 +5095,11 @@ extern "C" unsigned imoq_clock_ms(void)
 extern "C" int imoq_place_served(void)
 {
     return online::place_served() ? 1 : 0;
+}
+
+extern "C" int imoq_place_unserved(int area, int zone, int floor, int block)
+{
+    return online::place_unserved(area, zone, floor, block) ? 1 : 0;
 }
 
 extern "C" int imoq_field_owning(void)

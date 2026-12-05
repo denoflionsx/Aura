@@ -550,6 +550,16 @@ bool PC_NetServerWaitOver()
         start = now; // (served: what waits now waits for the instance's own pace)
         return false;
     }
+    if (imoq_place_unserved(st.area, st.zone, st.floor, st.block)) {
+        static unsigned told;
+        static bool said;
+        if (!said || now - told > 15000) {
+            said = true;
+            told = now;
+            ps2_log("[online] no instance of the server is free for this place: going on without one");
+        }
+        return true; // (the hub said none can run it now: N6)
+    }
     return now - start >= 15000;
 }
 

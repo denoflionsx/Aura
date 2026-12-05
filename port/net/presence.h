@@ -225,6 +225,7 @@ int imoq_server_role(void);
 int imoq_hub_flags(void);
 void imoq_heading(int area, int zone, int floor, int block, int server, int event);
 int imoq_place_served(void);
+int imoq_place_unserved(int area, int zone, int floor, int block); /* the hub said none of its instances can run it now */
 unsigned imoq_clock_ms(void);
 void imoq_server_leave(void); /* a server whose game left The World (the story's volume ended) ends */
 void imoq_debug_places(void); /* logs where Kite and the servers are, as this game sees them */ /* a wall clock (ms), for waits on the network */

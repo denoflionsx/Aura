@@ -225,6 +225,7 @@ constexpr int kNpcPeerBase = 1 << 24;
 int hub_flags();
 void heading(int area, int zone, int floor, int block, int server, bool event);
 bool place_served();
+bool place_unserved(int area, int zone, int floor, int block); // the hub said no instance can run it (lately)
 // Milestone 6b: whether this game leads the story of an event area an instance runs; an action
 // Kite tried there, to the instance (operate_send); the instance takes them in order.
 bool story_leading();
