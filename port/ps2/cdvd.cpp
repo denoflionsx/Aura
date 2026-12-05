@@ -68,7 +68,8 @@ struct Virt {
     std::shared_ptr<std::vector<uint8_t>> mem = nullptr; // (or its bytes: a member packed from an unpacked tree)
     uint32_t disc_lsn = 0, disc_sectors = 0;   // (an extended disc file: its first sectors the disc's, `mem` after them)
     std::shared_ptr<ps2::ZipReader> zip = nullptr; // (or an archive's entry: stored ones read in place, deflated ones
-    const ps2::ZipReader::Entry* entry = nullptr; //  decompressed into `mem` at first use, dropped when memory is short)
+    const ps2::ZipReader::Entry* entry = nullptr; //  decompressed into `mem` at first use, dropped when memory is short;
+    std::shared_ptr<std::FILE> spill = nullptr;   //  a large one decompressed once into a temporary file read in place)
     uint64_t used = 0;
 };
 // A layer: an archive, or a folder of files by path with an unpacked tree's members (the decomp's
@@ -93,6 +94,10 @@ uint64_t g_zip_mem = 0, g_use_clock = 0;
 constexpr int kMaxOpenFiles = 64;
 int g_open_files = 0;
 constexpr uint64_t kZipMemBudget = 256ull << 20; // (decompressed archive entries kept in memory)
+// A deflated entry this large goes to a temporary file at its first read instead: dropped from memory
+// and read again, a cutscene's stream or a texture pack's sheet was decompressed whole again each time,
+// under the lock every disc read waits on.
+constexpr uint64_t kZipSpillBytes = 8ull << 20;
 std::vector<Virt> g_virt;                   // by lsn
 std::map<std::string, size_t> g_virt_by;    // lower-case path -> g_virt index
 uint32_t g_virt_next = 0;                   // the next free sector (0: not placed yet)
@@ -242,6 +247,27 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
 
 bool read_locked(uint32_t lsn, uint32_t count, void* dst);
 
+// An archive entry's decompressed bytes kept in memory, the least recently read ones dropped past
+// the budget (decompressed again when read).
+void keep_zip_mem_locked(Virt& w, std::shared_ptr<std::vector<uint8_t>> bytes)
+{
+    g_zip_mem += bytes->size();
+    w.mem = std::move(bytes);
+    while (g_zip_mem > kZipMemBudget) {
+        Virt* oldest = nullptr;
+        for (Virt& o : g_virt) {
+            if (o.zip && o.mem && &o != &w && (!oldest || o.used < oldest->used)) {
+                oldest = &o;
+            }
+        }
+        if (!oldest) {
+            break;
+        }
+        g_zip_mem -= oldest->mem->size();
+        oldest->mem.reset();
+    }
+}
+
 // Sectors past the disc from the overlay's files (zeros where none is).
 bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
 {
@@ -262,28 +288,41 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
             }
             continue;
         }
-        if (w.zip && !w.mem) {
-            // Decompressed whole, kept while memory allows (the least recently read dropped first).
+        if (w.zip && !w.mem && !w.spill) {
+            // Decompressed whole, kept while memory allows (the least recently read dropped first),
+            // or once into a temporary file when large (deleted when it closes, at exit).
             auto bytes_mem = std::make_shared<std::vector<uint8_t>>();
             if (!w.zip->extract(*w.entry, bytes_mem.get())) {
                 ps2_log("[cdvd] %s doesn't decompress", w.path.c_str());
                 return false;
             }
-            g_zip_mem += bytes_mem->size();
-            w.mem = bytes_mem;
-            while (g_zip_mem > kZipMemBudget) {
-                Virt* oldest = nullptr;
-                for (Virt& o : g_virt) {
-                    if (o.zip && o.mem && &o != &w && (!oldest || o.used < oldest->used)) {
-                        oldest = &o;
-                    }
+            if (bytes_mem->size() >= kZipSpillBytes) {
+                std::shared_ptr<std::FILE> tmp(std::tmpfile(), [](std::FILE* f) { if (f) std::fclose(f); });
+                if (tmp && std::fwrite(bytes_mem->data(), 1, bytes_mem->size(), tmp.get()) == bytes_mem->size() && std::fflush(tmp.get()) == 0) {
+                    ps2_log("[cdvd] %s decompressed to a temporary file (%zu bytes)", w.path.c_str(), bytes_mem->size());
+                    w.spill = std::move(tmp);
+                    bytes_mem.reset();
                 }
-                if (!oldest) {
-                    break;
+                else {
+                    ps2_log("[cdvd] %s: no temporary file (%s): kept in memory", w.path.c_str(), std::strerror(errno));
                 }
-                g_zip_mem -= oldest->mem->size();
-                oldest->mem.reset();
             }
+            if (bytes_mem) {
+                keep_zip_mem_locked(w, std::move(bytes_mem));
+            }
+        }
+        if (w.spill) {
+            w.used = ++g_use_clock;
+#ifdef _WIN32
+            bool sought = _fseeki64(w.spill.get(), static_cast<long long>(from), SEEK_SET) == 0;
+#else
+            bool sought = fseeko(w.spill.get(), static_cast<off_t>(from), SEEK_SET) == 0;
+#endif
+            if (!sought || std::fread(out + static_cast<size_t>(first - lsn) * kSectorSize, 1, static_cast<size_t>(bytes), w.spill.get()) != bytes) {
+                ps2_log("[cdvd] %s: its temporary file doesn't read", w.path.c_str());
+                return false;
+            }
+            continue;
         }
         w.used = ++g_use_clock;
         if (w.disc_sectors) {
