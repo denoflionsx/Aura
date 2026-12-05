@@ -116,6 +116,9 @@ namespace {
 
 void failed(Mod& m, const std::string& what)
 {
+    if (what == m.error) {
+        return; // (a handler failing the same way at every event: logged and shown once)
+    }
     m.error = what;
     say(m, what);
     g_notice = m.name + ": " + what;

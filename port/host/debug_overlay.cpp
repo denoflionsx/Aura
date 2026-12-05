@@ -81,18 +81,25 @@ bool g_dpi_dirty = true;
 
 double process_ram_mib()
 {
+    // (asked at most twice a second: the Performance window shows it every frame)
+    static Clock::time_point at {};
+    static double mib = 0.0;
+    auto now = Clock::now();
+    if (at != Clock::time_point {} && now - at < std::chrono::milliseconds(500)) return mib;
+    at = now;
+    mib = 0.0;
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS pmc {};
-    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) return pmc.WorkingSetSize / (1024.0 * 1024.0);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) mib = pmc.WorkingSetSize / (1024.0 * 1024.0);
 #elif defined(__linux__)
     if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
         long pages = 0, rss = 0;
         bool ok = std::fscanf(f, "%ld %ld", &pages, &rss) == 2;
         std::fclose(f);
-        if (ok) return rss * 4096.0 / (1024.0 * 1024.0);
+        if (ok) mib = rss * 4096.0 / (1024.0 * 1024.0);
     }
 #endif
-    return 0.0;
+    return mib;
 }
 
 void apply_dpi_and_scale()
@@ -448,7 +455,11 @@ void draw_graphics_window()
     ImGui::TextDisabled("OS Display DPI Scale: %.0f%%", (g_window ? SDL_GetWindowDisplayScale(g_window) : 1.0f) * 100.0f);
     if (ImGui::SliderFloat("ImGui UI Scale", &s.imgui_scale, 0.5f, 3.0f, "%.2fx")) { g_dpi_dirty = true; changed = true; }
 
-    if (changed) { settings::set(s); if (!s.hud_edit_mode) settings::save(); }
+    // (saved when the control is let go: a slider being dragged changed the settings every frame,
+    //  and the file was written each time)
+    static bool save_pending = false;
+    if (changed) { settings::set(s); if (!s.hud_edit_mode) save_pending = true; }
+    if (save_pending && !ImGui::IsAnyItemActive()) { settings::save(); save_pending = false; }
     ImGui::End();
 }
 
