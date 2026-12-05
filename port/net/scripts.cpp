@@ -148,6 +148,7 @@ struct State {
     std::vector<Timer> timers;
     int next_timer = 1;
     std::map<std::string, int> data; // character name -> their player.data table, in the registry
+    std::map<std::string, std::string> written; // character name -> the text last in their file (save_data)
     Clock::time_point saved;
     std::map<std::string, std::pair<int, int>> looks; // NPC looks offered (milestone 6): name -> (number + 1, body)
     int place[5] = { -9, -9, -9, -9, -9 }; // an instance: the place it was last told it runs (on("place"))
@@ -1061,8 +1062,11 @@ void push_data(lua_State* L, const std::string& name)
     s.data[name] = luaL_ref(L, LUA_REGISTRYINDEX);
 }
 
-// Every player's data this state has, to their files (written aside, then moved over).
-void save_data(State& s)
+// Every player's data this state has (or only `only`'s), to their files (written aside, then moved
+// over). A file is written only when its text changed since this state last wrote it: the scripts
+// can change a table anywhere, so nothing marks it, but rewriting every player ever seen every 30
+// seconds was hundreds of file writes on a long-running hub.
+void save_data(State& s, const std::string* only = nullptr)
 {
     if (g_data_dir.empty() || s.data.empty()) {
         return;
@@ -1070,6 +1074,9 @@ void save_data(State& s)
     std::error_code ec;
     fs::create_directories(g_data_dir / "players", ec);
     for (const auto& [name, ref] : s.data) {
+        if (only && name != *only) {
+            continue;
+        }
         lua_rawgeti(s.L, LUA_REGISTRYINDEX, ref);
         std::string why;
         assets::Json j = lua_istable(s.L, -1) ? to_json(s.L, -1, 0, &why) : assets::Json::object();
@@ -1085,6 +1092,10 @@ void save_data(State& s)
             say("the data of " + name + " is over 256 KB: not saved");
             continue;
         }
+        auto was = s.written.find(name);
+        if (was != s.written.end() && was->second == text) {
+            continue;
+        }
         fs::path f = data_file(name), tmp = f;
         tmp += ".tmp";
         {
@@ -1098,9 +1109,13 @@ void save_data(State& s)
         fs::rename(tmp, f, ec);
         if (ec) {
             say("the data of " + name + " couldn't be saved: " + ec.message());
+            continue;
         }
+        s.written[name] = std::move(text);
     }
-    s.saved = Clock::now();
+    if (!only) {
+        s.saved = Clock::now();
+    }
 }
 
 // player:position(): x, y, z where their game last said they were (nil before it has).
@@ -1563,7 +1578,7 @@ void frame()
             return 1;
         });
         if (ev.kind == 1) {
-            save_data(*s); // (what the scripts keep of them, written as they go)
+            save_data(*s, &ev.name); // (what the scripts keep of them, written as they go)
         }
     }
     // Enemies that died in an instance's place: on("kill", fn(kind, player or nil, pos)).
