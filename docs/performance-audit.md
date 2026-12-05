@@ -431,7 +431,7 @@ Branch: main. Evidence: read.
 
 ### U7. Smaller items
 
-**Partly fixed** in `619913b`: b (Graphics settings saved when the control is let go), the Performance window's memory reading in c (twice a second), and e (a handler failing the same way is logged once); d on online in `29563b0` (`online::started()` and `chat_seq()`; the chat panel also missed new lines once the log was full). In `8b0fa1b` the rest of c: `ui.world_to_screen` takes the picture's rectangle once a frame and `ui.draw_list()` hands out one table per layer. Left in c: a window's option lookups and id string, and `emit`'s name compares (well under a microsecond each; the names fit the strings' own buffer). Still open: a.
+**Fixed** in `619913b`: b (Graphics settings saved when the control is let go), the Performance window's memory reading in c (twice a second), and e (a handler failing the same way is logged once); d on online in `29563b0` (`online::started()` and `chat_seq()`; the chat panel also missed new lines once the log was full). In `8b0fa1b` the rest of c: `ui.world_to_screen` takes the picture's rectangle once a frame and `ui.draw_list()` hands out one table per layer. Left in c: a window's option lookups and id string, and `emit`'s name compares (well under a microsecond each; the names fit the strings' own buffer). a in `cea078e`: the game publishes each snapshot as a new shared one and the host holds it for the frame (no copies on the render thread; the game thread's own copy into the shared slot is gone too).
 
 Branch: main (U7d online). Evidence: read.
 
