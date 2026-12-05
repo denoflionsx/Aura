@@ -1585,8 +1585,8 @@ int main(int argc, char** argv)
                 continue;
             }
             host::RenderSettings rs = host::settings::get();
-            // Uncapped runs up to the timestep's shortest frame; VSync limits to the display (MAILBOX never blocks: pace here).
-            double cap_hz = 1.0 / ps2::kMinDtSec;
+            // No limit runs up to kMaxFps; VSync limits to the display (MAILBOX never blocks: pace here).
+            double cap_hz = std::min(1.0 / ps2::kMinDtSec, static_cast<double>(host::kMaxFps));
             if (rs.fps_cap > 0) cap_hz = std::min(cap_hz, static_cast<double>(rs.fps_cap));
             if (rs.vsync) cap_hz = std::min(cap_hz, static_cast<double>(host::display_hz()));
             next = std::max(next + std::chrono::nanoseconds(static_cast<int64_t>(1e9 / cap_hz)), std::chrono::steady_clock::now());

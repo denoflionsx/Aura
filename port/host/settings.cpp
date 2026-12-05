@@ -39,7 +39,7 @@ void sanitize(RenderSettings& s)
     if (s.msaa_samples != 1 && s.msaa_samples != 2 && s.msaa_samples != 4) s.msaa_samples = 1;
     ce(s.dof_mode, 2);
     ce(s.shadow_mode, 3);
-    s.fps_cap = std::clamp(s.fps_cap, 0, 480);
+    s.fps_cap = std::clamp(s.fps_cap, 0, kMaxFps);
     s.hud_scale = std::clamp(s.hud_scale, 0.4f, 1.5f);
     s.hud_minimap_dx = std::clamp(s.hud_minimap_dx, -1.0f, 1.0f);
     s.hud_minimap_dy = std::clamp(s.hud_minimap_dy, -1.0f, 1.0f);

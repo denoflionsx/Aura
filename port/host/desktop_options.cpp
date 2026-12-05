@@ -156,7 +156,7 @@ const Row kDisplay[] = {
             }
         } },
     { "V-sync", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.vsync ? 1 : 0; }, [](RenderSettings& s, int c) { s.vsync = c != 0; } },
-    { "Frame limit", [] { return list({ "None", "30", "60", "120", "144" }); },
+    { "Frame limit", [] { return list({ "Off (240)", "30", "60", "120", "144" }); },
         [](const RenderSettings& s) {
             for (int i = 0; i < 5; i++) {
                 if (kFps[i] == s.fps_cap) {

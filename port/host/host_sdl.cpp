@@ -356,7 +356,7 @@ float target_present_hz(const RenderSettings& s)
 {
     if (!s.interpolation) return (s.fps_cap > 0 && s.fps_cap < 60) ? static_cast<float>(s.fps_cap) : 60.0f;
     if (s.fps_cap > 0) return s.vsync ? std::min(g_display_hz, static_cast<float>(s.fps_cap)) : static_cast<float>(s.fps_cap);
-    return g_display_hz;
+    return std::min(g_display_hz, static_cast<float>(kMaxFps));
 }
 
 void advance_present_schedule(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::time_point after, std::chrono::nanoseconds period)

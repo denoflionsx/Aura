@@ -439,7 +439,7 @@ void draw_graphics_window()
     changed |= ImGui::Checkbox("VSync (Caps GPU Usage to Refresh Rate)", &s.vsync);
     {
         static const int caps[] = { 0, 30, 60, 120, 144, 240 };
-        static const char* cap_names[] = { "Uncapped", "30 FPS (Classic)", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
+        static const char* cap_names[] = { "None (240 FPS)", "30 FPS (Classic)", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
         int idx = 0; for (int i = 0; i < 6; i++) if (s.fps_cap == caps[i]) idx = i;
         if (ImGui::Combo("FPS Cap", &idx, cap_names, 6)) { s.fps_cap = caps[idx]; changed = true; }
     }
