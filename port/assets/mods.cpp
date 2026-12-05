@@ -562,7 +562,7 @@ int make_swap_mod(const fs::path& donor, const std::string& target, const fs::pa
         if (!it->is_regular_file(ec)) {
             continue;
         }
-        fs::path relp = fs::relative(it->path(), donor, ec);
+        fs::path relp = it->path().lexically_relative(donor);
         fs::path out = to / fs::u8path(replace_all(relp.generic_u8string(), from_prefix, to_prefix));
         fs::create_directories(out.parent_path(), ec);
         if (it->path().extension() == ".json") {
@@ -746,7 +746,7 @@ std::vector<ModEntry> mods_list()
                     continue;
                 }
                 if (it->is_regular_file(ec)) {
-                    paths.push_back(fs::relative(it->path(), path, ec).generic_u8string());
+                    paths.push_back(it->path().lexically_relative(path).generic_u8string());
                 }
             }
             m.kind = "folder";

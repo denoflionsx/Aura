@@ -868,7 +868,7 @@ bool add_folder(const std::filesystem::path& dir, bool baseline)
             continue;
         }
         if (it->is_regular_file(ec)) {
-            std::string rel = std::filesystem::relative(it->path(), dir, ec).generic_string();
+            std::string rel = it->path().lexically_relative(dir).generic_string();
             layer.files[lower_path(rel)] = it->path();
         }
     }

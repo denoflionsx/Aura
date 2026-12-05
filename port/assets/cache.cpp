@@ -55,7 +55,7 @@ std::string cache_key(const std::string& identity, const fs::path& path)
     if (fs::is_directory(path, ec)) {
         for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
             if (it->is_regular_file(ec)) {
-                add(it->path(), fs::relative(it->path(), path, ec).generic_u8string());
+                add(it->path(), it->path().lexically_relative(path).generic_u8string());
             }
         }
     }

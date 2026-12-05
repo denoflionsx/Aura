@@ -81,7 +81,7 @@ bool tree_snapshot_write(const fs::path& tree)
         std::error_code fec;
         uint64_t size = it->file_size(fec);
         long long time = time_of(*it, fec);
-        out << fs::relative(it->path(), tree, fec).generic_u8string() << '\t' << size << '\t' << time << '\n';
+        out << it->path().lexically_relative(tree).generic_u8string() << '\t' << size << '\t' << time << '\n';
     }
     if (ec) {
         return false;
@@ -109,7 +109,7 @@ bool tree_edited(const fs::path& tree, const fs::path& path, fs::file_time_type 
         if (!snap) {
             return e.last_write_time(ec) > unpacked_at;
         }
-        auto it = snap->find(fs::relative(e.path(), tree, ec).generic_u8string());
+        auto it = snap->find(e.path().lexically_relative(tree).generic_u8string());
         std::error_code fec;
         return it == snap->end() || it->second.size != e.file_size(fec) || it->second.time != time_of(e, fec);
     };
