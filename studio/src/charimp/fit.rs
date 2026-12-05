@@ -114,7 +114,9 @@ pub fn guess(model: &Model, target: &Target) -> Vec<Option<usize>> {
         .iter()
         .enumerate()
         .map(|(i, b)| {
-            let part = if model.kind == "zobj" && model.bones.len() == 21 { LINK_MAP[i].map(str::to_owned) } else { guess_part(&b.name) };
+            // A bone named as a body's part (a made skeleton's, a Kite export's) is that part.
+            let exact = by_part(&canonical(&b.name)).map(|_| canonical(&b.name));
+            let part = if model.kind == "zobj" && model.bones.len() == 21 { LINK_MAP[i].map(str::to_owned) } else { exact.or_else(|| guess_part(&b.name)) };
             part.and_then(|p| by_part(&p))
         })
         .collect()
@@ -155,7 +157,10 @@ fn is_ancestor(model: &Model, a: usize, mut b: usize) -> bool {
 /// Fits `model` onto the body with the bone map `map` (source bone -> body joint, None: its
 /// parent's). `turns` adds a turn (degrees about the bone's own axis, the body's frame) per body
 /// joint, for a part the automatic fit leaves twisted.
-pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::collections::HashMap<usize, f64>) -> Result<Fit, String> {
+/// `turns` and `tilts` are a part's adjustments by hand, in degrees by the body's joint: a turn
+/// about its own length, a tilt about the body's side-to-side line (positive lifts its front: a
+/// head looks up, a foot's toes rise).
+pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::collections::HashMap<usize, f64>, tilts: &std::collections::HashMap<usize, f64>) -> Result<Fit, String> {
     let nb = model.bones.len();
     let mut notes = Vec::new();
     // Each source bone's effective joint: its own, else its nearest mapped ancestor's.
@@ -258,7 +263,20 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
                 }
             }
         }
-        for (t, (sum, n)) in acc.into_iter().enumerate() {
+        // A foot's with its toes', as the body's own (Target::mesh_middle) are taken.
+        let mut both = acc.clone();
+        for t in 0..nt {
+            let c = canonical(&target.names[t]);
+            if c == "foot" || c.ends_with(" foot") {
+                for k in 0..nt {
+                    if target.parents[k] == Some(t) && canonical(&target.names[k]).contains("toe") {
+                        both[t].0 = math::add(both[t].0, acc[k].0);
+                        both[t].1 += acc[k].1;
+                    }
+                }
+            }
+        }
+        for (t, (sum, n)) in both.into_iter().enumerate() {
             if n > 0 {
                 centroid[t] = Some(math::scale(sum, 1.0 / n as f64));
             }
@@ -319,7 +337,12 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
                     let tp = target.pos(t);
                     eprintln!("carry {:<12} off by {:.3} (bone {:.3}) carried {:.3} {:.3} {:.3} joint {:.3} {:.3} {:.3}", canonical(&target.names[t]), math::len(math::sub(carried, tp)), bone, carried[0], carried[1], carried[2], tp[0], tp[1], tp[2]);
                 }
-                if articulates && (limb || math::len(math::sub(carried, target.pos(t))) <= 0.5 * bone) { target.pos(t) } else { carried }
+                // With the model's own proportions (the body rescaled to it) the trunk keeps
+                // its own joints: each snapped a different way (Big Smoke's spine down, its
+                // chest and neck up), the parts parted and the skin between them stretched
+                // into a long neck.
+                let own = !target.doc.tscale.is_empty();
+                if articulates && (limb || (!own && math::len(math::sub(carried, target.pos(t))) <= 0.5 * bone)) { target.pos(t) } else { carried }
             }
             // The root stays where the whole model's placement (by the hips) puts it.
             None => a,
@@ -360,7 +383,23 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
         let c = canonical(&target.names[t]);
         let lowest_spine = target.parents[t].is_some_and(|p| !canonical(&target.names[p]).starts_with("spine"));
         if c == "head" {
-            rot = math::ident();
+            // Along the body's head bone (a Biped's runs up its local X, the face across its
+            // others), so the face looks where the body's does in every motion: by its mesh's
+            // middle, a body's hair swept back had tipped a short-necked head back.
+            let hm = target.rest[t];
+            let hx = math::norm(math::dir(&hm, [1.0, 0.0, 0.0]));
+            let (hy, hz) = (math::norm(math::dir(&hm, [0.0, 1.0, 0.0])), math::norm(math::dir(&hm, [0.0, 0.0, 1.0])));
+            let tr = math::norm(t_right);
+            let side = if math::dot(hy, tr).abs() > math::dot(hz, tr).abs() { hy } else { hz };
+            let side = if math::dot(side, tr) < 0.0 { math::scale(side, -1.0) } else { side };
+            // (A model rigged from its shape stands upright, and its own up goes along the bone:
+            // the line from its hips to its head joint leant back where a hood's bulk drew the
+            // joint back, and the face looked that much further down.)
+            let upright = if model.standing { math::dir(&g_rot, [0.0, 1.0, 0.0]) } else { t_up };
+            rot = if math::dot(hx, math::norm(t_up)) > 0.5 { math::frame_to_frame(upright, t_right, hx, side) } else { math::ident() };
+            if std::env::var_os("IMOQ_IMPORT_BONES").is_some() {
+                eprintln!("head axis: up {:.2}", math::dot(hx, math::norm(t_up)));
+            }
         }
         if (c.starts_with("spine") && !lowest_spine) || c == "neck" {
             let s_sh = land("l upperarm").zip(land("r upperarm"));
@@ -379,11 +418,26 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
         // its own: turned so its mesh (ankle to the foot's middle) points as the body's own
         // foot mesh does in the rest pose. (Neither the leg's accumulated turn nor the body's
         // toe joint gives the foot's real facing.)
-        // The head likewise, by its mesh's middle against the body's head mesh's: a head tilted
-        // in the source's pose (Link's pause pose) comes upright.
         let is_foot = c == "foot" || c.ends_with(" foot");
-        if is_foot || c == "head" {
-            if let (Some(tmid), Some(mid)) = (target.mesh_middle(t, if is_foot { "toe" } else { "\0" }), centroid[t]) {
+        if is_foot && model.standing {
+            // A model rigged from its shape stands on its soles, as the body does in the fit's
+            // pose: its feet only turn about the vertical, to point as the body's do, and keep
+            // their length. (Turned by the joints, an ankle found lower than the body's tipped
+            // the toes down; stretched to the body's toe joint, one boot grew long.)
+            let ground = [0.0, 1.0, 0.0];
+            let flat = |v: V3| math::sub(v, math::scale(ground, math::dot(v, ground)));
+            let toe = (0..nt).find(|&k| target.parents[k] == Some(t) && canonical(&target.names[k]).contains("toe"));
+            let fs = toe.and_then(|k| owner[k]).filter(|&ok| ok != o).map(|ok| math::sub(spos(ok), spos(o))).or(centroid[t].map(|m| math::sub(m, spos(o)))).map(flat);
+            let ft = toe.map(|k| math::sub(target.pos(k), b)).or(target.mesh_middle(t, "toe").map(|m| math::sub(m, b))).map(flat);
+            if let (Some(fs), Some(ft)) = (fs, ft) {
+                if math::len(fs) > 1e-9 && math::len(ft) > 1e-9 {
+                    rot = math::mul(&math::frame_to_frame(ground, fs, ground, ft), &math::invert(&g_rot));
+                    (axis, stretch, length) = ([0.0; 3], 1.0, 0.0);
+                }
+            }
+        }
+        else if is_foot {
+            if let (Some(tmid), Some(mid)) = (target.mesh_middle(t, "toe"), centroid[t]) {
                 let ds = math::dir(&rot, math::sub(g(mid), a));
                 let dt = math::sub(tmid, b);
                 if math::len(ds) > 1e-9 && math::len(dt) > 1e-9 {
@@ -396,6 +450,10 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
             let kid = (0..nt).find(|&c| target.parents[c] == Some(t));
             let ax = kid.map(|c| math::norm(math::sub(target.pos(c), b))).unwrap_or(math::norm(t_up));
             rot = math::mul(&math::axis_angle(ax, deg.to_radians()), &rot);
+        }
+        if let Some(&deg) = tilts.get(&t) {
+            // About the line from the body's left to its right: what points forwards rises.
+            rot = math::mul(&math::axis_angle(math::norm(t_right), deg.to_radians()), &rot);
         }
         if std::env::var_os("IMOQ_IMPORT_BONES").is_some() {
             let snapped = math::len(math::sub(b, target.pos(t))) < 1e-9;
@@ -410,7 +468,7 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
     if !unmapped_joints.is_empty() {
         notes.push(format!("No source bone is mapped to: {}.", unmapped_joints.join(", ")));
     }
-    let mut out = Model { kind: model.kind, materials: model.materials.clone(), triangles: model.triangles.clone(), ..Default::default() };
+    let mut out = Model { kind: model.kind, materials: model.materials.clone(), triangles: model.triangles.clone(), parts: model.parts.clone(), tri_part: model.tri_part.clone(), ..Default::default() };
     let mut posed = out.clone();
     let to_bind: Vec<M4> = (0..nt).map(|j| target.to_bind(j)).collect();
     for v in &model.vertices {
@@ -448,4 +506,172 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
         out.vertices.push(Vertex { pos: bp, normal: math::norm(bn), uv: v.uv, weights: grouped });
     }
     Ok(Fit { model: out, posed, notes })
+}
+
+/// The body's limbs given the model's lengths (an import keeping the model's proportions, not
+/// stretching its limbs to the body's): for each bone of the arms and legs, the scale of its
+/// child joint's translation (by node) that makes it as long as the model's at the fit's
+/// scale, both sides alike; the hips' height (the nodes above the pelvis, and a "footsteps"
+/// node under them at the ground) by the legs'. Empty when the model's limbs aren't mapped.
+pub fn proportions(model: &Model, target: &Target, map: &[Option<usize>]) -> std::collections::HashMap<usize, f64> {
+    let mut out = std::collections::HashMap::new();
+    let mut owner: Vec<Option<usize>> = vec![None; target.names.len()];
+    for (b, t) in map.iter().enumerate() {
+        if let Some(t) = *t {
+            if owner[t].is_none_or(|o| depth(model, b) < depth(model, o)) {
+                owner[t] = Some(b);
+            }
+        }
+    }
+    let part = |p: &str| target.names.iter().position(|n| canonical(n) == p);
+    let land = |p: &str| part(p).and_then(|t| owner[t]).map(|b| math::origin(&model.bones[b].world));
+    let tpos = |p: &str| part(p).map(|j| target.pos(j));
+    let mid = |a: Option<V3>, b: Option<V3>| a.zip(b).map(|(a, b)| math::scale(math::add(a, b), 0.5));
+    // The fit's scale: hips to shoulders.
+    let (Some(sh), Some(th), Some(ss), Some(ts)) =
+        (mid(land("l thigh"), land("r thigh")), mid(tpos("l thigh"), tpos("r thigh")), mid(land("l upperarm"), land("r upperarm")), mid(tpos("l upperarm"), tpos("r upperarm")))
+    else {
+        return out;
+    };
+    // The model at the body's height (the fit's scale, hips to shoulders, matches it once the
+    // trunk below has the model's length too).
+    let up = match (land("head"), land("pelvis")) {
+        (Some(h), Some(p)) if !model.standing && math::len(math::sub(h, p)) > 1e-9 => math::norm(math::sub(h, p)),
+        _ => [0.0, 1.0, 0.0],
+    };
+    let src_height = model.height(up);
+    if src_height < 1e-9 || math::len(math::sub(ss, sh)) < 1e-9 {
+        return out;
+    }
+    let k = target.height / src_height;
+    let node_parents = target.doc.parents();
+    let len = |f: &dyn Fn(&str) -> Option<V3>, a: &str, b: &str| f(a).zip(f(b)).map(|(a, b)| math::len(math::sub(b, a)));
+    let mut legs = (0.0, 0.0);
+    for (from, to) in [("thigh", "calf"), ("calf", "foot"), ("upperarm", "forearm"), ("forearm", "hand")] {
+        let (mut src, mut dst, mut joints) = (0.0, 0.0, Vec::new());
+        for s in ["l", "r"] {
+            let (a, b) = (format!("{s} {from}"), format!("{s} {to}"));
+            let (Some(ja), Some(jb)) = (part(&a), part(&b)) else { continue };
+            // Only a child joint straight under its parent's node.
+            if node_parents[target.joint_nodes[jb]] != Some(target.joint_nodes[ja]) {
+                continue;
+            }
+            if let (Some(ls), Some(lt)) = (len(&land, &a, &b), len(&tpos, &a, &b)) {
+                if lt > 1e-9 {
+                    src += ls * k;
+                    dst += lt;
+                    joints.push(jb);
+                }
+            }
+        }
+        if joints.is_empty() || dst < 1e-9 {
+            continue;
+        }
+        let r = (src / dst).clamp(0.4, 2.5);
+        if std::env::var_os("IMOQ_IMPORT_BONES").is_some() {
+            println!("proportion {from}->{to}: model {src:.3} body {dst:.3} (k {k:.4})");
+        }
+        for jb in joints {
+            out.insert(target.joint_nodes[jb], r);
+        }
+        if from == "thigh" || from == "calf" {
+            legs.0 += src;
+            legs.1 += dst;
+        }
+    }
+    // The feet: the ankles as high above the ground as the model's (the body's above its toe
+    // joints, which lie on the ground: the toe joints' translations scaled), and the hips'
+    // height below counts them. (Left at the body's, a model with lower ankles than Kite's
+    // boots stood in the air by the difference.)
+    {
+        let lowest = model.vertices.iter().map(|v| math::dot(v.pos, up)).fold(f64::MAX, f64::min);
+        let (mut src, mut dst, mut joints) = (0.0, 0.0, Vec::new());
+        for s in ["l", "r"] {
+            let (Some(jf), Some(jt)) = (part(&format!("{s} foot")), part(&format!("{s} toe0"))) else { continue };
+            if node_parents[target.joint_nodes[jt]] != Some(target.joint_nodes[jf]) {
+                continue;
+            }
+            let (Some(sf), tf, tt) = (land(&format!("{s} foot")), target.pos(jf), target.pos(jt)) else { continue };
+            let (hs, ht) = ((math::dot(sf, up) - lowest) * k, tf[1] - tt[1]);
+            if hs > 1e-9 && ht > 1e-9 {
+                src += hs;
+                dst += ht;
+                joints.push(jt);
+            }
+        }
+        if joints.len() == 2 {
+            let r = (src / dst).clamp(0.4, 2.5);
+            if std::env::var_os("IMOQ_IMPORT_BONES").is_some() {
+                println!("proportion ankle height: model {src:.3} body {dst:.3}");
+            }
+            for jt in joints {
+                out.insert(target.joint_nodes[jt], r);
+            }
+            legs.0 += dst * r;
+            legs.1 += dst;
+        }
+    }
+    // The trunk: the joints from the pelvis up to the neck and head and out to the collars
+    // (the arms' roots) by the model's hips-to-shoulders length; the shoulders' and hips'
+    // widths by the model's.
+    let trunk = (math::len(math::sub(ss, sh)) * k / math::len(math::sub(ts, th)).max(1e-9)).clamp(0.4, 2.5);
+    let width = |p: &str| -> Option<f64> {
+        let (sl, sr, tl, tr) = (land(&format!("l {p}"))?, land(&format!("r {p}"))?, tpos(&format!("l {p}"))?, tpos(&format!("r {p}"))?);
+        let t = math::len(math::sub(tr, tl));
+        (t > 1e-9).then(|| (math::len(math::sub(sr, sl)) * k / t).clamp(0.4, 2.5))
+    };
+    let (w_arms, w_legs) = (width("upperarm"), width("thigh"));
+    let is_limb = |n: &str| ["thigh", "calf", "foot", "toe", "upperarm", "forearm", "hand", "finger"].iter().any(|l| n.contains(l));
+    if let Some(p) = part("pelvis") {
+        for j in 0..target.names.len() {
+            let n = canonical(&target.names[j]);
+            let node = target.joint_nodes[j];
+            // Only joints under the pelvis, not the arms' and legs' own.
+            let mut a = target.parents[j];
+            let mut under = false;
+            while let Some(x) = a {
+                if x == p {
+                    under = true;
+                    break;
+                }
+                a = target.parents[x];
+            }
+            if !under || out.contains_key(&node) {
+                continue;
+            }
+            let parent_n = target.parents[j].map(|q| canonical(&target.names[q])).unwrap_or_default();
+            let r = if n.ends_with("upperarm") && !is_limb(&parent_n) {
+                w_arms.unwrap_or(trunk)
+            }
+            else if n.ends_with("thigh") && !is_limb(&parent_n) {
+                w_legs.unwrap_or(1.0)
+            }
+            else if is_limb(&n) || is_limb(&parent_n) {
+                continue;
+            }
+            else {
+                trunk
+            };
+            out.insert(node, r);
+        }
+    }
+    if std::env::var_os("IMOQ_IMPORT_BONES").is_some() {
+        println!("proportion trunk {trunk:.2} shoulders {w_arms:?} hips {w_legs:?}");
+    }
+    if legs.1 > 1e-9 {
+        let r = (legs.0 / legs.1).clamp(0.4, 2.5);
+        if let Some(p) = part("pelvis") {
+            let mut n = node_parents[target.joint_nodes[p]];
+            while let Some(x) = n {
+                out.insert(x, r);
+                for (c, pc) in node_parents.iter().enumerate() {
+                    if *pc == Some(x) && target.doc.node_name(c).to_ascii_lowercase().contains("footsteps") {
+                        out.insert(c, r);
+                    }
+                }
+                n = node_parents[x];
+            }
+        }
+    }
+    out
 }

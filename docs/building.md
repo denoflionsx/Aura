@@ -395,6 +395,7 @@ exits after `IMOQ_SELFTEST_EXIT=N` frames with its result as the exit code.
 | `tools/ccs_extract.py` | Extracts paletted textures from the disc image's CCS files (`--list` lists a file's textures). |
 | `tools/make_icon.py` | Makes the Windows icon from Kite's party portrait on the disc (the build runs it when `IMOQ_ICON_ISO` is set). |
 | `tools/scenarios/` | `IMOQ_INPUT` scripts for headless regression runs (see its README). |
+| `tools/make_motion_kit.py` | Cuts a motion kit's clips file out of an animation library's .glb (the rig and the clips named, no mesh): how `studio/kits/universal/universal.glb`, the kit built into the Studio, is made from Quaternius's Universal Animation Library. |
 | `tools/profile_report.py` | Summarizes `IMOQ_PROFILE`/`IMOQ_PROFILE_WALL` samples by function or stack. |
 | `tools/vu_bench/` | `vu_bench` target: replays VU1 program runs captured with `IMOQ_VU_CAPTURE=file` (`IMOQ_VU_CAPTURE_FROM=swap`, `IMOQ_VU_CAPTURE_COUNT=N`) through the interpreter alone; times it and checks results against a reference (`--write ref.txt`, then `--check ref.txt` after a change). |
 | `tools/audio_test/` | `audio_test` target: `audio_test SNDDATA.BIN out.wav seconds seq <ofs> <hdSize> <sq1> <sq2> <sq3> <bdSize>` (an `SQ_LOAD` entry) or `... se <program> [notes]` (the common effects bank) renders through the sound emulation. |

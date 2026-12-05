@@ -98,7 +98,7 @@ pub fn render(model: &Model, view: &View, size: usize, bones: &[(V3, Option<V3>)
             let (x, y, _) = project(*p);
             if let Some(q) = parent {
                 let (qx, qy, _) = project(*q);
-                let steps = ((qx - x).abs().max((qy - y).abs()) as usize).max(1);
+                let steps = ((qx - x).abs().max((qy - y).abs()).min(4.0 * size as f64) as usize).max(1);
                 for s in 0..=steps {
                     let f = s as f64 / steps as f64;
                     dot(&mut rgba, w, ox, size, x + (qx - x) * f, y + (qy - y) * f, 0, [255, 210, 60]);

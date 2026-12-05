@@ -297,7 +297,36 @@ the export into a mods folder as a mod, and run `imoq_studio --import-character 
 `out.png` it fitted in the body's standing pose over the body's skeleton, and `--pose
 nut3:0.5` adds `out_pose.png`, it and the body's own mesh in a frame of an animation as the game
 skins them. `IMOQ_IMPORT_BONES=1` prints the body's joints, each part's placement (on the joint
-or carried by its parent) and stretch, and each animation's uprightness. Then run the game with
+or carried by its parent) and stretch, each animation's uprightness, and the length scales
+the model's proportions give the body (`length <node> xN` lines are printed always). An `.obj`
+source also writes the made skeleton into `out_source.png`: check it there first, then look
+close: a full-body picture hides a mangled hand or a bent foot. `IMOQ_PREVIEW_BOX=x0,x1,y0,y1`
+(fractions of the model's box seen from the front: `0.68,1,0.36,0.62` a left hand,
+`0.1,0.9,0,0.3` the feet) draws only that part, in `out_source.png` and `out_pose.png`;
+`IMOQ_PREVIEW_PART=n` only an .obj's nth piece; `IMOQ_PREVIEW_ABOVE=0.75` with `--pose` only
+the model above that fraction of its height. Check the fit's own pose (`--pose nut3:0`: feet
+flat on the ground, the head as the body's, the back as straight from the side as in
+`out_source.png`), a walk (`wal0:0.3`), a run (`run0:0.2`) and the stance (`nut0:0.5`), and
+the face close up in the stance (it leans furthest there; `--tilt head=11` lifts a face that
+looks at the ground).
+For the skeleton made from an .obj's volume, `IMOQ_IMPORT_BONES=1` also prints `volrig:` lines
+(each piece's voxels, the seams between pieces, the arms, every joint's place as fractions of
+the height) and `IMOQ_AUTORIG_DEPTH=<png>` draws the core from the front and the side, each
+voxel in its bone's colour; `IMOQ_AUTORIG=outline` uses the first rig (the outline alone) to
+compare. `--triangles <n>` sets how many triangles a heavy source is brought down to (8000; 0
+keeps all). `--kit Universal` (or a kit's folder) plays a motion kit over the body's stands,
+walk and run and prints a `motion` line for each (its clip, its new length, the pace its feet
+go against the ground's); check `--pose nut2:0.8`, `wal0:0.3` and `run0:0.2` with it.
+`IMOQ_PREVIEW_WEAPON=<a weapon's unpacked .CCS folder>` (`equip/CW1HST01.CCS` a staff) draws
+the weapon in the posed picture's hands, yellow: a stand must carry it clear of the legs.
+`IMOQ_KIT_HANDS=1` prints each hand's weapon line (forward, up, right) in the body's own
+motion and the kit's, `IMOQ_KIT_FEET=1` the feet frame by frame. After writing, `imoq
+--blender-import <the body's .CCS folder>` checks the game takes it, and the motions' files
+show the lengths and footsteps (`animations/ANM_*wal0.json`: `frames`, the `F_Note` chunks).
+In the game stand still for half a minute: the stand must not change to another pose (all
+five stands are the kit's), and with a long weapon in hand nothing goes through the body.
+The window itself: `IMOQ_STUDIO_IMPORT="<export .gltf>;<model>" cargo test --release
+import_window` writes `target/ui-shots/import-*.png` (the kit chosen, standing and walking). Then run the game with
 that mods folder (delete the mod's `.cache` to import again) and look at the body walking.
 
 ### UI mods

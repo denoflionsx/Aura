@@ -1,0 +1,13 @@
+{
+  "name": "Universal",
+  "about": "A relaxed stand, a walk and a sprint from Quaternius's Universal Animation Library (CC0).",
+  "motions": {
+    "nut0": {"clip": "Idle_Loop", "arms": "nut4@1.2"},
+    "nut1": {"clip": "Idle_Loop", "arms": "nut4@1.2"},
+    "nut2": {"clip": "Idle_Loop", "arms": "nut4@1.2"},
+    "nut3": {"clip": "Idle_Loop", "arms": "nut4@1.2"},
+    "nut4": {"clip": "Idle_Loop", "arms": "nut4@1.2"},
+    "wal0": {"clip": "Walk_Loop"},
+    "run0": {"clip": "Sprint_Loop"}
+  }
+}

@@ -772,7 +772,7 @@ before going on with the whole conversion.
    body's export: **Import a character...**; `studio/src/charimp/`, the screen
    `charimp_ui.rs`; headless `imoq_studio --import-character <source> <body export .gltf>
    [--preview <png>] [--pose <animation>:<seconds>] [--map <bone>=<joint>] [--turn
-   <joint>=<degrees>] [--dry]`). Sources: an Ocarina of Time player model (`.zobj`, the
+   <joint>=<degrees>] [--tilt <joint>=<degrees>] [--dry] [--body-proportions] [--triangles <n>]`). Sources: an Ocarina of Time player model (`.zobj`, the
    zzplayas layout: its display lists run through a small F3DEX2 interpreter after the Zobj
    Viewer's, textures decoded with the combiner's tint baked in, the eye and mouth textures
    made FACE_EYES_4 / FACE_MOUTH_4 strips, triangles drawn with culling off doubled, Link's 21
@@ -784,7 +784,9 @@ before going on with the whole conversion.
    put Malon 0.19 too low), then each part, from the hips out, swung from its parent's turn onto
    the body's next joint and stretched to it (limbs only, between the two joints: the trunk only
    turns, as a neck stretched to Kite's higher head joint grew long); the chest is set by the
-   shoulder line and the feet and head by their meshes' middles against the body's own mesh.
+   shoulder line, the feet by their meshes' middles against the body's own mesh, and the head
+   along the body's head bone (by its mesh's middle, Kite's swept-back hair tipped Big Smoke's
+   head back).
    It's made in the body's most upright pose: the first frame among its animations that
    stands straightest (Kite: `ctu1nut3`; his bind pose, `nut0`'s first frame, is a fencer's
    crouch with the shoulders turned 40 degrees against the hips, against which every per-part
@@ -801,6 +803,125 @@ before going on with the whole conversion.
    the Header's name), the import written into the copy's export, and the body listed in
    `bodies.json` (online.md: New bodies). The copy keeps all the motions of the body it came
    from, so it moves with its own file. Checked: Malon as body 18 (`cmalbody`) in the town.
+   *Unrigged models* (`.obj` with its `.mtl` and textures; `charimp/obj.rs`: its objects or
+   groups kept as the model's pieces, a model lying along Z stood up) get a skeleton from their
+   shape, for a person standing with the arms out or down (turned round when the toes point
+   -Z). A heavy model is first brought to 8000 triangles (`--triangles <n>`, 0 keeps all;
+   `charimp/simplify.rs`: edges collapsed onto one of their ends, the cheapest first by quadric
+   error, open edges, texture seams and material borders held by planes across them; vertices
+   clustered in a grid, tried first, tore a cape and a face into holes). The skeleton is read
+   from the model's volume (`charimp/volrig.rs`): the model filled into voxels 160 rows high
+   (inside by the signed crossings along each axis, the axes voting, so a shell with holes or
+   doubled faces still fills) and opened by three voxels, which leaves the *core*, the body's
+   thick parts without capes, hems, straps and fingers. From the core: the head's top its
+   highest point near the middle; the feet the far ends of its two lowest parts; the crotch the
+   first height where the legs' slices join with no pinch between them; the arms the far ends
+   from the trunk's line on each side with the legs closed off, the shoulder where the path
+   from the hand widens into the trunk and one arm's thickness further in (the two evened), the
+   elbow and wrist at 0.42 and 0.76 of shoulder to fingertips; the chin where the front of the
+   body's middle, followed up from the throat (its furthest-back row between the shoulders and
+   the head), has come halfway out to the face (the narrowest slice, used first and still the
+   fallback, lay in mid-face under a hood and under a hat); the head's joint at the chin, as
+   Kite's is, the neck's 0.58 of the way up to it from the shoulders, and the pelvis, spine and
+   neck joints on one upright line over the hips (each at the core's middle at its own height,
+   they zigzagged front to back with a chest and a hood, and the fit, turning each part onto
+   the body's straight spine, pushed the stomach out and arched the back); on each foot the ankle where the leg comes down (a
+   little over a quarter of the foot's length from the heel) and the toe joint under the ball,
+   on the ground as the bodies' are (taken from the leg's path, one ankle sat at the heel and
+   the other at the foot's edge, and the fit stretched one boot 1.7 times). Weights: each bone
+   holds the core's voxels along its line (a foot the sole and heel too), each voxel belongs to
+   the bone nearest through the core in bone thicknesses (one thickness along a limb), and a
+   bone's weight falls off with the distance through the core, reaching only into the ground of
+   the bones next to it in the skeleton. Above the chin all is the head's: what the trunk's bones
+   hold there goes to the head, over a short ramp below the chin (measured in thicknesses, a
+   wide chest was nearer a nose than the head's own thin line, and a face sheared under its
+   glasses). A vertex takes the weights of the core under it (found
+   inwards along its normal); a thin part those of the core it hangs from, except a *sheet* (a
+   thin region a fifth of the height tall: a cape, a coat's skirt), which follows the trunk by
+   height alone (with the limbs' weights by nearness it bent with them like dough). *Pieces*
+   (a split model, as a part-segmented AI model's pants, cape, torso and head) are each filled
+   alone, every core voxel the piece's it lies deepest in; where two meet along a seam (a loop
+   of vertices they share) the core is joined, elsewhere kept apart, the largest seams first
+   and as a tree (a second seam between parts already joined is a touch: fingertips fused to a
+   thigh had smeared a glove down the leg); weights are shared across a seam, not across a touch
+   or onto a sheet. Where the volume can't be read (no two feet, no arms clear of the body,
+   nothing thick enough) the first rig places the bones from the outline alone
+   (`charimp/autorig.rs`, `IMOQ_AUTORIG=outline` asks for it; a note says why): the outline
+   sliced at heights, the crotch the highest slice with nothing across the middle, the neck the
+   narrowest slice from 75 to 95% up, the hands the furthest points out, vertices weighted by
+   region and by distance over each part's thickness. It reads a hood as a head and a cape as
+   arms: on a hooded, caped model it put the neck inside the hood and the wrists at the
+   fingertips, and the body came out stretched. A model rigged from its shape is known to stand
+   upright on its soles (`Model::standing`), which the fit uses: its head goes along the body's
+   head bone by its own up (by the line from its hips to its head joint, a hood's bulk leant
+   the face 6 degrees further down), and its feet turn only about the vertical and keep their
+   length (by the joints, an ankle lower than Kite's tipped the toes down). *Turn and tilt*
+   (the bone table's two columns, `--turn` / `--tilt <joint>=<degrees>`): a part turned about
+   its own length, or tipped about the body's side-to-side line (positive lifts its front).
+   The head is the use: Kite's motions hold his head bone 11 degrees forward standing and 15
+   running or in the stance, and his own face is modelled to look level so; a model with a
+   level face on that bone looks at the ground, most under a hood. `--tilt head=11` levels it
+   standing (the default stays 0: the bone as the body has it). *Own
+   proportions* (the default; off: **Keep the model's proportions** unticked,
+   `--body-proportions`): a model far from the body's build (Big Smoke's short legs and long
+   trunk on Kite stretched his limbs 1.9 times: stilt shoes, slab arms) gives the body its own
+   lengths instead (`fit::proportions`, `Target::rescale`): the model at the body's height, each
+   arm and leg bone's child translation scaled to the model's length (both sides alike), the
+   trunk's joints by its hips-to-shoulders length, the collars and hips by its widths, and the
+   ankles' height by the model's (the toe joints' translations: the body's ankle above its toe
+   joint, which lies on the ground, against the model's above its lowest point), and the hip
+   height and root motion (the nodes above the pelvis, `footsteps` with them) by its legs' and
+   ankles' (by the legs alone, a model with lower ankles than Kite's boots stood in the air).
+   The scales go into the export's node translations, its inverse bind matrices and every
+   animation's translation keys, which the game's import carries into the motions. The trunk's
+   joints then stay the model's own, not snapped onto the body's (each snapped a different way,
+   Big Smoke's parts parted and stretched his neck long); the limbs' still snap. Checked: Big
+   Smoke (an .obj) as body 18 (`cbigbody`) standing in the town; a hooded, caped model in four
+   pieces (24,386 triangles made 8000) as body 18 (`ccyabody`), standing in the town on Windows
+   with its boots flat on the ground and its face showing under the hood (head tilted 11).
+   *Motion kits* (`charimp/kit.rs`; the import window's **Motions**; `--kit <kit>`): a new
+   body is a copy of the body it was made from and stands, walks and runs as that one does
+   (only its attacks, spells and skills are its class's). A kit plays clips made for another
+   skeleton over those motions. It's a folder: its clips (.glb or .gltf files, each a rig in a
+   T-pose with its animations: an animation library as it comes, or one file a clip) and
+   `kit.json`, the table:
+   `{"name": "...", "about": "...", "motions": {"nut2": {"clip": "Idle_Loop", "arms":
+   "nut4@1.2"}, "wal0": {"clip": "Walk_Loop"}, "run0": "Sprint_Loop"}}`. A motion is named by
+   the end of its name: `nut0` to `nut4` the stands, `wal0` the walk, `run0` the run (a still
+   player goes through all five stands, `player.cpp`: `nut2` on stopping in town, `nut0`
+   elsewhere, and after 450 ticks on through `nut3`, `nut4`, `nut0`, `nut1`; a kit that leaves
+   one out leaves the body's own pose popping in). A clip is an animation's name in any of the
+   kit's files, or the name of a file that holds one. `arms` says how the arms go: left out, as
+   the clip's; `"own"`, the motion's own keys; `"<motion>@<seconds>"`, held as another of the
+   body's motions has them at that moment. The game draws a weapon in the hand always (it's the
+   hand joint's own model, long along the joint's local Y), and a clip made for empty hands
+   hangs them at the hips, a staff through the legs: the body's own motions carry it clear.
+   The hold is taken as turns in the world, not under the chest, which a kit holds upright
+   where Kite's motions lean (the same local keys came out 25 degrees off).
+   The retarget is in the world, bone by bone: what turns the kit's bone from its bind pose
+   turns the body's from where it would be in that T-pose (the body's rest pose taken there
+   first: the trunk and head upright, each limb bone swung the shortest way from its parent's
+   turn, the feet turned about the vertical only). A Biped's thighs hang from its lowest spine
+   bone and its collars from its neck, so those follow the kit's hips and chest. The hips'
+   place is the kit's by the legs' lengths, the lowest a sole comes in the clip put on the
+   ground. A loop starts where its feet are as the body's own were. Lengths: the game moves a
+   body by its speed, not by the motion (the run plays at velocity / 20 and moves velocity
+   units a frame, so the ground goes 20 units a motion frame; the walk 3.1 at 1.1 times), so a
+   walk or run is made as long as takes its feet over the ground at that pace (the library's
+   walk 43 frames, its sprint 24, Kite's own 37 and 21); a stand is as long as its clip; any
+   other motion keeps its length. The motions' files (`animations/<name>.json`) take the new
+   length, a mark per frame, and the footstep sounds (notes of event 2, sound 0) at the frames
+   the clip's feet come down, none for a stand; they are made from the files as they were,
+   kept in `blender/original/animations/`, and put back when the body is written without a
+   kit. One kit is built into the Studio, **Universal** (`studio/kits/universal`: a relaxed
+   stand, a walk and a sprint from Quaternius's Universal Animation Library, CC0; its clips
+   file cut from the library by `tools/make_motion_kit.py`, 100 KB of its 6.7 MB); others are
+   folders in `<game>/studio/kits/`. `--motion <motion>=<clip>[:own-arms|:arms=<motion>[@<s>]]`
+   gives one line of the table on the command line, and a clips file as the `--kit` plays only
+   those: for trying clips out. Checked on the cat (an unrigged .obj) in the game on Windows:
+   the stand holding a Wavemaster's staff clear at the hip through all five stands, the walk
+   and the sprint with their footsteps. Only the Quaternius rig has been tried; Mixamo's bone
+   names are known to the guess, its clips aren't tested.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a

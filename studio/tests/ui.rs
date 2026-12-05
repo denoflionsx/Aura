@@ -277,3 +277,26 @@ fn models() {
     h.run();
     shot(&mut h, "models");
 }
+
+/// The import window with a model fitted, the built-in motion kit chosen and the preview
+/// walking. Needs a body's export and a model: IMOQ_STUDIO_IMPORT="<export .gltf>;<model>"
+/// (skipped without). The export is only read.
+#[test]
+fn import_window() {
+    let Some(v) = std::env::var_os("IMOQ_STUDIO_IMPORT").and_then(|v| v.into_string().ok()) else { return };
+    let (gltf, model) = v.split_once(';').expect("IMOQ_STUDIO_IMPORT=<export .gltf>;<model>");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("ui-shots");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, kit, shown) in [("import-own-standing", None, 1), ("import-kit-standing", Some("Universal"), 1), ("import-kit-walking", Some("Universal"), 2)] {
+        let mut imp = imoq_studio::charimp_ui::Importer::new(PathBuf::from(gltf), None, None);
+        imp.set_up(PathBuf::from(model), kit, shown, 0.25);
+        // (the bone table's boxes are named by their rows, not for a screen reader)
+        let mut h = Harness::builder().with_size([1280.0, 800.0]).with_accessibility_check(false).wgpu().build_ui(move |ui| {
+            imoq_studio::fonts::install(ui.ctx());
+            imp.ui(ui);
+            assert_eq!(imp.error, None);
+        });
+        h.run();
+        h.render().expect("render").save(dir.join(format!("{name}.png"))).unwrap();
+    }
+}

@@ -8,13 +8,17 @@ use super::{Bone, Image, Material, Model, Vertex};
 use crate::json::Value;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct Doc {
     pub json: Value,
     pub buffers: Vec<Vec<u8>>,
     pub dir: PathBuf,
+    /// Nodes whose translations (their own and every animation's) are scaled: a body given a
+    /// model's limb lengths (fit::proportions).
+    pub tscale: std::collections::HashMap<usize, f64>,
 }
 
-fn num(v: &Value) -> Option<f64> {
+pub(super) fn num(v: &Value) -> Option<f64> {
     match v {
         Value::Int(i) => Some(*i as f64),
         Value::Float(f) => Some(*f),
@@ -22,11 +26,11 @@ fn num(v: &Value) -> Option<f64> {
     }
 }
 
-fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+pub(super) fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_arr).map(Vec::as_slice).unwrap_or(&[])
 }
 
-fn idx(v: &Value, key: &str) -> Option<usize> {
+pub(super) fn idx(v: &Value, key: &str) -> Option<usize> {
     v.get(key).and_then(Value::as_i64).map(|i| i as usize)
 }
 
@@ -82,7 +86,13 @@ fn percent_decode(s: &str) -> String {
 
 pub fn load(path: &Path) -> Result<Doc, String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    load_bytes(&data, path.parent().unwrap_or(Path::new(".")), &path.display().to_string())
+}
+
+/// A glTF or .glb file's bytes read: `dir` is where its buffers' files are looked for, `name`
+/// what an error calls it.
+pub fn load_bytes(data: &[u8], dir: &Path, name: &str) -> Result<Doc, String> {
+    let dir = dir.to_path_buf();
     let (text, bin) = if data.len() >= 12 && &data[..4] == b"glTF" {
         // GLB: a JSON chunk, then perhaps a binary one.
         let mut o = 12;
@@ -104,7 +114,7 @@ pub fn load(path: &Path) -> Result<Doc, String> {
     else {
         (String::from_utf8_lossy(&data).into_owned(), None)
     };
-    let json = crate::json::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let json = crate::json::parse(&text).map_err(|e| format!("{name}: {e}"))?;
     let mut buffers = Vec::new();
     for (i, b) in arr(&json, "buffers").iter().enumerate() {
         match b.get("uri").and_then(Value::as_str) {
@@ -113,7 +123,7 @@ pub fn load(path: &Path) -> Result<Doc, String> {
             None => buffers.push(Vec::new()),
         }
     }
-    Ok(Doc { json, buffers, dir })
+    Ok(Doc { json, buffers, dir, tscale: Default::default() })
 }
 
 impl Doc {
@@ -182,7 +192,7 @@ impl Doc {
         Ok(out)
     }
 
-    fn node_local(&self, n: usize) -> M4 {
+    pub(super) fn node_local(&self, n: usize) -> M4 {
         let node = &arr(&self.json, "nodes")[n];
         if let Some(m) = node.get("matrix").and_then(Value::as_arr) {
             let c: Vec<f64> = m.iter().filter_map(num).collect();
@@ -196,7 +206,8 @@ impl Doc {
         };
         let q: Vec<f64> = arr(node, "rotation").iter().filter_map(num).collect();
         let q = if q.len() == 4 { [q[0], q[1], q[2], q[3]] } else { [0.0, 0.0, 0.0, 1.0] };
-        math::trs(v3("translation", [0.0; 3]), q, v3("scale", [1.0; 3]))
+        let k = self.tscale.get(&n).copied().unwrap_or(1.0);
+        math::trs(math::scale(v3("translation", [0.0; 3]), k), q, v3("scale", [1.0; 3]))
     }
 
     pub fn parents(&self) -> Vec<Option<usize>> {
@@ -300,7 +311,7 @@ impl Doc {
                 _ => {}
             }
         }
-        Ok(parts.into_iter().map(|(n, (t, r, s))| (n, math::trs(t, r, s))).collect())
+        Ok(parts.into_iter().map(|(n, (t, r, s))| (n, math::trs(math::scale(t, self.tscale.get(&n).copied().unwrap_or(1.0)), r, s))).collect())
     }
 
     pub fn node_name(&self, n: usize) -> String {
@@ -336,7 +347,7 @@ pub fn png_rgba(bytes: &[u8]) -> Option<Image> {
     Some(Image { w, h, rgba })
 }
 
-fn solid(c: [f64; 4]) -> Image {
+pub(crate) fn solid(c: [f64; 4]) -> Image {
     let px = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
     Image { w: 8, h: 8, rgba: px.repeat(64) }
 }
@@ -517,6 +528,7 @@ pub fn read_source(path: &Path) -> Result<Model, String> {
 
 /// A body's skeleton from its Blender export: the skinned mesh's node and mesh, its joints'
 /// names, and each joint's bind matrix.
+#[derive(Clone)]
 pub struct Target {
     pub doc: Doc,
     pub path: PathBuf,
@@ -531,6 +543,11 @@ pub struct Target {
     /// (hips and shoulders turned apart, knees bent), a poor match for a model standing straight.
     pub rest: Vec<M4>,
     pub rest_name: Option<String>,
+    /// The animation the rest pose is the first frame of.
+    pub rest_anim: Option<usize>,
+    pub skin: usize,
+    /// The bind pose the export's own mesh is in (before a rescale).
+    pub bind0: Vec<M4>,
     /// Each joint's own vertices in the rest pose: their sum and count.
     pub centroids: Vec<(V3, usize)>,
     /// The body's own mesh's height, for the scale.
@@ -635,9 +652,9 @@ pub fn read_target(path: &Path) -> Result<Target, String> {
         }
     }
     let bind_score = upright_score(&bind, &jn);
-    let (rest, rest_name) = match best {
-        Some((score, i, rest)) if score < bind_score - 1.0 => (rest, anims[i].get("name").and_then(Value::as_str).map(str::to_owned)),
-        _ => (bind.clone(), None),
+    let (rest, rest_name, rest_anim) = match best {
+        Some((score, i, rest)) if score < bind_score - 1.0 => (rest, anims[i].get("name").and_then(Value::as_str).map(str::to_owned), Some(i)),
+        _ => (bind.clone(), None, None),
     };
     // The middle of each joint's own mesh in the rest pose (each vertex by its heaviest joint,
     // moved as skinning moves it), for parts the skeleton alone gives no facing (the feet).
@@ -650,14 +667,16 @@ pub fn read_target(path: &Path) -> Result<Target, String> {
             let k = (0..4).max_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap_or(0);
             let jt = j[k] as usize;
             if jt < acc.len() {
-                let q = math::point(&math::mul(&rest[jt], &math::invert(&bind[jt])), [p[0], p[1], p[2]]);
+                // (kept in the joint's own space, so they follow a rescaled skeleton)
+                let q = math::point(&math::invert(&bind[jt]), [p[0], p[1], p[2]]);
                 acc[jt].0 = math::add(acc[jt].0, q);
                 acc[jt].1 += 1;
             }
         }
     }
     let centroids: Vec<(V3, usize)> = acc;
-    let mut t = Target { doc, path: path.to_path_buf(), mesh_node, mesh, joint_nodes, names, parents, bind, rest, rest_name, centroids, height: 0.0, up: [0.0, 1.0, 0.0] };
+    let bind0 = bind.clone();
+    let mut t = Target { doc, path: path.to_path_buf(), mesh_node, mesh, joint_nodes, names, parents, bind, rest, rest_name, rest_anim, skin, bind0, centroids, height: 0.0, up: [0.0, 1.0, 0.0] };
     t.up = t.up_axis();
     t.height = {
         let (lo, hi) = pts.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(math::dot(*p, t.up)), hi.max(math::dot(*p, t.up))));
@@ -685,14 +704,36 @@ impl Target {
     /// The middle of a joint's mesh with its children's whose names have `with` in them (a
     /// foot's toes), in the rest pose.
     pub fn mesh_middle(&self, j: usize, with: &str) -> Option<V3> {
-        let (mut sum, mut n) = self.centroids[j];
+        // A joint's sum of points, moved: its rotation applied to the sum plus its place once per point.
+        let world = |k: usize| math::add(math::dir(&self.rest[k], self.centroids[k].0), math::scale(math::origin(&self.rest[k]), self.centroids[k].1 as f64));
+        let (mut sum, mut n) = (world(j), self.centroids[j].1);
         for k in 0..self.names.len() {
             if self.parents[k] == Some(j) && super::fit::canonical(&self.names[k]).contains(with) {
-                sum = math::add(sum, self.centroids[k].0);
+                sum = math::add(sum, world(k));
                 n += self.centroids[k].1;
             }
         }
         (n > 0).then(|| math::scale(sum, 1.0 / n as f64))
+    }
+
+    /// Gives the body new limb lengths: the nodes' translations scaled (`scales`, by node), its
+    /// bind and rest poses made again from them.
+    pub fn rescale(&mut self, scales: std::collections::HashMap<usize, f64>) -> Result<(), String> {
+        self.doc.tscale = Default::default();
+        let before = self.doc.worlds();
+        self.doc.tscale = scales;
+        let after = self.doc.worlds();
+        // (the bind matrices moved as their nodes moved, should the skin's differ from its nodes)
+        self.bind = self.joint_nodes.iter().zip(&self.bind).map(|(&j, b)| math::mul(&math::mul(&after[j], &math::invert(&before[j])), b)).collect();
+        self.rest = match self.rest_anim {
+            Some(i) => {
+                let w = self.doc.worlds_with(&self.doc.pose_locals(i)?);
+                self.joint_nodes.iter().map(|&j| w[j]).collect()
+            }
+            None => self.bind.clone(),
+        };
+        self.up = self.up_axis();
+        Ok(())
     }
     /// A joint's place in the rest pose.
     pub fn pos(&self, j: usize) -> V3 {
@@ -730,6 +771,21 @@ pub fn write_target(t: &mut Target, model: &Model, prefix: &str) -> Result<Vec<P
         std::fs::copy(&t.path, &orig).map_err(|e| format!("{}: {e}", t.path.display()))?;
     }
     let mut written = Vec::new();
+    // A body given new limb lengths: every animation's translation keys on the scaled nodes, read
+    // before the buffer is taken.
+    let tscale = t.doc.tscale.clone();
+    let mut scaled_keys = Vec::new();
+    for (ai, a) in arr(&t.doc.json, "animations").iter().enumerate() {
+        let samplers = arr(a, "samplers");
+        for c in arr(a, "channels") {
+            let Some(tg) = c.get("target") else { continue };
+            let (Some(node), Some("translation")) = (idx(tg, "node"), tg.get("path").and_then(Value::as_str)) else { continue };
+            let (Some(&k), Some(si)) = (tscale.get(&node), idx(c, "sampler")) else { continue };
+            let Some(out) = samplers.get(si).and_then(|sm| idx(sm, "output")) else { continue };
+            let vals: Vec<f32> = t.doc.read(out)?.iter().flat_map(|v| v.iter().map(move |x| (x * k) as f32)).collect();
+            scaled_keys.push((ai, si, vals));
+        }
+    }
     let mut bin = std::mem::take(&mut t.doc.buffers[0]);
     let json = &mut t.doc.json;
     let push_view = |bin: &mut Vec<u8>, json: &mut Value, data: &[u8], target: Option<i64>| -> i64 {
@@ -756,6 +812,59 @@ pub fn write_target(t: &mut Target, model: &Model, prefix: &str) -> Result<Vec<P
         acc.push(Value::Obj(a));
         acc.len() as i64 - 1
     };
+    if !tscale.is_empty() {
+        // The nodes' own translations.
+        if let Some(Value::Arr(nodes)) = json.get_mut("nodes") {
+            for (&n, &k) in &tscale {
+                if let Some(Value::Arr(tr)) = nodes.get_mut(n).and_then(|v| v.get_mut("translation")) {
+                    for v in tr.iter_mut() {
+                        if let Some(x) = num(v) {
+                            *v = Value::Float(x * k);
+                        }
+                    }
+                }
+            }
+        }
+        // The inverse bind matrices of the new bind pose.
+        let data: Vec<u8> = t
+            .bind
+            .iter()
+            .flat_map(|b| {
+                let m = math::invert(b);
+                (0..16).map(move |i| m[(i % 4) * 4 + i / 4] as f32)
+            })
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let view = push_view(&mut bin, json, &data, None);
+        let acc = push_accessor(json, view, 5126, t.bind.len(), "MAT4", None);
+        if let Some(Value::Obj(sk)) = json.get_mut("skins").and_then(|s| match s {
+            Value::Arr(a) => a.get_mut(t.skin),
+            _ => None,
+        }) {
+            match sk.iter_mut().find(|(k, _)| k == "inverseBindMatrices") {
+                Some((_, v)) => *v = Value::Int(acc),
+                None => sk.push(("inverseBindMatrices".into(), Value::Int(acc))),
+            }
+        }
+        // The animations' translation keys.
+        for (ai, si, vals) in &scaled_keys {
+            let data: Vec<u8> = vals.iter().flat_map(|x| x.to_le_bytes()).collect();
+            let view = push_view(&mut bin, json, &data, None);
+            let acc = push_accessor(json, view, 5126, vals.len() / 3, "VEC3", None);
+            let sampler = json.get_mut("animations").and_then(|a| match a {
+                Value::Arr(a) => a.get_mut(*ai),
+                _ => None,
+            });
+            if let Some(Value::Obj(sm)) = sampler.and_then(|a| a.get_mut("samplers")).and_then(|s| match s {
+                Value::Arr(s) => s.get_mut(*si),
+                _ => None,
+            }) {
+                if let Some((_, v)) = sm.iter_mut().find(|(k, _)| k == "output") {
+                    *v = Value::Int(acc);
+                }
+            }
+        }
+    }
     // Materials and their images.
     let mut mat_ids = Vec::new();
     for m in &model.materials {
@@ -876,7 +985,7 @@ pub fn write_target(t: &mut Target, model: &Model, prefix: &str) -> Result<Vec<P
     Ok(written)
 }
 
-fn obj_arr<'a>(json: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
+pub(super) fn obj_arr<'a>(json: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
     let Value::Obj(m) = json else { panic!("the glTF's top level isn't an object") };
     if !m.iter().any(|(k, _)| k == key) {
         m.push((key.to_string(), Value::Arr(Vec::new())));

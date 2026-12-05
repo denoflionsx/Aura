@@ -186,7 +186,7 @@ impl ModelsView {
         if let Some(g) = gltfs.iter().find(|g| std::fs::read_to_string(g).is_ok_and(|t| t.contains("\"skins\""))) {
             ui.add_space(4.0);
             if ui.button("Import a character...").on_hover_text("Make another rigged model (.zobj, .gltf, .glb) this body").clicked() {
-                self.importer = Some(crate::charimp_ui::Importer::new(g.clone(), base.join(&folder.rel).parent().map(Path::to_path_buf)));
+                self.importer = Some(crate::charimp_ui::Importer::new(g.clone(), base.join(&folder.rel).parent().map(Path::to_path_buf), base.parent().map(|d| d.join("kits"))));
             }
         }
         ui.add_space(6.0);
