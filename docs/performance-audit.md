@@ -295,6 +295,8 @@ Branch: main. Evidence: traced; the cost is an estimate.
 
 ### T3. PNG bytes are read through the virtual disc under its lock
 
+**Fixed** in `711f715`: a mod's own file is found under the lock and read after it, with no virtual file and no caching; reads past the disc find their file by binary search.
+
 Branch: main. Evidence: read.
 
 - **Where:** `port/ps2/tex_replace.cpp:299`, into `port/ps2/cdvd.cpp:642-651`, `:246-250`, `:312-330`.
@@ -358,6 +360,8 @@ Branch: main. Evidence: measured (26% of Obsidian's frame, 166 calls a frame).
 
 ### U3. Party heads are rendered whenever any face is drawn
 
+**Fixed** in `2b2295c`: a portrait not yet ready asks for the heads, then only drawing `@head` does; the heads age only while drawn, so they stay ready when no mod wants them. Measured: with Obsidian's model portraits off the heads draw for the first second only. Still open: drawing only the head, one slot per frame.
+
 Branch: main. Evidence: traced (the trigger); the cost is not established.
 
 - **Where:** `port/host/ui_mods_imgui.cpp:1447-1449` (drawing any image from `menu/XWIN_F00.CCS`
@@ -400,6 +404,8 @@ Branch: main. Evidence: traced (the counters); file timings are general knowledg
 
 ### U6. First-use texture uploads block the render thread one at a time
 
+**Partly fixed** in `d64ce48`: a CCS file's textures are decoded once and kept (the last four files, for every mod). Still open: each upload still waits on its own submit.
+
 Branch: main. Evidence: read.
 
 - **Where:** `port/host/debug_overlay.cpp:1643-1718` (one submit and wait per texture),
@@ -414,6 +420,8 @@ Branch: main. Evidence: read.
   What happens when mods use more images than that was not checked.
 
 ### U7. Smaller items
+
+**Partly fixed** in `619913b`: b (Graphics settings saved when the control is let go), the Performance window's memory reading in c (twice a second), and e (a handler failing the same way is logged once). Still open: a, the rest of c, and d.
 
 Branch: main (U7d online). Evidence: read.
 
@@ -513,6 +521,8 @@ Branch: main. Evidence: read.
 
 ### S6. Opening a zip reads every entry's local header, and archives are opened twice
 
+**Fixed** in `8a363bb`: an entry's local header is read at its first read, so an open reads only the central directory and opening twice costs little. The archives are still opened twice.
+
 Branch: main. Evidence: read; the cold-disk cost is inferred.
 
 - **Where:** `port/ps2/zip.cpp:92-116`, `port/assets/archive.cpp:311-333` then `port/main.cpp:1325`,
@@ -556,6 +566,8 @@ Branch: main. Evidence: traced; the time is an estimate.
 
 ### M3. Smaller items
 
+**Partly fixed** in `72de0c8`: `PC_ReadEntry` reads whole sectors straight into the destination. Left: the save-card walk (a tiny folder, and caching it would have to follow every writer: the game, autosave, online saves); the shared looks offer is online's.
+
 Evidence: read.
 
 - **`PC_ReadEntry`** (`port/ps2/cdvd.cpp:1200-1212`, main): three extra passes over the bytes of
@@ -573,11 +585,11 @@ tested.
 - **R1. No cap with vsync off (measured).** With vsync off and no frame cap the game runs up to
   4,000 fps (`port/main.cpp:2048`): two cores and half the GPU for frames no display shows, and by
   N1 a flood of traffic online. A default cap applied when vsync is off would settle both.
-- **R2. A scene copy per tick (traced).** The whole scene is copied at full resolution once per
+- **R2. A scene copy per tick (traced).** **Fixed** in `1fb724a`: copied only while an effect sampled the last tick's picture in the last 120 frames (none in area 14; every tick in the corrupted 17:2:2). The whole scene is copied at full resolution once per
   game tick whether or not anything samples the previous frame (`port/vk/vk_renderer.cpp:1570`),
   with another copy for each draw that samples the frame. Measured 0.5 to 1 copy a frame in the
   dungeon.
-- **R3. Pipelines are created on first use, mid-frame (measured).** Each takes 0.07 to 3.5 ms on
+- **R3. Pipelines are created on first use, mid-frame (measured).** **Partly fixed** in `2ce9f04`: the cache file is written five seconds after the last new pipeline, so a crash or forced close keeps it. Pipelines are still made on first use. Each takes 0.07 to 3.5 ms on
   the test GPU (`port/vk/vk_renderer.cpp:673` and `:707`). The pipeline cache is written only on a
   clean exit (`port/vk/vk_context.cpp:89`), and pipelines are made again when the render targets
   change.
