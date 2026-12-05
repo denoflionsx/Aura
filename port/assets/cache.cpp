@@ -150,15 +150,15 @@ void cache_mark_used(const std::string& name)
     mark_used(name);
 }
 
-std::vector<uint8_t> ccs_pack_cached(const fs::path& dir, const std::string& identity)
+std::optional<fs::path> ccs_pack_cached(const fs::path& dir, const std::string& identity, std::vector<uint8_t>* packed)
 {
     std::string name = "ccs-" + cache_key(identity, dir) + ".bin";
-    if (auto hit = cache_get(name)) {
-        return *hit;
+    if (auto hit = cache_file(name)) {
+        return hit;
     }
-    std::vector<uint8_t> bytes = ccs_pack(dir); // (Blender's edits imported first: the folder may change)
-    cache_put("ccs-" + cache_key(identity, dir) + ".bin", bytes);
-    return bytes;
+    *packed = ccs_pack(dir); // (Blender's edits imported first: the folder may change)
+    cache_put("ccs-" + cache_key(identity, dir) + ".bin", *packed);
+    return std::nullopt;
 }
 
 int cache_sweep()

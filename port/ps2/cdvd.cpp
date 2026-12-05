@@ -142,39 +142,66 @@ bool member_edited(const Layer& layer, const std::filesystem::path& src)
     return assets::tree_edited(layer.root, src, layer.tree_time);
 }
 
-// An edited member's bytes (a folder packed, Blender's edits imported first; or its .bin); null
-// when it doesn't pack. Takes a while: cdvd_overlay_prepare calls it without the lock, the lazy path
-// (a member an upper layer couldn't pack, found as the game reads) with it.
-std::shared_ptr<std::vector<uint8_t>> member_bytes(const std::string& key, const std::filesystem::path& src)
+// An edited member: its bytes when packed now, or the file to read it from in place (its .bin, or
+// the cache's copy of a folder packed by an earlier launch).
+struct Member {
+    std::shared_ptr<std::vector<uint8_t>> bytes;
+    std::filesystem::path file;
+    uint64_t size = 0;
+};
+
+// An edited member (a folder packed, Blender's edits imported first; or its .bin); nullopt when it
+// doesn't pack. Takes a while: cdvd_overlay_prepare calls it without the lock, the lazy path (a
+// member an upper layer couldn't pack, found as the game reads) with it.
+std::optional<Member> member_bytes(const std::string& key, const std::filesystem::path& src)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
-    auto bytes = std::make_shared<std::vector<uint8_t>>();
+    Member m;
     try {
         if (fs::is_directory(src, ec)) {
             auto t0 = std::chrono::steady_clock::now();
-            *bytes = assets::ccs_pack_cached(src, "data:" + key + ":" + src.u8string()); // (unchanged since a launch packed it: from <assets>/.cache)
-            ps2_log("[cdvd] overlay: %s packed (%zu bytes, %.0f ms) for %s", src.string().c_str(), bytes->size(),
+            std::vector<uint8_t> packed;
+            if (auto cached = assets::ccs_pack_cached(src, "data:" + key + ":" + src.u8string(), &packed)) { // (unchanged since a launch packed it: <assets>/.cache's)
+                m.file = *cached;
+                m.size = fs::file_size(m.file, ec);
+                if (ec) {
+                    throw std::runtime_error("its cached copy doesn't read");
+                }
+            }
+            else {
+                m.size = packed.size();
+                m.bytes = std::make_shared<std::vector<uint8_t>>(std::move(packed));
+            }
+            ps2_log("[cdvd] overlay: %s packed (%llu bytes, %.0f ms) for %s", src.string().c_str(), static_cast<unsigned long long>(m.size),
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), key.c_str());
         }
         else {
-            std::ifstream in(src, std::ios::binary);
-            bytes->assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            m.file = src;
+            m.size = fs::file_size(src, ec);
+            if (ec) {
+                throw std::runtime_error("it doesn't read");
+            }
             ps2_log("[cdvd] overlay: %s for %s", src.string().c_str(), key.c_str());
         }
     }
     catch (const std::exception& e) {
         ps2_log("[cdvd] overlay: %s doesn't pack (%s): the disc's is used", src.string().c_str(), e.what());
-        return nullptr;
+        return std::nullopt;
     }
-    return bytes;
+    if (m.size > kMaxVirtBytes) {
+        ps2_log("[cdvd] overlay: %s is too large: the disc's is used", src.string().c_str());
+        return std::nullopt;
+    }
+    return m;
 }
 
-void place_member_locked(const std::string& key, const std::filesystem::path& src, std::shared_ptr<std::vector<uint8_t>> bytes)
+void place_member_locked(const std::string& key, const std::filesystem::path& src, Member m)
 {
-    Virt nv { place_locked(static_cast<uint32_t>(bytes->size())), static_cast<uint32_t>((bytes->size() + kSectorSize - 1) / kSectorSize),
-        static_cast<uint32_t>(bytes->size()), src.u8string() };
-    nv.mem = std::move(bytes);
+    uint32_t size = static_cast<uint32_t>(m.size);
+    Virt nv { place_locked(size), static_cast<uint32_t>((m.size + kSectorSize - 1) / kSectorSize), size, src.u8string() };
+    nv.mem = std::move(m.bytes);
+    nv.file = std::move(m.file); // (read in place when there are no bytes)
     g_virt.push_back(nv);
     g_virt_by[key] = g_virt.size() - 1;
 }
@@ -237,7 +264,7 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
                 l->tree.erase(t);
                 continue;
             }
-            place_member_locked(key, src, bytes);
+            place_member_locked(key, src, std::move(*bytes));
             *lsn = g_virt.back().lsn;
             *size = g_virt.back().size;
             return true;
@@ -1212,7 +1239,7 @@ int cdvd_overlay_prepare()
             todo.push_back(i);
         }
     }
-    std::vector<std::shared_ptr<std::vector<uint8_t>>> packed(members.size());
+    std::vector<std::optional<Member>> packed(members.size());
     next = 0;
     std::atomic<size_t> done { 0 };
     run([&] {
@@ -1239,7 +1266,7 @@ int cdvd_overlay_prepare()
             continue;
         }
         if (!g_virt_by.count(members[i].key)) {
-            place_member_locked(members[i].key, members[i].src, packed[i]);
+            place_member_locked(members[i].key, members[i].src, std::move(*packed[i]));
             count++;
         }
     }

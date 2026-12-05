@@ -112,8 +112,9 @@ bool tree_snapshot_write(const std::filesystem::path& tree);
 // Whether a file of the tree, or any in a folder of it, was edited since it was unpacked: its size
 // or time differs from the snapshot, or it's new. Without a snapshot: newer than unpacked_at.
 bool tree_edited(const std::filesystem::path& tree, const std::filesystem::path& path, std::filesystem::file_time_type unpacked_at);
-// ccs_pack through the cache (Blender's edits imported only when something changed).
-std::vector<uint8_t> ccs_pack_cached(const std::filesystem::path& dir, const std::string& identity);
+// ccs_pack through the cache (Blender's edits imported only when something changed): the cache's
+// file when it has the member (to be read in place), else the member packed into *packed (and cached).
+std::optional<std::filesystem::path> ccs_pack_cached(const std::filesystem::path& dir, const std::string& identity, std::vector<uint8_t>* packed);
 
 // The base archive (packaging): every file of the disc as the game reads it, DATA.BIN's members
 // as DATA/<category>/<name> (gzipped as the disc has them, once their unpacked folders repack to
