@@ -1207,16 +1207,33 @@ extern "C" int PC_FastLoad(void)
 extern "C" int PC_ReadEntry(unsigned int lsn, unsigned int size, int gzip, void* out, unsigned int out_size)
 {
     ps2::HostAllocScope host_alloc; // (called on a game thread)
+    if (!gzip) {
+        // Whole sectors straight into the destination, the last one through a sector's buffer
+        // when the destination ends inside it.
+        if (!size || out_size < size) {
+            return 0;
+        }
+        uint32_t whole = size / 2048;
+        uint32_t rest = size % 2048;
+        if (rest && out_size >= (whole + 1) * 2048ull) {
+            whole++;
+            rest = 0;
+        }
+        if (whole && !ps2::cdvd_read_sectors(lsn, whole, out)) {
+            return 0;
+        }
+        if (rest) {
+            uint8_t last[2048];
+            if (!ps2::cdvd_read_sectors(lsn + whole, 1, last)) {
+                return 0;
+            }
+            std::memcpy(static_cast<uint8_t*>(out) + static_cast<size_t>(whole) * 2048, last, rest);
+        }
+        return 1;
+    }
     std::vector<uint8_t> raw(static_cast<size_t>((size + 2047) / 2048) * 2048);
     if (!size || !ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(raw.size() / 2048), raw.data())) {
         return 0;
-    }
-    if (!gzip) {
-        if (out_size < size) {
-            return 0;
-        }
-        std::memcpy(out, raw.data(), size);
-        return 1;
     }
 #ifdef IMOQ_HAVE_MINIZ
     // The member's header: magic, method, flags, then (by the flags) extra, name, comment, CRC.
