@@ -239,10 +239,15 @@ void settings_open_api(Mod& m)
     m.settings_saved = settings_text(m);
 }
 
-void settings_save(Mod& m)
+void settings_save(Mod& m, bool now)
 {
     std::string text = settings_text(m);
     if (text == m.settings_saved) {
+        m.settings_seen = text;
+        return;
+    }
+    if (!now && text != m.settings_seen) {
+        m.settings_seen = text; // (still changing, as while a window is dragged: written once it stops)
         return;
     }
     fs::path path = settings_path(m);
@@ -469,6 +474,7 @@ void savedata_set(Mod& m)
     }
     lua_setglobal(m.L, "savedata");
     m.savedata_pushed = savedata_text(m);
+    m.savedata_quiet = 0;
 }
 
 } // namespace
@@ -519,10 +525,14 @@ void savedata_reset(Mod& m)
 }
 
 // ... and a mod's changes to the store (a few times a second).
-void savedata_push(Mod& m)
+void savedata_push(Mod& m, bool now)
 {
     if (ps2::savedata::serial(nullptr) != g_savedata_serial) {
         return; // (a save loaded since this frame began: its own first, next frame)
+    }
+    if (!now && m.savedata_quiet) {
+        m.savedata_quiet--;
+        return;
     }
     std::string text = savedata_text(m);
     if (text == m.savedata_pushed) {
@@ -533,6 +543,7 @@ void savedata_push(Mod& m)
             say(m, "savedata: more than " + std::to_string(IMOQ_SAVEDATA_MAX / 4) + " bytes isn't kept");
             m.savedata_pushed = "!";
         }
+        m.savedata_quiet = 30; // (about five seconds: turning it into text is the cost)
         return;
     }
     ps2::savedata::put(m.name, text);

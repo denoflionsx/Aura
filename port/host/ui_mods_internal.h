@@ -76,7 +76,9 @@ struct Mod {
     unsigned long long effects_hidden_party = 0;        // the same, on the party only
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
+    std::string settings_seen;                          // its settings at the last check (written once they stop changing)
     std::string savedata_pushed;                        // its savedata as last handed to the save (ps2/savedata.h)
+    unsigned savedata_quiet = 0;                        // checks to skip (a savedata too large to keep: looked at less often)
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
@@ -190,11 +192,11 @@ void hotkeys_test_capture(const std::string& mod, const std::string& id); // (th
 
 // Settings and layouts (ui_mods_settings.cpp): the settings table, loaded; saved when changed.
 void settings_open_api(Mod& m);
-void settings_save(Mod& m);
+void settings_save(Mod& m, bool now = false); // (now: unloading; else written once unchanged for a check)
 void savedata_open_api(Mod& m); // its savedata table: the loaded save's
 bool savedata_take();           // each frame: a save loaded since (its file parsed)
 void savedata_reset(Mod& m);    // ... then each mod's table is that save's
-void savedata_push(Mod& m);     // a mod's changes to the store
+void savedata_push(Mod& m, bool now = false);     // a mod's changes to the store
 void settings_test_dir(const std::string& dir);
 bool layout_mode();
 void layout_toggle();

@@ -727,8 +727,8 @@ void unload()
 {
     for (auto& m : g_mods) {
         unwind(*m);
-        savedata_push(*m);
-        settings_save(*m);
+        savedata_push(*m, true);
+        settings_save(*m, true);
         free_images(*m);
         free_fonts(*m);
         lua_close(m->L);
