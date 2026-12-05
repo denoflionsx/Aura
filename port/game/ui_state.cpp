@@ -16,6 +16,10 @@
 #include "string.h"
 #include "math.h"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <vector>
 
 #include "../ps2/ui_state.h"
 #include "pc_input.h"
@@ -270,6 +274,46 @@ void fill_gate(imoq_ui_state* s)
         s->gate_event_ids[n][1] = (short)worldman->GetWordParamID(e->wordB);
         s->gate_event_ids[n][2] = (short)worldman->GetWordParamID(e->wordC);
     }
+}
+
+// fill_gate through a copy kept while what it reads is unchanged: the word table's lookups are
+// linear, 480 ids of them, about three quarters of the snapshot's cost each frame the gate is open.
+void fill_gate_cached(imoq_ui_state* s)
+{
+    struct Key {
+        const void* world;
+        int server, operate, town;
+        short town_move;
+        int words[sizeof saveData->wordList / sizeof(int)];
+        int records[20];
+        short orders[64];
+    };
+    static Key last;
+    static bool have;
+    static std::vector<uint8_t> copy;
+    Key k;
+    std::memset(&k, 0, sizeof k); // (padding included: compared whole)
+    k.world = worldman;
+    k.server = game->server;
+    k.operate = eventMng->CheckOperate(16, 0) ? 1 : 0;
+    k.town = game->town;
+    k.town_move = saveData->townMoveFlag;
+    std::memcpy(k.words, saveData->wordList, sizeof k.words);
+    if (k.server >= 0 && k.server < 5) {
+        std::memcpy(k.records, saveData->gateRecord[k.server], sizeof k.records);
+        std::memcpy(k.orders, saveData->gateOrderList[k.server], sizeof k.orders);
+    }
+    constexpr size_t from = offsetof(imoq_ui_state, gate_server);
+    constexpr size_t to = offsetof(imoq_ui_state, gate_word_marks) + sizeof(imoq_ui_state::gate_word_marks);
+    auto* bytes = reinterpret_cast<uint8_t*>(s);
+    if (have && std::memcmp(&k, &last, sizeof k) == 0) {
+        std::memcpy(bytes + from, copy.data(), to - from);
+        return;
+    }
+    fill_gate(s);
+    copy.assign(bytes + from, bytes + to);
+    std::memcpy(&last, &k, sizeof k); // (with its padding)
+    have = true;
 }
 
 } // namespace
@@ -1378,7 +1422,7 @@ void game_ui_state(imoq_ui_state* s)
         s->shop_kind = (short)kind;
     }
     if ((s->menu_root == 28 || s->menu_type == 28) && worldman) { // the Chaos Gate
-        fill_gate(s);
+        fill_gate_cached(s);
     }
     const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
