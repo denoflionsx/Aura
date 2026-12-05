@@ -287,20 +287,20 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
         }
         w.used = ++g_use_clock;
         if (w.disc_sectors) {
-            // The disc's own sectors, then the appended bytes.
-            for (uint32_t s = first; s < last; s++) {
-                uint32_t rel = s - v.lsn;
-                uint8_t* to = out + static_cast<size_t>(s - lsn) * kSectorSize;
-                if (rel < w.disc_sectors) {
-                    if (!read_locked(w.disc_lsn + rel, 1, to)) { // (the disc's, or an archive's, sectors)
-                        return false;
-                    }
+            // The disc's own sectors in one read (sector by sector, a 20 MB cutscene member was
+            // ten thousand seeks under the lock), then the appended bytes.
+            uint32_t disc_end = std::min(last, v.lsn + w.disc_sectors);
+            if (first < disc_end) {
+                if (!read_locked(w.disc_lsn + (first - v.lsn), disc_end - first, out + static_cast<size_t>(first - lsn) * kSectorSize)) { // (the disc's, or an archive's, sectors)
+                    return false;
                 }
-                else if (w.mem) {
-                    size_t at = static_cast<size_t>(rel - w.disc_sectors) * kSectorSize;
-                    if (at < w.mem->size()) {
-                        std::memcpy(to, w.mem->data() + at, std::min<size_t>(kSectorSize, w.mem->size() - at));
-                    }
+            }
+            uint32_t tail_from = std::max(first, v.lsn + w.disc_sectors);
+            if (tail_from < last && w.mem) {
+                size_t at = static_cast<size_t>(tail_from - v.lsn - w.disc_sectors) * kSectorSize;
+                if (at < w.mem->size()) {
+                    size_t n = std::min<size_t>(static_cast<size_t>(last - tail_from) * kSectorSize, w.mem->size() - at);
+                    std::memcpy(out + static_cast<size_t>(tail_from - lsn) * kSectorSize, w.mem->data() + at, n);
                 }
             }
             continue;
