@@ -247,6 +247,19 @@ bool overlay_locked(const std::string& rel, uint32_t* lsn, uint32_t* size)
 
 bool read_locked(uint32_t lsn, uint32_t count, void* dst);
 
+// A large archive entry's decompressed bytes in a temporary file (deleted when it closes, at exit);
+// null when there's none to be had (kept in memory then).
+std::shared_ptr<std::FILE> spill_to_temp(const std::vector<uint8_t>& bytes, const std::string& what)
+{
+    std::shared_ptr<std::FILE> tmp(std::tmpfile(), [](std::FILE* f) { if (f) std::fclose(f); });
+    if (tmp && std::fwrite(bytes.data(), 1, bytes.size(), tmp.get()) == bytes.size() && std::fflush(tmp.get()) == 0) {
+        ps2_log("[cdvd] %s decompressed to a temporary file (%zu bytes)", what.c_str(), bytes.size());
+        return tmp;
+    }
+    ps2_log("[cdvd] %s: no temporary file (%s): kept in memory", what.c_str(), std::strerror(errno));
+    return nullptr;
+}
+
 // An archive entry's decompressed bytes kept in memory, the least recently read ones dropped past
 // the budget (decompressed again when read).
 void keep_zip_mem_locked(Virt& w, std::shared_ptr<std::vector<uint8_t>> bytes)
@@ -304,14 +317,9 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
                 return false;
             }
             if (bytes_mem->size() >= kZipSpillBytes) {
-                std::shared_ptr<std::FILE> tmp(std::tmpfile(), [](std::FILE* f) { if (f) std::fclose(f); });
-                if (tmp && std::fwrite(bytes_mem->data(), 1, bytes_mem->size(), tmp.get()) == bytes_mem->size() && std::fflush(tmp.get()) == 0) {
-                    ps2_log("[cdvd] %s decompressed to a temporary file (%zu bytes)", w.path.c_str(), bytes_mem->size());
+                if (auto tmp = spill_to_temp(*bytes_mem, w.path)) {
                     w.spill = std::move(tmp);
                     bytes_mem.reset();
-                }
-                else {
-                    ps2_log("[cdvd] %s: no temporary file (%s): kept in memory", w.path.c_str(), std::strerror(errno));
                 }
             }
             if (bytes_mem) {
@@ -572,8 +580,31 @@ bool cdvd_read_sectors(uint32_t lsn, uint32_t count, void* dst)
 bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
 {
     ps2::HostAllocScope host_alloc;
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::unique_lock<std::mutex> lock(g_mutex);
     if (overlay_locked(path, lsn, size)) {
+        // A large deflated archive entry goes to its temporary file here, outside the lock, before
+        // the game reads it: decompressed at its first read (read_virtual), every other thread's
+        // disc reads (the audio feeder's, the texture pack's) waited the whole time.
+        auto at = g_virt_by.find(lower_path(path));
+        if (at != g_virt_by.end()) {
+            Virt& v = g_virt[at->second];
+            if (v.zip && v.entry->deflated && !v.mem && !v.spill && v.entry->size >= kZipSpillBytes) {
+                std::shared_ptr<ps2::ZipReader> zip = v.zip;
+                const ps2::ZipReader::Entry* entry = v.entry;
+                size_t index = at->second;
+                std::string what = v.path;
+                lock.unlock();
+                std::vector<uint8_t> bytes;
+                std::shared_ptr<std::FILE> tmp;
+                if (zip->extract(*entry, &bytes)) {
+                    tmp = spill_to_temp(bytes, what);
+                }
+                lock.lock();
+                if (tmp && !g_virt[index].spill && !g_virt[index].mem) {
+                    g_virt[index].spill = std::move(tmp);
+                }
+            }
+        }
         return true; // (a whole file the overlay replaces or adds)
     }
     if (!g_iso) {
