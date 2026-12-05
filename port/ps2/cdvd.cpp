@@ -273,8 +273,15 @@ bool read_virtual(uint32_t lsn, uint32_t count, void* dst)
 {
     uint8_t* out = static_cast<uint8_t*>(dst);
     std::memset(out, 0, static_cast<size_t>(count) * kSectorSize);
-    for (const Virt& v : g_virt) {
-        if (lsn + count <= v.lsn || lsn >= v.lsn + v.sectors) {
+    // (placed in rising order, place_locked: the first file that could hold `lsn` found by halving,
+    //  a texture pack leaving thousands)
+    auto begin = std::upper_bound(g_virt.begin(), g_virt.end(), lsn, [](uint32_t at, const Virt& v) { return at < v.lsn; });
+    if (begin != g_virt.begin()) {
+        --begin;
+    }
+    for (auto it = begin; it != g_virt.end() && it->lsn < lsn + count; ++it) {
+        const Virt& v = *it;
+        if (lsn >= v.lsn + v.sectors) {
             continue;
         }
         uint32_t first = std::max(lsn, v.lsn);
@@ -723,6 +730,52 @@ void cdvd_mark_base()
 bool cdvd_read_file(const std::string& rel, std::vector<uint8_t>* out)
 {
     ps2::HostAllocScope host_alloc;
+    // A mod's own file (a texture pack's PNG) read outside the lock, given no sectors: the decode
+    // workers then wait neither for each other nor for the game's loads, and leave no entry behind
+    // for every disc read to pass or for the archive memory budget to hold.
+    std::shared_ptr<ps2::ZipReader> zip;
+    const ps2::ZipReader::Entry* entry = nullptr;
+    std::filesystem::path file;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        std::string key = lower_path(rel);
+        if (!g_virt_by.count(key)) {
+            for (auto l = g_layers.rbegin(); l != g_layers.rend(); ++l) {
+                if (l->zip) {
+                    if ((entry = l->zip->find(key))) {
+                        zip = l->zip;
+                        break;
+                    }
+                    continue;
+                }
+                auto f = l->files.find(key);
+                if (f != l->files.end()) {
+                    file = f->second;
+                    break;
+                }
+                if (l->tree.count(key)) {
+                    break; // (an unpacked tree's member: packed as the game reads it, below)
+                }
+            }
+        }
+    }
+    if (zip) {
+        return zip->extract(*entry, out);
+    }
+    if (!file.empty()) {
+        std::FILE* f = ps2::open_file(file, "rb");
+        if (f) {
+            std::error_code ec;
+            uint64_t bytes = std::filesystem::file_size(file, ec);
+            out->resize(ec ? 0 : static_cast<size_t>(bytes));
+            bool ok = !ec && std::fread(out->data(), 1, out->size(), f) == out->size();
+            std::fclose(f);
+            if (ok) {
+                return true;
+            }
+        }
+        // (gone or unreadable since start-up: as the game would find it)
+    }
     uint32_t lsn = 0, size = 0;
     if (!cdvd_find(("\\" + rel).c_str(), &lsn, &size)) { // (the layers, then the disc: as the game finds it)
         return false;
