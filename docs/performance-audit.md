@@ -176,6 +176,8 @@ Branch: online. Evidence: traced; the totals are estimates.
 
 ### N6. Hub instance management
 
+**Partly fixed** on server in `779eb1d`: with no instance free and none able to start, the hub tells the players and their games stop waiting at once (tested: one instance busy in one dungeon, a second player warping elsewhere waited 0.0 s instead of 15 s per place). Still open: players and instances share the guest slots; instances still travel scene by scene.
+
 Branch: server. Evidence: read.
 
 - **No "none free" answer:** when every instance is busy the hub tells the player nothing, so each
