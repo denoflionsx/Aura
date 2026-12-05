@@ -383,6 +383,8 @@ Branch: main. Evidence: traced (the trigger); the cost is not established.
 
 ### U4. The game refills its whole snapshot on every buffer swap
 
+**Fixed** in `5af1b4a`: the gate's lists are kept while their inputs (the known words, the server's warp history and event keywords, the town flags) are unchanged. Measured (Linux): the snapshot costs 25 us a frame without the gate and 83 us with it, 57 of them `fill_gate`; cached, the gate costs 2 us. The snapshot is only filled while a UI mod is loaded. Left: the rest of the refill (0.6% of a core at the 240 fps cap).
+
 Branch: main. Evidence: read; the cost is an estimate.
 
 - **Where:** `port/game/ui_state.cpp:1258-1671`, `fill_gate` at `:219-273`, linear word lookups in
