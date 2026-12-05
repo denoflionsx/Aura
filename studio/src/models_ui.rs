@@ -16,6 +16,7 @@ pub struct ModelsView {
     export: Option<(PathBuf, Child)>,
     confirm_remove: bool,
     pub blender: Option<PathBuf>,
+    importer: Option<crate::charimp_ui::Importer>,
     pub status: Option<String>,
     pub error: Option<String>,
 }
@@ -102,6 +103,20 @@ impl ModelsView {
         };
         let mine = mod_dir.join(&folder.rel);
         let blender_dir = mine.join("blender");
+        // The import screen, for a body of this folder.
+        if let Some(imp) = &mut self.importer {
+            if imp.target_path.starts_with(&blender_dir) && !imp.closed {
+                imp.ui(ui);
+                if let Some(s) = imp.status.take() {
+                    self.status = Some(s);
+                }
+                if let Some(e) = imp.error.take() {
+                    self.error = Some(e);
+                }
+                return;
+            }
+            self.importer = None;
+        }
         ui.horizontal(|ui| {
             ui.heading(folder.title.clone().unwrap_or_else(|| folder.file.clone()));
             ui.weak(folder.rel.to_string_lossy());
@@ -167,6 +182,13 @@ impl ModelsView {
             ui.monospace(g.to_string_lossy());
         }
         ui.label("Open it in Blender, change it, and export it back over the same .gltf file (glTF Separate). The game imports it when it next starts: use Test in game.");
+        // A skinned body: another rigged model can become it.
+        if let Some(g) = gltfs.iter().find(|g| std::fs::read_to_string(g).is_ok_and(|t| t.contains("\"skins\""))) {
+            ui.add_space(4.0);
+            if ui.button("Import a character...").on_hover_text("Make another rigged model (.zobj, .gltf, .glb) this body").clicked() {
+                self.importer = Some(crate::charimp_ui::Importer::new(g.clone()));
+            }
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let blender = find_blender(self.blender.as_deref());

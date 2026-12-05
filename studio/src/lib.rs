@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod catalog;
+pub mod charimp;
+pub mod charimp_ui;
 pub mod editor;
 pub mod fonts;
 pub mod json;

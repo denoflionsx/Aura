@@ -291,6 +291,15 @@ line), every reference and every string of the game's own data checked. For the 
 `IMOQ_STUDIO_E2E=<a scratch mods folder>` makes the tests write mods (Kite recoloured, a font of
 blocks); run the game with `--mods` that folder and look (`IMOQ_SCREENSHOT`).
 
+Importing a character: export a body (`imoq --blender spc/CTU1BODY.CCS --blender-out DIR`), copy
+the export into a mods folder as a mod, and run `imoq_studio --import-character <model>
+<the mod's blender/CTU1BODY.gltf> --preview out.png`: `out_source.png` is the model as read,
+`out.png` it fitted in the body's standing pose over the body's skeleton, and `--pose
+nut3:0.5` adds `out_pose.png`, it and the body's own mesh in a frame of an animation as the game
+skins them. `IMOQ_IMPORT_BONES=1` prints the body's joints, each part's placement (on the joint
+or carried by its parent) and stretch, and each animation's uprightness. Then run the game with
+that mods folder (delete the mod's `.cache` to import again) and look at the body walking.
+
 ### UI mods
 
 `IMOQ_UI_MOD=<a mod folder>` loads a mod's `ui/*.lua` beside the mods folder's. Have the test mod

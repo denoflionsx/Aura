@@ -21,6 +21,13 @@ fn main() {
         print!("{}", json::dumps(&v, args.get(3).map(|s| s.parse().unwrap())));
         return;
     }
+    if args.get(1).map(String::as_str) == Some("--import-character") {
+        if let Err(e) = imoq_studio::charimp::cli(&args[2..]) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("--check-json") {
         // Every .json under a folder read and written back: byte for byte the same?
         let mut bad = 0;

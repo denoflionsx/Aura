@@ -768,6 +768,32 @@ before going on with the whole conversion.
    textures* above), 64 bones (*New bones*), and a shared look's checks (`looks.cpp`: 2 MB
    compressed, 64 parts, 16,384 vertices a skinned part, the game's decoder trusting what it
    reads), so a bigger body works locally but isn't shared.
+   *Importing a character:* the Studio's Models view makes any rigged model a body (a skinned
+   body's export: **Import a character...**; `studio/src/charimp/`, the screen
+   `charimp_ui.rs`; headless `imoq_studio --import-character <source> <body export .gltf>
+   [--preview <png>] [--pose <animation>:<seconds>] [--map <bone>=<joint>] [--turn
+   <joint>=<degrees>] [--dry]`). Sources: an Ocarina of Time player model (`.zobj`, the
+   zzplayas layout: its display lists run through a small F3DEX2 interpreter after the Zobj
+   Viewer's, textures decoded with the combiner's tint baked in, the eye and mouth textures
+   made FACE_EYES_4 / FACE_MOUTH_4 strips, triangles drawn with culling off doubled, Link's 21
+   limbs in a built-in T-pose), or a glTF / .glb (its skins' joints and weights, base colour
+   textures). Its bones are guessed onto the body's shared names (Link's limbs by number,
+   Mixamo's and the usual names by word) and can be changed in a table, with a turn per joint.
+   The fit: the whole model turned, scaled and placed by its hips and shoulders (the joints all
+   skeletons mark alike: a root or head joint sits elsewhere on each, and Link's waist-high root
+   put Malon 0.19 too low), then each part, from the hips out, swung from its parent's turn onto
+   the body's next joint and stretched to it (limbs only, between the two joints: the trunk only
+   turns, as a neck stretched to Kite's higher head joint grew long); the chest is set by the
+   shoulder line and the feet and head by their meshes' middles against the body's own mesh.
+   It's made in the body's most upright pose: the first frame among its animations that
+   stands straightest (Kite: `ctu1nut3`; his bind pose, `nut0`'s first frame, is a fencer's
+   crouch with the shoulders turned 40 degrees against the hips, against which every per-part
+   guess went wrong in the game), and moved into the bind pose by each joint's bind times its
+   posed matrix inverted, as the skinning will undo it. The result replaces the body's skinned
+   mesh in its export (one primitive and PNG per material), the export as it was kept in
+   `blender/original/` (the game reads only `blender/` itself) so every import starts from it;
+   the game imports it on its next start. Checked: Malon (a PlayAs zobj) as Kite in the game,
+   idling and walking on Windows.
    *Long jobs in the window:* unpacking, packing, the Blender export and import, extracting the
    movies or DATA.BIN, and the start-up work of `--assets` run on a worker thread while the main
    thread keeps the window responding (Windows no longer marks it "Not Responding") and draws a
