@@ -112,7 +112,7 @@ Branch: server. Evidence: measured.
 
 ### N3. Idle dedicated processes cost 4-5% of a core each
 
-**Mostly fixed**: a server's loop runs at 30 Hz without the spin (server `34f98ce`), the network thread waits for its next tick (online `027f4c5`), and the audio feeder sleeps until a stream plays (main `623b142`). An idle server now takes about 2% of a core. Still open: the DMA thread's per-frame wake and a slower loop for unassigned instances.
+**Mostly fixed**: a server's loop runs at 30 Hz without the spin (server `34f98ce`), the network thread waits for its next tick (online `027f4c5`), and the audio feeder sleeps until a stream plays (main `623b142`). An idle server now takes about 2% of a core. Still open: a slower loop for unassigned instances. Left: the DMA thread's wake (0.2% of a core; running chains synchronously on a server would change its timing).
 
 Branch: server (the loop and the audio feeder are main's). Evidence: measured.
 
@@ -187,6 +187,8 @@ Branch: server. Evidence: read.
 
 ### N7. Lua player data is rewritten for every known player
 
+**Fixed** on server in `c20106a`: a player's file is written only when its text changed since the server last wrote it, and a leave saves only the leaver. Players are still not evicted (a script may hold their table).
+
 Branch: server. Evidence: read; timings are estimates.
 
 - **Where:** `port/net/scripts.cpp:1065-1104` (`save_data`), `:1563-1567` (on each leave),
@@ -202,6 +204,8 @@ Branch: server. Evidence: read; timings are estimates.
 
 ### N8. Looks on dedicated hosts
 
+**Partly fixed** on server in `7117a39`: a dedicated host no longer fetches or builds players' looks (its relay passes them on; it still offers its scripts' NPC looks). Still open: clients keep every look they built until exit, and transfers share the ordered stream.
+
 Branch: online and server. Evidence: read.
 
 - **Where:** `port/main.cpp:98` and `:1468` (`--looks on` by default; only instances get `off`, at
@@ -216,6 +220,8 @@ Branch: online and server. Evidence: read.
   Limit the transfer rate or give transfers their own stream.
 
 ### N9. Blocking work under the one online lock
+
+**Left for now:** the board and mail files are a few KB and are also written by game-thread calls while offline, so writing them outside the lock needs ordering between writers; the instance start (the large case) is rare since N2's backoff, and moving it out needs a placeholder instance through the hub's bookkeeping.
 
 Branch: online and server. Evidence: read.
 
@@ -249,7 +255,7 @@ Branch: online and server. Evidence: read.
   next one replaces them.
 - **Allocation per message:** the packet writer grows byte by byte and each relayed message is
   copied per link (`port/net/net.cpp:83-95`, `:458-481`). Fixing N1 removes most of it.
-- **Stale documentation:** `docs/server.md:154` names `IMOQ_PROFILE_STACKS=1`, which the code no
+- **Stale documentation** (fixed on server in `3f80413`): `docs/server.md:154` names `IMOQ_PROFILE_STACKS=1`, which the code no
   longer has.
 
 ## Texture packs
@@ -312,6 +318,8 @@ Branch: main. Evidence: read.
   sorted).
 
 ### T4. Indexed replacements are expanded on the frame path
+
+**Left for now:** expanding on a worker would show the original texture for a frame at every step of a palette animation; a GPU palette lookup is the real fix.
 
 Branch: main. Evidence: read.
 
@@ -421,7 +429,7 @@ Branch: main. Evidence: read.
 
 ### U7. Smaller items
 
-**Partly fixed** in `619913b`: b (Graphics settings saved when the control is let go), the Performance window's memory reading in c (twice a second), and e (a handler failing the same way is logged once). Still open: a, the rest of c, and d.
+**Partly fixed** in `619913b`: b (Graphics settings saved when the control is let go), the Performance window's memory reading in c (twice a second), and e (a handler failing the same way is logged once); d on online in `29563b0` (`online::started()` and `chat_seq()`; the chat panel also missed new lines once the log was full). Still open: a and the rest of c.
 
 Branch: main (U7d online). Evidence: read.
 
@@ -479,6 +487,8 @@ Branch: main. Evidence: read; speeds are from memory, not measured.
   6, and hand the built banks over in memory.
 
 ### S3. Every start hashes every shared mod file
+
+**Fixed** on online in `1702126`: the hashes are kept in the mods' cache by path, size and time; a start hashes only files that changed.
 
 Branch: online. Evidence: traced; the time is an estimate.
 
