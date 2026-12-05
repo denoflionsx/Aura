@@ -598,6 +598,25 @@ void world_set_state(const imoq_ui_state* s)
 // camera. As the game places its tags (gamectrl.cpp ccCalcTagPos: the view's world_screen, its
 // screen of screen_w x screen_h), on the picture (game.screen).
 // (and game.npcs' x, y: false with no camera; on_picture: in front and on the picture)
+// The picture's rectangle in the window (or the whole display), asked of the window once a frame:
+// ui.world_to_screen may be called hundreds of times a frame.
+static void picture_rect_this_frame(float* x, float* y, float* w, float* h)
+{
+    static int frame = -1;
+    static float r[4];
+    if (frame != ImGui::GetFrameCount()) {
+        frame = ImGui::GetFrameCount();
+        r[0] = r[1] = 0;
+        if (!picture_window_rect(&r[0], &r[1], &r[2], &r[3])) {
+            ImVec2 d = ImGui::GetIO().DisplaySize;
+            r[0] = r[1] = 0;
+            r[2] = d.x;
+            r[3] = d.y;
+        }
+    }
+    *x = r[0], *y = r[1], *w = r[2], *h = r[3];
+}
+
 bool world_to_window(float wx, float wy, float wz, float* sx, float* sy, bool* in_front, bool* on_picture)
 {
     float p[4] = { wx, wy, wz, 1.0f };
@@ -614,11 +633,7 @@ bool world_to_window(float wx, float wy, float wz, float* sx, float* sy, bool* i
     }
     float x = v[0] / v[3] - 1792.0f, y = v[1] / v[3] - 1824.0f, z = v[2] / v[3]; // (the GS's offsets, as ccCalcTagPos takes off)
     float rx = 0, ry = 0, rw = 0, rh = 0;
-    if (!picture_window_rect(&rx, &ry, &rw, &rh)) {
-        ImVec2 d = ImGui::GetIO().DisplaySize;
-        rw = d.x;
-        rh = d.y;
-    }
+    picture_rect_this_frame(&rx, &ry, &rw, &rh);
     *sx = rx + x / g_cam.screen_w * rw;
     *sy = ry + y / g_cam.screen_h * rh;
     *in_front = v[3] > 0.0f && z > 0.0f && z * 16.0f < 268435455.0f;
@@ -894,11 +909,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     // game.screen: the picture's rectangle in the window's pixels (where ImGui draws), and the UI scale.
     lua_createtable(L, 0, 5);
     float x = 0, y = 0, w = 0, h = 0;
-    if (!picture_window_rect(&x, &y, &w, &h)) {
-        ImVec2 d = ImGui::GetIO().DisplaySize;
-        w = d.x;
-        h = d.y;
-    }
+    picture_rect_this_frame(&x, &y, &w, &h);
     set_num(L, "x", x);
     set_num(L, "y", y);
     set_num(L, "w", w);

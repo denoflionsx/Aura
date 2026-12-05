@@ -1824,10 +1824,18 @@ int l_draw_list(lua_State* L)
     if (n == 0) {
         need_window(L);
     }
+    // One table per layer, kept in the registry (a mod may ask for one per shape: no garbage made).
+    static const char* keys[] = { "imoq.draw_list.window", "imoq.draw_list.foreground", "imoq.draw_list.background" };
+    if (lua_getfield(L, LUA_REGISTRYINDEX, keys[n]) == LUA_TTABLE) {
+        return 1;
+    }
+    lua_pop(L, 1);
     lua_createtable(L, 0, 1);
     lua_pushinteger(L, n);
     lua_setfield(L, -2, "_layer");
     luaL_setmetatable(L, "ui.draw_list");
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, keys[n]);
     return 1;
 }
 
