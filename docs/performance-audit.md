@@ -2,7 +2,7 @@
 
 An audit of the whole port for performance improvements, done on 2026-12-05 against the `server`
 branch at `11258c2` (which contains `main` and `online`). **Nothing listed here is fixed yet.** When
-a finding is fixed, note the commit beside it.
+a finding is fixed, note the commit beside it (a **Fixed** line under its heading).
 
 - **Line numbers** are as of `server` `11258c2`. Each finding names the branch its code lives on.
 - **Evidence** is one of:
@@ -246,6 +246,8 @@ Branch: online and server. Evidence: read.
 
 ### T1. Colour replacements are never evicted and are decoded twice
 
+**Fixed** in `f0523db`: dropping a colour image drops its made entry; the renderer's map holds replacements weakly and its decode caches give them a 512 MB budget.
+
 Branch: main. Evidence: traced. Not run with a pack.
 
 - **Where:** `port/ps2/tex_replace.cpp:553` (a colour replacement is remembered as 0 bytes),
@@ -267,6 +269,8 @@ Branch: main. Evidence: traced. Not run with a pack.
   when the pixels are still held. Give the two renderer caches a byte budget.
 
 ### T2. One finished PNG makes every waiting texture decode again
+
+**Fixed** in `f0523db`: only the waiting textures whose replacement is ready are looked up again.
 
 Branch: main. Evidence: traced; the cost is an estimate.
 
@@ -313,6 +317,8 @@ frame splits into 23% for U1, 26% for U2 and the rest for the mod's own Lua and 
 
 ### U1. The whole `game` table is rebuilt for every mod, every frame
 
+**Fixed** in `c67acbc`: the lists are built when a mod first reads them in a frame.
+
 Branch: main. Evidence: measured (23% of Obsidian's frame).
 
 - **Where:** `port/host/ui_mods.cpp:1087-1088` calls `set_game_table` for each mod without
@@ -328,6 +334,8 @@ Branch: main. Evidence: measured (23% of Obsidian's frame).
   (option descriptions, item and skill information) by id.
 
 ### U2. Style names are looked up by building strings
+
+**Fixed** in `c67acbc`: a table from squashed name to index, built once.
 
 Branch: main. Evidence: measured (26% of Obsidian's frame, 166 calls a frame).
 
@@ -365,6 +373,8 @@ Branch: main. Evidence: read; the cost is an estimate.
 - **Fix:** fill slow sections at the 30 Hz tick or on change; cache the gate's lists per opening.
 
 ### U5. Mod settings are saved on frame counters, and during every drag
+
+**Partly fixed** in `c67acbc`: the checks go by the clock (a sixth of a second, two seconds). A drag still rewrites the file every two seconds, and an oversized `savedata` is still turned into text every check.
 
 Branch: main. Evidence: traced (the counters); file timings are general knowledge.
 
@@ -517,6 +527,8 @@ Branch: main. Evidence: traced; the stall is an estimate.
   them in place, or inflate outside the lock.
 
 ### M2. Files a mod extends are read one sector per call
+
+**Fixed** in `bf9a00d`: the disc's part is one read and the appended part one copy.
 
 Branch: main. Evidence: traced; the time is an estimate.
 
