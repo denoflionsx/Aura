@@ -1692,6 +1692,22 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
     }
 
     stats_.swap_w = swap_ext.width; stats_.swap_h = swap_ext.height;
+
+    // Pipelines made during play go to the cache file a few seconds after the last new one, not only
+    // at a clean exit: after a crash, or when the game is closed some other way, the next launch made
+    // them again mid-frame (up to a few milliseconds each).
+    size_t made = mesh_pipelines_.size() + ui_pipelines_.size();
+    if (made != pipelines_saved_) {
+        auto now = std::chrono::steady_clock::now();
+        if (made != pipelines_seen_) {
+            pipelines_seen_ = made;
+            pipelines_new_at_ = now;
+        }
+        else if (now - pipelines_new_at_ > std::chrono::seconds(5)) {
+            ctx_.save_pipeline_cache();
+            pipelines_saved_ = made;
+        }
+    }
     return true;
 }
 

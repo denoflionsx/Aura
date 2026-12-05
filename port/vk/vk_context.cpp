@@ -340,8 +340,19 @@ void Context::save_pipeline_cache() const
     if (!device_ || !pipeline_cache_ || vkGetPipelineCacheData(device_, pipeline_cache_, &sz, nullptr) != VK_SUCCESS || !sz) return;
     std::vector<char> data(sz);
     if (vkGetPipelineCacheData(device_, pipeline_cache_, &sz, data.data()) != VK_SUCCESS) return;
-    if (std::ofstream f(std::filesystem::u8path(pipeline_cache_path()), std::ios::binary | std::ios::trunc); f.is_open())
+    // (written aside and renamed into place: also saved during play, and a crash mid-write
+    //  shouldn't leave half a file)
+    std::filesystem::path path = std::filesystem::u8path(pipeline_cache_path());
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    bool ok = false;
+    if (std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f.is_open()) {
         f.write(data.data(), static_cast<std::streamsize>(sz));
+        ok = static_cast<bool>(f);
+    }
+    std::error_code ec;
+    if (ok) std::filesystem::rename(tmp, path, ec);
+    if (!ok || ec) std::filesystem::remove(tmp, ec);
 }
 
 } // namespace vk
