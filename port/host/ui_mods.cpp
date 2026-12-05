@@ -44,6 +44,7 @@
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <thread>
 
 extern "C" {
 #include "lauxlib.h"
@@ -1852,7 +1853,10 @@ end)
             run_frames(1);
             const char* file = "{\"keep\":{\"slots\":[1,2]},\"gone\":{\"x\":1}}";
             imoq_savedata_loaded(reinterpret_cast<const unsigned char*>(file), static_cast<int>(std::strlen(file)));
-            run_frames(12); // (handed over a few times a second)
+            for (int i = 0; i < 12; i++) { // (handed over six times a second, by the clock)
+                run_frames(1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
             unsigned char out[1024];
             int n = imoq_savedata_file(out, sizeof out);
             std::string kept(reinterpret_cast<char*>(out), n > 0 ? n : 0);
