@@ -151,7 +151,7 @@ so server mode (`ps2::server_mode()`, `PC_ServerMode()` for the game) draws noth
 
 Measured (Linux, idle in a town): 0.024 of a core and 39 MB per process, against about 4 cores and
 113 MB for the same game drawing. What's left is the game itself: animation, collision, NPCs and
-menus (`IMOQ_PROFILE_STACKS=1` profiles every thread with stacks).
+menus (`IMOQ_PROFILE=path` samples the process on Linux; `tools/profile_report.py` reads the result).
 
 ### The game's data on the server
 
