@@ -263,6 +263,9 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             _ => pos.push(std::path::PathBuf::from(a)),
         }
     }
+    if new_body.is_some() && !cfg!(feature = "new-bodies") {
+        return Err("--new-body: this game doesn't read new bodies (bodies.json is the online game's); the Studio of the online builds adds them.".into());
+    }
     let [source, target] = pos.as_slice() else {
         return Err("usage: --import-character <source .zobj/.gltf/.glb> <body export .gltf> [--preview <png>] [--map <bone>=<joint>] [--turn <joint>=<degrees>] [--tilt <joint>=<degrees>] [--dry] [--body-proportions] [--triangles <n>] [--new-body <name> [--base <cast member>] [--class <class>]] [--kit <a motion kit's folder, or Universal> [--motion <motion>=<clip>[:own-arms|:arms=<motion>[@<seconds>]]]] [--pose <motion>:<seconds>]".into());
     };

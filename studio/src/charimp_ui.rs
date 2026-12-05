@@ -419,8 +419,11 @@ impl Importer {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.as_new, false, "Replace this body");
-                    ui.radio_value(&mut self.as_new, true, "Add it as a new body");
+                    // (a new body is listed in bodies.json, which only the online game reads)
+                    if cfg!(feature = "new-bodies") {
+                        ui.radio_value(&mut self.as_new, false, "Replace this body");
+                        ui.radio_value(&mut self.as_new, true, "Add it as a new body");
+                    }
                 });
                 if self.as_new {
                     egui::Grid::new("charimp-new").num_columns(2).show(ui, |ui| {
