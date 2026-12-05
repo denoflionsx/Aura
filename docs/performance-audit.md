@@ -398,7 +398,7 @@ Branch: main. Evidence: read; the cost is an estimate.
 
 ### U5. Mod settings are saved on frame counters, and during every drag
 
-**Partly fixed** in `c67acbc`: the checks go by the clock (a sixth of a second, two seconds). A drag still rewrites the file every two seconds, and an oversized `savedata` is still turned into text every check.
+**Fixed** in `c67acbc` and `2f88a92`: the checks go by the clock (a sixth of a second, two seconds); a settings file is written once its settings are unchanged for one check (at once on unload), so a drag writes nothing until it ends; an oversized `savedata` is looked at again after about five seconds.
 
 Branch: main. Evidence: traced (the counters); file timings are general knowledge.
 
