@@ -455,9 +455,11 @@ Branch: main (U7d online). Evidence: read.
 
 ## Start-up and the first-start build
 
-The first-start build could not be timed: the four disc images are not on the audit machine.
+The first-start build could not be timed during the audit: the four disc images were not on the audit machine. S1 and S2 were later measured with them.
 
 ### S1. The first-start build round-trips every member for a log line
+
+**Fixed** on main in `4caf286`: members are only listed and written straight from the disc. `IMOQ_BASE_ROUNDTRIP=1` brings back the tree and the check (still 0 repacked differently). With S2, four discs on 16 cores: 98 s became 32 s (the Windows build: 35 s).
 
 Branch: main. Evidence: traced; the share of the build's time is inferred.
 
@@ -474,6 +476,8 @@ Branch: main. Evidence: traced; the share of the build's time is inferred.
   straight from the disc images. Keep the round trip as a test or behind a switch.
 
 ### S2. The build holds more in memory and on one thread than it needs
+
+**Fixed** on main in `4caf286`: stored entries are written in 4 MB blocks with a slice-by-8 CRC, and members are read at write time. The Japanese banks use level 6 and at most 6 threads. Peak memory went from 5.7 GB to 3.5 GB; what is left is the bank build's per-thread copies. The banks still go through the temporary folder (about 750 MB), now streamed back. The archive's entries match the old build's, and the banks' sub-streams decode the same.
 
 Branch: main. Evidence: read; speeds are from memory, not measured.
 
