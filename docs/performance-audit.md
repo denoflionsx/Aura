@@ -59,6 +59,8 @@ In the steady state no new textures or meshes are uploaded.
 
 ### N1. Send rates follow the frame rate
 
+**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). Still open: newest-wins queueing and sending only to peers in the same place.
+
 Branch: online. Evidence: measured at low frame rates, extrapolated above them.
 
 - **Where:**
@@ -90,6 +92,8 @@ Branch: online. Evidence: measured at low frame rates, extrapolated above them.
 
 ### N2. A hub relaunches a failing instance forever
 
+**Fixed** on server in `8f3d7c2`: the hub waits 1, 2, 4 ... up to 60 s after each instance that fails at start, and the third failure points at its log.
+
 Branch: server. Evidence: measured.
 
 - **Where:** `port/net/online.cpp:1978-2112` (`hub_tick`), `:1926-1966` (`spawn_instance`).
@@ -107,6 +111,8 @@ Branch: server. Evidence: measured.
   log. Do the copy and the spawn outside the lock.
 
 ### N3. Idle dedicated processes cost 4-5% of a core each
+
+**Mostly fixed**: a server's loop runs at 30 Hz without the spin (server `34f98ce`), the network thread waits for its next tick (online `027f4c5`), and the audio feeder sleeps until a stream plays (main `623b142`). An idle server now takes about 2% of a core. Still open: the DMA thread's per-frame wake and a slower loop for unassigned instances.
 
 Branch: server (the loop and the audio feeder are main's). Evidence: measured.
 
@@ -474,6 +480,8 @@ Branch: online. Evidence: traced; the time is an estimate.
   hash when a session is hosted or joined.
 
 ### S4. Mod folders are walked two or three times with `fs::relative`
+
+**Fixed** in main `8a33e40` and online `f237ddd`: `lexically_relative`. The walks are not yet shared.
 
 Branch: main. Evidence: read; the Linux cost was measured in a micro-benchmark.
 
