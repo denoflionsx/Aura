@@ -286,6 +286,8 @@ std::vector<std::string> g_instance_args;          // set_instance_launch
 std::string g_instance_key;                        // ... and the key its instances join with (net::Config::instance_key)
 std::string g_instance_card;
 uint32_t g_hub_ms;                                 // the hub's last look at its places
+int g_spawn_failures = 0;                          // instances in a row that ended within 30 s of starting
+uint32_t g_spawn_after_ms = 0;                     // no instance is started before this (backing off)
 FieldPlace g_assigned;                             // an instance: what the hub assigned it
 struct Heading {
     FieldPlace place;
@@ -2159,6 +2161,15 @@ void hub_tick()
             if (late) {
                 spawn::stop(in.handle);
             }
+            if (late || t - in.started_ms < 30000) {
+                // One that fails at start would be started again every half second for ever
+                // (each a copied memory card and a new process): wait longer after each.
+                g_spawn_failures++;
+                uint32_t wait = std::min<uint32_t>(1000u << std::min(g_spawn_failures - 1, 6), 60000);
+                g_spawn_after_ms = t + wait;
+                ps2_log("[hub] instance %d didn't last (%d in a row): the next starts in %u s%s", in.n, g_spawn_failures, wait / 1000,
+                    g_spawn_failures == 3 ? " (its log says why: instances/<n>/imoq.log)" : "");
+            }
             g_instances.erase(g_instances.begin() + i);
             continue;
         }
@@ -2262,7 +2273,8 @@ void hub_tick()
         spare += !in.place.on ? 1 : 0;
     }
     int total = (int)g_instances.size();
-    if (!g_instance_args.empty() && total < g_config.instances && (total < g_config.instances_min || spare == 0)) {
+    if (!g_instance_args.empty() && total < g_config.instances && (total < g_config.instances_min || spare == 0)
+        && static_cast<int32_t>(t - g_spawn_after_ms) >= 0) {
         spawn_instance();
     }
     // A spare unused for two minutes stops, down to the least, keeping one ready.
@@ -2324,6 +2336,7 @@ void pump()
                         if (in.peer < 0 && e.text == instance_name(in.n)) {
                             in.peer = e.peer;
                             in.idle_ms = now_ms();
+                            g_spawn_failures = 0; // (instances start: no more backing off)
                             ps2_log("[hub] instance %d joined as player %d", in.n, e.peer);
                             send_assign(in);
                         }
