@@ -1445,7 +1445,11 @@ int main(int argc, char** argv)
         }
     }
 #endif
-    online::looks::set_mode(args.looks == "on" || args.looks == "send", args.looks == "on" || args.looks == "receive");
+    // (a dedicated host draws nobody: it passes players' looks on to each other without fetching and
+    //  building each one itself, which also filled its 256 MB of kept looks over a long run; it still
+    //  sends its scripts' NPC looks)
+    bool looks_receive = (args.looks == "on" || args.looks == "receive") && !args.online.dedicated;
+    online::looks::set_mode(args.looks == "on" || args.looks == "send", looks_receive);
     online::set_defaults(args.online); // the Online window hosts and joins with these
     if (args.online.dedicated && args.online.host && args.online.instances > 0) {
         // A hub's instances: this game on the same disc, joining it here.
