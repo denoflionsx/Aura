@@ -25,6 +25,8 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <list>
+#include <memory>
 #include <cctype>
 #include <ctime>
 #include <cfloat>
@@ -1475,6 +1477,40 @@ Image* image_of(lua_State* L, int i)
     return &img;
 }
 
+#ifdef IMOQ_HAVE_ASSETS
+// A CCS file's textures, decoded once for the pictures taken from it (the 19 menu portraits share
+// one file, read and decoded for each before): the last few files kept, for every mod. Null when
+// the file isn't there or doesn't decode.
+std::shared_ptr<const std::vector<assets::CcsTexture>> ccs_textures_of(const std::string& path)
+{
+    using Textures = std::shared_ptr<const std::vector<assets::CcsTexture>>;
+    static std::list<std::pair<std::string, Textures>> recent; // (most recent first; the render thread's)
+    for (auto it = recent.begin(); it != recent.end(); ++it) {
+        if (it->first == path) {
+            recent.splice(recent.begin(), recent, it);
+            return it->second;
+        }
+    }
+    Textures textures;
+    std::vector<uint8_t> bytes;
+    if (ps2::cdvd_read_file(path, &bytes)) {
+        if (bytes.size() > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+            bytes = assets::gunzip_bytes(bytes);
+        }
+        try {
+            textures = std::make_shared<const std::vector<assets::CcsTexture>>(assets::ccs_textures(bytes));
+        }
+        catch (...) {
+        }
+    }
+    recent.emplace_front(path, textures);
+    if (recent.size() > 4) {
+        recent.pop_back();
+    }
+    return textures;
+}
+#endif
+
 // One of the game's pictures: a texture in one of its CCS files ("menu/XWIN_F00.CCS",
 // "TEX_xwin_f00": a menu portrait), with its own palette, turned upright. Read once per mod and
 // kept; an outline when the file or texture isn't there.
@@ -1507,32 +1543,23 @@ Image* game_image_of(lua_State* L, int fi, int ti)
     if (squash(path.substr(0, 5).c_str()) != "data/") {
         path = "DATA/" + path;
     }
-    std::vector<uint8_t> bytes;
-    if (ps2::cdvd_read_file(path, &bytes)) {
-        if (bytes.size() > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
-            bytes = assets::gunzip_bytes(bytes);
-        }
-        try {
-            for (const assets::CcsTexture& t : assets::ccs_textures(bytes)) {
-                if (squash(t.name.c_str()) != squash(tex.c_str()) || t.w <= 0 || t.h <= 0) {
-                    continue;
-                }
-                img.w = t.w;
-                img.h = t.h;
-                img.rgba.resize(static_cast<size_t>(t.w) * static_cast<size_t>(t.h));
-                for (int y = 0; y < t.h; y++) {
-                    for (int x = 0; x < t.w; x++) {
-                        unsigned i = t.indices[static_cast<size_t>(t.h - 1 - y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)]; // (stored bottom row first)
-                        uint32_t c = t.palette[i & 0xFFu];
-                        uint32_t a = std::min<uint32_t>(255u, ((c >> 24) & 0xFFu) * 2u); // (the GS's alpha is 0-128)
-                        img.rgba[static_cast<size_t>(y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)] = (c & 0x00FFFFFFu) | a << 24;
-                    }
-                }
-                break;
+    if (auto textures = ccs_textures_of(path)) {
+        for (const assets::CcsTexture& t : *textures) {
+            if (squash(t.name.c_str()) != squash(tex.c_str()) || t.w <= 0 || t.h <= 0) {
+                continue;
             }
-        }
-        catch (...) {
-            img.w = img.h = 0;
+            img.w = t.w;
+            img.h = t.h;
+            img.rgba.resize(static_cast<size_t>(t.w) * static_cast<size_t>(t.h));
+            for (int y = 0; y < t.h; y++) {
+                for (int x = 0; x < t.w; x++) {
+                    unsigned i = t.indices[static_cast<size_t>(t.h - 1 - y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)]; // (stored bottom row first)
+                    uint32_t c = t.palette[i & 0xFFu];
+                    uint32_t a = std::min<uint32_t>(255u, ((c >> 24) & 0xFFu) * 2u); // (the GS's alpha is 0-128)
+                    img.rgba[static_cast<size_t>(y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)] = (c & 0x00FFFFFFu) | a << 24;
+                }
+            }
+            break;
         }
     }
 #endif
