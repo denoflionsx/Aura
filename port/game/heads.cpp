@@ -57,12 +57,40 @@ void init()
 }
 
 // The objects' fog and shadow switches (ccAnm::SetFogSw/SetShadowSw set them all): kept, off, put back.
+// Also the parts away from the head (their draw switch, dispSW): only the head is in the picture.
 struct Switches {
-    unsigned char fog[64], shadow[64];
+    unsigned char fog[64], shadow[64], disp[64];
     int n;
 };
 
-void switches_off(ccAnm* anm, Switches* sw)
+bool under(ccCoord* c, ccCoord* bone)
+{
+    for (; c; c = c->parent) {
+        if (c == bone) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether part o shows any of the head: it hangs under the head bone, or its mesh is skinned to a
+// bone there (a body's skin reaches the neck and face from the bones it bends with).
+bool shows_head(ccObj* o, ccCoord* head_bone)
+{
+    if (!head_bone || under(o, head_bone)) {
+        return true;
+    }
+    if (o->model && o->model->objTbl) {
+        for (unsigned int k = 0; k < o->model->objNum; k++) {
+            if (under(o->model->objTbl[k], head_bone)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void switches_off(ccAnm* anm, ccCoord* head_bone, Switches* sw)
 {
     sw->n = 0;
     if (!anm->anmChunk || !anm->anmIndex) {
@@ -73,8 +101,12 @@ void switches_off(ccAnm* anm, Switches* sw)
             ccObj* o = (ccObj*)anm->anmIndex[i].subst;
             sw->fog[sw->n] = o->fogSW;
             sw->shadow[sw->n] = o->shadowSW;
+            sw->disp[sw->n] = o->dispSW;
             o->fogSW = 0;
             o->shadowSW = 0;
+            if (!shows_head(o, head_bone)) {
+                o->dispSW = 0;
+            }
             sw->n++;
         }
     }
@@ -91,6 +123,7 @@ void switches_back(ccAnm* anm, const Switches* sw)
             ccObj* o = (ccObj*)anm->anmIndex[i].subst;
             o->fogSW = sw->fog[k];
             o->shadowSW = sw->shadow[k];
+            o->dispSW = sw->disp[k];
             k++;
         }
     }
@@ -210,7 +243,7 @@ bool draw_head(int i, ccChar* c, float x, float w)
     g_layer[i]->view->SetView(*g_cam[i], 0);
     ccDrawEnv::active = g_env;
     Switches sw;
-    switches_off(anm, &sw);
+    switches_off(anm, head_bone, &sw);
     anm->Draw();
     switches_back(anm, &sw);
     ccLayer::active = layer;
@@ -242,12 +275,30 @@ void PC_HeadsFrame()
     for (int i = 0; i < kSlots; i++) {
         PC_VkSetHeadView(i, g_layer[i]->view);
     }
-    for (int i = 0; i < kSlots; i++) {
+    // One slot a frame, in turn among those with a member (each refreshed 10 times a second or
+    // more; the renderer keeps the others' last picture); a member new to its slot goes first.
+    static int next;
+    int pick = -1;
+    for (int i = 0; i < kSlots && pick < 0; i++) {
         ccChar* c = ccPartyManager.memberChar[i];
-        if (c && draw_head(i, c, kFrameW * i, kFrameW)) {
-            g_drawn[i] = c;
-            g_drawn_at[i] = g_frame;
-        }
+        pick = c && c != g_drawn[i] ? i : -1;
+    }
+    for (int k = 0; k < kSlots && pick < 0; k++) {
+        int i = (next + k) % kSlots;
+        pick = ccPartyManager.memberChar[i] ? i : -1;
+    }
+    if (pick < 0) {
+        return;
+    }
+    next = pick + 1;
+    ccChar* c = ccPartyManager.memberChar[pick];
+    if (draw_head(pick, c, kFrameW * pick, kFrameW)) {
+        g_drawn[pick] = c;
+        g_drawn_at[pick] = g_frame;
+    }
+    else if (g_drawn[pick] != c) {
+        g_drawn[pick] = c; // (no model to draw: not first in line again)
+        g_drawn_at[pick] = -1000;
     }
 }
 

@@ -244,6 +244,7 @@ private:
     RenderTarget heads_color_1x_, heads_color_msaa_, heads_depth_, heads_depth_1x_; // (heads_color_1x_ kept across scene rebuilds)
     VkFramebuffer fb_heads_ = VK_NULL_HANDLE;
     unsigned long long heads_frame_ = 0, head_drawn_[kHeadSlots] = {};
+    bool heads_kept_ = false; // the heads picture's targets hold the last pass's slots (loaded, not cleared)
     VkFramebuffer fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
 
     static constexpr uint32_t kAmbW = 64, kAmbH = 36;

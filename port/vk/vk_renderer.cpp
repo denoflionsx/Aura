@@ -526,6 +526,7 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
             || !create_target(heads_depth_1x_, hw, hh, ds_fmt, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) return false;
         VkImageView head_views[4] = { msaa ? heads_color_msaa_.view : heads_color_1x_.view, heads_depth_.view, heads_color_1x_.view, heads_depth_1x_.view };
         if (!create_fb(rp_scene_clear_, head_views, msaa ? 4u : 2u, hw, hh, fb_heads_)) return false;
+        heads_kept_ = false; // (new targets: the next pass clears them all)
         if (first) {
             ctx_.submit_immediate([&](VkCommandBuffer c) {
                 VkClearColorValue none {{ 0, 0, 0, 0 }};
@@ -1651,11 +1652,39 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     if (curr.has_heads && fb_heads_) {
         heads_frame_++;
         end_scene_rp();
+        // The game redraws a slot at a time (heads.cpp): the others keep their last picture, so the
+        // pass loads the targets and clears only the slots drawn now (the first pass clears them all).
+        bool drawn_now[kHeadSlots] = {};
+        for (const auto& dc : curr.commands) {
+            int slot = dc.kind == render::CommandKind::StaticMesh ? curr.static_meshes[dc.index].head
+                : dc.kind == render::CommandKind::SkinnedMesh ? curr.skinned_meshes[dc.index].head : -1;
+            if (slot >= 0 && slot < static_cast<int>(kHeadSlots)) {
+                drawn_now[slot] = true;
+            }
+        }
+        bool keep = heads_kept_;
+        if (keep && scene_samples_ == VK_SAMPLE_COUNT_1_BIT) { // (the picture is the target itself: back from being read)
+            transition_color(cmd, heads_color_1x_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        }
         VkClearValue clears[2] {};
         clears[0].color = {{ 0, 0, 0, 0 }};
         clears[1].depthStencil = { 0.0f, 0 };
-        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp_scene_clear_, fb_heads_, { {}, { kHeadSize * kHeadSlots, kHeadSize } }, 2u, clears };
+        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? rp_scene_load_ : rp_scene_clear_, fb_heads_, { {}, { kHeadSize * kHeadSlots, kHeadSize } }, 2u, clears };
         vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+        if (keep) {
+            VkClearAttachment ca[2] = { { VK_IMAGE_ASPECT_COLOR_BIT, 0, clears[0] }, { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, clears[1] } };
+            VkClearRect rects[kHeadSlots];
+            uint32_t nr = 0;
+            for (uint32_t s = 0; s < kHeadSlots; s++) {
+                if (drawn_now[s]) {
+                    rects[nr++] = { { { static_cast<int32_t>(s * kHeadSize), 0 }, { kHeadSize, kHeadSize } }, 0, 1 };
+                }
+            }
+            if (nr) {
+                vkCmdClearAttachments(cmd, 2, ca, nr, rects);
+            }
+        }
+        heads_kept_ = true;
         bound = {};
         heads_pass = true;
         int vp_slot = -1;
