@@ -57,6 +57,7 @@ constexpr int kCardClusters = 8000; // free space is reported in 1 KB clusters
 constexpr int kRead = 1;
 constexpr int kWrite = 2;
 constexpr int kCreate = 0x200;
+constexpr int kTrunc = 0x400; // (SCE_TRUNC: the file cut to nothing first)
 
 // sceMcTblGetDir.AttrFile.
 constexpr unsigned short kAttrFile = 0x8497;
@@ -485,7 +486,7 @@ int sceMcOpen(int port, int slot, const char* name, int mode)
         finish(kFuncOpen, kResNoEntry);
         return 0;
     }
-    const char* fmode = (mode & kWrite) ? (exists ? "r+b" : "w+b") : "rb";
+    const char* fmode = (mode & kWrite) ? (exists && !(mode & kTrunc) ? "r+b" : "w+b") : "rb";
     (void)kRead;
     size_t fd = 0;
     while (fd < g_files.size() && g_files[fd].f) {

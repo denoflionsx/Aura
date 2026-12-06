@@ -1859,13 +1859,14 @@ end)
         check(logged("prefs: settings\t2\ttrue\tb\tKite\tnil"), "the settings a mod changed are there after a reload");
         {
             // savedata: kept with the loaded save (port/ps2/savedata.h), not beside the game.
-            Source keep { "keep", { { "ui/k.lua", "on('save_loaded', function() log('loaded', savedata.slots and savedata.slots[2]) savedata.slots[3] = 9 end)\n" } } };
+            Source keep { "keep", { { "ui/k.lua", "on('save_loaded', function() log('loaded', savedata.slots and savedata.slots[2]) savedata.slots[3] = 9\n"
+                                                     "  local s = savedata.sparse log('sparse', s[4], s[-2], s['04'], s[1], s['4']) end)\n" } } };
             std::vector<Source> before = sources;
             sources = { keep };
             log.clear();
             request_reload();
             run_frames(1);
-            const char* file = "{\"keep\":{\"slots\":[1,2]},\"gone\":{\"x\":1}}";
+            const char* file = "{\"keep\":{\"slots\":[1,2],\"sparse\":{\"4\":\"a\",\"-2\":\"b\",\"04\":\"c\"}},\"gone\":{\"x\":1}}";
             imoq_savedata_loaded(reinterpret_cast<const unsigned char*>(file), static_cast<int>(std::strlen(file)));
             for (int i = 0; i < 12; i++) { // (handed over six times a second, by the clock)
                 run_frames(1);
@@ -1875,7 +1876,8 @@ end)
             int n = imoq_savedata_file(out, sizeof out);
             std::string kept(reinterpret_cast<char*>(out), n > 0 ? n : 0);
             check(logged("keep: loaded\t2"), "savedata: a save's own comes with on(\"save_loaded\")");
-            check(kept.find("\"keep\":{\"slots\": [1, 2, 9]}") != std::string::npos && kept.find("\"gone\":{\"x\": 1}") != std::string::npos,
+            check(logged("keep: sparse\ta\tb\tc\tnil\tnil"), "savedata: a table's whole-number keys come back numbers (issue #18)");
+            check(kept.find("\"keep\":{") != std::string::npos && kept.find("\"slots\": [1, 2, 9]") != std::string::npos && kept.find("\"gone\":{\"x\": 1}") != std::string::npos,
                 "savedata: a mod's changes go into the save's file, beside a mod not loaded now");
             if (kept.find("[1, 2, 9]") == std::string::npos) {
                 ps2_log("[ui-selftest] savedata file: %s", kept.c_str());

@@ -763,6 +763,9 @@ what belongs to the character, such as a hotbar's slots; use `settings` for the 
 - The same plain values as `settings`: numbers, strings, booleans and tables of them. Changes are
   handed over a few times a second. At most 16 KB a mod (more isn't kept, and the log says so).
 - A mod that isn't loaded keeps what it had in a save: the file holds every mod's.
+- Tables are kept as JSON. A list (keys 1 to n, no gaps) stays a list. Any other table is kept by
+  key, and a key that was a whole number (`slots[4]`) comes back a number, so `slots[4]` still
+  finds it after a load. A string key made of digits (`slots["4"]`) comes back a number as well.
 
 ```lua
 -- A hotbar of five slots: what's on them is the character's, the keys are the player's

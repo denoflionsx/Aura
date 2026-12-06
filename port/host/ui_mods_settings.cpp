@@ -111,6 +111,24 @@ assets::Json to_json(lua_State* L, int i, int depth)
     }
 }
 
+// The key text a whole number gives (lua_tostring of an integer): its value.
+static bool integer_key(const std::string& k, lua_Integer& out)
+{
+    size_t i = k.size() > 1 && k[0] == '-' ? 1 : 0;
+    if (k.size() == i || k.size() - i > 18 || (k[i] == '0' && k.size() > i + 1) || (i == 1 && k == "-0")) {
+        return false;
+    }
+    lua_Integer n = 0;
+    for (size_t c = i; c < k.size(); c++) {
+        if (k[c] < '0' || k[c] > '9') {
+            return false;
+        }
+        n = n * 10 + (k[c] - '0');
+    }
+    out = i ? -n : n;
+    return true;
+}
+
 void push_json(lua_State* L, const assets::Json& j)
 {
     switch (j.kind()) {
@@ -128,8 +146,18 @@ void push_json(lua_State* L, const assets::Json& j)
     case assets::Json::OBJECT:
         lua_createtable(L, 0, static_cast<int>(j.size()));
         for (const auto& [k, v] : j.members()) {
-            push_json(L, v);
-            lua_setfield(L, -2, k.c_str());
+            // A key a whole number was written from (to_json: a table that isn't a list, such as
+            // slots 4 and 1 alone) comes back a number, as the mod had it: "4", "-2", "0", not
+            // "04", "+4" or "4.0".
+            lua_Integer n = 0;
+            if (integer_key(k, n)) {
+                push_json(L, v);
+                lua_rawseti(L, -2, n);
+            }
+            else {
+                push_json(L, v);
+                lua_setfield(L, -2, k.c_str());
+            }
         }
         break;
     default: lua_pushnil(L); break;
