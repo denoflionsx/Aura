@@ -2,6 +2,7 @@
 // always reports idle and streaming reads come straight from the image.
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "assets/json.h"
 #endif
 #include "ps2/clock.h"
 #include "ps2/memory.h"
@@ -17,6 +18,7 @@
 #include "ps2/ps2.h"
 
 #include "ps2/ps2_log.h"
+#include "ps2/tex_replace.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
 #include "libcdvd.h"
@@ -150,6 +152,47 @@ struct Member {
     uint64_t size = 0;
 };
 
+// A packed folder's imported textures that keep a larger image ("hd" in ccs.json, gltf.cpp): each
+// given to the texture packs as the replacement of the texture the game uploads.
+void add_hd_textures(const std::filesystem::path& src)
+{
+    namespace fs = std::filesystem;
+    try {
+        std::ifstream f(src / "ccs.json", std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (text.find("\"hd\"") == std::string::npos) {
+            return; // (none: the common case, without parsing)
+        }
+        assets::Json manifest = assets::parse(text);
+        size_t n = 0;
+        for (const assets::Json& e : manifest.at("chunks").items()) {
+            const assets::Json* t = e.find("type");
+            const assets::Json* hd = e.find("hd");
+            if (!t || t->str() != "Texture" || !hd || !e.has("images") || e.at("images").items().empty()) {
+                continue;
+            }
+            int psm = e.has("psm") ? static_cast<int>(e.at("psm").as_int()) : 0x13;
+            if (psm != 0x13 && psm != 0x14) {
+                continue;
+            }
+            std::string why;
+            fs::path base = src / fs::u8path(e.at("images")[0].at("image").str());
+            if (gs::texrep::add_hd(base.u8string(), (src / fs::u8path(hd->str())).u8string(), psm == 0x13 ? 8 : 4, &why)) {
+                n++;
+            }
+            else {
+                ps2_log("[texpack] %s: its large image is left out: %s", src.string().c_str(), why.c_str());
+            }
+        }
+        if (n) {
+            ps2_log("[texpack] %s: %zu imported texture(s) drawn from their large image", src.string().c_str(), n);
+        }
+    }
+    catch (const std::exception& e) {
+        ps2_log("[texpack] %s: its large images are left out (%s)", src.string().c_str(), e.what());
+    }
+}
+
 // An edited member (a folder packed, Blender's edits imported first; or its .bin); nullopt when it
 // doesn't pack. Takes a while: cdvd_overlay_prepare calls it without the lock, the lazy path (a
 // member an upper layer couldn't pack, found as the game reads) with it.
@@ -175,6 +218,7 @@ std::optional<Member> member_bytes(const std::string& key, const std::filesystem
             }
             ps2_log("[cdvd] overlay: %s packed (%llu bytes, %.0f ms) for %s", src.string().c_str(), static_cast<unsigned long long>(m.size),
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), key.c_str());
+            add_hd_textures(src);
         }
         else {
             m.file = src;

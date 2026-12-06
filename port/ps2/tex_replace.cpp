@@ -14,6 +14,11 @@
 // and the colours a palette makes are kept for reuse, within a memory budget. A PNG that doesn't
 // read, or whose size isn't a whole multiple, is logged and left out. IMOQ_TEX_REPLACE=0 turns
 // packs off.
+//
+// A mod's imported textures bring their own (add_hd): a texture made from a larger image than GS
+// memory holds keeps that image beside it, a colour replacement of the texture the game uploads.
+// Where the game recolours its palette (looks, recolours), each pixel moves by what its texel's
+// palette entry moved by, so the large image keeps the recolour.
 #include "ps2/tex_replace.h"
 
 #include "ps2/cdvd.h"
@@ -28,8 +33,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <list>
 #include <map>
+#include <set>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -47,6 +55,7 @@ struct Image {
     bool indexed = false;
     std::vector<uint8_t> idx;    // indexed: one per pixel
     std::vector<uint32_t> rgba;  // colour: A8B8G8R8, alpha in the GS's 0-128
+    std::vector<uint32_t> palette; // indexed: its PLTE's colours (A8B8G8R8, alpha 0)
 };
 
 enum class St { Unloaded, Loading, Ready, Failed };
@@ -56,6 +65,11 @@ struct Entry {
     std::shared_ptr<const Image> img;
     size_t bytes = 0; // what img holds (the image budget)
     std::list<uint64_t>::iterator lru_it; // in g_img_lru, while Ready
+    // add_hd's: path is a file on disk, and the texture it replaces as the game's file holds it
+    // (indices and palette colours), for the recolours.
+    bool host = false;
+    std::vector<uint8_t> base_idx;
+    std::vector<uint32_t> base_rgb;
 };
 
 std::mutex g_m;
@@ -123,6 +137,11 @@ bool decode_png(const std::vector<uint8_t>& d, Image* out, std::string* why)
             depth = c[8];
             type = c[9];
             interlace = c[12];
+        }
+        else if (!std::memcmp(tag, "PLTE", 4)) {
+            for (uint32_t i = 0; i + 3 <= n && out->palette.size() < 256; i += 3) {
+                out->palette.push_back(static_cast<uint32_t>(c[i]) | static_cast<uint32_t>(c[i + 1]) << 8 | static_cast<uint32_t>(c[i + 2]) << 16);
+            }
         }
         else if (!std::memcmp(tag, "IDAT", 4)) {
             idat.insert(idat.end(), c, c + n);
@@ -280,23 +299,51 @@ bool decode_png(const std::vector<uint8_t>& d, Image* out, std::string* why)
 extern size_t g_img_bytes;
 void trim_images_locked();
 
+bool read_host_file(const std::string& path, std::vector<uint8_t>* out)
+{
+    std::ifstream f(std::filesystem::u8path(path), std::ios::binary);
+    if (!f) {
+        return false;
+    }
+    out->assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    return true;
+}
+
+// An image's rows bottom first (add_hd's PNGs are upright; textures are uploaded as a CCS file
+// holds them, bottom row first).
+template <typename T>
+void flip_rows(T* px, uint32_t w, uint32_t h)
+{
+    for (uint32_t y = 0; y < h / 2; y++) {
+        std::swap_ranges(px + static_cast<size_t>(y) * w, px + static_cast<size_t>(y + 1) * w, px + static_cast<size_t>(h - 1 - y) * w);
+    }
+}
+
+std::atomic<bool> g_late_hd { false }; // add_hd after the index was made: not in g_whole_keys
+std::atomic<int> g_active { -1 };
+
 void worker()
 {
     ps2::HostAllocScope host;
     for (;;) {
         uint64_t key;
         std::string path;
+        bool host = false;
         {
             std::unique_lock<std::mutex> lock(g_m);
             g_cv.wait(lock, [] { return !g_queue.empty(); });
             key = g_queue.front();
             g_queue.pop_front();
             path = g_index[key].path;
+            host = g_index[key].host;
         }
         auto img = std::make_shared<Image>();
         std::vector<uint8_t> bytes;
         std::string why;
-        bool ok = ps2::cdvd_read_file(path, &bytes) && decode_png(bytes, img.get(), &why);
+        bool ok = (host ? read_host_file(path, &bytes) : ps2::cdvd_read_file(path, &bytes)) && decode_png(bytes, img.get(), &why);
+        if (ok && host) {
+            flip_rows(img->rgba.data(), img->w, img->h); // (upright, as the texture it replaces is uploaded)
+        }
         if (!ok && why.empty()) {
             why = "doesn't read";
         }
@@ -471,15 +518,117 @@ std::shared_ptr<const std::vector<uint32_t>> remember_locked(uint64_t made_id, s
     return px;
 }
 
+// An imported texture's large image (add_hd), drawn with the palette the game draws the texture
+// with: the image itself while that palette is the file's own, else each pixel moved by what its
+// texel's entry moved by (a recolour keeps the image's detail). Never palette-free for the caller
+// (*ignores_palette stays false), so a later recolour is drawn too.
+std::shared_ptr<const std::vector<uint32_t>> hd_locked(uint64_t key, Entry& e, uint32_t w, uint32_t h, uint32_t s, const uint32_t* palette, int ncol, uint8_t mask,
+    int* scale, uint64_t* id)
+{
+    const Image& img = *e.img;
+    int delta[256][3] = {};
+    bool moved = false;
+    for (int i = 0; i < ncol && i < static_cast<int>(e.base_rgb.size()); i++) {
+        for (int k = 0; k < 3; k++) {
+            delta[i][k] = static_cast<int>((palette[i] >> (8 * k)) & 0xFFu) - static_cast<int>((e.base_rgb[i] >> (8 * k)) & 0xFFu);
+            moved |= delta[i][k] != 0;
+        }
+    }
+    *scale = static_cast<int>(s);
+    if (!moved) {
+        *id = colour_made_id(key);
+        if (auto m = g_made.find(*id); m != g_made.end()) {
+            g_lru.splice(g_lru.begin(), g_lru, m->second);
+            return m->second->px;
+        }
+        if (++g_used == 1) {
+            ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux)", w, h, s);
+        }
+        return remember_locked(*id, std::shared_ptr<const std::vector<uint32_t>>(e.img, &e.img->rgba), 0);
+    }
+    *id = (key * 0x9e3779b97f4a7c15ull ^ hash_palette(palette, ncol)) ^ 0x4844ull;
+    if (auto m = g_made.find(*id); m != g_made.end()) {
+        g_lru.splice(g_lru.begin(), g_lru, m->second);
+        return m->second->px;
+    }
+    auto v = std::make_shared<std::vector<uint32_t>>(img.rgba.size());
+    for (uint32_t y = 0; y < img.h; y++) {
+        const uint8_t* texel = &e.base_idx[static_cast<size_t>(y / s) * w];
+        const uint32_t* in = &img.rgba[static_cast<size_t>(y) * img.w];
+        uint32_t* out = &(*v)[static_cast<size_t>(y) * img.w];
+        for (uint32_t x = 0; x < img.w; x++) {
+            const int* d = delta[texel[x / s] & mask];
+            uint32_t c = in[x], r = c & 0xFF000000u;
+            for (int k = 0; k < 3; k++) {
+                r |= static_cast<uint32_t>(std::clamp(static_cast<int>((c >> (8 * k)) & 0xFFu) + d[k], 0, 255)) << (8 * k);
+            }
+            out[x] = r;
+        }
+    }
+    return remember_locked(*id, v, v->size() * 4);
+}
+
 } // namespace
+
+bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t bits, std::string* why)
+{
+    if (turned_off()) {
+        return false;
+    }
+    ps2::HostAllocScope host;
+    std::vector<uint8_t> bytes;
+    Image base;
+    std::string err;
+    if (!read_host_file(texture_png, &bytes) || !decode_png(bytes, &base, &err) || !base.indexed) {
+        *why = texture_png + ": " + (err.empty() ? std::string("not an indexed PNG that reads") : err);
+        return false;
+    }
+    if (bits == 4) {
+        for (uint8_t& i : base.idx) i &= 0x0F;
+    }
+    flip_rows(base.idx.data(), base.w, base.h); // (a CCS file holds its textures bottom row first)
+    uint64_t key = texdump::key(bits, base.w, base.h, base.idx.data());
+    if (std::getenv("IMOQ_TEXREP_TRACE")) {
+        ps2_log("[texpack] trace: %s replaces %016llx %ux%u %u-bit", hd_png.c_str(), static_cast<unsigned long long>(key), base.w, base.h, bits);
+    }
+    std::lock_guard<std::mutex> lock(g_m);
+    Entry& e = g_index[key];
+    if (e.host && e.path == hd_png) {
+        return true; // (registered by an earlier pack of the same folder)
+    }
+    if (e.st == St::Ready) { // (another image registered for it before: dropped)
+        g_img_bytes -= e.bytes;
+        g_img_lru.erase(e.lru_it);
+    }
+    if (e.st == St::Loading) {
+        return true; // (being decoded for what was registered first; that stays)
+    }
+    if (auto m = g_made.find(colour_made_id(key)); m != g_made.end()) {
+        g_made_bytes -= m->second->bytes;
+        g_lru.erase(m->second);
+        g_made.erase(m);
+    }
+    e = Entry {};
+    e.path = hd_png;
+    e.host = true;
+    e.base_idx = std::move(base.idx);
+    e.base_rgb = std::move(base.palette);
+    if (g_indexed) {
+        g_late_hd.store(true, std::memory_order_release); // (not in the index's sorted keys)
+        g_active.store(1, std::memory_order_release);
+    }
+    else {
+        g_active.store(-1, std::memory_order_release); // (active() makes the index, with this in it)
+    }
+    return true;
+}
 
 bool active()
 {
     if (turned_off()) {
         return false;
     }
-    static std::atomic<int> cached { -1 };
-    int v = cached.load(std::memory_order_acquire);
+    int v = g_active.load(std::memory_order_acquire);
     if (v >= 0) {
         return v != 0;
     }
@@ -487,14 +636,30 @@ bool active()
     std::lock_guard<std::mutex> lock(g_m);
     index_locked();
     v = g_index.empty() ? 0 : 1;
-    cached.store(v, std::memory_order_release);
+    g_active.store(v, std::memory_order_release);
     return v != 0;
 }
 
 bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 {
     if (!g_index_ready.load(std::memory_order_acquire) && !active()) return false;
-    return std::binary_search(g_whole_keys.begin(), g_whole_keys.end(), key) || has_regions_for(w, h, bits);
+    static const bool trace = std::getenv("IMOQ_TEXREP_TRACE") != nullptr;
+    if (trace && w >= 256 && h >= 256) {
+        static std::mutex m;
+        static std::set<uint64_t> seen;
+        std::lock_guard<std::mutex> lock(m);
+        if (seen.insert(key).second) {
+            ps2_log("[texpack] trace: %016llx %ux%u %u-bit", static_cast<unsigned long long>(key), w, h, bits);
+        }
+    }
+    if (std::binary_search(g_whole_keys.begin(), g_whole_keys.end(), key) || has_regions_for(w, h, bits)) {
+        return true;
+    }
+    if (g_late_hd.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> lock(g_m);
+        return g_index.count(key) != 0;
+    }
+    return false;
 }
 
 bool has_regions_for(uint32_t w, uint32_t h, uint32_t bits)
@@ -553,6 +718,9 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
             uint32_t s = scale_of(e, w, h);
             if (s) {
                 const Image& img = *e.img;
+                if (!e.base_idx.empty() && !img.indexed) {
+                    return hd_locked(key, e, w, h, s, palette, ncol, mask, scale, id);
+                }
                 if (ignores_palette) *ignores_palette = !img.indexed;
                 uint64_t made_id = img.indexed ? (key * 0x9e3779b97f4a7c15ull ^ hash_palette(palette, ncol)) ^ 0x7e7ull : colour_made_id(key);
                 *scale = static_cast<int>(s);

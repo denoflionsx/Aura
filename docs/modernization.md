@@ -1074,6 +1074,16 @@ before going on with the whole conversion.
    every dumped texture at 4x with lines a quarter of a texel wide, the lines drawn on the gate,
    floor, map and HUD; at 4x as plain enlargements, a deterministic frame matching the plain run
    but for the bilinear filter's edges.
+   *Imported textures at full size.* A texture the Blender import makes from a larger image than
+   GS memory holds (a body's 512 KB, so 512x512 at 256 colours at most) keeps the image beside it
+   (`TEX_<name>.hd.png`, the game's size times a whole factor up to 8; `"hd"` in `ccs.json`). When
+   the folder is packed at launch, `cdvd.cpp` gives each to the packs (`texrep::add_hd`) as a
+   colour replacement of the texture the game uploads (its key from the game's indexed PNG, rows
+   bottom first as the CCS holds them). Where the game draws that texture with another palette
+   (looks, recolours), each pixel moves by what its texel's palette entry moved by, so recolours
+   keep the image's detail. Only the Vulkan renderer draws them; others, and other players (looks
+   carry the CCS, not the image), see the game's copy. `IMOQ_TEXREP_TRACE=1` logs each registered
+   image's key and each key of 256x256 or larger the renderer asks for.
    *Mipmaps:* the GS's aren't modelled (every texture is drawn from its first level, the game's
    own included), but a replacement shrunk on screen would shimmer, so each gets levels halved
    while its scale halves evenly, down to the game's own size (a 2x2 box, the GS's alpha

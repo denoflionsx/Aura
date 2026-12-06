@@ -4311,6 +4311,28 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 }
                 fs::remove(tmp, ec);
             }
+            // The image at full size beside it, when the game's copy had to be smaller (GS memory):
+            // the texture's replacement (ps2/tex_replace.cpp), drawn by the Vulkan renderer in its
+            // place. Its side is the game's times a whole factor (2 to 8), as a pack's.
+            std::string hd_rel;
+            if (!direct) {
+                int factor = std::min({ 8, w / tw, h / th });
+                fs::path hd_path = directory / "textures" / ("TEX_" + label + ".hd.png");
+                std::error_code ec;
+                if (factor >= 2) {
+                    int hw = tw * factor, hh = th * factor;
+                    hd_rel = "textures/TEX_" + label + ".hd.png";
+                    fs::path hd_tmp = directory / "textures" / ("TEX_" + label + ".hd.png.new");
+                    write_png_rgba(hd_tmp, hw, hh, hw == w && hh == h ? rgba : resample(rgba, w, h, hw, hh));
+                    if (!fs::exists(hd_path, ec) || read_text(hd_path) != read_text(hd_tmp)) {
+                        fs::rename(hd_tmp, hd_path, ec);
+                    }
+                    fs::remove(hd_tmp, ec);
+                }
+                else {
+                    fs::remove(hd_path, ec);
+                }
+            }
             // Its three chunks, after the file's other textures, palettes and materials.
             for (size_t i = chunks.size(); i-- > 0;) {
                 const Json& c = chunks[i];
@@ -4346,6 +4368,9 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             level.set("image", image_rel);
             images.push(level);
             tex.set("images", images);
+            if (!hd_rel.empty()) {
+                tex.set("hd", hd_rel);
+            }
             Json mat = Json::object();
             mat.set("type", std::string("Material"));
             mat.set("material", mat_id);
@@ -4364,6 +4389,9 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             }
             made[name] = mat_id;
             std::string format = direct ? std::string("32-bit colour") : std::to_string(colours) + " colours";
+            if (!hd_rel.empty()) {
+                format += ", drawn at " + std::to_string(std::min({ 8, w / tw, h / th }) * tw) + "x" + std::to_string(std::min({ 8, w / tw, h / th }) * th) + " by the Vulkan renderer";
+            }
             ps2_log("[blender] %s: material '%s' made from its image (%dx%d of %dx%d, %s): MAT_%s %lld, texture at %lld,%lld",
                 directory.filename().u8string().c_str(), name.c_str(), tw, th, w, h, format.c_str(), label.c_str(), mat_id, tx, ty);
         }

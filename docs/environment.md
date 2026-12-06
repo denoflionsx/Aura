@@ -12,8 +12,10 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_ASSETS` | `port/main.cpp` | `--assets` (see modernization.md) |
 | `IMOQ_AUTO_TEXT` | `port/game/debug_tools.cpp` | `--debug-auto-text` |
 | `IMOQ_COOP` | `port/game/coop.cpp`, `port/ps2/display_opts.cpp` | `--coop` (see building.md) |
+| `IMOQ_DEBUG_MODE` | `port/game/test_hook.cpp` | `--debug-mode` |
 | `IMOQ_DEBUG_STRONG` | `port/game/debug_tools.cpp` | `--debug-strong` |
 | `IMOQ_DETERMINISTIC` | `port/ps2/clock.cpp` | `--deterministic` (see building.md, modernization.md) |
+| `IMOQ_DYNAMIC_TIMESTEP` | `port/host/settings.cpp` | `--no-dynamic-timestep` |
 | `IMOQ_FALLBACK_LOG` | `port/ps2/gs.cpp` | `--gpu-report` (see modernization.md) |
 | `IMOQ_GPU_SCALE` | `port/host/host_sdl.cpp`, `port/host/settings.cpp`, `port/ps2/gs_gpu.cpp` | `--gpu-scale` (see modernization.md) |
 | `IMOQ_GS_BACKEND` | `port/host/host_headless.cpp`, `port/host/host_sdl.cpp`, `port/ps2/gs_gpu.cpp`, `port/ps2/gs_parallel.cpp` | `--gs-backend` (see building.md, modernization.md) |
@@ -24,7 +26,9 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_ISO` | `port/main.cpp` | `--iso` (see building.md) |
 | `IMOQ_PGS_SS` | `port/ps2/gs_parallel.cpp` | `--ss` (see building.md) |
 | `IMOQ_QUICK_START` | `port/game/quickstart.cpp` | `--quick-start` |
+| `IMOQ_SIM_FPS` | `port/ps2/timestep.cpp` | `--sim-fps` |
 | `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` |
+| `IMOQ_TEST_HOOK` | `port/main.cpp` | `--test-hook` |
 | `IMOQ_TEX_DUMP` | `port/ps2/tex_dump.cpp` | `--dump-textures` (see modernization.md) |
 | `IMOQ_TRACE` | `port/game/verify.cpp` | `--trace` |
 | `IMOQ_UI_SCALE` | `port/host/settings.cpp` | `--ui-scale` |
@@ -64,7 +68,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_HEAP_CHECK` | `port/game/heap_debug.cpp` | (see building.md) |
 | `IMOQ_HEAP_FILL` | `port/game/heap_debug.cpp` | (see building.md, modernization.md) |
 | `IMOQ_HEAP_TRACK` | `port/ps2/heap_track.cpp` | (see building.md) |
-| `IMOQ_INPUT` | `port/main.cpp` | (see building.md, testing.md, ui-mods-api.md, ui-mods.md) |
+| `IMOQ_INPUT` | `port/main.cpp` | (see building.md, performance-audit.md, testing.md, ui-mods-api.md, ui-mods.md) |
 | `IMOQ_INPUT_LOG` | `port/main.cpp` | (see building.md, testing.md) |
 | `IMOQ_INPUT_SWAPS` | `port/host/host_sdl.cpp`, `port/main.cpp` | step however fast the port runs. IMOQ_INPUT_LOG=1 prints each press's swap. (see building.md, testing.md) |
 | `IMOQ_MEM_LOG` | `port/main.cpp` | (see building.md) |
@@ -72,10 +76,13 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_PERF_LOG` | `port/main.cpp` | IMOQ_PERF_LOG=1: the overlay's counters once a second (ms per second of wall time). (see building.md) |
 | `IMOQ_SCREENSHOT` | `port/host/host_sdl.cpp` | (see testing.md) |
 | `IMOQ_SCREENSHOT_EVERY` | `port/host/host_sdl.cpp` | (see testing.md) |
-| `IMOQ_SCREENSHOT_SWAPS` | `port/host/host_sdl.cpp` |  |
+| `IMOQ_SCREENSHOT_SWAPS` | `port/host/host_sdl.cpp` | (see testing.md) |
 | `IMOQ_SELFTEST_EXIT` | `port/selftest.cpp` | (see building.md) |
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | (a deterministic run: no host thread in the game's timing) (see building.md) |
-| `IMOQ_TEST_GAMEOVER` | `port/game/debug_tools.cpp` | (see building.md) |
+| `IMOQ_TEST_AUTOSAVE` | `port/game/autosave.cpp` | into the first town or field, with the setting as it is (or both ways when it's off) (see testing.md) |
+| `IMOQ_TEST_FACE_TALK` | `port/game/face.cpp` | (see modernization.md) |
+| `IMOQ_TEST_GAMEOVER` | `port/game/debug_tools.cpp` | (see building.md, testing.md) |
+| `IMOQ_TEST_MENU` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_TYPE` | `port/ps2/text_input.cpp` | IMOQ_TEST_TYPE=text: typed into the first name entry ('<': Backspace), testing (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` | (see building.md) |
 | `IMOQ_WATCHDOG` | `port/main.cpp` | (see building.md) |
@@ -86,12 +93,12 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | Variable | Read in | Notes |
 | --- | --- | --- |
 | `IMOQ_INTERP_PROFILE` | `port/ps2/gs.cpp` |  |
-| `IMOQ_PROFILE` | `port/main.cpp` | (see building.md) |
+| `IMOQ_PROFILE` | `port/main.cpp` | (see building.md, performance-audit.md) |
 | `IMOQ_PROFILE_FRAMES` | `port/main.cpp` | (see building.md) |
 | `IMOQ_PROFILE_FROM` | `port/main.cpp` | (see building.md) |
 | `IMOQ_PROFILE_SCHED` | `port/main.cpp` |  |
 | `IMOQ_PROFILE_SWAPS` | `port/main.cpp` | (see building.md) |
-| `IMOQ_PROFILE_WALL` | `port/main.cpp` | IMOQ_PROFILE_WALL=path: wall-clock stacks of the EE main thread over the window. (see building.md) |
+| `IMOQ_PROFILE_WALL` | `port/main.cpp` | IMOQ_PROFILE_WALL=path: wall-clock stacks of the EE main thread over the window. (see building.md, performance-audit.md) |
 | `IMOQ_PROFILE_WALL_DMA` | `port/main.cpp` | IMOQ_PROFILE_WALL_DMA=1 samples the DMA thread instead of the EE main thread. (see building.md) |
 
 ## The GPU renderer
@@ -164,6 +171,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_REPLAY_STOP_REC` | `port/ps2/gs.cpp` | (see building.md) |
 | `IMOQ_REPLAY_VRAM_AT` | `port/ps2/gs.cpp` | (see building.md) |
 | `IMOQ_SYNC_WHY` | `port/ps2/gs.cpp` | (see modernization.md) |
+| `IMOQ_TEXREP_TRACE` | `port/ps2/tex_replace.cpp` | (see modernization.md) |
 | `IMOQ_TEX_IDENTITY` | `port/ps2/gs.cpp` | (see modernization.md) |
 | `IMOQ_TEX_NO_RECHECK` | `port/ps2/gs.cpp` |  |
 | `IMOQ_TEX_REPLACE` | `port/ps2/tex_replace.cpp` | (see modernization.md) |
@@ -185,6 +193,7 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 
 | Variable | Read in | Notes |
 | --- | --- | --- |
+| `IMOQ_LOOT_NATIVE` | `port/host/ui_mods_game.cpp` |  |
 | `IMOQ_NATIVE_CHECK` | `port/ps2/render_native.cpp` | (see modernization.md) |
 | `IMOQ_NATIVE_NO_CLIP` | `port/ps2/render_native.cpp` | (the clipped path by the microcode) |
 | `IMOQ_NATIVE_RENDER` | `port/ps2/render_native.cpp` | (see modernization.md) |
@@ -209,6 +218,8 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | Variable | Read in | Notes |
 | --- | --- | --- |
 | `IMOQ_AMBIENT` | `port/host/settings.cpp` |  |
+| `IMOQ_AUTOSAVE_TRACE` | `port/game/autosave.cpp` | (see testing.md) |
+| `IMOQ_BASE_ROUNDTRIP` | `port/assets/archive.cpp` | (see performance-audit.md) |
 | `IMOQ_CAMERA_CHECK` | `port/ps2/gs.cpp` | IMOQ_CAMERA_CHECK=1: the camera's matrices rebuilt at both ends against the frames' own, logged |
 | `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's (see modernization.md) |
 | `IMOQ_CONFIG_PATH` | `port/host/config_file.cpp` |  |
@@ -217,7 +228,8 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |
-| `IMOQ_SETUP_TEST` | `port/host/host_sdl.cpp` | screen (setup-screen.bmp) before it. (see desktop.md, testing.md) |
+| `IMOQ_SERVER` | `port/game/quickstart.cpp` |  |
+| `IMOQ_SETUP_TEST` | `port/host/host_sdl.cpp` | its volume's row), with a screenshot of the screen (setup-screen.bmp) before it. (see desktop.md, testing.md) |
 | `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | in a frame between, logged with what's in it, the first time each tag is seen there. |
 | `IMOQ_SMESH_STILL` | `port/ps2/gs.cpp` | (experiment: the frame's own pose, no motion) |
 | `IMOQ_SMESH_TINT` | `port/ps2/gs.cpp` | (plain strips: paired yellow, unpaired blue) |
@@ -225,5 +237,5 @@ A switch is on at `1`. "Read in" is the file whose code (and its comments) says 
 | `IMOQ_TRACE_KERNEL` | `port/ps2/kernel.cpp` | (see building.md) |
 | `IMOQ_TRACE_MPEG` | `port/ps2/libmpeg.cpp` | (see building.md) |
 | `IMOQ_TRACE_SND` | `port/ps2/sound_rpc.cpp` | (see building.md) |
-| `IMOQ_UI_MOD` | `port/host/ui_mods.cpp` | IMOQ_UI_MOD=dir[;dir...]: mod folders of UI scripts loaded besides the mods folder's (testing a mod) (see testing.md, ui-mods-api.md, ui-mods.md) |
+| `IMOQ_UI_MOD` | `port/host/ui_mods.cpp` | IMOQ_UI_MOD=dir[;dir...]: mod folders of UI scripts loaded besides the mods folder's (testing a mod) (see performance-audit.md, testing.md, ui-mods-api.md, ui-mods.md) |
 | `IMOQ_VK_DEBUG` | `port/vk/vk_context.cpp` |  |

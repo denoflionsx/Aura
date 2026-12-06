@@ -3,9 +3,15 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace gs::texrep {
+
+// An imported texture's large image (gltf.cpp writes it beside the texture, "hd" in ccs.json): the
+// replacement of the texture whose game image (an indexed PNG on disk, `bits` 4 or 8) is
+// texture_png, read from hd_png (on disk) when first drawn. False (why) when texture_png doesn't read.
+bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t bits, std::string* why);
 
 // Whether any mod has a texture pack (textures/<key>.png) and packs aren't off.
 bool active();
