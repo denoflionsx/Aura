@@ -60,8 +60,8 @@ ccChar* PC_NetMemberChar(int k, int* body, const char** name, int* peer);
 
 namespace {
 
-const int kSlots = 16;       // other players' avatars (8 at most) and a server's script NPCs (docs/server-scripting.md)
-const int kPlayerSlots = 8;
+const int kSlots = IMOQ_AVATAR_SLOTS;    // other players' avatars and a server's script NPCs (docs/server-scripting.md)
+const int kPlayerSlots = IMOQ_MAX_REMOTES; // (the rest: script NPCs)
 
 // The event NPC whose entry builds each body's avatar (npcTbl: EVSPC..); Kite, Mia and Orca have
 // none and borrow Aura's (136): the avatar is given the body file either way.

@@ -21,6 +21,7 @@
 #include "string.h"
 #include "stdio.h"
 #include "stdlib.h"
+#include "../net/presence.h"
 
 int PC_BodyActive(); // port/game/body.cpp
 int PC_BodyId();
@@ -929,7 +930,7 @@ struct AvatarPal {
     const unsigned char* skin;  // 0 for all clothes
     const unsigned char* hair;
 };
-const int kAvatars = 19; // net_presence.cpp's 16 avatars (players' and script NPCs'), net_members.cpp's 2 party members, then charcreate.cpp's preview
+const int kAvatars = IMOQ_AVATAR_SLOTS + 3; // net_presence.cpp's avatars (players' and script NPCs'), net_members.cpp's 2 party members, then charcreate.cpp's preview
 const int kAvatarPals = 4;
 struct AvatarLook {
     AvatarPal pal[kAvatarPals];

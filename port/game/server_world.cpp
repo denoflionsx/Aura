@@ -72,7 +72,7 @@ int PC_StoryPlayersTargetable(); // net_story.cpp: the story would have Kite on 
 
 namespace {
 
-const int kProxies = 8;
+const int kProxies = IMOQ_MAX_REMOTES;
 
 // A condition note (net_actions.cpp: ConditionNote, the same layout): ccCondition dead to speed, the
 // speed's value, then ccSpcParam::temp and ::time (raised or lowered stats and their timers).
@@ -164,8 +164,8 @@ Place wanted()
         Place none = { 0, 0, -1, -1, 0, -1 };
         return none;
     }
-    imoq_remote r[8];
-    int n = imoq_presence_remotes(r, 8);
+    imoq_remote r[IMOQ_MAX_REMOTES];
+    int n = imoq_presence_remotes(r, IMOQ_MAX_REMOTES);
     Place best = { 0, 0, -1, -1, 0, -1 };
     int best_n = 0;
     for (int i = 0; i < n; i++) {
@@ -596,8 +596,8 @@ void make(int i, const imoq_remote& r)
 
 void proxies()
 {
-    imoq_remote r[8];
-    int n = imoq_presence_remotes(r, 8);
+    imoq_remote r[IMOQ_MAX_REMOTES];
+    int n = imoq_presence_remotes(r, IMOQ_MAX_REMOTES);
     Place h = here();
     bool there[kProxies] = {};
     for (int j = 0; j < n; j++) {

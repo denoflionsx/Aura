@@ -55,6 +55,10 @@ int imoq_presence_remotes(imoq_remote* out, int max); /* how many were written *
    avatars: peer IMOQ_NPC_PEER_BASE and on (never a player's), has_info and has_state set, their
    position along their motion now. How many were written. */
 #define IMOQ_NPC_PEER_BASE (1 << 24)
+/* The town avatars a game draws: other players (IMOQ_MAX_REMOTES), then script NPCs, at least this
+   many (net_presence.cpp's slots; appearance.cpp's looks for them come first, net_members.cpp's after). */
+#define IMOQ_NPC_AVATARS 8
+#define IMOQ_AVATAR_SLOTS (IMOQ_MAX_REMOTES + IMOQ_NPC_AVATARS)
 int imoq_script_npcs(imoq_remote* out, int max);
 /* Their dialogue (milestone 3): Kite talked to one (its avatar's peer number); the first line or
    question waiting from a server (the NPC's name, the text, up to 3 choices of 16 bytes each, its
