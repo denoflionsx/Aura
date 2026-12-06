@@ -27,7 +27,8 @@ enum {
                            // lists) and the Springs of Myst's Monsieur's (menu.cpp FountainMenuDisp3)
     PC_HUD_CONDITION_GLOW = 18, // the tint a condition gives a character (poison's purple, paralysis' ...: ccChar::Draw,
                                 // ccBoss::Draw by conditionNum); the conditions and their effects stay
-    PC_HUD_PARTS = 19
+    PC_HUD_LOOT_ROLL = 19, // the online branch's Need/Greed loot roll window (port/host/debug_overlay.cpp, draw_loot)
+    PC_HUD_PARTS = 20
 };
 
 extern "C" int imoq_hud_hidden(int part);

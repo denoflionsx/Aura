@@ -411,7 +411,7 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow" };
+    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll" };
 
 int hud_part(lua_State* L, int i)
 {

@@ -1068,7 +1068,8 @@ int whole_list(int t, char (*labels)[40], signed char* pages, signed char* rows,
 // The question menu t asks now (request 61), if it's one these know: its page name, words and who
 // asks; false otherwise. Options' Reset (17, menu.cpp ResetMenu: its two questions, steps 1 and 3,
 // Yes and No in its list text) and another player's invitation in the party menu (9, steps 50-51
-// online: a list of the game's question kind already).
+// online: a list of the game's question kind already), or a loot roll there (step 80, --loot-native:
+// request 62).
 bool menu_question(int t, char* page, int page_size, char* text, int size, char* from, int from_size)
 {
     page[0] = text[0] = from[0] = 0;
@@ -1088,9 +1089,11 @@ bool menu_question(int t, char* page, int page_size, char* text, int size, char*
         }
         return true;
     }
-    int kind = t == 9 && (ccMenu->proccess == 50 || ccMenu->proccess == 51) && g_pc_invite_question ? g_pc_invite_question(text, size, from, from_size) : 0;
+    int kind = t == 9 && (ccMenu->proccess == 50 || ccMenu->proccess == 51 || ccMenu->proccess == 80) && g_pc_invite_question
+        ? g_pc_invite_question(text, size, from, from_size)
+        : 0;
     if (kind) {
-        snprintf(page, page_size, kind == 2 ? "trade_offer" : "invite");
+        snprintf(page, page_size, kind == 3 ? "loot_roll" : kind == 2 ? "trade_offer" : "invite");
         return true;
     }
     return false;
