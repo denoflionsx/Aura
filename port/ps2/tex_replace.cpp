@@ -573,6 +573,7 @@ std::shared_ptr<const std::vector<uint32_t>> hd_locked(uint64_t key, Entry& e, u
 bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t bits, std::string* why)
 {
     if (turned_off()) {
+        *why = "texture packs are off (IMOQ_TEX_REPLACE=0)";
         return false;
     }
     ps2::HostAllocScope host;
