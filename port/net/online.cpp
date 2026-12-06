@@ -284,6 +284,7 @@ struct Instance {
 std::vector<Instance> g_instances;
 std::vector<std::string> g_instance_args;          // set_instance_launch
 std::string g_instance_key;                        // ... and the key its instances join with (net::Config::instance_key)
+std::atomic<int> g_refused_claims { 0 };           // guests' kServer dropped (start: guest_filter)
 std::string g_instance_card;
 uint32_t g_hub_ms;                                 // the hub's last look at its places
 int g_spawn_failures = 0;                          // instances in a row that ended within 30 s of starting
@@ -2356,6 +2357,11 @@ void pump()
                     invited = true;
                 }
             }
+            static int refused_logged;
+            if (g_refused_claims != refused_logged) {
+                refused_logged = g_refused_claims;
+                ps2_log("[online] a player claimed to be a server: refused (%d so far)", refused_logged);
+            }
             net::Event e;
             while (g_session && g_session->poll(&e)) {
                 switch (e.type) {
@@ -2368,7 +2374,7 @@ void pump()
                         g_host_joined_ms = std::max<uint32_t>(1, now_ms());
                     }
                     for (Instance& in : g_instances) { // one of a hub's instances
-                        if (in.peer < 0 && e.text == instance_name(in.n)) {
+                        if (in.peer < 0 && e.instance && e.text == instance_name(in.n)) { // (joined with the key: the name is the hub's)
                             in.peer = e.peer;
                             in.idle_ms = now_ms();
                             g_spawn_failures = 0; // (instances start: no more backing off)
@@ -2554,6 +2560,18 @@ bool start(const net::Config& config_in)
     if (config.host) {
         std::lock_guard<std::mutex> lock(g_mutex);
         config.instance_key = g_instance_key; // (a hub's; empty otherwise)
+    }
+    if (config.host) {
+        // Only a hub's own instances (joined with its key) are servers among the guests: anyone
+        // else's claim (kServer) is dropped here, so no game takes them for one (and everything
+        // only a server may send follows from that: is_server_locked).
+        config.guest_filter = [](uint8_t, bool instance, uint8_t channel, const std::vector<uint8_t>& data) {
+            if (!instance && channel == kPresenceChannel && !data.empty() && data[0] == kServer) {
+                g_refused_claims++;
+                return false;
+            }
+            return true;
+        };
     }
     if (config.host && !std::getenv("IMOQ_NET_RELAY_ALL")) { // (a fresh one each session: places start unknown)
         config.relay_filter = state_relay_filter();
