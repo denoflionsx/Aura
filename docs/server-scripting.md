@@ -216,7 +216,7 @@ key file. The sketch:
    player takes them from a server only); a reload clears them (flag 2) before the scripts make
    their own again. Players' games take them as town avatars (`imoq_script_npcs`, peers from
    `IMOQ_NPC_PEER_BASE`, so nothing takes them for players): body, animations, name tag, no gate
-   warp. Avatar slots 16 (8 players, the rest NPCs), appearance's looks 18 (party members after).
+   warp. Avatar slots `IMOQ_AVATAR_SLOTS` (15 players, then 8 or more NPCs), appearance's looks the same and party members after.
    Tested: a server's script putting a standing NPC and a patrolling one by Mac Anu's Chaos Gate,
    a player joining seeing both, the patrol walking its route.
 3. **Dialogue**: talk events, lines, questions.

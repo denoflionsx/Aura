@@ -176,7 +176,7 @@ Branch: online. Evidence: traced; the totals are estimates.
 
 ### N6. Hub instance management
 
-**Partly fixed** on server in `779eb1d`: with no instance free and none able to start, the hub tells the players and their games stop waiting at once (tested: one instance busy in one dungeon, a second player warping elsewhere waited 0.0 s instead of 15 s per place). Still open: players and instances share the guest slots; instances still travel scene by scene.
+**Fixed** on server: with no instance free and none able to start, the hub tells the players and their games stop waiting at once (`779eb1d`; tested: a second player warping elsewhere waited 0.0 s instead of 15 s per place). Instances have their own slots (`7fa1214`): a session holds 15 players and up to 16 instances, an instance known by the key its hub gave it. Travel (`52cf33d`): an instance catching up takes the stairs straight into its players' room, and the stair position is read from the right table entry (it was swapped). Measured, a freed instance went from area 17's field to area 14, floor 1, room 4 in four steps 11 frames apart: scene-by-scene travel itself is not slow, as an instance's players wait for it at each scene.
 
 Branch: server. Evidence: read.
 
@@ -237,6 +237,8 @@ Branch: online and server. Evidence: read.
 - **Fix:** do the file work outside the lock or on a worker thread.
 
 ### N10. Only eight other players are ever visible
+
+**Fixed** on server in `f1cd50d` (the lists on online in `3c6b6ef`): every list of other players holds `IMOQ_MAX_REMOTES` (15), the avatars 15 players plus 8 script NPCs. Tested: a hub with an instance and 15 guests in one town, each showing the other 14; a 16th refused (the session is full).
 
 Branch: online and server. Evidence: read. A limit, not a cost.
 
