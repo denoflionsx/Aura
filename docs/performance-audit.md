@@ -112,7 +112,7 @@ Branch: server. Evidence: measured.
 
 ### N3. Idle dedicated processes cost 4-5% of a core each
 
-**Mostly fixed**: a server's loop runs at 30 Hz without the spin (server `34f98ce`), the network thread waits for its next tick (online `027f4c5`), and the audio feeder sleeps until a stream plays (main `623b142`). An idle server now takes about 2% of a core. Still open: a slower loop for unassigned instances. Left: the DMA thread's wake (0.2% of a core; running chains synchronously on a server would change its timing).
+**Fixed**: a server's loop runs at 30 Hz without the spin (server `34f98ce`), the network thread waits for its next tick (online `027f4c5`), and the audio feeder sleeps until a stream plays (main `623b142`). An idle server now takes about 2% of a core. Then an instance with no place runs at 5 Hz and wakes on its assignment (server `b877382`): 0.8% of a core while it waits, and the first place served 5-20 ms after the hub assigns it. Left: the DMA thread's wake (0.2% of a core; running chains synchronously on a server would change its timing).
 
 Branch: server (the loop and the audio feeder are main's). Evidence: measured.
 
@@ -138,7 +138,7 @@ Branch: server (the loop and the audio feeder are main's). Evidence: measured.
 
 ### N4. The 20 Hz pump is the only reader
 
-**Mostly fixed** on online in `6f83bd6`: the pump wakes when the network thread has an event and does its own periodic work every 50 ms. Still open: the hub assigns instances on its 500 ms tick.
+**Fixed** on online in `6f83bd6`: the pump wakes when the network thread has an event and does its own periodic work every 50 ms. Then on server in `e3d4795`: the hub assigns an instance as the player's heading arrives (measured 5-56 ms from heading to assignment, was up to 500 ms).
 
 Branch: online. Evidence: traced; the latency sums are estimates.
 
@@ -204,7 +204,7 @@ Branch: server. Evidence: read; timings are estimates.
 
 ### N8. Looks on dedicated hosts
 
-**Partly fixed** on server in `7117a39`: a dedicated host no longer fetches or builds players' looks (its relay passes them on; it still offers its scripts' NPC looks). Still open: clients keep every look they built until exit, and transfers share the ordered stream.
+**Fixed** on server in `7117a39`: a dedicated host no longer fetches or builds players' looks (its relay passes them on; it still offers its scripts' NPC looks). Then on online in `d51299f`: a built look is shared by hash between players and rejoins, released when its players leave, and dropped after 5 minutes unused (sooner when the 256 MB limit needs room; `IMOQ_LOOKS_UNUSED_MS` shortens it for tests); chunks go unreliably, the receiver asking again for missing ones after a second, so they no longer hold up the ordered stream. Tested on Windows with a host and two guests.
 
 Branch: online and server. Evidence: read.
 
