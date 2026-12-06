@@ -368,7 +368,7 @@ Branch: main. Evidence: measured (26% of Obsidian's frame, 166 calls a frame).
 
 ### U3. Party heads are rendered whenever any face is drawn
 
-**Fixed** in `2b2295c`: a portrait not yet ready asks for the heads, then only drawing `@head` does; the heads age only while drawn, so they stay ready when no mod wants them. Measured: with Obsidian's model portraits off the heads draw for the first second only. Still open: drawing only the head, one slot per frame.
+**Fixed** in `2b2295c`: a portrait not yet ready asks for the heads, then only drawing `@head` does; the heads age only while drawn, so they stay ready when no mod wants them. Measured: with Obsidian's model portraits off the heads draw for the first second only. Then in `b0c1574`: one slot a frame in turn (each 10 times a second or more; the renderer loads the picture and clears only the slots drawn), and only the parts that show the head (under the head bone, or skinned to a bone there). Tested on Windows with a party of two, with and without 4x MSAA: both portraits whole and steady.
 
 Branch: main. Evidence: traced (the trigger); the cost is not established.
 
