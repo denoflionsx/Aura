@@ -551,6 +551,9 @@ std::shared_ptr<const std::vector<uint32_t>> hd_locked(uint64_t key, Entry& e, u
         g_lru.splice(g_lru.begin(), g_lru, m->second);
         return m->second->px;
     }
+    if (++g_used == 1) {
+        ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux, recoloured)", w, h, s);
+    }
     auto v = std::make_shared<std::vector<uint32_t>>(img.rgba.size());
     for (uint32_t y = 0; y < img.h; y++) {
         const uint8_t* texel = &e.base_idx[static_cast<size_t>(y / s) * w];
