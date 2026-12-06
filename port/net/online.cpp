@@ -287,6 +287,7 @@ std::string g_instance_key;                        // ... and the key its instan
 std::atomic<int> g_refused_claims { 0 };           // guests' kServer dropped (start: guest_filter)
 std::string g_instance_card;
 uint32_t g_hub_ms;                                 // the hub's last look at its places
+bool g_hub_due;                                    // ... wanted now (a player's heading came): not on the 500 ms tick
 int g_spawn_failures = 0;                          // instances in a row that ended within 30 s of starting
 uint32_t g_spawn_after_ms = 0;                     // no instance is started before this (backing off)
 std::vector<std::pair<FieldPlace, uint32_t>> g_no_instance_sent; // the hub: places it said no instance can run, when
@@ -1371,6 +1372,7 @@ void on_message(const net::Event& e)
             h.server = (int8_t)e.data[8];
             h.at = std::chrono::steady_clock::now();
             g_headings[e.peer] = h;
+            g_hub_due = true; // (an instance for it now, while their game loads: N4)
         }
         return;
     case kStoryState: // a party's story: from its leader (to the hub), or the hub (to an instance)
@@ -2165,10 +2167,11 @@ void stop_instance(size_t i)
 void hub_tick()
 {
     uint32_t t = now_ms();
-    if (!g_session || !g_config.dedicated || !g_config.host || g_config.instances <= 0 || t - g_hub_ms < 500) {
+    if (!g_session || !g_config.dedicated || !g_config.host || g_config.instances <= 0 || (t - g_hub_ms < 500 && !g_hub_due)) {
         return;
     }
     g_hub_ms = t;
+    g_hub_due = false;
     for (size_t i = 0; i < g_instances.size();) { // ended (or never came)
         Instance& in = g_instances[i];
         bool late = in.peer < 0 && t - in.started_ms > 120000;
@@ -2459,6 +2462,9 @@ void pump()
             }
             if (g_session && periodic) {
                 looks::tick(g_session);
+            }
+            if (g_hub_due) {
+                hub_tick();
             }
         }
         if (periodic) {
