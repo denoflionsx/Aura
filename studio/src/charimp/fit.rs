@@ -406,7 +406,11 @@ pub fn fit(model: &Model, target: &Target, map: &[Option<usize>], turns: &std::c
             let t_sh = part("l upperarm").zip(part("r upperarm"));
             if let (Some((sl, sr)), Some((tl, tr)), Some(th)) = (s_sh, t_sh, part("head")) {
                 let s_up = math::sub(g(sh), a);
-                let t_up = math::sub(target.pos(th), b);
+                // Up from the body's own joint: carried (with the model's proportions) the
+                // part may sit above a head joint close over it (CTU2BODY's, 3 cm over its
+                // neck), and from there up pointed down: the neck turned over and the
+                // shoulders under it rose past the face.
+                let t_up = math::sub(target.pos(th), target.pos(t));
                 if math::len(s_up) > 1e-9 && math::len(t_up) > 1e-9 {
                     // The shoulders set the roll and the head only the lean: a head joint off
                     // the body's middle (Link's in its pause pose) slanted the whole chest.
