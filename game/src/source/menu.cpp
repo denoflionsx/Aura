@@ -2242,8 +2242,9 @@ void ccMenuCtrl::Disp()
         subTarget.clear();
 
 #ifdef PC_PORT
-        // (a UI mod's target panel instead: docs/ui-mods.md; a person's name plate, npc_names: request 56)
-        if (targetAlpha && !imoq_hud_hidden(PC_HUD_TARGET) && !(imoq_hud_hidden(PC_HUD_NPC_NAMES) && (cmndt->base->type & 0xC001F18) && !(cmndt->base->type & 0xE7))) {
+        // (a UI mod's target panel instead: docs/ui-mods.md; a person's name plate, npc_names: request 56;
+        // people: 0x8 0x10 0xD00 0x200 0x1000 0x8000000, the spring 0x400000, as gamectrl.cpp's Action)
+        if (targetAlpha && !imoq_hud_hidden(PC_HUD_TARGET) && !(imoq_hud_hidden(PC_HUD_NPC_NAMES) && (cmndt->base->type & 0x8401F18) && !(cmndt->base->type & 0xE7))) {
 #else
         if (targetAlpha) {
 #endif

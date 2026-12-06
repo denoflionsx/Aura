@@ -1467,7 +1467,7 @@ void game_ui_state(imoq_ui_state* s)
     // Action sorts them (gamectrl.cpp: each bit's menu), the party themselves left out.
     s->npc_count = 0;
     {
-        static const int kKindBits[8] = { 0x6, 0x8, 0x10, 0xD00, 0x200, 0x1000, 0x8000000, 0x4000000 };
+        static const int kKindBits[8] = { 0x6, 0x8, 0x10, 0xD00, 0x200, 0x1000, 0x8000000, 0x400000 };
         ccChar* found[64];
         int nf = 0;
         ccChar* roots[2] = { cmndPcRoot, cmndObjRoot };
