@@ -1,7 +1,8 @@
 -- The chat (online builds: chat is nil elsewhere): in place of the overlay's window
 -- (chat.replace), a chat frame bottom left whose lines fade some seconds after they come
 -- (on "chat") and stay while it's open; T opens it (the runtime's key), the box takes the keyboard
--- (input_text's focus on chat.just_opened), Enter sends (chat.say), Esc closes (the runtime).
+-- (input_text's focus on chat.just_opened), Enter sends (chat.say) and the box stays open for the
+-- next line (opts.keep_open); an empty Enter closes it (chat.close), so does Esc (the runtime).
 -- While it's closed a small box under it says so, and a click on it opens the chat (chat.open).
 -- With it open, a click on a line picks it: Copy (ui.set_clipboard), Open link for a line with an
 -- http(s) link (ui.open_url: the overlay asks the player the first time for a site), Tell (a
@@ -117,21 +118,25 @@ on("frame", function()
       end
       ui.set_next_item_width(-1)
       local _, entered
-      _, text, entered = ui.input_text("##say", text, 70, { enter = true, focus = chat.just_opened(), hint = "Say something (Enter sends, Esc closes)" })
+      _, text, entered = ui.input_text("##say", text, 70, { enter = true, focus = chat.just_opened(), hint = "Say something (Enter sends, empty Enter or Esc closes)" })
       if entered then
         local to, said = text:match("^/t[ell]* (%S+) (.+)$")
         local p_text = text:match("^/p (.+)$")
         local s_text = text:match("^/s (.+)$")
+        local keep = { keep_open = true } -- (the box takes the keyboard back for the next line)
+        local ok = false
         if to and chat.tell then -- ("/tell name text": a private line)
-          local ok, why = chat.tell(to, said)
+          local why
+          ok, why = chat.tell(to, said, keep)
           if not ok then O.toast("Tell: " .. why, O.C.bad) end
         elseif text ~= "" then
           local ch = p_text and "party" or s_text and "all" or channel
-          local ok, why = chat.say(p_text or s_text or text, ch)
+          local why
+          ok, why = chat.say(p_text or s_text or text, ch, keep)
           if not ok then O.toast("Chat: " .. (why or "only plain text, up to 70 characters"), O.C.bad) end
         end
         text = ""
-        chat.close()
+        if not ok then chat.close() end -- (an empty Enter, or a line that couldn't go)
       end
     end
   end

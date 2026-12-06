@@ -23,6 +23,7 @@ bool chat_open();
 bool chat_just_opened();
 bool chat_request_open();
 void chat_close();
+void chat_keep_open();
 void chat_replace();
 } // namespace host::overlay
 
@@ -66,6 +67,32 @@ int l_open(lua_State* L)
     return 1;
 }
 
+// The `opts` table of chat.say/chat.tell (request 59): keep_open = true leaves the chat open after
+// the line goes, with the game's keyboard still blocked and just_opened() true next frame, so the
+// mod's box takes the keyboard back (an MMO chat box keeps focus until Esc or an empty Enter).
+bool keep_open_opt(lua_State* L, int idx)
+{
+    if (lua_isnoneornil(L, idx)) {
+        return false;
+    }
+    luaL_checktype(L, idx, LUA_TTABLE);
+    lua_getfield(L, idx, "keep_open");
+    bool keep = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return keep;
+}
+
+// After a line went: close the chat, or keep it open for the next line (opts.keep_open).
+void after_line(bool keep)
+{
+    if (keep) {
+        overlay::chat_keep_open();
+    }
+    else {
+        overlay::chat_close();
+    }
+}
+
 int l_close(lua_State* L)
 {
     (void)L;
@@ -101,16 +128,19 @@ int l_log(lua_State* L)
     return 1;
 }
 
-// chat.say(text [, channel]) --> ok [, reason]: sends a line as the overlay's Enter does (with the
-// bubble over Kite) and closes the chat; channel "all" (everyone, the default) or "party" (Kite's
-// party only: request 42). Only for the player's own action (Enter in one of the mod's boxes, or a
+// chat.say(text [, channel [, opts]]) --> ok [, reason]: sends a line as the overlay's Enter does
+// (with the bubble over Kite) and closes the chat (opts.keep_open: it stays open, request 59);
+// channel "all" (everyone, the default; nil too) or "party" (Kite's party only: request 42). A table
+// in channel's place is opts. Only for the player's own action (Enter in one of the mod's boxes, or a
 // click), once. Printable ASCII of at most the chat's limit: other text is refused, not changed.
 int l_say(lua_State* L)
 {
     Mod& m = mod_of(L);
     size_t len = 0;
     const char* t = luaL_checklstring(L, 1, &len);
-    const char* channel = luaL_optstring(L, 2, "all");
+    int opts = lua_istable(L, 2) ? 2 : 3;
+    const char* channel = opts == 2 ? "all" : luaL_optstring(L, 2, "all");
+    bool keep = keep_open_opt(L, opts);
     bool party = std::strcmp(channel, "party") == 0;
     if (!party && std::strcmp(channel, "all") != 0) {
         return luaL_error(L, "chat.say: no channel \"%s\" (all, party)", channel);
@@ -132,7 +162,7 @@ int l_say(lua_State* L)
             online::say(std::string(t, len), true);
         }
         if (!why) {
-            overlay::chat_close();
+            after_line(keep);
         }
     }
     lua_pushboolean(L, why == nullptr);
@@ -159,15 +189,17 @@ int l_channels(lua_State* L)
     return 1;
 }
 
-// chat.tell(name, text) --> ok [, reason]: a private line to one player in the session (request
-// 40), as chat.say (printable ASCII, the chat's limit, the player's own action, once), with no
-// bubble; it comes to them, and to the sender's log, as a line with tell = true (and to).
+// chat.tell(name, text [, opts]) --> ok [, reason]: a private line to one player in the session
+// (request 40), as chat.say (printable ASCII, the chat's limit, the player's own action, once, the
+// chat closed after it unless opts.keep_open), with no bubble; it comes to them, and to the
+// sender's log, as a line with tell = true (and to).
 int l_tell(lua_State* L)
 {
     Mod& m = mod_of(L);
     const char* name = luaL_checkstring(L, 1);
     size_t len = 0;
     const char* t = luaL_checklstring(L, 2, &len);
+    bool keep = keep_open_opt(L, 3);
     bool ok = len > 0 && len <= online::kChatMax;
     for (size_t i = 0; ok && i < len; i++) {
         ok = t[i] >= 0x20 && t[i] < 0x7f;
@@ -176,6 +208,9 @@ int l_tell(lua_State* L)
     if (!why) {
         m.gesture = false; // (one line an action)
         why = online::tell(name, std::string(t, len));
+        if (!why) {
+            after_line(keep);
+        }
     }
     lua_pushboolean(L, why == nullptr);
     if (why) {
