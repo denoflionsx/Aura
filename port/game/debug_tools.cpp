@@ -265,7 +265,7 @@ void PC_DebugWarpFrame()
         d->mapHideFlag = 1;
         SetMapStatus(3, ccMenu);
         d->ClearRoom();
-        sceVu0CopyVector(worldman->position, d->startpos[down ? 0 : 1][g_floor]);
+        sceVu0CopyVector(worldman->position, d->startpos[g_floor][down ? 0 : 1]);
         d->SetRoom(g_floor, down ? d->UpRoom[g_floor] : d->DownRoom[g_floor]);
         d->roomEnterFlag = 1;
         d->level = g_floor;
