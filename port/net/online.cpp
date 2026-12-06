@@ -22,6 +22,7 @@
 #include <random>
 #include <map>
 #include <mutex>
+#include <condition_variable>
 #include <thread>
 
 namespace online {
@@ -294,6 +295,7 @@ std::vector<std::pair<FieldPlace, uint32_t>> g_no_instance_sent; // the hub: pla
 FieldPlace g_no_instance;                          // a player: the place the hub said no instance can run (kNoInstance)
 uint32_t g_no_instance_ms = 0;                     //  ... when it said so
 FieldPlace g_assigned;                             // an instance: what the hub assigned it
+std::condition_variable g_assigned_cv;             // ... notified when that changes (idle_wait)
 struct Heading {
     FieldPlace place;
     int server;
@@ -1427,6 +1429,7 @@ void on_message(const net::Event& e)
             }
             g_assigned = p;
             g_assigned_server = (int8_t)e.data[9];
+            g_assigned_cv.notify_all();
         }
         return;
     case kInventory:
@@ -2552,6 +2555,18 @@ std::function<bool(uint8_t, uint8_t, uint8_t, const std::vector<uint8_t>&)> stat
         last = now;
         return true;
     };
+}
+
+bool instance_idle()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_session && g_config.dedicated && !g_config.host && !g_assigned.on && !g_served.on;
+}
+
+void idle_wait(std::chrono::steady_clock::time_point until)
+{
+    std::unique_lock<std::mutex> lock(g_mutex);
+    g_assigned_cv.wait_until(lock, until, [] { return g_assigned.on; });
 }
 
 bool start(const net::Config& config_in)

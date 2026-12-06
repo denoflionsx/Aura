@@ -17,6 +17,10 @@ namespace online {
 // Starts hosting or joining. Logs and returns false if the socket can't be opened.
 bool start(const net::Config& config);
 void stop();
+// A hub's instance with nothing to run (no place assigned, no field): its loop may idle (N3).
+// idle_wait sleeps until `until` or until it's assigned one, whichever is first.
+bool instance_idle();
+void idle_wait(std::chrono::steady_clock::time_point until);
 
 // The lobby (--lobby): the session settings to use when hosting or joining from the overlay (the
 // name, build and lobby address; set at startup), and the lobby's sessions, fetched in the
