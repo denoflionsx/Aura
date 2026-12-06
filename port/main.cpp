@@ -118,6 +118,7 @@ struct Args {
     host::Options host;
     net::Config online;    // --host / --join
     bool online_on = false;
+    bool offline = false;  // imoq_server: run the game without hosting (--offline)
 };
 
 void set_env(const char* name, const char* value, bool overwrite = true)
@@ -224,6 +225,7 @@ void usage(const char* exe)
         "  --instances-min M  the hub's instances started at once and kept (default 1): when all are\n"
         "                 busy another starts; a spare unused for two minutes stops, down to M\n"
         "  --instance     a hub's instance (the hub starts it so: --join to the hub)\n"
+        "  --offline      imoq_server runs as --server unless given --host, --join or this\n"
         "  --host         host an online session (docs/online.md; UDP port 47267 unless --port)\n"
         "  --join ADDR    join the online session hosted at ADDR (name or IPv4, optionally ADDR:PORT)\n"
         "  --port N       the online session's UDP port\n"
@@ -322,6 +324,31 @@ void restart_self(int argc, char** argv)
         _exit(127);
     }
 #endif
+}
+
+// --server (host: true) or --instance (false).
+void make_server(Args& args, bool host)
+{
+    args.online_on = true;
+    args.online.host = host;
+    args.online.dedicated = true;
+    // Read by dma.cpp (nothing drawn), quickstart.cpp, debug_warp.cpp (message boxes) and
+    // host_sdl.cpp (no sound); an explicit --quick-start N wins.
+    set_env("IMOQ_SERVER", "1", true);
+    set_env("IMOQ_QUICK_START", "1", false);
+    set_env("IMOQ_AUDIO", "0", true);
+}
+
+// Whether this is a package's imoq_server(.exe): it runs as --server unless told otherwise
+// (--host, --join, --instance or --offline); the same build as build/*-headless-game/imoq, which
+// tests run offline.
+bool is_server_exe(const char* argv0)
+{
+    std::string name = std::filesystem::u8path(argv0 ? argv0 : "").stem().u8string();
+    for (char& c : name) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return name == "imoq_server";
 }
 
 bool parse(int argc, char** argv, Args& args)
@@ -706,14 +733,10 @@ bool parse(int argc, char** argv, Args& args)
                 }
                 args.online.instances = std::max(0, std::min(net::kMaxInstanceGuests, std::atoi(v)));
             }
-            args.online_on = true;
-            args.online.host = a != "--instance"; // an instance joins its hub
-            args.online.dedicated = true;
-            // Read by dma.cpp (nothing drawn), quickstart.cpp, debug_warp.cpp (message boxes) and
-            // host_sdl.cpp (no sound); an explicit --quick-start N wins.
-            set_env("IMOQ_SERVER", "1", true);
-            set_env("IMOQ_QUICK_START", "1", false);
-            set_env("IMOQ_AUDIO", "0", true);
+            make_server(args, a != "--instance"); // an instance joins its hub
+        }
+        else if (a == "--offline") {
+            args.offline = true;
         }
         else if (a == "--instances-min") {
             const char* v = value();
@@ -975,6 +998,9 @@ int main(int argc, char** argv)
         if (!parse(static_cast<int>(all.size()), all.data(), args)) {
             usage(argv[0]);
             return 2;
+        }
+        if (!args.online_on && !args.offline && is_server_exe(argv[0])) {
+            make_server(args, true); // (a tester's bare ./imoq_server booted the game and hosted nothing)
         }
     }
 #if !IMOQ_TEST_SWITCHES
