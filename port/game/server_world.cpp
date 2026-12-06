@@ -310,6 +310,23 @@ void judge_cond(Proxy& p, const Note& n, int claims)
     PC_CondPut(p.c, &j, "a player's, as the server takes them");
 }
 
+// Whether room r is on floor f of d's layout (some cell of the floor's map is the room's).
+bool room_on(DUNGEON* d, int f, int r)
+{
+    if (f < 0 || f >= d->maxFloor || r < 0 || r >= d->NoRoom()) {
+        return false;
+    }
+    const imoq::Grid<MAP_INFO>& map = d->realmap[f];
+    for (int x = 0; x < map.Width(); x++) {
+        for (int y = 0; y < map.Height(); y++) {
+            if (map[x][y].here == r) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // One step towards place w (each step a scene change; the next frame of the new scene goes on).
 void travel(const Place& w, const Place& h)
 {
@@ -411,21 +428,25 @@ void travel(const Place& w, const Place& h)
     if (!d || worldman->flag != 2) {
         return;
     }
-    if (w.floor != d->level && w.floor >= 0 && w.floor < 10) { // the stairs (as DUNGEON::GotoNextRoom)
+    if (w.floor != d->level && w.floor >= 0 && w.floor < d->maxFloor) { // the stairs (as DUNGEON::GotoNextRoom)
+        // Straight into the players' room on that floor when it's known (one scene change, not the
+        // stair room's and then theirs); otherwise the stair room the stairs lead to.
         bool down = w.floor > d->level;
-        ps2_log("[server] %s to floor %d", down ? "down" : "up", w.floor);
+        bool room = room_on(d, w.floor, w.block);
+        int to = room ? w.block : down ? d->UpRoom[w.floor] : d->DownRoom[w.floor];
+        ps2_log("[server] %s to floor %d, room %d", down ? "down" : "up", w.floor, to);
         worldman->specialRoom = -1;
         d->mapHideFlag = 1;
         SetMapStatus(3, ccMenu);
         d->ClearRoom();
-        sceVu0CopyVector(worldman->position, d->startpos[down ? 0 : 1][w.floor]);
-        d->SetRoom(w.floor, down ? d->UpRoom[w.floor] : d->DownRoom[w.floor]);
+        sceVu0CopyVector(worldman->position, room ? d->pos[w.floor][to] : d->startpos[w.floor][down ? 0 : 1]);
+        d->SetRoom(w.floor, to);
         d->roomEnterFlag = 1;
         d->level = w.floor;
-        game->ChangeScene(2, -2, -2, -2, w.floor, down ? 0 : d->DownRoom[w.floor]);
+        game->ChangeScene(2, -2, -2, -2, w.floor, to);
         return;
     }
-    if (w.block != game->GetBlock() && w.block >= 0 && w.block < d->floorRoomNum && w.block < 15) { // the room itself
+    if (w.block != game->GetBlock() && room_on(d, d->level, w.block)) { // the room itself
         ps2_log("[server] to room %d", w.block);
         worldman->specialRoom = -1;
         d->ClearRoom();
