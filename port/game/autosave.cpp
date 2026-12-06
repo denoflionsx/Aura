@@ -7,6 +7,7 @@
 // nothing else is going on (no menu, no event, no battle, Kite free), with the world held still as
 // a save point holds it. A file in its range that holds a save it didn't write is the player's own
 // and is never overwritten. The result goes to the overlay's notice and UI mods' on("autosave").
+#include <chrono> // (first: the game's headers define abs)
 #include "source/ccSaveData.h"
 #include "source/event.h"
 #include "source/gamectrl.h"
@@ -38,6 +39,7 @@ int g_file = -1;        // the file it writes (0-11)
 int g_wait = 0;         // ticks in this step
 int g_turn = 0;         // the rotation's turn it's taking
 int g_held = 0;
+std::chrono::steady_clock::time_point g_began; // (the trace's times)
 
 void finish(int ok, const char* why)
 {
@@ -89,6 +91,18 @@ void PC_AutosavePoll()
         int mode = imoq_autosave_config(&files);
         bool town = area == 0, out = area == 1 || area == 2;
         bool was_town = g_prev_area == 0, was_out = g_prev_area == 1 || g_prev_area == 2;
+        // IMOQ_TEST_AUTOSAVE=N (docs/testing.md): a save as if the place had just changed, N ticks
+        // into the first town or field, with the setting as it is (or both ways when it's off)
+        static int test_at = getenv("IMOQ_TEST_AUTOSAVE") ? atoi(getenv("IMOQ_TEST_AUTOSAVE")) : -1;
+        static int test_ticks = 0;
+        if (test_at >= 0 && (town || out) && (test_ticks += ticks) >= test_at) {
+            test_at = -1;
+            g_pending = files;
+            mode = mode ? mode : 3;
+            g_prev_area = area;
+            g_quiet = 0;
+            ps2_log("[autosave] test: a save asked for (IMOQ_TEST_AUTOSAVE)");
+        }
         if (area != g_prev_area) {
             if ((mode & 1) && was_town && out) {
                 g_pending = files; // (left a town: saved once the field or dungeon is up)
@@ -125,6 +139,7 @@ void PC_AutosavePoll()
         }
         PC_AutosaveHold(1);
         g_held = 1;
+        g_began = std::chrono::steady_clock::now();
         saveSys->StartReq(3);
         g_step = 1;
         g_wait = 0;
@@ -135,7 +150,8 @@ void PC_AutosavePoll()
     static const bool trace = getenv("IMOQ_AUTOSAVE_TRACE") != 0;
     static int last_pn = -1, last_step = -1;
     if (trace && (pn != last_pn || g_step != last_step)) {
-        ps2_log("[autosave] step %d result %#x (%d)", g_step, pn, saveSys->result);
+        ps2_log("[autosave] step %d result %#x (%d) at %d ms", g_step, pn, saveSys->result,
+            (int)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_began).count());
         last_pn = pn;
         last_step = g_step;
     }
@@ -145,7 +161,7 @@ void PC_AutosavePoll()
         g_wait = 0;
         return;
     }
-    if ((pn & 0x3000) && g_wait > 10) {
+    if ((pn & 0x3000) && g_wait > 0) {
         saveSys->NextProccess(0); // (a notice: confirmed)
         g_wait = 0;
         return;
@@ -156,14 +172,14 @@ void PC_AutosavePoll()
     }
     switch (g_step) {
     case 1: // (as RecordMenu: the card's choice asked for, then the card read)
-        if (g_wait > 10) {
+        if (g_wait > 0) {
             saveSys->SlotSelectReq();
             g_step = 2;
             g_wait = 0;
         }
         break;
     case 2:
-        if (g_wait > 2) {
+        if (g_wait > 0) {
             saveSys->LoadInfoReq(0);
             g_step = 3;
             g_wait = 0;
@@ -192,7 +208,7 @@ void PC_AutosavePoll()
         }
         break;
     case 5: // (written)
-        if (saveSys->result == 1 && g_wait > 5) {
+        if (saveSys->result == 1 && g_wait > 0) {
             g_step = 6;
             g_wait = 0;
         }

@@ -83,6 +83,7 @@ Booting and playing to the place you want takes minutes. Shortcuts:
 | `--quick-start [N]` | Skips the title and the desktop, loads memory card file N (1 by default) and logs straight into The World (a town). |
 | `--warp-to A[:F[:R]]` | From the town: event area A (17 is a field), floor F of its dungeon, room R. Takes a minute or so of frames; with `--quick-start`. |
 | `IMOQ_TEST_MENU=N:T` | N frames into a town or field, opens the game's menu type T as an NPC's would (Kite held). Only for pages that need no NPC behind them: storage's Deposit (54) and Withdraw (55), the save screen (53). `N:T:S` makes party member S (1, 2) the menu's partner: a trade (48) or a present (50) with them (invite one first, e.g. a probe's `menu.act("party_add")` on a hotkey). The keepers' first pages close at once without their NPC. |
+| `IMOQ_TEST_AUTOSAVE=N` | N ticks into the first town or field, an autosave as if Kite had just changed place (both ways if the setting is off). The save needs the four-volume save folder on the card (`BASLUS-20564DOTHACK`). `IMOQ_AUTOSAVE_TRACE=1` logs each of its steps with the time since it began. |
 | `tools/scenarios/to_desktop.txt` | Input that loads the card's first save from the title: the desktop is up by about frame 3500. |
 | `tools/scenarios/first_field.txt` | Input from a fresh save through the first tutorial field. |
 
