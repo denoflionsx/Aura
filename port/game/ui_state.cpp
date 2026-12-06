@@ -893,6 +893,10 @@ void PC_UiDialogShown(ccMessage* m, const float* box, int narration)
     }
 }
 
+// Online (port/game/net_party.cpp sets it): the question the party menu asks for another player
+// and who asks: 1 a party invitation, 2 a trade offer; 0 none (request 61).
+int (*g_pc_invite_question)(char* text, int size, char* from, int from_size) = nullptr;
+
 void PC_KanjiExtracted(ccKanji* k, const char* str)
 {
     if (!ccMenu || k != ccMenu->menuKanji || !str) {
@@ -1061,10 +1065,6 @@ int whole_list(int t, char (*labels)[40], signed char* pages, signed char* rows,
     return -1;
 }
 
-// Online (port/game/net_party.cpp sets it): the party invitation's question and who asks while
-// the party menu shows it, else 0.
-int (*g_pc_invite_question)(char* text, int size, char* from, int from_size) = nullptr;
-
 // The question menu t asks now (request 61), if it's one these know: its page name, words and who
 // asks; false otherwise. Options' Reset (17, menu.cpp ResetMenu: its two questions, steps 1 and 3,
 // Yes and No in its list text) and another player's invitation in the party menu (9, steps 50-51
@@ -1088,8 +1088,9 @@ bool menu_question(int t, char* page, int page_size, char* text, int size, char*
         }
         return true;
     }
-    if (t == 9 && (ccMenu->proccess == 50 || ccMenu->proccess == 51) && g_pc_invite_question && g_pc_invite_question(text, size, from, from_size)) {
-        snprintf(page, page_size, "invite");
+    int kind = t == 9 && (ccMenu->proccess == 50 || ccMenu->proccess == 51) && g_pc_invite_question ? g_pc_invite_question(text, size, from, from_size) : 0;
+    if (kind) {
+        snprintf(page, page_size, kind == 2 ? "trade_offer" : "invite");
         return true;
     }
     return false;
