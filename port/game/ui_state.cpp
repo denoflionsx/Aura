@@ -69,6 +69,16 @@ void copy_name(char* dst, const char* src)
     dst[i] = 0;
 }
 
+void copy_name(char* dst, const char* src, int size) // (the same, for a longer text)
+{
+    int i = 0;
+    for (; src && src[i] && i < size - 1; i++) {
+        unsigned char c = (unsigned char)src[i];
+        dst[i] = c >= 0x20 && c < 0x7f ? (char)c : '?';
+    }
+    dst[i] = 0;
+}
+
 // Each condition's length as applied (for conditions_total): its time left when it came on or
 // was put on again (rose), kept per character while the snapshot runs. A few dozen characters.
 struct CondTrack {
@@ -1051,8 +1061,48 @@ int whole_list(int t, char (*labels)[40], signed char* pages, signed char* rows,
     return -1;
 }
 
+// Online (port/game/net_party.cpp sets it): the party invitation's question and who asks while
+// the party menu shows it, else 0.
+int (*g_pc_invite_question)(char* text, int size, char* from, int from_size) = nullptr;
+
+// The question menu t asks now (request 61), if it's one these know: its page name, words and who
+// asks; false otherwise. Options' Reset (17, menu.cpp ResetMenu: its two questions, steps 1 and 3,
+// Yes and No in its list text) and another player's invitation in the party menu (9, steps 50-51
+// online: a list of the game's question kind already).
+bool menu_question(int t, char* page, int page_size, char* text, int size, char* from, int from_size)
+{
+    page[0] = text[0] = from[0] = 0;
+    if (!ccMenu || ccMenu->menu != t) {
+        return false;
+    }
+    if (t == 17 && (ccMenu->proccess == 1 || ccMenu->proccess == 3)) {
+        snprintf(page, page_size, "reset");
+        if (ccMenu->proccess == 1) {
+            copy_name(text, resetMenuInfo[0], size);
+        }
+        else {
+            char a[80], b[80];
+            copy_name(a, ccKanjiStrSeparate(resetMenuInfo[1], 0), sizeof a);
+            copy_name(b, ccKanjiStrSeparate(resetMenuInfo[1], 1), sizeof b);
+            snprintf(text, size, "%s\n%s", a, b);
+        }
+        return true;
+    }
+    if (t == 9 && (ccMenu->proccess == 50 || ccMenu->proccess == 51) && g_pc_invite_question && g_pc_invite_question(text, size, from, from_size)) {
+        snprintf(page, page_size, "invite");
+        return true;
+    }
+    return false;
+}
+
 bool options_shape(int t, int* n, int* first, unsigned* disabled)
 {
+    if (t == 17 && ccMenu && ccMenu->menu == 17 && (ccMenu->proccess == 1 || ccMenu->proccess == 3)) {
+        *n = 2; // (Options' Reset: Yes and No, request 61)
+        *first = 0;
+        *disabled = 0;
+        return true;
+    }
     if (t == 3 && ccMenu && PC_MenuListOf(3)->disp == 9) { // (the party chat's tabbed list)
         char rows[16][40], tabs[4][24];
         int page, pages, current;
@@ -1353,6 +1403,10 @@ void game_ui_state(imoq_ui_state* s)
     memset(s->opt_row_page, -1, sizeof s->opt_row_page);
     if (ccMenu && s->menu_type >= 0) {
         fill_options(s, s->menu_type);
+    }
+    if (!(ccMenu && s->menu_type >= 0
+            && menu_question(s->menu_type, s->opt_page_name, sizeof s->opt_page_name, s->opt_question, sizeof s->opt_question, s->opt_from, sizeof s->opt_from))) {
+        s->opt_page_name[0] = s->opt_question[0] = s->opt_from[0] = 0;
     }
     // An event scene: the story's puppet shows, and any event that has the game's HUD off (MenuBan:
     // dneFlag; or a running event script, status, with the party panels off, as in the tutorial

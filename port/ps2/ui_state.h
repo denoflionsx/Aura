@@ -346,6 +346,13 @@ typedef struct imoq_ui_state {
        -1 none). */
     signed char opt_row_page[IMOQ_OPT_ROWS];
     short opt_want;
+    /* A question the open menu asks (request 61): its page's name in place of the menu's own
+       ("invite": another player's party invitation, in the party menu; "reset": Options' Reset,
+       both its questions), empty none; its words, lines split by '\n'; who asks (an invitation's
+       player). */
+    char opt_page_name[16];
+    char opt_question[160];
+    char opt_from[32];
     /* An item list (the Springs of Myst's, 41: request 56): each row's item, category << 16 | id, and
        how many; -1 for a row that isn't an item. */
     int opt_item[IMOQ_OPT_ROWS];

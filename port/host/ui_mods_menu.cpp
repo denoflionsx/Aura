@@ -140,7 +140,10 @@ int l_current(lua_State* L)
     lua_createtable(L, 0, 2);
     lua_pushstring(L, id_of(t, g_menu_state_p->menu_root));
     lua_setfield(L, -2, "id");
-    if (m) {
+    if (g_menu_state_p->opt_page_name[0]) { // (a question it asks: request 61)
+        lua_pushstring(L, g_menu_state_p->opt_page_name);
+    }
+    else if (m) {
         lua_pushstring(L, m->page);
     }
     else {
@@ -943,6 +946,14 @@ int l_options(lua_State* L)
     lua_createtable(L, 0, 3);
     lua_pushstring(L, s.opt_title);
     lua_setfield(L, -2, "title");
+    if (s.opt_question[0]) { // (a question the menu asks, its words and who asks: request 61)
+        lua_pushstring(L, s.opt_question);
+        lua_setfield(L, -2, "question");
+        if (s.opt_from[0]) {
+            lua_pushstring(L, s.opt_from);
+            lua_setfield(L, -2, "from");
+        }
+    }
     lua_createtable(L, s.opt_count, 0);
     for (int i = 0; i < s.opt_count && i < IMOQ_OPT_ROWS; i++) {
         lua_createtable(L, 0, 4);

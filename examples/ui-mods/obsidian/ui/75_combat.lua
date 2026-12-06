@@ -150,7 +150,8 @@ local function draw_nameplates()
     end
   end
   -- The people near (game.npcs: x, y over their heads), their names; the targeted one brighter, a
-  -- merchant's or a keeper's kind under it.
+  -- merchant's or a keeper's kind under it. An online player's plate also has their level and class
+  -- and a thin HP bar (a player's level, job_name, hp in game.npcs), green when in Kite's party.
   local KINDS = { merchant = "Merchant", elf_shop = "Elf shop", save_keeper = "Save", breeder = "Grunty breeder", spring = "Springs of Myst" }
   for _, n in ipairs(game.npcs) do
     if n.on_screen and n.distance < 2500 then
@@ -159,7 +160,15 @@ local function draw_nameplates()
       dl:text(n.x - tw / 2 + 1, y + 1, 0xc0000000, n.name)
       dl:text(n.x - tw / 2, y, n.targeted and 0xffffffff or O.alpha(settings.accent, 0.9), n.name)
       local sub = KINDS[n.kind]
-      if sub and n.targeted then
+      if n.kind == "player" and n.level then
+        sub = "Lv " .. n.level .. " " .. n.job_name
+        if n.hp and n.hp_max and n.hp_max > 0 then
+          local bw, by = 60 * k, y - 5 * k
+          dl:rect_filled(n.x - bw / 2, by, n.x + bw / 2, by + 3 * k, 0xa0000000)
+          dl:rect_filled(n.x - bw / 2, by, n.x - bw / 2 + bw * math.min(1, n.hp / n.hp_max), by + 3 * k, n.in_party and 0xff60d070 or 0xff4080e0)
+        end
+      end
+      if sub and (n.targeted or n.kind == "player") then
         local sw = ui.text_size(sub)
         dl:text(n.x - sw / 2, y + 13 * k, 0xffb0a090, sub)
       end

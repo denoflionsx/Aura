@@ -9,8 +9,9 @@
 -- private line: "/tell name text" in the box, chat.tell). Tells show in their own colour, "to" or
 -- "from". In a party, a picker beside the box sends to All or Party (chat.channels, chat.say's
 -- channel; "/p text" and "/s text" too), and party lines are green, marked [Party].
+-- Beside the box, how many players are online, and who on hover (game.players).
 -- API: chat.log/say/tell/channels/open/close/replace/just_opened, on("chat"), ui.set_clipboard,
--- ui.open_url.
+-- ui.open_url, game.players.
 
 if not chat then return end
 
@@ -106,6 +107,20 @@ on("frame", function()
       end
     end
     if open then
+      -- Who's online (game.players): a count, and each player's level, class and place on hover.
+      local players = game.players or {}
+      if #players > 0 then
+        ui.text_disabled(#players .. " online")
+        if ui.is_item_hovered() then
+          local rows = {}
+          for _, p in ipairs(players) do
+            local where = p.area == "dungeon" and ("dungeon, floor " .. ((p.floor or 0) + 1)) or p.area or ""
+            rows[#rows + 1] = string.format("%s  Lv %d %s  (%s)%s", p.name, p.level, p.job_name, where, p.in_party and "  [Party]" or "")
+          end
+          ui.tooltip(table.concat(rows, "\n"))
+        end
+        ui.same_line()
+      end
       -- The channel picker (only when there's more than everyone to send to).
       local chans = chat.channels and chat.channels() or {}
       local has_party = false

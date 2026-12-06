@@ -11,6 +11,12 @@
 #define IMOQ_UI_ACTIONS 1
 #endif
 
+#if __has_include("net/online.h") // (the online branch: game.players, request 60)
+#include "net/online.h"
+#include "net/presence.h"
+#define IMOQ_UI_PLAYERS 1
+#endif
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -745,15 +751,106 @@ void build_enemies(lua_State* L, const imoq_ui_state& s)
     lua_setfield(L, -2, "enemies");
 }
 
+#ifdef IMOQ_UI_PLAYERS
+// The other players in the session (request 60), as their games last said: imoq_presence_remotes
+// (port/net/online.cpp), with the party from online::party().
+struct Players {
+    imoq_remote r[IMOQ_MAX_REMOTES];
+    int n = 0;
+    online::Party party;
+    Players()
+    {
+        if (online::status().active) {
+            n = imoq_presence_remotes(r, IMOQ_MAX_REMOTES);
+            party = online::party();
+        }
+    }
+    const imoq_remote* by_name(const char* name) const
+    {
+        for (int i = 0; i < n; i++) {
+            if (r[i].has_info && std::strcmp(r[i].name, name) == 0) {
+                return &r[i];
+            }
+        }
+        return nullptr;
+    }
+    bool in_party(int peer) const
+    {
+        for (int m : party.members) {
+            if (m == peer) {
+                return party.in;
+            }
+        }
+        return false;
+    }
+};
+
+// A player's level, class, HP and SP and party, into the table on top.
+void set_player_fields(lua_State* L, const Players& p, const imoq_remote& r)
+{
+    set_int(L, "peer", r.peer);
+    set_int(L, "level", r.level);
+    set_int(L, "job", r.job);
+    set_str(L, "job_name", r.job >= 0 && r.job < 6 ? kJobs[r.job] : "");
+    set_int(L, "hp_max", r.maxhp);
+    set_int(L, "sp_max", r.maxsp);
+    if (r.has_state) {
+        set_int(L, "hp", r.state.hp);
+        set_int(L, "sp", r.state.sp);
+    }
+    set_bool(L, "in_party", p.in_party(r.peer));
+    set_bool(L, "leader", p.party.in && p.party.leader == r.peer);
+}
+
+void build_players(lua_State* L, const imoq_ui_state&)
+{
+    // game.players: { peer, name, level, job, job_name, hp, hp_max, sp, sp_max, in_party, leader,
+    // area, floor, block }, each other player in the session (those whose game hasn't said who
+    // they are yet left out).
+    Players p;
+    lua_createtable(L, p.n, 0);
+    int k = 0;
+    for (int i = 0; i < p.n; i++) {
+        const imoq_remote& r = p.r[i];
+        if (!r.has_info) {
+            continue;
+        }
+        lua_createtable(L, 0, 14);
+        set_str(L, "name", r.name);
+        set_player_fields(L, p, r);
+        if (r.has_state) {
+            static const char* const kAreas[3] = { "town", "field", "dungeon" };
+            set_str(L, "area", r.state.area >= 0 && r.state.area < 3 ? kAreas[r.state.area] : "away");
+            if (r.state.area == 2) {
+                set_int(L, "floor", r.state.floor);
+                set_int(L, "block", r.state.block);
+            }
+        }
+        lua_rawseti(L, -2, ++k);
+    }
+    lua_setfield(L, -2, "players");
+}
+#endif
+
 void build_npcs(lua_State* L, const imoq_ui_state& s)
 {
     // game.npcs (request 56): the people here, nearest first, with where their heads are on the
     // window (as the game raises speech bubbles: 0.9 of the height).
     static const char* const kNpcKinds[8] = { "cast", "player", "npc", "merchant", "elf_shop", "save_keeper", "breeder", "spring" };
+#ifdef IMOQ_UI_PLAYERS
+    Players players; // (a player's level, class, HP and SP: request 60)
+#endif
     lua_createtable(L, s.npc_count, 0);
     for (int i = 0; i < s.npc_count && i < IMOQ_UI_NPCS; i++) {
         const auto& n = s.npcs[i];
         lua_createtable(L, 0, 12);
+#ifdef IMOQ_UI_PLAYERS
+        if (n.kind == 1) {
+            if (const imoq_remote* r = players.by_name(n.name)) {
+                set_player_fields(L, players, *r);
+            }
+        }
+#endif
         set_int(L, "key", static_cast<lua_Integer>(n.key));
         set_str(L, "name", n.name);
         set_int(L, "type", n.type);
@@ -847,6 +944,9 @@ const Section kSections[] = {
     { "gate", build_shop_gate },
 #ifdef IMOQ_UI_ACTIONS
     { "actions", build_actions },
+#endif
+#ifdef IMOQ_UI_PLAYERS
+    { "players", build_players },
 #endif
     { "map", build_map },
 };
