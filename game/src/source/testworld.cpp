@@ -835,6 +835,22 @@ int ChaosGate(int w0, int w1, int w2)
 
 // One room toward target on this floor through its doors (rooms that start an event last): 1 when
 // already there, 2 after the step, 0 when it cannot be reached
+// An enemy a scene placed (entRoot 0) alive in the player's room: the game keeps the doors shut
+// until it falls (DUNGEON::MoveDoor, ccCheckActiveObject), so the hook does not walk out either.
+// Leaving anyway (only a teleport can) keeps that enemy listed while the next room frees its model:
+// back in its room, its next motion halts the game (ccStream::GetChunkAdrsF)
+constexpr int kDoorsShut = 3; // result while such an enemy keeps the room's doors shut
+bool DoorsShutByScene()
+{
+    const ccEntryObj* obj = g_entCtrl ? g_entCtrl->enHead : 0;
+    for (int i = 0; g_entCtrl && i < g_entCtrl->enNum && obj; i++, obj = obj->next) {
+        if (obj->objFlag && obj->entParam.entRoot == 0 && !obj->condition.dead) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int StepTowardRoom(DUNGEON* dungeon, int target)
 {
     const int here = RoomUnderPlayer(dungeon) >= 0 ? RoomUnderPlayer(dungeon) : LoadedRoom(dungeon);
@@ -843,6 +859,9 @@ int StepTowardRoom(DUNGEON* dungeon, int target)
     }
     if (here == target) {
         return kResultOk;
+    }
+    if (DoorsShutByScene()) {
+        return kDoorsShut;
     }
     const int rooms = dungeon->NoRoom();
     const auto doors = FloorDoors(dungeon);
@@ -892,6 +911,9 @@ int Descend()
     if (!PlayerFree()) {
         return 0;
     }
+    if (DoorsShutByScene()) {
+        return kDoorsShut;
+    }
     // As DUNGEON::GotoNextRoom from the down-stair room, then the world manager's floor change
     DUNGEON* dungeon = worldman->dungeon[game->GetDungeon()];
     if (!dungeon || game->GetArea() != 2 || LoadedRoom(dungeon) < 0) {
@@ -939,6 +961,9 @@ int Ascend()
 {
     if (!PlayerFree()) {
         return 0;
+    }
+    if (DoorsShutByScene()) {
+        return kDoorsShut;
     }
     // As DUNGEON::GotoNextRoom from the up-stair room, then the world manager's floor change
     DUNGEON* dungeon = worldman->dungeon[game->GetDungeon()];

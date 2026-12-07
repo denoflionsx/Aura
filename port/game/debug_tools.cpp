@@ -420,12 +420,36 @@ void test_rooms_frame()
     static const bool stairs = getenv("IMOQ_TEST_ROOMS") && strncmp(getenv("IMOQ_TEST_ROOMS"), "stairs", 6) == 0;
     static bool going_up;
     static int arrivals;
+    // (a scene's enemy shuts the room's doors, the test hook's 3: beat it, as a player has to)
+    static int fights;
+    const auto fight = [](int r) {
+        if (r != 3) {
+            return false;
+        }
+        // a Data Bug falls only to Data Drain, once it has outlasted a few swings (as the runner's defeat)
+        const bool drain = ccTestWorld->command(imoq::TestCommand::DataDrain, 0) == 1;
+        if (!drain) {
+            ccTestWorld->command(imoq::TestCommand::Attack, 0);
+        }
+        if (drain || fights++ % 20 == 0) {
+            ps2_log("[rooms] the doors stay shut in room %d: %s", game->GetBlock(), drain ? "Data Drain" : "attacking");
+        }
+        return true;
+    };
     if (target >= 0 && target == game->GetBlock() && (stairs || ++arrivals % 3 == 0)) {
         // the stairs: down, or up when there's no floor below
         int r = going_up ? 0 : ccTestWorld->command(imoq::TestCommand::Descend, 0);
+        if (fight(r)) {
+            arrivals--; // (the stairs again next time)
+            return;
+        }
         if (r == 0) {
             going_up = d->level > 0;
             r = ccTestWorld->command(imoq::TestCommand::Ascend, 0);
+            if (fight(r)) {
+                arrivals--;
+                return;
+            }
             if (r == 0) {
                 going_up = false;
             }
@@ -457,6 +481,9 @@ void test_rooms_frame()
         return;
     }
     int r = ccTestWorld->command(imoq::TestCommand::GotoRoom, target);
+    if (fight(r)) {
+        return;
+    }
     if (r == 0 && ++tries > 3) {
         target = -1; // (no such room, or no way there: another)
     }

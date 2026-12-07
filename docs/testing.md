@@ -275,7 +275,12 @@ frames (the test hook's GotoRoom), and takes the stairs every third arrival; `IM
 only takes the stairs, down to the last floor and back up. The timing also lists the files a
 change frees. With `--quick-start 1
 --warp-to 17:0:2 --debug-auto-text --debug-strong` (main has no `--host`) both together time many
-room changes in one run.
+room changes in one run. Like a player, the walker can't leave a room while an enemy a scene
+placed is alive in it: the game keeps the doors shut until it falls, and the test hook's GotoRoom,
+Descend and Ascend refuse with 3. The walker then attacks it, or Data Drains it once a Data Bug
+(area 17's Headhunter in floor 0 room 2) has taken a few swings. Before this, the hook teleported
+past the shut doors and the next room freed the enemy's model: back in its room, the game halted
+in `ccStream::GetChunkAdrsF`.
 
 ### After a game over: the desktop and The World again
 
