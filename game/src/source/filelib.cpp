@@ -10,6 +10,7 @@
 #include "source/filelib.h"
 #ifdef PC_PORT
 #include "pc_files.h"
+#include "pc_room.h"
 #endif
 #include "source/loaddisp.h"
 #include "source/sndlib.h"
@@ -452,6 +453,15 @@ static void LoadSceneFiles(ccTscb* tsm)
     if (ccSnd) {
         ccSnd->wordsOffFlag = 0;
     }
+#ifdef PC_PORT
+    if (PC_RoomTiming()) {
+        long long bytes = 0;
+        for (const auto& read : pending) {
+            bytes += read.file.size;
+        }
+        PC_RoomTime("files read (files, bytes)", static_cast<long long>(pending.size()), bytes);
+    }
+#endif
 }
 
 static void ccFileListLoad(void* data)

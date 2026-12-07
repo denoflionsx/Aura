@@ -1,4 +1,7 @@
 #ifdef PC_PORT
+#ifdef PC_PORT
+#include "pc_room.h"
+#endif
 #include "pc_hud.h"
 #endif
 
@@ -7521,6 +7524,9 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
     unsigned char direc;
     float blocksize = kCellUnits;
     ccDummyPosRotChunk* dmyPosRot;
+#ifdef PC_PORT
+    PC_RoomTime("request: a door touched");
+#endif
     here = MapHere(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
     next = MapNext(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
     direc = MapDir(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));

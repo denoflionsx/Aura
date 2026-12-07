@@ -1,3 +1,6 @@
+#ifdef PC_PORT
+#include "pc_room.h"
+#endif
 #include "source/itemtbl.h"
 #include "source/savext.h"
 #include <cstring>
@@ -246,6 +249,9 @@ void ccGame::ChangeScene(int a, int t, int fd, int d, int f, int b)
     inBattleCnt = 0;
     inBattleDist = 2200.0f;
 
+#ifdef PC_PORT
+    PC_RoomTime("request", area, block);
+#endif
     ChangeRequest(6, 7);
 }
 
@@ -769,6 +775,9 @@ static void ccSetupToppage()
     ccSetFileListToppage();
 
     ccFileExistCheck(0);
+#ifdef PC_PORT
+    PC_RoomTime("file list");
+#endif
 
     ccEnableThEvent(2);
     if (game->request[0]) {
@@ -851,11 +860,17 @@ static void ccSetupGameCtrl()
 
     ccStoreSpcCondition();
 
+#ifdef PC_PORT
+    PC_RoomTime("setup");
+#endif
     FadeScreen(fn, 10, 0, 0x80000000);
     while (game->fade->CheckFade(fn)) {
         game->fade->SendPacket();
         ccBreathThread(1);
     }
+#ifdef PC_PORT
+    PC_RoomTime("faded out");
+#endif
 
     if (game->CheckSceneReplace()) {
         ccAllSoundOff();
@@ -985,7 +1000,13 @@ static void ccSetupGameCtrl()
         }
     }
 
+#ifdef PC_PORT
+    PC_RoomTime("sound");
+#endif
     ccLoadResourceFL();
+#ifdef PC_PORT
+    PC_RoomTime("files loaded");
+#endif
 
     if (game->setupMode) {
         if (strPtr) {
@@ -1024,7 +1045,13 @@ static void ccSetupGameCtrl()
 
     ccStartThread(ccThParticle, 0x62, 0x800)->param[0] = 0;
 
+#ifdef PC_PORT
+    PC_RoomTime("threads");
+#endif
     worldman->GO(area);
+#ifdef PC_PORT
+    PC_RoomTime("world built");
+#endif
     ccGetStartPositions(1, 2, 3);
 
     rebootSpcManager();
@@ -1033,6 +1060,9 @@ static void ccSetupGameCtrl()
     if (game->request[0]) {
         return;
     }
+#ifdef PC_PORT
+    PC_RoomTime("events");
+#endif
 
     SetGameStart(1, ccSnd);
 
@@ -1042,6 +1072,9 @@ static void ccSetupGameCtrl()
         ccBreathThread(1);
     }
     game->fade->DeleteFade(fn);
+#ifdef PC_PORT
+    PC_RoomTime("faded in");
+#endif
 
     game->setupMode = 0;
     scFadeDef->Init();

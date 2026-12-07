@@ -266,6 +266,15 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
+### Room changes: timing and walking (issue #14)
+
+`IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door
+was touched (or the change was asked for), the frames since, and the files and bytes read.
+`IMOQ_TEST_ROOMS=N` walks Kite through the doors to another room of the dungeon floor every N
+frames (the test hook's GotoRoom), and takes the stairs every third arrival. With `--quick-start 1
+--warp-to 17:0:2 --debug-auto-text --debug-strong` (main has no `--host`) both together time many
+room changes in one run.
+
 ### After a game over: the desktop and The World again
 
 Bugs that only show the second time round (issue #3: objects of the first visit left pointing at
