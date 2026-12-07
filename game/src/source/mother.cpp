@@ -847,6 +847,29 @@ static void ccSetupNewGame()
     cameraInit(0);
 }
 
+#ifdef PC_PORT
+extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' Room changes
+#endif
+
+// The scene change's fades, out and in, in ticks: the game's 10, or with PC Settings' Room changes
+// (issue #14) shorter for a walk from room to room in a dungeon, through a door or down or up the
+// stairs (a floor's rooms are all loaded, and a new floor reads a file or two: the fades only hide
+// the room being set up). Entering and leaving the dungeon, and every other change, keep the game's.
+static int RoomFadeTicks()
+{
+#ifdef PC_PORT
+    if (game->area == 2 && game->areaPrev == 2 && game->dungeonPrev == game->dungeon && (game->floorPrev != game->floor || game->blockPrev != game->block)) {
+        switch (imoq_room_changes()) {
+        case 1:
+            return 3;
+        case 2:
+            return 1;
+        }
+    }
+#endif
+    return 10;
+}
+
 static void ccSetupGameCtrl()
 {
     ccTscb* tscb = nullptr;
@@ -863,13 +886,14 @@ static void ccSetupGameCtrl()
 #ifdef PC_PORT
     PC_RoomTime("setup");
 #endif
-    FadeScreen(fn, 10, 0, 0x80000000);
+    const int fadeTicks = RoomFadeTicks();
+    FadeScreen(fn, fadeTicks, 0, 0x80000000);
     while (game->fade->CheckFade(fn)) {
         game->fade->SendPacket();
         ccBreathThread(1);
     }
 #ifdef PC_PORT
-    PC_RoomTime("faded out");
+    PC_RoomTime("faded out", fadeTicks);
 #endif
 
     if (game->CheckSceneReplace()) {
@@ -1066,7 +1090,7 @@ static void ccSetupGameCtrl()
 
     SetGameStart(1, ccSnd);
 
-    game->fade->ContinueFade(fn, 10, 0);
+    game->fade->ContinueFade(fn, fadeTicks, 0);
     while (game->fade->CheckFade(fn)) {
         game->fade->SendPacket();
         ccBreathThread(1);

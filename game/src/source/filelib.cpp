@@ -11,6 +11,7 @@
 #ifdef PC_PORT
 #include "pc_files.h"
 #include "pc_room.h"
+extern "C" void ps2_log(const char* fmt, ...);
 #endif
 #include "source/loaddisp.h"
 #include "source/sndlib.h"
@@ -250,6 +251,12 @@ void ccFileExistCheck(int loadtype)
         FileListEntry actual;
         NormalizeCcsName(actual, loaded.stream->ccsName);
         if (strcmp(loaded.name, actual.name) == 0) {
+#ifdef PC_PORT
+            if (PC_RoomTiming()) {
+                PC_RoomTime(loaded.added ? "freed an added file (category)" : "freed a file (category)", loaded.category);
+                ps2_log("[room]   %s", loaded.name);
+            }
+#endif
             delete loaded.stream;
             loaded.stream = nullptr;
         }

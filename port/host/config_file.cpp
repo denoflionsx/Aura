@@ -210,3 +210,13 @@ extern "C" void imoq_autosave_set_next(int n)
     host::config::set("autosave-next", std::to_string(n));
 }
 
+
+// Room changes in dungeons (issue #14: game/src/source/mother.cpp, RoomFadeTicks): "room-changes"
+// in imoq.ini, or $IMOQ_ROOM_CHANGES first: "" the game's fades (0), "quick" short ones (1),
+// "instant" a cut (2).
+extern "C" int imoq_room_changes()
+{
+    const char* e = std::getenv("IMOQ_ROOM_CHANGES");
+    std::string m = e && *e ? std::string(e) : host::config::get("room-changes");
+    return m == "quick" ? 1 : m == "instant" ? 2 : 0;
+}

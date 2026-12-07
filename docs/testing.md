@@ -271,7 +271,9 @@ folder with its own `imoq.ini`. Check the file afterwards: comments and other li
 `IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door
 was touched (or the change was asked for), the frames since, and the files and bytes read.
 `IMOQ_TEST_ROOMS=N` walks Kite through the doors to another room of the dungeon floor every N
-frames (the test hook's GotoRoom), and takes the stairs every third arrival. With `--quick-start 1
+frames (the test hook's GotoRoom), and takes the stairs every third arrival; `IMOQ_TEST_ROOMS=stairs:N`
+only takes the stairs, down to the last floor and back up. The timing also lists the files a
+change frees. With `--quick-start 1
 --warp-to 17:0:2 --debug-auto-text --debug-strong` (main has no `--host`) both together time many
 room changes in one run.
 

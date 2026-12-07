@@ -401,6 +401,9 @@ void test_rooms_frame()
     static int every = -2, wait, target = -1, tries;
     if (every == -2) {
         const char* e = getenv("IMOQ_TEST_ROOMS");
+        if (e && strncmp(e, "stairs:", 7) == 0) {
+            e += 7;
+        }
         every = e && *e ? atoi(e) : -1;
     }
     if (every <= 0 || !game || !worldman || !ccTestWorld || game->area != 2 || game->request[0]) {
@@ -412,18 +415,40 @@ void test_rooms_frame()
     }
     wait = 0;
     int rooms = d->room.Height();
+    // IMOQ_TEST_ROOMS=stairs:N: only the stairs, down to the last floor and back up, walking to each
+    // floor's stair room first
+    static const bool stairs = getenv("IMOQ_TEST_ROOMS") && strncmp(getenv("IMOQ_TEST_ROOMS"), "stairs", 6) == 0;
+    static bool going_up;
     static int arrivals;
-    if (target >= 0 && target == game->GetBlock() && ++arrivals % 3 == 0) {
-        // every third arrival, the stairs: down, or up when there's no floor below
-        int r = ccTestWorld->command(imoq::TestCommand::Descend, 0);
+    if (target >= 0 && target == game->GetBlock() && (stairs || ++arrivals % 3 == 0)) {
+        // the stairs: down, or up when there's no floor below
+        int r = going_up ? 0 : ccTestWorld->command(imoq::TestCommand::Descend, 0);
         if (r == 0) {
+            going_up = d->level > 0;
             r = ccTestWorld->command(imoq::TestCommand::Ascend, 0);
+            if (r == 0) {
+                going_up = false;
+            }
         }
-        ps2_log("[rooms] the stairs from floor %d: %d", d->level, r);
+        ps2_log("[rooms] the stairs %s from floor %d: %d", going_up ? "up" : "down", d->level, r);
         target = -1;
         return;
     }
-    if (target < 0 || target == game->GetBlock()) {
+    if (stairs && (target < 0 || target != game->GetBlock())) {
+        int want = going_up ? d->UpRoom[d->level] : d->DownRoom[d->level];
+        if (want == d->NoRoom() || want < 0) {
+            going_up = !going_up;
+            want = going_up ? d->UpRoom[d->level] : d->DownRoom[d->level];
+        }
+        if (target != want) {
+            target = want;
+            ps2_log("[rooms] to the %s stairs' room %d on floor %d", going_up ? "up" : "down", target, d->level);
+        }
+    }
+    if (stairs && target == game->GetBlock()) {
+        return; // (the stairs next time)
+    }
+    if (!stairs && (target < 0 || target == game->GetBlock())) {
         target = rooms > 1 ? rand() % rooms : -1;
         tries = 0;
         if (target == game->GetBlock()) {

@@ -206,6 +206,13 @@ window and the debug actions: Game (Controller, and the HUD size: the map and th
 from 40% to 100%, applied at once; `--hud-scale` sets it at start) and Debug (Performance, Party
 members, Warp, save anywhere, GS capture).
 
+Room changes in dungeons (issue #14): PC Settings, Game, **Room changes**, saved as `room-changes`
+in `imoq.ini` (`$IMOQ_ROOM_CHANGES` first). **Original** keeps the game's fades (Kite can move about
+0.5 s after touching a door, the picture is back at 0.8 s); **Quick** shortens them (0.27 s and
+0.33 s); **Instant** cuts (about 0.2 s). It covers doors and stairs inside a dungeon; entering and
+leaving it keep the game's fades. Nothing is loaded there to wait for: a floor's rooms are all in
+memory, and a new floor reads a file or two.
+
 Controls: the controller window (menu: Game), where every DualShock 2 button and stick
 direction can be bound to a key and to a gamepad button, stick or trigger (click a
 binding, then press; right-click clears), the gamepad and stick deadzone chosen, and each
