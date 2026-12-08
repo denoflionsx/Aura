@@ -266,6 +266,22 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
+### Room changes: timing and walking (issue #14)
+
+`IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door
+was touched (or the change was asked for), the frames since, and the files and bytes read.
+`IMOQ_TEST_ROOMS=N` walks Kite through the doors to another room of the dungeon floor every N
+frames (the test hook's GotoRoom), and takes the stairs every third arrival; `IMOQ_TEST_ROOMS=stairs:N`
+only takes the stairs, down to the last floor and back up. The timing also lists the files a
+change frees. With `--quick-start 1
+--warp-to 17:0:2 --debug-auto-text --debug-strong` (main has no `--host`) both together time many
+room changes in one run. Like a player, the walker can't leave a room while an enemy a scene
+placed is alive in it: the game keeps the doors shut until it falls, and the test hook's GotoRoom,
+Descend and Ascend refuse with 3. The walker then attacks it, or Data Drains it once a Data Bug
+(area 17's Headhunter in floor 0 room 2) has taken a few swings. Before this, the hook teleported
+past the shut doors and the next room freed the enemy's model: back in its room, the game halted
+in `ccStream::GetChunkAdrsF`.
+
 ### After a game over: the desktop and The World again
 
 Bugs that only show the second time round (issue #3: objects of the first visit left pointing at

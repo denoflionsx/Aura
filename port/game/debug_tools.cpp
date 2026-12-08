@@ -35,6 +35,8 @@
 #include "source/common.h"
 #include "source/enemy.h"
 #include "source/enetable.h"
+#include "source/testhook.h"
+#include "pc_room.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
@@ -382,9 +384,118 @@ int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
     return dmg;
 }
 
+// IMOQ_TEST_ROOMS=N (testing, issue #14): in a dungeon, a walk through the doors to another room of
+// the floor every N frames (the test hook's GotoRoom, as the runner walks), for timing room changes
+// (IMOQ_ROOM_TIMING).
+void test_rooms_frame()
+{
+    // (IMOQ_ROOM_TIMING: the first frame Kite is free again after a scene change)
+    static bool was_busy;
+    if (PC_RoomTiming() && game && eventMng) {
+        bool busy = game->request[0] || !game->enableReset || eventMng->puppetShow || eventMng->GetEnablePhase() < 5;
+        if (was_busy && !busy) {
+            PC_RoomTime("Kite free");
+        }
+        was_busy = busy;
+    }
+    static int every = -2, wait, target = -1, tries;
+    if (every == -2) {
+        const char* e = getenv("IMOQ_TEST_ROOMS");
+        if (e && strncmp(e, "stairs:", 7) == 0) {
+            e += 7;
+        }
+        every = e && *e ? atoi(e) : -1;
+    }
+    if (every <= 0 || !game || !worldman || !ccTestWorld || game->area != 2 || game->request[0]) {
+        return;
+    }
+    DUNGEON* d = worldman->dungeon[game->GetDungeon()];
+    if (!d || ++wait < every) {
+        return;
+    }
+    wait = 0;
+    int rooms = d->room.Height();
+    // IMOQ_TEST_ROOMS=stairs:N: only the stairs, down to the last floor and back up, walking to each
+    // floor's stair room first
+    static const bool stairs = getenv("IMOQ_TEST_ROOMS") && strncmp(getenv("IMOQ_TEST_ROOMS"), "stairs", 6) == 0;
+    static bool going_up;
+    static int arrivals;
+    // (a scene's enemy shuts the room's doors, the test hook's 3: beat it, as a player has to)
+    static int fights;
+    const auto fight = [](int r) {
+        if (r != 3) {
+            return false;
+        }
+        // a Data Bug falls only to Data Drain, once it has outlasted a few swings (as the runner's defeat)
+        const bool drain = ccTestWorld->command(imoq::TestCommand::DataDrain, 0) == 1;
+        if (!drain) {
+            ccTestWorld->command(imoq::TestCommand::Attack, 0);
+        }
+        if (drain || fights++ % 20 == 0) {
+            ps2_log("[rooms] the doors stay shut in room %d: %s", game->GetBlock(), drain ? "Data Drain" : "attacking");
+        }
+        return true;
+    };
+    if (target >= 0 && target == game->GetBlock() && (stairs || ++arrivals % 3 == 0)) {
+        // the stairs: down, or up when there's no floor below
+        int r = going_up ? 0 : ccTestWorld->command(imoq::TestCommand::Descend, 0);
+        if (fight(r)) {
+            arrivals--; // (the stairs again next time)
+            return;
+        }
+        if (r == 0) {
+            going_up = d->level > 0;
+            r = ccTestWorld->command(imoq::TestCommand::Ascend, 0);
+            if (fight(r)) {
+                arrivals--;
+                return;
+            }
+            if (r == 0) {
+                going_up = false;
+            }
+        }
+        ps2_log("[rooms] the stairs %s from floor %d: %d", going_up ? "up" : "down", d->level, r);
+        target = -1;
+        return;
+    }
+    if (stairs && (target < 0 || target != game->GetBlock())) {
+        int want = going_up ? d->UpRoom[d->level] : d->DownRoom[d->level];
+        if (want == d->NoRoom() || want < 0) {
+            going_up = !going_up;
+            want = going_up ? d->UpRoom[d->level] : d->DownRoom[d->level];
+        }
+        if (target != want) {
+            target = want;
+            ps2_log("[rooms] to the %s stairs' room %d on floor %d", going_up ? "up" : "down", target, d->level);
+        }
+    }
+    if (stairs && target == game->GetBlock()) {
+        return; // (the stairs next time)
+    }
+    if (!stairs && (target < 0 || target == game->GetBlock())) {
+        target = rooms > 1 ? rand() % rooms : -1;
+        tries = 0;
+        if (target == game->GetBlock()) {
+            target = -1;
+        }
+        return;
+    }
+    int r = ccTestWorld->command(imoq::TestCommand::GotoRoom, target);
+    if (fight(r)) {
+        return;
+    }
+    if (r == 0 && ++tries > 3) {
+        target = -1; // (no such room, or no way there: another)
+    }
+    else if (r == 2) {
+        ps2_log("[rooms] from room %d toward room %d", game->GetBlock(), target);
+    }
+}
+
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
+    test_rooms_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
     // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
     static int gameover = -2, frames, in_boss;

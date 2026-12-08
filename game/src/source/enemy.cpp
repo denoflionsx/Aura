@@ -1,3 +1,8 @@
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+class ccStream;
+extern ccStream* ccscRoot; // system/libccs.cpp
+#endif
 #include "source/calc.h"
 #include "source/ccSaveData.h"
 #include "source/camera.h"
@@ -897,6 +902,17 @@ void ccEnemy::animEnemy()
     signed short lact;
     if (anmNumOld != anmNum) {
         strcpy((char*)anmName1, anmTbl[anmNum]);
+#ifdef PC_PORT
+        if (!ccsc || !ccsc->chunkIndex) { // (a freed enemy still run after a room change: issue #14's notes)
+            bool listed = false;
+            for (ccStream* c = ccscRoot; c; c = c->next) {
+                listed = listed || c == ccsc;
+            }
+            ps2_log("[enemy] %s (type 0x%x, objFlag %d) has no model stream: ccsc %p (%s, %u chunks, %s), room %d, at %.0f %.0f", base && base->name ? base->name : "?",
+                base ? base->type : 0, objFlag, (void*)ccsc, ccsc ? ccsc->ccsName : "-", ccsc ? ccsc->chunkIndexNum : 0, listed ? "still listed" : "not listed",
+                game ? game->GetBlock() : -1, pos[0], pos[1]);
+        }
+#endif
 
         anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmName1, 0), 0);
 

@@ -10,6 +10,8 @@
 #include "source/filelib.h"
 #ifdef PC_PORT
 #include "pc_files.h"
+#include "pc_room.h"
+extern "C" void ps2_log(const char* fmt, ...);
 #endif
 #include "source/loaddisp.h"
 #include "source/sndlib.h"
@@ -249,6 +251,12 @@ void ccFileExistCheck(int loadtype)
         FileListEntry actual;
         NormalizeCcsName(actual, loaded.stream->ccsName);
         if (strcmp(loaded.name, actual.name) == 0) {
+#ifdef PC_PORT
+            if (PC_RoomTiming()) {
+                PC_RoomTime(loaded.added ? "freed an added file (category)" : "freed a file (category)", loaded.category);
+                ps2_log("[room]   %s", loaded.name);
+            }
+#endif
             delete loaded.stream;
             loaded.stream = nullptr;
         }
@@ -452,6 +460,15 @@ static void LoadSceneFiles(ccTscb* tsm)
     if (ccSnd) {
         ccSnd->wordsOffFlag = 0;
     }
+#ifdef PC_PORT
+    if (PC_RoomTiming()) {
+        long long bytes = 0;
+        for (const auto& read : pending) {
+            bytes += read.file.size;
+        }
+        PC_RoomTime("files read (files, bytes)", static_cast<long long>(pending.size()), bytes);
+    }
+#endif
 }
 
 static void ccFileListLoad(void* data)

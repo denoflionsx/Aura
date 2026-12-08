@@ -216,6 +216,7 @@ const std::vector<IniRow>& game_rows()
         { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
+        { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
         { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Name", "name", {}, false, PC_DT_TEXT, "Player" },
     };

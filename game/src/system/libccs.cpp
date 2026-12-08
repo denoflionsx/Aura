@@ -9,6 +9,9 @@
 #include "system/libcc3d.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+#endif
 #include "system/ringbuff.h"
 #include "system/shadow.h"
 #include "system/syspcm.h"
@@ -551,6 +554,9 @@ ccChunkBasis* ccStream::GetChunkAdrsF(const char* name, int f)
     }
 
     if (!f) {
+#ifdef PC_PORT
+        ps2_log("[ccs] no chunk %s in %.32s: the game halts", name, ccsName);
+#endif
         ccHalt();
     }
     return 0;
