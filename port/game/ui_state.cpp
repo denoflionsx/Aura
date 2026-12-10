@@ -1304,7 +1304,9 @@ void PC_UiDamage(int col, int num, ccChar* ch)
     d.amount = num;
     d.color = (short)col;
     ccChar* by = ch->GetAffectPerson();
-    if (by && by != ch && by->base) { // (poison and the like name the victim: no source)
+    // (poison and the like name the victim: no source; the last affect's source may since have
+    // been deleted, e.g. an enemy whose hit lands after it died: only a listed one, by pointer)
+    if (by && by != ch && (listed(by, cmndPcRoot) || listed(by, cmndEneRoot) || listed(by, cmndObjRoot)) && by->base) {
         d.source_key = imoq_ui_key(by);
         d.source_id = char_id(by);
     }
