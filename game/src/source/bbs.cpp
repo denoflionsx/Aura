@@ -1239,7 +1239,9 @@ void ccScrollBar::SetPos(int lpos)
 {
     m_lPos = lpos;
 
-    if (m_lmax - m_lmin <= 0) {
+    // PC: a list exactly one page long has nothing to scroll; the original divided by zero there (no
+    // trap on the PS2, but a crash on a PC and in a browser).
+    if (m_lmax - m_lmin <= 0 || m_lmax - m_lmin - m_nPage <= 0) {
         m_bPos = 0;
     }
 

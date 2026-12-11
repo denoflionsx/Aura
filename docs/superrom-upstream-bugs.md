@@ -77,3 +77,9 @@ merge mistakes of ours.
     again around a scene change; a fade that runs in between (seen just after Vol. 3's G202, at a
     gate hack's transfer) reads a null `ccMenu`: the PS2 reads low memory and goes on, a host
     crashes. Fix: wait for the controller (or skip the fade) when `ccMenu` is null.
+
+12. **The board's scroll bar divides by zero for a list exactly one page long** (bbs.cpp
+    `ccScrollBar::SetPos`: `/ (m_lmax - m_lmin - m_nPage)`). The pages are 18 threads, 7 post
+    rows and 10 text lines, so a thread of 6 replies or a post of 10 lines hits it. The PS2's
+    divide doesn't trap; a PC crashes (SIGFPE), and a browser stops ("divide by zero", seen on the
+    web build's board). Fix: no position (0) when the range is at most one page.
