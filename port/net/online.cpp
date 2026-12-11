@@ -1272,7 +1272,9 @@ void on_message(const net::Event& e)
         return;
     }
     Remote& r = g_remotes[e.peer];
-    if (e.data[0] == kTell) { // (a private line: the log only, no bubble)
+    // A private line: the log only, no bubble. Type 41 is also the hub's kNoInstance (below): a
+    // dedicated server sends no tells, so from one it's that.
+    if (e.data[0] == kTell && !is_server_locked(e.peer)) {
         std::string text = clean(std::string(e.data.begin() + 1, e.data.end()));
         if (!text.empty()) {
             ps2_log("[chat] %s (tell): %s", r.name.c_str(), text.c_str());

@@ -6,6 +6,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## Latest
+- Dedicated servers: when no server could open your area right away, the hub's notice was misread as a private chat line, so you waited the full 15 seconds. It's read now.
 - Fixed: a crash when a skill missed after the enemy that used it had died.
 - PC Settings: Room changes (Game page) shortens the fade between rooms in a dungeon, through doors and on the stairs. Original keeps the game's fades, Quick shortens them, Instant all but skips them. Entering and leaving a dungeon fade as before.
 - Online: a party member no longer crashes now and then when following the leader into a dungeon or another area while the leader's enemies are dying.
