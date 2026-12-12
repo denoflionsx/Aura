@@ -90,6 +90,14 @@ mods/my-hud/
     break the frame for the others.
 - **Window names:** two mods can use the same window titles; each mod's windows are its own.
 
+## Online
+
+- UI mods work in online sessions.
+- A mod's `ui/` folder is the player's own: it never makes players' setups differ, so others in a
+  session don't need your UI mods.
+- What `game` shows is your own game's view of the session.
+- `input.press` is the same as you pressing the button.
+
 ## Testing and debugging
 
 | | |

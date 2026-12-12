@@ -575,7 +575,7 @@ before going on with the whole conversion.
    *Input actions (`port/host/input.cpp`):* every DualShock 2 control the game reads is an action
    bound to up to four inputs of any kind: keys, mouse buttons, the wheel (held a few fields, as
    the game reads the pad once a frame), gamepad buttons and axes. The mouse can turn the camera:
-   its motion turns and tilts the camera directly (camera.cpp and
+   its motion turns and tilts the camera directly (the online branch's hook in camera.cpp,
    port/game/mouse_camera.cpp: the following camera takes only the stick's turn, so a stick
    deflection couldn't tilt it; sensitivity, invert Y) while the right button is held, the wheel
    moving it nearer or farther (a wheel direction bound to a control presses that instead), the
@@ -733,7 +733,7 @@ before going on with the whole conversion.
    (or where the game's own texture was). Bigger still would need the renderer to take textures
    from their chunks instead of GS memory (the records-only renderer of the GS retirement).
    Checked: a 256 x 256 rainbow image stored 32-bit and a 512 x 512 one stored 8-bit draw on
-   Kite on Vulkan and the built-in renderer.
+   Kite on Vulkan and the builtin renderer, and a guest online sees the host's 32-bit look.
    *New bones:* a skin joint in the glTF that isn't one of the clump's objects becomes a bone of
    its own on import (`new_bones`), named as in the glTF and under its glTF parent (one of the
    body's bones or another new one; 64 bones at most, the game's bone ids being 6 bits): a name,
@@ -743,7 +743,8 @@ before going on with the whole conversion.
    resampled as the other tracks), or its rest pose from the glTF held. The game moves only the
    bones a motion names, so in another file's motion (an event's, a class move retargeted) the
    bone stays as the body's last motion left it, following its parent. Importing again finds the
-   bone already there and adds nothing. Checked: Kite's head skinned to a new bone under the
+   bone already there and adds nothing. A body with new bones isn't shared online (its skeleton
+   and motions differ from the receiver's). Checked: Kite's head skinned to a new bone under the
    head, swung only in its idle motion, swings standing and is still walking and running, on
    both renderers.
    *Faces that change:* the game's own faces change only in the streamed cutscenes: Kite's
@@ -813,7 +814,15 @@ before going on with the whole conversion.
    mesh in its export (one primitive and PNG per material), the export as it was kept in
    `blender/original/` (the game reads only `blender/` itself) so every import starts from it;
    the game imports it on its next start. Checked: Malon (a PlayAs zobj) as Kite in the game,
-   idling and walking on Windows.
+   idling and walking on Windows. *As a new body* (the online builds only: the Studio's `new-bodies` feature, on by default
+   there, since only their game reads `bodies.json`; **Add it as a new body**, `--new-body <name>
+   [--base <cast member>] [--class <class>]`; `charimp/newbody.rs`): the body's folder copied
+   beside it under a new file (`c` + the name's first three letters + `body`, or the file the
+   mod's `bodies.json` already gives that name), its names changed as `--swap` changes them (the
+   motions' prefix in file names and JSON, the export's `.gltf` and `basis.json` included, and
+   the Header's name), the import written into the copy's export, and the body listed in
+   `bodies.json` (online.md: New bodies). The copy keeps all the motions of the body it came
+   from, so it moves with its own file. Checked: Malon as body 18 (`cmalbody`) in the town.
    *Unrigged models* (`.obj` with its `.mtl` and textures; `charimp/obj.rs`: its objects or
    groups kept as the model's pieces, a model lying along Z stood up) get a skeleton from their
    shape, for a person standing with the arms out or down (turned round when the toes point
@@ -1042,7 +1051,7 @@ before going on with the whole conversion.
    palette, ideal as a generic fallback for animated or edited palettes. Missing pairs without a
    fallback retain the original. PNGs must be non-interlaced and scaled by an integer from 1 to 8.
    Workers decode them on first use, drawing the original in the meantime. `IMOQ_TEX_REPLACE=0`
-   disables the packs.
+   disables the packs. Online, files under `textures/` are personal and excluded from server checks.
    *Imported textures at full size.* A texture the Blender import makes from a larger image than
    GS memory holds (a body's 512 KB, so 512x512 at 256 colours at most) keeps the image beside it
    (`TEX_<name>.hd.png`, the game's size times a whole factor up to 8; `"hd"` in `ccs.json`). When
@@ -1090,3 +1099,5 @@ Order: 0, 1, 3, 2 (the heap), 5, 2 (the rest), 6, 4, 7, 8, 9.
   reference, and `main`'s later fixes to it are ported to `game/` by hand.
 - The modern renderer (milestone 5, stage 2) is on SDL_GPU (SDL3, already a dependency), with
   SPIR-V shaders built with the program: Vulkan first, D3D12 and Metal through SDL later.
+- Online and server merge from `main`; whatever lands on `main` from here merges up after each
+  milestone, not in one batch.
