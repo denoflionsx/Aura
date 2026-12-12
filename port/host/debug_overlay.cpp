@@ -391,63 +391,71 @@ void draw_graphics_window()
     };
 
     ImGui::SeparatorText("Presets");
-    if (ImGui::Button("Modern PC (Recommended)")) { float ui = s.imgui_scale; s = settings::make_modern_preset(); s.imgui_scale = ui; changed = true; }
+    if (ImGui::Button("Modern PC")) { float ui = s.imgui_scale; s = settings::make_modern_preset(); s.imgui_scale = ui; changed = true; }
     ImGui::SameLine();
     if (ImGui::Button("Classic PS2")) { float ui = s.imgui_scale; s = settings::make_classic_preset(); s.imgui_scale = ui; changed = true; }
     ImGui::SameLine();
     if (ImGui::Button("Save Settings")) { settings::set(s); settings::save(); }
 
     ImGui::SeparatorText("Resolution & Aspect Ratio");
-    const char* rm_names[] = { "Match Window (Recommended)", "Window Scale (%)", "PS2 Multiple (512x448 x N)" };
+    const char* rm_names[] = { "Match Window", "Window Scale (%)", "PS2 Multiple (512x448 x N)" };
     enum_combo("Resolution Mode", s.resolution_mode, rm_names, 3);
     if (s.resolution_mode == ResolutionMode::ScalePercent) changed |= ImGui::SliderInt("Render Scale", &s.resolution_percent, 50, 200, "%d%%");
     else if (s.resolution_mode == ResolutionMode::Ps2Multiple) changed |= ImGui::SliderInt("PS2 Multiplier", &s.ps2_scale, 1, 8, "%dx");
 
-    const char* am_names[] = { "Free Aspect / Widescreen (Recommended)", "16:9 Widescreen", "4:3 Classic PS2" };
+    const char* am_names[] = { "Free Aspect", "16:9", "4:3" };
     enum_combo("Aspect Ratio", s.aspect_mode, am_names, 3);
-    const char* fb_names[] = { "Ambient Mode (YouTube Glow)", "Classic Black Bars" };
-    enum_combo("Fixed-Aspect Backdrop", s.fixed_aspect_backdrop, fb_names, 2);
+    const char* fb_names[] = { "Ambient Mode", "Classic Black Bars" };
+    enum_combo("Letterbox style", s.fixed_aspect_backdrop, fb_names, 2);
     if (s.fixed_aspect_backdrop == FixedAspectBackdrop::AmbientMode) {
         changed |= ImGui::SliderFloat("Ambient Brightness", &s.ambient_brightness, 0.1f, 1.0f, "%.2f");
         changed |= ImGui::SliderFloat("Ambient Blur", &s.ambient_blur, 0.25f, 2.0f, "%.2f");
     }
-    const char* uf_names[] = { "Sharp Bilinear (Recommended)", "Bilinear", "Nearest (Classic)" };
+    const char* uf_names[] = { "Sharp Bilinear", "Bilinear", "Nearest" };
     enum_combo("Upscale Filter", s.upscale_filter, uf_names, 3);
 
-    ImGui::SeparatorText("Quality & Classic Visuals");
-    const char* tf_names[] = { "16x Anisotropic (Modern)", "Trilinear", "Bilinear", "Classic PS2 (Per-Material)" };
+    ImGui::SeparatorText("Options");
+    const char* tf_names[] = { "16x Anisotropic", "Trilinear", "Bilinear", "Classic PS2 (Per-Material)" };
     enum_combo("Texture Filtering", s.texture_filter, tf_names, 4);
     {
         int ms = (s.msaa_samples >= 4) ? 2 : (s.msaa_samples >= 2) ? 1 : 0;
         const char* ms_names[] = { "Off", "2x MSAA", "4x MSAA" };
         if (ImGui::Combo("Anti-Aliasing (MSAA)", &ms, ms_names, 3)) { s.msaa_samples = (ms == 2) ? 4 : (ms == 1) ? 2 : 1; changed = true; }
     }
-    const char* dm_names[] = { "Modern (Half-Res CoC Bokeh)", "Classic PS2 Approximation", "Off" };
+    const char* dm_names[] = { "Modern", "PS2", "Off" };
     enum_combo("Depth of Field", s.dof_mode, dm_names, 3);
-    const char* sm_names[] = { "Full-Res Soft (Modern)", "Full-Res Sharp", "Classic Low-Res", "Off" };
+    const char* sm_names[] = { "Full-Res Soft", "Full-Res Sharp", "PS2", "Off" };
     enum_combo("Shadows", s.shadow_mode, sm_names, 4);
-    changed |= ImGui::Checkbox("Classic PS2 Anti-Flicker (1-scanline blend)", &s.ps2_anti_flicker);
+    changed |= ImGui::Checkbox("PS2 Antiflicker", &s.ps2_anti_flicker);
 
-    ImGui::SeparatorText("Framerate & Timestep");
+    ImGui::SeparatorText("Framerate");
     if (ImGui::Checkbox("Dynamic Timestep", &s.dynamic_timestep)) {
         if (s.dynamic_timestep) s.interpolation = false;
         changed = true;
     }
     ImGui::BeginDisabled(s.dynamic_timestep);
-    changed |= ImGui::Checkbox("Smooth High-FPS Interpolation (Classic Timestep Only)", &s.interpolation);
+    changed |= ImGui::Checkbox("Interpolation", &s.interpolation);
     ImGui::EndDisabled();
-    changed |= ImGui::Checkbox("VSync (Caps GPU Usage to Refresh Rate)", &s.vsync);
+    changed |= ImGui::Checkbox("VSync", &s.vsync);
     {
-        static const int caps[] = { 0, 30, 60, 120, 144, 240 };
-        static const char* cap_names[] = { "None (240 FPS)", "30 FPS (Classic)", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
-        int idx = 0; for (int i = 0; i < 6; i++) if (s.fps_cap == caps[i]) idx = i;
-        if (ImGui::Combo("FPS Cap", &idx, cap_names, 6)) { s.fps_cap = caps[idx]; changed = true; }
+        char custom_cap[24];
+        const char* cap_names[] = { "Monitor Refresh", "30 FPS (Classic)", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "240 FPS", custom_cap };
+        int index = settings::FPS_Cap_Index(s.fps_cap);
+        int count = IM_ARRAYSIZE(kFpsCaps);
+        if (index == count) {
+            std::snprintf(custom_cap, sizeof(custom_cap), "%d FPS", s.fps_cap);
+            ++count;
+        }
+        if (ImGui::Combo("FPS Cap", &index, cap_names, count) && index < IM_ARRAYSIZE(kFpsCaps)) {
+            s.fps_cap = kFpsCaps[index];
+            changed = true;
+        }
     }
 
-    ImGui::SeparatorText("HUD Layout (Minimap & Party Panels)");
+    ImGui::SeparatorText("HUD");
     changed |= ImGui::SliderFloat("Global HUD Scale", &s.hud_scale, 0.4f, 1.5f, "%.2fx");
-    changed |= ImGui::Checkbox("Anchor HUD to Widescreen Edges", &s.hud_anchor_edges);
-    if (ImGui::Button(s.hud_edit_mode ? "Finish HUD Edit Mode" : "Edit HUD Layout (Drag & Drop)")) { s.hud_edit_mode = !s.hud_edit_mode; changed = true; }
+    changed |= ImGui::Checkbox("Expand HUD to edges", &s.hud_anchor_edges);
+    if (ImGui::Button(s.hud_edit_mode ? "Finish HUD Edit Mode" : "Edit HUD Layout")) { s.hud_edit_mode = !s.hud_edit_mode; changed = true; }
     ImGui::SameLine();
     if (ImGui::Button("Reset HUD Layout")) { settings::reset_hud_layout(s); changed = true; }
 
@@ -700,7 +708,7 @@ void draw_menu()
 #endif
         ImGui::Separator();
         RenderSettings s = settings::get();
-        if (ImGui::MenuItem("Edit HUD Layout (Drag & Drop)", nullptr, &s.hud_edit_mode)) settings::set(s);
+        if (ImGui::MenuItem("Edit HUD Layout", nullptr, &s.hud_edit_mode)) settings::set(s);
         ImGui::Separator();
         if (ImGui::MenuItem("Restart the game...")) ask_restart();
         if (ImGui::MenuItem("Quit...")) ask_quit();

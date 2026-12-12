@@ -354,9 +354,11 @@ namespace {
 
 float target_present_hz(const RenderSettings& s)
 {
-    if (!s.interpolation) return (s.fps_cap > 0 && s.fps_cap < 60) ? static_cast<float>(s.fps_cap) : 60.0f;
-    if (s.fps_cap > 0) return s.vsync ? std::min(g_display_hz, static_cast<float>(s.fps_cap)) : static_cast<float>(s.fps_cap);
-    return std::min(g_display_hz, static_cast<float>(kMaxFps));
+    float cap = s.fps_cap == kMonitorRefreshFps ? g_display_hz : static_cast<float>(s.fps_cap);
+    if (!s.interpolation) {
+        return std::min(cap, 60.0f);
+    }
+    return s.vsync ? std::min(g_display_hz, cap) : cap;
 }
 
 void advance_present_schedule(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::time_point after, std::chrono::nanoseconds period)

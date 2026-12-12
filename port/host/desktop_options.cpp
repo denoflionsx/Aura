@@ -19,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -48,7 +49,6 @@ std::vector<std::string> list(std::initializer_list<const char*> l)
 // The resolution: the window's, a scale of it, or a multiple of the PS2's picture. (The game's
 // text draws no percent sign: scales are written x0.75.)
 const int kPercents[] = { 50, 75, 100, 125, 150, 200 };
-const int kFps[] = { 0, 30, 60, 120, 144 };
 const int kMsaa[] = { 1, 2, 4, 8 };
 
 bool same_as(const RenderSettings& a, const RenderSettings& b)
@@ -156,16 +156,20 @@ const Row kDisplay[] = {
             }
         } },
     { "V-sync", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.vsync ? 1 : 0; }, [](RenderSettings& s, int c) { s.vsync = c != 0; } },
-    { "Frame limit", [] { return list({ "Off (240)", "30", "60", "120", "144" }); },
-        [](const RenderSettings& s) {
-            for (int i = 0; i < 5; i++) {
-                if (kFps[i] == s.fps_cap) {
-                    return i;
-                }
+    { "Frame limit", [] {
+            auto names = list({ "Monitor refresh", "30", "60", "90", "120", "144", "240" });
+            int cap = get().fps_cap;
+            if (FPS_Cap_Index(cap) == static_cast<int>(names.size())) {
+                names.push_back(std::to_string(cap));
             }
-            return 0;
+            return names;
         },
-        [](RenderSettings& s, int c) { s.fps_cap = kFps[c]; } },
+        [](const RenderSettings& s) { return FPS_Cap_Index(s.fps_cap); },
+        [](RenderSettings& s, int c) {
+            if (c < static_cast<int>(std::size(kFpsCaps))) {
+                s.fps_cap = kFpsCaps[c];
+            }
+        } },
     { "HUD size",
         [] {
             std::vector<std::string> v;

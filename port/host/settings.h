@@ -13,10 +13,10 @@ enum class TextureFilterMode : int { Modern16xAF = 0, Trilinear = 1, Bilinear = 
 enum class DofMode : int { Modern = 0, Classic = 1, Off = 2 };
 enum class ShadowMode : int { FullResSoft = 0, FullResSharp = 1, ClassicLowRes = 2, Off = 3 };
 
-// The most frames a second the game draws, whatever the settings: with v-sync off and no frame
-// limit it ran at thousands, two cores and half the GPU for frames no display shows (and, online,
-// that much more to send).
+// The ceiling for fixed caps. Monitor refresh follows the display.
 constexpr int kMaxFps = 240;
+constexpr int kMonitorRefreshFps = -1;
+constexpr int kFpsCaps[] = { kMonitorRefreshFps, 30, 60, 90, 120, 144, kMaxFps };
 
 struct RenderSettings {
     ResolutionMode resolution_mode = ResolutionMode::MatchWindow;
@@ -37,7 +37,7 @@ struct RenderSettings {
     bool dynamic_timestep = true;
     bool interpolation = false;
     bool vsync = true;
-    int fps_cap = 0; // (0: none of the player's own; kMaxFps holds either way)
+    int fps_cap = kMaxFps;
 
     float hud_scale = 1.0f;
     bool hud_anchor_edges = true;
@@ -55,6 +55,7 @@ bool save();
 RenderSettings get();
 void set(const RenderSettings& s);
 uint64_t generation();
+int FPS_Cap_Index(int fps_cap);
 
 RenderSettings make_modern_preset();
 RenderSettings make_classic_preset();
