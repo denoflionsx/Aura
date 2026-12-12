@@ -1,0 +1,282 @@
+//! The story on the server (milestone 7d): a story runner (imoq_world::story_runner) per story
+//! owner, the steps it opens sent to the players following it, and what their games tell it.
+//!
+//! - **Owners.** In a field or dungeon a party's story is its leader's (the members follow it, as
+//!   on the online branch); anywhere else (towns, the desktop) each player owns their own.
+//! - **Facts.** Each player's game reports what the conditions read that only it sees
+//!   (kStoryFacts sections); an owner's run its story. Actions (kOperate) count for one pass.
+//! - **Steps** go to the owner's followers as party notes from the server (kMember: a step to play
+//!   where it opened, the load phases passed, the owner's answers), and their games play them.
+//!   A step that waits holds the owner's runner until their game says it has played it
+//!   (kStoryDone).
+//! - **Story changes outside events** a player's game makes (kStoryInput: a BBS post, mail or
+//!   news read) count when the story has that post or mail to read.
+use crate::proto;
+use imoq_data::story::Story;
+use imoq_world::story::{Effect, Facts};
+use imoq_world::story_runner::{Note, Runner};
+use std::collections::VecDeque;
+
+/// One player's story as the server runs it.
+pub struct Owner {
+    pub runner: Runner,
+    /// What their game last reported (all sections; `core` once the first core came).
+    pub facts: Facts,
+    pub core: bool,
+    /// Actions their game tried, each for one pass: (num, target type bits, target story id).
+    pub operates: VecDeque<(i32, i32, i32)>,
+    /// Whose story they follow while it isn't their own (a party's leader in a field or dungeon),
+    /// and whether they share it: at the leader's progress when they began following, the
+    /// leader's steps go into their own story as their game plays them; not, they borrow it
+    /// (their game plays the steps, their story here stays as it was).
+    pub follows: Option<(imoq_net::Peer, bool)>,
+    /// The event positions their steps set (0x75: floor, block, number, dirc, pos) at the place
+    /// `ev_place` (the game's are cleared with the scene).
+    pub ev_pos: Vec<(i32, i32, i32, i32, [i32; 3])>,
+    pub ev_place: [i32; 4],
+    /// An event's portals and enemies made before the field they belong in opened here (a load's
+    /// phase-0 steps come before the game says it's in the field): (step, the effect), made when
+    /// the owner enters the field, dropped at another place.
+    pub held_entries: Vec<(i32, usize, Effect)>,
+    /// The story's boss whose event came before they reached its stage (7f: the step runs on the
+    /// floor the warp takes them from), until they're there; a change of place keeps it.
+    pub held_boss: Option<(i32, usize, Effect)>,
+    /// The frame the story began waiting for their party at a step that brings a boss in (their
+    /// members on the way to its stage), until all are in their field or `PARTY_BOSS_WAIT` has gone.
+    pub boss_party_since: Option<u64>,
+    /// A boss their game runs (not ported yet) whose event came before they reached its stage: its
+    /// Data Drain item is credited there.
+    pub game_boss: Option<i32>,
+    /// A step sent to them that takes them off the target list as it begins (MenuBan), until their
+    /// game says so itself or has played it: the word comes a moment later, and a portal beside
+    /// them opened first (the tutorial's lesson).
+    pub banned: Option<(i32, usize)>,
+    /// The frame they came into a field run here, until their story has looked at the place
+    /// (`settled`): the event that meets them there comes first, as in the game's load, not the
+    /// portal beside them.
+    pub settling: Option<u64>,
+    /// Steps sent to them (their own runner's or a leader's) and not yet played: only those count
+    /// (a shared story, the gains a step gives).
+    pub expected: VecDeque<(i32, usize)>,
+    /// The notes their runner sent since they came to `ev_place` (a step's (grp, ev), the
+    /// message): a party member who starts following them there gets these first. Members trail
+    /// their leader through gates, stairs and event points; before, the steps that open as the
+    /// leader arrives (a field's arrival scene) went to the leader alone.
+    pub place_notes: Vec<(Option<(i32, usize)>, Vec<u8>)>,
+}
+
+impl Owner {
+    pub fn new(story: Story) -> Owner {
+        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, expected: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, boss_party_since: None, game_boss: None, place_notes: Vec::new() }
+    }
+
+    /// Following `leader` (whose story is `theirs`) from now, or no one: shares when at its progress.
+    pub fn follow(&mut self, leader: Option<(imoq_net::Peer, &Story)>) -> Option<bool> {
+        let now = leader.map(|(l, theirs)| (l, theirs.progress() == self.runner.story.progress()));
+        if now.map(|n| n.0) == self.follows.map(|f| f.0) {
+            return None;
+        }
+        self.follows = now;
+        self.expected.clear();
+        now.map(|n| n.1)
+    }
+
+    /// A step sent to them.
+    pub fn sent(&mut self, grp: i32, ev: usize) {
+        if self.expected.len() >= 64 {
+            self.expected.pop_front();
+        }
+        self.expected.push_back((grp, ev));
+    }
+
+    /// Whether enemies and portals leave them alone: an event holds their scene.
+    pub fn unlisted(&self) -> bool {
+        self.facts.unlisted || self.banned.is_some() || self.settling.is_some()
+    }
+
+    /// Whether a player who came into a field `frames` ago is past the arrival: a second, and the
+    /// story they follow running there (`looked`); five seconds at most.
+    pub fn settled(frames: u64, looked: bool) -> bool {
+        let second = super::FRAMES_PER_SECOND as u64;
+        frames >= 5 * second || frames >= second && looked
+    }
+
+    /// Their game played a step: whether it was one sent to them (then no longer expected).
+    pub fn take_sent(&mut self, grp: i32, ev: usize) -> bool {
+        let Some(i) = self.expected.iter().position(|&e| e == (grp, ev)) else { return false };
+        self.expected.remove(i);
+        true
+    }
+
+    /// Following a leader whose story they share.
+    pub fn shares(&self) -> bool {
+        self.follows.is_some_and(|f| f.1)
+    }
+
+    /// An entry's event position (`ccEntryEventMng`): the first set with that number, from
+    /// `player` when its floor and block are 9999 or more; and its direction (degrees). None: no
+    /// such position (the game puts it at the origin).
+    pub fn entry_pos(&self, marker: i32, player: [f32; 3]) -> Option<([f32; 3], i32)> {
+        let &(floor, block, _, dirc, p) = self.ev_pos.iter().find(|e| e.2 == marker)?;
+        let mut pos = [p[0] as f32, p[1] as f32, p[2] as f32];
+        if floor >= 9999 && block >= 9999 {
+            pos = [pos[0] + player[0], pos[1] + player[1], pos[2] + player[2]];
+        }
+        Some((pos, dirc))
+    }
+
+    /// The facts for this frame's pass: the last reported, with the next action tried (while a
+    /// step plays the actions wait: the game's thread is inside it).
+    pub fn frame_facts(&mut self) -> Facts {
+        let mut f = self.facts.clone();
+        // (kept until a frame tries the story: one popped where none runs, as a scene's load sits
+        // at its last phase, was lost: G115's first talk)
+        if self.runner.tries(&f) {
+            if let Some((num, t, code)) = self.operates.pop_front() {
+                f.operate_set = num;
+                f.target = (num == 9 && code >= 0).then_some((t, code));
+            }
+        }
+        f
+    }
+}
+
+/// An event dungeon's event positions (`SetEventData`, area 2): its edit gimmicks of type 2, in
+/// the table's order, as `ev_pos` keeps them (floor, block, number, facing in degrees, place).
+/// (`GetEditDungeonPtr`: the area's first, whichever of its dungeons this is.)
+pub fn edit_event_positions(ev: i32) -> Vec<(i32, i32, i32, i32, [i32; 3])> {
+    let Some(e) = imoq_world::edit_dungeons::EDIT_DUNGEONS.iter().find(|e| e.ev == ev) else { return Vec::new() };
+    e.gims.iter().filter(|g| g.ty == 2).map(|g| (g.floor, g.index, g.kind, [0, 180, 90, -90].get(g.direc as usize).copied().unwrap_or(0), [g.x, g.y, 0])).collect()
+}
+
+/// Where a note says it was (net_story.cpp's StoryNote and PhaseNote): area, field (an event
+/// area's number, 0 none), dungeon (-1 outside one), part (a dungeon's room as floor * 256 + block,
+/// a field's block, 0 outside).
+pub fn note_place(f: &Facts) -> [i32; 4] {
+    let part = if f.area == 2 { f.floor * 256 + (f.block & 0xFF) } else if f.block > 0 { f.block } else { 0 };
+    [f.area, f.field, if f.area == 2 { f.dungeon } else { -1 }, part]
+}
+
+/// A runner's note as the message its followers get.
+pub fn note_message(n: &Note, f: &Facts) -> Vec<u8> {
+    let [area, field, dungeon, part] = note_place(f);
+    match n {
+        Note::Step { grp, ev, .. } => proto::member_note(proto::NOTE_STEP, &[*grp, *ev as i32, area, field, dungeon, part]),
+        Note::Phase(p) => proto::member_note(proto::NOTE_PHASE, &[area, field, dungeon, part, *p]),
+    }
+}
+
+/// A story change a player's game made outside events (kStoryInput), if the story allows it: a
+/// post, mail or news item there to read (its state not 0) set to a read state. What it changed.
+pub fn apply_input(story: &mut Story, kind: u8, a: i32, b: i32, value: i32) -> Option<String> {
+    match kind {
+        proto::INPUT_BBS => {
+            let was = story.bbs(a, b);
+            (was != 0 && value == 3 && was != 3).then(|| {
+                story.set_bbs(a, b, 3);
+                format!("read BBS post {a}.{b}")
+            })
+        }
+        proto::INPUT_MAIL => {
+            let was = story.mail_status(a);
+            ((1..=6).contains(&was) && (2..=6).contains(&value) && value != was).then(|| {
+                story.set_mail_status(a, value);
+                format!("mail {a} {was} -> {value}")
+            })
+        }
+        proto::INPUT_NEWS => {
+            let was = story.web_news(a);
+            (was != 0 && (2..=3).contains(&value) && value != was).then(|| {
+                story.set_web_news(a, value);
+                format!("news {a} {was} -> {value}")
+            })
+        }
+        _ => None,
+    }
+}
+
+/// An effect for the log (7e applies them).
+pub fn effect_text(e: &Effect) -> String {
+    format!("{e:?}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use imoq_data::story::{field, SLOT_SIZE};
+
+    #[test]
+    fn an_arrival_waits_for_the_story() {
+        let mut o = Owner::new(Story::from_file(&vec![0u8; SLOT_SIZE]).unwrap());
+        assert!(!o.unlisted());
+        o.settling = Some(10);
+        assert!(o.unlisted());
+        assert!(!Owner::settled(59, true) && Owner::settled(60, true));
+        assert!(!Owner::settled(299, false) && Owner::settled(300, false), "a story that never looks doesn't hold them for ever");
+        // a lesson sent meanwhile goes on holding
+        o.banned = Some((3, 5));
+        o.settling = None;
+        assert!(o.unlisted());
+    }
+
+    #[test]
+    fn inputs_only_read_what_the_story_has() {
+        let mut b = vec![0u8; SLOT_SIZE];
+        b[field::MAIL_ORDER.0..field::MAIL_ORDER.0 + 1024].fill(0xFF);
+        let mut s = Story::from_file(&b).unwrap();
+        assert_eq!(apply_input(&mut s, proto::INPUT_BBS, 3, 0, 3), None, "no such post yet");
+        s.set_bbs(3, 0, 1);
+        assert!(apply_input(&mut s, proto::INPUT_BBS, 3, 0, 3).is_some());
+        assert_eq!(s.bbs(3, 0), 3);
+        assert_eq!(apply_input(&mut s, proto::INPUT_BBS, 3, 0, 1), None, "only read");
+        s.set_mail_status(6, 1);
+        assert!(apply_input(&mut s, proto::INPUT_MAIL, 6, 0, 4).is_some());
+        assert_eq!(s.mail_status(6), 4);
+        assert_eq!(apply_input(&mut s, proto::INPUT_MAIL, 7, 0, 4), None, "mail that never came");
+        assert_eq!(apply_input(&mut s, proto::INPUT_NEWS, 20, 0, 3), None);
+    }
+
+    #[test]
+    fn members_share_the_leaders_story_only_at_its_progress() {
+        let mut b = vec![0u8; SLOT_SIZE];
+        b[field::MAIL_ORDER.0..field::MAIL_ORDER.0 + 1024].fill(0xFF);
+        let base = Story::from_file(&b).unwrap();
+        let mut ahead = base.clone();
+        ahead.set_event_bit(1, 62, true); // group 1 complete
+        let mut m = Owner::new(base.clone());
+        assert_eq!(m.follow(Some((1, &base))), Some(true));
+        assert_eq!(m.follow(Some((1, &ahead))), None, "decided when following began");
+        assert!(m.shares());
+        m.sent(2, 0);
+        assert!(!m.take_sent(2, 1), "not sent");
+        assert!(m.take_sent(2, 0));
+        assert!(!m.take_sent(2, 0), "once");
+        assert_eq!(m.follow(None), None);
+        assert_eq!(m.follow(Some((3, &ahead))), Some(false));
+        assert!(!m.shares(), "borrowed: their story stays");
+    }
+
+    #[test]
+    fn entries_stand_at_their_event_positions() {
+        let mut b = vec![0u8; SLOT_SIZE];
+        b[field::MAIL_ORDER.0..field::MAIL_ORDER.0 + 1024].fill(0xFF);
+        let mut o = Owner::new(Story::from_file(&b).unwrap());
+        o.ev_pos.push((9999, 9999, 0, 90, [0, 4000, 0]));
+        o.ev_pos.push((0, 3, 100, 0, [24000, 12000, 250]));
+        o.ev_pos.push((0, 3, 100, 0, [1, 1, 1]));
+        assert_eq!(o.entry_pos(0, [100.0, 200.0, 5.0]), Some(([100.0, 4200.0, 5.0], 90)), "from the player");
+        assert_eq!(o.entry_pos(100, [100.0, 200.0, 5.0]), Some(([24000.0, 12000.0, 250.0], 0)), "the first with that number");
+        assert_eq!(o.entry_pos(7, [0.0; 3]), None);
+    }
+
+    #[test]
+    fn notes_say_where_the_step_opened() {
+        let f = Facts { area: 2, field: 17, dungeon: 0, floor: 1, block: 3, ..Default::default() };
+        assert_eq!(note_place(&f), [2, 17, 0, 259]);
+        let f = Facts { area: 1, field: 0, dungeon: 5, block: 2, ..Default::default() };
+        assert_eq!(note_place(&f), [1, 0, -1, 2]);
+        let m = note_message(&Note::Step { grp: 14, ev: 3, waits: true, effects: vec![] }, &f);
+        assert_eq!(m.len(), 2 + 12, "StoryNote: six shorts");
+        assert_eq!(note_message(&Note::Phase(1), &f).len(), 2 + 10, "PhaseNote: five shorts");
+    }
+}

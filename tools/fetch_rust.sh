@@ -8,4 +8,6 @@ fi
 rustup component add rust-docs
 rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm
 root=$(cd "$(dirname "$0")/.." && pwd)
-cargo fetch --locked --manifest-path "$root/studio/Cargo.toml"
+for project in mmo studio; do
+    cargo fetch --locked --manifest-path "$root/$project/Cargo.toml"
+done

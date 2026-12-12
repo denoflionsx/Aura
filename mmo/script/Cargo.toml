@@ -1,0 +1,11 @@
+[package]
+name = "imoq_script"
+version = "0.1.0"
+edition = "2021"
+description = "The mmo server's Lua scripting (docs/server-scripting.md's API, milestone 7h): Lua 5.5 from third_party/lua, sandboxed"
+
+[dependencies]
+imoq_data = { path = "../data" }
+
+[build-dependencies]
+cc = "1"
