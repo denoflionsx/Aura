@@ -1,0 +1,304 @@
+//! Gap 4: an uploaded save judged as the engine server judges it (port/game/net_saves.cpp
+//! `PC_CharacterCheck`): what the game itself keeps in range, and, against the save the server
+//! keeps, the same character. The bounds are the game's tables' fixed sizes (net_valid.cpp), not
+//! the loaded tables, as the engine's.
+
+/// Equipment categories 0-5 (a class's weapons) and 6-9 (head, body, arm, leg) (kEquipCount).
+const EQUIP_COUNT: [i32; 10] = [82, 77, 97, 75, 74, 76, 69, 68, 67, 68];
+/// Item categories 10-15; 15 is the key items (kItemCount).
+const ITEM_COUNT: [i32; 6] = [24, 72, 34, 3, 22, 291];
+const CLASSES: i32 = 6;
+
+// The save file's layout (the PS2's; sdmng.cpp PC_SaveDataUnpack): before spcParam the struct's.
+const NAME: usize = 0x00; // char plName[24]
+const ITEMS: usize = 0x30; // ccItemList itemList[18][40]: short id, char category, char num
+const KEY_ITEMS: usize = 0xCFC; // char impItemList[320]
+const SPC: usize = 0x7488; // spcParam[18], 0xDC each in the file
+const SPC_SIZE: usize = 0xDC;
+// within one (the file's: the base's pointers are 4 bytes)
+const LEVEL: usize = 0x0E; // short
+const GOLD: usize = 0x14; // int
+const MAX_HP: usize = 0x24; // short
+const MAX_SP: usize = 0x26; // short
+const EQUIPMENT: usize = 0xC8; // short head, body, arm, leg, weapon
+const JOB: usize = 0xD8; // short
+
+fn i16_at(f: &[u8], at: usize) -> i32 {
+    i16::from_le_bytes([f[at], f[at + 1]]) as i32
+}
+
+fn i32_at(f: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes([f[at], f[at + 1], f[at + 2], f[at + 3]])
+}
+
+/// net_valid.cpp PC_NetItemValid.
+pub fn item_valid(category: i32, id: i32) -> bool {
+    id >= 0
+        && match category {
+            0..=9 => id < EQUIP_COUNT[category as usize],
+            10..=15 => id < ITEM_COUNT[category as usize - 10],
+            _ => false,
+        }
+}
+
+fn weapon_valid(job: i32, weapon: i32) -> bool {
+    weapon == -1 || ((0..CLASSES).contains(&job) && weapon >= 0 && weapon < EQUIP_COUNT[job as usize])
+}
+
+fn armour_valid(slot: usize, id: i32) -> bool {
+    id == -1 || (id >= 0 && id < EQUIP_COUNT[6 + slot])
+}
+
+fn name(f: &[u8]) -> &[u8] {
+    let n = &f[NAME..NAME + 24];
+    &n[..n.iter().position(|&b| b == 0).unwrap_or(24)]
+}
+
+/// Whose save it is: the name (what isn't ASCII in it as it decodes), level and class.
+pub fn who(f: &[u8]) -> Option<(String, i32, i32)> {
+    let kite = SPC;
+    (f.len() >= imoq_data::story::SAVE_SIZE).then(|| (imoq_data::disc::shift_jis(name(f)), i16_at(f, kite + LEVEL), i16_at(f, kite + JOB)))
+}
+
+/// Whether a save (at least the PS2 layout's size) may be a server's character; given the one the
+/// server keeps (`before`), also that it's the same character (the player's name). Why not.
+pub fn check(file: &[u8], before: Option<&[u8]>) -> Result<(), String> {
+    if file.len() < imoq_data::story::SAVE_SIZE {
+        return Err("the save isn't whole".into());
+    }
+    for p in 0..18 {
+        for i in 0..40 {
+            let at = ITEMS + (p * 40 + i) * 4;
+            let id = i16_at(file, at);
+            if id < 0 {
+                continue; // (an empty slot)
+            }
+            let (category, num) = (file[at + 2] as i8 as i32, file[at + 3] as i32);
+            if !item_valid(category, id) {
+                return Err(format!("an item the game doesn't have ({category}:{id})"));
+            }
+            if !(1..=99).contains(&num) {
+                return Err(format!("{num} of an item ({category}:{id}): the game keeps 1 to 99"));
+            }
+        }
+    }
+    for i in 0..320 {
+        let n = file[KEY_ITEMS + i] as i32;
+        if n > 99 || (n > 0 && !item_valid(15, i as i32)) {
+            return Err(format!("{n} of a key item (15:{i}): the game keeps up to 99 of those it has"));
+        }
+    }
+    for p in 0..18 {
+        let c = SPC + p * SPC_SIZE;
+        let level = i16_at(file, c + LEVEL);
+        let gold = i32_at(file, c + GOLD);
+        if !(0..=99).contains(&level) || (p == 0 && level < 1) {
+            return Err(format!("a level out of the game's range ({level})"));
+        }
+        if !(0..=9_999_999).contains(&gold) {
+            return Err(format!("more GP than the game allows ({gold})"));
+        }
+        if i16_at(file, c + MAX_HP) < 0 || i16_at(file, c + MAX_SP) < 0 {
+            return Err("a character's HP or SP out of range".into());
+        }
+    }
+    let kite = SPC;
+    let e = |k: usize| i16_at(file, kite + EQUIPMENT + 2 * k);
+    if !weapon_valid(i16_at(file, kite + JOB), e(4)) || !(0..4).all(|s| armour_valid(s, e(s))) {
+        return Err("equipment the game doesn't have".into());
+    }
+    if let Some(was) = before.filter(|b| b.len() >= NAME + 24) {
+        if name(file) != name(was) {
+            return Err("a different character than the one this server keeps".into());
+        }
+    }
+    Ok(())
+}
+
+/// An item of a trade, as kTrade writes it: category i8, id i16, count i16.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Item {
+    pub category: i32,
+    pub id: i32,
+    pub num: i32,
+}
+
+/// A trade's offer (kTrade, kind 3): the item wanted, then those given for it.
+pub fn parse_offer(d: &[u8]) -> Option<(Item, Vec<Item>)> {
+    let item = |at: usize| {
+        let b = d.get(at..at + 5)?;
+        let i = Item { category: b[0] as i8 as i32, id: i16_at(b, 1), num: i16_at(b, 3) };
+        (item_valid(i.category, i.id) && i.category != 15 && (1..=99).contains(&i.num)).then_some(i)
+    };
+    let want = item(2)?;
+    let n = *d.get(7)? as usize;
+    let give = (0..n).map(|i| item(8 + 5 * i)).collect::<Option<Vec<_>>>()?;
+    (1..=3).contains(&n).then_some((want, give))
+}
+
+/// One player's half of a trade, on the save the server keeps: `out` leaves their bag, `into` goes
+/// in, as the game's DelItem and AddItem. Nothing is changed unless all of it can be.
+pub fn trade(file: &[u8], out: &[Item], into: &[Item]) -> Result<Vec<u8>, String> {
+    if file.len() < imoq_data::story::SAVE_SIZE {
+        return Err("the save isn't whole".into());
+    }
+    let mut f = file.to_vec();
+    let find = |f: &[u8], i: &Item| (0..40).map(|k| ITEMS + k * 4).find(|&at| i16_at(f, at) == i.id && f[at + 2] as i8 as i32 == i.category);
+    for i in out {
+        let at = find(&f, i).filter(|&at| f[at + 3] as i32 >= i.num).ok_or_else(|| format!("{} of {}:{} aren't in the save kept here", i.num, i.category, i.id))?;
+        f[at + 3] -= i.num as u8;
+        if f[at + 3] == 0 {
+            f[at..at + 4].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0]);
+        }
+    }
+    for i in into {
+        let at = match find(&f, i) {
+            Some(at) => at,
+            None => {
+                let at = (0..40).map(|k| ITEMS + k * 4).find(|&at| i16_at(&f, at) < 0).ok_or("no room in the bag of the save kept here")?;
+                f[at..at + 2].copy_from_slice(&(i.id as i16).to_le_bytes());
+                f[at + 2] = i.category as u8;
+                f[at + 3] = 0;
+                at
+            }
+        };
+        f[at + 3] = (f[at + 3] as i32 + i.num).min(99) as u8;
+    }
+    Ok(f)
+}
+
+/// Tests: a save the check passes: the player at level 1 with nothing, the rest of the party empty.
+#[cfg(test)]
+pub fn valid_save(name: &str) -> Vec<u8> {
+    {
+        let mut f = vec![0u8; imoq_data::story::SAVE_SIZE];
+        f[..name.len()].copy_from_slice(name.as_bytes());
+        for i in 0..18 * 40 {
+            f[ITEMS + i * 4..ITEMS + i * 4 + 2].copy_from_slice(&(-1i16).to_le_bytes());
+        }
+        f[SPC + LEVEL..SPC + LEVEL + 2].copy_from_slice(&1i16.to_le_bytes());
+        for k in 0..5 {
+            f[SPC + EQUIPMENT + 2 * k..SPC + EQUIPMENT + 2 * k + 2].copy_from_slice(&(-1i16).to_le_bytes());
+        }
+        f
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn save(name: &str) -> Vec<u8> {
+        valid_save(name)
+    }
+
+    fn set16(f: &mut [u8], at: usize, v: i16) {
+        f[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    #[test]
+    fn a_save_is_judged_as_the_engine_server_judges_it() {
+        let ok = save("Kite");
+        assert_eq!(check(&ok, None), Ok(()));
+        assert_eq!(check(&ok[..100], None).unwrap_err(), "the save isn't whole");
+        // items: one the game has, 1 to 99
+        let mut f = ok.clone();
+        set16(&mut f, ITEMS, 3);
+        f[ITEMS + 2] = 10;
+        f[ITEMS + 3] = 5;
+        assert_eq!(check(&f, None), Ok(()));
+        f[ITEMS + 3] = 100;
+        assert!(check(&f, None).unwrap_err().contains("100 of an item (10:3)"));
+        f[ITEMS + 3] = 1;
+        set16(&mut f, ITEMS, 24);
+        assert!(check(&f, None).unwrap_err().contains("an item the game doesn't have (10:24)"));
+        f[ITEMS + 2] = 0xF0; // (category -16)
+        assert!(check(&f, None).unwrap_err().contains("doesn't have (-16:24)"));
+        // key items
+        let mut f = ok.clone();
+        f[KEY_ITEMS + 290] = 99;
+        assert_eq!(check(&f, None), Ok(()));
+        f[KEY_ITEMS + 291] = 1;
+        assert!(check(&f, None).unwrap_err().contains("key item (15:291)"));
+        // a member's level, GP, HP; Kite's level
+        let mut f = ok.clone();
+        set16(&mut f, SPC + 3 * SPC_SIZE + LEVEL, 100);
+        assert!(check(&f, None).unwrap_err().contains("level out of the game's range (100)"));
+        let mut f = ok.clone();
+        set16(&mut f, SPC + LEVEL, 0);
+        assert!(check(&f, None).unwrap_err().contains("(0)"));
+        let mut f = ok.clone();
+        f[SPC + GOLD..SPC + GOLD + 4].copy_from_slice(&10_000_000i32.to_le_bytes());
+        assert!(check(&f, None).unwrap_err().contains("GP"));
+        let mut f = ok.clone();
+        set16(&mut f, SPC + 2 * SPC_SIZE + MAX_SP, -1);
+        assert!(check(&f, None).unwrap_err().contains("HP or SP"));
+        // Kite's equipment: a weapon of their class, armour the game has
+        let mut f = ok.clone();
+        set16(&mut f, SPC + JOB, 2);
+        set16(&mut f, SPC + EQUIPMENT + 8, 96);
+        set16(&mut f, SPC + EQUIPMENT + 2, 67);
+        assert_eq!(check(&f, None), Ok(()));
+        set16(&mut f, SPC + EQUIPMENT + 8, 97);
+        assert_eq!(check(&f, None).unwrap_err(), "equipment the game doesn't have");
+        let mut f = ok.clone();
+        set16(&mut f, SPC + EQUIPMENT + 6, 68);
+        assert_eq!(check(&f, None).unwrap_err(), "equipment the game doesn't have");
+        let mut f = ok.clone();
+        set16(&mut f, SPC + JOB, 6);
+        set16(&mut f, SPC + EQUIPMENT + 8, 0);
+        assert_eq!(check(&f, None).unwrap_err(), "equipment the game doesn't have");
+        // the same character as the one kept
+        assert_eq!(check(&ok, Some(&save("Kite"))), Ok(()));
+        assert_eq!(check(&ok, Some(&save("Kites"))).unwrap_err(), "a different character than the one this server keeps");
+    }
+
+    #[test]
+    fn a_trade_is_made_whole_or_not_at_all() {
+        let item = |category, id, num| Item { category, id, num };
+        let bag = |f: &[u8]| -> Vec<Item> {
+            (0..40).map(|k| ITEMS + k * 4).filter(|&at| i16_at(f, at) >= 0).map(|at| item(f[at + 2] as i32, i16_at(f, at), f[at + 3] as i32)).collect()
+        };
+        let a = trade(&save("Kite"), &[], &[item(10, 3, 5), item(6, 300 % 69, 1)]).unwrap();
+        assert_eq!(bag(&a), [item(10, 3, 5), item(6, 24, 1)]);
+        let b = trade(&a, &[item(10, 3, 2), item(6, 24, 1)], &[item(11, 7, 1)]).unwrap();
+        assert_eq!(bag(&b), [item(10, 3, 3), item(11, 7, 1)], "what's gone leaves its place free");
+        assert_eq!(bag(&trade(&b, &[], &[item(10, 3, 98)]).unwrap())[0].num, 99, "as the game: 99 at most");
+        assert_eq!(check(&b, Some(&a)), Ok(()));
+        assert!(trade(&b, &[item(10, 3, 4)], &[]).is_err());
+        // the offer as the game writes it
+        let d = [16, 3, 10, 3, 0, 2, 0, 2, 6, 24, 0, 1, 0, 11, 7, 0, 1, 0];
+        assert_eq!(parse_offer(&d), Some((item(10, 3, 2), vec![item(6, 24, 1), item(11, 7, 1)])));
+        assert_eq!(parse_offer(&d[..17]), None);
+        assert_eq!(parse_offer(&[16, 3, 15, 3, 0, 2, 0, 1, 6, 24, 0, 1, 0]), None, "no key items");
+    }
+
+    /// Real saves (`IMOQ_MMO_SAVES=DIR`: every file under it the size of a save or more, with a
+    /// player's name, e.g. the story runner's cards, build/story-saves-full): none refused.
+    #[test]
+    fn real_saves_pass() {
+        let Some(dir) = std::env::var_os("IMOQ_MMO_SAVES") else { return };
+        let mut stack = vec![std::path::PathBuf::from(dir)];
+        let (mut seen, mut bad) = (0, Vec::new());
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                let Ok(f) = std::fs::read(&p) else { continue };
+                if f.len() < imoq_data::story::SAVE_SIZE || f[0] == 0 {
+                    continue;
+                }
+                seen += 1;
+                if let Err(why) = check(&f, None) {
+                    bad.push(format!("{}: {why}", p.display()));
+                }
+            }
+        }
+        eprintln!("{seen} saves checked");
+        assert!(seen > 0);
+        assert!(bad.is_empty(), "{} refused:\n{}", bad.len(), bad.join("\n"));
+    }
+}

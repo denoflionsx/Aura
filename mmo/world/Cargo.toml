@@ -1,0 +1,13 @@
+[package]
+name = "imoq_world"
+version = "0.1.0"
+edition = "2021"
+description = "Zones for the from-scratch server: enemies, players and hits, simulated at the game's frame rate (docs/mmo-server.md)"
+
+[dependencies]
+imoq_rules = { path = "../rules" }
+imoq_data = { path = "../data" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
