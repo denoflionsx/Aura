@@ -197,11 +197,12 @@ for presenting. GS captures (menu: Debug) and `--gs-replay` keep using the built
 vsync). On Windows, EE thread stacks come from address-space holes reserved below 2 GiB at
 boot (`kernel.cpp`), since the Vulkan driver takes much of the low address space.
 
-The disc image defaults to `$IMOQ_ISO`, then `game.iso` in the working
-directory. Use your own USA copy (SLUS-20267). Nothing from the disc is
-committed or redistributed. It's read once: the first launch unpacks it into `base.zip` beside
-the exe (the folder must be writable), and the game runs from that afterwards, with mods from
-`mods/` over it (`--base`, `--mods`, `--no-mods`; `--from-iso` runs from the disc as before).
+The first launch needs your own disc images of all four volumes (USA): an `--iso` each, in any
+order, or chosen on the setup screen, which asks for those missing (`$IMOQ_ISO`, or `game.iso` in
+the working directory, counts as one). Nothing from the discs is committed or redistributed. They're
+read once: that launch builds `base.zip` (about 6.5 GB) from them beside the exe (the folder must be
+writable), and the game runs from that afterwards, with mods from `mods/` over it (`--base`,
+`--mods`, `--no-mods`; `--from-iso` runs from the disc as before).
 
 The tools menu: `` ` `` (the key left of 1) shows a menu bar across the top with every overlay
 window and the debug actions: Game (Controller, and the HUD size: the map and the party's panels

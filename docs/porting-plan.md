@@ -1,11 +1,12 @@
 # Porting plan
 
-Aura turns the 100% matching decompilation in `IMOQ_Decomp/` into a
-native 64-bit Windows and Linux game. It is a **source port**: the game's C/C++
-is recompiled for x86-64, and everything it linked from Sony's SDK is replaced
-by a PC implementation. This follows the projects below rather than static
-recompilers (PS2Recomp, rac-rs), which translate MIPS binaries because they
-have no source.
+Aura turns the decompilation of the four *.hack* games (IMOQ_Decomp) into a native 64-bit Windows
+and Linux game. It began with *INFECTION*'s 100% matching decompilation, which much of this plan
+describes, and moved to the decomp's 4-in-1 `IMOQ` branch, which isn't a matching one, in December
+2026 ([super-rom.md](super-rom.md)). The game's code is now the port's own tree, `game/`. It is a
+**source port**: the game's C/C++ is recompiled for x86-64, and everything it linked from Sony's SDK
+is replaced by a PC implementation. This follows the projects below rather than static recompilers
+(PS2Recomp, rac-rs), which translate MIPS binaries because they have no source.
 
 | Project | What we take from it |
 | --- | --- |
@@ -17,7 +18,7 @@ have no source.
 ## Architecture
 
 ```
-IMOQ_Decomp/src/{source,system}   game code, compiled unchanged where possible
+game/src/{source,system}          game code (from the decomp), with the port's changes in it
 port/include/                     shims for the decomp's libc headers, prelude, renames
 port/ps2/                         PS2 SDK + hardware replacement ("ps2rt")
   kernel.cpp                      EE threads/semaphores/interrupts (single-runner scheduling)
