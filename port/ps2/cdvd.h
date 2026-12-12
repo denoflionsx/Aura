@@ -79,12 +79,19 @@ bool cdvd_add_mod_folder(const std::filesystem::path& dir);
 // The disc's boot executable, from SYSTEM.CNF's BOOT2 line ("SLUS_202.67"); empty if none.
 std::string cdvd_boot_file();
 
-// Texture packs (port/ps2/tex_replace.cpp, tex_dump.cpp). cdvd_mark_base, called before the mods
-// mount, marks what's mounted so far as the base; cdvd_read_file reads a file as the game sees it
-// (mods included). cdvd_mod_paths: the paths (lower case) under `prefix` ("textures/") in the
-// layers above the base, the mods' and the asset overlay's files.
+// Shared looks (port/net/looks.cpp; docs/online.md: mods). cdvd_mark_base, called before the mods
+// mount, marks what's mounted so far as the base; cdvd_read_base reads a file ("DATA/spc/X.CCS",
+// "VOICE/SPC05.BIN") as the base has it, below every mod (false when the base has none, or is an
+// unpacked tree); cdvd_read_file as the game sees it. Session files are another player's, made by
+// this game from its own base: kept in memory above every layer by path until dropped.
 void cdvd_mark_base();
+bool cdvd_read_base(const std::string& rel, std::vector<uint8_t>* out);
 bool cdvd_read_file(const std::string& rel, std::vector<uint8_t>* out);
+void cdvd_session_put(const std::string& rel, std::shared_ptr<std::vector<uint8_t>> bytes);
+void cdvd_session_drop(const std::string& rel);
+bool cdvd_has(const std::string& rel); // a layer (or a session file) has it
+// The paths (lower case) under `prefix` ("textures/") in the layers above the base: the mods' and
+// the asset overlay's files (texture packs, port/ps2/tex_replace.cpp).
 std::vector<std::string> cdvd_mod_paths(const std::string& prefix);
 
 } // namespace ps2

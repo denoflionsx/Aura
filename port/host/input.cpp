@@ -8,11 +8,11 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
 
+#include "ps2/actions.h"
 #include "ps2/ps2.h"
 #include "ps2/pointer.h"
 #include "ps2/text_input.h"
 #include "ps2/ps2_log.h"
-#include "ps2/targeting.h"
 
 #include <imgui.h>
 
@@ -92,6 +92,7 @@ struct Bindings {
     SDL_Scancode walk_key = SDL_SCANCODE_LSHIFT;
     float walk = 0.8f;
 };
+int g_keys_blocked;   // 1 blocked; 2 until every key is let go (the Enter that sent a chat line is also Start)
 
 Bindings g_bind;
 std::vector<SDL_Gamepad*> g_pads; // open gamepads, in connection order
@@ -148,7 +149,7 @@ Bindings defaults()
     Bindings b;
     const SDL_Scancode keys[C_COUNT] = {
         SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_V,       // cross circle square triangle
-        SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_1, SDL_SCANCODE_3,       // L1 R1 L2 R2
+        SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN, // L1 R1 L2 R2 (1-0: left for UI mods' hotkeys)
         SDL_SCANCODE_F, SDL_SCANCODE_H, SDL_SCANCODE_RETURN, SDL_SCANCODE_BACKSPACE,
         SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
         SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_W, SDL_SCANCODE_S,       // left stick
@@ -486,7 +487,17 @@ void load()
         g_bind.outer_deadzone = outer;
     }
     std::fclose(f);
-    if (old_layout) {
+    // L2 and R2 were on 1 and 3 before the old hotbar took the number row: kept off them.
+    bool moved = false;
+    for (int c : { static_cast<int>(C_L2), static_cast<int>(C_R2) }) {
+        for (Source& s : g_bind.src[c]) {
+            if (s.kind == Source::KEY && (s.index == SDL_SCANCODE_1 || s.index == SDL_SCANCODE_3)) {
+                s = key(c == C_L2 ? SDL_SCANCODE_PAGEUP : SDL_SCANCODE_PAGEDOWN);
+                moved = true;
+            }
+        }
+    }
+    if (old_layout || moved) {
         save(); // (written in the bindings layout from now on)
     }
 }
@@ -521,7 +532,7 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
             }
             g_key_after_text[s.index] = false;
         }
-        return desk && keys && keys[s.index] ? 1.0f : 0.0f;
+        return desk && keys && !g_keys_blocked && keys[s.index] ? 1.0f : 0.0f;
     case Source::MOUSE:
         if (s.index == SDL_BUTTON_RIGHT && g_bind.mouse_camera && g_bind.mouse_hold) {
             return 0.0f; // (the right button is the mouse camera's)
@@ -831,6 +842,11 @@ bool capturing()
     return g_capture >= 0;
 }
 
+void block_keyboard(bool on)
+{
+    g_keys_blocked = on ? 1 : (g_keys_blocked ? 2 : 0);
+}
+
 bool bindings_of(const char* control, ControlBindings* out)
 {
     *out = ControlBindings();
@@ -1107,19 +1123,30 @@ void update()
             g_motion_events = 0;
         }
     }
-    // Targeting: Tab, Shift+Tab, Esc (port/game/targeting.cpp).
-    {
-        bool on = imoq_target_active() && !controller_menu && !capturing() && !g_text_mode && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
-        static const SDL_Scancode target_keys[2] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE };
-        static bool target_was[2];
-        for (int i = 0; i < 2; i++) {
-            bool down = on && keys[target_keys[i]];
-            if (down && !target_was[i]) {
-                bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-                imoq_target_request(i == 0 ? (shift ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT) : IMOQ_TARGET_CLEAR);
+    if (g_keys_blocked == 2) {
+        bool held = false;
+        for (int c = 0; c < C_COUNT && !held; c++) {
+            for (const Source& s : g_bind.src[c]) {
+                held = held || (s.kind == Source::KEY && keys[s.index]);
             }
-            target_was[i] = down;
         }
+        g_keys_blocked = held ? 2 : 0;
+    }
+    // Targeting (port/game/targeting.cpp), while skills and items work without a menu (a field, no
+    // menu: port/ps2/actions.h): Tab locks the next enemy out (Shift: back), Esc lets the game pick
+    // again, F1-F3 choose who heals go to (Kite, the members).
+    int actions_on = 0;
+    imoq_actions_entries(nullptr, 0, &actions_on);
+    bool bar = actions_on && !controller_menu && !g_keys_blocked && !capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+    static const SDL_Scancode target_keys[5] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3 };
+    static bool target_was[5];
+    for (int i = 0; i < 5; i++) {
+        bool down = bar && keys[target_keys[i]];
+        if (down && !target_was[i]) {
+            bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+            imoq_target_request(i == 0 ? (shift ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT) : i == 1 ? IMOQ_TARGET_CLEAR : IMOQ_TARGET_ALLY + i - 2);
+        }
+        target_was[i] = down;
     }
     SDL_Gamepad* p = controller;
     // Co-op: port 2 gets a gamepad other than port 1's; with only one, port 1 keeps the
@@ -1173,7 +1200,7 @@ void update()
         return pad;
     };
     levels(p, true, g_level);
-    const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
+    const bool walking = !g_keys_blocked && keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows

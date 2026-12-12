@@ -4,6 +4,10 @@
 #include "imoq/text.h"
 #include "source/world_man.h"
 #include "system/fade.h"
+class WORLD;
+void PC_FieldGenMark(const char* stage); // port/game/fieldgen_dump.cpp (IMOQ_TEST_FIELDDUMP)
+void PC_FieldGenDump(WORLD* w);
+void PC_DungeonDump(DUNGEON* d); // port/game/debug_tools.cpp (IMOQ_TEST_DUNGEONTOUR)
 
 #include "source/eventarea.h"
 #include "source/area01.h"
@@ -1990,6 +1994,7 @@ void WORLD_MAN::GO(int f)
             if (game->GetField() == 0) {
                 seed = fieldSeed;
                 randcnt = 0;
+                PC_FieldGenMark("seeded");
                 eventAreaFlag = 0;
                 position[0] = 0.0f;
                 position[1] = 0.0f;
@@ -2006,6 +2011,7 @@ void WORLD_MAN::GO(int f)
                     }
 
                     world->Init();
+                    PC_FieldGenMark("init");
                     // Generate places objects within the field extent
                     maxx = world->field->maxx;
                     maxy = world->field->maxy;
@@ -2086,6 +2092,7 @@ void WORLD_MAN::GO(int f)
             randcnt = 0;
             dungeon[game->GetDungeon()] = new DUNGEON(game->GetDungeon());
             dungeon[game->GetDungeon()]->Generate();
+            PC_DungeonDump(dungeon[game->GetDungeon()]); // (IMOQ_TEST_DUNGEONTOUR: port/game/debug_tools.cpp)
             dungeon[game->GetDungeon()]->GetStartPosition(position);
         }
         else if (worldman->prevFlag != 0) {
@@ -2563,7 +2570,10 @@ void WORLD_MAN::EntryGimmick()
         if (game->GetField() == 0) {
             if (entryFlag[0] == 0) {
                 world->SetFood();
+                PC_FieldGenMark("food");
                 world->SetMagicCircle();
+                PC_FieldGenMark("circles");
+                PC_FieldGenDump(world);
                 world->SetSpecialObj();
             }
         }
@@ -2571,7 +2581,10 @@ void WORLD_MAN::EntryGimmick()
             if (eventAreaFlag == 0) {
                 if (entryFlag[0] == 0) {
                     world->SetFood();
+                    PC_FieldGenMark("food");
                     world->SetMagicCircle();
+                    PC_FieldGenMark("circles");
+                    PC_FieldGenDump(world); // (an event area's generated field too: mmo-server 7f)
                     world->SetSpecialObj();
                 }
             }

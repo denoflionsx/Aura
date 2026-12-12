@@ -20,11 +20,28 @@
 #include "source/effect2.h"
 #include "source/skill.h"
 #include <iterator>
+#include "source/event.h"
+#include "source/areabk0.h"
+extern "C" void ps2_log(const char* fmt, ...);
 
 static const char* kyviaCoreAnmTbl[18] = {
     "ANM_ex0cnut0", "ANM_ex0cdmg0", "ANM_ex0cdmg0", "ANM_ex0cmag0", "ANM_ex0cmag0", 0, 0, 0, 0, 0, 0, 0, "ANM_ex0cnut0", 0, "ANM_ex0cdwn0", 0,
     "ANM_ex0cnut0", "ANM_ex0cnut0",
 };
+
+// The server chooses actions for remote cores and minions.
+bool PC_Kyvia04Enter();
+bool PC_BossFollows(ccBoss* b);
+ccBoss* PC_KyviaBody;     // (kyvia01.cpp: Kyvia's body while it lives)
+kyviaCore* PC_KyviaCore;  // (... and its core)
+static bool s_kyNet;      // (applying the server's order)
+static float s_kyTo[6][3];
+static float s_kyAt[6][3];
+static bool s_kyHas[6];
+bool PC_KyviaFollows()
+{
+    return PC_KyviaBody && PC_KyviaCore && PC_BossFollows(PC_KyviaBody);
+}
 
 static void ccThkyviaCoreDelete(void* bs)
 {
@@ -595,6 +612,8 @@ void kyviaCore::Main()
             Think();
 
             Action();
+            void PC_KyviaEase(ccBoss* b);
+            PC_KyviaEase(this);
         }
 
         Move();
@@ -961,9 +980,12 @@ void kyviaCore::Think()
 
         JudgmentDmgAnm();
 
-        CheckCountGomora();
+        if (!PC_KyviaFollows()) // (the server's minions and escapes: PC_KyviaLeaf)
+        {
+            CheckCountGomora();
 
-        CheckCountAtkTime();
+            CheckCountAtkTime();
+        }
     }
     else {
         if (StFlg == 1) {
@@ -978,9 +1000,12 @@ void kyviaCore::Think()
 
         JudgmentDmgAnm();
 
-        CheckCountGomoraEX();
+        if (!PC_KyviaFollows()) // (the server's minions and escapes: PC_KyviaLeaf)
+        {
+            CheckCountGomoraEX();
 
-        CheckCountAtkTimeEX();
+            CheckCountAtkTimeEX();
+        }
     }
 
     switch (actNum) {
@@ -1056,6 +1081,9 @@ void kyviaCore::ThinkESCAPE()
         if (AFcou == 1) {
             t.transparency = Alpha;
             EntryAfterImage(&t);
+        }
+        if (PC_KyviaFollows()) { // (its return: the server's PC_KyviaLeaf 4)
+            break;
         }
         if (0.0f == Alpha && EscapeCou == 2) {
             CoreState = 0;
@@ -1759,7 +1787,7 @@ int kyviaCore::EntrySlave(int sn, int on)
     return ret;
 }
 
-inline kyviaGomora* kyviaCore::GetGomoraTbl()
+kyviaGomora* kyviaCore::GetGomoraTbl()
 {
     return (kyviaGomora*)slaveCtrl[0];
 }
@@ -1918,6 +1946,187 @@ int kyviaCore::CheckGomoraSkillAct(int ID)
     }
 
     return 0;
+}
+
+static kyviaCore* pc_core(ccTscb* t)
+{
+    if (!t || !PC_KyviaBody || !PC_KyviaCore || t->GetPointer<ccBoss>(1) != PC_KyviaBody) {
+        return 0;
+    }
+    return PC_KyviaCore;
+}
+
+// Which of Kyvia's parts c is (0 its core, 1-5 its minions; -1 none), and part n.
+int PC_KyviaPartOf(ccTscb* t, ccChar* c)
+{
+    kyviaCore* core = pc_core(t);
+    if (!core || !c) {
+        return -1;
+    }
+    if (c == (ccChar*)core) {
+        return 0;
+    }
+    kyviaGomora* g = core->GetGomoraTbl();
+    for (int i = 0; g && i < core->slaveNum[0] && i < 5; i++) {
+        if (c == (ccChar*)&g[i]) {
+            return i + 1;
+        }
+    }
+    return -1;
+}
+
+ccChar* PC_KyviaPartChar(ccTscb* t, int n)
+{
+    kyviaCore* core = pc_core(t);
+    if (!core || n < 0 || n > 5) {
+        return 0;
+    }
+    if (n == 0) {
+        return core;
+    }
+    kyviaGomora* g = core->GetGomoraTbl();
+    return g && n <= core->slaveNum[0] ? (ccChar*)&g[n - 1] : 0;
+}
+
+// boss.cpp ChangeAction: a part of the server's Kyvia changes only by the server's order (or
+// back to its rest).
+bool PC_KyviaPartBlocks(ccBoss* b, short n)
+{
+    if (n == 0 || s_kyNet || !PC_KyviaFollows()) {
+        return false;
+    }
+    return eventMng && PC_KyviaPartOf(eventMng->bossTscb, b) >= 0;
+}
+
+// Its part b where the server's is (eased between its places, every other tick).
+void PC_KyviaEase(ccBoss* b)
+{
+    if (!PC_KyviaFollows() || !eventMng) {
+        return;
+    }
+    int n = PC_KyviaPartOf(eventMng->bossTscb, b);
+    if (n == 0 && getenv("IMOQ_LOG_KYVIA")) { // (where its core, Kite and the disc are, every 300 ticks)
+        static int tick;
+        if (tick++ % 300 == 0) {
+            ccChar* kite = ccPartyManager.GetMemberChar(0);
+            EVENTAREAB8* map = (EVENTAREAB8*)worldman->eventmap;
+            ps2_log("[combat] Kyvia's core at %.0f,%.0f,%.0f (server %.0f,%.0f,%.0f%s), exit %d state %d act %d; Kite at %.0f,%.0f,%.0f (P %.0f,%.0f); disc %.0f,%.0f,%.0f frame %d moving %d",
+                b->pos[0], b->pos[1], b->pos[2], s_kyTo[0][0], s_kyTo[0][1], s_kyTo[0][2], s_kyHas[0] ? "" : ", none yet", b->CheckExit(), ((kyviaCore*)b)->CoreState,
+                b->CheckActNum(), kite ? kite->pos[0] : 0.0f, kite ? kite->pos[1] : 0.0f, kite ? kite->pos[2] : 0.0f, kite ? kite->posP[0] : 0.0f, kite ? kite->posP[1] : 0.0f,
+                map->discPrevPos[0], map->discPrevPos[1], map->discPrevPos[2], (int)map->discAnm->frameNow, map->IsMove());
+        }
+    }
+    if (n < 0 || !s_kyHas[n]) {
+        return;
+    }
+    for (int k = 0; k < 3; k++) {
+        s_kyAt[n][k] += (s_kyTo[n][k] - s_kyAt[n][k]) * 0.5f;
+        b->pos[k] = s_kyAt[n][k];
+    }
+    ccTransPosW2P(b->posP, b->pos);
+}
+
+void PC_KyviaPart(ccTscb* t, int n, float x, float y, float z)
+{
+    if (!pc_core(t) || n < 0 || n > 5) {
+        return;
+    }
+    s_kyTo[n][0] = x;
+    s_kyTo[n][1] = y;
+    s_kyTo[n][2] = z;
+    if (!s_kyHas[n]) {
+        s_kyAt[n][0] = x;
+        s_kyAt[n][1] = y;
+        s_kyAt[n][2] = z;
+        s_kyHas[n] = true;
+    }
+}
+
+// The server's order for Kyvia's part n (boss_kyvia.rs `part_order`): 1 it comes out (a minion:
+// its list in bits 4-7, its level's lists in 8-11), 2 an action (bits 4-11), 3 the core escapes
+// (bits 4-7 the body's call), 4 it is back with its shield (bits 4-7).
+void PC_KyviaLeaf(ccTscb* t, int n, int what)
+{
+    kyviaCore* core = pc_core(t);
+    ccBoss* part = core ? (ccBoss*)PC_KyviaPartChar(t, n) : 0;
+    if (!part) {
+        return;
+    }
+    s_kyNet = true;
+    switch (what & 15) {
+    case 1:
+        s_kyHas[n] = false;
+        if (n == 0) {
+            if (!PC_Kyvia04Enter() && core->CheckExit()) {
+                core->OffExit();
+                core->Order(1);
+                core->SetEnterPos(((EVENTAREAB8*)worldman->eventmap)->discPrevPos);
+            }
+        }
+        else {
+            kyviaGomora* g = (kyviaGomora*)part;
+            if (!g->CheckExit() && g->CheckActNum() == 14) {
+                // (still fading from its death here: the server's is over)
+                g->ResetData();
+                g->OnExit();
+            }
+            if (g->CheckExit()) {
+                g->ListStepUp((what >> 8) & 15);
+                g->NowListNum = (short)((what >> 4) & 15);
+                g->SetDiscPos(core->DiscPos);
+                g->SetMasterPos(core->KyviaExFlg ? &core->GomoraKpos : &core->pos);
+                g->OffExit();
+                g->Order(1);
+                core->NowGomoraNum = n - 1;
+                if (g->GetAttribute() != 4) {
+                    g->Start();
+                }
+            }
+        }
+        break;
+    case 2:
+        if (!part->CheckExit()) {
+            int act = (what >> 4) & 0xFF;
+            if (part->CheckActNum() == 14 && act != 14) {
+                break; // (its death plays out here: the core's ends with the disc moving on)
+            }
+            if (act == 14) {
+                part->HP = 0;
+                part->ClearCondition();
+            }
+            part->ChangeAction((short)act, 3, 4);
+        }
+        break;
+    case 3:
+        if (n == 0) {
+            core->timeFlg = 0.0f;
+            core->KillGomora();
+            core->EraseCmndTarget();
+            core->timeFlg = 1.0f;
+            core->DmgCount = core->HP;
+            core->NowDmgtime = 0;
+            core->kDmgFlg = 0;
+            core->tempState = core->CoreState;
+            core->CoreState = 4;
+            core->kAtkFlg = (short)((what >> 4) & 15);
+            core->StepGomoraList();
+        }
+        break;
+    case 4:
+        if (n == 0) {
+            core->CoreState = 0;
+            if (core->ThinkProccess) {
+                core->timeCount = core->TempTime;
+            }
+            core->ThinkProccess = 0;
+            core->Alpha = 0.0f;
+            core->Myattribute = ((what >> 4) & 15) ? 0 : 1; // (ChangeAttribute turns it over)
+            core->ChangeAttribute();
+            core->ChangeAction(0, 0, 4);
+        }
+        break;
+    }
+    s_kyNet = false;
 }
 
 #include "pc_text.h"

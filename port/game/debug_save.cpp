@@ -7,8 +7,13 @@
 
 #include <cstring>
 
+int PC_ServerSave(); // net_saves.cpp
+
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
+    if (PC_ServerSave()) { // a server's character: saved there (or not at all), never to the card
+        return -2;
+    }
     // (saveData is never null on PC: a zeroed save until a game loads; no character, no game)
     if (!saveData || capacity < PC_SAVE_FILE_SIZE || !saveData->spcParam[0].base.name || saveData->spcParam[0].base.level <= 0) {
         return -1;

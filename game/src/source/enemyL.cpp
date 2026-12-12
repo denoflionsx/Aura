@@ -66,6 +66,17 @@ public:
     {
         return eneType == 3; // dispELG, from exclusive()
     }
+    int pcOracleState(float* v, int n) override
+    {
+        float s[] = { (float)elgType, (float)surfaceDeg, (float)attackType, (float)damageDeg, (float)damageNum, (float)damageCnt, (float)damageBlink,
+                      springCnt, springDec, springZoom, scale[0], scale[1], scale[2], (float)scaleDeg[0], (float)scaleDeg[1], (float)scaleDeg[2],
+                      (float)scaleDeg[3], scaleOfs };
+        int k = 0;
+        for (; k < n && k < (int)(sizeof s / sizeof s[0]); k++) {
+            v[k] = s[k];
+        }
+        return k;
+    }
 }; /* size 0x3b0 */
 
 ccChunkName elx1AnmTbl[11] = {

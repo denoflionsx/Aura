@@ -126,6 +126,16 @@ if(IMOQ_ARM64 OR IMOQ_WEB)
     list(REMOVE_ITEM IMOQ_PS2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
 endif()
 
+# The in-game changelog.
+set(IMOQ_CHANGELOG "${CMAKE_CURRENT_SOURCE_DIR}/docs/changelog.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_CHANGELOG}")
+file(READ "${IMOQ_CHANGELOG}" IMOQ_CHANGELOG_TEXT)
+string(REPLACE "\\" "\\\\" IMOQ_CHANGELOG_TEXT "${IMOQ_CHANGELOG_TEXT}")
+string(REPLACE "\"" "\\\"" IMOQ_CHANGELOG_TEXT "${IMOQ_CHANGELOG_TEXT}")
+string(REPLACE "\n" "\\n\"\n    \"" IMOQ_CHANGELOG_TEXT "${IMOQ_CHANGELOG_TEXT}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/changelog_text.cpp"
+    CONTENT "// Generated from docs/changelog.md (CMakeLists.txt).\nextern const char* const imoq_changelog_text = \"@IMOQ_CHANGELOG_TEXT@\";\n" @ONLY)
+list(APPEND IMOQ_PS2_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/generated/changelog_text.cpp")
 list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_options.cpp" # (the desktop's own pages: their rows)
@@ -153,6 +163,18 @@ endif()
 
 target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
 
+# ---- online sessions (docs/online.md) ----
+
+add_library(imoq_net STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/net/net.cpp")
+target_include_directories(imoq_net PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_compile_options(imoq_net PRIVATE -Wall -Wextra)
+target_link_libraries(imoq_net PUBLIC Threads::Threads)
+if(EMSCRIPTEN)
+    target_link_options(imoq_net PUBLIC -lwebsocket.js) # (the browser's WebSocket in place of UDP: net.cpp)
+endif()
+if(WIN32)
+    target_link_libraries(imoq_net PUBLIC ws2_32)
+endif()
 # Lua UI mods.
 set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua")
 if(EXISTS "${IMOQ_LUA_DIR}/lua.h")
@@ -173,6 +195,9 @@ if(TARGET imoq_miniz)
     target_compile_options(imoq_texpack PRIVATE -Wall -Wextra)
     target_link_options(imoq_texpack PRIVATE ${IMOQ_LINK_FLAGS})
 endif()
+add_executable(net_test "${CMAKE_CURRENT_SOURCE_DIR}/tools/net_test/net_test.cpp")
+target_link_libraries(net_test PRIVATE imoq_net)
+target_link_options(net_test PRIVATE ${IMOQ_LINK_FLAGS})
 
 # Movie decoder library: FFmpeg's MPEG-2 decoder (LGPL) behind the C API of port/mpeg/mpg_api.h,
 # built as imoq_mpeg.dll / libimoq_mpeg.so next to the executable and loaded at run time by
@@ -517,7 +542,7 @@ if(IMOQ_HOST STREQUAL "sdl")
         target_include_directories(imgui SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES)
     endif()
-    target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
+    target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/overlay_online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
     target_link_libraries(imoq_host PRIVATE imgui)
     if(WIN32)
         target_link_libraries(imoq_host PRIVATE psapi)
@@ -527,8 +552,14 @@ endif()
 # ---- game ----
 
 add_executable(imoq "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
-target_link_libraries(imoq PRIVATE imoq_host ps2rt)
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_world.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_updates.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/looks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
+target_link_libraries(imoq PRIVATE imoq_host ps2rt imoq_net)
+# The in-game updater's default source (port/host/updater.cpp; imoq.ini's update-url wins): the
+# project's site unless the build says otherwise (IMOQ_UPDATE_URL).
+set(IMOQ_UPDATE_URL "$ENV{IMOQ_UPDATE_URL}" CACHE STRING "The in-game updater's default update.json URL (empty: the project's site)")
+if(IMOQ_UPDATE_URL)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" PROPERTIES COMPILE_DEFINITIONS "IMOQ_UPDATE_URL=\"${IMOQ_UPDATE_URL}\"")
+endif()
 if(WIN32)
     target_link_libraries(imoq PRIVATE winmm) # timeBeginPeriod
 endif()
@@ -580,7 +611,7 @@ if(IMOQ_WEB)
                 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
                 target_compile_options(imgui PRIVATE --use-port=emdawnwebgpu -O2)
                 target_include_directories(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/sdl_shim")
-                target_sources(imoq_host PRIVATE port/web/web_overlay.cpp)
+                target_sources(imoq_host PRIVATE port/web/web_overlay.cpp port/host/overlay_online.cpp)
                 target_link_libraries(imoq_host PRIVATE imgui)
             endif()
         else()
@@ -606,6 +637,7 @@ if(TARGET imgui AND TARGET imoq_lua AND TARGET imoq_miniz)
         port/host/ui_mods_settings.cpp
         port/host/ui_mods_input.cpp
         port/host/ui_mods_menu.cpp
+        port/host/ui_mods_chat.cpp
         port/host/ui_mods_hotkeys.cpp)
     target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
     target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
@@ -675,7 +707,7 @@ if(IMOQ_BUILD_GAME)
     target_sources(imoq PRIVATE $<TARGET_OBJECTS:imoq_game>)
     target_compile_definitions(imoq PRIVATE IMOQ_BUILD_GAME)
 else()
-    target_sources(imoq PRIVATE port/selftest.cpp)
+    target_sources(imoq PRIVATE port/selftest.cpp port/game/net_valid.cpp)
     target_compile_options(imoq PRIVATE ${IMOQ_QUOTE_INCLUDES})
 endif()
 
@@ -693,6 +725,8 @@ endif()
 # ---- tests ----
 
 enable_testing()
+add_test(NAME net_test COMMAND net_test 20)
+set_tests_properties(net_test PROPERTIES TIMEOUT 60)
 if(NOT IMOQ_BUILD_GAME AND NOT IMOQ_WEB)
     add_executable(config_test tools/config_test.cpp)
     target_compile_options(config_test PRIVATE -UNDEBUG)

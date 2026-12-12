@@ -2820,7 +2820,8 @@ Bytes ccs_pack(const fs::path& directory)
     return out;
 }
 
-// ---- A file's chunks (texture packs) ----
+
+// ---- Shared looks (looks.cpp): chunks and models' layouts ----
 
 std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data)
 {
@@ -2845,6 +2846,107 @@ std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data)
     }
     return out;
 }
+
+namespace {
+
+// Whether rows a and b (arrays of numbers) differ only in the columns `free` lists.
+bool rows_alike(const Json& a, const Json& b, const std::set<size_t>& free, std::string* why, const char* what)
+{
+    if (!a.is_array() || !b.is_array() || a.size() != b.size()) {
+        *why = std::string(what) + ": a different count";
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); i++) {
+        const Json& ra = a[i];
+        const Json& rb = b[i];
+        if (!ra.is_array() || !rb.is_array() || ra.size() != rb.size()) {
+            *why = std::string(what) + ": a different layout";
+            return false;
+        }
+        for (size_t k = 0; k < ra.size(); k++) {
+            if (!free.count(k) && ra[k].dump() != rb[k].dump()) {
+                *why = std::string(what) + ": a fixed value differs (a strip, a bone or its weight)";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+bool ccs_model_same_layout(const std::vector<uint8_t>& ref, const std::vector<uint8_t>& mod, std::string* why)
+{
+    if (ref.size() != mod.size()) {
+        *why = "a different size";
+        return false;
+    }
+    Json a, b;
+    try {
+        a = model_decode(ref);
+        b = model_decode(mod);
+    }
+    catch (const std::exception& e) {
+        *why = std::string("doesn't read: ") + e.what();
+        return false;
+    }
+    for (const char* k : { "model", "scale", "kind", "flags", "depth_offset", "reserved" }) {
+        if (a.at(k).dump() != b.at(k).dump()) {
+            *why = std::string("its ") + k + " differs";
+            return false;
+        }
+    }
+    const Json& pa = a.at("parts");
+    const Json& pb = b.at("parts");
+    if (pa.size() != pb.size()) {
+        *why = "a different count of parts";
+        return false;
+    }
+    uint16_t base = static_cast<uint16_t>(a.at("kind").as_int()) & 0xFFFE;
+    for (size_t i = 0; i < pa.size(); i++) {
+        const Json& x = pa[i];
+        const Json& y = pb[i];
+        if (x.size() != y.size()) {
+            *why = "a part's layout differs";
+            return false;
+        }
+        for (const auto& [key, v] : x.members()) {
+            const Json* w = y.find(key);
+            if (!w) {
+                *why = "a part's layout differs";
+                return false;
+            }
+            // Free: positions, normals (not the strip flag after them), colours, texture coordinates.
+            std::set<size_t> free;
+            if (key == "vertices") {
+                free = base == 0x0 ? std::set<size_t> { 0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12 }
+                    : base == 0x600 ? std::set<size_t> { 0, 1, 2, 3, 4, 5 }
+                                    : std::set<size_t> { 0, 1, 2, 3, 4, 5, 7, 8 };
+            }
+            else if (key == "positions") {
+                free = { 0, 1, 2 };
+            }
+            else if (key == "weights") {
+                free = { 0, 1, 2, 4, 5, 6 }; // (offsets and normals; the bone, its weight and the flag fixed)
+            }
+            else if (key == "uvs") {
+                free = { 0, 1 };
+            }
+            else {
+                if (v.dump() != w->dump()) {
+                    *why = "a part's " + key + " differs";
+                    return false;
+                }
+                continue;
+            }
+            if (!rows_alike(v, *w, free, why, key.c_str())) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 
 // ---- Every texture of a file (--dump-all-textures) ----
 

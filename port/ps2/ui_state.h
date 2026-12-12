@@ -137,6 +137,13 @@ void imoq_ui_pickup_push(const imoq_ui_pickup* p);
    asked to close it (taken: 1 once). */
 int imoq_menu_hidden(void);
 int imoq_menu_close_take(void);
+/* menu.claim("personal") (mmo-server milestone 5b): whether a drawing mod claims the Personal
+   button, and the game leaving a press of it to the mods (on a field a server runs, where the
+   game's menu would stop Kite's game while the world goes on). */
+int imoq_personal_claimed(void);
+void imoq_personal_press(void);
+/* menu.open("personal"): a mod asked for the game's own Personal menu after all (taken: 1 once). */
+int imoq_personal_open_take(void);
 
 /* UI mods' menu.act (issue #2, section 13): an action of the game's open menu, queued by the host
    and run by the game's menu thread as the menu runs it on confirm (port/game/ui_actions.cpp). */

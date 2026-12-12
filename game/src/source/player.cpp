@@ -75,6 +75,10 @@ short daOAK;
 extern int pgR;
 
 static void Influence(ccChar* p);
+// The port's character creation (port/game/appearance.cpp, port/game/body.cpp).
+void PC_PlayerAppearance(ccAnm* anm, ccStream* ccsc);
+int PC_BodyActive();
+ccAnmChunk* PC_PlayerAnim(ccStream* ccsc, const char* name);
 
 static const char playerAnimTbl[26][21] = {
     "ANM_ctu1nut0", "ANM_ctu1nut1", "ANM_ctu1nut2", "ANM_ctu1nut3", "ANM_ctu1nut4", "ANM_ctu1run0", "ANM_ctu1wal0",  "ANM_ctu1dmg0", "ANM_ctu1dmg1",
@@ -303,8 +307,7 @@ ccPlayer::ccPlayer(int listNum)
         break;
     }
 
-    anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(playerAnimTbl[actNum], 0), 0);
-
+    anm->SetAnm(PC_PlayerAnim(ccsc, playerAnimTbl[actNum]), 0);
     NoteFunc(anm) = ccPlayerCheckNote;
 
     objHandL = (ccObj*)clump->GetObjAdrsF("OBJ_t0 l hand", 0, 0);
@@ -325,8 +328,8 @@ ccPlayer::ccPlayer(int listNum)
     }
 
     installSW = saveData->plcol != 0;
-
-    if (!installSW) {
+    // Another body has no CLT_ctu1body: the lookup would halt (and a null CLUT replace them all).
+    if (!installSW && !PC_BodyActive()) {
         adrs0 = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ctu1body", 0);
         adrs1 = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ctu1bodyc1", 0);
 
@@ -340,6 +343,7 @@ ccPlayer::ccPlayer(int listNum)
             clp = clp->next;
         }
     }
+    PC_PlayerAppearance(anm, ccsc);
     pcLivePlayer = this;
 }
 
@@ -1130,7 +1134,7 @@ void ccPlayer::AnimCtrl()
     }
 
     if (actNumOld != actNum) {
-        anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(playerAnimTbl[actNum], 0), 0);
+        anm->SetAnm(PC_PlayerAnim(ccsc, playerAnimTbl[actNum]), 0);
     }
 
     if (actNum == 5) {

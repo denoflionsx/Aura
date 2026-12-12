@@ -19,6 +19,8 @@
 #include "source/namemsg.h"
 #include "imoq/text.h"
 #include <iterator>
+ccMailData* PC_PlayerMail(int k); // port/game/net_mail.cpp: mail from other players, in the mailbox
+int PC_PlayerMailRead(int no);    // ... one read (1: it was such mail)
 
 #include "pc_input.h"
 
@@ -551,6 +553,19 @@ int MailList_control::AddMailList()
         }
     }
 
+    {
+        ccMailData* pm;
+
+        for (int k = 0; (pm = PC_PlayerMail(k)) != 0; k++) { // after the game's own: the newest on top
+            if (!pm->mailFlg) {
+                NewFlg = 1;
+                NewMailNum++;
+            }
+
+            maillist.insert(maillist.begin(), pm);
+            mailnumber = maillist.size();
+        }
+    }
     return NewFlg;
 }
 
@@ -831,7 +846,9 @@ void MailList_control::PreviewMail(ccMailData* mail)
                 SetLength(PrePos, 0, mail);
                 Redel = 0;
                 PrePos = 0;
-
+                if (PC_PlayerMailRead(mail->NO)) { // another player's: its own read mark
+                }
+                else
                 {
                     const int state = saveData->GetMailStatus(mail->NO);
                     if (state != 5 && state != 6) {

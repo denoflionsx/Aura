@@ -26,6 +26,14 @@
 #include "math.h"
 #include "stdlib.h"
 #include <iterator>
+#include <string.h>
+
+// mmo-server (milestone 7f): a copy of Corbenik's second stage the server runs (boss.cpp
+// PC_BossFollows) makes no decisions: the server's actions come through ChangeAction, its place
+// through net_enemies.cpp and its target through kBossHint 1. It casts nothing itself (the
+// server's spells come as kBossSkill) and its hits here don't land (the server's do). Its
+// barrier and its crack's scene (94) are its own (the server's actions bring them).
+bool PC_BossFollows(ccBoss* b);
 
 class ccBoss08Root : public ccBoss {
 public:
@@ -251,8 +259,28 @@ static const char* boss08RootAnmTblB[19] = {
 };
 const char* boss08DmgBarriar = "ANM_ex8bdmg0";
 
+
+// What the server's second stage decided (boss.rs `hint`): 6 whether it is a target. Its moves
+// hide it and show it again at their end, which a move the server cuts short never reaches.
+static ccBoss08_b* s_stageB;
+void PC_Boss08BHint(ccTscb* t, int kind, int a)
+{
+    if (!t || !t->name || strcmp(t->name, "Boss08") != 0 || t->param[0] || !s_stageB || t->GetPointer<ccBoss08_b>(1) != s_stageB || kind != 6) {
+        return;
+    }
+    if (a) {
+        ShowCommandTarget(s_stageB);
+    }
+    else {
+        HideCommandTarget(s_stageB);
+    }
+}
+
 static void ccThBoss08bDelete(void* bs)
 {
+    if (s_stageB == bs) {
+        s_stageB = 0;
+    }
     delete (ccBoss08_b*)bs;
 }
 
@@ -264,11 +292,13 @@ void ccThBoss08b_Main(ccTscb* tscb)
     SetDeleteFunc(tscb, ccThBoss08bDelete, bs_b);
 
     tscb->SetParam(1, bs_b);
+    s_stageB = bs_b;
     do {
         tscb->Breath(1);
 
         bs_b->Main();
     } while (!bs_b->CheckExit());
+    s_stageB = 0;
 }
 
 inline ccBoss08Root* ccBoss08_b::GetRootTbl()
@@ -411,6 +441,7 @@ void ccBoss08_b::Main()
         Think();
 
         Action();
+        PcLogBoss();
 
         if (lockPlayer) {
             for (i = 0; i < 3; i++) {
@@ -862,6 +893,7 @@ void ccBoss08_b::OnThinkNeutral()
         m_stopTime = 0;
     }
 
+    if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
     targetChar = SelectTarget(0, 999999.0f);
     if (ccCheckTarget(targetChar)) {
         CalcTargetInfo();
@@ -911,6 +943,7 @@ void ccBoss08_b::OnThinkEscape()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -948,6 +981,7 @@ void ccBoss08_b::OnThinkSybly()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -985,6 +1019,7 @@ void ccBoss08_b::OnThinkSybly()
             for (i = 0; i < num; i++) {
                 ch = ccPartyManager.GetMemberChar(i);
                 if (ccCheckTarget(ch) && !ch->condition.dead) {
+                    if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
                     ccItemSkillCompel(this, ch, 0x9D, 0);
                 }
             }
@@ -1022,6 +1057,7 @@ void ccBoss08_b::OnThinkWave()
     switch (actProccess) {
     case 0:
         if (anm->frameNow == 1) {
+            if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
             targetChar = SelectTarget(0, 999999.0f);
             if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
                 ExecPattern(2, -1, 0, 0);
@@ -1093,6 +1129,7 @@ void ccBoss08_b::OnThinkStarDust()
 
     switch (actProccess) {
     case 0:
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(3, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1241,6 +1278,7 @@ void ccBoss08_b::OnThinkBodyPress()
         if (count == 0) {
             float d;
             sceVu0FVECTOR tposP;
+            if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
             targetChar = SelectTarget(0, 999999.0f);
             if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
                 ExecPattern(2, -1, 0, 0);
@@ -1590,6 +1628,7 @@ void ccBoss08_b::OnThinkMagic()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1619,6 +1658,7 @@ void ccBoss08_b::OnThinkMagic()
     case 1:
 
         if (actCount++ == 15) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, targetChar, 0xF4, 0);
 
             actCount = 0;
@@ -2090,6 +2130,7 @@ void ccBoss08_b::OnThinkRootDrain()
     case 0: {
         float d;
         sceVu0FVECTOR tposP;
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(1, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);

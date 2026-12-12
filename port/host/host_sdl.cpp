@@ -1,12 +1,17 @@
 // SDL3 host backend: DPI-aware window, Native Vulkan renderer (default) or legacy SDL_Renderer, input, and audio.
 #include "include/pc_frames.h"
 #include "host/config_file.h"
+#if __has_include("host/updater.h") // (the online branch's: updates from inside the game)
+#include "host/updater.h"
+#define IMOQ_HOST_UPDATER 1
+#endif
 #include "host/host.h"
 
 #include "host/debug_overlay.h"
 #include <imgui.h>
 #include "host/input.h"
 #include "host/settings.h"
+#include "net/online.h"
 #include "ps2/audio.h"
 #include "ps2/clock.h"
 #include "ps2/movie.h"
@@ -39,6 +44,7 @@
 #include <thread>
 #include <vector>
 
+
 namespace host {
 
 namespace {
@@ -68,9 +74,24 @@ float g_display_hz = 60.0f;
 std::chrono::steady_clock::time_point g_next_present;
 std::chrono::nanoseconds g_present_dur { std::chrono::milliseconds(1) };
 
+// The window title, when it changes; online, it says who leads a party (the labels only say who
+// started the session).
 void update_title()
 {
-    if (g_title != g_title_shown && g_window) { g_title_shown = g_title; SDL_SetWindowTitle(g_window, g_title.c_str()); }
+    if (!g_window) {
+        return;
+    }
+    std::string t = g_title;
+    if (online::started()) {
+        online::Party p = online::party();
+        if (p.in) {
+            t += p.leading ? " - party leader" : " - party member";
+        }
+    }
+    if (t != g_title_shown) {
+        g_title_shown = t;
+        SDL_SetWindowTitle(g_window, t.c_str());
+    }
 }
 
 void update_window_aspect()
@@ -254,6 +275,9 @@ bool init(const Options& options)
         setenv("IMOQ_GPU_SCALE", v.c_str(), 1);
 #endif
     }
+#ifdef IMOQ_HOST_UPDATER
+    updater::at_start(); // (the last update's leftovers go; a check in the background, update-check on)
+#endif
     return true;
 }
 

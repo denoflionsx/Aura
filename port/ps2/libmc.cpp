@@ -393,6 +393,9 @@ void debug_save_poll()
     int info_size = imoq_save_info_size();
     std::vector<uint8_t> info(static_cast<size_t>(info_size));
     int size = imoq_save_snapshot(data.data(), static_cast<int>(data.size()), info.data());
+    if (size == -2) {
+        return; // (a server keeps this character: the save went there, net_saves.cpp)
+    }
     if (size <= 0) {
         ps2_log("[mc] debug save: no save data yet (load or start a game first)");
         return;

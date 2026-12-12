@@ -21,7 +21,8 @@ std::shared_ptr<const imoq_ui_state> ui_state_latest();
 
 // The damage numbers shown since the last take (imoq_ui_damage_push), oldest first: how many.
 int ui_state_damage_take(imoq_ui_damage* out, int max);
-// Pending pickups, oldest first.
+// The pickups since the last take (imoq_ui_pickup_push), oldest first: for UI mods (while they draw),
+// and for the online branch's toasts (the quick ones, always; the newest 16).
 int ui_state_pickup_take(imoq_ui_pickup* out, int max);
 int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max);
 
@@ -29,6 +30,9 @@ int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max);
 // (imoq_menu_hidden); and a request to close the game's open menu (imoq_menu_close_take).
 void menu_set_hidden(bool on);
 void menu_close_request();
+void personal_set_claimed(bool on); // menu.claim("personal"), for the game
+bool personal_pressed_take();       // ... the game left a press of it to the mods
+void personal_open_request();       // menu.open("personal"): the game's own menu, past the claim
 
 // menu.act: queues an action for the game's menu thread (false: the queue is full), and takes the
 // results it gave since (oldest first: how many).

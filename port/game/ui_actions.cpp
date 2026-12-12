@@ -37,6 +37,9 @@
 #include "string.h"
 
 #include "../ps2/ui_state.h"
+#if __has_include("../ps2/actions.h")
+#include "../ps2/actions.h" // (online: input.use_item's tools)
+#endif
 
 void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
 ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kite's items
@@ -49,6 +52,10 @@ const char* PC_UiPartyDisband();
 void PC_UiPartyPoll();
 const char* PC_UiGateOutCheck(int log_out); // menu.cpp: the Personal menu's Gate Out and Log Out, confirmed
 void PC_UiGateOutGo(int log_out);
+#if __has_include("../net/online.h") // (the online branch: party places can be other players')
+int PC_NetMemberSlot(int i); // port/game/net_members.cpp
+#define IMOQ_UI_NET_MEMBERS 1
+#endif
 
 int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
 ccChar* PC_SortRoot();                        // ui_state.cpp: the sorted target list, or null while out of date
@@ -295,6 +302,12 @@ void equip(imoq_ui_action* a)
         fail(a, "not in the party");
         return;
     }
+#ifdef IMOQ_UI_NET_MEMBERS
+    if (PC_NetMemberSlot(slot)) { // (the menus list only the cast's members: menu.cpp)
+        fail(a, "another player's");
+        return;
+    }
+#endif
     // The class's weapon category and the level of equipment it may wear (EquipmentMenu).
     static const int kLevel[6] = { 2, 3, 3, 3, 2, 1 };
     int job = saveData->GetSpcParam(spcNum)->job;
@@ -398,13 +411,16 @@ int g_ui_acting, g_ui_act_frames;
 
 // The game's Personal menu could open now: gamectrl.cpp's checks for its button (no menu open, menus
 // not forbidden, Kite free to act, the event manager allowing it), and out of battle and scenes
-// (request 27). The Personal actions then run without the menu.
+// (request 27). The Personal actions then run without the menu. In battle too on a field a server
+// runs (mmo-server 5b): there the menu doesn't stop the world anyway.
+extern "C" int imoq_owner_is_server(void); // port/net
 int PC_UiPersonalReady()
 {
     if (!ccMenu || !game || !saveData || !eventMng || !plw.pw || plw.pw != pcLivePlayer || !plw.pw->base) {
         return 0;
     }
-    if (ccMenu->CheckMenuType() != -1 || ccMenu->forbid || game->inBattle || eventMng->puppetShow) {
+    bool served = game->area != 0 && imoq_owner_is_server();
+    if (ccMenu->CheckMenuType() != -1 || ccMenu->forbid || (game->inBattle && !served) || eventMng->puppetShow) {
         return 0;
     }
     ccCondition* c = &plw.pw->condition;
@@ -712,8 +728,23 @@ int PC_UiTutorialStep(int* button, int* row, int* page)
     return 0;
 }
 
+// menu.open("personal") (mmo-server 5c): the button pressed for the mod, and for a few passes the
+// claim let go so the game's own menu opens (gamectrl.cpp).
+int g_personal_bypass;
+int PC_UiPersonalBypass()
+{
+    return g_personal_bypass > 0;
+}
+
 void PC_UiActions()
 {
+    if (g_personal_bypass > 0) {
+        g_personal_bypass--;
+    }
+    if (imoq_personal_open_take() && saveData && PC_UiPersonalReady()) {
+        g_personal_bypass = 4;
+        PC_PadPress(saveData->assignPADpersonal);
+    }
     int ids[3];
     if (imoq_gate_preview_take(ids)) { // (game.gate_status: the area three words make)
         imoq_gate_preview p;
@@ -1017,6 +1048,11 @@ void PC_UiActions()
                 }
             }
         }
+#if __has_include("../ps2/actions.h")
+        if (!a.ok && a.seq == 0 && a.kind == IMOQ_ACT_USE_ITEM && a.reason[0]) {
+            imoq_actions_say(a.reason); // (a tool from input.use_item, online: port/game/actions.cpp; no mod waits on it)
+        }
+#endif
         imoq_ui_action_done(&a);
     }
 }

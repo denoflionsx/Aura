@@ -82,6 +82,7 @@ struct Mod {
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
+    std::vector<std::string> menus_claimed;             // menu ids whose button it takes (menu.claim)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
     std::vector<Hotkey> hotkeys;                        // input.bind's
     bool gesture_next = false;                          // the next call is the player's action (a hotkey)
@@ -119,6 +120,7 @@ int l_gate_status(lua_State* L); // game.gate_status (ui_mods_menu.cpp: it resol
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
 void menu_close_request();
+void personal_open_request(); // menu.open("personal")
 // menu.act's results from the game since the last call (on("menu_act"), to the mod that asked);
 // tests: actions queued into a vector instead, and results given by hand.
 struct MenuActResult {
@@ -138,7 +140,24 @@ void draw_link_confirm();
 void links_test(std::vector<std::string>* out);
 
 void menu_act_test_result(const imoq_ui_action& a);
+// Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
+// on("chat") events, each frame.
+void open_chat(lua_State* L);
+struct ChatEvent {
+    unsigned seq = 0;
+    std::string name, text;
+    bool self = false;
+    bool tell = false; // a private line: from name to us, or from us (self) to `to`
+    std::string to;
+    std::string channel = "all"; // "all", "party", "tell" (request 42)
+    int staff = 0; // an mmo server's staff: 1 moderator, 2 game master, 3 admin
+    long long when = 0; // when it came in, the computer's clock (seconds since 1970; 0: not known)
+};
+// The computer's local time of `when` (seconds since 1970): ui.clock, chat lines' time (request 57).
 bool local_time(long long when, std::tm* out);
+std::vector<ChatEvent> chat_new_lines(); // since the last call (none off the online branch)
+void push_chat_line(lua_State* L, const ChatEvent& e);
+const char* staff_name(int staff); // "moderator", "gm", "admin" (1 to 3), ""
 void input_set_state(const imoq_ui_state* s);
 void input_clicked(lua_State* L);
 void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)
@@ -161,6 +180,12 @@ void push_place(lua_State* L, const imoq_ui_state& s);
 // ui.world_to_screen (ui_mods_game.cpp) and the snapshot's camera it uses.
 int l_world_to_screen(lua_State* L);
 void world_set_state(const imoq_ui_state* s);
+#if __has_include("ps2/actions.h")
+#include "ps2/actions.h"
+// Tests: game.actions' list from these (null: the game's own).
+void set_test_actions(const imoq_action_entry* e, int n);
+bool action_usable(int kind, int id); // input.use_skill / use_item (ui_mods_game.cpp)
+#endif
 
 // Hotkeys (ui_mods_hotkeys.cpp): input.bind and input.hotkey; the presses since the last call, as
 // (mod, id).

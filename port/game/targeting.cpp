@@ -1,22 +1,33 @@
-// A target lock over the game's own pick (ccSelectTarget, the nearest ahead): Tab cycles enemies
-// by distance (Shift+Tab back), Esc clears, and a UI mod's input.target locks an enemy or a party
-// member. The lock drops when its character dies or leaves the target list.
+// Targeting (online branch), for the keyboard and UI mods: the game picks Kite's target itself
+// each frame (gamectrl.cpp: ccSelectTarget, the nearest ahead), which a player can't steer.
+//
+// Tab locks an enemy: the nearest first, then each press the next one out (Shift+Tab back), in
+// the game's own list of what is near Kite (cmndSortRoot, sorted by distance each frame). While
+// it holds, the game's pick is the lock (PC_TargetLock), so its marker shows it and Cross attacks
+// it, and skills used without a menu (actions.cpp: a mod's hotbar) go to it alone. It lets go when
+// the enemy dies or leaves that list (3000 units, or another area), or on Esc.
+//
+// F1-F3 choose who heals used without a menu go to: Kite (the default), the first or second member.
+//
+// The keys reach the game while skills and items work without a menu (port/ps2/actions.h): only
+// in a field, outside menus.
 #include "portability.h"
 #include "source/mother.h"
 #include "source/common.h"
 #include "source/gamectrl.h"
 #include "source/party.h"
-#include "source/menu.h"
-#include "source/player.h"
-#include "../ps2/targeting.h"
+#include "stdio.h"
+#include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
 
+void PC_ActionsSay(const char* text); // actions.cpp: to the chat window and the log
 extern "C" void ps2_log(const char* fmt, ...);
 ccChar* PC_SortRoot(); // ui_state.cpp: the sorted target list, or null while out of date
 
 namespace {
 
-ccChar* g_lock; // the character locked (only compared with what the game's list holds: it may be gone)
+ccChar* g_lock; // the enemy locked (only compared with what the game's list holds: it may be gone)
+int g_ally;     // the party place heals go to (0: Kite)
 
 bool is_enemy(ccChar* c)
 {
@@ -66,6 +77,13 @@ const char* name_of(ccChar* c)
     return c && c->base && c->base->name ? c->base->name : "?";
 }
 
+void say(const char* fmt, const char* name)
+{
+    char line[96];
+    snprintf(line, sizeof line, fmt, name);
+    PC_ActionsSay(line);
+}
+
 // The enemy after (dir 1) or before (-1) the lock in the list, nearest first; wraps round.
 ccChar* step(int dir)
 {
@@ -90,7 +108,7 @@ ccChar* step(int dir)
 
 } // namespace
 
-// gamectrl.cpp: the lock if it still holds, else 0 (the game picks).
+// gamectrl.cpp, as it picks Kite's target: the lock, if it still holds (else 0: the game picks).
 ccChar* PC_TargetLock()
 {
     if (g_lock && is_member(g_lock)) {
@@ -105,14 +123,15 @@ ccChar* PC_TargetLock()
     return g_lock;
 }
 
-// Each game control frame (debug_tools.cpp).
+// actions.cpp: the party member heals go to, if one is chosen and there (else 0: as before).
+ccChar* PC_TargetAlly()
+{
+    return g_ally > 0 ? ccPartyManager.GetMemberChar(g_ally) : 0;
+}
+
+// actions.cpp (PC_ActionsFrame), each frame skills and items work: the keys' requests.
 void PC_TargetFrame()
 {
-    bool active = game && plw.pw && (game->area == 1 || game->area == 2) && !game->request[0] && ccMenu && ccMenu->CheckMenuType() == -1;
-    imoq_target_set_active(active ? 1 : 0);
-    if (!active) {
-        return;
-    }
     PC_TargetLock();
     if (unsigned key = imoq_target_key_take()) { // a UI mod's input.target: the character with that key
         ccChar* found = 0;
@@ -129,6 +148,7 @@ void PC_TargetFrame()
         }
         if (found) {
             g_lock = found;
+            say("Target: %s", name_of(found));
             ps2_log("[target] a UI mod locked %s", name_of(found));
         }
         else {
@@ -138,13 +158,29 @@ void PC_TargetFrame()
     for (int r; (r = imoq_target_take()) != 0;) {
         if (r == IMOQ_TARGET_NEXT || r == IMOQ_TARGET_PREV) {
             ccChar* c = step(r == IMOQ_TARGET_NEXT ? 1 : -1);
-            if (c) {
-                g_lock = c;
-                ps2_log("[target] locked %s", name_of(c));
+            if (!c) {
+                PC_ActionsSay("No enemy near.");
+                continue;
             }
+            g_lock = c;
+            say("Target: %s", name_of(c));
+            ps2_log("[target] locked %s", name_of(c));
         }
         else if (r == IMOQ_TARGET_CLEAR) {
-            g_lock = 0;
+            if (g_lock) {
+                g_lock = 0;
+                PC_ActionsSay("Target released.");
+            }
+        }
+        else if (r >= IMOQ_TARGET_ALLY && r < IMOQ_TARGET_ALLY + 3) {
+            int k = r - IMOQ_TARGET_ALLY;
+            ccChar* c = ccPartyManager.GetMemberChar(k);
+            if (!c) {
+                PC_ActionsSay("No one in that place.");
+                continue;
+            }
+            g_ally = k;
+            say("Heals go to %s.", name_of(c));
         }
     }
 }
