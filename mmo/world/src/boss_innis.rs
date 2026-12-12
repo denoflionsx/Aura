@@ -38,6 +38,8 @@ static SKILL_DOWNER: [i32; 12] = [163, 164, 165, 166, 167, 168, 169, 170, 171, 1
 
 /// The fight's bounds about the stage's centre (`MAXRangeX`, `MAXRangeY`).
 const MAX_RANGE: f32 = 2200.0;
+// boss02.cpp rounds this turn to 3.14 radians.
+const TURN_LIMIT: f64 = 314.0 / 100.0;
 /// `Pattern10`'s waits and steps.
 const ESCAPE_WAIT: i32 = 40;
 const ESCAPE_ALPHA: f32 = 0.02;
@@ -977,10 +979,10 @@ impl Boss {
                             s.temphi += 1;
                             s.rotate += 0.6;
                             self.yaw = s.dircsub + s.rotate;
-                            if s.rotate as f64 > 3.14 {
+                            if s.rotate as f64 > TURN_LIMIT {
                                 s.flg = 1;
                                 s.temphi += 1;
-                                s.rotate = -3.14;
+                                s.rotate = -TURN_LIMIT as f32;
                             }
                         } else if self.act == 3 {
                             self.proc = 2;

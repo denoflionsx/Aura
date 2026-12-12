@@ -25,11 +25,8 @@ use imoq_data::anims::{KindAnims, Note, NOTE_HIT, NOTE_START};
 use imoq_data::stats;
 use imoq_data::{Element, Skill};
 use imoq_rules::damage::{Attacker, Conditions, Table, Target};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::sync::Arc;
-
-const PI: f32 = 3.141_592_7;
-const TAU: f32 = 6.283_185_5;
 
 /// Who a skill is aimed at: a player, or one of the enemies (a spell on its own side).
 mod r1;
@@ -1406,7 +1403,7 @@ impl Enemy {
     fn slow_to_turn(&mut self) {
         if self.move_flag == 1 {
             let mut dd = pi_limit(self.mdirc - self.dirc).abs();
-            if dd > 0.785_398_2 {
+            if dd > FRAC_PI_4 {
                 dd = 0.1 * (dd / 1.413_716_7);
                 set_dist(&mut self.speed, 0.0, dd);
                 set_rad(&mut self.dirc, self.mdirc, dd);
