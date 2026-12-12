@@ -66,6 +66,10 @@ The key is that of the rectangle's own indices. `tools/texture_region.py DUMP X 
 - Each replacement gets mip levels, so it doesn't shimmer when it's drawn small.
 - `IMOQ_TEX_REPLACE=0` turns packs off.
 
+## Online
+
+Texture packs are personal. They're not compared between players in a session, and no one else needs yours. See [[Mods_online]].
+
 ## See also
 
 - [[Models#full-size-textures-on-imported-models|Full-size textures on imported models]]

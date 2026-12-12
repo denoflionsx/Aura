@@ -34,7 +34,7 @@ in a file of the port's next to the save on the memory card (`dhmodNN`, beside `
 when the game saves (by hand or the autosave) and read when that save loads. So it goes with the
 save: another save has its own, a renamed character keeps theirs, and what changed since the last
 save is gone if the player quits without saving, as with everything else in the save. Use it for
-what belongs to the character, such as HUD preferences; use `settings` for the player's options.
+what belongs to the character, such as a hotbar's slots; use `settings` for the player's options.
 
 - It's `{}` until a save loads (at the title, or a new game until its first save), then that save's.
   `on("save_loaded", fn)` runs when one has (a mod loaded after that has it already).
@@ -46,16 +46,18 @@ what belongs to the character, such as HUD preferences; use `settings` for the p
   finds it after a load. A string key made of digits (`slots["4"]`) comes back a number as well.
 
 ```lua
-input.bind("minimap", "Toggle the minimap", "Ctrl+U")
+-- A hotbar of five slots: what's on them is the character's, the keys are the player's
+for i = 1, 5 do input.bind("slot" .. i, "Slot " .. i, tostring(i)) end
+
+local function slots()
+  savedata.slots = savedata.slots or {}
+  return savedata.slots
+end
 
 on("hotkey", function(id)
-  if id == "minimap" then
-    savedata.hide_minimap = not savedata.hide_minimap
-  end
-end)
-
-on("frame", function()
-  if savedata.hide_minimap then hud.hide("minimap") end
+  local s = slots()[tonumber(id:match("%d+"))]
+  if s and s.kind == "skill" then input.use_skill(s.id)
+  elseif s then input.use_item(s.category, s.id) end
 end)
 ```
 

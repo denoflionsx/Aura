@@ -10,10 +10,11 @@ Use a fresh build directory for each [preset](building.md#native-builds). The ru
 cmake --preset linux-headless
 cmake --build --preset linux-headless
 ctest --preset linux-headless
+cargo test --manifest-path mmo/Cargo.toml --workspace --locked
 cargo test --manifest-path studio/Cargo.toml --workspace --locked
 ```
 
-Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on an SDL game build to exercise Lua and drawing.
+Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on a game build to exercise Lua and drawing.
 
 ## Running the game unattended
 
@@ -50,10 +51,34 @@ See [the environment reference](environment.md) for more switches.
 
 | How | Where it gets you |
 |---|---|
-| `--quick-start [N]` | Load save N (default 1) and enter The World. |
-| `--warp-to A[:F[:R]]` | From town, warp to event area A and optionally a dungeon floor and room. |
-| `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
-| `IMOQ_TEST_AUTOSAVE=N` | Attempt an autosave N ticks after entering the first town or field. Use `IMOQ_AUTOSAVE_TRACE=1` for timing. |
+| `--quick-start [N]` | Skips the title, loads memory card file N (1 by default) and logs into The World (a town). Without a session it stops at The World's sign-in on the desktop for someone to click through: an unattended run adds `--host --port <spare> --name <Test>` (or `--join`). |
+| `--warp-to A[:F[:R]]` | From the town: event area A (17 is a field), floor F of its dungeon, room R. Takes a minute or so of frames; with `--quick-start`. |
+| `IMOQ_TEST_MENU=N:T` | N frames into a town or field, opens the game's menu type T as an NPC's would (Kite held). Only for pages that need no NPC behind them: storage's Deposit (54) and Withdraw (55), the save screen (53). `N:T:S` makes party member S (1, 2) the menu's partner: a trade (48) or a present (50) with them (invite one first, e.g. a probe's `menu.act("party_add")` on a hotkey). The keepers' first pages close at once without their NPC. |
+| `IMOQ_TEST_AUTOSAVE=N` | N ticks into the first town or field, an autosave as if Kite had just changed place (both ways if the setting is off). The save needs the four-volume save folder on the card (`BASLUS-20564DOTHACK`). `IMOQ_AUTOSAVE_TRACE=1` logs each of its steps with the time since it began. |
+| `IMOQ_TEST_GATE=A,B,C[,S]` | Once Kite is free in a town, the Chaos Gate to keyword ids A, B, C: an ordinary keyword field (`0,13,26` is field 13026), where `--warp-to` goes to event areas. With S, on server S (0-4): Kite goes to that server's town first. |
+| `IMOQ_TEST_INTO_DUNGEON=1` | With `IMOQ_TEST_GATE`: once Kite is free in the keyword field, into its first dungeon. |
+| `IMOQ_TEST_DUNGEON_HOPS=F:R,...` | In a keyword dungeon, every 20 s to the next floor F, room R (R -1: as the stairs leave Kite). |
+| `IMOQ_TEST_DUNGEON_HOPS_S=N` | Seconds between those hops (default 20), for a room's fight to play out. |
+| `IMOQ_TEST_FOLLOW_IN_BATTLE=1` | A party member follows the leader into the dungeon and between floors even in a fight. With `IMOQ_TEST_PARTY=lead` on one guest of a dedicated server (it invites the first player, as a host would) and `IMOQ_TEST_PARTY=1` on the other: a party on the mmo server. `IMOQ_TEST_GATE` waits for the party and takes it along. |
+| `IMOQ_TEST_DUNGEONTOUR=A,B,C;...` | From a town, to each keyword field and into its first dungeon, logging each layout the game makes (`[dungeon]` lines), then back to the town for the next. With `--quick-start 1 --host --port 47950 --debug-auto-text`. `cargo run -p imoq_world --example dungeon_dump -- <base> <server> <volume> A,B,C ...` prints the mmo server's layouts for the same keywords, and `tools/mmo_dungeon_check.py GAME_LOG DUMP` compares the two. The game's server and volume come from the save (quick-start 1: server 3, volume 4). |
+| `IMOQ_TEST_GEAR=1` | Once Kite is in The World, he wears the best gear his level and class allow (per slot, the highest "Lv." at or below his level). For the story runner's saves, which reach the end with the first gear. |
+| `IMOQ_TEST_FIELDDUMP=FILE` | When a keyword field is laid out, writes what the field generator did as JSON (port/game/fieldgen_dump.cpp): its state after each stage, the magic circle spots, the start point, the dungeon entrance, the heightmap, the occupied chips and each object's food points. The mmo-server's `imoq_world` test `the_layout_matches_the_games_dump` compares its own layout with one (`IMOQ_MMO_FIELDDUMP`). Don't commit the dumps. |
+| `IMOQ_TEST_GOTO=X_Y,X_Y,...` | On a field run by the mmo-server: once the owner's enemies first come, Kite stands 1000 east of each spot in turn for 20 seconds (a Magic Portal's, to open it; the draw window, and with it the near objects' walls, moves too); `IMOQ_TEST_AUTOHIT` meanwhile hits only what is in reach. Underscores inside a spot, since a .bat splits arguments on commas. |
+| `IMOQ_TEST_HITDUMP=FILE` | Every 300 frames, writes every hit model the game has entered (each placed object's walls and floors: translation, mesh, the attributes its loader gave each triangle) and sampled answers around Kite (ground for enemies and players, a wall ray, a sphere push) as JSON (port/game/fieldgen_dump.cpp). With `IMOQ_TEST_GOTO` touring the field, the mmo-server's test `the_hits_match_the_games_dump` compares (`IMOQ_MMO_HITDUMP` and the same run's `IMOQ_MMO_FIELDDUMP`). Don't commit the dumps. |
+| `IMOQ_TEST_FIGHT=1` | Offline, Kite tours the field's magic circles and fights what comes out (hits the nearest enemy every 45 frames with an ordinary hit, stepping beside it when out of reach), for recording enemies (port/game/oracle.cpp). Pair with `IMOQ_TEST_HP=9999` and `IMOQ_TEST_GEAR=1`. |
+| `IMOQ_ORACLE_THINK=1` | With `IMOQ_ORACLE=FILE`, also writes a "think" record per enemy tick: the enemy before, after `think` and after its animation, the players and enemies it saw, the tick's and the step's `ccRand` draws, its hits, casts and SP paid, and `pw` (the lead player's world position: records are relative to the player). Also a "spell" record per spell begun (`_ccSkillRequest`) and an "aff" record per `EntryAffect` by an enemy (who, on whom, which kind). The mmo-server's `imoq_oracle diff --base DIR FILE` replays the ticks in Rust (every race) and runs each enemy spell again over the recorded frames, comparing whom it touched, when and how. Records grow by about 6 MB a minute; don't commit them. |
+| `IMOQ_TEST_KINDS=a,b,c` | Offline, the next field holds these enemy kinds (0-302) instead of its own three (entctrl.cpp `ccRegisterEnemyList`). |
+| `IMOQ_TEST_SPAWN=1` | With `IMOQ_TEST_FIGHT=1`, every 600 frames while fewer than 4 enemies are near, a group of the field's next kind appears 900 in front of Kite (port/game/oracle.cpp), so chosen kinds can be recorded without waiting for portals. |
+| `IMOQ_TEST_CAST=a,b,c` | With `IMOQ_TEST_FIGHT=1`, every other swing is instead the next of those condition skills on the enemy (sure to take: `ccSkillModifyCondition` with its success flag), for recording enemies under conditions (mmo-server 4g). |
+| `IMOQ_TEST_FULL_FIGHTS=1` | The debug build's hits on a boss deal what they deal instead of the maximum (the party still can't be hurt), so an offline fight under `IMOQ_LOG_BOSS=1` runs its course; field enemies still fall at once. With the runner's `--play-streams`, `IMOQ_LOG_BOSS` also logs each scene's play time (`[stream] CODE played MS`). (mmo-server gap 6, 8h) |
+| `IMOQ_TEST_DRAIN_AFTER=N` | The test hook's `data_drain` refuses until the enemy has been drainable N frames, so an offline boss fight under `IMOQ_LOG_BOSS=1` shows its whole pattern before the runner ends it (mmo-server gap 6: measuring the timings the server estimates). |
+| `IMOQ_TEST_FAKEBUFF=1`, `IMOQ_TEST_CLEARCOND=1`, `IMOQ_TEST_CURE=1` | Under a server's condition authority (`kCond`), every five seconds: raise Kite's attack by hand with no skill, clear his poison by hand, or cure him as an Antidote does. The server should refuse the first two (its log says why) and take the cure; his game then takes the server's conditions back. |
+| `IMOQ_TEST_SAY=N:LINE\|N:LINE` | Send each chat line N seconds after entering The World online. To test a move, give Kite the `gm` role at the server console and send `75:/summon Elk`. Check the client log for `[move]` and the server's arrival message. In a batch file use `set "IMOQ_TEST_SAY=..."`. |
+| `IMOQ_TEST_USE=ID,PLACE` | On a server's field, every five seconds Kite uses that item's skill (178: an Antidote's) on the party member in that place (0 himself). The other games' logs say on whom they show it: `[actions] player 2: skill 178 (type 1) on themself` for 0, `on Kite` in the game of the one it was used on, `on a target` in a third's. |
+| `IMOQ_TEST_UNPAID=S` | Auto-hit casts skill S without reporting its SP cost to the dedicated server. Check for "not paid for" in the server log. |
+| `IMOQ_TEST_BODY=N` | Kite uses body N whatever the save or the F7 choice says (online builds): 0-17 the cast's, 18 on a mod's (`bodies.json`, in load order). For tests of a body or its moves. |
+| `IMOQ_TEST_WARPS=F,F,...` | After `--warp-to`, Kite goes to each of these floors of its area in turn, as the stairs take him, each once he has stood free for 300 frames. On a party leader, the members follow each floor change: their logs say where they arrive (`[party] arrived on floor`). |
+| `IMOQ_TEST_CLASS=N` | Kite's class is N whatever the save says (online builds): 0 Twin Blade, 1 Blademaster, 2 Heavy Blade, 3 Heavy Axeman, 4 Long Arm, 5 Wavemaster. With `IMOQ_TEST_BODY`, a class on another class's body, for tests of the moves it borrows. |
 | `tools/scenarios/to_desktop.txt` | Input that loads the card's first save from the title: the desktop is up by about frame 3500. |
 | `tools/scenarios/first_field.txt` | Input from a fresh save through the first tutorial field. |
 
@@ -154,7 +179,7 @@ No" and "it waits for a press here".
 `tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. Run one instance on that port at a time. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. The following examples use the paths from [the unattended run](#running-the-game-unattended).
 
 ```bash
-runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --headless)
+runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --headless --game-args="--host --port 47950")
 "${runner[@]}" --test desktop
 "${runner[@]}" --test relogin --cycles 10
 "${runner[@]}" --test story --from 1 --to 13
@@ -166,6 +191,18 @@ runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --he
 - `--from-save G` selects a stored save. `--card PATH --load VOL:SLOT` loads a separate card. Use `--work PATH` for the run directory.
 - Other scenarios include `town`, `field`, `dungeon`, `portal`, `bbs` and `saveext`. `--test drain` normally plays G14. Supply `--words A,B,C` to try a particular field.
 - Under WSL, `--windows --exe PATH` runs a Windows build. Use `--exe` for cross-built or custom output paths.
+
+### Dedicated server
+
+Create a separate [server data archive](mmo-admins.md#starting-it) and run the packaged smoke test. It plays G1–G4 over loopback and checks the server's story, portal and combat logs.
+
+```sh
+python3 -I tools/release.py --smoke-only --smoke-platform linux-x64 --out dist/release --base "$IMOQ_BASE" --server-base "$SERVER_BASE"
+```
+
+Test saved characters on an isolated database. Join a server that keeps characters, use `give Kite Wrist Band 3` at its console, allow a few seconds for synchronization and exit the test client without saving. Reconnect and check the inventory. Run the server tests for account roles, trades, backups and script changes.
+
+For a hosted G107 battle, use `IMOQ_TEST_PARTY=lead IMOQ_TEST_FULL_FIGHTS=1` on the host and `IMOQ_TEST_PARTY=1 IMOQ_TEST_AUTOHIT=1 IMOQ_LOG_BOSS=1` on a second client. Check that the boss changes form after Data Drain and disappears on both clients when defeated.
 
 ## Seeing the result
 
@@ -183,7 +220,7 @@ menu opened, the cursor moved, the value changed, the screen came back.
 
 ### Controller-only toolbar
 
-Open the toolbar with **L3 + R3**. **Game** should be highlighted. Use the D-pad and A/Cross to open **Controller** and start rebinding a button. Cancel with **L3 + R3**. Press B/Circle to return to the toolbar, then press it again to close. The game should ignore that press and respond to the next one.
+Open the toolbar with **L3 + R3**. **Game** should be highlighted. Use the D-pad and A/Cross to open **Controller** and start rebinding a button. Cancel with **L3 + R3**. Press B/Circle to return to the toolbar, then hold it to close. The game should ignore that press and respond to the next one.
 
 ### The game's menus with the mouse
 
@@ -205,7 +242,7 @@ was touched (or the change was asked for), the frames since, and the files and b
 frames (the test hook's GotoRoom), and takes the stairs every third arrival; `IMOQ_TEST_ROOMS=stairs:N`
 only takes the stairs, down to the last floor and back up. The timing also lists the files a
 change frees. With `--quick-start 1
---warp-to 17:0:2 --debug-auto-text --debug-strong` both together time many
+--warp-to 17:0:2 --debug-auto-text --debug-strong` (main has no `--host`) both together time many
 room changes in one run. Like a player, the walker can't leave a room while an enemy a scene
 placed is alive in it: the game keeps the doors shut until it falls, and the test hook's GotoRoom,
 Descend and Ascend refuse with 3. The walker then attacks it, or Data Drains it once a Data Bug
@@ -223,7 +260,8 @@ frames steady). From the title it's `to_desktop.txt`'s presses again, about 1300
 game over, then on the desktop:
 
 - **PC Settings:** `start`, six `down`s, `cross`.
-- **The World:** From the Mailer, press `up` then `cross` to enter The World.
+- **The World:** `up` (the desktop comes back on the Mailer), `cross`, then a few `cross`es for
+  the sign-in (online builds).
 
 Use `IMOQ_INPUT_SWAPS=1` for this route: the game over's length varies in host frames. Run it with a
 UI mod that reads `game.party` every frame (a probe logging Kite's HP): during the log-in it must
@@ -282,13 +320,57 @@ that mods folder (delete the mod's `.cache` to import again) and look at the bod
 `log()` what it sees (`[ui:<folder>]` lines in `imoq.log`) and draw something you can find in a
 screenshot. Click its widgets with `uiclick=x/y`.
 
+### Online
+
+Two instances on this machine:
+
+```bash
+# the host, in its own folder, in the background
+imoq --base ... --no-mods --quick-start 1 --host --port 47432 --name Host --frames 7000 &
+# the guest, in another folder
+imoq --base ... --no-mods --quick-start 1 --join 127.0.0.1:47432 --name Guest --frames 4000
+```
+
+Each needs its own working folder, memory card copy and port (pick one no other test uses).
+`IMOQ_TEST_PARTY=1` on both makes a party: the host invites the first player once both are in The
+World, and the invitation is accepted (`IMOQ_TEST_PARTY=invite` on the guest: not accepted for it, the game asks the
+question in the party menu as for a player). With saves at different story points in one volume (the story
+runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` with the info file
+renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
+on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
+opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
+while a party member is in the same place in a field or dungeon (with `--warp-to 17 --debug-strong`
+on the host the guest follows it there); `game.loot` and the `[loot]` lines show them. `--warp-to`
+goes by the area's own server's town first and the guest doesn't come along to it, so start both from a save
+whose last town is on that server (area 17: the first; the runner's `vol1_g12`), or the guest ends up
+alone in another server's field. A party fight that a player hosts: the runner hosts and leads
+(`IMOQ_TEST_PARTY=lead`, `--game-args="--host --port P --name Lead"`, `--from-save 106 --from 107 --to 107
+--play-streams`), and a guest with `IMOQ_TEST_PARTY=1 IMOQ_TEST_FOLLOW_IN_BATTLE=1 IMOQ_TEST_AUTOHIT=1` and a
+copy of the G106 save joins as soon as the host's log says `hosting on UDP port`. The stage passes; the guest's log
+has `a hit on the owner's boss sent: type 1, N` with N above 0 (-1 is a miss), and `no hit possible` says why
+it couldn't swing (a scene has Kite off the target list, Innis hides: both normal). The
+lobby server is `imoq_mmo_lobby` (`--lobby host:port` on both). Check both logs: `[online]` lines say
+who joined and who left.
+
+Shared looks: give the host a mod (`--mods DIR`) and the guest an empty mods folder. For a new
+body, the mod's `bodies.json` body and `IMOQ_TEST_BODY=18` on the host. The host's log says
+`[looks] we offer our body look: ...` (or why it can't), the guest's `[looks] player 0's body look in
+use (...)` and `[presence] ... appears in the town as n1<body>`. Seeing it takes the Windows build
+(the guest's own Kite stands in front of the camera: walk the host aside).
+
 ### First run
 
-Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Set `IMOQ_SETUP_TEST` to the four paths separated by semicolons to exercise setup unattended. Allow space for the archive and temporary files.
+Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Use `IMOQ_SETUP_TEST` to exercise the file picker. Allow space for the archive and temporary files.
+
+### Updates
+
+Use disposable copies of the game and server. Serve a newer release with `python3 tools/update_server.py --dir dist/release --port 8443`. Set `update-ca` to the printed certificate and `update-url` to the local HTTPS URL in each copy. Use `update.json` in `imoq.ini` and `server-update.json` in `imoq_mmo.ini`.
+
+Check that the client and server pick the correct architecture. Install the update, wait for the restart, compare installed files with the archive and verify saves, mods, configurations and the server database survive. Check that an older package is refused.
 
 ### Windows
 
-Run from a writable directory with the matching DLLs. For WSL, pass `--windows` to the runner. When launching a Windows executable yourself from WSL, list the needed environment variables in `WSLENV` and use Windows paths.
+Run from a writable directory with the matching DLLs. From WSL, list variables in `WSLENV` and convert paths with `wslpath -w`. Use the matching Windows Python interpreter for the runner.
 
 ## Hygiene
 

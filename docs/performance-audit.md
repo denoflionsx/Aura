@@ -59,7 +59,7 @@ In the steady state no new textures or meshes are uploaded.
 
 ### N1. Send rates follow the frame rate
 
-**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). Still open: sending only to peers in the same place. Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
+**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). In `423cff0` the host sends players' state at full rate only to those in the same place and once a second to the rest (tested: three players, one warped to a dungeon, got one a second from each in town; those in town still had each other's at full rate). Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
 
 Branch: online. Evidence: measured at low frame rates, extrapolated above them.
 
@@ -176,6 +176,8 @@ Branch: online. Evidence: traced; the totals are estimates.
 
 ### N6. Hub instance management
 
+**Fixed** on server: with no instance free and none able to start, the hub tells the players and their games stop waiting at once (`779eb1d`; tested: a second player warping elsewhere waited 0.0 s instead of 15 s per place). Instances have their own slots (`7fa1214`): a session holds 15 players and up to 16 instances, an instance known by the key its hub gave it. Travel (`52cf33d`): an instance catching up takes the stairs straight into its players' room, and the stair position is read from the right table entry (it was swapped). Measured, a freed instance went from area 17's field to area 14, floor 1, room 4 in four steps 11 frames apart: scene-by-scene travel itself is not slow, as an instance's players wait for it at each scene.
+
 Branch: server. Evidence: read.
 
 - **No "none free" answer:** when every instance is busy the hub tells the player nothing, so each
@@ -235,6 +237,8 @@ Branch: online and server. Evidence: read.
 - **Fix:** do the file work outside the lock or on a worker thread.
 
 ### N10. Only eight other players are ever visible
+
+**Fixed** on server in `f1cd50d` (the lists on online in `3c6b6ef`): every list of other players holds `IMOQ_MAX_REMOTES` (15), the avatars 15 players plus 8 script NPCs. Tested: a hub with an instance and 15 guests in one town, each showing the other 14; a 16th refused (the session is full).
 
 Branch: online and server. Evidence: read. A limit, not a cost.
 

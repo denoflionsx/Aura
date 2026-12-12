@@ -15,6 +15,7 @@ A mod folder is laid out like the game's unpacked data, and holds only what it c
 | `PSS/<NAME>.mp4` | A movie, replaced by a modern video file. |
 | `textures/<key>.png` | A texture pack's replacement ([[Texture_packs]]). |
 | `ui/*.lua`, `ui/**.png`, `ui/**.ttf` | A UI mod's scripts, images and fonts ([[UI_mods]]). |
+| `bodies.json` | New player bodies ([[New_bodies]]). |
 | Any other path | A whole file of the game's data, by its path on the disc. |
 
 A zip may hold this layout at its top, or one folder down (a zip made of the mod's folder).
@@ -54,3 +55,4 @@ A modern video file named like the disc's movie (`PSS/<NAME>.mp4`, or another fo
 - Zip the mod's folder. A zip with the folder inside it works.
 - Leave out what didn't change. Aura Studio takes a table, folder or line back out when it's changed back to the original.
 - Don't include the game's own files. A mod made of edits is yours to share; the game's data isn't.
+- For online play, say which files are shared. See [[Mods_online]].

@@ -25,6 +25,7 @@ The game itself (`imoq`, `imoq.exe` on Windows) carries the tools for making mod
 | `--blender PATH` | Exports a model file (`spc/CTU1BODY.CCS`), a category (`spc`) or `all` for Blender, into `--blender-out DIR` (default `blender-export/`), laid out as a mod folder. |
 | `--blender-import PATH` | Imports a folder's Blender edits without starting the game. |
 | `--swap DONOR TARGET MOD` | Puts the character in `DONOR` in `TARGET`'s place, in the mod `MOD` ([[Models#character-swaps|Character swaps]]). |
+| `IMOQ_TEST_BODY=N` | Kite uses body N, whatever the save says ([[New_bodies]]). |
 
 ## Textures
 
