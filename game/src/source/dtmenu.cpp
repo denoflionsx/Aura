@@ -102,6 +102,7 @@ static ccMenuElement dtMenuElementData[] = {
     { "Movie Text", 0, defNothingMenu },
     { 0, 0, defNothingMenu },
     { "Aura Settings", "AURA SETTINGS", defNothingMenu },
+    { "The World", "THE WORLD", defNothingMenu },
 };
 static_assert(std::size(dtMenuElementData) == kDtMenuCount);
 static void ccThDtMenuDelete(void* p)
@@ -366,6 +367,7 @@ void ccDtMenu::ExceptionDisp()
         StrwinMenuDisp();
         break;
     case kDtMenuAura:
+    case kDtMenuWorld:
         PC_Aura_Draw(menuWindow, alpha);
         break;
     }
@@ -624,6 +626,7 @@ void ccThDtMenu(void* data)
         case kDtMenuIdle:
             break;
         case kDtMenuAura:
+        case kDtMenuWorld:
             dtMenu->AuraMenu();
             break;
         }
@@ -1664,7 +1667,7 @@ void ccDtMenu::AuraMenu()
 {
     if (!proccess) {
         exceptionDisp = 1;
-        PC_Aura_Open(menuLayer);
+        PC_Aura_Open(menuLayer, menu == kDtMenuWorld ? PC_DT_PAGE_WORLD : PC_DT_PAGE_SETTINGS);
         proccess = 1;
     }
     else if (PC_Aura_Update(menuWindow)) {

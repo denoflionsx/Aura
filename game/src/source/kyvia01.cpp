@@ -25,6 +25,10 @@
 #include "math.h"
 #include <iterator>
 
+bool PC_BossFollows(ccBoss* b); // (mmo-server: a copy of the server's Kyvia; kyviaCore.cpp)
+extern ccBoss* PC_KyviaBody;
+extern kyviaCore* PC_KyviaCore;
+
 class ccBossKyvia01 : public ccBoss {
 public:
     /* 0x29350 */ ccClump* clumpx;
@@ -238,6 +242,8 @@ ccBossKyvia01::ccBossKyvia01(int kLv)
     SlaveCore = slv;
 
     CORE_THIS = SlaveCore;
+    PC_KyviaBody = this;
+    PC_KyviaCore = SlaveCore;
 
     for (i = 0; i < 1; i++) {
         slv->SetDammyBossCam(bossCam);
@@ -262,6 +268,10 @@ ccBossKyvia01::ccBossKyvia01(int kLv)
 
 ccBossKyvia01::~ccBossKyvia01()
 {
+    if (PC_KyviaBody == this) {
+        PC_KyviaBody = 0;
+        PC_KyviaCore = 0;
+    }
     if (clump) {
         delete clump;
     }
@@ -823,7 +833,8 @@ void ccBossKyvia01::CheckDiscMove()
             if (WaitDiscCount == 50) {
                 StFlg = 0;
                 WaitDiscCount = 0;
-                EntrySlave(0, 1);
+                if (!PC_BossFollows(this)) // (the server's core: PC_KyviaLeaf 1)
+                    EntrySlave(0, 1);
                 bossBlur->SetScale(1.0f);
             }
         }
@@ -1387,7 +1398,8 @@ void ccBossKyvia01::MegidFlame()
         break;
     case 3:
         if (ccMenu->CheckMenuType() == -1 && !checkPartyAnnihilation() && !compulsionGameOver) {
-            ccMenu->RequestStreamMenu(0x30, 0);
+            if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
+                ccMenu->RequestStreamMenu(0x30, 0);
             if (bossCam) {
                 bossCam->SetMode(5, 0.0f, 0, 0);
                 sceVu0CopyVector(LOffset, pos);

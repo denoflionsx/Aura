@@ -54,6 +54,8 @@ inline ccNoteFunc& NoteFunc(ccAnm* a)
     return a->funcNoteProcess;
 }
 
+ccAnmChunk* PC_FellowAnim(ccChar* c, ccStream* ccsc, const char* name, int act); // port/game/body.cpp (issue #16)
+
 inline void CopyVec(float* d, float* s)
 {
     sceVu0CopyVector(d, s);
@@ -81,7 +83,7 @@ void ccFellow::Initialize(char** mtbl)
     partyFlag = ccSpcManager.registry[SpcListNum].partyFlag;
     id = ccSpcManager.registry[SpcListNum].id;
 
-    if (partyFlag == 1) {
+    if (partyFlag == 1) { // (an alias id, another player's member online, restores nothing: common.cpp)
         ccRestoreSpcCondition(this);
     }
     speed = ((ccSpcParam*)personality)->velocity;
@@ -206,7 +208,7 @@ void ccFellow::Initialize(char** mtbl)
     motionTbl = mtbl;
     {
         char* name = motionTbl[actNum];
-        anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(name, 0), 0);
+        anm->SetAnm(PC_FellowAnim(this, ccsc, name, actNum), 0); // (its class's moves: issue #16)
     }
 
     NoteFunc(anm) = ccFellowCheckNote;
@@ -1096,7 +1098,7 @@ void ccFellow::Action()
     }
 
     if (actNumOld != actNum) {
-        anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(motionTbl[actNum], 0), 0);
+        anm->SetAnm(PC_FellowAnim(this, ccsc, motionTbl[actNum], actNum), 0);
     }
 
     // frameSpd is 8.8 fixed point
@@ -1521,7 +1523,7 @@ ccSpcChar* ccFellowStart(int id, int listNum, int cmd)
 
     FellowNames& names = GetFellowNames(index);
     ccFellow* fellow = new ccFellow;
-    fellow->SetBaseParam(ccGetCharParam(id));
+    fellow->SetBaseParam(ccGetCharParam(PC_FellowRecordId(listNum, id))); // a second one's own record
     fellow->SpcListNum = listNum;
     fellow->Initialize(names.motionTbl);
     if (fellowDefs[index].consecutiveCnt) {

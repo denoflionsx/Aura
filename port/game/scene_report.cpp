@@ -13,6 +13,9 @@
 #include "stdarg.h"
 
 extern ccStream* ccscRoot; // system/libccs.cpp
+int PC_BodyId();           // body.cpp
+int PC_NetMemberPeerOf(ccChar* c); // net_members.cpp
+int PC_StoryProgress(unsigned long long* mask); // net_story.cpp
 
 namespace {
 
@@ -68,14 +71,19 @@ int game_scene_report(char* buf, int size)
     if (eventMng && eventMng->puppetShow) {
         o.add("An event is playing (a cutscene or a scripted scene)\n");
     }
+    if (saveData) {
+        unsigned long long mask = 0;
+        o.add("Story: main script group %d; body %d\n", PC_StoryProgress(&mask), PC_BodyId());
+    }
     int members = ccPartyManager.num;
     o.add("Party: %d\n", members);
     for (int i = 0; i < members && i < 3; i++) {
         ccChar* c = ccPartyManager.memberChar[i];
         int id = ccPartyManager.memberID[i];
         const char* name = c && c->base && c->base->name ? c->base->name : "?";
+        int peer = c ? PC_NetMemberPeerOf(c) : -1;
         if (c) {
-            o.add("  %d. %s (id %d) HP %d/%d SP %d/%d at %.0f %.0f %.0f\n", i, name, id, c->HP, c->maxHP,
+            o.add("  %d. %s (id %d%s) HP %d/%d SP %d/%d at %.0f %.0f %.0f\n", i, name, id, peer >= 0 ? ", another player's" : "", c->HP, c->maxHP,
                 c->SP, c->maxSP, c->pos[0], c->pos[1], c->pos[2]);
             if (c->ccsc) {
                 o.add("     body file %s\n", c->ccsc->ccsName);

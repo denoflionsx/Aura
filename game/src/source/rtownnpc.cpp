@@ -584,6 +584,8 @@ inline void SetNoteFunc(ccAnm* a, void (*f)(ccAnmNote*))
     a->funcNoteProcess = f;
 }
 
+int PC_NetAvatarSetup(ccRtownPC* pc); // port/game/net_presence.cpp
+int PC_NetAvatarMain(ccRtownPC* pc);
 static void changeTEX(ccEntry* ent, ccClump* clump);
 static void rtpcCheckNote(ccAnmNote* note);
 static void rTownNPCInfluence(ccChar* p);
@@ -625,7 +627,8 @@ ccRtownPC::ccRtownPC(ccEntry* ent)
         }
     }
 
-    anmTbl = rtpcAnmTbl[ccsType];
+    if (!PC_NetAvatarSetup(this)) // port/game/net_presence.cpp: another player's avatar
+        anmTbl = rtpcAnmTbl[ccsType];
 
     clump = new ccClump((ccClumpChunk*)GetChunk(ccsc, "CMP_trall"));
 
@@ -997,7 +1000,18 @@ void ccRtownPC::move()
 unsigned char ccRtownPC::main()
 {
     ccTransPosW2P(posP, pos);
+    if (PC_NetAvatarMain(this)) { // another player's avatar: placed from the network, no AI or collision
+        if (ccCheckCameraDeg(pos, 0x3000)) {
+            anm->AnimateForward();
+            anm->SetMatrix_PosRotZYX(pos, dirc);
+            rtpcPtr = this;
+            anm->NoteProcess();
+            setTransparency = transparency = transrate;
+            Draw();
+        }
 
+        return 0;
+    }
     if (!thinkMode) {
         // NPCs placed by their event status keep to their own mode.
         if (eventNpcFlag) {

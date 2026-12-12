@@ -43,6 +43,17 @@ public:
     void actEscapeGold(float spd);
     void exclusive() override;
     void note(ccAnmNote* note) override;
+    int pcOracleState(float* v, int n) override
+    {
+        float s[] = { (float)goldFlag, (float)goldPreHold, (float)goldDisHold, (float)goldVolume, (float)goldType, (float)goldCnt, (float)goldParam[0],
+                      (float)goldParam[1], (float)goldParam[2], (float)goldParam[3], goldDirc, goldRotate, goldSpeed, goldAccel, goldEscPos[0],
+                      goldEscPos[1], goldEscPos[2], (float)goldEscCnt };
+        int k = 0;
+        for (; k < n && k < (int)(sizeof s / sizeof s[0]); k++) {
+            v[k] = s[k];
+        }
+        return k;
+    }
 }; /* size 0x380 */
 
 static const float sPi = 3.1415927f;

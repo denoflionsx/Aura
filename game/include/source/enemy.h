@@ -140,6 +140,12 @@ public:
     {
         return 0;
     }
+    // The race's own state for the rules oracle's think records (port/game/oracle.cpp): up to n
+    // values into v, how many.
+    virtual int pcOracleState(float* v, int n)
+    {
+        return 0;
+    }
 
     void initEnemy(ccEntry* ent);
     void defaultThink();

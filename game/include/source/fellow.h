@@ -40,6 +40,7 @@ public:
 void ccFellowCheckNote(ccAnmNote* note);
 void fellowsAffectFunc(ccChar* ch);
 
+int PC_FellowRecordId(int listNum, int id); // port/game/net_members.cpp: the record of the cast member body in place listNum
 // Number of fellow definitions; valid character IDs are 1..ccFellowCount().
 int ccFellowCount();
 // Spawns party character `id` (1-based); returns 0 for an unknown ID.

@@ -241,7 +241,7 @@
         </div>
         <div id="saves-kept" class="row" hidden>
             <span>Saves in this browser (<span id="saves-count"></span>)</span>
-            <button class="quiet" id="saves-download">Download saves</button>
+            <button class="quiet" id="saves-download" title="Includes your online character keys">Download saves</button>
         </div>
         <label>
             Memory card folder (optional)
@@ -251,7 +251,7 @@
         <label>
             Memory card ZIP (optional)
             <input type="file" id="memcard-zip" accept=".zip">
-            <span class="hint">Use a saves ZIP from Aura or zip your memory card folder.</span>
+            <span class="hint">Use a saves ZIP from Aura or zip your memory card folder. Keep it private if it includes <code>server-keys.txt</code>.</span>
         </label>
         <div class="field">
             <span>Mods folder (optional)</span>
@@ -264,6 +264,11 @@
             <span class="hint">Select your <code>mods</code> folder. Enable mods in Aura Settings → Data → Mods.
                 <span id="mods-kept-hint">Your browser may ask for access again next time.</span></span>
         </div>
+        <label>
+            Online server (optional)
+            <input type="text" id="server" spellcheck="false" autocomplete="off" placeholder="wss://server.example/imoq">
+            <span class="hint">Enter a server address or leave this blank to play solo. You can also join from The World in the game.</span>
+        </label>
         <div class="row">
             <label class="row"><input type="checkbox" id="quick"> Load save 1</label>
             <label class="row" title="Player 2 controls a party member with a gamepad"><input type="checkbox" id="coop"> Local co-op</label>
@@ -339,6 +344,23 @@ if (!self.crossOriginIsolated) {
 
 const params = new URLSearchParams(location.search);
 const baseUrl = params.get('base');
+// Bare hosts use /imoq and the page’s transport security.
+function serverUrl(text) {
+    const t = (text || '').trim();
+    if (!t) {
+        return '';
+    }
+    if (/^wss?:\/\//i.test(t)) {
+        return t;
+    }
+    return (location.protocol === 'https:' ? 'wss://' : 'ws://') + t.replace(/\/+$/, '') + '/imoq';
+}
+{
+    let last = '';
+    try { last = localStorage.getItem('aura-server') || ''; } catch (e) { }
+    $('server').value = params.get('server') || last;
+    $('server').placeholder = location.protocol === 'https:' ? `wss://${location.host}/imoq` : 'ws://localhost:47267/imoq';
+}
 if (baseUrl) {
     $('base-label').style.display = 'none';
 }
@@ -633,7 +655,7 @@ function sendKey(e, down) {
     if (keysTaken() && (sc === 42 || sc === 43 || e.key.length === 1)) {
         e.preventDefault(); // (typing: not the browser's)
     }
-    if (e.code === 'Tab') {
+    if (['Tab', 'F1', 'F2', 'F3', 'F4', 'F6', 'F7', 'F8'].includes(e.code)) {
         e.preventDefault();
     }
 }
@@ -881,6 +903,16 @@ $('start').addEventListener('click', async () => {
         coopChosen = true;
         args.push('--coop');
     }
+    if (params.get('lobby')) {
+        args.push('--lobby', params.get('lobby'));
+    }
+    const server = serverUrl($('server').value);
+    if (server) {
+        args.push('--join', server);
+        try { localStorage.setItem('aura-server', $('server').value.trim()); } catch (e) { }
+    } else {
+        try { localStorage.removeItem('aura-server'); } catch (e) { }
+    }
     $('setup').style.display = 'none';
     $('screen-wrap').style.display = 'block';
     $('bar').style.display = 'flex';
@@ -1001,9 +1033,10 @@ async function chosenMemcard() {
         if (!zipName || zipName === '.' || zipName === '..') {
             throw new Error('Invalid memory card name');
         }
-        const entries = (await zipRead(zip)).map(e => ({ parts: e.path.split('/').filter(Boolean), file: new Blob([e.data]) }));
-        const wrappedCard = entries.filter(p => p.parts.length > 2 && p.parts[0].toLowerCase() === 'memcard');
-        picked = wrappedCard.length ? wrappedCard : entries.map(p => ({ parts: [zipName, ...p.parts], file: p.file }));
+        picked = (await zipRead(zip)).map(e => ({ parts: e.path.split('/').filter(Boolean), file: new Blob([e.data]) }));
+        if (!(picked.length && picked.every(p => p.parts.length > 1 && p.parts[0].toLowerCase() === 'memcard'))) {
+            picked = picked.map(p => ({ parts: [zipName, ...p.parts], file: p.file }));
+        }
         addLog(`[web] memory card zip ${zip.name}: ${picked.length} files`);
     } else {
         picked = [...$('memcard').files].map(f => ({ parts: (f.webkitRelativePath || f.name).split('/'), file: f }));
@@ -1012,7 +1045,11 @@ async function chosenMemcard() {
     const oneSave = picked.some(p => p.parts.length === 2 && p.parts[1].toLowerCase() === 'icon.sys');
     for (const p of picked) {
         const rel = (oneSave ? p.parts : p.parts.slice(1)).join('/');
-        if (rel.includes('/')) {
+        if (!oneSave && rel.toLowerCase() === KEYS_FILE) {
+            memcard.push({ path: KEYS_FILE, file: p.file, keys: true }); // (boot.js adds them to the kept keys)
+            continue;
+        }
+        if (rel) {
             memcard.push({ path: rel, file: p.file });
         }
     }
@@ -1141,9 +1178,9 @@ function readKeptSaves() {
                     return resolve(files);
                 }
                 const key = String(c.key);
-                const prefix = '/save/memcard/';
-                const path = key.startsWith(prefix) ? key.slice(prefix.length) : '';
-                if (path.includes('/') && c.value && c.value.contents) {
+                const path = key.startsWith('/save/memcard/') ? key.slice('/save/memcard/'.length)
+                    : key === '/save/' + KEYS_FILE ? KEYS_FILE : null;
+                if (path && c.value && c.value.contents) {
                     files.push({ path, data: new Uint8Array(c.value.contents),
                         time: c.value.timestamp instanceof Date ? c.value.timestamp.getTime() : c.value.timestamp });
                 }
@@ -1153,8 +1190,10 @@ function readKeptSaves() {
         };
     });
 }
+// server-keys.txt lives beside memcard and travels with save exports.
+const KEYS_FILE = 'server-keys.txt';
 function saveFolders(files) {
-    return new Set(files.map(f => f.path.split('/')[0])).size;
+    return new Set(files.filter(f => f.path !== KEYS_FILE).map(f => f.path.split('/')[0])).size;
 }
 async function showKeptSaves() {
     const files = await readKeptSaves();
@@ -1185,7 +1224,9 @@ async function downloadSaves() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    addLog(`[web] downloaded ${saveFolders(files)} saves (${files.length} files)`);
+    const keys = files.some(f => f.path === KEYS_FILE);
+    addLog(`[web] downloaded ${saveFolders(files)} saves (${files.length} files): unzip into the native game's memcard folder to play them there`
+        + (keys ? `; ${KEYS_FILE} holds your characters on servers: keep it, and move it beside the native game to use them there` : ''));
 }
 let savesWritten = null;
 function takeScreenshot() {

@@ -11,6 +11,9 @@
 #include "ps2/loc.h"
 #include "ps2/ps2.h"
 #include "host/input.h"
+#include "host/overlay_online.h"
+#include "include/pc_hud.h"
+#include "net/online.h"
 #include "host/settings.h"
 #include "host/ui_mods.h"
 #include "ps2/ps2_log.h"
@@ -23,6 +26,7 @@
 #endif
 
 #include "ps2/actions.h"
+#include "ps2/targeting.h"
 #include "ps2/auto_attack.h"
 
 #include <imgui.h>
@@ -50,6 +54,7 @@ using Clock = std::chrono::steady_clock;
 std::mutex g_mutex;
 bool g_ready = false;
 bool g_menu = false; // (`: the UI mods window)
+bool g_keys_blocked = false; // (the chat, mail or board box has the keyboard: input::block_keyboard)
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f;
 const unsigned char* g_applied_font = nullptr;
@@ -200,6 +205,37 @@ void draw_menu()
         ImGui::End();
         return;
     }
+    // Online (docs/web.md): the session window and the chat, mail and board, as the native
+    // overlay's Online menu has them.
+    {
+        namespace ou = host::overlay::online_ui;
+        bool online_on = online::started();
+        ImGui::TextDisabled("Online:");
+        ImGui::SameLine();
+        if (ImGui::SmallButton(ou::g_online_visible ? "Session (F4): hide" : "Session (F4)")) {
+            ou::g_online_visible = !ou::g_online_visible;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Kite's look (F7)")) {
+            ou::g_look_visible = !ou::g_look_visible;
+        }
+        ImGui::BeginDisabled(!online_on);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Chat (T)") && !ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible) {
+            ou::open_chat();
+            g_menu = false; // (the keyboard goes to the box)
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Mail (F6)")) {
+            if (ou::g_mail_visible) ou::close_mail(); else ou::open_mail();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Board (F8)")) {
+            if (ou::g_bbs_visible) ou::close_bbs(); else ou::open_bbs();
+        }
+        ImGui::EndDisabled();
+        ImGui::Separator();
+    }
     std::vector<host::ui_mods::Status> ui = host::ui_mods::status();
     if (ImGui::SmallButton(TR("overlay.load_again", "Load again"))) {
         host::ui_mods::request_reload();
@@ -295,7 +331,9 @@ void key(int sc, int mods, bool down, bool repeat)
             if (sc == SDL_SCANCODE_F6 && (mods & SDL_KMOD_CTRL)) {
                 host::ui_mods::toggle_layout();
             }
-            if (!g_menu && !host::ui_mods::menu_takes_pad() && imoq_target_active()) {
+            int actions_on = 0;
+            imoq_actions_entries(nullptr, 0, &actions_on);
+            if (actions_on && !g_keys_blocked && !g_menu && !host::ui_mods::menu_takes_pad()) {
                 const bool navigating = host::ui_mods::live_navigation();
                 if (sc == SDL_SCANCODE_TAB && !navigating) {
                     imoq_target_request((mods & SDL_KMOD_SHIFT) ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT);
@@ -309,6 +347,23 @@ void key(int sc, int mods, bool down, bool repeat)
                 else if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) {
                     imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
                 }
+            }
+            // The online windows, on the native overlay's keys (debug_overlay.cpp's event()).
+            namespace ou = host::overlay::online_ui;
+            if (sc == SDL_SCANCODE_F4) {
+                ou::g_online_visible = !ou::g_online_visible;
+            }
+            if (sc == SDL_SCANCODE_F7) {
+                ou::g_look_visible = !ou::g_look_visible;
+            }
+            if (sc == SDL_SCANCODE_T && !mods && !ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible && online::started()) {
+                ou::open_chat();
+            }
+            if (sc == SDL_SCANCODE_F6 && !(mods & SDL_KMOD_CTRL) && online::started()) {
+                if (ou::g_mail_visible) ou::close_mail(); else ou::open_mail();
+            }
+            if (sc == SDL_SCANCODE_F8 && online::started()) {
+                if (ou::g_bbs_visible) ou::close_bbs(); else ou::open_bbs();
             }
         }
         // The game's name entry (as input.cpp): its keys, when no text box has them.
@@ -437,13 +492,23 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
             host::ui_mods::autosave_event(got[i].file, got[i].ok != 0, got[i].why);
         }
     }
-    bool toasts = host::overlay::pickup_toasts_update();
-    bool auto_marker = host::overlay::auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && Clock::now() < g_autosave_until;
     bool mods_on = host::ui_mods::active();
+    namespace ou = host::overlay::online_ui;
+    bool chat = ou::chat_showing();
+    std::vector<online::LootOffer> loot_offers;
+    // --loot-native: the game asks in its own window instead (port/game/net_enemies.cpp).
+    static const bool loot_native = std::getenv("IMOQ_LOOT_NATIVE") && *std::getenv("IMOQ_LOOT_NATIVE") && *std::getenv("IMOQ_LOOT_NATIVE") != '0';
+    if (!loot_native && online::started()) {
+        loot_offers = online::loot_offers();
+    }
+    bool loot = !loot_offers.empty();
+    bool toasts = host::overlay::pickup_toasts_update();
+    bool auto_marker = host::overlay::auto_attack_marker_wanted();
+    bool online_windows = ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible;
     ImGuiIO& io = ImGui::GetIO();
-    g_typing = ps2::text::wanted() && !host::ui_mods::menu_takes_pad();
-    if (!host::aura::Needs_Frame() && !mods_on && !g_menu && !notice && !toasts && !auto_marker) {
+    g_typing = (ps2::text::wanted() && !host::ui_mods::menu_takes_pad()) || g_keys_blocked;
+    if (!host::aura::Needs_Frame() && !mods_on && !g_menu && !notice && !chat && !loot && !toasts && !connection && !auto_marker && !online_windows) {
         drop_copy();
         g_want_mouse = false;
         io.ClearInputKeys();
@@ -468,17 +533,46 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     if (mods_on) {
         host::ui_mods::frame(); // (first: the mods' parts are under the window)
     }
+    if (notice) {
+        draw_notice();
+    }
+    if (g_menu) {
+        draw_menu();
+    }
+    // The online windows, as the native overlay's frame() draws them.
+    if (ou::g_online_visible) {
+        ou::draw_online();
+    }
+    if (ou::g_look_visible) {
+        ou::draw_look();
+    }
+    if (ou::g_chat_open && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ou::close_chat(); // (Esc closes the chat, its window replaced by a UI mod's or not)
+    }
+    if (chat && !ou::g_chat_replaced) {
+        ou::draw_chat(0.0f);
+    } else if (ou::g_chat_replaced && ou::g_chat_focus) {
+        ou::g_chat_focus = false; // (a mod's box took the keyboard this frame: chat.just_opened)
+    }
+    ou::g_chat_replaced = false;
+    if (ou::g_chat_refocus) {
+        ou::g_chat_refocus = false;
+        ou::g_chat_focus = ou::g_chat_open;
+    }
+    if (loot && !imoq_hud_hidden(PC_HUD_LOOT_ROLL)) {
+        ou::draw_loot(loot_offers);
+    }
     if (toasts) {
         host::overlay::draw_pickup_toasts();
     }
     if (auto_marker) {
         host::overlay::draw_auto_attack_marker();
     }
-    if (notice) {
-        draw_notice();
+    if (ou::g_mail_visible) {
+        ou::draw_mail();
     }
-    if (g_menu) {
-        draw_menu();
+    if (ou::g_bbs_visible) {
+        ou::draw_bbs();
     }
     ImGui::Render();
     g_want_mouse = io.WantCaptureMouse;
@@ -602,7 +696,8 @@ bool Controller_Menu()
 float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 bool wants_pointer()
 {
-    return g_menu;
+    namespace ou = online_ui;
+    return g_menu || ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible;
 }
 bool screen_up()
 {
@@ -635,6 +730,7 @@ void free_textures(const unsigned long long* ids, int n)
     }
 }
 
+// The map's and the party's heads' pictures need the WebGPU renderer to draw them (not yet).
 // The renderer's pictures (wgpu_renderer.cpp draws them while they're wanted).
 unsigned long long map_texture()
 {
@@ -665,6 +761,50 @@ std::string key_use(int sc, int mods)
     if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "Targeting (Tab)");
     if (sc == SDL_SCANCODE_ESCAPE) return TR("keys.clear_target_esc", "Clear target (Esc)");
     return "";
+}
+
+// UI mods' chat (port/host/ui_mods_chat.cpp), as debug_overlay.cpp has it: open, just opened (its
+// box takes the keyboard: the "t" that opened it is dropped), close, keep open, replaced.
+bool chat_open()
+{
+    return online_ui::g_chat_open;
+}
+
+bool chat_just_opened()
+{
+    if (online_ui::g_chat_open && online_ui::g_chat_focus) {
+        ImGui::GetIO().InputQueueCharacters.resize(0);
+        return true;
+    }
+    return false;
+}
+
+void chat_close()
+{
+    if (online_ui::g_chat_open) {
+        online_ui::close_chat();
+    }
+}
+
+bool chat_request_open()
+{
+    namespace ou = online_ui;
+    if (!ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible && online::started()) {
+        ou::open_chat();
+    }
+    return ou::g_chat_open;
+}
+
+void chat_keep_open()
+{
+    if (online_ui::g_chat_open) {
+        online_ui::g_chat_refocus = true;
+    }
+}
+
+void chat_replace()
+{
+    online_ui::g_chat_replaced = true;
 }
 
 void ask_restart() { config::request_restart(); }
@@ -739,6 +879,7 @@ const char* last_key_device()
     return sLastKeyDevice;
 }
 std::string pad_type() { return g_has_pad ? "other" : ""; }
+void block_keyboard(bool on) { g_keys_blocked = on; }
 
 } // namespace host::input
 

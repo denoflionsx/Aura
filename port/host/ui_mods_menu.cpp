@@ -211,6 +211,54 @@ int l_release(lua_State* L)
     return set_replacement(L, false);
 }
 
+// menu.claim(id): on a field a server runs, the button that opens menu `id` doesn't open it (the
+// game's menu would stop this game while the world goes on); this mod gets on("menu_claimed", id)
+// instead. Elsewhere the game's menu opens as ever. Only "personal" for now. menu.unclaim(id).
+int l_claim(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    if (std::strcmp(id, "personal") != 0) {
+        return luaL_error(L, "menu.claim: only \"personal\" can be claimed");
+    }
+    Mod& m = mod_of(L);
+    if (std::find(m.menus_claimed.begin(), m.menus_claimed.end(), id) == m.menus_claimed.end()) {
+        m.menus_claimed.push_back(id);
+    }
+    return 0;
+}
+
+int l_unclaim(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    Mod& m = mod_of(L);
+    m.menus_claimed.erase(std::remove(m.menus_claimed.begin(), m.menus_claimed.end(), id), m.menus_claimed.end());
+    return 0;
+}
+
+// menu.open("personal"): the game's own Personal menu, as its button opens it, past the claim
+// (mmo-server 5c: what a mod's window doesn't do, such as the key items' readings); only on the
+// player's click, with no menu open, when the game could open it (game.personal_ready).
+int l_open(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    if (std::strcmp(id, "personal") != 0) {
+        return luaL_error(L, "menu.open: only \"personal\" can be opened");
+    }
+    Mod& m = mod_of(L);
+    const char* why = !g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type >= 0 ? "menu open"
+        : !g_menu_state_p->personal_ready ? "not now"
+        : !may_act_menu(m) ? "no click"
+                           : nullptr;
+    if (why) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, why);
+        return 2;
+    }
+    personal_open_request();
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // menu.close(): closes the game's open menu, as Cancel would; only on the player's click.
 int l_close(lua_State* L)
 {

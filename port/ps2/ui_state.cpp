@@ -333,7 +333,25 @@ namespace ps2 {
 namespace {
 MenuMask g_menu_hidden;
 std::atomic<bool> g_menu_close { false };
+std::atomic<bool> g_personal_claimed { false }; // a drawing mod claims the Personal button (menu.claim)
+std::atomic<int> g_personal_pressed { 0 };      // presses the game left to it, not yet told
+std::atomic<bool> g_personal_open { false };     // menu.open("personal"): the game's menu after all
 } // namespace
+
+void personal_open_request()
+{
+    g_personal_open.store(true, std::memory_order_relaxed);
+}
+
+void personal_set_claimed(bool on)
+{
+    g_personal_claimed.store(on, std::memory_order_relaxed);
+}
+
+bool personal_pressed_take()
+{
+    return g_personal_pressed.exchange(0) > 0;
+}
 
 void menu_set_hidden(const MenuMask& menus)
 {
@@ -354,6 +372,21 @@ extern "C" int imoq_menu_hidden(int type)
     }
     std::lock_guard<std::mutex> lock(ps2::g_mutex);
     return ps2::g_menu_hidden[type];
+}
+
+extern "C" int imoq_personal_claimed(void)
+{
+    return ps2::g_personal_claimed.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+extern "C" void imoq_personal_press(void)
+{
+    ps2::g_personal_pressed.fetch_add(1);
+}
+
+extern "C" int imoq_personal_open_take(void)
+{
+    return ps2::g_personal_open.exchange(false) ? 1 : 0;
 }
 
 extern "C" int imoq_menu_close_take(void)

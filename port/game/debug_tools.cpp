@@ -6,6 +6,9 @@
 // there (--warp-to A[:F[:R]], IMOQ_WARP, or the overlay's Warp window, the ` menu: game_warp_to). With
 // --quick-start (into a town) and --story-to (the story up to it), a run can reach a story scene
 // from boot.
+// Online, a party's leader takes the party: the gate goes to the members (PC_PartyGateOut, as the
+// Chaos Gate's), who follow into the dungeon and down its stairs as they do; a member can only warp
+// to a room of the floor it is on (rooms aren't followed, and a member gating alone leaves).
 //
 // A is an event area's number (world_man.cpp: eventAreaInfo, 17 = Expansive Haunted Sea of Sand),
 // F a floor of its dungeon, R a room on that floor. Each step waits until Kite is free (no scene
@@ -19,6 +22,7 @@
 // events wait in), for choosing R.
 #include "portability.h"
 #include "source/mother.h"
+#include "time.h"
 #include "source/ccSaveData.h"
 #include "source/world_man.h"
 #include "source/dungeon.h"
@@ -52,6 +56,8 @@ namespace ps2 {
 bool menu_act_queue(const imoq_ui_action& a); // port/ps2/ui_state.cpp: menu.act's queue
 }
 void PC_MouseCameraResetFrame();               // mouse_camera.cpp: the middle button's camera reset
+void PC_NetFrame();                            // net_presence.cpp
+void PC_ActionsFrame();                        // actions.cpp
 void PC_HeadsFrame();                          // heads.cpp: the party's heads for UI mods' portraits
 
 namespace {
@@ -135,7 +141,15 @@ int g_ask[3];
 // field, 3 or 4 from its dungeon; 5 there already or not from here.
 int first_step(int area, int floor, int room)
 {
+    bool member = imoq_online_active() && imoq_party_in() && !imoq_party_leading();
     bool in_area = game->area != 0 && game->GetField() == area;
+    if (member) {
+        if (game->area == 2 && in_area && floor == game->GetFloor() && room >= 0) {
+            return 4;
+        }
+        ps2_log("[warp] a party member follows the leader: only to a room of this floor");
+        return 5;
+    }
     if (game->area == 0) {
         return 1;
     }
@@ -375,6 +389,12 @@ void PC_DebugWarpFrame()
     if (g_step >= 5 || !free_to_move()) {
         return;
     }
+    // With IMOQ_TEST_PARTY (the party test, docs/testing.md), the host's warp waits for the party:
+    // the members follow its gate only once they're in it.
+    static const char* test_party = getenv("IMOQ_TEST_PARTY");
+    if (g_step == 1 && test_party && *test_party && imoq_online_active() && !imoq_party_in()) {
+        return;
+    }
     g_wait = 0;
     if (g_step == 1) {
         if (game->area != 0) {
@@ -406,6 +426,7 @@ void PC_DebugWarpFrame()
         }
         ps2_log("[warp] gating to %s %s %s", info->wordA, info->wordB, info->wordC);
         ccSpcManager.DeleteNoPartyMember();
+        PC_PartyGateOut(a->ID, b->ID, c->ID);
         g_step = g_floor >= 0 ? 2 : 5; // first: the scene change ends this thread (no return)
         worldman->SetGenerateCode(a->ID, b->ID, c->ID);
         return;
@@ -483,6 +504,7 @@ void PC_DebugWarpFrame()
 // message.cpp (ccMessage::Check, each frame a message box waits): --debug-auto-text
 // (IMOQ_AUTO_TEXT) confirms it every 20 frames, so a scripted run gets through the story's text
 // (a question takes its first answer).
+void PC_StoryCatchUpTo(int grp, unsigned long long mask); // net_story.cpp
 int PC_DebugAutoText()
 {
     static int on = -1, frames;
@@ -546,6 +568,55 @@ void story_map()
 // before G done, flags only (ccEventFlagSet: every event at level 1, which sets the group's end, bit
 // 63), and that end taken as the game takes it when the event thread starts (ccStartThEvent: bit
 // 62, what the next group waits for), so G can start at once.
+// IMOQ_STORY_MAP=G (testing): once, group G's events as its script lays them out: each one's place
+// (the scene it opens in), its phase and where it sits in the table, and which register a boss
+// (an entry of type 7), walked as the game walks done events (nothing runs).
+extern ccEvTbl* eventTbl[10];
+void story_map()
+{
+    static int grp = -2;
+    if (grp == -2) {
+        const char* e = getenv("IMOQ_STORY_MAP");
+        grp = e && *e ? atoi(e) : -1;
+    }
+    if (grp < 0 || grp >= 500 || !eventMng) {
+        return;
+    }
+    int g = grp;
+    grp = -1;
+    signed short* start = eventTbl[g / 50][g % 50].tbl;
+    signed short* eot = start;
+    if (!eot) {
+        return;
+    }
+    ccEvCurrentOpen keep = eventMng->currentOpen;
+    eventMng->CheckOpen(eot, g, -1, 0);
+    eventMng->ClearCurrentOpen();
+    for (int ev = 0; ev < 62 && *eot != -1; ev++) {
+        while (*eot == -2) {
+            eot = eventMng->SetCurrentOpen(eot);
+        }
+        signed short* at = eot;
+        eventMng->CheckOpen(eot, g, ev, 0);
+        eventMng->Execute(eot, g, ev, 0);
+        int boss = -1;
+        for (signed short* q = at; q + 1 < eot; q++) {
+            if (q[0] == 11 && q[1] == 7) {
+                boss = q[2];
+            }
+        }
+        ccEvScene& sc = eventMng->currentOpen.scene;
+        ps2_log("[story] map %d.%d: table %d-%d, area %d town %d field %d dungeon %d floor %d block %d, phase %d%s", g, ev, (int)(at - start),
+            (int)(eot - start), sc.area, sc.town, sc.field, sc.dungeon, sc.floor, sc.block, eventMng->currentOpen.phase.phase, boss >= 0 ? " BOSS" : "");
+        if (boss >= 0) {
+            ps2_log("[story] map %d.%d registers boss %d", g, ev, boss);
+        }
+    }
+    eventMng->currentOpen = keep;
+}
+
+void PC_StoryFlagSetDump(); // port/game/net_saves.cpp
+
 void PC_StoryJump()
 {
     story_map();
@@ -584,6 +655,14 @@ void PC_StoryJump()
         }
     }
     ps2_log("[story] --story-to %d: %d script group(s) done (flags only)", to, n);
+    // --story-to G.K: and group G's events before K too, flags only (the catch-up path), to reach a
+    // step inside a group (a boss: testing).
+    const char* dot = strchr(getenv("IMOQ_STORY_TO"), '.');
+    int k = dot ? atoi(dot + 1) : 0;
+    if (k > 0 && to < 50) {
+        PC_StoryCatchUpTo(to, k >= 64 ? ~0ull : (1ull << k) - 1);
+        ps2_log("[story] --story-to %d.%d: its events before %d as well (flags only)", to, k, k);
+    }
 }
 
 // --debug-strong (IMOQ_DEBUG_STRONG=1): Kite's hits on enemies take what the game's damage allows
@@ -591,8 +670,7 @@ void PC_StoryJump()
 // (--story-to, flags only: no levels or gear from the way there) can get through the story's fights.
 // A boss type (the Data Bugs) has its protection broken by each hit and is never killed by one, so
 // it can be Data Drained.
-// common.cpp (ccChar::CalcBattleDamage): a hit's damage as worked out, by on target.
-int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
+int PC_DebugStrongOn() // (oracle.cpp: a traced hit's outcome isn't the rules')
 {
     static int on = -1;
     if (on < 0) {
@@ -602,6 +680,13 @@ int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
             ps2_log("[debug] --debug-strong: Kite's hits do the most there is, enemies' none");
         }
     }
+    return on;
+}
+
+// common.cpp (ccChar::CalcBattleDamage): a hit's damage as worked out, by on target.
+int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
+{
+    int on = PC_DebugStrongOn();
     if (!on || dmg < 0) {
         return dmg;
     }
@@ -1194,6 +1279,9 @@ void PC_GameCtrlFrame()
     }
     PC_ActionsFrame();
     PC_MouseCameraResetFrame();
+    PC_OracleFrame(); // (before the network's frame: its test hits read the test conditions)
+    PC_NetFrame();
+    PC_ActionsFrame();
     PC_HeadsFrame();
     PC_DebugWarpFrame();
 }
