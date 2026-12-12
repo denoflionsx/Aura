@@ -1,0 +1,10 @@
+# The from-scratch server (docs/mmo-server.md). Milestone 0: the rules, rewritten (imoq_rules), and
+# the oracle that checks them against the engine's traces (imoq_oracle).
+[workspace]
+resolver = "2"
+members = ["rules", "data", "world", "net", "server", "oracle", "script", "bot"]
+
+# (panics unwind, the default: the server catches them per place, player and script call:
+# server/src/guard.rs. `panic = "abort"` here would make every bug end every session.)
+[profile.release]
+opt-level = 3

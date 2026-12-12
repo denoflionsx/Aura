@@ -1,0 +1,63 @@
+# imoq_mmo's options (the from-scratch server): copy this to imoq_mmo.ini beside where you start
+# it, or name another file with --config FILE. The same options as the command line, without the
+# "--"; the command line wins over this file. mmo-admins.md explains each.
+
+# The game data, made once from your own Quarantine (Vol. 4, US) disc image:
+#   imoq_mmo --build-base DISC.iso
+base = base.zip
+# Mods everyone plays with (repeat the line for each, in load order).
+# mods = mods/MyMod
+
+# The session's name, as the lobby lists it.
+name = My Server
+# UDP port players join on (open it on your router or firewall). WebSocket clients (the browser
+# build) use the same port number over TCP, path /imoq.
+port = 47267
+# ws-port = 47267
+# no-websocket = true
+
+# List the session on a lobby server (ADDR or ADDR:PORT, UDP 47268).
+# lobby = lobby.example.org
+# The address browsers join at, as the lobby lists it (behind a TLS proxy; see mmo-admins.md).
+# public-ws = wss://example.org/imoq
+# The most players at once (past 15, games need protocol 4).
+# max-players = 15
+# Players per town copy (channel) before newcomers go to another.
+# channel-size = 50
+
+# What the server writes (the database mmo.db, backups, server_id): back it up.
+data = mmo-data
+# Lua scripts (NPCs, dialogue, shops, encounters).
+# content = server-content
+
+# Field enemies per field, and their respawn in seconds.
+# enemies = 6
+# respawn = 300
+# Players keep their own characters instead of the server keeping them.
+# no-keep = true
+# Let in players whose game data differs (testing only).
+# any-content = false
+
+# What each role's players may type in the chat (/kick ...), in place of its usual commands; give roles
+# at the console: role NAME moderator|gm|admin (mmo-admins.md, "Staff").
+# moderator-commands = players, warn, kick, mute, unmute, mutes
+# gm-commands = say, ban, unban, bans, item, give
+
+# Backups of the data folder every H hours, keeping N; metrics.json every N seconds.
+# backup-hours = 6
+# backups = 8
+# metrics = 60
+
+# The server looks for a newer version at start and every 6 hours and says so on its console;
+# typing update there installs it. This turns the looking off:
+# no-update-check = true
+# Install newer versions by itself, whenever nobody is on:
+# update-auto = true
+# Another place to update from, and a certificate to trust for it.
+# update-url = https://example.org/server-update.json
+# update-ca = update-ca.pem
+
+# A log file besides the console, rotated at N MB, keeping N old ones.
+# log = mmo-data/logs/server.log
+# log-mb = 10
+# logs = 5

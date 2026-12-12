@@ -49,6 +49,9 @@ for platform do
         export "CFLAGS_$key=$flags" "CXXFLAGS_$key=$flags" "${cargo_key}_LINKER=$compiler"
         export "${cargo_key}_RUSTFLAGS=$rustflags"
         set -- --release --locked --target "$target"
+        if [ "$project" = mmo ]; then
+            set -- "$@" --offline -p imoq_mmo -p imoq_net -p imoq_mmo_bot --bins
+        fi
         cargo build "$@"
     )
 done
