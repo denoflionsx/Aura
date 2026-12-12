@@ -1,6 +1,6 @@
+#include <cstdint>
 #include "source/itemtbl.h"
 #include "pc_language.h"
-#include "pc_loc.h"
 #include "source/savext.h"
 #include "source/testhook.h"
 #include "source/evmng.h"
@@ -29,6 +29,7 @@
 #include "source/calc.h"
 #include "source/mother.h"
 #include "source/ccSaveData.h"
+#include <vector>
 #include "source/world_man.h"
 #include "source/camera.h"
 #include "system/thread.h"
@@ -45,9 +46,41 @@
 #include "system/syshelper.h"
 #include "system/fade.h"
 #include "source/NameEntry.h"
+void PC_CharacterCreation(); // port/game/charcreate.cpp: right after the name entry
 int PC_MouseCameraLesson(int zoom, int reset); // port/game/mouse_camera.cpp: the mouse camera counts in the tutorial's camera lesson
 bool PC_MouseCamera(short* yaw, short* pitch, float* zoom, int mode); // ... and turns the lesson's camera
 int PC_MouseCameraReset(int reset); // ... and the middle button's reset counts in its reset step
+int PC_NetMemberSlot(int i); // port/game/net_members.cpp: party place i is another player's
+int PC_NetMemberIs(ccChar* c); // ... c is another player's party member
+int PC_CastOf(int id); // ... the cast member an id stands for (another player's: an alias)
+int PC_StandInPlace(int code); // ... the party place of another player standing in for cast member code, or -1
+// port/game/net_story.cpp: the party's story is the leader's (docs/online.md).
+class ccMessage;
+void PC_StoryEventStart(int grp, int ev, int once); // an event plays in full (eventSub); once: per scene load
+void PC_StoryEventEnd(int grp, int ev, int done); // ... and has ended; done: it set its flag
+void PC_StoryScene(); // a scene starts (MenuBan)
+int PC_StoryFollowing(); // a member following its leader: the leader's events, not its own
+int PC_StoryServerRuns(); // ... the mmo server's story: none of this game's groups run (400-499 too)
+void PC_StoryEventOp(int on); // Execute: a story change of an event's under way (net_story.cpp: PC_StoryInput)
+int PC_StoryNext(int* grp, int* ev); // ... the next of them to play here
+int PC_StoryHold(); // ... this scene's load waits for the leader's
+void PC_StoryTaken(int played); // ... it has played (1), or can't any more (0)
+void PC_StoryReplay(int on); // ... one plays
+void PC_StoryAnswered(int grp, int msg, int select); // a question was answered
+void PC_StoryAnswerWait(ccMessage* box, int grp, int msg); // a question waits: the leader's answer, on a member
+void PC_StoryJump(); // port/game/debug_tools.cpp: --story-to (and online, story progress)
+int PC_StoryCatchUpNext(int* grp, int* ev); // a leader's event this game missed, to take now (flags only)
+void PC_StorySoloArea(int code, int member); // an event closed area code to a party: solo (member -1) or Kite and member only
+void PC_StoryOperate(int num, int flag); // an action Kite tries (CheckOperate): to a dedicated server's instance running the story
+int PC_StoryStep(int grp, int ev, int tag); // a lesson step the player does (0x25-0x27, 0x96, 0x99): its number in the event
+void PC_StoryStepDone(int step); // ... done here (the party's leader: to the instance)
+int PC_StoryPlayersTargetable(); // net_story.cpp: whether the story has Kite on the target list
+void PC_StoryKiteReset(); // ... a new scene put him back
+void PC_StoryKiteListed(int on); // the event put Kite on the target list (1) or took him off (MenuBan, MenuClr, 0x42)
+// The party-size condition an event's checks met (CheckOpen, then its Execute): 1 "the party has
+// members", 2 "someone besides evPartyMember is in it"; 0 none.
+static int evPartySize;
+static int evPartyMember;
 #include "source/effect.h"
 #include "source/skill.h"
 #include "source/gamectrl.h"
@@ -65,6 +98,7 @@ int PC_MouseCameraReset(int reset); // ... and the middle button's reset counts 
 #include "source/filelib.h"
 #include "system/cdvd.h"
 #include "system/sysmem.h"
+static bool s_pc_volume_change; // (0x93 moving the game to the next volume: the scene torn down)
 #include <iterator>
 #include "imoq/text.h"
 
@@ -571,7 +605,9 @@ static void ccThCameraExecute(ccTscb* tscb);
 static void ccThEvHold(ccTscb* tscb);
 
 static void eventSub(int grp);
-void PC_StoryJump();
+static void PC_EventLogFrame(); // (IMOQ_LOG_EVENTS, below)
+static int eventReplay(int grp, int ev);
+static void eventCatchUp(int grp, int ev);
 static void ccRegisterRegularGimmick();
 static void ccRegisterDifficultyEnemy();
 static void ccRegisterRegularNpc();
@@ -623,10 +659,48 @@ static inline void SetAffectColor(ccChar* ch, unsigned int color, int rate)
     ch->affectColorRate = rate;
 }
 
+// Online: a stand-in's id to the story (see EvMemberPlace below): another player's member, whose
+// alias id stands for its body's cast member, when that cast member's own isn't here. So scenes
+// place, walk and colour them as the cast member; what would end a body (DelSpc) or how it next
+// appears (bootParam) takes the real id (manager->registry[i].id).
+static int EvRegistryId(ccSPC* manager, int listNum)
+{
+    int id = manager->registry[listNum].id;
+    ccSpcChar* ch = manager->registry[listNum].charPtr;
+
+    if (id < imoq::kTotalCharacterCount || !ch || !PC_NetMemberIs(ch)) {
+        return id;
+    }
+
+    int cast = PC_CastOf(id);
+
+    for (int i = 0; i < 5; i++) {
+        if (manager->registry[i].id == cast) {
+            return id;
+        }
+    }
+
+    return cast;
+}
+
 static inline int RegistryIDOf(ccSPC* manager, int listNum)
 {
-    return manager->registry[listNum].id;
+    return EvRegistryId(manager, listNum);
 }
+
+// A party member's id as RegistryIDOf gives it (a stand-in's: its cast member's), for the scene
+// commands that look party members up by place and then compare with it.
+static int EvPartyId(int id)
+{
+    for (int i = 0; id >= 0 && i < 5; i++) {
+        if (ccSpcManager.registry[i].id == id) {
+            return RegistryIDOf(&ccSpcManager, i);
+        }
+    }
+
+    return id;
+}
+#define EV_PARTY_ID(id) EvPartyId(id)
 
 static inline ccSpcChar* RegistryCharOf(ccSPC* manager, int listNum)
 {
@@ -919,6 +993,14 @@ static ccEvTbl* FindEvent(int grp)
     return &eventTbl[grp / imoq::kEventBankSize][grp % imoq::kEventBankSize];
 }
 
+// port/game/net_story.cpp: whether script group grp has a script (some numbers are never used:
+// Vol. 1's main story is groups 1-4 and 10-31)
+int PC_EventGroupExists(int grp)
+{
+    ccEvTbl* tbl = FindEvent(grp);
+    return tbl && tbl->tbl && *tbl->tbl != -1;
+}
+
 // Dialogue for an event, using the parody text when that mode is on.
 static ccEvMsgData* EventMessages(int grp)
 {
@@ -929,13 +1011,37 @@ static ccEvMsgData* EventMessages(int grp)
     return bank ? bank[grp % imoq::kEventBankSize] : 0;
 }
 
+// Stand-ins (online): another player in the party whose body is a cast member's counts as that
+// cast member to the story (its party checks, what Kite examines, whom a scene moves), so a party
+// can be made up as an event needs. Only other players: Kite is always himself, and the game's own
+// member (an NPC, the leader's or its copy) comes first. Their party ids are aliases (port/game/
+// net_members.cpp), never the cast member's own.
+static int EvMemberPlace(int code)
+{
+    int i = ccPartyManager.CheckMemberID(code);
+
+    if (i != -1 || code < 0) {
+        return i;
+    }
+
+    return PC_StandInPlace(code);
+}
+
+// The id a character has to the story: a stand-in's is the cast member's.
+static int EvCharId(ccChar* ch, int id)
+{
+    return PC_NetMemberIs(ch) ? PC_CastOf(id) : id;
+}
+#define EV_MEMBER_PLACE(code) EvMemberPlace(code)
+#define EV_CHAR_ID(ch, id) EvCharId(ch, id)
+
 static bool Matches_Target(ccChar* character, const ccEvTarget& target)
 {
     if (target.type < 0 || target.type >= 32) {
         return false;
     }
     const auto* base = character->GetBaseParam();
-    return (base->type & (1u << target.type)) && base->id == target.code;
+    return (base->type & (1u << target.type)) && EV_CHAR_ID(character, base->id) == target.code;
 }
 
 ccEvent::ccEvent()
@@ -1267,6 +1373,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
     ret = 0;
     onum0 = 0;
     onum1 = 0;
+    evPartySize = 0;
     if (ev >= 0) {
         if (lv > 0) {
             onum0++;
@@ -1685,9 +1792,10 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
                 if (eos->code == -1) {
                     if (ccPartyManager.GetNum() >= 2) {
                         onum1++;
+                        evPartySize = 1;
                     }
                 }
-                else if (ccPartyManager.CheckMemberID(eos->code) != -1) {
+                else if (EV_MEMBER_PLACE(eos->code) != -1) {
                     onum1++;
                 }
             }
@@ -1704,7 +1812,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
                         onum1++;
                     }
                 }
-                else if (ccPartyManager.CheckMemberID(eos->code) == -1) {
+                else if (EV_MEMBER_PLACE(eos->code) == -1) {
                     onum1++;
                 }
             }
@@ -1717,7 +1825,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
             if (lv > 0 && onum0 == onum1) {
                 onum0++;
                 if (ccPartyManager.GetNum() == 2) {
-                    if (ccPartyManager.CheckMemberID(eos->code) != -1) {
+                    if (EV_MEMBER_PLACE(eos->code) != -1) {
                         onum1++;
                     }
                 }
@@ -1733,7 +1841,9 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
                 for (int i = 1; i < 3; i++) {
                     int id = ccPartyManager.GetMemberID(i);
 
-                    if (id != -1 && id != eos->code) {
+                    if (id != -1 && id != eos->code && !(PC_NetMemberSlot(i) && PC_CastOf(id) == eos->code)) {
+                        evPartySize = 2;
+                        evPartyMember = eos->code;
                         onum1++;
                         break;
                     }
@@ -1763,7 +1873,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
                 int num = 0;
                 switch (eos->type) {
                 case 2:
-                    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+                    for (i = 0; i < 5; i++) {
                         if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                             onum1++;
                             break;
@@ -2188,62 +2298,6 @@ static bool Wait_For_Event_Menu(bool desktop, bool dialogue)
     return false;
 }
 
-// After a volume's credits, and each time a cleared save is loaded: stay in the volume (its party
-// members, dungeons and shops as they are) or go on to the next.
-static bool s_pc_ask_volume;
-void PC_AskNextVolume(int ask) { s_pc_ask_volume = ask; } // (sdmng.cpp LoadGame: asked on the desktop, if the save stays)
-
-static bool Go_To_Next_Volume()
-{
-    s_pc_ask_volume = false;
-    const char* test = getenv("IMOQ_TEST_ASK_VOLUME"); // (testing: asks in the story runner too; its answers in turn, 1 stay, 2 go on, the last for the rest)
-    if (ccTestArmed() && !test) {
-        return true; // (the story runner plays on)
-    }
-    static const char* const names[kMaxVolume] = { "INFECTION", "MUTATION", "OUTBREAK", "QUARANTINE" };
-    if (!Wait_For_Event_Menu(true, false) || !ccMsg) {
-        return false;
-    }
-    const char* now = names[volumeNum - 1];
-    const char* next = names[volumeNum];
-    const std::string question = PC_LocFormat(TRG("next_volume.go_on_now", "Go on to {0} now?"), { next });
-    const std::string stay = PC_LocFormat(TRG("next_volume.stay_in", "Stay in {0}"), { now });
-    const std::string go = PC_LocFormat(TRG("next_volume.go_on_to", "Go on to {0}"), { next });
-    const ccMsgData data { 3, nullptr, { nullptr, question.c_str(), stay.c_str(), go.c_str() } };
-    auto* message = ccMsg;
-    auto* menu = dtMenu;
-    message->Change(&data, nullptr, -1, -1);
-    if (test && *test) {
-        static int asked;
-        const int count = (int)strlen(test);
-        message->select = test[asked < count ? asked : count - 1] == '2';
-        asked++;
-    }
-    ccBreathThread(5);
-    int answer = 0;
-    while (ccMsg == message && dtMenu == menu && !(answer = message->Check())) {
-        ccBreathThread(1);
-    }
-    if (dtMenu == menu) {
-        menu->externFlag = 1;
-    }
-    ccBreathThread(10);
-    ps2_log("[volume] Vol. %d cleared: %s", volumeNum, answer == 2 ? "going on" : "staying");
-    return answer == 2;
-}
-
-static void Start_Next_Volume()
-{
-    if (saveData->LoadGame(true)) {
-        ccAllSoundOff();
-        Play_Volume_Opening(volumeNum);
-        ccBreathThread(1);
-    }
-    ccWakeAllThread();
-    SetDtForbid(dtMenu, 0);
-    game->ChangeRequest(3, 7);
-}
-
 template <typename OpenMessage> static int Show_Standalone_Message(OpenMessage open, int close_ticks)
 {
     auto* layer = new ccLayer(242, nullptr);
@@ -2304,6 +2358,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (!tag) {
             break;
         }
+        PC_StoryEventOp(tag >= 0x66 && tag <= 0x70); // (these never wait: BBS, mail and news writes now are the event's)
 
         switch (tag) {
         case 0x1: {
@@ -2439,6 +2494,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 if (answer) {
                     break;
                 }
+                if (!desktop && dialogue && message_mode == 3) {
+                    PC_StoryAnswerWait(message, grp, number);
+                }
                 ccBreathThread(1);
             }
             if (!answer) {
@@ -2458,6 +2516,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             }
             else {
                 if (!desktop && message_mode == 3) {
+                    PC_StoryAnswered(grp, number, answer);
                     msgNum = number;
                     msgSelect = answer;
                 }
@@ -2494,6 +2553,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ccFileExistCheck(0);
                 }
 
+                PC_StoryScene(); // a realtime cutscene: the party plays it too, starting now
                 ccEventStream(eos->num, 1);
                 if (game->GetStatus() == 5) {
                     if (game->GetArea() == game->GetAreaPrev()) {
@@ -2552,8 +2612,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                         }
                     }
 
-                    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
-                        if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
+                    for (i = 0; i < 5; i++) {
+                        if (eos->code == ccSpcManager.registry[i].id) { // never a stand-in's body (EvRegistryId)
                             ccSpcManager.DelSpc(i);
                         }
                     }
@@ -2642,6 +2702,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
             eot = (signed short*)(eos + 1);
             if (lv > 1) {
+                if (evPartySize && eos->except == 0) { // closed for the party's size: a solo area (port/game/net_story.cpp)
+                    PC_StorySoloArea(eos->code, evPartySize == 2 ? evPartyMember : -1);
+                }
                 AddAreaCode(eos);
             }
             break;
@@ -3211,6 +3274,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                 int i = 0;
                 PC_MouseCameraLesson(0, 1);
+                int step = PC_StoryStep(grp, ev, 0x25); // (the camera lesson: the player's, net_story.cpp)
                 while (i < 150) {
                     if (ccTestBootActive()) { // test boots answer the camera prompts, as they do messages
                         i++;
@@ -3227,6 +3291,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                     ccBreathThread(1);
                 }
+                PC_StoryStepDone(step);
 
                 ccEvVoiceStop();
                 ccMsg->Close();
@@ -3265,6 +3330,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                 int i = 0;
                 PC_MouseCameraLesson(1, 1);
+                int step = PC_StoryStep(grp, ev, 0x26);
                 while (i < 150) {
                     if (ccTestBootActive()) {
                         i++;
@@ -3281,6 +3347,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                     ccBreathThread(1);
                 }
+                PC_StoryStepDone(step);
 
                 ccEvVoiceStop();
                 ccMsg->Close();
@@ -3312,6 +3379,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ccMsg->Open(&m, sm->GetName(), 3, 11);
                 }
 
+                int step = PC_StoryStep(grp, ev, 0x27);
                 PC_MouseCameraReset(1);
                 for (;;) {
                     if (camCtrlType) {
@@ -3321,6 +3389,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                         i = 4;
                     }
                     if ((PC_PadFixedPush(0) & i) || PC_MouseCameraReset(0) || ccTestBootActive()) { // (the mouse camera's reset: issue #10)
+                        PC_StoryStepDone(step);
                         cam.cpCtrl = 7;
                         if (!camTscb) {
                             camTscb = ccStartThread(ccThCameraExecute, 33, 0x800);
@@ -3815,7 +3884,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccSpcChar* ch = 0;
 
             if (eos->code >= 0) {
-                for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+                for (i = 0; i < 5; i++) {
                     if (RegistryIDOf(&ccSpcManager, i) == eos->code) {
                         ch = RegistryCharOf(&ccSpcManager, i);
                         break;
@@ -3939,7 +4008,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
             }
             else {
-                int code = ccPartyManager.GetMemberID(-eos->code);
+                int code = EV_PARTY_ID(ccPartyManager.GetMemberID(-eos->code));
 
                 if (code >= 0) {
                     for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
@@ -4063,7 +4132,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+            for (i = 0; i < 5; i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4092,7 +4161,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+            for (i = 0; i < 5; i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4137,7 +4206,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+            for (i = 0; i < 5; i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4180,7 +4249,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             if (eos->code >= 0) {
                 for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
-                    if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
+                    if (eos->code == ccSpcManager.registry[i].id) { // never a stand-in's (EvRegistryId)
                         ccSpcManager.registry[i].bootParam = eos->param;
                         break;
                     }
@@ -4188,7 +4257,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             }
             else if (eos->code == -3) {
                 for (int j = 0; j < 3; j++) {
-                    int code = ccPartyManager.GetMemberID(j);
+                    // Not another player's member: how its body starts is ours (port/game/net_members.cpp).
+                    int code = PC_NetMemberSlot(j) ? -1 : EV_PARTY_ID(ccPartyManager.GetMemberID(j));
 
                     if (code >= 0) {
                         for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
@@ -4201,7 +4271,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
             }
             else {
-                int code = ccPartyManager.GetMemberID(-eos->code);
+                int code = PC_NetMemberSlot(-eos->code) ? -1 : EV_PARTY_ID(ccPartyManager.GetMemberID(-eos->code)); // (as above)
 
                 if (code >= 0) {
                     for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
@@ -4239,7 +4309,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             }
             else if (eos->code == -3) {
                 for (int j = 0; j < 3; j++) {
-                    int code = ccPartyManager.GetMemberID(j);
+                    int code = EV_PARTY_ID(ccPartyManager.GetMemberID(j));
 
                     if (code >= 0) {
                         for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
@@ -4261,7 +4331,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
             }
             else {
-                int code = ccPartyManager.GetMemberID(-eos->code);
+                int code = EV_PARTY_ID(ccPartyManager.GetMemberID(-eos->code));
 
                 if (code >= 0) {
                     for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
@@ -4281,6 +4351,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     }
                 }
             }
+            PC_StoryKiteListed(ccCheckTarget(ccPartyManager.GetMemberChar(0))); // (the event's will for Kite: net_story.cpp)
         }
         break;
     }
@@ -4774,12 +4845,15 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             }
             else if (eos->code == -3) {
                 for (i = 0; i < 3; i++) {
+                    if (PC_NetMemberSlot(i)) { // another player's place: scenes never take them out of the party
+                        continue;
+                    }
                     ccPartyManager.DelMember(i);
                 }
             }
             else {
                 for (i = 0; i < 3; i++) {
-                    if (-eos->code == i) {
+                    if (-eos->code == i && !PC_NetMemberSlot(i)) {
                         ccPartyManager.DelMember(i);
                         break;
                     }
@@ -4901,7 +4975,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             for (i = 0; i < 3; i++) {
                 int id = ccPartyManager.GetMemberID(i);
 
-                if (id >= 0) {
+                if (id >= 0 && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                     saveData->partyMemberSave |= 1 << id;
                 }
             }
@@ -5409,7 +5483,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
         eot = (signed short*)(eos + 1);
         if (lv > 1) {
-            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+            for (i = 0; i < 5; i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ccChar* ch = RegistryCharOf(&ccSpcManager, i);
 
@@ -5451,7 +5525,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccChar* ch = 0;
             int cnt;
 
-            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+            for (i = 0; i < 5; i++) {
                 if (RegistryIDOf(&ccSpcManager, i) == 8) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -5777,6 +5851,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
     }
     case 0x93: {
         if (lv > 1) {
+            s_pc_volume_change = true; // (PC_StoryFactsSend waits: the lists it walks go)
             SetPauseFlag(1, game);
             SetDtForbid(dtMenu, 1);
             ccSleepAllThread();
@@ -5827,9 +5902,15 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
             }
 
-            const bool stays = !saveData->parodyFlag && volumeNum < kMaxVolume && !Go_To_Next_Volume();
-            if (!saveData->parodyFlag && volumeNum < kMaxVolume && !stays) {
-                Start_Next_Volume();
+            if (!saveData->parodyFlag && volumeNum < kMaxVolume) {
+                if (saveData->LoadGame()) {
+                    ccAllSoundOff();
+                    Play_Volume_Opening(volumeNum);
+                    ccBreathThread(1);
+                }
+                ccWakeAllThread();
+                SetDtForbid(dtMenu, 0);
+                game->ChangeRequest(3, 7);
             }
             else {
                 if (volumeNum < kMaxVolume) {
@@ -5838,9 +5919,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 ccBreathThread(1);
                 ccWakeAllThread();
                 SetDtForbid(dtMenu, 0);
-                if (stays) {
-                    DispInfo(TRG("next_volume.you_can_go_on_when", "You can go on when you next load this save."), 0, 0);
-                }
+                s_pc_volume_change = false; // (no scene change: after ChangeRequest it waits for
+                                            // the next scene's ccStartThEvent, the teardown between)
             }
         }
         break;
@@ -5869,9 +5949,11 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             RequestMenu(ccMenu, eos->num, 1);
             ccBreathThread(2);
+            int step = PC_StoryStep(grp, ev, 0x96); // (the tutorial's menu lessons: the player's)
             while (ccMenu->CheckMenuType() != -1) {
                 ccBreathThread(1);
             }
+            PC_StoryStepDone(step);
         }
         break;
     }
@@ -5888,15 +5970,31 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         break;
     }
     case 0x99: {
-        if (lv > 1 && ccCheckTarget(cmndTarget) && (cmndTarget->base->type & 0x60)) {
+        if (lv > 1) {
             SetPanelStatus(1, ccMenu);
             SetTargetForbid(0, ccMenu);
             cmndTargetFix = 1;
+            int step = PC_StoryStep(grp, ev, 0x99);
+            // (a player following an instance's story: its enemy is a mirror of the
+            // instance's, which may come a moment later or go: none, and the lesson ends)
+            for (int w = 0; !cmndTarget && w < 60 * 30; w++) {
+                ccBreathThread(1);
+            }
+            if (!ccCheckTarget(cmndTarget) || !(cmndTarget->base->type & 0x60)) {
+                cmndTargetFix = 0;
+                SetPanelStatus(3, ccMenu);
+                SetMapStatus(3, ccMenu);
+                PC_StoryStepDone(step);
+                break;
+            }
             auto* enemy = static_cast<ccEnemy*>(cmndTarget);
             enemy->entParam.param[2] = 0;
             while (ccCheckTarget(cmndTarget) && !cmndTarget->condition.dead) {
                 ccBreathThread(1);
-                if (ccCheckTarget(cmndTarget) && !ccSkillCheck(plw.pw)) {
+                if (!ccCheckTarget(cmndTarget) || !(cmndTarget->base->type & 0x60)) {
+                    break;
+                }
+                if (!ccSkillCheck(plw.pw)) {
                     if (PC_PadFixedPush(0) & saveData->assignPADok) {
                         ccSkillRequest(plw.pw, cmndTarget, 1);
                         SetPlAttack(1, ccMenu);
@@ -5911,6 +6009,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccMenu->plAttack = 0;
             SetPanelStatus(3, ccMenu);
             SetMapStatus(3, ccMenu);
+            PC_StoryStepDone(step);
         }
         break;
     }
@@ -5952,6 +6051,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
             ccBreathThread(2);
             delete nameEntry;
+            PC_CharacterCreation();
         }
         break;
     }
@@ -6085,6 +6185,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
     }
 }
 
+PC_StoryEventOp(0);
 if (fset) {
     ccSetEventBit(grp, ccEventStepBit(ev), true);
 }
@@ -6096,6 +6197,9 @@ return ret;
 void ccEvent::MenuBan()
 {
     int i;
+
+    PC_StoryScene();
+
     puppetShow = 1;
 
     dneFlag = 1;
@@ -6124,7 +6228,7 @@ void ccEvent::MenuBan()
 
     ccSpcConditionEffectOFF();
 
-    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+    for (i = 0; i < 5; i++) {
         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
         if (ch) {
             ccDeleteCmnd(ch);
@@ -6134,6 +6238,7 @@ void ccEvent::MenuBan()
             ch->transDist = 0;
         }
     }
+    PC_StoryKiteListed(0);
 }
 
 void ccEvent::MenuClr()
@@ -6148,7 +6253,7 @@ void ccEvent::MenuClr()
     SetPanelStatus(1, ccMenu);
     SetMapStatus(1, ccMenu);
 
-    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+    for (i = 0; i < 5; i++) {
         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
         if (ch) {
             if (ch->actNum != 14) {
@@ -6165,6 +6270,7 @@ void ccEvent::MenuClr()
         }
     }
 
+    PC_StoryKiteListed(1);
     for (i = 0; i < 3; i++) {
         ccSpcChar* ch = (ccSpcChar*)ccPartyManager.GetMemberChar(i);
         if (ch) {
@@ -6237,6 +6343,10 @@ ccSpcChar* ccEvent::GetSpc(int code)
                 ch = ccSpcManager.registry[i].charPtr;
                 break;
             }
+        }
+        int place = ch ? -1 : EvMemberPlace(code); // none of the cast member's own: a stand-in (EvMemberPlace)
+        if (place > 0) {
+            ch = (ccSpcChar*)ccPartyManager.GetMemberChar(place);
         }
     }
     else {
@@ -6452,6 +6562,7 @@ int ccEvent::CheckAreaCode(signed short c0, signed short c1, signed short c2)
 
 int ccEvent::CheckOperate(int num, int flag)
 {
+    PC_StoryOperate(num, flag);
     if (num < 0) {
         return 1;
     }
@@ -7272,6 +7383,11 @@ static void ccThEvHold(ccTscb* tscb)
     }
 }
 
+// Scenes started (ccStartThEvent), for the facts (PC_StoryFactsSend): the top page and the desktop
+// are one place to the server's story, yet each load completes the events finished before it.
+static int s_pc_scene_starts;
+int PC_StorySceneStarts() { return s_pc_scene_starts; } // (net_story.cpp: a new load's phases are held anew)
+
 void ccStartThEvent()
 {
     eventMng->registNpcNum = 0;
@@ -7480,7 +7596,8 @@ void ccThEvent(ccTscb* tscb)
         if (game->GetStatus() == 5 && !game->gameCntStop && eventMng->enablePhase >= 4) {
             for (int i = 1; i < 3; i++) {
                 int id = ccPartyManager.GetMemberID(i);
-                if (id > 0) {
+
+                if (id > 0 && !PC_NetMemberSlot(i)) { // another player's isn't the cast member's time
                     saveData->UpdatePartyTime(id);
                     if (saveData->GetPartyTime(id) % 7560 == 0) {
                         saveData->AddFriendship(id, 1);
@@ -7495,6 +7612,8 @@ void ccThEvent(ccTscb* tscb)
         eventMng->actEvent = -1;
 
         PC_StoryJump(); // port/game/debug_tools.cpp: --story-to, once in a town
+        {
+            int cgrp, cev;
 
         // Each volume's story precedes its sidequests. Earlier sidequests stay available.
         const int main_bank = (volumeNum - 1) * 2;
@@ -7522,17 +7641,7 @@ void ccThEvent(ccTscb* tscb)
             }
         }
 
-        if (s_pc_ask_volume && game->status == 2 && eventMng->enablePhase >= 4 && ccTestHook.desktopIdle) { // (the desktop up, nothing open)
-            if (!ccSaveBetweenVolumes(saveData)) {
-                s_pc_ask_volume = false;
-            }
-            else if (Go_To_Next_Volume()) {
-                SetDtForbid(dtMenu, 1);
-                ccSleepAllThread();
-                Start_Next_Volume();
-            }
-        }
-
+        PC_EventLogFrame(); // (IMOQ_LOG_EVENTS)
         switch (eventMng->enablePhase) {
         case 0:
 
@@ -7558,6 +7667,341 @@ void ccThEvent(ccTscb* tscb)
             break;
         }
     }
+}
+
+// IMOQ_LOG_EVENTS=FILE (a test aid, docs/environment.md): each step that opens (eventSub), and every
+// 30th frame where none did, with what the conditions read: the place, the leader's actions, the
+// party, the zone and the story (net_story.cpp's capture, written when it changed). One JSON object
+// a line. The mmo server's conditions (imoq_world::story) are checked against it.
+std::vector<unsigned char> PC_NetStoryCapture(); // port/game/net_story.cpp
+extern "C" unsigned imoq_clock_ms(void); // port/net/presence.h
+extern "C" void imoq_story_facts_send(int section, const void* data, int size);
+
+static FILE* g_eventLog;
+static int g_eventLogOpened; // steps opened this frame
+static int g_eventLogFrame;
+static std::vector<unsigned char> g_eventLogStory;
+
+// The object lists, for the recorder and the server's facts, which run at any moment: only once
+// the scene is up (phase 5). During a load's phases (right after the tutorial dungeon's 4.2
+// stream, at phase 2) the room's objects are being rebuilt and their links are garbage.
+// Not on the desktop (area -1): it has none, and after a volume's end (0x93: ConvGame, the
+// opening movie) the lists there are still the last field's, never torn down (Vol. 4's crash).
+static bool PC_ObjectListsUp()
+{
+    return g_entCtrl && eventMng && eventMng->GetEnablePhase() == 5 && game && game->area >= 0;
+}
+
+// ccCheckActiveObject there (0 while the lists aren't up); a bad link still ends the walk.
+static int PC_ActiveObjectsSafe()
+{
+    auto ok = [](ccEntryObj* p) { return p && (uintptr_t)p != (uintptr_t)-1 && (uintptr_t)p != 0xFFFFFFFFu; };
+    if (!PC_ObjectListsUp()) {
+        return 0;
+    }
+    ccEntryObj* o = g_entCtrl->enHead;
+    for (int i = 0; i < g_entCtrl->enNum && ok(o); i++, o = o->next) {
+        if (o->objFlag) {
+            return 0;
+        }
+    }
+    o = g_entCtrl->mcHead;
+    for (int i = 0; i < g_entCtrl->mcNum && ok(o); i++, o = o->next) {
+        if (o->objFlag) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void PC_EventLog(int grp, int ev)
+{
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        const char* path = getenv("IMOQ_LOG_EVENTS");
+        if (path && *path) {
+            g_eventLog = fopen(path, "w");
+            ps2_log(g_eventLog ? "[story] IMOQ_LOG_EVENTS: writing %s" : "[story] IMOQ_LOG_EVENTS: couldn't write %s", path);
+        }
+    }
+    if (!g_eventLog || !saveData || !game) {
+        return;
+    }
+    FILE* f = g_eventLog;
+    ccEvent* e = eventMng;
+    fprintf(f, "{\"frame\":%d,\"open\":", g_eventLogFrame);
+    if (grp >= 0) {
+        fprintf(f, "[%d,%d]", grp, ev);
+    }
+    else {
+        fprintf(f, "null");
+    }
+    fprintf(f, ",\"facts\":{\"status\":%d,\"area\":%d,\"town\":%d,\"field\":%d,\"dungeon\":%d,\"floor\":%d,\"block\":%d,\"server\":%d,\"phase\":%d", game->GetStatus(), game->GetArea(),
+            game->GetTown(), game->GetField(), game->GetDungeon(), game->GetFloor(), game->GetBlock(), game->GetServer(), e->GetEnablePhase());
+    fprintf(f, ",\"words\":[%d,%d,%d],\"operate\":%d,\"operate_set\":%d", e->areaCodeSet[0], e->areaCodeSet[1], e->areaCodeSet[2], (int)e->operate, e->operateSet);
+    if (e->operateSet == 9 && ccCheckTarget(e->operateTarget)) {
+        ccCharBaseParam* bp = e->operateTarget->GetBaseParam();
+        fprintf(f, ",\"target\":[%d,%d]", bp->type, EV_CHAR_ID(e->operateTarget, bp->id));
+    }
+    fprintf(f, ",\"msg\":[%d,%d],\"points\":[", e->msgNum, e->msgSelect);
+    for (int i = 0; i < std::ssize(e->evPoint); i++) {
+        fprintf(f, "%s[%d,%d,%d]", i ? "," : "", e->evPoint[i].evnum, e->evPoint[i].floor, e->evPoint[i].block);
+    }
+    fprintf(f, "],\"markers\":[");
+    int n = 0;
+    auto marker = [&](int num, float* pos) {
+        sceVu0FVECTOR p;
+        ccTransPosW2P(p, pos);
+        fprintf(f, "%s[%d,[%g,%g,%g]]", n++ ? "," : "", num, p[0], p[1], p[2]);
+    };
+    if (game->GetArea() == 0) {
+        for (int m = 0; worldman && worldman->roottown && m < std::ssize(markerEvTbl); m++) {
+            // (not ccEventMarkerPos: a marker the town lacks halts it)
+            ccDummyPosRotChunk* dmy = (ccDummyPosRotChunk*)worldman->roottown->ccs->GetChunkAdrsF(markerEvTbl[m], 1);
+            if (dmy) {
+                marker(m, dmy->pos);
+            }
+        }
+    }
+    else {
+        for (int i = 0; i < std::ssize(e->evPos); i++) {
+            marker(e->evPos[i].posnum, e->evPos[i].pos);
+        }
+    }
+    float* kite = plw.pw ? plw.pw->posP : 0;
+    fprintf(f, "],\"kite\":[%g,%g,%g],\"party\":%d,\"places\":[", kite ? kite[0] : 0.0f, kite ? kite[1] : 0.0f, kite ? kite[2] : 0.0f, ccPartyManager.GetNum());
+    for (int c = 0; c < 21; c++) {
+        fprintf(f, "%s%d", c ? "," : "", EV_MEMBER_PLACE(c));
+    }
+    fprintf(f, "],\"slots\":[");
+    for (int i = 1; i < 3; i++) {
+        int id = ccPartyManager.GetMemberID(i);
+        fprintf(f, "%s[%d,%d]", i > 1 ? "," : "", id, id != -1 && PC_NetMemberSlot(i) ? PC_CastOf(id) : id);
+    }
+    fprintf(f, "],\"cast\":[");
+    for (int i = 0; i < 5; i++) {
+        fprintf(f, "%s%d", i ? "," : "", RegistryIDOf(&ccSpcManager, i));
+    }
+    fprintf(f, "],\"enemies\":[");
+    // (a list's links can be stale mid-scene-change, -1 for an end: the recorder stops there; the
+    // game walks them only when a condition asks)
+    auto ok = [](ccEntryObj* p) { return p && (uintptr_t)p != (uintptr_t)-1 && (uintptr_t)p != 0xFFFFFFFFu; };
+    ccEntryObj* o = g_entCtrl ? g_entCtrl->enHead : 0;
+    for (int i = 0; ok(o) && i < g_entCtrl->enNum; i++, o = o->next) {
+        ccCharBaseParam* bp = o->GetBaseParam();
+        fprintf(f, "%s[%d,%d]", i ? "," : "", bp->type, bp->id);
+    }
+    fprintf(f, "],\"gimmicks\":[");
+    o = g_entCtrl ? g_entCtrl->gimHead : 0;
+    for (int i = 0; ok(o) && i < g_entCtrl->gimNum; i++, o = o->next) {
+        ccCharBaseParam* bp = o->GetBaseParam();
+        fprintf(f, "%s[%d,%d,%d,%d]", i ? "," : "", bp->type, bp->id, (int)o->objFlag, (int)o->cmndFlag);
+    }
+    fprintf(f, "],\"circles\":%d", g_entCtrl ? g_entCtrl->mcNum : 0);
+    if (e->bossTscb) {
+        fprintf(f, ",\"boss\":[%d,%s]", e->bossEntry, e->bossTscb->GetParamValue(0) != 0 ? "true" : "false");
+    }
+    fprintf(f, ",\"active\":%d,\"menu\":%d,\"pad\":%d,\"bag\":[", PC_ActiveObjectsSafe(), ccMenu ? ccMenu->CheckMenuType() : -1, (int)PC_PadFixedPush(0));
+    ccItemList* il = saveData->GetItemList(0);
+    for (int i = 0; i < 40; i++) {
+        fprintf(f, "%s[%d,%d,%d]", i ? "," : "", il[i].category, il[i].id, il[i].num);
+    }
+    fprintf(f, "],\"friendship\":[");
+    for (int c = 0; c < 21; c++) {
+        fprintf(f, "%s%d", c ? "," : "", FriendshipOf(saveData, c));
+    }
+    fprintf(f, "],\"volume\":%d,\"parody\":%s}", volumeNum, saveData->parodyFlag ? "true" : "false");
+    std::vector<unsigned char> story = PC_NetStoryCapture();
+    if (story != g_eventLogStory) {
+        fprintf(f, ",\"story\":\"");
+        for (unsigned char b : story) {
+            fprintf(f, "%02x", b);
+        }
+        fprintf(f, "\"");
+        g_eventLogStory = story;
+    }
+    fprintf(f, "}\n");
+    fflush(f);
+    if (grp >= 0) {
+        g_eventLogOpened++;
+    }
+}
+
+// The mmo server's story (milestone 7d, port/game/net_story.cpp): what the story's conditions read
+// that only this game sees, to the server running its story, in sections (each sent when it
+// changes; mmo/server/src/proto.rs: parse_story_facts reads them). now: send what changed at once
+// (before a "done": the server's next pass reads them).
+void PC_StoryFactsSend(int now)
+{
+    if (!game || !saveData || !eventMng || s_pc_volume_change) {
+        return;
+    }
+    struct W {
+        std::vector<unsigned char> b;
+        void i8(int v) { b.push_back((unsigned char)(signed char)v); }
+        void u8(int v) { b.push_back((unsigned char)v); }
+        void i16(int v)
+        {
+            short s = (short)v;
+            unsigned char* p = (unsigned char*)&s;
+            b.insert(b.end(), p, p + 2);
+        }
+        void i32(int v)
+        {
+            unsigned char* p = (unsigned char*)&v;
+            b.insert(b.end(), p, p + 4);
+        }
+        void f32(float v)
+        {
+            unsigned char* p = (unsigned char*)&v;
+            b.insert(b.end(), p, p + 4);
+        }
+    };
+    ccEvent* e = eventMng;
+    auto ok = [](ccEntryObj* p) { return p && (uintptr_t)p != (uintptr_t)-1 && (uintptr_t)p != 0xFFFFFFFFu; };
+    W sec[6];
+    // 0 core
+    W& c = sec[0];
+    c.i8(game->GetStatus());
+    c.i8(game->GetArea());
+    c.i8(game->GetTown());
+    c.i16(game->GetField());
+    c.i8(game->GetDungeon());
+    c.i8(game->GetFloor());
+    c.i8(game->GetBlock());
+    c.i8(game->GetServer());
+    c.i8(e->GetEnablePhase());
+    for (int k = 0; k < 3; k++) {
+        c.i16(e->areaCodeSet[k]);
+    }
+    c.i32((int)e->operate);
+    c.i16(e->msgNum);
+    c.i16(e->msgSelect);
+    float* kite = plw.pw ? plw.pw->posP : 0;
+    for (int k = 0; k < 3; k++) {
+        c.f32(kite ? kite[k] : 0.0f);
+    }
+    c.i8(ccPartyManager.GetNum());
+    for (int m = 0; m < 21; m++) {
+        c.i8(EV_MEMBER_PLACE(m));
+    }
+    for (int i = 1; i < 3; i++) {
+        int id = ccPartyManager.GetMemberID(i);
+        c.i16(id);
+        c.i16(id != -1 && PC_NetMemberSlot(i) ? PC_CastOf(id) : id);
+    }
+    for (int i = 0; i < 5; i++) {
+        c.i16(RegistryIDOf(&ccSpcManager, i));
+    }
+    c.i8(g_entCtrl ? g_entCtrl->mcNum : 0);
+    c.i16(e->bossTscb ? e->bossEntry : -1);
+    c.u8(e->bossTscb && e->bossTscb->GetParamValue(0) != 0 ? 1 : 0);
+    c.i8(PC_ActiveObjectsSafe());
+    c.i8(ccMenu ? ccMenu->CheckMenuType() : -1);
+    c.i32((int)PC_PadFixedPush(0));
+    c.i8(volumeNum);
+    c.u8(saveData->parodyFlag ? 1 : 0);
+    for (int m = 0; m < 21; m++) {
+        c.i16(FriendshipOf(saveData, m));
+    }
+    c.u8(PC_StoryPlayersTargetable() ? 1 : 0); // (the server's fields: enemies and portals leave Kite be while off)
+    c.u8(s_pc_scene_starts & 0xFF);              // (a new scene at the same place: its load starts anew)
+    // 1 event points
+    sec[1].u8((int)std::ssize(e->evPoint));
+    for (int i = 0; i < std::ssize(e->evPoint); i++) {
+        sec[1].i16(e->evPoint[i].evnum);
+        sec[1].i16(e->evPoint[i].floor);
+        sec[1].i16(e->evPoint[i].block);
+    }
+    // 2 markers, in the player's space
+    W mk;
+    int nm = 0;
+    auto marker = [&](int num, float* pos) {
+        if (nm >= 60) {
+            return;
+        }
+        sceVu0FVECTOR p;
+        ccTransPosW2P(p, pos);
+        mk.i16(num);
+        mk.f32(p[0]);
+        mk.f32(p[1]);
+        mk.f32(p[2]);
+        nm++;
+    };
+    if (game->GetArea() == 0) {
+        for (int m = 0; worldman && worldman->roottown && m < std::ssize(markerEvTbl); m++) {
+            ccDummyPosRotChunk* dmy = (ccDummyPosRotChunk*)worldman->roottown->ccs->GetChunkAdrsF(markerEvTbl[m], 1);
+            if (dmy) {
+                marker(m, dmy->pos);
+            }
+        }
+    }
+    else {
+        for (int i = 0; i < std::ssize(e->evPos); i++) {
+            marker(e->evPos[i].posnum, e->evPos[i].pos);
+        }
+    }
+    sec[2].u8(nm);
+    sec[2].b.insert(sec[2].b.end(), mk.b.begin(), mk.b.end());
+    // 3 Kite's bag
+    ccItemList* il = saveData->GetItemList(0);
+    for (int i = 0; i < 40; i++) {
+        sec[3].u8(il[i].category);
+        sec[3].i16(il[i].id);
+        sec[3].i16(il[i].num);
+    }
+    // 4 enemies, 5 gimmicks
+    W en, gm;
+    int ne = 0, ng = 0;
+    ccEntryObj* o = PC_ObjectListsUp() ? g_entCtrl->enHead : 0;
+    for (int i = 0; ok(o) && i < g_entCtrl->enNum && ne < 150; i++, o = o->next, ne++) {
+        ccCharBaseParam* bp = o->GetBaseParam();
+        if (!bp) {
+            ne--; // (not sent: not counted)
+            continue;
+        }
+        en.i32(bp->type);
+        en.i16(bp->id);
+    }
+    o = PC_ObjectListsUp() ? g_entCtrl->gimHead : 0;
+    for (int i = 0; ok(o) && i < g_entCtrl->gimNum && ng < 120; i++, o = o->next, ng++) {
+        ccCharBaseParam* bp = o->GetBaseParam();
+        if (!bp) {
+            ng--;
+            continue;
+        }
+        gm.i32(bp->type);
+        gm.i16(bp->id);
+        gm.i8((int)o->objFlag);
+        gm.i8((int)o->cmndFlag);
+    }
+    sec[4].u8(ne);
+    sec[4].b.insert(sec[4].b.end(), en.b.begin(), en.b.end());
+    sec[5].u8(ng);
+    sec[5].b.insert(sec[5].b.end(), gm.b.begin(), gm.b.end());
+    // each section as it changes (Kite walking changes the core: a few times a second then)
+    static std::vector<unsigned char> sent[6];
+    static unsigned last_ms[6];
+    unsigned t = imoq_clock_ms();
+    for (int k = 0; k < 6; k++) {
+        if (sec[k].b == sent[k] || (!now && t - last_ms[k] < 100)) {
+            continue;
+        }
+        imoq_story_facts_send(k, sec[k].b.data(), (int)sec[k].b.size());
+        sent[k] = sec[k].b;
+        last_ms[k] = t;
+    }
+}
+
+// ... the frame's end: a sample when nothing opened
+static void PC_EventLogFrame()
+{
+    if (!g_eventLogOpened && g_eventLogFrame % 30 == 0) {
+        PC_EventLog(-1, -1);
+    }
+    g_eventLogOpened = 0;
+    g_eventLogFrame++;
 }
 
 static void eventSub(int grp)
@@ -7596,7 +8040,11 @@ static void eventSub(int grp)
 
         if (!ccCheckEventBit(grp, ccEventStepBit(ev))) {
             if (eventMng->CheckOpen(eot, grp, ev, 2)) {
+                PC_EventLog(grp, ev); // (IMOQ_LOG_EVENTS)
+                // An event opened at one phase of the scene's load (not 5, which lasts) plays once per load.
+                PC_StoryEventStart(grp, ev, eventMng->currentOpen.phase.phase >= 0 && eventMng->currentOpen.phase.phase < 5 && eventMng->currentOpen.phase.comp == 0);
                 eventMng->Execute(eot, grp, ev, 2);
+                PC_StoryEventEnd(grp, ev, ccCheckEventBit(grp, ccEventStepBit(ev)));
             }
             else {
                 eventMng->Execute(eot, grp, ev, 0);
@@ -7605,6 +8053,115 @@ static void eventSub(int grp)
         else {
             eventMng->CheckOpen(eot, grp, ev, 0);
             eventMng->Execute(eot, grp, ev, 0);
+        }
+    }
+}
+
+// Online, a member following its leader (port/game/net_story.cpp): one of the leader's events, as
+// eventSub would play it here, unless this save has already had it. Its conditions on the save
+// aside (the leader's game met them), but not its phase of the scene's start (CheckCurrentOpen:
+// enablePhase), which it keeps as the leader's did: the scene is in a state it was written for (a
+// stream at phase 0 frees the field's files before anything draws from them; a scene at 4 needs
+// the menus). Before its phase it waits (-1); past one it needed exactly it can't play (0).
+// 1: played, or had already.
+static int eventReplay(int grp, int ev)
+{
+    ccEvTbl* tbl;
+    signed short* eot;
+    int i;
+
+    if (ev < 0) {
+        return 0;
+    }
+
+    if (ccCheckEventBit(grp, ccEventStepBit(ev))) {
+        return 1;
+    }
+
+    tbl = FindEvent(grp);
+    eot = tbl ? tbl->tbl : 0;
+    if (!eot) {
+        return 0;
+    }
+
+    eventMng->CheckOpen(eot, grp, -1, 0);
+    eventMng->ClearCurrentOpen();
+    for (i = 0;; i++) { // runs to the script terminator, as eventSub
+        if (*eot == -1) {
+            return 0;
+        }
+
+        while (*eot == -2) {
+            eot = eventMng->SetCurrentOpen(eot);
+        }
+
+        eventMng->CheckOpen(eot, grp, i, 0);
+        if (i == ev) {
+            int need = eventMng->currentOpen.phase.phase;
+            int phase = eventMng->GetEnablePhase();
+
+            if (need >= 0) {
+                switch (eventMng->currentOpen.phase.comp) {
+                case 0:
+                    if (phase != need) {
+                        return phase < need ? -1 : 0;
+                    }
+                    break;
+                case 1:
+                    if (phase < need) {
+                        return -1;
+                    }
+                    break;
+                case 2:
+                    if (phase > need) {
+                        return 0;
+                    }
+                    break;
+                }
+            }
+
+            PC_StoryReplay(1);
+            eventMng->Execute(eot, grp, i, 2);
+            PC_StoryReplay(0);
+            return 1;
+        }
+
+        eventMng->Execute(eot, grp, i, 0);
+    }
+
+    return 0;
+}
+
+// Online, a leader's event this game missed (port/game/net_story.cpp: it wasn't in the party then,
+// or not there in time): what it gives, flags only (level 1, as ccEventFlagSet takes a whole group),
+// so this save keeps up with the party's story.
+static void eventCatchUp(int grp, int ev)
+{
+    ccEvTbl* tbl;
+    signed short* eot;
+    int i;
+
+    if (ev < 0 || ccCheckEventBit(grp, ccEventStepBit(ev))) {
+        return;
+    }
+
+    tbl = FindEvent(grp);
+    eot = tbl ? tbl->tbl : 0;
+    if (!eot) {
+        return;
+    }
+
+    eventMng->CheckOpen(eot, grp, -1, 0);
+    eventMng->ClearCurrentOpen();
+    for (i = 0; *eot != -1; i++) { // runs to the script terminator, as ccEventFlagSet
+        while (*eot == -2) {
+            eot = eventMng->SetCurrentOpen(eot);
+        }
+
+        eventMng->CheckOpen(eot, grp, i, 0);
+        eventMng->Execute(eot, grp, i, i == ev ? 1 : 0);
+        if (i == ev) {
+            return;
         }
     }
 }
@@ -7653,7 +8210,7 @@ void ccEntryEventMng()
             int t = 1 << ent->type;
 
             if (t & 7) {
-                for (int i = 0; i < std::ssize(ccSpcManager.registry); i++) {
+                for (int i = 0; i < 5; i++) {
                     if (ent->code == RegistryIDOf(&ccSpcManager, i)) {
                         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
 

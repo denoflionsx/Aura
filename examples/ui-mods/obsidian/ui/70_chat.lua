@@ -11,7 +11,8 @@
 -- channel; "/p text" and "/s text" too), and party lines are green, marked [Party].
 -- Beside the box, how many players are online, and who on hover (game.players).
 -- API: chat.log/say/tell/channels/open/close/replace/just_opened, on("chat"), ui.set_clipboard,
--- ui.open_url, game.players.
+-- ui.open_url, game.players. A server's staff have their tag before the name ([GM]: a line's and a
+-- player's staff).
 
 if not chat then return end
 
@@ -20,11 +21,15 @@ local last_line = -100
 local picked = nil -- the line picked (its seq)
 local channel = "all" -- where the box sends
 
+-- An mmo server's staff, as the game's own window tags them (a line's and a player's staff).
+local STAFF = { moderator = "[MOD] ", gm = "[GM] ", admin = "[ADMIN] " }
+local function tagged(p) return (STAFF[p.staff or ""] or "") .. p.name end
+
 local function link_in(t) return t:match("https?://[%w%-%._~:/%?#%[%]@!%$&'%(%)%*%+,;=%%]+") end
 
 on("chat", function(line)
   last_line = ui.time()
-  if not line.self then O.toast((line.tell and (line.name .. " tells you") or line.name) .. ": " .. line.text, line.tell and 0xffe89cff or O.C.text, "data_party") end
+  if not line.self then O.toast((line.tell and (tagged(line) .. " tells you") or tagged(line)) .. ": " .. line.text, line.tell and 0xffe89cff or O.C.text, "data_party") end
 end)
 
 on("frame", function()
@@ -60,8 +65,8 @@ on("frame", function()
     for i = math.max(1, #log - 7), #log do
       local l = log[i]
       local party = l.channel == "party"
-      local col = l.tell and 0xffe89cff or party and 0xff8cff99 or l.self and settings.accent or 0xff7ab8ff
-      local who = l.tell and (l.self and ("To " .. (l.to or "?")) or (l.name .. " tells you")) or (party and ("Party] [" .. l.name) or l.name)
+      local col = l.tell and 0xffe89cff or party and 0xff8cff99 or l.staff and 0xff40e8ff or l.self and settings.accent or 0xff7ab8ff
+      local who = l.tell and (l.self and ("To " .. (l.to or "?")) or (tagged(l) .. " tells you")) or (party and ("Party] [" .. tagged(l)) or tagged(l))
       local at = l.time and string.format("%02d:%02d ", l.time.hour, l.time.minute) or "" -- (when it came in: the computer's clock)
       if open then
         -- (a click picks the line: its Copy / Open link / Tell below)
@@ -115,7 +120,7 @@ on("frame", function()
           local rows = {}
           for _, p in ipairs(players) do
             local where = p.area == "dungeon" and ("dungeon, floor " .. ((p.floor or 0) + 1)) or p.area or ""
-            rows[#rows + 1] = string.format("%s  Lv %d %s  (%s)%s", p.name, p.level, p.job_name, where, p.in_party and "  [Party]" or "")
+            rows[#rows + 1] = string.format("%s  Lv %d %s  (%s)%s", tagged(p), p.level, p.job_name, where, p.in_party and "  [Party]" or "")
           end
           ui.tooltip(table.concat(rows, "\n"))
         end

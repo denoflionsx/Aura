@@ -24,6 +24,10 @@
 #include "source/bosseff.h"
 #include <iterator>
 
+bool PC_BossFollows(ccBoss* b); // (mmo-server: a copy of the server's Kyvia; kyviaCore.cpp)
+extern ccBoss* PC_KyviaBody;
+extern kyviaCore* PC_KyviaCore;
+
 class ccBossKyvia03 : public ccBoss {
 public:
     /* 0x29350 */ unsigned char CinemaFlg;
@@ -252,6 +256,7 @@ ccBossKyvia03::ccBossKyvia03(int kLv)
     bossBlur->SetAbgr(DefaultARGB);
 
     KYVIATHIS = this;
+    PC_KyviaBody = this;
 
     slaveNum[0] = 1;
     slaveCtrl[0] = new kyviaCore[1];
@@ -260,6 +265,7 @@ ccBossKyvia03::ccBossKyvia03(int kLv)
     SlaveCore = slv;
 
     CORE_THIS = SlaveCore;
+    PC_KyviaCore = SlaveCore;
 
     for (i = 0; i < 1; i++) {
         slv->SetDammyBossCam(bossCam);
@@ -284,6 +290,10 @@ ccBossKyvia03::ccBossKyvia03(int kLv)
 
 ccBossKyvia03::~ccBossKyvia03()
 {
+    if (PC_KyviaBody == this) {
+        PC_KyviaBody = 0;
+        PC_KyviaCore = 0;
+    }
     if (clump) {
         delete clump;
     }
@@ -939,7 +949,8 @@ void ccBossKyvia03::CheckDiscMove()
             if (WaitDiscCount == 50) {
                 StFlg = 0;
                 WaitDiscCount = 0;
-                EntrySlave(0, 1);
+                if (!PC_BossFollows(this)) // (the server's core: PC_KyviaLeaf 1)
+                    EntrySlave(0, 1);
 
                 bossBlur->SetScale(1.0f);
 
@@ -1612,7 +1623,8 @@ void ccBossKyvia03::MegidFlame()
         break;
     case 3:
         if (ccMenu->CheckMenuType() == -1 && !checkPartyAnnihilation() && !compulsionGameOver) {
-            ccMenu->RequestStreamMenu(0x6C, 0);
+            if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
+                ccMenu->RequestStreamMenu(0x6C, 0);
             if (bossCam) {
                 bossCam->SetMode(5, 0.0f, 0, 0);
                 sceVu0CopyVector(LOffset, pos);
@@ -2231,6 +2243,14 @@ int ccBossKyvia03::EntrySlave(int sn, int on)
     }
 
     return ret;
+}
+
+// What the server's Kyvia 3 decided (boss.rs `hint`): 11 its thunderbolt's strength.
+void PC_Kyvia03Hint(ccTscb* t, int kind, int a)
+{
+    if (kind == 11 && t && PC_KyviaBody && t->GetPointer<ccBoss>(1) == PC_KyviaBody && PC_KyviaBody == (ccBoss*)ccBossKyvia03::KYVIATHIS) {
+        ccBossKyvia03::KYVIATHIS->ThunderType = a;
+    }
 }
 
 #include "pc_text.h"

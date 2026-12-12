@@ -1271,6 +1271,7 @@ void ccStream::CompleteChunk()
     }
 }
 
+void PC_StreamDecoded(ccStream* ccs); // port/game: debugging (IMOQ_CCS_REFS) and the cutscene Kite's look
 inline void ccStream::CompleteSubst()
 {
     for (ccMaterialChunk* mc = materialChunkRoot; mc; mc = mc->next) {
@@ -1280,6 +1281,7 @@ inline void ccStream::CompleteSubst()
     for (ccLightChunk* lc = lightChunkRoot; lc; lc = lc->next) {
         lc->index->subst = ccCreateLight(lc);
     }
+    PC_StreamDecoded(this);
 }
 
 void ccStream::CompleteDecodeSetup()

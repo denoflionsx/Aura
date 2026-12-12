@@ -5,6 +5,15 @@
 int ps2_game_main(); // IMOQ_Decomp's system/main.cpp (main, renamed by CMakeLists.txt)
 
 void game_party_poll();      // debug_party.cpp
+void game_appearance_poll(); // appearance.cpp
+void game_drain_poll();      // debug_drain.cpp
+void game_debug_items_poll(); // debug_items.cpp
+void game_body_change(int id); // body.cpp
+int game_body_change_pending();
+void game_look_set(const int* look); // appearance.cpp
+void game_look_get(int* look);
+void game_body_set(int id); // body.cpp
+int game_body_active();
 int game_coop_status(const char** name, unsigned* seq); // coop.cpp
 int game_party_info(int n, int* state); // debug_party.cpp
 void game_party_request(int n, int on);
@@ -26,6 +35,15 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->name = "Aura";
     h->game_main = ps2_game_main;
     h->party_poll = game_party_poll;
+    h->appearance_poll = game_appearance_poll;
+    h->drain_poll = game_drain_poll;
+    h->debug_items_poll = game_debug_items_poll;
+    h->body_change = game_body_change;
+    h->body_change_pending = game_body_change_pending;
+    h->look_set = game_look_set;
+    h->look_get = game_look_get;
+    h->body_set = game_body_set;
+    h->body_active = game_body_active;
     h->coop_status = game_coop_status;
     h->party_info = game_party_info;
     h->party_request = game_party_request;

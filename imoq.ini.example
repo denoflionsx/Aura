@@ -1,4 +1,4 @@
-# Aura options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
+# IMOQ options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
 # Each key is a command-line option without its dashes; options given on the command line win.
 # Switches take true or false. Lines starting with # or ; are comments.
 
@@ -41,6 +41,11 @@
 
 # Debugging
 # quick-start = false          ; true, or a memory card file number: straight into The World
+# update-check = true          ; the desktop's Updates: check for a new release at start
+# update-url = https://dothack.online/update.json   ; where the updater looks (a test server's, say)
+# update-ca = cert.pem          ; a certificate to trust for update-url (a test server's)
+# drain-anything = false
+# debug-items = false          ; Kite carries the condition cards and Banes (testing)
 # debug-strong = false         ; Kite's hits do the most damage there is, enemies' none (testing)
 # drain-anything = false      ; Data Drain without Protect Break
 # debug-items = false         ; carry condition cards and Banes

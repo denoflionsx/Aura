@@ -268,6 +268,9 @@ if(TARGET imoq_miniz)
     target_compile_options(imoq_texpack PRIVATE -Wall -Wextra)
     target_link_options(imoq_texpack PRIVATE ${IMOQ_LINK_FLAGS})
 endif()
+add_executable(net_test "${CMAKE_CURRENT_SOURCE_DIR}/tools/net_test/net_test.cpp")
+target_link_libraries(net_test PRIVATE imoq_net)
+target_link_options(net_test PRIVATE ${IMOQ_LINK_FLAGS})
 
 # Movie decoder library: FFmpeg's MPEG-2 decoder (LGPL) behind the C API of port/mpeg/mpg_api.h,
 # built as imoq_mpeg.dll / libimoq_mpeg.so next to the executable and loaded at run time by
@@ -738,6 +741,7 @@ if(TARGET imgui AND TARGET imoq_lua AND TARGET imoq_miniz)
         port/host/ui_mods_settings.cpp
         port/host/ui_mods_input.cpp
         port/host/ui_mods_menu.cpp
+        port/host/ui_mods_chat.cpp
         port/host/ui_mods_hotkeys.cpp)
     target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
     target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
@@ -806,7 +810,7 @@ if(IMOQ_BUILD_GAME)
     target_sources(imoq PRIVATE $<TARGET_OBJECTS:imoq_game>)
     target_compile_definitions(imoq PRIVATE IMOQ_BUILD_GAME)
 else()
-    target_sources(imoq PRIVATE port/selftest.cpp)
+    target_sources(imoq PRIVATE port/selftest.cpp port/game/net_valid.cpp)
     target_compile_options(imoq PRIVATE ${IMOQ_QUOTE_INCLUDES})
 endif()
 

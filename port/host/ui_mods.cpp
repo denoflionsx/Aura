@@ -1,7 +1,8 @@
 // See ui_mods.h. Milestone 1 of docs/ui-mods.md: the Lua host on the client, its sandbox, and the
 // first drawing calls.
 //
-// Only Lua's base (less dofile, loadfile, collectgarbage, require and binary chunks: `load` takes
+// The sandbox is the server's (docs/server-scripting.md, mmo/script):
+// only Lua's base (less dofile, loadfile, collectgarbage, require and binary chunks: `load` takes
 // text only), string (less dump), table, math, utf8 and coroutine libraries are opened; io, os,
 // debug and package aren't, so a script reaches nothing outside its state but the functions
 // below. Every call into a mod (a file's body, an event's handler) has an instruction budget,
@@ -71,7 +72,8 @@ long long env_ll(const char* name, long long def)
     return v > 0 ? v : def;
 }
 
-// Frame callbacks share time with rendering.
+// A call's instructions: a frame's handlers share the frame with the game's picture, so far fewer
+// than the server's 20 million; a file's body (its setup) gets more.
 long long frame_budget()
 {
     static const long long b = env_ll("IMOQ_UI_BUDGET", 2000000); // (instructions a mod's frame call may take)
@@ -108,6 +110,7 @@ const imoq_ui_damage* g_test_damage = nullptr; // (tests: these instead of the g
 int g_test_damage_n = 0;
 std::vector<std::string>* g_test_log = nullptr;
 
+
 } // namespace
 void say(const Mod& m, const std::string& line);
 namespace {
@@ -122,6 +125,7 @@ void failed(Mod& m, const std::string& what)
     g_notice = m.name + ": " + what;
     g_notice_at = Clock::now();
 }
+
 
 void* alloc(void* ud, void* ptr, size_t osize, size_t nsize)
 {
@@ -291,6 +295,13 @@ int push_pickup(lua_State* L, const void* p)
     return 1;
 }
 
+// on("menu_claimed")'s argument: the menu's id.
+int push_claimed(lua_State* L, const void* id)
+{
+    lua_pushstring(L, static_cast<const char*>(id));
+    return 1;
+}
+
 // on("menu_act")'s event: { action, ok, reason (when not ok) }.
 int push_menu_act(lua_State* L, const void* p)
 {
@@ -350,7 +361,7 @@ int l_on(lua_State* L)
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
-        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0 && std::strcmp(ev, "autosave") != 0
+        && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "menu_claimed") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0 && std::strcmp(ev, "autosave") != 0
         && std::strcmp(ev, "save_loaded") != 0) {
         return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, autosave, save_loaded, settings, menu_bar)", ev);
     }
@@ -396,6 +407,7 @@ void open_api(lua_State* L)
     open_input(L);
     open_hotkeys(L);
     open_menu(L);
+    open_chat(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts },
         { "hide_effect", l_hud_hide_effect }, { "show_effect", l_hud_show_effect }, { "effect_hidden", l_hud_effect_hidden }, { "effect_kinds", l_hud_effect_kinds }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
@@ -548,11 +560,14 @@ bool g_menu_taken = false;
 void publish_menu()
 {
     ps2::MenuMask hidden;
+    bool claimed = false;
     for (const auto& m : g_mods) {
         if (draws(*m)) {
             hidden |= m->menus_replaced;
+            claimed = claimed || std::find(m->menus_claimed.begin(), m->menus_claimed.end(), "personal") != m->menus_claimed.end();
         }
     }
+    ps2::personal_set_claimed(claimed);
     bool on = publish_replacements(hidden);
     if (on != g_menu_taken) {
         g_menu_taken = on;
@@ -676,7 +691,7 @@ std::vector<Source> read_sources()
                 if (!it->is_regular_file(ec)) {
                     continue;
                 }
-                // A web mod can link to assets outside its mounted folder.
+                // (lexically: fs::relative resolves links, and the web build's mod folders are links to the player's files)
                 std::string rel = it->path().lexically_relative(d / "ui").generic_u8string();
                 std::string name;
                 bool lua = lua_file("ui/" + rel, &name), png = is_png(rel), font = is_font(rel);
@@ -1034,7 +1049,7 @@ void frame()
     int damages = g_test_damage ? g_test_damage_n : ps2::ui_state_damage_take(damage, 512);
     const imoq_ui_damage* dmg = g_test_damage ? g_test_damage : damage;
     g_test_damage = nullptr;
-
+    std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
     std::vector<MenuActResult> acts = menu_act_new_results(); // (the game's results of menu.act)
     std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
     static imoq_ui_pickup pickups[64]; // (on("pickup"): what Kite picked up since the last frame)
@@ -1055,11 +1070,15 @@ void frame()
         bubble_seen = top;
     }
     bool save_loaded = savedata_take(); // (on("save_loaded"): a save loaded since the last frame)
+    bool personal = ps2::personal_pressed_take(); // (on("menu_claimed"): the game left the button to the mods)
     for (auto& m : g_mods) {
         set_game_table(m->L, have ? &st : nullptr);
         if (save_loaded) {
             savedata_reset(*m);
             emit(*m, "save_loaded");
+        }
+        if (personal && draws(*m) && std::find(m->menus_claimed.begin(), m->menus_claimed.end(), "personal") != m->menus_claimed.end()) {
+            emit(*m, "menu_claimed", push_claimed, "personal");
         }
         for (const MenuActResult& r : acts) {
             if (r.mod == m->name) {
@@ -1082,6 +1101,9 @@ void frame()
             if (mod == m->name) {
                 emit_hotkey(*m, id);
             }
+        }
+        for (const ChatEvent& c : chat_lines) {
+            emit(*m, "chat", [](lua_State* L, const void* p) { push_chat_line(L, *static_cast<const ChatEvent*>(p)); return 1; }, &c);
         }
         if (battle_changed) {
             emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
@@ -2352,51 +2374,77 @@ end)
         check(!imoq_menu_hidden(21), "unloading releases unopened menus");
         sources = saved_sources;
     }
-    // A replaced tutorial: the button each step waits for reaches the game, OK moves its words on, and
-    // OK is a mod's window's while it takes the pad (input.navigate).
+    // mmo-server 5b: menu.claim("personal"): the game leaves the button to the mod.
     {
-        static imoq_ui_state lesson;
-        std::memset(&lesson, 0, sizeof lesson);
-        lesson.valid = 1;
-        lesson.menu_type = lesson.menu_root = 75;
-        lesson.menu_parent = -1;
-        lesson.pad_assign[1] = 0x10; // triangle
-        lesson.pad_assign[2] = 0x80; // square
-        lesson.pad_assign[5] = 0x40; // cross
-        lesson.pad_assign[6] = 0x20;
-        g_test_state = &lesson;
-        sources = { Source { "lesson", { { "ui/l.lua", "local n = 0\n"
-                                                       "on('frame', function()\n"
-                                                       "  n = n + 1\n"
-                                                       "  if n == 1 then menu.replace('tutorial') end\n"
-                                                       "  if n < 12 then return end\n"
-                                                       "  input.navigate()\n"
-                                                       "  if ui.begin_window('L', { menu = true, focus = n == 12, no_saved = true }) then ui.button('row') end\n"
-                                                       "  ui.end_window()\n"
-                                                       "end)\n" } } } };
+        Source cl { "claim", { { "ui/c.lua", "log('other', pcall(menu.claim, 'gate'))\n"
+                                            "local n = 0\n"
+                                            "on('menu_claimed', function(id) log('claimed', id) end)\n"
+                                            "on('frame', function()\n"
+                                            "  n = n + 1\n"
+                                            "  if n == 1 then menu.claim('personal') end\n"
+                                            "  if n == 4 then menu.unclaim('personal') end\n"
+                                            "end)\n" } } };
+        static imoq_ui_state cst;
+        std::memset(&cst, 0, sizeof cst);
+        cst.valid = 1;
+        cst.menu_type = -1;
+        g_test_state = &cst;
+        sources = { cl };
+        log.clear();
         request_reload();
         run_frames(2);
-        ps2::PadState pad;
-        auto reaches = [&](int step, int button, uint16_t press) {
-            lesson.tutorial_step = static_cast<short>(step);
-            lesson.tutorial_button = static_cast<short>(button);
-            run_frames(1); // (the state is taken once a frame)
-            Filter_Pad(pad, pad.buttons = 0, false);
-            pad.buttons = press;
-            Filter_Pad(pad, press, false);
-            return pad.buttons == press;
-        };
-        check(menu_takes_pad(), "a replaced tutorial takes the pad");
-        check(reaches(1, 0, ps2::PAD_TRIANGLE), "a replaced tutorial gets the Personal button it asks for");
-        check(reaches(1, 1, ps2::PAD_SQUARE), "a replaced tutorial gets the chat button it asks for");
-        check(!reaches(1, 0, ps2::PAD_CROSS), "a replaced tutorial doesn't get a button it doesn't ask for");
-        check(reaches(0, 3, ps2::PAD_CROSS) && !reaches(0, 3, ps2::PAD_TRIANGLE) && reaches(1, 3, ps2::PAD_CROSS), "OK moves the lesson on");
-        run_frames(8);
-        check(!reaches(1, 3, ps2::PAD_CROSS), "OK is the window's while it takes the pad");
-        check(reaches(0, 3, ps2::PAD_CROSS), "OK still moves the lesson's words on under a window");
-        check(reaches(1, 0, ps2::PAD_TRIANGLE), "the Personal button still reaches the lesson under a window");
-        Filter_Pad(pad, pad.buttons = 0, false);
+        check(logged("claim: other\tfalse"), "menu.claim: only the Personal menu");
+        check(imoq_personal_claimed() == 1, "menu.claim: claimed while the mod draws");
+        imoq_personal_press();
+        run_frames(1);
+        check(logged("claim: claimed\tpersonal"), "menu.claim: the game's press comes as on(\"menu_claimed\")");
+        run_frames(2);
+        check(imoq_personal_claimed() == 0, "menu.unclaim gives the button back");
         g_test_state = nullptr;
+        sources = {};
+        request_reload();
+        run_frames(1);
+        sources = saved_sources;
+    }
+    // mmo-server 5c: menu.open("personal"), the game's own menu past the claim, on a click.
+    {
+        static imoq_ui_state ost;
+        std::memset(&ost, 0, sizeof ost);
+        ost.valid = 1;
+        ost.menu_type = -1;
+        g_test_state = &ost;
+        std::vector<unsigned> presses;
+        input_test_presses(&presses);
+        Source op { "open", { { "ui/o.lua", "log('other', pcall(menu.open, 'gate'))\n"
+                                            "local n = 0\n"
+                                            "on('frame', function()\n"
+                                            "  n = n + 1\n"
+                                            "  if n == 1 then log('unasked', menu.open('personal')) end\n"
+                                            "  ui.set_next_window_pos(100, 100, 'always')\n"
+                                            "  if ui.begin_window('O', { no_title = true, no_saved = true, auto_resize = true }) then\n"
+                                            "    if ui.invisible_button('open', 80, 40) then log('open', menu.open('personal')) end\n"
+                                            "  end\n"
+                                            "  ui.end_window()\n"
+                                            "end)\n" } } };
+        sources = { op };
+        log.clear();
+        request_reload();
+        run_frames(2);
+        check(logged("open: other\tfalse") && logged("open: unasked\tfalse\tnot now"), "menu.open: only the Personal menu, only when it could open");
+        ost.personal_ready = 1;
+        io.AddMousePosEvent(120, 120);
+        run_frames(1);
+        io.AddMouseButtonEvent(0, true);
+        run_frames(1);
+        io.AddMouseButtonEvent(0, false);
+        run_frames(1);
+        check(logged("open: open\ttrue") && presses.size() == 1 && presses[0] == 0x40000000u, "menu.open(\"personal\") on the player's click");
+        input_test_presses(nullptr);
+        g_test_state = nullptr;
+        io.AddMousePosEvent(-1, -1);
+        sources = {};
+        request_reload();
+        run_frames(1);
         sources = saved_sources;
     }
     // Issue #2, section 13: menu.act.
@@ -2452,7 +2500,7 @@ end)
                                              " log('found one', #game.gate_find{ limit = 1 }.results) end\n"
                                              "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
                                              " menu.choose(2)) log('rows', o.items[1].category, o.items[3].category, o.items[3].id, o.items[3].count, #game.npcs, game.npcs[1].name, game.npcs[1].kind, game.npcs[1].pos.z)"
-                                             " log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('book', game.book) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0, game.dialog.opacity, game.dialog.closing) end\n"
+                                             " log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0, game.dialog.opacity, game.dialog.closing) end\n"
                                              "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
                                              "      if clicks == 13 then log('back', menu.back()) end\n"
                                              "      if clicks == 14 then local d = game.dialog log('dialog', d.text[1], d.full[1], d.speaker, d.speaker_key, d.waiting, #d.choices,"
@@ -2606,7 +2654,6 @@ end)
         ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99;
         ast.status = 5;
         ast.cutscene = 1;
-        ast.book = 1;
         ast.dialog_kind = 3;
         ast.dialog_alpha = 64;
         ast.dialog_closing = 1;
@@ -2623,7 +2670,6 @@ end)
         check(logged("acts: found one\t1"), "game.gate_find: limit");
         check(logged("acts: can\tfalse\tmenu not open") && logged("acts: can gate\ttrue"), "menu.can: menu.act's checks without acting; an action alone");
         check(logged("acts: mode\tworld\ttrue\tchoice\ttrue\t0.5\ttrue"), "game.mode, game.cutscene, game.dialog");
-        check(logged("acts: book\ttrue"), "game.book: a Ryu Book's pages");
         click();
         check(logged("acts: choose\ttrue") && logged("acts: again\tfalse\tno click") && queued.size() == 6 && queued[5].kind == IMOQ_ACT_CHOOSE
                   && queued[5].id == 2,
@@ -2777,7 +2823,7 @@ end)
         sources = saved_sources;
     }
 
-    // Input text and focus.
+    // Issue #2, section 16: input_text's options (enter, focus, hint) and chat (the online branch's).
     {
         Source typer { "typer", { { "ui/t.lua", "local text, n = '', 0\n"
                                                 "on('frame', function()\n"
@@ -2801,7 +2847,11 @@ end)
         run_frames(1);
         io.AddKeyEvent(ImGuiKey_Enter, false);
         run_frames(1);
-        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered");
+#if __has_include("net/online.h")
+        check(logged("typer: entered\thi\tfalse") && logged("typer: chat\ttrue\tfalse"), "input_text: Enter returns entered; chat.say needs a session");
+#else
+        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered (chat is the online branch's)");
+#endif
         sources = {};
         request_reload();
         run_frames(1);

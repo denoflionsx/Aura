@@ -292,6 +292,7 @@ public:
     virtual void RedrawThinkEff()
     {
     }
+    void PcLogBoss(); // IMOQ_LOG_BOSS: each change of action, step or pattern (boss.cpp)
     // Think-time draws are made on ticks: they are made again on the rendered frames up to the next one.
     ccAnm* pcThinkParts; // a DrawParts call (PcKeepThinkParts)
     int pcThinkPartsCf;

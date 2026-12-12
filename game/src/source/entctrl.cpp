@@ -27,6 +27,9 @@
 #include "system/libcc3d.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
+int PC_NetEnemyBlocked(); // port/game/net_enemies.cpp: a party member's game shows the leader's enemies instead
+float PC_NetNearestPlayer(float* pos, float dist); // ... a party leader's world wakes near its members too
+void PC_NetDropped(ccEntryParam* ep); // ... a party leader's item left by an enemy or a circle: its members get one too
 #include "system/system.h"
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
@@ -335,6 +338,13 @@ void ccInitRegisterAll()
 constexpr int kEnemyGroupSize = 3;
 static std::vector<int> sRegisteredEnemies;
 
+extern "C" void ps2_log(const char* fmt, ...);
+
+int PC_TestRegisteredKind(int index)
+{
+    return index < 0 || sRegisteredEnemies.empty() ? -1 : sRegisteredEnemies[index % sRegisteredEnemies.size()];
+}
+
 void ccInitRegisterEnemy()
 {
     const int enemyCount = ccGetEnemyCount();
@@ -394,7 +404,29 @@ static std::span<const int> Enemy_Group(int server, int category, int rank)
 
 void ccRegisterEnemyList(int server, int category, int rank)
 {
-    for (int id : Enemy_Group(server, category, rank)) {
+    auto group = Enemy_Group(server, category, rank);
+    int kinds[kEnemyGroupSize];
+    int count = 0;
+    for (const char* cursor = std::getenv("IMOQ_TEST_KINDS"); cursor && *cursor && count < kEnemyGroupSize;) {
+        char* end;
+        long kind = std::strtol(cursor, &end, 10);
+        if (cursor != end && kind >= 0 && kind < ccGetEnemyCount()) {
+            kinds[count++] = static_cast<int>(kind);
+        }
+        cursor = std::strchr(end, ',');
+        if (cursor) {
+            ++cursor;
+        }
+    }
+    if (count) {
+        for (int index = count; index < kEnemyGroupSize; ++index) {
+            kinds[index] = kinds[index % count];
+        }
+        ps2_log("[oracle] IMOQ_TEST_KINDS: %d %d %d", kinds[0], kinds[1], kinds[2]);
+        group = kinds;
+    }
+
+    for (int id : group) {
         ccRegisterEnemyOne(id);
     }
 }
@@ -619,7 +651,7 @@ void ccEntryObj::routine()
     s->fv[3] = 1.0f;
 
     plDist = sqrtf(sceVu0InnerProduct(s->fv, s->fv));
-
+    plDist = PC_NetNearestPlayer(pos, plDist);
     s->dirc = 1.5707964f + atan2f(s->fv[1], s->fv[0]);
 
     if (s->dirc > 3.1415927f) {
@@ -781,6 +813,7 @@ void ccEntryCtrl::entryEnemyObject(ccEntryObj* obj)
             ep.param[0] = ep.param[1] = ep.param[2] = ep.param[3] = -1;
 
             entryObject(&ep);
+            PC_NetDropped(&ep);
 
             effRemoveTrap(ep.pos, 0x67, 0x79);
 
@@ -863,6 +896,9 @@ void ccEntryCtrl::entryCircleObject(ccEntryObj* obj)
     }
     else {
         entryObject(&ep, lnum);
+    }
+    if (ep.type == 1) { // an item rather than enemies
+        PC_NetDropped(&ep);
     }
 }
 
@@ -1218,6 +1254,9 @@ ccEntryObj* ccEntryCtrl::entryEnemy(ccEntryParam* param)
     ccEntry* entT;
     int eneId;
 
+    if (PC_NetEnemyBlocked()) {
+        return 0;
+    }
     eneId = param->id;
 
     entT = &enemyTbl[eneId].entry;

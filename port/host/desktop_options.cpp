@@ -136,10 +136,13 @@ const std::vector<IniRow>& Ini_Rows(int page)
             }, false, TRGN("options.room_changes_hint", "Set the speed of room transitions.") },
         };
 #ifndef __EMSCRIPTEN__
+        options.push_back({ TRGN("options.name", "Name"), "name", {}, false, {} });
         if (discord::available()) {
             options.push_back({ TRGN("options.discord_status", "Discord status"), "discord", {
                 { TRGN("options.on", "On"), "" },
                 { TRGN("options.without_the_area", "Without the area"), "no-area" },
+                { TRGN("options.without_the_server", "Without the server"), "no-server" },
+                { TRGN("options.without_both", "Without both"), "no-area-server" },
                 { TRGN("options.off", "Off"), "off" },
             }, false, TRGN("options.discord_status_hint", "Choose what Discord shows about play.") });
         }
@@ -183,6 +186,21 @@ int choice_of(const IniRow& row, std::string_view stored)
     }
     return fallback;
 }
+
+} // namespace
+} // namespace host::settings
+
+// The online branch's quick pickup (issue #6, the Game page's row; port/game: menu.cpp): a field's
+// pickup, a chest's or a broken object's item goes straight into Kite's items with a toast, no box
+// to confirm and no halt. Read as each pickup comes, so a change takes at once.
+extern "C" int imoq_quick_pickup(void)
+{
+    std::string v = host::config::get("quick-pickup");
+    return v == "true" || v == "yes" || v == "on" || v == "1";
+}
+
+namespace host::settings {
+namespace {
 
 bool ini_restart_pending()
 {
@@ -302,7 +320,7 @@ Option Data_Row(int entry)
         const auto file = config::get("iso");
         const auto name = std::filesystem::u8path(file.empty() ? config::path("iso") : file).filename().u8string();
         const char* status = facts().iso_set ? TRG("options.here", " (here)") : TRG("options.not_here", " (not here)");
-        return { TRG("options.disc_image", "Disc image"), name + status, PC_DT_INFO, TRG("options.disc_hint", "Source used to build the game data.") };
+        return { TRG("options.disc_image", "Disc image"), name + status, PC_DT_TEXT, TRG("options.disc_hint", "Source used to build the game data.") };
     }
     case kDataRebuild: {
         const char* label = TRG("options.rebuild_game_data", "Rebuild game data");
@@ -408,6 +426,8 @@ const PageName kPages[] = {
     { "system", TRGN("options.system", "System"), TRGN("options.system_summary", "Startup and themes") },
     { "data", TRGN("options.data", "Data"), TRGN("options.game_data_and_mods", "Game data and mods") },
     { "mods", TRGN("options.mods", "Mods"), TRGN("options.mods_hint", "Enable mods and set their load order.") },
+    { "world", TRGN("options.the_world", "The World") },
+    { "game_updates", TRGN("options.updates", "Updates") },
     { "controls", TRGN("options.controls", "Controls"), TRGN("options.controls_summary", "Input and camera") },
     { "bindings", TRGN("options.bindings", "Bindings"), TRGN("options.binding_summary", "Assign keys and buttons.") },
     { "pointer", TRGN("options.pointer", "Mouse and touch"), TRGN("options.pointer_hint", "Adjust the camera and touch controls.") },
@@ -440,11 +460,11 @@ const std::vector<int>& Categories()
     const auto list = [](bool with_host) {
         std::vector<int> result;
         for (int page : { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GRAPHICS, PC_DT_PAGE_MOTION, PC_DT_PAGE_HUD, PC_DT_PAGE_CONTROLS,
-            PC_DT_PAGE_GAME, PC_DT_PAGE_SYSTEM, PC_DT_PAGE_DATA, PC_DT_PAGE_INTERFACE, PC_DT_PAGE_TOOLS }) {
+            PC_DT_PAGE_GAME, PC_DT_PAGE_SYSTEM, PC_DT_PAGE_DATA, PC_DT_PAGE_INTERFACE, PC_DT_PAGE_GAME_UPDATES, PC_DT_PAGE_TOOLS }) {
             if (page >= PC_DT_PAGE_CONTROLS && !with_host) {
                 continue;
             }
-            if (kWebBuild && (page == PC_DT_PAGE_CONTROLS || page == PC_DT_PAGE_TOOLS || (page == PC_DT_PAGE_DATA && config::path("mods").empty()))) {
+            if (kWebBuild && (page == PC_DT_PAGE_GAME_UPDATES || page == PC_DT_PAGE_CONTROLS || page == PC_DT_PAGE_TOOLS || (page == PC_DT_PAGE_DATA && config::path("mods").empty()))) {
                 continue;
             }
             result.push_back(page);
@@ -466,6 +486,10 @@ const IniRow* Ini_Option(int page, int index)
 int Count(int page)
 {
     switch (page) {
+    case PC_DT_PAGE_WORLD:
+        return imoq_dt_world_rows();
+    case PC_DT_PAGE_GAME_UPDATES:
+        return imoq_dt_updates_rows();
     case PC_DT_PAGE_SETTINGS:
         return static_cast<int>(Categories().size()) + (kWebBuild ? sRestart : 2);
     case PC_DT_PAGE_DATA:
@@ -490,7 +514,8 @@ Option Get_Row(int page, int index)
         const int count = static_cast<int>(Categories().size());
         if (index < count) {
             const int target = Categories()[index];
-            return { PC_LocGameText(kPages[target].Title), "", PC_DT_ACTION, PC_LocGameText(kPages[target].Summary), target };
+            const char* status = target == PC_DT_PAGE_GAME_UPDATES && imoq_dt_update_waiting() ? TRG("options.a_new_version", "a new version") : "";
+            return { PC_LocGameText(kPages[target].Title), status, PC_DT_ACTION, PC_LocGameText(kPages[target].Summary), target };
         }
         const char* warning = TRG("options.unsaved", "Unsaved progress will be lost.");
         if (index == count) {
@@ -520,6 +545,10 @@ Option Get_Row(int page, int index)
             return { label, assets::language_name(), PC_DT_CHOICE, hint };
         }
 #endif
+        if (key == "name") {
+            auto value = config::get(row->key);
+            return { label, value.empty() ? "Player" : value, PC_DT_TEXT };
+        }
         const int current = choice_of(*row, config::get(row->key));
         std::string value;
         if (key == "scale") {
@@ -620,6 +649,7 @@ bool Step(int page, int index, int direction)
     set(settings);
     return save();
 }
+
 
 } // namespace
 } // namespace host::settings
@@ -777,6 +807,18 @@ extern "C" PC_AuraRow imoq_dt_row(int page, int index)
     if (index < 0 || index >= Count(page)) {
         return { {}, {}, nullptr, PC_DT_INFO, -1 };
     }
+    if (page == PC_DT_PAGE_WORLD || page == PC_DT_PAGE_GAME_UPDATES) {
+        PC_AuraRow row { {}, {}, nullptr, PC_DT_INFO, -1 };
+        if (page == PC_DT_PAGE_WORLD) {
+            row.Kind = imoq_dt_world_kind(index);
+            imoq_dt_world_row(index, row.Label, sizeof(row.Label), row.Value, sizeof(row.Value));
+        }
+        else {
+            row.Kind = imoq_dt_updates_kind(index);
+            imoq_dt_updates_row(index, row.Label, sizeof(row.Label), row.Value, sizeof(row.Value));
+        }
+        return row;
+    }
     auto row = Get_Row(page, index);
     if (page == PC_DT_PAGE_MOD_MENU) {
         if (const auto mark = row.Label.find("##"); mark != std::string::npos) {
@@ -795,10 +837,50 @@ extern "C" int imoq_dt_step(int page, int index, int direction)
     if (index < 0 || index >= Count(page)) {
         return 0;
     }
-    if (!Get_Row(page, index).Editable()) {
+    if (page == PC_DT_PAGE_WORLD) {
+        return imoq_dt_world_step(index);
+    }
+    if (page == PC_DT_PAGE_GAME_UPDATES) {
+        return imoq_dt_updates_step(index, direction ? direction : 1);
+    }
+    const auto row = Get_Row(page, index);
+    if (!row.Editable() || row.Kind == PC_DT_TEXT) {
         return 0;
     }
     return Step(page, index, direction);
+}
+
+extern "C" void imoq_dt_text(int page, int index, char* text, int size)
+{
+    ps2::HostAllocScope host;
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_text(index, text, size);
+        return;
+    }
+    auto value = config::get(page == PC_DT_PAGE_DATA ? "iso" : "name");
+    if (value.empty()) {
+        value = page == PC_DT_PAGE_DATA ? config::path("iso") : "Player";
+    }
+    std::snprintf(text, size, "%s", value.c_str());
+}
+
+extern "C" void imoq_dt_set_text(int page, int index, const char* text)
+{
+    ps2::HostAllocScope host;
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_set_text(index, text);
+        return;
+    }
+    std::string value = text;
+    value.erase(value.find_last_not_of(' ') + 1);
+    if (page == PC_DT_PAGE_DATA) {
+        config::set("iso", value);
+        config::set_path("iso", value.empty() ? "game.iso" : value);
+        g_facts.fresh = false;
+    }
+    else {
+        config::set("name", value);
+    }
 }
 
 extern "C" int imoq_dt_move(int page, int index, int direction)

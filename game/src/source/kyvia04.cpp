@@ -25,6 +25,10 @@
 #include "source/common.h"
 #include "source/bosseff.h"
 
+bool PC_BossFollows(ccBoss* b); // (mmo-server: a copy of the server's Kyvia; kyviaCore.cpp)
+extern ccBoss* PC_KyviaBody;
+extern kyviaCore* PC_KyviaCore;
+
 static inline void SetCursolOff(short f, ccMenuCtrl* m)
 {
     m->cursolOff = f;
@@ -376,6 +380,7 @@ ccBossKyvia04::ccBossKyvia04(int kLv)
     bossBlur->SetAbgr(DefaultARGB);
 
     KYVIATHIS = this;
+    PC_KyviaBody = this;
 
     slaveNum[0] = 1;
     slaveCtrl[0] = new kyviaCore[1];
@@ -384,6 +389,7 @@ ccBossKyvia04::ccBossKyvia04(int kLv)
     SlaveCore = slv;
 
     CORE_THIS = SlaveCore;
+    PC_KyviaCore = SlaveCore;
 
     for (i = 0; i < 1; i++) {
         SetDammyCam(slv, bossCam);
@@ -469,6 +475,10 @@ ccBossKyvia04::ccBossKyvia04(int kLv)
 
 ccBossKyvia04::~ccBossKyvia04()
 {
+    if (PC_KyviaBody == this) {
+        PC_KyviaBody = 0;
+        PC_KyviaCore = 0;
+    }
     if (clump) {
         delete clump;
     }
@@ -1325,9 +1335,10 @@ void ccBossKyvia04::CheckDiscMove()
 
     ((ccChar*)plw.pw)->GetPos(DiscPos);
     if (StFlg == 1) {
-        if (CheckCorePoint()) {
-            CorePointFlg = 1;
-        }
+        if (!PC_BossFollows(this)) // (whoever reaches the point: the server's hint 12, PC_Kyvia04Hint)
+            if (CheckCorePoint()) {
+                CorePointFlg = 1;
+            }
         if (CorePointFlg) {
             WaitDiscCount++;
             if (WaitDiscCount == 1) {
@@ -1351,7 +1362,8 @@ void ccBossKyvia04::CheckDiscMove()
                     StFlg = 0;
                     CorePointFlg = 0;
                     WaitDiscCount = 0;
-                    EntrySlave(0, 1);
+                    if (!PC_BossFollows(this)) // (the server's core: PC_KyviaLeaf 1, PC_Kyvia04Enter)
+                        EntrySlave(0, 1);
                     MaxHP = SlaveCore->maxHP;
                     SwitchHp = MaxHP / 5;
                     UnlockPlayer();
@@ -1364,7 +1376,8 @@ void ccBossKyvia04::CheckDiscMove()
                     StFlg = 0;
                     CorePointFlg = 0;
                     WaitDiscCount = 0;
-                    KyviaExStart();
+                    if (!PC_BossFollows(this)) // (with the server's core: PC_Kyvia04Enter)
+                        KyviaExStart();
                     UnlockPlayer();
                 }
             }
@@ -1530,7 +1543,8 @@ void ccBossKyvia04::KyviaRebirth()
         if (anmStatus) {
             bossCam->SetMode(6, 0.0f, 0, 0);
             actProccess++;
-            ccMenu->RequestStreamMenu(0x55, 0);
+            if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
+                ccMenu->RequestStreamMenu(0x55, 0);
             bossBlur->SetScale(1.0f);
             bossBlur->SetAbgr(DefaultARGB);
             anm->frameSpd = 0x100;
@@ -1539,7 +1553,8 @@ void ccBossKyvia04::KyviaRebirth()
     case 35:
         bp = ccGetBossParam(15);
         bp->maxHP = 9999;
-        KyviaExStart();
+        if (!PC_BossFollows(this)) // (with the server's core: PC_Kyvia04Enter)
+            KyviaExStart();
         SetBaseParam(bp, &param);
         actProccess++;
         break;
@@ -3083,7 +3098,8 @@ void ccBossKyvia04::BIGMegidFlame()
         break;
     case 30:
         if (!checkPartyAnnihilation() && !compulsionGameOver && ccMenu->CheckMenuType() == -1) {
-            ccMenu->RequestStreamMenu(0x6F, 0);
+            if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
+                ccMenu->RequestStreamMenu(0x6F, 0);
             actProccess++;
         }
         break;
@@ -3583,6 +3599,56 @@ int ccBossKyvia04::EntrySlave(int sn, int on)
     }
 
     return ret;
+}
+
+static ccBossKyvia04* pc_kyvia04(ccTscb* t)
+{
+    ccBossKyvia04* k = ccBossKyvia04::KYVIATHIS;
+    if (!k || !PC_KyviaBody || PC_KyviaBody != (ccBoss*)k || (t && t->GetPointer<ccBoss>(1) != PC_KyviaBody)) {
+        return 0;
+    }
+    return k;
+}
+
+// What the server's Kyvia 4 decided (boss.rs `hint`): 11 its thunderbolt's strength, 12 a player
+// has reached its core's next point.
+void PC_Kyvia04Hint(ccTscb* t, int kind, int a)
+{
+    ccBossKyvia04* k = t ? pc_kyvia04(t) : 0;
+    if (!k) {
+        return;
+    }
+    if (kind == 11) {
+        k->ThunderType = a;
+    }
+    else if (kind == 12 && a == k->CoreLvCount) {
+        k->CorePointFlg = 1;
+    }
+}
+
+// The server's core comes (PC_KyviaLeaf 1): its body's EntrySlave, after its last form's start
+// (KyviaExStart, which the copy leaves to this: the server's core can come before the copy's
+// scene ends) from the fourth point on; risen again, table 0xF's 9999 HP (KyviaRebirth).
+bool PC_Kyvia04Enter()
+{
+    ccBossKyvia04* k = pc_kyvia04(0);
+    if (!k) {
+        return false;
+    }
+    if (k->CoreLvCount >= 3) {
+        if (k->CoreLvCount >= 4) {
+            ccGetBossParam(15)->maxHP = 9999;
+        }
+        k->FightFlg = 1;
+        k->SlaveCore->SetCoreBaseParam(5, -1);
+        k->SlaveCore->kAtkFlg = 0;
+        k->SlaveCore->kDmgFlg = 0;
+        k->actAnmTbl = Kyvia04AnmTbl_EX;
+    }
+    k->EntrySlave(0, 1);
+    k->MaxHP = k->SlaveCore->maxHP;
+    k->SwitchHp = k->MaxHP / 5;
+    return true;
 }
 
 #include "pc_text.h"

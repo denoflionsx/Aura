@@ -1,0 +1,38 @@
+// The overlay's online windows (overlay_online.cpp), for the native overlay (debug_overlay.cpp)
+// and the browser build's overlay. Each draw_* is called inside the ImGui frame.
+#pragma once
+
+#include "net/online.h"
+
+#include <vector>
+
+namespace host::overlay::online_ui {
+
+extern bool g_online_visible; // the session and lobby window (F4)
+extern bool g_look_visible;   // Kite's look (F7)
+extern bool g_mail_visible;   // writing mail (F6)
+extern bool g_bbs_visible;    // posting to the board (F8)
+extern bool g_chat_open;
+extern bool g_chat_focus;     // the box has just opened: focus it, dropping the "t" that opened it
+extern bool g_chat_replaced;  // a UI mod draws the chat window this frame (chat.replace)
+extern bool g_chat_refocus;   // a mod's line went with keep_open: its box takes the keyboard next frame
+
+void load_look();
+void draw_look();
+bool pickup_toasts_update(); // true while a toast shows
+void draw_pickup_toasts();
+bool chat_showing();
+void open_chat();
+void close_chat();
+void draw_chat(float top);
+void open_mail();
+void close_mail();
+void draw_mail();
+void open_bbs();
+void close_bbs();
+void draw_bbs();
+void draw_loot(const std::vector<online::LootOffer>& offers);
+void draw_lobby(bool ended);
+void draw_online();
+
+} // namespace host::overlay::online_ui

@@ -12,6 +12,9 @@ static_assert(PC_SAVE_SLOT_FILE_SIZE == 0x8530 + 0x854, "the runtime splits the 
 
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
+    if (PC_ServerSave()) { // a server's character: saved there (or not at all), never to the card
+        return -2;
+    }
     // (saveData is never null on PC: a zeroed save until a game loads; no character, no game)
     if (!saveData || !saveDataEx || capacity < PC_SAVE_SLOT_FILE_SIZE || !saveData->spcParam[0].base.name || saveData->spcParam[0].base.level <= 0) {
         return -1;

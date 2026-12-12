@@ -31,6 +31,15 @@
 
 ccBoss02* ccBoss02::THIS;
 
+#include <string.h>
+// mmo-server (milestone 7f): a copy of the Innis the server runs (boss.cpp PC_BossFollows) makes
+// no decisions; the server's actions come through ChangeAction, its place and facing through
+// net_enemies.cpp, and what it decided through PC_Boss02Hint (kBossHint): its target, whether it
+// is a target, and the moves this copy then shows (its magic square, skill attack, escape).
+bool PC_BossFollows(ccBoss* b);
+static int s_pcShow;    // the move shown: 2 the magic square, 4 the skill attack, 5 the escape
+static int s_pcElement; // the magic square's element the server drew
+
 static const char* boss02AnmTbl[15] = {
     "ANM_ex21nut0", "ANM_ex21dmg0", "ANM_ex21dmg0", "ANM_ex21nut0", "ANM_ex21nut0", 0, 0, "ANM_ex21dmg0", 0, 0, 0, 0, "ANM_ex2xnut0", 0, "ANM_ex2xdea0"
 };
@@ -143,6 +152,7 @@ ccBoss02::ccBoss02()
     targetPOS = &InitVector;
 
     THIS = this;
+    s_pcShow = 0;
 
     MAXRangeX = 2200.0f;
     MAXRangeY = 2200.0f;
@@ -262,6 +272,10 @@ void ccBoss02::Move()
     float spd;
     float dt = PC_DtScale();
     sceVu0FVECTOR mv;
+    if (PC_BossFollows(this)) { // (where it is comes from the server)
+        moveSpd = 0.0f;
+        ClearVector(moveVector);
+    }
     ccTransPosW2P(posP, pos);
 
     if (moveSpd != 0.0f) {
@@ -521,6 +535,9 @@ void ccBoss02::Action()
                 }
 
                 ChangeAction(0, 1, 4);
+                if (PC_BossFollows(this)) {
+                    actProccess = 99; // (its next action is the server's: no second summoning)
+                }
                 if (_g_bossEffManager) {
                     _g_bossEffManager->OffCinemaMode();
                 }
@@ -529,6 +546,9 @@ void ccBoss02::Action()
         break;
     case 6:
         SetCameraEyes();
+        if (PC_BossFollows(this)) {
+            break; // (its drain's scene and the drain come from the server: kBossDrain, affect 13)
+        }
         switch (actProccess) {
         case 0:
             if (ccCheckTarget(targetChar)) {
@@ -689,6 +709,7 @@ void ccBoss02::Main()
         Think();
 
         Action();
+        PcLogBoss();
 
         Move();
 
@@ -855,8 +876,94 @@ void ccBoss02::Affect()
     }
 }
 
+// SwitchActionPattern's first ticks: the field's particles (the copy's too).
+static void StartInisField(ccBoss02* bs)
+{
+    if (bs->ddFlg == 0 || bs->ddFlg == 1) {
+        int first = bs->ddFlg == 0;
+        ccParticleGenerator* gp;
+        sceVu0FVECTOR tempoff;
+        tempoff[0] = 0.0f;
+        tempoff[1] = 0.0f;
+        tempoff[2] = 200.0f;
+        tempoff[3] = 1.0f;
+        gp = new ccParticleGenerator(&InisFieldGenerator[first ? 2 : 0], &InisFieldForceField[0], &InisFieldForceField[1], 0, 0);
+        sceVu0CopyVector(gp->pos, tempoff);
+        startParticleGenerator(gp);
+        gp = new ccParticleGenerator(&InisFieldGenerator[first ? 3 : 1], &InisFieldForceField[0], &InisFieldForceField[2], 0, 0);
+        sceVu0CopyVector(gp->pos, tempoff);
+        startParticleGenerator(gp);
+        bs->ddFlg = first ? 1 : -1;
+    }
+}
+
+void PC_Boss02Hint(ccTscb* t, int kind, int a)
+{
+    if (!t || !t->name || strcmp(t->name, "BOSS02") != 0 || t->param[0] || !t->param[1]) {
+        return;
+    }
+    ccBoss02* bs = t->GetPointer<ccBoss02>(1);
+    switch (kind) {
+    case 1: // its target (net_enemies.cpp set targetChar)
+        bs->targetPOS = bs->targetChar ? &bs->targetChar->pos : &bs->InitVector;
+        break;
+    case 2: // its magic square, with this element
+        s_pcElement = a;
+        bs->cou = 0;
+        s_pcShow = 2;
+        break;
+    case 3: // the monster it summons next
+        bs->MonsterID = a;
+        break;
+    case 4: // its skill attack, with this spell
+        bs->SkillID = a;
+        bs->cou = 0;
+        s_pcShow = 4;
+        break;
+    case 5: // its escape
+        bs->EscapeActCou = 0;
+        bs->ExSpinBackFlg = a;
+        s_pcShow = 5;
+        break;
+    case 6: // a target or not
+        if (a) {
+            bs->OnBodyHit();
+            ShowCommandTarget(bs);
+        }
+        else {
+            HideCommandTarget(bs);
+        }
+        break;
+    }
+}
+
 void ccBoss02::Think()
 {
+    if (PC_BossFollows(this)) {
+        if (actNum == 0 || actNum == 12) {
+            StartInisField(this);
+        }
+        switch (s_pcShow) {
+        case 2:
+            MagicSquare();
+            break;
+        case 4:
+            SkillAttack();
+            break;
+        case 5:
+            Pattern10();
+            if (EscapeActCou == 0) {
+                s_pcShow = 0;
+            }
+            return;
+        default:
+            return;
+        }
+        if (cou == 0) {
+            s_pcShow = 0;
+        }
+        return;
+    }
     AFcou++;
     if (AFcou > AFtiming) {
         AFcou = 0;
@@ -1726,8 +1833,11 @@ void ccBoss02::Pattern10()
             sub[0] = 1100.0f;
             sceVu0RotMatrixZ(Mat, Mat, ccRandF(3.1415927f));
             sceVu0ApplyMatrix(Test, Mat, sub);
-            sceVu0AddVector(pos, Test, SubVec);
-            pos[2] = Hipos;
+            if (!PC_BossFollows(this)) // (where it comes back is the server's)
+            {
+                sceVu0AddVector(pos, Test, SubVec);
+                pos[2] = Hipos;
+            }
         }
 
         break;
@@ -1872,6 +1982,7 @@ void ccBoss02::SkillAttack()
         ShowCommandTarget(this);
     }
     else if (cou == 60) {
+        if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
         ccItemSkillRequest(this, targetChar, SkillID, 0);
     }
     else if (cou == 30) {
@@ -1917,6 +2028,9 @@ void ccBoss02::SkillAttack()
 
         HideCommandTarget(this);
 
+        if (PC_BossFollows(this)) {
+            return; // (its spell is the server's: PC_Boss02Hint)
+        }
         switch (EPITAPH_FLG) {
         case 0:
             NO++;
@@ -2212,6 +2326,9 @@ void ccBoss02::MagicSquare()
             SetBlurAbgr(bossBlur, DefaultARGB);
             HideCommandTarget(this);
             Enyint = abs(ccRand() % 3);
+            if (PC_BossFollows(this)) {
+                Enyint = s_pcElement;
+            }
             switch (Enyint) {
             case 0:
                 if (_g_bossEffManager) {
@@ -2287,7 +2404,7 @@ void ccBoss02::MagicSquare()
 
         if (cou == 10) {
             if (!targetChar) {
-                Enyint = -1;
+                Enyint = -1; // (a copy told no target: no missile)
             }
             switch (Enyint) {
             case 0:

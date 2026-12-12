@@ -19,6 +19,7 @@ enum DtMenuId : int {
     kDtMenuStrwin,
     kDtMenuIdle,
     kDtMenuAura,
+    kDtMenuWorld,
     kDtMenuCount,
 };
 
