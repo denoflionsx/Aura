@@ -21,7 +21,7 @@ use super::{dist, ticks, Aim, Boss, Deed, Pc};
 use crate::motion::{dirc as get_dirc, set_dirc};
 use crate::rng::CcRand;
 use crate::PlayerId;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 
 /// `boss08CNormalActTbl`.
 static NORMAL_C: [i32; 44] = [
@@ -910,7 +910,7 @@ impl Boss {
                 if count == 120 {
                     k.drift = false;
                     let odds = [-1.0, 0.0, 1.0][n % 3];
-                    let d = wrap(k.yaw - FRAC_PI_2 + 0.523_598_8 * odds);
+                    let d = wrap(k.yaw - FRAC_PI_2 + FRAC_PI_6 * odds);
                     k.vel = [30.0 * d.cos(), 30.0 * d.sin(), 0.0];
                     k.proc = 1;
                     k.count = 0;

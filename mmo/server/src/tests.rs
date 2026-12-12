@@ -30,11 +30,26 @@ fn tables() -> Arc<Tables> {
     Arc::new(t)
 }
 
+fn test_args(data: &std::path::Path) -> Args {
+    Args {
+        bind: std::net::Ipv4Addr::LOCALHOST,
+        port: 0,
+        name: "Test".into(),
+        data: data.to_owned(),
+        population: 3,
+        respawn_s: 1,
+        backup_hours: 0.0,
+        backups: 2,
+        update_check: false,
+        ..Args::default()
+    }
+}
+
 fn server(tag: &str) -> Server {
     let data = std::env::temp_dir().join(format!("imoq_mmo_test_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).unwrap();
-    let args = Args { port: 0, name: "Test".into(), base: PathBuf::new(), mods: Vec::new(), data: data.clone(), frames: 0, population: 3, respawn_s: 1, keep: true, content: None, backup_hours: 0.0, backups: 2, metrics_s: 60, any_content: true, log: None, log_mb: 10, logs: 5, ws_port: None, websocket: true, lobby: None, public_ws: None, max_players: 15, channel_size: 50, update_url: None, update_ca: None, update_check: false, update_auto: false, check_start: false, permits: roles::Permits::default() };
+    let args = Args { any_content: true, ..test_args(&data) };
     let store = Store::open(&data).unwrap();
     Server::new("127.0.0.1:0", tables(), args, store).unwrap()
 }
@@ -1341,7 +1356,7 @@ fn players_with_other_game_data_are_turned_away() {
     let base = data.join("base");
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("SYSTEM.CNF"), "BOOT2 = cdrom0:\\SLUS_205.64;1\r\n").unwrap();
-    let args = Args { port: 0, name: "Test".into(), base: base.clone(), mods: Vec::new(), data: data.clone(), frames: 0, population: 3, respawn_s: 1, keep: true, content: None, backup_hours: 0.0, backups: 2, metrics_s: 0, any_content: false, log: None, log_mb: 10, logs: 5, ws_port: None, websocket: true, lobby: None, public_ws: None, max_players: 15, channel_size: 50, update_url: None, update_ca: None, update_check: false, update_auto: false, check_start: false, permits: roles::Permits::default() };
+    let args = Args { base: base.clone(), metrics_s: 0, ..test_args(&data) };
     let store = Store::open(&data).unwrap();
     let mut s = Server::new("127.0.0.1:0", tables(), args, store).unwrap();
     let addr = s.host.local_addr().unwrap();

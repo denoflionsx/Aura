@@ -16,7 +16,7 @@ use super::{dist, hint, ticks, Aim, Boss, Deed, Pc};
 use crate::enemy::AnimPos;
 use crate::motion::{dirc as get_dirc, set_dirc};
 use crate::rng::CcRand;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_3, PI, TAU};
 
 /// `boss04NormalActTbl`.
 pub(super) static NORMAL: [i32; 42] = [2, 60, 4, 1, 2, 90, 17, 3, 10, 0, 2, 60, 1, 6, 1000, 3, 14, 3, 10, 0, 2, 60, 4, 2, 60, 1, 3, 15, 2, 30, 6, 1000, 2, 90, 4, 2, 90, 1, 2, 120, 17, -1];
@@ -449,7 +449,7 @@ impl Boss {
             self.move_dirc = self.center_dirc;
         }
         if self.count % 10 == 0 {
-            self.move_dirc = wrap(if self.proc != 0 { 1.0471976 + cam } else { cam - 1.0471976 });
+            self.move_dirc = wrap(if self.proc != 0 { FRAC_PI_3 + cam } else { cam - FRAC_PI_3 });
             self.proc ^= 1;
         }
         if self.count > 30 {

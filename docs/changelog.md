@@ -33,9 +33,9 @@ can't be shown (it starts the game's colour codes).
 - Mods: a mod can hide the names over other players and draw its own.
 - Mods: portraits made from the 3D models show the whole head of imported characters. Mia and Nuke Usagimaru show their faces too.
 - Mods: more detailed bodies can be shared with other players, up to 65,536 points in one material (it was 16,384). Players need this version to see them. If a body can't be shared, the log says what is too large.
-- MMO servers: staff have a tag before their name, over their head and in the chat: [GM], [MOD] or [ADMIN]. It comes from the server: a name that starts with one loses it.
-- MMO servers: game masters can go to a player with /teleport, and bring one to them with /summon. Your game takes you there by itself, once a scene is over. You leave your party, unless it's to someone in it.
-- MMO servers: admins can restart the server with /restart, and look for or install a newer version with /update.
+- Staff tags [MOD], [GM] and [ADMIN] appear on nameplates and in chat. The server strips these prefixes from character names.
+- Game masters can visit a player with /teleport or bring one to them with /summon. Moves wait for scenes to finish. Moving to a player outside your party leaves your party.
+- Admins can use /restart to restart the server and /update to check for or install an update.
 - MMO servers: a server can have moderators, game masters and admins. They type commands in the chat, such as /kick or /mute; /help lists theirs. Only the server sees what they type.
 - The chat shows more lines while it is open.
 - MMO servers: a party member's skill or item shows on the one it was used on. An Antidote they use on themselves no longer cures you.
