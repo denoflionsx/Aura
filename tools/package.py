@@ -1,254 +1,196 @@
 #!/usr/bin/env python3
-"""Bundles the port into a package to hand out.
+"""Build and package Aura and Studio for Windows and Linux."""
 
-    tools/package.py [windows|linux|all] [--no-build] [--build-dir DIR] [--out DIR]
-
-Builds the game and Studio. Writes the two x64 archives and update.json for the site.
-Players supply their own disc images.
-"""
+import argparse
 import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
-import tarfile
-import zipfile
+import tempfile
+from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import licenses
 
-PLATFORMS = {
-    "windows": dict(
-        build="build/windows-game",
-        arg="windows",
-        studio="studio/target/x86_64-pc-windows-gnullvm/release/imoq_studio.exe",
-        files=["imoq.exe"],
-        optional=["parallel_gs.dll", "imoq_mpeg.dll"],
-        archive="zip",
-    ),
-    "linux": dict(
-        build="build/linux-release",
-        preset="linux-release",
-        arg="linux",
-        studio="studio/target/release/imoq_studio",
-        files=["imoq"],
-        optional=["libparallel_gs.so", "libimoq_mpeg.so"],
-        archive="tar.gz",
-    ),
+TARGETS = {
+    "windows-x64": "x86_64-pc-windows-gnullvm",
+    "windows-arm64": "aarch64-pc-windows-gnullvm",
+    "linux-x64": "x86_64-unknown-linux-gnu",
+    "linux-arm64": "aarch64-unknown-linux-gnu",
 }
+MAX_ABI = {"GLIBC": (2, 41), "GLIBCXX": (3, 4, 33), "CXXABI": (1, 3, 15)}
+README = """Aura {version} ({platform})
 
-README = """IMOQ ({version}, {platform})
+Aura is a source port of the four .hack games for Windows and Linux.
 
-1. Start {game} and choose the US disc images of the four volumes. The first
-   start builds base.zip (about 6.5 GB). Keep the folder writable.
-2. For display and game settings, open Options, then PC Settings.
-3. To edit game data, use {studio}. Put mods in mods/ and manage them
-   under PC Settings, Data, Mods.
+1. Extract this folder somewhere you can write to. Start {game}.
+2. Select your own US disc images for INFECTION, MUTATION, OUTBREAK and
+   QUARANTINE. Setup creates base.zip (about 6.5 GB). Keep it next to the game.
+3. Open Options > PC Settings on the in-game desktop to adjust graphics,
+   or manage mods. Settings are saved in imoq.ini.
+4. Open the toolbar with the backtick key or press both sticks (L3 + R3).
+
+Use {studio} to create mods. Put folders or ZIPs in mods/.
+See licenses/ for Aura and third-party notices. Game data is not included.
 """
 
 
-def run(cmd, **kw):
-    print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, cwd=ROOT, **kw)
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
-def dirty_tag(git):
-    """Identify an uncommitted build by its changes."""
-    if not git("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"):
-        return ""
-    diff = subprocess.run(["git", "diff", "HEAD", "--ignore-submodules=all"], cwd=ROOT, capture_output=True, check=True).stdout
-    return "-dirty-" + hashlib.sha256(diff).hexdigest()[:8]
+def revision():
+    commit = git("rev-parse", "HEAD")
+    version = git("describe", "--tags", "--always").replace("/", "-")
+    diff = subprocess.check_output(["git", "diff", "--binary", "HEAD", "--ignore-submodules=dirty"], cwd=ROOT)
+    suffix = "-dirty-" + hashlib.sha256(diff).hexdigest()[:8] if diff else ""
+    return version + suffix, commit + suffix, int(git("log", "-1", "--format=%ct"))
 
 
-def version():
-    """git describe, with -dirty-<hash> for uncommitted changes to tracked files (dirty_tag). The
-    decomp submodule doesn't count: its working tree always holds the port's patches
-    (tools/patches/decomp, which is tracked here and counts)."""
-    try:
-        git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-        return git("describe", "--tags", "--always") + dirty_tag(git)
-    except (OSError, subprocess.CalledProcessError):
-        return "dev"
+def check_binary(path, platform):
+    windows = platform.startswith("windows-")
+    arm = platform.endswith("-arm64")
+    with path.open("rb") as binary:
+        header = binary.read(64)
+        if windows and len(header) == 64 and header.startswith(b"MZ"):
+            binary.seek(struct.unpack_from("<I", header, 60)[0])
+            expected = b"PE\0\0" + struct.pack("<H", 0xAA64 if arm else 0x8664)
+            if binary.read(6) == expected:
+                reader = shutil.which("llvm-readobj") or ROOT / "tools/toolchain/llvm-mingw/bin/llvm-readobj"
+                imports = subprocess.check_output([reader, "--coff-imports", path], text=True)
+                for name in re.findall(r"Name: (.+\.dll)", imports, re.I):
+                    if name.lower() in {"libunwind.dll", "libc++.dll", "libwinpthread-1.dll"}:
+                        raise SystemExit(f"{path} requires {name}. Rebuild with the static runtime.")
+                return
+        if windows or not header.startswith(b"\x7fELF\x02\x01") or header[18:20] != struct.pack("<H", 183 if arm else 62):
+            raise SystemExit(f"{path} is not a {platform} binary")
+    info = subprocess.check_output(["readelf", "--version-info", "--wide", path], text=True)
+    for library, version in re.findall(r"\b(GLIBC|GLIBCXX|CXXABI)_([0-9.]+)", info):
+        if tuple(map(int, version.split("."))) > MAX_ABI[library]:
+            raise SystemExit(f"{path} needs {library}_{version}. Rebuild with the Debian 13 sysroot.")
 
 
-def commit():
-    """The commit, with -dirty-<hash> as version()."""
-    try:
-        git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-        return git("rev-parse", "HEAD") + dirty_tag(git)
-    except (OSError, subprocess.CalledProcessError):
-        return "dev"
+def checksum(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as archive:
+        for chunk in iter(lambda: archive.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
-def built():
-    """Commit time in seconds since 1970."""
-    return int(subprocess.check_output(["git", "-C", ROOT, "log", "-1", "--format=%ct"], text=True).strip())
-
-
-def add_to_update_file(out_dir, platform, path, commit, file_name="update.json"):
-    """dist/update.json (the players' packages): this commit's packages, by platform (another commit's are dropped)."""
-    upath = os.path.join(out_dir, file_name)
-    try:
-        with open(upath) as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    if data.get("commit") != commit:
-        data = {"commit": commit, "notes": os.environ.get("IMOQ_UPDATE_NOTES", "")}
-    elif os.environ.get("IMOQ_UPDATE_NOTES"):
-        data["notes"] = os.environ["IMOQ_UPDATE_NOTES"]
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    data["built"] = built()
-    data[platform + "-x64"] = {"url": os.path.basename(path), "size": os.path.getsize(path), "sha256": h.hexdigest()}
-    with open(upath, "w") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
-    print(f"{upath}: {commit[:7]} ({', '.join(k for k in data if k.endswith('-x64'))})")
-
-
-# The newest symbol versions a Linux binary may need: Debian 13's glibc 2.41 and GCC 14's
-# libstdc++ (players on Debian can't start one built against a newer distribution's glibc).
-MAX_GLIBC = {"GLIBC": (2, 41), "GLIBCXX": (3, 4, 33), "CXXABI": (1, 3, 15)}
-
-
-def check_glibc(stage):
-    """Refuses a Linux package with a binary needing newer glibc/libstdc++ symbols than MAX_GLIBC."""
-    bad = []
-    for f in sorted(os.listdir(stage)):
-        path = os.path.join(stage, f)
-        if not os.path.isfile(path):
+def read_manifest(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[0-9a-f]{7,64}(-dirty-[0-9a-f]+)?", data.get("commit", "")):
+        raise SystemExit(f"{path} has no valid commit")
+    for key in TARGETS:
+        if key not in data:
             continue
-        with open(path, "rb") as fh:
-            if fh.read(4) != b"\x7fELF":
-                continue
-        out = subprocess.run(["objdump", "-T", path], capture_output=True, text=True, check=True).stdout
-        need = {}
-        for lib, ver in re.findall(r"\b(GLIBC|GLIBCXX|CXXABI)_([0-9.]+)", out):
-            v = tuple(int(x) for x in ver.split("."))
-            need[lib] = max(need.get(lib, v), v)
-        for lib, v in need.items():
-            if v > MAX_GLIBC[lib]:
-                bad.append(f"{f} needs {lib}_{'.'.join(map(str, v))}")
-        print(f"{f}: " + ", ".join(f"{lib}_{'.'.join(map(str, v))}" for lib, v in sorted(need.items())))
-    if bad:
-        raise SystemExit("too new for Debian 13 (build with the linux-release preset, after tools/fetch_linux_sysroot.sh): " + "; ".join(bad))
+        item = data[key]
+        name = item.get("url", "")
+        suffix = ".zip" if key.startswith("windows-") else ".tar.gz"
+        if not re.fullmatch(r"[A-Za-z0-9_+.-]+", name) or not name.endswith(f"-{key}{suffix}"):
+            raise SystemExit(f"Invalid {key} archive name in {path}")
+        archive = path.parent / name
+        if archive.stat().st_size != item.get("size") or checksum(archive) != item.get("sha256"):
+            raise SystemExit(f"{archive} does not match {path}")
+    return data
 
 
-def cache_value(build, key):
-    try:
-        for line in open(os.path.join(ROOT, build, "CMakeCache.txt")):
-            if line.startswith(key + ":"):
-                return line.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    return None
+def manifest(out, platform, path, commit, built):
+    dest = out / "downloads.json"
+    data = json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else {}
+    if data.get("commit") != commit:
+        data = {"commit": commit, "built": built}
+    data[platform] = {"url": path.name, "size": path.stat().st_size, "sha256": checksum(path)}
+    temp = dest.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    temp.replace(dest)
 
 
-def keep_symbols(build, dest):
-    """Windows: the exe's debug information (imoq.debug, split out by the build: CMakeLists.txt),
-    kept beside the package rather than in it, to resolve its players' crash logs: put it beside
-    the package's exe (the name the exe links) and run tools/symbolize_log.py --exe on that."""
-    src = os.path.join(build, "imoq.debug")
-    if os.path.exists(src):
-        os.makedirs(dest, exist_ok=True)
-        shutil.copy2(src, dest)
+def game_files(build, executable):
+    cache = {}
+    for line in (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            cache[key.partition(":")[0]] = value
+    if cache.get("IMOQ_HOST") != "sdl" or cache.get("IMOQ_BUILD_GAME") not in ("ON", "TRUE", "1"):
+        raise SystemExit(f"{build} must be an SDL build with IMOQ_BUILD_GAME=ON")
+    if cache.get("IMOQ_VULKAN") == "ON" and cache.get("IMOQ_SLANGC", "NOTFOUND").endswith("NOTFOUND"):
+        raise SystemExit(f"{build} has no Vulkan renderer. Configure with -DIMOQ_SLANGC=PATH.")
+    names = (build / "package-files.txt").read_text(encoding="utf-8").splitlines()
+    if executable not in names or any(Path(name).name != name for name in names):
+        raise SystemExit(f"Invalid package file list in {build}")
+    return [build / name for name in names]
 
 
-def package(platform, build_dir, out_dir, build):
-    p = PLATFORMS[platform]
-    bdir = build_dir or p["build"]
-    if build:
-        env = dict(os.environ)
-        env["PATH"] = os.path.join(ROOT, ".venv", "bin") + os.pathsep + env.get("PATH", "")
-        if not os.path.exists(os.path.join(ROOT, bdir, "CMakeCache.txt")):
-            preset = p.get("preset", platform)
-            config = ["cmake", "--preset", preset, "-B", bdir, "-DIMOQ_BUILD_GAME=ON"]
-            if platform == "windows" and os.environ.get("IMOQ_ICON_ISO"):
-                config.append("-DIMOQ_ICON_ISO=" + os.environ["IMOQ_ICON_ISO"]) # the icon from the game's art (tools/make_icon.py)
-            run(config, env=env)
-        run(["cmake", "--build", bdir], env=env)
-        run(["sh", "tools/build_studio.sh", p["arg"]])
-    host = cache_value(bdir, "IMOQ_HOST")
-    if host != "sdl":
-        raise SystemExit(f"{bdir} is a {host or 'missing'} build: a package needs the SDL one (the {p.get('preset', platform)} preset)")
-    if cache_value(bdir, "IMOQ_BUILD_GAME") not in ("ON", "TRUE", "1"):
-        raise SystemExit(f"{bdir} doesn't build the game (IMOQ_BUILD_GAME is off)")
-    # Without slangc CMake leaves the Vulkan renderer out though the cache still says IMOQ_VULKAN=ON,
-    # and the game draws without it: the graphics options do nothing (a package went out so).
-    slangc = cache_value(bdir, "IMOQ_SLANGC")
-    if cache_value(bdir, "IMOQ_VULKAN") in ("ON", "TRUE", "1") and (not slangc or slangc.endswith("NOTFOUND")):
-        raise SystemExit(f"{bdir} has no slangc, so no Vulkan renderer: configure it with -DIMOQ_SLANGC=PATH (or put slangc on PATH)")
-    ver = version()
-    name = f"IMOQ-{ver}-{platform}-x64"
-    stage = os.path.join(out_dir, name)
-    shutil.rmtree(stage, ignore_errors=True)
-    os.makedirs(stage)
-    for f in p["files"]:
-        src = os.path.join(ROOT, bdir, f)
-        if not os.path.exists(src):
-            raise SystemExit(f"missing {src}")
-        shutil.copy2(src, stage)
-    for f in p["optional"]:
-        src = os.path.join(ROOT, bdir, f)
-        if os.path.exists(src):
-            shutil.copy2(src, stage)
-        else:
-            print(f"note: no {f} in {bdir} (built without it)")
-    studio = os.path.join(ROOT, p["studio"])
-    if not os.path.exists(studio):
-        raise SystemExit(f"missing {studio} (tools/build_studio.sh {p['arg']})")
-    shutil.copy2(studio, stage)
-    shutil.copy2(os.path.join(ROOT, "imoq.ini.example"), stage)
-    with open(os.path.join(stage, "version.txt"), "w") as f:
-        f.write(commit() + "\n")
-    with open(os.path.join(stage, "built.txt"), "w") as f:
-        f.write(f"{built()}\n")
-    if platform == "linux":
-        check_glibc(stage)
-    exe = ".exe" if platform == "windows" else ""
-    with open(os.path.join(stage, "README.txt"), "w", newline="\r\n" if platform == "windows" else "\n") as f:
-        f.write(README.format(version=ver, platform=platform, game="imoq" + exe, studio="imoq_studio" + exe))
-    if platform == "windows":
-        path = stage + ".zip"
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            for f in sorted(os.listdir(stage)):
-                z.write(os.path.join(stage, f), f"{name}/{f}")
-    else:
-        path = stage + ".tar.gz"
-        with tarfile.open(path, "w:gz") as t:
-            t.add(stage, arcname=name)
-    shutil.rmtree(stage)
-    keep_symbols(os.path.join(ROOT, bdir), os.path.join(out_dir, name + "-symbols", "game"))
-    print(f"{platform}: {path} ({os.path.getsize(path) // 1024} KiB)")
-    add_to_update_file(out_dir, platform, path, commit())
-    if platform == "windows" and cache_value(bdir, "IMOQ_ICON_ISO"):
-        print("note: imoq.exe carries the icon made from the game's art (IMOQ_ICON_ISO); clear it to hand out the package without it")
+def package(platform, args, version, commit, built):
+    windows = platform.startswith("windows-")
+    suffix = ".exe" if windows else ""
+    target = TARGETS[platform]
+    out = args.out.resolve()
+    preset = platform.removesuffix("-x64") + ("" if windows else "-release")
+    build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
+    if not args.no_build:
+        command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON"]
+        if windows:
+            command.append("-DIMOQ_ICON_ISO=" + os.environ.get("IMOQ_ICON_ISO", ""))
+        subprocess.run(command, cwd=ROOT, check=True)
+        subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
+        subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
+    binaries = game_files(build, "imoq" + suffix)
+    binaries.append(ROOT / "studio/target" / target / "release" / ("imoq_studio" + suffix))
+    docs = [ROOT / "imoq.ini.example"]
+    name = f"Aura-{version}-{platform}"
+    if windows and (build / "imoq.debug").is_file():
+        symbols = (args.symbols or out) / (name + "-symbols") / "game"
+        symbols.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(build / "imoq.debug", symbols)
+
+    for binary in binaries:
+        check_binary(binary, platform)
+    with tempfile.TemporaryDirectory(dir=out) as temp:
+        stage = Path(temp) / name
+        stage.mkdir()
+        for path in binaries + docs:
+            shutil.copy2(path, stage)
+        (stage / "version.txt").write_text(commit + "\n", encoding="utf-8")
+        (stage / "built.txt").write_text(f"{built}\n", encoding="utf-8")
+        readme = README.format(version=version, platform=platform, game="imoq" + suffix, studio="imoq_studio" + suffix)
+        (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\r\n" if windows else "\n")
+        movies = any("imoq_mpeg" in path.name for path in binaries)
+        parallel = any("parallel_gs" in path.name for path in binaries)
+        licenses.collect(stage, target, movies=movies, parallel=parallel)
+        archive = Path(shutil.make_archive(str(stage), "zip" if windows else "gztar", temp, name))
+        dest = out / archive.name
+        archive.replace(dest)
+        shutil.copytree(stage / "licenses", out / "licenses", dirs_exist_ok=True)
+    manifest(out, platform, dest, commit, built)
+    print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
 
 
 def main():
-    args = sys.argv[1:]
-    def opt(name):
-        if name in args:
-            i = args.index(name)
-            v = args[i + 1]
-            del args[i : i + 2]
-            return v
-        return None
-    build_dir = opt("--build-dir")
-    out_dir = opt("--out") or os.path.join(ROOT, "dist")
-    build = "--no-build" not in args
-    args = [a for a in args if a != "--no-build"]
-    what = args[0] if args else "windows"
-    platforms = list(PLATFORMS) if what == "all" else [what]
-    if any(p not in PLATFORMS for p in platforms):
-        raise SystemExit(__doc__)
-    os.makedirs(out_dir, exist_ok=True)
-    for p in platforms:
-        package(p, build_dir if len(platforms) == 1 else None, out_dir, build)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("platform", choices=[*TARGETS, "windows", "linux", "all"], nargs="?", default="windows")
+    parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--symbols", type=Path)
+    parser.add_argument("--build-dir", type=Path)
+    args = parser.parse_args()
+    if args.build_dir:
+        if args.platform == "all":
+            parser.error("--build-dir expects one game target")
+        args.build_dir = args.build_dir.resolve()
+    if args.platform in ("linux", "windows"):
+        args.platform += "-x64"
+    args.out.mkdir(parents=True, exist_ok=True)
+    release = revision()
+    for platform in TARGETS if args.platform == "all" else [args.platform]:
+        package(platform, args, *release)
 
 
 if __name__ == "__main__":

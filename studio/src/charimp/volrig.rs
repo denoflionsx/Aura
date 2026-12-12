@@ -48,7 +48,7 @@ const ROWS: usize = 160;
 /// A part of a piece fewer than 2 * THICK - 1 voxels through is thin: not the body's core.
 const THICK: f32 = 3.0;
 const NONE: u32 = u32::MAX;
-const STEP: [f32; 4] = [0.0, 1.0, 1.414_213_5, 1.732_050_8];
+const STEP: [f32; 4] = [0.0, 1.0, std::f32::consts::SQRT_2, 1.732_050_8];
 
 struct Grid {
     n: [usize; 3],
