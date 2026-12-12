@@ -1,6 +1,6 @@
-# Issues found in IMOQ_Decomp's IMOQ branch (for an upstream ticket)
+# Super-ROM issues
 
-Reported upstream as [denoflionsx/IMOQ_Decomp#4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) (items 1-11, checked against origin/IMOQ d3f85278 on 2026-12-02). Items 12 and 13: [denoflionsx/IMOQ_Decomp#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) (checked against origin/IMOQ 26a1a8c8 on 2026-12-12). All are fixed upstream as of 3b0b02aa, except the note on the `ccSaveDataEx` layout, left as it is. Add new items below and file them separately.
+[Issue #4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) covers items 1–11 and [#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) covers 12–13. Upstream fixed these by `3b0b02aa` and kept the `ccSaveDataEx` layout.
 
 Found while moving the port onto the Super-ROM tree (origin/IMOQ 3aa8f0d6). Each entry: where,
 what is wrong, how the port handles it. Only problems in IMOQ's own code are listed here, not
@@ -88,5 +88,5 @@ merge mistakes of ours.
     `FindMessageSender`; personal.h `EntryAI`, `EntryIndex`, the entry's character, `Withdrawal`).
     `ccAISystem::entry` became an `imoq::Vector` that grows with the party, but these loops still
     go to 5. When the one looked for is gone (a member left with a message queued), they read past
-    the end: garbage as a pointer, a crash in `SendMessage` (Aura issue 21). And an entry
+    the end and can crash in `SendMessage` (Aura issue #21). An entry
     after the fifth is never found. Fix: loop to `std::ssize(entry)`.

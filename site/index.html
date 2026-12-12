@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aura</title>
-<meta name="description" content="An unofficial PC port of the four .hack PS2 games (Infection, Mutation, Outbreak and Quarantine) as one game: play it in your browser, or natively on Windows and Linux, with mods. Bring your own discs.">
+<title>Aura · .hack source port</title>
+<meta name="description" content="Play all four .hack games in Aura, an unofficial source port for Windows, Linux and the web. Bring your own US disc images.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#3a1d06">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -12,12 +12,10 @@
 </head>
 <body>
 
-<a class="skip" href="#welcome">Skip to the page</a>
+<a class="skip" href="#welcome">Skip to content</a>
 
-<!-- The desktop's wallpaper: gradients, light shards and scanlines (style.css). -->
 <div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-<!-- The rail: the OS's menu of applications, one per section. -->
 <nav class="rail" aria-label="Site">
   <a class="rail-mark" href="#welcome" aria-label="Aura, top of page">
     <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>
@@ -26,17 +24,15 @@
   <ul>
     <li><a href="#browser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4"/><path class="f" d="M10 8.5v5l4.5-2.5z"/></svg><span>Play</span></a></li>
     <li><a href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg><span>Download</span></a></li>
-    <li><a href="#what"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5v8l-9 5-9-5V8z"/><path d="M12 3v18M3 8l9 5 9-5"/></svg><span>The port</span></a></li>
+    <li><a href="#what"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5v8l-9 5-9-5V8z"/><path d="M12 3v18M3 8l9 5 9-5"/></svg><span>About</span></a></li>
     <li><a href="#features"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path class="f" d="M18 16l3 2-3 2z"/></svg><span>Features</span></a></li>
     <li><a href="#mods"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 13h7v7h-7z"/><path d="M13 4l7 7M20 4l-7 7M4 13l7 7M11 13l-7 7"/></svg><span>Mods</span></a></li>
-    <li><a href="#status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>News</span></a></li>
     <li><a href="#faq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/><path d="M10 8.5a2 2 0 1 1 2.5 2c-.4.1-.5.4-.5.8V12M12 14h.01"/></svg><span>Help</span></a></li>
   </ul>
 </nav>
 
 <main class="desk">
 
-<!-- The start screen: a splash, its menu and what to do first. -->
 <section id="welcome" class="window splash" aria-labelledby="welcome-h">
   <header class="titlebar">
     <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Welcome</span>
@@ -44,25 +40,24 @@
   </header>
   <div class="body splash-body">
     <div class="splash-text">
-      <p class="eyebrow">Unofficial fan project <span aria-hidden="true">//</span> in development</p>
-      <p class="lede">Aura is a port of <em>Infection</em>, <em>Mutation</em>,
-        <em>Outbreak</em> and <em>Quarantine</em> (PlayStation 2), played from start to finish as
-        one game. Play it in your browser, or download it for Windows and Linux, with your own disc
-        images.</p>
+      <p class="eyebrow">.hack <span aria-hidden="true">//</span> Unofficial source port</p>
+      <h1 id="welcome-h">Aura</h1>
+      <p class="lede">Play <em>Infection</em>, <em>Mutation</em>, <em>Outbreak</em> and <em>Quarantine</em>
+        as one game on Windows, Linux or the web.</p>
+      <p>Play the original story solo or share a screen in local co-op.</p>
+      <p>You’ll need your own US disc images of all four games.</p>
       <div class="cta">
         <a class="btn primary" href="play/">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5v14l11-7z"/></svg>
-          Play in your browser
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          Play in browser
         </a>
         <a class="btn" href="#download">Download for PC</a>
       </div>
     </div>
-    <ul class="start-menu" aria-label="Sections">
-      <li><a href="#browser"><span class="tri up" aria-hidden="true"></span>Play in a browser</a></li>
-      <li><a href="#download"><span class="tri down" aria-hidden="true"></span>Download for PC</a></li>
-      <li><a href="#what"><span class="tri up" aria-hidden="true"></span>About the port</a></li>
-      <li><a href="#mods"><span class="tri up" aria-hidden="true"></span>Mods</a></li>
-      <li><a href="#status"><span class="tri down" aria-hidden="true"></span>Release status</a></li>
+    <ul class="start-menu" aria-label="Quick links">
+      <li><a href="#what"><span class="tri up" aria-hidden="true"></span>About Aura</a></li>
+      <li><a href="#mods"><span class="tri up" aria-hidden="true"></span>Make a mod</a></li>
+      <li><a href="#faq"><span class="tri up" aria-hidden="true"></span>Get help</a></li>
     </ul>
     <svg class="splash-mark" viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>
   </div>
@@ -70,263 +65,183 @@
 
 <section id="browser" class="window" aria-labelledby="browser-h">
   <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Play in a browser</span>
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="browser-h">Play in browser</h2>
     <span class="tb-addr">aura://play</span>
   </header>
   <div class="body two">
     <div>
-      <p class="sub">The same port, compiled to WebAssembly and drawn with WebGPU. Nothing to
-        install.</p>
       <ol class="steps">
-        <li><b>Open the player</b> in Chrome or Edge on a computer.</li>
-        <li><b>Choose your four disc images.</b> The first start builds the game data from them
-          inside the browser and keeps it there. They're read on your computer and never
-          uploaded.</li>
-        <li><b>Start.</b> Later visits start straight away from what's kept.</li>
+        <li>Open Aura in desktop Chrome or Edge.</li>
+        <li>Select all four US ISOs or an existing <code>base.zip</code>.</li>
+        <li>Press <b>Start</b>. Allow about 8 GB of browser storage to build the game data.</li>
       </ol>
-      <a class="btn primary" href="play/">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5v14l11-7z"/></svg>
-        Open the player
-      </a>
+      <a class="btn primary" href="play/">Open player</a>
     </div>
     <div class="panel">
-      <h3>In the browser</h3>
-      <ul class="ticks">
-        <li>Saves kept in the browser. Download them as a zip, or start from your own memory card.</li>
-        <li>Your mods folder: mods, texture packs and UI mods, read where they are.</li>
-        <li>Widescreen, MSAA, the in-game PC settings, screenshots.</li>
-        <li>Gamepads, keyboard and mouse, and local co-op with a second gamepad.</li>
-      </ul>
-      <h3>You'll need</h3>
-      <dl class="req">
-        <dt>Browser</dt><dd>A recent Chrome or Edge on a desktop or laptop (WebGPU).</dd>
-        <dt>The games</dt><dd>Disc images of the four USA volumes.</dd>
-        <dt>Space</dt><dd>A few GB of browser storage for the game data.</dd>
-      </dl>
+      <h3>Your files stay on your device</h3>
+      <p>The player reads your discs locally. It saves progress in this browser.</p>
+      <p>Import a memory card folder or ZIP to continue a game. Download your saves before clearing site data.</p>
     </div>
   </div>
 </section>
 
 <section id="download" class="window" aria-labelledby="download-h">
   <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Download for PC</span>
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="download-h">Download for PC</h2>
     <span class="tb-addr">aura://download</span>
   </header>
   <div class="body two">
     <div>
-      <h2 id="download-h">The native version</h2>
-      <p class="sub">The game and Aura Studio in one folder. <span data-build>No builds posted.</span></p>
-      <div class="cta">
-        <a class="btn primary" data-dl="windows-x64">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
-          Windows x64 <small data-size>(unavailable)</small>
-        </a>
-        <a class="btn primary" data-dl="linux-x64">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
-          Linux x64 <small data-size>(unavailable)</small>
-        </a>
+      <h3>Aura + Aura Studio</h3>
+      <p class="build" data-build>Downloads unavailable</p>
+      <div class="downloads">
+        <a class="btn primary" data-dl="windows-x64">Windows x64</a>
+        <a class="btn primary" data-dl="windows-arm64">Windows ARM64</a>
+        <a class="btn primary" data-dl="linux-x64">Linux x64</a>
+        <a class="btn primary" data-dl="linux-arm64">Linux ARM64</a>
       </div>
-      <ol class="steps">
-        <li><b>Unpack it</b> into a folder you can write to (not Program Files).</li>
-        <li><b>Start it:</b> <code>imoq.exe</code> on Windows, <code>./imoq</code> on Linux.</li>
-        <li><b>Choose your four disc images.</b> The first start builds the game data from them,
-          once, in a few minutes. After that the images aren't needed.</li>
-      </ol>
+      <p class="note">Choose x64 for Intel or AMD. Choose ARM64 for Windows on Arm or 64-bit Arm Linux (AArch64).</p>
     </div>
-    <div class="panel">
-      <h3>You'll need</h3>
-      <dl class="req">
-        <dt>The games</dt><dd>Your own USA discs of all four volumes, as disc images.</dd>
-        <dt>Windows</dt><dd>Windows 10 or 11, 64-bit. Nothing else to install.</dd>
-        <dt>Linux</dt><dd>64-bit, glibc 2.38 or newer: Debian 13, Ubuntu 24.04, Fedora 39 or
-          later. Aura Studio needs glibc 2.39.</dd>
-        <dt>Graphics</dt><dd>Vulkan drivers are recommended. A software renderer is built in.</dd>
-        <dt>Disk space</dt><dd>About 7 GB for the game data built from the discs.</dd>
-      </dl>
-      <h3>In the folder</h3>
-      <ul class="ticks">
-        <li>The game, with mod support.</li>
-        <li>Aura Studio, the data modding tool.</li>
-      </ul>
+    <div>
+      <ol class="steps">
+        <li>Extract the archive to a folder you can write to.</li>
+        <li>Run <code>imoq.exe</code> on Windows or <code>./imoq</code> on Linux.</li>
+        <li>Select your four ISOs. Keep the resulting <code>base.zip</code> next to the game.</li>
+      </ol>
+      <div class="panel">
+        <h3>Requirements</h3>
+        <dl class="req">
+          <dt>System</dt><dd>64-bit Windows 10 or 11, or Linux with glibc 2.41</dd>
+          <dt>Graphics</dt><dd>Vulkan recommended. Software rendering is available.</dd>
+          <dt>Storage</dt><dd>About 8 GB free during setup</dd>
+        </dl>
+      </div>
     </div>
   </div>
 </section>
 
 <section id="what" class="window" aria-labelledby="what-h">
   <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">The port</span>
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="what-h">About the port</h2>
     <span class="tb-addr">aura://about</span>
   </header>
-  <div class="body">
-    <div class="tiles">
-      <article class="tile">
-        <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H4zM8 19h8M12 15v4"/></svg>
-        <h3>A real port</h3>
-        <p>The games' C and C++ are compiled against a PC version of the hardware and libraries
-          they were written for. It isn't emulation and it isn't a remake: the same game logic,
-          running as a program on your machine.</p>
-      </article>
-      <article class="tile">
-        <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
-        <h3>All four volumes, as one</h3>
-        <p>The story runs from Vol. 1 to Vol. 4 without swapping anything. Each volume's ending
-          carries your save into the next, as the originals did, and saves from earlier volumes
-          load too.</p>
-      </article>
-      <article class="tile">
-        <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
-        <h3>Faithful first</h3>
-        <p>It plays the way it did. Widescreen, high frame rates and mouse menus are there, but
-          the original look and feel are the default, and the port is checked against a real
-          PS2.</p>
-      </article>
-    </div>
+  <div class="body tiles">
+    <article class="tile">
+      <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H4zM8 19h8M12 15v4"/></svg>
+      <h3>From source</h3>
+      <p>Aura is a source port. The separate IMOQ_Decomp project recovers the PS2 source code. Aura adapts that code for PC and the web.</p>
+    </article>
+    <article class="tile">
+      <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+      <h3>One story</h3>
+      <p>Carry your save from one volume to the next without swapping discs. You can also load saves from earlier volumes.</p>
+    </article>
+    <article class="tile">
+      <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+      <h3>Your settings</h3>
+      <p>Keep the original 4:3 view or switch to widescreen. Open Options → PC Settings to adjust graphics and manage mods.</p>
+    </article>
   </div>
 </section>
 
 <section id="features" class="window" aria-labelledby="features-h">
   <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Features</span>
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="features-h">Features</h2>
     <span class="tb-addr">aura://features</span>
   </header>
   <div class="body">
     <ul class="list">
-      <li><b>Sharp and smooth.</b> Your screen's resolution, anti-aliasing, and frame rates up to
-        240 natively.</li>
-      <li><b>16:9 widescreen.</b> A wider 3D view, with menus and text kept in proportion.</li>
-      <li><b>Controllers and keyboard.</b> Gamepads work out of the box, buttons can be rebound,
-        and most menus work with the mouse.</li>
-      <li><b>Local co-op.</b> A second controller takes over a party member.</li>
-      <li><b>Autosave.</b> Optional saves when you leave or enter a town, never over your own.</li>
-      <li><b>A smaller HUD.</b> Scale the map and party panels down for big screens.</li>
-      <li><b>Set up in the game.</b> The in-game desktop holds the settings and the mods list.</li>
-      <li><b>Browser, Windows, Linux.</b> One port: WebAssembly in a tab, or native 64-bit.</li>
+      <li>Widescreen and anti-aliasing on PC</li>
+      <li>Rebindable controls and mouse support in menus</li>
+      <li>Press both sticks to open the PC toolbar</li>
+      <li>Local co-op with a second controller</li>
+      <li>Optional autosaves when entering or leaving town</li>
+      <li>Adjustable map and party panel sizes</li>
     </ul>
   </div>
 </section>
 
 <section id="mods" class="window" aria-labelledby="mods-h">
   <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Mods</span>
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="mods-h">Mods</h2>
     <span class="tb-addr">aura://mods</span>
   </header>
   <div class="body">
-    <p class="sub">Drop mods into a folder and turn them on or off in the game. The browser
-      player reads the same folder.</p>
+    <p class="sub">Put folders or ZIPs in <code>mods/</code> and enable them in PC Settings. The browser player can read the same folder.</p>
     <div class="tiles">
       <article class="tile">
         <h3>UI mods</h3>
-        <p>Lua scripts that draw their own interface over the game: unit frames, a
-          minimap with live party heads, or whole menus. A complete HUD replacement is included as
-          an example.</p>
+        <p>Use Lua to draw a minimap or replace the HUD.</p>
       </article>
       <article class="tile">
         <h3>Aura Studio</h3>
-        <p>A desktop tool for the game's data, in words: items, skills, enemies, shops, dialogue,
-          textures, voices, music and models. Import a rigged character, give it motions from a
-          kit, and add it as a new body.</p>
+        <p>Edit items, skills, enemies and dialogue. Import models, textures and audio.</p>
       </article>
       <article class="tile">
-        <h3>Packs and replacements</h3>
-        <p>HD texture packs, and mods that replace models, voices, cutscenes or sound banks,
-          zipped or unpacked, laid over the data from your discs, which stays untouched.</p>
+        <h3>Asset packs</h3>
+        <p>Swap textures, models, cutscenes and voices without changing your game data.</p>
       </article>
     </div>
     <div class="cta">
-      <a class="btn" href="wiki/">Open the modding wiki</a>
-      <a class="btn" href="wiki/Lua_API.html">The Lua API</a>
-    </div>
-  </div>
-</section>
-
-<section id="status" class="window" aria-labelledby="status-h">
-  <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">News</span>
-    <span class="tb-addr">aura://news</span>
-  </header>
-  <div class="body two">
-    <div>
-      <h2 id="status-h">Release status</h2>
-      <p class="sub">Try the browser player or a Windows or Linux build when available.</p>
-      <p>Aura is in active development. The browser player and the downloads on this site are
-        test builds: expect bugs, and keep copies of your saves.</p>
-      <p>Please don't ask for, or share, copies of the games. The project has never distributed
-        game data and never will.</p>
-    </div>
-    <div class="panel">
-      <h3>Get it</h3>
-      <ul class="ticks">
-        <li><a href="play/">The browser player</a>: Chrome or Edge, nothing to install.</li>
-        <li><a href="#download">Windows and Linux</a>: the native test build.</li>
-        <li><a href="wiki/">The modding wiki</a>: mods, UI mods and Aura Studio.</li>
-      </ul>
+      <a class="btn" href="wiki/">Modding wiki</a>
+      <a class="btn" href="wiki/Lua_API.html">Lua API</a>
     </div>
   </div>
 </section>
 
 <section id="faq" class="window" aria-labelledby="faq-h">
   <header class="titlebar">
-    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Help</span>
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="faq-h">Help</h2>
     <span class="tb-addr">aura://help</span>
   </header>
   <div class="body">
-    <h2 id="faq-h">Questions</h2>
     <div class="faq">
       <details>
-        <summary>Is this an emulator?</summary>
-        <p>No. Emulators run the original PS2 program by imitating the console. Aura
-          compiles the games' recovered source code into a new program, so the game logic runs
-          directly on your processor, or in your browser's WebAssembly.</p>
+        <summary>Where do I get the game files?</summary>
+        <p>Make ISO images of your four US PS2 discs. Aura includes no game data.</p>
       </details>
       <details>
-        <summary>Do I need the original games?</summary>
-        <p>Yes, all four USA discs, as disc images. The first start reads them once and builds the
-          game data from them. Nothing from the games is included with the port or on this site.</p>
+        <summary>Where are my saves?</summary>
+        <p>On PC, back up the <code>memcard/</code> folder. In the <a href="play/">browser player</a>, download a ZIP of your saves.</p>
       </details>
       <details>
-        <summary>Are my disc images uploaded anywhere?</summary>
-        <p>No. The browser player reads them on your computer and keeps the game data it builds in
-          your browser's own storage. Nothing is sent to this site.</p>
+        <summary>How do I update?</summary>
+        <p>On PC, download the new build and extract it to a writable folder. Keep your saves, mods and game data. In the browser, reload the player.</p>
       </details>
       <details>
-        <summary>Which browsers work?</summary>
-        <p>Recent Chrome and Edge on a desktop or laptop. The player needs WebGPU and a page that
-          can run many threads; other browsers may follow as they add them.</p>
+        <summary>How do I use local co-op?</summary>
+        <p>In PC Settings → Game, turn on <b>Two players</b> and restart. Choose <b>Local co-op</b> before starting in the browser.</p>
       </details>
       <details>
-        <summary>Is it the same game?</summary>
-        <p>Yes. The story, systems, battles and menus are the originals', and by default it looks
-          as it did. The PC options are opt-in.</p>
-      </details>
-      <details>
-        <summary>Is it affiliated with the games' makers?</summary>
-        <p>No. It's an unofficial, non-commercial fan project, not endorsed by or connected to
-          Bandai Namco Entertainment or CyberConnect2.</p>
+        <summary>Is Aura official?</summary>
+        <p>Aura is an independent, non-commercial fan project. Bandai Namco Entertainment and CyberConnect2 have no affiliation with it.</p>
       </details>
     </div>
     <footer class="foot">
-      <p><b>Aura</b> is an unofficial fan project. .hack, .hack//Infection, .hack//Mutation,
-        .hack//Outbreak and .hack//Quarantine are trademarks of their respective owners. This
-        project isn't affiliated with or endorsed by them, and it doesn't distribute any of their
-        games' code or data: you need your own copies.</p>
+      <p>Aura is an unofficial source port. All .hack trademarks belong to their owners.
+        <a href="licenses/">Licenses and credits</a> · <a href="https://github.com/denoflionsx/Aura/tree/online">Multiplayer branch</a></p>
     </footer>
   </div>
 </section>
 
 </main>
 
-<!-- The taskbar: start, a square per window, and the clock. -->
 <footer class="taskbar" aria-label="Taskbar">
   <a class="start" href="#welcome"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>start</a>
   <span class="tasks" aria-hidden="true">
-    <a href="#browser" tabindex="-1" title="Play"></a><a href="#download" tabindex="-1" title="Download"></a><a href="#what" tabindex="-1" title="The port"></a><a href="#features" tabindex="-1" title="Features"></a><a href="#mods" tabindex="-1" title="Mods"></a><a href="#status" tabindex="-1" title="News"></a><a href="#faq" tabindex="-1" title="Help"></a>
+    <a href="#browser" tabindex="-1" title="Play"></a><a href="#download" tabindex="-1" title="Download"></a><a href="#what" tabindex="-1" title="The port"></a><a href="#features" tabindex="-1" title="Features"></a><a href="#mods" tabindex="-1" title="Mods"></a><a href="#faq" tabindex="-1" title="Help"></a>
   </span>
   <a class="task-play" href="play/">Play</a>
   <time class="clock" id="clock" aria-hidden="true">--:--</time>
 </footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <!-- The project's mark: six triangles turned like a shutter. -->
   <symbol id="shutter" viewBox="0 0 48 48">
     <g fill="currentColor">
       <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(8 24 24)"/>
@@ -340,20 +255,6 @@
 </svg>
 
 <script>
-// The download links follow update.json beside the packages.
-fetch('update.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(u => {
-  if (!u) return;
-  if (u.commit) document.querySelectorAll('[data-build]').forEach(e => { e.textContent = 'Test build ' + u.commit.slice(0, 7) + '.'; });
-  document.querySelectorAll('[data-dl]').forEach(a => {
-    const p = u[a.dataset.dl];
-    if (!p || !p.url) return;
-    a.href = p.url;
-    const size = a.querySelector('[data-size]');
-    if (size && p.size) size.textContent = '(' + Math.round(p.size / 1048576) + ' MB)';
-  });
-}).catch(() => {});
-
-// The taskbar's clock, and the rail's light on the window in view (the page reads without them).
 (() => {
   const clock = document.getElementById('clock');
   const tick = () => {

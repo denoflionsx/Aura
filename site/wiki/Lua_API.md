@@ -18,7 +18,7 @@ The Lua API is what [[UI_mods]] are written in. Every mod gets the same globals,
 - **Budgets.** Each call may run 2 million Lua instructions in a frame (10 times that while loading). Each mod may hold 32 MB.
 - **Colours** are `0xAARRGGBB` numbers, or `{ r, g, b [, a] }` tables of 0–1. `ui.rgba(r, g, b [, a])` makes one from 0–255 values.
 - **Positions and sizes** are the game window's pixels. `game.screen` is the game's picture in them.
-- **Acting needs the player.** Anything that changes the game (`input.press`, `menu.act`) works only in the call where the player clicked one of the mod's widgets, dropped something on one, pressed Enter in its text box, or pressed one of its hotkeys. One action per click. The functions return `false` (and a reason) otherwise.
+- **Acting needs the player.** Anything that changes the game (`input.press` or `menu.act`) works only in the call where the player clicked one of the mod's widgets, dropped something on one, pressed Enter in its text box, or pressed one of its hotkeys. One action per click. The functions return `false` (and a reason) otherwise.
 - **Begin and end calls pair.** Every `begin_*` or `push_*` needs its `end_*` or `pop_*`. Whatever a call leaves open is closed after it, so one mod can't break the frame for the others.
 
 ## Globals
@@ -32,7 +32,7 @@ The Lua API is what [[UI_mods]] are written in. Every mod gets the same globals,
 | `game` | The game's state, a fresh copy each frame ([[Lua_game|`game`]]). |
 | `hud` | The game's own HUD parts ([[Lua_hud|`hud`]]). |
 | `settings` | The mod's saved options ([[Lua_settings#settings-saved-options|`settings`]]). |
-| `savedata` | What the mod keeps with the loaded save, such as which HUD panels it draws ([[Lua_settings#savedata-kept-with-the-save|`savedata`]]). |
+| `savedata` | What the mod keeps with the loaded save, such as HUD preferences ([[Lua_settings#savedata-kept-with-the-save|`savedata`]]). |
 | `input` | Pressing pad buttons on the player's clicks ([[Lua_input|`input`]]). |
 | `dialog` | Going on through the game's message window ([[Lua_menu#dialog-the-message-window|`dialog`]]). |
 
