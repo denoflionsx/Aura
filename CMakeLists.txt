@@ -562,7 +562,7 @@ endif()
 # The executable's icon (Windows): Kite's party portrait, made by tools/make_icon.py from your
 # own disc image (the art is the game's, so it isn't kept in the repository). Without
 # IMOQ_ICON_ISO the executable has no icon.
-set(IMOQ_ICON_ISO "" CACHE FILEPATH "Disc image to make the executable's icon from (tools/make_icon.py)")
+set(IMOQ_ICON_ISO "" CACHE FILEPATH "Vol. 4 disc image (Quarantine) to make the executable's icon from (tools/make_icon.py)")
 if(WIN32 AND IMOQ_ICON_ISO)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(icon "${CMAKE_CURRENT_BINARY_DIR}/imoq.ico")

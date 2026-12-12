@@ -28,9 +28,11 @@ How changes are tested (unattended runs, scripted input, frame dumps, making new
 The game's source is its own tree, `game/` (`src/source`, `src/system`, `include`): generated
 once from IMOQ_Decomp (10745d3d) with the port's patches applied, and edited directly since
 (docs/modernization.md, milestone 5); it has since taken in upstream up to Infection's final
-commit (9d041dd5), formatted with the decomp's `.clang-format`. The decomp, the
-submodule, stays as the reference (`git submodule update --init` to read it); the build
-doesn't use it. Upstream's later changes are merged into `game/`.
+commit (9d041dd5), formatted with the decomp's `.clang-format`, and then moved to its `IMOQ` branch,
+the 4-in-1 Super-ROM (docs/super-rom.md). The decomp, the submodule, stays as the reference
+(`git submodule update --init` to read it); the build doesn't use it. It's on the `IMOQ` branch at
+3b0b02aa (2026-12-12), and `game/` has every fix up to there. Upstream's later changes are merged
+into `game/`, and the submodule is moved with them.
 
 ## Presets
 
@@ -391,16 +393,16 @@ exits after `IMOQ_SELFTEST_EXIT=N` frames with its result as the exit code.
 
 | Script | Purpose |
 | --- | --- |
-| `tools/units.py` | Lists the game's translation units from the decomp's Splat layouts. |
-| `tools/probe.py [--target windows]` | Compiles every game unit and groups the errors; the porting progress meter. |
+| `tools/units.py` | Retired: lists the game's translation units from the decomp's Splat layouts, which its `IMOQ` branch doesn't have (the units are in `game/units.txt`). |
+| `tools/probe.py [--target windows]` | Retired: compiles every unit of a matching decomp tree (`IMOQ_DECOMP=` a checkout of 10745d3d) and groups the errors. |
 | `tools/gen_sdk_stubs.py` | Regenerates `port/ps2/sdk_stubs.generated.cpp` after you implement SDK functions. |
 | `tools/fetch_toolchain.sh` | Installs llvm-mingw. |
 | `tools/item_db.py [out.html]` | Builds the item lookup page (`build/item_lookup.html` by default) from the decomp's tables: every item, weapon and armor with its stats, skills and where it comes from (shops, treasure by server, element and depth, goddess statues, Data Drain, trades, time-trial prizes). Uses `tools/item_lookup.template.html`. |
 | `tools/symbolize_log.py` | Symbolizes crash/`ABRT` logs per thread. |
 | `tools/vu_profile.py` | Charges `vu_bench` CPU samples (`VU_BENCH_PROFILE`, `VU_JIT_MAP`) to VU instructions and pipeline stages. |
 | `tools/field_weather.py` | Lists the keyword combinations that make a field with rain, snow and so on (finding weather to test). |
-| `tools/ccs_extract.py` | Extracts paletted textures from the disc image's CCS files (`--list` lists a file's textures). |
-| `tools/make_icon.py` | Makes the Windows icon from Kite's party portrait on the disc (the build runs it when `IMOQ_ICON_ISO` is set). |
+| `tools/ccs_extract.py` | Extracts paletted textures from the CCS files of Vol. 4's disc image (`--list` lists a file's textures). |
+| `tools/make_icon.py` | Makes the Windows icon from Kite's party portrait on Vol. 4's disc (the build runs it when `IMOQ_ICON_ISO` is set). |
 | `tools/scenarios/` | `IMOQ_INPUT` scripts for headless regression runs (see its README). |
 | `tools/make_motion_kit.py` | Cuts a motion kit's clips file out of an animation library's .glb (the rig and the clips named, no mesh): how `studio/kits/universal/universal.glb`, the kit built into the Studio, is made from Quaternius's Universal Animation Library. |
 | `tools/profile_report.py` | Summarizes `IMOQ_PROFILE`/`IMOQ_PROFILE_WALL` samples by function or stack. |

@@ -1,6 +1,6 @@
 # Issues found in IMOQ_Decomp's IMOQ branch (for an upstream ticket)
 
-Reported upstream as [denoflionsx/IMOQ_Decomp#4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) (items 1-11, checked against origin/IMOQ d3f85278 on 2026-12-02). Items 12 and 13: [denoflionsx/IMOQ_Decomp#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) (checked against origin/IMOQ 26a1a8c8 on 2026-12-12). Add new items below and file them separately.
+Reported upstream as [denoflionsx/IMOQ_Decomp#4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) (items 1-11, checked against origin/IMOQ d3f85278 on 2026-12-02). Items 12 and 13: [denoflionsx/IMOQ_Decomp#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) (checked against origin/IMOQ 26a1a8c8 on 2026-12-12). All are fixed upstream as of 3b0b02aa, except the note on the `ccSaveDataEx` layout, left as it is. Add new items below and file them separately.
 
 Found while moving the port onto the Super-ROM tree (origin/IMOQ 3aa8f0d6). Each entry: where,
 what is wrong, how the port handles it. Only problems in IMOQ's own code are listed here, not

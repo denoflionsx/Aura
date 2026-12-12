@@ -1,6 +1,7 @@
 [submodule "IMOQ_Decomp"]
 	path = IMOQ_Decomp
 	url = https://github.com/denoflionsx/IMOQ_Decomp
+	branch = IMOQ
 [submodule "third_party/Vulkan-Headers"]
 	path = third_party/Vulkan-Headers
 	url = https://github.com/KhronosGroup/Vulkan-Headers.git
