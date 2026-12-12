@@ -13,6 +13,7 @@
 #include "source/savext.h"
 #include "source/sdmng.h"
 #include "source/world_man.h"
+int PC_WorldEnter(); // port/game/net_saves.cpp: a server's character in place of the card's
 
 volatile imoq::TestHook ccTestHook;
 const imoq::TestWorldHooks* ccTestWorld = nullptr;
@@ -402,6 +403,12 @@ int RunCommand(imoq::TestCommand command, int arg)
     case imoq::TestCommand::SaveExtCheck:
         return SaveExtCheck();
     case imoq::TestCommand::EnterWorld:
+        // As the top page's login (toppage.cpp): a server that keeps characters gets this one, or
+        // puts its own in place, first (a new game's first login on the mmo server, gap 3's G1);
+        // 2 while its copy is on the way: ask again
+        if (PC_WorldEnter()) {
+            return 2;
+        }
         game->ChangeRequest(5, 8);
         game->ChangeArea(0, saveData->lastTown);
         return kResultOk;

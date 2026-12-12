@@ -18,6 +18,8 @@
 #include "source/skill.h"
 #include <iterator>
 
+bool PC_KyviaFollows();
+void PC_KyviaEase(ccBoss* boss);
 
 static signed short GomoList1_1[5] = { 3, 3, 3, 2, 0 };
 static signed short GomoList1_2[5] = { 0, 1, 1, 1, 2 };
@@ -857,6 +859,7 @@ void kyviaGomora::Main()
             Think();
 
             Action();
+            PC_KyviaEase(this);
         }
 
         Move();
@@ -1049,7 +1052,9 @@ void kyviaGomora::Think()
         return;
     }
 
-    CheckCountAtkTime();
+    if (!PC_KyviaFollows()) {
+        CheckCountAtkTime();
+    }
 
     dirc[1] -= 0.08f;
     if (dirc[1] > 3.1415927f) {

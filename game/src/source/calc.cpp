@@ -81,11 +81,13 @@ void ccInitRand()
     }
 }
 
+void PC_OracleCcRand(int r); // port/game/oracle.cpp: an enemy tick's draws, for its "think" record
 int ccRand()
 {
     int rnd;
 
     rnd = genrand();
+    PC_OracleCcRand(rnd);
     return rnd;
 }
 

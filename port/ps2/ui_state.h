@@ -153,6 +153,13 @@ void imoq_ui_pickup_push(const imoq_ui_pickup* p);
    asked to close it (taken: 1 once). */
 int imoq_menu_hidden(int type);
 int imoq_menu_close_take(void);
+/* menu.claim("personal") (mmo-server milestone 5b): whether a drawing mod claims the Personal
+   button, and the game leaving a press of it to the mods (on a field a server runs, where the
+   game's menu would stop Kite's game while the world goes on). */
+int imoq_personal_claimed(void);
+void imoq_personal_press(void);
+/* menu.open("personal"): a mod asked for the game's own Personal menu after all (taken: 1 once). */
+int imoq_personal_open_take(void);
 
 /* UI mods' menu.act (issue #2, section 13): an action of the game's open menu, queued by the host
    and run by the game's menu thread as the menu runs it on confirm (port/game/ui_actions.cpp). */
@@ -239,6 +246,9 @@ int imoq_ui_action_take(imoq_ui_action* out);
 /* dialog.next / dialog.choose (request 37): the newest asking, taken by the message window's check
    (message.cpp ccMessage::Check) within a second: 0 none, 1 OK, 2 + n choice n (0 or 1). */
 int imoq_ui_dialog_take(void);
+/* menu.act("trade_request", player) (request 65): the newest asking, taken by the game's trades
+   (net_trade.cpp) within a second: the player's peer, or -1 none. */
+int imoq_ui_trade_request_take(void);
 /* The registration screen's actions (request 43): the newest asking, taken by the screen's own loop
    (NameEntry.cpp) within a second: 0 none, else 1 OK on a message, 2/3 set the user / character
    name to text, 4 the grid's Enter (with text: the name being typed set first), 5 Default, 6 YES,
@@ -288,6 +298,11 @@ typedef struct imoq_ui_state {
     int area;         /* 0 town, 1 field, 2 dungeon (-1: none) */
     int server, town, field, dungeon, floor, block, area_level;
     int paused, in_battle;
+    /* Trades with other players (request 65: menu.act("trade_request")): whether Kite could ask for
+       one now (no trade under way, not in a fight; the host adds no menu open) and the players in
+       his party whose characters are here, to trade with (peers). */
+    short trade_free, trade_peer_count;
+    short trade_peers[2];
     unsigned frames;  /* game frames (buffer swaps) */
     imoq_ui_char party[IMOQ_UI_PARTY]; /* [0] Kite */
     imoq_ui_char target;

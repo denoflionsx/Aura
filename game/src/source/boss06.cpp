@@ -33,6 +33,14 @@ inline void SetBlurFunc(ccBossBlur* b, ccBossBlurFunc f)
     b->m_func = f;
 }
 
+// mmo-server (milestone 7f): a copy of the Macha the server runs (boss.cpp PC_BossFollows)
+// makes no decisions: the server's actions come through ChangeAction, its place through
+// net_enemies.cpp, and what it chose through PC_Boss06Hint (kBossHint: its magic's spell,
+// whether it is a target). It casts nothing itself (the server's spells come as kBossSkill),
+// its boss skills' hits here don't land (the server's do) and it plays no drain (kBossDrain).
+bool PC_BossFollows(ccBoss* b);
+bool PC_BossNetChange();
+
 class ccBoss06 : public ccBoss {
 public:
     /* 0x29350 */ ccAnm* anmw;
@@ -409,6 +417,7 @@ int ccBoss06::ExecPatternIndex(int* _patTbl, int _index)
                 target = this;
             }
 
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, target, id, 1);
 
             ExecPattern(2, -2, 0, 0);
@@ -516,7 +525,9 @@ void ccBoss06::Think()
         OnThinkSkill();
         break;
     case 23:
-
+        if (PC_BossFollows(this)) {
+            break; // (its drain's scene and the drain come from the server: kBossDrain, affect 13)
+        }
         OnThinkDataDrainAtk();
         break;
     case 24:
@@ -601,6 +612,9 @@ void ccBoss06::Affect()
 
 void ccBoss06::ChangeAction(short n, short forbid, int af)
 {
+    if (PC_BossFollows(this) && !PC_BossNetChange()) {
+        return;
+    }
     int chg = 0;
 
     switch (forbid) {
@@ -870,6 +884,7 @@ void ccBoss06::OnThinkSkill()
         if (cnt >= 15 && !m_effStart) {
             ShowCommandTarget(this);
 
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillCompel(this, targetChar, m_skillID, 0);
             HideCommandTarget(this);
 
@@ -1435,6 +1450,7 @@ void ccBoss06::OnThinkCharm()
             for (i = 0; i < 3; i++) {
                 ch = ccPartyManager.GetMemberChar(i);
                 if (ccCheckTarget(ch) && !ch->condition.dead) {
+                    if (!PC_BossFollows(this)) // (the server's spells come as kBossSkill)
                     ccItemSkillCompel(this, ch, 0x9F, 0);
                 }
             }
@@ -1694,6 +1710,7 @@ void ccBoss06::OnThinkMagic()
         {
             int tbl[4] = { 0xE4, 0xDC, 0xCC, 0x104 };
 
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss06Hint)
             m_skillID = tbl[ccSys->count % 4];
         }
         ccBossCinemaSkill(m_skillID);
@@ -1719,6 +1736,7 @@ void ccBoss06::OnThinkMagic()
     case 1:
 
         if (cnt == 45) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, targetChar, m_skillID, 1);
 
             actCount = 0;
@@ -1764,6 +1782,29 @@ void ccBoss06::OnThinkMagic()
 
             ChangeNextPattern();
         }
+    }
+}
+
+#include <string.h>
+// What the server's Macha chose (boss.rs `hint`): 4 its magic's spell, 6 whether it is a target.
+void PC_Boss06Hint(ccTscb* t, int kind, int a)
+{
+    if (!t || !t->name || strcmp(t->name, "BOSS06") != 0 || t->param[0] || !t->param[1]) {
+        return;
+    }
+    ccBoss06* bs = t->GetPointer<ccBoss06>(1);
+    switch (kind) {
+    case 4:
+        bs->m_skillID = a;
+        break;
+    case 6:
+        if (a) {
+            ShowCommandTarget(bs);
+        }
+        else {
+            HideCommandTarget(bs);
+        }
+        break;
     }
 }
 

@@ -67,6 +67,18 @@ inline void Bezier3(float* out, float* a, float* b, float* c, float* d, float t)
     out[3] = 1.0f;
 }
 
+// mmo-server (milestone 7f): a copy of the Corbenik the server runs (boss.cpp PC_BossFollows)
+// makes no decisions: the server's actions come through ChangeAction, its place through
+// net_enemies.cpp, its target through kBossHint 1 and its seeds through kBossLeaf
+// (PC_Boss08Leaf: launched as the server's, burst, broken). It casts nothing itself (the
+// server's spells come as kBossSkill) and its and its seeds' hits here don't land (the
+// server's do). Dying, it plays its scene and goes on to its second stage itself
+// (boss08_b.cpp), taking no action from the server until then.
+bool PC_BossFollows(ccBoss* b);
+static int s_pcLaunch;   // a seed launched as the server's (PC_Boss08Leaf), its r[1], r[2]
+static float s_pcR[2];
+class ccBoss08;
+static ccBoss08* s_stageA; // (the first stage's boss while it lives: the thread's param[1] then)
 class ccJumpData {
 public:
     /* 0x00 */ sceVu0FVECTOR sp;
@@ -161,6 +173,7 @@ public:
     void Think();
     void PreDrawAnm();
     void Slave();
+    void ChangeAction(short n, short forbid, int af);
     int ExecPatternIndex(int* _patTbl, int _index);
     void ChangeNextPattern();
     void SendMessage(ccBoss08Seed* seed, int msg);
@@ -349,6 +362,9 @@ void ccThBoss08(ccTscb* tscb)
         scFadeDef->EntryFlash(30, 0x80E0FFFF);
 
         delete bs;
+        // (no boss until the second stage's is made: its constructor's own ChangeAction mustn't
+        // pass for the server's copy, which a new boss at the old one's address would)
+        tscb->param[1] = 0;
 
         ccThBoss08b_Main(tscb);
 
@@ -421,6 +437,7 @@ ccBoss08::ccBoss08()
     m_deadFlag = 0;
     m_entrySeedNum = 1;
     cmn_thisPtr = this;
+    s_stageA = this;
 
     SetPatternMode(0);
 
@@ -433,6 +450,9 @@ ccBoss08::ccBoss08()
 
 ccBoss08::~ccBoss08()
 {
+    if (s_stageA == this) {
+        s_stageA = 0;
+    }
     delete anm;
 }
 
@@ -821,6 +841,7 @@ void ccBoss08::OnThinkNeutral()
         m_stopTime = 0;
     }
 
+    if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
     targetChar = SelectTarget(0, 999999.0f);
     if (ccCheckTarget(targetChar)) {
         CalcTargetInfo();
@@ -899,6 +920,7 @@ void ccBoss08::OnThinkWave()
     switch (actProccess) {
     case 0:
         // A magic-square charge before the first jump
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -926,6 +948,7 @@ void ccBoss08::OnThinkWave()
         break;
     case 1:
         if (actCount++ >= 60) {
+            if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
             targetChar = SelectTarget(0, 999999.0f);
             if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
                 ExecPattern(2, -1, 0, 0);
@@ -1015,6 +1038,7 @@ void ccBoss08::OnThinkEscape()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1064,6 +1088,7 @@ void ccBoss08::OnThinkSeed()
         count = actCount++;
 
         if (count & 1) {
+            if (!PC_BossFollows(this)) // (the server's seeds: PC_Boss08Leaf)
             ShotSeed(1);
 
             if (actProccess == 0) {
@@ -1344,6 +1369,7 @@ void ccBoss08::OnThinkMagic()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1380,6 +1406,7 @@ void ccBoss08::OnThinkMagic()
     case 1:
 
         if (count == 60) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, targetChar, 252, 0);
 
             actCount = 0;
@@ -1733,6 +1760,11 @@ void ccBoss08Seed::Order(int order)
         ZERO_VECTOR(r);
         r[1] = 1.2566371f - ccRandF(0.31415927f);
         r[2] = ccRandF(3.1415927f);
+        if (s_pcLaunch) { // (the server's launch)
+            s_pcLaunch = 0;
+            r[1] = s_pcR[0];
+            r[2] = s_pcR[1];
+        }
         LaunchSeed(this, r, v);
 
         OffExit();
@@ -1870,6 +1902,10 @@ void ccBoss08Seed::OnThinkCountDown()
 
     if (!boss->m_pauseCntDownFlag) {
         if (m_expCount-- <= 0) {
+            if (PC_BossFollows(boss)) { // (the server's burst: PC_Boss08Leaf)
+                m_expCount = 0;
+                return;
+            }
             Order(5);
             return;
         }
@@ -1914,6 +1950,7 @@ void ccBoss08Seed::OnThinkFire()
             }
 
             p = (ccBoss08*)master;
+            if (!PC_BossFollows(p)) // (the server sets off the others: PC_Boss08Leaf)
             p->SendMessage(this, 0);
 
             actProccess++;
@@ -1956,6 +1993,91 @@ void ccBoss08Seed::OnThinkDead()
         SetTransparencyOf(this, t);
         break;
     }
+}
+
+#include <string.h>
+
+// A dying copy plays its death and scene itself and goes on to its second stage: the server's
+// actions for that stage wait for it.
+void ccBoss08::ChangeAction(short n, short forbid, int af)
+{
+    if (PC_BossFollows(this) && actNum == 14) {
+        return;
+    }
+    ccBoss::ChangeAction(n, forbid, af);
+}
+
+static ccBoss08* pc_corbenik(ccTscb* t)
+{
+    if (!t || !t->name || strcmp(t->name, "Boss08") != 0 || t->param[0] || !t->param[1] || t->GetPointer<ccBoss08>(1) != s_stageA) {
+        return 0;
+    }
+    return s_stageA;
+}
+
+// The server's order for seed n (boss.rs `seed_order`): 3 launched (its rise and way round in
+// what's upper bits, thousandths), 5 burst, 14 broken.
+void PC_Boss08Leaf(ccTscb* t, int n, int what)
+{
+    ccBoss08* bs = pc_corbenik(t);
+    if (!bs || n < 0 || n >= 8) {
+        return;
+    }
+    ccBoss08Seed* seed = &bs->m_seedTbl[n];
+    switch (what & 15) {
+    case 3:
+        s_pcLaunch = 1;
+        s_pcR[0] = ((what >> 4) & 0x7FF) / 1000.0f;
+        s_pcR[1] = ((what >> 15) & 0x1FFF) / 1000.0f - 3.1415927f;
+        seed->Order(3);
+        s_pcLaunch = 0;
+        break;
+    case 5:
+        if (!seed->CheckExit()) {
+            seed->Order(5);
+        }
+        break;
+    case 14:
+        if (!seed->CheckExit() && seed->CheckActNum() != 14) {
+            seed->HP = 0;
+            seed->ClearCondition();
+            seed->ChangeAction(14, 2, 4);
+        }
+        break;
+    }
+}
+
+// What the server's Corbenik decided (boss.rs `hint`): 6 whether it is a target.
+void PC_Boss08Hint(ccTscb* t, int kind, int a)
+{
+    ccBoss08* bs = pc_corbenik(t);
+    if (!bs || kind != 6) {
+        return;
+    }
+    if (a) {
+        bs->EntryCmndTarget();
+    }
+    else {
+        bs->EraseCmndTarget();
+    }
+}
+
+// Which of the story's Corbenik's seeds c is (-1: none), and seed n.
+int PC_Boss08PartOf(ccTscb* t, ccChar* c)
+{
+    ccBoss08* bs = pc_corbenik(t);
+    for (int i = 0; bs && c && i < 8; i++) {
+        if ((ccChar*)&bs->m_seedTbl[i] == c) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+ccChar* PC_Boss08PartChar(ccTscb* t, int n)
+{
+    ccBoss08* bs = pc_corbenik(t);
+    return bs && n >= 0 && n < 8 ? (ccChar*)&bs->m_seedTbl[n] : 0;
 }
 
 #include "pc_text.h"

@@ -101,6 +101,7 @@ struct Bindings {
     bool pad_cursor = true;
     bool trackpad = true;
 };
+int g_keys_blocked;   // 1 blocked; 2 until every key is let go (the Enter that sent a chat line is also Start)
 
 Bindings g_bind;
 std::vector<SDL_Gamepad*> g_pads; // open gamepads, in connection order
@@ -580,7 +581,7 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
             }
             g_key_after_text[s.index] = false;
         }
-        return desk && keys && keys[s.index] ? 1.0f : 0.0f;
+        return desk && keys && !g_keys_blocked && keys[s.index] ? 1.0f : 0.0f;
     case Source::MOUSE:
         if (s.index == SDL_BUTTON_RIGHT && g_bind.mouse_camera && g_bind.mouse_hold) {
             return 0.0f; // (the right button is the mouse camera's)
@@ -956,6 +957,11 @@ bool capturing()
     }
 #endif
     return g_capture >= 0;
+}
+
+void block_keyboard(bool on)
+{
+    g_keys_blocked = on ? 1 : (g_keys_blocked ? 2 : 0);
 }
 
 bool bindings_of(const char* control, ControlBindings* out)
@@ -1383,12 +1389,21 @@ void update()
             g_motion_events = 0;
         }
     }
+    if (g_keys_blocked == 2) {
+        bool held = false;
+        for (int c = 0; c < C_COUNT && !held; c++) {
+            for (const Source& s : g_bind.src[c]) {
+                held = held || (s.kind == Source::KEY && keys[s.index]);
+            }
+        }
+        g_keys_blocked = held ? 2 : 0;
+    }
     // Targeting (port/game/targeting.cpp), while skills and items work without a menu (a field, no
     // menu: port/ps2/actions.h): Tab locks the next enemy out (Shift: back), Esc lets the game pick
     // again, Ctrl+F1-F3 choose who heals go to (Kite, the members).
     int actions_on = 0;
     imoq_actions_entries(nullptr, 0, &actions_on);
-    bool bar = actions_on && !editing && !controller_menu && !g_text_mode && !capturing() && !typing;
+    bool bar = actions_on && !editing && !controller_menu && !g_keys_blocked && !g_text_mode && !capturing() && !typing;
     static const SDL_Scancode target_keys[5] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3 };
     static bool target_was[5];
     for (int i = 0; i < 5; i++) {
@@ -1451,10 +1466,14 @@ void update()
             level[c] = v;
         }
     };
+    // Physical chat typing leaves the controller free until Start summons the keyboard.
+    SDL_Window* window = typing ? SDL_GetKeyboardFocus() : nullptr;
+    const bool summon = typing && controller && SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_START);
+    const bool pad_typing = SoftwareKeyboard::Active() || summon || (typing && !g_keys_blocked) || (window && SDL_ScreenKeyboardShown(window));
     auto pad_state = [&](const float* level, SDL_Gamepad* device, float push) {
         ps2::PadState pad;
         pad.connected = true;
-        const bool reserved = (level == g_level && editing) || (device && device == controller && (controller_menu || sWaitForRelease || typing));
+        const bool reserved = (level == g_level && editing) || (device && device == controller && (controller_menu || sWaitForRelease || pad_typing));
         if (!reserved && !capturing()) {
             for (int c = 0; c < kButtonControls; c++) {
                 if (level[c] >= 0.5f) {

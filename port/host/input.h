@@ -34,6 +34,10 @@ bool Cursor_Active();
 const char* Cursor_Source();
 void Cursor_Frame();
 
+// While on, the keyboard drives nothing (typing in the overlay's chat box); gamepads still do.
+// Turning it off takes effect once every key has been let go.
+void block_keyboard(bool on);
+
 // The control a key is bound to (its label, "Cross"), or "" when none (UI mods' hotkeys).
 std::string key_use(int scancode);
 

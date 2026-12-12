@@ -103,6 +103,30 @@ int menuClrWait;
 // The port's local co-op (port/game/coop.cpp).
 int PC_CoopMenuRequest();
 int PC_CoopMemberIndex();
+int PC_NetMemberIs(ccChar* c); // port/game/net_members.cpp: another player's party member
+int PC_LootMenuRequest(); // port/game/net_enemies.cpp: an item won in a loot roll (menu 29)
+int PC_TradeMenuRequest(); // ... its menu (48) once their list has come
+int PC_StoryHolding(); // port/game/net_story.cpp: a scene's load held for the server's story
+ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked enemy, else 0
+// Whether a locked target is within the distance ccCheckTargetRange takes one at (300 beyond
+// both bodies, 150 in a battle; the facing it also asks isn't, as the attack turns Kite to it).
+static int PcLockInReach(ccChar* pl, ccChar* t)
+{
+    if (!pl || !t) {
+        return 0;
+    }
+    float ds = game->inBattle ? 150.0f : 300.0f;
+    return t->cmndDist <= t->GetBaseParam()->width + ds + pl->GetBaseParam()->width;
+}
+int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
+int PC_InviteMenuRequest(); // port/game/net_party.cpp: the party menu for another player's invitation
+int PC_ScriptNpcTalk(ccChar* c); // port/game/net_presence.cpp: Kite talks to a server's script NPC
+ccChar* PC_ShopMenuRequest(); // ... and a shop it opens for him
+extern "C" int imoq_owner_is_server(void); // port/net: the field's owner is a server
+extern "C" int imoq_personal_claimed(void); // port/ps2/ui_state.cpp: a UI mod takes the Personal button (menu.claim)
+extern "C" void imoq_personal_press(void);
+int PC_UiPersonalBypass();                 // port/game/ui_actions.cpp: menu.open("personal") lets the claim go
+extern "C" void ps2_log(const char* fmt, ...);
 static int ccCheckTargetRange(ccChar* cmnd);
 static int Int2StrFF(char* str, int r, int k);
 
@@ -138,19 +162,7 @@ static inline int ActDisable(ccCondition* c)
     return c->sleep | c->paralysis | c->confusion | c->charm;
 }
 
-void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp)
-ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked character, else 0
-// Whether a locked target is within the distance ccCheckTargetRange takes one at (300 beyond
-// both bodies, 150 in a battle; the facing it also asks isn't, as the attack turns Kite to it).
-static int PcLockInReach(ccChar* pl, ccChar* t)
-{
-    if (!pl || !t) {
-        return 0;
-    }
-    float ds = game->inBattle ? 150.0f : 300.0f;
-    return t->cmndDist <= t->GetBaseParam()->width + ds + pl->GetBaseParam()->width;
-}
-int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
+void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp; online also a body change, other players)
 
 void ccThGameCtrl(ccTscb* tsm)
 {
@@ -342,6 +354,9 @@ void ccThGameCtrl(ccTscb* tsm)
             continue;
         }
         ccTestHook.playerReady = !ccMenu->forbid && !((ccSpcChar*)plw.pw)->CheckControlMode();
+        if (PC_StoryHolding()) {
+            ccTestHook.playerReady = 0; // (the load isn't done: the server's step may start a scene)
+        }
         int an;
 
         if (ccSys->pad[0].push & saveData->assignPADmap) {
@@ -416,17 +431,32 @@ void ccThGameCtrl(ccTscb* tsm)
 
                 if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {
                     // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
+                    // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
+                    // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
                     int coopMenu = 0;
                     int drainMenu = 0;
 
-                    // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
-                    // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
-                    if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                    ccChar* shopNpc = 0;
+
+                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (shopNpc = PC_ShopMenuRequest()) != 0) {
+                        // A server's script NPC's shop (port/game/net_presence.cpp): as the action
+                        // button opens a vendor's, on that NPC.
+                        ccChangeCmndTarget(shopNpc);
+                        cmndTargetFix = 1;
+                        pl->pauseSW = 1;
+                        cmndNum = 5;
+                        OpenMenu(ccMenu, 0x18, 1);
+                    }
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                        // As the skill menu goes on to it (the personal menu: cmndNum 1), keeping
+                        // the drained enemy as the target.
                         cmndNum = 1;
                         cmndTargetFix = 1;
                         OpenMenu(ccMenu, drainMenu, 0);
                     }
-                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (coopMenu = PC_CoopMenuRequest()) != 0) {
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1)
+                             && ((coopMenu = PC_CoopMenuRequest()) != 0 || (coopMenu = PC_InviteMenuRequest()) != 0 || (coopMenu = PC_LootMenuRequest()) != 0
+                                 || (coopMenu = PC_TradeMenuRequest()) != 0)) {
                         // As Kite's chat menu (ChatMenu): drop his target, so its prompt does not cover the menu.
                         cmndNum = 2;
                         cmndTargetFix = 1;
@@ -474,6 +504,16 @@ void ccThGameCtrl(ccTscb* tsm)
 
                     if (ccSys->pad[0].push & saveData->assignPADpersonal) {
                         if (eventMng->CheckOperate(11, 0)) {
+                            if (game->area != 0 && imoq_owner_is_server() && imoq_personal_claimed() && !PC_UiPersonalBypass()) {
+                                // a field a server runs, where the menu would stop this game while the
+                                // world goes on: a UI mod's window instead (menu.claim, mmo-server 5b)
+                                imoq_personal_press();
+                                static int logged;
+                                if (logged++ < 20) {
+                                    ps2_log("[menu] the Personal button: a UI mod's window, not the game's menu (menu.claim)");
+                                }
+                                break;
+                            }
                             cmndNum = 1;
 
                             switch (game->area) {
@@ -519,7 +559,16 @@ void ccThGameCtrl(ccTscb* tsm)
                                 break;
                             }
                             fn = cmndTarget->base->type;
-
+                            if ((fn & 0x6) && PC_NetMemberIs(cmndTarget)) { // another player: no orders (trades: the Party menu)
+                                cmndNum = 0;
+                                pl->pauseSW = 0;
+                                break;
+                            }
+                            if (PC_ScriptNpcTalk(cmndTarget)) { // a server's script NPC: the server answers (port/game/net_presence.cpp)
+                                cmndNum = 0;
+                                pl->pauseSW = 0;
+                                break;
+                            }
                             if (fn & 0x6) {
                                 if (game->area == 0) {
                                     OpenMenu(ccMenu, kMenuSpc, 1);

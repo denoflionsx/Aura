@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look Painter</title>
+<!--
+  Paint which texels of the cast's portraits and bodies are skin, hair or clothes.
+
+  1. tools/look_tables.py ISO OUTDIR --export-paint look_paint.json   (game data: stays local)
+  2. Open this page, load look_paint.json (and look_marks.json to carry on), paint, Save marks.
+  3. Put look_marks.json in tools/ and run tools/look_tables.py ISO OUTDIR to regenerate the
+     tables: painted texels take their group whatever the marked areas say, and count towards
+     which palette entries are skin and hair.
+-->
+<style>
+:root {
+  --bg: #15171c; --panel: #1d2027; --line: #2c313b; --text: #e6e8ec; --dim: #9aa1ad;
+  --accent: #5aa9ff; --skin: #ff6b5e; --hair: #4fd47a; --clothes: #c9ced8; --erase: #9aa1ad;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f4f6; --panel: #ffffff; --line: #d9dde3; --text: #1b1e24; --dim: #5d6573; --accent: #1f6fd1;
+    --skin: #d8453a; --hair: #1f9c4c; --clothes: #6b7280; --erase: #6b7280;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+main { display: flex; gap: 16px; padding: 16px; flex-wrap: wrap; }
+aside { width: 230px; flex: none; display: flex; flex-direction: column; gap: 14px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+button, select, label.file { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button:hover, label.file:hover { border-color: var(--accent); }
+button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+button:disabled { opacity: .4; cursor: default; }
+label.file input { display: none; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 6px; vertical-align: middle; }
+#list { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+#list button { text-align: left; border-color: transparent; padding: 4px 8px; }
+#list button.on { border-color: var(--accent); }
+#list button .n { color: var(--accent); margin-left: 4px; font-size: 12px; }
+.stage { flex: 1; min-width: 300px; }
+.canvasbox { overflow: auto; max-height: calc(100vh - 140px); border: 1px solid var(--line); border-radius: 8px; background: repeating-conic-gradient(#0000 0 25%, #8882 0 50%) 0 0 / 16px 16px; }
+canvas { display: block; image-rendering: pixelated; cursor: crosshair; }
+#box3d { height: calc(100vh - 140px); min-height: 360px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #22252c; position: relative; }
+#box3d canvas { image-rendering: auto; width: 100%; height: 100%; }
+#box3d .hint { position: absolute; left: 10px; bottom: 8px; color: #c8ccd4; font-size: 12px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+#status { color: var(--dim); font-variant-numeric: tabular-nums; margin-top: 8px; min-height: 20px; }
+input[type=range] { width: 100%; }
+.dim { color: var(--dim); font-size: 12px; }
+kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Look Painter</h1>
+  <span id="fileMode" class="row">
+    <label class="file">Load data (look_paint.json)<input type="file" id="dataFile" accept=".json"></label>
+    <label class="file">Load marks (look_marks.json)<input type="file" id="marksFile" accept=".json"></label>
+  </span>
+  <button id="save" disabled>Save marks</button>
+  <span class="dim" id="summary">No data loaded.</span>
+</header>
+<main>
+  <aside>
+    <section>
+      <h2>Textures</h2>
+      <div id="list"><span class="dim">Load look_paint.json first.</span></div>
+    </section>
+  </aside>
+  <div class="stage">
+    <div class="canvasbox" id="box2d"><canvas id="cv" width="10" height="10"></canvas></div>
+    <div id="box3d" hidden></div>
+    <div id="status"></div>
+  </div>
+  <aside>
+    <section>
+      <h2>Paint</h2>
+      <div class="row" id="labels">
+        <button data-l="2" class="on"><span class="swatch" style="background:var(--skin)"></span>Skin <kbd>1</kbd></button>
+        <button data-l="3"><span class="swatch" style="background:var(--hair)"></span>Hair <kbd>2</kbd></button>
+        <button data-l="1"><span class="swatch" style="background:var(--clothes)"></span>Clothes / none <kbd>3</kbd></button>
+        <button data-l="0"><span class="swatch" style="background:var(--erase)"></span>Unpaint <kbd>E</kbd></button>
+      </div>
+      <p class="dim" style="margin:8px 0 0">Clothes / none unassigns texels: neither skin nor hair, so only the Clothes sliders touch them. Unpaint removes your own paint, handing texels back to the automatic marking (which may be skin or hair): see your paint in the My paint view.</p>
+    </section>
+    <section>
+      <h2>Tool</h2>
+      <div class="row" id="tools">
+        <button data-t="brush" class="on">Brush <kbd>B</kbd></button>
+        <button data-t="fill">Fill similar <kbd>F</kbd></button>
+      </div>
+      <p class="dim" style="margin:8px 0 2px">Brush size <span id="sizeV">2</span> <kbd>[</kbd> <kbd>]</kbd></p>
+      <input type="range" id="size" min="1" max="12" value="2">
+      <p class="dim" style="margin:8px 0 2px">Fill tolerance <span id="tolV">24</span></p>
+      <input type="range" id="tol" min="0" max="120" value="24">
+      <p class="dim" style="margin:8px 0 0">Fill paints the connected texels whose colour is within the tolerance of the one clicked.</p>
+    </section>
+    <section>
+      <h2>View</h2>
+      <div class="row" id="views">
+        <button data-v="groups" class="on">Groups <kbd>V</kbd></button>
+        <button data-v="mine">My paint <kbd>M</kbd></button>
+        <button data-v="game" id="gameBtn" hidden>Game <kbd>G</kbd></button>
+        <button data-v="preview" id="previewBtn">Preview</button>
+        <button data-v="original">Original</button>
+      </div>
+      <div class="row" style="margin-top:8px"><button id="btn3d" hidden>3D model <kbd>D</kbd></button></div>
+      <p class="dim" style="margin:8px 0 2px">Overlay strength <span id="opV">55</span>%</p>
+      <input type="range" id="op" min="10" max="100" value="55">
+      <p class="dim" style="margin:8px 0 2px">Zoom <span id="zoomV"></span>× <kbd>wheel</kbd> <kbd>+</kbd> <kbd>-</kbd></p>
+      <input type="range" id="zoom" min="1" max="24" value="5">
+      <p class="dim" style="margin:8px 0 0">Groups: the result, skin red, hair green, clothes plain (painted texels stronger). My paint: only your marks, clothes blue. Preview: hair shifted 150° and saturated, clothes darkened, as a test look.</p>
+    </section>
+    <section id="lookBox" hidden>
+      <h2>Game look</h2>
+      <div id="lookSliders"></div>
+      <div class="row" style="margin-top:8px"><button id="lookReset">From imoq_look.txt</button></div>
+      <p class="dim" style="margin:8px 0 0">The Game view recolours as the game does: each palette entry by its group, as the generator will class it with your paint (sent after each stroke).</p>
+    </section>
+    <section>
+      <h2>Edit</h2>
+      <div class="row">
+        <button id="undo">Undo <kbd>Ctrl Z</kbd></button>
+        <button id="clear">Clear this texture</button>
+      </div>
+    </section>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let textures = [];          // {key, title, w, h, pal, idx, grp}
+let marks = {};             // key -> Uint8Array (0 none, 1 clothes, 2 skin, 3 hair)
+let cur = null;             // current texture
+let label = 2, tool = "brush", view = "groups";
+const undo = {};            // key -> [Uint8Array snapshots]
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const unb64 = (a) => { let s = ""; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+
+const texCanvas = document.createElement("canvas"); // the current view of the texture (also the 3D model's)
+// Painting from the 3D view (its module calls these with texel coordinates).
+function paintStart() { if (!cur) return false; snapshot(); cur.stale = !!cur.entry; return true; }
+function paintTexel(x, y, isFill) { if (isFill) fill(x, y); else brush(x, y); draw(); }
+function paintEnd() { store(); buildList(); sendMarks(); }
+function hoverTexel(x, y) { if (!cur) return; const n = y * cur.w + x, i = cur.idx[n], m = marks[cur.key][n];
+  $("status").textContent = `x ${x}  y ${y}   entry ${i}   ${["clothes", "skin", "hair"][groupAt(n)]}${m ? " (painted)" : ""}` +
+    (cur.missed ? `   — ${cur.missed} painted texel(s) the palette can't honour` : ""); }
+
+// Server mode (tools/look_server.py): results come from the generator itself.
+const SERVER = location.protocol.startsWith("http");
+let look = [0, 100, 100, 0, 100, 100, 0, 100, 100], fileLook = look.slice(), seq = 0;
+async function loadTexture(t) {
+  const r = await (await fetch(`/texture/${t.key}`)).json();
+  Object.assign(t, { w: r.w, h: r.h, pal: b64(r.palette), idx: b64(r.index), entry: b64(r.entry), loaded: true, missed: r.missed });
+  marks[t.key] = b64(r.marks);
+}
+async function sendMarks() {
+  if (!SERVER || !cur) return;
+  const t = cur, mine = ++seq;
+  t.stale = true; draw();
+  const r = await (await fetch(`/marks/${t.key}`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ marks: unb64(marks[t.key]) }) })).json();
+  if (mine !== seq) return; // a newer stroke is on its way
+  Object.assign(t, { pal: b64(r.palette), idx: b64(r.index), entry: b64(r.entry), missed: r.missed, stale: false });
+  buildList(); if (t === cur) draw();
+}
+function buildLook() {
+  const box = $("lookSliders"); box.innerHTML = "";
+  ["Clothes", "Hair", "Skin"].forEach((g, k) => {
+    const h = document.createElement("p"); h.className = "dim"; h.style.margin = "8px 0 2px"; h.textContent = g; box.appendChild(h);
+    [["Hue", -180, 180], ["Saturation", 0, 200], ["Brightness", 25, 150]].forEach(([n, lo, hi], j) => {
+      const i = k * 3 + j, row = document.createElement("div"); row.className = "row";
+      const lab = document.createElement("span"); lab.className = "dim"; lab.style.width = "90px"; lab.textContent = `${n} ${look[i]}`;
+      const sl = document.createElement("input"); sl.type = "range"; sl.min = lo; sl.max = hi; sl.value = look[i]; sl.style.flex = "1";
+      sl.oninput = () => { look[i] = +sl.value; lab.textContent = `${n} ${look[i]}`; if (view === "game") draw(); };
+      row.append(lab, sl); box.appendChild(row);
+    });
+  });
+}
+// The game's recolour (port/game/appearance.cpp: recolour_clut): the palette through the look;
+// with force (0-2), every entry as if it were in that group (painted texels before the server's
+// answer arrives).
+function gamePalette(force) {
+  const out = new Uint8Array(768), sum = [0, 0, 0], cnt = [0, 0, 0];
+  for (let i = 0; i < 256; i++) { const [, sv] = hsv(cur.pal[i * 3], cur.pal[i * 3 + 1], cur.pal[i * 3 + 2]); sum[cur.entry[i]] += sv; cnt[cur.entry[i]]++; }
+  const grey = [0, 1, 2].map((g) => cnt[g] > 0 && sum[g] / cnt[g] < 0.12);
+  for (let i = 0; i < 256; i++) {
+    // Groups here are 0 clothes, 1 skin, 2 hair; the look is ordered clothes, hair, skin (as the game's).
+    const g = force === undefined ? cur.entry[i] : force, lg = [0, 2, 1][g], L = look.slice(lg * 3, lg * 3 + 3), r0 = cur.pal[i * 3], g0 = cur.pal[i * 3 + 1], b0 = cur.pal[i * 3 + 2];
+    if (L[0] === 0 && L[1] === 100 && L[2] === 100) { out.set([r0, g0, b0], i * 3); continue; }
+    let [h, sv, v] = hsv(r0, g0, b0); const sat = L[1] / 100;
+    if (grey[g] && L[0] !== 0) { h = L[0]; const tint = 0.4 * sat; sv = sv * sat > tint ? sv * sat : tint; } else { h += L[0]; sv *= sat; }
+    v = Math.min(1, v * L[2] / 100); sv = Math.min(1, sv);
+    out.set(rgb(h, sv, v).map((x) => Math.max(0, Math.min(255, Math.round(x)))), i * 3);
+  }
+  return out;
+}
+
+function store() { try { const o = {}; for (const k in marks) if (marks[k].some((v) => v)) o[k] = unb64(marks[k]); localStorage.setItem("lookPaintMarks", JSON.stringify(o)); } catch (e) {} }
+function restore() { try { const o = JSON.parse(localStorage.getItem("lookPaintMarks") || "{}"); for (const k in o) marks[k] = b64(o[k]); } catch (e) {} }
+
+$("dataFile").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const data = JSON.parse(await f.text());
+  textures = data.textures.map((t) => ({ ...t, pal: b64(t.palette), idx: b64(t.index), grp: b64(t.group) }));
+  restore();
+  buildList(); select(textures[0]);
+  $("save").disabled = false;
+};
+$("marksFile").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const data = JSON.parse(await f.text());
+  for (const k in data.marks || {}) marks[k] = b64(data.marks[k]);
+  store(); buildList(); draw();
+};
+$("save").onclick = () => {
+  const o = {};
+  for (const k in marks) if (marks[k].some((v) => v)) o[k] = unb64(marks[k]);
+  const blob = new Blob([JSON.stringify({ version: 1, marks: o }, null, 1)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "look_marks.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+function count(key) { const m = marks[key]; let n = 0; if (m) for (const v of m) n += v ? 1 : 0; return n; }
+function buildList() {
+  const L = $("list"); L.innerHTML = "";
+  for (const t of textures) {
+    const b = document.createElement("button");
+    const n = count(t.key) || (t.painted && !marks[t.key] ? "•" : 0);
+    b.innerHTML = `${t.title}${n ? `<span class="n">${n}</span>` : ""}`;
+    b.className = t === cur ? "on" : "";
+    b.onclick = () => select(t);
+    L.appendChild(b);
+  }
+  let total = 0; for (const t of textures) total += count(t.key) ? 1 : 0;
+  $("summary").textContent = `${textures.length} textures, ${total} painted.`;
+}
+async function select(t) {
+  if (SERVER && !t.loaded) await loadTexture(t);
+  cur = t;
+  if (!marks[t.key]) marks[t.key] = new Uint8Array(t.w * t.h);
+  $("zoom").value = t.w <= 128 ? 5 : 3;
+  $("btn3d").hidden = !t.model;
+  if (!t.model && show3d) toggle3d(false);
+  buildList(); resize();
+  if (show3d && window.load3d) window.load3d(t);
+}
+function resize() { if (!cur) return; const z = +$("zoom").value; $("zoomV").textContent = z; cv.width = cur.w * z; cv.height = cur.h * z; draw(); }
+
+// The colour of texel n as the view shows it.
+function hsv(r, g, b) { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let h = 0;
+  if (d) { h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360; }
+  return [h, mx ? d / mx : 0, mx / 255]; }
+function rgb(h, s, v) { h = ((h % 360) + 360) % 360; const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255]; }
+const GROUP_OF_LABEL = [null, 0, 1, 2];
+function groupAt(n) {
+  const m = marks[cur.key][n];
+  if (cur.entry) return cur.stale && m ? GROUP_OF_LABEL[m] : cur.entry[cur.idx[n]];
+  return m ? GROUP_OF_LABEL[m] : cur.grp[n];
+}
+
+function draw() {
+  if (!cur) return;
+  const z = +$("zoom").value, op = +$("op").value / 100, w = cur.w, h = cur.h;
+  const img = ctx.createImageData(w, h), d = img.data, m = marks[cur.key];
+  const skin = [255, 90, 80], hair = [70, 220, 110];
+  const gp = view === "game" && cur.entry ? gamePalette() : null;
+  const gpAs = gp && cur.stale ? [0, 1, 2].map((g) => gamePalette(g)) : null; // painted, answer pending
+  for (let n = 0; n < w * h; n++) {
+    const i = cur.idx[n]; let r = cur.pal[i * 3], g = cur.pal[i * 3 + 1], b = cur.pal[i * 3 + 2];
+    if (gp) {
+      const p = gpAs && m[n] ? gpAs[GROUP_OF_LABEL[m[n]]] : gp;
+      d[n * 4] = p[i * 3]; d[n * 4 + 1] = p[i * 3 + 1]; d[n * 4 + 2] = p[i * 3 + 2]; d[n * 4 + 3] = 255; continue;
+    }
+    const gr = groupAt(n);
+    if (view === "groups" && gr) {
+      const c = gr === 1 ? skin : hair, o = m[n] ? Math.min(1, op + 0.25) : op;
+      r = r * (1 - o) + c[0] * o; g = g * (1 - o) + c[1] * o; b = b * (1 - o) + c[2] * o;
+    } else if (view === "groups" && m[n] === 1) {
+      r = r * 0.5 + 128; g = g * 0.5 + 128; b = b * 0.5 + 128; // painted clothes: lightened
+    } else if (view === "mine") { // only what was painted: skin red, hair green, clothes blue
+      const lab = m[n];
+      if (lab) { const c = lab === 2 ? skin : lab === 3 ? hair : [90, 150, 255]; r = r * 0.3 + c[0] * 0.7; g = g * 0.3 + c[1] * 0.7; b = b * 0.3 + c[2] * 0.7; }
+      else { r *= 0.35; g *= 0.35; b *= 0.35; }
+    } else if (view === "preview") {
+      let [hh, s, v] = hsv(r, g, b);
+      if (gr === 2) { if (s < 0.12) { hh = 150; s = 0.5; } else { hh += 150; s = Math.min(1, s * 2); } v = Math.min(1, v * 1.3); }
+      else if (gr === 0) { s = 0; v *= 0.35; }
+      [r, g, b] = rgb(hh, s, v);
+    }
+    d[n * 4] = r; d[n * 4 + 1] = g; d[n * 4 + 2] = b; d[n * 4 + 3] = 255;
+  }
+  if (cur.alpha) for (let n = 0; n < w * h; n++) d[n * 4 + 3] = cur.alpha[n]; // the model's cut-outs
+  const tmp = texCanvas; tmp.width = w; tmp.height = h; tmp.getContext("2d").putImageData(img, 0, 0);
+  if (window.on3dTexture) window.on3dTexture();
+  ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(tmp, 0, 0, w * z, h * z);
+  if (z >= 4) { // a faint 16-texel grid
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = 16; x < w; x += 16) { ctx.moveTo(x * z + 0.5, 0); ctx.lineTo(x * z + 0.5, h * z); }
+    for (let y = 16; y < h; y += 16) { ctx.moveTo(0, y * z + 0.5); ctx.lineTo(w * z, y * z + 0.5); }
+    ctx.stroke();
+  }
+}
+
+function texelAt(e) { const r = cv.getBoundingClientRect(), z = +$("zoom").value;
+  const x = Math.floor((e.clientX - r.left) / z), y = Math.floor((e.clientY - r.top) / z);
+  return x >= 0 && y >= 0 && x < cur.w && y < cur.h ? [x, y] : null; }
+function snapshot() { const s = (undo[cur.key] ||= []); s.push(marks[cur.key].slice()); if (s.length > 60) s.shift(); }
+function brush(x, y) { const r = +$("size").value - 1, m = marks[cur.key];
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (dx * dx + dy * dy > r * r + r) continue; const X = x + dx, Y = y + dy;
+    if (X >= 0 && Y >= 0 && X < cur.w && Y < cur.h) m[Y * cur.w + X] = label; } }
+function fill(x, y) { const m = marks[cur.key], w = cur.w, h = cur.h, tol = +$("tol").value;
+  const col = (n) => { const i = cur.idx[n]; return [cur.pal[i * 3], cur.pal[i * 3 + 1], cur.pal[i * 3 + 2]]; };
+  const c0 = col(y * w + x), seen = new Uint8Array(w * h), st = [y * w + x]; seen[st[0]] = 1;
+  while (st.length) { const n = st.pop(), c = col(n);
+    if (Math.hypot(c[0] - c0[0], c[1] - c0[1], c[2] - c0[2]) > tol) continue;
+    m[n] = label; const px = n % w, py = (n / w) | 0;
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = px + ax, Y = py + ay;
+      if (X >= 0 && Y >= 0 && X < w && Y < h && !seen[Y * w + X]) { seen[Y * w + X] = 1; st.push(Y * w + X); } } } }
+
+let down = false;
+cv.addEventListener("pointerdown", (e) => { if (!cur) return; const p = texelAt(e); if (!p) return; snapshot();
+  if (tool === "fill") { cur.stale = !!cur.entry; fill(p[0], p[1]); draw(); store(); buildList(); sendMarks(); return; }
+  down = true; cv.setPointerCapture(e.pointerId); cur.stale = !!cur.entry; brush(p[0], p[1]); draw(); });
+cv.addEventListener("pointermove", (e) => { if (!cur) return; const p = texelAt(e);
+  if (p) { const n = p[1] * cur.w + p[0], i = cur.idx[n], m = marks[cur.key][n];
+    $("status").textContent = `x ${p[0]}  y ${p[1]}   entry ${i}   rgb ${cur.pal[i * 3]},${cur.pal[i * 3 + 1]},${cur.pal[i * 3 + 2]}   ` +
+      `${["clothes", "skin", "hair"][groupAt(n)]}${m ? " (painted)" : ""}` +
+      (cur.missed ? `   — ${cur.missed} painted texel(s) the palette can't honour` : "") + (cur.stale ? "   updating…" : ""); }
+  if (down && p) { brush(p[0], p[1]); draw(); } });
+cv.addEventListener("pointerup", () => { if (down) { down = false; store(); buildList(); sendMarks(); } });
+
+function pick(group, attr, val) { for (const b of $(group).children) b.classList.toggle("on", b.dataset[attr] === String(val)); }
+$("labels").onclick = (e) => { const b = e.target.closest("button"); if (b) { label = +b.dataset.l; pick("labels", "l", label); } };
+$("tools").onclick = (e) => { const b = e.target.closest("button"); if (b) { tool = b.dataset.t; pick("tools", "t", tool); } };
+$("views").onclick = (e) => { const b = e.target.closest("button"); if (b) { view = b.dataset.v; pick("views", "v", view); draw(); } };
+$("size").oninput = () => { $("sizeV").textContent = $("size").value; };
+$("tol").oninput = () => { $("tolV").textContent = $("tol").value; };
+$("op").oninput = () => { $("opV").textContent = $("op").value; draw(); };
+$("zoom").oninput = resize;
+// Mouse wheel: zoom about the pointer, keeping the texel under it in place.
+cv.addEventListener("wheel", (e) => {
+  if (!cur) return;
+  e.preventDefault();
+  const box = cv.parentElement, r = cv.getBoundingClientRect(), z0 = +$("zoom").value;
+  const z1 = Math.max(1, Math.min(24, z0 + (e.deltaY < 0 ? 1 : -1)));
+  if (z1 === z0) return;
+  const tx = (e.clientX - r.left) / z0, ty = (e.clientY - r.top) / z0; // texel under the pointer
+  const bx = e.clientX - box.getBoundingClientRect().left, by = e.clientY - box.getBoundingClientRect().top;
+  $("zoom").value = z1; resize();
+  box.scrollLeft = tx * z1 - bx; box.scrollTop = ty * z1 - by;
+}, { passive: false });
+$("undo").onclick = () => { const s = undo[cur && cur.key]; if (s && s.length) { marks[cur.key] = s.pop(); draw(); store(); buildList(); sendMarks(); } };
+$("clear").onclick = () => { if (cur && confirm(`Clear all marks on ${cur.title}?`)) { snapshot(); marks[cur.key].fill(0); draw(); store(); buildList(); sendMarks(); } };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === "z") { $("undo").click(); e.preventDefault(); return; }
+  const lab = { "1": 2, "2": 3, "3": 1, e: 0 }[k];
+  if (lab !== undefined) { label = lab; pick("labels", "l", label); }
+  else if (k === "b" || k === "f") { tool = k === "b" ? "brush" : "fill"; pick("tools", "t", tool); }
+  else if (k === "v") { view = view === "groups" ? "preview" : view === "preview" ? "original" : "groups"; pick("views", "v", view); draw(); }
+  else if (k === "g" && SERVER) { view = view === "game" ? "groups" : "game"; pick("views", "v", view); draw(); }
+  else if (k === "d" && cur && cur.model) { toggle3d(); }
+  else if (k === "m") { view = view === "mine" ? "groups" : "mine"; pick("views", "v", view); draw(); }
+  else if (k === "[" || k === "]") { const s = $("size"); s.value = +s.value + (k === "]" ? 1 : -1); s.oninput(); }
+  else if (k === "+" || k === "=" || k === "-") { const z = $("zoom"); z.value = +z.value + (k === "-" ? -1 : 1); resize(); }
+});
+$("zoomV").textContent = $("zoom").value;
+let show3d = false;
+function toggle3d(on) {
+  show3d = on === undefined ? !show3d : on;
+  if (show3d && !(cur && cur.model)) show3d = false;
+  $("box2d").hidden = show3d; $("box3d").hidden = !show3d; $("btn3d").classList.toggle("on", show3d);
+  if (show3d && window.load3d) window.load3d(cur);
+}
+$("btn3d").onclick = () => toggle3d();
+$("lookReset").onclick = () => { look = fileLook.slice(); buildLook(); draw(); };
+if (SERVER) {
+  $("fileMode").hidden = true; $("gameBtn").hidden = false; $("previewBtn").hidden = true; $("lookBox").hidden = false;
+  $("save").disabled = false; $("save").textContent = "Download marks";
+  $("summary").textContent = "Live: marks save to tools/look_marks.json as you paint.";
+  fetch("/list").then((r) => r.json()).then((data) => {
+    textures = data.textures; fileLook = data.look.slice(0, 9); look = fileLook.slice(); buildLook();
+    buildList(); select(textures[0]);
+  });
+}
+</script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+// The 3D view: a body's model from the server (the decomp's glTF export), textured with the page's
+// current view of its texture, painted by clicking it. The export's texture is stored bottom-up
+// relative to the game's, so a UV maps to texel (u * w, h - 1 - v * h), and the view's canvas is
+// flipped on upload.
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const box = document.getElementById("box3d");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+box.appendChild(renderer.domElement);
+const hint = document.createElement("div"); hint.className = "hint";
+hint.textContent = "Left: paint   Right: rotate   Middle: pan   Wheel: zoom"; box.appendChild(hint);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+const tex = new THREE.CanvasTexture(texCanvas);
+tex.flipY = true; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
+let model = null, loadedKey = null, meshes = [];
+
+window.on3dTexture = () => { tex.needsUpdate = true; };
+function resize() { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(box);
+
+window.load3d = async (t) => {
+  if (!t || !t.model || loadedKey === t.key) { resize(); return; }
+  loadedKey = t.key;
+  if (model) { scene.remove(model); model = null; meshes = []; }
+  const gltf = await new GLTFLoader().loadAsync(t.model);
+  if (loadedKey !== t.key) return;
+  model = gltf.scene;
+  let alphaSrc = null;
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.material.name === "shadow" || !o.geometry.attributes.uv) { o.visible = false; return; }
+    if (!alphaSrc && o.material.map) alphaSrc = o.material.map.image;
+    o.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: 0.5 });
+    meshes.push(o);
+  });
+  // The texture's alpha (cut-out hair and the like), in the game's row order.
+  if (alphaSrc && t.w) {
+    const c = document.createElement("canvas"); c.width = t.w; c.height = t.h; const g = c.getContext("2d");
+    g.drawImage(alphaSrc, 0, 0, t.w, t.h); const px = g.getImageData(0, 0, t.w, t.h).data;
+    t.alpha = new Uint8Array(t.w * t.h);
+    for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) t.alpha[(t.h - 1 - y) * t.w + x] = px[(y * t.w + x) * 4 + 3];
+    draw();
+  }
+  scene.add(model);
+  model.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(model), c = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3()).length();
+  controls.target.copy(c); camera.position.set(c.x, c.y, c.z + size * 1.4); camera.near = size / 200; camera.far = size * 20;
+  camera.updateProjectionMatrix(); controls.update(); resize();
+};
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function texelAt3d(e) {
+  if (!cur || !meshes.length) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(meshes, false).find((h) => h.uv && (!cur.alpha || alphaAt(h.uv) >= 128));
+  if (!hit) return null;
+  return uvTexel(hit.uv);
+}
+function uvTexel(uv) {
+  const u = ((uv.x % 1) + 1) % 1, v = ((uv.y % 1) + 1) % 1;
+  return [Math.min(cur.w - 1, Math.floor(u * cur.w)), cur.h - 1 - Math.min(cur.h - 1, Math.floor(v * cur.h))];
+}
+function alphaAt(uv) { const [x, y] = uvTexel(uv); return cur.alpha[y * cur.w + x]; }
+
+let painting = false;
+renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  const p = texelAt3d(e); if (!p || !paintStart()) return;
+  painting = tool !== "fill";
+  paintTexel(p[0], p[1], tool === "fill");
+  if (painting) renderer.domElement.setPointerCapture(e.pointerId); else paintEnd();
+});
+renderer.domElement.addEventListener("pointermove", (e) => {
+  const p = texelAt3d(e); if (!p) return;
+  hoverTexel(p[0], p[1]);
+  if (painting) paintTexel(p[0], p[1], false);
+});
+renderer.domElement.addEventListener("pointerup", () => { if (painting) { painting = false; paintEnd(); } });
+
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>

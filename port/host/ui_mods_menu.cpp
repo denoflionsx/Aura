@@ -8,8 +8,11 @@
 // from the first menu of its chain.
 #include "host/ui_mods_internal.h"
 
-#include "include/pc_hud.h"
 #include "ps2/ui_state_host.h"
+#include "include/pc_hud.h" // (imoq_item_protected)
+#if __has_include("net/online.h") // (the online branch: the party of players, request 64)
+#include "net/online.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -208,6 +211,54 @@ int l_release(lua_State* L)
     return set_replacement(L, false);
 }
 
+// menu.claim(id): on a field a server runs, the button that opens menu `id` doesn't open it (the
+// game's menu would stop this game while the world goes on); this mod gets on("menu_claimed", id)
+// instead. Elsewhere the game's menu opens as ever. Only "personal" for now. menu.unclaim(id).
+int l_claim(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    if (std::strcmp(id, "personal") != 0) {
+        return luaL_error(L, "menu.claim: only \"personal\" can be claimed");
+    }
+    Mod& m = mod_of(L);
+    if (std::find(m.menus_claimed.begin(), m.menus_claimed.end(), id) == m.menus_claimed.end()) {
+        m.menus_claimed.push_back(id);
+    }
+    return 0;
+}
+
+int l_unclaim(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    Mod& m = mod_of(L);
+    m.menus_claimed.erase(std::remove(m.menus_claimed.begin(), m.menus_claimed.end(), id), m.menus_claimed.end());
+    return 0;
+}
+
+// menu.open("personal"): the game's own Personal menu, as its button opens it, past the claim
+// (mmo-server 5c: what a mod's window doesn't do, such as the key items' readings); only on the
+// player's click, with no menu open, when the game could open it (game.personal_ready).
+int l_open(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    if (std::strcmp(id, "personal") != 0) {
+        return luaL_error(L, "menu.open: only \"personal\" can be opened");
+    }
+    Mod& m = mod_of(L);
+    const char* why = !g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type >= 0 ? "menu open"
+        : !g_menu_state_p->personal_ready ? "not now"
+        : !may_act_menu(m) ? "no click"
+                           : nullptr;
+    if (why) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, why);
+        return 2;
+    }
+    personal_open_request();
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // menu.close(): closes the game's open menu, as Cancel would; only on the player's click.
 int l_close(lua_State* L)
 {
@@ -263,9 +314,8 @@ const ActName kActs[] = {
     { "present", IMOQ_ACT_PRESENT, "trade" },
     { "tutorial", IMOQ_ACT_TUTORIAL, "tutorial" },
     { "grunty_feed", IMOQ_ACT_FEED, "breeder" },
-    // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
+    // (the game has no unequip)
     { "unequip", 0, "personal" },
-    { "party_leave", 0, "personal" },
 };
 
 // game.options' ids, in IMOQ_OPT_* order.
@@ -582,7 +632,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, party_invite, party_leave, party_remove_player, trade_request, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
         return "?";
     }
     if (!act->kind) {
@@ -873,10 +923,114 @@ int name_act(lua_State* L, const char* name)
     return act_result(L, why == nullptr, why);
 }
 
+// The party of players (request 64), as the Online (F4) window's buttons, no menu needed:
+//   menu.act("party_invite", peer)         asks the player to join (the answer: on("party_invite"))
+//   menu.act("party_leave")                leaves the party; its leader breaks it up
+//   menu.act("party_remove_player", peer)  its leader puts a player out
+//   menu.act("trade_request", peer)        asks the player to trade (request 65; the answer:
+//                                          on("trade_request")), as the Party menu's Trade does
+// peer: a game.players entry's, or the entry. act: do it (menu.act); otherwise only whether it
+// would be done (menu.can).
+bool is_party_net(const char* name)
+{
+    return std::strcmp(name, "party_invite") == 0 || std::strcmp(name, "party_leave") == 0 || std::strcmp(name, "party_remove_player") == 0
+        || std::strcmp(name, "trade_request") == 0;
+}
+
+int party_net(lua_State* L, const char* name, bool act)
+{
+    bool leave = std::strcmp(name, "party_leave") == 0, invite = std::strcmp(name, "party_invite") == 0;
+    bool trade = std::strcmp(name, "trade_request") == 0;
+    bool which = !leave && (act || lua_gettop(L) > 1); // (menu.can(name) alone: no one in particular)
+    int peer = -1;
+    if (which) {
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "peer");
+            peer = static_cast<int>(luaL_checkinteger(L, -1));
+            lua_pop(L, 1);
+        }
+        else {
+            peer = static_cast<int>(luaL_checkinteger(L, 2));
+        }
+    }
+    const char* why = nullptr;
+#if __has_include("net/online.h")
+    if (!online::active()) {
+        why = "offline";
+    }
+    else {
+        online::Party party = online::party();
+        bool member = party.in && std::find(party.members.begin(), party.members.end(), peer) != party.members.end();
+        if (leave) {
+            why = party.in ? nullptr : "not in a party";
+        }
+        else if (trade) {
+            // The game trades only with the players in Kite's party whose characters are here (its
+            // Party menu's Trade), and while he is free: no menu open, no fight, no trade under way.
+            const imoq_ui_state& s = *g_menu_state_p;
+            bool here = false;
+            for (int i = 0; i < s.trade_peer_count && i < 2; i++) {
+                here = here || s.trade_peers[i] == peer;
+            }
+            why = which && !member                              ? "not in the party"
+                : which && !here                                    ? "not here" // (Kite himself too)
+                : !s.valid || !s.trade_free || s.menu_type >= 0     ? "busy"
+                                                                   : nullptr;
+        }
+        else if (invite) {
+            if (which) {
+                online::RemotePlayer r[net::kMaxPeers];
+                int n = online::remote_players(r, net::kMaxPeers);
+                why = "not here";
+                for (int i = 0; i < n; i++) {
+                    if (r[i].peer == peer && r[i].has_info) { // (a server has none)
+                        why = nullptr;
+                    }
+                }
+            }
+            if (!why) {
+                why = member ? "already in a party"
+                    : party.in && !party.leading ? "not the party's leader"
+                    : static_cast<int>(party.members.size()) >= online::kPartyMax ? "party full"
+                                                                                 : nullptr;
+            }
+        }
+        else {
+            why = !party.in ? "not in a party" : !party.leading ? "not the party's leader" : which && (!member || peer == party.leader) ? "not in the party" : nullptr;
+        }
+    }
+#else
+    why = "offline";
+#endif
+    if (act && !may_act_menu(mod_of(L))) {
+        why = "no click";
+    }
+#if __has_include("net/online.h")
+    if (act && !why) {
+        if (leave) {
+            online::leave_party();
+        }
+        else if (trade) {
+            ps2::trade_request(peer);
+        }
+        else if (invite) {
+            online::invite(peer);
+        }
+        else {
+            online::remove_member(peer);
+        }
+    }
+#endif
+    return act_result(L, why == nullptr, why);
+}
+
 int l_act(lua_State* L)
 {
     if (std::strncmp(luaL_checkstring(L, 1), "name_", 5) == 0) {
         return name_act(L, lua_tostring(L, 1));
+    }
+    if (is_party_net(lua_tostring(L, 1))) {
+        return party_net(L, lua_tostring(L, 1), true);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;
@@ -904,6 +1058,9 @@ int l_act(lua_State* L)
 // action is available in the open menu at all. The game still checks again when it runs one.
 int l_can(lua_State* L)
 {
+    if (is_party_net(luaL_checkstring(L, 1))) {
+        return party_net(L, lua_tostring(L, 1), false);
+    }
     if (lua_gettop(L) == 1) { // (the action alone: available in the open menu now, whatever its arguments)
         const char* name = luaL_checkstring(L, 1);
         for (const ActName& k : kActs) {
@@ -929,7 +1086,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, party_invite, party_leave, party_remove_player, trade_request, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;
@@ -1121,6 +1278,39 @@ namespace {
 std::map<long long, imoq_gate_preview> g_gate_areas;
 long long g_gate_asked = -1;
 } // namespace
+
+// What every loaded mod locks (menu.protect), for the game: a mod stopped by an error keeps its
+// locks (they fail safe); a reload or an unload lets them go, and the mods lock again as they load.
+void publish_protected()
+{
+    std::vector<int> codes;
+    for (const auto& m : mods_loaded()) {
+        codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
+    }
+    ps2::items_set_protected(codes);
+}
+
+std::vector<InviteAnswer> trade_answers()
+{
+    std::vector<InviteAnswer> out;
+#if __has_include("net/online.h")
+    for (const online::InviteAnswer& a : online::take_trade_answers()) {
+        out.push_back({ a.peer, a.name, a.accepted, a.reason });
+    }
+#endif
+    return out;
+}
+
+std::vector<InviteAnswer> invite_answers()
+{
+    std::vector<InviteAnswer> out;
+#if __has_include("net/online.h")
+    for (const online::InviteAnswer& a : online::take_invite_answers()) {
+        out.push_back({ a.peer, a.name, a.accepted, a.reason });
+    }
+#endif
+    return out;
+}
 
 // The gate's STATUS rows for three words (game.gate_status, game.area_info): { label, ranks, gems }
 // each, a word's rank 1-3 where its parameter decides the row (the highest priority first), false
@@ -1555,22 +1745,13 @@ void dialog_test(std::vector<int>* asked)
     g_dialog_test = asked;
 }
 
-void publish_protected()
-{
-    std::vector<int> codes;
-    for (const auto& m : mods_loaded()) {
-        codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
-    }
-    ps2::items_set_protected(codes);
-}
-
 void open_menu(lua_State* L)
 {
     static const luaL_Reg dfns[] = { { "next", l_dialog_next }, { "choose", l_dialog_choose }, { nullptr, nullptr } };
     luaL_newlib(L, dfns);
     lua_setglobal(L, "dialog");
-    static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
-        { "close", l_close }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
+    static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release }, { "claim", l_claim }, { "unclaim", l_unclaim },
+        { "close", l_close }, { "open", l_open }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
         { "back", l_back }, { "page", l_page }, { "protect", l_protect }, { "unprotect", l_unprotect }, { "protected", l_protected },
         { "protected_items", l_protected_items }, { nullptr, nullptr } };
     luaL_newlib(L, fns);

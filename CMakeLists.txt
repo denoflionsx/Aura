@@ -4,7 +4,8 @@ project(Aura LANGUAGES C CXX)
 option(IMOQ_BUILD_GAME "Compile the game sources (game/)" OFF)
 # Testing switches: the IMOQ_TEST_* variables, the debug options (--debug-strong, --debug-mode,
 # --test-hook, --warp-to ...) and the Debug menu's Warp and Save anywhere. On for development and
-# for smoke tests. tools/package.py turns it off for distribution (docs/testing.md).
+# for the release's smoke test; tools/package.py and the web release turn it off for the builds
+# that ship, where port/main.cpp drops them at start (docs/testing.md).
 option(IMOQ_TEST_SWITCHES "Testing switches (IMOQ_TEST_* and the debug options); off in shipped builds" ON)
 if(IMOQ_TEST_SWITCHES)
     add_compile_definitions(IMOQ_TEST_SWITCHES=1)
@@ -259,6 +260,9 @@ if(TARGET imoq_miniz)
     target_compile_options(imoq_texpack PRIVATE -Wall -Wextra)
     target_link_options(imoq_texpack PRIVATE ${IMOQ_LINK_FLAGS})
 endif()
+add_executable(net_test "${CMAKE_CURRENT_SOURCE_DIR}/tools/net_test/net_test.cpp")
+target_link_libraries(net_test PRIVATE imoq_net)
+target_link_options(net_test PRIVATE ${IMOQ_LINK_FLAGS})
 
 # Movie decoder library: FFmpeg's MPEG-2 decoder (LGPL) behind the C API of port/mpeg/mpg_api.h,
 # built as imoq_mpeg.dll / libimoq_mpeg.so next to the executable and loaded at run time by
@@ -674,7 +678,7 @@ if(IMOQ_WEB)
                 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
                 target_compile_options(imgui PRIVATE --use-port=emdawnwebgpu -O2)
                 target_include_directories(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/sdl_shim")
-                target_sources(imoq_host PRIVATE port/host/overlay_game.cpp port/web/web_overlay.cpp)
+                target_sources(imoq_host PRIVATE port/host/overlay_game.cpp port/web/web_overlay.cpp port/host/overlay_online.cpp)
                 target_link_libraries(imoq_host PRIVATE imgui)
             endif()
         else()
@@ -700,6 +704,7 @@ if(TARGET imgui AND TARGET imoq_lua AND TARGET imoq_miniz)
         port/host/ui_mods_settings.cpp
         port/host/ui_mods_input.cpp
         port/host/ui_mods_menu.cpp
+        port/host/ui_mods_chat.cpp
         port/host/ui_mods_hotkeys.cpp)
     target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
     target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
@@ -768,7 +773,7 @@ if(IMOQ_BUILD_GAME)
     target_sources(imoq PRIVATE $<TARGET_OBJECTS:imoq_game>)
     target_compile_definitions(imoq PRIVATE IMOQ_BUILD_GAME)
 else()
-    target_sources(imoq PRIVATE port/selftest.cpp)
+    target_sources(imoq PRIVATE port/selftest.cpp port/game/net_valid.cpp)
     target_compile_options(imoq PRIVATE ${IMOQ_QUOTE_INCLUDES})
 endif()
 

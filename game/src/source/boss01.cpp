@@ -1225,6 +1225,8 @@ void ccBoss01::OnDataDrainAtk()
 
         if (count == 45) {
             int pn = ccPartyManager.CheckMemberID(targetChar->base->id);
+            extern bool PC_BossFollows(ccBoss * b); // (a server's boss: its drain's scene plays where it says)
+            if (!PC_BossFollows(this))
             ccMenu->RequestStreamMenu(20, 1 << pn);
 
             actCount = 0;
@@ -1314,7 +1316,6 @@ void ccBoss01::OnMagicAtk()
             num = 8;
             life = 100;
             m_effForce = nullptr;
-
             for (i = 0; i < 3; i++) {
                 ch = ccPartyManager.GetMemberChar(i);
                 if (ccCheckTarget(ch) && !ch->condition.dead) {

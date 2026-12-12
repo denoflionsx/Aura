@@ -1,5 +1,12 @@
+// The rows of the port's pages in the desktop's Options menu (port/include/pc_desktop.h,
+// docs/desktop.md): what the overlay's Graphics & Display window sets, as a list of choices the
+// game's own menu windows draw. Each change applies and is saved at once (imoq_settings.ini).
 #include "include/pc_desktop.h"
 #include "include/pc_loc.h"
+
+#if __has_include("net/online.h") // (the online branch: its pages, port/host/desktop_world.cpp, desktop_updates.cpp)
+#define IMOQ_DT_ONLINE 1
+#endif
 
 #include "host/config_file.h"
 #include "host/mod_updates.h"
@@ -761,20 +768,25 @@ extern "C" int imoq_smooth_running()
 
 extern "C" int imoq_dt_page_available(int page)
 {
-    if (page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS) {
-#if defined(__EMSCRIPTEN__) && defined(IMOQ_HAVE_ASSETS)
-        return !assets::mods_folder().empty();
-#elif defined(__EMSCRIPTEN__)
-        return 0;
+#if defined(__EMSCRIPTEN__)
+    // (a browser: no folders or disc image; Data and Mods when the page was given a mods folder)
+    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS
+        || ((page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS) && !assets::mods_folder().empty());
+#elif defined(IMOQ_DT_ONLINE)
+    return page >= 0 && page < PC_DT_PAGES;
 #else
-        return 1;
+    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS || page == PC_DT_PAGE_SETTINGS; // (imoq.ini, The World's sign-in and updates: the online branch's)
 #endif
-    }
-    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS;
 }
 
+// PC Settings: the port's pages this build has, each opening its page.
 namespace {
-const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA };
+#ifdef __EMSCRIPTEN__
+#define GAME_PAGE_ABOUT "autosave, room changes"
+#else
+#define GAME_PAGE_ABOUT "the window, renderer, name"
+#endif
+const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 
 int settings_page(int row)
 {
@@ -796,6 +808,36 @@ int settings_rows()
     return n;
 }
 } // namespace
+
+#ifndef IMOQ_DT_ONLINE
+// Without the online branch's pages: The World goes straight in, and no update waits.
+extern "C" void imoq_dt_world_begin(void) {}
+extern "C" int imoq_dt_world_skip(void) { return 1; }
+extern "C" int imoq_dt_world_result(void) { return 1; }
+extern "C" void imoq_dt_world_auto(void) {}
+extern "C" int imoq_dt_world_back(void) { return 0; }
+extern "C" int imoq_dt_world_cursor(void) { return -1; }
+extern "C" int imoq_dt_world_rows(void) { return 0; }
+extern "C" int imoq_dt_world_kind(int) { return PC_DT_INFO; }
+extern "C" void imoq_dt_world_row(int, char* label, int label_size, char* value, int value_size)
+{
+    copy(label, label_size, "");
+    copy(value, value_size, "");
+}
+extern "C" void imoq_dt_world_text(int, char* text, int size) { copy(text, size, ""); }
+extern "C" int imoq_dt_world_text_max(int) { return 24; }
+extern "C" void imoq_dt_world_set_text(int, const char*) {}
+extern "C" int imoq_dt_world_step(int) { return 0; }
+extern "C" int imoq_dt_updates_rows(void) { return 0; }
+extern "C" int imoq_dt_updates_kind(int) { return PC_DT_INFO; }
+extern "C" void imoq_dt_updates_row(int, char* label, int label_size, char* value, int value_size)
+{
+    copy(label, label_size, "");
+    copy(value, value_size, "");
+}
+extern "C" int imoq_dt_updates_step(int, int) { return 0; }
+extern "C" int imoq_dt_update_waiting(void) { return 0; }
+#endif
 
 extern "C" int imoq_dt_rows(int page)
 {
@@ -853,9 +895,19 @@ extern "C" int imoq_dt_kind(int page, int i)
     if (page == PC_DT_PAGE_SETTINGS) {
         return PC_DT_ACTION;
     }
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_kind(i);
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return imoq_dt_world_kind(i);
+    }
     if (page == PC_DT_PAGE_DATA) {
         i = data_index(i);
-        return i == kDataInfo || i == kDataDisc ? PC_DT_INFO : PC_DT_ACTION;
+#ifdef IMOQ_DT_ONLINE
+        return i == kDataInfo ? PC_DT_INFO : i == kDataDisc ? PC_DT_TEXT : PC_DT_ACTION;
+#else
+        return i == kDataInfo || i == kDataDisc ? PC_DT_INFO : PC_DT_ACTION; // (the disc image: --iso, without imoq.ini to keep a typed one)
+#endif
     }
     if (page == PC_DT_PAGE_MODS) {
         return i < mods_shown() ? PC_DT_CHOICE : PC_DT_ACTION;
@@ -864,13 +916,17 @@ extern "C" int imoq_dt_kind(int page, int i)
     return it.what == Item::kIni ? it.ini->kind : it.what == Item::kRestart || it.what == Item::kDiscs ? PC_DT_ACTION : PC_DT_CHOICE;
 }
 
-extern "C" int imoq_dt_text_max(int, int)
+extern "C" int imoq_dt_text_max(int page, int i)
 {
-    return 63;
+    return page == PC_DT_PAGE_WORLD ? imoq_dt_world_text_max(i) : 63; // (63: dtmenu.cpp's pc_dt_edit)
 }
 
 extern "C" void imoq_dt_text(int page, int i, char* text, int size)
 {
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_text(i, text, size);
+        return;
+    }
     if (page == PC_DT_PAGE_DATA && data_index(i) == kDataDisc) {
         std::string v = config::get("iso");
         copy(text, size, v.empty() ? config::path("iso") : v);
@@ -888,6 +944,10 @@ extern "C" void imoq_dt_text(int page, int i, char* text, int size)
 
 static void set_text_impl(int page, int i, const char* text)
 {
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_set_text(i, text);
+        return;
+    }
     if (page == PC_DT_PAGE_DATA && data_index(i) == kDataDisc && text) {
         std::string t = text;
         while (!t.empty() && t.back() == ' ') {
@@ -975,6 +1035,12 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
 
 static int step_impl(int page, int i, int dir)
 {
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_step(i, dir);
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return dir ? imoq_dt_world_step(i) : 0;
+    }
     if (page == PC_DT_PAGE_DATA) {
         return data_step(data_index(i));
     }

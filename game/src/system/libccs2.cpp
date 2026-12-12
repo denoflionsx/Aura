@@ -158,6 +158,11 @@ struct FrameNote {
     unsigned int param;
 };
 
+} // namespace
+// port/game/body.cpp: entry i of a motion made from another body's (issue #16) keeps this body's
+// own bone offset: only its turning comes from the motion, so the limbs keep their lengths.
+int PC_AnmRetargetTrans(const ccAnmChunk* chunk, unsigned int i, float* tr, const float* own);
+namespace {
 struct alignas(16) AnmObjCtrlScratch {
     sceVu0FVECTOR tr;
     sceVu0FMATRIX m0;
@@ -3282,6 +3287,9 @@ void ccStream::DecodeF_Obj()
                 obj->dispSW = (s->dispSW & 1) | 2;
             }
 
+            if (anm) {
+                PC_AnmRetargetTrans(anm->anmChunk, s->myID, s2->pos, obj->matrix[3]); // (a made motion: this body's bone lengths, hip height)
+            }
             ccStreamRecordObj(this, s->myID, coord, 0, s2->pos, s2->rot, s2->scale, s->transparency, obj->dispSW);
             obj->SetMatrix_PosRotZYXScale(s2->pos, s2->rot, s2->scale);
             obj->SetTransparency(s->transparency);
@@ -3869,6 +3877,10 @@ void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time, float run_blend)
         }
         ccAnmCtrlFVec3_Set(s->m1, work, time, ctrl->flag.scale);
         ccAnmCtrlFloat_Set(s->tp, work, time, ctrl->flag.tp, 1.0f);
+        if (wp->anmIndex->ccstag == 0x100) {
+            ccObj* own = (ccObj*)wp->anmIndex->subst;
+            PC_AnmRetargetTrans(anmChunk, (unsigned int)(wp->anmIndex - anmIndex), s->tr, own->matrix[3]); // (this body's bone lengths, hip height)
+        }
 
         sceVu0MulMatrix(s->m0, s->m2, s->m1);
         sceVu0TransMatrix(s->m0, s->m0, s->tr);

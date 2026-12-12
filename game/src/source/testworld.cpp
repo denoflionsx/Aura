@@ -2,6 +2,8 @@
 // use GCMN code and data, so this unit is linked into the GCMN overlay and registers its entry
 // points with the main-side hook (ccTestWorld) while that overlay is loaded; testhook.cpp forwards
 // these commands through it and refuses them when The World is not loaded.
+#include <vector>
+#include <cmath>
 #include "source/testhook.h"
 #include <algorithm>
 #include <span>
@@ -26,7 +28,10 @@
 #include "source/world_man.h"
 #include "source/shoplist.h"
 #include "source/sdmng.h"
+#include "system/system.h"
+#include <cstdlib>
 extern "C" void ps2_log(const char* fmt, ...);
+extern "C" int imoq_place_served(void); // port/net/online.cpp: a dedicated server runs the place
 
 namespace {
 
@@ -94,6 +99,22 @@ int StartDataDrain()
     }
     if (!best) {
         return 0;
+    }
+    // IMOQ_TEST_DRAIN_AFTER=N: no drain until the enemy has been drainable N frames (a boss's
+    // whole pattern seen offline under IMOQ_LOG_BOSS, its timings measured: mmo-server gap 6)
+    {
+        static const long after = [] { const char* e = getenv("IMOQ_TEST_DRAIN_AFTER"); return e && *e ? atol(e) : 0L; }();
+        static ccChar* seen;
+        static unsigned int since;
+        if (after > 0) {
+            if (best != seen) {
+                seen = best;
+                since = ccSys->count;
+            }
+            if ((long)(ccSys->count - since) < after) {
+                return 0;
+            }
+        }
     }
     cmndTarget = best;
     cmndTargetFix = 1;
@@ -1012,6 +1033,13 @@ int Attack()
     }
     if (ccSkillCheck(plw.pw)) {
         return kAttackBusy; // an enemy is there, but the player is still in the last attack
+    }
+    // The debug build's attack reaches anywhere, but a server judges reach by where the player
+    // stands (mmo-server): stand by an enemy that doesn't come (a drained one), as a player walks.
+    if (imoq_place_served() && bestDist > 300.0f * 300.0f) {
+        const float d = std::sqrt(bestDist);
+        sceVu0FVECTOR to = { best->pos[0] + (plw.pw->pos[0] - best->pos[0]) * 200.0f / d, best->pos[1] + (plw.pw->pos[1] - best->pos[1]) * 200.0f / d, plw.pw->pos[2], 1.0f };
+        MovePlayer(to);
     }
     cmndTarget = best;
     cmndTargetFix = 1;
