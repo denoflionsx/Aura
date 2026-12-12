@@ -129,6 +129,9 @@ impl Updates {
             Done::Ready((|| {
                 let archive = update::download(&dir, &rel, ca.as_deref())?;
                 let files = update::unpack(&dir, &archive)?;
+                if !update::installed_version(&files).is_some_and(|version| update::same_commit(&version, &rel.version)) {
+                    return Err("the server package does not match the update manifest".into());
+                }
                 try_start(&files.join(format!("imoq_mmo{}", update::EXE)))?;
                 Ok(Ready { version: rel.version.clone(), files })
             })())
@@ -325,7 +328,8 @@ impl Server {
         if going || asked || self.updates.said != rel.version {
             self.updates.said = rel.version.clone();
             let size = if rel.size > 0 { format!(", {:.1} MB", rel.size as f64 / 1048576.0) } else { String::new() };
-            log(&format!("updates: {} is out (this server is {}{size}){}", update::short(&rel.version), update::short(&have), if going { ": downloading it" } else { ": update installs it" }));
+            let action = if going { "Downloading" } else { "Run update to install" };
+            log(&format!("updates: {} available, running {}. {action} {}{size}", update::short(&rel.version), update::short(&have), rel.asset));
             for line in rel.notes.lines() {
                 log(&format!("updates: {line}"));
             }

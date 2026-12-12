@@ -1,29 +1,15 @@
 #!/usr/bin/env python3
-"""A small HTTPS server for testing the updaters (the game's, port/host/updater.cpp, and the
-server's, mmo/server/src/update.rs): serves a
-folder (dist/ by default, where tools/package.py writes the packages and update.json, and
-tools/build_mmo.sh package the server's and server-update.json).
-
-Only Python's standard library: no openssl, no packages. On first start it makes its own
-certificate (a self-signed RSA one, written by hand below), naming this machine's host name and
-addresses, and keeps it, so games that trust it keep doing so. They trust it through either:
-    imoq.ini: update-ca = <the certificate file>         (relative: to the game's folder)
-    building the game with IMOQ_UPDATE_CA=<the certificate file>  (tools/package.py)
-    imoq_mmo.ini: update-ca = <the certificate file>     (the server)
-
-    python3 tools/update_server.py [--dir DIR] [--port 8443] [--name HOST_OR_IP ...] [--state DIR]
-
---name adds names the certificate covers (as clients reach the server: a public address or a
-DNS name); a name it doesn't cover yet makes a new certificate, which games must then trust
-again. The certificate and key live in --state (build/update_server by default).
-"""
+"""Serve Aura packages over HTTPS for local updater tests."""
+import argparse
 import base64
 import datetime
+import functools
 import hashlib
 import http.server
 import ipaddress
 import json
 import os
+from pathlib import Path
 import secrets
 import socket
 import ssl
@@ -135,7 +121,7 @@ def extension(id, value, critical=False):
 
 def certificate(key, names):
     sha256_rsa = seq(oid("1.2.840.113549.1.1.11"), NULL)
-    name = seq(tlv(0x31, seq(oid("2.5.4.3"), utf8("IMOQ test update server"))))
+    name = seq(tlv(0x31, seq(oid("2.5.4.3"), utf8("Aura test update server"))))
     now = datetime.datetime.now(datetime.timezone.utc)
     validity = seq(utc_time(now - datetime.timedelta(days=1)), utc_time(now + datetime.timedelta(days=3650)))
     public = seq(integer(key["n"]), integer(key["e"]))
@@ -221,43 +207,40 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
-    sys.stdout.reconfigure(line_buffering=True)  # shown as it comes, to a log file too
-    args = sys.argv[1:]
-
-    def opt(flag, default=None, many=False):
-        out = []
-        while flag in args:
-            i = args.index(flag)
-            out.append(args[i + 1])
-            del args[i : i + 2]
-        return out if many else (out[-1] if out else default)
-
-    serve = os.path.abspath(opt("--dir", os.path.join(ROOT, "dist")))
-    port = int(opt("--port", "8443"))
-    state = os.path.abspath(opt("--state", os.path.join(ROOT, "build", "update_server")))
-    extra = set(opt("--name", many=True))
-    if args:
-        raise SystemExit(__doc__)
-    cert, key, names, new = ensure_certificate(state, local_names() | extra)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dir", default=os.path.join(ROOT, "dist"))
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8443)
+    parser.add_argument("--state", default=os.path.join(ROOT, "build", "update_server"))
+    parser.add_argument("--name", action="append", default=[], help="additional DNS name or IP for the certificate")
+    args = parser.parse_args()
+    serve = os.path.realpath(args.dir)
+    state = os.path.realpath(args.state)
+    if not os.path.isdir(serve):
+        parser.error(f"No package directory at {serve}")
+    if Path(state).is_relative_to(serve):
+        parser.error("Keep the TLS private key outside the directory being served.")
+    names = local_names() if args.bind == "0.0.0.0" else {args.bind, "localhost", "127.0.0.1"}
+    cert, key, names, new = ensure_certificate(state, names | set(args.name))
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
-    httpd = http.server.ThreadingHTTPServer(("0.0.0.0", port), lambda *a, **kw: Handler(*a, directory=serve, **kw))
-    httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-    host = next((n for n in sorted(names) if n[0].isdigit() and not n.startswith("127.")), "localhost")
-    print(f"serving {serve} on https://<name>:{port}/")
-    print(f"certificate: {cert}{' (new: games must trust it again)' if new else ''}")
-    print(f"  it covers: {', '.join(sorted(names))}")
-    if not os.path.exists(os.path.join(serve, "update.json")):
-        print(f"note: no update.json in {serve} yet (python3 tools/package.py all)")
-    print("games: imoq.ini")
-    print(f"  update-url = https://{host}:{port}/update.json")
-    print(f"  update-ca = <a copy of the certificate, next to the game>")
-    print(f"or packages that have both: IMOQ_UPDATE_URL=https://{host}:{port}/update.json IMOQ_UPDATE_CA={cert} python3 tools/package.py all")
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    handler = functools.partial(Handler, directory=serve)
+    with http.server.ThreadingHTTPServer((args.bind, args.port), handler) as server:
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        host = "localhost" if args.bind == "0.0.0.0" else args.bind
+        url = f"https://{host}:{server.server_port}"
+        print(f"Serving {serve} at {url}")
+        print("Certificate names:", ", ".join(sorted(names)))
+        if new:
+            print("New certificate. Replace any older copy on the client.")
+        print(f"update-ca = {cert}")
+        print(f"update-url = {url}/update.json")
+        print(f"Server packages use {url}/server-update.json", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":

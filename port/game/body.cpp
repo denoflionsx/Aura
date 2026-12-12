@@ -690,8 +690,10 @@ void PC_KiteClass()
     if (char_valid()) {
         memcpy(remembered, char_data()->weapon, sizeof(remembered));
     }
-    else {
-        imoq_read_file("imoq_class.txt", remembered, sizeof(remembered));
+    else if (!imoq_read_file("imoq_class.txt", remembered, sizeof(remembered))) {
+        for (auto& weapon : remembered) {
+            weapon = -1;
+        }
     }
     int old_job = d->job;
     int old_weapon = d->equipment.weapon;
