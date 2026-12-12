@@ -104,7 +104,7 @@ A mod can register keys the player presses for it: its own menus, windows, a met
 
 `on("hotkey", function(id) ... end)` runs when the player presses one (not while a text box has the
 keyboard or in layout mode, not on a key's repeat, and with exactly its modifiers). That call is the
-player's action: an `input.press` or `menu.act` in it counts as a click.
+player's action: an `input.press`, `menu.act` or `chat.open` in it counts as a click's.
 
 - **A key that's taken stays unbound:** one the game's controls use (the Controller window), the
   overlay's own (including `` ` ``, Tab, F2, Ctrl+F1-F3, Ctrl+F5, Ctrl+F6, Esc, Backspace and Delete),

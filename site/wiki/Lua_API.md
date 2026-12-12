@@ -47,8 +47,9 @@ The Lua API is what [[UI_mods]] are written in. Every mod gets the same globals,
 | `"battle"` | `fn(started)` | When a battle starts (`true`) and ends (`false`). |
 | `"damage"` | `fn(ev)` | Each damage, heal or SP number the game shows, in order, before the frame's handlers ([[Lua_game#damage-events|below]]). |
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([[Lua_settings#settings-saved-options|Settings]]). |
+| `"chat"` | `fn(line)` | Online builds: each new chat line, `{ seq, name, text, self }`. |
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([[Lua_menu#menuact|menu.act]]). |
-| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. |
+| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online builds' quick pickup too. |
 | `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
 | `"autosave"` | `fn(ev)` | The game autosaved, or tried to (PC Settings' Autosave: on leaving or entering a town): `{ slot, ok, why }`, `slot` the file it wrote (1-12), `why` when it didn't (no card, its files all hold the player's own saves). The overlay shows its own short notice as well. |
 | `"save_loaded"` | `fn()` | A save was loaded: `savedata` is now that save's ([[Lua_settings#savedata-kept-with-the-save|`savedata`]]). |

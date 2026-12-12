@@ -26,7 +26,9 @@
     <li><a href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg><span>Download</span></a></li>
     <li><a href="#what"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5v8l-9 5-9-5V8z"/><path d="M12 3v18M3 8l9 5 9-5"/></svg><span>About</span></a></li>
     <li><a href="#features"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path class="f" d="M18 16l3 2-3 2z"/></svg><span>Features</span></a></li>
+    <li><a href="#online"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/></svg><span>Online</span></a></li>
     <li><a href="#mods"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 13h7v7h-7z"/><path d="M13 4l7 7M20 4l-7 7M4 13l7 7M11 13l-7 7"/></svg><span>Mods</span></a></li>
+    <li><a href="#status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Servers</span></a></li>
     <li><a href="#faq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/><path d="M10 8.5a2 2 0 1 1 2.5 2c-.4.1-.5.4-.5.8V12M12 14h.01"/></svg><span>Help</span></a></li>
     <li><a href="https://discord.gg/MrYcc4HefQ" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5c4.5-2 9.5-2 14 0 1.6 3 2.2 6.5 1.8 10.5-1.6 1.2-3.2 2-4.8 2.5l-1.2-2c-2.5.6-5.1.6-7.6 0l-1.2 2c-1.6-.5-3.2-1.3-4.8-2.5-.4-4 .2-7.5 1.8-10.5z"/><path class="f" d="M8 12.2a1.4 1.6 0 1 0 2.8 0 1.4 1.6 0 1 0-2.8 0M13.2 12.2a1.4 1.6 0 1 0 2.8 0 1.4 1.6 0 1 0-2.8 0"/></svg><span>Discord</span></a></li>
   </ul>
@@ -57,7 +59,9 @@
     </div>
     <ul class="start-menu" aria-label="Quick links">
       <li><a href="#what"><span class="tri up" aria-hidden="true"></span>About Aura</a></li>
+      <li><a href="#online"><span class="tri down" aria-hidden="true"></span>Play online</a></li>
       <li><a href="#mods"><span class="tri up" aria-hidden="true"></span>Make a mod</a></li>
+      <li><a href="#status"><span class="tri down" aria-hidden="true"></span>Host a server</a></li>
       <li><a href="#faq"><span class="tri up" aria-hidden="true"></span>Get help</a></li>
       <li><a href="https://discord.gg/MrYcc4HefQ" target="_blank" rel="noopener"><span class="tri down" aria-hidden="true"></span>Join the Discord</a></li>
     </ul>
@@ -115,9 +119,9 @@
       <div class="panel">
         <h3>Requirements</h3>
         <dl class="req">
-          <dt>System</dt><dd>64-bit Windows 10 or 11, or Linux with glibc 2.41</dd>
+          <dt>System</dt><dd>64-bit Windows 10 or 11, or Linux with glibc 2.38+ (2.39+ for Studio)</dd>
           <dt>Graphics</dt><dd>Vulkan recommended. Software rendering is available.</dd>
-          <dt>Storage</dt><dd>About 8 GB free during setup</dd>
+          <dt>Storage</dt><dd>About 7 GB free for game data</dd>
         </dl>
       </div>
     </div>
@@ -144,7 +148,7 @@
     <article class="tile">
       <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
       <h3>Your settings</h3>
-      <p>Keep the original 4:3 view or switch to widescreen. Open Options → PC Settings to adjust graphics and manage mods.</p>
+      <p>Keep the original 4:3 view or switch to widescreen. Open Options → PC Settings on the in-game desktop to adjust graphics, controls and mods.</p>
     </article>
   </div>
 </section>
@@ -157,12 +161,33 @@
   </header>
   <div class="body">
     <ul class="list">
-      <li>Widescreen and anti-aliasing on PC</li>
-      <li>Rebindable controls and mouse support in menus</li>
-      <li>Press both sticks to open the PC toolbar</li>
+      <li>16:9 widescreen, anti-aliasing and up to 240 fps on PC</li>
+      <li>Rebindable controls and mouse support in most menus</li>
       <li>Local co-op with a second controller</li>
       <li>Optional autosaves when entering or leaving town</li>
       <li>Adjustable map and party panel sizes</li>
+      <li>In-game updates on Windows and Linux</li>
+    </ul>
+  </div>
+</section>
+
+<section id="online" class="window" aria-labelledby="online-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="online-h">Play online</h2>
+    <span class="tb-addr">aura://online</span>
+  </header>
+  <div class="body two">
+    <div>
+      <p class="sub">Join friends in The World or keep playing solo.</p>
+      <p>Open <b>The World</b> on the in-game desktop to join a server. In the browser, you can also enter a server address before you start.</p>
+      <p class="note">Online play is experimental. Use the same build and shared mods as the server.</p>
+    </div>
+    <ul class="list compact">
+      <li>Explore towns, fields and dungeons together.</li>
+      <li>Form a party and roll for loot.</li>
+      <li>Trade items, chat, send mail and post on the board.</li>
+      <li>Choose a class, character model and voice.</li>
     </ul>
   </div>
 </section>
@@ -178,7 +203,7 @@
     <div class="tiles">
       <article class="tile">
         <h3>UI mods</h3>
-        <p>Use Lua to draw a minimap or replace the HUD.</p>
+        <p>Use Lua to build a hotbar, draw a minimap or replace the entire HUD.</p>
       </article>
       <article class="tile">
         <h3>Aura Studio</h3>
@@ -192,6 +217,29 @@
     <div class="cta">
       <a class="btn" href="wiki/">Modding wiki</a>
       <a class="btn" href="wiki/Lua_API.html">Lua API</a>
+    </div>
+  </div>
+</section>
+
+<section id="status" class="window" aria-labelledby="status-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h2 class="tb-name" id="status-h">Host a server</h2>
+    <span class="tb-addr">aura://servers</span>
+  </header>
+  <div class="body two">
+    <div>
+      <h3>Dedicated server, lobby and bot</h3>
+      <div class="downloads">
+        <a class="btn primary" data-server="windows-x64">Windows x64</a>
+        <a class="btn primary" data-server="windows-arm64">Windows ARM64</a>
+        <a class="btn primary" data-server="linux-x64">Linux x64</a>
+        <a class="btn primary" data-server="linux-arm64">Linux ARM64</a>
+      </div>
+    </div>
+    <div>
+      <p>To host a persistent world, extract the server package into its own folder. Use your US <em>Quarantine</em> ISO to build the server’s data.</p>
+      <p>Follow <code>mmo-admins.md</code> in the archive for setup and backups. Players only need the <a href="#download">game</a>.</p>
     </div>
   </div>
 </section>
@@ -220,11 +268,11 @@
       </details>
       <details>
         <summary>How do I update?</summary>
-        <p>On PC, download the new build and extract it to a writable folder. Keep your saves, mods and game data. In the browser, reload the player.</p>
+        <p>On PC, open <b>Options → PC Settings → Updates</b>. In the browser, reload the player. Back up your saves before trying a new build.</p>
       </details>
       <details>
-        <summary>How do I use local co-op?</summary>
-        <p>In PC Settings → Game, turn on <b>Two players</b> and restart. Choose <b>Local co-op</b> before starting in the browser.</p>
+        <summary>Can I play offline?</summary>
+        <p>Yes. Start the desktop game without joining a server. The story is playable solo.</p>
       </details>
       <details>
         <summary>Is Aura official?</summary>
@@ -234,7 +282,7 @@
     <p>Still stuck? Ask on the <a href="https://discord.gg/MrYcc4HefQ" target="_blank" rel="noopener">Aura Discord</a>.</p>
     <footer class="foot">
       <p>Aura is an unofficial source port. All .hack trademarks belong to their owners.
-        <a href="licenses/">Licenses and credits</a> · <a href="https://github.com/denoflionsx/Aura/tree/online">Multiplayer branch</a></p>
+        <a href="licenses/">Licenses and credits</a></p>
     </footer>
   </div>
 </section>
@@ -244,7 +292,7 @@
 <footer class="taskbar" aria-label="Taskbar">
   <a class="start" href="#welcome"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>start</a>
   <span class="tasks" aria-hidden="true">
-    <a href="#browser" tabindex="-1" title="Play"></a><a href="#download" tabindex="-1" title="Download"></a><a href="#what" tabindex="-1" title="The port"></a><a href="#features" tabindex="-1" title="Features"></a><a href="#mods" tabindex="-1" title="Mods"></a><a href="#faq" tabindex="-1" title="Help"></a>
+    <a href="#browser" tabindex="-1" title="Play"></a><a href="#download" tabindex="-1" title="Download"></a><a href="#what" tabindex="-1" title="The port"></a><a href="#features" tabindex="-1" title="Features"></a><a href="#online" tabindex="-1" title="Online"></a><a href="#mods" tabindex="-1" title="Mods"></a><a href="#status" tabindex="-1" title="Servers"></a><a href="#faq" tabindex="-1" title="Help"></a>
   </span>
   <a class="task-play" href="play/">Play</a>
   <time class="clock" id="clock" aria-hidden="true">--:--</time>
@@ -264,6 +312,31 @@
 </svg>
 
 <script>
+async function downloads(file, key) {
+  try {
+    const response = await fetch(file, { cache: 'no-cache' });
+    if (!response.ok) return;
+    const release = await response.json();
+    if (typeof release.commit !== 'string') return;
+    for (const link of document.querySelectorAll('[data-' + key + ']')) {
+      const item = release[link.dataset[key]];
+      if (!item || typeof item.url !== 'string' || !item.url) continue;
+      const url = new URL(item.url, response.url);
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.origin === location.origin)) continue;
+      link.href = url.href;
+      if (item.size > 0) link.dataset.size = Math.ceil(item.size / 1048576) + ' MiB';
+    }
+    if (key === 'dl') {
+      document.querySelector('[data-build]').textContent = 'Test build ' + release.commit.slice(0, 7);
+    }
+  } catch {
+    // Keep the links bundled with the site.
+  }
+}
+
+downloads('update.json', 'dl');
+downloads('server-update.json', 'server');
+
 (() => {
   const clock = document.getElementById('clock');
   const tick = () => {

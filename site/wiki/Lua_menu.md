@@ -185,6 +185,10 @@ result comes to the mod that asked as `on("menu_act", function(ev) ... end)`, wi
 their reasons are the game's: `"no treasure near"`, `"only in a dungeon"`, `"not in battle"`,
 `"not now"`. The next snapshot shows the change.
 
+Online, these are the player's own menu actions, as with the menus by hand: items and gold are
+Kite's own game's, and an equipment change is sent the way the equipment menu's is. Another
+player in the party can't be equipped (`"another player's"`), as in the menu.
+
 ## `dialog`: the message window
 
 The message window's text is in `game.dialog` ([[Lua_game]]). A mod that draws the window itself

@@ -1,19 +1,24 @@
 # Aura website
 
-Edit `index.html` and `style.css`. The player lives in [port/web](../port/web/).
+Edit `index.html` and `style.css` here. The player lives in [port/web](../port/web/).
+Keep the site free of disc assets, private links and game data.
 
-Build [web-release](../docs/web.md), then preview from the repository root.
+## Preview
+
+Build [web-release](../docs/web.md), then run these commands from the repository root.
 
 ```sh
-python3 -I tools/site_build.py --manifest dist/downloads.json
+python3 -I tools/site_build.py --manifest dist/release/update.json
 python3 -I tools/web_serve.py build/site --port 8090
 ```
 
-Visit <http://localhost:8090/>. Omit `--manifest` to preview without desktop downloads.
-Keep the archives beside the manifest that `tools/package.py` writes.
+Visit <http://localhost:8090/>. Omit `--manifest` to preview without downloads.
+The builder copies the listed Windows and Linux archives for x64 and ARM64.
+Keep `server-update.json` and its archives beside `update.json` to include the server downloads.
+`tools/package.py` writes its manifest to `dist/update.json` unless you pass `--out`.
 
-Serve `build/site` over HTTPS with cross-origin isolation under `/play/`. See
-[Caddyfile.example](Caddyfile.example). Keep disc images and game data outside the site.
+Serve `build/site` over HTTPS. The player needs cross-origin isolation under `/play/`.
+See [Caddyfile.example](Caddyfile.example).
 
 The site's `mods/` folder has the update file and archive of each mod in `examples/ui-mods` with a
 `mod.json`: the game looks there for newer versions. Upload it with the rest. The build stops when a
@@ -21,6 +26,6 @@ mod changed without a new version ([how to release one](../docs/ui-mods-api.md#v
 
 ## Wiki
 
-Edit Markdown in `wiki/`. The sidebar is `wiki/sidebar.md`. Use `[[Page]]`,
-`[[Page|label]]` and `[[Page#heading|label]]` for links. Keep Lua pages in sync with
-[the API reference](../docs/ui-mods-api.md).
+Edit the Markdown files in [wiki/](wiki/). `sidebar.md` supplies the navigation.
+Use `[[Page]]`, `[[Page|label]]` or `[[Page#heading|label]]` for links.
+Keep the Lua pages in sync with [the API reference](../docs/ui-mods-api.md).

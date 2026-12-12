@@ -8,6 +8,7 @@
 - [[Aura_Studio]]
 - [[Texture_packs]]
 - [[Models]]
+- [[New_bodies]]
 - [[Tools_reference]]
 
 ## UI mods
@@ -25,7 +26,9 @@
 - [[Lua_hud|hud]]
 - [[Lua_settings|settings and savedata]]
 - [[Lua_input|input]]
+- [[Lua_chat|chat]]
 
 ## Playing with mods
 
+- [[Mods_online]]
 - [[Browser_player_mods]]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and package Aura and Studio for Windows and Linux."""
+"""Build and package Aura, Studio or the server for Windows and Linux."""
 
 import argparse
 import hashlib
@@ -28,7 +28,7 @@ ANDROID = "android-arm64"  # (the game alone, as an app: no Studio or server; no
 MAX_ABI = {"GLIBC": (2, 41), "GLIBCXX": (3, 4, 33), "CXXABI": (1, 3, 15)}
 README = """Aura {version} ({platform})
 
-Aura is a source port of the four .hack games for Windows and Linux.
+Aura is a source port of the four .hack games with optional online play.
 
 1. Extract this folder somewhere you can write to. Start {game}.
 2. Choose your own INFECTION, MUTATION, OUTBREAK and QUARANTINE disc images
@@ -104,11 +104,13 @@ def read_manifest(path):
     return data
 
 
-def manifest(out, platform, path, commit, built):
-    dest = out / "downloads.json"
+def manifest(out, platform, path, commit, built, server):
+    dest = out / ("server-update.json" if server else "update.json")
     data = json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else {}
     if data.get("commit") != commit:
-        data = {"commit": commit, "built": built}
+        data = {"commit": commit, "built": built, "notes": ""}
+    if os.environ.get("IMOQ_UPDATE_NOTES"):
+        data["notes"] = os.environ["IMOQ_UPDATE_NOTES"]
     data[platform] = {"url": path.name, "size": path.stat().st_size, "sha256": checksum(path)}
     temp = dest.with_suffix(".tmp")
     temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -177,20 +179,21 @@ def package(platform, args, version, commit, built):
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        for path in [*binaries, ROOT / "imoq.ini.example"]:
+        for path in [*binaries, *docs]:
             shutil.copy2(path, stage)
         (stage / "version.txt").write_text(commit + "\n", encoding="utf-8")
         (stage / "built.txt").write_text(f"{built}\n", encoding="utf-8")
-        readme = README.format(version=version, platform=platform, game="imoq" + suffix, studio="imoq_studio" + suffix)
-        (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\r\n" if windows else "\n")
+        if not args.server:
+            readme = README.format(version=version, platform=platform, game="imoq" + suffix, studio="imoq_studio" + suffix)
+            (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\r\n" if windows else "\n")
         movies = any("imoq_mpeg" in path.name for path in binaries)
         parallel = any("parallel_gs" in path.name for path in binaries)
-        licenses.collect(stage, target, movies=movies, parallel=parallel)
+        licenses.collect(stage, target, server=args.server, movies=movies, parallel=parallel)
         archive = Path(shutil.make_archive(str(stage), "zip" if windows else "gztar", temp, name))
         dest = out / archive.name
         archive.replace(dest)
         shutil.copytree(stage / "licenses", out / "licenses", dirs_exist_ok=True)
-    manifest(out, platform, dest, commit, built)
+    manifest(out, platform, dest, commit, built, args.server)
     print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
 
 
@@ -198,13 +201,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=[*TARGETS, ANDROID, "windows", "linux", "all"], nargs="?", default="windows")
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--server", action="store_true")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--symbols", type=Path)
     parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--test-switches", action="store_true", help="keep the testing switches (IMOQ_TEST_*, the debug options): not for packages that ship")
     args = parser.parse_args()
     if args.build_dir:
-        if args.platform == "all":
+        if args.server or args.platform == "all":
             parser.error("--build-dir expects one game target")
     if args.test_switches and not args.build_dir:
         parser.error("--test-switches needs its own --build-dir (the shipped builds' directories are built without them)")
