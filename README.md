@@ -11,9 +11,8 @@ No game data is included.
 
 - Download the **x64** build for Intel or AMD, or **ARM64** for Windows on Arm and 64-bit Arm Linux.
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
-- The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
-- Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Use the in-game desktop’s **PC Settings** for widescreen, rendering, autosave and mods.
-- [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) provide alternative interfaces.
+- Choose **The World** to play alone, host or join. Use matching game and server builds. See [online play](docs/online.md) and the [server guide](docs/mmo-admins.md).
+- Use Vulkan rendering, widescreen, local co-op and optional autosave. [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) add configurable interfaces and hotbars.
 
 ## Build
 
@@ -35,6 +34,7 @@ see [Building Aura](docs/building.md).
 - [Architecture](docs/porting-plan.md) and [the four volumes](docs/series.md)
 - [Tests](docs/testing.md) and [environment variables](docs/environment.md)
 - [UI mods](docs/ui-mods.md) and [Lua API](docs/ui-mods-api.md)
+- [Changelog](docs/changelog.md)
 
 Aura's original code is released under [CC0 1.0 Universal](LICENSE).
 The game, upstream code and third-party components retain their own rights and licenses.

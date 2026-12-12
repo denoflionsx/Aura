@@ -25,6 +25,7 @@ The game itself (`imoq`, `imoq.exe` on Windows) carries the tools for making mod
 | `--blender PATH` | Exports a model file (`spc/CTU1BODY.CCS`), a category (`spc`) or `all` for Blender, into `--blender-out DIR` (default `blender-export/`), laid out as a mod folder. |
 | `--blender-import PATH` | Imports a folder's Blender edits without starting the game. |
 | `--swap DONOR TARGET MOD` | Puts the character in `DONOR` in `TARGET`'s place, in the mod `MOD` ([[Models#character-swaps|Character swaps]]). |
+| `IMOQ_TEST_BODY=N` | Kite uses body N, whatever the save says ([[New_bodies]]). Only in a game built from source: the released packages ignore testing switches. |
 
 ## Textures
 
@@ -55,9 +56,11 @@ The game itself (`imoq`, `imoq.exe` on Windows) carries the tools for making mod
 imoq_studio --import-character <source> <body export .gltf> [--preview <png>]
     [--map <bone>=<joint>] [--turn <joint>=<degrees>] [--tilt <joint>=<degrees>]
     [--body-proportions] [--triangles <n>] [--dry]
+    [--new-body <name> [--base <cast member>] [--class <class>]]
     [--kit <kit> [--motion <motion>=<clip>[:own-arms|:arms=<motion>[@<seconds>]]]]
     [--pose <motion>:<seconds>]
 ```
 
+- `--new-body` adds the import as a new body instead of writing it over the body ([[New_bodies]]).
 - `--kit` takes a kit's folder or `Universal`. `--motion` plays a clip over one of the body's motions, in place of the kit's own line for it.
 - `--pose` shows the `--preview` picture at that moment of a motion.

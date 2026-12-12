@@ -24,7 +24,7 @@ What comes back from Blender:
 
 The game's files hold small textures: a body's textures share 512 KB of texture memory, so 512×512 at 256 colours at most. A larger image on an imported material is kept beside it at full size (`TEX_<name>.hd.png`, the game's size times a whole number up to 8). The game draws it in place of the small one, as a [[Texture_packs|texture pack]] would. Where the game recolours that texture, the image follows the new colours and keeps its detail.
 
-> **Note** The full-size image is drawn where texture packs are: by the Vulkan renderer and the browser player. The other native renderers see the game's small copy.
+> **Note** The full-size image is drawn where texture packs are: by the Vulkan renderer and the browser player. The other native renderers, and other players online, see the game's small copy.
 
 ## Character swaps
 
@@ -51,35 +51,7 @@ This copies `DONOR` into `MOD/DATA/DATA.BIN/TARGET`, and renames the prefix its 
 - **Proportions.** By default the body takes the model's own proportions: the model at the body's height, with its own arm, leg and trunk lengths. Untick **Keep the model's proportions** to stretch it onto the body's build instead.
 - **Tilt.** Kite's motions hold the head 11 degrees forward, so a model whose face looks level on its head bone looks at the ground. A head tilt of 11 levels it.
 
-Aura Studio previews the import from the front and side. It saves the original export in `blender/original/` so each import starts from the same model.
-
-## Motion kits
-
-An imported model uses the original model's motions. A **motion kit** replaces its standing, walking and running clips.
-
-A kit is a folder holding its clips (`.glb` or `.gltf` files, each a rig in a T-pose with its animations: an animation library as it comes, or one file per clip) and `kit.json`:
-
-```json
-{
-  "name": "Universal",
-  "about": "A relaxed stand, a walk and a sprint.",
-  "motions": {
-    "nut0": { "clip": "Idle_Loop", "arms": "nut4@1.2" },
-    "nut2": { "clip": "Idle_Loop", "arms": "nut4@1.2" },
-    "wal0": { "clip": "Walk_Loop" },
-    "run0": "Sprint_Loop"
-  }
-}
-```
-
-- **Motions** are named by the end of the body's motion name: `nut0` to `nut4` the stands, `wal0` the walk, `run0` the run. A still player goes through all five stands, so a kit that leaves one out leaves the body's own pose popping in.
-- **`clip`** is an animation's name in any of the kit's files, or the name of a file that holds one. A string alone is the clip.
-- **`arms`** says how the arms go:
-  - left out: as the clip has them;
-  - `"own"`: the body's own motion's arms;
-  - `"<motion>@<seconds>"`: held as another of the body's motions has them at that moment. The game always draws a weapon in the hand, and a clip made for empty hands would hang it at the hips, so borrowing the arms of a stand keeps the weapon clear.
-
-The Studio's **Motions** panel previews a kit on the body. The **Universal** kit is built in. Put more kits in `<game>/studio/kits/<kit>/`.
+A front and side preview shows the result. The original export is kept in `blender/original/`, so every import starts from it. The import is written over the body, or added as a new body ([[New_bodies]]). The game takes it on its next start.
 
 ## Limits
 
@@ -87,10 +59,12 @@ The Studio's **Motions** panel previews a kit on the body. The **Universal** kit
 |---|---|
 | 64 bones | The game's skeleton format. |
 | 512 KB of textures for a body | The PS2's texture memory, which the game lays its textures out in. Full-size images beside them have no such limit. |
+| Shared looks online | Up to 2 MB compressed, 64 parts, 65,536 vertices a skinned part. A bigger body works on your own screen, but isn't shared. See [[Mods_online]]. |
 
 There's no fixed limit on vertices otherwise. Very large meshes cost frame time, since skinning runs on the CPU.
 
 ## See also
 
+- [[New_bodies]]
 - [[Texture_packs]]
 - [[Tools_reference]]

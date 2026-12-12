@@ -18,3 +18,7 @@ The setup screen accepts the four US disc images in any order. For command-line 
 ## Saves
 
 At the end of each volume, make the clear save when prompted. The game converts it and opens the next volume. Back up the full `memcard/` folder so the per-slot `dhextNN` extension files are included.
+
+## Multiplayer
+
+Match game builds and content across the session. The dedicated server builds a separate, much smaller `base.zip` from the Quarantine disc and reads rules and event data for all four volumes. See the [server guide](mmo-admins.md).

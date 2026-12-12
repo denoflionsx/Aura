@@ -89,6 +89,38 @@ UI mods use the WebGPU renderer. Press the backtick key to open the UI mods
 window for script status, settings, reload and layout controls. Ctrl+F5
 reloads scripts and Ctrl+F6 toggles layout mode.
 
+## Online play
+
+A browser can't send UDP, so `net.cpp` joins an mmo server's WebSocket instead
+(`imoq_mmo`'s listener: TCP on the game's port, path `/imoq`; docs/mmo-admins.md, "Browser
+players"). Under `__EMSCRIPTEN__` the guest's socket is Emscripten's WebSocket API
+(`-lwebsocket.js` on `imoq_net`), made on the main runtime thread with subprotocol `imoq`, its
+callbacks there too; each binary message is one protocol datagram, both ways, unchanged, and
+`run_ws` feeds received ones to the same `on_packet` the UDP loop uses, as if from the server's
+address. A close or error ends the session with a reason. The page's "Online server" field (or
+`?server=`, kept in `localStorage`; the official `wss://dothack.online/imoq` until the player
+chooses another or clears it, an empty choice kept too) passes `--join URL`: `ws://`/`wss://` URLs are kept whole
+(`main.cpp`, `desktop_world.cpp`), a bare host becomes `wss://HOST/imoq` on an https page. A
+browser can't host (`host` refuses with a reason), and `spawn.cpp` (a hub's instance processes)
+does nothing. The lobby (`imoq_mmo_lobby`, docs/wire-protocol.md 7.9) is asked over its
+WebSocket too (TCP on its port, `/lobby`): `lobby_list` sends lobby protocol 3's LIST, a page at a
+time from `from` until the LISTING's `total`, over a short-lived socket (a `ws://`/`wss://` URL as
+given, `host:port` as `ws://host:port/lobby`, a bare host as `wss://host/lobby`). Each entry
+carries the address browsers join it at (`ws`, from the server's `public-ws`), and
+`join_lobby_session` joins that directly, without the lobby's UDP introduction; entries without
+one show "No browsers". The page's `?lobby=` passes `--lobby`. `IMOQ_TEST_LOBBY=1` logs the
+lobby's list at start, `=join` also joins the first session the game can. The online windows are the native
+overlay's, shared through `port/host/overlay_online.cpp`; `web_overlay.cpp` handles their keys
+(F4, F6, F7, F8, T) and has its own copy of the chat calls UI mods make. The page keeps F4 and
+F6 to F8 from the browser, and keys typed into its own text boxes from the pad. Hosting the site
+with a server: `site/Caddyfile.example` proxies `/imoq` to it, so players use
+`wss://SITE/imoq`, and `/lobby` to a lobby. Test locally against `imoq_mmo --base DIR --port 47990 --any-content`, with
+`node build/web-node/imoq.js ... --join ws://127.0.0.1:47990/imoq`.
+
+The browser keeps server character keys in `server-keys.txt` in the save folder.
+Save exports include that file. Imports merge keys, preferring the imported entry for each server.
+Keep these archives private.
+
 ## Testing with a hosted archive
 
 The preview tool can serve a local archive by byte ranges.

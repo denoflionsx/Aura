@@ -8,7 +8,7 @@ They read the game, and act on it only for the player. When the player clicks on
 
 ## Principles
 
-- **Presentation, and the player's own actions.** A UI mod shows things and reads the game. It doesn't change the game's state or its saves by itself. What it does is what the player could do in the same place, one action a click. There's no way to set a value.
+- **Presentation, and the player's own actions.** A UI mod shows things and reads the game. It doesn't change the game's state, its saves, or what's sent online by itself. What it does is what the player could do in the same place, one action a click. There's no way to set a value.
 - **What the player could know.** The API gives what the game shows, or what Kite's game holds about itself, its party and what's on screen. Where a number the game never shows is useful (an enemy's exact HP), it's a deliberate, listed choice.
 - **Sandboxed.** Lua 5.5 without files, the OS, or loading code from disk; an instruction budget per call and a memory cap per mod. An error disables that mod's handler, with a line in the log and a notice in the corner, never a crash.
 - **Off the game's thread.** Mods read a copy of the game's state taken once per game frame, so the game is never stopped or raced.
@@ -89,6 +89,14 @@ mods/my-hud/
   - whatever a call leaves open (because of an error, say) is closed after it, so one mod can't
     break the frame for the others.
 - **Window names:** two mods can use the same window titles; each mod's windows are its own.
+
+## Online
+
+- UI mods work in online sessions.
+- A mod's `ui/` folder is the player's own: it never makes players' setups differ, so others in a
+  session don't need your UI mods.
+- What `game` shows is your own game's view of the session.
+- `input.press` is the same as you pressing the button.
 
 ## Testing and debugging
 
