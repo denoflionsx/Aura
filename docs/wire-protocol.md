@@ -1368,20 +1368,19 @@ character the game joins again). A character chosen while another connection pla
 a `kTell` and leaves a second later, then this one gets `kCharacter`. Five wrong codes end a
 connection's tries.
 
-### 7.10d Staff (implementation)
+### 7.10d Staff
 
-The mmo server's staff roles (mmo-admins.md). Neither message is relayed between players; a game
-takes them only in a server-run session, and one that doesn't know them ignores them.
+The dedicated server sends these messages directly. Clients accept them in server-run sessions.
+Older clients ignore unknown message types. See [Staff](mmo-admins.md#staff-moderators-game-masters-admins).
 
 | Message | Layout |
 |---|---|
-| `kStaff` 58, S to C | role u8: 0 none, 1 moderator, 2 game master, 3 admin. From the player it's about (with their kInfo as they come into view, and as it changes); from the server itself: the receiver's own |
-| `kMove` 59, S to C | area i8, town i8, zone i32, floor i8, block i8, the field's dungeon u8, the game's server i8, position 3 f32, 1 to stay in the party u8 (24 bytes): where the receiver's game is to take Kite (`port/game/net_move.cpp`) |
+| `kStaff` 58, S to C | `role u8` (0 player, 1 moderator, 2 game master, 3 admin). The sender ID identifies the player. A server sender ID identifies the receiver's own role. |
+| `kMove` 59, S to C | `area i8, town i8, zone i32, floor i8, block i8, dungeon u8, server i8, position 3 f32, keep_party u8`. Total 24 bytes including the message type. `keep_party` is 1 to stay in the party. |
 
-`kSaid` and `kTellTo` to a player carry the speaker's role in one more byte after the text when they
-have one. There's no answer to `kMove`: the server follows the player's `kState` to the place, for
-100 seconds. A player moved into another party's dungeon gets that party's copy of its floors until
-they're in a town again; one moved to a town goes to the very channel, whatever its size.
+`kSaid` and `kTellTo` append the speaker's role byte after the text for staff. The server watches
+`kState` for arrival for up to 100 seconds. Dungeon moves select the destination party's instance
+until the moved player returns to town. Town moves select the destination channel even if full.
 
 ### 7.11 Open
 

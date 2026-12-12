@@ -118,9 +118,7 @@ const DATA: u8 = 4;
 const DISCONNECT: u8 = 5;
 const PUNCH: u8 = 6; // (to a guest the lobby introduced: opens the host's router to it; ignored there)
 
-/// The lobby server's protocol (port/net/lobby.h, tools/lobby): the host registers its listing
-/// from its session's own socket every couple of seconds, so the lobby learns the address the
-/// internet sees; the lobby asks it to punch toward a guest it introduces.
+/// Lobby protocol magic. See docs/wire-protocol.md.
 pub const LOBBY_MAGIC: u32 = 0x4C51_4D49; // "IMQL"
 pub const LOBBY_PROTOCOL: u16 = 3;
 pub const LOBBY_PORT: u16 = 47268;

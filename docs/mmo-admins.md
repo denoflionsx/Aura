@@ -1,11 +1,8 @@
 # Running imoq_mmo: the admin's guide
 
-`imoq_mmo` is the from-scratch dedicated server for IMOQ online (.hack//INFECTION's PC port). One
-process runs every town, field, dungeon and story boss, and judges every hit, item, SP cost and
-condition from the game's own rules: there's no game running behind it. Players join it with
-the normal game, as they would join a host. How it works inside is in
-[mmo-server.md](mmo-server.md); its Lua scripting API is the engine server's,
-[server-admins.md](server-admins.md#scripting-basics) (what differs is [below](#scripts)).
+`imoq_mmo` is Aura's dedicated server. It runs towns, fields, dungeons and story bosses
+for all four volumes and handles combat and player data. Players join from Aura.
+See the [server design](mmo-server.md) and [Lua scripting guide](#scripts).
 
 Contents:
 
@@ -28,9 +25,15 @@ Contents:
 
 ## Starting it
 
-The server's archive (`imoq_mmo-COMMIT-windows-x64.zip` or `-linux-x64.tar.gz`) has `imoq_mmo`
-(`imoq_mmo.exe` on Windows), its lobby `imoq_mmo_lobby`, the load-test bot `imoq_mmo_bot`, this
-guide and `imoq_mmo.ini.example`. The game data comes from your own disc.
+Download the `imoq_mmo-<version>-<platform>` archive for your server.
+
+| OS | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | `windows-x64.zip` | `windows-arm64.zip` |
+| Linux | `linux-x64.tar.gz` | `linux-arm64.tar.gz` |
+
+The archive includes `imoq_mmo` (`imoq_mmo.exe` on Windows), `imoq_mmo_lobby`,
+`imoq_mmo_bot`, this guide, `imoq_mmo.ini.example` and the license notices.
 
 1. **The game data, once.** In the server's folder, name your own disc image of .hack//Quarantine
    (Vol. 4, US, `SLUS-20564`), or the folder it's in:
@@ -72,7 +75,8 @@ unknown option stops the server with the file's line number.
 |---|---|---|
 | `base FILE` | `base.zip` | the game data `--build-base` made (or a folder `imoq --unpack DIR` wrote) |
 | `mods DIR` | none | a mod everyone plays with; repeat in load order. Players need the same ones |
-| `name NAME` | `IMOQ MMO` | the session's name, as the lobby and players' games show it |
+| `name NAME` | `Aura` | the session's name in the lobby and players' games |
+| `bind IPv4` | `0.0.0.0` | local address the game and WebSocket listeners bind to |
 | `port N` | 47267 | UDP port players join on |
 | `lobby ADDR[:PORT]` | none | list the session on a lobby server (UDP 47268 unless given) |
 | `ws-port N` | the game's port | TCP port for browser players |
@@ -196,7 +200,7 @@ The server reads commands from its standard input (the terminal it runs in):
 | `save` | write the stories and the scripts' player data now (the rest is written as it changes) |
 | `backup` | back up the data folder now |
 | `stop [SECONDS]` | stop, warning players first when given time; `cancel` takes it back |
-| `restart [SECONDS]` | stop and start again, the options, base and mods read anew: players are warned a minute before (nobody on: at once), or the time given. It first sees that the server can start with them; if not, it says why and goes on. `cancel` takes it back |
+| `restart [SECONDS]` | validate and reload options, base and mods on restart. Warns players 60 seconds ahead by default. Restarts immediately if empty and no delay was specified. `cancel` aborts a pending restart |
 | `update [SECONDS]` | install the newest version and start again with it ([Updating](#updating)): players are warned a minute before, or the time given; `cancel` takes it back |
 | `update check` | only look for a newer version |
 | `reload` | load every script again, from a fresh state |
@@ -217,9 +221,8 @@ saves, says goodbye to the players, and exits. A third signal exits at once, wit
 An account can have a role. Its player then types server commands in the game's chat, with a `/`
 in front: `/kick Elk spamming`. Only the server sees the line, and the answer comes to them alone.
 The role is the account's: all its characters and linked devices have it, and it lasts until you
-take it away. Everyone sees it as a tag before their name, over their head and in the chat: `[MOD]`,
-`[GM]` or `[ADMIN]`. Only the server gives the tag: a character named with one (`[GM] Elk`) goes by
-the rest of its name here. Older games don't show it.
+take it away. Current clients show `[MOD]`, `[GM]` or `[ADMIN]` on the player's nameplate and in
+chat. The server strips these prefixes from character names and supplies the actual role.
 
 Make the first ones at the console, by a character's name:
 
@@ -243,13 +246,12 @@ role Orca player        (takes it away)
 - ITEM is an item's name or its code: `/give Elk Wrist Band 2`.
 - Nobody can act on someone of their own rank or above, or give a role as high as their own: only
   the console makes admins.
-- **`teleport` and `summon`** take a player to another's town and channel, field or dungeon room, to
-  the spot. Their game makes the trip (a few loads for a dungeon), after any scene they're in, and
-  you're told when it's done, or after 100 seconds that it isn't. Who is moved leaves their party,
-  unless it's to someone in it. In a dungeon they're in that party's copy of it until they're back
-  in a town. Nobody can be taken into a story area (the areas of the story's events: each party has
-  its own); `summon` brings a player out of one, but not out of a story boss fight. Both games must
-  be new enough: an older one stays where it is.
+- **`teleport` and `summon`** move one player to another's position, including their town channel,
+  field or dungeon room. The move waits for scenes to finish. The server reports arrival or times
+  out after 100 seconds. The moved player leaves their party unless joining a party member. In a
+  dungeon they use the destination party's instance until they return to town. Story areas cannot
+  be destinations. `summon` can bring a player out of a story area outside a boss fight. Use clients
+  that support staff moves.
 - A **mute** stops chat, private and party lines, mail and the board. A **ban** keeps the whole
   account out, all its characters and devices; a player new to the server from the same internet
   address is turned away too while it lasts (accounts the server already knew there aren't).
@@ -257,10 +259,9 @@ role Orca player        (takes it away)
   someone set on it can still come back from another address.
 - What staff did is kept: `stafflog` at the console (the last 20,000 commands), and the log.
 
-`code`, `forget`, `delete`, `restore`, `rollback`, `reload` and `lua` are the console's
-alone: they open accounts, lose characters or run code. `update` is an admin's too: it only installs
-the release at `update-url`. To keep it, or `restart`, to the console, leave it out of
-`admin-commands`.
+`code`, `forget`, `delete`, `restore`, `rollback`, `reload` and `lua` are console-only.
+`update` installs releases from the configured `update-url`. Omit `update` or `restart` from
+`admin-commands` to reserve it for the console.
 
 To move commands between roles, name a role's whole list in the options file; it takes the place of
 that role's usual one, and a command in no list is the console's:
@@ -370,9 +371,8 @@ the old one until you restart it.
 first process stays, waiting for the new one and passing on what's typed, so the terminal or the
 service keeps it.
 
-**By hand:** stop `imoq_mmo`, then unpack the new archive over its folder: it holds only the
-programs, this guide, the example options and its version. A server from before this (one whose
-archive has `VERSION.txt` and no `built.txt`) is updated by hand once.
+To update manually, stop `imoq_mmo` and unpack the new archive over its folder. Install the
+first update manually if the current package predates `built.txt`.
 
 ## Limits
 
