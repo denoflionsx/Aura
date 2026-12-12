@@ -25,10 +25,11 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_INPUT_REPLAY` | `port/ps2/libpad.cpp` | `--replay-input` |
 | `IMOQ_INTERP` | `port/host/settings.cpp`, `port/ps2/gs.cpp` | `--interp` (see modernization.md) |
 | `IMOQ_ISO` | `port/main.cpp` | `--iso` (see building.md) |
+| `IMOQ_LOOT_NATIVE` | `port/game/net_enemies.cpp`, `port/host/debug_overlay.cpp`, `port/host/ui_mods_game.cpp`, `port/web/web_overlay.cpp` | `--loot-native` |
 | `IMOQ_PGS_SS` | `port/ps2/gs_parallel.cpp` | `--ss` |
 | `IMOQ_QUICK_START` | `port/game/quickstart.cpp` | `--quick-start` |
 | `IMOQ_SIM_FPS` | `port/ps2/timestep.cpp` | `--sim-fps` |
-| `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` |
+| `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` (see server.md) |
 | `IMOQ_TEST_HOOK` | `port/main.cpp` | `--test-hook` |
 | `IMOQ_TEX_DUMP` | `port/ps2/tex_dump.cpp` | `--dump-textures` (see modernization.md) |
 | `IMOQ_TRACE` | `port/game/verify.cpp` | `--trace` |
@@ -46,9 +47,10 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_DATA_TRACE` | `port/ps2/cdvd.cpp` | (which files a scene loads: for modders) (see modernization.md) |
 | `IMOQ_DEBUG_SAVE_AT` | `port/ps2/libmc.cpp` | IMOQ_DEBUG_SAVE_AT=N: the same at game frame N (automated runs). (see building.md) |
 | `IMOQ_DEBUG_SAVE_SLOT` | `port/ps2/libmc.cpp` | (see building.md) |
+| `IMOQ_DISC_LOG` | `port/ps2/cdvd.cpp` | (see server.md) |
 | `IMOQ_DISC_SPEED` | `port/ps2/cdvd.cpp` | (see modernization.md) |
 | `IMOQ_LOG_NAME` | `port/crash.cpp` | IMOQ_LOG_NAME overrides the log filename. |
-| `IMOQ_MEMCARD` | `port/main.cpp`, `port/ps2/libmc.cpp` | (see building.md, testing.md, web.md) |
+| `IMOQ_MEMCARD` | `port/main.cpp`, `port/ps2/libmc.cpp` | (see building.md, server.md, testing.md, web.md) |
 | `IMOQ_NO_LOG_FILE` | `port/crash.cpp` |  |
 | `IMOQ_UNPACK_NO_STREAM` | `port/main.cpp` |  |
 
@@ -81,7 +83,6 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SELFTEST_EXIT` | `port/selftest.cpp` |  |
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | DMA chains run at once, not on their own thread |
 | `IMOQ_TEST_ADD_MOD` | `port/host/debug_overlay.cpp` | IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one (see testing.md) |
-| `IMOQ_TEST_ASK_VOLUME` | `game/src/source/evmng.cpp` | (testing: asks in the story runner too; its answers in turn, 1 stay, 2 go on, the last for the rest) (see super-rom.md) |
 | `IMOQ_TEST_AUTOSAVE` | `port/game/autosave.cpp` | into the first town or field, with the setting as it is (or both ways when it's off) (see testing.md) |
 | `IMOQ_TEST_AUTO_ATTACK` | `port/game/auto_attack.cpp` | `1`: on at each fight's start; `2`: only logs, for the attack button held (see testing.md) |
 | `IMOQ_TEST_CLICK` | `port/host/debug_overlay.cpp` | (see testing.md) |
@@ -90,18 +91,31 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_DOOR_SHOTS` | `port/game/debug_tools.cpp` | IMOQ_TEST_DOOR_SHOTS=N: the first walk's N rendered frames from a few before the door (see testing.md) |
 | `IMOQ_TEST_EE_RAM_AT` | `port/ps2/memory.cpp` | IMOQ_TEST_EE_RAM_AT=40000000: the memory's lowest address (hex), as where Android leaves room only higher up |
 | `IMOQ_TEST_FACE_TALK` | `port/game/face.cpp` | (see modernization.md) |
+| `IMOQ_TEST_FAKEBUFF` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
+| `IMOQ_TEST_FAKECLAIM` | `port/game/net_enemies.cpp` | (see mmo-server.md) |
+| `IMOQ_TEST_FAKEHEAL` | `port/game/net_enemies.cpp` | (see server.md) |
+| `IMOQ_TEST_FAKEITEM` | `port/game/net_presence.cpp` | (see mmo-server.md) |
+| `IMOQ_TEST_FIELDDUMP` | `port/game/fieldgen_dump.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_FIGHT` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_FOLLOW_IN_BATTLE` | `port/game/net_presence.cpp` | field's enemies may be on a member from the start) (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_FULL_FIGHTS` | `game/src/source/common.cpp` | timing runs, docs/mmo-server.md gap 6) (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_GAMEOVER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_GATE` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_GATE_BACK` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
 | `IMOQ_TEST_MENU` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_OPENBOX` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_TEST_ORDER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_ORDER_ADD` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_P4` | `port/net/online.cpp` |  |
+| `IMOQ_TEST_P4_NAME` | `port/net/online.cpp` |  |
+| `IMOQ_TEST_PARTY` | `port/game/debug_tools.cpp`, `port/net/online.cpp` | with IMOQ_TEST_PARTY, the party first: the members follow the gate only once they're in it (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_PARTY_ADD` | `port/game/debug_tools.cpp` | invites them (one at a time, each loaded before the next) (see testing.md) |
-| `IMOQ_TEST_QUEST_SAVES` | `port/game/quests.cpp` | (see testing.md) |
 | `IMOQ_TEST_ROOMS` | `port/game/debug_tools.cpp` | floor's stair room first (see testing.md) |
-| `IMOQ_TEST_SKIP_CREDITS` | `game/src/source/stfroll.cpp` | (testing: the credits load and end at once; the story runner sets it) (see testing.md) |
+| `IMOQ_TEST_SAY` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
+| `IMOQ_TEST_SPAWN` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STAND` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STREAM` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -110,7 +124,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_TRAP` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_TYPE` | `port/ps2/text_input.cpp` | IMOQ_TEST_TYPE=text: typed into the first name entry ('<': Backspace), testing (see testing.md) |
 | `IMOQ_TEST_UI_CLICKS` | `port/host/ui_mods_input.cpp` | (see testing.md) |
-| `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. |
+| `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | member in that place (0 himself); the others' logs say on whom they show it (see testing.md) |
+| `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |
 | `IMOQ_WIN_TUNE` | `port/ps2/host_tune.cpp` | `0`: without Windows' scheduling hints |
@@ -120,7 +136,7 @@ debug options work only in builds with the testing switches, which packages leav
 | Variable | Read in | Notes |
 | --- | --- | --- |
 | `IMOQ_INTERP_PROFILE` | `port/ps2/gs.cpp` |  |
-| `IMOQ_PROFILE` | `port/main.cpp` | (see building.md, performance-audit.md) |
+| `IMOQ_PROFILE` | `port/main.cpp` | (see building.md, performance-audit.md, server.md) |
 | `IMOQ_PROFILE_FRAMES` | `port/main.cpp` |  |
 | `IMOQ_PROFILE_FROM` | `port/main.cpp` |  |
 | `IMOQ_PROFILE_SCHED` | `port/main.cpp` |  |
@@ -248,8 +264,11 @@ debug options work only in builds with the testing switches, which packages leav
 | --- | --- | --- |
 | `IMOQ_AMBIENT` | `port/host/settings.cpp` | beside a fixed-shape picture: `1` the ambient backdrop, `0` black bars |
 | `IMOQ_AUTOSAVE_TRACE` | `port/game/autosave.cpp` | (see testing.md) |
+| `IMOQ_AUTO_PARTY` | `port/net/online.cpp` | (see server.md) |
 | `IMOQ_BASE_ROUNDTRIP` | `port/assets/archive.cpp` | (see performance-audit.md) |
 | `IMOQ_CAMERA_CHECK` | `port/ps2/gs.cpp` | IMOQ_CAMERA_CHECK=1: the camera's matrices rebuilt at both ends against the frames' own, logged |
+| `IMOQ_CCS_NAMES` | `port/game/body.cpp` | IMOQ_CCS_NAMES=a,b: also each chunk name whose path contains one of those strings. |
+| `IMOQ_CCS_REFS` | `port/game/body.cpp` |  |
 | `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's (see modernization.md) |
 | `IMOQ_CONFIG_PATH` | `port/host/config_file.cpp` | set by the game itself to the options file (`--config`) |
 | `IMOQ_DISCORD_APP` | `port/host/discord.cpp` | (see building.md) |
@@ -257,10 +276,8 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |
 | `IMOQ_EE_RAM_MB` | `port/ps2/memory.cpp` | EE RAM in MiB (default 128, 32 to 192): the game heap's room (see building.md, modernization.md) |
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
-| `IMOQ_FAST` | `port/main.cpp` |  |
+| `IMOQ_FAST` | `port/main.cpp` | (see server.md) |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
-| `IMOQ_LOG_QUESTS` | `port/game/quests.cpp` | (see testing.md) |
-| `IMOQ_LOG_TRADERS` | `port/game/ui_state.cpp` | (see testing.md) |
 | `IMOQ_MOD_UPDATES_DIR` | `port/host/mod_updates.cpp` | IMOQ_MOD_UPDATES_DIR=DIR (testing): mods' update files are read from DIR by name (obsidian.json), not from their sites; automated runs check then too (see testing.md) |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |
 | `IMOQ_ROOM_CHANGES` | `port/host/config_file.cpp` | `quick` or `instant`, over `imoq.ini`'s `room-changes` |
@@ -270,8 +287,10 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | X,Y: logs each skinned block drawn over that pixel in a frame between |
 | `IMOQ_SMESH_STILL` | `port/ps2/gs.cpp` | (experiment: the frame's own pose, no motion) |
 | `IMOQ_SMESH_TINT` | `port/ps2/gs.cpp` | (plain strips: paired yellow, unpaired blue) |
-| `IMOQ_STORY_MAP` | `port/game/debug_tools.cpp` |  |
-| `IMOQ_STORY_UNDO` | `port/game/debug_tools.cpp` |  |
+| `IMOQ_STORY_DUMP` | `port/game/net_saves.cpp` | (see mmo-server.md) |
+| `IMOQ_STORY_FLAGSET` | `port/game/net_saves.cpp` | (see mmo-server.md) |
+| `IMOQ_STORY_MAP` | `port/game/debug_tools.cpp` | (see server.md) |
+| `IMOQ_STORY_UNDO` | `port/game/debug_tools.cpp` | (see server.md) |
 | `IMOQ_TRACE_DMA` | `port/ps2/dma.cpp` | (see building.md) |
 | `IMOQ_TRACE_KERNEL` | `port/ps2/kernel.cpp` | (see building.md) |
 | `IMOQ_TRACE_MPEG` | `port/ps2/libmpeg.cpp` |  |

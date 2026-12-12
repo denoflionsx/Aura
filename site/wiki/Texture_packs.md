@@ -98,6 +98,10 @@ The key is that of the rectangle's own indices. `tools/texture_region.py DUMP.pn
 - `IMOQ_TEX_REPLACE=0` turns packs off.
 - Aura's logo is drawn over a pack's title logo too, unless **Aura Settings → System → Title logo** is on Original.
 
+## Online
+
+Texture packs are personal. They're not compared between players in a session, and no one else needs yours. See [[Mods_online]].
+
 ## See also
 
 - [[Models#full-size-textures-on-imported-models|Full-size textures on imported models]]

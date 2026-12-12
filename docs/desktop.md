@@ -4,7 +4,7 @@ Start `imoq.exe` or `imoq`. On the first run, select the [four disc images](seri
 
 ## Settings
 
-Choose **OPTION → Aura Settings** at the title screen. On the desktop, press Triangle or use **Start → Options → Aura Settings**. In The World, open **Personal → Aura Settings**. The example HUDs also have shortcuts. In Aero use **Personal → Options**, in Aether use the **Personal** window, and in Obsidian use **Character**. With older Aero versions, right-click Personal and choose **Original menu**.
+Choose **OPTION → Aura Settings** at the title screen. On the desktop, press Triangle or use **Start → Options → Aura Settings**. In The World, open **Personal → Aura Settings** or press Start and choose **Aura Settings** below **Data Drain**. The example HUDs also have shortcuts. In Aero use **Personal → Options**, in Aether use the **Personal** window, and in Obsidian use **Character**. With older Aero versions, right-click Personal and choose **Original menu**.
 
 | Page | Settings |
 | --- | --- |
@@ -18,6 +18,7 @@ Choose **OPTION → Aura Settings** at the title screen. On the desktop, press T
 | Data | Game data, rebuild, mods and folders |
 | Mods and interface | Load order, files, updates, UI mod settings, shortcuts and layout |
 | Tools | Performance monitor and party members |
+| Updates | Check, download and install a game update |
 
 Move up and down or scroll. Use Left/Right to change a value, OK to select and Cancel or right-click to go back. L1/R1 turn pages in long lists and reorder entries in **Mods**. On **Bindings**, use Left/Right to pick a slot, OK to bind it and Square to clear it.
 
@@ -84,5 +85,8 @@ The first choice has no final consonant. Use the system IME for kanji.
 
 ## The World
 
-Choose **The World** from the desktop to reach the game's login and load a save. Back up the whole
-`memcard` folder, including the save extension files.
+Choose **The World** on the desktop. The sign-in screen lets you log in alone, host a session, join by address (the official server, `dothack.online`, is filled in) or choose a session from a lobby. A failed join leaves the reason on the sign-in screen. See [Online play](online.md) and the [server guide](mmo-admins.md).
+
+## Updates
+
+When the check at start (`update-check`, on by default) finds a release, a notice in the top right corner says so for 15 seconds, and Aura Settings' Updates row says "a new version" until it's installed. In **Aura Settings → Updates**, check for a release, download it, then choose **Install and restart**. The game checks the download against its `update.json` manifest. Saves, mods and game data stay in the installation. The dedicated server uses [its own updater](mmo-admins.md#updating) and `server-update.json`.
