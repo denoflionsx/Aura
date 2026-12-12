@@ -1,5 +1,5 @@
 #include "source/namemsg.h"
-#include "imoq/vector.h"
+#include <vector>
 #include "string.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
@@ -18,12 +18,10 @@
 #include "source/webnews.h"
 #include "imoq/text.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The news list with the mouse: the item under the pointer is the cursor, a click opens it (MoveCur).
 static PcHitItems<16> pc_news_rows;
-#endif
 
 inline void SetViewFrame(ccLayer* l, float x, float y, float w, float h, float ay)
 {
@@ -160,27 +158,21 @@ Web_control::~Web_control()
 
 void Web_control::AddHtmlList()
 {
-#ifdef PC_PORT
     // As the mail (mailer.cpp, AddMailList): the read marks are game-long memory, so start from
     // the table's own; the save's states put back what this character has read (issue #11).
-    static imoq::Vector<int> orig;
+    static std::vector<int> orig;
     static bool kept;
-#endif
     const int count = ccGetHtmlCount();
-#ifdef PC_PORT
     if (!kept) {
         orig.resize(count);
     }
-#endif
     for (int i = 0; i < count; ++i) {
-#ifdef PC_PORT
         if (i < std::ssize(orig)) {
             if (!kept) {
                 orig[i] = HtmlTbl[i].flg;
             }
             HtmlTbl[i].flg = orig[i];
         }
-#endif
         const int flag = saveData->GetWebnewsList(i);
         if (!flag) {
             continue;
@@ -194,9 +186,7 @@ void Web_control::AddHtmlList()
         }
         htmllist.push_back(&HtmlTbl[i]);
     }
-#ifdef PC_PORT
     kept = true;
-#endif
     htmlnumber = static_cast<int>(htmllist.size());
 }
 
@@ -319,7 +309,6 @@ void Web_control::MoveCur()
     int Listremit;
     int SW;
     SW = 0;
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_news_rows, &row);
@@ -331,7 +320,6 @@ void Web_control::MoveCur()
             PC_PadPress(saveData->assignPADok);
         }
     }
-#endif
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         pushflg = 0;
         pushcnt = 0;
@@ -435,7 +423,6 @@ void Web_control::WebMove()
         }
     }
 
-#ifdef PC_PORT
     while (PC_WheelStep(-1)) { // (the mouse wheel: three steps a notch)
         Hi -= 3 * MovePoint;
     }
@@ -448,7 +435,6 @@ void Web_control::WebMove()
     if (Hi < 0) {
         Hi = 0;
     }
-#endif
     if (Html->hight <= websize.hi) {
         Hi = 0;
     }
@@ -462,7 +448,7 @@ void Web_control::WriteList()
     char colorfrom[20] = "";
     HtmlData* Temphtml;
     int csr = 0;
-    imoq::Vector<HtmlData*>::iterator theIterator;
+    std::vector<HtmlData*>::iterator theIterator;
     float kh;
     imoq::CopyText(colortitle, "#G");
     imoq::CopyText(colorfrom, "#G");
@@ -471,9 +457,7 @@ void Web_control::WriteList()
         Temphtml = *theIterator;
 
         kh = 16.5f * n;
-#ifdef PC_PORT
         pc_news_rows.Begin();
-#endif
         if (listNO == n + MinMax) {
             imoq::AppendText(colortitle, Temphtml->title);
             kanji[n].OffCtrl(0x10);
@@ -486,9 +470,7 @@ void Web_control::WriteList()
             kanji[n].SetPos(44.0f, kh + 5.0f);
             kanji[n].Disp(Temphtml->title, -1, 1.0f, 1.0f);
         }
-#ifdef PC_PORT
         pc_news_rows.End(n);
-#endif
 
         if (Temphtml->flg == 0) {
             mask->SetTexPos(0, 55, 1);
@@ -688,7 +670,7 @@ int Web_control::setPage()
 
         tscb = ccStartThread(LoadHtml, 2, 0x800);
         tscb->param[0] = 0;
-        tscb->SetParam(1, (spointer)Html->html);
+        tscb->SetParam(1, Html->html);
 
         WebScrmask->SetDrawLayer(Layer);
         WebScrmask->SetTex("xddesk01", "TEX_xddcurs1", 1);
@@ -715,7 +697,7 @@ void Web_control::LoadHtml(ccTscb* tscb)
     tsm = (ccTscb*)tscb;
 
     tsm->name = "PAGE LOAD";
-    ccLoadFLAddOne((ccFileList*)tsm->param[1]);
+    ccLoadFLAddOne(tsm->GetPointer<ccFileList>(1));
     tsm->param[0] = 1;
     for (;;) {
         tsm->Breath(1);

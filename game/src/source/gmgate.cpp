@@ -18,7 +18,6 @@
 
 static ccChgate* chgate;
 
-static void ccDestChaosGate(ccEntryObj* obj);
 static void chaosGateInfluence(ccChar* p);
 
 void ccSetChaosGate()
@@ -56,14 +55,10 @@ ccChar* ccEntryGimGate(ccEntry* ent)
     return rtgt;
 }
 
-static void ccDestChaosGate(ccEntryObj* obj)
+ccChgate::~ccChgate()
 {
-    ccChgate* gw;
-
-    gw = (ccChgate*)obj;
-
-    delete gw->anm1;
-    delete gw->clump1;
+    delete anm1;
+    delete clump1;
 }
 
 ccChgate::ccChgate(ccEntry* ent)
@@ -71,7 +66,7 @@ ccChgate::ccChgate(ccEntry* ent)
     ccEntryParam* lep;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
@@ -109,7 +104,6 @@ ccChgate::ccChgate(ccEntry* ent)
     sceVu0CopyVector(gatePos, pos);
     sceVu0CopyVector(gateDirc, dirc);
 
-    destFunc = ccDestChaosGate;
 }
 
 unsigned char ccChgate::main()

@@ -7,9 +7,7 @@
 #include "source/party.h"
 #include "source/condition_icon.h"
 #include "source/uprollstr.h"
-#ifdef PC_PORT
 extern "C" float PC_Widescreen2DScale(void);
-#endif
 #include "system/font.h"
 #include "system/syslayer.h"
 #include "system/sysview.h"
@@ -308,7 +306,6 @@ void ccDamUprStr::CtrlAll()
             if (tpc == 1) {
                 ccCalcTagPos(vec, ivec, FZeroVector);
 
-#ifdef PC_PORT
                 {
                     float wide = PC_Widescreen2DScale();
                     int minX = 26, maxX = 486;
@@ -324,14 +321,6 @@ void ccDamUprStr::CtrlAll()
                         ivec[0] = maxX;
                     }
                 }
-#else
-                if (ivec[0] < 26) {
-                    ivec[0] = 26;
-                }
-                else if (ivec[0] > 486) {
-                    ivec[0] = 486;
-                }
-#endif
                 if (ivec[1] < 90) {
                     ivec[1] = 90;
                 }

@@ -10,7 +10,9 @@
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/status.h"
+#include "source/seWavTbl.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -21,8 +23,6 @@
 namespace fs = std::filesystem;
 
 namespace assets {
-
-void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
 
 namespace {
 
@@ -62,7 +62,7 @@ struct Memory {
             return elf.read(address, size);
         }
         size_t from = address - OVERLAY_BASE;
-        return Bytes(image.begin() + static_cast<long>(from), image.begin() + static_cast<long>(std::min(image.size(), from + size)));
+        return Bytes(image.begin() + static_cast<std::ptrdiff_t>(from), image.begin() + static_cast<std::ptrdiff_t>(std::min(image.size(), from + size)));
     }
 };
 
@@ -212,9 +212,9 @@ std::vector<Table> tables_native()
         }
         bool ev = is_ev(r.name) || bank.find("/EVVOL") != std::string::npos;
         Table t { ev ? "voicetbl" : "seWavTbl", r.name, bank, {} };
-        const int32_t* e = static_cast<const int32_t*>(r.address);
-        for (size_t i = 0; i + 1 < r.bytes / 4; i += 2) {
-            t.entries.push_back({ e[i], e[i + 1] });
+        const auto* entries = static_cast<const VOICE_DATA*>(r.address);
+        for (size_t index = 0; index < r.bytes / sizeof(VOICE_DATA); index++) {
+            t.entries.emplace_back(entries[index].ofs, entries[index].siz);
         }
         out.push_back(t);
     }
@@ -439,10 +439,7 @@ int unpack_voice(const fs::path& out)
     return done;
 }
 
-// A mod's edited voice lines (VOICE/<BANK>.BIN/<line>.wav, VOICE_E/...: 16-bit PCM at 48 kHz, the
-// bank's channels): each appended past its bank's end (an extended copy, as edited cutscenes are)
-// and every table entry playing that line pointed at it (the tables registered as unit "voice":
-// tools/gen_voice_registry.py). The count of lines placed.
+// Append edited lines to their banks and redirect the game's voice tables.
 int patch_voice_with(const std::map<std::string, fs::path>& edited)
 {
     ps2::HostAllocScope host_alloc;
@@ -546,22 +543,23 @@ int patch_voice_with(const std::map<std::string, fs::path>& edited)
             ps2::cdvd_overlay_extend(bank, lsn, size, std::shared_ptr<const ps2::CdvdTail>(tail));
         }
     }
-    // Every table entry playing a moved line.
+    std::map<std::string, RegisteredTable> registered;
+    for (const auto& table : registered_tables_of_type("T:VOICE_DATA")) {
+        registered.try_emplace(table.name, table);
+    }
     int entries = 0;
     for (const Table& t : listing) {
-        unsigned long bytes = 0;
-        auto* table = static_cast<int32_t*>(registered_table("voice", t.name, &bytes));
-        for (size_t i = 0; i < t.entries.size(); i++) {
-            auto m = moved.find({ t.bank, t.entries[i] });
+        const auto found = registered.find(t.name);
+        for (size_t index = 0; index < t.entries.size(); index++) {
+            const auto m = moved.find({ t.bank, t.entries[index] });
             if (m == moved.end()) {
                 continue;
             }
-            if (!table || (i + 1) * 8 > bytes) {
-                ps2_log("[mods] voice table %s isn't registered: its line %zu stays the disc's", t.name.c_str(), i);
+            if (found == registered.end() || index >= found->second.bytes / sizeof(VOICE_DATA)) {
+                ps2_log("[mods] voice table %s has no native entry for line %zu", t.name.c_str(), index);
                 continue;
             }
-            table[i * 2] = m->second.first;
-            table[i * 2 + 1] = m->second.second;
+            static_cast<VOICE_DATA*>(found->second.address)[index] = { m->second.first, m->second.second };
             entries++;
         }
     }

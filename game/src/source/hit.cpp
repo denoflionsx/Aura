@@ -44,7 +44,7 @@ float ccLandHitCheck(float* pos, unsigned int mask)
     float resultZ;
     LandHitCheckScratch* sp;
 
-    sp = (LandHitCheckScratch*)ccSpadAlloc(sizeof(LandHitCheckScratch));
+    sp = static_cast<LandHitCheckScratch*>(ccSpadAlloc(sizeof(LandHitCheckScratch)));
 
     ccTransPosW2M(sp->mp, pos);
 
@@ -105,7 +105,7 @@ float ccLandHitCheck(float* pos, unsigned int mask)
         break;
     }
 
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
     return resultZ;
 }
 
@@ -118,7 +118,7 @@ float ccLandHitCheck2(float* pos, float offsetZ, unsigned int mask)
     float result;
     result = 9900.0f;
 
-    sp = (LandHitCheck2Scratch*)ccSpadAlloc(sizeof(LandHitCheck2Scratch));
+    sp = static_cast<LandHitCheck2Scratch*>(ccSpadAlloc(sizeof(LandHitCheck2Scratch)));
 
     ccTransPosW2M(sp->mp, pos);
 
@@ -156,7 +156,7 @@ float ccLandHitCheck2(float* pos, float offsetZ, unsigned int mask)
     }
 end:
 
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
 
     return result;
 }

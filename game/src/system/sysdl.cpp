@@ -1,5 +1,5 @@
 #include "system/sysdl.h"
-#include "imoq/vector.h"
+#include <vector>
 #include <iterator>
 
 ccDrawPacket* ccDrawPacket::root;
@@ -11,7 +11,7 @@ int ccDrawPacket::delGrpNum;
 
 // Groups freed this frame. Tags point at their slot, so slots live in blocks that never move.
 static constexpr int delGrpBlockSize = 64;
-static imoq::Vector<ccDrawPacketTag**> delGrpBlocks;
+static std::vector<ccDrawPacketTag**> delGrpBlocks;
 
 ccDrawPacketTag** ccDrawPacket::NewDelGrpSlot()
 {
@@ -60,25 +60,19 @@ inline void ReturnCheck()
     ccDrawPacket::checkTag = 0;
 }
 
-inline void Unify(ccDrawPacket* p)
+inline void Unify(ccDrawPacket* packet)
 {
-    ccDrawPacketTag* tag;
-    ccDrawPacketTag* ntag;
-    ccDrawPacketTag** use;
-    ccDrawPacketTag** nuse;
-    int f;
-
-    tag = p->workTop;
-    use = tag->grpRootPtr;
-    for (ntag = (ccDrawPacketTag*)((unsigned char*)tag + tag->size); ntag != p->workEnd; ntag = (ccDrawPacketTag*)((unsigned char*)ntag + ntag->size)) {
-        nuse = ntag->grpRootPtr;
-        f = (spointer)use | (spointer)nuse;
-        if (f == 0) {
-            tag->size += ntag->size;
+    ccDrawPacketTag* tag = packet->workTop;
+    while (true) {
+        auto* next = reinterpret_cast<ccDrawPacketTag*>(reinterpret_cast<unsigned char*>(tag) + tag->size);
+        if (next == packet->workEnd) {
+            return;
+        }
+        if (!tag->grpRootPtr && !next->grpRootPtr) {
+            tag->size += next->size;
         }
         else {
-            use = nuse;
-            tag = ntag;
+            tag = next;
         }
     }
 }
@@ -253,12 +247,9 @@ inline void* GetWorkSub(int size, ccDrawPacketTag*& grpRoot, int csize)
     }
 }
 
-#ifdef PC_PORT
 extern "C" void ps2_log(const char* fmt, ...);
-#endif
 void* ccDrawPacketCtrl::GetWork(int size)
 {
-#ifdef PC_PORT
     void* work = GetWorkSub(size, useGrp->grpRoot, ccDrawPacket::checkSize);
     if (!work) {
         // the draw that asked is dropped (and what follows it in that model): say so, a few times
@@ -269,7 +260,4 @@ void* ccDrawPacketCtrl::GetWork(int size)
         }
     }
     return work;
-#else
-    return GetWorkSub(size, useGrp->grpRoot, ccDrawPacket::checkSize);
-#endif
 }

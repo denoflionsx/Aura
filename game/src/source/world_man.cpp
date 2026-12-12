@@ -586,27 +586,16 @@ void MoveTexture(MOVETEX* tex, ccStream* ccs)
 
 WORLD_MAN::WORLD_MAN()
 {
-    int i;
-
     flag = 0;
-    roottown = 0;
-    world = 0;
-    eventmap = 0;
-
-    for (i = 0; i < 4; entryFlag[i++] = 0) {
-    }
-    for (i = 0; i < 3; dungeon[i++] = 0) {
-    }
-
+    roottown = nullptr;
+    world = nullptr;
+    eventmap = nullptr;
     bgnum = 0;
     GateNum = 0;
     fieldtype = 0;
-
-    shadow = 0;
-    shadow2 = 0;
-#ifdef PC_PORT
-    mapLayer = 0;
-#endif
+    shadow = nullptr;
+    shadow2 = nullptr;
+    mapLayer = nullptr;
     dof = new ccBufferSampling;
 
     dof->SetShade(0, 896, 0, 8, 7, 3000.0f, 0x48808080);
@@ -615,96 +604,51 @@ WORLD_MAN::WORLD_MAN()
 
     dof2->SetShade(0, 896, 0, 7, 6, 6000.0f, 0x48808080);
 
-    dungeonType[0] = 0;
-    dungeonType[1] = 0;
-    dungeonType[2] = 0;
-
-    wordparam = new WORDPARAM;
-
-    memset(wordparam, 0, sizeof(WORDPARAM));
-
+    wordparam = new WORDPARAM{};
     transMode = 0;
 }
 
 void WORLD_MAN::Quit()
 {
-    int i;
+    auto release = [](auto*& pointer) {
+        delete pointer;
+        pointer = nullptr;
+    };
 
-    for (i = 0; i < std::ssize(bgLayer); i++) {
-        delete bgLayer[i];
-        bgLayer[i] = 0;
+    for (auto& layer : bgLayer) {
+        release(layer);
+    }
+    release(objLayer);
+    release(obj2Layer);
+    release(floorLayer);
+    release(effLayer);
+    release(charLayer);
+    release(refLayer);
+    release(refLayer2);
+    release(shadow);
+    release(shadow2);
+
+    int area = game->GetArea();
+    if (area == 2) {
+        release(world);
+        DeleteEvent();
+        release(roottown);
+        int previous = game->GetDungeonPrev();
+        if (previous >= 0 && previous < std::ssize(dungeon) && !game->CompDungeon()) {
+            release(dungeon[previous]);
+        }
+        return;
     }
 
-    delete objLayer;
-    objLayer = 0;
-    delete obj2Layer;
-    obj2Layer = 0;
-    delete floorLayer;
-    floorLayer = 0;
-    delete effLayer;
-    effLayer = 0;
-    delete charLayer;
-    charLayer = 0;
-    delete refLayer;
-    refLayer = 0;
-    delete refLayer2;
-    refLayer2 = 0;
-
-    if (shadow) {
-        delete shadow;
-        shadow = 0;
+    release(roottown);
+    if (area != 1) {
+        release(world);
     }
-    if (shadow2) {
-        delete shadow2;
-        shadow2 = 0;
+    if (area != 1 || eventAreaNumber != 15) {
+        DeleteEvent();
     }
-
-    switch (game->GetArea()) {
-    case 0:
-        delete roottown;
-        roottown = nullptr;
-        delete world;
-        world = nullptr;
-        DeleteEvent();
-        for (auto& d : dungeon) {
-            delete d;
-            d = nullptr;
-        }
-        break;
-    case 1:
-        delete roottown;
-        roottown = nullptr;
-        if (eventAreaNumber != 15) {
-            DeleteEvent();
-        }
-        for (auto& d : dungeon) {
-            delete d;
-            d = nullptr;
-        }
-        break;
-    case 2:
-        delete world;
-        world = nullptr;
-        DeleteEvent();
-        delete roottown;
-        roottown = nullptr;
-
-        if (!game->CompDungeon()) {
-            delete dungeon[game->GetDungeonPrev()];
-            dungeon[game->GetDungeonPrev()] = nullptr;
-        }
-        break;
-    default:
-        delete roottown;
-        roottown = nullptr;
-        delete world;
-        world = nullptr;
-        DeleteEvent();
-        for (auto& d : dungeon) {
-            delete d;
-            d = nullptr;
-        }
-        break;
+    for (auto& floor : dungeon) {
+        release(floor);
     }
 }
 
@@ -1144,6 +1088,15 @@ void WORLD_MAN::RequestCCS(int f)
         }
         break;
     }
+}
+
+DUNGEON* WORLD_MAN::Current_Dungeon() const
+{
+    if (!game || game->GetArea() != 2) {
+        return nullptr;
+    }
+    int index = game->GetDungeon();
+    return index >= 0 && index < std::ssize(dungeon) ? dungeon[index] : nullptr;
 }
 
 void WORLD_MAN::RoomSelect(int floor, int block)
@@ -3393,7 +3346,5 @@ void dungeonSel()
 {
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/world_man_registry.inc" // (the asset overlay's text patching)
-#endif

@@ -30,9 +30,7 @@ struct alignas(16) FadeScratch {
 };
 
 } // namespace
-#ifdef PC_PORT
 #include "pc_render.h"
-#endif
 static inline slong ccFadeLerpCh(const ccScFadeElement* e, int shift, float ratio, int dyn)
 {
     int t0 = (e->col0 >> shift) & 0xFF;
@@ -70,11 +68,6 @@ void ccScFade::Init()
     }
 }
 
-inline ccDma* zzGetWork(ccDrawPacketCtrl* c, int size)
-{
-    return (ccDma*)c->GetWork(size);
-}
-
 void ccScFade::SendPacket()
 {
     FadeScratch* s;
@@ -84,7 +77,7 @@ void ccScFade::SendPacket()
     int pn;
 
     if (flipFlag == 0) {
-        s = (FadeScratch*)ccSpadAlloc(sizeof(FadeScratch));
+        s = static_cast<FadeScratch*>(ccSpadAlloc(sizeof(FadeScratch)));
 
         l = layer;
         if (!l) {
@@ -104,7 +97,7 @@ void ccScFade::SendPacket()
         }
 
         if (pn) {
-            pp = zzGetWork(&l->packetCtrl, (pn * 9 + 1) * 16 + 0x70);
+            pp = static_cast<ccDma*>(l->packetCtrl.GetWork((pn * 9 + 1) * 16 + 0x70));
             if (pp) {
                 p = pp + 8;
             }
@@ -137,9 +130,7 @@ void ccScFade::SendPacket()
                         s->sv[2] = 0.0f;
                         s->sv[3] = 1.0f;
                         sceVu0FTOI0Vector(s->svi, s->sv);
-#ifdef PC_PORT
                         PC_LayerFullWidth(l->view, &s->dvi[0], &s->svi[0]); // fades cover the whole screen
-#endif
 
                         s->v01.ul128 = 0;
                         s->v01.ul32[0] = s->dvi[0];
@@ -209,7 +200,7 @@ void ccScFade::SendPacket()
                 }
             }
         }
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
 
         if (pp) {
             p = pp + 7;
@@ -221,22 +212,16 @@ void ccScFade::SendPacket()
 
             p[(pn - 1) * 9 + 1].ul64[0] |= 0x8000;
             p->ul64[0] = (((pn * 9 + 1) * sizeof(ccDma) + 15) >> 4) - 1 + 0x20000000;
-#ifdef PC_PORT
             // The render-command layer: the state and the quads as one record (pc_render.h).
             if (PC_NativeRender()) {
                 struct PcFadePacket {
                     sceDmaTag tag;
-                    void* call[2];
+                    PcRenderCall call;
                     PcSpriteBatch batch;
                 }* rec = (PcFadePacket*)l->packetCtrl.GetWork(sizeof(PcFadePacket));
                 if (rec) {
                     SetTag((ccScFadeTexDL*)pp);
-                    *(u_long128*)&rec->tag = 0;
-                    rec->tag.id = 0x20;
-                    rec->tag.qwc = 1;
-                    rec->tag.p[1] = 0x0F000000;
-                    rec->call[0] = (void*)PC_RenderSpriteBatch;
-                    rec->call[1] = &rec->batch;
+                    Set_Render_Call(rec, PcRenderOp::SpriteBatch, &rec->batch);
                     rec->batch.state = &pp[1];
                     rec->batch.stateQwc = 6;
                     rec->batch.quads = &p[1];
@@ -252,7 +237,6 @@ void ccScFade::SendPacket()
                     return;
                 }
             }
-#endif
             AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
 
             SetTag((ccScFadeTexDL*)pp);

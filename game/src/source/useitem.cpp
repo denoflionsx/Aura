@@ -763,7 +763,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 SetPanelStatus(ccMenu, 3);
                 SetBgStatus(ccMenu, 1);
-                while (!ccMsg->Check(0)) {
+                while (!ccMsg->Check()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -794,7 +794,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 SetBgStatus(ccMenu, 1);
                 ccSleepAllThread();
                 ccMenu->StillOn();
-                while (!ccMsg->Check(0)) {
+                while (!ccMsg->Check()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -970,7 +970,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     ccBreathThread(1);
                 }
 
-                while (!ccMsg->Check(0)) {
+                while (!ccMsg->Check()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -1014,7 +1014,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     ccBreathThread(1);
                 }
 
-                while (!ccMsg->Check(0)) {
+                while (!ccMsg->Check()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
                 }
@@ -1166,7 +1166,5 @@ static void ccEpitaphMsg(const char** estr0, int mn)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/useitem_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/useitem_registry.inc"

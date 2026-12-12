@@ -12,7 +12,7 @@
 #include "../ps2/ui_state.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
-ccChar* PC_SortRoot(); // ui_state.cpp
+ccChar* PC_SortRoot(); // ui_state.cpp: the sorted target list, or null while out of date
 
 namespace {
 
@@ -44,13 +44,16 @@ bool linked(ccChar* c, ccChar* root)
     return false;
 }
 
+// Whether c is in the game's list of what is near now (and so still exists). While that list is
+// out of date (PC_SortRoot: something deleted since the game last sorted it), whether c still
+// exists, so a lock isn't let go for a frame between game updates.
 bool listed(ccChar* c)
 {
     ccChar* root = PC_SortRoot();
     if (!root && cmndSortRoot) {
         return linked(c, cmndPcRoot) || linked(c, cmndEneRoot) || linked(c, cmndObjRoot);
     }
-    for (ccChar* t = root; t; t = t->GetCmndSort()) {
+    for (ccChar* t = root; t; t = t->cmndSort) {
         if (t == c) {
             return true;
         }
@@ -68,7 +71,7 @@ ccChar* step(int dir)
 {
     ccChar* list[64];
     int n = 0, at = -1;
-    for (ccChar* t = PC_SortRoot(); t && n < 64; t = t->GetCmndSort()) {
+    for (ccChar* t = PC_SortRoot(); t && n < 64; t = t->cmndSort) {
         if (is_enemy(t)) {
             if (t == g_lock) {
                 at = n;
@@ -119,7 +122,7 @@ void PC_TargetFrame()
                 found = c;
             }
         }
-        for (ccChar* t = PC_SortRoot(); t && !found; t = t->GetCmndSort()) {
+        for (ccChar* t = PC_SortRoot(); t && !found; t = t->cmndSort) {
             if (imoq_ui_key(t) == key && is_enemy(t)) {
                 found = t;
             }

@@ -5,9 +5,7 @@
 #include "system/renderstate.h"
 #include "system/ringbuff.h"
 #include "system/syshelper.h"
-#ifdef PC_PORT
 #include "pc_timestep.h"
-#endif
 
 class ccAnm;
 class ccAnmIndexTbl;
@@ -30,8 +28,8 @@ public:
     /* 0x08 */ ccAnmChunk* next;
     /* 0x0C */ ccStream* stream;
     /* 0x10 */ unsigned int frameMax;
-    /* 0x14 */ unsigned int size;
-    /* 0x18 */ unsigned int* data;
+    usize dataSize;
+    unsigned int* data;
     /* 0x1C */ ccAnmIndexTbl* indexTbl;
     /* 0x20 */ unsigned int indexNum;
     /* 0x24 */ unsigned int ambient;
@@ -72,7 +70,6 @@ public:
     /* 0x100 */ ccAnmModifyMatAll* modifyMat;
     /* 0x104 */ ccAnmCtrlWork* workRoot;
     /* 0x108 */ unsigned char optFlag;
-#ifdef PC_PORT
     unsigned char primed;
     unsigned char loopPending;
     // PcAnimateForward: the last step's tick and rendered frame, the share of frameSpd that tick has had,
@@ -91,7 +88,6 @@ public:
         pcStepTick = pcStepFrame = pcStepSub = pcFirstTick = 0;
         pcFirstPhase = 0.0f;
     }
-#endif
 
     ccAnm();
     ~ccAnm();
@@ -127,11 +123,9 @@ public:
             return 0;
         }
         else {
-#ifdef PC_PORT
             if (PC_DynamicTimestepActive()) {
                 return PcAnimateForward();
             }
-#endif
             return _AnimateForward(frameSpd);
         }
     }
@@ -187,8 +181,8 @@ public:
 
 class ccCpathIndex {
 public:
-    char name[32];
-}; /* size 0x20 */
+    char name[33];
+};
 
 class CCSTRM_PCM {
 public:

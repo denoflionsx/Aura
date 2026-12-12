@@ -1,9 +1,6 @@
-#ifdef PC_PORT
-#ifdef PC_PORT
+#include <vector>
 #include "pc_room.h"
-#endif
 #include "pc_hud.h"
-#endif
 
 #include "portability.h"
 #include "source/dungeon.h"
@@ -56,10 +53,10 @@ public:
     /* 0x54 */ unsigned char oldDirec;
     int noRoom; // room index of free layout cells (DUNGEON::NoRoom)
 
-    FOOT(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoom);
-    FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoom);
-    int Move(int level, int d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int flag, int);
-    unsigned char CheckDirection(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap);
+    FOOT(int level, std::vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoom);
+    FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, std::vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoom);
+    int Move(int level, int d, std::vector<imoq::Grid<MAP_INFO>>& RealMap, int flag, int);
+    unsigned char CheckDirection(int level, std::vector<imoq::Grid<MAP_INFO>>& RealMap);
 }; /* size 0x60 */
 
 class BLOCKOBJECT_INFO {
@@ -3055,10 +3052,8 @@ GIMMICKDATA D125_gim[8] = {
     { 4, 8, 25265, 15046, 0, 0, 0, 3 }, { 4, 8, 24750, 15046, 0, 0, 0, 3 }, { 4, 8, 24234, 15046, 0, 0, 0, 3 }, { 4, 6, 4359, 15000, 0, 0, 0, 2 },
     { 4, 6, 3796, 15000, 0, 0, 0, 2 },  { 4, 6, 3328, 15000, 0, 0, 0, 2 },  { 14, 5, 15750, 3796, 2, 0, 0, 1 }, { 13, 2, 15000, 18703, 2, 0, 0, 0 },
 };
-#ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
-#endif
 float dungeonFog[36] = {
     0.0f,  10.0f, 15.0f, 200.0f, 4000.0f, 80.0f, 55.0f, 75.0f, 80.0f, 10.0f,  80.0f, 120.0f, 0.0f, 4000.0f, 50.0f, 50.0f, 60.0f, 70.0f,
     10.0f, 10.0f, 20.0f, 0.0f,   5000.0f, 80.0f, 60.0f, 60.0f, 80.0f, 100.0f, 0.0f,  120.0f, 0.0f, 4000.0f, 60.0f, 90.0f, 30.0f, 120.0f,
@@ -3343,7 +3338,7 @@ static int ChooseRoomSize()
     return exit;
 }
 
-FOOT::FOOT(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomIndex)
+FOOT::FOOT(int level, std::vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomIndex)
     : noRoom(noRoomIndex)
 {
     int i;
@@ -3423,7 +3418,7 @@ FOOT::FOOT(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomInd
     }
 }
 
-FOOT::FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomIndex)
+FOOT::FOOT(int level, int n, int xpos, int ypos, int s, unsigned char d, std::vector<imoq::Grid<MAP_INFO>>& RealMap, int noRoomIndex)
     : noRoom(noRoomIndex)
 {
     int i;
@@ -3560,7 +3555,7 @@ retry:
     }
 }
 
-int FOOT::Move(int level, int d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, int flag, int)
+int FOOT::Move(int level, int d, std::vector<imoq::Grid<MAP_INFO>>& RealMap, int flag, int)
 {
     int i;
     int j;
@@ -3699,7 +3694,7 @@ int FOOT::Move(int level, int d, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap, in
     return 1;
 }
 
-unsigned char FOOT::CheckDirection(int level, imoq::Vector<imoq::Grid<MAP_INFO>>& RealMap)
+unsigned char FOOT::CheckDirection(int level, std::vector<imoq::Grid<MAP_INFO>>& RealMap)
 {
     int roomsize = 0;
     int door = 0;
@@ -3784,7 +3779,7 @@ static inline EDITDUNGEON* FindEditDungeon(int val, int idx)
 }
 
 // Object slot i, growing the list to reach it
-template <class T> static T*& Slot(imoq::Vector<T*>& slots, int i)
+template <class T> static T*& Slot(std::vector<T*>& slots, int i)
 {
     if (i >= std::ssize(slots)) {
         slots.resize(i + 1, nullptr);
@@ -3792,7 +3787,7 @@ template <class T> static T*& Slot(imoq::Vector<T*>& slots, int i)
     return slots[i];
 }
 
-template <class T> static void ClearSlots(imoq::Vector<T*>& slots)
+template <class T> static void ClearSlots(std::vector<T*>& slots)
 {
     for (T* p : slots) {
         delete p;
@@ -4042,7 +4037,7 @@ DUNGEON::DUNGEON(int c)
     SetBgColor(ccSys, fog);
     cc3d->SetAmbient(amb);
     worldman->mapLayer = new ccLayer(50, 0);
-    worldman->mapLayer->SetFrame(340.0f, 28.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
+    worldman->mapLayer->SetFrame(340.0f, 28.0f, 160.0f, 160.0f);
     map1 = new ccMask(50, 5);
     map1->SetDrawLayer(worldman->mapLayer);
     if (worldman->texType == 1) {
@@ -4260,9 +4255,7 @@ DUNGEON::~DUNGEON()
     delete map2;
     delete map3;
     delete worldman->mapLayer;
-#ifdef PC_PORT
     worldman->mapLayer = 0;
-#endif
 
     ClearSlots(object);
     ClearSlots(anmobj);
@@ -4998,7 +4991,7 @@ void DUNGEON::SetIDOL()
             break;
         }
 
-        ccEntryParamClear(&param);
+        param = {};
         sceVu0CopyVector(param.pos, gimPos[i].pos);
         param.type = 1;
         if (worldman->timeSym == 1 && type != 8 && type != 9) {
@@ -5074,7 +5067,7 @@ void DUNGEON::SetItemBox()
             break;
         }
 
-        ccEntryParamClear(&param);
+        param = {};
         sceVu0CopyVector(param.pos, gimPos[i].pos);
         sceVu0CopyVector(param.dirc, gimPos[i].dirc);
         param.type = 1;
@@ -5104,7 +5097,7 @@ void DUNGEON::SetItemBox()
 
     if (isEventArea && edit) {
         for (i = 0; i < edit->gimnum; i++) {
-            ccEntryParamClear(&param);
+            param = {};
             dmy[0] = edit->gimname[i].x;
             dmy[1] = edit->gimname[i].y;
             dmy[2] = 0.0f;
@@ -5256,7 +5249,7 @@ void DUNGEON::SetMagicCircle()
             break;
         }
 
-        ccEntryParamClear(&param);
+        param = {};
         sceVu0CopyVector(param.pos, gimPos[i].pos);
         param.pos[2] = 0.0f;
 
@@ -5274,7 +5267,7 @@ void DUNGEON::SetMagicCircle()
     if (isEventArea && edit) {
         for (i = 0; i < edit->gimnum; i++) {
             if (edit->gimname[i].type == 1) {
-                ccEntryParamClear(&param);
+                param = {};
 
                 dmy[0] = edit->gimname[i].x;
                 dmy[1] = edit->gimname[i].y;
@@ -5304,7 +5297,7 @@ void DUNGEON::SetMagicCircle()
             if (i == -1) {
                 break;
             }
-            ccEntryParamClear(&param);
+            param = {};
             sceVu0CopyVector(param.pos, gimPos[i].pos);
 
             param.type = 1;
@@ -5322,7 +5315,7 @@ void DUNGEON::SetMagicCircle()
             if (i == -1) {
                 break;
             }
-            ccEntryParamClear(&param);
+            param = {};
             sceVu0CopyVector(param.pos, gimPos[i].pos);
 
             param.type = 1;
@@ -5340,7 +5333,7 @@ void DUNGEON::SetMagicCircle()
             if (i == -1) {
                 break;
             }
-            ccEntryParamClear(&param);
+            param = {};
             sceVu0CopyVector(param.pos, gimPos[i].pos);
 
             param.type = 1;
@@ -5358,7 +5351,7 @@ void DUNGEON::SetMagicCircle()
             if (i == -1) {
                 break;
             }
-            ccEntryParamClear(&param);
+            param = {};
             sceVu0CopyVector(param.pos, gimPos[i].pos);
 
             param.type = 1;
@@ -5428,7 +5421,7 @@ void DUNGEON::EntryBreakObjectMain(const char* name, int gimID)
         coord->UpdateLWMatrix();
         coord->GetWorldPos(entryPos);
 
-        ccEntryParamClear(&param);
+        param = {};
         sceVu0CopyVector(param.pos, entryPos);
         param.type = 1;
         param.id = breakID[fieldrand(4)];
@@ -5596,7 +5589,7 @@ void DUNGEON::MakeFloor()
 
     unsigned char direc[4] = { 1, 2, 4, 8 };
     unsigned char rDirec[4] = { 2, 1, 8, 4 };
-    imoq::Vector<FOOT*> foot(roomsPerFloor, nullptr);
+    std::vector<FOOT*> foot(roomsPerFloor, nullptr);
     int cnt;
 retry:
     realmap[level].Fill({ 0, static_cast<unsigned short>(NoRoom()), static_cast<unsigned short>(NoRoom()) });
@@ -7524,9 +7517,7 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
     unsigned char direc;
     float blocksize = kCellUnits;
     ccDummyPosRotChunk* dmyPosRot;
-#ifdef PC_PORT
     PC_RoomTime("request: a door touched");
-#endif
     here = MapHere(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
     next = MapNext(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
     direc = MapDir(this, (int)(now[1] / blocksize), (int)(now[0] / blocksize));
@@ -7953,9 +7944,7 @@ void DUNGEON::BlitMiniMap(bool fillEmpty)
             }
         }
     }
-#ifdef PC_PORT
     PC_VkInvalidateTex(tex->bltData); // map pixels rewritten in place
-#endif
 }
 
 // World position to minimap pixel, mirrored in x like the minimap image
@@ -7968,12 +7957,10 @@ static inline int MapPixelY(float y)
 {
     return static_cast<int>(y / DUNGEON::kMapPixelUnits);
 }
-#ifdef PC_PORT
 void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
 void PC_UiMapKite(float x, float y, float sx, float sy);
 void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
 void PC_UiMapRoom(float x, float y);
-#endif
 
 void DUNGEON::DrawMap()
 {
@@ -8020,7 +8007,6 @@ void DUNGEON::DrawMap()
         sx = (float)(sx * 2) - 80.0f;
         sy = (float)(sy * 2) - 80.0f;
         sceVu0CopyVector(d, plw.pw->dirc);
-#ifdef PC_PORT
         PC_UiMapBegin(3);
         PC_UiMapKite(((float)mapPixels - p[0] / kMapPixelUnits) * 2.0f - sx, p[1] / kMapPixelUnits * 2.0f - sy, -2.0f / kMapPixelUnits, 2.0f / kMapPixelUnits); // (as the icons: MapPixelX * 2 - sx)
         for (i = 0; i < roomsPerFloor; i++) {
@@ -8028,7 +8014,6 @@ void DUNGEON::DrawMap()
                 PC_UiMapRoom(pos[level][i][0], pos[level][i][1]);
             }
         }
-#endif
         temp = g_entCtrl->mcHead;
         map1->rot = 0.0f;
         map1->SetCenter(0.0f, 0.0f);
@@ -8055,9 +8040,7 @@ void DUNGEON::DrawMap()
                 map1->SetPos(x - sx, y - sy);
                 map1->SetAlpha(128);
                 map1->MakePacket(0, 1);
-#ifdef PC_PORT
                 PC_UiMapIcon(1, x - sx + 2, y - sy + 2, 0, 0, temp->entParam.pos, 0); // (a portal)
-#endif
             }
 
             temp = temp->next;
@@ -8092,11 +8075,9 @@ void DUNGEON::DrawMap()
                         y -= 2;
                     }
 
-#ifdef PC_PORT
                     if ((temp->entParam.id != 17 && idol != 1) || temp->entParam.param[2]) {
                         PC_UiMapIcon(2, x - sx + 2, y - sy + 2, temp->entParam.id, 0, temp->entParam.pos, 0); // (named by its kind: ui_map.cpp)
                     }
-#endif
                     map1->SetPos(x - sx, y - sy);
                     map1->SetAlpha(128);
                     if (temp->entParam.id == 17 || idol == 1) {
@@ -8126,11 +8107,9 @@ void DUNGEON::DrawMap()
             if (type != 8 && type != 9) {
                 map1->MakePacket(0, 1);
             }
-#ifdef PC_PORT
             if (type != 8 && type != 9) {
                 PC_UiMapIcon(3, x * 2 - sx, y * 2 - sy, 0, 0, startpos[level][0], 0); // (the way up)
             }
-#endif
         }
 
         if (DownRoom[level] != NoRoom() && minimap[level][DownRoom[level]].flag == 1) {
@@ -8144,9 +8123,7 @@ void DUNGEON::DrawMap()
             map1->SetCenter(-15.0f, -5.0f);
             map1->SetAlpha(alpha);
             map1->MakePacket(0, 1);
-#ifdef PC_PORT
             PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[level][1], 0); // (the way down)
-#endif
         }
 
         if (type == 8 || type == 9) {
@@ -8163,9 +8140,7 @@ void DUNGEON::DrawMap()
                     map1->SetPos(x * 2 - 9 - sx, y * 2 - 9 - sy);
                     map1->SetAlpha(128);
                     map1->MakePacket(0, 1);
-#ifdef PC_PORT
                     PC_UiMapIcon(2, x * 2 - sx, y * 2 - sy, 20, 0, temp->entParam.pos, 0);
-#endif
                     break;
                 }
 
@@ -8181,9 +8156,7 @@ void DUNGEON::DrawMap()
         map3->SetCenter(-8.0f, -4.0f);
         map3->SetAlpha(alpha);
         map3->ctrl |= 0x40;
-#ifdef PC_PORT
         if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
-#endif
             map3->MakePacketS(0, 1);
         map3->ctrl &= ~0x40;
         map->SetTexPos(0, 0, 1);
@@ -8614,13 +8587,9 @@ void DUNGEON::Draw()
 
     worldman->SetActiveLayer(1);
     if (!game->inBattle) {
-#ifdef PC_PORT
         PC_HudBegin(1); // the HUD scale option: what is drawn over the map follows it
-#endif
         DrawMap();
-#ifdef PC_PORT
         PC_HudEnd();
-#endif
     }
 
     worldman->SetActiveLayer(0);
@@ -8807,7 +8776,5 @@ int DUNGEON::CheckEntryItemBox(int lvl, int idx)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/dungeon_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/dungeon_registry.inc"

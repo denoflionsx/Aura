@@ -7,9 +7,7 @@
 #include "system/libccs.h"
 #include "system/syslayer.h"
 #include "system/system.h"
-#ifdef PC_PORT
 #include "pc_vk_render.h"
-#endif
 
 FIELD_MESH::FIELD_MESH()
 {
@@ -74,7 +72,7 @@ void FIELD_MESH::draw()
     if (dispSW) {
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l < 8400.0f) {
-            s = (S*)ccSpadAlloc(sizeof(S));
+            s = static_cast<S*>(ccSpadAlloc(sizeof(S)));
 
             sceVu0UnitMatrix(s->local_world);
             sceVu0TransMatrix(s->local_world, s->local_world, wp);
@@ -91,7 +89,7 @@ void FIELD_MESH::draw()
 
             model->Draw(&s->param);
 
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
         }
     }
 }
@@ -196,9 +194,7 @@ void FIELD_MESH::SetMESH2(int x, int y, int, int)
 
     model->bbox->vertex[0][2] = minz;
     model->bbox->vertex[1][2] = maxz;
-#ifdef PC_PORT
     PC_VkInvalidateMesh(mat);
-#endif
 }
 
 static inline void PlaceMesh(FIELD_MESH* m, int x, int y, float dx, float dy)

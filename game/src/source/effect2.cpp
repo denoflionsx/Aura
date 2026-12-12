@@ -3448,7 +3448,7 @@ void ccDarkSummonsElement::CalcSplinePoint(BALL_T* ball)
     float radTbl[3] = { 0.0f, 2.0943952f, -2.0943952f };
     int index;
     float r, o;
-    index = abs(ccRand()) % 3;
+    index = abs(ccRand() % 3);
 
     switch (ball->timeMode) {
     case 0:
@@ -3695,7 +3695,6 @@ void ccDarkSummonsElement::EntryBall(int num)
 {
     int index;
     BALL_T* ball = m_ballTbl;
-    int create = 0;
     int n;
     int i;
     ccEffectElement* elm;
@@ -3756,8 +3755,6 @@ void ccDarkSummonsElement::EntryBall(int num)
             m_smokeGenerateSEOne = 1;
             ccSeOn3DNote(0xAE, m_tPos, 0x24);
         }
-
-        create++;
     }
 }
 
@@ -5382,7 +5379,7 @@ ccIceElement::ccIceElement(int type)
     const char* nameTbl[9] = { "CMP_x201a", "CMP_x201b", "CMP_x201c", "CMP_x201d", "CMP_x202a", "CMP_x202b", "CMP_x202c", "CMP_x202d", "CMP_x203a" };
 
     if (type < 0 || type > 8) {
-        type = abs(ccRand()) % 8;
+        type = abs(ccRand() % 8);
     }
     m_cmpIce = new ccClump(ccsc, nameTbl[type]);
 }

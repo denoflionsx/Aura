@@ -190,7 +190,7 @@ bool save()
         ps2_log("[settings] could not write %s", p.u8string().c_str());
         return false;
     }
-    f << "# IMOQ_Recomp graphics and UI settings\n";
+    f << "# Aura graphics and UI settings\n";
     visit_fields(s, [&](const char* name, auto& field) {
         using T = std::decay_t<decltype(field)>;
         if constexpr (std::is_enum_v<T>) f << name << "=" << static_cast<int>(field) << "\n";

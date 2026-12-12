@@ -1,8 +1,5 @@
 #!/bin/sh
-# Downloads Emdawnwebgpu (Dawn's webgpu.h for Emscripten) into the emsdk cache, for the web build's
-# WebGPU renderer (stage 3, docs/web.md). Needs tools/fetch_emsdk.sh first. Emscripten pins the
-# release (tools/emsdk/upstream/emscripten/tools/ports/emdawnwebgpu.py); building anything with
-# --use-port=emdawnwebgpu downloads and builds it once.
+# Prepare Emscripten's WebGPU port. Run fetch_emsdk.sh first.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

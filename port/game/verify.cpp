@@ -8,6 +8,7 @@
 // menu, and a hash of the whole line. Positions are rounded to a hundredth of a unit, so the last
 // bits of a float don't count. With IMOQ_DETERMINISTIC=1 two runs of one build give the same
 // trace; two builds differing first at some swap differ in behaviour there.
+#include "pc_frames.h"
 #include "portability.h"
 #include "source/mother.h"
 #include "source/party.h"
@@ -21,8 +22,6 @@
 #include "string.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
-extern "C" int g_swap_count; // port/ps2/libgraph.cpp
-extern "C" long g_host_frame; // port/main.cpp: the vblank count
 
 namespace {
 
@@ -109,10 +108,10 @@ void game_verify_frame()
     int n = 0;
     Hash all;
     if (!game) {
-        n = snprintf(line, sizeof line, "%d v%ld -", g_swap_count, g_host_frame);
+        n = snprintf(line, sizeof line, "%d v%ld -", gSwapCount.load(), gHostFrame.load());
     }
     else {
-        n = snprintf(line, sizeof line, "%d v%ld s%d a%d t%d f%d d%d fl%d b%d r%d", g_swap_count, g_host_frame, game->status, game->area, game->town, game->field, game->dungeon,
+        n = snprintf(line, sizeof line, "%d v%ld s%d a%d t%d f%d d%d fl%d b%d r%d", gSwapCount.load(), gHostFrame.load(), game->status, game->area, game->town, game->field, game->dungeon,
             game->floor, game->block, game->request[0]);
         ccChar* kite = ccPartyManager.GetMemberChar(0);
         if (kite) {

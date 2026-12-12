@@ -1,7 +1,7 @@
 #ifndef SAVEXT_H
 #define SAVEXT_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "types.h"
 #include "source/constants.h"
 #include "source/inventory.h"
@@ -16,17 +16,17 @@ class ccSaveData;
 class ccSaveExtension {
 public:
     // Bit n is keyword ID imoq::kKeywordCount + n.
-    imoq::Vector<unsigned int> keywordBits;
+    std::vector<unsigned int> keywordBits;
 
     // Event flag bits past the retail 64-bit word, per event: bit n of `bits` is flag 64 + n.
     struct EventSteps {
         int grp;
-        imoq::Vector<unsigned int> bits;
+        std::vector<unsigned int> bits;
     };
-    imoq::Vector<EventSteps> eventSteps;
+    std::vector<EventSteps> eventSteps;
 
     // Shared item storage past the retail ccSaveData::plItemList slots.
-    imoq::Vector<ccItemList> storage;
+    std::vector<ccItemList> storage;
 
     // Enemies past the retail ccSaveData::enemyKillCount entries: entry n is enemy ID
     // kRetailEnemies + n.
@@ -34,17 +34,17 @@ public:
         int kills;
         short area[4]; // server and area words where it was last defeated
     };
-    imoq::Vector<EnemyRecord> enemies;
+    std::vector<EnemyRecord> enemies;
 
     // Whole flag words for event IDs past the retail ccSaveData::eventFlag table.
     struct EventWord {
         int grp;
         slong word;
     };
-    imoq::Vector<EventWord> eventWords;
+    std::vector<EventWord> eventWords;
 
     // Key item quantities past the retail ccSaveData::impItemList entries.
-    imoq::Vector<signed char> keyItems;
+    std::vector<signed char> keyItems;
 
     // Values for IDs past the other fixed retail tables (see SaveTable), sparse
     struct TableValue {
@@ -53,11 +53,11 @@ public:
         int sub; // second coordinate (BBS: post), otherwise 0
         int value;
     };
-    imoq::Vector<TableValue> tableValues;
+    std::vector<TableValue> tableValues;
 
     // Event status values past the retail ccSaveData::eventStatus table: entry n is status
     // kRetailEventStatus + n.
-    imoq::Vector<signed char> eventStatus;
+    std::vector<signed char> eventStatus;
 
     enum class ReadResult {
         Ok,
@@ -68,9 +68,9 @@ public:
     void Clear();
     // Serialized form, written to the slot's extension file. Returns the byte count written, or -1
     // when `capacity` is too small.
-    int Write(unsigned char* out, int capacity) const;
+    int Write(unsigned char* out, usize capacity) const;
     // Clears the extension unless the result is Ok.
-    ReadResult Read(const unsigned char* in, int size);
+    ReadResult Read(const unsigned char* in, usize size);
 };
 
 // Largest serialized extension the memory card code reads back.

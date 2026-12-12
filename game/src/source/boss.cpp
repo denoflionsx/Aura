@@ -9,9 +9,7 @@
 #include "source/calc.h"
 #include "source/camera.h"
 #include "source/common.h"
-#ifdef PC_PORT
 #include "pc_hud.h"
-#endif
 #include "source/event.h"
 #include "source/filelib.h"
 #include "source/gamectrl.h"
@@ -344,11 +342,9 @@ int ccBossAfterImageEx::Draw()
 ccBoss::ccBoss()
 {
     ClearVector(targetPos);
-#ifdef PC_PORT
     pcThinkParts = 0;
     pcThinkPartsCf = 0;
     pcThinkPartsTick = pcThinkDrawTick = 0xFFFFFFFFu;
-#endif
     moveSpd = 0.0f;
     moveVector[0] = 0.0f;
     moveVector[1] = 0.0f;
@@ -922,11 +918,7 @@ void ccBoss::Draw()
     else {
         conditionColor = 0;
 
-#ifdef PC_PORT
         if (conditionNum != -1 && !eventMng->status && !imoq_hud_hidden(PC_HUD_CONDITION_GLOW)) { // (hud.hide("condition_glow"): common.cpp)
-#else
-        if (conditionNum != -1 && !eventMng->status) {
-#endif
             switch (conditionNum) {
             case 0:
 
@@ -1021,7 +1013,6 @@ void ccBoss::Draw()
     worldman->SetActiveLayer(0);
 }
 
-#ifdef PC_PORT
 void ccBoss::PcRedrawThink()
 {
     RedrawThinkEff();
@@ -1029,7 +1020,6 @@ void ccBoss::PcRedrawThink()
         DrawParts(pcThinkParts, pcThinkPartsCf);
     }
 }
-#endif
 
 void ccBoss::DrawParts(ccAnm* pa, int cf)
 {
@@ -1520,18 +1510,13 @@ void ccBoss::EndStageEffect(int& id, int rgba, int t)
     }
 }
 
-inline void SetStageFrame(ccLayer* l, float w, float h)
-{
-    l->view->SetFrame(0.0f, 0.0f, w, h, w / 2, h / 2, 1.0f, 1.0f);
-}
-
 void ccBoss::InitStageEffect()
 {
     stageLayer = new ccLayer;
     scStageFade = new ccScFade;
 
     stageLayer->Init(2, sysLayer.view);
-    SetStageFrame(stageLayer, SCREEN_W, SCREEN_H);
+    stageLayer->SetFrame(0.0f, 0.0f, SCREEN_W, SCREEN_H);
     scStageFade->Init();
     scStageFade->SetDrawLayer(stageLayer);
     useStageEff = 1;
@@ -1556,27 +1541,30 @@ void ccBoss::CalcTargetInfo()
     }
 }
 
-void ccBoss::CalcEffectCameraPos(float* tpos, float d, float* p)
+static void Apply_Offset(float* position, float* projected, float direction, float distance, float height)
 {
-    sceVu0FVECTOR tposP;
-    sceVu0FMATRIX mat;
-    sceVu0FVECTOR offset;
-    float tdirc;
+    sceVu0FVECTOR offset = { distance, 0.0f, height, 1.0f };
+    sceVu0FMATRIX matrix;
+    sceVu0UnitMatrix(matrix);
+    sceVu0RotMatrixZ(matrix, matrix, -1.5707964f);
+    sceVu0RotMatrixZ(matrix, matrix, direction);
+    sceVu0ApplyMatrix(offset, matrix, offset);
+    sceVu0AddVector(position, projected, offset);
+    ccTransPosP2W(position, position);
+}
 
-    ccTransPosW2P(tposP, tpos);
+void ccBoss::Get_Offset_Position(float* position, float* target, float direction, float distance, float height)
+{
+    sceVu0FVECTOR projected;
+    ccTransPosW2P(projected, target);
+    Apply_Offset(position, projected, direction, distance, height);
+}
 
-    tdirc = ccGetDirc(tposP, centerPosP);
-
-    ClearVector(offset);
-    offset[0] = d;
-
-    sceVu0UnitMatrix(mat);
-    sceVu0RotMatrixZ(mat, mat, -1.5707964f);
-    sceVu0RotMatrixZ(mat, mat, tdirc);
-    sceVu0ApplyMatrix(offset, mat, offset);
-
-    sceVu0AddVector(p, tposP, offset);
-    ccTransPosP2W(p, p);
+void ccBoss::CalcEffectCameraPos(float* target, float distance, float* position)
+{
+    sceVu0FVECTOR projected;
+    ccTransPosW2P(projected, target);
+    Apply_Offset(position, projected, ccGetDirc(projected, centerPosP), distance, 0.0f);
 }
 
 void ccBoss::OffBossCamera()
@@ -1660,12 +1648,12 @@ static int _ccBossSkillDamage(ccBoss* attacker, ccChar* target, ccSkillParam* sk
     int halfDmgFlag;
     float range;
     signed short damage;
-    s = (BossSkillDamageScratch*)ccSpadAlloc(sizeof(BossSkillDamageScratch));
+    s = static_cast<BossSkillDamageScratch*>(ccSpadAlloc(sizeof(BossSkillDamageScratch)));
 
     result = 0;
 
     if (!ccCheckTarget(attacker) || attacker->condition.dead) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1675,7 +1663,7 @@ static int _ccBossSkillDamage(ccBoss* attacker, ccChar* target, ccSkillParam* sk
     range = skillParam->targetRange;
 
     if (range >= 0.0f && (!ccCheckTarget(target) || target->condition.dead)) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1735,7 +1723,7 @@ static int _ccBossSkillDamage(ccBoss* attacker, ccChar* target, ccSkillParam* sk
         result = 1;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1749,12 +1737,12 @@ static int _ccBossSkillDamage(ccBoss* attacker, float* tPos, ccSkillParam* skill
     int halfDmgFlag;
     float range;
     signed short damage;
-    s = (BossSkillDamageScratch*)ccSpadAlloc(sizeof(BossSkillDamageScratch));
+    s = static_cast<BossSkillDamageScratch*>(ccSpadAlloc(sizeof(BossSkillDamageScratch)));
 
     result = 0;
 
     if (!ccCheckTarget(attacker)) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1820,7 +1808,7 @@ static int _ccBossSkillDamage(ccBoss* attacker, float* tPos, ccSkillParam* skill
         result = 0;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1868,7 +1856,5 @@ int ccBossSkillDamage(ccBoss* attacker, float* tPos, int skillID)
     return ccBossSkillDamage(attacker, tPos, ccGetBossSkillParam(skillID));
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss_registry.inc"

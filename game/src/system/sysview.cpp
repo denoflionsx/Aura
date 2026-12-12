@@ -13,9 +13,7 @@ struct alignas(16) ViewMatrixScratch {
 };
 
 } // namespace
-#ifdef PC_PORT
 #include "portability.h"
-#endif
 
 ccView* ccView::root;
 
@@ -45,32 +43,13 @@ void ccView::GetScreenClip(int* pos)
 // ivec = (int)(layer_screen * fvec) using VU0 macro instructions.
 void ccView::ApplyLayerScreenMatrix(int* ivec, float* fvec)
 {
-#ifdef PC_PORT
     for (int i = 0; i < 4; i++) {
         ivec[i] = (int)(layer_screen[0][i] * fvec[0] + layer_screen[1][i] * fvec[1] + layer_screen[2][i] * fvec[2] + layer_screen[3][i] * fvec[3]);
     }
-#else
-    __asm__ volatile("lqc2 $vf8, 0(%[src])\n"
-                     "lqc2 $vf4, 0x0(%[mat])\n"
-                     "lqc2 $vf5, 0x10(%[mat])\n"
-                     "lqc2 $vf6, 0x20(%[mat])\n"
-                     "lqc2 $vf7, 0x30(%[mat])\n"
-                     "vmulax.xyzw $ACC, $vf4, $vf8x\n"
-                     "vmadday.xyzw $ACC, $vf5, $vf8y\n"
-                     "vmaddaz.xyzw $ACC, $vf6, $vf8z\n"
-                     "vmaddw.xyzw $vf9, $vf7, $vf8w\n"
-                     "vftoi0.xyzw $vf9, $vf9\n"
-                     "sqc2 $vf9, 0(%[dst])\n"
-                     :
-                     : [dst] "r"(ivec), [src] "r"(fvec), [mat] "r"(layer_screen)
-                     : "memory");
-#endif
 }
 
-#ifdef PC_PORT
 extern "C" float PC_Widescreen2DScale(void); // the port's widescreen option for 2D
 int PC_HudViewLayout(ccView* v, float* out_dx, float* out_dy, float* out_scale, int* out_anchor); // port/game/hud_scale.cpp
-#endif
 
 inline ulong ccScissor(ulong x0, ulong x1, ulong y0, ulong y1)
 {
@@ -91,7 +70,6 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
     cx *= (float)ccSys->screenW / SCREEN_W;
     y *= (float)ccSys->screenH / SCREEN_H;
     h *= (float)ccSys->screenH / SCREEN_H;
-#ifdef PC_PORT
     {
         float sw = (float)ccSys->screenW;
         float sh = (float)ccSys->screenH;
@@ -124,7 +102,6 @@ void ccView::SetFrame(float x, float y, float w, float h, float cx, float cy, fl
             }
         }
     }
-#endif
     cy *= (float)ccSys->screenH / SCREEN_H;
 
     *(ulong*)&scissor = ccScissor((ulong)(0.5f + x), (ulong)(0.5f + x + w) - 1, (ulong)(0.5f + y), (ulong)(0.5f + y + h) - 1);
@@ -146,8 +123,7 @@ inline void SetLayerScreen(ccView* v)
 {
     float (*s)[4][4];
 
-    s = (float (*)[4][4])ccSys->spadAdrs;
-    ccSys->spadAdrs += 0x80;
+    s = static_cast<float (*)[4][4]>(ccSpadAlloc(2 * sizeof(*s)));
     sceVu0UnitMatrix(s[0]);
     if (v->frot != 0.0f) {
         sceVu0RotMatrixZ(s[0], s[0], v->frot);
@@ -158,7 +134,6 @@ inline void SetLayerScreen(ccView* v)
     s[1][1][1] = (float)(ccSys->screenH << 4) * v->ay / SCREEN_H;
     s[1][3][0] = (float)(((0x1000 - ccSys->screenW + v->scissor.SCAX0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcx * (unsigned int)ccSys->screenW / SCREEN_W;
     s[1][3][1] = (float)(((0x1000 - ccSys->screenH + v->scissor.SCAY0 * 2) << 4) + 1) / 2.0f + 16.0f * v->fcy * (unsigned int)ccSys->screenH / SCREEN_H;
-#ifdef PC_PORT
     {
         float hud_dx = 0.0f, hud_dy = 0.0f, hud = 1.0f;
         int hud_anchor = 0;
@@ -185,12 +160,10 @@ inline void SetLayerScreen(ccView* v)
             s[1][3][0] = centre + (s[1][3][0] - centre) * wide;
         }
     }
-#endif
     sceVu0MulMatrix(v->layer_screen, s[1], s[0]);
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
-#ifdef PC_PORT
 // Widescreen: undoes the 2D compression for an x position and width from layer_screen (1/16
 // pixel), for what must keep covering the full screen (fades, flashes).
 void PC_LayerFullWidth(ccView* v, int* x16, int* w16)
@@ -203,7 +176,6 @@ void PC_LayerFullWidth(ccView* v, int* x16, int* w16)
     *x16 = (int)(centre + ((float)*x16 - centre) / wide);
     *w16 = (int)((float)*w16 / wide);
 }
-#endif
 
 void ccView::SetAspect(float _ax, float _ay)
 {
@@ -223,7 +195,7 @@ void ccView::SetView(const ccCam& cam, sceVu0FMATRIX mat)
 {
     ViewMatrixScratch* s;
     float proj;
-    s = (ViewMatrixScratch*)ccSpadAlloc(sizeof(ViewMatrixScratch));
+    s = static_cast<ViewMatrixScratch*>(ccSpadAlloc(sizeof(ViewMatrixScratch)));
 
     if (mat) {
         sceVu0MulMatrix(s->m0, mat, (float (*)[4])cam.matrix);
@@ -254,5 +226,5 @@ void ccView::SetView(const ccCam& cam, sceVu0FMATRIX mat)
     sceVu0CopyMatrix(view_screen, s->m1);
     sceVu0MulMatrix(world_clip, s->m2, s->m0);
     sceVu0MulMatrix(world_screen, s->m1, s->m0);
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }

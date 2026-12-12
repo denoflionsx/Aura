@@ -2,7 +2,7 @@
 #define LIBHIT_H
 
 #include "libvu0.h"
-#include "imoq/vector.h"
+#include <vector>
 
 class HIT_MODEL;
 class ccClump;
@@ -53,7 +53,7 @@ public:
 }; /* size 0xa0 */
 
 extern int hitResultNum;
-extern imoq::Vector<HIT_RESULT> hitResult;
+extern std::vector<HIT_RESULT> hitResult;
 extern HIT_RESULT hitResultNearest;
 
 void initHitCheck1();

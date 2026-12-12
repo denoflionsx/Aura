@@ -1,14 +1,15 @@
 #ifndef ROOTTOWN_H
 #define ROOTTOWN_H
 
-#include "imoq/vector.h"
+#include <span>
+#include <vector>
 
 #include "source/sobj.h"
 
 class ccAnm;
 class ccBltGrpChunk;
 class ccClump;
-class ccLight;
+class ccLayer;
 class ccMask;
 class ccStream;
 
@@ -18,10 +19,8 @@ public:
     /* 0x04 */ int cloudFlag;
     /* 0x08 */ float cx;
     /* 0x0C */ float cy;
-    /* 0x10 */ ccMask* map[4];
-    /* 0x20 */ int lightNum;
-    /* 0x24 */ imoq::Vector<ccLight*> lightList;
-    /* 0x74 */ ccClump* cbg[3];
+    ccMask* map[4]{};
+    ccClump* cbg[3]{};
     /* 0x80 */ int mapw;
     /* 0x84 */ int maph;
     /* 0x88 */ float stepw;
@@ -31,12 +30,14 @@ public:
     /* 0x98 */ ccBltGrpChunk* objTexGrp2;
     /* 0x9C */ ccBltGrpChunk* floorTexGrp;
     /* 0xA0 */ ccAnm* lgtAnm;
-    /* 0xA4 */ imoq::Vector<STATICMODEL*> modelArray;
-    /* 0x16C */ imoq::Vector<STATICOBJECT*> anmArray;
+    /* 0xA4 */ std::vector<STATICMODEL*> modelArray;
+    /* 0x16C */ std::vector<STATICOBJECT*> anmArray;
     /* 0x1A8 */ ccStream* ccs;
     /* 0x1AC */ ccClump* bg;
 
     virtual ~ROOTTOWN();
+    static ccLayer* Create_Map_Layer(short priority);
+    void Init_Lighting(const char* animation, std::span<const LIGHT_INFO> lights);
     void SetCenter(float x, float y);
     void AddCenter(float x, float y);
     float GetHeight(float x, float y);

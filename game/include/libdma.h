@@ -25,7 +25,7 @@
 #ifndef _LIB_DMA_H_
 #define _LIB_DMA_H_
 
-#ifdef PC_PORT
+#ifdef __cplusplus
 #include "pc_guest_ptr.h"
 #endif
 
@@ -51,17 +51,21 @@
 //
 // DMA Tag
 //
-typedef struct _sceDmaTag {
+typedef struct __attribute__((aligned(16))) _sceDmaTag {
     u_short qwc; // transfer count
     u_char mark; // mark
     u_char id; // tag
-#ifdef PC_PORT
-    PcGuestPtr<struct _sceDmaTag> next; // the DMA controller reads a 32-bit address here
+#ifdef __cplusplus
+    PcGuestPtr<struct _sceDmaTag> next;
 #else
-    struct _sceDmaTag* next; // next tag
+    u_int next; // DMA address
 #endif
     u_int p[2]; // padding
-} sceDmaTag __attribute__((aligned(16)));
+} sceDmaTag;
+#ifdef __cplusplus
+static_assert(sizeof(sceDmaTag) == 16 && alignof(sceDmaTag) == 16);
+static_assert(__builtin_offsetof(sceDmaTag, p) == 8);
+#endif
 
 //
 // DMA Environmen

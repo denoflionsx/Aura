@@ -1,8 +1,7 @@
 // See ui_mods.h. Milestone 1 of docs/ui-mods.md: the Lua host on the client, its sandbox, and the
 // first drawing calls.
 //
-// The sandbox is the server's (docs/server-scripting.md, port/net/scripts.cpp on modern-server):
-// only Lua's base (less dofile, loadfile, collectgarbage, require and binary chunks: `load` takes
+// Only Lua's base (less dofile, loadfile, collectgarbage, require and binary chunks: `load` takes
 // text only), string (less dump), table, math, utf8 and coroutine libraries are opened; io, os,
 // debug and package aren't, so a script reaches nothing outside its state but the functions
 // below. Every call into a mod (a file's body, an event's handler) has an instruction budget,
@@ -27,6 +26,7 @@
 #include "assets/ccs.h"
 #endif
 
+#include <cstddef>
 #include <imgui.h>
 
 #include <miniz.h>
@@ -69,8 +69,7 @@ long long env_ll(const char* name, long long def)
     return v > 0 ? v : def;
 }
 
-// A call's instructions: a frame's handlers share the frame with the game's picture, so far fewer
-// than the server's 20 million; a file's body (its setup) gets more.
+// Frame callbacks share time with rendering.
 long long frame_budget()
 {
     static const long long b = env_ll("IMOQ_UI_BUDGET", 2000000); // (instructions a mod's frame call may take)
@@ -109,7 +108,6 @@ const imoq_ui_damage* g_test_damage = nullptr; // (tests: these instead of the g
 int g_test_damage_n = 0;
 std::vector<std::string>* g_test_log = nullptr;
 
-
 } // namespace
 void say(const Mod& m, const std::string& line);
 namespace {
@@ -124,7 +122,6 @@ void failed(Mod& m, const std::string& what)
     g_notice = m.name + ": " + what;
     g_notice_at = Clock::now();
 }
-
 
 void* alloc(void* ud, void* ptr, size_t osize, size_t nsize)
 {
@@ -399,7 +396,6 @@ void open_api(lua_State* L)
     open_input(L);
     open_hotkeys(L);
     open_menu(L);
-    open_chat(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts },
         { "hide_effect", l_hud_hide_effect }, { "show_effect", l_hud_show_effect }, { "effect_hidden", l_hud_effect_hidden }, { "effect_kinds", l_hud_effect_kinds }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
@@ -611,7 +607,7 @@ bool lua_file(const std::string& rel, std::string* name)
     if (at == std::string::npos || (at != 0 && p[at - 1] != '/') || p.size() < 4 || p.compare(p.size() - 4, 4, ".lua") != 0) {
         return false;
     }
-    if (p.find('/', at + 3) != std::string::npos || std::count(p.begin(), p.begin() + static_cast<long>(at), '/') > 1) {
+    if (p.find('/', at + 3) != std::string::npos || std::count(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(at), '/') > 1) {
         return false; // (only ui/'s own files, and ui/ at the top or one folder down)
     }
     *name = p;
@@ -644,7 +640,7 @@ std::string below_ui(const std::string& name)
     std::string p = name;
     std::replace(p.begin(), p.end(), '\\', '/');
     size_t at = p.find("ui/");
-    if (at == std::string::npos || (at != 0 && p[at - 1] != '/') || std::count(p.begin(), p.begin() + static_cast<long>(at), '/') > 1) {
+    if (at == std::string::npos || (at != 0 && p[at - 1] != '/') || std::count(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(at), '/') > 1) {
         return "";
     }
     return p.substr(at + 3);
@@ -683,7 +679,7 @@ std::vector<Source> read_sources()
                 if (!it->is_regular_file(ec)) {
                     continue;
                 }
-                // Resolve paths lexically so browser mod symlinks stay relative to their mod.
+                // A web mod can link to assets outside its mounted folder.
                 std::string rel = it->path().lexically_relative(d / "ui").generic_u8string();
                 std::string name;
                 bool lua = lua_file("ui/" + rel, &name), png = is_png(rel), font = is_font(rel);
@@ -1079,7 +1075,7 @@ void frame()
     int damages = g_test_damage ? g_test_damage_n : ps2::ui_state_damage_take(damage, 512);
     const imoq_ui_damage* dmg = g_test_damage ? g_test_damage : damage;
     g_test_damage = nullptr;
-    std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
+
     std::vector<MenuActResult> acts = menu_act_new_results(); // (the game's results of menu.act)
     std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
     static imoq_ui_pickup pickups[64]; // (on("pickup"): what Kite picked up since the last frame)
@@ -1127,9 +1123,6 @@ void frame()
             if (mod == m->name) {
                 emit_hotkey(*m, id);
             }
-        }
-        for (const ChatEvent& c : chat_lines) {
-            emit(*m, "chat", [](lua_State* L, const void* p) { push_chat_line(L, *static_cast<const ChatEvent*>(p)); return 1; }, &c);
         }
         if (battle_changed) {
             emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
@@ -1753,6 +1746,7 @@ end)
         }
         st.gate_event_count = 0;
         Source gate { "gate", { { "ui/g.lua", "on('frame', function() local g = game.gate\n"
+                                              "  log('skills', game.actions)\n"
                                               "  log('gate', g.server_name, #g.words, g.words[1][1], g.words[3][1], #g.recent, g.recent[1][2], #g.events, game.shop)\n"
                                               "end)\n" } } };
         sources = { gate };
@@ -1760,31 +1754,7 @@ end)
         request_reload();
         run_frames(1);
         check(logged("gate: gate\tDelta\t3\tHidden\tHoly Ground\t1\tForbidden\t0\tnil"), "game.gate while the Chaos Gate is open: words by column, history, keywords");
-#if __has_include("ps2/actions.h")
-        // game.actions (the online branch's): what Kite can use without a menu.
-        imoq_action_entry ae[2] = {};
-        ae[0].kind = IMOQ_ACTION_SKILL;
-        ae[0].id = 0x10;
-        std::snprintf(ae[0].name, sizeof ae[0].name, "Gan Don");
-        ae[0].cost = 12;
-        ae[0].usable = 1;
-        ae[1].kind = IMOQ_ACTION_ITEM;
-        ae[1].id = (3 << 16) | 1;
-        std::snprintf(ae[1].name, sizeof ae[1].name, "Health Drink");
-        ae[1].count = 4;
-        set_test_actions(ae, 2);
-        Source acts { "acts", { { "ui/a.lua", "on('frame', function() local a = game.actions\n"
-                                              "  log('actions', a.active, #a.list, a.list[1].kind, a.list[1].name, a.list[1].sp_cost, a.list[1].usable, a.list[2].kind, a.list[2].category, a.list[2].id, a.list[2].count, a.list[2].usable)\n"
-                                              "end)\n" } } };
-        sources = { acts };
-        log.clear();
-        request_reload();
-        run_frames(1);
-        check(logged("acts: actions\ttrue\t2\tskill\tGan Don\t12\ttrue\titem\t3\t1\t4\tfalse"), "game.actions: what Kite can use, with the game's name, cost, count and usable");
-        set_test_actions(nullptr, 0);
-#else
-        check(true, "game.actions is the online branch's (here: nil)");
-#endif
+        check(logged("gate: skills\tnil"), "no hotbar actions in the standalone game");
         g_test_state = nullptr;
         sources = saved_sources;
     }
@@ -1947,6 +1917,7 @@ end)
         std::vector<unsigned> presses;
         input_test_presses(&presses);
         Source actor { "actor", { { "ui/a.lua", "local n = 0\n"
+                                                "log('direct use', input.use_skill, input.use_item)\n"
                                                 "log('map is', input.button('map'), #input.buttons(), #input.actions())\n"
                                                 "log('unknown', pcall(input.press, 'jump'))\n"
                                                 "on('frame', function()\n"
@@ -1993,37 +1964,7 @@ end)
         lua_pcall(mod_named("actor")->L, 1, 0, 0);
         lua_pop(mod_named("actor")->L, 1);
         check(presses.size() == 1 && presses[0] == (0x40000000u | 77), "input.hover_target: no click needed");
-#if __has_include("ps2/actions.h")
-        {
-            imoq_action_entry ae[2] = {};
-            ae[0].kind = IMOQ_ACTION_SKILL;
-            ae[0].id = 0x10;
-            ae[0].usable = 1;
-            ae[1].kind = IMOQ_ACTION_ITEM;
-            ae[1].id = (3 << 16) | 1; // (not usable now)
-            set_test_actions(ae, 2);
-            lua_State* AL = mod_named("actor")->L;
-            auto act = [&](bool click, const char* lua) {
-                mod_named("actor")->gesture = click;
-                luaL_dostring(AL, lua);
-                bool r = lua_toboolean(AL, -1);
-                lua_pop(AL, 1);
-                return r;
-            };
-            bool refused = !act(false, "return input.use_skill(16)");
-            presses.clear();
-            bool used = act(true, "return input.use_skill(16, 77)");
-            std::vector<unsigned> use_presses = presses;
-            bool not_had = !act(true, "return input.use_skill(99)");
-            bool not_usable = !act(true, "return input.use_item(3, 1)");
-            set_test_actions(nullptr, 0);
-            check(refused && used && not_had && not_usable && use_presses.size() == 2 && use_presses[0] == (0x10000000u | (1u << 24) | 0x10)
-                    && use_presses[1] == (0x40000000u | 77),
-                "input.use_skill / use_item: what Kite can use now, on the player's click (on a character); not without a click, or what he hasn't or can't use now");
-        }
-#else
-        check(true, "input.use_skill and use_item are the online branch's (here: nil)");
-#endif
+        check(logged("actor: direct use\tnil\tnil"), "skills and items use the game's menus");
         presses.clear();
         log.clear();
         layout_toggle();
@@ -2337,7 +2278,7 @@ end)
         sources = saved_sources;
     }
 
-    // Issue #2, section 16: input_text's options (enter, focus, hint) and chat (the online branch's).
+    // Input text and focus.
     {
         Source typer { "typer", { { "ui/t.lua", "local text, n = '', 0\n"
                                                 "on('frame', function()\n"
@@ -2361,11 +2302,7 @@ end)
         run_frames(1);
         io.AddKeyEvent(ImGuiKey_Enter, false);
         run_frames(1);
-#if __has_include("net/online.h")
-        check(logged("typer: entered\thi\tfalse") && logged("typer: chat\ttrue\tfalse"), "input_text: Enter returns entered; chat.say needs a session");
-#else
-        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered (chat is the online branch's)");
-#endif
+        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered");
         sources = {};
         request_reload();
         run_frames(1);

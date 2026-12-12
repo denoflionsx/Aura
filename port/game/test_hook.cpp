@@ -1,7 +1,4 @@
-// The test runner's view of the game (tools/runner/port_test.py): the memory the runner reads and
-// writes over PINE (--test-hook; port/ps2/pine_server.cpp), at fixed addresses standing in for the
-// PS2 symbols the decomp's runner finds in its ELF, and the debug mode switch (--debug-mode).
-//
+// PINE addresses mirror tools/runner/port_test.py.
 // Addresses (tools/runner/port_test.py has the same):
 //   0x00100000 ccTestHook (source/testhook.h)
 //   0x00100800 ccPadInject[2]
@@ -34,7 +31,8 @@ static_assert(offsetof(ccSaveData, spcParam) == kPs2SpcParam);
 static_assert(offsetof(ccCharBaseParam, msg) - offsetof(ccCharBaseParam, type) == 0x24 - 0x08 - 4);
 static_assert(sizeof(ccSpcParam) - offsetof(ccSpcParam, maxHP) == kPs2SpcSize - kPs2BaseSize);
 static_assert(sizeof(ccSaveData) - offsetof(ccSaveData, playTime) == kPs2SaveSize - kPs2Tail);
-static_assert(sizeof(imoq::TestHook) == 4 * 61); // (port_test.py's HOOK_FIELDS)
+static_assert(offsetof(imoq::TestHook, censusCaller) == 30 * sizeof(uint32_t));
+static_assert(offsetof(imoq::TestHook, erosion) == 52 * sizeof(uint32_t) + imoq::kAllocCensusRows * sizeof(void*));
 
 uint32_t g_save_cell;
 uint64_t g_zero; // (the PS2's pointer words in the save)
@@ -49,10 +47,10 @@ void* PadAt(uint32_t offset, uint32_t)
     return reinterpret_cast<char*>(const_cast<unsigned int*>(ccPadInject)) + offset;
 }
 
-void* SaveCellAt(uint32_t, uint32_t)
+void* SaveCellAt(uint32_t offset, uint32_t)
 {
     g_save_cell = saveData ? kSaveVa : 0;
-    return &g_save_cell;
+    return reinterpret_cast<char*>(&g_save_cell) + offset;
 }
 
 void* SaveAt(uint32_t offset, uint32_t n)

@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <vector>
 #include "source/testhook.h"
 #include <algorithm>
 #include <iterator>
@@ -28,7 +30,6 @@ enum {
     StreamScenePaused = 0x20,
 };
 
-static signed short ccCheckReadBlock();
 static void ccReadThread(ccTscb* tsm);
 static void ccGzipThread(ccTscb* tsm);
 static void ccDecodeThread(ccTscb* tsm);
@@ -43,11 +44,6 @@ static inline unsigned int SelectStreamBaseLsn(int streamType)
 ccStreamLoadPlay* strPtr;
 static int streamEndFlag;
 
-static signed short ccCheckReadBlock()
-{
-    return 0;
-}
-
 void ccStreamLoadPlay::AddStream(STREAMDATA* d)
 {
     ccStreamLoadTbl entry {};
@@ -59,54 +55,48 @@ void ccStreamLoadPlay::AddStream(STREAMDATA* d)
     entry.size = d->size;
     ccsTbl.push_back(entry);
 }
-#ifdef PC_PORT
-void ccStreamLoadPlay::FreePcEntry(int i)
+
+void ccStreamLoadTbl::Free_Buffer()
 {
-    if (ccsTbl[i].pcStreamReader) {
-        delete ccsTbl[i].pcStreamReader;
-        ccsTbl[i].pcStreamReader = 0;
-    }
-    if (ccsTbl[i].pcStreamBuf) {
-        PC_FreeStreamBuf(ccsTbl[i].pcStreamBuf);
-        ccsTbl[i].pcStreamBuf = 0;
-    }
+    delete pcStreamReader;
+    pcStreamReader = nullptr;
+    PC_FreeStreamBuf(pcStreamBuf);
+    pcStreamBuf = nullptr;
 }
+
 void ccStreamLoadPlay::StartPcPrefetch()
 {
-    const int count = static_cast<int>(ccsTbl.size());
-    if (!PC_FastStream() || count <= 0) {
+    if (!PC_FastStream() || ccsTbl.empty()) {
         return;
     }
-    imoq::Vector<PcStreamPrefetchReq> reqs(count);
-    for (int i = 0; i < count; i++) {
-        reqs[i].lsn = PcEntryLsn(i);
-        reqs[i].size = (unsigned int)ccsTbl[i].size;
-        reqs[i].gzip_size = ccsTbl[i].gzip;
-        reqs[i].skip = ccsTbl[i].type == -2;
+    std::vector<PcStreamPrefetchReq> requests(ccsTbl.size());
+    for (usize index = 0; index < ccsTbl.size(); index++) {
+        const auto& part = ccsTbl[index];
+        requests[index] = {PcEntryLsn(index), static_cast<u32>(part.size), part.gzip, part.type == -2};
     }
-    pcPrefetch = PC_StreamPrefetchStart(reqs.data(), count);
+    pcPrefetch = PC_StreamPrefetchStart(requests.data(), requests.size());
 }
-// Entry i's first sector on the disc.
-unsigned int ccStreamLoadPlay::PcEntryLsn(int i)
+
+u32 ccStreamLoadPlay::PcEntryLsn(usize index) const
 {
-    // As ReadThread finds it
-    return SelectStreamBaseLsn(sd->type) + ((binOfs + 0x7FF) >> 11) + (unsigned int)((ccsTbl[i].ofs + 0x7FF) / 0x800);
+    return SelectStreamBaseLsn(sd->type) + ((binOfs + 0x7FF) >> 11) + (ccsTbl[index].ofs + 0x7FF) / 0x800;
 }
-#endif
 
 void ccStreamLoadPlay::StartThreads()
 {
-    tsm0 = ccStartThread((void (*)(void*))ccReadThread, pri + 2, 0x800);
-    SetName(tsm0, "Read");
-    tsm0->param[0] = (spointer)this;
-    tsm0->param[1] = 0;
-    tsm2 = ccStartThread((void (*)(void*))ccGzipThread, pri + 3, 0x10000);
-    SetName(tsm2, "Gzip");
-    tsm2->param[0] = (spointer)this;
-    tsm1 = ccStartThread((void (*)(void*))ccDecodeThread, pri + 4, 0x1000);
-    SetName(tsm1, "Decode");
-    tsm1->param[0] = (spointer)this;
-    tsm1->param[1] = 0;
+    readThread = ccStartThread(ccReadThread, pri + 2, 0x800);
+    readThread->name = "Read";
+    readThread->SetParam(0, this);
+    readDone = false;
+    if (!pcPrefetch) {
+        gzipThread = ccStartThread(ccGzipThread, pri + 3, 0x10000);
+        gzipThread->name = "Gzip";
+        gzipThread->SetParam(0, this);
+    }
+    decodeThread = ccStartThread(ccDecodeThread, pri + 4, 0x1000);
+    decodeThread->name = "Decode";
+    decodeThread->SetParam(0, this);
+    decodeDone = false;
 }
 
 void ccStreamLoadPlay::WaitEnd()
@@ -153,7 +143,7 @@ void ccStreamLoadPlay::WaitEnd()
         }
         goto next;
     cancel:
-        canselFlag = 1;
+        cancelFlag = true;
         if (decodeNum == readNum) {
             ResetPause();
         }
@@ -192,18 +182,11 @@ void ccStreamLoadPlay::ExitScene()
 
 static void ccReadThread(ccTscb* tsm)
 {
-    ((ccStreamLoadPlay*)tsm->param[0])->ReadThread(tsm);
+    tsm->GetPointer<ccStreamLoadPlay>(0)->ReadThread(tsm);
 }
 
 void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
 {
-    int rest;
-    unsigned int sect;
-    unsigned int lsn;
-    ccStreamReader* rp = &reader;
-    char* radrs;
-    unsigned int rsize;
-
     while (readNum < ccsTbl.size()) {
         tsm->mask = tsm->mask & ~4U;
 
@@ -216,53 +199,14 @@ void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
 
         tsm->mask |= 4;
 
-        if (ccsTbl[readNum].type == -2) {
+        auto& part = ccsTbl[readNum];
+        if (part.type == -2 || pcPrefetch) {
             readNum++;
             continue;
         }
-#ifdef PC_PORT
-        if (pcPrefetch) {
-            readNum++;
-            continue;
-        }
-#endif
-
-        lsn = SelectStreamBaseLsn(sd->type) + ((binOfs + 0x7FF) >> 11);
-
-        lsn += (ccsTbl[readNum].ofs + 0x7FF) / 0x800;
-
-        ccCd->StStart(lsn);
-
-        if (ccsTbl[readNum].gzip) {
-            rp = &reader2;
-        }
-        else {
-            rp = &reader;
-        }
-
-        rest = ccsTbl[readNum].size;
-        ccsTbl[readNum].readStarted = true;
-        while (rest) {
-            if (rp->CheckCancelWriteBlock()) {
-                break;
-            }
-
-            rsize = rp->CheckWriteBlock(&radrs);
-            if (rsize) {
-                if (blocksize != rsize) {
-                    ccHalt();
-                }
-
-                rsize = std::min(rsize, static_cast<unsigned int>(rest));
-
-                sect = (rsize + 0x7FF) >> 11;
-                ccCd->ReadSt(sect, radrs);
-                rp->SetWriteBlock(rsize);
-
-                rest -= rsize;
-            }
-        }
-        rp->EndWriteBlock();
+        ccCd->StStart(PcEntryLsn(readNum));
+        part.readStarted = true;
+        ccCd->Read_Blocks(part.gzip ? reader2 : reader, part.size);
 
         readNum++;
         sceCdStStop();
@@ -270,11 +214,8 @@ void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
     sceCdStStop();
 
     tsm->mask = tsm->mask & ~4U;
-    if (rp) {
-        rp->EndWriteBlock();
-    }
 
-    tsm->param[1] = 1;
+    readDone = true;
     while (1) {
         tsm->Breath(1);
     }
@@ -282,35 +223,27 @@ void ccStreamLoadPlay::ReadThread(ccTscb* tsm)
 
 static void ccGzipThread(ccTscb* tsm)
 {
-    ((ccStreamLoadPlay*)tsm->param[0])->GzipDecodeThread(tsm);
+    tsm->GetPointer<ccStreamLoadPlay>(0)->GzipDecodeThread(tsm);
 }
 
 void ccStreamLoadPlay::GzipDecodeThread(ccTscb* tsm)
 {
-#ifdef PC_PORT
-    if (pcPrefetch) {
-        ccDeleteThread(tsm);
-        tsm->Breath(1);
-        return;
-    }
-#endif
-    ungzip.SetBuffer(&reader2, &reader);
     for (const auto& part : ccsTbl) {
         if (part.type != -2 && part.gzip) {
             while (!part.readStarted) {
                 tsm->Breath(1);
             }
-            ungzip.Decode(part.size);
+            ungzip.Decode();
         }
     }
 
-    tsm2 = nullptr;
+    gzipThread = nullptr;
     ccDeleteThread(tsm);
 }
 
 static void ccDecodeThread(ccTscb* tsm)
 {
-    ((ccStreamLoadPlay*)tsm->param[0])->DecodeThread(tsm);
+    tsm->GetPointer<ccStreamLoadPlay>(0)->DecodeThread(tsm);
 }
 
 void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
@@ -330,30 +263,25 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
 
     while (decodeNum < ccsTbl.size()) {
         if (ccsTbl[decodeNum].type != -2) {
-#ifdef PC_PORT
             ccStreamReader* sr = &reader;
             if (pcPrefetch) {
-                // The read and gzip threads stand down for the prefetcher: an entry it failed is read here.
-                unsigned int pcSz = 0;
-                void* pcBuf = PC_StreamPrefetchTake(pcPrefetch, decodeNum, &pcSz);
-                if (!pcBuf || !pcSz) {
-                    PC_FreeStreamBuf(pcBuf);
-                    pcBuf = PC_ReadStreamAlloc(PcEntryLsn(decodeNum), (unsigned int)ccsTbl[decodeNum].size, ccsTbl[decodeNum].gzip, &pcSz);
+                auto& part = ccsTbl[decodeNum];
+                u32 size = 0;
+                auto* buffer = PC_StreamPrefetchTake(pcPrefetch, decodeNum, &size);
+                if (!buffer || !size) {
+                    PC_FreeStreamBuf(buffer);
+                    buffer = PC_ReadStreamAlloc(PcEntryLsn(decodeNum), part.size, part.gzip, &size);
                 }
-                if (!pcBuf || !pcSz) {
-                    ps2_log("[stream] entry %u (%s) of bank %d didn't read: lsn %u, size %d, gzip %u, bank offset %u", decodeNum, ccsTbl[decodeNum].name ? ccsTbl[decodeNum].name : "?", sd->type, PcEntryLsn(decodeNum), ccsTbl[decodeNum].size, ccsTbl[decodeNum].gzip, binOfs);
-                    ccHalt(); // (the disc read failed twice: as the PS2 on a read error)
+                if (!buffer || !size) {
+                    ps2_log("[stream] failed to read entry %u (%s), bank %d, sector %u, size %d", decodeNum, part.name ? part.name : "?", sd->type, PcEntryLsn(decodeNum), part.size);
+                    ccHalt();
                 }
                 sr = new ccStreamReader;
-                sr->OpenDataSize(pcBuf, pcSz);
-                ccsTbl[decodeNum].pcStreamBuf = pcBuf;
-                ccsTbl[decodeNum].pcStreamReader = sr;
+                sr->OpenDataSize(buffer, size);
+                part.pcStreamBuf = buffer;
+                part.pcStreamReader = sr;
             }
             ccsTbl[decodeNum].adrs = new ccStream(sr);
-#else
-
-            ccsTbl[decodeNum].adrs = new ccStream(&reader);
-#endif
             tsm->mask |= 4;
             ccsTbl[decodeNum].adrs->DecodeSetup();
             tsm->mask = tsm->mask & ~4U;
@@ -395,7 +323,7 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
 
         sceneFlag = ccsTbl[decodeNum].type == 0 || decodeNum + 1 >= ccsTbl.size() ? 0 : 4;
         ccsTbl[decodeNum].adrs->InitScene(&sysLayer, 0);
-        ccsTbl[decodeNum].adrs->PlayScene(pri + 1, 0, sceneFlag);
+        ccsTbl[decodeNum].adrs->PlayScene(pri + 1, sceneFlag);
 
         ccSetStreamDemoThread(ccsTbl[decodeNum].adrs);
         sceneNum = decodeNum;
@@ -406,7 +334,7 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
         frameStart = 1;
 
         pauseFlag = 0;
-        canselFlag = 0;
+        cancelFlag = false;
         ccsadrs = ccsTbl[decodeNum].adrs;
         while (!(ccsadrs->state & 0x20)) {
             if (sceneFlag & 4) {
@@ -418,7 +346,7 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
                 }
             }
 
-            if ((ccsTbl[decodeNum].type == -2 && pauseFlag) || canselFlag) {
+            if ((ccsTbl[decodeNum].type == -2 && pauseFlag) || cancelFlag) {
                 ccsadrs->EndScene();
 
                 while (!(ccsadrs->state & 0x20)) {
@@ -444,9 +372,7 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
             if (!ccsTbl[i].type) {
                 delete ccsTbl[i].adrs;
                 ccsTbl[i].adrs = 0;
-#ifdef PC_PORT
-                FreePcEntry(i);
-#endif
+                ccsTbl[i].Free_Buffer();
                 ccsTbl[i].type = -3;
             }
             else if (ccsTbl[i].type > 0) {
@@ -454,12 +380,12 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
             }
         }
 
-        canselFlag = 0;
+        cancelFlag = false;
         decodeNum++;
     }
     tsm->Breath(1);
 
-    tsm->param[1] = 1;
+    decodeDone = true;
     while (1) {
         tsm->Breath(1);
     }
@@ -469,7 +395,7 @@ void ccRequestLoadStream(int code)
 {
     ccStreamLoadPlay* slp;
 
-    ccPcmSound::active->Open(saveData->voice);
+    sysPcmSound.Open(saveData->voice);
 
     strPtr = 0;
 
@@ -482,7 +408,7 @@ void ccRequestLoadStream(int code)
     ccSndStreamCtrl(code, slp->sd, 1);
     ccSnd->strSeEnd();
 
-    ccPcmSound::active->Close();
+    sysPcmSound.Close();
 
     ccBreathThread(1);
 
@@ -519,25 +445,22 @@ void ccStreamLoadPlay::OpenBuffers()
 {
     adrs = ccMemalignB(0x80, 0x20000);
     adrs2 = ccMemalignB(0x80, 0x20000);
-    reader.SetStreamBuffer(adrs, 0x8000, 4, ccCheckReadBlock, 0);
-    reader2.SetStreamBuffer(adrs2, 0x8000, 4, ccCheckReadBlock, 0);
+    reader.OpenBuffer(adrs, 0x8000, 4);
+    reader2.OpenBuffer(adrs2, 0x8000, 4);
 }
 
 void ccStreamLoadPlay::FinishPlayback(ccLayer* layer, ccDrawEnv* drawEnv)
 {
-    while (!tsm1->param[1]) {
+    while (!decodeDone) {
         ccBreathThread(1);
     }
     ccLayer::active = layer;
     ccDrawEnv::active = drawEnv;
-    for (int i = 0; i < std::ssize(ccsTbl); i++) {
-        auto& part = ccsTbl[i];
+    for (auto& part : ccsTbl) {
         if (part.type == -1) {
             delete part.adrs;
             part.adrs = 0;
-#ifdef PC_PORT
-            FreePcEntry(i);
-#endif
+            part.Free_Buffer();
         }
     }
     for (auto* preload : onmTbl) {
@@ -546,7 +469,7 @@ void ccStreamLoadPlay::FinishPlayback(ccLayer* layer, ccDrawEnv* drawEnv)
     onmTbl.clear();
     do {
         ccBreathThread(1);
-    } while (!tsm0->param[1] || !tsm1->param[1]);
+    } while (!readDone);
 }
 
 void ccStreamLoadPlay::RequestStrPlay(int param)
@@ -585,9 +508,7 @@ void ccStreamLoadPlay::RequestStrPlay(int param)
     effTscb2->param[0] = 1;
     saveLayer = ccLayer::active;
     saveDrawEnv = ccDrawEnv::active;
-#ifdef PC_PORT
     StartPcPrefetch();
-#endif
     StartThreads();
     WaitEnd();
     if (effTscb1) {
@@ -626,57 +547,16 @@ void ccStreamLoadPlay::searchPreLoad()
     }
 }
 
-static inline unsigned int MinU(unsigned int a, unsigned int b)
-{
-    return a < b ? a : b;
-}
-
 static void ccLoadStreamOnMemReadTh(ccTscb* tsm)
 {
-    ccStreamLoadOnmTbl* onm;
-    STREAMDATA* sdata;
-    ccRingBufferTh* rp;
-    unsigned int sect;
-    unsigned int lsn;
-    unsigned int rest;
-    unsigned int blocksize;
-    char* radrs;
-    unsigned int rsize;
-    onm = (ccStreamLoadOnmTbl*)tsm->GetParamValue(0);
-    sdata = onm->sd;
-    rp = sdata->gzip ? onm->rb0 : onm->rb1;
-
+    auto* onm = tsm->GetPointer<ccStreamLoadOnmTbl>(0);
+    const auto& entry = *onm->sd;
     tsm->mask |= 4;
     tsm->name = "StreamRead";
 
-    blocksize = rp->GetBlockSize();
-
-    lsn = SelectStreamBaseLsn(strPtr->sd->type) + (onm->bankOffset + 0x7FF) / 0x800;
-
-    lsn += (sdata->ofs + 0x7FF) / 0x800;
-
-    ccCd->StStart(lsn);
-
-    rest = sdata->size;
-    while (rest) {
-        rsize = rp->CheckWriteBlock(&radrs);
-        if (rsize) {
-            if (blocksize != rsize) {
-                ccHalt();
-            }
-
-            rsize = MinU(rsize, rest);
-
-            sect = (rsize + 0x7FF) >> 11;
-            ccCd->ReadSt(sect, radrs);
-
-            rp->SetWriteBlock(rsize);
-
-            rest -= rsize;
-        }
-    }
-    rp->EndWriteBlock();
-
+    const u32 base = SelectStreamBaseLsn(strPtr->sd->type) + (onm->bankOffset + 0x7FF) / 0x800;
+    ccCd->StStart(base + (entry.ofs + 0x7FF) / 0x800);
+    ccCd->Read_Blocks(entry.gzip ? *onm->rb0 : *onm->rb1, entry.size);
     sceCdStStop();
 
     onm->rend = 1;
@@ -687,12 +567,12 @@ static void ccLoadStreamOnMemReadTh(ccTscb* tsm)
 
 static void ccLoadStreamOnMemGzipTh(ccTscb* tsm)
 {
-    ccStreamLoadOnmTbl* onm = (ccStreamLoadOnmTbl*)tsm->GetParamValue(0);
+    ccStreamLoadOnmTbl* onm = tsm->GetPointer<ccStreamLoadOnmTbl>(0);
 
     tsm->mask |= 4;
     tsm->name = "StreamGzip";
 
-    onm->ungzip->Decode(0);
+    onm->ungzip->Decode();
 
     onm->gend = 1;
 
@@ -706,16 +586,11 @@ ccStreamLoadOnmTbl::~ccStreamLoadOnmTbl()
     if (ungzipTscb) {
         ccDeleteThread(ungzipTscb);
     }
-#ifdef PC_PORT
-    if (pcHostBuf) {
-        PC_FreeStreamBuf(pcHostBuf);
-        pcHostBuf = 0;
-    }
-#endif
     delete ccs;
     delete rb0;
     delete rb1;
     delete ungzip;
+    PC_FreeStreamBuf(pcHostBuf);
     if (buff) {
         ccFree(buff);
     }
@@ -723,8 +598,6 @@ ccStreamLoadOnmTbl::~ccStreamLoadOnmTbl()
 
 void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
 {
-    ccTscb* tsm1;
-    ccTscb* tsm2;
     constexpr unsigned int buffsize = 0x8000;
     constexpr unsigned int buffnum = 4;
     unsigned int blnum = (static_cast<unsigned int>(sd->size) + 0x7FFF) >> 15;
@@ -733,17 +606,15 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
     ccStreamLoadOnmTbl* onm = new ccStreamLoadOnmTbl;
     onm->bankOffset = binOfs;
     onm->sd = sd;
-#ifdef PC_PORT
     if (PC_FastStream()) {
-        // As ccLoadStreamOnMemReadTh reads it, whole, at once
         unsigned int lsn = SelectStreamBaseLsn(strPtr->sd->type) + (onm->bankOffset + 0x7FF) / 0x800;
         lsn += (unsigned int)((sd->ofs + 0x7FF) / 0x800);
-        unsigned int pcSz = 0;
-        void* pcBuf = PC_ReadStreamAlloc(lsn, (unsigned int)sd->size, sd->gzip, &pcSz);
-        if (pcBuf && pcSz > 0) {
-            onm->pcHostBuf = pcBuf;
+        unsigned int stream_size = 0;
+        auto* buffer = PC_ReadStreamAlloc(lsn, sd->size, sd->gzip, &stream_size);
+        if (buffer && stream_size > 0) {
+            onm->pcHostBuf = buffer;
             onm->rb1 = new ccStreamReader;
-            onm->rb1->OpenDataSize(pcBuf, pcSz);
+            onm->rb1->OpenDataSize(buffer, stream_size);
             onm->ccs = new ccStream(onm->rb1);
             onm->ccs->DecodeSetup();
             onm->rend = 1;
@@ -759,11 +630,8 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
             onmTbl.push_back(onm);
             return;
         }
-        if (pcBuf) {
-            PC_FreeStreamBuf(pcBuf);
-        }
+        PC_FreeStreamBuf(buffer);
     }
-#endif
     onmTbl.push_back(onm);
 
     if (sd->gzip) {
@@ -784,11 +652,10 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
             onm->rb1->OpenBuffer(buffsize, buffnum);
         }
 
-        onm->ungzip = new ccUngzip;
-        onm->ungzip->SetBuffer(onm->rb0, onm->rb1);
-        tsm1 = ccStartThread(ccLoadStreamOnMemGzipTh, 0x11, 0x10000);
-        tsm1->param[0] = (spointer)onm;
-        onm->ungzipTscb = tsm1;
+        onm->ungzip = new ccUngzip(*onm->rb0, *onm->rb1);
+        auto* gzip = ccStartThread(ccLoadStreamOnMemGzipTh, 0x11, 0x10000);
+        gzip->SetParam(0, onm);
+        onm->ungzipTscb = gzip;
     }
     else {
         onm->buff = ccMemalignB(0x80, bsize);
@@ -796,47 +663,42 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
         onm->rb1->OpenBufferData(onm->buff, bsize, 0x8000U);
     }
 
-    tsm2 = ccStartThread(ccLoadStreamOnMemReadTh, 0x10, 0x1000);
-    tsm2->param[0] = (spointer)onm;
+    auto* loader = ccStartThread(ccLoadStreamOnMemReadTh, 0x10, 0x1000);
+    loader->SetParam(0, onm);
 
     ccBreathThread(1);
 
     onm->ccs = new ccStream(onm->rb1);
     onm->ccs->DecodeSetup();
 
-    while (!onm->rend) {
+    if (sd->type != -2) {
+        onm->rb1->CancelReadBlock();
+    }
+    while (!onm->rend || (sd->gzip && !onm->gend)) {
         ccBreathThread(1);
     }
-
-    ccDeleteThread(tsm2);
-
+    ccDeleteThread(loader);
+    if (sd->gzip) {
+        ccDeleteThread(onm->ungzipTscb);
+        delete onm->ungzip;
+        delete onm->rb0;
+        onm->ungzipTscb = nullptr;
+        onm->ungzip = nullptr;
+        onm->rb0 = nullptr;
+    }
     if (sd->type != -2) {
-        ccFree(onm->buff);
         delete onm->rb1;
-        onm->buff = 0;
-        onm->rb1 = 0;
-#ifdef PC_PORT
-        onm->ccs->reader = 0;
-        onm->ccs->readBuff = 0;
-#endif
-
-        if (sd->gzip) {
-            while (!onm->gend) {
-                ccBreathThread(1);
-            }
-            ccDeleteThread(onm->ungzipTscb);
-            delete onm->ungzip;
-            delete onm->rb0;
-            onm->ungzipTscb = 0;
-            onm->ungzip = 0;
-            onm->rb0 = 0;
-        }
+        ccFree(onm->buff);
+        onm->buff = nullptr;
+        onm->rb1 = nullptr;
+        onm->ccs->reader = nullptr;
+        onm->ccs->readBuff = nullptr;
     }
 }
 
 void ccRequestLoadStreamGateHack(int code, int nowArea, int afterArea)
 {
-    ccPcmSound::active->Open(saveData->voice);
+    sysPcmSound.Open(saveData->voice);
     ccStreamInit(code);
 
     ccSndStreamCtrl(code, strPtr->sd, 0);
@@ -846,7 +708,7 @@ void ccRequestLoadStreamGateHack(int code, int nowArea, int afterArea)
     ccSndStreamCtrl(code, strPtr->sd, 1);
     ccSnd->strSeEnd();
 
-    ccPcmSound::active->Close();
+    sysPcmSound.Close();
 
     delete strPtr;
 
@@ -886,9 +748,7 @@ void ccStreamLoadPlay::RequestStrPlayGH(int nowArea, int afterArea)
     AddStream(afterEventArea);
     saveLayer = ccLayer::active;
     saveDrawEnv = ccDrawEnv::active;
-#ifdef PC_PORT
     StartPcPrefetch();
-#endif
     StartThreads();
     WaitEnd();
     FinishPlayback(saveLayer, saveDrawEnv);

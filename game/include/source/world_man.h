@@ -28,11 +28,11 @@ public:
     /* 0x10 */ int fieldtype;
     /* 0x20 */ sceVu0FVECTOR position;
     /* 0x30 */ int numDungeon;
-    /* 0x34 */ int dungeonType[3];
+    /* 0x34 */ int dungeonType[3]{};
     /* 0x40 */ unsigned int eventAreaSeed;
     /* 0x44 */ unsigned int fieldSeed;
     /* 0x48 */ unsigned int dungeonSeed[3];
-    /* 0x54 */ int entryFlag[4];
+    /* 0x54 */ int entryFlag[4]{};
     /* 0x64 */ int GateNum;
     /* 0x70 */ sceVu0FVECTOR eventStartPos;
     /* 0x80 */ sceVu0FVECTOR centerPos;
@@ -77,12 +77,12 @@ public:
     /* 0x42C */ float maxy;
     /* 0x430 */ ROOTTOWN* roottown;
     /* 0x434 */ WORLD* world;
-    /* 0x438 */ DUNGEON* dungeon[3];
+    /* 0x438 */ DUNGEON* dungeon[3]{};
     /* 0x444 */ EVENTAREA* eventmap;
     /* 0x450 */ sceVu0FVECTOR fieldStartPos;
     /* 0x460 */ sceVu0FVECTOR dungeonPos[3];
     /* 0x490 */ ccLayer* mapLayer;
-    /* 0x494 */ ccLayer* bgLayer[10];
+    /* 0x494 */ ccLayer* bgLayer[10]{};
     /* 0x4BC */ ccLayer* objLayer;
     /* 0x4C0 */ ccLayer* obj2Layer;
     /* 0x4C4 */ ccLayer* floorLayer;
@@ -102,6 +102,7 @@ public:
     int GetFood();
     int IsProtectArea();
     void GoField();
+    DUNGEON* Current_Dungeon() const;
     void RoomSelect(int floor, int block);
     int GetLastRoom()
     {

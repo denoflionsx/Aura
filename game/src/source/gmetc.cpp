@@ -48,6 +48,7 @@ public:
     /* 0x268 */ ccPrimRadiate* gimRad;
 
     ccGimEtc(ccEntry* ent);
+    ~ccGimEtc() override;
     unsigned char ctrlWarning();
     void setGimRadPos(ccSpcChar* lspc);
     unsigned char ctrlGimRadiator();
@@ -55,7 +56,7 @@ public:
     void delLight();
     unsigned char ctrlFountain();
     unsigned char ctrlEntrance();
-    virtual unsigned char main();
+    unsigned char main() override;
 
     unsigned char CheckStruck()
     {
@@ -76,8 +77,6 @@ public:
         springDec = springCnt / dec;
     }
 }; /* size 0x270 */
-
-static void ccDestGimEtc(ccEntryObj* obj);
 
 ccGimRadiator::ccGimRadiator(ccPrimRadInfo* i, ccChar* u)
     : ccPrimRadiate(i, u)
@@ -147,28 +146,16 @@ void ccGimRadiator::ctrl()
 
 ccChar* ccEntryGimEtc(ccEntry* ent)
 {
-    ccGimEtc* gw;
-
-    return gw = new ccGimEtc(ent);
+    return new ccGimEtc(ent);
 }
 
-static void ccDestGimEtc(ccEntryObj* obj)
+ccGimEtc::~ccGimEtc()
 {
-    ccGimEtc* gw;
-    int i;
-    gw = (ccGimEtc*)obj;
-
-    gw->delLight();
-
-    for (i = 0; i < std::ssize(gw->lgt); i++) {
-        if (gw->lgt[i]) {
-            delete gw->lgt[i];
-        }
+    delLight();
+    for (auto* light : lgt) {
+        delete light;
     }
-
-    if (gw->gimRad) {
-        delete gw->gimRad;
-    }
+    delete gimRad;
 }
 
 ccGimEtc::ccGimEtc(ccEntry* ent)
@@ -179,7 +166,7 @@ ccGimEtc::ccGimEtc(ccEntry* ent)
     ccSpcChar* lspc;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
@@ -199,7 +186,8 @@ ccGimEtc::ccGimEtc(ccEntry* ent)
         lgt[i] = 0;
     }
 
-    gimRad = 0;
+    lgtFlag = 0;
+    gimRad = nullptr;
 
     switch (gimId) {
     case 0x13:
@@ -210,13 +198,13 @@ ccGimEtc::ccGimEtc(ccEntry* ent)
             break;
 
         case 0:
-#ifdef PC_PORT
-            // The event stores a ccChar* (evmng.cpp, command 0x2D); on PC a ccSpcChar's ccChar part
-            // isn't at its start (the vtable is), so it comes back through a ccChar*.
-            lspc = static_cast<ccSpcChar*>((ccChar*)entParam.param[3]);
-#else
-            lspc = (ccSpcChar*)entParam.param[3];
-#endif
+            if (!entParam.radiatorTarget || !entParam.radiatorTarget->base || !(entParam.radiatorTarget->base->type & 7)) {
+                break;
+            }
+            lspc = static_cast<ccSpcChar*>(entParam.radiatorTarget);
+            if (!lspc->objHandR) {
+                break;
+            }
             gimRad = new ccGimRadiator(gimRadInfo, lspc);
 
             setGimRadPos(lspc);
@@ -331,21 +319,20 @@ void ccGimEtc::setGimRadPos(ccSpcChar* lspc)
 
 unsigned char ccGimEtc::ctrlGimRadiator()
 {
-    ccSpcChar* lspc;
-
-    switch (actNum) {
-    case 0:
-        gimRad->radFlag = 1;
-        actNum++;
-        break;
+    if (!gimRad) {
+        return 1;
     }
-    if ((lspc = (ccSpcChar*)gimRad->GetUser())) {
-        setGimRadPos(lspc);
+    if (!actNum) {
+        gimRad->radFlag = 1;
+        ++actNum;
+    }
 
-        if (!(*(unsigned char*)lspc->ai & 1)) {
-            delete gimRad;
+    auto* character = static_cast<ccSpcChar*>(gimRad->GetUser());
+    if (character) {
+        if (!character->objHandR || !character->ai || !character->ai->manualSW) {
             return 1;
         }
+        setGimRadPos(character);
     }
 
     gimRad->main();
@@ -409,7 +396,6 @@ void ccGimEtc::initFountain(ccEntry* ent)
         lgt[i] = new ccOmniLight;
     }
 
-    destFunc = ccDestGimEtc;
 }
 
 void ccGimEtc::delLight()

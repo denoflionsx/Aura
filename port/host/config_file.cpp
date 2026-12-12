@@ -1,14 +1,12 @@
-// See config_file.h.
 #include "host/config_file.h"
 
+#include <algorithm>
 #include <atomic>
-#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <mutex>
-#include <sstream>
-#include <vector>
 
 namespace host::config {
 namespace {
@@ -16,108 +14,150 @@ namespace {
 std::mutex g_mutex;
 bool g_loaded = false;
 std::vector<std::string> g_lines;
-std::map<std::string, std::string> g_start; // (the values when first read)
+std::vector<Option> g_start;
+std::map<std::string, std::string> g_values;
+std::map<std::string, std::string> g_paths;
 std::atomic<bool> g_restart { false };
-std::map<std::string, std::string> g_paths; // (g_mutex)
+std::atomic<bool> g_quit { false };
 bool (*g_opener)(const std::string&) = nullptr;
 
-std::string path()
+std::filesystem::path Config_Path()
 {
-    const char* p = std::getenv("IMOQ_CONFIG_PATH");
-    return p && *p ? p : "imoq.ini";
+    const char* path = std::getenv("IMOQ_CONFIG_PATH");
+    return std::filesystem::u8path(path && *path ? path : "imoq.ini");
 }
 
-std::string trim(const std::string& s)
+std::string Trim(const std::string& text)
 {
-    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+    const auto first = text.find_first_not_of(" \t\r\n");
+    return first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
-// The line holding key (not commented out), or -1; its value in *value.
-int find(const std::string& key, std::string* value)
+Option Parse_Option(const std::string& line, std::size_t number)
 {
-    for (size_t i = 0; i < g_lines.size(); i++) {
-        std::string s = g_lines[i];
-        size_t hash = s.find_first_of("#;");
-        if (hash != std::string::npos) {
-            s.resize(hash);
-        }
-        size_t eq = s.find('=');
-        std::string k = trim(s.substr(0, eq));
-        if (k == key) {
-            if (value) {
-                *value = eq == std::string::npos ? "true" : trim(s.substr(eq + 1));
-            }
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    const auto text = line.substr(0, line.find_first_of("#;"));
+    const auto equals = text.find('=');
+    return { Trim(text.substr(0, equals)), equals == std::string::npos ? "true" : Trim(text.substr(equals + 1)), number };
 }
 
-void load()
+void Load()
 {
     if (g_loaded) {
         return;
     }
-    g_loaded = true;
-    std::ifstream in(path());
+    std::ifstream input(Config_Path());
     std::string line;
-    while (std::getline(in, line)) {
+    while (std::getline(input, line)) {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
         g_lines.push_back(line);
     }
-    for (const std::string& l : g_lines) {
-        std::string s = l.substr(0, l.find_first_of("#;"));
-        size_t eq = s.find('=');
-        std::string k = trim(s.substr(0, eq));
-        if (!k.empty()) {
-            g_start[k] = eq == std::string::npos ? "true" : trim(s.substr(eq + 1));
+
+    // Only the last occurrence of each key takes effect.
+    for (std::size_t number = g_lines.size(); number > 0; number--) {
+        auto option = Parse_Option(g_lines[number - 1], number);
+        if (!option.Key.empty() && g_values.emplace(option.Key, option.Value).second) {
+            g_start.push_back(std::move(option));
         }
     }
+    std::reverse(g_start.begin(), g_start.end());
+    g_loaded = true;
+}
+
+bool Save(const std::vector<std::string>& lines)
+{
+    const auto file = Config_Path();
+    auto temporary = file;
+    temporary += ".tmp";
+    std::ofstream output(temporary);
+    if (!output) {
+        return false;
+    }
+    for (const auto& line : lines) {
+        output << line << '\n';
+    }
+    output.close();
+    std::error_code error;
+    if (output) {
+        std::filesystem::rename(temporary, file, error);
+        if (!error) {
+            return true;
+        }
+    }
+    std::filesystem::remove(temporary, error);
+    return false;
 }
 
 } // namespace
 
+std::vector<Option> Startup_Options()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Load();
+    return g_start;
+}
+
 std::string get(const std::string& key)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    load();
-    std::string v;
-    find(key, &v);
-    return v;
+    Load();
+    auto entry = g_values.find(key);
+    return entry == g_values.end() ? std::string() : entry->second;
 }
 
 std::string at_start(const std::string& key)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    load();
-    auto it = g_start.find(key);
-    return it == g_start.end() ? std::string() : it->second;
+    Load();
+    for (const auto& option : g_start) {
+        if (option.Key == key) {
+            return option.Value;
+        }
+    }
+    return {};
 }
 
 bool set(const std::string& key, const std::string& value)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    load();
-    int at = find(key, nullptr);
-    if (value.empty()) {
-        if (at >= 0) {
-            g_lines.erase(g_lines.begin() + at);
+    Load();
+    if (key.empty() || key.find_first_of("=#;\r\n") != std::string::npos || value.find_first_of("\r\n") != std::string::npos) {
+        return false;
+    }
+    auto lines = g_lines;
+    bool replace = !value.empty();
+    for (auto cursor = lines.end(); cursor != lines.begin();) {
+        auto& line = *--cursor;
+        if (Parse_Option(line, 0).Key != key) {
+            continue;
+        }
+        const auto comment = line.find_first_of("#;");
+        if (replace) {
+            line = key + " = " + value + (comment == std::string::npos ? "" : " " + line.substr(comment));
+            replace = false;
+        }
+        else if (comment != std::string::npos) {
+            line.erase(0, comment);
+        }
+        else {
+            cursor = lines.erase(cursor);
         }
     }
-    else if (at >= 0) {
-        g_lines[static_cast<size_t>(at)] = key + " = " + value;
+    if (replace) {
+        lines.push_back(key + " = " + value);
+    }
+    if (!Save(lines)) {
+        return false;
+    }
+    g_lines = std::move(lines);
+    if (value.empty()) {
+        g_values.erase(key);
     }
     else {
-        g_lines.push_back(key + " = " + value);
+        g_values[key] = value;
     }
-    std::ofstream out(path(), std::ios::trunc);
-    for (const std::string& l : g_lines) {
-        out << l << "\n";
-    }
-    return static_cast<bool>(out);
+    return true;
 }
 
 void set_path(const std::string& name, const std::string& p)
@@ -159,10 +199,6 @@ bool restart_requested()
     return g_restart.load();
 }
 
-namespace {
-std::atomic<bool> g_quit { false };
-}
-
 void request_quit()
 {
     g_quit.store(true);
@@ -175,9 +211,6 @@ bool quit_requested()
 
 } // namespace host::config
 
-// Autosave (issue #7: port/game/autosave.cpp): its settings ("autosave": leave, enter, both;
-// "autosave-files": how many of the card's last files it keeps in rotation, 2-4, 3 by default),
-// and its own record ("autosave-written": the files it wrote, from 0; "autosave-next": its turn).
 extern "C" int imoq_autosave_config(int* files)
 {
     std::string m = host::config::get("autosave"), f = host::config::get("autosave-files");
@@ -211,9 +244,6 @@ extern "C" void imoq_autosave_set_next(int n)
 }
 
 
-// Room changes in dungeons (issue #14: game/src/source/mother.cpp, RoomFadeTicks): "room-changes"
-// in imoq.ini, or $IMOQ_ROOM_CHANGES first: "" the game's fades (0), "quick" short ones (1),
-// "instant" a cut (2).
 extern "C" int imoq_room_changes()
 {
     const char* e = std::getenv("IMOQ_ROOM_CHANGES");

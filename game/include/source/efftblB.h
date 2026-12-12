@@ -3,6 +3,6 @@
 
 #include "source/particle.h"
 
-extern ccParticleGeneratorParam g_leafDeadGen[];
+extern ccParticleGeneratorParam g_leafDeadGen;
 
 #endif

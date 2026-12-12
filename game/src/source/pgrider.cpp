@@ -948,7 +948,7 @@ int ccPucciguso::SearchGimmick()
     ccEntryObj* obj;
     ccEntryObj* near;
 
-    s = (PgRiderSearchScratch*)ccSpadAlloc(sizeof(PgRiderSearchScratch));
+    s = static_cast<PgRiderSearchScratch*>(ccSpadAlloc(sizeof(PgRiderSearchScratch)));
     ret = 0;
     near = 0;
     s->minDist = -1.0f;
@@ -983,7 +983,7 @@ int ccPucciguso::SearchGimmick()
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
 }
 
@@ -1015,7 +1015,7 @@ int ccPucciguso::SearchCircle()
     ccEntryObj* obj;
     ccEntryObj* near;
 
-    s = (PgRiderSearchScratch*)ccSpadAlloc(sizeof(PgRiderSearchScratch));
+    s = static_cast<PgRiderSearchScratch*>(ccSpadAlloc(sizeof(PgRiderSearchScratch)));
     ret = 0;
     near = 0;
     s->minDist = -1.0f;
@@ -1048,29 +1048,17 @@ int ccPucciguso::SearchCircle()
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
 }
 
 float ccPucciguso::PadLeverPower(float p)
 {
-    signed short jd;
-    signed short cd;
-
-    // The dead zone and response curve use the integer stick magnitude.
-    jd = p;
-
-    if (jd < 0x40) {
-        cd = 0;
+    const int magnitude = static_cast<int>(p);
+    if (magnitude < 64) {
+        return 0.0f;
     }
-    else if (jd < 0x80) {
-        cd = (jd - 0x40) * 3 / 2 + 0x20;
-    }
-    else if (jd >= 0x80) {
-        cd = (int)jd;
-    }
-
-    return cd;
+    return static_cast<float>(magnitude < 128 ? (magnitude - 64) * 3 / 2 + 32 : magnitude);
 }
 
 void ccPucciguso::AnimCtrl()
@@ -1506,7 +1494,5 @@ void ccSetPuccigusoPos(float* p, float* d)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/pgrider_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/pgrider_registry.inc"

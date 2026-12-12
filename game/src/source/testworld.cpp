@@ -133,7 +133,7 @@ bool InPlayersRoom(ccChar* c)
     if (game->GetArea() != 2) {
         return true;
     }
-    DUNGEON* dungeon = worldman->dungeon[game->GetDungeon()];
+    DUNGEON* dungeon = worldman->Current_Dungeon();
     const int here = dungeon ? RoomUnderPlayer(dungeon) : -1;
     const int there = dungeon ? RoomAt(dungeon, c->pos) : -1;
     return here < 0 || there < 0 || here == there;
@@ -331,10 +331,10 @@ template <typename F> void ForEachPortalEntry(F f)
 
 // Rooms on the current floor joined by a door: the map's door cells, and each room's exits in the
 // floor's room data (a story dungeon's doors may warp to a room elsewhere on the floor)
-imoq::Vector<imoq::Vector<int>> FloorDoors(DUNGEON* dungeon)
+std::vector<std::vector<int>> FloorDoors(DUNGEON* dungeon)
 {
     const int rooms = dungeon->NoRoom();
-    imoq::Vector<imoq::Vector<int>> doors(rooms);
+    std::vector<std::vector<int>> doors(rooms);
     const auto join = [&](int a, int b) {
         if (a >= 0 && b >= 0 && a < rooms && b < rooms && a != b && std::find(doors[a].begin(), doors[a].end(), b) == doors[a].end()) {
             doors[a].push_back(b);
@@ -362,9 +362,9 @@ imoq::Vector<imoq::Vector<int>> FloorDoors(DUNGEON* dungeon)
 }
 
 // Rooms on the current floor holding an event point: entering one starts its scene
-imoq::Vector<bool> EventRooms(DUNGEON* dungeon)
+std::vector<bool> EventRooms(DUNGEON* dungeon)
 {
-    imoq::Vector<bool> event(dungeon->NoRoom(), false);
+    std::vector<bool> event(dungeon->NoRoom(), false);
     for (int i = 0; i < std::ssize(eventMng->evPoint); i++) {
         const ccEvPoint* p = eventMng->GetEvPoint(i);
         if (p->evnum > 0 && p->floor == dungeon->level && p->block >= 0 && p->block < std::ssize(event)) {
@@ -430,12 +430,18 @@ int GotoDungeonPortal(DUNGEON* dungeon, int which)
 {
     const bool intoEvents = which & kThroughEventRooms;
     which &= ~kThroughEventRooms;
-    const int here = RoomUnderPlayer(dungeon) >= 0 ? RoomUnderPlayer(dungeon) : LoadedRoom(dungeon);
+    if (!dungeon) {
+        return 0;
+    }
+    int here = RoomUnderPlayer(dungeon);
+    if (here < 0) {
+        here = LoadedRoom(dungeon);
+    }
     if (here < 0) {
         return 0;
     }
     const int rooms = dungeon->NoRoom();
-    imoq::Vector<bool> portalIn(rooms, false);
+    std::vector<bool> portalIn(rooms, false);
     ForEachPortalEntry([&](ccEntryObj* obj) {
         const int room = PortalRoom(dungeon, obj);
         if (PortalWanted(obj, which) && OnThisFloor(dungeon, obj) && room >= 0 && room < rooms) {
@@ -446,8 +452,8 @@ int GotoDungeonPortal(DUNGEON* dungeon, int which)
     const auto event = EventRooms(dungeon);
     { // never into a room that starts an event: entering one can end the floor or the dungeon
         const bool throughEvents = intoEvents;
-        imoq::Vector<int> from(rooms, -1);
-        imoq::Vector<int> queue;
+        std::vector<int> from(rooms, -1);
+        std::vector<int> queue;
         queue.push_back(here);
         from[here] = here;
         for (int q = 0; q < std::ssize(queue); q++) {
@@ -490,7 +496,7 @@ int GotoPortal(int which)
         return kPortalBusy; // a message or menu is up: try again
     }
     if (game->GetArea() == 2) {
-        return GotoDungeonPortal(worldman->dungeon[game->GetDungeon()], which);
+        return GotoDungeonPortal(worldman->Current_Dungeon(), which);
     }
     which &= ~kThroughEventRooms;
     ccEntryObj* best = 0;
@@ -555,7 +561,7 @@ int AddMember(int id)
     if (id <= 0 || id >= 32 || !(saveData->partyMemberCall & (1 << id)) || ccPartyManager.GetNum() >= kPartyMax) {
         return 0;
     }
-    memberJoin = ccStartThread(reinterpret_cast<void (*)(void*)>(ThreadPartyAdd), 0x22, 0x1000);
+    memberJoin = ccStartThread(ThreadPartyAdd, 0x22, 0x1000);
     memberJoin->SetParam(0, 1);
     memberJoin->SetParam(1, id);
     return kResultOk;
@@ -697,18 +703,14 @@ bool SoldInAShop(int code)
     return false;
 }
 
-// Frees bag slots until `slots` are empty, as the player throws items away in the item menu before
-// an area, a statue or a treasure box. Only items a shop sells go (the cheapest first): rare drops,
-// quest rewards and statue items stay, so later quests and gifts still have them. Key items have
-// no bag slot. Returns the empty slots there are afterwards.
+// Free slots by selling the cheapest replaceable items first.
 int MakeRoom(int slots, bool anyEquipment)
 {
     const std::span<ccItemList> bag(saveData->GetItemList(0), imoq::kSpcInventoryMax);
     const auto empty = [&] {
         return static_cast<int>(std::count_if(bag.begin(), bag.end(), [](const ccItemList& it) { return it.id < 0 && it.category < 0; }));
     };
-    // (the port: a stack at 99 refuses that item's drops just as a full bag refuses new kinds, as
-    // a long chain's potions reach it: a player sells the surplus, down to 50)
+    // Leave space for new drops in nearly full stacks.
     for (ccItemList& it : bag) {
         if (it.id >= 0 && it.category >= 0 && it.category != 15 && it.num >= 90) {
             saveData->DelItem(0, it.category, it.id, it.num - 50);
@@ -723,9 +725,7 @@ int MakeRoom(int slots, bool anyEquipment)
             }
         }
         if (!cheapest && anyEquipment) {
-            // (the port: a late bag full of equipment drops no shop sells, as Vol. 4's gift plan met
-            // it: then the cheapest equipment. Only when asked: other items include a story's own,
-            // such as G22's remedies, held until the event takes them)
+            // Discard cheap equipment only when requested. Keep story items.
             for (ccItemList& it : bag) {
                 if (it.id >= 0 && it.category >= 0 && it.category < 10
                     && (!cheapest || ccGetItemPrice(it.category, it.id) < ccGetItemPrice(cheapest->category, cheapest->id))) {
@@ -738,7 +738,7 @@ int MakeRoom(int slots, bool anyEquipment)
             int kinds[16] = {};
             for (const ccItemList& it : bag) {
                 if (it.id >= 0 && it.category >= 0 && it.category < 16) {
-                    kinds[it.category]++;
+                    kinds[static_cast<usize>(it.category)]++;
                 }
             }
             static int told = 0;
@@ -853,7 +853,13 @@ bool DoorsShutByScene()
 
 int StepTowardRoom(DUNGEON* dungeon, int target)
 {
-    const int here = RoomUnderPlayer(dungeon) >= 0 ? RoomUnderPlayer(dungeon) : LoadedRoom(dungeon);
+    if (!dungeon) {
+        return 0;
+    }
+    int here = RoomUnderPlayer(dungeon);
+    if (here < 0) {
+        here = LoadedRoom(dungeon);
+    }
     if (here < 0 || target < 0 || target >= dungeon->NoRoom()) {
         return 0;
     }
@@ -867,8 +873,8 @@ int StepTowardRoom(DUNGEON* dungeon, int target)
     const auto doors = FloorDoors(dungeon);
     const auto event = EventRooms(dungeon);
     for (const bool throughEvents : { false, true }) {
-        imoq::Vector<int> from(rooms, -1);
-        imoq::Vector<int> queue;
+        std::vector<int> from(rooms, -1);
+        std::vector<int> queue;
         queue.push_back(here);
         from[here] = here;
         for (int q = 0; q < std::ssize(queue); q++) {
@@ -915,8 +921,8 @@ int Descend()
         return kDoorsShut;
     }
     // As DUNGEON::GotoNextRoom from the down-stair room, then the world manager's floor change
-    DUNGEON* dungeon = worldman->dungeon[game->GetDungeon()];
-    if (!dungeon || game->GetArea() != 2 || LoadedRoom(dungeon) < 0) {
+    DUNGEON* dungeon = worldman->Current_Dungeon();
+    if (!dungeon || LoadedRoom(dungeon) < 0) {
         return 0;
     }
     if (worldman->GetFieldType() == kDungeonField && game->GetDungeon() == 0) {
@@ -966,8 +972,8 @@ int Ascend()
         return kDoorsShut;
     }
     // As DUNGEON::GotoNextRoom from the up-stair room, then the world manager's floor change
-    DUNGEON* dungeon = worldman->dungeon[game->GetDungeon()];
-    if (!dungeon || game->GetArea() != 2 || dungeon->level == 0 || LoadedRoom(dungeon) < 0) {
+    DUNGEON* dungeon = worldman->Current_Dungeon();
+    if (!dungeon || dungeon->level == 0 || LoadedRoom(dungeon) < 0) {
         return 0;
     }
     const int level = dungeon->level;
@@ -1105,8 +1111,8 @@ int RunWorldCommand(imoq::TestCommand command, int arg)
         if (!PlayerFree()) {
             return 0;
         }
-        DUNGEON* dungeon = worldman->dungeon[game->GetDungeon()];
-        if (!dungeon || game->GetArea() != 2 || !RoomExists(dungeon, dungeon->level, arg)) {
+        DUNGEON* dungeon = worldman->Current_Dungeon();
+        if (!dungeon || !RoomExists(dungeon, dungeon->level, arg)) {
             return 0;
         }
         return StepTowardRoom(dungeon, arg);
@@ -1182,18 +1188,12 @@ int RunWorldCommand(imoq::TestCommand command, int arg)
 
 constexpr imoq::TestWorldHooks worldHooks = { RunWorldCommand, ApplyPendingDrain };
 
-[[maybe_unused]] const bool worldHooksRegistered = (ccTestWorld = &worldHooks, true);
-
 } // namespace
 
-#ifdef PC_PORT
-// The port links GCMN in once, so its static constructors don't run again on each load:
-// ccLoadOverlay registers these again when GCMN is loaded.
 const imoq::TestWorldHooks* PC_TestWorldHooks()
 {
     return &worldHooks;
 }
-#endif
 
 void ccTestMenuFrame()
 {
@@ -1206,7 +1206,7 @@ void ccTestMenuFrame()
         }
         else if (PartyTutorialMenu(ccMenu->menu) && ccPartyManager.CheckMemberID(kTutorialPartner) == -1) {
             // As PartyInMenuT: the join thread adds Orca, then the menu shows his face and closes
-            tutorialJoin = ccStartThread(reinterpret_cast<void (*)(void*)>(ThreadPartyAdd), 0x22, 0x1000);
+            tutorialJoin = ccStartThread(ThreadPartyAdd, 0x22, 0x1000);
             tutorialJoin->SetParam(0, 1);
             tutorialJoin->SetParam(1, kTutorialPartner);
             tutorialFinish = TutorialFinish::Joining;
@@ -1241,8 +1241,3 @@ bool ccTestTakeDoorEnter()
     doorEnterPending = false;
     return pending;
 }
-
-#ifdef PC_PORT
-#include "pc_text.h"
-#include "source/testworld_registry.inc" // (the asset tools' text and tables)
-#endif

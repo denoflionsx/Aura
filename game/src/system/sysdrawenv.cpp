@@ -83,14 +83,14 @@ void ccDrawEnv::SetLightNormal(float* n1, float* n2, float* n3)
 
 void ccDrawEnv::SetLightColor(float* c1, float* c2, float* c3, float* ambient)
 {
-    LightColorScratch* s = (LightColorScratch*)ccSpadAlloc(sizeof(LightColorScratch));
+    LightColorScratch* s = static_cast<LightColorScratch*>(ccSpadAlloc(sizeof(LightColorScratch)));
 
     sceVu0CopyVector(s->c1, c1);
     sceVu0CopyVector(s->c2, c2);
     sceVu0CopyVector(s->c3, c3);
     sceVu0LightColorMatrix(lightColor, s->c1, s->c2, s->c3, ambient);
 
-    ccSys->spadAdrs = reinterpret_cast<upointer>(s);
+    ccSpadFree(s);
 }
 
 void ccDrawEnv::SetAmbient(float* ambient)
@@ -199,7 +199,7 @@ void ccDrawEnv::SetLightMatrix(sceVu0FMATRIX lightNormal, sceVu0FMATRIX lightCol
     ccLight* light;
     SetLightMatrixWork* s;
 
-    s = (SetLightMatrixWork*)ccSpadAlloc(sizeof(SetLightMatrixWork));
+    s = static_cast<SetLightMatrixWork*>(ccSpadAlloc(sizeof(SetLightMatrixWork)));
     s->lightNormalPtr = (float (*)[4][4])lightNormal;
     s->lightColorPtr = (float (*)[4][4])lightColor;
     sceVu0UnitMatrix(lightNormal);
@@ -223,5 +223,5 @@ void ccDrawEnv::SetLightMatrix(sceVu0FMATRIX lightNormal, sceVu0FMATRIX lightCol
     }
 
     sceVu0NormalLightMatrix(lightNormal, lightNormal[0], lightNormal[1], lightNormal[2]);
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }

@@ -129,9 +129,7 @@ const char* attributeStrTbl[8] = {
 const char* attributeStrTbl2[8] = {
     "!", "?", "Wood", "Fire", "Water", "Earth", "Darkness", "Thunder",
 };
-#ifdef PC_PORT
 int PC_CoopControl(ccAI* ai); // the port's local co-op: player 2 drives a party member
-#endif
 
 ccAISystem* ccAISys;
 float aiOpenDirc;
@@ -444,11 +442,9 @@ int ccAI::Brains()
     if (manualSW) {
         result = ManualControl();
     }
-#ifdef PC_PORT
     else if (PC_CoopControl(this)) {
         result = 0;
     }
-#endif
     else {
         switch (game->area) {
         case 0:
@@ -561,7 +557,7 @@ int ccAI::ActInField()
                             FollowPlayer();
                         }
 
-                        if (goBackFlag != -1 && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
+                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
                             && bp->walkRunCnt == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                             DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
 
@@ -569,7 +565,7 @@ int ccAI::ActInField()
                         }
                     }
                     else {
-                        if (goBackFlag != 1 && !CheckBossEntry(0) && game->area == 1 && !(distPl <= 3500.0f)) {
+                        if (!goBackFlag && !CheckBossEntry(0) && game->area == 1 && !(distPl <= 3500.0f)) {
                             followSW = 1;
                             goBackFlag = 1;
 
@@ -613,7 +609,7 @@ int ccAI::ActInField()
                     }
 
                     if (game->inBattle == 0) {
-                        if (goBackFlag != -1 && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
+                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
                             && bp->walkRunCnt == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                             DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
 
@@ -663,7 +659,7 @@ int ccAI::ActInField()
                                 }
                             }
                             else {
-                                if (goBackFlag != 1 && !CheckBossEntry(0) && game->area == 1 && !(distPl <= 3500.0f)) {
+                                if (!goBackFlag && !CheckBossEntry(0) && game->area == 1 && !(distPl <= 3500.0f)) {
                                     followSW = 1;
                                     goBackFlag = 1;
 
@@ -1068,7 +1064,7 @@ int ccAI::ActInDungeon()
                             }
                         }
 
-                        if (goBackFlag != -1 && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
+                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
                             int wr = bp->walkRunCnt;
                             if (wr == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                                 DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
@@ -1158,7 +1154,7 @@ int ccAI::ActInDungeon()
                     }
 
                     if (game->inBattle == 0) {
-                        if (goBackFlag != -1 && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
+                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
                             int wr = bp->walkRunCnt;
                             if (wr == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                                 DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
@@ -2757,25 +2753,18 @@ float ccAI::DistanceToTarget(ccChar* tt)
     return result;
 }
 
-float ccAI::DirectionOfTarget(ccChar* tt)
+float ccAI::DirectionOfTarget(ccChar* target)
 {
-    sceVu0FVECTOR ap;
-    sceVu0FVECTOR tp;
-
-    sceVu0CopyVector(ap, bodyPtr->posP);
-    if (!tt) {
-        if (targetPtr) {
-            tt = targetPtr;
-        }
-        else {
-            sceVu0CopyVector(ap, bodyPtr->dirc);
-            return ap[2];
-        }
+    if (!target) {
+        target = targetPtr;
     }
-    sceVu0CopyVector(tp, tt->posP);
-    sceVu0SubVector(ap, tp, ap);
+    if (!ccCheckTarget(target)) {
+        return bodyPtr->dirc[2];
+    }
 
-    return atan2f(ap[0], -ap[1]);
+    sceVu0FVECTOR direction;
+    sceVu0SubVector(direction, target->posP, bodyPtr->posP);
+    return atan2f(direction[0], -direction[1]);
 }
 
 void ccAI::SetTargetPosDirc(float* tp)
@@ -3003,7 +2992,7 @@ void ccAI::RequestChatCmd(int cmd, ccChar* tp, int skillID)
     chatCmdNew = cmd;
     chatCmdSkill = skillID;
     targetPtrCCmd = tp;
-    chatCmdFlag = 6;
+    chatCmdFlag = -2;
 }
 
 // Refuses with a line; acknowledge-only commands just close
@@ -4770,7 +4759,7 @@ ccChar* ccAI::SearchTargetNear(int targetType, int forceFlag)
     float zOfst;
     float range;
     int boss;
-    s = (AITargetSearchScratch*)ccSpadAlloc(sizeof(AITargetSearchScratch));
+    s = static_cast<AITargetSearchScratch*>(ccSpadAlloc(sizeof(AITargetSearchScratch)));
 
     ret = 0;
 
@@ -4878,7 +4867,7 @@ ccChar* ccAI::SearchTargetNear(int targetType, int forceFlag)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return ret;
 }
@@ -4892,7 +4881,7 @@ int ccAI::CountTargetInArea(int targetType, float range)
     ccCondition* cp;
     float zOfst;
     int result;
-    s = (AITargetCountScratch*)ccSpadAlloc(sizeof(AITargetCountScratch));
+    s = static_cast<AITargetCountScratch*>(ccSpadAlloc(sizeof(AITargetCountScratch)));
 
     result = 0;
 
@@ -4984,7 +4973,7 @@ int ccAI::CountTargetInArea(int targetType, float range)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -5019,7 +5008,7 @@ ccChar* ccAI::SearchDebuffUnusedEnemy(int sid)
     float zOfst;
     int i;
 
-    s = (AITargetSearchScratch*)ccSpadAlloc(sizeof(AITargetSearchScratch));
+    s = static_cast<AITargetSearchScratch*>(ccSpadAlloc(sizeof(AITargetSearchScratch)));
     ret = 0;
     unusedTargets[0] = 0;
     unusedTargets[32] = 0;
@@ -5064,7 +5053,7 @@ ccChar* ccAI::SearchDebuffUnusedEnemy(int sid)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
 }
 
@@ -5077,7 +5066,7 @@ ccChar* ccAI::SearchBuffUnusedFellow(int sid)
     float zOfst;
     int i;
 
-    s = (AITargetSearchScratch*)ccSpadAlloc(sizeof(AITargetSearchScratch));
+    s = static_cast<AITargetSearchScratch*>(ccSpadAlloc(sizeof(AITargetSearchScratch)));
     ret = 0;
     unusedTargets[0] = 0;
     unusedTargets[5] = 0;
@@ -5112,7 +5101,7 @@ ccChar* ccAI::SearchBuffUnusedFellow(int sid)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
 }
 
@@ -5257,7 +5246,6 @@ int ccAI::CheckHealParty(float rate)
     int m;
     int m2;
     int m3;
-    int result;
     ccSkillList sl;
     ccChar* pp;
     ccCondition* cp;
@@ -5363,22 +5351,12 @@ int ccAI::CheckHealParty(float rate)
     }
 
     if (!m) {
-        result = 2;
+        return 2;
     }
-
-    else if (m != m2) {
-        result = 1;
+    if (m != m2) {
+        return 1;
     }
-
-    else if (m == m2) {
-        if (m3) {
-            result = -1;
-        }
-        else {
-            result = 0;
-        }
-    }
-    return result;
+    return m3 ? -1 : 0;
 }
 
 // Cheapest heal covering the missing HP, else the strongest
@@ -6742,8 +6720,7 @@ int ccAI::ReadSysMsg()
                     break;
                 case 20:
                     if (((ccSpcChar*)bodyPtr)->moveFlag && game->inBattle != 1) {
-                        // Always true: one-bit flag vs -1
-                        if (goBackFlag != -1) {
+                        if (!goBackFlag) {
                             ChatMessageWalkingTalk();
                         }
 
@@ -9529,7 +9506,7 @@ int ccAI::SelectAttackSkill(ccChar* tp)
         return -1;
     }
 
-    sp = (AIAttackSkillScratch*)ccSpadAlloc(sizeof(AIAttackSkillScratch));
+    sp = static_cast<AIAttackSkillScratch*>(ccSpadAlloc(sizeof(AIAttackSkillScratch)));
     max = std::size(sp->sDmg);
     for (i = 0; i < max; i++) {
         sp->sDmg[i] = 0;
@@ -9807,7 +9784,7 @@ done:
         result = -1;
     }
 out:
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
     return result;
 }
 
@@ -11069,7 +11046,5 @@ int getExdefense(ccChar* tp, int sid)
     return result;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/personal_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/personal_registry.inc"

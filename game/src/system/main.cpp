@@ -8,13 +8,9 @@
 #include "source/mother.h"
 #include "source/sndSYS.h"
 
-#include "mwUtils_PS2.h"
-
 int main()
 {
     ccHeap::InitFirst();
-
-    mwInit();
 
     ccCdInit();
 

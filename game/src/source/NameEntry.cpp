@@ -14,7 +14,6 @@
 #include <iterator>
 #include "imoq/text.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
 #include "pc_hud.h"
 static void PcNameEntryFrame(NameEntry_Control* e); // UI mods' game.name_entry and its actions (the end of this file)
@@ -23,7 +22,6 @@ static int PC_NameChar(int c)
 {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c && strchr(".,&<>()+-*/:;$|=?!{}'\"~^", c));
 }
-#endif
 
 int NameEntry_Control::Main()
 {
@@ -32,9 +30,7 @@ int NameEntry_Control::Main()
     }
 
     ChangeACT();
-#ifdef PC_PORT
     PcNameEntryFrame(this);
-#endif
 
     switch (m_MainAct) {
     case 0:
@@ -136,10 +132,8 @@ int NameEntry_Control::Main()
 
     AllTlans();
 
-#ifdef PC_PORT
     // UI mods' hud.hide("name_entry"): the screen not drawn while it runs (a mod draws its own).
     if (!imoq_hud_hidden(PC_HUD_NAME_ENTRY))
-#endif
     {
         DrawCur();
 
@@ -596,7 +590,6 @@ void NameEntry_Control::SelName()
     char* mname = nullptr;
     const char* cbuf;
 
-#ifdef PC_PORT
     // Typing (port/ps2/text_input.h): in the letter modes, with no dialog up, the keyboard's
     // characters go into the name as the grid's would (those the grids have), Backspace takes the
     // last one off. Return is the grid's Enter, pressed (the cursor to it, then OK: the name done,
@@ -638,7 +631,6 @@ void NameEntry_Control::SelName()
             }
         }
     }
-#endif
 
     if (m_SW == 1 && m_CurAct == 0) {
         if (m_NowMode != 4) {
@@ -1839,18 +1831,12 @@ void NameEntry_Control::Init()
     m_KanjiInfo->SetDrawLayer(m_KanjiLayer);
     m_KanjiInfo->SetColor(18);
     m_KanjiInfo->ctrl &= ~0x10;
-#ifdef PC_PORT
     // CutInBlock writes the cursor's row back with its colour codes (#G, #W: four bytes more) and
     // its end: a full 14-byte row (EigoBlock's ten letters and spaces) needs 15. Room for the codes,
     // in both (retail's single rows, in the heap's rounding).
     m_Blockbuf = new NameBlock[2];
     ARRAY_ASSIGN(m_Blockbuf[0], HiraBlock[m_NO]);
     m_Blockbuf_L = new NameBlockL[2];
-#else
-    m_Blockbuf = new NameBlock[1];
-    ARRAY_ASSIGN(m_Blockbuf[0], HiraBlock[m_NO]);
-    m_Blockbuf_L = new NameBlockL[1];
-#endif
     m_KanjiAct = 0;
     m_KanjiFlg = 0;
 
@@ -2570,7 +2556,6 @@ void NameEntry_Control::PlayKigou()
     }
 }
 
-#ifdef PC_PORT
 // UI mods (issue #2, request 43): what the registration screen shows, each frame it runs
 // (game.name_entry), and a mod's action on it, taken here on the screen's own thread.
 void PC_UiNameEntryShown(
@@ -2695,4 +2680,3 @@ static void PcNameEntryFrame(NameEntry_Control* e)
         (int)strcspn(e->m_GameName, "_")
     ); // (NameCount counts against the name being typed)
 }
-#endif

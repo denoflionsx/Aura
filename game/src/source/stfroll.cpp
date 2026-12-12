@@ -14,10 +14,8 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include <iterator>
-#ifdef PC_PORT
 #include "pc_vk_render.h"
 void PC_RefreshLayerScreens();
-#endif
 
 class ccThStaffRollCtrl;
 
@@ -297,10 +295,8 @@ void ccThStaffRoll(void* data)
 
         sr->Main();
     } while (sr->m_exit == 0);
-#ifdef PC_PORT
     PC_SetStaffRollFixedAspect(0);
     PC_RefreshLayerScreens();
-#endif
     ccBgmStop();
 
     for (((ccTscb*)data)->param[0] = 1;;) {
@@ -320,10 +316,8 @@ static inline ccSRDataGrp* ActiveSrDataGrp()
 
 ccThStaffRollCtrl::ccThStaffRollCtrl()
 {
-#ifdef PC_PORT
     PC_SetStaffRollFixedAspect(1);
     PC_RefreshLayerScreens();
-#endif
     int i;
     ccThStaffRollLine* lineTbl;
     int x, y;
@@ -380,10 +374,8 @@ ccThStaffRollCtrl::ccThStaffRollCtrl()
 
 ccThStaffRollCtrl::~ccThStaffRollCtrl()
 {
-#ifdef PC_PORT
     PC_SetStaffRollFixedAspect(0);
     PC_RefreshLayerScreens();
-#endif
     delete m_bs;
     delete m_maskBG;
     delete m_layer;
@@ -532,7 +524,7 @@ inline void SetRandomStr(char* buffer)
     int j;
 
     for (j = 0; j < 44; j++) {
-        buffer[j] = abs(ccRand()) % 94 + 33;
+        buffer[j] = abs(ccRand() % 94) + 33;
         if ((unsigned char)buffer[j] == '#') {
             buffer[j] = '$';
         }
@@ -1089,7 +1081,5 @@ void ccThStaffRollLine::DrawBackShadow(ccMask*)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/stfroll_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/stfroll_registry.inc"

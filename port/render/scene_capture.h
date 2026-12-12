@@ -19,7 +19,7 @@ bool map_wanted();
 void want_heads();
 bool heads_wanted();
 // (the capture's) the heads slot a camera is, between the heads layers' tags; -1 otherwise.
-int8_t head_slot_of(uint64_t camera_id);
+int8_t head_slot_of(const void* camera_id);
 
 struct FramePair {
     std::shared_ptr<const RenderFrame> prev, curr;

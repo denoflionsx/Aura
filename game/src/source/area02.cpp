@@ -466,7 +466,5 @@ void EVENTAREA02::Draw()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/area02_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/area02_registry.inc"

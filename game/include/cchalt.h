@@ -3,16 +3,9 @@
 
 #include "types.h"
 
-inline void __I_nop()
+[[noreturn]] inline void ccHalt()
 {
-    __asm__ volatile("nop");
-}
-
-// Halts with a null store
-inline void ccHalt()
-{
-    *reinterpret_cast<volatile s32*>(0) = 0;
-    __I_nop();
+    __builtin_trap();
 }
 
 #define CC_HALT() ccHalt();

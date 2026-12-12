@@ -1,7 +1,7 @@
 #ifndef BOOK_H
 #define BOOK_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/ccSaveData.h"
 #include "source/menuwin.h"
 #include "source/message.h"
@@ -60,7 +60,7 @@ public:
     /* 0x0018 */ ccKanji* msg[140];
     /* 0x0248 */ int sel;
     /* 0x024C */ CHARINFO charData[77];
-    imoq::Vector<ENEMYINFO> enemyData; // one entry per enemy table row
+    std::vector<ENEMYINFO> enemyData; // one entry per enemy table row
     /* 0x5100 */ int scrollTop;
     /* 0x5104 */ int isSubWinOpen;
     /* 0x5108 */ int now;

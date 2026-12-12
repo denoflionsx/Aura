@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -55,12 +56,12 @@ int unpack_disc_rest(const std::filesystem::path& out);
 int patch_text(const std::filesystem::path& dir);
 
 // A table the game registered (game/include/source/*_registry.inc): its memory and size, or null.
-void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
+void* registered_table(const std::string& unit, const std::string& name, size_t* bytes);
 // Every table a unit registered: name, address, size
 struct RegisteredTable {
     std::string name;
     void* address;
-    unsigned long bytes;
+    size_t bytes;
 };
 std::vector<RegisteredTable> registered_tables(const std::string& unit);
 // Every typed table of this type, in any unit (tools/gen_text_registry.py: "T:VOICE_DATA")

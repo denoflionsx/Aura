@@ -34,6 +34,7 @@ extern ccChar* cmndTargetPrev;
 extern int menuClrWait;
 
 void ccCtrlRecoveryReq();
+void ccReleaseGcmnHeap();
 void ccInitFlyFont();
 void ccInitRecoveryReq();
 

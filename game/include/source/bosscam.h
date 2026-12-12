@@ -85,11 +85,9 @@ public:
         ZrotControlFlg = f;
     }
 
-#ifdef PC_PORT
     // QuakeCam's tick; the offset is held until the next (CamMain).
     unsigned int pcQuakeTick;
     unsigned char pcQuakeShown;
-#endif
 
     // Inferred setter; it evaluates the camera before the range.
     void SetMaxRenge(float r)

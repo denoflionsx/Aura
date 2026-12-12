@@ -253,8 +253,8 @@ extern int* scePowerOffHandler(void (*func)(void*), void* addr);
 #define SCE_STM_XUGO (SCE_STM_XUSR | SCE_STM_XGRP | SCE_STM_XOTH)
 
 extern int sceSifInitIopHeap(void);
-extern void* sceSifAllocIopHeap(unsigned int);
-extern int sceSifFreeIopHeap(void*);
+extern int sceSifAllocIopHeap(unsigned int);
+extern int sceSifFreeIopHeap(int);
 extern int sceSifLoadIopHeap(const char*, void*);
 extern void* sceSifAllocSysMemory(int, unsigned int, void*);
 extern int sceSifFreeSysMemory(void*);

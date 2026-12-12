@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""Builds the item lookup page from the decomp's tables: every item and piece of equipment, its
-stats and abilities, and where it comes from (shops, treasure, goddess statues, Data Drain,
-trades, time-trial prizes).
+"""Build Aura's item lookup page from its game tables.
 
-    python3 tools/item_db.py [out.html]      (default: build/item_lookup.html)
-
-Everything comes from the decomp's C tables (IMOQ_Decomp/include/source/*_text.inc and
-src/source/*.cpp), read with a small parser for C initializers; nothing from the disc.
+    python3 tools/item_db.py [output]  # defaults to build/item_lookup.html
 """
 import json
 import os
@@ -14,9 +9,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DECOMP = os.path.join(ROOT, "IMOQ_Decomp")
-INC = os.path.join(DECOMP, "include", "source")
-SRC = os.path.join(DECOMP, "src", "source")
+INC = os.path.join(ROOT, "game", "include", "source")
+SRC = os.path.join(ROOT, "game", "src", "source")
 
 # ---- a reader for C initializers ----
 
@@ -292,7 +286,7 @@ def main():
     with open(os.path.join(ROOT, "tools", "item_lookup.template.html"), encoding="utf-8") as f:
         page = f.read()
     page = page.replace("/*@DATA@*/null", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(page)
     counts = {}

@@ -1,30 +1,21 @@
 #!/usr/bin/env python3
-"""Extracts paletted textures from the game's CCS files, straight from the disc image.
+"""Extract paletted CCS textures from the retail US Quarantine disc.
 
-    tools/ccs_extract.py ISO OUTDIR CATEGORY:FILE [CATEGORY:FILE ...] [--list]
+    python3 tools/ccs_extract.py ISO OUTDIR CATEGORY:FILE [CATEGORY:FILE ...] [--list]
 
-ISO is Vol. 4's disc (Quarantine, SLUS-20564), whose files the game uses. CATEGORY is a DATA.BIN
-category from game/'s datatbl_files.inc, by its table name
-without "CCSTbl" (spc, menu, pc, ...); FILE is the CCS file name (CTU1BODY.CCS). For every
-texture with a CLUT, writes look_<n>_00000000_psm<p>_dpsm<p>_<w>x<h>.bin and
-look_<n>_clut_cpsm<c>.bin (n counting textures from 0, as listed) in the layout tools/look_dump.py reads (the CLUT in
-stored, CSM1 order), so the two tools together turn a CCS into PNGs. --list only prints the
-textures and CLUTs.
-
-The formats follow the game: DATA.BIN entries (source/filelib.cpp, datatbl_files.inc),
-chunk headers (u16 tag, u16, u32 size in words) and the index, texture and CLUT chunks
-(system/libccs2.cpp: DecodeIndexSection, Decode_Texture, Decode_Clut).
+CATEGORY is the DATA.BIN table name without CCSTbl, such as spc or menu.
+FILE is a CCS filename. Outputs are inputs for tools/look_dump.py.
+With --list, print the textures and palettes without writing files.
 """
 import gzip
 import os
 import re
 import struct
 import sys
+from functools import cache
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-# The port's own tree, not IMOQ_Decomp: the table there is of its repacked Super-ROM disc
-# (tools/superrom_catalog.py)
-TABLES = os.path.join(HERE, "..", "game", "include", "source")
+CATALOG = Path(__file__).resolve().parent.parent / "game" / "include" / "source"
 
 
 def iso_file(iso, path):
@@ -54,11 +45,13 @@ def iso_file(iso, path):
         return lba * 2048, size
 
 
+@cache
 def tables():
     """{category name: (DATA.BIN offset, {file: (ofs, size, unpacked size or 0)})}."""
-    offs = re.findall(r"0x[0-9A-Fa-f]+", open(os.path.join(TABLES, "datatbl_offsets.inc")).read())
-    offs = [int(o, 16) for o in offs]
-    text = open(os.path.join(TABLES, "datatbl_files.inc")).read()
+    offsets = (CATALOG / "datatbl_offsets.inc").read_text(encoding="utf-8")
+    offsets = re.sub(r"//[^\n]*", "", offsets)
+    offs = [int(value, 16) for value in re.findall(r"0x[0-9A-Fa-f]+", offsets)]
+    text = (CATALOG / "datatbl_files.inc").read_text(encoding="utf-8")
     cats = {}
     for i, (name, body) in enumerate(re.findall(r"FILEDATA (\w+)CCSTbl\[\d+\] = \{(.*?)\n\};", text, re.S)):
         files = {}
@@ -73,10 +66,9 @@ def read_ccs(iso, cat, fn):
     try:
         iso_file(iso, "SLUS_205.64")
     except SystemExit:
-        raise SystemExit(f"{iso}: not Vol. 4's disc (Quarantine, SLUS-20564), the one these files are read from")
+        raise SystemExit(f"{iso}: use the retail US Quarantine disc (SLUS-20564)") from None
     base, _ = iso_file(iso, "DATA/DATA.BIN")
-    cats = tables()
-    cofs, files = cats[cat]
+    cofs, files = tables()[cat]
     ofs, size, flag = files[fn.upper()]
     with open(iso, "rb") as f:
         f.seek(base + cofs + (ofs + 0x7FF) // 0x800 * 0x800)
@@ -144,12 +136,12 @@ def main():
     if len(args) < 3:
         raise SystemExit(__doc__)
     iso, out = args[0], args[1]
-    os.makedirs(out, exist_ok=True)
+    if not listing:
+        os.makedirs(out, exist_ok=True)
     slot_no = 0
     for spec in args[2:]:
         cat, fn = spec.split(":", 1)
         names, texes, cluts = parse(read_ccs(iso, cat, fn))
-        stem = fn.split(".")[0].lower()
         for tid, t in texes.items():
             c = cluts.get(t["clut"])
             tname = names[tid] if tid < len(names) else str(tid)

@@ -35,7 +35,8 @@ public:
     /* 0x3A */ signed short waitCloseCnt;
     const char* name;
     /* 0x40 */ ccLayer* layer;
-    /* 0x44 */ void* data;
+    const ccMsgData* messageData = nullptr;
+    const ccEvMsgData* eventData = nullptr;
     /* 0x48 */ ccMsgData msg;
     /* 0x60 */ char msgStr[4][73];
     /* 0x184 */ float dx;
@@ -49,18 +50,18 @@ public:
     void Disp();
     void Close();
     void CloseInstant();
-    void SetMsg(ccMsgData* m, const char* n);
-    void Open(ccMsgData* m, const char* n, int grp, int msgnum);
-    void Change(ccMsgData* m, const char* n, int grp, int msgnum);
-    void SetMsg(ccEvMsgData* m, const char* n);
-    void Open(ccEvMsgData* m, const char* n, int grp, int msgnum);
-    void Change(ccEvMsgData* m, const char* n, int grp, int msgnum);
-    int Check(int chk);
-    void DispMsg(ccMsgData* m, const char* n);
-    void DispMsg(ccEvMsgData* m, const char* n);
+    void SetMsg(const ccMsgData* m, const char* n);
+    void Open(const ccMsgData* m, const char* n, int grp, int msgnum);
+    void Change(const ccMsgData* m, const char* n, int grp, int msgnum);
+    void SetMsg(const ccEvMsgData* m, const char* n);
+    void Open(const ccEvMsgData* m, const char* n, int grp, int msgnum);
+    void Change(const ccEvMsgData* m, const char* n, int grp, int msgnum);
+    int Check();
+    void DispMsg(const ccMsgData* m, const char* n);
+    void DispMsg(const ccEvMsgData* m, const char* n);
     void SetInfo(const char** mc);
     void OpenInfo(const char* m0, const char* m1, const char* m2, const char* m3, int grp, int msgnum);
-    void ChangeInfo(const char* m0, const char* m1, const char* m2, char* m3, int grp, int msgnum);
+    void ChangeInfo(const char* m0, const char* m1, const char* m2, const char* m3, int grp, int msgnum);
     void ChangeEpitaph(const char* m0, const char* m1, const char* m2);
     void DispInfo(const char* m0, const char* m1, const char* m2, const char* m3);
 
@@ -69,7 +70,10 @@ public:
         dx = x;
         dy = y;
     }
-}; /* size 0x198 */
+
+private:
+    void Prepare_Dialogue(bool opening, int group, int number);
+};
 
 class ccEvMsgData {
 public:

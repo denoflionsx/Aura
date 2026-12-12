@@ -423,7 +423,5 @@ int ccLoadDispCheck()
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/loaddisp_registry.inc" // (the asset overlay's text patching)
-#endif

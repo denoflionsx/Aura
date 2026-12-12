@@ -20,12 +20,10 @@ public:
     /* 0x14 */ ccRasterNoizeMenuSDM* raster;
     /* 0x18 */ ccBufferSampling* bsample;
     /* 0x1C */ ccBufferReverce* breverse;
-#ifdef PC_PORT
     // What the last tick drew, repeated until the next.
     unsigned char pcDrawRn;
     unsigned char pcDrawBs;
     unsigned char pcDrawBr;
-#endif
 
     ccNoiz();
     ~ccNoiz();
@@ -55,7 +53,7 @@ public:
     void SetType(int t);
     void DispLine(int cn, int len, const char* str);
     void DispSquare(int w, int h, const char* str);
-    void DispSquareName(spointer w, int h);
+    void DispSquareName(int w, int h);
     void DispSquareTag(int w, int h, int n, int m, int sn);
     void DispSquareW2(int w0, int w1, int h, char* str);
     void DispSquareSB(int w, int h, int n0, int n1, int, const char* str);

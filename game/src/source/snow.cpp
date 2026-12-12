@@ -273,12 +273,8 @@ SNOW::SNOW(ccStream* ccs, int tp)
 
         calcPos(pos, direc, range, speed);
         rd = fieldrand(800);
-        if (worldman->GetHeight(pos[0], pos[1] != -500.0f)) {
-            pos[2] = rd + worldman->GetHeight(pos[0], pos[1]);
-        }
-        else {
-            pos[2] = rd;
-        }
+        float height = worldman->GetHeight(pos[0], pos[1]);
+        pos[2] = height == -500.0f ? rd : rd + height;
 
         if (type == 1) {
             rd = fieldrand(40);
@@ -730,7 +726,7 @@ void LEAF::Draw()
 {
     sceVu0FVECTOR p;
     LeafDrawScratch* s;
-    s = (LeafDrawScratch*)ccSpadAlloc(sizeof(LeafDrawScratch));
+    s = static_cast<LeafDrawScratch*>(ccSpadAlloc(sizeof(LeafDrawScratch)));
 
     sceVu0AddVector(p, base, pos);
 
@@ -756,7 +752,7 @@ void LEAF::Draw()
 
     model->Draw(&s->param);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void LEAF::Move()

@@ -18,10 +18,8 @@
 #include "source/sndtbl.h"
 #include "system/cdvd.h"
 #include "system/thread.h"
-
-typedef struct {
-    unsigned char ch[16];
-} sceHSynChStat;
+#include "imoq/text.h"
+#include <iterator>
 
 // A sceCslMidiStream plus a flag word
 typedef struct {
@@ -31,68 +29,14 @@ typedef struct {
     int flag;
 } MSIN_BUFF;
 
-class SND_STATUS {
-public:
-    /* 0x00 */ sceHSynChStat cSt[3];
-    /* 0x30 */ unsigned char voice_state[2][24];
-}; /* size 0x60 */
-
-class CCSND_ADD {
-public:
-    /* 0x0 */ unsigned int hdAddr;
-    /* 0x4 */ unsigned int spuAddr;
-}; /* size 0x8 */
-
-// Loaded bank for sndbase
-class CCSND_BANK {
-public:
-    /* 0x00 */ unsigned int hdAddr;
-    /* 0x04 */ unsigned int bdAddr;
-    /* 0x08 */ unsigned int bdSize;
-    /* 0x0C */ unsigned int bdOfs;
-    /* 0x10 */ unsigned int spuAddr;
-    /* 0x14 */ char bdName[44];
-}; /* size 0x40 */
-
-// Bank-load request for sndbase
-class CCSND_LOAD {
-public:
-    /* 0x00 */ unsigned int iopAddr;
-    /* 0x04 */ unsigned int ofs;
-    /* 0x08 */ unsigned int hdSize;
-    /* 0x0C */ unsigned int bdSize;
-    /* 0x10 */ unsigned int sqSize;
-    /* 0x14 */ unsigned int spuAddr;
-    /* 0x18 */ char fileName[40];
-}; /* size 0x40 */
-
-#include "source/player.h"
-#include <iterator>
-#include "imoq/text.h"
-
 static int seNum;
-static int sifDmaFalse;
-static int sifRpcFalse;
-static int cmdBuff[16];
-// Sent to sndbase over SIF, like the other 64-aligned buffers
-CCSND_ADD sndAddr __attribute__((aligned(64)));
 ccSound* ccSnd;
 static sceCslCtx msinCtx;
 static sceCslBuffGrp msinBfGrp[2];
 static sceCslBuffCtx msinBfCtx[1];
 sceCslCtx* msinCtxPtr;
 static char msinBf[0x100] __attribute__((aligned(64)));
-static unsigned int sbuff[16] __attribute__((aligned(64)));
-static unsigned int sbuff2[24] __attribute__((aligned(64))); // 0x60 bytes for SND_STATUS RPC reply (0x80C0)
-static unsigned int sbuff3[16] __attribute__((aligned(64)));
-static unsigned int sbuff4[16] __attribute__((aligned(64)));
-static CCSND_BANK gBank __attribute__((aligned(64)));
-static SND_STATUS mStatus __attribute__((aligned(64)));
-static CCSND_LOAD dataLoad __attribute__((aligned(64)));
 int sqStatus[3];
-SND_STATUS sSt __attribute__((aligned(16)));
-static int wait;
-static sceSifDmaData transData;
 static sceSifClientData gCd;
 static sceSifClientData gCd2;
 static sceSifClientData gCd3;
@@ -100,12 +44,10 @@ static sceSifClientData gCd4;
 unsigned short hdSynPortVol[4];
 unsigned short hdSynPortVolR[4];
 int sqStFlag;
-int voiceStFlag;
 static int loopid;
 static int loopFlag;
 
-static void main_loop(spointer iopMSINBuffAddr);
-static int ccTransToIOP(void* iopAddr, void* eeAddr, int size);
+static void main_loop(int iopMSINBuffAddr);
 static int rpcInit();
 static int rpcInit2();
 static int rpcInit3();
@@ -146,7 +88,6 @@ ccSound::ccSound()
 
     sqNum = 0;
     iopSQAddrOld = -1;
-    loadFlag = 0;
 
     for (i = 0; i < std::ssize(loopID); i++) {
         loopID[i] = -1;
@@ -163,10 +104,8 @@ ccSound::ccSound()
 
     strtbl = 0;
 
-    rpcCmd = 0;
-    rpcCmd3 = 0;
-    waterFlag = 0;
-    tobjFlag = 0;
+    waterLoop = -1;
+    objectLoop = -1;
     playtype = 0;
     stageParam = 0;
     for (i = 0; i < std::ssize(selWordsBuf); i++) {
@@ -219,9 +158,7 @@ void ccSoundMain(void* data)
 
     ccStartThread(ccSoundRpc, 0x71, 0x1000);
 
-    wait = 0;
     seNum = 0;
-    sifDmaFalse = 0;
     loopid = -1;
     loopFlag = 0;
     while (1) {
@@ -244,10 +181,11 @@ void ccSoundMain(void* data)
     }
 }
 
-static void main_loop(spointer iopMSINBuffAddr)
+static void main_loop(int iopMSINBuffAddr)
 {
     if (((MSIN_BUFF*)msinBf)->validsize) {
-        ccTransToIOP((void*)iopMSINBuffAddr, msinBf, 0x100);
+        sceSifDmaData transfer { msinBf, static_cast<unsigned int>(iopMSINBuffAddr), sizeof(msinBf), 0 };
+        sceSifSetDma(&transfer, 1);
 
         ((MSIN_BUFF*)msinBf)->validsize = 0;
         seNum++;
@@ -476,95 +414,37 @@ void ccSound::sdCommand()
     }
 }
 
-int ccSndCmd(int command, spointer data)
+// Sound services complete synchronously in the port.
+static int Send_Sound_Command(sceSifClientData& service, int command, void* data, int size)
 {
-    int rsize;
-    unsigned int mode;
-    int sifCheck;
-    rsize = 0;
-
-    if (ccSnd->loadFlag) {
-        return -1;
-    }
-    if (ccSnd->rpcCmd == 1) {
-        return -1;
-    }
-
-    ccSnd->rpcCmd = 1;
-
-    if (command == 0x40 || command == 0x41 || command == 0x8090 || command == 0x80C0 || command == 0xB0 || command == 0xB1 || command == 0xB2 || command == 0xB3
-        || command == 0x110 || command == 0x111) {
-        mode = 1;
-    }
-    else {
-        mode = 0;
-    }
-    if (command & 0x8000) {
-        rsize = 0x40;
-    }
-
-    if (command == 0x80C0) {
-        rsize = 0x60;
-    }
-
-    if (command & 0x1000) {
-        sceSifCallRpc(&gCd, command, mode, (void*)data, 0x40, sbuff, rsize, 0, 0);
-    }
-    else {
-        sbuff[0] = data;
-        sceSifCallRpc(&gCd, command, mode, sbuff, 0x10, sbuff, rsize, 0, 0);
-    }
-
-    if (mode == 1) {
-        wait = 0;
-        while (1) {
-            sifCheck = sceSifCheckStatRpc(&gCd.rpcd);
-            if (!sifCheck) {
-                break;
-            }
-            wait++;
-
-            wait = wait & 0xFFFF;
-        }
-    }
-
-    ccSnd->rpcCmd = 0;
-
-    return sbuff[0];
+    u32 reply = 0;
+    int status = sceSifCallRpc(&service, command, 0, data, size, &reply, sizeof(reply), nullptr, nullptr);
+    return status < 0 ? -1 : static_cast<int>(reply);
 }
 
-static int ccTransToIOP(void* iopAddr, void* eeAddr, int size)
+int ccSndCmd(int command, u32 data)
 {
-    unsigned int did;
-    int sifDma;
-    int wait;
+    return Send_Sound_Command(gCd, command, &data, sizeof(data));
+}
 
-    transData.data = (upointer)eeAddr;
-    transData.addr = (upointer)iopAddr;
-    transData.size = size;
-    transData.mode = 0;
+int ccSndCmd3(int command, u32 data)
+{
+    return Send_Sound_Command(gCd2, command, &data, sizeof(data));
+}
 
-    FlushCache(0);
+void sewordCmd(int command, u32 data)
+{
+    Send_Sound_Command(gCd3, command, &data, sizeof(data));
+}
 
-    did = sceSifSetDma(&transData, 1);
+void sewordCmd(int command, VoiceBank& bank)
+{
+    Send_Sound_Command(gCd3, command, &bank, sizeof(bank));
+}
 
-    wait = 0;
-    while (1) {
-        sifDma = sceSifDmaStat(did);
-        if (sifDma < 0) {
-            break;
-        }
-        wait++;
-        if (wait > 10000) {
-            sifDmaFalse = 1;
-            break;
-        }
-    }
-
-    if (did == 0) {
-        return -1;
-    }
-    return 0;
+void Send_PCM(int command, void* data, int size)
+{
+    Send_Sound_Command(gCd4, command, data, size);
 }
 
 void ccSndInit()
@@ -666,25 +546,21 @@ static void spuInit()
     sceSdRemote(1, 0x8070, 3, 1);
 }
 
-static inline void SetLoadFlag(unsigned char f, ccSound* s)
-{
-    s->loadFlag = f;
-}
-
 int ccSndCommSeLoad()
 {
-    spointer seHDaddrTop;
+    int seHDaddrTop;
     unsigned int* data;
 
     sceSifInitIopHeap();
 
     data = commseTbl;
 
-    seHDaddrTop = (spointer)sceSifAllocIopHeap(commseTbl[CommonSeHeaderSize]);
+    seHDaddrTop = sceSifAllocIopHeap(commseTbl[CommonSeHeaderSize]);
     if (seHDaddrTop < 0) {
         return -1;
     }
 
+    SoundBankLoad dataLoad {};
     imoq::CopyText(dataLoad.fileName, "\\DATA\\SNDDATA.BIN;1");
 
     dataLoad.iopAddr = seHDaddrTop;
@@ -693,25 +569,12 @@ int ccSndCommSeLoad()
     dataLoad.bdSize = data[CommonSeBodySize];
     dataLoad.spuAddr = 0x5010;
 
-    ccSndCmd(0x9210, (spointer)&dataLoad);
-
-    SetLoadFlag(1, ccSnd);
-    while (1) {
-        if (sbuff[0] == dataLoad.bdSize) {
-            break;
-        }
-
-        ccBreathThread(1);
-    }
-    ccSnd->loadFlag = 0;
+    Send_Sound_Command(gCd, 0x9210, &dataLoad, sizeof(dataLoad));
 
     ccSetCSL();
 
-    gBank.hdAddr = dataLoad.iopAddr;
-    gBank.spuAddr = 0x5010;
-    sndAddr.hdAddr = gBank.hdAddr;
-    sndAddr.spuAddr = gBank.spuAddr;
-    ccSndCmd(0x9050, (spointer)&sndAddr);
+    SoundBankAddress sndAddr { dataLoad.iopAddr, dataLoad.spuAddr };
+    Send_Sound_Command(gCd, 0x9050, &sndAddr, sizeof(sndAddr));
     ccSndCmd(0xA0, 0x1040);
     ccSndCmd(0xB0, 0x100);
 
@@ -720,7 +583,7 @@ int ccSndCommSeLoad()
 
 int ccSndSQLoad(int param)
 {
-    spointer sqHDaddrTop;
+    int sqHDaddrTop;
     int i;
     SQTBL* sq = sqVolTblTitle[0]; // fallback for an unknown sound mode
     SQ_LOAD* sqData;
@@ -845,15 +708,16 @@ int ccSndSQLoad(int param)
     ccSnd->fade[1].fadeSw = 0;
     ccSnd->fade[0].fadeSw = 0;
 
-    if (ccSnd->iopSQAddrOld) {
-        sceSifFreeIopHeap((void*)ccSnd->iopSQAddrOld);
+    if (ccSnd->iopSQAddrOld >= 0) {
+        sceSifFreeIopHeap(ccSnd->iopSQAddrOld);
     }
 
-    sqHDaddrTop = (spointer)sceSifAllocIopHeap(heapSize);
+    sqHDaddrTop = sceSifAllocIopHeap(heapSize);
     if (sqHDaddrTop < 0) {
         return -1;
     }
 
+    SoundBankLoad dataLoad {};
     imoq::CopyText(dataLoad.fileName, "\\DATA\\SNDDATA.BIN;1");
 
     dataLoad.iopAddr = sqHDaddrTop;
@@ -863,35 +727,24 @@ int ccSndSQLoad(int param)
     dataLoad.bdSize = sqData->bdSize;
     dataLoad.spuAddr = commseTbl[CommonSeBodySize] + 0x5020;
 
-    ccSndCmd(0x9310, (spointer)&dataLoad);
+    Send_Sound_Command(gCd, 0x9310, &dataLoad, sizeof(dataLoad));
 
-    SetLoadFlag(1, ccSnd);
-    while (1) {
-        if (sbuff[0] == dataLoad.bdSize) {
-            break;
-        }
+    SoundBankAddress sndAddr { static_cast<u32>(sqHDaddrTop), dataLoad.spuAddr };
 
-        ccBreathThread(1);
-    }
-    ccSnd->loadFlag = 0;
-
-    sndAddr.hdAddr = sqHDaddrTop;
-    sndAddr.spuAddr = dataLoad.spuAddr;
-
-    ccSndCmd(0x9051, (spointer)&sndAddr);
+    Send_Sound_Command(gCd, 0x9051, &sndAddr, sizeof(sndAddr));
     ccSndCmd(0xA1, 0x2010);
 
     ccSndCmd(0x40, sqHDaddrTop + dataLoad.hdSize);
     ccSnd->sqNum = 1;
     if (sqData->sqSize2) {
-        ccSndCmd(0x9052, (spointer)&sndAddr);
+        Send_Sound_Command(gCd, 0x9052, &sndAddr, sizeof(sndAddr));
         ccSndCmd(0xA2, 0x2010);
 
         ccSndCmd(0x41, sqData->sqSize1 + (sqHDaddrTop + dataLoad.hdSize));
         ccSnd->sqNum = 2;
     }
     if (sqData->sqSize3) {
-        ccSndCmd(0x9053, (spointer)&sndAddr);
+        Send_Sound_Command(gCd, 0x9053, &sndAddr, sizeof(sndAddr));
         ccSndCmd(0xA3, 0x2010);
 
         ccSndCmd(0x42, sqData->sqSize2 + (sqData->sqSize1 + (sqHDaddrTop + dataLoad.hdSize)));
@@ -1014,44 +867,21 @@ void ccSndSysWait()
     }
 }
 
-static int cmdOld;
-static int sifFlag;
-static int cmdNum;
-
 void ccSoundRpc(void* data)
 {
-    int i;
-    ccTscb* tsm;
-
-    tsm = (ccTscb*)data;
+    auto* tsm = static_cast<ccTscb*>(data);
     tsm->name = "SND_RPC";
     tsm->mask |= 3 | CC_TH_FIXED;
     sqStFlag = 0;
-    voiceStFlag = 0;
 
     while (!ccSnd->standby) {
         tsm->Breath(1);
     }
-    cmdOld = -1;
-    sifFlag = 0;
-    sifRpcFalse = 0;
     sceSifInitRpc(0);
-
-    cmdNum = 0;
-    while (1) {
+    for (;;) {
         tsm->Breath(1);
-
-        for (i = 0; i < std::ssize(cmdBuff); i++) {
-            cmdBuff[i] = -1;
-        }
-        cmdNum = 0;
-
         if (sqStFlag) {
             sqStatusGet();
-        }
-
-        if (voiceStFlag) {
-            ccSndGetStatus();
         }
 
         if (!ccSnd->bgmStopFlag && ccSnd->gameStart) {
@@ -1121,7 +951,7 @@ void ccSound::initBeforeLoad()
     ccSnd->fade[1].fadeSw = 0;
     ccSnd->soundOffFlag = 1;
 
-    tobjFlag = 0;
+    waterLoop = objectLoop = -1;
     sqReadyFlag = 0;
 }
 
@@ -1151,70 +981,6 @@ static int rpcInit2()
     } while (gCd2.serve == 0);
 
     return 1;
-}
-
-int ccSndCmd3(int command, spointer data)
-{
-    int rsize;
-    int sifCheck;
-    int test = 0;
-    int waitCnt;
-    rsize = 0;
-
-    waitCnt = 0;
-
-    if (ccSnd->loadFlag) {
-        return -1;
-    }
-    if (ccSnd->rpcCmd3 == 1) {
-        return -1;
-    }
-    if (sifFlag < 0) {
-        sifFlag = 0;
-        return -1;
-    }
-    ccSnd->rpcCmd3 = 1;
-
-    if (command & 0x8000) {
-        rsize = 0x40;
-    }
-
-    if (command == 0x80C0) {
-        rsize = 0x60;
-    }
-
-    if (command & 0x1000) {
-        test = sceSifCallRpc(&gCd2, command, 1, (void*)data, 0x40, sbuff2, rsize, 0, 0);
-    }
-    else {
-        sbuff2[0] = data;
-        test = sceSifCallRpc(&gCd2, command, 1, sbuff2, 0x10, sbuff2, rsize, 0, 0);
-    }
-
-    cmdBuff[cmdNum] = command;
-    cmdNum++;
-    if (cmdNum > 15) {
-        cmdNum = 0;
-    }
-
-    if (test < 0) {
-        sifRpcFalse = 1;
-        return -1;
-    }
-
-    while (1) {
-        sifFlag = -1;
-        sifCheck = sceSifCheckStatRpc(&gCd2.rpcd);
-        if (sifCheck == 0) {
-            sifFlag = 0;
-            break;
-        }
-        waitCnt++;
-    }
-
-    ccSnd->rpcCmd3 = 0;
-    cmdOld = command;
-    return sbuff2[0];
 }
 
 void ccSound::bgmChange()
@@ -1259,7 +1025,7 @@ void ccSound::bgmChange()
 void ccSndChangeData(WaveData* wave, int oldNum)
 {
     SQ_LOAD* sqData;
-    spointer sqHDaddrTop;
+    int sqHDaddrTop;
     unsigned int heapSize;
     int i;
     SQTBL* sq = nullptr;
@@ -1334,15 +1100,16 @@ void ccSndChangeData(WaveData* wave, int oldNum)
 
     heapSize = sqData->hdSize + sqData->sqSize1 + sqData->sqSize2 + sqData->sqSize3;
 
-    if (ccSnd->iopSQAddrOld) {
-        sceSifFreeIopHeap((void*)ccSnd->iopSQAddrOld);
+    if (ccSnd->iopSQAddrOld >= 0) {
+        sceSifFreeIopHeap(ccSnd->iopSQAddrOld);
     }
 
-    sqHDaddrTop = (spointer)sceSifAllocIopHeap(heapSize);
+    sqHDaddrTop = sceSifAllocIopHeap(heapSize);
     if (sqHDaddrTop < 0) {
         return;
     }
 
+    SoundBankLoad dataLoad {};
     imoq::CopyText(dataLoad.fileName, "\\DATA\\SNDDATA.BIN;1");
 
     dataLoad.iopAddr = sqHDaddrTop;
@@ -1352,41 +1119,31 @@ void ccSndChangeData(WaveData* wave, int oldNum)
     dataLoad.bdSize = sqData->bdSize;
     dataLoad.spuAddr = commseTbl[CommonSeBodySize] + 0x5020;
 
-    ccSndCmd(0x9310, (spointer)&dataLoad);
-
-    SetLoadFlag(1, ccSnd);
-    while (1) {
-        if (sbuff[0] == dataLoad.bdSize) {
-            break;
-        }
-        ccBreathThread(1);
-    }
+    Send_Sound_Command(gCd, 0x9310, &dataLoad, sizeof(dataLoad));
 
     ccSnd->sdRemote[4] = 5;
     ccSnd->sdData[4] = 0;
 
-    ccSnd->loadFlag = 0;
 
     ccBreathThread(1);
     ccSndCmd(0x140, 0);
 
-    sndAddr.hdAddr = sqHDaddrTop;
-    sndAddr.spuAddr = dataLoad.spuAddr;
+    SoundBankAddress sndAddr { static_cast<u32>(sqHDaddrTop), dataLoad.spuAddr };
 
-    ccSndCmd(0x9051, (spointer)&sndAddr);
+    Send_Sound_Command(gCd, 0x9051, &sndAddr, sizeof(sndAddr));
     ccSndCmd(0xA1, 0x2010);
 
     ccSndCmd(0x40, sqHDaddrTop + dataLoad.hdSize);
     ccSnd->sqNum = 1;
     if (sqData->sqSize2) {
-        ccSndCmd(0x9052, (spointer)&sndAddr);
+        Send_Sound_Command(gCd, 0x9052, &sndAddr, sizeof(sndAddr));
         ccSndCmd(0xA2, 0x2010);
 
         ccSndCmd(0x41, sqData->sqSize1 + (sqHDaddrTop + dataLoad.hdSize));
         ccSnd->sqNum = 2;
     }
     if (sqData->sqSize3) {
-        ccSndCmd(0x9053, (spointer)&sndAddr);
+        Send_Sound_Command(gCd, 0x9053, &sndAddr, sizeof(sndAddr));
         ccSndCmd(0xA3, 0x2010);
 
         ccSndCmd(0x42, sqData->sqSize2 + (sqData->sqSize1 + (sqHDaddrTop + dataLoad.hdSize)));
@@ -1464,68 +1221,6 @@ void ccSndChangeData(WaveData* wave, int oldNum)
     }
 }
 
-unsigned char rpc3called;
-
-int sewordCmd(int command, spointer data)
-{
-    int rsize;
-
-    rsize = 0x40;
-
-    if (rpc3called) {
-        return sbuff3[0];
-    }
-
-    if ((command & 0xFFF0) == 0x8020 || (command & 0xFFF0) == 0x80E0 || (command & 0xFFF0) == 0x80F0) {
-        rpc3called = 1;
-        sceSifCallRpc(&gCd3, command, 0, (void*)data, 0x40, sbuff3, rsize, 0, 0);
-    }
-    else {
-        sbuff3[0] = data;
-        rpc3called = 1;
-        sceSifCallRpc(&gCd3, command, 0, sbuff3, 0x10, sbuff3, rsize, 0, 0);
-    }
-
-    rpc3called = 0;
-
-    return sbuff3[0];
-}
-
-unsigned char rpc4called;
-
-int sewordCmd2(int command, void* dataAdrs, int dataSize)
-{
-    int sifCheck;
-
-    if (rpc4called) {
-        return sbuff4[0];
-    }
-
-    rpc4called = 1;
-    sceSifCallRpc(&gCd4, command, 1, dataAdrs, dataSize, sbuff4, 0, 0, 0);
-    do {
-        sifCheck = sceSifCheckStatRpc(&gCd4.rpcd);
-    } while (sifCheck != 0);
-
-    rpc4called = 0;
-    return sbuff4[0];
-}
-
-int sewordCmd2a(int command, spointer data)
-{
-    sbuff4[0] = data;
-
-    if (rpc4called) {
-        return sbuff4[0];
-    }
-
-    rpc4called = 1;
-    sceSifCallRpc(&gCd4, command, 0, sbuff4, 0x10, sbuff4, 0x40, 0, 0);
-
-    rpc4called = 0;
-    return sbuff4[0];
-}
-
 void ccSound::strSeInit(int code)
 {
     int i;
@@ -1549,12 +1244,4 @@ void ccSound::strSeEnd()
             loopNum[i][1] = -1;
         }
     }
-}
-
-void ccSndGetStatus()
-{
-    ccSndCmd3(0x80C0, 0);
-
-    mStatus = *(SND_STATUS*)sbuff2;
-    sSt = mStatus;
 }

@@ -1,8 +1,7 @@
-# Windows x64 via llvm-mingw (clang, MinGW-w64 headers, UCRT).
-# Works for cross-compiling from Linux/WSL (tools/fetch_toolchain.sh) and natively
-# on Windows with an llvm-mingw install on PATH or in LLVM_MINGW_ROOT.
 set(CMAKE_SYSTEM_NAME Windows)
-set(CMAKE_SYSTEM_PROCESSOR x86_64)
+set(IMOQ_ARCH x86_64 CACHE STRING "Target CPU (x86_64 or aarch64)")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES IMOQ_ARCH LLVM_MINGW_ROOT)
+set(CMAKE_SYSTEM_PROCESSOR "${IMOQ_ARCH}")
 
 if(NOT LLVM_MINGW_ROOT)
     if(DEFINED ENV{LLVM_MINGW_ROOT})
@@ -12,7 +11,7 @@ if(NOT LLVM_MINGW_ROOT)
     endif()
 endif()
 
-set(_triple x86_64-w64-mingw32)
+set(_triple ${IMOQ_ARCH}-w64-mingw32)
 if(LLVM_MINGW_ROOT)
     set(_bin "${LLVM_MINGW_ROOT}/bin/")
 else()
@@ -31,6 +30,7 @@ set(CMAKE_AR "${_bin}llvm-ar${_exe}")
 set(CMAKE_RANLIB "${_bin}llvm-ranlib${_exe}")
 
 if(LLVM_MINGW_ROOT)
+    set(CMAKE_OBJCOPY "${_bin}llvm-objcopy${_exe}")
     set(CMAKE_FIND_ROOT_PATH "${LLVM_MINGW_ROOT}/${_triple}")
 endif()
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

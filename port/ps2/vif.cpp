@@ -2,6 +2,8 @@
 // and data. A command's data may continue in the next DMA transfer (with TTE, the codes
 // often sit in a tag and their data in the block it references), so each unit keeps the
 // command in progress between calls.
+#include "include/pc_render.h"
+#include "include/pc_vk_render.h"
 #include "ps2/packet_census.h"
 #include "ps2/vif.h"
 
@@ -365,15 +367,42 @@ void execute(Unit& u)
             gs::gif_path(2, u.data, u.data_words / 4);
         }
         break;
-    case 0x0f: { // PC only: a native call (the render-command layer, port/include/pc_render.h)
-        void (*fn)(void*);
-        void* arg;
-        std::memcpy(&fn, u.data, sizeof fn);
-        // (the writers' void* call[2]: the argument in the second pointer, word 2 with 64-bit
-        // pointers, word 1 in the web build's wasm32)
-        std::memcpy(&arg, u.data + sizeof(void*) / 4, sizeof arg);
+    case 0x0f: {
+        PcRenderCall call;
+        std::memcpy(&call, u.data, sizeof(call));
         census::Scope scope(census::RECORD);
-        fn(arg);
+        switch (call.Operation) {
+        case PcRenderOp::PostFx:
+            PC_VkExecPostFx(call.Argument);
+            break;
+        case PcRenderOp::ShadowVolume:
+            PC_VkExecShadowVolume(call.Argument);
+            break;
+        case PcRenderOp::VkStaticMesh:
+            PC_VkExecStaticMesh(call.Argument);
+            break;
+        case PcRenderOp::VkSkinnedMesh:
+            PC_VkExecSkinnedMesh(call.Argument);
+            break;
+        case PcRenderOp::StaticMesh:
+            PC_RenderStaticMesh(call.Argument);
+            break;
+        case PcRenderOp::TextureUpload:
+            PC_RenderTexUpload(call.Argument);
+            break;
+        case PcRenderOp::SpriteBatch:
+            PC_RenderSpriteBatch(call.Argument);
+            break;
+        case PcRenderOp::Map:
+            PC_VkMapTag(call.Argument);
+            break;
+        case PcRenderOp::Head:
+            PC_VkHeadTag(call.Argument);
+            break;
+        default:
+            PS2_UNIMPLEMENTED("Invalid render operation");
+            break;
+        }
         break;
     }
     default:
@@ -433,7 +462,7 @@ void begin(Unit& u, uint32_t code)
             u.need = static_cast<size_t>(imm ? imm : 65536) * 4;
             u.skip = static_cast<int>((4 - next_pos) & 3); // 128-bit aligned
             break;
-        case 0x0f: // a function and its argument, one quadword
+        case 0x0f: // PcRenderCall
             u.need = 4;
             u.skip = static_cast<int>((4 - next_pos) & 3);
             break;

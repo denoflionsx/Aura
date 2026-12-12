@@ -2,7 +2,7 @@
 #define ANIMATION_BINDINGS_H
 
 #include <algorithm>
-#include "imoq/vector.h"
+#include <vector>
 
 class ccAnmCtrl;
 class ccMaterial;
@@ -35,16 +35,16 @@ public:
         return byChunk.at(chunk);
     }
 
-    imoq::Vector<AnimationSlot> entries;
+    std::vector<AnimationSlot> entries;
 
 private:
-    imoq::Vector<int> byChunk;
+    std::vector<int> byChunk;
 };
 
 class ccAnmModifyMat {
 public:
     const char* name;
-    imoq::Vector<ccMaterial*> substitutes;
+    std::vector<ccMaterial*> substitutes;
 
     void Bind(ccMaterial* material)
     {
@@ -56,7 +56,7 @@ public:
 
 class ccAnmModifyMatAll {
 public:
-    imoq::Vector<ccAnmModifyMat> materials;
+    std::vector<ccAnmModifyMat> materials;
 
     static void AddName(ccAnmModifyMatAll*& table, const char* name)
     {

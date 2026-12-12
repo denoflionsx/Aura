@@ -3,18 +3,14 @@
 #include "source/calc.h"
 #include "system/libccs2.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 
 class ccEnemyW : public ccEnemy {
 public:
-    /* 0x340 */ ccEnemyWeaponCtrl* wc;
-    /* 0x344 */ ccEnemyDustCtrl* dc;
-
     ccEnemyW(ccEntry* ent);
-    void think();
-    void action();
-    void exclusive();
-    void note(ccAnmNote* note);
+    void think() override;
+    void action() override;
+    void exclusive() override;
+    void note(ccAnmNote* note) override;
 }; /* size 0x350 */
 
 ccChunkName ewx1AnmTbl[11] = {
@@ -100,27 +96,9 @@ static ccEnemyDustInfo ewi1DustInfo[2] = {
     { 10, 8, 20, 1, 53, 53, 3.0f, 0.0f, { -185.0f, -185.0f, 0.0f, 1.0f } },
 };
 
-static void ccDestEnemyW(ccEntryObj* obj);
-
 ccChar* ccEntryEnemyW(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemyW(ent);
-    return ew;
-}
-
-static void ccDestEnemyW(ccEntryObj* obj)
-{
-    ccEnemyW* gw;
-    ccEnemyWeaponCtrl* wc;
-    gw = (ccEnemyW*)obj;
-
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
-
-    ccEnemyDustCtrl* dc = gw->dc;
-    ccDeleteEnemyResource(dc);
+    return new ccEnemyW(ent);
 }
 
 ccEnemyW::ccEnemyW(ccEntry* ent)
@@ -152,33 +130,30 @@ ccEnemyW::ccEnemyW(ccEntry* ent)
         break;
     }
 
-    wc = 0;
     switch (eneType) {
     case 0:
-        wc = new ccEnemyWeaponCtrl(1, ewx1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, ewx1WpInfo, this);
         break;
     case 1:
-        wc = new ccEnemyWeaponCtrl(1, eww1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, eww1WpInfo, this);
         break;
     case 2:
-        wc = new ccEnemyWeaponCtrl(2, ewp1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, ewp1WpInfo, this);
         break;
     case 3:
-        wc = new ccEnemyWeaponCtrl(2, ewi1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, ewi1WpInfo, this);
         break;
     }
 
-    dc = 0;
     switch (eneType) {
     case 2:
-        dc = new ccEnemyDustCtrl(1, ewp1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(1, ewp1DustInfo, this);
         break;
     case 3:
-        dc = new ccEnemyDustCtrl(2, ewi1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(2, ewi1DustInfo, this);
         break;
     }
 
-    destFunc = ccDestEnemyW;
 }
 
 void ccEnemyW::think()
@@ -343,23 +318,21 @@ void ccEnemyW::action()
 
 void ccEnemyW::exclusive()
 {
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 
-    if (dc) {
-        dc->ctrl(this, 0);
+    if (Dust) {
+        Dust->ctrl(this, 0);
     }
 }
 
 void ccEnemyW::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemyW_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemyW_registry.inc"

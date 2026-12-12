@@ -30,9 +30,7 @@
 #include "source/effect.h"
 #include "source/entctrl.h"
 #include "source/particle.h"
-#ifdef PC_PORT
 #include "pc_hud.h"
-#endif
 #include "source/personal.h"
 #include <iterator>
 
@@ -95,11 +93,9 @@ ccChar::ccChar()
 ccChar::~ccChar()
 {
     ccDeleteCmnd(this);
-
-    if (conditionEffect) {
-        deleteConditionEffect(static_cast<ccConditionEffect*>(conditionEffect));
-        conditionEffect = nullptr;
-    }
+    ClearConditionEffect();
+    ccDetachEffects(this);
+    ccDetachParticles(this);
 }
 
 #ifdef IMOQ_DEBUG_BUILD
@@ -262,12 +258,8 @@ int ccChar::Draw()
     }
     else {
         conditionColor = 0;
-#ifdef PC_PORT
         // (the tint a UI mod hides: hud.hide("condition_glow"), request 55)
         if (conditionNum != -1 && ccSpcConditionEffectSW() && !imoq_hud_hidden(PC_HUD_CONDITION_GLOW)) {
-#else
-        if (conditionNum != -1 && ccSpcConditionEffectSW()) {
-#endif
             switch (conditionNum) {
             case 0:
                 conditionColor = 0x7000E0;
@@ -743,10 +735,8 @@ void ccChar::ConditionTimeCount()
     if (condition.poison && ccMenu && ccMenu->CheckMenuType() == -1) {
         condition.poison--;
         if (!(condition.poison % 90)) {
-            ccSpcChar* spc = (ccSpcChar*)this;
-
             sv = 0;
-            if ((t & 7) && spc->noDeathFlag) {
+            if ((t & 7) && static_cast<ccSpcChar*>(this)->noDeathFlag) {
                 sv = -1;
             }
 
@@ -1164,12 +1154,8 @@ void ccChar::LevelDown()
         SP = p->maxSP;
     }
 }
-#ifdef PC_PORT
 int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
-#endif
-#ifdef PC_PORT
 void PC_UiCritical(ccChar* t); // port/game/ui_state.cpp
-#endif
 
 int ccChar::CalcBattleDamage(ccChar* t, int s, float mag, int h)
 {
@@ -1190,7 +1176,6 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
     ccBattleAbility bbtd;
     ccAttribute batd;
     int npd;
-    ccSpcChar* spc;
     ccBattleAbility* tbt;
     ccBattleAbility* tbtElm;
     ccAttribute* tat;
@@ -1269,15 +1254,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
         hit = 100;
     }
 
-    npd = 0;
-    spc = (ccSpcChar*)this;
-    if ((charType & 7) && spc->noDeathFlag) {
-        npd = 1;
-    }
-
-    if (ccMenu->forbid) {
-        npd = 1;
-    }
+    npd = ((charType & 7) && static_cast<ccSpcChar*>(this)->noDeathFlag) || (ccMenu && ccMenu->forbid);
 
     charType = TypeOf(t);
     tbtElm = 0;
@@ -1567,9 +1544,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 if (dmg > imoq::kMaxDamage) {
                     dmg = imoq::kMaxDamage;
                 }
-#ifdef PC_PORT
                 dmg = PC_DebugDamage(this, t, dmg);
-#endif
             }
             else {
                 if (h < 0 && !(adef & ~0xFC)) {
@@ -1683,17 +1658,14 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
 
             if (h < 0 && !sk->cost && !(adef & 0xFD)) {
                 ccCondition* con = GetCondition();
-                ccEnemy* en = (ccEnemy*)t;
 
                 if (con->critical && rand() % 100 <= con->critical) {
                     dmg += dmg;
                     ccParticleCritical(t);
-#ifdef PC_PORT
                     PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
-#endif
                 }
 
-                if (con->dying && !(charType & 0x80) && en->entParam.entRoot && rand() % 100 <= con->dying) {
+                if (con->dying && (charType & 0x60) && static_cast<ccEnemy*>(t)->entParam.entRoot && rand() % 100 <= con->dying) {
                     int hp = t->HP * 3 / 4;
 
                     if (dmg < hp) {
@@ -1954,9 +1926,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 if (dmg > imoq::kMaxDamage) {
                     dmg = imoq::kMaxDamage;
                 }
-#ifdef PC_PORT
                 dmg = PC_DebugDamage(this, t, dmg);
-#endif
             }
             else {
                 if (h < 0 && !(adef & ~0xFC)) {
@@ -2077,47 +2047,28 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
 void ccChar::DispConditionEffect()
 {
     int selectEffect;
-    ccConditionEffect* cep;
     ccCharParamElement* temp = nullptr;
     ccCharParamElement* time = nullptr;
     selectEffect = -1;
-#ifdef PC_PORT
-    // A kind a UI mod hides (hud.hide_effect, request 55) isn't chosen: the next kind on, in the
-    // game's order, is drawn instead (one effect at a time), and the tint follows it (Draw tints by
-    // conditionNum).
     const int pcParty = (base->type & 7) != 0;
 #define PC_FX(k) (!imoq_effect_hidden((k), pcParty))
-#else
-#define PC_FX(k) 1
-#endif
 
-    cep = (ccConditionEffect*)conditionEffect;
+    auto* cep = conditionEffect;
 
     if (condition.dead != 0 && condition.dead != 1) {
-        if (cep) {
-            killConditionEffect(cep);
-            conditionEffect = 0;
-            conditionNum = -1;
-        }
-        else {
-            conditionNum = -1;
-        }
-
+        killConditionEffect(cep);
+        conditionEffect = nullptr;
+        conditionNum = -1;
         return;
     }
 
-#ifdef PC_PORT
-    // A UI mod shows them its own way (hud.hide("condition_effects"), or "party_condition_effects"
-    // for the party's): no effect drawn, the conditions and stat changes still on. conditionNum
-    // still follows them as below (skills set it too), since Draw tints the character by it: left
-    // as a skill set it, the tint outlived the condition.
+    // Keep conditionNum in sync for tinting even when a mod hides the effect.
     int noEffect = imoq_hud_hidden(PC_HUD_CONDITION_EFFECTS) || ((base->type & 7) && imoq_hud_hidden(PC_HUD_PARTY_CONDITION_EFFECTS));
     if (noEffect && cep) {
         deleteConditionEffect(cep);
         conditionEffect = 0;
         cep = 0;
     }
-#endif
     if ((base->type & 4) && (ccSpcConditionEffectSW() == 0 || (base->id == 0 && checkCameraType() == 1))) {
         if (cep) {
             deleteConditionEffect(cep);
@@ -2489,12 +2440,10 @@ keepEffect:
         killConditionEffect(cep);
     }
 createEffect:
-#ifdef PC_PORT
     if (noEffect) {
         conditionEffect = 0;
         return;
     }
-#endif
 
     conditionEffect = setConditionEffect(this);
 #undef PC_FX
@@ -2502,10 +2451,8 @@ createEffect:
 
 void ccChar::ClearConditionEffect()
 {
-    if (conditionEffect) {
-        deleteConditionEffect((ccConditionEffect*)conditionEffect);
-        conditionEffect = 0;
-    }
+    deleteConditionEffect(conditionEffect);
+    conditionEffect = nullptr;
     conditionNum = -1;
 }
 

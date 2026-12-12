@@ -1,3 +1,4 @@
+#include <vector>
 #include "source/testhook.h"
 #include "imoq/text.h"
 
@@ -44,6 +45,7 @@ enum SaveExtCheckError : int {
     kRoundTripFailed = -16,
     kNewFormatAccepted = -18,
     kOverflowAccepted = -19,
+    kMalformedAccepted = -20,
     kUnreadableExtensionLoaded = -22,
     kGameChangedByFailedLoad = -23,
     kNotSavePoint = -24,
@@ -52,7 +54,7 @@ enum SaveExtCheckError : int {
 // Live allocations while the driver tracks them (TestHook::trackAllocs), by address
 struct AllocRecord {
     void* adrs; // nullptr: empty; kFreed: a freed entry probing must pass over
-    unsigned int size;
+    usize size;
     void* caller;
     int cycle;
 };
@@ -62,10 +64,10 @@ AllocRecord allocRecords[kAllocSlots];
 
 unsigned int AllocSlot(void* adrs)
 {
-    return static_cast<unsigned int>(reinterpret_cast<upointer>(adrs) >> 4) * 2654435761u % kAllocSlots;
+    return ((reinterpret_cast<upointer>(adrs) >> 4) * 2654435761u) % kAllocSlots;
 }
 
-void ObserveAlloc(void* adrs, unsigned int size, void* caller)
+void ObserveAlloc(void* adrs, usize size, void* caller)
 {
     unsigned int slot = AllocSlot(adrs);
     for (int probe = 0; probe < kAllocSlots; probe++, slot = (slot + 1) % kAllocSlots) {
@@ -98,14 +100,14 @@ void ObserveFree(void* adrs)
 int AllocCensus(int first, int last)
 {
     constexpr int kCallers = 64;
-    unsigned int callers[kCallers] = {};
+    void* callers[kCallers] = {};
     int counts[kCallers] = {};
-    int bytes[kCallers] = {};
+    usize bytes[kCallers] = {};
     for (const AllocRecord& r : allocRecords) {
         if (r.adrs == nullptr || r.adrs == kFreed || r.cycle < first || r.cycle > last) {
             continue;
         }
-        const unsigned int caller = static_cast<unsigned int>(reinterpret_cast<upointer>(r.caller));
+        void* caller = r.caller;
         int row = 0;
         while (row < kCallers && callers[row] != caller && callers[row] != 0) {
             row++;
@@ -124,9 +126,9 @@ int AllocCensus(int first, int last)
                 best = row;
             }
         }
-        ccTestHook.censusCaller[out] = best >= 0 ? callers[best] : 0;
+        ccTestHook.censusCaller[out] = best >= 0 ? callers[best] : nullptr;
         ccTestHook.censusCount[out] = best >= 0 ? counts[best] : 0;
-        ccTestHook.censusBytes[out] = best >= 0 ? bytes[best] : 0;
+        ccTestHook.censusBytes[out] = best >= 0 ? static_cast<int>(bytes[best]) : 0;
         if (best >= 0) {
             callers[best] = 0;
         }
@@ -283,8 +285,8 @@ int SaveFormatCheck()
         return kBbsKeysCollide;
     }
 
-    imoq::Vector<unsigned char> buf(kSaveExtensionMaxBytes);
-    const int size = saveExt.Write(buf.data(), std::ssize(buf));
+    std::vector<unsigned char> buf(kSaveExtensionMaxBytes);
+    const int size = saveExt.Write(buf.data(), buf.size());
     ccSaveExtension copy;
     if (size <= 0 || copy.Read(buf.data(), size) != ccSaveExtension::ReadResult::Ok || copy.tableValues.size() != saveExt.tableValues.size()
         || copy.eventSteps.size() != saveExt.eventSteps.size()) {
@@ -296,6 +298,13 @@ int SaveFormatCheck()
         return kNewFormatAccepted;
     }
 
+    if (copy.Read(buf.data(), size - 1) != ccSaveExtension::ReadResult::Malformed || !copy.eventSteps.empty() || !copy.tableValues.empty()) {
+        return kMalformedAccepted;
+    }
+    const u32 bad_count[] = { 0x58514D49, 8, UINT32_MAX };
+    if (copy.Read(reinterpret_cast<const u8*>(bad_count), sizeof(bad_count)) != ccSaveExtension::ReadResult::Malformed) {
+        return kMalformedAccepted;
+    }
     if (saveExt.Write(buf.data(), 16) >= 0) {
         return kOverflowAccepted;
     }
@@ -517,7 +526,7 @@ void ccTestTick()
         ccAllocObserver = ObserveAlloc;
         ccFreeObserver = ObserveFree;
     }
-    ccTestHook.heapUsed = ccHeap::useSize;
+    ccTestHook.heapUsed = static_cast<u32>(ccHeap::useSize);
     if (saveData) {
         ccTestHook.padOk = saveData->assignPADok;
         ccTestHook.padCancel = saveData->assignPADcancel;

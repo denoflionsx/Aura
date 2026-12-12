@@ -7,6 +7,8 @@
 #include "eetypes.h" // the SDK headers expect its types first
 #include "sifdev.h"
 
+#include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -19,7 +21,6 @@ constexpr uint32_t kSectorSize = 2048;
 
 struct File {
     bool used = false;
-    bool disc = false;
     uint32_t lsn = 0;     // disc files
     std::FILE* host = nullptr;
     uint32_t size = 0;
@@ -51,7 +52,9 @@ int sceOpen(const char* filename, int flag, ...)
             ps2_log("[sifdev] not on disc: %s", filename);
             return -1;
         }
-        f.disc = true;
+        if (f.size > INT_MAX) {
+            return -1;
+        }
     }
     else if (starts_with(filename, "host0:") || starts_with(filename, "host:")) {
         std::string path = std::strchr(filename, ':') + 1;
@@ -65,9 +68,12 @@ int sceOpen(const char* filename, int flag, ...)
             ps2_log("[sifdev] cannot open host file %s", path.c_str());
             return -1;
         }
-        std::fseek(f.host, 0, SEEK_END);
-        f.size = static_cast<uint32_t>(std::ftell(f.host));
-        std::fseek(f.host, 0, SEEK_SET);
+        const long size = std::fseek(f.host, 0, SEEK_END) == 0 ? std::ftell(f.host) : -1;
+        if (size < 0 || size > INT_MAX || std::fseek(f.host, 0, SEEK_SET) != 0) {
+            std::fclose(f.host);
+            return -1;
+        }
+        f.size = static_cast<uint32_t>(size);
     }
     else {
         ps2_log("[sifdev] unsupported device: %s", filename);
@@ -107,17 +113,14 @@ int sceRead(int fd, void* buf, int nbyte)
         return -1;
     }
     File& f = g_files[fd];
-    uint32_t n = static_cast<uint32_t>(nbyte);
-    if (f.pos + n > f.size) {
-        n = f.size - f.pos;
-    }
+    uint32_t n = std::min(static_cast<uint32_t>(nbyte), f.size - f.pos);
     if (n == 0) {
         return 0;
     }
     if (f.host) {
         n = static_cast<uint32_t>(std::fread(buf, 1, n, f.host));
         f.pos += n;
-        return static_cast<int>(n);
+        return n == 0 && std::ferror(f.host) ? -1 : static_cast<int>(n);
     }
     // Disc: read the covering sectors, copy the requested span.
     uint32_t first = f.pos / kSectorSize;
@@ -138,15 +141,25 @@ int sceLseek(int fd, int offset, int where)
         return -1;
     }
     File& f = g_files[fd];
-    long long base = where == SCE_SEEK_SET ? 0 : where == SCE_SEEK_END ? f.size : f.pos;
-    long long pos = base + offset;
-    if (pos < 0 || pos > f.size) {
+    int64_t base;
+    switch (where) {
+    case SCE_SEEK_SET:
+        base = 0;
+        break;
+    case SCE_SEEK_CUR:
+        base = f.pos;
+        break;
+    case SCE_SEEK_END:
+        base = f.size;
+        break;
+    default:
+        return -1;
+    }
+    const int64_t pos = base + offset;
+    if (pos < 0 || pos > f.size || (f.host && std::fseek(f.host, static_cast<long>(pos), SEEK_SET) != 0)) {
         return -1;
     }
     f.pos = static_cast<uint32_t>(pos);
-    if (f.host) {
-        std::fseek(f.host, static_cast<long>(pos), SEEK_SET);
-    }
     return static_cast<int>(pos);
 }
 

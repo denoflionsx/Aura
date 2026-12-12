@@ -61,7 +61,7 @@ public:
     void SetShadowPacket();
     static void SetShadowPacketAll();
     ccShadowPacketList* GetPacketList(int alpha);
-    void AddPacket(int alpha, void* tag1, void* tag2);
+    void AddPacket(int alpha, sceDmaTag* head, sceDmaTag* tail);
     void SetBuffer(int x, int y, int w, int h);
     void SetZBuffer(unsigned char type, short x, short y)
     {

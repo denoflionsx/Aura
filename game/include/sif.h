@@ -65,7 +65,7 @@ extern void sceSifInit(void); /* System use */
 extern void sceSifSetDChain(void);
 
 typedef struct {
-    unsigned int data;
+    const void* data;
     unsigned int addr;
     unsigned int size;
     unsigned int mode;

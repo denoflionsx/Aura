@@ -3,12 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aura</title>
+<title>Play Aura · .hack source port</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%231f0f04'/%3E%3Cg fill='%23ff9900'%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(8 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(68 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(128 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(188 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(248 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(308 24 24)'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-    /* The player's page in the site's look (site/style.css): the ALTIMIT-style desktop, its
-       orange and brown palette over a scanlined wallpaper, windows with title bars, buttons with
-       cut corners. Self-contained, for tools/web_serve.py serves this page alone too. */
     :root {
         --ink: #1a0c03;
         --primary: #663300;
@@ -51,7 +48,6 @@
         margin: 0 auto;
         padding: 12px 16px 24px;
     }
-    /* The top bar: the mark (back to the site), the address, a clock */
     .top {
         display: flex; align-items: center; gap: 14px;
         min-height: 40px; margin: 0 0 12px; padding: 0 12px 0 8px;
@@ -68,7 +64,6 @@
         color: var(--muted); font-size: 12px; padding: 1px 10px; letter-spacing: 0.04em;
     }
     .top-clock { color: var(--comp); font-size: 13px; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
-    /* Windows */
     .window {
         background: var(--win);
         border: 2px solid var(--secondary);
@@ -105,7 +100,6 @@
     }
     input[type=text]:focus { border-color: var(--active); outline: none; }
     input[type=text]::placeholder { color: rgba(201, 176, 142, 0.5); }
-    /* Buttons, and the file choosers' own: rectangles with cut corners */
     button, input[type=file]::file-selector-button {
         font: inherit; font-weight: 700; letter-spacing: 0.04em;
         padding: 8px 18px;
@@ -126,7 +120,6 @@
     button:disabled { opacity: 0.45; cursor: default; }
     #start:disabled { filter: grayscale(0.7); }
     #mods-name { color: var(--muted); }
-    /* The picture's shape (the 16:9 / 4:3 switch), as large as fits the window's width and height */
     :root { --ar: 16 / 9; --arn: 1.7778; --game-w: min(100%, calc((100vh - 150px) * var(--arn))); }
     #bar {
         display: none; justify-content: space-between; flex-wrap: wrap;
@@ -212,48 +205,43 @@
         <header class="titlebar"><span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Start the game</span></header>
         <div class="body">
         <div id="stored" class="row" hidden>
-            <span>Game data kept in this browser (<span id="stored-size"></span>).</span>
-            <button class="quiet" id="forget" title="Delete it from this browser's storage">Delete it</button>
+            <span>Game data in this browser (<span id="stored-size"></span>)</span>
+            <button class="quiet" id="forget" title="Delete game data from this browser">Delete game data</button>
         </div>
         <label id="base-label">
-            <span id="base-title">Game data: base.zip, or your disc images of the four volumes</span>
+            <span id="base-title">Choose base.zip or all four US disc images</span>
             <input type="file" id="base" accept=".zip,.iso" multiple>
-            <span class="hint" id="base-hint">Read from your disk as the game needs it; nothing is uploaded. From
-                the disc images (Infection, Mutation, Outbreak and Quarantine, US), the game data is built
-                once into this browser's storage: about 6.5 GB, a few minutes, then no file is needed again.</span>
+            <span class="hint" id="base-hint">Aura reads your files locally. Building game data from the Infection, Mutation, Outbreak and Quarantine ISOs
+                takes a few minutes and uses about 6.5 GB of browser storage.</span>
         </label>
         <div id="saves-kept" class="row" hidden>
-            <span>Saves kept in this browser (<span id="saves-count"></span>).</span>
-            <button class="quiet" id="saves-download" title="Download the memory card folder as a zip">Download them</button>
+            <span>Saves in this browser (<span id="saves-count"></span>)</span>
+            <button class="quiet" id="saves-download">Download saves</button>
         </div>
         <label>
             Memory card folder (optional)
             <input type="file" id="memcard" webkitdirectory multiple>
-            <span class="hint">The <code>memcard</code> folder, or one save folder inside it (such as
-                BASLUS-20267DOTHACK). Copied into this browser's storage once; saves stay here afterwards.</span>
+            <span class="hint">Import your <code>memcard</code> folder or a single save. New saves stay in this browser.</span>
         </label>
         <label>
-            Or a memory card zip (optional)
+            Memory card ZIP (optional)
             <input type="file" id="memcard-zip" accept=".zip">
-            <span class="hint">One downloaded from this page, or a zip of the native game's
-                <code>memcard</code> folder or of one save folder.</span>
+            <span class="hint">Use a saves ZIP from Aura or zip your memory card folder.</span>
         </label>
         <div class="field">
             <span>Mods folder (optional)</span>
             <div class="row">
-                <button class="quiet" id="mods-choose">Choose...</button>
+                <button class="quiet" id="mods-choose">Choose folder</button>
                 <input type="file" id="mods-input" webkitdirectory multiple hidden>
                 <span id="mods-name">None</span>
                 <button class="quiet" id="mods-forget" hidden>Forget</button>
             </div>
-            <span class="hint">The native game's <code>mods</code> folder: its mods (folders and .zip
-                files) and texture packs, read from your disk as the game needs them. Turn mods on and
-                off in PC Settings (Data, Mods). <span id="mods-kept-hint">This browser remembers the
-                folder and asks to read it again at each visit.</span></span>
+            <span class="hint">Select your <code>mods</code> folder. Enable mods in PC Settings → Data → Mods.
+                <span id="mods-kept-hint">Your browser may ask for access again next time.</span></span>
         </div>
         <div class="row">
-            <label class="row"><input type="checkbox" id="quick"> Quick start (memory card file 1)</label>
-            <label class="row" title="A second gamepad (or the only one, the keyboard staying with player 1) controls the first party member in the field"><input type="checkbox" id="coop"> Local co-op</label>
+            <label class="row"><input type="checkbox" id="quick"> Load save 1</label>
+            <label class="row" title="Player 2 controls a party member with a gamepad"><input type="checkbox" id="coop"> Local co-op</label>
             <button id="start" disabled>Start</button>
         </div>
         </div>
@@ -263,23 +251,23 @@
         <div class="buttons">
             <button class="quiet" id="shot" title="Save a picture of the game (F9)">Screenshot</button>
             <button class="quiet" id="saves" title="Download the saves as a zip of the memory card folder">Saves</button>
-            <button class="quiet" id="shape" title="The picture's shape: widescreen (a wider view) or the original 4:3">16:9</button>
+            <button class="quiet" id="shape" title="Switch between 16:9 and 4:3">16:9</button>
             <button class="quiet" id="mute" title="Sound on or off">Sound: on</button>
-            <button class="quiet" id="fullscreen" title="Full screen (F11 for the browser's own)">Full screen</button>
+            <button class="quiet" id="fullscreen" title="Toggle full screen">Full screen</button>
         </div>
     </div>
-    <div id="status-setup"></div>
+    <div id="status-setup" role="status"></div>
     <div id="screen-wrap"><canvas id="screen" width="640" height="448" tabindex="0"></canvas></div>
     <p id="keys">
         <kbd>Arrows</kbd> D-pad, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> left stick,
         <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> right stick,
         <kbd>Z</kbd> Cross, <kbd>X</kbd> Circle, <kbd>C</kbd> Square, <kbd>V</kbd> Triangle,
-        <kbd>Q</kbd>/<kbd>E</kbd> L1/R1, <kbd>1</kbd>/<kbd>3</kbd> L2/R2, <kbd>Enter</kbd> Start,
+        <kbd>Q</kbd>/<kbd>E</kbd> L1/R1, <kbd>Page Up</kbd>/<kbd>Page Down</kbd> L2/R2, <kbd>Enter</kbd> Start,
         <kbd>Backspace</kbd> Select, <kbd>F9</kbd> screenshot. A gamepad works too.<br>
         Mouse: click menu items, right-click to go back, wheel scrolls lists and zooms the camera;
         hold the right button and move to turn the camera, middle button resets it.
     </p>
-    <details open>
+    <details>
         <summary>Log</summary>
         <button class="quiet" id="copy-log">Copy log</button>
         <pre id="log"></pre>
@@ -289,7 +277,6 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-// The top bar's clock, as the site's taskbar
 (function tick() {
     const d = new Date();
     $('clock').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -297,7 +284,7 @@ const $ = id => document.getElementById(id);
 })();
 const status = text => { $('status').textContent = text; $('status-setup').textContent = text; };
 
-// The layout of host_web.cpp's WebShared, in 32-bit words (the pad's; boot.js reads the frames).
+// WebShared offsets are in 32-bit words.
 const W_BUTTONS = 3, W_STICKS = 4, W_BUTTONS2 = 13, W_STICKS2 = 14, W_COOP = 15, W_KEYS_TAKEN = 16;
 
 const PAD = {
@@ -305,7 +292,6 @@ const PAD = {
     LEFT: 1 << 7, L2: 1 << 8, R2: 1 << 9, L1: 1 << 10, R1: 1 << 11, TRIANGLE: 1 << 12, CIRCLE: 1 << 13,
     CROSS: 1 << 14, SQUARE: 1 << 15,
 };
-// (the native build's defaults, docs/building.md)
 const KEY_BUTTONS = {
     ArrowUp: PAD.UP, ArrowDown: PAD.DOWN, ArrowLeft: PAD.LEFT, ArrowRight: PAD.RIGHT,
     KeyZ: PAD.CROSS, KeyX: PAD.CIRCLE, KeyC: PAD.SQUARE, KeyV: PAD.TRIANGLE,
@@ -315,17 +301,15 @@ const KEY_BUTTONS = {
 const STICK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
 
 if (!self.crossOriginIsolated) {
-    status('This page needs cross-origin isolation (SharedArrayBuffer). Serve it with tools/web_serve.py.');
+    status('Aura needs cross-origin isolation. Open the player over HTTPS or use the local preview server.');
 }
 
-// ?base=URL (tools/web_serve.py --base): the game data from the server, no file to choose
 const params = new URLSearchParams(location.search);
 const baseUrl = params.get('base');
 if (baseUrl) {
     $('base-label').style.display = 'none';
 }
 
-// What the chooser holds: one base.zip, or disc images (all four needed); else nothing usable.
 function chosenData() {
     const files = [...$('base').files];
     const zips = files.filter(f => /\.zip$/i.test(f.name)), isos = files.filter(f => /\.iso$/i.test(f.name));
@@ -338,22 +322,25 @@ function chosenData() {
     return { base: null, isos: [], mixed: files.length > 0 };
 }
 let storedBytes = 0;
+let starting = false;
+const BASE_TITLE = $('base-title').textContent;
 const BASE_HINT = $('base-hint').textContent;
 function updateStart() {
     const c = chosenData();
     let hint = '';
     if (c.mixed) {
-        hint = 'Choose base.zip alone, or the disc images (.iso) alone.';
+        hint = 'Select one ZIP or all four ISOs.';
     } else if (c.short) {
-        hint = `${c.isos.length} of the four disc images chosen: choose all four together.`;
+        hint = `${c.isos.length} of 4 ISOs selected. Choose all four together.`;
     }
     $('base-hint').dataset.warn = hint ? '1' : '';
     $('base-hint').textContent = hint || BASE_HINT;
-    $('start').disabled = !(baseUrl || c.base || (c.isos.length >= 4) || (storedBytes && !c.mixed && !c.short));
+    const ready = baseUrl || c.base || c.isos.length >= 4 || (storedBytes && !c.mixed && !c.short);
+    $('start').disabled = !self.crossOriginIsolated || !ready || starting;
 }
 $('base').addEventListener('change', updateStart);
 
-// The game data built here before (boot.js's store: imoq-store/ in the Origin Private File System).
+// Read the active OPFS slot written by boot.js.
 async function readStored() {
     try {
         const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('imoq-store');
@@ -368,13 +355,11 @@ async function showStored() {
     storedBytes = navigator.storage && navigator.storage.getDirectory ? await readStored() : 0;
     $('stored').hidden = !storedBytes;
     $('stored-size').textContent = (storedBytes / 1e9).toFixed(1) + ' GB';
-    if (storedBytes) {
-        $('base-title').textContent = 'Or other game data: base.zip, or the four disc images to build it again';
-    }
+    $('base-title').textContent = storedBytes ? 'Replace game data with a ZIP or four US ISOs' : BASE_TITLE;
     updateStart();
 }
 $('forget').addEventListener('click', async () => {
-    if (!confirm('Delete the game data kept in this browser? Starting again will need base.zip or the four disc images. Saves are kept.')) {
+    if (!confirm('Delete game data from this browser? Your saves will stay. You’ll need base.zip or your four ISOs to play again.')) {
         return;
     }
     try {
@@ -384,11 +369,8 @@ $('forget').addEventListener('click', async () => {
     }
     await showStored();
 });
-showStored();
 
-// The log: the last 5000 lines kept (Copy log copies them), the last 400 shown. A line the same
-// as the one before counts up instead ("(x N)"), and nothing is redrawn while text in it is
-// selected, so it can be copied by hand too.
+// Keep 5,000 lines and display 400. Pause redraw while selecting text.
 let logLines = [];
 let logRepeat = 0;
 let logPending = false;
@@ -434,7 +416,6 @@ $('copy-log').addEventListener('click', async () => {
         await navigator.clipboard.writeText(text);
         $('copy-log').textContent = 'Copied';
     } catch (e) {
-        // (no clipboard here: a file instead)
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
         a.download = 'imoq-log.txt';
@@ -459,16 +440,13 @@ function writePad() {
     for (const code of typing ? [] : held) {
         buttons |= KEY_BUTTONS[code] || 0;
     }
-    // (as host/input.cpp's stick_byte: centred on 127, never 128, for the game's SetAnalogStick
-    //  reads a Y byte of 128 as "down" and pure left or right with it; full is 0 and 255)
+    // Match the native stick center of 127. The game treats Y = 128 as down.
     const byte = v => Math.round(127 + Math.max(-1, Math.min(1, v)) * (v < 0 ? 127 : 128));
     const axis = (minus, plus) => typing ? byte(0) : byte((held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0));
     const p1 = { buttons, lx: axis('KeyA', 'KeyD'), ly: axis('KeyW', 'KeyS'), rx: axis('KeyJ', 'KeyL'), ry: axis('KeyI', 'KeyK') };
-    // Gamepads (standard mapping). Alone, the first adds to the keys. In co-op, port 2 gets a
-    // second one, or the only one (port 1 then keeps the keyboard and mouse), as natively.
+    // With one gamepad in co-op, player 1 keeps the keyboard.
     const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(gp => gp && gp.mapping === 'standard');
     let pad1 = pads[0] || null, pad2 = null;
-    // (co-op: chosen here, or in PC Settings' Game page, which host_web.cpp's word 15 tells)
     const coop = coopChosen || u32[base + W_COOP] !== 0;
     if (coop) {
         pad2 = pads[1] || pads[0] || null;
@@ -496,7 +474,6 @@ function writePad() {
 }
 let coopChosen = false;
 let coopNames = '';
-// A standard-mapping gamepad's buttons and sticks into a port's state
 function addGamepad(port, gp, byte) {
     const map = [PAD.CROSS, PAD.CIRCLE, PAD.SQUARE, PAD.TRIANGLE, PAD.L1, PAD.R1, PAD.L2, PAD.R2,
         PAD.SELECT, PAD.START, PAD.L3, PAD.R3, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT];
@@ -506,7 +483,6 @@ function addGamepad(port, gp, byte) {
     if (dz(gp.axes[2]) || dz(gp.axes[3])) { port.rx = byte(gp.axes[2]); port.ry = byte(gp.axes[3]); }
 }
 
-// Page text fields take the keyboard.
 const typingInPage = e => e.target instanceof HTMLInputElement && e.target.type === 'text' || e.target instanceof HTMLTextAreaElement;
 function onKey(event, down) {
     if (down && typingInPage(event)) {
@@ -534,8 +510,7 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { sendKey(e, false); onKey(e, false); });
 
-// Keys and typed characters to the game too (host_web.cpp: UI mods' windows and hotkeys, and the
-// game's name entry), as SDL's scancodes (the USB HID usages: web_overlay.cpp names them).
+// UI mods and name entry use SDL scancodes (USB HID).
 const SCANCODES = (() => {
     const m = {};
     for (let i = 0; i < 26; i++) m['Key' + String.fromCharCode(65 + i)] = 4 + i;
@@ -568,16 +543,12 @@ function sendKey(e, down) {
         e.preventDefault(); // (typing: not the browser's)
     }
     if (e.code === 'Tab') {
-        // Keep Tab on the canvas for targeting.
         e.preventDefault();
     }
 }
-// A text box or the game's name entry has the keys (WebShared word 16): not the pad's.
 const keysTaken = () => !!u32 && u32[base + W_KEYS_TAKEN] !== 0;
 window.addEventListener('blur', () => { held.clear(); writePad(); });
 
-// The canvas is drawn by boot.js's worker (WebGPU, or the software frames in 2D); the page polls
-// the gamepad each animation frame and tells the worker the canvas's size.
 let canvas = $('screen'); // (a new one after a restart: a canvas hands its drawing to one worker only)
 function pollPad() {
     requestAnimationFrame(pollPad);
@@ -591,7 +562,7 @@ const resizes = new ResizeObserver(() => { if (worker) worker.postMessage({ resi
 resizes.observe(canvas);
 const RENDERERS = { webgpu: 'WebGPU', '2d': 'software frames', none: 'no picture (see the log)' };
 
-// The mouse, into host_web.cpp's EventRing (4 words an event; positions as fractions of the canvas).
+// EventRing stores four words per mouse event with normalized positions.
 let events = null; // { head: Uint32Array(write, read, capacity), ev: Uint32Array, f32: Float32Array }
 function sendEvent(kind, a, b, c) {
     if (!events) {
@@ -623,8 +594,7 @@ function canvasPoint(e) {
     const r = canvas.getBoundingClientRect();
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
 }
-// Turning the camera (the right button held) locks the pointer to the canvas: the cursor stays
-// where it was, hidden, and only the movement counts, so it can't leave the window.
+// Lock the pointer while turning the camera.
 let looking = false;
 const locked = () => document.pointerLockElement === canvas;
 function startLook() {
@@ -633,11 +603,9 @@ function startLook() {
         try {
             const p = canvas.requestPointerLock({ unadjustedMovement: true });
             if (p && p.catch) {
-                // (no raw movement on this system: the ordinary kind)
                 p.catch(() => { if (looking && !locked()) { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } });
             }
         } catch (e) {
-            // (old browsers: the cursor stays free)
         }
     }
 }
@@ -692,8 +660,7 @@ canvas.addEventListener('auxclick', e => e.preventDefault());
 }
 bindCanvas(canvas);
 
-// Sound: an AudioWorklet playing host_web.cpp's AudioRing. The browser lets a page start sound only
-// after a click or a key, so it may start suspended (?autostart) and resumes on the first one.
+// Browsers may suspend audio until the first user gesture.
 let audio = null; // { ctx, playing: Int32-sized view of AudioRing.playing }
 let muted = false;
 function createAudio() {
@@ -760,13 +727,10 @@ $('mute').addEventListener('click', () => {
     }
     canvas.focus();
 });
-// The picture's shape: the game's view follows the canvas's (free aspect), so 16:9 widens it and
-// 4:3 is the original; full screen takes the screen's own. Kept in this browser.
 let shape = '16:9';
 try {
     shape = localStorage.getItem('imoq-shape') === '4:3' ? '4:3' : '16:9';
 } catch (e) {
-    // (no storage: 16:9)
 }
 function applyShape() {
     const wide = shape === '16:9';
@@ -780,7 +744,6 @@ $('shape').addEventListener('click', () => {
     try {
         localStorage.setItem('imoq-shape', shape);
     } catch (e) {
-        // (not kept)
     }
     applyShape();
     canvas.focus();
@@ -799,20 +762,23 @@ $('start').addEventListener('click', async () => {
     const chosen = baseUrl ? { base: null, isos: [] } : chosenData();
     const baseFile = chosen.base;
     const isos = chosen.isos.length >= 4 ? chosen.isos : [];
-    if (!baseFile && !baseUrl && !isos.length && !storedBytes) {
+    if ($('start').disabled) {
         return;
     }
+    starting = true;
+    updateStart();
     if (isos.length && navigator.storage && navigator.storage.persist) {
-        // (kept even when the disk runs low, as a browser may otherwise clear a site's storage)
-        navigator.storage.persist().then(ok => addLog('[web] storage kept for good: ' + (ok ? 'yes' : 'not granted (it may be cleared if the disk fills)')));
+        navigator.storage.persist().then(ok => addLog('[web] persistent storage: ' + (ok ? 'granted' : 'unavailable'))).catch(e => addLog(e.message));
     }
-    // (first: the browser asks for the folder's access only in the click's own moment)
+    // Request folder access while the click is still active.
     const mods = await chosenMods();
     let memcard;
     try {
         memcard = await chosenMemcard();
     } catch (e) {
-        status('Could not read the memory card zip: ' + e.message);
+        status('Could not read the memory card: ' + e.message);
+        starting = false;
+        updateStart();
         return;
     }
     const args = mods.length ? ['--mods', '/mods'] : ['--no-mods'];
@@ -828,14 +794,11 @@ $('start').addEventListener('click', async () => {
     $('bar').style.display = 'flex';
     $('status-setup').style.display = 'none';
     createAudio();
-    // (?gpu=0: the software frames, as before WebGPU)
     launch({ base: baseFile, baseUrl, isos, memcard, mods, args, useGpu: params.get('gpu') !== '0' });
     requestAnimationFrame(pollPad);
 });
 
-// A runtime in a worker, drawing on the canvas. PC Settings' Restart now ends the game (main.cpp
-// says so): the saves are kept, and a new runtime starts with the same choices on a new canvas, its
-// memory card as kept (not copied over again) and the game data as chosen (files the page holds).
+// Restart replaces the worker and canvas. Reuse the saved memory card.
 function launch(choice) {
     status('Starting...');
     worker = new Worker('boot.js');
@@ -857,16 +820,16 @@ function launch(choice) {
             const url = URL.createObjectURL(msg.screenshot);
             const a = document.createElement('a');
             a.href = url;
-            a.download = 'imoq-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
+            a.download = 'Aura-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
             document.body.appendChild(a);
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 60000);
         }
         if (msg.clipboard !== undefined) {
-            navigator.clipboard.writeText(msg.clipboard).catch(e => addLog('[web] could not copy: ' + e.message));
+            navigator.clipboard?.writeText(msg.clipboard).catch(e => addLog('[web] could not copy: ' + e.message));
         }
-        if (msg.openUrl) {
+        if (msg.openUrl && /^https?:\/\//i.test(msg.openUrl)) {
             window.open(msg.openUrl, '_blank', 'noopener');
         }
         if (msg.persisted && savesWritten) {
@@ -879,7 +842,7 @@ function launch(choice) {
         if (msg.memory) {
             u32 = new Uint32Array(msg.memory);
             base = msg.shared >>> 2;
-            // (host_web.cpp's WebShared: word 9 the audio ring's offset, 10 the mouse ring's)
+            // WebShared words 9 and 10 hold offsets to the audio and mouse rings.
             const ev = msg.shared + u32[base + 10];
             events = { head: new Uint32Array(msg.memory, ev, 4), ev: new Uint32Array(msg.memory, ev + 16, 256 * 4),
                 f32: new Float32Array(msg.memory, ev + 16, 256 * 4) };
@@ -892,7 +855,6 @@ function launch(choice) {
         }
     };
     worker.onerror = e => {
-        // (an exit arrives as "Uncaught [object Object]": the log has what led to it)
         const what = /object Object/.test(e.message) ? 'it exited (see the log)' : e.message;
         status('The game stopped: ' + what);
         addLog('[web] the game stopped: ' + e.message);
@@ -926,29 +888,24 @@ function restart(choice) {
         resizes.observe(canvas);
         launch({ ...choice, memcard: [] });
     };
-    // (the saves into IndexedDB first: the new runtime reads them from there)
     savesWritten = next;
     old.postMessage({ persist: true });
     setTimeout(next, 5000);
 }
 
-// The memory card files chosen, as [{ path below memcard/, file }]. The folder chosen is the card
-// (memcard/, its saves in folders such as BASLUS-20267DOTHACK/) or one save folder: a save's files
-// (icon.sys, its data) lie straight inside it. A zip is read the same way: its files at the top are
-// one save (named after the zip unless they're in a folder), else its folders are the saves, with a
-// top folder named memcard/ looked inside.
+// Accept a full card, a single save or a ZIP containing either.
 async function chosenMemcard() {
     let picked;
     let zipName = null;
     const zip = $('memcard-zip').files[0];
     if (zip) {
         zipName = zip.name.replace(/\.zip$/i, '');
-        picked = (await zipRead(zip)).map(e => ({ parts: e.path.split('/').filter(Boolean), file: new Blob([e.data]) }));
-        // (a zip's paths start at its top: put them under a stand-in for the chosen folder)
-        // (a top folder named memcard/ stands for the chosen folder itself)
-        if (!(picked.length && picked.every(p => p.parts.length > 1 && p.parts[0].toLowerCase() === 'memcard'))) {
-            picked = picked.map(p => ({ parts: [zipName, ...p.parts], file: p.file }));
+        if (!zipName || zipName === '.' || zipName === '..') {
+            throw new Error('Invalid memory card name');
         }
+        const entries = (await zipRead(zip)).map(e => ({ parts: e.path.split('/').filter(Boolean), file: new Blob([e.data]) }));
+        const wrappedCard = entries.filter(p => p.parts.length > 2 && p.parts[0].toLowerCase() === 'memcard');
+        picked = wrappedCard.length ? wrappedCard : entries.map(p => ({ parts: [zipName, ...p.parts], file: p.file }));
         addLog(`[web] memory card zip ${zip.name}: ${picked.length} files`);
     } else {
         picked = [...$('memcard').files].map(f => ({ parts: (f.webkitRelativePath || f.name).split('/'), file: f }));
@@ -967,9 +924,7 @@ async function chosenMemcard() {
     return memcard;
 }
 
-// The mods folder. Where the browser can (Chrome, Edge: showDirectoryPicker), the folder's handle is
-// kept in this page's IndexedDB and read again at each start, after asking for access; elsewhere a
-// folder is chosen at each visit. Either way, [{ path below the folder, file }] go to boot.js.
+// Store the directory handle in IndexedDB when the browser supports it.
 const PICK_DIR = typeof showDirectoryPicker === 'function';
 let modsHandle = null;
 function pageDb(mode, use) {
@@ -1012,7 +967,6 @@ $('mods-choose').addEventListener('click', async () => {
         modsHandle = await showDirectoryPicker({ id: 'imoq-mods', mode: 'read' });
         await pageDb('readwrite', st => st.put(modsHandle, 'mods'));
     } catch (e) {
-        // (cancelled)
     }
     showModsName();
 });
@@ -1062,9 +1016,7 @@ async function chosenMods() {
     }
 }
 
-// The saves kept in this browser: IDBFS keeps /save in the IndexedDB database named after it, one
-// record per path ({ timestamp, mode, contents } for a file). Read straight from there, so they can
-// be downloaded before a start too; while the game runs, boot.js writes its saves there first.
+// Read IDBFS files from /save so exports also work before launch.
 function readKeptSaves() {
     return new Promise(resolve => {
         let req;
@@ -1114,7 +1066,6 @@ async function showKeptSaves() {
 }
 async function downloadSaves() {
     if (worker) {
-        // (the game's latest writes into IndexedDB first)
         await new Promise(resolve => {
             const timer = setTimeout(resolve, 5000);
             savesWritten = () => { clearTimeout(timer); resolve(); };
@@ -1131,12 +1082,12 @@ async function downloadSaves() {
     const url = URL.createObjectURL(zipWrite(files));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'imoq-memcard-' + new Date().toISOString().slice(0, 10) + '.zip';
+    a.download = 'Aura-memcard-' + new Date().toISOString().slice(0, 10) + '.zip';
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    addLog(`[web] downloaded ${saveFolders(files)} saves (${files.length} files): unzip into the native game's memcard folder to play them there`);
+    addLog(`[web] downloaded ${saveFolders(files)} saves (${files.length} files)`);
 }
 let savesWritten = null;
 function takeScreenshot() {
@@ -1149,16 +1100,16 @@ $('saves-download').addEventListener('click', downloadSaves);
 $('saves').addEventListener('click', downloadSaves);
 showKeptSaves();
 
-// ?quick=1 ticks Quick start; ?autostart=1 starts at once (testing)
 if (params.get('quick') === '1') {
     $('quick').checked = true;
 }
-if (params.get('autostart') === '1' && baseUrl) {
-    updateStart(); // (else off until the kept data has been looked at, and the click does nothing)
-    $('start').click();
-}
+showStored().then(() => {
+    if (params.get('autostart') === '1' && baseUrl) {
+        $('start').click();
+    }
+});
 
-// Keep the saves when the page goes away (best effort: IndexedDB writes may not finish)
+// Flush pending saves on exit. The browser may interrupt the write.
 window.addEventListener('pagehide', () => { if (worker) worker.postMessage({ persist: true }); });
 </script>
 </body>

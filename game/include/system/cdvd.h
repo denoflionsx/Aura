@@ -2,6 +2,9 @@
 #define CDVD_H
 
 #include "libcdvd.h"
+#include "types.h"
+
+class ccRingBufferTh;
 
 class ccCdvd {
 public:
@@ -24,7 +27,7 @@ public:
 
     int Read2(unsigned int lsn, unsigned int sectSize, void* buf);
     void* Read(const char* fname, int);
-    int ReadSt(unsigned int sectSize, void* buf);
+    void Read_Blocks(ccRingBufferTh& buffer, usize remaining);
     void StStart(unsigned int lsn);
     void StInit();
 }; /* size 0x278 */

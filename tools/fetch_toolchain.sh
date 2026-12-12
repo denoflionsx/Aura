@@ -1,29 +1,24 @@
 #!/bin/sh
-# Downloads llvm-mingw (clang + MinGW-w64 UCRT runtime) into tools/toolchain/.
-# Used to cross-compile the Windows x64 build from Linux/WSL; see docs/building.md.
+# llvm-mingw builds both Windows targets on Linux.
 set -eu
 
-VERSION=20250114
-NAME="llvm-mingw-${VERSION}-ucrt-ubuntu-20.04-x86_64"
-URL="https://github.com/mstorsjo/llvm-mingw/releases/download/${VERSION}/${NAME}.tar.xz"
-DEST="$(cd "$(dirname "$0")" && pwd)/toolchain"
-
-if [ -x "${DEST}/${NAME}/bin/x86_64-w64-mingw32-clang++" ]; then
-    echo "llvm-mingw ${VERSION} is already installed in ${DEST}/${NAME}"
-    exit 0
+version=20261202
+case $(uname -m) in
+    x86_64) host=x86_64; digest=a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b ;;
+    aarch64|arm64) host=aarch64; digest=b2cf20bc5e8ca2a1c9a15b4d060ab8de51cde47df4c98dd3eb4e7fab755bf4b7 ;;
+    *) echo "llvm-mingw needs an x64 or ARM64 Linux host" >&2; exit 1 ;;
+esac
+name="llvm-mingw-$version-ucrt-ubuntu-22.04-$host"
+url="https://github.com/mstorsjo/llvm-mingw/releases/download/$version/$name.tar.xz"
+dest="$(cd "$(dirname "$0")" && pwd)/toolchain"
+mkdir -p "$dest"
+cd "$dest"
+if [ ! -x "$name/bin/aarch64-w64-mingw32-clang++" ] || [ ! -x "$name/bin/x86_64-w64-mingw32-clang++" ]; then
+    archive=$(mktemp ./llvm-mingw.XXXXXXXX)
+    trap 'rm -f "$archive"' EXIT
+    curl -fL --retry 3 -o "$archive" "$url"
+    echo "${LLVM_MINGW_SHA256:-$digest}  $archive" | sha256sum -c -
+    tar -xf "$archive"
 fi
-
-mkdir -p "${DEST}"
-echo "Downloading ${URL}"
-# (to .part first: an interrupted download isn't taken for the archive; set LLVM_MINGW_SHA256 to
-# check it against a known hash, which the release doesn't publish)
-curl -fL -o "${DEST}/${NAME}.tar.xz.part" "${URL}"
-if [ -n "${LLVM_MINGW_SHA256:-}" ]; then
-    echo "${LLVM_MINGW_SHA256}  ${DEST}/${NAME}.tar.xz.part" | sha256sum -c -
-fi
-sha256sum "${DEST}/${NAME}.tar.xz.part"
-mv "${DEST}/${NAME}.tar.xz.part" "${DEST}/${NAME}.tar.xz"
-tar -xf "${DEST}/${NAME}.tar.xz" -C "${DEST}"
-rm "${DEST}/${NAME}.tar.xz"
-ln -sfn "${NAME}" "${DEST}/llvm-mingw"
-"${DEST}/llvm-mingw/bin/x86_64-w64-mingw32-clang++" --version | head -n 1
+ln -sfnT "$name" llvm-mingw
+llvm-mingw/bin/clang --version | head -n 1

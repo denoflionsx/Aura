@@ -21,9 +21,7 @@
 #include "source/effect2.h"
 #include "source/menuwin.h"
 #include "source/personal.h"
-#ifdef PC_PORT
 void PC_UiHealSkill(ccChar* target, int skill); // port/game/ui_state.cpp: on("damage") names a heal's skill
-#endif
 
 #include "system/libccs.h"
 #include "system/libccs2.h"
@@ -1075,7 +1073,7 @@ int ccSkillDamage(ccChar* attacker, ccChar* target, ccSkillParam* skillParam, sh
     short damage;
 
     if (!ccCheckTarget(attacker) || (attacker->condition.dead != 0 && attacker->condition.dead != 1) || !ccCheckTarget(target)) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1100,7 +1098,7 @@ int ccSkillDamage(ccChar* attacker, ccChar* target, ccSkillParam* skillParam, sh
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1183,7 +1181,7 @@ int ccSkillDamage(ccChar* attacker, ccChar* target, ccSkillParam* skillParam, sh
         result = 1;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1202,12 +1200,12 @@ int ccSkillDamage(ccChar* attacker, float* tPos, int tType, ccSkillParam* skillP
     int halfDmgFlag;
     float range;
     short damage;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
     if (!ccCheckTarget(attacker) || (attacker->condition.dead != 0 && attacker->condition.dead != 1)) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1231,7 +1229,7 @@ int ccSkillDamage(ccChar* attacker, float* tPos, int tType, ccSkillParam* skillP
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1262,7 +1260,7 @@ int ccSkillDamage(ccChar* attacker, float* tPos, int tType, ccSkillParam* skillP
         result = 0;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1283,7 +1281,7 @@ int ccSkillDamage2(ccChar* attacker, ccChar* target, float* tPos, int tType, ccS
     short damage;
 
     if (!ccCheckTarget(attacker) || (attacker->condition.dead != 0 && attacker->condition.dead != 1)) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1307,7 +1305,7 @@ int ccSkillDamage2(ccChar* attacker, ccChar* target, float* tPos, int tType, ccS
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1390,7 +1388,7 @@ int ccSkillDamage2(ccChar* attacker, ccChar* target, float* tPos, int tType, ccS
         result = 1;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1405,12 +1403,12 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
     int tType;
     int result;
     float range;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
     if (!creator || !ccCheckTarget(creator) || creator->condition.dead) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1435,7 +1433,7 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
             cmnd = cmndEneRoot;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1471,9 +1469,7 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
                             break;
                         }
 
-#ifdef PC_PORT
                         PC_UiHealSkill(cmnd, id);
-#endif
                         cmnd->EntryAffect(creator, 7, recovery, 0, 0);
 
                         effHealSkill(cmnd, id);
@@ -1507,9 +1503,7 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
             recovery = param;
             break;
         }
-#ifdef PC_PORT
         PC_UiHealSkill(target, id);
-#endif
 
         target->EntryAffect(creator, 7, recovery, 0, 0);
 
@@ -1518,7 +1512,7 @@ int ccSkillRecovery(ccChar* creator, ccChar* target, int id, int param)
         result = 1;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1533,12 +1527,12 @@ int ccSkillRecovery(ccChar* creator, float* tPos, int id, int param)
     int tType;
     int result;
     float range;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
     if (!creator || !ccCheckTarget(creator) || creator->condition.dead) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -1562,7 +1556,7 @@ int ccSkillRecovery(ccChar* creator, float* tPos, int id, int param)
             cmnd = cmndEneRoot;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1598,9 +1592,7 @@ int ccSkillRecovery(ccChar* creator, float* tPos, int id, int param)
                             break;
                         }
 
-#ifdef PC_PORT
                         PC_UiHealSkill(cmnd, id);
-#endif
                         cmnd->EntryAffect(creator, 7, recovery, 0, 0);
 
                         effHealSkill(cmnd, id);
@@ -1617,7 +1609,7 @@ int ccSkillRecovery(ccChar* creator, float* tPos, int id, int param)
         result = 0;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1635,7 +1627,7 @@ int ccSkillHold(ccChar* attacker, ccChar* target, ccSkillParam* skillParam)
     int rType;
     int result;
     float range;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
@@ -1659,7 +1651,7 @@ int ccSkillHold(ccChar* attacker, ccChar* target, ccSkillParam* skillParam)
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1690,7 +1682,7 @@ int ccSkillHold(ccChar* attacker, ccChar* target, ccSkillParam* skillParam)
         result = 1;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1707,7 +1699,7 @@ int ccSkillHold(ccChar* caster, float* tPos, int tType, ccSkillParam* skillParam
     int rType;
     int result;
     float range;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
@@ -1730,7 +1722,7 @@ int ccSkillHold(ccChar* caster, float* tPos, int tType, ccSkillParam* skillParam
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1759,7 +1751,7 @@ int ccSkillHold(ccChar* caster, float* tPos, int tType, ccSkillParam* skillParam
         result = 0;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1772,7 +1764,7 @@ int ccSkillModifyCondition(ccChar* caster, ccChar* target, int skillID, int item
     int result;
     int eType;
     float range;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
@@ -1792,7 +1784,7 @@ int ccSkillModifyCondition(ccChar* caster, ccChar* target, int skillID, int item
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1858,7 +1850,7 @@ int ccSkillModifyCondition(ccChar* caster, ccChar* target, int skillID, int item
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }
@@ -1870,7 +1862,7 @@ int ccSkillModifyCondition(ccChar* caster, float* tPos, int tType, int skillID, 
     int result;
     int eType;
     float range;
-    s = (SkillAreaScratch*)ccSpadAlloc(sizeof(SkillAreaScratch));
+    s = static_cast<SkillAreaScratch*>(ccSpadAlloc(sizeof(SkillAreaScratch)));
 
     result = 0;
 
@@ -1889,7 +1881,7 @@ int ccSkillModifyCondition(ccChar* caster, float* tPos, int tType, int skillID, 
             tType = 0xE0;
         }
         else {
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return 0;
         }
 
@@ -1935,7 +1927,7 @@ int ccSkillModifyCondition(ccChar* caster, float* tPos, int tType, int skillID, 
         result = 0;
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return result;
 }

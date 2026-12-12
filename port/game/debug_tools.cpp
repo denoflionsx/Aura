@@ -270,7 +270,7 @@ void PC_DebugWarpFrame()
         game->ChangeArea(2, 0);
         return;
     }
-    DUNGEON* d = game->area == 2 ? worldman->dungeon[game->GetDungeon()] : 0;
+    DUNGEON* d = worldman->Current_Dungeon();
     if (!d || worldman->flag != 2) {
         return;
     }
@@ -437,7 +437,7 @@ void test_rooms_frame()
     if (every <= 0 || !game || !worldman || !ccTestWorld || game->area != 2 || game->request[0]) {
         return;
     }
-    DUNGEON* d = worldman->dungeon[game->GetDungeon()];
+    DUNGEON* d = worldman->Current_Dungeon();
     if (!d || ++wait < every) {
         return;
     }

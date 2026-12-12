@@ -14,6 +14,7 @@
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -197,7 +198,7 @@ private:
                 return false;
             }
             size_t take = std::min(m_cluster_bytes, bytes - out->size());
-            out->insert(out->end(), buf.begin(), buf.begin() + static_cast<long>(take));
+            out->insert(out->end(), buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(take));
             if (out->size() >= bytes) {
                 break;
             }
@@ -274,7 +275,7 @@ bool psu_files(const std::vector<uint8_t>& img, Files* out, std::string* err)
             *err = "the .psu ends inside " + e.name;
             return false;
         }
-        (*out)[e.name] = std::vector<uint8_t>(img.begin() + static_cast<long>(at), img.begin() + static_cast<long>(at + e.length));
+        (*out)[e.name] = std::vector<uint8_t>(img.begin() + static_cast<std::ptrdiff_t>(at), img.begin() + static_cast<std::ptrdiff_t>(at + e.length));
         at += (e.length + 1023) / 1024 * 1024;
     }
     return true;

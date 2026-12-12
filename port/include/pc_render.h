@@ -1,12 +1,26 @@
-// The render-command layer (docs/modernization.md, milestone 5): records the game's draw code
-// fills in place of VIF/VU1 packets, and their executors (port/ps2/render_native.cpp). A record
-// travels in the layer's display list as a native-call packet (VIF1 command 0x0F), so it runs in
-// the order the layer's lists and depth sort give, as the packets it replaces did.
-// C and C++98 compatible: game code includes it.
+// Native draw records run in display-list order.
 #ifndef PC_RENDER_H
 #define PC_RENDER_H
 
 #ifdef __cplusplus
+enum class PcRenderOp {
+    StaticMesh = 1,
+    SpriteBatch,
+    TextureUpload,
+    VkStaticMesh,
+    VkSkinnedMesh,
+    ShadowVolume,
+    PostFx,
+    Map,
+    Head
+};
+
+struct alignas(16) PcRenderCall {
+    PcRenderOp Operation;
+    void* Argument;
+};
+static_assert(sizeof(PcRenderCall) == 16);
+
 extern "C" {
 #endif
 

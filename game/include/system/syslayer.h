@@ -4,21 +4,18 @@
 #include "system/sysdl.h"
 #include "system/sysview.h"
 
-class _sceDmaTag;
+struct _sceDmaTag;
 class ccDLSortNode;
 class ccTexChunk;
 class ccLayer;
 
 class ccDLSort {
 public:
-    /* 0x00 */ ccDLSortNode* root;
+    ccDLSortNode* root = nullptr;
 
-    ccDLSort();
+    static void Reset();
     void Add(float z, _sceDmaTag* headTag, _sceDmaTag* tailTag);
-    static ccDLSortNode* buffTop;
-    static ccDLSortNode* buffNow;
-    static ccDLSortNode* buffEnd;
-}; /* size 0x4 */
+};
 
 class ccLayer {
 public:
@@ -104,16 +101,6 @@ public:
     /* 0x10 */ _sceDmaTag* tailTag;
 
     void StoreDLNode(ccDrawPacketCtrl* packetCtrl);
-
-    ccDLSortNode* GetFront()
-    {
-        return front;
-    }
-
-    ccDLSortNode* GetBack()
-    {
-        return back;
-    }
 }; /* size 0x14 */
 
 class ccBufferSamplingBox {
@@ -233,11 +220,6 @@ class ccLayer_Packet {
 public:
     /* 0x00 */ ccLayer_d0 d0;
 }; /* size 0x30 */
-
-inline ccDLSort::ccDLSort()
-{
-    root = 0;
-}
 
 inline ccLayer::ccLayer()
 {

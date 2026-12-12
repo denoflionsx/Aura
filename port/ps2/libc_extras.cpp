@@ -1,6 +1,5 @@
 // newlib pieces the game uses that host C libraries lack.
 #include <cctype>
-#include <cstdio>
 
 extern "C" {
 
@@ -20,18 +19,5 @@ char* strlwr(char* s)
     }
     return s;
 }
-
-// newlib's per-thread state. ungzip.cpp prints errors with
-// fprintf(_impure_ptr->_stderr, ...), declaring only the stream fields, so the host's
-// FILE pointers stand in for newlib's.
-struct NewlibReent {
-    int _errno;
-    std::FILE* _stdin;
-    std::FILE* _stdout;
-    std::FILE* _stderr;
-};
-
-static NewlibReent g_reent = { 0, stdin, stdout, stderr };
-NewlibReent* _impure_ptr = &g_reent;
 
 } // extern "C"

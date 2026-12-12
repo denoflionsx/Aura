@@ -1,3 +1,4 @@
+#include "pc_frames.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
 #include "source/menuwin.h"
@@ -11,17 +12,9 @@
 
 ccSprite* menuWin;
 
-static inline void SetScale(ccSprite* s, float w, float h)
-{
-    s->sx = w;
-    s->sy = h;
-}
-
-#ifdef PC_PORT
 #include "pc_input.h"
 
-// The menus' lists with the mouse (menu.cpp's Select): where the selection cursor (the active one,
-// drawn with its wings) was last drawn, so the rows above and below it (20 apart) can be found.
+// Locate menu rows relative to the last drawn cursor.
 void PC_SpriteToScreen(ccSprite* s, float x, float y, float* fx, float* fy); // sprite.cpp
 static ccMenuWindow* pc_cursor_win;
 static float pc_cursor_rect[4]; // in its layer: left, top, right, bottom
@@ -32,7 +25,7 @@ static int pc_cursor_when; // the frame, plus 1
 // been drawn in the last two frames for selection `sn` (its low byte).
 int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax)
 {
-    if (!pc_cursor_win || !pc_cursor_when || g_swap_count + 1 - pc_cursor_when > 2 || (pc_cursor_sn & 0xFF) != (sn & 0xFF)) {
+    if (!pc_cursor_win || !pc_cursor_when || gSwapCount.load() + 1 - pc_cursor_when > 2 || (pc_cursor_sn & 0xFF) != (sn & 0xFF)) {
         return -10000;
     }
     for (int k = kmin; k <= kmax; k++) {
@@ -45,7 +38,6 @@ int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax)
     }
     return -10000;
 }
-#endif
 
 ccMenuWindow::ccMenuWindow()
 {
@@ -78,7 +70,6 @@ void ccMenuWindow::InitCursol(int f)
 // Width w in cells; df bits: 0 wings, 1 fade bars, 2 arrow
 void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int df)
 {
-#ifdef PC_PORT
     if ((df & 1) && a > 0) {
         pc_cursor_win = this;
         pc_cursor_rect[0] = 6.0f + x;
@@ -86,9 +77,8 @@ void ccMenuWindow::DispSelectCursol(float x, float y, int w, int sn, int a, int 
         pc_cursor_rect[2] = 6.0f + x + 32.0f + (w - 1) * 14;
         pc_cursor_rect[3] = y + 18.0f;
         pc_cursor_sn = sn;
-        pc_cursor_when = g_swap_count + 1;
+        pc_cursor_when = gSwapCount.load() + 1;
     }
-#endif
 
     if (cursolSelNum == -2) {
         int i;
@@ -282,7 +272,6 @@ void ccMenuWindow::SetType(int t)
 }
 
 // Tile codes end in -1; skip (0) and stretch codes take a count
-// Row 0: str is a label; row 5: str is a width
 void ccMenuWindow::DispLine(int cn, int len, const char* str)
 {
     char code;
@@ -290,7 +279,6 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
 
     float x = dx;
     float y = dy;
-    int cnt;
 
     switch (cn) {
     case 0:
@@ -301,7 +289,6 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
         dy -= 8.0f;
         MakePacket(26, 1);
         MakePacket(38, 1);
-        cnt = 0;
         if (str) {
             for (;;) {
                 if ((w = *str++) == 0) {
@@ -316,7 +303,6 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
                 else {
                     MakePacket(38, 1);
                 }
-                cnt++;
             }
         }
 
@@ -334,7 +320,7 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
         SetScale(su, sv);
         MakePacket(1, 1);
 
-        SetScale(su * (spointer)str, sv);
+        SetScale(su * len, sv);
         MakePacket(2, 1);
 
         SetScale(su, sv);
@@ -345,7 +331,7 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
         SetScale(su, sv);
         MakePacket(4, 1);
 
-        SetScale(su * (spointer)str, sv);
+        SetScale(su * len, sv);
         MakePacket(5, 1);
 
         SetScale(su, sv);
@@ -530,7 +516,7 @@ void ccMenuWindow::DispSquare(int w, int h, const char* str)
     }
 }
 
-void ccMenuWindow::DispSquareName(spointer w, int h)
+void ccMenuWindow::DispSquareName(int w, int h)
 {
     float x = dx;
     float y = dy;
@@ -550,7 +536,7 @@ void ccMenuWindow::DispSquareName(spointer w, int h)
 
     dx = x;
     dy = y;
-    DispLine(5, 0, (char*)w);
+    DispLine(5, w, nullptr);
 }
 
 // Tab n of m is selected, sn cells wide
@@ -1385,13 +1371,11 @@ const char* const* ccMenuFace(int id)
     return menuFaceTbl[id];
 }
 
-#ifdef PC_PORT
 // The row of menuFaceTbl a ccMenuFace entry is (its panel texture TEX_xwin_f<row>), or -1
 int PC_MenuFaceTblRow(const char* const* entry)
 {
     return entry ? (int)((entry - menuFaceTbl[0]) / 2) : -1;
 }
-#endif
 
 ccFacePanel::ccFacePanel(ccLayer* layer)
 {
@@ -1520,7 +1504,5 @@ void ccFacePanel::Draw(float x, float y, int a)
     face->SendPacket();
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/menuwin_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/menuwin_registry.inc"

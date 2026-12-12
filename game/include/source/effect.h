@@ -27,6 +27,7 @@ ccEffect* effSkillTornadeRings(ccChar* tp, int atr, int level);
 
 void ccSetQuaternion(float* q, float* v, float w);
 void ccQuaternionToMatrix(float (*m)[4], float* q);
+void ccDetachEffects(ccChar* character);
 void ccThEffect(void* data);
 void ccThEffectStr(void* data);
 ccEffect* ccNewEffect(int e);

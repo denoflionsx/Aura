@@ -101,9 +101,7 @@ const char* chatMenuWarn[3] = {
     "Cannot change equipment.\0\0\0",
 };
 
-const char* chatActionStr[1] = {
-    ", \0attack \0yourself!\0 on \0use \0Everyone, \0\0come here!\0standby!\0first Aid!\0!\0",
-};
+const char* chatActionStr = ", \0attack \0yourself!\0 on \0use \0Everyone, \0\0come here!\0standby!\0first Aid!\0!\0";
 
 const char* skillMenuTag = "Attack          \0Magic           \0Recovery        \0Strengthen      \0Weaken          \0Data Drain      \0";
 

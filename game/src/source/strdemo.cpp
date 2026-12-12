@@ -68,7 +68,7 @@ static inline int StrRand(int num)
 
 static inline float StrRandF(float sc)
 {
-    return sc * rand() / RAND_MAX;
+    return sc * static_cast<float>(rand()) / static_cast<float>(RAND_MAX);
 }
 
 class BossSkillName;
@@ -1510,20 +1510,19 @@ static inline void EmitSceneTransfer(ccAnmNote* note, int type, ccLayer* layer)
 
 static ccStream* GetSceneStream(const char* name)
 {
-    ccStream* stream;
-    char ccsName[16];
-    int len;
-
-    stream = ccStream::GetCCSAdrsNE(name);
-    if (!stream) {
-        len = strlen(name);
-        imoq::CopyText(ccsName, name);
-        ccsName[len] = 'p';
-        ccsName[len + 1] = 0;
-        stream = ccStream::GetCCSAdrs(ccsName);
+    if (auto* stream = ccStream::GetCCSAdrsNE(name)) {
+        return stream;
     }
 
-    return stream;
+    char alternate[16];
+    const usize length = strlen(name);
+    if (length >= sizeof(alternate) - 1) {
+        return nullptr;
+    }
+    imoq::CopyText(alternate, name);
+    alternate[length] = 'p';
+    alternate[length + 1] = 0;
+    return ccStream::GetCCSAdrs(alternate);
 }
 
 static void Func_str8000(ccTscb* tscb)
@@ -2315,7 +2314,7 @@ static inline void PcAddScaledVector(sceVu0FVECTOR v0, sceVu0FVECTOR v1, float s
 
 static void Func_str0570(ccTscb* tscb)
 {
-    ccStream* ccs = (ccStream*)tscb->GetParamValue(0);
+    ccStream* ccs = tscb->GetPointer<ccStream>(0);
     if (strEffLayer) {
         strEffLayer->view = ccs->defaultLayer->view;
     }
@@ -2442,7 +2441,7 @@ int ccObjPartCreate0580::Ctrl()
     if (coord && param) {
         num = Birth();
         for (i = 0; i < num; i++) {
-            s = (StrObjPartCreateScratch*)ccSpadAlloc(sizeof(StrObjPartCreateScratch));
+            s = static_cast<StrObjPartCreateScratch*>(ccSpadAlloc(sizeof(StrObjPartCreateScratch)));
 
             op = new ccObjPart0580;
             op->Link(&grp->root);
@@ -2481,7 +2480,7 @@ int ccObjPartCreate0580::Ctrl()
 
             sceVu0CopyVector(op->scale, s->v0);
             op->obj.Init(chunk[rnum], 0, 0);
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
         }
     }
     time++;
@@ -2516,7 +2515,7 @@ void ccEffPart0580::Create(ccStrPartGrp* grp, ccEffChunk* chunk, ccCoord* coord,
     ccEffPart0580* pt;
     float opa;
     if (coord && param) {
-        s = (StrEffPartCreateScratch*)ccSpadAlloc(sizeof(StrEffPartCreateScratch));
+        s = static_cast<StrEffPartCreateScratch*>(ccSpadAlloc(sizeof(StrEffPartCreateScratch)));
 
         num = param->birthNum + StrRand(param->birthNum2);
         for (i = 0; i < num; i++) {
@@ -2551,7 +2550,7 @@ void ccEffPart0580::Create(ccStrPartGrp* grp, ccEffChunk* chunk, ccCoord* coord,
             pt->patNum = chunk->patNum;
             pt->eff.color = param->color;
         }
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
     }
 }
 
@@ -3390,7 +3389,7 @@ static void Func_str0130(ccTscb* tscb)
 static void Func_str0610(ccTscb* tscb)
 {
     static const char* fogObj0610[2] = { "OBJ_sfp7bac2", "" };
-    ccStream* ccs = (ccStream*)tscb->GetParamValue(0);
+    ccStream* ccs = tscb->GetPointer<ccStream>(0);
 
     SetEffLayerView(ccs);
     ccs->drawEnv->SetFog(1000.0f, 7500.0f, 0.0f, 85.0f, 0x144870);
@@ -4328,7 +4327,7 @@ int ccObjPartCreate1070::Ctrl()
     if (param) {
         num = Birth();
         for (i = 0; i < num; i++) {
-            s = (StrObjPartCreateScratch*)ccSpadAlloc(sizeof(StrObjPartCreateScratch));
+            s = static_cast<StrObjPartCreateScratch*>(ccSpadAlloc(sizeof(StrObjPartCreateScratch)));
             op = new ccObjPart1070;
             op->Link(&grp->root);
             op->radius = param->radius + StrRandF(param->radius2);
@@ -4359,7 +4358,7 @@ int ccObjPartCreate1070::Ctrl()
             s->v0[0] = s->v0[1] = s->v0[2] = partScaleTbl1070[rnum].scale;
             sceVu0CopyVector(op->scale, s->v0);
             op->obj.Init(chunk[partScaleTbl1070[rnum].no], 0, 0);
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
         }
     }
     time++;
@@ -7263,8 +7262,7 @@ void ccEndStreamDemoThread()
 
 void ccSetStreamDemoThread(ccStream* ccs)
 {
-    char ccsName[16];
-    int sl;
+    char ccsName[16]{};
     const demoFuncTbl* funcTbl;
 
     ccs->defaultLayer->view->divZ = 1000.0f;
@@ -7279,14 +7277,12 @@ void ccSetStreamDemoThread(ccStream* ccs)
     eventMsg = -2;
     vecWorkCnt = 0;
     imoq::CopyText(ccsName, ccs->ccsName);
-    sl = strlen(ccsName) - 1;
-    if (ccsName[sl] == 'p') {
-        ccsName[sl] = 0;
+    const usize length = strlen(ccsName);
+    if (length && ccsName[length - 1] == 'p') {
+        ccsName[length - 1] = 0;
     }
 
     if (ccsName[3] == '7' && ccsName[4] >= '0' && ccsName[4] < '5') {
-        // Retail writes index 5 twice
-        ccsName[5] = '1';
         ccsName[5] = '0';
         ccsName[6] = '0';
     }
@@ -7320,7 +7316,7 @@ void ccSetStreamDemoThread(ccStream* ccs)
     if (funcTbl->func) {
         eventExTscb = ccStartThread(funcTbl->func, 96, 2048);
         eventExTscb->name = funcTbl->ccsName;
-        eventExTscb->param[0] = (spointer)ccs;
+        eventExTscb->SetParam(0, ccs);
         eventExTscb->param[1] = 0;
     }
 }
@@ -7328,7 +7324,5 @@ void ccSetStreamDemoThread(ccStream* ccs)
 const float strViewHeight = 384.0f;
 const float strViewWidth = 512.0f;
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/strdemo_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/strdemo_registry.inc"

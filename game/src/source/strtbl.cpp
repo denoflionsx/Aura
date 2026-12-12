@@ -183,11 +183,7 @@ STREAMDATA* ccGetStreamData(int code, int voice)
     if (code < 0 || code >= ccGetStreamCount()) {
         return 0;
     }
-#ifdef PC_PORT
     if (voice == 0 && streamTblJp[code] && ccCd->fpStreamP[streamTblJp[code]->type].size) { // (a bank that's there: cdvd.cpp)
-#else
-    if (voice == 0 && streamTblJp[code]) {
-#endif
         return streamTblJp[code];
     }
     return streamTbl[code];
@@ -211,12 +207,9 @@ STREAMDATA* ccGetGateHackDestination(int area)
     return str7000TblAfter;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/strtbl_registry.inc" // (the asset overlay's text patching)
-#endif
 
-#ifdef PC_PORT
 // port/ps2/exec_assets.cpp (STREAM/STRJP.TBL, written with the Japanese Vol. 1/2 banks the first
 // launch builds: port/assets/jp_banks.cpp): row `row` of stream `code`'s Japanese table points
 // into the bank as built here (the decomp's own build lays them out differently).
@@ -236,4 +229,3 @@ extern "C" int PC_SetJpStreamRow(int code, int row, unsigned int ofs, unsigned i
     t[row].gzip = gzip;
     return 1;
 }
-#endif

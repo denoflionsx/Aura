@@ -3,6 +3,8 @@
 #ifndef PC_INPUT_H
 #define PC_INPUT_H
 
+#include "pc_frames.h"
+
 // Typing: a screen that takes text asks each frame (imoq_text_want), and takes the typed characters
 // one at a time (imoq_text_take: 0 when there are none; 8 is Backspace).
 extern "C" void imoq_text_want(void);
@@ -43,7 +45,6 @@ static inline int PC_InBox(const float* box, float x, float y)
 // A screen's items with the mouse: Begin before drawing item n, End(n) after (an item drawn in
 // several parts in one frame takes them all); At gives the item at a point among those drawn in the
 // last two frames, or -1.
-extern "C" int g_swap_count; // (port/ps2/libgraph.cpp: the game's frames)
 
 template <int N>
 struct PcHitItems {
@@ -58,9 +59,9 @@ struct PcHitItems {
             return;
         }
         float* a = box[n];
-        if (when[n] != g_swap_count + 1) {
+        if (when[n] != gSwapCount.load() + 1) {
             a[0] = b[0], a[1] = b[1], a[2] = b[2], a[3] = b[3];
-            when[n] = g_swap_count + 1;
+            when[n] = gSwapCount.load() + 1;
             return;
         }
         a[0] = b[0] < a[0] ? b[0] : a[0];
@@ -68,7 +69,7 @@ struct PcHitItems {
         a[2] = b[2] > a[2] ? b[2] : a[2];
         a[3] = b[3] > a[3] ? b[3] : a[3];
     }
-    int Shown(int n) const { return n >= 0 && n < N && when[n] && g_swap_count + 1 - when[n] <= 2; }
+    int Shown(int n) const { return n >= 0 && n < N && when[n] && gSwapCount.load() + 1 - when[n] <= 2; }
     int Any() const
     {
         for (int n = 0; n < N; n++) {

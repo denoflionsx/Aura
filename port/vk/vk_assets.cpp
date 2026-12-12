@@ -170,11 +170,11 @@ void AssetCache::begin_frame(uint32_t, uint64_t frame_num)
     evict_lru_textures();
 }
 
-void AssetCache::apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<uint64_t>& dead_meshes)
+void AssetCache::apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<const void*>& dead_meshes)
 {
     if (scene_frame_id == 0 || scene_frame_id == last_inv_scene_frame_id_) return;
     last_inv_scene_frame_id_ = scene_frame_id;
-    for (uint64_t k : dead_meshes) {
+    for (const void* k : dead_meshes) {
         if (auto it = static_meshes_.find(k); it != static_meshes_.end()) { retire_buffer(it->second.vbo); static_meshes_.erase(it); }
         if (auto it = skinned_meshes_.find(k); it != skinned_meshes_.end()) {
             retire_buffer(it->second.inf_ssbo); retire_buffer(it->second.vert_ssbo); retire_buffer(it->second.ibo);
@@ -298,7 +298,9 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
 
 const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_t fi, const render::StaticMeshCmd& m)
 {
-    if (m.mesh_key == 0 || !m.src_vertex || !m.src_normal || m.vertex_num < 3) return nullptr;
+    if (!m.mesh_key || !m.src_vertex || !m.src_normal || m.vertex_num < 3) {
+        return nullptr;
+    }
     if (auto it = static_meshes_.find(m.mesh_key); it != static_meshes_.end()) {
         const auto& c = it->second;
         if (c.src_vertex == m.src_vertex && c.src_normal == m.src_normal && c.src_color == m.src_color
@@ -328,7 +330,9 @@ const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_
 
 const CachedSkinnedMesh* AssetCache::get_skinned_mesh(VkCommandBuffer cmd, uint32_t fi, const render::SkinnedMeshCmd& m)
 {
-    if (m.mesh_key == 0) return nullptr;
+    if (!m.mesh_key) {
+        return nullptr;
+    }
     if (auto it = skinned_meshes_.find(m.mesh_key); it != skinned_meshes_.end()) {
         const auto& c = it->second;
         if (c.src_cs_bone_data == m.src_cs_bone_data && c.src_cs_bone_size == m.src_cs_bone_size
@@ -371,7 +375,9 @@ const CachedSkinnedMesh* AssetCache::get_skinned_mesh(VkCommandBuffer cmd, uint3
 
 const CachedShadowMesh* AssetCache::get_shadow_mesh(const render::ShadowVolumeCmd& s)
 {
-    if (s.mesh_key == 0) return nullptr;
+    if (!s.mesh_key) {
+        return nullptr;
+    }
     if (auto it = shadow_meshes_.find(s.mesh_key); it != shadow_meshes_.end()) {
         const auto& c = it->second;
         if (c.src_cs_bone_data == s.src_cs_bone_data && c.src_cs_bone_size == s.src_cs_bone_size && c.src_normal_count == s.normal_count) {

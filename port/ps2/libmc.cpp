@@ -2,6 +2,7 @@
 // working directory (or $IMOQ_MEMCARD); port 1 is empty. The PS2 library is asynchronous:
 // a call returns 0 once queued and sceMcSync reports its result. Here every call completes
 // at once and sceMcSync hands the result over a single time, then reports idle.
+#include "include/pc_frames.h"
 #include "ps2/memory.h"
 #include "ps2/game_hooks.h"
 #include "ps2/ps2_log.h"
@@ -9,6 +10,7 @@
 #include "eetypes.h" // the SDK headers expect its types first
 #include "libmc.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -293,7 +295,7 @@ void migrate_wide_saves()
         // A save the game wrote over a wide file (opening one to write keeps its size): its first
         // 0x8530 bytes are the PS2's layout, the checksum theirs. Cut to them, not converted again.
         if (wide.size() > kFileSize && stored == sum16(wide.data(), kFileSize)) {
-            std::vector<uint8_t> head(wide.begin(), wide.begin() + static_cast<long>(kFileSize));
+            std::vector<uint8_t> head(wide.begin(), wide.begin() + static_cast<std::ptrdiff_t>(kFileSize));
             if (write_file(path, head)) {
                 ps2_log("[mc] %s: a save in the PS2's layout with an older file's tail: cut to its size", name);
             }
@@ -344,7 +346,6 @@ void migrate_wide_saves()
 
 // ---- Debug save anywhere (F5) ----
 
-extern "C" int g_swap_count; // libgraph.cpp
 
 namespace ps2 {
 
@@ -370,7 +371,7 @@ void debug_save_poll()
 {
     // IMOQ_DEBUG_SAVE_AT=N: the same at game frame N (automated runs).
     static const long save_at = std::getenv("IMOQ_DEBUG_SAVE_AT") ? std::atol(std::getenv("IMOQ_DEBUG_SAVE_AT")) : -1;
-    if (save_at >= 0 && g_swap_count == save_at) {
+    if (save_at >= 0 && gSwapCount.load() == save_at) {
         g_debug_save_requested = true;
     }
     if (!g_debug_save_requested.load()) {
@@ -421,7 +422,7 @@ void debug_save_poll()
         ok = std::fwrite(sys.data(), 1, sys.size(), f) == sys.size() && ok;
         ok = std::fclose(f) == 0 && ok;
     }
-    ps2_log("[mc] debug save to slot %d %s (game frame %d)", debug_save_slot(), ok ? "written" : "FAILED", g_swap_count);
+    ps2_log("[mc] debug save to slot %d %s (game frame %d)", debug_save_slot(), ok ? "written" : "FAILED", gSwapCount.load());
 }
 
 } // namespace ps2

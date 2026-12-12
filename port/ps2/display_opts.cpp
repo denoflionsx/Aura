@@ -7,7 +7,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
-#include <cstring>
 
 namespace {
 std::atomic<int> g_movies { 0 };
@@ -79,10 +78,9 @@ uint64_t PC_DisplayAspectGen(void) { return g_aspect_gen.load(std::memory_order_
 float imoq_hud_scale(void) { return host::settings::get().hud_scale; }
 void imoq_set_hud_scale(float s) { auto cur = host::settings::get(); cur.hud_scale = s; host::settings::set(cur); }
 
-void PC_OverlayLoaded(int num, const char* fn)
+void PC_OverlayLoaded(bool world)
 {
-    if (num != 1 || !fn) return;
-    g_2d_screens.store(std::strstr(fn, "DEMO") || std::strstr(fn, "TOPPAGE") || std::strstr(fn, "DESKTOP"), std::memory_order_relaxed);
+    g_2d_screens.store(!world, std::memory_order_relaxed);
     g_book_fixed.store(false, std::memory_order_relaxed);
     g_staff_fixed.store(false, std::memory_order_relaxed);
     g_stream_3d.store(false, std::memory_order_relaxed);

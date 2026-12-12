@@ -5,22 +5,27 @@
 #include "system/syslayer.h"
 #include "system/system.h"
 #include "system/sysdl.h"
-#ifdef PC_PORT
 #include "pc_render.h"
-#endif
+#include <vector>
 
-inline void AddPacketAfter(sceDmaTag* tag, sceDmaTag* head, sceDmaTag* tail)
+static std::vector<u_long128*> sRetiredTextures;
+static std::vector<u_long128*> sSubmittedTextures;
+
+// A draw recorded this frame can still need the data after its owner is destroyed.
+void ccRetireTexture(u_long128* data)
 {
-    if ((1 << (tag->id >> 4)) & 0x39) {
-        tag = (sceDmaTag*)((char*)tag + (tag->qwc + 1) * 16);
+    if (data) {
+        sRetiredTextures.push_back(data);
     }
+}
 
-    if ((1 << (tail->id >> 4)) & 0x39) {
-        tail = (sceDmaTag*)((char*)tail + (tail->qwc + 1) * 16);
+static void Collect_Retired_Textures()
+{
+    for (auto* data : sSubmittedTextures) {
+        ccFree(data);
     }
-
-    tail->next = tag->next;
-    tag->next = head;
+    sSubmittedTextures.clear();
+    sSubmittedTextures.swap(sRetiredTextures);
 }
 
 void ccBltData::Init(unsigned char type, unsigned char psm, unsigned short w, unsigned short h)
@@ -37,9 +42,7 @@ void ccBltData::Init(unsigned char type, unsigned char psm, unsigned short w, un
     dupFlag = 1;
     *(ulong*)&bitbltbuf = ((ulong)bw << 16) | ((ulong)psm << 24) | ((ulong)bw << 48) | ((ulong)psm << 56);
     *(ulong*)&trxreg = (ulong)w | ((ulong)h << 32);
-#ifdef PC_PORT
     PC_VkInvalidateTex(this);
-#endif
 }
 
 void ccBltData::MakePacketLoadDataSub(ccLayer* layer, int num, _sceDmaTag* tag)
@@ -50,17 +53,14 @@ void ccBltData::MakePacketLoadDataSub(ccLayer* layer, int num, _sceDmaTag* tag)
     }
 }
 
-#ifdef PC_PORT
 // The render-command layer (port/include/pc_render.h): the upload as a record in the packets'
 // place (a native call), naming the data rather than sending it; 0 if memory ran out.
 struct PcTexUploadPacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcTexUpload upload;
 };
-#endif
 
-#ifdef PC_PORT
 // The upload of blt's data as a record, after tag or at the layer's front; 0 if memory ran out.
 static int PC_AddUploadRecord(ccLayer* layer, ccBltData* blt, sceDmaTag* tag)
 {
@@ -71,12 +71,7 @@ static int PC_AddUploadRecord(ccLayer* layer, ccBltData* blt, sceDmaTag* tag)
     if (!pk) {
         return 0;
     }
-    *(u_long128*)&pk->tag = 0;
-    pk->tag.id = 0x20;
-    pk->tag.qwc = 1;
-    pk->tag.p[1] = 0x0F000000; // native call: the next quadword
-    pk->call[0] = (void*)PC_RenderTexUpload;
-    pk->call[1] = &pk->upload;
+    Set_Render_Call(pk, PcRenderOp::TextureUpload, &pk->upload);
     pk->upload.data = blt->dataAdrs;
     pk->upload.qwc = blt->dataSize;
     pk->upload.pad = PC_VkTexEpoch();
@@ -84,24 +79,21 @@ static int PC_AddUploadRecord(ccLayer* layer, ccBltData* blt, sceDmaTag* tag)
     pk->upload.trxreg = *(ulong*)&blt->trxreg;
     pk->upload.blt = blt;
     if (tag) {
-        AddPacketAfter(tag, &pk->tag, &pk->tag);
+        Insert_Packets_After(tag, &pk->tag, &pk->tag);
     }
     else {
         AddPacketFront(&layer->packetCtrl, &pk->tag, &pk->tag);
     }
     return 1;
 }
-#endif
 
 void ccBltData::MakePacketLoadDataSub(ccLayer* layer, sceDmaTag* tag)
 {
     ccLoadImageDL* dl;
 
-#ifdef PC_PORT
     if (PC_AddUploadRecord(layer, this, tag)) {
         return;
     }
-#endif
 
     dl = (ccLoadImageDL*)layer->packetCtrl.GetWork(sizeof(ccLoadImageDL));
     if (dl) {
@@ -144,7 +136,7 @@ void ccBltData::MakePacketLoadDataSub(ccLayer* layer, sceDmaTag* tag)
         dl->dmaTag2.id = 0x20;
 
         if (tag) {
-            AddPacketAfter(tag, &dl->dmaTag0, &dl->dmaTag2);
+            Insert_Packets_After(tag, &dl->dmaTag0, &dl->dmaTag2);
         }
         else {
             AddPacketFront(&layer->packetCtrl, &dl->dmaTag0, &dl->dmaTag2);
@@ -164,14 +156,12 @@ void ccBltData::LoadData()
 void ccBltData::SetDataAdrs(u_long128* dataAdrs)
 {
     if (dupFlag) {
-        ccFree(this->dataAdrs);
+        ccRetireTexture(this->dataAdrs);
     }
 
     dupFlag = 0;
     this->dataAdrs = dataAdrs;
-#ifdef PC_PORT
     PC_VkInvalidateTex(this);
-#endif
 }
 
 ccBltGrp::ccBltGrp()
@@ -223,11 +213,9 @@ void ccBltGrp::AddLoadImageDL(ccLayer* layer)
     blt = infoRoot;
     if (blt) {
         do {
-#ifdef PC_PORT
             if (PC_AddUploadRecord(layer, blt, 0)) {
                 continue; // (to the while: the next one)
             }
-#endif
             dl = (ccLoadImageDL*)layer->packetCtrl.GetWork(sizeof(ccLoadImageDL));
 
             if (dl) {

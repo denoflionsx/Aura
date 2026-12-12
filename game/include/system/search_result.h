@@ -1,7 +1,7 @@
 #ifndef SEARCH_RESULT_H
 #define SEARCH_RESULT_H
 
-#include "imoq/vector.h"
+#include <vector>
 
 class ccChunkBasis;
 
@@ -12,7 +12,7 @@ template <class Pointer> struct ccSearchMatch {
 
 template <class Pointer> class ccSearchResult {
 public:
-    imoq::Vector<ccSearchMatch<Pointer>> entries;
+    std::vector<ccSearchMatch<Pointer>> entries;
 
     void SetTbl(Pointer data, unsigned short ccstag = 0)
     {

@@ -11,6 +11,7 @@
 #include "ps2/ps2_log.h"
 #include "ps2/status.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -62,7 +63,7 @@ Bytes slice(const Bytes& d, size_t from, size_t to)
 {
     from = std::min(from, d.size());
     to = std::min(std::max(to, from), d.size());
-    return Bytes(d.begin() + static_cast<long>(from), d.begin() + static_cast<long>(to));
+    return Bytes(d.begin() + static_cast<std::ptrdiff_t>(from), d.begin() + static_cast<std::ptrdiff_t>(to));
 }
 std::string hex(const Bytes& b)
 {
@@ -89,7 +90,7 @@ Bytes disk_tag(const char* name) // "IECS" + the name reversed
 bool tag_at(const Bytes& d, size_t at, const char* name)
 {
     Bytes t = disk_tag(name);
-    return at + 8 <= d.size() && std::equal(t.begin(), t.end(), d.begin() + static_cast<long>(at));
+    return at + 8 <= d.size() && std::equal(t.begin(), t.end(), d.begin() + static_cast<std::ptrdiff_t>(at));
 }
 bool all_fill(const Bytes& d, size_t from, size_t to)
 {
@@ -707,7 +708,7 @@ constexpr uint32_t TABLES[2] = { 0x307420, 0x308DB0 };
 struct PcSndTable {
     const char* name;
     const void* address;
-    unsigned long bytes;
+    size_t bytes;
     int pointers;
 };
 extern "C" int PC_SndTables(const PcSndTable** out);
@@ -1552,7 +1553,7 @@ int patch_sound_with(const Json& manifest, const std::map<std::string, fs::path>
     int patched = 0;
     for (const Json& decl : manifest.at("snddtbl").items()) {
         const std::string& name = decl.at("name").str();
-        unsigned long bytes = 0;
+        size_t bytes = 0;
         if (decl.has("bank")) {
             auto m = moved.find(decl.at("bank").str());
             if (m == moved.end()) {

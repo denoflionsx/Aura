@@ -221,7 +221,7 @@ void ccThBoss05(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss05Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         font->SetType(0);
@@ -456,7 +456,7 @@ int ccBoss05::ExecPatternIndex(int* patTbl, int index)
                     break;
                 }
 
-                targetChar = chTbl[abs(ccRand()) % chNum];
+                targetChar = chTbl[abs(ccRand() % chNum)];
             }
             else {
                 targetChar = SelectTarget(target, 999999.0f);
@@ -473,11 +473,8 @@ int ccBoss05::ExecPatternIndex(int* patTbl, int index)
 
         CalcTargetInfo();
         if (pattern == 10) {
-            int s[3] = { 0x9D, 0x9E, 0xA0 };
-
-            // Random sound; its play call is compiled out
-            s[abs(ccRand() % 3)];
-            ChangeAction(20, 3, 4);
+            ccRand(); // Keep the unused sound choice in the RNG sequence.
+        ChangeAction(20, 3, 4);
         }
         else {
             id = patTbl[index++];
@@ -1188,7 +1185,7 @@ void ccBoss05::OnThinkMagic()
         MagicCamera(vp, d, offset);
         {
             int tbl[4] = { 0xC8, 0xD4, 0xE8, 0x108 };
-            m_skillID = tbl[abs(ccRand()) & 3];
+            m_skillID = tbl[abs(ccRand() % 4)];
         }
         ccBossCinemaSkill(m_skillID);
         break;
@@ -2731,7 +2728,5 @@ void ccBoss05Brother::OnExit()
     OffBodyHit();
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss05_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss05_registry.inc"

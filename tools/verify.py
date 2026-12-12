@@ -105,12 +105,11 @@ def compare_images(a, b):
 
 
 def compare_traces(a, b):
-    """Lines in common (the last of each left out: a run's end can cut it short), the first
-    pair that differs or None, and each trace's length."""
+    """Compare every recorded swap, including the last one."""
     with open(a) as f:
-        la = f.read().splitlines()[:-1]
+        la = f.read().splitlines()
     with open(b) as f:
-        lb = f.read().splitlines()[:-1]
+        lb = f.read().splitlines()
     n = min(len(la), len(lb))
     for i in range(n):
         if la[i] != lb[i]:
@@ -149,9 +148,9 @@ def compare(args):
         n, first, (len_a, len_b) = compare_traces(ta, tb)
         frames = sorted(f for f in os.listdir(da) if f.endswith(".ppm"))
         image_diffs = [f"{f} only in {args.b}" for f in sorted(set(f for f in os.listdir(db) if f.endswith(".ppm")) - set(frames))]
-        # (a run that stopped early matches the other's start: a trace a few frames shorter is a
-        # run's end cut short, more is one that ended before its frames)
-        if first is None and abs(len_a - len_b) > 2:
+        if not n:
+            image_diffs.insert(0, "empty trace")
+        elif len_a != len_b:
             image_diffs.insert(0, f"one trace stops early: {len_a} frames against {len_b}")
         for f in frames:
             if not os.path.exists(os.path.join(db, f)):

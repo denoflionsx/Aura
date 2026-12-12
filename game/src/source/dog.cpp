@@ -99,7 +99,7 @@ ccDog::ccDog(ccEntry* ent)
     inuNum++;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
@@ -356,8 +356,6 @@ void ccDog::move()
 inline void EntryDog(int id)
 {
     ccEntryParam ep;
-
-    ccEntryParamClear(&ep);
     ep.type = 2;
     ep.id = id;
     ep.area = 0;
@@ -453,7 +451,5 @@ void ccDog::effect()
     effSmoke(p, s, 3.0f, 10, c, 0x200, 0x20);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/dog_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/dog_registry.inc"

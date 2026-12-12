@@ -2,17 +2,14 @@
 #include <iterator>
 #include <stdio.h>
 #include <stdlib.h>
-#include "cchalt.h"
 #include "libcdvd.h"
-#include "imoq/vector.h"
+#include <vector>
 #include "string.h"
 #include "source/datatbl.h"
 #include "source/filelib.h"
-#ifdef PC_PORT
 #include "pc_files.h"
 #include "pc_room.h"
 extern "C" void ps2_log(const char* fmt, ...);
-#endif
 #include "source/loaddisp.h"
 #include "source/sndlib.h"
 #include "system/cdvd.h"
@@ -49,20 +46,17 @@ const ulong kCateCdOfsTbl[] = {
 #include "source/datatbl_offsets.inc"
 };
 
-#ifdef PC_PORT
-// The categories' files as the asset tools name them (pc_files.h: the overlay, --extract-data, --unpack)
 static const char* categoryPathTbl[20] = {
     "cdrom0:\\DATA\\cmn.bin",  "cdrom0:\\DATA\\gcmn.bin",   "cdrom0:\\DATA\\demo.bin",    "cdrom0:\\DATA\\desktop.bin", "cdrom0:\\DATA\\toppage.bin",
     "cdrom0:\\DATA\\menu.bin", "cdrom0:\\DATA\\effect.bin", "cdrom0:\\DATA\\equip.bin",   "cdrom0:\\DATA\\skill.bin",   "cdrom0:\\DATA\\spc.bin",
     "cdrom0:\\DATA\\pc.bin",   "cdrom0:\\DATA\\npc.bin",    "cdrom0:\\DATA\\gimmick.bin", "cdrom0:\\DATA\\enemy.bin",   "cdrom0:\\DATA\\boss.bin",
     "cdrom0:\\DATA\\town.bin", "cdrom0:\\DATA\\field.bin",  "cdrom0:\\DATA\\dungeon.bin", "cdrom0:\\DATA\\event.bin",   "cdrom0:\\DATA\\",
 };
-#endif
 static_assert(std::size(kCategoryFdTbl) == std::size(kCateCdOfsTbl));
 static_assert(kDirectCategory + 1 == std::size(kCategoryFdTbl));
 
-imoq::Vector<FileListEntry> g_sceneList;
-imoq::Vector<FileListEntry> g_loadedList;
+std::vector<FileListEntry> g_sceneList;
+std::vector<FileListEntry> g_loadedList;
 bool g_existCheckFlag = false;
 
 [[noreturn]] void FileError(const char* reason, const char* name)
@@ -107,21 +101,18 @@ void AddSingleFileEntry(int category, const char* name)
     g_sceneList.push_back(entry);
 }
 
-FileListEntry* FindLoaded(const FileListEntry& entry)
+auto FindLoaded(const FileListEntry& entry)
 {
-    for (auto& loaded : g_loadedList) {
-        if (loaded.stream && loaded.Matches(entry)) {
-            return &loaded;
-        }
-    }
-    return nullptr;
+    return std::find_if(g_loadedList.begin(), g_loadedList.end(), [&](const auto& loaded) {
+        return loaded.stream && loaded.Matches(entry);
+    });
 }
 
 struct DiscFile {
     unsigned int sector;
     unsigned int size;
     bool compressed;
-    unsigned int unpacked = 0; // (a compressed entry's size unpacked: its table flag)
+    unsigned int unpacked = 0;
 };
 
 DiscFile ResolveFile(const FileListEntry& entry)
@@ -135,7 +126,6 @@ DiscFile ResolveFile(const FileListEntry& entry)
         }
     }
     else {
-#ifdef PC_PORT
         {
             // The asset overlay (pc_files.h): the entry from a folder, its size and flag as the
             // file has them.
@@ -146,7 +136,6 @@ DiscFile ResolveFile(const FileListEntry& entry)
                 return { lsn, size, flag != 0, static_cast<unsigned int>(flag) };
             }
         }
-#endif
         for (auto* file = kCategoryFdTbl[entry.category]; strcmp(file->fn, "NULL") != 0; ++file) {
             if (strcmp(file->fn, entry.name) == 0 && file->size > 0) {
                 unsigned int sector = ccCd->fpData.lsn + (kCateCdOfsTbl[entry.category] >> 11) + ((file->ofs + 0x7ff) >> 11);
@@ -158,17 +147,9 @@ DiscFile ResolveFile(const FileListEntry& entry)
 }
 
 struct PendingRead {
-    unsigned int request;
+    usize request;
     DiscFile file;
 };
-
-ccTscb* StartIdleThread(void (*func)(void*), int pri, int size)
-{
-    ccTscb* t = ccStartThread(func, pri, size);
-    t->param[0] = 0;
-    t->param[1] = 0;
-    return t;
-}
 
 } // namespace
 
@@ -190,11 +171,13 @@ int ccFileListDeleteOne(ccFileList* fl)
     FileListEntry key;
     key.category = fl->category;
     NormalizeCcsName(key, fl->name);
-    auto* loaded = FindLoaded(key);
-    if (!loaded) {
+    auto loaded = FindLoaded(key);
+    if (loaded == g_loadedList.end()) {
         return 0;
     }
-    auto* requested = std::find_if(g_sceneList.begin(), g_sceneList.end(), [&](const auto& entry) { return entry.Matches(key); });
+    auto requested = std::find_if(g_sceneList.begin(), g_sceneList.end(), [&](const auto& entry) {
+        return entry.Matches(key);
+    });
     if (--loaded->references) {
         if (requested != g_sceneList.end()) {
             requested->references = loaded->references;
@@ -251,12 +234,10 @@ void ccFileExistCheck(int loadtype)
         FileListEntry actual;
         NormalizeCcsName(actual, loaded.stream->ccsName);
         if (strcmp(loaded.name, actual.name) == 0) {
-#ifdef PC_PORT
             if (PC_RoomTiming()) {
                 PC_RoomTime(loaded.added ? "freed an added file (category)" : "freed a file (category)", loaded.category);
                 ps2_log("[room]   %s", loaded.name);
             }
-#endif
             delete loaded.stream;
             loaded.stream = nullptr;
         }
@@ -290,70 +271,47 @@ void ccLoadResourceFL()
 void FileReadTh(ccTscb* tsm)
 {
     tsm->mask |= 6;
-    tsm->name = const_cast<char*>("File Read");
+    tsm->name = "File Read";
 
     for (;;) {
         while (tsm->param[1] == 0) {
             tsm->Breath(1);
         }
-        unsigned int rest = static_cast<unsigned int>(tsm->param[1]);
-        ccRingBufferTh* rp = reinterpret_cast<ccRingBufferTh*>(tsm->param[2]);
-        ccCdvd* cd = reinterpret_cast<ccCdvd*>(tsm->param[3]);
-        const unsigned int blocksize = rp->GetBlockSize();
-
-        while (rest) {
-            char* radrs = nullptr;
-            unsigned int rsize = rp->CheckWriteBlock(&radrs);
-            if (rsize) {
-                if (blocksize != rsize) {
-                    ccHalt();
-                }
-
-                if (rsize > rest) {
-                    rsize = rest;
-                }
-
-                const unsigned int sect = (rsize + 0x7FF) >> 11;
-                cd->ReadSt(sect, radrs);
-                rp->SetWriteBlock(rsize);
-                rest -= rsize;
-            }
-        }
-        rp->EndWriteBlock();
+        auto* buffer = tsm->GetPointer<ccRingBufferTh>(2);
+        ccCd->Read_Blocks(*buffer, static_cast<usize>(tsm->param[1]));
         tsm->param[1] = 0;
     }
 }
 
 void UngzipTh(ccTscb* tsm)
 {
-    tsm->name = const_cast<char*>("File Ungzip");
+    tsm->name = "File Ungzip";
     tsm->mask |= 6;
 
     for (;;) {
         while (tsm->param[1] == 0) {
             tsm->Breath(1);
         }
-        ccUngzip* ungzip = reinterpret_cast<ccUngzip*>(tsm->param[2]);
+        ccUngzip* ungzip = tsm->GetPointer<ccUngzip>(2);
         if (ungzip) {
-            ungzip->Decode(0);
+            ungzip->Decode();
         }
         tsm->param[1] = 0;
     }
 }
 
-// The loading itself, in its own function so its locals (and the heap memory they own) are gone
-// before the thread parks: a deleted thread's stack is never unwound.
+// Destroy locals before parking the thread. Deleting a fiber skips its destructors.
 static void LoadSceneFiles(ccTscb* tsm)
 {
-    imoq::Vector<PendingRead> pending;
-    for (unsigned int i = 0; i < g_sceneList.size(); ++i) {
-        auto& req = g_sceneList[i];
-        if (auto* loaded = FindLoaded(req)) {
+    std::vector<PendingRead> pending;
+    for (usize index = 0; index < g_sceneList.size(); ++index) {
+        auto& req = g_sceneList[index];
+        if (auto loaded = FindLoaded(req); loaded != g_loadedList.end()) {
             req.stream = loaded->stream;
             req.added = loaded->added;
         }
         else {
-            pending.push_back({ i, ResolveFile(req) });
+            pending.push_back({ index, ResolveFile(req) });
         }
     }
     // Preserve category dependencies and the requested order of standalone CCS files.
@@ -383,27 +341,19 @@ static void LoadSceneFiles(ccTscb* tsm)
     char* buff1 = static_cast<char*>(ccMemalign(0x80, 0x20000));
     rb0->OpenBuffer(buff0, 0x8000, 4);
     rb1->OpenBuffer(buff1, 0x8000, 4);
-    ccUngzip* ungzip = new ccUngzip;
-    ungzip->SetBuffer(rb1, rb0);
-    ccTscb* tsm0 = StartIdleThread(reinterpret_cast<void (*)(void*)>(FileReadTh), 14, 0x800);
-    ccTscb* tsm1 = StartIdleThread(reinterpret_cast<void (*)(void*)>(UngzipTh), 15, 0x10000);
+    ccUngzip ungzip(*rb1, *rb0);
+    ccTscb* tsm0 = ccStartThread(FileReadTh, 14, 0x800);
+    ccTscb* tsm1 = ccStartThread(UngzipTh, 15, 0x10000);
 
     for (const auto& read : pending) {
         auto& req = g_sceneList[read.request];
-#ifdef PC_PORT
-        // Loading at the hardware's speed: the whole entry read (inflated) at once and decoded from
-        // memory, in place of the File Read and Ungzip threads passing it on through the ring
-        // buffers a block a game tick (a game tick per file at the least). The game's way when
-        // memory is short, for the directly opened files, and with IMOQ_DISC_SPEED=1.
+        // Fall back to streaming when the entry does not fit in memory.
         if (req.category != kDirectCategory && PC_FastLoad()) {
             unsigned int need = read.file.compressed ? read.file.unpacked : read.file.size;
-            // From the heap's top (clear of the chunks the decode allocates from the bottom, so
-            // its freeing leaves no hole under them), null when there's no room (ccMemalign would
-            // halt) and the threads load it as they always did.
-            char* mem = (char*)ccMemalignTryTop(0x40, need + 0x40);
+            char* mem = static_cast<char*>(ccMemalignTryTop(0x40, need));
             if (mem && PC_ReadEntry(read.file.sector, read.file.size, read.file.compressed, mem, need)) {
                 ccStreamReader* rm = new ccStreamReader;
-                rm->OpenData(mem);
+                rm->OpenDataSize(mem, need);
                 req.stream = new ccStream(rm);
                 req.stream->DecodeSetup();
                 delete rm;
@@ -417,20 +367,18 @@ static void LoadSceneFiles(ccTscb* tsm)
                 ccFree(mem);
             }
         }
-#endif
         ccCd->StInit();
         ccCd->StStart(read.file.sector);
 
         if (read.file.compressed) {
-            tsm0->SetParam(2, reinterpret_cast<spointer>(rb1));
-            tsm1->SetParam(2, reinterpret_cast<spointer>(ungzip));
+            tsm0->SetParam(2, rb1);
+            tsm1->SetParam(2, &ungzip);
         }
         else {
-            tsm0->SetParam(2, reinterpret_cast<spointer>(rb0));
+            tsm0->SetParam(2, rb0);
             tsm1->SetParam(2, 0);
         }
 
-        tsm0->SetParam(3, reinterpret_cast<spointer>(ccCd));
         tsm0->SetParam(1, read.file.size);
         tsm1->SetParam(1, read.file.size);
         ccBreathThread(1);
@@ -452,15 +400,14 @@ static void LoadSceneFiles(ccTscb* tsm)
     ccDeleteThread(tsm0);
     ccFree(buff1);
     ccFree(buff0);
-    delete ungzip;
     delete rb1;
     delete rb0;
 
-    g_loadedList = g_sceneList;
+    // Drop the previous scene's allocation when loading a smaller scene.
+    g_loadedList = std::vector(g_sceneList);
     if (ccSnd) {
         ccSnd->wordsOffFlag = 0;
     }
-#ifdef PC_PORT
     if (PC_RoomTiming()) {
         long long bytes = 0;
         for (const auto& read : pending) {
@@ -468,13 +415,12 @@ static void LoadSceneFiles(ccTscb* tsm)
         }
         PC_RoomTime("files read (files, bytes)", static_cast<long long>(pending.size()), bytes);
     }
-#endif
 }
 
 static void ccFileListLoad(void* data)
 {
     ccTscb* tsm = static_cast<ccTscb*>(data);
-    tsm->name = const_cast<char*>("FILE_LOAD");
+    tsm->name = "FILE_LOAD";
     tsm->mask |= 0x16;
 
     LoadSceneFiles(tsm);
@@ -517,7 +463,6 @@ static void ccLoadFLStart()
     ccDeleteThread(tsm);
 }
 
-#ifdef PC_PORT
 extern "C" void ps2_log(const char* fmt, ...);
 // port/game/heap_debug.cpp (a CCS asked for but not loaded): the scene's file list
 void PC_SceneFileListLog()
@@ -571,9 +516,6 @@ extern "C" int PC_AssetsUnpack(const char* dir)
     return PC_AssetsUnpackAll(dir);
 }
 
-#endif
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/filelib_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/filelib_registry.inc"

@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
-"""Makes the executable's icon from the game: Kite's party portrait as a round badge.
+"""Build a Windows icon from Kite's portrait on the Quarantine disc.
 
-    tools/make_icon.py ISO OUT.ico [OUT.png]
-
-The portrait is the party panel's face of Kite (TEX_xwin_f00 in the menu category's
-XWIN_F00.CCS, menu.cpp: menuFaceCcsList), read from the disc image as tools/ccs_extract.py
-reads textures. It goes on a dark blue disc in a teal ring, like the panel's. OUT.ico holds
-16 to 256 pixel PNG images; OUT.png the 256 pixel one. The art comes from the game, so the
-icon is made at build time from your own disc image (CMake: IMOQ_ICON_ISO) and isn't kept in
-the repository.
+    python3 tools/make_icon.py QUARANTINE.iso OUT.ico [OUT.png]
 """
 import math
 import os

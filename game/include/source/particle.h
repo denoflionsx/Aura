@@ -4,6 +4,7 @@
 #include "libvu0.h"
 
 class ccParticle;
+class ccEffect;
 
 class ccChar;
 
@@ -67,9 +68,7 @@ public:
     /* 0x04 bit 1 */ unsigned char gSyncFlag : 1;
     /* 0x04 bit 2 */ unsigned char pSyncFlag : 1;
     /* 0x04 bit 3 */ unsigned char pStopFlag : 1;
-    /* 0x04 bit 4 */ unsigned char syncPosType : 1;
-    /* 0x04 bit 5 */ unsigned char syncPosType2 : 1;
-    /* 0x04 bit 6 */ int strFlag : 2;
+    bool strFlag;
     /* 0x05 bit 0 */ unsigned char pauseFlag : 1;
     /* 0x06 */ signed short pCnt;
     /* 0x08 */ signed short gAge;
@@ -77,9 +76,9 @@ public:
     /* 0x0C */ signed short pLife;
     /* 0x0E */ signed short pNum;
     /* 0x10 */ signed short regularlyOfst;
-    /* 0x14 */ void* syncRot;
-    /* 0x18 */ void* syncPos;
-    /* 0x1C */ void* syncPos2;
+    /* 0x14 */ float* syncRot;
+    /* 0x18 */ float* syncPos;
+    /* 0x1C */ float* syncPos2;
     /* 0x20 */ int* syncSW;
     /* 0x24 */ float gRate;
     /* 0x28 */ float gRateCnt;
@@ -97,9 +96,7 @@ public:
     /* 0xF0 */ char killFlag;
     /* 0xF1 */ char endFlag;
     /* 0xF4 */ unsigned int sn;
-#ifdef PC_PORT
     float pcAgeFrac; // gAge's sub-tick remainder
-#endif
 
     ccParticleGenerator(
         ccParticleGeneratorParam* gen,
@@ -121,7 +118,6 @@ public:
 
     void SyncPos(float* p)
     {
-        syncPosType = 0;
         syncPos = p;
     }
 }; /* size 0x100 */
@@ -162,11 +158,9 @@ public:
     /* 0x9C */ unsigned short rotate[4];
     /* 0xA4 */ signed short ofstD;
     /* 0xA6 */ signed short ofstR;
-#ifdef PC_PORT
     float colorFrac;
     float rotFrac[4];
     float rot3Frac[3]; // force type 3: sub-unit spin carried
-#endif
 
     void Setup(ccParticleGenerator* gp, int t, int x, int flag);
     void Main();
@@ -179,10 +173,10 @@ void ccParticleExplode(float* pos, float* speed, float scale, int type);
 
 class ccConditionEffect {
 public:
-    /* 0x00 */ ccParticleGenerator* gene[5];
-    /* 0x14 */ void* eff;
-    /* 0x18 */ unsigned int effSN;
-    /* 0x1C */ signed int now;
+    ccParticleGenerator* gene[5]{};
+    ccEffect* eff = nullptr;
+    u32 effSN = 0;
+    int now;
 
     ccConditionEffect(ccChar* cp, int now);
     ~ccConditionEffect();
@@ -202,6 +196,7 @@ public:
     unsigned short pat : 8;
 }; /* size 0x2 */
 
+void ccDetachParticles(const ccChar* character);
 void ccThParticle(void* data);
 void ccParticleHitMark(float* pos);
 void ccParticleHeal(ccChar* cp, int);

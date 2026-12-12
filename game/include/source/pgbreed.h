@@ -83,7 +83,8 @@ public:
     /* 0x320 */ sceVu0FVECTOR testpos;
 
     ccPGuso(ccEntry* ent);
-    unsigned char main();
+    ~ccPGuso() override;
+    unsigned char main() override;
     void adultMain();
     void move();
     void JudgeGrowth(GROWTH_PARAM* gp, short (&judge)[6]);

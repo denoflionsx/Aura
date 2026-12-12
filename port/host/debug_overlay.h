@@ -24,6 +24,8 @@ void shutdown();
 
 void on_dpi_changed();
 bool wants_pointer();
+bool Controller_Menu();
+void Toggle_Controller_Menu();
 float ui_scale();
 inline float px(float v) { return v * ui_scale(); }
 

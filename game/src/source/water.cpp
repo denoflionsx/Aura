@@ -4,10 +4,8 @@
 #include "system/syslayer.h"
 #include "system/sysview.h"
 #include "system/system.h"
-#ifdef PC_PORT
 #include "portability.h"
 #include "pc_vk_render.h"
-#endif
 
 namespace {
 
@@ -56,7 +54,7 @@ void waterUVModifi(ccObj* obj)
 {
     WaterUVScratch* s;
     if (obj->CheckBoundingBox()) {
-        s = (WaterUVScratch*)ccSpadAlloc(sizeof(WaterUVScratch));
+        s = static_cast<WaterUVScratch*>(ccSpadAlloc(sizeof(WaterUVScratch)));
 
         sceVu0CopyVector(s->pos, obj->matrix[3]);
 
@@ -102,22 +100,15 @@ void waterUVModifi(ccObj* obj)
 
             s->u /= waterWidth;
             s->v /= 448.0f;
-#ifdef PC_PORT
             // Off-screen vertices have negative coordinates; the PS2's conversion makes them 0.
             s->stData[s->i].s = pc_fptoui(256.0f * s->u);
             s->stData[s->i].t = pc_fptoui(256.0f * s->v);
-#else
-            s->stData[s->i].s = 256.0f * s->u;
-            s->stData[s->i].t = 256.0f * s->v;
-#endif
             s->i++;
             s->vertexNum--;
         }
-#ifdef PC_PORT
         PC_VkMarkDynamicMmat(s->mat);
-#endif
 
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
     }
 }
 
@@ -128,7 +119,7 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
         return 0;
     }
 
-    s = (WaterUVClipScratch*)ccSpadAlloc(sizeof(WaterUVClipScratch));
+    s = static_cast<WaterUVClipScratch*>(ccSpadAlloc(sizeof(WaterUVClipScratch)));
 
     sceVu0CopyVector(s->pos, obj->matrix[3]);
     sceVu0SubVector(s->wp, camPos, s->pos);
@@ -136,7 +127,7 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
     s->l = sqrt(s->wp[0] * s->wp[0] + s->wp[1] * s->wp[1]);
 
     if (s->l > clp) {
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
         return 0;
     }
 
@@ -182,20 +173,13 @@ int waterUVModifi2(ccObj* obj, float* camPos, float clp)
 
         s->u /= waterWidth;
         s->v /= 448.0f;
-#ifdef PC_PORT
         s->stData[s->i].s = pc_fptoui(256.0f * s->u);
         s->stData[s->i].t = pc_fptoui(256.0f * s->v);
-#else
-        s->stData[s->i].s = 256.0f * s->u;
-        s->stData[s->i].t = 256.0f * s->v;
-#endif
         s->i++;
         s->vertexNum--;
     }
-#ifdef PC_PORT
     PC_VkMarkDynamicMmat(s->mat);
-#endif
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 1;
 }

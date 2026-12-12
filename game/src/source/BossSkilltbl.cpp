@@ -1045,7 +1045,5 @@ ccSkillParam
           "\203N\203r\203A04\201F\227\213\225\372\216\313\201i\215\305\214\343\202\314\210\352\214\202\201j\201F\000\000\000" },
     };
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/BossSkilltbl_registry.inc" // (the asset overlay's text patching)
-#endif

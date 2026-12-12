@@ -1,7 +1,7 @@
 #ifndef SOURCE_ACCES_H
 #define SOURCE_ACCES_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/rect.h"
 #include "system/system.h"
 
@@ -14,7 +14,7 @@ class ccTscb;
 
 class Acces_control {
 public:
-    /* 0x00 */ imoq::Vector<WallData*> wallList;
+    /* 0x00 */ std::vector<WallData*> wallList;
     /* 0x0C */ int pushflg;
     /* 0x10 */ int pushcnt;
     /* 0x14 */ int listNO;

@@ -983,11 +983,6 @@ ccBossEffIceMissile::~ccBossEffIceMissile()
     }
 }
 
-static inline void SetSyncRot(ccParticleGenerator* gp, float* rot)
-{
-    gp->syncRot = rot;
-}
-
 ccBossEffIceMissile::ccBossEffIceMissile(sceVu0FVECTOR* vec, int ModelFlg, ccBossEffMissileCB func, ccBossCam* Cam)
 {
     const char* CMPSTR;
@@ -1052,7 +1047,7 @@ ccBossEffIceMissile::ccBossEffIceMissile(sceVu0FVECTOR* vec, int ModelFlg, ccBos
 
     Pgp = new ccParticleGenerator(&MissileSmokeGenerator[0], &MissileSmokeForceField[0], 0, 0, 0);
     Pgp->SyncPos(Pos);
-    SetSyncRot(Pgp, Rot);
+    Pgp->syncRot = Rot;
     if (Pgp) {
         Pgp->distSW = 0;
     }
@@ -1296,12 +1291,12 @@ ccBossEffLightningMissile::ccBossEffLightningMissile(sceVu0FVECTOR* vec, int Mod
     Pgp = 0;
     Pgp = new ccParticleGenerator(&MissileSmokeGenerator[1], &MissileSmokeForceField[12], 0, 0, 0);
     Pgp->SyncPos(Pos);
-    SetSyncRot(Pgp, Rot);
+    Pgp->syncRot = Rot;
     Pgp->SetDistSW(0);
 
     Pgp2 = new ccParticleGenerator(&MissileSmokeGenerator[2], &MissileSmokeForceField[1], 0, 0, 0);
     Pgp2->SyncPos(Pos);
-    SetSyncRot(Pgp2, Rot);
+    Pgp2->syncRot = Rot;
     if (Pgp2) {
         Pgp2->SetDistSW(0);
     }
@@ -1570,14 +1565,14 @@ ccBossEffBlazeMissile::ccBossEffBlazeMissile(sceVu0FVECTOR* vec, int ModelFlg, c
 
     Pgp = new ccParticleGenerator(&MissileSmokeGenerator[3], &MissileSmokeForceField[2], 0, 0, 0);
     Pgp->SyncPos(Pos);
-    SetSyncRot(Pgp, Rot);
+    Pgp->syncRot = Rot;
     if (Pgp) {
         Pgp->distSW = 0;
     }
 
     Pgp2 = new ccParticleGenerator(&MissileSmokeGenerator[4], &MissileSmokeForceField[3], 0, 0, 0);
     Pgp2->SyncPos(Pos);
-    SetSyncRot(Pgp2, Rot);
+    Pgp2->syncRot = Rot;
     if (Pgp2) {
         Pgp2->distSW = 0;
     }
@@ -4739,7 +4734,7 @@ ccBossEffBrightMagicSquare::ccBossEffBrightMagicSquare(float* sp, float* dirc, f
         imoq::FormatText(cltChar, "CLT_x000c%d", type - 3);
     }
     else {
-        imoq::FormatText(cltChar, "CLT_x000");
+        imoq::CopyText(cltChar, "CLT_x000");
     }
 
     ccscPtcl = ccStream::GetCCSAdrs("particle");
@@ -5046,7 +5041,7 @@ void ccBossEffRockTower::Draw()
     }
 
     if (fixed && m_actProccess++ >= 30 && m_actProccess % 12 == 0) {
-        ccSeOnNote(56, (abs(ccRand()) & 7) + 60);
+        ccSeOnNote(56, (abs(ccRand() % 8)) + 60);
     }
 
     if (bAllEnd) {
@@ -8023,8 +8018,7 @@ ccBossEffPhantom::ccBossEffPhantom(float* pos, float dirc)
         gp = new ccParticleGenerator(gen, ff, 0, 0, 0);
         if (gp) {
             gp->pTexMod = (i & 7) + 109;
-            gp->syncPosType = 0;
-            gp->syncPos = tbl->pos;
+            gp->SyncPos(tbl->pos);
             startParticleGenerator(gp);
             gp->pauseFlag = 1;
         }
@@ -8871,7 +8865,5 @@ void ccBossEffGenerateEyeCreate(float* pos)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/bosseff_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/bosseff_registry.inc"

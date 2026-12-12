@@ -3,18 +3,15 @@
 #include "source/calc.h"
 #include "system/libccs2.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 
 class ccEnemy4 : public ccEnemy {
 public:
-    /* 0x340 */ ccEnemyWeaponCtrl* wc;
-
     ccEnemy4(ccEntry* ent);
-    void think();
-    void action();
+    void think() override;
+    void action() override;
     void moveE4();
-    void exclusive();
-    void note(ccAnmNote* note);
+    void exclusive() override;
+    void note(ccAnmNote* note) override;
 }; /* size 0x350 */
 
 ccChunkName e4x1AnmTbl[11] = {
@@ -58,24 +55,9 @@ static ccEnemyWpInfo e4w1WpInfo[1] = {
     { "", "OBJ_e4w1rod1", 0x1F92, 0.7f, 0.0f, 0, 1, 1, { { 20.0f, 0.0f, 150.0f, 1.0f } } },
 };
 
-static void ccDestEnemy4(ccEntryObj* obj);
-
 ccChar* ccEntryEnemy4(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemy4(ent);
-    return ew;
-}
-
-static void ccDestEnemy4(ccEntryObj* obj)
-{
-    ccEnemy4* gw;
-    ccEnemyWeaponCtrl* wc;
-
-    gw = (ccEnemy4*)obj;
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
+    return new ccEnemy4(ent);
 }
 
 ccEnemy4::ccEnemy4(ccEntry* ent)
@@ -110,18 +92,17 @@ ccEnemy4::ccEnemy4(ccEntry* ent)
         break;
     }
 
-    wc = 0;
     switch (eneType) {
     case 0:
-        wc = new ccEnemyWeaponCtrl(2, e4x1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, e4x1WpInfo, this);
         break;
 
     case 1:
-        wc = new ccEnemyWeaponCtrl(1, e4m1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, e4m1WpInfo, this);
         break;
 
     case 2:
-        wc = new ccEnemyWeaponCtrl(1, e4w1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, e4w1WpInfo, this);
         break;
     }
 
@@ -145,7 +126,6 @@ ccEnemy4::ccEnemy4(ccEntry* ent)
         break;
     }
 
-    destFunc = ccDestEnemy4;
 }
 
 void ccEnemy4::think()
@@ -319,19 +299,17 @@ void ccEnemy4::moveE4()
 
 void ccEnemy4::exclusive()
 {
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 }
 
 void ccEnemy4::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemy4_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemy4_registry.inc"

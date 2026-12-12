@@ -13,6 +13,7 @@
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -2904,7 +2905,7 @@ void import_skinned(Folder& folder, const std::string& path, const Mesh& mesh, c
                         all = close(t[(r + j) % 3], candidates[k][j]);
                     }
                     if (all) {
-                        candidates.erase(candidates.begin() + static_cast<long>(k));
+                        candidates.erase(candidates.begin() + static_cast<std::ptrdiff_t>(k));
                         matched = true;
                     }
                 }
@@ -3740,7 +3741,7 @@ void import_animations(Folder& folder, const Doc& doc, std::vector<std::string>&
                 all_same = same_transform(*tracks, changed, checked[k]);
             }
             if (all_same) {
-                edits.erase(edits.begin() + static_cast<long>(i));
+                edits.erase(edits.begin() + static_cast<std::ptrdiff_t>(i));
             }
             else {
                 i++;
@@ -4009,9 +4010,9 @@ IndexedImage quantize(const std::vector<uint8_t>& rgba, int w, int h)
         }
         std::vector<uint32_t>& box = boxes[best];
         size_t mid = box.size() / 2;
-        std::nth_element(box.begin(), box.begin() + static_cast<long>(mid), box.end(),
+        std::nth_element(box.begin(), box.begin() + static_cast<std::ptrdiff_t>(mid), box.end(),
             [&](uint32_t a, uint32_t b) { return rgba[a * 4u + best_channel] < rgba[b * 4u + best_channel]; });
-        std::vector<uint32_t> upper(box.begin() + static_cast<long>(mid), box.end());
+        std::vector<uint32_t> upper(box.begin() + static_cast<std::ptrdiff_t>(mid), box.end());
         box.resize(mid);
         boxes.push_back(std::move(upper));
     }
@@ -4091,7 +4092,7 @@ Bytes material_image(const Doc& doc, const fs::path& gltf_dir, const Json& mater
     if (offset + length > buffer.size()) {
         throw std::runtime_error("an image runs past its buffer's end");
     }
-    return Bytes(buffer.begin() + static_cast<long>(offset), buffer.begin() + static_cast<long>(offset + length));
+    return Bytes(buffer.begin() + static_cast<std::ptrdiff_t>(offset), buffer.begin() + static_cast<std::ptrdiff_t>(offset + length));
 }
 
 // A name for the CCS: letters, digits and _ (up to 20).
@@ -4339,7 +4340,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 const std::string& type = c.at("type").str();
                 if ((type == "Texture" && c.at("texture").as_int() == tex_id) || (type == "Clut" && c.at("clut").as_int() == clut_id) ||
                     (type == "Material" && c.at("material").as_int() == mat_id)) {
-                    chunks.items().erase(chunks.items().begin() + static_cast<long>(i));
+                    chunks.items().erase(chunks.items().begin() + static_cast<std::ptrdiff_t>(i));
                     if (i <= last && last > 0) {
                         last--;
                     }
@@ -4382,10 +4383,10 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             auto& items = chunks.items();
             size_t at = std::min(last + 1, items.size());
             if (direct) {
-                items.insert(items.begin() + static_cast<long>(at), { tex, mat });
+                items.insert(items.begin() + static_cast<std::ptrdiff_t>(at), { tex, mat });
             }
             else {
-                items.insert(items.begin() + static_cast<long>(at), { clut, tex, mat });
+                items.insert(items.begin() + static_cast<std::ptrdiff_t>(at), { clut, tex, mat });
             }
             made[name] = mat_id;
             std::string format = direct ? std::string("32-bit colour") : std::to_string(colours) + " colours";
@@ -4522,7 +4523,7 @@ std::vector<std::string> new_bones(const fs::path& directory, const std::vector<
                     }
                 }
                 bones.push_back({ name, parent, &doc, n });
-                pending.erase(pending.begin() + static_cast<long>(k));
+                pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(k));
                 progress = true;
             }
             if (!progress) {
@@ -4561,7 +4562,7 @@ std::vector<std::string> new_bones(const fs::path& directory, const std::vector<
         clump->find("nodes")->push(Json(b.id));
         added.push_back(b.name);
     }
-    chunks.items().insert(chunks.items().begin() + static_cast<long>(last_obj + 1), obj_chunks.begin(), obj_chunks.end());
+    chunks.items().insert(chunks.items().begin() + static_cast<std::ptrdiff_t>(last_obj + 1), obj_chunks.begin(), obj_chunks.end());
     // Each animation's names: the external objects before its Anime chunk link its names to the
     // clump's objects; its new ones go after them, under its own name for the parent.
     std::map<std::string, std::map<std::string, long long>> anim_ids; // animation file -> bone -> its name there
@@ -4608,7 +4609,7 @@ std::vector<std::string> new_bones(const fs::path& directory, const std::vector<
             exts.push_back(e);
         }
         size_t at = last_ext == i ? i : last_ext + 1;
-        chunks.items().insert(chunks.items().begin() + static_cast<long>(at), exts.begin(), exts.end());
+        chunks.items().insert(chunks.items().begin() + static_cast<std::ptrdiff_t>(at), exts.begin(), exts.end());
         i += exts.size();
         anim_ids[chunks[i].at("data").str()] = std::map<std::string, long long>();
         for (const NewBone& b : bones) {
@@ -4694,7 +4695,7 @@ std::vector<std::string> new_bones(const fs::path& directory, const std::vector<
             ctrl.set("tracks", tracks);
             ctrls.push_back(ctrl);
         }
-        anim_chunks->items().insert(anim_chunks->items().begin() + static_cast<long>(last_ctrl), ctrls.begin(), ctrls.end());
+        anim_chunks->items().insert(anim_chunks->items().begin() + static_cast<std::ptrdiff_t>(last_ctrl), ctrls.begin(), ctrls.end());
         write_if_changed(anim_path, dumps(anim));
     }
     ps2_log("[blender] %s: %zu new bone(s) (%zu now), in %zu animation(s)", directory.filename().u8string().c_str(), bones.size(), total, anim_ids.size());

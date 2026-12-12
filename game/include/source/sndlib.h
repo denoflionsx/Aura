@@ -64,9 +64,8 @@ public:
     /* 0x004 */ int bgmVol;
     /* 0x008 */ int seVol;
     /* 0x00C */ int outputMode;
-    /* 0x010 */ spointer iopSQAddrOld;
+    /* 0x010 */ int iopSQAddrOld;
     /* 0x014 */ unsigned char standby;
-    /* 0x015 */ unsigned char loadFlag;
     /* 0x016 */ unsigned char sndDebugFlag;
     /* 0x017 */ unsigned char gameStart;
     /* 0x018 */ int fieldNum;
@@ -81,7 +80,7 @@ public:
     /* 0x062 */ unsigned char moviePlayerFlag;
     /* 0x063 */ unsigned char gateHackFlag;
     /* 0x064 */ unsigned char sqNum;
-    /* 0x065 */ char loopID[8];
+    /* 0x065 */ signed char loopID[8];
     /* 0x070 */ SQTBL sqtbl[3];
     /* 0x094 */ SQ_FADE fade[3];
     /* 0x0D0 */ SELECTSE selWordsBuf[4];
@@ -94,10 +93,8 @@ public:
     /* 0x105 */ char stageParam;
     /* 0x108 */ int free[4];
     /* 0x120 */ sceVu0FVECTOR freeVec; // sceVu0FVECTOR
-    /* 0x130 */ unsigned char rpcCmd;
-    /* 0x131 */ unsigned char rpcCmd3;
-    /* 0x132 */ unsigned char waterFlag;
-    /* 0x133 */ unsigned char tobjFlag;
+    /* 0x132 */ signed char waterLoop;
+    /* 0x133 */ signed char objectLoop;
     /* 0x134 */ unsigned char soundOffFlag;
     /* 0x135 */ unsigned char bgmWavFlag;
     /* 0x136 */ unsigned char evVoiceFlag;

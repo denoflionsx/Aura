@@ -9,6 +9,7 @@
 #include "ps2/vif.h"
 
 #include "libdma.h"
+#include "pc_guest_ptr.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -134,7 +135,7 @@ ChainEnd run_chain(int ch, const uint64_t* tag, bool tte, bool tie)
         }
         deliver(ch, data, qwc);
         result.tag_lo = static_cast<uint32_t>(lo);
-        result.madr = data + qwc * 2;
+        result.madr = qwc ? data + qwc * 2 : data;
         bool irq = (lo >> 31) & 1;
         if (end || reinterpret_cast<uintptr_t>(next) < 0x10000 || (irq && tie)) {
             return result;
@@ -161,8 +162,8 @@ void sceDmaSend(sceDmaChan* d, void* tag)
     ps2::dma_wait_idle("sceDmaSend"); // runs here, after any display list already started
     {
         std::lock_guard<std::recursive_mutex> lock(g_mutex);
-        if (!ps2::is_dma_addressable(tag)) {
-            ps2_log("[dma] tag %p is above 2 GiB; it must come from guest memory", tag);
+        if (!tag || !ps2::is_dma_addressable(tag)) {
+            ps2_log("[dma] invalid tag %p (expected guest memory below 256 MiB)", tag);
             return;
         }
         // sceDmaSend always starts the channel in source-chain mode.
@@ -198,7 +199,7 @@ DmaChainEnd dma_run_chain(int channel, uint32_t tadr, bool tte, bool tie)
         gs::gif_path_end(3);
     }
     out.tag_lo = end.tag_lo;
-    out.madr = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(end.madr));
+    out.madr = PC_Guest_Address(end.madr);
     return out;
 }
 

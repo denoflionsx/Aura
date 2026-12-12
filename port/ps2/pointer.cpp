@@ -1,8 +1,8 @@
+#include "include/pc_frames.h"
 #include "ps2/pointer.h"
 
 #include <mutex>
 
-extern "C" int g_swap_count; // port/ps2/libgraph.cpp: the game's frames
 
 namespace ps2::pointer {
 
@@ -22,7 +22,7 @@ int g_wheel_at = -10;
 
 int now()
 {
-    return g_swap_count;
+    return gSwapCount.load();
 }
 } // namespace
 

@@ -58,9 +58,7 @@ static const short paralysisTime = 7.5f * 60;
 static const short speedDownTime = 15.0f * 60;
 
 PLWORK plw;
-#ifdef PC_PORT
 ccPlayer* pcLivePlayer;
-#endif
 sceVu0FVECTOR spp;
 
 int ghoFlag;
@@ -125,7 +123,7 @@ void ccThPlayer(void* data)
     tsm->name = "PLAYER";
     SetDeleteFunc(tsm, ccThPlayerDelete, 0);
 
-    pw = (ccPlayer*)tsm->GetParamValue(0);
+    pw = tsm->GetPointer<ccPlayer>(0);
 
     pgRideFlag = 0;
     pgR = 0;
@@ -149,7 +147,7 @@ ccSpcChar* ccPlayerStart(int listNum, int cmd)
     plw.pw = new ccPlayer(listNum);
 
     fTscb = ccStartThread(ccThPlayer, 0x31, 0x1000);
-    fTscb->param[0] = (spointer)plw.pw;
+    fTscb->SetParam(0, plw.pw);
     fTscb->param[1] = cmd;
 
     return plw.pw;
@@ -342,19 +340,15 @@ ccPlayer::ccPlayer(int listNum)
             clp = clp->next;
         }
     }
-#ifdef PC_PORT
     pcLivePlayer = this;
-#endif
 }
 
 ccPlayer::~ccPlayer()
 {
     int n;
-#ifdef PC_PORT
     if (pcLivePlayer == this) {
         pcLivePlayer = 0;
     }
-#endif
     delete anm;
     delete clump;
 
@@ -713,40 +707,20 @@ int ccPlayer::ControlMove()
 
 float ccPlayer::PadLeverPower(float p)
 {
-    signed short jd;
-    signed short cd;
-
-    // The dead zone and response curve use the integer stick magnitude.
-    jd = p;
-
-    if (jd < 64) {
-        cd = 0;
+    const int magnitude = static_cast<int>(p);
+    if (magnitude < 64) {
         targetCount = 0;
+        return 0.0f;
     }
-    else if (jd < 128) {
-        cd = (jd - 64) * 3 / 2 + 32;
-        if (targetCount < 4) {
-            if (PC_IsFixedTick()) {
-                targetCount++;
-            }
-            if (cmndTarget) {
-                cd = 0;
-            }
+    if (targetCount < 4) {
+        if (PC_IsFixedTick()) {
+            targetCount++;
+        }
+        if (cmndTarget) {
+            return 0.0f;
         }
     }
-    else if (jd >= 128) {
-        cd = (int)jd;
-        if (targetCount < 4) {
-            if (PC_IsFixedTick()) {
-                targetCount++;
-            }
-            if (cmndTarget) {
-                cd = 0;
-            }
-        }
-    }
-
-    return cd;
+    return static_cast<float>(magnitude < 128 ? (magnitude - 64) * 3 / 2 + 32 : magnitude);
 }
 
 void ccPlayer::AnimCtrl()
@@ -1038,7 +1012,7 @@ void ccPlayer::AnimCtrl()
                     cnt++;
                 }
             }
-            else if (cnt >= FO_TIME) {
+            else {
                 anmFlag = 0;
                 SetActNum(2);
                 SetActNumOld(-1);
@@ -1070,7 +1044,7 @@ void ccPlayer::AnimCtrl()
                         cnt++;
                     }
                 }
-                else if (cnt >= FI_TIME) {
+                else {
                     t = 0.5f;
                     restraintSW = 0;
                     cnt = 0;
@@ -1104,7 +1078,7 @@ void ccPlayer::AnimCtrl()
                 cnt++;
             }
         }
-        else if (cnt >= FI_WAIT + FI_TIME) {
+        else {
             t = 1.0f;
             restraintSW = 0;
             cnt = 0;

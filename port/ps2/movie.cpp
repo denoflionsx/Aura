@@ -22,6 +22,7 @@
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -208,7 +209,7 @@ private:
         if (m_buf.size() - m_pos >= n) {
             return true;
         }
-        m_buf.erase(m_buf.begin(), m_buf.begin() + static_cast<long>(m_pos));
+        m_buf.erase(m_buf.begin(), m_buf.begin() + static_cast<std::ptrdiff_t>(m_pos));
         m_pos = 0;
         while (m_buf.size() < n && m_read < m_size) {
             uint32_t sectors = std::min<uint32_t>(32, (m_size - m_read + 2047) / 2048);
@@ -251,7 +252,7 @@ public:
                 m_channels = 2;
                 m_interleave = 512;
             }
-            m_in.erase(m_in.begin(), m_in.begin() + static_cast<long>(ssbd + 8));
+            m_in.erase(m_in.begin(), m_in.begin() + static_cast<std::ptrdiff_t>(ssbd + 8));
             m_started = true;
         }
         size_t block = m_interleave * static_cast<size_t>(m_channels);
@@ -267,7 +268,7 @@ public:
             }
             used += block;
         }
-        m_in.erase(m_in.begin(), m_in.begin() + static_cast<long>(used));
+        m_in.erase(m_in.begin(), m_in.begin() + static_cast<std::ptrdiff_t>(used));
     }
     int rate() const { return m_rate; }
 

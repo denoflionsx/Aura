@@ -9,6 +9,7 @@
 
 struct SDL_Window;
 struct SDL_Renderer;
+struct SDL_Gamepad;
 union SDL_Event;
 
 typedef enum SDL_Scancode {

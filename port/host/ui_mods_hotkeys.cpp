@@ -25,8 +25,6 @@ namespace host::ui_mods {
 
 namespace {
 
-const int kMods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT;
-
 // The player's choices: "mod\tid" -> the key ("" when cleared). Loaded once, saved when changed.
 std::map<std::string, std::string> g_saved;
 bool g_saved_loaded = false;

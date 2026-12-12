@@ -1,10 +1,5 @@
-// libgraph, ported from IMOQ_Decomp/src/sdk/sceGs*.c.
-//
-// The decomp's libgraph headers use `unsigned long` as a 64-bit register type,
-// which is 32-bit on Windows. This file therefore does not include them: the
-// SDK structs are handled as arrays of 64-bit register words at the offsets the
-// headers document, and the functions keep C linkage so the game links to them
-// whatever header it was compiled against.
+// libgraph register words are 64 bits even on Windows.
+#include "include/pc_frames.h"
 #include "ps2/packet_census.h"
 #include "ps2/gs.h"
 #include "ps2/game_hooks.h"
@@ -166,23 +161,22 @@ int sceGsSyncPath(int, unsigned short)
     return 0; // the started display lists have finished
 }
 
-// The SDK's VSync() polls the interrupt status: the calling thread keeps the EE (no other
-// thread runs) until the vblank, delivering interrupts meanwhile.
-int g_syncv_calls;    // for the --frames report
-double g_syncv_ms;     // time spent waiting for vblank
-std::atomic<int> g_in_syncv; // the game waits in sceGsSyncV now (clock.h: a deterministic run's pacing)
+static std::atomic<int> sSyncCalls {};
+static std::atomic<int64_t> sSyncWaitNs {};
+static std::atomic<bool> sInSync {};
+
 int sceGsSyncV(int)
 {
     auto t0 = std::chrono::steady_clock::now();
-    __atomic_add_fetch(&g_syncv_calls, 1, __ATOMIC_RELEASE);
     uint64_t start = g_vblank_count;
-    g_in_syncv = 1;
+    ++sSyncCalls;
+    sInSync = true;
     ps2::notify_frame_end();
     ps2::kernel_wait_until([](void* p) { return g_vblank_count != *static_cast<uint64_t*>(p) || ps2::kernel_exited(); }, &start);
-    g_in_syncv = 0;
-    auto waited = std::chrono::steady_clock::now() - t0;
-    g_syncv_ms += std::chrono::duration<double, std::milli>(waited).count();
-    ps2::perf::add(ps2::perf::counters().ee_vsync_wait_ns, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(waited).count()));
+    sInSync = false;
+    auto waited = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+    sSyncWaitNs += waited;
+    ps2::perf::add(ps2::perf::counters().ee_vsync_wait_ns, static_cast<uint64_t>(waited));
     return g_gparam.inter_mode == 1 ? g_field.load() : 1;
 }
 
@@ -315,13 +309,9 @@ void sceGsSetDefDBuff(void* dbuff, short psm, short w, short h, short ztest, sho
     }
 }
 
-
-int g_swap_count; // game frames, for the --frames report
-long g_host_frame; // host frames (main loop), for debug triggers
-
 int sceGsSwapDBuff(void* dbuff, int id)
 {
-    g_swap_count++;
+    ++gSwapCount;
     ps2::perf::add(ps2::perf::counters().game_frames, 1);
     ps2::census::frame();
     ps2::debug_save_poll();
@@ -334,13 +324,13 @@ int sceGsSwapDBuff(void* dbuff, int id)
     static const char* hash_swaps = std::getenv("IMOQ_HASH_SWAPS");
     if (hash_swaps) {
         for (const char* p = hash_swaps; *p;) {
-            if (std::atoi(p) == g_swap_count) {
+            if (std::atoi(p) == gSwapCount.load()) {
                 const uint64_t* m = reinterpret_cast<const uint64_t*>(ps2::ee_ram());
                 uint64_t h = 0xcbf29ce484222325ull;
                 for (size_t i = 0; i < ps2::ee_ram_size() / 8; i++) {
                     h = (h ^ m[i]) * 0x100000001b3ull;
                 }
-                ps2_log("[hash] game frame %d: EE RAM %016llx", g_swap_count, static_cast<unsigned long long>(h));
+                ps2_log("[hash] game frame %d: EE RAM %016llx", gSwapCount.load(), static_cast<unsigned long long>(h));
             }
             while (*p && *p != ',') {
                 p++;
@@ -443,10 +433,16 @@ int sceGsExecLoadImage(void* image, u128* src)
 namespace ps2 {
 int syncv_count()
 {
-    return __atomic_load_n(&g_syncv_calls, __ATOMIC_ACQUIRE);
+    return sSyncCalls.load();
 }
+
+double syncv_wait_ms()
+{
+    return sSyncWaitNs.load() / 1.0e6;
+}
+
 bool game_waits_for_vblank()
 {
-    return g_in_syncv.load() != 0;
+    return sInSync.load();
 }
 } // namespace ps2

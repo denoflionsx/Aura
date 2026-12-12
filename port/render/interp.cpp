@@ -108,10 +108,14 @@ bool is_camera_pose_cut(const Mat4& a, const Mat4& b)
 }
 
 template <typename T>
-void index_prev(const std::vector<T>& src, std::unordered_map<uint64_t, const T*>& dst)
+void index_prev(const std::vector<T>& src, std::unordered_map<const void*, const T*>& dst)
 {
     dst.reserve(src.size());
-    for (const auto& item : src) if (item.instance_id != 0) dst[item.instance_id] = &item;
+    for (const auto& item : src) {
+        if (item.instance_id) {
+            dst[item.instance_id] = &item;
+        }
+    }
 }
 
 } // namespace
@@ -181,9 +185,11 @@ void build_interp_context(const RenderFrame* prev, const RenderFrame& curr, floa
     }
 }
 
-Mat4 resolve_object_matrix(const InterpContext& ctx, uint64_t instance_id, const Mat4& curr_lw, const Mat4* prev_lw, uint64_t camera_id)
+Mat4 resolve_object_matrix(const InterpContext& ctx, const void* instance_id, const Mat4& curr_lw, const Mat4* prev_lw, const void* camera_id)
 {
-    if (!ctx.enabled || instance_id == 0 || !prev_lw || (camera_id != 0 && ctx.is_camera_cut(camera_id))) return curr_lw;
+    if (!ctx.enabled || !instance_id || !prev_lw || (camera_id && ctx.is_camera_cut(camera_id))) {
+        return curr_lw;
+    }
     float dx = curr_lw[12] - (*prev_lw)[12], dy = curr_lw[13] - (*prev_lw)[13], dz = curr_lw[14] - (*prev_lw)[14];
     return (dx * dx + dy * dy + dz * dz > 1200.0f * 1200.0f) ? curr_lw : interp_trs(*prev_lw, curr_lw, ctx.alpha);
 }
@@ -192,7 +198,7 @@ void resolve_bones(const InterpContext& ctx, const SkinnedMeshCmd& curr, const R
 {
     out_bones.resize(curr.bone_count);
     const SkinnedMeshCmd* prev_cmd = nullptr;
-    if (ctx.enabled && ctx.prev_frame && curr.instance_id != 0 && !ctx.is_camera_cut(curr.camera_id)) {
+    if (ctx.enabled && ctx.prev_frame && curr.instance_id && !ctx.is_camera_cut(curr.camera_id)) {
         if (auto it = ctx.prev_skinned.find(curr.instance_id); it != ctx.prev_skinned.end() && it->second->bone_count == curr.bone_count)
             prev_cmd = it->second;
     }

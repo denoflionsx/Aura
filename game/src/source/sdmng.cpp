@@ -1,9 +1,8 @@
-#ifdef PC_PORT
 // UI mods' data kept with a save (port/ps2/savedata.h)
 enum { IMOQ_SAVEDATA_MAX = 0x10000 };
 extern "C" int imoq_savedata_file(unsigned char* out, int max);
 extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
-#endif
+#include <vector>
 #include "source/testhook.h"
 #include <algorithm>
 #include <iterator>
@@ -217,7 +216,7 @@ static int ReadSlotFile(int port, int fileNum, int file, void* buf, int size, in
 static bool ReadSaveExtension(int port, int fileNum, ccSaveExtension& out)
 {
     out.Clear();
-    imoq::Vector<unsigned char> buf(kSaveExtensionMaxBytes);
+    std::vector<unsigned char> buf(kSaveExtensionMaxBytes);
     const int size = ccMc->SlotRead(port, fileNum, ccMcard::kSlotExt, buf.data(), std::ssize(buf));
     if (size == ccMcard::kSlotMissing) {
         return true;
@@ -869,7 +868,6 @@ int ccSaveSys::ReadSlot(int vol)
     // save the ccSaveDataEx block and checksum both
     const bool unified = vol == imoq::kUnifiedSaveVolume;
     const bool hasEx = vol > 1;
-#ifdef PC_PORT
     // The card holds the PS2's layout (PC_SaveDataPack): read the file's bytes, check them, then
     // unpack them into the native records.
     const int size = hasEx ? PC_SAVE_SLOT_FILE_SIZE : PC_SAVE_FILE_SIZE;
@@ -884,15 +882,6 @@ int ccSaveSys::ReadSlot(int vol)
         if (hasEx) {
             PC_SaveDataExUnpack(reinterpret_cast<ccSaveDataEx*>(sd + 1), file + PC_SAVE_FILE_SIZE);
         }
-#else
-    const int size = hasEx ? SAVE_SLOT_BYTES : sizeof(ccSaveData);
-    ccSaveData* sd = static_cast<ccSaveData*>(ccMalloc(size));
-    ccSaveExtension loaded;
-    int ret = 0x2018;
-    if (ReadSlotFile(port, fileNum, ccMcard::kSlotBase, sd, size, vol) == size && (!unified || ReadSaveExtension(port, fileNum, loaded))) {
-        unsigned short sum0;
-        SlotChecksum(sum0, sd, size);
-#endif
         ret = 0x203F;
         if ((unified ? GetInfo(fileNum) : GetInfoPrev(fileNum))->sum == sum0) {
             if (!unified) {
@@ -904,7 +893,6 @@ int ccSaveSys::ReadSlot(int vol)
             }
             saveExt = loaded;
             ccSyncExtensionFromSave();
-#ifdef PC_PORT
             {
                 // UI mods' data kept with it (port/ps2/savedata.h); an earlier volume's save has none
                 unsigned char* mods = static_cast<unsigned char*>(ccMalloc(IMOQ_SAVEDATA_MAX));
@@ -912,7 +900,6 @@ int ccSaveSys::ReadSlot(int vol)
                 imoq_savedata_loaded(mods, n);
                 ccFree(mods);
             }
-#endif
 #ifdef IMOQ_DEBUG_BUILD
             if (IMOQ_DEBUG_ON()) {
                 ccDebugRefill(saveData);
@@ -922,9 +909,7 @@ int ccSaveSys::ReadSlot(int vol)
         }
     }
     ccFree(sd);
-#ifdef PC_PORT
     ccFree(file);
-#endif
     return ret;
 }
 
@@ -933,15 +918,14 @@ int ccSaveSys::ReadSlot(int vol)
 // first, so one too large for its file fails before anything is written.
 int ccSaveSys::WriteSlot()
 {
-    imoq::Vector<unsigned char> ext(kSaveExtensionMaxBytes);
+    std::vector<unsigned char> ext(kSaveExtensionMaxBytes);
     ccSyncExtensionToSave();
-    const int extSize = saveExt.Write(ext.data(), std::ssize(ext));
+    const int extSize = saveExt.Write(ext.data(), ext.size());
     if (extSize < 0) {
         return 0x201D;
     }
 
     unsigned short sum0;
-#ifdef PC_PORT
     // In the PS2's layout, as the PS2's saves (PC_SaveDataPack)
     unsigned char* file = static_cast<unsigned char*>(ccMalloc(PC_SAVE_SLOT_FILE_SIZE));
     PC_SaveDataPack(saveData, file);
@@ -950,19 +934,9 @@ int ccSaveSys::WriteSlot()
     const bool written =
         ccMc->SlotWrite(port, fileNum, ccMcard::kSlotBase, file, PC_SAVE_SLOT_FILE_SIZE) == 0 && ccMc->SlotWrite(port, fileNum, ccMcard::kSlotExt, ext.data(), extSize) == 0;
     ccFree(file);
-#else
-    ccSaveData* sd = static_cast<ccSaveData*>(ccMalloc(SAVE_SLOT_BYTES));
-    *sd = *saveData;
-    *reinterpret_cast<ccSaveDataEx*>(sd + 1) = *saveDataEx;
-    SlotChecksum(sum0, sd, SAVE_SLOT_BYTES);
-    const bool written =
-        ccMc->SlotWrite(port, fileNum, ccMcard::kSlotBase, sd, SAVE_SLOT_BYTES) == 0 && ccMc->SlotWrite(port, fileNum, ccMcard::kSlotExt, ext.data(), extSize) == 0;
-    ccFree(sd);
-#endif
     if (!written) {
         return 0x201D;
     }
-#ifdef PC_PORT
     {
         // UI mods' data for this save (port/ps2/savedata.h), beside it; none: the file goes, so an
         // older save's in this slot doesn't stay with the new one
@@ -976,12 +950,11 @@ int ccSaveSys::WriteSlot()
         }
         ccFree(mods);
     }
-#endif
 
     ccSaveDataInfo* slot = GetInfo(fileNum);
     slot->status = 1;
     slot->level = saveData->GetSpcParam(0)->base.level;
-    imoq::CopyText(slot->name, saveData->GetSpcParam(0)->base.name);
+    imoq::CopyText(slot->name, saveData->plName);
     slot->playtime = saveData->playTime;
     slot->clearFlag = saveData->clearFlag;
     slot->parodyFlag = saveData->parodyFlag;
@@ -1199,16 +1172,11 @@ ccSaveData::~ccSaveData()
     saveDataEx = 0;
 }
 
-#ifdef PC_PORT
 // Until mother.cpp allocates it, the PS2 reads and writes saveData's fields through the
 // null pointer, landing in low memory. PC ports give it zeroed scratch storage instead.
 static char pcBootSaveData[sizeof(ccSaveData)] __attribute__((aligned(16)));
 ccSaveData* saveData = (ccSaveData*)pcBootSaveData;
-#else
-ccSaveData* saveData;
-#endif
 
-#ifdef PC_PORT
 // The save file's layout (the PS2's): everything before spcParam and after it is the same bytes
 // as the struct; each ccSpcParam's base starts with two pointers and ends with one (4 bytes each
 // in the file), and the rest of it matches.
@@ -1307,7 +1275,6 @@ unsigned short PC_SaveDataSum(const unsigned char* file)
     }
     return sum;
 }
-#endif
 ccSaveDataEx* saveDataEx;
 static char ccsNameList[21][32];
 static char spcNameList[20][24];
@@ -3736,7 +3703,5 @@ void ccSaveData::Init(int flag)
         return 0;
     }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/sdmng_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/sdmng_registry.inc"

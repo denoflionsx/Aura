@@ -29,9 +29,7 @@ class ccStreamDrawLayerList;
 class ccStreamReader;
 class ccStreamShadow;
 class ccTscb;
-#ifdef PC_PORT
 struct ccStreamInterp;
-#endif
 
 class CCS_DEBUG_CAM {
 public:
@@ -167,11 +165,7 @@ public:
     /* 0x3C */ unsigned int* sceneSizeTbl;
     /* 0x40 */ unsigned int* sceneTbl;
     /* 0x44 */ unsigned int sceneNum;
-#ifdef PC_PORT
-    /* 0x48 */ upointer* frameOffsetTbl;
-#else
-    /* 0x48 */ unsigned int* frameOffsetTbl;
-#endif
+    void** frameOffsetTbl;
     /* 0x4C */ ccTscb* sceneTscb;
     /* 0x50 */ ccObj* cnoObjRoot;
     /* 0x54 */ void* cnoCameraRoot;
@@ -209,32 +203,28 @@ public:
     /* 0x154 */ ccLayer* defaultLayer;
     /* 0x158 */ ccDrawEnv* drawEnv;
     /* 0x15C */ void* loadData;
-    /* 0x160 */ void* dataTop;
     /* 0x164 */ unsigned int frameNow;
     /* 0x168 */ unsigned int frameEnd;
     /* 0x16C */ unsigned int frameMax;
     /* 0x170 */ signed short frameSpd;
     /* 0x172 */ signed short frameCnt;
     /* 0x174 */ unsigned int* setupDataStart;
-    /* 0x178 */ unsigned int* frameDataStart;
+    void* frameDataStart;
     /* 0x17C */ unsigned short ctrl;
     /* 0x17E */ unsigned short state;
     /* 0x180 */ unsigned short error;
     /* 0x182 */ unsigned short section;
     /* 0x184 */ unsigned short version;
     /* 0x186 */ unsigned short dupFlag;
-    /* 0x188 */ unsigned short overCheck;
-#ifdef PC_PORT
     ccStreamInterp* interp;
     float interpAlpha;
-#endif
 
     ccStream(ccStreamReader* rb);
     ~ccStream();
     void DecodeSetup();
     void EndScene();
     void InitScene(ccLayer* layer, ccDrawEnv* env);
-    ccTscb* PlayScene(unsigned int pri, void* func, unsigned int flag);
+    ccTscb* PlayScene(unsigned int pri, unsigned int flag);
     static ccStream* GetCCSAdrs(const char* name);
     ccChunkBasis* GetChunkAdrsF(const char* name, int f);
     void* GetSubstAdrsF(const char* name, int f);
@@ -252,12 +242,11 @@ public:
     void DelCamChunk(ccCamChunk* chunk);
     void DelLightChunk(void* chunk);
     void GetChunkAdrs(const char* name, ccChunkSearchResult* result);
-    void PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag);
+    void PlaySceneMain(ccTscb* tscb, unsigned int flag);
     void NoteProcess();
     void DrawScene();
     void ResetScene();
     void CompleteIndexChunkAdrs();
-    void CompleteChunkAdrs();
     void CompleteChunk();
     void CompleteSubst();
     void CompleteDecodeSetup();
@@ -296,7 +285,7 @@ public:
     void Decode_Clut();
     void Decode_Texture();
     void Decode_Pcm();
-    unsigned int DecodeFrameChunk(unsigned int, unsigned int, int);
+    unsigned int DecodeFrameChunk(unsigned int, unsigned int);
     void Decode_Frame();
     unsigned int DecodeF_Top();
     void DecodeF_Pcm();
@@ -313,14 +302,12 @@ public:
     void DecodeF_Note(unsigned int);
     void DecodeF_ModelVertex();
     void DecodeF_ModelNormal();
-#ifdef PC_PORT
     void InterpInit();
     void InterpDestroy();
     void InterpReset();
     void InterpBeginFrame();
     void InterpEndFrame();
     int InterpApply(float t);
-#endif
     ccChunkIndex* GetChunkIndex(unsigned int id)
     {
         return &chunkIndex[id];

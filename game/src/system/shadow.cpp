@@ -528,14 +528,10 @@ static int SetShadowNormal2(Spad00* s)
     }
 
     CopyIVector(s->inTbl[s->nNum], s->in);
-#ifdef PC_PORT
     s->n[0] = s->in[0] / 4096.0f;
     s->n[1] = s->in[1] / 4096.0f;
     s->n[2] = s->in[2] / 4096.0f;
     s->n[3] = s->in[3] / 4096.0f;
-#else
-    __asm__ volatile("lqc2 $vf4, 0(%1); vitof12.xyzw $vf5, $vf4; sqc2 $vf5, 0(%0)" : : "r"(s->n), "r"(s->in) : "memory");
-#endif
     sceVu0DivVector(s->nTbl[s->nNum], s->n, 4096.0f);
     s->nTbl[s->nNum][3] = 0.0f;
     return s->nNum++;
@@ -635,7 +631,6 @@ int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* re
     mmat->colorData = 0;
     mmat->stData = 0;
     mmat->offsetTbl = 0;
-    mmat->boneData = 0;
     mmat->bone2Id = 0;
     mmat->dmaTagData = 0;
     vNum = readBuff->ReadS32();
@@ -810,7 +805,7 @@ int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* re
 
             v2 = (sdpVif2*)pd;
             v2->vif[0] = 0x10000000;
-            v2->vif[1] = 0x14000000 | ((spointer)mc_DrawShadow2 >> 3);
+            v2->vif[1] = 0x14000000 | (mc_DrawShadow2 >> 3);
             v2->vif[2] = 0;
             v2->vif[3] = 0;
             v1 = (sdpVif1*)(v2 + 1);
@@ -852,7 +847,7 @@ int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* re
 
                 sv2 = (sdsVif2*)sd;
                 sv2->vif[0] = 0x10000000;
-                sv2->vif[1] = 0x14000000 | ((spointer)mc_DrawShadow3 >> 3);
+                sv2->vif[1] = 0x14000000 | (mc_DrawShadow3 >> 3);
                 sv2->vif[2] = 0;
                 sv2->vif[3] = 0;
                 sv1 = static_cast<sdsVif1*>(dp = sv2 + 1);
@@ -868,20 +863,18 @@ int DecodeShadowModel(ccMmatChunk* mmat, ccChunkIndex* index, ccStreamReader* re
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_vk_render.h"
-extern void* g_pc_vk_cur_obj;
+extern const void* g_pc_vk_cur_obj;
 struct PcVkShadowPacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcVkShadowVolume vol;
 };
 struct PcVkShadowEndPacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcVkPostFx fx;
 };
-#endif
 
 static inline ccShadowPacket* GetShadowPacket(const ccDrawEnv* env)
 {
@@ -962,23 +955,16 @@ void ccShadowModel::Draw(ccDrawModelParam* param)
     sceVu0CopyVector(s->bbox[0], bbox->vertex[0]);
     sceVu0CopyVector(s->bbox[1], bbox->vertex[1]);
     sceVu0ScaleVector(s->bbox[2], s->ln, ccDrawEnv::active->shadowLength);
-    bf = _ccCheckBoundingBoxEx(s->bbox, view, s->ls, (spointer)mc0_CheckBoundingBoxShadow >> 3);
+    bf = _ccCheckBoundingBoxEx(s->bbox, view, s->ls, mc0_CheckBoundingBoxShadow >> 3);
     if (bf) {
-#ifdef PC_PORT
         if (PC_VkActive()) {
             layer = &shd->layer;
             PcVkShadowPacket* vpk = (PcVkShadowPacket*)layer->packetCtrl.GetWork(sizeof(PcVkShadowPacket));
             if (vpk) {
-                *(u_long128*)&vpk->tag = 0;
-                vpk->tag.id = 0x20;
-                vpk->tag.qwc = 1;
-                vpk->tag.p[0] = 0;
-                vpk->tag.p[1] = 0x0F000000;
-                vpk->call[0] = (void*)PC_VkExecShadowVolume;
-                vpk->call[1] = &vpk->vol;
-                vpk->vol.instanceId = (unsigned long long)(upointer)(g_pc_vk_cur_obj ? g_pc_vk_cur_obj : (void*)this);
-                vpk->vol.cameraId = (unsigned long long)(upointer)view;
-                vpk->vol.meshKey = (unsigned long long)(upointer)mmat->csBoneData;
+                Set_Render_Call(vpk, PcRenderOp::ShadowVolume, &vpk->vol);
+                vpk->vol.instanceId = g_pc_vk_cur_obj ? g_pc_vk_cur_obj : this;
+                vpk->vol.cameraId = view;
+                vpk->vol.meshKey = mmat->csBoneData;
                 sceVu0CopyMatrix(vpk->vol.localWorld, *param->local_world);
                 sceVu0CopyMatrix(vpk->vol.worldView, view->world_view);
                 sceVu0CopyMatrix(vpk->vol.viewScreen, view->view_screen);
@@ -1002,10 +988,9 @@ void ccShadowModel::Draw(ccDrawModelParam* param)
                 vpk->vol.scissor[3] = view->scissor.SCAY1 + 1;
                 shd->AddPacket(alpha, &vpk->tag, &vpk->tag);
             }
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
             return;
         }
-#endif
         sceVu0UnitMatrix(s->m0);
         s->m0[0][0] = s->m0[1][1] = s->m0[2][2] = vertexScale;
 
@@ -1124,7 +1109,7 @@ void ccShadowModel::Draw(ccDrawModelParam* param)
             sceVu0CopyVector(pk->d0.up.lightNormal, s->ln);
             sceVu0CopyVector(pk->d0.up.shadowVector, s->sv);
 
-            pk->d0.vifTag1[0] = 0x14000000 | ((spointer)mc_DrawShadow1 >> 3);
+            pk->d0.vifTag1[0] = 0x14000000 | (mc_DrawShadow1 >> 3);
             pk->d0.vifTag1[1] = 0;
             pk->d0.vifTag1[2] = 0;
             pk->d0.vifTag1[3] = 0;
@@ -1133,11 +1118,11 @@ void ccShadowModel::Draw(ccDrawModelParam* param)
 
             SetDmaTag(&pk->d2.dmaTag, 0x20, 0);
 
-            shd->AddPacket(alpha, pk, &pk->d2);
+            shd->AddPacket(alpha, &pk->d0.dmaTag, &pk->d2.dmaTag);
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 static inline void PrependShadowPacket(ccDrawPacketCtrl* ctrl, sceDmaTag* tag, ulong value)
@@ -1219,7 +1204,7 @@ static void TransFrameBuffer(ccLayer* layer, short tbp0, short tpsm, unsigned ch
     short h;
     short tbw0;
 
-    pk = (tfb_Packet*)zzGetWork(&layer->packetCtrl, sizeof(tfb_Packet) + sizeof(tfb_Gif01));
+    pk = static_cast<tfb_Packet*>(layer->packetCtrl.GetWork(sizeof(tfb_Packet) + sizeof(tfb_Gif01)));
 
     if (!pk) {
         return;
@@ -1367,7 +1352,7 @@ void ccShadowPacket::TransShadowTex(int flag)
     num = type < 2 ? multi : 1;
     ctrl = shift;
 
-    pk = (BuffTransShdPacket*)zzGetWork(&layer.packetCtrl, num * sizeof(BuffTransShdGif00_Sprite) + 0xB0);
+    pk = static_cast<BuffTransShdPacket*>(layer.packetCtrl.GetWork(num * sizeof(BuffTransShdGif00_Sprite) + 0xB0));
     if (pk) {
         PrependShadowPacket(&layer.packetCtrl, reinterpret_cast<sceDmaTag*>(pk), (unsigned int)(((num * sizeof(BuffTransShdGif00_Sprite) + 0xBF) >> 4) + 0x1FFFFFFF));
 
@@ -1523,17 +1508,10 @@ void ccShadowPacket::SetShadowPacket()
         return;
     }
 
-#ifdef PC_PORT
     if (PC_VkActive()) {
         PcVkShadowEndPacket* epk = (PcVkShadowEndPacket*)layer.packetCtrl.GetWork(sizeof(PcVkShadowEndPacket));
         if (epk) {
-            *(u_long128*)&epk->tag = 0;
-            epk->tag.id = 0x20;
-            epk->tag.qwc = 1;
-            epk->tag.p[0] = 0;
-            epk->tag.p[1] = 0x0F000000;
-            epk->call[0] = (void*)PC_VkExecPostFx;
-            epk->call[1] = &epk->fx;
+            Set_Render_Call(epk, PcRenderOp::PostFx, &epk->fx);
             {
                 PcVkPostFx zeroFx = {};
                 epk->fx = zeroFx;
@@ -1556,9 +1534,8 @@ void ccShadowPacket::SetShadowPacket()
         plistNum = 0;
         return;
     }
-#endif
 
-    s = (Spad01*)ccSpadAlloc(sizeof(Spad01));
+    s = static_cast<Spad01*>(ccSpadAlloc(sizeof(Spad01)));
 
     if (type == 2 || type == 3) {
         TransShadowTex(0);
@@ -1600,7 +1577,7 @@ void ccShadowPacket::SetShadowPacket()
     }
     plistRoot = 0;
     plistNum = 0;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccShadowPacket::SetShadowPacketAll()
@@ -1653,18 +1630,16 @@ ccShadowPacketList* ccShadowPacket::GetPacketList(int alpha)
     return ptbl2;
 }
 
-void ccShadowPacket::AddPacket(int alpha, void* tag1, void* tag2)
+void ccShadowPacket::AddPacket(int alpha, sceDmaTag* head, sceDmaTag* tail)
 {
-    ccShadowPacketList* plist;
-    plist = GetPacketList(alpha);
-    if (plist->tage) {
-        AddPacketAfter((sceDmaTag*)tag1, (sceDmaTag*)tag2, plist->tage);
-        plist->tage = (sceDmaTag*)tag2;
+    auto* list = GetPacketList(alpha);
+    if (list->tage) {
+        Insert_Packets_After(list->tage, head, tail);
     }
     else {
-        plist->tags = (sceDmaTag*)tag1;
-        plist->tage = (sceDmaTag*)tag2;
+        list->tags = head;
     }
+    list->tage = tail;
 }
 
 ccShadowPacket::ccShadowPacket(short pri, ccView* view)

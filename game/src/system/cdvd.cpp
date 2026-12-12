@@ -1,13 +1,16 @@
+#include "cchalt.h"
 #include "libcdvd.h"
 #include "sifrpc.h"
 #include "string.h"
 #include "system/cdvd.h"
+#include "system/ringbuff.h"
 #include "system/sysmem.h"
 #include "system/thread.h"
 #include "imoq/text.h"
+#include <algorithm>
 #include <iterator>
 
-static upointer iop_buf;
+static int iop_buf;
 ccCdvd* ccCd;
 
 void ccCdInit()
@@ -59,7 +62,6 @@ void ccCdInit()
     while (!sceCdSearchFile(&ccCd->fpStreamP[4], "\\STREAM\\STR4E.BIN;1")) {
     }
 
-#ifdef PC_PORT
     // The Japanese banks are built from Infection's and Mutation's voices (the Super-ROM's
     // repack): without them, the English ones play (strtbl.cpp, ccGetStreamData).
     if (!sceCdSearchFile(&ccCd->fpStreamP[6], "\\STREAM\\STR1.BIN;1")) {
@@ -68,17 +70,10 @@ void ccCdInit()
     if (!sceCdSearchFile(&ccCd->fpStreamP[7], "\\STREAM\\STR2.BIN;1")) {
         ccCd->fpStreamP[7].size = 0;
     }
-#else
-    while (!sceCdSearchFile(&ccCd->fpStreamP[6], "\\STREAM\\STR1.BIN;1")) {
-    }
-
-    while (!sceCdSearchFile(&ccCd->fpStreamP[7], "\\STREAM\\STR2.BIN;1")) {
-    }
-#endif
 
     sceSifInitRpc(0);
     sceSifInitIopHeap();
-    iop_buf = (upointer)sceSifAllocIopHeap(0x20000);
+    iop_buf = sceSifAllocIopHeap(0x20000);
 
     sceSifInitRpc(0);
     ccLoadModule("sio2man.irx", 0, 0);
@@ -199,10 +194,22 @@ int ccCdStRead(unsigned int sectSize, void* buf, unsigned int breath, unsigned i
     }
 }
 
-int ccCdvd::ReadSt(unsigned int sectSize, void* buf)
+void ccCdvd::Read_Blocks(ccRingBufferTh& buffer, usize remaining)
 {
-    ccCdStRead(sectSize, buf, 1, readlsn, cdMode);
-    return 1;
+    constexpr usize sector_size = 0x800;
+    while (remaining && !buffer.CheckCancelWriteBlock()) {
+        char* address;
+        const usize capacity = buffer.CheckWriteBlock(&address);
+        if (!capacity || capacity % sector_size) {
+            ccHalt();
+        }
+        const usize size = std::min(capacity, remaining);
+        const u32 sectors = static_cast<u32>(1 + (size - 1) / sector_size);
+        ccCdStRead(sectors, address, 1, readlsn, cdMode);
+        buffer.SetWriteBlock(size);
+        remaining -= size;
+    }
+    buffer.EndWriteBlock();
 }
 
 void ccCdvd::StStart(unsigned int lsn)

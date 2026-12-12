@@ -1,15 +1,13 @@
 #ifndef STREAM_H
 #define STREAM_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/strtbl.h"
 #include "system/ringbuff.h"
 #include "system/sysmem.h"
 #include "system/thread.h"
 #include "system/ungzip.h"
-#ifdef PC_PORT
 #include "pc_files.h"
-#endif
 
 class ccLayer;
 class ccDrawEnv;
@@ -24,93 +22,87 @@ ccStream* ccGetStreamAdrs();
 
 class ccStreamLoadTbl {
 public:
-#ifdef PC_PORT
-    void* pcStreamBuf;
-    ccStreamReader* pcStreamReader;
-#endif
-    /* 0x00 */ const char* name = nullptr;
-    /* 0x04 */ ccStream* adrs = nullptr;
-    /* 0x08 */ signed short type = 0;
-    /* 0x0A */ signed short flag = 0;
-    /* 0x0C */ unsigned int gzip = 0;
-    /* 0x10 */ int ofs = 0;
-    /* 0x14 */ int size = 0;
+    u8* pcStreamBuf = nullptr;
+    ccStreamReader* pcStreamReader = nullptr;
+    const char* name = nullptr;
+    ccStream* adrs = nullptr;
+    signed short type = 0;
+    signed short flag = 0;
+    unsigned int gzip = 0;
+    int ofs = 0;
+    int size = 0;
 
     bool readStarted = false;
+
+    void Free_Buffer();
 };
 
 class ccStreamLoadOnmTbl {
 public:
-#ifdef PC_PORT
-    void* pcHostBuf = nullptr; // (a whole stream read at once: stream.cpp, PC_FastStream)
-#endif
-    /* 0x00 */ unsigned int bankOffset = 0;
-    /* 0x04 */ STREAMDATA* sd = nullptr;
-    /* 0x08 */ ccRingBufferTh* rb0 = nullptr;
-    /* 0x0C */ ccStreamReader* rb1 = nullptr;
-    /* 0x10 */ ccUngzip* ungzip = nullptr;
-    /* 0x14 */ ccTscb* ungzipTscb = nullptr;
-    /* 0x18 */ void* buff = nullptr;
-    /* 0x1C */ unsigned char rend = 0;
-    /* 0x1D */ unsigned char gend = 0;
-    /* 0x20 */ ccStream* ccs = nullptr;
+    u8* pcHostBuf = nullptr;
+    unsigned int bankOffset = 0;
+    STREAMDATA* sd = nullptr;
+    ccRingBufferTh* rb0 = nullptr;
+    ccStreamReader* rb1 = nullptr;
+    ccUngzip* ungzip = nullptr;
+    ccTscb* ungzipTscb = nullptr;
+    void* buff = nullptr;
+    unsigned char rend = 0;
+    unsigned char gend = 0;
+    ccStream* ccs = nullptr;
 
     ~ccStreamLoadOnmTbl();
-}; /* size 0x24 */
+};
 
 class ccStreamLoadPlay {
 public:
-#ifdef PC_PORT
-    void* pcPrefetch = nullptr;
+    PcStreamPrefetch* pcPrefetch = nullptr;
     void StartPcPrefetch();
-    unsigned int PcEntryLsn(int i);
-    void FreePcEntry(int i);
-#endif
+    u32 PcEntryLsn(usize index) const;
     ccStreamReader reader;
-    imoq::Vector<ccStreamLoadTbl> ccsTbl;
+    std::vector<ccStreamLoadTbl> ccsTbl;
     unsigned int readNum = 0;
     unsigned int sceneNum = 0;
     unsigned int decodeNum = 0;
     void* adrs = nullptr;
-    static constexpr int blocksize = 0x8000;
     static constexpr int pri = 23;
     bool exitScene = false;
-    ccTscb* tsm0 = nullptr;
-    ccTscb* tsm1 = nullptr;
-    imoq::Vector<ccStreamLoadOnmTbl*> onmTbl;
+    bool readDone = false;
+    bool decodeDone = false;
+    ccTscb* readThread = nullptr;
+    ccTscb* decodeThread = nullptr;
+    std::vector<ccStreamLoadOnmTbl*> onmTbl;
     STREAMDATA* sd = nullptr;
     unsigned int binOfs = 0;
     unsigned int frameStart = 0;
     int strcode = -1;
     bool pauseFlag = false;
-    bool canselFlag = false;
+    bool cancelFlag = false;
     int gateHackTown = -1;
-    ccTscb* tsm2 = nullptr;
+    ccTscb* gzipThread = nullptr;
     ccStreamReader reader2;
     void* adrs2 = nullptr;
-    ccUngzip ungzip;
+    ccUngzip ungzip{reader2, reader};
 
     ~ccStreamLoadPlay()
     {
-        if (tsm0) {
-            ccDeleteThread(tsm0);
+        if (readThread) {
+            ccDeleteThread(readThread);
         }
 
-        if (tsm1) {
-            ccDeleteThread(tsm1);
+        if (decodeThread) {
+            ccDeleteThread(decodeThread);
         }
 
-        if (tsm2) {
-            ccDeleteThread(tsm2);
+        if (gzipThread) {
+            ccDeleteThread(gzipThread);
         }
         ccFree(adrs);
         ccFree(adrs2);
-#ifdef PC_PORT
-        for (int i = 0; i < static_cast<int>(ccsTbl.size()); i++) {
-            FreePcEntry(i);
+        for (auto& part : ccsTbl) {
+            part.Free_Buffer();
         }
         PC_StreamPrefetchDestroy(pcPrefetch);
-#endif
     }
 
     void WaitEnd();
@@ -125,7 +117,7 @@ public:
     void ccLoadStreamOnMem(STREAMDATA* sd);
     void RequestStrPlayGH(int nowArea, int afterArea);
 
-    int IsAllEnd() const
+    bool IsAllEnd() const
     {
         return readNum == ccsTbl.size() && decodeNum == ccsTbl.size();
     }
@@ -133,11 +125,6 @@ public:
     void AddStream(STREAMDATA* d);
     void OpenBuffers();
     void FinishPlayback(ccLayer* layer, ccDrawEnv* drawEnv);
-
-    static void SetName(ccTscb* t, const char* n)
-    {
-        t->name = n;
-    }
 
     void StartThreads();
 };

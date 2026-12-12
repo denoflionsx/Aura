@@ -39,7 +39,7 @@ void ccThkyviaCore(ccTscb* tscb)
     bs = new kyviaCore;
     tscb->func = ccThkyviaCoreDelete;
     tscb->tmng = bs;
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         bs->Main();
@@ -1489,11 +1489,9 @@ void kyviaCore::SetCoreState(int ste)
         }
         FadeFlg = 0;
         break;
-    case 8: // Always true
-        if (CoreState != 8 || CoreState != 6) {
+    case 8:
+        if (CoreState != 8 && CoreState != 6) {
             tempState = CoreState;
-        }
-        if (CoreState != 8 || CoreState != 6) {
             timeFlg = 0.0f;
             EraseCmndTarget();
             CoreState = 8;
@@ -1922,7 +1920,5 @@ int kyviaCore::CheckGomoraSkillAct(int ID)
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/kyviaCore_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/kyviaCore_registry.inc"

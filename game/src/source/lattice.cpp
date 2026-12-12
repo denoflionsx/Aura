@@ -100,7 +100,7 @@ void ccLattice::MakePacket(int x, int a, int b, int k)
     unsigned int kick;
     kick = 0;
 
-    s = (LatticePacketScratch*)ccSpadAlloc(sizeof(LatticePacketScratch));
+    s = static_cast<LatticePacketScratch*>(ccSpadAlloc(sizeof(LatticePacketScratch)));
 
     if (vertex[x].calcFlag[a]) {
         sceVu0CopyVector(s->v1.fv, (float*)vertex[x].pos2[a]);
@@ -168,7 +168,7 @@ void ccLattice::MakePacket(int x, int a, int b, int k)
 
     num++;
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 inline void ccLattice::ClearCalcFlag()

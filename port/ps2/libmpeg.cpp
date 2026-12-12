@@ -354,7 +354,7 @@ int sceMpegDelete(sceMpeg* mp)
 sceMpegCallback sceMpegAddCallback(sceMpeg* mp, sceMpegCbType type, sceMpegCallback callback, void* anyData)
 {
     MpegState* s = state_of(mp);
-    if (!s || type < 0 || type >= kCallbackTypes) {
+    if (!s || static_cast<unsigned int>(type) >= kCallbackTypes) {
         return nullptr;
     }
     sceMpegCallback old = s->cb[type].func;

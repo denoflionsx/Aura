@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""List the decomp's game translation units from its Splat layouts.
+"""List upstream game translation units from the PS2 Splat layouts.
 
-The PC build compiles the game's own C/C++ units and replaces everything the
-PS2 build linked from Sony's SDK, newlib, and the Metrowerks runtime
-(src/sdk, src/mw, src/msl) with the host C/C++ runtime and port/ps2.
-
-Output: one `<image> <path relative to the decomp's src/>` pair per line.
+Use this to compare sources with game/units.txt. Each row contains the image
+name and a path relative to the upstream src/ directory.
 """
 
 import argparse

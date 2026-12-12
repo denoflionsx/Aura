@@ -18,7 +18,6 @@ enum DtMenuId : int {
     kDtMenuVoice,
     kDtMenuStrwin,
     kDtMenuIdle,
-#ifdef PC_PORT
     // The port's pages after the game's (dtmenu.cpp, PortMenu)
     kDtMenuPcDisplay,
     kDtMenuPcGame,
@@ -27,7 +26,6 @@ enum DtMenuId : int {
     kDtMenuPcWorld,
     kDtMenuPcUpdates,
     kDtMenuPcSettings,
-#endif
     kDtMenuCount,
 };
 

@@ -29,27 +29,17 @@
 #include "source/town01.h"
 #include "source/voicetbl.h"
 #include "cslmidi.h"
+#include <algorithm>
 #include <iterator>
 #include "source/skilltbl.h"
 #include "imoq/text.h"
 #include "source/constants.h"
 
-static int looptest;
-// Unused
 
 static int seHitAttr(int hitAttr);
 static void ccSndStreamBGM(int param);
 
-class VOICE_BANK {
-public:
-    /* 0x00 */ unsigned int ofs;
-    /* 0x04 */ unsigned int siz;
-    /* 0x08 */ unsigned int mode;
-    /* 0x0C */ unsigned int vol;
-    /* 0x10 */ char fName[48];
-}; /* size 0x40 */
-
-static VOICE_BANK vBank __attribute__((aligned(64)));
+static VoiceBank vBank;
 static VOICE_DATA* vdRequest;
 static int voiceFile;
 
@@ -413,6 +403,17 @@ void ccSeOn3DNote(int code, float* pos, char note)
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
 }
 
+static int Reserve_Sound_Loop()
+{
+    for (int index = 0; index < std::ssize(ccSnd->loopID); ++index) {
+        if (ccSnd->loopID[index] == -1) {
+            ccSnd->loopID[index] = static_cast<signed char>(index);
+            return index;
+        }
+    }
+    return -1;
+}
+
 int ccSeOn3DLoop(int code, float* pos)
 {
     sceMSInHsMsg hsMsg;
@@ -420,8 +421,6 @@ int ccSeOn3DLoop(int code, float* pos)
     int velocity;
     int panpot;
     unsigned short cdeg;
-    int id;
-    int i;
 
     se = &seData[code];
     if (se->progNo < 0) {
@@ -436,15 +435,9 @@ int ccSeOn3DLoop(int code, float* pos)
     panpot = calcPan(pos);
     cdeg = panpot;
 
-    for (i = 0; i < std::ssize(ccSnd->loopID); i++) {
-        if (ccSnd->loopID[i] == -1) {
-            ccSnd->loopID[i] = i;
-            id = i;
-            break;
-        }
-        if (i == 7) {
-            return -1;
-        }
+    int id = Reserve_Sound_Loop();
+    if (id < 0) {
+        return -1;
     }
     sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
 
@@ -472,7 +465,7 @@ static int calcVel(float* pos, SETBL* se)
     float per;
     float decay;
 
-    if ((spointer)activeCamPtr <= 0) {
+    if (!activeCamPtr) {
         return 127;
     }
 
@@ -514,7 +507,7 @@ static int calcPan(float* pos)
     float pandeg;
     int panpot;
     int param;
-    if ((spointer)activeCamPtr <= 0) {
+    if (!activeCamPtr) {
         return 0x3F0000;
     }
 
@@ -542,6 +535,9 @@ static int calcPan(float* pos)
 
 void ccSeOffLoop(int code, int id)
 {
+    if (id < 0 || id >= std::ssize(ccSnd->loopID) || ccSnd->loopID[id] == -1) {
+        return;
+    }
     sceMSInHsMsg hsMsg;
     SETBL* se;
 
@@ -553,6 +549,12 @@ void ccSeOffLoop(int code, int id)
     sceMSIn_MakeHsNoteOff(&hsMsg, se->ch, se->note, id);
     sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     ccSnd->loopID[id] = -1;
+    if (ccSnd->waterLoop == id) {
+        ccSnd->waterLoop = -1;
+    }
+    if (ccSnd->objectLoop == id) {
+        ccSnd->objectLoop = -1;
+    }
 }
 
 void ccSeOnPCStep(ccChar* pc)
@@ -833,7 +835,7 @@ void ccSndBgmCtrl()
         switch (worldman->GetTownType()) {
         case 0:
             ccSnd->stageParam = 1;
-            ccSnd->waterFlag = 0;
+            ccSeOffLoop(42, ccSnd->waterLoop);
             if (saveData->GetCrisis() == 1) {
                 ccSqPlay(2);
             }
@@ -911,141 +913,57 @@ void ccSndBgmCtrl()
     ccSnd->sqReadyFlag = 1;
 }
 
+static signed char Start_Ambient_Loop(const SETBL& sound)
+{
+    int id = Reserve_Sound_Loop();
+    if (id < 0) {
+        return -1;
+    }
+    sceMSInHsMsg message;
+    sceMSIn_PutMsg(msinCtxPtr, sound.port, ((sound.ch | 0xC0) & 0xFF) | ((sound.progNo & 0x7F) << 8));
+    sceMSIn_MakeHsNoteOn(&message, sound.ch, sound.note, id, 127);
+    sceMSIn_PutHsMsg(msinCtxPtr, sound.port, &message);
+    sceMSIn_MakeHsExpression(&message, sound.ch, sound.note, id, 0);
+    sceMSIn_PutHsMsg(msinCtxPtr, sound.port, &message);
+    return static_cast<signed char>(id);
+}
+
 void waterTest()
 {
-    sceMSInHsMsg hsMsg;
-    SETBL* se;
-    sceVu0FVECTOR pos1;
-    sceVu0FVECTOR pos2;
-    float dist;
-    int velocity;
-    unsigned short vol;
-    int i;
-    int id;
-    float per;
-    float decay;
-    float xpos;
-
-    int areaFlag = 0;
-    ROOTTOWN01* rt;
-
-    rt = (ROOTTOWN01*)worldman->roottown;
-    if (rt) {
-        if (worldman->GetTownType() == 0) {
-            if ((spointer)activeCamPtr > 0) {
-                pos1[0] = 0.0f;
-                pos1[1] = 0.0f;
-                pos1[2] = 0.0f;
-                pos1[2] = 1.0f;
-                sceVu0CopyVector(pos2, activeCamPtr->pos);
-                xpos = pos2[0];
-                pos2[0] = 0.0f;
-
-                pos2[2] = 0.0f;
-
-                se = &seData[42];
-
-                decay = 3000.0f * se->decay / 256.0f;
-
-                dist = ccGetDist(pos1, pos2);
-                if (dist < 1700.0f) {
-                    dist = 0.0f;
-                    areaFlag = 1;
-                }
-                else {
-                    dist -= 1700.0f;
-                }
-
-                dist = decay - dist;
-                if (dist < 0.0f) {
-                    dist = 0.0f;
-                }
-
-                per = dist / 10.0f;
-                velocity = se->velocity * per / 100.0f;
-                if (velocity <= 0) {
-                    velocity = 0;
-                }
-                if (velocity > 127) {
-                    velocity = 127;
-                }
-                if (xpos < -3000.0f && areaFlag == 0 && velocity < 48) {
-                    velocity = 48;
-                }
-
-                if (pos2[1] < -6300.0f && xpos < 0.0f && areaFlag == 0) {
-                    velocity = 48;
-                }
-                if (velocity > se->velocity) {
-                    velocity = se->velocity;
-                }
-                vol = velocity;
-
-                if (!ccSnd->waterFlag) {
-                    for (i = 0; i < std::ssize(ccSnd->loopID); i++) {
-                        if (ccSnd->loopID[i] == -1) {
-                            ccSnd->loopID[i] = i;
-                            id = i;
-                            break;
-                        }
-                        if (i == 7) {
-                            return;
-                        }
-                    }
-
-                    sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-
-                    sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, se->note, id, 127);
-                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-                    sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, id, 0);
-                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-                    ccSnd->waterFlag = 1;
-                    looptest = id;
-                }
-                else {
-                    se = &seData[42];
-                    sceMSIn_MakeHsPanpot(&hsMsg, se->ch, se->note, looptest, 60);
-                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-
-                    sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, looptest, vol);
-                    sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-                }
-            }
-        }
+    if (!worldman->roottown || worldman->GetTownType() != 0 || !activeCamPtr) {
+        return;
     }
+
+    const auto& sound = seData[42];
+    if (ccSnd->waterLoop < 0) {
+        ccSnd->waterLoop = Start_Ambient_Loop(sound);
+        return;
+    }
+
+    const auto& position = activeCamPtr->pos;
+    float distance = fabsf(position[1]);
+    float decay = 3000.0f * sound.decay / 256.0f - std::max(distance - 1700.0f, 0.0f);
+    int velocity = static_cast<int>(sound.velocity * (std::max(decay, 0.0f) / 10.0f) / 100.0f);
+    velocity = std::clamp(velocity, 0, 127);
+    if (position[0] < -3000.0f && distance >= 1700.0f) {
+        velocity = std::max(velocity, 48);
+    }
+    if (position[1] < -6300.0f && position[0] < 0.0f) {
+        velocity = 48;
+    }
+    velocity = std::min(velocity, static_cast<int>(sound.velocity));
+
+    sceMSInHsMsg message;
+    sceMSIn_MakeHsPanpot(&message, sound.ch, sound.note, ccSnd->waterLoop, 60);
+    sceMSIn_PutHsMsg(msinCtxPtr, sound.port, &message);
+    sceMSIn_MakeHsExpression(&message, sound.ch, sound.note, ccSnd->waterLoop, velocity);
+    sceMSIn_PutHsMsg(msinCtxPtr, sound.port, &message);
 }
 
 void tobjSeLoopStart(float*)
 {
-    sceMSInHsMsg hsMsg;
-    SETBL* se;
-    int i;
-    int id;
-
-    if (!ccSnd->tobjFlag) {
-        se = &seData[44];
-
-        for (i = 0; i < std::ssize(ccSnd->loopID); i++) {
-            if (ccSnd->loopID[i] == -1) {
-                ccSnd->loopID[i] = i;
-                id = i;
-                break;
-            }
-            if (i == 7) {
-                return;
-            }
-        }
-
-        sceMSIn_PutMsg(msinCtxPtr, se->port, ((se->ch | 0xC0) & 0xFF) | ((se->progNo & 0x7F) << 8));
-
-        sceMSIn_MakeHsNoteOn(&hsMsg, se->ch, se->note, id, 127);
-        sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-        sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, id, 0);
-        sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
-        looptest = id;
-        if (id > -1) {
-            ccSnd->tobjFlag = 1;
-        }
+    if (ccSnd->objectLoop < 0) {
+        ccSnd->objectLoop = Start_Ambient_Loop(seData[44]);
     }
 }
 
@@ -1062,11 +980,7 @@ void tobjSeLoop(float* pos, float alpha)
     int panpot;
     unsigned short cdeg;
 
-    if (ccSnd->tobjFlag) {
-        if (looptest > -1) {
-            ccSnd->tobjFlag = 1;
-        }
-
+    if (ccSnd->objectLoop >= 0 && activeCamPtr) {
         se = &seData[44];
 
         sceVu0CopyVector(cpos, activeCamPtr->pos);
@@ -1093,14 +1007,14 @@ void tobjSeLoop(float* pos, float alpha)
         panpot = calcPan(pos);
         cdeg = panpot;
 
-        sceMSIn_MakeHsPanpot(&hsMsg, se->ch, se->note, looptest, panpot >> 16);
+        sceMSIn_MakeHsPanpot(&hsMsg, se->ch, se->note, ccSnd->objectLoop, panpot >> 16);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
         if (cdeg > 0x4000 && cdeg < 0xC000) {
-            sceMSIn_MakeHsPitchBend(&hsMsg, se->ch, se->note, looptest, 120, 63);
+            sceMSIn_MakeHsPitchBend(&hsMsg, se->ch, se->note, ccSnd->objectLoop, 120, 63);
             sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
         }
 
-        sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, looptest, velocity);
+        sceMSIn_MakeHsExpression(&hsMsg, se->ch, se->note, ccSnd->objectLoop, velocity);
         sceMSIn_PutHsMsg(msinCtxPtr, se->port, &hsMsg);
     }
 }
@@ -1173,20 +1087,16 @@ void bgmBreed()
     if (ccSnd->pgBgmFlag) {
         return;
     }
-#ifdef PC_PORT
     // The sound thread runs on while the scene changes: no player (logging out) or no town reads
     // through null pointers, which the PS2 survived (logged for upstream)
     if (!plw.pw || !worldman || !worldman->roottown || !worldman->roottown->ccs) {
         return;
     }
-#endif
     if (ccSnd->free[3] == 0) {
         dmy = (ccDummyPosRotChunk*)worldman->roottown->ccs->GetChunkAdrsF("DMY_merchant6", 0);
-#ifdef PC_PORT
         if (!dmy) {
             return;
         }
-#endif
         sceVu0CopyVector(ccSnd->freeVec, dmy->pos);
         ccSnd->free[3] = 1;
     }
@@ -1274,7 +1184,6 @@ static void ccSndStreamBGM(int)
 void ccSndStreamCtrl(int code, STREAMDATA* sdata, int param)
 {
     int sflag = sdata->size;
-    int i;
 
     if (!ccSnd->moviePlayerFlag) {
         strPtr->strcode = code;
@@ -1370,12 +1279,7 @@ void ccSndStreamCtrl(int code, STREAMDATA* sdata, int param)
                 break;
             case 0xD:
                 ccSnd->stageParam = 0;
-                for (i = 0; i < std::ssize(ccSnd->loopID); i++) {
-                    if (ccSnd->loopID[i] != -1) {
-                        ccSeOffLoop(42, ccSnd->loopID[i]);
-                        break;
-                    }
-                }
+                ccSeOffLoop(42, ccSnd->waterLoop);
                 break;
             case 0x19:
             case 0x1A:
@@ -1695,7 +1599,7 @@ void skillVoicePlay()
                     vBank.siz = vdata->siz;
                     vBank.vol = 0x6FFF6FFF;
 
-                    sewordCmd(0x80E0, (spointer)&vBank);
+                    sewordCmd(0x80E0, vBank);
 
                     for (i = 0; i < std::ssize(ccSnd->selWordsBuf); i++) {
                         ccSnd->selWordsBuf[i].charType = -1;
@@ -1744,14 +1648,6 @@ void wavPlay()
         vBank.ofs = vdata->ofs;
         vBank.siz = vdata->siz;
         vBank.mode = bgmParam[ccSnd->wavCode][0];
-        if (ccSnd->outputMode) {
-            if (ccSnd->wavCode == 7) {
-                vBank.mode = vBank.mode;
-            }
-        }
-        else if (ccSnd->wavCode == 7) {
-            vBank.mode = vBank.mode;
-        }
         volume = bgmParam[ccSnd->wavCode][1];
         volL = volume >> 16;
         volR = volume & 0x7FFF;
@@ -1763,7 +1659,7 @@ void wavPlay()
 
         imoq::AppendText(vBank.fName, "BGM.BIN");
 
-        sewordCmd(0x80F0, (spointer)&vBank);
+        sewordCmd(0x80F0, vBank);
 
         break;
     case 0x120:
@@ -1965,7 +1861,7 @@ void evVoicePlay()
                 imoq::CopyText(vBank.fName, evVoiceFileE[voiceFile]);
             }
 
-            sewordCmd(0x80E0, (spointer)&vBank);
+            sewordCmd(0x80E0, vBank);
             ccSnd->evVoiceFlag = 0;
             ccSnd->voiceCmdBuf[i] = -1;
             break;
@@ -2527,12 +2423,9 @@ void ccSndWavInterlude(int playNum)
     ccBreathThread(10);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/sndlib_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/sndlib_registry.inc"
 
-#ifdef PC_PORT
 // port/assets/voice.cpp (the voice banks as one WAV per line): which bank file each voice table's
 // lines are in, as the game picks them: the party's (voiceData), the four volumes' event scenes
 // (evVoiceDataVol*: main, sub, parody; Japanese and English), and evVoiceFile by index for the rest.
@@ -2560,4 +2453,3 @@ extern "C" const char* PC_VoiceFile(int index, int english)
     }
     return english ? evVoiceFileE[index] : evVoiceFile[index];
 }
-#endif

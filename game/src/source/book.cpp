@@ -1,13 +1,12 @@
+#include <vector>
 #include "source/testhook.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
 #include "source/book.h"
 #include "source/constants.h"
-#ifdef PC_PORT
 #include "pc_vk_render.h"
 void PC_RefreshLayerScreens();
-#endif
 #include "source/desktop_flags.h"
 #include "source/enetable.h"
 #include "source/entctrl.h"
@@ -206,7 +205,7 @@ static inline void ClearItem(ccItemList* item)
     item->num = -1;
 }
 
-static void SetEnemyInfo(imoq::Vector<ENEMYINFO>& enemyinfo)
+static void SetEnemyInfo(std::vector<ENEMYINFO>& enemyinfo)
 {
     enemyinfo.clear();
     enemyinfo.resize(ccGetEnemyCount());
@@ -560,7 +559,7 @@ static void WaitMsg(BOOK* b)
 {
     ccMsg->SetDispPos(39.0f, 430.0f);
     b->msgDispFlag = 1;
-    while (!ccMsg->Check(0)) {
+    while (!ccMsg->Check()) {
         b->Draw();
         ccBreathThread(1);
     }
@@ -4019,10 +4018,8 @@ BOOK* book;
 
 void ccThBookDelete(void*)
 {
-#ifdef PC_PORT
     PC_SetBookFixedAspect(0);
     PC_RefreshLayerScreens();
-#endif
     delete book;
     book = 0;
 }
@@ -4083,7 +4080,6 @@ void ccThBook(void* data)
 
     ccBreathThread(2);
 
-#ifdef PC_PORT
     // The stream is only there while it plays: skipped at once (a test boot's), it can start and
     // end before this thread looks (as ccEventStream)
     while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
@@ -4092,15 +4088,6 @@ void ccThBook(void* data)
     while (ccs && !(ccs->state & (8 | 0x20))) {
         ccBreathThread(1);
     }
-#else
-    while ((ccs = ccGetStreamAdrs()) == 0) {
-        ccBreathThread(1);
-    }
-
-    while (!(ccs->state & 8)) {
-        ccBreathThread(1);
-    }
-#endif
 
     if (tsm->param[0] > 0) {
         // Later books recolour the shared cover texture
@@ -4132,10 +4119,8 @@ void ccThBook(void* data)
     tsm->param[1] = 1;
 
     ccMenu->StillOn();
-#ifdef PC_PORT
     PC_SetBookFixedAspect(1);
     PC_RefreshLayerScreens();
-#endif
     book = new BOOK(tsm->GetParamValue(0));
     ccSeOn(0x62);
 
@@ -4145,10 +4130,8 @@ void ccThBook(void* data)
         ccTestHook.bookOpen = !book->exit;
     }
     ccTestHook.bookOpen = 0;
-#ifdef PC_PORT
     PC_SetBookFixedAspect(0);
     PC_RefreshLayerScreens();
-#endif
 
     ccSeOn(0x13);
     tsm->param[1] = 0;
@@ -4157,7 +4140,5 @@ void ccThBook(void* data)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/book_registry.inc" // (the asset overlay's text patching)
-#endif

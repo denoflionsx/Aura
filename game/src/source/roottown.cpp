@@ -6,42 +6,49 @@
 #include "system/libccs2.h"
 #include "system/sprite.h"
 #include "system/syslayer.h"
-#include <iterator>
 
-// Each town owns the map layer it installs in WORLD_MAN, and its masks use that layer.
-// The animated lights belong to lgtAnm. The draw environment also keeps them
-// in its light group while the town is loaded.
+ccLayer* ROOTTOWN::Create_Map_Layer(short priority)
+{
+    auto* layer = new ccLayer(priority, nullptr);
+    layer->SetFrame(340.0f, 36.0f, 160.0f, 160.0f);
+    return layer;
+}
+
+void ROOTTOWN::Init_Lighting(const char* animation, std::span<const LIGHT_INFO> lights)
+{
+    lgtAnm = new ccAnm;
+    lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
+    lgtAnm->SetAnm(static_cast<ccAnmChunk*>(ccs->GetChunkAdrsF(animation, 0)), 0);
+    lgtAnm->AnimateForward();
+
+    sceVu0FVECTOR ambient;
+    lgtAnm->GetAmbient(ambient);
+    cc3d->SetAmbient(ambient);
+    for (const auto& light : lights) {
+        if (light.type == 0) {
+            worldman->SetLightDirection(static_cast<ccDistantLight*>(GetSubst(lgtAnm, light.lightName)));
+        }
+    }
+}
 
 ROOTTOWN::~ROOTTOWN()
 {
-    int i;
-
-    for (i = 0; i < std::ssize(modelArray); i++) {
-        delete modelArray[i];
+    for (auto* model : modelArray) {
+        delete model;
     }
-    for (i = 0; i < std::ssize(anmArray); i++) {
-        delete anmArray[i];
+    for (auto* animation : anmArray) {
+        delete animation;
     }
-
-    for (i = lightNum - 1; i > 0; i--) {
-        cc3d->DelLightGrp(lightList[i]);
-    }
-
     delete lgtAnm;
-
     delete bg;
-    for (i = 0; i < std::ssize(cbg); i++) {
-        delete cbg[i];
+    for (auto* clump : cbg) {
+        delete clump;
     }
-
     delete worldman->mapLayer;
-#ifdef PC_PORT
-    worldman->mapLayer = 0;
-#endif
-    delete map[0];
-    delete map[1];
-    delete map[2];
-    delete map[3];
+    worldman->mapLayer = nullptr;
+    for (auto* mask : map) {
+        delete mask;
+    }
 }
 
 void ROOTTOWN::SetCenter(float x, float y)

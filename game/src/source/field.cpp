@@ -6,9 +6,7 @@
 #include "system/libcc3d.h"
 #include <iterator>
 #include "source/constants.h"
-#ifdef PC_PORT
 #include "pc_vk_render.h"
-#endif
 
 FIELD::FIELD(int chipCount)
     : chips(chipCount)
@@ -46,9 +44,7 @@ void FIELD::SetCCS(ccStream* p)
     ccsc = p;
 }
 
-#ifdef PC_PORT
 extern "C" void ps2_log(const char* fmt, ...);
-#endif
 float FIELD::GetHeight(int x, int y)
 {
     // Negative coordinates land one quad short of the far edge (retail behavior)
@@ -65,7 +61,6 @@ float FIELD::GetHeight(int x, int y)
         y += quads - 1;
     }
 
-#ifdef PC_PORT
     // One wrap leaves a point further out (snow falling past a field's edge) outside the map,
     // which the PS2 read as whatever lay there and a host can't: wrap it the whole way
     if (static_cast<unsigned>(x) >= static_cast<unsigned>(quads) || static_cast<unsigned>(y) >= static_cast<unsigned>(quads)) {
@@ -79,7 +74,6 @@ float FIELD::GetHeight(int x, int y)
         x = ((x % quads) + quads) % quads;
         y = ((y % quads) + quads) % quads;
     }
-#endif
     return map[x][y];
 }
 
@@ -165,9 +159,7 @@ void FIELD::SetSmallMESH(int x, int y, ccModel* model)
     colorData = mat->colorData;
 
     SetMeshHeight(this, model, vertexData, colorData, x, y);
-#ifdef PC_PORT
     PC_VkInvalidateMesh(mat);
-#endif
 }
 
 void FIELD::SetObjectPosition2(unsigned int x, unsigned int y, int w, int h, ccClump* clump, int flatflag, float z)

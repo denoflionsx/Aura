@@ -21,7 +21,7 @@ void game_ui_state(struct imoq_ui_state* out); // ui_state.cpp
 
 extern "C" void imoq_game_register(imoq_game_hooks* h)
 {
-    h->name = ".hack//INFECTION";
+    h->name = "Aura";
     h->game_main = ps2_game_main;
     h->party_poll = game_party_poll;
     h->coop_status = game_coop_status;

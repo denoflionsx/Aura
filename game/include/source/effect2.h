@@ -2,13 +2,14 @@
 #define EFFECT2_H
 
 #include "source/vector.h"
-#include "imoq/vector.h"
+#include <vector>
 #include "libvu0.h"
 #include "string.h"
 #include "system/libcc3d.h"
 
 class ccAnm;
 class ccChar;
+class ccEffect;
 class ccParticleGenerator;
 class ccSkill;
 class ccStream;
@@ -23,8 +24,12 @@ public:
         int i;
         short s[2];
         char c[4];
+        int* Counter;
+        ccAnm* Animation;
+        ccChar* Target;
+        ccEffect* Effect;
     };
-}; /* size 0x4 */
+};
 
 class ccEffect {
 public:
@@ -54,16 +59,13 @@ public:
     /* 0x88 */ ccChar* targetPtr;
     /* 0x8C */ void* effPtr;
     /* 0x90 */ sceVu0FVECTOR* posPtr;
-    /* 0x94 */ sceVu0FVECTOR* rotPtr;
     /* 0x98 */ ccEffect* linkPtr;
     /* 0x9C */ ccLayer* layer;
     /* 0xA0 */ FreeTemp temp[4];
     /* 0xB0 */ unsigned int sn;
-#ifdef PC_PORT
     sceVu0FVECTOR pcLastSyncPos;
     unsigned char pcSyncValid;
     unsigned char pcTicked; // placed by its first tick
-#endif
 
     void InitEffect(int effectID, int sw);
     void Main();
@@ -278,7 +280,7 @@ public:
 // Owns the live effect elements; runs them each frame (dynamically grown, no fixed cap).
 class ccEffectElementManager {
 public:
-    imoq::Vector<ccEffectElement*> m_effTbl;
+    std::vector<ccEffectElement*> m_effTbl;
 
     static ccEffectElementManager* m_instance;
 

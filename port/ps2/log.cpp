@@ -16,8 +16,3 @@ void ps2_log(const char* fmt, ...)
     std::fputc('\n', stderr);
     std::fflush(stderr);
 }
-
-void ps2_unimplemented(const char* name)
-{
-    ps2_log("[ps2] unimplemented: %s", name);
-}

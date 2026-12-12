@@ -1,85 +1,76 @@
 #ifndef IMOQ_POOL_H
 #define IMOQ_POOL_H
 
-#include "imoq/vector.h"
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <vector>
 
 namespace imoq {
 
-// Object pool that grows in fixed blocks. Elements never move, so callers can keep
-// pointers to them; new blocks are value-initialized (zeroed for plain structs).
+// Pointers stay valid as the pool grows.
 template <class T> class BlockPool {
 public:
     explicit BlockPool(int blockSize)
         : blockSize_(blockSize)
     {
+        if (blockSize <= 0) {
+            std::abort();
+        }
     }
 
-    ~BlockPool()
-    {
-        Release();
-    }
-
-    // Frees every block; the pool starts empty again
     void Release()
     {
-        for (T* block : blocks_) {
-            delete[] block;
-        }
-        blocks_ = Vector<T*>();
+        decltype(blocks_)().swap(blocks_);
     }
 
     BlockPool(const BlockPool&) = delete;
     BlockPool& operator=(const BlockPool&) = delete;
 
-    T& operator[](int i)
+    T& operator[](size_t index)
     {
-        Reserve(i + 1);
-        return blocks_[i / blockSize_][i % blockSize_];
+        if (index >= SIZE_MAX / sizeof(T)) {
+            std::abort();
+        }
+        Reserve(index + 1);
+        return blocks_[index / blockSize_][index % blockSize_];
     }
 
-    unsigned int size() const
+    size_t size() const
     {
         return blocks_.size() * blockSize_;
     }
 
-    int BlockSize() const
-    {
-        return blockSize_;
-    }
-
-    // Whether p is one of the pool's elements
     bool Contains(const T* p) const
     {
-        for (const T* block : blocks_) {
-            if (p >= block && p < block + blockSize_) {
+        std::less<const T*> less;
+        for (const auto& block : blocks_) {
+            if (!less(p, block.get()) && less(p, block.get() + blockSize_)) {
                 return true;
             }
         }
         return false;
     }
 
-    // Adds a block and returns its first element.
     T* Grow()
     {
-        const int first = size();
-        blocks_.push_back(new T[blockSize_]());
-        return &(*this)[first];
+        blocks_.push_back(std::make_unique<T[]>(blockSize_));
+        return blocks_.back().get();
     }
 
-    // Ensures at least `count` elements exist.
-    void Reserve(int count)
+    void Reserve(size_t count)
     {
-        while (static_cast<int>(size()) < count) {
-            blocks_.push_back(new T[blockSize_]());
+        while (size() < count) {
+            Grow();
         }
     }
 
 private:
-    int blockSize_;
-    Vector<T*> blocks_;
+    size_t blockSize_;
+    std::vector<std::unique_ptr<T[]>> blocks_;
 };
 
-// Rebindable handle to a BlockPool, for owners that switch between pools.
 template <class T> class PoolView {
 public:
     PoolView() = default;
@@ -88,12 +79,12 @@ public:
     {
     }
 
-    T& operator[](int i)
+    T& operator[](size_t index)
     {
-        return (*pool_)[i];
+        return (*pool_)[index];
     }
 
-    unsigned int size() const
+    size_t size() const
     {
         return pool_ ? pool_->size() : 0;
     }
@@ -106,11 +97,6 @@ public:
     bool Contains(const T* p) const
     {
         return pool_ && pool_->Contains(p);
-    }
-
-    int BlockSize() const
-    {
-        return pool_->BlockSize();
     }
 
 private:

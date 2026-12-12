@@ -3,6 +3,16 @@
 
 #include "types.h"
 #include "libdma.h"
+#include "pc_render.h"
+
+template <class Packet> inline void Set_Render_Call(Packet* packet, PcRenderOp operation, void* argument)
+{
+    packet->tag = {};
+    packet->tag.id = 0x20;
+    packet->tag.qwc = 1;
+    packet->tag.p[1] = 0x0F000000;
+    packet->call = { operation, argument };
+}
 
 // Work-area block header; data follows
 class ccDrawPacketTag {
@@ -62,15 +72,15 @@ public:
     void AddPacketBack(sceDmaTag*, sceDmaTag*);
 }; /* size 0x20 */
 
-// Second tag's callback runs when the chain reaches it
+// The DMA chain stops at the first tag. The host runs the callback and resumes at the second tag's link.
 class ccDmaFuncTag {
 public:
-    /* 0x00 */ sceDmaTag dmaTag;
-    /* 0x10 */ sceDmaTag dmaTag2;
-}; /* size 0x20 */
+    sceDmaTag dmaTag;
+    sceDmaTag dmaTag2;
+    void (*Callback)(void*);
+    void* Data;
+};
 
-// Retail's libcc3d emits no copy of this
-#ifndef LIBCC3D_IMPL
 inline ccDrawPacketCtrl::~ccDrawPacketCtrl()
 {
     ccDrawPacketTag* tag;
@@ -89,7 +99,6 @@ inline ccDrawPacketCtrl::~ccDrawPacketCtrl()
         }
     }
 }
-#endif
 
 inline void FlipPacketGroups(ccDrawPacketCtrl* ctrl)
 {
@@ -106,43 +115,43 @@ inline void FlipPacketGroups(ccDrawPacketCtrl* ctrl)
     ctrl->drawGrp = ctrl->drawGrp == &ctrl->grp[0] ? &ctrl->grp[1] : &ctrl->grp[0];
 }
 
-// Needs -O2: include before optimization_level 4
+inline sceDmaTag* Packet_Link(sceDmaTag* tag)
+{
+    // REFE, REF, REFS and CALL reserve the address for the transfer.
+    if ((1 << (tag->id >> 4)) & 0x39) {
+        return tag + tag->qwc + 1;
+    }
+    return tag;
+}
+
+inline void Insert_Packets_After(sceDmaTag* previous, sceDmaTag* head, sceDmaTag* tail)
+{
+    auto* link = Packet_Link(previous);
+    Packet_Link(tail)->next = link->next;
+    link->next = head;
+}
+
 inline void ccDrawPacketCtrl::AddPacketBack(sceDmaTag* head, sceDmaTag* tail)
 {
-    sceDmaTag* t;
-
-    t = useGrp->dtag1;
-    if (t) {
-        if ((1 << (t->id >> 4)) & 0x39) {
-            t = (sceDmaTag*)((char*)t + (t->qwc + 1) * 16);
-        }
-
-        t->next = head;
-        useGrp->dtag1 = tail;
+    if (useGrp->dtag1) {
+        Packet_Link(useGrp->dtag1)->next = head;
     }
     else {
         useGrp->dtag0 = head;
-        useGrp->dtag1 = tail;
     }
+    useGrp->dtag1 = tail;
 }
 
-inline void AddPacketFront(ccDrawPacketCtrl* c, _sceDmaTag* head, _sceDmaTag* tail)
+inline void AddPacketFront(ccDrawPacketCtrl* control, sceDmaTag* head, sceDmaTag* tail)
 {
-    _sceDmaTag* t;
-
-    if (c->useGrp->dtag0) {
-        t = tail;
-        if ((1 << (t->id >> 4)) & 0x39) {
-            t = (_sceDmaTag*)((char*)t + (t->qwc + 1) * 16);
-        }
-
-        t->next = c->useGrp->dtag0;
-        c->useGrp->dtag0 = head;
+    auto* group = control->useGrp;
+    if (group->dtag0) {
+        Packet_Link(tail)->next = group->dtag0;
     }
     else {
-        c->useGrp->dtag0 = head;
-        c->useGrp->dtag1 = tail;
+        group->dtag1 = tail;
     }
+    group->dtag0 = head;
 }
 
 #endif

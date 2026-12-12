@@ -4,6 +4,7 @@
 #include "source/camera.h"
 #include "source/player.h"
 #include "system/system.h"
+#include <algorithm>
 #include <iterator>
 
 namespace {
@@ -11,56 +12,6 @@ namespace {
 constexpr float kPiF = 3.14159265358979323846f;
 constexpr float kRadToShortScale = 32768.0f / kPiF;
 constexpr float kShortToRadScale = kPiF / 32768.0f;
-
-struct Dirc0Scratch {
-    signed short deg;
-    float xx;
-    float yy;
-    float zz;
-};
-
-struct DircScratch {
-    float xx;
-    float yy;
-    float zz;
-};
-
-struct Dist2DScratch {
-    float xx;
-    float yy;
-    sceVu0FVECTOR fv;
-};
-
-struct Dist3DScratch {
-    float xx;
-    float yy;
-    float zz;
-    sceVu0FVECTOR fv;
-};
-
-struct DircPLScratch {
-    sceVu0FVECTOR fv;
-};
-
-struct CameraDegScratch {
-    sceVu0FVECTOR pos;
-    sceVu0FVECTOR camPos;
-    sceVu0FVECTOR viewPos;
-    float deg;
-    float degCam;
-    signed short deg2;
-    signed short degCam2;
-    signed short cdeg;
-};
-
-struct CameraTransparencyScratch {
-    sceVu0FVECTOR pos;
-    sceVu0FVECTOR camPos;
-    float dd;
-    float dist;
-    float dist0;
-    float dist1;
-};
 
 } // namespace
 
@@ -72,10 +23,10 @@ struct CameraTransparencyScratch {
 #define TEMPERING_MASK_B 0x9D2C5680
 #define TEMPERING_MASK_C 0xEFC60000
 
-static ulong mt[N];
+static u32 mt[N];
 static int mti = N + 1;
 
-inline void sgenrand(ulong seed)
+static void sgenrand(u32 seed)
 {
     int i;
 
@@ -89,10 +40,10 @@ inline void sgenrand(ulong seed)
     mti = N;
 }
 
-static ulong genrand()
+static u32 genrand()
 {
-    ulong y;
-    static ulong mag01[2] = { 0x0, MATRIX_A };
+    u32 y;
+    static constexpr u32 mag01[2] = {0, MATRIX_A};
     int kk;
 
     if (mti >= N) {
@@ -176,73 +127,39 @@ signed short ccRandS()
     return lastRnd;
 }
 
-float ccGetDirc0(float* pos0, float* pos1)
+float ccGetDirc0(float* from, float* to)
 {
-    float dirc;
-    Dirc0Scratch* s;
-    s = (Dirc0Scratch*)ccSpadAlloc(sizeof(Dirc0Scratch));
-
-    s->xx = pos1[0] - pos0[0];
-    s->yy = pos1[1] - pos0[1];
-    s->zz = atan2f(s->yy, s->xx);
-    s->deg = RAD2DEG(s->zz);
-
-    dirc = DEG2RAD(s->deg + 0x4000);
-
-    ccSys->spadAdrs = (upointer)s;
-    return dirc;
+    const s16 angle = RAD2DEG(atan2f(to[1] - from[1], to[0] - from[0]));
+    return DEG2RAD(angle + 0x4000);
 }
 
-float ccGetDirc(float* pos0, float* pos1)
+float ccGetDirc(float* from, float* to)
 {
-    float dirc;
-    DircScratch* s;
-    s = (DircScratch*)ccSpadAlloc(sizeof(DircScratch));
-
-    s->xx = pos1[0] - pos0[0];
-    s->yy = pos1[1] - pos0[1];
-    s->zz = atan2f(s->yy, s->xx);
-    dirc = 1.5707964f + s->zz;
-
-    if (dirc > 3.1415927f) {
-        dirc -= 6.2831855f;
+    float direction = 1.5707964f + atan2f(to[1] - from[1], to[0] - from[0]);
+    if (direction > kPiF) {
+        direction -= 2.0f * kPiF;
     }
-    if (dirc < -3.1415927f) {
-        dirc += 6.2831855f;
+    if (direction < -kPiF) {
+        direction += 2.0f * kPiF;
     }
-
-    ccSys->spadAdrs = (upointer)s;
-    return dirc;
+    return direction;
 }
 
-float ccGetDist(float* pos0, float* pos1)
+float ccGetDist(float* from, float* to)
 {
-    float dist;
-    Dist2DScratch* s;
-
-    s = (Dist2DScratch*)ccSpadAlloc(sizeof(Dist2DScratch));
-
-    sceVu0SubVector(s->fv, pos1, pos0);
-    s->fv[2] = 0.0f;
-    s->fv[3] = 1.0f;
-    dist = sqrtf(sceVu0InnerProduct(s->fv, s->fv));
-
-    ccSys->spadAdrs = (upointer)s;
-    return dist;
+    sceVu0FVECTOR delta;
+    sceVu0SubVector(delta, to, from);
+    delta[2] = 0.0f;
+    delta[3] = 1.0f;
+    return sqrtf(sceVu0InnerProduct(delta, delta));
 }
 
-float ccGetDist3D(float* pos0, float* pos1)
+float ccGetDist3D(float* from, float* to)
 {
-    float dist;
-    Dist3DScratch* s;
-    s = (Dist3DScratch*)ccSpadAlloc(sizeof(Dist3DScratch));
-
-    sceVu0SubVector(s->fv, pos1, pos0);
-    s->fv[3] = 1.0f;
-    dist = sqrtf(sceVu0InnerProduct(s->fv, s->fv));
-
-    ccSys->spadAdrs = (upointer)s;
-    return dist;
+    sceVu0FVECTOR delta;
+    sceVu0SubVector(delta, to, from);
+    delta[3] = 1.0f;
+    return sqrtf(sceVu0InnerProduct(delta, delta));
 }
 
 signed short ccGetDircChg(short nd, short td, int param)
@@ -533,64 +450,31 @@ void ccSetDist(float* ndp, float td, float param)
 
 float ccGetDircPL(float* pos)
 {
-    float dirc;
-    DircPLScratch* s;
-
-    s = (DircPLScratch*)ccSpadAlloc(sizeof(DircPLScratch));
-
-    ccTransPosW2P(s->fv, pos);
-
-    s->fv[0] *= -1.0f;
-    s->fv[1] *= -1.0f;
-    s->fv[2] = 0.0f;
-
-    dirc = 1.5707964f + atan2f(s->fv[1], s->fv[0]);
-
-    if (dirc > 3.1415927f) {
-        dirc -= 6.2831855f;
+    sceVu0FVECTOR relative;
+    ccTransPosW2P(relative, pos);
+    float direction = 1.5707964f + atan2f(-relative[1], -relative[0]);
+    if (direction > kPiF) {
+        direction -= 2.0f * kPiF;
     }
-    if (dirc < -3.1415927f) {
-        dirc += 6.2831855f;
+    if (direction < -kPiF) {
+        direction += 2.0f * kPiF;
     }
-
-    ccSys->spadAdrs = (upointer)s;
-    return dirc;
+    return direction;
 }
 
-int ccCheckCameraDeg(float* pos, short pdeg)
+int ccCheckCameraDeg(float* pos, short range)
 {
-    int ret;
-    CameraDegScratch* s;
-    s = (CameraDegScratch*)ccSpadAlloc(sizeof(CameraDegScratch));
+    sceVu0FVECTOR camera_pos;
+    sceVu0FVECTOR view_pos;
+    sceVu0FVECTOR target_pos;
+    ccTransPosW2P(camera_pos, activeCamPtr->pos);
+    ccTransPosW2P(view_pos, activeCamPtr->view);
+    ccTransPosW2P(target_pos, pos);
 
-    sceVu0CopyVector(s->pos, pos);
-
-    sceVu0CopyVector(s->camPos, activeCamPtr->pos);
-    sceVu0CopyVector(s->viewPos, activeCamPtr->view);
-
-    ccTransPosW2P(s->camPos, s->camPos);
-    ccTransPosW2P(s->viewPos, s->viewPos);
-    ccTransPosW2P(s->pos, pos);
-
-    s->deg = atan2f(s->pos[1] - s->camPos[1], s->pos[0] - s->camPos[0]);
-
-    s->deg2 = RAD2DEG(s->deg);
-
-    s->degCam = atan2f(s->viewPos[1] - s->camPos[1], s->viewPos[0] - s->camPos[0]);
-
-    s->degCam2 = RAD2DEG(s->degCam);
-
-    s->cdeg = pdeg + (s->deg2 - s->degCam2);
-
-    if (s->cdeg > 0 && s->cdeg < pdeg * 2) {
-        ret = 1;
-    }
-    else {
-        ret = 0;
-    }
-
-    ccSys->spadAdrs = (upointer)s;
-    return ret;
+    const s16 target = RAD2DEG(atan2f(target_pos[1] - camera_pos[1], target_pos[0] - camera_pos[0]));
+    const s16 view = RAD2DEG(atan2f(view_pos[1] - camera_pos[1], view_pos[0] - camera_pos[0]));
+    const s16 angle = range + target - view;
+    return angle > 0 && angle < range * 2;
 }
 
 float ccGetCameraTransparency(float* pos, float lw, float lh, float farDist, float farTrans)
@@ -601,54 +485,32 @@ float ccGetCameraTransparency(float* pos, float lw, float lh, float farDist, flo
 
 float ccGetCameraTransparency(float* pos, float lw, float lh, float farDist, float farTrans, int& near)
 {
-    float trans;
-    CameraTransparencyScratch s0;
-    CameraTransparencyScratch* s;
-    signed short d;
-    s = &s0;
+    sceVu0FVECTOR player_pos;
+    sceVu0FVECTOR camera_pos;
+    ccTransPosW2P(player_pos, pos);
+    ccTransPosW2P(camera_pos, activeCamPtr->pos);
 
-    ccTransPosW2P(s->pos, pos);
-    ccTransPosW2P(s->camPos, activeCamPtr->pos);
+    const float distance = ccGetDist3D(player_pos, camera_pos);
+    const float width_weight = (0x2000 - activeCamPtr->deg[1]) / 8192.0f;
+    const float limit = std::max(180.0f, lw * width_weight + lh * (1.0f - width_weight));
+    const float fade_start = 0.8f * limit;
+    const float fade_end = 1.25f * limit;
 
-    s->dd = ccGetDist3D(s->pos, s->camPos);
-
-    d = activeCamPtr->deg[1];
-    s->dist0 = 0x2000 - d;
-    s->dist0 /= 8192.0f;
-    s->dist1 = 1.0f - s->dist0;
-    s->dist = lw * s->dist0 + lh * s->dist1;
-    if (s->dist < 180.0f) {
-        s->dist = 180.0f;
-    }
-
-    s->dist1 = 1.25f * s->dist;
-    if (near == 0 && s->dd < s->dist1) {
+    if (!near && distance < fade_end) {
         near = 1;
-        s->dist0 = 0.8f * s->dist;
-        if (s->dd - s->dist0 <= 0.0f) {
-            return 0.0f;
-        }
-        trans = (s->dd - s->dist0) / (s->dist1 - s->dist0);
+        return std::max(0.0f, distance - fade_start) / (fade_end - fade_start);
     }
-    else if (farDist > 0.0f && s->dd > farDist) {
-        near = 0;
-        s->dist0 = s->dd - farDist;
-        if (s->dist0 > farTrans) {
-            return 0.0f;
-        }
-        trans = (farTrans - s->dist0) / farTrans;
+    near = 0;
+    if (farDist > 0.0f && distance > farDist) {
+        const float delta = distance - farDist;
+        return delta > farTrans ? 0.0f : (farTrans - delta) / farTrans;
     }
-    else {
-        near = 0;
-        trans = 1.0f;
-    }
-
-    return trans;
+    return 1.0f;
 }
 
 signed short RAD2DEG(float r)
 {
-    return static_cast<signed short>(r * kRadToShortScale);
+    return static_cast<s16>(static_cast<s32>(r * kRadToShortScale));
 }
 
 float DEG2RAD(short d)

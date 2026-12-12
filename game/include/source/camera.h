@@ -22,7 +22,6 @@ public:
 
 extern CAMERA* activeCamPtr;
 
-#ifdef PC_PORT
 #include "pc_timestep.h"
 // deg += dv / 4 a game frame (retail's dv >> 2 in classic); damp is PC_DampFactor(0.25f, dt).
 static inline void ccDampShort(short& deg, short dv, float damp)
@@ -38,7 +37,6 @@ static inline void ccDampShort(short& deg, short dv, float damp)
         deg += (short)(dv >> 2);
     }
 }
-#endif
 
 int checkCameraID();
 int checkCameraType();

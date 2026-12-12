@@ -1,4 +1,4 @@
-#include "imoq/vector.h"
+#include <vector>
 #include "source/calc.h"
 #include "source/effect.h"
 #include "source/entctrl.h"
@@ -43,19 +43,20 @@ public:
 class ccGimSymbol : public ccGimmick {
 public:
     /* 0x1E0 */ unsigned char fireFlag : 1;
-    imoq::Vector<ccSymFire> symFire; // grows when every fire is burning
+    std::vector<ccSymFire> symFire; // grows when every fire is burning
     /* 0x6F0 */ sceVu0FVECTOR effPos;
     /* 0x700 */ unsigned char lgtFlag : 1;
     /* 0x704 */ ccOmniLight* lgt;
 
     ccGimSymbol(ccEntry* ent);
+    ~ccGimSymbol() override;
     void initFire();
     void deleteFire();
     void setFire(int ftype, int fnum);
     void advanceFire();
     void invokeEff();
     void symDelLight();
-    unsigned char main();
+    unsigned char main() override;
     unsigned char symMain();
     unsigned char objMain();
 
@@ -124,8 +125,6 @@ public:
 static const int symbolSkillTbl[16] = {
     0x128, 0x128, 0x129, 0x12A, 0x12B, 0x12C, 0x12D, 0x12E, 0x12F, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0x128,
 };
-
-static void ccDestGimSymbol(ccEntryObj* obj);
 
 static inline void UseSymbol(ccGimSymbol* sym)
 {
@@ -256,20 +255,13 @@ ccChar* ccEntryGimSymbol(ccEntry* ent)
     return gw;
 }
 
-static void ccDestGimSymbol(ccEntryObj* obj)
+ccGimSymbol::~ccGimSymbol()
 {
-    ccGimSymbol* gw;
-
-    gw = (ccGimSymbol*)obj;
-
-    if (gw->fireFlag) {
-        gw->deleteFire();
+    if (fireFlag) {
+        deleteFire();
     }
-
-    gw->symDelLight();
-    if (gw->lgt) {
-        delete gw->lgt;
-    }
+    symDelLight();
+    delete lgt;
 }
 
 ccGimSymbol::ccGimSymbol(ccEntry* ent)
@@ -281,7 +273,7 @@ ccGimSymbol::ccGimSymbol(ccEntry* ent)
     ccClump* lclump;
     ccAnm* lanm;
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
@@ -305,7 +297,6 @@ ccGimSymbol::ccGimSymbol(ccEntry* ent)
     SetFarDown(lgt, 1000.0f, 1000000.0f);
     ccSetColor(lgt->color, 0x7FFF, 1.0f);
 
-    destFunc = ccDestGimSymbol;
 
     if (gimId != 0x11) {
         sceVu0CopyVector(lposp, pos);

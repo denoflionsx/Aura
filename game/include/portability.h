@@ -47,10 +47,6 @@ private:
 };
 
 #define PC_HW_REG(T, addr) (PcHwPtr<T>(addr))
-#elif defined(PC_PORT)
-// C (mwUtils_PS2.c's debug interrupt handlers, which the port never installs): the plain
-// pointer, as the code had before the SDK's register macros.
-#define PC_HW_REG(T, addr) ((volatile T*)(addr))
 #endif
 
 // Whole-array assignment, which Metrowerks C++ accepts as an extension: ARRAY_COPY(a, b) is a = b.

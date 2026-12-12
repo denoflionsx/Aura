@@ -1670,7 +1670,5 @@ ccItemList spcTradeLimitList[imoq::kPartyMemberCount][16] = {
       { -1, -1, 0 } },
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/tradelst_registry.inc" // (the asset overlay's text patching)
-#endif

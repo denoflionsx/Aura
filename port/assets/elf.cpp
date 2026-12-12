@@ -1,5 +1,6 @@
 #include "assets/elf.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -95,7 +96,7 @@ std::vector<uint8_t> Elf::read(uint32_t address, uint32_t size) const
             size_t from = s.offset + (address - s.vaddr);
             size_t to = std::min<size_t>(from + size, static_cast<size_t>(s.offset) + s.size);
             to = std::min(to, m_image.size());
-            return std::vector<uint8_t>(m_image.begin() + static_cast<long>(from), m_image.begin() + static_cast<long>(to));
+            return std::vector<uint8_t>(m_image.begin() + static_cast<std::ptrdiff_t>(from), m_image.begin() + static_cast<std::ptrdiff_t>(to));
         }
     }
     throw std::runtime_error("address not in a loaded segment");
@@ -120,7 +121,7 @@ std::string Elf::string(uint32_t address, uint32_t size) const
 {
     std::vector<uint8_t> b = read(address, size);
     size_t z = std::find(b.begin(), b.end(), 0) - b.begin();
-    return std::string(b.begin(), b.begin() + static_cast<long>(z));
+    return std::string(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(z));
 }
 
 std::vector<uint8_t> ElfMemory::read(uint32_t address, uint32_t size) const
@@ -130,14 +131,14 @@ std::vector<uint8_t> ElfMemory::read(uint32_t address, uint32_t size) const
         return elf.read(address, size);
     }
     size_t from = address - base;
-    return std::vector<uint8_t>(image.begin() + static_cast<long>(from), image.begin() + static_cast<long>(std::min(image.size(), from + size)));
+    return std::vector<uint8_t>(image.begin() + static_cast<std::ptrdiff_t>(from), image.begin() + static_cast<std::ptrdiff_t>(std::min(image.size(), from + size)));
 }
 
 std::string ElfMemory::string(uint32_t address) const
 {
     std::vector<uint8_t> b = read(address, 512);
     size_t z = std::find(b.begin(), b.end(), 0) - b.begin();
-    return std::string(b.begin(), b.begin() + static_cast<long>(z));
+    return std::string(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(z));
 }
 
 std::string sha1_hex(const uint8_t* data, size_t size)

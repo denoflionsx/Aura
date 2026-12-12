@@ -137,7 +137,7 @@ bool Context::create_instance(SDL_Window* window)
         if (has_dbg_ext) exts.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
-    VkApplicationInfo app { VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "IMOQ_Recomp", VK_MAKE_API_VERSION(0, 1, 0, 0),
+    VkApplicationInfo app { VK_STRUCTURE_TYPE_APPLICATION_INFO, nullptr, "Aura", VK_MAKE_API_VERSION(0, 1, 0, 0),
         "IMOQ Native Vulkan", VK_MAKE_API_VERSION(0, 1, 0, 0), api_version_ };
     VkDebugUtilsMessengerCreateInfoEXT dbg_ci { VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, nullptr, 0,
         VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,

@@ -3,7 +3,7 @@
 // access from every thread comes here, where WORKERFS can read the 6.5 GB base.zip a slice at a time
 // (FileReaderSync: workers only). Saves and imoq.ini live in /save, kept in IndexedDB (IDBFS).
 //
-// It also draws, each animation frame: with WebGPU (stage 3) the WebGPU renderer draws the game's
+// It also draws, each animation frame: with WebGPU the WebGPU renderer draws the game's
 // scene records (imoq_web_render_tick); without it, the software frames the game publishes go to a
 // 2D canvas. A canvas keeps the first kind of context it's given, so the choice is made once, here.
 'use strict';

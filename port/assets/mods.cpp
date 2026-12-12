@@ -9,6 +9,7 @@
 #include "assets/ccs.h"
 #include "assets/elf.h"
 #include "assets/json.h"
+#include "include/pc_exec_assets.h"
 
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
@@ -400,15 +401,6 @@ int mods_mount(const fs::path& mods)
     return count;
 }
 
-} // namespace assets
-
-extern char ef12x20[]; // (port/ps2/exec_assets.cpp: filled from the executable at start-up)
-extern char ef8x16[];
-
-namespace assets {
-
-void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes);
-
 int patch_fonts(const fs::path& assets_dir)
 {
     ps2::HostAllocScope host_alloc;
@@ -425,10 +417,11 @@ int patch_fonts(const fs::path& assets_dir)
     }
     struct Sheet {
         const char* file;
-        char* dst;
+        unsigned char* dst;
         int w, h;
     };
-    const Sheet sheets[] = { { "ef12x20.png", ef12x20, 12 * 16, 20 * 7 }, { "ef8x16.png", ef8x16, 8 * 16, 16 * 7 } };
+    auto& data = PC_Executable_Assets();
+    const Sheet sheets[] = { { "ef12x20.png", data.Font12x20, 12 * 16, 20 * 7 }, { "ef8x16.png", data.Font8x16, 8 * 16, 16 * 7 } };
     int applied = 0;
     for (const Sheet& sh : sheets) {
         auto it = files.find(sh.file);
@@ -442,7 +435,7 @@ int patch_fonts(const fs::path& assets_dir)
             continue;
         }
         for (size_t i = 0; i + 1 < levels.size(); i += 2) {
-            sh.dst[i / 2] = static_cast<char>((levels[i] & 15) | (levels[i + 1] & 15) << 4); // (low nibble first, as unpacked)
+            sh.dst[i / 2] = static_cast<unsigned char>((levels[i] & 15) | (levels[i + 1] & 15) << 4); // (low nibble first, as unpacked)
         }
         ps2_log("[mods] FONT/%s applied", sh.file);
         applied++;
@@ -452,7 +445,7 @@ int patch_fonts(const fs::path& assets_dir)
             std::ifstream in(it->second, std::ios::binary);
             Json spacing = parse(std::string(std::istreambuf_iterator<char>(in), {}));
             for (const auto& [sheet, table] : { std::pair<const char*, const char*> { "ef8x16", "englishFontOfsS" }, { "ef12x20", "englishFontOfsL" } }) {
-                unsigned long bytes = 0;
+                size_t bytes = 0;
                 auto* dst = static_cast<int16_t*>(registered_table("font", table, &bytes));
                 const Json* t = spacing.find(sheet);
                 if (!dst || !t || bytes < 128 * sizeof(int16_t)) {

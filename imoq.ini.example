@@ -1,4 +1,4 @@
-# IMOQ options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
+# Aura options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
 # Each key is a command-line option without its dashes; options given on the command line win.
 # Switches take true or false. Lines starting with # or ; are comments.
 

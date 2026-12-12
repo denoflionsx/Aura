@@ -1,5 +1,4 @@
-// Zip files for the page: the memory card's saves out (stored, no compression: saves are small) and
-// back in (stored or deflated, as other tools write them; DecompressionStream inflates).
+// Memory card ZIPs. Write stored entries and read stored or deflated entries.
 'use strict';
 
 const ZIP_CRC_TABLE = (() => {
@@ -88,7 +87,7 @@ async function zipRead(blob) {
     const view = new DataView(buf.buffer);
     let end = -1;
     for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
-        if (view.getUint32(i, true) === 0x06054B50) {
+        if (view.getUint32(i, true) === 0x06054B50 && i + 22 + view.getUint16(i + 20, true) === buf.length) {
             end = i;
             break;
         }
@@ -98,13 +97,19 @@ async function zipRead(blob) {
     }
     const count = view.getUint16(end + 10, true);
     let p = view.getUint32(end + 16, true);
+    const directory = p;
+    if (directory + view.getUint32(end + 12, true) > end || view.getUint16(end + 8, true) !== count) {
+        throw new Error('Invalid ZIP directory');
+    }
     const dec = new TextDecoder();
     const out = [];
     for (let n = 0; n < count; n++) {
-        if (view.getUint32(p, true) !== 0x02014B50) {
+        if (p + 46 > end || view.getUint32(p, true) !== 0x02014B50) {
             throw new Error('a damaged zip file');
         }
         const method = view.getUint16(p + 10, true);
+        const crc = view.getUint32(p + 16, true);
+        const length = view.getUint32(p + 24, true);
         const size = view.getUint32(p + 20, true);
         const nameLen = view.getUint16(p + 28, true);
         const extraLen = view.getUint16(p + 30, true);
@@ -112,10 +117,19 @@ async function zipRead(blob) {
         const localAt = view.getUint32(p + 42, true);
         const path = dec.decode(buf.subarray(p + 46, p + 46 + nameLen)).replace(/\\/g, '/');
         p += 46 + nameLen + extraLen + commentLen;
+        if (p > end || localAt + 30 > directory || view.getUint32(localAt, true) !== 0x04034B50) {
+            throw new Error('Invalid ZIP entry');
+        }
+        if (!path || path.startsWith('/') || path.includes('\0') || path.split('/').includes('..')) {
+            throw new Error('Invalid save path');
+        }
         if (path.endsWith('/')) {
             continue;
         }
         const dataAt = localAt + 30 + view.getUint16(localAt + 26, true) + view.getUint16(localAt + 28, true);
+        if (dataAt + size > directory) {
+            throw new Error('Truncated ZIP entry');
+        }
         const raw = buf.subarray(dataAt, dataAt + size);
         let data;
         if (method === 0) {
@@ -125,6 +139,9 @@ async function zipRead(blob) {
             data = new Uint8Array(await new Response(stream).arrayBuffer());
         } else {
             throw new Error(`${path}: compressed in a way this page can't read (method ${method})`);
+        }
+        if (data.length !== length || zipCrc32(data) !== crc) {
+            throw new Error('Damaged save file: ' + path);
         }
         out.push({ path, data });
     }

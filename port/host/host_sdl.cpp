@@ -1,9 +1,6 @@
 // SDL3 host backend: DPI-aware window, Native Vulkan renderer (default) or legacy SDL_Renderer, input, and audio.
+#include "include/pc_frames.h"
 #include "host/config_file.h"
-#if __has_include("host/updater.h") // (the online branch's: updates from inside the game)
-#include "host/updater.h"
-#define IMOQ_HOST_UPDATER 1
-#endif
 #include "host/host.h"
 
 #include "host/debug_overlay.h"
@@ -41,8 +38,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-extern "C" int g_swap_count;
 
 namespace host {
 
@@ -185,7 +180,7 @@ bool screenshot_due(long& out_id)
         return false;
     }
     static long next_shot = shot;
-    long cur = static_cast<long>(*(volatile int*)&g_swap_count);
+    long cur = static_cast<long>(gSwapCount.load());
     if (cur < next_shot) return false;
     out_id = cur;
     next_shot = (every > 0) ? (next_shot + ((cur - next_shot) / every + 1) * every) : LONG_MAX;
@@ -259,9 +254,6 @@ bool init(const Options& options)
         setenv("IMOQ_GPU_SCALE", v.c_str(), 1);
 #endif
     }
-#ifdef IMOQ_HOST_UPDATER
-    updater::at_start(); // (the last update's leftovers go; a check in the background, update-check on)
-#endif
     return true;
 }
 

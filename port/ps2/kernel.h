@@ -44,6 +44,7 @@ bool kernel_idle();
 void notify_frame_end();
 bool wait_for_frame_end(int syncv_before, std::chrono::steady_clock::time_point limit);
 int syncv_count();
+double syncv_wait_ms();
 
 // The host loop's vblank, posted. The game's thread takes each one at a delivery point: the hook
 // (libgraph: the GS field flipped, the vblank count a thread waiting in sceGsSyncV sees), then

@@ -16,6 +16,7 @@
 #include "ps2/status.h"
 #include "ps2/zip.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -83,7 +84,7 @@ bool gunzip(const std::vector<uint8_t>& m, std::vector<uint8_t>* payload, assets
     }
     uint32_t mtime = static_cast<uint32_t>(m[4] | m[5] << 8 | m[6] << 16 | static_cast<uint32_t>(m[7]) << 24);
     *header = assets::Json::object();
-    header->set("name", assets::latin1_to_utf8(std::string(m.begin() + 10, m.begin() + static_cast<long>(end))));
+    header->set("name", assets::latin1_to_utf8(std::string(m.begin() + 10, m.begin() + static_cast<std::ptrdiff_t>(end))));
     header->set("mtime", static_cast<long long>(mtime));
     header->set("xfl", static_cast<long long>(m[8]));
     header->set("os", static_cast<long long>(m[9]));

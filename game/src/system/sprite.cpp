@@ -7,10 +7,8 @@
 #include "system/syshelper.h"
 #include "system/syslayer.h"
 #include "system/sysview.h"
-#ifdef PC_PORT
 #include "pc_render.h"
 #include "pc_input.h"
-#ifdef PC_PORT
 // Where sprites land, for the mouse (pc_input.h): their corners, in 1/16 GS pixels.
 extern int pc_hit_open; // libcc3d.cpp
 extern int pc_hud_dropping; // port/game/hud_scale.cpp
@@ -30,11 +28,6 @@ int PC_HudDrops(ccLayer* l); // ... and whether a sprite in layer l goes (the ma
             PC_HitNoteScreen((d)[0] / 16.0f, (d)[1] / 16.0f, (d)[0] / 16.0f, (d)[1] / 16.0f);                                                                            \
         }                                                                                                                                                                \
     } while (0)
-#else
-#define PC_HIT_SPRITE(x0, y0, x1, y1)
-#define PC_HIT_SPRITE4(a, b, c, d)
-#endif
-#endif
 #include "system/system.h"
 #include "system/font.h"
 #include "system/sysdl.h"
@@ -186,7 +179,6 @@ static inline ccLayer* LayerOf(ccSprite* s)
 
     return l;
 }
-#ifdef PC_PORT
 // Where a point of a sprite's 2D layer lands on screen, in fractions of it (pc_input.h's), for
 // screens whose items are part of a picture (the mouse's rows).
 void PC_SpriteToScreen(ccSprite* s, float x, float y, float* fx, float* fy)
@@ -198,7 +190,6 @@ void PC_SpriteToScreen(ccSprite* s, float x, float y, float* fx, float* fy)
     *fx = ((float)o[0] / 16.0f - (2048.0f - (float)ccSys->screenW / 2.0f)) / (float)ccSys->screenW;
     *fy = ((float)o[1] / 16.0f - (2048.0f - (float)ccSys->screenH / 2.0f)) / (float)ccSys->screenH;
 }
-#endif
 
 static inline ccDma* PacketTop(ccSprite* s, ccLayer* l)
 {
@@ -217,12 +208,11 @@ static inline void SendTexTag(ccLayer* l, ccDma* t)
     t->ul64[0] = 0x20000008;
     AddPacketFront(&l->packetCtrl, &t->dmaTag, &t->dmaTag);
 }
-#ifdef PC_PORT
 // The render-command layer (port/include/pc_render.h): the state and quads packets as one record
 // in their place, with the texture's identity; 0 if its memory ran out (the packets go as before).
 struct PcSpritePacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcSpriteBatch batch;
 };
 static PcSpritePacket* PcSpriteRecord(ccSprite* s, ccLayer* l, ccDma* quads, unsigned int quadsQwc)
@@ -232,12 +222,7 @@ static PcSpritePacket* PcSpriteRecord(ccSprite* s, ccLayer* l, ccDma* quads, uns
     if (!pk) {
         return 0;
     }
-    *(u_long128*)&pk->tag = 0;
-    pk->tag.id = 0x20;
-    pk->tag.qwc = 1;
-    pk->tag.p[1] = 0x0F000000; // native call: the next quadword
-    pk->call[0] = (void*)PC_RenderSpriteBatch;
-    pk->call[1] = &pk->batch;
+    Set_Render_Call(pk, PcRenderOp::SpriteBatch, &pk->batch);
     pk->batch.state = &s->packet[1];
     pk->batch.stateQwc = 8;
     pk->batch.quads = quads;
@@ -251,17 +236,14 @@ static PcSpritePacket* PcSpriteRecord(ccSprite* s, ccLayer* l, ccDma* quads, uns
     pk->batch.count = s->packetNum;
     return pk;
 }
-#endif
 
 void ccSprite::SendPacket()
 {
     ccLayer* l;
     ccDma* p;
-#ifdef PC_PORT
     ccDma* quads = 0;
     unsigned int quadsQwc = 0;
     int native = PC_NativeRender();
-#endif
     if (flipFlag) {
         return;
     }
@@ -286,11 +268,9 @@ void ccSprite::SendPacket()
             ((ccDma*)((char*)p + (pn << 4) + 16 - ((nreg + 1) << 4)))->ul64[0] |= 0x8000;
 
             p->ul64[0] = (unsigned int)(((unsigned int)(((pn + 1) << 4) + 15) >> 4) + 0x1FFFFFFF);
-#ifdef PC_PORT
             quads = &p[1];
             quadsQwc = pn;
             if (!native)
-#endif
                 AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
         }
         else {
@@ -304,18 +284,15 @@ void ccSprite::SendPacket()
             p[1].ul64[1] = tag[1];
             p[1].ul32[0] |= packetNum;
             p->ul64[0] = (unsigned int)(((unsigned int)(((pn + 2) << 4) + 15) >> 4) + 0x1FFFFFFF);
-#ifdef PC_PORT
             quads = &p[1];
             quadsQwc = pn + 1;
             if (!native)
-#endif
                 AddPacketFront(&l->packetCtrl, &p->dmaTag, &p->dmaTag);
         }
     }
 
     if (packet) {
         SetTag((ccSpriteTex*)packet);
-#ifdef PC_PORT
         PcSpritePacket* rec = native ? PcSpriteRecord(this, l, quads, quadsQwc) : 0;
         if (rec) {
             AddPacketFront(&l->packetCtrl, &rec->tag, &rec->tag);
@@ -326,9 +303,6 @@ void ccSprite::SendPacket()
             }
             SendTexTag(l, packet);
         }
-#else
-        SendTexTag(l, packet);
-#endif
         Trans();
     }
 
@@ -406,11 +380,9 @@ void ccSprite::MakePacketStr(const char* str, int t)
     if (!fontTex) {
         return;
     }
-#ifdef PC_PORT
     if (pc_hud_dropping && PC_HudDrops(LayerOf(this))) {
         return; // (between PC_HudBegin and PC_HudEnd of a part a UI mod hides: hud_scale.cpp)
     }
-#endif
 
     l = layer;
     if (!l) {
@@ -422,7 +394,7 @@ void ccSprite::MakePacketStr(const char* str, int t)
         return;
     }
 
-    s = (S*)ccSpadAlloc(sizeof(S));
+    s = static_cast<S*>(ccSpadAlloc(sizeof(S)));
 
     if (ctrl & 1) {
         s->tex.ul128 = 0;
@@ -799,7 +771,6 @@ void ccSprite::MakePacketStr(const char* str, int t)
                 if (s->dvi[0] > 0x9000 || s->dvi[0] + s->svi[0] < 0x7000 || s->dvi[1] > 0x8E00 || s->dvi[1] + s->svi[1] < 0x7200) {
                     continue;
                 }
-#ifdef PC_PORT
                 {
                     float shOff = (i == 0 && (ctrl & 0x10)) ? 1.0f : 0.0f;
                     sceVu0FVECTOR p0;
@@ -824,17 +795,6 @@ void ccSprite::MakePacketStr(const char* str, int t)
                     s->v02.ul32[0] = i1[0];
                     s->v02.ul32[1] = i1[1];
                 }
-#else
-
-                s->v01.ul128 = 0;
-                s->v01.ul32[0] = s->dvi[0];
-                s->v01.ul32[1] = s->dvi[1];
-
-                PC_HIT_SPRITE(s->dvi[0], s->dvi[1], s->dvi[0] + s->svi[0], s->dvi[1] + s->svi[1]);
-                s->v02.ul128 = s->v01.ul128;
-                s->v02.ul32[0] += s->svi[0];
-                s->v02.ul32[1] += s->svi[1];
-#endif
 
                 if (ctrl & 1) {
                     s->t01.ul128 = 0;
@@ -891,7 +851,7 @@ void ccSprite::MakePacketStr(const char* str, int t)
     }
 end:
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccSprite::SetTag(ccSpriteTex* t)

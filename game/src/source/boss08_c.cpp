@@ -26,7 +26,6 @@
 #include "source/common.h"
 #include "source/bosseff.h"
 #include "source/effect2.h"
-#include "source/boss08.h"
 #include <iterator>
 
 class ccBoss08KillerEye : public ccBoss {
@@ -142,7 +141,6 @@ public:
     void OnThinkDataDrain();
     void OnThinkEntryEye();
     void OnThinkWave();
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (actNum == 6 && actProccess == 1 && anm->frameNow >= 70) {
@@ -152,7 +150,6 @@ public:
             worldman->SetActiveLayer(0);
         }
     }
-#endif
     void OnThinkTeraLaser();
     void OnThinkSlaveAttack();
 
@@ -259,7 +256,7 @@ void ccThBoss08c_Main(ccTscb* tscb)
     ccBoss08_c* bs_c = new ccBoss08_c;
     SetDeleteFunc(tscb, ccThBoss08cDelete, bs_c);
 
-    tscb->param[1] = (spointer)bs_c;
+    tscb->SetParam(1, bs_c);
     do {
         tscb->Breath(1);
 
@@ -283,7 +280,7 @@ void _RefrectLaserCB(ccChar* ch)
         d[0] = ccRandF(3.1415927f);
         d[2] = ccRandF(3.1415927f);
 
-        type = abs(ccRand()) & 7;
+        type = abs(ccRand() % 8);
         param[0] = 0.5f;
         param[1] = 1.0f;
         param[3] = 40.0f;
@@ -734,10 +731,10 @@ void ccBoss08_c::OnThinkDie()
         bossCam->SetMode(5, 0.0f, 0, 0);
         sceVu0CopyVector(vp, pos);
         vp[2] += 300.0f;
-        GetOffsetPos(cp, pos, dirc[2], 2000.0f, 300.0f);
+        Get_Offset_Position(cp, pos, dirc[2], 2000.0f, 300.0f);
         bossCam->SetFreeCamPosView(cp, vp);
 
-        GetOffsetPos(m_deadEffPos, pos, dirc[2], 50.0f, 0.0f);
+        Get_Offset_Position(m_deadEffPos, pos, dirc[2], 50.0f, 0.0f);
         m_deadEffPos[2] += 300.0f;
 
         eye = GetKillerEyeTbl();
@@ -879,7 +876,7 @@ void ccBoss08_c::OnThinkEntryEye()
         }
 
         sceVu0ApplyMatrix(vp, anm->lwMatrix, dmyEye->pos);
-        GetOffsetPos(cp, vp, d, 1500.0f, -100.0f);
+        Get_Offset_Position(cp, vp, d, 1500.0f, -100.0f);
 
         bossCam->SetMode(5, 0.0f, 0, 0);
         bossCam->SetFreeCamPosView(cp, vp);
@@ -911,8 +908,8 @@ void ccBoss08_c::OnThinkEntryEye()
 
                 // The view centres off the boss along the arena axis
                 sceVu0CopyVector(vp, pos);
-                GetOffsetPos(vp, vp, centerDirc, 1300.0f, 200.0f);
-                GetOffsetPos(cp, pos, d, 3000.0f, 300.0f);
+                Get_Offset_Position(vp, vp, centerDirc, 1300.0f, 200.0f);
+                Get_Offset_Position(cp, pos, d, 3000.0f, 300.0f);
                 bossCam->SetFreeCamPosView(cp, vp);
             }
             else if (count == 220) {
@@ -923,7 +920,7 @@ void ccBoss08_c::OnThinkEntryEye()
 
             sceVu0CopyVector(cp, bossCam->CamPos);
             ZERO_VECTOR(v);
-            GetOffsetPos(v, v, dirc[2], 6.6666665f, 0.0f);
+            Get_Offset_Position(v, v, dirc[2], 6.6666665f, 0.0f);
             sceVu0AddVector(cp, cp, v);
             if (bossCam->ResetFlg == 5) {
                 sceVu0CopyVector(bossCam->CamPos, cp);
@@ -1016,14 +1013,14 @@ void ccBoss08_c::OnThinkTeraLaser()
 
         // Hides beyond the target, seen from the far side
         sceVu0CopyVector(m_oldPos, pos);
-        GetOffsetPos(pos, targetPos, ccGetDirc(targetPosP, centerPosP), 1500.0f, 0.0f);
+        Get_Offset_Position(pos, targetPos, ccGetDirc(targetPosP, centerPosP), 1500.0f, 0.0f);
         ccTransPosW2P(posP, pos);
         SetTransparencyOf(this, 0.0f);
 
         d = ccGetDirc(posP, targetPosP);
         sceVu0CopyVector(vp, pos);
         vp[2] = 300.0f;
-        GetOffsetPos(cp, targetPos, d, 1500.0f, 50.0f);
+        Get_Offset_Position(cp, targetPos, d, 1500.0f, 50.0f);
         bossCam->SetMode(5, 0.0f, 0, 0);
         bossCam->SetFreeCamPosView(cp, vp);
 
@@ -1385,7 +1382,7 @@ void ccBoss08_c::OnThinkLaser()
             d = ccGetDirc(targetPosP, centerPosP);
             sceVu0CopyVector(vp, targetPos);
             vp[2] += 200.0f;
-            GetOffsetPos(cp, targetPos, d, 1000.0f, 50.0f);
+            Get_Offset_Position(cp, targetPos, d, 1000.0f, 50.0f);
             bossCam->SetMode(5, 0.0f, 0, 0);
             bossCam->SetFreeCamPosView(cp, vp);
         }
@@ -1411,7 +1408,7 @@ void ccBoss08_c::OnThinkLaser()
                 killer[i].OffDraw();
             }
 
-            GetOffsetPos(pos, targetPos, ccGetDirc(centerPosP, targetPosP), 1000.0f, 0.0f);
+            Get_Offset_Position(pos, targetPos, ccGetDirc(centerPosP, targetPosP), 1000.0f, 0.0f);
             ccTransPosW2P(posP, pos);
             CalcTargetInfo();
             SetupRefrectLaserPos(50.0f, 90);
@@ -1445,7 +1442,7 @@ void ccBoss08_c::OnThinkLaser()
             if (count == 60) {
                 sceVu0CopyVector(vp, targetPos);
                 vp[2] += 300.0f;
-                GetOffsetPos(cp, targetPos, targetDirc, 3000.0f, 1000.0f);
+                Get_Offset_Position(cp, targetPos, targetDirc, 3000.0f, 1000.0f);
                 bossCam->SetFreeCamPosView(cp, vp);
             }
 
@@ -1887,7 +1884,7 @@ void ccBoss08_c::SetupRefrectLaserPos(float spd, int time)
         float t;
         float dist;
 
-        GetOffsetPos(from, targetPos, targetDirc, -1500.0f, 200.0f);
+        Get_Offset_Position(from, targetPos, targetDirc, -1500.0f, 200.0f);
         for (int i = 0; i < 16; i++) {
             sceVu0CopyVector(eye[i].pos, from);
             ccTransPosW2P(eye[i].posP, from);
@@ -1924,7 +1921,7 @@ void ccBoss08_c::CalcLaserTurningPoints(ccChar** chTbl, int* ptNum)
     int indexTbl[16];
     eye = GetEyeTbl();
 
-    num = abs(ccRand()) % 3 + 3;
+    num = abs(ccRand() % 3) + 3;
     *ptNum = num;
 
     memset(indexTbl, 0, sizeof(indexTbl));
@@ -2843,7 +2840,5 @@ void ccBoss08KillerEye::OnThinkDead()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss08_c_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss08_c_registry.inc"

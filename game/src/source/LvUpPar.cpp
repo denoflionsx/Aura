@@ -18,7 +18,5 @@ ccLevelUpTbl LevelUpParamTbl[] = {
 };
 static_assert(std::size(LevelUpParamTbl) == imoq::kTotalCharacterCount);
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/LvUpPar_registry.inc" // (the asset overlay's text patching)
-#endif

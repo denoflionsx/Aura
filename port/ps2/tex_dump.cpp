@@ -12,12 +12,14 @@
 // Called from the texture cache (gs.cpp: texture_lookup) on the GS thread; the PNGs are written by
 // a thread of their own. Textures in memory the GPU renderer drew into (an offscreen effect read as
 // a texture) aren't textures the game has: left out.
+#include "include/pc_frames.h"
 #include "ps2/tex_dump.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/zip.h"
 
+#include <cstddef>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -34,7 +36,6 @@
 #include <miniz.h>
 #endif
 
-extern "C" long g_host_frame; // port/ps2/libgraph.cpp
 
 namespace gs::texdump {
 
@@ -125,7 +126,7 @@ std::vector<uint8_t> zlib(const std::vector<uint8_t>& raw)
         z.push_back(static_cast<uint8_t>(n >> 8));
         z.push_back(static_cast<uint8_t>(~n));
         z.push_back(static_cast<uint8_t>(~n >> 8));
-        z.insert(z.end(), raw.begin() + static_cast<long>(at), raw.begin() + static_cast<long>(at + n));
+        z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(at), raw.begin() + static_cast<std::ptrdiff_t>(at + n));
         at += n;
     } while (at < raw.size());
     uint32_t a = 1, b = 0;
@@ -162,7 +163,7 @@ bool write_png(const std::filesystem::path& path, const Job& j)
     raw.reserve(static_cast<size_t>(j.w + 1) * j.h);
     for (uint32_t y = 0; y < j.h; y++) {
         raw.push_back(0);
-        raw.insert(raw.end(), j.indices.begin() + static_cast<long>(y * j.w), j.indices.begin() + static_cast<long>((y + 1) * j.w));
+        raw.insert(raw.end(), j.indices.begin() + static_cast<std::ptrdiff_t>(y * j.w), j.indices.begin() + static_cast<std::ptrdiff_t>((y + 1) * j.w));
     }
     chunk(png, "IDAT", zlib(raw));
     chunk(png, "IEND", {});
@@ -312,7 +313,7 @@ void note(uint32_t psm, uint32_t tbp, uint32_t cbp, uint32_t w, uint32_t h, cons
     j.psm = psm;
     j.tbp = tbp;
     j.cbp = cbp;
-    j.frame = g_host_frame;
+    j.frame = gHostFrame.load();
     j.indices = idx;
     std::memcpy(j.palette, palette, sizeof j.palette);
     g_jobs.push_back(std::move(j));

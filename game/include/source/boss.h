@@ -289,7 +289,6 @@ public:
     virtual void CalcTargetInfo();
     virtual ~ccBoss();
     virtual void Main();
-#ifdef PC_PORT
     virtual void RedrawThinkEff()
     {
     }
@@ -313,7 +312,6 @@ public:
         return pcThinkDrawTick == PC_FixedTickCount();
     }
     void PcRedrawThink();
-#endif
     virtual void Move();
     virtual void Affect();
     virtual void ChangeAction(short n, short forbid, int af);
@@ -457,6 +455,7 @@ public:
     void DrawStageEffect();
     int CheckStageEffect(int id);
     void CalcEffectCameraPos(float* tpos, float d, float* p);
+    static void Get_Offset_Position(float* position, float* target, float direction, float distance, float height);
     void OffBossCamera();
     ccIBossEff* BeginDeadEffect(float dist, float height);
     int IsEraseTarget()

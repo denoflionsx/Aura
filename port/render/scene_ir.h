@@ -31,7 +31,7 @@ struct ScissorRect {
 };
 
 struct CameraState {
-    uint64_t camera_id = 0;
+    const void* camera_id = nullptr;
     Mat4 world_view {}, view_screen {};
     float screen_w = 512.0f, screen_h = 448.0f;
 };
@@ -68,7 +68,9 @@ struct MaterialState {
 };
 
 struct StaticMeshCmd {
-    uint64_t instance_id = 0, camera_id = 0, mesh_key = 0;
+    const void* instance_id = nullptr;
+    const void* camera_id = nullptr;
+    const void* mesh_key = nullptr;
     Mat4 local_world {}, light_normal {}, light_color {};
     float fog[4] = {};
     uint32_t fog_color = 0;
@@ -87,7 +89,9 @@ struct StaticMeshCmd {
 };
 
 struct SkinnedMeshCmd {
-    uint64_t instance_id = 0, camera_id = 0, mesh_key = 0;
+    const void* instance_id = nullptr;
+    const void* camera_id = nullptr;
+    const void* mesh_key = nullptr;
     Mat4 local_world {}, light_normal {}, light_color {};
     float fog[4] = {};
     uint32_t fog_color = 0;
@@ -101,7 +105,9 @@ struct SkinnedMeshCmd {
 };
 
 struct ShadowVolumeCmd {
-    uint64_t instance_id = 0, camera_id = 0, mesh_key = 0;
+    const void* instance_id = nullptr;
+    const void* camera_id = nullptr;
+    const void* mesh_key = nullptr;
     Mat4 local_world {};
     float light_normal[4] = {}, shadow_vector[4] = {};
     float vertex_scale = 1.0f;
@@ -158,7 +164,7 @@ struct RenderFrame {
     std::vector<Mat4> bone_pool;
     std::vector<StaticVertex> dynamic_verts;
     std::vector<UiVertex> ui_verts;
-    std::vector<uint64_t> invalidated_meshes;
+    std::vector<const void*> invalidated_meshes;
 
     void clear()
     {
@@ -171,7 +177,7 @@ struct RenderFrame {
         bone_pool.clear(); dynamic_verts.clear(); ui_verts.clear(); invalidated_meshes.clear();
     }
 
-    const CameraState* find_camera(uint64_t id) const
+    const CameraState* find_camera(const void* id) const
     {
         for (const auto& c : cameras) if (c.camera_id == id) return &c;
         return nullptr;

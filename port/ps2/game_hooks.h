@@ -1,10 +1,4 @@
-/* What the runtime and host need from the game: its entry point and the hooks they call into it
-   (polls each frame, the overlay's body and look controls, the debug save). The game fills a table
-   of them in one call, imoq_game_register: the only name the runtime takes from the game (a game
-   library would export just that), with no game at all (the self test) every hook is optional.
-
-   The runtime's own imoq_* functions for these (game_hooks.cpp) call the registered hook, or do
-   what the game would do without one. */
+// Runtime callbacks are optional for the self-test.
 #ifndef IMOQ_GAME_HOOKS_H
 #define IMOQ_GAME_HOOKS_H
 
@@ -55,13 +49,7 @@ typedef struct imoq_game_hooks {
 /* The game's (port/game/game_hooks.cpp) or the self test's: fills in its hooks. */
 void imoq_game_register(imoq_game_hooks* hooks);
 
-/* What the game asks of the runtime in C (its allocator, port/game/allocator.cpp): the EE thread
-   running now (-1: not an EE thread), EE RAM, and whether host allocation is forced
-   (ps2::HostAllocScope). The rest goes through the PS2 SDK's own functions and the port's other C
-   bridges (port/net/presence.h, port/ps2/actions.h). */
 int imoq_ee_current_thread(void);
-unsigned char* imoq_ee_ram(void);
-unsigned int imoq_ee_ram_size(void); /* its size in bytes (ps2::ee_ram_size) */
 int imoq_host_alloc_forced(void);
 
 /* port/main.cpp, at startup: the game's hooks, as registered; then the runtime uses them. */

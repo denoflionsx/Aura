@@ -1,5 +1,6 @@
-#include <cstdio>
 #include "ps2/memory.h"
+#include "include/pc_exec_assets.h"
+#include "include/pc_memory.h"
 
 #include "ps2/ps2_log.h"
 
@@ -7,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <new>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -14,6 +16,7 @@
 #include <psapi.h>
 #else
 #include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 namespace ps2 {
@@ -21,12 +24,7 @@ namespace ps2 {
 namespace {
 
 constexpr size_t kMiB = 1024 * 1024;
-constexpr size_t kArenaExtra = 32 * kMiB; // past EE RAM: the scratchpad, thread stacks, guest_alloc
-// The EE scratchpad: 16 KB of fast memory the game uses as a stack for temporaries
-// (ccSpadAlloc). Retail sets its cursor to the PS2's address (0x70000000); the game asks for this
-// buffer instead (PC_Scratchpad: docs/modernization.md, milestone 2). 16 KB-aligned, so an offset
-// in it (DMA's scratchpad addresses: bit 31 and the offset) is its low 14 bits.
-constexpr size_t kScratchpadSize = 16 * 1024;
+constexpr size_t kArenaExtra = 32 * kMiB;
 
 uint8_t* g_arena;
 size_t g_arena_size;
@@ -35,9 +33,7 @@ size_t g_arena_used;
 uint8_t* g_scratchpad;
 std::mutex g_mutex;
 
-// The game masks DMA addresses to 28 bits (DmaAddr's & 0x0FFFFFFF), so guest memory must
-// end below 256 MiB. The first free range above the executable (on Windows its image takes up to
-// about 100 MiB with debug information), in 1 MiB steps.
+// DmaAddr masks addresses to 28 bits.
 uint8_t* reserve_low(size_t size)
 {
 #ifdef __EMSCRIPTEN__
@@ -90,13 +86,14 @@ void memory_init()
     if (g_arena) {
         return;
     }
-    // The size asked for, then less until the range below 256 MiB has room (the executable and,
-    // on Windows, early DLLs and heaps take parts of it).
     size_t want = ee_ram_wanted();
-    for (size_t mb = want; !g_arena && mb >= 32; mb -= 16) {
+    for (size_t mb = want; ; mb = mb > 48 ? mb - 16 : 32) {
         g_ee_size = mb * kMiB;
         g_arena_size = g_ee_size + kArenaExtra;
         g_arena = reserve_low(g_arena_size);
+        if (g_arena || mb == 32) {
+            break;
+        }
     }
     if (!g_arena || !is_dma_addressable(g_arena + g_arena_size - 1)) {
         ps2_log("[ps2] could not reserve guest memory below 256 MiB (got %p)", static_cast<void*>(g_arena));
@@ -113,8 +110,7 @@ void memory_init()
     g_arena_used += kScratchpadSize;
 }
 
-// Reserve before anything else allocates: with large-address awareness off (Windows) the
-// host heap, SDL and graphics drivers otherwise take the low range this needs.
+// Reserve the DMA arena before graphics drivers allocate memory.
 __attribute__((constructor(102))) static void reserve_early()
 {
     memory_init();
@@ -147,7 +143,8 @@ uint64_t process_memory()
         }
         std::fclose(f);
     }
-    return static_cast<uint64_t>(resident) * 4096;
+    long page_size = sysconf(_SC_PAGESIZE);
+    return page_size > 0 ? static_cast<uint64_t>(resident) * page_size : 0;
 #endif
 }
 
@@ -159,8 +156,12 @@ uint8_t* scratchpad()
 void* guest_alloc(size_t size, size_t align)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (!align || (align & (align - 1)) || align > kScratchpadSize) {
+        ps2_log("[ps2] invalid guest alignment %zu", align);
+        std::abort();
+    }
     size_t start = (g_arena_used + align - 1) & ~(align - 1);
-    if (start + size > g_arena_size) {
+    if (start > g_arena_size || size > g_arena_size - start) {
         ps2_log("[ps2] guest arena exhausted (%zu bytes requested)", size);
         std::abort();
     }
@@ -170,28 +171,33 @@ void* guest_alloc(size_t size, size_t align)
 
 } // namespace ps2
 
-// For the port's game-side code (old C++, no <cstddef>): DMA-addressable memory that is
-// never freed, from the same arena (e.g. recoloured CLUTs, port/game/appearance.cpp).
-extern "C" void* imoq_guest_alloc(unsigned int size)
+ExecutableAssets& PC_Executable_Assets()
+{
+    static auto* assets = [] {
+        auto* data = new (ps2::guest_alloc(sizeof(ExecutableAssets))) ExecutableAssets {};
+        std::memset(data->DefaultColors, 0x80, sizeof(data->DefaultColors));
+        return data;
+    }();
+    return *assets;
+}
+
+extern "C" void* imoq_guest_alloc(size_t size)
 {
     return ps2::guest_alloc(size, 64);
 }
 
-// For the port's game-side code: reads up to size bytes of a file (next to the game); returns
-// how many, or -1 if it can't be opened.
-extern "C" int imoq_read_file(const char* name, void* data, unsigned int size)
+extern "C" bool imoq_read_file(const char* name, void* data, size_t size)
 {
-    std::FILE* f = std::fopen(name, "rb");
-    if (!f) {
-        return -1;
+    std::FILE* file = std::fopen(name, "rb");
+    if (!file) {
+        return false;
     }
-    int n = static_cast<int>(std::fread(data, 1, size, f));
-    std::fclose(f);
-    return n;
+    const auto bytes = std::fread(data, 1, size, file);
+    std::fclose(file);
+    return bytes == size;
 }
 
-// For the port's game-side code: writes size bytes to a file (next to the game).
-extern "C" void imoq_write_file(const char* name, const void* data, unsigned int size)
+extern "C" void imoq_write_file(const char* name, const void* data, size_t size)
 {
     if (std::FILE* f = std::fopen(name, "wb")) {
         std::fwrite(data, 1, size, f);
@@ -236,8 +242,17 @@ void* dma_address_to_host(uint32_t addr)
 
 } // namespace ps2
 
-// The game's scratchpad (system.cpp, mpeg.cpp: where retail used the PS2's address).
-extern "C" void* PC_Scratchpad(void)
+extern "C" unsigned char* imoq_ee_ram()
+{
+    return ps2::ee_ram();
+}
+
+extern "C" size_t imoq_ee_ram_size()
+{
+    return ps2::ee_ram_size();
+}
+
+extern "C" unsigned char* PC_Scratchpad()
 {
     ps2::memory_init();
     return ps2::scratchpad();

@@ -61,7 +61,5 @@ WaveData Wave[] = {
 
 int MAX_WAVE_LIST_NUM = static_cast<int>(std::size(Wave)) - 1;
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/wavetbl_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/wavetbl_registry.inc"

@@ -1,4 +1,4 @@
-#include "imoq/vector.h"
+#include <vector>
 #include "string.h"
 #include "stdio.h"
 #include "source/ccSaveData.h"
@@ -20,12 +20,10 @@
 #include "imoq/text.h"
 #include <iterator>
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The mail list with the mouse: the mail under the pointer is the cursor, a click opens it (MoveLine).
 static PcHitItems<16> pc_mail_rows;
-#endif
 
 static inline float GetTransparency(ccCoord* c)
 {
@@ -334,11 +332,9 @@ void MailList_control::TimeAlphaCurDraw(int x, int y, int Modeflg, ccMask* MaskD
 
 unsigned char MailList_control::CurRepeat(unsigned int key)
 {
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1 && ((key == 0x1000 && PC_WheelStep(-1)) || (key == 0x4000 && PC_WheelStep(1)))) {
         return 1; // (the mouse wheel: a step, pc_input.h)
     }
-#endif
     if ((ccSys->pad[0].push & key) && dtMenu->CheckMenuType() == -1) {
         pushflg = 1;
         return 1;
@@ -473,13 +469,12 @@ int MailList_control::AddMailList()
 
     parodyFlag = saveData->parodyFlag;
 
-#ifdef PC_PORT
     // The tables' read and reply marks are game-long memory: a character loaded earlier in the
     // session left its mails read, so a new game's (or another save's) new mail had no mark and
     // opening it didn't take it off the count (issue #11). Start from the tables' own marks; the
     // save's statuses below put back what this character has read or answered.
     {
-        static imoq::Vector<int> orig[2]; // (read, reply per mail)
+        static std::vector<int> orig[2]; // (read, reply per mail)
         static bool kept;
         ccMailData* tbls[2] = { MailTbl, MailTblp };
         for (int t = 0; t < 2; t++) {
@@ -498,7 +493,6 @@ int MailList_control::AddMailList()
         }
         kept = true;
     }
-#endif
 
     const int mailCount = ccGetMailCount(parodyFlag != 0);
     for (no = 0;; no++) {
@@ -545,13 +539,13 @@ int MailList_control::AddMailList()
 
         if (parodyFlag) {
             ccMailData* p = &MailTblp[mn];
-            imoq::Vector<ccMailData*>::iterator it = maillist.begin();
+            std::vector<ccMailData*>::iterator it = maillist.begin();
             maillist.insert(it, p);
             mailnumber = maillist.size();
         }
         else {
             ccMailData* p = &MailTbl[mn];
-            imoq::Vector<ccMailData*>::iterator it = maillist.begin();
+            std::vector<ccMailData*>::iterator it = maillist.begin();
             maillist.insert(it, p);
             mailnumber = maillist.size();
         }
@@ -709,7 +703,7 @@ void MailList_control::WriteTitle(int breakRemit)
     char colortitle[34] = "";
     char colorfrom[20] = "";
     int csr;
-    imoq::Vector<ccMailData*>::iterator theIterator;
+    std::vector<ccMailData*>::iterator theIterator;
     csr = 0;
 
     imoq::CopyText(colortitle, "#G");
@@ -732,9 +726,7 @@ void MailList_control::WriteTitle(int breakRemit)
     if (maillist.size()) {
         for (theIterator = maillist.begin() + breakRemit; theIterator != maillist.end(); theIterator++) {
             mail = *theIterator;
-#ifdef PC_PORT
             pc_mail_rows.Begin();
-#endif
             if (mailNO == counter + breakRemit) {
                 imoq::AppendText(colortitle, mail->title);
                 kanji[n].SetPos(139.0f, counter * 17 + 48);
@@ -753,9 +745,7 @@ void MailList_control::WriteTitle(int breakRemit)
                 (kanji + n)[1].SetPos(20.0f, counter * 17 + 48);
                 (kanji + n)[1].Disp(mail->from);
             }
-#ifdef PC_PORT
             pc_mail_rows.End(counter);
-#endif
 
             if (mail->mailFlg == 0) {
                 mask->SetTexPos(0, 13, 1);
@@ -1562,7 +1552,6 @@ void MailList_control::MoveLine()
     ChangePhotFlg = 0;
 
     SW = 0;
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_mail_rows, &row);
@@ -1575,7 +1564,6 @@ void MailList_control::MoveLine()
             PC_PadPress(saveData->assignPADok);
         }
     }
-#endif
     if (reflg == 0 && !(ccSys->pad[0].direct & saveData->assignPADok)) {
         reflg = 1;
     }

@@ -1770,18 +1770,18 @@ ccChar* inviteSpc(int spcID)
 void disbandSpc(int spcID)
 {
     int listNum = ccSpcManager.CheckSpc(spcID);
-    ccSpcChar* sw;
+    if (listNum < 0) {
+        return;
+    }
     ccSpcManager.registry[listNum].partyFlag = 0;
 
-    sw = ccSpcManager.GetCharPtr(listNum);
-
-    if (sw) {
+    if (auto* sw = ccSpcManager.GetCharPtr(listNum)) {
         if (sw->recallFlag) {
-            sw->partyFlag = 6;
+            sw->partyFlag = -2;
             sw->recallFlag = 0;
         }
         else {
-            sw->partyFlag = 7;
+            sw->partyFlag = -1;
         }
     }
 }
@@ -2128,7 +2128,5 @@ void ccSpcMessagePresentOtherFellow(ccChar* target)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/spc_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/spc_registry.inc"

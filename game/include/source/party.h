@@ -11,23 +11,19 @@ public:
 
     ccChar* GetMemberChar(int n)
     {
-#ifdef PC_PORT
         // Event scripts ask for member 3 of a party of three (0-2): on the PS2 that read memberID[0],
         // Kite's 0, as a null pointer; with 8-byte pointers it reads two IDs as one (logged upstream)
         if (n < 0 || n >= 3) {
             return nullptr;
         }
-#endif
         return memberChar[n];
     }
 
     int GetMemberID(int n)
     {
-#ifdef PC_PORT
         if (n < 0 || n >= 3) {
             return -1;
         }
-#endif
         return memberID[n];
     }
 

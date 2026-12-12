@@ -43,7 +43,7 @@ void ccSetRaceFlag(int no)
     ccDummyPosChunk* dmy;
     sceVu0FVECTOR rot;
 
-    ccEntryParamClear(&ep);
+    ep = {};
     dmy = (ccDummyPosChunk*)worldman->roottown->ccs->GetChunkAdrsF(raceFlagMarkerTbl[game->GetTown()][no], 0);
     rot[0] = 0.0f;
     rot[1] = 0.0f;
@@ -98,7 +98,7 @@ ccRaceFlag::ccRaceFlag(ccEntry* ent)
     ccEntryParam* lep;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
     gimId = lep->id;
@@ -841,11 +841,7 @@ void ccGusoRace::DrawTime()
             finishFlag = 1;
         }
         if (startFlag) {
-#ifdef PC_PORT
             time += PC_FixedTicks(); // (below 30 fps a frame can carry more than one tick)
-#else
-            time++;
-#endif
         }
         if (time > 18000) {
             startFlag = 0;
@@ -1078,7 +1074,5 @@ ccGusoRaceRival* ccGetGusoRaceRival(int course)
     return gusoRaceRival[course - 1];
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/pgrace_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/pgrace_registry.inc"

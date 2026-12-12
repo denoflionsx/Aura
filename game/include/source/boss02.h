@@ -172,9 +172,7 @@ public:
     {
         return EndFlg;
     }
-#ifdef PC_PORT
     virtual void RedrawThinkEff();
-#endif
 }; /* size 0x29410 */
 
 void ccThBoss02(ccTscb* tscb);

@@ -89,7 +89,7 @@ public:
     void shutdown();
 
     void begin_frame(uint32_t frame_index, uint64_t frame_num);
-    void apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<uint64_t>& dead_meshes);
+    void apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<const void*>& dead_meshes);
     void set_destroy_callbacks(std::function<void(VkImageView)> on_view, std::function<void(VkBuffer)> on_buf)
     {
         on_view_destroyed_ = std::move(on_view);
@@ -140,9 +140,9 @@ private:
     uint64_t frame_num_ = 0, last_inv_scene_frame_id_ = 0, tex_vram_bytes_ = 0, max_tex_vram_bytes_ = kMaxTexVramBytes;
 
     CachedTexture white_tex_;
-    std::unordered_map<uint64_t, CachedStaticMesh> static_meshes_;
-    std::unordered_map<uint64_t, CachedSkinnedMesh> skinned_meshes_;
-    std::unordered_map<uint64_t, CachedShadowMesh> shadow_meshes_;
+    std::unordered_map<const void*, CachedStaticMesh> static_meshes_;
+    std::unordered_map<const void*, CachedSkinnedMesh> skinned_meshes_;
+    std::unordered_map<const void*, CachedShadowMesh> shadow_meshes_;
     std::unordered_map<TextureKey, CachedTexture, TextureKeyHash> textures_;
     std::vector<DeferredDestroy> deferred_;
     std::vector<uint8_t> mip_scratch_;

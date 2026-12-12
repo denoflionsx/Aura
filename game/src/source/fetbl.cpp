@@ -53,7 +53,5 @@ short* feTbl[FountainWeaponClasses + FountainArmorSlots] = {
     feTbl1, feTbl2, feTbl3, feTbl4, feTbl5, feTbl6, feTblH, feTblA, feTblG, feTblB,
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/fetbl_registry.inc" // (the asset overlay's text patching)
-#endif

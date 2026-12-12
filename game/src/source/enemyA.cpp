@@ -2,18 +2,14 @@
 #include "source/calc.h"
 #include "system/libccs2.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 
 class ccEnemyA : public ccEnemy {
 public:
-    /* 0x340 */ ccEnemyWeaponCtrl* wc;
-    /* 0x344 */ ccEnemyDustCtrl* dc;
-
     ccEnemyA(ccEntry* ent);
-    void think();
-    void action();
-    void exclusive();
-    void note(ccAnmNote* note);
+    void think() override;
+    void action() override;
+    void exclusive() override;
+    void note(ccAnmNote* note) override;
 }; /* size 0x350 */
 
 ccChunkName eax1AnmTbl[11] = {
@@ -171,27 +167,9 @@ static ccEnemyDustInfo eak1DustInfo[4] = {
     { 1, 8, 20, 8, 24, 88, 3.0f, 10.0f, { 0.0f, 0.0f, 0.0f, 1.0f } },
 };
 
-static void ccDestEnemyA(ccEntryObj* obj);
-
 ccChar* ccEntryEnemyA(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemyA(ent);
-    return ew;
-}
-
-static void ccDestEnemyA(ccEntryObj* obj)
-{
-    ccEnemyA* gw;
-    ccEnemyWeaponCtrl* wc;
-    gw = (ccEnemyA*)obj;
-
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
-
-    ccEnemyDustCtrl* dc = gw->dc;
-    ccDeleteEnemyResource(dc);
+    return new ccEnemyA(ent);
 }
 
 ccEnemyA::ccEnemyA(ccEntry* ent)
@@ -237,29 +215,28 @@ ccEnemyA::ccEnemyA(ccEntry* ent)
         break;
     }
 
-    wc = 0;
     switch (eneId) {
     case 48:
-        wc = new ccEnemyWeaponCtrl(2, eax1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, eax1WpInfo, this);
         break;
 
     case 49:
-        wc = new ccEnemyWeaponCtrl(2, eag1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, eag1WpInfo, this);
         break;
 
     case 50:
-        wc = new ccEnemyWeaponCtrl(2, eagaWpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, eagaWpInfo, this);
         break;
 
     case 51:
-        wc = new ccEnemyWeaponCtrl(2, eagbWpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, eagbWpInfo, this);
         break;
 
     case 52:
     case 53:
     case 54:
     case 55:
-        wc = new ccEnemyWeaponCtrl(2, eac1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, eac1WpInfo, this);
         break;
 
     case 56:
@@ -267,7 +244,7 @@ ccEnemyA::ccEnemyA(ccEntry* ent)
     case 58:
     case 59:
     case 60:
-        wc = new ccEnemyWeaponCtrl(2, ea11WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, ea11WpInfo, this);
         break;
 
     case 61:
@@ -275,27 +252,25 @@ ccEnemyA::ccEnemyA(ccEntry* ent)
     case 63:
     case 64:
     case 65:
-        wc = new ccEnemyWeaponCtrl(6, eak1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(6, eak1WpInfo, this);
         break;
     }
 
-    dc = 0;
     switch (eneType) {
     case 1:
-        dc = new ccEnemyDustCtrl(3, eag1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(3, eag1DustInfo, this);
         break;
     case 2:
-        dc = new ccEnemyDustCtrl(4, eac1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(4, eac1DustInfo, this);
         break;
     case 3:
-        dc = new ccEnemyDustCtrl(1, ea11DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(1, ea11DustInfo, this);
         break;
     case 4:
-        dc = new ccEnemyDustCtrl(4, eak1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(4, eak1DustInfo, this);
         break;
     }
 
-    destFunc = ccDestEnemyA;
 }
 
 void ccEnemyA::think()
@@ -460,32 +435,30 @@ void ccEnemyA::action()
 
 void ccEnemyA::exclusive()
 {
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 
-    if (dc) {
-        dc->ctrl(this, 0);
+    if (Dust) {
+        Dust->ctrl(this, 0);
     }
 }
 
 void ccEnemyA::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 
     switch (note->event) {
     case 1:
     case 2:
-        if (dc) {
-            dc->ctrl(this, 1);
+        if (Dust) {
+            Dust->ctrl(this, 1);
         }
         break;
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemyA_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemyA_registry.inc"

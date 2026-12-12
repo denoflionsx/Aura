@@ -75,13 +75,11 @@ public:
 }; /* size 0x30 */
 
 extern PLWORK plw;
-#ifdef PC_PORT
 // Kite while he exists: set as his ccPlayer is made, cleared as it goes. plw.pw isn't cleared
 // when he's deleted, and ccParty::InitParty copies it into memberChar[0] at the next log-in's
 // setup, so after a game over (or a return to the title) both point at the freed Kite until the
 // new one is made. The port's readers (the UI mods' snapshot, the map) check against this.
 extern ccPlayer* pcLivePlayer;
-#endif
 extern sceVu0FVECTOR spp;
 extern int dneFlag;
 extern int pgRideFlag;

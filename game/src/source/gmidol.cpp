@@ -18,7 +18,8 @@ public:
     /* 0x1E8 */ ccPrimRadiate* boxRadiate;
 
     ccGimIdol(ccEntry* ent);
-    unsigned char main();
+    ~ccGimIdol() override;
+    unsigned char main() override;
 
     void SetEffSw(int sw)
     {
@@ -42,8 +43,6 @@ const ccChunkName idolAnimTbl[7][3] = {
     { "ANM_xgstnut0", "ANM_xgstdwn0", "ANM_xgstnut1" },
 };
 
-static void ccDestGimIdol(ccEntryObj* obj);
-
 ccChar* ccEntryGimIdol(ccEntry* ent)
 {
     ccGimIdol* gw;
@@ -52,15 +51,9 @@ ccChar* ccEntryGimIdol(ccEntry* ent)
     return gw;
 }
 
-static void ccDestGimIdol(ccEntryObj* obj)
+ccGimIdol::~ccGimIdol()
 {
-    ccGimIdol* gw;
-
-    gw = (ccGimIdol*)obj;
-
-    if (gw->boxRadiate) {
-        delete gw->boxRadiate;
-    }
+    delete boxRadiate;
 }
 
 ccGimIdol::ccGimIdol(ccEntry* ent)
@@ -71,7 +64,7 @@ ccGimIdol::ccGimIdol(ccEntry* ent)
     ccClump* lclump;
     ccAnm* lanm;
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
@@ -110,7 +103,6 @@ ccGimIdol::ccGimIdol(ccEntry* ent)
 
     boxRadiate = entryBoxRadiate(this);
 
-    destFunc = ccDestGimIdol;
 }
 
 inline void IdolEffect(ccGimIdol* g)

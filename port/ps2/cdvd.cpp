@@ -41,6 +41,7 @@
 #include <thread>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -1469,124 +1470,143 @@ extern "C" int PC_ReadEntry(unsigned int lsn, unsigned int size, int gzip, void*
 #endif
 }
 
-namespace {
-
-struct StreamPrefetchJob {
+struct PcStreamPrefetch {
     struct Slot {
-        PcStreamPrefetchReq req {};
-        void* buf = nullptr;
-        unsigned int size = 0;
-        bool done = false;
+        PcStreamPrefetchReq Request;
+        uint8_t* Buffer = nullptr;
+        unsigned int Size = 0;
+        bool Done = false;
     };
-    std::vector<Slot> slots;
-    std::mutex m;
-    std::condition_variable cv;
-    std::atomic<bool> cancel { false };
-    std::thread worker;
 
-    ~StreamPrefetchJob()
+    std::vector<Slot> Slots;
+    std::mutex Mutex;
+    std::condition_variable Ready;
+    std::atomic<bool> Cancel = false;
+    std::thread Worker;
+
+    ~PcStreamPrefetch()
     {
-        cancel.store(true, std::memory_order_release);
-        if (worker.joinable()) worker.join();
-        for (auto& s : slots) std::free(s.buf);
+        Cancel = true;
+        if (Worker.joinable()) {
+            Worker.join();
+        }
+        for (const auto& slot : Slots) {
+            std::free(slot.Buffer);
+        }
     }
 };
 
-} // namespace
-
 extern "C" int PC_FastStream(void)
 {
-    return (PC_FastLoad() && !ps2::deterministic()) ? 1 : 0;
+    return PC_FastLoad() && !ps2::deterministic();
 }
 
-extern "C" void* PC_ReadStreamAlloc(unsigned int lsn, unsigned int size, unsigned int gzip_size, unsigned int* out_size)
+extern "C" unsigned char* PC_ReadStreamAlloc(unsigned int lsn, unsigned int size, unsigned int gzip_size, unsigned int* out_size)
 {
-    if (out_size) *out_size = 0;
-    if (!size) return nullptr;
-    unsigned int need = gzip_size ? gzip_size : size;
-    if (gzip_size) {
-        // The member's own size unpacked (gzip's trailer): a bank's catalog field isn't always it
-        // (Quarantine's STR1E.BIN rows give less), and the game only streams through it.
-        uint8_t last[4096];
-        const unsigned int first = (size - 4) / 2048; // (the trailer can straddle two sectors)
-        const unsigned int count = (size - 1) / 2048 - first + 1;
-        if (size >= 4 && ps2::cdvd_read_sectors(lsn + first, count, last)) {
-            const unsigned int at = size - 4 - first * 2048;
-            unsigned int isize = last[at] | last[at + 1] << 8 | last[at + 2] << 16 | static_cast<unsigned int>(last[at + 3]) << 24;
-            if (isize) {
-                need = isize;
-            }
-        }
+    if (out_size) {
+        *out_size = 0;
     }
-    // Extra 64-byte zero tail guards speculative 32-bit reads at stream end.
-    void* buf = std::malloc(static_cast<size_t>(need) + 64u);
-    if (!buf) return nullptr;
-    std::memset(static_cast<uint8_t*>(buf) + need, 0, 64u);
-    if (!PC_ReadEntry(lsn, size, gzip_size ? 1 : 0, buf, need)) {
-        std::free(buf);
+    if (!size || (gzip_size && size < 4)) {
         return nullptr;
     }
-    if (out_size) *out_size = need;
-    return buf;
-}
-
-extern "C" void PC_FreeStreamBuf(void* buf)
-{
-    std::free(buf);
-}
-
-extern "C" void* PC_StreamPrefetchStart(const PcStreamPrefetchReq* reqs, int count)
-{
-    ps2::HostAllocScope host_alloc;
-    if (!reqs || count <= 0) return nullptr;
-    auto* job = new StreamPrefetchJob;
-    job->slots.resize(static_cast<size_t>(count));
-    for (int i = 0; i < count; i++) {
-        job->slots[static_cast<size_t>(i)].req = reqs[i];
-        job->slots[static_cast<size_t>(i)].done = reqs[i].skip != 0;
-    }
-    job->worker = std::thread([job]() {
-        for (size_t i = 0; i < job->slots.size(); i++) {
-            if (job->cancel.load(std::memory_order_acquire)) break;
-            const auto& r = job->slots[i].req;
-            if (r.skip) continue;
-            unsigned int sz = 0;
-            void* buf = PC_ReadStreamAlloc(r.lsn, r.size, r.gzip_size, &sz);
-            std::lock_guard<std::mutex> lk(job->m);
-            if (job->cancel.load(std::memory_order_acquire)) {
-                std::free(buf);
-                break;
+    unsigned int needed = gzip_size ? gzip_size : size;
+    if (gzip_size) {
+        // Some STR1E entries understate their size. The gzip trailer can span sectors.
+        uint8_t last[4096];
+        const unsigned int first = (size - 4) / 2048;
+        const unsigned int count = (size - 1) / 2048 - first + 1;
+        if (ps2::cdvd_read_sectors(lsn + first, count, last)) {
+            unsigned int actual;
+            std::memcpy(&actual, last + (size - 4) % 2048, sizeof(actual));
+            if (actual) {
+                needed = actual;
             }
-            job->slots[i].buf = buf;
-            job->slots[i].size = sz;
-            job->slots[i].done = true;
-            job->cv.notify_all();
         }
-        std::lock_guard<std::mutex> lk(job->m);
-        for (auto& s : job->slots) s.done = true;
-        job->cv.notify_all();
-    });
+    }
+
+    // Stream decoders may read a final padded block.
+    constexpr size_t padding = 64;
+    const size_t length = needed;
+    if (length > SIZE_MAX - padding) {
+        return nullptr;
+    }
+    auto* buffer = static_cast<uint8_t*>(std::malloc(length + padding));
+    if (!buffer || !PC_ReadEntry(lsn, size, gzip_size != 0, buffer, needed)) {
+        std::free(buffer);
+        return nullptr;
+    }
+    std::memset(buffer + needed, 0, padding);
+    if (out_size) {
+        *out_size = needed;
+    }
+    return buffer;
+}
+
+extern "C" void PC_FreeStreamBuf(void* buffer)
+{
+    std::free(buffer);
+}
+
+static void Prefetch_Streams(PcStreamPrefetch* job)
+{
+    for (auto& slot : job->Slots) {
+        if (job->Cancel) {
+            break;
+        }
+        const auto& request = slot.Request;
+        if (request.skip) {
+            continue;
+        }
+        unsigned int size;
+        auto* buffer = PC_ReadStreamAlloc(request.lsn, request.size, request.gzip_size, &size);
+        {
+            std::lock_guard lock(job->Mutex);
+            slot.Buffer = buffer;
+            slot.Size = size;
+            slot.Done = true;
+        }
+        job->Ready.notify_all();
+    }
+}
+
+extern "C" PcStreamPrefetch* PC_StreamPrefetchStart(const PcStreamPrefetchReq* requests, size_t count)
+{
+    if (!requests || !count) {
+        return nullptr;
+    }
+
+    ps2::HostAllocScope host_alloc;
+    auto* job = new PcStreamPrefetch;
+    job->Slots.resize(count);
+    for (size_t index = 0; index < count; ++index) {
+        auto& slot = job->Slots[index];
+        slot.Request = requests[index];
+        slot.Done = slot.Request.skip != 0;
+    }
+    job->Worker = std::thread(Prefetch_Streams, job);
     return job;
 }
 
-extern "C" void* PC_StreamPrefetchTake(void* handle, int idx, unsigned int* out_size)
+extern "C" unsigned char* PC_StreamPrefetchTake(PcStreamPrefetch* job, size_t index, unsigned int* out_size)
 {
-    if (out_size) *out_size = 0;
-    if (!handle || idx < 0) return nullptr;
-    auto* job = static_cast<StreamPrefetchJob*>(handle);
-    if (static_cast<size_t>(idx) >= job->slots.size()) return nullptr;
-    std::unique_lock<std::mutex> lk(job->m);
-    job->cv.wait(lk, [&] { return job->slots[static_cast<size_t>(idx)].done; });
-    auto& s = job->slots[static_cast<size_t>(idx)];
-    void* buf = s.buf;
-    s.buf = nullptr;
-    if (out_size) *out_size = s.size;
-    return buf;
+    if (!job || index >= job->Slots.size()) {
+        if (out_size) {
+            *out_size = 0;
+        }
+        return nullptr;
+    }
+    auto& slot = job->Slots[index];
+    std::unique_lock lock(job->Mutex);
+    job->Ready.wait(lock, [&slot] { return slot.Done; });
+    if (out_size) {
+        *out_size = std::exchange(slot.Size, 0);
+    }
+    return std::exchange(slot.Buffer, nullptr);
 }
 
-extern "C" void PC_StreamPrefetchDestroy(void* handle)
+extern "C" void PC_StreamPrefetchDestroy(PcStreamPrefetch* job)
 {
-    delete static_cast<StreamPrefetchJob*>(handle);
+    delete job;
 }
 
 extern "C" int PC_DataOverride(const char* category_path, const char* name, unsigned int* lsn, unsigned int* size, int* flag)

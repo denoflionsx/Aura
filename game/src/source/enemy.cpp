@@ -1,8 +1,6 @@
-#ifdef PC_PORT
 extern "C" void ps2_log(const char* fmt, ...);
 class ccStream;
 extern ccStream* ccscRoot; // system/libccs.cpp
-#endif
 #include "source/calc.h"
 #include "source/ccSaveData.h"
 #include "source/camera.h"
@@ -45,23 +43,6 @@ struct EnemySkillRangeScratch {
     float dist;
     sceVu0FVECTOR pos0;
     sceVu0FVECTOR pos1;
-};
-
-struct EnemyTargetCandidate {
-    float dist;
-    signed short hp;
-    signed short level;
-    signed short patk;
-    signed short pdef;
-    signed short matk;
-    signed short mdef;
-};
-
-struct EnemyTargetSelectScratch {
-    sceVu0FVECTOR tp;
-    sceVu0FVECTOR ep;
-    sceVu0FVECTOR mp;
-    EnemyTargetCandidate s1[6];
 };
 
 } // namespace
@@ -319,7 +300,7 @@ void ccEnemy::initEnemy(ccEntry* ent)
 
     lep = ent->ep;
 
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     eneId = lep->id;
 
@@ -902,7 +883,6 @@ void ccEnemy::animEnemy()
     signed short lact;
     if (anmNumOld != anmNum) {
         strcpy((char*)anmName1, anmTbl[anmNum]);
-#ifdef PC_PORT
         if (!ccsc || !ccsc->chunkIndex) { // (a freed enemy still run after a room change: issue #14's notes)
             bool listed = false;
             for (ccStream* c = ccscRoot; c; c = c->next) {
@@ -912,7 +892,6 @@ void ccEnemy::animEnemy()
                 base ? base->type : 0, objFlag, (void*)ccsc, ccsc ? ccsc->ccsName : "-", ccsc ? ccsc->chunkIndexNum : 0, listed ? "still listed" : "not listed",
                 game ? game->GetBlock() : -1, pos[0], pos[1]);
         }
-#endif
 
         anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(anmName1, 0), 0);
 
@@ -1004,7 +983,7 @@ void ccEnemy::dispEnemy()
     lofs[0] = yoffs;
     sceVu0ApplyMatrix(lofs, lmat, lofs);
 
-    s = (EnemyDispScratch*)ccSpadAlloc(sizeof(EnemyDispScratch));
+    s = static_cast<EnemyDispScratch*>(ccSpadAlloc(sizeof(EnemyDispScratch)));
 
     sceVu0UnitMatrix(s->m1);
 
@@ -1024,7 +1003,7 @@ void ccEnemy::dispEnemy()
         sceVu0TransMatrix(anm2->matrix, s->m1, s->p1);
         anm2->matCalcSW = 1;
     }
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     if (ccs2Flag) {
         ltrans = ccGetCameraTransparency(pos, bParam->width, bParam->height, 7000.0f, 600.0f);
@@ -1423,7 +1402,7 @@ void ccEnemy::entryDrainEnemy()
     lid = ccGetDrainId(eneId);
 
     // Unused
-    ccEntryParamCopy(&ep, &entParam);
+    ep = entParam;
 
     sceVu0CopyVector(ep.pos, pos);
     sceVu0CopyVector(ep.dirc, dirc);
@@ -1781,7 +1760,7 @@ unsigned char ccEnemy::checkSkillRange(ccChar* ch, float range)
 
     ret = 0;
 
-    s0 = (EnemySkillRangeScratch*)ccSpadAlloc(sizeof(EnemySkillRangeScratch));
+    s0 = static_cast<EnemySkillRangeScratch*>(ccSpadAlloc(sizeof(EnemySkillRangeScratch)));
 
     sceVu0CopyVector(s0->pos0, posP);
 
@@ -1800,7 +1779,7 @@ unsigned char ccEnemy::checkSkillRange(ccChar* ch, float range)
             }
         }
     }
-    ccSys->spadAdrs = (upointer)s0;
+    ccSpadFree(s0);
     return ret;
 }
 
@@ -1854,7 +1833,7 @@ ccChar* ccEnemy::selectSkillTarget(int sid, ccSkillParam* spp)
             if (checkSkillRange(cmnd, spp->triggerRange)) {
                 if (!ccCheckTargetConditionBySkill(cmnd, sid)) {
                     if (ccCheckConditionSkillSuccess(cmnd, sid)) {
-                        if (((ccEntryObj*)cmnd)->ccs2Flag) {
+                        if (static_cast<ccSpcChar*>(cmnd)->noDeathFlag) {
                             per = 2000.0f;
                         }
                         else {
@@ -1985,173 +1964,73 @@ void ccEnemy::clearTarget()
     targetDirc = mdirc[2] = dirc[2];
 }
 
-inline ccChar* NextPc(ccChar* c)
+unsigned char ccEnemy::selectTarget(int priority)
 {
-    return c->cmndLink;
-}
-
-// lttype 0: nearest in view; 1: lowest HP; 2: lowest level
-unsigned char ccEnemy::selectTarget(int lttype)
-{
-    EnemyTargetSelectScratch* s0;
-    EnemyTargetCandidate* sw;
-    ccChar* tt;
-    ccBattleAbility* tba;
-    ccCondition* tcon;
-    int index;
-    int pcnum;
-    int min_index;
-    int alivenum;
-    float fmin;
-    float fart;
-    signed short min;
-    signed short art = 0;
-    tt = cmndPcRoot;
-    pcnum = 0;
-
-    alivenum = 0;
-
-    while (tt) {
-        tcon = &tt->condition;
-
-        if (!tcon->dead) {
-            alivenum++;
+    bool alive = false;
+    for (auto* character = cmndPcRoot; character; character = character->cmndLink) {
+        if (!character->condition.dead) {
+            alive = true;
+            break;
         }
-
-        pcnum++;
-        tt = NextPc(tt);
     }
-
-    if (pcnum > 6) {
-        pcnum = 6;
-    }
-
-    if ((!alivenum || !pcnum) && !actNum) {
+    if (!alive && !actNum) {
         clearTarget();
-
         clearConditionEnemy();
-
         if (!pgRideFlag) {
             actCnt = 1;
         }
-
         return 0;
     }
 
+    const float range = tParam->viewRange;
+    ccChar* candidate = nullptr;
     if (mycon->charm) {
-        tt = ccSearchNearPerson(this, 0x60, 0, tParam->viewRange);
-
-        if (tt) {
-            targetFlag = 1;
-            targetPtr = tt;
-            return 1;
-        }
+        candidate = ccSearchNearPerson(this, 0x60, 0, range);
     }
-
-    if (mycon->confusion) {
-        tt = ccSearchNearPerson(this, 0x63, 0, tParam->viewRange);
-
-        if (tt) {
-            targetFlag = 1;
-            targetPtr = tt;
-            return 1;
-        }
+    if (!candidate && mycon->confusion) {
+        candidate = ccSearchNearPerson(this, 0x63, 0, range);
     }
-
-    s0 = (EnemyTargetSelectScratch*)ccSpadAlloc(sizeof(EnemyTargetSelectScratch));
-
-    sceVu0CopyVector(s0->mp, pos);
-
-    tt = cmndPcRoot;
-    for (index = 0; index < pcnum; index++) {
-        sw = &s0->s1[index];
-
-        sceVu0CopyVector(s0->ep, tt->pos);
-        sw->dist = ccGetDist(s0->mp, s0->ep);
-        sw->hp = tt->HP;
-
-        if (!tt->condition.dead && sw->dist < tParam->viewRange) {
-            if (((ccEntryObj*)tt)->ccs2Flag && pcnum != 1) {
-                sw->dist = 0.0f;
-            }
-
-            sw->level = tt->base->level;
-
-            tba = &((ccSpcParam*)tt->personality)->real.battleAbility;
-
-            sw->patk = tba->pAtk;
-            sw->pdef = tba->pDef;
-            sw->matk = tba->mAtk;
-            sw->mdef = tba->mDef;
-        }
-        else {
-            sw->dist = 0.0f;
-        }
-
-        tt = tt->cmndLink;
-    }
-
-    if (!lttype) {
-        fmin = tParam->viewRange;
-        min_index = -1;
-        for (index = 0; index < pcnum; index++) {
-            sw = &s0->s1[index];
-            if ((fart = sw->dist)) {
-                if (fart < fmin) {
-                    fmin = fart;
-                    min_index = index;
-                }
-            }
-        }
-    }
-    else {
-        min = 0x7FFF;
-        min_index = -1;
-
-        for (index = 0; index < pcnum; index++) {
-            sw = &s0->s1[index];
-
-            if (sw->dist) {
-                switch (lttype) {
-                case 0:
-                    break;
-                case 1:
-                    art = sw->hp;
-                    break;
-                case 2:
-                    art = sw->level;
-                    break;
-                }
-
-                if (art < min) {
-                    min = art;
-                    min_index = index;
-                }
-            }
-        }
-    }
-
-    if (min_index < 0) {
-        tt = ccSearchNearPerson(this, 3, 0, tParam->viewRange);
-
-        if (tt) {
-            targetFlag = 1;
-            targetPtr = tt;
-        }
-    }
-    else {
+    if (candidate) {
         targetFlag = 1;
-        tt = cmndPcRoot;
-
-        for (index = 0; index < min_index; index++) {
-            tt = tt->cmndLink;
-        }
-
-        targetPtr = tt;
+        targetPtr = candidate;
+        return 1;
     }
 
-    ccSys->spadAdrs = (upointer)s0;
+    float best = priority == 0 ? range : 32767.0f;
+    const bool party = cmndPcRoot && cmndPcRoot->cmndLink;
+    int count = 0;
+    for (auto* character = cmndPcRoot; character && count < 6; character = character->cmndLink, ++count) {
+        if (character->condition.dead || (party && static_cast<ccSpcChar*>(character)->noDeathFlag)) {
+            continue;
+        }
+        const float distance = ccGetDist(pos, character->pos);
+        if (!(distance > 0.0f && distance < range)) {
+            continue;
+        }
 
+        float score = distance;
+        if (priority == 1) {
+            score = character->HP;
+        }
+        else if (priority == 2) {
+            score = character->base->level;
+        }
+        else if (priority != 0) {
+            score = 0.0f;
+        }
+        if (score < best) {
+            best = score;
+            candidate = character;
+        }
+    }
+
+    if (!candidate) {
+        candidate = ccSearchNearPerson(this, 3, 0, range);
+    }
+    if (candidate) {
+        targetFlag = 1;
+        targetPtr = candidate;
+    }
     if (targetFlag) {
         checkEnemy();
         return 1;

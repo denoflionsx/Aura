@@ -397,7 +397,6 @@ public:
 }; /* size 0x8530 */
 
 extern ccSaveData* saveData;
-#ifdef PC_PORT
 // A save file keeps the PS2's layout (0x8530 bytes, 32-bit pointers), so the port's saves and the
 // PS2's (PCSX2's cards, real cards) are the same files: the game's ccSaveData is wider here (its
 // characters' name pointers are native), so it goes through these on the way to and from the card.
@@ -412,7 +411,6 @@ class ccSaveDataEx;
 void PC_SaveDataExPack(const ccSaveDataEx* sd, unsigned char* file);
 void PC_SaveDataExUnpack(ccSaveDataEx* sd, const unsigned char* file);
 unsigned short PC_SaveDataSum(const unsigned char* file);
-#endif
 
 // Keyword IDs past the retail wordList bits are kept in the save extension of saveData
 inline void SetWordFlag(ccSaveData* data, int id)

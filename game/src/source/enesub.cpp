@@ -3,6 +3,7 @@
 #include "math.h"
 #include "portability.h"
 #include "stdlib.h"
+#include <algorithm>
 #include <iterator>
 #include "source/calc.h"
 #include "source/camera.h"
@@ -118,10 +119,6 @@ public:
     {
     }
 
-    ~ccEnemyWeaponRad()
-    {
-    }
-
     void ctrl();
 };
 
@@ -218,152 +215,32 @@ unsigned int hsv2rgb(unsigned int col)
     return dcol;
 }
 
-// Retail bug: green and blue clamps write r
-unsigned int ccFractionalRgba(unsigned int c0, unsigned int c1, float per)
+static u32 Color_Channel(float value)
 {
-    int r0;
-    int g0;
-    int b0;
-    int a0;
-    int r1;
-    int g1;
-    int b1;
-    int a1;
-    int r;
-    int g;
-    int b;
-    int a;
-    float af;
-    unsigned int ret;
-    r0 = c0 & 0xFF;
-    g0 = (c0 >> 8) & 0xFF;
-    b0 = (c0 >> 16) & 0xFF;
-    a0 = (c0 >> 24) & 0xFF;
-
-    r1 = c1 & 0xFF;
-    g1 = (c1 >> 8) & 0xFF;
-    b1 = (c1 >> 16) & 0xFF;
-    a1 = (c1 >> 24) & 0xFF;
-
-    if (a0 < a1) {
-        af = a1 - a0;
-        af *= per;
-        af += a0;
-        a = af;
+    if (!(value > 0.0f)) {
+        return 0;
     }
-    else {
-        af = a0 - a1;
-        af *= per;
-        af += a1;
-        a = af;
-    }
-    if (a < 0) {
-        a = 0;
-    }
-    if (a > 255) {
-        a = 255;
-    }
-
-    if (r0 < r1) {
-        af = r1 - r0;
-        af *= per;
-        af += r0;
-        r = af;
-    }
-    else {
-        af = r0 - r1;
-        af *= per;
-        af += r1;
-        r = af;
-    }
-    if (r < 0) {
-        r = 0;
-    }
-    if (r > 255) {
-        r = 255;
-    }
-
-    if (g0 < g1) {
-        af = g1 - g0;
-        af *= per;
-        af += g0;
-        g = af;
-    }
-    else {
-        af = g0 - g1;
-        af *= per;
-        af += g1;
-        g = af;
-    }
-    if (g < 0) {
-        r = 0;
-    }
-    if (g > 255) {
-        r = 255;
-    }
-
-    if (b0 < b1) {
-        af = b1 - b0;
-        af *= per;
-        af += b0;
-        b = af;
-    }
-    else {
-        af = b0 - b1;
-        af *= per;
-        af += b1;
-        b = af;
-    }
-    if (b < 0) {
-        r = 0;
-    }
-    if (b > 255) {
-        r = 255;
-    }
-
-    ret = (a << 24) | (b << 16) | (g << 8) | r;
-    return ret;
+    return static_cast<u32>(std::min(value, 255.0f));
 }
 
-// Scales saturation by (1.4 - per0); returns RGBA
-unsigned int ccFractionalHsv(unsigned int c0, float per0, float per1)
+unsigned int ccFractionalRgba(unsigned int first, unsigned int second, float rate)
 {
-    int h;
-    int s;
-    int v;
-    int a;
-    float af;
-    unsigned int hsv;
-    unsigned int col;
-    v = c0 & 0xFF;
-    s = (c0 >> 8) & 0xFF;
-    h = (c0 >> 16) & 0xFF;
-    a = (c0 >> 24) & 0xFF;
-
-    af = s;
-
-    af *= 1.4f - per0;
-    s = af;
-    if (s < 0) {
-        s = 0;
+    u32 color = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        float start = static_cast<float>((first >> shift) & 0xFF);
+        float end = static_cast<float>((second >> shift) & 0xFF);
+        float value = std::min(start, end) + fabsf(end - start) * rate;
+        color |= Color_Channel(value) << shift;
     }
-    if (s > 255) {
-        s = 255;
-    }
+    return color;
+}
 
-    af = a;
-    af *= per1;
-    a = af;
-    if (a < 0) {
-        a = 0;
-    }
-    if (a > 255) {
-        a = 255;
-    }
-
-    hsv = (h << 16) | (s << 8) | v;
-    col = (a << 24) | hsv2rgb(hsv);
-    return col;
+unsigned int ccFractionalHsv(unsigned int color, float rate, float alpha)
+{
+    u32 saturation = Color_Channel(static_cast<float>((color >> 8) & 0xFF) * (1.4f - rate));
+    u32 opacity = Color_Channel(static_cast<float>(color >> 24) * alpha);
+    u32 hsv = (color & 0xFF00FF) | (saturation << 8);
+    return (opacity << 24) | hsv2rgb(hsv);
 }
 
 // Cubic Bezier
@@ -457,7 +334,7 @@ void ccPrimPacket::makePacket(cczQW v1, cczQW c1, cczQW v2, cczQW c2, int k)
     unsigned int kick = 0;
     cczEffDl* dl;
     cczEffDlVert* dlvt;
-    s = (PrimPacketScratch*)ccSpadAlloc(sizeof(PrimPacketScratch));
+    s = static_cast<PrimPacketScratch*>(ccSpadAlloc(sizeof(PrimPacketScratch)));
 
     sceVu0CopyVector(s->v1.fv, v1.fv);
     sceVu0CopyVector(s->v2.fv, v2.fv);
@@ -507,7 +384,7 @@ void ccPrimPacket::makePacket(cczQW v1, cczQW c1, cczQW v2, cczQW c2, int k)
 
     packetNum++;
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 inline void AddSort(float z, cczQW* pack)
@@ -737,7 +614,7 @@ void ccPrimRadiate::setColorRadiate(unsigned int col0, unsigned int col1)
             }
         }
         else {
-            if (center && length) {
+            if (center && length && center + length != 0.0f) {
                 lrate = center / (center + length);
                 col2 = ccFractionalRgba(col0, col1, lrate);
             }
@@ -807,7 +684,7 @@ void ccPrimRadiate::delLight()
 void ccPrimRadiate::create()
 {
     PrimRadiateCreateScratch* s;
-    s = (PrimRadiateCreateScratch*)ccSpadAlloc(sizeof(PrimRadiateCreateScratch));
+    s = static_cast<PrimRadiateCreateScratch*>(ccSpadAlloc(sizeof(PrimRadiateCreateScratch)));
 
     sceVu0CopyVector(s->rot, rot);
 
@@ -841,7 +718,7 @@ void ccPrimRadiate::create()
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccPrimRadiate::createPlate(sceVu0FVECTOR* mat0)
@@ -1101,7 +978,7 @@ void ccPrimRadiate::disp(ccPrimPart* ptop)
 
     worldman->SetActiveLayer(6);
 
-    s = (PrimRadiateDispScratch*)ccSpadAlloc(sizeof(PrimRadiateDispScratch));
+    s = static_cast<PrimRadiateDispScratch*>(ccSpadAlloc(sizeof(PrimRadiateDispScratch)));
 
     for (i = 0; i < pnum; i++) {
         lc = &ptop[i];
@@ -1139,7 +1016,7 @@ void ccPrimRadiate::disp(ccPrimPart* ptop)
         packet.makePacket(s->v3, s->c3, s->v4, s->c4, 1);
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     packet.sendPacket(0);
     worldman->SetActiveLayer(0);
@@ -1210,7 +1087,7 @@ void ccEnemyEffDust(float* lpos, int num, float scale, int life, int ptcl)
     EnemyDustScratch* s;
     int i;
 
-    s = (EnemyDustScratch*)ccSpadAlloc(sizeof(EnemyDustScratch));
+    s = static_cast<EnemyDustScratch*>(ccSpadAlloc(sizeof(EnemyDustScratch)));
 
     for (i = 0; i < num; i++) {
         sceVu0UnitMatrix(s->mat);
@@ -1236,7 +1113,7 @@ void ccEnemyEffDust(float* lpos, int num, float scale, int life, int ptcl)
         effSmoke(s->pos, s->vec, scale, life, ptcl, 0x200, 0x20);
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccEnemyEffDustRing(float* lpos, float scale, float radius, int div, int life, int ptcl)
@@ -1250,7 +1127,7 @@ void ccEnemyEffDustRing(float* lpos, float scale, float radius, int div, int lif
         return;
     }
 
-    s = (EnemyDustScratch*)ccSpadAlloc(sizeof(EnemyDustScratch));
+    s = static_cast<EnemyDustScratch*>(ccSpadAlloc(sizeof(EnemyDustScratch)));
 
     lrad = ccRandF(3.1415927f);
 
@@ -1280,14 +1157,14 @@ void ccEnemyEffDustRing(float* lpos, float scale, float radius, int div, int lif
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccEnemyEffDustRing(ccChar* chr, float* opos, float scale, float radius, int div, int life, int ptcl)
 {
     EnemyDustScratch* s;
 
-    s = (EnemyDustScratch*)ccSpadAlloc(sizeof(EnemyDustScratch));
+    s = static_cast<EnemyDustScratch*>(ccSpadAlloc(sizeof(EnemyDustScratch)));
 
     sceVu0CopyVector(s->vec, chr->dirc);
     sceVu0UnitMatrix(s->mat);
@@ -1303,7 +1180,7 @@ void ccEnemyEffDustRing(ccChar* chr, float* opos, float scale, float radius, int
 
     ccEnemyEffDustRing(s->pos, scale, radius, div, life, ptcl);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 ccEnemyDustCtrl::ccEnemyDustCtrl(int dn, ccEnemyDustInfo* di, ccEntryObj* op)
@@ -1387,7 +1264,7 @@ void ccEnemyDustCtrl::ctrl(ccEntryObj* lobj, int note)
                     ldp->frameNum = fn;
                 }
 
-                s = (EnemyDustScratch*)ccSpadAlloc(sizeof(EnemyDustScratch));
+                s = static_cast<EnemyDustScratch*>(ccSpadAlloc(sizeof(EnemyDustScratch)));
 
                 sceVu0CopyVector(s->vec, ene->dirc);
                 sceVu0UnitMatrix(s->mat);
@@ -1403,7 +1280,7 @@ void ccEnemyDustCtrl::ctrl(ccEntryObj* lobj, int note)
 
                 ccEnemyEffDustRing(s->pos, info->scale, info->radius, info->div, info->life, ene->eneSmoke);
 
-                ccSys->spadAdrs = (upointer)s;
+                ccSpadFree(s);
             next:
 
                 ldp = ldp->next;
@@ -1458,11 +1335,11 @@ void lwmat2lmat(sceVu0FVECTOR* lmat, int type)
     }
 }
 
-void ccSetMat2Rot(sceVu0FVECTOR* mat, float* rot)
+void ccSetMat2Rot(float (*mat)[4], float* rot)
 {
     Mat2RotScratch* s;
 
-    s = (Mat2RotScratch*)ccSpadAlloc(sizeof(Mat2RotScratch));
+    s = static_cast<Mat2RotScratch*>(ccSpadAlloc(sizeof(Mat2RotScratch)));
 
     sceVu0CopyMatrix(s->m, mat);
 
@@ -1493,7 +1370,7 @@ void ccSetMat2Rot(sceVu0FVECTOR* mat, float* rot)
     rot[2] = s->zd;
     rot[3] = 0.0f;
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 static void mov2rot(float* mov, float* rot, float*)
@@ -1593,7 +1470,7 @@ inline void ccSetBreathAxis(float (*lmat)[4], int axis)
     }
 }
 
-void ccEnemyBrPart::init(sceVu0FVECTOR* lmat, ccEnemyBrParam* pa)
+void ccEnemyBrPart::init(float (*lmat)[4], ccEnemyBrParam* pa)
 {
     sceVu0FVECTOR lpos;
 
@@ -1679,7 +1556,7 @@ void ccEnemyBrPart::move()
     float lrad, lrate;
     sceVu0FVECTOR lpp;
 
-    s = (EnemyBreathMoveScratch*)ccSpadAlloc(sizeof(EnemyBreathMoveScratch));
+    s = static_cast<EnemyBreathMoveScratch*>(ccSpadAlloc(sizeof(EnemyBreathMoveScratch)));
 
     switch (actNum) {
     case 1:
@@ -1767,7 +1644,7 @@ void ccEnemyBrPart::move()
 
     sceVu0CopyVector(eff->pos, s->pos);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     ccTransPosW2P(lpp, eff->pos);
     ccTransPosP2W(eff->pos, lpp);
@@ -1775,7 +1652,7 @@ void ccEnemyBrPart::move()
 
 void ccEnemyBrPart::explode()
 {
-    EnemyBreathExplodeScratch* s = (EnemyBreathExplodeScratch*)ccSpadAlloc(sizeof(EnemyBreathExplodeScratch));
+    EnemyBreathExplodeScratch* s = static_cast<EnemyBreathExplodeScratch*>(ccSpadAlloc(sizeof(EnemyBreathExplodeScratch)));
 
     sceVu0CopyVector(s->pos, eff->pos);
 
@@ -1800,7 +1677,7 @@ void ccEnemyBrPart::explode()
 
     effSmoke(s->pos, s->spd, eff->scaleX * lrate, 8, binfo->effType, 0x200, 0x20);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 ccEnemyBreath::ccEnemyBreath()
@@ -2062,29 +1939,13 @@ static ccPrimRadInfo wpRadInfo[1] = { { 5, 8 } };
 
 ccEnemyWeapon::ccEnemyWeapon(ccEnemyWpInfo* wi, ccEntryObj* op)
 {
-    cell = 0;
-    info = 0;
-    user = 0;
-    dmyp = 0;
-    objp = 0;
-    head = tail = 0;
-    wpRadiate = 0;
-
-    next = 0;
-
     info = wi;
     user = op;
-
-    if (wi->life < 2) {
-        cellNum = 1;
-    }
-    else {
-        cellNum = wi->life * (wi->inpNum + 1);
-    }
-
+    dmyp = nullptr;
+    next = nullptr;
+    cellNum = wi->life < 2 ? 1 : wi->life * (wi->inpNum + 1);
     cell = new ccEnemyCell[cellNum];
-
-    edgeNum = wi->edgeNum;
+    edgeNum = static_cast<s16>(std::clamp<int>(wi->edgeNum, 1, std::size(edgeRate)));
     type = wi->type;
 
     setEdgeRate();
@@ -2113,22 +1974,8 @@ ccEnemyWeapon::ccEnemyWeapon(ccEnemyWpInfo* wi, ccEntryObj* op)
 
 ccEnemyWeapon::~ccEnemyWeapon()
 {
-    info = 0;
-    user = 0;
-    dmyp = 0;
-    objp = 0;
-    head = tail = 0;
-
-    if (cell) {
-        delete[] cell;
-        cell = 0;
-    }
-
-    if (wpRadiate) {
-        delete wpRadiate;
-        wpRadiate = nullptr;
-        wpRadiate = 0;
-    }
+    delete[] cell;
+    delete wpRadiate;
 }
 
 void ccEnemyWeapon::init(int stype)
@@ -2151,51 +1998,22 @@ void ccEnemyWeapon::init(int stype)
     head = tail = 0;
 }
 
-// Edge position along the blade's longest axis, 0 to 1
 void ccEnemyWeapon::setEdgeRate()
 {
-    sceVu0FVECTOR lv0;
-    sceVu0FVECTOR lv1;
-    float xl;
-    float yl;
-    float zl;
-    float wl;
-    int i;
-    int ax;
-    for (i = 0; i < std::ssize(edgeRate); i++) {
-        edgeRate[i] = 1.0f;
-    }
-
-    sceVu0CopyVector(lv0, info->pos[0]);
-    sceVu0CopyVector(lv1, info->pos[edgeNum - 1]);
-
-    xl = fabs(lv1[0] - lv0[0]);
-    yl = fabs(lv1[1] - lv0[1]);
-    zl = fabs(lv1[2] - lv0[2]);
-
-    if (xl >= yl && xl >= zl) {
-        wl = xl;
-        ax = 0;
-    }
-    else if (yl >= xl && yl >= zl) {
-        wl = yl;
-        ax = 1;
-    }
-    else if (zl >= xl && zl >= yl) {
-        wl = zl;
-        ax = 2;
-    }
-    else {
-        for (i = 0; i < edgeNum; i++) {
-            edgeRate[i] = 1.0f / edgeNum * i;
+    const auto& start = info->pos[0];
+    const auto& end = info->pos[edgeNum - 1];
+    int axis = 0;
+    float length = 0.0f;
+    for (int index = 0; index < 3; index++) {
+        float distance = fabsf(end[index] - start[index]);
+        if (distance > length) {
+            length = distance;
+            axis = index;
         }
-        return;
     }
-
-    for (i = 0; i < edgeNum; i++) {
-        sceVu0CopyVector(lv1, info->pos[i]);
-
-        edgeRate[i] = fabs(lv1[ax] - lv0[ax]) / wl;
+    for (int index = 0; index < edgeNum; index++) {
+        float offset = fabsf(info->pos[index][axis] - start[axis]);
+        edgeRate[index] = length > 0.0f ? offset / length : static_cast<float>(index) / edgeNum;
     }
 }
 
@@ -2210,32 +2028,18 @@ void ccEnemyWeapon::initCell(ccEnemyCell* lc)
     lc->pre = lc->next = 0;
 }
 
-void ccEnemyWeapon::initCellColorHSV(ccEnemyCell* lc)
+void ccEnemyWeapon::initCellColorHSV(ccEnemyCell* current)
 {
-    ccPrimVert* lv;
-    unsigned int hsv;
-    int i;
-    float per0;
-    float per1;
-    float rate;
-
-    hsv = attrHsvTable[attr] | 0x80000000;
-
-    for (i = 0; i < edgeNum; i++) {
-        lv = &lc->vert[i];
-
-        lv->calcFlag = 0;
-
+    u32 hsv = attrHsvTable[attr] | 0x80000000;
+    for (int index = 0; index < edgeNum; index++) {
+        auto& vertex = current->vert[index];
+        vertex.calcFlag = 0;
         if (type & 1) {
-            lv->color = attrRgbTable[attr];
+            vertex.color = attrRgbTable[attr];
         }
         else if (type & 2) {
-            rate = edgeRate[i];
-            per0 = rate;
-
-            per1 = 0.7f * rate;
-
-            lv->color = ccFractionalHsv(hsv, per0, per1);
+            float rate = edgeRate[index];
+            vertex.color = ccFractionalHsv(hsv, rate, 0.7f * rate);
         }
     }
 }
@@ -2375,7 +2179,7 @@ void ccEnemyWeapon::makePacketCell(ccPrimVert* lv0, int k)
 {
     EnemyWeaponPacketCellScratch* s;
     ccPrimVert* lv2;
-    s = (EnemyWeaponPacketCellScratch*)ccSpadAlloc(sizeof(EnemyWeaponPacketCellScratch));
+    s = static_cast<EnemyWeaponPacketCellScratch*>(ccSpadAlloc(sizeof(EnemyWeaponPacketCellScratch)));
 
     lv2 = lv0 + 1;
 
@@ -2421,7 +2225,7 @@ void ccEnemyWeapon::makePacketCell(ccPrimVert* lv0, int k)
         packetL.makePacket(s->v1, s->c1, s->v2, s->c2, k);
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 // World matrix from objp and dmyp

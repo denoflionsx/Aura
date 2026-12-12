@@ -1,13 +1,11 @@
-// Sampling profiler for debugging performance (Linux): SIGPROF every millisecond of CPU
-// time records the interrupted instruction address. Driven from port/main.cpp by
-// IMOQ_PROFILE=path, IMOQ_PROFILE_FROM=frame (default 0) and IMOQ_PROFILE_FRAMES=count;
-// resolve the written "address count" lines with tools/profile_report.py.
+// Resolve the sampled instruction addresses with tools/profile_report.py.
 #include "profile.h"
 
-#if defined(__linux__) && defined(__x86_64__)
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cinttypes>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -28,7 +26,12 @@ void on_prof(int, siginfo_t*, void* context)
 {
     int i = g_count.fetch_add(1, std::memory_order_relaxed);
     if (i < kMaxSamples) {
-        g_samples[i] = static_cast<uintptr_t>(static_cast<ucontext_t*>(context)->uc_mcontext.gregs[REG_RIP]);
+        const auto& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
+#if defined(__aarch64__)
+        g_samples[i] = registers.pc;
+#else
+        g_samples[i] = static_cast<uintptr_t>(registers.gregs[REG_RIP]);
+#endif
     }
 }
 
@@ -79,7 +82,7 @@ void profile_wall_stop(const char* path)
     if (std::FILE* f = std::fopen(path, "w")) {
         for (int i = 0; i < n; i++) {
             for (int k = 0; k < g_stacks[i].n; k++) {
-                std::fprintf(f, "%lx ", reinterpret_cast<unsigned long>(g_stacks[i].f[k]));
+                std::fprintf(f, "%" PRIxPTR " ", reinterpret_cast<uintptr_t>(g_stacks[i].f[k]));
             }
             std::fprintf(f, "\n");
         }
@@ -110,7 +113,7 @@ void profile_stop(const char* path)
     }
     if (std::FILE* f = std::fopen(path, "w")) {
         for (int i = 0; i < n; i++) {
-            std::fprintf(f, "%lx\n", static_cast<unsigned long>(g_samples[i]));
+            std::fprintf(f, "%" PRIxPTR "\n", g_samples[i]);
         }
         // Executable mappings, so tools/profile_report.py can name shared-library samples.
         if (std::FILE* maps = std::fopen("/proc/self/maps", "r")) {

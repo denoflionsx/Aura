@@ -29,3 +29,5 @@ mods/
 tools/upscaler/
 /third_party/sysroot-linux/
 /third_party/sysroot-linux-debs/
+/third_party/sysroot-linux-arm64/
+/third_party/sysroot-linux-arm64-debs/

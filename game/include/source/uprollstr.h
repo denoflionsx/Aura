@@ -15,11 +15,9 @@ public:
     /* 0x20 */ signed short ftype;
     /* 0x24 */ float sx;
     /* 0x28 */ float sy;
-#ifdef PC_PORT
     float lyF;
     float addlyF;
     float alphaCntF;
-#endif
 }; /* size 0x2c */
 
 class ccUprollStr {

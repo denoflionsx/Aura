@@ -2,7 +2,7 @@
 #define WORLD_H
 
 #include "imoq/grid.h"
-#include "imoq/vector.h"
+#include <vector>
 
 #include "libvu0.h"
 #include "source/dungeon.h"
@@ -51,10 +51,8 @@ public:
     /* 0x04 */ int y;
     /* 0x08 */ int speedX;
     /* 0x0C */ int speedY;
-#ifdef PC_PORT
     float remX;
     float remY;
-#endif
 }; /* size 0x10 */
 
 class FOBJECT_INFO_TABLE {
@@ -98,7 +96,7 @@ public:
     imoq::Grid<FIELD_MESH*> chip;
     imoq::Grid<FOBJECT*> fobj;
     imoq::Grid<FCOVER*> fcover;
-    imoq::Vector<FOBJECT2*> fobj2; // key objects; KeyObjNum == fobj2.size()
+    std::vector<FOBJECT2*> fobj2; // key objects; KeyObjNum == fobj2.size()
     /* 0x53B0 */ ccAnm* waterSurface;
     /* 0x53B4 */ ccAnm* waterSurface2;
     /* 0x53B8 */ ccAnm* waterSurface3;

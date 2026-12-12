@@ -1,7 +1,5 @@
 #!/bin/sh
-# Downloads the Emscripten SDK (emcc, its clang, binaryen and a Node.js) into tools/emsdk/, for the
-# web build's stage 1 (a headless run of the game under Node). See docs/web.md.
-# EMSDK_VERSION picks another release.
+# Install the Emscripten SDK for web builds. Override with EMSDK_VERSION.
 set -eu
 
 VERSION="${EMSDK_VERSION:-4.0.10}"

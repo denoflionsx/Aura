@@ -903,12 +903,5 @@ VOICE_DATA miaVoiceTblE[10] = {
     { 0x0021F800, 0x0007C400 }, { 0x0029C000, 0x00062800 }, { 0x002FE800, 0x0006B000 }, { 0x00369800, 0x0005EC00 }, { 0x003C8800, 0x000ABF46 },
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/voicetbl_voice_registry.inc" // (a mod's edited voice lines)
-#endif
-
-#ifdef PC_PORT
-#include "pc_text.h"
-#include "source/voicetbl_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/voicetbl_registry.inc"

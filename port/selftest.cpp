@@ -4,9 +4,12 @@
 // sprite so the window shows the whole path works. With a disc image it also
 // reads SYSTEM.CNF through libcdvd.
 #include "ps2/game_hooks.h"
+#include "ps2/iop.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/timestep.h"
+#include "ps2/ui_state.h"
+#include "ps2/vu.h"
 #include "pc_timestep.h"
 #include "pc_vk_render.h"
 
@@ -14,6 +17,9 @@
 #include "libcdvd.h"
 #include "libdma.h"
 #include "libvu0.h"
+#include "sif.h"
+#include "sifdev.h"
+#include "system/sysdl.h"
 
 #include <cmath>
 #include <cstdint>
@@ -70,6 +76,59 @@ void test_vu0()
     check(near(out[0], 0.6f) && near(out[2], 0.8f) && out[3] == 0.0f, "Normalize clears w");
 }
 
+void Test_Sound_Transfer()
+{
+    const uint32_t samples[] = { 0x12345678, 0x9abcdef0 };
+    const int address = sceSifAllocIopHeap(sizeof(samples));
+    check(address >= 0, "allocate an IOP buffer");
+    if (address < 0) {
+        return;
+    }
+    sceSifDmaData transfer { samples, static_cast<unsigned int>(address), sizeof(samples), 0 };
+    check(sceSifSetDma(&transfer, 1) != 0, "start sound DMA");
+    check(std::memcmp(ps2::iop_ram() + address, samples, sizeof(samples)) == 0, "sound DMA preserves a host stack pointer");
+    check(sceSifFreeIopHeap(address) == 0, "free the IOP buffer");
+    check(sceSifFreeIopHeap(address) < 0, "reject a double free");
+    check(sceSifAllocIopHeap(UINT32_MAX) < 0, "reject overflowing IOP allocations");
+}
+
+void Test_Packet_Links()
+{
+    auto* tags = static_cast<sceDmaTag*>(ps2::guest_alloc(6 * sizeof(sceDmaTag), 16));
+    std::memset(tags, 0, 6 * sizeof(sceDmaTag));
+    tags[0].id = 0x50;
+    tags[0].qwc = 1;
+    tags[0].next = &tags[1];
+    tags[2].id = 0x20;
+    tags[2].next = &tags[5];
+    tags[3].id = 0x10;
+    tags[4].id = 0x20;
+    tags[5].id = 0x70;
+    Insert_Packets_After(tags, &tags[3], &tags[4]);
+    check(tags[0].next == &tags[1], "preserve the DMA call target");
+    check(tags[2].next == &tags[3] && tags[4].next == &tags[5], "splice packets after the payload");
+}
+
+void Test_VU_Multiply()
+{
+    ps2::vu::Vu unit;
+    ps2::vu::reset(unit);
+    // MUL.xyz VF3, VF1, VF2 followed by the end delay slot.
+    constexpr uint32_t multiply = 0xC0000000u | (14 << 21) | (2 << 16) | (1 << 11) | (3 << 6) | 0x2a;
+    constexpr uint32_t program[] = { 0, multiply, 0, 0x800002ff };
+    std::memcpy(unit.micro, program, sizeof(program));
+    unit.vf[1].u[0] = 0x00800000;
+    unit.vf[1].u[1] = 0x80000001;
+    unit.vf[1].u[2] = 0x7f800000;
+    unit.vf[2] = { { 0.5f, 1.0f, 2.0f, 0.0f } };
+    unit.vf[3].f[3] = 42.0f;
+    ps2::vu::run(unit, 0);
+    const auto& result = unit.vf[3];
+    check(result.u[0] == 0 && result.u[1] == 0x80000000u, "VU flushes subnormals to signed zero");
+    check(result.u[2] == 0x7f7fffffu && result.f[3] == 42.0f, "VU clamps overflow and preserves masked lanes");
+    check(unit.mac == 0x284c, "VU MAC flags retain lane order");
+}
+
 // ---- threads ----
 
 int g_sema;
@@ -92,7 +151,7 @@ void test_threads()
     g_sema = CreateSema(&sp);
 
     ThreadParam tp = {};
-    tp.entry = (void*)worker; // the SDK's ThreadParam::entry is a void*
+    tp.entry = worker;
     tp.initPriority = 0; // higher than main's 1: runs as soon as it's ready
     tp.stackSize = 0x1000;
     tp.stack = ps2::guest_alloc(0x1000);
@@ -251,10 +310,24 @@ void* build_frame_packet(uint64_t* pkt, int frame)
 
 } // namespace
 
+// The SDL test game has no skill or item tables.
+extern "C" int imoq_ui_skill_info_get(int, imoq_ui_skill_info*)
+{
+    return 0;
+}
+
+extern "C" int imoq_ui_item_info_get(int, int, imoq_ui_item_info*)
+{
+    return 0;
+}
+
 int ps2_game_main()
 {
     ps2_log("[selftest] starting");
     test_vu0();
+    Test_VU_Multiply();
+    Test_Sound_Transfer();
+    Test_Packet_Links();
     test_threads();
     test_cdvd();
     test_timestep();

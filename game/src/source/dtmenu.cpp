@@ -21,7 +21,6 @@
 #include "system/thread_cleanup.h"
 #include <iterator>
 
-#ifdef PC_PORT
 #include "pc_input.h"
 #include "pc_desktop.h" // (the port's own pages)
 #include "stdio.h"
@@ -51,11 +50,6 @@ static PcHitItems<2> pc_dt_outputs; // (the sound page's two output choices)
         call;                                                                                                                                                            \
         pc_dt_outputs.End(k);                                                                                                                                            \
     } while (0)
-#else
-#define PC_DT_OUT(k, call) call
-#define PC_DT_ROW(k, call) call
-#define PC_DT_BAR(k, call) call
-#endif
 
 ccDtMenu* dtMenu;
 
@@ -86,16 +80,11 @@ static inline const char* NextName(ccDtMenu* m, short*& d)
 }
 
 // Layout: disp type, width, item count, then item pages
-#ifdef PC_PORT
 // (and PC Settings, 19: the port's own pages, 13 on: Display, Game, Data, Updates (18) from it,
 // Mods (16) from Data, The World's sign-in (17) from its icon. One entry: the menu's text holds
 // eight lines.)
 static signed short defOptionMenu[11] = { 7, 9, 8, 2, 3, 4, 5, 10, 11, 19, 6 };
 static signed short defTitleOptionMenu[10] = { 5, 9, 7, 2, 3, 4, 5, 10, 11, 19 };
-#else
-static signed short defOptionMenu[10] = { 7, 9, 7, 2, 3, 4, 5, 10, 11, 6 };
-static signed short defTitleOptionMenu[9] = { 5, 9, 6, 2, 3, 4, 5, 10, 11 };
-#endif
 static signed short defDialogMenu[5] = { 11, 6, 2, -1, -1 };
 static signed short defNothingMenu[3] = { 4, 0, 0 };
 static ccMenuElement dtMenuElementData[] = {
@@ -204,17 +193,13 @@ ccDtMenu::ccDtMenu()
     InitMenuList();
 }
 
-#ifdef PC_PORT
 static void PC_DtPortTextFree(ccDtMenu* menu);
-#endif
 
 ccDtMenu::~ccDtMenu()
 {
     int i;
 
-#ifdef PC_PORT
     PC_DtPortTextFree(this); // (before the layer they draw in)
-#endif
     delete ccMsg;
     delete menuNoiz;
     delete menuMask;
@@ -242,13 +227,9 @@ void ccDtMenu::InitMenuList()
 
 void ccDtMenu::Disp()
 {
-#ifdef PC_PORT
     // menu is -1 while closed, its alpha 0, so ml isn't read then; the same address without
     // indexing the array out of its bounds.
     ccMenuList* ml = (ccMenuList*)((char*)menuListDt + menu * (int)sizeof(ccMenuList));
-#else
-    ccMenuList* ml = &menuListDt[menu];
-#endif
     int i;
     int x = 0;
     int y = 0;
@@ -387,7 +368,6 @@ void ccDtMenu::ExceptionDisp()
     case kDtMenuStrwin:
         StrwinMenuDisp();
         break;
-#ifdef PC_PORT
     case 13:
     case 14:
     case 15:
@@ -397,7 +377,6 @@ void ccDtMenu::ExceptionDisp()
     case 19:
         PortMenuDisp();
         break;
-#endif
     }
 }
 
@@ -446,7 +425,6 @@ void ccDtMenu::Select(int a, int flag)
 {
     ccMenuList* ml = &menuListDt[menu];
 
-#ifdef PC_PORT
     if (ml->y > 0) {
         float x, y;
         int n = PC_PointerMoved(&x, &y) ? pc_dt_rows.At(x, y) : -1;
@@ -492,7 +470,6 @@ void ccDtMenu::Select(int a, int flag)
     if (PC_PointerBack()) {
         PC_PadPress(saveData->assignPADcancel);
     }
-#endif
     if (ml->y > 0) {
         if (ccSys->pad[0].repeat & 0x1000) {
             ml->select--;
@@ -655,7 +632,6 @@ void ccThDtMenu(void* data)
             break;
         case kDtMenuIdle:
             break;
-#ifdef PC_PORT
         case 13:
         case 14:
         case 15:
@@ -665,7 +641,6 @@ void ccThDtMenu(void* data)
         case 19:
             dtMenu->PortMenu();
             break;
-#endif
         }
 
         if (dtMenu->dispFlag) {
@@ -685,8 +660,7 @@ void ccDtMenu::SystemMenu()
 
     switch (proccess) {
     case 0:
-        str = (char*)ccSys->spadAdrs;
-        ccSys->spadAdrs += 0xC0;
+        str = static_cast<char*>(ccSpadAlloc(0xC0));
         data = CurList(this)->data;
         n = CurList(this)->y;
         str[0] = 0;
@@ -695,7 +669,7 @@ void ccDtMenu::SystemMenu()
         }
 
         menuKanji->Extract(str);
-        ccSys->spadAdrs = (upointer)str;
+        ccSpadFree(str);
         if (game->GetStatus() != 1) {
             if (fade == -1) {
                 fade = menuFade->EntryFade(6, 0, 0x60000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
@@ -1703,7 +1677,6 @@ void ccDtMenu::SoundMenuDisp()
     PC_DT_ROW(3, PC_DT_OUT(1, menuKanji->MakePacket(5, 1)));
 }
 
-#ifdef PC_PORT
 // The port's own pages (docs/desktop.md; menu 13 on: Display), in the game's window and with its
 // cursor: rows of a label and its value, the rows given by the host (port/include/pc_desktop.h).
 // Up and Down choose a row, Left and Right step its value; OK steps it on too; a row under the
@@ -1732,7 +1705,6 @@ static void PC_DtPortTextFree(ccDtMenu* menu)
 // A text row being typed into (the keyboard: the game's text input, pc_input.h), and what it holds.
 static int pc_dt_editing = -1;
 static char pc_dt_edit[64];
-static const int pc_dt_value_fit = 24; // text that fits in a row
 
 void ccDtMenu::PortMenu()
 {
@@ -1783,7 +1755,7 @@ void ccDtMenu::PortMenu()
                         pc_dt_edit[--n] = 0;
                     }
                 }
-                else if (c >= 0x20 && c < 0x7F && n < imoq_dt_text_max(page, pc_dt_editing)) {
+                else if (c >= 0x20 && c < 0x7F && n < imoq_dt_text_max(page, pc_dt_editing) && n < static_cast<int>(sizeof pc_dt_edit) - 1) {
                     pc_dt_edit[n++] = (char)c;
                     pc_dt_edit[n] = 0;
                 }
@@ -1856,7 +1828,7 @@ void ccDtMenu::PortMenu()
             key = saveData->assignPADcancel;
         }
 
-        if (key == saveData->assignPADcancel || (page == PC_DT_PAGE_WORLD && imoq_dt_world_result())) {
+        if (key == saveData->assignPADcancel) {
             menuWindow->InitCursol(1);
             menuNext = menuListDt[menu].prev;
             menuStatus = 3;
@@ -1910,13 +1882,14 @@ void ccDtMenu::PortMenuDisp()
     y += 22.0f;
     for (i = 0; i < n; i++) {
         imoq_dt_row(page, i, label, sizeof label, value, sizeof value);
+        constexpr int text_limit = 24;
         if (i == pc_dt_editing) {
-            // (being typed: a blinking end, and of a long one the end)
-            int typed = (int)strlen(pc_dt_edit);
-            sprintf(value, "%s%s", pc_dt_edit + (typed >= pc_dt_value_fit ? typed - pc_dt_value_fit + 1 : 0), (ccSys->count & 0x20) ? "_" : " ");
+            const int typed = static_cast<int>(strlen(pc_dt_edit));
+            const int first = typed >= text_limit ? typed - text_limit + 1 : 0;
+            snprintf(value, sizeof value, "%s%c", pc_dt_edit + first, (ccSys->count & 0x20) ? '_' : ' ');
         }
-        else if (imoq_dt_kind(page, i) == PC_DT_TEXT && strlen(value) > pc_dt_value_fit) {
-            strcpy(value + pc_dt_value_fit - 2, "..");
+        else if (imoq_dt_kind(page, i) == PC_DT_TEXT && strlen(value) > text_limit) {
+            strcpy(value + text_limit - 2, "..");
         }
         if (ml->select == i && game->status != 1) {
             menuWindow->DispSelectCursol(x - 14.0f, y + i * 20, 23, ml->select, alpha, 3);
@@ -1942,7 +1915,6 @@ void ccDtMenu::PortMenuDisp()
         }
     }
 }
-#endif
 
 // Two confirmations, then back to the title
 void ccDtMenu::ResetMenu()
@@ -2572,7 +2544,6 @@ void ccDtMenu::SaveMenuDisp()
     int h;
     int m;
     int sec;
-    ccSaveSys* ss;
     int col;
     char buf[192];
 
@@ -2610,7 +2581,7 @@ void ccDtMenu::SaveMenuDisp()
 
         // Eight file names per settingKanji
         k = 0;
-        for (i = 0; i < std::ssize(ss->info); i++) {
+        for (i = 0; i < std::ssize(saveSys->info); i++) {
             col = i % 8;
             if (col == 0) {
                 buf[0] = 0;
@@ -2621,8 +2592,7 @@ void ccDtMenu::SaveMenuDisp()
                 menuWindow->DispSelectCursol(x, i * 20 + 96, ml->x, ml->page, alpha, 3);
             }
 
-            ss = saveSys;
-            info = &ss->info[i];
+            info = &saveSys->info[i];
             if (info->clearFlag > 0) {
                 settingKanji[k]->SetColor(6);
                 font->SetColor(6);
@@ -2947,7 +2917,5 @@ void ccDtMenu::StrwinMenuDisp()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/dtmenu_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/dtmenu_registry.inc"

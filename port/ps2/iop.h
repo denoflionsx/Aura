@@ -15,7 +15,9 @@ void register_rpc(unsigned int service, RpcHandler handler);
 // Registers the sound driver services (port/ps2/sound_rpc.cpp).
 void sound_rpc_init();
 
-// SIF DMA from the EE into IOP memory at `iop_addr` (the sound driver's MIDI stream).
+constexpr uint32_t kIopRamSize = 0x00200000;
+uint8_t* iop_ram();
+
 void sound_sif_dma(uint32_t iop_addr, const void* data, uint32_t size);
 
 } // namespace ps2
