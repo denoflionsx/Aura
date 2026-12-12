@@ -1705,6 +1705,7 @@ static void PC_DtPortTextFree(ccDtMenu* menu)
 // A text row being typed into (the keyboard: the game's text input, pc_input.h), and what it holds.
 static int pc_dt_editing = -1;
 static char pc_dt_edit[64];
+static const int pc_dt_value_fit = 24; // the letters a row's value has room for
 
 void ccDtMenu::PortMenu()
 {
@@ -1727,6 +1728,13 @@ void ccDtMenu::PortMenu()
         ml->y = imoq_dt_rows(page); // (rows may come and go: Restart now)
         if (ml->y > 16) {
             ml->y = 16;
+        }
+        if (page == PC_DT_PAGE_WORLD) {
+            int row = imoq_dt_world_cursor(); // (its character screen opened, or a step of it)
+            if (row >= 0) {
+                ml->select = row;
+                pc_dt_editing = -1;
+            }
         }
         if (ml->select >= ml->y) {
             ml->select = ml->y - 1;
@@ -1825,10 +1833,12 @@ void ccDtMenu::PortMenu()
         key = 0;
         if (ccSys->pad[0].push & saveData->assignPADcancel) {
             ccSeOn(game->status != 1 ? 0x13 : 7);
-            key = saveData->assignPADcancel;
+            if (page != PC_DT_PAGE_WORLD || !imoq_dt_world_back()) { // (a step back within the page)
+                key = saveData->assignPADcancel;
+            }
         }
 
-        if (key == saveData->assignPADcancel) {
+        if (key == saveData->assignPADcancel || (page == PC_DT_PAGE_WORLD && imoq_dt_world_result())) {
             menuWindow->InitCursol(1);
             menuNext = menuListDt[menu].prev;
             menuStatus = 3;
@@ -1882,14 +1892,13 @@ void ccDtMenu::PortMenuDisp()
     y += 22.0f;
     for (i = 0; i < n; i++) {
         imoq_dt_row(page, i, label, sizeof label, value, sizeof value);
-        constexpr int text_limit = 24;
         if (i == pc_dt_editing) {
             const int typed = static_cast<int>(strlen(pc_dt_edit));
-            const int first = typed >= text_limit ? typed - text_limit + 1 : 0;
+            const int first = typed >= pc_dt_value_fit ? typed - pc_dt_value_fit + 1 : 0;
             snprintf(value, sizeof value, "%s%c", pc_dt_edit + first, (ccSys->count & 0x20) ? '_' : ' ');
         }
-        else if (imoq_dt_kind(page, i) == PC_DT_TEXT && strlen(value) > text_limit) {
-            strcpy(value + text_limit - 2, "..");
+        else if (imoq_dt_kind(page, i) == PC_DT_TEXT && strlen(value) > pc_dt_value_fit) {
+            strcpy(value + pc_dt_value_fit - 2, "..");
         }
         if (ml->select == i && game->status != 1) {
             menuWindow->DispSelectCursol(x - 14.0f, y + i * 20, 23, ml->select, alpha, 3);

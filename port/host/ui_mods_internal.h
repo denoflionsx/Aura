@@ -82,8 +82,10 @@ struct Mod {
     unsigned savedata_quiet = 0;                        // checks to skip (a savedata too large to keep: looked at less often)
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
-    std::vector<int> protected_items;                   // category << 16 | id
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
+    std::vector<int> protected_items;                   // items it locks (menu.protect): category << 16 | id
+    int loot_auto = 0;                                  // game.loot_auto (request 66): 1 need, 2 greed, 3 pass, 0 off
+    std::vector<std::string> menus_claimed;             // menu ids whose button it takes (menu.claim)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
     std::vector<Hotkey> hotkeys;                        // input.bind's
     bool gesture_next = false;                          // the next call is the player's action (a hotkey)
@@ -122,7 +124,7 @@ int l_gate_find(lua_State* L);   // game.gate_find (ui_mods_menu.cpp)
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
 void menu_close_request();
-void publish_protected();
+void personal_open_request(); // menu.open("personal")
 // menu.act's results from the game since the last call (on("menu_act"), to the mod that asked);
 // tests: actions queued into a vector instead, and results given by hand.
 struct MenuActResult {
@@ -132,6 +134,18 @@ struct MenuActResult {
 };
 std::vector<MenuActResult> menu_act_new_results();
 void menu_act_test(std::vector<imoq_ui_action>* queued);
+void publish_protected(); // (ui_mods.cpp: the mods' locked items, to the game)
+void loot_auto_frame(); // (ui_mods.cpp, each frame: game.loot_auto's answers to new loot rolls)
+// The answers to Kite's party invitations since the last call (on("party_invite"); online builds).
+struct InviteAnswer {
+    int peer = -1;
+    std::string name;
+    bool accepted = false;
+    std::string reason; // "declined", "party full" (it filled up meanwhile), "left" (the session)
+};
+std::vector<InviteAnswer> invite_answers();
+// The same for the trades Kite asked for (on("trade_request"), request 65): "declined", "busy", "left".
+std::vector<InviteAnswer> trade_answers();
 // The self-test: dialog.next/choose's requests (-1 OK, 0/1 a choice) go here instead of the game.
 void dialog_test(std::vector<int>* asked);
 // The self-test: the registration screen's actions ("kind:text") go here instead of the game.
@@ -142,7 +156,24 @@ void draw_link_confirm();
 void links_test(std::vector<std::string>* out);
 
 void menu_act_test_result(const imoq_ui_action& a);
+// Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
+// on("chat") events, each frame.
+void open_chat(lua_State* L);
+struct ChatEvent {
+    unsigned seq = 0;
+    std::string name, text;
+    bool self = false;
+    bool tell = false; // a private line: from name to us, or from us (self) to `to`
+    std::string to;
+    std::string channel = "all"; // "all", "party", "tell" (request 42)
+    int staff = 0; // an mmo server's staff: 1 moderator, 2 game master, 3 admin
+    long long when = 0; // when it came in, the computer's clock (seconds since 1970; 0: not known)
+};
+// The computer's local time of `when` (seconds since 1970): ui.clock, chat lines' time (request 57).
 bool local_time(long long when, std::tm* out);
+std::vector<ChatEvent> chat_new_lines(); // since the last call (none off the online branch)
+void push_chat_line(lua_State* L, const ChatEvent& e);
+const char* staff_name(int staff); // "moderator", "gm", "admin" (1 to 3), ""
 void input_set_state(const imoq_ui_state* s);
 void input_clicked(lua_State* L);
 void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)

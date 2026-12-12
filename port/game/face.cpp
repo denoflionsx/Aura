@@ -160,7 +160,7 @@ void PC_FaceUV(ccModel* m)
     }
 }
 
-// message.cpp (ccChatMsg::OpenChat): character c says m (a chat bubble): its mouth moves for a
+// net_presence.cpp (PC_ChatOpened): character c says m (a chat bubble): its mouth moves for a
 // time after its length (about 70 ms a character, between 0.6 and 4 seconds).
 void PC_FaceSay(ccChar* c, const char* m)
 {

@@ -24,6 +24,7 @@
 #include "source/particle.h"
 #include "imoq/text.h"
 extern "C" void ps2_log(const char* fmt, ...);
+extern "C" unsigned imoq_clock_ms(void);
 
 enum {
     StreamPauseRequested = 0x01,
@@ -403,7 +404,13 @@ void ccRequestLoadStream(int code)
 
     ccSndStreamCtrl(code, slp->sd, 0);
 
+    // IMOQ_LOG_BOSS (docs/mmo-server.md, gap 6): how long a scene plays, for the server's waits
+    // on a scene a player's game plays (the game itself waits no ticks: this call blocks)
+    unsigned started = imoq_clock_ms();
     slp->RequestStrPlay(0);
+    if (getenv("IMOQ_LOG_BOSS")) {
+        ps2_log("[stream] %d played %u ms%s", code, imoq_clock_ms() - started, ccTestSkipStreams() ? " (skipped)" : "");
+    }
 
     ccSndStreamCtrl(code, slp->sd, 1);
     ccSnd->strSeEnd();

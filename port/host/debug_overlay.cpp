@@ -1,23 +1,29 @@
+// Debug overlay, Graphics & Display settings, DPI-aware ImGui scaling, and Drag-and-Drop HUD Editor.
 #include "include/pc_frames.h"
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
 #include "ps2/auto_attack.h"
+#include "host/overlay_online.h"
 #include "host/config_file.h"
 
 #include "host/input.h"
 #include "host/settings.h"
+#include "net/looks.h"
+#include "net/online.h"
+#include "ps2/text_input.h"
+#include "ps2/dynlib.h"
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
 #endif
-#include "ps2/dynlib.h"
 #include "ps2/game_hooks.h"
-#include "ps2/text_input.h"
 #include "ps2/gs.h"
 #include "ps2/perf.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/status.h"
 #include "ps2/vu.h"
+#include "include/pc_hud.h"
+#include "host/host.h"
 #include "include/pc_timestep.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
@@ -52,14 +58,19 @@
 #include <deque>
 #include <map>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+extern char** environ; // (the options in effect, for the report)
+#endif
+
 extern "C" float PC_Widescreen2DScale(void);
 
 namespace host::overlay {
+
+using namespace online_ui; // (the online windows: overlay_online.cpp)
 
 namespace {
 
@@ -80,6 +91,7 @@ bool sFocusToolbar = false;
 bool g_controls_visible = false, g_party_visible = false, g_warp_visible = false, g_mods_visible = false;
 std::string g_busy;
 Clock::time_point g_busy_since;
+bool g_showing = false;        // some overlay window was drawn last frame (mouse_wanted)
 int g_confirm = 0;             // asking to confirm: 1 restart, 2 quit (issue #12)
 
 ImGuiStyle g_base_style;
@@ -203,24 +215,72 @@ Rates compute(const std::deque<Snapshot>& hist)
     return r;
 }
 
-std::string Report_Context()
+// The rest of the report: what was running and where (a slow spot's report says which spot).
+// The build, the options in effect (every IMOQ_ setting: the renderer, its scale, interpolation,
+// debugging switches), the scene from the game (scene_report.cpp: the place, the keywords, the
+// party, the loaded files), the online session and the mods and looks.
+std::string report_context()
 {
-    std::ifstream file(std::filesystem::u8path(ps2::exe_dir()) / "version.txt");
-    std::string version;
-    std::getline(file, version);
-    std::string out = "Build: " + (version.empty() ? "development" : version.substr(0, 12)) + "\n";
-
-    char scene[6144]{};
+    std::string out;
+    {
+        std::string version;
+        std::FILE* f = std::fopen((std::filesystem::u8path(ps2::exe_dir()) / "version.txt").string().c_str(), "rb");
+        if (f) {
+            char v[96] = {};
+            std::fgets(v, sizeof v, f);
+            std::fclose(f);
+            version = v;
+            while (!version.empty() && (version.back() == '\n' || version.back() == '\r')) {
+                version.pop_back();
+            }
+        }
+        out += "Build: " + (version.empty() ? std::string("a development build (no version.txt)") : version.substr(0, 12)) + "\n";
+    }
+    std::vector<std::string> opts;
+#ifdef _WIN32
+    char** env = _environ;
+#else
+    char** env = environ;
+#endif
+    for (char** e = env; e && *e; e++) {
+        if (std::strncmp(*e, "IMOQ_", 5) == 0 && std::strncmp(*e, "IMOQ_CONFIG_PATH=", 17) != 0) {
+            opts.push_back(*e + 5);
+        }
+    }
+    std::sort(opts.begin(), opts.end());
+    out += "Options:";
+    for (const std::string& o : opts) {
+        out += " " + o;
+    }
+    out += opts.empty() ? " defaults\n" : "\n";
+    static char scene[6144];
     imoq_scene_report(scene, sizeof scene);
     out += scene;
-#ifdef IMOQ_HAVE_ASSETS
+    online::Status st = online::status();
+    if (st.active) {
+        out += std::string("Online: ") + (st.host ? "hosting" : st.connected ? "joined" : "joining") + (st.failed.empty() ? "" : " (ended: " + st.failed + ")") + "; " +
+            std::to_string(st.peers.size()) + " other(s):";
+        for (const net::PeerInfo& p : st.peers) {
+            out += " " + std::to_string(p.id) + " " + p.name + (p.rtt_ms >= 0 ? " " + std::to_string(p.rtt_ms) + " ms" : "") + ";";
+        }
+        online::Party pt = online::party();
+        out += pt.in ? " in a party of " + std::to_string(pt.members.size()) + (pt.leading ? ", leading" : "") + ", led by player " + std::to_string(pt.leader) : " no party";
+        out += ", field owner " + std::to_string(online::field_owner()); // (a dedicated server's instance, or the party's)
+        out += "\n";
+        online::looks::View lv = online::looks::view();
+        for (const online::looks::PeerView& p : lv.peers) {
+            out += "  player " + std::to_string(p.peer) + "'s look: " + (p.body.empty() ? "-" : p.body) + "; voice: " + (p.voice.empty() ? "-" : p.voice) + "\n";
+        }
+    }
+    else {
+        out += "Online: no session\n";
+    }
+    std::vector<std::string> mods = assets::mods_loaded();
     out += "Mods:";
-    const auto mods = assets::mods_loaded();
-    for (const auto& mod : mods) {
-        out += " " + mod + ";";
+    for (const std::string& m : mods) {
+        out += " " + m + ";";
     }
     out += mods.empty() ? " none\n" : "\n";
-#endif
     return out;
 }
 
@@ -228,7 +288,7 @@ std::string report(const Rates& r)
 {
     char buf[2048];
     int n = std::snprintf(buf, sizeof(buf),
-        "Aura performance (last %.1f s, host frame %ld)\nDisplay: %.1f fps, frame time avg %.1f ms, max %.1f ms\nGame: %.1f fps; Process RAM: %.1f MiB\n",
+        "IMOQ performance (last %.1f s, host frame %ld)\nDisplay: %.1f fps, frame time avg %.1f ms, max %.1f ms\nGame: %.1f fps; Process RAM: %.1f MiB\n",
         r.secs, gHostFrame.load(), r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, process_ram_mib());
 #ifdef IMOQ_VULKAN
     if (g_vk && g_vk->valid()) {
@@ -245,7 +305,7 @@ std::string report(const Rates& r)
             mem.vma_allocated_bytes / (1024.0 * 1024.0));
     }
 #endif
-    return std::string(buf) + Report_Context();
+    return std::string(buf) + report_context();
 }
 
 void plot(const char* label, const std::deque<float>& d, float lo, float hi, const char* overlay)
@@ -277,17 +337,21 @@ CoopLabel coop_label()
     return { buf, kCol[idx] };
 }
 
-void draw_coop_label(const CoopLabel& l)
+// The top left corner (the party's panels are along the bottom); returns where it ends, for the chat.
+float draw_coop_label(const CoopLabel& l)
 {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     float m = vp->Size.y * 0.02f;
+    float bottom = 0.0f;
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + m, vp->Pos.y + m), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.45f);
     if (ImGui::Begin("##coop", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs
             | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
         ImGui::TextColored(l.color, "%s", l.text);
+        bottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
     }
     ImGui::End();
+    return bottom;
 }
 
 void draw_hud_layout_editor()
@@ -532,7 +596,7 @@ void draw_warp()
     ImGui::SetNextItemWidth(px(120)); ImGui::InputInt("Floor", &floor); ImGui::SameLine(); ImGui::TextDisabled("(-1: the field)");
     ImGui::SetNextItemWidth(px(120)); ImGui::InputInt("Room", &room); ImGui::SameLine(); ImGui::TextDisabled("(-1: where the stairs arrive)");
     if (ImGui::Button("Warp") && area > 0) imoq_warp_to(area, floor, room);
-    ImGui::TextDisabled("From a town.");
+    ImGui::TextDisabled("From a town; a party's leader takes the party.");
     ImGui::SeparatorText("Give Kite an item");
     ImGui::SetNextItemWidth(px(120)); ImGui::InputInt("Category", &category);
     ImGui::SetNextItemWidth(px(120)); ImGui::InputInt("Item", &item); ImGui::SameLine(); ImGui::TextDisabled("(category 0, item 60: Spiral Edge)");
@@ -570,6 +634,7 @@ void draw_party()
     }
     ImGui::End();
 }
+
 
 void draw_perf(const Rates& r)
 {
@@ -719,6 +784,9 @@ void draw_confirm()
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextUnformatted(g_confirm == 1 ? "Restart the game from its start? Unsaved progress is lost." : "Quit the game? Unsaved progress is lost.");
+        if (online::started()) {
+            ImGui::TextDisabled("You leave the online session.");
+        }
         ImGui::Spacing();
         if (ImGui::Button(g_confirm == 1 ? "Restart" : "Quit", ImVec2(px(100), 0))) {
             if (g_confirm == 1) {
@@ -746,9 +814,7 @@ void draw_confirm()
 
 void draw_menu()
 {
-    if (!ImGui::BeginMainMenuBar()) {
-        return;
-    }
+    if (!ImGui::BeginMainMenuBar()) return;
     if (sFocusToolbar) {
         // The main menu bar has its own navigation layer.
         ImGui::SetWindowFocus();
@@ -756,6 +822,7 @@ void draw_menu()
         ImGui::SetNavCursorVisible(true);
         sFocusToolbar = false;
     }
+    bool online_on = online::started();
     if (ImGui::BeginMenu("Game")) {
         ImGui::MenuItem("Graphics & Display", "F2", &g_graphics_visible);
         ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
@@ -766,12 +833,37 @@ void draw_menu()
 #ifdef IMOQ_HAVE_ASSETS
         ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
 #endif
+        ImGui::MenuItem("Kite's look", "F7", &g_look_visible);
         ImGui::Separator();
         RenderSettings s = settings::get();
         if (ImGui::MenuItem("Edit HUD Layout", nullptr, &s.hud_edit_mode)) settings::set(s);
         ImGui::Separator();
         if (ImGui::MenuItem("Restart the game...")) ask_restart();
         if (ImGui::MenuItem("Quit...")) ask_quit();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Online")) {
+        ImGui::MenuItem("Session and lobby", "F4", &g_online_visible);
+        if (ImGui::MenuItem("Chat", "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
+            open_chat();
+            g_menu_visible = sControllerMenu;
+        }
+        if (ImGui::MenuItem("Mail", "F6", g_mail_visible, online_on)) {
+            if (g_mail_visible) {
+                close_mail();
+            }
+            else {
+                open_mail();
+            }
+        }
+        if (ImGui::MenuItem("Board", "F8", g_bbs_visible, online_on)) {
+            if (g_bbs_visible) {
+                close_bbs();
+            }
+            else {
+                open_bbs();
+            }
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Debug")) {
@@ -825,6 +917,7 @@ void init_common(SDL_Window* window)
     g_window = window;
     g_dpi_dirty = g_ready = true;
     g_visible = std::getenv("IMOQ_OVERLAY") != nullptr;
+    load_look();
     g_last_frame = Clock::now();
 }
 
@@ -1121,7 +1214,8 @@ float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 bool wants_pointer()
 {
     return g_ready && (g_menu_visible || g_visible || g_graphics_visible || g_controls_visible
-        || g_party_visible || g_warp_visible || g_mods_visible || g_confirm || settings::get().hud_edit_mode);
+        || g_party_visible || g_warp_visible || g_mods_visible || g_online_visible || g_look_visible || g_mail_visible || g_bbs_visible
+        || g_confirm || settings::get().hud_edit_mode);
 }
 
 bool Controller_Menu()
@@ -1133,6 +1227,16 @@ static void Close_Panels()
 {
     g_visible = g_graphics_visible = g_controls_visible = false;
     g_party_visible = g_warp_visible = g_mods_visible = false;
+    g_online_visible = g_look_visible = false;
+    if (g_chat_open) {
+        close_chat();
+    }
+    if (g_mail_visible) {
+        close_mail();
+    }
+    if (g_bbs_visible) {
+        close_bbs();
+    }
     RenderSettings current = settings::get();
     if (current.hud_edit_mode) {
         current.hud_edit_mode = false;
@@ -1187,22 +1291,27 @@ std::string key_use(int sc, int mods)
     bool ctrl = (mods & SDL_KMOD_CTRL) != 0;
     if (sc == SDL_SCANCODE_GRAVE) return "menu (`)";
     if ((sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) && (mods & SDL_KMOD_ALT)) return "full screen (Alt+Enter)";
-    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return "Auto-attack (R)";
-    if (sc == SDL_SCANCODE_TAB) return "Targeting (Tab)";
-    if (sc == SDL_SCANCODE_ESCAPE) return "Clear target (Esc)";
-    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return "Heal target (Ctrl+F1-F3)";
     if (sc == SDL_SCANCODE_F2 && !ctrl) return "Graphics & Display (F2)";
     if (sc == SDL_SCANCODE_F5 && ctrl) return "Load again (Ctrl+F5)";
     if (sc == SDL_SCANCODE_F6 && ctrl) return "Move windows (Ctrl+F6)";
+    // The online branch's: its windows, the chat, and targeting (input.cpp).
+    if (sc == SDL_SCANCODE_F4) return "Session and lobby (F4)";
+    if (sc == SDL_SCANCODE_F6) return "Mail (F6)";
+    if (sc == SDL_SCANCODE_F7) return "Look (F7)";
+    if (sc == SDL_SCANCODE_F8) return "board (F8)";
+    if (sc == SDL_SCANCODE_T && !mods) return "chat (T)";
+    if (sc == SDL_SCANCODE_TAB) return "targeting (Tab)";
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return "Heal target (Ctrl+F1-F3)";
+    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return "Auto-attack (R)";
     return "";
 }
 
 void event(const SDL_Event& e)
 {
     if (!g_ready) return;
-    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
-        g_dpi_dirty = true;
-    }
+    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) g_dpi_dirty = true;
+    // Typing, into a box of ours or one of the game's own (a name, an address, a link code): letters
+    // are text, not hotkeys (T opened the chat, and the rest of a code went to everyone).
     const bool typing = ImGui::GetIO().WantTextInput || ps2::text::wanted();
 #ifdef IMOQ_UI_MODS
     // Mods' hotkeys (input.bind), and the Mods window's rebinding of one (it takes the key).
@@ -1218,6 +1327,31 @@ void event(const SDL_Event& e)
             }
         }
         else if (e.key.scancode == SDL_SCANCODE_F2 && !(e.key.mod & SDL_KMOD_CTRL)) g_graphics_visible = !g_graphics_visible;
+        if (e.key.scancode == SDL_SCANCODE_F4) {
+            g_online_visible = !g_online_visible;
+        }
+        if (e.key.scancode == SDL_SCANCODE_F7) {
+            g_look_visible = !g_look_visible;
+        }
+        if (e.key.scancode == SDL_SCANCODE_T && !g_chat_open && !g_mail_visible && !g_bbs_visible && online::started()) {
+            open_chat();
+        }
+        if (e.key.scancode == SDL_SCANCODE_F6 && !(e.key.mod & SDL_KMOD_CTRL) && online::started()) { // (Ctrl+F6: UI mods' layout)
+            if (g_mail_visible) {
+                close_mail();
+            }
+            else {
+                open_mail();
+            }
+        }
+        if (e.key.scancode == SDL_SCANCODE_F8 && online::started()) {
+            if (g_bbs_visible) {
+                close_bbs();
+            }
+            else {
+                open_bbs();
+            }
+        }
 #ifdef IMOQ_UI_MODS
         if (e.key.scancode == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
             ui_mods::request_reload(); // (Ctrl+F5: the UI mods' scripts loaded again)
@@ -1228,6 +1362,57 @@ void event(const SDL_Event& e)
 #endif
     }
     ImGui_ImplSDL3_ProcessEvent(&e);
+}
+
+// UI mods' chat (port/host/ui_mods_chat.cpp): open, just opened (its box takes the keyboard: the
+// "t" that opened it is dropped), close, and draw the window itself this frame.
+bool chat_open()
+{
+    return g_chat_open;
+}
+
+bool chat_just_opened()
+{
+    if (g_chat_open && g_chat_focus) {
+        ImGui::GetIO().InputQueueCharacters.resize(0);
+        return true;
+    }
+    return false;
+}
+
+void chat_close()
+{
+    if (g_chat_open) {
+        close_chat();
+    }
+}
+
+// UI mods' chat.open() (on the player's click): as T, when T would open it.
+bool chat_request_open()
+{
+    if (!g_chat_open && !g_mail_visible && !g_bbs_visible && online::started()) {
+        open_chat();
+    }
+    return g_chat_open;
+}
+
+// UI mods' chat.say/chat.tell with opts.keep_open (request 59): the chat stays open, and next
+// frame just_opened() is true again so the mod's box (which Enter let go) takes the keyboard back.
+void chat_keep_open()
+{
+    if (g_chat_open) {
+        g_chat_refocus = true;
+    }
+}
+
+void chat_replace()
+{
+    g_chat_replaced = true;
+}
+
+bool mouse_wanted()
+{
+    return g_showing && ImGui::GetIO().WantCaptureMouse;
 }
 
 void set_modal(void (*draw)())
@@ -1294,7 +1479,6 @@ void frame()
     }
 
     CoopLabel coop = coop_label();
-    static bool shown = false;
 #ifdef IMOQ_UI_MODS
     bool ui_mods_on = ui_mods::active(); // (UI mods draw every frame, the overlay's windows closed or not)
 #else
@@ -1320,6 +1504,14 @@ void frame()
 #endif
         }
     }
+    bool chat = chat_showing();
+    std::vector<online::LootOffer> loot_offers;
+    // --loot-native: the game asks in its own window instead (port/game/net_enemies.cpp).
+    static const bool loot_native = std::getenv("IMOQ_LOOT_NATIVE") && *std::getenv("IMOQ_LOOT_NATIVE") && *std::getenv("IMOQ_LOOT_NATIVE") != '0';
+    if (!loot_native && online::started()) {
+        loot_offers = online::loot_offers();
+    }
+    bool loot = !loot_offers.empty();
     bool toasts = pickup_toasts_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
@@ -1337,15 +1529,23 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !toasts && !auto_marker) { shown = g_drawn = false; return; }
+    if (!wants_pointer() && !coop.text && !chat && !loot && !toasts && !auto_marker && g_busy.empty() && !ui_mods_on && !g_modal && !notice) {
+        g_showing = g_drawn = false;
+        return;
+    }
 
     apply_dpi_and_scale();
-    if (!shown) {
+    if (!g_showing) {
+        // The first frame after a while with no window: ImGui saw every event meanwhile (they
+        // all go to it) but ran no frames, and handles a queue's button changes one a frame, so
+        // the clicks and mouse-look drags of a stretch of play would be replayed for seconds
+        // before a window that just opened (a loot roll's) could be clicked. They
+        // are dropped, with any key or button it still thought held.
         io.ClearEventsQueue();
         io.ClearInputKeys();
         io.ClearInputMouse();
     }
-    shown = true;
+    g_showing = true;
 
 #ifdef IMOQ_VULKAN
     if (g_vk) ImGui_ImplVulkan_NewFrame(); else
@@ -1378,13 +1578,8 @@ void frame()
     }
 #endif
 
-    if (coop.text) draw_coop_label(coop);
-    if (toasts) {
-        draw_pickup_toasts();
-    }
-    if (auto_marker) {
-        draw_auto_attack_marker();
-    }
+    float coop_bottom = 0.0f;
+    if (coop.text) coop_bottom = draw_coop_label(coop);
     if (notice) { // (autosave's notice: top centre, fading)
         float left = (float)(g_autosave_until - SDL_GetTicks()) / 1000.0f;
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, px(12)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
@@ -1410,6 +1605,41 @@ void frame()
     if (g_mods_visible) draw_mods();
 #endif
     if (hud_edit) draw_hud_layout_editor();
+    if (g_online_visible) {
+        draw_online();
+    }
+    if (g_look_visible) {
+        draw_look();
+    }
+    if (g_chat_open && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        close_chat(); // (Esc closes the chat, its window replaced by a UI mod's or not)
+    }
+    if (chat && !g_chat_replaced) {
+        draw_chat(coop_bottom);
+    }
+    else if (g_chat_replaced && g_chat_focus) {
+        g_chat_focus = false; // (a mod's box took the keyboard this frame: chat.just_opened)
+    }
+    g_chat_replaced = false;
+    if (g_chat_refocus) { // (after the mods ran this frame: just_opened() is true in the next one)
+        g_chat_refocus = false;
+        g_chat_focus = g_chat_open;
+    }
+    if (loot && !imoq_hud_hidden(PC_HUD_LOOT_ROLL)) { // (a UI mod draws them: game.loot)
+        draw_loot(loot_offers);
+    }
+    if (toasts) {
+        draw_pickup_toasts();
+    }
+    if (auto_marker) {
+        draw_auto_attack_marker();
+    }
+    if (g_mail_visible) {
+        draw_mail();
+    }
+    if (g_bbs_visible) {
+        draw_bbs();
+    }
 
 #ifdef IMOQ_VULKAN
     flush_vk_uploads(); // the textures this frame's windows made, in one submit

@@ -1,11 +1,11 @@
-# Aura options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
+# IMOQ options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
 # Each key is a command-line option without its dashes; options given on the command line win.
 # Switches take true or false. Lines starting with # or ; are comments.
 
 # Display
 # iso = game.iso              ; read once, by the first start, to build base.zip
 # scale = 2
-# fullscreen = false           ; Alt+Enter also changes this
+# fullscreen = false   (Alt+Enter and PC Settings > Display switch it, and write it here)
 # widescreen = false           ; set true for 16:9
 # hud-scale = 1                ; the field's map and the party's panels smaller: 0.4 to 1
 # ui-scale = 1.5               ; the ` menu's windows: default from the window's size and the screen's scaling
@@ -25,14 +25,22 @@
 # Play
 # coop = false                 ; a second gamepad controls the first party member
 
-# quick-pickup = false         ; skip the item box when a pickup fits
-# auto-attack = false          ; toggle with R or L1 + R3
-# party-orders = kept         ; original lets skill orders expire
+# Online (docs/online.md)
+# name = Player
+# host = false                 ; host a session
+# join = 127.0.0.1             ; or join one (address, optionally address:port)
+# port = 47267
+# lobby = lobby.example.net    ; list and join sessions through imoq_mmo_lobby
+# loot-native = false          ; loot rolls in the game's own window, not the overlay's
+# looks = on                    ; online: your mods' look of your character shown to the others, and theirs to you (on, send, receive, off)
 
 # Debugging
 # quick-start = false          ; true, or a memory card file number: straight into The World
+# update-check = true          ; the desktop's Updates: check for a new release at start
+# update-url = https://dothack.online/update.json   ; where the updater looks (a test server's, say)
+# update-ca = cert.pem          ; a certificate to trust for update-url (a test server's)
+# drain-anything = false
+# debug-items = false          ; Kite carries the condition cards and Banes (testing)
 # debug-strong = false         ; Kite's hits do the most damage there is, enemies' none (testing)
-# drain-anything = false      ; Data Drain without Protect Break
-# debug-items = false         ; carry condition cards and Banes
 # record-input = input.rec
 # replay-input = input.rec

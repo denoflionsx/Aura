@@ -130,6 +130,8 @@ const char* attributeStrTbl2[8] = {
     "!", "?", "Wood", "Fire", "Water", "Earth", "Darkness", "Thunder",
 };
 int PC_CoopControl(ccAI* ai); // the port's local co-op: player 2 drives a party member
+int PC_NetMemberControl(ccAI* ai); // port/game/net_members.cpp: another player steers their party member
+void PC_NetNpcSays(ccChar* c, char* text); // ... the leader's NPC party member's line, for the party
 
 ccAISystem* ccAISys;
 float aiOpenDirc;
@@ -503,6 +505,9 @@ int ccAI::Brains()
     }
     if (manualSW) {
         result = ManualControl();
+    }
+    else if (PC_NetMemberControl(this)) {
+        result = 0;
     }
     else if (PC_CoopControl(this)) {
         result = 0;
@@ -4625,6 +4630,7 @@ void ccAI::ChatMessageSender()
         return;
     }
     if (chatRequest) {
+        PC_NetNpcSays(bodyPtr, chatText);
         OpenChat(bodyPtr, chatText);
         chatRequest = 0;
     }

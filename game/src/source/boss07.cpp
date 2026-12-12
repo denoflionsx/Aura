@@ -29,6 +29,14 @@
 #include "math.h"
 #include "stdlib.h"
 
+// mmo-server (milestone 7f): a copy of the Tarvos the server runs (boss.cpp PC_BossFollows)
+// makes no decisions: the server's actions come through ChangeAction, its place through
+// net_enemies.cpp, and what it chose through kBossHint (its target; PC_Boss07Hint: its skill
+// attack's spell, whether it is a target, its defence). It casts nothing itself (the server's
+// spells come as kBossSkill), its hits here don't land (the server's do: its spikes, phantom,
+// waves and its sacrifice's 9999) and it plays no drain or sacrifice scene (kBossDrain).
+bool PC_BossFollows(ccBoss* b);
+
 static int SelectRandomSkill(const int (&choices)[3])
 {
     return choices[abs(ccRand() % 3)];
@@ -359,6 +367,7 @@ int ccBoss07::ExecPatternIndex(int* _patTbl, int _index)
                 target = this;
             }
 
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, target, id, 1);
 
             ExecPattern(2, -2, 0, 0);
@@ -639,6 +648,9 @@ void ccBoss07::Think()
         break;
 
     case 25:
+        if (PC_BossFollows(this)) {
+            break; // (its drain's scene and the drain come from the server: kBossDrain, affect 13)
+        }
         OnThinkDataDrainAtk();
         break;
 
@@ -671,6 +683,7 @@ void ccBoss07::OnThinkNeutral()
         m_stopTime = 0;
     }
 
+    if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
     targetChar = SelectTarget(0, 999999.0f);
     if (ccCheckTarget(targetChar)) {
         CalcTargetInfo();
@@ -729,6 +742,7 @@ void ccBoss07::OnThinkSacrifice()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(2, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -760,8 +774,10 @@ void ccBoss07::OnThinkSacrifice()
     case 1:
 
         if (actCount++ == 30) {
+            if (!PC_BossFollows(this)) { // (the server's scene for its target: kBossDrain 103)
             pn = ccPartyManager.CheckMemberID(targetChar->base->id);
             ccMenu->RequestStreamMenu(103, 1 << pn);
+            }
 
             actCount = 0;
             actProccess++;
@@ -864,6 +880,7 @@ void ccBoss07::OnThinkSkill()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar)) {
             ExecPattern(2, -1, 0, 0);
@@ -884,6 +901,7 @@ void ccBoss07::OnThinkSkill()
         LockPlayer(1);
         {
             int s[3] = { 0x9D, 0x9E, 0xA0 };
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss07Hint)
             m_skillID = SelectRandomSkill(s);
         }
         ccBossCinemaSkill(m_skillID);
@@ -908,6 +926,7 @@ void ccBoss07::OnThinkSkill()
 
             ShowCommandTarget(this);
 
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillCompel(this, targetChar, m_skillID, 0);
             HideCommandTarget(this);
 
@@ -1002,6 +1021,7 @@ void ccBoss07::OnThinkMagic()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead != 0) {
             ExecPattern(2, -1, 0, 0);
@@ -1035,6 +1055,7 @@ void ccBoss07::OnThinkMagic()
             ccSeOn(0xF5);
         }
         if (cnt == 75) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, targetChar, m_skillID, 1);
 
             actCount = 0;
@@ -1151,6 +1172,7 @@ void ccBoss07::OnThinkDataDrainAtk()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(3, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1202,6 +1224,7 @@ void ccBoss07::OnThinkSpikeShot()
     switch (actProccess) {
     case 0:
         if (cnt == 0) {
+            if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
             targetChar = SelectTarget(0, 999999.0f);
             if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
                 ExecPattern(2, -1, 0, 0);
@@ -1211,6 +1234,12 @@ void ccBoss07::OnThinkSpikeShot()
             ccSeOnNote(0xF5, 0x39);
         }
         else if (cnt == 30) {
+            if (!ccCheckTarget(targetChar)) { // (a copy's target, the server's, not here: no rain)
+                m_effSpike = 0;
+                actCount = 0;
+                actProccess++;
+                break;
+            }
             m_effSpike = ccGetBossEffAdrs(ccBossEffSpikeRainCreate(targetChar, this, _SpikeShotCB));
             actCount = 0;
             actProccess++;
@@ -1414,11 +1443,13 @@ void ccBoss07::OnThinkTransfer()
             m_blendRate = 0.0f;
         }
         if (anmStatus) {
+            if (!PC_BossFollows(this)) { // (the server's: PC_Boss07Hint)
             if (m_defMode == 0) {
                 SetDefMode(1);
             }
             else {
                 SetDefMode(0);
+            }
             }
 
             ShowCommandTarget(this);
@@ -1436,6 +1467,7 @@ void ccBoss07::OnThinkChase()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(3, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1520,6 +1552,7 @@ void ccBoss07::OnThinkEscape()
     switch (actProccess) {
     case 0:
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1600,6 +1633,7 @@ void ccBoss07::OnThinkEpitaph()
         m_stopTime = 0;
     }
 
+    if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
     targetChar = SelectTarget(0, 999999.0f);
     if (ccCheckTarget(targetChar)) {
         CalcTargetInfo();
@@ -1662,6 +1696,35 @@ void ccBoss07::OnThinkEpitaphWave()
 
 void ccBoss07::OnThinkPoison()
 {
+}
+
+#include <string.h>
+// What the server's Tarvos chose (boss.rs `hint`): 4 its skill attack's spell, 6 whether it is a
+// target, 8 its defence (SetDefMode: 0, 1, 2 its own after its Epitaph).
+void PC_Boss07Hint(ccTscb* t, int kind, int a)
+{
+    if (!t || !t->name || strcmp(t->name, "BOSS07") != 0 || t->param[0] || !t->param[1]) {
+        return;
+    }
+    ccBoss07* bs = t->GetPointer<ccBoss07>(1);
+    switch (kind) {
+    case 4:
+        bs->m_skillID = a;
+        break;
+    case 6:
+        if (a) {
+            ShowCommandTarget(bs);
+        }
+        else {
+            HideCommandTarget(bs);
+        }
+        break;
+    case 8:
+        if (a >= 0 && a <= 2) {
+            bs->SetDefMode(a);
+        }
+        break;
+    }
 }
 
 #include "pc_text.h"

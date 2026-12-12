@@ -69,6 +69,7 @@ static inline int PC_MenuWait(short& wc)
 #include "source/desktop_flags.h"
 #include "pc_input.h"
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
+int PC_NetNpcBlocked(int id); // port/game/net_party.cpp: a cast member online play keeps out of the party
 void PC_HudEnd();
 
 #include "system/fade.h"
@@ -152,14 +153,16 @@ public:
     void Draw();
     int Select();
 }; /* size 0xA0 */
-extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
+
 // The port's local co-op (port/game/coop.cpp): player 2's own copy of the party member menu.
 int PC_CoopMenuActive();
 int PC_CoopMemberIndex();
 void PC_CoopSetMember(ccChar* cp);
 ccChar* PC_CoopItemUser(ccChar* kite);
 void PC_CoopOrder(ccChar* target, int skill);
-
+// The port's character creation (port/game/body.cpp): Kite's idle animation on another body.
+ccAnmChunk* PC_IdleAnimChunk(ccStream* ccs, int spcID, const char* name); // port/game/body.cpp
+int PC_BodyActive();
 static void ccThEquipMenu(ccTscb* tscb);
 static void ccThPartyAdd(ccTscb* tsm);
 static void ccEquipChangeMenuSub(int spcNum, ccCondition* con, ccCharParamElement* real, short* sklist, int ca, int sid);
@@ -346,7 +349,7 @@ static short defPersonalTownMenu[11] = { 7, 9, 8, 4, 5, 6, 7, 8, 63, 9, 11 };
 static short defPersonalFieldMenu[11] = { 7, 9, 8, 4, 5, 6, 7, 8, 63, 87, 10 };
 static short defPersonalDungeonMenu[10] = { 7, 9, 7, 4, 5, 6, 7, 8, 63, 87 };
 static short defOptionMenu[11] = { 7, 9, 8, 13, 14, 15, 16, 18, 19, 20, 17 };
-static short defPartyMenu[6] = { 7, 9, 3, 68, 69, 70 };
+static short defPartyMenu[7] = { 7, 9, 4, 68, 69, 70, 48 }; // and Trade, with another player (PartyMenu)
 static short defSkillMenu[11] = { 4, 16, 8, -1, -1, -1, -1, -1, -1, -1, -1 };
 static short defItemMenu[11] = { 4, 16, 8, -1, -1, -1, -1, -1, -1, -1, -1 };
 static short defSellMenu[11] = { 4, 18, 8, -1, -1, -1, -1, -1, -1, -1, -1 };
@@ -490,9 +493,18 @@ static ccMenuList menuList[std::size(menuElementData)];
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
 // port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
 // merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-24).
+int* PC_ShopList(); // port/game/net_presence.cpp
 int PC_ShopItems(int* out, int* kind)
 {
     int* il;
+    if (int* script = PC_ShopList()) { // (a server's script NPC's shop, as BuyMenu takes it)
+        *kind = 0;
+        int n = 0;
+        for (; n < 24 && script[n] != -1; n++) {
+            out[n] = script[n];
+        }
+        return n;
+    }
     if (menuList[24].index & 0x100) {
         il = equipShopItemListVol()[game->server];
         *kind = 1;
@@ -553,13 +565,26 @@ int PC_PickupSource(int prev)
     return 0;
 }
 
-extern "C" int imoq_quick_pickup(void);
-ccChar* PC_SortRoot();
-
-// Fall back to the normal pickup menu if the item doesn't fit.
+// The online branch's quick pickup (issue #6; imoq_quick_pickup: the Game page's row): the item goes
+// straight into Kite's items, as GetItemMenu puts it there once its box is confirmed, with its
+// sound and a toast instead of the box (port/host/debug_overlay.cpp), and the game doesn't halt
+// for it (the menus below skip their wait and the still screen). False when it can't (the option
+// off, or the item wouldn't fit: then the game's box and its questions, as ever).
+extern "C" int imoq_quick_pickup(void);    // port/host/desktop_options.cpp
+extern "C" int imoq_owner_is_server(void); // port/net: the field's owner is a server
+// The option, or a field a server runs, where it's always on (mmo-server 5c): the still screen
+// would stop Kite's game while the world, the server's, goes on.
+static int PcServedField(void)
+{
+    return game && game->area != 0 && imoq_owner_is_server();
+}
+static int PcQuickPickup(void)
+{
+    return imoq_quick_pickup() || PcServedField();
+}
 static int PcQuickTake(int code, int source)
 {
-    if (!imoq_quick_pickup() || code < 0) {
+    if (!PcQuickPickup() || code < 0) {
         return 0;
     }
     int ca = code >> 16, id = code & 0xFFFF;
@@ -580,10 +605,17 @@ static int PcQuickTake(int code, int source)
     return 1;
 }
 
+// port/game/net_enemies.cpp (PC_LootMenuRequest): an item won in a party's roll, quick (as a box's
+// find), so the item menu doesn't open for it; false: the menu as ever.
+int PC_QuickTakeWon(int code)
+{
+    return PcQuickTake(code, 2);
+}
+
 // The still screen a quick pickup skipped, for the box after all (the item didn't fit).
 static void PcQuickStill(ccMenuCtrl* m)
 {
-    if (imoq_quick_pickup() && !m->still) {
+    if (PcQuickPickup() && !m->still) {
         m->bgStatus = 1;
         m->mode = 0;
         ccSleepAllThread();
@@ -701,6 +733,12 @@ static inline void AddFountainCount(ccSaveData* s, int n)
     }
 }
 
+void PC_PartyGateOut(int w0, int w1, int w2);
+void PC_GateRefused(int w0, int w1, int w2);
+void PC_PartyGateTown(int town);
+int PC_GateChannelsAsk(int town); // port/game/net_presence.cpp: town channels at the gate
+int PC_GateChannelsList(int town, int* players, int max, int* cap);
+void PC_GateChannelWish(int town, int n);
 static inline void AddAreaCount(ccSaveData* s)
 {
     s->areaCount++;
@@ -717,6 +755,52 @@ static inline void AddItemObjCount(ccSaveData* s)
     }
 }
 
+// Other players in the game's party menus (port/game/net_party.cpp).
+int PC_NetInviteCount();
+int PC_NetInviteId(int k);
+void PC_NetInvite(int id);
+int PC_NetInviteResult(int id);
+void PC_NetInviteText(int id, int result, char* str);
+int PC_InviteQuestion(char* str);
+int* PC_ShopList(); // port/game/net_presence.cpp: a server's script NPC's shop's stock, while open
+void PC_InviteAnswer(int choice, char* str); // the row chosen, from 1 (0: backed out)
+int PC_InviteRows(char* rows); // ... the question's rows if not yes and no (how many)
+void PC_NetOcarinaUsed(); // port/game/net_presence.cpp: a member's Sprite Ocarina takes the party
+void PC_InviteOutcome(char* str);
+int PC_InviteGone(); // ... its invitation gone while it was up (accepted another way, withdrawn)
+ccChar* PC_SortRoot(); // port/game/ui_state.cpp: the sorted target list, or null while out of date
+int PC_NetRemovableCount();
+void PC_NetRemovableName(int k, char* str);
+void PC_NetRemove(int k, char* str);
+int PC_NetInParty();
+extern "C" int imoq_party_leading(void); // port/net/online.cpp: this game leads its party
+int PC_NetLeaveQuestion(char* str);
+void PC_NetLeave(char* str);
+int PC_NetMemberSlot(int i); // port/game/net_members.cpp: party place i is another player's
+int PC_NetMemberCount(); // ... and how many places are
+int PC_NetChatMember(int i); // ... the chat menus' place of party place i among all members
+extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
+void PC_NetLootBox(ccChar* box); // port/game/net_enemies.cpp: the box being opened
+void PC_NetIdolTarget(ccChar* statue);         // ... the statue being used (mmo-server 6d)
+void PC_NetIdolItems(const int* items, int n); // ... and what it gave, for a server owner
+void PC_NetBreakTarget(ccChar* obj);           // ... a breakable being broken (mmo-server 6f)
+void PC_NetBrokeItem(int item);                // ... and what it gave
+void PC_NetTimeIdolItems(int frames, const int* items, int n); // ... a Zeit Statue's prizes
+ccItemList* PC_NetTradeList(ccChar* c); // port/game/net_trade.cpp: another player's tradable items (0: not one)
+void PC_NetTradePropose(int* items, int* nums); // ... the offer, for them to accept
+int PC_NetTradeResult(char* str); // ... 0 waiting (str: the line), 1 done, 2 not (str: why)
+int PC_NetTradeLocked(); // ... another player starting a trade: the waiting window
+void PC_NetTradeReady(char* str); // ... it is up (str: its line)
+int PC_NetTradeWait(char* str); // ... 0 waiting, 1 their offer came, 2 they closed it (str: the line)
+void PC_NetTradeRefuse(char* str); // ... cancel: the trade is turned down (str: the line)
+int PC_NetTradeRefused(char* str); // ... our trade menus: 1 when the other player turned it down
+int PC_NetTradeChoices(char* rows); // ... the Party menu's Trade: the players to trade with (rows: names, Cancel)
+void PC_NetTradeWith(int k); // ... choice k: the trade starts
+void PC_NetTradeClosed(); // ... our trade menus close
+int PC_NetRollPending(); // port/game/net_enemies.cpp: a loot roll to choose in
+void PC_NetRollQuestion(char* str); // ... its question (lines split at '\n')
+void PC_NetRollChoose(int choice); // ... 1 need, 2 greed, 3 pass
+int PC_NetLootOpened(int item); // ... a party's drop: rolled for instead of taken (1)
 static inline int CanInvite(int id)
 {
     int ret = 0;
@@ -727,6 +811,9 @@ static inline int CanInvite(int id)
         }
     }
 
+    if (ret && PC_NetNpcBlocked(id)) { // online: only the leader invites the cast, none a player looks like
+        ret = 0;
+    }
     return ret;
 }
 
@@ -869,6 +956,9 @@ const char* PC_UiPartyAdd(int id)
     if (game->area) {
         return "only in town";
     }
+    if (PC_NetInParty() && !imoq_party_leading()) {
+        return "not the party's leader"; // (online: the leader's party; CanInvite keeps out the cast others look like)
+    }
     if (g_pcPartyAdd) {
         return "busy";
     }
@@ -914,6 +1004,12 @@ const char* PC_UiPartyRemove(int slot)
     if (slot < 1 || slot > 2 || !ccPartyManager.GetMemberChar(slot)) {
         return "not in the party";
     }
+    if (PC_NetMemberSlot(slot)) {
+        return "another player's"; // (online: they leave the party themselves)
+    }
+    if (PC_NetInParty() && !imoq_party_leading()) {
+        return "not the party's leader";
+    }
     ccPartyManager.DelMember(slot);
     return 0;
 }
@@ -923,11 +1019,18 @@ const char* PC_UiPartyDisband()
     if (game->area) {
         return "only in town";
     }
-    if (ccPartyManager.num < 2) {
+    if (ccPartyManager.num < 2 && !PC_NetInParty()) {
         return "no one to leave";
     }
+    if (PC_NetInParty() && !imoq_party_leading()) {
+        return "not the party's leader";
+    }
+    if (PC_NetInParty()) { // (online, the leader: the other players' party goes too, as PartyDisbandMenu)
+        char line[177];
+        PC_NetLeave(line);
+    }
     for (int i = 1; i <= 2; i++) {
-        if (ccPartyManager.GetMemberChar(i)) {
+        if (ccPartyManager.GetMemberChar(i) && !PC_NetMemberSlot(i)) {
             ccPartyManager.DelMember(i);
         }
     }
@@ -1086,6 +1189,7 @@ void PC_UiGateOutGo(int log_out)
     }
     int town = game->town < 0 ? 0 : game->town;
     ccSpcManager.DeleteNoPartyMember();
+    PC_PartyGateTown(town); // port/game/net_presence.cpp: a party follows, as GateoutMenu's
     game->ChangeArea(0, town);
 }
 
@@ -1985,7 +2089,7 @@ void ccMenuCtrl::Disp()
     }
 
     if (game->area == 0) {
-        ccKanjiStrcat(nameStr, saveData->GetSpcParam(faceNum)->base.name, 16);
+        ccKanjiStrcat(nameStr, ccGetCharParam(faceNum)->base.name, 16); // another player's too (ids from 100)
     }
     else {
         const char* strDef;
@@ -2605,7 +2709,9 @@ void ccMenuCtrl::Disp()
                 font->SetAlpha(ela * 80 / 15 + 80);
                 if (!targetForbid) {
                     hudTargets.clear();
-                    for (cmnd = cmndSortRoot; cmnd; cmnd = cmnd->cmndSort) {
+                    // (the network can delete a character between the list's rebuild and this
+                    // thread's frame: a script NPC made again to wear its look; PC_SortRoot)
+                    for (cmnd = PC_SortRoot(); cmnd; cmnd = cmnd->cmndSort) {
                         if ((cmnd->base->type & 0xE0) && !cmnd->condition.dead) {
                             hudTargets.push_back(cmnd);
                         }
@@ -3288,7 +3394,7 @@ void ccMenuCtrl::Disp()
 
         static inline int NameLength(int id)
         {
-            return ccKanjiStrlen(saveData->GetSpcParam(id)->base.name);
+            return ccKanjiStrlen(ccGetCharParam(id)->base.name); // another player's too (ids from 100)
         }
 
         // fcol tints the portrait; fcol2 is added to every panel colour
@@ -5511,8 +5617,7 @@ void ccMenuCtrl::Disp()
                 cmndTargetFix = 1;
                 ccChangeCmndTarget(cmnd);
                 bgStatus = 1;
-
-                if ((ml->y = ccPartyManager.GetNum()) < 2) {
+                if ((ml->y = ccPartyManager.GetNum() - PC_NetMemberCount()) < 2) { // the cast's members only
                     menuStatus = 3;
                     ml->disp = 4;
                     OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[1], 0), ccKanjiStrSeparate(partyMenuWarn[1], 1));
@@ -5559,7 +5664,7 @@ void ccMenuCtrl::Disp()
                     if (firstTime) {
                         for (i = 1; i < 3; i++) {
                             chatEquipStatus[i - 1] = -1;
-                            if ((cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i)))) {
+                            if ((cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i))) && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 chatEquip[i - 1] = SpcParamOf(cmnd)->equipment;
                             }
                         }
@@ -5580,7 +5685,7 @@ void ccMenuCtrl::Disp()
                     ml->my = ml->y;
                     break;
                 case 1:
-                    if (ccPartyManager.GetNum() < 3) {
+                    if (ccPartyManager.GetNum() - PC_NetMemberCount() < 3) {
                         ml->my = 1;
                     }
                     else {
@@ -5595,7 +5700,7 @@ void ccMenuCtrl::Disp()
                 if (i == saveData->assignPADcancel) {
                     for (i = 1; i < 3; i++) {
                         if (chatEquipStatus[i - 1] >= 0) {
-                            if ((cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i)))) {
+                            if ((cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i))) && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 if (!chatEquipStatus[i - 1]) {
                                     eq = &SpcParamOf(cmnd)->equipment;
                                     if (chatEquip[i - 1].weapon != eq->weapon || chatEquip[i - 1].head != eq->head || chatEquip[i - 1].body != eq->body
@@ -5617,7 +5722,7 @@ void ccMenuCtrl::Disp()
                     case 0:
                         for (i = 1; i < 3; i++) {
                             cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
-                            if (cmnd) {
+                            if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 cmnd->RequestChatCmd(townChatAct[ml->select], 0, 0);
                             }
                         }
@@ -5629,12 +5734,12 @@ void ccMenuCtrl::Disp()
                         y = 0;
                         for (i = 1; i < 3; i++) {
                             cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
-                            if (cmnd) {
+                            if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 if (y == ml->select) {
                                     if (PC_CoopMenuActive()) {
                                         PC_CoopSetMember(cmnd);
                                     }
-                                    chatMember = ml->select;
+                                    chatMember = PC_NetChatMember(i); // its place among all members, as the menus after count
                                     menuList[kMenuChat1].select = 0;
                                     ChangeMenu(kMenuChat1);
                                     break;
@@ -5666,7 +5771,7 @@ void ccMenuCtrl::Disp()
                     }
                     break;
                 case 2:
-                    if (ccPartyManager.GetNum() < 3) {
+                    if (ccPartyManager.GetNum() - PC_NetMemberCount() < 3) {
                         ml->my = 1;
                     }
                     else {
@@ -5681,7 +5786,7 @@ void ccMenuCtrl::Disp()
                 if (i == saveData->assignPADcancel) {
                     for (i = 1; i < 3; i++) {
                         if (chatEquipStatus[i - 1] >= 0) {
-                            if ((cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i)))) {
+                            if ((cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i))) && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 if (!chatEquipStatus[i - 1]) {
                                     eq = &SpcParamOf(cmnd)->equipment;
                                     if (chatEquip[i - 1].weapon != eq->weapon || chatEquip[i - 1].head != eq->head || chatEquip[i - 1].body != eq->body
@@ -5704,7 +5809,7 @@ void ccMenuCtrl::Disp()
 
                         for (i = 1; i < 3; i++) {
                             cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
-                            if (cmnd) {
+                            if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 cmnd->RequestChatCmd(btInChatAct[ml->select], 0, 0);
                             }
                         }
@@ -5718,7 +5823,7 @@ void ccMenuCtrl::Disp()
                         if (ml->select < 4) {
                             for (i = 1; i < 3; i++) {
                                 cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
-                                if (cmnd) {
+                                if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                     cmnd->RequestChatCmd(btInChatAct[ml->select + 8], 0, 0);
                                 }
                             }
@@ -5735,12 +5840,12 @@ void ccMenuCtrl::Disp()
                         y = 0;
                         for (i = 1; i < 3; i++) {
                             cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
-                            if (cmnd) {
+                            if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                                 if (y == ml->select) {
                                     if (PC_CoopMenuActive()) {
                                         PC_CoopSetMember(cmnd);
                                     }
-                                    chatMember = ml->select;
+                                    chatMember = PC_NetChatMember(i); // its place among all members, as the menus after count
                                     menuList[kMenuChat1].select = 0;
                                     ChangeMenu(kMenuChat1);
                                     break;
@@ -5839,9 +5944,10 @@ void ccMenuCtrl::Disp()
                     break;
                 case 1: {
                     ccChar* cmnd;
+
                     for (i = 1; i < 3; i++) {
                         cmnd = ccPartyManager.GetMemberChar(i);
-                        if (cmnd) {
+                        if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                             str[0] = 0;
                             ccKanjiStrcat(str, cmnd->base->name, 16);
                             settingKanji[y]->Extract(str);
@@ -5908,9 +6014,10 @@ void ccMenuCtrl::Disp()
                     break;
                 case 2: {
                     ccChar* cmnd;
+
                     for (i = 1; i < 3; i++) {
                         cmnd = ccPartyManager.GetMemberChar(i);
-                        if (cmnd) {
+                        if (cmnd && !PC_NetMemberSlot(i)) { // not another player's (port/game/net_members.cpp)
                             str[0] = 0;
                             ccKanjiStrcat(str, cmnd->base->name, 16);
                             settingKanji[y]->Extract(str);
@@ -8528,7 +8635,7 @@ void ccMenuCtrl::Disp()
                 case 5: {
                     ccItemList* il;
 
-                    if (!cmndTarget) {
+                    if (!cmndTarget) { // the one chosen can't be a target (gone, or another player's member out of sight): kept
                         menuStatus = 3;
                         panelStatus = 1;
                         CloseMenu();
@@ -8626,7 +8733,11 @@ void ccMenuCtrl::Disp()
                 tsmEne = 0;
                 if (ccCheckTarget(cmndTarget)) {
                     if (cmndTarget->base->type & 0x60) {
-                        if (!saveData->drainDemo) {
+                        // The scene's Kite is his own model (ckitbodh), which another body can't
+                        // replace: skip it, as the "no Data Drain scene" setting does.
+                        // On a field a server runs, never (mmo-server 5d): the scene would stop this
+                        // game while the world goes on.
+                        if (!saveData->drainDemo || PC_BodyActive() || PcServedField()) {
                             goto skip;
                         }
 
@@ -8894,9 +9005,13 @@ void ccMenuCtrl::Disp()
                     Disp();
                     ccBreathThread(1);
                     ccMsg->OpenInfo(ccKanjiStrSeparate(dataDrainWarn, 0), 0, 0, 0, -1, -1);
-                    bgStatus = 1;
-                    ccSleepAllThread();
-                    StillOn();
+                    waitCount = 0;
+                    if (!PcServedField()) // (a server's field: no still screen; the notice goes by itself)
+                    {
+                        bgStatus = 1;
+                        ccSleepAllThread();
+                        StillOn();
+                    }
                     proccess++;
                 }
                 else if (waitCount % 8 == 0) {
@@ -8911,7 +9026,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check()) {
+                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 120)) {
                     ccMsg->Close();
                     proccess = 20;
                 }
@@ -9384,9 +9499,13 @@ void ccMenuCtrl::Disp()
                         OpenInfo2(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, 33));
                     }
 
-                    bgStatus = 1;
-                    ccSleepAllThread();
-                    StillOn();
+                    waitCount = 0;
+                    if (!PcServedField()) // (as above)
+                    {
+                        bgStatus = 1;
+                        ccSleepAllThread();
+                        StillOn();
+                    }
                     proccess++;
                     break;
                 }
@@ -9408,7 +9527,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 12:
-                if (ccMsg->Check()) {
+                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 120)) {
                     ccMsg->Close();
                     if (ml->index == 30) {
                         compulsionGameOver = 1;
@@ -9504,10 +9623,12 @@ void ccMenuCtrl::Disp()
                     ChangeInfo2(ccKanjiStrSeparate(str, 0), ccKanjiStrSeparate(str, 1));
                     ccSeOn(74);
                     for (int i = 1; i < 5; i++) {
+                        int pcPage = 0; // (a server's field: each page goes by itself after two seconds)
                         do {
                             Disp();
                             ccBreathThread(1);
-                        } while (!ccMsg->Check());
+                            pcPage += PC_IsFixedTick();
+                        } while (!ccMsg->Check() && !(PcServedField() && pcPage > 120));
                         // The fifth page comes from the next row. The last row reaches the following table.
                         if (i < 4) {
                             str = dataDrainEvolutionStr[dn - 1][i];
@@ -9536,6 +9657,9 @@ void ccMenuCtrl::Disp()
             if (drainItemCnt) {
                 drainItemCnt--;
                 itemNum = drainItem[drainItemCnt];
+                if (PcServedField() && PcQuickTake(itemNum, 0)) { // (mmo-server 5d: no item menu; the toast)
+                    return; // (the next one on the next pass)
+                }
                 ChangeMenu(kMenuGetItem);
             }
             else {
@@ -11598,6 +11722,17 @@ void ccMenuCtrl::Disp()
             const char* strh;
             ccMsgData m;
             ml = &menuList[menu];
+            char qstr[96];
+
+            if (proccess == 0 && PC_NetRollPending()) { // a loot roll: need, greed or pass
+                proccess = 80;
+            }
+            else if (proccess == 0 && PC_NetTradeLocked()) { // another player is starting a trade: held here meanwhile
+                proccess = 70;
+            }
+            else if (proccess == 0 && PC_InviteQuestion(qstr)) { // another player invites Kite, or offers a trade
+                proccess = 50;
+            }
 
             switch (proccess) {
             case 0:
@@ -11616,6 +11751,20 @@ void ccMenuCtrl::Disp()
                         reverseHead |= 1;
                         reverseHead &= ~6;
                     }
+                    // A party with other players (port/game/net_party.cpp): Remove takes a player out (a
+                    // member: themselves), Disband leaves or breaks it up. (Bits: 1 Invite, 2 Remove, 4 Disband greyed.)
+                    if (PC_NetInParty()) {
+                        reverseHead &= ~6;
+                    }
+
+                    // Trade (bit 8): with another player in the party.
+                    if (PC_NetMemberCount()) {
+                        reverseHead &= ~8;
+                    }
+                    else {
+                        reverseHead |= 8;
+                    }
+
                     ml->disp = 7;
                     ExtractListNames(this);
 
@@ -11624,13 +11773,198 @@ void ccMenuCtrl::Disp()
                     proccess++;
                 }
                 break;
+            case 50: // port/game/net_party.cpp: "Join ...'s party?", as the game's own yes or no
+                menuStatus = 1;
+                ml->disp = 11;
+                ml->x = 6;
+                ml->select = 0;
+                {
+                    char rows[64];
+                    int n = PC_InviteRows(rows); // a party further in the story: catch up, join, decline
+
+                    ml->y = n ? n : 2;
+                    SetKanji(menuKanji, n ? rows : dialogDefault);
+                }
+                PC_InviteQuestion(qstr);
+                {
+                    // Up to three lines, split at '\n' (the info window's own lines, as OpenInfo3).
+                    char* line[3] = { qstr, 0, 0 };
+
+                    for (i = 1; i < 3 && line[i - 1]; i++) {
+                        line[i] = strchr(line[i - 1], '\n');
+                        if (line[i]) {
+                            *line[i]++ = 0;
+                        }
+                    }
+
+                    ccMsg->OpenInfo(line[0], line[1], line[2], 0, -1, -1);
+                }
+                menuWindow->InitCursol(1);
+                menuWindowPr->InitCursol(1);
+                cmndTargetFix = 1;
+                ccChangeCmndTarget(0);
+                proccess++;
+                break;
+            case 51:
+                if (PC_InviteGone()) { // (no answer to send: closes as an answer would)
+                    menuStatus = 3;
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    ccMsg->Close();
+                    proccess++;
+                    break;
+                }
+                Select(0, 0, 0);
+                i = OkCancelPush();
+                if (i == saveData->assignPADcancel || i == saveData->assignPADok) {
+                    menuStatus = 3;
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    ccMsg->Close(); // the yes or no goes; the outcome comes in a message of its own (as PartyInMenu)
+                    PC_InviteAnswer(i == saveData->assignPADok ? ml->select + 1 : 0, qstr);
+                    proccess++;
+                }
+                break;
+            case 52:
+                if (!menuStatus) {
+                    ml->x = 9;
+                    ml->disp = 4;
+                    PC_InviteOutcome(qstr);
+                    if (!qstr[0]) { // (a script NPC's page: nothing to say after it, port/game/net_dialogue.cpp)
+                        CloseMenu();
+                        return;
+                    }
+                    OpenInfo1(qstr);
+                    proccess++;
+                }
+                break;
+            case 53: // once read, the whole menu closes: it was opened for the invitation, with nothing behind it
+                if (ccMsg->Check()) {
+                    ccMsg->Close();
+                    CloseMenu();
+                    return;
+                }
+                break;
+            case 80: // port/game/net_enemies.cpp: a loot roll, three rows where a yes or no has two
+                menuStatus = 1;
+                panelStatus = 1;
+                ml->disp = 11;
+                ml->x = 6;
+                ml->y = 3;
+                ml->select = 0;
+                SetKanji(menuKanji, (char*)"Need            Greed           Pass            ");
+                PC_NetRollQuestion(qstr);
+                {
+                    char* line[3] = { qstr, 0, 0 };
+
+                    for (i = 1; i < 3 && line[i - 1]; i++) {
+                        line[i] = strchr(line[i - 1], '\n');
+                        if (line[i]) {
+                            *line[i]++ = 0;
+                        }
+                    }
+
+                    ccMsg->OpenInfo(line[0], line[1], line[2], 0, -1, -1);
+                }
+                menuWindow->InitCursol(1);
+                menuWindowPr->InitCursol(1);
+                cmndTargetFix = 1;
+                ccChangeCmndTarget(0);
+                proccess++;
+                break;
+            case 81:
+                Select(0, 0, 0);
+                i = OkCancelPush();
+                if (i == saveData->assignPADok || i == saveData->assignPADcancel) {
+                    PC_NetRollChoose(i == saveData->assignPADok ? ml->select + 1 : 3); // backing out passes
+                    ccMsg->Close();
+                    menuStatus = 3;
+                    panelStatus = 3;
+                    CloseMenu();
+                    return;
+                }
+                break;
+            case 90: // port/game/net_trade.cpp: the Trade row: with whom (one other player: them)
+                i = PC_NetTradeChoices(qstr);
+                if (i == 0) {
+                    ml->disp = 4;
+                    OpenInfo1((char*)"Only players in your party can trade.");
+                    proccess = 10;
+                    break;
+                }
+
+                if (i == 1) {
+                    PC_NetTradeWith(0);
+                    menuStatus = 3;
+                    CloseMenu();
+                    return;
+                }
+
+                menuStatus = 1;
+                panelStatus = 1;
+                ml->disp = 11;
+                ml->x = 6;
+                ml->y = 3;
+                ml->select = 0;
+                SetKanji(menuKanji, qstr);
+                OpenInfo1((char*)"Trade with whom?");
+                menuWindow->InitCursol(1);
+                menuWindowPr->InitCursol(1);
+                proccess++;
+                break;
+            case 91:
+                Select(0, 0, 0);
+                i = OkCancelPush();
+                if (i == saveData->assignPADok || i == saveData->assignPADcancel) {
+                    ccMsg->Close();
+                    if (i == saveData->assignPADok && ml->select < 2) {
+                        PC_NetTradeWith(ml->select);
+                    }
+
+                    menuStatus = 3;
+                    panelStatus = 3;
+                    CloseMenu();
+                    return;
+                }
+                break;
+            case 70: // port/game/net_trade.cpp: another player chooses their offer; Kite waits here
+                panelStatus = 1;
+                ml->disp = 4;
+                PC_NetTradeReady(qstr);
+                OpenInfo2(qstr, (char*)"Cancel turns it down.");
+                proccess++;
+                break;
+            case 71:
+                if (OkCancelPush() == saveData->assignPADcancel) {
+                    ccMsg->Close();
+                    PC_NetTradeRefuse(qstr);
+                    OpenInfo1(qstr);
+                    proccess = 53;
+                    break;
+                }
+
+                switch (PC_NetTradeWait(qstr)) {
+                case 1: // their offer: the question
+                    ccMsg->Close();
+                    proccess = 50;
+                    break;
+                case 2: // they closed the trade
+                    ccMsg->Close();
+                    OpenInfo1(qstr);
+                    proccess = 53;
+                    break;
+                }
+                break;
             case 1:
-
                 Select(0, 0, 1);
-
                 i = OkCancelPush();
                 if (i == saveData->assignPADcancel) {
                     BackMenu();
+                }
+                else if (i == saveData->assignPADok && ml->select == 3) { // Trade (defPartyMenu): with whom
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    proccess = 90;
                 }
                 else if (i == saveData->assignPADok) {
                     ChangeMenu();
@@ -11646,8 +11980,7 @@ void ccMenuCtrl::Disp()
             }
 
             if (proccess < 2) {
-                strh = partyMenuHelp[ml->select];
-
+                strh = ml->select < 3 ? partyMenuHelp[ml->select] : (char*)"Trade items with another player\0in your party.\0\0";
                 m.emode = 0x100;
                 m.str[0] = 0;
                 m.str[1] = ccKanjiStrSeparate(strh, 0);
@@ -11682,6 +12015,7 @@ void ccMenuCtrl::Disp()
                     }
                 }
 
+                ml->my += PC_NetInviteCount(); // other players in town (port/game/net_party.cpp)
                 if (ml->my == 0) {
                     OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[3], 0), ccKanjiStrSeparate(partyMenuWarn[3], 1));
                     proccess = 10;
@@ -11727,6 +12061,9 @@ void ccMenuCtrl::Disp()
                     }
                 }
 
+                if (i == 21 && ml->select >= y) { // past the cast: another player
+                    faceNum = PC_NetInviteId(ml->select - y);
+                }
                 i = OkCancelPush();
                 if (i == saveData->assignPADcancel) {
                     panelStatus = 3;
@@ -11755,7 +12092,7 @@ void ccMenuCtrl::Disp()
                 ml->select = 0;
                 SetKanji(menuKanji, dialogDefault);
                 imoq::CopyText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 0));
-                imoq::AppendText(str, saveData->GetSpcParam(faceNum)->base.name);
+                imoq::AppendText(str, ccGetCharParam(faceNum)->base.name); // another player's too
                 imoq::AppendText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 1));
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 menuWindow->InitCursol(1);
@@ -11783,6 +12120,10 @@ void ccMenuCtrl::Disp()
                     }
 
                     panelStatus = 3;
+                    if (faceNum >= 100) { // another player: the invitation goes over the network
+                        proccess = 40;
+                        break;
+                    }
                     if (!CanCall(saveData, faceNum)) {
                         proccess = 20;
                     }
@@ -11809,6 +12150,27 @@ void ccMenuCtrl::Disp()
                 if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
+                }
+                break;
+            case 40: // another player (port/game/net_party.cpp): call them, then their answer
+                if (!menuStatus) {
+                    ml->x = 9;
+                    waitCount = 0;
+                    OpenInfo2(ccKanjiStrSeparate(partyInMenuInfo[1], 0), ccKanjiStrSeparate(partyInMenuInfo[1], 1));
+                    PC_NetInvite(faceNum);
+                    proccess++;
+                }
+                break;
+            case 41:
+                waitCount++;
+                if ((i = PC_NetInviteResult(faceNum)) != 0) {
+                    PC_NetInviteText(faceNum, i, str);
+                    ChangeInfo2(str, 0);
+                    proccess = i == 1 ? 10 : 22; // once read: joined, back to the party menu (the list changed); else the list
+                }
+                else if (waitCount > 1800) { // 30 seconds: as an absent member
+                    ChangeInfo3(ccKanjiStrSeparate(partyMenuWarn[4], 0), ccKanjiStrSeparate(partyMenuWarn[4], 1), ccKanjiStrSeparate(partyMenuWarn[4], 2));
+                    proccess = 22;
                 }
                 break;
             case 20:
@@ -11936,6 +12298,21 @@ void ccMenuCtrl::Disp()
                     y++;
                 }
             }
+            if (i == 21) { // then the other players (port/game/net_party.cpp)
+                int k;
+
+                for (k = 0; k < PC_NetInviteCount(); k++) {
+                    if (y >= ml->dy) {
+                        if (y - ml->dy > ml->y) {
+                            break;
+                        }
+
+                        ccKanjiStrcat(str, ccGetCharParam(PC_NetInviteId(k))->base.name, 16);
+                    }
+
+                    y++;
+                }
+            }
             menuKanji->Extract(str);
 
             if ((strT = ccCheckMenuFaceName(faceNum))) {
@@ -11986,12 +12363,15 @@ void ccMenuCtrl::Disp()
             int i;
             int y;
             int id;
-            ml = &menuList[menu];
 
+            ml = &menuList[menu];
+            if (proccess == 0 && PC_NetLeaveQuestion(str)) { // in another player's party: remove yourself from it
+                proccess = 50;
+            }
             switch (proccess) {
             case 0:
                 ml->disp = 4;
-                if (ccPartyManager.num < 2) {
+                if (ccPartyManager.num - PC_NetMemberCount() < 2 && !PC_NetRemovableCount()) { // other players can be removed too (listed apart)
                     OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[1], 0), ccKanjiStrSeparate(partyMenuWarn[1], 1));
                     proccess = 10;
                 }
@@ -12008,10 +12388,18 @@ void ccMenuCtrl::Disp()
                 ml->y = 0;
                 str[0] = 0;
                 for (i = 1; i < 3; i++) {
-                    if (ccPartyManager.memberID[i] != -1) {
+                    if (ccPartyManager.memberID[i] != -1 && !PC_NetMemberSlot(i)) { // other players: below
                         ccKanjiStrcat(str, CharName(ccPartyManager.memberChar[i]), 16);
                         ml->y++;
                     }
+                }
+
+                for (i = 0; i < PC_NetRemovableCount(); i++) { // then the other players (port/game/net_party.cpp)
+                    char nm[32];
+
+                    PC_NetRemovableName(i, nm);
+                    ccKanjiStrcat(str, nm, 16);
+                    ml->y++;
                 }
                 menuKanji->Extract(str);
                 proccess++;
@@ -12027,13 +12415,18 @@ void ccMenuCtrl::Disp()
                 else if (i == saveData->assignPADok) {
                     y = 0;
                     for (i = 1; i < 3; i++) {
-                        if (ccPartyManager.memberID[i] != -1) {
+                        if (ccPartyManager.memberID[i] != -1 && !PC_NetMemberSlot(i)) {
                             if (y == ml->select) {
                                 ml->page = i;
                             }
                             y++;
                         }
                     }
+
+                    if (ml->select >= y) { // another player: page 100 + their place in the list
+                        ml->page = 100 + ml->select - y;
+                    }
+
                     ml->index = ml->select;
                     panelStatus = 3;
                     menuStatus = 3;
@@ -12056,7 +12449,14 @@ void ccMenuCtrl::Disp()
                 SetKanji(menuKanji, dialogDefault);
 
                 imoq::CopyText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 0));
-                imoq::AppendText(str, CharBaseName(ccPartyManager.memberChar[ml->page]));
+                if (ml->page >= 100) {
+                    char nm[32];
+
+                    PC_NetRemovableName(ml->page - 100, nm);
+                    imoq::AppendText(str, nm);
+                }
+                else
+                    imoq::AppendText(str, CharBaseName(ccPartyManager.memberChar[ml->page]));
                 imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
 
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
@@ -12086,6 +12486,9 @@ void ccMenuCtrl::Disp()
                     else {
                         panelStatus = 3;
                         proccess = 20;
+                        if (ml->page >= 100) {
+                            proccess = 40;
+                        }
                     }
                 }
                 break;
@@ -12102,6 +12505,55 @@ void ccMenuCtrl::Disp()
                 if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
+                }
+                break;
+            case 50: // port/game/net_party.cpp: "Leave ...'s party?", as the game's own yes or no
+                panelStatus = 1;
+                menuStatus = 1; // as the game's yes or no (PartyInMenu): two rows, six wide
+                ml->disp = 11;
+                ml->x = 6;
+                ml->y = 2;
+                ml->select = 0;
+                SetKanji(menuKanji, dialogDefault);
+                PC_NetLeaveQuestion(str);
+                ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                menuWindow->InitCursol(1);
+                menuWindowPr->InitCursol(1);
+                proccess++;
+                break;
+            case 51:
+                Select(0, 0, 0);
+                i = OkCancelPush();
+                if (i == saveData->assignPADcancel || (i == saveData->assignPADok && ml->select == 1)) {
+                    ccMsg->Close();
+                    panelStatus = 3;
+                    BackMenu();
+                }
+                else if (i == saveData->assignPADok) {
+                    ccMsg->Close();
+                    menuStatus = 3;
+                    panelStatus = 3;
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    PC_NetLeave(str);
+                    proccess = 52;
+                }
+                break;
+            case 52: // the outcome, once the question has gone
+                if (!menuStatus) {
+                    ml->x = 9;
+                    ml->disp = 4;
+                    PC_InviteOutcome(str); // kept by PC_NetLeave: str is this frame's, not the one that left
+                    OpenInfo1(str);
+                    proccess = 10;
+                }
+                break;
+            case 40: // another player: out of the party, and a line saying so
+                if (!menuStatus) {
+                    ml->x = 9;
+                    PC_NetRemove(ml->page - 100, str);
+                    OpenInfo1(str);
+                    proccess = 10;
                 }
                 break;
             case 20:
@@ -12133,12 +12585,17 @@ void ccMenuCtrl::Disp()
             int i;
             ccChar* cmnd;
             ccCharBaseParam* b;
-            ml = &menuList[menu];
 
+            ml = &menuList[menu];
+            char nstr[96];
+
+            if (proccess == 0 && PC_NetLeaveQuestion(nstr)) { // in another player's party: leave it
+                proccess = 50;
+            }
             switch (proccess) {
             case 0:
                 ml->disp = 4;
-                if (ccPartyManager.num < 2) {
+                if (ccPartyManager.num < 2 && !PC_NetInParty()) { // a party with other players counts
                     OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[1], 0), ccKanjiStrSeparate(partyMenuWarn[1], 1));
                     proccess = 10;
                 }
@@ -12168,6 +12625,12 @@ void ccMenuCtrl::Disp()
                         menuWindow->InitCursol(1);
                         menuWindowPr->InitCursol(1);
                         proccess = 20;
+                        if (PC_NetInParty()) { // the leader: the other players' party goes too
+                            PC_NetLeave(nstr);
+                            if (ccPartyManager.num - PC_NetMemberCount() < 2) { // no cast member to say goodbye: just the line
+                                proccess = 52;
+                            }
+                        }
                     }
                 }
                 else if (i == saveData->assignPADcancel) {
@@ -12181,6 +12644,48 @@ void ccMenuCtrl::Disp()
                 if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
+                }
+                break;
+            case 50: // port/game/net_party.cpp: "Leave ...'s party?", as the game's own yes or no
+                panelStatus = 1;
+                menuStatus = 1; // as the game's yes or no (PartyInMenu): two rows, six wide
+                ml->disp = 11;
+                ml->x = 6;
+                ml->y = 2;
+                ml->select = 0;
+                SetKanji(menuKanji, dialogDefault);
+                PC_NetLeaveQuestion(nstr);
+                ccMsg->OpenInfo(nstr, 0, 0, 0, -1, -1);
+                menuWindow->InitCursol(1);
+                menuWindowPr->InitCursol(1);
+                waitCount = 0;
+                proccess++;
+                break;
+            case 51:
+                Select(0, 0, 0);
+                i = OkCancelPush();
+                if (i == saveData->assignPADcancel || (i == saveData->assignPADok && ml->select == 1)) {
+                    ccMsg->Close();
+                    panelStatus = 3;
+                    BackMenu();
+                }
+                else if (i == saveData->assignPADok) {
+                    ccMsg->Close();
+                    menuStatus = 3;
+                    panelStatus = 3;
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    PC_NetLeave(nstr);
+                    proccess = 52;
+                }
+                break;
+            case 52: // the outcome, once the question has gone
+                if (!menuStatus) {
+                    ml->x = 9;
+                    ml->disp = 4;
+                    PC_InviteOutcome(nstr); // kept by PC_NetLeave: nstr is this frame's, not the one that left
+                    OpenInfo1(nstr);
+                    proccess = 10;
                 }
                 break;
             case 20:
@@ -12197,6 +12702,9 @@ void ccMenuCtrl::Disp()
                 }
                 else {
                     cmnd = ccPartyManager.GetMemberChar(ml->index);
+                    if (cmnd && PC_NetMemberSlot(ml->index)) { // another player: leaves with the party (port/game/net_members.cpp)
+                        cmnd = 0;
+                    }
                     if (cmnd) {
                         b = cmnd->GetBaseParam();
                         if (!saveData->GetTalkNum(b->id)) {
@@ -12274,7 +12782,9 @@ void ccMenuCtrl::Disp()
                     if (i < 0) {
                         i = 0;
                     }
+
                     ccSpcManager.DeleteNoPartyMember();
+                    PC_PartyGateTown(i); // port/game/net_presence.cpp: a party follows
                     game->ChangeArea(0, i);
                 }
                 break;
@@ -14705,6 +15215,7 @@ void ccMenuCtrl::Disp()
                 itemNum = -1;
                 trapNum = -1;
                 if (cmndTarget) {
+                    PC_NetLootBox(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     ent = &((ccEntryObj*)cmndTarget)->entParam;
                     itemNum = ent->param[1];
@@ -14715,7 +15226,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (imoq_quick_pickup()) {
+                if (PcQuickPickup()) {
                     proccess++; // (quick pickup: no wait, no still screen)
                     break;
                 }
@@ -14744,7 +15255,10 @@ void ccMenuCtrl::Disp()
                 }
 
                 AddItemBoxCount(saveData);
-
+                if (PC_NetLootOpened(itemNum)) { // the party rolls for it (the overlay's loot window)
+                    CloseMenu();
+                    break;
+                }
                 ccSpcMessageOpenTreasureBox();
                 if (PcQuickTake(itemNum, 2)) {
                     CloseMenu();
@@ -14766,6 +15280,7 @@ void ccMenuCtrl::Disp()
                 itemNum = -1;
                 trapNum = -1;
                 if (cmndTarget) {
+                    PC_NetLootBox(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     ent = &((ccEntryObj*)cmndTarget)->entParam;
                     itemNum = ent->param[1];
@@ -14776,6 +15291,10 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
+                if (PcServedField()) { // (mmo-server 5c: no wait and no still screen; the world goes on)
+                    proccess = trapNum == -1 ? 6 : 2;
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 20) {
                     if (!still) {
                         bgStatus = 1;
@@ -14819,7 +15338,9 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
-                if (ccMsg->Check()) {
+                // (on a server's field the notice goes by itself after a second: Kite stands still
+                // while it waits, and the world doesn't)
+                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 60)) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -14832,8 +15353,11 @@ void ccMenuCtrl::Disp()
                 break;
             case 6:
                 itemNum = AreaItem(itemNum, 2);
-
                 AddItemBoxCount(saveData);
+                if (PC_NetLootOpened(itemNum)) { // the party rolls for it (the overlay's loot window)
+                    CloseMenu();
+                    break;
+                }
                 ChangeMenu(kMenuGetItem);
                 break;
             }
@@ -14965,6 +15489,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 3:
                 if (cmndTarget) {
+                    PC_NetBreakTarget(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                 }
                 ccChangeCmndTarget(0);
@@ -14980,8 +15505,9 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
-                if (imoq_quick_pickup()) { // (quick pickup: no wait, no still screen)
+                if (PcQuickPickup()) { // (quick pickup: no wait, no still screen)
                     itemNum = AreaItem(itemNum, 3);
+                    PC_NetBrokeItem(itemNum);
                     if (PcQuickTake(itemNum, 3)) {
                         cmndTargetFix = 0;
                         CloseMenu();
@@ -14999,6 +15525,7 @@ void ccMenuCtrl::Disp()
                         StillOn();
                     }
                     itemNum = AreaItem(itemNum, 3);
+                    PC_NetBrokeItem(itemNum);
                     ChangeMenu(kMenuGetItem);
                 }
                 break;
@@ -15113,6 +15640,7 @@ void ccMenuCtrl::Disp()
                 cmndTargetFix = 1;
                 itemNum = -1;
                 if (cmndTarget) {
+                    PC_NetIdolTarget(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     ent = &((ccEntryObj*)cmndTarget)->entParam;
                     itemNum = ent->param[1];
@@ -15143,6 +15671,10 @@ void ccMenuCtrl::Disp()
                 drainItem[2] = AreaItem(itemNum, 4);
                 drainItem[1] = AreaItem(-1, 5);
                 drainItem[0] = AreaItem(-1, 5);
+                {
+                    const int gave[3] = { drainItem[0], drainItem[1], drainItem[2] };
+                    PC_NetIdolItems(gave, 3);
+                }
                 ChangeMenu(kMenuDataDrainSub);
                 break;
             }
@@ -15152,6 +15684,7 @@ void ccMenuCtrl::Disp()
         static int timeIdolItem[5] = { 0x00000040, 0x00090042, 0x00080041, 0x00070042, 0x00060043 };
 
         // Dungeon clear time; prizes for a new ranking
+        static int g_timeIdolFrames; // the time TimeIdolMenu judged (gameCnt[2] then)
         void ccMenuCtrl::TimeIdolMenu()
         {
             int t;
@@ -15169,6 +15702,7 @@ void ccMenuCtrl::Disp()
             case 0:
                 cmndTargetFix = 1;
                 if (cmndTarget) {
+                    PC_NetIdolTarget(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                 }
                 ccChangeCmndTarget(0);
@@ -15177,7 +15711,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 1:
                 if (PC_MenuWait(waitCount) > 20) {
-                    if (!still) {
+                    if (!still && !PcServedField()) { // (a server's field: no still screen, mmo-server 6f)
                         mode = 0;
                         ccSleepAllThread();
                         StillOn();
@@ -15189,6 +15723,8 @@ void ccMenuCtrl::Disp()
             case 2:
 
                 t = game->GetGameCnt(2);
+                g_timeIdolFrames = t;
+                waitCount = 0;
                 th = t / 216000;
                 if (th > 99) {
                     th = 99;
@@ -15267,7 +15803,15 @@ void ccMenuCtrl::Disp()
                 break;
             case 3:
 
-                if (ccMsg->Check()) {
+                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 240)) {
+                    // the prizes go into the bag now (DataDrainSubMenu): a server owner counts
+                    // them as they come, so they're told now, not while the times are read
+                    int gave[5];
+                    int n = drainItemCnt < 5 ? drainItemCnt : 5;
+                    for (i = 0; i < n; i++) {
+                        gave[i] = drainItem[i];
+                    }
+                    PC_NetTimeIdolItems(g_timeIdolFrames, gave, n);
                     ChangeMenu(kMenuDataDrainSub);
                 }
                 break;
@@ -15942,7 +16486,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (imoq_quick_pickup()) {
+                if (PcQuickPickup()) {
                     proccess++; // (quick pickup: no wait, no still screen)
                     break;
                 }
@@ -17081,6 +17625,9 @@ void ccMenuCtrl::Disp()
                     return 0;
                 }
                 ccCharBaseParam* base = BaseOf(t);
+                if (PC_NetTradeList(t)) { // (another player's own items, online)
+                    return PC_NetTradeList(t);
+                }
                 if (base->type & 4) {
                     return saveData->GetSpcTradeList(base->id - 1);
                 }
@@ -17149,6 +17696,9 @@ void ccMenuCtrl::Disp()
                         }
                     }
                     return true;
+                }
+                if (PC_NetTradeList(t)) {
+                    return give[0] >= 0 || give[1] >= 0 || give[2] >= 0; // (another player decides for themselves)
                 }
                 int offered = 0;
                 for (int j = 0; j < 3; j++) {
@@ -17364,7 +17914,11 @@ void ccMenuCtrl::Disp()
             }
             else {
                 base = BaseOf(cmndTargetPrev);
-                if (base->type & 4) {
+                if (PC_NetTradeList(cmndTargetPrev)) { // another player's own items
+                    tsil = PC_NetTradeList(cmndTargetPrev);
+                }
+                else
+                    if (base->type & 4) {
                     tsil = saveData->GetSpcTradeList(base->id - 1);
                 }
                 else if (base->type & 0x02000018) {
@@ -17473,6 +18027,18 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
+            {
+                char why[96];
+
+                if (PC_NetTradeRefused(why)) { // the other player turned the trade down
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    menuStatus = 3;
+                    ccMsg->OpenInfo(why, 0, 0, 0, -1, -1);
+                    proccess = 31;
+                    break;
+                }
+            }
                 if (g_pc_trade.phase == 1) { // (a mod's menu.act("trade"): this offer, as OK on it)
                     for (int k = 0; k < tsn; k++) {
                         il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
@@ -17586,15 +18152,25 @@ void ccMenuCtrl::Disp()
                 bgStatus = 3;
                 ml->index = 0;
                 exceptionDisp = 0;
-                ccChangeCmndTarget(cmndTargetPrev);
-                if (mode == 1 && still == 1) {
-                    ccWakeAllThread();
-                    Disp();
-                    ccBreathThread(1);
-                    StillOff();
-                }
+                {
+                    int opened = PC_NetTradeList(cmndTargetPrev) != 0; // by itself (gamectrl.cpp): nothing to go back to
 
-                BackMenu();
+                    ccChangeCmndTarget(cmndTargetPrev);
+                    if (mode == 1 && still == 1) {
+                        ccWakeAllThread();
+                        Disp();
+                        ccBreathThread(1);
+                        StillOff();
+                    }
+
+                    if (opened) {
+                        PC_NetTradeClosed();
+                        CloseMenu();
+                    }
+                    else {
+                        BackMenu();
+                    }
+                }
                 break;
             }
         }
@@ -17635,7 +18211,11 @@ void ccMenuCtrl::Disp()
                 ccCharBaseParam* base;
 
                 base = BaseOf(cmndTargetPrev);
-                if (base->type & 4) {
+                if (PC_NetTradeList(cmndTargetPrev)) { // another player's own items
+                    tsil = PC_NetTradeList(cmndTargetPrev);
+                }
+                else
+                    if (base->type & 4) {
                     tsil = saveData->GetSpcTradeList(base->id - 1);
                 }
                 else if (base->type & 0x02000018) {
@@ -17917,7 +18497,9 @@ void ccMenuCtrl::Disp()
                         pr1 *= rate1;
                         pr2 *= rate2;
                         pr3 *= rate3;
-                        if (pr0 <= pr1 + pr2 + pr3) {
+                        // Another player decides for themselves: one item offered will do (the marks still
+                        // show the game's own rating).
+                        if (pr0 <= pr1 + pr2 + pr3 || (PC_NetTradeList(cmndTargetPrev) && drainItem[1] >= 0)) {
                             if (ccSys->pad[0].push & saveData->assignPADok) {
                                 menuWindow->InitCursol(1);
                                 menuWindowPr->InitCursol(1);
@@ -18071,6 +18653,13 @@ void ccMenuCtrl::Disp()
                         break;
                     }
 
+                    if (PC_NetTradeList(cmndTargetPrev)) { // another player: the offer is theirs to accept
+                        PC_NetTradePropose(drainItem.data(), temp); // (drainItem: four slots, menu.cpp resizes it)
+                        PcTradeEnd(1, 0); // (offered: the other player's answer comes as the game's notice)
+                        waitCount = 0;
+                        proccess = 60;
+                        break;
+                    }
                     if (drainItem[1] >= 0) {
                         saveData->DelItem(0, drainItem[1] >> 16, drainItem[1] & 0xFFFF, temp[1]);
                     }
@@ -18302,11 +18891,59 @@ void ccMenuCtrl::Disp()
                     proccess = 100;
                 }
                 break;
+            case 60: { // another player's answer to the offer (port/game/net_trade.cpp)
+                char str[96];
+                int r = PC_NetTradeResult(str);
+
+                if (r == 0) {
+                    if (waitCount++ == 0) {
+                        ml->disp = 4;
+                        OpenInfo1(str);
+                    }
+                }
+                else {
+                    if (waitCount) {
+                        ccMsg->Close();
+                    }
+
+                    if (r == 1) { // ours made too: as the game's own trade ends
+                        ccSeOn(74);
+                        strcpy(str, ccKanjiStrSeparate(getItemMenuStr, 0));
+                        strcat(str, "#G");
+                        strcat(str, ccGetItemName(drainItem[0] >> 16, drainItem[0] & 0xFFFF));
+                        strcat(str, "#W!");
+                    }
+
+                    ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                    proccess = 61;
+                }
+                break;
+            }
+            case 61:
+                if (ccMsg->Check()) {
+                    ccMsg->Close();
+                    proccess = 100;
+                }
+                break;
             case 100:
                 menuStatus = 3;
                 bgStatus = 3;
                 ml->index = 0;
                 exceptionDisp = 0;
+                if (PC_NetTradeList(cmndTargetPrev)) {
+                    // Opened by itself (gamectrl.cpp: no menu to go back to).
+                    PC_NetTradeClosed();
+                    ccChangeCmndTarget(cmndTargetPrev);
+                    if (mode == 1 && still == 1) {
+                        ccWakeAllThread();
+                        Disp();
+                        ccBreathThread(1);
+                        StillOff();
+                    }
+
+                    CloseMenu();
+                    break;
+                }
                 ccChangeCmndTarget(cmndTargetPrev);
                 if (mode == 1 && still == 1) {
                     ccWakeAllThread();
@@ -18362,7 +18999,11 @@ void ccMenuCtrl::Disp()
                     ccCharBaseParam* base;
 
                     base = cmndTargetPrev->base;
-                    if (base->type & 4) {
+                    if (PC_NetTradeList(cmndTargetPrev)) { // another player's own items (as TradeMenu)
+                        tsil = PC_NetTradeList(cmndTargetPrev);
+                    }
+                    else
+                        if (base->type & 4) {
                         tsil = saveData->GetSpcTradeList(base->id - 1);
                     }
                     else if (base->type & 0x02000018) {
@@ -18674,7 +19315,7 @@ void ccMenuCtrl::Disp()
                     }
                 }
 
-                if (exceptionDisp == 3 || pr0 == 4) {
+                if (exceptionDisp == 3 || pr0 == 4 || (PC_NetTradeList(cmndTargetPrev) && drainItem[1] >= 0)) { // approval: see TradeSubMenu
                     menuWindow->SetColor(7);
                     settingKanji[0]->SetColor(7);
                 }
@@ -19763,6 +20404,9 @@ void ccMenuCtrl::Disp()
             else {
                 il = itemShopItemListVol()[game->server];
             }
+            if (int* script = PC_ShopList()) { // a server's script NPC's shop (port/game/net_presence.cpp)
+                il = script;
+            }
 
             switch (proccess) {
             case 0:
@@ -20119,6 +20763,9 @@ void ccMenuCtrl::Disp()
             }
             else {
                 il = itemShopItemListVol()[game->server];
+            }
+            if (int* script = PC_ShopList()) { // a server's script NPC's shop (port/game/net_presence.cpp)
+                il = script;
             }
 
             str[0] = 0;
@@ -21800,6 +22447,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 4:
                 if (!eventMng->CheckAreaCode(temp[0], temp[1], temp[2])) {
+                    PC_GateRefused(temp[0], temp[1], temp[2]); // port/game/net_story.cpp: a solo area's message for the party
                     if (ccCheckTarget(cmndTargetPrev)) {
                         cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
@@ -21856,6 +22504,7 @@ void ccMenuCtrl::Disp()
                     }
 
                     AddAreaCount(saveData);
+                    PC_PartyGateOut(temp[0], temp[1], temp[2]); // port/game/net_presence.cpp: a party follows
                     worldman->SetGenerateCode(temp[0], temp[1], temp[2]);
                 }
                 break;
@@ -22277,6 +22926,7 @@ void ccMenuCtrl::Disp()
             case 9:
                 ccMsg->Close();
                 if (!eventMng->CheckAreaCode(temp[0], temp[1], temp[2])) {
+                    PC_GateRefused(temp[0], temp[1], temp[2]); // port/game/net_story.cpp: a solo area's message for the party
                     if (ccCheckTarget(cmndTargetPrev)) {
                         cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
@@ -22339,6 +22989,7 @@ void ccMenuCtrl::Disp()
                     }
 
                     AddAreaCount(saveData);
+                    PC_PartyGateOut(temp[0], temp[1], temp[2]); // port/game/net_presence.cpp: a party follows
                     worldman->SetGenerateCode(temp[0], temp[1], temp[2]);
                 }
                 break;
@@ -23112,6 +23763,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 6:
                 if (!eventMng->CheckAreaCode(temp[0], temp[1], temp[2])) {
+                    PC_GateRefused(temp[0], temp[1], temp[2]); // port/game/net_story.cpp: a solo area's message for the party
                     if (ccCheckTarget(cmndTargetPrev)) {
                         cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
@@ -23166,6 +23818,7 @@ void ccMenuCtrl::Disp()
                 if (waitCount++ > 210) {
                     ccSpcManager.DeleteNoPartyMember();
                     AddAreaCount(saveData);
+                    PC_PartyGateOut(temp[0], temp[1], temp[2]); // port/game/net_presence.cpp: a party follows
                     worldman->SetGenerateCode(temp[0], temp[1], temp[2]);
                 }
                 break;
@@ -23427,6 +24080,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 6:
                 if (!eventMng->CheckAreaCode(temp[0], temp[1], temp[2])) {
+                    PC_GateRefused(temp[0], temp[1], temp[2]); // port/game/net_story.cpp: a solo area's message for the party
                     if (ccCheckTarget(cmndTargetPrev)) {
                         cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
@@ -23481,6 +24135,7 @@ void ccMenuCtrl::Disp()
                 if (waitCount++ > 210) {
                     ccSpcManager.DeleteNoPartyMember();
                     AddAreaCount(saveData);
+                    PC_PartyGateOut(temp[0], temp[1], temp[2]); // port/game/net_presence.cpp: a party follows
                     worldman->SetGenerateCode(temp[0], temp[1], temp[2]);
                 }
                 break;
@@ -23591,6 +24246,17 @@ void ccMenuCtrl::Disp()
         }
 
         // Travel to another root town
+        // Town channels (an mmo server): after the town's confirmation, a page of its channels
+        // (steps 20, 21): "Any channel", those with room, "New channel". The pick goes to the
+        // server as the wish for that town just before the warp.
+        static int g_pcChanPage = 0;   // the page shows (GtTownMenuDisp's marks are the towns')
+        static int g_pcChanTown = -1;  // the town asked about
+        static int g_pcChanWait = 0;   // ticks waiting for its listing
+        static int g_pcChanRows = 0;
+        static int g_pcChanRow[8];     // each row's request: 0 any, a channel, one past the last: new
+        static int g_pcChanPlayers[8]; // its players (-1 for any and new)
+        static int g_pcChanCap = 0;
+        static char g_pcChanHelp[64];
         void ccMenuCtrl::GtTownMenu()
         {
             ccMenuList* ml;
@@ -23740,6 +24406,15 @@ void ccMenuCtrl::Disp()
                         proccess++;
                     }
                     else {
+                        // (an mmo server's town channels: their page first)
+                        int dest = ml->index == 4 && saveData->eventStatus[51] ? 5 : ml->index;
+                        if (PC_GateChannelsAsk(dest)) {
+                            g_pcChanTown = dest;
+                            g_pcChanWait = 0;
+                            menuStatus = 3;
+                            proccess = 20;
+                            break;
+                        }
                         ccWakeAllThread();
                         Disp();
                         ccBreathThread(1);
@@ -23749,6 +24424,108 @@ void ccMenuCtrl::Disp()
                         waitCount = 0;
                         proccess = 10;
                     }
+                }
+                break;
+            case 20: { // the dialog closing, then the town's channels (a listing from the server)
+                if (menuStatus) {
+                    break;
+                }
+                int players[32];
+                int n = PC_GateChannelsList(g_pcChanTown, players, 32, &g_pcChanCap);
+                if (n < 0) {
+                    if (PC_IsFixedTick() && ++g_pcChanWait > 45) { // (no answer: warp, the server picks)
+                        ccWakeAllThread();
+                        Disp();
+                        ccBreathThread(1);
+                        StillOff();
+                        bgStatus = 3;
+                        menuStatus = 3;
+                        waitCount = 0;
+                        proccess = 10;
+                    }
+                    break;
+                }
+                g_pcChanRows = 0;
+                g_pcChanRow[g_pcChanRows] = 0;
+                g_pcChanPlayers[g_pcChanRows++] = -1;
+                for (i = 0; i < n && i < 32 && g_pcChanRows < 7; i++) {
+                    if (g_pcChanCap <= 0 || players[i] < g_pcChanCap) {
+                        g_pcChanRow[g_pcChanRows] = i + 1;
+                        g_pcChanPlayers[g_pcChanRows++] = players[i];
+                    }
+                }
+                g_pcChanRow[g_pcChanRows] = n + 1;
+                g_pcChanPlayers[g_pcChanRows++] = -1;
+                str[0] = 0;
+                for (i = 0; i < g_pcChanRows; i++) {
+                    char row[24];
+                    if (i == 0) {
+                        std::snprintf(row, sizeof row, " Any channel");
+                    }
+                    else if (i == g_pcChanRows - 1) {
+                        std::snprintf(row, sizeof row, " New channel");
+                    }
+                    else {
+                        std::snprintf(row, sizeof row, " Channel %d %d/%d", g_pcChanRow[i], g_pcChanPlayers[i], g_pcChanCap);
+                    }
+                    ccKanjiStrcat(str, row, 16);
+                }
+                ml->x = 9;
+                ml->y = g_pcChanRows;
+                ml->select = 0;
+                ml->disp = 8;
+                menuStatus = 1;
+                exceptionDisp = 1;
+                menuKanji->Extract(str);
+                menuWindow->InitCursol(1);
+                menuWindowPr->InitCursol(1);
+                g_pcChanPage = 1;
+                proccess = 21;
+                break;
+            }
+            case 21:
+                Select(0, 0, 0);
+                i = OkCancelPush();
+                if (i == saveData->assignPADcancel) { // (back to the towns)
+                    g_pcChanPage = 0;
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    menuStatus = 3;
+                    proccess = 6;
+                    break;
+                }
+                if (i == saveData->assignPADok) {
+                    g_pcChanPage = 0;
+                    PC_GateChannelWish(g_pcChanTown, g_pcChanRow[ml->select]);
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    ccWakeAllThread();
+                    Disp();
+                    ccBreathThread(1);
+                    StillOff();
+                    bgStatus = 3;
+                    menuStatus = 3;
+                    waitCount = 0;
+                    proccess = 10;
+                    break;
+                }
+                {
+                    int r = ml->select >= 0 && ml->select < g_pcChanRows ? ml->select : 0;
+                    if (r == 0) {
+                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "The first channel with room.");
+                    }
+                    else if (r == g_pcChanRows - 1) {
+                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "A new, empty copy of the town.");
+                    }
+                    else {
+                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "Channel %d: %d of %d players.", g_pcChanRow[r], g_pcChanPlayers[r], g_pcChanCap);
+                    }
+                    m.emode = 0x100;
+                    m.str[0] = 0;
+                    m.str[1] = g_pcChanHelp;
+                    m.str[2] = "Your party comes along to it.";
+                    m.str[3] = 0;
+                    ccMsg->DispMsg(&m, 0);
                 }
                 break;
             case 6:
@@ -23780,6 +24557,7 @@ void ccMenuCtrl::Disp()
                         ml->index = 5;
                     }
 
+                    PC_PartyGateTown(ml->index); // port/game/net_presence.cpp: a party follows
                     game->ChangeArea(0, ml->index);
                 }
                 break;
@@ -23789,6 +24567,9 @@ void ccMenuCtrl::Disp()
         // Marks towns with an unread gate word
         void ccMenuCtrl::GtTownMenuDisp()
         {
+            if (g_pcChanPage) {
+                return; // (the channels page: the marks are for the towns' rows)
+            }
             int i;
             short townList[5];
             int ty;
@@ -24435,6 +25216,7 @@ void ccMenuCtrl::Disp()
                 ccSetGtHack();
                 ccSndGateHack(2);
                 AddAreaCount(saveData);
+                PC_PartyGateOut(temp[0], temp[1], temp[2]); // port/game/net_presence.cpp: a party follows
                 worldman->SetGenerateCode(temp[0], temp[1], temp[2]);
                 break;
             }
@@ -25577,7 +26359,7 @@ void ccMenuCtrl::Disp()
                     waitCount = 120;
                     if (!checkPartyAnnihilation() && !compulsionGameOver) {
                         CloseMenu();
-
+                        PC_NetOcarinaUsed(); // online: a member's takes the whole party (port/game/net_presence.cpp)
                         worldman->GoField();
                     }
                 }
@@ -27251,14 +28033,22 @@ void ccMenuCtrl::Disp()
             }
         }
 
+        int PC_FaceId(int id); // port/game/body.cpp: Kite in another body shows its owner's face
         static const char* const* ccCheckMenuFaceName(int num)
         {
+            num = PC_FaceId(num);
+            if (num < 0 || num > 21) { // not a face row (another player's id gone stale; 21: menuFaceTbl's last, menuwin.cpp)
+                return 0;
+            }
             return ccMenuFace(num);
         }
 
         static const char* const* ccCheckMenuFaceNameParty(int num)
         {
-            const int id = ccPartyManager.GetMemberID(num);
+            int id = ccPartyManager.GetMemberID(num);
+            if (id != -1) {
+                id = PC_FaceId(id);
+            }
             return id == -1 ? 0 : ccMenuFace(id);
         }
         // port/game/ui_state.cpp (UI mods' portraits): the face row party slot num's panel shows (its
@@ -27299,7 +28089,7 @@ void ccMenuCtrl::Disp()
         {
             int col;
 
-            n = PS2_DIV(n * 100, m);
+            n = PS2_DIV(n * 100, m); // (a party member a player plays: no maximum yet as a scene starts)
 
             if (n < 20) {
                 col = 2;
@@ -27387,7 +28177,7 @@ void ccMenuCtrl::Disp()
                             wk->cmp[i] = new ccClump((ccClumpChunk*)ccs->GetChunkAdrsF("CMP_trall", 0));
                             wk->anm[i] = new ccAnm;
                             wk->anm[i]->ApplyClump(wk->cmp[i], ccs);
-                            wk->anm[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(spcAnmTbl[ch->base->id], 0), 0);
+                            wk->anm[i]->SetAnm(PC_IdleAnimChunk(ccs, ch->base->id, spcAnmTbl[ch->base->id]), 0);
                             wk->anm[i]->AnimateForward();
                             wk->anm[i]->SetShadowSw(0);
                         }

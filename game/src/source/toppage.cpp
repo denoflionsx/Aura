@@ -116,9 +116,16 @@ ccThToppageCtrl::~ccThToppageCtrl()
 }
 
 // After the constructor so it is not inlined there
+int PC_WorldEnter(); // port/game/net_saves.cpp: a server's character in place of the card's
+void PC_WorldLeft();  // ... and the card's back at the desktop
+
 void ccThToppageCtrl::Init()
 {
-    ccStream* ccsc = ccStream::GetCCSAdrs("xdttopen0");
+    ccStream* ccsc;
+
+    PC_WorldLeft();
+
+    ccsc = ccStream::GetCCSAdrs("xdttopen0");
 
     m_anmEnter->SetAnm(ccsc, "ANM_xdttopst", 0);
     m_anmNeutral->SetAnm(ccsc, "ANM_xdttop1a", 0);
@@ -326,6 +333,10 @@ void ccThToppageCtrl::_Exit()
     if (PC_IsFixedTick() && m_actCount++ >= 30) {
         switch (m_cmd) {
         case 0:
+            if (PC_WorldEnter()) { // (the server's character not here yet: wait for it)
+                m_actCount = 30;
+                break;
+            }
             game->ChangeRequest(5, 8);
             game->ChangeArea(0, saveData->lastTown);
             break;

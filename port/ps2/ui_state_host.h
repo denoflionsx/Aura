@@ -22,7 +22,8 @@ std::shared_ptr<const imoq_ui_state> ui_state_latest();
 
 // The damage numbers shown since the last take (imoq_ui_damage_push), oldest first: how many.
 int ui_state_damage_take(imoq_ui_damage* out, int max);
-// Pending pickups, oldest first.
+// The pickups since the last take (imoq_ui_pickup_push), oldest first: for UI mods (while they draw),
+// and for the online branch's toasts (the quick ones, always; the newest 16).
 int ui_state_pickup_take(imoq_ui_pickup* out, int max);
 int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max);
 
@@ -30,6 +31,9 @@ int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max);
 // (imoq_menu_hidden); and a request to close the game's open menu (imoq_menu_close_take).
 void menu_set_hidden(bool on);
 void menu_close_request();
+void personal_set_claimed(bool on); // menu.claim("personal"), for the game
+bool personal_pressed_take();       // ... the game left a press of it to the mods
+void personal_open_request();       // menu.open("personal"): the game's own menu, past the claim
 
 // menu.act: queues an action for the game's menu thread (false: the queue is full), and takes the
 // results it gave since (oldest first: how many).
@@ -50,6 +54,10 @@ size_t gate_scan_results(std::vector<imoq_gate_preview>& out);
 // dialog.next (choice -1) / dialog.choose (0, 1): OK on the message window, or one of its question's
 // choices, for the game's message check to take (imoq_ui_dialog_take) within a second.
 void dialog_request(int choice);
+
+// menu.act("trade_request", player) (request 65): a trade with that player (peer), for the game's
+// trades to take (imoq_ui_trade_request_take) within a second, as the Party menu's Trade starts one.
+void trade_request(int peer);
 
 // A mod's action on the registration screen (request 43: kind as imoq_ui_name_take's), for the
 // screen to take within a second.

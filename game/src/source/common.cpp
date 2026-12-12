@@ -122,7 +122,10 @@ short DebugAffectAmount(ccChar* target, ccChar* source, short type, short amount
     if ((hpDamage || spDamage) && IsSpc(target)) {
         return amount > 0 ? 0 : amount;
     }
-    if (hpDamage && (target->base->type & kTypeEnemy) && IsSpc(source)) {
+    // (IMOQ_TEST_FULL_FIGHTS=1: hits on bosses as they are, so boss fights run their course for
+    // timing runs, docs/mmo-server.md gap 6)
+    static const bool fullFights = getenv("IMOQ_TEST_FULL_FIGHTS") && *getenv("IMOQ_TEST_FULL_FIGHTS") != '0';
+    if (hpDamage && (target->base->type & kTypeEnemy) && IsSpc(source) && !(fullFights && (target->base->type & 0x80))) {
         return imoq::kMaxDamage;
     }
     return amount;
@@ -160,13 +163,20 @@ void DebugHoldProtectBreak(ccChar* c, short& count, short& pp, int maxPP, int ef
 } // namespace
 #endif
 
+int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2); // port/game/net_enemies.cpp: hits in a party
+int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
+void PC_OracleAffect(ccChar* to, ccChar* by, int t, int p0, int p1); // port/game/oracle.cpp: "aff" records
 void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 {
+    PC_OracleAffect(this, ch, t, p0, p1);
 #ifdef IMOQ_DEBUG_BUILD
     if (IMOQ_DEBUG_ON()) {
         p0 = DebugAffectAmount(this, ch, t, p0);
     }
 #endif
+    if (PC_NetAffect(this, ch, t, p0, p1, p2)) {
+        return;
+    }
     if (ccCheckTarget(this) != 0) {
         if (!(base->type & 0xE0) || affectType != 13) {
             if (t == 5) {
@@ -963,6 +973,9 @@ void ccStoreSpcConditionOne(ccChar* ch)
 
     param = (ccSpcParam*)ch->GetPersonality();
     i = ch->base->id;
+    if (i < 0 || i >= imoq::kTotalCharacterCount) { // online, another player's member (an alias id): its state is the player's
+        return;
+    }
     con[i].condition = ch->condition;
     con[i].temp = param->temp;
     con[i].time = param->time;
@@ -979,6 +992,11 @@ void ccRestoreSpcCondition(ccChar* ch)
     int i;
     ccStoreCondition* con;
     ccSpcParam* param;
+    // Online, another player's member (an alias id, past the cast's 21): its state is the player's,
+    // and nothing was stored for it (a scene's end, MenuClr, restores every registered character).
+    if (ch->base->id < 0 || ch->base->id >= imoq::kTotalCharacterCount) {
+        return;
+    }
 
     if (game->area == 1 && game->GetField() == 13 && saveData->eventStatus[39] == 1) {
         ch->HP = ch->maxHP;
@@ -1035,6 +1053,7 @@ void ccClearSpcCondition()
     }
 }
 
+ccLevelUpTbl* PC_LevelUpTbl(int id); // port/game/body.cpp: a character's growth (a created Kite's: his class's)
 int ccChar::CheckLevelUp()
 {
     int c;
@@ -1042,7 +1061,7 @@ int ccChar::CheckLevelUp()
     ccSpcParam* p;
     ccCharParamElement* elm;
     c = 0;
-    tbl = &LevelUpParamTbl[base->id];
+    tbl = PC_LevelUpTbl(base->id); // (the online branch's growth by class: port/game/body.cpp)
     p = (ccSpcParam*)personality;
     elm = &p->elm;
 
@@ -1105,7 +1124,7 @@ void ccChar::LevelDown()
         return;
     }
 
-    tbl = &LevelUpParamTbl[base->id];
+    tbl = PC_LevelUpTbl(base->id); // (the online branch's growth by class: port/game/body.cpp)
     p = (ccSpcParam*)personality;
     elm = &p->elm;
 
@@ -1154,8 +1173,13 @@ void ccChar::LevelDown()
         SP = p->maxSP;
     }
 }
-int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
 void PC_UiCritical(ccChar* t); // port/game/ui_state.cpp
+// port/game/oracle.cpp (IMOQ_ORACLE, docs/mmo-server.md, milestone 0): a hit's inputs, its random
+// draws and its outcome, as a record a rules implementation outside the engine is checked against.
+void PC_OracleDamageBegin(ccChar* by, ccChar* t, ccSkillParam* sk, float mag, int h);
+void PC_OracleDamageEnd(ccChar* t, int dmg, int rec);
+int PC_OracleRand(); // rand(), the draw recorded while a hit is traced
+#define CC_DMG_RAND() PC_OracleRand()
 
 int ccChar::CalcBattleDamage(ccChar* t, int s, float mag, int h)
 {
@@ -1207,9 +1231,10 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
         return -1;
     }
 
+    PC_OracleDamageBegin(this, t, sk, mag, h); // (port/game/oracle.cpp: the mmo-server's damage trace)
     dmg = -1;
     if (h < 0) {
-        hit = rand() % 101;
+        hit = CC_DMG_RAND() % 101;
     }
     else if (!h) {
         hit = 100;
@@ -1280,6 +1305,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
         exdef = ccGetBossParam(t->base->id)->Exdefense;
     }
     else {
+        PC_OracleDamageEnd(t, -1, 0);
         return -1;
     }
 
@@ -1659,7 +1685,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
             if (h < 0 && !sk->cost && !(adef & 0xFD)) {
                 ccCondition* con = GetCondition();
 
-                if (con->critical && rand() % 100 <= con->critical) {
+                if (con->critical && CC_DMG_RAND() % 100 <= con->critical) {
                     dmg += dmg;
                     ccParticleCritical(t);
                     PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
@@ -1671,7 +1697,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 // Read the field the target really has, so the result does not depend on layout.
                 const bool rooted = (charType & 7) ? ((ccSpcChar*)t)->weaponPos[0] != nullptr : ((ccEnemy*)t)->entParam.entRoot != 0;
 
-                if (con->dying && !(charType & 0x80) && rooted && rand() % 100 <= con->dying) {
+                if (con->dying && !(charType & 0x80) && rooted && CC_DMG_RAND() % 100 <= con->dying) {
                     int hp = t->HP * 3 / 4;
 
                     if (dmg < hp) {
@@ -1680,7 +1706,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     }
                 }
 
-                if (con->drainHP && rand() % 100 <= con->drainHP) {
+                if (con->drainHP && CC_DMG_RAND() % 100 <= con->drainHP) {
                     int dhp = (dmg + 1) / 2;
 
                     if (t->HP < dmg) {
@@ -1691,7 +1717,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     effDrainCtrl(this, t, 0, 5, 5);
                 }
 
-                if (con->drainSP && rand() % 100 <= con->drainSP) {
+                if (con->drainSP && CC_DMG_RAND() % 100 <= con->drainSP) {
                     int dsp = (dmg + 1) / 2;
 
                     if (t->HP < dmg) {
@@ -1708,7 +1734,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 }
 
                 // Retail: target's flag, attacker's chance
-                if (t->condition.invincible && rand() % 100 <= con->invincible) {
+                if (t->condition.invincible && CC_DMG_RAND() % 100 <= con->invincible) {
                     dmg = 0;
                     ccParticleNoDamage(t);
                 }
@@ -2047,6 +2073,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
         ccEntryRecoveryReq(t, rec);
     }
 
+    PC_OracleDamageEnd(t, dmg, rec);
     return dmg;
 }
 
@@ -2654,8 +2681,17 @@ void ccSetBeffToCondition(ccCondition* d, ccBattleEffect* s)
     }
 }
 
+ccSpcParam* PC_NetCharParam(int id); // port/game/net_party.cpp: another player's record
+ccSpcParam* PC_NetMemberParam(int id); // port/game/net_members.cpp: a cast id another player's party member is using
 ccSpcParam* ccGetCharParam(int i)
 {
+    if (i >= 100) { // another player in the game's party menus
+        return PC_NetCharParam(i);
+    }
+    ccSpcParam* p = PC_NetMemberParam(i);
+    if (p) {
+        return p;
+    }
     return saveData->GetSpcParam(i);
 }
 
@@ -2860,6 +2896,7 @@ void ccHitMarkDisp(ccChar* v, ccChar* p)
     effHitPhoton(pos, rot);
 }
 
+void PC_OracleCondRoll(int ok);
 int ccCheckConditionSkillSuccess(ccChar* t, int s)
 {
     int ret;
@@ -2906,6 +2943,7 @@ int ccCheckConditionSkillSuccess(ccChar* t, int s)
         }
     }
 
+    PC_OracleCondRoll(ret); // port/game/oracle.cpp: the think record's "cs"
     return ret;
 }
 
@@ -2921,7 +2959,7 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
     ccTolerance tol;
     base = &p->base;
     elm = &p->elm;
-    tbl = &LevelUpParamTbl[base->id];
+    tbl = PC_LevelUpTbl(base->id); // (the online branch's growth by class: port/game/body.cpp)
 
     lv = lvs - base->level;
 

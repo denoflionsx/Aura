@@ -34,6 +34,10 @@
 #include "imoq/text.h"
 #include "pc_vk_render.h"
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
+void PC_FieldGenMark(const char* stage);           // port/game/fieldgen_dump.cpp (IMOQ_TEST_FIELDDUMP)
+void PC_FieldGenCircle(const float* pos, int portal);
+void PC_FieldGenFood(int type, int idx, int points);
+#define FIELDGEN_MARK(s) PC_FieldGenMark(s)
 
 class FIELDMAPICON {
 public:
@@ -2716,6 +2720,7 @@ void WORLD::Generate()
 
     water = 0;
     field->MakeField(0);
+    FIELDGEN_MARK("makefield");
     if (game->field) {
         // Event fields keep the centre chip and its neighbours flat and clear
         const int centre = field->chips / 2;
@@ -2761,6 +2766,7 @@ void WORLD::Generate()
             small--;
         }
     }
+    FIELDGEN_MARK("hills");
 
     cc3d->GetAmbient(ambient);
     for (i = 0; i < chip.Width(); i++) {
@@ -2795,10 +2801,12 @@ void WORLD::Generate()
         SetDungeonEnter(0, &EnterObjTABLE[fieldType]);
         break;
     }
+    FIELDGEN_MARK("dungeon");
 
     if (fieldType == 10 || fieldType == 2 || fieldType == 3 || fieldType == 9 || fieldType == 8) {
         SetLake(&LakeObjTABLE[fieldType]);
     }
+    FIELDGEN_MARK("lake");
 
     maxKeyObj = 20;
     maxBaseObj = 35;
@@ -2830,14 +2838,18 @@ void WORLD::Generate()
     maxTreeObj = maxTreeObj * percent;
     field->InitQuad();
     SetKeyObject(&KeyObjTABLE[fieldType], maxKeyObj);
+    FIELDGEN_MARK("key");
     SetSubObject(&SubObjTABLE[fieldType], maxSubObj);
+    FIELDGEN_MARK("sub");
     SetBaseObject(&BaseObjTABLE[fieldType], maxBaseObj);
+    FIELDGEN_MARK("base");
     if (fieldType != 1) {
         SetTreeObject(&TreeObjTABLE[fieldType], maxTreeObj);
     }
     else {
         SetTreeObject_B(&TreeObjTABLE[fieldType], maxTreeObj);
     }
+    FIELDGEN_MARK("tree");
 
     field->InitQuad();
     if (saveData->crisis == 1 || isHacked == 3) {
@@ -2848,6 +2860,7 @@ void WORLD::Generate()
     }
 
     SetCover();
+    FIELDGEN_MARK("cover");
     // The start search looks one chip past the last row and column. Those reads follow the retail
     // memory layout (the next column, then check2) so start positions and the random sequence match.
     auto occupied = [this](int x, int y) {
@@ -2880,10 +2893,12 @@ found:
     }
 
     worldman->SetStartPos(startPos);
+    FIELDGEN_MARK("start");
     if ((game->server == 0 || game->server == 1 || game->server == 2 || game->server == 3 || game->server == 4) && fieldrand(100) > 85) {
         tobj = new TOBJ;
         tobj->Init(tccs, tobjAnm[game->server], game->server);
     }
+    FIELDGEN_MARK("tobj");
 
     if (worldman->GetWeather() == 2 || worldman->GetWeather() == 3) {
         SetRainEffect();
@@ -2939,6 +2954,7 @@ found:
         }
     }
 
+    FIELDGEN_MARK("effects");
     tex = (ccTexChunk*)ccs->GetChunkAdrsF(fieldminimap[fieldType], 0);
     texp = tex->bltData ? (unsigned char*)tex->bltData->dataAdrs : nullptr;
 
@@ -3877,6 +3893,7 @@ void WORLD::SetFood()
         // Retail placed food only on objects with one to three points (its three-slot table);
         // larger ones get none, and draw nothing, so the random sequence stays retail's
         const auto count = points.entries.size();
+        PC_FieldGenFood(object->type, object->idx, (int)count);
         if (count == 0 || count >= kFoodPointsMax) {
             return;
         }
@@ -4135,6 +4152,7 @@ void WORLD::SetMagicCircle()
 
                     if (dist > 3500.0f) {
                         sceVu0CopyVector(pos[cNum].pos, param.pos);
+                        PC_FieldGenCircle(param.pos, worldman->eventAreaNumber != 14 && circle[cNum]);
                         if (worldman->eventAreaNumber != 14) {
                             if (circle[cNum]) {
                                 param.type = 1;

@@ -80,6 +80,13 @@ public:
     /* 0x14 */ float scale;
 }; /* size 0x18 */
 
+#include <string.h>
+// mmo-server (milestone 7f): a copy of the Magus the server runs (boss.cpp PC_BossFollows) makes
+// no decisions: the server's actions come through ChangeAction, its place through
+// net_enemies.cpp, and its leaves' orders through PC_Boss03Leaf (kBossLeaf). Kite's hits on a
+// leaf go to the server (PC_Boss03LeafOf), which says what lands and when one breaks.
+bool PC_BossFollows(ccBoss* b);
+
 class ccBoss03LeafExplode {
 public:
     /* 0x00 */ ccStream* ccs;
@@ -313,6 +320,9 @@ public:
         int id = -1;
         ccBoss03Leaf* leaf = (ccBoss03Leaf*)slaveCtrl[0];
         int i;
+        if (PC_BossFollows(this)) {
+            return -1; // (a server's Magus: its leaves' orders come from there, PC_Boss03Leaf)
+        }
 
         for (i = 0; i < slaveNum[0]; i++) {
             if (!leaf->m_bDrop) {
@@ -1035,6 +1045,9 @@ void ccBoss03::Think()
         break;
 
     case 5:
+        if (PC_BossFollows(this)) {
+            break; // (its drain's scene and the drain come from the server: kBossDrain, affect 13)
+        }
         OnThinkDataDrainAtk();
         break;
 
@@ -1794,6 +1807,7 @@ void ccBoss03::OnThinkItemSkill()
         break;
     case 1:
         if (cnt == 15) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, targetChar, 250, 1);
 
             actCount = 0;
@@ -2586,6 +2600,9 @@ void ccBoss03::OnThinkRise()
             leaf = (ccBoss03Leaf*)slaveCtrl[0];
 
             for (i = 0; i < 12; i++) {
+                if (PC_BossFollows(this)) {
+                    break; // (the server says which bursts: PC_Boss03Leaf)
+                }
                 if (!leaf->CheckExit() && leaf->m_bDrop && !leaf->m_bExplode) {
                     leaf->Order(26);
                     return;
@@ -3573,6 +3590,85 @@ void ccLeafMark::InitAtOnce()
 
         SetPause(1);
     }
+}
+
+// The story's Magus (its thread, evmng.cpp bossTscb), or 0.
+static ccBoss03* pc_magus(ccTscb* t)
+{
+    if (!t || !t->name || strcmp(t->name, "BOSS03") != 0 || t->param[0] || !t->param[1]) {
+        return 0;
+    }
+    return t->GetPointer<ccBoss03>(1);
+}
+
+// The server's order for leaf n (boss.rs leaf_order): drop 24, count again 25, burst 26, gone
+// 27, wither 28; 14 broken by a player's hit.
+void PC_Boss03Leaf(ccTscb* t, int n, int what)
+{
+    ccBoss03* bs = pc_magus(t);
+    if (!bs || n < 0 || n >= bs->slaveNum[0]) {
+        return;
+    }
+    ccBoss03Leaf* leaf = (ccBoss03Leaf*)bs->slaveCtrl[0] + n;
+    switch (what) {
+    case 24:
+    case 28: // (as EntryLeaf)
+        leaf->m_actCnt = 0;
+        leaf->OffExit();
+        leaf->Order(what);
+        break;
+    case 25:
+    case 26:
+    case 27:
+        leaf->Order(what);
+        break;
+    case 14:
+        if (leaf->CheckActNum() != 14 && !leaf->CheckExit()) {
+            leaf->HP = 0;
+            leaf->ClearCondition();
+            leaf->ChangeAction(14, 2, 4);
+        }
+        break;
+    }
+}
+
+// What the server's Magus decided (boss.rs `hint`): 6 whether it is a target (its rise, fall,
+// laser and dashes hide it; the copy's own step that shows it again can be cut short by the
+// server's next action).
+void PC_Boss03Hint(ccTscb* t, int kind, int a)
+{
+    ccBoss03* bs = pc_magus(t);
+    if (!bs || kind != 6) {
+        return;
+    }
+    if (a) {
+        ShowCommandTarget(bs);
+    }
+    else {
+        HideCommandTarget(bs);
+    }
+}
+
+// Which of the story's Magus's leaves c is (-1: none).
+int PC_Boss03LeafOf(ccTscb* t, ccChar* c)
+{
+    ccBoss03* bs = pc_magus(t);
+    for (int i = 0; bs && c && i < bs->slaveNum[0]; i++) {
+        if ((ccChar*)((ccBoss03Leaf*)bs->slaveCtrl[0] + i) == c) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Leaf n of the story's Magus (0: none).
+ccChar* PC_Boss03LeafChar(ccTscb* t, int n)
+{
+    ccBoss03* bs = pc_magus(t);
+    if (!bs || n < 0 || n >= bs->slaveNum[0]) {
+        return 0;
+    }
+    return (ccChar*)((ccBoss03Leaf*)bs->slaveCtrl[0] + n);
 }
 
 #include "pc_text.h"

@@ -4,6 +4,8 @@
 #include "host/host.h"
 #include "host/settings.h"
 #include "games.h"
+#include "net/online_build.h"
+#include "net/online.h"
 #include "profile.h"
 #include "ps2/pine_server.h"
 #ifdef IMOQ_BUILD_GAME
@@ -23,6 +25,7 @@ extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
 #include "ps2/clock.h"
 #include "ps2/vif.h"
 
+extern "C" void imoq_mod_bodies_read(void); // port/assets/mod_bodies.cpp
 #ifdef __linux__
 extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #endif
@@ -41,6 +44,8 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #include "assets/iso.h"
+#include "assets/looks.h"
+#include "net/looks.h"
 #include "ps2/tex_dump.h"
 #endif
 #include "host/config_file.h"
@@ -89,6 +94,9 @@ struct Args {
     bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
     std::string mods;      // the mods folder (--mods; default mods/ beside the executable)
     bool no_mods = false;  // (--no-mods)
+    std::string looks = "on"; // shared looks online: on, send, receive or off (--looks)
+    std::string npc_look_in, npc_look_out; // an NPC look's recipe for the mmo server (--npc-look FILE.ccs OUT)
+    bool looks_selftest = false; // the shared looks' rules checked over the game data, then exit (--looks-selftest)
     std::string dump_all_textures; // every texture in the game data written there, then exit (--dump-all-textures)
     std::vector<std::string> swap; // DONOR TARGET MOD: a character swap made as a mod folder (--swap)
     std::vector<std::string> unpack_ccs; // FILE DIR: one CCS file (raw or gzipped) unpacked (--unpack-ccs)
@@ -104,6 +112,8 @@ struct Args {
     std::string import_saves, export_saves; // move the saves in or out and exit
     std::string extract_movies; // write the disc's movies there and exit (--extract-movies)
     host::Options host;
+    net::Config online;    // --host / --join
+    bool online_on = false;
 };
 
 void set_env(const char* name, const char* value)
@@ -168,14 +178,21 @@ void usage(const char* exe)
         "                 Sand), floor F of its dungeon, room R there; or the Warp window, ` menu ($IMOQ_WARP)\n"
         "  --story-to G   debugging: once in a town, the main story before script group G is done\n"
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
-        "  --drain-anything  debugging: Data Drain without a protect break first ($IMOQ_DRAIN_ANY)\n"
-        "  --debug-items     debugging: Kite carries the condition cards and Banes ($IMOQ_DEBUG_ITEMS)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
         "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
         "  --test-hook [PORT]  testing: serve the test hook to tools/runner/port_test.py over PINE\n"
         "                 on 127.0.0.1:PORT (28011; $IMOQ_TEST_HOOK)\n"
         "  --debug-mode   testing: the decomp's debug mode (the party takes no damage, hits break\n"
         "                 protects ...), for the story runs ($IMOQ_DEBUG_MODE)\n"
+        "  --drain-anything  debugging: Data Drain without a protect break first ($IMOQ_DRAIN_ANY)\n"
+        "  --debug-items     debugging: Kite carries the condition cards and Banes ($IMOQ_DEBUG_ITEMS)\n"
+        "  --loot-native  online: loot rolls in the game's own window, not the overlay's ($IMOQ_LOOT_NATIVE)\n"
+        "  --looks MODE   online: your mods' look of your character (its body's model and textures, its\n"
+        "                 voice) shown to the others, and theirs to you: on (default), send, receive or off\n"
+        "  --looks-selftest  check the shared looks' rules over the game data and exit\n"
+        "  --npc-look FILE.ccs OUT  an NPC look for imoq_mmo's scripts: FILE (a modded copy of a body's\n"
+        "                    file, or a mod's unpacked folder of one) as the recipe the game builds\n"
+        "                    it from, written to OUT, and exit\n"
         "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
         "                 --dump-textures writes them, and exit\n"
         "  --dump-textures [DIR]  every paletted texture the game draws with, written once as an\n"
@@ -188,6 +205,16 @@ void usage(const char* exe)
         "  --trace F      the game's state each frame, to F (tools/verify.py; $IMOQ_TRACE)\n"
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
         "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n"
+        "  --host         host an online session (docs/online.md; UDP port 47267 unless --port)\n"
+        "  --join ADDR    join the online session hosted at ADDR (name or IPv4, optionally ADDR:PORT)\n"
+        "  --port N       the online session's UDP port\n"
+        "  --name NAME    your name online (default Player)\n"
+        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268): --host lists the session\n"
+        "                 there; without --host or --join, find and join sessions in the Online\n"
+        "                 window (F4)\n"
+        "  --lobby-join ID  join session ID on the lobby (as The World's sign-in lists them; needs --lobby)\n"
+        "  --slot N       play character N (1 to 8) on a server that keeps your characters, unasked\n"
+        "                 (0: ask, even with --quick-start)\n"
         "  --config PATH  options file (default imoq.ini; its keys are these options without the\n"
         "                 dashes, \"key = value\", true or false for switches; options given here win)\n",
         exe);
@@ -199,9 +226,9 @@ struct ConfigKey {
 };
 const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
-    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "quick-start", true }, { "record-input", true },
-    { "replay-input", true }, { "frames", true },
-    { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "dump-textures", true },
+    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "loot-native", false }, { "quick-start", true }, { "record-input", true },
+    { "replay-input", true }, { "host", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
+    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
     { "assets", true },
 };
 
@@ -218,7 +245,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "quick-pickup" || key == "auto-attack" || key == "party-orders" || key == "room-changes" || key == "smooth-running") {
+        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "auto-attack" || key == "room-changes" || key == "smooth-running" || key == "party-orders") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
@@ -481,6 +508,17 @@ bool parse(int argc, char** argv, Args& args)
             setenv("IMOQ_QUICK_START", file.c_str(), 1);
 #endif
         }
+        else if (a == "--looks") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.looks = v;
+            if (args.looks != "on" && args.looks != "send" && args.looks != "receive" && args.looks != "off") {
+                std::fprintf(stderr, "--looks takes on, send, receive or off\n");
+                return false;
+            }
+        }
         else if (a == "--no-dynamic-timestep") {
 #ifdef _WIN32
             _putenv_s("IMOQ_DYNAMIC_TIMESTEP", "0");
@@ -506,6 +544,29 @@ bool parse(int argc, char** argv, Args& args)
             setenv("IMOQ_TEX_DUMP", dir.c_str(), 1);
 #endif
         }
+        else if (a == "--looks-selftest") {
+            args.looks_selftest = true;
+        }
+        else if (a == "--npc-look") {
+            const char* in = value();
+            const char* out = in ? value() : nullptr;
+            if (!out) {
+                return false;
+            }
+            args.npc_look_in = in;
+            args.npc_look_out = out;
+        }
+        else if (a == "--loot-native") {
+            // Read by the overlay and port/game/net_enemies.cpp.
+#ifdef _WIN32
+            _putenv_s("IMOQ_LOOT_NATIVE", "1");
+#else
+            setenv("IMOQ_LOOT_NATIVE", "1", 1);
+#endif
+        }
+        else if (a == "--drain-anything") {
+            set_env("IMOQ_DRAIN_ANY", "1");
+        }
         else if (a == "--warp-to") {
             const char* v = value();
             if (!v) {
@@ -529,12 +590,6 @@ bool parse(int argc, char** argv, Args& args)
 #else
             setenv("IMOQ_STORY_TO", v, 1);
 #endif
-        }
-        else if (a == "--drain-anything") {
-            set_env("IMOQ_DRAIN_ANY", "1");
-        }
-        else if (a == "--debug-items") {
-            set_env("IMOQ_DEBUG_ITEMS", "1");
         }
         else if (a == "--debug-strong") {
             // Read by port/game/debug_tools.cpp.
@@ -589,6 +644,9 @@ bool parse(int argc, char** argv, Args& args)
             setenv("IMOQ_AUTO_TEXT", "1", 1);
 #endif
         }
+        else if (a == "--debug-items") {
+            set_env("IMOQ_DEBUG_ITEMS", "1");
+        }
         else if (a == "--coop") {
             // Read by the host's input (port 2's pad) and the party AI hook (port/game/coop.cpp).
 #ifdef _WIN32
@@ -611,6 +669,63 @@ bool parse(int argc, char** argv, Args& args)
         }
         else if (a == "--fullscreen") {
             args.host.fullscreen = true;
+        }
+        else if (a == "--host") {
+            args.online_on = true;
+            args.online.host = true;
+        }
+        else if (a == "--join") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.online_on = true;
+            args.online.host = false;
+            std::string addr = v;
+            size_t colon = addr.find("://") == std::string::npos ? addr.rfind(':') : std::string::npos; // (a ws:// URL, the browser's, as it is)
+            if (colon != std::string::npos) {
+                args.online.port = static_cast<uint16_t>(std::atoi(addr.c_str() + colon + 1));
+                addr.resize(colon);
+            }
+            args.online.address = addr;
+        }
+        else if (a == "--port") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.online.port = static_cast<uint16_t>(std::atoi(v));
+        }
+        else if (a == "--name") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.online.name = v;
+        }
+        else if (a == "--lobby") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.online.lobby = v;
+        }
+        else if (a == "--slot") { // the character to play on a server that keeps several
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            set_env("IMOQ_SLOT", v);
+        }
+        else if (a == "--lobby-join") { // a session the lobby lists
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.online_on = true;
+            args.online.host = false;
+            args.online.lobby_session = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+            args.online.address = "the lobby's session";
         }
         else {
             return false;
@@ -744,7 +859,7 @@ extern char** environ;
 void drop_test_switches()
 {
     static const char* const kNames[] = { "IMOQ_DEBUG_STRONG", "IMOQ_DEBUG_MODE", "IMOQ_DEBUG_ITEMS", "IMOQ_DRAIN_ANY", "IMOQ_AUTO_TEXT",
-        "IMOQ_WARP", "IMOQ_WARP_SPECIAL", "IMOQ_STORY_TO", "IMOQ_STORY_UNDO", "IMOQ_STORY_MAP", "IMOQ_AUTO_PARTY", "IMOQ_INPUT_REPLAY",
+        "IMOQ_WARP", "IMOQ_WARP_SPECIAL", "IMOQ_STORY_TO", "IMOQ_STORY_UNDO", "IMOQ_STORY_MAP", "IMOQ_STORY_FLAGSET", "IMOQ_AUTO_PARTY", "IMOQ_INPUT_REPLAY",
         "IMOQ_DEBUG_SAVE_AT", "IMOQ_DEBUG_SAVE_SLOT", "IMOQ_FAST" };
     std::vector<std::string> drop;
     for (char** e = IMOQ_ENVIRON; e && *e; e++) {
@@ -820,6 +935,12 @@ int main(int argc, char** argv)
 #if !IMOQ_TEST_SWITCHES
     drop_test_switches();
 #endif
+    std::string copy; // online: which window is which, with two copies on one desktop
+    if (args.online_on) {
+        std::string role = args.online.host ? "Host" : "Guest", name = args.online.name;
+        copy = " - " + role + (name.empty() || name == role ? "" : " (" + name + ")"); // "Host (Host)" says it twice
+        args.host.title += copy;
+    }
     if (const char* hook = std::getenv("IMOQ_TEST_HOOK"); hook && *hook) {
         if (!pine::start(std::atoi(hook))) {
             std::fprintf(stderr, "the test hook can't listen on port %s\n", hook);
@@ -1028,7 +1149,8 @@ int main(int argc, char** argv)
             if (format != assets::kBaseFormat) {
                 std::error_code ec;
                 ps2_log("[host] %s is in layout %d, this build's is %d: built again from the disc images", base.u8string().c_str(), format, assets::kBaseFormat);
-                // Windows may still have the previous archive open.
+                // Started by an update (port/host/updater.cpp), the old game may still have it open
+                // for a moment (Windows won't remove an open file): waited for, up to 15 seconds.
                 for (int tries = 0; !std::filesystem::remove(base, ec) && std::filesystem::exists(base) && tries < 150; tries++) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 }
@@ -1144,7 +1266,7 @@ int main(int argc, char** argv)
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
         }
     }
-    ps2::cdvd_mark_base();
+    ps2::cdvd_mark_base(); // (what's mounted so far is the base: shared looks are made from it)
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
@@ -1152,6 +1274,9 @@ int main(int argc, char** argv)
             if (!args.assets.empty()) {
                 ps2::status_set("Reading " + args.assets);
                 ps2::cdvd_overlay_open(args.assets);
+                // (a whole tree, a developer's: not looked into for online, so it matches only
+                // itself; a stock game's player can't join)
+                assets::content_add_opaque("the --assets folder", std::filesystem::absolute(std::filesystem::u8path(args.assets)).u8string());
             }
             ps2::cdvd_overlay_prepare(); // (edited DATA.BIN members packed now, not as the game reads them)
             if (mods) {
@@ -1169,10 +1294,70 @@ int main(int argc, char** argv)
             return 0;
         });
     }
+    imoq_mod_bodies_read(); // (the mods' new bodies, once they're mounted: port/assets/mod_bodies.cpp)
+    {
+        assets::ContentId content = assets::content_id();
+        auto join = [](const std::vector<std::string>& v) {
+            std::string s;
+            for (const std::string& n : v) {
+                s += (s.empty() ? "" : ", ") + n;
+            }
+            return s.empty() ? std::string("none") : s;
+        };
+        ps2_log("[mods] online content %.12s: mods others must have: %s; looks only: %s", content.fingerprint.c_str(), join(content.shared_mods).c_str(),
+            join(content.visual_mods).c_str());
+    }
     if (!args.dump_all_textures.empty()) {
         int n = disc ? busy("Dumping every texture", [&] { return dump_all_textures(std::filesystem::u8path(args.dump_all_textures)); }) : 0;
         host::shutdown();
         return n > 0 ? 0 : 1;
+    }
+    if (!args.npc_look_in.empty()) {
+        // (mmo-server gap 7) what the engine server's spawn_npc{ look = } offers: the body, then
+        // the body look's recipe (net/looks.cpp set_npc_look); imoq_mmo serves it as it is
+        int ok = 0;
+        std::vector<uint8_t> bytes;
+        std::error_code ec;
+        if (std::filesystem::is_directory(std::filesystem::u8path(args.npc_look_in), ec)) {
+            try { // (a mod's unpacked body, as mods keep them)
+                bytes = assets::ccs_pack(std::filesystem::u8path(args.npc_look_in));
+            }
+            catch (const std::exception& e) {
+                std::printf("can't pack %s: %s\n", args.npc_look_in.c_str(), e.what());
+            }
+        }
+        else {
+            std::ifstream in(std::filesystem::u8path(args.npc_look_in), std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        std::string why, whys;
+        for (int body = 0; disc && !bytes.empty() && body < 18 && !ok; body++) {
+            assets::looks::Item item;
+            if (assets::looks::body_look(body, bytes, &item, &why)) {
+                std::vector<uint8_t> blob(1, static_cast<uint8_t>(body));
+                blob.insert(blob.end(), item.blob.begin(), item.blob.end());
+                std::ofstream out(std::filesystem::u8path(args.npc_look_out), std::ios::binary);
+                out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+                ok = out.good() ? 1 : 0;
+                std::printf("%s: body %d, %s (%zu bytes)%s\n", args.npc_look_out.c_str(), body, item.what.c_str(), blob.size(), ok ? "" : ": couldn't write it");
+            }
+            else if (whys.find(why) == std::string::npos) {
+                whys += (whys.empty() ? "" : "; ") + why;
+            }
+        }
+        if (!ok && !bytes.empty()) {
+            std::printf("%s fits no body: %s\n", args.npc_look_in.c_str(), whys.c_str());
+        }
+        else if (bytes.empty()) {
+            std::printf("can't read %s\n", args.npc_look_in.c_str());
+        }
+        host::shutdown();
+        return ok ? 0 : 1;
+    }
+    if (args.looks_selftest) {
+        int failures = disc ? assets::looks::selftest() : 1;
+        host::shutdown();
+        return failures ? 1 : 0;
     }
 #endif
 #ifdef IMOQ_BUILD_GAME
@@ -1230,8 +1415,54 @@ int main(int argc, char** argv)
         assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
     }
 #endif
-    host::set_title(port::window_title(ps2::cdvd_boot_file())); // "Aura - " and the game on the disc
+    host::set_title(port::window_title(ps2::cdvd_boot_file()) + copy); // "Aura - " and the game on the disc
 
+    if (args.online.name.empty()) {
+        args.online.name = "Player";
+    }
+    args.online.build = IMOQ_ONLINE_BUILD; // (port/net/online_build.h)
+#ifdef IMOQ_HAVE_ASSETS
+    {
+        // The game data players in a session must share: the base and the mods' shared files
+        // (assets/content.cpp; looks, sound and wording may differ).
+        assets::ContentId content = assets::content_id();
+        args.online.content = content.fingerprint;
+        for (const std::string& m : content.shared_mods) {
+            args.online.content_mods += (args.online.content_mods.empty() ? "" : ", ") + m;
+        }
+    }
+#endif
+    online::looks::set_mode(args.looks == "on" || args.looks == "send", args.looks == "on" || args.looks == "receive");
+    online::set_defaults(args.online); // the Online window hosts and joins with these
+    if (const char* t = std::getenv("IMOQ_TEST_LOBBY"); t && *t && !args.online.lobby.empty()) {
+        // Test aid: list the lobby's sessions at start (=join: and join the first that takes this
+        // game: a browser joins by a session's WebSocket address), for the lobby without its window.
+        std::vector<net::LobbySession> v;
+        std::string err;
+        if (!net::lobby_list(args.online.lobby, args.online.build, &v, &err)) {
+            ps2_log("[test] lobby %s: %s", args.online.lobby.c_str(), err.c_str());
+        }
+        for (const net::LobbySession& ls : v) {
+            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'", ls.id, ls.name.c_str(), ls.players, ls.max,
+                ls.content, ls.mods.c_str(), ls.ws.c_str());
+        }
+        ps2_log("[test] lobby listed %zu session(s)", v.size());
+        if (std::strcmp(t, "join") == 0 && !args.online_on) {
+            for (const net::LobbySession& ls : v) {
+#ifdef __EMSCRIPTEN__
+                if (ls.ws.empty()) {
+                    continue;
+                }
+#endif
+                if (online::join_lobby_session(ls)) {
+                    break;
+                }
+            }
+        }
+    }
+    if (args.online_on) {
+        online::start(args.online);
+    }
     ps2::sound_rpc_init();
     // The game (or the self test) gives its entry point and hooks in one call (game_hooks.h).
     static imoq_game_hooks game = {};
@@ -1836,6 +2067,7 @@ int main(int argc, char** argv)
     timeEndPeriod(1);
 #endif
     int code = ps2::kernel_exited() ? ps2::kernel_exit_code() : 0;
+    online::stop(); // tells the others
     host::shutdown();
 #ifndef __EMSCRIPTEN__
     if (host::config::restart_requested()) {

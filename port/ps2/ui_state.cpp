@@ -68,6 +68,8 @@ namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
 std::atomic<unsigned long long> g_fx_hidden { 0 }, g_fx_hidden_party { 0 };
 std::atomic<int> g_dialog_req { 0 };
+std::atomic<int> g_trade_req { -1 };
+std::atomic<long long> g_trade_req_ms { 0 };
 std::deque<imoq_autosave> g_autosave; // (g_mutex)
 int g_name_kind = 0; // (g_mutex) the registration screen's asked-for action
 char g_name_text[32];
@@ -134,6 +136,12 @@ void dialog_request(int choice)
 {
     g_dialog_req_ms.store(static_cast<long long>(now_ms()), std::memory_order_relaxed);
     g_dialog_req.store(choice < 0 ? 1 : 2 + choice, std::memory_order_release);
+}
+
+void trade_request(int peer)
+{
+    g_trade_req_ms.store(static_cast<long long>(now_ms()), std::memory_order_relaxed);
+    g_trade_req.store(peer, std::memory_order_release);
 }
 
 std::mutex g_protected_mutex;
@@ -230,6 +238,15 @@ extern "C" void imoq_autosave_done(int file, int ok, const char* why)
     }
 }
 
+extern "C" int imoq_ui_trade_request_take(void)
+{
+    int r = ps2::g_trade_req.exchange(-1, std::memory_order_acq_rel);
+    if (r >= 0 && static_cast<long long>(ps2::now_ms()) - ps2::g_trade_req_ms.load(std::memory_order_relaxed) > 1000) {
+        return -1; // (stale)
+    }
+    return r;
+}
+
 extern "C" int imoq_ui_dialog_take(void)
 {
     int r = ps2::g_dialog_req.exchange(0, std::memory_order_acq_rel);
@@ -274,7 +291,25 @@ namespace ps2 {
 namespace {
 std::atomic<bool> g_menu_hidden { false };
 std::atomic<bool> g_menu_close { false };
+std::atomic<bool> g_personal_claimed { false }; // a drawing mod claims the Personal button (menu.claim)
+std::atomic<int> g_personal_pressed { 0 };      // presses the game left to it, not yet told
+std::atomic<bool> g_personal_open { false };     // menu.open("personal"): the game's menu after all
 } // namespace
+
+void personal_open_request()
+{
+    g_personal_open.store(true, std::memory_order_relaxed);
+}
+
+void personal_set_claimed(bool on)
+{
+    g_personal_claimed.store(on, std::memory_order_relaxed);
+}
+
+bool personal_pressed_take()
+{
+    return g_personal_pressed.exchange(0) > 0;
+}
 
 void menu_set_hidden(bool on)
 {
@@ -290,6 +325,21 @@ void menu_close_request()
 extern "C" int imoq_menu_hidden(void)
 {
     return ps2::g_menu_hidden.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+extern "C" int imoq_personal_claimed(void)
+{
+    return ps2::g_personal_claimed.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+extern "C" void imoq_personal_press(void)
+{
+    ps2::g_personal_pressed.fetch_add(1);
+}
+
+extern "C" int imoq_personal_open_take(void)
+{
+    return ps2::g_personal_open.exchange(false) ? 1 : 0;
 }
 
 extern "C" int imoq_menu_close_take(void)
