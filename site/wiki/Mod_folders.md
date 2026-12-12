@@ -17,6 +17,7 @@ A mod folder is laid out like the game's unpacked data, and holds only what it c
 | `LANG/<id>/` | A selectable [[Mod_folders#translations|translation]] and optional artwork. |
 | `LANG/game.json`, `LANG/ui.json`, `LANG/font.ttf` | Overrides for Aura’s menus and interface across all languages. |
 | `ui/*.lua`, `ui/**.png`, `ui/**.ttf` | A UI mod's scripts, images and fonts ([[UI_mods]]). |
+| `bodies.json` | New player bodies ([[New_bodies]]). |
 | Any other path | A whole file of the game's data, by its path on the disc. |
 
 A zip may hold this layout at its top, or one folder down (a zip made of the mod's folder).

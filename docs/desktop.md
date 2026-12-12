@@ -12,6 +12,7 @@ Click the desktop's **Start** button or press Start on the controller to open **
 | Game | Language, gameplay, autosave, Discord status and startup options |
 | Data | Game data, saves folder, rebuild and Mods |
 | Mods | Enable, disable and reorder installed mods |
+| Updates | Check, download and install a game update |
 
 A list longer than the window ends with **More**, which steps through its pages.
 
@@ -67,5 +68,8 @@ The first choice has no final consonant. Use the system IME for kanji.
 
 ## The World
 
-Choose **The World** from the desktop to reach the game's login and load a save. Back up the whole
-`memcard` folder, including the save extension files.
+Choose **The World** on the desktop. The sign-in screen lets you log in alone, host a session, join by address (the official server, `dothack.online`, is filled in) or choose a session from a lobby. A failed join leaves the reason on the sign-in screen. See [Online play](online.md) and the [server guide](mmo-admins.md).
+
+## Updates
+
+In **PC Settings → Updates**, check for a release, download it, then choose **Install and restart**. The game checks the download against its `update.json` manifest. Saves, mods and game data stay in the installation. The dedicated server uses [its own updater](mmo-admins.md#updating) and `server-update.json`.

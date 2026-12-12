@@ -3,6 +3,10 @@ aura.example.org {
     encode zstd gzip
     file_server
 
+    # Optional game server and lobby.
+    reverse_proxy /imoq 127.0.0.1:47267
+    reverse_proxy /lobby 127.0.0.1:47268
+
     header /play/* {
         Cross-Origin-Opener-Policy "same-origin"
         Cross-Origin-Embedder-Policy "require-corp"
@@ -10,5 +14,5 @@ aura.example.org {
     }
     @wasm path *.wasm
     header @wasm Content-Type "application/wasm"
-    header /downloads.json Cache-Control "no-cache"
+    header /*update.json Cache-Control "no-cache"
 }
