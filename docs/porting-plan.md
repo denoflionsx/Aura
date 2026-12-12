@@ -1,6 +1,6 @@
 # Porting plan
 
-IMOQ_Recomp turns the 100% matching decompilation in `IMOQ_Decomp/` into a
+Aura turns the 100% matching decompilation in `IMOQ_Decomp/` into a
 native 64-bit Windows and Linux game. It is a **source port**: the game's C/C++
 is recompiled for x86-64, and everything it linked from Sony's SDK is replaced
 by a PC implementation. This follows the projects below rather than static

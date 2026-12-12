@@ -56,7 +56,7 @@ The basic run, offscreen, from a scratch folder:
 mkdir -p /tmp/run1 && cp -r ~/my-memcard /tmp/run1/memcard && cd /tmp/run1 && \
 env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
     IMOQ_MEMCARD=/tmp/run1/memcard \
-    timeout 600 ~/IMOQ_Recomp/build/v-linux/imoq --base ~/game/base.zip --no-mods --frames 4000 > out.txt 2>&1
+    timeout 600 ~/Aura/build/v-linux/imoq --base ~/game/base.zip --no-mods --frames 4000 > out.txt 2>&1
 ```
 
 - **Offscreen:** `SDL_VIDEO_DRIVER=offscreen`, with `DISPLAY` and `WAYLAND_DISPLAY` unset, so no
@@ -170,9 +170,9 @@ probe() {
     rm -rf "$dir" && mkdir -p "$dir" && cp -r ~/test-saves/card1 "$dir/memcard"
     (cd "$dir" && env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy \
         IMOQ_MEMCARD="$dir/memcard" IMOQ_INPUT="$input" IMOQ_DUMP_FRAME=$first IMOQ_DUMP_EVERY=$every \
-        timeout 900 ~/IMOQ_Recomp/build/v-linux/imoq --base ~/game/base.zip --no-mods --deterministic \
+        timeout 900 ~/Aura/build/v-linux/imoq --base ~/game/base.zip --no-mods --deterministic \
         --frames "$last" "$@" > out.txt 2>&1)
-    python3 ~/IMOQ_Recomp/tools/contact_sheet.py "$dir" 4 4 "/tmp/probe/$name.png"
+    python3 ~/Aura/tools/contact_sheet.py "$dir" 4 4 "/tmp/probe/$name.png"
 }
 ```
 
