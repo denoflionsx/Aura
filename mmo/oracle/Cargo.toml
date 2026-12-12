@@ -1,0 +1,15 @@
+[package]
+name = "imoq_oracle"
+version = "0.1.0"
+edition = "2021"
+description = "Checks imoq_rules against the engine's IMOQ_ORACLE traces (docs/mmo-server.md, milestone 0)"
+
+[[bin]]
+name = "imoq_oracle"
+path = "src/main.rs"
+
+[dependencies]
+imoq_rules = { path = "../rules" }
+imoq_data = { path = "../data" }
+imoq_world = { path = "../world" }
+serde_json = "1"
