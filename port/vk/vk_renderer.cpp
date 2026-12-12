@@ -3,9 +3,11 @@
 #include "vk/vk_renderer.h"
 
 #include "include/pc_timestep.h"
+#include "include/pc_vk_render.h"
 #include "ps2/ps2_log.h"
 #include "ps2/timestep.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -252,7 +254,7 @@ void Renderer::shutdown()
             &pipe_post_noise_, &pipe_post_invert_, &pipe_amb_down_, &pipe_amb_blur_, &pipe_amb_temp_, &pipe_present_ })
         kill_pipe(*p);
 
-    for (VkRenderPass* r : { &rp_scene_clear_, &rp_scene_load_, &rp_post_1x_, &rp_post_1x_blend_ }) kill_rp(*r);
+    for (VkRenderPass* r : { &rp_scene_clear_, &rp_scene_load_, &rp_scene_single_, &rp_post_1x_, &rp_post_1x_blend_ }) kill_rp(*r);
     for (VkShaderModule& m : shaders_) if (m) { vkDestroyShaderModule(dev, m, nullptr); m = VK_NULL_HANDLE; }
     for (VkPipelineLayout* l : { &pl_mesh_, &pl_ui_, &pl_shadow_vol_, &pl_shadow_comp_, &pl_dof_, &pl_post_, &pl_ambient_, &pl_present_ }) kill_pl(*l);
     kill_dsl(set_layout_mesh_ubo_);
@@ -412,7 +414,7 @@ void Renderer::destroy_scene_targets()
         if (t->view) erase_tex_sets(t->view);
         destroy_target(*t);
     }
-    for (VkRenderPass* r : { &rp_scene_clear_, &rp_scene_load_ }) if (*r) { vkDestroyRenderPass(dev, *r, nullptr); *r = VK_NULL_HANDLE; }
+    for (VkRenderPass* r : { &rp_scene_clear_, &rp_scene_load_, &rp_scene_single_ }) if (*r) { vkDestroyRenderPass(dev, *r, nullptr); *r = VK_NULL_HANDLE; }
     scene_w_ = scene_h_ = 0;
     prev_scene_valid_ = tick_scene_kept_ = false;
 }
@@ -457,14 +459,25 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     if (!create_target(dof_coc_rt_, hw, hh, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, kColSamp, VK_IMAGE_ASPECT_COLOR_BIT)
         || !create_target(dof_bokeh_rt_, hw, hh, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, kColSamp, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
 
-    auto make_scene_rp = [&](bool clear, VkRenderPass& out_rp) -> bool {
+    VkResolveModeFlagBits stencil_resolve = VK_RESOLVE_MODE_NONE;
+    if (msaa) {
+        VkPhysicalDeviceDepthStencilResolveProperties resolve { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES };
+        VkPhysicalDeviceProperties2 properties { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &resolve };
+        vkGetPhysicalDeviceProperties2(ctx_.physical_device(), &properties);
+        if (!resolve.independentResolveNone) {
+            stencil_resolve = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+        }
+    }
+
+    // Single-pass scenes only need the final color outside tile memory.
+    auto make_scene_rp = [&](bool clear, VkAttachmentStoreOp store, VkRenderPass& out_rp) -> bool {
         VkAttachmentLoadOp lo = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         VkImageLayout c_init = clear ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         VkImageLayout d_init = clear ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         if (!msaa) {
             VkAttachmentDescription atts[2] = {
                 { 0, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, lo, VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, c_init, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
-                { 0, ds_fmt, VK_SAMPLE_COUNT_1_BIT, lo, VK_ATTACHMENT_STORE_OP_STORE, lo, VK_ATTACHMENT_STORE_OP_STORE, d_init, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
+                { 0, ds_fmt, VK_SAMPLE_COUNT_1_BIT, lo, store, lo, store, d_init, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
             };
             VkAttachmentReference cref { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL }, dref { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
             VkSubpassDescription sub { 0, VK_PIPELINE_BIND_POINT_GRAPHICS, 0, nullptr, 1, &cref, nullptr, &dref, 0, nullptr };
@@ -472,21 +485,25 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
             return vkCreateRenderPass(dev, &ci, nullptr, &out_rp) == VK_SUCCESS;
         }
         VkAttachmentDescription2 atts[4] = {
-            { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, VK_FORMAT_R8G8B8A8_UNORM, samples, lo, VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, c_init, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
-            { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, ds_fmt, samples, lo, VK_ATTACHMENT_STORE_OP_STORE, lo, VK_ATTACHMENT_STORE_OP_STORE, d_init, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
+            { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, VK_FORMAT_R8G8B8A8_UNORM, samples, lo, store, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, c_init, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
+            { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, ds_fmt, samples, lo, store, lo, store, d_init, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
             { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
-            { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, ds_fmt, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
+            { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, nullptr, 0, ds_fmt, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, store, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
         };
         VkAttachmentReference2 cref { VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT };
         VkAttachmentReference2 dref { VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT };
         VkAttachmentReference2 rref { VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT };
         VkAttachmentReference2 drref { VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, 3, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT };
-        VkSubpassDescriptionDepthStencilResolve ds_res { VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE, nullptr, VK_RESOLVE_MODE_SAMPLE_ZERO_BIT, VK_RESOLVE_MODE_NONE, &drref };
+        VkSubpassDescriptionDepthStencilResolve ds_res { VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE, nullptr, VK_RESOLVE_MODE_SAMPLE_ZERO_BIT, stencil_resolve, &drref };
         VkSubpassDescription2 sub { VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2, &ds_res, 0, VK_PIPELINE_BIND_POINT_GRAPHICS, 0, 0, nullptr, 1, &cref, &rref, &dref, 0, nullptr };
         VkRenderPassCreateInfo2 ci { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2, nullptr, 0, 4, atts, 1, &sub, 0, nullptr, 0, nullptr };
         return vkCreateRenderPass2(dev, &ci, nullptr, &out_rp) == VK_SUCCESS;
     };
-    if (!make_scene_rp(true, rp_scene_clear_) || !make_scene_rp(false, rp_scene_load_)) return false;
+    if (!make_scene_rp(true, VK_ATTACHMENT_STORE_OP_STORE, rp_scene_clear_)
+        || !make_scene_rp(false, VK_ATTACHMENT_STORE_OP_STORE, rp_scene_load_)
+        || !make_scene_rp(true, VK_ATTACHMENT_STORE_OP_DONT_CARE, rp_scene_single_)) {
+        return false;
+    }
 
     VkImageView scene_views[4] = { msaa ? scene_color_msaa_.view : scene_color_1x_.view, scene_depth_.view, scene_color_1x_.view, scene_depth_1x_.view };
     if (!create_fb(rp_scene_clear_, scene_views, msaa ? 4u : 2u, w, h, fb_scene_)
@@ -504,7 +521,7 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
         if (msaa && (!create_target(map_color_msaa_, m, m, VK_FORMAT_R8G8B8A8_UNORM, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
             || !create_target(map_depth_1x_, m, m, ds_fmt, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) return false;
         VkImageView map_views[4] = { msaa ? map_color_msaa_.view : map_color_1x_.view, map_depth_.view, map_color_1x_.view, map_depth_1x_.view };
-        if (!create_fb(rp_scene_clear_, map_views, msaa ? 4u : 2u, m, m, fb_map_)) return false;
+        if (!create_fb(rp_scene_single_, map_views, msaa ? 4u : 2u, m, m, fb_map_)) return false;
         if (first) {
             ctx_.submit_immediate([&](VkCommandBuffer c) {
                 VkClearColorValue none {{ 0, 0, 0, 0 }};
@@ -924,10 +941,9 @@ void Renderer::bind_textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout 
 void Renderer::draw_fullscreen(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb, uint32_t w, uint32_t h,
     VkPipeline pipe, VkPipelineLayout pl, const void* pc, uint32_t pc_sz, const VkRect2D* scissor)
 {
-    VkRect2D area { { 0, 0 }, { w, h } };
-    VkRect2D sc = scissor ? *scissor : area;
+    VkRect2D sc = scissor ? *scissor : VkRect2D { {}, { w, h } };
     VkViewport vp { 0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1 };
-    VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp, fb, area, 0, nullptr };
+    VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp, fb, sc, 0, nullptr };
     vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdSetViewport(cmd, 0, 1, &vp);
     vkCmdSetScissor(cmd, 0, 1, &sc);
@@ -1006,7 +1022,6 @@ void Renderer::run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView sr
 
 void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s)
 {
-    if (s.dof_mode == host::DofMode::Off) return;
     copy_scene_color(cmd);
 
     VkImage depth_img = (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) ? scene_depth_1x_.image : scene_depth_.image;
@@ -1228,8 +1243,13 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     skinned_tex_.assign(curr.skinned_meshes.size(), &assets_.white_texture());
     dyn_tex_.assign(curr.dynamic_prims.size(), &assets_.white_texture());
 
+    auto breaks_scene = [&](const render::PostFxCmd& fx) {
+        return fx.kind != PC_VK_POSTFX_SHADOW_END && (fx.kind != PC_VK_POSTFX_DOF || s.dof_mode != host::DofMode::Off);
+    };
+    bool split_scene = std::any_of(curr.post_fx.begin(), curr.post_fx.end(), breaks_scene);
     for (size_t i = 0; i < curr.static_meshes.size(); i++) {
         const auto& m = curr.static_meshes[i];
+        split_scene |= m.mat.fb_sample == 2u;
         if (!m.dynamic_verts) resolved_static_[i] = assets_.get_static_mesh(cmd, fi, m);
         if ((m.mat.prim & 0x10u) && m.mat.fb_sample == 0) static_tex_[i] = &assets_.get_texture(cmd, fi, m.mat);
     }
@@ -1239,6 +1259,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             skinned_tex_[i] = &assets_.get_texture(cmd, fi, curr.skinned_meshes[i].mat);
     }
     for (size_t i = 0; i < curr.dynamic_prims.size(); i++) {
+        split_scene |= curr.dynamic_prims[i].mat.fb_sample == 2u;
         if ((curr.dynamic_prims[i].mat.prim & 0x10u) && curr.dynamic_prims[i].mat.fb_sample == 0)
             dyn_tex_[i] = &assets_.get_texture(cmd, fi, curr.dynamic_prims[i].mat);
     }
@@ -1294,20 +1315,35 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         int base = head_slot * static_cast<int>(kHeadSize);
         return { { base + x0, y0 }, { static_cast<uint32_t>(std::max(0, x1 - x0)), static_cast<uint32_t>(std::max(0, y1 - y0)) } };
     };
-    auto begin_scene_rp = [&](bool clear) {
-        if (in_scene_rp || heads_pass) return;
+    auto end_scene_rp = [&]() {
+        if (in_scene_rp) {
+            vkCmdEndRenderPass(cmd);
+            in_scene_rp = false;
+            bound = {};
+        }
+    };
+    auto begin_scene_rp = [&](bool clear, bool snapshot = false) {
+        if (heads_pass || (in_scene_rp && !snapshot)) {
+            return;
+        }
+        if (snapshot) {
+            end_scene_rp();
+        }
         bool restore = !clear && msaa_needs_restore && scene_samples_ != VK_SAMPLE_COUNT_1_BIT && pipe_msaa_restore_;
-        if (restore) copy_scene_color(cmd);
+        if (restore || snapshot) {
+            copy_scene_color(cmd);
+        }
 
         VkClearValue clears[2] {};
         clears[0].color = {{ (curr.clear_rgba & 0xFFu) / 255.0f, ((curr.clear_rgba >> 8) & 0xFFu) / 255.0f, ((curr.clear_rgba >> 16) & 0xFFu) / 255.0f, 1.0f }};
         clears[1].depthStencil = { 0.0f, 0 };
-        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, clear ? rp_scene_clear_ : rp_scene_load_,
+        VkRenderPass first_pass = split_scene ? rp_scene_clear_ : rp_scene_single_;
+        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, clear ? first_pass : rp_scene_load_,
             fb_scene_, { {}, { scene_w_, scene_h_ } }, clear ? 2u : 0u, clear ? clears : nullptr };
         vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
         VkViewport vp { 0, 0, static_cast<float>(scene_w_), static_cast<float>(scene_h_), 0, 1 };
         vkCmdSetViewport(cmd, 0, 1, &vp);
-        in_scene_rp = true; // (bound is reset: it starts so and end_scene_rp resets it)
+        in_scene_rp = true;
 
         if (restore) { // (raw binds: bound stays reset)
             VkRect2D full_sc { {}, { scene_w_, scene_h_ } };
@@ -1321,7 +1357,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             msaa_needs_restore = false;
         }
     };
-    auto end_scene_rp = [&]() { if (in_scene_rp) { vkCmdEndRenderPass(cmd); in_scene_rp = false; bound = {}; } };
 
     begin_scene_rp(true);
 
@@ -1507,8 +1542,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             }
             const render::Mat4* cam_vp = ictx_.find_camera_vp(m.camera_id);
             if (!cam_vp) return;
-            if (m.mat.fb_sample == 2u && !heads_pass) { end_scene_rp(); copy_scene_color(cmd); }
-            begin_scene_rp(false);
+            begin_scene_rp(false, m.mat.fb_sample == 2u);
             render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_static, m));
             uint32_t ef = ((m.model_type & 1u) ? 1u : 0u) | ((m.model_type & 0x200u) ? (1u << 6) : 0u);
             draw_3d_mesh(nullptr, {}, 0, mvp, m.light_normal, m.light_color, m.fog, m.fog_color, m.mat, m.scissor, static_tex_[dc.index], ef, uu, uv, [&] {
@@ -1593,30 +1627,35 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             if (!ui_vbo.buffer || !dp.vert_count) continue;
             if (dp.map && curr.map_offscreen) continue; // (a UI mod draws the map picture instead)
             if (shadows_accumulated && dp.is_2d) flush_shadows(batch_shadow_alpha);
-            if (dp.mat.fb_sample == 2u) { end_scene_rp(); copy_scene_color(cmd); }
-
-            begin_scene_rp(false);
+            begin_scene_rp(false, dp.mat.fb_sample == 2u);
             draw_dyn(dp, dc.index, false);
         }
         else if (dc.kind == render::CommandKind::PostFx) {
             const auto& fx = curr.post_fx[dc.index];
-            if (fx.kind == 5) { flush_shadows(fx.color > 0 ? static_cast<int>(fx.color) : batch_shadow_alpha, &fx.scissor); continue; }
+            if (fx.kind == PC_VK_POSTFX_SHADOW_END) {
+                flush_shadows(fx.color > 0 ? static_cast<int>(fx.color) : batch_shadow_alpha, &fx.scissor);
+                continue;
+            }
             if (shadows_accumulated) flush_shadows(batch_shadow_alpha);
+            if (!breaks_scene(fx)) {
+                continue;
+            }
             end_scene_rp();
-            if (fx.kind == 1) {
+            if (fx.kind == PC_VK_POSTFX_DOF) {
                 // Coalesce a repeated DoF pass (ccBufferShade_sc emits two back-to-back); passes at different depths stay
                 // separate: they are two tiers of blur.
                 render::PostFxCmd merged = fx;
                 float a_acc = gs_alpha(merged.color);
                 while (cmd_i + 1 < curr.commands.size() && curr.commands[cmd_i + 1].kind == render::CommandKind::PostFx) {
                     const auto& nx = curr.post_fx[curr.commands[cmd_i + 1].index];
-                    if (nx.kind != 1 || nx.z_pos != merged.z_pos || nx.proj_a != merged.proj_a || nx.proj_b != merged.proj_b) break;
+                    if (nx.kind != PC_VK_POSTFX_DOF || nx.z_pos != merged.z_pos || nx.proj_a != merged.proj_a || nx.proj_b != merged.proj_b) break;
                     cmd_i++;
                     float an = gs_alpha(nx.color);
                     a_acc = std::min(1.0f, a_acc + an * (1.0f - a_acc));
                 }
                 merged.color = (merged.color & 0x00FFFFFFu) | (static_cast<uint32_t>(std::round(a_acc * 128.0f)) << 24);
-                if (s.dof_mode != host::DofMode::Off) { run_dof_pass(cmd, fi, merged, s); if (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true; }
+                run_dof_pass(cmd, fi, merged, s);
+                msaa_needs_restore = scene_samples_ != VK_SAMPLE_COUNT_1_BIT;
             } else if (fx.kind == 3) {
                 // Batch consecutive scanline noise bands (ccRasterNoizeSDM emits 8 bands/frame) into 1 copy + 1 render pass.
                 size_t cnt = 1;
@@ -1735,7 +1774,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         VkClearValue clears[2] {};
         clears[0].color = {{ 0, 0, 0, 0 }};
         clears[1].depthStencil = { 0.0f, 0 };
-        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp_scene_clear_, fb_map_, { {}, { kMapSize, kMapSize } }, 2u, clears };
+        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rp_scene_single_, fb_map_, { {}, { kMapSize, kMapSize } }, 2u, clears };
         vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdSetViewport(cmd, 0, 1, &map_vp);
         for (const auto& dc : curr.commands) {

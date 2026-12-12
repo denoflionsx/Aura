@@ -1042,14 +1042,13 @@ GS_INLINE bool alpha_pass(const Ctx& c, int a)
     }
 }
 
-// `zi_known`: the Z element index when the caller has already computed it (else ~0u).
-template <class F = Dyn> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, uint32_t z, uint32_t rgba, uint32_t zi_known = ~0u)
+template <class F> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, uint32_t z, uint32_t rgba, uint32_t zi)
 {
     if (c.scanmsk >= 2 && (static_cast<uint32_t>(y) & 1) == (c.scanmsk & 1)) {
         return;
     }
     bool write_fb = true;
-    bool write_z = !c.zmsk;
+    bool write_z = c.zte && !c.zmsk;
     bool rgb_only = false;
     int a = static_cast<int>(rgba >> 24);
     if (c.ate && !alpha_pass(c, a)) {
@@ -1078,27 +1077,6 @@ template <class F = Dyn> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, u
         if (((dst >> 31) != 0) != c.datm) {
             return;
         }
-    }
-
-    uint32_t zi = 0;
-    if (c.zte) {
-        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
-        uint32_t zz = std::min(z, zmax);
-        const bool zfast = fast_psm(c.zpsm); // all valid Z formats
-        zi = !zfast ? 0 : zi_known != ~0u ? zi_known : pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-        if (c.ztst != 1) {
-            if (c.ztst == 0) {
-                return;
-            }
-            uint32_t old = zfast ? load_index(c.zpsm, zi) : read_pixel(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-            if (c.ztst == 2 ? zz < old : zz <= old) {
-                return;
-            }
-        }
-        z = zz;
-    }
-    else {
-        write_z = false;
     }
 
     if (write_fb) {
@@ -1172,17 +1150,23 @@ std::atomic<uint64_t> g_cat_prims[32];
 template <class F = Dyn> GS_INLINE void shade(const Ctx& c, int x, int y, const Frag& fr, const Vertex& flat)
 {
     ++*t_pixel_counter;
-    // Early depth test: a fragment failing it writes nothing in any mode, so skip texturing.
-    // draw_pixel repeats the test (on a cached line) and does the writes.
-    uint32_t zi = ~0u;
-    if (c.zte && c.ztst >= 2 && fast_psm(c.zpsm)) {
-        double zd = fr.z < 0.0 ? 0.0 : fr.z > 4294967295.0 ? 4294967295.0 : fr.z;
-        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
-        uint32_t zz = std::min(static_cast<uint32_t>(zd), zmax);
-        zi = pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-        uint32_t old = load_index(c.zpsm, zi);
-        if (c.ztst == 2 ? zz < old : zz <= old) {
+    // Test once before texturing and reuse the index for the write.
+    uint32_t z = 0, zi = 0;
+    if (c.zte && (c.ztst != 1 || !c.zmsk)) {
+        if (c.ztst == 0) {
             return;
+        }
+        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
+        z = static_cast<uint32_t>(std::clamp(fr.z, 0.0, static_cast<double>(zmax)));
+        bool indexed = fast_psm(c.zpsm);
+        if (indexed) {
+            zi = pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+        }
+        if (c.ztst >= 2) {
+            uint32_t old = indexed ? load_index(c.zpsm, zi) : read_pixel(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+            if (c.ztst == 2 ? z < old : z <= old) {
+                return;
+            }
         }
     }
     int r, g, b, a;
@@ -1226,8 +1210,7 @@ template <class F = Dyn> GS_INLINE void shade(const Ctx& c, int x, int y, const 
         }
         rgba = out;
     }
-    double z = fr.z < 0.0 ? 0.0 : fr.z > 4294967295.0 ? 4294967295.0 : fr.z;
-    draw_pixel<F>(c, x, y, static_cast<uint32_t>(z), rgba, zi);
+    draw_pixel<F>(c, x, y, z, rgba, zi);
 }
 
 Frag frag_of(const Vertex& v)

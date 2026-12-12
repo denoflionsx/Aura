@@ -62,8 +62,25 @@ uint32_t unpack_elements(const Unit& u, uint32_t num)
     return (num / u.wl) * u.cl + std::min(num % u.wl, u.cl);
 }
 
-// UNPACK without mask, in the plain mode, of any format but V4-5: elements of VN+1
-// components of (32 >> VL) bits, sign- or zero-extended; V2 repeats X/Y into Z/W, S fills all.
+// Widen all four lanes together on SSE4.1 and NEON.
+template <typename Component>
+void Unpack_V4(uint8_t* destination, const uint8_t* source, uint32_t count)
+{
+    if constexpr (sizeof(Component) == 4) {
+        std::memcpy(destination, source, count * 16);
+    }
+    else {
+        using Packed = Component __attribute__((ext_vector_type(4)));
+        using Expanded = uint32_t __attribute__((ext_vector_type(4)));
+        for (uint32_t index = 0; index < count; ++index) {
+            Packed packed;
+            std::memcpy(&packed, source + index * sizeof(Packed), sizeof(Packed));
+            Expanded expanded = __builtin_convertvector(packed, Expanded);
+            std::memcpy(destination + index * sizeof(Expanded), &expanded, sizeof(Expanded));
+        }
+    }
+}
+
 template <uint32_t VN, uint32_t VL>
 void unpack_typed(Unit& u, bool usn, uint32_t addr, uint32_t num)
 {
@@ -73,6 +90,24 @@ void unpack_typed(Unit& u, bool usn, uint32_t addr, uint32_t num)
     uint32_t wl = u.wl ? u.wl : 1;
     uint32_t cl = u.cl ? u.cl : 1;
     uint32_t mask_qwc = vu.data_qwc - 1;
+    if constexpr (comps == 4) {
+        if (wl == cl) {
+            auto unpack = Unpack_V4<uint32_t>;
+            if constexpr (VL == 1) {
+                unpack = usn ? Unpack_V4<uint16_t> : Unpack_V4<int16_t>;
+            }
+            if constexpr (VL == 2) {
+                unpack = usn ? Unpack_V4<uint8_t> : Unpack_V4<int8_t>;
+            }
+            addr &= mask_qwc;
+            uint32_t first = std::min(num, vu.data_qwc - addr);
+            unpack(vu.data + addr * 16, src, first);
+            if (first < num) {
+                unpack(vu.data, src + first * (16 >> VL), num - first);
+            }
+            return;
+        }
+    }
     auto load = [&](size_t idx) -> uint32_t {
         if constexpr (VL == 0) {
             uint32_t v;
@@ -157,7 +192,7 @@ void exec_unpack(Unit& u)
     int ebits = static_cast<int>(32u >> vl); // bits per component
     int comps = static_cast<int>(vn) + 1;
     bool v45 = vn == 3 && vl == 3; // V4-5: one 16-bit 5:5:5:1 color per element
-    if (!masked && u.mode == 0 && !v45 && !g_unpack_generic_only && unpack_fast(u, vn, vl, usn, addr, num)) {
+    if (!masked && u.mode == 0 && !v45 && u.data_words && !g_unpack_generic_only && unpack_fast(u, vn, vl, usn, addr, num)) {
         return;
     }
     const uint8_t* src = reinterpret_cast<const uint8_t*>(u.data);
@@ -617,12 +652,9 @@ void feed(int unit, const uint32_t* words, size_t count, uint32_t start_pos)
     }
 }
 
-// IMOQ_VIF_SELFTEST=1: the fast UNPACK path against the general one, on random data in
-// every format, sign mode and write cycle. Returns the mismatches.
+// Compare the fast path against the generic decoder.
 int unpack_selftest()
 {
-    vu::Vu& vu = vu::vu1();
-    std::vector<uint8_t> saved(vu.data, vu.data + sizeof(vu.data));
     uint32_t seed = 12345;
     auto rnd = [&] {
         seed = seed * 1103515245u + 12345u;
@@ -632,15 +664,23 @@ int unpack_selftest()
     for (int iter = 0; iter < 2000; iter++) {
         uint32_t vn = rnd() % 4, vl = rnd() % 3;
         Unit u;
-        u.index = 1;
+        u.index = iter % 2;
+        vu::Vu& vu = vu_of(u);
         u.cl = 1 + rnd() % 4;
         u.wl = 1 + rnd() % 4;
         for (uint32_t& r : u.row) {
             r = rnd();
         }
-        uint32_t num = 1 + rnd() % 64;
-        bool usn = rnd() & 1;
-        uint32_t code = (0x60u | vn << 2 | vl) << 24 | num << 16 | (usn ? 0x4000u : 0) | (rnd() % 256);
+        bool wrap = iter < 12;
+        if (wrap) {
+            vn = 3;
+            vl = iter / 4;
+            u.wl = u.cl;
+        }
+        uint32_t num = wrap ? 256 : 1 + rnd() % 256;
+        bool usn = wrap ? (iter & 2) != 0 : (rnd() & 1) != 0;
+        uint32_t address = wrap ? vu.data_qwc - 1 : rnd() % vu.data_qwc;
+        uint32_t code = (0x60u | vn << 2 | vl) << 24 | (num & 0xffu) << 16 | (usn ? 0x4000u : 0) | address;
         uint32_t n = unpack_elements(u, num);
         size_t words = (static_cast<size_t>(n) * ((32u >> vl) * (vn + 1)) + 31) / 32;
         std::vector<uint32_t> data(words);
@@ -650,6 +690,7 @@ int unpack_selftest()
         u.code = code;
         u.data = data.data();
         u.data_words = words;
+        std::vector<uint8_t> saved(vu.data, vu.data + sizeof(vu.data));
         for (size_t i = 0; i < sizeof(vu.data); i++) {
             vu.data[i] = static_cast<uint8_t>(rnd());
         }
@@ -665,8 +706,8 @@ int unpack_selftest()
                 ps2_log("[vif] selftest mismatch: vn %u vl %u usn %d wl %u cl %u num %u", vn, vl, usn, u.wl, u.cl, num);
             }
         }
+        std::memcpy(vu.data, saved.data(), saved.size());
     }
-    std::memcpy(vu.data, saved.data(), saved.size());
     ps2_log("[vif] unpack selftest: %d mismatches in 2000 cases", bad);
     return bad;
 }

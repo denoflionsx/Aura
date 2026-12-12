@@ -221,7 +221,7 @@ private:
     VkPipelineLayout pl_ambient_ = VK_NULL_HANDLE, pl_present_ = VK_NULL_HANDLE;
 
     VkShaderModule shaders_[SH_COUNT] {};
-    VkRenderPass rp_scene_clear_ = VK_NULL_HANDLE, rp_scene_load_ = VK_NULL_HANDLE;
+    VkRenderPass rp_scene_clear_ = VK_NULL_HANDLE, rp_scene_load_ = VK_NULL_HANDLE, rp_scene_single_ = VK_NULL_HANDLE;
     VkRenderPass rp_post_1x_ = VK_NULL_HANDLE, rp_post_1x_blend_ = VK_NULL_HANDLE;
 
     uint32_t scene_w_ = 0, scene_h_ = 0;

@@ -723,6 +723,10 @@ if(NOT IMOQ_BUILD_GAME)
     add_test(NAME selftest COMMAND imoq --frames 600)
     set_tests_properties(selftest PROPERTIES ENVIRONMENT "IMOQ_SELFTEST_EXIT=30" TIMEOUT 30)
 endif()
+if(NOT IMOQ_WEB)
+    add_test(NAME vif_unpack_test COMMAND imoq --gs-backend builtin)
+    set_tests_properties(vif_unpack_test PROPERTIES ENVIRONMENT "IMOQ_VIF_SELFTEST=1;IMOQ_NO_LOG_FILE=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy" TIMEOUT 30)
+endif()
 
 # Refresh optional includes after branch changes.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
