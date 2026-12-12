@@ -1,0 +1,19 @@
+[package]
+name = "imoq_mmo"
+version = "0.1.0"
+edition = "2021"
+description = "The from-scratch server (docs/mmo-server.md): towns and fields for the game's clients"
+
+[[bin]]
+name = "imoq_mmo"
+path = "src/main.rs"
+
+[dependencies]
+imoq_rules = { path = "../rules" }
+imoq_data = { path = "../data" }
+imoq_world = { path = "../world" }
+imoq_net = { path = "../net" }
+imoq_script = { path = "../script" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "=0.32.1", features = ["bundled"] }

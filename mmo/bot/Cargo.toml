@@ -1,0 +1,8 @@
+[package]
+name = "imoq_mmo_bot"
+version = "0.1.0"
+edition = "2021"
+description = "A load test for the mmo server: hundreds of protocol-level players (milestone 10, step 5)"
+
+[dependencies]
+imoq_net = { path = "../net" }
