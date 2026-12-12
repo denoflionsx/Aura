@@ -7041,7 +7041,8 @@ static inline ccAI* FindMessageSender(ccAISystem* system, unsigned short sender,
     int index;
     slot = -1;
 
-    for (index = 0; index < 5; ++index) {
+    // (every entry there is: the list is only as long as the party has been, not the PS2's five)
+    for (index = 0; index < std::ssize(system->entry); ++index) {
         if (system->entry[index] && system->entry[index]->id == s) {
             slot = index;
             return system->entryAI[slot];

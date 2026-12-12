@@ -83,3 +83,10 @@ merge mistakes of ours.
     rows and 10 text lines, so a thread of 6 replies or a post of 10 lines hits it. The PS2's
     divide doesn't trap; a PC crashes (SIGFPE), and a browser stops ("divide by zero", seen on the
     web build's board). Fix: no position (0) when the range is at most one page.
+
+13. **The AI's message system reads five entries of a list that can be shorter** (personal.cpp
+    `FindMessageSender`; personal.h `EntryAI`, `EntryIndex`, the entry's character, `Withdrawal`).
+    `ccAISystem::entry` became an `imoq::Vector` that grows with the party, but these loops still
+    go to 5. When the one looked for is gone (a member left with a message queued), they read past
+    the end: garbage as a pointer, a crash in `SendMessage` (IMOQ_Recomp issue 21). And an entry
+    after the fifth is never found. Fix: loop to `std::ssize(entry)`.
