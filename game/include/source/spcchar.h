@@ -69,6 +69,12 @@ public:
 
     ccSpcChar();
     virtual ~ccSpcChar();
+    // Keep stick jitter from restarting the walk and run animations.
+    void Update_Stick_Gait(float power)
+    {
+        runFlag = power > (runFlag ? 216.0f : 230.0f);
+    }
+
     void SetActNum(int n);
     void SetActNumOld(int n);
     void EquipWeapon();

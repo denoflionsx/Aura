@@ -20,54 +20,22 @@ static const float dircTbl[16] = {
 
 static unsigned char padDeviceFlag;
 
-static int SetAnalogStick(float* dirc, unsigned char* pow, int x, int y)
+static int SetAnalogStick(float* direction, unsigned char* power, int x, int y)
 {
-    int xx;
-    int yy;
-    float f;
-
-    if (x - 128 > 48) {
-        xx = x - 176;
-    }
-    else if (x - 128 < -48) {
-        xx = x - 80;
-    }
-    else {
-        xx = 0;
-    }
-    if (y - 128 > 48) {
-        yy = y - 176;
-    }
-    else if (y - 128 < -48) {
-        yy = y - 80;
-    }
-    else {
-        yy = 0;
+    x -= 128;
+    y -= 128;
+    // Measure travel once along the stick direction, including diagonals.
+    const float radius = sqrtf(static_cast<float>(x * x + y * y));
+    const int strength = static_cast<int>((radius - 48.0f) * (255.0f / 80.0f));
+    if (strength <= 0) {
+        *direction = 0.0f;
+        *power = 0;
+        return 1;
     }
 
-    f = sqrtf(xx * xx + yy * yy);
-    xx = 255.0f * f / 80.0f;
-    if (xx > 255) {
-        xx = 255;
-    }
-    if (xx) {
-        if (y - 128) {
-            f = atan2f(-(x - 128), y - 128);
-            if (f < -3.1415927f) {
-                f = 6.2831855f + f;
-            }
-            *dirc = f;
-        }
-        else {
-            *dirc = 0.0f;
-        }
-
-        *pow = xx;
-        return 0;
-    }
-    *dirc = 0.0f;
-    *pow = 0;
-    return 1;
+    *direction = atan2f(-x, y);
+    *power = radius >= 127.0f ? 255 : static_cast<unsigned char>(strength);
+    return 0;
 }
 
 void ccPad::Init(unsigned char _port, unsigned char _slot)

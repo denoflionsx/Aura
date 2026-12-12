@@ -342,8 +342,8 @@ namespace host {
 bool init(const Options&)
 {
     settings::load();
-    g_shared.sticks.store(0x7F7F7F7Fu); // (centred as input.cpp's stick_byte: 127)
-    g_shared.sticks2.store(0x7F7F7F7Fu);
+    g_shared.sticks.store(0x80808080u);
+    g_shared.sticks2.store(0x80808080u);
     g_shared.coop = ps2::coop() ? 1u : 0u;
     g_shared.pixels_aspect.store(4.0f / 3.0f);
     if (g_gpu.load()) {

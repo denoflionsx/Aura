@@ -600,12 +600,7 @@ int ccPlayer::ControlMove()
             }
 
             moveFlag = 1;
-            if (pow > 230.0f) {
-                runFlag = 1;
-            }
-            else {
-                runFlag = 0;
-            }
+            Update_Stick_Gait(pow);
 
             rr = ccSys->pad[0].dircL;
             if (activeCamPtr->resetFlag) {

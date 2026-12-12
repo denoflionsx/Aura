@@ -52,7 +52,6 @@ const int kIdleFrames = 150;      // player 2 inactive for ~5 s: the AI takes ov
 const float kLeashFar = 1500.0f;  // further than this from Kite: the AI brings them back
 const float kLeashNear = 300.0f;  // ... until this close
 const int kStickDeadzone = 64;    // as ccPlayer::PadLeverPower
-const int kStickRun = 230;        // as ccPlayer::Move
 
 enum Mode {
     FREE,   // the stick moves
@@ -374,7 +373,7 @@ int PC_CoopControl(ccAI* ai)
             }
             if (bp->moveFlag || bp->CheckAction(1)) {
                 bp->moveFlag = 1;
-                bp->runFlag = pow > kStickRun;
+                bp->Update_Stick_Gait(pow);
                 bp->speedRate = bp->runFlag ? 1.0f : (pow / 140.0f > 1.3f ? 1.3f : pow / 140.0f);
             }
         }

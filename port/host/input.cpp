@@ -524,8 +524,7 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
         if (!p) {
             return 0.0f;
         }
-        // Raw deflection: stick pairs get a radial deadzone in stick_bytes(), and digital
-        // controls bound to an axis press at half travel.
+        // Apply the deadzone to each stick as a pair.
         float v = SDL_GetGamepadAxis(p, static_cast<SDL_GamepadAxis>(s.index)) / 32767.0f * static_cast<float>(s.sign);
         return std::clamp(v, 0.0f, 1.0f);
     }
@@ -534,33 +533,24 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
     }
 }
 
-uint8_t stick_byte(float v)
+uint8_t Stick_Byte(float value)
 {
-    // Centred on 127, never 128: the game's SetAnalogStick (syspad.cpp) only computes an
-    // angle when the Y byte differs from 128, so a pure left/right push read as "down".
-    v = std::clamp(v, -1.0f, 1.0f);
-    return static_cast<uint8_t>(std::lround(127.0f + v * (v < 0 ? 127.0f : 128.0f)));
+    return static_cast<uint8_t>(std::clamp(std::lround(128.0f + value * 128.0f), 0L, 255L));
 }
 
-// One stick's two bytes from its four direction levels. A radial deadzone, then the round
-// gate of a modern pad stretched onto the DualShock 2's square one: the game ignores each
-// axis within 48 of centre, so on a round gate diagonals lose their smaller axis and the
-// character snaps to the four directions.
-void stick_bytes(float xneg, float xpos, float yneg, float ypos, uint8_t* bx, uint8_t* by, float most = 1.0f)
+void Stick_Bytes(float x, float y, uint8_t& horizontal, uint8_t& vertical, float limit = 1.0f, float boost_from = 1.0f)
 {
-    float x = xpos - xneg;
-    float y = ypos - yneg;
-    float len = std::sqrt(x * x + y * y);
-    float dz = g_bind.deadzone;
-    if (len <= dz) {
-        *bx = stick_byte(0.0f);
-        *by = stick_byte(0.0f);
+    const float length = std::sqrt(x * x + y * y);
+    if (length <= g_bind.deadzone) {
+        horizontal = vertical = 128;
         return;
     }
-    float mag = std::min(most, (len - dz) / (1.0f - dz)); // Limit movement while walking.
-    float scale = mag / std::max(std::abs(x), std::abs(y));
-    *bx = stick_byte(x * scale);
-    *by = stick_byte(y * scale);
+
+    // Only boost the outer travel. Apply the walk limit last.
+    const float strength = (length - g_bind.deadzone) / (1.0f - g_bind.deadzone);
+    const float scale = std::min(limit, strength + std::max(0.0f, strength - boost_from)) / length;
+    horizontal = Stick_Byte(x * scale);
+    vertical = Stick_Byte(y * scale);
 }
 
 // Mouse look's scale: the game's angle units (65536 a turn) per pixel of motion.
@@ -1167,8 +1157,8 @@ void update()
                     pad.buttons |= kControls[c].bit;
                 }
             }
-            stick_bytes(level[C_LX_NEG], level[C_LX_POS], level[C_LY_NEG], level[C_LY_POS], &pad.lx, &pad.ly, push);
-            stick_bytes(level[C_RX_NEG], level[C_RX_POS], level[C_RY_NEG], level[C_RY_POS], &pad.rx, &pad.ry);
+            Stick_Bytes(level[C_LX_POS] - level[C_LX_NEG], level[C_LY_POS] - level[C_LY_NEG], pad.lx, pad.ly, push, 0.8f);
+            Stick_Bytes(level[C_RX_POS] - level[C_RX_NEG], level[C_RY_POS] - level[C_RY_NEG], pad.rx, pad.ry);
         }
         return pad;
     };

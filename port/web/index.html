@@ -440,8 +440,7 @@ function writePad() {
     for (const code of typing ? [] : held) {
         buttons |= KEY_BUTTONS[code] || 0;
     }
-    // Match the native stick center of 127. The game treats Y = 128 as down.
-    const byte = v => Math.round(127 + Math.max(-1, Math.min(1, v)) * (v < 0 ? 127 : 128));
+    const byte = v => Math.max(0, Math.min(255, Math.round(128 + v * 128)));
     const axis = (minus, plus) => typing ? byte(0) : byte((held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0));
     const p1 = { buttons, lx: axis('KeyA', 'KeyD'), ly: axis('KeyW', 'KeyS'), rx: axis('KeyJ', 'KeyL'), ry: axis('KeyI', 'KeyK') };
     // With one gamepad in co-op, player 1 keeps the keyboard.
@@ -479,7 +478,12 @@ function addGamepad(port, gp, byte) {
         PAD.SELECT, PAD.START, PAD.L3, PAD.R3, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT];
     map.forEach((bit, i) => { if (gp.buttons[i] && gp.buttons[i].pressed) port.buttons |= bit; });
     const dz = v => Math.abs(v) < 0.2 ? 0 : v;
-    if (dz(gp.axes[0]) || dz(gp.axes[1])) { port.lx = byte(gp.axes[0]); port.ly = byte(gp.axes[1]); }
+    if (dz(gp.axes[0]) || dz(gp.axes[1])) {
+        const length = Math.hypot(gp.axes[0], gp.axes[1]);
+        const scale = Math.min(1, length + Math.max(0, length - 0.8)) / length;
+        port.lx = byte(gp.axes[0] * scale);
+        port.ly = byte(gp.axes[1] * scale);
+    }
     if (dz(gp.axes[2]) || dz(gp.axes[3])) { port.rx = byte(gp.axes[2]); port.ry = byte(gp.axes[3]); }
 }
 
