@@ -225,6 +225,12 @@ float2 apply_gs_region_clamp(float2 uv, float2 texSize, uint wms, uint wmt, floa
     return outUV;
 }
 
+#ifdef IMOQ_WGSL
+static const bool kAlphaTest = true;
+#else
+[[vk::constant_id(0)]] const bool kAlphaTest = true;
+#endif
+
 [shader("fragment")]
 float4 fs_main(VSOut input) : SV_Target0
 {
@@ -267,7 +273,7 @@ float4 fs_main(VSOut input) : SV_Target0
     }
 
     // Alpha test + 2-pass AFAIL=FB_ONLY soft-fringe handling
-    if ((uDraw.flags & FLAG_ATEST) != 0u) {
+    if (kAlphaTest && (uDraw.flags & FLAG_ATEST) != 0u) {
         uint atst = (uDraw.flags >> 7) & 7u;
         bool pass = alpha_test_pass(outCol.a, uDraw.matParams.y, atst);
         if ((uDraw.flags & FLAG_AFAIL_PASS) != 0u) {

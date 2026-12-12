@@ -291,8 +291,10 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
         VK_FORMAT_R8G8B8A8_UNORM, {}, { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1 } };
     if (vkCreateImageView(ctx_->device(), &ivci, nullptr, &out.view) != VK_SUCCESS) { retire_texture(out); return false; }
 
+    out.MinAlpha = 255;
     out.MaxAlpha = 0;
     for (size_t index = 3; index < base_bytes; index += 4) {
+        out.MinAlpha = std::min(out.MinAlpha, rgba[index]);
         out.MaxAlpha = std::max(out.MaxAlpha, rgba[index]);
     }
     out.width = w; out.height = h; out.mip_levels = mips;
@@ -324,6 +326,13 @@ const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_
             m.vertex_num, m.model_type, m.vertex_scale, tris, cached.uv_unit_u, cached.uv_unit_v)
         || !upload_buffer(cmd, fi, tris.data(), tris.size() * sizeof(render::StaticVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, cached.vbo)) {
         return nullptr;
+    }
+    cached.UniformAlpha = static_cast<uint8_t>(tris.front().rgba >> 24);
+    for (const auto& vertex : tris) {
+        if ((vertex.rgba >> 24) != cached.UniformAlpha) {
+            cached.UniformAlpha = 0;
+            break;
+        }
     }
     cached.vertex_count = static_cast<uint32_t>(tris.size());
     cached.src_vertex = m.src_vertex; cached.src_normal = m.src_normal; cached.src_color = m.src_color; cached.src_st = m.src_st;

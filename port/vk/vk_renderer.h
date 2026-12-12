@@ -127,7 +127,7 @@ private:
         uint8_t blend_mode, VkSampleCountFlagBits samples, VkPipeline& out,
         const VkPipelineDepthStencilStateCreateInfo* ds = nullptr);
 
-    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned);
+    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, bool alpha_test);
     VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write);
 
     void transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
@@ -153,7 +153,7 @@ private:
     void compute_render_resolution(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect,
         const host::RenderSettings& s, uint32_t& out_w, uint32_t& out_h) const;
     void run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView src_view, const host::RenderSettings& s);
-    void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s);
+    void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s, VkImageView source, VkFramebuffer target);
     void run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, int ps2_w, int ps2_h);
     void run_noise_batch(VkCommandBuffer cmd, uint32_t fi, const render::RenderFrame& curr, size_t first_idx, size_t count);
     void run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
@@ -245,7 +245,7 @@ private:
     VkFramebuffer fb_heads_ = VK_NULL_HANDLE;
     unsigned long long heads_frame_ = 0, head_drawn_[kHeadSlots] = {};
     bool heads_kept_ = false; // the heads picture's targets hold the last pass's slots (loaded, not cleared)
-    VkFramebuffer fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
+    VkFramebuffer fb_dof_copy_ = VK_NULL_HANDLE, fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
 
     static constexpr uint32_t kAmbW = 64, kAmbH = 36;
     RenderTarget amb_down_rt_, amb_ping_rt_, amb_prev_rt_, amb_curr_rt_;

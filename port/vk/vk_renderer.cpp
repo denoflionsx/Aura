@@ -108,13 +108,29 @@ AlphaTestPlan plan_gs_alpha_test(uint64_t test_reg, bool orig_zw, uint8_t blend,
     return { true, orig_zw, false, false };
 }
 
+bool Tests_Modulated_Alpha(const render::MaterialState& material)
+{
+    const uint32_t comparison = (material.test >> 1) & 7u;
+    return (comparison == 5 || comparison == 6) && (material.prim & 0x10u) && !material.fb_sample && ((material.tex0 >> 34) & 7u) == 1u;
+}
+
+bool Always_Passes_Alpha_Test(const render::MaterialState& material, const CachedTexture& texture, uint8_t vertex_alpha)
+{
+    if (!Tests_Modulated_Alpha(material) || !vertex_alpha || !texture.MinAlpha || texture.MinAlpha != texture.MaxAlpha) {
+        return false;
+    }
+
+    // Leave one alpha step on each input for filtering and interpolation.
+    const uint32_t reference = ((material.test >> 4) & 0xFFu) + (((material.test >> 1) & 7u) == 6);
+    const float alpha = (texture.MinAlpha - 1) * (vertex_alpha - 1) * material.transparency;
+    return reference <= 255 && std::isfinite(alpha) && alpha >= reference * 128u;
+}
+
 // Soft particles still draw color when no fragment can pass the depth-writing alpha test.
 bool May_Pass_Alpha_Test(const render::DynamicPrimCmd& draw, const render::UiVertex* vertices, const CachedTexture& texture)
 {
     const auto& material = draw.mat;
-    uint32_t comparison = (material.test >> 1) & 7u;
-    bool modulate_alpha = (material.prim & 0x10u) && !material.fb_sample && ((material.tex0 >> 34) & 7u) == 1u;
-    if (!modulate_alpha || (comparison != 5 && comparison != 6) || texture.MaxAlpha >= 128) {
+    if (!Tests_Modulated_Alpha(material) || texture.MaxAlpha >= 128) {
         return true;
     }
 
@@ -428,7 +444,12 @@ void Renderer::destroy_scene_targets()
     for (auto& [k, p] : ui_pipelines_) if (p) vkDestroyPipeline(dev, p, nullptr);
     ui_pipelines_.clear();
     for (VkPipeline* p : { &pipe_shadow_vol_, &pipe_shadow_comp_, &pipe_msaa_restore_ }) if (*p) { vkDestroyPipeline(dev, *p, nullptr); *p = VK_NULL_HANDLE; }
-    for (VkFramebuffer* f : { &fb_scene_, &fb_scene_1x_, &fb_dof_coc_, &fb_dof_bokeh_, &fb_map_, &fb_heads_ }) if (*f) { vkDestroyFramebuffer(dev, *f, nullptr); *f = VK_NULL_HANDLE; }
+    for (VkFramebuffer* framebuffer : { &fb_scene_, &fb_scene_1x_, &fb_dof_copy_, &fb_dof_coc_, &fb_dof_bokeh_, &fb_map_, &fb_heads_ }) {
+        if (*framebuffer) {
+            vkDestroyFramebuffer(dev, *framebuffer, nullptr);
+            *framebuffer = VK_NULL_HANDLE;
+        }
+    }
     for (RenderTarget* t : { &map_color_msaa_, &map_depth_, &map_depth_1x_, &heads_color_msaa_, &heads_depth_, &heads_depth_1x_ }) destroy_target(*t);
     if (scene_depth_only_view_) { vkDestroyImageView(dev, scene_depth_only_view_, nullptr); scene_depth_only_view_ = VK_NULL_HANDLE; }
     for (RenderTarget* t : { &scene_color_msaa_, &scene_color_1x_, &scene_color_copy_, &prev_scene_color_, &tick_scene_color_, &scene_depth_, &scene_depth_1x_, &dof_coc_rt_, &dof_bokeh_rt_ }) {
@@ -529,6 +550,7 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     VkImageView scene_views[4] = { msaa ? scene_color_msaa_.view : scene_color_1x_.view, scene_depth_.view, scene_color_1x_.view, scene_depth_1x_.view };
     if (!create_fb(rp_scene_clear_, scene_views, msaa ? 4u : 2u, w, h, fb_scene_)
         || !create_fb(rp_post_1x_, &scene_color_1x_.view, 1, w, h, fb_scene_1x_)
+        || !create_fb(rp_post_1x_, &scene_color_copy_.view, 1, w, h, fb_dof_copy_)
         || !create_fb(rp_post_1x_, &dof_coc_rt_.view, 1, hw, hh, fb_dof_coc_)
         || !create_fb(rp_post_1x_, &dof_bokeh_rt_.view, 1, hw, hh, fb_dof_bokeh_)) return false;
 
@@ -639,7 +661,7 @@ void Renderer::load_pipeline_keys()
     char kind;
     uint32_t key;
     while (f >> kind >> key) {
-        if (key < 128) {
+        if (key < (kind == 'm' ? 256u : 128u)) {
             (kind == 'm' ? known_mesh_keys_ : known_ui_keys_).insert(key);
         }
     }
@@ -671,7 +693,9 @@ void Renderer::prewarm_pipelines()
     if (!known_keys_loaded_) load_pipeline_keys();
     auto t0 = std::chrono::steady_clock::now();
     std::set<uint32_t> mesh = known_mesh_keys_, ui = known_ui_keys_;
-    for (uint32_t k : mesh) get_mesh_pipeline(static_cast<uint8_t>(k & 15), (k & 16) != 0, (k & 32) != 0, (k & 64) != 0);
+    for (uint32_t key : mesh) {
+        get_mesh_pipeline(static_cast<uint8_t>(key & 15), (key & 16) != 0, (key & 32) != 0, (key & 64) != 0, (key & 128) == 0);
+    }
     for (uint32_t k : ui) get_ui_pipeline(static_cast<uint8_t>(k & 15), (k & 16) != 0, (k & 32) != 0, (k & 64) != 0);
     if (!mesh.empty() || !ui.empty()) {
         ps2_log("[vk] %zu pipelines made ahead (%.1f ms)", mesh.size() + ui.size(),
@@ -767,14 +791,18 @@ bool Renderer::create_pipelines()
         && create_fs_pipeline(SH_POST_VS, SH_POST_INVERT, pl_post_, rp_post_1x_blend_, 1, VK_SAMPLE_COUNT_1_BIT, pipe_post_invert_);
 }
 
-VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned)
+VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, bool alpha_test)
 {
-    uint32_t key = blend_mode | (depth_test ? 16u : 0u) | (depth_write ? 32u : 0u) | (is_skinned ? 64u : 0u);
+    uint32_t key = blend_mode | (depth_test ? 16u : 0u) | (depth_write ? 32u : 0u) | (is_skinned ? 64u : 0u) | (alpha_test ? 0u : 128u);
     if (auto it = mesh_pipelines_.find(key); it != mesh_pipelines_.end()) return it->second;
+
+    const VkBool32 test = alpha_test;
+    const VkSpecializationMapEntry entry { 0, 0, sizeof(test) };
+    const VkSpecializationInfo specialization { 1, &entry, sizeof(test), &test };
 
     VkPipelineShaderStageCreateInfo st[2] = {
         { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[is_skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS], "main", nullptr },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_MESH_FS], "main", nullptr },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_MESH_FS], "main", &specialization },
     };
     VkVertexInputBindingDescription bind { 0, sizeof(render::StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX };
     VkVertexInputAttributeDescription attrs[4] = {
@@ -1041,10 +1069,8 @@ void Renderer::run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView sr
     transition_color(cmd, amb_curr_rt_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
-void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s)
+void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s, VkImageView source, VkFramebuffer target)
 {
-    copy_scene_color(cmd);
-
     VkImage depth_img = (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) ? scene_depth_1x_.image : scene_depth_.image;
     transition_image(cmd, depth_img, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
@@ -1075,14 +1101,14 @@ void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::Post
     };
 
     transition_color(cmd, dof_coc_rt_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    pass(fb_dof_coc_, hw, hh, pipe_dof_coc_, scene_color_copy_.view, scene_color_copy_.view);
+    pass(fb_dof_coc_, hw, hh, pipe_dof_coc_, source, source);
     transition_color(cmd, dof_coc_rt_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     transition_color(cmd, dof_bokeh_rt_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     pass(fb_dof_bokeh_, hw, hh, pipe_dof_bokeh_, dof_coc_rt_.view, dof_coc_rt_.view);
     transition_color(cmd, dof_bokeh_rt_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-    pass(fb_scene_1x_, scene_w_, scene_h_, pipe_dof_comp_, scene_color_copy_.view, dof_bokeh_rt_.view);
+    pass(target, scene_w_, scene_h_, pipe_dof_comp_, source, dof_bokeh_rt_.view);
 
     transition_image(cmd, depth_img, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -1405,7 +1431,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     auto draw_3d_mesh = [&](const CachedSkinnedMesh* sk_cm, const StagingSlice& bone_slice, VkDeviceSize bone_bytes,
                             const render::Mat4& mvp, const render::Mat4& ln, const render::Mat4& lc,
                             const float fog[4], uint32_t fog_col, const render::MaterialState& mat, const render::ScissorRect& scissor,
-                            const CachedTexture* tex, uint32_t extra_flags, bool uv_u, bool uv_v, auto&& emit_geom) {
+                            const CachedTexture* tex, uint32_t extra_flags, uint8_t vertex_alpha, bool uv_u, bool uv_v, auto&& emit_geom) {
         const bool is_skinned = sk_cm != nullptr;
         DrawUniforms u {};
         std::memcpy(u.mvp, mvp.data(), 64); std::memcpy(u.lightNormal, ln.data(), 64); std::memcpy(u.lightColor, lc.data(), 64);
@@ -1425,6 +1451,9 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         bool z_test = ((mat.test >> 16) & 1u) != 0 && (((mat.test >> 17) & 3u) != 1u);
         bool z_write = ((mat.zbuf >> 32) & 1u) == 0;
         AlphaTestPlan atp = plan_gs_alpha_test(mat.test, z_write, blend, use_fix);
+        if (atp.need_pass2 && Always_Passes_Alpha_Test(mat, *tex, vertex_alpha)) {
+            atp = { false, z_write };
+        }
 
         uint32_t flags = extra_flags | ((mat.prim & 0x10u) ? (1u << 1) : 0u)
             | (static_cast<uint32_t>((mat.tex0 >> 35) & 3u) << 2)
@@ -1472,7 +1501,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 bound.ui_tex = VK_NULL_HANDLE;
             }
 
-            bind_pipe(get_mesh_pipeline(blend, z_test, pzw, is_skinned));
+            bind_pipe(get_mesh_pipeline(blend, z_test, pzw, is_skinned, atp.pass1_ate));
             emit_geom();
             draws++;
             (is_skinned ? sk_draws : st_draws)++;
@@ -1554,6 +1583,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     auto draw_static = [&](const render::DrawCommand& dc) {
             const auto& m = curr.static_meshes[dc.index];
             VkBuffer vbo = VK_NULL_HANDLE; VkDeviceSize voff = 0; uint32_t vcnt = 0; bool uu = false, uv = false;
+            uint8_t vertex_alpha = 0;
             if (m.dynamic_verts) {
                 if (!dyn_vbo.buffer || !m.dynamic_vert_count) return;
                 vbo = dyn_vbo.buffer; voff = dyn_vbo.offset + static_cast<VkDeviceSize>(m.dynamic_first_vert) * sizeof(render::StaticVertex);
@@ -1561,6 +1591,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             } else {
                 const CachedStaticMesh* cm = resolved_static_[dc.index];
                 if (!cm || !cm->vertex_count) return;
+                vertex_alpha = cm->UniformAlpha;
                 vbo = cm->vbo.buffer; vcnt = cm->vertex_count; uu = cm->uv_unit_u; uv = cm->uv_unit_v;
             }
             const render::Mat4* cam_vp = ictx_.find_camera_vp(m.camera_id);
@@ -1568,7 +1599,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             begin_scene_rp(false, m.mat.fb_sample == 2u);
             render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_static, m));
             uint32_t ef = ((m.model_type & 1u) ? 1u : 0u) | ((m.model_type & 0x200u) ? (1u << 6) : 0u);
-            draw_3d_mesh(nullptr, {}, 0, mvp, m.light_normal, m.light_color, m.fog, m.fog_color, m.mat, m.scissor, static_tex_[dc.index], ef, uu, uv, [&] {
+            draw_3d_mesh(nullptr, {}, 0, mvp, m.light_normal, m.light_color, m.fog, m.fog_color, m.mat, m.scissor, static_tex_[dc.index], ef, vertex_alpha, uu, uv, [&] {
                 bind_vbo(vbo, voff);
                 vkCmdDraw(cmd, vcnt, 1, 0, 0);
             });
@@ -1597,10 +1628,12 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             begin_scene_rp(false);
             render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_skinned, sk));
             uint32_t ef = (1u << 0) | (1u << 13) | (sk.bone_flag ? (1u << 5) : 0u);
-            draw_3d_mesh(cm, bslice, bbytes, mvp, sk.light_normal, sk.light_color, sk.fog, sk.fog_color, sk.mat, sk.scissor, skinned_tex_[dc.index], ef, cm->uv_unit_u, cm->uv_unit_v, [&] {
-                vkCmdBindIndexBuffer(cmd, cm->ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
-                vkCmdDrawIndexed(cmd, cm->index_count, 1, 0, 0, 0);
-            });
+            draw_3d_mesh(cm, bslice, bbytes, mvp, sk.light_normal, sk.light_color, sk.fog, sk.fog_color, sk.mat, sk.scissor,
+                skinned_tex_[dc.index], ef, 128, cm->uv_unit_u, cm->uv_unit_v, [&] {
+                    vkCmdBindIndexBuffer(cmd, cm->ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
+                    vkCmdDrawIndexed(cmd, cm->index_count, 1, 0, 0, 0);
+                }
+            );
         };
 
     for (size_t cmd_i = 0; cmd_i < curr.commands.size(); cmd_i++) {
@@ -1665,19 +1698,41 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             }
             end_scene_rp();
             if (fx.kind == PC_VK_POSTFX_DOF) {
-                // Coalesce a repeated DoF pass (ccBufferShade_sc emits two back-to-back); passes at different depths stay
-                // separate: they are two tiers of blur.
-                render::PostFxCmd merged = fx;
-                float a_acc = gs_alpha(merged.color);
-                while (cmd_i + 1 < curr.commands.size() && curr.commands[cmd_i + 1].kind == render::CommandKind::PostFx) {
-                    const auto& nx = curr.post_fx[curr.commands[cmd_i + 1].index];
-                    if (nx.kind != PC_VK_POSTFX_DOF || nx.z_pos != merged.z_pos || nx.proj_a != merged.proj_a || nx.proj_b != merged.proj_b) break;
+                auto next_dof = [&]() -> const render::PostFxCmd* {
+                    if (cmd_i + 1 >= curr.commands.size() || curr.commands[cmd_i + 1].kind != render::CommandKind::PostFx) {
+                        return nullptr;
+                    }
+                    const auto& next = curr.post_fx[curr.commands[cmd_i + 1].index];
+                    return next.kind == PC_VK_POSTFX_DOF ? &next : nullptr;
+                };
+                auto merge_dof = [&](render::PostFxCmd merged) {
+                    float alpha = gs_alpha(merged.color);
+                    while (const auto* next = next_dof()) {
+                        if (next->z_pos != merged.z_pos || next->proj_a != merged.proj_a || next->proj_b != merged.proj_b) {
+                            break;
+                        }
+                        cmd_i++;
+                        alpha = std::min(1.0f, alpha + gs_alpha(next->color) * (1.0f - alpha));
+                    }
+                    merged.color = (merged.color & 0x00FFFFFFu) | (static_cast<uint32_t>(std::round(alpha * 128.0f)) << 24);
+                    return merged;
+                };
+
+                // Distinct blur depths can alternate targets without either full-screen copy.
+                auto merged = merge_dof(fx);
+                if (const auto* next = next_dof()) {
+                    transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    transition_color(cmd, scene_color_copy_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                    run_dof_pass(cmd, fi, merged, s, scene_color_1x_.view, fb_dof_copy_);
+                    transition_color(cmd, scene_color_copy_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                     cmd_i++;
-                    float an = gs_alpha(nx.color);
-                    a_acc = std::min(1.0f, a_acc + an * (1.0f - a_acc));
+                    merged = merge_dof(*next);
                 }
-                merged.color = (merged.color & 0x00FFFFFFu) | (static_cast<uint32_t>(std::round(a_acc * 128.0f)) << 24);
-                run_dof_pass(cmd, fi, merged, s);
+                else {
+                    copy_scene_color(cmd);
+                }
+                run_dof_pass(cmd, fi, merged, s, scene_color_copy_.view, fb_scene_1x_);
                 msaa_needs_restore = scene_samples_ != VK_SAMPLE_COUNT_1_BIT;
             } else if (fx.kind == 3) {
                 // Batch consecutive scanline noise bands (ccRasterNoizeSDM emits 8 bands/frame) into 1 copy + 1 render pass.
