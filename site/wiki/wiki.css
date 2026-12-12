@@ -140,7 +140,7 @@ td:first-child code { white-space: nowrap; }
 .toc li a:hover { color: var(--hover); }
 
 .callout { clear: none; border: 1px solid var(--line); border-left: 4px solid var(--active); background: var(--panel); padding: 12px 16px 2px; margin: 0 0 16px; }
-.callout.native-only { border-left-color: var(--tertiary); }
+.callout.online-builds, .callout.native-only { border-left-color: var(--tertiary); }
 .callout.warning { border-left-color: #ff5a2a; }
 
 .foot { padding: 14px 34px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }

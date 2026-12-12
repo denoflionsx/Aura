@@ -2,7 +2,7 @@
 
 Four UI mods come with Aura's source as examples, from small to complete. Each is made only with the [[Lua_API]], and each is a good place to see how the calls fit together.
 
-> **Note** Find these examples in [the source repository](https://github.com/denoflionsx/Aura/tree/main/examples/ui-mods). To try one, copy its folder into the `mods` folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
+> **Note** They'll be downloadable with Aura's release. To try one, copy its folder into the `mods` folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
 
 ## unit-frames
 

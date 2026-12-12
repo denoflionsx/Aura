@@ -14,6 +14,7 @@ Use a fresh build directory for each [preset](building.md#native-builds). The ru
 cmake --preset linux-headless
 cmake --build --preset linux-headless
 ctest --preset linux-headless
+cargo test --manifest-path mmo/Cargo.toml --workspace --locked
 cargo test --manifest-path studio/Cargo.toml --workspace --locked
 ```
 
@@ -67,7 +68,7 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_QUEST_SAVES=FILE` | Once a character is loaded, the quests of every save FILE lists (a line each: `.../volN_gGGG/dhdata01`, the runner's story saves), logged after `[quests] SAVE`, up to `every save done`. A UI mod must be on; `--quick-start 1 --frames 60` is enough. |
 | `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
 | `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |
-| `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first, 3 to use a Fortune Wire on that box from outside the menu while the action button is mashed: one item, from the disarmed box. |
+| `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first. |
 | `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_TEST_AUTOSAVE=N` | Attempt an autosave N ticks after entering the first town or field. Use `IMOQ_AUTOSAVE_TRACE=1` for timing. |
 | `IMOQ_TEST_AUTO_ATTACK=1` | Auto-attack goes on as each fight starts, as if the player pressed R, and picks a target as Tab does. `=2` presses nothing and only logs, for holding the attack button: put `auto-attack = true` in `imoq.ini` and hold it with a recorded pad (`--record-input`, then `--replay-input`). Both log `[auto-attack] test:` lines: what holds it back, and each swing with the target's HP. |
@@ -91,7 +92,7 @@ held for 6 frames). For example `1900:start,2000:cross,2200:l1+r1`.
 | `look=yaw/pitch` | The mouse camera turns by that much (the game's angle units, 65536 a turn) each frame of the press, as a right-button drag. |
 | `camzoom=N` | N notches of the wheel to the mouse camera (negative: nearer). `wheelup`/`wheeldown` go to the game's screens instead. |
 | `release` | The left button up (ends a drag `click=` began). |
-| `key=NAME` | A key of the keyboard (`key=P`, `key=F7`, as SDL names it; `key=Ctrl-K` with Ctrl held), let go two frames on. SDL builds only. |
+| `key=NAME` | A key of the keyboard (`key=P`, `key=F7`, as SDL names it), let go two frames on. SDL builds only. |
 | `uiclick=x/y` | A click of the window's mouse, for the overlay's and UI mods' windows (ImGui). |
 | `uidrag=x0/y0/x1/y1` | A drag of the window's mouse from x0/y0 to x1/y1 over 20 frames. |
 
@@ -170,10 +171,10 @@ No" and "it waits for a press here".
 
 ## Story and gameplay tests
 
-`tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. Run one instance on that port at a time. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. It skips the volumes' credits (`IMOQ_TEST_SKIP_CREDITS=1`, which any test run can set); `--credits` plays them. The following examples use the paths from [the unattended run](#running-the-game-unattended).
+`tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. Run one instance on that port at a time. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. The following examples use the paths from [the unattended run](#running-the-game-unattended).
 
 ```bash
-runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --headless)
+runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --headless --game-args="--host --port 47950")
 "${runner[@]}" --test desktop
 "${runner[@]}" --test relogin --cycles 10
 "${runner[@]}" --test story --from 1 --to 13
@@ -185,6 +186,18 @@ runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --he
 - `--from-save G` selects a stored save. `--card PATH --load VOL:SLOT` loads a separate card. Use `--work PATH` for the run directory.
 - Other scenarios include `town`, `field`, `dungeon`, `portal`, `bbs` and `saveext`. `--test drain` normally plays G14. Supply `--words A,B,C` to try a particular field.
 - Under WSL, `--windows --exe PATH` runs a Windows build. Use `--exe` for cross-built or custom output paths.
+
+### Dedicated server
+
+Create a separate [server data archive](mmo-admins.md#starting-it) and run the packaged smoke test. It plays G1–G4 over loopback and checks the server's story, portal and combat logs.
+
+```sh
+python3 -I tools/release.py --smoke-only --smoke-platform linux-x64 --out dist/release --base "$IMOQ_BASE" --server-base "$SERVER_BASE"
+```
+
+Test saved characters on an isolated database. Join a server that keeps characters, use `give Kite Wrist Band 3` at its console, allow a few seconds for synchronization and exit the test client without saving. Reconnect and check the inventory. Run the server tests for account roles, trades, backups and script changes.
+
+For a hosted G107 battle, use `IMOQ_TEST_PARTY=lead IMOQ_TEST_FULL_FIGHTS=1` on the host and `IMOQ_TEST_PARTY=1 IMOQ_TEST_AUTOHIT=1 IMOQ_LOG_BOSS=1` on a second client. Check that the boss changes form after Data Drain and disappears on both clients when defeated.
 
 ## Seeing the result
 
@@ -203,7 +216,7 @@ menu opened, the cursor moved, the value changed, the screen came back.
 
 ### Controller-only toolbar
 
-Open the toolbar with **L3 + R3**. **Game** should be highlighted. Use the D-pad and A/Cross to open **Controller** and start rebinding a button. Cancel with **L3 + R3**. Press B/Circle to return to the toolbar, then press it again to close. The game should ignore that press and respond to the next one.
+Open the toolbar with **L3 + R3**. **Game** should be highlighted. Use the D-pad and A/Cross to open **Controller** and start rebinding a button. Cancel with **L3 + R3**. Press B/Circle to return to the toolbar, then hold it to close. The game should ignore that press and respond to the next one.
 
 ### The game's menus with the mouse
 
@@ -273,7 +286,7 @@ was touched (or the change was asked for), the frames since, and the files and b
 frames (the test hook's GotoRoom), and takes the stairs every third arrival; `IMOQ_TEST_ROOMS=stairs:N`
 only takes the stairs, down to the last floor and back up. The timing also lists the files a
 change frees. With `--quick-start 1
---warp-to 17:0:2 --debug-auto-text --debug-strong` both together time many
+--warp-to 17:0:2 --debug-auto-text --debug-strong` (main has no `--host`) both together time many
 room changes in one run. Like a player, the walker can't leave a room while an enemy a scene
 placed is alive in it: the game keeps the doors shut until it falls, and the test hook's GotoRoom,
 Descend and Ascend refuse with 3. The walker then attacks it, or Data Drains it once a Data Bug
@@ -305,7 +318,7 @@ frames steady). From the title it's `to_desktop.txt`'s presses again, about 1300
 game over, then on the desktop:
 
 - **Aura Settings** opens with `triangle` or `start`, six `down`s, `cross`.
-- **The World:** From the Mailer, press `up` then `cross` to enter The World.
+- To enter **The World** from Mailer, press `up`, then `cross`. Press `cross` through sign-in.
 
 Use `IMOQ_INPUT_SWAPS=1` for this route: the game over's length varies in host frames. Run it with a
 UI mod that reads `game.party` every frame (a probe logging Kite's HP): during the log-in it must
@@ -364,15 +377,61 @@ that mods folder (delete the mod's `.cache` to import again) and look at the bod
 `log()` what it sees (`[ui:<folder>]` lines in `imoq.log`) and draw something you can find in a
 screenshot. Click its widgets with `uiclick=x/y`.
 
+### Online
+
+Two instances on this machine:
+
+```bash
+# the host, in its own folder, in the background
+imoq --base ... --no-mods --quick-start 1 --host --port 47432 --name Host --frames 7000 &
+# the guest, in another folder
+imoq --base ... --no-mods --quick-start 1 --join 127.0.0.1:47432 --name Guest --frames 4000
+```
+
+Each needs its own working folder, memory card copy and port (pick one no other test uses).
+`IMOQ_TEST_PARTY=1` on both makes a party: the host invites the first player once both are in The
+World, and the invitation is accepted (`IMOQ_TEST_PARTY=invite` on the guest: not accepted for it, the game asks the
+question in the party menu as for a player). With saves at different story points in one volume (the story
+runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` with the info file
+renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
+on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
+opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
+while a party member is in the same place in a field or dungeon (with `--warp-to 17 --debug-strong`
+on the host the guest follows it there); `game.loot` and the `[loot]` lines show them. `--warp-to`
+goes by the area's own server's town first and the guest doesn't come along to it, so start both from a save
+whose last town is on that server (area 17: the first; the runner's `vol1_g12`), or the guest ends up
+alone in another server's field. A party fight that a player hosts: the runner hosts and leads
+(`IMOQ_TEST_PARTY=lead`, `--game-args="--host --port P --name Lead"`, `--from-save 106 --from 107 --to 107
+--play-streams`), and a guest with `IMOQ_TEST_PARTY=1 IMOQ_TEST_FOLLOW_IN_BATTLE=1 IMOQ_TEST_AUTOHIT=1` and a
+copy of the G106 save joins as soon as the host's log says `hosting on UDP port`. The stage passes; the guest's log
+has `a hit on the owner's boss sent: type 1, N` with N above 0 (-1 is a miss), and `no hit possible` says why
+it couldn't swing (a scene has Kite off the target list, Innis hides: both normal). The
+lobby server is `imoq_mmo_lobby` (`--lobby host:port` on both). Check both logs: `[online]` lines say
+who joined and who left.
+
+Shared looks: give the host a mod (`--mods DIR`) and the guest an empty mods folder. For a new
+body, the mod's `bodies.json` body and `IMOQ_TEST_BODY=18` on the host. The host's log says
+`[looks] we offer our body look: ...` (or why it can't), the guest's `[looks] player 0's body look in
+use (...)` and `[presence] ... appears in the town as n1<body>`. Seeing it takes the Windows build
+(the guest's own Kite stands in front of the camera: walk the host aside).
+
 ### First run
 
 Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Set `IMOQ_SETUP_TEST` to the four paths separated by semicolons to exercise setup unattended. Allow space for the archive and temporary files.
 
 Select **Language discs** in Aura Settings and restart to test adding an optional set. Check an incomplete set, four discs from different regions and a full set from one region. Cancelling must leave the base and language choice intact.
 
+### Updates
+
+Use disposable copies of the game and server. Serve a newer release with `python3 tools/update_server.py --dir dist/release --port 8443`. Set `update-ca` to the printed certificate and `update-url` to the local HTTPS URL in each copy. Use `update.json` in `imoq.ini` and `server-update.json` in `imoq_mmo.ini`.
+
+Check that the client and server pick the correct architecture. Install the update, wait for the restart, compare installed files with the archive and verify saves, mods, configurations and the server database survive. Check that an older package is refused.
+
+Select **Language discs** in PC Settings and restart to test adding an optional set. Check an incomplete set, four discs from different regions and a full set from one region. Cancelling must leave the base and language choice intact.
+
 ### Windows
 
-Run from a writable directory with the matching DLLs. For WSL, pass `--windows` to the runner. When launching a Windows executable yourself from WSL, list the needed environment variables in `WSLENV` and use Windows paths.
+Run from a writable directory with the matching DLLs. From WSL, list variables in `WSLENV` and convert paths with `wslpath -w`. Use the matching Windows Python interpreter for the runner.
 
 ## Hygiene
 

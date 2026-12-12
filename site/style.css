@@ -192,6 +192,7 @@ p { margin: 0 0 14px; }
 .start-menu a:hover .tri { background: var(--active); }
 
 .list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 30px; }
+.list.compact { grid-template-columns: 1fr; gap: 10px; }
 .list li { position: relative; padding-left: 24px; }
 .list li::before {
   content: ""; position: absolute; left: 2px; top: 0.5em; width: 11px; height: 10px;

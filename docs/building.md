@@ -104,10 +104,11 @@ To run cross-built Linux ARM64 tests with QEMU, configure `linux-arm64-headless`
 `"-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-aarch64;-L;$PWD/third_party/sysroot-linux-arm64"`.
 See [testing.md](testing.md) for scripted runs and [web.md](web.md) for the browser build.
 
-## Packages
+## Releases
 
-Use Linux or WSL with the submodules, Clang, LLD, Slang, Rust via rustup, Python 3.12+ and readelf.
-Fetch both sysroots and llvm-mingw for the full build matrix.
+Use a clean Linux or WSL checkout with the submodules, both runtime libraries, `slangc`, Rust via rustup,
+Python 3.12+ and `readelf`. Install [Emscripten and Emdawnwebgpu](web.md#webgpu) for the website.
+Prepare both sysroots and llvm-mingw before building FFmpeg.
 
 ```sh
 bash tools/fetch_linux_sysroot.sh x64
@@ -117,7 +118,7 @@ sh tools/fetch_rust.sh
 for target in linux-x64 windows-x64 linux-arm64 windows-arm64; do
     bash tools/build_ffmpeg.sh "$target"
 done
-python3 -I tools/package.py all --out dist
+python3 -I tools/release.py --out dist/release --base /path/to/base.zip --server-base /path/to/server-base.zip
 ```
 
 The packager configures `-DIMOQ_TEST_SWITCHES=OFF`. For a test build, see [testing](testing.md).
@@ -141,8 +142,8 @@ Switch languages in **Aura Settings → Game → Language** or **Game → Langua
 For another region's text and artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in Aura Settings and restart.
 See [Translations](translations.md).
 
-Options can also go in `imoq.ini` next to the executable. Pass `--config PATH` for another file. Command-line options take precedence.
-
+- `--host` hosts a session. Use `--port N` to change the UDP port from 47267.
+- `--join ADDRESS[:PORT]` joins a session. `--name NAME` sets your display name.
 - `--coop` gives a second controller a party member in fields and dungeons. Cross attacks, Square uses a skill, Circle stops attacking and Triangle restores AI control.
 - **Aura Settings → Display** controls the aspect ratio and startup window size. **Graphics** includes the renderer and, for paraLLEl-GS, super-sampling. Movies, the title screen and desktop retain their original aspect ratio.
 
@@ -164,16 +165,22 @@ Under **Game → Controller**, select a binding and press the new key or control
 | Toggle auto-attack when enabled | R |
 | L3, R3, Start, Select | F, H, Enter, Backspace |
 
+Alt+Enter switches full screen on and off (Enter alone is Start).
+
 Enable **Smooth run cycles** in **Aura Settings → Game** or the toolbar’s **Game** menu to remove a brief jerk in some characters’ running animations. It defaults to off.
 
-In **Aura Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same. Quick and Instant also carry a walk through a door on into the next room: Kite keeps his facing (within 60° of the door's way) and his run's step, and the party comes through behind him on the side each was on, rather than placed ahead of him (`port/game/room_carry.cpp`). The camera already keeps its angle and distance within a floor. They also skip the fade to black at a door: with the Vulkan renderer the old room's last picture stays on screen while the game sets up the next room, and the game's frames run unpaced meanwhile, each a whole game tick (no one sees them), so the new room follows in a few milliseconds (`render::hold_picture`). The picture is let go when the game draws a room again, or after 3 seconds at most.
+F7 opens Kite's appearance settings (`imoq_look.txt`). In **Aura Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same. Quick and Instant also carry a walk through a door on into the next room: Kite keeps his facing (within 60° of the door's way) and his run's step, and the party comes through behind him on the side each was on, rather than placed ahead of him (`port/game/room_carry.cpp`). The camera already keeps its angle and distance within a floor. They also skip the fade to black at a door: with the Vulkan renderer the old room's last picture stays on screen while the game sets up the next room, and the game's frames run unpaced meanwhile, each a whole game tick (no one sees them), so the new room follows in a few milliseconds (`render::hold_picture`). The picture is let go when the game draws a room again, or after 3 seconds at most.
 
-**Aura Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area to leave the place out, or Off (`imoq.ini`: `discord = no-area` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter.
+**Aura Settings → Game → Party orders** (`party-orders` in `imoq.ini`) defaults to **Kept**. Skill usage orders persist across fights and areas until you give another order or change strategy. Choose **Original** to clear them after each fight.
+
+**Aura Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area, Without the server or Without both to leave those out, or Off (`imoq.ini`: `discord = no-area`, `no-server`, `no-area-server` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter. Online it also shows how many players your party has, without naming them, and the server's name if the public lobby (`dothack.online`) lists it and you joined from the lobby's list. Otherwise it says only that you're online: never an address, or the name of a player's own game.
+
+**PC Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area to leave the place out, or Off (`imoq.ini`: `discord = no-area` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter.
 
 Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.
 
 - `--quick-start [N]` loads slot N (default 1) and logs in. A failed load returns to the title.
-- `--story-to G` sets earlier story flags once in town. `--warp-to A[:F[:R]]` takes the gate to event area A, then dungeon floor F and room R.
+- `--story-to G` sets earlier story flags once in town. `--warp-to A[:F[:R]]` takes the gate to event area A, then dungeon floor F and room R. The online party follows its leader.
 - `--debug-strong` and `--debug-auto-text` speed up battles and dialogue. `--drain-anything` skips the Protect Break requirement.
 - **Debug → Party members** adds member addresses. Invite members from a town.
 
@@ -207,7 +214,8 @@ ARM64 and WebAssembly run the portable VU interpreter. On x64, `IMOQ_VU_JIT=0` s
 | Task | Tool |
 | --- | --- |
 | Compile game units without linking | `cmake --build build/linux --target imoq_game -- -k0` |
-| Build game and Studio packages | `python3 -I tools/package.py all` |
+| Build server tools and packages | `sh tools/build_mmo.sh package` |
+| Serve a local update | `python3 tools/update_server.py --dir dist/release` |
 | Look up items and weather | `tools/item_db.py`, `tools/field_weather.py` |
 | Extract textures | `tools/ccs_extract.py` (Quarantine disc), `tools/look_dump.py` |
 | Extract animation clips | `tools/make_motion_kit.py` |
