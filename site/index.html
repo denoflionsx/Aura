@@ -3,274 +3,381 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IMOQ Recomp</title>
-<meta name="description" content="An unofficial native PC port of the four .hack PS2 games (Infection, Mutation, Outbreak and Quarantine) as one game, for 64-bit Windows and Linux, with real online play and mods. Bring your own discs.">
-<meta name="color-scheme" content="dark light">
+<title>Aura</title>
+<meta name="description" content="An unofficial PC port of the four .hack PS2 games (Infection, Mutation, Outbreak and Quarantine) as one game: play it in your browser, or natively on Windows and Linux, with mods. Bring your own discs.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#3a1d06">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<header class="top">
-  <nav class="wrap nav" aria-label="Site">
-    <a class="brand" href="#top" aria-label="IMOQ Recomp, top of page">
-      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>
-      <span>IMOQ<b>Recomp</b></span>
-    </a>
-    <ul>
-      <li><a href="#what">What it is</a></li>
-      <li><a href="#play">Play</a></li>
-      <li><a href="#online">Online</a></li>
-      <li><a href="#mods">Mods</a></li>
-      <li><a href="#faq">FAQ</a></li>
-    </ul>
-  </nav>
-</header>
+<a class="skip" href="#welcome">Skip to the page</a>
 
-<main id="top">
+<!-- The desktop's wallpaper: gradients, light shards and scanlines (style.css). -->
+<div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-<section class="hero">
-  <div class="wrap hero-grid">
-    <div>
-      <p class="eyebrow">Unofficial fan project · in development</p>
-      <h1>The four <span class="nowrap">.hack</span> games, running natively on PC.</h1>
-      <p class="lede">IMOQ Recomp is a native port of <em>Infection</em>, <em>Mutation</em>,
-        <em>Outbreak</em> and <em>Quarantine</em> (PlayStation 2), played as one game from start
-        to finish. It runs on 64-bit Windows and Linux, and The World can finally be online.</p>
-      <p class="hero-note">There's no emulator. The games' own code, rebuilt from a matching
-        decompilation, is compiled for your PC. You supply the discs.</p>
+<!-- The rail: the OS's menu of applications, one per section. -->
+<nav class="rail" aria-label="Site">
+  <a class="rail-mark" href="#welcome" aria-label="Aura, top of page">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>
+    <span><b>AURA</b></span>
+  </a>
+  <ul>
+    <li><a href="#browser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4"/><path class="f" d="M10 8.5v5l4.5-2.5z"/></svg><span>Play</span></a></li>
+    <li><a href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg><span>Download</span></a></li>
+    <li><a href="#what"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5v8l-9 5-9-5V8z"/><path d="M12 3v18M3 8l9 5 9-5"/></svg><span>The port</span></a></li>
+    <li><a href="#features"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/><path class="f" d="M18 16l3 2-3 2z"/></svg><span>Features</span></a></li>
+    <li><a href="#mods"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 13h7v7h-7z"/><path d="M13 4l7 7M20 4l-7 7M4 13l7 7M11 13l-7 7"/></svg><span>Mods</span></a></li>
+    <li><a href="#status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>News</span></a></li>
+    <li><a href="#faq"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/><path d="M10 8.5a2 2 0 1 1 2.5 2c-.4.1-.5.4-.5.8V12M12 14h.01"/></svg><span>Help</span></a></li>
+  </ul>
+</nav>
+
+<main class="desk">
+
+<!-- The start screen: a splash, its menu and what to do first. -->
+<section id="welcome" class="window splash" aria-labelledby="welcome-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Welcome</span>
+    <span class="tb-addr">aura://start</span>
+  </header>
+  <div class="body splash-body">
+    <div class="splash-text">
+      <p class="eyebrow">Unofficial fan project <span aria-hidden="true">//</span> in development</p>
+      <p class="lede">Aura is a port of <em>Infection</em>, <em>Mutation</em>,
+        <em>Outbreak</em> and <em>Quarantine</em> (PlayStation 2), played from start to finish as
+        one game. Play it in your browser, or download it for Windows and Linux, with your own disc
+        images.</p>
       <div class="cta">
-        <a class="btn primary" href="#status">Release status</a>
-        <a class="btn" href="#how">How it works</a>
+        <a class="btn primary" href="play/">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5v14l11-7z"/></svg>
+          Play in your browser
+        </a>
+        <a class="btn" href="#download">Download for PC</a>
       </div>
     </div>
-    <figure class="term" aria-label="An illustration of the first start">
-      <div class="term-bar"><i></i><i></i><i></i><span>first start</span></div>
-<pre><code><span class="c"># reads your four discs, once</span>
-<span class="k">Vol. 1</span>  Infection    <span class="ok">found</span>
-<span class="k">Vol. 2</span>  Mutation     <span class="ok">found</span>
-<span class="k">Vol. 3</span>  Outbreak     <span class="ok">found</span>
-<span class="k">Vol. 4</span>  Quarantine   <span class="ok">found</span>
-building game data ......... <span class="ok">done</span>
-<span class="c"># then runs from that, natively</span>
-renderer   Vulkan
-display    2560x1440 · 16:9 · 144 fps
-mods       3 on
-<span class="cur">▍</span></code></pre>
-    </figure>
-  </div>
-</section>
-
-<section id="what" class="band">
-  <div class="wrap">
-    <h2>What it is</h2>
-    <div class="cards three">
-      <article class="card">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H4zM8 19h8M12 15v4"/></svg>
-        <h3>A real PC port</h3>
-        <p>The games' C and C++ are compiled for x86-64 against a PC version of the hardware
-          and libraries they were written for. It isn't emulation, and it isn't a remake: it's
-          the same game logic, running as a PC program.</p>
-      </article>
-      <article class="card">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
-        <h3>All four volumes, as one</h3>
-        <p>The story runs from Vol. 1 to Vol. 4 without swapping anything. Each volume's ending
-          carries your save into the next, as the originals' save conversion did, and saves from
-          earlier volumes load too.</p>
-      </article>
-      <article class="card">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"/></svg>
-        <h3>Faithful first</h3>
-        <p>It plays the way it did. Modern options like widescreen, high frame rates and mouse
-          menus are there, but the original look and feel are the default, and the port is
-          checked against a real PS2.</p>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section id="play">
-  <div class="wrap">
-    <h2>Play</h2>
-    <p class="section-lede">Everything you'd expect from a PC version, without changing the game underneath.</p>
-    <ul class="features">
-      <li><b>Sharp and smooth.</b> A Vulkan renderer at your screen's resolution with
-        super-sampling, frame rates up to 240, and smooth camera motion between frames.</li>
-      <li><b>16:9 widescreen.</b> A wider 3D view, with menus and text kept in proportion.</li>
-      <li><b>Controllers and keyboard.</b> Gamepads work out of the box. Every button can be
-        rebound to a key or a pad, and most menus work with the mouse.</li>
-      <li><b>Local co-op.</b> A second controller takes over a party member.</li>
-      <li><b>Autosave.</b> Optional saves when you leave or enter a town, never over your own saves.</li>
-      <li><b>A smaller HUD.</b> Scale the map and party panels down to make room on big screens.</li>
-      <li><b>Set up in the game.</b> The in-game PC desktop holds the settings, the mods list and
-        the online sign-in. There's no separate launcher.</li>
-      <li><b>Windows and Linux.</b> Native builds for both, 64-bit.</li>
+    <ul class="start-menu" aria-label="Sections">
+      <li><a href="#browser"><span class="tri up" aria-hidden="true"></span>Play in a browser</a></li>
+      <li><a href="#download"><span class="tri down" aria-hidden="true"></span>Download for PC</a></li>
+      <li><a href="#what"><span class="tri up" aria-hidden="true"></span>About the port</a></li>
+      <li><a href="#mods"><span class="tri up" aria-hidden="true"></span>Mods</a></li>
+      <li><a href="#status"><span class="tri down" aria-hidden="true"></span>Release status</a></li>
     </ul>
+    <svg class="splash-mark" viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>
   </div>
 </section>
 
-<section id="online" class="band">
-  <div class="wrap two">
+<section id="browser" class="window" aria-labelledby="browser-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Play in a browser</span>
+    <span class="tb-addr">aura://play</span>
+  </header>
+  <div class="body two">
     <div>
-      <h2>The World, online</h2>
-      <p class="section-lede">The .hack games are set in a fictional online game. Here it can be one.</p>
-      <p>Host a session or join one, from the game's own sign-in. Other players appear in town
-        and in the fields as themselves, with their own characters and looks, while the story
-        stays single-player at heart.</p>
+      <p class="sub">The same port, compiled to WebAssembly and drawn with WebGPU. Nothing to
+        install.</p>
+      <ol class="steps">
+        <li><b>Open the player</b> in Chrome or Edge on a computer.</li>
+        <li><b>Choose your four disc images.</b> The first start builds the game data from them
+          inside the browser and keeps it there. They're read on your computer and never
+          uploaded.</li>
+        <li><b>Start.</b> Later visits start straight away from what's kept.</li>
+      </ol>
+      <a class="btn primary" href="play/">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5v14l11-7z"/></svg>
+        Open the player
+      </a>
     </div>
-    <ul class="features compact">
-      <li><b>Parties.</b> Invite other players and adventure through fields and dungeons together;
-        the party follows its leader through gates and stairs.</li>
-      <li><b>Loot rolls.</b> Need, Greed or Pass on what the party finds.</li>
-      <li><b>Chat, mail and the board.</b> Talk in the field, send mail to the in-game desktop's
-        mailbox, and post on the board.</li>
-      <li><b>Trades.</b> Swap items with other players.</li>
-      <li><b>Your own character.</b> Create a character with any body and class.</li>
-      <li><b>Shared looks.</b> Custom bodies and voices from mods show to everyone, even players
-        who don't have the mod.</li>
-      <li><b>Lobbies and dedicated servers.</b> Find sessions on a lobby server, or run a
-        dedicated server with Lua scripting and saves kept on the server.</li>
-    </ul>
-  </div>
-</section>
-
-<section id="mods">
-  <div class="wrap">
-    <h2>Mods</h2>
-    <p class="section-lede">Built to be changed. Drop mods into a folder, and turn them on or off in the game.</p>
-    <div class="cards three">
-      <article class="card">
-        <h3>UI mods</h3>
-        <p>Lua scripts that draw their own interface over the game: unit frames, nameplates, a
-          hotbar, a minimap, or replacements for whole menus. They get the game's state as data
-          and act through the game's own menus. A complete HUD replacement is included as an
-          example.</p>
-      </article>
-      <article class="card">
-        <h3>IMOQ Studio</h3>
-        <p>A desktop tool for the game's data, in words: items, skills, enemies, shops, treasure,
-          dialogue, textures, voices, music and models. Import a rigged character from Blender or
-          a plain model file, fit it to a body, give it motions from a kit, and add it as a new
-          body.</p>
-      </article>
-      <article class="card">
-        <h3>Packs and replacements</h3>
-        <p>Texture packs for HD textures, and mods that replace models, voices, cutscenes or
-          sound banks. Zipped or unpacked, they're read as the game plays, over the data from your
-          discs, which stays untouched.</p>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section id="how" class="band">
-  <div class="wrap">
-    <h2>How it works</h2>
-    <figure class="diagram">
-      <svg viewBox="0 0 880 210" role="img" aria-labelledby="dg-t dg-d">
-        <title id="dg-t">From the decompilation to a PC program</title>
-        <desc id="dg-d">The decompiled game code and the PC platform layer are compiled together into a native program, which reads game data built from your own discs.</desc>
-        <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="dg-arrow"/></marker>
-        </defs>
-        <g class="dg-box"><rect x="10" y="20" width="230" height="66" rx="10"/><text x="125" y="48">Decompiled game code</text><text class="dg-sub" x="125" y="68">C/C++, from the community decomp</text></g>
-        <g class="dg-box"><rect x="10" y="124" width="230" height="66" rx="10"/><text x="125" y="152">PC platform layer</text><text class="dg-sub" x="125" y="172">graphics, sound, input, saves, online</text></g>
-        <g class="dg-box hl"><rect x="325" y="72" width="230" height="66" rx="10"/><text x="440" y="100">Native program</text><text class="dg-sub" x="440" y="120">x86-64 · Windows and Linux</text></g>
-        <g class="dg-box"><rect x="640" y="20" width="230" height="66" rx="10"/><text x="755" y="48">Your four discs</text><text class="dg-sub" x="755" y="68">read once, on the first start</text></g>
-        <g class="dg-box"><rect x="640" y="124" width="230" height="66" rx="10"/><text x="755" y="152">Mods</text><text class="dg-sub" x="755" y="172">laid over the game data</text></g>
-        <path class="dg-line" d="M240 53 C285 53 285 95 323 100" marker-end="url(#arr)"/>
-        <path class="dg-line" d="M240 157 C285 157 285 115 323 110" marker-end="url(#arr)"/>
-        <path class="dg-line" d="M640 53 C595 53 595 95 557 100" marker-end="url(#arr)"/>
-        <path class="dg-line" d="M640 157 C595 157 595 115 557 110" marker-end="url(#arr)"/>
-      </svg>
-    </figure>
-    <p class="caption">A community decompilation recovered source code that compiles back to the
-      original games. IMOQ Recomp compiles that code for the PC, replacing what the PS2 provided
-      (the graphics chip, sound, controllers, memory cards) with PC equivalents. The program
-      contains no game data: that comes from your discs.</p>
-  </div>
-</section>
-
-<section id="status">
-  <div class="wrap two">
-    <div>
-      <h2>Release status</h2>
-      <p class="section-lede">Not released yet.</p>
-      <p>IMOQ Recomp is in active development and is tested privately for now. There are no
-        public downloads, and this page will say when that changes.</p>
-      <p>Please don't ask for, or share, copies of the games. The project has never distributed
-        game data and never will.</p>
-    </div>
-    <div class="req">
-      <h3>What you'll need</h3>
-      <dl>
-        <dt>The games</dt><dd>Your own USA PlayStation 2 discs of all four volumes, as disc images.</dd>
-        <dt>System</dt><dd>64-bit Windows, or 64-bit Linux with glibc 2.41 or newer (Debian 13 or a later distribution).</dd>
-        <dt>Graphics</dt><dd>A Vulkan graphics card is recommended. A software renderer is built in.</dd>
-        <dt>Disk space</dt><dd>About 7 GB for the game data built from the discs.</dd>
+    <div class="panel">
+      <h3>In the browser</h3>
+      <ul class="ticks">
+        <li>Saves kept in the browser. Download them as a zip, or start from your own memory card.</li>
+        <li>Your mods folder: mods, texture packs and UI mods, read where they are.</li>
+        <li>Widescreen, MSAA, the in-game PC settings, screenshots.</li>
+        <li>Gamepads, keyboard and mouse, and local co-op with a second gamepad.</li>
+      </ul>
+      <h3>You'll need</h3>
+      <dl class="req">
+        <dt>Browser</dt><dd>A recent Chrome or Edge on a desktop or laptop (WebGPU).</dd>
+        <dt>The games</dt><dd>Disc images of the four USA volumes.</dd>
+        <dt>Space</dt><dd>A few GB of browser storage for the game data.</dd>
       </dl>
     </div>
   </div>
 </section>
 
-<section id="faq" class="band">
-  <div class="wrap">
-    <h2>FAQ</h2>
+<section id="download" class="window" aria-labelledby="download-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Download for PC</span>
+    <span class="tb-addr">aura://download</span>
+  </header>
+  <div class="body two">
+    <div>
+      <h2 id="download-h">The native version</h2>
+      <p class="sub">The game and Aura Studio in one folder. <span data-build>No builds posted.</span></p>
+      <div class="cta">
+        <a class="btn primary" data-dl="windows-x64">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+          Windows x64 <small data-size>(unavailable)</small>
+        </a>
+        <a class="btn primary" data-dl="linux-x64">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+          Linux x64 <small data-size>(unavailable)</small>
+        </a>
+      </div>
+      <ol class="steps">
+        <li><b>Unpack it</b> into a folder you can write to (not Program Files).</li>
+        <li><b>Start it:</b> <code>imoq.exe</code> on Windows, <code>./imoq</code> on Linux.</li>
+        <li><b>Choose your four disc images.</b> The first start builds the game data from them,
+          once, in a few minutes. After that the images aren't needed.</li>
+      </ol>
+    </div>
+    <div class="panel">
+      <h3>You'll need</h3>
+      <dl class="req">
+        <dt>The games</dt><dd>Your own USA discs of all four volumes, as disc images.</dd>
+        <dt>Windows</dt><dd>Windows 10 or 11, 64-bit. Nothing else to install.</dd>
+        <dt>Linux</dt><dd>64-bit, glibc 2.38 or newer: Debian 13, Ubuntu 24.04, Fedora 39 or
+          later. Aura Studio needs glibc 2.39.</dd>
+        <dt>Graphics</dt><dd>Vulkan drivers are recommended. A software renderer is built in.</dd>
+        <dt>Disk space</dt><dd>About 7 GB for the game data built from the discs.</dd>
+      </dl>
+      <h3>In the folder</h3>
+      <ul class="ticks">
+        <li>The game, with mod support.</li>
+        <li>Aura Studio, the data modding tool.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="what" class="window" aria-labelledby="what-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">The port</span>
+    <span class="tb-addr">aura://about</span>
+  </header>
+  <div class="body">
+    <div class="tiles">
+      <article class="tile">
+        <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v10H4zM8 19h8M12 15v4"/></svg>
+        <h3>A real port</h3>
+        <p>The games' C and C++ are compiled against a PC version of the hardware and libraries
+          they were written for. It isn't emulation and it isn't a remake: the same game logic,
+          running as a program on your machine.</p>
+      </article>
+      <article class="tile">
+        <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+        <h3>All four volumes, as one</h3>
+        <p>The story runs from Vol. 1 to Vol. 4 without swapping anything. Each volume's ending
+          carries your save into the next, as the originals did, and saves from earlier volumes
+          load too.</p>
+      </article>
+      <article class="tile">
+        <svg class="hex" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+        <h3>Faithful first</h3>
+        <p>It plays the way it did. Widescreen, high frame rates and mouse menus are there, but
+          the original look and feel are the default, and the port is checked against a real
+          PS2.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="window" aria-labelledby="features-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Features</span>
+    <span class="tb-addr">aura://features</span>
+  </header>
+  <div class="body">
+    <ul class="list">
+      <li><b>Sharp and smooth.</b> Your screen's resolution, anti-aliasing, and frame rates up to
+        240 natively.</li>
+      <li><b>16:9 widescreen.</b> A wider 3D view, with menus and text kept in proportion.</li>
+      <li><b>Controllers and keyboard.</b> Gamepads work out of the box, buttons can be rebound,
+        and most menus work with the mouse.</li>
+      <li><b>Local co-op.</b> A second controller takes over a party member.</li>
+      <li><b>Autosave.</b> Optional saves when you leave or enter a town, never over your own.</li>
+      <li><b>A smaller HUD.</b> Scale the map and party panels down for big screens.</li>
+      <li><b>Set up in the game.</b> The in-game desktop holds the settings and the mods list.</li>
+      <li><b>Browser, Windows, Linux.</b> One port: WebAssembly in a tab, or native 64-bit.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="mods" class="window" aria-labelledby="mods-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Mods</span>
+    <span class="tb-addr">aura://mods</span>
+  </header>
+  <div class="body">
+    <p class="sub">Drop mods into a folder and turn them on or off in the game. The browser
+      player reads the same folder.</p>
+    <div class="tiles">
+      <article class="tile">
+        <h3>UI mods</h3>
+        <p>Lua scripts that draw their own interface over the game: unit frames, a
+          minimap with live party heads, or whole menus. A complete HUD replacement is included as
+          an example.</p>
+      </article>
+      <article class="tile">
+        <h3>Aura Studio</h3>
+        <p>A desktop tool for the game's data, in words: items, skills, enemies, shops, dialogue,
+          textures, voices, music and models. Import a rigged character, give it motions from a
+          kit, and add it as a new body.</p>
+      </article>
+      <article class="tile">
+        <h3>Packs and replacements</h3>
+        <p>HD texture packs, and mods that replace models, voices, cutscenes or sound banks,
+          zipped or unpacked, laid over the data from your discs, which stays untouched.</p>
+      </article>
+    </div>
+    <div class="cta">
+      <a class="btn" href="wiki/">Open the modding wiki</a>
+      <a class="btn" href="wiki/Lua_API.html">The Lua API</a>
+    </div>
+  </div>
+</section>
+
+<section id="status" class="window" aria-labelledby="status-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">News</span>
+    <span class="tb-addr">aura://news</span>
+  </header>
+  <div class="body two">
+    <div>
+      <h2 id="status-h">Release status</h2>
+      <p class="sub">Try the browser player or a Windows or Linux build when available.</p>
+      <p>Aura is in active development. The browser player and the downloads on this site are
+        test builds: expect bugs, and keep copies of your saves.</p>
+      <p>Please don't ask for, or share, copies of the games. The project has never distributed
+        game data and never will.</p>
+    </div>
+    <div class="panel">
+      <h3>Get it</h3>
+      <ul class="ticks">
+        <li><a href="play/">The browser player</a>: Chrome or Edge, nothing to install.</li>
+        <li><a href="#download">Windows and Linux</a>: the native test build.</li>
+        <li><a href="wiki/">The modding wiki</a>: mods, UI mods and Aura Studio.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="faq" class="window" aria-labelledby="faq-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Help</span>
+    <span class="tb-addr">aura://help</span>
+  </header>
+  <div class="body">
+    <h2 id="faq-h">Questions</h2>
     <div class="faq">
       <details>
         <summary>Is this an emulator?</summary>
-        <p>No. Emulators run the original PS2 program by imitating the console. IMOQ Recomp
-          compiles the games' recovered source code into a new PC program, so the game logic runs
-          directly on your processor.</p>
+        <p>No. Emulators run the original PS2 program by imitating the console. Aura
+          compiles the games' recovered source code into a new program, so the game logic runs
+          directly on your processor, or in your browser's WebAssembly.</p>
       </details>
       <details>
         <summary>Do I need the original games?</summary>
-        <p>Yes, all four USA discs. The first start reads them once and builds the game data from
-          them. Nothing from the games is included with the port.</p>
+        <p>Yes, all four USA discs, as disc images. The first start reads them once and builds the
+          game data from them. Nothing from the games is included with the port or on this site.</p>
+      </details>
+      <details>
+        <summary>Are my disc images uploaded anywhere?</summary>
+        <p>No. The browser player reads them on your computer and keeps the game data it builds in
+          your browser's own storage. Nothing is sent to this site.</p>
+      </details>
+      <details>
+        <summary>Which browsers work?</summary>
+        <p>Recent Chrome and Edge on a desktop or laptop. The player needs WebGPU and a page that
+          can run many threads; other browsers may follow as they add them.</p>
       </details>
       <details>
         <summary>Is it the same game?</summary>
         <p>Yes. The story, systems, battles and menus are the originals', and by default it looks
-          as it did. The PC options are opt-in, and the online features are an addition you can
-          ignore.</p>
-      </details>
-      <details>
-        <summary>How does online play fit a single-player story?</summary>
-        <p>Your story progress stays your own. Other players share towns, fields and dungeons with
-          you, can join your party, trade and talk. A party member further behind in the story
-          can join one further ahead for the adventure, and return to their own place afterwards.</p>
+          as it did. The PC options are opt-in.</p>
       </details>
       <details>
         <summary>Is it affiliated with the games' makers?</summary>
         <p>No. It's an unofficial, non-commercial fan project, not endorsed by or connected to
           Bandai Namco Entertainment or CyberConnect2.</p>
       </details>
-      <details>
-        <summary>What about Mac or ARM?</summary>
-        <p>Only 64-bit x86 Windows and Linux are supported for now.</p>
-      </details>
     </div>
+    <footer class="foot">
+      <p><b>Aura</b> is an unofficial fan project. .hack, .hack//Infection, .hack//Mutation,
+        .hack//Outbreak and .hack//Quarantine are trademarks of their respective owners. This
+        project isn't affiliated with or endorsed by them, and it doesn't distribute any of their
+        games' code or data: you need your own copies.</p>
+    </footer>
   </div>
 </section>
 
 </main>
 
-<footer class="foot">
-  <div class="wrap">
-    <p><b>IMOQ Recomp</b> is an unofficial fan project. .hack, .hack//Infection, .hack//Mutation,
-      .hack//Outbreak and .hack//Quarantine are trademarks of their respective owners. This project
-      isn't affiliated with or endorsed by them, and it doesn't distribute any of their games'
-      code or data: you need your own copies.</p>
-  </div>
+<!-- The taskbar: start, a square per window, and the clock. -->
+<footer class="taskbar" aria-label="Taskbar">
+  <a class="start" href="#welcome"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#shutter"/></svg>start</a>
+  <span class="tasks" aria-hidden="true">
+    <a href="#browser" tabindex="-1" title="Play"></a><a href="#download" tabindex="-1" title="Download"></a><a href="#what" tabindex="-1" title="The port"></a><a href="#features" tabindex="-1" title="Features"></a><a href="#mods" tabindex="-1" title="Mods"></a><a href="#status" tabindex="-1" title="News"></a><a href="#faq" tabindex="-1" title="Help"></a>
+  </span>
+  <a class="task-play" href="play/">Play</a>
+  <time class="clock" id="clock" aria-hidden="true">--:--</time>
 </footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="mark" viewBox="0 0 32 32">
-    <rect x="3" y="3" width="26" height="26" rx="7" fill="none" stroke="currentColor" stroke-width="2.2"/>
-    <path d="M10 22V10M16 22V14M22 22V18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- The project's mark: six triangles turned like a shutter. -->
+  <symbol id="shutter" viewBox="0 0 48 48">
+    <g fill="currentColor">
+      <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(8 24 24)"/>
+      <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(68 24 24)"/>
+      <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(128 24 24)"/>
+      <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(188 24 24)"/>
+      <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(248 24 24)"/>
+      <path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(308 24 24)"/>
+    </g>
   </symbol>
 </svg>
+
+<script>
+// The download links follow update.json beside the packages.
+fetch('update.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(u => {
+  if (!u) return;
+  if (u.commit) document.querySelectorAll('[data-build]').forEach(e => { e.textContent = 'Test build ' + u.commit.slice(0, 7) + '.'; });
+  document.querySelectorAll('[data-dl]').forEach(a => {
+    const p = u[a.dataset.dl];
+    if (!p || !p.url) return;
+    a.href = p.url;
+    const size = a.querySelector('[data-size]');
+    if (size && p.size) size.textContent = '(' + Math.round(p.size / 1048576) + ' MB)';
+  });
+}).catch(() => {});
+
+// The taskbar's clock, and the rail's light on the window in view (the page reads without them).
+(() => {
+  const clock = document.getElementById('clock');
+  const tick = () => {
+    const d = new Date();
+    clock.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  };
+  tick();
+  setInterval(tick, 15000);
+  if (!('IntersectionObserver' in window)) {
+    return;
+  }
+  const links = [...document.querySelectorAll('.rail a[href^="#"], .tasks a')];
+  const seen = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      if (e.isIntersecting) {
+        for (const a of links) {
+          a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id);
+        }
+      }
+    }
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  document.querySelectorAll('main .window').forEach(w => seen.observe(w));
+})();
+</script>
 
 </body>
 </html>

@@ -31,6 +31,7 @@ included or distributed.
   text, sounds and data, turned on and ordered in the game. [IMOQ Studio](studio/README.md) makes them
   without code, with models through Blender.
 - Optional autosave on the way into or out of a town.
+- [Browser play](docs/web.md) with WebAssembly, WebGPU, local co-op and mods.
 - A tools menu on `` ` `` (the key left of 1): the controller settings, the HUD size, and the
   debugging windows (performance, party members, warp, save anywhere, GS capture).
 

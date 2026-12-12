@@ -1,0 +1,17 @@
+# The website with the browser player, served by Caddy (tools/site_build.py assembles the folder).
+# Replace the domain and the path. Caddy gets the HTTPS certificate itself; the player needs HTTPS
+# (or localhost) and the two isolation headers on /play/.
+aura.example.org {
+	root * /srv/aura-site
+	encode zstd gzip
+	file_server
+
+	@player path /play/*
+	header @player {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+		Cache-Control "no-cache"
+	}
+	@wasm path *.wasm
+	header @wasm Content-Type "application/wasm"
+}

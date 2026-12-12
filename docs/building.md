@@ -36,6 +36,8 @@ into `game/`, and the submodule is moved with them.
 
 ## Presets
 
+See [the web build](web.md) for Emscripten and browser setup.
+
 The presets build the port's self test. The game is the same preset with `-DIMOQ_BUILD_GAME=ON`
 in its own build directory:
 
