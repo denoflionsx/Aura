@@ -117,12 +117,14 @@ def collect(folder, target=None, *, movies=False, parallel=False, android=None):
     notice(out, "Lua", comment(THIRD / "lua/lua.h", last=True))
     notice(out, "Apache-2.0", text(THIRD / "Vulkan-Headers/LICENSES/Apache-2.0.txt"))
     if target:
-        rust(out, "studio", target)
+        rust(out, "mmo" if server else "studio", target)
     decomp = ROOT / "IMOQ_Decomp"
     notice(out, "IMOQ_Decomp", text(decomp / "LICENSE"))
     for path in sorted((decomp / "licenses").iterdir()):
         if path.suffix == ".txt":
             notice(out, "IMOQ_Decomp-" + path.stem, text(path))
+    if server:
+        return
     for name, path in {
         "ImGui": "imgui/LICENSE.txt",
         "miniz": "miniz/LICENSE",

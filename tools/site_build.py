@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Aura site, modding wiki and browser player."""
+"""Build the Aura site, wiki, browser player and optional native downloads."""
 
 import argparse
 import html
@@ -15,53 +15,43 @@ import package
 import site_wiki
 import ui_mods
 
-PLAYER_FILES = ("index.html", "boot.js", "audio_worklet.js", "zip.js", "imoq.js", "imoq.wasm")
-DESTINATION_MARKER = ".aura-site"
+PLAYER = ("index.html", "boot.js", "audio_worklet.js", "zip.js", "imoq.js", "imoq.wasm")
 
 
-def downloads(site, page, manifest):
+def downloads(site, page, manifest, key):
     release = package.read_manifest(manifest)
-    copied = False
+    shutil.copy2(manifest, site)
     for platform in package.TARGETS:
         if platform not in release:
             continue
         item = release[platform]
-        filename = item["url"]
-        shutil.copy2(manifest.parent / filename, site)
-        marker = f'data-dl="{platform}"'
+        shutil.copy2(manifest.parent / item["url"], site)
+        marker = f'data-{key}="{platform}"'
         if page.count(marker) != 1:
             raise SystemExit(f"Expected one {marker} link in site/index.html")
         size = (item["size"] + 1048575) // 1048576
-        page = page.replace(marker, f'{marker} href="{filename}" data-size="{size} MiB"')
-        copied = True
-    if copied:
-        shutil.copy2(manifest, site / "downloads.json")
-        page = page.replace("Downloads unavailable", "Build " + release["commit"][:7])
+        page = page.replace(marker, f'{marker} href="{item["url"]}" data-size="{size} MiB"')
+    if key == "dl":
+        page = page.replace("Downloads unavailable", "Test build " + release["commit"][:7])
     return page
 
 
 def credits(site):
     licenses.collect(site)
     folder = site / "licenses"
-    links = "\n".join(
-        f'<li><a href="{html.escape(path.name)}">{html.escape(path.stem)}</a></li>'
-        for path in sorted(folder.glob("*.txt"))
-    )
+    links = "\n".join(f'<li><a href="{html.escape(path.name)}">{html.escape(path.stem)}</a></li>' for path in sorted(folder.glob("*.txt")))
     page = f"""<!doctype html>
 <html lang="en">
-<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Licenses · Aura</title>
-<link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../style.css">
-</head>
 <body class="credits">
 <main class="desk">
   <div class="window body">
     <a href="../">← Aura</a>
     <h1>Licenses</h1>
-    <p>These notices cover the browser player. Desktop archives include their own licenses.</p>
+    <p>These notices cover the browser player. Desktop and server archives include their own licenses.</p>
     <ul class="list">{links}</ul>
   </div>
 </main>
@@ -77,7 +67,10 @@ def assemble(site, web, manifest):
         shutil.copy2(source / name, site)
     page = (source / "index.html").read_text(encoding="utf-8")
     if manifest:
-        page = downloads(site, page, manifest)
+        page = downloads(site, page, manifest, "dl")
+        server = manifest.with_name("server-update.json")
+        if server.is_file():
+            page = downloads(site, page, server, "server")
     (site / "index.html").write_text(page, encoding="utf-8")
     count, missing = site_wiki.build(source / "wiki", site / "wiki")
     if missing:
@@ -95,27 +88,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--web", type=Path, default=ROOT / "build/web-release")
     parser.add_argument("--out", type=Path, default=ROOT / "build/site")
-    parser.add_argument("--manifest", type=Path, help="downloads.json beside the desktop archives")
+    parser.add_argument("--manifest", type=Path, help="update.json beside the release archives and optional server-update.json")
     args = parser.parse_args()
     out = args.out.resolve()
-    web = args.web.resolve()
-    if out == ROOT or out in ROOT.parents or out in web.parents or out.is_relative_to(web):
-        parser.error("Choose a separate output directory.")
-    if out.exists() and any(out.iterdir()) and not (out / DESTINATION_MARKER).is_file():
+    if out in args.web.resolve().parents or out == args.web.resolve():
+        parser.error("The output directory must be separate from the player build.")
+    if out.exists() and any(out.iterdir()) and not (out / ".aura-site").is_file():
         parser.error(f"{out} is not empty. Choose a new output directory.")
-    missing = [name for name in PLAYER_FILES if not (web / name).is_file()]
+    missing = [name for name in PLAYER if not (args.web / name).is_file()]
     if missing:
-        parser.error(f"{web} is missing {', '.join(missing)}. Build web-release first.")
+        parser.error(f"{args.web} is missing {', '.join(missing)}. Build web-release first.")
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         site = Path(temp) / "site"
         site.mkdir()
-        pages = assemble(site, web, args.manifest)
-        (site / DESTINATION_MARKER).touch()
+        pages = assemble(site, args.web, args.manifest)
+        (site / ".aura-site").touch()
         if out.exists():
             shutil.rmtree(out)
         site.rename(out)
-    print(f"{out} includes the browser player and {pages} wiki pages.")
+    print(f"{out} includes the player and {pages} wiki pages.")
 
 
 if __name__ == "__main__":

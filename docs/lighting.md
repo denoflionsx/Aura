@@ -25,4 +25,6 @@ Vulkan shaders are built in. For optional artwork, put these packs in `mods/` an
 2. `Illustration.zip` overrides character models, cutscenes, textures and material maps.
 3. `IllustrationLighting.zip` adds brush and costume atlases.
 
+Online, `textures/` replacements are personal. Packs that change `STREAM/` cutscenes must match the [server's content](online.md).
+
 With the game closed, edit `imoq_settings.ini` for finer control. `grass_distance` is in meters (16–128, default 128). `grass_density`, `grass_width` and `grass_wind` are percentages. `ambient_brightness` and `ambient_blur` control the ambient letterbox.
