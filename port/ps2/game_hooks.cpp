@@ -5,6 +5,12 @@
 #include "ps2/kernel.h"
 #include "ps2/memory.h"
 
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace {
 
 const imoq_game_hooks* g_game;
@@ -26,6 +32,15 @@ int imoq_ee_current_thread(void)
 int imoq_host_alloc_forced(void)
 {
     return ps2::host_alloc_forced() ? 1 : 0;
+}
+
+int imoq_host_pid(void)
+{
+#if defined(_WIN32)
+    return _getpid();
+#else
+    return static_cast<int>(getpid());
+#endif
 }
 
 #define HOOK(name) (g_game && g_game->name)

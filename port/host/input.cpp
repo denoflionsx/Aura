@@ -101,6 +101,7 @@ struct Bindings {
     bool pad_cursor = true;
     bool trackpad = true;
 };
+int g_keys_blocked;   // 1 blocked; 2 until every key is let go (the Enter that sent a chat line is also Start)
 
 Bindings g_bind;
 std::vector<SDL_Gamepad*> g_pads; // open gamepads, in connection order
@@ -580,7 +581,7 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
             }
             g_key_after_text[s.index] = false;
         }
-        return desk && keys && keys[s.index] ? 1.0f : 0.0f;
+        return desk && keys && !g_keys_blocked && keys[s.index] ? 1.0f : 0.0f;
     case Source::MOUSE:
         if (s.index == SDL_BUTTON_RIGHT && g_bind.mouse_camera && g_bind.mouse_hold) {
             return 0.0f; // (the right button is the mouse camera's)
@@ -956,6 +957,11 @@ bool capturing()
     }
 #endif
     return g_capture >= 0;
+}
+
+void block_keyboard(bool on)
+{
+    g_keys_blocked = on ? 1 : (g_keys_blocked ? 2 : 0);
 }
 
 bool bindings_of(const char* control, ControlBindings* out)

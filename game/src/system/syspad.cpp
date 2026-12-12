@@ -453,6 +453,9 @@ void ccPad::Read()
                 }
             }
 
+            if (port == 0) {
+                PC_TestTalkPad(); // (port/game/debug_tools.cpp: IMOQ_TEST_TALK's presses)
+            }
             if (port < std::ssize(ccPadInject)) {
                 p0 |= ccPadInject[port];
             }

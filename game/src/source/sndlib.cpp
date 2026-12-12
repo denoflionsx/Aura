@@ -35,6 +35,13 @@
 #include "imoq/text.h"
 #include "source/constants.h"
 
+int PC_VoiceId(int id); // port/game/body.cpp: Kite in another body speaks with its owner's voice
+int PC_SkillVoiceId(int id); // ... his skill lines, or -1 when that voice has none for his class
+// Another player's party member's skill lines (port/game/net_members.cpp, port/net/looks.cpp): who
+// says each queued line, and their shared voice's bank file in place of the game's, if they have one.
+int PC_NetMemberPeerOf(ccChar* c);
+extern "C" int imoq_look_voice(int peer, int bank, char* out, int size);
+static int pcWordsPeer[4] = { -1, -1, -1, -1 };
 
 static int seHitAttr(int hitAttr);
 static void ccSndStreamBGM(int param);
@@ -686,9 +693,7 @@ void ccSeSetParamSPC(unsigned int param, ccChar* ch)
     SE_NT* setbl;
     sceVu0FVECTOR pos;
     sceVu0CopyVector(pos, ch->pos);
-
-    setbl = spcSeTbl[bp->id];
-
+    setbl = spcSeTbl[PC_VoiceId(bp->id)];
     if (setbl) {
         setbl += param;
 
@@ -1385,7 +1390,12 @@ int ccWordsPlay(int code, ccChar* cp)
         return -1;
     }
 
-    ccSnd->selWordsBuf[ccSnd->skillVoiceNum].charType = bp->id;
+    if (PC_SkillVoiceId(bp->id) < 0) {
+        return -1;
+    }
+
+    ccSnd->selWordsBuf[ccSnd->skillVoiceNum].charType = PC_SkillVoiceId(bp->id);
+    pcWordsPeer[ccSnd->skillVoiceNum & 3] = PC_NetMemberPeerOf(cp);
     ccSnd->selWordsBuf[ccSnd->skillVoiceNum].skillID = code;
     ccSnd->skillVoiceNum++;
     if (ccSnd->skillVoiceNum > 3) {
@@ -1457,7 +1467,12 @@ void skillVoicePlay()
             }
             if (openfile) {
                 imoq::CopyText(vBank.fName, openfile);
-
+                {
+                    char shared[48];
+                    if (pcWordsPeer[selNum & 3] >= 0 && imoq_look_voice(pcWordsPeer[selNum & 3], choice.charType, shared, sizeof shared)) {
+                        imoq::CopyText(vBank.fName, shared); // the same lines at the same places: only the sound is theirs
+                    }
+                }
                 if (saveData->voice == 0) {
                     vdata = voiceData[choice.charType];
                 }
@@ -1604,6 +1619,7 @@ void skillVoicePlay()
                     for (i = 0; i < std::ssize(ccSnd->selWordsBuf); i++) {
                         ccSnd->selWordsBuf[i].charType = -1;
                         ccSnd->selWordsBuf[i].skillID = -1;
+                        pcWordsPeer[i] = -1;
                     }
                     ccSnd->skillVoiceNum = 0;
                 }

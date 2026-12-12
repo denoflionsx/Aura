@@ -42,6 +42,7 @@ public:
 
 class ccSaveData;
 extern ccSaveData* saveData;
+void PC_StoryInput(int kind, int a, int b, int value); // port/game/net_story.cpp
 
 class ccSaveData {
 public:
@@ -202,6 +203,9 @@ public:
 
     void SetMailStatus(int number, int status)
     {
+        if (this == saveData && GetMailStatus(number) != status) {
+            PC_StoryInput(1, number, 0, status); // (port/game/net_story.cpp: the player's, to a server running the story)
+        }
         if (number >= 0 && number < static_cast<int>(sizeof(mailList))) {
             mailList[number] = status;
         }
@@ -357,6 +361,9 @@ public:
 
     void SetWebnewsState(int id, int state)
     {
+        if (this == saveData && GetWebnewsList(id) != state) {
+            PC_StoryInput(2, id, 0, state);
+        }
         if (id >= 0 && id < static_cast<int>(sizeof(webnewsList))) {
             webnewsList[id] = state;
         }
@@ -583,6 +590,9 @@ inline int ccBbsState(ccSaveData* sd, int th, int msg)
 
 inline void ccSetBbsState(ccSaveData* sd, int th, int msg, int value)
 {
+    if (sd == saveData && ccBbsState(sd, th, msg) != value) {
+        PC_StoryInput(0, th, msg, value);
+    }
     if (RetailBbsPost(th, msg)) {
         sd->bbsList[th][msg] = value;
     }

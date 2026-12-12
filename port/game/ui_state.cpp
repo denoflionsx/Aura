@@ -1187,7 +1187,8 @@ void PC_UiDamage(int col, int num, ccChar* ch)
     imoq_ui_damage_push(&d);
 }
 
-// Publish the pickup to UI mods.
+// menu.cpp (GetItemMenu, as the item goes into Kite's; the online branch's quick pickup): UI mods'
+// on("pickup"), and the online branch's toasts.
 void PC_UiPickup(int code, int source, int quick)
 {
     imoq_ui_pickup p;

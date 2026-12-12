@@ -21,6 +21,12 @@ public:
     void moveECS();
     void exclusive() override;
     void note(ccAnmNote* note) override;
+    int pcOracleState(float* v, int n) override
+    {
+        v[0] = driftAngle;
+        v[1] = driftBrake;
+        return 2;
+    }
 }; /* size 0x350 */
 
 ccChunkName ecx1AnmTbl[11] = {

@@ -13,6 +13,11 @@
 #include <algorithm>
 #include <iterator>
 #include "imoq/text.h"
+ccBBSThreadList* PC_PlayerThread(int k);    // port/game/net_bbs.cpp: players' threads, after the game's
+int PC_BbsFlag(int th, int msg);            // ... a post's mark (players' kept there, the game's in the save)
+void PC_SetBbsFlag(int th, int msg, int v);
+int PC_BbsNew();                            // ... a player's post is new
+static const int kPcFirstPlayerThread = 0x40000000; // players' threads are numbered from here (net_bbs.cpp)
 
 #include "pc_input.h"
 
@@ -47,16 +52,26 @@ static inline void SetPosFI(ccSprite* s, float x, int y)
 
 static inline int BbsFlagSD(ccSaveData* sd, int th, int msg)
 {
+    if (th >= kPcFirstPlayerThread) {
+        return PC_BbsFlag(th, msg);
+    }
     return ccBbsState(sd, th, msg);
 }
 
 static inline int BbsFlagLocal(int th, int msg)
 {
+    if (th >= kPcFirstPlayerThread) {
+        return PC_BbsFlag(th, msg);
+    }
     return ccBbsState(saveData, th, msg);
 }
 
 static inline void SetBbsFlag(int th, int msg, int v)
 {
+    if (th >= kPcFirstPlayerThread) {
+        PC_SetBbsFlag(th, msg, v);
+        return;
+    }
     ccSetBbsState(saveData, th, msg, v);
 }
 
@@ -213,6 +228,15 @@ void ccThBBSCtrl::_CreateReadTable()
             }
         }
     }
+    {
+        ccBBSThreadList* pt;
+
+        for (int i = 0; (pt = PC_PlayerThread(i)) != 0; i++) { // after the game's: the players' threads
+            ccBBSThreadObj* obj = new ccBBSThreadObj;
+            obj->Init(pt, kPcFirstPlayerThread + i); // far past the save's board marks: never stored
+            m_ThreadTbl.push_back(obj);
+        }
+    }
     m_thNum = static_cast<int>(m_ThreadTbl.size());
 }
 
@@ -237,7 +261,7 @@ int ccThBBSCtrl::CheckNewMessage()
         }
     }
 
-    return 0;
+    return PC_BbsNew();
 }
 
 void ccThBBSCtrl::DrawBBS()

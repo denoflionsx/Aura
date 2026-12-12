@@ -155,13 +155,15 @@ local function draw_nameplates()
   -- The people near (game.npcs: x, y over their heads), their names; the targeted one brighter, a
   -- merchant's or a keeper's kind under it. An online player's plate also has their level and class
   -- and a thin HP bar (a player's level, job_name, hp in game.npcs), green when in Kite's party.
+  local STAFF = { moderator = "[MOD] ", gm = "[GM] ", admin = "[ADMIN] " }
   local KINDS = { merchant = "Merchant", elf_shop = "Elf shop", save_keeper = "Save", breeder = "Grunty breeder", spring = "Springs of Myst" }
   for _, n in ipairs(game.npcs) do
     if n.on_screen and n.distance < 2500 then
-      local tw = ui.text_size(n.name)
+      local name = (STAFF[n.staff or ""] or "") .. n.name -- (an mmo server's staff: "[GM] " before it, in yellow)
+      local tw = ui.text_size(name)
       local y = n.y - 16 * k
-      dl:text(n.x - tw / 2 + 1, y + 1, 0xc0000000, n.name)
-      dl:text(n.x - tw / 2, y, n.targeted and 0xffffffff or O.alpha(settings.accent, 0.9), n.name)
+      dl:text(n.x - tw / 2 + 1, y + 1, 0xc0000000, name)
+      dl:text(n.x - tw / 2, y, n.targeted and 0xffffffff or n.staff and 0xff40e8ff or O.alpha(settings.accent, 0.9), name)
       local sub = KINDS[n.kind]
       if n.kind == "player" and n.level then
         sub = "Lv " .. n.level .. " " .. n.job_name

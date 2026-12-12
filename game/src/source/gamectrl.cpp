@@ -103,6 +103,20 @@ int menuClrWait;
 // The port's local co-op (port/game/coop.cpp).
 int PC_CoopMenuRequest();
 int PC_CoopMemberIndex();
+int PC_NetMemberIs(ccChar* c); // port/game/net_members.cpp: another player's party member
+int PC_LootMenuRequest(); // port/game/net_enemies.cpp: an item won in a loot roll (menu 29)
+int PC_TradeMenuRequest(); // ... its menu (48) once their list has come
+int PC_StoryHolding(); // port/game/net_story.cpp: a scene's load held for the server's story
+ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked enemy, else 0
+int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
+int PC_InviteMenuRequest(); // port/game/net_party.cpp: the party menu for another player's invitation
+int PC_ScriptNpcTalk(ccChar* c); // port/game/net_presence.cpp: Kite talks to a server's script NPC
+ccChar* PC_ShopMenuRequest(); // ... and a shop it opens for him
+extern "C" int imoq_owner_is_server(void); // port/net: the field's owner is a server
+extern "C" int imoq_personal_claimed(void); // port/ps2/ui_state.cpp: a UI mod takes the Personal button (menu.claim)
+extern "C" void imoq_personal_press(void);
+int PC_UiPersonalBypass();                 // port/game/ui_actions.cpp: menu.open("personal") lets the claim go
+extern "C" void ps2_log(const char* fmt, ...);
 static int ccCheckTargetRange(ccChar* cmnd);
 static int Int2StrFF(char* str, int r, int k);
 
@@ -342,6 +356,9 @@ void ccThGameCtrl(ccTscb* tsm)
             continue;
         }
         ccTestHook.playerReady = !ccMenu->forbid && !((ccSpcChar*)plw.pw)->CheckControlMode();
+        if (PC_StoryHolding()) {
+            ccTestHook.playerReady = 0; // (the load isn't done: the server's step may start a scene)
+        }
         int an;
 
         if (ccSys->pad[0].push & saveData->assignPADmap) {
@@ -402,7 +419,8 @@ void ccThGameCtrl(ccTscb* tsm)
                         else {
                             f = 1;
                         }
-                        ccChar* lock = PC_TargetLock();
+
+                        ccChar* lock = PC_TargetLock(); // a locked enemy (Tab: port/game/targeting.cpp)
 
                         ccChangeCmndTarget(lock ? lock : ccSelectTarget(f));
                     }
@@ -474,6 +492,16 @@ void ccThGameCtrl(ccTscb* tsm)
 
                     if (ccSys->pad[0].push & saveData->assignPADpersonal) {
                         if (eventMng->CheckOperate(11, 0)) {
+                            if (game->area != 0 && imoq_owner_is_server() && imoq_personal_claimed() && !PC_UiPersonalBypass()) {
+                                // a field a server runs, where the menu would stop this game while the
+                                // world goes on: a UI mod's window instead (menu.claim, mmo-server 5b)
+                                imoq_personal_press();
+                                static int logged;
+                                if (logged++ < 20) {
+                                    ps2_log("[menu] the Personal button: a UI mod's window, not the game's menu (menu.claim)");
+                                }
+                                break;
+                            }
                             cmndNum = 1;
 
                             switch (game->area) {
@@ -519,7 +547,16 @@ void ccThGameCtrl(ccTscb* tsm)
                                 break;
                             }
                             fn = cmndTarget->base->type;
-
+                            if ((fn & 0x6) && PC_NetMemberIs(cmndTarget)) { // another player: no orders (trades: the Party menu)
+                                cmndNum = 0;
+                                pl->pauseSW = 0;
+                                break;
+                            }
+                            if (PC_ScriptNpcTalk(cmndTarget)) { // a server's script NPC: the server answers (port/game/net_presence.cpp)
+                                cmndNum = 0;
+                                pl->pauseSW = 0;
+                                break;
+                            }
                             if (fn & 0x6) {
                                 if (game->area == 0) {
                                     OpenMenu(ccMenu, kMenuSpc, 1);
@@ -1477,8 +1514,8 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
     return ret;
 }
 
-extern "C" float PC_Widescreen2DScale(void);
 // Tag screen position; returns 0 behind the camera
+extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
 int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 {
     int ret;

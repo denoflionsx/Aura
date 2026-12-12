@@ -294,7 +294,17 @@ class Story:
 
     def log_in(self):
         """Desktop or top page: log in to The World at the last town (story scenes may start at once)."""
-        self.scene_change('town', 'enter_world', ready=lambda h: h['scene'] == SCENE_WORLD)
+        # (2: a server that keeps characters is sending its copy of Kite: ask again, as the top page
+        # waits for it)
+        serial = self.hook['sceneSerial']
+        deadline = time.time() + 30
+        result = self.cmd('enter_world')
+        while result == 2 and time.time() < deadline:
+            time.sleep(0.2)
+            result = self.cmd('enter_world')
+        if result != 1:
+            raise StoryError(f'enter_world returned {result}, expected 1')
+        self.until('town', lambda: self.hook['sceneSerial'] != serial and self.hook['scene'] == SCENE_WORLD)
 
     def tap(self, buttons):
         """Press buttons for exactly one frame (the game clears padTap), then let a frame release them."""
@@ -411,7 +421,17 @@ class Story:
         (as the D-pad does), Execute, and OK through any lines until the party transfers."""
         self.player_ready()
         serial = self.hook['sceneSerial']
-        self.cmd('chaos_gate', words[0] | words[1] << 10 | words[2] << 20, need=GATE_HACK_MENU)
+        code = words[0] | words[1] << 10 | words[2] << 20
+        result = self.cmd('chaos_gate', code)
+        # (refused, tried again for a while, as gate(): on a server running the story the step
+        # that allows the words comes a round trip after a member joins: G24's 0x15 on 0x17)
+        deadline = time.time() + 10
+        while result == 0 and time.time() < deadline:
+            time.sleep(0.5)
+            self.player_ready()
+            result = self.cmd('chaos_gate', code)
+        if result != GATE_HACK_MENU:
+            raise StoryError(f'chaos_gate({code:#x}) returned {result}, expected {GATE_HACK_MENU}')
         self.finish_gate_hack(serial)
 
     def finish_gate_hack(self, serial):
@@ -452,6 +472,13 @@ class Story:
             self.cmd('make_room', AREA_BAG_SLOTS | MAKE_ROOM_EQUIPMENT)
         serial = self.hook['sceneSerial']
         result = self.cmd('chaos_gate', w0 | w1 << 10 | w2 << 20)
+        # Refused, tried again for a while: on a server running the story, the step that allows
+        # the area (often a member just invited: 0x14 on 0x18) comes a round trip after the change
+        deadline = time.time() + 10
+        while result == 0 and time.time() < deadline:
+            time.sleep(0.5)
+            self.player_ready()
+            result = self.cmd('chaos_gate', w0 | w1 << 10 | w2 << 20)
         if result == GATE_HACK_MENU:
             self.finish_gate_hack(serial)
         elif result == 1:

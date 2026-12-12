@@ -75,4 +75,8 @@ void ask_restart();
 void ask_quit();
 void frame();
 
+// Whether the overlay is shown and the mouse is over one of its windows (input.cpp leaves the
+// mouse to it then).
+bool mouse_wanted();
+
 } // namespace host::overlay

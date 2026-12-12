@@ -37,6 +37,14 @@
 static const float sAreaSize = 3000.0f;
 
 class ccBoss05Brother;
+// mmo-server (milestone 7f): a copy of the Gorre the server runs (boss.cpp PC_BossFollows) makes
+// no decisions: the server's actions come through ChangeAction (its brothers take their orders
+// from those only), its place through net_enemies.cpp, and what it chose through PC_Boss05Hint
+// (kBossHint: its skill attack's or magic's spell, whether the brothers are targets). It casts
+// nothing (the server's spells come as kBossSkill) and plays neither its talk's scene nor its
+// drain (kBossDrain). Kite's hits on a brother go to the server (PC_Boss05PartOf).
+bool PC_BossFollows(ccBoss* b);
+bool PC_BossNetChange();
 
 class ccBoss05 : public ccBoss {
 public:
@@ -592,6 +600,7 @@ void ccBoss05::Main()
 
             Think();
             Action();
+            PcLogBoss();
 
             if (lockPlayer) {
                 for (i = 0; i < 3; i++) {
@@ -673,6 +682,9 @@ void ccBoss05::Move()
 
 void ccBoss05::ChangeAction(short act, short forbid, int af)
 {
+    if (PC_BossFollows(this) && !PC_BossNetChange()) {
+        return; // (nor its brothers' orders: the server's actions give them)
+    }
     ccBoss::ChangeAction(act, forbid, af);
 
     m_brotherP->Order(act);
@@ -710,6 +722,9 @@ void ccBoss05::Think()
         break;
 
     case 6:
+        if (PC_BossFollows(this)) {
+            break; // (its drain's scene and the drain come from the server: kBossDrain, affect 13)
+        }
         OnThinkDataDrainAtk();
         break;
 
@@ -1185,6 +1200,7 @@ void ccBoss05::OnThinkMagic()
         MagicCamera(vp, d, offset);
         {
             int tbl[4] = { 0xC8, 0xD4, 0xE8, 0x108 };
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss05Hint)
             m_skillID = tbl[abs(ccRand() % 4)];
         }
         ccBossCinemaSkill(m_skillID);
@@ -1192,6 +1208,7 @@ void ccBoss05::OnThinkMagic()
     case 1:
 
         if (actCount++ == 15) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(m_brotherM, targetChar, m_skillID, 0);
 
             actCount = 0;
@@ -1397,6 +1414,7 @@ void ccBoss05::OnThinkSkill()
             sceVu0FVECTOR offset;
             float height;
             id = abs(ccRand() & 3);
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss05Hint)
             m_skillID = s[id];
 
             if (id < 2) {
@@ -1447,6 +1465,7 @@ void ccBoss05::OnThinkSkill()
 
             creator->EntryCmndTarget();
 
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillCompel(creator, targetChar, id, 0);
             creator->EraseCmndTarget();
 
@@ -1513,6 +1532,7 @@ void ccBoss05::OnThinkTalk()
     case 1:
         if (cnt == 45) {
             pn = ccPartyManager.CheckMemberID(targetChar->base->id);
+            if (!PC_BossFollows(this)) // (its scene comes from the server: kBossDrain)
             ccMenu->RequestStreamMenu(71, 1 << pn);
             actProccess++;
             actCount = 0;
@@ -1933,6 +1953,7 @@ void ccBoss05::SendMessage(ccBoss05Brother* br, int msg)
             int tbl[4] = { 0xC8, 0xD4, 0xE8, 0x108 };
 
             if (ccCheckTarget(targetChar) && !targetChar->condition.dead) {
+                if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
                 ccItemSkillRequest(m_brotherM, targetChar, tbl[abs(ccRand() & 3)], 0);
             }
 
@@ -2726,6 +2747,74 @@ void ccBoss05Brother::OnExit()
     exit = 1;
     ccDeleteCmnd(this);
     OffBodyHit();
+}
+
+#include <string.h>
+static ccBoss05* pc_gorre(ccTscb* t)
+{
+    if (!t || !t->name || strcmp(t->name, "BOSS05") != 0 || t->param[0] || !t->param[1]) {
+        return 0;
+    }
+    return t->GetPointer<ccBoss05>(1);
+}
+
+// What the server's Gorre chose (boss.rs `hint`): 4 its skill attack's or magic's spell, 6
+// whether its brothers are targets.
+void PC_Boss05Hint(ccTscb* t, int kind, int a)
+{
+    ccBoss05* bs = pc_gorre(t);
+    if (!bs) {
+        return;
+    }
+    switch (kind) {
+    case 4:
+        bs->m_skillID = a;
+        break;
+    case 6:
+        for (ccBoss05Brother* br : { bs->m_brotherP, bs->m_brotherM }) {
+            if (br->CheckExit()) {
+                continue;
+            }
+            if (a) {
+                br->EntryCmndTarget();
+            }
+            else {
+                br->EraseCmndTarget();
+            }
+        }
+        break;
+    }
+}
+
+// Which of the story's Gorre's brothers c is (-1: none), and brother n.
+int PC_Boss05PartOf(ccTscb* t, ccChar* c)
+{
+    ccBoss05* bs = pc_gorre(t);
+    if (!bs || !c) {
+        return -1;
+    }
+    return c == (ccChar*)bs->m_brotherP ? 0 : c == (ccChar*)bs->m_brotherM ? 1 : -1;
+}
+
+ccChar* PC_Boss05PartChar(ccTscb* t, int n)
+{
+    ccBoss05* bs = pc_gorre(t);
+    return !bs ? 0 : n == 0 ? (ccChar*)bs->m_brotherP : n == 1 ? (ccChar*)bs->m_brotherM : 0;
+}
+
+// The brothers show the server's HP and gauge (the copy's boss has them: kBossState, kBossGauge).
+void PC_Boss05Sync(ccTscb* t)
+{
+    ccBoss05* bs = pc_gorre(t);
+    if (!bs) {
+        return;
+    }
+    for (ccBoss05Brother* br : { bs->m_brotherP, bs->m_brotherM }) {
+        br->HP = bs->HP;
+        br->maxHP = bs->maxHP;
+        ((ccBossParam*)br->personality)->PP = ((ccBossParam*)bs->personality)->PP;
+        ((ccBossParam*)br->personality)->PPcount = ((ccBossParam*)bs->personality)->PPcount;
+    }
 }
 
 #include "pc_text.h"

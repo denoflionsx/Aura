@@ -27,6 +27,7 @@
 #include "source/evmng.h"
 #include "source/menumsg.h"
 #include "imoq/text.h"
+void PC_NetFieldItem(int id, float* pos); // port/game/net_enemies.cpp: a field item used, for the rest of the party
 
 // Each page holds up to three NUL-separated lines. Outbreak blanks the "p" pages and translates
 // 02-04; some of those pages carry extra empty lines, which retail literal sizes require.
@@ -806,6 +807,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
 
                 ccMsg->Close();
                 ((ccEntryObj*)tp)->entParam.entRoot = boxent;
+                PC_NetFieldItem(0, tp->pos); // every copy of the box is disarmed
                 tp->EntryAffect(cp, 12, 0, 0, 0);
                 break;
             }
@@ -862,6 +864,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 }
 
                 ccMsg->Close();
+                PC_NetFieldItem(2, pos); // everyone there sees the map
                 break;
             }
             }

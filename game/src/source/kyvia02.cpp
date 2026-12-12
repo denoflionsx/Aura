@@ -26,6 +26,10 @@
 #include "math.h"
 #include <iterator>
 
+bool PC_BossFollows(ccBoss* b); // (mmo-server: a copy of the server's Kyvia; kyviaCore.cpp)
+extern ccBoss* PC_KyviaBody;
+extern kyviaCore* PC_KyviaCore;
+
 class ccBossKyvia02 : public ccBoss {
 public:
     /* 0x29350 */ unsigned char CinemaFlg;
@@ -121,6 +125,7 @@ public:
 }; /* size 0x29740 */
 
 kyviaCore* ccBossKyvia02::CORE_THIS;
+static ccBossKyvia02* s_pcKyvia02; // (the server's thunder strength: PC_Kyvia02Hint)
 
 static const char* Kyvia02AnmTbl[15] = {
     "ANM_ex02nut0", "ANM_ex02dmg0", "ANM_ex02dmg0", "ANM_ex02atc0", "ANM_ex02atc0", "ANM_ex02atc0", 0, 0, 0, 0, 0, 0, "ANM_ex02nut0", 0, "ANM_ex02dea0",
@@ -249,6 +254,9 @@ ccBossKyvia02::ccBossKyvia02(int kLv)
     SlaveCore = slv;
 
     CORE_THIS = SlaveCore;
+    PC_KyviaBody = this;
+    PC_KyviaCore = SlaveCore;
+    s_pcKyvia02 = this;
 
     for (i = 0; i < 1; i++) {
         if (bossCam) {
@@ -275,6 +283,13 @@ ccBossKyvia02::ccBossKyvia02(int kLv)
 
 ccBossKyvia02::~ccBossKyvia02()
 {
+    if (PC_KyviaBody == this) {
+        PC_KyviaBody = 0;
+        PC_KyviaCore = 0;
+    }
+    if (s_pcKyvia02 == this) {
+        s_pcKyvia02 = 0;
+    }
     if (clump) {
         delete clump;
     }
@@ -877,7 +892,8 @@ void ccBossKyvia02::CheckDiscMove()
             if (WaitDiscCount == 50) {
                 StFlg = 0;
                 WaitDiscCount = 0;
-                EntrySlave(0, 1);
+                if (!PC_BossFollows(this)) // (the server's core: PC_KyviaLeaf 1)
+                    EntrySlave(0, 1);
                 bossBlur->SetScale(1.0f);
 
                 MaxHP = SlaveCore->maxHP;
@@ -1542,7 +1558,8 @@ void ccBossKyvia02::MegidFlame()
         break;
     case 3:
         if (ccMenu->CheckMenuType() == -1 && !checkPartyAnnihilation() && !compulsionGameOver) {
-            ccMenu->RequestStreamMenu(0x49, 0);
+            if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
+                ccMenu->RequestStreamMenu(0x49, 0);
             if (bossCam) {
                 bossCam->SetMode(5, 0.0f, 0, 0);
 
@@ -2108,4 +2125,12 @@ int ccBossKyvia02::EntrySlave(int sn, int on)
 }
 
 #include "pc_text.h"
-#include "source/kyvia02_registry.inc" // (the asset tools' text and tables)
+// What the server's Kyvia 2 decided (boss.rs `hint`): 11 its thunderbolt's strength.
+void PC_Kyvia02Hint(ccTscb* t, int kind, int a)
+{
+    if (kind == 11 && t && s_pcKyvia02 && t->GetPointer<ccBoss>(1) == (ccBoss*)s_pcKyvia02) {
+        s_pcKyvia02->ThunderType = a;
+    }
+}
+
+#include "source/kyvia02_registry.inc"

@@ -74,6 +74,11 @@ function A.sorted(id, list)
   return result
 end
 
+local function open_personal()
+  if menu.open then return menu.open("personal") end
+  return input.press("personal")
+end
+
 local function live()
   local m = menu.current()
   return (m and m.id == "personal") or game.personal_ready
@@ -314,7 +319,7 @@ local function item_actions(it, dw)
     if m and m.page == "key_items" then
       if it.usable and A.button("##use", "Use", dw, 32 * s) then A.act("use_key_item", it) end
     elseif A.button("##keys", "Open Key Items", dw, 32 * s) then
-      if not m then input.press("personal")
+      if not m then open_personal()
       else
         local ok, why = menu.choose(3) -- Key Items on the Personal menu
         if not ok then A.toast(why, A.C.bad) end
@@ -772,7 +777,7 @@ end
 
 A.context["Aero: Personal"] = function()
   if ui.menu_item("Original menu") then
-    H.released = menu.current() ~= nil or input.press("personal")
+    H.released = menu.current() ~= nil or open_personal()
     H.awaiting = ui.time() + 1
   end
   if ui.menu_item("Reset filters") then
@@ -782,6 +787,13 @@ A.context["Aero: Personal"] = function()
   A.context["Aero: player"]()
 end
 
+-- A server field keeps running while Personal is open.
+if menu.claim then
+  on("menu_claimed", function(id)
+    if id == "personal" then A.open.hub = not A.open.hub end
+  end)
+end
+
 on("frame", function()
   local m = menu.current()
   local personal = m and m.id == "personal"
@@ -789,6 +801,10 @@ on("frame", function()
   local world = A.in_world() and game.player and not ui.layout_mode() and not (chat and chat.is_open())
   if not personal and not H.awaiting then H.released = false end
   if personal or H.awaiting and ui.time() > H.awaiting then H.awaiting = nil end
+  if menu.claim and H.claimed ~= settings.hub then
+    if settings.hub then menu.claim("personal") else menu.unclaim("personal") end
+    H.claimed = settings.hub
+  end
   if not world or m or d then A.open.hub = false end
   local replace = world and settings.hub and personal and not H.released and not (d and d.waiting) and (m.page == "main" or m.page == "key_items")
   A.menu("personal", not not replace)

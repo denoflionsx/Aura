@@ -4,7 +4,7 @@ Requires Aura mod level 5. Add `aero.zip` under **Game → Mods**, enable Aero a
 
 ## Controls
 
-The game's Personal button opens the regular menu. **Live Personal** keeps the world running. Move with the left stick or WASD. The right stick controls the camera when the focused description fits.
+On a server field, the Personal button opens **Live Personal**, including during combat. Choose **Original menu** from the window menu for the game's own controls. Move with the left stick or WASD. The right stick controls the camera when the focused description fits.
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |

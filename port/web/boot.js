@@ -3,7 +3,7 @@
 // access from every thread comes here, where WORKERFS can read the 6.5 GB base.zip a slice at a time
 // (FileReaderSync: workers only). Saves and imoq.ini live in /save, kept in IndexedDB (IDBFS).
 //
-// It also draws, each animation frame: with WebGPU the WebGPU renderer draws the game's
+// It also draws, each animation frame: with WebGPU (stage 3) the WebGPU renderer draws the game's
 // scene records (imoq_web_render_tick); without it, the software frames the game publishes go to a
 // 2D canvas. A canvas keeps the first kind of context it's given, so the choice is made once, here.
 'use strict';
@@ -726,6 +726,11 @@ self.onmessage = event => {
             let copied = 0;
             for (const f of memcard) {
                 try {
+                    if (f.keys) {
+                        mergeKeys(new TextDecoder().decode(reader.readAsArrayBuffer(f.file)));
+                        copied++;
+                        continue;
+                    }
                     writeSave('memcard/' + f.path, new Uint8Array(reader.readAsArrayBuffer(f.file)));
                     copied++;
                 } catch (e) {
@@ -733,6 +738,22 @@ self.onmessage = event => {
                 }
             }
             log(`[web] copied ${copied} of ${memcard.length} memory card files`);
+        }
+        // server-keys.txt from a saves zip: its keys come first (the game reads a server's first
+        // line), the ones kept here stay below them, so none is lost.
+        function mergeKeys(text) {
+            const lines = t => t.split(/\r?\n/).filter(l => /^[0-9a-f]{32} [0-9a-f]{32}$/i.test(l));
+            const incoming = lines(text);
+            let kept = [];
+            try {
+                kept = lines(FS.readFile('/save/server-keys.txt', { encoding: 'utf8' }));
+            } catch (e) {
+                // (none yet)
+            }
+            const all = [...new Set([...incoming, ...kept])];
+            FS.writeFile('/save/server-keys.txt', all.length ? all.join('\n') + '\n' : '');
+            const ids = new Set(incoming.map(l => l.slice(0, 32)));
+            log(`[web] keys to characters on ${ids.size} server${ids.size === 1 ? '' : 's'} added from the saves`);
         }
         // A card's root holds only save folders. Files there came from a save folder chosen before the
         // page told the two kinds of choice apart (its files landed at the root): removed.
