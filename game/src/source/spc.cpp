@@ -20,6 +20,10 @@
 #include "system/thread_cleanup.h"
 #include "source/lattice.h"
 #include "stdlib.h"
+// The port's character creation (port/game/body.cpp): Kite's body file may be another's.
+char* PC_BodyName(int spcID, char* name);
+const char* PC_BodyExtraFile(int spcID, int k);
+void PC_KiteClass(); // ... and his class follows that body
 #include "string.h"
 #include "source/skillparam.h"
 #include "source/player.h"
@@ -36,6 +40,8 @@
 #include "source/vector.h"
 #include "source/personal.h"
 #include "source/menumsg.h"
+int PC_CastOf(int id); // port/game/net_members.cpp: the cast member an id stands for (online, a second of one's body)
+#define PC_CAST_OF(id) PC_CastOf(id)
 #include <iterator>
 #include "imoq/text.h"
 
@@ -1149,16 +1155,24 @@ ccStream* ccSPC::LoadBodyCcs(int spcID)
     }
 
     spcTempFileList.category = 9;
-    spcTempFileList.name = ccGetCharParam((unsigned short)spcID)->base.ccsname;
+    for (int k = 0; const char* extra = PC_BodyExtraFile(spcID, k); k++) { // (its class's moves: issue #16; a mod body's base)
+        spcTempFileList.name = const_cast<char*>(extra);
+        ccLoadFLAddOne(&spcTempFileList);
+    }
+    spcTempFileList.name = PC_BodyName((unsigned short)spcID, const_cast<char*>(ccGetCharParam((unsigned short)spcID)->base.ccsname));
     ccLoadFLAddOne(&spcTempFileList);
-    return ccStream::GetCCSAdrs(ccGetCharParam((unsigned short)spcID)->base.ccsname);
+    return ccStream::GetCCSAdrs(spcTempFileList.name);
 }
 
 void ccSPC::DelBodyCcs(int spcID)
 {
     if (spcID >= 0) {
         spcTempFileList.category = 9;
-        spcTempFileList.name = ccGetCharParam((unsigned short)spcID)->base.ccsname;
+        for (int k = 0; const char* extra = PC_BodyExtraFile(spcID, k); k++) {
+            spcTempFileList.name = const_cast<char*>(extra);
+            ccFileListDeleteOne(&spcTempFileList);
+        }
+        spcTempFileList.name = PC_BodyName((unsigned short)spcID, const_cast<char*>(ccGetCharParam((unsigned short)spcID)->base.ccsname));
         ccFileListDeleteOne(&spcTempFileList);
     }
 }
@@ -1410,7 +1424,7 @@ inline void LoadRegistry(ccSPC* manager, int listNum)
     ccSPCRegistry* rp;
 
     rp = &manager->registry[listNum];
-    rp->body = ccStream::GetCCSAdrs(ccGetCharParam(rp->id)->base.ccsname);
+    rp->body = ccStream::GetCCSAdrs(PC_BodyName(rp->id, const_cast<char*>(ccGetCharParam(rp->id)->base.ccsname)));
     rp->equip = ccGetCharParam(rp->id)->equipment;
     rp->weapon = ccStream::GetCCSAdrs(ccGetJobWeaponParam(ccGetCharParam(rp->id)->job, rp->equip.weapon)->ccsname);
 }
@@ -1447,11 +1461,11 @@ void ccSPC::Reboot()
 
             LoadRegistry(this, i);
 
-            sp = ccSpcStart(spcID & 0xFFFF, i, 0);
+            sp = ccSpcStart(PC_CAST_OF(spcID & 0xFFFF), i, 0);
 
             registry[i].charPtr = sp;
 
-            ap = new ccAI(spcID & 0xFFFF);
+            ap = new ccAI(PC_CAST_OF(spcID & 0xFFFF));
 
             AttachAI(sp, ap);
         }
@@ -1735,12 +1749,12 @@ ccChar* inviteSpc(int spcID)
 
         ccSpcManager.registry[listNum].partyFlag = 1;
 
-        sw = ccSpcStart(spcID & 0xFFFF, listNum, 0);
+        sw = ccSpcStart(PC_CAST_OF(spcID & 0xFFFF), listNum, 0);
 
         ccSpcManager.registry[listNum].charPtr = sw;
 
         if ((spcID & 0xFFFF) != 0) {
-            ap = new ccAI(spcID & 0xFFFF);
+            ap = new ccAI(PC_CAST_OF(spcID & 0xFFFF));
 
             AttachAI(sw, ap);
             ap->Invite();
@@ -1807,7 +1821,14 @@ void ccAddRequestFileListSpc()
         if (spcID != -1) {
             spcTempFileList.category = 9;
 
-            spcTempFileList.name = ccGetCharParam((unsigned short)spcID)->base.ccsname;
+            if (spcID == 0) {
+                PC_KiteClass(); // before his weapon's files are named (ccAddRequestFileListEquip)
+            }
+            for (int k = 0; const char* extra = PC_BodyExtraFile(spcID, k); k++) { // (its class's moves: issue #16; a mod body's base)
+                spcTempFileList.name = const_cast<char*>(extra);
+                ccAddFileListOne(&spcTempFileList);
+            }
+            spcTempFileList.name = PC_BodyName((unsigned short)spcID, const_cast<char*>(ccGetCharParam((unsigned short)spcID)->base.ccsname));
             ccAddFileListOne(&spcTempFileList);
 
             ccAddRequestFileListEquip(spcID);

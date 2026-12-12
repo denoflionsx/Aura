@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <cstring>
 
+void PC_RandomizerPage();
+
 namespace {
 
 static_assert(kMenuAura == IMOQ_MENU_AURA);
@@ -33,7 +35,8 @@ Cursor sStack[PC_DT_PAGES];
 PC_AuraRow sRows[kRows];
 int sDepth = -1, sCount, sVisible;
 unsigned sRevision;
-bool sConfirm;
+bool sConfirm, sEditing;
+char sEdit[64];
 
 Cursor& Current()
 {
@@ -74,6 +77,10 @@ void Enter(bool change_page, int group = -1)
 
 void Back()
 {
+    if (Current().Page == PC_DT_PAGE_WORLD && imoq_dt_world_back()) {
+        ccSeOn(19);
+        return;
+    }
     --sDepth;
     const bool was_confirm = sConfirm;
     sConfirm = false;
@@ -98,6 +105,11 @@ bool Choose(int direction)
         const bool changed = imoq_dt_step(Current().Page, Current().Selected, 0);
         Enter(false);
         return changed;
+    }
+    if (row.Kind == PC_DT_TEXT) {
+        imoq_dt_text(cursor.Page, cursor.Selected, sEdit, sizeof(sEdit));
+        sEditing = true;
+        return true;
     }
     if (row.Kind != PC_DT_CONFIRM && row.Opens < 0) {
         return imoq_dt_step(cursor.Page, cursor.Selected, direction);
@@ -161,6 +173,35 @@ bool Mod_Action(const imoq_ui_action& action)
         return true;
     }
     return Choose(action.count);
+}
+
+void Edit_Text()
+{
+    const auto& cursor = Current();
+    constexpr int capacity = sizeof(sEdit) - 1;
+    const int limit = cursor.Page == PC_DT_PAGE_WORLD ? std::min(capacity, imoq_dt_world_text_max(cursor.Selected)) : capacity;
+    int length = static_cast<int>(std::strlen(sEdit));
+    imoq_text_want();
+    int key;
+    while ((key = imoq_text_take()) != 0 && key != 13 && key != 27) {
+        if (key == 8 && length) {
+            sEdit[--length] = 0;
+        }
+        else if (key >= 32 && key < 127 && length < limit) {
+            sEdit[length++] = static_cast<char>(key);
+            sEdit[length] = 0;
+        }
+    }
+    const auto pressed = ccSys->pad[0].push;
+    if (key == 27 || (pressed & saveData->assignPADcancel) || PC_PointerBack()) {
+        sEditing = false;
+        ccSeOn(19);
+    }
+    else if (key == 13 || (pressed & (SCE_PADstart | saveData->assignPADok))) {
+        imoq_dt_set_text(cursor.Page, cursor.Selected, sEdit);
+        sEditing = false;
+        ccSeOn(18);
+    }
 }
 
 bool Navigate()
@@ -227,7 +268,7 @@ const char* Title()
     if (const char* group = imoq_dt_group()) {
         return group;
     }
-    return sDepth ? imoq_dt_title(Current().Page) : TRG("options.categories", "Categories");
+    return Current().Page == PC_DT_PAGE_SETTINGS ? TRG("options.categories", "Categories") : imoq_dt_title(Current().Page);
 }
 
 const char* Controls(const PC_AuraRow& row)
@@ -273,7 +314,7 @@ void Text(int index, const char* text, int x, int y, int width, int color, int a
 
 } // namespace
 
-void PC_Aura_Open(ccLayer* layer)
+void PC_Aura_Open(ccLayer* layer, int page)
 {
     if (layer != sLayer) {
         PC_Aura_Free(sLayer);
@@ -284,8 +325,8 @@ void PC_Aura_Open(ccLayer* layer)
         }
     }
     sDepth = 0;
-    sStack[0] = { PC_DT_PAGE_SETTINGS };
-    sConfirm = false;
+    sStack[0] = { page };
+    sConfirm = sEditing = false;
     Enter(true);
 }
 
@@ -293,6 +334,7 @@ void PC_Aura_Close()
 {
     if (sDepth >= 0) {
         sDepth = -1;
+        sEditing = false;
         Enter(true);
     }
 }
@@ -314,7 +356,22 @@ bool PC_Aura_Update(ccMenuWindow* window)
     if (sDepth < 0) {
         return true;
     }
+    if (Current().Page == PC_DT_PAGE_WORLD) {
+        PC_RandomizerPage();
+        if (imoq_dt_world_result()) {
+            PC_Aura_Close();
+            return true;
+        }
+        if (const int row = imoq_dt_world_cursor(); row >= 0) {
+            Current().Selected = row;
+            sEditing = false;
+        }
+    }
     Refresh();
+    if (sEditing) {
+        Edit_Text();
+        return false;
+    }
     const auto& pad = ccSys->pad[0];
     if (imoq_menu_close_take()) {
         PC_Aura_Close();
@@ -349,7 +406,7 @@ bool PC_Aura_Update(ccMenuWindow* window)
 
 void PC_Aura_Draw(ccMenuWindow* window, int alpha)
 {
-    if (sDepth < 0 || !sVisible || alpha <= 0 || imoq_dt_hidden() || imoq_menu_hidden(kMenuAura)) {
+    if (sDepth < 0 || !sVisible || alpha <= 0 || imoq_dt_hidden() || (!sEditing && Current().Page != PC_DT_PAGE_WORLD && imoq_menu_hidden(kMenuAura))) {
         return;
     }
     const auto& cursor = Current();
@@ -360,7 +417,7 @@ void PC_Aura_Draw(ccMenuWindow* window, int alpha)
     window->SetColor(7);
     window->SetAlpha(alpha);
     window->SetPos(x, y);
-    window->DispSquare(28, sVisible + 3, "AURA SETTINGS");
+    window->DispSquare(28, sVisible + 3, cursor.Page == PC_DT_PAGE_WORLD ? "THE WORLD" : "AURA SETTINGS");
     if (scroll) {
         window->SetPos(x, y + 20);
         window->DispScrollBar(28, sVisible, cursor.First, sCount);
@@ -385,7 +442,12 @@ void PC_Aura_Draw(ccMenuWindow* window, int alpha)
         const int end = right - (binding ? 64 : 0) - (reorder ? 70 : arrows ? 20 : 0);
         char link[sizeof(row.Value) + 4];
         const char* value = row.Value;
-        if (row.Opens >= 0) {
+        if (sEditing && slot == selected) {
+            const auto length = std::strlen(sEdit);
+            std::snprintf(link, sizeof(link), "%s%c", sEdit + (length > 23 ? length - 23 : 0), ccSys->count & 0x20 ? '_' : ' ');
+            value = link;
+        }
+        else if (row.Opens >= 0) {
             std::snprintf(link, sizeof(link), "%s  >", value);
             value = link;
         }
@@ -429,7 +491,7 @@ void PC_Aura_Draw(ccMenuWindow* window, int alpha)
 
 void PC_Aura_Snapshot(imoq_ui_state* state)
 {
-    if (sDepth < 0) {
+    if (sDepth < 0 || Current().Page == PC_DT_PAGE_WORLD || sEditing) {
         return;
     }
     const auto& cursor = Current();

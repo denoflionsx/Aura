@@ -4,6 +4,12 @@
 #include "math.h"
 #include "string.h"
 #include <iterator>
+#include <cstdlib>
+extern "C" void ps2_log(const char* fmt, ...); // (IMOQ_LOG_BOSS)
+// The server chooses actions for remote bosses.
+bool PC_BossFollows(ccBoss* b);
+bool PC_BossNetChange();
+bool PC_KyviaPartBlocks(ccBoss* b, short n); // kyviaCore.cpp (Kyvia's core and minions)
 #include "source/eventarea.h"
 #include "source/bosscam.h"
 #include "source/calc.h"
@@ -436,6 +442,45 @@ ccBoss::~ccBoss()
     ReleaseAfterImage();
 }
 
+// IMOQ_LOG_BOSS=1 (docs/mmo-server.md, 7f): each change of action or step, with the
+// ticks since the fight began, for the server's port to keep to the game's timings.
+void ccBoss::PcLogBoss()
+{
+    static int logBoss = -1;
+    if (logBoss < 0) {
+        const char* e = getenv("IMOQ_LOG_BOSS");
+        logBoss = e && *e && *e != '0' ? 1 : 0;
+    }
+    if (logBoss) {
+        // (per boss: a fight's parts and helpers run their own threads, in turn)
+        struct Log {
+            ccBoss* who;
+            int tick, lastAct, lastProc, lastPat;
+        };
+        static Log logs[8];
+        Log* l = 0;
+        for (Log& x : logs) {
+            if (x.who == this) {
+                l = &x;
+            }
+        }
+        if (!l) {
+            static int next;
+            l = &logs[next++ % 8];
+            *l = { this, 0, -1, -1, -1 };
+        }
+        l->tick++;
+        if (actNum != l->lastAct || actProccess != l->lastProc || patNum != l->lastPat) {
+            ps2_log("[boss] %p tick %d act %d step %d pattern %d (index %d) hp %d/%d pp %d frame %d target %s lock %d", (void*)this, l->tick, actNum, actProccess, patNum,
+                patIndex, HP, maxHP, GetPP(), anm ? (int)anm->frameNow : -1, targetChar && targetChar->base && targetChar->base->name ? targetChar->base->name : "-",
+                lockPlayer);
+            l->lastAct = actNum;
+            l->lastProc = actProccess;
+            l->lastPat = patNum;
+        }
+    }
+}
+
 void ccBoss::Main()
 {
     ccChar* ch;
@@ -466,6 +511,7 @@ void ccBoss::Main()
             Think();
 
             Action();
+            PcLogBoss();
 
             if (lockPlayer) {
                 for (i = 0; i < 3; i++) {
@@ -524,6 +570,10 @@ void ccBoss::Move()
     float spd;
     float dt = PC_DtScale();
     sceVu0FVECTOR mv;
+    if (PC_BossFollows(this)) { // (where it is comes from the server: net_enemies.cpp follow_boss)
+        moveSpd = 0.0f;
+        ClearVector(moveVector);
+    }
 
     ccTransPosW2P(posP, pos);
 
@@ -807,6 +857,9 @@ int ccBoss::ExecPatternIndex(int* patTbl, int index)
 
 void ccBoss::ExecPattern(int pat, int p0, int p1, int p2)
 {
+    if (PC_BossFollows(this)) {
+        return;
+    }
     int patTbl[5] = { pat, p0, p1, p2, -1 };
 
     ExecPatternIndex(patTbl, 0);
@@ -814,6 +867,9 @@ void ccBoss::ExecPattern(int pat, int p0, int p1, int p2)
 
 void ccBoss::ChangeNextPattern()
 {
+    if (PC_BossFollows(this)) {
+        return;
+    }
     int* tbl = patTbl;
 
     int action = tbl[patIndex];
@@ -837,6 +893,12 @@ void ccBoss::ChangeNextPattern()
 void ccBoss::ChangeAction(short n, short forbid, int af)
 {
     int chg = 0;
+    if (PC_BossFollows(this) && !PC_BossNetChange()) {
+        return;
+    }
+    if (PC_KyviaPartBlocks(this, n)) {
+        return;
+    }
 
     switch (forbid) {
     case 0:

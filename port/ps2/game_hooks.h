@@ -53,6 +53,7 @@ void imoq_game_register(imoq_game_hooks* hooks);
 
 int imoq_ee_current_thread(void);
 int imoq_host_alloc_forced(void);
+int imoq_host_pid(void); /* the process id (port/game/oracle.cpp names its file by it) */
 
 /* port/main.cpp, at startup: the game's hooks, as registered; then the runtime uses them. */
 void imoq_set_game(const imoq_game_hooks* hooks);

@@ -20,6 +20,14 @@ extern ccStream* ccscRoot; // system/libccs.cpp
 #include "string.h"
 #include <iterator>
 #include "system/libccs2.h"
+int PC_NetEnemyMain(ccEnemy* e); // port/game/net_enemies.cpp: one of the party leader's enemies, shown here (-1: not)
+void PC_NetEnemyKilled(ccEnemy* e); // ... a party leader's enemy has died: its members get the experience too
+void PC_NetEnemyShield(ccEnemy* e, int kind); // ... it shrugged a hit off (its shield): the members' copies show it
+// port/game/oracle.cpp: "think" records of each tick, for the mmo-server's AI (IMOQ_ORACLE_THINK)
+void PC_OracleThinkBegin(ccEnemy* e);
+void PC_OracleThinkMid(ccEnemy* e);
+void PC_OracleThinkEnd(ccEnemy* e);
+void PC_OracleThinkEvent(ccEnemy* e, int what, ccChar* target);
 #include "system/libhit.h"
 #include "system/libcc3d.h"
 #include "system/libccs.h"
@@ -154,7 +162,10 @@ ccEnemy::ccEnemy()
 unsigned char ccEnemy::main()
 {
     mycon = &condition;
-
+    int puppet = PC_NetEnemyMain(this);
+    if (puppet >= 0) {
+        return puppet;
+    }
     if (drainCnt) {
         if (PC_IsFixedTick()) {
             drainCnt--;
@@ -196,8 +207,10 @@ unsigned char ccEnemy::main()
         return 0;
     }
 
+    int oracleTick = PC_IsFixedTick();
     if (PC_IsFixedTick()) {
         PcFixedDtScope fixed;
+        PC_OracleThinkBegin(this);
         routineEnemy();
 
         checkEnemy();
@@ -223,11 +236,15 @@ unsigned char ccEnemy::main()
         action();
 
         condition.hold = 0;
+        PC_OracleThinkMid(this);
     }
 
     moveEnemy();
 
     animEnemy();
+    if (oracleTick) {
+        PC_OracleThinkEnd(this);
+    }
     // Type-3 large enemies draw themselves in exclusive(); action() clears dispSW for them on ticks only.
     if (dispSW && !pcDrawsInExclusive()) {
         dispEnemy();
@@ -660,12 +677,14 @@ unsigned char ccEnemy::affectEnemy()
 
             if ((lexd & 1) && tbt->pDef >= tbtElm->pDef) {
                 effResistantShield(this, 0, -1);
+                PC_NetEnemyShield(this, 0);
             }
             break;
         case 1:
 
             if ((lexd & 2) && tbt->mDef >= tbtElm->mDef) {
                 effResistantShield(this, 1, -1);
+                PC_NetEnemyShield(this, 1);
             }
             break;
         }
@@ -1367,7 +1386,7 @@ void ccEnemy::interruptThink()
             deleteCmnd(1);
 
             ccExpDistributor(base->level);
-
+            PC_NetEnemyKilled(this);
             fadeFlag = 2;
             fadeCnt = 30;
 
@@ -1428,11 +1447,13 @@ void ccEnemy::startSkill()
         switch (atkNum) {
         case 2:
         case 3:
+            PC_OracleThinkEvent(this, 2, skillTarget);
             ccSkillRequest(this, skillTarget, skillId);
             break;
 
         case 4:
         case 5:
+            PC_OracleThinkEvent(this, 3, 0);
             ccSkillCostConsume(this, skillParam);
             break;
         }
@@ -1443,6 +1464,7 @@ void ccEnemy::affectSkill()
 {
     if (checkSkillTarget(skillTarget) != 0) {
         if (ccSkillRangeCheck(skillParam, targetDist)) {
+            PC_OracleThinkEvent(this, 1, skillTarget);
             ccSkillDamage(this, (ccChar*)skillTarget, skillParam, 0);
         }
     }

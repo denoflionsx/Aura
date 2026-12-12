@@ -27,6 +27,21 @@
 #include "source/bosseff.h"
 #include "source/effect2.h"
 #include <iterator>
+#include <string.h>
+
+// mmo-server (milestone 7f): a copy of Corbenik's last stage the server runs (boss.cpp
+// PC_BossFollows) makes no decisions: the server's actions come through ChangeAction, its place
+// through net_enemies.cpp, its target through kBossHint 1. Its Seekers (the killer eyes) follow
+// too: the server says when each comes out and on whom, what it does (PC_Boss08CLeaf) and where
+// it is (PC_Boss08CPart); their casts come as kBossSkill from them. Its Data Drain's scene and
+// its half's (88) come from the server too; its and its Seekers' hits here don't land.
+bool PC_BossFollows(ccBoss* b);
+bool PC_BossNetChange();
+static ccBoss* s_stageC; // (the last stage's boss while it lives)
+static bool pc_follows_c()
+{
+    return s_stageC && PC_BossFollows(s_stageC);
+}
 
 class ccBoss08KillerEye : public ccBoss {
 public:
@@ -247,6 +262,9 @@ static int boss08CSuperActTbl[41] = {
 
 static void ccThBoss08cDelete(void* bs)
 {
+    if (s_stageC == (ccBoss*)(ccBoss08_c*)bs) {
+        s_stageC = 0;
+    }
     delete (ccBoss08_c*)bs;
 }
 
@@ -257,6 +275,7 @@ void ccThBoss08c_Main(ccTscb* tscb)
     SetDeleteFunc(tscb, ccThBoss08cDelete, bs_c);
 
     tscb->SetParam(1, bs_c);
+    s_stageC = bs_c;
     do {
         tscb->Breath(1);
 
@@ -264,6 +283,7 @@ void ccThBoss08c_Main(ccTscb* tscb)
 
         bs_c->Main();
     } while (!bs_c->CheckExit());
+    s_stageC = 0;
 }
 
 // Rings the hit eye with summoning circles and flashes it
@@ -407,6 +427,7 @@ void ccBoss08_c::Affect()
         // The second pattern table from half HP, and a death action
         if (!CheckExit() && !m_superMode) {
             if (HP <= MaxHPOf(this) / 2) {
+                if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
                 ccMenu->RequestStreamMenu(88, 0);
                 m_superMode = 1;
                 SetPatternMode(1);
@@ -651,6 +672,7 @@ void ccBoss08_c::OnThinkNeutral()
     ccSetDirc(&dirc[2], targetDirc, 0x100);
 
     // The target is chosen before the wait
+    if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
     targetChar = SelectTarget(0, 999999.0f);
     CalcTargetInfo();
 
@@ -805,6 +827,7 @@ void ccBoss08_c::OnThinkDataDrain()
     count = actCount++;
     switch (actProccess) {
     case 0:
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -825,6 +848,7 @@ void ccBoss08_c::OnThinkDataDrain()
         // The drain message waits 45 frames
         if (count == 45) {
             pn = ccPartyManager.CheckMemberID(targetChar->base->id);
+            if (!PC_BossFollows(this)) // (the server's scene comes as kBossDrain)
             ccMenu->RequestStreamMenu(107, 1 << pn);
             actCount = 0;
             actProccess++;
@@ -834,6 +858,7 @@ void ccBoss08_c::OnThinkDataDrain()
         if (ccMenu->CheckMenuType() == -1) {
             OffPauseSlave();
             if (ccCheckTarget(targetChar) && !targetChar->condition.dead) {
+                if (!PC_BossFollows(this)) // (the server's affect 13 comes to the player it drains)
                 targetChar->EntryAffect(this, 13, 0, 0, 0);
             }
             UnlockPlayer();
@@ -883,6 +908,7 @@ void ccBoss08_c::OnThinkEntryEye()
 
         sceVu0ApplyMatrix(ep, anm->lwMatrix, dmyEye->pos);
         ccBossEffGenerateEyeCreate(ep);
+        if (!PC_BossFollows(this)) // (the server's Seekers: PC_Boss08CLeaf)
         EntryKiller(3);
         ccSeOnNote(48, 48);
 
@@ -946,6 +972,7 @@ void ccBoss08_c::OnThinkWave()
     int aws;
     switch (actProccess) {
     case 0:
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1004,6 +1031,7 @@ void ccBoss08_c::OnThinkTeraLaser()
         sceVu0FVECTOR vp;
         float d;
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         if (!ccCheckTarget(targetChar) || targetChar->condition.dead) {
             ExecPattern(2, -1, 0, 0);
@@ -1361,6 +1389,7 @@ void ccBoss08_c::OnThinkLaser()
             return;
         }
 
+        if (!PC_BossFollows(this)) // (the server's target: kBossHint 1)
         targetChar = SelectTarget(0, 999999.0f);
         CalcTargetInfo();
 
@@ -1619,6 +1648,9 @@ void ccBoss08_c::ChangeAction(short n, short forbid, int af)
     ccBoss08Eye* eye;
     int i;
     chg = 0;
+    if (PC_BossFollows(this) && !PC_BossNetChange()) {
+        return;
+    }
 
     switch (forbid) {
     case 0:
@@ -2346,6 +2378,9 @@ void ccBoss08KillerEye::Think()
 
 void ccBoss08KillerEye::Attack()
 {
+    if (pc_follows_c()) { // (the server's cast comes as kBossSkill from it)
+        return;
+    }
     switch (base->id) {
     case 45:
         ExecPattern(14, 0, 0, 0);
@@ -2363,6 +2398,9 @@ void ccBoss08KillerEye::Attack()
 
 void ccBoss08KillerEye::ChangeNextPattern()
 {
+    if (pc_follows_c()) { // (the server's next: PC_Boss08CLeaf)
+        return;
+    }
     if (((ccBoss08_c*)master)->m_pauseSlaveFlag) {
         m_pauseFlag = 1;
         ExecPattern(2, -1, 0, 0);
@@ -2378,6 +2416,9 @@ int ccBoss08KillerEye::ExecPatternIndex(int* _patTbl, int _index)
     int index;
     int pattern;
     index = _index;
+    if (pc_follows_c()) {
+        return index;
+    }
     pattern = _patTbl[index++];
 
     moveSpd = 0.0f;
@@ -2838,6 +2879,112 @@ void ccBoss08KillerEye::OnThinkDead()
             OnExit();
         }
     }
+}
+
+static ccBoss08_c* pc_corbenik_c(ccTscb* t)
+{
+    if (!t || !t->name || strcmp(t->name, "Boss08") != 0 || t->param[0] || !s_stageC || t->GetPointer<ccBoss08_c>(1) != s_stageC) {
+        return 0;
+    }
+    return t->GetPointer<ccBoss08_c>(1);
+}
+
+ccChar* PC_NetMemberCharOf(int peer);
+extern "C" int imoq_self_id(void);
+
+static ccChar* pc_player_char(int who)
+{
+    if (who <= 0) {
+        return 0;
+    }
+    return who - 1 == imoq_self_id() ? ccPartyManager.GetMemberChar(0) : PC_NetMemberCharOf(who - 1);
+}
+
+// The server's order for Seeker n (boss.rs `killer_order`): 1 out of the eye, 2 an action
+// (bits 4-11), 14 gone; its player's number plus one in bits 12 up.
+void PC_Boss08CLeaf(ccTscb* t, int n, int what)
+{
+    ccBoss08_c* bs = pc_corbenik_c(t);
+    if (!bs || n < 0 || n >= 3) {
+        return;
+    }
+    ccBoss08KillerEye* eye = &bs->m_killerEyeTbl[n];
+    ccChar* on = pc_player_char(what >> 12);
+    switch (what & 15) {
+    case 1:
+        eye->Generate();
+        if (on) {
+            eye->targetChar = on;
+            eye->CalcTargetInfo();
+        }
+        break;
+    case 2:
+        if (!eye->CheckExit() && eye->CheckActNum() != 14) {
+            if (on) {
+                eye->targetChar = on;
+                eye->CalcTargetInfo();
+            }
+            eye->ChangeAction((short)((what >> 4) & 0xFF), 3, 4);
+        }
+        break;
+    case 14:
+        if (!eye->CheckExit() && eye->CheckActNum() != 14) {
+            eye->HP = 0;
+            eye->ClearCondition();
+            eye->ChangeAction(14, 2, 4);
+        }
+        break;
+    }
+}
+
+// Where the server's Seeker n is.
+void PC_Boss08CPart(ccTscb* t, int n, float x, float y, float z)
+{
+    ccBoss08_c* bs = pc_corbenik_c(t);
+    if (!bs || n < 0 || n >= 3) {
+        return;
+    }
+    ccBoss08KillerEye* eye = &bs->m_killerEyeTbl[n];
+    if (eye->CheckExit()) {
+        return;
+    }
+    eye->pos[0] = x;
+    eye->pos[1] = y;
+    eye->pos[2] = z;
+    ccTransPosW2P(eye->posP, eye->pos);
+}
+
+// What the server's last stage decided (boss.rs `hint`): 6 whether it is a target.
+void PC_Boss08CHint(ccTscb* t, int kind, int a)
+{
+    ccBoss08_c* bs = pc_corbenik_c(t);
+    if (!bs || kind != 6) {
+        return;
+    }
+    if (a) {
+        ShowCommandTarget(bs);
+    }
+    else {
+        HideCommandTarget(bs);
+    }
+}
+
+// Which of the last stage's Seekers c is (-1: none), and Seeker n.
+int PC_Boss08CPartOf(ccTscb* t, ccChar* c)
+{
+    ccBoss08_c* bs = pc_corbenik_c(t);
+    for (int i = 0; bs && c && i < 3; i++) {
+        if ((ccChar*)&bs->m_killerEyeTbl[i] == c) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+ccChar* PC_Boss08CPartChar(ccTscb* t, int n)
+{
+    ccBoss08_c* bs = pc_corbenik_c(t);
+    return bs && n >= 0 && n < 3 ? (ccChar*)&bs->m_killerEyeTbl[n] : 0;
 }
 
 #include "pc_text.h"

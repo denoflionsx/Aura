@@ -8,16 +8,26 @@
 
 #include <cstring>
 
+int PC_ServerSave(); // net_saves.cpp
+void PC_SaveOwnStory(int on); // net_story.cpp: online, a borrowed story stays out of the save
+
 static_assert(PC_SAVE_SLOT_FILE_SIZE == 0x8530 + 0x854, "the runtime splits the snapshot there (ps2::kSaveSlotFileSize)");
 
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
+    if (PC_ServerSave()) { // a server's character: saved there (or not at all), never to the card
+        return -2;
+    }
     // (saveData is never null on PC: a zeroed save until a game loads; no character, no game)
     if (!saveData || !saveDataEx || capacity < PC_SAVE_SLOT_FILE_SIZE || !saveData->spcParam[0].base.name || saveData->spcParam[0].base.level <= 0) {
         return -1;
     }
     // As the save screen writes a slot (sdmng.cpp, WriteSlot): ccSaveData and ccSaveDataEx in the
     // PS2's layout, their checksum over both, then the save extension (dhextNN) after them.
+    struct OwnStory {
+        OwnStory() { PC_SaveOwnStory(1); }
+        ~OwnStory() { PC_SaveOwnStory(0); }
+    } ownStory;
     unsigned char* file = static_cast<unsigned char*>(data);
     ccSyncExtensionToSave();
     const int ext = saveExt.Write(file + PC_SAVE_SLOT_FILE_SIZE, capacity - PC_SAVE_SLOT_FILE_SIZE);

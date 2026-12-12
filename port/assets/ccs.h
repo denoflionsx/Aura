@@ -196,6 +196,26 @@ bool encode_game_text(const std::string& utf8, std::string* out); // (text.cpp: 
 std::string decode_game_text(const std::string& game);             // (and back)
 bool mods_save(const std::vector<ModEntry>& mods);
 
+// What the mods change, by how it matters online (content.cpp; docs/online.md: mods). Shared: the
+// world, the story and the gameplay tables, which players in a session must agree on (the content
+// fingerprint covers them); visual: what's only looked at (characters, equipment, effects: a
+// player's own character's goes to the others as a shared look, looks.h); personal: interface, voices, sound,
+// movies, wording; ignored: files the game doesn't read.
+enum class ModClass { Ignored, Shared, Visual, Personal };
+ModClass mod_class(const std::string& path); // a file by its path in a mod ('/' separated, any case)
+void content_reset();
+void content_add_folder(const std::string& name, const std::filesystem::path& folder);
+void content_add_zip(const std::string& name, const ps2::ZipReader& zip);
+// Something that changes the game in ways not looked into (the --assets overlay): it counts as
+// shared, by the token (other players match it only with the same).
+void content_add_opaque(const std::string& name, const std::string& token);
+struct ContentId {
+    std::string fingerprint;               // the base and the shared files of the mods, in load order
+    std::vector<std::string> shared_mods;  // the mods with shared files (named when sessions differ)
+    std::vector<std::string> visual_mods;  // the mods that change looks
+};
+ContentId content_id();
+
 // A picture's ink levels (0-15, the fonts' 4 bits): an indexed PNG's entries through their colours'
 // brightness and alpha, any other PNG's pixels likewise. False when it isn't a readable PNG.
 bool png_levels(const std::filesystem::path& path, int* w, int* h, std::vector<uint8_t>* levels);
@@ -212,14 +232,18 @@ bool png_rgba(const std::vector<uint8_t>& data, int* w, int* h, std::vector<uint
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 
-// A CCS file's chunks as the asset tools walk them (offset, kind, end; throws when one runs past
-// the end or bytes follow the last).
+// Shared looks (looks.cpp; docs/online.md: mods): a CCS file's chunks as the asset tools walk
+// them (offset, kind, end; throws when one runs past the end or bytes follow the last), and
+// whether a model chunk's payload (after its 8-byte chunk header) has the same layout as another's:
+// the same size, parts, counts, materials, parents, bones, weights and strips, differing only in
+// positions, normals, colours and texture coordinates (*why says what else differs).
 struct CcsChunk {
     size_t offset;
     uint16_t kind;
     size_t end;
 };
 std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data);
+bool ccs_model_same_layout(const std::vector<uint8_t>& ref, const std::vector<uint8_t>& mod, std::string* why);
 
 // A CCS file's paletted textures (8- and 4-bit), for --dump-all-textures: the first level's indices
 // in memory order (as the game's texture cache decodes them: tex_dump.h keys them so), the palette

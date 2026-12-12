@@ -358,6 +358,7 @@ int mods_mount(const fs::path& mods)
     std::error_code ec;
     g_edits = {};
     g_mods = mods;
+    content_reset();
     {
         std::lock_guard<std::mutex> lock(g_loaded_mutex);
         g_loaded.clear();
@@ -381,10 +382,11 @@ int mods_mount(const fs::path& mods)
             }
             std::string prefix;
             if (!editable_archive(*zip, &prefix)) {
-                zip.reset();
+                std::unique_ptr<ps2::ZipReader> listed = std::move(zip);
                 if (ps2::cdvd_mount_archive(mod)) {
                     ps2_log("[mods] %s (packed files)", mod.filename().u8string().c_str());
                     loaded_add(mod.filename().u8string());
+                    content_add_zip(mod.filename().u8string(), *listed);
                     count++;
                 }
                 continue;

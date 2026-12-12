@@ -55,12 +55,14 @@ static bool sWorldLoaded;
 extern "C" void PC_OverlayLoaded(bool world);
 const imoq::TestWorldHooks* PC_TestWorldHooks();
 void PC_RefreshLayerScreens();
+void PC_LeaveWorld();
 
 static void ccThMotherDelete(void* data);
 static void ccSetupDemo();
 static void ccSetupDesktop();
 static void ccSetupToppage();
 static void ccSetupNewGame();
+void PC_CardSaveInPlay(); // port/game/net_saves.cpp: back at the title, a server's character is put away
 static void ccSetupGameCtrl();
 static void ccSetFileListDemo();
 static void ccSetFileListDesktop();
@@ -352,23 +354,10 @@ int ccGetVolumeFromClearFlag(int clearFlag)
     return vol;
 }
 
-// A cleared Vol. 1-3 save that hasn't gone on: the next volume's first event isn't complete (LoadGame
-// completes it). The game stays in the cleared volume, as each volume's own disc did after its credits.
-bool ccSaveBetweenVolumes(const ccSaveData* save)
-{
-    const int clears = save->clearFlag;
-    return clears >= kMinVolume && clears < kMaxVolume && !save->parodyFlag && !(save->eventFlag[clears * imoq::kEventBankStride] & imoq::kEventCompleteBit);
-}
-
-int ccGetVolumeFromSave(const ccSaveData* save)
-{
-    return ccSaveBetweenVolumes(save) ? save->clearFlag : ccGetVolumeFromClearFlag(save->clearFlag);
-}
-
 void ccSyncVolumeFromSave()
 {
     if (saveData) {
-        volumeNum = ccGetVolumeFromSave(saveData);
+        volumeNum = ccGetVolumeFromClearFlag(saveData->clearFlag);
     }
 }
 
@@ -436,6 +425,7 @@ static inline int PadConnected(ccPad* p)
 }
 
 int PC_QuickStart(); // port/game/quickstart.cpp
+int PC_QuickSignInFirst();
 void PC_QuickEnterWorld();
 void ccThMother(void* data)
 {
@@ -493,15 +483,20 @@ restart:
     volumeNum = kMinVolume;
     game->Init();
     saveData->Init(1);
+    PC_CardSaveInPlay();
     eventMng->Init();
 
     ccStartEvent(volumeNum, 0);
-    if (PC_QuickStart()) {
-        PC_QuickEnterWorld();
+    if (PC_QuickStart()) { // --quick-start: a save straight into The World
+        if (PC_QuickSignInFirst()) {
+            game->ChangeRequest(3, 7); // (by the desktop: The World's sign-in first, port/game/quickstart.cpp)
+        }
+        else {
+            PC_QuickEnterWorld();
+        }
     }
-    else {
+    else
         game->ChangeRequest(2, 7);
-    }
     while (1) {
         const int req = PopRequest(game);
         if (req) {
@@ -544,7 +539,12 @@ restart:
 
             if (eventMng->enablePhase >= 4) {
                 if (!game->pauseFlag) {
+#ifdef IMOQ_HEADLESS
+                    // Headless (a server, a scripted run): no pad is ever plugged in, so no pause for it.
+                    if (0) {
+#else
                     if (PadConnected(&ccSys->pad[0]) == 0) {
+#endif
                         FlipOff(game);
                         evTscb->mask &= ~2;
                         ccSleepThread(evTscb);
@@ -590,6 +590,9 @@ void ccLoadOverlay(GameOverlay overlay)
     bool world = overlay == GameOverlay::World;
     PC_OverlayLoaded(world);
     PC_RefreshLayerScreens();
+    if (overlay == GameOverlay::Title || overlay == GameOverlay::Desktop) {
+        PC_LeaveWorld();
+    }
 
     ccTestWorld = nullptr;
     if (sWorldLoaded) {
@@ -795,6 +798,10 @@ static void ccSetupNewGame()
     cameraInit(0);
 }
 
+void PC_SceneTeardown(); // port/game/body.cpp: a mid-game change of Kite's body: the scene is entered afresh
+void PC_SceneSetup(); // ... and the new body takes effect
+void PC_NetSceneHold(); // port/game/net_presence.cpp: online, a dedicated server's instance comes first
+void PC_NetSceneStart(); // ... and where this scene is, told before it loads
 extern "C" int imoq_room_changes(); // port/host/config_file.cpp: Aura Settings' Room changes
 
 // The scene change's fades, out and in, in ticks: the game's 10, or with Aura Settings' Room changes
@@ -821,6 +828,8 @@ static void ccSetupGameCtrl()
     ccTscb* tscb = nullptr;
     int fn, area;
     EVENTAREA_INFO* info;
+
+    PC_SceneTeardown();
     if (game->CheckSceneReplace()) {
         ccSoundFadeOut();
     }
@@ -857,6 +866,8 @@ static void ccSetupGameCtrl()
     ccBreathThread(1);
     PC_RoomTime("two frames waited");
     ClearBattle(game);
+    PC_SceneSetup();
+    PC_NetSceneStart();
 
     font = fontDef;
     font->SetAlpha(0x80);
@@ -985,6 +996,7 @@ static void ccSetupGameCtrl()
         }
     }
 
+    PC_NetSceneHold();
     SetEnableReset(1, game);
 
     initHitCheck();

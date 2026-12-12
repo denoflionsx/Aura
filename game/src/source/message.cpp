@@ -851,6 +851,8 @@ template <class T> static inline ccCharBaseParam* BaseOf(T* c)
     return c->base;
 }
 
+int PC_NetAvatarChar(ccChar* c); // port/game/net_presence.cpp: another player's avatar
+float PC_ChatBubbleZ(ccChar* c); // ... how high a character's chat bubble goes
 void ccChatMsg::Disp(int t)
 {
     sceVu0IVECTOR hv;
@@ -869,8 +871,8 @@ void ccChatMsg::Disp(int t)
             }
         }
         if (cf[i] > 0) {
-            if (ccCheckTarget(chatChar[i])) {
-                pos[2] = 0.9f * BaseOf(chatChar[i])->height;
+            if (ccCheckTarget(chatChar[i]) || PC_NetAvatarChar(chatChar[i])) { // other players' avatars aren't targets
+                pos[2] = PC_ChatBubbleZ(chatChar[i]); // Kite in a taller body: over its head
                 if (ccCalcTagPosChar(chatChar[i], hv, pos, 0)) {
                     scope[i][0] = hv[0] - cn[i] / 3;
                     scope[i][1] = hv[1] - 16;
@@ -972,12 +974,14 @@ void ccChatMsg::CheckScope()
     }
 }
 
-void PC_FaceSay(ccChar* c, const char* m); // port/game/face.cpp: its mouth moves while it talks
+int PC_ChatOpened(ccChar* c, const char* m); // port/game/net_presence.cpp: a line said (Kite's go to the others); 1: not shown
 int ccChatMsg::OpenChat(ccChar* c, const char* m)
 {
     int ret;
 
-    PC_FaceSay(c, m);
+    if (PC_ChatOpened(c, m)) {
+        return -1;
+    }
     ret = -1;
     {
         int i;
