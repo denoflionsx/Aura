@@ -6,6 +6,7 @@
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -233,7 +234,7 @@ bool chunk_alike(const Bytes& a, const Bytes& b, uint16_t kind, std::string* why
 
 Bytes chunk_bytes(const Bytes& file, const CcsChunk& c)
 {
-    return Bytes(file.begin() + static_cast<long>(c.offset), file.begin() + static_cast<long>(c.end));
+    return Bytes(file.begin() + static_cast<std::ptrdiff_t>(c.offset), file.begin() + static_cast<std::ptrdiff_t>(c.end));
 }
 
 // mod as replacements of ref's chunks, or false with *why.
@@ -292,7 +293,7 @@ bool body_apply(const Bytes& ref, const std::vector<Repl>& repl, Bytes* out, std
             out->insert(out->end(), with[i]->begin(), with[i]->end());
         }
         else {
-            out->insert(out->end(), ref.begin() + static_cast<long>(cr[i].offset), ref.begin() + static_cast<long>(cr[i].end));
+            out->insert(out->end(), ref.begin() + static_cast<std::ptrdiff_t>(cr[i].offset), ref.begin() + static_cast<std::ptrdiff_t>(cr[i].end));
         }
     }
     ccs_chunks(*out); // (reads as a whole, as the reference does: throws otherwise)
@@ -383,7 +384,7 @@ MotionRules motion_rules(const Bytes& ref)
         if (c.kind != 0x0700) {
             continue;
         }
-        Bytes p(ref.begin() + static_cast<long>(c.offset + 8), ref.begin() + static_cast<long>(c.end));
+        Bytes p(ref.begin() + static_cast<std::ptrdiff_t>(c.offset + 8), ref.begin() + static_cast<std::ptrdiff_t>(c.end));
         motion_walk(p, [&](uint16_t kind, uint16_t, size_t at, uint32_t words) {
             if (kind == 0x0102 && words >= 2) {
                 r.targets.insert(rd32(p, at));
@@ -619,7 +620,7 @@ int chunk_pages(uint16_t kind, const uint8_t* p)
 bool full_check(const Bytes& ref, const Bytes& out, const std::vector<bool>& changed, std::string* why)
 {
     std::vector<CcsChunk> cr = ccs_chunks(ref), co = ccs_chunks(out);
-    auto payload = [&](const Bytes& file, const CcsChunk& c) { return Bytes(file.begin() + static_cast<long>(c.offset + 8), file.begin() + static_cast<long>(c.end)); };
+    auto payload = [&](const Bytes& file, const CcsChunk& c) { return Bytes(file.begin() + static_cast<std::ptrdiff_t>(c.offset + 8), file.begin() + static_cast<std::ptrdiff_t>(c.end)); };
     auto fail = [&](const std::string& w) {
         *why = w;
         return false;
@@ -986,7 +987,7 @@ bool full_apply(const Bytes& ref, const std::vector<Repl>& repl, Bytes* out, std
             out->insert(out->end(), with[i]->begin(), with[i]->end());
         }
         else {
-            out->insert(out->end(), ref.begin() + static_cast<long>(cr[i].offset), ref.begin() + static_cast<long>(cr[i].end));
+            out->insert(out->end(), ref.begin() + static_cast<std::ptrdiff_t>(cr[i].offset), ref.begin() + static_cast<std::ptrdiff_t>(cr[i].end));
         }
         changed.push_back(with[i] != nullptr);
         for (const Bytes* b : after[i]) {
@@ -1035,7 +1036,7 @@ void body_parse(const Bytes& raw, int* target, int* donor, std::vector<Repl>* re
         if (size > raw.size() - at) {
             throw std::runtime_error("cut short");
         }
-        repl->push_back({ ordinal, Bytes(raw.begin() + static_cast<long>(at), raw.begin() + static_cast<long>(at + size)) });
+        repl->push_back({ ordinal, Bytes(raw.begin() + static_cast<std::ptrdiff_t>(at), raw.begin() + static_cast<std::ptrdiff_t>(at + size)) });
         at += size;
     }
     if (at != raw.size()) {
@@ -1272,7 +1273,7 @@ bool voice_diff(const Bytes& base, const Bytes& mod, Bytes* raw, int bank, Kind 
         wr32(*raw, static_cast<uint32_t>(s));
         wr32(*raw, static_cast<uint32_t>(e - s));
         size_t from = s * kSector, to = std::min(base.size(), e * kSector);
-        raw->insert(raw->end(), mod.begin() + static_cast<long>(from), mod.begin() + static_cast<long>(to));
+        raw->insert(raw->end(), mod.begin() + static_cast<std::ptrdiff_t>(from), mod.begin() + static_cast<std::ptrdiff_t>(to));
         runs++;
         s = e;
     }
@@ -1734,7 +1735,7 @@ int selftest()
             check(build(kBody, b, 1, big, &why).empty(), name + ": a blob claiming 2 GB is refused");
             check(build(kBody, (b + 1) % kBodies, 1, pack_blob("ILB1", body_raw(b, b, repl)), &why).empty(), name + ": another body's look is refused");
             Bytes grow = mod;
-            grow.insert(grow.end(), bodies[b].begin() + static_cast<long>(cr[pal].offset), bodies[b].begin() + static_cast<long>(cr[pal].end));
+            grow.insert(grow.end(), bodies[b].begin() + static_cast<std::ptrdiff_t>(cr[pal].offset), bodies[b].begin() + static_cast<std::ptrdiff_t>(cr[pal].end));
             check(!body_diff(bodies[b], grow, &repl, &why), name + ": an added chunk isn't offered");
         }
     }
@@ -1855,7 +1856,7 @@ int selftest()
         put32(material, 8, m_id), put32(material, 12, t_id);
         float one = 1.0f;
         std::memcpy(&material[16], &one, 4);
-        Bytes part(model.begin() + static_cast<long>(skin_at), model.begin() + static_cast<long>(skin_end));
+        Bytes part(model.begin() + static_cast<std::ptrdiff_t>(skin_at), model.begin() + static_cast<std::ptrdiff_t>(skin_end));
         put32(part, 0, m_id);
         Bytes model2 = model;
         model2.insert(model2.end(), part.begin(), part.end());

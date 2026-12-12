@@ -258,7 +258,7 @@ pub(crate) fn ground_at(map: &[f32], hidden: &[u8], x: f32, y: f32) -> f32 {
         }
     };
     let (cx, cy) = (wrap(mx / 2), wrap(my / 2));
-    if !(x == x && y == y) || cx < 0 || cy < 0 || cx >= CHIPS as i32 || cy >= CHIPS as i32 {
+    if !x.is_finite() || !y.is_finite() || cx < 0 || cy < 0 || cx >= CHIPS as i32 || cy >= CHIPS as i32 {
         return -500.0;
     }
     if hidden[c(cx as usize, cy as usize)] == 1 {
