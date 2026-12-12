@@ -1,6 +1,10 @@
 // SDL3 host backend: DPI-aware window, Native Vulkan renderer (default) or legacy SDL_Renderer, input, and audio.
 #include "include/pc_frames.h"
 #include "host/config_file.h"
+#if __has_include("host/updater.h") // (the online branch's: updates from inside the game)
+#include "host/updater.h"
+#define IMOQ_HOST_UPDATER 1
+#endif
 #include "host/host.h"
 
 #include "host/debug_overlay.h"
@@ -9,7 +13,7 @@
 #include "host/touch.h"
 #include "host/software_keyboard.h"
 #include "host/settings.h"
-#include "host/ui_mods.h"
+#include "net/online.h"
 #include "ps2/audio.h"
 #ifndef _WIN32
 #include "host/aura_icon.inc" // (tools/make_aura_icon.py: the Aura mark)
@@ -45,6 +49,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+
 
 namespace host {
 
@@ -82,9 +87,24 @@ float g_display_hz = 60.0f;
 std::chrono::steady_clock::time_point g_next_present;
 std::chrono::nanoseconds g_present_dur { std::chrono::milliseconds(1) };
 
+// The window title, when it changes; online, it says who leads a party (the labels only say who
+// started the session).
 void update_title()
 {
-    if (g_title != g_title_shown && g_window) { g_title_shown = g_title; SDL_SetWindowTitle(g_window, g_title.c_str()); }
+    if (!g_window) {
+        return;
+    }
+    std::string t = g_title;
+    if (online::started()) {
+        online::Party p = online::party();
+        if (p.in) {
+            t += p.leading ? " - party leader" : " - party member";
+        }
+    }
+    if (t != g_title_shown) {
+        g_title_shown = t;
+        SDL_SetWindowTitle(g_window, t.c_str());
+    }
 }
 
 void update_window_aspect()
@@ -326,6 +346,9 @@ bool init(const Options& options)
         setenv("IMOQ_GPU_SCALE", v.c_str(), 1);
 #endif
     }
+#ifdef IMOQ_HOST_UPDATER
+    updater::at_start(); // (the last update's leftovers go; a check in the background, update-check on)
+#endif
     return true;
 }
 
@@ -611,14 +634,6 @@ struct SetupDisc {
     std::string region;
 };
 
-// A row's path, without the quotes Explorer's "Copy as path" puts around it.
-std::string setup_path(int row)
-{
-    std::string p = g_setup_paths[row];
-    const size_t from = p.find_first_not_of(" \t\r\n\""), to = p.find_last_not_of(" \t\r\n\"");
-    return from == std::string::npos ? std::string() : p.substr(from, to - from + 1);
-}
-
 SetupDisc setup_disc(const std::string& p, bool again = false)
 {
     static std::map<std::string, SetupDisc> known;
@@ -626,6 +641,7 @@ SetupDisc setup_disc(const std::string& p, bool again = false)
     if (it != known.end() && !again) {
         return it->second;
     }
+    std::error_code ec;
     SetupDisc disc { -1, {} };
     bool there = !p.empty();
     if (there && ps2::is_content(p)) { // (some apps' files can only be read from start to end: no use here)
@@ -636,11 +652,7 @@ SetupDisc setup_disc(const std::string& p, bool again = false)
         }
     }
     else if (there) {
-        std::FILE* f = ps2::open_file(std::filesystem::u8path(p), "rb"); // (long paths too)
-        there = f != nullptr;
-        if (f) {
-            std::fclose(f);
-        }
+        there = std::filesystem::is_regular_file(std::filesystem::u8path(p), ec);
     }
     if (there) {
         disc.volume = 0;
@@ -737,7 +749,7 @@ void draw_setup()
             ImGui::SetCursorPos(below);
         }
         ImGui::PushTextWrapPos(kPicker ? button_x - ImGui::GetStyle().ItemSpacing.x : 0.0f);
-        const SetupDisc disc = !setup_path(i).empty() ? setup_disc(setup_path(i)) : SetupDisc { -2, {} };
+        const SetupDisc disc = g_setup_paths[i][0] ? setup_disc(g_setup_paths[i]) : SetupDisc { -2, {} };
         if (region.empty()) {
             region = disc.region;
         }
@@ -792,7 +804,7 @@ void draw_setup()
         ImGui::BeginDisabled(!all && !clear);
         if (ImGui::Button(clear ? "Clear selection" : "Add another set")) {
             if (all) {
-                gSetupQueued[region] = { setup_path(0), setup_path(1), setup_path(2), setup_path(3) };
+                gSetupQueued[region].assign(std::begin(g_setup_paths), std::end(g_setup_paths));
             }
             for (auto& path : g_setup_paths) {
                 path[0] = 0;
@@ -837,8 +849,7 @@ void run_setup(const std::string* tried, int count, const std::string& why)
             for (size_t at = 0; at <= list.size();) {
                 size_t semi = list.find(';', at);
                 std::string one = list.substr(at, semi == std::string::npos ? std::string::npos : semi - at);
-                const bool quoted = one.size() > 2 && one.front() == '"' && one.back() == '"';
-                int v = setup_disc(quoted ? one.substr(1, one.size() - 2) : one).volume; // (typed with its quotes, as pasted)
+                int v = setup_disc(one).volume;
                 if (v >= 1) {
                     std::snprintf(g_setup_paths[v - 1], sizeof g_setup_paths[v - 1], "%s", one.c_str());
                 }
@@ -865,9 +876,7 @@ std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, 
             out.insert(out.end(), entry.second.begin(), entry.second.end());
         }
         if (g_setup_paths[0][0]) {
-            for (int i = 0; i < 4; i++) {
-                out.push_back(setup_path(i));
-            }
+            out.insert(out.end(), std::begin(g_setup_paths), std::end(g_setup_paths));
         }
     }
     gSetupQueued.clear();
@@ -899,27 +908,13 @@ bool picture_window_rect(float* x, float* y, float* w, float* h)
     return true;
 }
 
-uint16_t test_pad(uint16_t buttons)
-{
-#ifdef IMOQ_UI_MODS
-    ps2::PadState pad;
-    pad.buttons = buttons;
-    ui_mods::Filter_Pad(pad, buttons, false); // (UI mods' shortcuts, as input.cpp gives them the player's)
-    buttons = pad.buttons;
-#endif
-    return buttons;
-}
-
 void test_key(const char* name, bool down)
 {
-    const bool ctrl = std::strncmp(name, "Ctrl-", 5) == 0; // (Ctrl-K: Ctrl held with it)
-    name += ctrl ? 5 : 0;
     SDL_Scancode sc = SDL_GetScancodeFromName(name);
     if (sc == SDL_SCANCODE_UNKNOWN) {
         return;
     }
     SDL_Event e {};
-    e.key.mod = ctrl ? SDL_KMOD_LCTRL : SDL_KMOD_NONE;
     e.key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     e.key.windowID = SDL_GetWindowID(g_window);
     e.key.scancode = sc;
@@ -927,7 +922,7 @@ void test_key(const char* name, bool down)
     e.key.down = down;
     SDL_PushEvent(&e);
     // A letter or digit also types its character (text boxes take SDL's text input, not the key).
-    if (down && !ctrl && name[0] && !name[1] && std::isalnum(static_cast<unsigned char>(name[0]))) {
+    if (down && name[0] && !name[1] && std::isalnum(static_cast<unsigned char>(name[0]))) {
         static char chars[128][2];
         int c = std::tolower(static_cast<unsigned char>(name[0]));
         chars[c][0] = static_cast<char>(c);

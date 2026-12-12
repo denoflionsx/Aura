@@ -1143,6 +1143,8 @@ void PC_UiHealSkill(ccChar* target, int skill)
     g_heal_next = (g_heal_next + 1) % 8;
 }
 
+int PC_NetTradeCan(short* peers, short* n); // port/game/net_trade.cpp (request 65)
+
 void PC_UiDamage(int col, int num, ccChar* ch)
 {
     if (!ch) {
@@ -1189,7 +1191,8 @@ void PC_UiDamage(int col, int num, ccChar* ch)
     imoq_ui_damage_push(&d);
 }
 
-// Publish the pickup to UI mods.
+// menu.cpp (GetItemMenu, as the item goes into Kite's; the online branch's quick pickup): UI mods'
+// on("pickup"), and the online branch's toasts.
 void PC_UiPickup(int code, int source, int quick)
 {
     imoq_ui_pickup p;
@@ -1307,6 +1310,7 @@ void game_ui_state(imoq_ui_state* s)
     s->area_level = game->areaLevel;
     s->paused = game->pauseFlag;
     s->in_battle = game->inBattle;
+    s->trade_free = (short)PC_NetTradeCan(s->trade_peers, &s->trade_peer_count);
     s->erosion = saveData->erosion;
     if (sysLayer.view && ccSys) { // the camera, as ccCalcTagPos uses it
         memcpy(s->world_screen, sysLayer.view->world_screen, sizeof s->world_screen);

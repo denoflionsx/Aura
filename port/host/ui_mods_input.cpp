@@ -792,6 +792,15 @@ bool may_act_menu(Mod& m)
     return true;
 }
 
+void personal_open_request()
+{
+    if (g_test_presses) {
+        g_test_presses->push_back(0x40000000u); // (tests: the game's Personal menu asked for)
+        return;
+    }
+    ps2::personal_open_request();
+}
+
 void menu_close_request()
 {
     if (g_test_presses) {

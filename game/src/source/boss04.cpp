@@ -31,6 +31,7 @@
 #include "libvu0.h"
 #include "math.h"
 #include "stdlib.h"
+extern "C" void ps2_log(const char* fmt, ...);
 
 static const float sPi = 3.1415927f;
 
@@ -105,6 +106,13 @@ public:
 }; /* size 0x40 */
 
 // Mirrors the frame buffer
+
+// mmo-server (milestone 7f): a copy of the Fidchell the server runs (boss.cpp PC_BossFollows)
+// makes no decisions: the server's actions come through ChangeAction, its place through
+// net_enemies.cpp, and what it chose through PC_Boss04Hint (kBossHint: its prediction, its
+// skill attack's or magic's spell, whether it is a target). It casts nothing itself (the
+// server's spells come as kBossSkill) and plays no drain (kBossDrain).
+bool PC_BossFollows(ccBoss* b);
 
 class ccBoss04 : public ccBoss {
 public:
@@ -428,6 +436,9 @@ void ccBoss04::Think()
         break;
 
     case 6:
+        if (PC_BossFollows(this)) {
+            break; // (its drain's scene and the drain come from the server: kBossDrain, affect 13)
+        }
         OnThinkDrainAtk();
         break;
 
@@ -768,6 +779,7 @@ void ccBoss04::OnThinkPrediction()
             changeCamera(3);
             cameraSetPos(cp, camID);
             cameraSetView(vp, camID);
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss04Hint)
             m_predId = ccSys->count % 4;
             switch (m_predId) {
             case 0:
@@ -851,6 +863,7 @@ void ccBoss04::OnThinkPrediction()
             for (i = 0; i < 3; i++) {
                 ch = ccPartyManager.GetMemberChar(i);
                 if (ccCheckTarget(ch) && !ch->condition.dead) {
+                    if (!PC_BossFollows(this)) // (the server's spells come as kBossSkill)
                     ccItemSkillCompel(this, ch, idTbl[m_predId], 0);
                 }
             }
@@ -1028,6 +1041,9 @@ void ccBoss04::OnThinkExecPrediction()
 
             dirc[2] = targetDirc;
             actProccess++;
+            if (getenv("IMOQ_LOG_BOSS")) {
+                ps2_log("[boss] %p prediction %d", (void*)this, m_predId); // (gap 6: step 2's length is the kind's)
+            }
 
             if (m_predId != 1) {
                 ((EVENTAREAB0*)worldman->eventmap)->SwitchLayer();
@@ -2039,6 +2055,7 @@ void ccBoss04::OnThinkSkill()
         {
             int s[3] = { 0x9D, 0x9E, 0xA0 };
 
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss04Hint)
             m_skillID = s[abs(ccRand() % 3)];
         }
         m_effStart = effSkillStart(this, m_skillID, 0, 0);
@@ -2058,6 +2075,7 @@ void ccBoss04::OnThinkSkill()
         if (actCount++ >= 30 && !m_effStart) {
             ShowCommandTarget(this);
 
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillCompel(this, targetChar, m_skillID, 0);
             HideCommandTarget(this);
 
@@ -2127,6 +2145,7 @@ void ccBoss04::OnThinkMagic()
         OnMagicCamera(vp, d, offset, 3);
         {
             int tbl[4] = { 0xE3, 0xDB, 0xCB, 0x103 };
+            if (!PC_BossFollows(this)) // (the server's: PC_Boss04Hint)
             m_skillID = tbl[ccSys->count % 4];
         }
         ccBossCinemaSkill(m_skillID);
@@ -2137,6 +2156,7 @@ void ccBoss04::OnThinkMagic()
     case 1:
 
         if (cnt == 60) {
+            if (!PC_BossFollows(this)) // (the server's spell comes as kBossSkill)
             ccItemSkillRequest(this, targetChar, m_skillID, 1);
 
             actCount = 0;
@@ -2177,6 +2197,33 @@ void ccBoss04::OnThinkMagic()
             }
             ChangeNextPattern();
         }
+        break;
+    }
+}
+
+#include <string.h>
+// What the server's Fidchell chose (boss.rs `hint`): 4 its skill attack's or magic's spell,
+// 6 whether it is a target, 7 its prediction. Told before the action that shows it.
+void PC_Boss04Hint(ccTscb* t, int kind, int a)
+{
+    if (!t || !t->name || strcmp(t->name, "BOSS04") != 0 || t->param[0] || !t->param[1]) {
+        return;
+    }
+    ccBoss04* bs = t->GetPointer<ccBoss04>(1);
+    switch (kind) {
+    case 4:
+        bs->m_skillID = a;
+        break;
+    case 6:
+        if (a) {
+            ShowCommandTarget(bs);
+        }
+        else {
+            HideCommandTarget(bs);
+        }
+        break;
+    case 7:
+        bs->m_predId = a & 3;
         break;
     }
 }

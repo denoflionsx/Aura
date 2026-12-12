@@ -701,7 +701,21 @@ void cdvd_close_iso()
 bool cdvd_read_sectors(uint32_t lsn, uint32_t count, void* dst)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
+    // IMOQ_DISC_LOG=file: every read's first sector and count, a line each (which parts of the
+    // disc a run uses: docs/server.md, a server's disc).
+    static std::FILE* log = [] {
+        const char* p = std::getenv("IMOQ_DISC_LOG");
+        return p && *p ? std::fopen(p, "w") : static_cast<std::FILE*>(nullptr);
+    }();
+    if (log) {
+        std::fprintf(log, "%u %u\n", lsn, count);
+        std::fflush(log);
+    }
     return read_locked(lsn, count, dst);
+}
+
+namespace {
+bool iso_find_locked(const char* path, uint32_t* lsn, uint32_t* size);
 }
 
 bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
@@ -734,6 +748,14 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
         }
         return true; // (a whole file the overlay replaces or adds)
     }
+    return iso_find_locked(path, lsn, size);
+}
+
+namespace {
+
+// The disc's own file at path (no layer).
+bool iso_find_locked(const char* path, uint32_t* lsn, uint32_t* size)
+{
     if (!g_iso) {
         return false;
     }
@@ -770,6 +792,174 @@ bool cdvd_find(const char* path, uint32_t* lsn, uint32_t* size)
         p = end;
     }
     return false;
+}
+
+} // namespace
+
+// ---- Shared looks (port/net/looks.cpp) ----
+
+namespace {
+size_t g_base_layers = SIZE_MAX; // the layers below the mods (cdvd_mark_base), SIZE_MAX: not marked
+
+bool read_whole_locked(uint32_t lsn, uint32_t size, std::vector<uint8_t>* out)
+{
+    out->assign(static_cast<size_t>((static_cast<uint64_t>(size) + kSectorSize - 1) / kSectorSize) * kSectorSize, 0);
+    if (!out->empty() && !read_locked(lsn, static_cast<uint32_t>(out->size() / kSectorSize), out->data())) {
+        return false;
+    }
+    out->resize(size);
+    return true;
+}
+} // namespace
+
+void cdvd_mark_base()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_base_layers = g_layers.size();
+}
+
+bool cdvd_read_base(const std::string& rel, std::vector<uint8_t>* out)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::string key = lower_path(rel);
+    size_t below = std::min(g_base_layers, g_layers.size());
+    for (size_t i = below; i-- > 0;) {
+        const Layer& l = g_layers[i];
+        if (l.zip) {
+            if (const ps2::ZipReader::Entry* e = l.zip->find(key)) {
+                return e->size <= kMaxVirtBytes && l.zip->extract(*e, out);
+            }
+            continue;
+        }
+        if (l.files.count(key) || l.tree.count(key)) {
+            return false; // (an unpacked tree as the base: --assets runs share nothing)
+        }
+    }
+    uint32_t lsn = 0, size = 0;
+    if (!iso_find_locked(("\\" + rel).c_str(), &lsn, &size)) {
+        return false;
+    }
+    return read_whole_locked(lsn, size, out);
+}
+
+bool cdvd_read_file(const std::string& rel, std::vector<uint8_t>* out)
+{
+    ps2::HostAllocScope host_alloc;
+    // A mod's own file (a texture pack's PNG) read outside the lock, given no sectors: the decode
+    // workers then wait neither for each other nor for the game's loads, and leave no entry behind
+    // for every disc read to pass or for the archive memory budget to hold.
+    std::shared_ptr<ps2::ZipReader> zip;
+    const ps2::ZipReader::Entry* entry = nullptr;
+    std::filesystem::path file;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        std::string key = lower_path(rel);
+        if (!g_virt_by.count(key)) {
+            for (auto l = g_layers.rbegin(); l != g_layers.rend(); ++l) {
+                if (l->zip) {
+                    if ((entry = l->zip->find(key))) {
+                        zip = l->zip;
+                        break;
+                    }
+                    continue;
+                }
+                auto f = l->files.find(key);
+                if (f != l->files.end()) {
+                    file = f->second;
+                    break;
+                }
+                if (l->tree.count(key)) {
+                    break; // (an unpacked tree's member: packed as the game reads it, below)
+                }
+            }
+        }
+    }
+    if (zip) {
+        return zip->extract(*entry, out);
+    }
+    if (!file.empty()) {
+        std::FILE* f = ps2::open_file(file, "rb");
+        if (f) {
+            std::error_code ec;
+            uint64_t bytes = std::filesystem::file_size(file, ec);
+            out->resize(ec ? 0 : static_cast<size_t>(bytes));
+            bool ok = !ec && std::fread(out->data(), 1, out->size(), f) == out->size();
+            std::fclose(f);
+            if (ok) {
+                return true;
+            }
+        }
+        // (gone or unreadable since start-up: as the game would find it)
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    uint32_t lsn = 0, size = 0;
+    if (!overlay_locked(rel, &lsn, &size) && !iso_find_locked(("\\" + rel).c_str(), &lsn, &size)) {
+        return false;
+    }
+    return read_whole_locked(lsn, size, out);
+}
+
+void cdvd_session_put(const std::string& rel, std::shared_ptr<std::vector<uint8_t>> bytes)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (bytes->size() > kMaxVirtBytes) {
+        return;
+    }
+    Virt nv { place_locked(static_cast<uint32_t>(bytes->size())), static_cast<uint32_t>((bytes->size() + kSectorSize - 1) / kSectorSize),
+        static_cast<uint32_t>(bytes->size()), "session:" + rel };
+    nv.mem = std::move(bytes);
+    g_virt.push_back(nv);
+    g_virt_by[lower_path(rel)] = g_virt.size() - 1;
+}
+
+void cdvd_session_drop(const std::string& rel)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_virt_by.find(lower_path(rel));
+    if (it == g_virt_by.end() || g_virt[it->second].path.rfind("session:", 0) != 0) {
+        return;
+    }
+    g_virt[it->second].mem.reset(); // (its sectors read as zeros from now: nothing asks for them by name)
+    g_virt[it->second].size = 0;
+    g_virt[it->second].sectors = 0;
+    g_virt_by.erase(it);
+}
+
+std::vector<std::string> cdvd_mod_paths(const std::string& prefix)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::string want = lower_path(prefix);
+    std::set<std::string> out;
+    for (size_t i = std::min(g_base_layers, g_layers.size()); i < g_layers.size(); i++) {
+        const Layer& l = g_layers[i];
+        if (l.zip) {
+            for (const auto& e : l.zip->entries()) {
+                std::string k = lower_path(e.name);
+                if (k.rfind(want, 0) == 0 && !k.empty() && k.back() != '/') {
+                    out.insert(k);
+                }
+            }
+            continue;
+        }
+        for (const auto& [k, f] : l.files) {
+            if (k.rfind(want, 0) == 0) {
+                out.insert(k);
+            }
+        }
+    }
+    return std::vector<std::string>(out.begin(), out.end());
+}
+
+bool cdvd_has(const std::string& rel)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    uint32_t lsn = 0, size = 0;
+    return overlay_locked(rel, &lsn, &size);
 }
 
 void CdvdTail::add_bytes(std::vector<uint8_t> b)
@@ -901,111 +1091,6 @@ std::vector<CdvdEntry> cdvd_list(const char* dir)
         }
     }
     return out;
-}
-
-// ---- Texture packs (port/ps2/tex_replace.cpp, tex_dump.cpp) ----
-
-namespace {
-size_t g_base_layers = SIZE_MAX; // the layers below the mods (cdvd_mark_base), SIZE_MAX: not marked
-
-bool read_whole_locked(uint32_t lsn, uint32_t size, std::vector<uint8_t>* out)
-{
-    out->assign(static_cast<size_t>((static_cast<uint64_t>(size) + kSectorSize - 1) / kSectorSize) * kSectorSize, 0);
-    if (!out->empty() && !read_locked(lsn, static_cast<uint32_t>(out->size() / kSectorSize), out->data())) {
-        return false;
-    }
-    out->resize(size);
-    return true;
-}
-} // namespace
-
-void cdvd_mark_base()
-{
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_base_layers = g_layers.size();
-}
-
-bool cdvd_read_file(const std::string& rel, std::vector<uint8_t>* out)
-{
-    ps2::HostAllocScope host_alloc;
-    // A mod's own file (a texture pack's PNG) read outside the lock, given no sectors: the decode
-    // workers then wait neither for each other nor for the game's loads, and leave no entry behind
-    // for every disc read to pass or for the archive memory budget to hold.
-    std::shared_ptr<ps2::ZipReader> zip;
-    const ps2::ZipReader::Entry* entry = nullptr;
-    std::filesystem::path file;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        std::string key = lower_path(rel);
-        if (!g_virt_by.count(key)) {
-            for (auto l = g_layers.rbegin(); l != g_layers.rend(); ++l) {
-                if (l->zip) {
-                    if ((entry = l->zip->find(key))) {
-                        zip = l->zip;
-                        break;
-                    }
-                    continue;
-                }
-                auto f = l->files.find(key);
-                if (f != l->files.end()) {
-                    file = f->second;
-                    break;
-                }
-                if (l->tree.count(key)) {
-                    break; // (an unpacked tree's member: packed as the game reads it, below)
-                }
-            }
-        }
-    }
-    if (zip) {
-        return zip->extract(*entry, out);
-    }
-    if (!file.empty()) {
-        std::FILE* f = ps2::open_file(file, "rb");
-        if (f) {
-            std::error_code ec;
-            uint64_t bytes = std::filesystem::file_size(file, ec);
-            out->resize(ec ? 0 : static_cast<size_t>(bytes));
-            bool ok = !ec && std::fread(out->data(), 1, out->size(), f) == out->size();
-            std::fclose(f);
-            if (ok) {
-                return true;
-            }
-        }
-        // (gone or unreadable since start-up: as the game would find it)
-    }
-    uint32_t lsn = 0, size = 0;
-    if (!cdvd_find(("\\" + rel).c_str(), &lsn, &size)) { // (the layers, then the disc: as the game finds it)
-        return false;
-    }
-    std::lock_guard<std::mutex> lock(g_mutex);
-    return read_whole_locked(lsn, size, out);
-}
-
-std::vector<std::string> cdvd_mod_paths(const std::string& prefix)
-{
-    ps2::HostAllocScope host_alloc;
-    std::lock_guard<std::mutex> lock(g_mutex);
-    std::string want = lower_path(prefix);
-    std::set<std::string> out;
-    for (size_t i = std::min(g_base_layers, g_layers.size()); i < g_layers.size(); i++) {
-        const Layer& l = g_layers[i];
-        if (l.zip) {
-            for (const auto& e : l.zip->entries()) {
-                std::string k = lower_path(e.name);
-                if (k.rfind(want, 0) == 0 && !k.empty() && k.back() != '/') {
-                    out.insert(k);
-                }
-            }
-            continue;
-        }
-        for (const auto& [k, f] : l.files) {
-            if (k.rfind(want, 0) == 0) {
-                out.insert(k);
-            }
-        }
-    }
-    return std::vector<std::string>(out.begin(), out.end());
 }
 
 } // namespace ps2
@@ -1672,4 +1757,12 @@ extern "C" void PC_TextRegister(const char*, const PcTextTable*, int)
 extern "C" void PC_TextRegisterType(const char*, unsigned long, const PcTextField*, int)
 {
 }
+#endif
+
+#ifndef IMOQ_HAVE_ASSETS
+// Without the assets library there are no mods, so no bodies of theirs (port/assets/mod_bodies.cpp).
+extern "C" void imoq_mod_bodies_read(void) {}
+extern "C" int imoq_mod_body_count(void) { return 0; }
+extern "C" int imoq_mod_body(int, char*, int, char*, int, int*, int*) { return 0; }
+extern "C" int imoq_base_body_name_count(int) { return -1; } // (port/assets/looks.cpp)
 #endif

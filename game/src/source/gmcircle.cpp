@@ -15,6 +15,8 @@
 #include "system/libccs.h"
 #include "system/libccs2.h"
 #include "system/thread.h"
+int PC_NetCircleOpen(ccEntryObj* c, int near); // port/game/net_enemies.cpp: whether a circle opens in a party
+int PC_NetCircleSpawns();                      // ... and whether its enemies come from this game
 
 #include "libvu0.h"
 #include "math.h"
@@ -630,7 +632,7 @@ unsigned char ccMagicCircle::main()
         PcFixedDtScope fixed;
         switch (actNum) {
         case 0:
-            if (ccCheckTarget(plw.pw) && plDist <= 3000.0f) {
+            if (PC_NetCircleOpen(this, ccCheckTarget(plw.pw) && plDist <= 3000.0f)) {
                 ccSeOn3D(0xD8, pos);
                 ccSeOn3D(0xD9, pos);
 
@@ -655,7 +657,9 @@ unsigned char ccMagicCircle::main()
             if (actCnt++ > 20) {
                 ccSeOn3D(0xD7, pos);
 
-                g_entCtrl->entryCircleObject(this);
+                if (PC_NetCircleSpawns()) { // a member's: the leader's enemies come instead
+                    g_entCtrl->entryCircleObject(this);
+                }
 
                 actNum = 3;
                 actCnt = 0;
