@@ -1,9 +1,10 @@
-# Online play (the `online` branch)
+# Online play
 
-The single-player game is a staged MMO: a fake network ("The World", servers Δ and Θ),
-fake players walking the towns, fake party members, fake mail, BBS and news. This branch
-makes those parts real, one at a time, while keeping the single-player game intact when no
-one is connected.
+On the desktop, choose **The World** to host a session, join by address or browse a lobby.
+You can join a dedicated server the same way. Use the same client build and content as the
+host. See the [server guide](mmo-admins.md) to run a dedicated server.
+
+The sections below record the design and development of Aura's multiplayer.
 
 ## What the game fakes, and where
 
@@ -306,7 +307,7 @@ once they're back in a town (they join again), as a change of body does.
    `##` section (a long one continues in the next). Its read marks are in imoq_changelog.txt with
    a stamp of the changelog and the package's version.txt, so after an update every post is new
    again and the desktop marks the board.
-   *Lobby server built* (`tools/lobby`, see Discovery): sessions listed by host name and
+   *Lobby server built* (`mmo/net/src/bin/imoq_mmo_lobby.rs`, see Discovery): sessions listed by host name and
    player count, for the same build only; a listing expires 8 seconds after its host's last
    heartbeat, and a quitting host unlists at once. Tested in `net_test` over loopback.
    *Launcher built*, then retired (docs/desktop.md): the game's desktop does its work now (The
