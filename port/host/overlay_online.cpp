@@ -659,7 +659,6 @@ void draw_online()
         static const char* const kCast[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
             "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
         online::Party party = online::party();
-        int me = online::self_id();
         auto in_party = [&](int id) { return std::find(party.members.begin(), party.members.end(), id) != party.members.end(); };
         online::looks::View looks = online::looks::view();
         for (const net::PeerInfo& p : st.peers) {

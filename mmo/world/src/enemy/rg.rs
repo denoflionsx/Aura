@@ -2,7 +2,6 @@
 //! 154-157): they think their own way (`thinkGold`) and run.
 
 use super::*;
-use std::f32::consts::PI;
 
 /// A gold carrier's state (`ccEnemyG`'s gold fields).
 #[derive(Clone, Debug, Default)]
@@ -498,7 +497,7 @@ impl Enemy {
         // speed is left)
         if self.move_flag == 1 {
             let mut dd = pi_limit(self.mdirc - self.dirc).abs();
-            if dd > 0.785_398_2 {
+            if dd > FRAC_PI_4 {
                 dd = 0.1 * (dd / 1.413_716_7);
                 set_rad(&mut self.dirc, self.mdirc, dd);
             }

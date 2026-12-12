@@ -125,11 +125,11 @@ impl Enemy {
                     self.opt_flag0 = e_rand(rng) & 1;
                     let base = if self.target_flag { self.target_dirc } else { self.dirc };
                     self.drift_angle = if self.opt_flag0 != 0 { base + ldirc } else { base - ldirc };
-                    if self.drift_angle > 3.141_592_7 {
-                        self.drift_angle -= 6.283_185_5;
+                    if self.drift_angle > PI {
+                        self.drift_angle -= TAU;
                     }
-                    if self.drift_angle < -3.141_592_7 {
-                        self.drift_angle += 6.283_185_5;
+                    if self.drift_angle < -PI {
+                        self.drift_angle += TAU;
                     }
                 }
                 let ldirc = self.drift_angle;
