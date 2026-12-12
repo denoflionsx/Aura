@@ -183,4 +183,15 @@ int imoq_warp_info(int* here, int* points, int max, int* busy)
     return 0;
 }
 
+int imoq_scene_report(char* buf, int size)
+{
+    if (HOOK(scene_report)) {
+        return g_game->scene_report(buf, size);
+    }
+    if (size > 0) {
+        buf[0] = 0;
+    }
+    return 0;
+}
+
 } // extern "C"

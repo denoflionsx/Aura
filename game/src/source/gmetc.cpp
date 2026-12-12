@@ -210,8 +210,13 @@ ccGimEtc::ccGimEtc(ccEntry* ent)
             break;
 
         case 0:
+#ifdef PC_PORT
+            // The event stores a ccChar* (evmng.cpp, command 0x2D); on PC a ccSpcChar's ccChar part
+            // isn't at its start (the vtable is), so it comes back through a ccChar*.
+            lspc = static_cast<ccSpcChar*>((ccChar*)entParam.param[3]);
+#else
             lspc = (ccSpcChar*)entParam.param[3];
-
+#endif
             gimRad = new ccGimRadiator(gimRadInfo, lspc);
 
             setGimRadPos(lspc);

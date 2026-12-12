@@ -7,12 +7,14 @@
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
 #endif
+#include "ps2/dynlib.h"
 #include "ps2/game_hooks.h"
 #include "ps2/gs.h"
 #include "ps2/perf.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/status.h"
+#include "ps2/text_input.h"
 #include "ps2/vu.h"
 #include "include/pc_timestep.h"
 #ifdef IMOQ_HAVE_ASSETS
@@ -196,6 +198,37 @@ Rates compute(const std::deque<Snapshot>& hist)
     return r;
 }
 
+std::string report_context()
+{
+    std::string out;
+    {
+        std::string version;
+        std::FILE* f = std::fopen((std::filesystem::u8path(ps2::exe_dir()) / "version.txt").string().c_str(), "rb");
+        if (f) {
+            char v[96] = {};
+            std::fgets(v, sizeof v, f);
+            std::fclose(f);
+            version = v;
+            while (!version.empty() && (version.back() == '\n' || version.back() == '\r')) {
+                version.pop_back();
+            }
+        }
+        out += "Build: " + (version.empty() ? std::string("a development build (no version.txt)") : version.substr(0, 12)) + "\n";
+    }
+    static char scene[6144];
+    imoq_scene_report(scene, sizeof scene);
+    out += scene;
+#ifdef IMOQ_HAVE_ASSETS
+    std::vector<std::string> mods = assets::mods_loaded();
+    out += "Mods:";
+    for (const std::string& m : mods) {
+        out += " " + m + ";";
+    }
+    out += mods.empty() ? " none\n" : "\n";
+#endif
+    return out;
+}
+
 std::string report(const Rates& r)
 {
     char buf[2048];
@@ -217,7 +250,7 @@ std::string report(const Rates& r)
             mem.vma_allocated_bytes / (1024.0 * 1024.0));
     }
 #endif
-    return buf;
+    return std::string(buf) + report_context();
 }
 
 void plot(const char* label, const std::deque<float>& d, float lo, float hi, const char* overlay)
@@ -1094,11 +1127,12 @@ void event(const SDL_Event& e)
 {
     if (!g_ready) return;
     if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) g_dpi_dirty = true;
+    const bool typing = ImGui::GetIO().WantTextInput || ps2::text::wanted();
 #ifdef IMOQ_UI_MODS
     // Mods' hotkeys (input.bind), and the Mods window's rebinding of one (it takes the key).
-    if (e.type == SDL_EVENT_KEY_DOWN && ui_mods::hotkey_key(e.key.scancode, e.key.mod, e.key.repeat, ImGui::GetIO().WantTextInput)) return;
+    if (e.type == SDL_EVENT_KEY_DOWN && ui_mods::hotkey_key(e.key.scancode, e.key.mod, e.key.repeat, typing)) return;
 #endif
-    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing() && !ImGui::GetIO().WantTextInput) {
+    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing() && !typing) {
         if (e.key.scancode == SDL_SCANCODE_GRAVE) g_menu_visible = !g_menu_visible;
         else if (e.key.scancode == SDL_SCANCODE_F2) g_graphics_visible = !g_graphics_visible;
 #ifdef IMOQ_UI_MODS

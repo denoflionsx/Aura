@@ -17,6 +17,10 @@ extern "C" __declspec(dllimport) void __stdcall SwitchToFiber(void* fiber);
 extern "C" __declspec(dllimport) void __stdcall DeleteFiber(void* fiber);
 extern "C" __declspec(dllimport) void* __stdcall VirtualAlloc(void* addr, size_t size, unsigned long type, unsigned long protect);
 extern "C" __declspec(dllimport) int __stdcall VirtualFree(void* addr, size_t size, unsigned long type);
+#elif defined(__EMSCRIPTEN__)
+// The web build: Emscripten's fibers (Asyncify unwinds a fiber's wasm stack into its own buffer
+// and rewinds the next one). wasm32 pointers are 32-bit, so every stack is below 4 GiB anyway.
+#include <emscripten/fiber.h>
 #else
 #include <sys/mman.h>
 #include <ucontext.h>
@@ -27,6 +31,10 @@ namespace ps2 {
 struct Fiber {
 #ifdef _WIN32
     void* handle = nullptr;
+#elif defined(__EMSCRIPTEN__)
+    emscripten_fiber_t ctx;
+    void* stack = nullptr; // the C stack (locals whose address is taken), then the Asyncify buffer
+    size_t stack_size = 0;
 #else
     ucontext_t ctx;
     void* stack = nullptr;
@@ -74,6 +82,37 @@ void __stdcall trampoline(void* p)
         ps2_log("[kernel] a game thread's stack at %p is above 2 GiB; game pointers into it would be truncated", const_cast<const char*>(&probe));
         std::abort();
     }
+    f->fn(f->arg);
+    ps2_log("[kernel] a fiber returned");
+    std::abort();
+}
+#elif defined(__EMSCRIPTEN__)
+constexpr size_t kStackSize = 1024 * 1024; // the C stack of each fiber
+constexpr size_t kAsyncifySize = 512 * 1024; // its unwound wasm frames while switched out
+std::vector<void*> g_free_stacks;
+void* g_main_asyncify; // the scheduler's own Asyncify buffer
+
+void* take_stack()
+{
+    if (!g_free_stacks.empty()) {
+        void* st = g_free_stacks.back();
+        g_free_stacks.pop_back();
+        return st;
+    }
+    // 16-byte aligned: the compiler takes the stack's alignment for granted (it addresses a frame's
+    // members with an or where an add would do), and malloc only promises 8 on wasm32, which put
+    // a stack frame's writes over its neighbours (a texture's descriptor zeroed as it was decoded)
+    void* st = std::aligned_alloc(16, kStackSize + kAsyncifySize);
+    if (!st) {
+        ps2_log("[kernel] could not allocate a game thread's stack");
+        std::abort();
+    }
+    return st;
+}
+
+void trampoline(void* p)
+{
+    Fiber* f = static_cast<Fiber*>(p);
     f->fn(f->arg);
     ps2_log("[kernel] a fiber returned");
     std::abort();
@@ -141,6 +180,9 @@ Fiber* fiber_init_thread()
         std::abort();
     }
     reserve_stack_holes();
+#elif defined(__EMSCRIPTEN__)
+    g_main_asyncify = std::malloc(kAsyncifySize);
+    emscripten_fiber_init_from_current_context(&f->ctx, g_main_asyncify, kAsyncifySize);
 #endif
     g_current = f;
     return f;
@@ -164,6 +206,12 @@ Fiber* fiber_create(size_t stack_size, void (*fn)(void*), void* arg)
         std::abort();
     }
     reserve_stack_holes();
+#elif defined(__EMSCRIPTEN__)
+    (void)stack_size;
+    f->stack = take_stack();
+    f->stack_size = kStackSize;
+    char* base = static_cast<char*>(f->stack);
+    emscripten_fiber_init(&f->ctx, trampoline, f, base, kStackSize, base + kStackSize, kAsyncifySize);
 #else
     (void)stack_size;
     f->stack = take_stack();
@@ -187,6 +235,8 @@ void fiber_switch(Fiber* to)
 #ifdef _WIN32
     (void)from;
     SwitchToFiber(to->handle);
+#elif defined(__EMSCRIPTEN__)
+    emscripten_fiber_swap(&from->ctx, &to->ctx);
 #else
     g_starting = to;
     swapcontext(&from->ctx, &to->ctx);

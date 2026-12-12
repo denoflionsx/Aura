@@ -81,6 +81,37 @@
             "cacheVariables": {
                 "IMOQ_HOST": "headless"
             }
+        },
+        {
+            "name": "web-node",
+            "displayName": "Web, stage 1: wasm32 under Node (Emscripten, no window; docs/web.md)",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/tools/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless",
+                "IMOQ_BUILD_GAME": "ON",
+                "IMOQ_VULKAN": "OFF",
+                "IMOQ_PARALLEL_GS": "OFF"
+            }
+        },
+        {
+            "name": "web",
+            "displayName": "Web, stage 2: wasm32 in a browser (Emscripten, the software GS on a canvas; docs/web.md)",
+            "inherits": "web-node",
+            "cacheVariables": {
+                "IMOQ_HOST": "web"
+            }
+        },
+        {
+            "name": "web-release",
+            "displayName": "Web for release: as web without debug info (a smaller download), with a symbol map for crash stacks",
+            "inherits": "web",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -DNDEBUG",
+                "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -DNDEBUG",
+                "CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO": "-O3 --emit-symbol-map"
+            }
         }
     ],
     "buildPresets": [
@@ -93,7 +124,10 @@
         { "name": "windows-clang", "configurePreset": "windows-clang" },
         { "name": "windows-clang-headless", "configurePreset": "windows-clang-headless" },
         { "name": "windows-clang-vs", "configurePreset": "windows-clang-vs" },
-        { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless" }
+        { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless" },
+        { "name": "web-node", "configurePreset": "web-node" },
+        { "name": "web", "configurePreset": "web" },
+        { "name": "web-release", "configurePreset": "web-release" }
     ],
     "testPresets": [
         { "name": "linux-headless", "configurePreset": "linux-headless", "output": { "outputOnFailure": true } },

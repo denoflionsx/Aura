@@ -90,9 +90,23 @@ bool free_to_move()
     return ++g_wait > 30;
 }
 
+// How many floors dungeon d has (DUNGEON::Generate makes these: an event area's all, one for the
+// one-room types, else the area's number).
+int floors_of(DUNGEON* d)
+{
+    if (d->type == 8 || d->type == 9) {
+        return 1;
+    }
+    return d->isEventArea ? d->maxFloor : worldman->dungeonLevelNum;
+}
+
 void list_rooms(DUNGEON* d)
 {
-    ps2_log("[warp] dungeon %d floor %d: %d room(s); Kite in room %d", game->GetDungeon(), d->level, d->floorRoomNum, game->GetBlock());
+    ccChar* me = ccPartyManager.GetMemberChar(0);
+    int b = game->GetBlock();
+    ps2_log("[warp] dungeon %d floor %d: %d room(s); Kite in room %d at %.0f %.0f %.0f, the room at %.0f %.0f", game->GetDungeon(), d->level, d->floorRoomNum, b,
+        me ? me->pos[0] : 0.0f, me ? me->pos[1] : 0.0f, me ? me->pos[2] : 0.0f, b >= 0 && b < 16 ? d->pos[d->level][b][0] : 0.0f,
+        b >= 0 && b < 16 ? d->pos[d->level][b][1] : 0.0f);
     for (int i = 0; i < 16; i++) {
         ccEvPoint* p = eventMng->GetEvPoint(i);
         if (p->evnum >= 0) {
@@ -213,6 +227,11 @@ void PC_DebugWarpFrame()
             return; // the warp starts from a town
         }
         EVENTAREA_INFO* info = worldman->GetEventAreaInfo(g_area);
+        if (!info || info->code != g_area || !info->wordA || !*info->wordA) { // (one no gate goes to: the story takes Kite there)
+            ps2_log("[warp] event area %d has no keywords: no gate goes there", g_area);
+            g_step = 5;
+            return;
+        }
         WORDPARAM* a = worldman->GetWordParamFromEvCode(g_area, 0);
         WORDPARAM* b = worldman->GetWordParamFromEvCode(g_area, 1);
         WORDPARAM* c = worldman->GetWordParamFromEvCode(g_area, 2);
@@ -221,8 +240,12 @@ void PC_DebugWarpFrame()
             g_step = 5;
             return;
         }
-        if (info->server != game->GetServer()) {
-            ps2_log("[warp] area %d is on server %d; this town is on %d: going anyway", g_area, info->server, game->GetServer());
+        if (info->server != game->GetServer() && info->server >= 0 && info->server < 5) {
+            // Its server's town first (towns 0 to 4 are servers 0 to 4's): the story checks which
+            // town a field was reached from.
+            ps2_log("[warp] area %d is on server %d; this town is on %d: to its town first", g_area, info->server, game->GetServer());
+            game->ChangeArea(0, info->server);
+            return;
         }
         ps2_log("[warp] gating to %s %s %s", info->wordA, info->wordB, info->wordC);
         ccSpcManager.DeleteNoPartyMember();
@@ -258,6 +281,11 @@ void PC_DebugWarpFrame()
         }
         if (d->level == g_floor || g_floor < 0 || g_floor >= 10) {
             g_step = g_room >= 0 ? 4 : 5;
+            return;
+        }
+        if (g_floor >= floors_of(d)) {
+            ps2_log("[warp] this dungeon has no floor %d (%d floors)", g_floor, floors_of(d));
+            g_step = 5;
             return;
         }
         // The stairs (GotoNextRoom): down arrives at the floor's way up, up at its way down.
@@ -375,10 +403,10 @@ int PC_DebugDamage(ccChar* by, ccChar* target, int dmg)
         int left = target->HP - 1;
         return left <= 0 ? 0 : left < 9999 ? left : 9999;
     }
-    if (by == kite && (target->base->type & 0x20)) {
+    if (by == kite && (target->base->type & 0xA0)) { // (0x80: the story's bosses, the Phases)
         return 9999;
     }
-    if (target == kite && (by->base->type & 0x60)) {
+    if (target == kite && (by->base->type & 0xE0)) { // (the story's bosses too)
         return 0;
     }
     return dmg;

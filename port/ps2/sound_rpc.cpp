@@ -365,10 +365,11 @@ int sceSdRemoteInit(void)
 
 // libsdr's remote calls: 0x8010 sets a parameter, 0x8020 reads one. Of the parameters only
 // core 1's master volume (0x0981 left, 0x0A81 right) is heard; effects are not emulated.
-int sceSdRemote(int, int func, ...)
+int sceSdRemote(int arg, ...) // (as libsdr.h declares it: wasm passes the variadic part apart)
 {
     va_list args;
-    va_start(args, func);
+    va_start(args, arg);
+    const int func = va_arg(args, int);
     int result = 0;
     if (func == 0x8010) {
         int reg = va_arg(args, int);

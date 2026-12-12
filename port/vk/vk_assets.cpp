@@ -9,183 +9,6 @@
 
 namespace vk {
 
-namespace {
-
-inline bool is_adc_skip(int8_t flag_byte)
-{
-    uint32_t flag = static_cast<uint32_t>(static_cast<int32_t>(flag_byte));
-    return ((((flag & 0xFFFFu) + 0x7FFFu) & 0x8000u) != 0);
-}
-
-inline uint32_t decode_bone_idx(uint32_t adrs, uint32_t bone_count)
-{
-    uint32_t idx = (adrs >= 20u) ? ((adrs - 20u) / 4u) : 0u;
-    return (bone_count > 0 && idx >= bone_count) ? 0u : idx;
-}
-
-inline SkinInfluenceGpu make_influence(const float* pos, uint32_t norm_u32, float weight, uint32_t bone_idx, int8_t& out_adc)
-{
-    out_adc = static_cast<int8_t>((norm_u32 >> 24) & 0xFFu);
-    return {
-        pos[0], pos[1], pos[2], weight,
-        static_cast<int8_t>(norm_u32 & 0xFFu) / 127.0f,
-        static_cast<int8_t>((norm_u32 >> 8) & 0xFFu) / 127.0f,
-        static_cast<int8_t>((norm_u32 >> 16) & 0xFFu) / 127.0f,
-        bone_idx
-    };
-}
-
-inline SkinnedVertMetaGpu make_skin_meta(uint32_t first_inf, uint32_t inf_count, uint32_t st_raw)
-{
-    return {
-        first_inf, inf_count,
-        static_cast<float>(static_cast<uint16_t>(st_raw & 0xFFFFu)) / 4096.0f,
-        static_cast<float>(static_cast<uint16_t>(st_raw >> 16)) / 4096.0f,
-        0x80808080u, 0u
-    };
-}
-
-// Parse Decode_Mmat02's csBoneData (mc03b multi-bone or mc03m single-bone) into GPU SSBO arrays.
-// All VU1 blocks emit PRE=0 GIFtags, forming one continuous TRISTRIP across block boundaries.
-bool parse_skinned_cs_bone_data(const render::SkinnedMeshCmd& m,
-    std::vector<SkinInfluenceGpu>& out_infs, std::vector<SkinnedVertMetaGpu>& out_verts, std::vector<uint32_t>& out_indices)
-{
-    if (!m.src_cs_bone_data || m.src_cs_bone_size == 0 || m.vertex_num == 0) return false;
-    const uint32_t* base = static_cast<const uint32_t*>(m.src_cs_bone_data);
-    const uint32_t* end = base + m.src_cs_bone_size * 4;
-    std::vector<int8_t> all_adc;
-    all_adc.reserve(m.vertex_num);
-
-    if (m.offset_num > 0) { // mc03b multi-bone
-        const uint32_t* p = base;
-        for (uint32_t parsed = 0; parsed < m.vertex_num && p + 6 < end;) {
-            if ((p[4] & 0xFF00FFFFu) != 0x6900C001u) break;
-            uint32_t tonum = (p[4] >> 16) & 0xFFu;
-            if (tonum == 0) break;
-
-            const uint16_t* inf16 = reinterpret_cast<const uint16_t*>(p + 5);
-            const uint32_t* pos_tag = p + 5 + (tonum * 3 + 1) / 2;
-            const uint32_t* norm_tag = pos_tag + 1 + tonum * 3;
-            const uint32_t* st_block = norm_tag + 1 + tonum;
-            if (st_block + 5 >= end) break;
-            uint32_t tvnum = (st_block[4] >> 16) & 0xFFu;
-            if (st_block + 5 + tvnum > end) break;
-
-            const float* pos_f = reinterpret_cast<const float*>(pos_tag + 1);
-            const uint32_t* norm_u32 = norm_tag + 1;
-            const uint32_t* st_u32 = st_block + 5;
-
-            for (uint32_t v = 0, inf_i = 0; v < tvnum && inf_i < tonum; v++) {
-                uint32_t count = std::min(std::max<uint32_t>(1u, inf16[inf_i * 3 + 2]), tonum - inf_i);
-                out_verts.push_back(make_skin_meta(static_cast<uint32_t>(out_infs.size()), count, st_u32[v]));
-                int8_t adc = 0;
-                for (uint32_t c = 0; c < count; c++, inf_i++) {
-                    int8_t na = 0;
-                    out_infs.push_back(make_influence(pos_f + inf_i * 3, norm_u32[inf_i],
-                        inf16[inf_i * 3] / 4096.0f, decode_bone_idx(inf16[inf_i * 3 + 1], m.bone_count), na));
-                    if (c == 0) adc = na;
-                }
-                all_adc.push_back(adc);
-            }
-            parsed += tvnum;
-            p += tvnum + 13 + (tonum + 1 + ((tonum * 3 + 1) / 2 + 6 + tonum * 3));
-        }
-    } else { // mc03m single-bone (chunks of up to 82 vertices)
-        const uint32_t* p = base + 1;
-        for (uint32_t rem = m.vertex_num; rem > 0 && p + 12 < end;) {
-            uint32_t k = std::min(rem, 82u);
-            uint32_t bone_idx = decode_bone_idx(p[7], m.bone_count);
-            const float* pos_f = reinterpret_cast<const float*>(p + 12);
-            const uint32_t* norm_u32 = p + 12 + k * 3 + 1;
-            const uint32_t* st_u32 = norm_u32 + k + 4;
-            if (st_u32 + k > end) break;
-
-            for (uint32_t i = 0; i < k; i++) {
-                int8_t adc = 0;
-                out_verts.push_back(make_skin_meta(static_cast<uint32_t>(out_infs.size()), 1, st_u32[i]));
-                out_infs.push_back(make_influence(pos_f + i * 3, norm_u32[i], 1.0f, bone_idx, adc));
-                all_adc.push_back(adc);
-            }
-            rem -= k;
-            p += k + 6 + (k + 1 + (k * 3 + 12));
-        }
-    }
-
-    for (uint32_t v = 2; v < static_cast<uint32_t>(out_verts.size()); v++) {
-        if (is_adc_skip(all_adc[v])) continue;
-        out_indices.push_back(v - 2);
-        out_indices.push_back(v - 1);
-        out_indices.push_back(v);
-    }
-    return !out_indices.empty();
-}
-
-bool parse_shadow_cs_bone_data(const render::ShadowVolumeCmd& s, CachedShadowMesh& out)
-{
-    if (!s.src_cs_bone_data || s.src_cs_bone_size < 16 || s.normal_count == 0) return false;
-    const uint8_t* ptr = static_cast<const uint8_t*>(s.src_cs_bone_data);
-    const uint8_t* end = ptr + s.src_cs_bone_size;
-    if (ptr + 16 + s.normal_count * 16 > end) return false;
-    ptr += 16;
-
-    out.normals.resize(s.normal_count);
-    for (uint32_t i = 0; i < s.normal_count; i++, ptr += 16) {
-        const float* n = reinterpret_cast<const float*>(ptr);
-        out.normals[i] = { n[0], n[1], n[2] };
-    }
-    if (ptr + 48 > end) return false;
-    ptr += 48;
-
-    constexpr float kScale = 1.0f / 4096.0f;
-    auto norm_idx = [&](uint16_t raw) -> uint32_t {
-        uint32_t id = (raw >= 0x212u) ? (raw - 0x212u) : 0u;
-        return id < s.normal_count ? id : 0u;
-    };
-
-    // Face batches
-    while (ptr + 32 <= end) {
-        const uint32_t* vif = reinterpret_cast<const uint32_t*>(ptr);
-        uint32_t unum = vif[2] & 0x7FFFu;
-        if (vif[1] != 0x6C01C000u || unum == 0 || unum > 24) break;
-        ptr += 32;
-        if (ptr + unum * 24 + 16 > end) break;
-        for (uint32_t j = 0; j < unum; j++, ptr += 24) {
-            const int16_t* v = reinterpret_cast<const int16_t*>(ptr);
-            out.faces.push_back({
-                { { v[0] * kScale, v[1] * kScale, v[2] * kScale },
-                  { v[4] * kScale, v[5] * kScale, v[6] * kScale },
-                  { v[8] * kScale, v[9] * kScale, v[10] * kScale } },
-                norm_idx(static_cast<uint16_t>(v[3]))
-            });
-        }
-        ptr += 16;
-    }
-
-    if (ptr + 16 > end) return !out.faces.empty();
-    ptr += 16;
-
-    // Edge batches
-    while (ptr + 32 <= end) {
-        const uint32_t* vif = reinterpret_cast<const uint32_t*>(ptr);
-        uint32_t unum = vif[2] & 0x7FFFu;
-        if (vif[1] != 0x6C01C000u || unum == 0 || unum > 24) break;
-        ptr += 32;
-        if (ptr + unum * 16 + 16 > end) break;
-        for (uint32_t j = 0; j < unum; j++, ptr += 16) {
-            const int16_t* v = reinterpret_cast<const int16_t*>(ptr);
-            out.edges.push_back({
-                { { v[0] * kScale, v[1] * kScale, v[2] * kScale },
-                  { v[4] * kScale, v[5] * kScale, v[6] * kScale } },
-                norm_idx(static_cast<uint16_t>(v[3])), norm_idx(static_cast<uint16_t>(v[7]))
-            });
-        }
-        ptr += 16;
-    }
-    return !out.faces.empty() || !out.edges.empty();
-}
-
-} // namespace
-
 AssetCache::~AssetCache() { shutdown(); }
 
 bool AssetCache::init(Context& ctx, StagingRing& staging)
@@ -388,10 +211,9 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
     bool replacement, CachedTexture& out)
 {
     if (!rgba || w == 0 || h == 0) return false;
-    uint32_t mips = (gen_mips && (w > 1 || h > 1)) ? std::min<uint32_t>(16u, static_cast<uint32_t>(std::floor(std::log2(static_cast<double>(std::max(w, h))))) + 1u) : 1u;
+    uint32_t mips = gen_mips ? render::mip_level_count(w, h) : 1u;
 
-    struct MipDesc { uint32_t mw, mh; size_t off; };
-    MipDesc descs[16] {};
+    render::MipLevel descs[16] {};
     size_t total_vram = 0;
     for (uint32_t i = 0, mw = w, mh = h; i < mips; i++, mw = std::max(1u, mw / 2), mh = std::max(1u, mh / 2)) {
         descs[i] = { mw, mh, total_vram };
@@ -405,34 +227,7 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
     const uint8_t* src_upload = rgba;
 
     if (mips > 1 && !use_gpu_mips) {
-        mip_scratch_.resize(total_vram);
-        std::memcpy(mip_scratch_.data(), rgba, base_bytes);
-        for (uint32_t i = 1; i < mips; i++) {
-            uint32_t sw = descs[i - 1].mw, sh = descs[i - 1].mh, dw = descs[i].mw, dh = descs[i].mh;
-            const uint8_t* sp = mip_scratch_.data() + descs[i - 1].off;
-            uint8_t* dp = mip_scratch_.data() + descs[i].off;
-            for (uint32_t y = 0; y < dh; y++) {
-                const uint8_t* r0 = sp + static_cast<size_t>(y * 2) * sw * 4;
-                const uint8_t* r1 = sp + static_cast<size_t>(std::min(y * 2 + 1, sh - 1)) * sw * 4;
-                uint8_t* dst = dp + static_cast<size_t>(y) * dw * 4;
-                for (uint32_t x = 0; x < dw; x++, dst += 4) {
-                    size_t x0 = static_cast<size_t>(x * 2) * 4;
-                    size_t x1 = static_cast<size_t>(std::min(x * 2 + 1, sw - 1)) * 4;
-                    const uint8_t* p0 = r0 + x0;
-                    const uint8_t* p1 = r0 + x1;
-                    const uint8_t* p2 = r1 + x0;
-                    const uint8_t* p3 = r1 + x1;
-                    uint32_t a0 = p0[3], a1 = p1[3], a2 = p2[3], a3 = p3[3];
-                    uint32_t a_sum = a0 + a1 + a2 + a3, half = a_sum >> 1;
-                    const bool flat = a0 == a1 && a0 == a2 && a0 == a3; // (also covers a_sum == 0)
-                    for (int c = 0; c < 3; c++) {
-                        dst[c] = static_cast<uint8_t>(flat ? (uint32_t(p0[c]) + p1[c] + p2[c] + p3[c] + 2) >> 2
-                                                           : (p0[c] * a0 + p1[c] * a1 + p2[c] * a2 + p3[c] * a3 + half) / a_sum);
-                    }
-                    dst[3] = static_cast<uint8_t>((a_sum + 2) >> 2); // (a0 when flat)
-                }
-            }
-        }
+        render::build_mip_chain(rgba, w, h, mips, mip_scratch_, descs);
         src_upload = mip_scratch_.data();
     }
 
@@ -470,9 +265,9 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
 
             VkImageBlit blit {};
             blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, i - 1, 0, 1 };
-            blit.srcOffsets[1] = { static_cast<int32_t>(descs[i - 1].mw), static_cast<int32_t>(descs[i - 1].mh), 1 };
+            blit.srcOffsets[1] = { static_cast<int32_t>(descs[i - 1].w), static_cast<int32_t>(descs[i - 1].h), 1 };
             blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1 };
-            blit.dstOffsets[1] = { static_cast<int32_t>(descs[i].mw), static_cast<int32_t>(descs[i].mh), 1 };
+            blit.dstOffsets[1] = { static_cast<int32_t>(descs[i].w), static_cast<int32_t>(descs[i].h), 1 };
             vkCmdBlitImage(cmd, out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
 
             mip_layout(i - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -483,7 +278,7 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
     } else {
         VkBufferImageCopy copies[16] {};
         for (uint32_t i = 0; i < mips; i++) {
-            copies[i] = { slice.offset + descs[i].off, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1 }, { 0, 0, 0 }, { descs[i].mw, descs[i].mh, 1 } };
+            copies[i] = { slice.offset + descs[i].offset, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1 }, { 0, 0, 0 }, { descs[i].w, descs[i].h, 1 } };
         }
         vkCmdCopyBufferToImage(cmd, slice.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mips, copies);
 
@@ -548,7 +343,7 @@ const CachedSkinnedMesh* AssetCache::get_skinned_mesh(VkCommandBuffer cmd, uint3
     std::vector<SkinInfluenceGpu> infs;
     std::vector<SkinnedVertMetaGpu> verts;
     std::vector<uint32_t> indices;
-    if (!parse_skinned_cs_bone_data(m, infs, verts, indices)) return nullptr;
+    if (!render::parse_skinned_cs_bone_data(m, infs, verts, indices)) return nullptr;
 
     CachedSkinnedMesh cached {};
     if (!upload_buffer(cmd, fi, infs.data(), infs.size() * sizeof(SkinInfluenceGpu), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, cached.inf_ssbo)
@@ -586,7 +381,7 @@ const CachedShadowMesh* AssetCache::get_shadow_mesh(const render::ShadowVolumeCm
         shadow_meshes_.erase(it);
     }
     CachedShadowMesh parsed;
-    if (!parse_shadow_cs_bone_data(s, parsed)) return nullptr;
+    if (!render::parse_shadow_cs_bone_data(s, parsed)) return nullptr;
     parsed.src_cs_bone_data = s.src_cs_bone_data; parsed.src_cs_bone_size = s.src_cs_bone_size;
     parsed.src_normal_count = s.normal_count; parsed.last_used_frame = frame_num_;
     return &shadow_meshes_.emplace(s.mesh_key, std::move(parsed)).first->second;
@@ -594,30 +389,7 @@ const CachedShadowMesh* AssetCache::get_shadow_mesh(const render::ShadowVolumeCm
 
 void AssetCache::build_shadow_vertices(const CachedShadowMesh& mesh, const float light_normal[3], bool flip_winding, std::vector<ShadowVolumeVertex>& out_verts)
 {
-    thread_local std::vector<uint8_t> facing;
-    facing.resize(mesh.normals.size());
-    for (size_t i = 0; i < mesh.normals.size(); i++) {
-        float d = mesh.normals[i][0] * light_normal[0] + mesh.normals[i][1] * light_normal[1] + mesh.normals[i][2] * light_normal[2];
-        facing[i] = (d < 0.0f) ? 1 : 0; // Matches mc_DrawShadow1 (FMAND VI01, 0x80)
-    }
-
-    auto emit_tri = [&](ShadowVolumeVertex a, ShadowVolumeVertex b, ShadowVolumeVertex c) {
-        out_verts.push_back(a);
-        out_verts.push_back(flip_winding ? c : b);
-        out_verts.push_back(flip_winding ? b : c);
-    };
-
-    for (const auto& f : mesh.faces) {
-        float e = facing[f.normal_idx] ? 0.0f : 1.0f;
-        emit_tri({ f.v[0][0], f.v[0][1], f.v[0][2], e }, { f.v[1][0], f.v[1][1], f.v[1][2], e }, { f.v[2][0], f.v[2][1], f.v[2][2], e });
-    }
-    for (const auto& e : mesh.edges) {
-        if (facing[e.n0] == facing[e.n1]) continue;
-        ShadowVolumeVertex a0 { e.v[0][0], e.v[0][1], e.v[0][2], 0.0f }, b0 { e.v[1][0], e.v[1][1], e.v[1][2], 0.0f };
-        ShadowVolumeVertex a1 { e.v[0][0], e.v[0][1], e.v[0][2], 1.0f }, b1 { e.v[1][0], e.v[1][1], e.v[1][2], 1.0f };
-        if (facing[e.n0]) { emit_tri(a0, b0, b1); emit_tri(a0, b1, a1); }
-        else { emit_tri(b0, a0, a1); emit_tri(b0, a1, b1); }
-    }
+    render::build_shadow_vertices(mesh, light_normal, flip_winding, out_verts);
 }
 
 const CachedTexture& AssetCache::get_texture(VkCommandBuffer cmd, uint32_t fi, const render::MaterialState& mat)

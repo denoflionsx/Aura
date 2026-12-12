@@ -1228,6 +1228,25 @@ void ccBoss03::SetupLeafObjPtr()
         anm->GetSubstAdrs("OBJ_ex31ligh", &res2);
         anm->GetSubstAdrs("OBJ_ex31les*", &res3);
 
+#ifdef PC_PORT
+        // (the game reads the twelve leaves' and lights' entries whether found or not: Magus's
+        // data has no OBJ_ex31ligh, where a PS2 read past its table and this crashed on its
+        // empty one. Only the entries found are read; a leaf not named stays without.)
+        int nres = (int)res.entries.size(), nres2 = (int)res2.entries.size();
+        for (i = 0; i < 12; i++) {
+            slv[i].m_objLeaf = 0;
+            slv[i].m_objLight = 0;
+        }
+        for (i = 0; i < 12 && i < nres; i++) {
+            leafidx = _GetLeafIndex(&res.entries[i]);
+            if (leafidx < 0 || leafidx >= 12) {
+                continue;
+            }
+            leaf = &slv[leafidx];
+            leaf->m_objLeaf = (ccObj*)res.entries[i].adrs;
+            leaf->m_objLight = i < nres2 ? (ccObj*)res2.entries[i].adrs : 0;
+        }
+#else
         if (res.entries.empty()) {
             for (i = 0; i < 12; i++) {
                 slv[i].m_objLeaf = 0;
@@ -1255,6 +1274,7 @@ void ccBoss03::SetupLeafObjPtr()
                 slv[leafidx].m_objLight = (ccObj*)res2.entries[i].adrs;
             }
         }
+#endif
     }
 }
 

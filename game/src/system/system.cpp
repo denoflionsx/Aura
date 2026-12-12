@@ -223,6 +223,24 @@ static void VSyncCallBack()
     ExitHandler();
 }
 
+#ifdef __EMSCRIPTEN__
+// The web build: wasm calls through a function pointer only with the function's own type, so the
+// handlers (void(), cast to int(int) below) are called through these.
+static int DmacVIF1Handler(int)
+{
+    DmacVIF1();
+    return 0;
+}
+
+static int VSyncCallBackHandler(int)
+{
+    VSyncCallBack();
+    return 0;
+}
+#define DmacVIF1 DmacVIF1Handler
+#define VSyncCallBack VSyncCallBackHandler
+#endif
+
 static void ccAddIntcHandlers()
 {
     INTCList* e;

@@ -56,11 +56,15 @@ extern "C" double g_syncv_ms;
 #include <fstream>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <atomic>
 #include <thread>
 #ifndef _WIN32
 #include <dirent.h>
 #include <malloc.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_asm.h>
+#endif
 #include <signal.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -175,8 +179,97 @@ void usage(const char* exe)
         "                   game is ready for them, no movies (docs/modernization.md; $IMOQ_DETERMINISTIC)\n"
         "  --trace F      the game's state each frame, to F (tools/verify.py; $IMOQ_TRACE)\n"
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
-        "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n",
+        "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n"
+        "  --config PATH  options file (default imoq.ini; its keys are these options without the\n"
+        "                 dashes, \"key = value\", true or false for switches; options given here win)\n",
         exe);
+}
+
+// The options file (imoq.ini by default): each line "key = value", the key an option's name
+// without its dashes (scale = 2, widescreen = true); # or ; starts a comment. Its lines become
+// options read before the command line's, so those win, and every option means what its flag
+// does (a settings menu can write this file).
+struct ConfigKey {
+    const char* key;
+    bool takes_value; // else a switch: true/yes/on/1 sets it
+};
+const ConfigKey kConfigKeys[] = {
+    { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
+    { "coop", false }, { "debug-strong", false }, { "quick-start", true }, { "record-input", true },
+    { "replay-input", true }, { "frames", true },
+    { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "dump-textures", true },
+    { "assets", true },
+};
+
+std::string trim(const std::string& s)
+{
+    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+bool truthy(const std::string& v)
+{
+    std::string l;
+    for (char c : v) {
+        l += (char)std::tolower((unsigned char)c);
+    }
+    return l == "true" || l == "yes" || l == "on" || l == "1";
+}
+
+// The file's options, as command-line words; a missing file is no options.
+std::vector<std::string> load_config(const std::string& path)
+{
+    std::vector<std::string> words;
+    std::FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) {
+        return words;
+    }
+    char buf[512];
+    int line = 0;
+    while (std::fgets(buf, sizeof buf, f)) {
+        line++;
+        std::string s = buf;
+        size_t hash = s.find_first_of("#;");
+        if (hash != std::string::npos) {
+            s.resize(hash);
+        }
+        s = trim(s);
+        if (s.empty()) {
+            continue;
+        }
+        size_t eq = s.find('=');
+        std::string key = trim(s.substr(0, eq)), val = eq == std::string::npos ? std::string("true") : trim(s.substr(eq + 1));
+        if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
+            continue; // (autosave's, not options: the game reads them as it runs, port/game/autosave.cpp)
+        }
+        const ConfigKey* k = nullptr;
+        for (const ConfigKey& c : kConfigKeys) {
+            k = key == c.key ? &c : k;
+        }
+        if (!k) {
+            std::fprintf(stderr, "%s:%d: unknown option \"%s\" (ignored)\n", path.c_str(), line, key.c_str());
+            continue;
+        }
+        if (!k->takes_value || key == "quick-start") { // a switch (quick-start: a switch or a file number)
+            if (key == "quick-start" && !val.empty() && val[0] >= '1' && val[0] <= '9') {
+                words.push_back("--quick-start");
+                words.push_back(val);
+            }
+            else if (truthy(val)) {
+                words.push_back("--" + key);
+            }
+            else if (key == "widescreen") {
+                words.push_back("--no-widescreen");
+            }
+            continue;
+        }
+        if (!val.empty()) {
+            words.push_back("--" + key);
+            words.push_back(val);
+        }
+    }
+    std::fclose(f);
+    return words;
 }
 
 // Starts the game again with the same command line, in the same folder, and returns (the caller
@@ -405,6 +498,13 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s("IMOQ_TEX_DUMP", dir.c_str());
 #else
             setenv("IMOQ_TEX_DUMP", dir.c_str(), 1);
+#endif
+        }
+        else if (a == "--no-widescreen") {
+#ifdef _WIN32
+            _putenv_s("IMOQ_WIDESCREEN", "0");
+#else
+            setenv("IMOQ_WIDESCREEN", "0", 1);
 #endif
         }
         else if (a == "--widescreen") {
@@ -667,9 +767,34 @@ int main(int argc, char** argv)
     }
 #endif
     Args args;
-    if (!parse(argc, argv, args)) {
-        usage(argv[0]);
-        return 2;
+    {
+        // The options file's options first, then the command line's (--config PATH: another file).
+        std::string config = "imoq.ini";
+        std::vector<std::string> words;
+        std::vector<std::string> given;
+        for (int i = 1; i < argc; i++) {
+            if (std::string(argv[i]) == "--config" && i + 1 < argc) {
+                config = argv[++i];
+            }
+            else {
+                given.push_back(argv[i]);
+            }
+        }
+        words = load_config(config);
+#ifdef _WIN32
+        _putenv_s("IMOQ_CONFIG_PATH", config.c_str()); // the overlay saves options it changes there
+#else
+        setenv("IMOQ_CONFIG_PATH", config.c_str(), 1);
+#endif
+        words.insert(words.end(), given.begin(), given.end());
+        std::vector<char*> all = { argv[0] };
+        for (std::string& w : words) {
+            all.push_back(&w[0]);
+        }
+        if (!parse((int)all.size(), all.data(), args)) {
+            usage(argv[0]);
+            return 2;
+        }
     }
     if (const char* hook = std::getenv("IMOQ_TEST_HOOK"); hook && *hook) {
         if (!pine::start(std::atoi(hook))) {
@@ -965,7 +1090,8 @@ int main(int argc, char** argv)
                 });
                 ps2::cdvd_close_iso();
                 if (std::filesystem::exists(base)) {
-                    std::error_code ec; // (this branch keeps no options file: the disc image is this run's)
+                    std::error_code ec;
+                    host::config::set("iso", args.iso);
                     host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
                     break;
                 }
@@ -1125,7 +1251,7 @@ int main(int argc, char** argv)
                     now == last ? "the host loop" : "the game", swaps);
                 last = now;
                 last_swaps = swaps;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
                 if (DIR* d = opendir("/proc/self/task")) {
                     while (dirent* e = readdir(d)) {
                         long tid = std::atol(e->d_name);
@@ -1468,6 +1594,17 @@ int main(int argc, char** argv)
         else if (std::chrono::steady_clock::now() >= display_deadline) {
             late_presents++;
         }
+        // IMOQ_SCENE_REPORT_AT=N: the scene, as the overlay's report gives it, logged at host frame N
+        // (scripted runs; port/game/scene_report.cpp).
+        static const long scene_report_at = [] {
+            const char* e = std::getenv("IMOQ_SCENE_REPORT_AT");
+            return e ? std::atol(e) : -1L;
+        }();
+        if (frame == scene_report_at) {
+            static char scene[6144];
+            imoq_scene_report(scene, sizeof scene);
+            ps2_log("[report]\n%s", scene);
+        }
         // Frame pacing statistics, printed with --frames.
         static auto start_time = std::chrono::steady_clock::now();
         static auto last_time = start_time;
@@ -1560,7 +1697,7 @@ int main(int argc, char** argv)
                 }
                 if (forced == 1 && std::getenv("IMOQ_DETERMINISTIC_DUMP")) { // what the game was doing
                     ps2::kernel_dump();
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
                     if (DIR* d = opendir("/proc/self/task")) {
                         while (dirent* e = readdir(d)) {
                             long tid = std::atol(e->d_name);
@@ -1632,6 +1769,20 @@ int main(int argc, char** argv)
         if (next < now) {
             next = now; // fell behind; don't try to catch up
         }
+        static const bool fast = [] { // IMOQ_FAST=1 (testing): fields as fast as the game takes them
+            const char* e = std::getenv("IMOQ_FAST");
+            return e && *e && *e != '0';
+        }();
+        if (fast) { // the next field as soon as the game waits for it (its clock is the field count)
+            volatile int* syncv = &g_syncv_calls; // (the game thread counts them)
+            int calls = *syncv;
+            auto until = now + std::chrono::milliseconds(20);
+            while (*syncv == calls && std::chrono::steady_clock::now() < until) {
+                std::this_thread::sleep_for(std::chrono::microseconds(100));
+            }
+            next = std::chrono::steady_clock::now();
+            continue;
+        }
         host::present_until(next); // (a faster display presented again meanwhile: --interp)
     }
     sched_quit = true;
@@ -1643,10 +1794,28 @@ int main(int argc, char** argv)
 #endif
     int code = ps2::kernel_exited() ? ps2::kernel_exit_code() : 0;
     host::shutdown();
+#ifndef __EMSCRIPTEN__
     if (host::config::restart_requested()) {
         restart_self(argc, argv); // (the desktop's Restart now: options read at startup apply)
     }
+#endif
     // EE threads may still be parked inside the scheduler; leave without unwinding them.
     std::fflush(nullptr);
+#ifdef __EMSCRIPTEN__
+    // (Node: _Exit's proc_exit runs on the main thread, but the process stays while the pthreads'
+    // workers do, so the main thread ends it outright; a browser's tab just stops)
+    // (a browser: PC Settings' Restart now, done by the page, which keeps the saves and starts a
+    //  new runtime with the same choices: port/web/index.html)
+    MAIN_THREAD_ASYNC_EM_ASM({
+        if (typeof process === 'object' && process.exit) {
+            process.exit($0);
+        } else if ($1) {
+            postMessage({ restart: true });
+        }
+    }, code, host::config::restart_requested() ? 1 : 0);
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+#endif
     std::_Exit(code);
 }

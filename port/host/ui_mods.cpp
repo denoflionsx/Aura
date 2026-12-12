@@ -683,7 +683,8 @@ std::vector<Source> read_sources()
                 if (!it->is_regular_file(ec)) {
                     continue;
                 }
-                std::string rel = fs::relative(it->path(), d / "ui", ec).generic_u8string();
+                // Resolve paths lexically so browser mod symlinks stay relative to their mod.
+                std::string rel = it->path().lexically_relative(d / "ui").generic_u8string();
                 std::string name;
                 bool lua = lua_file("ui/" + rel, &name), png = is_png(rel), font = is_font(rel);
                 if (lua || png || font) {

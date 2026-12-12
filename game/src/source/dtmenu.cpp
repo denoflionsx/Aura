@@ -1731,7 +1731,8 @@ static void PC_DtPortTextFree(ccDtMenu* menu)
 
 // A text row being typed into (the keyboard: the game's text input, pc_input.h), and what it holds.
 static int pc_dt_editing = -1;
-static char pc_dt_edit[40];
+static char pc_dt_edit[64];
+static const int pc_dt_value_fit = 24; // text that fits in a row
 
 void ccDtMenu::PortMenu()
 {
@@ -1782,7 +1783,7 @@ void ccDtMenu::PortMenu()
                         pc_dt_edit[--n] = 0;
                     }
                 }
-                else if (c >= 0x20 && c < 0x7F && n < 24) {
+                else if (c >= 0x20 && c < 0x7F && n < imoq_dt_text_max(page, pc_dt_editing)) {
                     pc_dt_edit[n++] = (char)c;
                     pc_dt_edit[n] = 0;
                 }
@@ -1910,7 +1911,12 @@ void ccDtMenu::PortMenuDisp()
     for (i = 0; i < n; i++) {
         imoq_dt_row(page, i, label, sizeof label, value, sizeof value);
         if (i == pc_dt_editing) {
-            sprintf(value, "%s%s", pc_dt_edit, (ccSys->count & 0x20) ? "_" : " "); // (being typed: a blinking end)
+            // (being typed: a blinking end, and of a long one the end)
+            int typed = (int)strlen(pc_dt_edit);
+            sprintf(value, "%s%s", pc_dt_edit + (typed >= pc_dt_value_fit ? typed - pc_dt_value_fit + 1 : 0), (ccSys->count & 0x20) ? "_" : " ");
+        }
+        else if (imoq_dt_kind(page, i) == PC_DT_TEXT && strlen(value) > pc_dt_value_fit) {
+            strcpy(value + pc_dt_value_fit - 2, "..");
         }
         if (ml->select == i && game->status != 1) {
             menuWindow->DispSelectCursol(x - 14.0f, y + i * 20, 23, ml->select, alpha, 3);

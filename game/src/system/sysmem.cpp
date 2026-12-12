@@ -3,8 +3,16 @@
 #include "ccinterrupt.h"
 #include "stdlib.h"
 
+#ifdef __EMSCRIPTEN__
+// The web build: wasm has no absolute symbols, so the PS2 link's values as constants
+// (port/ps2/runtime_symbols.cpp defines them as symbols elsewhere). The build renames _end ps2_end.
+#undef _end
+#define _end ((void**)0x100000)
+#define _stack_size ((void**)0x8000)
+#else
 extern void* _end[];
 extern void* _stack_size[];
+#endif
 
 ccHeap* ccHeap::heapTop;
 ccHeap* ccHeap::heapEnd;

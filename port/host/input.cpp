@@ -87,7 +87,13 @@ struct Bindings {
     bool mouse_invert_y = false;
     bool mouse_hold = true;      // ...only while the right button is held (else always, the pointer captured)
     bool wheel_zoom = true;      // with the mouse camera, the wheel moves it nearer or farther (unless bound)
+    // Held: the left stick pushed at most this far, so Kite walks. The game ignores the first 48
+    // of the stick's 128 steps (syspad.cpp: SetAnalogStick) and runs above nine tenths of the
+    // rest (player.cpp); 0.8 here is its fastest walk.
+    SDL_Scancode walk_key = SDL_SCANCODE_LSHIFT;
+    float walk = 0.8f;
 };
+bool g_walking;
 
 Bindings g_bind;
 std::vector<SDL_Gamepad*> g_pads; // open gamepads, in connection order
@@ -333,9 +339,10 @@ void save()
     std::fprintf(f,
         "# IMOQ controls (edit in game: the ` menu, Game, Controller). Each PS2 control takes any\n"
         "# number of inputs, comma-separated: key:<key>, mouse:left|middle|right|x1|x2, wheel:up|down,\n"
-        "# pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\ndeadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n\n[bindings]\n",
+        "# pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\ndeadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
+        "# Held: the left stick pushed at most this far, so you walk (0.45 slowest to 0.9)\nwalk_key=%s\nwalk=%.2f\n\n[bindings]\n",
         g_bind.deadzone, g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
-        g_bind.wheel_zoom ? 1 : 0);
+        g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
         for (const Source& s : g_bind.src[c]) {
@@ -410,6 +417,12 @@ void load()
             }
             else if (k == "mouse_invert_y") {
                 g_bind.mouse_invert_y = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "walk_key") {
+                g_bind.walk_key = v == "none" ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(v.c_str());
+            }
+            else if (k == "walk") {
+                g_bind.walk = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.4f, 1.0f);
             }
             continue;
         }
@@ -529,7 +542,7 @@ uint8_t stick_byte(float v)
 // gate of a modern pad stretched onto the DualShock 2's square one: the game ignores each
 // axis within 48 of centre, so on a round gate diagonals lose their smaller axis and the
 // character snaps to the four directions.
-void stick_bytes(float xneg, float xpos, float yneg, float ypos, uint8_t* bx, uint8_t* by)
+void stick_bytes(float xneg, float xpos, float yneg, float ypos, uint8_t* bx, uint8_t* by, float most = 1.0f)
 {
     float x = xpos - xneg;
     float y = ypos - yneg;
@@ -540,7 +553,7 @@ void stick_bytes(float xneg, float xpos, float yneg, float ypos, uint8_t* bx, ui
         *by = stick_byte(0.0f);
         return;
     }
-    float mag = std::min(1.0f, (len - dz) / (1.0f - dz));
+    float mag = std::min(most, (len - dz) / (1.0f - dz)); // most: the walk key's cap
     float scale = mag / std::max(std::abs(x), std::abs(y));
     *bx = stick_byte(x * scale);
     *by = stick_byte(y * scale);
@@ -1075,13 +1088,15 @@ void update()
                     pad.buttons |= kControls[c].bit;
                 }
             }
-            stick_bytes(level[C_LX_NEG], level[C_LX_POS], level[C_LY_NEG], level[C_LY_POS], &pad.lx, &pad.ly);
+            stick_bytes(level[C_LX_NEG], level[C_LX_POS], level[C_LY_NEG], level[C_LY_POS], &pad.lx, &pad.ly, g_walking ? g_bind.walk : 1.0f);
             stick_bytes(level[C_RX_NEG], level[C_RX_POS], level[C_RY_NEG], level[C_RY_POS], &pad.rx, &pad.ry);
         }
         return pad;
     };
     levels(p, true, g_level);
+    g_walking = g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level);
+    g_walking = false; // (port 1's only)
 #ifdef IMOQ_UI_MODS
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
     // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
@@ -1150,6 +1165,11 @@ void draw_window(bool* open)
     bool changed = false;
     changed |= ImGui::SliderFloat("Stick deadzone", &g_bind.deadzone, 0.0f, 0.6f, "%.2f");
     bool done = ImGui::IsItemDeactivatedAfterEdit();
+    changed |= ImGui::SliderFloat("Walk push (with the walk key)", &g_bind.walk, 0.45f, 0.9f, "%.2f");
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Holding %s pushes the left stick at most this far, so Kite walks.", g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "the walk key (none set)");
+    }
     if (ImGui::Checkbox("Mouse turns the camera", &g_bind.mouse_camera)) {
         save();
     }

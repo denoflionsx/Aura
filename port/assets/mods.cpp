@@ -186,8 +186,17 @@ std::string order_line(const std::string& name, bool on)
     return !name.empty() && (name[0] == '-' || name[0] == '#' || name[0] == '+') ? "+" + name : name;
 }
 
-bool write_order(const fs::path& list, const std::vector<std::pair<std::string, bool>>& mods)
+bool write_order(const fs::path& list_in, const std::vector<std::pair<std::string, bool>>& mods)
 {
+    // (a link is written through: the web build keeps the list with the saves, docs/web.md)
+    fs::path list = list_in;
+    std::error_code link_ec;
+    if (fs::is_symlink(list, link_ec)) {
+        fs::path to = fs::read_symlink(list, link_ec);
+        if (!link_ec) {
+            list = to.is_absolute() ? to : list.parent_path() / to;
+        }
+    }
     fs::path tmp = list;
     tmp += ".tmp";
     {

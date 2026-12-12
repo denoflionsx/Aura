@@ -295,6 +295,14 @@ int ccCharHit::CollisionDetection()
 
                         if (dd >= 0.0f) {
                             sceVu0SubVector(tp, pos, pp->pos);
+#ifdef PC_PORT
+                    // Bodies on the very same spot: no direction to push apart along, and
+                    // normalising a zero vector gives NaN (a NaN position, then a crash or a black
+                    // world). Push along x instead.
+                    if (tp[0] == 0.0f && tp[1] == 0.0f && tp[2] == 0.0f) {
+                        tp[0] = 1.0f;
+                    }
+#endif
                             sceVu0Normalize(tp, tp);
                             sceVu0ScaleVector(tp, tp, dd);
                             tp[3] = 0.0f;

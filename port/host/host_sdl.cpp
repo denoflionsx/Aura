@@ -529,7 +529,7 @@ int setup_volume_of(const std::string& p)
     return v;
 }
 
-// The setup screen, in the launcher's Altimit colours (the game's own menus aren't there yet: the
+// The setup screen, in the Altimit colours (the game's own menus aren't there yet: the
 // game data they come from is what this builds).
 void draw_setup()
 {

@@ -1,3 +1,4 @@
+#include <cstdint>
 #include "source/itemtbl.h"
 #include "source/savext.h"
 #include "source/testhook.h"

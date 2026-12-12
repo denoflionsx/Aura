@@ -1759,6 +1759,28 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
     bool fixed_aspect, float fixed_aspect_ratio, const std::function<void(VkCommandBuffer)>& draw_imgui)
 {
     if (!initialized_ || headless_ || !pair.curr) return false;
+    // IMOQ_PERF_LOG: once a second, frames presented and new game frames drawn among them (a
+    // window keeping its picture: no presents, or presents of the same game frame)
+    static const bool perf_log = std::getenv("IMOQ_PERF_LOG") != nullptr;
+    if (perf_log) {
+        extern uint64_t g_vk_presents;
+        static const void* last_frame;
+        static uint64_t calls, fresh, last_presents;
+        static auto t0 = std::chrono::steady_clock::now();
+        calls++;
+        if (static_cast<const void*>(pair.curr.get()) != last_frame) {
+            last_frame = pair.curr.get();
+            fresh++;
+        }
+        auto t = std::chrono::steady_clock::now();
+        if (t - t0 >= std::chrono::seconds(1)) {
+            ps2_log("[vk] %llu presents, %llu draws, %llu new game frames", static_cast<unsigned long long>(g_vk_presents - last_presents),
+                static_cast<unsigned long long>(calls), static_cast<unsigned long long>(fresh));
+            last_presents = g_vk_presents;
+            calls = fresh = 0;
+            t0 = t;
+        }
+    }
     host::RenderSettings s = host::settings::get();
     uint32_t fi = 0, img_idx = 0; VkCommandBuffer cmd = VK_NULL_HANDLE;
     if (!swapchain_.begin_frame(window_w, window_h, s.vsync, fi, img_idx, cmd)) return false;

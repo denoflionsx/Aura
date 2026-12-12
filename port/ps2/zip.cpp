@@ -106,6 +106,7 @@ bool ZipReader::open(const std::filesystem::path& path)
         e.compressed = st.m_comp_size;
         e.size = st.m_uncomp_size;
         e.index = i;
+        e.crc = st.m_crc32;
         e.deflated = st.m_method == MZ_DEFLATED;
         m_by_path[lower(e.name)] = m_entries.size();
         m_entries.push_back(e);

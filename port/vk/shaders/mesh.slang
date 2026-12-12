@@ -1,6 +1,7 @@
 // Native 3D mesh shader (Slang, column-major matrices):
 // Static + GPU-skinned (mc03m/mc03b/mc04), exact PS2 VU1 lighting, fog, TFX/TCC,
 // alpha test + AFAIL=FB_ONLY 2-pass fringes, FIX alpha, and native-res water refraction.
+#include "bindings.slang"
 
 struct DrawUniforms {
     float4x4 mvp;           // Local -> Vulkan Clip Space (Reverse-Z: near=1, far=0)
@@ -43,7 +44,7 @@ struct SkinnedVertMeta {
 [[vk::binding(1, 0)]] StructuredBuffer<BoneMatrix> uBones;
 [[vk::binding(2, 0)]] StructuredBuffer<SkinInfluence> uInfluences;
 [[vk::binding(3, 0)]] StructuredBuffer<SkinnedVertMeta> uSkinVerts;
-[[vk::binding(0, 1)]] Sampler2D uTex;
+TEXTURE_0(1) Sampler2D uTex;
 
 struct StaticVSIn {
     float3 pos    : POSITION;
@@ -135,6 +136,7 @@ VSOut vs_static(StaticVSIn input)
     o.color = col;
     o.uv = input.uv + uDraw.matParams.zw;
     o.fogFactor = compute_fog(clip.w);
+    FLIP_CLIP_Y(o.pos);
     return o;
 }
 
@@ -182,6 +184,7 @@ VSOut vs_skinned(uint vid : SV_VertexID)
     o.color = col;
     o.uv = meta.uv + uDraw.matParams.zw;
     o.fogFactor = compute_fog(clip.w);
+    FLIP_CLIP_Y(o.pos);
     return o;
 }
 

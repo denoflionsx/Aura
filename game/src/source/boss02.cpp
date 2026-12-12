@@ -2295,6 +2295,11 @@ void ccBoss02::MagicSquare()
         cou++;
 
         if (cou == 10) {
+#ifdef PC_PORT
+            if (!targetChar) {
+                Enyint = -1; // (a copy told no target: no missile)
+            }
+#endif
             switch (Enyint) {
             case 0:
                 IceAttack();

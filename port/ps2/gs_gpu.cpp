@@ -2,6 +2,7 @@
 #include "ps2/gs_gpu.h"
 
 #include "ps2/memory.h"
+#include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 #include "render/scene_capture.h"
 

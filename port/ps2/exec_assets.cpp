@@ -13,6 +13,31 @@
 // Same order and sizes as the retail image: system.cpp sizes the display list as
 // ccInitDL_dsmE - ccInitDL_dsmS, so those two stay adjacent. In .bss, which is
 // DMA-addressable (see memory.h).
+#ifdef __EMSCRIPTEN__
+// The web build: wasm's assembler wants a named section and each data symbol's size.
+__asm__(".section .bss.imoq_exec,\"\",@\n"
+        ".p2align 4\n"
+        ".globl ccInitDL_dsmS\n"
+        "ccInitDL_dsmS:\n"
+        ".skip 0x3B10\n"
+        ".size ccInitDL_dsmS, 0x3B10\n"
+        ".globl ccInitDL_dsmE\n"
+        ".globl mcVu0_Top\n"
+        "ccInitDL_dsmE:\n"
+        "mcVu0_Top:\n"
+        ".skip 0x2F0\n"
+        ".size ccInitDL_dsmE, 0x2F0\n"
+        ".size mcVu0_Top, 0x2F0\n"
+        ".p2align 4\n"
+        ".globl ef12x20\n"
+        "ef12x20:\n"
+        ".skip 0x3480\n"
+        ".size ef12x20, 0x3480\n"
+        ".globl ef8x16\n"
+        "ef8x16:\n"
+        ".skip 0x1C00\n"
+        ".size ef8x16, 0x1C00\n");
+#else
 __asm__(".bss\n"
         ".balign 16\n"
         ".globl ccInitDL_dsmS\n"
@@ -49,7 +74,9 @@ __asm__(".bss\n"
 #endif
         ".space 0x1C00\n"
         ".text\n");
+#endif
 
+#ifdef IMOQ_BUILD_GAME
 extern "C" {
 extern unsigned char ccInitDL_dsmS[];
 extern unsigned char ccInitDL_dsmE[];
@@ -207,3 +234,4 @@ bool load_executable_assets()
 }
 
 } // namespace ps2
+#endif

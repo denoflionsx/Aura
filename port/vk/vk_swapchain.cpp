@@ -144,12 +144,27 @@ bool Swapchain::recreate(uint32_t width, uint32_t height, bool vsync)
     return create_swapchain_resources(width, height, vsync);
 }
 
+namespace {
+// Frames that didn't reach the window, and why: each kind logged at its first and every 600th
+// time (a window that keeps its last picture while the game runs: mmo-server gap 6's Gorre run)
+void log_fail(const char* what, VkResult res)
+{
+    static uint64_t count;
+    count++;
+    if (count == 1 || count % 600 == 0) {
+        ps2_log("[vk] frame not shown: %s (%d), %llu so far", what, static_cast<int>(res), static_cast<unsigned long long>(count));
+    }
+}
+} // namespace
+
+uint64_t g_vk_presents; // (frames presented: IMOQ_PERF_LOG's [vk] line, vk_renderer.cpp)
+
 bool Swapchain::begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
     uint32_t& out_fi, uint32_t& out_img, VkCommandBuffer& out_cmd)
 {
     if (!ctx_ || !ctx_->valid() || !window_w || !window_h) return false;
     if (dirty_ || !swapchain_ || vsync != vsync_ || window_w != extent_.width || window_h != extent_.height) {
-        if (!recreate(window_w, window_h, vsync)) return false;
+        if (!recreate(window_w, window_h, vsync)) { log_fail("the swapchain wasn't remade", VK_SUCCESS); return false; }
     }
 
     VkDevice dev = ctx_->device();
@@ -159,8 +174,8 @@ bool Swapchain::begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
 
     uint32_t img_idx = 0;
     VkResult res = vkAcquireNextImageKHR(dev, swapchain_, UINT64_MAX, f.image_available, VK_NULL_HANDLE, &img_idx);
-    if (res == VK_ERROR_OUT_OF_DATE_KHR) { recreate(window_w, window_h, vsync); return false; }
-    if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR) return false;
+    if (res == VK_ERROR_OUT_OF_DATE_KHR) { log_fail("out of date at acquire", res); recreate(window_w, window_h, vsync); return false; }
+    if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR) { log_fail("acquire failed", res); return false; }
     if (res == VK_SUBOPTIMAL_KHR) dirty_ = true;
 
     vkResetFences(dev, 1, &f.in_flight);
@@ -175,7 +190,7 @@ bool Swapchain::begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
 bool Swapchain::end_frame(uint32_t fi, uint32_t img_idx)
 {
     FrameSync& f = frames_[fi];
-    if (vkEndCommandBuffer(f.cmd) != VK_SUCCESS) return false;
+    if (vkEndCommandBuffer(f.cmd) != VK_SUCCESS) { log_fail("vkEndCommandBuffer failed", VK_SUCCESS); return false; }
 
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSemaphore sig = render_finished_[img_idx];
@@ -183,9 +198,15 @@ bool Swapchain::end_frame(uint32_t fi, uint32_t img_idx)
     VkPresentInfoKHR pi { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &sig, 1, &swapchain_, &img_idx, nullptr };
     {
         std::lock_guard<std::mutex> lock(ctx_->queue_mutex());
-        if (vkQueueSubmit(ctx_->graphics_queue(), 1, &si, f.in_flight) != VK_SUCCESS) return false;
+        VkResult sub = vkQueueSubmit(ctx_->graphics_queue(), 1, &si, f.in_flight);
+        if (sub != VK_SUCCESS) { log_fail("vkQueueSubmit failed", sub); return false; }
         VkResult pres = vkQueuePresentKHR(ctx_->graphics_queue(), &pi);
         if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) dirty_ = true;
+        if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR) {
+            g_vk_presents++;
+        } else {
+            log_fail("present failed", pres);
+        }
     }
     current_frame_ = (current_frame_ + 1) % kMaxFramesInFlight;
     return true;

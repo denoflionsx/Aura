@@ -35,6 +35,12 @@ extern "C" void imoq_make_rodata_writable(const void* inside)
     }
 }
 
+#elif defined(__EMSCRIPTEN__)
+// The web build: wasm's linear memory has no read-only pages, so there's nothing to do.
+extern "C" void imoq_make_rodata_writable(const void*)
+{
+}
+
 #else
 #include <elf.h>
 #include <link.h>

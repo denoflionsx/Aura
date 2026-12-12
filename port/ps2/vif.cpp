@@ -369,7 +369,9 @@ void execute(Unit& u)
         void (*fn)(void*);
         void* arg;
         std::memcpy(&fn, u.data, sizeof fn);
-        std::memcpy(&arg, u.data + 2, sizeof arg);
+        // (the writers' void* call[2]: the argument in the second pointer, word 2 with 64-bit
+        // pointers, word 1 in the web build's wasm32)
+        std::memcpy(&arg, u.data + sizeof(void*) / 4, sizeof arg);
         census::Scope scope(census::RECORD);
         fn(arg);
         break;

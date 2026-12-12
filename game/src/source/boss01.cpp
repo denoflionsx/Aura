@@ -1334,7 +1334,9 @@ void ccBoss01::OnMagicAtk()
             outR = 200.0f;
             num = 8;
             life = 100;
-
+#ifdef PC_PORT
+            m_effForce = 0; // (none made when no party member is a target: a dedicated server's, docs/server.md)
+#endif
             for (i = 0; i < 3; i++) {
                 ch = ccPartyManager.GetMemberChar(i);
                 if (ccCheckTarget(ch) && !ch->condition.dead) {
@@ -1357,7 +1359,11 @@ void ccBoss01::OnMagicAtk()
             ccSeOn3D(0xE3, pos);
         }
 
+#ifdef PC_PORT
+        if (!m_effForce || !m_effForce->m_bEnabled) {
+#else
         if (!m_effForce->m_bEnabled) {
+#endif
             sceVu0FVECTOR tdirc;
             sceVu0FVECTOR param;
             sceVu0FVECTOR tpos;

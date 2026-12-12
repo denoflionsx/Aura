@@ -37,7 +37,16 @@ void cache_open(const fs::path& assets_dir)
 {
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
+#ifdef __EMSCRIPTEN__
+    // In a browser (docs/web.md) the mods folder is read-only and its .cache is memory: packed members
+    // are kept with the saves (IDBFS, persisted by the page), so a start reuses the last one's.
+    (void)assets_dir;
+    g_root = "/save/modcache";
+    std::error_code ec;
+    fs::create_directories(g_root, ec);
+#else
     g_root = assets_dir / ".cache";
+#endif
     g_used.clear();
     g_hits = g_misses = 0;
 }
@@ -157,7 +166,11 @@ std::optional<fs::path> ccs_pack_cached(const fs::path& dir, const std::string& 
         return hit;
     }
     *packed = ccs_pack(dir); // (Blender's edits imported first: the folder may change)
+#ifdef __EMSCRIPTEN__
+    cache_put(name, *packed); // (the folder is made again each start, without what packing wrote there)
+#else
     cache_put("ccs-" + cache_key(identity, dir) + ".bin", *packed);
+#endif
     return std::nullopt;
 }
 

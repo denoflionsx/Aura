@@ -8,6 +8,8 @@
 
 #if defined(__x86_64__)
 #include <x86intrin.h>
+#else
+#include <chrono>
 #endif
 
 namespace ps2::perf {
@@ -15,7 +17,12 @@ namespace ps2::perf {
 // A cycle counter for timing (tsc_ns turns its ticks into nanoseconds): the TSC.
 inline uint64_t cpu_ticks()
 {
+#if defined(__x86_64__)
     return __rdtsc();
+#else
+    // (no TSC, the web build: nanoseconds; tsc_ns calibrates whatever the tick is)
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+#endif
 }
 
 struct Counters {

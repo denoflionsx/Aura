@@ -1,0 +1,1165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aura</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%231f0f04'/%3E%3Cg fill='%23ff9900'%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(8 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(68 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(128 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(188 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(248 24 24)'/%3E%3Cpath d='M24 4.5 L33.2 20.4 L15.4 20.4 Z' transform='rotate(308 24 24)'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+    /* The player's page in the site's look (site/style.css): the ALTIMIT-style desktop, its
+       orange and brown palette over a scanlined wallpaper, windows with title bars, buttons with
+       cut corners. Self-contained, for tools/web_serve.py serves this page alone too. */
+    :root {
+        --ink: #1a0c03;
+        --primary: #663300;
+        --secondary: #cc6633;
+        --tertiary: #cc9966;
+        --comp: #e0c9a8;
+        --passive: #993300;
+        --active: #ff9900;
+        --hover: #ffffff;
+        --win: rgba(28, 13, 3, 0.9);
+        --panel: rgba(102, 51, 0, 0.28);
+        --line: rgba(204, 153, 102, 0.35);
+        --text: #f1e4d0;
+        --muted: #c9b08e;
+        --warn: #ff7a4d;
+        --cut: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+        --font: "Segoe UI", "Segoe UI Variable Text", Selawik, "Noto Sans", "Helvetica Neue", Arial, system-ui, sans-serif;
+        color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--text);
+        font: 15px/1.5 var(--font);
+        -webkit-font-smoothing: antialiased;
+        background:
+            repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px),
+            radial-gradient(120% 80% at 85% 110%, rgba(224, 201, 168, 0.45), transparent 60%),
+            linear-gradient(172deg, #170a02 0%, #3d1d06 30%, #7a3a10 62%, #c0602a 88%, #d98d55 100%) fixed;
+        background-color: var(--ink);
+    }
+    a { color: var(--active); text-underline-offset: 3px; }
+    a:hover { color: var(--hover); }
+    :focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+    code { color: var(--comp); font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+    main {
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 12px 16px 24px;
+    }
+    /* The top bar: the mark (back to the site), the address, a clock */
+    .top {
+        display: flex; align-items: center; gap: 14px;
+        min-height: 40px; margin: 0 0 12px; padding: 0 12px 0 8px;
+        background: linear-gradient(90deg, #0f0602, #1c0d04);
+        border: 1px solid var(--passive);
+    }
+    .top h1 { margin: 0; font-size: 14px; letter-spacing: 0.24em; line-height: 1; }
+    .top h1 a { display: flex; align-items: center; gap: 8px; color: var(--active); text-decoration: none; }
+    .top h1 a:hover { color: var(--hover); }
+    .top h1 svg { width: 26px; height: 26px; }
+    .top-addr {
+        flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        background: rgba(10, 4, 0, 0.55); border: 1px solid rgba(204, 153, 102, 0.4);
+        color: var(--muted); font-size: 12px; padding: 1px 10px; letter-spacing: 0.04em;
+    }
+    .top-clock { color: var(--comp); font-size: 13px; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+    /* Windows */
+    .window {
+        background: var(--win);
+        border: 2px solid var(--secondary);
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    .titlebar, #bar {
+        display: flex; align-items: center; gap: 12px;
+        min-height: 34px; padding: 0 10px 0 12px;
+        background:
+            repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3px),
+            linear-gradient(180deg, var(--passive), var(--primary));
+        color: var(--comp);
+    }
+    .titlebar { border-bottom: 2px solid var(--secondary); }
+    .tb-check { color: var(--active); font-weight: 700; }
+    .tb-name { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 14px; white-space: nowrap; }
+    #setup { max-width: 860px; margin: 0 auto; }
+    #setup .body { padding: 20px 24px 24px; display: grid; gap: 16px; }
+    #setup label, #setup .field { display: grid; gap: 6px; }
+    #setup label, #setup .field > span:first-child { color: var(--comp); }
+    #setup label.row { display: flex; font-weight: 400; color: var(--text); }
+    #setup .hint { color: var(--muted); font-size: 13px; }
+    #setup .hint[data-warn="1"] { color: var(--warn); }
+    #stored, #saves-kept {
+        background: var(--panel); border-left: 3px solid var(--active); padding: 8px 12px; color: var(--comp);
+    }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+    input[type=checkbox] { accent-color: var(--active); width: 16px; height: 16px; margin: 0; }
+    input[type=file] { color: var(--muted); font: inherit; font-size: 13px; max-width: 100%; }
+    input[type=text] {
+        font: 14px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text);
+        background: rgba(10, 4, 0, 0.6); border: 1px solid rgba(204, 153, 102, 0.5);
+        padding: 7px 10px; max-width: 520px; width: 100%;
+    }
+    input[type=text]:focus { border-color: var(--active); outline: none; }
+    input[type=text]::placeholder { color: rgba(201, 176, 142, 0.5); }
+    /* Buttons, and the file choosers' own: rectangles with cut corners */
+    button, input[type=file]::file-selector-button {
+        font: inherit; font-weight: 700; letter-spacing: 0.04em;
+        padding: 8px 18px;
+        border: 0;
+        color: var(--comp);
+        background: var(--primary);
+        box-shadow: inset 0 0 0 2px var(--tertiary);
+        clip-path: var(--cut);
+        cursor: pointer;
+    }
+    input[type=file]::file-selector-button { margin-right: 12px; padding: 6px 14px; }
+    button:hover:not(:disabled), input[type=file]::file-selector-button:hover { color: var(--hover); background: var(--passive); }
+    #start {
+        margin-left: auto; padding: 10px 30px; font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase;
+        color: #2a1204; background: linear-gradient(180deg, #ffb340, var(--active) 45%, var(--secondary)); box-shadow: none;
+    }
+    #start:hover:not(:disabled) { color: #000; background: linear-gradient(180deg, #ffd08a, #ffad33 45%, #e07a40); }
+    button:disabled { opacity: 0.45; cursor: default; }
+    #start:disabled { filter: grayscale(0.7); }
+    #mods-name { color: var(--muted); }
+    /* The picture's shape (the 16:9 / 4:3 switch), as large as fits the window's width and height */
+    :root { --ar: 16 / 9; --arn: 1.7778; --game-w: min(100%, calc((100vh - 150px) * var(--arn))); }
+    #bar {
+        display: none; justify-content: space-between; flex-wrap: wrap;
+        width: var(--game-w); margin: 0 auto; padding: 4px 6px 4px 12px;
+        border: 2px solid var(--secondary); border-bottom: 0;
+    }
+    #bar .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+    #bar button { padding: 4px 12px; font-size: 12.5px; background: rgba(26, 12, 3, 0.6); box-shadow: inset 0 0 0 1px var(--tertiary); }
+    #bar button:hover { background: var(--passive); }
+    #screen-wrap {
+        display: none;
+        background: #000;
+        border: 2px solid var(--secondary);
+        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 18px 40px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+        aspect-ratio: var(--ar);
+        width: var(--game-w);
+        margin: 0 auto;
+    }
+    #screen {
+        width: 100%;
+        height: 100%;
+        image-rendering: auto;
+        display: block;
+        object-fit: contain;
+    }
+    #status { color: var(--comp); font-size: 13px; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+    #status-setup { color: var(--comp); font-size: 13px; max-width: 860px; margin: 10px auto 0; min-height: 1.4em; }
+    #status-setup:empty { display: none; }
+    #keys {
+        color: var(--muted); font-size: 13px; max-width: 980px; margin: 14px auto 0;
+        background: var(--win); border: 1px solid var(--line); padding: 10px 14px;
+    }
+    #keys kbd {
+        font: 12px ui-monospace, Consolas, monospace;
+        color: var(--comp);
+        background: var(--primary);
+        border: 1px solid var(--tertiary);
+        padding: 0 5px;
+    }
+    details { max-width: 980px; margin: 10px auto 0; background: var(--win); border: 1px solid var(--line); }
+    summary {
+        cursor: pointer; list-style: none; padding: 8px 14px 8px 36px; position: relative;
+        color: var(--comp); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 13px;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::before {
+        content: ""; position: absolute; left: 14px; top: 50%; width: 10px; height: 9px; margin-top: -4.5px;
+        background: var(--tertiary); clip-path: polygon(0 0, 100% 50%, 0 100%); transition: transform 0.15s;
+    }
+    details[open] summary::before { transform: rotate(90deg); background: var(--active); }
+    summary:hover { color: var(--hover); }
+    #copy-log { margin: 0 14px 8px; padding: 4px 12px; font-size: 12.5px; }
+    #log {
+        background: rgba(10, 4, 0, 0.7);
+        border-top: 1px solid var(--line);
+        color: var(--comp);
+        padding: 8px 14px;
+        height: 220px;
+        overflow: auto;
+        font: 12px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace;
+        white-space: pre-wrap;
+        margin: 0;
+    }
+    #screen-wrap:fullscreen { width: 100vw; height: 100vh; aspect-ratio: auto; border: 0; box-shadow: none; }
+    #screen { touch-action: none; }
+    @media (max-width: 600px) {
+        .top-addr { display: none; }
+        .top { justify-content: space-between; }
+        #setup .body { padding: 16px; }
+        #start { margin-left: 0; width: 100%; }
+    }
+</style>
+</head>
+<body>
+<main>
+    <header class="top">
+        <h1><a href="../" title="The Aura site"><svg viewBox="0 0 48 48" aria-hidden="true"><g fill="currentColor"><path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(8 24 24)"/><path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(68 24 24)"/><path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(128 24 24)"/><path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(188 24 24)"/><path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(248 24 24)"/><path d="M24 4.5 L33.2 20.4 L15.4 20.4 Z" transform="rotate(308 24 24)"/></g></svg>AURA</a></h1>
+        <span class="top-addr">aura://play</span>
+        <span class="top-clock" id="clock"></span>
+    </header>
+    <div id="setup" class="window">
+        <header class="titlebar"><span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Start the game</span></header>
+        <div class="body">
+        <div id="stored" class="row" hidden>
+            <span>Game data kept in this browser (<span id="stored-size"></span>).</span>
+            <button class="quiet" id="forget" title="Delete it from this browser's storage">Delete it</button>
+        </div>
+        <label id="base-label">
+            <span id="base-title">Game data: base.zip, or your disc images of the four volumes</span>
+            <input type="file" id="base" accept=".zip,.iso" multiple>
+            <span class="hint" id="base-hint">Read from your disk as the game needs it; nothing is uploaded. From
+                the disc images (Infection, Mutation, Outbreak and Quarantine, US), the game data is built
+                once into this browser's storage: about 6.5 GB, a few minutes, then no file is needed again.</span>
+        </label>
+        <div id="saves-kept" class="row" hidden>
+            <span>Saves kept in this browser (<span id="saves-count"></span>).</span>
+            <button class="quiet" id="saves-download" title="Download the memory card folder as a zip">Download them</button>
+        </div>
+        <label>
+            Memory card folder (optional)
+            <input type="file" id="memcard" webkitdirectory multiple>
+            <span class="hint">The <code>memcard</code> folder, or one save folder inside it (such as
+                BASLUS-20267DOTHACK). Copied into this browser's storage once; saves stay here afterwards.</span>
+        </label>
+        <label>
+            Or a memory card zip (optional)
+            <input type="file" id="memcard-zip" accept=".zip">
+            <span class="hint">One downloaded from this page, or a zip of the native game's
+                <code>memcard</code> folder or of one save folder.</span>
+        </label>
+        <div class="field">
+            <span>Mods folder (optional)</span>
+            <div class="row">
+                <button class="quiet" id="mods-choose">Choose...</button>
+                <input type="file" id="mods-input" webkitdirectory multiple hidden>
+                <span id="mods-name">None</span>
+                <button class="quiet" id="mods-forget" hidden>Forget</button>
+            </div>
+            <span class="hint">The native game's <code>mods</code> folder: its mods (folders and .zip
+                files) and texture packs, read from your disk as the game needs them. Turn mods on and
+                off in PC Settings (Data, Mods). <span id="mods-kept-hint">This browser remembers the
+                folder and asks to read it again at each visit.</span></span>
+        </div>
+        <div class="row">
+            <label class="row"><input type="checkbox" id="quick"> Quick start (memory card file 1)</label>
+            <label class="row" title="A second gamepad (or the only one, the keyboard staying with player 1) controls the first party member in the field"><input type="checkbox" id="coop"> Local co-op</label>
+            <button id="start" disabled>Start</button>
+        </div>
+        </div>
+    </div>
+    <div id="bar">
+        <div id="status"></div>
+        <div class="buttons">
+            <button class="quiet" id="shot" title="Save a picture of the game (F9)">Screenshot</button>
+            <button class="quiet" id="saves" title="Download the saves as a zip of the memory card folder">Saves</button>
+            <button class="quiet" id="shape" title="The picture's shape: widescreen (a wider view) or the original 4:3">16:9</button>
+            <button class="quiet" id="mute" title="Sound on or off">Sound: on</button>
+            <button class="quiet" id="fullscreen" title="Full screen (F11 for the browser's own)">Full screen</button>
+        </div>
+    </div>
+    <div id="status-setup"></div>
+    <div id="screen-wrap"><canvas id="screen" width="640" height="448" tabindex="0"></canvas></div>
+    <p id="keys">
+        <kbd>Arrows</kbd> D-pad, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> left stick,
+        <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> right stick,
+        <kbd>Z</kbd> Cross, <kbd>X</kbd> Circle, <kbd>C</kbd> Square, <kbd>V</kbd> Triangle,
+        <kbd>Q</kbd>/<kbd>E</kbd> L1/R1, <kbd>1</kbd>/<kbd>3</kbd> L2/R2, <kbd>Enter</kbd> Start,
+        <kbd>Backspace</kbd> Select, <kbd>F9</kbd> screenshot. A gamepad works too.<br>
+        Mouse: click menu items, right-click to go back, wheel scrolls lists and zooms the camera;
+        hold the right button and move to turn the camera, middle button resets it.
+    </p>
+    <details open>
+        <summary>Log</summary>
+        <button class="quiet" id="copy-log">Copy log</button>
+        <pre id="log"></pre>
+    </details>
+</main>
+<script src="zip.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// The top bar's clock, as the site's taskbar
+(function tick() {
+    const d = new Date();
+    $('clock').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    setTimeout(tick, (60 - d.getSeconds()) * 1000);
+})();
+const status = text => { $('status').textContent = text; $('status-setup').textContent = text; };
+
+// The layout of host_web.cpp's WebShared, in 32-bit words (the pad's; boot.js reads the frames).
+const W_BUTTONS = 3, W_STICKS = 4, W_BUTTONS2 = 13, W_STICKS2 = 14, W_COOP = 15, W_KEYS_TAKEN = 16;
+
+const PAD = {
+    SELECT: 1 << 0, L3: 1 << 1, R3: 1 << 2, START: 1 << 3, UP: 1 << 4, RIGHT: 1 << 5, DOWN: 1 << 6,
+    LEFT: 1 << 7, L2: 1 << 8, R2: 1 << 9, L1: 1 << 10, R1: 1 << 11, TRIANGLE: 1 << 12, CIRCLE: 1 << 13,
+    CROSS: 1 << 14, SQUARE: 1 << 15,
+};
+// (the native build's defaults, docs/building.md)
+const KEY_BUTTONS = {
+    ArrowUp: PAD.UP, ArrowDown: PAD.DOWN, ArrowLeft: PAD.LEFT, ArrowRight: PAD.RIGHT,
+    KeyZ: PAD.CROSS, KeyX: PAD.CIRCLE, KeyC: PAD.SQUARE, KeyV: PAD.TRIANGLE,
+    KeyQ: PAD.L1, KeyE: PAD.R1, Digit1: PAD.L2, Digit3: PAD.R2, KeyF: PAD.L3, KeyH: PAD.R3,
+    Enter: PAD.START, Backspace: PAD.SELECT,
+};
+const STICK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
+
+if (!self.crossOriginIsolated) {
+    status('This page needs cross-origin isolation (SharedArrayBuffer). Serve it with tools/web_serve.py.');
+}
+
+// ?base=URL (tools/web_serve.py --base): the game data from the server, no file to choose
+const params = new URLSearchParams(location.search);
+const baseUrl = params.get('base');
+if (baseUrl) {
+    $('base-label').style.display = 'none';
+}
+
+// What the chooser holds: one base.zip, or disc images (all four needed); else nothing usable.
+function chosenData() {
+    const files = [...$('base').files];
+    const zips = files.filter(f => /\.zip$/i.test(f.name)), isos = files.filter(f => /\.iso$/i.test(f.name));
+    if (zips.length === 1 && files.length === 1) {
+        return { base: zips[0], isos: [] };
+    }
+    if (isos.length && isos.length === files.length) {
+        return { base: null, isos, short: isos.length < 4 };
+    }
+    return { base: null, isos: [], mixed: files.length > 0 };
+}
+let storedBytes = 0;
+const BASE_HINT = $('base-hint').textContent;
+function updateStart() {
+    const c = chosenData();
+    let hint = '';
+    if (c.mixed) {
+        hint = 'Choose base.zip alone, or the disc images (.iso) alone.';
+    } else if (c.short) {
+        hint = `${c.isos.length} of the four disc images chosen: choose all four together.`;
+    }
+    $('base-hint').dataset.warn = hint ? '1' : '';
+    $('base-hint').textContent = hint || BASE_HINT;
+    $('start').disabled = !(baseUrl || c.base || (c.isos.length >= 4) || (storedBytes && !c.mixed && !c.short));
+}
+$('base').addEventListener('change', updateStart);
+
+// The game data built here before (boot.js's store: imoq-store/ in the Origin Private File System).
+async function readStored() {
+    try {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('imoq-store');
+        const manifest = JSON.parse(await (await (await dir.getFileHandle('manifest.json')).getFile()).text());
+        const slot = manifest.files && manifest.files['/base.zip'];
+        return slot === undefined ? 0 : (await (await dir.getFileHandle('slot' + slot)).getFile()).size;
+    } catch (e) {
+        return 0;
+    }
+}
+async function showStored() {
+    storedBytes = navigator.storage && navigator.storage.getDirectory ? await readStored() : 0;
+    $('stored').hidden = !storedBytes;
+    $('stored-size').textContent = (storedBytes / 1e9).toFixed(1) + ' GB';
+    if (storedBytes) {
+        $('base-title').textContent = 'Or other game data: base.zip, or the four disc images to build it again';
+    }
+    updateStart();
+}
+$('forget').addEventListener('click', async () => {
+    if (!confirm('Delete the game data kept in this browser? Starting again will need base.zip or the four disc images. Saves are kept.')) {
+        return;
+    }
+    try {
+        await (await navigator.storage.getDirectory()).removeEntry('imoq-store', { recursive: true });
+    } catch (e) {
+        addLog('[web] could not delete the kept game data: ' + e);
+    }
+    await showStored();
+});
+showStored();
+
+// The log: the last 5000 lines kept (Copy log copies them), the last 400 shown. A line the same
+// as the one before counts up instead ("(x N)"), and nothing is redrawn while text in it is
+// selected, so it can be copied by hand too.
+let logLines = [];
+let logRepeat = 0;
+let logPending = false;
+function addLog(text) {
+    if (logLines.length && text === logLastText) {
+        logRepeat++;
+        logLines[logLines.length - 1] = `${text} (x${logRepeat + 1})`;
+    } else {
+        logRepeat = 0;
+        logLastText = text;
+        logLines.push(text);
+        if (logLines.length > 5000) {
+            logLines = logLines.slice(-4000);
+        }
+    }
+    if (!logPending) {
+        logPending = true;
+        requestAnimationFrame(drawLog);
+    }
+}
+let logLastText = null;
+function logSelected() {
+    const sel = window.getSelection();
+    return sel && !sel.isCollapsed && sel.anchorNode && $('log').contains(sel.anchorNode);
+}
+function drawLog() {
+    if (logSelected()) {
+        setTimeout(drawLog, 500);
+        return;
+    }
+    logPending = false;
+    const el = $('log');
+    const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    el.textContent = logLines.slice(-400).join('\n');
+    if (atEnd) {
+        el.scrollTop = el.scrollHeight;
+    }
+}
+
+$('copy-log').addEventListener('click', async () => {
+    const text = logLines.join('\n');
+    try {
+        await navigator.clipboard.writeText(text);
+        $('copy-log').textContent = 'Copied';
+    } catch (e) {
+        // (no clipboard here: a file instead)
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        a.download = 'imoq-log.txt';
+        a.click();
+        $('copy-log').textContent = 'Saved as a file';
+    }
+    setTimeout(() => { $('copy-log').textContent = 'Copy log'; }, 2000);
+});
+
+let worker = null;
+let busyText = ''; // (a long job's status: shown in place of the speed while it runs)
+let u32 = null;
+let base = 0;
+const held = new Set();
+
+function writePad() {
+    if (!u32) {
+        return;
+    }
+    let buttons = 0;
+    const typing = keysTaken();
+    for (const code of typing ? [] : held) {
+        buttons |= KEY_BUTTONS[code] || 0;
+    }
+    // (as host/input.cpp's stick_byte: centred on 127, never 128, for the game's SetAnalogStick
+    //  reads a Y byte of 128 as "down" and pure left or right with it; full is 0 and 255)
+    const byte = v => Math.round(127 + Math.max(-1, Math.min(1, v)) * (v < 0 ? 127 : 128));
+    const axis = (minus, plus) => typing ? byte(0) : byte((held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0));
+    const p1 = { buttons, lx: axis('KeyA', 'KeyD'), ly: axis('KeyW', 'KeyS'), rx: axis('KeyJ', 'KeyL'), ry: axis('KeyI', 'KeyK') };
+    // Gamepads (standard mapping). Alone, the first adds to the keys. In co-op, port 2 gets a
+    // second one, or the only one (port 1 then keeps the keyboard and mouse), as natively.
+    const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(gp => gp && gp.mapping === 'standard');
+    let pad1 = pads[0] || null, pad2 = null;
+    // (co-op: chosen here, or in PC Settings' Game page, which host_web.cpp's word 15 tells)
+    const coop = coopChosen || u32[base + W_COOP] !== 0;
+    if (coop) {
+        pad2 = pads[1] || pads[0] || null;
+        pad1 = pads.length > 1 ? pads[0] : null;
+        const names = `port 1 = keyboard${pad1 ? ' + ' + pad1.id : ''}, port 2 = ${pad2 ? pad2.id : 'nothing (connect a gamepad)'}`;
+        if (names !== coopNames) {
+            coopNames = names;
+            addLog('[web] co-op: ' + names);
+        }
+    }
+    if (pad1) {
+        addGamepad(p1, pad1, byte);
+    }
+    Atomics.store(u32, base + W_BUTTONS, p1.buttons);
+    Atomics.store(u32, base + W_STICKS, (p1.lx | p1.ly << 8 | p1.rx << 16 | p1.ry << 24) >>> 0);
+    if (coop) {
+        const centre = byte(0);
+        const p2 = { buttons: 0, lx: centre, ly: centre, rx: centre, ry: centre };
+        if (pad2) {
+            addGamepad(p2, pad2, byte);
+        }
+        Atomics.store(u32, base + W_BUTTONS2, p2.buttons);
+        Atomics.store(u32, base + W_STICKS2, (p2.lx | p2.ly << 8 | p2.rx << 16 | p2.ry << 24) >>> 0);
+    }
+}
+let coopChosen = false;
+let coopNames = '';
+// A standard-mapping gamepad's buttons and sticks into a port's state
+function addGamepad(port, gp, byte) {
+    const map = [PAD.CROSS, PAD.CIRCLE, PAD.SQUARE, PAD.TRIANGLE, PAD.L1, PAD.R1, PAD.L2, PAD.R2,
+        PAD.SELECT, PAD.START, PAD.L3, PAD.R3, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT];
+    map.forEach((bit, i) => { if (gp.buttons[i] && gp.buttons[i].pressed) port.buttons |= bit; });
+    const dz = v => Math.abs(v) < 0.2 ? 0 : v;
+    if (dz(gp.axes[0]) || dz(gp.axes[1])) { port.lx = byte(gp.axes[0]); port.ly = byte(gp.axes[1]); }
+    if (dz(gp.axes[2]) || dz(gp.axes[3])) { port.rx = byte(gp.axes[2]); port.ry = byte(gp.axes[3]); }
+}
+
+// Page text fields take the keyboard.
+const typingInPage = e => e.target instanceof HTMLInputElement && e.target.type === 'text' || e.target instanceof HTMLTextAreaElement;
+function onKey(event, down) {
+    if (down && typingInPage(event)) {
+        return;
+    }
+    if (!(event.code in KEY_BUTTONS) && !STICK_KEYS.has(event.code)) {
+        return;
+    }
+    event.preventDefault();
+    if (down) {
+        held.add(event.code);
+    } else {
+        held.delete(event.code);
+    }
+    writePad();
+}
+window.addEventListener('keydown', e => {
+    if (e.code === 'F9' && !e.repeat && worker) {
+        e.preventDefault();
+        takeScreenshot();
+        return;
+    }
+    sendKey(e, true);
+    onKey(e, true);
+});
+window.addEventListener('keyup', e => { sendKey(e, false); onKey(e, false); });
+
+// Keys and typed characters to the game too (host_web.cpp: UI mods' windows and hotkeys, and the
+// game's name entry), as SDL's scancodes (the USB HID usages: web_overlay.cpp names them).
+const SCANCODES = (() => {
+    const m = {};
+    for (let i = 0; i < 26; i++) m['Key' + String.fromCharCode(65 + i)] = 4 + i;
+    for (let i = 1; i <= 9; i++) m['Digit' + i] = 29 + i;
+    m.Digit0 = 39;
+    for (let i = 1; i <= 12; i++) m['F' + i] = 57 + i;
+    for (let i = 1; i <= 9; i++) m['Numpad' + i] = 88 + i;
+    Object.assign(m, { Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45, Equal: 46, BracketLeft: 47,
+        BracketRight: 48, Backslash: 49, Semicolon: 51, Quote: 52, Backquote: 53, Comma: 54, Period: 55, Slash: 56,
+        CapsLock: 57, PrintScreen: 70, ScrollLock: 71, Pause: 72, Insert: 73, Home: 74, PageUp: 75, Delete: 76, End: 77,
+        PageDown: 78, ArrowRight: 79, ArrowLeft: 80, ArrowDown: 81, ArrowUp: 82, NumLock: 83, NumpadDivide: 84,
+        NumpadMultiply: 85, NumpadSubtract: 86, NumpadAdd: 87, NumpadEnter: 88, Numpad0: 98, NumpadDecimal: 99,
+        ControlLeft: 224, ShiftLeft: 225, AltLeft: 226, MetaLeft: 227, ControlRight: 228, ShiftRight: 229, AltRight: 230,
+        MetaRight: 231 });
+    return m;
+})();
+function sendKey(e, down) {
+    if (!events || document.activeElement !== canvas) {
+        return;
+    }
+    const sc = SCANCODES[e.code];
+    const mods = (e.shiftKey ? 0x1 : 0) | (e.ctrlKey ? 0x40 : 0) | (e.altKey ? 0x100 : 0) | (e.metaKey ? 0x400 : 0);
+    if (sc) {
+        sendEvent(down ? 6 : 7, sc, mods, e.repeat ? 1 : 0);
+    }
+    if (down && e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+        sendEvent(8, e.key.codePointAt(0));
+    }
+    if (keysTaken() && (sc === 42 || sc === 43 || e.key.length === 1)) {
+        e.preventDefault(); // (typing: not the browser's)
+    }
+    if (e.code === 'Tab') {
+        // Keep Tab on the canvas for targeting.
+        e.preventDefault();
+    }
+}
+// A text box or the game's name entry has the keys (WebShared word 16): not the pad's.
+const keysTaken = () => !!u32 && u32[base + W_KEYS_TAKEN] !== 0;
+window.addEventListener('blur', () => { held.clear(); writePad(); });
+
+// The canvas is drawn by boot.js's worker (WebGPU, or the software frames in 2D); the page polls
+// the gamepad each animation frame and tells the worker the canvas's size.
+let canvas = $('screen'); // (a new one after a restart: a canvas hands its drawing to one worker only)
+function pollPad() {
+    requestAnimationFrame(pollPad);
+    writePad();
+}
+function canvasSize() {
+    const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    return { w: Math.max(1, Math.round(r.width * dpr)), h: Math.max(1, Math.round(r.height * dpr)), dpr };
+}
+const resizes = new ResizeObserver(() => { if (worker) worker.postMessage({ resize: canvasSize() }); });
+resizes.observe(canvas);
+const RENDERERS = { webgpu: 'WebGPU', '2d': 'software frames', none: 'no picture (see the log)' };
+
+// The mouse, into host_web.cpp's EventRing (4 words an event; positions as fractions of the canvas).
+let events = null; // { head: Uint32Array(write, read, capacity), ev: Uint32Array, f32: Float32Array }
+function sendEvent(kind, a, b, c) {
+    if (!events) {
+        return;
+    }
+    const w = Atomics.load(events.head, 0), cap = events.head[2];
+    if (((w - Atomics.load(events.head, 1)) >>> 0) >= cap) {
+        return; // (full: the game isn't taking them)
+    }
+    const i = (w & (cap - 1)) * 4;
+    events.ev[i] = kind;
+    if (kind === 1 || kind === 5) {
+        events.f32[i + 1] = a;
+        events.f32[i + 2] = b;
+    } else if (kind === 6 || kind === 7) {
+        events.ev[i + 1] = a; // (a key: SDL's scancode, its modifiers, a repeat)
+        events.ev[i + 2] = b;
+        events.ev[i + 3] = c;
+    } else {
+        events.ev[i + 1] = a | 0;
+        if (kind === 2) {
+            events.f32[i + 2] = b;
+            events.f32[i + 3] = c;
+        }
+    }
+    Atomics.store(events.head, 0, (w + 1) >>> 0);
+}
+function canvasPoint(e) {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+// Turning the camera (the right button held) locks the pointer to the canvas: the cursor stays
+// where it was, hidden, and only the movement counts, so it can't leave the window.
+let looking = false;
+const locked = () => document.pointerLockElement === canvas;
+function startLook() {
+    looking = true;
+    if (canvas.requestPointerLock && !locked()) {
+        try {
+            const p = canvas.requestPointerLock({ unadjustedMovement: true });
+            if (p && p.catch) {
+                // (no raw movement on this system: the ordinary kind)
+                p.catch(() => { if (looking && !locked()) { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } });
+            }
+        } catch (e) {
+            // (old browsers: the cursor stays free)
+        }
+    }
+}
+function stopLook() {
+    looking = false;
+    if (locked()) {
+        document.exitPointerLock();
+    }
+}
+document.addEventListener('pointerlockchange', () => { if (!locked()) looking = false; });
+window.addEventListener('blur', stopLook);
+function bindCanvas(canvas) {
+canvas.addEventListener('pointermove', e => {
+    if (!locked()) {
+        const [x, y] = canvasPoint(e);
+        sendEvent(1, x, y);
+    }
+    if (looking && (e.movementX || e.movementY)) {
+        sendEvent(5, e.movementX, e.movementY);
+    }
+});
+canvas.addEventListener('pointerdown', e => {
+    canvas.focus();
+    resumeAudio();
+    const [x, y] = canvasPoint(e);
+    if (e.button <= 2) {
+        sendEvent(2, e.button, x, y);
+    }
+    if (e.button === 2) {
+        startLook();
+    } else {
+        canvas.setPointerCapture(e.pointerId);
+    }
+    e.preventDefault();
+});
+canvas.addEventListener('pointerup', e => {
+    if (e.button <= 2) {
+        sendEvent(3, e.button);
+    }
+    if (e.button === 2) {
+        stopLook();
+    }
+});
+canvas.addEventListener('wheel', e => {
+    if (e.deltaY) {
+        sendEvent(4, e.deltaY > 0 ? 1 : -1);
+    }
+    e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('auxclick', e => e.preventDefault());
+}
+bindCanvas(canvas);
+
+// Sound: an AudioWorklet playing host_web.cpp's AudioRing. The browser lets a page start sound only
+// after a click or a key, so it may start suspended (?autostart) and resumes on the first one.
+let audio = null; // { ctx, playing: Int32-sized view of AudioRing.playing }
+let muted = false;
+function createAudio() {
+    if (audio || !self.AudioContext) {
+        return;
+    }
+    try {
+        const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+        audio = { ctx, node: null, head: null };
+        ctx.onstatechange = updateAudioState;
+    } catch (e) {
+        addLog('[web] no sound: ' + e);
+    }
+}
+async function connectAudio(memory, ring) {
+    if (!audio) {
+        return;
+    }
+    try {
+        if (audio.node) {
+            audio.node.port.postMessage({ stop: true }); // (a restart: the old runtime's ring)
+            audio.node.disconnect();
+            audio.node = null;
+            audio.head = null;
+        }
+        if (!audio.module) {
+            audio.module = audio.ctx.audioWorklet.addModule('audio_worklet.js');
+        }
+        await audio.module;
+        const node = new AudioWorkletNode(audio.ctx, 'imoq-audio', { numberOfInputs: 0, outputChannelCount: [2] });
+        node.port.onmessage = e => { if (e.data.underruns) addLog(`[audio] the sound ran dry ${e.data.underruns} times`); };
+        node.port.postMessage({ memory, ring });
+        node.connect(audio.ctx.destination);
+        audio.node = node;
+        audio.head = new Uint32Array(memory, ring, 4);
+        updateAudioState();
+    } catch (e) {
+        addLog('[web] no sound: ' + e);
+    }
+}
+function updateAudioState() {
+    if (!audio || !audio.head) {
+        return;
+    }
+    const on = audio.ctx.state === 'running' && !muted;
+    Atomics.store(audio.head, 3, on ? 1 : 0);
+}
+function resumeAudio() {
+    if (audio && audio.ctx.state === 'suspended' && !muted) {
+        audio.ctx.resume().catch(() => {});
+    }
+}
+window.addEventListener('keydown', resumeAudio);
+$('mute').addEventListener('click', () => {
+    muted = !muted;
+    $('mute').textContent = muted ? 'Sound: off' : 'Sound: on';
+    if (audio) {
+        if (muted) {
+            audio.ctx.suspend().catch(() => {});
+        } else {
+            audio.ctx.resume().catch(() => {});
+        }
+        updateAudioState();
+    }
+    canvas.focus();
+});
+// The picture's shape: the game's view follows the canvas's (free aspect), so 16:9 widens it and
+// 4:3 is the original; full screen takes the screen's own. Kept in this browser.
+let shape = '16:9';
+try {
+    shape = localStorage.getItem('imoq-shape') === '4:3' ? '4:3' : '16:9';
+} catch (e) {
+    // (no storage: 16:9)
+}
+function applyShape() {
+    const wide = shape === '16:9';
+    document.documentElement.style.setProperty('--ar', wide ? '16 / 9' : '4 / 3');
+    document.documentElement.style.setProperty('--arn', wide ? '1.7778' : '1.3333');
+    $('shape').textContent = shape;
+}
+applyShape();
+$('shape').addEventListener('click', () => {
+    shape = shape === '16:9' ? '4:3' : '16:9';
+    try {
+        localStorage.setItem('imoq-shape', shape);
+    } catch (e) {
+        // (not kept)
+    }
+    applyShape();
+    canvas.focus();
+});
+$('fullscreen').addEventListener('click', () => {
+    const wrap = $('screen-wrap');
+    if (document.fullscreenElement) {
+        document.exitFullscreen();
+    } else {
+        wrap.requestFullscreen().catch(() => {});
+    }
+    canvas.focus();
+});
+
+$('start').addEventListener('click', async () => {
+    const chosen = baseUrl ? { base: null, isos: [] } : chosenData();
+    const baseFile = chosen.base;
+    const isos = chosen.isos.length >= 4 ? chosen.isos : [];
+    if (!baseFile && !baseUrl && !isos.length && !storedBytes) {
+        return;
+    }
+    if (isos.length && navigator.storage && navigator.storage.persist) {
+        // (kept even when the disk runs low, as a browser may otherwise clear a site's storage)
+        navigator.storage.persist().then(ok => addLog('[web] storage kept for good: ' + (ok ? 'yes' : 'not granted (it may be cleared if the disk fills)')));
+    }
+    // (first: the browser asks for the folder's access only in the click's own moment)
+    const mods = await chosenMods();
+    let memcard;
+    try {
+        memcard = await chosenMemcard();
+    } catch (e) {
+        status('Could not read the memory card zip: ' + e.message);
+        return;
+    }
+    const args = mods.length ? ['--mods', '/mods'] : ['--no-mods'];
+    if ($('quick').checked) {
+        args.push('--quick-start', '1');
+    }
+    if ($('coop').checked) {
+        coopChosen = true;
+        args.push('--coop');
+    }
+    $('setup').style.display = 'none';
+    $('screen-wrap').style.display = 'block';
+    $('bar').style.display = 'flex';
+    $('status-setup').style.display = 'none';
+    createAudio();
+    // (?gpu=0: the software frames, as before WebGPU)
+    launch({ base: baseFile, baseUrl, isos, memcard, mods, args, useGpu: params.get('gpu') !== '0' });
+    requestAnimationFrame(pollPad);
+});
+
+// A runtime in a worker, drawing on the canvas. PC Settings' Restart now ends the game (main.cpp
+// says so): the saves are kept, and a new runtime starts with the same choices on a new canvas, its
+// memory card as kept (not copied over again) and the game data as chosen (files the page holds).
+function launch(choice) {
+    status('Starting...');
+    worker = new Worker('boot.js');
+    worker.onmessage = event => {
+        const msg = event.data;
+        if (msg.log !== undefined) {
+            addLog(msg.log);
+        }
+        if (msg.busy !== undefined) {
+            busyText = msg.busy;
+            if (busyText) {
+                status(busyText);
+            }
+        }
+        if (msg.fatal) {
+            status(msg.fatal);
+        }
+        if (msg.screenshot) {
+            const url = URL.createObjectURL(msg.screenshot);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'imoq-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+        if (msg.clipboard !== undefined) {
+            navigator.clipboard.writeText(msg.clipboard).catch(e => addLog('[web] could not copy: ' + e.message));
+        }
+        if (msg.openUrl) {
+            window.open(msg.openUrl, '_blank', 'noopener');
+        }
+        if (msg.persisted && savesWritten) {
+            savesWritten();
+        }
+        if (msg.restart) {
+            restart(choice);
+            return;
+        }
+        if (msg.memory) {
+            u32 = new Uint32Array(msg.memory);
+            base = msg.shared >>> 2;
+            // (host_web.cpp's WebShared: word 9 the audio ring's offset, 10 the mouse ring's)
+            const ev = msg.shared + u32[base + 10];
+            events = { head: new Uint32Array(msg.memory, ev, 4), ev: new Uint32Array(msg.memory, ev + 16, 256 * 4),
+                f32: new Float32Array(msg.memory, ev + 16, 256 * 4) };
+            connectAudio(msg.memory, msg.shared + u32[base + 9]);
+            status('Running (' + RENDERERS[msg.renderer] + ')');
+            canvas.focus();
+        }
+        if (msg.fps !== undefined && !busyText) {
+            status(`${RENDERERS[msg.renderer]}: game ${msg.gameFps.toFixed(1)} fps, canvas ${msg.fps.toFixed(0)} fps`);
+        }
+    };
+    worker.onerror = e => {
+        // (an exit arrives as "Uncaught [object Object]": the log has what led to it)
+        const what = /object Object/.test(e.message) ? 'it exited (see the log)' : e.message;
+        status('The game stopped: ' + what);
+        addLog('[web] the game stopped: ' + e.message);
+    };
+    const offscreen = canvas.transferControlToOffscreen();
+    worker.postMessage({ start: { ...choice, canvas: offscreen, size: canvasSize() } }, [offscreen]);
+}
+function restart(choice) {
+    addLog('[web] restarting the game (PC Settings)');
+    status('Restarting...');
+    const old = worker;
+    let done = false;
+    const next = () => {
+        if (done) {
+            return;
+        }
+        done = true;
+        savesWritten = null;
+        old.terminate();
+        u32 = null;
+        events = null;
+        const fresh = document.createElement('canvas');
+        fresh.id = 'screen';
+        fresh.tabIndex = 0;
+        fresh.width = canvas.width;
+        fresh.height = canvas.height;
+        resizes.unobserve(canvas);
+        canvas.replaceWith(fresh);
+        canvas = fresh;
+        bindCanvas(canvas);
+        resizes.observe(canvas);
+        launch({ ...choice, memcard: [] });
+    };
+    // (the saves into IndexedDB first: the new runtime reads them from there)
+    savesWritten = next;
+    old.postMessage({ persist: true });
+    setTimeout(next, 5000);
+}
+
+// The memory card files chosen, as [{ path below memcard/, file }]. The folder chosen is the card
+// (memcard/, its saves in folders such as BASLUS-20267DOTHACK/) or one save folder: a save's files
+// (icon.sys, its data) lie straight inside it. A zip is read the same way: its files at the top are
+// one save (named after the zip unless they're in a folder), else its folders are the saves, with a
+// top folder named memcard/ looked inside.
+async function chosenMemcard() {
+    let picked;
+    let zipName = null;
+    const zip = $('memcard-zip').files[0];
+    if (zip) {
+        zipName = zip.name.replace(/\.zip$/i, '');
+        picked = (await zipRead(zip)).map(e => ({ parts: e.path.split('/').filter(Boolean), file: new Blob([e.data]) }));
+        // (a zip's paths start at its top: put them under a stand-in for the chosen folder)
+        // (a top folder named memcard/ stands for the chosen folder itself)
+        if (!(picked.length && picked.every(p => p.parts.length > 1 && p.parts[0].toLowerCase() === 'memcard'))) {
+            picked = picked.map(p => ({ parts: [zipName, ...p.parts], file: p.file }));
+        }
+        addLog(`[web] memory card zip ${zip.name}: ${picked.length} files`);
+    } else {
+        picked = [...$('memcard').files].map(f => ({ parts: (f.webkitRelativePath || f.name).split('/'), file: f }));
+    }
+    const memcard = [];
+    const oneSave = picked.some(p => p.parts.length === 2 && p.parts[1].toLowerCase() === 'icon.sys');
+    for (const p of picked) {
+        const rel = (oneSave ? p.parts : p.parts.slice(1)).join('/');
+        if (rel.includes('/')) {
+            memcard.push({ path: rel, file: p.file });
+        }
+    }
+    if (oneSave && picked.length) {
+        addLog(`[web] the chosen ${zip ? 'zip' : 'folder'} is one save (${picked[0].parts[0]}): copied as that save on the card`);
+    }
+    return memcard;
+}
+
+// The mods folder. Where the browser can (Chrome, Edge: showDirectoryPicker), the folder's handle is
+// kept in this page's IndexedDB and read again at each start, after asking for access; elsewhere a
+// folder is chosen at each visit. Either way, [{ path below the folder, file }] go to boot.js.
+const PICK_DIR = typeof showDirectoryPicker === 'function';
+let modsHandle = null;
+function pageDb(mode, use) {
+    return new Promise(resolve => {
+        let req;
+        try {
+            req = indexedDB.open('imoq-page', 1);
+        } catch (e) {
+            return resolve(null);
+        }
+        req.onupgradeneeded = () => req.result.createObjectStore('handles');
+        req.onerror = () => resolve(null);
+        req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('handles', mode);
+            const r = use(tx.objectStore('handles'));
+            tx.oncomplete = () => { db.close(); resolve(r ? r.result : null); };
+            tx.onerror = tx.onabort = () => { db.close(); resolve(null); };
+        };
+    });
+}
+function showModsName() {
+    let name = 'None';
+    if (PICK_DIR && modsHandle) {
+        name = modsHandle.name;
+    } else if (!PICK_DIR && $('mods-input').files.length) {
+        const first = $('mods-input').files[0].webkitRelativePath || '';
+        name = `${first.split('/')[0]} (${$('mods-input').files.length} files)`;
+    }
+    $('mods-name').textContent = name;
+    $('mods-forget').hidden = name === 'None';
+}
+$('mods-kept-hint').hidden = !PICK_DIR;
+$('mods-choose').addEventListener('click', async () => {
+    if (!PICK_DIR) {
+        $('mods-input').click();
+        return;
+    }
+    try {
+        modsHandle = await showDirectoryPicker({ id: 'imoq-mods', mode: 'read' });
+        await pageDb('readwrite', st => st.put(modsHandle, 'mods'));
+    } catch (e) {
+        // (cancelled)
+    }
+    showModsName();
+});
+$('mods-input').addEventListener('change', showModsName);
+$('mods-forget').addEventListener('click', async () => {
+    modsHandle = null;
+    $('mods-input').value = '';
+    await pageDb('readwrite', st => st.delete('mods'));
+    showModsName();
+});
+if (PICK_DIR) {
+    pageDb('readonly', st => st.get('mods')).then(h => { modsHandle = h || null; showModsName(); });
+}
+async function chosenMods() {
+    if (!PICK_DIR) {
+        return [...$('mods-input').files].map(f => ({ path: (f.webkitRelativePath || f.name).split('/').slice(1).join('/'), file: f }))
+            .filter(m => m.path);
+    }
+    if (!modsHandle) {
+        return [];
+    }
+    try {
+        if ((await modsHandle.queryPermission({ mode: 'read' })) !== 'granted'
+            && (await modsHandle.requestPermission({ mode: 'read' })) !== 'granted') {
+            addLog('[web] the mods folder was not allowed: starting without mods');
+            return [];
+        }
+        const out = [];
+        const walk = async (dir, prefix) => {
+            for await (const [name, h] of dir.entries()) {
+                if (name === '.cache') {
+                    continue; // (the native game's unpacked copies: made again here)
+                }
+                if (h.kind === 'directory') {
+                    await walk(h, prefix + name + '/');
+                } else {
+                    out.push({ path: prefix + name, file: await h.getFile() });
+                }
+            }
+        };
+        status('Reading the mods folder...');
+        await walk(modsHandle, '');
+        return out;
+    } catch (e) {
+        addLog('[web] could not read the mods folder (' + e.message + '): starting without mods');
+        return [];
+    }
+}
+
+// The saves kept in this browser: IDBFS keeps /save in the IndexedDB database named after it, one
+// record per path ({ timestamp, mode, contents } for a file). Read straight from there, so they can
+// be downloaded before a start too; while the game runs, boot.js writes its saves there first.
+function readKeptSaves() {
+    return new Promise(resolve => {
+        let req;
+        try {
+            req = indexedDB.open('/save');
+        } catch (e) {
+            return resolve([]);
+        }
+        req.onupgradeneeded = () => req.transaction.abort(); // (nothing kept: don't create it)
+        req.onerror = () => resolve([]);
+        req.onblocked = () => resolve([]);
+        req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('FILE_DATA')) {
+                db.close();
+                return resolve([]);
+            }
+            const files = [];
+            const cursor = db.transaction('FILE_DATA', 'readonly').objectStore('FILE_DATA').openCursor();
+            cursor.onsuccess = () => {
+                const c = cursor.result;
+                if (!c) {
+                    db.close();
+                    return resolve(files);
+                }
+                const key = String(c.key);
+                const prefix = '/save/memcard/';
+                const path = key.startsWith(prefix) ? key.slice(prefix.length) : '';
+                if (path.includes('/') && c.value && c.value.contents) {
+                    files.push({ path, data: new Uint8Array(c.value.contents),
+                        time: c.value.timestamp instanceof Date ? c.value.timestamp.getTime() : c.value.timestamp });
+                }
+                c.continue();
+            };
+            cursor.onerror = () => { db.close(); resolve(files); };
+        };
+    });
+}
+function saveFolders(files) {
+    return new Set(files.map(f => f.path.split('/')[0])).size;
+}
+async function showKeptSaves() {
+    const files = await readKeptSaves();
+    $('saves-kept').hidden = !files.length;
+    const n = saveFolders(files);
+    $('saves-count').textContent = `${n} save${n === 1 ? '' : 's'}`;
+}
+async function downloadSaves() {
+    if (worker) {
+        // (the game's latest writes into IndexedDB first)
+        await new Promise(resolve => {
+            const timer = setTimeout(resolve, 5000);
+            savesWritten = () => { clearTimeout(timer); resolve(); };
+            worker.postMessage({ persist: true });
+        });
+        savesWritten = null;
+    }
+    const files = await readKeptSaves();
+    if (!files.length) {
+        addLog('[web] no saves kept in this browser yet');
+        return;
+    }
+    files.sort((a, b) => a.path < b.path ? -1 : 1);
+    const url = URL.createObjectURL(zipWrite(files));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'imoq-memcard-' + new Date().toISOString().slice(0, 10) + '.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    addLog(`[web] downloaded ${saveFolders(files)} saves (${files.length} files): unzip into the native game's memcard folder to play them there`);
+}
+let savesWritten = null;
+function takeScreenshot() {
+    if (worker) {
+        worker.postMessage({ screenshot: true });
+    }
+}
+$('shot').addEventListener('click', () => { takeScreenshot(); canvas.focus(); });
+$('saves-download').addEventListener('click', downloadSaves);
+$('saves').addEventListener('click', downloadSaves);
+showKeptSaves();
+
+// ?quick=1 ticks Quick start; ?autostart=1 starts at once (testing)
+if (params.get('quick') === '1') {
+    $('quick').checked = true;
+}
+if (params.get('autostart') === '1' && baseUrl) {
+    updateStart(); // (else off until the kept data has been looked at, and the click does nothing)
+    $('start').click();
+}
+
+// Keep the saves when the page goes away (best effort: IndexedDB writes may not finish)
+window.addEventListener('pagehide', () => { if (worker) worker.postMessage({ persist: true }); });
+</script>
+</body>
+</html>

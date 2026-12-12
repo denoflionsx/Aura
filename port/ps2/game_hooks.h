@@ -45,6 +45,9 @@ typedef struct imoq_game_hooks {
     void (*warp_to)(int area, int floor, int room);
     int (*warp_info)(int* here, int* points, int max, int* busy);
     void (*give_item)(int category, int id, int count);
+    /* port/host/debug_overlay.cpp: the performance report's scene (where Kite is, the party, the
+       loaded files) as text into buf; its length */
+    int (*scene_report)(char* buf, int size);
     /* port/ps2/ui_state.cpp, each buffer swap while UI mods draw: the snapshot they read */
     void (*ui_state)(struct imoq_ui_state* out);
 } imoq_game_hooks;
@@ -85,6 +88,7 @@ void imoq_game_heap_dump(void);
 void imoq_warp_to(int area, int floor, int room);
 int imoq_warp_info(int* here, int* points, int max, int* busy);
 void imoq_give_item(int category, int id, int count);
+int imoq_scene_report(char* buf, int size);
 int imoq_fill_ui_state(struct imoq_ui_state* out); /* 0 without the hook */
 
 #ifdef __cplusplus

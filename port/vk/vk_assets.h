@@ -2,6 +2,7 @@
 #pragma once
 
 #include "host/settings.h"
+#include "render/mesh_decode.h"
 #include "render/scene_ir.h"
 #include "vk/vk_context.h"
 #include "vk/vk_staging.h"
@@ -12,6 +13,10 @@
 #include <vector>
 
 namespace vk {
+
+using render::ShadowVolumeVertex;
+using render::SkinInfluenceGpu;
+using render::SkinnedVertMetaGpu;
 
 struct GpuBuffer {
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -32,18 +37,7 @@ struct CachedStaticMesh {
     uint64_t last_used_frame = 0;
 };
 
-struct SkinInfluenceGpu {
-    float px, py, pz, weight, nx, ny, nz;
-    uint32_t bone_index;
-};
-static_assert(sizeof(SkinInfluenceGpu) == 32, "aligned GPU influence");
 
-struct SkinnedVertMetaGpu {
-    uint32_t first_inf, inf_count;
-    float u, v;
-    uint32_t rgba, pad;
-};
-static_assert(sizeof(SkinnedVertMetaGpu) == 24, "aligned GPU skinned vert meta");
 
 struct CachedSkinnedMesh {
     GpuBuffer inf_ssbo, vert_ssbo, ibo;
@@ -54,20 +48,13 @@ struct CachedSkinnedMesh {
     uint64_t last_used_frame = 0;
 };
 
-struct ShadowFace { float v[3][3]; uint32_t normal_idx; };
-struct ShadowEdge { float v[2][3]; uint32_t n0, n1; };
 
-struct CachedShadowMesh {
-    std::vector<std::array<float, 3>> normals;
-    std::vector<ShadowFace> faces;
-    std::vector<ShadowEdge> edges;
+struct CachedShadowMesh : render::ShadowTopology {
     const void* src_cs_bone_data = nullptr;
     uint32_t src_cs_bone_size = 0, src_normal_count = 0;
     uint64_t last_used_frame = 0;
 };
 
-struct ShadowVolumeVertex { float px, py, pz, extrude; };
-static_assert(sizeof(ShadowVolumeVertex) == 16, "packed shadow volume vertex");
 
 struct CachedTexture {
     VkImage image = VK_NULL_HANDLE;

@@ -3426,7 +3426,7 @@ static void ccSetFogBlendColor(float& fog, unsigned int& fogCol, float zz, int f
 }
 
 // Steps past payloads, selected by tag ID
-inline void AddPacketAfter(_sceDmaTag* head, _sceDmaTag* tail, _sceDmaTag* tag)
+static inline void AddPacketAfter(_sceDmaTag* head, _sceDmaTag* tail, _sceDmaTag* tag)
 {
     _sceDmaTag* t = tag;
     _sceDmaTag* tl = tail;

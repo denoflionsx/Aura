@@ -1320,11 +1320,13 @@ void run(Vu& vu, uint32_t pc)
     // Denormals-are-zero while VU code runs: the generated arithmetic relies on it to read
     // denormal operands as signed zero, as the VU does (emit_clamp_arith). Results are
     // unaffected (no flush-to-zero), so the underflow flags still see them.
+#if defined(__x86_64__)
     struct DazScope {
         unsigned saved = _mm_getcsr();
         DazScope() { _mm_setcsr(saved | 0x40); }
         ~DazScope() { _mm_setcsr(saved); }
     } daz;
+#endif
     if (vu.index == 1) {
         g_vu1_program = pc;
         // IMOQ_VU_CAPTURE=file: writes the VU1 state at the start of IMOQ_VU_CAPTURE_COUNT

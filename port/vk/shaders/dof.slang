@@ -1,6 +1,7 @@
 // Fast half-res depth-aware Circle-of-Confusion Gathered Bokeh DoF (Slang):
 // Replaces PS2's fuzzy 256x128 & 128x64 downsample overlays with crisp foreground separation
 // and smooth golden-angle bokeh blur, plus an optional Classic mode.
+#include "bindings.slang"
 
 struct DofPush {
     float2 invRes;     // 1.0 / target resolution
@@ -14,10 +15,10 @@ struct DofPush {
     int    pad0;
 };
 
-[[vk::push_constant]] ConstantBuffer<DofPush> pc;
-[[vk::binding(0, 0)]] Sampler2D uSceneColor;
-[[vk::binding(1, 0)]] Sampler2D uDepthTex;
-[[vk::binding(2, 0)]] Sampler2D uHalfBokeh;
+PUSH_CONSTANTS ConstantBuffer<DofPush> pc;
+TEXTURE_0(0) Sampler2D uSceneColor;
+TEXTURE_1(0) Sampler2D uDepthTex;
+TEXTURE_2(0) Sampler2D uHalfBokeh;
 
 struct VSOut {
     float4 pos : SV_Position;
@@ -31,6 +32,7 @@ VSOut vs_main(uint vid : SV_VertexID)
     float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? 3.0 : -1.0);
     o.pos = float4(p, 0.0, 1.0);
     o.uv  = p * 0.5 + 0.5;
+    FLIP_CLIP_Y(o.pos);
     return o;
 }
 

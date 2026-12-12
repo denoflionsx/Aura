@@ -333,8 +333,12 @@ class Story:
         """From The World or the top page, log out to the desktop (a no-op there already)."""
         if self.hook['scene'] != SCENE_DESKTOP:
             if self.hook['scene'] == SCENE_WORLD:
-                self.player_ready()
-            self.log_out()
+                # as a player does it: the menu's Gate Out, then the top page's way back (the hook's
+                # log_out goes straight to the desktop, past what the top page does)
+                self.gate_out()
+                self.top_page_back()
+            else:
+                self.log_out()
         self.desktop_idle()
 
     def goto_marker(self, num):

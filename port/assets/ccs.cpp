@@ -254,7 +254,7 @@ size_t model_end(const Bytes& d, size_t offset)
         }
         else if (kind == 0x4) {
             uint32_t count = u32(d, position + 4), skinned = u32(d, position + 8);
-            if (index == parts - 1u && skinned) {
+            if (skinned) { // (as the game reads a part: Decode_Mmat02 on its weight count; the disc's are all its last)
                 position += 12 + static_cast<size_t>(skinned) * 12 + static_cast<size_t>(count) * 4;
             }
             else {
@@ -1090,7 +1090,7 @@ Json model_decode(const Bytes& p)
         }
         else if (base == 0x4) {
             uint32_t material = u32(p, position), count = u32(p, position + 4), skinned = u32(p, position + 8);
-            if (index == parts - 1u && skinned) {
+            if (skinned) { // (as the game reads a part: Decode_Mmat02 on its weight count; the disc's are all its last)
                 part.set("material", static_cast<long long>(material));
                 Json weights = Json::array();
                 for (uint32_t i = 0; i < skinned; i++) {

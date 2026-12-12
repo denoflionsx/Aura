@@ -1,5 +1,6 @@
 // Native 2D UI, sprite, font, kanji, mask & fade shader (Slang).
 // Supports Sharp Bilinear (fwidth-adaptive), Bilinear, Classic Nearest, PS2 TFX/TCC, ATST, and FIX alpha.
+#include "bindings.slang"
 
 struct UiPush {
     float2 texSize;     // Texture dimensions in pixels (0 if untextured)
@@ -13,8 +14,8 @@ struct UiPush {
     float4 regionClamp; // x=MINU, y=MAXU, z=MINV, w=MAXV (GS CLAMP_1 in texels)
 };
 
-[[vk::push_constant]] ConstantBuffer<UiPush> pc;
-[[vk::binding(0, 0)]] Sampler2D uTex;
+PUSH_CONSTANTS ConstantBuffer<UiPush> pc;
+TEXTURE_0(0) Sampler2D uTex;
 
 struct VSIn {
     float3 pos      : POSITION;  // xy in NDC [-1..1], z in Reverse-Z [0..1]
@@ -40,6 +41,7 @@ VSOut vs_main(VSIn input)
     o.uv       = input.uv;
     o.color    = input.color;
     o.uvBounds = input.uvBounds;
+    FLIP_CLIP_Y(o.pos);
     return o;
 }
 

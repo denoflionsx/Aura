@@ -1,9 +1,11 @@
+#include <cstdio>
 #include "ps2/memory.h"
 
 #include "ps2/ps2_log.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 
 #ifdef _WIN32
@@ -38,6 +40,17 @@ std::mutex g_mutex;
 // about 100 MiB with debug information), in 1 MiB steps.
 uint8_t* reserve_low(size_t size)
 {
+#ifdef __EMSCRIPTEN__
+    // The web build: one linear memory from address 0, so the heap's first large block (this runs
+    // before others: reserve_early) lies above the static data, well below 256 MiB.
+    void* p = std::aligned_alloc(kScratchpadSize, size);
+    if (p && reinterpret_cast<uintptr_t>(p) + size <= kDmaLimit) {
+        std::memset(p, 0, size);
+        return static_cast<uint8_t*>(p);
+    }
+    std::free(p);
+    return nullptr;
+#else
     const uintptr_t step = 0x00100000;
     for (uintptr_t hint = 0x01000000; hint + size <= kDmaLimit; hint += step) {
 #ifdef _WIN32
@@ -56,6 +69,7 @@ uint8_t* reserve_low(size_t size)
 #endif
     }
     return nullptr;
+#endif
 }
 
 // The EE RAM asked for (IMOQ_EE_RAM_MB), in MiB.
@@ -153,6 +167,39 @@ void* guest_alloc(size_t size, size_t align)
     g_arena_used = start + size;
     return g_arena + start;
 }
+
+} // namespace ps2
+
+// For the port's game-side code (old C++, no <cstddef>): DMA-addressable memory that is
+// never freed, from the same arena (e.g. recoloured CLUTs, port/game/appearance.cpp).
+extern "C" void* imoq_guest_alloc(unsigned int size)
+{
+    return ps2::guest_alloc(size, 64);
+}
+
+// For the port's game-side code: reads up to size bytes of a file (next to the game); returns
+// how many, or -1 if it can't be opened.
+extern "C" int imoq_read_file(const char* name, void* data, unsigned int size)
+{
+    std::FILE* f = std::fopen(name, "rb");
+    if (!f) {
+        return -1;
+    }
+    int n = static_cast<int>(std::fread(data, 1, size, f));
+    std::fclose(f);
+    return n;
+}
+
+// For the port's game-side code: writes size bytes to a file (next to the game).
+extern "C" void imoq_write_file(const char* name, const void* data, unsigned int size)
+{
+    if (std::FILE* f = std::fopen(name, "wb")) {
+        std::fwrite(data, 1, size, f);
+        std::fclose(f);
+    }
+}
+
+namespace ps2 {
 
 static thread_local int t_host_alloc_depth;
 

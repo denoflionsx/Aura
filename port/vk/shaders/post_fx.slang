@@ -2,6 +2,7 @@
 // - Radial / transform feedback blur (SetReflex / ccBufferSampling type 0)
 // - Raster scanline noise (ccRasterNoize)
 // - Color inversion (ccBufferReverce)
+#include "bindings.slang"
 
 struct PostPush {
     float4 color;      // rgba tint / alpha
@@ -9,8 +10,8 @@ struct PostPush {
     float4 params1;    // reflex: x = sin(roll), y = cos(roll), z = offX, w = offY
 };
 
-[[vk::push_constant]] ConstantBuffer<PostPush> pc;
-[[vk::binding(0, 0)]] Sampler2D uSceneColor;
+PUSH_CONSTANTS ConstantBuffer<PostPush> pc;
+TEXTURE_0(0) Sampler2D uSceneColor;
 
 struct VSOut {
     float4 pos : SV_Position;
@@ -24,6 +25,7 @@ VSOut vs_main(uint vid : SV_VertexID)
     float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? 3.0 : -1.0);
     o.pos = float4(p, 0.0, 1.0);
     o.uv  = p * 0.5 + 0.5;
+    FLIP_CLIP_Y(o.pos);
     return o;
 }
 

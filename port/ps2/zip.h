@@ -21,6 +21,7 @@ public:
         uint64_t local = 0, compressed = 0, size = 0; // its local header's offset in the archive, its sizes
         mutable uint64_t data = 0; // (the data's offset: worked out from the local header at the first read)
         uint32_t index = 0;
+        uint32_t crc = 0; // its CRC-32 (the archive's: what its bytes are, without reading them)
         bool deflated = false;
     };
     ~ZipReader();

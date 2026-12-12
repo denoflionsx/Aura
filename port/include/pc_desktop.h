@@ -29,6 +29,7 @@ int imoq_dt_step(int page, int i, int dir);
 int imoq_dt_kind(int page, int i);
 /* A text row's text, and setting it (saved at once). */
 void imoq_dt_text(int page, int i, char* text, int size);
+int imoq_dt_text_max(int page, int i);
 void imoq_dt_set_text(int page, int i, const char* text);
 /* The page row i opens (OK on it), or -1. */
 int imoq_dt_opens(int page, int i);

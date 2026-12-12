@@ -220,6 +220,8 @@ struct CcsTexture {
 };
 std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data);
 
+// png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
+void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);
 // An RGBA PNG, top row first (a 32-bit texture's image).
 void write_png_rgba(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& rgba);
 

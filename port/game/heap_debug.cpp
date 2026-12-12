@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <execinfo.h>
 #endif
 
@@ -205,7 +205,7 @@ void PC_HeapBadFree(void* adrs)
     }
     ccHeap* h = (ccHeap*)adrs - 1;
     ps2_log("[heap] a free of %p refused: not a block (before %p next %p size %u)", adrs, (void*)(ccHeap*)h->before, (void*)(ccHeap*)h->next, h->size);
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     void* frames[24];
     int n = backtrace(frames, 24);
     backtrace_symbols_fd(frames, n, 2);
@@ -259,7 +259,7 @@ void imoq_heap_note_host_free(void* p)
         return;
     }
     ps2_log("[heap] a host thread freed game-heap block %p (freed later, on the game's thread)", p);
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     void* frames[16];
     int n = backtrace(frames, 16);
     backtrace_symbols_fd(frames, n, 2);

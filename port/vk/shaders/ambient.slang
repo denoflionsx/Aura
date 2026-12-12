@@ -2,6 +2,7 @@
 // Pass 1 (fs_downsample): 4x4 box downsample from active scene into 64x36 buffer + gentle saturation boost
 // Pass 2 (fs_blur):       Separable 9-tap Gaussian blur (run H then V)
 // Pass 3 (fs_temporal):   Exponential temporal smoothing so glow breathes calmly on cuts
+#include "bindings.slang"
 
 struct AmbientPush {
     float2 direction; // (1/w, 0) or (0, 1/h) for blur; unused for downsample/temporal
@@ -9,9 +10,9 @@ struct AmbientPush {
     float  param1;    // saturation boost
 };
 
-[[vk::push_constant]] ConstantBuffer<AmbientPush> pc;
-[[vk::binding(0, 0)]] Sampler2D uTex0;
-[[vk::binding(1, 0)]] Sampler2D uTex1;
+PUSH_CONSTANTS ConstantBuffer<AmbientPush> pc;
+TEXTURE_0(0) Sampler2D uTex0;
+TEXTURE_1(0) Sampler2D uTex1;
 
 struct VSOut {
     float4 pos : SV_Position;
@@ -25,6 +26,7 @@ VSOut vs_main(uint vid : SV_VertexID)
     float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? 3.0 : -1.0);
     o.pos = float4(p, 0.0, 1.0);
     o.uv  = p * 0.5 + 0.5;
+    FLIP_CLIP_Y(o.pos);
     return o;
 }
 

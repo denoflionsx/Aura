@@ -158,6 +158,7 @@ def main():
     ap.add_argument('--debug-mode', choices=('on', 'off', 'auto'), default='auto',
                     help="the decomp's debug mode (no party damage ...): auto is on for story and drain runs")
     ap.add_argument('--keep', action='store_true', help='leave the game running at the end')
+    ap.add_argument('--game-args', default='', help='more arguments for the game')
     ap.add_argument('--test', default='desktop')
     ap.add_argument('--load')
     ap.add_argument('--from', dest='first', type=int, default=1)
@@ -238,6 +239,7 @@ def main():
     base = winpath(args.base.resolve()) if args.windows else str(args.base.resolve())
     game = [str(args.exe), '--base', base, '--no-mods', '--test-hook', str(PINE_PORT)]
     game += ['--debug-mode'] if debug else []
+    game += args.game_args.split()
     env = dict(os.environ) if args.windows else dict(os.environ, IMOQ_MEMCARD=str(card))  # (Windows: memcard\\ in its folder)
     if args.headless:
         env.update(SDL_VIDEO_DRIVER='offscreen', SDL_AUDIO_DRIVER='dummy')

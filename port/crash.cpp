@@ -266,6 +266,8 @@ __attribute__((constructor(101))) static void install_crash_handler()
     signal(SIGABRT, report_abort);
 }
 
+#elif defined(__EMSCRIPTEN__)
+// The web build: a trap ends the run, and Node (or the browser) prints the wasm stack itself.
 #else
 #include <dirent.h>
 #include <execinfo.h>

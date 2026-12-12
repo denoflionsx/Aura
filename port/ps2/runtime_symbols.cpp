@@ -12,6 +12,7 @@
 #include <cstring>
 #include <mutex>
 
+#ifndef __EMSCRIPTEN__ // (the web build: wasm has no absolute symbols; sysmem.cpp's constants instead)
 __asm__(".globl ps2_end\n.set ps2_end, 0x100000\n"
         ".globl _stack_size\n.set _stack_size, 0x8000\n"
 #ifdef _MSC_VER
@@ -43,6 +44,7 @@ __asm__(".globl D_0\n.set D_0, 0x0\n"
         ".globl D_2E90\n.set D_2E90, 0x2E90\n"
         ".globl D_2F78\n.set D_2F78, 0x2F78\n"
         ".globl D_3208\n.set D_3208, 0x3208\n");
+#endif
 
 // ---- Metrowerks C++ runtime (mwUtils_PS2.h) ----
 

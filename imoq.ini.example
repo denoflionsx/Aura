@@ -1,0 +1,32 @@
+# IMOQ options. Copy to imoq.ini next to imoq.exe (or pass --config PATH).
+# Each key is a command-line option without its dashes; options given on the command line win.
+# Switches take true or false. Lines starting with # or ; are comments.
+
+# Display
+# iso = game.iso              ; read once, by the first start, to build base.zip
+# scale = 2
+# fullscreen = false
+# widescreen = false           ; set true for 16:9
+# hud-scale = 1                ; the field's map and the party's panels smaller: 0.4 to 1
+# ui-scale = 1.5               ; the ` menu's windows: default from the window's size and the screen's scaling
+# gs-backend = vulkan          ; vulkan (the default; gpu means the same), parallel (paraLLEl-GS) or builtin
+# ss = 4                       ; paraLLEl-GS super-sampling: 1, 2, 4, 8 or 16
+# gpu-scale = 2                ; the Vulkan renderer at 1 to 4 times the PS2's resolution
+# anti-flicker = false         ; Vulkan renderer: keep the game's anti-flicker filter (softer, as on a TV)
+# interp = false               ; Vulkan renderer: 30 fps scenes shown at the display's rate
+# gpu-report = false           ; Vulkan renderer, for testers: logs what it still reads the old way (imoq.log)
+
+# Game data
+# base = base.zip              ; the game's data (built from the disc image when missing)
+# mods = mods                  ; the mods folder (load_order.txt orders them)
+# no-mods = false              ; leave the mods out
+# from-iso = false             ; run from the disc image itself, without base.zip
+
+# Play
+# coop = false                 ; a second gamepad controls the first party member
+
+# Debugging
+# quick-start = false          ; true, or a memory card file number: straight into The World
+# debug-strong = false         ; Kite's hits do the most damage there is, enemies' none (testing)
+# record-input = input.rec
+# replay-input = input.rec

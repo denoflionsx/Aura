@@ -12,6 +12,7 @@
 #include "../ps2/ui_state.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
+ccChar* PC_SortRoot(); // ui_state.cpp
 
 namespace {
 
@@ -43,21 +44,9 @@ bool linked(ccChar* c, ccChar* root)
     return false;
 }
 
-// The sorted target list, or null while it holds a character deleted since the last rebuild.
-ccChar* sort_root()
-{
-    for (ccChar* c = cmndSortRoot; c; c = c->GetCmndSort()) {
-        if (!linked(c, cmndPcRoot) && !linked(c, cmndEneRoot) && !linked(c, cmndObjRoot)) {
-            return 0;
-        }
-    }
-    return cmndSortRoot;
-}
-
-// Whether c is in the target list (or, while it's out of date, still exists).
 bool listed(ccChar* c)
 {
-    ccChar* root = sort_root();
+    ccChar* root = PC_SortRoot();
     if (!root && cmndSortRoot) {
         return linked(c, cmndPcRoot) || linked(c, cmndEneRoot) || linked(c, cmndObjRoot);
     }
@@ -79,7 +68,7 @@ ccChar* step(int dir)
 {
     ccChar* list[64];
     int n = 0, at = -1;
-    for (ccChar* t = sort_root(); t && n < 64; t = t->GetCmndSort()) {
+    for (ccChar* t = PC_SortRoot(); t && n < 64; t = t->GetCmndSort()) {
         if (is_enemy(t)) {
             if (t == g_lock) {
                 at = n;
@@ -130,7 +119,7 @@ void PC_TargetFrame()
                 found = c;
             }
         }
-        for (ccChar* t = sort_root(); t && !found; t = t->GetCmndSort()) {
+        for (ccChar* t = PC_SortRoot(); t && !found; t = t->GetCmndSort()) {
             if (imoq_ui_key(t) == key && is_enemy(t)) {
                 found = t;
             }

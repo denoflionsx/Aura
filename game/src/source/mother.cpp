@@ -547,7 +547,12 @@ restart:
 
             if (eventMng->enablePhase >= 4) {
                 if (!game->pauseFlag) {
+#if defined(PC_PORT) && defined(IMOQ_HEADLESS)
+                    // Headless (a server, a scripted run): no pad is ever plugged in, so no pause for it.
+                    if (0) {
+#else
                     if (PadConnected(&ccSys->pad[0]) == 0) {
+#endif
                         FlipOff(game);
                         evTscb->mask &= ~2;
                         ccSleepThread(evTscb);
