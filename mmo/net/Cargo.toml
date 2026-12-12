@@ -1,0 +1,7 @@
+[package]
+name = "imoq_net"
+version = "0.1.0"
+edition = "2021"
+description = "The game's UDP session transport (port/net/net.cpp), for the from-scratch server: host and guest"
+
+[dependencies]
