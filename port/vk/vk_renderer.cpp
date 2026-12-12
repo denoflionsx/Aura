@@ -108,6 +108,27 @@ AlphaTestPlan plan_gs_alpha_test(uint64_t test_reg, bool orig_zw, uint8_t blend,
     return { true, orig_zw, false, false };
 }
 
+// Soft particles still draw color when no fragment can pass the depth-writing alpha test.
+bool May_Pass_Alpha_Test(const render::DynamicPrimCmd& draw, const render::UiVertex* vertices, const CachedTexture& texture)
+{
+    const auto& material = draw.mat;
+    uint32_t comparison = (material.test >> 1) & 7u;
+    bool modulate_alpha = (material.prim & 0x10u) && !material.fb_sample && ((material.tex0 >> 34) & 7u) == 1u;
+    if (!modulate_alpha || (comparison != 5 && comparison != 6) || texture.MaxAlpha >= 128) {
+        return true;
+    }
+
+    uint32_t alpha = vertices[draw.first_vert].rgba >> 24;
+    for (uint32_t index = 1; index < draw.vert_count; ++index) {
+        if ((vertices[draw.first_vert + index].rgba >> 24) != alpha) {
+            return true;
+        }
+    }
+    // GS MODULATE divides by 128. Round up both inputs before the shader's nearest-byte rounding.
+    uint32_t reference = (material.test >> 4) & 0xffu;
+    return (texture.MaxAlpha + 1u) * (alpha + 1u) + 64u >= reference * 128u;
+}
+
 VkPipelineColorBlendAttachmentState make_blend_state(uint8_t mode)
 {
     constexpr VkColorComponentFlags kAll = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -1514,7 +1535,9 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 vkCmdDraw(cmd, dp.vert_count, 1, 0, 0);
                 if (!to_map) { draws++; ui_draws++; }
             };
-            draw_ui(up, atp.pass1_zw);
+            if (!atp.need_pass2 || May_Pass_Alpha_Test(dp, curr.ui_verts.data(), *tex)) {
+                draw_ui(up, atp.pass1_zw);
+            }
             if (atp.need_pass2) {
                 up.flags |= (1u << 13) | (atp.skip_zero_alpha_p2 ? (1u << 14) : 0u);
                 draw_ui(up, false);

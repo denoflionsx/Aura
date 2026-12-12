@@ -291,6 +291,10 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
         VK_FORMAT_R8G8B8A8_UNORM, {}, { VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1 } };
     if (vkCreateImageView(ctx_->device(), &ivci, nullptr, &out.view) != VK_SUCCESS) { retire_texture(out); return false; }
 
+    out.MaxAlpha = 0;
+    for (size_t index = 3; index < base_bytes; index += 4) {
+        out.MaxAlpha = std::max(out.MaxAlpha, rgba[index]);
+    }
     out.width = w; out.height = h; out.mip_levels = mips;
     out.byte_size = static_cast<uint64_t>(total_vram); out.last_used_frame = frame_num_;
     return true;

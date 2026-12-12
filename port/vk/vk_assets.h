@@ -61,6 +61,7 @@ struct CachedTexture {
     VmaAllocation alloc = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     uint32_t width = 0, height = 0, mip_levels = 1;
+    uint8_t MaxAlpha = 255;
     uint64_t byte_size = 0, content_hash = 0, last_used_frame = 0;
 };
 
