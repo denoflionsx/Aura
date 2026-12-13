@@ -16,6 +16,10 @@ enum { IMOQ_SAVEDATA_MAX = 0x10000 }; /* the file's bytes, at most */
 int imoq_savedata_file(unsigned char* out, int max);
 /* Game: a save was loaded, and its file (n bytes; n < 0: it has none). */
 void imoq_savedata_loaded(const unsigned char* data, int n);
+/* Such a file kept elsewhere (a server's character: port/game/net_saves.cpp), by UTF-8 path: read
+   (its bytes into out, at most max; -1 none) and written (folders made; 1 done). */
+int imoq_savedata_read_path(const char* path, unsigned char* out, int max);
+int imoq_savedata_write_path(const char* path, const unsigned char* data, int n);
 
 #ifdef __cplusplus
 }

@@ -5,6 +5,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <string>
@@ -108,3 +110,40 @@ std::string get(const std::string& mod)
 }
 
 } // namespace ps2::savedata
+
+extern "C" int imoq_savedata_read_path(const char* path, unsigned char* out, int max)
+{
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+    if (!in) {
+        return -1;
+    }
+    in.read(reinterpret_cast<char*>(out), max);
+    return static_cast<int>(in.gcount());
+}
+
+extern "C" int imoq_savedata_write_path(const char* path, const unsigned char* data, int n)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path p = fs::u8path(path);
+    fs::create_directories(p.parent_path(), ec);
+    fs::path tmp = p;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(data), n > 0 ? n : 0);
+        if (!out) {
+            return 0;
+        }
+    }
+    fs::rename(tmp, p, ec);
+    if (ec) { // (Windows: the old file removed first)
+        fs::remove(p, ec);
+        fs::rename(tmp, p, ec);
+    }
+    if (ec) {
+        fs::remove(tmp, ec);
+        return 0;
+    }
+    return 1;
+}

@@ -1867,6 +1867,12 @@ void start_roll(int item, const float* pos, const char* name, int opener)
         }
     }
     int id = g_next_roll++ & 0x7FFF;
+    // Tests: IMOQ_TEST_LOOT_WRAP=K, numbering starts again at 1 after K rolls, as an mmo server's
+    // next field or dungeon does (each numbers its own from 1)
+    static const int test_wrap = getenv("IMOQ_TEST_LOOT_WRAP") ? atoi(getenv("IMOQ_TEST_LOOT_WRAP")) : 0;
+    if (test_wrap > 0 && g_next_roll > test_wrap) {
+        g_next_roll = 1;
+    }
     ps2_log("[loot] %s found: %d player(s) roll for it", name, count);
     imoq_loot_start(id, item, pos, name, players, count);
 }
