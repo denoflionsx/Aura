@@ -2,6 +2,7 @@
 #include "net/online.h"
 #include "net/looks.h"
 #include "net/presence.h"
+#include "include/pc_loc.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -683,10 +684,10 @@ int peer_field(uint8_t v)
 std::string name_of(int peer)
 {
     if (peer == kOutOfView) {
-        return "Someone";
+        return TR("Someone");
     }
     auto it = g_remotes.find((uint8_t)peer);
-    return it != g_remotes.end() ? it->second.name : "player " + std::to_string(peer);
+    return it != g_remotes.end() ? it->second.name : PC_LocFormat(TR("player {0}"), { std::to_string(peer) });
 }
 
 void note_invite_answer(int peer, bool accepted, const char* reason)
@@ -713,7 +714,7 @@ void drop_member(int peer)
         return;
     }
     if (peer == g_party.leader && !g_party.leading) {
-        disband("The party's leader left; the party is over.");
+        disband(TR("The party's leader left; the party is over."));
         return;
     }
     auto& v = g_party.members;
@@ -722,7 +723,7 @@ void drop_member(int peer)
         return;
     }
     v.erase(it);
-    party_log(name_of(peer) + " left the party.");
+    party_log(PC_LocFormat(TR("{0} left the party."), { name_of(peer) }));
     if (g_party.leading) {
         if (v.size() <= 1) {
             g_party = Party(); // just us
@@ -790,13 +791,13 @@ uint32_t now_ms()
 
 std::string self_name()
 {
-    return shown_self("You");
+    return shown_self(TR("You"));
 }
 
 std::string loot_player_name(int peer)
 {
     // Players may share a name (the same save on two copies): this player's own line says so.
-    return g_session && peer == (int)g_session->self() ? self_name() + " (you)" : name_of(peer);
+    return g_session && peer == (int)g_session->self() ? PC_LocFormat(TR("{0} (you)"), { self_name() }) : name_of(peer);
 }
 
 
@@ -882,11 +883,11 @@ void show_offer(int id, const std::string& name, int item)
 
 void show_result(const LootEvent& ev)
 {
-    static const char* kChoice[4] = { "-", "need", "greed", "pass" };
-    std::string text = ev.winner >= 0 || ev.winner == kOutOfView ? loot_player_name(ev.winner) + " wins" : std::string("Nobody wanted it");
+    static const char* kChoice[4] = { "-", TRN("need"), TRN("greed"), TRN("pass") };
+    std::string text = ev.winner >= 0 || ev.winner == kOutOfView ? PC_LocFormat(TR("{0} wins"), { loot_player_name(ev.winner) }) : std::string(TR("Nobody wanted it"));
     for (int i = 0; i < ev.n; i++) {
         int c = ev.choices[i] >= 0 && ev.choices[i] <= 3 ? ev.choices[i] : 0;
-        text += "\n  " + loot_player_name(ev.players[i]) + ": " + kChoice[c];
+        text += "\n  " + loot_player_name(ev.players[i]) + ": " + PC_LocUiText(kChoice[c]);
         if (c == 1 || c == 2) {
             text += " " + std::to_string(ev.rolls[i]);
         }
@@ -1275,23 +1276,24 @@ void on_message(const net::Event& e)
             return;
         }
         auto here = [&](const online::Channels& x) {
-            return "channel " + std::to_string(x.channel) + " of " + std::to_string(x.players.size())
-                + (x.channel >= 1 && x.channel <= (int)x.players.size() ? " (" + std::to_string(x.players[x.channel - 1]) + " here)" : std::string());
+            return x.channel >= 1 && x.channel <= (int)x.players.size()
+                ? PC_LocFormat(TR("channel {0} of {1} ({2} here)"), { std::to_string(x.channel), std::to_string(x.players.size()), std::to_string(x.players[x.channel - 1]) })
+                : PC_LocFormat(TR("channel {0} of {1}"), { std::to_string(x.channel), std::to_string(x.players.size()) });
         };
         std::string line;
         if (why == 1) {
-            line = (g_channel_asked > 0 ? "Channel " + std::to_string(g_channel_asked) + " is full" : std::string("That channel is full"))
-                + (c.channel ? ": you're in " + here(c) + "." : ".");
+            std::string full = g_channel_asked > 0 ? PC_LocFormat(TR("Channel {0} is full"), { std::to_string(g_channel_asked) }) : std::string(TR("That channel is full"));
+            line = c.channel ? PC_LocFormat(TR("{0}: you're in {1}."), { full, here(c) }) : full + ".";
         }
         else if (why == 2) {
-            line = "Your party stays together" + (c.channel ? ": you're in " + here(c) + " with them." : std::string("."));
+            line = c.channel ? PC_LocFormat(TR("Your party stays together: you're in {0} with them."), { here(c) }) : std::string(TR("Your party stays together."));
         }
         else if (why == 3) {
-            line = g_channel_asked == 0 ? "You'll go to any channel with room in the next town."
-                                        : "You'll go to channel " + std::to_string(std::max(g_channel_asked, 1)) + " in the next town, if it has room.";
+            line = g_channel_asked == 0 ? std::string(TR("You'll go to any channel with room in the next town."))
+                                        : PC_LocFormat(TR("You'll go to channel {0} in the next town, if it has room."), { std::to_string(std::max(g_channel_asked, 1)) });
         }
         else if (c.channel && (c.town != g_channels.town || c.channel != g_channels.channel)) {
-            line = "Town: " + here(c) + ".";
+            line = PC_LocFormat(TR("Town: {0}."), { here(c) });
         }
         if (!line.empty()) {
             ps2_log("[online] channels: %s", line.c_str());
@@ -1375,8 +1377,8 @@ void on_message(const net::Event& e)
         }
         else if (player == 0) { // (undelivered: "not here", or "no such player" for mail)
             ps2_log("[chat] not delivered to %s: %s", g_last_sent_to.c_str(), text.c_str());
-            std::string who = g_last_sent_to.empty() ? std::string("That player") : g_last_sent_to;
-            log_line("*", text == "not here" ? who + " isn't online." : text == "no such player" ? who + " no longer exists." : text, false);
+            std::string who = g_last_sent_to.empty() ? std::string(TR("That player")) : g_last_sent_to;
+            log_line("*", text == "not here" ? PC_LocFormat(TR("{0} isn't online."), { who }) : text == "no such player" ? PC_LocFormat(TR("{0} no longer exists."), { who }) : text, false);
         }
         else {
             ps2_log("[chat] %s (tell): %s", name.c_str(), text.c_str());
@@ -1669,7 +1671,7 @@ void on_message(const net::Event& e)
             if (e.data.size() >= 12) { // (the volume times 1000 plus the group: two bytes)
                 g_invite_story = e.data[10] | e.data[11] << 8;
             }
-            party_log(r.name + " invites you to their party."); // asked in the party menu (net_party.cpp)
+            party_log(PC_LocFormat(TR("{0} invites you to their party."), { r.name })); // asked in the party menu (net_party.cpp)
         }
         else { // busy: decline
             send_to(e.peer, { kAnswer, 0 });
@@ -1682,7 +1684,7 @@ void on_message(const net::Event& e)
         }
         g_invited.erase(it);
         if (!e.data[1]) {
-            party_log(r.name + " declined.");
+            party_log(PC_LocFormat(TR("{0} declined."), { r.name }));
             g_invite_result[e.peer] = 2;
             note_invite_answer(e.peer, false, "declined");
             return;
@@ -1702,7 +1704,7 @@ void on_message(const net::Event& e)
         g_invite_result[e.peer] = 1;
         note_invite_answer(e.peer, true, "");
         g_party.members.push_back(e.peer);
-        party_log(r.name + " joined the party.");
+        party_log(PC_LocFormat(TR("{0} joined the party."), { r.name }));
         broadcast_party();
         return;
     }
@@ -1719,13 +1721,13 @@ void on_message(const net::Event& e)
         int owner = at < e.data.size() && e.data[at] != 0xFF ? e.data[at] : -1;
         g_party.owner = owner;
         if (!was) {
-            party_log("You joined " + r.name + "'s party.");
+            party_log(PC_LocFormat(TR("You joined {0}'s party."), { r.name }));
         }
         return;
     }
     case kLeave:
         if (g_party.in && !g_party.leading && e.peer == g_party.leader) {
-            disband("You are no longer in the party.");
+            disband(TR("You are no longer in the party."));
         }
         else {
             drop_member(e.peer);
@@ -1735,7 +1737,7 @@ void on_message(const net::Event& e)
         if (g_party.in && !g_party.leading && e.peer == g_party.leader && e.data.size() == 1 + 4 * 4) {
             std::memcpy(g_gate, e.data.data() + 1, sizeof g_gate);
             g_gate_pending = true;
-            party_log(r.name + " is gating out: following.");
+            party_log(PC_LocFormat(TR("{0} is gating out: following."), { r.name }));
         }
         return;
     case kFloor:
@@ -1866,7 +1868,7 @@ void on_message(const net::Event& e)
             g_mail.push_back(m);
             save_mail();
             ps2_log("[mail] from %s: %s", m.from.c_str(), m.title.c_str());
-            log_line(m.from, "sent you mail: " + m.title, false);
+            log_line(m.from, PC_LocFormat(TR("sent you mail: {0}"), { m.title }), false);
         }
         return;
     case kTrade:
@@ -2178,7 +2180,7 @@ void pump()
                 case net::Event::Failed:
                     ps2_log("[online] session ended: %s", e.text.c_str());
                     g_failed = e.text;
-                    party_log("The online session ended: " + e.text + "."); // (else only the F4 window says so)
+                    party_log(PC_LocFormat(TR("The online session ended: {0}."), { PC_LocGameToUi(e.text) })); // (else only the F4 window says so)
                     break;
                 case net::Event::Message:
                     if (e.channel == looks::kChannel) {
@@ -3208,7 +3210,7 @@ void invite_locked(int peer)
     }
     send_to(peer, m);
     g_invite_result[peer] = 0;
-    party_log("You invited " + name_of(peer) + ".");
+    party_log(PC_LocFormat(TR("You invited {0}."), { name_of(peer) }));
 }
 } // namespace
 
@@ -3283,7 +3285,7 @@ void answer_invite(bool accept)
         g_lead_story_mask = g_invite_story_mask;
     }
     if (!accept) {
-        party_log("You declined " + name_of(g_invite_from) + "'s invitation.");
+        party_log(PC_LocFormat(TR("You declined {0}'s invitation."), { name_of(g_invite_from) }));
     }
     g_invite_from = -1;
 }
@@ -3300,7 +3302,7 @@ void leave_party()
             send_to(id, { kLeave });
         }
     }
-    disband(g_party.leading ? "You broke up the party." : "You left the party.");
+    disband(g_party.leading ? TR("You broke up the party.") : TR("You left the party."));
 }
 
 void remove_member(int peer)
@@ -3337,7 +3339,7 @@ void party_gate(int w0, int w1, int w2, int server)
             send_to(id, m);
         }
     }
-    party_log("Gating out with the party.");
+    party_log(TR("Gating out with the party."));
 }
 
 const char* staff_tag(int staff)

@@ -8,6 +8,7 @@
 #include "host/host.h"
 #include "host/input.h"
 #include "include/pc_hud.h"
+#include "include/pc_loc.h"
 #include "net/looks.h"
 #include "net/online.h"
 #include "ps2/game_hooks.h"
@@ -48,15 +49,16 @@ extern "C" int imoq_mod_body(int i, char* file, int file_size, char* name, int n
 // Body id's name in the list: the cast member's, then the mods' bodies' own.
 const char* body_label(int id)
 {
-    static const char* const kCast[18] = { "Kite (his own)", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
+    static const char* const kCast[18] = { TRN("Kite (his own)"), "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
         "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
     if (id >= 0 && id < 18) {
-        return kCast[id];
+        return PC_LocUiText(kCast[id]);
     }
     static char name[64][40];
     if (id >= 18 && id < 18 + 64 && imoq_mod_body(id - 18, nullptr, 0, name[id - 18], sizeof(name[0]), nullptr, nullptr)) {
-        std::strcat(name[id - 18], " (mod)");
-        return name[id - 18];
+        static char label[64][80];
+        std::snprintf(label[id - 18], sizeof label[0], "%s", PC_LocFormat(TR("{0} (mod)"), { name[id - 18] }).c_str());
+        return label[id - 18];
     }
     return "?";
 }
@@ -105,22 +107,22 @@ void draw_look()
         int hue, sat, val; // relative to the game's colours
     };
     // Kite's clothes are red-orange, his hair teal (about 175 degrees), his skin about 25.
-    static const Preset kClothes[] = { { "Default", 0, 100, 100 }, { "Azure", -160, 100, 100 }, { "Emerald", 110, 100, 100 },
-        { "Violet", -100, 100, 100 }, { "Rose", -30, 100, 100 }, { "Gold", 40, 110, 105 }, { "Shadow", 0, 35, 60 }, { "Snow", 0, 15, 130 } };
-    static const Preset kHair[] = { { "Default", 0, 100, 100 }, { "Black", 0, 25, 30 }, { "Brown", -150, 70, 60 }, { "Blond", -130, 65, 125 },
-        { "Red", 180, 90, 90 }, { "Silver", 0, 8, 130 }, { "Blue", 45, 100, 100 }, { "Pink", 145, 70, 120 } };
-    static const Preset kSkin[] = { { "Default", 0, 100, 100 }, { "Pale", 0, 55, 112 }, { "Fair", 0, 75, 106 }, { "Tan", -4, 125, 85 },
-        { "Brown", -6, 120, 62 }, { "Dark", -8, 110, 42 } };
+    static const Preset kClothes[] = { { TRN("Default"), 0, 100, 100 }, { TRN("Azure"), -160, 100, 100 }, { TRN("Emerald"), 110, 100, 100 },
+        { TRN("Violet"), -100, 100, 100 }, { TRN("Rose"), -30, 100, 100 }, { TRN("Gold"), 40, 110, 105 }, { TRN("Shadow"), 0, 35, 60 }, { TRN("Snow"), 0, 15, 130 } };
+    static const Preset kHair[] = { { TRN("Default"), 0, 100, 100 }, { TRN("Black"), 0, 25, 30 }, { TRN("Brown"), -150, 70, 60 }, { TRN("Blond"), -130, 65, 125 },
+        { TRN("Red"), 180, 90, 90 }, { TRN("Silver"), 0, 8, 130 }, { TRN("Blue"), 45, 100, 100 }, { TRN("Pink"), 145, 70, 120 } };
+    static const Preset kSkin[] = { { TRN("Default"), 0, 100, 100 }, { TRN("Pale"), 0, 55, 112 }, { TRN("Fair"), 0, 75, 106 }, { TRN("Tan"), -4, 125, 85 },
+        { TRN("Brown"), -6, 120, 62 }, { TRN("Dark"), -8, 110, 42 } };
     struct Group {
         const char* name;
         const Preset* presets;
         int count;
     };
-    static const Group kGroups[LOOK_GROUPS] = { { "Clothes", kClothes, 8 }, { "Hair", kHair, 8 }, { "Skin", kSkin, 6 } };
+    static const Group kGroups[LOOK_GROUPS] = { { TRN("Clothes"), kClothes, 8 }, { TRN("Hair"), kHair, 8 }, { TRN("Skin"), kSkin, 6 } };
 
     ImGui::SetNextWindowSize(ImVec2(px(420), px(560)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(px(120), px(60)), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Kite's look (F7)", &g_look_visible)) {
+    if (!ImGui::Begin(TR("Kite's look (F7)###look"), &g_look_visible)) {
         ImGui::End();
         return;
     }
@@ -130,46 +132,46 @@ void draw_look()
     for (int g = 0; g < LOOK_GROUPS; g++) {
         int* v = look + g * LOOK_PER_GROUP;
         ImGui::PushID(g);
-        ImGui::SeparatorText(kGroups[g].name);
+        ImGui::SeparatorText(PC_LocUiText(kGroups[g].name));
         for (int i = 0; i < kGroups[g].count; i++) {
             if (i % 4) {
                 ImGui::SameLine();
             }
             const Preset& p = kGroups[g].presets[i];
-            if (ImGui::Button(p.name, ImVec2(px(90), 0))) {
+            if (ImGui::Button(PC_LocUiText(p.name), ImVec2(px(90), 0))) {
                 v[LOOK_HUE] = p.hue;
                 v[LOOK_SAT] = p.sat;
                 v[LOOK_VAL] = p.val;
                 changed = true;
             }
         }
-        changed |= ImGui::SliderInt("Hue", &v[LOOK_HUE], -180, 180, "%+d\xc2\xb0");
-        changed |= ImGui::SliderInt("Saturation", &v[LOOK_SAT], 0, 200, "%d%%");
-        changed |= ImGui::SliderInt("Brightness", &v[LOOK_VAL], 25, 150, "%d%%");
+        changed |= ImGui::SliderInt(TR("Hue"), &v[LOOK_HUE], -180, 180, "%+d\xc2\xb0");
+        changed |= ImGui::SliderInt(TR("Saturation"), &v[LOOK_SAT], 0, 200, "%d%%");
+        changed |= ImGui::SliderInt(TR("Brightness"), &v[LOOK_VAL], 25, 150, "%d%%");
         ImGui::PopID();
     }
-    ImGui::SeparatorText("Body");
+    ImGui::SeparatorText(TR("Body"));
     if (ImGui::Combo("##body", &g_body_choice, [](void*, int i) { return body_label(i); }, nullptr, 18 + std::clamp(imoq_mod_body_count(), 0, 64))) {
         changed = true;
     }
     int active = imoq_body_active();
     int pending = imoq_body_change_pending();
     if (pending >= 0) {
-        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Changing to %s when Kite is free to move...", body_label(pending));
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), TR("Changing to %s when Kite is free to move..."), body_label(pending));
     }
     else if (active >= 0 && active != g_body_choice) {
-        if (ImGui::Button("Change now (reloads the area)")) {
+        if (ImGui::Button(TR("Change now (reloads the area)"))) {
             imoq_body_change(g_body_choice);
         }
     }
-    ImGui::TextDisabled("Only the look changes: Kite keeps his class and gear.");
+    ImGui::TextDisabled(TR("Only the look changes: Kite keeps his class and gear."));
     ImGui::Separator();
     bool alt = look[LOOK_ALT] != 0;
-    if (ImGui::Checkbox("Start from the game's other Kite palette", &alt)) {
+    if (ImGui::Checkbox(TR("Start from the game's other Kite palette"), &alt)) {
         look[LOOK_ALT] = alt;
         changed = true;
     }
-    ImGui::TextDisabled("Changes show on Kite straight away.");
+    ImGui::TextDisabled(TR("Changes show on Kite straight away."));
     if (changed) {
         imoq_look_set(look);
         save_look(look);
@@ -205,7 +207,7 @@ bool pickup_toasts_update()
     int n = ps2::ui_state_pickup_toast_take(p, 16);
     double now = ImGui::GetCurrentContext() ? ImGui::GetTime() : 0.0;
     for (int i = 0; i < n; i++) {
-        std::string t = std::string("Obtained ") + p[i].name + (p[i].count > 1 ? " x" + std::to_string(p[i].count) : "") + "!";
+        std::string t = p[i].count > 1 ? PC_LocFormat(TR("Obtained {0} x{1}!"), { p[i].name, std::to_string(p[i].count) }) : PC_LocFormat(TR("Obtained {0}!"), { p[i].name });
         g_pickup_toasts.push_back({ t, -1.0 }); // (its clock starts when first drawn)
     }
     while (g_pickup_toasts.size() > 5) {
@@ -290,14 +292,14 @@ void draw_chat(float top)
         for (size_t i = from; i < log.size(); i++) {
             ImVec4 c = log[i].tell ? ImVec4(0.95f, 0.6f, 1.0f, 1.0f) : log[i].self ? ImVec4(0.6f, 0.85f, 1.0f, 1.0f) : ImVec4(1.0f, 0.9f, 0.6f, 1.0f);
             if (log[i].tell) { // (a private line: who it's to, or from)
-                ImGui::TextColored(c, log[i].self ? "To %s%s:" : "%s%s tells you:", log[i].self ? "" : online::staff_tag(log[i].staff), log[i].self ? log[i].to.c_str() : log[i].name.c_str());
+                ImGui::TextColored(c, log[i].self ? TR("To %s%s:") : TR("%s%s tells you:"), log[i].self ? "" : online::staff_tag(log[i].staff), log[i].self ? log[i].to.c_str() : log[i].name.c_str());
             }
             else if (log[i].name == "*") { // (the game's own notes)
                 ImGui::TextColored(c, "*");
             }
             else { // ("[Party]" or "[All]": request 42)
                 bool party = log[i].channel == "party";
-                ImGui::TextColored(party ? ImVec4(0.55f, 1.0f, 0.6f, 1.0f) : log[i].staff ? ImVec4(1.0f, 0.95f, 0.2f, 1.0f) : c, "[%s] %s%s:", party ? "Party" : "All", online::staff_tag(log[i].staff), log[i].name.c_str());
+                ImGui::TextColored(party ? ImVec4(0.55f, 1.0f, 0.6f, 1.0f) : log[i].staff ? ImVec4(1.0f, 0.95f, 0.2f, 1.0f) : c, "[%s] %s%s:", party ? TR("Party") : TR("All"), online::staff_tag(log[i].staff), log[i].name.c_str());
             }
             ImGui::SameLine();
             ImGui::TextWrapped("%s", log[i].text.c_str());
@@ -309,15 +311,15 @@ void draw_chat(float top)
                 g_chat_focus = false;
             }
             ImGui::SetNextItemWidth(-1.0f);
-            if (ImGui::InputTextWithHint("##say", "Say something (/p party, /tell name, /ch channel; Enter sends, Esc closes)", g_chat_text, sizeof g_chat_text,
+            if (ImGui::InputTextWithHint("##say", TR("Say something (/p party, /tell name, /ch channel; Enter sends, Esc closes)"), g_chat_text, sizeof g_chat_text,
                     ImGuiInputTextFlags_EnterReturnsTrue)) {
                 if (std::strncmp(g_chat_text, "/tell ", 6) == 0 || std::strncmp(g_chat_text, "/t ", 3) == 0) {
                     // "/tell name text": a private line (online::tell); its refusal in the log
                     const char* p = std::strchr(g_chat_text, ' ') + 1;
                     const char* sp = std::strchr(p, ' ');
-                    const char* why = sp ? online::tell(std::string(p, sp), sp + 1) : "/tell name text";
+                    const char* why = sp ? online::tell(std::string(p, sp), sp + 1) : TR("/tell name text");
                     if (why) {
-                        online::note(std::string("Tell: ") + why);
+                        online::note(PC_LocFormat(TR("Tell: {0}"), { why }));
                     }
                     close_chat();
                 }
@@ -327,12 +329,12 @@ void draw_chat(float top)
                     online::Channels c = online::channels();
                     int n = std::strcmp(a, "new") == 0 ? (int)c.players.size() + 1 : std::strcmp(a, "any") == 0 ? 0 : *a ? std::atoi(a) : -1;
                     if (!c.known) {
-                        online::note("Channels: only on a server that has them.");
+                        online::note(TR("Channels: only on a server that has them."));
                     }
                     else if (n < 0 || (n == 0 && std::strcmp(a, "any") != 0)) {
-                        online::note(c.channel ? "Channel " + std::to_string(c.channel) + " of " + std::to_string(c.players.size()) + "; " + std::to_string(c.total)
-                                                     + " online. /ch N moves, /ch new opens one."
-                                               : "Not in a town (" + std::to_string(c.total) + " online). /ch N picks the next town's channel.");
+                        online::note(c.channel ? PC_LocFormat(TR("Channel {0} of {1}; {2} online. /ch N moves, /ch new opens one."),
+                                                   { std::to_string(c.channel), std::to_string(c.players.size()), std::to_string(c.total) })
+                                             : PC_LocFormat(TR("Not in a town ({0} online). /ch N picks the next town's channel."), { std::to_string(c.total) }));
                     }
                     else {
                         online::request_channel(n);
@@ -341,7 +343,7 @@ void draw_chat(float top)
                 }
                 else if (std::strncmp(g_chat_text, "/p ", 3) == 0) { // ("/p text": the party only)
                     if (const char* why = online::say_party(g_chat_text + 3)) {
-                        online::note(std::string("Party: ") + why);
+                        online::note(PC_LocFormat(TR("Party: {0}"), { why }));
                     }
                     close_chat();
                 }
@@ -380,7 +382,7 @@ void draw_mail()
 {
     ImGui::SetNextWindowSize(ImVec2(px(420.0f), px(0.0f)), ImGuiCond_FirstUseEver);
     bool open = true;
-    if (!ImGui::Begin("Mail (F6)", &open)) {
+    if (!ImGui::Begin(TR("Mail (F6)###mail"), &open)) {
         ImGui::End();
         if (!open) {
             close_mail();
@@ -389,7 +391,7 @@ void draw_mail()
     }
     online::RemotePlayer rp[net::kMaxPeers];
     int n = online::remote_players(rp, net::kMaxPeers);
-    std::string to_name = "(choose)";
+    std::string to_name = TR("(choose)");
     std::vector<std::string> known = online::known_players();
     for (int i = 0; i < n; i++) {
         if (rp[i].peer == g_mail_to) {
@@ -399,14 +401,14 @@ void draw_mail()
     if (g_mail_to == -2) {
         to_name = g_mail_known;
     }
-    if (ImGui::BeginCombo("To", to_name.c_str())) {
+    if (ImGui::BeginCombo(TR("To"), to_name.c_str())) {
         for (int i = 0; i < n; i++) {
             if (ImGui::Selectable(rp[i].name, rp[i].peer == g_mail_to)) {
                 g_mail_to = rp[i].peer;
             }
         }
         if (!known.empty()) {
-            ImGui::SeparatorText("Not nearby");
+            ImGui::SeparatorText(TR("Not nearby"));
         }
         for (const std::string& k : known) {
             ImGui::PushID(k.c_str());
@@ -418,20 +420,20 @@ void draw_mail()
         }
         ImGui::EndCombo();
     }
-    ImGui::InputText("Subject", g_mail_title, sizeof g_mail_title);
+    ImGui::InputText(TR("Subject"), g_mail_title, sizeof g_mail_title);
     ImGui::InputTextMultiline("##body", g_mail_body, sizeof g_mail_body, ImVec2(-1.0f, 160.0f));
-    ImGui::TextDisabled("Lines wrap at about 32 characters in the mailbox.");
+    ImGui::TextDisabled(TR("Lines wrap at about 32 characters in the mailbox."));
     bool ready = (g_mail_to >= 0 || g_mail_to == -2) && g_mail_title[0] && g_mail_body[0];
     ImGui::BeginDisabled(!ready);
-    if (ImGui::Button("Send")) {
+    if (ImGui::Button(TR("Send"))) {
         if (g_mail_to == -2 ? online::send_mail_known(g_mail_known, g_mail_title, g_mail_body)
                             : online::send_mail(g_mail_to, g_mail_title, g_mail_body)) {
-            g_mail_status = "Sent to " + to_name + ".";
+            g_mail_status = PC_LocFormat(TR("Sent to {0}."), { to_name });
             g_mail_title[0] = 0;
             g_mail_body[0] = 0;
         }
         else {
-            g_mail_status = to_name + " isn't online.";
+            g_mail_status = PC_LocFormat(TR("{0} isn't online."), { to_name });
         }
     }
     ImGui::EndDisabled();
@@ -461,7 +463,7 @@ void draw_bbs()
 {
     ImGui::SetNextWindowSize(ImVec2(px(440.0f), px(0.0f)), ImGuiCond_FirstUseEver);
     bool open = true;
-    if (!ImGui::Begin("Board (F8)", &open)) {
+    if (!ImGui::Begin(TR("Board (F8)###board"), &open)) {
         ImGui::End();
         if (!open) {
             close_bbs();
@@ -477,8 +479,8 @@ void draw_bbs()
     if (g_bbs_thread >= (int)threads.size()) {
         g_bbs_thread = -1;
     }
-    if (ImGui::BeginCombo("Thread", g_bbs_thread < 0 ? "(new thread)" : threads[g_bbs_thread].c_str())) {
-        if (ImGui::Selectable("(new thread)", g_bbs_thread < 0)) {
+    if (ImGui::BeginCombo(TR("Thread"), g_bbs_thread < 0 ? TR("(new thread)") : threads[g_bbs_thread].c_str())) {
+        if (ImGui::Selectable(TR("(new thread)"), g_bbs_thread < 0)) {
             g_bbs_thread = -1;
         }
         for (int i = 0; i < (int)threads.size(); i++) {
@@ -489,17 +491,17 @@ void draw_bbs()
         ImGui::EndCombo();
     }
     if (g_bbs_thread < 0) {
-        ImGui::InputText("New thread", g_bbs_new_thread, sizeof g_bbs_new_thread);
+        ImGui::InputText(TR("New thread"), g_bbs_new_thread, sizeof g_bbs_new_thread);
     }
-    ImGui::InputText("Title", g_bbs_title, sizeof g_bbs_title);
+    ImGui::InputText(TR("Title"), g_bbs_title, sizeof g_bbs_title);
     ImGui::InputTextMultiline("##bbsbody", g_bbs_body, sizeof g_bbs_body, ImVec2(-1.0f, 160.0f));
-    ImGui::TextDisabled("Lines wrap at about 38 characters on the board.");
+    ImGui::TextDisabled(TR("Lines wrap at about 38 characters on the board."));
     std::string thread = g_bbs_thread < 0 ? std::string(g_bbs_new_thread) : threads[g_bbs_thread];
     bool ready = !thread.empty() && g_bbs_title[0] && g_bbs_body[0];
     ImGui::BeginDisabled(!ready);
-    if (ImGui::Button("Post")) {
+    if (ImGui::Button(TR("Post"))) {
         online::post_bbs(thread, g_bbs_title, g_bbs_body);
-        g_bbs_status = "Posted in " + thread + ".";
+        g_bbs_status = PC_LocFormat(TR("Posted in {0}."), { thread });
         g_bbs_title[0] = 0;
         g_bbs_body[0] = 0;
         g_bbs_new_thread[0] = 0;
@@ -528,10 +530,10 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
         open += !lo.decided && !lo.chosen;
     }
     char title[48];
-    std::snprintf(title, sizeof title, open > 1 ? "Loot: %d to choose###roll" : "Loot###roll", open);
+    std::snprintf(title, sizeof title, open > 1 ? TR("Loot: %d to choose###roll") : TR("Loot###roll"), open);
     if (ImGui::Begin(title, nullptr, fl)) {
-        ImGui::TextDisabled("Need beats greed; otherwise the higher roll (1-100) wins.");
-        static const char* kChoice[4] = { "", "Need", "Greed", "Pass" };
+        ImGui::TextDisabled(TR("Need beats greed; otherwise the higher roll (1-100) wins."));
+        static const char* kChoice[4] = { "", TRN("Need"), TRN("Greed"), TRN("Pass") };
         for (size_t i = 0; i < offers.size(); i++) {
             const online::LootOffer& lo = offers[i];
             ImGui::PushID(lo.id);
@@ -545,14 +547,14 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
                 ImGui::TextUnformatted(lo.result.c_str());
             }
             else if (lo.chosen) {
-                ImGui::Text("%s - waiting for the party...", kChoice[lo.choice >= 1 && lo.choice <= 3 ? lo.choice : 0]);
+                ImGui::Text(TR("%s - waiting for the party..."), PC_LocUiText(kChoice[lo.choice >= 1 && lo.choice <= 3 ? lo.choice : 0]));
             }
             else {
                 for (int c = 1; c <= 3; c++) {
                     if (c > 1) {
                         ImGui::SameLine();
                     }
-                    if (ImGui::Button(kChoice[c], ImVec2(px(96.0f), 0))) {
+                    if (ImGui::Button(PC_LocUiText(kChoice[c]), ImVec2(px(96.0f), 0))) {
                         online::loot_choose(lo.id, c);
                     }
                 }
@@ -570,8 +572,8 @@ void draw_lobby(bool ended)
     net::Config d = online::defaults();
     if (d.lobby.empty()) {
         if (!ended) {
-            ImGui::TextWrapped("Offline. Start the game with --host to host a session, --join ADDRESS to join one, or --lobby "
-                               "ADDRESS to find sessions on a lobby server.");
+            ImGui::TextWrapped("%s", TR("Offline. Start the game with --host to host a session, --join ADDRESS to join one, or --lobby "
+                                     "ADDRESS to find sessions on a lobby server."));
         }
         return;
     }
@@ -582,24 +584,24 @@ void draw_lobby(bool ended)
     if (ended) {
         ImGui::Separator();
     }
-    ImGui::Text("Sessions on the lobby %s", d.lobby.c_str());
+    ImGui::Text(TR("Sessions on the lobby %s"), d.lobby.c_str());
     online::LobbyView v = online::lobby_view();
     ImGui::BeginDisabled(v.busy);
-    if (ImGui::Button(v.busy ? "Looking..." : "Refresh")) {
+    if (ImGui::Button(v.busy ? TR("Looking...###refresh") : TR("Refresh###refresh"))) {
         online::refresh_lobby();
     }
 #ifndef __EMSCRIPTEN__ // (a browser can't host)
     ImGui::SameLine();
-    if (ImGui::Button("Host a session")) {
+    if (ImGui::Button(TR("Host a session"))) {
         online::host_session();
     }
 #endif
     ImGui::EndDisabled();
     if (!v.error.empty()) {
-        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", v.error.c_str());
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", PC_LocGameToUi(v.error).c_str());
     }
     else if (v.fetched && v.sessions.empty()) {
-        ImGui::TextDisabled("No one is hosting right now.");
+        ImGui::TextDisabled(TR("No one is hosting right now."));
     }
     const uint32_t ours = net::content_short(online::defaults().content);
     for (const net::LobbySession& s : v.sessions) {
@@ -613,14 +615,14 @@ void draw_lobby(bool ended)
         bool no_browsers = false;
 #endif
         ImGui::BeginDisabled(full || other || no_browsers);
-        if (ImGui::Button(full ? "Full" : other ? "Other mods" : no_browsers ? "No browsers" : "Join")) {
+        if (ImGui::Button(full ? TR("Full###join") : other ? TR("Other mods###join") : no_browsers ? TR("No browsers###join") : TR("Join###join"))) {
             online::join_lobby_session(s);
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::Text("%s's session  (%d/%d)", s.name.c_str(), s.players, s.max);
+        ImGui::Text(TR("%s's session  (%d/%d)"), s.name.c_str(), s.players, s.max);
         if (!s.mods.empty() || other) {
-            ImGui::TextDisabled("    mods that change the game: %s%s", s.mods.empty() ? "none" : s.mods.c_str(), other ? " (yours differ)" : "");
+            ImGui::TextDisabled(TR("    mods that change the game: %s%s"), s.mods.empty() ? TR("none") : s.mods.c_str(), other ? TR(" (yours differ)") : "");
         }
         ImGui::PopID();
     }
@@ -630,7 +632,7 @@ void draw_online()
 {
     ImGui::SetNextWindowSize(ImVec2(px(380), px(260)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(px(100), px(80)), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Online (F4)", &g_online_visible)) {
+    if (!ImGui::Begin(TR("Online (F4)###online"), &g_online_visible)) {
         ImGui::End();
         return;
     }
@@ -640,26 +642,26 @@ void draw_online()
     }
     else {
         if (st.host) {
-            ImGui::Text("Hosting on UDP port %u as %s", st.port, st.name.c_str());
+            ImGui::Text(TR("Hosting on UDP port %u as %s"), st.port, st.name.c_str());
             if (!st.lobby.empty()) {
                 ImGui::TextDisabled("%s", st.lobby.c_str());
             }
         }
         else if (st.connected) {
-            ImGui::Text(st.port ? "Joined %s:%u as %s" : "Joined %s%.0u as %s", st.address.c_str(), st.port, st.name.c_str());
+            ImGui::Text(st.port ? TR("Joined %s:%u as %s") : TR("Joined %s%.0u as %s"), st.address.c_str(), st.port, st.name.c_str());
         }
         else if (st.failed.empty()) {
-            ImGui::Text(st.port ? "Joining %s:%u ..." : "Joining %s%.0u ...", st.address.c_str(), st.port);
+            ImGui::Text(st.port ? TR("Joining %s:%u ...") : TR("Joining %s%.0u ..."), st.address.c_str(), st.port);
         }
         if (!st.failed.empty()) {
-            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "Session ended: %s", st.failed.c_str());
+            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), TR("Session ended: %s"), PC_LocGameToUi(st.failed).c_str());
             draw_lobby(true);
         }
         ImGui::Separator();
         if (online::Channels ch = online::channels(); ch.known) {
             // Town channels (an mmo server): ours, and a button for each other one, a new one
             if (ch.channel) {
-                ImGui::Text("Channel %d of %d   (%d online)", ch.channel, (int)ch.players.size(), ch.total);
+                ImGui::Text(TR("Channel %d of %d   (%d online)"), ch.channel, (int)ch.players.size(), ch.total);
                 for (int i = 0; i < (int)ch.players.size(); i++) {
                     ImGui::PushID(i);
                     char label[48];
@@ -672,13 +674,13 @@ void draw_online()
                     ImGui::PopID();
                     ImGui::SameLine();
                 }
-                if (ImGui::SmallButton("New")) {
+                if (ImGui::SmallButton(TR("New"))) {
                     online::request_channel((int)ch.players.size() + 1);
                 }
             }
             else {
-                ImGui::Text("%d online", ch.total);
-                ImGui::TextDisabled("Town channels: /ch N in chat picks the next town's.");
+                ImGui::Text(TR("%d online"), ch.total);
+                ImGui::TextDisabled(TR("Town channels: /ch N in chat picks the next town's."));
             }
             ImGui::Separator();
         }
@@ -688,36 +690,35 @@ void draw_online()
             players += is_server(p.id) ? 0 : 1;
         }
         if (players == 0 && st.failed.empty()) {
-            ImGui::TextDisabled(st.host ? "Waiting for players to join." : "No one else here yet.");
+            ImGui::TextDisabled("%s", st.host ? TR("Waiting for players to join.") : TR("No one else here yet."));
         }
         // An invitation waiting for an answer.
         int from = -1;
         std::string from_name;
         if (online::invite_pending(&from, &from_name)) {
-            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s invites you to their party.", from_name.c_str());
-            if (ImGui::Button("Accept")) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), TR("%s invites you to their party."), from_name.c_str());
+            if (ImGui::Button(TR("Accept"))) {
                 online::answer_invite(true);
             }
             ImGui::SameLine();
-            if (ImGui::Button("Decline")) {
+            if (ImGui::Button(TR("Decline"))) {
                 online::answer_invite(false);
             }
         }
         {
             online::Party pt = online::party();
             if (pt.in) {
-                ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.6f, 1.0f), pt.leading ? "You lead a party of %d. Your Chaos Gate takes them along."
-                                                                              : "You're in a party of %d. You follow its leader's Chaos Gate.",
+                ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.6f, 1.0f), pt.leading ? TR("You lead a party of %d. Your Chaos Gate takes them along.")
+                                                                              : TR("You're in a party of %d. You follow its leader's Chaos Gate."),
                     (int)pt.members.size());
-                if (ImGui::Button(pt.leading ? "Break up the party" : "Leave the party")) {
+                if (ImGui::Button(pt.leading ? TR("Break up the party###leave") : TR("Leave the party###leave"))) {
                     online::leave_party();
                 }
             }
         }
         online::RemotePlayer rp[net::kMaxPeers];
         int nrp = online::remote_players(rp, net::kMaxPeers);
-        static const char* const kAreas[] = { "town", "field", "dungeon" };
-        static const char* const kCast[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
+        static const char* const kCast[18] = { TRN("Kite"), "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
             "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
         online::Party party = online::party();
         auto in_party = [&](int id) { return std::find(party.members.begin(), party.members.end(), id) != party.members.end(); };
@@ -725,10 +726,10 @@ void draw_online()
         for (const net::PeerInfo& p : st.peers) {
             if (is_server(p.id)) { // a dedicated server (a hub or its instance), not a player
                 if (p.rtt_ms >= 0) {
-                    ImGui::TextDisabled("%-20s (server)  %d ms", p.name.c_str(), p.rtt_ms);
+                    ImGui::TextDisabled(TR("%-20s (server)  %d ms"), p.name.c_str(), p.rtt_ms);
                 }
                 else {
-                    ImGui::TextDisabled("%-20s (server)", p.name.c_str());
+                    ImGui::TextDisabled(TR("%-20s (server)"), p.name.c_str());
                 }
                 continue;
             }
@@ -739,19 +740,19 @@ void draw_online()
                 }
             }
             if (p.rtt_ms >= 0) {
-                ImGui::Text("%-20s %s  %d ms", pname.c_str(), p.id == net::kHost ? "(host)" : "      ", p.rtt_ms);
+                ImGui::Text("%-20s %s  %d ms", pname.c_str(), p.id == net::kHost ? TR("(host)") : "      ", p.rtt_ms);
             }
             else {
-                ImGui::Text("%-20s %s", pname.c_str(), p.id == net::kHost ? "(host)" : "");
+                ImGui::Text("%-20s %s", pname.c_str(), p.id == net::kHost ? TR("(host)") : "");
             }
             // Parties: the leader (or anyone not yet in one) invites; party members are marked.
             ImGui::SameLine();
             if (in_party(p.id)) {
-                ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.6f, 1.0f), p.id == party.leader ? "[leader]" : "[party]");
+                ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.6f, 1.0f), "%s", p.id == party.leader ? TR("[leader]") : TR("[party]"));
             }
             else if ((!party.in || party.leading) && (int)party.members.size() < online::kPartyMax) {
                 ImGui::PushID(p.id);
-                if (ImGui::SmallButton("Invite")) {
+                if (ImGui::SmallButton(TR("Invite"))) {
                     online::invite(p.id);
                 }
                 ImGui::PopID();
@@ -761,13 +762,18 @@ void draw_online()
                 if (rp[i].peer != p.id) {
                     continue;
                 }
-                const char* body = rp[i].has_info && rp[i].body >= 0 && rp[i].body < 18 ? kCast[rp[i].body] : "?";
+                const char* body = rp[i].has_info && rp[i].body >= 0 && rp[i].body < 18 ? PC_LocUiText(kCast[rp[i].body]) : "?";
                 if (rp[i].has_state && rp[i].state.area >= 0 && rp[i].state.area <= 2) {
-                    ImGui::TextDisabled("    as %s, in a %s%s", body, kAreas[rp[i].state.area],
-                        rp[i].state.area == 0 ? (" (town " + std::to_string(rp[i].state.town) + ")").c_str() : "");
+                    if (rp[i].state.area == 0) {
+                        ImGui::TextDisabled(TR("    as %s, in a town (town %d)"), body, rp[i].state.town);
+                    }
+                    else {
+                        ImGui::TextDisabled("%s", rp[i].state.area == 1 ? PC_LocFormat(TR("    as {0}, in a field"), { body }).c_str()
+                                                                         : PC_LocFormat(TR("    as {0}, in a dungeon"), { body }).c_str());
+                    }
                 }
                 else {
-                    ImGui::TextDisabled("    as %s, not in the world yet", body);
+                    ImGui::TextDisabled(TR("    as %s, not in the world yet"), body);
                 }
             }
             // Their shared look (port/net/looks.cpp): what it is and whether it's in use here.
@@ -776,27 +782,27 @@ void draw_online()
                     continue;
                 }
                 if (!lv.body.empty()) {
-                    ImGui::TextDisabled("    look: %s", lv.body.c_str());
+                    ImGui::TextDisabled(TR("    look: %s"), lv.body.c_str());
                 }
                 if (!lv.voice.empty()) {
-                    ImGui::TextDisabled("    voice: %s", lv.voice.c_str());
+                    ImGui::TextDisabled(TR("    voice: %s"), lv.voice.c_str());
                 }
             }
         }
         // Ours: what our mods' look of our character gives the others, or why it can't.
-        if (ImGui::CollapsingHeader("Shared looks")) {
+        if (ImGui::CollapsingHeader(TR("Shared looks###sharedlooks"))) {
             if (!looks.send && !looks.receive) {
-                ImGui::TextDisabled("Off (--looks off): everyone looks as each game's own files have them.");
+                ImGui::TextDisabled(TR("Off (--looks off): everyone looks as each game's own files have them."));
             }
             else {
-                ImGui::TextWrapped("%s", !looks.send ? "Yours aren't sent (--looks receive)."
-                        : looks.self.empty() ? "Your mods give your character no look of their own to share."
-                                             : ("Yours: " + looks.self).c_str());
+                ImGui::TextWrapped("%s", !looks.send ? TR("Yours aren't sent (--looks receive).")
+                        : looks.self.empty() ? TR("Your mods give your character no look of their own to share.")
+                                             : PC_LocFormat(TR("Yours: {0}"), { looks.self }).c_str());
                 for (const std::string& n : looks.notes) {
                     ImGui::TextWrapped("%s", n.c_str());
                 }
                 if (!looks.receive) {
-                    ImGui::TextDisabled("Others' aren't used (--looks send).");
+                    ImGui::TextDisabled(TR("Others' aren't used (--looks send)."));
                 }
             }
         }

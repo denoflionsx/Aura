@@ -94,7 +94,8 @@ something else there.
 - **Visual**: characters (`pc`, `spc`), equipment's models (`equip`), effects (`effect`). Each player
   sees their own; your character's body and voice reach the others as a shared look (below).
 - **Personal**: the interface (`desktop`, `menu`, `toppage`), voices, sound banks, movies, and the
-  wording (dialogue, menus, mail and board text).
+  wording (dialogue, menus, mail and board text), and translations of the port's own text (`LANG/`,
+  docs/translations.md).
 - **Ignored**: files the game doesn't read (a mod's readme).
 
 A guest's CONNECT carries its fingerprint and the host refuses another, naming both sides' shared

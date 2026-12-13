@@ -19,6 +19,7 @@
 #include "net/net.h"
 #include "net/lobby.h"
 #include "imoq_version.h" // (generated: cmake/version.cmake)
+#include "include/pc_loc.h"
 
 #include <algorithm>
 #include <atomic>
@@ -71,8 +72,8 @@ static bool version_meets(const std::string& theirs)
 }
 static std::string version_refusal(const char* who, const std::string& theirs)
 {
-    return std::string("different game version: ") + who + " " + std::string(IMOQ_VERSION).substr(0, 7) + ", yours is "
-        + theirs.substr(0, 7) + ". Update the game (in a browser, reload the page)";
+    return PC_LocFormat(TRG("different game version: {0} {1}, yours is {2}. Update the game (in a browser, reload the page)"),
+        { who, std::string(IMOQ_VERSION).substr(0, 7), theirs.substr(0, 7) });
 }
 namespace net {
 
@@ -98,13 +99,13 @@ static EMSCRIPTEN_WEBSOCKET_T open_websocket(EmscriptenWebSocketCreateAttributes
         }
     }, &attr);
     if (ws == -1001) {
-        *why = "needs a wss:// address";
+        *why = TRG("needs a wss:// address");
     }
     else if (ws == -1002) {
-        *why = "not a server's address";
+        *why = TRG("not a server's address");
     }
     else if (ws <= 0) {
-        *why = std::string("could not open ") + attr.url;
+        *why = PC_LocFormat(TRG("could not open {0}"), { attr.url });
     }
     return ws;
 }
@@ -407,7 +408,7 @@ struct Session::Impl {
         {
             std::lock_guard<std::mutex> lock(s->ws_mutex);
             if (s->ws_why.empty()) {
-                s->ws_why = s->ws_open ? "the connection to the server closed" : "can't reach the server";
+                s->ws_why = s->ws_open ? TRG("the connection to the server closed") : TRG("can't reach the server");
                 if (e->reason[0]) {
                     s->ws_why += std::string(" (") + e->reason + ")";
                 }
@@ -423,7 +424,7 @@ struct Session::Impl {
         {
             std::lock_guard<std::mutex> lock(s->ws_mutex);
             if (s->ws_why.empty()) {
-                s->ws_why = s->ws_open ? "the connection to the server failed" : "can't reach the server";
+                s->ws_why = s->ws_open ? TRG("the connection to the server failed") : TRG("can't reach the server");
             }
         }
         s->ws_closed = true;
@@ -776,7 +777,7 @@ struct Session::Impl {
         else if (type == LOBBY_NOSESSION) {
             uint32_t id = r.u32();
             if (r.ok && id == cfg.lobby_session) {
-                fail("that session is no longer listed");
+                fail(TRG("that session is no longer listed"));
             }
         }
     }
@@ -820,16 +821,16 @@ struct Session::Impl {
                 const char* reject = nullptr;
                 std::string reject_text;
                 if (proto != kProtocol || build != cfg.build) {
-                    reject = "different game version: update the game (in a browser, reload the page)";
+                    reject = TRG("different game version: update the game (in a browser, reload the page)");
                 }
                 else if (!version_meets(version)) {
-                    reject_text = version_refusal("the host plays", version);
+                    reject_text = version_refusal(TRG("the host plays"), version);
                     reject = reject_text.c_str();
                 }
                 else if (content != cfg.content) {
                     // (named both ways: which mods change the game for whom)
-                    auto named = [](const std::string& m) { return m.empty() ? std::string("none") : m; };
-                    reject_text = "different game data: mods the host plays with: " + named(cfg.content_mods) + "; yours: " + named(content_mods);
+                    auto named = [](const std::string& m) { return m.empty() ? std::string(TRG("none")) : m; };
+                    reject_text = PC_LocFormat(TRG("different game data: mods the host plays with: {0}; yours: {1}"), { named(cfg.content_mods), named(content_mods) });
                     reject = reject_text.c_str();
                 }
                 int id = -1, guests = 0;
@@ -842,7 +843,7 @@ struct Session::Impl {
                     }
                 }
                 if (!reject && (id < 0 || guests >= kMaxPlayerGuests)) {
-                    reject = "the session is full";
+                    reject = TRG("the session is full");
                 }
                 if (reject) {
                     Writer w = header(REJECT);
@@ -906,13 +907,13 @@ struct Session::Impl {
         }
         else if (type == REJECT) {
             std::string why = r.str();
-            fail("the host refused: " + why);
+            fail(PC_LocFormat(TRG("the host refused: {0}"), { why }));
         }
         else if (type == DATA && connected) {
             on_data(links[0], r, t);
         }
         else if (type == DISCONNECT && connected) {
-            fail("the host left");
+            fail(TRG("the host left"));
         }
     }
 
@@ -1022,7 +1023,7 @@ struct Session::Impl {
         }
         if (!cfg.host && !connected) {
             if (t - started_ms > cfg.timeout_ms) {
-                fail(links[0].active ? "no answer from the host" : "no answer from the lobby");
+                fail(links[0].active ? TRG("no answer from the host") : TRG("no answer from the lobby"));
                 return;
             }
             if (!links[0].active) { // joining through the lobby: where is the host?
@@ -1058,7 +1059,7 @@ struct Session::Impl {
                     drop_guest(l, "timed out");
                     continue;
                 }
-                fail("lost the connection to the host");
+                fail(TRG("lost the connection to the host"));
                 return;
             }
             if (!l.reliable_out.empty() && l.reliable_out.front().first_ms >= 0 && t - l.reliable_out.front().first_ms > cfg.timeout_ms) {
@@ -1066,7 +1067,7 @@ struct Session::Impl {
                     drop_guest(l, "stopped answering");
                     continue;
                 }
-                fail("the host stopped answering");
+                fail(TRG("the host stopped answering"));
                 return;
             }
             flush(l, t, false);
@@ -1105,7 +1106,7 @@ struct Session::Impl {
                     std::lock_guard<std::mutex> wl(ws_mutex);
                     why = ws_why;
                 }
-                fail(why.empty() ? "the connection to the server closed" : why);
+                fail(why.empty() ? std::string(TRG("the connection to the server closed")) : why);
                 break;
             }
             if (!quit && t - last_tick >= kFlushMs) {
@@ -1199,7 +1200,7 @@ bool Session::start(const Config& config, std::string* error)
         return false;
     };
     if (!sockets_ready()) {
-        return failed("Winsock did not start");
+        return failed(TRG("Winsock did not start"));
     }
     s.cfg = config;
     s.quit = false;
@@ -1214,7 +1215,7 @@ bool Session::start(const Config& config, std::string* error)
     // The browser joins a server over a WebSocket: config.address is its ws:// or wss:// URL, or a
     // host name, then ws://host:port/imoq (wss://host/imoq from a page on https).
     if (config.host) {
-        return failed("a browser can't host a session: join a server");
+        return failed(TRG("a browser can't host a session: join a server"));
     }
     if (!config.lobby.empty() && config.lobby_session != 0) {
         return failed("the browser joins a lobby's server by its WebSocket address (online::join_lobby_session)");
@@ -1229,7 +1230,7 @@ bool Session::start(const Config& config, std::string* error)
             url = (secure ? "wss://" : "ws://") + url + (own_port ? ":" + std::to_string(config.port) : "") + "/imoq";
         }
         if (!emscripten_websocket_is_supported()) {
-            return failed("this browser has no WebSockets");
+            return failed(TRG("this browser has no WebSockets"));
         }
         {
             std::lock_guard<std::mutex> lock(s.ws_mutex);
@@ -1269,7 +1270,7 @@ bool Session::start(const Config& config, std::string* error)
 #endif
     s.sock = open_udp(config.host ? config.port : 0);
     if (s.sock == kNoSocket) {
-        return failed("could not use UDP port " + std::to_string(config.host ? config.port : 0) + " (in use?)");
+        return failed(PC_LocFormat(TRG("could not use UDP port {0} (in use?)"), { std::to_string(config.host ? config.port : 0) }));
     }
     s.use_lobby = !config.lobby.empty() && (config.host || config.lobby_session != 0);
     s.last_lobby_ms = 0;
@@ -1278,7 +1279,7 @@ bool Session::start(const Config& config, std::string* error)
     s.listing_name.clear();
     if (s.use_lobby) {
         if (!resolve(config.lobby, kLobbyPort, &s.lobby_addr)) {
-            return failed("could not find the lobby '" + config.lobby + "'");
+            return failed(PC_LocFormat(TRG("could not find the lobby '{0}'"), { config.lobby }));
         }
         s.lan_ip = local_address_toward(s.lobby_addr);
     }
@@ -1288,7 +1289,7 @@ bool Session::start(const Config& config, std::string* error)
         hints.ai_socktype = SOCK_DGRAM;
         addrinfo* res = nullptr;
         if (getaddrinfo(config.address.c_str(), nullptr, &hints, &res) != 0 || !res) {
-            return failed("could not find the host '" + config.address + "'");
+            return failed(PC_LocFormat(TRG("could not find the host '{0}'"), { config.address }));
         }
         Link& h = s.links[0];
         h.active = true;
@@ -1412,12 +1413,12 @@ std::string Session::lobby_status() const
         return {};
     }
     if (s.listing_name.empty()) {
-        return "listed on the lobby once a save is loaded";
+        return TR("listed on the lobby once a save is loaded");
     }
     if (s.lobby_seen_ms >= 0 && now_ms() - s.lobby_seen_ms < kLobbyRegisterMs * 3) {
-        return "listed on the lobby (session " + std::to_string(s.lobby_id) + ")";
+        return PC_LocFormat(TR("listed on the lobby (session {0})"), { std::to_string(s.lobby_id) });
     }
-    return s.lobby_seen_ms < 0 ? "waiting for the lobby" : "the lobby stopped answering";
+    return s.lobby_seen_ms < 0 ? TR("waiting for the lobby") : TR("the lobby stopped answering");
 }
 
 std::vector<PeerInfo> Session::peers() const
@@ -1513,7 +1514,7 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
         };
         out->clear();
         if (!emscripten_websocket_is_supported()) {
-            return failed("this browser has no WebSockets");
+            return failed(TRG("this browser has no WebSockets"));
         }
         const std::string url = lobby_url(lobby);
         auto l = std::make_shared<LobbySocket>(); // (kept by the callbacks' user pointer until the socket is deleted)
@@ -1553,7 +1554,7 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
             std::unique_lock<std::mutex> lock(l->m);
             if (!l->cv.wait_until(lock, until, [&] { return l->open || l->closed; }) || !l->open) {
                 lock.unlock();
-                return done(false, "could not reach the lobby at " + url);
+                return done(false, PC_LocFormat(TRG("could not reach the lobby at {0}"), { url }));
             }
         }
         uint16_t from = 0;
@@ -1568,7 +1569,7 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
                 std::unique_lock<std::mutex> lock(l->m);
                 if (!l->cv.wait_until(lock, until, [&] { return !l->in.empty() || l->closed; }) || l->in.empty()) {
                     lock.unlock();
-                    return done(false, "no answer from the lobby");
+                    return done(false, TRG("no answer from the lobby"));
                 }
                 msg = std::move(l->in.front());
                 l->in.pop_front();
@@ -1597,7 +1598,7 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
                 }
             }
             if (!r.ok) {
-                return done(false, "the lobby's answer didn't read (an older lobby?)");
+                return done(false, TRG("the lobby's answer didn't read (an older lobby?)"));
             }
             from = static_cast<uint16_t>(from + count);
             if (count == 0 || from >= total) {
@@ -1615,15 +1616,15 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
     };
     out->clear();
     if (!sockets_ready()) {
-        return failed("Winsock did not start");
+        return failed(TRG("Winsock did not start"));
     }
     sockaddr_in to {};
     if (!resolve(lobby, kLobbyPort, &to)) {
-        return failed("could not find the lobby '" + lobby + "'");
+        return failed(PC_LocFormat(TRG("could not find the lobby '{0}'"), { lobby }));
     }
     socket_t s = open_udp(0);
     if (s == kNoSocket) {
-        return failed("could not create a UDP socket");
+        return failed(TRG("could not create a UDP socket"));
     }
     std::vector<uint8_t> buf(2048);
     // Paged: ask from the first not yet had until we have the lobby's total.
@@ -1679,7 +1680,7 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
     }
     close_socket(s);
     if (total < 0) {
-        return failed("no answer from the lobby");
+        return failed(TRG("no answer from the lobby"));
     }
     return true;
 }

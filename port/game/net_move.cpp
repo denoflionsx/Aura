@@ -21,6 +21,7 @@
 #include "source/event.h"
 #include "math.h"
 #include "time.h"
+#include "pc_loc.h"
 #include "../net/presence.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -53,7 +54,7 @@ bool free_to_go()
 void give_up(const char* why)
 {
     ps2_log("[move] not going: %s", why);
-    imoq_party_notice("You couldn't be moved now.");
+    imoq_party_notice(TR("You couldn't be moved now."));
     g_state = kNone;
 }
 
