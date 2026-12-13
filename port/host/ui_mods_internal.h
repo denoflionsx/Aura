@@ -155,6 +155,7 @@ struct MenuActResult {
 };
 std::vector<MenuActResult> menu_act_new_results();
 void menu_act_test(std::vector<imoq_ui_action>* queued);
+void publish_protected(); // (ui_mods.cpp: the mods' locked items, to the game)
 // The answers to Kite's party invitations since the last call (on("party_invite"); online builds).
 struct InviteAnswer {
     int peer = -1;

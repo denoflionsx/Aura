@@ -2566,6 +2566,8 @@ end)
         check(logged("acts: invite\tfalse\toffline") && logged("acts: invite act\tfalse\tno click") && logged("acts: leave\tfalse\toffline")
                   && logged("acts: remove\tfalse\toffline"),
             "menu.can and menu.act: the party of players, offline and unclicked");
+        check(logged("acts: locked\ttrue\t1\tfalse\tlocked") && logged("acts: unlocked\tfalse\t0") && !imoq_item_protected(10, 0),
+            "menu.protect: a locked item can't be discarded; unprotect gives it back");
         click();
         check(logged("acts: too many\tfalse\tnot that many") && queued.empty(), "menu.act: the snapshot's checks first");
         click();

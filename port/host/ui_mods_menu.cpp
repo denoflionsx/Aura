@@ -10,6 +10,7 @@
 
 #include "include/pc_desktop.h"
 #include "ps2/ui_state_host.h"
+#include "include/pc_hud.h" // (imoq_item_protected)
 #if __has_include("net/online.h") // (the online branch: the party of players, request 64)
 #include "net/online.h"
 #endif
@@ -1296,6 +1297,17 @@ namespace {
 std::map<long long, imoq_gate_preview> g_gate_areas;
 long long g_gate_asked = -1;
 } // namespace
+
+// What every loaded mod locks (menu.protect), for the game: a mod stopped by an error keeps its
+// locks (they fail safe); a reload or an unload lets them go, and the mods lock again as they load.
+void publish_protected()
+{
+    std::vector<int> codes;
+    for (const auto& m : mods_loaded()) {
+        codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
+    }
+    ps2::items_set_protected(codes);
+}
 
 std::vector<InviteAnswer> invite_answers()
 {
