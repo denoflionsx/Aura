@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-13
+- Online: the browser player no longer crashes when a scene starts with another player in your party (their HP gauge before it was filled).
 - MMO servers: a side event that sends an enemy after you (the Gob Kings' tag) no longer ends at once with its reward before the enemy is beaten.
 - Mods: a mod can answer every loot roll by itself: always Need, Greed or Pass. Obsidian has it in its Loot window and in Settings, Combat.
 - Fixed: shopkeepers and other people with short lines could show stray lines from other messages under theirs.
