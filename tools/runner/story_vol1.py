@@ -520,7 +520,8 @@ class Story:
         steps = 0
         refused_until = None
         while True:  # room by room through the doors; 1 once in the room
-            self.player_ready()
+            if not steps:
+                self.player_ready()
             serial = self.hook['sceneSerial']
             result = self.cmd('goto_room', room)
             if result == 1:
@@ -923,7 +924,7 @@ def g23(s):
     s.cmd('change_server', DUN_LOIREAG)  # refused when already on Dun Loireag's server
     s.tutorial_menus(lambda: s.step_done(23, 5) and s.hook['playerReady'] == 1, 'BlackRose', confirm_when_locked=True)
     s.invite(BLACKROSE)
-    s.player_ready()
+    s.settle()  # let the event update the gate restrictions
     s.cmd('chaos_gate', words[0] | words[1] << 10 | words[2] << 20, need=GATE_HACK_MENU)
     end = time.time() + 300 + s.slack
     while not s.done(23):  # cancel the hack menu; OK only for the message boxes around it

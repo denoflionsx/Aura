@@ -4870,12 +4870,6 @@ void ccMenuCtrl::Disp()
             for (;;) {
                 tsmMenu->Breath(1);
                 ccTestMenuFrame();
-                ccTestHook.menuId = ccMenu->menu;
-                if (ccMenu->menu >= 0 && ccMenu->menu < std::ssize(menuList)) {
-                    ccTestHook.menuSelect = menuList[ccMenu->menu].select;
-                    ccTestHook.menuPage = menuList[ccMenu->menu].page;
-                }
-
                 n = ccMenu->openReqNum;
                 if (n >= 0) {
                     if (n & kMenuOpenNoWindow) {
@@ -4885,6 +4879,14 @@ void ccMenuCtrl::Disp()
                         ccMenu->OpenMenu(n);
                     }
                 }
+
+                // Data Drain can play a whole cutscene before the next menu update.
+                ccTestHook.menuId = ccMenu->menu;
+                if (ccMenu->menu >= 0 && ccMenu->menu < std::ssize(menuList)) {
+                    ccTestHook.menuSelect = menuList[ccMenu->menu].select;
+                    ccTestHook.menuPage = menuList[ccMenu->menu].page;
+                }
+
                 // A UI mod's menu.close, or Cancel while a mod draws the menu itself (port/host/input.cpp):
                 // Cancel pressed into the open menu, again every few passes until it's closed, so each menu
                 // leaves through its own exit (a keeper's or merchant's camera and map put back, the NPC let

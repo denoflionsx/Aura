@@ -264,6 +264,10 @@ def s262(s):
     to_town(s, FORT_OUPH)
     s.gate((220, 58, 66))
     s.enter_dungeon()
+    for point, step in ((1, 3), (2, 6)):
+        s.goto_point(point)
+        s.goto_marker(point - 1)
+        s.play_scene(lambda: s.step_done(262, step), f'point {point}')
     s.leave_floor()  # point 3's scene ends the dungeon
     s.goto_point(3)
     s.goto_marker(2)

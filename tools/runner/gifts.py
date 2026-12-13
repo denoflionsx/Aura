@@ -249,7 +249,7 @@ def _cursor_to(s, field, target, forward, back):
 def _open(s, type_, code, menu, desc):
     """The action button on a target, then wait for its menu."""
     s.player_ready()
-    _wait(s, desc, lambda: s.cmd('action_button', type_ << 16 | code) == 1, 30)
+    s.until(desc, lambda: s.cmd('action_button', type_ << 16 | code) == 1, 30)
     _wait(s, f'{desc}: menu {menu}', lambda: s.hook['menuId'] == menu)
     s.settle(MENU_STEP_FRAMES)
 
@@ -339,12 +339,14 @@ def raise_friendship(s, town, members, words):
     # A member's menu closes in battle (SpcMenu): clear the field first, as a player would
     s.clear_enemies(desc='the gift field', timeout=PORTAL_CLEAR_SECONDS)
     for member_id, item in gifts:
-        before = friendship(s, member_id)
+        held = dict(read_bag(s)).get(item, 0)
         for attempt in range(GIFT_ATTEMPTS):
-            if friendship(s, member_id) >= FRIENDSHIP_MAX or (attempt and friendship(s, member_id) > before):
+            if friendship(s, member_id) >= FRIENDSHIP_MAX or (attempt and dict(read_bag(s)).get(item, 0) < held):
                 break  # done, or the interrupted gift had already been handed over
             try:
                 give(s, member_id, item)
+                if dict(read_bag(s)).get(item, 0) >= held:
+                    raise StoryError(f'{item_name(item)} still in the bag')
                 break
             except StoryError as e:
                 if attempt == GIFT_ATTEMPTS - 1:

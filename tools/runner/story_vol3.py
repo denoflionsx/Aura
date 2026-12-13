@@ -62,6 +62,7 @@ def g203(s):
     s.until('the BBS step', lambda: s.step_done(203, 3))
     s.log_in()
     to_town(s, FORT_OUPH)
+    s.play_scene(lambda: s.step_done(203, 4) and s.hook['playerReady'] == 1, 'Fort Ouph')
     s.gate((68, 75, 82))
     s.enter_dungeon()
     for point in (1, 2, 3, 4):
