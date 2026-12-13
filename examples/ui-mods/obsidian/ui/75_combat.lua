@@ -157,7 +157,20 @@ local function draw_nameplates()
   -- and a thin HP bar (a player's level, job_name, hp in game.npcs), green when in Kite's party.
   local STAFF = { moderator = "[MOD] ", gm = "[GM] ", admin = "[ADMIN] " }
   local KINDS = { merchant = "Merchant", elf_shop = "Elf shop", save_keeper = "Save", breeder = "Grunty breeder", spring = "Springs of Myst" }
-  for _, n in ipairs(game.npcs) do
+  local people = { table.unpack(game.npcs) }
+  -- (game.npcs leaves the party out: its other players are added here, the game's own names over them
+  -- being hidden with hud.hide "player_names")
+  for i = 2, #game.party do
+    local c = game.party[i]
+    for _, p in ipairs(game.players or {}) do
+      if p.in_party and p.name == c.name and c.pos then
+        local x, y, shown = ui.world_to_screen(c.pos.x, c.pos.y, c.pos.z + (c.height or 150) * 0.9 + 45)
+        people[#people + 1] = { name = p.name, staff = p.staff, kind = "player", level = p.level, job_name = p.job_name, hp = p.hp, hp_max = p.hp_max,
+          in_party = true, x = x, y = y, on_screen = shown, distance = c.distance or 0 }
+      end
+    end
+  end
+  for _, n in ipairs(people) do
     if n.on_screen and n.distance < 2500 then
       local name = (STAFF[n.staff or ""] or "") .. n.name -- (an mmo server's staff: "[GM] " before it, in yellow)
       local tw = ui.text_size(name)

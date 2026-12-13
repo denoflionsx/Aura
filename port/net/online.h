@@ -316,7 +316,15 @@ int invite_story(uint64_t* mask);            // ... the pending invitation's (-1
 int lead_story(uint64_t* mask);              // ... the leader's, as the accepted invitation told it
 void answer_invite(bool accept);
 int invite_result(int peer); // 0 waiting, 1 joined, 2 declined, -1 not invited
-void leave_party();
+// The answers to our invitations since the last call, whoever sent them (UI mods' on("party_invite")).
+struct InviteAnswer {
+    int peer = -1;
+    std::string name;
+    bool accepted = false;
+    const char* reason = ""; // when not: "declined", "party full", "left"
+};
+std::vector<InviteAnswer> take_invite_answers();
+void leave_party(); // its leader: the party is broken up
 void remove_member(int peer); // the leader removes a member
 std::string player_name(int peer);
 // Leader: its gate took it to keywords (w0, w1, w2) from server; the members follow.

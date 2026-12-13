@@ -19,6 +19,8 @@ local function hide_parts()
   -- The people's names too (the game's plate for a targeted person, Monsieur's at a spring): 75_combat.lua
   -- draws them over their heads.
   if settings.nameplates then hud.hide("npc_names") else hud.show("npc_names") end
+  -- The online players' names over their heads too (in the party or not): 75_combat.lua's again.
+  if settings.nameplates then hud.hide("player_names") else hud.show("player_names") end
   if settings.player or settings.party then hud.hide("conditions") else hud.show("conditions") end
   if settings.target then hud.hide("target") else hud.show("target") end
   -- The effects drawn on characters while a buff or condition lasts (Ap Vorma's shields ...): the
