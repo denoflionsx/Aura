@@ -103,6 +103,18 @@ Bytes pack_blob(const char* magic, const Bytes& raw)
     return out;
 }
 
+// Whether a packed blob is within the sizes a receiver takes, compressed and inflated.
+bool fits(const Bytes& blob, Kind kind)
+{
+    return blob.size() <= kMaxBlob[kind] && rd32(blob, 4) <= kMaxRaw[kind];
+}
+
+std::string size_words(const Bytes& blob, Kind kind)
+{
+    auto kb = [](size_t n) { return std::to_string((n + 1023) / 1024) + " KB"; };
+    return kb(blob.size()) + " compressed of " + kb(kMaxBlob[kind]) + " at most, " + kb(rd32(blob, 4)) + " inflated of " + kb(kMaxRaw[kind]);
+}
+
 // The raw bytes, or throws (a wrong magic, a size past the kind's limit, bad compressed data).
 Bytes unpack_blob(const char* magic, Kind kind, const Bytes& blob)
 {
@@ -299,7 +311,7 @@ bool body_apply(const Bytes& ref, const std::vector<Repl>& repl, Bytes* out, std
 
 constexpr uint32_t kInsert = 0x80000000u;
 constexpr uint32_t kMaxNewNames = 192;
-constexpr uint32_t kMaxSkinVertices = 16384; // (under the decoder's 2048 transfers at any weights)
+constexpr uint32_t kMaxSkinVertices = 65536; // (a part's; the decoder takes any number since its transfer tables grow, and kMaxRaw bounds the whole)
 constexpr int kMaxRun = 4;                   // bone weights per vertex
 constexpr uint32_t kMaxParts = 64;
 
@@ -849,9 +861,18 @@ bool full_check(const Bytes& ref, const Bytes& out, const std::vector<bool>& cha
                     continue;
                 }
                 // skinned: weight rows (x y z, pow:9 flag:1 bone:6), a normal per row, a texture coordinate per vertex
-                if (vertices == 0 || vertices > kMaxSkinVertices || offsets > vertices * static_cast<uint32_t>(kMaxRun) ||
-                    at + static_cast<size_t>(offsets) * 12 + static_cast<size_t>(vertices) * 4 > p.size()) {
-                    return fail("a skinned part's counts out of range");
+                if (vertices == 0) {
+                    return fail("a skinned part of no vertices");
+                }
+                if (vertices > kMaxSkinVertices) {
+                    return fail("a skinned part of " + std::to_string(vertices) + " vertices (as triangle strips), " + std::to_string(kMaxSkinVertices) +
+                        " at most: give some of its faces another material, which makes them a part of their own");
+                }
+                if (offsets > vertices * static_cast<uint32_t>(kMaxRun)) {
+                    return fail("a skinned part with more than " + std::to_string(kMaxRun) + " bone weights on a vertex");
+                }
+                if (at + static_cast<size_t>(offsets) * 12 + static_cast<size_t>(vertices) * 4 > p.size()) {
+                    return fail("a model cut short");
                 }
                 std::vector<uint8_t> flags(offsets);
                 uint32_t runs = 0;
@@ -871,7 +892,7 @@ bool full_check(const Bytes& ref, const Bytes& out, const std::vector<bool>& cha
                     return fail("a skinned part's weights don't match its vertices");
                 }
                 // The decoder's transfers (Decode_Mmat02), run as it runs them: its estimate must hold.
-                uint32_t left = offsets, carried = 0, tonum = 0, tvnum = 0, r = 0, words = 0, transfers = 0;
+                uint32_t left = offsets, carried = 0, tonum = 0, tvnum = 0, r = 0, words = 0;
                 for (bool done = false; !done;) {
                     for (;;) {
                         if (!carried) {
@@ -898,7 +919,7 @@ bool full_check(const Bytes& ref, const Bytes& out, const std::vector<bool>& cha
                             break;
                         }
                     }
-                    if (++transfers >= 2048 || tonum + carried > 128) {
+                    if (tonum + carried > 128) { // (its scratch table of rows)
                         return fail("a skinned part too large to decode");
                     }
                     words += tvnum + 13 + (tonum + 1 + ((tonum * 3 + 1) / 2 + 6 + tonum * 3));
@@ -1097,8 +1118,8 @@ bool body_offer_file(int body, const Bytes& mod, bool own_colours, const std::st
         if (own_colours) {
             item->what = "a new body, " + label + (item->what.empty() ? "" : ": " + item->what);
         }
-        if (item->blob.size() > kMaxBlob[kBody]) {
-            *note = label + ": its look is too large to share";
+        if (!fits(item->blob, kBody)) {
+            *note = label + ": its look is too large to share (" + size_words(item->blob, kBody) + ")";
             return false;
         }
         return true;
@@ -1143,8 +1164,8 @@ bool body_offer_file(int body, const Bytes& mod, bool own_colours, const std::st
         if (own_colours) {
             item->what = "a new body, " + label + (item->what.empty() ? "" : ": " + item->what);
         }
-        if (item->blob.size() > kMaxBlob[kBody]) {
-            *note = label + ": its look is too large to share";
+        if (!fits(item->blob, kBody)) {
+            *note = label + ": its look is too large to share (" + size_words(item->blob, kBody) + ")";
             return false;
         }
         return true;
@@ -1888,6 +1909,26 @@ int selftest()
                 c[new_part + 12 + r * 8 + 7] &= ~0x02; // (rows 0-5 one run)
             }
         }), "a vertex with six weights");
+        // The added part's vertices over and over, to at least n: a detailed model made in Blender is one part a material.
+        auto repeated = [&](Bytes& c, uint32_t n) {
+            uint32_t v = rd32(c, new_part + 4), o = rd32(c, new_part + 8), times = (n + v - 1) / v;
+            Bytes rows(c.begin() + static_cast<long>(new_part + 12), c.end());
+            c.resize(new_part + 12);
+            size_t from[4] = { 0, static_cast<size_t>(o) * 8, static_cast<size_t>(o) * 12, rows.size() }; // (weight rows, normals, texture coordinates)
+            for (int k = 0; k < 3; k++) {
+                for (uint32_t t = 0; t < times; t++) {
+                    c.insert(c.end(), rows.begin() + static_cast<long>(from[k]), rows.begin() + static_cast<long>(from[k + 1]));
+                }
+            }
+            put32(c, new_part + 4, v * times), put32(c, new_part + 8, o * times);
+            put32(c, 4, static_cast<uint32_t>(c.size() - 8) / 4);
+        };
+        {
+            std::string w;
+            Bytes out = build(kBody, b, 1, pack_blob("ILB2", body_raw(b, b, with(0x0800, [&](Bytes& c) { repeated(c, 40000); }))), &w);
+            check(!out.empty(), name + ": a part of 40,000 vertices builds (" + w + ")");
+        }
+        refused_full(with(0x0800, [&](Bytes& c) { repeated(c, kMaxSkinVertices + 1); }), "a part of more vertices than a look may have");
         auto grow4 = [&](Bytes& c) { c.insert(c.end(), 4, 0), put32(c, 4, rd32(c, 4) + 1); }; // (a texture coordinate or pixels more)
         refused_full(with(0x0800, [&](Bytes& c) { put32(c, new_part + 4, rd32(c, new_part + 4) + 1), grow4(c); }), "a part's vertex count one more than its weights");
         refused_full(with(0x0800, [&](Bytes& c) { c.push_back(0), c.push_back(0), c.push_back(0), c.push_back(0), put32(c, 4, rd32(c, 4) + 1); }), "a model with bytes after its parts");

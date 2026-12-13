@@ -162,7 +162,8 @@ Sandboxed, and nothing that runs:
   are never reused in a run (a scene may still hold an older one); everything goes when the game
   closes.
 - **Limits.** Offers of 8 looks at most; a body look 2 MB, a voice look 24 MB (compressed; 4 MB
-  and 40 MB inflated); 64 MB per player, 128 MB on the way at once, 256 MB kept. A transfer asks
+  and 40 MB inflated), a body's skinned part 65,536 vertices (as triangle strips; a part is a
+  material's faces); 64 MB per player, 128 MB on the way at once, 256 MB kept. A transfer asks
   for 32 chunks of 1000 bytes at a time (channel 2), so the session's other messages never wait
   long behind it.
 
