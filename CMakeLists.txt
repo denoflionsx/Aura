@@ -522,14 +522,6 @@ if(IMOQ_HOST STREQUAL "sdl")
     if(WIN32)
         target_link_libraries(imoq_host PRIVATE psapi)
     endif()
-    if(TARGET imoq_lua AND TARGET imoq_miniz)
-        # UI mods (docs/ui-mods.md): Lua scripts in mods drawing with the overlay's ImGui.
-        target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_settings.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_input.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_menu.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_hotkeys.cpp")
-        target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
-        target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
-    endif()
-elseif(NOT IMOQ_HOST STREQUAL "headless" AND NOT IMOQ_HOST STREQUAL "web")
-    message(FATAL_ERROR "IMOQ_HOST must be sdl, headless or web")
 endif()
 
 # ---- game ----
@@ -537,9 +529,6 @@ endif()
 add_executable(imoq "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
 target_link_libraries(imoq PRIVATE imoq_host ps2rt)
-if(TARGET imoq_lua)
-    target_link_libraries(imoq PRIVATE imoq_lua)
-endif()
 if(WIN32)
     target_link_libraries(imoq PRIVATE winmm) # timeBeginPeriod
 endif()
@@ -591,13 +580,8 @@ if(IMOQ_WEB)
                 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
                 target_compile_options(imgui PRIVATE --use-port=emdawnwebgpu -O2)
                 target_include_directories(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/sdl_shim")
-                target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/web_overlay.cpp"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_settings.cpp"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_input.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_menu.cpp"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_hotkeys.cpp")
-                target_link_libraries(imoq_host PRIVATE imgui imoq_lua imoq_miniz)
-                target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
+                target_sources(imoq_host PRIVATE port/web/web_overlay.cpp)
+                target_link_libraries(imoq_host PRIVATE imgui)
             endif()
         else()
             message(STATUS "slangc not found: the web build draws software frames only (no WebGPU renderer)")
@@ -613,18 +597,26 @@ if(IMOQ_WEB)
     endif()
     set_target_properties(imoq PROPERTIES SUFFIX ".js")
 endif()
-if(TARGET imoq_mpeg)
-    add_dependencies(imoq imoq_mpeg) # loaded at run time, built with the game
+
+if(TARGET imgui AND TARGET imoq_lua AND TARGET imoq_miniz)
+    target_sources(imoq_host PRIVATE
+        port/host/ui_mods.cpp
+        port/host/ui_mods_imgui.cpp
+        port/host/ui_mods_game.cpp
+        port/host/ui_mods_settings.cpp
+        port/host/ui_mods_input.cpp
+        port/host/ui_mods_menu.cpp
+        port/host/ui_mods_hotkeys.cpp)
+    target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
+    target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
 endif()
+
 # Keep MinGW debug symbols alongside the executable for tools/symbolize_log.py.
-if(WIN32 AND NOT IMOQ_MSVC_CLANG AND CMAKE_OBJCOPY)
+if(MINGW AND CMAKE_OBJCOPY)
     add_custom_command(TARGET imoq POST_BUILD
         COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:imoq>" "$<TARGET_FILE_DIR:imoq>/imoq.debug"
         COMMAND "${CMAKE_OBJCOPY}" --strip-debug "--add-gnu-debuglink=$<TARGET_FILE_DIR:imoq>/imoq.debug" "$<TARGET_FILE:imoq>"
         VERBATIM)
-endif()
-if(TARGET parallel_gs)
-    add_dependencies(imoq parallel_gs) # loaded at run time, built with the game
 endif()
 
 set(IMOQ_ICON_ISO "" CACHE FILEPATH "Optional Quarantine disc image for the Windows icon")
@@ -645,7 +637,6 @@ if(WIN32 AND IMOQ_ICON_ISO)
 endif()
 
 if(IMOQ_BUILD_GAME)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Some units include other source files.
     file(STRINGS "${IMOQ_GAME}/units.txt" IMOQ_UNITS)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_GAME}/units.txt")
@@ -688,13 +679,14 @@ else()
     target_compile_options(imoq PRIVATE ${IMOQ_QUOTE_INCLUDES})
 endif()
 
+set(package_files "$<TARGET_FILE_NAME:imoq>\n")
+foreach(component imoq_mpeg parallel_gs)
+    if(TARGET ${component})
+        add_dependencies(imoq ${component})
+        string(APPEND package_files "$<TARGET_FILE_NAME:${component}>\n")
+    endif()
+endforeach()
 if(IMOQ_BUILD_GAME AND IMOQ_HOST STREQUAL "sdl")
-    set(package_files "")
-    foreach(component imoq imoq_mpeg parallel_gs)
-        if(TARGET ${component})
-            string(APPEND package_files "$<TARGET_FILE_NAME:${component}>\n")
-        endif()
-    endforeach()
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/package-files.txt" CONTENT "${package_files}")
 endif()
 

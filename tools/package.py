@@ -119,9 +119,11 @@ def game_files(build, executable):
         if "=" in line:
             key, value = line.split("=", 1)
             cache[key.partition(":")[0]] = value
-    if cache.get("IMOQ_HOST") != "sdl" or cache.get("IMOQ_BUILD_GAME") not in ("ON", "TRUE", "1"):
+    enabled = ("ON", "TRUE", "1")
+    if cache.get("IMOQ_HOST") != "sdl" or cache.get("IMOQ_BUILD_GAME") not in enabled:
         raise SystemExit(f"{build} must be an SDL build with IMOQ_BUILD_GAME=ON")
-    if cache.get("IMOQ_VULKAN") == "ON" and cache.get("IMOQ_SLANGC", "NOTFOUND").endswith("NOTFOUND"):
+    slangc = cache.get("IMOQ_SLANGC")
+    if cache.get("IMOQ_VULKAN") in enabled and (not slangc or slangc.endswith("NOTFOUND")):
         raise SystemExit(f"{build} has no Vulkan renderer. Configure with -DIMOQ_SLANGC=PATH.")
     names = (build / "package-files.txt").read_text(encoding="utf-8").splitlines()
     if executable not in names or any(Path(name).name != name for name in names):

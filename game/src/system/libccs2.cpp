@@ -19,7 +19,9 @@
 #include "system/system.h"
 #include "system/syspcm.h"
 #include "system/vucode.h"
+#include <algorithm>
 #include <iterator>
+#include <span>
 #include <vector>
 
 int __model;
@@ -146,37 +148,6 @@ struct alignas(16) AmbientFrameWork {
     sceVu0IVECTOR ivec;
     sceVu0FVECTOR fvec;
     unsigned int rgb;
-};
-
-struct alignas(16) DistantLightFrameWork {
-    unsigned int myID;
-    unsigned int flag;
-    sceVu0FVECTOR rot;
-    unsigned int color;
-    float intensity;
-};
-
-struct alignas(16) ConeLightFrameWork {
-    unsigned int myID;
-    unsigned int flag;
-    sceVu0FVECTOR trans;
-    sceVu0FVECTOR rot;
-    unsigned int color;
-    float intensity;
-    float farDownStart;
-    float farDownEnd;
-    float hotSpot;
-    float fallOff;
-};
-
-struct alignas(16) OmniLightFrameWork {
-    unsigned int myID;
-    unsigned int flag;
-    sceVu0FVECTOR trans;
-    unsigned int color;
-    float intensity;
-    float farDownStart;
-    float farDownEnd;
 };
 
 struct FrameNote {
@@ -2133,19 +2104,22 @@ template <typename T> struct ccStreamPool {
         data = 0;
         num = cap = 0;
     }
+    std::span<T> Items()
+    {
+        return { data, static_cast<size_t>(num) };
+    }
     void Reset()
     {
-        for (int i = 0; i < num; i++) {
-            data[i].hasPrev = 0;
-            data[i].hasCurr = 0;
+        for (auto& slot : Items()) {
+            slot.hasPrev = slot.hasCurr = 0;
         }
     }
     void BeginFrame()
     {
-        for (int i = 0; i < num; i++) {
-            if (data[i].hasCurr) {
-                data[i].prev = data[i].curr;
-                data[i].hasPrev = 1;
+        for (auto& slot : Items()) {
+            if (slot.hasCurr) {
+                slot.prev = slot.curr;
+                slot.hasPrev = 1;
             }
         }
     }
@@ -2412,9 +2386,7 @@ void ccStream::InterpInit()
     interp->idMap = static_cast<int*>(malloc(chunkIndexNum * sizeof(int)));
     if (interp->idMap) {
         interp->idMapNum = chunkIndexNum;
-        for (unsigned int i = 0; i < chunkIndexNum; i++) {
-            interp->idMap[i] = -1;
-        }
+        std::fill_n(interp->idMap, chunkIndexNum, -1);
     }
 }
 void ccStream::InterpDestroy()
@@ -2456,8 +2428,7 @@ void ccStream::InterpBeginFrame()
     if (!interp) {
         return;
     }
-    // Back to the last decoded state: the decoder reads some of it back (an effect's transparency for its
-    // restart, the camera's fov and a light's values when a frame leaves them out).
+    // Restore decoded values before reading a frame that may omit them.
     InterpApply(1.0f);
     interp->objs.BeginFrame();
     interp->mats.BeginFrame();
@@ -2537,6 +2508,16 @@ static void ccStreamRecordObj(
     s->curr.dispSW = dispSW;
     s->hasCurr = 1;
 }
+static void Set_Material_UV(const ccAnmModifyMat& binding, float u, float v)
+{
+    const u16 offset_u = static_cast<u16>(static_cast<int>(4096.0f * u));
+    const u16 offset_v = static_cast<u16>(static_cast<int>(4096.0f * v));
+    for (auto* material : binding.substitutes) {
+        material->u = offset_u - material->chunk->cropU;
+        material->v = offset_v - material->chunk->cropV;
+    }
+}
+
 static void ccStreamRecordMat(ccStream* st, unsigned int myID, ccAnmModifyMat* mma, float uf, float vf)
 {
     if (!ccCanRecord(st)) {
@@ -2583,9 +2564,9 @@ static void ccStreamRecordShadow(ccStream* st, ccStreamShadow* shadow)
     }
     ccStreamInterp* ip = st->interp;
     ccStreamShadowSlot* s = 0;
-    for (int i = 0; i < ip->shadows.num; i++) {
-        if (ip->shadows.data[i].shadow == shadow) {
-            s = &ip->shadows.data[i];
+    for (auto& slot : ip->shadows.Items()) {
+        if (slot.shadow == shadow) {
+            s = &slot;
             break;
         }
     }
@@ -2648,22 +2629,30 @@ static ccStreamLightPose* Begin_Light(ccStream* st, u32 id, Light* light, u16 ki
     s->hasCurr = 1;
     return &s->curr;
 }
+template <typename Light>
+static void Set_Cone(Light& light, float hot_spot, float fall_off)
+{
+    light.hotSpot = hot_spot;
+    light.fallOff = fall_off;
+    if constexpr (requires { light.fallOff2; }) {
+        light.fallOff2 = fall_off * fall_off;
+    }
+    else {
+        light.hotSpotTan = tanf(hot_spot);
+        light.fallOffTan = tanf(fall_off);
+    }
+}
+
 int ccStream::InterpApply(float t)
 {
     if (!interp) {
         return 0;
     }
-    if (t < 0.0f) {
-        t = 0.0f;
-    }
-    else if (t > 1.0f) {
-        t = 1.0f;
-    }
+    t = std::clamp(t, 0.0f, 1.0f);
     // The decoder already applied the new shot. Hide new slots until the cut.
     const bool hold = interp->camCut && t < 1.0f;
     const float st = hold ? 0.0f : t;
-    for (int i = 0; i < interp->objs.num; i++) {
-        ccStreamObjSlot& s = interp->objs.data[i];
+    for (const auto& s : interp->objs.Items()) {
         if (!s.hasCurr || !s.coord) {
             continue;
         }
@@ -2732,8 +2721,7 @@ int ccStream::InterpApply(float t)
             ccApplyObjPose(s.coord, s.prev, s.curr, canLerp, st);
         }
     }
-    for (int i = 0; i < interp->mats.num; i++) {
-        ccStreamMatSlot& s = interp->mats.data[i];
+    for (const auto& s : interp->mats.Items()) {
         if (!s.hasCurr || !s.mma || (hold && !s.hasPrev)) {
             continue;
         }
@@ -2742,15 +2730,9 @@ int ccStream::InterpApply(float t)
             uf = fabsf(s.curr.u - s.prev.u) < 0.05f ? ccLerp(s.prev.u, s.curr.u, st) : s.prev.u;
             vf = fabsf(s.curr.v - s.prev.v) < 0.05f ? ccLerp(s.prev.v, s.curr.v, st) : s.prev.v;
         }
-        short su = static_cast<short>(static_cast<int>(4096.0f * uf));
-        short sv = static_cast<short>(static_cast<int>(4096.0f * vf));
-        for (ccMaterial* mat : s.mma->substitutes) {
-            mat->u = su - mat->chunk->cropU;
-            mat->v = sv - mat->chunk->cropV;
-        }
+        Set_Material_UV(*s.mma, uf, vf);
     }
-    for (int i = 0; i < interp->morphs.num; i++) {
-        ccStreamMorphSlot& s = interp->morphs.data[i];
+    for (const auto& s : interp->morphs.Items()) {
         if (!s.hasCurr || !s.morpher) {
             continue;
         }
@@ -2791,8 +2773,7 @@ int ccStream::InterpApply(float t)
         }
         s.morpher->SetTargetNum(outNum);
     }
-    for (int i = 0; i < interp->shadows.num; i++) {
-        ccStreamShadowSlot& s = interp->shadows.data[i];
+    for (const auto& s : interp->shadows.Items()) {
         if (!s.hasCurr || !s.shadow) {
             continue;
         }
@@ -2824,8 +2805,7 @@ int ccStream::InterpApply(float t)
             ccLerpN(ambient, interp->prevAmb, interp->currAmb, st, 3);
         }
     }
-    for (int i = 0; i < interp->lights.num; i++) {
-        ccStreamLightSlot& s = interp->lights.data[i];
+    for (const auto& s : interp->lights.Items()) {
         if (!s.hasCurr || !s.light) {
             continue;
         }
@@ -2843,63 +2823,47 @@ int ccStream::InterpApply(float t)
             lp.hotSpot = ccLerp(s.prev.hotSpot, s.curr.hotSpot, st);
             lp.fallOff = ccLerp(s.prev.fallOff, s.curr.fallOff, st);
         }
+        auto apply = [&](auto& light) {
+            sceVu0CopyVector(light.color, lp.color);
+            light.intensity = lp.intensity;
+            if constexpr (requires { light.farDownStart; }) {
+                light.farDownStart = lp.farDownStart;
+                light.farDownEnd = lp.farDownEnd;
+            }
+            if constexpr (requires { light.hotSpot; }) {
+                Set_Cone(light, lp.hotSpot, lp.fallOff);
+            }
+        };
         switch (s.kind) {
-        case 0x602: {
-            ccDistantLight* dl = static_cast<ccDistantLight*>(s.light);
-            ccSetCoordMatPosQuatScale(s.light, 0, lp.quat, 0);
-            sceVu0CopyVector(dl->color, lp.color);
-            dl->intensity = lp.intensity;
+        case 0x602:
+            ccSetCoordMatPosQuatScale(s.light, nullptr, lp.quat, nullptr);
+            apply(*static_cast<ccDistantLight*>(s.light));
             break;
-        }
-        case 0x604: {
-            ccDirectLight* dl = static_cast<ccDirectLight*>(s.light);
-            ccSetCoordMatPosQuatScale(s.light, lp.pos, lp.quat, 0);
-            sceVu0CopyVector(dl->color, lp.color);
-            dl->intensity = lp.intensity;
-            dl->farDownStart = lp.farDownStart;
-            dl->farDownEnd = lp.farDownEnd;
-            dl->hotSpot = lp.hotSpot;
-            dl->fallOff = lp.fallOff;
-            dl->fallOff2 = lp.fallOff * lp.fallOff;
+        case 0x604:
+            ccSetCoordMatPosQuatScale(s.light, lp.pos, lp.quat, nullptr);
+            apply(*static_cast<ccDirectLight*>(s.light));
             break;
-        }
-        case 0x606: {
-            ccSpotLight* sl = static_cast<ccSpotLight*>(s.light);
-            ccSetCoordMatPosQuatScale(s.light, lp.pos, lp.quat, 0);
-            sceVu0CopyVector(sl->color, lp.color);
-            sl->intensity = lp.intensity;
-            sl->hotSpot = lp.hotSpot;
-            sl->hotSpotTan = tanf(lp.hotSpot);
-            sl->fallOff = lp.fallOff;
-            sl->fallOffTan = tanf(lp.fallOff);
-            sl->farDownStart = lp.farDownStart;
-            sl->farDownEnd = lp.farDownEnd;
+        case 0x606:
+            ccSetCoordMatPosQuatScale(s.light, lp.pos, lp.quat, nullptr);
+            apply(*static_cast<ccSpotLight*>(s.light));
             break;
-        }
         case 0x608: {
-            ccOmniLight* ol = static_cast<ccOmniLight*>(s.light);
-            sceVu0FVECTOR tv = { lp.pos[0], lp.pos[1], lp.pos[2], 1.0f };
-            sceVu0UnitMatrix(s.light->matrix);
-            sceVu0TransMatrix(s.light->matrix, s.light->matrix, tv);
-            s.light->matCalcSW = 1;
-            sceVu0CopyVector(ol->color, lp.color);
-            ol->intensity = lp.intensity;
-            ol->farDownStart = lp.farDownStart;
-            ol->farDownEnd = lp.farDownEnd;
-            ol->farDownEnd2 = lp.farDownEnd * lp.farDownEnd;
+            auto* light = static_cast<ccOmniLight*>(s.light);
+            sceVu0FVECTOR position = { lp.pos[0], lp.pos[1], lp.pos[2], 1.0f };
+            light->SetTransMatrix(position);
+            apply(*light);
+            light->farDownEnd2 = lp.farDownEnd * lp.farDownEnd;
             break;
         }
         }
     }
     if (hold) {
         // A track starting on this cut has no earlier keyframe to restore.
-        for (int index = 0; index < interp->savedMatrices.num; ++index) {
-            auto& saved = interp->savedMatrices.data[index];
+        for (auto& saved : interp->savedMatrices.Items()) {
             sceVu0CopyMatrix(saved.coord->matrix, saved.matrix);
             saved.coord->matCalcSW = 1;
         }
-        for (int index = 0; index < interp->savedUVs.num; ++index) {
-            const auto& saved = interp->savedUVs.data[index];
+        for (const auto& saved : interp->savedUVs.Items()) {
             saved.material->u = saved.u;
             saved.material->v = saved.v;
         }
@@ -2937,8 +2901,7 @@ void ccStream::DecodeFrameSection()
     unsigned int decf;
     int add;
     FrameHasPcm = false;
-    if (noteRoot) { // (DelAll on none does nothing; a member call through null is undefined in C++)
-
+    if (noteRoot) {
         noteRoot->DelAll();
     }
     noteRoot = 0;
@@ -3174,28 +3137,16 @@ void ccStream::DecodeF_Pcm()
 
 void ccStream::DecodeF_Material()
 {
-    ccAnmModifyMat* mma;
-    unsigned int myID;
-    unsigned int flag;
-    S1 s = {};
-
-    myID = readBuff->ReadU32();
-    flag = readBuff->ReadU32();
-
-    if (!(flag & 2)) {
-        s.uf = readBuff->ReadFloat();
-        s.vf = readBuff->ReadFloat();
-    } // 12 fractional bits; wraps as signed 16-bit
-    s.u = static_cast<int>(4096.0f * s.uf);
-    s.v = static_cast<int>(4096.0f * s.vf);
-
-    mma = (ccAnmModifyMat*)SubstOf(this, myID);
-    if (mma) {
-        ccStreamRecordMat(this, myID, mma, s.uf, s.vf);
-        for (auto* material : mma->substitutes) {
-            material->u = static_cast<unsigned short>(s.u) - material->chunk->cropU;
-            material->v = static_cast<unsigned short>(s.v) - material->chunk->cropV;
-        }
+    const u32 id = readBuff->ReadU32();
+    const u32 flags = readBuff->ReadU32();
+    float u = 0.0f, v = 0.0f;
+    if (!(flags & 2)) {
+        u = readBuff->ReadFloat();
+        v = readBuff->ReadFloat();
+    }
+    if (auto* binding = static_cast<ccAnmModifyMat*>(SubstOf(this, id))) {
+        ccStreamRecordMat(this, id, binding, u, v);
+        Set_Material_UV(*binding, u, v);
     }
 }
 
@@ -3335,66 +3286,48 @@ void ccStream::DecodeF_Obj()
     }
 }
 
+static float Read_Radians(ccStreamReader& reader)
+{
+    return (3.1415927f * reader.ReadFloat()) / 180.0f;
+}
+
 void ccStream::DecodeF_Camera()
 {
-    ccCam* cam;
-    unsigned int myID;
-    unsigned int flag;
-    sceVu0FVECTOR pos;
-    sceVu0FVECTOR rot;
-
-    myID = readBuff->ReadU32();
-    flag = readBuff->ReadU32();
-
-    cam = (ccCam*)SubstOf(this, myID);
-    if (cam) {
-        if (!(flag & 1)) {
-            if (!(flag & 2)) {
-                pos[0] = readBuff->ReadFloat();
-            }
-            if (!(flag & 4)) {
-                pos[1] = readBuff->ReadFloat();
-            }
-            if (!(flag & 8)) {
-                pos[2] = readBuff->ReadFloat();
-            }
-            if (!(flag & 16)) {
-                rot[0] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-            }
-            if (!(flag & 32)) {
-                rot[1] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-            }
-            if (!(flag & 64)) {
-                rot[2] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-            }
-            if (!(flag & 0x80)) {
-                rot[3] = readBuff->ReadFloat();
-            }
-            if (!(flag & 0x100)) {
-                cam->viewRange = readBuff->ReadFloat();
-            }
-            cptr = cam;
-            cam->SetMatrix_PosRotXYZ(pos, rot);
-            sceVu0CopyVector(camPos, pos);
-            sceVu0CopyVector(camRot, rot);
-            if (ccCanRecord(this)) {
-                interp->camCurr.cam = cam;
-                memcpy(interp->camCurr.pos, camPos, sizeof(interp->camCurr.pos));
-                ccQuatFromEuler(interp->camCurr.quat, camRot[0], camRot[1], camRot[2], 1);
-                interp->camCurr.fov = cam->viewRange;
-                interp->camHasCurr = 1;
-            }
+    const u32 id = readBuff->ReadU32();
+    const u32 flags = readBuff->ReadU32();
+    auto* camera = static_cast<ccCam*>(SubstOf(this, id));
+    if (!camera) {
+        readBuff->ReadStruct(nullptr, 8 * sizeof(float));
+        return;
+    }
+    if (flags & 1) {
+        return;
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!(flags & (2u << axis))) {
+            camPos[axis] = readBuff->ReadFloat();
         }
     }
-    else {
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!(flags & (16u << axis))) {
+            camRot[axis] = Read_Radians(*readBuff);
+        }
+    }
+    if (!(flags & 0x80)) {
+        camRot[3] = readBuff->ReadFloat();
+    }
+    if (!(flags & 0x100)) {
+        camera->viewRange = readBuff->ReadFloat();
+    }
+    cptr = camera;
+    camera->SetMatrix_PosRotXYZ(camPos, camRot);
+    if (ccCanRecord(this)) {
+        auto& pose = interp->camCurr;
+        pose.cam = camera;
+        memcpy(pose.pos, camPos, sizeof(pose.pos));
+        ccQuatFromEuler(pose.quat, camRot[0], camRot[1], camRot[2], 1);
+        pose.fov = camera->viewRange;
+        interp->camHasCurr = 1;
     }
 }
 
@@ -3417,175 +3350,75 @@ void ccStream::DecodeF_Ambient()
 
 void ccStream::DecodeF_DistantLight()
 {
-    DistantLightFrameWork s[1];
-    ccDistantLight* light;
-
-    s->myID = readBuff->ReadU32();
-    s->flag = readBuff->ReadU32();
-
-    light = (ccDistantLight*)SubstOf(this, s->myID);
-    if (light) {
-        s->rot[0] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->rot[1] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->rot[2] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->color = readBuff->ReadU32();
-        auto* pose = Begin_Light(this, s->myID, light, 0x602, nullptr, s->rot);
-        light->SetMatrix_RotZYX(s->rot);
-        ccSetColor(light->color, s->color, 1.0f);
-        if (s->flag & 0x20) {
-            s->intensity = readBuff->ReadFloat();
-            light->intensity = s->intensity;
+    const u32 id = readBuff->ReadU32();
+    const u32 flags = readBuff->ReadU32();
+    sceVu0FVECTOR rotation = { Read_Radians(*readBuff), Read_Radians(*readBuff), Read_Radians(*readBuff) };
+    const u32 color = readBuff->ReadU32();
+    const float intensity = flags & 0x20 ? readBuff->ReadFloat() : 0.0f;
+    if (auto* light = static_cast<ccDistantLight*>(SubstOf(this, id))) {
+        auto* pose = Begin_Light(this, id, light, 0x602, nullptr, rotation);
+        light->SetMatrix_RotZYX(rotation);
+        ccSetColor(light->color, color, 1.0f);
+        if (flags & 0x20) {
+            light->intensity = intensity;
         }
         Copy_Light(pose, light);
     }
-    else {
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadU32();
-        if (s->flag & 0x20) {
-            readBuff->ReadFloat();
-        }
+}
+
+template <typename Light>
+static void Decode_Cone_Light(ccStream& stream, u16 kind)
+{
+    auto& reader = *stream.readBuff;
+    const u32 id = reader.ReadU32();
+    reader.ReadU32(); // flags
+    auto* light = static_cast<Light*>(SubstOf(&stream, id));
+    if (!light) {
+        reader.ReadStruct(nullptr, 12 * sizeof(u32));
+        return;
     }
+    sceVu0FVECTOR position = { reader.ReadFloat(), reader.ReadFloat(), reader.ReadFloat(), 1.0f };
+    sceVu0FVECTOR rotation = { Read_Radians(reader), Read_Radians(reader), Read_Radians(reader) };
+    auto* pose = Begin_Light(&stream, id, light, kind, position, rotation);
+    light->SetMatrix_PosRotZYX(position, rotation);
+    ccSetColor(light->color, reader.ReadU32(), 1.0f);
+    light->intensity = reader.ReadFloat();
+    const float hot_spot = kind == 0x606 ? Read_Radians(reader) * 0.5f : reader.ReadFloat();
+    const float fall_off = kind == 0x606 ? Read_Radians(reader) * 0.5f : reader.ReadFloat();
+    Set_Cone(*light, hot_spot, fall_off);
+    light->farDownStart = reader.ReadFloat();
+    light->farDownEnd = reader.ReadFloat();
+    Copy_Light(pose, light);
 }
 
 void ccStream::DecodeF_DirectLight()
 {
-    ConeLightFrameWork s[1];
-    ccDirectLight* light;
-
-    s->myID = readBuff->ReadU32();
-    s->flag = readBuff->ReadU32();
-
-    light = (ccDirectLight*)SubstOf(this, s->myID);
-    if (light) {
-        s->trans[0] = readBuff->ReadFloat();
-        s->trans[1] = readBuff->ReadFloat();
-        s->trans[2] = readBuff->ReadFloat();
-        s->trans[3] = 1.0f;
-        s->rot[0] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->rot[1] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->rot[2] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->color = readBuff->ReadU32();
-        s->intensity = readBuff->ReadFloat();
-        s->hotSpot = readBuff->ReadFloat();
-        s->fallOff = readBuff->ReadFloat();
-        s->farDownStart = readBuff->ReadFloat();
-        s->farDownEnd = readBuff->ReadFloat();
-        auto* pose = Begin_Light(this, s->myID, light, 0x604, s->trans, s->rot);
-        ccSetColor(light->color, s->color, 1.0f);
-        light->intensity = s->intensity;
-        light->SetMatrix_PosRotZYX(s->trans, s->rot);
-        light->farDownStart = s->farDownStart;
-        light->farDownEnd = s->farDownEnd;
-        light->hotSpot = s->hotSpot;
-        light->fallOff = s->fallOff;
-        light->fallOff2 = light->fallOff * light->fallOff;
-        Copy_Light(pose, light);
-    }
-    else {
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadU32();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-    }
+    Decode_Cone_Light<ccDirectLight>(*this, 0x604);
 }
 
 void ccStream::DecodeF_SpotLight()
 {
-    ConeLightFrameWork s[1];
-    ccSpotLight* light;
-
-    s->myID = readBuff->ReadU32();
-    s->flag = readBuff->ReadU32();
-
-    light = (ccSpotLight*)SubstOf(this, s->myID);
-    if (light) {
-        s->trans[0] = readBuff->ReadFloat();
-        s->trans[1] = readBuff->ReadFloat();
-        s->trans[2] = readBuff->ReadFloat();
-        s->trans[3] = 1.0f;
-        s->rot[0] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->rot[1] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->rot[2] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
-        s->color = readBuff->ReadU32();
-        s->intensity = readBuff->ReadFloat();
-        s->hotSpot = ((3.1415927f * readBuff->ReadFloat()) / 180.0f) / 2.0f;
-        s->fallOff = ((3.1415927f * readBuff->ReadFloat()) / 180.0f) / 2.0f;
-        s->farDownStart = readBuff->ReadFloat();
-        s->farDownEnd = readBuff->ReadFloat();
-        auto* pose = Begin_Light(this, s->myID, light, 0x606, s->trans, s->rot);
-        light->SetMatrix_PosRotZYX(s->trans, s->rot);
-        ccSetColor(light->color, s->color, 1.0f);
-        light->intensity = s->intensity;
-        light->hotSpot = s->hotSpot;
-        light->hotSpotTan = tanf(light->hotSpot);
-        light->fallOff = s->fallOff;
-        light->fallOffTan = tanf(light->fallOff);
-        light->farDownStart = s->farDownStart;
-        light->farDownEnd = s->farDownEnd;
-        Copy_Light(pose, light);
-    }
-    else {
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadU32();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-    }
+    Decode_Cone_Light<ccSpotLight>(*this, 0x606);
 }
 
 void ccStream::DecodeF_OmniLight()
 {
-    OmniLightFrameWork s[1];
-    ccOmniLight* light;
-
-    s->myID = readBuff->ReadU32();
-    s->flag = readBuff->ReadU32();
-
-    light = (ccOmniLight*)SubstOf(this, s->myID);
-    if (light) {
-        s->trans[0] = readBuff->ReadFloat();
-        s->trans[1] = readBuff->ReadFloat();
-        s->trans[2] = readBuff->ReadFloat();
-        s->trans[3] = 1.0f;
-        s->color = readBuff->ReadU32();
-        s->intensity = readBuff->ReadFloat();
-        s->farDownStart = readBuff->ReadFloat();
-        s->farDownEnd = readBuff->ReadFloat();
-        auto* pose = Begin_Light(this, s->myID, light, 0x608, s->trans, nullptr);
-        light->SetTransMatrix(s->trans);
-        ccSetColor(light->color, s->color, 1.0f);
-        light->intensity = s->intensity;
-        light->farDownStart = s->farDownStart;
-        light->farDownEnd = s->farDownEnd;
-        light->farDownEnd2 = light->farDownEnd * light->farDownEnd;
-        Copy_Light(pose, light);
+    const u32 id = readBuff->ReadU32();
+    readBuff->ReadU32(); // flags
+    auto* light = static_cast<ccOmniLight*>(SubstOf(this, id));
+    if (!light) {
+        readBuff->ReadStruct(nullptr, 7 * sizeof(u32));
+        return;
     }
-    else {
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadU32();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-        readBuff->ReadFloat();
-    }
+    sceVu0FVECTOR position = { readBuff->ReadFloat(), readBuff->ReadFloat(), readBuff->ReadFloat(), 1.0f };
+    auto* pose = Begin_Light(this, id, light, 0x608, position, nullptr);
+    light->SetTransMatrix(position);
+    ccSetColor(light->color, readBuff->ReadU32(), 1.0f);
+    light->intensity = readBuff->ReadFloat();
+    light->farDownStart = readBuff->ReadFloat();
+    light->farDownEnd = readBuff->ReadFloat();
+    light->farDownEnd2 = light->farDownEnd * light->farDownEnd;
+    Copy_Light(pose, light);
 }
 
 void ccStream::DecodeF_Note(unsigned int time)
@@ -3989,13 +3822,6 @@ void ccAnm::InitAnmCtrlWork(ccAnmCtrl* c, ccAnmIndex* anmIndex)
     ResetAnmCtrlWork(wp);
 }
 
-// Offset is relative to the material's crop origin
-static inline void SetMaterialUV(ccMaterial* material, int u, int v)
-{
-    material->u = u - material->chunk->cropU;
-    material->v = v - material->chunk->cropV;
-}
-
 void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time, float run_blend)
 {
     char* work;
@@ -4059,21 +3885,11 @@ void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time, float run_blend)
         break;
     }
     case 0x202: {
-        S1* s = static_cast<S1*>(ccSpadAlloc(sizeof(S1)));
-        ccAnmMatCtrl* ctrl = (ccAnmMatCtrl*)wp->ctrl;
-        ccAnmModifyMat* mma;
-        ccAnmCtrlFloatUV_Set(s->uf, work, time, ctrl->flag.upos, 0.0f);
-        ccAnmCtrlFloatUV_Set(s->vf, work, time, ctrl->flag.vpos, 0.0f);
-
-        s->u = (int)(4096.0f * s->uf);
-        s->v = (int)(4096.0f * s->vf);
-
-        mma = (ccAnmModifyMat*)wp->anmIndex->subst;
-        for (auto* material : mma->substitutes) {
-            SetMaterialUV(material, s->u, s->v);
-        }
-        ccSpadFree(s);
-
+        auto* ctrl = static_cast<ccAnmMatCtrl*>(wp->ctrl);
+        float u = 0.0f, v = 0.0f;
+        ccAnmCtrlFloatUV_Set(u, work, time, ctrl->flag.upos, 0.0f);
+        ccAnmCtrlFloatUV_Set(v, work, time, ctrl->flag.vpos, 0.0f);
+        Set_Material_UV(*static_cast<ccAnmModifyMat*>(wp->anmIndex->subst), u, v);
         break;
     }
     case 0x603: {

@@ -1258,7 +1258,6 @@ void frame()
     }
 
     CoopLabel coop = coop_label();
-    bool hud_edit = settings::get().hud_edit_mode;
     static bool shown = false;
 #ifdef IMOQ_UI_MODS
     bool ui_mods_on = ui_mods::active(); // (UI mods draw every frame, the overlay's windows closed or not)
@@ -1292,11 +1291,12 @@ void frame()
 #endif
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigNavCursorVisibleAlways = sControllerMenu;
-    io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+    constexpr ImGuiConfigFlags navigation_flags = ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags &= ~navigation_flags;
     if (navigate) {
-        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+        io.ConfigFlags |= navigation_flags;
     }
-    if (sControllerMenu) {
+    else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
     if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice) { shown = g_drawn = false; return; }
@@ -1327,10 +1327,10 @@ void frame()
         }
         else {
             Close_Panels();
-            hud_edit = false;
             sFocusToolbar = true;
         }
     }
+    const bool hud_edit = settings::get().hud_edit_mode;
 #ifdef IMOQ_UI_MODS
     if (ui_mods_on) {
         ui_mods::frame(); // (first: the mods' parts are under the overlay's windows)
@@ -1339,7 +1339,6 @@ void frame()
 
     if (coop.text) draw_coop_label(coop);
     if (notice) { // (autosave's notice: top centre, fading)
-        ImGuiIO& io = ImGui::GetIO();
         float left = (float)(g_autosave_until - SDL_GetTicks()) / 1000.0f;
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, px(12)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.7f * std::min(1.0f, left));

@@ -17,6 +17,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 #include "system/thread.h"
 #include "system/syslayer.h"
 #include "system/sysmem.h"
+#include <algorithm>
 #include <cstring>
 #include <iterator>
 #include <span>
@@ -38,6 +39,9 @@ void ccStream::Init(ccStreamReader* _reader)
     cnoObjRoot = 0;
     cnoCameraRoot = 0;
     cptr = &defaultCamera;
+    std::memset(camPos, 0, sizeof(camPos));
+    std::memset(camRot, 0, sizeof(camRot));
+    camPos[3] = 1.0f;
     sceVu0CopyVector(ambient, ccDefAmbientColor);
     defaultShadow = 0;
     defaultLayer = 0;
@@ -1828,157 +1832,130 @@ inline void ccStream::DrawScene()
     ccDrawEnv::active = env;
 }
 
-// flag bits: 0 loop, 1 print status, 2 hold last frame
+namespace {
+
+struct StreamClock {
+    bool Started, SkipSetupDelta, Synced;
+    int Decoded;
+    double Frame, Phase, DrainTime;
+
+    int Advance_Audio(bool has_packet)
+    {
+        constexpr double stream_hz = 30000.0 / 1001.0;
+        constexpr u32 target_queue = 7000;
+        const double seconds = PC_Dt60() * (1001.0 / 60000.0);
+        const u32 queued = PC_PcmQueuedFrames();
+        if (!Synced) {
+            // Let the audio prebuffer drain for at most half a second.
+            Phase = 0.0;
+            if (queued > target_queue && DrainTime < 0.5) {
+                DrainTime += std::min(seconds, 0.05);
+            }
+            else {
+                Synced = true;
+            }
+            return 0;
+        }
+
+        Frame += seconds * stream_hz;
+        // Video can outlast the last audio packet.
+        if (has_packet && queued) {
+            const double target = Decoded + (target_queue - static_cast<double>(queued)) * (stream_hz / 48000.0);
+            const double error = target - Frame;
+            Frame = fabs(error) > 2.0 ? target : Frame + error * std::min(seconds * 4.0, 1.0);
+        }
+        Frame = std::max(Frame, static_cast<double>(Decoded));
+        const int ticks = std::min(static_cast<int>(Frame) - Decoded, 4);
+        Decoded += ticks;
+        Phase = std::min(Frame - Decoded, 1.0);
+        return ticks;
+    }
+
+    int Advance(const ccStream& stream, bool dynamic)
+    {
+        if (!Started) {
+            Started = SkipSetupDelta = true;
+            return 1;
+        }
+        if (!dynamic) {
+            return 1;
+        }
+        if ((stream.ctrl & 1) && !(stream.ctrl & 4)) {
+            return 0;
+        }
+        const bool audio = stream.state & 0x80;
+        if (audio && PC_PcmClockActive() && stream.frameSpd == 256) {
+            return Advance_Audio(stream.FrameHasPcm);
+        }
+        if (SkipSetupDelta) {
+            SkipSetupDelta = false;
+            Phase = 0.0;
+            return 0;
+        }
+        Phase += audio ? PC_Dt60() * 0.5 : PC_DtScale();
+        const int ticks = static_cast<int>(floor(Phase));
+        Phase = ticks > 4 ? 0.0 : Phase - ticks;
+        return std::min(ticks, 4);
+    }
+};
+
+} // namespace
+
+// Flag bits 0, 1, 2 control looping, status display and holding the last frame.
 void ccStream::PlaySceneMain(ccTscb* tscb, unsigned int flag)
 {
-    static const double kStreamHz = 30000.0 / 1001.0;
-    int first_decode = 1;
-    int skip_first_dt = 0;
-    int decoded = 0;
-    int pcm_synced = 0;
-    double smooth_frame = 0.0;
-    int decoded_after_first = 0;
-    double drain_wait_sec = 0.0;
-    double stream_phase = 0.0;
+    StreamClock clock{};
     if (state & 0x80) {
         sysPcmSound.StartPlay();
     }
 
-    do {
-    top:
+    for (;;) {
         const bool dynamic = PC_DynamicTimestepActive();
-        if (!(state & 0x10)) {
-            int ticks = 1;
-            if (first_decode) {
-                first_decode = 0;
-                skip_first_dt = 1;
-            }
-            else if (dynamic) {
-                if ((ctrl & 1) && !(ctrl & 4)) {
-                    ticks = 0;
-                }
-                else if ((state & 0x80) && PC_PcmClockActive() && frameSpd == 256) {
-                    // Lock audio cutscenes to the host PCM queue without blocking EE: drain the prebuffer to classic's ~0.15 s
-                    // (7000 frames), then advance with dt and pull onto the live queue depth.
-                    double dt_sec = (double)PC_Dt60() * (1001.0 / 60000.0);
-                    unsigned int queued = PC_PcmQueuedFrames();
-                    if (!pcm_synced) {
-                        ticks = 0;
-                        stream_phase = 0.0;
-                        if (queued > 7000u && drain_wait_sec < 0.5) {
-                            drain_wait_sec += dt_sec > 0.05 ? 0.05 : dt_sec;
-                        }
-                        else {
-                            pcm_synced = 1;
-                        }
-                    }
-                    else {
-                        smooth_frame += dt_sec * kStreamHz;
-                        // Video can outlast the final audio packet.
-                        if (FrameHasPcm && queued) {
-                            double queue_target = (double)decoded_after_first + (7000.0 - (double)queued) * (kStreamHz / 48000.0);
-                            double err = queue_target - smooth_frame;
-                            if (err > 2.0 || err < -2.0) {
-                                smooth_frame = queue_target;
-                            }
-                            else {
-                                double k = dt_sec * 4.0;
-                                if (k > 1.0) {
-                                    k = 1.0;
-                                }
-                                smooth_frame += err * k;
-                            }
-                        }
-                        if (smooth_frame < (double)decoded_after_first) {
-                            smooth_frame = (double)decoded_after_first;
-                        }
-                        ticks = (int)floor(smooth_frame) - decoded_after_first;
-                        if (ticks > 4) {
-                            ticks = 4;
-                        }
-                        decoded_after_first += ticks;
-                        stream_phase = smooth_frame - (double)decoded_after_first;
-                        if (stream_phase > 1.0) {
-                            stream_phase = 1.0;
-                        }
-                    }
-                }
-                else if (skip_first_dt) {
-                    // Absorb the single frame dt spike from DecodeSetup() before advancing frame 2.
-                    skip_first_dt = 0;
-                    ticks = 0;
-                    stream_phase = 0.0;
-                }
-                else {
-                    // Streams with embedded PCM audio (state & 0x80) run at NTSC 29.97 Hz.
-                    double step = (state & 0x80) ? ((double)PC_Dt60() * 0.5) : (double)PC_DtScale();
-                    stream_phase += step;
-                    ticks = (int)floor(stream_phase);
-                    if (ticks > 4) {
-                        ticks = 4;
-                        stream_phase = 0.0;
-                    }
-                    else {
-                        stream_phase -= (double)ticks;
-                    }
+        const int ticks = state & 0x10 ? 0 : clock.Advance(*this, dynamic);
+        if (ticks > 0) {
+            drawLayerList->OffFlip();
+            for (int tick = 0; tick < ticks && !(state & 0x10); ++tick) {
+                DecodeFrameSection();
+                if (tick + 1 < ticks && !(state & 0x10)) {
+                    // The next decode clears pending notes.
+                    NoteProcess();
                 }
             }
-            if (ticks > 0) {
-                drawLayerList->OffFlip();
-                for (int t = 0; t < ticks && !(state & 0x10); t++) {
-                    DecodeFrameSection();
-                    decoded = 1;
-                    if (t + 1 < ticks && !(state & 0x10)) {
-                        // Process subtitle/BGM/FX notes before the next DecodeFrameSection clears noteRoot.
-                        NoteProcess();
-                    }
-                }
-                drawLayerList->OnFlip();
-            }
+            drawLayerList->OnFlip();
         }
 
         tscb->Breath(1);
         if (ctrl & 0x10) {
             ctrl &= ~0x10;
-            goto end;
+            break;
         }
         // The timing mode can change while the scene thread sleeps.
         if (dynamic && !PC_DynamicTimestepActive()) {
             InterpReset();
-            stream_phase = 0.0;
-            smooth_frame = decoded_after_first;
+            clock.Phase = 0.0;
+            clock.Frame = clock.Decoded;
         }
-        if (!dynamic || decoded) {
+        if (!dynamic || ticks > 0) {
             NoteProcess();
-            decoded = 0;
         }
-        interpAlpha = (!(state & 0x10) && !(ctrl & 1) && frameSpd == 256) ? (float)stream_phase : 1.0f;
+        interpAlpha = !(state & 0x10) && !(ctrl & 1) && frameSpd == 256 ? static_cast<float>(clock.Phase) : 1.0f;
         DrawScene();
         if (flag & 2) {
             PrtDebugStatus(0, 26);
         }
 
         if (!(state & 0x10)) {
-            goto top;
+            continue;
         }
-
         if (flag & 1) {
             ResetScene();
-            first_decode = 1;
-            pcm_synced = 0;
-            smooth_frame = 0.0;
-            decoded_after_first = 0;
-            drain_wait_sec = 0.0;
-            stream_phase = 0.0;
-            goto top;
+            clock = {};
         }
-
-        if (!(flag & 4)) {
+        else if (!(flag & 4)) {
+            tscb->Breath(2);
             break;
         }
-    } while (flag & 4);
-    tscb->Breath(2);
-end:
+    }
     DelSceneObject();
     state |= 0x20;
 }

@@ -127,8 +127,8 @@ private:
         uint8_t blend_mode, VkSampleCountFlagBits samples, VkPipeline& out,
         const VkPipelineDepthStencilStateCreateInfo* ds = nullptr);
 
-    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, uint32_t features);
-    VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write, uint32_t features);
+    enum class DrawType { StaticMesh, SkinnedMesh, UiTriangles, UiLines };
+    VkPipeline Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features);
 
     void transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
         VkImageLayout old_l, VkImageLayout new_l,

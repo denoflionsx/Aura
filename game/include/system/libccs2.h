@@ -179,14 +179,6 @@ public:
     unsigned short id : 6;
 }; /* size 0x8 */
 
-class S1 {
-public:
-    /* 0x00 */ float uf;
-    /* 0x04 */ float vf;
-    /* 0x08 */ unsigned short u;
-    /* 0x0A */ unsigned short v;
-}; /* size 0xC */
-
 class ccCpathIndex {
 public:
     char name[33];

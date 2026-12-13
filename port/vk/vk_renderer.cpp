@@ -747,15 +747,15 @@ void Renderer::prewarm_pipelines()
 {
     if (!known_keys_loaded_) load_pipeline_keys();
     auto t0 = std::chrono::steady_clock::now();
-    std::set<uint32_t> mesh = known_mesh_keys_, ui = known_ui_keys_;
-    for (uint32_t key : mesh) {
-        get_mesh_pipeline(static_cast<uint8_t>(key & 15), (key & 16) != 0, (key & 32) != 0, (key & 64) != 0, key >> 7);
+    for (uint32_t key : known_mesh_keys_) {
+        Get_Draw_Pipeline(key & 64u ? DrawType::SkinnedMesh : DrawType::StaticMesh, key & 15u, key & 16u, key & 32u, key >> 7);
     }
-    for (uint32_t key : ui) {
-        get_ui_pipeline(static_cast<uint8_t>(key & 15), (key & 16) != 0, (key & 32) != 0, (key & 64) != 0, key >> 7);
+    for (uint32_t key : known_ui_keys_) {
+        Get_Draw_Pipeline(key & 16u ? DrawType::UiLines : DrawType::UiTriangles, key & 15u, key & 32u, key & 64u, key >> 7);
     }
-    if (!mesh.empty() || !ui.empty()) {
-        ps2_log("[vk] %zu pipelines made ahead (%.1f ms)", mesh.size() + ui.size(),
+    const size_t count = known_mesh_keys_.size() + known_ui_keys_.size();
+    if (count) {
+        ps2_log("[vk] %zu pipelines made ahead (%.1f ms)", count,
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
 }
@@ -848,64 +848,47 @@ bool Renderer::create_pipelines()
         && create_fs_pipeline(SH_POST_VS, SH_POST_INVERT, pl_post_, rp_post_1x_blend_, 1, VK_SAMPLE_COUNT_1_BIT, pipe_post_invert_);
 }
 
-VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, uint32_t features)
+VkPipeline Renderer::Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features)
 {
-    uint32_t key = blend_mode | (depth_test ? 16u : 0u) | (depth_write ? 32u : 0u) | (is_skinned ? 64u : 0u) | (features << 7);
-    if (auto it = mesh_pipelines_.find(key); it != mesh_pipelines_.end()) return it->second;
+    const bool skinned = type == DrawType::SkinnedMesh;
+    const bool lines = type == DrawType::UiLines;
+    const bool ui = lines || type == DrawType::UiTriangles;
+    // Mesh and UI keys use different flag positions on disk.
+    const uint32_t flags = ui ? (lines ? 16u : 0u) | (depth_test ? 32u : 0u) | (depth_write ? 64u : 0u)
+                              : (depth_test ? 16u : 0u) | (depth_write ? 32u : 0u) | (skinned ? 64u : 0u);
+    const uint32_t key = blend_mode | flags | (features << 7);
+    auto& pipelines = ui ? ui_pipelines_ : mesh_pipelines_;
+    if (auto found = pipelines.find(key); found != pipelines.end()) {
+        return found->second;
+    }
 
+    const ShaderId vertex = ui ? SH_UI_VS : skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS;
+    const ShaderId fragment = ui ? SH_UI_FS : SH_MESH_FS;
     const VkSpecializationMapEntry entry { 0, 0, sizeof(features) };
     const VkSpecializationInfo specialization { 1, &entry, sizeof(features), &features };
-
-    VkPipelineShaderStageCreateInfo st[2] = {
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[is_skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS], "main", nullptr },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_MESH_FS], "main", &specialization },
+    const VkPipelineShaderStageCreateInfo stages[] = {
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[vertex], "main", nullptr },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[fragment], "main", &specialization },
     };
-    VkVertexInputBindingDescription bind { 0, sizeof(render::StaticVertex), VK_VERTEX_INPUT_RATE_VERTEX };
-    VkVertexInputAttributeDescription attrs[4] = {
+    static constexpr VkVertexInputAttributeDescription mesh_attributes[] = {
         { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 }, { 1, 0, VK_FORMAT_R32G32B32_SFLOAT, 12 },
         { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 24 },  { 3, 0, VK_FORMAT_R32G32_SFLOAT, 28 },
     };
-    VkPipelineVertexInputStateCreateInfo vi { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0,
-        is_skinned ? 0u : 1u, is_skinned ? nullptr : &bind, is_skinned ? 0u : 4u, is_skinned ? nullptr : attrs };
-    VkPipelineInputAssemblyStateCreateInfo ia { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, nullptr, 0, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_FALSE };
-    VkPipelineViewportStateCreateInfo vp { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, 1, nullptr, 1, nullptr };
-    VkPipelineRasterizationStateCreateInfo rs { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
-    rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE; rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; rs.lineWidth = 1.0f;
-    VkPipelineMultisampleStateCreateInfo ms { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr, 0, scene_samples_, VK_FALSE, 1.0f };
-    VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-    ds.depthTestEnable = depth_test ? VK_TRUE : VK_FALSE; ds.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
-    VkPipelineColorBlendAttachmentState cba = make_blend_state(blend_mode);
-    VkPipelineColorBlendStateCreateInfo cb { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr, 0, VK_FALSE, VK_LOGIC_OP_COPY, 1, &cba, {} };
-    VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-    VkPipelineDynamicStateCreateInfo dy { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dyn };
-    VkGraphicsPipelineCreateInfo pci { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, 2, st, &vi, &ia, nullptr, &vp, &rs, &ms, &ds, &cb, &dy, pl_mesh_, rp_scene_load_, 0, VK_NULL_HANDLE, -1 };
-
-    VkPipeline pipe = VK_NULL_HANDLE;
-    vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pci, nullptr, &pipe);
-    if (pipe && blend_mode < 16 && known_mesh_keys_.insert(key).second) known_keys_dirty_ = true;
-    return mesh_pipelines_[key] = pipe;
-}
-
-VkPipeline Renderer::get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write, uint32_t features)
-{
-    uint32_t key = blend_mode | (is_lines ? 16u : 0u) | (depth_test ? 32u : 0u) | (depth_write ? 64u : 0u) | (features << 7);
-    if (auto it = ui_pipelines_.find(key); it != ui_pipelines_.end()) return it->second;
-
-    const VkSpecializationMapEntry entry { 0, 0, sizeof(features) };
-    const VkSpecializationInfo specialization { 1, &entry, sizeof(features), &features };
-
-    VkPipelineShaderStageCreateInfo st[2] = {
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[SH_UI_VS], "main", nullptr },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_UI_FS], "main", &specialization },
-    };
-    VkVertexInputBindingDescription bind { 0, sizeof(render::UiVertex), VK_VERTEX_INPUT_RATE_VERTEX };
-    VkVertexInputAttributeDescription attrs[4] = {
+    static constexpr VkVertexInputAttributeDescription ui_attributes[] = {
         { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 }, { 1, 0, VK_FORMAT_R32G32_SFLOAT, 12 },
         { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 20 },  { 3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 24 },
     };
-    VkPipelineVertexInputStateCreateInfo vi { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, 1, &bind, 4, attrs };
+    const uint32_t stride = ui ? sizeof(render::UiVertex) : sizeof(render::StaticVertex);
+    const VkVertexInputBindingDescription binding { 0, stride, VK_VERTEX_INPUT_RATE_VERTEX };
+    VkPipelineVertexInputStateCreateInfo vi { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+    if (!skinned) {
+        vi.vertexBindingDescriptionCount = 1;
+        vi.pVertexBindingDescriptions = &binding;
+        vi.vertexAttributeDescriptionCount = 4;
+        vi.pVertexAttributeDescriptions = ui ? ui_attributes : mesh_attributes;
+    }
     VkPipelineInputAssemblyStateCreateInfo ia { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, nullptr, 0,
-        is_lines ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_FALSE };
+        lines ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_FALSE };
     VkPipelineViewportStateCreateInfo vp { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, 1, nullptr, 1, nullptr };
     VkPipelineRasterizationStateCreateInfo rs { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
     rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE; rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; rs.lineWidth = 1.0f;
@@ -916,12 +899,17 @@ VkPipeline Renderer::get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool dep
     VkPipelineColorBlendStateCreateInfo cb { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr, 0, VK_FALSE, VK_LOGIC_OP_COPY, 1, &cba, {} };
     VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo dy { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dyn };
-    VkGraphicsPipelineCreateInfo pci { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, 2, st, &vi, &ia, nullptr, &vp, &rs, &ms, &ds, &cb, &dy, pl_ui_, rp_scene_load_, 0, VK_NULL_HANDLE, -1 };
+    const VkPipelineLayout layout = ui ? pl_ui_ : pl_mesh_;
+    VkGraphicsPipelineCreateInfo pci { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, 2, stages, &vi, &ia, nullptr, &vp, &rs, &ms, &ds, &cb, &dy,
+        layout, rp_scene_load_, 0, VK_NULL_HANDLE, -1 };
 
     VkPipeline pipe = VK_NULL_HANDLE;
     vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pci, nullptr, &pipe);
-    if (pipe && blend_mode < 16 && known_ui_keys_.insert(key).second) known_keys_dirty_ = true;
-    return ui_pipelines_[key] = pipe;
+    auto& known_keys = ui ? known_ui_keys_ : known_mesh_keys_;
+    if (pipe && blend_mode < 16 && known_keys.insert(key).second) {
+        known_keys_dirty_ = true;
+    }
+    return pipelines[key] = pipe;
 }
 
 void Renderer::transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
@@ -1585,7 +1573,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 bound.ui_tex = VK_NULL_HANDLE;
             }
 
-            bind_pipe(get_mesh_pipeline(blend, z_test, pzw, is_skinned, features));
+            bind_pipe(Get_Draw_Pipeline(is_skinned ? DrawType::SkinnedMesh : DrawType::StaticMesh, blend, z_test, pzw, features));
             emit_geom();
             draws++;
             (is_skinned ? sk_draws : st_draws)++;
@@ -1639,7 +1627,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             const bool sharp_effect = !(dp.mat.prim & 0x100u) && s.upscale_filter == host::UpscaleFilter::SharpBilinear && tex->width > 1 && tex->height > 1;
             const uint32_t features = Fragment_Features(dp.mat, draw_first && atp.pass1_ate, use_fix, sharp_effect);
             auto draw_ui = [&](const UiPush& p, bool pzw) {
-                bind_pipe(get_ui_pipeline(blend, dp.is_lines, z_test, pzw, features));
+                bind_pipe(Get_Draw_Pipeline(dp.is_lines ? DrawType::UiLines : DrawType::UiTriangles, blend, z_test, pzw, features));
                 vkCmdPushConstants(cmd, pl_ui_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
                 vkCmdDraw(cmd, dp.vert_count, 1, 0, 0);
                 if (!to_map) { draws++; ui_draws++; }

@@ -14,7 +14,6 @@
 #include "ps2/ps2_log.h"
 #include "ps2/targeting.h"
 
-#include <cstddef>
 #include <imgui.h>
 
 #include <algorithm>
@@ -252,7 +251,7 @@ Source parse_source(const std::string& v)
 SDL_Gamepad* chosen_pad()
 {
     for (SDL_Gamepad* p : g_pads) {
-        if (SDL_GetGamepadID(p) == g_chosen) {
+        if (!g_chosen || SDL_GetGamepadID(p) == g_chosen) {
             return p;
         }
     }
@@ -683,14 +682,14 @@ void event(const SDL_Event& e)
         return;
     }
     case SDL_EVENT_GAMEPAD_REMOVED:
-        for (size_t i = 0; i < g_pads.size(); i++) {
-            if (SDL_GetGamepadID(g_pads[i]) == e.gdevice.which) {
-                if (g_pads[i] == chosen_pad()) {
+        for (auto pad = g_pads.begin(); pad != g_pads.end(); ++pad) {
+            if (SDL_GetGamepadID(*pad) == e.gdevice.which) {
+                if (*pad == chosen_pad()) {
                     sWaitForRelease = false;
                     g_capture = -1;
                 }
-                SDL_CloseGamepad(g_pads[i]);
-                g_pads.erase(g_pads.begin() + static_cast<std::ptrdiff_t>(i));
+                SDL_CloseGamepad(*pad);
+                g_pads.erase(pad);
                 break;
             }
         }
@@ -803,12 +802,12 @@ void event(const SDL_Event& e)
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
         if (g_capture >= 0 && Is_Selected_Gamepad(e.gbutton.which)) {
             // Bind a stick click on release so clicking both can cancel the rebind.
-            bool stick = e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK || e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK;
-            if (stick != (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
-                return;
+            const auto button_code = static_cast<SDL_GamepadButton>(e.gbutton.button);
+            const bool stick = button_code == SDL_GAMEPAD_BUTTON_LEFT_STICK || button_code == SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+            if (e.type == (stick ? SDL_EVENT_GAMEPAD_BUTTON_UP : SDL_EVENT_GAMEPAD_BUTTON_DOWN)) {
+                captured(button(button_code));
+                sWaitForRelease = true;
             }
-            captured(button(static_cast<SDL_GamepadButton>(e.gbutton.button)));
-            sWaitForRelease = true;
         }
         return;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
@@ -973,10 +972,11 @@ void update()
 {
     SDL_Gamepad* controller = chosen_pad();
     Update_Menu_Chord(controller);
+    const bool controller_menu = overlay::Controller_Menu();
 
     // The game's name entry asks for typed text while it's open (port/ps2/text_input.h).
     {
-        bool want = ps2::text::wanted() && !overlay::Controller_Menu();
+        bool want = ps2::text::wanted() && !controller_menu;
 #ifdef IMOQ_UI_MODS
         want = want && !ui_mods::menu_takes_pad(); // (a mod draws the registration screen: the keys are its text boxes')
 #endif
@@ -1109,7 +1109,7 @@ void update()
     }
     // Targeting: Tab, Shift+Tab, Esc (port/game/targeting.cpp).
     {
-        bool on = imoq_target_active() && !overlay::Controller_Menu() && !capturing() && !g_text_mode && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+        bool on = imoq_target_active() && !controller_menu && !capturing() && !g_text_mode && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
         static const SDL_Scancode target_keys[2] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE };
         static bool target_was[2];
         for (int i = 0; i < 2; i++) {
@@ -1160,7 +1160,7 @@ void update()
     auto pad_state = [&](const float* level, SDL_Gamepad* device, float push) {
         ps2::PadState pad;
         pad.connected = true;
-        const bool reserved = device && device == controller && (overlay::Controller_Menu() || sWaitForRelease);
+        const bool reserved = device && device == controller && (controller_menu || sWaitForRelease);
         if (!reserved && !capturing()) {
             for (int c = 0; c < kButtonControls; c++) {
                 if (level[c] >= 0.5f) {
@@ -1285,10 +1285,11 @@ void draw_window(bool* open)
     if (done) {
         save();
     }
+    const bool controller_menu = overlay::Controller_Menu();
     if (g_capture >= 0) {
         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Input for %s (Esc or L3 + R3 cancels)", kControls[g_capture].label);
     }
-    else if (overlay::Controller_Menu()) {
+    else if (controller_menu) {
         const char* clear = face_label(cur, SDL_GAMEPAD_BUTTON_NORTH);
         ImGui::TextDisabled("Select a binding to change it, %s to clear, + to add.", clear ? clear : "top face button");
     }
@@ -1317,7 +1318,7 @@ void draw_window(bool* open)
                     g_capture_slot = i;
                     g_capture_armed = false;
                 }
-                if (ImGui::IsItemClicked(ImGuiMouseButton_Right) || (overlay::Controller_Menu() && ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp))) {
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right) || (controller_menu && ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp))) {
                     remove = i;
                 }
                 ImGui::SameLine();
