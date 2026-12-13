@@ -8,14 +8,13 @@ import hashlib
 import http.server
 import ipaddress
 import json
-import os
-from pathlib import Path
 import secrets
 import socket
 import ssl
 import sys
+from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = Path(__file__).resolve().parents[1]
 
 # ---- RSA ----
 
@@ -166,35 +165,30 @@ def local_names():
     except OSError:
         pass
     try:  # the address of the default route (sends nothing)
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("192.0.2.1", 9))
-        names.add(s.getsockname()[0])
-        s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+            route.connect(("192.0.2.1", 9))
+            names.add(route.getsockname()[0])
     except OSError:
         pass
     return names
 
 
 def ensure_certificate(state, names):
-    os.makedirs(state, exist_ok=True)
-    cert, key, info = (os.path.join(state, f) for f in ("cert.pem", "key.pem", "names.json"))
+    state.mkdir(parents=True, exist_ok=True)
+    cert, key, info = (state / f for f in ("cert.pem", "key.pem", "names.json"))
     try:
-        with open(info) as f:
-            have = set(json.load(f))
-        if names <= have and os.path.exists(cert) and os.path.exists(key):
+        have = set(json.loads(info.read_text(encoding="utf-8")))
+        if names <= have and cert.is_file() and key.is_file():
             return cert, key, have, False
         names |= have
     except (OSError, ValueError):
         pass
     print("making a certificate (an RSA key: a few seconds)...", flush=True)
     k = rsa_key()
-    with open(key, "w") as f:
-        f.write(pem("RSA PRIVATE KEY", private_key_der(k)))
-    os.chmod(key, 0o600)
-    with open(cert, "w") as f:
-        f.write(pem("CERTIFICATE", certificate(k, sorted(names))))
-    with open(info, "w") as f:
-        json.dump(sorted(names), f)
+    key.write_text(pem("RSA PRIVATE KEY", private_key_der(k)), encoding="ascii")
+    key.chmod(0o600)
+    cert.write_text(pem("CERTIFICATE", certificate(k, sorted(names))), encoding="ascii")
+    info.write_text(json.dumps(sorted(names)), encoding="utf-8")
     return cert, key, names, True
 
 
@@ -208,17 +202,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dir", default=os.path.join(ROOT, "dist"))
+    parser.add_argument("--dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--bind", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8443)
-    parser.add_argument("--state", default=os.path.join(ROOT, "build", "update_server"))
+    parser.add_argument("--state", type=Path, default=ROOT / "build" / "update_server")
     parser.add_argument("--name", action="append", default=[], help="additional DNS name or IP for the certificate")
     args = parser.parse_args()
-    serve = os.path.realpath(args.dir)
-    state = os.path.realpath(args.state)
-    if not os.path.isdir(serve):
+    serve = args.dir.resolve()
+    state = args.state.resolve()
+    if not serve.is_dir():
         parser.error(f"No package directory at {serve}")
-    if Path(state).is_relative_to(serve):
+    if state.is_relative_to(serve):
         parser.error("Keep the TLS private key outside the directory being served.")
     names = local_names() if args.bind == "0.0.0.0" else {args.bind, "localhost", "127.0.0.1"}
     cert, key, names, new = ensure_certificate(state, names | set(args.name))
