@@ -886,6 +886,7 @@ ccChar* boss_part_char(int n)
 
 } // namespace
 
+void PC_UiShownHit(ccChar* target, ccChar* by); // port/game/ui_state.cpp
 int PC_NetServerProtect(ccChar* t); // (below)
 
 // boss.cpp: whether boss b is a copy of one the mmo server runs (its own decisions don't count).
@@ -959,6 +960,7 @@ const int kShield = 5000;  // the leader's enemy id shrugged a hit off: its shie
 
 void show_hit(ccChar* target, ccChar* by, int t, int p0)
 {
+    PC_UiShownHit(target, by); // (UI mods' on("damage"): its source)
     if (t == 1 || t == 3) { // as the enemy shows a hit (enemy.cpp: affectEnemy)
         ccEntryFlyFontNew(2, p0, target->pos, target, 1.0f, 1.0f);
         ccHitMarkDisp(target, by);
