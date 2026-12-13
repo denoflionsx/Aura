@@ -2,6 +2,7 @@
 name = "imoq_mmo"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 description = "The from-scratch server (docs/mmo-server.md): towns and fields for the game's clients"
 
 [[bin]]
