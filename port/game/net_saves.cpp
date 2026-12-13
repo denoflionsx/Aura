@@ -7,6 +7,7 @@
 #include "string.h"
 #include "stdio.h"
 #include "pc_memory.h"
+#include "pc_loc.h"
 #include "../net/presence.h"
 
 #include "source/party.h"
@@ -320,11 +321,11 @@ int PC_WorldEnter()
         if (++g_wait < 600) { // (up to ten seconds for it; said after two, joining any server takes a moment)
             if (g_wait > 120 && !g_said_wait) {
                 g_said_wait = true;
-                notice("Waiting for the server's copy of your character...");
+                notice(TR("Waiting for the server's copy of your character..."));
             }
             return 1;
         }
-        notice("The server didn't send your character: playing your own save.");
+        notice(TR("The server didn't send your character: playing your own save."));
         g_wait = 0;
         g_in_world = true;
         return 0;
@@ -352,7 +353,7 @@ int PC_WorldEnter()
         g_first = false;
         g_sent_quiet.clear();
         g_kept_known = false;
-        notice("This server keeps your character: you play its copy, and save here.");
+        notice(TR("This server keeps your character: you play its copy, and save here."));
         return 0;
     }
     // (state 2) Its first time here: ours becomes the server's.
@@ -363,7 +364,7 @@ int PC_WorldEnter()
         g_first = true;
         g_sent_quiet.assign(1, false);
         g_kept_known = false;
-        notice("This server keeps players' characters: sending it yours...");
+        notice(TR("This server keeps players' characters: sending it yours..."));
     }
     return 0;
 }
@@ -381,7 +382,7 @@ extern "C" void imoq_save_who(char* out, int size)
     }
     const char* kite = sd ? (const char*)sd->plName : 0; // (base.name points at it once a save is loaded)
     if (!kite || !*kite) {
-        snprintf(out, size, "your save");
+        snprintf(out, size, "%s", TRG("your save"));
         return;
     }
     char name[16];
@@ -390,7 +391,7 @@ extern "C" void imoq_save_who(char* out, int size)
         name[n] = kite[n] >= ' ' && kite[n] <= '~' && kite[n] != '%' ? kite[n] : '?';
     }
     name[n] = 0;
-    snprintf(out, size, "%s, Lv %d", name, sd->spcParam[0].base.level);
+    snprintf(out, size, TRG("%s, Lv %d"), name, sd->spcParam[0].base.level);
 }
 
 // mother.cpp, --quick-start's login: as PC_WorldEnter, waiting here (the game's loop isn't running).
@@ -502,11 +503,11 @@ int PC_ServerSave()
         return 0;
     }
     if (!held()) {
-        notice("Not with the server that keeps this character: it can't be saved.");
+        notice(TR("Not with the server that keeps this character: it can't be saved."));
         return 0x201D;
     }
     if (!send_save(false)) {
-        notice("The save couldn't be sent to the server.");
+        notice(TR("The save couldn't be sent to the server."));
         return 0x201D;
     }
     ps2_log("[characters] the save went to the server");
@@ -531,24 +532,24 @@ void PC_CharacterFrame()
             }
             else if (strcmp(why, g_last_refusal) != 0) {
                 snprintf(g_last_refusal, sizeof g_last_refusal, "%s", why);
-                snprintf(line, sizeof line, "The server can't keep your progress: %s.", why);
+                snprintf(line, sizeof line, TR("The server can't keep your progress: %s."), why);
                 notice(line);
             }
             continue;
         }
         if (r == 1) {
-            notice(g_first ? "The server keeps your character now: you save here, not on your card." : "Saved on the server.");
+            notice(g_first ? TR("The server keeps your character now: you save here, not on your card.") : TR("Saved on the server."));
             g_first = false;
         }
         else if (g_first) {
-            snprintf(line, sizeof line, "The server refused your character: %s. Leaving it.", why);
+            snprintf(line, sizeof line, TR("The server refused your character: %s. Leaving it."), why);
             notice(line);
             g_active = false; // (it's our own save in play: it stays ours, saved to the card)
             g_first = false;
             imoq_online_leave(); // (a server that keeps characters plays only with those it has)
         }
         else {
-            snprintf(line, sizeof line, "The server refused the save: %s.", why);
+            snprintf(line, sizeof line, TR("The server refused the save: %s."), why);
             notice(line);
         }
     }
@@ -559,7 +560,7 @@ void PC_CharacterFrame()
     }
     // Joined in The World, our own save in play: such a server plays only its own characters.
     if (g_in_world && !g_active && imoq_character_state() >= 2) {
-        notice("This server keeps players' characters: log out to the desktop, then into The World with it.");
+        notice(TR("This server keeps players' characters: log out to the desktop, then into The World with it."));
         imoq_online_leave();
     }
 }

@@ -1260,7 +1260,7 @@ void draw_menu()
         }
         ImGui::MenuItem(TR("overlay.mods", "Mods"), nullptr, &g_mods_visible);
 #endif
-        ImGui::MenuItem("Kite's look", "F7", &g_look_visible);
+        ImGui::MenuItem(TR("Kite's look"), "F7", &g_look_visible);
         ImGui::Separator();
         RenderSettings s = settings::get();
         if (ImGui::MenuItem(TR("overlay.edit_hud_layout", "Edit HUD Layout"), nullptr, &s.hud_edit_mode)) settings::set(s);
@@ -1269,13 +1269,13 @@ void draw_menu()
         if (ImGui::MenuItem(TR("overlay.quit_menu", "Quit..."))) ask_quit();
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Online")) {
-        ImGui::MenuItem("Session and lobby", "F4", &g_online_visible);
-        if (ImGui::MenuItem("Chat", "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
+    if (ImGui::BeginMenu(TR("Online###online_menu"))) {
+        ImGui::MenuItem(TR("Session and lobby"), "F4", &g_online_visible);
+        if (ImGui::MenuItem(TR("Chat"), "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
             open_chat();
             g_menu_visible = sControllerMenu;
         }
-        if (ImGui::MenuItem("Mail", "F6", g_mail_visible, online_on)) {
+        if (ImGui::MenuItem(TR("Mail"), "F6", g_mail_visible, online_on)) {
             if (g_mail_visible) {
                 close_mail();
             }
@@ -1283,7 +1283,7 @@ void draw_menu()
                 open_mail();
             }
         }
-        if (ImGui::MenuItem("Board", "F8", g_bbs_visible, online_on)) {
+        if (ImGui::MenuItem(TR("Board"), "F8", g_bbs_visible, online_on)) {
             if (g_bbs_visible) {
                 close_bbs();
             }

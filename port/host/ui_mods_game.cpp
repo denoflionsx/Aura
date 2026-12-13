@@ -1045,7 +1045,7 @@ void build_loot(lua_State* L, const imoq_ui_state&)
         }
         lua_setfield(L, -2, "players");
         if (o.decided && o.winner == -2) { // someone out of view (an mmo server's)
-            set_str(L, "winner_name", "Someone");
+            set_str(L, "winner_name", TR("Someone"));
         }
         else if (o.decided && o.winner >= 0) {
             for (const online::LootPick& p : o.picks) {

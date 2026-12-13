@@ -11,7 +11,10 @@
 #include "source/mother.h"
 #include "string.h"
 #include "stdio.h"
+#include "pc_loc.h"
 #include "../net/presence.h"
+
+void PC_NetMenuRow(char* rows, const char* word); // net_party.cpp: a 16-column menu row
 
 extern "C" void ps2_log(const char* fmt, ...);
 
@@ -121,7 +124,8 @@ int PC_DialogRows(char* rows)
     }
     int n = 1;
     if (g_page + 1 < pages() || !g_nchoices) {
-        strcpy(rows, g_page + 1 < pages() ? "Next            " : "OK              ");
+        rows[0] = 0;
+        PC_NetMenuRow(rows, g_page + 1 < pages() ? TRG("Next") : TRG("OK"));
     }
     else {
         rows[0] = 0;
