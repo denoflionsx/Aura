@@ -149,6 +149,19 @@ pub struct Outcome {
     /// HP and SP the attacker drains (Drain HP, Drain SP).
     pub drain_hp: Option<i32>,
     pub drain_sp: Option<i32>,
+    /// How the hit roll went, for logs: `None` when no roll was made.
+    pub roll: Option<HitRoll>,
+}
+
+/// The hit roll's parts: the draw (0-100; under 5 misses, 95 up hits) and the bonus added to it
+/// otherwise, `(hit + skill_hit - evasion * 2 / 3) / 10`; it hits at 50 or more.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HitRoll {
+    pub drawn: i32,
+    pub bonus: i32,
+    pub hit: i32,
+    pub skill_hit: i32,
+    pub evasion: i32,
 }
 
 /// `d0 * d0 / (d1 * 2)` with both sides at least 1: the game's damage curve.
@@ -231,6 +244,7 @@ pub fn calc(hit_in: &Hit, draws: &mut dyn Draws) -> Outcome {
         (bbt.m_atk, tbt.m_def, bbt.m_hit, tbt.m_eva, 0xFE)
     };
 
+    out.roll = Some(HitRoll { drawn: hit, bonus: (ahit + sk.hit - eva * 2 / 3) / 10, hit: ahit, skill_hit: sk.hit, evasion: eva });
     let mut dmg;
     if hit < 5 {
         dmg = -1;
@@ -398,6 +412,7 @@ mod tests {
         let mut d = Recorded::new(&[70]);
         let o = calc(&hit(player(30), enemy(), slash()), &mut d);
         assert_eq!((o.dmg, o.rec, d.used, d.overrun), (30, 0, 1, 0));
+        assert_eq!(o.roll, Some(HitRoll { drawn: 70, bonus: 5, hit: 50, skill_hit: 20, evasion: 30 }));
     }
 
     #[test]
