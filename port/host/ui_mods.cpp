@@ -380,8 +380,8 @@ int l_on(lua_State* L)
     if (std::strcmp(ev, "frame") != 0 && std::strcmp(ev, "load") != 0 && std::strcmp(ev, "battle") != 0 && std::strcmp(ev, "area") != 0
         && std::strcmp(ev, "settings") != 0 && std::strcmp(ev, "menu_bar") != 0 && std::strcmp(ev, "damage") != 0 && std::strcmp(ev, "chat") != 0
         && std::strcmp(ev, "menu_act") != 0 && std::strcmp(ev, "menu_claimed") != 0 && std::strcmp(ev, "hotkey") != 0 && std::strcmp(ev, "pickup") != 0 && std::strcmp(ev, "bubble") != 0 && std::strcmp(ev, "autosave") != 0
-        && std::strcmp(ev, "save_loaded") != 0 && std::strcmp(ev, "party_invite") != 0) {
-        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, autosave, save_loaded, party_invite, settings, menu_bar)", ev);
+        && std::strcmp(ev, "save_loaded") != 0 && std::strcmp(ev, "party_invite") != 0 && std::strcmp(ev, "trade_request") != 0) {
+        return luaL_error(L, "no event \"%s\" (frame, load, battle, area, damage, chat, menu_act, hotkey, pickup, bubble, autosave, save_loaded, party_invite, trade_request, settings, menu_bar)", ev);
     }
     lua_pushvalue(L, 2);
     mod_of(L).handlers.emplace_back(ev, luaL_ref(L, LUA_REGISTRYINDEX));
@@ -1075,6 +1075,7 @@ void frame()
     std::vector<AutosaveEvent> autosaves;
     autosaves.swap(g_autosave_events); // (on("autosave"): what the overlay was told since)
     std::vector<InviteAnswer> answers = invite_answers(); // (on("party_invite"): our invitations' answers)
+    std::vector<InviteAnswer> trade_ans = trade_answers(); // (on("trade_request"): the trades' answers)
     // on("bubble"): the speech bubbles opened since the last frame (a serial not seen before).
     static unsigned bubble_seen = 0;
     std::vector<int> bubbles_new;
@@ -1118,6 +1119,9 @@ void frame()
         }
         for (const InviteAnswer& a : answers) {
             emit(*m, "party_invite", push_invite_answer, &a);
+        }
+        for (const InviteAnswer& a : trade_ans) {
+            emit(*m, "trade_request", push_invite_answer, &a);
         }
         for (const auto& [mod, id] : hotkeys) {
             if (mod == m->name) {
@@ -2491,6 +2495,7 @@ end)
                                              "log('unequip', menu.act('unequip', 7, 0))\n"
                                              "log('invite', menu.can('party_invite', { peer = 3 })) log('invite act', menu.act('party_invite', 3))\n"
                                              "log('leave', menu.can('party_leave')) log('remove', menu.can('party_remove_player', 3)) on('party_invite', function() end)\n"
+                                             "log('trade req', menu.can('trade_request', { peer = 3 })) log('trade req act', menu.act('trade_request', 3)) on('trade_request', function() end)\n"
                                              "on('menu_act', function(ev) log('result', ev.action, ev.ok, ev.reason) end)\n"
                                              "on('bubble', function(b) log('bubble', b.name, b.text, b.key) end)\n"
                                              "on('frame', function()\n"
@@ -2564,8 +2569,8 @@ end)
             "menu.protect blocks discard until the item is unlocked");
         check(logged("acts: unclicked\tfalse\tno click") && queued.empty(), "menu.act needs the player's click");
         check(logged("acts: invite\tfalse\toffline") && logged("acts: invite act\tfalse\tno click") && logged("acts: leave\tfalse\toffline")
-                  && logged("acts: remove\tfalse\toffline"),
-            "menu.can and menu.act: the party of players, offline and unclicked");
+                  && logged("acts: remove\tfalse\toffline") && logged("acts: trade req\tfalse\toffline") && logged("acts: trade req act\tfalse\tno click"),
+            "menu.can and menu.act: the party of players and trade_request, offline and unclicked");
         check(logged("acts: locked\ttrue\t1\tfalse\tlocked") && logged("acts: unlocked\tfalse\t0") && !imoq_item_protected(10, 0),
             "menu.protect: a locked item can't be discarded; unprotect gives it back");
         click();

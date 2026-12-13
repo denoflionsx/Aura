@@ -164,6 +164,8 @@ struct InviteAnswer {
     std::string reason; // "declined", "party full" (it filled up meanwhile), "left" (the session)
 };
 std::vector<InviteAnswer> invite_answers();
+// The same for the trades Kite asked for (on("trade_request"), request 65): "declined", "busy", "left".
+std::vector<InviteAnswer> trade_answers();
 // The self-test: dialog.next/choose's requests (-1 OK, 0/1 a choice) go here instead of the game.
 void dialog_test(std::vector<int>* asked);
 // The self-test: the registration screen's actions ("kind:text") go here instead of the game.

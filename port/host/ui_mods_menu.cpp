@@ -949,16 +949,20 @@ int name_act(lua_State* L, const char* name)
 //   menu.act("party_invite", peer)         asks the player to join (the answer: on("party_invite"))
 //   menu.act("party_leave")                leaves the party; its leader breaks it up
 //   menu.act("party_remove_player", peer)  its leader puts a player out
+//   menu.act("trade_request", peer)        asks the player to trade (request 65; the answer:
+//                                          on("trade_request")), as the Party menu's Trade does
 // peer: a game.players entry's, or the entry. act: do it (menu.act); otherwise only whether it
 // would be done (menu.can).
 bool is_party_net(const char* name)
 {
-    return std::strcmp(name, "party_invite") == 0 || std::strcmp(name, "party_leave") == 0 || std::strcmp(name, "party_remove_player") == 0;
+    return std::strcmp(name, "party_invite") == 0 || std::strcmp(name, "party_leave") == 0 || std::strcmp(name, "party_remove_player") == 0
+        || std::strcmp(name, "trade_request") == 0;
 }
 
 int party_net(lua_State* L, const char* name, bool act)
 {
     bool leave = std::strcmp(name, "party_leave") == 0, invite = std::strcmp(name, "party_invite") == 0;
+    bool trade = std::strcmp(name, "trade_request") == 0;
     bool which = !leave && (act || lua_gettop(L) > 1); // (menu.can(name) alone: no one in particular)
     int peer = -1;
     if (which) {
@@ -981,6 +985,19 @@ int party_net(lua_State* L, const char* name, bool act)
         bool member = party.in && std::find(party.members.begin(), party.members.end(), peer) != party.members.end();
         if (leave) {
             why = party.in ? nullptr : "not in a party";
+        }
+        else if (trade) {
+            // The game trades only with the players in Kite's party whose characters are here (its
+            // Party menu's Trade), and while he is free: no menu open, no fight, no trade under way.
+            const imoq_ui_state& s = *g_menu_state_p;
+            bool here = false;
+            for (int i = 0; i < s.trade_peer_count && i < 2; i++) {
+                here = here || s.trade_peers[i] == peer;
+            }
+            why = which && !member                              ? "not in the party"
+                : which && !here                                    ? "not here" // (Kite himself too)
+                : !s.valid || !s.trade_free || s.menu_type >= 0     ? "busy"
+                                                                   : nullptr;
         }
         else if (invite) {
             if (which) {
@@ -1014,6 +1031,9 @@ int party_net(lua_State* L, const char* name, bool act)
     if (act && !why) {
         if (leave) {
             online::leave_party();
+        }
+        else if (trade) {
+            ps2::trade_request(peer);
         }
         else if (invite) {
             online::invite(peer);
@@ -1307,6 +1327,17 @@ void publish_protected()
         codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
     }
     ps2::items_set_protected(codes);
+}
+
+std::vector<InviteAnswer> trade_answers()
+{
+    std::vector<InviteAnswer> out;
+#if __has_include("net/online.h")
+    for (const online::InviteAnswer& a : online::take_trade_answers()) {
+        out.push_back({ a.peer, a.name, a.accepted, a.reason });
+    }
+#endif
+    return out;
 }
 
 std::vector<InviteAnswer> invite_answers()
