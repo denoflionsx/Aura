@@ -19,6 +19,7 @@
 #include "system/sysview.h"
 #include "system/thread.h"
 #include "pc_input.h"
+#include "pc_loc.h"
 #include "string.h"
 #include "stdio.h"
 #include "stdlib.h"
@@ -47,12 +48,12 @@ struct Preset {
     const char* name;
     int hue, sat, val;
 };
-const Preset kClothes[] = { { "Default", 0, 100, 100 }, { "Azure", -160, 100, 100 }, { "Emerald", 110, 100, 100 }, { "Violet", -100, 100, 100 },
-    { "Rose", -30, 100, 100 }, { "Gold", 40, 110, 105 }, { "Shadow", 0, 35, 60 }, { "Snow", 0, 15, 130 } };
-const Preset kHair[] = { { "Default", 0, 100, 100 }, { "Black", 0, 25, 30 }, { "Brown", -150, 70, 60 }, { "Blond", -130, 65, 125 },
-    { "Red", 180, 90, 90 }, { "Silver", 0, 8, 130 }, { "Blue", 45, 100, 100 }, { "Pink", 145, 70, 120 } };
-const Preset kSkin[] = { { "Default", 0, 100, 100 }, { "Pale", 0, 55, 112 }, { "Fair", 0, 75, 106 }, { "Tan", -4, 125, 85 },
-    { "Brown", -6, 120, 62 }, { "Dark", -8, 110, 42 } };
+const Preset kClothes[] = { { TRGN("Default"), 0, 100, 100 }, { TRGN("Azure"), -160, 100, 100 }, { TRGN("Emerald"), 110, 100, 100 }, { TRGN("Violet"), -100, 100, 100 },
+    { TRGN("Rose"), -30, 100, 100 }, { TRGN("Gold"), 40, 110, 105 }, { TRGN("Shadow"), 0, 35, 60 }, { TRGN("Snow"), 0, 15, 130 } };
+const Preset kHair[] = { { TRGN("Default"), 0, 100, 100 }, { TRGN("Black"), 0, 25, 30 }, { TRGN("Brown"), -150, 70, 60 }, { TRGN("Blond"), -130, 65, 125 },
+    { TRGN("Red"), 180, 90, 90 }, { TRGN("Silver"), 0, 8, 130 }, { TRGN("Blue"), 45, 100, 100 }, { TRGN("Pink"), 145, 70, 120 } };
+const Preset kSkin[] = { { TRGN("Default"), 0, 100, 100 }, { TRGN("Pale"), 0, 55, 112 }, { TRGN("Fair"), 0, 75, 106 }, { TRGN("Tan"), -4, 125, 85 },
+    { TRGN("Brown"), -6, 120, 62 }, { TRGN("Dark"), -8, 110, 42 } };
 const int kClothesCount = sizeof(kClothes) / sizeof(kClothes[0]);
 const int kHairCount = sizeof(kHair) / sizeof(kHair[0]);
 const int kSkinCount = sizeof(kSkin) / sizeof(kSkin[0]);
@@ -570,7 +571,7 @@ void CharCreate::Draw()
     m_win->SetDrawPos(kTitleX - 14, kTitleY - 14);
     m_win->DispSquare(30, 1, 0);
     m_title->SetDrawPos(kTitleX, kTitleY);
-    m_title->Disp((char*)"Create your character");
+    m_title->Disp((char*)TRG("Create your character"));
 
     // The preview, in a window of its own; the portrait until the first body is loaded.
     {
@@ -594,11 +595,11 @@ void CharCreate::Draw()
     // Choices: the selected row has the game's cursor; Left/Right changes it.
     m_win->SetDrawPos(kListX - 14, kListY - 14);
     m_win->DispSquare(kListCols, ROWS, 0);
-    const char* labels[ROWS] = { "Body", "Class", "Clothes", "Hair", "Skin", "Done" };
-    const char* values[ROWS] = { BodyLabel(m_body), ccKanjiStrSeparate(statusClassStr, m_class), kClothes[m_clothes].name, kHair[m_hair].name,
-        kSkin[m_skin].name, "" };
+    const char* labels[ROWS] = { TRG("Body"), TRG("Class"), TRG("Clothes"), TRG("Hair"), TRG("Skin"), TRG("Done") };
+    const char* values[ROWS] = { BodyLabel(m_body), ccKanjiStrSeparate(statusClassStr, m_class), PC_LocGameText(kClothes[m_clothes].name),
+        PC_LocGameText(kHair[m_hair].name), PC_LocGameText(kSkin[m_skin].name), "" };
     for (int i = 0; i < ROWS; i++) {
-        sprintf(line, "%-8s%s", labels[i], values[i]);
+        snprintf(line, sizeof line, "%-8s%s", labels[i], values[i]);
         m_rows[i]->SetDrawPos(kListX, kListY + 20 * i);
         pc_rows.Begin();
         m_rows[i]->Disp(line);
@@ -610,9 +611,9 @@ void CharCreate::Draw()
     m_win->SetDrawPos(kHelpX - 14, kHelpY - 14);
     m_win->DispSquare(30, 2, 0);
     m_help[0]->SetDrawPos(kHelpX, kHelpY);
-    m_help[0]->Disp((char*)(m_class == BodyClass(m_body) ? "Left/Right: change  Up/Down: choose" : "No skill voice: not this body's class"));
+    m_help[0]->Disp((char*)(m_class == BodyClass(m_body) ? TRG("Left/Right: change  Up/Down: choose") : TRG("No skill voice: not this body's class")));
     m_help[1]->SetDrawPos(kHelpX, kHelpY + 20);
-    m_help[1]->Disp((char*)"Start: done   Mouse: click, wheel, drag");
+    m_help[1]->Disp((char*)TRG("Start: done   Mouse: click, wheel, drag"));
 
     m_win->SendPacket();
     menuWin->Trans();

@@ -210,27 +210,27 @@ void draw_menu()
     {
         namespace ou = host::overlay::online_ui;
         bool online_on = online::started();
-        ImGui::TextDisabled("Online:");
+        ImGui::TextDisabled("%s", TR("Online:"));
         ImGui::SameLine();
-        if (ImGui::SmallButton(ou::g_online_visible ? "Session (F4): hide" : "Session (F4)")) {
+        if (ImGui::SmallButton(ou::g_online_visible ? TR("Session (F4): hide###session") : TR("Session (F4)###session"))) {
             ou::g_online_visible = !ou::g_online_visible;
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Kite's look (F7)")) {
+        if (ImGui::SmallButton(TR("Kite's look (F7)"))) {
             ou::g_look_visible = !ou::g_look_visible;
         }
         ImGui::BeginDisabled(!online_on);
         ImGui::SameLine();
-        if (ImGui::SmallButton("Chat (T)") && !ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible) {
+        if (ImGui::SmallButton(TR("Chat (T)")) && !ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible) {
             ou::open_chat();
             g_menu = false; // (the keyboard goes to the box)
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Mail (F6)")) {
+        if (ImGui::SmallButton(TR("Mail (F6)"))) {
             if (ou::g_mail_visible) ou::close_mail(); else ou::open_mail();
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Board (F8)")) {
+        if (ImGui::SmallButton(TR("Board (F8)"))) {
             if (ou::g_bbs_visible) ou::close_bbs(); else ou::open_bbs();
         }
         ImGui::EndDisabled();

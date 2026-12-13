@@ -1,6 +1,7 @@
 // See looks.h.
 #include "assets/looks.h"
 #include "assets/ccs.h"
+#include "include/pc_loc.h"
 
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
@@ -109,10 +110,32 @@ bool fits(const Bytes& blob, Kind kind)
     return blob.size() <= kMaxBlob[kind] && rd32(blob, 4) <= kMaxRaw[kind];
 }
 
+// "a swap to cbu1, 2 textures" and the like (the overlay's words for a look)
+std::string with_words(const std::string& what, const std::string& words)
+{
+    return words.empty() ? what : what.empty() ? words : PC_LocFormat(TR("{0}, {1}"), { what, words });
+}
+std::string swap_words(const char* donor, const std::string& words)
+{
+    return with_words(PC_LocFormat(TR("a swap to {0}"), { std::string(donor, 4) }), words);
+}
+std::string model_words(const char* donor, const std::string& words) // (donor: nullptr, its own body's)
+{
+    return with_words(donor ? PC_LocFormat(TR("a new model on {0}"), { std::string(donor, 4) }) : std::string(TR("a new model")), words);
+}
+std::string new_body_words(const std::string& label, const std::string& what)
+{
+    return what.empty() ? PC_LocFormat(TR("a new body, {0}"), { label }) : PC_LocFormat(TR("a new body, {0}: {1}"), { label, what });
+}
+std::string voice_words(Kind kind, size_t bytes)
+{
+    return PC_LocFormat(kind == kVoiceE ? TR("English voice, {0} KB changed") : TR("Japanese voice, {0} KB changed"), { std::to_string((bytes + 1023) / 1024) });
+}
+
 std::string size_words(const Bytes& blob, Kind kind)
 {
-    auto kb = [](size_t n) { return std::to_string((n + 1023) / 1024) + " KB"; };
-    return kb(blob.size()) + " compressed of " + kb(kMaxBlob[kind]) + " at most, " + kb(rd32(blob, 4)) + " inflated of " + kb(kMaxRaw[kind]);
+    auto kb = [](size_t n) { return std::to_string((n + 1023) / 1024); };
+    return PC_LocFormat(TR("{0} KB compressed of {1} KB at most, {2} KB inflated of {3} KB"), { kb(blob.size()), kb(kMaxBlob[kind]), kb(rd32(blob, 4)), kb(kMaxRaw[kind]) });
 }
 
 // The raw bytes, or throws (a wrong magic, a size past the kind's limit, bad compressed data).
@@ -186,33 +209,33 @@ bool reference(int donor, int target, Bytes* out)
 bool chunk_alike(const Bytes& a, const Bytes& b, uint16_t kind, std::string* why)
 {
     if (a.size() != b.size() || a.size() < 8 || std::memcmp(a.data(), b.data(), 8) != 0) {
-        *why = "a chunk of a different size";
+        *why = TR("a chunk of a different size");
         return false;
     }
     auto same = [&](size_t from, size_t to) { return to <= a.size() && std::memcmp(&a[from], &b[from], to - from) == 0; };
     switch (kind) {
     case 0x0300: { // Texture: header (8 + 28), pixels, then each mipmap's 8-byte header and pixels
         if (a.size() < 36 || !same(0, 36)) {
-            *why = "a texture's header differs";
+            *why = TR("a texture's header differs");
             return false;
         }
         size_t at = 36 + static_cast<size_t>(rd32(a, 32)) * 4;
         for (int i = 0; i < a[22]; i++) {
             if (!same(at, at + 8)) {
-                *why = "a texture's mipmap header differs";
+                *why = TR("a texture's mipmap header differs");
                 return false;
             }
             at += 8 + static_cast<size_t>(rd32(a, at + 4)) * 4;
         }
         if (at != a.size()) {
-            *why = "a texture doesn't read";
+            *why = TR("a texture doesn't read");
             return false;
         }
         return true;
     }
     case 0x0400: // Clut: header (8 + 20), then the colours
         if (a.size() < 28 || !same(0, 28)) {
-            *why = "a palette's header differs";
+            *why = TR("a palette's header differs");
             return false;
         }
         return true;
@@ -220,13 +243,13 @@ bool chunk_alike(const Bytes& a, const Bytes& b, uint16_t kind, std::string* why
         Bytes pa(a.begin() + 8, a.end()), pb(b.begin() + 8, b.end());
         std::string w;
         if (!ccs_model_same_layout(pa, pb, &w)) {
-            *why = "a model's layout differs (" + w + ")";
+            *why = PC_LocFormat(TR("a model's layout differs ({0})"), { w });
             return false;
         }
         return true;
     }
     default:
-        *why = "a chunk other than a model, texture or palette differs";
+        *why = TR("a chunk other than a model, texture or palette differs");
         return false;
     }
 }
@@ -245,17 +268,17 @@ bool body_diff(const Bytes& ref, const Bytes& mod, std::vector<Repl>* out, std::
         cm = ccs_chunks(mod);
     }
     catch (const std::exception& e) {
-        *why = std::string("doesn't read: ") + e.what();
+        *why = PC_LocFormat(TR("doesn't read: {0}"), { e.what() });
         return false;
     }
     if (cr.size() != cm.size()) {
-        *why = "a different set of chunks";
+        *why = TR("a different set of chunks");
         return false;
     }
     out->clear();
     for (size_t i = 0; i < cr.size(); i++) {
         if (cr[i].kind != cm[i].kind) {
-            *why = "a different set of chunks";
+            *why = TR("a different set of chunks");
             return false;
         }
         Bytes a = chunk_bytes(ref, cr[i]), b = chunk_bytes(mod, cm[i]);
@@ -277,7 +300,7 @@ bool body_apply(const Bytes& ref, const std::vector<Repl>& repl, Bytes* out, std
     std::vector<const Bytes*> with(cr.size(), nullptr);
     for (const Repl& r : repl) {
         if (r.ordinal >= cr.size() || with[r.ordinal]) {
-            *why = "a replacement for no chunk, or twice for one";
+            *why = TR("a replacement for no chunk, or twice for one");
             return false;
         }
         if (!chunk_alike(chunk_bytes(ref, cr[r.ordinal]), r.bytes, cr[r.ordinal].kind, why)) {
@@ -539,7 +562,7 @@ bool full_diff(const Bytes& ref, const Bytes& mod, std::vector<Repl>* out, std::
         cm = ccs_chunks(mod);
     }
     catch (const std::exception& e) {
-        *why = std::string("doesn't read: ") + e.what();
+        *why = PC_LocFormat(TR("doesn't read: {0}"), { e.what() });
         return false;
     }
     out->clear();
@@ -563,11 +586,11 @@ bool full_diff(const Bytes& ref, const Bytes& mod, std::vector<Repl>* out, std::
             out->push_back({ static_cast<uint32_t>(i - 1) | kInsert, std::move(b) });
             continue;
         }
-        *why = "a different set of chunks";
+        *why = TR("a different set of chunks");
         return false;
     }
     if (i != cr.size()) {
-        *why = "a different set of chunks";
+        *why = TR("a different set of chunks");
         return false;
     }
     return true;
@@ -955,20 +978,20 @@ bool full_apply(const Bytes& ref, const std::vector<Repl>& repl, Bytes* out, std
         uint32_t i = r.ordinal & ~kInsert;
         uint16_t k = r.bytes.size() >= 8 ? static_cast<uint16_t>(r.bytes[0] | r.bytes[1] << 8) : 0;
         if (i >= cr.size()) {
-            *why = "a change to no chunk";
+            *why = TR("a change to no chunk");
             return false;
         }
         if (r.ordinal & kInsert) {
             uint16_t anchor = after[i].empty() ? cr[i].kind : 0x0200;
             if (!new_kind(k) || !new_kind(anchor) || ++added > 3 * kMaxNewNames) {
-                *why = "a new chunk other than a material, texture or palette among the file's own";
+                *why = TR("a new chunk other than a material, texture or palette among the file's own");
                 return false;
             }
             after[i].push_back(&r.bytes);
             continue;
         }
         if (with[i] || k != cr[i].kind || !full_kind(k) || !after[i].empty()) {
-            *why = "a replacement of another kind, out of order, or twice for one chunk";
+            *why = TR("a replacement of another kind, out of order, or twice for one chunk");
             return false;
         }
         if (k == 0x0700) {
@@ -998,13 +1021,13 @@ bool full_apply(const Bytes& ref, const std::vector<Repl>& repl, Bytes* out, std
     }
     try {
         if (ccs_chunks(*out).size() != changed.size()) {
-            *why = "chunks that don't read as chunks";
+            *why = TR("chunks that don't read as chunks");
             return false;
         }
         return full_check(ref, *out, changed, why);
     }
     catch (const std::exception& e) {
-        *why = std::string("doesn't read: ") + e.what();
+        *why = PC_LocFormat(TR("doesn't read: {0}"), { e.what() });
         return false;
     }
 }
@@ -1064,14 +1087,14 @@ std::string repl_words(const Bytes& ref, const std::vector<Repl>& repl)
     std::string s;
     auto add = [&](int n, const char* one, const char* many) {
         if (n) {
-            s += (s.empty() ? "" : ", ") + std::to_string(n) + " " + (n == 1 ? one : many);
+            s += (s.empty() ? "" : ", ") + PC_LocFormat(n == 1 ? one : many, { std::to_string(n) });
         }
     };
-    add(tex, "texture", "textures");
-    add(pal, "palette", "palettes");
-    add(mdl, "model", "models");
-    add(mat, "material", "materials");
-    add(anm, "motion", "motions");
+    add(tex, TR("{0} texture"), TR("{0} textures"));
+    add(pal, TR("{0} palette"), TR("{0} palettes"));
+    add(mdl, TR("{0} model"), TR("{0} models"));
+    add(mat, TR("{0} material"), TR("{0} materials"));
+    add(anm, TR("{0} motion"), TR("{0} motions"));
     return s;
 }
 
@@ -1116,12 +1139,12 @@ bool body_offer_file(int body, const Bytes& mod, bool own_colours, const std::st
         item->key = static_cast<uint8_t>(body);
         item->blob = pack_blob("ILB1", body_raw(body, donor | flag, repl));
         std::string words = repl_words(ref, repl);
-        item->what = donor != body ? std::string("a swap to ") + std::string(kBodyNames[donor], 4) + (words.empty() ? "" : ", " + words) : words;
+        item->what = donor != body ? swap_words(kBodyNames[donor], words) : words;
         if (own_colours) {
-            item->what = "a new body, " + label + (item->what.empty() ? "" : ": " + item->what);
+            item->what = new_body_words(label, item->what);
         }
         if (!fits(item->blob, kBody)) {
-            *note = label + ": its look is too large to share (" + size_words(item->blob, kBody) + ")";
+            *note = PC_LocFormat(TR("{0}: its look is too large to share ({1})"), { label, size_words(item->blob, kBody) });
             return false;
         }
         return true;
@@ -1154,7 +1177,7 @@ bool body_offer_file(int body, const Bytes& mod, bool own_colours, const std::st
             size_t d = n > mod_chunks ? n - mod_chunks : mod_chunks - n;
             if (d < nearest) {
                 nearest = d;
-                full_why = why + (donor != body ? std::string(" (against ") + std::string(kBodyNames[donor], 4) + ")" : "");
+                full_why = donor != body ? PC_LocFormat(TR("{0} (against {1})"), { why, std::string(kBodyNames[donor], 4) }) : why;
             }
             continue;
         }
@@ -1162,18 +1185,18 @@ bool body_offer_file(int body, const Bytes& mod, bool own_colours, const std::st
         item->key = static_cast<uint8_t>(body);
         item->blob = pack_blob("ILB2", body_raw(body, donor | flag, repl));
         std::string words = repl_words(ref, repl);
-        item->what = std::string("a new model") + (donor != body ? std::string(" on ") + std::string(kBodyNames[donor], 4) : "") + (words.empty() ? "" : ", " + words);
+        item->what = model_words(donor != body ? kBodyNames[donor] : nullptr, words);
         if (own_colours) {
-            item->what = "a new body, " + label + (item->what.empty() ? "" : ": " + item->what);
+            item->what = new_body_words(label, item->what);
         }
         if (!fits(item->blob, kBody)) {
-            *note = label + ": its look is too large to share (" + size_words(item->blob, kBody) + ")";
+            *note = PC_LocFormat(TR("{0}: its look is too large to share ({1})"), { label, size_words(item->blob, kBody) });
             return false;
         }
         return true;
     }
-    *note = "your mods' " + label + " body can't be shared: " + (full_why.empty() ? first_why : full_why) +
-        " (a body is shared as one of the game's bodies with its models, materials, textures and palettes changed or added and its motions changed: the skeleton and the rest stay the game's)";
+    *note = PC_LocFormat(TR("your mods' {0} body can't be shared: {1} (a body is shared as one of the game's bodies with its models, materials, textures and palettes changed or added and its motions changed: the skeleton and the rest stay the game's)"),
+        { label, full_why.empty() ? first_why : full_why });
     return false;
 }
 
@@ -1188,7 +1211,7 @@ bool body_item(int body, Bytes mod, Item* item, std::string* note)
         mod = plain(std::move(mod));
     }
     catch (const std::exception& e) {
-        *note = body_path(body) + " doesn't read (" + e.what() + ")";
+        *note = PC_LocFormat(TR("{0} doesn't read ({1})"), { body_path(body), e.what() });
         return false;
     }
     if (mod == base) {
@@ -1221,7 +1244,7 @@ bool new_body_offer(int id, int* base, Item* item, std::string* note)
     std::string f = file, label = std::string(name) + " (" + f + ")";
     Bytes mod;
     if (!ps2::cdvd_read_file("DATA/spc/" + upper(f) + ".CCS", &mod)) {
-        *note = "your mods' body " + label + " doesn't read";
+        *note = PC_LocFormat(TR("your mods' body {0} doesn't read"), { label });
         return false;
     }
     try {
@@ -1232,7 +1255,7 @@ bool new_body_offer(int id, int* base, Item* item, std::string* note)
         set_stream_name(mod, kBodyNames[*base]);
     }
     catch (const std::exception& e) {
-        *note = "your mods' body " + label + " doesn't read (" + e.what() + ")";
+        *note = PC_LocFormat(TR("your mods' body {0} doesn't read ({1})"), { label, e.what() });
         return false;
     }
     return body_offer_file(*base, mod, true, label, item, note);
@@ -1245,7 +1268,7 @@ const size_t kSector = 2048;
 bool voice_diff(const Bytes& base, const Bytes& mod, Bytes* raw, int bank, Kind kind, std::string* why)
 {
     if (base.size() != mod.size()) {
-        *why = "a different size than the game's (its lines wouldn't be where the game's tables look)";
+        *why = TR("a different size than the game's (its lines wouldn't be where the game's tables look)");
         return false;
     }
     raw->clear();
@@ -1287,11 +1310,11 @@ bool voice_diff(const Bytes& base, const Bytes& mod, Bytes* raw, int bank, Kind 
 bool voice_apply(const Bytes& base, const Bytes& raw, int bank, Kind kind, Bytes* out, std::string* why)
 {
     if (raw.size() < 12 || raw[0] != bank || raw[1] != (kind == kVoiceE ? 1 : 0)) {
-        *why = "not this bank";
+        *why = TR("not this bank");
         return false;
     }
     if (rd32(raw, 4) != base.size()) {
-        *why = "made for a bank of another size";
+        *why = TR("made for a bank of another size");
         return false;
     }
     *out = base;
@@ -1301,19 +1324,19 @@ bool voice_apply(const Bytes& base, const Bytes& raw, int bank, Kind kind, Bytes
         uint32_t first = rd32(raw, at), count = rd32(raw, at + 4);
         at += 8;
         if (first >= sectors || count > sectors - first) {
-            *why = "a stretch past the bank's end";
+            *why = TR("a stretch past the bank's end");
             return false;
         }
         size_t from = static_cast<size_t>(first) * kSector, to = std::min(base.size(), (static_cast<size_t>(first) + count) * kSector);
         if (to - from > raw.size() - at) {
-            *why = "cut short";
+            *why = TR("cut short");
             return false;
         }
         std::memcpy(&(*out)[from], &raw[at], to - from);
         at += to - from;
     }
     if (at != raw.size()) {
-        *why = "bytes after the end";
+        *why = TR("bytes after the end");
         return false;
     }
     return true;
@@ -1329,21 +1352,21 @@ bool voice_offer(int bank, Kind kind, Item* item, std::string* note)
     Bytes raw;
     std::string why;
     if (!voice_diff(base, mod, &raw, bank, kind, &why)) {
-        *note = "your mods' " + path + " can't be shared: " + why;
+        *note = PC_LocFormat(TR("your mods' {0} can't be shared: {1}"), { path, why });
         return false;
     }
     if (raw.size() > kMaxRaw[kind]) {
-        *note = "your mods' " + path + " changes too much to share";
+        *note = PC_LocFormat(TR("your mods' {0} changes too much to share"), { path });
         return false;
     }
     item->kind = kind;
     item->key = static_cast<uint8_t>(bank);
     item->blob = pack_blob("ILV1", raw);
     if (item->blob.size() > kMaxBlob[kind]) {
-        *note = "your mods' " + path + " changes too much to share";
+        *note = PC_LocFormat(TR("your mods' {0} changes too much to share"), { path });
         return false;
     }
-    item->what = std::string(kind == kVoiceE ? "English" : "Japanese") + " voice, " + std::to_string((raw.size() + 1023) / 1024) + " KB changed";
+    item->what = voice_words(kind, raw.size());
     return true;
 }
 
@@ -1388,7 +1411,7 @@ std::vector<Item> offer(int body, std::vector<std::string>* notes)
         }
     }
     catch (const std::exception& e) {
-        notes->push_back(std::string("the looks couldn't be read: ") + e.what());
+        notes->push_back(PC_LocFormat(TR("the looks couldn't be read: {0}"), { e.what() }));
     }
     return out;
 }
@@ -1476,17 +1499,17 @@ std::string describe(Kind kind, const std::vector<uint8_t>& blob)
             if (own) {
                 Bytes ref;
                 std::string words = reference(donor, target, &ref) ? repl_words(ref, repl) : "";
-                return std::string("a new body on ") + std::string(kBodyNames[donor], 4) + (words.empty() ? "" : ", " + words);
+                return with_words(PC_LocFormat(TR("a new body on {0}"), { std::string(kBodyNames[donor], 4) }), words);
             }
             Bytes ref;
             std::string words = reference(donor, target, &ref) ? repl_words(ref, repl) : "";
             if (full) {
-                return std::string("a new model") + (donor != target ? std::string(" on ") + std::string(kBodyNames[donor], 4) : "") + (words.empty() ? "" : ", " + words);
+                return model_words(donor != target ? kBodyNames[donor] : nullptr, words);
             }
-            return donor != target ? std::string("a swap to ") + std::string(kBodyNames[donor], 4) + (words.empty() ? "" : ", " + words) : words;
+            return donor != target ? swap_words(kBodyNames[donor], words) : words;
         }
         Bytes raw = unpack_blob("ILV1", kind, blob);
-        return std::string(kind == kVoiceE ? "English" : "Japanese") + " voice, " + std::to_string((raw.size() + 1023) / 1024) + " KB changed";
+        return voice_words(kind, raw.size());
     }
     catch (const std::exception&) {
         return "";
