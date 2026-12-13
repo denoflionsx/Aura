@@ -1,19 +1,4 @@
-//! imoq_mmo: the from-scratch server (docs/mmo-server.md). The game's own clients join it as they
-//! join a dedicated engine server: the transport is the game's (imoq_net), the application messages
-//! those of docs/wire-protocol.md, plus kFieldKinds.
-//!
-//! Milestone 2 (towns): it hosts players, says it is a dedicated server (kServer), relays presence,
-//! chat, mail, trades and parties, keeps the board (kBbs), and keeps characters (kAccount,
-//! kCharacterUp) in its data folder.
-//!
-//! Milestone 3 (fields): it owns every ordinary field a player stands in, each as a virtual peer
-//! (kServe), runs its enemies (imoq_world), streams them (kEnemies), takes players' hits (kAffect)
-//! and works every hit out itself.
-//!
-//! Milestone 6 (dungeons): it owns keyword dungeons' floors too, one copy per party (6b): it reads
-//! the parties from the kParty and kLeave it relays.
-//!
-//! Milestone 7 (the story): it runs every player's story (7d: `story`), and their games follow it.
+//! Aura's dedicated server. See docs/mmo-server.md and docs/wire-protocol.md.
 
 mod accounts;
 mod admin;
@@ -376,8 +361,14 @@ fn log(text: &str) {
     admin::log_to_file(&format!("[{t}] {text}\n"));
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(text, "{byte:02x}").unwrap();
+    }
+    text
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -2468,11 +2459,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let addr = format!("{}:{}", args.bind, args.port);
-    let mut s = match Server::new(&addr, tables, args, store) {
+    let (bind, port) = (args.bind, args.port);
+    let mut s = match Server::new(tables, args, store) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("imoq_mmo: can't listen on {addr}: {e}");
+            eprintln!("imoq_mmo: can't listen on {bind}:{port}: {e}");
             std::process::exit(1);
         }
     };
@@ -2493,14 +2484,14 @@ fn main() {
 }
 
 impl Server {
-    fn new(addr: &str, tables: Arc<Tables>, args: Args, store: Store) -> std::io::Result<Server> {
+    fn new(tables: Arc<Tables>, args: Args, store: Store) -> std::io::Result<Server> {
         let id = server_id(&args.data);
         let cfg = HostConfig { name: args.name.clone(), build: ONLINE_BUILD, max_guests: args.max_players, ..Default::default() };
-        let mut host = Host::bind(addr, cfg)?;
+        let mut host = Host::bind((args.bind, args.port), cfg)?;
         if args.websocket {
             let port = args.ws_port.unwrap_or(host.local_addr()?.port());
             match host.listen_websocket(&format!("{}:{port}", args.bind)) {
-                Ok(at) => log(&format!("WebSocket clients: ws://<this host>:{}{}", at.port(), "/imoq")),
+                Ok(at) => log(&format!("WebSocket clients: ws://<this host>:{}/imoq", at.port())),
                 Err(e) => log(&format!("WebSocket clients: can't listen on TCP port {port}: {e} (none taken)")),
             }
         }
