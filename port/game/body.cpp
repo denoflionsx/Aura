@@ -686,7 +686,7 @@ void PC_KiteClass()
     if (want < 0 || want > 5 || d->job == want || d->job < 0 || d->job > 5) {
         return;
     }
-    short remembered[6] = { -1, -1, -1, -1, -1, -1 };
+    short remembered[6];
     if (char_valid()) {
         memcpy(remembered, char_data()->weapon, sizeof(remembered));
     }

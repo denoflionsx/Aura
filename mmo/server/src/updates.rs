@@ -128,12 +128,9 @@ impl Updates {
         self.run(move || {
             Done::Ready((|| {
                 let archive = update::download(&dir, &rel, ca.as_deref())?;
-                let files = update::unpack(&dir, &archive)?;
-                if !update::installed_version(&files).is_some_and(|version| update::same_commit(&version, &rel.version)) {
-                    return Err("the server package does not match the update manifest".into());
-                }
+                let files = update::unpack(&dir, &archive, &rel.version)?;
                 try_start(&files.join(format!("imoq_mmo{}", update::EXE)))?;
-                Ok(Ready { version: rel.version.clone(), files })
+                Ok(Ready { version: rel.version, files })
             })())
         });
     }

@@ -2461,20 +2461,12 @@ Browsers can't send UDP, so the server also takes WebSocket clients (`mmo/net/sr
   options' names without `--` as `key = value`, switches true or false, `mods` repeating, the
   command line winning; an unknown key or bad line stops it with the line number (`config_args`).
   `mmo/imoq_mmo.ini.example` lists them all.
-- **Packages**: `tools/build_mmo.sh` builds `imoq_mmo` for Linux (against the Debian 13 sysroot,
-  target named: GLIBC_2.35 at most; the host build needed 2.43 for `atan2f`) and Windows;
-  since 2026-12-11 the C++ server is out of the distribution and `tools/build_mmo.sh package`
-  makes this server's own archives in dist/ (`imoq_mmo-COMMIT-windows-x64.zip`,
-  `-linux-x64.tar.gz`: `imoq_mmo`, `imoq_mmo_lobby`, `imoq_mmo_bot`, `mmo-admins.md`,
-  `imoq_mmo.ini.example`, `version.txt`, `built.txt`, and `server-update.json`). The game data comes
-  from the admin's disc (`imoq_mmo --build-base`, milestone 1); updating is unpacking a new archive over
-  the folder.
-- **The guide**: docs/mmo-admins.md (starting, every option, folders, joining, the lobby,
-  browser players with Caddy and nginx, the console, characters and backups, metrics, scripts,
-  updating, limits, troubleshooting).
+- `sh tools/build_mmo.sh package` writes x64 and ARM64 server archives for
+  Windows and Linux to `dist/`, alongside `server-update.json`. See the
+  [admin guide](mmo-admins.md) for setup, configuration and updates.
 - Tests: `the_host_registers_on_a_lobby_punches_and_unregisters` (a fake lobby: the REGISTER's
   fields, REGISTERED's id, PUNCH, UNREGISTER), `an_options_file_reads_as_the_command_line`,
-  the updater's `keeps_player_files`. Live (2026-12-10): the Linux server started from an
+  the updater's `keeps_the_admins_files`. Live (2026-12-10): the Linux server started from an
   `imoq_mmo.ini` naming a real `imoq_lobby`; the lobby logged `listed Lobby Test at
   127.0.0.1:47996`, and a LIST answered `'Lobby Test' 0/15 content 5a915210`.
 

@@ -26,7 +26,8 @@ struct State {
 };
 
 State state();
-void check();
+bool Check_At_Start();
+void check(bool automatic = false);
 void download();
 // Install requests a restart on success.
 bool install();
