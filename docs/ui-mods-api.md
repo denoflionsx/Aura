@@ -1,8 +1,12 @@
 # UI mods: API reference
 
-UI mods are Lua scripts that draw with Dear ImGui and can replace the game's HUD. They read
-game state every frame. A player's click, drop or hotkey lets the mod press a pad button,
-target a character or confirm an action in an open menu (`menu.act`).
+UI mods are Lua scripts in a mod that draw your own interface over the game with Dear ImGui:
+unit frames, bars, lists, an action bar. They can hide the game's own HUD parts and replace them.
+They read the game, and act on it only for the player: when the player clicks one of the mod's
+widgets (or drops something on one, or presses one of its hotkeys), a mod may press a pad button,
+target a character, use a skill or item, or do what the game's open menu does on confirm
+(`menu.act`). Never on its own. A hotbar is a mod's own: its slots in `savedata`, its keys from
+`input.bind`, and `input.use_skill`/`use_item` on a press.
 
 This page is the reference for writing one. The design and its history are in
 [ui-mods.md](ui-mods.md). Examples:
@@ -27,8 +31,9 @@ every call here, with generated icons and its own fonts) and
     ([`savedata`: kept with the save](#savedata-kept-with-the-save))
 13. [Layouts: where the player puts windows](#layouts-where-the-player-puts-windows)
 14. [`input`: pressing buttons](#input-pressing-buttons)
-15. [Testing and debugging](#testing-and-debugging)
-16. [Errors you may see](#errors-you-may-see)
+15. [Online](#online)
+16. [Testing and debugging](#testing-and-debugging)
+17. [Errors you may see](#errors-you-may-see)
 
 ---
 
@@ -211,9 +216,13 @@ stops if a mod's files changed without a new version.
 | `"battle"` | `fn(started)` | When a battle starts (`true`) and ends (`false`). |
 | `"damage"` | `fn(ev)` | Each damage, heal or SP number the game shows, in order, before the frame's handlers ([below](#damage-events)). |
 | `"settings"` | `fn()` | Each frame while the mod's settings window is open. It draws that window's contents ([Settings](#settings-saved-options)). |
+| `"chat"` | `fn(line)` | Online builds: each new chat line, a table like the entries of `chat.log()`. |
+| `"menu_claimed"` | `fn(id)` | The player pressed the button of a menu this mod claims (`menu.claim`), on a field a server runs: the game's menu didn't open. |
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
-| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. |
+| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online builds' quick pickup too. |
 | `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
+| `"party_invite"` | `fn(ev)` | Online builds: a player answered Kite's party invitation ([below](#menu-the-games-menus)): `{ peer, name, accepted, reason }`. |
+| `"trade_request"` | `fn(ev)` | Online builds: a player answered Kite's asking to trade ([below](#menu-the-games-menus)): `{ peer, name, accepted, reason }`. |
 | `"autosave"` | `fn(ev)` | The game autosaved, or tried to (Aura Settings' Autosave: on leaving or entering a town): `{ slot, ok, why }`, `slot` the file it wrote (1-12), `why` when it didn't (no card, its files all hold the player's own saves). The overlay shows its own short notice as well. |
 | `"save_loaded"` | `fn()` | A save was loaded: `savedata` is now that save's ([`savedata`](#savedata-kept-with-the-save)). |
 | `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
@@ -233,9 +242,9 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
   gives the picture's rectangle in them.
 - **Labels** must not be empty. `"##name"` gives a widget an id without showing a label, and
   `"Text##name"` shows `Text` with id `name`.
-- **Changing widgets** return `changed, value`, so write `_, v = ui.slider("Size", v, 0, 1)`.
+- **Widgets that edit a value** return `changed, value`, so write `_, v = ui.slider("Size", v, 0, 1)`.
 - **Where calls go:** functions that draw an item must be called inside a window (between
-  `begin_window` and `end_window`) or a tooltip. Elsewhere they're an error.
+  `begin_window` and `end_window`), a tooltip or a menu. Elsewhere they're an error.
 
 ### Windows
 
@@ -243,7 +252,7 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 |---|---|---|
 | `begin_window(title [, opts])` | `bool` | True when the contents are to be drawn. **Always** call `end_window()` after it, whatever it returned. |
 | `end_window()` | | |
-| `set_next_window_pos(x, y [, when [, pivot_x, pivot_y]])` | | Call before `begin_window`. `when`: `"always"` (default), `"first"`, `"once"`, `"appearing"`. The pivot is 0–1: `(1, 0)` puts the window's top-right corner at `(x, y)`. |
+| `set_next_window_pos(x, y [, when [, pivot_x, pivot_y]])` | | Call before `begin_window`. `when` is `"always"` (the default), `"first"` (only the first time the window ever appears), `"once"` (once each time the mod loads) or `"appearing"` (each time the window appears). Ignored in layout mode, while the player places the windows. The pivot is 0–1: `(1, 0)` puts the window's top-right corner at `(x, y)`. |
 | `set_next_window_size(w, h [, when])` | | |
 | `set_next_window_bg_alpha(a)` | | 0–1. |
 | `window_pos()` | `x, y` | The current window's. |
@@ -428,7 +437,7 @@ its own payloads.
 | `ui.begin_drag_source()` → `bool` | The player is dragging the last item. Then `ui.set_drag_payload` and what to draw by the mouse, and `ui.end_drag_source()` (only when it returned true). |
 | `ui.set_drag_payload(kind, text)` → `bool` | What's dragged. `true` when a target accepted it this frame. |
 | `ui.begin_drop_target()` → `bool` | Something is dragged over the last item. Then `ui.accept_drop`, and `ui.end_drop_target()` (only when it returned true). |
-| `ui.accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `menu.act`). |
+| `ui.accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `input.use_skill`, `menu.act`). |
 | `ui.drag_payload()` → `kind, text` or nil | What this mod's drag carries, while one goes on. |
 
 Not in layout mode (the player is moving windows then). The begin and end calls pair like the
@@ -516,7 +525,7 @@ map in its place, larger, cropped round Kite (texture coordinates) or tinted.
 | `ui.map_image(w, h [, tint, u0, v0, u1, v1])` → `bool` | `false` (an outlined space) when there's no picture: another renderer, or no minimap now (a battle, a scene without one). |
 | `:map_image(x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` → `bool` | The same in a draw list, but `false` draws no outline. |
 
-`game.map` (below) gives where things are on the picture, with every renderer.
+`game.map` (in the `game` section above) gives where things are on the picture, with every renderer.
 
 The renderer draws the picture only while a mod asks for it (for a second after the last call), so
 a mod that doesn't draw it costs nothing.
@@ -554,14 +563,13 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 
 | Field | |
 |---|---|
-| `game.valid` | True while a scene is running. Scripts can call `game` functions as they load, before a scene starts. |
+| `game.valid` | A scene is running. Without one, the lists (`party`, `enemies`, `npcs`, `items`, `key_items`, `members`, `options`) are empty and the rest of the state is missing. `screen`, `mode`, `cutscene`, `hud_hidden` and the functions are always there. |
 | `game.screen` | `x, y, w, h`: the game's picture in window pixels, and `scale`, the overlay's UI scale. Always there. |
 | `game.frames` | The game's frame count (buffer swaps). |
 | `game.seq` | Counts snapshots. |
 | `game.paused` | |
 | `game.mode` | What the game is doing, from its status: `"world"` (playing in The World), `"desktop"`, `"title"`, `"demo"` (the opening and logos), `"entering"` (the setup of a new game or a log-in, before The World runs), `"game_over"`, `"boot"` (starting, or between two of those). Always there. A HUD shows in `"world"`. |
-| `game.cutscene` | An event scene plays: the game has turned its own HUD off for it (the story's scenes, a field's or dungeon's arrival scene, the tutorial's scripted scenes with the camera moving on its own, the cathedral's scenes over black), between its lines too; a movie (a volume's opening); the Springs of Myst's scene once a piece is thrown in; a Ryu Book, its scene and its pages. A menu opened in one (the tutorial's) isn't: it's the player's to play. Talking to someone, a menu or a notice isn't one. |
-| `game.book` | A Ryu Book's pages are open (its scene over; `game.cutscene` is on through both). The game draws them, takes the pad for them, and fits its own messages to them. |
+| `game.cutscene` | An event scene plays: the game has turned its own HUD off for it (the story's scenes, a field's or dungeon's arrival scene, the tutorial's scripted scenes with the camera moving on its own, the cathedral's scenes over black), between its lines too; a movie (a volume's opening); the Springs of Myst's scene once a piece is thrown in. A menu opened in one (the tutorial's) isn't: it's the player's to play. Talking to someone, a menu or a notice isn't one. |
 | `game.hud_hidden` | The game has its own party panels off (or fading out) now, for whatever reason: an event scene, a menu, a notice. |
 | `game.new_mail` | The localized unread mail notice while active, otherwise nil. |
 | `game.dialog` | The game's message window while open, otherwise nil. Its rectangle uses window pixels (`x, y, w, h`). `opacity` ranges from 0 to 1. `closing` signals the fade out. `kind`: `"message"` (what someone says; a menu's help line too, which uses the same window), `"notice"` ("Data loaded.", a trap removed), `"choice"` (a yes/no question in it), `"narration"` (words with no window: Kite's thoughts as white lines over black; `x`, `y`, `w`, `h` where their text is drawn, nil when nothing is, as when a mod hides it with `hud.hide("message_window")`, which hides these lines and their cursor too; `dialog.next()` goes on from them). Menus are `menu.current()`. What it says: `text` (its lines as typed so far), `full` (the whole lines of this page), `speaker` (the name in its name box, or nil), `speaker_key` (that character's `key` when they're in the party), `waiting` (the page is done: OK goes on), and for a question `choices` (`{ "Yes", "No" }`, its own words) and `selected` (the cursor, from 1). Event scenes' messages count too (subtitles). The pad's button marks in the game's text come as △ ○ □ × (a font without them shows boxes: Obsidian writes them as words). The game doesn't know how many pages a message has, so there's no page count. |
@@ -579,11 +587,11 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `game.members` | The Member Address list (who the Party menu's Add lists): each `{ id, name, job, job_name, level, in_party, available }`, Kite left out. `available`: they'd come if called now. |
 | `game.storage` | While the storage keeper's menu is open (any of its pages), what's kept: `{ items = { { name, category, id, count, acquired }, ... }, capacity }` (`capacity` is 198 kinds, 99 of each). nil otherwise. |
 | `game.save_cards` | While the save screen asks which memory card: `{ { slot, label, present, free_kb, selected }, ... }` for slots 1 and 2 (`present`: a card in it; `free_kb` its free space; `selected` the screen's cursor). nil otherwise. In this port only slot 1 has a card. |
-| `game.saves` | While the save screen lists the card's files (after its card is chosen), the twelve files: `{ { slot, used, label, level, playtime, volume, parody }, ... }` (`label` the name the screen shows; `playtime` in seconds; `volume` the volumes cleared, `parody` the game's parody mode: its colours). An empty file has only `slot` and `used = false`. nil otherwise. |
+| `game.saves` | While the save screen lists the card's files (after its card is chosen), the twelve files: `{ { slot, used, label, level, playtime, volume, parody }, ... }` (`label` the name the screen shows; `playtime` in seconds; `volume` the volumes cleared, `parody` true when the save is in the game's parody mode (shown in other colours)). An empty file has only `slot` and `used = false`. nil otherwise. |
 | `game.box` | A full bag at a treasure box (or a drained item), while the game asks what to throw away for it: `{ item = { name, category, id } }`, the find. nil otherwise. |
-| `game.bubbles` | The speech bubbles over characters' heads up now (the party's chatter, NPCs' remarks, Grunty), oldest first: `{ { key, name, text, time, x, y, w, h }, ... }`: the speaker's key and name, the line, the seconds left, and where the game draws it in window pixels (when it's on the screen). Empty when there are none. |
-| `game.trade` | A trade (with a party member, or an NPC that trades), while its lists wait for a choice: `{ stage, partner = { name, key }, fixed, offers, items }`. `stage`: `"choose"` (what Kite wants) or `"offer"` (what he gives for it). `offers`: what the partner offers, `{ name, category, id, count, worth }`; a fixed trade's (`fixed`, some NPCs) have `wants` instead of `worth`, the items it takes (`{ category, id, count }`). `items`: Kite's items as `game.items` with each one's `worth` to this partner. A trade goes when what's given is worth at least the offer's `worth` (an item the same as the offer counts nothing). nil otherwise. |
-| `game.tutorial` | While one of the tutorial's menus is open (Orca walking Kite through the Personal, Party, gate, skill, target and chat menus, and a treasure; `menu.current()` id `"tutorial"`), what its step waits for: `{ step, button, row, page, label, word }`. `step`: `"press"` (a button: `button` `"personal"`, `"chat"`, `"action"` or `"ok"`), `"choose"` (row `row`, on page `page` when it has pages, then OK; `label` its text when `menu.options` has it), `"wait"` (it's talking, or between steps: its words are `game.dialog`). `word`: in the gate's keyword lesson, the word it's on, 1 to 3, then 4 with all three picked (nil in the others). With the menu replaced, the button a `"press"` step waits for still reaches the game, OK moves her words on, and OK does a `"choose"` step (`menu.replace`). The tutorial's lists are also `menu.options` (the rows it doesn't want greyed); the skills lesson's and the chat lesson's lists give all their pages as one list (as `menu.options` does for the Personal menu's Skills), and `row` and `label` point into it (`page` is the page the row is on). |
+| `game.bubbles` | The speech bubbles over characters' heads up now (the party's chatter, NPCs' remarks, Grunty, online players' lines), oldest first: `{ { key, name, text, time, x, y, w, h }, ... }`: the speaker's key and name, the line, the seconds left, and where the game draws it in window pixels (when it's on the screen). Empty when there are none. |
+| `game.trade` | A trade (with a party member, an NPC that trades, another player online), while its lists wait for a choice: `{ stage, partner = { name, key }, fixed, offers, items }`. `stage`: `"choose"` (what Kite wants) or `"offer"` (what he gives for it). `offers`: what the partner offers, `{ name, category, id, count, worth }`; a fixed trade's (`fixed`, some NPCs) have `wants` instead of `worth`, the items it takes (`{ category, id, count }`). `items`: Kite's items as `game.items` with each one's `worth` to this partner. A trade goes when what's given is worth at least the offer's `worth` (an item the same as the offer counts nothing); online, another player decides. nil otherwise. |
+| `game.tutorial` | While one of the tutorial's menus is open (Orca walking Kite through the Personal, Party, gate, skill, target and chat menus, and a treasure; `menu.current()` id `"tutorial"`), what its step waits for: `{ step, button, row, page, label }`. `step`: `"press"` (a button: `button` `"personal"`, `"chat"`, `"action"` or `"ok"`), `"choose"` (row `row`, on page `page` when it has pages, then OK; `label` its text when `menu.options` has it), `"wait"` (it's talking, or between steps: its words are `game.dialog`). With the menu replaced, an `"action"` or `"ok"` press still reaches the game, and OK does a `"choose"` step (`menu.replace`). The tutorial's lists are also `menu.options` (the rows it doesn't want greyed); the skills lesson's and the chat lesson's lists give all their pages as one list (as `menu.options` does for the Personal menu's Skills), and `row` and `label` point into it (`page` is the page the row is on). |
 | `game.grunty` | The Grunty being fed, while the breeder's feeding list waits for a choice: `{ name, key, level, eaten, traits, foods }`. `traits`: `{ size, smell, crooked, cruel, iq, pure }`, what its food has made of it so far; `eaten` how many foods. `foods`: the foods Kite has (key items), `{ id, category, name, count, effects }`, `effects` what one does to each trait. nil otherwise. The breeder's own first page (feeding, the lessons) is `menu.options`. |
 | `game.name_entry` | The new game's registration screen while it's up (its messages, the user and character name with its letter grid, the Proceed? question), else nil: `{ stage, message, waiting, field, user, character, max, selected }`. `stage`: `"info"` (a message: OK goes on), `"entry"` (typing a name), `"confirm"` (the names and Proceed? with YES / NO), `"between"` (going from one to the next). `message`: its lines as shown; `waiting`: the message is done; `field`: `"user"` or `"character"`, the one being typed; `user`, `character`: the names so far; `max`: `{ user, character }`, the longest each may be; `selected` (at the question) 1 YES, 2 NO. |
 | `game.area_info` | The Area Info page's details for the field or dungeon Kite is in, nil in a town: `{ words = { three texts }, battle_level, element, rows }`, `rows` as `game.gate_status`'s (which keyword decides each part of the area). |
@@ -592,15 +600,16 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `game.language` | Active text language ID, including custom packs. Refresh cached names and descriptions when it changes. |
 | `game.personal_ready` | The game's Personal menu could open now (no menu or scene up, Kite free to act, out of battle): the Personal actions of `menu.act` run without it. |
 | `game.items` | Kite's items: each `{ name, category, id, count, acquired, usable }` (`usable`: the item menu would let him use it now, as it greys them: the Fortune Wire with a treasure in reach and on screen, the Sprite Ocarina in a dungeon out of battle). |
-| `game.shop` | While a shop is open: `{ kind ("items", "equipment", "magic"), items = { game.item_info tables } }` (the price is what it asks; it pays `sell_price`). Shops don't run out. The game names no shop. |
+| `game.shop` | While a shop is open: `{ kind ("items", "equipment", "magic"), items = { game.item_info tables } }` (the price is what it asks; it pays `sell_price`). Shops don't run out, except of a randomizer's entries (category 16): one of each, and buying it gives no item. A trade's `offers` can have them too. The game names no shop. |
 | `game.map` | The minimap the game draws now (nil without one: a battle, a scene without a map): `{ kind ("town", "field", "dungeon"), kite = { u, v, facing }, icons, explored }`, in the minimap picture's coordinates (`u`, `v`: 0–1 across `ui.map_image`'s picture; outside 0–1 when off it). `facing` is the arrow's rotation (radians, as the game turns it). `icons`: what the game marks on it, each `{ kind, u, v }`: `"portal"` (with `used`: its symbol fading, opened), `"object"` (a dungeon's marked object, with `name`, the game's), `"up"` and `"down"` (a floor's ways up and down), `"place"` (a town's marked place, the point of its bubble, by `index`), `"dungeon"` (a field's dungeon entrance); those the game keeps a world position for have `pos = { x, y }`. Towns include offscreen places. On the 140 × 256 town atlas, coordinates are `(160 * u, 160 * v + game.map.top)`. Unexplored dungeon rooms omit objects. `explored` (dungeons): the centres of the rooms the map shows, `{ { x, y }, ... }` in world units. |
 | `game.map_to_picture(x, y)` → `u, v` | Where a point of the world (`character.pos`'s x and y) is on the minimap's picture, as the game places things on its map (the map moves with Kite). nil without a map. |
-| `game.gate` | While the Chaos Gate is open, the tutorial's gate lessons too: `{ server (0-4), server_name ("Delta" ... "Omega"), words = { {column 1's}, {2's}, {3's} } (the words Kite knows), word_ids (parallel numeric IDs), recent = { {w1, w2, w3}, ... } (the warp history, newest first), events = { {w1, w2, w3, note = text}, ... } (the story's keywords; `note` is Word List's help on them, where they come from, in the player's language; nil when it has none), towns = { { server, name }, ... } (Other Servers: the root towns Kite may warp to now; empty while the story keeps him on this server) }`. Each event and recent triple also has `ids`, the three word IDs in the same order. |
-| `game.gate_status(word1, word2, word3)` → `{ rows }` or `nil, reason` | The gate's STATUS window for three words (texts as `game.gate` lists them, as `menu.act("gate")` takes them): `rows` is the game's nine, `{ label, ranks = { r1, r2, r3 } }` (`"Field Type"`, `"Dungeon"`, `"Weather"`, `"Ground Level"`, `"Structures"`, `"Area Level"`, `"Monsters"`, `"Items"`, `"Magic Portals"`). Each word that affects a row has a rank, 1 for the one that decides it (the highest priority among those that affect it), as the game colours its marks; `false` for a word that doesn't. `gems = { g1, g2, g3 }` the same as the game's gem colours: `"red"` (rank 1, it decides), `"green"`, `"blue"`, or `false`. The game shows marks, not values, and so does this. Also what the gate's Warp/Cancel screen shows for the words: `battle_level` (its Battle Level), `element` (`"Earth"`, `"Water"`, `"Fire"`, `"Wood"`, `"Thunder"`, `"Darkness"`), `protected` (the warp stops at the gate's hack questions first), `story` (a story area) and `enemies`, the area's enemy group, the one Battle Level is the highest level of: `{ { kind, name, level, element, weak_to }, ... }` (`kind` the enemy's kind, as a character's `id`; `element` its strongest attribute, nil for a tie; `weak_to` the element a skill needs to hit it elementally, the opposite one: Earth and Wood, Water and Fire, Thunder and Darkness). The game works those out by generating the area, so the first call for three words asks it and returns `pending = true` without them; a later call has them (a frame or so; kept for each three words while the gate stays open). Asking from the gate's first page only (a replaced gate stays there), or in the tutorial's gate lessons. While the gate is open (`"menu not open"`, `"unknown words"`). |
+| `game.gate` | While the Chaos Gate is open: `{ server (0-4), server_name ("Delta" ... "Omega"), words = { {column 1's}, {2's}, {3's} } (the words Kite knows), word_ids (parallel numeric IDs), recent = { {w1, w2, w3}, ... } (the warp history, newest first), events = { {w1, w2, w3, note = text}, ... } (the story's keywords; `note` is Word List's help on them, where they come from, in the player's language; nil when it has none), towns = { { server, name }, ... } (Other Servers: the root towns Kite may warp to now; empty while the story keeps him on this server) }`. Each event and recent triple also has `ids`, the three word IDs in the same order. |
+| `game.gate_status(word1, word2, word3)` → `{ rows }` or `nil, reason` | The gate's STATUS window for three words (texts as `game.gate` lists them, as `menu.act("gate")` takes them): `rows` is the game's nine, `{ label, ranks = { r1, r2, r3 } }` (`"Field Type"`, `"Dungeon"`, `"Weather"`, `"Ground Level"`, `"Structures"`, `"Area Level"`, `"Monsters"`, `"Items"`, `"Magic Portals"`). Each word that affects a row has a rank, 1 for the one that decides it (the highest priority among those that affect it), as the game colours its marks; `false` for a word that doesn't. `gems = { g1, g2, g3 }` the same as the game's gem colours: `"red"` (rank 1, it decides), `"green"`, `"blue"`, or `false`. The game shows marks, not values, and so does this. Also what the gate's Warp/Cancel screen shows for the words: `battle_level` (its Battle Level), `element` (`"Earth"`, `"Water"`, `"Fire"`, `"Wood"`, `"Thunder"`, `"Darkness"`), `protected` (the warp stops at the gate's hack questions first), `story` (a story area) and `enemies`, the area's enemy group, the one Battle Level is the highest level of: `{ { kind, name, level, element, weak_to }, ... }` (`kind` the enemy's kind, as a character's `id`; `element` its strongest attribute, nil for a tie; `weak_to` the element a skill needs to hit it elementally, the opposite one: Earth and Wood, Water and Fire, Thunder and Darkness). The game works those out by generating the area, so the first call for three words asks it and returns `pending = true` without them; a later call has them (a frame or so; kept for each three words while the gate stays open). Asking from the gate's first page only (a replaced gate stays there). While the gate is open (`"menu not open"`, `"unknown words"`). |
 | `game.restart()`, `game.quit()` → `bool` | Ask the player (the game's own question, Restart or Cancel, Quit or Cancel) to restart the game from its start, as a console reset (it starts again with the same command line), or to quit it, as closing the window does. Only on the player's click; false otherwise. The overlay's Game menu has the same two. |
 | `game.gate_find{ min_level, max_level, elements, limit }` → `{ results }`, `{ pending = true, scanned, total }` or `nil, reason` | Every three words of the gate's columns (`game.gate.words`: one from each) worked out as `game.gate_status`'s areas are, for finding where to go. The game reads a few hundred a frame from the gate's first page (some thousands of words in a second or so); until it's done, `pending = true` with how many it has read. The scan is kept while the gate's words and server stay the same, so a new range or filter answers at once. `results`: `{ words = { three texts }, battle_level, element, protected, story, enemies }` each, as `game.gate_status` gives them, by Battle Level (then the words); only those with `min_level <= battle_level <= max_level` (each optional); with `elements` (optional, a list of `"Earth"` ... `"Darkness"`), only those whose `element` is one of them or one of whose enemies is weak to one; the first `limit` (optional). While the gate is open (`"menu not open"`). |
 | `game.skill_info(id)` | What the game says of a skill: `{ id, name, description = { lines }, sp_cost, kind, target ("party" or "enemy"), level, element }`, or nil. `element`: an elemental skill's (`"Earth"`, `"Water"`, `"Fire"`, `"Wood"`, `"Thunder"`, `"Darkness"`; the game's own check), nil for one without: an Elemental Hit is a skill whose element is the target's `weak_to` (half the time, double damage). |
 | `game.item_info(category, id)` | What the game says of an item: `{ category, id, name, description = { lines }, price, sell_price, skill }`; equipment also `equip_slot`, `level` (the class level the equipment menu needs), `job` and `job_name` (weapons), `skills` (the ids of the skills it gives: `game.skill_info` names them), `stats` and `effects` (its bonuses, those not 0). nil when there's no such item. |
+| `game.actions` | Online builds: what Kite can use now without a menu, for a mod's own hotbar. `active` (they work now: a field, no menu) and `list`, each `{ kind = "skill" or "item", id, category (items), name, sp_cost (skills), count (items), usable }`: his skills, his items of the kinds used in a fight, and his tools (category 13: the Fortune Wire, the Sprite Ocarina, the Fairy's Orb...), `usable` as the item menu greys them. `usable` is the game's own check (enough SP, a target in reach, Kite free: false while a skill still runs). Use one with `input.use_skill`/`use_item`. nil elsewhere. |
 
 **A character** (in `party`, `player`, `target`, `enemies`):
 
@@ -633,8 +642,8 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 `regen_hp`, `regen_sp`, `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`.
 Each value is the game's own count of time left, counted down once per game update; poison starts
 at 5400. `critical`, `dying`, `hold` and `dead` are states rather than timers. To show seconds,
-divide by the game's update rate. The unit-frames sample assumes 60 a second; that hasn't been
-measured.
+divide by the game's update rate. The unit-frames sample takes it as 60 a
+second (poison's 5400 is then 90 seconds).
 
 Names are the game's text in ASCII. Other bytes show as `?` (some enemies' names are corrupted on
 purpose in the game).
@@ -653,23 +662,28 @@ purpose in the game).
 | `heal`, `sp` | A heal (HP or SP), an SP number. |
 | `skill`, `skill_id` | The skill's name and id, or nil for a normal attack. Heals name theirs too (a healing skill, or an item that works as one); a heal over time or a drain has none. |
 | `crit` | A critical hit. |
-| `elemental`, `element` | An Elemental Hit: the game showed its Elemental Hit popup for this hit (the skill's element is the enemy's own, so it does double damage). `element` is the attack's element in the game's words (`"Earth"`, `"Water"`, `"Fire"`, `"Wood"`, `"Thunder"`, `"Darkness"`), nil when not elemental. |
+| `elemental`, `element` | An Elemental Hit: the game showed its Elemental Hit popup for this hit (the attack's element is the one the enemy is weak to, its `weak_to` in `game.gate_status`, so it does double damage). `element` is the attack's element in the game's words (`"Earth"`, `"Water"`, `"Fire"`, `"Wood"`, `"Thunder"`, `"Darkness"`), nil when not elemental. |
+
+In an online session it covers the numbers your own game shows. The event doesn't say who buffed
+the hit, because the game doesn't record who applied a buff.
 
 ## `menu`: the game's menus
 
 | Function | |
 |---|---|
-| `menu.current()` → `{ id, page, closing }` or nil | `closing` stays true while `menu.close()` unwinds nested pages. The game's open menu, by name. `id` is the menu (`"personal"`, `"shop"`, `"gate"`, `"save"`, `"storage"`, `"options"`, `"chat"`, `"party"`, `"trade"`, `"box"`, `"target"`, `"data_drain"`, `"tutorial"`, ...), `page` the part of it open (`"main"`, `"items"`, `"skills"`, `"status"`, `"equipment"`, `"buy"`, `"sell"`, `"talk"`, `"words"`, ...). A page reached from another menu (a merchant's Talk) takes that menu's id. One without a name is `"other"`, page `"type_N"`. Options Reset uses page `"reset"`. Use `menu.options()` to read the question and its choices. A menu that has handed the screen to its own scene isn't open: at the Springs of Myst, once a piece is thrown in, Monsieur's scene is nil (and `game.cutscene`), his question a menu again; so is a Ryu Book, from its Use until it's closed. |
+| `menu.current()` → `{ id, page, closing }` or nil | `closing` stays true while `menu.close()` unwinds nested pages. The game's open menu, by name. `id` is the menu (`"personal"`, `"shop"`, `"gate"`, `"save"`, `"storage"`, `"options"`, `"chat"`, `"party"`, `"trade"`, `"box"`, `"target"`, `"data_drain"`, `"tutorial"`, ...), `page` the part of it open (`"main"`, `"items"`, `"skills"`, `"status"`, `"equipment"`, `"buy"`, `"sell"`, `"talk"`, `"words"`, ...). A page reached from another menu (a merchant's Talk) takes that menu's id. One without a name is `"other"`, page `"type_N"`. Options Reset uses page `"reset"`. Use `menu.options()` to read the question and its choices. A menu that has handed the screen to its own scene isn't open: at the Springs of Myst, once a piece is thrown in, Monsieur's scene is nil (and `game.cutscene`), his question a menu again. |
 | `menu.list()` | The menu ids, in the game's order. |
-| `menu.replace(id)` | While this mod draws: the game doesn't draw menu `id` (its menu layer is hidden, the party panels with it; the menu still opens, closes and keeps its state). Meanwhile the pad and keys move through ImGui windows (gamepad and keyboard navigation), the mouse goes to them, and the hidden menu gets neither; the player's Cancel button still closes it (not the tutorial's: they have no exit in the game). A replaced tutorial waiting for a button (`game.tutorial` step `"press"`) gets that button's press too (pad, or the key it's on), so the step goes on as in the game's own menu; OK also moves its words on (step `"wait"`), and on a `"choose"` step OK does the step as `menu.act("tutorial")` does (the row it wants, then OK). While a window of the mod's has the pad (`input.navigate`), OK on a `"choose"` step, or one waiting for OK, is only the window's: the player picks the row there, and the mod does the step. If the mod stops (an error, turned off), the game's menu draws again at once. |
+| `menu.replace(id)` | While this mod draws: the game doesn't draw menu `id` (its menu layer is hidden, the party panels with it; the menu still opens, closes and keeps its state). Meanwhile the pad and keys move through ImGui windows (gamepad and keyboard navigation), the mouse goes to them, and the hidden menu gets neither; the player's Cancel button still closes it (not the tutorial's: they have no exit in the game). A replaced tutorial waiting for OK or Action (`game.tutorial` step `"press"`) gets that button's press too (pad, or the key it's on), so the step goes on as in the game's own menu, and on a `"choose"` step OK does the step as `menu.act("tutorial")` does (the row it wants, then OK); the press also reaches ImGui, so a focused button of the mod's that does the step (`menu.act("tutorial")`) shouldn't take the same button. If the mod stops (an error, turned off), the game's menu draws again at once. |
 | `menu.release(id)` | Gives it back. |
+| `menu.claim(id)` / `menu.unclaim(id)` | While this mod draws, on a field a server runs: the button that opens menu `id` doesn't open it, and this mod gets `on("menu_claimed", id)` instead (the game's menu would stop the player's game while the world goes on there). Elsewhere the game's menu opens as ever. Only `"personal"` for now: the window it opens instead acts through `menu.act` with `game.personal_ready`. |
+| `menu.open("personal")` → `ok [, reason]` | Opens the game's own Personal menu, as its button would, past a claim (`menu.claim`): for what a mod's window doesn't do, such as the key items' readings. Only on the player's click (`"no click"`), with no menu open (`"menu open"`), when `game.personal_ready` (`"not now"`). Only `"personal"`. |
 | `menu.close()` → `bool` | Closes the game's open menu with Cancel, pressed into it until it's closed: each page backs out as Cancel takes it, and the menu leaves through its own exit (a keeper's or merchant's camera put back, the NPC let go). Cancel while a mod draws the menu (`menu.replace`) does the same. The tutorial's menus don't close (Orca's lessons have no exit in the game: closing one skipped it). Only on the player's click, as `input.press`. |
 | `menu.act(action, ...)` → `ok [, reason]` | Does what the game's open menu does when the player confirms (below). |
 | `menu.can(action, ...)` → `ok [, reason]` | Whether `menu.act` with the same arguments would be taken now: the same checks and reasons, without the click and without acting. `menu.can(action)` alone: whether the action is available in the open menu at all (`menu.can("gate")` at the gate). For `gate_out` and `log_out`, alone: whether the game's menu would offer them here and now (show the button only then). The game checks again when one runs. The registration screen's `name_*` actions aren't taken here (an error). |
 | `menu.options()` → `{ title, items, selected [, page, pages, tabs, current, question, from] }` or nil | The choices the open menu shows now, as the game draws them: its pages (the Personal menu's Skills, Items, ..., Party), a page's own (Party's Add, Remove, Disband), a character's or a merchant's menu (Talk, Buy, Sell), the gate's first page, a yes/no question. For the questions with pages of their own (`menu.current()`'s `"invite"` and `"reset"`), `question` is its words (lines split by `\n`) and, for an invitation, `from` the player who asks; `menu.choose(1)` answers the first choice (Yes, or for a party further in the story, its first way to join). `items` is `{ { label, enabled }, ... }` in the game's order and words, `enabled` false where the game greys it; `selected` the game's cursor (1-based). nil when the open menu isn't a list of choices (an item list, a status page, a keyword column). A tabbed list (the party chat's menu: Skill Usage, Strategy, Members; a town's Strategy and Members) also has `page` (its tab, from 1), `pages`, `tabs` (their names; `title` is the open one's) and `current` (the row in force now: the Strategy in use). Lists of several pages are given as one: Kite's skill lists (the Personal menu's Skills, the tutorial's skills lesson: `type` `"Attack"`, `"Magic"`, `"Recovery"`, `"Strengthen"`, `"Weaken"`) and the tutorial's chat lesson (its orders, tactics and members, `type` the tab's name), each item with `page` (1-5) and `type` (its page's heading); `selected` is 0 while the game's cursor is on an empty page. The Springs of Myst's list of the equipment to throw in is given whole (every piece, though the game's window shows 8), each item with `category`, `id` (for `game.item_info`) and `count`; `menu.choose(i)` throws that piece in (the game asks first), `menu.back()` leaves. |
 | `menu.choose(i)` → `ok [, reason]` | Picks choice `i` of `menu.options()` as moving the cursor there and pressing OK would: the menu goes on through its own steps (a page opens, a question comes), and `menu.current()` and `menu.options()` show where it went. Only on the player's click, one a click; the game's result comes as `on("menu_act")` with action `"choose"`. Reasons: `"menu not open"`, `"can't choose that"` (no such row, or greyed), `"no click"`. On a skill list, a skill of another page is turned to first, as L1/R1 would. |
 | `menu.back()` → `ok [, reason]` | As Cancel: back one level, or closes the menu at the top. As `menu.choose` for the click and the result (`"back"`). |
-| `menu.page(n)` → `ok [, reason]` | A tabbed list's tab `n` (as `menu.options` lists them), as L1/R1 turn it; its rows follow. The player's click only, one a click (`"no pages"`, `"no such page"`). |
+| `menu.page(n)` → `ok [, reason]` | A tabbed list's tab `n` (as `menu.options` lists them), as L1/R1 turn it; its rows follow. The player's click only, one action per click (`"no pages"`, `"no such page"`). |
 | `menu.protect(item [, on])` | Locks one of Kite's kinds of item (an entry of `game.items`, or any `{ category, id }`), or unlocks it with `on` false ([locked items](#locked-items-menuprotect)). |
 | `menu.unprotect(item)` | Unlocks it (as `menu.protect(item, false)`). |
 | `menu.protected(item)` → `bool` | Whether any loaded mod locks it. |
@@ -720,7 +734,7 @@ relock()
 - **while the menu that does it is open**: `buy` and `sell` in a shop (`menu.current().id ==
   "shop"`), `gate` and `gate_town` on the Chaos Gate's first page (`"gate"`, page `"main"`),
   `option` in the Options menu (`"options"`, any screen), `use_key_item` on the Key Items page
-  (`"personal"`, page `"key_items"`), the rest in the Personal menu (`"personal"`, any page), **or
+  (`"personal"`, page `"key_items"`), the other item, skill, equipment, party, Gate Out and Log Out actions in the Personal menu (`"personal"`, any page); the rest need the menu their row below names, **or
   with no menu open when `game.personal_ready` is true**: the game runs them as its menu would,
   without opening it, so a mod can have a Personal menu of its own (otherwise `"not now"`).
 
@@ -732,12 +746,12 @@ relock()
 | `menu.act("discard", item [, count])` | Discard: `count` (default 1) of a Kite's item. |
 | `menu.act("buy", item [, count])` | The shop's Buy: `count` (default 1) of an item it sells (`game.shop.items`), for the shop's price. |
 | `menu.act("sell", item [, count])` | The shop's Sell: `count` of Kite's item, for half its price. |
-| `menu.act("gate", word1, word2, word3)` | The Chaos Gate's warp, as New Keyword's: the words are texts as `game.gate` lists them, either one of each of `game.gate.words`' three columns, or a triple of `game.gate.recent` or `game.gate.events`. The click is the confirm: the gate's own warp follows (its check of the words: a story refusal closes the menu; a protected area opens the gate's hack questions, page `"hack"`; the party's transfer out; the warp history). |
+| `menu.act("gate", word1, word2, word3)` | The Chaos Gate's warp, as New Keyword's: the words are texts as `game.gate` lists them, either one of each of `game.gate.words`' three columns, or a triple of `game.gate.recent` or `game.gate.events`. The click is the confirm: the gate's own warp follows (its check of the words: a story refusal closes the menu; a protected area opens the gate's hack questions, page `"hack"`; the party's transfer out; the warp history). Online, the party follows as it does from the menu. |
 | `menu.act("gate_town", server)` | The gate's Other Servers: a warp to that server's root town (a `server` of `game.gate.towns`), as its confirm, with the transfer out. |
 | `menu.act("party_add", member)` | Party > Add, confirmed: calls `member` (an entry of `game.members`, or its id) as the menu's call does, and they join. Town only, as the menu (`"only in town"`); `"party full"`, `"already in the party"`, `"can't come now"` (not answering calls), `"can't invite"`. The menu's question and their greeting are the mod's to show. |
 | `menu.act("party_remove", member)` | Party > Remove, confirmed: the party member (their `key`, or `game.party`'s entry) leaves. Town only. |
 | `menu.act("party_disband")` | Party > Disband, confirmed: everyone but Kite leaves. Town only. |
-| `menu.act("gate_out")` | Gate Out, confirmed: the screen fades and Kite goes back to the root town (members not in the party leave), as the menu does. Only where the game's menu has it and doesn't grey it: a field's menu (not the story fields', not a dungeon's but the special ones), out of battle, when the story allows it (`"not here"`, `"not in battle"`). The scene ends with it: `on("menu_act")` comes first. |
+| `menu.act("gate_out")` | Gate Out, confirmed: the screen fades and Kite goes back to the root town (members not in the party leave), as the menu does. Only where the game's menu has it and doesn't grey it: a field's menu (not the story fields', not a dungeon's but the special ones), out of battle, when the story allows it (`"not here"`, `"not in battle"`). Online, the party follows as from the menu. The scene ends with it: `on("menu_act")` comes first. |
 | `menu.act("log_out")` | Log Out, confirmed: the screen fades and the game goes back to the log-in screen. In a town (`"only in a town"`). |
 | `menu.act("use_key_item", key_item)` | Key Items: its Use. `key_item` is an entry of `game.key_items` (or its id). The Key Items page must be open (`"open the Key Items page"` otherwise): the page moves to the item and presses OK, and goes on with its own checks, notices and questions, as the player's press would. |
 | `menu.act("deposit", item [, count])` | Storage: puts `count` (1 by default) of Kite's `item` into it, as its Deposit page does once the count is confirmed. While the storage keeper's menu is open (`"storage"`, any page). Up to 99 of an item there, a free slot for a new one (`"storage full"`, `"too many"`); key items stay Kite's (`"can't store that"`). |
@@ -746,7 +760,7 @@ relock()
 | `menu.act("save", slot)` | Saves to file `slot` (1-12, or a `game.saves` entry) as the save screen does: the card already chosen, the file chosen, its overwrite question answered Yes (ask your own first), its notices confirmed after a moment. From the save screen's file list, or its card choice before it (`"not now"` elsewhere in it). `on("menu_act")` comes when it's written, or with `"couldn't save"`, `"cancelled"`, `"menu closed"`. |
 | `menu.act("box_take", item)` | A full bag at a box: throws all of Kite's `item` away for the find, as the game's list does once confirmed (ask your own question). While `game.box` is there (`"not now"`); key items can't go (`"can't throw that away"`). The box's menu closes as the game's does. |
 | `menu.act("box_leave")` | ... leaves the find where it is. |
-| `menu.act("trade", offer, give)` | A trade: the partner's `offer` (one of `game.trade.offers`) for `give`: one of Kite's items (one of it), or a list of up to three `{ item, count }`. As the trade's screens do once chosen and confirmed (ask your own question): from either of its lists (`"not now"` elsewhere), `"they don't offer that"`, `"nothing offered"`, `"Kite hasn't that many"`, `"not enough"` (worth less than the offer, or a fixed trade's items missing), `"too many"`, `"Kite's items full"`. The game's notices after it, and a party member's thanks, are dialogs as ever. |
+| `menu.act("trade", offer, give)` | A trade: the partner's `offer` (one of `game.trade.offers`) for `give`: one of Kite's items (one of it), or a list of up to three `{ item, count }`. As the trade's screens do once chosen and confirmed (ask your own question): from either of its lists (`"not now"` elsewhere), `"they don't offer that"`, `"nothing offered"`, `"Kite hasn't that many"`, `"not enough"` (worth less than the offer, or a fixed trade's items missing), `"too many"`, `"Kite's items full"`. The game's notices after it, and a party member's thanks, are dialogs as ever. Online, another player gets the offer to accept (`on("menu_act")` comes as it's sent). |
 | `menu.act("present", item [, count])` | A present to a party member: `count` (1 by default) of Kite's `item`, as the present screen does once chosen and confirmed. On its item list (`"not now"`). Their reply and the notice are dialogs. |
 | `menu.act("tutorial")` | Does the tutorial's step (`game.tutorial`): the button it waits for, or its row (and page) then OK, as the player's press would. `"not now"` while it talks or waits. |
 | `menu.act("grunty_feed", food [, count])` | Feeds the Grunty `count` (1 by default) of `food` (a `game.grunty.foods` entry, or the key item's id), as the feeding screen does once chosen and confirmed (ask your own question). On its list (`"not now"`); `"not a food"`, `"Kite has none"`, `"Kite hasn't that many"`. How it takes it comes after, as dialogs. |
@@ -761,7 +775,36 @@ relock()
 equipment slot's `item`, or `game.item_info(...)`'s result. Key items aren't sold or discarded, and
 are used with `use_key_item`.
 
-`"unequip"` (the game has none) and `"party_leave"` always return `false, "not available"`.
+`"unequip"` (the game has none) always returns `false, "not available"`.
+
+**The party of players** (online builds). These are the Online (F4) window's buttons, so they need
+no menu open, only the player's click, and they act at once (no `on("menu_act")`). `player` is an
+entry of `game.players`, or its `peer`. `menu.can` takes them too, so a mod can show a button only
+where it would work.
+
+| Call | |
+|---|---|
+| `menu.act("party_invite", player)` | Asks the player to join Kite's party. `"offline"`, `"not here"` (no such player in the session), `"already in a party"` (Kite's; nobody can see whether they're in someone else's: they decline then), `"party full"`, `"not the party's leader"` (only its leader invites). |
+| `menu.act("party_leave")` | Leaves the party of players; its leader breaks it up. `"offline"`, `"not in a party"`. |
+| `menu.act("party_remove_player", player)` | The leader puts a player out. `"offline"`, `"not in a party"`, `"not the party's leader"`, `"not in the party"`. |
+| `menu.act("trade_request", player)` | Asks a player to trade, as the game's Party menu's Trade does: the game trades only with players in Kite's party whose characters are here. When they say yes, the game's Trade menus open on their items, and the trade goes on as with the game's (`game.trade`, `menu.act("trade")`). `"offline"`, `"not in the party"`, `"not here"` (in the party, elsewhere), `"busy"` (Kite in a menu or a fight, or a trade under way), `"no click"`. |
+
+The answer to an invitation comes to every mod as `on("party_invite", function(ev) ... end)`,
+`ev = { peer, name, accepted [, reason] }`, whether a mod, the F4 window or the party menu sent it.
+When `accepted` is false, `reason` is `"declined"` (also when they were in a party already),
+`"party full"` (it filled up meanwhile) or `"left"` (they left the session first).
+
+The answer to a trade Kite asked for comes the same way, as `on("trade_request", function(ev) ... end)`,
+`ev = { peer, name, accepted [, reason] }`, whether a mod or the game's Party menu asked. `accepted`:
+their items came and the Trade menus open. Otherwise `reason` is `"declined"` (they turned it down),
+`"busy"` (in another trade, or nothing they can trade) or `"left"` (they left the party first).
+
+```lua
+for _, p in ipairs(game.players or {}) do
+  if menu.can("party_invite", p) and ui.small_button("Invite " .. p.name) then menu.act("party_invite", p) end
+end
+```
+
 Everything else a menu offers that `menu.act` doesn't name is `menu.choose` through its own pages. An unknown action is an error.
 
 A mod that replaces the gate's menu (`menu.replace("gate")`) draws all of it itself: Random (three
@@ -777,18 +820,22 @@ from what the mod could see, passed. Otherwise `false` and a reason: `"no click"
 open"`, `"none left"`, `"not that many"`, `"can't use"`, `"no such skill"`, `"not in the party"`,
 `"not sold here"`, `"full"`, `"not enough gold"`, `"not on the first page"`, `"unknown words"`, `"can't go there"`,
 `"open the Key Items page"`, `"Kite has none"`, `"out of range"`, `"not now"`, `"only in town"`, `"party full"`,
-`"already in the party"`, `"can't come now"`, `"can't invite"`, `"not in the party"`, `"no one to leave"`, `"not here"`,
-`"not in battle"`, `"only in a town"`, `"busy"`. The game runs a queued action at the
+`"already in the party"`, `"can't come now"`, `"can't invite"`, `"no one to leave"`, `"not here"`,
+`"not in battle"`, `"only in a town"`, `"busy"`, `"locked"`, `"no such item"`, among others. The game runs a queued action at the
 start of its next menu pass and checks everything again. Its result comes to the mod that asked as
 `on("menu_act", function(ev) ... end)`, `ev = { action, ok, reason }`, with the game's reasons too
-(`"can't equip"`, `"already equipped"`, `"no target"`, `"not in town"`, `"not enough SP"`, `"no treasure
-near"` and `"only in a dungeon"`, `"not in battle"`, `"not now"` for the tools, `"menu not open"` when it closed
-since). Tools are always passed to the game, so their reason is the game's. The snapshot after it shows the change.
+(`"can't equip"`, `"already equipped"`, `"no target"`, `"only on Kite"`, `"not in town"`, `"not enough SP"`,
+and `"menu not open"` when the menu closed in the meantime). Tools are always passed to the game, so
+their reasons are the game's: `"no treasure near"`, `"only in a dungeon"`, `"not in battle"`, `"not now"`. The snapshot after it shows the change.
+
+Online, these are the player's own menu actions, as with the menus by hand: the items and gold
+come from the player's own game, and an equipment change is sent the way the equipment menu sends it. Another
+player in the party can't be equipped (`"another player's"`), as in the menu.
 
 ## `dialog`: the message window
 
-What the game's message window says is `game.dialog` (above). A mod that shows it its own way goes
-on with these, on the player's click or hotkey only, one a click (as `menu.choose`). Each returns
+What the game's message window says is `game.dialog` (above). A mod that draws the window itself
+moves it on with these, on the player's click or hotkey only, one action per click (as `menu.choose`). Each returns
 `ok [, reason]` (`"no dialog"` with none up, `"no such choice"`, `"no click"`); the game takes it
 on its next check of the window.
 
@@ -800,6 +847,27 @@ on its next check of the window.
 `hud.hide("message_window")` hides the game's window while the mod draws its own: the text goes on
 as ever, and the game's own OK still works.
 
+## `chat`: the online chat
+
+Online builds only (`chat` is nil elsewhere). The runtime keeps the keyboard side: T opens the
+chat, the game's keyboard is blocked while it's open, and Esc closes it, whichever window shows it.
+A mod that replaces the overlay's chat window draws it and sends what the player typed.
+
+| Function | |
+|---|---|
+| `chat.active()` | True while an online session is running. |
+| `chat.is_open()` | True while the chat is open (the player opened it and hasn't closed it). |
+| `chat.just_opened()` | It opened this frame: focus the text box (`input_text`'s `focus`). The key that opened it is dropped. |
+| `chat.open()` → `bool` | Opens it as T does: the game's keyboard is blocked, `just_opened()` is true next frame, Esc closes it. Only for the player's click, once (a chat window's "click to chat" box). False when it can't open now (no session, or the mail or the board is open) or no click asked. |
+| `chat.close()` | Closes it, as Esc. |
+| `chat.log()` | The last lines, oldest first: `{ seq, name, text, self, time }`. `seq` counts up across the session; `time` is when it came in, `{ hour, minute, second }` of the computer's clock (lines from before the mod loaded carry theirs too). Each has `channel`: `"all"` (everyone), `"party"` (Kite's party only) or `"tell"`. A private line (a tell) also has `tell = true`: a tell sent to you has the sender in `name`; one you sent has `self = true` and the recipient in `to`. `staff` is `"moderator"`, `"gm"` or `"admin"` for dedicated server staff, and `nil` for other speakers. Lines from `"*"` are the game's own notes (the party, a tell that couldn't go). |
+| `chat.say(text [, channel [, opts]])` → `ok [, reason]` | Sends a line as the overlay's Enter does (with the bubble over Kite) and closes the chat. With `opts.keep_open = true` the chat stays open instead: the game's keyboard stays blocked and `just_opened()` is true next frame, so your box takes the keyboard back for the next line (close it yourself on an empty Enter with `chat.close()`; Esc closes it as always). A table in `channel`'s place is `opts`. `channel`: `"all"` (everyone in the session, the default) or `"party"` (only the players in Kite's party: they get the line and the bubble, no one else does; when Kite isn't in one it returns false, `"not in a party"`). The overlay's box sends to the party with `/p text`, to everyone with `/s text` or plain text. Only for the player's action: Enter in one of the mod's boxes (`entered`) or a click; one line each. Printable ASCII, at most 70 characters: other text is refused, not changed. |
+| `chat.tell(name, text [, opts])` → `ok [, reason]` | A private line to one player in the session, by name (any case), as `chat.say` (the player's action, printable ASCII, 70 characters, the chat closed after it unless `opts.keep_open`) but with no bubble: it comes to them, and to your own log, as a line with `tell = true`. `"no such player"`, `"that's you"`, `"offline"`, `"not a chat line"`, `"no click"`. The overlay's own chat box sends one with `/tell name text` (or `/t`). |
+| `chat.channels()` | The channels a line can go to now: `{ "all" }`, with `"party"` while Kite is in a party with other players (empty with no session). |
+| `chat.replace()` | This frame, the overlay doesn't draw its chat window. Call it every frame: if the mod stops, the overlay's window is back. |
+
+`on("chat", function(line) ... end)` runs for each new line, with the same fields as `chat.log()`'s lines.
+
 ## `hud`: the game's own HUD
 
 | Function | |
@@ -808,7 +876,7 @@ as ever, and the game's own OK still works.
 | `hud.hidden(part)` → `bool` | Whether any mod hides it. |
 | `hud.parts()` | The parts' names. |
 | `hud.hide_effect(kind [, party_only])`, `hud.show_effect(kind [, party_only])` | Hide or give back one kind of the effects drawn on characters (`"condition_effects"` below hides them all), on everyone, or on the party only with `party_only`. The game draws one effect per character at a time, the first kind on in its order (`hud.effect_kinds`), so a hidden kind gives way to the next one on: Ap Vorma's shields hidden, poison's bubbles show. The character's tint (poison, paralysis, sleep, confusion, charm, curse) follows the effect drawn. The conditions themselves stay on. |
-| `hud.effect_hidden(kind [, party])` → `bool` | Whether any mod hides that kind (on a party member, with `party`). |
+| `hud.effect_hidden(kind [, party_only])` → `bool` | Whether any mod hides that kind (on the party only, with `party_only`). For a stat's name alone, or `"speed"`, it's true only when both kinds are hidden. |
 | `hud.effect_kinds()` | The kinds' names, in the game's order: `"paralysis"`, `"sleep"`, `"confusion"`, `"charm"`, `"haste"`, `"slow"`, the stat changes as `stat_changes` names them with `" up"` or `" down"` (`"Physical attack up"`, ... `"Darkness down"`), `"regen_hp"`, `"regen_sp"`, `"poison"`, `"curse"`. A stat's name alone (`"Physical defense"`) means both its raise and its lowering, and `"speed"` both haste and slow. |
 
 | Part | The game's |
@@ -823,6 +891,7 @@ as ever, and the game's own OK still works.
 | `"level_up"` | The LEVEL UP text over a character who gains a level (the level-up itself, its sound and the stats are unchanged). |
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 | `"mail_notice"` | The unread mail alert in town. The sound still plays. See `game.new_mail`. |
+| `"pickup_toast"` | The online builds' quick pickup toasts (the "obtained" lines that don't stop the game). Elsewhere there are none, and hiding it does nothing. |
 | `"message_window"` | The message window (what characters say, notices, event scenes' lines, a menu's help line): its box, text and cursors. It still runs, so `game.dialog` still has its words and place. |
 | `"speech_bubbles"` | The speech bubbles over characters' heads: drawn clear (their places still found), their text not at all. They still come and go, so `game.bubbles` still has them. |
 | `"name_entry"` | The new game's registration screen: its windows, grid, face and text. It still runs, so `game.name_entry` has it; while it's hidden the pad and the keyboard are your window's (as with `menu.replace`), and the screen's own typing is off. |
@@ -831,8 +900,10 @@ as ever, and the game's own OK still works.
 | `"party_condition_effects"` | The same, on the party only. |
 | `"condition_glow"` | The tint a condition gives a character (poison's purple, paralysis' and sleep's, charm's, confusion's, curse's), on everyone; the conditions and their effects stay. Hiding one kind with `hud.hide_effect` takes its tint with it (the tint follows the effect drawn). |
 | `"npc_names"` | The name plate of a person Kite targets (the target panel, for the people `game.npcs` lists: enemies' and the party's stay, as `"target"` has them) and Monsieur's name tag at the Springs of Myst. |
-| `"auto_attack"` | The auto-attack indicator. Use `game.auto_attack` to draw a replacement. |
-| `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`, pointing up at 0 in fields and dungeons and down at 0 in towns. |
+| `"player_names"` | Online builds: the names over the other players' heads, in Kite's party or not (staff tags too). `game.players` and `game.npcs` (which leaves the party out) have what a mod needs to draw its own. Elsewhere there are none, and hiding it does nothing. |
+| `"auto_attack"` | Online builds: the Auto-attack label in the picture's bottom right corner while auto-attack is on (bright while it swings). `game.auto_attack` has what a mod needs to draw its own. |
+| `"loot_roll"` | The online builds' loot roll window (Need, Greed, Pass and the results). The rolls go on: `game.loot` has them and `game.loot_choose` answers. Elsewhere there's no window, and hiding it does nothing. |
+| `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`: at 0 it points up in fields and dungeons, down in towns. |
 
 A part stays hidden only while a mod that hid it still draws: if an error stops that mod's frame
 handlers, or it has no `frame` handler at all, the game's part comes back. The Mods window lists
@@ -866,7 +937,7 @@ end)
 ## `savedata`: kept with the save
 
 `savedata` is a table the runtime keeps for the mod **with the loaded save**, not beside the game:
-in a file of the port's next to the save on the memory card (`dhmodNN`, beside `dhdataNN`), written
+in a separate file next to the save on the memory card (`dhmodNN`, beside `dhdataNN`), written
 when the game saves (by hand or the autosave) and read when that save loads. So it goes with the
 save: another save has its own, a renamed character keeps theirs, and what changed since the last
 save is gone if the player quits without saving, as with everything else in the save. Use it for
@@ -878,21 +949,29 @@ what belongs to the character, such as a hotbar's slots; use `settings` for the 
   handed over a few times a second. At most 16 KB a mod (more isn't kept, and the log says so).
 - A folder and its matching ZIP reuse the same saved data. If both are loaded or the save already
   has separate entries, each keeps its own. Removing a mod leaves its saved data intact.
+- A character an MMO server keeps is saved there, and the server keeps only the game's save. Its
+  `savedata` is kept on the player's device instead, per server and character slot
+  (`ui-settings/characters/<server>_<port>_slot<N>.json` beside the game; in the browser, with the
+  saves), written within seconds of a change and loaded with the character (`on("save_loaded")`
+  runs). The first time, the memory card save's goes on as the character's. Another device starts
+  without it.
 - Tables are kept as JSON. A list (keys 1 to n, no gaps) stays a list. Any other table is kept by
   key, and a key that was a whole number (`slots[4]`) comes back a number, so `slots[4]` still
   finds it after a load. A string key made of digits (`slots["4"]`) comes back a number as well.
 
 ```lua
-input.bind("minimap", "Toggle the minimap", "Ctrl+U")
+-- A hotbar of five slots: what's on them is the character's, the keys are the player's
+for i = 1, 5 do input.bind("slot" .. i, "Slot " .. i, tostring(i)) end
+
+local function slots()
+  savedata.slots = savedata.slots or {}
+  return savedata.slots
+end
 
 on("hotkey", function(id)
-  if id == "minimap" then
-    savedata.hide_minimap = not savedata.hide_minimap
-  end
-end)
-
-on("frame", function()
-  if savedata.hide_minimap then hud.hide("minimap") end
+  local s = slots()[tonumber(id:match("%d+"))]
+  if s and s.kind == "skill" then input.use_skill(s.id)
+  elseif s then input.use_item(s.category, s.id) end
 end)
 ```
 
@@ -935,9 +1014,6 @@ Give windows stable titles: a changing title is a different window, with a new l
 
 ## `input`: pressing buttons
 
-A mod can press the pad's buttons the way the player would (`PC_PadPress`, as the game's own
-mouse support does).
-
 **The rule:** a mod acts only for the player.
 - `input.press` works only in a call where the player acted on that mod: clicked one of its widgets
   (`button`, `small_button`, `invisible_button`, `selectable`, `menu_item` or `is_item_clicked`
@@ -954,10 +1030,10 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 | `input.allowed()` → `bool` | Whether `press` would act now. |
 | `input.targeting()` → `bool, bool, bool` | Whether D-pad targeting is enabled, bumper targeting is enabled, and Cancel can release a selection. Check that the function exists on older builds and the web. |
 | `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. False for Kite himself. The keyboard's Tab, Shift+Tab and Esc use the same lock. |
-| `input.auto_attack(on)` → `bool` | Start or stop auto-attack on a click or hotkey press. The Auto-attack setting controls the R key and holding the attack button only. Check `game.auto_attack` for the result. |
-| `input.hover_target(key)` | Call each frame the pointer is over a character. Skills and items can use that character without changing the current target. The hover expires after a tenth of a second. |
-| `input.use_skill(id [, key])` → `bool` | Request a skill without opening a menu. A valid `key` or hovered character takes priority over the usual target. Returns false without a click or hotkey press, or if the skill is unavailable in `game.actions`. |
-| `input.use_item(category, id [, key])` → `bool` | Request an item under the same conditions. Tools require the Personal menu to be available. |
+| `input.auto_attack(on)` → `bool` | Turns auto-attack on (`true`) or off, whatever Aura Settings' Auto-attack row says (the row only gates the player's key and holding the attack button). The same click rule as `press`. False when it may not act; true when asked, though the game may still refuse (out of a field: it says so in the chat window), and `game.auto_attack` shows the result. While it's on it presses Action as the player would; online these are ordinary attacks. |
+| `input.hover_target(key)` | Mouse-over casting: call it each frame a character's frame is under the mouse. A skill or item the player then uses (`input.use_skill`/`use_item` without a key, from a hotkey) goes to that character when it may (a party skill to a member, Data Drain to a drainable enemy, an enemy's skill in reach), else to the usual target; the current target stays. No click needed; it lapses a tenth of a second after the last call. It only matters with `use_skill` and `use_item`. |
+| `input.use_skill(id [, key])` → `bool` | Kite uses that skill now, as the skill menu would but without one (the game's own skill request): on the character with `key` when it may go there, else the usual target (Kite's target or the nearest in reach; for a skill cast on the party, Kite or the member chosen with Ctrl+F1-F3). The player's click or a hotkey's press, once (targeting and using count as one action). False when it may not act, or Kite can't use it now (`game.actions` doesn't list it usable). |
+| `input.use_item(category, id [, key])` → `bool` | The same for an item Kite carries (the item menu's use). A tool goes through the item menu's own use, as `menu.act("use_item")` (so only when the Personal menu could open: out of battle, no menu open); if the game refuses it after all ("no treasure near"), a short notice over the picture says why. |
 | `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |
 | `input.bindings(name)` → `{ keys, mouse, wheel, pad }` or nil | What the controls put on a pad button, or on a game action's button (`"ok"`: nil while there's no scene), as they are now (changes in the Controller window too). Each a list of names: `keys` as SDL names them (`"F"`, `"Return"`, `"PageDown"`), `mouse` (`"left"`, `"middle"`, `"right"`, `"x1"`, `"x2"`), `wheel` (`"up"`, `"down"`), `pad` (SDL's gamepad names: `"a"`, `"leftshoulder"`, `"righttrigger"`, `"leftx-"`). |
 | `input.last_device()` → `device, pad_type, cursor, source, keys` | Last input device (`"keyboard"`, `"mouse"` or `"pad"`, initially nil) and chosen gamepad family (`"xbox"`, `"playstation"`, `"nintendo"`, `"other"` or nil). With keyboard navigation, mouse motion alone leaves the device unchanged. The controller pointer reports `"mouse"` with `cursor` true and source `"stick"` or `"trackpad"`. `keys` tracks the last keyboard or pad independently of pointer input. |
@@ -1036,16 +1112,16 @@ A mod can register keys the player presses for it: its own menus, windows, a met
 |---|---|
 | `input.bind(id, name, default_key)` → `key` or `nil, why` | Registers a hotkey (at load is best). `name` is what the Mods window shows; `default_key` is a key name as SDL names it, with `Ctrl+`, `Shift+`, `Alt+` before it if wanted: `"P"`, `"F7"`, `"Ctrl+Shift+K"`, `"Keypad 1"` (an unknown name is an error). Returns the key it got, or nil and why not (`"P is the game's Cross"`). Calling it again with the same id updates the name and default. At most 64 per mod. |
 | `input.hotkey(id)` → `string` | The key it's on now, `""` when none. |
-| `input.set_hotkey(id, key)` → `ok [, why]` | Puts one of the mod's hotkeys on `key` (a key name as `input.bind` takes; `""` none; nil back to the mod's default), as the Mods window's rebinding does: kept in `ui-settings/hotkeys.txt`, a key something else has refused with what has it (`"F2 is the overlay's"`), `"no such hotkey"`. On the player's click only (`"no click"`). |
-| `input.capture_key()` → `key` / `nil` | For a "press the new key" button: the call after the player's click starts it (`nil`), later calls give `nil` while it waits, then once the key pressed: its name with `Ctrl+`/`Shift+`/`Alt+` (`"Ctrl+J"`), `""` for Backspace or Delete (none), `false` for Esc (cancelled). That key doesn't reach the game or fire hotkeys, and the call that gives it counts as the player's action (an `input.set_hotkey` in it is taken). `nil, "no click"` without a click; `nil, "busy"` while another mod or the Mods window waits for a key. |
+| `input.set_hotkey(id, key)` → `ok [, why]` | Puts one of the mod's hotkeys on `key`, as the Mods window's rebinding does. `key` is a key name as `input.bind` takes it, `""` for none, or nil for the mod's default. The choice is kept in `ui-settings/hotkeys.txt`. Returns true, or false and why: what already has the key (`"F2 is the overlay's"`), `"no such hotkey"`, or `"no click"` (it works only on the player's action). |
+| `input.capture_key()` → `key` / `nil` | For a "press the new key" button: the call after the player's click starts it (`nil`), later calls give `nil` while it waits, then, once a key is pressed, its name with `Ctrl+`/`Shift+`/`Alt+` (`"Ctrl+J"`), `""` for Backspace or Delete (none), `false` for Esc (cancelled). That key doesn't reach the game or fire hotkeys, and the call that gives it counts as the player's action (an `input.set_hotkey` in it is taken). `nil, "no click"` without a click; `nil, "busy"` while another mod or the Mods window waits for a key. |
 
 `on("hotkey", function(id) ... end)` runs when the player presses one (not while a text box has the
 keyboard or in layout mode, not on a key's repeat, and with exactly its modifiers). That call is the
-player's action: an `input.press`, `menu.act` in it counts as a click's.
+player's action: an `input.press`, `menu.act` or `chat.open` in it counts as a click's.
 
 - **A key that's taken stays unbound:** one the game's controls use (the Controller window), the
-  overlay's own (`` ` ``, Tab, F2, Ctrl+F1-F3, Ctrl+F5, Ctrl+F6, Alt+Enter, Esc, Backspace and
-  Delete, and R while Aura Settings' Auto-attack is on),
+  overlay's own (`` ` ``, Tab, T, F2, F4, F6, F7, F8, Ctrl+F1-F3, Ctrl+F5, Ctrl+F6, Alt+Enter, Esc,
+  Backspace and Delete, and R while Aura Settings' Auto-attack is on),
   or another mod's hotkey. The Mods window shows it with what has the key.
 - **The player rebinds them** in the Mods window, under the mod: click the key, press another
   (Backspace for none, Esc to cancel), or Default for the mod's. Their choice is kept in
@@ -1057,6 +1133,14 @@ on("hotkey", function(id)
   if id == "personal" then show_personal = not show_personal end
 end)
 ```
+
+## Online
+
+- UI mods work in online sessions.
+- A mod's `ui/` folder is the player's own: it never makes players' setups differ, so others in a
+  session don't need your UI mods.
+- What `game` shows is your own game's view of the session.
+- `input.press` is the same as you pressing the button.
 
 ## Testing and debugging
 

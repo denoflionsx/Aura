@@ -4,7 +4,7 @@ Requires Aura mod level 7. Add `aero.zip` under **Game → Mods**, enable Aero a
 
 ## Controls
 
-Press **Start** and choose **Aura Settings** below **Data Drain**, or open **Options → Aura Settings** in either Personal menu. **Live Personal** keeps the world running. The left stick moves Kite and the right stick controls the camera when the focused description fits.
+Press **Start** and choose **Aura Settings** below **Data Drain**, or open **Options → Aura Settings** in either Personal menu. On server fields, the Personal button opens **Live Personal** even during combat. Choose **Original menu** from the window menu for the game's own controls. The left stick moves Kite and the right stick controls the camera when the focused description fits.
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |

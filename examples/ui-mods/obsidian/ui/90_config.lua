@@ -140,6 +140,7 @@ function O.settings_ui()
     _, settings.meter_mode = ui.combo("Meter shows", settings.meter_mode, { "Damage done", "Healing", "Damage taken" })
     _, settings.meter_rows = ui.slider_int("Meter rows", settings.meter_rows, 1, 10)
     _, settings.toast_seconds = ui.slider("Messages stay", settings.toast_seconds, 1, 10, "%.0f s")
+    _, settings.loot_auto = ui.combo("Loot rolls", settings.loot_auto or 1, O.LOOT_AUTO or { "Ask", "Always Need", "Always Greed", "Always Pass" })
   end
 
   if O.pad_can and ui.collapsing_header("Controller") then
