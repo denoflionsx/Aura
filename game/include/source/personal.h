@@ -320,6 +320,11 @@ public:
     {
         return firstTime;
     }
+#ifdef PC_PORT
+    int pcCast = -1; // the cast member it plays (PC_CAST_OF): its kept skill order (personal.cpp)
+    void PcKeepOrder(int cmd);
+    void PcRestoreOrder();
+#endif
 }; /* size 0x260 */
 
 class ccAISystem {

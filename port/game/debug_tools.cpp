@@ -1029,9 +1029,63 @@ void PC_TestTalkPad()
     }
 }
 
+// IMOQ_TEST_ORDER=N (testing): in the first fight in a field, each party member gets chat order N
+// (personal.cpp: RequestChatCmd; 0 Skills!, 13 Attack!, 14 Magic!), as the chat menu gives it;
+// then every 600 frames each member's skill use (skillMask) and whether a battle is on are logged,
+// to see an order kept or dropped between fights (Party orders). IMOQ_TEST_ORDER_ADD=a,b: in town
+// first, those cast members join (1 BlackRose, 2 Mistral), for a card with Kite alone.
+void test_order_frame()
+{
+    static int order = -2, frames, added;
+    if (order == -2) {
+        const char* e = getenv("IMOQ_TEST_ORDER");
+        order = e && *e ? atoi(e) : -1;
+    }
+    if (order < 0 || !game || game->request[0] || !game->enableReset || !plw.pw) {
+        return;
+    }
+    if (game->area == 0) {
+        const char* a = getenv("IMOQ_TEST_ORDER_ADD");
+        if (!added && a && *a) {
+            added = 1;
+            for (const char* p = a; *p;) {
+                int id = atoi(p);
+                if (ccPartyManager.CheckMemberID(id) < 0) {
+                    ps2_log("[debug] IMOQ_TEST_ORDER: cast %d joins: %d", id, ccPartyManager.AddMember(id));
+                }
+                p = strchr(p, ',');
+                p = p ? p + 1 : "";
+            }
+        }
+        return;
+    }
+    frames++;
+    for (int i = 1; i < 3; i++) {
+        ccSpcChar* m = (ccSpcChar*)ccPartyManager.GetMemberChar(i);
+        if (!m || !m->ai) {
+            continue;
+        }
+        static int told[3];
+        if (!told[i] && game->inBattle == 1) { // (the game takes Skill Usage orders only in a fight)
+            told[i] = 1;
+            m->RequestChatCmd(order, 0, 0);
+            ps2_log("[debug] IMOQ_TEST_ORDER: frame %d member %d told order %d", frames, i, order);
+        }
+        static int was[3] = { -1, -1, -1 };
+        if (game->inBattle != was[i]) {
+            was[i] = game->inBattle;
+            ps2_log("[debug] IMOQ_TEST_ORDER: frame %d member %d battle %d skill use %d", frames, i, game->inBattle, m->ai->skillMask);
+        }
+        if (frames % 600 == 0) {
+            ps2_log("[debug] IMOQ_TEST_ORDER: frame %d member %d skill use %d (battle %d)", frames, i, m->ai->skillMask, game->inBattle);
+        }
+    }
+}
+
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
+    test_order_frame();
     test_rooms_frame();
     test_talk_frame();
     test_spring_frame();

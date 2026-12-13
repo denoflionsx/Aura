@@ -248,7 +248,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "room-changes" || key == "smooth-running") {
+        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "room-changes" || key == "smooth-running" || key == "party-orders") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {

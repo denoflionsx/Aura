@@ -148,7 +148,7 @@ from there and need no file at all; the page says it's there and can delete it.
 - **PC Settings.** The game's desktop pages (`desktop_options.cpp`), as natively, with what doesn't
   apply in a browser left out: on Display, the picture's shape (the page's), smooth edges and
   smooth motion (not ported) and V-sync (the browser paces frames); Game has only Quick pickup,
-  Autosave, its files and Room changes (the window, the renderer and the name are the page's); Data shows only the game data
+  Autosave, its files, Room changes and Party orders (the window, the renderer and the name are the page's); Data shows only the game data
   and the mods, and Data and Mods appear only with a mods folder.
 - **Restart now.** The game ends (`host_web.cpp`'s `pump_events`, then `main.cpp` posts
   `restart`); the page has the saves written, ends the worker, and starts a new one on a new canvas

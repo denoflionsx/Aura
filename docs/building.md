@@ -160,6 +160,8 @@ Enable **Smooth run cycles** in **PC Settings → Game** or the toolbar’s **Ga
 
 F7 opens Kite's appearance settings (`imoq_look.txt`). In **PC Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same.
 
+**PC Settings → Game → Party orders** (`party-orders` in `imoq.ini`) defaults to **Kept**. Skill usage orders persist across fights and areas until you give another order or change strategy. Choose **Original** to clear them after each fight.
+
 Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.
 
 - `--quick-start [N]` loads slot N (default 1) and logs in. A failed load returns to the title.

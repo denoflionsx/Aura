@@ -224,6 +224,7 @@ const std::vector<IniRow>& game_rows()
         { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
         { "Smooth run cycles", "smooth-running", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
+        { "Party orders", "party-orders", { { "Kept", "" }, { "Original", "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
         { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
         { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Name", "name", {}, false, PC_DT_TEXT, "Player" },
@@ -235,7 +236,7 @@ const std::vector<IniRow>& game_rows()
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
             const std::string_view k = r.key;
-            if (k == "quick-pickup" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running") {
+            if (k == "quick-pickup" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running" || k == "party-orders") {
                 v.push_back(r);
             }
         }
@@ -285,6 +286,14 @@ int choice_of(const IniRow& r, const std::string& stored)
 // The online branch's quick pickup (issue #6, the Game page's row; port/game: menu.cpp): a field's
 // pickup, a chest's or a broken object's item goes straight into Kite's items with a toast, no box
 // to confirm and no halt. Read as each pickup comes, so a change takes at once.
+// Party orders (the Game page's row; game/src/source/personal.cpp: PcRestoreOrder): a member's
+// skill order stays between fights and areas ("" Kept, the default), or lapses as the game's
+// does ("original"). Read each frame, so a change takes at once.
+extern "C" int imoq_keep_party_orders(void)
+{
+    return host::config::get("party-orders") != "original";
+}
+
 extern "C" int imoq_quick_pickup(void)
 {
     std::string v = host::config::get("quick-pickup");
