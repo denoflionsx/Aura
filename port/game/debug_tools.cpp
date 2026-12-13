@@ -1033,7 +1033,7 @@ void PC_TestTalkPad()
 // (personal.cpp: RequestChatCmd; 0 Skills!, 13 Attack!, 14 Magic!), as the chat menu gives it;
 // then every 600 frames each member's skill use (skillMask) and whether a battle is on are logged,
 // to see an order kept or dropped between fights (Party orders). IMOQ_TEST_ORDER_ADD=a,b: in town
-// first, those cast members join (1 BlackRose, 2 Mistral), for a card with Kite alone.
+// first, those cast members join (cast ids: 1 Mia, 2 Orca), for a card with Kite alone.
 void test_order_frame()
 {
     static int order = -2, frames, added;
