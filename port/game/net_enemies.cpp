@@ -339,6 +339,7 @@ struct Puppet {
     unsigned shown_conditions; // the conditions last logged
 };
 Puppet g_pup[kMax];
+ccChar* g_ai_by[kMax]; // mmo-server: the AI party member of Kite's whose hit on puppet i went last
 bool g_mirror; // following the leader's fight here
 bool g_making; // making a puppet (entctrl.cpp: entryEnemy lets it through)
 
@@ -958,9 +959,10 @@ const int kProtect = 3000; // a member's hit wore enemy id's protection by p0 (p
 const int kOnNpc = 4000;   // + t: a member's hit (a heal, a revival) on the leader's NPC party member id
 const int kShield = 5000;  // the leader's enemy id shrugged a hit off: its shield (p0: 0 physical, 1 magic)
 
-void show_hit(ccChar* target, ccChar* by, int t, int p0)
+// src: who UI mods' on("damage") says hit (by unless given; 0 none known), by: whom the hit mark faces.
+void show_hit(ccChar* target, ccChar* by, int t, int p0, ccChar* src = (ccChar*)-1)
 {
-    PC_UiShownHit(target, by); // (UI mods' on("damage"): its source)
+    PC_UiShownHit(target, src == (ccChar*)-1 ? by : src); // (UI mods' on("damage"): its source)
     if (t == 1 || t == 3) { // as the enemy shows a hit (enemy.cpp: affectEnemy)
         ccEntryFlyFontNew(2, p0, target->pos, target, 1.0f, 1.0f);
         ccHitMarkDisp(target, by);
@@ -1714,7 +1716,20 @@ void take_affects()
             Puppet* p = puppet_id(id);
             if (p && ccCheckTarget((ccChar*)p->e)) {
                 ccChar* who = PC_NetMemberCharOf(peer); // the mark faces the leader's member
-                show_hit(p->e, who ? who : ccPartyManager.GetMemberChar(0), t - kShowOnly, p0); // (a server's: Kite's own hit)
+                ccChar* kite = ccPartyManager.GetMemberChar(0);
+                ccChar* mark = who ? who : kite; // (a server's: Kite's own hit, unless it says whose)
+                ccChar* src = mark;
+                if (imoq_owner_is_server() && p1 > 0) {
+                    // An mmo server's number says who hit (p1: their peer + 1; p2: an AI party member
+                    // of theirs): Kite, his AI member, or another player's member here (else none).
+                    int hitter = p1 - 1;
+                    ccChar* ai = g_ai_by[p - g_pup];
+                    src = hitter != imoq_self_id() ? PC_NetMemberCharOf(hitter)
+                        : p2 && ai && ccCheckTarget(ai) ? ai
+                                                         : kite;
+                    mark = src ? src : kite;
+                }
+                show_hit(p->e, mark, t - kShowOnly, p0, src);
             }
         }
         else {
@@ -2325,6 +2340,7 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
             int q2 = p2;
             if (imoq_owner_is_server() && (t == 1 || t == 0x11 || t == 0x12) && by && by != ccPartyManager.GetMemberChar(0)) {
                 q2 |= 0x100; // (the server's AI_MEMBER)
+                g_ai_by[p - g_pup] = by; // (its number, when it comes, is the member's: show_hit)
             }
             imoq_affect_send(-1, p->id, t, p0, p1, q2);
             static int logged;
