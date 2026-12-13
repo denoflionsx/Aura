@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-12
+- Party orders stay: an order like Skills! or Magic! lasts until you give another, through fights and new areas. Options, Game page, Party orders: Original brings back the game's way.
 - Mods: on MMO servers, damage events for your own hits and misses say they're yours (source was empty).
 - Mods: a mod can lock items so they aren't lost by accident. A locked item can't be sold, discarded, thrown away, thrown into a Spring of Myst, traded or given, in any menu. In Obsidian, right click an item in the bags to lock or unlock it.
 - MMO servers: Protect Break shows only when the server breaks the protection, so Data Drain works whenever it shows. Before, your game could show a break the server never made.

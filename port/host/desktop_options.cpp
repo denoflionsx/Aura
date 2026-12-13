@@ -193,6 +193,14 @@ int choice_of(const IniRow& row, std::string_view stored)
 // The online branch's quick pickup (issue #6, the Game page's row; port/game: menu.cpp): a field's
 // pickup, a chest's or a broken object's item goes straight into Kite's items with a toast, no box
 // to confirm and no halt. Read as each pickup comes, so a change takes at once.
+// Party orders (the Game page's row; game/src/source/personal.cpp: PcRestoreOrder): a member's
+// skill order stays between fights and areas ("" Kept, the default), or lapses as the game's
+// does ("original"). Read each frame, so a change takes at once.
+extern "C" int imoq_keep_party_orders(void)
+{
+    return host::config::get("party-orders") != "original";
+}
+
 extern "C" int imoq_quick_pickup(void)
 {
     std::string v = host::config::get("quick-pickup");
