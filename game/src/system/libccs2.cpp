@@ -2234,6 +2234,14 @@ struct ccStreamCamPose {
     float pos[3], quat[4];
     float fov;
 };
+struct ccStreamSavedMatrix {
+    ccCoord* coord;
+    sceVu0FMATRIX matrix;
+};
+struct ccStreamSavedUV {
+    ccMaterial* material;
+    u16 u, v;
+};
 struct ccStreamInterp {
     int* idMap;
     unsigned int idMapNum;
@@ -2242,11 +2250,21 @@ struct ccStreamInterp {
     ccStreamPool<ccStreamMorphSlot> morphs;
     ccStreamPool<ccStreamShadowSlot> shadows;
     ccStreamPool<ccStreamLightSlot> lights;
+    ccStreamPool<ccStreamSavedMatrix> savedMatrices;
+    ccStreamPool<ccStreamSavedUV> savedUVs;
     float prevAmb[3], currAmb[3];
     unsigned char hasPrevAmb, hasCurrAmb;
     ccStreamCamPose camPrev, camCurr;
     unsigned char camHasPrev, camHasCurr, camCut;
     float prevCamStepDist;
+
+    void Save_Matrix(ccCoord* coord)
+    {
+        if (auto* saved = savedMatrices.Alloc()) {
+            saved->coord = coord;
+            sceVu0CopyMatrix(saved->matrix, coord->matrix);
+        }
+    }
 };
 static inline float ccLerp(float a, float b, float t)
 {
@@ -2410,6 +2428,8 @@ void ccStream::InterpDestroy()
     interp->morphs.Destroy();
     interp->shadows.Destroy();
     interp->lights.Destroy();
+    interp->savedMatrices.Destroy();
+    interp->savedUVs.Destroy();
     free(interp);
     interp = 0;
 }
@@ -2426,6 +2446,7 @@ void ccStream::InterpReset()
     interp->morphs.Reset();
     interp->shadows.Reset();
     interp->lights.Reset();
+    interp->savedMatrices.num = interp->savedUVs.num = 0;
     interp->hasPrevAmb = interp->hasCurrAmb = 0;
     interp->camHasPrev = interp->camHasCurr = interp->camCut = 0;
     interp->prevCamStepDist = 0.0f;
@@ -2443,10 +2464,9 @@ void ccStream::InterpBeginFrame()
     interp->morphs.BeginFrame();
     interp->shadows.BeginFrame();
     interp->lights.BeginFrame();
-    if (interp->hasCurrAmb) {
-        memcpy(interp->prevAmb, interp->currAmb, sizeof(interp->prevAmb));
-        interp->hasPrevAmb = 1;
-    }
+    interp->savedMatrices.num = interp->savedUVs.num = 0;
+    memcpy(interp->prevAmb, ambient, sizeof(interp->prevAmb));
+    interp->hasPrevAmb = interp->hasCurrAmb;
     if (interp->camHasCurr) {
         interp->camPrev = interp->camCurr;
         interp->camHasPrev = 1;
@@ -2498,6 +2518,9 @@ static void ccStreamRecordObj(
     }
     s->coord = coord;
     s->kind = kind;
+    if (!s->hasCurr && ip->camHasPrev) {
+        ip->Save_Matrix(coord);
+    }
     memcpy(s->curr.pos, pos, sizeof(s->curr.pos));
     if (kind == 1) {
         s->curr.rotZ = rot[2];
@@ -2525,6 +2548,13 @@ static void ccStreamRecordMat(ccStream* st, unsigned int myID, ccAnmModifyMat* m
         return;
     }
     s->mma = mma;
+    if (!s->hasCurr && ip->camHasPrev) {
+        for (ccMaterial* material : mma->substitutes) {
+            if (auto* saved = ip->savedUVs.Alloc()) {
+                *saved = { material, material->u, material->v };
+            }
+        }
+    }
     s->curr.u = uf;
     s->curr.v = vf;
     s->hasCurr = 1;
@@ -2570,28 +2600,38 @@ static void ccStreamRecordShadow(ccStream* st, ccStreamShadow* shadow)
     s->curr.alpha = shadow->alpha;
     s->hasCurr = 1;
 }
-static void ccStreamRecordLight(
-    ccStream* st,
-    unsigned int myID,
-    ccLight* light,
-    unsigned short kind,
-    const float pos[3],
-    const float rot[3],
-    const float color[4],
-    float intensity,
-    float farDownStart,
-    float farDownEnd,
-    float hotSpot,
-    float fallOff
-)
+template <typename Light>
+static void Copy_Light(ccStreamLightPose* pose, const Light* light)
 {
-    if (!ccCanRecord(st)) {
+    if (!pose) {
         return;
     }
+    memcpy(pose->color, light->color, sizeof(pose->color));
+    pose->intensity = light->intensity;
+    if constexpr (requires { light->farDownStart; }) {
+        pose->farDownStart = light->farDownStart;
+        pose->farDownEnd = light->farDownEnd;
+    }
+    if constexpr (requires { light->hotSpot; }) {
+        pose->hotSpot = light->hotSpot;
+        pose->fallOff = light->fallOff;
+    }
+}
+
+template <typename Light>
+static ccStreamLightPose* Begin_Light(ccStream* st, u32 id, Light* light, u16 kind, const float* pos, const float* rot)
+{
+    if (!ccCanRecord(st)) {
+        return nullptr;
+    }
     ccStreamInterp* ip = st->interp;
-    ccStreamLightSlot* s = ip->lights.SlotForId(ip->idMap, ip->idMapNum, myID);
+    ccStreamLightSlot* s = ip->lights.SlotForId(ip->idMap, ip->idMapNum, id);
     if (!s) {
-        return;
+        return nullptr;
+    }
+    if (!s->hasCurr && ip->camHasPrev) {
+        ip->Save_Matrix(light);
+        Copy_Light(&s->prev, light);
     }
     s->light = light;
     s->kind = kind;
@@ -2605,13 +2645,8 @@ static void ccStreamRecordLight(
         s->curr.quat[0] = s->curr.quat[1] = s->curr.quat[2] = 0.0f;
         s->curr.quat[3] = 1.0f;
     }
-    memcpy(s->curr.color, color, sizeof(s->curr.color));
-    s->curr.intensity = intensity;
-    s->curr.farDownStart = farDownStart;
-    s->curr.farDownEnd = farDownEnd;
-    s->curr.hotSpot = hotSpot;
-    s->curr.fallOff = fallOff;
     s->hasCurr = 1;
+    return &s->curr;
 }
 int ccStream::InterpApply(float t)
 {
@@ -2642,8 +2677,6 @@ int ccStream::InterpApply(float t)
             else if (s.kind == 1) {
                 static_cast<ccEffObj*>(s.coord)->EndAnm();
             }
-            sceVu0UnitMatrix(s.coord->matrix);
-            s.coord->matCalcSW = 1;
             continue;
         }
         const int canLerp = (st < 1.0f && s.hasPrev);
@@ -2701,7 +2734,7 @@ int ccStream::InterpApply(float t)
     }
     for (int i = 0; i < interp->mats.num; i++) {
         ccStreamMatSlot& s = interp->mats.data[i];
-        if (!s.hasCurr || !s.mma) {
+        if (!s.hasCurr || !s.mma || (hold && !s.hasPrev)) {
             continue;
         }
         float uf = s.curr.u, vf = s.curr.v;
@@ -2712,8 +2745,8 @@ int ccStream::InterpApply(float t)
         short su = static_cast<short>(static_cast<int>(4096.0f * uf));
         short sv = static_cast<short>(static_cast<int>(4096.0f * vf));
         for (ccMaterial* mat : s.mma->substitutes) {
-            mat->u = hold && !s.hasPrev ? 0 : su - mat->chunk->cropU;
-            mat->v = hold && !s.hasPrev ? 0 : sv - mat->chunk->cropV;
+            mat->u = su - mat->chunk->cropU;
+            mat->v = sv - mat->chunk->cropV;
         }
     }
     for (int i = 0; i < interp->morphs.num; i++) {
@@ -2785,7 +2818,7 @@ int ccStream::InterpApply(float t)
     }
     if (interp->hasCurrAmb) {
         if (st >= 1.0f || !interp->hasPrevAmb) {
-            memcpy(ambient, hold ? ccDefAmbientColor : interp->currAmb, sizeof(interp->currAmb));
+            memcpy(ambient, hold ? interp->prevAmb : interp->currAmb, sizeof(interp->currAmb));
         }
         else {
             ccLerpN(ambient, interp->prevAmb, interp->currAmb, st, 3);
@@ -2798,7 +2831,7 @@ int ccStream::InterpApply(float t)
         }
         ccStreamLightPose lp = s.curr;
         if (hold && !s.hasPrev) {
-            lp.intensity = 0.0f;
+            lp = s.prev;
         }
         else if (st < 1.0f && s.hasPrev) {
             ccLerpN(lp.pos, s.prev.pos, s.curr.pos, st, 3);
@@ -2856,6 +2889,19 @@ int ccStream::InterpApply(float t)
             ol->farDownEnd2 = lp.farDownEnd * lp.farDownEnd;
             break;
         }
+        }
+    }
+    if (hold) {
+        // A track starting on this cut has no earlier keyframe to restore.
+        for (int index = 0; index < interp->savedMatrices.num; ++index) {
+            auto& saved = interp->savedMatrices.data[index];
+            sceVu0CopyMatrix(saved.coord->matrix, saved.matrix);
+            saved.coord->matCalcSW = 1;
+        }
+        for (int index = 0; index < interp->savedUVs.num; ++index) {
+            const auto& saved = interp->savedUVs.data[index];
+            saved.material->u = saved.u;
+            saved.material->v = saved.v;
         }
     }
     if (!interp->camHasCurr || !interp->camCurr.cam) {
@@ -3138,8 +3184,6 @@ void ccStream::DecodeF_Material()
 
     if (!(flag & 2)) {
         s.uf = readBuff->ReadFloat();
-    }
-    if (!(flag & 2)) {
         s.vf = readBuff->ReadFloat();
     } // 12 fractional bits; wraps as signed 16-bit
     s.u = static_cast<int>(4096.0f * s.uf);
@@ -3147,12 +3191,10 @@ void ccStream::DecodeF_Material()
 
     mma = (ccAnmModifyMat*)SubstOf(this, myID);
     if (mma) {
+        ccStreamRecordMat(this, myID, mma, s.uf, s.vf);
         for (auto* material : mma->substitutes) {
             material->u = static_cast<unsigned short>(s.u) - material->chunk->cropU;
             material->v = static_cast<unsigned short>(s.v) - material->chunk->cropV;
-        }
-        if (!(flag & 2)) {
-            ccStreamRecordMat(this, myID, mma, s.uf, s.vf);
         }
     }
 }
@@ -3262,9 +3304,9 @@ void ccStream::DecodeF_Obj()
                 obj->dispSW = (s->dispSW & 1) | 2;
             }
 
+            ccStreamRecordObj(this, s->myID, coord, 0, s2->pos, s2->rot, s2->scale, s->transparency, obj->dispSW);
             obj->SetMatrix_PosRotZYXScale(s2->pos, s2->rot, s2->scale);
             obj->SetTransparency(s->transparency);
-            ccStreamRecordObj(this, s->myID, coord, 0, s2->pos, s2->rot, s2->scale, s->transparency, obj->dispSW);
             break;
         case 0xE00:
             eff = (ccEffObj*)coord;
@@ -3278,16 +3320,16 @@ void ccStream::DecodeF_Obj()
             }
 
             eff->Animate(1);
+            ccStreamRecordObj(this, s->myID, coord, 1, s2->pos, s2->rot, s2->scale, s->transparency, 0);
             eff->SetTransMatrix(s2->pos);
             eff->SetTransparency(s->transparency);
             eff->eff.rotate = s2->rot[2];
             eff->eff.scaleX = s2->scale[0];
             eff->eff.scaleY = s2->scale[1];
-            ccStreamRecordObj(this, s->myID, coord, 1, s2->pos, s2->rot, s2->scale, s->transparency, 0);
             break;
         case 0xD00:
-            coord->SetMatrix_PosRotZYXScale(s2->pos, s2->rot, s2->scale);
             ccStreamRecordObj(this, s->myID, coord, 2, s2->pos, s2->rot, s2->scale, 1.0f, 0);
+            coord->SetMatrix_PosRotZYXScale(s2->pos, s2->rot, s2->scale);
             break;
         }
     }
@@ -3387,13 +3429,14 @@ void ccStream::DecodeF_DistantLight()
         s->rot[1] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
         s->rot[2] = (3.1415927f * readBuff->ReadFloat()) / 180.0f;
         s->color = readBuff->ReadU32();
+        auto* pose = Begin_Light(this, s->myID, light, 0x602, nullptr, s->rot);
         light->SetMatrix_RotZYX(s->rot);
         ccSetColor(light->color, s->color, 1.0f);
         if (s->flag & 0x20) {
             s->intensity = readBuff->ReadFloat();
             light->intensity = s->intensity;
         }
-        ccStreamRecordLight(this, s->myID, light, 0x602, 0, s->rot, light->color, light->intensity, 0.0f, 0.0f, 0.0f, 0.0f);
+        Copy_Light(pose, light);
     }
     else {
         readBuff->ReadFloat();
@@ -3429,6 +3472,7 @@ void ccStream::DecodeF_DirectLight()
         s->fallOff = readBuff->ReadFloat();
         s->farDownStart = readBuff->ReadFloat();
         s->farDownEnd = readBuff->ReadFloat();
+        auto* pose = Begin_Light(this, s->myID, light, 0x604, s->trans, s->rot);
         ccSetColor(light->color, s->color, 1.0f);
         light->intensity = s->intensity;
         light->SetMatrix_PosRotZYX(s->trans, s->rot);
@@ -3437,20 +3481,7 @@ void ccStream::DecodeF_DirectLight()
         light->hotSpot = s->hotSpot;
         light->fallOff = s->fallOff;
         light->fallOff2 = light->fallOff * light->fallOff;
-        ccStreamRecordLight(
-            this,
-            s->myID,
-            light,
-            0x604,
-            s->trans,
-            s->rot,
-            light->color,
-            light->intensity,
-            light->farDownStart,
-            light->farDownEnd,
-            light->hotSpot,
-            light->fallOff
-        );
+        Copy_Light(pose, light);
     }
     else {
         readBuff->ReadFloat();
@@ -3491,6 +3522,7 @@ void ccStream::DecodeF_SpotLight()
         s->fallOff = ((3.1415927f * readBuff->ReadFloat()) / 180.0f) / 2.0f;
         s->farDownStart = readBuff->ReadFloat();
         s->farDownEnd = readBuff->ReadFloat();
+        auto* pose = Begin_Light(this, s->myID, light, 0x606, s->trans, s->rot);
         light->SetMatrix_PosRotZYX(s->trans, s->rot);
         ccSetColor(light->color, s->color, 1.0f);
         light->intensity = s->intensity;
@@ -3500,20 +3532,7 @@ void ccStream::DecodeF_SpotLight()
         light->fallOffTan = tanf(light->fallOff);
         light->farDownStart = s->farDownStart;
         light->farDownEnd = s->farDownEnd;
-        ccStreamRecordLight(
-            this,
-            s->myID,
-            light,
-            0x606,
-            s->trans,
-            s->rot,
-            light->color,
-            light->intensity,
-            light->farDownStart,
-            light->farDownEnd,
-            light->hotSpot,
-            light->fallOff
-        );
+        Copy_Light(pose, light);
     }
     else {
         readBuff->ReadFloat();
@@ -3549,13 +3568,14 @@ void ccStream::DecodeF_OmniLight()
         s->intensity = readBuff->ReadFloat();
         s->farDownStart = readBuff->ReadFloat();
         s->farDownEnd = readBuff->ReadFloat();
+        auto* pose = Begin_Light(this, s->myID, light, 0x608, s->trans, nullptr);
         light->SetTransMatrix(s->trans);
         ccSetColor(light->color, s->color, 1.0f);
         light->intensity = s->intensity;
         light->farDownStart = s->farDownStart;
         light->farDownEnd = s->farDownEnd;
         light->farDownEnd2 = light->farDownEnd * light->farDownEnd;
-        ccStreamRecordLight(this, s->myID, light, 0x608, s->trans, 0, light->color, light->intensity, light->farDownStart, light->farDownEnd, 0.0f, 0.0f);
+        Copy_Light(pose, light);
     }
     else {
         readBuff->ReadFloat();

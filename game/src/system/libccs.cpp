@@ -1846,13 +1846,14 @@ void ccStream::PlaySceneMain(ccTscb* tscb, unsigned int flag)
 
     do {
     top:
+        const bool dynamic = PC_DynamicTimestepActive();
         if (!(state & 0x10)) {
             int ticks = 1;
             if (first_decode) {
                 first_decode = 0;
                 skip_first_dt = 1;
             }
-            else if (PC_DynamicTimestepActive()) {
+            else if (dynamic) {
                 if ((ctrl & 1) && !(ctrl & 4)) {
                     ticks = 0;
                 }
@@ -1941,9 +1942,13 @@ void ccStream::PlaySceneMain(ccTscb* tscb, unsigned int flag)
             ctrl &= ~0x10;
             goto end;
         }
-
-
-        if (!PC_DynamicTimestepActive() || decoded) {
+        // The timing mode can change while the scene thread sleeps.
+        if (dynamic && !PC_DynamicTimestepActive()) {
+            InterpReset();
+            stream_phase = 0.0;
+            smooth_frame = decoded_after_first;
+        }
+        if (!dynamic || decoded) {
             NoteProcess();
             decoded = 0;
         }
