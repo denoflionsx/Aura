@@ -1392,7 +1392,10 @@ fn an_options_file_reads_as_the_command_line() {
         config_args(text).unwrap(),
         ["--name", "My Server", "--port", "47300", "--lobby", "lobby.example.org", "--mods", "a", "--mods", "b", "--any-content"]
     );
-    assert_eq!(config_args("bind = 127.0.0.1").unwrap(), ["--bind", "127.0.0.1"]);
+    assert_eq!(
+        config_args("bind = 192.0.2.1\nws-bind = 127.0.0.1\nws-port = 47301").unwrap(),
+        ["--bind", "192.0.2.1", "--ws-bind", "127.0.0.1", "--ws-port", "47301"]
+    );
     assert!(config_args("nme = x").unwrap_err().contains("line 1: no option nme"));
     assert!(config_args("any-content = maybe").unwrap_err().contains("true or false"));
     assert!(config_args("port 47300").unwrap_err().contains("not `key = value`"));

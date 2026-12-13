@@ -105,7 +105,7 @@ See [testing.md](testing.md) for scripted runs and [web.md](web.md) for the brow
 
 ## Releases
 
-Use a clean Linux or WSL checkout with the submodules, both runtime libraries, `slangc`, Rust via rustup,
+Use a clean Linux or WSL checkout with the submodules, both runtime libraries, `slangc`, Rust via rustup (1.88+ for the server),
 Python 3.12+ and `readelf`. Install [Emscripten and Emdawnwebgpu](web.md#webgpu) for the website.
 Prepare both sysroots and llvm-mingw before building FFmpeg.
 
