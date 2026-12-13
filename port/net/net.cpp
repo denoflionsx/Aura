@@ -1,7 +1,8 @@
 // Online sessions over UDP: see net.h.
 //
 // Packets (little-endian), each starting with the magic and a type byte:
-//   CONNECT    protocol u16, build u32, name (u8 length + bytes)
+//   CONNECT    protocol u16, build u32, name (u8 length + bytes), content, content mods, version
+//              (the commit, u8-length strings), ids u8
 //   ACCEPT     your id u8
 //   REJECT     reason (u8 length + bytes)
 //   DATA       seq u16, ack u16, ack bits u32, then messages to the end of the packet
@@ -17,6 +18,7 @@
 // lobby server itself is mmo/net (imoq_mmo_lobby).
 #include "net/net.h"
 #include "net/lobby.h"
+#include "imoq_version.h" // (generated: cmake/version.cmake)
 
 #include <algorithm>
 #include <atomic>
@@ -59,6 +61,19 @@ using socket_t = int;
 constexpr socket_t kNoSocket = -1;
 #endif
 
+
+// Versions: games and servers meet only those built from the same commit (an older or newer one
+// is refused at CONNECT, with both named). A build without one (no git, or a game from before this
+// was sent) isn't checked here: the online build (net.h Config::build) turns those away.
+static bool version_meets(const std::string& theirs)
+{
+    return theirs.empty() || std::string(IMOQ_VERSION).empty() || theirs == IMOQ_VERSION;
+}
+static std::string version_refusal(const char* who, const std::string& theirs)
+{
+    return std::string("different game version: ") + who + " " + std::string(IMOQ_VERSION).substr(0, 7) + ", yours is "
+        + theirs.substr(0, 7) + ". Update the game (in a browser, reload the page)";
+}
 namespace net {
 
 #ifdef __EMSCRIPTEN__
@@ -784,11 +799,11 @@ struct Session::Impl {
                 uint16_t proto = r.u16();
                 uint32_t build = r.u32();
                 std::string name = r.str();
-                std::string content, content_mods;
+                std::string content, content_mods, version;
                 if (proto == kProtocol) {
                     content = r.str();
                     content_mods = r.str();
-                    r.str(); // (the retired C++ server's instance key)
+                    version = r.str(); // (the commit; once the retired C++ server's instance key)
                     r.u8(); // ids: how many local ids the guest takes (ours are the session's, < kMaxPeers)
                 }
                 if (!r.ok && proto == kProtocol) {
@@ -805,7 +820,11 @@ struct Session::Impl {
                 const char* reject = nullptr;
                 std::string reject_text;
                 if (proto != kProtocol || build != cfg.build) {
-                    reject = "different game version";
+                    reject = "different game version: update the game (in a browser, reload the page)";
+                }
+                else if (!version_meets(version)) {
+                    reject_text = version_refusal("the host plays", version);
+                    reject = reject_text.c_str();
                 }
                 else if (content != cfg.content) {
                     // (named both ways: which mods change the game for whom)
@@ -1024,7 +1043,7 @@ struct Session::Impl {
                 w.str(cfg.name);
                 w.str(cfg.content);
                 w.str(cfg.content_mods.substr(0, 200));
-                w.str(""); // (the retired C++ server's instance key)
+                w.str(IMOQ_VERSION); // the commit (once the retired C++ server's instance key)
                 w.u8(static_cast<uint8_t>(kMaxPeers)); // ids
                 raw_send(links[0].addr, w.b);
             }

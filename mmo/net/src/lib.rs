@@ -2,7 +2,8 @@
 //! so the game's own network code talks to it unchanged.
 //!
 //! Packets (little-endian), each starting with the magic and a type byte:
-//!   CONNECT    protocol u16, build u32, name, content, content mods, instance key (u8-length strings)
+//!   CONNECT    protocol u16, build u32, name, content, content mods, version (the commit; once the
+//!              retired C++ server's instance key) (u8-length strings), ids u8
 //!   ACCEPT     your id u8
 //!   REJECT     reason
 //!   DATA       seq u16, ack u16, ack bits u32, then messages to the end of the packet
@@ -491,6 +492,22 @@ pub enum Event {
 }
 
 /// Whether the host takes a guest's CONNECT: Ok, or the reason it refuses.
+/// The commit this build is made from (build.rs); "" without git.
+pub const VERSION: &str = env!("IMOQ_VERSION");
+/// What a game of another online build or protocol is told.
+pub const VERSION_REFUSED: &str = "different game version: update the game (in a browser, reload the page)";
+
+/// Games meet only those built from the same commit; a build without one (no git) isn't checked
+/// (the online build turns away games from before the commit was sent).
+pub fn version_meets(ours: &str, theirs: &str) -> bool {
+    ours.is_empty() || theirs.is_empty() || ours == theirs
+}
+
+pub fn version_refusal(ours: &str, theirs: &str) -> String {
+    let short = |v: &str| v.chars().take(7).collect::<String>();
+    format!("different game version: the server runs {}, yours is {}. Update the game (in a browser, reload the page)", short(ours), short(theirs))
+}
+
 pub struct Hello<'a> {
     pub protocol: u16,
     pub build: u32,
@@ -502,6 +519,8 @@ pub struct Hello<'a> {
 pub struct HostConfig {
     pub name: String,
     pub build: u32,
+    /// The commit guests must have been built from ("": any; `VERSION` by default)
+    pub version: String,
     pub max_guests: usize,
     pub timeout_ms: i64,
     /// Whether guests' broadcasts and messages to other guests are relayed, as net.cpp does. The
@@ -514,7 +533,7 @@ pub struct HostConfig {
 
 impl Default for HostConfig {
     fn default() -> Self {
-        HostConfig { name: "Server".into(), build: 0, max_guests: 15, timeout_ms: 10_000, relay: true, server_run: true }
+        HostConfig { name: "Server".into(), build: 0, version: VERSION.into(), max_guests: 15, timeout_ms: 10_000, relay: true, server_run: true }
     }
 }
 
@@ -1036,16 +1055,22 @@ impl Host {
                 let _ = self.sock.send_to(&w.0, from);
             }
             (CONNECT, None) => {
-                // protocol u16, build u32, name, content, mods, instance key, ids u8
+                // protocol u16, build u32, name, content, mods, version, ids u8
                 let protocol = r.u16();
                 let build = r.u32();
                 let name = r.str();
-                let (content, mods, _key, ids) = (r.str(), r.str(), r.str(), r.u8());
+                let (content, mods, version, ids) = (r.str(), r.str(), r.str(), r.u8());
                 if protocol == PROTOCOL && !r.ok {
                     return;
                 }
                 let hello = Hello { protocol, build, name: &name, content: &content, content_mods: &mods };
-                let mut verdict = if protocol != PROTOCOL || !r.ok { Err("different game version".to_string()) } else { (self.check)(&hello) };
+                let mut verdict = if protocol != PROTOCOL || !r.ok {
+                    Err(VERSION_REFUSED.to_string())
+                } else if !version_meets(&self.cfg.version, &version) {
+                    Err(version_refusal(&self.cfg.version, &version))
+                } else {
+                    (self.check)(&hello)
+                };
                 if verdict.is_ok() && ids < 3 {
                     verdict = Err("the game holds too few players".into());
                 }
@@ -1255,7 +1280,7 @@ impl Guest {
             w.str(&self.name);
             w.str(&self.content);
             w.str("");
-            w.str("");
+            w.str(VERSION);
             w.u8(self.offer_ids);
             let _ = self.sock.send_to(&w.0, self.link.addr);
         }
