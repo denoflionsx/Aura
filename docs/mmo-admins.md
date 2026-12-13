@@ -83,6 +83,7 @@ unknown option stops the server with the file's line number.
 | `respawn SECONDS` | 300 | how long after a field's group is beaten it comes back, once nobody is near |
 | `no-keep` | false | players keep their own characters instead of the server keeping them |
 | `any-content` | false | let in players whose game data differs (testing only) |
+| `log-rolls` | false | every player hit's roll in the log: the draw, the bonus and its parts (hit, the skill's, the enemy's evasion), hit or miss. For checking miss streaks; the console's `rolls on` and `rolls off` switch it while running |
 | `backup-hours H` | 6 | back up the data folder every H hours (0: never) |
 | `backups N` | 8 | backups kept |
 | `metrics SECONDS` | 60 | write `metrics.json` that often (0: never) |
@@ -188,6 +189,7 @@ The server reads commands from its standard input (the terminal it runs in):
 | Command | What |
 |---|---|
 | `status` | uptime, players, places, frame times |
+| `rolls on` / `rolls off` | each player hit's roll in the log, or not (as `log-rolls`): a hit needs a draw of 95 or more, or a draw of 5 or more that reaches 50 with the bonus |
 | `players` | who is on, and where |
 | `say TEXT` | a line in every player's chat, from the server |
 | `kick`, `warn`, `mute`, `ban`, `role`, `give` ... | the staff's commands, all of them ([below](#staff-moderators-game-masters-admins)) |

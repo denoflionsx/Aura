@@ -89,6 +89,8 @@ fn in_reach(gim: [f32; 3], room: usize, me: [f32; 3], here: Option<i8>) -> bool 
 pub const MOST_DROPS: usize = 64;
 /// How long a skill's payment covers its hits (a spell's cast and its hits after).
 pub const PAID_FRAMES: u64 = 600;
+/// `--log-rolls` (and the console's `rolls on|off`): every player hit's roll in the log.
+pub static LOG_ROLLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// kAffect p2 flag: a hit by the player's AI party member (a cast member in their own party),
 /// not their own character.
 pub const AI_MEMBER: i32 = 0x100;
@@ -1203,7 +1205,26 @@ impl Field {
                 // The client worked its own number out; the server's roll decides, with the skill
                 // the client says it used, checked by the zone. The hitter's game shows only what
                 // the server sends (step: the hit; here: a refusal, shown as a miss).
+                self.zone.last_roll = None;
                 self.zone.player_hit(peer as PlayerId, enemy, a.p[1]);
+                let mut rolled = Vec::new();
+                if LOG_ROLLS.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Some((r, dmg)) = self.zone.last_roll.take() {
+                        let how = if r.drawn < 5 { "under 5: a miss".to_string() } else if r.drawn >= 95 { "95 or more: a hit".to_string() } else { format!("{} + {} = {}, needs 50", r.drawn, r.bonus, r.drawn + r.bonus) };
+                        rolled.push(Out::Log(format!(
+                            "{}: roll: player {peer} skill {} on enemy {}: drew {} ({how}); bonus = (hit {} + skill {} - evasion {} * 2/3) / 10 = {}: {}",
+                            self.name(),
+                            a.p[1],
+                            a.id,
+                            r.drawn,
+                            r.hit,
+                            r.skill_hit,
+                            r.evasion,
+                            r.bonus,
+                            if dmg < 0 { "MISS".to_string() } else { format!("hit for {dmg}") }
+                        )));
+                    }
+                }
                 let refused = self.zone.events.iter().find_map(|e| match e {
                     Event::Refused { player, why } if *player == peer as PlayerId => Some(*why),
                     _ => None,
@@ -1226,9 +1247,10 @@ impl Field {
                             )));
                         }
                     }
+                    out.extend(rolled);
                     return out;
                 }
-                Vec::new()
+                rolled
             }
             // a condition skill took on it (their game set it on its copy): the server's copy too,
             // and the snapshots' condition bits show it to everyone

@@ -259,6 +259,8 @@ pub struct Zone {
     pub boss_age: u32,
     /// The event field the boss fights on (its stage: Kyvia's disc, fields 9-12).
     pub boss_field: i32,
+    /// The last player hit's roll and its damage (-1 a miss), for `--log-rolls`.
+    pub last_roll: Option<(imoq_rules::damage::HitRoll, i32)>,
 }
 
 /// How much farther than a skill's own range a player may be when the server takes their hit
@@ -267,7 +269,7 @@ pub const RANGE_SLACK: f32 = 150.0;
 
 impl Zone {
     pub fn new(tables: Arc<Tables>, seed: u64) -> Zone {
-        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, drain_after: 0, boss_age: 0, boss_field: 0 }
+        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
     }
 
     /// The room a dungeon floor has at `pos` (None off its rooms, or in a field).
@@ -412,6 +414,7 @@ impl Zone {
         };
         let mut out = damage::calc(&hit, &mut self.rng);
         out.dmg = self.mercy_by_player(out.dmg);
+        self.last_roll = out.roll.map(|r| (r, out.dmg));
         let mags = { let s = &self.enemies[ei].table.skill; [s.mag0, s.mag1] };
         let (pcs, allies) = self.view_from(self.enemies[ei].pos, mags);
         let active = self.enemies.len() as i32;
