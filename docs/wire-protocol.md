@@ -1,11 +1,7 @@
 # The online wire protocol
 
-What the game client (`imoq`) sends and expects on the network, precise enough for writing a
-compatible server from scratch (the Rust server, [mmo-server.md](mmo-server.md)) without reading
-the C++. Written from the `mmo-server` branch (base commit 743750a, online build 6), part of `online` since
-2026-12-11: what is marked "mmo-server branch only" is the mmo server's alone. Every fact
-cites the source it comes from (`file:line`). Where the code is unclear or looks wrong, this says
-so (marked **unclear** or listed under [Gotchas](#6-gotchas)).
+This guide describes the packets Aura and the [dedicated server](mmo-server.md) exchange.
+Source references follow the original implementation. Line numbers may have changed.
 
 Sources: `port/net/net.h`, `port/net/net.cpp` (transport), `port/net/lobby.h` (lobby),
 `port/net/online.h`, `port/net/online.cpp` (application messages), `port/net/presence.h`,
@@ -15,16 +11,12 @@ Sources: `port/net/net.h`, `port/net/net.cpp` (transport), `port/net/lobby.h` (l
 
 Conventions in this document:
 
-- All integers are **little-endian**. `u8/i8/u16/i16/u32/i32` as usual; `f32` is an IEEE-754
-  single, little-endian. The transport writes integers byte by byte (`net.cpp:84-96`); the
-  application layer mostly `memcpy`s `#pragma pack(1)` structs, so it is little-endian only
-  because both targets are x64 (Windows and Linux).
+- Integers and IEEE 754 `f32` values are **little-endian**. The transport writes individual bytes.
+  The application layer copies packed structs directly on x64 and ARM64.
 - `str8` = `u8` length + that many bytes, no terminator (`net.cpp:89-94`, `net.cpp:120-130`).
   Longer strings are cut to 255 bytes on writing.
 - "Host" = peer 0, the process every guest connects to. The Rust server is the host.
-- **One version (2026-12-10):** game protocol 4 and lobby protocol 3 are the only ones; older
-  layouts are gone on both sides (only the team has clients). `net.cpp` line references were
-  taken before that change and may be a few lines off.
+- The game uses protocol 4 and the lobby uses protocol 3. Online build 8 also checks the game commit.
 
 ---
 
@@ -423,7 +415,7 @@ aren't relayed either.
 **kTell (41)**: `[41] + text`. C → one peer, reliable (`online.cpp:3271-3274`). Receiver logs it
 as a private line (`online.cpp:1130-1137`). Relay only.
 
-**kFieldKinds (43, mmo-server branch only)**: `[43, zone i32, floor i8, block i8, width f32,
+**kFieldKinds (43, dedicated server only)**: `[43, zone i32, floor i8, block i8, width f32,
 height f32, n u8]` then `n` of `kind i16, animations u16`, then `story u8` (the field's size, which
 it wraps at; bit a: the kind's model has animation a, 0-10; story: bit 0 the crisis
 (`saveData->crisis`), bits 4-7 `WORLD::isHacked`, which take part in laying the field out: the
@@ -545,12 +537,12 @@ originate: **yes** for owning a field (milestone 3).
 client has had a `kHp` (`online.cpp:3743-3757`, `net_enemies.cpp:922-1010`). The C++ server
 accepts it from its field players only (`online.cpp:1185-1191`).
 
-**kSp (44, mmo-server branch only)**: `[44, sp i16, maxsp i16]` = 5. The mmo server → a player in
+**kSp (44, dedicated server only)**: `[44, sp i16, maxsp i16]` = 5. The mmo server → a player in
 a field it runs, reliable, when it changes and every 30 frames. Taken only from the current owner
 that is a server; the client takes it as Kite's SP when it has differed for 30 frames with nothing
 in flight (`net_enemies.cpp` `sp_authority`).
 
-**kSpDelta (45, mmo-server branch only)**: `[45, amount i16, kind u8, skill i16]` = 6. C → owner,
+**kSpDelta (45, dedicated server only)**: `[45, amount i16, kind u8, skill i16]` = 6. C → owner,
 reliable, only once a `kSp` has come. Kinds (`presence.h` `IMOQ_SP_*`): 0 a skill's cost (amount
 -cost, with the skill: sent as the skill starts, `_ccSkillRequest`), 1 an item's gain, 2 another
 gain (beyond those), 3 a loss (Data Drain's cost, set by its menu), 4 a skill an
@@ -946,8 +938,9 @@ the client's field at that spot, while mirroring (`net_enemies.cpp:1924-1953`).
   gave these (`TimeIdolMenu`). The server judges the prizes from its own copy of the player's
   best times, with the time no shorter than it saw.
 
-Rolls close after 30 s (`online.cpp:356`). The mmo server (mmo-server branch) runs them the same way, for boxes it left (see [mmo-server.md](mmo-server.md), 4h). Optional for a first server: a client that opens a box
-asks the owner and gets nothing until a kind 4 names it the winner (`net_enemies.cpp:1769-1784`).
+Rolls close after 30 seconds. The dedicated server uses the same rules for its boxes
+(see [server design](mmo-server.md), section 4h). A client that opens a box asks its owner
+and waits for a kind 4 message naming it the winner.
 
 ### 4.5 Boss mirror (story bosses, milestone 6d)
 
@@ -1143,14 +1136,12 @@ its own tables.
     the game control thread, `net_presence.cpp:1281-1298`), not milliseconds; the C++ owner's are
     the same. Snapshot and presence rates are by the clock (50 ms).
 
-## 7. Server-run sessions: more players than 15 (mmo server)
+## 7. Dedicated sessions with more than 15 players
 
-**Status (2026-12-10): steps 1-2 implemented on the server** (`mmo/net` and `mmo/server` on
-mmo-server: 8f3ebf2 and after); the client side of step 1 is on the online line. The wire side of
-milestone 10 in [mmo-server.md](mmo-server.md#raising-the-player-cap). The server and `mmo/net`
-side is the mmo-server branch's; the client side (`port/net/net.cpp`, `port/net/online.cpp`,
-`port/game/net_*.cpp`) is the online line's. Everything not named here is as in sections 1-6,
-which a player host also follows (ACCEPT flags bit 0 clear: one shared numbering, a relay).
+See [raising the player cap](mmo-server.md#raising-the-player-cap). The server uses
+`mmo/net` and `mmo/server`, and the client uses `port/net` and `port/game/net_*.cpp`.
+Sections 1-6 still apply unless noted. Player hosts use one shared numbering scheme
+and leave bit 0 of the ACCEPT flags clear.
 
 ### 7.1 What changes, in one paragraph
 
