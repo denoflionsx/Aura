@@ -147,6 +147,14 @@ struct MenuActResult {
 };
 std::vector<MenuActResult> menu_act_new_results();
 void menu_act_test(std::vector<imoq_ui_action>* queued);
+// The answers to Kite's party invitations since the last call (on("party_invite"); online builds).
+struct InviteAnswer {
+    int peer = -1;
+    std::string name;
+    bool accepted = false;
+    std::string reason; // "declined", "party full" (it filled up meanwhile), "left" (the session)
+};
+std::vector<InviteAnswer> invite_answers();
 // The self-test: dialog.next/choose's requests (-1 OK, 0/1 a choice) go here instead of the game.
 void dialog_test(std::vector<int>* asked);
 // The self-test: the registration screen's actions ("kind:text") go here instead of the game.

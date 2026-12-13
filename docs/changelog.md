@@ -7,6 +7,9 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-12
+- Mods: a mod can invite a player to your party, leave it or remove someone, as the Online window does. Obsidian has it on its Party page.
+- Mods: a mod can hide the names over other players and draw its own.
+- Mods: portraits made from the 3D models show the whole head of imported characters. Mia and Nuke Usagimaru show their faces too.
 - Mods: more detailed bodies can be shared with other players, up to 65,536 points in one material (it was 16,384). Players need this version to see them. If a body can't be shared, the log says what is too large.
 - MMO servers: staff have a tag before their name, over their head and in the chat: [GM], [MOD] or [ADMIN]. It comes from the server: a name that starts with one loses it.
 - MMO servers: game masters can go to a player with /teleport, and bring one to them with /summon. Your game takes you there by itself, once a scene is over. You leave your party, unless it's to someone in it.
