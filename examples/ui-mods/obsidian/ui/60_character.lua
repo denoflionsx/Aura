@@ -1,11 +1,15 @@
 -- The character window, standing in for the game's Personal menu (menu.replace "personal"):
 -- the party's status (stats tables), their equipment (Kite changes his: menu.act "equip"), the
 -- spellbook (menu.act "use_skill" on a target picked from a combo; skills drag to the action
--- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"), the area
+-- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"; online, the other
+-- players: game.players, menu.act "party_invite"/"party_leave"/"party_remove_player"/"trade_request"), the area
 -- (game.area_info: the Area Info page's keywords, level, element and STATUS), Gate Out and Log
 -- Out where the game's menu offers them (menu.can, menu.act "gate_out"/"log_out", asked first), and
 -- the bags. Equipping and casting work with the Personal menu open, or with none when the game could
--- open it (game.personal_ready). "Game's menu" gives the game's menu back (menu.release); Close
+-- open it (game.personal_ready). On a field a server runs, the Personal button opens this window
+-- and not the game's menu (menu.claim, on "menu_claimed"): the game's menu would stop Kite's game
+-- while the world goes on, and there the actions work in battle too; "Game's menu" opens the game's
+-- own this once (menu.open). Replacing the menu, "Game's menu" gives the game's menu back (menu.release); Close
 -- closes it (menu.close). Also: a merchant's window beside the game's shop (game.shop, menu.act "buy"), and
 -- a Chaos Gate panel (game.gate) that warps (menu.act "gate").
 
@@ -268,6 +272,35 @@ local function party_page()
     ui.end_table()
   end
   if not town then ui.text_disabled("The party only changes in a town.") end
+  -- Online: the other players, asked as the Online (F4) window does. Their answer is on("party_invite")
+  -- (80_toasts.lua). A player in the party who is here can be asked to trade (menu.act "trade_request",
+  -- as the game's Party menu's Trade: its menus open when they say yes; on("trade_request") toasts).
+  local players = game.players or {}
+  if #players == 0 then return end
+  O.header("Players online")
+  if menu.can("party_leave") and ui.small_button("Leave the players' party") then act("party_leave") end
+  if ui.begin_table("players", 3, { row_bg = true, sizing_fixed = true }) then
+    for i, p in ipairs(players) do
+      ui.push_id(1000 + i)
+      ui.table_next_row()
+      ui.table_next_column()
+      ui.text_colored(p.in_party and O.C.good or O.C.text, p.name)
+      ui.table_next_column()
+      ui.text_disabled((p.job_name or "") .. "  Lv " .. p.level .. (p.leader and "  leader" or ""))
+      ui.table_next_column()
+      if menu.can("party_invite", p) then
+        if ui.small_button("Invite") then act("party_invite", p) end
+      elseif menu.can("party_remove_player", p) then
+        if ui.small_button("Remove") then act("party_remove_player", p) end
+      end
+      if menu.can("trade_request", p) then
+        ui.same_line()
+        if ui.small_button("Trade") then act("trade_request", p) end
+      end
+      ui.pop_id()
+    end
+    ui.end_table()
+  end
 end
 
 -- ---------------------------------------------------------------- the area
@@ -335,6 +368,11 @@ local function character_window(replacing)
       ui.same_line()
       if O.button("##close", "Close", 80 * s, 22 * s) then menu.close() end
     else
+      if game.personal_ready then -- (the game's own menu once, past the claim: the key items' readings and the like)
+        if O.button("##gamemenu", "Game's menu", 110 * s, 22 * s) and menu.open("personal") then O.open.character = false end
+        if ui.is_item_hovered() then ui.tooltip("Open the game's own Personal menu this once") end
+        ui.same_line()
+      end
       if O.button("##close", "Close", 80 * s, 22 * s) then O.open.character = false end
     end
     -- Gate Out and Log Out, where the game's menu would offer them, asked first as the menu asks.
@@ -802,7 +840,7 @@ on("frame", function()
   -- The Personal menu: ours while the setting's on (it must be asked again each time it changes).
   local want = settings.replace_personal
   if want ~= replacing then
-    if want then menu.replace("personal") else menu.release("personal") end
+    if want then menu.replace("personal"); menu.claim("personal") else menu.release("personal"); menu.unclaim("personal") end
     replacing = want
   end
   local m = menu.current()
@@ -827,3 +865,8 @@ end)
 
 -- A reload runs the files again: replacing starts false, and the frame handler asks again.
 on("load", function() replacing = false; gate_replacing = false end)
+
+-- The Personal button on a field a server runs (menu.claim): this window, not the game's menu.
+on("menu_claimed", function(id)
+  if id == "personal" then O.open.character = not O.open.character end
+end)
