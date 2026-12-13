@@ -349,6 +349,7 @@ uint64_t g_lead_story_mask;
 uint64_t g_story_mask;
 std::vector<int> g_invited;                        // leader: invitations sent, not answered
 std::map<int, int> g_invite_result;                // invited peer: 0 waiting, 1 joined, 2 declined
+std::vector<InviteAnswer> g_trade_answers;         // the trades' (request 65), the same way
 std::vector<InviteAnswer> g_invite_answers;        // the same as they come, for UI mods (64 at most: none may read them)
 bool g_gate_pending = false;                       // member: a gate to follow
 int g_gate[4];
@@ -3203,6 +3204,15 @@ void invite_locked(int peer)
 }
 } // namespace
 
+std::vector<InviteAnswer> take_trade_answers()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<InviteAnswer> out;
+    out.swap(g_trade_answers);
+    return out;
+}
+
 std::vector<InviteAnswer> take_invite_answers()
 {
     ps2::HostAllocScope host;
@@ -4585,6 +4595,16 @@ extern "C" void imoq_field_send(int kind, int zone, int floor, int block, const 
 extern "C" int imoq_field_take(int* kind, int* zone, int* floor, int* block, float* pos)
 {
     return online::take_field(kind, zone, floor, block, pos) ? 1 : 0;
+}
+
+extern "C" void imoq_trade_request_answer(int peer, int accepted, const char* reason)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_trade_answers.size() >= 64) {
+        online::g_trade_answers.erase(online::g_trade_answers.begin());
+    }
+    online::g_trade_answers.push_back({ peer, online::name_of(peer), accepted != 0, accepted ? "" : reason });
 }
 
 extern "C" void imoq_trade_send(int peer, int kind, const imoq_trade_item* items, int n, int result)
