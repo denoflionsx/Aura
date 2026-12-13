@@ -29,6 +29,7 @@
 #include "source/event.h"
 #include "source/gamectrl.h"
 #include "source/party.h"
+#include "source/entctrl.h"
 #include "source/spcchar.h"
 #include "source/spc.h"
 #include "source/menu.h"
@@ -920,10 +921,76 @@ void test_talk_frame()
     }
 }
 
+// IMOQ_TEST_SPRING=1 (testing): in a keyword field with a Spring of Myst (IMOQ_TEST_GATE=0,13,28),
+// Kite is put beside it and Action pressed on it (gamectrl.cpp's: the fountain's menu); then OK is
+// pressed every two seconds, so the first piece of his equipment is thrown in and Monsieur's scene
+// plays through. Each step of it is logged.
+bool test_spring_on()
+{
+    static int on = -1;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_TEST_SPRING");
+        on = e && atoi(e) > 0 ? 1 : 0;
+    }
+    return on == 1;
+}
+
+bool g_spring_open;
+
+void test_spring_frame()
+{
+    static int wait;
+    if (!test_spring_on() || g_spring_open || !game || game->area != 1 || game->request[0] || !game->enableReset || !plw.pw || !ccMenu || !g_entCtrl) {
+        return;
+    }
+    if (++wait < 240) {
+        return;
+    }
+    ccEntryObj* o = g_entCtrl->gimHead;
+    for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
+        if (o->entParam.id != 20) {
+            continue;
+        }
+        if (wait == 240) {
+            plw.pw->pos[0] = o->pos[0] + 350.0f;
+            plw.pw->pos[1] = o->pos[1];
+            ps2_log("[debug] IMOQ_TEST_SPRING: beside the spring");
+        }
+        else if (wait >= 360) {
+            g_spring_open = true;
+            ccChangeCmndTarget(o);
+            ccMenu->openReqNum = kMenuFountain;
+            ccMenu->mode = 0;
+            ccMenu->firstTime = 1;
+            plw.pw->pauseSW = 1;
+            ps2_log("[debug] IMOQ_TEST_SPRING: its menu");
+        }
+        return;
+    }
+    if (wait == 240) {
+        ps2_log("[debug] IMOQ_TEST_SPRING: no spring here");
+    }
+}
+
+void test_spring_pad()
+{
+    static int frames, menu = -1, step = -1;
+    if (!g_spring_open || !ccMenu || !saveData) {
+        return;
+    }
+    if (ccMenu->menu != menu || ccMenu->proccess != step) {
+        menu = ccMenu->menu;
+        step = ccMenu->proccess;
+        ps2_log("[debug] IMOQ_TEST_SPRING: menu %d, step %d", menu, step);
+    }
+    ccPadInject[0] = ccMenu->CheckMenuType() >= 0 && ++frames % 120 < 3 ? saveData->assignPADok : 0;
+}
+
 // syspad.cpp, each frame before it reads pad 0 (it runs while a menu pauses the game, which
 // gamectrl's frame doesn't): IMOQ_TEST_TALK's answers, pressed into the party menu.
 void PC_TestTalkPad()
 {
+    test_spring_pad();
     static int on = -1, choice = 1, wait;
     if (on < 0) {
         const char* e = getenv("IMOQ_TEST_TALK");
@@ -967,6 +1034,7 @@ void PC_GameCtrlFrame()
 {
     test_rooms_frame();
     test_talk_frame();
+    test_spring_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
     // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
     static int gameover = -2, frames, in_boss;

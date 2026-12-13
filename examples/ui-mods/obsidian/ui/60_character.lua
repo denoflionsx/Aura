@@ -1,7 +1,8 @@
 -- The character window, standing in for the game's Personal menu (menu.replace "personal"):
 -- the party's status (stats tables), their equipment (Kite changes his: menu.act "equip"), the
 -- spellbook (menu.act "use_skill" on a target picked from a combo; skills drag to the action
--- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"), the area
+-- bar), the party (game.members, menu.act "party_add"/"party_remove"/"party_disband"; online, the other
+-- players: game.players, menu.act "party_invite"/"party_leave"/"party_remove_player"), the area
 -- (game.area_info: the Area Info page's keywords, level, element and STATUS), Gate Out and Log
 -- Out where the game's menu offers them (menu.can, menu.act "gate_out"/"log_out", asked first), and
 -- the bags. Equipping and casting work with the Personal menu open, or with none when the game could
@@ -271,6 +272,30 @@ local function party_page()
     ui.end_table()
   end
   if not town then ui.text_disabled("The party only changes in a town.") end
+  -- Online: the other players, asked as the Online (F4) window does. Their answer is on("party_invite")
+  -- (80_toasts.lua).
+  local players = game.players or {}
+  if #players == 0 then return end
+  O.header("Players online")
+  if menu.can("party_leave") and ui.small_button("Leave the players' party") then act("party_leave") end
+  if ui.begin_table("players", 3, { row_bg = true, sizing_fixed = true }) then
+    for i, p in ipairs(players) do
+      ui.push_id(1000 + i)
+      ui.table_next_row()
+      ui.table_next_column()
+      ui.text_colored(p.in_party and O.C.good or O.C.text, p.name)
+      ui.table_next_column()
+      ui.text_disabled((p.job_name or "") .. "  Lv " .. p.level .. (p.leader and "  leader" or ""))
+      ui.table_next_column()
+      if menu.can("party_invite", p) then
+        if ui.small_button("Invite") then act("party_invite", p) end
+      elseif menu.can("party_remove_player", p) then
+        if ui.small_button("Remove") then act("party_remove_player", p) end
+      end
+      ui.pop_id()
+    end
+    ui.end_table()
+  end
 end
 
 -- ---------------------------------------------------------------- the area

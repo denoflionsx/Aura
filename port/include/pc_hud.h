@@ -28,7 +28,9 @@ enum {
     PC_HUD_CONDITION_GLOW = 18, // the tint a condition gives a character (poison's purple, paralysis' ...: ccChar::Draw,
                                 // ccBoss::Draw by conditionNum); the conditions and their effects stay
     PC_HUD_LOOT_ROLL = 19, // the online branch's Need/Greed loot roll window (port/host/debug_overlay.cpp, draw_loot)
-    PC_HUD_PARTS = 20
+    PC_HUD_PLAYER_NAMES = 20, // the online branch's names over other players' heads, in the party or not
+                              // (net_presence.cpp, draw_tag; request 63)
+    PC_HUD_PARTS = 21
 };
 
 extern "C" int imoq_hud_hidden(int part);

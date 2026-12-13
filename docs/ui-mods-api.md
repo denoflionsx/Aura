@@ -144,6 +144,7 @@ mods/my-hud/
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
 | `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online branch's quick pickup too. |
 | `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
+| `"party_invite"` | `fn(ev)` | Online builds: a player answered Kite's party invitation ([below](#menu-the-games-menus)): `{ peer, name, accepted, reason }`. |
 | `"autosave"` | `fn(ev)` | The game autosaved, or tried to (PC Settings' Autosave: on leaving or entering a town): `{ slot, ok, why }`, `slot` the file it wrote (1-12), `why` when it didn't (no card, its files all hold the player's own saves). The overlay shows its own short notice as well. |
 | `"save_loaded"` | `fn()` | A save was loaded: `savedata` is now that save's ([`savedata`](#savedata-kept-with-the-save)). |
 | `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
@@ -633,7 +634,30 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 equipment slot's `item`, or `game.item_info(...)`'s result. Key items aren't sold or discarded, and
 are used with `use_key_item`.
 
-`"unequip"` (the game has none) and `"party_leave"` always return `false, "not available"`.
+`"unequip"` (the game has none) always returns `false, "not available"`.
+
+**The party of players** (online builds). These are the Online (F4) window's buttons, so they need
+no menu open, only the player's click, and they act at once (no `on("menu_act")`). `player` is an
+entry of `game.players`, or its `peer`. `menu.can` takes them too, so a mod can show a button only
+where it would work.
+
+| Call | |
+|---|---|
+| `menu.act("party_invite", player)` | Asks the player to join Kite's party. `"offline"`, `"not here"` (no such player in the session), `"already in a party"` (Kite's; nobody can see whether they're in someone else's: they decline then), `"party full"`, `"not the party's leader"` (only its leader invites). |
+| `menu.act("party_leave")` | Leaves the party of players; its leader breaks it up. `"offline"`, `"not in a party"`. |
+| `menu.act("party_remove_player", player)` | The leader puts a player out. `"offline"`, `"not in a party"`, `"not the party's leader"`, `"not in the party"`. |
+
+The answer to an invitation comes to every mod as `on("party_invite", function(ev) ... end)`,
+`ev = { peer, name, accepted [, reason] }`, whether a mod, the F4 window or the party menu sent it.
+When `accepted` is false, `reason` is `"declined"` (also when they were in a party already),
+`"party full"` (it filled up meanwhile) or `"left"` (they left the session first).
+
+```lua
+for _, p in ipairs(game.players or {}) do
+  if menu.can("party_invite", p) and ui.small_button("Invite " .. p.name) then menu.act("party_invite", p) end
+end
+```
+
 Everything else a menu offers that `menu.act` doesn't name is `menu.choose` through its own pages. An unknown action is an error.
 
 A mod that replaces the gate's menu (`menu.replace("gate")`) draws all of it itself: Random (three
@@ -726,6 +750,7 @@ A mod that replaces the overlay's chat window draws it and sends what the player
 | `"party_condition_effects"` | The same, on the party only. |
 | `"condition_glow"` | The tint a condition gives a character (poison's purple, paralysis' and sleep's, charm's, confusion's, curse's), on everyone; the conditions and their effects stay. Hiding one kind with `hud.hide_effect` takes its tint with it (the tint follows the effect drawn). |
 | `"npc_names"` | The name plate of a person Kite targets (the target panel, for the people `game.npcs` lists: enemies' and the party's stay, as `"target"` has them) and Monsieur's name tag at the Springs of Myst. |
+| `"player_names"` | Online builds: the names over the other players' heads, in Kite's party or not (staff tags too). `game.players` and `game.npcs` (which leaves the party out) have what a mod needs to draw its own. Elsewhere there are none, and hiding it does nothing. |
 | `"loot_roll"` | The online branch's loot roll window (Need, Greed, Pass and the results). The rolls go on: `game.loot` has them and `game.loot_choose` answers. Elsewhere there's no window, and hiding it does nothing. |
 | `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`, pointing down at 0. |
 

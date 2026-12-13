@@ -15,6 +15,12 @@ on("autosave", function(a)
   if a.ok then O.toast("Autosaved to file " .. a.slot, O.C.good) else O.toast("Autosave skipped: " .. (a.why or "?"), O.C.bad) end
 end)
 
+-- A player Kite asked to join his party answers (the Character window's Party tab, or the F4 window).
+local NO = { declined = " declined your invitation", ["party full"] = " said yes, but the party is full", left = " left before answering" }
+on("party_invite", function(ev)
+  if ev.accepted then O.toast(ev.name .. " joined your party", O.C.good) else O.toast(ev.name .. (NO[ev.reason] or NO.declined), O.C.bad) end
+end)
+
 on("pickup", function(ev)
   local what = ev.name .. (ev.count > 1 and (" x" .. ev.count) or "")
   O.toast((SOURCES[ev.source] or "Obtained") .. " " .. what, O.C.gold, O.item_icon(ev))

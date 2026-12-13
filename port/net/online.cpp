@@ -349,6 +349,7 @@ uint64_t g_lead_story_mask;
 uint64_t g_story_mask;
 std::vector<int> g_invited;                        // leader: invitations sent, not answered
 std::map<int, int> g_invite_result;                // invited peer: 0 waiting, 1 joined, 2 declined
+std::vector<InviteAnswer> g_invite_answers;        // the same as they come, for UI mods (64 at most: none may read them)
 bool g_gate_pending = false;                       // member: a gate to follow
 int g_gate[4];
 bool g_floor_pending = false;                      // member: a floor (or the field) to follow
@@ -685,6 +686,14 @@ std::string name_of(int peer)
     }
     auto it = g_remotes.find((uint8_t)peer);
     return it != g_remotes.end() ? it->second.name : "player " + std::to_string(peer);
+}
+
+void note_invite_answer(int peer, bool accepted, const char* reason)
+{
+    if (g_invite_answers.size() >= 64) {
+        g_invite_answers.erase(g_invite_answers.begin());
+    }
+    g_invite_answers.push_back({ peer, name_of(peer), accepted, reason });
 }
 
 void disband(const char* why)
@@ -1669,6 +1678,7 @@ void on_message(const net::Event& e)
         if (!e.data[1]) {
             party_log(r.name + " declined.");
             g_invite_result[e.peer] = 2;
+            note_invite_answer(e.peer, false, "declined");
             return;
         }
         if (!g_party.in) { // the first one to join makes us a party
@@ -1680,9 +1690,11 @@ void on_message(const net::Event& e)
         if (!g_party.leading || (int)g_party.members.size() >= kPartyMax) {
             send_to(e.peer, { kLeave });
             g_invite_result[e.peer] = 2;
+            note_invite_answer(e.peer, false, "party full");
             return;
         }
         g_invite_result[e.peer] = 1;
+        note_invite_answer(e.peer, true, "");
         g_party.members.push_back(e.peer);
         party_log(r.name + " joined the party.");
         broadcast_party();
@@ -2131,6 +2143,11 @@ void pump()
                         remember_player(g_remotes[e.peer].player, g_remotes[e.peer].name);
                     }
                     drop_member(e.peer);
+                    if (auto it = std::find(g_invited.begin(), g_invited.end(), (int)e.peer); it != g_invited.end()) {
+                        g_invited.erase(it); // (asked, and gone before answering)
+                        g_invite_result[e.peer] = 2;
+                        note_invite_answer(e.peer, false, "left");
+                    }
                     looks::on_left(e.peer);
                     if (g_invite_from == e.peer) {
                         g_invite_from = -1;
@@ -3185,6 +3202,15 @@ void invite_locked(int peer)
     party_log("You invited " + name_of(peer) + ".");
 }
 } // namespace
+
+std::vector<InviteAnswer> take_invite_answers()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<InviteAnswer> out;
+    out.swap(g_invite_answers);
+    return out;
+}
 
 int invite_result(int peer)
 {

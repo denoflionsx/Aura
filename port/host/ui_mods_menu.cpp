@@ -9,6 +9,9 @@
 #include "host/ui_mods_internal.h"
 
 #include "ps2/ui_state_host.h"
+#if __has_include("net/online.h") // (the online branch: the party of players, request 64)
+#include "net/online.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -312,9 +315,8 @@ const ActName kActs[] = {
     { "present", IMOQ_ACT_PRESENT, "trade" },
     { "tutorial", IMOQ_ACT_TUTORIAL, "tutorial" },
     { "grunty_feed", IMOQ_ACT_FEED, "breeder" },
-    // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
+    // (the game has no unequip)
     { "unequip", 0, "personal" },
-    { "party_leave", 0, "personal" },
 };
 
 // game.options' ids, in IMOQ_OPT_* order.
@@ -631,7 +633,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
     }
     if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
+        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, party_invite, party_leave, party_remove_player, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
         return "?";
     }
     if (!act->kind) {
@@ -917,10 +919,94 @@ int name_act(lua_State* L, const char* name)
     return act_result(L, why == nullptr, why);
 }
 
+// The party of players (request 64), as the Online (F4) window's buttons, no menu needed:
+//   menu.act("party_invite", peer)         asks the player to join (the answer: on("party_invite"))
+//   menu.act("party_leave")                leaves the party; its leader breaks it up
+//   menu.act("party_remove_player", peer)  its leader puts a player out
+// peer: a game.players entry's, or the entry. act: do it (menu.act); otherwise only whether it
+// would be done (menu.can).
+bool is_party_net(const char* name)
+{
+    return std::strcmp(name, "party_invite") == 0 || std::strcmp(name, "party_leave") == 0 || std::strcmp(name, "party_remove_player") == 0;
+}
+
+int party_net(lua_State* L, const char* name, bool act)
+{
+    bool leave = std::strcmp(name, "party_leave") == 0, invite = std::strcmp(name, "party_invite") == 0;
+    bool which = !leave && (act || lua_gettop(L) > 1); // (menu.can(name) alone: no one in particular)
+    int peer = -1;
+    if (which) {
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "peer");
+            peer = static_cast<int>(luaL_checkinteger(L, -1));
+            lua_pop(L, 1);
+        }
+        else {
+            peer = static_cast<int>(luaL_checkinteger(L, 2));
+        }
+    }
+    const char* why = nullptr;
+#if __has_include("net/online.h")
+    if (!online::active()) {
+        why = "offline";
+    }
+    else {
+        online::Party party = online::party();
+        bool member = party.in && std::find(party.members.begin(), party.members.end(), peer) != party.members.end();
+        if (leave) {
+            why = party.in ? nullptr : "not in a party";
+        }
+        else if (invite) {
+            if (which) {
+                online::RemotePlayer r[net::kMaxPeers];
+                int n = online::remote_players(r, net::kMaxPeers);
+                why = "not here";
+                for (int i = 0; i < n; i++) {
+                    if (r[i].peer == peer && r[i].has_info) { // (a server has none)
+                        why = nullptr;
+                    }
+                }
+            }
+            if (!why) {
+                why = member ? "already in a party"
+                    : party.in && !party.leading ? "not the party's leader"
+                    : static_cast<int>(party.members.size()) >= online::kPartyMax ? "party full"
+                                                                                 : nullptr;
+            }
+        }
+        else {
+            why = !party.in ? "not in a party" : !party.leading ? "not the party's leader" : which && (!member || peer == party.leader) ? "not in the party" : nullptr;
+        }
+    }
+#else
+    why = "offline";
+#endif
+    if (act && !may_act_menu(mod_of(L))) {
+        why = "no click";
+    }
+#if __has_include("net/online.h")
+    if (act && !why) {
+        if (leave) {
+            online::leave_party();
+        }
+        else if (invite) {
+            online::invite(peer);
+        }
+        else {
+            online::remove_member(peer);
+        }
+    }
+#endif
+    return act_result(L, why == nullptr, why);
+}
+
 int l_act(lua_State* L)
 {
     if (std::strncmp(luaL_checkstring(L, 1), "name_", 5) == 0) {
         return name_act(L, lua_tostring(L, 1));
+    }
+    if (is_party_net(lua_tostring(L, 1))) {
+        return party_net(L, lua_tostring(L, 1), true);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;
@@ -948,6 +1034,9 @@ int l_act(lua_State* L)
 // action is available in the open menu at all. The game still checks again when it runs one.
 int l_can(lua_State* L)
 {
+    if (is_party_net(luaL_checkstring(L, 1))) {
+        return party_net(L, lua_tostring(L, 1), false);
+    }
     if (lua_gettop(L) == 1) { // (the action alone: available in the open menu now, whatever its arguments)
         const char* name = luaL_checkstring(L, 1);
         for (const ActName& k : kActs) {
@@ -973,7 +1062,7 @@ int l_can(lua_State* L)
                 return act_result(L, open, open ? nullptr : "menu not open");
             }
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
+        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, party_invite, party_leave, party_remove_player, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
     }
     imoq_ui_action a;
     const ActName* act = nullptr;
@@ -1104,6 +1193,17 @@ namespace {
 std::map<long long, imoq_gate_preview> g_gate_areas;
 long long g_gate_asked = -1;
 } // namespace
+
+std::vector<InviteAnswer> invite_answers()
+{
+    std::vector<InviteAnswer> out;
+#if __has_include("net/online.h")
+    for (const online::InviteAnswer& a : online::take_invite_answers()) {
+        out.push_back({ a.peer, a.name, a.accepted, a.reason });
+    }
+#endif
+    return out;
+}
 
 // The gate's STATUS rows for three words (game.gate_status, game.area_info): { label, ranks, gems }
 // each, a word's rank 1-3 where its parameter decides the row (the highest priority first), false
