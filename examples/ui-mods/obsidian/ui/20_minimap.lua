@@ -3,6 +3,9 @@
 -- game.map_to_picture, Kite's arrow, and the place's name under it. The game's map and its own
 -- arrow for Kite (in the picture too) are hidden (hud.hide "minimap", "map_arrow"). The mouse
 -- wheel over the map zooms it (ui.mouse_wheel).
+-- On an mmo server (game.channels), a line under the place: the town's channel and how many are
+-- online; a click on it shows a button for each channel (its players, full ones greyed) and New,
+-- which ask the server to move (game.channel_request).
 -- With another renderer than Vulkan there's no picture; the marks still show on a dark square.
 
 O.SERVERS = { [0] = "Delta", "Theta", "Lambda", "Sigma", "Omega" }
@@ -22,6 +25,44 @@ local ICON_COLORS = {
 }
 
 local zoom_hover = nil
+local channels_open = false
+
+-- The channel line and, opened, the channel buttons (width w).
+local function channel_line(w)
+  local ch = game.channels
+  if not ch then channels_open = false return end
+  local s = O.s
+  local label = (ch.channel and ("Channel " .. ch.channel .. "  |  ") or "") .. ch.total .. " online"
+  local x, y = ui.cursor_screen_pos()
+  local clicked = ch.channel and ui.invisible_button("##channels", w, 15 * s)
+  if not ch.channel then ui.dummy(w, 15 * s) end
+  local hovered = ch.channel and ui.is_item_hovered()
+  O.text(ui.draw_list(), x + w / 2, y, hovered and O.C.text or O.C.dim, label, 11, "center")
+  if clicked then channels_open = not channels_open end
+  if not ch.channel then channels_open = false end
+  if not channels_open then return end
+  local bw, bh, gap = 44 * s, 18 * s, 3 * s
+  local per_row = math.max(1, math.floor((w + gap) / (bw + gap)))
+  local items = {}
+  for _, c in ipairs(ch.list) do items[#items + 1] = c end
+  items[#items + 1] = { new = true }
+  for i, c in ipairs(items) do
+    if (i - 1) % per_row ~= 0 then ui.same_line(0, gap) end
+    local label = c.new and "New" or tostring(c.channel)
+    local bx, by = ui.cursor_screen_pos()
+    local hit, hov = O.button("##ch" .. i, label, bw, bh, c.here)
+    if c.full and not c.here then ui.draw_list():rect_filled(bx, by, bx + bw, by + bh, 0xa0000000) end
+    if hov and ui.begin_tooltip() then
+      ui.text(c.new and "A new channel" or ("Channel " .. c.channel .. ": " .. c.players .. " of " .. ch.cap
+        .. (c.full and " (full)" or "") .. (c.here and " (you're here)" or "")))
+      ui.end_tooltip()
+    end
+    if hit and not c.here and not c.full then
+      game.channel_request(c.new and "new" or c.channel)
+      channels_open = false
+    end
+  end
+end
 
 on("frame", function()
   if not settings.minimap then hud.show("minimap") hud.show("map_arrow") return end
@@ -143,6 +184,7 @@ on("frame", function()
     local tx, ty = ui.cursor_screen_pos()
     O.text(dl2, tx + size / 2, ty, settings.accent, name, 13, "center")
     ui.dummy(size, 16 * s)
+    if map then channel_line(size) end
     if tip and ui.begin_tooltip() then
       ui.text(tip)
       ui.end_tooltip()

@@ -1,6 +1,10 @@
 -- The character window, in place of the Personal menu: pages of paged lists and a detail pane.
 -- Lists page rather than scroll so pad navigation reaches every row (child windows need a press
--- to enter). Personal actions also work while the game could open its menu.
+-- to enter). Opened outside the menu it acts when the game could open the menu now
+-- (game.personal_ready), else acting opens the menu first. On a field a server runs, the Personal
+-- button opens this window and not the game's menu (menu.claim), which would stop Kite's game while
+-- the world goes on; there it acts in battle too, and "Game's menu" opens the game's own after all
+-- (menu.open).
 
 local H = {
   page = "skills", member = 1, sel = {}, pages = {}, search = "", filter = 1,
@@ -461,13 +465,13 @@ end
 
 local function game_page(w)
   local s = A.s
-  local m = menu.current()
-  if not m or m.id ~= "personal" then
+  if not live() then
     ui.text_disabled("The game's own choices (Party, Key Items, Log Out...) show here while its menu is open.")
-    if A.button("##open", "Open the menu", 220 * s, 32 * s) then input.press("personal") end
+    if A.button("##open", "Open the menu", 220 * s, 32 * s) then need_menu() end
     return
   end
   local o = menu.options()
+  local m = menu.current()
   A.section(o and o.title ~= "" and o.title or (m.page:gsub("_", " ")))
   if o then
     for i, it in ipairs(o.items) do
@@ -596,13 +600,20 @@ local function window(replacing)
       { nil, "dpad", "Move" },
     }
     if replacing then hints[#hints + 1] = { nil, "cancel", "Close" } end
-    A.footer(hints, replacing and 250 * s or 110 * s)
+    A.footer(hints, (replacing or game.personal_ready) and 250 * s or 110 * s)
     if replacing then
       if A.button("##release", "Game's menu", 130 * s, 26 * s) then H.released = true end
       if ui.is_item_hovered() then ui.tooltip("Show the game's own menu until it closes") end
       ui.same_line()
       if A.button("##close", "Close", 110 * s, 26 * s) then menu.close() end
     else
+      if game.personal_ready then
+        -- (the game's own menu, for what this window doesn't do: the key items' readings and the
+        -- like; on a server's field the Personal button opens this window, so this is the way)
+        if A.button("##gamemenu", "Game's menu", 130 * s, 26 * s) and menu.open("personal") then A.open.hub = false end
+        if ui.is_item_hovered() then ui.tooltip("Open the game's own Personal menu") end
+        ui.same_line()
+      end
       if A.button("##close", "Close", 110 * s, 26 * s) then A.open.hub = false end
     end
   end
@@ -616,7 +627,7 @@ on("frame", function()
   if H.released and not (m and m.id == "personal") then H.released = false end
   local want = settings.hub and not H.released
   if want ~= H.replacing then
-    if want then menu.replace("personal") else menu.release("personal") end
+    if want then menu.replace("personal"); menu.claim("personal") else menu.release("personal"); menu.unclaim("personal") end
     H.replacing = want
   end
   A.replaced.personal = H.replacing
@@ -628,3 +639,8 @@ on("frame", function()
 end)
 
 on("load", function() H.replacing = false end)
+
+-- The Personal button on a field a server runs (menu.claim): the window, without the game's menu.
+on("menu_claimed", function(id)
+  if id == "personal" then A.open.hub = not A.open.hub end
+end)

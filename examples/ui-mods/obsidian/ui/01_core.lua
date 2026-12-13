@@ -23,6 +23,7 @@ settings.default{
   meter_mode = 1, meter_rows = 5,
   bag_sort = 1, bag_view = 1,
   toast_seconds = 4,
+  loot_auto = 1,        -- loot rolls: 1 ask, 2 always Need, 3 always Greed, 4 always Pass (game.loot_auto)
 }
 
 -- ---------------------------------------------------------------- colours (0xAARRGGBB)
