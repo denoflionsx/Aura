@@ -22,12 +22,3 @@
 #define TEXTURE_1(set) [[vk::binding(1, set)]]
 #define TEXTURE_2(set) [[vk::binding(2, set)]]
 #endif
-
-// Vulkan specializes the mesh and UI fragment shaders per pipeline.
-#ifdef IMOQ_WGSL
-static const uint kFeatures = 0;
-#else
-[[vk::constant_id(0)]] const uint kFeatures = 0;
-#endif
-static const bool kAlphaTest = (kFeatures & 1u) == 0;
-static const bool kModulate = (kFeatures & 2u) != 0;

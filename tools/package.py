@@ -57,18 +57,22 @@ def check_binary(path, platform):
     arm = platform.endswith("-arm64")
     with path.open("rb") as binary:
         header = binary.read(64)
-        if windows and len(header) == 64 and header.startswith(b"MZ"):
+        if windows:
+            if len(header) != 64 or not header.startswith(b"MZ"):
+                raise SystemExit(f"{path} is not a Windows binary")
             binary.seek(struct.unpack_from("<I", header, 60)[0])
-            expected = b"PE\0\0" + struct.pack("<H", 0xAA64 if arm else 0x8664)
-            if binary.read(6) == expected:
-                reader = shutil.which("llvm-readobj") or ROOT / "tools/toolchain/llvm-mingw/bin/llvm-readobj"
-                imports = subprocess.check_output([reader, "--coff-imports", path], text=True)
-                for name in re.findall(r"Name: (.+\.dll)", imports, re.I):
-                    if name.lower() in {"libunwind.dll", "libc++.dll", "libwinpthread-1.dll"}:
-                        raise SystemExit(f"{path} requires {name}. Rebuild with the static runtime.")
-                return
-        if windows or not header.startswith(b"\x7fELF\x02\x01") or header[18:20] != struct.pack("<H", 183 if arm else 62):
-            raise SystemExit(f"{path} is not a {platform} binary")
+            valid = binary.read(6) == b"PE\0\0" + struct.pack("<H", 0xAA64 if arm else 0x8664)
+        else:
+            valid = header.startswith(b"\x7fELF\x02\x01") and header[18:20] == struct.pack("<H", 183 if arm else 62)
+    if not valid:
+        raise SystemExit(f"{path} is not a {platform} binary")
+    if windows:
+        reader = shutil.which("llvm-readobj") or ROOT / "tools/toolchain/llvm-mingw/bin/llvm-readobj"
+        imports = subprocess.check_output([reader, "--coff-imports", path], text=True)
+        for name in re.findall(r"Name: (.+\.dll)", imports, re.I):
+            if name.lower() in {"libunwind.dll", "libc++.dll", "libwinpthread-1.dll"}:
+                raise SystemExit(f"{path} requires {name}. Rebuild with the static runtime.")
+        return
     info = subprocess.check_output(["readelf", "--version-info", "--wide", path], text=True)
     for library, version in re.findall(r"\b(GLIBC|GLIBCXX|CXXABI)_([0-9.]+)", info):
         if tuple(map(int, version.split("."))) > MAX_ABI[library]:
@@ -76,11 +80,8 @@ def check_binary(path, platform):
 
 
 def checksum(path):
-    digest = hashlib.sha256()
     with path.open("rb") as archive:
-        for chunk in iter(lambda: archive.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(archive, "sha256").hexdigest()
 
 
 def read_manifest(path):
@@ -144,7 +145,6 @@ def package(platform, args, version, commit, built):
         subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
     binaries = game_files(build, "imoq" + suffix)
     binaries.append(ROOT / "studio/target" / target / "release" / ("imoq_studio" + suffix))
-    docs = [ROOT / "imoq.ini.example"]
     name = f"Aura-{version}-{platform}"
     if windows and (build / "imoq.debug").is_file():
         symbols = (args.symbols or out) / (name + "-symbols") / "game"
@@ -156,7 +156,7 @@ def package(platform, args, version, commit, built):
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        for path in binaries + docs:
+        for path in [*binaries, ROOT / "imoq.ini.example"]:
             shutil.copy2(path, stage)
         (stage / "version.txt").write_text(commit + "\n", encoding="utf-8")
         (stage / "built.txt").write_text(f"{built}\n", encoding="utf-8")

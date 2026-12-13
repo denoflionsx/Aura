@@ -1,6 +1,6 @@
 // Native 2D UI, sprite, font, kanji, mask & fade shader (Slang).
 // Supports Sharp Bilinear (fwidth-adaptive), Bilinear, Classic Nearest, PS2 TFX/TCC, ATST, and FIX alpha.
-#include "bindings.slang"
+#include "material.slang"
 
 struct UiPush {
     float2 texSize;     // Texture dimensions in pixels (0 if untextured)
@@ -32,7 +32,6 @@ struct VSOut {
 };
 
 static const bool kSharpEffect = (kFeatures & 4u) != 0;
-static const float PS2_DOUBLE = 255.0 / 128.0;
 
 [shader("vertex")]
 VSOut vs_main(VSIn input)
@@ -59,48 +58,6 @@ float2 sharp_uv(float2 uv, float2 texSize)
     return (texelFloored + f) / texSize;
 }
 
-float2 clamp_ui_uv(float2 uv, float2 texSize, float4 uvBounds, uint wms, uint wmt, float4 rc)
-{
-    float2 outUV = uv;
-    if (wms == 2u) {
-        outUV.x = clamp(uv.x, (rc.x + 0.5) / texSize.x, (rc.y + 0.5) / texSize.x);
-    } else if (wms == 3u) {
-        float tx = uv.x * texSize.x;
-        int ix = (int(floor(tx)) & int(rc.x)) | int(rc.y);
-        outUV.x = (float(ix) + frac(tx)) / texSize.x;
-    } else if (uvBounds.z >= uvBounds.x) {
-        outUV.x = clamp(uv.x, uvBounds.x, uvBounds.z);
-    }
-
-    if (wmt == 2u) {
-        outUV.y = clamp(uv.y, (rc.z + 0.5) / texSize.y, (rc.w + 0.5) / texSize.y);
-    } else if (wmt == 3u) {
-        float ty = uv.y * texSize.y;
-        int iy = (int(floor(ty)) & int(rc.z)) | int(rc.w);
-        outUV.y = (float(iy) + frac(ty)) / texSize.y;
-    } else if (uvBounds.w >= uvBounds.y) {
-        outUV.y = clamp(uv.y, uvBounds.y, uvBounds.w);
-    }
-    return outUV;
-}
-
-bool alpha_test_pass(float a, float aref, uint atst)
-{
-    int ai = int(floor(a * 255.0 + 0.5));
-    int ri = int(floor(aref * 255.0 + 0.5));
-    switch (atst) {
-    case 0u: return false;
-    case 1u: return true;
-    case 2u: return ai <  ri;
-    case 3u: return ai <= ri;
-    case 4u: return ai == ri;
-    case 5u: return ai >= ri;
-    case 6u: return ai >  ri;
-    case 7u: return ai != ri;
-    default: return true;
-    }
-}
-
 [shader("fragment")]
 float4 fs_main(VSOut input) : SV_Target0
 {
@@ -110,7 +67,7 @@ float4 fs_main(VSOut input) : SV_Target0
         float2 tsz = max(pc.texSize, float2(1.0, 1.0));
         uint wms = kModulate ? 0u : (pc.flags >> 9) & 3u;
         uint wmt = kModulate ? 0u : (pc.flags >> 11) & 3u;
-        float2 baseUV = clamp_ui_uv(input.uv, tsz, input.uvBounds, wms, wmt, pc.regionClamp);
+        float2 baseUV = Clamp_UV(input.uv, tsz, wms, wmt, pc.regionClamp, input.uvBounds);
 
         float4 tex;
         if (kSharpEffect) {
@@ -118,44 +75,21 @@ float4 fs_main(VSOut input) : SV_Target0
         }
         else if (pc.filterMode == 2) {
             float2 nuv = (floor(baseUV * tsz) + 0.5) / tsz;
-            nuv = clamp_ui_uv(nuv, tsz, input.uvBounds, wms, wmt, pc.regionClamp);
+            nuv = Clamp_UV(nuv, tsz, wms, wmt, pc.regionClamp, input.uvBounds);
             tex = uTex.SampleLevel(nuv, 0.0);
         } else if (pc.filterMode == 0 && pc.texSize.x > 1.0 && pc.texSize.y > 1.0) {
             float2 suv = sharp_uv(input.uv, tsz);
-            suv = clamp_ui_uv(suv, tsz, input.uvBounds, wms, wmt, pc.regionClamp);
+            suv = Clamp_UV(suv, tsz, wms, wmt, pc.regionClamp, input.uvBounds);
             tex = uTex.SampleLevel(suv, 0.0);
         } else {
             tex = uTex.SampleLevel(baseUV, 0.0);
         }
 
-        uint tfx = kModulate ? 0u : (pc.flags >> 1) & 3u;
-        bool tcc = kModulate || ((pc.flags >> 3) & 1u) != 0u;
-
-        if (tfx == 0u) { // MODULATE
-            outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE);
-            outCol.a   = tcc ? saturate(tex.a * input.color.a * PS2_DOUBLE) : input.color.a;
-        } else if (tfx == 1u) { // DECAL
-            outCol.rgb = tex.rgb;
-            outCol.a   = tcc ? tex.a : input.color.a;
-        } else if (tfx == 2u) { // HIGHLIGHT
-            outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE + input.color.a);
-            outCol.a   = tcc ? saturate(tex.a + input.color.a) : input.color.a;
-        } else { // HIGHLIGHT2
-            outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE + input.color.a);
-            outCol.a   = tcc ? tex.a : input.color.a;
-        }
+        outCol = Apply_Texture(tex, input.color, (pc.flags >> 1) & 3u, (pc.flags & (1u << 3)) != 0u);
     }
 
     if (kAlphaTest && (pc.flags & (1u << 4)) != 0u) {
-        uint atst = kModulate ? 5u : (pc.flags >> 5) & 7u;
-        bool pass = alpha_test_pass(outCol.a, pc.aref, atst);
-        if ((pc.flags & (1u << 13)) != 0u) {
-            if (pass || (((pc.flags & (1u << 14)) != 0u) && outCol.a < (1.0 / 255.0))) {
-                discard;
-            }
-        } else if (!pass) {
-            discard;
-        }
+        Test_Alpha(outCol.a, pc.aref, (pc.flags >> 5) & 7u, (pc.flags & (1u << 13)) != 0u, (pc.flags & (1u << 14)) != 0u);
     }
 
     if (!kAlphaTest && (pc.flags & (1u << 14)) != 0u && outCol.a < (1.0 / 255.0)) {

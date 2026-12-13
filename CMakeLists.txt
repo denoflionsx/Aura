@@ -391,9 +391,60 @@ set(IMOQ_SLANG_SPECS
     "post_fx:fs_noise:fragment"
     "post_fx:fs_invert:fragment")
 
-# Locate Vulkan / Volk / VMA headers and build Native Vulkan renderer (for both sdl and headless hosts).
+function(imoq_compile_shaders format output)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(shaders "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders")
+    set(embed "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_${format}.py")
+    if(format STREQUAL "wgsl")
+        set(prefix Wg)
+        set(shader_target imoq_wgsl_shaders)
+        set(extension wgsl)
+        set(options -DIMOQ_WGSL)
+        # Check input locations against the WebGPU vertex layouts.
+        set(inputs_ui_vs_main "pos=0,uvBounds=1,uv=2,color=3")
+        set(inputs_mesh_vs_static "pos=0,normal=1,color=2,uv=3")
+        set(inputs_shadow_vs_volume "pos=0,extrude=1")
+    else()
+        set(prefix Vk)
+        set(shader_target imoq_vk_shaders)
+        set(extension spv)
+        set(options -profile spirv_1_4 -emit-spirv-directly)
+    endif()
+
+    file(MAKE_DIRECTORY "${output}")
+    string(TOLOWER "${prefix}" file_prefix)
+    set(headers)
+    foreach(spec IN LISTS IMOQ_SLANG_SPECS)
+        string(REPLACE ":" ";" parts "${spec}")
+        list(POP_FRONT parts file entry stage)
+        set(name "${file}_${entry}")
+        set(src "${shaders}/${file}.slang")
+        set(binary "${output}/${file_prefix}_${name}.${extension}")
+        set(header "${output}/${file_prefix}_${name}.h")
+        set(check)
+        if(DEFINED inputs_${name})
+            set(check --inputs "${inputs_${name}}")
+        endif()
+        set(includes "${shaders}/bindings.slang")
+        if(file STREQUAL "mesh" OR file STREQUAL "ui")
+            list(APPEND includes "${shaders}/material.slang")
+        endif()
+        add_custom_command(OUTPUT "${header}" BYPRODUCTS "${binary}"
+            COMMAND "${IMOQ_SLANGC}" "${src}" -target "${format}" ${options} -matrix-layout-column-major -entry "${entry}" -stage "${stage}" -o "${binary}"
+            COMMAND "${Python3_EXECUTABLE}" "${embed}" "${binary}" "${header}" "k${prefix}_${name}" ${check}
+            DEPENDS "${src}" ${includes} "${embed}"
+            COMMENT "Compiling ${name} to ${format}" VERBATIM)
+        list(APPEND headers "${header}")
+    endforeach()
+    add_custom_target(${shader_target} DEPENDS ${headers})
+endfunction()
+
 if(IMOQ_VULKAN)
     set(IMOQ_VK_INC_DIRS)
+    if(DEFINED ENV{VULKAN_SDK})
+        find_path(IMOQ_VK_SDK_INCLUDE vulkan/vulkan.h PATHS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include"
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE)
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include/vulkan/vulkan.h"
         AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk/volk.h"
         AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h")
@@ -402,17 +453,9 @@ if(IMOQ_VULKAN)
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk"
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include")
         message(STATUS "Native Vulkan headers: third_party submodules (slangc: ${IMOQ_SLANGC})")
-    elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include/vulkan/vulkan.h")
-        list(APPEND IMOQ_VK_INC_DIRS
-            "$ENV{VULKAN_SDK}/Include"
-            "$ENV{VULKAN_SDK}/Include/Volk"
-            "$ENV{VULKAN_SDK}/Include/vma")
-        message(STATUS "Native Vulkan headers: $ENV{VULKAN_SDK}/Include (slangc: ${IMOQ_SLANGC})")
-    elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/include/vulkan/vulkan.h")
-        list(APPEND IMOQ_VK_INC_DIRS
-            "$ENV{VULKAN_SDK}/include"
-            "$ENV{VULKAN_SDK}/include/Volk"
-            "$ENV{VULKAN_SDK}/include/vma")
+    elseif(IMOQ_VK_SDK_INCLUDE)
+        list(APPEND IMOQ_VK_INC_DIRS "${IMOQ_VK_SDK_INCLUDE}" "${IMOQ_VK_SDK_INCLUDE}/Volk" "${IMOQ_VK_SDK_INCLUDE}/vma")
+        message(STATUS "Native Vulkan headers: ${IMOQ_VK_SDK_INCLUDE} (slangc: ${IMOQ_SLANGC})")
     else()
         include(FetchContent)
         FetchContent_Declare(vulkan_headers URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.371.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
@@ -422,27 +465,8 @@ if(IMOQ_VULKAN)
         list(APPEND IMOQ_VK_INC_DIRS "${vulkan_headers_SOURCE_DIR}/include" "${volk_SOURCE_DIR}" "${vma_SOURCE_DIR}/include")
     endif()
 
-    # Compile all Slang shaders -> SPIR-V 1.4 -> embedded C++ headers
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(IMOQ_VK_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders")
-    file(MAKE_DIRECTORY "${IMOQ_VK_SHADER_OUT}")
-    set(IMOQ_VK_SHADER_HEADERS)
-    foreach(spec IN LISTS IMOQ_SLANG_SPECS)
-        string(REPLACE ":" ";" parts "${spec}")
-        list(GET parts 0 sfile)
-        list(GET parts 1 sentry)
-        list(GET parts 2 sstage)
-        set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
-        set(spv "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.spv")
-        set(hdr "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.h")
-        add_custom_command(OUTPUT "${hdr}"
-            COMMAND "${IMOQ_SLANGC}" "${src}" -target spirv -profile spirv_1_4 -matrix-layout-column-major -emit-spirv-directly -entry "${sentry}" -stage "${sstage}" -o "${spv}"
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kVk_${sfile}_${sentry}"
-            DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/bindings.slang" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
-            COMMENT "Compiling Slang shader ${sfile}.slang (${sentry})")
-        list(APPEND IMOQ_VK_SHADER_HEADERS "${hdr}")
-    endforeach()
-    add_custom_target(imoq_vk_shaders DEPENDS ${IMOQ_VK_SHADER_HEADERS})
+    imoq_compile_shaders(spirv "${IMOQ_VK_SHADER_OUT}")
 
     add_library(imoq_vk STATIC
         "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp"
@@ -547,34 +571,8 @@ if(IMOQ_WEB)
         # Stage 3: the WebGPU renderer (port/web/wgpu_renderer.cpp) on Emdawnwebgpu, Dawn's webgpu.h
         # for Emscripten (tools/fetch_emdawnwebgpu.sh), with the Slang shaders as WGSL.
         if(IMOQ_SLANGC)
-            find_package(Python3 REQUIRED COMPONENTS Interpreter)
             set(IMOQ_WGSL_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/wgsl")
-            file(MAKE_DIRECTORY "${IMOQ_WGSL_OUT}")
-            set(IMOQ_WGSL_HEADERS)
-            # (the vertex layouts' input locations, checked: tools/embed_wgsl.py)
-            set(IMOQ_WGSL_INPUTS_ui_vs_main "pos=0,uvBounds=1,uv=2,color=3")
-            set(IMOQ_WGSL_INPUTS_mesh_vs_static "pos=0,normal=1,color=2,uv=3")
-            set(IMOQ_WGSL_INPUTS_shadow_vs_volume "pos=0,extrude=1")
-            foreach(spec IN LISTS IMOQ_SLANG_SPECS)
-                string(REPLACE ":" ";" parts "${spec}")
-                list(GET parts 0 sfile)
-                list(GET parts 1 sentry)
-                list(GET parts 2 sstage)
-                set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
-                set(wgsl "${IMOQ_WGSL_OUT}/wg_${sfile}_${sentry}.wgsl")
-                set(hdr "${IMOQ_WGSL_OUT}/wg_${sfile}_${sentry}.h")
-                set(check)
-                if(DEFINED IMOQ_WGSL_INPUTS_${sfile}_${sentry})
-                    set(check --inputs "${IMOQ_WGSL_INPUTS_${sfile}_${sentry}}")
-                endif()
-                add_custom_command(OUTPUT "${hdr}"
-                    COMMAND "${IMOQ_SLANGC}" "${src}" -DIMOQ_WGSL -target wgsl -matrix-layout-column-major -entry "${sentry}" -stage "${sstage}" -o "${wgsl}"
-                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_wgsl.py" "${wgsl}" "${hdr}" "kWg_${sfile}_${sentry}" ${check}
-                    DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/bindings.slang" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_wgsl.py"
-                    COMMENT "Compiling Slang shader ${sfile}.slang (${sentry}) to WGSL")
-                list(APPEND IMOQ_WGSL_HEADERS "${hdr}")
-            endforeach()
-            add_custom_target(imoq_wgsl_shaders DEPENDS ${IMOQ_WGSL_HEADERS})
+            imoq_compile_shaders(wgsl "${IMOQ_WGSL_OUT}")
             target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/wgpu_renderer.cpp")
             add_dependencies(imoq_host imoq_wgsl_shaders)
             target_include_directories(imoq_host PRIVATE "${IMOQ_WGSL_OUT}")

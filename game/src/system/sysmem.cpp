@@ -22,6 +22,7 @@ void (*ccFreeObserver)(void* address);
 namespace {
 
 constexpr usize kHeapAlignment = alignof(ccHeap);
+constexpr usize kHeapOverhead = sizeof(ccHeap) + kHeapAlignment - 1;
 constexpr usize kLargeBucket = 4096 / kHeapAlignment;
 ccHeapFree sFreeLists[kLargeBucket + 1];
 
@@ -30,6 +31,17 @@ enum class Allocation {
     Top,
     TryTop
 };
+
+usize Block_Size(usize size, usize alignment = 0)
+{
+    return ((size ? size : 1) + alignment + kHeapOverhead) & ~(kHeapAlignment - 1);
+}
+
+// Only gaps below the first top-down allocation belong to the free lists.
+ccHeapFree* Free_Gap(ccHeap* block)
+{
+    return block < ccHeap::firstTop && block->Gap() >= sizeof(ccHeapFree) ? reinterpret_cast<ccHeapFree*>(block->End()) : nullptr;
+}
 
 } // namespace
 
@@ -62,13 +74,12 @@ void ccHeap::InitFirst()
     ccHeapFree::Add_Gap(heapTop);
 }
 
-// Only gaps below the first top-down allocation belong to the free lists.
 void ccHeapFree::Add_Gap(ccHeap* block)
 {
-    if (block >= ccHeap::firstTop || block->Gap() < sizeof(ccHeapFree)) {
+    auto* gap = Free_Gap(block);
+    if (!gap) {
         return;
     }
-    auto* gap = reinterpret_cast<ccHeapFree*>(block->End());
     usize size = block->Gap();
     usize bucket = size / kHeapAlignment;
     auto* head = &sFreeLists[bucket < kLargeBucket ? bucket : kLargeBucket];
@@ -86,10 +97,10 @@ void ccHeapFree::Add_Gap(ccHeap* block)
 
 void ccHeapFree::Remove_Gap(ccHeap* block)
 {
-    if (block >= ccHeap::firstTop || block->Gap() < sizeof(ccHeapFree)) {
+    auto* gap = Free_Gap(block);
+    if (!gap) {
         return;
     }
-    auto* gap = reinterpret_cast<ccHeapFree*>(block->End());
     gap->next->before = gap->before;
     gap->before->next = gap->next;
 #if __has_feature(address_sanitizer)
@@ -128,14 +139,13 @@ static ccHeap* Find_Top_Gap(usize size)
 
 static void* Allocate(usize size, usize alignment, Allocation mode, void* caller)
 {
-    constexpr usize overhead = sizeof(ccHeap) + kHeapAlignment - 1;
-    if ((alignment & (alignment - 1)) || size > SIZE_MAX - alignment - overhead) {
+    if ((alignment & (alignment - 1)) || size > SIZE_MAX - alignment - kHeapOverhead) {
         if (mode == Allocation::TryTop) {
             return nullptr;
         }
         ccHalt();
     }
-    usize total = ((size ? size : 1) + alignment + overhead) & ~(kHeapAlignment - 1);
+    usize total = Block_Size(size, alignment);
     int enabled = DIntr();
     bool top = mode != Allocation::Bottom;
     ccHeap* before = top ? Find_Top_Gap(total) : ccHeapFree::Find(total);
@@ -237,7 +247,7 @@ int ccMemReduce(void* address, usize size)
     if (size >= block->size - sizeof(ccHeap)) {
         return 0;
     }
-    usize total = ((size ? size : 1) + sizeof(ccHeap) + kHeapAlignment - 1) & ~(kHeapAlignment - 1);
+    const usize total = Block_Size(size);
     if (total == block->size) {
         return 0;
     }

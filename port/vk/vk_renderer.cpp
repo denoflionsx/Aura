@@ -7,7 +7,6 @@
 #include "ps2/ps2_log.h"
 #include "ps2/timestep.h"
 
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -131,22 +130,9 @@ uint32_t Alpha_Threshold(const render::MaterialState& material)
     return ((material.test >> 4) & 0xFFu) + (((material.test >> 1) & 7u) == 6);
 }
 
-bool Always_Passes_Alpha_Test(const render::MaterialState& material, const CachedTexture& texture, uint8_t vertex_alpha)
+// MODULATE divides by 128. Allow one step per input for filtering and interpolation.
+bool May_Pass_Alpha_Test(uint32_t reference, const CachedTexture& texture, uint8_t vertex_alpha, float transparency)
 {
-    if (!Tests_Modulated_Alpha(material) || !vertex_alpha || !texture.MinAlpha || texture.MinAlpha != texture.MaxAlpha) {
-        return false;
-    }
-
-    // Leave one alpha step on each input for filtering and interpolation.
-    const uint32_t reference = Alpha_Threshold(material);
-    const float alpha = (texture.MinAlpha - 1) * (vertex_alpha - 1) * material.transparency;
-    return reference <= 255 && std::isfinite(alpha) && alpha >= reference * 128u;
-}
-
-// GS MODULATE divides by 128. Allow one step per input before rounding the result to a byte.
-bool May_Pass_Alpha_Test(const render::MaterialState& material, const CachedTexture& texture, uint32_t vertex_alpha, float transparency)
-{
-    const uint32_t reference = Alpha_Threshold(material);
     const float alpha = (texture.MaxAlpha + 1u) * (vertex_alpha + 1u) * transparency;
     return !std::isfinite(alpha) || alpha + 64.0f >= reference * 128u;
 }
@@ -158,13 +144,8 @@ bool May_Pass_Alpha_Test(const render::DynamicPrimCmd& draw, const render::UiVer
         return true;
     }
 
-    uint32_t alpha = vertices[draw.first_vert].rgba >> 24;
-    for (uint32_t index = 1; index < draw.vert_count; ++index) {
-        if ((vertices[draw.first_vert + index].rgba >> 24) != alpha) {
-            return true;
-        }
-    }
-    return May_Pass_Alpha_Test(material, texture, alpha, 1.0f);
+    const auto alpha = Uniform_Alpha(vertices + draw.first_vert, draw.vert_count);
+    return !alpha || May_Pass_Alpha_Test(Alpha_Threshold(material), texture, *alpha, 1.0f);
 }
 
 VkPipelineColorBlendAttachmentState make_blend_state(uint8_t mode)
@@ -208,6 +189,17 @@ VkRect2D map_scissor(const render::ScissorRect& sc, int ps2_w, int ps2_h, uint32
     return { { x0, y0 }, { static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0) } };
 }
 
+VkRect2D Picture_Scissor(const render::ScissorRect& rect, const render::ScissorRect& frame, int size, int slot = 0)
+{
+    const float scale_x = static_cast<float>(size) / std::max(1, frame.x1 - frame.x0);
+    const float scale_y = static_cast<float>(size) / std::max(1, frame.y1 - frame.y0);
+    const int x0 = std::clamp(static_cast<int>((rect.x0 - frame.x0) * scale_x), 0, size);
+    const int y0 = std::clamp(static_cast<int>((rect.y0 - frame.y0) * scale_y), 0, size);
+    const int x1 = std::clamp(static_cast<int>((rect.x1 - frame.x0) * scale_x + 0.999f), x0, size);
+    const int y1 = std::clamp(static_cast<int>((rect.y1 - frame.y0) * scale_y + 0.999f), y0, size);
+    return { { slot * size + x0, y0 }, { static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(y1 - y0) } };
+}
+
 // A post-fx scissor: mapped when non-empty, else the whole target.
 VkRect2D fx_scissor(const render::ScissorRect& sc, int ps2_w, int ps2_h, uint32_t rt_w, uint32_t rt_h)
 {
@@ -216,6 +208,30 @@ VkRect2D fx_scissor(const render::ScissorRect& sc, int ps2_w, int ps2_h, uint32_
 
 // GS alpha (0x80 = 1.0) of an RGBA, clamped to 0..1.
 float gs_alpha(uint32_t rgba) { return std::clamp(((rgba >> 24) & 0xFFu) / 128.0f, 0.0f, 1.0f); }
+
+const render::PostFxCmd* Next_Effect(const render::RenderFrame& frame, size_t position, PcVkPostFxKind kind)
+{
+    if (position + 1 >= frame.commands.size() || frame.commands[position + 1].kind != render::CommandKind::PostFx) {
+        return nullptr;
+    }
+    const auto& next = frame.post_fx[frame.commands[position + 1].index];
+    return next.kind == kind ? &next : nullptr;
+}
+
+render::PostFxCmd Merge_Blur(const render::RenderFrame& frame, size_t& position)
+{
+    auto merged = frame.post_fx[frame.commands[position].index];
+    float alpha = gs_alpha(merged.color);
+    while (const auto* next = Next_Effect(frame, position, PC_VK_POSTFX_DOF)) {
+        if (next->z_pos != merged.z_pos || next->proj_a != merged.proj_a || next->proj_b != merged.proj_b) {
+            break;
+        }
+        ++position;
+        alpha = std::min(1.0f, alpha + gs_alpha(next->color) * (1.0f - alpha));
+    }
+    merged.color = (merged.color & 0x00FFFFFFu) | (static_cast<uint32_t>(std::round(alpha * 128.0f)) << 24);
+    return merged;
+}
 
 void layout_stage_access(VkImageLayout l, VkPipelineStageFlags& stage, VkAccessFlags& access)
 {
@@ -1161,27 +1177,30 @@ void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::Post
 
 void Renderer::run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, int ps2_w, int ps2_h)
 {
-    if (fx.kind == 0) { copy_scene_color(cmd); return; } // PC_VK_POSTFX_SCENE_COPY
+    if (fx.kind == PC_VK_POSTFX_SCENE_COPY) {
+        copy_scene_color(cmd);
+        return;
+    }
 
     VkRect2D sc = fx_scissor(fx.scissor, ps2_w, ps2_h, scene_w_, scene_h_);
     if (!sc.extent.width || !sc.extent.height) return;
 
-    // SetReflex blends the last tick's picture: the feedback runs once a tick at any frame rate, as on the PS2.
-    if (fx.kind == 2 && fx.page != 0) prev_scene_wanted_ = scene_frames_;
-    bool use_prev = (fx.kind == 2 && fx.page != 0 && prev_scene_valid_);
-    if (!use_prev) copy_scene_color(cmd);
-
-    VkPipeline pipe = pipe_post_invert_;
-    if (fx.kind == 2) {
-        int bidx = (fx.blend_type == 1) ? 1 : (fx.blend_type == 2) ? 2 : 0;
-        pipe = pipe_post_reflex_[bidx];
+    const bool feedback = fx.kind == PC_VK_POSTFX_REFLEX && fx.page != 0;
+    if (feedback) {
+        prev_scene_wanted_ = scene_frames_;
+    }
+    const bool use_prev = feedback && prev_scene_valid_;
+    if (!use_prev) {
+        copy_scene_color(cmd);
     }
 
+    VkPipeline pipe = pipe_post_invert_;
     PostPush pc {
         { (fx.color & 0xFFu) / 255.0f, ((fx.color >> 8) & 0xFFu) / 255.0f, ((fx.color >> 16) & 0xFFu) / 255.0f, gs_alpha(fx.color) },
         {}, {}
     };
-    if (fx.kind == 2) {
+    if (fx.kind == PC_VK_POSTFX_REFLEX) {
+        pipe = pipe_post_reflex_[fx.blend_type == 1 || fx.blend_type == 2 ? fx.blend_type : 0];
         pc.params0[0] = 0.5f + fx.cx * 0.5f; pc.params0[1] = 0.5f + fx.cy * 0.5f;
         pc.params0[2] = std::fabs(fx.sx) > 1e-4f ? fx.sx : 1.0f; pc.params0[3] = std::fabs(fx.sy) > 1e-4f ? fx.sy : 1.0f;
         pc.params1[0] = std::sin(fx.roll); pc.params1[1] = std::cos(fx.roll);
@@ -1329,30 +1348,36 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     // Pre-upload new meshes & textures before entering the render pass (reusing scratch vectors).
     resolved_static_.assign(curr.static_meshes.size(), nullptr);
     resolved_skinned_.assign(curr.skinned_meshes.size(), nullptr);
-    static_tex_.assign(curr.static_meshes.size(), &assets_.white_texture());
-    skinned_tex_.assign(curr.skinned_meshes.size(), &assets_.white_texture());
-    dyn_tex_.assign(curr.dynamic_prims.size(), &assets_.white_texture());
-
     bool samples_scene = false;
     bool split_scene = false;
-    for (size_t i = 0; i < curr.static_meshes.size(); i++) {
-        const auto& m = curr.static_meshes[i];
-        samples_scene |= m.mat.fb_sample != 0;
-        split_scene |= m.mat.fb_sample == 2u;
-        if (!m.dynamic_verts) resolved_static_[i] = assets_.get_static_mesh(cmd, fi, m);
-        if ((m.mat.prim & 0x10u) && m.mat.fb_sample == 0) static_tex_[i] = &assets_.get_texture(cmd, fi, m.mat);
+    auto prepare_texture = [&](const render::MaterialState& material) {
+        samples_scene |= material.fb_sample != 0;
+        if ((material.prim & 0x10u) && !material.fb_sample) {
+            return &assets_.get_texture(cmd, fi, material);
+        }
+        return &assets_.white_texture();
+    };
+
+    static_tex_.resize(curr.static_meshes.size());
+    for (size_t index = 0; index < curr.static_meshes.size(); ++index) {
+        const auto& mesh = curr.static_meshes[index];
+        if (!mesh.dynamic_verts) {
+            resolved_static_[index] = assets_.get_static_mesh(cmd, fi, mesh);
+        }
+        static_tex_[index] = prepare_texture(mesh.mat);
+        split_scene |= mesh.mat.fb_sample == 2u;
     }
-    for (size_t i = 0; i < curr.skinned_meshes.size(); i++) {
-        samples_scene |= curr.skinned_meshes[i].mat.fb_sample != 0;
-        resolved_skinned_[i] = assets_.get_skinned_mesh(cmd, fi, curr.skinned_meshes[i]);
-        if ((curr.skinned_meshes[i].mat.prim & 0x10u) && curr.skinned_meshes[i].mat.fb_sample == 0)
-            skinned_tex_[i] = &assets_.get_texture(cmd, fi, curr.skinned_meshes[i].mat);
+    skinned_tex_.resize(curr.skinned_meshes.size());
+    for (size_t index = 0; index < curr.skinned_meshes.size(); ++index) {
+        const auto& mesh = curr.skinned_meshes[index];
+        resolved_skinned_[index] = assets_.get_skinned_mesh(cmd, fi, mesh);
+        skinned_tex_[index] = prepare_texture(mesh.mat);
     }
-    for (size_t i = 0; i < curr.dynamic_prims.size(); i++) {
-        samples_scene |= curr.dynamic_prims[i].mat.fb_sample != 0;
-        split_scene |= curr.dynamic_prims[i].mat.fb_sample == 2u;
-        if ((curr.dynamic_prims[i].mat.prim & 0x10u) && curr.dynamic_prims[i].mat.fb_sample == 0)
-            dyn_tex_[i] = &assets_.get_texture(cmd, fi, curr.dynamic_prims[i].mat);
+    dyn_tex_.resize(curr.dynamic_prims.size());
+    for (size_t index = 0; index < curr.dynamic_prims.size(); ++index) {
+        const auto& material = curr.dynamic_prims[index].mat;
+        dyn_tex_[index] = prepare_texture(material);
+        split_scene |= material.fb_sample == 2u;
     }
 
     auto breaks_scene = [&](const render::PostFxCmd& fx) {
@@ -1403,17 +1428,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     bool heads_pass = false;
     render::ScissorRect head_frame {}; // (the draw's slot's frame on the screen, and its slot)
     int head_slot = 0;
-    auto head_pic_scissor = [&](const render::ScissorRect& r) -> VkRect2D {
-        const render::ScissorRect& m = head_frame;
-        const float t = static_cast<float>(kHeadSize);
-        float kx = t / std::max(1, m.x1 - m.x0), ky = t / std::max(1, m.y1 - m.y0);
-        int x0 = std::clamp(static_cast<int>((r.x0 - m.x0) * kx), 0, static_cast<int>(t));
-        int y0 = std::clamp(static_cast<int>((r.y0 - m.y0) * ky), 0, static_cast<int>(t));
-        int x1 = std::clamp(static_cast<int>((r.x1 - m.x0) * kx + 0.999f), 0, static_cast<int>(t));
-        int y1 = std::clamp(static_cast<int>((r.y1 - m.y0) * ky + 0.999f), 0, static_cast<int>(t));
-        int base = head_slot * static_cast<int>(kHeadSize);
-        return { { base + x0, y0 }, { static_cast<uint32_t>(std::max(0, x1 - x0)), static_cast<uint32_t>(std::max(0, y1 - y0)) } };
-    };
     auto end_scene_rp = [&]() {
         if (in_scene_rp) {
             vkCmdEndRenderPass(cmd);
@@ -1479,15 +1493,26 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
 
     VkBuffer ring_buf = staging_.ring_buffer(fi);
 
-    // Shared 3D mesh draw emitter for both StaticMesh and SkinnedMesh (dynamic UBO/SSBO + cached descriptors).
-    auto draw_3d_mesh = [&](const CachedSkinnedMesh* sk_cm, const StagingSlice& bone_slice, VkDeviceSize bone_bytes,
-                            const render::Mat4& mvp, const render::Mat4& ln, const render::Mat4& lc,
-                            const float fog[4], uint32_t fog_col, const render::MaterialState& mat, const render::ScissorRect& scissor,
-                            const CachedTexture* tex, uint32_t extra_flags, uint8_t vertex_alpha, bool uv_u, bool uv_v, auto&& emit_geom) {
+    auto texture_view = [&](const render::MaterialState& material, const CachedTexture& texture) {
+        if (material.fb_sample == 3u) {
+            prev_scene_wanted_ = scene_frames_;
+            if (prev_scene_valid_) {
+                return prev_scene_color_.view;
+            }
+        }
+        return material.fb_sample ? scene_color_copy_.view : texture.view;
+    };
+
+    auto draw_3d_mesh = [&](const auto& mesh, const render::Mat4& mvp, const CachedTexture* tex, uint32_t extra_flags, uint8_t vertex_alpha,
+                            bool uv_u, bool uv_v, const CachedSkinnedMesh* sk_cm, const StagingSlice& bone_slice, VkDeviceSize bone_bytes, auto&& emit_geom) {
+        const auto& mat = mesh.mat;
+        const uint32_t fog_col = mesh.fog_color;
         const bool is_skinned = sk_cm != nullptr;
         DrawUniforms u {};
-        std::memcpy(u.mvp, mvp.data(), 64); std::memcpy(u.lightNormal, ln.data(), 64); std::memcpy(u.lightColor, lc.data(), 64);
-        std::memcpy(u.fogParams, fog, 16);
+        std::memcpy(u.mvp, mvp.data(), sizeof(u.mvp));
+        std::memcpy(u.lightNormal, mesh.light_normal.data(), sizeof(u.lightNormal));
+        std::memcpy(u.lightColor, mesh.light_color.data(), sizeof(u.lightColor));
+        std::memcpy(u.fogParams, mesh.fog, sizeof(u.fogParams));
         u.fogColor[0] = (fog_col & 0xFFu) / 255.0f; u.fogColor[1] = ((fog_col >> 8) & 0xFFu) / 255.0f;
         u.fogColor[2] = ((fog_col >> 16) & 0xFFu) / 255.0f; u.fogColor[3] = ((mat.prim >> 5) & 1u) ? 1.0f : 0.0f;
         u.matParams[0] = mat.transparency; u.matParams[1] = ((mat.test >> 4) & 0xFFu) / 255.0f;
@@ -1503,8 +1528,16 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         bool z_test = ((mat.test >> 16) & 1u) != 0 && (((mat.test >> 17) & 3u) != 1u);
         bool z_write = ((mat.zbuf >> 32) & 1u) == 0;
         AlphaTestPlan atp = plan_gs_alpha_test(mat.test, z_write, blend, use_fix);
-        if (atp.need_pass2 && Always_Passes_Alpha_Test(mat, *tex, vertex_alpha)) {
-            atp = { false, z_write };
+        bool draw_first = true;
+        if (atp.need_pass2 && vertex_alpha && Tests_Modulated_Alpha(mat)) {
+            const uint32_t reference = Alpha_Threshold(mat);
+            const float minimum = (tex->MinAlpha - 1) * (vertex_alpha - 1) * mat.transparency;
+            if (tex->MinAlpha && tex->MinAlpha == tex->MaxAlpha && reference <= 255 && std::isfinite(minimum) && minimum >= reference * 128u) {
+                atp = { false, z_write };
+            }
+            else {
+                draw_first = May_Pass_Alpha_Test(reference, *tex, vertex_alpha, mat.transparency);
+            }
         }
 
         uint32_t flags = extra_flags | ((mat.prim & 0x10u) ? (1u << 1) : 0u)
@@ -1515,14 +1548,12 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             | (use_fix ? (1u << 14) : 0u) | (wms << 15) | (wmt << 17);
         if (use_fix) u.blendParams[0] = fix_alpha;
 
-        if (mat.fb_sample == 3u) prev_scene_wanted_ = scene_frames_;
-        VkImageView tv = (mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
-                       : (mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
+        VkImageView tv = texture_view(mat, *tex);
         VkSampler ts = (mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
             : assets_.get_sampler(s.texture_filter, promote_unit_clamp(mat.clamp, uv_u, uv_v, mat.uv_offset), mat.tex1);
         VkDescriptorSet tex_ds = get_tex_set(fi, tv, ts);
-        VkRect2D sc = heads_pass ? head_pic_scissor(scissor) : map_scissor(scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
-        set_scissor(sc);
+        set_scissor(heads_pass ? Picture_Scissor(mesh.scissor, head_frame, kHeadSize, head_slot)
+                               : map_scissor(mesh.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_));
 
         const uint32_t features = Fragment_Features(mat, atp.pass1_ate, use_fix);
         auto pass = [&](uint32_t pflags, bool pzw) {
@@ -1560,7 +1591,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             (is_skinned ? sk_draws : st_draws)++;
         };
 
-        if (!atp.need_pass2 || !vertex_alpha || !Tests_Modulated_Alpha(mat) || May_Pass_Alpha_Test(mat, *tex, vertex_alpha, mat.transparency)) {
+        if (draw_first) {
             pass(flags, atp.pass1_zw);
         }
         if (atp.need_pass2) pass(flags | (1u << 10) | (atp.skip_zero_alpha_p2 ? (1u << 19) : 0u), false);
@@ -1569,20 +1600,9 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     // A dynamic prim (sprites, fonts, the 2D UI): into the scene, or into the map picture (to_map:
     // the viewport and scissors put the map's screen rectangle over the whole picture).
     VkViewport map_vp {};
-    auto map_pic_scissor = [&](const render::ScissorRect& r) -> VkRect2D {
-        const render::ScissorRect& m = curr.map_rect;
-        float kx = static_cast<float>(kMapSize) / std::max(1, m.x1 - m.x0), ky = static_cast<float>(kMapSize) / std::max(1, m.y1 - m.y0);
-        int x0 = std::clamp(static_cast<int>((r.x0 - m.x0) * kx), 0, static_cast<int>(kMapSize));
-        int y0 = std::clamp(static_cast<int>((r.y0 - m.y0) * ky), 0, static_cast<int>(kMapSize));
-        int x1 = std::clamp(static_cast<int>((r.x1 - m.x0) * kx + 0.999f), 0, static_cast<int>(kMapSize));
-        int y1 = std::clamp(static_cast<int>((r.y1 - m.y0) * ky + 0.999f), 0, static_cast<int>(kMapSize));
-        return { { x0, y0 }, { static_cast<uint32_t>(std::max(0, x1 - x0)), static_cast<uint32_t>(std::max(0, y1 - y0)) } };
-    };
     auto draw_dyn = [&](const render::DynamicPrimCmd& dp, uint32_t index, bool to_map) {
             const CachedTexture* tex = dyn_tex_[index];
-            if (dp.mat.fb_sample == 3u) prev_scene_wanted_ = scene_frames_;
-            VkImageView tv = (dp.mat.fb_sample == 3u && prev_scene_valid_) ? prev_scene_color_.view
-                           : (dp.mat.fb_sample != 0u) ? scene_color_copy_.view : tex->view;
+            VkImageView tv = texture_view(dp.mat, *tex);
             VkSampler ts = (dp.mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
                 : assets_.get_ui_sampler(dp.mat.clamp, s.upscale_filter == host::UpscaleFilter::Nearest);
             VkDescriptorSet ui_ds = get_tex_set(fi, tv, ts);
@@ -1607,7 +1627,8 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 | (((dp.mat.tex0 >> 34) & 1u) ? (1u << 3) : 0u) | (atp.pass1_ate ? (1u << 4) : 0u)
                 | (static_cast<uint32_t>((dp.mat.test >> 1) & 7u) << 5) | (use_fix ? (1u << 8) : 0u) | (wms << 9) | (wmt << 11);
 
-            VkRect2D sc = to_map ? map_pic_scissor(dp.scissor) : map_scissor(dp.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
+            VkRect2D sc = to_map ? Picture_Scissor(dp.scissor, curr.map_rect, kMapSize)
+                                 : map_scissor(dp.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
             if (!sc.extent.width || !sc.extent.height) return;
             set_scissor(sc);
             VkDeviceSize off = ui_vbo.offset + static_cast<VkDeviceSize>(dp.first_vert) * sizeof(render::UiVertex);
@@ -1639,12 +1660,33 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         return render::resolve_object_matrix(ictx_, c.instance_id, c.local_world, pit != prev_cmds.end() ? &pit->second->local_world : nullptr, c.camera_id);
     };
 
-    // Only static geometry drawn before the shadows can receive a shortened volume.
+    // Only earlier static meshes from the same camera can receive a shortened shadow.
     shadow_receivers_.clear();
     size_t scanned = 0;
     bool static_receivers = true;
-    MeshBounds search {};
     const void* search_camera = nullptr;
+    auto collect_receivers = [&](size_t position, const void* camera) {
+        search_camera = camera;
+        for (; scanned < position; ++scanned) {
+            const auto& command = curr.commands[scanned];
+            if (command.kind != render::CommandKind::StaticMesh) {
+                continue;
+            }
+            const auto& mesh = curr.static_meshes[command.index];
+            if (mesh.camera_id != camera) {
+                static_receivers = false;
+                return;
+            }
+            if (const auto* cached = resolved_static_[command.index]) {
+                const auto matrix = object_matrix(ictx_.prev_static, mesh);
+                for (const auto& box : cached->Bounds) {
+                    shadow_receivers_.push_back(Receiver_Bounds(box, matrix));
+                }
+            }
+        }
+    };
+
+    MeshBounds search {};
     uint32_t search_draws = 0;
     float bottom = 0.0f, top = 0.0f;
     auto trim_shadow = [&](size_t position, const render::ShadowVolumeCmd& shadow, const render::Mat4& world, const render::Mat4& mvp, const CachedShadowMesh& caster) {
@@ -1675,18 +1717,21 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 volume.High[axis] = std::max(volume.High[axis], point);
             }
         }
-        for (int axis = 0; axis < 3; ++axis) {
-            const float length = offset(world, axis);
-            volume.Low[axis] += world[12 + axis] + std::min(length, 0.0f);
-            volume.High[axis] += world[12 + axis] + std::max(length, 0.0f);
-        }
 
         // Nearby body parts can reuse the same receiver heights.
         bool reuse = search_draws == st_draws;
         for (int axis = 0; axis < 3; ++axis) {
+            const float length = offset(world, axis);
+            volume.Low[axis] += world[12 + axis] + std::min(length, 0.0f);
+            volume.High[axis] += world[12 + axis] + std::max(length, 0.0f);
             reuse &= search.Low[axis] <= volume.Low[axis] && volume.High[axis] <= search.High[axis];
         }
         if (!reuse) {
+            collect_receivers(position, shadow.camera_id);
+            if (!static_receivers) {
+                return;
+            }
+            search_draws = st_draws;
             const float margin = drop < 1024.0f ? 192.0f : 0.0f;
             for (int axis = 0; axis < 3; ++axis) {
                 search.Low[axis] = volume.Low[axis] - margin;
@@ -1694,25 +1739,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             }
             bottom = search.High[2];
             top = search.Low[2];
-            for (; scanned < position; ++scanned) {
-                const auto& command = curr.commands[scanned];
-                if (command.kind != render::CommandKind::StaticMesh) {
-                    continue;
-                }
-                const auto& mesh = curr.static_meshes[command.index];
-                if (mesh.camera_id != shadow.camera_id) {
-                    static_receivers = false;
-                    return;
-                }
-                const auto* cached = resolved_static_[command.index];
-                if (!cached) {
-                    continue;
-                }
-                const auto matrix = object_matrix(ictx_.prev_static, mesh);
-                for (const auto& box : cached->Bounds) {
-                    shadow_receivers_.push_back(Receiver_Bounds(box, matrix));
-                }
-            }
             for (const auto& box : shadow_receivers_) {
                 if (box.High[0] < search.Low[0] || box.Low[0] > search.High[0]
                     || box.High[1] < search.Low[1] || box.Low[1] > search.High[1]
@@ -1722,8 +1748,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 bottom = std::min(bottom, box.Low[2]);
                 top = std::max(top, box.High[2]);
             }
-            search_draws = st_draws;
-            search_camera = shadow.camera_id;
         }
 
         // Move a cap along the light rays only if the entire cap clears the receivers.
@@ -1764,7 +1788,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             begin_scene_rp(false, m.mat.fb_sample == 2u);
             render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_static, m));
             uint32_t ef = ((m.model_type & 1u) ? 1u : 0u) | ((m.model_type & 0x200u) ? (1u << 6) : 0u);
-            draw_3d_mesh(nullptr, {}, 0, mvp, m.light_normal, m.light_color, m.fog, m.fog_color, m.mat, m.scissor, static_tex_[dc.index], ef, vertex_alpha, uu, uv, [&] {
+            draw_3d_mesh(m, mvp, static_tex_[dc.index], ef, vertex_alpha, uu, uv, nullptr, {}, 0, [&] {
                 bind_vbo(vbo, voff);
                 vkCmdDraw(cmd, vcnt, 1, 0, 0);
             });
@@ -1793,12 +1817,10 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             begin_scene_rp(false);
             render::Mat4 mvp = render::mul_mat4(*cam_vp, object_matrix(ictx_.prev_skinned, sk));
             uint32_t ef = (1u << 0) | (1u << 13) | (sk.bone_flag ? (1u << 5) : 0u);
-            draw_3d_mesh(cm, bslice, bbytes, mvp, sk.light_normal, sk.light_color, sk.fog, sk.fog_color, sk.mat, sk.scissor,
-                skinned_tex_[dc.index], ef, 128, cm->uv_unit_u, cm->uv_unit_v, [&] {
-                    vkCmdBindIndexBuffer(cmd, cm->ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
-                    vkCmdDrawIndexed(cmd, cm->index_count, 1, 0, 0, 0);
-                }
-            );
+            draw_3d_mesh(sk, mvp, skinned_tex_[dc.index], ef, 128, cm->uv_unit_u, cm->uv_unit_v, cm, bslice, bbytes, [&] {
+                vkCmdBindIndexBuffer(cmd, cm->ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(cmd, cm->index_count, 1, 0, 0, 0);
+            });
         };
 
     for (size_t cmd_i = 0; cmd_i < curr.commands.size(); cmd_i++) {
@@ -1821,7 +1843,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             render::Mat4 lw = object_matrix(ictx_.prev_shadow, sh);
             float det = lw[0] * (lw[5] * lw[10] - lw[6] * lw[9]) - lw[4] * (lw[1] * lw[10] - lw[2] * lw[9]) + lw[8] * (lw[1] * lw[6] - lw[2] * lw[5]);
             shadow_verts_.clear();
-            AssetCache::build_shadow_vertices(*sm, sh.light_normal, det < 0.0f, shadow_verts_);
+            render::build_shadow_vertices(*sm, sh.light_normal, det < 0.0f, shadow_verts_);
             if (shadow_verts_.empty()) continue;
 
             const auto mvp = render::mul_mat4(*cam_vp, lw);
@@ -1864,55 +1886,34 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             }
             end_scene_rp();
             if (fx.kind == PC_VK_POSTFX_DOF) {
-                auto next_dof = [&]() -> const render::PostFxCmd* {
-                    if (cmd_i + 1 >= curr.commands.size() || curr.commands[cmd_i + 1].kind != render::CommandKind::PostFx) {
-                        return nullptr;
-                    }
-                    const auto& next = curr.post_fx[curr.commands[cmd_i + 1].index];
-                    return next.kind == PC_VK_POSTFX_DOF ? &next : nullptr;
-                };
-                auto merge_dof = [&](render::PostFxCmd merged) {
-                    float alpha = gs_alpha(merged.color);
-                    while (const auto* next = next_dof()) {
-                        if (next->z_pos != merged.z_pos || next->proj_a != merged.proj_a || next->proj_b != merged.proj_b) {
-                            break;
-                        }
-                        cmd_i++;
-                        alpha = std::min(1.0f, alpha + gs_alpha(next->color) * (1.0f - alpha));
-                    }
-                    merged.color = (merged.color & 0x00FFFFFFu) | (static_cast<uint32_t>(std::round(alpha * 128.0f)) << 24);
-                    return merged;
-                };
-
-                // Distinct blur depths can alternate targets without either full-screen copy.
-                auto merged = merge_dof(fx);
-                if (const auto* next = next_dof()) {
+                // Alternate targets for distinct blur depths.
+                auto merged = Merge_Blur(curr, cmd_i);
+                if (Next_Effect(curr, cmd_i, PC_VK_POSTFX_DOF)) {
                     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                     transition_color(cmd, scene_color_copy_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                     run_dof_pass(cmd, fi, merged, s, scene_color_1x_.view, fb_dof_copy_);
                     transition_color(cmd, scene_color_copy_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                    cmd_i++;
-                    merged = merge_dof(*next);
+                    ++cmd_i;
+                    merged = Merge_Blur(curr, cmd_i);
                 }
                 else {
                     copy_scene_color(cmd);
                 }
                 run_dof_pass(cmd, fi, merged, s, scene_color_copy_.view, fb_scene_1x_);
-                msaa_needs_restore = scene_samples_ != VK_SAMPLE_COUNT_1_BIT;
-            } else if (fx.kind == 3) {
-                // Batch consecutive scanline noise bands (ccRasterNoizeSDM emits 8 bands/frame) into 1 copy + 1 render pass.
-                size_t cnt = 1;
-                while (cmd_i + cnt < curr.commands.size() && curr.commands[cmd_i + cnt].kind == render::CommandKind::PostFx
-                    && curr.post_fx[curr.commands[cmd_i + cnt].index].kind == 3) {
-                    cnt++;
+            }
+            else if (fx.kind == PC_VK_POSTFX_NOISE) {
+                const size_t first = cmd_i;
+                while (Next_Effect(curr, cmd_i, PC_VK_POSTFX_NOISE)) {
+                    ++cmd_i;
                 }
-                run_noise_batch(cmd, fi, curr, cmd_i, cnt);
-                cmd_i += cnt - 1;
-                if (scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true;
-            } else {
+                run_noise_batch(cmd, fi, curr, first, cmd_i - first + 1);
+            }
+            else {
                 run_post_fx_pass(cmd, fi, fx, curr.screen_w, curr.screen_h);
-                if (fx.kind != 0 && scene_samples_ != VK_SAMPLE_COUNT_1_BIT) msaa_needs_restore = true;
+            }
+            if (fx.kind != PC_VK_POSTFX_SCENE_COPY && scene_samples_ != VK_SAMPLE_COUNT_1_BIT) {
+                msaa_needs_restore = true;
             }
         }
     }

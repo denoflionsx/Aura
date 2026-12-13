@@ -63,7 +63,7 @@ struct MaterialState {
     uint32_t prim = 0;
     float transparency = 1.0f;
     float uv_offset[2] = {};
-    uint8_t fb_sample = 0; // 0=normal tex, 1=current scene copy (water/fb), 2=previous frame
+    uint8_t fb_sample = 0; // 0=texture, 1=water, 2=current scene, 3=previous tick
     std::shared_ptr<const DecodedTexture> decoded_tex;
 };
 

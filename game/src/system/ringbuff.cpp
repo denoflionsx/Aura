@@ -25,17 +25,13 @@ ccRingBufferTh::~ccRingBufferTh()
 
 void ccRingBufferTh::OpenDataSize(void* address, usize size)
 {
-    CloseBuffer();
     if (!address || !size) {
+        CloseBuffer();
         return;
     }
-    buffAdrs = static_cast<char*>(address);
-    buffSize = blockSize = size;
+    OpenBuffer(address, size, 1);
     buffType = 2;
-    blockNum = 1;
-    blockInfo = static_cast<BlockInfo*>(ccMemalign(0x80, sizeof(BlockInfo)));
-    *blockInfo = { size, buffAdrs, BlockEndOfStream };
-    rblock = blockInfo;
+    *rblock = { size, buffAdrs, BlockEndOfStream };
     rbptr = buffAdrs;
     rbend = buffAdrs + size;
 }
@@ -268,17 +264,7 @@ void ccRingBufferTh::ReadStruct(void* data, usize size)
 
 void ccRingBufferTh::ReadPadding(usize alignment)
 {
-    if (!alignment) {
-        return;
-    }
-    usize padding = -reinterpret_cast<upointer>(rbptr) & (alignment - 1);
-    while (padding) {
-        usize available = CheckReadBlock(nullptr);
-        if (!available) {
-            return;
-        }
-        usize count = padding < available ? padding : available;
-        rbptr += count;
-        padding -= count;
+    if (alignment) {
+        ReadStruct(nullptr, -reinterpret_cast<upointer>(rbptr) & (alignment - 1));
     }
 }

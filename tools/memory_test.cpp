@@ -95,7 +95,7 @@ static void Check_Heap()
 static void Check_Stream()
 {
     ccStreamReader stream;
-    char data[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+    alignas(8) char data[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
     stream.OpenDataSize(data + 1, 5);
     assert(stream.ReadU32() == 0x04030201);
     assert(stream.ReadU16() == 5);
@@ -120,6 +120,12 @@ static void Check_Stream()
     stream.SetReadPointer(data + 1);
     stream.ReadStruct(nullptr, 4);
     assert(stream.ReadU16() == 0x0605);
+
+    stream.SetReadPointer(data + 1);
+    stream.ReadPadding(4);
+    assert(stream.ReadU8() == 4);
+    stream.ReadPadding(8);
+    assert(stream.CheckReadBlock(nullptr) == 0);
 
     stream.OpenBuffer(16, 1);
     for (int index = 0; index < 3; ++index) {

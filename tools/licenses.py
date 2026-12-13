@@ -20,9 +20,10 @@ def text(path):
 
 
 def notice(out, name, body):
-    if not body.strip():
+    body = body.strip()
+    if not body:
         raise ValueError(f"Empty license for {name}")
-    (out / f"{name}.txt").write_text(body.strip() + "\n", encoding="utf-8")
+    (out / f"{name}.txt").write_text(body + "\n", encoding="utf-8")
 
 
 def comment(path, last=False):
@@ -47,7 +48,7 @@ def crates(out, project, target):
 
     # Keep each distinct license text once, with the list of crates it covers.
     index = []
-    notices = defaultdict(list)
+    notices = defaultdict(set)
     for package in metadata["packages"]:
         if not package["source"] or package["id"] not in used:
             continue
@@ -73,11 +74,11 @@ def crates(out, project, target):
         for path in sorted(paths):
             for entry in sorted(path.rglob("*")) if path.is_dir() else [path]:
                 if entry.is_file():
-                    notices[text(entry)].append(label)
+                    notices[text(entry)].add(label)
 
     sections = ["\n".join(sorted(index))]
     for body, labels in notices.items():
-        sections.append(", ".join(sorted(set(labels))) + "\n\n" + body)
+        sections.append(", ".join(sorted(labels)) + "\n\n" + body)
     notice(out, f"{project}-{target}", "\n\n".join(sections))
 
 

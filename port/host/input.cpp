@@ -39,6 +39,7 @@ enum Control {
 };
 constexpr int kButtonControls = C_LX_NEG;
 constexpr int kMaxBindings = 4;
+constexpr float kMaxWalk = 0.84f; // Below the threshold for leaving a run.
 
 struct ControlInfo {
     const char* key;   // name in imoq_input.ini
@@ -118,45 +119,29 @@ float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put i
 float g_look_gx = 0, g_look_gy = 0;
 uint32_t g_motion_events = 0;
 
-Source key(SDL_Scancode k)
+Source key(SDL_Scancode code)
 {
-    Source s;
-    s.kind = Source::KEY;
-    s.index = k;
-    return s;
+    return { Source::KEY, code };
 }
 
-Source button(SDL_GamepadButton b)
+Source button(SDL_GamepadButton button)
 {
-    Source s;
-    s.kind = Source::PAD_BUTTON;
-    s.index = b;
-    return s;
+    return { Source::PAD_BUTTON, button };
 }
 
-Source axis(SDL_GamepadAxis a, int sign)
+Source axis(SDL_GamepadAxis axis, int sign)
 {
-    Source s;
-    s.kind = Source::PAD_AXIS;
-    s.index = a;
-    s.sign = sign;
-    return s;
+    return { Source::PAD_AXIS, axis, sign };
 }
 
-Source mouse(int b)
+Source mouse(int button)
 {
-    Source s;
-    s.kind = Source::MOUSE;
-    s.index = b;
-    return s;
+    return { Source::MOUSE, button };
 }
 
 Source wheel(int sign)
 {
-    Source s;
-    s.kind = Source::WHEEL;
-    s.sign = sign;
-    return s;
+    return { Source::WHEEL, 0, sign };
 }
 
 Bindings defaults()
@@ -342,9 +327,8 @@ void save()
         return;
     }
     std::fprintf(f,
-        "# IMOQ controls (edit in game: the ` menu, Game, Controller). Each PS2 control takes any\n"
-        "# number of inputs, comma-separated: key:<key>, mouse:left|middle|right|x1|x2, wheel:up|down,\n"
-        "# pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\n"
+        "# Aura controls (Game > Controller). Separate bindings with commas.\n"
+        "# key:<key>, mouse:<button>, wheel:up|down, pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\n"
         "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
         "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n\n[bindings]\n",
         g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
@@ -447,7 +431,10 @@ void load()
                 g_bind.walk_key = v == "none" ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(v.c_str());
             }
             else if (k == "walk") {
-                g_bind.walk = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.4f, 1.0f);
+                const float walk = std::strtof(v.c_str(), nullptr);
+                if (std::isfinite(walk)) {
+                    g_bind.walk = std::clamp(walk, 0.4f, kMaxWalk);
+                }
             }
             continue;
         }
@@ -704,7 +691,6 @@ void event(const SDL_Event& e)
                 }
                 SDL_CloseGamepad(g_pads[i]);
                 g_pads.erase(g_pads.begin() + static_cast<std::ptrdiff_t>(i));
-
                 break;
             }
         }
@@ -1176,7 +1162,6 @@ void update()
         pad.connected = true;
         const bool reserved = device && device == controller && (overlay::Controller_Menu() || sWaitForRelease);
         if (!reserved && !capturing()) {
-
             for (int c = 0; c < kButtonControls; c++) {
                 if (level[c] >= 0.5f) {
                     pad.buttons |= kControls[c].bit;
@@ -1189,9 +1174,7 @@ void update()
     };
     levels(p, true, g_level);
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
-    // Even the fastest walk must release an active run.
-    const float limit = walking ? std::min(g_bind.walk, 0.84f) : 1.0f;
-    ps2::PadState pad1 = pad_state(g_level, p, limit);
+    ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
     // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
@@ -1263,7 +1246,7 @@ void draw_window(bool* open)
     changed |= ImGui::SliderInt("Outer deadzone", &g_bind.outer_deadzone, g_bind.inner_deadzone + 1, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
     done |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::TextDisabled("Both sticks reach full input at the outer deadzone.");
-    changed |= ImGui::SliderFloat("Walk speed", &g_bind.walk, 0.45f, 0.9f, "%.2f");
+    changed |= ImGui::SliderFloat("Walk speed", &g_bind.walk, 0.45f, kMaxWalk, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     done |= ImGui::IsItemDeactivatedAfterEdit();
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Hold %s to walk.", g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "the walk key (none set)");

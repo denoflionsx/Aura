@@ -327,27 +327,18 @@ const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_
         || !upload_buffer(cmd, fi, tris.data(), tris.size() * sizeof(render::StaticVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, cached.vbo)) {
         return nullptr;
     }
-    cached.UniformAlpha = static_cast<uint8_t>(tris.front().rgba >> 24);
-    for (const auto& vertex : tris) {
-        if ((vertex.rgba >> 24) != cached.UniformAlpha) {
-            cached.UniformAlpha = 0;
-            break;
-        }
-    }
+    cached.UniformAlpha = Uniform_Alpha(tris.data(), tris.size()).value_or(0);
 
-    // Group nearby triangles without letting the sky dome span the field.
+    // Keep sky triangles from spanning the entire field.
     constexpr float max_extent = 1536.0f;
     for (size_t index = 0; index < tris.size(); index += 3) {
-        const auto& first = tris[index];
-        MeshBounds box { { first.px, first.py, first.pz }, { first.px, first.py, first.pz } };
-        for (size_t jndex = index + 1; jndex < index + 3; ++jndex) {
-            const auto& vertex = tris[jndex];
-            const float point[] { vertex.px, vertex.py, vertex.pz };
-            for (int axis = 0; axis < 3; ++axis) {
-                box.Low[axis] = std::min(box.Low[axis], point[axis]);
-                box.High[axis] = std::max(box.High[axis], point[axis]);
-            }
-        }
+        const auto& a = tris[index];
+        const auto& b = tris[index + 1];
+        const auto& c = tris[index + 2];
+        MeshBounds box {
+            { std::min({a.px, b.px, c.px}), std::min({a.py, b.py, c.py}), std::min({a.pz, b.pz, c.pz}) },
+            { std::max({a.px, b.px, c.px}), std::max({a.py, b.py, c.py}), std::max({a.pz, b.pz, c.pz}) }
+        };
         if (!cached.Bounds.empty()) {
             auto merged = cached.Bounds.back();
             bool nearby = true;
@@ -445,11 +436,6 @@ const CachedShadowMesh* AssetCache::get_shadow_mesh(const render::ShadowVolumeCm
     parsed.src_cs_bone_data = s.src_cs_bone_data; parsed.src_cs_bone_size = s.src_cs_bone_size;
     parsed.src_normal_count = s.normal_count; parsed.last_used_frame = frame_num_;
     return &shadow_meshes_.emplace(s.mesh_key, std::move(parsed)).first->second;
-}
-
-void AssetCache::build_shadow_vertices(const CachedShadowMesh& mesh, const float light_normal[3], bool flip_winding, std::vector<ShadowVolumeVertex>& out_verts)
-{
-    render::build_shadow_vertices(mesh, light_normal, flip_winding, out_verts);
 }
 
 const CachedTexture& AssetCache::get_texture(VkCommandBuffer cmd, uint32_t fi, const render::MaterialState& mat)

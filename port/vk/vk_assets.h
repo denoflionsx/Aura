@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -24,6 +25,21 @@ struct GpuBuffer {
     VmaAllocation alloc = VK_NULL_HANDLE;
     VkDeviceSize size = 0;
 };
+
+template<typename Vertex>
+std::optional<uint8_t> Uniform_Alpha(const Vertex* vertices, size_t count)
+{
+    if (!count) {
+        return std::nullopt;
+    }
+    const auto alpha = static_cast<uint8_t>(vertices->rgba >> 24);
+    for (size_t index = 1; index < count; ++index) {
+        if ((vertices[index].rgba >> 24) != alpha) {
+            return std::nullopt;
+        }
+    }
+    return alpha;
+}
 
 struct MeshBounds {
     float Low[3], High[3];
@@ -44,8 +60,6 @@ struct CachedStaticMesh {
     uint64_t last_used_frame = 0;
 };
 
-
-
 struct CachedSkinnedMesh {
     GpuBuffer inf_ssbo, vert_ssbo, ibo;
     uint32_t index_count = 0, vert_count = 0;
@@ -55,14 +69,12 @@ struct CachedSkinnedMesh {
     uint64_t last_used_frame = 0;
 };
 
-
 struct CachedShadowMesh : render::ShadowTopology {
     std::vector<std::array<float, 3>> Points;
     const void* src_cs_bone_data = nullptr;
     uint32_t src_cs_bone_size = 0, src_normal_count = 0;
     uint64_t last_used_frame = 0;
 };
-
 
 struct CachedTexture {
     VkImage image = VK_NULL_HANDLE;
@@ -120,9 +132,6 @@ public:
     size_t cached_skinned_count() const { return skinned_meshes_.size(); }
     size_t cached_texture_count() const { return textures_.size(); }
     uint64_t texture_vram_bytes() const { return tex_vram_bytes_; }
-
-    static void build_shadow_vertices(const CachedShadowMesh& mesh, const float light_normal[3],
-        bool flip_winding, std::vector<ShadowVolumeVertex>& out_verts);
 
 private:
     struct DeferredDestroy {
