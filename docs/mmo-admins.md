@@ -60,8 +60,8 @@ The archive includes `imoq_mmo` (`imoq_mmo.exe` on Windows), `imoq_mmo_lobby`,
 
    It logs where it listens, the game data's fingerprint and the mods players must have, then
    `console: help lists its commands`. Ctrl-C (or `stop`) stops it cleanly.
-4. **Open UDP port 47267** (the game) on your router or firewall, and TCP 47267 too if browser
-   players should reach it (see [below](#browser-players-websocket)).
+4. **Open UDP port 47267** for the game. Open TCP 47267 only for
+   [browser players](#browser-players-websocket) connecting directly.
 
 ## Options
 
@@ -76,10 +76,11 @@ unknown option stops the server with the file's line number.
 | `base FILE` | `base.zip` | the game data `--build-base` made (or a folder `imoq --unpack DIR` wrote) |
 | `mods DIR` | none | a mod everyone plays with; repeat in load order. Players need the same ones |
 | `name NAME` | `Aura` | the session's name in the lobby and players' games |
-| `bind IPv4` | `0.0.0.0` | local address the game and WebSocket listeners bind to |
+| `bind IPv4` | `0.0.0.0` | local address for the game's UDP listener |
 | `port N` | 47267 | UDP port players join on |
 | `lobby ADDR[:PORT]` | none | list the session on a lobby server (UDP 47268 unless given) |
-| `ws-port N` | the game's port | TCP port for browser players |
+| `ws-bind IPv4` | `bind` | local address for the WebSocket listener |
+| `ws-port N` | `port` | TCP port for browser players |
 | `no-websocket` | false | take no browser players |
 | `data DIR` | `mmo-data` | what the server writes: the database, backups, its identity |
 | `content DIR` | `server-content` | the Lua scripts' folder |
@@ -158,10 +159,14 @@ by what one game can show.
 
 ## Browser players (WebSocket)
 
-Browsers can't send UDP, so the server also takes WebSocket clients on the game's port number
-over TCP, path `/imoq` (`ws://HOST:47267/imoq`). They are players like any other. A page served
-over https may only open `wss://`, so a hosted server puts a reverse proxy in front that does TLS
-and passes the upgrade through. With Caddy (it gets a certificate by itself):
+Browser players connect to `ws://HOST:47267/imoq`. By default, WebSocket uses the game's
+address and port over TCP. For HTTPS pages, use a reverse proxy to serve `wss://`.
+
+For Caddy or nginx on the same machine, set `ws-bind = 127.0.0.1` in `imoq_mmo.ini`.
+This keeps the proxy working even when `bind` names a specific LAN or public address.
+If you change `ws-port`, update the proxy's destination port too.
+
+**Caddy** can obtain the certificate automatically.
 
 ```
 play.example.org {
@@ -169,7 +174,7 @@ play.example.org {
 }
 ```
 
-With nginx, inside the `server { listen 443 ssl; ... }` that has the certificate:
+For **nginx**, put this inside the HTTPS `server` block.
 
 ```
 location /imoq {
@@ -389,12 +394,12 @@ first update manually if the current package predates `built.txt`.
 - **`... is another disc`**: `--build-base` needs the US Quarantine image, a plain `.iso`.
 - **`can't listen on 0.0.0.0:47267`**: another server (or a hosting game) has the port: stop it
   or set `port`.
-- **`WebSocket clients: can't listen on TCP port ...`**: the TCP port is taken: set `ws-port`, or
-  `no-websocket` if browser players don't matter.
+- **`WebSocket clients: can't listen on TCP port ...`** Check that `ws-bind` is a local address
+  and `ws-port` is free. Set `no-websocket = true` to disable browser connections.
 - **Players are turned away with "different game data"**: they run other mods (or another game
   version's data) than the server. The message names both sides' mods.
-- **Players can't reach it**: open UDP 47267 (and TCP for browsers) on the router and firewall,
-  or list it on a lobby, which introduces players through most routers.
+- **Players can't reach it.** Open UDP 47267 or list the game on a lobby. For browser
+  players, check the [WebSocket listener or proxy](#browser-players-websocket).
 - **`lobby: can't find ...`**: the lobby's name doesn't resolve; check `lobby`.
 - **`... failed (a server bug: ...)`** in the log: a bug in the server hit one place, player or
   script call; only that was dropped (a place starts again, a player is asked to rejoin; a place

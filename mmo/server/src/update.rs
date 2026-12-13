@@ -421,8 +421,9 @@ mod tests {
         for (f, t) in [(exe.as_str(), "new"), ("imoq_mmo.ini", "theirs"), ("mmo-admins.md", "new"), ("version.txt", "bbbbbbb\nnew"), ("built.txt", &package.to_string())] {
             fs::write(pkg.join(f), t).unwrap();
         }
-        let archive = base.join("p.tar.gz");
-        assert!(Command::new(system_tool("tar")).arg("-czf").arg(&archive).arg("-C").arg(&pkg).arg(".").status().unwrap().success());
+        let (flags, file) = if cfg!(windows) { ("-caf", "p.zip") } else { ("-czf", "p.tar.gz") };
+        let archive = base.join(file);
+        assert!(Command::new(system_tool("tar")).current_dir(&base).args([flags, file, "-C", "pkg", "."]).status().unwrap().success());
         (base, dir, archive)
     }
 
