@@ -420,13 +420,23 @@ void push_sound(const int16_t* lr, size_t frames, Clock& clock, std::deque<Pictu
     }
 }
 
-// Plays out what's decoded: the last pictures, and the sound to its end.
 void drain(std::deque<Picture>& queue, Clock& clock)
 {
-    while (!queue.empty() && pace(queue, clock)) {
+    if (clock.audio()) {
+        while (ps2::audio::movie_queued() > 0) {
+            if (!pace(queue, clock)) {
+                return;
+            }
+        }
+
+        // Some openings have pictures after the last audio sample.
+        const double elapsed = clock.now();
+        for (auto& picture : queue) {
+            picture.pts -= elapsed;
+        }
+        clock = Clock(false);
     }
-    while (clock.audio() && ps2::audio::movie_queued() > 0 && !g_stop) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    while (!queue.empty() && pace(queue, clock)) {
     }
 }
 
