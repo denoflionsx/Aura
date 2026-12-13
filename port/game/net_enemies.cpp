@@ -492,14 +492,11 @@ bool test_can_hit(ccChar* kite, ccChar* t)
     return false;
 }
 
-// Testing switches that play Kite's part against the owner's enemies (each frame, a player's game).
+ccChar* boss_char();
+
+// IMOQ_TEST_AUTOHIT accepts 1 or a comma-separated list of skill IDs.
 void test_hits()
 {
-    ccChar* boss_char(); // (below)
-    // IMOQ_TEST_AUTOHIT=1 (testing): every second and a half Kite hits the nearest of the owner's
-    // enemies as his attack would (the hit goes the way a real one does: PC_NetAffect).
-    // IMOQ_TEST_AUTOHIT=S1,S2,... : with those skills in turn instead (skill ids, skilltbl: 1 the
-    // attack, 193 Gan Don...), for recording magic and element hits (docs/mmo-server.md).
     static int autohit = -1;
     static int skills[16], nskills, next_skill;
     if (autohit < 0) {

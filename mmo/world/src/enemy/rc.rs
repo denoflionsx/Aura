@@ -120,17 +120,10 @@ impl Enemy {
             4 => self.act_slide(self.base_dirc, 0.06, 0.5 * max, 0.1, 1.0),
             5 => {
                 if self.act_cnt == 0 {
-                    let mut ldirc = 1.570_796_4f32;
-                    ldirc *= self.speed / max;
+                    let turn = FRAC_PI_2 * (self.speed / max);
                     self.opt_flag0 = e_rand(rng) & 1;
                     let base = if self.target_flag { self.target_dirc } else { self.dirc };
-                    self.drift_angle = if self.opt_flag0 != 0 { base + ldirc } else { base - ldirc };
-                    if self.drift_angle > 3.141_592_7 {
-                        self.drift_angle -= 6.283_185_5;
-                    }
-                    if self.drift_angle < -3.141_592_7 {
-                        self.drift_angle += 6.283_185_5;
-                    }
+                    self.drift_angle = pi_limit(if self.opt_flag0 != 0 { base + turn } else { base - turn });
                 }
                 let ldirc = self.drift_angle;
                 self.act_move(self.dirc, 0.0, ldirc, 0.1, 0.0, 0.1, 0.0);

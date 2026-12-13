@@ -1,21 +1,4 @@
-// Server-side saves (docs/server-scripting.md): the mmo server keeps players' characters. The player's game plays the server's copy of their character there, and saves
-// it there, so a save file edited at home has no effect on that server.
-//
-// Logging into The World (toppage.cpp: the desktop's "The World") with such a server: the
-// character it keeps is loaded in place of the card's (as the title's Continue loads one), or, the
-// first time, the card's is sent to it (checked there) and from then on it's the
-// server's. The card's save is kept aside, and put back when Kite is at the desktop again: the
-// memory card never gets the server's character. Saving in The World (the save system's write,
-// sdmng.cpp) sends the save to the server instead of the card; the server checks it against the
-// one it keeps and keeps it, or refuses it (and says why).
-//
-// UI mods' data kept with a save (savedata: Obsidian's hotbar) goes beside a card's save (dhmodNN),
-// which a server's character never writes: it's kept on this device instead, per server and slot
-// (ui-settings/characters/<key>.json beside the game; in the browser, with the saves), loaded with
-// the server's character and written when it changes; the card's comes back with the card's save.
-//
-// And without being asked (PC_KeepUp): what was changed is sent within seconds, so leaving without
-// saving undoes nothing (an item given away in a trade came back with the old save: two of it).
+// Keep the local character aside during online play. Mod data stays local per server and slot.
 #include "portability.h"
 #include "source/mother.h"
 #include "source/savext.h"

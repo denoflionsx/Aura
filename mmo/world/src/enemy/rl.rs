@@ -133,7 +133,7 @@ impl Enemy {
             }
             2 => {
                 if self.act_cnt & 0xF == 0 {
-                    set_rad_disperse(&mut self.target_dirc, 0.785_398_2, rng);
+                    set_rad_disperse(&mut self.target_dirc, FRAC_PI_4, rng);
                 }
                 self.act_follow(self.target_dirc, 0.01, 0.5 * max, 0.06, 1.0);
             }
@@ -164,7 +164,7 @@ impl Enemy {
             }
             2 => {
                 if self.act_cnt & 0xF == 0 {
-                    set_rad_disperse(&mut self.target_dirc, 0.785_398_2, rng);
+                    set_rad_disperse(&mut self.target_dirc, FRAC_PI_4, rng);
                 }
                 self.act_follow(self.target_dirc, 0.01, 0.5 * max, 0.06, 1.0);
             }

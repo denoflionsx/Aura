@@ -1,19 +1,4 @@
-//! imoq_mmo: the from-scratch server (docs/mmo-server.md). The game's own clients join it as they
-//! join a dedicated engine server: the transport is the game's (imoq_net), the application messages
-//! those of docs/wire-protocol.md, plus kFieldKinds.
-//!
-//! Milestone 2 (towns): it hosts players, says it is a dedicated server (kServer), relays presence,
-//! chat, mail, trades and parties, keeps the board (kBbs), and keeps characters (kAccount,
-//! kCharacterUp) in its data folder.
-//!
-//! Milestone 3 (fields): it owns every ordinary field a player stands in, each as a virtual peer
-//! (kServe), runs its enemies (imoq_world), streams them (kEnemies), takes players' hits (kAffect)
-//! and works every hit out itself.
-//!
-//! Milestone 6 (dungeons): it owns keyword dungeons' floors too, one copy per party (6b): it reads
-//! the parties from the kParty and kLeave it relays.
-//!
-//! Milestone 7 (the story): it runs every player's story (7d: `story`), and their games follow it.
+//! Aura's dedicated server. See docs/mmo-server.md and docs/wire-protocol.md.
 
 mod accounts;
 mod admin;
@@ -157,6 +142,7 @@ const VIEW_FRAMES: u64 = 10;
 const NEAR: f32 = 3000.0;
 
 struct Args {
+    bind: std::net::Ipv4Addr,
     port: u16,
     name: String,
     base: PathBuf,
@@ -179,8 +165,8 @@ struct Args {
     log: Option<PathBuf>,
     log_mb: u64,
     logs: usize,
-    /// WebSocket clients' TCP port (the browser build): the game's port number unless set; none
-    /// with `--no-websocket`.
+    /// WebSocket defaults to the game's address and port.
+    ws_bind: Option<std::net::Ipv4Addr>,
     ws_port: Option<u16>,
     websocket: bool,
     /// A lobby server to list the session on (`ADDR` or `ADDR:PORT`).
@@ -208,10 +194,10 @@ struct Args {
 fn usage() -> ! {
     eprintln!(
         "usage: imoq_mmo --build-base <disc.iso or its folder> [base.zip]\n\
-         \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--port N] [--name S]\n\
+         \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--bind IPv4] [--port N] [--name S]\n\
          \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--frames N] [--content <dir>]\n\
          \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls]\n\
-         \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-port N] [--no-websocket]\n\
+         \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-bind IPv4] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
@@ -225,7 +211,11 @@ fn usage() -> ! {
 const CONFIG_FILE: &str = "imoq_mmo.ini";
 
 /// The options that take a value, and those that are switches, as an options file names them.
-const CONFIG_VALUES: &[&str] = &["port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca", "moderator-commands", "gm-commands", "admin-commands"];
+const CONFIG_VALUES: &[&str] = &[
+    "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
+    "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
+    "moderator-commands", "gm-commands", "admin-commands",
+];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
@@ -258,41 +248,48 @@ fn config_args(text: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+impl Default for Args {
+    fn default() -> Self {
+        Self {
+            bind: std::net::Ipv4Addr::UNSPECIFIED,
+            port: 47267,
+            name: "Aura".into(),
+            base: PathBuf::new(),
+            mods: Vec::new(),
+            data: PathBuf::from("mmo-data"),
+            frames: 0,
+            population: 6,
+            respawn_s: 300,
+            keep: true,
+            content: None,
+            backup_hours: 6.0,
+            backups: 8,
+            metrics_s: 60,
+            any_content: false,
+            log: None,
+            log_mb: 10,
+            logs: 5,
+            ws_bind: None,
+            ws_port: None,
+            websocket: true,
+            lobby: None,
+            public_ws: None,
+            max_players: 15,
+            channel_size: 50,
+            update_url: None,
+            update_ca: None,
+            update_check: true,
+            update_auto: false,
+            check_start: false,
+            permits: roles::Permits::default(),
+        }
+    }
+}
+
 fn args() -> Args {
-    let mut a = Args {
-        port: 47267,
-        name: "IMOQ MMO".into(),
-        base: PathBuf::new(),
-        mods: Vec::new(),
-        data: PathBuf::from("mmo-data"),
-        frames: 0,
-        population: 6,
-        respawn_s: 300,
-        keep: true,
-        content: None,
-        backup_hours: 6.0,
-        backups: 8,
-        metrics_s: 60,
-        any_content: false,
-        log: None,
-        log_mb: 10,
-        logs: 5,
-        ws_port: None,
-        websocket: true,
-        lobby: None,
-        public_ws: None,
-        max_players: 15,
-        channel_size: 50,
-        update_url: None,
-        update_ca: None,
-        update_check: true,
-        update_auto: false,
-        check_start: false,
-        permits: roles::Permits::default(),
-    };
+    let mut a = Args::default();
     let mut permits = Vec::new();
-    // (gap 1) an options file first, the command line over it: `--config FILE`, else imoq_mmo.ini
-    // in the folder it starts in, if there is one
+    // Command line options override the config file.
     let cli: Vec<String> = std::env::args().skip(1).collect();
     let named = cli.windows(2).find(|w| w[0] == "--config").map(|w| PathBuf::from(&w[1]));
     let path = named.clone().unwrap_or_else(|| PathBuf::from(CONFIG_FILE));
@@ -312,6 +309,7 @@ fn args() -> Args {
     while let Some(k) = it.next() {
         let mut v = || it.next().unwrap_or_else(|| usage());
         match k.as_str() {
+            "--bind" => a.bind = v().parse().unwrap_or_else(|_| usage()),
             "--port" => a.port = v().parse().unwrap_or_else(|_| usage()),
             "--name" => a.name = v(),
             "--base" => a.base = v().into(),
@@ -327,6 +325,7 @@ fn args() -> Args {
             "--metrics" => a.metrics_s = v().parse().unwrap_or_else(|_| usage()),
             "--any-content" => a.any_content = true,
             "--log-rolls" => field::LOG_ROLLS.store(true, std::sync::atomic::Ordering::Relaxed),
+            "--ws-bind" => a.ws_bind = Some(v().parse().unwrap_or_else(|_| usage())),
             "--ws-port" => a.ws_port = Some(v().parse().unwrap_or_else(|_| usage())),
             "--no-websocket" => a.websocket = false,
             "--lobby" => a.lobby = Some(v()),
@@ -368,8 +367,14 @@ fn log(text: &str) {
     admin::log_to_file(&format!("[{t}] {text}\n"));
 }
 
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(text, "{byte:02x}").unwrap();
+    }
+    text
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -2460,11 +2465,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let addr = format!("0.0.0.0:{}", args.port);
-    let mut s = match Server::new(&addr, tables, args, store) {
+    let (bind, port) = (args.bind, args.port);
+    let mut s = match Server::new(tables, args, store) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("imoq_mmo: can't listen on {addr}: {e}");
+            eprintln!("imoq_mmo: can't listen on {bind}:{port}: {e}");
             std::process::exit(1);
         }
     };
@@ -2485,15 +2490,15 @@ fn main() {
 }
 
 impl Server {
-    fn new(addr: &str, tables: Arc<Tables>, args: Args, store: Store) -> std::io::Result<Server> {
+    fn new(tables: Arc<Tables>, args: Args, store: Store) -> std::io::Result<Server> {
         let id = server_id(&args.data);
         let cfg = HostConfig { name: args.name.clone(), build: ONLINE_BUILD, max_guests: args.max_players, ..Default::default() };
-        let mut host = Host::bind(addr, cfg)?;
-        // (8c) the browser build's WebSocket, on the same port number over TCP
+        let mut host = Host::bind((args.bind, args.port), cfg)?;
         if args.websocket {
+            let bind = args.ws_bind.unwrap_or(args.bind);
             let port = args.ws_port.unwrap_or(host.local_addr()?.port());
-            match host.listen_websocket(&format!("0.0.0.0:{port}")) {
-                Ok(at) => log(&format!("WebSocket clients: ws://<this host>:{}{}", at.port(), "/imoq")),
+            match host.listen_websocket(&format!("{bind}:{port}")) {
+                Ok(at) => log(&format!("WebSocket clients: ws://<this host>:{}/imoq", at.port())),
                 Err(e) => log(&format!("WebSocket clients: can't listen on TCP port {port}: {e} (none taken)")),
             }
         }

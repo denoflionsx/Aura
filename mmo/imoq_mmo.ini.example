@@ -1,6 +1,5 @@
-# imoq_mmo's options (the from-scratch server): copy this to imoq_mmo.ini beside where you start
-# it, or name another file with --config FILE. The same options as the command line, without the
-# "--"; the command line wins over this file. mmo-admins.md explains each.
+# Copy to imoq_mmo.ini or pass --config FILE. Command-line options take precedence.
+# See mmo-admins.md.
 
 # The game data, made once from your own Quarantine (Vol. 4, US) disc image:
 #   imoq_mmo --build-base DISC.iso
@@ -10,9 +9,12 @@ base = base.zip
 
 # The session's name, as the lobby lists it.
 name = My Server
-# UDP port players join on (open it on your router or firewall). WebSocket clients (the browser
-# build) use the same port number over TCP, path /imoq.
+# Game address and UDP port.
+# bind = 0.0.0.0
 port = 47267
+# WebSocket (/imoq) defaults to the same address and port over TCP.
+# For a reverse proxy on this machine, uncomment ws-bind.
+# ws-bind = 127.0.0.1
 # ws-port = 47267
 # no-websocket = true
 

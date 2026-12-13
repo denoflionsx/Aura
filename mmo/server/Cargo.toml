@@ -2,6 +2,7 @@
 name = "imoq_mmo"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 description = "The from-scratch server (docs/mmo-server.md): towns and fields for the game's clients"
 
 [[bin]]
@@ -16,4 +17,5 @@ imoq_net = { path = "../net" }
 imoq_script = { path = "../script" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 rusqlite = { version = "=0.32.1", features = ["bundled"] }
