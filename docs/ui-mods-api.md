@@ -775,7 +775,30 @@ relock()
 equipment slot's `item`, or `game.item_info(...)`'s result. Key items aren't sold or discarded, and
 are used with `use_key_item`.
 
-`"unequip"` (the game has none) and `"party_leave"` always return `false, "not available"`.
+`"unequip"` (the game has none) always returns `false, "not available"`.
+
+**The party of players** (online builds). These are the Online (F4) window's buttons, so they need
+no menu open, only the player's click, and they act at once (no `on("menu_act")`). `player` is an
+entry of `game.players`, or its `peer`. `menu.can` takes them too, so a mod can show a button only
+where it would work.
+
+| Call | |
+|---|---|
+| `menu.act("party_invite", player)` | Asks the player to join Kite's party. `"offline"`, `"not here"` (no such player in the session), `"already in a party"` (Kite's; nobody can see whether they're in someone else's: they decline then), `"party full"`, `"not the party's leader"` (only its leader invites). |
+| `menu.act("party_leave")` | Leaves the party of players; its leader breaks it up. `"offline"`, `"not in a party"`. |
+| `menu.act("party_remove_player", player)` | The leader puts a player out. `"offline"`, `"not in a party"`, `"not the party's leader"`, `"not in the party"`. |
+
+The answer to an invitation comes to every mod as `on("party_invite", function(ev) ... end)`,
+`ev = { peer, name, accepted [, reason] }`, whether a mod, the F4 window or the party menu sent it.
+When `accepted` is false, `reason` is `"declined"` (also when they were in a party already),
+`"party full"` (it filled up meanwhile) or `"left"` (they left the session first).
+
+```lua
+for _, p in ipairs(game.players or {}) do
+  if menu.can("party_invite", p) and ui.small_button("Invite " .. p.name) then menu.act("party_invite", p) end
+end
+```
+
 Everything else a menu offers that `menu.act` doesn't name is `menu.choose` through its own pages. An unknown action is an error.
 
 A mod that replaces the gate's menu (`menu.replace("gate")`) draws all of it itself: Random (three

@@ -8,9 +8,11 @@
 // from the first menu of its chain.
 #include "host/ui_mods_internal.h"
 
-#include "include/pc_hud.h"
 #include "include/pc_desktop.h"
 #include "ps2/ui_state_host.h"
+#if __has_include("net/online.h") // (the online branch: the party of players, request 64)
+#include "net/online.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -316,9 +318,8 @@ const ActName kActs[] = {
     { "present", IMOQ_ACT_PRESENT, "trade" },
     { "tutorial", IMOQ_ACT_TUTORIAL, "tutorial" },
     { "grunty_feed", IMOQ_ACT_FEED, "breeder" },
-    // The game has no unequip; leaving the party is a menu of several questions (PartyOutMenu).
+    // (the game has no unequip)
     { "unequip", 0, "personal" },
-    { "party_leave", 0, "personal" },
 };
 
 // game.options' ids, in IMOQ_OPT_* order.
@@ -588,7 +589,11 @@ const char* precheck(const imoq_ui_action& a)
         if (!sold || a.count < 1 || !imoq_ui_item_info_get(a.category, a.id, &info)) {
             return "not sold here";
         }
-        if (!it && s.item_count >= IMOQ_UI_ITEMS) {
+        const bool stock = a.category == 16; // Randomizer stock never enters the bag.
+        if (stock && a.count > 1) {
+            return "not that many";
+        }
+        if (!stock && !it && s.item_count >= IMOQ_UI_ITEMS) {
             return "bag full";
         }
         if ((it ? it->count : 0) + a.count > 99) {
@@ -651,7 +656,7 @@ bool Menu_Open(const ActName& action)
     if (state.menu_type < 0) {
         return action.kind == IMOQ_ACT_OPTION && state.options_valid;
     }
-    return std::strcmp(id_of(state.menu_type, state.menu_root), action.menu) == 0;
+    return std::strcmp(open_id(), action.menu) == 0;
 }
 
 const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName& act)
@@ -939,11 +944,95 @@ int name_act(lua_State* L, const char* name)
     return act_result(L, why == nullptr, why);
 }
 
+// The party of players (request 64), as the Online (F4) window's buttons, no menu needed:
+//   menu.act("party_invite", peer)         asks the player to join (the answer: on("party_invite"))
+//   menu.act("party_leave")                leaves the party; its leader breaks it up
+//   menu.act("party_remove_player", peer)  its leader puts a player out
+// peer: a game.players entry's, or the entry. act: do it (menu.act); otherwise only whether it
+// would be done (menu.can).
+bool is_party_net(const char* name)
+{
+    return std::strcmp(name, "party_invite") == 0 || std::strcmp(name, "party_leave") == 0 || std::strcmp(name, "party_remove_player") == 0;
+}
+
+int party_net(lua_State* L, const char* name, bool act)
+{
+    bool leave = std::strcmp(name, "party_leave") == 0, invite = std::strcmp(name, "party_invite") == 0;
+    bool which = !leave && (act || lua_gettop(L) > 1); // (menu.can(name) alone: no one in particular)
+    int peer = -1;
+    if (which) {
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "peer");
+            peer = static_cast<int>(luaL_checkinteger(L, -1));
+            lua_pop(L, 1);
+        }
+        else {
+            peer = static_cast<int>(luaL_checkinteger(L, 2));
+        }
+    }
+    const char* why = nullptr;
+#if __has_include("net/online.h")
+    if (!online::active()) {
+        why = "offline";
+    }
+    else {
+        online::Party party = online::party();
+        bool member = party.in && std::find(party.members.begin(), party.members.end(), peer) != party.members.end();
+        if (leave) {
+            why = party.in ? nullptr : "not in a party";
+        }
+        else if (invite) {
+            if (which) {
+                online::RemotePlayer r[net::kMaxPeers];
+                int n = online::remote_players(r, net::kMaxPeers);
+                why = "not here";
+                for (int i = 0; i < n; i++) {
+                    if (r[i].peer == peer && r[i].has_info) { // (a server has none)
+                        why = nullptr;
+                    }
+                }
+            }
+            if (!why) {
+                why = member ? "already in a party"
+                    : party.in && !party.leading ? "not the party's leader"
+                    : static_cast<int>(party.members.size()) >= online::kPartyMax ? "party full"
+                                                                                 : nullptr;
+            }
+        }
+        else {
+            why = !party.in ? "not in a party" : !party.leading ? "not the party's leader" : which && (!member || peer == party.leader) ? "not in the party" : nullptr;
+        }
+    }
+#else
+    why = "offline";
+#endif
+    if (act && !may_act_menu(mod_of(L))) {
+        why = "no click";
+    }
+#if __has_include("net/online.h")
+    if (act && !why) {
+        if (leave) {
+            online::leave_party();
+        }
+        else if (invite) {
+            online::invite(peer);
+        }
+        else {
+            online::remove_member(peer);
+        }
+    }
+#endif
+    return act_result(L, why == nullptr, why);
+}
+
 int l_act(lua_State* L)
 {
     const char* name = luaL_checkstring(L, 1);
     if (std::strncmp(name, "name_", 5) == 0) {
         return name_act(L, name);
+    }
+    if (is_party_net(name)) {
+        return party_net(L, name, true);
     }
     const auto& act = Check_Action(L, name);
     imoq_ui_action action {};
@@ -963,7 +1052,11 @@ int l_act(lua_State* L)
 
 int l_can(lua_State* L)
 {
-    const auto& act = Check_Action(L, luaL_checkstring(L, 1));
+    const char* name = luaL_checkstring(L, 1);
+    if (is_party_net(name)) {
+        return party_net(L, name, false);
+    }
+    const auto& act = Check_Action(L, name);
     if (lua_gettop(L) == 1 && act.kind != IMOQ_ACT_OPEN_AURA && act.kind != IMOQ_ACT_GATE_OUT && act.kind != IMOQ_ACT_LOG_OUT) {
         // With just the name, check availability without reading any arguments.
         if (!act.kind) {
@@ -1082,7 +1175,7 @@ int l_options(lua_State* L)
             lua_setfield(L, -2, "value");
             lua_pushstring(L, s.aura.hint[index]);
             lua_setfield(L, -2, "hint");
-            lua_pushstring(L, kinds[s.aura.kind[index]]);
+            lua_pushstring(L, s.aura.kind[index] == PC_DT_TEXT ? "action" : kinds[s.aura.kind[index]]);
             lua_setfield(L, -2, "kind");
             if (s.aura.opens[index] >= 0) {
                 lua_pushstring(L, imoq_dt_id(s.aura.opens[index]));
@@ -1203,6 +1296,17 @@ namespace {
 std::map<long long, imoq_gate_preview> g_gate_areas;
 long long g_gate_asked = -1;
 } // namespace
+
+std::vector<InviteAnswer> invite_answers()
+{
+    std::vector<InviteAnswer> out;
+#if __has_include("net/online.h")
+    for (const online::InviteAnswer& a : online::take_invite_answers()) {
+        out.push_back({ a.peer, a.name, a.accepted, a.reason });
+    }
+#endif
+    return out;
+}
 
 // The gate's STATUS rows for three words (game.gate_status, game.area_info): { label, ranks, gems }
 // each, a word's rank 1-3 where its parameter decides the row (the highest priority first), false
@@ -1329,8 +1433,7 @@ int l_gate_status(lua_State* L)
         "Monsters", "Items", "Magic Portals" };
     const char* text[3] = { luaL_checkstring(L, 1), luaL_checkstring(L, 2), luaL_checkstring(L, 3) };
     const imoq_ui_state& s = *g_menu_state_p;
-    bool open = g_menu_have && s.valid && s.menu_type >= 0
-        && (std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0 || s.menu_type == 78 || s.menu_type == 79); // (the tutorial's gate too)
+    bool open = g_menu_have && s.valid && s.menu_type >= 0 && std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0;
     int ids[3];
     if (!open || !gate_words(s, text, ids)) {
         lua_pushnil(L);
@@ -1662,7 +1765,7 @@ void open_menu(lua_State* L)
 
 void menu_set_state(const imoq_ui_state* s)
 {
-    if (!s || !s->valid || (s->menu_root != 28 && s->menu_type != 78 && s->menu_type != 79)) { // (the gate closed: its areas go, the save may change)
+    if (!s || !s->valid || s->menu_root != 28) { // (the gate closed: its areas go, the save may change)
         g_gate_areas.clear();
         g_gate_asked = -1;
     }

@@ -8,6 +8,7 @@
 // avatar's animations (PC_NetAvatarSetup: the body's idle, walk and run) and each frame whether it
 // is a network avatar (PC_NetAvatarMain: placed from the network instead of its own AI).
 #include "portability.h"
+#include "pc_hud.h"
 #include "source/mother.h"
 #include "source/party.h"
 #include "source/spcchar.h"
@@ -406,6 +407,9 @@ void draw_names()
     }
     if (!g_names) {
         g_names = new ccLayer(45, 0);
+    }
+    if (imoq_hud_hidden(PC_HUD_PLAYER_NAMES)) { // (a UI mod draws its own: request 63)
+        return;
     }
     for (int i = 0; i < kSlots; i++) {
         Slot& s = g_slots[i];
