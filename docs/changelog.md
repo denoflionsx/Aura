@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-13
+- MMO servers: a side event that sends an enemy after you (the Gob Kings' tag) no longer ends at once with its reward before the enemy is beaten.
 - Mods: a mod can answer every loot roll by itself: always Need, Greed or Pass. Obsidian has it in its Loot window and in Settings, Combat.
 - Fixed: shopkeepers and other people with short lines could show stray lines from other messages under theirs.
 - MMO servers: a Spring of Myst's every gift is kept: the gold or silver axe, and your item back with both axes. Before, the server took those back.

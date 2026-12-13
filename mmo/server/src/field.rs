@@ -382,6 +382,12 @@ impl Field {
         self.zone.enemies.iter().filter(|e| e.alive()).count()
     }
 
+    /// Its enemies alive as the players' games report theirs (base type bits, base id): a
+    /// story's conditions on its events' enemies.
+    pub fn story_enemies(&self) -> Vec<(i32, i32)> {
+        self.zone.enemies.iter().filter(|e| e.alive()).map(|e| (e.table.param.base.ty, e.table.param.base.id)).collect()
+    }
+
     /// Whether a story's boss fights here (the metrics).
     pub fn has_boss(&self) -> bool {
         self.zone.boss.is_some()
