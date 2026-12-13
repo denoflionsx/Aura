@@ -861,8 +861,13 @@ void send_picks(const LootRoll& r)
 
 void show_offer(int id, const std::string& name, int item)
 {
-    if (offer_of(id)) {
-        return;
+    if (LootOffer* old = offer_of(id)) {
+        if (!old->decided) {
+            return; // (the same offer again)
+        }
+        // another roll's result still shown under this number: each server instance numbers its
+        // rolls from 1 (a field's, then a dungeon's), so this is a new roll
+        g_offers.erase(g_offers.begin() + (old - g_offers.data()));
     }
     LootOffer o;
     o.id = id;
@@ -4389,6 +4394,24 @@ extern "C" int imoq_character_state()
 extern "C" int imoq_character_serial()
 {
     return online::character_serial();
+}
+
+// The server's character in play, as a file name: its server and slot (net_saves.cpp keeps UI mods'
+// data under it, as the server keeps only the save)
+extern "C" int imoq_character_key(char* out, int size)
+{
+    online::Status st = online::status();
+    std::string key = st.address + "_" + std::to_string(st.port) + "_slot" + std::to_string(online::slots().picked);
+    for (char& c : key) {
+        if (!std::isalnum((unsigned char)c) && c != '.' && c != '-') {
+            c = '_';
+        }
+    }
+    if (size <= 0 || st.address.empty()) {
+        return 0;
+    }
+    std::snprintf(out, (size_t)size, "%s", key.c_str());
+    return 1;
 }
 
 extern "C" int imoq_slot_auto()

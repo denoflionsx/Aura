@@ -7,6 +7,8 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-13
+- Mods: on MMO servers, what a mod keeps with your character (Obsidian's hotbar and item locks) is kept now. It's kept on your device (in the browser, with your saves). Before, it was lost each time you logged in.
+- Mods: "always Need, Greed or Pass" answers every roll in a dungeon too. Before, it skipped the dungeon's first rolls after a field's.
 - Online: the browser player no longer crashes when a scene starts with another player in your party (their HP gauge before it was filled).
 - MMO servers: a side event that sends an enemy after you (the Gob Kings' tag) no longer ends at once with its reward before the enemy is beaten.
 - Mods: a mod can answer every loot roll by itself: always Need, Greed or Pass. Obsidian has it in its Loot window and in Settings, Combat.
