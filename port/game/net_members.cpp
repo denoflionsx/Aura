@@ -813,6 +813,23 @@ void PC_NetMembersFrame()
     if (!game || game->area != 0 || !free_to_change()) {
         return;
     }
+    // In another player's party, its cast members are the leader's (their game runs them; copies
+    // here: npc_copies). Kite's own, from before he joined, leave as the Party menu's Party Out has
+    // them: else they stayed with him, on no one else's screen and in no one else's party.
+    if (imoq_party_in() && !imoq_party_leading()) {
+        for (int place = 1; place < 3; place++) {
+            int id = ccPartyManager.memberID[place];
+            if (ccPartyManager.memberChar[place] && id > 0 && !by_id(id)) {
+                char line[96];
+                snprintf(line, sizeof line, "%s left your party: in another player's party, its leader's members come along.",
+                    ccGetCharParam(id) && ccGetCharParam(id)->base.name ? ccGetCharParam(id)->base.name : "A member");
+                imoq_party_notice(line);
+                ps2_log("[party] Kite's own member %d leaves: Kite is in another player's party", id);
+                ccPartyManager.DelMember(place);
+                return; // (one a frame, as joining)
+            }
+        }
+    }
     for (int j = 0; j < k; j++) {
         if (by_peer(mem[j])) {
             continue;

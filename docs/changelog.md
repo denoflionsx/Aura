@@ -6,6 +6,9 @@ were made (YYYY-MM-DD: add to today's section, or start one; never "Latest"). It
 after every update. Keep lines short and plain: the board shows 38 characters a line, and `#`
 can't be shown (it starts the game's colour codes).
 
+## 2026-12-13
+- Online: joining another player's party, your own party members like BlackRose leave it, as the leader's come along. Before, they stayed with you but weren't in the leader's party.
+
 ## 2026-12-12
 - Mods: a mod can ask a player in your party to trade, as the Party menu does. Obsidian has a Trade button on its Party page.
 - Party orders stay: an order like Skills! or Magic! lasts until you give another, through fights and new areas. Options, Game page, Party orders: Original brings back the game's way.
