@@ -82,7 +82,8 @@ struct Source {
 
 struct Bindings {
     std::vector<Source> src[C_COUNT];
-    float deadzone = 0.15f;
+    int inner_deadzone = 5;
+    int outer_deadzone = 90;
     bool mouse_camera = false;   // the mouse turns the camera (the right stick)
     float mouse_sens = 1.0f;
     bool mouse_invert_y = false;
@@ -343,9 +344,11 @@ void save()
     std::fprintf(f,
         "# IMOQ controls (edit in game: the ` menu, Game, Controller). Each PS2 control takes any\n"
         "# number of inputs, comma-separated: key:<key>, mouse:left|middle|right|x1|x2, wheel:up|down,\n"
-        "# pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\ndeadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
+        "# pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\n"
+        "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
         "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n\n[bindings]\n",
-        g_bind.deadzone, g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
+        g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
+        g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
         g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
@@ -383,6 +386,9 @@ void load()
     // [gamepad] per control: read into bindings the same way.
     bool cleared[C_COUNT] = {};
     bool old_layout = false;
+    int inner = g_bind.inner_deadzone;
+    int outer = g_bind.outer_deadzone;
+    bool has_inner = false;
     std::string section;
     char line[1024];
     while (std::fgets(line, sizeof(line), f)) {
@@ -404,8 +410,23 @@ void load()
         }
         std::string k = l.substr(0, eq), v = l.substr(eq + 1);
         if (section == "[options]") {
-            if (k == "deadzone") {
-                g_bind.deadzone = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.0f, 0.9f);
+            if (k == "inner_deadzone" || k == "outer_deadzone" || k == "deadzone") {
+                char* end;
+                const float value = std::strtof(v.c_str(), &end);
+                if (end == v.c_str() || *end || !std::isfinite(value) || value < 0.0f || value > 1.0f) {
+                    continue;
+                }
+                const int percent = static_cast<int>(std::lround(value * 100.0f));
+                if (k == "outer_deadzone") {
+                    outer = percent;
+                }
+                else if (k == "inner_deadzone") {
+                    inner = percent;
+                    has_inner = true;
+                }
+                else if (!has_inner && percent != 15) {
+                    inner = percent; // Only migrate custom settings.
+                }
             }
             else if (k == "wheel_zoom") {
                 g_bind.wheel_zoom = std::atoi(v.c_str()) != 0;
@@ -474,6 +495,10 @@ void load()
             }
         }
     }
+    if (inner < outer) {
+        g_bind.inner_deadzone = inner;
+        g_bind.outer_deadzone = outer;
+    }
     std::fclose(f);
     if (old_layout) {
         save(); // (written in the bindings layout from now on)
@@ -538,17 +563,17 @@ uint8_t Stick_Byte(float value)
     return static_cast<uint8_t>(std::clamp(std::lround(128.0f + value * 128.0f), 0L, 255L));
 }
 
-void Stick_Bytes(float x, float y, uint8_t& horizontal, uint8_t& vertical, float limit = 1.0f, float boost_from = 1.0f)
+void Stick_Bytes(float x, float y, uint8_t& horizontal, uint8_t& vertical, float limit = 1.0f)
 {
     const float length = std::sqrt(x * x + y * y);
-    if (length <= g_bind.deadzone) {
+    const float travel = length * 100.0f;
+    if (travel <= g_bind.inner_deadzone) {
         horizontal = vertical = 128;
         return;
     }
 
-    // Only boost the outer travel. Apply the walk limit last.
-    const float strength = (length - g_bind.deadzone) / (1.0f - g_bind.deadzone);
-    const float scale = std::min(limit, strength + std::max(0.0f, strength - boost_from)) / length;
+    const float strength = (travel - g_bind.inner_deadzone) / (g_bind.outer_deadzone - g_bind.inner_deadzone);
+    const float scale = std::min(limit, strength) / length;
     horizontal = Stick_Byte(x * scale);
     vertical = Stick_Byte(y * scale);
 }
@@ -1157,14 +1182,16 @@ void update()
                     pad.buttons |= kControls[c].bit;
                 }
             }
-            Stick_Bytes(level[C_LX_POS] - level[C_LX_NEG], level[C_LY_POS] - level[C_LY_NEG], pad.lx, pad.ly, push, 0.8f);
+            Stick_Bytes(level[C_LX_POS] - level[C_LX_NEG], level[C_LY_POS] - level[C_LY_NEG], pad.lx, pad.ly, push);
             Stick_Bytes(level[C_RX_POS] - level[C_RX_NEG], level[C_RY_POS] - level[C_RY_NEG], pad.rx, pad.ry);
         }
         return pad;
     };
     levels(p, true, g_level);
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
-    ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
+    // Even the fastest walk must release an active run.
+    const float limit = walking ? std::min(g_bind.walk, 0.84f) : 1.0f;
+    ps2::PadState pad1 = pad_state(g_level, p, limit);
 #ifdef IMOQ_UI_MODS
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
     // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
@@ -1231,8 +1258,11 @@ void draw_window(bool* open)
         ImGui::EndCombo();
     }
     bool changed = false;
-    changed |= ImGui::SliderFloat("Stick deadzone", &g_bind.deadzone, 0.0f, 0.6f, "%.2f");
+    changed |= ImGui::SliderInt("Inner deadzone", &g_bind.inner_deadzone, 0, g_bind.outer_deadzone - 1, "%d%%", ImGuiSliderFlags_AlwaysClamp);
     bool done = ImGui::IsItemDeactivatedAfterEdit();
+    changed |= ImGui::SliderInt("Outer deadzone", &g_bind.outer_deadzone, g_bind.inner_deadzone + 1, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::TextDisabled("Both sticks reach full input at the outer deadzone.");
     changed |= ImGui::SliderFloat("Walk speed", &g_bind.walk, 0.45f, 0.9f, "%.2f");
     done |= ImGui::IsItemDeactivatedAfterEdit();
     if (ImGui::IsItemHovered()) {

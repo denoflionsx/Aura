@@ -172,6 +172,8 @@
     }
     details[open] summary::before { transform: rotate(90deg); background: var(--active); }
     summary:hover { color: var(--hover); }
+    #deadzones { padding: 4px 14px 12px; font-size: 13px; }
+    #deadzones input { accent-color: var(--active); vertical-align: middle; }
     #copy-log { margin: 0 14px 8px; padding: 4px 12px; font-size: 12.5px; }
     #log {
         background: rgba(10, 4, 0, 0.7);
@@ -267,6 +269,14 @@
         Mouse: click menu items, right-click to go back, wheel scrolls lists and zooms the camera;
         hold the right button and move to turn the camera, middle button resets it.
     </p>
+    <details>
+        <summary>Controller</summary>
+        <div class="row" id="deadzones">
+            <label>Inner deadzone <input id="inner" type="range" min="0" max="99" value="5"> <output for="inner" id="inner-value"></output></label>
+            <label>Outer deadzone <input id="outer" type="range" min="1" max="100" value="90"> <output for="outer" id="outer-value"></output></label>
+            <button class="quiet" id="reset-deadzones">Reset</button>
+        </div>
+    </details>
     <details>
         <summary>Log</summary>
         <button class="quiet" id="copy-log">Copy log</button>
@@ -431,6 +441,38 @@ let u32 = null;
 let base = 0;
 const held = new Set();
 
+const inner = $('inner'), outer = $('outer');
+let innerZone, outerZone;
+function setDeadzones(low, high) {
+    innerZone = low / 100;
+    outerZone = high / 100;
+    inner.max = high - 1;
+    outer.min = low + 1;
+    inner.value = low;
+    outer.value = high;
+    $('inner-value').value = low + '%';
+    $('outer-value').value = high + '%';
+}
+setDeadzones(+inner.defaultValue, +outer.defaultValue);
+try {
+    const saved = JSON.parse(localStorage.getItem('imoq-deadzones'));
+    if (Array.isArray(saved) && saved.length === 2 && saved.every(Number.isInteger) && saved[0] >= 0 && saved[0] < saved[1] && saved[1] <= 100) {
+        setDeadzones(...saved);
+    }
+} catch (e) {}
+function saveDeadzones() {
+    const values = [inner.valueAsNumber, outer.valueAsNumber];
+    try {
+        localStorage.setItem('imoq-deadzones', JSON.stringify(values));
+    } catch (e) {}
+}
+$('deadzones').oninput = () => setDeadzones(inner.valueAsNumber, outer.valueAsNumber);
+$('deadzones').onchange = saveDeadzones;
+$('reset-deadzones').onclick = () => {
+    setDeadzones(+inner.defaultValue, +outer.defaultValue);
+    saveDeadzones();
+};
+
 function writePad() {
     if (!u32) {
         return;
@@ -477,17 +519,19 @@ function addGamepad(port, gp, byte) {
     const map = [PAD.CROSS, PAD.CIRCLE, PAD.SQUARE, PAD.TRIANGLE, PAD.L1, PAD.R1, PAD.L2, PAD.R2,
         PAD.SELECT, PAD.START, PAD.L3, PAD.R3, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT];
     map.forEach((bit, i) => { if (gp.buttons[i] && gp.buttons[i].pressed) port.buttons |= bit; });
-    const dz = v => Math.abs(v) < 0.2 ? 0 : v;
-    if (dz(gp.axes[0]) || dz(gp.axes[1])) {
-        const length = Math.hypot(gp.axes[0], gp.axes[1]);
-        const scale = Math.min(1, length + Math.max(0, length - 0.8)) / length;
-        port.lx = byte(gp.axes[0] * scale);
-        port.ly = byte(gp.axes[1] * scale);
+    function stick(x, y, horizontal, vertical) {
+        const length = Math.hypot(x, y);
+        if (length > innerZone) {
+            const scale = Math.min(1, (length - innerZone) / (outerZone - innerZone)) / length;
+            port[horizontal] = byte(x * scale);
+            port[vertical] = byte(y * scale);
+        }
     }
-    if (dz(gp.axes[2]) || dz(gp.axes[3])) { port.rx = byte(gp.axes[2]); port.ry = byte(gp.axes[3]); }
+    stick(gp.axes[0], gp.axes[1], 'lx', 'ly');
+    stick(gp.axes[2], gp.axes[3], 'rx', 'ry');
 }
 
-const typingInPage = e => e.target instanceof HTMLInputElement && e.target.type === 'text' || e.target instanceof HTMLTextAreaElement;
+const typingInPage = e => e.target instanceof HTMLInputElement && (e.target.type === 'text' || e.target.type === 'range') || e.target instanceof HTMLTextAreaElement;
 function onKey(event, down) {
     if (down && typingInPage(event)) {
         return;

@@ -20,22 +20,20 @@ static const float dircTbl[16] = {
 
 static unsigned char padDeviceFlag;
 
-static int SetAnalogStick(float* direction, unsigned char* power, int x, int y)
+static void SetAnalogStick(float* direction, unsigned char* power, int x, int y)
 {
     x -= 128;
     y -= 128;
-    // Measure travel once along the stick direction, including diagonals.
-    const float radius = sqrtf(static_cast<float>(x * x + y * y));
-    const int strength = static_cast<int>((radius - 48.0f) * (255.0f / 80.0f));
-    if (strength <= 0) {
+    if (!x && !y) {
         *direction = 0.0f;
         *power = 0;
-        return 1;
+        return;
     }
 
     *direction = atan2f(-x, y);
-    *power = radius >= 127.0f ? 255 : static_cast<unsigned char>(strength);
-    return 0;
+    // The host already applied both deadzones.
+    const float radius = sqrtf(static_cast<float>(x * x + y * y));
+    *power = radius >= 127.0f ? 255 : static_cast<unsigned char>(radius * (255.0f / 128.0f) + 0.5f);
 }
 
 void ccPad::Init(unsigned char _port, unsigned char _slot)
@@ -387,7 +385,8 @@ void ccPad::Read()
                 }
 
                 if (nowid == 5 || nowid == 7) {
-                    if (SetAnalogStick(&dircL, &powL, data[6], data[7])) {
+                    SetAnalogStick(&dircL, &powL, data[6], data[7]);
+                    if (!powL || (powL < 64 && (p0 & 0xF000))) {
                         if (dircTbl[(p0 >> 12) & 0xF] == 4.0f) {
                             dircL = 0.0f;
                             powL = 0;
@@ -398,7 +397,7 @@ void ccPad::Read()
                         }
                     }
 
-                    else if (!(p0 & 0xF000)) {
+                    else if (powL >= 64 && !(p0 & 0xF000)) {
                         if (dircL > 2.7488937f) {
                             p0 |= 0x1000;
                         }

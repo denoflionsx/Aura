@@ -702,8 +702,7 @@ int ccPlayer::ControlMove()
 
 float ccPlayer::PadLeverPower(float p)
 {
-    const int magnitude = static_cast<int>(p);
-    if (magnitude < 64) {
+    if (p == 0.0f) {
         targetCount = 0;
         return 0.0f;
     }
@@ -715,7 +714,7 @@ float ccPlayer::PadLeverPower(float p)
             return 0.0f;
         }
     }
-    return static_cast<float>(magnitude < 128 ? (magnitude - 64) * 3 / 2 + 32 : magnitude);
+    return p;
 }
 
 void ccPlayer::AnimCtrl()

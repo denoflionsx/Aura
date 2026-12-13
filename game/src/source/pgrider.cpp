@@ -101,7 +101,6 @@ public:
     int SearchGimmick();
     int SearchDungeon();
     int SearchCircle();
-    float PadLeverPower(float p);
     void AnimCtrl();
     void CollisionTest();
     void MapLoopAdjustPos();
@@ -686,7 +685,7 @@ int ccPucciguso::ControlMove()
 
     dd = PI;
     deg = RAD2DEG(dd + dirc[2]) - 0x8000;
-    pow = PadLeverPower(ccSys->pad[0].powL);
+    pow = ccSys->pad[0].powL;
     if (pauseSW == 1) {
         pow = 0.0f;
     }
@@ -837,7 +836,6 @@ int ccPucciguso::ControlMove()
 int ccPucciguso::GuideMove()
 {
     sceVu0FVECTOR tp;
-    float pow;
     float sp;
     float deg;
 
@@ -851,18 +849,8 @@ int ccPucciguso::GuideMove()
             return 0;
         }
 
-        // Stick input hands control back to the rider
-        if (activeCamPtr->type != 1) {
-            pow = PadLeverPower(ccSys->pad[0].powL);
-        }
-        else {
-            pow = PadLeverPower(ccSys->pad[0].powL);
-            if ((ccSys->pad[0].push & 0xC) || ccSys->pad[0].powR >= 0x40) {
-                pow += 1.0f;
-            }
-        }
-
-        if (pow) {
+        const auto& pad = ccSys->pad[0];
+        if (pad.powL >= 64 || (activeCamPtr->type == 1 && ((pad.push & 0xC) || pad.powR >= 64))) {
             searchWait = 60;
             guideMode = 0;
             return 0;
@@ -1050,15 +1038,6 @@ int ccPucciguso::SearchCircle()
 
     ccSpadFree(s);
     return ret;
-}
-
-float ccPucciguso::PadLeverPower(float p)
-{
-    const int magnitude = static_cast<int>(p);
-    if (magnitude < 64) {
-        return 0.0f;
-    }
-    return static_cast<float>(magnitude < 128 ? (magnitude - 64) * 3 / 2 + 32 : magnitude);
 }
 
 void ccPucciguso::AnimCtrl()
