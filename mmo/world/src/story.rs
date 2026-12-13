@@ -419,6 +419,11 @@ pub struct Facts {
     pub cast: Vec<i32>,
     /// The zone's enemies (type bits, id) and gimmicks (type bits, id, objFlag, cmndFlag).
     pub enemies: Vec<(i32, i32)>,
+    /// The enemies the server runs in the owner's field (type bits, id), and an event's still
+    /// waiting for that field to open: conditions 28/29 of types 5 and 6 count them as well as the
+    /// game's. (The game reports an event's enemy only once the server's has reached it: a step's
+    /// "is it gone" came first and the event ended at once, the Gob Kings' tag.)
+    pub served_enemies: Vec<(i32, i32)>,
     pub gimmicks: Vec<(i32, i32, i32, i32)>,
     /// Magic circles (`mcNum`).
     pub circles: i32,
@@ -610,7 +615,7 @@ pub fn condition(story: &Story, ctx: &Ctx, facts: &Facts, grp: i32, c: &Command)
             let present = match ty {
                 2 if c.tag == 28 => return facts.cast.contains(&code),
                 7 => return facts.boss.is_some_and(|(e, down)| e == code && down == (c.tag == 29)),
-                5 | 6 => facts.enemies.iter().any(|&(t, id)| t & (1 << ty) != 0 && id == code),
+                5 | 6 => facts.enemies.iter().chain(&facts.served_enemies).any(|&(t, id)| t & (1 << ty) != 0 && id == code),
                 20 => facts.gimmicks.iter().any(|&(t, id, _, _)| t & (1 << ty) != 0 && id == code),
                 _ => false,
             };
@@ -787,6 +792,34 @@ mod tests {
         // what Kite's bag gains: not key items, not a party member's
         assert_eq!(gains(&[cmd(0x5d, &[0, 15, 4, 120]), cmd(0x5d, &[0, 10, 3, 2]), cmd(0x5d, &[2, 10, 3, 1])]), vec![(15, 4, 1), (10, 3, 2)]);
         assert_eq!(s.key_item(4), 69);
+    }
+
+    /// Conditions 28/29 on an event's enemy (the Gob Kings' tag: 0xb type 5 code 131, then "131
+    /// gone"): the server's enemy counts while the game hasn't shown it yet.
+    #[test]
+    fn an_event_enemy_the_server_runs_is_not_gone() {
+        let world = WorldTables::default();
+        let ctx = Ctx { world: &world, parody: false };
+        let s = Story::from_file(&vec![0u8; SLOT_SIZE]).unwrap();
+        let c = |tag: i16| {
+            let l = layout(Kind::Condition, tag).map(imoq_data::events::layout_len).unwrap();
+            let mut args = vec![0i16; l];
+            args[0] = 5;
+            args[1] = 131;
+            Command { kind: Kind::Condition, tag, args }
+        };
+        let (present, gone) = (c(28), c(29));
+        assert_eq!(arg(&gone, "type"), 5);
+        assert_eq!(arg(&gone, "code"), 131);
+        let mut f = Facts::default();
+        assert!(condition(&s, &ctx, &f, 50, &gone) && !condition(&s, &ctx, &f, 50, &present), "none anywhere: gone");
+        f.served_enemies = vec![(0x20, 131)];
+        assert!(!condition(&s, &ctx, &f, 50, &gone) && condition(&s, &ctx, &f, 50, &present), "the server's: there, though the game hasn't shown it");
+        f.served_enemies.clear();
+        f.enemies = vec![(0x20, 131)];
+        assert!(!condition(&s, &ctx, &f, 50, &gone), "the game's: there");
+        f.enemies = vec![(0x20, 130)];
+        assert!(condition(&s, &ctx, &f, 50, &gone), "another kind: gone");
     }
 
     /// The game's own `ccEventFlagSet` (IMOQ_STORY_FLAGSET=DIR writes base.save and <group>.save
