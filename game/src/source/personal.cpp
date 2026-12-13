@@ -557,7 +557,7 @@ int ccAI::ActInField()
                             FollowPlayer();
                         }
 
-                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
+                        if (!CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
                             && bp->walkRunCnt == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                             DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
 
@@ -609,7 +609,7 @@ int ccAI::ActInField()
                     }
 
                     if (game->inBattle == 0) {
-                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
+                        if (!CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag
                             && bp->walkRunCnt == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                             DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
 
@@ -1064,7 +1064,7 @@ int ccAI::ActInDungeon()
                             }
                         }
 
-                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
+                        if (!CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
                             int wr = bp->walkRunCnt;
                             if (wr == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                                 DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
@@ -1154,7 +1154,7 @@ int ccAI::ActInDungeon()
                     }
 
                     if (game->inBattle == 0) {
-                        if (!goBackFlag && !CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
+                        if (!CountTargetInArea(0xE0, 3000.0f) && plw.pw->moveFlag && bp->moveFlag) {
                             int wr = bp->walkRunCnt;
                             if (wr == checkPartyMenberNum(CharacterIDOf(bp)) * 45 + 80) {
                                 DeleteDelay(0x10014, sysMsg.id, sysMsg.id);
@@ -2753,12 +2753,28 @@ float ccAI::DistanceToTarget(ccChar* tt)
     return result;
 }
 
+static bool Is_Live_Target(ccChar* target)
+{
+    if (ccCheckTarget(target)) {
+        return true;
+    }
+
+    // Events can temporarily remove party members from the command list.
+    for (usize index = 0; index < ccSpcManager.registry.size(); ++index) {
+        const auto& member = ccSpcManager.registry[index];
+        if (member.partyFlag == 1 && member.charPtr && member.charPtr == target) {
+            return true;
+        }
+    }
+    return false;
+}
+
 float ccAI::DirectionOfTarget(ccChar* target)
 {
     if (!target) {
         target = targetPtr;
     }
-    if (!ccCheckTarget(target)) {
+    if (!Is_Live_Target(target)) {
         return bodyPtr->dirc[2];
     }
 
@@ -6720,9 +6736,7 @@ int ccAI::ReadSysMsg()
                     break;
                 case 20:
                     if (((ccSpcChar*)bodyPtr)->moveFlag && game->inBattle != 1) {
-                        if (!goBackFlag) {
-                            ChatMessageWalkingTalk();
-                        }
+                        ChatMessageWalkingTalk();
 
                         ccAISysMsgSendP(0x10014, -1, m->sender, m->receiver, 0, (rand() >> 3) % 3 * 11 + 300, -1, m->pointer);
                     }
@@ -8981,7 +8995,7 @@ void ccAI::ChatMessageGratsLevelUp(ccChar* tp)
 
     bp = (ccSpcChar*)bodyPtr;
 
-    if (bp->partyFlag == 1) {
+    if (bp->partyFlag == 1 && Is_Live_Target(tp)) {
         ChatMessage(gratsLevelUpMessages[MessageIndex()], tp->base->name, 0, 0);
 
         if (bp->CheckAction(1)) {
