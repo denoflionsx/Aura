@@ -33,6 +33,10 @@
 extern "C" void ps2_log(const char* fmt, ...);
 extern "C" int imoq_place_served(void); // port/net/online.cpp: a dedicated server runs the place
 
+#ifdef PC_PORT
+void PC_PartyGateOut(int w0, int w1, int w2); // port/game/net_presence.cpp
+#endif
+
 namespace {
 
 constexpr int kResultOk = 1;
@@ -850,6 +854,9 @@ int ChaosGate(int w0, int w1, int w2)
         saveData->SetGateRecord(game->GetServer(), w0 * 1000000 + w1 * 1000 + w2);
     }
     saveData->areaCount = std::min(saveData->areaCount + 1, 10000);
+#ifdef PC_PORT
+    PC_PartyGateOut(w0, w1, w2); // online: a party Kite leads follows, as the gate menu's (port/game/net_presence.cpp)
+#endif
     worldman->SetGenerateCode(w0, w1, w2);
     return kResultOk;
 }
