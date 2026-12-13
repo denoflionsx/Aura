@@ -9,6 +9,11 @@
 // sdmng.cpp) sends the save to the server instead of the card; the server checks it against the
 // one it keeps and keeps it, or refuses it (and says why).
 //
+// UI mods' data kept with a save (savedata: Obsidian's hotbar) goes beside a card's save (dhmodNN),
+// which a server's character never writes: it's kept on this device instead, per server and slot
+// (ui-settings/characters/<key>.json beside the game; in the browser, with the saves), loaded with
+// the server's character and written when it changes; the card's comes back with the card's save.
+//
 // And without being asked (PC_KeepUp): what was changed is sent within seconds, so leaving without
 // saving undoes nothing (an item given away in a trade came back with the old save: two of it).
 #include "portability.h"
@@ -23,9 +28,18 @@
 
 #include "source/party.h"
 
+#include "../ps2/dynlib.h"
+
 #include <deque>
 #include <cstdlib>
+#include <string>
 #include <vector>
+
+extern "C" int imoq_savedata_file(unsigned char* out, int max); // port/ps2/savedata.h
+extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
+extern "C" int imoq_savedata_read_path(const char* path, unsigned char* out, int max);
+extern "C" int imoq_savedata_write_path(const char* path, const unsigned char* data, int n);
+enum { kModsMax = 0x10000 };                                     // (IMOQ_SAVEDATA_MAX)
 
 extern "C" void ps2_log(const char* fmt, ...);
 extern "C" void imoq_party_notice(const char* text);
@@ -216,6 +230,71 @@ void PC_StoryFlagSetDump()
     ps2_free(base);
 }
 
+// UI mods' data (see the top): the card save's, kept aside while the server's character plays
+static std::string g_card_mods;
+static std::string g_mods_path; // the server character's file, "" none
+static std::string g_mods_kept; // ... as last written
+static int g_mods_frame;
+
+static std::string mods_now()
+{
+    std::string s(kModsMax, '\0');
+    int n = imoq_savedata_file(reinterpret_cast<unsigned char*>(s.data()), kModsMax);
+    s.resize(n > 0 ? n : 0);
+    return s;
+}
+
+// The server's character's mods data written, when it changed
+static void mods_keep()
+{
+    if (g_mods_path.empty()) {
+        return;
+    }
+    std::string now = mods_now();
+    if (now == g_mods_kept) {
+        return;
+    }
+    if (imoq_savedata_write_path(g_mods_path.c_str(), reinterpret_cast<const unsigned char*>(now.data()), (int)now.size())) {
+        g_mods_kept = now;
+    }
+}
+
+// The server's character came into play: the card's mods data put aside, the character's loaded
+// (none kept yet: the card's goes on, and becomes the character's); mods get on("save_loaded")
+static void mods_enter()
+{
+    g_card_mods = mods_now();
+    char key[200];
+    g_mods_path.clear();
+    if (!imoq_character_key(key, sizeof key)) {
+        ps2_log("[characters] UI mods' data: no key for this character (not kept)");
+        return;
+    }
+    g_mods_path = ps2::exe_dir() + "ui-settings/characters/" + key + ".json";
+    std::string data(kModsMax, '\0');
+    int n = imoq_savedata_read_path(g_mods_path.c_str(), reinterpret_cast<unsigned char*>(data.data()), kModsMax);
+    if (n >= 0) {
+        data.resize(n);
+        imoq_savedata_loaded(reinterpret_cast<const unsigned char*>(data.data()), (int)data.size());
+        g_mods_kept = data;
+        ps2_log("[characters] UI mods' data for this character loaded (%s)", g_mods_path.c_str());
+    }
+    else {
+        // (none kept yet: the card save's, which mods are told of as this character's)
+        imoq_savedata_loaded(reinterpret_cast<const unsigned char*>(g_card_mods.data()), g_card_mods.empty() ? -1 : (int)g_card_mods.size());
+        g_mods_kept.clear();
+        ps2_log("[characters] UI mods' data for this character: none kept yet (%s)", g_mods_path.c_str());
+    }
+}
+
+// ... and the card's back
+static void mods_leave()
+{
+    mods_keep();
+    g_mods_path.clear();
+    imoq_savedata_loaded(reinterpret_cast<const unsigned char*>(g_card_mods.data()), g_card_mods.empty() ? -1 : (int)g_card_mods.size());
+}
+
 // Whether the character in play is the one the session we're in keeps (it may have ended, or
 // another slot been chosen since).
 static bool held()
@@ -233,6 +312,7 @@ static void card_back()
         unpack(g_local, g_local_size);
         saveData->LoadGame();
         PC_SaveLoaded();
+        mods_leave();
         ps2_log("[characters] your own save again");
     }
 }
@@ -282,6 +362,7 @@ int PC_WorldEnter()
         ps2_free(f);
         saveData->LoadGame(); // (as the title's Continue: names and settings from the save)
         PC_SaveLoaded();
+        mods_enter();
         story_dump("kept_");
         g_active = true;
         g_serial = imoq_character_serial();
@@ -293,6 +374,7 @@ int PC_WorldEnter()
     }
     // (state 2) Its first time here: ours becomes the server's.
     if (imoq_character_send(1, g_local, g_local_size)) {
+        mods_enter(); // (the card's data, kept from now on as this character's)
         g_active = true;
         g_serial = imoq_character_serial();
         g_first = true;
@@ -488,6 +570,10 @@ void PC_CharacterFrame()
         }
     }
     PC_KeepUp();
+    if (g_active && held() && ++g_mods_frame >= 120) { // (every two seconds or so)
+        g_mods_frame = 0;
+        mods_keep();
+    }
     // Joined in The World, our own save in play: such a server plays only its own characters.
     if (g_in_world && !g_active && imoq_character_state() >= 2) {
         notice("This server keeps players' characters: log out to the desktop, then into The World with it.");

@@ -17,6 +17,8 @@
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
+#include <chrono>
+#include <utility>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1558,15 +1560,17 @@ void loot_auto_frame()
             choice = m->loot_auto;
         }
     }
-    static std::vector<int> answered;
+    // (rolls answered: by number and arrival, as each server instance numbers its rolls from 1)
+    static std::vector<std::pair<int, std::chrono::steady_clock::time_point>> answered;
     if (!choice || !online::started() || loot_native()) {
         return;
     }
     for (const online::LootOffer& o : online::loot_offers()) {
-        if (o.chosen || o.decided || std::find(answered.begin(), answered.end(), o.id) != answered.end()) {
+        const auto key = std::make_pair(o.id, o.at);
+        if (o.chosen || o.decided || std::find(answered.begin(), answered.end(), key) != answered.end()) {
             continue;
         }
-        answered.push_back(o.id);
+        answered.push_back(key);
         if (answered.size() > 64) {
             answered.erase(answered.begin());
         }
