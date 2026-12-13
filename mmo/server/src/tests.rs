@@ -30,13 +30,28 @@ fn tables() -> Arc<Tables> {
     Arc::new(t)
 }
 
+fn test_args(data: &std::path::Path) -> Args {
+    Args {
+        bind: std::net::Ipv4Addr::LOCALHOST,
+        port: 0,
+        name: "Test".into(),
+        data: data.to_owned(),
+        population: 3,
+        respawn_s: 1,
+        backup_hours: 0.0,
+        backups: 2,
+        update_check: false,
+        ..Args::default()
+    }
+}
+
 fn server(tag: &str) -> Server {
     let data = std::env::temp_dir().join(format!("imoq_mmo_test_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).unwrap();
-    let args = Args { port: 0, name: "Test".into(), base: PathBuf::new(), mods: Vec::new(), data: data.clone(), frames: 0, population: 3, respawn_s: 1, keep: true, content: None, backup_hours: 0.0, backups: 2, metrics_s: 60, any_content: true, log: None, log_mb: 10, logs: 5, ws_port: None, websocket: true, lobby: None, public_ws: None, max_players: 15, channel_size: 50, update_url: None, update_ca: None, update_check: false, update_auto: false, check_start: false, permits: roles::Permits::default() };
+    let args = Args { any_content: true, ..test_args(&data) };
     let store = Store::open(&data).unwrap();
-    Server::new("127.0.0.1:0", tables(), args, store).unwrap()
+    Server::new(tables(), args, store).unwrap()
 }
 
 fn info(name: &str) -> Vec<u8> {
@@ -1341,10 +1356,11 @@ fn players_with_other_game_data_are_turned_away() {
     let base = data.join("base");
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("SYSTEM.CNF"), "BOOT2 = cdrom0:\\SLUS_205.64;1\r\n").unwrap();
-    let args = Args { port: 0, name: "Test".into(), base: base.clone(), mods: Vec::new(), data: data.clone(), frames: 0, population: 3, respawn_s: 1, keep: true, content: None, backup_hours: 0.0, backups: 2, metrics_s: 0, any_content: false, log: None, log_mb: 10, logs: 5, ws_port: None, websocket: true, lobby: None, public_ws: None, max_players: 15, channel_size: 50, update_url: None, update_ca: None, update_check: false, update_auto: false, check_start: false, permits: roles::Permits::default() };
+    let args = Args { base: base.clone(), metrics_s: 0, ..test_args(&data) };
     let store = Store::open(&data).unwrap();
-    let mut s = Server::new("127.0.0.1:0", tables(), args, store).unwrap();
+    let mut s = Server::new(tables(), args, store).unwrap();
     let addr = s.host.local_addr().unwrap();
+    assert_eq!(addr.ip(), std::net::Ipv4Addr::LOCALHOST);
     let right = content::of(&base, &[]).unwrap().fingerprints[0].clone();
     for (fingerprint, welcome) in [("0000", false), (right.as_str(), true)] {
         let mut g = Guest::connect(addr, "Kite", ONLINE_BUILD, fingerprint).unwrap();
@@ -1375,6 +1391,10 @@ fn an_options_file_reads_as_the_command_line() {
     assert_eq!(
         config_args(text).unwrap(),
         ["--name", "My Server", "--port", "47300", "--lobby", "lobby.example.org", "--mods", "a", "--mods", "b", "--any-content"]
+    );
+    assert_eq!(
+        config_args("bind = 192.0.2.1\nws-bind = 127.0.0.1\nws-port = 47301").unwrap(),
+        ["--bind", "192.0.2.1", "--ws-bind", "127.0.0.1", "--ws-port", "47301"]
     );
     assert!(config_args("nme = x").unwrap_err().contains("line 1: no option nme"));
     assert!(config_args("any-content = maybe").unwrap_err().contains("true or false"));

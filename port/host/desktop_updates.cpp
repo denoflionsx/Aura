@@ -29,12 +29,6 @@ std::string mb(uint64_t n)
     return b;
 }
 
-bool check_at_start()
-{
-    std::string v = host::config::get("update-check");
-    return !(v == "false" || v == "off" || v == "no" || v == "0");
-}
-
 } // namespace
 
 extern "C" int imoq_dt_updates_rows(void)
@@ -92,7 +86,7 @@ extern "C" void imoq_dt_updates_row(int i, char* label, int label_size, char* va
         return;
     case kAtStart:
         copy(label, label_size, "Check at start");
-        copy(value, value_size, check_at_start() ? "On" : "Off");
+        copy(value, value_size, host::updater::Check_At_Start() ? "On" : "Off");
         return;
     }
     copy(label, label_size, "");
@@ -115,7 +109,7 @@ extern "C" int imoq_dt_updates_step(int i, int dir)
     case kInstall:
         return s.phase == Phase::Ready && host::updater::install() ? 1 : 0;
     case kAtStart:
-        return dir && host::config::set("update-check", check_at_start() ? "false" : "") ? 1 : 0;
+        return dir && host::config::set("update-check", host::updater::Check_At_Start() ? "false" : "") ? 1 : 0;
     }
     return 0;
 }
