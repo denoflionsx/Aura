@@ -278,7 +278,7 @@ pub(super) fn chat_text(s: &str) -> String {
     s.chars().filter(|c| (' '..='~').contains(c)).take(70).collect()
 }
 
-const HELP: &str = "console: status, players, say TEXT, save, backup, stop [SECONDS], restart [SECONDS], update [SECONDS] (install a newer version), update check, cancel (a stop, restart or update), reload, lua CODE, help; \
+const HELP: &str = "console: status, players, say TEXT, save, backup, stop [SECONDS], restart [SECONDS], update [SECONDS] (install a newer version), update check, cancel (a stop, restart or update), rolls on|off (each player hit's roll in the log), reload, lua CODE, help; \
     characters [NAME], delete WHO, deleted, restore NUMBER, rollback WHO [BACKUP], code WHO (a code for one more device), forget WHO (their devices): \
     WHO a character's name or ACCOUNT/SLOT; \
     staff: role WHO player|moderator|gm|admin, staff, stafflog [COUNT], kick WHO [WHY], warn WHO TEXT, mute WHO [30m|2h|7d|forever] [WHY], unmute WHO, mutes, \
@@ -291,6 +291,10 @@ impl Server {
         match cmd {
             "help" => log(HELP),
             "status" => log(&self.status()),
+            "rolls" if rest == "on" || rest == "off" => {
+                crate::field::LOG_ROLLS.store(rest == "on", std::sync::atomic::Ordering::Relaxed);
+                log(&format!("console: hit rolls {} the log", if rest == "on" { "go to" } else { "no longer go to" }));
+            }
             "players" => self.list_players(),
             "say" if !rest.is_empty() => self.say(rest),
             "save" => {
