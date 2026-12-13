@@ -932,6 +932,12 @@ what belongs to the character, such as a hotbar's slots; use `settings` for the 
   handed over a few times a second. At most 16 KB a mod (more isn't kept, and the log says so).
 - A folder and its matching ZIP reuse the same saved data. If both are loaded or the save already
   has separate entries, each keeps its own. Removing a mod leaves its saved data intact.
+- A character an MMO server keeps is saved there, and the server keeps only the game's save. Its
+  `savedata` is kept on the player's device instead, per server and character slot
+  (`ui-settings/characters/<server>_<port>_slot<N>.json` beside the game; in the browser, with the
+  saves), written within seconds of a change and loaded with the character (`on("save_loaded")`
+  runs). The first time, the memory card save's goes on as the character's. Another device starts
+  without it.
 - Tables are kept as JSON. A list (keys 1 to n, no gaps) stays a list. Any other table is kept by
   key, and a key that was a whole number (`slots[4]`) comes back a number, so `slots[4]` still
   finds it after a load. A string key made of digits (`slots["4"]`) comes back a number as well.
