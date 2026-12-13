@@ -39,7 +39,8 @@ namespace {
 // brightness in percent; then whether to start from the game's other Kite palette.
 enum { GROUP_CLOTHES, GROUP_HAIR, GROUP_SKIN, GROUPS };
 enum { LOOK_HUE, LOOK_SAT, LOOK_VAL, LOOK_PER_GROUP };
-enum { LOOK_ALT = GROUPS * LOOK_PER_GROUP, LOOK_COUNT };
+constexpr int LOOK_ALT = static_cast<int>(GROUPS) * LOOK_PER_GROUP;
+constexpr int LOOK_COUNT = LOOK_ALT + 1;
 volatile int g_look[LOOK_COUNT] = { 0, 100, 100, 0, 100, 100, 0, 100, 100, 0 };
 volatile int g_dirty;
 

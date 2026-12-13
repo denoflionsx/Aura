@@ -686,12 +686,14 @@ void PC_KiteClass()
     if (want < 0 || want > 5 || d->job == want || d->job < 0 || d->job > 5) {
         return;
     }
-    short remembered[6] = { -1, -1, -1, -1, -1, -1 };
+    short remembered[6];
     if (char_valid()) {
         memcpy(remembered, char_data()->weapon, sizeof(remembered));
     }
-    else {
-        imoq_read_file("imoq_class.txt", remembered, sizeof(remembered));
+    else if (!imoq_read_file("imoq_class.txt", remembered, sizeof(remembered))) {
+        for (auto& weapon : remembered) {
+            weapon = -1;
+        }
     }
     int old_job = d->job;
     int old_weapon = d->equipment.weapon;
