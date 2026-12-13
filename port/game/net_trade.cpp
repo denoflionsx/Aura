@@ -27,6 +27,7 @@
 #include "../net/presence.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
+extern "C" int imoq_ui_trade_request_take(void); // port/ps2/ui_state.cpp (request 65)
 void PC_KeepNow(); // port/game/net_saves.cpp: a server's character sent as it is now
 int PC_NetMemberPeerOf(ccChar* c); // port/game/net_members.cpp
 int PC_NetMemberSlot(int i);
@@ -49,6 +50,9 @@ bool g_refused;      // they turned the trade down from their waiting window
 bool g_late;         // our offer's wait ran out: an answer already on its way still counts
 bool g_offered;      // an offer went (PC_NetTradeClosed: else the other is told the trade closed)
 int g_wait;
+// The answer to our asking, for UI mods' on("trade_request") (request 65): owed from the asking until
+// their list comes, they turn it down or leave the party.
+bool g_answer_owed;
 
 // Being traded with: held in a waiting window (the party menu, PC_NetTradeLocked) from the
 // other's request until their offer is answered or they close the trade, so the list they see
@@ -213,8 +217,53 @@ void PC_NetTradeOpen(ccChar* c)
     g_late = false;
     g_offered = false;
     g_refused = false;
+    g_answer_owed = true;
     imoq_trade_send(peer, 1, 0, 0, 0);
     ps2_log("[trade] asking player %d for their list", peer);
+}
+
+namespace {
+bool trade_under_way()
+{
+    return (g_peer >= 0 && g_answer_owed) || g_list_ready || g_trading || g_lock_pending || g_locked || g_pending;
+}
+
+ccChar* member_of(int peer)
+{
+    for (int i = 1; i < 3; i++) {
+        ccChar* c = ccPartyManager.memberChar[i];
+        if (c && PC_NetMemberSlot(i) && PC_NetMemberPeerOf(c) == peer) {
+            return c;
+        }
+    }
+    return 0;
+}
+
+void owe_answer(int accepted, const char* reason)
+{
+    if (g_answer_owed) {
+        g_answer_owed = false;
+        imoq_trade_request_answer(g_peer, accepted, reason);
+    }
+}
+} // namespace
+
+// ui_state.cpp's snapshot (request 65): whether Kite could ask for a trade now (no trade under way,
+// in a town, field or dungeon, not in a fight), and the players in his party whose characters are
+// here (peers, n: 2 at most).
+int PC_NetTradeCan(short* peers, short* n)
+{
+    *n = 0;
+    if (!game || !saveData) {
+        return 0;
+    }
+    for (int i = 1; i < 3; i++) {
+        ccChar* c = ccPartyManager.memberChar[i];
+        if (c && PC_NetMemberSlot(i) && PC_NetMemberPeerOf(c) >= 0) {
+            peers[(*n)++] = (short)PC_NetMemberPeerOf(c);
+        }
+    }
+    return !trade_under_way() && game->area >= 0 && game->inBattle != 1 && !game->request[0] ? 1 : 0;
 }
 
 // gamectrl.cpp: the Trade menu (48) on them when their list has come (Kite free).
@@ -475,6 +524,20 @@ bool valid(const imoq_trade_item& it)
 // net_presence.cpp (PC_NetFrame), each frame: what other players sent.
 void PC_NetTradeFrame()
 {
+    // A UI mod's menu.act("trade_request") (request 65): as the Party menu's Trade, checked again here.
+    int asked = imoq_ui_trade_request_take();
+    if (asked >= 0) {
+        ccChar* c = member_of(asked);
+        if (c && !trade_under_way()) {
+            PC_NetTradeOpen(c);
+        }
+        else {
+            ps2_log("[trade] a mod's trade with player %d not started (%s)", asked, c ? "busy" : "not here");
+        }
+    }
+    if (g_answer_owed && g_peer >= 0 && !in_party(g_peer)) {
+        owe_answer(0, "left");
+    }
     imoq_trade_event e;
     while (imoq_trade_take(&e)) {
         switch (e.kind) {
@@ -504,6 +567,7 @@ void PC_NetTradeFrame()
             break;
         case 7: // they turned our trade down
             if (e.from == g_peer) {
+                owe_answer(0, "declined");
                 g_refused = true;
                 g_list_ready = false; // its menus don't open, if they haven't yet
                 if (g_offered && !g_result) {
@@ -524,6 +588,7 @@ void PC_NetTradeFrame()
                     }
                 }
                 g_list_ready = e.n > 0;
+                owe_answer(e.n > 0, "busy"); // (an empty list: busy with another trade, or nothing to trade)
                 ps2_log("[trade] player %d's list: %d item(s)", e.from, e.n);
             }
             break;

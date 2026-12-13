@@ -324,6 +324,9 @@ struct InviteAnswer {
     const char* reason = ""; // when not: "declined", "party full", "left"
 };
 std::vector<InviteAnswer> take_invite_answers();
+// The same for the trades Kite asked for (UI mods' on("trade_request"), request 65): reason "declined",
+// "busy" (another trade, or nothing they can trade), "left".
+std::vector<InviteAnswer> take_trade_answers();
 void leave_party(); // its leader: the party is broken up
 void remove_member(int peer); // the leader removes a member
 std::string player_name(int peer);

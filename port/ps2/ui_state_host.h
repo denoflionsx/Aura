@@ -58,6 +58,10 @@ size_t gate_scan_results(std::vector<imoq_gate_preview>& out);
 // choices, for the game's message check to take (imoq_ui_dialog_take) within a second.
 void dialog_request(int choice);
 
+// menu.act("trade_request", player) (request 65): a trade with that player (peer), for the game's
+// trades to take (imoq_ui_trade_request_take) within a second, as the Party menu's Trade starts one.
+void trade_request(int peer);
+
 // A mod's action on the registration screen (request 43: kind as imoq_ui_name_take's), for the
 // screen to take within a second.
 void name_request(int kind, const char* text);
