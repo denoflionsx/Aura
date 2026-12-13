@@ -391,7 +391,12 @@ imoq --base ... --no-mods --quick-start 1 --join 127.0.0.1:47432 --name Guest --
 Each needs its own working folder, memory card copy and port (pick one no other test uses).
 `IMOQ_TEST_PARTY=1` on both makes a party: the host invites the first player once both are in The
 World, and the invitation is accepted (`IMOQ_TEST_PARTY=invite` on the guest: not accepted for it, the game asks the
-question in the party menu as for a player). With saves at different story points in one volume (the story
+question in the party menu as for a player; `IMOQ_TEST_PARTY=join`: accepted, but this game never invites, even
+as the host). A party member through a runner's story: the member hosts and waits in town (`IMOQ_TEST_PARTY=join`,
+`--host --port P`), then the runner's game joins and leads (`IMOQ_TEST_PARTY=lead WSLENV=IMOQ_TEST_PARTY/w`,
+`"--game-args=--join 127.0.0.1:P"`): it invites at once, and the hook's gate takes the party along as the
+Chaos Gate menu's does (G14 with a member: `--from-save 13 --from 14 --to 14`; no `[crash] integer division`
+lines in either log). With saves at different story points in one volume (the story
 runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` with the info file
 renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
 on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
