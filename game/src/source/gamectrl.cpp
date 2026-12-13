@@ -108,6 +108,16 @@ int PC_LootMenuRequest(); // port/game/net_enemies.cpp: an item won in a loot ro
 int PC_TradeMenuRequest(); // ... its menu (48) once their list has come
 int PC_StoryHolding(); // port/game/net_story.cpp: a scene's load held for the server's story
 ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked enemy, else 0
+// Whether a locked target is within the distance ccCheckTargetRange takes one at (300 beyond
+// both bodies, 150 in a battle; the facing it also asks isn't, as the attack turns Kite to it).
+static int PcLockInReach(ccChar* pl, ccChar* t)
+{
+    if (!pl || !t) {
+        return 0;
+    }
+    float ds = game->inBattle ? 150.0f : 300.0f;
+    return t->cmndDist <= t->GetBaseParam()->width + ds + pl->GetBaseParam()->width;
+}
 int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
 int PC_InviteMenuRequest(); // port/game/net_party.cpp: the party menu for another player's invitation
 int PC_ScriptNpcTalk(ccChar* c); // port/game/net_presence.cpp: Kite talks to a server's script NPC
@@ -697,6 +707,14 @@ void ccThGameCtrl(ccTscb* tsm)
                             }
 
                             else if (fn & 0xE0) {
+#ifdef PC_PORT
+                                // A Tab-locked enemy (port/game/targeting.cpp: held to 3000 away) beyond
+                                // the reach the game's own pick has (ccCheckTargetRange): no swing at the
+                                // air, as the original, which never targets one that far.
+                                if (cmndTarget == PC_TargetLock() && !PcLockInReach(cmnd, cmndTarget)) {
+                                }
+                                else
+#endif
                                 if (!ccSkillCheck(cmnd)) {
                                     ccSkillRequest(cmnd, cmndTarget, 1);
                                     SetPlAttack(1, ccMenu);
