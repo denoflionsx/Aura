@@ -2159,8 +2159,19 @@ impl Server {
             }
             // 7f: the boss the server runs for them is the story's (its "target gone")
             let mut facts = facts;
-            if let Some(b) = self.conns.get(&p).and_then(|c| c.field).and_then(|k| self.fields.get(&k)).and_then(|f| f.zone.boss.as_ref()) {
+            let served = self.conns.get(&p).and_then(|c| c.field).and_then(|k| self.fields.get(&k));
+            if let Some(b) = served.and_then(|f| f.zone.boss.as_ref()) {
                 facts.boss = Some((b.code, b.down()));
+            }
+            // its events' enemies: the server's, and those held for the field opening (the game
+            // shows them a moment after the step that makes them: not gone before they came)
+            facts.served_enemies = served.map(|f| f.story_enemies()).unwrap_or_default();
+            if let Some(o) = self.stories.get(&p) {
+                for (_, _, e) in &o.held_entries {
+                    if let imoq_world::story::Effect::Entry { ty: ty @ (5 | 6), code, .. } = *e {
+                        facts.served_enemies.push((1 << ty, code));
+                    }
+                }
             }
             let o = self.stories.get_mut(&p).unwrap();
             let ctx = imoq_world::story::Ctx { world: &self.tables.world, parody: facts.parody };
