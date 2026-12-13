@@ -3445,7 +3445,7 @@ void ccMenuCtrl::Disp()
             menuWindowPr->MakePacket(1, 1);
             menuWindowPr->SetTexPos(0x54, 0x80, 1);
             menuWindowPr->SetTexelSize(8, 8);
-            n0 = hp * 56 / mhp;
+            n0 = PS2_DIV(hp * 56, mhp); // (as ccGetNowMaxColor: a maximum of 0)
             menuWindowPr->SetDrawSize(n0, 8.0f);
             menuWindowPr->SetPos(84.0f + (6.0f + hsx) - 56.0f - 2.0f, 4.0f + (24.0f + y));
             menuWindowPr->SetColor((ulong)(unsigned int)(fcol2 + 0x80508030));
@@ -3458,7 +3458,7 @@ void ccMenuCtrl::Disp()
                 menuWindowPr->MakePacket(0, 1);
             }
 
-            n0 = sp * 56 / msp;
+            n0 = PS2_DIV(sp * 56, msp);
             menuWindowPr->SetDrawSize(n0, 8.0f);
             menuWindowPr->SetPos(84.0f + (6.0f + hsx) - 56.0f - 2.0f, 4.0f + (52.0f + y));
             menuWindowPr->SetColor((ulong)(unsigned int)(fcol2 + 0x80805030));
@@ -28101,7 +28101,7 @@ void ccMenuCtrl::Disp()
         {
             int col;
 
-            n = n * 100 / m;
+            n = PS2_DIV(n * 100, m); // (a party member a player plays: no maximum yet as a scene starts)
 
             if (n < 20) {
                 col = 2;

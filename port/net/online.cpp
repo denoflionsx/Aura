@@ -2092,10 +2092,13 @@ void pump()
             // IMOQ_TEST_PARTY=invite: invitations aren't accepted here; the game asks (the party
             // menu's question), for a test of answering it. IMOQ_TEST_PARTY=lead: this guest
             // invites as the host would (both guests of a dedicated server: mmo-server 6b).
+            // IMOQ_TEST_PARTY=join: accepts, never invites, even as the host (a host waiting in
+            // town for a runner's leader to join it and invite it).
             static const char* test_party_env = std::getenv("IMOQ_TEST_PARTY");
             static const bool test_party = test_party_env != nullptr;
             static const bool test_accept = test_party && std::strcmp(test_party_env, "invite") != 0;
             static const bool test_lead = test_party && std::strcmp(test_party_env, "lead") == 0;
+            static const bool test_join = test_party && std::strcmp(test_party_env, "join") == 0;
             if (test_party && g_session) {
                 static bool invited = false;
                 if (g_invite_from >= 0 && test_accept) {
@@ -2104,7 +2107,7 @@ void pump()
                     g_lead_story_mask = g_invite_story_mask;
                     g_invite_from = -1;
                 }
-                else if (!invited && (g_config.host || test_lead) && !g_party.in && g_have_info) {
+                else if (!invited && (g_config.host || test_lead) && !test_join && !g_party.in && g_have_info) {
                     // the first player whose record has come (not a server: they send none)
                     for (auto& [peer, r] : g_remotes) {
                         if (r.has_info && !is_server_locked(peer)) {
