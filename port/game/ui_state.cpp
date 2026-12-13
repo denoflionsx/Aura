@@ -1151,6 +1151,8 @@ ccChar* g_shown_target;
 ccChar* g_shown_by;
 } // namespace
 
+int PC_NetTradeCan(short* peers, short* n); // port/game/net_trade.cpp (request 65)
+
 void PC_UiShownHit(ccChar* target, ccChar* by)
 {
     g_shown_target = target;
@@ -1326,6 +1328,7 @@ void game_ui_state(imoq_ui_state* s)
     s->area_level = game->areaLevel;
     s->paused = game->pauseFlag;
     s->in_battle = game->inBattle;
+    s->trade_free = (short)PC_NetTradeCan(s->trade_peers, &s->trade_peer_count);
     s->erosion = saveData->erosion;
     if (sysLayer.view && ccSys) { // the camera, as ccCalcTagPos uses it
         memcpy(s->world_screen, sysLayer.view->world_screen, sizeof s->world_screen);

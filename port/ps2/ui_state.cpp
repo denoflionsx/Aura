@@ -127,6 +127,8 @@ namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
 std::atomic<unsigned long long> g_fx_hidden { 0 }, g_fx_hidden_party { 0 };
 std::atomic<int> g_dialog_req { 0 };
+std::atomic<int> g_trade_req { -1 };
+std::atomic<long long> g_trade_req_ms { 0 };
 std::deque<imoq_autosave> g_autosave; // (g_mutex)
 int g_name_kind = 0; // (g_mutex) the registration screen's asked-for action
 char g_name_text[32];
@@ -287,6 +289,15 @@ extern "C" void imoq_autosave_done(int file, int ok, const char* why)
     if (ps2::g_autosave.size() < 8) {
         ps2::g_autosave.push_back(a);
     }
+}
+
+extern "C" int imoq_ui_trade_request_take(void)
+{
+    int r = ps2::g_trade_req.exchange(-1, std::memory_order_acq_rel);
+    if (r >= 0 && static_cast<long long>(ps2::now_ms()) - ps2::g_trade_req_ms.load(std::memory_order_relaxed) > 1000) {
+        return -1; // (stale)
+    }
+    return r;
 }
 
 extern "C" int imoq_ui_dialog_take(void)

@@ -180,6 +180,10 @@ typedef struct imoq_trade_event {
 } imoq_trade_event;
 void imoq_trade_send(int peer, int kind, const imoq_trade_item* items, int n, int result);
 int imoq_trade_take(imoq_trade_event* e);
+/* The answer to a trade Kite asked for (the Party menu's Trade or a UI mod's trade_request, request
+   65), for UI mods' on("trade_request"): accepted (their list came), else reason ("declined",
+   "busy", "left"; a static string). */
+void imoq_trade_request_answer(int peer, int accepted, const char* reason);
 /* Mail (milestone 6): this player's mail from other players (imoq_mail.txt), oldest first; one's
    title, sender, body (lines split at '\n'), the sender's body (its photo) and whether read. */
 int imoq_mail_count(void);

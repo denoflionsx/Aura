@@ -787,11 +787,17 @@ where it would work.
 | `menu.act("party_invite", player)` | Asks the player to join Kite's party. `"offline"`, `"not here"` (no such player in the session), `"already in a party"` (Kite's; nobody can see whether they're in someone else's: they decline then), `"party full"`, `"not the party's leader"` (only its leader invites). |
 | `menu.act("party_leave")` | Leaves the party of players; its leader breaks it up. `"offline"`, `"not in a party"`. |
 | `menu.act("party_remove_player", player)` | The leader puts a player out. `"offline"`, `"not in a party"`, `"not the party's leader"`, `"not in the party"`. |
+| `menu.act("trade_request", player)` | Asks a player to trade, as the game's Party menu's Trade does: the game trades only with players in Kite's party whose characters are here. When they say yes, the game's Trade menus open on their items, and the trade goes on as with the game's (`game.trade`, `menu.act("trade")`). `"offline"`, `"not in the party"`, `"not here"` (in the party, elsewhere), `"busy"` (Kite in a menu or a fight, or a trade under way), `"no click"`. |
 
 The answer to an invitation comes to every mod as `on("party_invite", function(ev) ... end)`,
 `ev = { peer, name, accepted [, reason] }`, whether a mod, the F4 window or the party menu sent it.
 When `accepted` is false, `reason` is `"declined"` (also when they were in a party already),
 `"party full"` (it filled up meanwhile) or `"left"` (they left the session first).
+
+The answer to a trade Kite asked for comes the same way, as `on("trade_request", function(ev) ... end)`,
+`ev = { peer, name, accepted [, reason] }`, whether a mod or the game's Party menu asked. `accepted`:
+their items came and the Trade menus open. Otherwise `reason` is `"declined"` (they turned it down),
+`"busy"` (in another trade, or nothing they can trade) or `"left"` (they left the party first).
 
 ```lua
 for _, p in ipairs(game.players or {}) do

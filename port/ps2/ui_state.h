@@ -250,6 +250,9 @@ int imoq_ui_action_take(imoq_ui_action* out);
 /* dialog.next / dialog.choose (request 37): the newest asking, taken by the message window's check
    (message.cpp ccMessage::Check) within a second: 0 none, 1 OK, 2 + n choice n (0 or 1). */
 int imoq_ui_dialog_take(void);
+/* menu.act("trade_request", player) (request 65): the newest asking, taken by the game's trades
+   (net_trade.cpp) within a second: the player's peer, or -1 none. */
+int imoq_ui_trade_request_take(void);
 /* The registration screen's actions (request 43): the newest asking, taken by the screen's own loop
    (NameEntry.cpp) within a second: 0 none, else 1 OK on a message, 2/3 set the user / character
    name to text, 4 the grid's Enter (with text: the name being typed set first), 5 Default, 6 YES,
@@ -299,6 +302,11 @@ typedef struct imoq_ui_state {
     int area;         /* 0 town, 1 field, 2 dungeon (-1: none) */
     int server, town, field, dungeon, floor, block, area_level;
     int paused, in_battle;
+    /* Trades with other players (request 65: menu.act("trade_request")): whether Kite could ask for
+       one now (no trade under way, not in a fight; the host adds no menu open) and the players in
+       his party whose characters are here, to trade with (peers). */
+    short trade_free, trade_peer_count;
+    short trade_peers[2];
     unsigned frames;  /* game frames (buffer swaps) */
     imoq_ui_char party[IMOQ_UI_PARTY]; /* [0] Kite */
     imoq_ui_char target;
