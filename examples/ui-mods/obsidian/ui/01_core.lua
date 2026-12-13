@@ -24,6 +24,7 @@ settings.default{
   bag_sort = 1, bag_view = 1,
   pad_bar = 1, pad_double = true, pad_double_ms = 200, pad_more = true, pad_names = true, pad_view = 1, pad_glyphs = 1,
   toast_seconds = 4,
+  loot_auto = 1,        -- loot rolls: 1 ask, 2 always Need, 3 always Greed, 4 always Pass (game.loot_auto)
 }
 
 -- ---------------------------------------------------------------- colours (0xAARRGGBB)
