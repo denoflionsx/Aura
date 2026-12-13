@@ -92,6 +92,42 @@ uint8_t detect_fb_sample(uint64_t tex0)
 std::mutex g_inv_mutex;
 std::vector<const void*> g_inv_meshes;
 
+// Display lists can keep drawing a released mesh. Evict it again after its last draw.
+void Retire_Meshes(RenderFrame& frame)
+{
+    enum State { Released, Drawn, Pending };
+    static std::unordered_map<const void*, State> sRetiring;
+    auto& keys = frame.invalidated_meshes;
+    if (keys.empty() && sRetiring.empty()) {
+        return;
+    }
+    for (const void* key : keys) {
+        sRetiring[key] = Released;
+    }
+    auto mark_drawn = [](const auto& draws) {
+        for (const auto& draw : draws) {
+            if (auto found = sRetiring.find(draw.mesh_key); found != sRetiring.end()) {
+                found->second = Drawn;
+            }
+        }
+    };
+    mark_drawn(frame.static_meshes);
+    mark_drawn(frame.skinned_meshes);
+    mark_drawn(frame.shadow_volumes);
+    for (auto entry = sRetiring.begin(); entry != sRetiring.end();) {
+        if (entry->second == Drawn) {
+            entry->second = Pending;
+            ++entry;
+        }
+        else {
+            if (entry->second == Pending) {
+                keys.push_back(entry->first);
+            }
+            entry = sRetiring.erase(entry);
+        }
+    }
+}
+
 std::atomic<uint32_t> g_tex_inv_epoch { 1 };
 std::mutex g_tex_inv_mutex;
 std::vector<std::pair<const void*, uint32_t>> g_tex_inv_queue;
@@ -1428,6 +1464,7 @@ void PC_VkEndFrame(void)
         std::lock_guard<std::mutex> lock(render::g_inv_mutex);
         finished->invalidated_meshes.swap(render::g_inv_meshes);
     }
+    render::Retire_Meshes(*finished);
     {
         std::lock_guard<std::mutex> lock(render::g_pub_mutex);
         finished->frame_id = ++render::g_pub_seq;
