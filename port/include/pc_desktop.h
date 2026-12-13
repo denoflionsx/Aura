@@ -11,6 +11,7 @@ enum { PC_DT_PAGE_DISPLAY = 0, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_MODS
    information only. */
 enum { PC_DT_CHOICE = 0, PC_DT_TEXT, PC_DT_ACTION, PC_DT_INFO };
 
+int imoq_smooth_running(void);
 int imoq_dt_page_available(int page);
 
 /* A page opened (what it shows of the files and the mods is read then, and after a change it makes,

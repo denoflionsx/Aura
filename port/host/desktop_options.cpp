@@ -214,6 +214,7 @@ const std::vector<IniRow>& game_rows()
         { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
+        { "Smooth run cycles", "smooth-running", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
         { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
         { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
     };
@@ -223,7 +224,7 @@ const std::vector<IniRow>& game_rows()
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
             const std::string_view k = r.key;
-            if (k == "autosave" || k == "autosave-files" || k == "room-changes") {
+            if (k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running") {
                 v.push_back(r);
             }
         }
@@ -585,6 +586,11 @@ const Row* rows_of(int page, int* n)
 using namespace host::settings;
 using host::RenderSettings;
 namespace config = host::config;
+
+extern "C" int imoq_smooth_running()
+{
+    return truthy(config::get("smooth-running"));
+}
 
 extern "C" int imoq_dt_page_available(int page)
 {

@@ -3,7 +3,9 @@
 #include "math.h"
 #include <stdlib.h>
 #include <string.h>
+#include "pc_desktop.h"
 #include "system/anmctrl.h"
+#include "system/sysaxis.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
 #include "system/libcc3d.h"
@@ -3934,7 +3936,7 @@ static inline void SetMaterialUV(ccMaterial* material, int u, int v)
     material->v = v - material->chunk->cropV;
 }
 
-void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time)
+void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time, float run_blend)
 {
     char* work;
     work = (char*)(wp + 1);
@@ -3944,6 +3946,14 @@ void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time)
         ccAnmObjCtrl* ctrl = (ccAnmObjCtrl*)wp->ctrl;
         ccAnmCtrlFVec3_Set(s->tr, work, time, ctrl->flag.trans);
         ccAnmCtrlRot_Set(s->m2, work, time, ctrl->flag.rot);
+        if (run_blend > 0.0f && ctrl->flag.rot == 2) {
+            auto& rotation = anmChunk->RunRotations[wp->anmIndex - anmIndex];
+            sceVu0FVECTOR axis;
+            sceVu0CopyVector(axis, rotation.Axis);
+            axis[3] *= run_blend;
+            a2m(s->m2, axis);
+            sceVu0MulMatrix(s->m2, s->m2, rotation.Start);
+        }
         ccAnmCtrlFVec3_Set(s->m1, work, time, ctrl->flag.scale);
         ccAnmCtrlFloat_Set(s->tp, work, time, ctrl->flag.tp, 1.0f);
 
@@ -4424,6 +4434,15 @@ void ccAnm::NoteProcess()
     }
 }
 
+static float Run_Blend(const ccAnmChunk& clip, u32 time)
+{
+    const u32 jolt = clip.RunJolt;
+    if (!jolt || time <= jolt - 256 || time >= jolt + 256 || !imoq_smooth_running()) {
+        return 0.0f;
+    }
+    return (time - (jolt - 256)) / 512.0f;
+}
+
 int ccAnm::_AnimateForward(unsigned int addframe)
 {
     unsigned int fnow;
@@ -4458,8 +4477,9 @@ int ccAnm::_AnimateForward(unsigned int addframe)
     }
 
     if (addframe) {
+        const float run_blend = Run_Blend(*anmChunk, fdec);
         for (now = workRoot; now; now = now->next) {
-            SetAnmCtrlWork(now, addframe);
+            SetAnmCtrlWork(now, addframe, run_blend);
         }
     }
 
@@ -4493,8 +4513,9 @@ int ccAnm::_AnimateForward(unsigned int addframe)
         flg = 0;
         RewindAnm(this);
         overshoot = fmax ? (overshoot % fmax) : 0;
+        const float run_blend = Run_Blend(*anmChunk, overshoot);
         for (now = workRoot; now; now = now->next) {
-            SetAnmCtrlWork(now, overshoot);
+            SetAnmCtrlWork(now, overshoot, run_blend);
         }
         frameCnt = overshoot & 0xFF;
         frameNow = overshoot >> 8;

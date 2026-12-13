@@ -1,4 +1,5 @@
 #include "include/pc_frames.h"
+#include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
 #include "host/config_file.h"
 
@@ -756,6 +757,10 @@ void draw_menu()
     if (ImGui::BeginMenu("Game")) {
         ImGui::MenuItem("Graphics & Display", "F2", &g_graphics_visible);
         ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
+        bool smooth_running = imoq_smooth_running();
+        if (ImGui::MenuItem("Smooth run cycles", nullptr, &smooth_running)) {
+            config::set("smooth-running", smooth_running ? "true" : "");
+        }
 #ifdef IMOQ_HAVE_ASSETS
         ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
 #endif

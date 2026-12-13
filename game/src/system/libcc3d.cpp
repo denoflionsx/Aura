@@ -453,6 +453,7 @@ ccAnmChunk::~ccAnmChunk()
             }
         }
     }
+    ccFree(RunRotations);
     ccFree(indexTbl);
     ccFree(parentTbl);
 }

@@ -23,6 +23,11 @@ enum ccAnmOption {
     LIGHT_ENV_GLOBAL = 1,
 };
 
+struct RunRotation {
+    sceVu0FMATRIX Start;
+    sceVu0FVECTOR Axis;
+};
+
 class ccAnmChunk : public ccChunkBasis {
 public:
     /* 0x08 */ ccAnmChunk* next;
@@ -36,9 +41,12 @@ public:
     /* 0x28 */ int* parentTbl;
     /* 0x2C */ unsigned short flag;
 
+    u32 RunJolt; // 8.8 frame time, zero for unaffected clips
+    RunRotation* RunRotations;
+
     ~ccAnmChunk();
     void ConvLCNum2ALCNum(class ccStreamReader* readPtr, unsigned char*& dataPtr, class AnimationSlots& slots, unsigned short version);
-}; /* size 0x30 */
+};
 
 class ccAnmNote {
 public:
@@ -94,7 +102,7 @@ public:
     void DeleteAnmIndex();
     void ResetAnmCtrlWork(ccAnmCtrlWork*);
     void InitAnmCtrlWork(class ccAnmCtrl*, ccAnmIndex*);
-    void SetAnmCtrlWork(ccAnmCtrlWork*, int);
+    void SetAnmCtrlWork(ccAnmCtrlWork*, int, float run_blend);
     void HitEnable(int);
     void HitDisable();
     void ChangeClut(class ccClutChunk*, class ccClutChunk*);

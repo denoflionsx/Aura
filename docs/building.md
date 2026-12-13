@@ -152,6 +152,8 @@ Under **Game → Controller**, select a binding and press the new key or control
 | L1, R1, L2, R2 | Q, E, 1, 3 |
 | L3, R3, Start, Select | F, H, Enter, Backspace |
 
+Enable **Smooth run cycles** in **PC Settings → Game** or the toolbar’s **Game** menu to remove a brief jerk in some characters’ running animations. It defaults to off.
+
 In **PC Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same.
 
 Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.

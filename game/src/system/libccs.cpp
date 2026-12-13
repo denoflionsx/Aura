@@ -20,6 +20,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 #include <cstring>
 #include <iterator>
 #include <span>
+#include <string_view>
 
 ccStream* ccscRoot;
 ccStream* pcmTransStream;
@@ -990,6 +991,81 @@ void ccAnmChunk::ConvLCNum2ALCNum(ccStreamReader* readPtr, unsigned char*& dataP
 
 #include "system/anmctrl.cpp"
 
+static ccAnmCtrlRotLiner* Rotation_Track(ccAnmCtrl* controller)
+{
+    if (!controller || controller->ccstag != 0x102) {
+        return nullptr;
+    }
+    auto* object = static_cast<ccAnmObjCtrl*>(controller);
+    return object->flag.rot == 2 ? static_cast<ccAnmCtrlRotLiner*>(object->rot) : nullptr;
+}
+
+// Some run cycles reverse the spine for one frame near the end of the stride.
+static u32 Find_Run_Jolt(ccAnmChunk& clip)
+{
+    const std::string_view name = clip.index->name;
+    if (!name.starts_with("ANM_c") || !name.ends_with("run0") || clip.frameMax < 3) {
+        return 0;
+    }
+    for (const auto& entry : std::span(clip.indexTbl, clip.indexNum)) {
+        if (!std::string_view(entry.index->name).ends_with("_t0 spine")) {
+            continue;
+        }
+        auto* track = Rotation_Track(entry.ctrl);
+        if (!track) {
+            continue;
+        }
+        const u32 last_quarter = (clip.frameMax - 1) * 256 * 3 / 4;
+        u32 time = 0;
+        for (u32 index = 1; index < track->keyNum; ++index) {
+            auto& before = track->keyTbl[index - 1];
+            auto& after = track->keyTbl[index];
+            time += before.time;
+            if (before.time != 256 || after.time != 256 || time < last_quarter || time >= (clip.frameMax - 1) * 256) {
+                continue;
+            }
+            // Require two steps of at least one degree, more than 120 degrees apart.
+            constexpr float degree = 3.14159265f / 180.0f;
+            if (fabsf(before.axis[3]) < degree || fabsf(after.axis[3]) < degree) {
+                continue;
+            }
+            const float dot = sceVu0InnerProduct(before.axis, after.axis);
+            const bool same_sign = (before.axis[3] < 0.0f) == (after.axis[3] < 0.0f);
+            if ((same_sign ? dot : -dot) < -0.5f) {
+                return time;
+            }
+        }
+    }
+    return 0;
+}
+
+static void Prepare_Run_Blend(ccAnmChunk& clip)
+{
+    clip.RunJolt = Find_Run_Jolt(clip);
+    clip.RunRotations = nullptr;
+    if (!clip.RunJolt) {
+        return;
+    }
+
+    // Sample the whole skeleton on either side of the bad pose, including sparsely keyed limbs.
+    clip.RunRotations = static_cast<RunRotation*>(ccMalloc(clip.indexNum * sizeof(RunRotation)));
+    for (u32 index = 0; index < clip.indexNum; ++index) {
+        auto* track = Rotation_Track(clip.indexTbl[index].ctrl);
+        if (!track) {
+            continue;
+        }
+        auto& rotation = clip.RunRotations[index];
+        ccAnmCtrlRotLinerWork sample;
+        sceVu0FMATRIX end, inverse;
+        ccAnmCtrlRotLiner_Init(&sample, track);
+        ccAnmCtrlRotLiner_Set(rotation.Start, &sample, clip.RunJolt - 256);
+        ccAnmCtrlRotLiner_Set(end, &sample, 512);
+        sceVu0TransposeMatrix(inverse, rotation.Start);
+        sceVu0MulMatrix(end, end, inverse);
+        m2a(rotation.Axis, end);
+    }
+}
+
 // Converts indices, trims the chunk, links coordinates to parents
 void ccStream::MakeAnimeIndex(ccAnmChunk* anmChunk)
 {
@@ -1023,6 +1099,7 @@ void ccStream::MakeAnimeIndex(ccAnmChunk* anmChunk)
         }
         }
     }
+    Prepare_Run_Blend(*anmChunk);
 }
 
 static bool Resolve_Chunk(ccChunkIndex& entry, const ccStream& source)
