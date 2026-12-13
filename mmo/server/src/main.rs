@@ -210,7 +210,7 @@ fn usage() -> ! {
         "usage: imoq_mmo --build-base <disc.iso or its folder> [base.zip]\n\
          \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--port N] [--name S]\n\
          \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--frames N] [--content <dir>]\n\
-         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content]\n\
+         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls]\n\
          \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
@@ -226,7 +226,7 @@ const CONFIG_FILE: &str = "imoq_mmo.ini";
 
 /// The options that take a value, and those that are switches, as an options file names them.
 const CONFIG_VALUES: &[&str] = &["port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca", "moderator-commands", "gm-commands", "admin-commands"];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -326,6 +326,7 @@ fn args() -> Args {
             "--backups" => a.backups = v().parse().unwrap_or_else(|_| usage()),
             "--metrics" => a.metrics_s = v().parse().unwrap_or_else(|_| usage()),
             "--any-content" => a.any_content = true,
+            "--log-rolls" => field::LOG_ROLLS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--ws-port" => a.ws_port = Some(v().parse().unwrap_or_else(|_| usage())),
             "--no-websocket" => a.websocket = false,
             "--lobby" => a.lobby = Some(v()),
