@@ -273,6 +273,10 @@ pub struct Field {
     pub kills: Vec<(i32, Option<Peer>, [f32; 3])>,
     /// Who last hit each enemy (for `kills`).
     last_hit: std::collections::BTreeMap<EnemyId, Peer>,
+    /// Who sent each enemy's latest hit and whether an AI party member of theirs made it
+    /// (`AI_MEMBER`): the shown number says so (`T_SHOW_ONLY` p1 = peer + 1, p2 = 1 for an AI member),
+    /// for UI mods' damage source on every game.
+    hit_from: std::collections::BTreeMap<EnemyId, (Peer, bool)>,
     /// Game frames since the last player left (it closes after a while).
     pub empty_frames: u32,
     pub killed: Vec<EnemyId>,
@@ -304,8 +308,8 @@ pub struct Field {
     broken: std::collections::BTreeMap<Peer, std::collections::BTreeSet<usize>>,
     /// Where each player picked Grunty food up here (each player's own, as their game laid it out).
     foods: std::collections::BTreeMap<Peer, Vec<[f32; 3]>>,
-    /// Players the Spring of Myst here gave a gift (once a field: `SetFountain`).
-    springs: std::collections::BTreeSet<Peer>,
+    /// What the Spring of Myst here gave each player (once a field, up to three: `SetFountain`, `FountainMenu2`).
+    springs: std::collections::BTreeMap<Peer, Vec<i32>>,
 }
 
 /// A player's items as the server keeps them while they're here (mmo-server 5e): taken from their
@@ -419,6 +423,7 @@ impl Field {
             script_spawned: 0,
             kills: Vec::new(),
             last_hit: Default::default(),
+            hit_from: Default::default(),
             layout: None,
             spawners: Vec::new(),
             players: Vec::new(),
@@ -441,7 +446,7 @@ impl Field {
             told_used: Vec::new(),
             broken: std::collections::BTreeMap::new(),
             foods: std::collections::BTreeMap::new(),
-            springs: std::collections::BTreeSet::new(),
+            springs: std::collections::BTreeMap::new(),
         }
     }
 
@@ -1206,6 +1211,7 @@ impl Field {
                 // the client says it used, checked by the zone. The hitter's game shows only what
                 // the server sends (step: the hit; here: a refusal, shown as a miss).
                 self.zone.last_roll = None;
+                self.hit_from.insert(enemy, (peer, a.p[2] & AI_MEMBER != 0));
                 self.zone.player_hit(peer as PlayerId, enemy, a.p[1]);
                 let mut rolled = Vec::new();
                 if LOG_ROLLS.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1545,8 +1551,11 @@ impl Field {
         for ev in self.zone.take_events() {
             match ev {
                 Event::Hit { by, to: Who::Enemy(e), dmg, .. } => {
+                    let mut from = [0, 0]; // (p1, p2 of the shown number: who hit it)
                     if let Who::Player(p) = by {
                         self.last_hit.insert(e, p as Peer);
+                        let ai = self.hit_from.get(&e).is_some_and(|&(q, ai)| q == p as Peer && ai);
+                        from = [p as i32 + 1, ai as i32];
                     }
                     if let Some(en) = self.zone.enemies.iter().find(|x| x.id == e) {
                         self.struck.entry(en.kind).or_default()[if dmg > 0 {
@@ -1558,7 +1567,7 @@ impl Field {
                         }] += 1;
                     }
                     // everyone here sees the server's number, the hitter too
-                    let show = Affect { id: wire_id(e), t: proto::T_SHOW_ONLY + proto::T_HIT, p: [dmg, 0, 0] }.encode();
+                    let show = Affect { id: wire_id(e), t: proto::T_SHOW_ONLY + proto::T_HIT, p: [dmg, from[0], from[1]] }.encode();
                     for &o in &self.players {
                         out.push(Out::To { peer: o, data: show.clone(), reliable: true });
                     }
@@ -1579,6 +1588,7 @@ impl Field {
                     out.push(Out::Log(format!("{}: enemy {} (kind {kind}) died", self.name(), wire_id(enemy))));
                     let at = self.zone.enemies.iter().find(|x| x.id == enemy).map_or([0.0; 3], |x| x.pos);
                     let by = self.last_hit.remove(&enemy);
+                    self.hit_from.remove(&enemy);
                     if self.kills.len() < 256 {
                         self.kills.push((kind, by, at));
                     }
@@ -2044,19 +2054,27 @@ impl Field {
     fn spring_gift(&mut self, peer: Peer, thrown: i32, item: i32, at: [f32; 3], out: &mut Vec<Out>) {
         let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
         let at = self.near_copy(at, me);
-        let same = item >> 16 == thrown >> 16 && (0..10).contains(&(item >> 16)) && thrown & 0xFFFF != item & 0xFFFF;
+        // What the spring gives (menu.cpp: FountainMenu2): the gold or the silver axe alone (a lie);
+        // honest, one of the thrown kind (its table's next, the one before or itself); honest with
+        // one it can't change, that back and both axes. Up to three, once per player and field.
+        const AXES: [i32; 2] = [0x3003C, 0x3003D];
+        let given = self.springs.entry(peer).or_default().clone();
+        let kind = item >> 16 == thrown >> 16 && (0..10).contains(&(item >> 16));
+        let may = (AXES.contains(&item) || item == thrown || kind)
+            && !given.contains(&item)
+            && given.len() < 3
+            && !(kind && !AXES.contains(&item) && given.iter().any(|g| !AXES.contains(g)));
         let near = self.wrapped_dist(at, me) < BOX_REACH;
-        let again = self.springs.contains(&peer);
-        match item_key(item).filter(|_| same && near && !again) {
+        match item_key(item).filter(|_| may && near) {
             Some(key) => {
-                self.springs.insert(peer);
+                self.springs.entry(peer).or_default().push(item);
                 self.credit(peer, vec![key], "the Spring of Myst");
                 out.push(Out::Log(format!("{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: counted", self.name())));
             }
             None => out.push(Out::Log(format!(
                 "{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: not counted ({})",
                 self.name(),
-                if !same { "not the same kind" } else if !near { "not near them" } else { "the spring gave already" }
+                if !near { "not near them" } else if !given.is_empty() { "the spring gave already" } else { "not what a spring gives" }
             ))),
         }
     }

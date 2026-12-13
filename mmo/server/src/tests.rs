@@ -204,6 +204,10 @@ fn a_player_gets_a_field_its_enemies_and_their_experience() {
     ));
     assert!(dead_listed(&heard), "the dying enemy was listed dead, playing its death");
     assert!(heard.iter().any(|(p, d)| *p == owner && Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[0] != 0)), "the hitter is told the server's number");
+    assert!(
+        heard.iter().any(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[1] == g.id as i32 + 1 && a.p[2] == 0)),
+        "the shown number says who hit (their peer + 1; not an AI member)"
+    );
     run(&mut s, &mut g, &mut heard, 20, |_, _| {}, |_| false); // (a few snapshots more)
     let killed_at = heard.iter().position(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_KILLED && a.id == id)).unwrap();
     assert!(heard[killed_at..].iter().any(|(_, d)| d[0] == proto::K_ENEMIES && (0..d[1] as usize).any(|k| u16::from_le_bytes([d[12 + 34 * k], d[13 + 34 * k]]) == id)), "still listed after its experience");
@@ -2362,6 +2366,7 @@ fn grunty_food_and_the_spring_are_sources() {
     let t = tables();
     let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
     f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.enter(Player::new(&t, 2, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
     f.step();
     let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
     let food = |item: i32, x: f32| proto::Loot::Food { item, pos: [x, 0.0, 0.0] };
@@ -2374,5 +2379,11 @@ fn grunty_food_and_the_spring_are_sources() {
     assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0x1_0002))), "another kind of equipment");
     assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0xF_0002))), "not equipment");
     assert!(counted(&f.take_loot(1, spring(0x0_0001, 0x0_0002))), "the next rank");
-    assert!(!counted(&f.take_loot(1, spring(0x0_0002, 0x0_0003))), "once a field");
+    assert!(!counted(&f.take_loot(1, spring(0x0_0002, 0x0_0003))), "one of the kind a field");
+    // honest with one it can't change: it back and both axes (a report: all three were taken back)
+    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x9_0029))), "the thrown one back");
+    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003C))), "the gold axe");
+    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "the silver axe");
+    assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "not an axe twice");
+    assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x9_002A))), "three at most");
 }
