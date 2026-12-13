@@ -16256,12 +16256,18 @@ void ccMenuCtrl::Disp()
                     case 1:
                         drainItemCnt = 1;
                         drainItem[0] = 0x3003C;
+#ifdef PC_PORT
+                        PC_NetSpringGift(cmndTargetPrev, itemNum, drainItem[0]); // (the gold axe: an mmo server counts it)
+#endif
                         waitCount = 10;
                         proccess = 17;
                         break;
                     case 2:
                         drainItemCnt = 1;
                         drainItem[0] = 0x3003D;
+#ifdef PC_PORT
+                        PC_NetSpringGift(cmndTargetPrev, itemNum, drainItem[0]); // (the silver axe)
+#endif
                         waitCount = 10;
                         proccess = 17;
                         break;
@@ -16357,6 +16363,11 @@ void ccMenuCtrl::Disp()
                             drainItem[0] = itemNum;
                             drainItem[1] = 0x3003C;
                             drainItem[2] = 0x3003D;
+#ifdef PC_PORT
+                            for (i = 0; i < 3; i++) { // (honest with one it can't change: it back, and both axes)
+                                PC_NetSpringGift(cmndTargetPrev, itemNum, drainItem[i]);
+                            }
+#endif
                             waitCount = 10;
                             proccess = 17;
                         }
