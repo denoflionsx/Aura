@@ -79,6 +79,7 @@ int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n);
    1 the server kept it, 2 it refused (why), 0 nothing new. */
 int imoq_character_state(void);
 int imoq_character_serial(void); /* another session's, or slot's, character has another number */
+int imoq_character_key(char* out, int size); /* the server's character as a file name (server, slot); 0 none */
 int imoq_slot_auto(void); /* state 4, a character to be chosen: --slot's, else the one played last */
 void imoq_online_leave(void); /* the session left (its pump stopped), as at exit */
 void imoq_sleep_ms(int ms);
