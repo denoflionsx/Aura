@@ -63,6 +63,29 @@ fn a_different_build_is_refused() {
 }
 
 #[test]
+fn another_commit_is_refused_with_both_named() {
+    assert!(!VERSION.is_empty(), "built without git: no version to check");
+    let other = "0123456789abcdef0123456789abcdef01234567";
+    let mut h = Host::bind("127.0.0.1:0", HostConfig { name: "Server".into(), build: 6, version: other.into(), ..Default::default() }).unwrap();
+    let mut g = Guest::connect(h.local_addr().unwrap(), "Newer", 6, "c").unwrap();
+    let (mut hev, mut gev) = (Vec::new(), vec![Vec::new()]);
+    let mine = &VERSION[..7];
+    assert!(pump(&mut h, &mut [&mut g], &mut hev, &mut gev, |_, g| g[0].iter().any(
+        |e| matches!(e, Event::Failed { why } if why.contains("the server runs 0123456") && why.contains(&format!("yours is {mine}")) && why.contains("Update the game"))
+    )));
+    assert!(h.peers().is_empty());
+
+    // the same commit joins; a host that names none takes any
+    for version in [VERSION, ""] {
+        let mut h = Host::bind("127.0.0.1:0", HostConfig { name: "Server".into(), build: 6, version: version.into(), ..Default::default() }).unwrap();
+        let mut g = Guest::connect(h.local_addr().unwrap(), "Same", 6, "c").unwrap();
+        let (mut hev, mut gev) = (Vec::new(), vec![Vec::new()]);
+        assert!(pump(&mut h, &mut [&mut g], &mut hev, &mut gev, |h, _| h.iter().any(|e| matches!(e, Event::Joined { .. }))));
+    }
+    assert!(version_meets("abc", "") && version_meets("", "abc") && !version_meets("abc", "abd"));
+}
+
+#[test]
 fn a_leaving_guest_is_announced() {
     let mut h = host(1);
     let addr = h.local_addr().unwrap();

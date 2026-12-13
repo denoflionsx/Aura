@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 use store::{Account, Store};
 
 /// The game's online build (port/net/online_build.h): clients of another build are refused.
-const ONLINE_BUILD: u32 = 7;
+const ONLINE_BUILD: u32 = 8;
 /// The server's loop: messages are taken and sent on 60 times a second.
 const FRAMES_PER_SECOND: u32 = 60;
 /// Server frames to one of the game's: the places step at the game's own pace
@@ -2521,7 +2521,7 @@ impl Server {
         let check = content.filter(|_| !args.any_content);
         host.check = Box::new(move |h| {
             if h.build != ONLINE_BUILD {
-                return Err("different game version".into());
+                return Err(imoq_net::VERSION_REFUSED.into());
             }
             match &check {
                 Some(c) if !c.fingerprints.iter().any(|f| f == h.content) => {

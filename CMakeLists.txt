@@ -169,6 +169,14 @@ add_library(imoq_net STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/net/net.cpp")
 target_include_directories(imoq_net PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(imoq_net PRIVATE -Wall -Wextra)
 target_link_libraries(imoq_net PUBLIC Threads::Threads)
+# The commit, checked when games and servers meet (cmake/version.cmake: looked at every build)
+set(IMOQ_VERSION_DIR "${CMAKE_BINARY_DIR}/generated")
+add_custom_target(imoq_version
+    COMMAND "${CMAKE_COMMAND}" "-DSRC=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${IMOQ_VERSION_DIR}/imoq_version.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.cmake"
+    BYPRODUCTS "${IMOQ_VERSION_DIR}/imoq_version.h")
+add_dependencies(imoq_net imoq_version)
+target_include_directories(imoq_net PRIVATE "${IMOQ_VERSION_DIR}")
 if(EMSCRIPTEN)
     target_link_options(imoq_net PUBLIC -lwebsocket.js) # (the browser's WebSocket in place of UDP: net.cpp)
 endif()
