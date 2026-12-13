@@ -5,6 +5,8 @@
 
 #include "host/config_file.h"
 #include "host/debug_overlay.h"
+#include "include/pc_loc.h"
+#include "ps2/loc.h"
 #include "host/input.h"
 #include "host/overlay_online.h"
 #include "include/pc_hud.h"
@@ -51,6 +53,7 @@ bool g_menu = false; // (`: the UI mods window)
 bool g_keys_blocked = false; // (the chat, mail or board box has the keyboard: input::block_keyboard)
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f;
+size_t g_applied_font = 0; // (the translation font's size when the fonts were made: PC_LocFont)
 unsigned g_fonts_gen = 0;
 Clock::time_point g_last;
 bool g_want_mouse = false, g_typing = false;
@@ -143,7 +146,7 @@ ImGuiKey imgui_key(int sc)
 void apply_scale(float pixel_ratio)
 {
     float total = std::clamp(pixel_ratio * host::settings::get().imgui_scale, 0.5f, 6.0f);
-    if (std::fabs(total - g_applied_scale) < 0.01f) {
+    if (std::fabs(total - g_applied_scale) < 0.01f && g_applied_font == PC_LocFont().size()) {
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
@@ -155,6 +158,13 @@ void apply_scale(float pixel_ratio)
     cfg.SizePixels = std::round(13.0f * total);
     cfg.OversampleH = cfg.OversampleV = 2;
     io.Fonts->AddFontDefault(&cfg);
+    if (const std::vector<unsigned char>& lang = PC_LocFont(); !lang.empty()) { // (a translation's letters: docs/translations.md)
+        ImFontConfig more = cfg;
+        more.MergeMode = true;
+        more.FontDataOwnedByAtlas = false;
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &more);
+    }
+    g_applied_font = PC_LocFont().size();
     g_applied_scale = total;
 }
 
@@ -185,27 +195,27 @@ void draw_menu()
     {
         namespace ou = host::overlay::online_ui;
         bool online_on = online::started();
-        ImGui::TextDisabled("Online:");
+        ImGui::TextDisabled("%s", TR("Online:"));
         ImGui::SameLine();
-        if (ImGui::SmallButton(ou::g_online_visible ? "Session (F4): hide" : "Session (F4)")) {
+        if (ImGui::SmallButton(ou::g_online_visible ? TR("Session (F4): hide###session") : TR("Session (F4)###session"))) {
             ou::g_online_visible = !ou::g_online_visible;
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Kite's look (F7)")) {
+        if (ImGui::SmallButton(TR("Kite's look (F7)"))) {
             ou::g_look_visible = !ou::g_look_visible;
         }
         ImGui::BeginDisabled(!online_on);
         ImGui::SameLine();
-        if (ImGui::SmallButton("Chat (T)") && !ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible) {
+        if (ImGui::SmallButton(TR("Chat (T)")) && !ou::g_chat_open && !ou::g_mail_visible && !ou::g_bbs_visible) {
             ou::open_chat();
             g_menu = false; // (the keyboard goes to the box)
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Mail (F6)")) {
+        if (ImGui::SmallButton(TR("Mail (F6)"))) {
             if (ou::g_mail_visible) ou::close_mail(); else ou::open_mail();
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Board (F8)")) {
+        if (ImGui::SmallButton(TR("Board (F8)"))) {
             if (ou::g_bbs_visible) ou::close_bbs(); else ou::open_bbs();
         }
         ImGui::EndDisabled();

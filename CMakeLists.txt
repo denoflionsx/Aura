@@ -150,6 +150,7 @@ target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-u
 target_compile_options(ps2rt PRIVATE -O3)
 find_package(Threads REQUIRED)
 target_link_libraries(ps2rt PUBLIC Threads::Threads)
+target_link_libraries(ps2rt PUBLIC imoq_loc)
 if(WIN32)
     target_link_libraries(ps2rt PUBLIC ws2_32) # the test hook's PINE server (ps2/pine_server.cpp)
 endif()
@@ -165,7 +166,14 @@ target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is
 
 # ---- online sessions (docs/online.md) ----
 
+# The port's own text's translations (port/loc/loc.cpp, docs/translations.md): the lookups, filled
+# at start-up by port/ps2/loc_load.cpp
+add_library(imoq_loc STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/loc/loc.cpp")
+target_include_directories(imoq_loc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_link_libraries(imoq_loc PUBLIC Threads::Threads)
+
 add_library(imoq_net STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/net/net.cpp")
+target_link_libraries(imoq_net PUBLIC imoq_loc)
 target_include_directories(imoq_net PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(imoq_net PRIVATE -Wall -Wextra)
 target_link_libraries(imoq_net PUBLIC Threads::Threads)
@@ -735,6 +743,11 @@ endif()
 enable_testing()
 add_test(NAME net_test COMMAND net_test 20)
 set_tests_properties(net_test PROPERTIES TIMEOUT 60)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    # lang/game.json and lang/ui.json list every translatable string (docs/translations.md)
+    add_test(NAME lang_strings COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_lang.py" --check)
+endif()
 if(NOT IMOQ_BUILD_GAME AND NOT IMOQ_WEB)
     add_executable(config_test tools/config_test.cpp)
     target_compile_options(config_test PRIVATE -UNDEBUG)

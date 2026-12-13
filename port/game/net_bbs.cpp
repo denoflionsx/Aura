@@ -16,6 +16,7 @@
 #include "source/ccSaveData.h"
 #include "string.h"
 #include "stdio.h"
+#include "pc_loc.h"
 #include "../net/presence.h"
 #include "../ps2/changelog.h"
 
@@ -28,7 +29,7 @@ const int kPosts = 256;       // the newest shown
 const int kWidth = 38;        // characters a board line holds
 const int kLines = 24;
 
-const char* kChangelogThread = "IMOQ Online changelog";
+const char* kChangelogThread = TRGN("IMOQ Online changelog");
 
 struct Post {
     bool news;                // the changelog's (index: its post), else a player's
@@ -124,7 +125,7 @@ void build()
             if (!imoq_changelog_get(p.index, p.title, sizeof p.title, body, sizeof body, &read)) {
                 break;
             }
-            snprintf(thread, sizeof thread, "%s", kChangelogThread);
+            snprintf(thread, sizeof thread, "%s", PC_LocGameText(kChangelogThread));
             snprintf(p.author, sizeof p.author, "IMOQ");
         }
         else if (!imoq_bbs_get(i, thread, sizeof thread, p.title, sizeof p.title, p.author, sizeof p.author, body, sizeof body, &read)) {

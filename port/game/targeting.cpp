@@ -17,6 +17,7 @@
 #include "source/gamectrl.h"
 #include "source/party.h"
 #include "stdio.h"
+#include "pc_loc.h"
 #include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
 
@@ -148,7 +149,7 @@ void PC_TargetFrame()
         }
         if (found) {
             g_lock = found;
-            say("Target: %s", name_of(found));
+            say(TR("Target: %s"), name_of(found));
             ps2_log("[target] a UI mod locked %s", name_of(found));
         }
         else {
@@ -159,28 +160,28 @@ void PC_TargetFrame()
         if (r == IMOQ_TARGET_NEXT || r == IMOQ_TARGET_PREV) {
             ccChar* c = step(r == IMOQ_TARGET_NEXT ? 1 : -1);
             if (!c) {
-                PC_ActionsSay("No enemy near.");
+                PC_ActionsSay(TR("No enemy near."));
                 continue;
             }
             g_lock = c;
-            say("Target: %s", name_of(c));
+            say(TR("Target: %s"), name_of(c));
             ps2_log("[target] locked %s", name_of(c));
         }
         else if (r == IMOQ_TARGET_CLEAR) {
             if (g_lock) {
                 g_lock = 0;
-                PC_ActionsSay("Target released.");
+                PC_ActionsSay(TR("Target released."));
             }
         }
         else if (r >= IMOQ_TARGET_ALLY && r < IMOQ_TARGET_ALLY + 3) {
             int k = r - IMOQ_TARGET_ALLY;
             ccChar* c = ccPartyManager.GetMemberChar(k);
             if (!c) {
-                PC_ActionsSay("No one in that place.");
+                PC_ActionsSay(TR("No one in that place."));
                 continue;
             }
             g_ally = k;
-            say("Heals go to %s.", name_of(c));
+            say(TR("Heals go to %s."), name_of(c));
         }
     }
 }

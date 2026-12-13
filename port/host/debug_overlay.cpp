@@ -2,6 +2,8 @@
 #include "include/pc_frames.h"
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
+#include "include/pc_loc.h"
+#include "ps2/loc.h"
 #include "host/overlay_online.h"
 #include "host/config_file.h"
 
@@ -96,6 +98,7 @@ int g_confirm = 0;             // asking to confirm: 1 restart, 2 quit (issue #1
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f, g_applied_density = 0.0f;
 bool g_dpi_dirty = true;
+size_t g_applied_font = 0; // (the translation font's size when the fonts were made: PC_LocFont)
 
 double process_ram_mib()
 {
@@ -129,7 +132,7 @@ void apply_dpi_and_scale()
     if (pd < 0.5f || pd > 8.0f) pd = 1.0f;
 
     float total = std::clamp((ds / pd) * settings::get().imgui_scale, 0.5f, 4.0f);
-    if (!g_dpi_dirty && std::fabs(total - g_applied_scale) < 0.01f && std::fabs(pd - g_applied_density) < 0.01f) return;
+    if (!g_dpi_dirty && std::fabs(total - g_applied_scale) < 0.01f && std::fabs(pd - g_applied_density) < 0.01f && g_applied_font == PC_LocFont().size()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     ImGui::GetStyle() = g_base_style;
@@ -140,6 +143,13 @@ void apply_dpi_and_scale()
     cfg.SizePixels = std::round(13.0f * total * pd);
     cfg.OversampleH = cfg.OversampleV = 2;
     io.Fonts->AddFontDefault(&cfg);
+    if (const std::vector<unsigned char>& lang = PC_LocFont(); !lang.empty()) { // (a translation's letters: docs/translations.md)
+        ImFontConfig more = cfg;
+        more.MergeMode = true;
+        more.FontDataOwnedByAtlas = false;
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &more);
+    }
+    g_applied_font = PC_LocFont().size();
 #if IMGUI_VERSION_NUM >= 19200
     ImGui::GetStyle().FontScaleMain = 1.0f / pd;
 #else
@@ -783,7 +793,7 @@ void draw_confirm()
     if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextUnformatted(g_confirm == 1 ? "Restart the game from its start? Unsaved progress is lost." : "Quit the game? Unsaved progress is lost.");
         if (online::started()) {
-            ImGui::TextDisabled("You leave the online session.");
+            ImGui::TextDisabled("%s", TR("You leave the online session."));
         }
         ImGui::Spacing();
         if (ImGui::Button(g_confirm == 1 ? "Restart" : "Quit", ImVec2(px(100), 0))) {
@@ -831,7 +841,7 @@ void draw_menu()
 #ifdef IMOQ_HAVE_ASSETS
         ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
 #endif
-        ImGui::MenuItem("Kite's look", "F7", &g_look_visible);
+        ImGui::MenuItem(TR("Kite's look"), "F7", &g_look_visible);
         ImGui::Separator();
         RenderSettings s = settings::get();
         if (ImGui::MenuItem("Edit HUD Layout", nullptr, &s.hud_edit_mode)) settings::set(s);
@@ -840,13 +850,13 @@ void draw_menu()
         if (ImGui::MenuItem("Quit...")) ask_quit();
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Online")) {
-        ImGui::MenuItem("Session and lobby", "F4", &g_online_visible);
-        if (ImGui::MenuItem("Chat", "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
+    if (ImGui::BeginMenu(TR("Online###online_menu"))) {
+        ImGui::MenuItem(TR("Session and lobby"), "F4", &g_online_visible);
+        if (ImGui::MenuItem(TR("Chat"), "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
             open_chat();
             g_menu_visible = sControllerMenu;
         }
-        if (ImGui::MenuItem("Mail", "F6", g_mail_visible, online_on)) {
+        if (ImGui::MenuItem(TR("Mail"), "F6", g_mail_visible, online_on)) {
             if (g_mail_visible) {
                 close_mail();
             }
@@ -854,7 +864,7 @@ void draw_menu()
                 open_mail();
             }
         }
-        if (ImGui::MenuItem("Board", "F8", g_bbs_visible, online_on)) {
+        if (ImGui::MenuItem(TR("Board"), "F8", g_bbs_visible, online_on)) {
             if (g_bbs_visible) {
                 close_bbs();
             }

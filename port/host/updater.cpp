@@ -2,6 +2,7 @@
 
 #include "assets/json.h"
 #include "host/config_file.h"
+#include "include/pc_loc.h"
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
 
@@ -232,9 +233,9 @@ std::string curl(const std::string& url, const fs::path& output, bool checking)
         e = e.substr(6);
     }
     if (e.rfind("(60)", 0) == 0) {
-        return "the server's certificate isn't trusted (update-ca in imoq.ini)";
+        return TRG("the server's certificate isn't trusted (update-ca in imoq.ini)");
     }
-    return code < 0 ? "curl couldn't be run" : e.empty() ? "curl failed (" + std::to_string(code) + ")" : e;
+    return code < 0 ? std::string(TRG("curl couldn't be run")) : e.empty() ? PC_LocFormat(TRG("curl failed ({0})"), { std::to_string(code) }) : e;
 }
 
 std::string sha256_file(const fs::path& p)
@@ -339,7 +340,7 @@ void check_now()
     fs::path body = work() / "update.json";
     std::string err = curl(url, body, true);
     if (!err.empty()) {
-        fail("Couldn't check: " + err);
+        fail(PC_LocFormat(TRG("Couldn't check: {0}"), { err }));
         return;
     }
     assets::Json manifest;
@@ -347,7 +348,7 @@ void check_now()
         manifest = assets::parse(read_file(body));
     }
     catch (const std::exception&) {
-        fail("The update file isn't valid");
+        fail(TRG("The update file isn't valid"));
         return;
     }
     const auto* commit = manifest.find("commit");
@@ -355,7 +356,7 @@ void check_now()
     const auto* purl = pkg ? pkg->find("url") : nullptr;
     const auto version = commit ? trim(commit->str()) : std::string();
     if (version.empty() || !purl || purl->str().empty()) {
-        fail(std::string("The update file has no ") + kPlatform + " package");
+        fail(PC_LocFormat(TRG("The update file has no {0} package"), { kPlatform }));
         return;
     }
     std::string package = purl->str();
@@ -369,7 +370,7 @@ void check_now()
     const auto* sha = pkg->find("sha256");
     const auto* notes = manifest.find("notes");
     if ((built && (!built->is_int() || built->as_int() < 0)) || (size && (!size->is_int() || size->as_int() < 0))) {
-        fail("Invalid build date or package size");
+        fail(TRG("Invalid build date or package size"));
         return;
     }
     std::lock_guard lock(g_mutex);
@@ -399,17 +400,17 @@ void download_now()
     fs::remove(out, ec);
     std::string err = curl(url, out, false);
     if (!err.empty()) {
-        fail("Couldn't download: " + err);
+        fail(PC_LocFormat(TRG("Couldn't download: {0}"), { err }));
         return;
     }
     uint64_t len = fs::file_size(out, ec);
     if (ec || (size && len != size)) {
-        fail("The download is the wrong size");
+        fail(TRG("The download is the wrong size"));
         return;
     }
     if (!sha.empty() && sha256_file(out) != sha) {
         fs::remove(out, ec);
-        fail("The download doesn't match its checksum");
+        fail(TRG("The download doesn't match its checksum"));
         return;
     }
     std::lock_guard lock(g_mutex);
@@ -496,7 +497,7 @@ void check(bool automatic)
         }
         if (g_state.installed.empty()) {
             g_state.phase = Phase::Failed;
-            g_state.error = "A development build: not updated";
+            g_state.error = TRG("A development build: not updated");
             return;
         }
         g_state.phase = Phase::Checking;
@@ -535,12 +536,12 @@ bool install()
     const auto staging = workspace / "new";
     fs::remove_all(staging, ec);
     if (ec || !fs::create_directories(staging, ec)) {
-        return fail("Couldn't prepare the update folder");
+        return fail(TRG("Couldn't prepare the update folder"));
     }
     // Keep tar arguments relative for non-ASCII install paths on Windows.
     const auto errors = workspace / "tar.err";
     if (run({ system_tool("tar"), "-xf", "package", "-C", "new" }, workspace / "tar.out", errors) != 0) {
-        return fail("Couldn't unpack the package: " + trim(read_file(errors)));
+        return fail(PC_LocFormat(TRG("Couldn't unpack the package: {0}"), { trim(read_file(errors)) }));
     }
     fs::path root = staging;
     auto entry = fs::directory_iterator(staging, ec);
@@ -551,18 +552,18 @@ bool install()
         }
     }
     if (ec) {
-        return fail("Couldn't read the update folder");
+        return fail(TRG("Couldn't read the update folder"));
     }
     if (!fs::is_regular_file(root / kExe, ec) || trim(read_file(root / "version.txt")) != version) {
-        return fail("The download doesn't match the Aura release");
+        return fail(TRG("The download doesn't match the Aura release"));
     }
     if (older(built_of(folder), built_of(root))) {
         fs::remove_all(staging, ec);
-        return fail("The package is older than the game installed here: not installed");
+        return fail(TRG("The package is older than the game installed here: not installed"));
     }
     std::vector<fs::path> files;
     if (!list_files(root, files)) {
-        return fail("Couldn't read the full update package");
+        return fail(TRG("Couldn't read the full update package"));
     }
     files.emplace_back("version.txt");
     // Keep backups until all files are in place.
@@ -582,12 +583,12 @@ bool install()
         const auto target = folder / relative;
         fs::create_directories(target.parent_path(), ec);
         if (ec) {
-            return rollback("Couldn't create the folder for " + relative.u8string() + ": " + ec.message());
+            return rollback(PC_LocFormat(TRG("Couldn't create the folder for {0}: {1}"), { relative.u8string(), ec.message() }));
         }
         fs::path old;
         if (fs::exists(target, ec)) {
             if (!fs::is_regular_file(target, ec)) {
-                return rollback("Expected a file at " + relative.u8string());
+                return rollback(PC_LocFormat(TRG("Expected a file at {0}"), { relative.u8string() }));
             }
             old = old_name(target, ec);
             if (!ec) {
@@ -595,7 +596,7 @@ bool install()
             }
         }
         if (ec) {
-            return rollback("Couldn't move " + relative.u8string() + " aside: " + ec.message());
+            return rollback(PC_LocFormat(TRG("Couldn't move {0} aside: {1}"), { relative.u8string(), ec.message() }));
         }
         fs::rename(root / relative, target, ec);
         if (ec) {
@@ -603,7 +604,7 @@ bool install()
                 std::error_code e;
                 fs::rename(old, target, e);
             }
-            return rollback("Couldn't put " + relative.u8string() + " in place: " + ec.message());
+            return rollback(PC_LocFormat(TRG("Couldn't put {0} in place: {1}"), { relative.u8string(), ec.message() }));
         }
         moved.emplace_back(target, old);
     }

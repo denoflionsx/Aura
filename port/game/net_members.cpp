@@ -45,6 +45,7 @@
 #include "source/event.h"
 #include "string.h"
 #include "stdio.h"
+#include "pc_loc.h"
 #include "math.h"
 #include "stdint.h"
 #include "../net/presence.h"
@@ -821,8 +822,8 @@ void PC_NetMembersFrame()
             int id = ccPartyManager.memberID[place];
             if (ccPartyManager.memberChar[place] && id > 0 && !by_id(id)) {
                 char line[96];
-                snprintf(line, sizeof line, "%s left your party: in another player's party, its leader's members come along.",
-                    ccGetCharParam(id) && ccGetCharParam(id)->base.name ? ccGetCharParam(id)->base.name : "A member");
+                snprintf(line, sizeof line, TR("%s left your party: in another player's party, its leader's members come along."),
+                    ccGetCharParam(id) && ccGetCharParam(id)->base.name ? ccGetCharParam(id)->base.name : TR("A member"));
                 imoq_party_notice(line);
                 ps2_log("[party] Kite's own member %d leaves: Kite is in another player's party", id);
                 ccPartyManager.DelMember(place);

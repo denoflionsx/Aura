@@ -1529,6 +1529,12 @@ int unpack_fonts(const Elf& elf, const fs::path& out)
 
 } // namespace
 
+// The game's Shift-JIS as UTF-8 (port/ps2/loc_load.cpp: game text shown in an ImGui window).
+std::string decode_game_text(const std::string& game)
+{
+    return decode(game);
+}
+
 // text.unpack: TEXT/<unit>.json for every unit. The count written.
 int unpack_text(const fs::path& out)
 {
@@ -2324,6 +2330,19 @@ void patch_items(Patcher& pt, const Json& tables, const std::string& unit)
 }
 
 } // namespace
+
+// UTF-8 as the game's Shift-JIS (with the «XX» byte escapes TEXT/<unit>.json uses), for the port's own
+// translated text (port/ps2/loc_load.cpp). False when a character has no Shift-JIS form.
+bool encode_game_text(const std::string& utf8, std::string* out)
+{
+    try {
+        *out = encode(utf8);
+        return true;
+    }
+    catch (const std::exception&) {
+        return false;
+    }
+}
 
 // The asset overlay's text: every TEXT/<unit>.json of DIR changed since the tree was unpacked, written
 // into the game's tables. The count of tables patched.

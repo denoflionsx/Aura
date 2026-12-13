@@ -1,5 +1,6 @@
 // SDL3 host backend: DPI-aware window, Native Vulkan renderer (default) or legacy SDL_Renderer, input, and audio.
 #include "include/pc_frames.h"
+#include "include/pc_loc.h"
 #include "host/config_file.h"
 #if __has_include("host/updater.h") // (the online branch's: updates from inside the game)
 #include "host/updater.h"
@@ -85,7 +86,7 @@ void update_title()
     if (online::started()) {
         online::Party p = online::party();
         if (p.in) {
-            t += p.leading ? " - party leader" : " - party member";
+            t += p.leading ? TR(" - party leader") : TR(" - party member");
         }
     }
     if (t != g_title_shown) {

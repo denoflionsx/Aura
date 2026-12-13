@@ -340,6 +340,7 @@ namespace {
 Edits g_edits;
 fs::path g_mods;
 std::vector<std::string> g_loaded; // (the mods this session mounted, in order; g_loaded_mutex)
+std::vector<fs::path> g_folders;  // (their folders, archives' unpacked copies; g_loaded_mutex)
 std::mutex g_loaded_mutex;         // (the overlay's Mods window reads it while start-up mounts them)
 void loaded_add(const std::string& name)
 {
@@ -358,6 +359,7 @@ int mods_mount(const fs::path& mods)
     {
         std::lock_guard<std::mutex> lock(g_loaded_mutex);
         g_loaded.clear();
+        g_folders.clear();
     }
     if (!fs::is_directory(mods, ec)) {
         return 0;
@@ -398,6 +400,10 @@ int mods_mount(const fs::path& mods)
             ps2_log("[mods] %s", mod.filename().u8string().c_str());
             loaded_add(mod.filename().u8string());
             content_add_folder(mod.filename().u8string(), folder);
+            {
+                std::lock_guard<std::mutex> lock(g_loaded_mutex);
+                g_folders.push_back(folder);
+            }
             count++;
         }
     }
@@ -775,6 +781,12 @@ std::vector<ModEntry> mods_list()
         out.push_back(m);
     }
     return out;
+}
+
+std::vector<fs::path> mods_folders()
+{
+    std::lock_guard<std::mutex> lock(g_loaded_mutex);
+    return g_folders;
 }
 
 std::vector<std::string> mods_loaded()

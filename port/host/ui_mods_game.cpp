@@ -4,6 +4,7 @@
 #include "host/ui_mods_internal.h"
 
 #include "host/debug_overlay.h"
+#include "include/pc_loc.h"
 #include "host/host.h"
 #include "ps2/ps2.h"
 #if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu: game.actions)
@@ -1007,7 +1008,7 @@ void build_loot(lua_State* L, const imoq_ui_state&)
         }
         lua_setfield(L, -2, "players");
         if (o.decided && o.winner == -2) { // someone out of view (an mmo server's)
-            set_str(L, "winner_name", "Someone");
+            set_str(L, "winner_name", TR("Someone"));
         }
         else if (o.decided && o.winner >= 0) {
             for (const online::LootPick& p : o.picks) {
