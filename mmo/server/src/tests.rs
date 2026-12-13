@@ -51,7 +51,7 @@ fn server(tag: &str) -> Server {
     std::fs::create_dir_all(&data).unwrap();
     let args = Args { any_content: true, ..test_args(&data) };
     let store = Store::open(&data).unwrap();
-    Server::new("127.0.0.1:0", tables(), args, store).unwrap()
+    Server::new(tables(), args, store).unwrap()
 }
 
 fn info(name: &str) -> Vec<u8> {
@@ -1358,8 +1358,9 @@ fn players_with_other_game_data_are_turned_away() {
     std::fs::write(base.join("SYSTEM.CNF"), "BOOT2 = cdrom0:\\SLUS_205.64;1\r\n").unwrap();
     let args = Args { base: base.clone(), metrics_s: 0, ..test_args(&data) };
     let store = Store::open(&data).unwrap();
-    let mut s = Server::new("127.0.0.1:0", tables(), args, store).unwrap();
+    let mut s = Server::new(tables(), args, store).unwrap();
     let addr = s.host.local_addr().unwrap();
+    assert_eq!(addr.ip(), std::net::Ipv4Addr::LOCALHOST);
     let right = content::of(&base, &[]).unwrap().fingerprints[0].clone();
     for (fingerprint, welcome) in [("0000", false), (right.as_str(), true)] {
         let mut g = Guest::connect(addr, "Kite", ONLINE_BUILD, fingerprint).unwrap();
@@ -1391,6 +1392,7 @@ fn an_options_file_reads_as_the_command_line() {
         config_args(text).unwrap(),
         ["--name", "My Server", "--port", "47300", "--lobby", "lobby.example.org", "--mods", "a", "--mods", "b", "--any-content"]
     );
+    assert_eq!(config_args("bind = 127.0.0.1").unwrap(), ["--bind", "127.0.0.1"]);
     assert!(config_args("nme = x").unwrap_err().contains("line 1: no option nme"));
     assert!(config_args("any-content = maybe").unwrap_err().contains("true or false"));
     assert!(config_args("port 47300").unwrap_err().contains("not `key = value`"));
