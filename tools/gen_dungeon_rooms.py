@@ -35,7 +35,7 @@ for m in table.finditer(src):
         sys.exit(f"{name}: {len(rows)} rows, not {count}")
     out.append(f"pub const {name.upper()}: [RoomInfo; {count}] = [")
     for lst, num, ex, r in rows:
-        angle = angles.get(r, r)
+        angle = angles.get(r, f"{r}_f32")
         out.append(f'    RoomInfo {{ list: "{lst}", num: {num}, exit: {ex}, r: {angle} }},')
     out.append("];")
     out.append("")

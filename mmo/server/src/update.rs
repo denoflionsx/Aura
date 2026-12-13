@@ -49,11 +49,8 @@ pub fn installed_built(dir: &Path) -> Option<u64> {
 }
 
 pub fn older(installed: Option<u64>, release: Option<u64>) -> bool {
-    match (installed, release) {
-        (Some(i), Some(r)) => r < i,
-        (Some(_), None) => true,
-        (None, _) => false,
-    }
+    // Undated packages predate built.txt.
+    release < installed
 }
 
 fn split_version(v: &str) -> (&str, &str) {
@@ -71,8 +68,8 @@ pub fn same_commit(a: &str, b: &str) -> bool {
 }
 
 pub fn short(commit: &str) -> String {
-    let (c, rest) = split_version(commit.trim());
-    format!("{}{rest}", c.chars().take(7).collect::<String>())
+    let (commit, suffix) = split_version(commit.trim());
+    format!("{commit:.7}{suffix}")
 }
 
 fn quiet(cmd: &mut Command) -> &mut Command {
@@ -144,7 +141,7 @@ fn resolve(base: &str, url: &str) -> String {
 
 fn parse(text: &str, base: &str) -> Result<Release, String> {
     let manifest: serde_json::Value = serde_json::from_str(text).map_err(|error| format!("Invalid update file: {error}"))?;
-    let version = manifest["commit"].as_str().filter(|c| !c.trim().is_empty()).ok_or("the update file has no commit")?;
+    let version = manifest["commit"].as_str().map(str::trim).filter(|commit| !commit.is_empty()).ok_or("the update file has no commit")?;
     let package = manifest.get(PLATFORM).ok_or_else(|| format!("the update file has no {PLATFORM} package"))?;
     let url = package["url"].as_str().filter(|u| !u.is_empty()).ok_or_else(|| format!("the {PLATFORM} package has no url"))?;
     let url = resolve(base, url);
@@ -152,7 +149,7 @@ fn parse(text: &str, base: &str) -> Result<Release, String> {
         return Err("invalid build date or package size".into());
     }
     Ok(Release {
-        version: version.trim().to_owned(),
+        version: version.to_owned(),
         notes: manifest["notes"].as_str().unwrap_or_default().trim().to_owned(),
         asset: url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("update").to_owned(),
         size: package["size"].as_u64().unwrap_or(0),
@@ -217,7 +214,7 @@ fn old_name(path: &Path) -> PathBuf {
     unreachable!()
 }
 
-pub fn unpack(dir: &Path, archive: &Path) -> Result<PathBuf, String> {
+pub fn unpack(dir: &Path, archive: &Path, expected_version: &str) -> Result<PathBuf, String> {
     let staging = work_dir(dir).join("new");
     if staging.exists() {
         fs::remove_dir_all(&staging).map_err(|error| format!("couldn't clear {}: {error}", staging.display()))?;
@@ -240,11 +237,16 @@ pub fn unpack(dir: &Path, archive: &Path) -> Result<PathBuf, String> {
         [folder] if folder.file_type().is_ok_and(|kind| kind.is_dir()) => folder.path(),
         _ => staging,
     };
-    if !root.join(format!("imoq_mmo{EXE}")).is_file() || installed_version(&root).is_none() {
-        return Err("the download isn't an imoq_mmo package".into());
+    let invalid = "the download isn't an imoq_mmo package";
+    if !root.join(format!("imoq_mmo{EXE}")).is_file() {
+        return Err(invalid.into());
     }
+    let version = installed_version(&root).ok_or(invalid)?;
     if older(installed_built(dir), installed_built(&root)) {
         return Err("the package is older than the server installed here: not installed".into());
+    }
+    if !same_commit(&version, expected_version) {
+        return Err("the server package does not match the update manifest".into());
     }
     Ok(root)
 }
@@ -255,7 +257,8 @@ pub fn place(dir: &Path, root: &Path) -> Result<(), String> {
     files(root, Path::new(""), &mut list).map_err(|e| format!("couldn't read the package: {e}"))?;
     list.retain(|r| !kept(r));
     // Replace the version last so an interrupted update is retried.
-    list.sort_by_key(|r| (r == Path::new(VERSION_FILE) || r == Path::new(BUILT_FILE), r.clone()));
+    let last = |path: &Path| path == Path::new(VERSION_FILE) || path == Path::new(BUILT_FILE);
+    list.sort_by(|a, b| (last(a), a).cmp(&(last(b), b)));
 
     let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new(); // (target, where the old one went)
     let undo = |moved: &[(PathBuf, Option<PathBuf>)]| {
@@ -274,11 +277,11 @@ pub fn place(dir: &Path, root: &Path) -> Result<(), String> {
                 return Err(format!("could not create {}: {error}", parent.display()));
             }
         }
-        if target.exists() && !target.is_file() {
-            undo(&moved);
-            return Err(format!("expected a file at {}", target.display()));
-        }
-        let old = if target.exists() {
+        let old = if let Ok(metadata) = target.metadata() {
+            if !metadata.is_file() {
+                undo(&moved);
+                return Err(format!("expected a file at {}", target.display()));
+            }
             let o = old_name(&target);
             if let Err(e) = fs::rename(&target, &o) {
                 undo(&moved);
@@ -339,12 +342,7 @@ fn digest(mut input: impl Read) -> std::io::Result<String> {
     loop {
         let count = input.read(&mut bytes)?;
         if count == 0 {
-            use std::fmt::Write;
-            let mut hex = String::with_capacity(64);
-            for byte in hash.finalize() {
-                write!(hex, "{byte:02x}").unwrap();
-            }
-            return Ok(hex);
+            return Ok(crate::hex(&hash.finalize()));
         }
         hash.update(&bytes[..count]);
     }
@@ -432,7 +430,7 @@ mod tests {
     fn a_package_goes_over_the_folder() {
         let (base, dir, archive) = folders("place", 100, 200);
         let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap();
-        let root = unpack(&dir, &archive).unwrap();
+        let root = unpack(&dir, &archive, "bbbbbbb").unwrap();
         assert_eq!(read(&format!("imoq_mmo{EXE}")), "old", "nothing placed yet");
         place(&dir, &root).unwrap();
         assert_eq!(read(&format!("imoq_mmo{EXE}")), "new");
@@ -451,9 +449,16 @@ mod tests {
     #[test]
     fn an_older_package_is_refused() {
         let (base, dir, archive) = folders("older", 200, 100);
-        assert!(unpack(&dir, &archive).unwrap_err().contains("older"));
+        assert!(unpack(&dir, &archive, "bbbbbbb").unwrap_err().contains("older"));
         assert_eq!(installed_version(&dir).as_deref(), Some("aaaaaaa"));
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_mismatched_package_is_refused() {
+        let (base, dir, archive) = folders("mismatch", 100, 200);
+        assert!(unpack(&dir, &archive, "ccccccc").unwrap_err().contains("manifest"));
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -485,7 +490,7 @@ mod tests {
     #[test]
     fn failed_install_restores_files() {
         let (base, dir, archive) = folders("rollback", 100, 200);
-        let root = unpack(&dir, &archive).unwrap();
+        let root = unpack(&dir, &archive, "bbbbbbb").unwrap();
         fs::write(dir.join("a.txt"), "original").unwrap();
         fs::write(root.join("a.txt"), "updated").unwrap();
         fs::create_dir(dir.join("mmo-admins.md")).unwrap();
