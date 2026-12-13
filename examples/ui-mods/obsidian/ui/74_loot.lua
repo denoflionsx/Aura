@@ -2,10 +2,12 @@
 -- item someone in the party found, with its icon and tooltip, the seconds left, Need, Greed and
 -- Pass as buttons, and each player's choice as it comes in; then their rolls and who won.
 -- With --loot-native the game asks in its party menu instead: 73_questions shows that.
--- API: game.loot, game.loot_choose, game.item_info (via O.item_tooltip), hud.hide("loot_roll").
+-- "Always" answers every roll by itself (game.loot_auto), set here or in Settings, Combat.
+-- API: game.loot, game.loot_choose, game.loot_auto, game.item_info (via O.item_tooltip), hud.hide("loot_roll").
 
 local CHOICES = { "need", "greed", "pass" }
 local LABELS = { need = "Need", greed = "Greed", pass = "Pass" }
+O.LOOT_AUTO = { "Ask", "Always Need", "Always Greed", "Always Pass" } -- (settings.loot_auto: 1 ask, 2-4 CHOICES)
 
 local function pick_line(p, decided)
   local text = p.name .. (p.you and " (you)" or "")
@@ -48,6 +50,9 @@ local function roll_block(r)
 end
 
 on("frame", function()
+  -- the standing answer, each frame (a reload clears the runtime's; Obsidian's setting stays)
+  local want = CHOICES[(settings.loot_auto or 1) - 1]
+  if game.loot_auto() ~= want then game.loot_auto(want) end
   local rolls = game.loot
   if not settings.loot or rolls == nil then hud.show("loot_roll") return end
   hud.hide("loot_roll")
@@ -56,6 +61,9 @@ on("frame", function()
   ui.set_next_window_pos(x, y, "first", 0.5, 0)
   if O.begin("Loot", { no_collapse = true, auto_resize = true }) then
     ui.text_colored(O.C.dim, "Need beats greed; then the higher roll (1-100).")
+    ui.set_next_item_width(160 * O.s)
+    local _
+    _, settings.loot_auto = ui.combo("##auto", settings.loot_auto or 1, O.LOOT_AUTO)
     for i, r in ipairs(rolls) do
       ui.separator()
       ui.push_id(r.roll)

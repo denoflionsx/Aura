@@ -855,6 +855,7 @@ void load_all()
                 m->fonts[name].bytes = std::move(bytes);
             }
         }
+        set_game_table(m->L, nullptr); // (game while it loads: no game yet, its calls there, as game.loot_auto)
         for (const auto& [name, text] : src.files) {
             std::string chunk = "@" + src.mod + "/" + name;
             if (luaL_loadbufferx(m->L, text.data(), text.size(), chunk.c_str(), "t") != LUA_OK) {
@@ -1122,6 +1123,7 @@ void frame()
     autosaves.swap(g_autosave_events); // (on("autosave"): what the overlay was told since)
     std::vector<InviteAnswer> answers = invite_answers(); // (on("party_invite"): our invitations' answers)
     std::vector<InviteAnswer> trade_ans = trade_answers(); // (on("trade_request"): the trades' answers)
+    loot_auto_frame(); // (game.loot_auto: new loot rolls answered)
     // on("bubble"): the speech bubbles opened since the last frame (a serial not seen before).
     static unsigned bubble_seen = 0;
     std::vector<int> bubbles_new;
@@ -2233,6 +2235,7 @@ end)
                                              "on('bubble', function(b) log('bubble', b.name, b.text, b.key) end)\n"
                                              "on('frame', function()\n"
                                              "  if clicks == 0 then log('unclicked', menu.act('use_item', drink)) end\n"
+                                             "  if not auto_once then auto_once = true log('loot auto', tostring(game.loot_auto()), game.loot_auto('greed'), game.loot_auto(), tostring(game.loot_auto(nil)), (pcall(game.loot_auto, 'roll'))) end\n"
                                              "  if clicks == 0 and not locked_once then locked_once = true menu.protect(drink) log('locked', menu.protected(drink), #menu.protected_items(),"
                                              " menu.can('discard', drink, 1)) menu.unprotect(drink) log('unlocked', menu.protected(drink), #menu.protected_items()) end\n"
                                              "  ui.set_next_window_pos(100, 100, 'always')\n"
@@ -2289,6 +2292,7 @@ end)
         check(logged("acts: invite\tfalse\toffline") && logged("acts: invite act\tfalse\tno click") && logged("acts: leave\tfalse\toffline")
                   && logged("acts: remove\tfalse\toffline") && logged("acts: trade req\tfalse\toffline") && logged("acts: trade req act\tfalse\tno click"),
             "menu.can and menu.act: the party of players and trade_request, offline and unclicked");
+        check(logged("acts: loot auto\tnil\tgreed\tgreed\tnil\tfalse"), "game.loot_auto: set, read, off, and a wrong choice refused");
         check(logged("acts: locked\ttrue\t1\tfalse\tlocked") && logged("acts: unlocked\tfalse\t0") && !imoq_item_protected(10, 0),
             "menu.protect: a locked item can't be discarded; unprotect gives it back");
         click();
