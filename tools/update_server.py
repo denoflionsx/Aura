@@ -158,19 +158,23 @@ def private_key_der(k):
 # ---- the server ----
 
 
-def local_names():
-    names = {"localhost", "127.0.0.1", socket.gethostname()}
+def server_names(bind):
+    names = {"localhost", "127.0.0.1"}
+    if bind != "0.0.0.0":
+        return bind, names | {bind}
+    hostname = socket.gethostname()
     try:
-        names.update(socket.gethostbyname_ex(socket.gethostname())[2])
+        addresses = socket.gethostbyname_ex(hostname)[2]
     except OSError:
-        pass
+        addresses = []
     try:  # the address of the default route (sends nothing)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
             route.connect(("192.0.2.1", 9))
-            names.add(route.getsockname()[0])
+            addresses.insert(0, route.getsockname()[0])
     except OSError:
         pass
-    return names
+    host = next((ip for ip in addresses if ip != "0.0.0.0" and not ip.startswith("127.")), "localhost")
+    return host, names | {hostname, *addresses}
 
 
 def ensure_certificate(state, names):
@@ -214,7 +218,7 @@ def main():
         parser.error(f"No package directory at {serve}")
     if state.is_relative_to(serve):
         parser.error("Keep the TLS private key outside the directory being served.")
-    names = local_names() if args.bind == "0.0.0.0" else {args.bind, "localhost", "127.0.0.1"}
+    host, names = server_names(args.bind)
     cert, key, names, new = ensure_certificate(state, names | set(args.name))
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -222,7 +226,6 @@ def main():
     handler = functools.partial(Handler, directory=serve)
     with http.server.ThreadingHTTPServer((args.bind, args.port), handler) as server:
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
-        host = "localhost" if args.bind == "0.0.0.0" else args.bind
         url = f"https://{host}:{server.server_port}"
         print(f"Serving {serve} at {url}")
         print("Certificate names:", ", ".join(sorted(names)))
