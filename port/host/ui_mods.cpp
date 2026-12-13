@@ -1077,6 +1077,7 @@ void frame()
     autosaves.swap(g_autosave_events); // (on("autosave"): what the overlay was told since)
     std::vector<InviteAnswer> answers = invite_answers(); // (on("party_invite"): our invitations' answers)
     std::vector<InviteAnswer> trade_ans = trade_answers(); // (on("trade_request"): the trades' answers)
+    loot_auto_frame(); // (game.loot_auto: new loot rolls answered)
     // on("bubble"): the speech bubbles opened since the last frame (a serial not seen before).
     static unsigned bubble_seen = 0;
     std::vector<int> bubbles_new;
@@ -2561,6 +2562,7 @@ end)
         check(logged("acts: invite\tfalse\toffline") && logged("acts: invite act\tfalse\tno click") && logged("acts: leave\tfalse\toffline")
                   && logged("acts: remove\tfalse\toffline") && logged("acts: trade req\tfalse\toffline") && logged("acts: trade req act\tfalse\tno click"),
             "menu.can and menu.act: the party of players and trade_request, offline and unclicked");
+        check(logged("acts: loot auto\tnil\tgreed\tgreed\tnil\tfalse"), "game.loot_auto: set, read, off, and a wrong choice refused");
         check(logged("acts: locked\ttrue\t1\tfalse\tlocked") && logged("acts: unlocked\tfalse\t0") && !imoq_item_protected(10, 0),
             "menu.protect: a locked item can't be discarded; unprotect gives it back");
         click();

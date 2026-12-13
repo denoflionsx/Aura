@@ -19,6 +19,8 @@
 #define IMOQ_UI_PLAYERS 1
 #endif
 
+#include "ps2/ps2_log.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -785,6 +787,43 @@ int l_loot_choose(lua_State* L)
     return 1;
 }
 
+// game.loot_auto([choice]) --> the setting (request 66): "need", "greed" or "pass" (or 1-3) answers
+// each new loot roll with that choice as it opens, as the player's click on it would; nil turns it
+// off. A standing setting, no click needed (as hud.hide); a reload clears it. With no argument, only
+// the setting. Several mods with one: the first in the load order's counts.
+int l_loot_auto(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    if (lua_gettop(L) >= 1) {
+        int choice = 0;
+        if (lua_type(L, 1) == LUA_TNUMBER) {
+            choice = static_cast<int>(lua_tointeger(L, 1));
+        }
+        else if (!lua_isnil(L, 1)) {
+            const char* c = luaL_checkstring(L, 1);
+            for (int k = 1; k <= 3; k++) {
+                if (std::strcmp(c, kLootChoices[k]) == 0) {
+                    choice = k;
+                }
+            }
+            if (!choice) {
+                return luaL_argerror(L, 1, "\"need\", \"greed\", \"pass\" or nil");
+            }
+        }
+        if (choice < 0 || choice > 3) {
+            return luaL_argerror(L, 1, "\"need\", \"greed\", \"pass\" or nil");
+        }
+        m.loot_auto = choice;
+    }
+    if (m.loot_auto) {
+        lua_pushstring(L, kLootChoices[m.loot_auto]);
+    }
+    else {
+        lua_pushnil(L);
+    }
+    return 1;
+}
+
 // game.channel_request(n): asks an mmo server to move this player (and the party, from its leader) to
 // channel n of this town, "any" for any with room or "new" for a new one; outside a town it's the
 // wish for the next. False when not on an mmo server or the mod may not act now (as menu.choose).
@@ -1352,6 +1391,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
 #ifdef IMOQ_UI_PLAYERS
     lua_pushcfunction(L, l_loot_choose);
     lua_setfield(L, -2, "loot_choose");
+    lua_pushcfunction(L, l_loot_auto);
+    lua_setfield(L, -2, "loot_auto");
     lua_pushcfunction(L, l_channel_request);
     lua_setfield(L, -2, "channel_request");
 #endif
@@ -1665,6 +1706,35 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
         lua_setfield(L, -2, "options");
     }
     lua_setglobal(L, "game");
+}
+
+// Each frame (ui_mods.cpp): game.loot_auto's choice (the first mod in the load order with one) for
+// each open roll not chosen yet, once a roll.
+void loot_auto_frame()
+{
+#ifdef IMOQ_UI_PLAYERS
+    int choice = 0;
+    for (const auto& m : mods_loaded()) {
+        if (!choice && m->loot_auto) {
+            choice = m->loot_auto;
+        }
+    }
+    static std::vector<int> answered;
+    if (!choice || !online::started() || loot_native()) {
+        return;
+    }
+    for (const online::LootOffer& o : online::loot_offers()) {
+        if (o.chosen || o.decided || std::find(answered.begin(), answered.end(), o.id) != answered.end()) {
+            continue;
+        }
+        answered.push_back(o.id);
+        if (answered.size() > 64) {
+            answered.erase(answered.begin());
+        }
+        online::loot_choose(o.id, choice);
+        ps2_log("[ui] loot roll %d answered %s (game.loot_auto)", o.id, kLootChoices[choice]);
+    }
+#endif
 }
 
 } // namespace host::ui_mods

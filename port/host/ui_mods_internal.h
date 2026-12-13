@@ -92,6 +92,7 @@ struct Mod {
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<int> protected_items;                   // category << 16 | id
     ps2::MenuMask menus_replaced;                       // menu types it draws itself (menu.replace)
+    int loot_auto = 0;                                  // game.loot_auto (request 66): 1 need, 2 greed, 3 pass, 0 off
     std::vector<std::string> menus_claimed;             // menu ids whose button it takes (menu.claim)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
     std::vector<Hotkey> hotkeys;                        // input.bind's
@@ -148,6 +149,7 @@ struct MenuActResult {
 std::vector<MenuActResult> menu_act_new_results();
 void menu_act_test(std::vector<imoq_ui_action>* queued);
 void publish_protected(); // (ui_mods.cpp: the mods' locked items, to the game)
+void loot_auto_frame(); // (ui_mods.cpp, each frame: game.loot_auto's answers to new loot rolls)
 // The answers to Kite's party invitations since the last call (on("party_invite"); online builds).
 struct InviteAnswer {
     int peer = -1;
