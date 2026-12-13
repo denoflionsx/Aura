@@ -1293,7 +1293,21 @@ void PC_UiHealSkill(ccChar* target, int skill)
     g_heal_next = (g_heal_next + 1) % 8;
 }
 
+// net_enemies.cpp (show_hit): a hit worked out elsewhere (a session's leader, an mmo server) is
+// shown on target without its affect (PC_NetAffect kept it from EntryAffect), so its source is
+// given here for the number about to show (issue 22).
+namespace {
+ccChar* g_shown_target;
+ccChar* g_shown_by;
+} // namespace
+
 int PC_NetTradeCan(short* peers, short* n); // port/game/net_trade.cpp (request 65)
+
+void PC_UiShownHit(ccChar* target, ccChar* by)
+{
+    g_shown_target = target;
+    g_shown_by = by;
+}
 
 void PC_UiDamage(int col, int num, ccChar* ch)
 {
@@ -1307,6 +1321,10 @@ void PC_UiDamage(int col, int num, ccChar* ch)
     d.amount = num;
     d.color = (short)col;
     ccChar* by = ch->GetAffectPerson();
+    if (g_shown_target && ch == g_shown_target) {
+        by = g_shown_by;
+    }
+    g_shown_target = 0;
     // (poison and the like name the victim: no source; the last affect's source may since have
     // been deleted, e.g. an enemy whose hit lands after it died: only a listed one, by pointer)
     if (by && by != ch && (listed(by, cmndPcRoot) || listed(by, cmndEneRoot) || listed(by, cmndObjRoot)) && by->base) {
