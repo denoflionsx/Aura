@@ -2854,6 +2854,7 @@ void ccStream::DecodeFrameSection()
     unsigned int nowf;
     unsigned int decf;
     int add;
+    FrameHasPcm = false;
     if (noteRoot) { // (DelAll on none does nothing; a member call through null is undefined in C++)
 
         noteRoot->DelAll();
@@ -3083,6 +3084,9 @@ void ccStream::DecodeF_Pcm()
     CCSTRM_FSET_PCM header;
     readBuff->ReadStruct(&header, sizeof(header));
     bool play = header.voice == sysPcmSound.Voice && (!pcmTransStream || pcmTransStream == this);
+    if (play && header.dataNum && header.dataSize) {
+        FrameHasPcm = true;
+    }
     sysPcmSound.Read_Blocks(*readBuff, header.dataNum, header.dataSize, play);
 }
 

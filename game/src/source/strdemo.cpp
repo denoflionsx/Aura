@@ -2135,9 +2135,8 @@ static void Func_str0300(ccTscb* tscb)
     ccDeleteThread(tscb);
 }
 
-static const sceVu0FVECTOR hitRot0240[7] = {
-    { 0.0f, 30.0f, 180.0f, 0.0f }, { 0.0f, 30.0f, 0.0f, 0.0f }, { 0.0f, 30.0f, 180.0f, 0.0f }, { 0.0f, 30.0f, 0.0f, 0.0f },
-    { 0.0f, 30.0f, 180.0f, 0.0f }, { 0.0f, 30.0f, 0.0f, 0.0f }, { 0.0f, 30.0f, 180.0f, 0.0f },
+static const sceVu0FVECTOR hitRot0240[] = {
+    { 0.0f, 30.0f, 180.0f, 0.0f }, { 0.0f, 30.0f, 0.0f, 0.0f },
 };
 
 static void Func_str0240(ccTscb* tscb)
@@ -2170,7 +2169,7 @@ static void Func_str0240(ccTscb* tscb)
             case 603:
             case 604:
             case 605:
-                EmitSceneHit(eventExNote, hitRot0240[hitRotCnt++], strEffLayer);
+                EmitSceneHit(eventExNote, hitRot0240[hitRotCnt++ % std::size(hitRot0240)], strEffLayer);
                 break;
             case 899:
                 tim = FrameEnd(ccs) - FrameNow(ccs);

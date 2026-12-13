@@ -218,6 +218,7 @@ public:
     /* 0x186 */ unsigned short dupFlag;
     ccStreamInterp* interp;
     float interpAlpha;
+    bool FrameHasPcm = false;
 
     ccStream(ccStreamReader* rb);
     ~ccStream();

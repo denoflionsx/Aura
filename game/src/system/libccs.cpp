@@ -1873,7 +1873,8 @@ void ccStream::PlaySceneMain(ccTscb* tscb, unsigned int flag)
                     }
                     else {
                         smooth_frame += dt_sec * kStreamHz;
-                        if (queued > 0u) {
+                        // Video can outlast the final audio packet.
+                        if (FrameHasPcm && queued) {
                             double queue_target = (double)decoded_after_first + (7000.0 - (double)queued) * (kStreamHz / 48000.0);
                             double err = queue_target - smooth_frame;
                             if (err > 2.0 || err < -2.0) {
