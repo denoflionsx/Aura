@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-13
+- Fixed: shopkeepers and other people with short lines could show stray lines from other messages under theirs.
 - MMO servers: a Spring of Myst's every gift is kept: the gold or silver axe, and your item back with both axes. Before, the server took those back.
 - Mods: on MMO servers, damage events say who hit: you, your AI party members or another player in the party. Before, every hit counted as yours, so damage meters gave you everyone's damage.
 - Online: joining another player's party, your own party members like BlackRose leave it, as the leader's come along. Before, they stayed with you but weren't in the leader's party.
