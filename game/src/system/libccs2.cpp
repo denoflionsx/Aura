@@ -2190,6 +2190,8 @@ struct ccStreamObjSlot {
     ccStreamObjPose prev, curr;
     unsigned char hasPrev, hasCurr;
     unsigned char kind; // 0 = ccObj, 1 = ccEffObj, 2 = ccPart
+    unsigned char shadowSW;
+    unsigned short pattern;
 };
 struct ccStreamMatPose {
     float u, v;
@@ -2416,6 +2418,9 @@ void ccStream::InterpReset()
     if (!interp) {
         return;
     }
+    if (interp->camCut) {
+        InterpApply(1.0f);
+    }
     interp->objs.Reset();
     interp->mats.Reset();
     interp->morphs.Reset();
@@ -2496,9 +2501,13 @@ static void ccStreamRecordObj(
     memcpy(s->curr.pos, pos, sizeof(s->curr.pos));
     if (kind == 1) {
         s->curr.rotZ = rot[2];
+        s->pattern = static_cast<ccEffObj*>(coord)->pat;
     }
     else {
         ccQuatFromEuler(s->curr.quat, rot[0], rot[1], rot[2], 0);
+        if (!s->hasPrev && kind == 0) {
+            s->shadowSW = static_cast<ccObj*>(coord)->shadowSW;
+        }
     }
     memcpy(s->curr.scale, scale, sizeof(s->curr.scale));
     s->curr.transp = transp;
@@ -2615,11 +2624,26 @@ int ccStream::InterpApply(float t)
     else if (t > 1.0f) {
         t = 1.0f;
     }
-    // Hold the old shot until the next source frame, including its character poses.
-    const float st = interp->camCut && t < 1.0f ? 0.0f : t;
+    // The decoder already applied the new shot. Hide new slots until the cut.
+    const bool hold = interp->camCut && t < 1.0f;
+    const float st = hold ? 0.0f : t;
     for (int i = 0; i < interp->objs.num; i++) {
         ccStreamObjSlot& s = interp->objs.data[i];
         if (!s.hasCurr || !s.coord) {
+            continue;
+        }
+        if (hold && !s.hasPrev) {
+            if (s.kind == 0) {
+                auto* obj = static_cast<ccObj*>(s.coord);
+                obj->shadowSW = 0;
+                obj->dispSW = 0;
+                obj->SetTransparency(0.0f);
+            }
+            else if (s.kind == 1) {
+                static_cast<ccEffObj*>(s.coord)->EndAnm();
+            }
+            sceVu0UnitMatrix(s.coord->matrix);
+            s.coord->matCalcSW = 1;
             continue;
         }
         const int canLerp = (st < 1.0f && s.hasPrev);
@@ -2628,6 +2652,9 @@ int ccStream::InterpApply(float t)
         const float transp = canLerp ? ccLerp(s.prev.transp, s.curr.transp, st) : s.curr.transp;
         if (s.kind == 0) {
             ccObj* obj = static_cast<ccObj*>(s.coord);
+            if (interp->camCut && !s.hasPrev) {
+                obj->shadowSW = s.shadowSW;
+            }
             if (canLerp && s.prev.dispSW != s.curr.dispSW) {
                 // Hold previous visibility & pose until frame boundary so pop-in props don't glide from origin.
                 obj->dispSW = s.prev.dispSW;
@@ -2642,6 +2669,9 @@ int ccStream::InterpApply(float t)
         }
         else if (s.kind == 1) {
             ccEffObj* eff = static_cast<ccEffObj*>(s.coord);
+            if (interp->camCut && !s.hasPrev) {
+                eff->pat = s.pattern;
+            }
             sceVu0FVECTOR pos = { s.curr.pos[0], s.curr.pos[1], s.curr.pos[2], 1.0f };
             float rz = s.curr.rotZ, sx = s.curr.scale[0], sy = s.curr.scale[1];
             if (lerpPose) {
@@ -2682,8 +2712,8 @@ int ccStream::InterpApply(float t)
         short su = static_cast<short>(static_cast<int>(4096.0f * uf));
         short sv = static_cast<short>(static_cast<int>(4096.0f * vf));
         for (ccMaterial* mat : s.mma->substitutes) {
-            mat->u = su - mat->chunk->cropU;
-            mat->v = sv - mat->chunk->cropV;
+            mat->u = hold && !s.hasPrev ? 0 : su - mat->chunk->cropU;
+            mat->v = hold && !s.hasPrev ? 0 : sv - mat->chunk->cropV;
         }
     }
     for (int i = 0; i < interp->morphs.num; i++) {
@@ -2691,11 +2721,13 @@ int ccStream::InterpApply(float t)
         if (!s.hasCurr || !s.morpher) {
             continue;
         }
-        if (st >= 1.0f || !s.hasPrev) {
-            for (int j = 0; j < s.curr.num; j++) {
-                s.morpher->SetTarget(s.curr.tbl[j].targetModel, s.curr.tbl[j].rate, j);
+        if (hold || st >= 1.0f || !s.hasPrev) {
+            const auto& pose = hold ? s.prev : s.curr;
+            const int count = hold && !s.hasPrev ? 0 : pose.num;
+            for (int j = 0; j < count; j++) {
+                s.morpher->SetTarget(pose.tbl[j].targetModel, pose.tbl[j].rate, j);
             }
-            s.morpher->SetTargetNum(s.curr.num);
+            s.morpher->SetTargetNum(count);
             continue;
         }
         int outNum = 0;
@@ -2733,7 +2765,7 @@ int ccStream::InterpApply(float t)
         }
         if (st >= 1.0f || !s.hasPrev) {
             memcpy(s.shadow->dirc, s.curr.dirc, sizeof(s.curr.dirc));
-            s.shadow->alpha = s.curr.alpha;
+            s.shadow->alpha = hold ? 0.0f : s.curr.alpha;
         }
         else {
             float d[3];
@@ -2753,7 +2785,7 @@ int ccStream::InterpApply(float t)
     }
     if (interp->hasCurrAmb) {
         if (st >= 1.0f || !interp->hasPrevAmb) {
-            memcpy(ambient, interp->currAmb, sizeof(interp->currAmb));
+            memcpy(ambient, hold ? ccDefAmbientColor : interp->currAmb, sizeof(interp->currAmb));
         }
         else {
             ccLerpN(ambient, interp->prevAmb, interp->currAmb, st, 3);
@@ -2765,7 +2797,10 @@ int ccStream::InterpApply(float t)
             continue;
         }
         ccStreamLightPose lp = s.curr;
-        if (st < 1.0f && s.hasPrev) {
+        if (hold && !s.hasPrev) {
+            lp.intensity = 0.0f;
+        }
+        else if (st < 1.0f && s.hasPrev) {
             ccLerpN(lp.pos, s.prev.pos, s.curr.pos, st, 3);
             ccQuatSlerp(lp.quat, s.prev.quat, s.curr.quat, st);
             ccLerpN(lp.color, s.prev.color, s.curr.color, st, 4);
@@ -2826,7 +2861,7 @@ int ccStream::InterpApply(float t)
     if (!interp->camHasCurr || !interp->camCurr.cam) {
         return 0;
     }
-    cptr = interp->camCurr.cam;
+    cptr = hold ? interp->camPrev.cam : interp->camCurr.cam;
     sceVu0FVECTOR pos = { interp->camCurr.pos[0], interp->camCurr.pos[1], interp->camCurr.pos[2], 1.0f };
     float q[4];
     float fov = interp->camCurr.fov;
