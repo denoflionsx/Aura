@@ -24,7 +24,7 @@ pub use ws::is_websocket;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::Instant;
 
 /// Where a link's packets go: a UDP socket, or the host's wire (UDP and WebSocket clients).
@@ -118,9 +118,7 @@ const DATA: u8 = 4;
 const DISCONNECT: u8 = 5;
 const PUNCH: u8 = 6; // (to a guest the lobby introduced: opens the host's router to it; ignored there)
 
-/// The lobby server's protocol (port/net/lobby.h, tools/lobby): the host registers its listing
-/// from its session's own socket every couple of seconds, so the lobby learns the address the
-/// internet sees; the lobby asks it to punch toward a guest it introduces.
+/// Lobby protocol magic. See docs/wire-protocol.md.
 pub const LOBBY_MAGIC: u32 = 0x4C51_4D49; // "IMQL"
 pub const LOBBY_PROTOCOL: u16 = 3;
 pub const LOBBY_PORT: u16 = 47268;
@@ -623,7 +621,7 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn bind(addr: &str, cfg: HostConfig) -> io::Result<Host> {
+    pub fn bind(addr: impl ToSocketAddrs, cfg: HostConfig) -> io::Result<Host> {
         let sock = UdpSocket::bind(addr)?;
         sock.set_nonblocking(true)?;
         let build = cfg.build;
@@ -659,7 +657,6 @@ impl Host {
     /// Lists the session on a lobby server (`ADDR` or `ADDR:PORT`, UDP 47268 by default): it is
     /// registered every 2 s from the session's own socket, and unregistered on `close`.
     pub fn set_lobby(&mut self, lobby: &str, listing: Listing) -> io::Result<SocketAddr> {
-        use std::net::ToSocketAddrs;
         let with_port = if lobby.contains(':') { lobby.to_string() } else { format!("{lobby}:{LOBBY_PORT}") };
         let addr = with_port
             .to_socket_addrs()?

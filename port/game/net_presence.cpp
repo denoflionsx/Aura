@@ -381,8 +381,8 @@ void draw_tag(ccKanji*& tag, ccChar* me, ccChar* c, int body, const char* name, 
     if (dx * dx + dy * dy > 1500.0f * 1500.0f) {
         return;
     }
-    sceVu0FVECTOR ofs = { 0.0f, 0.0f, kBodyTop[body] + kNameAbove, 0.0f }; // 16-byte aligned, as the vector maths wants
-    int hv[4];
+    sceVu0FVECTOR ofs = { 0.0f, 0.0f, kBodyTop[body] + kNameAbove, 0.0f };
+    sceVu0IVECTOR hv;
     if (ccCalcTagPosChar(c, hv, ofs, 1) != 1) {
         return;
     }
@@ -742,16 +742,16 @@ void server_items()
         char line[96];
         if (count > 0) {
             saveData->AddItem(0, ca, iid, count);
-            sprintf(line, "Received %s x%d.", name ? name : "an item", count);
+            snprintf(line, sizeof(line), "Received %s x%d.", name ? name : "an item", count);
         }
         else {
             int have = saveData->GetItemNum(0, ca, iid);
-            int n = -count < have ? -count : have;
+            int n = count < -have ? have : -count;
             if (n <= 0) {
                 continue;
             }
             saveData->DelItem(0, ca, iid, n);
-            sprintf(line, "Handed over %s x%d.", name ? name : "an item", n);
+            snprintf(line, sizeof(line), "Handed over %s x%d.", name ? name : "an item", n);
         }
         imoq_party_notice(line);
     }

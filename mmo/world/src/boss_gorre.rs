@@ -16,7 +16,7 @@ use super::{dist, hint, ticks, Aim, Boss, Deed, Pc};
 use crate::enemy::AnimPos;
 use crate::motion::{dirc as get_dirc, set_dirc};
 use crate::rng::CcRand;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// `boss05NormalActTbl`.
 pub(super) static NORMAL: [i32; 39] = [2, 90, 4, 2, 60, 1, 2, 150, 10, -1, 2, 60, 3, 2, 150, 15, 2, 60, 4, 2, 90, 1, 3, 17, 2, 120, 10, -1, 2, 150, 4, 2, 60, 1, 3, 2, 150, 16, -1];
@@ -591,7 +591,7 @@ impl Boss {
                 if c < 211 {
                     b.pos_b = rot(b.pos_b, b.rad);
                     b.rad = wrap(b.rad_spd);
-                    let r = (b.rad_spd + b.rad_accel).min(0.7853982);
+                    let r = (b.rad_spd + b.rad_accel).min(FRAC_PI_4);
                     let cast = b.count == 120 && !b.spell_cast;
                     b.rad_spd = r;
                     if cast {

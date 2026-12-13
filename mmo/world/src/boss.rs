@@ -18,7 +18,7 @@ use crate::motion::{dirc as get_dirc, set_dirc};
 use crate::rng::CcRand;
 use crate::PlayerId;
 use imoq_data::anims::KindAnims;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI, TAU};
 use std::sync::Arc;
 
 /// The boss's number on the wire (net_enemies.cpp `kBossId`).
@@ -1362,7 +1362,7 @@ impl Boss {
             self.dash_pos[2] = self.center_dirc; // (m_actDirc[2])
         }
         let base = self.dash_pos[2];
-        self.move_dirc = if self.proc != 0 { 0.5235988 + base } else { base - 0.5235988 };
+        self.move_dirc = if self.proc != 0 { FRAC_PI_6 + base } else { base - FRAC_PI_6 };
         if cnt & 0x1F == 0 {
             self.proc ^= 1;
         }

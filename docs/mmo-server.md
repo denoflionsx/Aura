@@ -1,4 +1,6 @@
-# The mmo server (`mmo/`)
+# Dedicated server design (`mmo/`)
+
+Historical design and implementation log. For current setup, options and updates, see the [admin guide](mmo-admins.md).
 
 On the `online` branch since 2026-12-11; built on the `mmo-server` branch before that, which is what
 "this branch" and "the mmo-server branch" mean below.
@@ -473,8 +475,7 @@ port straight.
   3, who casts on its own side), 17947 of 17947: 97 hits and 8 casts. (The step itself is checked without
   walls in the record; 408 steps met something the record doesn't hold, and their outcome is
   taken from the record.)
-- **Live** (`live.bat` in the test folder: the server, then a client that gates and auto-hits),
-  on server 3's 0-14-299: the server logs its enemies' hits on players by kind each minute.
+- In a live test on server 3's 0-14-299, the server logged enemy hits by kind each minute.
   Nightmare (race 1) landed 22 to 31 hits a minute with a few spells and no misses, and the
   three Kite fought died with their experience. Earthman Drill (another race, on race 1's AI
   until 4f) attacked and cast too, but seemed to take no hits: 4f found its ordinary hits do 0
@@ -507,8 +508,8 @@ ports `action` and its own move with the same `ccRand` draws in the same order; 
   attack through `setAct(6)` (a second draw).
 - **Records of chosen kinds:** `IMOQ_TEST_KINDS=a,b,c` makes a field hold those kinds and
   `IMOQ_TEST_SPAWN=1` spawns a group of each in turn before Kite (every 10 s while fewer than 4
-  are near), so every race was recorded on one field (0-14-299, `reckinds.bat` in the test
-  folder) without waiting for portals. The think record now also writes the race's own state
+  are near), so every race was recorded on field 0-14-299 without waiting for portals.
+  The think record now also writes the race's own state
   (`pcOracleState`: drift, gold, L's), `zoffs`, the bob counter and each player's body, spirit
   and conditions.
 - **Checked:** 25 runs of three kinds each, every race: about 500000 ticks, all the same but for
@@ -517,8 +518,7 @@ ports `action` and its own move with the same `ccRand` draws in the same order; 
   A spell on an ally measures from where `checkEnemy` saw the ally, which the record's ally list
   doesn't always hold (3 ticks). Gold carriers appear only in events, so `thinkGold` is ported
   but not recorded.
-- **Live** (`live.bat`, now with `--no-dynamic-timestep`: the client's `--frames` counts drawn
-  frames), on 0-14-299: Nightmare landed 30 to 52 hits a minute with 6 to 19 spells, Earthman
+- On 0-14-299 with `--no-dynamic-timestep`, Nightmare landed 30 to 52 hits a minute with 6 to 19 spells, Earthman
   Drill hit and cast, and the server now logs players' hits by kind too (landed, blocked,
   missed). Kite's hits on Nightmare landed (it died); all 15 on Earthman Drill were blocked:
   kinds 53 and 109 have `Exdefense` 1, so ordinary physical hits do 0 until their physical
@@ -593,8 +593,7 @@ snapshots carry an enemy's conditions (`cond_bits`), so everyone's copy shows th
   per-kind runs).
 - **Found on the way:** an enemy's death clears its conditions in the game (a poisoned one dying
   of its last tick showed it); a mad enemy whose side is gone turns on itself.
-- **Live:** `livecast.bat` (the client's `IMOQ_TEST_AUTOHIT` with condition skills, cast as the game
-  casts them): 23 condition skills on the server's Sand Mountains taken (paralysis, charm,
+- A live run with `IMOQ_TEST_AUTOHIT` accepted 23 condition skills on the server's Sand Mountains (paralysis, charm,
   confusion, sleep, poison, lowered attack); the ones Kite's game rolled as resisted were never
   sent.
 
@@ -630,7 +629,7 @@ against everyone in its area (`DistXY`), in order.
   frame, and how. Records are relative to the lead player, but a spell keeps its spots in world
   coordinates, so the think records now carry `pw`, the player's world position, and the check
   works in world coordinates. (Before `pw`, every hit missed while Kite ran from the cast spot.)
-  Results over nine runs (kinds chosen per system: recspell.bat): 530 spells, 477 exact, 53
+  Results over nine runs: 530 spells, 477 exact, 53
   within 3 frames (the draws below), none different. That covers condition skills, Healing,
   Restorative and revival, Tornado 2-4, Fall 1-4 (rock and thunder meteors), Convergence 1-3,
   Upheaval 1-3 and Summons (soil, fire, wind, thunder, dark). 14 more were cut off by a record's
@@ -647,7 +646,7 @@ against everyone in its area (`DistXY`), in order.
   `(count - 20) % fsDelay[0]` divides by zero in the source (`fsDelay[0]` is 0); a level 1 spell
   makes its one meteor on frame 20 all the same. A cure only reaches the record when it took
   something off.
-- **Live:** `live.bat` on 0-14-299: kind 109's level 3 Upheaval hits Kite three times a cast
+- On 0-14-299, kind 109's level 3 Upheaval hits Kite three times a cast
   through the server, now as 15-40 spell hits a minute, where 4g1's one-hit stand-in gave 5.
 - **Known gap:** kind 150 healing a far ally: 31 ticks of 53753 aim at that ally from a slightly
   different place. This is the ally-target snapshot timing already known from 4f.
@@ -687,7 +686,7 @@ game's own: the server echoes theirs.
 
 - **Checked:** unit tests cover the note (byte layout, round trip, the client's signature) and
   the judge (first report, a cure, a buff with and without a skill, a new ailment, down).
-  Live with `livecond.bat` (`IMOQ_TEST_FAKEBUFF=1`: Kite raises his attack by hand every 5 s, with
+  With `IMOQ_TEST_FAKEBUFF=1` (Kite raises his attack by hand every 5 s, with
   no skill): the server refused it each time ("a raised stat no skill gave"). Kite's game took the
   server's conditions back each time, 8 of 8, and nothing else differed.
 - **SP stays their game's word:** the protocol has no SP message, the client reports its SP in
@@ -729,9 +728,9 @@ game's own: the server echoes theirs.
   items in milestone 5.
 - **Checked:** a unit test drains an enemy (refused while its protection is whole; then the drained
   kind, held at `dead` 1 for 60 frames and shown so), leaves a box, refuses an opening where the
-  server left none, and runs a roll to its winner. Live with `livedrain.bat 0_13_26` in
-  D:\Claude\mmo_m4e (`IMOQ_TEST_AUTOHIT`, `IMOQ_TEST_DRAIN`, `IMOQ_TEST_OPENBOX`,
-  `IMOQ_TEST_AUTOLOOT`): the server broke protections with its own hits and took Kite's three Data
+  server left none, and runs a roll to its winner. Tested on field 0-13-26 with
+  `IMOQ_TEST_AUTOHIT`, `IMOQ_TEST_DRAIN`, `IMOQ_TEST_OPENBOX` and
+  `IMOQ_TEST_AUTOLOOT`. The server broke protections with its own hits and took Kite's three Data
   Drains (Miasma Wyvern, kind 276, became kind 267, which Kite's game showed). Of three kills, one
   left a Treasure. Kite's game made it, opened it, and won the server's roll for its Spiral Edge.
   Field 0-14-299 is no use for this: kind 109 blocks all of Kite's hits there. Kite's auto-hit
@@ -809,12 +808,11 @@ every 30 frames. Their game reports the changes it makes (`kSpDelta`):
 
 - **Checked:** a unit test (an unpaid skill refused, the attack free, a wrong cost refused, the
   right one taken along with its hits, a loss, a gain beyond the regeneration capped, an item gain,
-  the server's word sent back). Live with `livesp.bat 0_13_26` (Kite casting Gan Don, 10 SP, and
+  the server's word sent back). Tested on field 0-13-26 (Kite casting Gan Don, 10 SP, and
   Miu Lei, 40 SP, by auto-hit): no hit refused, no SP report refused, and the client never had to
   take the server's SP. The server's SP fell with each cast and climbed back (214 most, 2 a second
-  as their game reported it). With `livesp.bat 0_13_26 193` (`IMOQ_TEST_UNPAID`: Gan Don's cost
-  never told), all 18 of Gan Don's hits were refused "not paid for", and Miu Lei's went on being
-  taken.
+  as their game reported it). With `IMOQ_TEST_UNPAID=193`, the server refused all 18 of Gan Don's
+  hits as "not paid for" and still accepted Miu Lei's.
 
 ### 5b: the command window (2026-12-07)
 
@@ -832,7 +830,7 @@ the party. What it still can't do is 5c.
 
 - **Checked:** the UI-mod selftest (claiming another menu is an error; the claim holds while the
   mod draws; a press comes as `menu_claimed`; unclaiming gives the button back). Live on field
-  0-13-26 (`livemenu.bat`, a probe mod in place of aero): Triangle in battle opened the mod's
+  0-13-26 with a probe mod, Triangle in battle opened the mod's
   window, not the game's menu, and Kite kept fighting. A click then cast Mumyn Lei on a Forest
   Hsien through `menu.act("use_skill", ...)` with no menu open. The server took its cost (SP 214
   to 192) and its hits (three Forest Hsiens 570 to 287 HP), and refused nothing. Before the
@@ -863,7 +861,7 @@ What the plan listed, as it turned out:
 - Field objects (springs, food, symbols) keep the game's own menus, as planned.
 
 - **Checked:** the UI-mod selftest (`menu.open`: only the Personal menu, only when it could open,
-  on a click). Live on field 0-13-26 with `livebox.bat` (a probe mod; `IMOQ_TEST_OPENBOX=2` opens a
+  on a click). Tested on field 0-13-26 with a probe mod (`IMOQ_TEST_OPENBOX=2` opens a
   box near Kite the game's own way: the box made his target, then Action; `IMOQ_TEST_AUTOLOOT`
   takes Need):
   - the probe's click after the claimed press opened the game's Personal menu;
@@ -886,8 +884,8 @@ The drain's own short fade and Kite's pause while the infection rolls (about a s
 game has them. The items and the infection are still the client's own; the server's take on them
 is 5e's.
 
-- **Checked:** live on field 0-13-26 with `livedrain5d.bat` (a probe mod clicks Data Drain,
-  `input.use_skill(2)`, once an enemy is drainable, through the game's own Data Drain menu). A
+- On field 0-13-26, a probe mod used `input.use_skill(2)` to open the Data Drain menu once an enemy
+  was drainable. A
   Miasma Wyvern was drained with no scene, and the server took it (enemy 23 became kind 267). "Viral
   infection has spread!" went by itself, and the drained Rock'n Roll reached Kite's items with no
   item menu. Kite went on fighting after: enemies kept losing HP, and two died.
@@ -917,7 +915,7 @@ A gain with no source is taken back (`kTakeItem`, 36). Their game hands it over 
 
 - **Checked:** a unit test (the first report taken; a loss taken; a gain from nothing taken back;
   a roll's item once; one of a drain's three, not two; credits running out). Live on field
-  0-13-26 with `liveitems.bat` (boxes opened the game's way with Need taken, the drain probe, and
+  0-13-26 (boxes opened the game's way with Need taken, the drain probe, and
   `IMOQ_TEST_FAKEITEM=60`: a Health Drink from nowhere each minute):
   - the first report held 93 kinds of item;
   - two rolls won (a Fortune Wire, The Death) and the drain's Virus Core H were taken as gains
@@ -951,7 +949,7 @@ and the server's item still goes.
 - **Checked:** a unit test (200 boxes in a field with test lists: Treasure boxes from 10-14 of the
   normal list, sometimes the Danger list, never with a trap; Risky ones from the Suka list with a
   trap 0-2; the params sent; a different reported item replaced by the server's). The data test
-  parses the labels. Live on field 0-13-26 with `livebox.bat`: the server rolled a Leafblight
+  parses the labels. On field 0-13-26, the server rolled a Leafblight
   (Treasure) and a Fortune Wire (Risky Treasure). Both games' boxes held them, with no mismatch
   logged, and both wins were credited as 5e1 gains.
 
@@ -989,7 +987,7 @@ now needs the drink.
   - a drink's use doesn't back an SP claim; a soul's does;
   - kind 5 needs no item.
 
-  Live on field 0-13-26 with `liveclaims.bat`:
+  Live tests on field 0-13-26 covered these cases.
   - `probe5e` claims the Personal button. It then alternates an SP skill and an item through
     `menu.act("use_item")`. Kite carries Noble Wine.
   - `IMOQ_TEST_FAKECLAIM=45` sends a Repth and 20 SP for no item every 45 s.
@@ -1138,12 +1136,13 @@ with block -1), keyed by its place and the party's leader (`Key` in main.rs; a f
   party and takes it along (`PC_PartyGateOut`).
 - `IMOQ_TEST_FOLLOW_IN_BATTLE=1` lets a member follow while the field's enemies are on them.
 
-**Result (2026-12-07, Windows, D:\Claude\mmo_m6):**
-- `live6b.bat` (1,14,28): one client into the dungeon, rooms 3 and 5, down to floor 1, room 2, up.
+**Windows test results (2026-12-07)**
+
+- One client entered the 1-14-28 dungeon, visited rooms 3 and 5, went down to floor 1 room 2, then returned.
   Its game took each floor's peer as the owner of each room ("server 17 runs area 2 zone 1014028
   floor 0 room 5"). The layout put every room Kite was in at his position, the stairs' starts
   included, and the old floor's peer said it ran nothing as he left.
-- `party6b.bat 0_13_26`: a leader and a member. The member followed the gate, into the dungeon,
+- In 0-13-26, a party member followed the leader through the gate, into the dungeon,
   down and up, and was on the leader's copy each time (one floor zone, "2 there").
 - Server test `a_party_shares_a_dungeon_floor_and_strangers_get_their_own`: three players alone
   get three copies; a kParty moves the member to the leader's copy (and its old copy says it runs
@@ -1185,7 +1184,7 @@ A floor is fought on now, as a field is (4e-4h), with its rooms kept apart.
   Forest Hsiens left rooms 2, 3 and 6 through the walls, and before the doors through the
   doorways; now none leave rooms 2-8. (Room 1 has no circle: its centre is a fenced magma pool.) `SWEEP=1` maps a room's arm walls,
   `PROBE=x0,y0,x1,y1` line-tests along a segment, `SAMPLES=file` compares a hit dump's samples.
-- Live (`live6c.bat`, D:\Claude\mmo_m6, 0,13,26): a portal opened as Kite entered each of
+- In 0-13-26, a portal opened as Kite entered each of
   rooms 2, 4, 3 and 6, and their enemies were fought and killed there, Forest Hsiens included.
   Every enemy left at the end stood on its room's floor. (Before the fixes, Hsiens stood off
   past a wall or a doorway, out of reach, and the test aid's step after them left Kite with no
@@ -1226,7 +1225,7 @@ is open.
   `a_floor_box_opens_once_for_the_party_and_the_statue_is_used_once` (a box opened once with
   its room rolling, a stranger's spot refused, the statue refused from another room and used
   from its own, a late arrival hearing both).
-- Live (`live6d.bat`, D:\Claude\mmo_m6, 0,13,26): before the room rule, room 2's box and the
+- In 0-13-26, before the room rule, room 2's box and the
   statue were refused (the statue's user had been warped to its room's centre, exactly 800 off).
   Now the box opens and its roll is won and credited, and the statue's three items are counted.
   With hops `0:2,3:6,0:2,3:6`, floor 3 closed and reopened, and its arrival heard the statue was
@@ -1262,7 +1261,7 @@ party does inside it.
   opened a box on floor 0 and used floor 3's statue (closed since); the member who leaves
   keeps both in their own copy. The party's copy is unchanged, and a stranger's copy is the
   stranger's own.
-- Live (`party6e.bat 0_13_26 0:2_3:6_3:6_0:2_0:2 0:2_0:2_3:6_3:6_0:2`, D:\Claude\mmo_m6):
+- Two clients in a party tested 0-13-26 across rooms 0:2 and 3:6.
   - A drop in room 2 was rolled for by both players, and the member's open of it just after
     was refused.
   - The leader used the statue. When the member reached its room later, their game logged
@@ -1322,7 +1321,7 @@ The rest of milestone 6.
   - proto `breakable_and_zeit_statue_notices`.
 - `breaks_check` (example) lists a floor's breakable spots: 0,13,26 floor 0's two in room 1
   are where the game put them in 6d's runs.
-- Live (`live6d.bat`, D:\Claude\mmo_m6, keywords 131,13,26):
+- Tested on 131-13-26.
   - Hops `0:7,0:9,0:7,3:5`. Every breakable item Kite's game gave in rooms 7 and 9 counted,
     again after re-entering room 7, and none was taken back.
   - At the Zeit Statue 30004 frames (8:20) after leaving town, both the game and the server
@@ -1535,7 +1534,7 @@ player's game follows it as it follows the engine's instance.
   from build/story-saves-full (Vol. 1 G01, G28, G60; Vol. 2 G107, G152, G163; Vol. 3 G204, G256;
   Vol. 4 G301, G317, G360) and two of the user's card's files are byte for byte the same. The
   server test `characters_and_posts_are_kept` checks that a later save doesn't change the
-  server's story. Live (D:\Claude\mmo_m7 live7b.bat, old7b.bat), the first upload logged "story
+  server's story. The first live upload logged "story
   is now the server's: volume 4, 124 events complete, the last 361". An account from the 6f runs
   logged "story taken from the save it keeps" with the same summary, and its file gained `story`.
 
@@ -1654,12 +1653,9 @@ player's game follows it as it follows the engine's instance.
     login's kept character carries the server's story byte for byte (`IMOQ_STORY_DUMP`'s
     `_kept_` dump); the card's own differs in 8 bytes. Party sharing is checked by tests only so
     far (two players in a party: with 7e's live party runs).
-- **Live check** (D:\Claude test folder, `server.bat`, `upload.bat`, then the runner with
-  `"--game-args=--join 127.0.0.1:47913" --test story --from-save 1 --from 2 --to 5`): the
-  runner bypasses `PC_WorldEnter`, so it never uploads; `upload.bat` uploads its card's
-  character first (quick-start, the runner's key). G2 to G4 pass with every step the server's:
-  the loads held at each phase for the server's passes, Orca's scenes, the tutorial field and
-  dungeon (trap room portal, B1 and B2) and back at the desktop.
+- A client using the runner's key uploaded the save before the run. At the time, the runner
+  skipped `PC_WorldEnter`, which sends the character. With the server running the story, G2 to G4
+  passed through Orca's scenes, the tutorial field and dungeon, and the return to the desktop.
 
 ### 7e: world actions and rewards (2026-12-08, in progress)
 
@@ -2398,7 +2394,7 @@ beside one in Kite's own body (2026-12-10).
 - Tests: `content::tests` (SHA-1, CRC, classes, the base's fingerprint, a mod's two forms),
   `players_with_other_game_data_are_turned_away`, `admin::tests::the_log_file_rotates`. Live
   (Windows, 2026-12-10): the game joined a checking server; with a one-file shared mod
-  (`testmods\TestMod\MODULES\x.bin`, `mod_client.bat`) it was refused with the message above;
+  (`MODULES/x.bin`) it was refused with the message above;
   `--log data\logs\server.log` matched standard output.
 
 ### 8c: WebSocket clients, for the browser build (2026-12-10)
@@ -2465,20 +2461,12 @@ Browsers can't send UDP, so the server also takes WebSocket clients (`mmo/net/sr
   options' names without `--` as `key = value`, switches true or false, `mods` repeating, the
   command line winning; an unknown key or bad line stops it with the line number (`config_args`).
   `mmo/imoq_mmo.ini.example` lists them all.
-- **Packages**: `tools/build_mmo.sh` builds `imoq_mmo` for Linux (against the Debian 13 sysroot,
-  target named: GLIBC_2.35 at most; the host build needed 2.43 for `atan2f`) and Windows;
-  since 2026-12-11 the C++ server is out of the distribution and `tools/build_mmo.sh package`
-  makes this server's own archives in dist/ (`imoq_mmo-COMMIT-windows-x64.zip`,
-  `-linux-x64.tar.gz`: `imoq_mmo`, `imoq_mmo_lobby`, `imoq_mmo_bot`, `mmo-admins.md`,
-  `imoq_mmo.ini.example`, `version.txt`, `built.txt`; and `server-update.json`; `tools/build_mmo_package.py`). The game data comes
-  from the admin's disc (`imoq_mmo --build-base`, milestone 1); updating is unpacking a new archive over
-  the folder.
-- **The guide**: docs/mmo-admins.md (starting, every option, folders, joining, the lobby,
-  browser players with Caddy and nginx, the console, characters and backups, metrics, scripts,
-  updating, limits, troubleshooting).
+- `sh tools/build_mmo.sh package` writes x64 and ARM64 server archives for
+  Windows and Linux to `dist/`, alongside `server-update.json`. See the
+  [admin guide](mmo-admins.md) for setup, configuration and updates.
 - Tests: `the_host_registers_on_a_lobby_punches_and_unregisters` (a fake lobby: the REGISTER's
   fields, REGISTERED's id, PUNCH, UNREGISTER), `an_options_file_reads_as_the_command_line`,
-  the updater's `keeps_player_files`. Live (2026-12-10): the Linux server started from an
+  the updater's `keeps_the_admins_files`. Live (2026-12-10): the Linux server started from an
   `imoq_mmo.ini` naming a real `imoq_lobby`; the lobby logged `listed Lobby Test at
   127.0.0.1:47996`, and a LIST answered `'Lobby Test' 0/15 content 5a915210`.
 
@@ -2538,9 +2526,8 @@ always made fresh in the current layout by the player's game.
 
 ### 8g: Vol. 1 live (gap 3, 2026-12-10)
 
-The runner's story from the G4 card against the server (`upload04.bat`, then `--from-save 4
---from 5 --to 29`, resumed with `--from-save N` from the runner's kept saves; the server keeps
-the character across runs and restarts):
+The story runner used `--from-save 4 --from 5 --to 29` after uploading the G4 save.
+It resumed with `--from-save N`. The server kept the character across runs and restarts.
 
 - **G5-G12** passed as they were.
 - **G13:** the runner walked to step 2's marker while the follower's game held the load at phase
@@ -2587,8 +2574,7 @@ opened. In an event area a statue's third item is its room's `itemID` (`SetIDOL`
 version had put the room's item in its boxes: `SetIDOL` places statues, not boxes.)
 S61 then passed: every Vol. 1 side quest the runner has (S54 and S62 start in Vol. 2) has passed live.
 
-**G1 from a new game** (a fresh server, `server_g1.bat`: its own data and port 47915; the runner's
-`--from 1 --to 4` with no save): the first run passed without the server ever running the story.
+**G1 from a new game.** The first `--from 1 --to 4` run passed without the server running the story.
 The test hook's `enter_world` went straight into The World, past the top page's `PC_WorldEnter`,
 so a new game never sent its character (earlier runs had uploaded a card first). The hook now
 calls it and answers 2 while the server's copy is on its way, and the runner's `log_in` asks
@@ -2602,7 +2588,7 @@ in the first minute, with Kite beside it before the lesson began; not compared w
 run.
 - **Rerunning after a failure:** the server keeps the character part way through the event that
   failed, so the runner's restart from the save before it waits for steps the server is past. Start
-  the server with fresh data and upload that save again (`server_boss.bat`, then `uploadNN.bat`).
+  the server with a fresh data directory and upload that save again.
 
 ## Milestone 9: a database (2026-12-10)
 
@@ -2629,7 +2615,7 @@ run.
   limit, a copy while open, the files of before taken in once), the backup test with an open
   database. Live (Windows, 2026-12-10): the game's character uploaded into a new database, a
   backup, a stop; a second start on the same folder sent the player the kept character and its
-  story (`server_db.bat wipe`, then `server_db.bat keep`, `console_client.bat` joined each time).
+  story.
 - **Left**: the scripts' player data (9b, below); Postgres when several processes share it
   (milestone 8's split, on need).
 
@@ -2648,7 +2634,7 @@ run.
   metrics file.
 - Tests: `store::tests::the_files_of_before_are_taken_in` (the scripts' data taken in once, kept,
   read back). Live (Windows, 2026-12-10): a script counting `player.data.visits` on join
-  (`content_visits`, `server_db2.bat wipe` then `keep`, the game joined each time) said visit 1,
+  said visit 1,
   then visit 2 after the restart, with no `players` folder made.
 
 ### 9c: accounts, slots and devices (2026-12-11)
@@ -2762,12 +2748,11 @@ from scripts, nor `on("chat")`.
      `--lobby`, docs/mmo-admins.md. Still open: a lobby list browsers can read (the lobby is the
      engine's `imoq_lobby`, UDP only).
 2. **The story with two players, live.** Two games were run live before: a party sharing a
-   dungeon copy (6b, 6e: `party6b.bat`, `party6e.bat`), a drop rolled between both players and
+   dungeon copy (6b, 6e), a drop rolled between both players and
    boxes and the statue shut for both (6e), boxes the server filled showing in both games (5e2);
-   and (2026-12-10) two players outside a party sharing one field (`duo1.bat`, `duo2.bat`: one
-   field object, both their hits killing its enemies).
+   and two players outside a party killing enemies in a shared field (2026-12-10).
    **G30 with a party (2026-12-10):** the runner leads (`IMOQ_TEST_PARTY=lead`) and a second game
-   (`member.bat`: `IMOQ_TEST_PARTY=1`) borrows its story; the member follows the gate, the event
+   (`IMOQ_TEST_PARTY=1`) borrows its story; the member follows the gate, the event
    dungeon and its five floors, and the event point to Skeith's stage, and plays the leader's
    scenes there (the field's arrival 30.18, the dungeon's 30.19, Skeith's entrance 30.20). Fixed
    on the way:
@@ -2793,8 +2778,8 @@ from scripts, nor `on("chat")`.
    "party is there: the boss comes" a second after the member arrived, both in Skeith's field from
    its entry to its end, the member's game following the server's boss (actions, HP) and playing
    the ending 30.22.
-   **Innis with a fighting member (2026-12-10):** `member_fight106.bat` (`IMOQ_TEST_AUTOHIT=1`, its
-   own copy of card `vol2_g106`) following the runner's G107. Found: a boss's Data Drain on a
+   **Innis with a fighting member (2026-12-10).** A second client used `IMOQ_TEST_AUTOHIT=1` and a
+   copy of `vol2_g106` to follow the runner's G107. A boss's Data Drain on a
    player was taken twice. The server cut their HP to half (`Deed::Drained`) and their game, which
    makes the same cut, reported it as a loss, which the server took too (615 to 310 to 11; the
    member went down). Now the server's cut is a credit (`Event::DrainCut`, `Field::drain_cut`) that
@@ -2892,8 +2877,8 @@ Planned 2026-12-10 (milestone 10 above). **Progress:** the wire spec is
 steps 1 and 2 server side done 2026-12-10 (`mmo/net`: 16-bit connection ids, local ids per
 game, payload rewriting, views, intros, presence pacing; `mmo/server`: views by party, place
 and distance, lasting player ids, kSaid, kTellTo, kMailTo with kept mail); live-tested with the
-online line's protocol 4 client (two games, D:\Claude\mmo_p4), out-of-view chat, tells and mail
-too. One version (game 4, lobby 3) since 2026-12-10; the Rust lobby `imoq_mmo_lobby` (WebSocket
+protocol 4 client (two games), including out-of-view chat, tells and mail.
+One version (game 4, lobby 3) since 2026-12-10; the Rust lobby `imoq_mmo_lobby` (WebSocket
 `/lobby`); names unique per server (`NAME#2` for later accounts, mmo.db `names`). Next: step 3's
 server side (town channels: done 2026-12-11, wire-protocol 7.10b), the protocol bot (step 5: done,
 below).
@@ -3024,18 +3009,15 @@ still 60 a second for messages, steps the places at every other frame (`FRAMES_P
 snapshot every second step (15 a second, as a hosting game's). Counts taken from the game's code stay as
 they are; a scene is a tick a stream frame (`boss::ticks::scene`).
 
-### 9c4: staff move players, wear a tag, restart the server (2026-12-12)
+### 9c4. Staff movement, tags and restart (2026-12-12)
 
-- **Moves (`mmo/server/src/moves.rs`, `port/game/net_move.cpp`):** `teleport` and `summon` send the
-  moved player's game `kMove` with the other's last `kState`. Their game goes by its own ways (town,
-  keyword gate, dungeon entrance, floor and room in one change), each hop decided by where Kite is,
-  as a scene change ends the thread it's made from. The server follows `kState` there. `Conn.visit`
-  puts the moved player in the other party's copy of a dungeon; event areas are refused.
-- **Tag:** `kStaff` with the player's intro; names that bring a tag of their own lose it
-  (`proto::untagged`). UI mods: `staff` in `game.players`, `game.npcs` and chat lines.
-- **Restart:** `restart` runs the program's `--check-start` with the same options before it warns
-  anyone, then stops and starts again as an update does. What `update` and `restart` say later goes
-  to the staff member who asked too.
-- **Live (D:\Claude\staff_moves, two Windows games):** town to a dungeon room (4 s), dungeon to the
-  other's town and channel (size 1), town to a field, across a field; both tags; `/restart 8`.
-  Not tried live: being moved out of a party, out of a scene, or into an area of two dungeons.
+- `teleport` and `summon` send `kMove` using the destination player's last `kState`. The client
+  takes the normal town, gate and dungeon transitions as needed. The server observes the client's
+  `kState` to confirm arrival. `Conn.visit` selects the destination party's dungeon instance.
+- `kStaff` accompanies player introductions. `proto::untagged` strips role prefixes from
+  submitted names. UI mods read `staff` in `game.players`, `game.npcs` and chat lines.
+- `restart` runs `--check-start` with the same options before announcing a restart. Both `update`
+  and `restart` send later status messages to the staff member who requested them.
+- Two Windows clients exercised moves between town, a field and a dungeon room, movement across
+  a field, a town channel change, staff tags and `/restart 8`. Tests did not cover leaving a party
+  or scene, or selecting between two dungeon instances.
