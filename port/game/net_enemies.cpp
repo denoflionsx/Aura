@@ -886,11 +886,14 @@ ccChar* boss_part_char(int n)
 
 } // namespace
 
+int PC_NetServerProtect(ccChar* t); // (below)
+
 // boss.cpp: whether boss b is a copy of one the mmo server runs (its own decisions don't count).
 bool PC_BossFollows(ccBoss* b)
 {
     return b && imoq_online_active() && !imoq_field_owning() && imoq_owner_is_server() && (ccChar*)b == boss_char() && (ccChar*)b == g_server_boss;
 }
+
 
 bool PC_BossNetChange()
 {
@@ -1615,6 +1618,11 @@ void take_affects()
         else if (t == kBossGauge && id == kBossId) { // its protection: the Data Drain menu offers the drain by it
             if (ccChar* b = boss_char()) {
                 ccBossParam* bp = (ccBossParam*)b->personality;
+                if (p1 > 0 && bp->PPcount <= 0 && b->HP > 0 && PC_NetServerProtect(b)) {
+                    // broken on the server: shown as the game shows its own (common.cpp: CalcBattleDamage)
+                    effProtect(b, 0, b->base->id == 0 ? 1 : 2);
+                    ccMenu->SetProtect(0, b);
+                }
                 bp->PP = (short)p0;
                 bp->PPcount = (short)p1;
             }
@@ -2047,6 +2055,18 @@ void take_circles()
 
 } // namespace
 
+// common.cpp (CalcBattleDamage): an mmo server's enemy or boss has its protection worn and broken
+// there. This game's own hit would break it here on its own numbers (a stale HP or gauge, its own
+// draws), showing a Protect Break the server never made, and Data Drain was then refused. The
+// break shows when the server's snapshot says (apply_target, kBossGauge).
+int PC_NetServerProtect(ccChar* t)
+{
+    if (!t || !imoq_online_active() || imoq_field_owning() || !imoq_owner_is_server()) {
+        return 0;
+    }
+    return puppet_char(t) || PC_BossFollows((ccBoss*)t) ? 1 : 0;
+}
+
 // skill.cpp (_ccSkillRequest): Kite's skill's cost to the mmo server (sp_skill).
 void PC_NetSpSkill(ccChar* cp, int id, int type)
 {
@@ -2109,6 +2129,16 @@ int PC_NetEnemyMain(ccEnemy* e)
     ccTransPosP2W(e->pos, e->posP);
     e->HP = t.hp;
     e->maxHP = t.maxhp;
+    if (imoq_owner_is_server() && t.ppcount > 0 && e->eParam.PPcount <= 0 && !t.dead && t.hp > 0 && p->placed) {
+        // Broken on the server (it alone wears the protection: PC_NetServerProtect), shown as the
+        // game shows its own break (common.cpp: CalcBattleDamage).
+        effProtect(e, 0, -1);
+        ccMenu->SetProtect(0, e);
+        static int shown;
+        if (shown++ < 20) {
+            ps2_log("[combat] the server broke enemy %d's protection: shown", p->id);
+        }
+    }
     e->eParam.PP = t.pp; // when Data Drain is offered here (menu.cpp reads PPcount)
     e->eParam.PPcount = t.ppcount;
     e->condition.dead = t.dead;
@@ -2288,7 +2318,13 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
             else if (e->eParam.PP > p->target.pp) {
                 imoq_affect_send(-1, p->id, kProtect, e->eParam.PP - p->target.pp, 0, 0);
             }
-            imoq_affect_send(-1, p->id, t, p0, p1, p2);
+            // An mmo server takes a costly skill's hit only once its SP is paid (kSpDelta): an AI
+            // party member's (BlackRose's) SP is its own, kept here, so its hits say whose they are.
+            int q2 = p2;
+            if (imoq_owner_is_server() && (t == 1 || t == 0x11 || t == 0x12) && by && by != ccPartyManager.GetMemberChar(0)) {
+                q2 |= 0x100; // (the server's AI_MEMBER)
+            }
+            imoq_affect_send(-1, p->id, t, p0, p1, q2);
             static int logged;
             if (logged++ < 20) {
                 ps2_log("[combat] a hit on the owner's enemy %d sent: type %d, %d", p->id, t, p0);
@@ -2465,6 +2501,27 @@ void PC_NetBrokeItem(int item)
     }
     ps2_log("[loot] the breakable at %.0f %.0f gave %#x: told the server", g_break_pos[0], g_break_pos[1], item);
     imoq_broke(g_break_pos, item);
+}
+
+// menu.cpp (FoodMenu): Grunty food on the field picked up, and what it gave (a key item); and a
+// Spring of Myst's gift for the item thrown in (FountainMenu). An mmo server takes back a gain it
+// has no source for, so each is told (kLoot 10 and 11).
+void PC_NetFoodPicked(ccChar* food, int item)
+{
+    if (!food || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || item < 0) {
+        return;
+    }
+    ps2_log("[loot] the food at %.0f %.0f gave %#x: told the server", food->pos[0], food->pos[1], item);
+    imoq_food_picked(food->pos, item);
+}
+
+void PC_NetSpringGift(ccChar* spring, int thrown, int gift)
+{
+    if (!spring || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || gift < 0) {
+        return;
+    }
+    ps2_log("[loot] the spring at %.0f %.0f took %#x and gave %#x: told the server", spring->pos[0], spring->pos[1], thrown, gift);
+    imoq_spring_gift(spring->pos, thrown, gift);
 }
 
 // menu.cpp (TimeIdolMenu): the Zeit Statue's prizes, frames after leaving town (kLoot 9; its
